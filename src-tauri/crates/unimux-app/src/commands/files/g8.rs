@@ -423,7 +423,10 @@ mod tests {
         let me = std::process::id();
         let main = sample["app"].as_array().unwrap().iter().find(|a| a["pid"] == me).unwrap();
         assert_eq!(main["kind"], "main");
-        assert!(sample["queryMs"].as_f64().unwrap() < 20.0, "{}", sample["queryMs"]);
+        // The figure is wall-clock time of the process listing: a busy shared CI runner took 39 ms where a desktop takes a few.
+        // The test checks the answer's shape; only a listing that hangs fails it.
+        let query_ms = sample["queryMs"].as_f64().unwrap();
+        assert!((0.0..1000.0).contains(&query_ms), "{query_ms}");
         assert_eq!(call(&r, "monitor:kill", json!([me])), json!(false));
         assert_eq!(call(&r, "monitor:kill", json!(["1"])), json!(false));
         ctx.saver.stop();
