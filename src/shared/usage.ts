@@ -129,6 +129,15 @@ export function effectivePercent(window: UsageWindow, nowMs: number): number {
   return window.resetsAt > 0 && window.resetsAt * 1000 <= nowMs ? 0 : clampPercent(window.usedPercent);
 }
 
+/**
+ * 1.2.8: a window whose reset passed while the card could not be read again (its reading failed or comes from the cache): how
+ * much of the new window is used is not known, so the card shows "?" instead of the 0% `effectivePercent` assumes. A card read
+ * fine gets the new window at its next regular read, so it keeps the 0%.
+ */
+export function windowUnknown(usage: Pick<ProviderUsage, 'status' | 'source'>, window: UsageWindow, nowMs: number): boolean {
+  return window.resetsAt > 0 && window.resetsAt * 1000 <= nowMs && (usage.status !== 'ok' || usage.source === 'cache');
+}
+
 export const usageBand = (percent: number): UsageBand => (percent >= 90 ? 'high' : percent >= 70 ? 'mid' : 'low');
 
 export function worstPercent(usage: ProviderUsage, nowMs: number): number {

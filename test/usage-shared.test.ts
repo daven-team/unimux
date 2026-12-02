@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { claudeLoginActions, formatDuration, makeMainOffered, usageBand, usageDiagnostics, usageErrorKind, usageHttpStatus, worstPercent, type ProviderUsage } from '../src/shared/usage';
+import { claudeLoginActions, formatDuration, makeMainOffered, usageBand, usageDiagnostics, usageErrorKind, usageHttpStatus, windowUnknown, worstPercent, type ProviderUsage } from '../src/shared/usage';
 import { noticeText, setAsideText, usageErrorKey, usageMessages } from '../src/shared/usageMessages';
 import { translate } from '../src/shared/i18n';
 
@@ -144,5 +144,16 @@ describe('makeMainOffered (I3)', () => {
     expect(makeMainOffered({ ...card, active: true })).toBe(false);
     expect(makeMainOffered({ provider: 'claude' })).toBe(false);
     expect(makeMainOffered({ provider: 'codex', managed: true })).toBe(false);
+  });
+});
+
+describe('windowUnknown (1.2.8)', () => {
+  const window = { id: '5h' as const, usedPercent: 60, resetsAt: 1000 };
+  it('is unknown after a reset only when the card could not be read again', () => {
+    expect(windowUnknown({ status: 'error', source: 'cache' }, window, 1_001_000)).toBe(true);
+    expect(windowUnknown({ status: 'ok', source: 'cache' }, window, 1_001_000)).toBe(true);
+    expect(windowUnknown({ status: 'ok', source: 'live' }, window, 1_001_000)).toBe(false);
+    expect(windowUnknown({ status: 'error', source: 'cache' }, window, 999_000)).toBe(false);
+    expect(windowUnknown({ status: 'error', source: 'cache' }, { ...window, resetsAt: 0 }, 1_001_000)).toBe(false);
   });
 });

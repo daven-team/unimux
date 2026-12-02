@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { updateSettings } from '../../../shared/state';
 import type { AccountNotice, LoginTarget } from '../../../shared/accounts';
-import { adoptCopyOffered, cardState, claudeLoginActions, diagnosticLabel, effectivePercent, formatDuration, loginEndNotice, makeMainOffered, orgTag, unpaidSubscription, shortAccountName, shortDuration, summaryAccounts, usageBand, usageDiagnostics, usageErrorKind, usageSummary, withoutRemovedCards, removedCardKey, type ProviderUsage, type SetAsideAccount, type UsageProvider, type UsageWindow } from '../../../shared/usage';
+import { adoptCopyOffered, cardState, claudeLoginActions, diagnosticLabel, effectivePercent, formatDuration, loginEndNotice, makeMainOffered, orgTag, unpaidSubscription, shortAccountName, shortDuration, summaryAccounts, usageBand, usageDiagnostics, usageErrorKind, usageSummary, windowUnknown, withoutRemovedCards, removedCardKey, type ProviderUsage, type SetAsideAccount, type UsageProvider, type UsageWindow } from '../../../shared/usage';
 import { cswapNoteText, noticeText, setAsideText, usageErrorKey } from '../../../shared/usageMessages';
 import { useI18n } from '../i18n';
 import { swapErrorKey, swapErrorText } from '../../../shared/swapMessages';
@@ -22,6 +22,7 @@ const HELD_NOTE = {
   'switched-out': 'Przełączone poza aplikacją (cswap lub /login), więc aplikacja nie odnawia tej kopii.',
 } as const;
 const DORMANT_SHORT = 'Limity wrócą po następnej wiadomości w Claude.';
+const UNKNOWN_NOTE = 'Okno limitu zresetowało się, a nowego odczytu jeszcze nie ma: zużycie nieznane.';
 const FORBIDDEN_NOTE = 'Odmowa dostępu (HTTP 403), np. wygasła lub wstrzymana subskrypcja. Zaloguj się ponownie; jeśli to nie pomoże, usuń konto w menu karty.';
 const FORBIDDEN_SHORT = 'Odmowa dostępu (HTTP 403)';
 const UNPAID_NOTE = 'Subskrypcja tego konta jest nieopłacona, więc serwer odmawia limitów. Po opłaceniu faktury limity wrócą same (aplikacja sprawdza co pół godziny). Możesz też usunąć konto.';
@@ -78,9 +79,9 @@ function Bar({ percent, label }: { percent: number; label: string }) {
   );
 }
 
-function WindowRow({ window, now, language }: { window: UsageWindow; now: number; language: string }) {
+function WindowRow({ window, now, language, unknown }: { window: UsageWindow; now: number; language: string; unknown: boolean }) {
   const { tr } = useI18n();
-  const percent = effectivePercent(window, now);
+  const percent = unknown ? 0 : effectivePercent(window, now);
   const upcoming = window.resetsAt * 1000 > now;
   const at = new Date(window.resetsAt * 1000);
   const clock = window.id === '5h'
@@ -90,7 +91,7 @@ function WindowRow({ window, now, language }: { window: UsageWindow; now: number
     <div className="usage-row">
       <span className="usage-label">{window.id === '5h' ? tr('5 godz.') : tr('7 dni')}</span>
       <Bar percent={percent} label={window.id === '5h' ? tr('5 godz.') : tr('7 dni')} />
-      <span className="usage-pct">{Math.round(percent)}%</span>
+      <span className="usage-pct" title={unknown ? tr(UNKNOWN_NOTE) : undefined}>{unknown ? '?' : `${Math.round(percent)}%`}</span>
       {upcoming && <span className="usage-reset">{tr('reset {time}', { time: clock })} · {tr('za {time}', { time: formatDuration(window.resetsAt - now / 1000) })}</span>}
     </div>
   );
@@ -226,7 +227,7 @@ function AccountCard({ usage, now, language, showMain, savedIndex, swapping, onM
   // Details of a state are a tooltip at most: the card itself shows one short line and, when expired, one button.
   const heldTitle = usage.provider === 'codex' && usage.heldBy ? tr(CODEX_OUTDATED)
     : usage.heldBy === 'cswap' ? tr(cswapNote ?? CSWAP_NOTE) : usage.heldBy ? tr(HELD_NOTE[usage.heldBy]) : undefined;
-  const windows = usage.windows.map((window) => <WindowRow key={window.id} window={window} now={now} language={language} />);
+  const windows = usage.windows.map((window) => <WindowRow key={window.id} window={window} now={now} language={language} unknown={windowUnknown(usage, window, now)} />);
   let body;
   if (state === 'expired') {
     // The same row for every expired sign-in (a rejected renewal, a dead main login, a dead or outdated copy).
@@ -500,7 +501,7 @@ export function UsagePanel() {
   // Tooltip of one account: name plus every window, e.g. "Claude · 5 h 12% · 7 days 40%".
   const accountDetail = (usage: ProviderUsage, nowMs: number) => [
     usage.email || NAMES[usage.provider],
-    ...usage.windows.map((window) => `${window.id === '5h' ? tr('5 godz.') : tr('7 dni')} ${Math.round(effectivePercent(window, nowMs))}%`),
+    ...usage.windows.map((window) => `${window.id === '5h' ? tr('5 godz.') : tr('7 dni')} ${windowUnknown(usage, window, nowMs) ? '?' : `${Math.round(effectivePercent(window, nowMs))}%`}`),
   ].join(' · ');
   const updated = visible.length ? new Date(Math.max(...visible.map((usage) => usage.fetchedAt))).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' }) : '';
   const claudeCount = visible.filter((usage) => usage.provider === 'claude').length;
@@ -520,10 +521,11 @@ export function UsagePanel() {
           <div key={usage.accountId} className={`usage-rail-item ${usage.status === 'dormant' ? 'dormant' : ''}`} title={accountDetail(usage, now)}>
             <ProviderIcon provider={usage.provider} size={14} />
             {usage.windows.map((window) => {
-              const percent = effectivePercent(window, now);
+              const unknown = windowUnknown(usage, window, now);
+              const percent = unknown ? 0 : effectivePercent(window, now);
               return (
                 <div key={window.id} className="usage-rail-win">
-                  <span className="usage-rail-line"><span>{window.id === '5h' ? '5h' : '7d'}</span><span>{Math.round(percent)}</span></span>
+                  <span className="usage-rail-line"><span>{window.id === '5h' ? '5h' : '7d'}</span><span>{unknown ? '?' : Math.round(percent)}</span></span>
                   <Bar percent={percent} label={`${usage.email || NAMES[usage.provider]} ${window.id === '5h' ? tr('5 godz.') : tr('7 dni')}`} />
                 </div>
               );
@@ -588,13 +590,14 @@ export function UsagePanel() {
                 </span>
                 <span className="usage-mini-wins">
                   {usage.windows.map((window) => {
-                    const percent = effectivePercent(window, now);
+                    const unknown = windowUnknown(usage, window, now);
+                    const percent = unknown ? 0 : effectivePercent(window, now);
                     const upcoming = window.resetsAt * 1000 > now;
                     return (
                       <span key={window.id} className="usage-mini-win">
                         <span className="usage-mini-tag">{window.id === '5h' ? '5h' : '7d'}</span>
                         <span className="usage-mini-bar"><Bar percent={percent} label={`${usage.email || NAMES[usage.provider]} ${window.id === '5h' ? tr('5 godz.') : tr('7 dni')}`} /></span>
-                        <span className="usage-mini-pct">{Math.round(percent)}%</span>
+                        <span className="usage-mini-pct">{unknown ? '?' : `${Math.round(percent)}%`}</span>
                         <span className="usage-mini-reset">{upcoming ? shortDuration(window.resetsAt - now / 1000) : ''}</span>
                       </span>
                     );
