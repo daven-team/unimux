@@ -206,6 +206,13 @@ html[data-platform="darwin"] .first-run-titlebar { padding-left: calc(84px / var
 .cell-path-drop, .cell-snippet-drop { position: absolute; inset: var(--cell-head) 0 0 0; z-index: 8; display: grid; place-items: center; background: #3b82f61a; box-shadow: inset 0 0 0 2px var(--accent); color: var(--accent-text); font-size: 13px; pointer-events: none; animation: cell-drop-in .15s ease-out; }
 .cell-path-drop.blocked { background: #f8717114; box-shadow: inset 0 0 0 2px var(--error); color: #fecaca; }
 @media (prefers-reduced-motion: reduce) { .cell-path-drop, .cell-snippet-drop { animation: none; } }
+/* 1.2.8: files dragged over the grid show this zone at its edge (FileDropZone.tsx); a drop there opens them beside the grid. */
+.file-drop-zone { position: fixed; z-index: 40; box-sizing: border-box; display: grid; place-items: center; padding: 12px; background: #111111d9; border: 2px dashed var(--accent); border-radius: 8px; color: var(--accent-text); font-size: 12.5px; text-align: center; animation: cell-drop-in .15s ease-out; }
+.file-drop-zone.file-drop-zone-over { background: #1d2a40f0; border-style: solid; }
+.file-drop-zone-label { pointer-events: none; max-width: 100%; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { .file-drop-zone { animation: none; } }
+/* Files dragged over the tab strip open as tabs (TitleBar.tsx). */
+.workspace-tabs.strip-file-drop { box-shadow: inset 0 0 0 1px var(--accent); background: #3b82f61a; }
 .cell-snippet-drop { background: #3b82f610; box-shadow: none; }
 /* The card header and body: terminalCell.css. */
 .term-host { width: 100%; height: 100%; }

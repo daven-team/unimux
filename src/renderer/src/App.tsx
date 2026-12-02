@@ -55,6 +55,7 @@ import { useSshStore } from './sshStore';
 import { focusSplitSide, initSplitView, useShownFileId, useSplitStore } from './splitView';
 import { clampSplitRatio } from '../../shared/splitView';
 import { SplitDivider } from './components/SplitDivider';
+import { FileDropZone } from './components/FileDropZone';
 import { isWindowShown, onWindowShown } from './windowShown';
 
 let booted = false;
@@ -292,6 +293,8 @@ function bindCodexSession(cellId: string): void {
 const titleBar = <TitleBar />;
 const workspaceTabs = <WorkspaceTabs />;
 const gridView = <GridView />;
+// Files dragged over the grid: the zone at its edge opens them beside the grid (main window only; cells keep their own drops).
+const fileDropZone = <FileDropZone />;
 const statusBar = <ErrorBoundary name="statusbar" fallback={(retry) => <PanelFallback retry={retry} className="statusbar" />}><StatusBar /></ErrorBoundary>;
 const commandPalette = <ErrorBoundary name="palette" fallback={() => null}><CommandPalette /></ErrorBoundary>;
 const modals = <ErrorBoundary name="modals" fallback={(retry) => <PanelFallback retry={() => { setUi({ modal: null }); retry(); }} className="modal-failed" />}><Modals /></ErrorBoundary>;
@@ -396,7 +399,7 @@ export function App() {
           <div className={`workspace-content ${split && !settingsActive && !sshViewActive ? (splitSwapped ? 'split swapped' : 'split') : ''}`}>
             {/* Split view: the grid on the left, the tab beside it on the right; a click on a side puts it in front (keyboard, strip). */}
             <div className="terminal-workspace" style={{ display: (fileOpen && !split) || settingsActive || sshViewActive ? 'none' : 'flex', ...(split ? { flex: `0 1 ${clampSplitRatio(splitRatio, available - widths.sidebar - (right.length ? widths.snippets : 0)) * 100}%` } : {}) }}
-              onPointerDownCapture={split ? () => focusSplitSide('grid', null) : undefined}>{gridView}</div>
+              onPointerDownCapture={split ? () => focusSplitSide('grid', null) : undefined}>{gridView}{fileDropZone}</div>
             {split && !settingsActive && !sshViewActive && <SplitDivider />}
             {settingsTabOpen && <div className="settings-workspace" style={{ display: settingsActive ? 'flex' : 'none' }}><LazyScreen load={loadSettingsPage} /></div>}
             {sshViewOpen && <div className="ssh-workspace" style={{ display: sshViewActive && !settingsActive ? 'flex' : 'none' }}><LazyScreen load={loadSshView} /></div>}

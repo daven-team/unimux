@@ -108,4 +108,22 @@ export const filesMessages = {
   'Pokaż zmiany obok gridu': ['Show changes beside the grid', 'Änderungen neben dem Raster anzeigen', 'Mostrar cambios junto a la cuadrícula', 'Afficher les modifications à côté de la grille', 'Mostrar alterações ao lado da grelha'],
   'Szerokość gridu i pliku obok': ['Width of the grid and the file beside it', 'Breite von Raster und Datei daneben', 'Ancho de la cuadrícula y del archivo de al lado', 'Largeur de la grille et du fichier à côté', 'Largura da grelha e do ficheiro ao lado'],
   '{percent}% dla gridu': ['{percent}% for the grid', '{percent}% für das Raster', '{percent}% para la cuadrícula', '{percent}% pour la grille', '{percent}% para a grelha'],
+  // 1.2.8: files dropped on the tab strip open as tabs, on the zone at the grid's edge beside the grid.
+  'Upuść tutaj, by otworzyć obok gridu': ['Drop here to open beside the grid', 'Hier ablegen, um neben dem Raster zu öffnen', 'Suelta aquí para abrir junto a la cuadrícula', 'Déposez ici pour ouvrir à côté de la grille', 'Largue aqui para abrir ao lado da grelha'],
+  'Foldery nie otwierają się w edytorze - pominięto: {count}': [
+    'Folders do not open in the editor - skipped: {count}',
+    'Ordner lassen sich nicht im Editor öffnen - übersprungen: {count}',
+    'Las carpetas no se abren en el editor - omitidas: {count}',
+    'Les dossiers ne s’ouvrent pas dans l’éditeur - ignorés : {count}',
+    'As pastas não abrem no editor - ignoradas: {count}',
+  ],
+  'Pominięto elementy, których nie można otworzyć: {count}': [
+    'Skipped items that cannot be opened: {count}',
+    'Übersprungene Elemente, die sich nicht öffnen lassen: {count}',
+    'Elementos omitidos que no se pueden abrir: {count}',
+    'Éléments ignorés qui ne peuvent pas être ouverts : {count}',
+    'Itens ignorados que não podem ser abertos: {count}',
+  ],
+  'Otwarto pierwsze {count} plików': ['Opened the first {count} files', 'Die ersten {count} Dateien wurden geöffnet', 'Se abrieron los primeros {count} archivos', 'Les {count} premiers fichiers ont été ouverts', 'Foram abertos os primeiros {count} ficheiros'],
+  'Nie udało się otworzyć upuszczonych plików.': ['Could not open the dropped files.', 'Die abgelegten Dateien konnten nicht geöffnet werden.', 'No se pudieron abrir los archivos soltados.', 'Impossible d’ouvrir les fichiers déposés.', 'Não foi possível abrir os ficheiros largados.'],
 } as const;

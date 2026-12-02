@@ -24,6 +24,7 @@ import { MenuBar } from './MenuBar';
 import { activateFile, closeFile, closeFiles, keepFile, useFileStore, type FileDocument } from '../files';
 import { useStatusCounts } from '../statusCounts';
 import { splitMenuItems } from '../splitView';
+import { isFileDrag, openFileDrop, readFileDrop } from '../fileDrop';
 import { locateInFiles } from '../explorer';
 import { fullProjectPath } from '../../../shared/platform';
 import { tabsToClose } from '../../../shared/fileOps';
@@ -111,6 +112,8 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
   const detachedWindows = useStore((st) => st.s.detachedWindows);
   const awayGrids = useMemo(() => detachedGridIds({ detachedWindows }), [detachedWindows]);
   const [attachDrop, setAttachDrop] = useState(false);
+  // 1.2.8: files dragged from the Files tree or the system onto the strip open as tabs (tab moves and attaches have their own types).
+  const [fileDrop, setFileDrop] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ id: string } | null>(null);
   const [drop, setDrop] = useState<{ id: string; after: boolean } | null>(null);
@@ -339,7 +342,17 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
       ...(project ? newGridFromTemplateItems(project.id) : []),
     ]);
 
-  return <div className="workspace-tabs" aria-label={tr('Gridy i pliki')}>
+  return <div className={`workspace-tabs ${fileDrop ? 'strip-file-drop' : ''}`} aria-label={tr('Gridy i pliki')}
+    onDragOver={(e) => { if (!drag && isFileDrag(e.dataTransfer)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; if (!fileDrop) setFileDrop(true); } }}
+    onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFileDrop(false); }}
+    onDrop={(e) => {
+      setFileDrop(false);
+      if (drag || e.defaultPrevented) return;
+      const files = readFileDrop(e.dataTransfer);
+      if (!files) return;
+      e.preventDefault();
+      void openFileDrop(files, false);
+    }}>
     {(edges.canLeft || edges.canRight) && <button className="tabs-scroll no-drag" disabled={!edges.canLeft} title={tr('Przewiń karty w lewo')} aria-label={tr('Przewiń karty w lewo')} onClick={() => scrollStrip(-1)}><span className="chev-left"><IChevron /></span></button>}
     <div className={`tabs no-drag ${attachDrop ? 'attach-drop' : ''}`} ref={stripRef} onScroll={measure}
       onDragOver={(e) => { if (!drag && e.dataTransfer.types.includes('application/x-unimux-detached')) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (!attachDrop) setAttachDrop(true); } }}
