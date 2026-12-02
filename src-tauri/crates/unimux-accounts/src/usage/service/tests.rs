@@ -145,6 +145,47 @@ async fn backoff_keeps_the_numbers_and_a_rate_limit_is_never_bypassed() {
     assert_eq!((state.providers[0].status, state.providers[0].retry_at), (Status::Ok, None));
 }
 
+/// 1.2.8: a 403 from the very first read keeps the time of that first refusal, so the read after the 30-minute hold that is
+/// refused again makes the main account dead (before, `fetched_at` moved with every refusal and it never was).
+#[tokio::test]
+async fn a_403_from_the_first_read_keeps_the_time_of_the_first_refusal() {
+    let f = Fx::new();
+    let forbidden = |at: f64| {
+        let mut u = ProviderUsage::new("claude:main", Provider::Claude, Status::Forbidden, at, Source::Live);
+        u.error = Some("http-403".into());
+        FetchResult { usage: u, retry_after_ms: None, failed: false }
+    };
+    *f.answer.lock() = forbidden(T0);
+    let s = f.service();
+    let state = s.refresh(false, false, None).await;
+    let card = &state.providers[0];
+    assert_eq!((card.status, card.fetched_at, card.attempt_at), (Status::Forbidden, T0, Some(T0)));
+    assert_eq!(crate::auto_switch::dead_main(card), None, "a one-off 403 is never dead");
+    // Held for 30 minutes: the card keeps its time.
+    f.advance(10.0 * 60_000.0);
+    let state = s.refresh(false, false, None).await;
+    assert_eq!((f.calls(), state.providers[0].fetched_at), (1, T0));
+    // The read after the hold is refused again: dead, measured from the first refusal.
+    f.advance(21.0 * 60_000.0);
+    let now = *f.now.lock();
+    *f.answer.lock() = forbidden(now);
+    let state = s.refresh(false, false, None).await;
+    let card = &state.providers[0];
+    assert_eq!((f.calls(), card.fetched_at, card.attempt_at), (2, T0, Some(now)));
+    assert_eq!(crate::auto_switch::dead_main(card), Some(crate::auto_switch::Dead::Forbidden));
+    // A good read starts over.
+    let mut good = ok("claude:main", 10.0);
+    good.usage.fetched_at = now;
+    *f.answer.lock() = good;
+    s.refresh(true, true, Some("a@x.io")).await;
+    f.advance(60_000.0);
+    *f.answer.lock() = forbidden(now + 60_000.0);
+    let state = s.refresh(true, true, Some("a@x.io")).await;
+    let card = &state.providers[0];
+    assert_eq!((card.status, card.fetched_at), (Status::Forbidden, now));
+    assert_eq!(crate::auto_switch::dead_main(card), None);
+}
+
 #[tokio::test]
 async fn the_cache_survives_a_restart_as_remembered_numbers() {
     let f = Fx::new();

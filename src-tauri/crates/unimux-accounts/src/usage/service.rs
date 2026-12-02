@@ -749,6 +749,18 @@ impl UsageService {
                 u.source = Source::Cache;
                 u
             }
+            // 1.2.8: a 403 again with no numbers ever read: the card keeps the time of the first refusal, so a 403 that
+            // persists from the very first read counts as dead like one after good numbers (`dead_main`).
+            Some(p)
+                if usage.status == Status::Forbidden
+                    && usage.windows.is_empty()
+                    && p.status == Status::Forbidden
+                    && p.windows.is_empty() =>
+            {
+                let mut u = usage.clone();
+                u.fetched_at = p.fetched_at.min(usage.fetched_at);
+                u
+            }
             _ => usage,
         };
         g.providers.insert(key, kept);

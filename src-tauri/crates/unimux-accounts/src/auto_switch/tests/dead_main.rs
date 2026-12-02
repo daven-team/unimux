@@ -31,11 +31,15 @@ fn a_lapsed_main_is_dead_at_once_a_forbidden_one_only_when_it_persists() {
     assert_eq!(dead_main(&dead("a@x.com", Status::Forbidden, 5.0 * MIN)), None);
     // The read after the 30-minute hold was refused again: dead.
     assert_eq!(dead_main(&dead("a@x.com", Status::Forbidden, 30.0 * MIN)), Some(Dead::Forbidden));
-    // No earlier numbers: the refused read is all there is, never taken as dead.
+    // No earlier numbers: a single refused read is never taken as dead.
     let mut bare = dead("a@x.com", Status::Forbidden, 0.0);
     bare.windows.clear();
     bare.fetched_at = NOW - MIN;
     assert_eq!(dead_main(&bare), None);
+    // 1.2.8: refused since the first read 30 minutes before (the usage service keeps that time): dead.
+    let mut since_first = bare.clone();
+    since_first.fetched_at = NOW - 31.0 * MIN;
+    assert_eq!(dead_main(&since_first), Some(Dead::Forbidden));
     // 1.2.7: an unpaid subscription (the profile said `past_due` / `unpaid`) is dead at once, numbers or not.
     for sub in ["past_due", "unpaid"] {
         let mut unpaid = bare.clone();
