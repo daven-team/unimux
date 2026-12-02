@@ -196,7 +196,15 @@ impl CodexLoginManager {
                 }
             }
         });
-        session.st.lock().poll = Some(poll.abort_handle());
+        {
+            // A cancel on another thread may have ended the session since the check above: its end found no poll to abort.
+            let mut st = session.st.lock();
+            if st.ended {
+                poll.abort();
+            } else {
+                st.poll = Some(poll.abort_handle());
+            }
+        }
         let s = session.clone();
         self.later(&session, self.t.timeout, move |me| async move { me.fail(&s, LoginError::Timeout).await }.boxed());
         if session.ended() {
@@ -231,11 +239,15 @@ impl CodexLoginManager {
         }
     }
 
-    /// One poll; true once the login wrote its file (the polls stop).
+    /// One poll; true once the polls stop: the login wrote its file, or the session ended (a poll task its end did not
+    /// abort must not wake forever).
     async fn tick(&self, session: &Arc<Session>) -> bool {
         {
             let mut st = session.st.lock();
-            if st.ended || st.polling {
+            if st.ended {
+                return true;
+            }
+            if st.polling {
                 return false;
             }
             st.polling = true;
@@ -244,7 +256,10 @@ impl CodexLoginManager {
         {
             let mut st = session.st.lock();
             st.polling = false;
-            if st.ended || fingerprint.is_none() || fingerprint == st.initial {
+            if st.ended {
+                return true;
+            }
+            if fingerprint.is_none() || fingerprint == st.initial {
                 return false;
             }
             // This task stops by itself.

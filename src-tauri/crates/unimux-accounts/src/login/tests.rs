@@ -554,6 +554,8 @@ struct CodexFake {
     spawned: Mutex<Vec<PtySpec>>,
     restored: Mutex<Vec<Option<String>>>,
     changed: Mutex<Vec<String>>,
+    /// A cancel that comes (as from another thread) while the login terminal is being started.
+    cancel_on_spawn: Mutex<Option<std::sync::Weak<CodexLoginManager>>>,
 }
 
 impl CodexLoginDeps for CodexFake {
@@ -562,6 +564,10 @@ impl CodexLoginDeps for CodexFake {
     }
     fn spawn_pty(&self, spec: PtySpec) -> bool {
         self.spawned.lock().push(spec);
+        let cancel = self.cancel_on_spawn.lock().take();
+        if let Some(m) = cancel.and_then(|m| m.upgrade()) {
+            m.dispose();
+        }
         true
     }
     fn kill_pty(&self, _id: &str) {}
@@ -604,7 +610,26 @@ fn codex_fake(root: &Path) -> Arc<CodexFake> {
         spawned: Mutex::new(Vec::new()),
         restored: Mutex::new(Vec::new()),
         changed: Mutex::new(Vec::new()),
+        cancel_on_spawn: Mutex::new(None),
     })
+}
+
+#[tokio::test(start_paused = true)]
+async fn codex_a_cancel_while_the_terminal_starts_stops_the_polls() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = codex_fake(dir.path());
+    let m = CodexLoginManager::new(fake.clone(), LoginTimings::CODEX, tokio::runtime::Handle::current());
+    *fake.cancel_on_spawn.lock() = Some(Arc::downgrade(&m));
+    assert_eq!(m.start(&json!({"type": "new"})).await.to_value(), json!({"ok": false, "error": "cancelled"}));
+    assert!(!m.is_active());
+    // The poll task of the ended session stops: nothing but the test holds the manager any more.
+    advance(10 * 1500).await;
+    assert_eq!(Arc::strong_count(&m), 1, "a poll task of the cancelled session still runs");
+    // A login written afterwards is not taken.
+    *fake.fp.lock() = Some(SECRET.into());
+    advance(1500 + 1000 + 10).await;
+    assert!(fake.store.list().is_empty());
+    assert!(fake.states.lock().iter().all(|s| s.status != LoginStatus::Success));
 }
 
 #[tokio::test(start_paused = true)]
