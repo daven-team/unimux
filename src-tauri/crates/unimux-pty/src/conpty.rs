@@ -9,14 +9,15 @@
 //!   exit is reported when the pipe ends, not when the shell ends: a background child still attached to the console (a
 //!   `start /b` job) keeps running and printing until it ends, like node-pty's dll path. Only the in-box API (no Release)
 //!   closes the pseudoconsole 1 s after the shell ended (node-pty's FLUSH_DATA_INTERVAL);
-//! - the child is created suspended and put into a Job Object before it runs, so a kill ends the whole tree (dev servers
-//!   an agent started), not only the shell. The job has no kill-on-close: programs started from a terminal whose shell
-//!   ended by itself survive, as in 1.1.4. Difference to 1.1.4 (recorded in PROGRESS.md, P1 open issues): the kill ends
-//!   everything in the job, also GUI programs and new console windows started from the cell (`code .`, `start "" cmd`, a
-//!   browser that was not running yet); 1.1.4's kill ended only what was attached to the console;
-//! - a kill goes like node-pty's: input closed (after the DA1 answer when no DA1 answer was ever written, see
-//!   [`DA1_REPLY`]), ClosePseudoConsole (attached programs get CTRL_CLOSE), then the shell is terminated (exit code 1),
-//!   then the job (the rest of the tree);
+//! - the child is created suspended and put into a Job Object before it runs, so the whole tree (dev servers an agent
+//!   started) can be ended at once; only [`Pty::kill_tree`] does that (kill_all for a terminal that did not end in time,
+//!   1.1.4's `taskkill /T`). The job has no kill-on-close: programs started from a terminal whose shell ended by itself
+//!   survive, as in 1.1.4;
+//! - a kill ([`Pty::kill`], a cell closed or respawned) goes like node-pty's: input closed (after the DA1 answer when no DA1
+//!   answer was ever written, see [`DA1_REPLY`]), ClosePseudoConsole (attached programs get CTRL_CLOSE), then the shell is
+//!   terminated (exit code 1). It ends only the shell and what is attached to the console, as in 1.1.4: programs the cell
+//!   started with a window or console of their own (`code .`, `start "" cmd`, a browser that was not running yet) stay,
+//!   and so may a detached background process;
 //! - `ClosePseudoConsole` runs on its own thread while the reader keeps draining the output pipe, even when the flow gate has
 //!   paused it: OpenConsole flushes its last frame on close and blocks while nobody reads, which deadlocks a close done on
 //!   the reader thread or with a paused reader;
@@ -213,7 +214,7 @@ pub struct SpawnOptions {
     pub rows: u16,
     /// CreatePseudoConsole flags; 0 like node-pty (1 = PSEUDOCONSOLE_INHERIT_CURSOR).
     pub flags: u32,
-    /// Put the child into its own Job Object (tree kill on [`Pty::kill`]; no kill-on-close).
+    /// Put the child into its own Job Object (tree kill on [`Pty::kill_tree`]; no kill-on-close).
     pub job: bool,
     /// The complete command line instead of `file` + `args` with node-pty's quoting (a `cmd.exe /s /c "..."` line).
     pub cmdline: Option<String>,
