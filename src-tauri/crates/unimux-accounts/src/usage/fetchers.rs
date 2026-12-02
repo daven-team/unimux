@@ -251,15 +251,20 @@ pub async fn fetch_claude(deps: &FetcherDeps, r: &AccountRef) -> FetchResult {
             return Ok(held.clone());
         }
         if is_main && (response.status == 401 || response.status == 403) {
-            // Claude Code may have just renewed the token: look at the file once more before calling the login dead.
+            // Claude Code may have just renewed the token: look at the file once more before calling the login dead. The
+            // request is repeated only with another access token: the same one would get the same answer and cost a request
+            // of the usage endpoint's small hourly limit.
             if let Some(again) = reread().await {
                 let has_refresh = again.has_refresh;
+                let renewed = again.access_token != credentials.access_token;
                 credentials = again;
                 if expired(&credentials) {
                     let status = if has_refresh { Status::Dormant } else { Status::Expired };
                     return Ok(FetchResult::of(with(&known, status, None)));
                 }
-                response = request(&credentials).await?;
+                if renewed {
+                    response = request(&credentials).await?;
+                }
             }
         }
         // 403 = access denied (a paused subscription, an organisation policy), not a dead sign-in. 1.2.6: the profile tells

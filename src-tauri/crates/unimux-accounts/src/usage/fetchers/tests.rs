@@ -282,6 +282,48 @@ async fn the_main_card_shows_the_account_the_login_names_not_the_name_in_the_con
     assert_eq!((u.status, u.email.as_deref()), (Status::Forbidden, Some("b@x.io")));
 }
 
+/// A 401 or 403 of the main login re-reads its file once, but repeats the usage request only when Claude Code renewed the
+/// access token meanwhile: a lasting 403 costs one usage request (plus the profile read), not two.
+#[tokio::test]
+async fn a_rejected_main_login_is_asked_again_only_with_a_new_access_token() {
+    let usage_tokens = |f: &Fx| -> Vec<String> {
+        f.fake
+            .requests
+            .lock()
+            .iter()
+            .filter(|r| r.url.path().ends_with("/usage"))
+            .filter_map(|r| r.headers.iter().find(|(k, _)| k == "Authorization").map(|(_, v)| v.clone()))
+            .collect()
+    };
+    for status in [401, 403] {
+        // Same token after the re-read: no second usage request.
+        let f = fx(move |req, _| {
+            Ok(if req.url.path().ends_with("/profile") { response(500, "{}", &[]) } else { response(status, "{}", &[]) })
+        });
+        f.live_login("tok", NOW + 3_600_000.0, Some("r"));
+        let u = fetch_claude(&f.deps, &live()).await.usage;
+        let expect = if status == 401 { Status::Expired } else { Status::Forbidden };
+        assert_eq!(u.status, expect, "{status}");
+        assert_eq!(usage_tokens(&f), ["Bearer tok"], "{status}");
+
+        // Claude Code renewed the token meanwhile: asked once more, with the new one.
+        let mut f = fx(move |req, _| {
+            let renewed = req.headers.iter().any(|(k, v)| k == "Authorization" && v == "Bearer tok2");
+            Ok(if renewed { response(200, OK_BODY, &[]) } else { response(status, "{}", &[]) })
+        });
+        f.live_login("tok", NOW + 3_600_000.0, Some("r"));
+        let files = f.files.clone();
+        f.deps.sleep = Arc::new(move |_| {
+            let c = json!({ "claudeAiOauth": { "accessToken": "tok2", "refreshToken": "r", "expiresAt": NOW + 3_600_000.0 } });
+            files.lock().insert(PathBuf::from("/home/u/.claude/.credentials.json"), c.to_string());
+            async {}.boxed()
+        });
+        let u = fetch_claude(&f.deps, &live()).await.usage;
+        assert_eq!(u.status, Status::Ok, "{status}");
+        assert_eq!(usage_tokens(&f), ["Bearer tok", "Bearer tok2"], "{status}");
+    }
+}
+
 /// 1.2.6: `refreshTokenExpiresAt` reaches the card; absent, nothing is set.
 #[tokio::test]
 async fn the_login_end_is_read_from_the_credentials() {
@@ -307,12 +349,12 @@ async fn the_live_login_is_never_renewed_and_an_expired_one_with_a_refresh_token
     assert_eq!(f.renewals.load(Ordering::SeqCst), 0);
     f.live_login("tok", NOW - 1.0, None);
     assert_eq!(fetch_claude(&f.deps, &live()).await.usage.status, Status::Expired);
-    // A 401 of the live login: one re-read, then expired.
+    // A 401 of the live login: one re-read, then expired (the same token is not sent again).
     let f = fx(|_, _| Ok(response(401, "{}", &[])));
     f.live_login("tok", NOW + 3_600_000.0, Some("r"));
     let r = fetch_claude(&f.deps, &live()).await;
     assert_eq!((r.usage.status, r.usage.error.as_deref()), (Status::Expired, Some("http-401")));
-    assert_eq!(f.fake.calls.load(Ordering::SeqCst), 2);
+    assert_eq!(f.fake.calls.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]

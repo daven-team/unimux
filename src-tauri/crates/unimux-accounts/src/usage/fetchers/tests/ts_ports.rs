@@ -113,9 +113,11 @@ async fn ts_the_live_login_is_read_once_more_before_it_is_called_expired_or_sign
 /// "re-reads after a 401 on the main login and only then reports expired"
 #[tokio::test]
 async fn ts_a_401_of_the_live_login_is_read_again_before_it_is_expired() {
-    let f = fx(|_, n| Ok(if n == 0 { response(401, "{}", &[]) } else { response(200, OK_BODY, &[]) }));
+    let mut f = fx(|_, n| Ok(if n == 0 { response(401, "{}", &[]) } else { response(200, OK_BODY, &[]) }));
     f.live_login("tok", NOW + 3_600_000.0, Some("rt"));
+    fresh_login_on_read(&mut f, 2, fresh());
     assert_eq!(fetch_claude(&f.deps, &live()).await.usage.status, Status::Ok, "Claude Code renewed meanwhile");
+    assert_eq!(auth_of(&f.fake.requests.lock()[1]), "Bearer fresh");
     // The re-read shows an expired token with a refresh token: dormant, not expired.
     let mut f = fx(|_, _| Ok(response(401, "{}", &[])));
     f.live_login("tok", NOW + 3_600_000.0, Some("rt"));
