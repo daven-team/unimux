@@ -4,7 +4,8 @@
 //   2 exit    the exit code (i32 LE),
 //   3 replay  [u32 LE headerLen][header JSON {sizes: [{at, cols, rows}]} with byte offsets][tail bytes],
 //   4 json    any other HostToRenderer message (sshListResult ...), UTF-8 JSON,
-//   5 reset   empty: a new terminal starts under the id (its decoder starts clean, like node-pty's per process).
+//   5 reset   empty: a new terminal starts under the id (its decoder starts clean, like node-pty's per process); given on
+//             as a `reset` message, the end of a restarted cell's old output (shared/restartMute.ts).
 // PtyFrameDecoder turns them into the HostToRenderer messages TerminalManager handles. A data message carries `bytes`, the
 // size of its payload: flow control counts bytes on this host (the Electron host counts characters), so the ack is in bytes.
 import type { HostToRenderer } from './ipc';
@@ -93,6 +94,7 @@ export class PtyFrameDecoder {
         if (replay) out.push(replay);
       } else if (f.kind === FRAME_RESET) {
         this.decoders.delete(f.id);
+        out.push({ t: 'reset', id: f.id });
       } else if (f.kind === FRAME_JSON) {
         try { out.push(JSON.parse(utf8.decode(f.payload)) as HostToRenderer); } catch { /* not ours */ }
       }

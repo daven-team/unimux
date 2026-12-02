@@ -11,6 +11,7 @@ import {
 } from '../../shared/state';
 import { canSwapCells, neighborSlot } from '../../shared/gridDrag';
 import { CLI_NAMES, profileAvailable, type CliId, type CliStatusMap } from '../../shared/cliStatus';
+import { spawnStartsPty } from '../../shared/restartMute';
 import { snapshotCellRects } from './gridMotion';
 import { sessionSearchPaths } from '../../shared/sessionTrack';
 import { sshSpecName, sshStartEffects } from '../../shared/ssh';
@@ -231,7 +232,7 @@ export async function spawnCell(cellId: string, mode: 'new' | 'resume', opts: { 
   // The cell is named after the shell it starts with until its next start (Settings > Terminal may change meanwhile).
   const shell = getS().settings.shell;
   if (findCell(getS(), cellId)?.cell.shell !== shell) update((s) => updateCell(s, cellId, { shell }));
-  terminals.prepareSpawn(cellId, mode === 'resume' && sameCli ? cell.session : undefined);
+  terminals.prepareSpawn(cellId, mode === 'resume' && sameCli ? cell.session : undefined, { awaitReset: true });
   setUi((ui) => {
     const { [cellId]: _, ...rest } = ui.cellErrors;
     return { cellErrors: rest };
@@ -251,6 +252,8 @@ export async function spawnCell(cellId: string, mode: 'new' | 'resume', opts: { 
     // The call itself failed (main threw): the cell says so instead of staying blank.
     r = { ok: false, error: tr('Nie udało się uruchomić terminala: {error}', { error: error instanceof Error ? error.message : String(error) }) };
   }
+  // Without a new pty no reset frame comes: the terminal must not keep ignoring the cell's output.
+  terminals.spawnAnswered(cellId, spawnStartsPty(r));
   // The startup prompt is a one-shot: once main started the CLI with it, later restarts must not send it again.
   if (r.ok && cell.startupPrompt && (r.startedWithPrompt || mode === 'new')) update((s) => updateCell(s, cellId, { startupPrompt: undefined }));
   if (!r.ok && r.cliMissing) {

@@ -34,6 +34,7 @@ import { coalesceViewportSync, type ViewportUnsync } from '../../../shared/viewp
 import { snapCharWidth } from '../../../shared/cellWidth';
 import { AGENT_START_OSC, AGENT_START_PAYLOAD, showsLaunchLine, StartWatch, type StartScreen } from '../../../shared/startScreen';
 import { messageChannelPost, StagedQueue } from '../../../shared/stagedQueue';
+import { RestartMute } from '../../../shared/restartMute';
 
 /** The background of a cell card (--card-bg in styles.css): a local terminal draws on the card itself (1.0.7). */
 export const CARD_BG = '#131313';
@@ -163,6 +164,8 @@ class TerminalManager {
   private port: PtyPort | null = null;
   /** The Tauri host's frames (one streaming UTF-8 decoder per terminal); renewed with every port. */
   private frames = new PtyFrameDecoder();
+  /** Restarted cells whose old process may still print until the host's reset frame (see prepareSpawn). */
+  private restartMute = new RestartMute();
   /** The first terminal output of this window was reported for startup.log. */
   private firstOutput = false;
   private pending = new Map<string, Array<{ data: string; replay: boolean; sizes?: ReplaySize[] }>>();
@@ -353,6 +356,10 @@ class TerminalManager {
       done?.(m.result);
       return;
     }
+    // A restarted cell: what its old process printed before the host killed it is dropped (acked, so the host never pauses).
+    const routed = this.restartMute.route(m);
+    if (routed === 'drop') { this.ack(m); return; }
+    if (routed === 'done' || m.t === 'reset') return; // a reset only ends the wait
     if (m.t === 'data' && !this.firstOutput) { this.firstOutput = true; window.mc?.startupMark?.('first-output'); }
     if (m.t === 'exit') {
       this.exited.add(m.id);
@@ -1429,10 +1436,14 @@ class TerminalManager {
     this.setStatus(e, () => e.tracker.reset(), 'restore');
   }
 
-  /** Called right before (re)spawning the pty for a cell. */
-  prepareSpawn(cellId: string, session?: { id: string; confirmed?: boolean }): void {
+  /**
+   * Called right before (re)spawning the pty for a cell. `awaitReset` (spawnCell): the host kills the old process only after
+   * its startup checks, so the cell's output is ignored until the reset frame of the new one (see spawnAnswered).
+   */
+  prepareSpawn(cellId: string, session?: { id: string; confirmed?: boolean }, opts: { awaitReset?: boolean } = {}): void {
     const e = this.entries.get(cellId);
     this.exited.delete(cellId);
+    if (opts.awaitReset) this.restartMute.begin(cellId);
     if (!e) return;
     e.win32 = false;
     e.ptyLive = false;
@@ -1444,6 +1455,11 @@ class TerminalManager {
     e.tracker.threads.begin(session);
     // 1.1.5: an agent cell shows its start card until the CLI is up (a plain shell or an SSH session never does).
     this.startStep(e, e.agent && !e.remote ? e.start.begin(performance.now(), !!session) : e.start.stop());
+  }
+
+  /** The spawn after prepareSpawn(awaitReset) answered; `startsPty`: a new terminal (and its reset frame) follows. */
+  spawnAnswered(cellId: string, startsPty: boolean): void {
+    this.restartMute.answered(cellId, startsPty);
   }
 
   // ── the start card (startScreen.ts) ───────────────────────────────────────
@@ -1522,6 +1538,7 @@ class TerminalManager {
     this.pending.delete(cellId);
     // Bytes of a character the terminal was cut in the middle of never belong to a later terminal of the cell.
     this.frames.forget(cellId);
+    this.restartMute.end(cellId);
     if (handedOver) this.disposed.delete(cellId); else this.disposed.add(cellId);
     if (!this.entries.size && this.statusTimer) { clearInterval(this.statusTimer); this.statusTimer = null; }
   }

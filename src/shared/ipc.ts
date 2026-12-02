@@ -89,6 +89,8 @@ export type HostToRenderer =
   /** `sizes`: the pty sizes the output was written at, as offsets into `data` (see shared/replay). */
   | { t: 'replay'; id: string; data: string; sizes?: ReplaySize[] }
   | { t: 'exit'; id: string; code: number }
+  /** Tauri host only (a reset frame, src/shared/ptyFrames.ts): a new terminal starts under the id, nothing of the old one follows. */
+  | { t: 'reset'; id: string }
   | { t: 'sshListResult'; id: string; reqId: number; result: RemoteListResult }
   | { t: 'sshStatsResult'; id: string; reqId: number; result: SshStatsRun };
 

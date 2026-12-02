@@ -68,6 +68,7 @@ describe('pty frames', () => {
     ]));
     expect([...a, ...b]).toEqual([
       { t: 'data', id: 'c1', data: 'ab', bytes: 3 },
+      { t: 'reset', id: 'c1' },
       { t: 'data', id: 'c1', data: 'PS C:\\>', bytes: 7 },
     ]);
     // forget(id) (TerminalManager.dispose) does the same.
