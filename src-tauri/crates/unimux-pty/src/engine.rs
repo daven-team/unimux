@@ -6,7 +6,8 @@
 //! - renderer -> host messages of the pty port (`write`, `resize`, `ack`, `focus`, `released`) are accepted only for the
 //!   terminals the sending window owns; sizes for terminals that do not exist yet go to the early-size LRU (200);
 //! - a window that attaches (page load or reload) gets the replay tail of each of its terminals at the sizes it was
-//!   written at; the main window's attach turns flow control on (and resets every gate), its detach turns it off;
+//!   written at, with their gates reset; the main window's attach turns flow control on (and resets every gate), its detach
+//!   turns it off;
 //! - DA1: OpenConsole 1.23 holds a new terminal's output up to 3 s until the terminal answers its device-attributes query
 //!   (`ESC [ c`); while no renderer window that could answer is attached, the engine answers like xterm.js (SP5);
 //! - timeBeginPeriod(1) is held while terminals exist (Windows), so the coalescing timers and the batch windows fire on time.
@@ -193,6 +194,16 @@ impl Inner {
             Some(ext) => ext.write(data),
             None => self.manager.write(id, data),
         }
+    }
+
+    /// The terminals window `label` shows, by id.
+    fn owned_by(&self, label: &str) -> Vec<(String, Arc<Term>)> {
+        let routes = self.routes.lock();
+        let terms = self.terms.lock();
+        let mut v: Vec<(String, Arc<Term>)> =
+            terms.iter().filter(|(id, _)| routes.owner_of(id) == label).map(|(id, t)| (id.clone(), t.clone())).collect();
+        v.sort_by(|a, b| a.0.cmp(&b.0));
+        v
     }
 
     fn link_of(&self, id: &str) -> Option<Arc<Link>> {
@@ -572,15 +583,10 @@ impl PtyEngine {
             inner.focus.set(None);
             inner.set_flow_control(true);
         }
-        let mine: Vec<(String, Arc<Term>)> = {
-            let routes = inner.routes.lock();
-            let terms = inner.terms.lock();
-            let mut v: Vec<(String, Arc<Term>)> =
-                terms.iter().filter(|(id, _)| routes.owner_of(id) == label).map(|(id, t)| (id.clone(), t.clone())).collect();
-            v.sort_by(|a, b| a.0.cmp(&b.0));
-            v
-        };
-        for (id, term) in mine {
+        for (id, term) in inner.owned_by(label) {
+            // The old page never acknowledges what it was sent (a reloaded detached window too, not only the main one):
+            // counted bytes left over would keep a busy terminal over the high-water mark, paused until the watchdog.
+            term.out.reset_flow();
             inner.replay_to(&link, &id, &term);
         }
     }
@@ -592,6 +598,11 @@ impl PtyEngine {
             old.batcher.stop();
             if label == MAIN_WINDOW {
                 self.inner.set_flow_control(false);
+            } else {
+                // Nobody acknowledges its terminals' output any more: a pause is lifted now, not by the watchdog.
+                for (_, term) in self.inner.owned_by(label) {
+                    term.out.reset_flow();
+                }
             }
         }
     }
@@ -854,21 +865,22 @@ mod tests {
         assert!(typed(&json!({ "t": "write", "id": "p", "data": "x", "reply": "yes" })));
     }
 
+    struct Nowhere;
+    impl crate::batch::Transport for Nowhere {
+        fn post(&self, _seq: u64, _bytes: Vec<u8>) -> bool {
+            true
+        }
+        fn gated(&self) -> bool {
+            false
+        }
+        fn name(&self) -> &'static str {
+            "nowhere"
+        }
+    }
+
     /// test/perf-098.test.ts: "a focus message from the renderer changes the window, a new renderer clears it".
     #[test]
     fn a_focus_message_sets_the_focused_terminal_and_a_new_main_page_clears_it() {
-        struct Nowhere;
-        impl crate::batch::Transport for Nowhere {
-            fn post(&self, _seq: u64, _bytes: Vec<u8>) -> bool {
-                true
-            }
-            fn gated(&self) -> bool {
-                false
-            }
-            fn name(&self) -> &'static str {
-                "nowhere"
-            }
-        }
         let engine = PtyEngine::new();
         engine.post(MAIN_WINDOW, &json!({ "t": "focus", "id": "c1" }));
         assert_eq!(engine.stats_json()["focused"], "c1");
@@ -877,5 +889,67 @@ mod tests {
         engine.post(MAIN_WINDOW, &json!({ "t": "focus", "id": "c1" }));
         engine.post(MAIN_WINDOW, &json!({ "t": "focus", "id": 42 }));
         assert_eq!(engine.stats_json()["focused"], Value::Null);
+    }
+
+    /// An external terminal that records its pauses and resumes.
+    #[derive(Default)]
+    struct Source(Mutex<Vec<&'static str>>);
+
+    impl ExternalTerm for Source {
+        fn write(&self, _data: &[u8]) {}
+        fn resize(&self, _cols: u16, _rows: u16) {}
+        fn pause(&self) {
+            self.0.lock().push("pause");
+        }
+        fn resume(&self) {
+            self.0.lock().push("resume");
+        }
+        fn kill(&self) -> KillWait {
+            KillWait::none()
+        }
+    }
+
+    fn flow_of(engine: &PtyEngine, id: &str) -> (u64, bool) {
+        let stats = engine.stats_json();
+        let t = &stats["terminals"][id];
+        (t["unacked"].as_u64().unwrap(), t["paused"].as_bool().unwrap())
+    }
+
+    /// A detached window's renderer that reloads (a crash) never acknowledges what its old page was sent: its new page
+    /// starts with clean gates, and a detached window that closes lifts the pause of its terminals at once.
+    #[test]
+    fn a_detached_window_that_reloads_or_closes_resets_the_flow_of_its_terminals() {
+        use crate::flow::HIGH_WATER;
+        let engine = PtyEngine::new();
+        engine.attach(MAIN_WINDOW, Arc::new(Nowhere));
+        engine.attach("detached-x", Arc::new(Nowhere));
+        let src = Arc::new(Source::default());
+        let main_src = Arc::new(Source::default());
+        let handle = engine.open_external("s", 80, 24, src.clone());
+        let main_handle = engine.open_external("m", 80, 24, main_src.clone());
+        engine.route("s", Some("detached-x"));
+
+        // A busy cell passes the high-water mark of a page that dies without acknowledging it.
+        handle.push(&vec![b'x'; HIGH_WATER]);
+        main_handle.push(&vec![b'y'; HIGH_WATER / 2]);
+        assert_eq!(flow_of(&engine, "s"), (HIGH_WATER as u64, true));
+        assert_eq!(*src.0.lock(), ["pause"]);
+
+        // The reloaded page attaches: the count starts from zero and the source reads again.
+        engine.attach("detached-x", Arc::new(Nowhere));
+        assert_eq!(flow_of(&engine, "s"), (0, false));
+        assert_eq!(*src.0.lock(), ["pause", "resume"]);
+        // Another window's page leaves the main window's terminals alone.
+        assert_eq!(flow_of(&engine, "m"), ((HIGH_WATER / 2) as u64, false));
+
+        // The window closes while its cell is paused: the pause is lifted now, not by the watchdog 3 s later.
+        handle.push(&vec![b'x'; HIGH_WATER]);
+        assert_eq!(flow_of(&engine, "s"), (HIGH_WATER as u64, true));
+        engine.detach("detached-x");
+        assert_eq!(flow_of(&engine, "s"), (0, false));
+        assert_eq!(*src.0.lock(), ["pause", "resume", "pause", "resume"]);
+        assert_eq!(flow_of(&engine, "m"), ((HIGH_WATER / 2) as u64, false));
+        assert!(main_src.0.lock().is_empty());
+        assert!(engine.kill_all(Duration::from_secs(5)));
     }
 }
