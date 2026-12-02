@@ -163,6 +163,8 @@ pub fn auto_switch_text(event: &SwitchNotice, language: &str, now_ms: f64) -> (S
                 (false, false) => tr("Konto {from} nie działa (odmowa dostępu). Przełączyć na {to}?", &p),
             }
         }
+        NoticeKind::StaleSwitched => tr("Limity konta {from} nie dają się odczytać (HTTP 429) - przełączono na {to}.", &p),
+        NoticeKind::StaleOffer => tr("Limity konta {from} nie dają się odczytać (HTTP 429). Przełączyć na {to}?", &p),
     };
     (title, body)
 }
@@ -358,6 +360,20 @@ mod tests {
         d.kind = NoticeKind::DeadOffer;
         d.dead = Some(Dead::Forbidden);
         assert_eq!(auto_switch_text(&d, "pl", now).1, "Konto a@x.io nie działa (odmowa dostępu). Przełączyć na b@x.io?");
+        d.kind = NoticeKind::StaleSwitched;
+        d.dead = None;
+        assert_eq!(
+            auto_switch_text(&d, "pl", now).1,
+            "Limity konta a@x.io nie dają się odczytać (HTTP 429) - przełączono na b@x.io."
+        );
+        assert_eq!(auto_switch_text(&d, "en", now).1, "The limits of a@x.io cannot be read (HTTP 429) - switched to b@x.io.");
+        d.kind = NoticeKind::StaleOffer;
+        assert_eq!(
+            auto_switch_text(&d, "pl", now).1,
+            "Limity konta a@x.io nie dają się odczytać (HTTP 429). Przełączyć na b@x.io?"
+        );
+        assert_eq!(NoticeKind::StaleOffer.accepted(), NoticeKind::StaleSwitched);
+        assert!(NoticeKind::StaleOffer.is_offer() && !NoticeKind::StaleSwitched.is_offer());
         assert_eq!(name_of(Some(&"x".repeat(80)), Provider::Claude).len(), 60);
     }
 }

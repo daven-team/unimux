@@ -317,5 +317,7 @@ async fn tells_exhausted_once_and_switch_now_refuses_over_threshold() {
 }
 
 mod dead_main;
+mod pending;
+mod rate_limited;
 mod strategy;
 mod ts_ports;

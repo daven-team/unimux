@@ -22,6 +22,12 @@
  * normal choice (strategy, a chosen account wins), else any saved account with room. Its offer is told once in 3 hours; it
  * gets no "left" mark (a dead copy is never a candidate, and once it reads fine again it may be returned to). An expired or
  * signed-out login is the sign-in flow, not this one.
+ *
+ * 1.2.8 (after cswap #588/#620): a main account whose usage reads are refused with a 429 (`rateLimitedMain`) keeps its last
+ * numbers; they only grow within a window, so they are a lower bound: at or over a line they switch as usual. Below every
+ * line and older than 5 minutes (`staleMain`) the main account is left (reason `stale`) only for an account read at most
+ * 3 minutes ago with LANDING_ROOM under every line (`staleCandidates`); with none it stays, silently. No "left" mark, so it
+ * can be returned to once it reads again; the cooldown applies.
  */
 import { isThresholdPercent, type LimitWindowAlert } from './alerts';
 import type { MessageKey, MessageParams } from './i18n';
@@ -146,6 +152,12 @@ const RETURN_OFFER_S = 5 * 3600;
 export const FORBIDDEN_DEAD_MS = 30 * 60_000;
 /** How long the offer about a dead main account is not repeated. */
 const DEAD_NOTICE_S = 3 * 3600;
+/** 1.2.8: a rate-limited main account's last good numbers older than this do not show that it is below its lines. */
+export const STALE_MAIN_MS = 5 * 60_000;
+/** 1.2.8: leaving a rate-limited main account (`stale`) needs a landing read at most this long ago. */
+export const STALE_CANDIDATE_MAX_AGE_MS = 3 * 60_000;
+/** How long the offer about a rate-limited main account is not repeated. */
+const STALE_NOTICE_S = 3600;
 
 /** Who an account is for the settings and the memory: its e-mail, else its card id (never a token). */
 export const accountKey = (usage: Pick<ProviderUsage, 'email' | 'accountId'>): string => (usage.email || usage.accountId).toLowerCase();
@@ -180,9 +192,26 @@ export interface Trigger { window: UsageWindow['id']; percent: number; resetsAt:
 /** Numbers read now: remembered ones, a failed read or an expired sign-in never count. */
 const current = (usage: ProviderUsage) => usage.status === 'ok' && usage.source !== 'cache' && cardState(usage) !== 'expired';
 
-/** The window of the main account at or above its threshold (the fuller one when both are), or null. */
+/** 1.2.8: the latest read was refused with a 429 (the usage endpoint or a token renewal); the sign-in is still fine. */
+export const rateLimitedMain = (main: ProviderUsage): boolean =>
+  main.status === 'error' && !!main.error && (main.error === 'http-429' || main.error.endsWith('-http-429')) && cardState(main) !== 'expired';
+
+/** Numbers a switch may act on once they reach a line: read now, or the lower bound of a rate-limited account. */
+const lowerBound = (usage: ProviderUsage) => current(usage) || rateLimitedMain(usage);
+
+/**
+ * 1.2.8: a rate-limited main account whose last good numbers are older than STALE_MAIN_MS (or that has none): nobody knows
+ * whether it is still below its lines (whether it is at one is `switchTrigger`'s question).
+ */
+export const staleMain = (main: ProviderUsage, nowMs: number): boolean =>
+  rateLimitedMain(main) && (!main.windows.length || nowMs - main.fetchedAt > STALE_MAIN_MS);
+
+/**
+ * The window of the main account at or above its threshold (the fuller one when both are), or null. 1.2.8: the kept numbers
+ * of a rate-limited main account count too (a lower bound shows a crossing, never that it is below).
+ */
 export function switchTrigger(main: ProviderUsage, settings: AutoSwitchSettings, nowMs: number): Trigger | null {
-  if (!current(main)) return null;
+  if (!lowerBound(main)) return null;
   let found: Trigger | null = null;
   for (const window of main.windows) {
     const threshold = thresholdOf(settings, window.id);
@@ -199,7 +228,8 @@ export type DeadCause = 'lapsed' | 'forbidden';
 
 /**
  * The main account's latest read says it cannot work: a lapsed subscription at once, a 403 once it persists (the latest
- * refused read at least FORBIDDEN_DEAD_MS after the last good numbers; without earlier numbers never). An expired or
+ * refused read at least FORBIDDEN_DEAD_MS after the last good numbers; 1.2.8: without earlier numbers the usage service keeps
+ * the time of the first refusal as `fetchedAt`, so a 403 from the very first read counts once it persists). An expired or
  * signed-out login never counts.
  */
 export function deadMain(main: ProviderUsage): DeadCause | undefined {
@@ -270,9 +300,9 @@ function weeklyFirst(a: ProviderUsage, b: ProviderUsage, settings: AutoSwitchSet
   return mostRoomFirst(a, b, nowMs);
 }
 
-/** The main account has hit a limit: a window whose reset is ahead is used up. */
+/** The main account has hit a limit: a window whose reset is ahead is used up (1.2.8: also by a rate-limited account's kept numbers). */
 const atLimit = (main: ProviderUsage, nowMs: number): boolean =>
-  current(main) && main.windows.some((window) => window.resetsAt * 1000 > nowMs && effectivePercent(window, nowMs) >= 100);
+  lowerBound(main) && main.windows.some((window) => window.resetsAt * 1000 > nowMs && effectivePercent(window, nowMs) >= 100);
 
 /**
  * 1.2.6 (cswap #473): when the main account has hit a limit and nobody is below the thresholds, the accounts over them
@@ -292,6 +322,17 @@ export function escapeCandidates(providers: ProviderUsage[], provider: UsageProv
     return key !== mainKey && !(memory && blockedByLeft(memory, provider, key, nowMs));
   });
   return chosen(out.sort((a, b) => mostRoomFirst(a, b, nowMs)), settings, provider);
+}
+
+/**
+ * 1.2.8: where a rate-limited main account (`staleMain`) may go: the usual candidates (strategy, thresholds, no ping-pong)
+ * read at most STALE_CANDIDATE_MAX_AGE_MS ago with LANDING_ROOM under every line, so another rate-limited account is never a
+ * landing and the cooldown this move starts cannot end on an account about to cross. A chosen account stays the only one.
+ */
+export function staleCandidates(providers: ProviderUsage[], provider: UsageProvider, settings: AutoSwitchSettings, memory: AutoSwitchMemory, nowMs: number): ProviderUsage[] {
+  const fresh = rankCandidates(providers, provider, settings, memory, nowMs)
+    .filter((usage) => nowMs - usage.fetchedAt <= STALE_CANDIDATE_MAX_AGE_MS && lineRoom(usage, settings, nowMs) >= LANDING_ROOM);
+  return chosen(fresh, settings, provider);
 }
 
 /** The chosen account only, when the settings name one for the provider; every candidate otherwise. */
@@ -317,8 +358,11 @@ export function nextAvailable(providers: ProviderUsage[], provider: UsageProvide
 }
 
 export type AutoSwitchSkip = 'off' | 'noMain' | 'below' | 'cooldown' | 'offered' | 'noCandidate';
-/** `escape` (1.2.6): the at-limit escape; `dead` (1.2.6): the main account cannot work (`deadMain`, no trigger). */
-export type AutoSwitchReason = 'limit' | 'return' | 'escape' | 'dead';
+/**
+ * `escape` (1.2.6): the at-limit escape; `dead` (1.2.6): the main account cannot work (`deadMain`, no trigger); `stale`
+ * (1.2.8): its limits cannot be read (a 429) and its last numbers are old (`staleMain`, no trigger).
+ */
+export type AutoSwitchReason = 'limit' | 'return' | 'escape' | 'dead' | 'stale';
 export type AutoSwitchPlan =
   | { kind: 'none'; reason: AutoSwitchSkip; from?: ProviderUsage; trigger?: Trigger }
   /** `reason: 'return'`: back to the primary account (no trigger: the main account may be fine). */
@@ -330,11 +374,11 @@ const told = (memory: AutoSwitchMemory, provider: UsageProvider, key: string, wi
   memory.offered.some((mark) => mark.provider === provider && mark.key === key && mark.window === window && Math.abs(mark.resetsAt - resetsAt) <= SAME_PERIOD_S);
 
 /** Marks of the told notices (`offered`): an offer, a return offer and "all over the threshold" have their own keys. */
-export const offerKey = (kind: 'limit' | 'return' | 'exhausted' | 'dead', key: string): string => (kind === 'limit' ? key : `${kind}:${key}`);
+export const offerKey = (kind: 'limit' | 'return' | 'exhausted' | 'dead' | 'stale', key: string): string => (kind === 'limit' ? key : `${kind}:${key}`);
 
-/** The offer about this dead main account was told and its mark (`deadOfferMark`) has not run out. */
-const toldDead = (memory: AutoSwitchMemory, provider: UsageProvider, key: string, nowMs: number) =>
-  memory.offered.some((mark) => mark.provider === provider && mark.key === offerKey('dead', key) && mark.resetsAt * 1000 > nowMs);
+/** The offer of this kind about the main account was told and its mark (`deadOfferMark` / `staleOfferMark`) has not run out. */
+const toldUntil = (memory: AutoSwitchMemory, provider: UsageProvider, kind: 'dead' | 'stale', key: string, nowMs: number) =>
+  memory.offered.some((mark) => mark.provider === provider && mark.key === offerKey(kind, key) && mark.resetsAt * 1000 > nowMs);
 
 /**
  * What to do about `provider` after a new state of the accounts: nothing (and why), switch at once to the first of
@@ -363,15 +407,24 @@ export function planAutoSwitch(input: { providers: ProviderUsage[]; provider: Us
   }
   const dead = deadMain(from);
   const trigger = switchTrigger(from, settings, nowMs);
-  if (!trigger && !dead) return { kind: 'none', reason: 'below', from };
+  // 1.2.8: a rate-limited main account below its lines on old numbers (a crossing is a trigger like any other).
+  const stale = !dead && !trigger && staleMain(from, nowMs);
+  if (!trigger && !dead && !stale) return { kind: 'none', reason: 'below', from };
   if (cooling) return { kind: 'none', reason: 'cooldown', from, ...(trigger ? { trigger } : {}) };
   if (dead) {
     // 1.2.6: a dead main account is left like one at its limit: the normal choice, else any account with room.
-    if (mode === 'offer' && toldDead(memory, provider, key, nowMs)) return { kind: 'none', reason: 'offered', from };
+    if (mode === 'offer' && toldUntil(memory, provider, 'dead', key, nowMs)) return { kind: 'none', reason: 'offered', from };
     const usable = chosen(candidates, settings, provider);
     const picked = usable.length ? usable : escapeCandidates(providers, provider, settings, memory, nowMs);
     if (!picked.length) return { kind: 'none', reason: 'noCandidate', from };
     return { kind: mode, reason: 'dead', from, candidates: picked, dead };
+  }
+  if (stale) {
+    // 1.2.8: only to an account read just now with room to spare: no escape, no "exhausted" notice, no "left" mark.
+    if (mode === 'offer' && toldUntil(memory, provider, 'stale', key, nowMs)) return { kind: 'none', reason: 'offered', from };
+    const picked = staleCandidates(providers, provider, settings, memory, nowMs);
+    if (!picked.length) return { kind: 'none', reason: 'noCandidate', from };
+    return { kind: mode, reason: 'stale', from, candidates: picked };
   }
   if (!trigger) return { kind: 'none', reason: 'below', from };
   if (mode === 'offer' && told(memory, provider, offerKey('limit', key), trigger.window, trigger.resetsAt)) return { kind: 'none', reason: 'offered', from, trigger };
@@ -429,6 +482,9 @@ export const returnOfferMark = (nowMs: number): { window: '5h'; resetsAt: number
 /** The told mark of an offer about a dead main account (no limit period: not repeated for a few hours). */
 export const deadOfferMark = (nowMs: number): { window: '5h'; resetsAt: number } => ({ window: '5h', resetsAt: Math.floor(nowMs / 1000) + DEAD_NOTICE_S });
 
+/** 1.2.8: the told mark of an offer about a rate-limited main account (not repeated for an hour). */
+export const staleOfferMark = (nowMs: number): { window: '5h'; resetsAt: number } => ({ window: '5h', resetsAt: Math.floor(nowMs / 1000) + STALE_NOTICE_S });
+
 function prune(memory: AutoSwitchMemory, nowMs: number): AutoSwitchMemory {
   const ahead = <T extends { resetsAt: number }>(marks: T[]) => marks.filter((mark) => mark.resetsAt * 1000 > nowMs).slice(-MAX_MARKS);
   return { last: memory.last, left: ahead(memory.left), offered: ahead(memory.offered), away: memory.away };
@@ -469,8 +525,11 @@ export interface SwitchOffer {
   room?: number;
 }
 
-/** `escaped` / `escapeOffer` and `deadSwitched` / `deadOffer` (1.2.6): the at-limit escape and leaving a dead main account. */
-export type SwitchNoticeKind = 'switched' | 'returned' | 'offer' | 'returnOffer' | 'exhausted' | 'failed' | 'escaped' | 'escapeOffer' | 'deadSwitched' | 'deadOffer';
+/**
+ * `escaped` / `escapeOffer` and `deadSwitched` / `deadOffer` (1.2.6): the at-limit escape and leaving a dead main account;
+ * `staleSwitched` / `staleOffer` (1.2.8): leaving a main account whose limits cannot be read (a 429).
+ */
+export type SwitchNoticeKind = 'switched' | 'returned' | 'offer' | 'returnOffer' | 'exhausted' | 'failed' | 'escaped' | 'escapeOffer' | 'deadSwitched' | 'deadOffer' | 'staleSwitched' | 'staleOffer';
 export interface SwitchNotice {
   kind: SwitchNoticeKind;
   provider: UsageProvider;
@@ -522,12 +581,14 @@ export function autoSwitchText(event: SwitchNotice, tr: Translate, language = 'p
     case 'escapeOffer': return { title, body: tr('Wszystkie konta są ponad progiem - największy zapas ma {to} ({room}%). Przełączyć na {to}?', { to, room: event.room ?? 0 }) };
     case 'deadSwitched': return { title, body: event.dead === 'lapsed' ? tr('Konto {from} nie działa (subskrypcja wygasła) - przełączono na {to}.', { from, to }) : tr('Konto {from} nie działa (odmowa dostępu) - przełączono na {to}.', { from, to }) };
     case 'deadOffer': return { title, body: event.dead === 'lapsed' ? tr('Konto {from} nie działa (subskrypcja wygasła). Przełączyć na {to}?', { from, to }) : tr('Konto {from} nie działa (odmowa dostępu). Przełączyć na {to}?', { from, to }) };
+    case 'staleSwitched': return { title, body: tr('Limity konta {from} nie dają się odczytać (HTTP 429) - przełączono na {to}.', { from, to }) };
+    case 'staleOffer': return { title, body: tr('Limity konta {from} nie dają się odczytać (HTTP 429). Przełączyć na {to}?', { from, to }) };
   }
 }
 
 /** What the limits panel says about a pending offer (the same text as its notification). */
 export function switchOfferText(offer: SwitchOffer, tr: Translate): string {
-  const kind: SwitchNoticeKind = offer.reason === 'return' ? 'returnOffer' : offer.reason === 'escape' ? 'escapeOffer' : offer.reason === 'dead' ? 'deadOffer' : 'offer';
+  const kind: SwitchNoticeKind = offer.reason === 'return' ? 'returnOffer' : offer.reason === 'escape' ? 'escapeOffer' : offer.reason === 'dead' ? 'deadOffer' : offer.reason === 'stale' ? 'staleOffer' : 'offer';
   return autoSwitchText({
     kind, provider: offer.provider, fromEmail: offer.fromEmail, toEmail: offer.toEmail, window: offer.window, percent: offer.percent, room: offer.room,
     ...(offer.reason === 'dead' ? { dead: offer.lapsed ? 'lapsed' as const : 'forbidden' as const } : {}),

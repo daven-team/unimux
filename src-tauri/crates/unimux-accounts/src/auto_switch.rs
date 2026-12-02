@@ -2,7 +2,10 @@
 //! src/main/autoSwitch.ts). The pure part decides (cooldown, no ping-pong, one notice per limit period); [`AutoSwitcher`]
 //! runs it after every new state of the limits, keeps `auto-switch.json` (version 1) and does the switch through the same
 //! "make main" as the card's menu, with the family rules checked again right before it. 1.2.6: a main account that cannot
-//! work ([`dead_main`]: a lapsed subscription, a persisting usage 403) is left like one at its limit.
+//! work ([`dead_main`]: a lapsed subscription, a persisting usage 403) is left like one at its limit. 1.2.8 (after cswap
+//! #588/#620): a main account whose usage reads are refused with a 429 ([`rate_limited_main`]) still switches on its kept
+//! numbers once they reach a line (they only grow, so they are a lower bound); below every line it is left ([`stale_main`],
+//! reason `Stale`) only for an account read minutes ago with `LANDING_ROOM` under every line.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -206,6 +209,13 @@ const RETURN_OFFER_S: f64 = 5.0 * 3600.0;
 pub const FORBIDDEN_DEAD_MS: f64 = 30.0 * 60_000.0;
 /// How long the notice (offer) about a dead main account is not repeated.
 const DEAD_NOTICE_S: f64 = 3.0 * 3600.0;
+/// 1.2.8: a rate-limited main account whose last good numbers are older than this cannot be trusted to be below its lines
+/// (it is the account in use, so its real usage may be anywhere above them).
+pub const STALE_MAIN_MS: f64 = 5.0 * 60_000.0;
+/// 1.2.8: leaving a rate-limited main account (`Reason::Stale`) needs a landing read at most this long ago.
+pub const STALE_CANDIDATE_MAX_AGE_MS: f64 = 3.0 * 60_000.0;
+/// How long the offer about a rate-limited main account is not repeated.
+const STALE_NOTICE_S: f64 = 3600.0;
 
 /// `accountKey`: its e-mail, else its card id (never a token).
 pub fn account_key(usage: &ProviderUsage) -> String {
@@ -256,9 +266,26 @@ fn current(usage: &ProviderUsage) -> bool {
     usage.status == Status::Ok && usage.source != Source::Cache && card_state(usage) != CardState::Expired
 }
 
-/// `switchTrigger`: the window of the main account at or above its threshold (the fuller one when both are).
+/// `/(?:^|-)http-429$/` (`rate_limited` of the usage service): the usage endpoint or a token renewal answered 429.
+fn rate_limited_error(error: Option<&str>) -> bool {
+    error.is_some_and(|e| e == "http-429" || e.ends_with("-http-429"))
+}
+
+/// `rateLimitedMain` (1.2.8): the latest read of this account was refused with a 429 (a failed read, the sign-in still
+/// fine). Its kept numbers (`Source::Cache`) are a lower bound: usage only grows within a window.
+pub fn rate_limited_main(main: &ProviderUsage) -> bool {
+    main.status == Status::Error && rate_limited_error(main.error.as_deref()) && card_state(main) != CardState::Expired
+}
+
+/// Numbers a switch may act on once they reach a line: read now, or the lower bound of a rate-limited account.
+fn lower_bound(usage: &ProviderUsage) -> bool {
+    current(usage) || rate_limited_main(usage)
+}
+
+/// `switchTrigger`: the window of the main account at or above its threshold (the fuller one when both are). 1.2.8: the
+/// kept numbers of a rate-limited main account count too (a lower bound shows a crossing, never that it is below).
 pub fn switch_trigger(main: &ProviderUsage, settings: &AutoSwitchSettings, now_ms: f64) -> Option<Trigger> {
-    if !current(main) {
+    if !lower_bound(main) {
         return None;
     }
     let mut found: Option<Trigger> = None;
@@ -289,7 +316,8 @@ pub enum Dead {
 
 /// `deadMain`: the main account's latest read says it cannot work: a lapsed subscription at once, a 403 once it persists
 /// (the latest read refused and no good read for `FORBIDDEN_DEAD_MS` before it: the read after the 403 hold was refused
-/// again; without any earlier numbers a 403 is never taken as dead). An expired or signed-out login is a different flow
+/// again; 1.2.8: without any earlier numbers the usage service keeps the time of the first refusal as `fetched_at`, so a
+/// 403 from the very first read counts once it persists, a one-off one never). An expired or signed-out login is a different flow
 /// (sign in again) and never counts here.
 pub fn dead_main(main: &ProviderUsage) -> Option<Dead> {
     match main.status {
@@ -301,6 +329,13 @@ pub fn dead_main(main: &ProviderUsage) -> Option<Dead> {
         Status::Forbidden if main.attempt_at.is_some_and(|at| at - main.fetched_at >= FORBIDDEN_DEAD_MS) => Some(Dead::Forbidden),
         _ => None,
     }
+}
+
+/// `staleMain` (1.2.8): a rate-limited main account (`rate_limited_main`) whose last good numbers are older than
+/// `STALE_MAIN_MS` (or that has none): nobody knows whether it is still below its lines. Whether it is at one is
+/// `switch_trigger`'s question.
+pub fn stale_main(main: &ProviderUsage, now_ms: f64) -> bool {
+    rate_limited_main(main) && (main.windows.is_empty() || now_ms - main.fetched_at > STALE_MAIN_MS)
 }
 
 fn blocked_by_left(memory: &AutoSwitchMemory, provider: Provider, key: &str, now_ms: f64) -> bool {
@@ -430,9 +465,10 @@ pub fn rank_candidates(
     usable
 }
 
-/// The main account has hit a limit: a window whose reset is ahead is used up.
+/// The main account has hit a limit: a window whose reset is ahead is used up (1.2.8: also by the kept numbers of a
+/// rate-limited main account).
 fn at_limit(main: &ProviderUsage, now_ms: f64) -> bool {
-    current(main) && main.windows.iter().any(|w| w.resets_at * 1000.0 > now_ms && effective_percent(w, now_ms) >= 100.0)
+    lower_bound(main) && main.windows.iter().any(|w| w.resets_at * 1000.0 > now_ms && effective_percent(w, now_ms) >= 100.0)
 }
 
 /// 1.2.6 (cswap #473): the at-limit escape. When the main account has hit a limit and no saved account is below the
@@ -467,6 +503,24 @@ pub fn escape_candidates(
         .collect();
     js_sort(&mut out, |a, b| most_room_first(a, b, now_ms));
     chosen(out, settings, provider)
+}
+
+/// `staleCandidates` (1.2.8): where a rate-limited main account (`stale_main`) may go: the usual candidates (strategy,
+/// thresholds, no ping-pong) read at most `STALE_CANDIDATE_MAX_AGE_MS` ago with `LANDING_ROOM` under every line, so a
+/// failed read (another rate-limited account) is never a landing and the cooldown this move starts cannot end on an
+/// account about to cross. A chosen account stays the only one looked at.
+pub fn stale_candidates(
+    providers: &[ProviderUsage],
+    provider: Provider,
+    settings: &AutoSwitchSettings,
+    memory: &AutoSwitchMemory,
+    now_ms: f64,
+) -> Vec<ProviderUsage> {
+    let fresh: Vec<ProviderUsage> = rank_candidates(providers, provider, settings, memory, now_ms, false)
+        .into_iter()
+        .filter(|u| now_ms - u.fetched_at <= STALE_CANDIDATE_MAX_AGE_MS && line_room(u, settings, now_ms) >= LANDING_ROOM)
+        .collect();
+    chosen(fresh, settings, provider)
 }
 
 fn chosen(candidates: Vec<ProviderUsage>, settings: &AutoSwitchSettings, provider: Provider) -> Vec<ProviderUsage> {
@@ -531,6 +585,8 @@ pub enum Reason {
     Escape,
     /// 1.2.6: the main account cannot work (`dead_main`; no trigger).
     Dead(Dead),
+    /// 1.2.8: the main account's limits cannot be read (a 429) and its last numbers are old (`stale_main`; no trigger).
+    Stale,
 }
 
 impl Reason {
@@ -541,6 +597,7 @@ impl Reason {
             Reason::Return => "return",
             Reason::Escape => "escape",
             Reason::Dead(_) => "dead",
+            Reason::Stale => "stale",
         }
     }
 }
@@ -577,9 +634,10 @@ pub fn offer_key(kind: &str, key: &str) -> String {
     if kind == "limit" { key.to_string() } else { format!("{kind}:{key}") }
 }
 
-/// The offer about this dead main account was told and its mark (`dead_offer_mark`) has not run out.
-fn told_dead(memory: &AutoSwitchMemory, provider: Provider, key: &str, now_ms: f64) -> bool {
-    let key = offer_key("dead", key);
+/// The offer of this `kind` about the main account ("dead": `dead_offer_mark`, "stale": `stale_offer_mark`) was told and
+/// its mark has not run out.
+fn told_until(memory: &AutoSwitchMemory, provider: Provider, kind: &str, key: &str, now_ms: f64) -> bool {
+    let key = offer_key(kind, key);
     memory.offered.iter().any(|m| m.provider == provider && m.key == key && m.resets_at * 1000.0 > now_ms)
 }
 
@@ -628,7 +686,9 @@ pub fn plan_auto_switch(
     }
     let dead = dead_main(from);
     let trigger = switch_trigger(from, settings, now_ms);
-    if dead.is_none() && trigger.is_none() {
+    // 1.2.8: a rate-limited main account below its lines on old numbers (a crossing is a trigger like any other).
+    let stale = dead.is_none() && trigger.is_none() && stale_main(from, now_ms);
+    if dead.is_none() && trigger.is_none() && !stale {
         return Plan::None(Skip::Below);
     }
     if cooling {
@@ -638,7 +698,7 @@ pub fn plan_auto_switch(
         // 1.2.6: a dead main account is left like one at its limit: the normal choice, else any account with room. Its
         // offer is told once in a few hours; it gets no "left" mark (a dead copy is never a candidate anyway, and once it
         // reads fine again it may be returned to).
-        if !switch && told_dead(memory, provider, &key, now_ms) {
+        if !switch && told_until(memory, provider, "dead", &key, now_ms) {
             return Plan::None(Skip::Offered);
         }
         let usable = chosen(candidates, settings, provider);
@@ -648,6 +708,18 @@ pub fn plan_auto_switch(
             return Plan::None(Skip::NoCandidate);
         }
         return Plan::Act { switch, reason: Reason::Dead(cause), from: from.clone(), trigger: None, candidates };
+    }
+    if stale {
+        // 1.2.8: only to an account read just now with room to spare (one nobody can measure is no better a place): no
+        // escape, no "exhausted" notice, and no "left" mark (no trigger), so it can be returned to once it reads again.
+        if !switch && told_until(memory, provider, "stale", &key, now_ms) {
+            return Plan::None(Skip::Offered);
+        }
+        let candidates = stale_candidates(providers, provider, settings, memory, now_ms);
+        if candidates.is_empty() {
+            return Plan::None(Skip::NoCandidate);
+        }
+        return Plan::Act { switch, reason: Reason::Stale, from: from.clone(), trigger: None, candidates };
     }
     let Some(trigger) = trigger else { return Plan::None(Skip::Below) };
     if !switch && told(memory, provider, &offer_key("limit", &key), trigger.window, trigger.resets_at) {
@@ -783,6 +855,11 @@ pub fn dead_offer_mark(now_ms: f64) -> (WindowId, f64) {
     (WindowId::FiveHour, (now_ms / 1000.0).floor() + DEAD_NOTICE_S)
 }
 
+/// `staleOfferMark` (1.2.8): an offer about a rate-limited main account is not repeated for an hour.
+pub fn stale_offer_mark(now_ms: f64) -> (WindowId, f64) {
+    (WindowId::FiveHour, (now_ms / 1000.0).floor() + STALE_NOTICE_S)
+}
+
 /// `normalizeAutoSwitchMemory`: damaged entries are dropped.
 pub fn normalize_auto_switch_memory(value: Option<&Value>) -> AutoSwitchMemory {
     let Some(v) = js::record(value) else { return AutoSwitchMemory::default() };
@@ -874,6 +951,9 @@ pub enum NoticeKind {
     /// 1.2.6: the main account cannot work (`SwitchNotice::dead` says why).
     DeadSwitched,
     DeadOffer,
+    /// 1.2.8: the main account's limits cannot be read (a 429): switched to / offers an account read just now.
+    StaleSwitched,
+    StaleOffer,
 }
 
 impl NoticeKind {
@@ -884,12 +964,20 @@ impl NoticeKind {
             Reason::Return => (NoticeKind::ReturnOffer, NoticeKind::Returned),
             Reason::Escape => (NoticeKind::EscapeOffer, NoticeKind::Escaped),
             Reason::Dead(_) => (NoticeKind::DeadOffer, NoticeKind::DeadSwitched),
+            Reason::Stale => (NoticeKind::StaleOffer, NoticeKind::StaleSwitched),
         }
     }
 
     /// An offer (with a "Switch to X" button).
     pub fn is_offer(self) -> bool {
-        matches!(self, NoticeKind::Offer | NoticeKind::ReturnOffer | NoticeKind::EscapeOffer | NoticeKind::DeadOffer)
+        matches!(
+            self,
+            NoticeKind::Offer
+                | NoticeKind::ReturnOffer
+                | NoticeKind::EscapeOffer
+                | NoticeKind::DeadOffer
+                | NoticeKind::StaleOffer
+        )
     }
 
     /// What an accepted offer of this kind did.
@@ -898,6 +986,7 @@ impl NoticeKind {
             NoticeKind::ReturnOffer => NoticeKind::Returned,
             NoticeKind::EscapeOffer => NoticeKind::Escaped,
             NoticeKind::DeadOffer => NoticeKind::DeadSwitched,
+            NoticeKind::StaleOffer => NoticeKind::StaleSwitched,
             _ => NoticeKind::Switched,
         }
     }
@@ -964,12 +1053,20 @@ pub struct AutoSwitcherOptions {
 
 const RETRY_BUSY: Duration = Duration::from_secs(5);
 
+/// 1.2.8: the wait before the next retry while a swap or a login keeps the switcher busy: 5 s, doubling up to 80 s (a long
+/// login is not polled every few seconds; the next state of the limits looks again anyway).
+fn busy_retry_delay(retries: u32) -> Duration {
+    RETRY_BUSY * 2u32.pow(retries.min(4))
+}
+
 struct Inner {
     memory: AutoSwitchMemory,
     offer: Option<SwitchOffer>,
     running: bool,
     pending: Option<Vec<ProviderUsage>>,
     retry: Option<tokio::task::JoinHandle<()>>,
+    /// Busy retries in a row (`busy_retry_delay`); back to 0 once a state is looked at while not busy.
+    busy_retries: u32,
 }
 
 /// `AutoSwitcher`.
@@ -978,19 +1075,33 @@ pub struct AutoSwitcher {
     inner: Mutex<Inner>,
 }
 
-/// Clears `running` however the evaluation ends.
-struct Running<'a>(&'a AutoSwitcher);
+/// Clears `running` when the evaluation ends early (a panic, a dropped future); a normal end hands `running` over or clears
+/// it under the lock that takes the parked state ([`AutoSwitcher::next_or_stop`]) and disarms this.
+struct Running<'a>(&'a AutoSwitcher, bool);
+
+impl<'a> Running<'a> {
+    fn new(switcher: &'a AutoSwitcher) -> Self {
+        Self(switcher, true)
+    }
+
+    fn disarm(&mut self) {
+        self.1 = false;
+    }
+}
 
 impl Drop for Running<'_> {
     fn drop(&mut self) {
-        self.0.inner.lock().running = false;
+        if self.1 {
+            self.0.inner.lock().running = false;
+        }
     }
 }
 
 impl AutoSwitcher {
     pub fn new(o: AutoSwitcherOptions) -> Arc<Self> {
         let memory = Self::load(&o.file);
-        Arc::new(Self { o, inner: Mutex::new(Inner { memory, offer: None, running: false, pending: None, retry: None }) })
+        let inner = Inner { memory, offer: None, running: false, pending: None, retry: None, busy_retries: 0 };
+        Arc::new(Self { o, inner: Mutex::new(inner) })
     }
 
     pub fn current_offer(&self) -> Option<SwitchOffer> {
@@ -1019,16 +1130,36 @@ impl AutoSwitcher {
             }
             g.running = true;
         }
-        let _running = Running(self.as_ref());
-        let mut next = Some(providers);
+        self.drain(providers).await;
+    }
+
+    /// Looks at `state` and then at every state parked meanwhile; the caller holds `running`, which ends here.
+    async fn drain(self: &Arc<Self>, state: Vec<ProviderUsage>) {
+        let mut running = Running::new(self.as_ref());
+        let mut next = Some(state);
         while let Some(state) = next {
             self.inner.lock().pending = None;
+            if !(self.o.busy)() {
+                self.inner.lock().busy_retries = 0;
+            }
             self.drop_stale_offer(&state);
             for provider in Provider::ALL {
                 self.evaluate(provider, &state).await;
             }
-            next = self.inner.lock().pending.take();
+            next = self.next_or_stop();
         }
+        running.disarm();
+    }
+
+    /// The state parked while `running` (it keeps `running` for it), or `running` ends: one lock, so a state parked at the
+    /// last moment is never lost.
+    fn next_or_stop(&self) -> Option<Vec<ProviderUsage>> {
+        let mut g = self.inner.lock();
+        let next = g.pending.take();
+        if next.is_none() {
+            g.running = false;
+        }
+        next
     }
 
     pub fn dispose(&self) {
@@ -1037,15 +1168,17 @@ impl AutoSwitcher {
         }
     }
 
-    /// Busy now: the same evaluation runs again in a few seconds with the latest state.
+    /// Busy now: the same evaluation runs again in a few seconds with the latest state (`busy_retry_delay`).
     fn later(self: &Arc<Self>) {
         let mut g = self.inner.lock();
         if g.retry.is_some() {
             return;
         }
+        let delay = busy_retry_delay(g.busy_retries);
+        g.busy_retries = g.busy_retries.saturating_add(1);
         let weak = Arc::downgrade(self);
         g.retry = Some(self.o.rt.spawn(async move {
-            tokio::time::sleep(RETRY_BUSY).await;
+            tokio::time::sleep(delay).await;
             let Some(me) = weak.upgrade() else { return };
             me.inner.lock().retry = None;
             let providers = (me.o.providers)();
@@ -1101,12 +1234,14 @@ impl AutoSwitcher {
             let to = self.first_allowed(provider, &candidates).await;
             let (window, resets_at) = match (reason, trigger) {
                 (Reason::Dead(_), _) => dead_offer_mark(now),
+                (Reason::Stale, _) => stale_offer_mark(now),
                 (Reason::Return, _) | (_, None) => return_offer_mark(now),
                 (_, Some(t)) => (t.window, t.resets_at),
             };
             let key = match reason {
                 Reason::Return => offer_key("return", settings.primary.get(&provider).map_or("", String::as_str)),
                 Reason::Dead(_) => offer_key("dead", &from_key),
+                Reason::Stale => offer_key("stale", &from_key),
                 _ => offer_key("limit", &from_key),
             };
             self.remember(remember_told(&self.memory(), provider, &key, window, resets_at, now));
@@ -1214,7 +1349,20 @@ impl AutoSwitcher {
 
     async fn run(self: &Arc<Self>, provider: Provider, candidates: Vec<ProviderUsage>) -> SwapResult {
         self.inner.lock().running = true;
-        let _running = Running(self.as_ref());
+        let mut running = Running::new(self.as_ref());
+        let result = self.run_candidates(provider, candidates).await;
+        // 1.2.8: a state of the limits that came while this ran was parked; it is looked at now (it keeps `running`), not
+        // only with the next poll.
+        let parked = self.next_or_stop();
+        running.disarm();
+        if let Some(state) = parked {
+            let me = self.clone();
+            self.o.rt.spawn(async move { me.drain(state).await });
+        }
+        result
+    }
+
+    async fn run_candidates(&self, provider: Provider, candidates: Vec<ProviderUsage>) -> SwapResult {
         let from = main_card(&(self.o.providers)(), provider).cloned();
         let mut refusal: Option<SwapResult> = None;
         for candidate in &candidates {
@@ -1265,7 +1413,9 @@ impl AutoSwitcher {
         let same_main =
             main.is_some_and(|m| offer.from_email.as_ref().is_none_or(|f| f.is_empty() || account_key(m) == f.to_lowercase()));
         let reason = offer.reason == Reason::Return
-            || main.is_some_and(|m| switch_trigger(m, &settings, self.now()).is_some() || dead_main(m).is_some());
+            || main.is_some_and(|m| {
+                switch_trigger(m, &settings, self.now()).is_some() || dead_main(m).is_some() || stale_main(m, self.now())
+            });
         let target = providers.iter().any(|u| u.account_id == offer.to);
         if !settings.enabled || !same_main || !reason || !target {
             self.set_offer(None);
