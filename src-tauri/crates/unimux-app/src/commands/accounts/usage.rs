@@ -25,7 +25,8 @@ use unimux_accounts::auto_switch::{
 use unimux_accounts::claude::ClaudeAccounts;
 use unimux_accounts::codex::{CodexIdentity, codex_identity_key, compare_codex_identity, is_codex_account_id};
 use unimux_accounts::codex_activate::{
-    CodexActivateDeps, activate_codex_account, check_codex_target, read_live_codex_identity, reconcile_codex_live,
+    CodexActivateDeps, activate_codex_account, check_codex_target, read_live_codex, read_live_codex_identity,
+    reconcile_codex_live,
 };
 use unimux_accounts::codex_store::CodexAccountsStore;
 use unimux_accounts::identity::{Custody, IdentityMatch, TokenFamily, custody_of};
@@ -420,7 +421,9 @@ impl Hub {
         // Codex swap.
         if !self.claude.slot.is_codex_running() {
             let me = self.clone();
-            if let Ok(live) = tokio::task::spawn_blocking(move || reconcile_codex_live(&me.codex_deps())).await {
+            // A live auth.json Codex is rewriting right now is unknown, not a sign-out: the card keeps its key (and with it its
+            // numbers and backoff) until the next poll reads the file whole.
+            if let Ok(Ok(live)) = tokio::task::spawn_blocking(move || reconcile_codex_live(&me.codex_deps())).await {
                 *self.codex_live.lock() = live;
             }
         }
@@ -516,7 +519,9 @@ impl Hub {
         let result = tokio::task::spawn_blocking(move || {
             let deps = me.codex_deps();
             let result = activate_codex_account(&deps, &id);
-            *me.codex_live.lock() = read_live_codex_identity(&deps);
+            if let Ok(live) = read_live_codex(&deps) {
+                *me.codex_live.lock() = live;
+            }
             result
         })
         .await

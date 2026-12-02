@@ -111,10 +111,10 @@ fn an_outside_switch_marks_the_twin_that_left_as_outdated() {
     fs::write(c.live.join("auth.json"), auth("alice")).unwrap();
     let bob = c.add_saved("bob");
     activate_codex_account(&c.deps(), &bob);
-    assert_eq!(reconcile_codex_live(&c.deps()).and_then(|i| i.user_id).as_deref(), Some("user-bob"));
+    assert_eq!(reconcile_codex_live(&c.deps()).unwrap().and_then(|i| i.user_id).as_deref(), Some("user-bob"));
     // Another tool (or `codex login`) puts carol in.
     fs::write(c.live.join("auth.json"), auth("carol")).unwrap();
-    assert_eq!(reconcile_codex_live(&c.deps()).and_then(|i| i.user_id).as_deref(), Some("user-carol"));
+    assert_eq!(reconcile_codex_live(&c.deps()).unwrap().and_then(|i| i.user_id).as_deref(), Some("user-carol"));
     assert!(c.store.get(&bob).unwrap().outdated);
     assert_eq!(read_live_codex_identity(&c.deps()).and_then(|i| i.email).as_deref(), Some("carol@example.com"));
 }
@@ -155,7 +155,7 @@ fn a_reconcile_never_interleaves_with_a_make_main_on_another_thread() {
     let c = setup();
     fs::write(c.live.join("auth.json"), auth("alice")).unwrap();
     let bob = c.add_saved("bob");
-    reconcile_codex_live(&c.deps());
+    reconcile_codex_live(&c.deps()).unwrap();
     // The reconcile reads the live auth.json (alice); right then a whole "make main" of bob runs on another thread. Without
     // the Codex files lock it finished in that gap, and the reconcile then took bob (now live, live_family) for the account
     // that left outside the app: bob outdated, live back to alice.
@@ -166,7 +166,7 @@ fn a_reconcile_never_interleaves_with_a_make_main_on_another_thread() {
     let mut deps = c.deps();
     let (started_seam, handle_seam) = (started.clone(), handle.clone());
     deps.read_text = Some(Arc::new(move |path: &Path| {
-        let text = crate::js::read_text(path).ok();
+        let text = crate::js::read_text(path);
         if path.file_name().is_some_and(|n| n == "auth.json") && !started_seam.swap(true, Ordering::SeqCst) {
             let (done_tx, done_rx) = mpsc::channel();
             let (d, id) = (swap_deps.clone(), swap_bob.clone());
@@ -180,7 +180,7 @@ fn a_reconcile_never_interleaves_with_a_make_main_on_another_thread() {
         }
         text
     }));
-    reconcile_codex_live(&deps);
+    reconcile_codex_live(&deps).unwrap();
     let swap = handle.lock().unwrap().take().expect("the seam started the swap").join().unwrap();
     assert_eq!(swap, SwapResult::ok(Some("bob@example.com".into())));
     assert_eq!(c.live_user().as_deref(), Some("user-bob"));
@@ -188,7 +188,55 @@ fn a_reconcile_never_interleaves_with_a_make_main_on_another_thread() {
     assert!(!record.outdated && record.live_family, "the new main account was marked outdated");
     assert_eq!(c.store.live().and_then(|l| l.record_id).as_deref(), Some(bob.as_str()));
     // The next poll finds nothing changed.
-    reconcile_codex_live(&c.deps());
+    reconcile_codex_live(&c.deps()).unwrap();
+    assert!(!c.store.get(&bob).unwrap().outdated);
+    assert_eq!(c.store.live().and_then(|l| l.record_id).as_deref(), Some(bob.as_str()));
+}
+
+#[test]
+fn a_live_login_that_cannot_be_read_now_is_unknown_not_a_sign_out() {
+    let c = setup();
+    // No auth.json: nobody is signed in.
+    assert_eq!(read_live_codex(&c.deps()), Ok(None));
+    // An API key, or a file without a login: no ChatGPT login.
+    fs::write(c.live.join("auth.json"), r#"{"OPENAI_API_KEY":"sk-fake"}"#).unwrap();
+    assert_eq!(read_live_codex(&c.deps()), Ok(None));
+    fs::write(c.live.join("auth.json"), "{}").unwrap();
+    assert_eq!(read_live_codex(&c.deps()), Ok(None));
+    // Codex rewrites the file in place: empty, cut short or not an object means unknown.
+    let full = auth("alice");
+    for partial in ["", &full[..full.len() / 2], "null", "[]"] {
+        fs::write(c.live.join("auth.json"), partial).unwrap();
+        assert_eq!(read_live_codex(&c.deps()), Err(LiveCodexUnknown), "{partial:?}");
+        assert_eq!(read_live_codex_identity(&c.deps()), None);
+    }
+    // A read error other than a missing file (locked by another process) is unknown too.
+    let mut deps = c.deps();
+    deps.read_text = Some(Arc::new(|_: &Path| Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))));
+    assert_eq!(read_live_codex(&deps), Err(LiveCodexUnknown));
+    deps.read_text = Some(Arc::new(|_: &Path| Err(std::io::Error::from(std::io::ErrorKind::NotFound))));
+    assert_eq!(read_live_codex(&deps), Ok(None));
+    fs::write(c.live.join("auth.json"), &full).unwrap();
+    assert_eq!(read_live_codex(&c.deps()).unwrap().and_then(|i| i.user_id).as_deref(), Some("user-alice"));
+}
+
+#[test]
+fn a_reconcile_that_meets_a_half_written_live_login_changes_nothing() {
+    let c = setup();
+    fs::write(c.live.join("auth.json"), auth("alice")).unwrap();
+    let bob = c.add_saved("bob");
+    assert!(activate_codex_account(&c.deps(), &bob).ok);
+    assert_eq!(reconcile_codex_live(&c.deps()).unwrap().and_then(|i| i.user_id).as_deref(), Some("user-bob"));
+    let full = auth("bob");
+    fs::write(c.live.join("auth.json"), &full[..full.len() / 3]).unwrap();
+    assert_eq!(reconcile_codex_live(&c.deps()), Err(LiveCodexUnknown));
+    // Not taken for an outside switch: bob's copy is not marked outdated and stays the live record.
+    let record = c.store.get(&bob).unwrap();
+    assert!(!record.outdated && record.live_family);
+    assert_eq!(c.store.live().and_then(|l| l.record_id).as_deref(), Some(bob.as_str()));
+    // Codex finished writing: the next poll finds nothing changed.
+    fs::write(c.live.join("auth.json"), &full).unwrap();
+    assert_eq!(reconcile_codex_live(&c.deps()).unwrap().and_then(|i| i.user_id).as_deref(), Some("user-bob"));
     assert!(!c.store.get(&bob).unwrap().outdated);
     assert_eq!(c.store.live().and_then(|l| l.record_id).as_deref(), Some(bob.as_str()));
 }
