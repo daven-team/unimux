@@ -202,6 +202,11 @@ impl Hub {
                 sleep: Arc::new(|d| tokio::time::sleep(d).boxed()),
                 // The usage endpoint counts its limit per client: the app reads as itself, never as Claude Code.
                 user_agent: unimux_net::calls::product_user_agent(unimux_core::VERSION),
+                // The main card's labels when `.claude.json` names another account than the login's own ids.
+                claude_login_owner: Some({
+                    let c = claude.clone();
+                    Arc::new(move |ids: &unimux_accounts::live::LoginIds| c.record_of_login(ids))
+                }),
             };
 
             let (m1, m2, m3, m4, m5, m6) = (me.clone(), me.clone(), me.clone(), me.clone(), me.clone(), me.clone());

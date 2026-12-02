@@ -23,6 +23,7 @@ use crate::identity::{
     identity_from_oauth_account, is_account_id, is_account_id_value,
 };
 use crate::js;
+use crate::live::{LiveLogin, LiveOwner, login_ids, login_ids_of, resolve_live_owner};
 use crate::locks::{LockError, LockOptions, with_claude_locks};
 use crate::refresh::{ProfileLocks, RefreshOutcome};
 use crate::results::{Recovery, SwapError, SwapResult};
@@ -289,6 +290,15 @@ fn perform(deps: &ActivateDeps, target_id: &str) -> Result<SwapResult, Abort> {
     // Profile locks first (the target and every record that may receive the outgoing login): a renewal still in flight ends
     // before Claude Code's locks are taken, and none can overwrite the copy saved under them.
     let live = store.live();
+    // The records the live login itself may belong to (its ids, the saved copy holding it), read once more under the locks.
+    let pre_creds = read_snap(&*deps.fs, &paths.credentials).ok().flatten();
+    let pre_ids = pre_creds.as_ref().and_then(|c| login_ids_of(&c.data));
+    let pre_config = read_snap(&*deps.fs, &paths.claude_json)
+        .ok()
+        .flatten()
+        .map(|j| identity_from_oauth_account(j.data.get("oauthAccount")))
+        .unwrap_or_default();
+    let pre_owner = outgoing_owner(deps, pre_creds.as_ref(), &pre_config, target_id);
     let outgoing_ids: Vec<String> = store
         .list()
         .into_iter()
@@ -296,7 +306,9 @@ fn perform(deps: &ActivateDeps, target_id: &str) -> Result<SwapResult, Abort> {
             r.id != target_id
                 && custody_of(r.custody) != Custody::Quarantined
                 && (live.as_ref().and_then(|l| l.record_id.as_deref()) == Some(r.id.as_str())
-                    || live.as_ref().is_some_and(|l| compare_identity(&r.identity, &l.identity) == IdentityMatch::Same))
+                    || live.as_ref().is_some_and(|l| compare_identity(&r.identity, &l.identity) == IdentityMatch::Same)
+                    || pre_owner == LiveOwner::Record(r.id.clone())
+                    || pre_ids.as_ref().is_some_and(|ids| ids.names(&r.identity)))
         })
         .map(|r| r.id)
         .collect();
@@ -310,6 +322,22 @@ fn perform(deps: &ActivateDeps, target_id: &str) -> Result<SwapResult, Abort> {
             exchange(deps, &paths, &roster, target_id, &dir, &locked)
         })
         .map_err(Abort::Lock)?
+    })
+}
+
+/// The owner of the live login among the records that may receive it (never the target, never a set-aside one), as
+/// [`resolve_live_owner`] tells it from the login's ids and the saved copies.
+fn outgoing_owner(deps: &ActivateDeps, live_creds: Option<&Snap>, config: &AccountIdentity, target_id: &str) -> LiveOwner {
+    let Some(o) = oauth(live_creds) else { return LiveOwner::Config };
+    let login = LiveLogin { ids: login_ids(o), refresh_token: str_of(o.get("refreshToken")).map(str::to_string) };
+    if login.ids.is_none() {
+        return LiveOwner::Config;
+    }
+    let records: Vec<ManagedAccount> =
+        deps.store.list().into_iter().filter(|r| r.id != target_id && custody_of(r.custody) != Custody::Quarantined).collect();
+    let preferred = deps.store.live().and_then(|l| l.record_id);
+    resolve_live_owner(&records, &login, config, preferred.as_deref(), &mut |r| {
+        deps.store.dir_of(&r.id).ok().and_then(|d| saved_refresh_token(&*deps.fs, &d))
     })
 }
 
@@ -401,10 +429,29 @@ fn exchange(
         return Err(Abort::code(SwapError::NoMain));
     }
     let dead = live_creds.as_ref().is_some_and(|c| is_cleared_login(&c.data));
+    // Whose login it is: the account its own ids name (or the saved copy holding it) wins over the name in `.claude.json`,
+    // which another program may have rewritten while the login stayed. Without ids, or with ids that agree, the name decides.
+    let owner = if identified { outgoing_owner(deps, live_creds.as_ref(), &live_id, target_id) } else { LiveOwner::Config };
+    let ids = live_creds.as_ref().and_then(|c| login_ids_of(&c.data));
+    let owner_id = match (&owner, &ids) {
+        (LiveOwner::Record(id), _) => store.get(id).map_or_else(|| live_id.clone(), |r| identity_fields(&r.identity)),
+        (LiveOwner::Ids, Some(ids)) => ids.identity(),
+        _ => live_id.clone(),
+    };
+    // The config names someone the login is not: the login is saved only into a record proven to be its owner, with that
+    // record's own labels, never the config's.
+    let relabelled = owner != LiveOwner::Config;
     // Checked again under the locks against whoever is signed in right now (the stored live identity may lag behind).
     let target = store.get(target_id);
     let target_snap = read_snap(fs, &dir.join(".credentials.json"))?;
-    let signed = signed_in.then_some(&live_id);
+    // The login is the target's own (only its name was rewritten): swapping its saved copy in would replace a newer login.
+    if relabelled
+        && let (Some(ids), Some(t)) = (&ids, &target)
+        && ids.names(&t.identity)
+    {
+        return Err(Abort::named(SwapError::SameAccount, &t.identity.email.clone().filter(|e| !e.is_empty())));
+    }
+    let signed = signed_in.then_some(&owner_id);
     if let Some((e, email)) = activation_refusal(target.as_ref(), signed, roster, fresh_at(target_snap.as_ref(), (deps.now)())) {
         return Err(Abort::Fail(e, email));
     }
@@ -420,18 +467,19 @@ fn exchange(
     };
     // The outgoing login goes into its own record (the one the app knows as live first); an account the app did not know
     // gets one, so a login is never dropped. Never the target itself.
-    let same: Vec<ManagedAccount> = if identified {
-        store
+    let same: Vec<ManagedAccount> = match &owner {
+        LiveOwner::Record(id) => store.get(id).into_iter().collect(),
+        _ if identified => store
             .list()
             .into_iter()
             .filter(|r| {
                 r.id != target_id
                     && custody_of(r.custody) != Custody::Quarantined
-                    && compare_identity(&r.identity, &live_id) == IdentityMatch::Same
+                    && compare_identity(&r.identity, &owner_id) == IdentityMatch::Same
+                    && !ids.as_ref().is_some_and(|ids| ids.rules_out(&r.identity))
             })
-            .collect()
-    } else {
-        Vec::new()
+            .collect(),
+        _ => Vec::new(),
     };
     let named = store.live().and_then(|l| l.record_id);
     let existing = same
@@ -445,6 +493,11 @@ fn exchange(
         && !locked.contains(&e.id)
     {
         return Err(Abort::code(SwapError::Busy));
+    }
+    // The ids rule out the account the config names and no record is theirs: whose login it is cannot be told by name, so
+    // it goes into no record and nothing is swapped (the live login stays as it is; the next reconcile adopts its account).
+    if relabelled && usable && existing.is_none() {
+        return Err(Abort::code(SwapError::NoMain));
     }
     let created = usable && existing.is_none();
     // Live tokens an interrupted swap may have left under this identity (`heldTokens`) are not this account's.
@@ -526,7 +579,19 @@ fn exchange(
                 &out_dir.join(".credentials.json"),
                 &stringify(&with_key(out_creds.as_ref().map_or(&empty, |c| &c.data), "claudeAiOauth", oauth_v)),
             )?;
-            let account_v = live_account.clone().map_or(Value::Null, Value::Object);
+            // A relabelled config names another account: the record keeps its own labels.
+            let account_v = match (&existing, relabelled) {
+                (Some(e), true) => {
+                    let mut own = out_json.as_ref().and_then(|j| js::record(j.data.get("oauthAccount"))).cloned();
+                    own = own.filter(|a| {
+                        str_of(a.get("emailAddress")).is_some()
+                            && compare_identity(&identity_from_oauth_account(Some(&Value::Object(a.clone()))), &e.identity)
+                                == IdentityMatch::Same
+                    });
+                    Value::Object(own.unwrap_or_else(|| account_of_record(e)))
+                }
+                _ => live_account.clone().map_or(Value::Null, Value::Object),
+            };
             write(
                 deps,
                 &out_dir.join(".claude.json"),

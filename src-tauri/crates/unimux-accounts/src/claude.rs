@@ -20,9 +20,9 @@ use crate::activate::{
     ActivateDeps, RECOVERY_RETRY, activation_journal_pending, recover_activation_with_retry, recover_interrupted_activation,
 };
 use crate::cswap::{CswapRoster, Os, RealCswapFs, cswap_roster_path, cswap_wrote_since, read_cswap_roster};
-use crate::identity::{AccountIdentity, LiveIdentityUnknown};
+use crate::identity::{AccountIdentity, Custody, LiveIdentityUnknown, custody_of};
 use crate::legacy_swap::recover_interrupted_swap;
-use crate::live::{profile_expiry, profile_login_absent, read_signed_in_claude_identity};
+use crate::live::{LoginIds, profile_expiry, profile_login_absent, read_live_owner_identity};
 use crate::locks::LockOptions;
 use crate::migrate::{MigrationDeps, MigrationReport, migrate_accounts};
 use crate::reconcile::{
@@ -34,7 +34,7 @@ use crate::refresh::{ProfileLocks, RefreshOutcome};
 use crate::refs::{AccountRef, PanelInfo, RefsInput, accounts_panel_info, claude_refs};
 use crate::results::Recovery;
 use crate::resync::{ResyncDeps, ResyncError, ResyncResult, Seen, resync_active_backup};
-use crate::rules::{family_refresh_allowed, saved_copy_dead};
+use crate::rules::{family_refresh_allowed, saved_copy_dead, saved_refresh_token};
 use crate::slot::SwapSlot;
 use crate::store::{AccountsStore, ManagedAccount};
 use crate::swapfs::{RealSwapFs, SwapFs, env_get, swap_paths};
@@ -248,15 +248,38 @@ impl ClaudeAccounts {
         }
     }
 
-    /// `readLiveIdentity`: the live Claude login's identity; `Err` when a file cannot be read or parsed right now.
+    /// `readLiveIdentity`: the live Claude login's identity; `Err` when a file cannot be read or parsed right now. The
+    /// account the login itself names (its ids, else the saved copy holding it) wins over the name in `.claude.json`, which
+    /// another program may have rewritten ([`read_live_owner_identity`]).
     pub fn read_live_identity(&self) -> Result<Option<AccountIdentity>, LiveIdentityUnknown> {
-        read_signed_in_claude_identity(
+        let records: Vec<ManagedAccount> =
+            self.store.list().into_iter().filter(|r| custody_of(r.custody) != Custody::Quarantined).collect();
+        let preferred = self.store.live().and_then(|l| l.record_id);
+        read_live_owner_identity(
             env_get(&self.env, "CLAUDE_CODE_OAUTH_TOKEN"),
             env_get(&self.env, "CLAUDE_CONFIG_DIR"),
             &self.cfg.home,
             self.cfg.darwin,
             &mut |p| crate::js::read_text(p),
+            &records,
+            preferred.as_deref(),
+            &mut |r| self.store.dir_of(&r.id).ok().and_then(|dir| saved_refresh_token(&RealSwapFs, &dir)),
         )
+    }
+
+    /// The identity of the one visible saved account the live login's own ids name (the main card's labels when
+    /// `.claude.json` names another account); `None` when none or several do.
+    pub fn record_of_login(&self, ids: &LoginIds) -> Option<AccountIdentity> {
+        let named: Vec<ManagedAccount> = self
+            .store
+            .list()
+            .into_iter()
+            .filter(|r| custody_of(r.custody) != Custody::Quarantined && ids.names(&r.identity))
+            .collect();
+        match named.as_slice() {
+            [only] => Some(only.identity.clone()),
+            _ => None,
+        }
     }
 
     fn journal_pending(&self) -> std::io::Result<bool> {

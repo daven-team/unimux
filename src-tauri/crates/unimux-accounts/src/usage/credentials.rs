@@ -15,6 +15,7 @@ use serde_json::Value;
 use super::parse::decode_jwt_claims;
 use crate::identity::{AccountIdentity, identity_from_oauth_account};
 use crate::js;
+use crate::live::{LoginIds, login_ids};
 
 /// How long a failed Keychain read (denied, missing, timed out) is remembered, so a regular poll never raises a prompt.
 pub const KEYCHAIN_HOLD: Duration = Duration::from_secs(30 * 60);
@@ -199,6 +200,8 @@ pub struct ClaudeCredentials {
     pub refresh_hash: Option<String>,
     /// 1.2.6: `refreshTokenExpiresAt` (epoch ms): after it the login needs a new sign-in. Only this number is read.
     pub refresh_expires_at: Option<f64>,
+    /// The account ids stored in the login itself (Claude Code 2.1.33x on); `None` for older logins and the env token.
+    pub ids: Option<LoginIds>,
 }
 
 /// `claudePlanLabel`: "Max 20x", "Pro".
@@ -253,6 +256,7 @@ pub async fn read_claude_credentials(source: &CredentialSource) -> Option<Claude
             has_refresh: false,
             refresh_hash: None,
             refresh_expires_at: None,
+            ids: None,
         });
     }
     let raw = source.claude_login_text().await?;
@@ -266,6 +270,8 @@ pub async fn read_claude_credentials(source: &CredentialSource) -> Option<Claude
         refresh_hash: refresh.map(js::sha256_hex),
         refresh_expires_at: oauth.get("refreshTokenExpiresAt").and_then(Value::as_f64).filter(|v| v.is_finite() && *v > 0.0),
         plan: claude_plan_label(oauth.get("subscriptionType"), oauth.get("rateLimitTier")),
+        // macOS keeps the main login in the Keychain: its identity stays the config's there, as before.
+        ids: if source.darwin { None } else { login_ids(&oauth) },
     })
 }
 

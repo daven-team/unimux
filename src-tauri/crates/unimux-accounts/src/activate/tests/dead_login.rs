@@ -180,6 +180,7 @@ fn read(s: &D, r: &AccountRef, status: u16, outcome: RefreshOutcome) -> Read {
         })),
         sleep: Arc::new(|_| async {}.boxed()),
         user_agent: "unimux/test".into(),
+        claude_login_owner: None,
     };
     let usage = futures::executor::block_on(fetch_claude(&deps, r)).usage;
     Read { usage, requests: endpoint.requests.load(Ordering::SeqCst), renewals: renewals.load(Ordering::SeqCst) }

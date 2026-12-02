@@ -174,6 +174,7 @@ fn ts_cswaps_own_copy_of_a_gives_one_card_per_account_and_the_target_is_never_re
         })),
         sleep: Arc::new(|_| async {}.boxed()),
         user_agent: "unimux/test".into(),
+        claude_login_owner: None,
     };
     let usage = futures::executor::block_on(fetch_claude(&deps, &cards[1])).usage;
     assert_eq!(usage.status, Status::Elsewhere);

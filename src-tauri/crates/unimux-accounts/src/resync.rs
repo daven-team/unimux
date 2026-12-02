@@ -16,9 +16,10 @@ use sha2::{Digest, Sha256};
 
 use crate::identity::{AccountIdentity, IdentityMatch, TokenFamily, compare_identity, identity_from_oauth_account};
 use crate::js;
+use crate::live::login_ids_of;
 use crate::locks::{LockError, LockOptions, with_claude_locks};
 use crate::refresh::ProfileLocks;
-use crate::rules::{is_cleared_login, token_hash};
+use crate::rules::{is_cleared_login, saved_refresh_token, token_hash};
 use crate::store::{AccountsStore, StoreError};
 use crate::swapfs::{SwapFs, SwapPaths, WriteError, atomic_write, read_snap, stringify, stringify2, with_key};
 
@@ -119,6 +120,14 @@ pub fn resync_active_backup(
             let same = |json: &crate::swapfs::Snap| {
                 compare_identity(&identity_from_oauth_account(json.data.get("oauthAccount")), expected) == IdentityMatch::Same
             };
+            // The ids the login itself carries outrank the name in `.claude.json` (another program may have rewritten that
+            // to this account while the login stayed another one's): a login they rule out is never this record's.
+            if let Some(ids) = creds.as_ref().and_then(|c| login_ids_of(&c.data)) {
+                let named = json.as_ref().map(|j| identity_from_oauth_account(j.data.get("oauthAccount"))).unwrap_or_default();
+                if ids.rules_out(expected) || ids.rules_out(&named) {
+                    return Ok(Look::Result(ResyncResult::Mismatch));
+                }
+            }
             if let (Some(c), Some(j)) = (&creds, &json)
                 && is_cleared_login(&c.data)
             {
@@ -186,13 +195,24 @@ pub fn resync_active_backup(
     });
     let same_account =
         own_json.as_ref().is_some_and(|j| stringify_opt(j.data.get("oauthAccount")) == stringify_opt(account.as_ref()));
-    if let Some(held) = deps.store.get(record_id).and_then(|r| r.held_tokens) {
+    let held = deps.store.get(record_id).and_then(|r| r.held_tokens);
+    if let Some(held) = &held {
         // The hold ends once the live login is a different one (rewritten since) or exactly the record's own saved copy.
         let live_text = live_refresh.and_then(Value::as_str).unwrap_or("");
         let own_is_live = own_oauth.is_some_and(|o| js_strict_eq(o.get("refreshToken"), live_refresh));
-        if token_hash(live_text) == held && !own_is_live {
+        if token_hash(live_text) == *held && !own_is_live {
             return Ok(ResyncResult::Held);
         }
+    }
+    // New tokens that are another account's saved copy are that account's login under a name rewritten to this one: copying
+    // them would replace this record's own login. Nothing is written (nor the record's marks changed).
+    if !same_tokens
+        && let Some(live_text) = live_refresh.and_then(Value::as_str)
+        && held_by_another(deps, record_id, expected, live_text)
+    {
+        return Ok(ResyncResult::Mismatch);
+    }
+    if held.is_some() {
         deps.store.set_held_tokens(record_id, None)?;
     }
     if same_tokens && same_account {
@@ -226,6 +246,16 @@ pub fn resync_active_backup(
         deps.store.set_dead_tokens(record_id, None)?;
     }
     Ok(ResyncResult::Copied)
+}
+
+/// Another record's saved copy holds exactly this refresh token (a copy of the same account, such as a set-aside duplicate,
+/// does not count). Read without that record's profile lock: the copies are replaced atomically and only compared here.
+fn held_by_another(deps: &ResyncDeps<'_>, record_id: &str, expected: &AccountIdentity, live_refresh: &str) -> bool {
+    deps.store.list().iter().any(|r| {
+        r.id != record_id
+            && compare_identity(&r.identity, expected) != IdentityMatch::Same
+            && deps.store.dir_of(&r.id).ok().and_then(|dir| saved_refresh_token(deps.fs, &dir)).is_some_and(|t| t == live_refresh)
+    })
 }
 
 /// `a === b` for JSON values read from a file (strings and numbers compare by value; objects never equal).

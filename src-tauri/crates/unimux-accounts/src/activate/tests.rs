@@ -980,4 +980,5 @@ fn the_journal_names_no_secret_and_has_the_1_1_4_shape() {
 }
 
 mod dead_login;
+mod relabelled;
 mod ts_ports;

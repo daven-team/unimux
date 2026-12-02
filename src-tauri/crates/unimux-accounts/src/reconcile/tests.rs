@@ -518,4 +518,5 @@ fn a_holder_promoted_to_live_takes_the_live_family() {
     assert_eq!((r.custody, r.family), (Some(Custody::App), Some(TokenFamily::Live)));
 }
 
+mod relabelled;
 mod ts_ports;

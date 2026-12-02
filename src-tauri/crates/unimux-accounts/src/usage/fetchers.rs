@@ -19,6 +19,7 @@ use super::parse::{parse_claude_usage, parse_codex_plan, parse_codex_rate_limits
 use super::subscription::parse_profile;
 use super::types::{HeldBy, Provider, ProviderUsage, Source, Status, held_by_of};
 use crate::identity::AccountIdentity;
+use crate::live::LoginIds;
 use crate::refresh::RefreshOutcome;
 use crate::refresh::renew::TokenFetch;
 use crate::refs::AccountRef;
@@ -49,6 +50,24 @@ pub struct FetcherDeps {
     pub sleep: SleepFn,
     /// `unimux/<version>`: the usage endpoint counts its limit per client, so never Claude Code's.
     pub user_agent: String,
+    /// The identity of the one saved account the live login's ids name ([`OwnerOfLogin`]); `None`: no record is looked up.
+    pub claude_login_owner: Option<OwnerOfLogin>,
+}
+
+/// The saved account the live login's own ids name (exactly one), for the labels of the main card when `.claude.json`
+/// names another account.
+pub type OwnerOfLogin = Arc<dyn Fn(&LoginIds) -> Option<AccountIdentity> + Send + Sync>;
+
+/// The identity the main card shows: the config's, unless the login's own ids rule it out (another program rewrote the name
+/// while the login stayed); then the labels of the saved account the ids name, or the ids alone (no e-mail, no organisation
+/// of another account).
+fn main_card_identity(deps: &FetcherDeps, config: AccountIdentity, ids: Option<&LoginIds>) -> AccountIdentity {
+    match ids {
+        Some(ids) if ids.rules_out(&config) => {
+            deps.claude_login_owner.as_ref().and_then(|f| f(ids)).filter(|i| ids.names(i)).unwrap_or_else(|| ids.identity())
+        }
+        _ => config,
+    }
 }
 
 /// `FetchResult`.
@@ -134,6 +153,7 @@ pub async fn fetch_claude(deps: &FetcherDeps, r: &AccountRef) -> FetchResult {
         return FetchResult::of(with(&u, Status::Expired, Some("login-dead")));
     };
     let identity = read_claude_identity(&source);
+    let identity = if is_main { main_card_identity(deps, identity, credentials.ids.as_ref()) } else { identity };
     let owner = AccountIdentity {
         account_uuid: identity.account_uuid.clone(),
         organization_uuid: identity.organization_uuid.clone(),

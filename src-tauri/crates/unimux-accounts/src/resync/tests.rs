@@ -271,3 +271,110 @@ fn an_empty_shell_left_by_a_failed_refresh_never_overwrites_the_saved_copy() {
         assert_eq!(fx.own(&p, ".credentials.json").as_deref(), Some(saved.as_str()), "{shell}");
     }
 }
+
+fn b() -> AccountIdentity {
+    AccountIdentity { email: Some("b@x.com".into()), account_uuid: Some("ub".into()), ..Default::default() }
+}
+
+impl Fx {
+    fn add_as(&self, identity: AccountIdentity, custody: Custody) -> String {
+        let (id, _) = self.store.prepare().unwrap();
+        self.store
+            .commit(&ManagedAccount { id: id.clone(), added_at: 1.0, identity, custody: Some(custody), ..Default::default() })
+            .unwrap();
+        id
+    }
+    fn resync_as(&self, id: &str, expected: &AccountIdentity) -> ResyncResult {
+        let d = ResyncDeps {
+            paths: &self.paths,
+            store: &self.store,
+            fs: &RealSwapFs,
+            locks: &self.locks,
+            profiles: &self.profiles,
+            delay: &|_| {},
+            seen: None,
+        };
+        resync_active_backup(&d, id, expected).unwrap()
+    }
+    fn save(&self, id: &str, name: &str, text: &str) {
+        let dir = self.store.dir_of(id).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(name), text).unwrap();
+    }
+}
+
+const B_COPY: &str = r#"{"claudeAiOauth":{"accessToken":"fake-acc-b","refreshToken":"fake-ref-b","expiresAt":5}}"#;
+const B_JSON: &str = r#"{"oauthAccount":{"emailAddress":"b@x.com","accountUuid":"ub"}}"#;
+
+/// Another program (Claude Desktop's Code tab) rewrote `oauthAccount` to B while the login stayed A's (its ids say so):
+/// B's saved login is never overwritten, nor its dead mark cleared.
+#[test]
+fn a_config_naming_b_over_a_login_whose_ids_are_as_never_overwrites_bs_saved_login() {
+    let fx = Fx::new();
+    let ra = fx.add_as(a(), Custody::Foreign);
+    let rb = fx.add_as(b(), Custody::Live);
+    fx.save(&rb, ".credentials.json", B_COPY);
+    fx.save(&rb, ".claude.json", B_JSON);
+    fx.store.set_dead_tokens(&rb, Some(&token_hash("fake-ref-b"))).unwrap();
+    std::fs::write(
+        &fx.paths.credentials,
+        r#"{"claudeAiOauth":{"accessToken":"fake-acc-a2","refreshToken":"fake-ref-a2","expiresAt":5,"accountUuid":"ua"}}"#,
+    )
+    .unwrap();
+    std::fs::write(&fx.paths.claude_json, B_JSON).unwrap();
+    assert_eq!(fx.resync_as(&rb, &b()), ResyncResult::Mismatch);
+    assert_eq!(fx.own(&rb, ".credentials.json").as_deref(), Some(B_COPY));
+    assert_eq!(fx.own(&rb, ".claude.json").as_deref(), Some(B_JSON));
+    assert_eq!(fx.store.get(&rb).unwrap().dead_tokens, Some(token_hash("fake-ref-b")));
+    // Under the login's own owner the config still names someone else: nothing is copied into A either.
+    assert_eq!(fx.resync_as(&ra, &a()), ResyncResult::Mismatch);
+    assert_eq!(fx.own(&ra, ".credentials.json"), None);
+    // A cleared login whose ids are A's is not B's dead login: B's copy is not marked.
+    fx.store.set_dead_tokens(&rb, None).unwrap();
+    std::fs::write(&fx.paths.credentials, r#"{"claudeAiOauth":{"accessToken":"","refreshToken":"","accountUuid":"ua"}}"#)
+        .unwrap();
+    assert_eq!(fx.resync_as(&rb, &b()), ResyncResult::Mismatch);
+    assert_eq!(fx.store.get(&rb).unwrap().dead_tokens, None);
+}
+
+/// No ids in the login (older Claude Code), but it is exactly another record's saved copy: never copied.
+#[test]
+fn a_live_login_that_is_another_records_saved_copy_is_never_copied_into_this_one() {
+    let fx = Fx::new();
+    let ra = fx.add_as(a(), Custody::Foreign);
+    let rb = fx.add_as(b(), Custody::Live);
+    fx.save(&ra, ".credentials.json", r#"{"claudeAiOauth":{"accessToken":"fake-acc-a","refreshToken":"fake-ref-a"}}"#);
+    fx.save(&rb, ".credentials.json", B_COPY);
+    fx.store.set_dead_tokens(&rb, Some(&token_hash("fake-ref-b"))).unwrap();
+    std::fs::write(&fx.paths.credentials, r#"{"claudeAiOauth":{"accessToken":"fake-acc-a9","refreshToken":"fake-ref-a"}}"#)
+        .unwrap();
+    std::fs::write(&fx.paths.claude_json, B_JSON).unwrap();
+    assert_eq!(fx.resync_as(&rb, &b()), ResyncResult::Mismatch);
+    assert_eq!(fx.own(&rb, ".credentials.json").as_deref(), Some(B_COPY));
+    assert_eq!(fx.store.get(&rb).unwrap().dead_tokens, Some(token_hash("fake-ref-b")));
+    // A set-aside duplicate of B holding the token is B's own copy: that one does not stop the copy.
+    let b2 = r#"{"claudeAiOauth":{"accessToken":"fake-acc-b2","refreshToken":"fake-ref-b2"}}"#;
+    std::fs::write(&fx.paths.credentials, b2).unwrap();
+    let dup = fx.add_as(b(), Custody::Quarantined);
+    fx.save(&dup, ".credentials.json", b2);
+    assert_eq!(fx.resync_as(&rb, &b()), ResyncResult::Copied);
+    assert!(fx.own(&rb, ".credentials.json").unwrap().contains("fake-ref-b2"));
+    assert_eq!(fx.store.get(&rb).unwrap().dead_tokens, None);
+}
+
+/// Ids that agree with the config, and no ids at all: copied exactly as before.
+#[test]
+fn ids_that_agree_with_the_config_or_no_ids_copy_as_before() {
+    for creds in [
+        r#"{"claudeAiOauth":{"accessToken":"fake-acc-b3","refreshToken":"fake-ref-b3","accountUuid":"ub"}}"#,
+        r#"{"claudeAiOauth":{"accessToken":"fake-acc-b3","refreshToken":"fake-ref-b3"}}"#,
+    ] {
+        let fx = Fx::new();
+        let rb = fx.add_as(b(), Custody::Live);
+        fx.save(&rb, ".credentials.json", B_COPY);
+        std::fs::write(&fx.paths.credentials, creds).unwrap();
+        std::fs::write(&fx.paths.claude_json, B_JSON).unwrap();
+        assert_eq!(fx.resync_as(&rb, &b()), ResyncResult::Copied);
+        assert_eq!(fx.own(&rb, ".credentials.json").as_deref(), Some(creds));
+    }
+}

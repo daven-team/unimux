@@ -76,6 +76,7 @@ fn fx(answer: impl Fn(&Request, usize) -> Result<Response, FetchError> + Send + 
             refresh_claude: None,
             sleep: Arc::new(|_| async {}.boxed()),
             user_agent: "unimux/1.2.0".into(),
+            claude_login_owner: None,
         },
     }
 }
@@ -228,6 +229,57 @@ async fn a_usage_403_asks_the_profile_whether_the_subscription_lapsed() {
     // A failed profile read keeps today's 403.
     let (u, _) = run("not json".into(), true).await;
     assert_eq!((u.status, u.error.as_deref()), (Status::Forbidden, Some("http-403")));
+}
+
+/// The config names B (another program rewrote it) while the live login is A's, as its own ids say: the main card shows A's
+/// labels (from A's saved record) or none, never B's, and a 403 is judged by A's profile.
+#[tokio::test]
+async fn the_main_card_shows_the_account_the_login_names_not_the_name_in_the_config() {
+    let lapsed = json!({
+        "account": { "uuid": "ua" },
+        "organization": { "uuid": "org-1", "subscription_status": "canceled", "rate_limit_tier": "default_claude_ai", "organization_type": "claude_max" },
+    })
+    .to_string();
+    let setup = |status: u16, ids: bool, owner: bool| {
+        let body = lapsed.clone();
+        let mut f = fx(move |req, _| {
+            Ok(if req.url.path().ends_with("/profile") { response(200, &body, &[]) } else { response(status, OK_BODY, &[]) })
+        });
+        let mut oauth = json!({ "accessToken": "tok", "refreshToken": "r", "expiresAt": NOW + 3_600_000.0 });
+        if ids {
+            oauth["accountUuid"] = json!("ua");
+            oauth["organizationUuid"] = json!("org-1");
+        }
+        f.put("/home/u/.claude/.credentials.json", json!({ "claudeAiOauth": oauth }));
+        f.put(
+            "/home/u/.claude.json",
+            json!({ "oauthAccount": { "emailAddress": "b@x.io", "organizationName": "Org B", "accountUuid": "ub", "organizationUuid": "org-b" } }),
+        );
+        if owner {
+            f.deps.claude_login_owner = Some(Arc::new(|ids: &LoginIds| {
+                (ids.account_uuid == "ua").then(|| AccountIdentity {
+                    email: Some("a@x.io".into()),
+                    org: Some("Org A".into()),
+                    account_uuid: Some("ua".into()),
+                    organization_uuid: Some("org-1".into()),
+                })
+            }));
+        }
+        f
+    };
+    let u = fetch_claude(&setup(200, true, true).deps, &live()).await.usage;
+    assert_eq!((u.status, u.email.as_deref(), u.org.as_deref()), (Status::Ok, Some("a@x.io"), Some("Org A")));
+    // No saved account of A: no labels rather than B's.
+    let u = fetch_claude(&setup(200, true, false).deps, &live()).await.usage;
+    assert_eq!((u.status, u.email.as_deref(), u.org.as_deref()), (Status::Ok, None, None));
+    // A 403 asks the profile, which is A's: it counts (before, B's uuid made it someone else's).
+    let u = fetch_claude(&setup(403, true, true).deps, &live()).await.usage;
+    assert_eq!((u.status, u.email.as_deref()), (Status::Lapsed, Some("a@x.io")));
+    // No ids in the login (older Claude Code): the config's labels, and A's profile is not taken for B, as before.
+    let u = fetch_claude(&setup(200, false, true).deps, &live()).await.usage;
+    assert_eq!((u.email.as_deref(), u.org.as_deref()), (Some("b@x.io"), Some("Org B")));
+    let u = fetch_claude(&setup(403, false, true).deps, &live()).await.usage;
+    assert_eq!((u.status, u.email.as_deref()), (Status::Forbidden, Some("b@x.io")));
 }
 
 /// 1.2.6: `refreshTokenExpiresAt` reaches the card; absent, nothing is set.
