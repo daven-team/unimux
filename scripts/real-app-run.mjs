@@ -27,7 +27,7 @@ export const SCRIPTS = [
   { file: 'verify-team-start.mjs', gate: true },
   // verify-*.mjs (verify-workspace-ui.mjs is a module: capture-readme.mjs --verify runs it)
   ...['accounts-ui', 'agent-close', 'agent-prompt', 'auto-switch-ui', 'conv-export', 'conv-search', 'db-core', 'db-mysql-ui', 'db-pg-ui',
-    'db-redis-ui', 'db-redis', 'db-sqlite-ui', 'dead-login-ui', 'detach-db', 'first-login-ui', 'git-layout', 'grid-tabs', 'grid-templates',
+    'db-redis-ui', 'db-redis', 'db-sqlite-ui', 'dead-login-ui', 'detach-db', 'file-drop', 'first-login-ui', 'git-layout', 'grid-tabs', 'grid-templates',
     'layout-ui', 'limits-ui', 'mcp-app', 'mcp-cli', 'mcp-team', 'notify-actions', 'prompt-queue', 'safety-ui', 'sftp-edit', 'sftp-path',
     'sftp-ui', 'sidebar-anchor', 'ssh-bar', 'ssh-paths', 'ssh-ui', 'start-screen', 'status-ui', 'team-panel', 'team-stuck', 'tree-ui',
     'update-wait', 'waiting-ui'].map((name) => ({ file: `verify-${name}.mjs` })),
