@@ -4,7 +4,8 @@
 // for the claude and codex commands (they print a fixed demo session, post status hooks and never contact a model), demo
 // transcripts for the context meter, SSH hosts on the local test server scripts/ssh-test-server.mjs (status bar, SFTP and
 // a fake shell), a second test server whose host key is not trusted yet (the connect card), a SQLite file, a local
-// Postgres (scripts/pg-test-server.mjs) and Redis (scripts/redis-test-server.mjs), notes and snippets.
+// Postgres (scripts/pg-test-server.mjs) and Redis (scripts/redis-test-server.mjs), notes and snippets, and demo Claude and Codex
+// accounts whose limits come from a local stand-in for the usage endpoints (MC_USAGE_*_URL).
 // --only captures the named images only (the rest of the run is skipped); --hold keeps the app running after the setup and
 // prints its debug port (for trying steps by hand), --verify runs scripts/verify-workspace-ui.mjs at the end.
 // Requires Node >=22, installed dependencies, and a desktop session (the window is placed off screen).
@@ -12,6 +13,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
+import { createServer as createHttpServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -289,6 +291,35 @@ writeFileSync(join(codexDir, `rollout-${today.toISOString().slice(0, 19).replace
   { type: 'event_msg', payload: { type: 'token_count', info: { last_token_usage: { input_tokens: 150_000, output_tokens: 7_800, total_tokens: 157_800 }, model_context_window: 272_000 } } },
 ].map((l) => JSON.stringify(l)).join('\n') + '\n');
 
+// Demo AI accounts for the Accounts & limits panel (fake tokens; their limits come from the local usage stand-in below).
+// Claude: alex is signed in to Claude Code (main), sam and robin are saved accounts; Codex: jordan.
+const claudeLogin = (name, plan, tier) => ({ claudeAiOauth: { accessToken: `fake-access-${name}`, refreshToken: `fake-refresh-${name}`, expiresAt: Date.now() + 30 * 86_400_000, scopes: ['user:inference'], subscriptionType: plan, rateLimitTier: tier } });
+const claudeWho = (name, org) => ({ emailAddress: `${name}@example.com`, organizationName: org, accountUuid: `demo-uuid-${name}`, organizationUuid: `demo-org-${name}` });
+const claudeAccounts = [
+  { name: 'alex', org: 'Alex Demo', plan: 'max', tier: 'default_claude_max_5x', id: '6f1d2c3b-1a2b-4c3d-8e4f-000000000001', custody: 'live', family: 'live' },
+  { name: 'sam', org: 'Atlas', plan: 'team', tier: 'default_claude_max_5x', id: '6f1d2c3b-1a2b-4c3d-8e4f-000000000002', custody: 'app', family: 'own' },
+  { name: 'robin', org: 'Robin Demo', plan: 'pro', tier: 'default_claude_ai', id: '6f1d2c3b-1a2b-4c3d-8e4f-000000000003', custody: 'app', family: 'own' },
+];
+writeFileSync(join(home, '.claude', '.credentials.json'), JSON.stringify(claudeLogin('alex', 'max', 'default_claude_max_5x')));
+writeFileSync(join(home, '.claude.json'), JSON.stringify({ oauthAccount: claudeWho('alex', 'Alex Demo'), projects: {} }));
+mkdirSync(join(data, 'accounts'), { recursive: true });
+writeFileSync(join(data, 'accounts', 'accounts.json'), JSON.stringify({
+  version: 2,
+  claude: claudeAccounts.map((a, i) => ({ id: a.id, addedAt: i + 1, email: `${a.name}@example.com`, org: a.org, accountUuid: `demo-uuid-${a.name}`, organizationUuid: `demo-org-${a.name}`, custody: a.custody, family: a.family })),
+  live: { email: 'alex@example.com', org: 'Alex Demo', accountUuid: 'demo-uuid-alex', organizationUuid: 'demo-org-alex', recordId: claudeAccounts[0].id },
+}));
+for (const a of claudeAccounts) {
+  const dir = join(data, 'accounts', 'claude', a.id);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, '.credentials.json'), JSON.stringify(claudeLogin(a.name, a.plan, a.tier)));
+  writeFileSync(join(dir, '.claude.json'), JSON.stringify({ oauthAccount: claudeWho(a.name, a.org) }));
+}
+{
+  const b64 = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const claim = { 'https://api.openai.com/auth': { chatgpt_user_id: 'user-jordan', chatgpt_account_id: 'ws-jordan', chatgpt_plan_type: 'plus' } };
+  writeFileSync(join(home, '.codex', 'auth.json'), JSON.stringify({ auth_mode: 'chatgpt', OPENAI_API_KEY: null, tokens: { id_token: `h.${b64({ email: 'jordan@example.com', ...claim })}.s`, access_token: `h.${b64({ exp: Math.floor(Date.now() / 1000) + 30 * 86_400, name: 'jordan', ...claim })}.s`, refresh_token: 'fake-refresh-jordan', account_id: 'ws-jordan' }, last_refresh: new Date().toISOString() }));
+}
+
 // ── servers: SSH (status bar, SFTP, a fake shell), a second SSH server with an untrusted key, Postgres, Redis ──────────
 const remote = join(root, 'remote');
 const remoteHome = join(remote, 'home', 'alice');
@@ -347,6 +378,25 @@ servers.push(redis);
   await client.xadd('events:orders', '*', 'type', 'paid', 'order', '1001');
   client.disconnect();
 }
+// A local stand-in for the Claude and Codex usage endpoints (the app reads them through MC_USAGE_*_URL, check build only), so the
+// Accounts & limits panel shows demo accounts without contacting Anthropic or OpenAI. The answer follows the fake bearer token.
+const usagePercents = { alex: [38, 61], sam: [12, 24], robin: [83, 47], jordan: [22, 9] };
+const usageServer = createHttpServer((req, res) => {
+  const auth = String(req.headers.authorization ?? '');
+  let jwtName;
+  try { jwtName = JSON.parse(Buffer.from(auth.replace(/^Bearer /, '').split('.')[1] ?? '', 'base64url').toString('utf8')).name; } catch { /* a Claude token */ }
+  const name = Object.keys(usagePercents).find((n) => auth.includes(`fake-access-${n}`) || jwtName === n) ?? 'alex';
+  const [five, seven] = usagePercents[name];
+  res.setHeader('content-type', 'application/json');
+  if (req.url === '/claude/usage') {
+    res.end(JSON.stringify({ five_hour: { utilization: five, resets_at: new Date(Date.now() + 2.4 * 3_600_000).toISOString() }, seven_day: { utilization: seven, resets_at: new Date(Date.now() + 3.2 * 86_400_000).toISOString() } }));
+  } else if (req.url === '/codex') {
+    res.end(JSON.stringify({ plan_type: 'plus', rate_limit: { primary_window: { used_percent: five, limit_window_seconds: 18_000, reset_after_seconds: 3 * 3600 }, secondary_window: { used_percent: seven, limit_window_seconds: 604_800, reset_after_seconds: 4 * 86_400 } } }));
+  } else { res.writeHead(404); res.end('{}'); }
+});
+await new Promise((resolveListen) => usageServer.listen(0, '127.0.0.1', resolveListen));
+servers.push({ stop: () => usageServer.close() });
+const usageBase = `http://127.0.0.1:${usageServer.address().port}`;
 const stopServers = () => { for (const server of servers) server.stop(); };
 process.on('exit', stopServers);
 writeKnownHost(root, sshServer);
@@ -427,7 +477,9 @@ const appState = {
   profiles: [{ id: 'claude', name: 'Claude Code', cli: 'claude', args: '', color: '#d97757' }, { id: 'codex', name: 'Codex', cli: 'codex', args: '', color: '#10a37f' }, { id: 'shell', name: 'Terminal', cli: 'shell', args: '', color: '#7a7a7a' }],
   snippets,
   presets: [{ id: 'review-team', name: 'Review team', layout: layout2x2, cells: ['Coordinator', 'Frontend', 'Backend', 'Tests'].map((name, i) => ({ name, profileId: i % 2 ? 'codex' : 'claude', role: i ? 'worker' : 'coordinator', worktree: false, prompt: ['Plan and coordinate the review.', 'Review the storefront accessibility.', 'Review catalog validation.', 'Check edge cases and tests.'][i] })) }],
-  settings: { language: 'en', fontSize: 13, notifications: false, showAiUsage: false, shell: process.platform === 'win32' ? 'cmd' : 'bash', lastProfileId: 'claude', sidePanels: { monitor: true } },
+  settings: { language: 'en', fontSize: 13, notifications: false, showAiUsage: false, usageCollapsed: false, usageIntervalMinutes: 15,
+    accountSwitch: { enabled: true, codex: false, fiveHour: { enabled: true, percent: 95 }, sevenDay: { enabled: true, percent: 98 }, mode: 'switch', cooldownMinutes: 15, target: {}, primary: { claude: 'alex@example.com' }, returnHome: true },
+    shell: process.platform === 'win32' ? 'cmd' : 'bash', lastProfileId: 'claude', sidePanels: { monitor: true } },
   sidebarCollapsed: false, snippetsOpen: false, notesOpen: false, sidebarWidth: 230, snippetsWidth: 260,
 };
 writeFileSync(join(data, 'state.json'), JSON.stringify(appState));
@@ -437,7 +489,7 @@ const port = await new Promise((resolvePort, reject) => {
   const probe = createServer(); probe.on('error', reject);
   probe.listen(0, '127.0.0.1', () => { const p = probe.address().port; probe.close(() => resolvePort(p)); });
 });
-const env = { ...process.env, MC_DATA_DIR: data, MC_OFFSCREEN: '1', MC_DEBUG_PORT: String(port), USERPROFILE: home, HOME: home, APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local') };
+const env = { ...process.env, MC_DATA_DIR: data, MC_OFFSCREEN: '1', MC_DEBUG_PORT: String(port), MC_USAGE_CLAUDE_URL: `${usageBase}/claude/usage`, MC_USAGE_CLAUDE_TOKEN_URL: `${usageBase}/claude/token`, MC_USAGE_CODEX_URL: `${usageBase}/codex`, USERPROFILE: home, HOME: home, APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local') };
 scrubAppEnv(env); // never the real login folders or tokens
 const pathKey = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
 env[pathKey] = `${bin}${delimiter}${env[pathKey] ?? ''}`;
@@ -844,6 +896,54 @@ step('split', async () => {
   await evaluate(`${store}.update((st) => ({ ...st, sidebarCollapsed: false }))`);
 });
 
+// 1.2.8: a file dragged from the Files panel over the grid shows the zone at the grid's edge (a drop there opens it beside the
+// grid). The drag is synthetic (DragEvents with the app's own payload, as scripts/verify-file-drop.mjs does) and is kept moving
+// while the screenshot is taken, because the zone goes away when a drag stops moving.
+step('file-drop', async () => {
+  await openPanel('files-view');
+  await until('!!document.querySelector(".file-entry[title=\\"README.md\\"]")', 'README in the tree');
+  await evaluate(`(() => { const el = document.querySelector('.file-entry[title="README.md"]'); el.classList.add('selected'); el.setAttribute('aria-selected', 'true'); })()`);
+  const box = await evaluate(`(() => { const b = document.querySelector('.terminal-workspace').getBoundingClientRect(); return { r: b.right, t: b.top, b: b.bottom }; })()`);
+  const x = Math.round(box.r - 60), y = Math.round(box.t + (box.b - box.t) * 0.45);
+  const payload = JSON.stringify({ v: 1, items: [{ kind: 'file', projectId: 'atlas', relPath: 'README.md' }] });
+  await evaluate(`(() => {
+    const dt = window.__readmeDrag = new DataTransfer(); dt.setData('application/x-ajz-path', ${JSON.stringify(payload)});
+    const fire = (type) => document.elementFromPoint(${x}, ${y}).dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, composed: true, clientX: ${x}, clientY: ${y}, dataTransfer: dt }));
+    fire('dragenter'); fire('dragover');
+    window.__readmeDragTimer = setInterval(() => { fire('dragenter'); fire('dragover'); }, 120);
+    return true;
+  })()`);
+  try {
+    await until(`!!document.querySelector('.file-drop-zone.file-drop-zone-over')`, 'the drop zone beside the grid', 5000);
+    // A real drag leaves the cell it crossed on its way to the zone: its own drop hint goes away.
+    await evaluate(`(() => { const zone = document.querySelector('.file-drop-zone'); document.querySelectorAll('.cell').forEach((cell) => cell.dispatchEvent(new DragEvent('dragleave', { bubbles: true, relatedTarget: zone, dataTransfer: window.__readmeDrag }))); return true; })()`);
+    await until(`!document.querySelector('.cell-path-drop')`, 'no cell drop hint', 3000);
+    await sleep(400);
+    await screenshot('file-drop', { settle: 200 });
+  } finally {
+    await evaluate(`(() => { clearInterval(window.__readmeDragTimer); const zone = document.querySelector('.file-drop-zone'); zone?.dispatchEvent(new DragEvent('dragleave', { bubbles: true, dataTransfer: window.__readmeDrag })); return true; })()`);
+  }
+  await until(`!document.querySelector('.file-drop-zone')`, 'the drop zone gone', 5000).catch(() => undefined);
+});
+
+// Accounts & limits: demo Claude and Codex accounts (fake logins, limits from the local usage stand-in) and the Switcher on.
+step('accounts', async () => {
+  await evaluate(`${store}.update((st) => ({ ...st, sidebarWidth: 330, settings: { ...st.settings, showAiUsage: true, usageCollapsed: false } }))`);
+  try {
+    await until(`document.querySelectorAll('.usage-card').length >= 4 && ['alex', 'sam', 'robin', 'jordan'].every((n) => [...document.querySelectorAll('.usage-card')].some((c) => c.textContent.includes(n + '@example.com') && /\\d+%/.test(c.textContent)))`, 'account cards with limits', 30000);
+    // A taller panel shows every card: its top edge is a separator that Shift+Arrow Up grows by 60 px.
+    await evaluate(`document.querySelector('.usage-resize').focus()`);
+    for (let i = 0; i < 4; i++) await key('ArrowUp', 'ArrowUp', { shiftKey: true });
+    await evaluate('document.activeElement?.blur()');
+    await sleep(1500);
+    await parkMouse();
+    await screenshot('accounts');
+  } finally {
+    await evaluate(`document.querySelector('.usage-resize')?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`); // the default height again
+    await evaluate(`${store}.update((st) => ({ ...st, sidebarWidth: 230, settings: { ...st.settings, showAiUsage: false } }))`);
+  }
+});
+
 step('detached', async () => {
   await runDevelopmentDemo();
   await contextMenu('.workspace-tabs .tab', 'Development');
@@ -863,7 +963,7 @@ step('detached', async () => {
 });
 
 // The SSH view comes after the sessions, so its host cards show which hosts are connected.
-const ORDER = ['main', 'ssh-session', 'ssh', 'sftp', 'git', 'git-clone', 'notes', 'snippets', 'monitor', 'settings', 'find', 'split', 'grid-dialog', 'palette', 'database', 'sql', 'redis', 'db-connection', 'detached'];
+const ORDER = ['main', 'ssh-session', 'ssh', 'sftp', 'git', 'git-clone', 'notes', 'snippets', 'monitor', 'accounts', 'settings', 'find', 'split', 'file-drop', 'grid-dialog', 'palette', 'database', 'sql', 'redis', 'db-connection', 'detached'];
 steps.sort((a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name));
 const runSteps = steps.filter(s => !only || only.includes(s.name));
 if (only && runSteps.length !== only.length) throw new Error(`Unknown step in --only: ${only.filter(n => !steps.some(s => s.name === n)).join(', ')} (steps: ${steps.map(s => s.name).join(', ')})`);
@@ -878,7 +978,7 @@ try {
   });
   await cdp('Runtime.enable');
   await cdp('Page.enable');
-  // Electron does not expose Chrome's Browser window-management CDP methods.
+  // The page viewport is set over CDP; the window itself stays off screen (MC_OFFSCREEN).
   await cdp('Emulation.setDeviceMetricsOverride', { width: WIDTH, height: HEIGHT, deviceScaleFactor: 1, mobile: false });
   await until('!!window.mc && !!window.__mc && document.querySelectorAll(".cell").length === 5', 'the Agents grid');
   // The README shows the version the screenshots were taken with (the release bumps the version later); the Tauri app takes
@@ -886,7 +986,8 @@ try {
   const version = appVersion(checkout);
   await until(`document.querySelector('.sb-version')?.textContent.includes(${JSON.stringify(`v${version}`)})`, `status bar shows v${version}`);
   console.log(`Capturing with version ${version}`);
-  if (await evaluate('document.title !== "unimux" || document.querySelector(".bn-base")?.textContent !== "unimux"')) throw new Error('Expected Unimux branding');
+  // Since 1.2.4 the title bar shows only the logo (a button named unimux), no "unimux" text.
+  if (await evaluate('document.title !== "unimux" || !document.querySelector(".brand-trigger[aria-label=unimux]")')) throw new Error('Expected Unimux branding');
   for (const { name, run } of runSteps) {
     await resetView();
     try { await run(); } catch (error) { throw new Error(`Step ${name}: ${error.message}`); }
@@ -904,7 +1005,7 @@ try {
   if (socket?.readyState === WebSocket.OPEN) await screenshot('failure').catch(() => undefined);
 } finally {
   stopServers();
-  // A normal quit (Tauri: the test bridge; Electron: Browser.close), then our own tree kill.
+  // A normal quit through the test bridge, then our own tree kill.
   if (socket?.readyState === WebSocket.OPEN) { await quitApp({ child, evaluate, cdp }).catch(() => {}); socket.close(); }
   for (let i = 0; i < 50 && !exited; i++) await sleep(100);
   if (!exited) killTree(child.pid);
