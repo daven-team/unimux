@@ -743,15 +743,38 @@ class TerminalManager {
     const e = this.entries.get(cellId);
     if (!e) return;
     e.term.paste(text);
-    if (submit) {
-      // Separate write so TUIs see Enter after the paste block, not inside it.
-      setTimeout(() => {
-        this.inferInput(e, '\r');
-        this.userInput(e, true);
-        this.post({ t: 'write', id: cellId, data: e.win32 ? '\x1b[13;28;13;1;0;1_\x1b[13;28;13;0;0;1_' : '\r' });
-      }, 60);
-    }
+    // Separate write so TUIs see Enter after the paste block, not inside it.
+    if (submit) setTimeout(() => this.submit(cellId), 60);
     if (opts.focus !== false) e.term.focus();
+  }
+
+  /** Presses Enter in the cell (after a paste): counts as a submitted prompt for the status. */
+  submit(cellId: string): void {
+    const e = this.entries.get(cellId);
+    if (!e) return;
+    this.inferInput(e, '\r');
+    this.userInput(e, true);
+    this.post({ t: 'write', id: cellId, data: e.win32 ? '\x1b[13;28;13;1;0;1_\x1b[13;28;13;0;0;1_' : '\r' });
+  }
+
+  /**
+   * 1.2.8: presses Esc or Backspace `times` times in the cell for the app (renderer/loginResume.ts), as key events in a
+   * win32-input-mode cell. Not the user's typing: the status and "typed since the turn end" stay as they are.
+   */
+  pressKey(cellId: string, code: 'Escape' | 'Backspace', times = 1): boolean {
+    const e = this.entries.get(cellId);
+    if (!e || e.replaying > 0) return false;
+    const plain = code === 'Escape' ? '\x1b' : '\x7f';
+    const key = { code, key: code, ctrlKey: false, altKey: false, shiftKey: false };
+    const once = e.win32 ? `${encodeWin32Key({ ...key, type: 'keydown' })}${encodeWin32Key({ ...key, type: 'keyup' })}` : plain;
+    this.post({ t: 'write', id: cellId, data: once.repeat(Math.max(1, times)) });
+    return true;
+  }
+
+  /** 1.2.8: the rows of the cell's screen as drawn now (the active buffer), null while it replays or is gone. */
+  screen(cellId: string): string[] | null {
+    const e = this.entries.get(cellId);
+    return e && e.replaying === 0 ? this.screenRows(e) : null;
   }
 
   attach(cellId: string, el: HTMLElement): void {

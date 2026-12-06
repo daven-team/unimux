@@ -118,9 +118,10 @@ function send(cellId: string, itemId?: string): boolean {
 /**
  * Pastes a prompt into an agent cell and presses Enter, the way the queue does (also for "send one prompt to several agents",
  * renderer/agentPrompt.ts): a prompt sent at the end of a turn waits for its turn to start (else the queue pauses), and the paste
- * and its Enter do not count as the user typing.
+ * and its Enter do not count as the user typing. Without `submit` the caller presses Enter itself (terminals.submit) within a
+ * second (renderer/loginResume.ts).
  */
-export function deliverPrompt(cellId: string, text: string): void {
+export function deliverPrompt(cellId: string, text: string, submit = true): void {
   // Sent while the agent works ("send now"): it lands in the agent's own input queue, the running turn is not "its" turn.
   if (getUi().statuses[cellId] !== 'working') {
     setRuntime((r) => ({ sent: { ...r.sent, [cellId]: true } }));
@@ -133,7 +134,7 @@ export function deliverPrompt(cellId: string, text: string): void {
       editQueue(cellId, (q) => pauseQueue(q, 'noTurn'));
     }, QUEUE_NO_TURN_MS));
   }
-  terminals.paste(cellId, text, true, { focus: false });
+  terminals.paste(cellId, text, submit, { focus: false });
   // The paste and its Enter are our own keys, not the user typing.
   settledAt.set(cellId, performance.now() + 1000);
 }

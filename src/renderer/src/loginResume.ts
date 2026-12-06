@@ -3,13 +3,23 @@
 // notification for a cell this window holds is answered with the prompt instead of making the cell "needs you"; when it cannot
 // go now only because of the account (old usage data right after a swap), the cell shows "needs you" and the send is tried
 // once more on the next usage update within LOGIN_RESUME_RETRY_MS, as long as nothing else happened in the cell.
+//
+// 1.2.8: the same for cells stopped at the usage limit without Claude Code's automatic continue (no login-changed notification
+// ever comes for them). When the live Claude login moves to another account (the switcher, "make main", anything that changes
+// the main card), every Claude cell of this window that waits with a limit failure gets `continue` once for that switch,
+// within LOGIN_RESUME_RETRY_MS of it (also a cell that stops at the limit a moment after the switch). A cell showing Claude
+// Code's limit menu gets Esc first and the prompt only once the menu is gone; a cell where the user typed, a prompt is queued
+// or another dialog is open is left alone.
+import { agentTargets } from '../../shared/agentPrompt';
 import { cellLabel } from '../../shared/agentWork';
 import {
-  LOGIN_RESUME_COOLDOWN_MS, LOGIN_RESUME_PROMPT, LOGIN_RESUME_RETRY_MS, loginResumeOn, loginResumeVerdict,
+  dialogOnScreen, LIMIT_MENU_CLOSE_MS, LIMIT_PASTE_SETTLE_MS, limitResumeVerdict, liveLoginKey, LOGIN_RESUME_COOLDOWN_MS,
+  LOGIN_RESUME_PROMPT, LOGIN_RESUME_RETRY_MS, loginResumeOn, loginResumeVerdict, promptDoubled, type LimitStopSignal,
 } from '../../shared/loginResume';
 import { findCell, getProfile } from '../../shared/state';
 import type { HookEvent, HookInfo } from '../../shared/status';
 import type { ProviderUsage } from '../../shared/usage';
+import { isStarted } from './actions';
 import { stateHere } from './agentPrompt';
 import { profileName } from './cliUi';
 import { tr } from './i18n';
@@ -23,12 +33,52 @@ let listening = false;
 const pending = new Map<string, number>();
 /** When each cell was last sent `continue` by this module (Date.now()). */
 const sentAt = new Map<string, number>();
+/** The live Claude login last seen (lower-case email), null before the first read that names it. */
+let lastLogin: string | null = null;
+/** The latest switch of the live login, and until when (Date.now()) the cells stopped at a limit are resumed for it. */
+let switchSeq = 0;
+let switchUntil = -Infinity;
+/** The switch each cell was last resumed for: one `continue` per cell and switch. */
+const resumedFor = new Map<string, number>();
+/** Cells in the middle of an Esc / paste / Enter sequence. */
+const inFlight = new Set<string>();
+
+const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 function listen(): void {
   if (listening) return;
   listening = true;
-  window.mc.on('usage:state', (next) => { providers = next.providers; retryPending(); });
-  void window.mc.getUsage().then((initial) => { if (!providers.length) providers = initial.providers; }).catch(() => undefined);
+  window.mc.on('usage:state', (next) => {
+    providers = next.providers;
+    noteLogin();
+    retryPending();
+    resumeLimitStops();
+  });
+  void window.mc.getUsage().then((initial) => {
+    if (providers.length) return;
+    providers = initial.providers;
+    noteLogin();
+  }).catch(() => undefined);
+  // A cell that stops at the limit shortly after a switch (its request was on its way) is resumed too.
+  terminals.onStatus((cellId, status) => {
+    if (status === 'waiting' && Date.now() <= switchUntil) queueMicrotask(() => resumeLimitStop(cellId));
+  });
+}
+
+/** Started with the window (the main one and every detached one), so the first login seen is the one before any switch. */
+export function initLoginResume(): void {
+  listen();
+}
+
+/** A change of the live login from one known account to another opens a new switch. */
+function noteLogin(): void {
+  const key = liveLoginKey(providers);
+  if (!key) return;
+  if (lastLogin !== null && key !== lastLogin) {
+    switchSeq++;
+    switchUntil = Date.now() + LOGIN_RESUME_RETRY_MS;
+  }
+  lastLogin = key;
 }
 
 function isClaudeCell(cellId: string): boolean {
@@ -37,20 +87,44 @@ function isClaudeCell(cellId: string): boolean {
   return !!cell && !cell.ssh && getProfile(s, cell.profileId).cli === 'claude';
 }
 
-function send(cellId: string): void {
-  pending.delete(cellId);
-  sentAt.set(cellId, Date.now());
-  deliverPrompt(cellId, LOGIN_RESUME_PROMPT);
+function announce(cellId: string): void {
   const s = getS();
   const cell = findCell(s, cellId)?.cell;
   const label = cell ? cellLabel(cell, getUi().sessionTitles, profileName(getProfile(s, cell.profileId), tr)) : cellId;
   toast(tr('Konto zmienione - wysłano „continue” do {cell}', { cell: label }));
 }
 
+/**
+ * Pastes `continue` and presses Enter. Claude Code may hold its own `continue` prefill in the empty prompt (its "Press Enter
+ * to continue after reset"): the paste then reads `continuecontinue`, so the extra word is deleted before Enter. Whatever
+ * the user types meanwhile stops it before Enter.
+ */
+async function sendContinue(cellId: string): Promise<void> {
+  pending.delete(cellId);
+  sentAt.set(cellId, Date.now());
+  const before = terminals.typedAt(cellId);
+  deliverPrompt(cellId, LOGIN_RESUME_PROMPT, false);
+  await sleep(LIMIT_PASTE_SETTLE_MS);
+  if (!terminals.has(cellId) || terminals.typedAt(cellId) > before) return;
+  const screen = terminals.screen(cellId);
+  if (screen && promptDoubled(screen)) {
+    terminals.pressKey(cellId, 'Backspace', LOGIN_RESUME_PROMPT.length);
+    await sleep(60);
+    if (!terminals.has(cellId) || terminals.typedAt(cellId) > before) return;
+  }
+  terminals.submit(cellId);
+  announce(cellId);
+}
+
+function send(cellId: string): void {
+  inFlight.add(cellId);
+  void sendContinue(cellId).catch(() => undefined).finally(() => inFlight.delete(cellId));
+}
+
 /** Decides right when the notification comes, before it is applied: true when `continue` went out. */
 function tryNow(cellId: string): boolean {
   const now = Date.now();
-  if (now - (sentAt.get(cellId) ?? -Infinity) < LOGIN_RESUME_COOLDOWN_MS) return false;
+  if (inFlight.has(cellId) || now - (sentAt.get(cellId) ?? -Infinity) < LOGIN_RESUME_COOLDOWN_MS) return false;
   const verdict = loginResumeVerdict({ enabled: loginResumeOn(getS().settings), state: stateHere(cellId, LOGIN_RESUME_PROMPT), providers, nowMs: now });
   if (verdict === 'send') { send(cellId); return true; }
   if (verdict === 'limit' || verdict === 'signedOut') pending.set(cellId, now + LOGIN_RESUME_RETRY_MS);
@@ -65,6 +139,7 @@ function retryPending(): void {
   const now = Date.now();
   for (const [cellId, until] of [...pending]) {
     if (now > until || !terminals.has(cellId) || !isClaudeCell(cellId)) { pending.delete(cellId); continue; }
+    if (inFlight.has(cellId)) continue;
     const waiting = getUi().statuses[cellId] === 'waiting' && !typedSinceSettled(cellId) && !promptPending(cellId)
       && !findCell(getS(), cellId)?.cell.promptQueue?.items.length;
     if (!waiting) { pending.delete(cellId); continue; }
@@ -72,6 +147,64 @@ function retryPending(): void {
     if (verdict === 'send') send(cellId);
     else if (verdict === 'off') pending.delete(cellId);
   }
+}
+
+// ── 1.2.8: cells stopped at the usage limit ──────────────────────────────────
+
+function limitSignal(cellId: string): LimitStopSignal {
+  const ui = getUi();
+  return {
+    started: terminals.has(cellId) && isStarted(cellId),
+    status: ui.statuses[cellId] ?? 'idle',
+    failure: ui.failures[cellId],
+    typed: typedSinceSettled(cellId),
+    queued: !!findCell(getS(), cellId)?.cell.promptQueue?.items.length,
+    sent: promptPending(cellId),
+  };
+}
+
+function limitVerdict(cellId: string) {
+  const screen = terminals.screen(cellId);
+  if (!screen) return 'busy' as const;
+  return limitResumeVerdict({ enabled: loginResumeOn(getS().settings), signal: limitSignal(cellId), screen, providers, nowMs: Date.now() });
+}
+
+/** Every Claude cell of this window, while the latest switch is recent. */
+function resumeLimitStops(): void {
+  if (Date.now() > switchUntil) return;
+  for (const target of agentTargets(getS())) if (target.cli === 'claude' && terminals.has(target.cellId)) resumeLimitStop(target.cellId);
+}
+
+function resumeLimitStop(cellId: string): void {
+  try {
+    const now = Date.now();
+    if (now > switchUntil || resumedFor.get(cellId) === switchSeq || inFlight.has(cellId)) return;
+    if (!terminals.has(cellId) || !isClaudeCell(cellId)) return;
+    if (now - (sentAt.get(cellId) ?? -Infinity) < LOGIN_RESUME_COOLDOWN_MS) return;
+    const verdict = limitVerdict(cellId);
+    if (verdict !== 'menu' && verdict !== 'send') return;
+    resumedFor.set(cellId, switchSeq);
+    inFlight.add(cellId);
+    void resumeAtLimit(cellId, verdict === 'menu').catch(() => undefined).finally(() => inFlight.delete(cellId));
+  } catch { /* the cell stays as it is: the user resumes it */ }
+}
+
+/** Esc closes the limit menu (once, never twice: a second Esc at the prompt opens Claude Code's rewind), then `continue`. */
+async function resumeAtLimit(cellId: string, menu: boolean): Promise<void> {
+  if (menu) {
+    if (!terminals.pressKey(cellId, 'Escape')) return;
+    const deadline = Date.now() + LIMIT_MENU_CLOSE_MS;
+    for (;;) {
+      await sleep(100);
+      if (!terminals.has(cellId)) return;
+      const screen = terminals.screen(cellId);
+      if (screen && !dialogOnScreen(screen)) break;
+      if (Date.now() > deadline) return;
+    }
+    // The menu is gone: the cell must still wait at the limit with nothing typed and no other dialog.
+    if (limitVerdict(cellId) !== 'send') return;
+  }
+  await sendContinue(cellId);
 }
 
 /** The `cell:hook` handler of a window (the main one and every detached one). */

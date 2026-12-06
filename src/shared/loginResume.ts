@@ -5,6 +5,8 @@
 // unimux sends `continue` itself, once, when the setting is on, the login has room and the cell is idle at an empty prompt.
 // This file is the pure part; renderer/loginResume.ts runs it.
 import type { TargetState } from './agentPrompt';
+import { LIMIT_ERRORS } from './alerts';
+import type { CellStatus } from './status';
 import { cardState, effectivePercent, type ProviderUsage } from './usage';
 
 /** The prompt that resumes the session or workflow. */
@@ -47,4 +49,101 @@ export function loginResumeVerdict(input: { enabled: boolean; state: TargetState
   if (input.state !== 'ready' && input.state !== 'limit') return 'busy';
   const account = accountVerdict(cellAccount(input.providers), input.nowMs);
   return account === 'ok' ? 'send' : account;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 1.2.8: cells stopped at the usage limit when the switcher moves the live login.
+//
+// Claude Code arms its own automatic continue only in some cases (a feature flag, a limit that resets within 24 hours,
+// not after repeated hits, no usage-based billing). Otherwise a session that hits the limit ends its turn with a StopFailure
+// `rate_limit` (the cell waits with that failure) and Claude Code opens its limit menu ("What do you want to do?" with "Stop
+// and wait for limit to reset", "Wait here, then continue automatically at ...") and waits for a choice; with the menu closed
+// it simply waits at its prompt. No login-changed notification comes in either case. When the live Claude login moves to an
+// account with room, unimux resumes such a cell itself: Esc closes the menu (its cancel: it keeps the session as it is, at
+// most it puts Claude Code's own "continue" prefill back into the empty prompt), then `continue` goes out like above.
+
+/** Only the last drawn rows are searched: a dialog is drawn last, output higher up is not a dialog. */
+export const LIMIT_MENU_ROWS = 24;
+/** How long after Esc the menu may take to go away before the cell is left alone. */
+export const LIMIT_MENU_CLOSE_MS = 2000;
+/** The wait between the paste of `continue` and the check of the prompt line (a prefilled `continue` doubles it). */
+export const LIMIT_PASTE_SETTLE_MS = 300;
+
+/** The bottom `LIMIT_MENU_ROWS` drawn rows of a screen (trailing empty rows dropped), borders and spaces trimmed. */
+function bottomRows(screen: readonly string[]): string[] {
+  let end = screen.length;
+  while (end > 0 && !screen[end - 1].trim()) end--;
+  return screen.slice(Math.max(0, end - LIMIT_MENU_ROWS), end).map((row) => row.replace(/^[\s│┃|]+|[\s│┃|]+$/g, ''));
+}
+
+const MENU_TITLE = 'What do you want to do?';
+/** Options only Claude Code's usage-limit menu has (its wait choices); a label may be cut or wrapped, so only its start counts. */
+const LIMIT_OPTION = /^(?:[❯›>▶]\s*)?(?:\d+[.)]\s+)?(?:Stop and wait for limit|Wait here, then continue|Don[’']t continue automatically)/;
+/** The highlighted option of a numbered choice list (any dialog, a permission prompt, AskUserQuestion). */
+const HIGHLIGHTED_OPTION = /^[❯›>▶]\s*\d+[.)]\s+\S/;
+/** The key hints of a dialog's footer. */
+const DIALOG_HINT = /\besc to (?:cancel|close|go back)\b/i;
+
+/** The bottom of the screen shows Claude Code's usage-limit menu: its title with one of its wait choices below. */
+export function limitMenuOnScreen(screen: readonly string[]): boolean {
+  const rows = bottomRows(screen);
+  const title = rows.findIndex((row) => row.includes(MENU_TITLE));
+  return title >= 0 && rows.slice(title + 1).some((row) => LIMIT_OPTION.test(row));
+}
+
+/** The bottom of the screen shows some dialog or choice list (the limit menu included): nothing may be typed into it. */
+export function dialogOnScreen(screen: readonly string[]): boolean {
+  return bottomRows(screen).some((row) => HIGHLIGHTED_OPTION.test(row) || DIALOG_HINT.test(row));
+}
+
+/** The prompt line reads `continuecontinue`: the paste joined Claude Code's own prefilled `continue`. */
+export function promptDoubled(screen: readonly string[]): boolean {
+  const doubled = `${LOGIN_RESUME_PROMPT}${LOGIN_RESUME_PROMPT}`;
+  return bottomRows(screen).some((row) => /^[>❯›]/.test(row) && row.slice(1).trim() === doubled);
+}
+
+/**
+ * Who the live Claude login is (the lower-case email of its card), null while unknown. A switch is a change from one known
+ * login to another; a card without an email yet is no switch.
+ */
+export function liveLoginKey(providers: readonly ProviderUsage[]): string | null {
+  const email = cellAccount(providers)?.email?.trim().toLowerCase();
+  return email ? email : null;
+}
+
+/** What the window holding a Claude cell knows about it (its status tracker, the prompt queue and its keystrokes). */
+export interface LimitStopSignal {
+  started: boolean;
+  status: CellStatus;
+  /** The code of the failure the cell waits with (StopFailure `rate_limit`, Codex `usage-limit`). */
+  failure?: string;
+  /** The user typed into the cell after its last turn end. */
+  typed: boolean;
+  /** Its prompt queue holds prompts. */
+  queued: boolean;
+  /** A prompt was sent and its turn has not started. */
+  sent: boolean;
+}
+
+/**
+ * What to do with a cell after the live login moved (`screen`: the rows of its terminal):
+ * - `none`: its last turn did not stop at a limit (nothing to resume);
+ * - `off`: the setting is off; `busy`: the user typed, a prompt is queued or on its way, or another dialog is open;
+ * - `limit` / `signedOut`: the live login has no room (yet);
+ * - `menu`: Esc closes the limit menu, then `continue`; `send`: `continue` now.
+ */
+export type LimitResumeVerdict = 'none' | 'off' | 'busy' | 'menu' | 'send' | AccountVerdict;
+
+export function limitResumeVerdict(input: {
+  enabled: boolean; signal: LimitStopSignal; screen: readonly string[]; providers: readonly ProviderUsage[]; nowMs: number;
+}): LimitResumeVerdict {
+  const { signal } = input;
+  if (!signal.started || signal.status !== 'waiting' || !signal.failure || !LIMIT_ERRORS.has(signal.failure)) return 'none';
+  if (!input.enabled) return 'off';
+  if (signal.typed || signal.queued || signal.sent) return 'busy';
+  const menu = limitMenuOnScreen(input.screen);
+  if (!menu && dialogOnScreen(input.screen)) return 'busy';
+  const account = accountVerdict(cellAccount(input.providers), input.nowMs);
+  if (account !== 'ok') return account;
+  return menu ? 'menu' : 'send';
 }

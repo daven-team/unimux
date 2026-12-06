@@ -108,7 +108,7 @@ export function AccountsSettings() {
       </SettingRow>
       {autoSwitch.codex && accountSelect('codex', 'target', `Codex: ${tr('Przełączaj na')}`, autoPick)}
       {autoSwitch.codex && accountSelect('codex', 'primary', `Codex: ${tr('Konto podstawowe')}`, tr('Brak'))}
-      <SettingRow title={tr('Po zmianie konta wznawiaj sesje wstrzymane przez Claude Code')} htmlFor="settings-login-resume" hint={tr('Gdy Claude Code zatrzyma automatyczne wznowienie po limicie, bo zmieniło się konto, aplikacja wyśle „continue”, jeśli konto ma zapas, a sesja czeka z pustym polem.')}>
+      <SettingRow title={tr('Po zmianie konta wznawiaj sesje wstrzymane przez Claude Code')} htmlFor="settings-login-resume" hint={tr('Gdy konto główne Claude zmieni się na konto z zapasem, aplikacja wyśle „continue” do sesji zatrzymanych na limicie: także gdy Claude Code pyta, czy czekać na reset limitu (aplikacja zamyka to pytanie klawiszem Esc), i gdy przerwał automatyczne wznowienie. Tylko gdy w sesji nic nie wpisano i nie czeka inne pytanie.')}>
         <input id="settings-login-resume" className="setting-switch" type="checkbox" role="switch" checked={loginResumeOn(settings)} onChange={(e) => { const resumeAfterLoginChange = e.target.checked; update((st) => updateSettings(st, { resumeAfterLoginChange })); }} />
       </SettingRow>
     </SettingsGroup>
