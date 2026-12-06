@@ -13,10 +13,14 @@ These are the defaults. Every one of them can be changed, disabled or restored i
 | `Ctrl+Shift+W` | Close the tab in front: a grid (it goes to History), a file, the SSH view or Settings |
 | `Ctrl+Shift+H` | History of conversations and grids |
 | `Ctrl+Shift+M` | Maximize or restore the cell (or double click its header) |
+| `Ctrl+1` ... `Ctrl+9` | Focus cell 1 to 9 of the current grid |
 | `Ctrl+Alt+Arrows` | Move between cells |
 | `Ctrl+Alt+Shift+Arrows` | Swap the focused cell with its neighbour (or drag a cell by its header onto another one) |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Recently used tab of the strip (grids of all projects, files): a tap toggles between the last two, holding `Ctrl` and pressing `Tab` again walks further with a switcher, releasing `Ctrl` switches (also `Ctrl` on macOS). "Next tab" / "Previous tab" in strip order have no key by default and can be bound in Settings |
-| `Ctrl+Shift+B` / `Ctrl+Shift+E` | Toggle snippets / projects panel |
+| `Ctrl+Shift+B` / `Ctrl+Shift+O` | Show or hide snippets / notes |
+| `Ctrl+Shift+L` | New note from the selected text (for example a terminal selection) |
+| `Ctrl+Shift+E` | Show or hide the side panel |
+| `Ctrl+Shift+K` | New project folder |
 | `Ctrl+Alt+F` | Search every Claude Code and Codex conversation of all projects |
 | `Ctrl+Shift+U` | Send one prompt to several agents (Claude and Codex cells of every grid and window) |
 | `Ctrl+Shift+D` | Add a prompt to the queue of the focused agent cell |
@@ -31,4 +35,4 @@ In the Files tree, `F2` renames, `Delete` moves to the trash, and `Ctrl+C` / `Ct
 
 A single click on a file, or `Space` on it in the tree, opens it in the preview tab (its name in italics) and leaves the keyboard in the tree: the next file opened that way replaces it instead of adding a tab. A double click on the file or on the tab, `Enter`, an edit, a save or dragging the tab keeps it open; a double click on the file and `Enter` also move the keyboard into the editor. In the Git panel, a double click on a change or on a file of a commit keeps its diff tab.
 
-In an editor tab, `Ctrl+S` saves the file and **Tab** inserts indentation. The editor toolbar offers line wrapping and a close button with unsaved-change protection (save, discard or cancel).
+`Ctrl+N` opens a new untitled text file (not while the keyboard is in a terminal). In an editor tab, `Ctrl+S` saves the file, `Ctrl+Shift+S` saves it under another name and **Tab** inserts indentation. The editor toolbar offers line wrapping and a close button with unsaved-change protection (save, discard or cancel).

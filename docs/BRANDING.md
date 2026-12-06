@@ -1,65 +1,58 @@
 # Unimux branding and compatibility
 
-The product, package, terminal identifier and MCP server are named `unimux`.
+The product, binary, terminal identifier and MCP server are named `unimux`.
 The repository and update feed are `daven-team/unimux`. Original supplied artwork
 lives in `resources/branding/logo.png` and `resources/branding/banner.png`.
-Both README languages use the banner. The renderer and update window use
-the same artwork: `resources/icon-64.png` in the renderer and `resources/icon.png`
-in the update window and macOS packages. Windows uses `resources/icon.ico` with
-16, 24, 32, 48, 64, 128 and 256 px variants for shortcuts, Explorer and the taskbar.
+Both README languages use the banner. The app uses the same artwork everywhere:
+`resources/icon-64.png` in the interface and the update window (inlined in
+`resources/update-splash/index.html`), and `resources/icon.png`, `resources/icon.icns` and
+`resources/icon.ico` (16, 24, 32, 48, 64, 128 and 256 px) as the bundle icons
+(`tauri.conf.json`): the app, the macOS packages, the Windows installer, shortcuts,
+Explorer and the taskbar.
 
-After updating the square source logo, run `npm run icons` to regenerate all
-three exports. The full image, rounded tile, padding and transparency are preserved;
-no brightness-based crop or additional CSS mask is applied. Then run `npm run build` and
-`node scripts/capture-readme.mjs` to refresh the screenshots from the actual app.
+The exports are checked in. When the square source logo changes, regenerate all of them
+from `logo.png` with the full image, rounded tile, padding and transparency preserved
+(no crop and no extra mask), then build the check app (`npm run build:check`) and run
+`node scripts/capture-readme.mjs` to refresh the screenshots from the real app.
 
-Since 0.9.0 the internal identities use the new name as well, with these
-compatibility measures for installations from before the rebranding:
+Since 0.9.0 the internal identities use the new name as well. 1.2.0 (Tauri) kept them,
+so installations from before the rebranding and from the Electron versions keep working:
 
-- The Electron application ID (`build.appId`) and the Windows AppUserModelID are
-  `com.unimux.app`. Runs from the repository (`npm run dev`, a clone) use
-  `com.unimux.app.dev`, so they never share the taskbar entry and icon with the
-  installed app; the window also sets its taskbar icon explicitly (`setAppDetails`).
-- `build.nsis.guid` is pinned to `214279c4-b798-5d4e-848f-0b9245114cd1`. Electron
-  Builder otherwise derives the NSIS GUID from the application ID (UUID v5 of the
-  appId); this value is the one derived from the previous ID `com.ajzakomator.app`.
-  The GUID names the uninstall and install registry keys (which hold the install
-  location) and the installer mutex, so pinning it lets the new installer find and
-  replace the existing installation in place instead of installing a second copy.
-  Do not change it.
-- Updates keep the existing shortcuts, which carry the previous AppUserModelID.
-  `resources/installer.nsh` stamps `com.unimux.app` on the Start menu, desktop and
-  pinned taskbar shortcuts on every install (an update and a manual reinstall both
-  keep the pin), so the window groups with its pin and notifications keep working.
-- On macOS the bundle identifier stays `com.ajzakomator.app` (`build.mac.appId`):
-  the in-app updater of 0.8.4 and earlier refuses an update whose
-  `CFBundleIdentifier` differs from the running app. From 0.9.0 the updater accepts
-  both identifiers, so a later release can switch the bundle to `com.unimux.app`
-  once installations older than 0.9.0 no longer matter. Switching also resets
-  macOS permissions that are stored per bundle identifier (notifications).
+- The Windows AppUserModelID is `com.unimux.app` (`identifier` in
+  `src-tauri/crates/unimux-app/tauri.conf.json`). Development runs (`npm run dev`, the
+  check build) use `com.unimux.app.dev`, so they never share the taskbar entry, icon and
+  notifications with the installed app.
+- The installer hooks (`src-tauri/resources/installer-hooks.nsh`) stamp `com.unimux.app`
+  on the existing Start menu, desktop and pinned taskbar shortcuts on every install and
+  update, so the window groups with its pin and notifications keep working. They also find
+  an Electron 1.1.x install by its NSIS GUID `214279c4-b798-5d4e-848f-0b9245114cd1` (the one
+  derived from the old ID `com.ajzakomator.app`), install into the same folder and remove the
+  old version with its own uninstaller, keeping the data and the shortcuts. Do not change it.
+- On macOS the bundle identifier stays `com.ajzakomator.app`
+  (`src-tauri/crates/unimux-app/tauri.macos.conf.json`): it keeps the macOS permissions that
+  are stored per bundle identifier (notifications, App Management), and the updater of
+  older versions refuses an update whose `CFBundleIdentifier` differs from the running app.
+  The updater accepts both identifiers, so a later release can switch the bundle to
+  `com.unimux.app` once old installations no longer matter.
 - The data directory is `%APPDATA%\unimux` on Windows and
   `~/Library/Application Support/unimux` on macOS. The first start of 0.9.0 or
   later moves the previous `ajzakomator` directory there
-  (`src/main/dataDirMigration.ts`) before anything else touches it, and leaves a
-  link at the old path (a directory junction on Windows, a symlink on macOS).
-  The rename is atomic and nothing is copied or deleted: if it fails (locked files)
-  the old directory is used for that run and the move is retried on the next start;
-  if only the link fails it is created on a later start. An empty `unimux` directory
-  without a state is moved aside as `unimux.pre-migration-<timestamp>`.
-  While the update window of the previous version still runs in the old directory,
-  the move waits for a later start. A link at the old path that the user made to
-  another place (data kept on another drive) stays the data directory and is not
-  replaced; only the app's own link, which points to `unimux`, counts as migrated.
-- The link keeps every old path working: the update window of 0.8.4 polls
-  `%APPDATA%\ajzakomator\update` for the `installer-done` and `ready` markers, the
-  macOS update script of 0.8.4 waits for `.../ajzakomator/updates/mac/ready`, and a
-  downgraded build still finds its data. The installer writes `installer-done`
-  into `$APPDATA\ajzakomator\update` while that path exists (real directory or link)
-  and into `$APPDATA\unimux\update` otherwise, so it never creates the new
-  directory before the migration.
-- `MC_DATA_DIR` overrides the data directory for isolated development and capture;
-  no migration runs then. Runs from the repository (`npm run dev`) never move the
-  directory either: they use the old one while it is still a real directory.
+  (`src-tauri/crates/unimux-core/src/data_dir.rs`, a port of the 0.9.0 migration) before
+  anything else touches it, and leaves a link at the old path (a directory junction on
+  Windows, a symlink on macOS). The rename is atomic and nothing is copied or deleted: if it
+  fails (locked files) the old directory is used for that run and the move is retried on the
+  next start; if only the link fails it is created on a later start. An empty `unimux`
+  directory without a state is moved aside as `unimux.pre-migration-<timestamp>`.
+  A link at the old path that the user made to another place (data kept on another drive)
+  stays the data directory and is not replaced; only the app's own link, which points to
+  `unimux`, counts as migrated.
+- The link keeps every old path working for update windows of older versions and for a
+  downgraded build. The installer writes its `installer-done` marker into
+  `$APPDATA\ajzakomator\update` while that path exists (real directory or link) and into
+  `$APPDATA\unimux\update` otherwise, so it never creates the new directory before the
+  migration.
+- `MC_DATA_DIR` overrides the data directory for isolated development and capture
+  (development and check builds only; a release build ignores it); no migration runs then.
 
 Previously published release notes keep their historical product names and
 asset filenames. Their repository links point to the renamed repository.

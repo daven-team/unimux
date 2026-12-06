@@ -5,9 +5,9 @@ Choose from the assets attached to this release. The version number in the file 
 
 | Your computer | Download | How to use it |
 | --- | --- | --- |
-| **Windows 10 / 11 (x64)** | `unimux-Setup-<version>.exe` | **Recommended installer.** Installs the app and creates shortcuts. Installed builds support automatic updates. |
-| **Mac with Apple Silicon** - M1, M2, M3, M4 or newer | `unimux-<version>-mac-arm64.dmg` | **Recommended for Apple Silicon.** Open the DMG and drag unimux into Applications. |
-| **Mac with an Intel processor** | `unimux-<version>-mac-x64.dmg` | **Recommended for Intel Macs.** Open the DMG and drag unimux into Applications. |
+| **Windows 10 / 11 (x64)** | `unimux-Setup-<version>.exe` | **Recommended installer.** Installs the app for the current user and creates shortcuts. Installed builds update from within the app. |
+| **Mac with Apple Silicon** - M1, M2, M3, M4 or newer, macOS 12 or later | `unimux-<version>-mac-arm64.dmg` | **Recommended for Apple Silicon.** Open the DMG and drag unimux into Applications. |
+| **Mac with an Intel processor**, macOS 12 or later | `unimux-<version>-mac-x64.dmg` | **Recommended for Intel Macs.** Open the DMG and drag unimux into Applications. |
 | **Mac, ZIP alternative** | `unimux-<version>-mac-arm64.zip` or `…-mac-x64.zip` | Extract the ZIP and move the app into Applications. Choose the same architecture as above. |
 
 On a Mac, open **Apple menu → About This Mac**: **Chip: Apple M…** means Apple Silicon (`arm64`); **Processor: Intel…** means Intel (`x64`). Installed Mac builds can apply updates in place when the app folder is writable and macOS permits replacing the app. Otherwise, download the matching DMG or ZIP and replace the app manually.
