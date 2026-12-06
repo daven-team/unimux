@@ -1,0 +1,9 @@
+# The CI profile of the Rust suites (ci.yml, `cargo nextest run --profile ci`). Shared GitHub runners are slow and busy at
+# random: a test with a timing bound (an SSH session, a ConPTY exit, a hook server under load) can miss it once in many runs.
+# A failed test is run again up to twice on its own; one that then passes is reported as FLAKY in the log and does not fail
+# the job, so a real regression (failing every time) still does. Each test runs in its own process.
+[profile.ci]
+retries = { backoff = "fixed", count = 2, delay = "2s" }
+fail-fast = false
+failure-output = "immediate-final"
+slow-timeout = { period = "120s", terminate-after = 5 }

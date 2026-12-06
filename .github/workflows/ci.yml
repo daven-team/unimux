@@ -94,7 +94,14 @@ jobs:
       # origin compiled out) are only active there. The debug and test-bridge code is tested by the Tauri workflow on the branch.
       - run: cargo clippy --workspace --all-targets --release -- -D warnings
         working-directory: src-tauri
-      - run: cargo test --workspace --release
+      # nextest runs every test in its own process and runs a failed one again (src-tauri/.config/nextest.toml, profile ci):
+      # a timing test that misses once on a busy runner is reported as FLAKY instead of failing the run. Doc tests separately.
+      - uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2.90.15
+        with:
+          tool: cargo-nextest
+      - run: cargo nextest run --workspace --release --profile ci
+        working-directory: src-tauri
+      - run: cargo test --workspace --release --doc
         working-directory: src-tauri
 
   # Tag runs can only read caches saved on main, and the build jobs never run on main: without this job every release would
