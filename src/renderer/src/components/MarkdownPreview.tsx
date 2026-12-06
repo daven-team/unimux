@@ -98,7 +98,7 @@ export function renderMarkdown(text: string, codeTools?: MarkdownCodeTools, note
       ALLOW_DATA_ATTR: false,
       ALLOW_ARIA_ATTR: false,
       RETURN_DOM_FRAGMENT: true,
-    });
+    }) ?? document.createDocumentFragment(); // DOMPurify 3.5.1 types the fragment as nullable: nothing left renders as empty
   } finally { DOMPurify.removeHook('uponSanitizeAttribute'); }
   const slugs = new Map<string, number>();
   fragment.querySelectorAll('h1,h2,h3,h4,h5,h6').forEach((heading) => {
