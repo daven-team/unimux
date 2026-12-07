@@ -112,7 +112,22 @@ const PG_SIDE_EFFECTS: &[&str] = &[
     "query_to_xml",
     "cursor_to_xml",
     "ts_stat",
+    "ts_rewrite",
+    // Extensions: SQL in a background worker outside the read-only session (pg_background), requests to other servers
+    // (pgsql-http).
+    "pg_background_",
+    "http_",
 ];
+
+/// PostgreSQL's lexer: an identifier starts with an ASCII letter, `_` or any non-ASCII character (every byte from 0x80 is a
+/// letter to it), and goes on with those, ASCII digits and `$`; a dollar-quote tag is the same without `$`.
+fn ident_start(ch: char) -> bool {
+    ch.is_ascii_alphabetic() || ch == '_' || !ch.is_ascii()
+}
+
+fn ident_cont(ch: char) -> bool {
+    ident_start(ch) || ch.is_ascii_digit() || ch == '$'
+}
 
 /// The text with every comment (`--` to the line end, nested `/* */`) replaced by one blank; string literals, quoted
 /// identifiers and dollar-quoted bodies (`$$...$$`, `$tag$...$tag$`) are kept as they are, so a quoted function name is
@@ -121,7 +136,6 @@ const PG_SIDE_EFFECTS: &[&str] = &[
 /// escape, or a server with `standard_conforming_strings` off, would end the string elsewhere). Such a statement asks.
 fn without_comments(sql: &str) -> Option<String> {
     let c: Vec<char> = sql.chars().collect();
-    let ident = |ch: char| ch.is_alphanumeric() || ch == '_' || ch == '$';
     let mut out = String::with_capacity(sql.len());
     let mut i = 0;
     while i < c.len() {
@@ -134,11 +148,11 @@ fn without_comments(sql: &str) -> Option<String> {
                 out.extend(&c[i..=close]);
                 i = close + 1;
             }
-            '$' if i == 0 || !ident(c[i - 1]) => {
+            '$' if i == 0 || !ident_cont(c[i - 1]) => {
                 // `$tag$` with an empty tag or an identifier one opens a dollar quote; `$1` is a parameter.
                 let mut j = i + 1;
-                if j < c.len() && (c[j].is_alphabetic() || c[j] == '_') {
-                    while j < c.len() && (c[j].is_alphanumeric() || c[j] == '_') {
+                if j < c.len() && ident_start(c[j]) {
+                    while j < c.len() && (ident_start(c[j]) || c[j].is_ascii_digit()) {
                         j += 1;
                     }
                 }
@@ -195,7 +209,7 @@ fn called_functions(code: &str) -> Vec<String> {
     let mut word = String::new();
     let mut chars = code.chars().peekable();
     while let Some(c) = chars.next() {
-        if c.is_alphanumeric() || matches!(c, '_' | '$' | '"' | '.') {
+        if ident_cont(c) || matches!(c, '"' | '.') {
             word.push(c);
             continue;
         }
@@ -208,7 +222,7 @@ fn called_functions(code: &str) -> Vec<String> {
             out.push(name);
         }
         word.clear();
-        if let Some(n) = next.filter(|n| n.is_alphanumeric() || matches!(n, '_' | '$' | '"' | '.')) {
+        if let Some(n) = next.filter(|&n| ident_cont(n) || matches!(n, '"' | '.')) {
             word.push(n);
         }
     }
@@ -880,6 +894,12 @@ pub(crate) mod tests {
             "SELECT $q$ open",
             "SELECT query_to_xml('select pg_termi' || 'nate_backend(42)', true, true, '')",
             "SELECT * FROM ts_stat('select to_tsvector(x) from t')",
+            "SELECT pg_catalog.\"ts_rewrite\"('a'::tsquery, 'select pg_termi' || 'nate_backend(42)')",
+            "SELECT pg_background_launch('delete from t')",
+            "SELECT http_get('http://169.254.169.254/')",
+            // A non-ASCII tag is a dollar quote to the server.
+            "SELECT $€$ -- $€$, pg_terminate_backend(42)",
+            "SELECT $ $ -- $ $, pg_terminate_backend(42)",
         ] {
             assert!(!sql_reads(sql, Dialect::Postgres), "{sql}");
         }
