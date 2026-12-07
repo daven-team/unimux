@@ -634,6 +634,14 @@ export async function removeProject(projectId: string): Promise<void> {
     [{ label: tr("Usuń z listy"), value: 'yes', danger: true }],
   );
   if (choice !== 'yes') return;
+  dropProject(projectId);
+}
+
+/** What removing a project does once the user allowed it (the panel's question, or unimux's MCP dialog): its terminals are
+ * stopped and released, then the state change also drops its AI tasks, messages and an emptied folder. Never the disk. */
+export function dropProject(projectId: string): void {
+  const p = getS().projects.find((x) => x.id === projectId);
+  if (!p) return;
   for (const t of p.tabs) for (const c of t.cells) killAndDispose(c.id);
   update((s) => removeProjectState(s, projectId));
 }
