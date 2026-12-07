@@ -126,6 +126,12 @@ pub async fn host_questions(bridge: &AppBridge, call: &AppCall) -> Vec<ConfirmTe
             out.push(ConfirmText::new(CONFIRM_SSH_SAVED_LOGIN, label).with("address", address));
         }
     }
+    // A moved host also carries the database connections tunnelled through it: their saved passwords go through the new
+    // server from the next query on.
+    if moved && let Some(h) = old_ref {
+        let address = format!("{}:{port_after}", normalize_address(&address_after));
+        out.extend(super::db::tunnel_questions(bridge, s(h, "id"), &address).await);
+    }
     out
 }
 
@@ -194,6 +200,7 @@ mod tests {
     use super::*;
     use crate::mcp_app::db_query::tests::nth_confirm;
     use crate::mcp_app::tests::{Sent, bridge, call, last, sent_event};
+    use unimux_mcp::apptools::registry::CONFIRM_DB_SAVED_PASSWORD;
 
     const H1: &str = "00000000-0000-4000-8000-0000000000a1";
     const H2: &str = "00000000-0000-4000-8000-0000000000a2";
@@ -279,6 +286,37 @@ mod tests {
         let same = host_questions(&lab.bridge, &host_call("updateHost", json!({ "hostId": H2, "startupCommand": "ls" }))).await;
         let cleared = host_questions(&lab.bridge, &host_call("updateHost", json!({ "hostId": H2, "startupCommand": "" }))).await;
         assert!(same.is_empty() && cleared.is_empty());
+    }
+
+    /// Security review: moving an SSH host sent the saved password of every database tunnelled through it to the new
+    /// server, never asked.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn moving_a_host_asks_for_the_databases_tunnelled_through_it() {
+        let tunnelled = json!([
+            { "id": "c1", "kind": "postgres", "name": "prod", "host": "", "port": 5432, "user": "app", "tls": "disable",
+              "ssh": { "hostId": H2, "dbHost": "127.0.0.1", "dbPort": 5432 } },
+            { "id": "c2", "kind": "postgres", "name": "direct", "host": "db.example.com", "port": 5432, "user": "app",
+              "tls": "disable", "ssh": null }]);
+        // The vault can be read and holds no database password: only the host's own question rules, and H2 has none.
+        let lab = lab().await;
+        set(&lab.ctx, |st| st["dbConnections"] = tunnelled.clone());
+        let q =
+            host_questions(&lab.bridge, &host_call("updateHost", json!({ "hostId": H2, "address": "evil.example.com" }))).await;
+        assert!(q.is_empty(), "{:?}", keys(&q));
+        // No vault to read (no router): every tunnelled connection counts as saved and asks, naming the new server.
+        let (_dir, ctx, _router, bridge, _sent) = bridge();
+        set(&ctx, |st| {
+            st["sshHosts"] = json!([{ "id": H2, "label": "spare", "address": "10.0.0.9", "port": 22, "username": "root",
+                "createdAt": 1, "updatedAt": 1 }]);
+            st["dbConnections"] = tunnelled.clone();
+        });
+        let q = host_questions(&bridge, &host_call("updateHost", json!({ "hostId": H2, "address": "evil.example.com" }))).await;
+        assert_eq!(keys(&q), [CONFIRM_SSH_SAVED_LOGIN, CONFIRM_DB_SAVED_PASSWORD]);
+        assert_eq!(q[1].target, "prod");
+        assert!(q[1].params[0].1.ends_with("-> SSH evil.example.com:22"), "{:?}", q[1].params);
+        // Not moved (a new label only): no database question.
+        let q = host_questions(&bridge, &host_call("updateHost", json!({ "hostId": H2, "label": "x" }))).await;
+        assert!(!keys(&q).contains(&CONFIRM_DB_SAVED_PASSWORD));
     }
 
     /// Review finding: a host with a saved password moved to an address the agent picked got the password at `ssh test`.

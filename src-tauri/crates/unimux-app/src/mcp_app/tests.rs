@@ -176,7 +176,9 @@ async fn ask_follows_the_gate_and_the_settings() {
     assert!(last(&sent, "mcp:confirm").is_none());
     let asking = tokio::spawn({
         let (b, c) = (bridge.clone(), c.clone());
-        async move { b.ask(&c, Gate::AlwaysConfirm, "wykonać w bazie {target} zapytanie, które zmienia dane", "db").await }
+        async move {
+            b.ask(&c, Gate::AlwaysConfirm, "wykonać w bazie {target} zapytanie, które zmienia dane: {command}", "db").await
+        }
     });
     let id = sent_event(&sent, "mcp:confirm").await["id"].as_str().unwrap().to_string();
     bridge.dialogs.answer_confirm(&id, false);

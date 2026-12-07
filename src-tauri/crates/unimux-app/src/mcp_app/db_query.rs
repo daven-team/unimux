@@ -8,7 +8,7 @@
 //! test/golden/db-readonly.jsonl), and for PostgreSQL without a call of a function that acts outside the read
 //! ([`calls_side_effects`]). Such a read runs on a session that is read-only on the server too (`db:connect` with
 //! `readOnly`), so a function that writes fails there instead of changing data unasked. Anything else asks first, always:
-//! `bridge.ask(&call, Gate::AlwaysConfirm, CONFIRM_QUERY_WRITE, <connection name>)`, answering `{"denied": true}` when the
+//! `bridge.ask_text(&call, Gate::AlwaysConfirm, write_question(<connection name>, <statement>))`, answering `{"denied": true}` when the
 //! user says no; the registry runs it as a change then ([`changes`]: recorded, finished when the client gives up, never run
 //! twice by a retry). A connection the user made read-only stays read-only: a write on it is refused without a question.
 
@@ -24,6 +24,7 @@ use unimux_db::sql::mysql::mysql_read_only_allows;
 use unimux_db::sql::sqlite::sqlite_read_only_allows;
 use unimux_db::sql::{Dialect, read_only_allows, split_sql};
 use unimux_ipc::ports::PortSink;
+use unimux_mcp::apptools::ConfirmText;
 use unimux_mcp::apptools::Gate;
 use unimux_mcp::apptools::registry::CONFIRM_QUERY_WRITE;
 use unimux_mcp::{AppCall, OpError};
@@ -102,10 +103,70 @@ const PG_SIDE_EFFECTS: &[&str] = &[
     "pg_drop_",
     "pg_replication_origin_",
     "pg_replication_slot_advance",
+    "dblink",
+    "pg_read_file",
+    "pg_read_binary_file",
+    "pg_ls_",
+    "pg_stat_file",
 ];
 
-/// The names of the functions a statement calls (an identifier, maybe schema-qualified or quoted, before `(`), lower case.
+/// The text with every comment (`--` to the line end, nested `/* */`) replaced by one blank; string literals, quoted
+/// identifiers and dollar-quoted bodies are kept as they are, so a quoted function name is still seen and a comment can
+/// never sit between a name and its `(`. An unclosed comment swallows the rest.
+fn without_comments(sql: &str) -> String {
+    let c: Vec<char> = sql.chars().collect();
+    let mut out = String::with_capacity(sql.len());
+    let mut i = 0;
+    while i < c.len() {
+        match c[i] {
+            q @ ('\'' | '"') => {
+                out.push(q);
+                i += 1;
+                while i < c.len() {
+                    out.push(c[i]);
+                    i += 1;
+                    if c[i - 1] == q {
+                        break;
+                    }
+                }
+            }
+            '-' if c.get(i + 1) == Some(&'-') => {
+                while i < c.len() && c[i] != '\n' {
+                    i += 1;
+                }
+                out.push(' ');
+            }
+            '/' if c.get(i + 1) == Some(&'*') => {
+                let mut depth = 0usize;
+                while i < c.len() {
+                    if c[i] == '/' && c.get(i + 1) == Some(&'*') {
+                        depth += 1;
+                        i += 2;
+                    } else if c[i] == '*' && c.get(i + 1) == Some(&'/') {
+                        depth -= 1;
+                        i += 2;
+                        if depth == 0 {
+                            break;
+                        }
+                    } else {
+                        i += 1;
+                    }
+                }
+                out.push(' ');
+            }
+            ch => {
+                out.push(ch);
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
+/// The names of the functions a statement calls (an identifier, maybe schema-qualified or quoted, before `(`), lower case,
+/// with the comments taken out first.
 fn called_functions(sql: &str) -> Vec<String> {
+    let sql = without_comments(sql);
     let mut out = Vec::new();
     let mut word = String::new();
     let mut chars = sql.chars().peekable();
@@ -131,8 +192,11 @@ fn called_functions(sql: &str) -> Vec<String> {
 }
 
 /// A PostgreSQL statement that calls a function of [`PG_SIDE_EFFECTS`] (other dialects: their read-only session is enough).
+/// A Unicode-escaped identifier (`U&"..."`) can spell any name, so it always counts as one.
 pub fn calls_side_effects(sql: &str, dialect: Dialect) -> bool {
-    dialect == Dialect::Postgres && called_functions(sql).iter().any(|f| PG_SIDE_EFFECTS.iter().any(|x| f.starts_with(x)))
+    dialect == Dialect::Postgres
+        && (without_comments(sql).to_ascii_lowercase().contains("u&\"")
+            || called_functions(sql).iter().any(|f| PG_SIDE_EFFECTS.iter().any(|x| f.starts_with(x))))
 }
 
 /// What `query` runs without asking: only reads, and calls nothing that acts outside the read.
@@ -468,6 +532,21 @@ fn statement_error(index: usize, e: &Value) -> String {
     format!("Statement {} failed: {text}", index + 1)
 }
 
+/// How much of a statement or command the write question shows; a longer one says how many characters it leaves out.
+const STATEMENT_SHOWN: usize = 2000;
+
+/// The write question: the connection and the statement or command itself (clipped, with what is left out counted), so the
+/// user allows what runs and not only where.
+fn write_question(name: &str, text: &str) -> ConfirmText {
+    let text = text.trim();
+    let total = text.chars().count();
+    let mut shown: String = text.chars().take(STATEMENT_SHOWN).collect();
+    if total > STATEMENT_SHOWN {
+        shown.push_str(&format!(" ... (+{})", total - STATEMENT_SHOWN));
+    }
+    ConfirmText::new(CONFIRM_QUERY_WRITE, name).with("command", shown)
+}
+
 async fn query(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     let args = &call.args;
     let conn = connection(bridge, s(args, "connectionId"))?;
@@ -503,7 +582,7 @@ async fn query(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
             if read_only_conn {
                 return Err(refuse_write());
             }
-            if !bridge.ask(call, Gate::AlwaysConfirm, CONFIRM_QUERY_WRITE, name.clone()).await? {
+            if !bridge.ask_text(call, Gate::AlwaysConfirm, write_question(&name, command)).await? {
                 return Ok(json!({ "denied": true }));
             }
         }
@@ -521,7 +600,7 @@ async fn query(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
         if read_only_conn {
             return Err(refuse_write());
         }
-        if !bridge.ask(call, Gate::AlwaysConfirm, CONFIRM_QUERY_WRITE, name.clone()).await? {
+        if !bridge.ask_text(call, Gate::AlwaysConfirm, write_question(&name, sql)).await? {
             return Ok(json!({ "denied": true }));
         }
     }
@@ -737,6 +816,41 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_long_statement_is_clipped_with_what_is_left_out_counted() {
+        let sql = format!("DELETE FROM t WHERE id IN ({})", "1,".repeat(1500));
+        let q = write_question("pg", &sql);
+        let shown = &q.params[0].1;
+        assert!(shown.ends_with(&format!(" ... (+{})", sql.chars().count() - STATEMENT_SHOWN)), "{shown}");
+        assert_eq!(q.target, "pg");
+    }
+
+    /// Security review: a comment between the name and `(`, a Unicode-escaped name or a server-file function must not
+    /// slip past the list.
+    #[test]
+    fn comments_and_escaped_names_do_not_hide_a_call() {
+        for sql in [
+            "SELECT pg_terminate_backend/**/(42)",
+            "SELECT pg_terminate_backend /* a /* nested */ one */ (42)",
+            "SELECT pg_terminate_backend -- x\n(42)",
+            "SELECT pg_catalog . pg_cancel_backend (42)",
+            "SELECT U&\"pg_t\\0065rminate_backend\"(42)",
+            "SELECT u&\"x\"(1)",
+            "SELECT dblink('host=x', 'select 1')",
+            "SELECT pg_read_file('/etc/passwd')",
+            "SELECT pg_ls_dir('.')",
+        ] {
+            assert!(!sql_reads(sql, Dialect::Postgres), "{sql}");
+        }
+        for sql in [
+            "SELECT '/* x */' || name FROM t -- pg_terminate_backend(1)",
+            "SELECT 1 /* pg_terminate_backend(1) */",
+            "SELECT \"user\" FROM t",
+        ] {
+            assert!(sql_reads(sql, Dialect::Postgres), "{sql}");
+        }
+    }
+
+    #[test]
     fn changes_tells_query_writes_from_reads() {
         let state = json!({ "dbConnections": [
             { "id": "s", "kind": "sqlite", "name": "local" },
@@ -908,6 +1022,7 @@ pub(crate) mod tests {
         let request = nth_confirm(&sent, 0).await;
         assert_eq!(request["actionKey"], CONFIRM_QUERY_WRITE);
         assert_eq!(request["target"], "local");
+        assert_eq!(request["params"]["command"], "DELETE FROM t", "the question shows what runs");
         assert!(bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), false));
         assert_eq!(asking.await.unwrap(), Ok(json!({ "denied": true })));
         assert_eq!(count().await, "10");
@@ -955,6 +1070,7 @@ pub(crate) mod tests {
         let request = nth_confirm(&sent, 0).await;
         assert_eq!(request["actionKey"], CONFIRM_QUERY_WRITE);
         assert_eq!(request["target"], "cache");
+        assert_eq!(request["params"]["command"], "SET k v");
         bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), false);
         assert_eq!(asking.await.unwrap(), Ok(json!({ "denied": true })));
         // SQL on Redis, or a refused command, is an error without a question.

@@ -60,7 +60,7 @@ pub static GROUPS: &[GroupDef] = &[
 pub const CONFIRM_PUSH: &str = "wysłać (push) zmiany z {target}";
 /// `git publish` of a private repository (the registry's own key, the default).
 pub const CONFIRM_PUBLISH: &str = "opublikować prywatne repozytorium {target} na GitHubie";
-pub const CONFIRM_QUERY_WRITE: &str = "wykonać w bazie {target} zapytanie, które zmienia dane";
+pub const CONFIRM_QUERY_WRITE: &str = "wykonać w bazie {target} zapytanie, które zmienia dane: {command}";
 pub const CONFIRM_CHECKOUT_DIRTY: &str = "przełączyć gałąź na {target} mimo niezapisanych zmian";
 pub const CONFIRM_CLONE_NONEMPTY: &str = "sklonować repozytorium do niepustego folderu {target}";
 pub const CONFIRM_INIT_NONEMPTY: &str = "utworzyć repozytorium git w niepustym folderze {target}";

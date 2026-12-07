@@ -490,6 +490,33 @@ fn address_text(bridge: &AppBridge, c: &Value) -> String {
     format!("{user}{host}{port}{tunnel}, TLS {}", s(c, "tls"))
 }
 
+/// The questions of an SSH host that moves to `new_address` (`host:port`): every database connection tunnelled through it
+/// that may have a saved password (an unreadable vault counts as saved) would send that password through the new server,
+/// so each asks with the database and the new tunnel address.
+pub(super) async fn tunnel_questions(bridge: &AppBridge, host_id: &str, new_address: &str) -> Vec<ConfirmText> {
+    let state = bridge.state();
+    let tunnelled: Vec<Value> = state
+        .get("dbConnections")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|c| s(c, "kind") != "sqlite" && c.get("ssh").is_some_and(|t| s(t, "hostId") == host_id))
+        .cloned()
+        .collect();
+    if tunnelled.is_empty() {
+        return Vec::new();
+    }
+    let vault = Vault::read(bridge).await;
+    tunnelled
+        .iter()
+        .filter(|c| vault.may_hold(s(c, "id")))
+        .map(|c| {
+            let address = format!("{} -> SSH {new_address}", address_text(bridge, c));
+            ConfirmText::new(CONFIRM_DB_SAVED_PASSWORD, s(c, "name")).with("address", address)
+        })
+        .collect()
+}
+
 /// An agent's update of a saved connection that weakens what the user set asks first, always: read-only switched off, or
 /// a saved password that would go to another address, user, TLS setting or tunnel (the password is bound to the
 /// connection, not to the server, so a new address would get it at the next test or query). False: the user denied.
