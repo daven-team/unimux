@@ -28,7 +28,7 @@ Further user decisions that shape this spec: Windows caption buttons are drawn t
 ## 1. Process model
 
 ```
-unimux.exe (Rust, tauri 2.12.5, windows_subsystem = "windows", panic = "unwind")
+unimux.exe (Rust, tauri 2.13.0, windows_subsystem = "windows", panic = "unwind")
  |- tao/wry event loop, windows, WebView2/WKWebView glue, HWND subclass (session end, NCHITTEST, minimize)
  |- tokio runtime (one process, one actor per subsystem):
  |    state (StateController, saver), ipc router + event routing
@@ -100,7 +100,7 @@ vite.config.ts                  plain Vite for the renderer (replaces electron.v
 
 Version pins (checked with cargo search/info on 2026-11-06; crates.io and npm already list 3.0.0-alpha, never use it, CI greps Cargo.lock and package-lock.json for `3.0.0-alpha`):
 
-- tauri 2.12.5, tauri-build 2.7.4, @tauri-apps/api and @tauri-apps/cli ~2.12.4
+- tauri 2.13.0, tauri-build 2.8.0 (moved together on 2026-12-07; tauri 2.13 needs tauri-build ^2.8 and Rust 1.92), @tauri-apps/api ~2.13.0 and @tauri-apps/cli ^2.13.0 (the CLI checks that its minor matches the crate's)
 - plugins: process 2.4.0, os 2.4.0. tauri-plugin-updater is not used for installing (section 8); single-instance, window-state, deep-link, global-shortcut, autostart are not used. W4 (2026-11-06) dropped dialog, clipboard-manager, opener and notification: the renderer never calls them itself, every OS call goes through a main-side command, so unimux-platform calls the APIs directly (rfd 0.17.2, the library tauri-plugin-dialog wraps, for the open dialogs; the Win32 clipboard with the history / cloud exclusion formats and NSPasteboard with ConcealedType; ShellExecuteExW / SHOpenFolderAndSelectItems and `open` for the shell; trash 5.3.0 for trashItem; WinRT toasts and UNUserNotificationCenter).
 - tokio 1.54.1, serde 1.0.229, serde_json 1.0.154 (preserve_order, float_roundtrip), thiserror 2.0.21, parking_lot 0.13.0, uuid 1.29.0, sha2 0.11.1, base64 0.23.1
 - windows 0.62.2 (incl. the WinRT `UI_Notifications` / `Data_Xml_Dom` toasts; tauri-winrt-notification is not used: the windows crate is a dependency anyway, and the app keeps each `ToastNotification` object in its 50-entry registry with Activated / Dismissed / Failed on one callback), webview2-com 0.39.1, objc2 0.6.5, objc2-* 0.3.2, block2 0.6.2, security-framework 3.7.0

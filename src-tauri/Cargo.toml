@@ -29,7 +29,7 @@ exclude = ["vendor"]
 [workspace.package]
 version = "1.2.7"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.92"
 license = "MIT"
 authors = ["ajzak", "azozowsky"]
 repository = "https://github.com/daven-team/unimux"
@@ -55,8 +55,8 @@ unimux-db = { path = "crates/unimux-db" }
 unimux-accounts = { path = "crates/unimux-accounts" }
 unimux-update = { path = "crates/unimux-update" }
 
-tauri = { version = "=2.12.5", default-features = false, features = ["wry", "common-controls-v6", "compression"] }
-tauri-build = { version = "=2.7.4", default-features = false }
+tauri = { version = "=2.13.0", default-features = false, features = ["wry", "common-controls-v6", "compression"] }
+tauri-build = { version = "=2.8.0", default-features = false }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util", "process"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
