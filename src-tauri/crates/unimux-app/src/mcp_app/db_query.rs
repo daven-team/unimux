@@ -266,6 +266,10 @@ fn calls_in(code: &str, depth: usize, out: &mut Vec<String>) -> Option<()> {
             if c[i] == '\'' {
                 text = text.replace("''", "'");
             }
+            // A backslash may be an `E'...'` escape that ends a string elsewhere: not read further, like out here.
+            if text.contains('\\') {
+                return None;
+            }
             let text = without_comments(&text).unwrap_or(text);
             calls_in(&text, depth + 1, out)?;
             i = end;
@@ -1376,6 +1380,8 @@ pub(crate) mod tests {
         // Text inside text: a doubled quote is one quote to the function that runs it, and nesting has a limit.
         let hidden = "SELECT f('select ''\"'', pg_terminate_backend(1), ''\"''')";
         assert!(!sql_reads(hidden, Dialect::Postgres, &list), "{hidden}");
+        let escaped = "SELECT f($$select E'\\'\"', pg_terminate_backend(1), '\"'$$)";
+        assert!(!sql_reads(escaped, Dialect::Postgres, &list), "{escaped}");
         let commented = "SELECT f('select pg_terminate_backend/**/(1)')";
         assert!(!sql_reads(commented, Dialect::Postgres, &list), "{commented}");
         let mut deep = String::from("1");
