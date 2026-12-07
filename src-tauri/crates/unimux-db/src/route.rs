@@ -7,6 +7,11 @@
 //!
 //! [`DbPorts`] is the `db` [`PortOwner`] of the app: the windows' sinks plus the routes. Messages are posted as JSON text
 //! written by the sessions' own writers (`JSON.stringify` output, lone surrogates included), never re-encoded.
+//!
+//! 1.2.8: a query the app core runs itself (the MCP `databases query`) has a core receiver instead of a window: attached as
+//! `core:<queryId>` ([`CORE_RECEIVER_PREFIX`]), it takes every message of that query id before any window route is asked,
+//! and goes with a post to its label (`Ports::post("db", "core:<queryId>", _)`; `Ports::detach_window` would reach every
+//! port owner) or its detach. No webview has such a label, so a page can never attach one.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -18,6 +23,8 @@ use unimux_ipc::ports::{PortOwner, PortSink};
 pub const MAIN_DB_WINDOW: &str = "main";
 /// Query routes kept at most (oldest go first; a query that old has long ended).
 pub const DB_ROUTE_QUERIES_MAX: usize = 4096;
+/// The attach label of a core receiver: `core:<queryId>`.
+pub const CORE_RECEIVER_PREFIX: &str = "core:";
 
 /// `isWindow`: a non-empty string of at most 128 UTF-16 units.
 fn is_window(w: Option<&str>) -> Option<&str> {
@@ -139,6 +146,8 @@ fn window_of_label(label: &str) -> Option<String> {
 pub struct DbPorts {
     routes: Mutex<DbPortRoutes>,
     sinks: Mutex<HashMap<String, Arc<dyn PortSink>>>,
+    /// Core receivers by query id (1.2.8).
+    core: Mutex<HashMap<String, Arc<dyn PortSink>>>,
 }
 
 impl DbPorts {
@@ -162,6 +171,11 @@ impl DbPorts {
 
     /// A message keyed by query id (Postgres, MySQL, SQLite results), already written as JSON.
     pub fn post_query(&self, query_id: &str, json: String) {
+        let core = self.core.lock().get(query_id).cloned();
+        if let Some(sink) = core {
+            let _ = sink.post_json_text(json);
+            return;
+        }
         let window = self.routes.lock().query_target(query_id).to_owned();
         self.post_to(&window, json);
     }
@@ -195,17 +209,30 @@ impl DbPorts {
 
 impl PortOwner for DbPorts {
     fn attach(&self, label: &str, sink: Arc<dyn PortSink>) {
+        if let Some(query_id) = label.strip_prefix(CORE_RECEIVER_PREFIX) {
+            if !query_id.is_empty() {
+                self.core.lock().insert(query_id.to_owned(), sink);
+            }
+            return;
+        }
         let Some(window) = window_of_label(label) else { return };
         if let Some(old) = self.sinks.lock().insert(window, sink) {
             old.close();
         }
     }
 
-    fn post(&self, _label: &str, _message: Value) {
-        // The DB port carries host -> renderer messages only.
+    fn post(&self, label: &str, _message: Value) {
+        // The DB port carries host -> renderer messages only; a post to a core receiver ends it.
+        if let Some(query_id) = label.strip_prefix(CORE_RECEIVER_PREFIX) {
+            self.core.lock().remove(query_id);
+        }
     }
 
     fn detach(&self, label: &str) {
+        if let Some(query_id) = label.strip_prefix(CORE_RECEIVER_PREFIX) {
+            self.core.lock().remove(query_id);
+            return;
+        }
         let Some(window) = window_of_label(label) else { return };
         if let Some(old) = self.sinks.lock().remove(&window) {
             old.close();
@@ -343,5 +370,37 @@ mod tests {
         assert_eq!(got[3], ("main2".to_owned(), "{\"q\":3}".to_owned()));
         assert_eq!(got[4], ("main2".to_owned(), "{\"q\":1}".to_owned()), "a closed window's results go to main");
         assert_eq!(*closed.lock(), vec!["main1", "w"]);
+    }
+
+    #[test]
+    fn a_core_receiver_takes_its_query_before_any_window() {
+        let got = Arc::new(Mutex::new(Vec::new()));
+        let closed = Arc::new(Mutex::new(Vec::new()));
+        let sink = |name| Arc::new(Sink { name, got: got.clone(), closed: closed.clone() }) as Arc<dyn PortSink>;
+        let p = DbPorts::new();
+        p.attach("main", sink("main"));
+        p.attach("core:q1", sink("core"));
+        // an empty query id is no receiver
+        p.attach("core:", sink("nobody"));
+        // even a query a window asked for goes to the core receiver
+        p.note_op("db:a", &query("q1"), Some("w"));
+        p.post_query("q1", "{\"q\":1}".into());
+        p.post_query("q2", "{\"q\":2}".into());
+        assert_eq!(p.windows(), vec!["main".to_owned()], "a core receiver is not a window");
+        p.post("core:q1", Value::Null);
+        p.post_query("q1", "{\"q\":3}".into());
+        p.attach("core:q4", sink("core4"));
+        p.detach("core:q4");
+        p.post_query("q4", "{\"q\":4}".into());
+        let got = got.lock().clone();
+        assert_eq!(
+            got,
+            vec![
+                ("core".to_owned(), "{\"q\":1}".to_owned()),
+                ("main".to_owned(), "{\"q\":2}".to_owned()),
+                ("main".to_owned(), "{\"q\":3}".to_owned()),
+                ("main".to_owned(), "{\"q\":4}".to_owned())
+            ]
+        );
     }
 }

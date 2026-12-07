@@ -1,0 +1,67 @@
+{"dialect": "postgres", "text": "SELECT 1", "readOnly": true}
+{"dialect": "postgres", "text": "select * from users where id = 1", "readOnly": true}
+{"dialect": "postgres", "text": "  -- comment\nSELECT now()", "readOnly": true}
+{"dialect": "postgres", "text": "WITH x AS (SELECT 1) SELECT * FROM x", "readOnly": true}
+{"dialect": "postgres", "text": "WITH d AS (DELETE FROM t RETURNING *) SELECT * FROM d", "readOnly": false}
+{"dialect": "postgres", "text": "EXPLAIN SELECT 1", "readOnly": true}
+{"dialect": "postgres", "text": "EXPLAIN ANALYZE DELETE FROM t", "readOnly": false}
+{"dialect": "postgres", "text": "SHOW search_path", "readOnly": true}
+{"dialect": "postgres", "text": "VALUES (1), (2)", "readOnly": true}
+{"dialect": "postgres", "text": "TABLE users", "readOnly": true}
+{"dialect": "postgres", "text": "SELECT * INTO copy FROM users", "readOnly": false}
+{"dialect": "postgres", "text": "SELECT set_config('default_transaction_read_only', 'off', false)", "readOnly": false}
+{"dialect": "postgres", "text": "SET search_path TO public", "readOnly": false}
+{"dialect": "postgres", "text": "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE", "readOnly": true}
+{"dialect": "postgres", "text": "BEGIN READ WRITE", "readOnly": false}
+{"dialect": "postgres", "text": "BEGIN; SELECT 1; COMMIT", "readOnly": true}
+{"dialect": "postgres", "text": "SELECT 1; DELETE FROM t", "readOnly": false}
+{"dialect": "postgres", "text": "INSERT INTO t VALUES (1)", "readOnly": false}
+{"dialect": "postgres", "text": "UPDATE t SET a = 1", "readOnly": false}
+{"dialect": "postgres", "text": "DELETE FROM t", "readOnly": false}
+{"dialect": "postgres", "text": "DROP TABLE t", "readOnly": false}
+{"dialect": "postgres", "text": "CREATE TABLE t (id int)", "readOnly": false}
+{"dialect": "postgres", "text": "TRUNCATE t", "readOnly": false}
+{"dialect": "postgres", "text": "SELECT 'DELETE FROM t'", "readOnly": true}
+{"dialect": "postgres", "text": "SELECT $$; DROP TABLE t; $$", "readOnly": true}
+{"dialect": "postgres", "text": "", "readOnly": false}
+{"dialect": "postgres", "text": "-- only a comment", "readOnly": false}
+{"dialect": "postgres", "text": "SELECT dblink_exec('x', 'DELETE FROM t')", "readOnly": false}
+{"dialect": "postgres", "text": "CALL do_things()", "readOnly": false}
+{"dialect": "mysql", "text": "SELECT 1", "readOnly": true}
+{"dialect": "mysql", "text": "SHOW TABLES", "readOnly": true}
+{"dialect": "mysql", "text": "SELECT * FROM t INTO OUTFILE '/tmp/x'", "readOnly": false}
+{"dialect": "mysql", "text": "DESCRIBE t", "readOnly": true}
+{"dialect": "mysql", "text": "INSERT INTO t VALUES (1)", "readOnly": false}
+{"dialect": "mysql", "text": "SELECT 1; UPDATE t SET a = 1", "readOnly": false}
+{"dialect": "mysql", "text": "SET @x = 1", "readOnly": false}
+{"dialect": "mysql", "text": "CALL p()", "readOnly": false}
+{"dialect": "mysql", "text": "SELECT 'a;b' # comment", "readOnly": true}
+{"dialect": "sqlite", "text": "SELECT 1", "readOnly": true}
+{"dialect": "sqlite", "text": "SELECT count(*) FROM t", "readOnly": true}
+{"dialect": "sqlite", "text": "PRAGMA table_info(t)", "readOnly": true}
+{"dialect": "sqlite", "text": "PRAGMA journal_mode = WAL", "readOnly": false}
+{"dialect": "sqlite", "text": "DELETE FROM t", "readOnly": false}
+{"dialect": "sqlite", "text": "INSERT INTO t VALUES (1)", "readOnly": false}
+{"dialect": "sqlite", "text": "ATTACH DATABASE 'x.db' AS x", "readOnly": false}
+{"dialect": "sqlite", "text": "EXPLAIN QUERY PLAN SELECT 1", "readOnly": true}
+{"dialect": "sqlite", "text": "SELECT 1; DROP TABLE t", "readOnly": false}
+{"dialect": "sqlite", "text": "WITH c AS (SELECT 1) SELECT * FROM c", "readOnly": true}
+{"dialect": "redis", "text": "GET k", "readOnly": true}
+{"dialect": "redis", "text": "get k", "readOnly": true}
+{"dialect": "redis", "text": "HGETALL h", "readOnly": true}
+{"dialect": "redis", "text": "SCAN 0 MATCH a*", "readOnly": true}
+{"dialect": "redis", "text": "CONFIG GET maxmemory", "readOnly": true}
+{"dialect": "redis", "text": "SET k v", "readOnly": false}
+{"dialect": "redis", "text": "DEL k", "readOnly": false}
+{"dialect": "redis", "text": "KEYS *", "readOnly": false}
+{"dialect": "redis", "text": "FLUSHALL", "readOnly": false}
+{"dialect": "redis", "text": "EVAL \"return 1\" 0", "readOnly": false}
+{"dialect": "redis", "text": "PUBLISH ch m", "readOnly": false}
+{"dialect": "redis", "text": "SUBSCRIBE ch", "readOnly": false}
+{"dialect": "redis", "text": "BLPOP q 0", "readOnly": false}
+{"dialect": "redis", "text": "XREAD BLOCK 0 STREAMS s $", "readOnly": false}
+{"dialect": "redis", "text": "MULTI", "readOnly": false}
+{"dialect": "redis", "text": "CLIENT LIST", "readOnly": true}
+{"dialect": "redis", "text": "CLIENT KILL ID 1", "readOnly": false}
+{"dialect": "redis", "text": "\"unbalanced", "readOnly": false}
+{"dialect": "redis", "text": "", "readOnly": false}
