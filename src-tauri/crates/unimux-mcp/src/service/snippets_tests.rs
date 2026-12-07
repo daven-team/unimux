@@ -1,0 +1,211 @@
+//! 1.2.8 `snippets` for every cell: workers and members list, read, save and remove their project's snippets (removal
+//! after the user allows it, like an app tool's); `apply` (a tracked task for another cell) stays the coordinator's.
+
+use std::sync::Arc;
+
+use futures::future::BoxFuture;
+use serde_json::{Value, json};
+use unimux_state::{PassThrough, StateController};
+
+use super::*;
+use crate::apptools::fake::FakeApp;
+use crate::apptools::registry::CONFIRM_SNIPPET_REMOVE;
+use crate::host::{McpTools, plain_ctx};
+use crate::tools::{CallError, ToolHost};
+
+struct Deps;
+
+impl AutomationDeps for Deps {
+    fn create_worktree(&self, _path: &str, _name: &str) -> BoxFuture<'static, Result<Value, String>> {
+        Box::pin(async { Err("no worktrees here".to_string()) })
+    }
+    fn remove_worktree(&self, _path: &str, _worktree: &Value) -> BoxFuture<'static, Result<(), String>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn start_cells(&self, _ids: &[String]) {}
+    fn missing_cli(&self, _profile_id: &str) -> Option<String> {
+        None
+    }
+    fn deliver(&self, _cell: &str, _notice: &str) -> BoxFuture<'static, Result<(), String>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+struct Setup {
+    state: Arc<StateController>,
+    service: Arc<AutomationService>,
+    app: FakeApp,
+    tools: Arc<McpTools<AutomationService>>,
+}
+
+fn setup() -> Setup {
+    let state = json!({
+        "version": 1,
+        "automation": { "paused": false, "tasks": [], "messages": [], "events": [] },
+        "projects": [
+            { "id": "p", "name": "P", "path": "D:/p", "activeTabId": "g", "archive": [], "tabs": [
+                { "id": "g", "name": "Team", "cells": [
+                    { "id": "lead", "profileId": "claude", "role": "coordinator" },
+                    { "id": "dev", "profileId": "claude", "role": "worker" },
+                    { "id": "plain", "profileId": "codex" }] }] },
+            { "id": "q", "name": "Q", "path": "D:/q", "activeTabId": null, "archive": [], "tabs": [] }
+        ],
+        "activeProjectId": "p",
+        "profiles": [
+            { "id": "claude", "name": "Claude", "cli": "claude", "args": "" },
+            { "id": "codex", "name": "Codex", "cli": "codex", "args": "" }
+        ],
+        "presets": [],
+        "snippets": [
+            { "id": "own", "name": "Review", "text": "Review the diff", "autoSend": false, "projectId": "p" },
+            { "id": "global", "name": "Global", "text": "g", "autoSend": true },
+            { "id": "theirs", "name": "Theirs", "text": "t", "autoSend": false, "projectId": "q" }
+        ],
+        "notes": [],
+        "settings": { "language": null, "delegation": { "mode": "auto", "maxAgents": 4 } }
+    });
+    let state = Arc::new(StateController::new(state, Arc::new(PassThrough)));
+    let service = AutomationService::new(
+        state.clone(),
+        Arc::new(Deps),
+        Arc::new(|| 1_800_000_000_000),
+        Arc::new(|f| {
+            tokio::spawn(f);
+        }),
+    );
+    let app = FakeApp::new();
+    let tools = McpTools::with_app(service.clone(), Arc::new(app.clone()));
+    Setup { state, service, app, tools }
+}
+
+impl Setup {
+    async fn call(&self, cell: &str, args: Value) -> Result<Value, CallError> {
+        self.tools.clone().call("snippets".into(), Some(args), plain_ctx(cell, false)).await
+    }
+    fn snippet_ids(&self) -> Vec<String> {
+        list(&self.state.get(), "snippets").iter().map(|s| id(s).to_string()).collect()
+    }
+    fn change(&self, f: impl FnOnce(&mut Value)) {
+        self.state
+            .change(
+                |s| {
+                    let mut next = s.clone();
+                    f(&mut next);
+                    Ok(next)
+                },
+                None,
+                false,
+            )
+            .unwrap();
+    }
+}
+
+fn tool<'a>(tools: &'a [Value], name: &str) -> Option<&'a Value> {
+    tools.iter().find(|t| t["name"] == name)
+}
+
+#[tokio::test]
+async fn worker_may_list_snippets_but_not_apply() {
+    let s = setup();
+    let listed = s.tools.tools("dev");
+    let snippets = tool(&listed, "snippets").expect("workers see snippets");
+    assert_eq!(snippets["inputSchema"]["properties"]["action"]["enum"], json!(["list", "get", "save", "remove"]));
+    assert!(snippets["inputSchema"]["properties"].get("cellId").is_none());
+    let list = s.call("dev", json!({})).await.unwrap();
+    let names: Vec<&str> = list["snippets"].as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Review", "Global"]);
+    assert_eq!(s.call("dev", json!({ "action": "get", "snippetId": "own" })).await.unwrap()["text"], "Review the diff");
+    let saved = s.call("dev", json!({ "action": "save", "name": "Lint", "text": "npm run lint" })).await.unwrap();
+    assert_eq!(saved["name"], "Lint");
+    assert_eq!(
+        s.call("dev", json!({ "action": "apply", "snippetId": "own", "cellId": "dev" })).await,
+        Err(CallError::Tool("This tool requires the coordinator role.".into()))
+    );
+    assert!(model::tasks(&s.state.get()).is_empty());
+    // The coordinator keeps apply.
+    let lead = s.tools.tools("lead");
+    assert!(
+        tool(&lead, "snippets").unwrap()["inputSchema"]["properties"]["action"]["enum"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("apply"))
+    );
+    s.call("lead", json!({ "action": "apply", "snippetId": "own", "cellId": "dev" })).await.unwrap();
+    assert_eq!(model::tasks(&s.state.get()).len(), 1);
+}
+
+#[tokio::test]
+async fn member_saves_and_removes_its_project_snippet_after_the_user_allows_it() {
+    let s = setup();
+    assert!(tool(&s.tools.tools("plain"), "snippets").is_some());
+    let saved = s.call("plain", json!({ "action": "save", "name": "Deploy", "text": "npm run deploy" })).await.unwrap();
+    let new_id = saved["id"].as_str().unwrap().to_string();
+    assert_eq!(list(&s.state.get(), "snippets").last().unwrap()["projectId"], "p");
+    let r = s.call("plain", json!({ "action": "remove", "snippetId": new_id })).await.unwrap();
+    assert_eq!(r, json!({ "id": new_id, "name": "Deploy", "removed": true }));
+    assert!(!s.snippet_ids().contains(&new_id));
+    let confirms = s.app.confirms();
+    assert_eq!(confirms.len(), 1);
+    assert_eq!(
+        (confirms[0].0.as_str(), confirms[0].1.action_key, confirms[0].1.target.as_str()),
+        ("plain", CONFIRM_SNIPPET_REMOVE, "Deploy")
+    );
+    assert_eq!(s.app.records(), vec![("plain".into(), "snippets".into(), "remove".into(), "Deploy".into(), "ok".into())]);
+    // Members never apply.
+    assert_eq!(
+        s.call("plain", json!({ "action": "apply", "snippetId": "own", "cellId": "dev" })).await,
+        Err(CallError::Tool("This tool requires the coordinator role.".into()))
+    );
+}
+
+#[tokio::test]
+async fn denied_remove_keeps_the_snippet() {
+    let s = setup();
+    s.app.allow(false);
+    assert_eq!(s.call("dev", json!({ "action": "remove", "snippetId": "own" })).await.unwrap(), json!({ "denied": true }));
+    assert!(s.snippet_ids().contains(&"own".to_string()));
+    assert_eq!(s.app.records(), vec![("dev".into(), "snippets".into(), "remove".into(), "Review".into(), "denied".into())]);
+}
+
+#[tokio::test]
+async fn remove_refuses_global_and_other_projects_snippets_without_asking() {
+    let s = setup();
+    assert_eq!(
+        s.call("dev", json!({ "action": "remove", "snippetId": "global" })).await,
+        Err(CallError::Tool(GLOBAL_SNIPPET.into()))
+    );
+    assert_eq!(
+        s.call("dev", json!({ "action": "remove", "snippetId": "theirs" })).await,
+        Err(CallError::Tool("Project access denied.".into()))
+    );
+    assert_eq!(
+        s.call("dev", json!({ "action": "remove", "snippetId": "nope" })).await,
+        Err(CallError::Tool("Snippet not found.".into()))
+    );
+    assert!(s.app.confirms().is_empty());
+    assert_eq!(s.snippet_ids(), ["own", "global", "theirs"]);
+    // The operation itself refuses the same for an agent and lets the user remove anything.
+    assert_eq!(
+        s.service.execute_op("remove_snippet", json!({ "snippetId": "global" }), Some("dev"), None).await.unwrap_err().describe(),
+        GLOBAL_SNIPPET
+    );
+    s.service.execute_op("remove_snippet", json!({ "snippetId": "global" }), None, None).await.unwrap();
+    assert_eq!(s.snippet_ids(), ["own", "theirs"]);
+}
+
+#[tokio::test]
+async fn remove_skips_the_question_when_the_setting_is_off_and_is_blocked_while_paused() {
+    let s = setup();
+    s.change(|st| st["automation"]["paused"] = json!(true));
+    assert_eq!(s.call("dev", json!({ "action": "remove", "snippetId": "own" })).await, Err(CallError::Tool(PAUSED.into())));
+    assert!(s.app.confirms().is_empty());
+    // Reads keep working while paused.
+    assert!(s.call("dev", json!({ "action": "list" })).await.is_ok());
+    s.change(|st| {
+        st["automation"]["paused"] = json!(false);
+        st["settings"]["agentToolsConfirm"] = json!(false);
+    });
+    s.call("dev", json!({ "action": "remove", "snippetId": "own" })).await.unwrap();
+    assert!(s.app.confirms().is_empty());
+    assert_eq!(s.snippet_ids(), ["global", "theirs"]);
+}

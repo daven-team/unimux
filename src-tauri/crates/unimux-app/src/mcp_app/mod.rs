@@ -36,12 +36,12 @@ pub type Emit = Arc<dyn Fn(&str, Value) + Send + Sync>;
 /// Brings the main window up for a dialog.
 pub type Focus = Arc<dyn Fn() + Send + Sync>;
 
-pub const NOT_IMPLEMENTED: &str = "Not implemented yet.";
+pub const NOT_IMPLEMENTED: &str = "This action is not available in this version of unimux.";
 /// The caller a core action runs as: the main window (the guard admits it like the UI's own calls).
-#[allow(dead_code, reason = "the group handlers of Tasks 6-10 call core")]
 const MAIN_URL: &str = "http://tauri.localhost/";
 
-/// What a group handler answers for an action it does not have yet.
+/// What a group handler answers for an action of the registry it has no handler for (every_core_ssh_action_has_a_handler
+/// and the TS registry test keep that from happening).
 pub fn not_implemented() -> OpError {
     OpError::message(NOT_IMPLEMENTED)
 }
@@ -92,7 +92,6 @@ impl AppBridge {
         self.me.upgrade().expect("the bridge lives while it runs")
     }
 
-    #[allow(dead_code, reason = "the group handlers of Tasks 6-10 call it")]
     fn ctx(&self) -> Result<Arc<AppContext>, OpError> {
         self.ctx.upgrade().ok_or_else(|| OpError::message("unimux is closing."))
     }
@@ -104,7 +103,6 @@ impl AppBridge {
 
     /// Runs a registered IPC command the way the main window calls it (`window.mc.<x>(...args)`): its JSON answer, or its
     /// error message.
-    #[allow(dead_code, reason = "the group handlers of Tasks 6-10 call it")]
     pub async fn core(&self, channel: &str, args: Vec<Value>) -> Result<Value, OpError> {
         let ctx = self.ctx()?;
         let Some(router) = ctx.router.get().cloned() else { return Err(OpError::message("unimux is still starting.")) };
@@ -127,7 +125,6 @@ impl AppBridge {
     /// local changes, clone into a non-empty folder, git trust): Ok(true) to go on, Ok(false) when the user denied (answer
     /// `{"denied": true}` then), an error while automation is paused. [`Gate::Confirm`] asks only while Settings > Agents
     /// asks before removing, pushing and writing to servers; [`Gate::AlwaysConfirm`] always.
-    #[allow(dead_code, reason = "the group handlers of Tasks 6-10 call it")]
     pub async fn ask(
         &self,
         call: &AppCall,
@@ -151,7 +148,6 @@ impl AppBridge {
     /// Asks the user for a password, passphrase or host key decision for a cell's action: `prompt` has the shape of today's
     /// `ssh:prompt` / `db:prompt` payloads, `target` names the host or connection. The answer (the prompt reply) goes to the
     /// caller only: never logged, never returned through MCP. None: cancelled or no answer in 5 minutes.
-    #[allow(dead_code, reason = "the group handlers of Tasks 6-10 call it")]
     pub async fn secret(&self, cell: &str, target: &str, prompt: Value) -> Option<Value> {
         let mut request = self.asker(cell);
         request.insert("target".into(), json!(target));

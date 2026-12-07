@@ -39,7 +39,7 @@ fn lists_role_specific_tools_that_are_at_least_40_percent_cheaper_than_the_old_2
 #[test]
 fn shows_workers_none_of_the_coordinator_only_tools() {
     let names: Vec<&str> = listed(Role::Worker).iter().map(|t| t["name"].as_str().unwrap()).collect();
-    for name in ["create_grid", "close_grid", "update_grid", "save_preset", "create_task", "get_tasks", "deliver", "snippets"] {
+    for name in ["create_grid", "close_grid", "update_grid", "save_preset", "create_task", "get_tasks", "deliver"] {
         assert!(!names.contains(&name), "{name}");
     }
     for name in ["get_context", "read_inbox", "wait_for", "update_task", "send_message", "update_agent", "list_agents", "help"] {
@@ -114,8 +114,10 @@ fn keeps_the_advertised_properties_in_step_with_what_the_tools_accept() {
             "get_tasks" => &["projectId"],
             "create_grid" => &["layout", "projectId", "color"],
             "save_preset" => &["id"],
-            "update_grid" => &["color"],
+            "update_grid" => &["color", "projectId"],
             "update_task" => &["cellId"],
+            // 1.2.8: the operation's own schema; `app` is the host's marker, projectId is advertised by the app variant.
+            "close_grid" => &["app", "projectId"],
             _ => &[],
         }
     };
@@ -161,6 +163,12 @@ fn keeps_the_advertised_properties_in_step_with_what_the_tools_accept() {
             );
         }
     }
+    // 1.2.8: the grid tools every cell lists while unimux tools for agents are on (projectId, SSH hosts, folders).
+    for t in catalog::app_grid_tools() {
+        let accepted = schemas::tool(t["name"].as_str().unwrap()).unwrap().shape_keys();
+        assert!(keys(&t["inputSchema"]["properties"]).iter().all(|k| accepted.contains(&k.as_str())), "app {}", t["name"]);
+        assert!(keys(&t["inputSchema"]["properties"]).iter().all(|k| k != "app"), "app {}", t["name"]);
+    }
 }
 
 #[test]
@@ -182,6 +190,8 @@ fn declares_hints_so_codex_asks_before_cross_agent_launch_setting_and_agent_spaw
         ("update_task", &quiet),
         ("send_message", &ask),
         ("update_agent", &ask),
+        // 1.2.8: its own project's prompt library; a removal is allowed by the user in unimux.
+        ("snippets", &quiet),
     ] {
         assert_eq!(&w[name], want, "worker {name}");
     }

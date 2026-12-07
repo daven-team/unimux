@@ -192,6 +192,20 @@ async fn confirm_gate_denied_returns_denied() {
 }
 
 #[tokio::test]
+async fn removing_its_own_project_is_refused_before_the_user_is_asked() {
+    let (_automation, app, tools) = setup();
+    for id in ["p", "current"] {
+        let r = call(&tools, "plain", "projects", json!({ "action": "remove", "projectId": id })).await;
+        assert_eq!(r, Err(CallError::Tool(super::OWN_PROJECT.into())), "{id}");
+    }
+    assert!(app.confirms().is_empty());
+    assert!(app.runs().is_empty());
+    // Another project is asked about as usual.
+    call(&tools, "plain", "projects", json!({ "action": "remove", "projectId": "other" })).await.unwrap();
+    assert_eq!(app.confirms().len(), 1);
+}
+
+#[tokio::test]
 async fn confirm_skipped_when_setting_off_except_always() {
     let (automation, app, tools) = setup();
     automation.change(|s| s["settings"]["agentToolsConfirm"] = json!(false));
@@ -275,6 +289,55 @@ async fn late_outcome_of_a_change_whose_client_left() {
     assert_eq!(lates[0].3, Ok(json!({ "ran": "git.push" })));
     assert_eq!(call(&tools, "plain", "git", push).await.unwrap(), json!({ "ran": "git.push" }));
     assert_eq!(app.runs().len(), 1);
+}
+
+#[tokio::test]
+async fn late_outcome_goes_to_inbox_and_retry_does_not_rerun() {
+    let automation = FakeAutomation::with_state(state());
+    let app = FakeApp::new();
+    // Real time, scaled: a push of 600 ms, a client that gives up after 50 ms, retries that wait 150 ms.
+    let tools = Arc::new(super::AppTools::new(Arc::new(app.clone())).with_retry_wait(Duration::from_millis(150)));
+    app.delay(Duration::from_millis(600));
+    let push = json!({ "action": "push", "remote": "origin" });
+    let call_with = |args: Value, give_up: Option<Duration>| {
+        let (tools, automation) = (tools.clone(), automation.clone());
+        async move {
+            let ctx = plain_ctx("plain", false);
+            if let Some(after) = give_up {
+                let cancel = ctx.cancel.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(after).await;
+                    cancel.cancel();
+                });
+            }
+            tools.call(&automation, "git", args, &ctx).await
+        }
+    };
+    let started = std::time::Instant::now();
+    assert_eq!(call_with(push.clone(), Some(Duration::from_millis(50))).await, Err(crate::OpError::Aborted));
+    // A retry while it runs waits a while for it, then says it still runs: never a second push, never a second question.
+    let r = call_with(push.clone(), None).await.unwrap();
+    assert_eq!(r["running"], true, "{r}");
+    assert_eq!(r["note"], super::STILL_RUNNING);
+    assert!(started.elapsed() < Duration::from_millis(600), "the retry did not wait for the push");
+    assert!(app.lates().is_empty());
+    // It finishes: the outcome goes to the cell once (its inbox), and a retry within 5 minutes gets that outcome.
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let lates = app.lates();
+    assert_eq!(lates.len(), 1);
+    assert_eq!((lates[0].0.as_str(), lates[0].1.as_str(), lates[0].2.as_str()), ("plain", "git", "push"));
+    assert_eq!(lates[0].3, Ok(json!({ "ran": "git.push" })));
+    assert_eq!(call_with(push, None).await.unwrap(), json!({ "ran": "git.push" }));
+    assert_eq!(app.runs().len(), 1);
+    assert_eq!(app.confirms().len(), 1);
+    assert_eq!(app.records().len(), 1);
+    // A retry that is still there when the push ends takes the outcome itself: no inbox message then.
+    app.delay(Duration::from_millis(100));
+    let other = json!({ "action": "push", "remote": "upstream" });
+    assert_eq!(call_with(other.clone(), Some(Duration::from_millis(20))).await, Err(crate::OpError::Aborted));
+    assert_eq!(call_with(other, None).await.unwrap(), json!({ "ran": "git.push" }));
+    assert_eq!(app.runs().len(), 2);
+    assert_eq!(app.lates().len(), 1);
 }
 
 #[tokio::test]

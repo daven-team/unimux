@@ -1565,9 +1565,11 @@ fn member_catalog_has_app_access_without_team_tools_or_delegation() {
     assert!(!text.contains(&lead) && !text.contains("Delegate") && !text.contains("wait_for"), "{text}");
     let names: Vec<&str> = catalog::tools_for_role(Some(Role::Member)).iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert!(names.contains(&"get_context") && names.contains(&"help"), "{names:?}");
-    for team in ["create_task", "read_inbox", "wait_for", "send_message", "update_task", "list_agents", "snippets"] {
+    for team in ["create_task", "read_inbox", "wait_for", "send_message", "update_task", "list_agents"] {
         assert!(!names.contains(&team), "{team}");
     }
+    // 1.2.8: the prompt library is for every cell (apply stays the coordinator's).
+    assert!(names.contains(&"snippets"), "{names:?}");
     assert_eq!(Role::parse("member"), Some(Role::Member));
     assert_eq!(Role::Member.as_str(), "member");
 }

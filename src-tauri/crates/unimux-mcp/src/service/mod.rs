@@ -15,7 +15,11 @@ pub mod status;
 mod wait;
 
 #[cfg(test)]
+mod grid_tests;
+#[cfg(test)]
 mod missing_cli_tests;
+#[cfg(test)]
+mod snippets_tests;
 #[cfg(test)]
 mod tests;
 
@@ -32,6 +36,7 @@ use unimux_state::normalize::js::{self, truthy};
 
 use crate::automation::{Automation, OpError};
 use crate::catalog::Role;
+use crate::js::Obj;
 use crate::schemas;
 use crate::tools::BoxFuture;
 use model::{TaskIndex, id, is_closed, list, text};
@@ -118,7 +123,20 @@ const READS: [&str; 8] =
 const UI_ONLY: [&str; 4] = ["set_paused", "set_role", "mark_pasted", "remove_items"];
 const PAUSE_FREE: [&str; 5] = ["set_paused", "set_role", "update_task", "acknowledge_message", "remove_items"];
 /// What a member (an agent cell without a team role, 1.2.8) may run; team operations need a role.
-const MEMBER_OPS: [&str; 1] = ["get_context"];
+const MEMBER_OPS: [&str; 5] = ["get_context", "list_library", "get_snippet", "save_snippet", "remove_snippet"];
+/// 1.2.8: the grid operations every agent cell may run with the app tools' scope (`app`, set by the MCP host).
+const GRID_OPS: [&str; 4] = ["create_grid", "add_agents", "update_grid", "close_grid"];
+/// What the service answers a non-coordinator's team cells (role or prompt) the user has not allowed yet: the MCP host asks
+/// the user and calls again (see [`grid`]).
+pub(crate) const TEAM_NEEDS_CONFIRM: &str =
+    "Starting agents (cells with a role or a prompt) needs the user's OK in the unimux window; nothing was created.";
+/// The same for closing a grid whose agents still run.
+pub(crate) const CLOSE_NEEDS_CONFIRM: &str =
+    "Closing a grid with running agents needs the user's OK in the unimux window; nothing was closed.";
+/// An agent's cell folder (`dir` of create_grid / save_preset) must lie inside the project.
+pub(crate) const OUTSIDE_DIR: &str = "Cell folders outside the project are not available to agents.";
+/// An agent saves and removes only its own project's snippets; a global one is the user's.
+pub(crate) const GLOBAL_SNIPPET: &str = "Global snippets can only be removed by the user.";
 
 pub(crate) fn fail<T>(text: impl Into<String>) -> Result<T, OpError> {
     Err(OpError::Message(text.into()))
@@ -219,6 +237,9 @@ struct Book {
     stall_noticed: HashMap<String, HashSet<String>>,
     /// Agents that exited while a waiter watched their tasks, per waiter: told once, until that agent starts again.
     exit_noticed: HashMap<String, HashSet<String>>,
+    /// 1.2.8: the team cells (role or prompt) each non-coordinator started with create_grid in this run of the app (its
+    /// limit of Settings > Agents counts the ones still running).
+    created_by: HashMap<String, HashSet<String>>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -425,7 +446,8 @@ impl AutomationService {
             if UI_ONLY.contains(&op.as_str()) {
                 return fail("This operation is controlled by the user.");
             }
-            if !truthy(found.cell.get("role")) && !MEMBER_OPS.contains(&op.as_str()) {
+            let app_grid = GRID_OPS.contains(&op.as_str()) && a.get("app").is_some();
+            if !truthy(found.cell.get("role")) && !MEMBER_OPS.contains(&op.as_str()) && !app_grid {
                 return fail(TEAM_ROLE_ONLY);
             }
         }
@@ -590,7 +612,9 @@ impl AutomationService {
                 // Not cancelled by a disconnect: stopped agents are archived either way; a retry gets the first answer.
                 let me = self.clone();
                 let (args, act) = (a.clone(), actor.map(str::to_string));
-                self.idempotent(&op, &a, actor, None, move |_| Box::pin(async move { me.close_grid(args, act).await })).await
+                // The host's `app` marker is not part of the call: a retry the user already allowed gets the first answer.
+                let key = Obj::spread(Some(&a)).without(&["app"]).value();
+                self.idempotent(&op, &key, actor, None, move |_| Box::pin(async move { me.close_grid(args, act).await })).await
             }
             "add_agents" | "create_grid" => {
                 let me = self.clone();
@@ -599,14 +623,17 @@ impl AutomationService {
                     args["name"] = json!("");
                 }
                 let act = actor.map(str::to_string);
-                self.idempotent(&op, &a, actor, cancel, move |token| {
+                let key = Obj::spread(Some(&a)).without(&["app"]).value();
+                self.idempotent(&op, &key, actor, cancel, move |token| {
                     Box::pin(async move { me.create_grid(args, act, Some(token)).await })
                 })
                 .await
             }
             "update_grid" => {
-                coordinator_in(&state, actor)?;
-                let (project, tab) = grid_in(&state, &str_arg("gridId").unwrap_or_default(), actor)?;
+                let scope = grid::app_scope(&a, &state, actor);
+                grid::grid_caller_in(&state, actor, scope)?;
+                let grid_id = str_arg("gridId").unwrap_or_default();
+                let (project, tab) = grid::scope_grid_in(&state, &grid_id, actor, scope, str_arg("projectId").as_deref())?;
                 let mut patch: Vec<(&str, Option<Value>)> = Vec::new();
                 if let Some(name) = a.get("name") {
                     patch.push(("name", Some(name.clone())));
@@ -670,6 +697,26 @@ impl AutomationService {
                 })?;
                 Ok(snippet)
             }
+            // 1.2.8 (`snippets remove`): the panel's delete; an agent only in its own project (the MCP host asks the user first).
+            "remove_snippet" => {
+                let wanted = str_arg("snippetId").unwrap_or_default();
+                let Some(snippet) = list(&state, "snippets").iter().find(|s| id(s) == wanted).cloned() else {
+                    return fail("Snippet not found.");
+                };
+                if actor.is_some() {
+                    if !truthy(snippet.get("projectId")) {
+                        return fail(GLOBAL_SNIPPET);
+                    }
+                    project_in(&state, text(&snippet, "projectId"), actor)?;
+                }
+                self.edit(false, |s| {
+                    if let Some(items) = s.get_mut("snippets").and_then(Value::as_array_mut) {
+                        items.retain(|x| x.get("id").and_then(Value::as_str) != Some(wanted.as_str()));
+                    }
+                    Ok(())
+                })?;
+                Ok(json!({ "id": wanted, "name": snippet.get("name").cloned().unwrap_or(Value::Null) }))
+            }
             "save_preset" => {
                 coordinator_in(&state, actor)?;
                 let project = project_in(&state, str_arg("projectId").as_deref(), actor)?;
@@ -679,11 +726,12 @@ impl AutomationService {
                 if existing.is_some_and(|e| text(e, "projectId") != Some(pid.as_str())) {
                     return fail("Preset belongs to another scope.");
                 }
-                let cells = list(&a, "cells").to_vec();
-                grid::validate_cells(&state, &cells)?;
-                if actor.is_some() && cells.iter().any(|c| truthy(c.get("dir"))) {
-                    return fail("Cell folders are not available to agents.");
+                let mut cells = list(&a, "cells").to_vec();
+                // 1.2.8: an agent's preset keeps SSH hosts and folders inside the project (stored relative, like the UI's).
+                if actor.is_some() {
+                    cells = grid::preset_cells(&state, &project, cells)?;
                 }
+                grid::validate_cells(&state, &cells)?;
                 let layout = grid::layout(cells.len(), a.get("rows"))?;
                 let preset = json!({ "id": str_arg("id").unwrap_or_else(model::uid), "name": a["name"], "projectId": pid,
                     "layout": layout, "cells": cells });

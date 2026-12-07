@@ -24,7 +24,7 @@ pub static GROUPS: &[GroupDef] = &[
     },
     GroupDef {
         name: "grids",
-        intro: "Grids of every project: list them with their cells, show one, restore one from History (create_grid, update_grid and close_grid make and change grids).",
+        intro: "Grids of every project: list them with their cells (and History's newest archived grids), show one, restore one from History (create_grid, update_grid and close_grid make and change grids).",
         example: "{\"action\":\"list\"}",
     },
     GroupDef {
@@ -335,7 +335,7 @@ pub fn field_doc(name: &str) -> Option<&'static str> {
         "folderId" => "folder ID of the Projects panel (\"\" = top level)",
         "index" => "position, 0-based",
         "gridId" => "grid ID from grids list",
-        "archivedId" => "archived grid ID from History",
+        "archivedId" => "archived grid ID (grids list archived, projects get)",
         "hostId" => "SSH host ID from ssh hosts",
         "keyId" => "SSH key ID from ssh keys (\"\" clears it)",
         "identityId" => "SSH identity ID from ssh identities (\"\" clears it)",

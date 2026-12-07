@@ -375,7 +375,9 @@ mod tests {
         assert!(tools.instructions("lead").contains("Create agents only when the user asked to delegate"));
         // 1.2.8: a cell without a role is a member (app tools only) until Settings > Agents turns unimux tools off.
         assert!(tools.instructions("plain").contains("(member)"));
-        assert_eq!(tools.tools("plain").len(), unimux_mcp::catalog::tools_for_role(Some(Role::Member)).len());
+        // Without the app's actions (none here) a member has no app tools; its snippets are one of them.
+        let names: Vec<Value> = tools.tools("plain").iter().map(|t| t["name"].clone()).collect();
+        assert_eq!(names, [json!("get_context"), json!("help")]);
         state
             .change(
                 |s| {

@@ -274,7 +274,7 @@
   },
   {
    "name": "snippets",
-   "description": "Prompt library. action list (default): snippet IDs/names and team presets; get: text of snippetId; save: create/update {name,text,snippetId?,autoSend?}; apply: assign snippetId to cellId as a task.",
+   "description": "Prompt library. action list (default): snippet IDs/names and team presets; get: text of snippetId; save: create/update {name,text,snippetId?,autoSend?}; remove: delete snippetId (the user allows it); apply: assign snippetId to cellId as a task.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -284,7 +284,8 @@
        "list",
        "get",
        "save",
-       "apply"
+       "apply",
+       "remove"
       ]
      },
      "snippetId": {
@@ -721,6 +722,42 @@
    }
   },
   {
+   "name": "snippets",
+   "description": "Prompt library of your project. action list (default): snippet IDs/names and team presets; get: text of snippetId; save: create/update {name,text,snippetId?,autoSend?}; remove: delete snippetId (the user allows it).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "list",
+       "get",
+       "save",
+       "remove"
+      ]
+     },
+     "snippetId": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "text": {
+      "type": "string"
+     },
+     "autoSend": {
+      "type": "boolean",
+      "description": "paste and submit"
+     }
+    }
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
    "name": "update_agent",
    "description": "Change your own name or color (empty string clears the color). Profile, model and restarts are coordinator-only.",
    "inputSchema": {
@@ -821,7 +858,9 @@
    "coordinator"
   ],
   "snippets": [
-   "coordinator"
+   "coordinator",
+   "worker",
+   "member"
   ],
   "update_agent": [
    "coordinator",

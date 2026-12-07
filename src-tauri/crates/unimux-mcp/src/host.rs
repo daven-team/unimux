@@ -57,12 +57,28 @@ impl<A: Automation> ToolHost for McpTools<A> {
         catalog::instructions(self.automation.role_of(cell), &who, &Delegation::of_state(&state))
     }
     fn tools(&self, cell: &str) -> Vec<Value> {
-        let mut out = catalog::tools_for_role(self.automation.role_of(cell)).to_vec();
+        let role = self.automation.role_of(cell);
+        let mut out = catalog::tools_for_role(role).to_vec();
         let groups = self.app.as_ref().map_or(&[][..], |app| app.listed(&*self.automation, cell));
+        if groups.is_empty() && role != Some(Role::Coordinator) {
+            // A worker's or member's snippets are an app tool: with unimux tools for agents off it keeps its 1.1.4 list.
+            out.retain(|t| t["name"] != "snippets");
+        }
         if !groups.is_empty() {
             // help also explains the groups (the team list itself stays as 1.1.4 pinned it).
             if let Some(help) = out.iter_mut().find(|t| t["name"] == "help") {
                 with_group_topics(help);
+            }
+            // 1.2.8: create_grid, close_grid and update_grid for every cell (a coordinator's in place: projectId, SSH hosts,
+            // folders).
+            for tool in catalog::app_grid_tools() {
+                match out.iter_mut().find(|t| t["name"] == tool["name"]) {
+                    Some(t) => *t = tool.clone(),
+                    None => {
+                        let at = out.iter().position(|t| t["name"] == "help").unwrap_or(out.len());
+                        out.insert(at, tool.clone());
+                    }
+                }
             }
             out.extend(groups.iter().cloned());
         }
@@ -235,6 +251,49 @@ fn expand_cells(cells: &[Value]) -> R<Vec<Value>> {
     Ok(out)
 }
 
+/// SSH host cells need no profile of the agent's: they run in the shell profile (the service checks the host).
+fn with_ssh_profiles(state: &Value, cells: Vec<Value>) -> Vec<Value> {
+    let shell = state
+        .get("profiles")
+        .and_then(Value::as_array)
+        .and_then(|ps| ps.iter().find(|p| js::is_str(p.get("cli"), "shell")))
+        .and_then(|p| p.get("id").cloned())
+        .unwrap_or_else(|| json!("shell"));
+    cells
+        .into_iter()
+        .map(|mut c| {
+            if let Some(m) = c.as_object_mut()
+                && truthy(m.get("sshHostId"))
+                && !m.contains_key("profileId")
+            {
+                m.insert("profileId".into(), shell.clone());
+            }
+            c
+        })
+        .collect()
+}
+
+/// The confirmation target of a non-coordinator's team: the grid's name and how many agents it starts.
+fn team_target(state: &Value, args: &Value) -> String {
+    let team = |cells: &[Value]| cells.iter().filter(|c| truthy(c.get("role")) || truthy(c.get("prompt"))).count();
+    let preset = |id: &Value| {
+        state.get("presets").and_then(Value::as_array).and_then(|ps| ps.iter().find(|p| js::strict_eq(p.get("id"), Some(id))))
+    };
+    let cells: Vec<Value> = match (args.get("cells"), args.get("presetId")) {
+        (Some(Value::Array(c)), _) => c.clone(),
+        (_, Some(id)) => preset(id).and_then(|p| p.get("cells")).and_then(Value::as_array).cloned().unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    let grid =
+        args.get("gridId").and_then(|id| {
+            state.get("projects")?.as_array()?.iter().find_map(|p| {
+                p.get("tabs")?.as_array()?.iter().find(|t| js::strict_eq(t.get("id"), Some(id)))?.get("name").cloned()
+            })
+        });
+    let name = args.get("name").cloned().or(grid).map(|n| js::to_string(&n)).unwrap_or_default();
+    format!("{name} ({})", team(&cells))
+}
+
 /// The listed `help` with the app groups among its topics.
 fn with_group_topics(help: &mut Value) {
     let topics: Vec<&str> =
@@ -277,6 +336,11 @@ impl<A: Automation> Run<'_, A> {
             if apptools::is_group(name) {
                 return app.call(self.a, name, args, self.ctx).await.map(Some);
             }
+            // 1.2.8: the grid tools of every cell while unimux tools for agents are on.
+            if catalog::APP_GRID_TOOLS.contains(&name) && self.app_scope() {
+                let parsed = schemas::tool(name).expect("every tool has a schema").parse(&args).map_err(OpError::Invalid)?;
+                return self.run(name, parsed).await.map(Some);
+            }
             // help {topic: "<group>"} (grids: the team text, then the app actions).
             if name == "help"
                 && let Some(topic) = args.get("topic").and_then(Value::as_str)
@@ -296,9 +360,12 @@ impl<A: Automation> Run<'_, A> {
         }
         let tool = catalog::find(name);
         let role = self.a.role_of(self.actor());
+        // A worker's or member's snippets are an app tool (see McpTools::tools).
+        let app_only = name == "snippets" && role != Some(Role::Coordinator) && !self.app_scope();
         if let Some(tool) = tool
             && let Some(role) = role
             && tool.roles.contains(&role)
+            && !app_only
         {
             let schema = schemas::tool(name).expect("every tool has a schema");
             let parsed = schema.parse(&args).map_err(OpError::Invalid)?;
@@ -306,6 +373,11 @@ impl<A: Automation> Run<'_, A> {
         }
         // The legacy names are team operations of 1.1.4 prompts; a member (no team role) has none of them.
         if role != Some(Role::Member) && catalog::LEGACY_OPERATIONS.contains(&name) && schemas::operation(name).is_some() {
+            // The grid operations' `app` marker is the host's own (schemas.rs), never an agent's.
+            let mut args = args;
+            if let Some(m) = args.as_object_mut() {
+                m.shift_remove("app");
+            }
             return self.exec(name, args, true).await.map(Some);
         }
         if tool.is_some() {
@@ -359,6 +431,9 @@ impl<A: Automation> Run<'_, A> {
                 let mut args = Obj::spread(Some(&a));
                 if js::is_str(js::get(Some(&a), "color"), "") {
                     args = args.put("color", Value::Null);
+                }
+                if self.app_scope() {
+                    args = args.put("app", json!("scope"));
                 }
                 self.exec("update_grid", args.value(), false).await?;
                 Ok(Obj::new().set("gridId", js::get(Some(&a), "gridId").cloned()).value())
@@ -645,7 +720,12 @@ impl<A: Automation> Run<'_, A> {
 
     async fn snippets(&self, a: &Value) -> R<Value> {
         let g = |k: &str| js::get(Some(a), k).cloned();
-        match js::get(Some(a), "action").and_then(Value::as_str).unwrap_or("list") {
+        let action = js::get(Some(a), "action").and_then(Value::as_str).unwrap_or("list");
+        // 1.2.8: every cell keeps its project's prompt library; assigning a tracked task stays the coordinator's.
+        if action == "apply" && self.a.role_of(self.actor()) != Some(Role::Coordinator) {
+            return fail("This tool requires the coordinator role.");
+        }
+        match action {
             "list" => {
                 let r = self.exec("list_library", json!({}), false).await?;
                 let snippets: Vec<Value> = r
@@ -701,12 +781,37 @@ impl<A: Automation> Run<'_, A> {
                 let s = self.exec("save_snippet", args, false).await?;
                 Ok(Obj::new().set("id", s.get("id").cloned()).set("name", s.get("name").cloned()).value())
             }
+            "remove" => self.remove_snippet(a).await,
             _ => {
                 let cell = self.resolve_cell_id(js::get(Some(a), "cellId")).await?;
                 let args = Obj::new().set("snippetId", g("snippetId")).set("cellId", cell).value();
                 Ok(created(&self.exec("apply_snippet", args, false).await?, None))
             }
         }
+    }
+
+    /// `snippets remove`: the snippet must exist and be the caller's to remove (checked before the user is asked), then the
+    /// user allows it (Settings > Agents may turn the question off) and the change lands in Activity like an app tool's.
+    async fn remove_snippet(&self, a: &Value) -> R<Value> {
+        let snippet_id = js::get(Some(a), "snippetId").cloned();
+        let s = self.exec("get_snippet", Obj::new().set("snippetId", snippet_id.clone()).value(), false).await?;
+        if !truthy(s.get("projectId")) {
+            return fail(crate::service::GLOBAL_SNIPPET);
+        }
+        let state = self.a.state();
+        if crate::service::model::paused(&state) {
+            return fail(crate::service::PAUSED);
+        }
+        let Some(app) = self.app else { return fail("unimux cannot ask the user to allow this right now.") };
+        let name = s.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
+        let text = apptools::ConfirmText::new(apptools::registry::CONFIRM_SNIPPET_REMOVE, name.clone());
+        if !app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, "snippets", "remove", text).await {
+            return Ok(json!({ "denied": true }));
+        }
+        let result = self.exec("remove_snippet", Obj::new().set("snippetId", snippet_id).value(), false).await;
+        app.team_record(self.actor(), "snippets", "remove", &name, &result);
+        let r = result?;
+        Ok(Obj::new().set("id", r.get("id").cloned()).set("name", r.get("name").cloned()).put("removed", json!(true)).value())
     }
 
     async fn update_agent(&self, a: &Value) -> R<Value> {
@@ -736,29 +841,59 @@ impl<A: Automation> Run<'_, A> {
             .value())
     }
 
+    /// 1.2.8: create_grid, close_grid and update_grid run with the app tools' scope (every cell, every project, the user's
+    /// OK for team cells and for closing running agents): the app is there and unimux tools for agents are on.
+    fn app_scope(&self) -> bool {
+        self.app.is_some_and(|app| !app.listed(self.a, self.actor()).is_empty())
+    }
+
     async fn create_grid(&self, a: &Value) -> R<Value> {
         let g = |k: &str| js::get(Some(a), k).cloned();
         let rest = Obj::spread(Some(a)).without(&["gridId", "name", "color", "presetId", "cells"]);
         let expanded = match js::get(Some(a), "cells") {
             None => None,
-            Some(cells) => Some(Value::Array(expand_cells(cells.as_array().map_or(&[], Vec::as_slice))?)),
+            Some(cells) => {
+                let cells = expand_cells(cells.as_array().map_or(&[], Vec::as_slice))?;
+                Some(Value::Array(with_ssh_profiles(&self.a.state(), cells)))
+            }
         };
-        if let Some(grid) = g("gridId") {
-            if g("presetId").is_some() {
-                return fail("presetId cannot be combined with gridId.");
+        let (op, args) = match g("gridId") {
+            Some(grid) => {
+                if g("presetId").is_some() {
+                    return fail("presetId cannot be combined with gridId.");
+                }
+                let mut args = Obj::new().put("gridId", grid);
+                for (k, v) in rest.0 {
+                    args = args.put(&k, v);
+                }
+                ("add_agents", args.set("cells", expanded))
             }
-            let mut args = Obj::new().put("gridId", grid);
-            for (k, v) in rest.0 {
-                args = args.put(&k, v);
-            }
-            return self.exec("add_agents", args.set("cells", expanded).value(), false).await;
+            None => (
+                "create_grid",
+                rest.set("cells", expanded).set("name", g("name")).set("color", g("color")).set("presetId", g("presetId")),
+            ),
+        };
+        let Some(app) = self.app.filter(|_| self.app_scope()) else { return self.exec(op, args.value(), false).await };
+        let mut args = args.put("app", json!("scope")).value();
+        match self.exec(op, args.clone(), false).await {
+            Err(OpError::Message(m)) if m == crate::service::TEAM_NEEDS_CONFIRM => {}
+            other => return other,
         }
-        let args = rest.set("cells", expanded).set("name", g("name")).set("color", g("color")).set("presetId", g("presetId"));
-        self.exec("create_grid", args.value(), false).await
+        // A non-coordinator's team cells: the service checked everything else, now the user decides.
+        let state = self.a.state();
+        let target = team_target(&state, &args);
+        let text = apptools::ConfirmText::new(apptools::registry::CONFIRM_TEAM_CELLS, target);
+        if !app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, "grids", op, text).await {
+            return Ok(json!({ "denied": true }));
+        }
+        args["app"] = json!("confirmed");
+        self.exec(op, args, false).await
     }
 
     async fn close_grid(&self, a: &Value) -> R<Value> {
         let mut args = a.clone();
+        // The user agreed to close it in the elicitation below.
+        let mut agreed = false;
         let (grid, count) =
             if truthy(js::get(Some(a), "cancelTasks")) { (None, 0) } else { self.unfinished_in_grid(js::get(Some(a), "gridId")) };
         // Unfinished tasks: a client that can ask the user gets the user's decision instead of an error the model might "fix"
@@ -790,8 +925,33 @@ impl<A: Automation> Run<'_, A> {
                 ));
             }
             args = Obj::spread(Some(a)).put("cancelTasks", json!(true)).value();
+            agreed = true;
         }
-        let r = self.exec("close_grid", args, false).await?;
+        // close_grid takes the operation's schema: its `app` marker is the host's own, never an agent's.
+        if let Some(m) = args.as_object_mut() {
+            m.shift_remove("app");
+        }
+        let app = self.app.filter(|_| self.app_scope());
+        if app.is_some() {
+            args["app"] = json!(if agreed { "confirmed" } else { "scope" });
+        }
+        let mut r = self.exec("close_grid", args.clone(), false).await;
+        if let Some(app) = app
+            && matches!(&r, Err(OpError::Message(m)) if m == crate::service::CLOSE_NEEDS_CONFIRM)
+        {
+            let state = self.a.state();
+            let (name, _) = self.unfinished_in_grid(js::get(Some(a), "gridId"));
+            let target = name
+                .filter(|n| !n.is_null())
+                .map_or_else(|| js::to_string_opt(js::get(Some(a), "gridId")), |n| js::to_string(&n));
+            let text = apptools::ConfirmText::new(apptools::registry::CONFIRM_CLOSE_RUNNING, target);
+            if !app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, "grids", "close_grid", text).await {
+                return Ok(json!({ "denied": true }));
+            }
+            args["app"] = json!("confirmed");
+            r = self.exec("close_grid", args, false).await;
+        }
+        let r = r?;
         Ok(Obj::new()
             .set("archived", r.get("archivedGridId").cloned())
             .put("stopped", json!(js::array_len(r.get("stoppedCellIds"))))

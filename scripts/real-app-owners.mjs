@@ -29,6 +29,8 @@ const EXACT = {
   'install:start': 'H6', 'install:cancel': 'H6', 'install:current': 'H6', 'install:options': 'H6',
   // MCP and automation
   'mcp:info': 'M1', 'mcp:retry': 'M1', 'automation:execute': 'M3',
+  // 1.2.8 unimux tools for agents: the main window's answers to window actions, confirmations and password questions
+  'mcp:app-ready': 'M3', 'mcp:app-action:done': 'M3', 'mcp:confirm:answer': 'M3', 'mcp:secret:answer': 'M3',
   // terminals
   'cell:spawn': 'P4', 'cell:kill': 'P3', 'cell:killAndWait': 'P3', 'cell:alive': 'P3', 'cell:runtime': 'W7',
   // files

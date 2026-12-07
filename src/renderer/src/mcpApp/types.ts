@@ -14,6 +14,3 @@ export type WindowHandler = (args: McpAppRequest['args'], ctx: McpAppContext) =>
 
 /** The handlers of one group, keyed by action name (`create`, `list`, ...). */
 export type GroupHandlers = Readonly<Record<string, WindowHandler>>;
-
-/** The answer of an action whose task has not landed yet. */
-export const notYet: WindowHandler = async () => { throw new Error('Not implemented yet.'); };

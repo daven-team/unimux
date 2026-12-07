@@ -7,6 +7,24 @@ import { mcpAppMessages } from '../src/shared/mcpAppMessages';
 import { messages } from '../src/shared/messages';
 
 vi.mock('../src/renderer/src/errorReport', () => ({ reportError: vi.fn() }));
+// The group handlers load the renderer store (it reads window.mc as it loads) and, through notesUi and actions.ts, the
+// terminal manager (xterm needs a DOM): a stubbed window, and no terminals.
+vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: { xterm: () => null, dispose: vi.fn(), focus: vi.fn(), has: () => false } }));
+vi.mock('../src/renderer/src/terminals/terminalFind', () => ({ focusedTerminalCell: () => null }));
+vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
+vi.stubGlobal('navigator', { languages: ['en-US'], language: 'en-US' });
+vi.stubGlobal('window', {
+  mc: {
+    platform: 'linux',
+    applyStateEdit: () => new Promise(() => undefined),
+    loadSnapshot: () => new Promise(() => undefined),
+    on: () => () => undefined,
+  },
+  setTimeout, clearTimeout,
+  getSelection: () => null,
+  addEventListener: () => undefined,
+  removeEventListener: () => undefined,
+});
 
 // The renderer is not part of the node tsconfig: loaded through a variable, so tsc does not follow the import.
 type WindowHandler = (args: Record<string, unknown>, ctx: { cellId: string; projectId: string | null }) => Promise<unknown>;
@@ -87,11 +105,10 @@ describe('mcpApp window actions', () => {
     off();
   });
 
-  it('a stub answers that its task has not landed yet', async () => {
-    const key = Object.keys(WINDOW_ACTIONS)[0];
-    const [group, action] = key.split('.');
-    const answer = await answerOf(request(group, action), WINDOW_ACTIONS);
-    if (!answer.ok) expect(answer.error).toBe('Not implemented yet.');
+  it('has no stub left: every window action of the spec has its own handler', () => {
+    const stubs = Object.entries(WINDOW_ACTIONS).filter(([, handler]) => /Not implemented/.test(String(handler))).map(([key]) => key);
+    expect(stubs).toEqual([]);
+    expect(new Set(Object.values(WINDOW_ACTIONS)).size).toBe(Object.keys(WINDOW_ACTIONS).length);
   });
 });
 

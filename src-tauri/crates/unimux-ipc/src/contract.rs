@@ -65,12 +65,14 @@ mod tests {
         // api.d.ts of 1.1.4: 245 methods on 215 channels (177 invoke + 38 send), 43 events + window:maximized; W1 adds the
         // window:* caption members (250 methods + 3 sync members on 220 channels: 178 invoke + 42 send, 45 events); opening
         // files from the OS adds app:takeOpenFiles and the app:open-files event; the menu bar adds dialog:openFile, local:saveAs,
-        // window:setZoom and window:toggleFullscreen.
-        assert_eq!(c.channels.len(), 225);
-        assert_eq!(c.channels.values().filter(|x| x.kind == ChannelKind::Invoke).count(), 181);
+        // window:setZoom and window:toggleFullscreen; 1.2.8's unimux tools for agents add the main window's answers
+        // (mcp:app-ready, mcp:app-action:done, mcp:confirm:answer, mcp:secret:answer) and the mcp:app-action, mcp:confirm and
+        // mcp:secret events.
+        assert_eq!(c.channels.len(), 229);
+        assert_eq!(c.channels.values().filter(|x| x.kind == ChannelKind::Invoke).count(), 185);
         assert_eq!(c.channels.values().filter(|x| x.kind == ChannelKind::Send).count(), 44);
-        assert_eq!(c.method_count(), 255);
-        assert_eq!(c.events.len(), 46);
+        assert_eq!(c.method_count(), 259);
+        assert_eq!(c.events.len(), 49);
         assert!(c.has_event("app:open-files"));
         assert!(c.has_event("state:changed"));
         assert_eq!(c.channel("db:pg").unwrap().methods.len(), 14);

@@ -71,7 +71,15 @@ fn grid_cell() -> Schema {
         ("worktree", boolean().default(json!(false))),
         ("dir", string().min(1.0).max(1000.0).optional()),
         ("muted", literal_true().optional()),
+        // 1.2.8: the cell connects to this saved SSH host (no role, prompt, worktree or folder then).
+        ("sshHostId", id().optional()),
     ])
+}
+
+/// 1.2.8: set by the MCP host only (never an agent's): the call runs with the app tools' scope (every agent cell, every
+/// project), "confirmed" once the user allowed what the service asked for (team cells, closing running agents).
+fn app_call() -> Schema {
+    enumeration(&["scope", "confirmed"])
 }
 
 fn launch_cell() -> Schema {
@@ -125,6 +133,7 @@ fn operations() -> Vec<(&'static str, Schema)> {
         ("list_library", object(vec![("projectId", id().optional())])),
         ("get_snippet", object(vec![("snippetId", id())])),
         ("apply_snippet", object(vec![("snippetId", id()), ("cellId", id())])),
+        ("remove_snippet", object(vec![("snippetId", id())])),
         (
             "create_grid",
             object(vec![
@@ -135,9 +144,18 @@ fn operations() -> Vec<(&'static str, Schema)> {
                 ("presetId", id().optional()),
                 ("rows", rows().optional()),
                 ("layout", grid_layout().optional()),
+                ("app", app_call().optional()),
             ]),
         ),
-        ("close_grid", object(vec![("gridId", id()), ("cancelTasks", boolean().default(json!(false)))])),
+        (
+            "close_grid",
+            object(vec![
+                ("gridId", id()),
+                ("cancelTasks", boolean().default(json!(false))),
+                ("projectId", id().optional()),
+                ("app", app_call().optional()),
+            ]),
+        ),
         (
             "add_agents",
             object(vec![
@@ -145,9 +163,20 @@ fn operations() -> Vec<(&'static str, Schema)> {
                 ("cells", array(launch_cell()).min(1.0).max(20.0)),
                 ("rows", rows().optional()),
                 ("layout", grid_layout().optional()),
+                ("projectId", id().optional()),
+                ("app", app_call().optional()),
             ]),
         ),
-        ("update_grid", object(vec![("gridId", id()), ("name", name().optional()), ("color", color().nullable().optional())])),
+        (
+            "update_grid",
+            object(vec![
+                ("gridId", id()),
+                ("name", name().optional()),
+                ("color", color().nullable().optional()),
+                ("projectId", id().optional()),
+                ("app", app_call().optional()),
+            ]),
+        ),
         (
             "update_agent",
             object(vec![
@@ -309,7 +338,7 @@ fn tools() -> Vec<(&'static str, Schema)> {
         (
             "snippets",
             object(vec![
-                ("action", enumeration(&["list", "get", "save", "apply"]).optional()),
+                ("action", enumeration(&["list", "get", "save", "apply", "remove"]).optional()),
                 ("snippetId", optional_str()),
                 ("cellId", optional_str()),
                 ("name", optional_str()),
@@ -342,7 +371,15 @@ fn tools() -> Vec<(&'static str, Schema)> {
             ]),
         ),
         ("close_grid", op("close_grid")),
-        ("update_grid", object(vec![("gridId", string()), ("name", optional_str()), ("color", string().nullable().optional())])),
+        (
+            "update_grid",
+            object(vec![
+                ("gridId", string()),
+                ("name", optional_str()),
+                ("color", string().nullable().optional()),
+                ("projectId", optional_str()),
+            ]),
+        ),
         (
             "save_preset",
             object(vec![

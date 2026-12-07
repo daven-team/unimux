@@ -142,6 +142,10 @@ pub const TOOLS_OFF: &str = "unimux tools for agents are turned off in Settings 
 pub const SECRETS: &str = "Secrets cannot be passed through MCP. unimux asks the user for them.";
 /// How long a finished change is remembered for a retry (the team tools' IDEMPOTENT_MS).
 pub const IDEMPOTENT: Duration = Duration::from_millis(crate::service::IDEMPOTENT_MS as u64);
+/// How long a retry waits for a change its first client gave up on before it answers `{"running": true}`.
+pub const RETRY_WAIT: Duration = Duration::from_secs(60);
+pub const STILL_RUNNING: &str = "Still running from your earlier call; it is not started again. Its outcome goes to your MCP \
+inbox (read_inbox) when you have one and to the AI panel's Activity. Retry later to get it.";
 
 /// Settings > Agents "Ask before removing, pushing and writing to servers" (`settings.agentToolsConfirm`, default on).
 pub fn confirm_on(state: &Value) -> bool {
@@ -208,7 +212,7 @@ pub fn target_of(state: &Value, cell: &str, args: &Value) -> String {
         ("hostId", "sshHosts", "label"),
         ("connectionId", "dbConnections", "name"),
         ("noteId", "notes", "name"),
-        ("identityId", "sshIdentities", "name"),
+        ("identityId", "sshIdentities", "label"),
         ("folderId", "projectFolders", "name"),
         ("snippetId", "snippets", "name"),
     ]
@@ -224,6 +228,21 @@ pub fn target_of(state: &Value, cell: &str, args: &Value) -> String {
         .or_else(|| find_cell(state, cell).and_then(|(p, _, _)| p.get("name")?.as_str().map(str::to_string)))
         .unwrap_or_default();
     clip(&text, 200)
+}
+
+pub const OWN_PROJECT: &str = "An agent cannot remove its own project.";
+
+/// What the server refuses before the user is asked (the handler refuses it too): a dialog for something that cannot run
+/// would only make the user answer for nothing.
+fn refused(state: &Value, cell: &str, def: &ActionDef, args: &Value) -> Option<&'static str> {
+    if (def.group, def.action) == ("projects", "remove") {
+        let own = find_cell(state, cell).and_then(|(p, _, _)| p.get("id")?.as_str())?;
+        let id = args.get("projectId").and_then(Value::as_str)?;
+        if id == "current" || id == own {
+            return Some(OWN_PROJECT);
+        }
+    }
+    None
 }
 
 fn is_denied(v: &Value) -> bool {
@@ -244,11 +263,50 @@ struct Entry {
 pub struct AppTools {
     app: Arc<dyn AppActions>,
     book: Arc<Mutex<HashMap<String, Arc<Mutex<Entry>>>>>,
+    /// [`RETRY_WAIT`] (shorter in tests).
+    retry_wait: Duration,
 }
 
 impl AppTools {
     pub fn new(app: Arc<dyn AppActions>) -> Self {
-        Self { app, book: Arc::new(Mutex::new(HashMap::new())) }
+        Self { app, book: Arc::new(Mutex::new(HashMap::new())), retry_wait: RETRY_WAIT }
+    }
+
+    /// The user's question for a change a team tool makes (1.2.8: `snippets remove`), asked like the registry asks for
+    /// `gate` (Settings > Agents may turn [`Gate::Confirm`] off). A denial is recorded in Activity. True: go ahead.
+    pub async fn team_confirm(
+        &self,
+        state: &Value,
+        cell: &str,
+        gate: Gate,
+        group: &str,
+        action: &str,
+        text: ConfirmText,
+    ) -> bool {
+        if !asks(gate, state) {
+            return true;
+        }
+        let target = text.target.clone();
+        if self.app.confirm(cell, text).await {
+            return true;
+        }
+        self.app.record(cell, group, action, &target, "denied");
+        false
+    }
+
+    /// The Activity entry of a team tool's change: `ok` or the error text (clipped like the registry's).
+    pub fn team_record(&self, cell: &str, group: &str, action: &str, target: &str, outcome: &Result<Value, OpError>) {
+        let outcome = match outcome {
+            Ok(_) => "ok".to_string(),
+            Err(e) => clip(&e.describe(), 200),
+        };
+        self.app.record(cell, group, action, target, &outcome);
+    }
+
+    /// How long a retry waits for a change its first client gave up on (tests shorten it).
+    pub fn with_retry_wait(mut self, wait: Duration) -> Self {
+        self.retry_wait = wait;
+        self
     }
 
     /// The group tools a cell may see: every cell with MCP while Settings > Agents allows unimux tools for agents.
@@ -282,6 +340,9 @@ impl AppTools {
         if def.gate != Gate::Read && crate::service::model::paused(&state) {
             return fail(crate::service::PAUSED);
         }
+        if let Some(text) = refused(&state, &cell, def, &parsed) {
+            return fail(text);
+        }
         let target = target_of(&state, &cell, &parsed);
         let mut call = AppCall {
             cell: cell.clone(),
@@ -301,8 +362,29 @@ impl AppTools {
             .idempotent
             .then(|| format!("{cell}\0{}\0{}\0{}", def.group, def.action, unimux_core::js_json::stringify(&call.args)));
         let entry = self.entry(key, def, call, target, ask);
-        let answer = entry.lock().answer.clone();
-        self.wait(answer, Some(entry), ctx).await
+        let (answer, retry) = {
+            let mut e = entry.lock();
+            // A retry of a change still running after its first client gave up takes the outcome over for a while (no inbox
+            // message then); still running after that, it answers "running" and the outcome goes to the inbox after all.
+            let retry = e.running && e.abandoned;
+            e.abandoned &= !retry;
+            (e.answer.clone(), retry)
+        };
+        if !retry {
+            return self.wait(answer, Some(entry), ctx).await;
+        }
+        if let Ok(r) = tokio::time::timeout(self.retry_wait, self.wait(answer, Some(entry.clone()), ctx)).await {
+            return r;
+        }
+        let answer = {
+            let mut e = entry.lock();
+            if e.running {
+                e.abandoned = true;
+                return Ok(json!({ "running": true, "note": STILL_RUNNING }));
+            }
+            e.answer.clone()
+        };
+        answer.await
     }
 
     /// The running or remembered entry of an identical change, else a new one whose work runs as its own task.

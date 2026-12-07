@@ -15,7 +15,6 @@ use super::{Emit, Focus};
 /// No answer to a confirmation in 2 minutes = deny.
 pub const CONFIRM_WAIT: Duration = Duration::from_secs(120);
 /// No answer to a password question in 5 minutes = cancelled.
-#[allow(dead_code, reason = "the SSH and DB handlers of Tasks 7-8 ask for passwords")]
 pub const SECRET_WAIT: Duration = Duration::from_secs(300);
 
 type Open<T> = Mutex<HashMap<String, (Value, oneshot::Sender<T>)>>;
@@ -38,7 +37,6 @@ impl Dialogs {
     }
 
     /// Shows a password / host key question and waits: the reply of the SSH / DB prompt, None when cancelled or timed out.
-    #[allow(dead_code, reason = "the SSH and DB handlers of Tasks 7-8 ask for passwords")]
     pub async fn secret(&self, request: Value) -> Option<Value> {
         self.ask(&self.secrets, "mcp:secret", request, SECRET_WAIT).await.flatten()
     }

@@ -1,5 +1,11 @@
 //! The team operations of automation.ts: create_grid / add_agents (`createGrid`), close_grid (`closeGrid`) and update_agent
 //! (`updateAgent`), with the cell and layout checks they share with save_preset.
+//!
+//! 1.2.8: with the app tools' scope (the MCP host's `app` marker while unimux tools for agents are on) every agent cell may
+//! create, rename and close grids in any project. A non-coordinator's team cells (a role or a prompt) count against
+//! Settings > Agents "most agents at once" and need the user's OK (the service answers [`TEAM_NEEDS_CONFIRM`], the host asks
+//! and calls again with "confirmed"); closing running agents asks the same way. Cells may name an SSH host (`sshHostId`) and
+//! a folder inside the project (`dir`).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -9,8 +15,13 @@ use tokio_util::sync::CancellationToken;
 use unimux_state::normalize::js::{self, truthy};
 
 use super::model::{self, id, list, text};
-use super::{AutomationService, Restart, coordinator_in, fail, grid_in, project_in, put};
-use crate::automation::OpError;
+use super::{
+    AutomationService, CLOSE_NEEDS_CONFIRM, COORDINATOR_ONLY, OUTSIDE_DIR, Restart, TEAM_NEEDS_CONFIRM, actor_in, coordinator_in,
+    fail, grid_in, project_in, put, role_in,
+};
+use crate::apptools::confirm_on;
+use crate::automation::{OpError, agent_tools_on};
+use crate::catalog::Delegation;
 
 const CANCELLED: &str = "The request ended (the MCP client disconnected or timed out) before the grid was created; nothing was kept. Retry if it is still wanted.";
 
@@ -74,6 +85,208 @@ fn project_cells(project: &Value) -> usize {
     list(project, "tabs").iter().map(|t| list(t, "cells").len()).sum()
 }
 
+// ── 1.2.8: the app tools' scope ──────────────────────────────────────────────
+
+/// The call runs with the app tools' scope: an agent's call the MCP host marked (`app`) while unimux tools for agents are on.
+pub(super) fn app_scope(a: &Value, state: &Value, actor: Option<&str>) -> bool {
+    actor.is_some() && a.get("app").is_some_and(Value::is_string) && agent_tools_on(state)
+}
+
+/// The user allowed what the service asked for (team cells, closing running agents).
+fn confirmed(a: &Value) -> bool {
+    a.get("app").and_then(Value::as_str) == Some("confirmed")
+}
+
+/// Who may create, rename and close grids: the user, a coordinator, and with the app scope every agent cell. Ok(true) for
+/// the user and a coordinator (they lead: no confirmation, the coordinator's own delegation limit).
+pub(super) fn grid_caller_in(state: &Value, actor: Option<&str>, scope: bool) -> Result<bool, OpError> {
+    let Some(act) = actor else { return Ok(true) };
+    let lead = js::strict_eq(Some(&role_in(state, act)?), Some(&json!("coordinator")));
+    if !lead && !scope {
+        return fail(COORDINATOR_ONLY);
+    }
+    Ok(lead)
+}
+
+/// The project of a grid call: with the app scope any project (the caller's own by default), else project_in's rule.
+pub(super) fn scope_project_in(state: &Value, project: Option<&str>, actor: Option<&str>, scope: bool) -> Result<Value, OpError> {
+    let Some(act) = actor.filter(|_| scope) else { return project_in(state, project, actor) };
+    let own = actor_in(state, act)?.project;
+    let wanted = project.filter(|p| !p.is_empty()).unwrap_or_else(|| id(&own));
+    match list(state, "projects").iter().find(|p| id(p) == wanted) {
+        Some(p) => Ok(p.clone()),
+        None => fail("Project not found."),
+    }
+}
+
+/// A grid and its project: with the app scope in any project, else grid_in's rule. A `project` the caller named must hold it.
+pub(super) fn scope_grid_in(
+    state: &Value,
+    grid: &str,
+    actor: Option<&str>,
+    scope: bool,
+    project: Option<&str>,
+) -> Result<(Value, Value), OpError> {
+    let found = match actor.filter(|_| scope) {
+        Some(act) => {
+            actor_in(state, act)?;
+            let Some(p) = list(state, "projects").iter().find(|p| list(p, "tabs").iter().any(|t| text(t, "id") == Some(grid)))
+            else {
+                return fail("Grid not found.");
+            };
+            let tab = list(p, "tabs").iter().find(|t| text(t, "id") == Some(grid)).cloned().unwrap_or(Value::Null);
+            (p.clone(), tab)
+        }
+        None => grid_in(state, grid, actor)?,
+    };
+    if project.is_some_and(|p| p != id(&found.0)) {
+        return fail("Grid not found in this project.");
+    }
+    Ok(found)
+}
+
+fn is_team(cell: &Value) -> bool {
+    truthy(cell.get("role")) || truthy(cell.get("prompt"))
+}
+
+/// The profile SSH cells use: the first shell profile (as ensureShellProfile finds it).
+fn shell_profile(state: &Value) -> Result<Value, OpError> {
+    match list(state, "profiles").iter().find(|p| text(p, "cli") == Some("shell")).and_then(|p| p.get("id")) {
+        Some(found) => Ok(found.clone()),
+        None => fail("SSH cells need a shell profile; ask the user to add one in Settings."),
+    }
+}
+
+fn host_exists(state: &Value, host: &str) -> bool {
+    list(state, "sshHosts").iter().any(|h| id(h) == host)
+}
+
+/// A cell that names an SSH host: the host must exist; it runs in the shell profile and takes nothing an agent would.
+fn ssh_cell(state: &Value, cell: &Value) -> Result<Value, OpError> {
+    let host = text(cell, "sshHostId").unwrap_or_default();
+    if !host_exists(state, host) {
+        return fail(format!("SSH host not found: {host}. Host IDs come from ssh hosts."));
+    }
+    if ["role", "prompt", "model", "dir"].iter().any(|k| truthy(cell.get(*k)))
+        || cell.get("worktree") == Some(&json!(true))
+        || !list(cell, "after").is_empty()
+    {
+        return fail("An SSH cell (sshHostId) takes no role, prompt, model, worktree, after or dir.");
+    }
+    let mut c = cell.as_object().cloned().unwrap_or_default();
+    c.insert("profileId".into(), shell_profile(state)?);
+    Ok(Value::Object(c))
+}
+
+/// A cell of a preset opened by presetId: a saved host's cell connects to it (a deleted host gives a local shell, as in the UI).
+fn preset_cell(state: &Value, cell: &Value) -> Value {
+    let Some(host) = text(cell, "sshHostId") else { return cell.clone() };
+    let mut c = cell.as_object().cloned().unwrap_or_default();
+    match shell_profile(state).ok().filter(|_| host_exists(state, host)) {
+        Some(shell) => {
+            for k in ["role", "prompt", "model", "dir", "after"] {
+                c.shift_remove(k);
+            }
+            c.insert("worktree".into(), json!(false));
+            c.insert("profileId".into(), shell);
+        }
+        None => {
+            c.shift_remove("sshHostId");
+        }
+    }
+    Value::Object(c)
+}
+
+/// A path's root ("C:", "//" for a UNC share, "/") and its folders with `.` and `..` resolved; None for a relative path or
+/// a `..` above the root.
+fn split_absolute(path: &str) -> Option<(String, Vec<String>)> {
+    let b = path.as_bytes();
+    let (root, rest) =
+        if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b.len() == 2 || matches!(b[2], b'/' | b'\\')) {
+            (path[..2].to_ascii_uppercase(), &path[2..])
+        } else if path.starts_with("\\\\") || path.starts_with("//") {
+            ("//".to_string(), &path[2..])
+        } else if path.starts_with(['/', '\\']) {
+            ("/".to_string(), &path[1..])
+        } else {
+            return None;
+        };
+    Some((root, resolve(Vec::new(), rest)?))
+}
+
+fn resolve(mut parts: Vec<String>, rel: &str) -> Option<Vec<String>> {
+    for part in rel.split(['/', '\\']) {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            // A drive or stream marker never names a folder below the project.
+            p if p.contains(':') || p.contains('\0') => return None,
+            p => parts.push(p.to_string()),
+        }
+    }
+    Some(parts)
+}
+
+/// An agent's cell folder (1.2.8): relative to the project root, or absolute inside it. Answers the folders below the root
+/// (empty: the root itself); None outside the project. Windows paths (a drive, a share, backslashes) compare without case.
+pub(super) fn dir_below(project_path: &str, dir: &str) -> Option<Vec<String>> {
+    let (root, base) = split_absolute(project_path.trim())?;
+    let dir = dir.trim();
+    let (dir_root, parts) = match split_absolute(dir) {
+        Some(found) => found,
+        None => (root.clone(), resolve(base.clone(), dir)?),
+    };
+    let fold = root != "/" || project_path.contains('\\');
+    let same = |x: &str, y: &str| if fold { x.eq_ignore_ascii_case(y) } else { x == y };
+    if !same(&root, &dir_root) || parts.len() < base.len() || !base.iter().zip(&parts).all(|(x, y)| same(x, y)) {
+        return None;
+    }
+    Some(parts[base.len()..].to_vec())
+}
+
+/// The cells an agent passes to create_grid (absolute folders) or save_preset (`relative`: folders relative to the project
+/// root with "/", as a template stores them): SSH host cells get the shell profile, folders must lie inside the project (the
+/// root itself: no folder). The user's own cells keep their folders as they are.
+pub(super) fn agent_cells(
+    state: &Value,
+    project: &Value,
+    cells: Vec<Value>,
+    agent: bool,
+    relative: bool,
+) -> Result<Vec<Value>, OpError> {
+    let path = js::to_string(project.get("path"));
+    cells
+        .into_iter()
+        .map(|cell| {
+            let mut cell = if truthy(cell.get("sshHostId")) { ssh_cell(state, &cell)? } else { cell };
+            if let Some(dir) = text(&cell, "dir").filter(|_| agent).map(str::to_string) {
+                let below = dir_below(&path, &dir).ok_or_else(|| OpError::message(OUTSIDE_DIR))?;
+                let sep = if path.contains('\\') { "\\" } else { "/" };
+                let value = if relative {
+                    below.join("/")
+                } else {
+                    format!("{}{sep}{}", path.trim_end_matches(['/', '\\']), below.join(sep))
+                };
+                if let Some(m) = cell.as_object_mut() {
+                    if below.is_empty() {
+                        m.shift_remove("dir");
+                    } else {
+                        m.insert("dir".into(), json!(value));
+                    }
+                }
+            }
+            Ok(cell)
+        })
+        .collect()
+}
+
+/// save_preset of an agent: [`agent_cells`] with template folders.
+pub(super) fn preset_cells(state: &Value, project: &Value, cells: Vec<Value>) -> Result<Vec<Value>, OpError> {
+    agent_cells(state, project, cells, true, true)
+}
+
 impl AutomationService {
     /// createGrid: `a` is the parsed create_grid input, or add_agents' with `name: ''` and its `gridId`.
     pub(super) async fn create_grid(
@@ -84,14 +297,16 @@ impl AutomationService {
     ) -> Result<Value, OpError> {
         let actor = actor.as_deref();
         let state = self.state.get();
-        coordinator_in(&state, actor)?;
+        let scope = app_scope(&a, &state, actor);
+        let lead = grid_caller_in(&state, actor, scope)?;
+        let wanted_project = a.get("projectId").and_then(Value::as_str);
         let existing = match a.get("gridId").and_then(Value::as_str) {
-            Some(grid) => Some(grid_in(&state, grid, actor)?),
+            Some(grid) => Some(scope_grid_in(&state, grid, actor, scope, wanted_project)?),
             None => None,
         };
         let project = match &existing {
             Some((p, _)) => p.clone(),
-            None => project_in(&state, a.get("projectId").and_then(Value::as_str), actor)?,
+            None => scope_project_in(&state, wanted_project, actor, scope)?,
         };
         let pid = id(&project).to_string();
         let preset = a.get("presetId").and_then(|wanted| {
@@ -106,14 +321,11 @@ impl AutomationService {
             return fail("Specify either cells or presetId.");
         }
         let cells: Vec<Value> = match a.get("cells") {
-            Some(c) => list_of(c),
-            None => preset.map(|p| list(p, "cells").to_vec()).unwrap_or_default(),
+            Some(c) => agent_cells(&state, &project, list_of(c), actor.is_some(), false)?,
+            None => preset.map(|p| list(p, "cells").iter().map(|c| preset_cell(&state, c)).collect()).unwrap_or_default(),
         };
         if cells.is_empty() || cells.len() > 20 {
             return fail("Specify 1 to 20 cells or a presetId.");
-        }
-        if actor.is_some() && a.get("cells").is_some() && cells.iter().any(|c| truthy(c.get("dir"))) {
-            return fail("Cell folders are not available to agents.");
         }
         validate_cells(&state, &cells)?;
         let after_of =
@@ -149,8 +361,14 @@ impl AutomationService {
         if actor.is_some() && project_cells(&project) + cells.len() > 100 {
             return fail("Agent-created grids are limited to 100 project cells.");
         }
-        if let Some(act) = actor
+        if let Some(act) = actor.filter(|_| lead)
             && let Some(refusal) = model::delegation_refusal(&state, act, cells.len(), None)
+        {
+            return fail(refusal);
+        }
+        let team = cells.iter().filter(|c| is_team(c)).count();
+        if let Some(act) = actor.filter(|_| !lead && team > 0)
+            && let Some(refusal) = self.team_refusal(&state, act, team)
         {
             return fail(refusal);
         }
@@ -161,6 +379,18 @@ impl AutomationService {
             if model::project_count(model::tasks(&room), &pid) + new_tasks > model::PROJECT_ITEM_LIMIT {
                 return fail(super::task_limit());
             }
+            // The caller follows its tasks with get_tasks / wait_for, which see only its own project.
+            if let Some(act) = actor
+                && id(&actor_in(&state, act)?.project) != pid
+            {
+                return fail(
+                    "Tracked tasks (cells with a role and a prompt) start only in your own project; leave out role or prompt in another project.",
+                );
+            }
+        }
+        // Last, so the user is only asked about a grid that can be made.
+        if !lead && team > 0 && confirm_on(&state) && !confirmed(&a) {
+            return fail(TEAM_NEEDS_CONFIRM);
         }
         let project_path = js::to_string(project.get("path"));
         let base_name = match a.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()) {
@@ -179,6 +409,7 @@ impl AutomationService {
                 existing.as_ref().map(|(_, t)| t),
                 &base_name,
                 new_tasks,
+                lead,
                 &mut created,
             )
             .await;
@@ -202,6 +433,7 @@ impl AutomationService {
         existing: Option<&Value>,
         base_name: &str,
         new_tasks: usize,
+        lead: bool,
         created: &mut Vec<Value>,
     ) -> Result<Value, OpError> {
         let aborted = || signal.as_ref().is_some_and(CancellationToken::is_cancelled);
@@ -238,6 +470,7 @@ impl AutomationService {
             put(&mut spec, "model", cell.get("model").cloned());
             put(&mut spec, "worktree", worktree);
             put(&mut spec, "dir", dir.map(Value::String));
+            put(&mut spec, "ssh", cell.get("sshHostId").filter(|h| truthy(Some(h))).map(|h| json!({ "hostId": h })));
             if truthy(cell.get("muted")) {
                 spec.insert("muted".into(), json!(true));
             }
@@ -254,8 +487,9 @@ impl AutomationService {
         self.edit(false, |s| {
             // Recheck permissions and project after asynchronous git operations.
             let e = |e: OpError| e.describe();
-            coordinator_in(s, actor).map_err(e)?;
-            let latest = project_in(s, Some(&pid), actor).map_err(e)?;
+            let scope = app_scope(a, s, actor);
+            grid_caller_in(s, actor, scope).map_err(e)?;
+            let latest = scope_project_in(s, Some(&pid), actor, scope).map_err(e)?;
             validate_cells(s, cells).map_err(e)?;
             if model::paused(s) && actor.is_some() {
                 return Err(super::PAUSED.into());
@@ -370,6 +604,12 @@ impl AutomationService {
             model::log(s, &pid, action, &label, actor, now);
             Ok(())
         })?;
+        if let Some(act) = actor.filter(|_| !lead) {
+            let team: Vec<String> = cell_ids.iter().zip(cells).filter(|(_, c)| is_team(c)).map(|(cid, _)| cid.clone()).collect();
+            if !team.is_empty() {
+                self.book.lock().created_by.entry(act.to_string()).or_default().extend(team);
+            }
+        }
         self.deps.start_cells(&cell_ids);
         // Cells whose CLI is not installed show an install prompt instead of starting; say so per cell.
         let mut unavailable = Vec::new();
@@ -397,12 +637,14 @@ impl AutomationService {
     pub(super) async fn close_grid(self: Arc<Self>, a: Value, actor: Option<String>) -> Result<Value, OpError> {
         let actor = actor.as_deref();
         let state = self.state.get();
-        coordinator_in(&state, actor)?;
+        let scope = app_scope(&a, &state, actor);
+        let lead = grid_caller_in(&state, actor, scope)?;
         let grid_id = js::to_string(a.get("gridId"));
-        let (project, tab) = grid_in(&state, &grid_id, actor)?;
+        let wanted_project = a.get("projectId").and_then(Value::as_str);
+        let (project, tab) = scope_grid_in(&state, &grid_id, actor, scope, wanted_project)?;
         let ids: Vec<String> = list(&tab, "cells").iter().map(|c| id(c).to_string()).collect();
         if actor.is_some_and(|act| ids.iter().any(|i| i == act)) {
-            return fail("A coordinator cannot close its own grid.");
+            return fail(if lead { "A coordinator cannot close its own grid." } else { "An agent cannot close its own grid." });
         }
         let cancel_tasks = a["cancelTasks"] == json!(true);
         let unfinished = |s: &Value| {
@@ -411,11 +653,17 @@ impl AutomationService {
         if !cancel_tasks && unfinished(&state) {
             return fail("Grid has unfinished tasks. Complete them or explicitly set cancelTasks:true.");
         }
+        // 1.2.8: stopping agents that still run is the user's call when the host can ask (the app tools' scope).
+        let running = list(&tab, "cells").iter().any(|c| model::is_agent_cell(&state, c) && self.runs(id(c)));
+        if scope && running && !confirmed(&a) && confirm_on(&state) {
+            return fail(CLOSE_NEEDS_CONFIRM);
+        }
         let Some(stop) = self.deps.stop_cells(ids.clone()) else { return fail("Runtime grid shutdown is unavailable.") };
         stop.await;
         let state = self.state.get();
-        coordinator_in(&state, actor)?;
-        let (_, latest) = grid_in(&state, &grid_id, actor)?;
+        let scope = app_scope(&a, &state, actor);
+        grid_caller_in(&state, actor, scope)?;
+        let (_, latest) = scope_grid_in(&state, &grid_id, actor, scope, wanted_project)?;
         if list(&latest, "cells").iter().map(|c| id(c).to_string()).collect::<Vec<_>>() != ids {
             return fail("Grid changed during shutdown; retry after reviewing its agents.");
         }
@@ -445,6 +693,31 @@ impl AutomationService {
         let ssh: HashSet<&str> = list(&tab, "cells").iter().filter(|c| truthy(c.get("ssh"))).map(id).collect();
         let stopped: Vec<&String> = ids.iter().filter(|i| !ssh.contains(i.as_str())).collect();
         Ok(json!({ "archivedGridId": id(&tab), "stoppedCellIds": stopped }))
+    }
+
+    /// The cell's terminal runs an agent that has not exited (an unknown runtime counts as running).
+    fn runs(&self, cell: &str) -> bool {
+        self.deps.is_cell_running(cell).unwrap_or(true) && self.statuses.get(cell).as_deref() != Some("exited")
+    }
+
+    /// 1.2.8: Settings > Agents "most agents at once" for a non-coordinator's team cells: the team cells it started that
+    /// still run, and the agents holding open tasks from it, plus the new ones.
+    fn team_refusal(&self, state: &Value, actor: &str, new: usize) -> Option<String> {
+        let limit = Delegation::of_state(state).max_agents as usize;
+        let started = self.book.lock().created_by.get(actor).cloned().unwrap_or_default();
+        let mut busy: HashSet<String> = started.into_iter().filter(|c| model::find(state, c).is_some() && self.runs(c)).collect();
+        for t in model::tasks(state) {
+            let cell = text(t, "cellId").unwrap_or_default();
+            if text(t, "fromCellId") == Some(actor) && cell != actor && !model::is_closed(t) {
+                busy.insert(cell.to_string());
+            }
+        }
+        (busy.len() + new > limit).then(|| {
+            format!(
+                "Agent limit: at most {limit} agents at once (the user's setting in Settings > Agents). {} you started still run; close a grid you made (close_grid) or start fewer.",
+                busy.len()
+            )
+        })
     }
 
     /// updateAgent: name, color, launch settings (coordinators only) and a safe restart.
