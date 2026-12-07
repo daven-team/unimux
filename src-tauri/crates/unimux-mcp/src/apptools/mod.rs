@@ -93,6 +93,9 @@ pub struct ActionDef {
     /// The confirmation text of a [`Gate::Confirm`] / [`Gate::AlwaysConfirm`] action: a Polish key of
     /// src/shared/mcpAppMessages.ts with `{target}`.
     pub confirm: Option<&'static str>,
+    /// The fields naming what the action acts on, first present one wins ([`target_of`]): every asking action has its own,
+    /// so its dialog names the thing it changes. Empty: the first known field of any kind (Activity entries of writes).
+    pub target: &'static [&'static str],
 }
 
 /// One call of an app action, as the app runs it.
@@ -148,10 +151,17 @@ pub trait AppActions: Send + Sync + 'static {
     fn changes(&self, _def: &'static ActionDef, _args: &Value) -> bool {
         false
     }
-    /// The words of a change's dialog and Activity entry: `text` names the target the way the state does; the app may name
-    /// what only it knows (a key's label, a known host's address) or what the arguments change (a public repository).
-    fn describe(&self, _call: &AppCall, _def: &'static ActionDef, text: ConfirmText) -> BoxFuture<'static, ConfirmText> {
-        Box::pin(async move { text })
+    /// The words of a change's dialog and Activity entry: `text` names the target the way the state does; the app names
+    /// what only it knows (a key's label, a known host's address, the folder and branch git acts on) or what the arguments
+    /// change (a public repository). An error refuses the call before the user is asked (arguments that name two
+    /// different things, a path that is not a worktree of the named project).
+    fn describe(
+        &self,
+        _call: &AppCall,
+        _def: &'static ActionDef,
+        text: ConfirmText,
+    ) -> BoxFuture<'static, Result<ConfirmText, OpError>> {
+        Box::pin(async move { Ok(text) })
     }
 }
 
@@ -221,28 +231,66 @@ fn grid_name(state: &Value, id: &str) -> Option<String> {
     })
 }
 
-/// The target of an action in plain words for the dialog and Activity: the name of the first known ID (as the state holds
-/// it), else a path, URL or name argument, else the caller's project.
-pub fn target_of(state: &Value, cell: &str, args: &Value) -> String {
-    let s = |k: &str| args.get(k).and_then(Value::as_str).filter(|v| !v.is_empty());
-    let resolved = [
-        ("projectId", "projects", "name"),
-        ("hostId", "sshHosts", "label"),
-        ("connectionId", "dbConnections", "name"),
-        ("noteId", "notes", "name"),
-        ("identityId", "sshIdentities", "label"),
-        ("folderId", "projectFolders", "name"),
-        ("snippetId", "snippets", "name"),
-    ]
-    .iter()
-    .find_map(|(key, list, field)| s(key).map(|id| name_in(state, list, id, field).unwrap_or_else(|| id.to_string())));
-    let text = resolved
-        .or_else(|| s("gridId").map(|id| grid_name(state, id).unwrap_or_else(|| id.to_string())))
-        .or_else(|| {
-            ["keyId", "knownHostId", "archivedId", "worktreePath", "path", "dir", "url", "branch", "name", "label"]
-                .iter()
-                .find_map(|k| s(k).map(str::to_string))
-        })
+/// The IDs the state names: the field, its list and the name field of an item.
+const NAMED: [(&str, &str, &str); 7] = [
+    ("projectId", "projects", "name"),
+    ("hostId", "sshHosts", "label"),
+    ("connectionId", "dbConnections", "name"),
+    ("noteId", "notes", "name"),
+    ("identityId", "sshIdentities", "label"),
+    ("folderId", "projectFolders", "name"),
+    ("snippetId", "snippets", "name"),
+];
+
+/// The fields an action without its own [`ActionDef::target`] is named by, in this order.
+const ANY_TARGET: [&str; 18] = [
+    "projectId",
+    "hostId",
+    "connectionId",
+    "noteId",
+    "identityId",
+    "folderId",
+    "snippetId",
+    "gridId",
+    "keyId",
+    "knownHostId",
+    "archivedId",
+    "worktreePath",
+    "path",
+    "dir",
+    "url",
+    "branch",
+    "name",
+    "label",
+];
+
+/// One field of the arguments in plain words: an ID by its name in the state, else the text.
+fn field_text(state: &Value, args: &Value, key: &str) -> Option<String> {
+    let id = args.get(key).and_then(Value::as_str).filter(|v| !v.is_empty())?;
+    let named = match NAMED.iter().find(|(k, _, _)| *k == key) {
+        Some((_, list, field)) => name_in(state, list, id, field),
+        None if key == "gridId" => grid_name(state, id),
+        None => None,
+    };
+    Some(named.unwrap_or_else(|| id.to_string()))
+}
+
+/// The caller's own folder (git's default): its worktree, else its start folder, else its project's.
+fn own_folder(state: &Value, cell: &str) -> Option<String> {
+    let (p, _, c) = find_cell(state, cell)?;
+    let text = |v: Option<&Value>| v.and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+    text(c.pointer("/worktree/path")).or_else(|| text(c.get("dir"))).or_else(|| text(p.get("path")))
+}
+
+/// The target of an action in plain words for the dialog and Activity: the first of the action's own target fields the
+/// call has ([`ActionDef::target`]; for an action without them the first known field of any kind), else for git the
+/// caller's own folder, else the caller's project. The app may name it better ([`AppActions::describe`]).
+pub fn target_of(state: &Value, cell: &str, def: &ActionDef, args: &Value) -> String {
+    let keys: &[&str] = if def.target.is_empty() { &ANY_TARGET } else { def.target };
+    let text = keys
+        .iter()
+        .find_map(|k| field_text(state, args, k))
+        .or_else(|| (def.group == "git").then(|| own_folder(state, cell)).flatten())
         .or_else(|| find_cell(state, cell).and_then(|(p, _, _)| p.get("name")?.as_str().map(str::to_string)))
         .unwrap_or_default();
     clip(&text, 200)
@@ -364,7 +412,7 @@ impl AppTools {
         if let Some(text) = refused(&state, &cell, def, &parsed) {
             return fail(text);
         }
-        let target = target_of(&state, &cell, &parsed);
+        let target = target_of(&state, &cell, def, &parsed);
         let mut call = AppCall {
             cell: cell.clone(),
             group: def.group.to_string(),
@@ -501,7 +549,14 @@ async fn work(
     ask: bool,
 ) -> (String, Result<Value, OpError>) {
     let (cell, group, action) = (call.cell.clone(), call.group.clone(), call.action.clone());
-    let text = app.describe(&call, def, ConfirmText::new(def.confirm.unwrap_or_default(), target)).await;
+    let text = match app.describe(&call, def, ConfirmText::new(def.confirm.unwrap_or_default(), target.clone())).await {
+        Ok(text) => text,
+        // Refused before anyone is asked: the arguments do not name one thing the action could act on.
+        Err(e) => {
+            app.record(&cell, &group, &action, &target, &clip(&e.describe(), 200));
+            return (target, Err(e));
+        }
+    };
     let target = text.target.clone();
     if ask && !app.confirm(&cell, text).await {
         app.record(&cell, &group, &action, &target, "denied");

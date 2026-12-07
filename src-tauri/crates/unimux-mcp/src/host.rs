@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use crate::apptools::{self, AppActions, AppTools};
-use crate::automation::{Automation, OpError, find_cell};
+use crate::automation::{AppScope, Automation, OpError, find_cell};
 use crate::catalog::{self, Delegation, Role, Who};
 use crate::js::{self, Obj, truthy};
 use crate::schemas;
@@ -320,6 +320,11 @@ impl<A: Automation> Run<'_, A> {
         self.a.execute(op, args, self.actor(), token).await
     }
 
+    /// A grid operation with the app tools' scope (the host's own word, never in the arguments).
+    async fn exec_app(&self, op: &str, args: Value, scope: AppScope) -> R<Value> {
+        self.a.execute_app(op, args, self.actor(), scope).await
+    }
+
     fn say(&self, key: &str, params: &[(&str, String)]) -> String {
         match self.tr {
             Some(tr) => tr(key, params),
@@ -332,6 +337,13 @@ impl<A: Automation> Run<'_, A> {
 
     /// callTool: Ok(None) when the name is unknown.
     async fn call_tool(&self, name: &str, args: Value) -> R<Option<Value>> {
+        // 1.2.8: the app tools' scope of the grid operations is the host's own (`execute_app`); an `app` key an agent sends
+        // is dropped here, before every path below (the listed tools, the legacy names, the group tools), and the
+        // operations' schemas refuse it as well.
+        let mut args = args;
+        if let Some(m) = args.as_object_mut() {
+            m.shift_remove("app");
+        }
         if let Some(app) = self.app {
             if apptools::is_group(name) {
                 return app.call(self.a, name, args, self.ctx).await.map(Some);
@@ -373,10 +385,9 @@ impl<A: Automation> Run<'_, A> {
         }
         // The legacy names are team operations of 1.1.4 prompts; a member (no team role) has none of them.
         if role != Some(Role::Member) && catalog::LEGACY_OPERATIONS.contains(&name) && schemas::operation(name).is_some() {
-            // The grid operations' `app` marker is the host's own (schemas.rs), never an agent's.
-            let mut args = args;
-            if let Some(m) = args.as_object_mut() {
-                m.shift_remove("app");
+            // A worker's legacy save_snippet asks and is recorded like `snippets save`.
+            if name == "save_snippet" && role == Some(Role::Worker) {
+                return self.save_snippet(args).await.map(Some);
             }
             return self.exec(name, args, true).await.map(Some);
         }
@@ -433,9 +444,10 @@ impl<A: Automation> Run<'_, A> {
                     args = args.put("color", Value::Null);
                 }
                 if self.app_scope() {
-                    args = args.put("app", json!("scope"));
+                    self.exec_app("update_grid", args.value(), AppScope::Scope).await?;
+                } else {
+                    self.exec("update_grid", args.value(), false).await?;
                 }
-                self.exec("update_grid", args.value(), false).await?;
                 Ok(Obj::new().set("gridId", js::get(Some(&a), "gridId").cloned()).value())
             }
             "save_preset" => {
@@ -778,7 +790,10 @@ impl<A: Automation> Run<'_, A> {
                     .set("text", g("text"))
                     .put("autoSend", g("autoSend").unwrap_or(json!(false)))
                     .value();
-                let s = self.exec("save_snippet", args, false).await?;
+                let s = self.save_snippet(args).await?;
+                if s.get("denied") == Some(&Value::Bool(true)) {
+                    return Ok(s);
+                }
                 Ok(Obj::new().set("id", s.get("id").cloned()).set("name", s.get("name").cloned()).value())
             }
             "remove" => self.remove_snippet(a).await,
@@ -788,6 +803,59 @@ impl<A: Automation> Run<'_, A> {
                 Ok(created(&self.exec("apply_snippet", args, false).await?, None))
             }
         }
+    }
+
+    /// `save_snippet` of a cell without the coordinator role (`snippets save`, a worker's legacy name): overwriting a snippet
+    /// of its project, or turning autoSend on (the text then runs by itself when inserted), asks the user first like
+    /// `snippets remove` (Settings > Agents may turn the question off); a new snippet does not ask. Every save lands in
+    /// Activity. A coordinator saves as before. `{"denied": true}` when the user said no.
+    async fn save_snippet(&self, args: Value) -> R<Value> {
+        let role = self.a.role_of(self.actor());
+        if !matches!(role, Some(Role::Worker | Role::Member)) {
+            return self.exec("save_snippet", args, false).await;
+        }
+        let parsed = schemas::operation("save_snippet").expect("an operation schema").parse(&args).map_err(OpError::Invalid)?;
+        let state = self.a.state();
+        let own = find_cell(&state, self.actor()).and_then(|(p, _, _)| p.get("id")).cloned();
+        let project = parsed.get("projectId").cloned().or(own);
+        // Only a snippet the service lets it overwrite (one of the same project) asks; another scope's is refused there.
+        let existing = parsed.get("id").and_then(|wanted| {
+            state
+                .get("snippets")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .find(|s| s.get("id") == Some(wanted) && s.get("projectId") == project.as_ref())
+                .cloned()
+        });
+        let auto_send = |v: Option<&Value>| v.and_then(|x| x.get("autoSend")) == Some(&Value::Bool(true));
+        let turns_on = auto_send(Some(&parsed)) && !auto_send(existing.as_ref());
+        let key = match (existing.is_some(), turns_on) {
+            (true, true) => Some(apptools::registry::CONFIRM_SNIPPET_OVERWRITE_AUTO),
+            (true, false) => Some(apptools::registry::CONFIRM_SNIPPET_OVERWRITE),
+            (false, true) => Some(apptools::registry::CONFIRM_SNIPPET_AUTO),
+            (false, false) => None,
+        };
+        let name = |v: Option<&Value>| v.and_then(|x| x.get("name")).and_then(Value::as_str).unwrap_or_default().to_string();
+        let target = existing.as_ref().map_or_else(|| name(Some(&parsed)), |e| name(Some(e)));
+        let Some(app) = self.app else {
+            return match key {
+                Some(_) => fail("unimux cannot ask the user to allow this right now."),
+                None => self.exec("save_snippet", args, false).await,
+            };
+        };
+        if let Some(key) = key {
+            if crate::service::model::paused(&state) {
+                return fail(crate::service::PAUSED);
+            }
+            let text = apptools::ConfirmText::new(key, target.clone());
+            if !app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, "snippets", "save", text).await {
+                return Ok(json!({ "denied": true }));
+            }
+        }
+        let result = self.exec("save_snippet", args, false).await;
+        app.team_record(self.actor(), "snippets", "save", &target, &result);
+        result
     }
 
     /// `snippets remove`: the snippet must exist and be the caller's to remove (checked before the user is asked), then the
@@ -874,8 +942,8 @@ impl<A: Automation> Run<'_, A> {
             ),
         };
         let Some(app) = self.app.filter(|_| self.app_scope()) else { return self.exec(op, args.value(), false).await };
-        let mut args = args.put("app", json!("scope")).value();
-        match self.exec(op, args.clone(), false).await {
+        let args = args.value();
+        match self.exec_app(op, args.clone(), AppScope::Scope).await {
             Err(OpError::Message(m)) if m == crate::service::TEAM_NEEDS_CONFIRM => {}
             other => return other,
         }
@@ -886,8 +954,7 @@ impl<A: Automation> Run<'_, A> {
         if !app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, "grids", op, text).await {
             return Ok(json!({ "denied": true }));
         }
-        args["app"] = json!("confirmed");
-        self.exec(op, args, false).await
+        self.exec_app(op, args, AppScope::Confirmed).await
     }
 
     async fn close_grid(&self, a: &Value) -> R<Value> {
@@ -927,15 +994,12 @@ impl<A: Automation> Run<'_, A> {
             args = Obj::spread(Some(a)).put("cancelTasks", json!(true)).value();
             agreed = true;
         }
-        // close_grid takes the operation's schema: its `app` marker is the host's own, never an agent's.
-        if let Some(m) = args.as_object_mut() {
-            m.shift_remove("app");
-        }
         let app = self.app.filter(|_| self.app_scope());
-        if app.is_some() {
-            args["app"] = json!(if agreed { "confirmed" } else { "scope" });
-        }
-        let mut r = self.exec("close_grid", args.clone(), false).await;
+        let scope = if agreed { AppScope::Confirmed } else { AppScope::Scope };
+        let mut r = match app {
+            Some(_) => self.exec_app("close_grid", args.clone(), scope).await,
+            None => self.exec("close_grid", args.clone(), false).await,
+        };
         if let Some(app) = app
             && matches!(&r, Err(OpError::Message(m)) if m == crate::service::CLOSE_NEEDS_CONFIRM)
         {
@@ -948,8 +1012,7 @@ impl<A: Automation> Run<'_, A> {
             if !app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, "grids", "close_grid", text).await {
                 return Ok(json!({ "denied": true }));
             }
-            args["app"] = json!("confirmed");
-            r = self.exec("close_grid", args, false).await;
+            r = self.exec_app("close_grid", args, AppScope::Confirmed).await;
         }
         let r = r?;
         Ok(Obj::new()

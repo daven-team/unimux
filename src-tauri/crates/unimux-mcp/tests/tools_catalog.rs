@@ -116,8 +116,8 @@ fn keeps_the_advertised_properties_in_step_with_what_the_tools_accept() {
             "save_preset" => &["id"],
             "update_grid" => &["color", "projectId"],
             "update_task" => &["cellId"],
-            // 1.2.8: the operation's own schema; `app` is the host's marker, projectId is advertised by the app variant.
-            "close_grid" => &["app", "projectId"],
+            // 1.2.8: the operation's own schema; projectId is advertised by the app variant.
+            "close_grid" => &["projectId"],
             _ => &[],
         }
     };

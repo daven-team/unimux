@@ -315,14 +315,51 @@ async fn a_read_that_changes_runs_as_a_change() {
 async fn the_app_names_the_target_of_a_change() {
     let (_automation, app, tools) = setup();
     app.describe_as(|call, text| match call.action.as_str() {
-        "removeKey" => super::ConfirmText::new(text.action_key, "deploy (SHA256:abc)"),
-        _ => text,
+        "removeKey" => Ok(super::ConfirmText::new(text.action_key, "deploy (SHA256:abc)")),
+        "push" if call.args.get("path").is_some() => Err(crate::OpError::message("path is not a worktree of the project")),
+        _ => Ok(text),
     });
     call(&tools, "plain", "ssh", json!({ "action": "removeKey", "keyId": "6b1d0e4a-0000-4000-8000-000000000001" }))
         .await
         .unwrap();
     assert_eq!(app.confirms()[0].1.target, "deploy (SHA256:abc)");
     assert_eq!(app.records()[0].3, "deploy (SHA256:abc)");
+    // Review finding: a call whose arguments name two different things is refused before anyone is asked or anything runs.
+    let e = call(&tools, "plain", "git", json!({ "action": "push", "projectId": "p", "path": "D:/elsewhere" })).await;
+    assert_eq!(e, Err(CallError::Tool("path is not a worktree of the project".into())));
+    assert_eq!(app.confirms().len(), 1);
+    assert!(app.runs().iter().all(|r| r.1 != "push"));
+    assert_eq!(app.records()[1].4, "path is not a worktree of the project");
+}
+
+/// Review finding: the dialog's target came from generic fields in a fixed order, so it could name something other than
+/// what the action acts on (the project instead of the worktree or folder).
+#[test]
+fn every_asking_action_names_what_it_acts_on() {
+    let state = json!({
+        "projects": [{ "id": "p", "name": "Own", "path": "D:/own", "tabs": [{ "id": "g", "name": "Grid", "cells": [
+            { "id": "plain", "profileId": "claude", "worktree": { "path": "D:/own-wt-x", "branch": "mc/x" } }] }] }],
+        "sshHosts": [{ "id": "h", "label": "web" }]
+    });
+    for def in APP_ACTIONS.iter().filter(|d| matches!(d.gate, Gate::Confirm | Gate::AlwaysConfirm)) {
+        assert!(!def.target.is_empty(), "{}.{} has no target of its own", def.group, def.action);
+        for k in def.target {
+            assert!(def.fields.iter().any(|(name, _, _)| name == k), "{}.{}: {k} is not a field", def.group, def.action);
+        }
+    }
+    let target =
+        |group: &str, action: &str, args: Value| super::target_of(&state, "plain", super::find(group, action).unwrap(), &args);
+    // removeWorktree: the worktree, not the project.
+    assert_eq!(target("git", "removeWorktree", json!({ "projectId": "p", "worktreePath": "D:/own-wt-y" })), "D:/own-wt-y");
+    // push: the folder it pushes from (the caller's own worktree by default), not its project.
+    assert_eq!(target("git", "push", json!({ "projectId": "p" })), "D:/own-wt-x");
+    assert_eq!(target("git", "push", json!({})), "D:/own-wt-x");
+    assert_eq!(target("git", "push", json!({ "projectId": "p", "path": "D:/own" })), "D:/own");
+    // publish: the repository's name; installKey: the server, not the key.
+    assert_eq!(target("git", "publish", json!({ "projectId": "p", "name": "shop" })), "shop");
+    assert_eq!(target("ssh", "installKey", json!({ "keyId": "k", "hostId": "h" })), "web");
+    // Writes without a target of their own keep the first known field.
+    assert_eq!(target("projects", "update", json!({ "projectId": "p", "name": "New" })), "Own");
 }
 
 #[tokio::test]

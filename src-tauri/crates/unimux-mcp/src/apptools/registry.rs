@@ -62,8 +62,15 @@ pub const CONFIRM_CLONE_NONEMPTY: &str = "sklonować repozytorium do niepustego 
 pub const CONFIRM_INIT_NONEMPTY: &str = "utworzyć repozytorium git w niepustym folderze {target}";
 pub const CONFIRM_GIT_TRUST: &str = "zaufać folderowi {target} i uruchamiać w nim git";
 pub const CONFIRM_TEAM_CELLS: &str = "uruchomić agentów w gridzie {target}";
-pub const CONFIRM_CLOSE_RUNNING: &str = "zamknąć grid {target} z działającymi agentami";
+/// close_grid by a non-coordinator of a grid whose cells still run: agents, shells and SSH sessions alike.
+pub const CONFIRM_CLOSE_RUNNING: &str = "zamknąć grid {target} i zatrzymać to, co w nim działa (agenci, terminale, SSH)";
 pub const CONFIRM_SNIPPET_REMOVE: &str = "usunąć snippet {target}";
+/// `snippets save` by a cell without the coordinator role over an existing snippet of its project.
+pub const CONFIRM_SNIPPET_OVERWRITE: &str = "nadpisać snippet {target}";
+/// The same, turning autoSend on (the text is sent by itself when the snippet is inserted).
+pub const CONFIRM_SNIPPET_OVERWRITE_AUTO: &str = "nadpisać snippet {target} i włączyć mu automatyczne wysyłanie";
+/// `snippets save` of a new snippet with autoSend on.
+pub const CONFIRM_SNIPPET_AUTO: &str = "zapisać snippet {target} z automatycznym wysyłaniem";
 /// `git publish` of a public repository (the registry's own key is the private one, the default).
 pub const CONFIRM_PUBLISH_PUBLIC: &str = "opublikować PUBLICZNE repozytorium {target} na GitHubie (zobaczy je każdy)";
 /// `ssh addHost` / `updateHost` that sets a startup command (`{command}`): it runs on the server at every connection.
@@ -89,6 +96,9 @@ pub fn confirm_keys() -> Vec<&'static str> {
         CONFIRM_TEAM_CELLS,
         CONFIRM_CLOSE_RUNNING,
         CONFIRM_SNIPPET_REMOVE,
+        CONFIRM_SNIPPET_OVERWRITE,
+        CONFIRM_SNIPPET_OVERWRITE_AUTO,
+        CONFIRM_SNIPPET_AUTO,
         CONFIRM_PUBLISH_PUBLIC,
         CONFIRM_SSH_STARTUP,
         CONFIRM_SSH_SAVED_LOGIN,
@@ -106,15 +116,17 @@ const fn opt(name: &'static str, kind: FieldKind) -> Field {
 }
 
 const fn read(group: &'static str, action: &'static str, runs: Runs, fields: &'static [Field]) -> ActionDef {
-    ActionDef { group, action, runs, gate: Gate::Read, idempotent: false, fields, confirm: None }
+    ActionDef { group, action, runs, gate: Gate::Read, idempotent: false, fields, confirm: None, target: &[] }
 }
 const fn write(group: &'static str, action: &'static str, runs: Runs, fields: &'static [Field]) -> ActionDef {
-    ActionDef { group, action, runs, gate: Gate::Write, idempotent: false, fields, confirm: None }
+    ActionDef { group, action, runs, gate: Gate::Write, idempotent: false, fields, confirm: None, target: &[] }
 }
 /// A creating (or otherwise not repeatable) write: a retry after its client gave up gets the first outcome (5 minutes).
 const fn once(group: &'static str, action: &'static str, runs: Runs, fields: &'static [Field]) -> ActionDef {
-    ActionDef { group, action, runs, gate: Gate::Write, idempotent: true, fields, confirm: None }
+    ActionDef { group, action, runs, gate: Gate::Write, idempotent: true, fields, confirm: None, target: &[] }
 }
+/// A change the user allows first; `target` names the field of what it acts on (the dialog shows that, see
+/// [`super::target_of`]).
 const fn ask(
     group: &'static str,
     action: &'static str,
@@ -122,8 +134,9 @@ const fn ask(
     fields: &'static [Field],
     confirm: &'static str,
     idempotent: bool,
+    target: &'static [&'static str],
 ) -> ActionDef {
-    ActionDef { group, action, runs, gate: Gate::Confirm, idempotent, fields, confirm: Some(confirm) }
+    ActionDef { group, action, runs, gate: Gate::Confirm, idempotent, fields, confirm: Some(confirm), target }
 }
 
 const W: Runs = Runs::Window;
@@ -188,11 +201,27 @@ pub static APP_ACTIONS: &[ActionDef] = &[
         W,
         &[req("projectId", Id), opt("name", Name), opt("color", Color), opt("icon", Short), opt("path", Path)],
     ),
-    ask("projects", "remove", W, &[req("projectId", Id)], "usunąć projekt {target} z unimux (pliki zostają na dysku)", false),
+    ask(
+        "projects",
+        "remove",
+        W,
+        &[req("projectId", Id)],
+        "usunąć projekt {target} z unimux (pliki zostają na dysku)",
+        false,
+        &["projectId"],
+    ),
     once("projects", "open", W, &[req("projectId", Id)]),
     once("projects", "folderCreate", W, &[req("name", Name)]),
     write("projects", "folderRename", W, &[req("folderId", Id), req("name", Name)]),
-    ask("projects", "folderRemove", W, &[req("folderId", Id)], "usunąć folder projektów {target} (projekty zostają)", false),
+    ask(
+        "projects",
+        "folderRemove",
+        W,
+        &[req("folderId", Id)],
+        "usunąć folder projektów {target} (projekty zostają)",
+        false,
+        &["folderId"],
+    ),
     write("projects", "move", W, &[req("projectId", Id), opt("folderId", Ref), opt("index", Int)]),
     // ── grids (the main window) ──
     read("grids", "list", W, &[opt("projectId", Id)]),
@@ -220,15 +249,15 @@ pub static APP_ACTIONS: &[ActionDef] = &[
         ],
     ),
     write("ssh", "updateHost", W, HOST_FIELDS),
-    ask("ssh", "removeHost", W, &[req("hostId", Id)], "usunąć host SSH {target}", false),
+    ask("ssh", "removeHost", W, &[req("hostId", Id)], "usunąć host SSH {target}", false, &["hostId"]),
     read("ssh", "keys", C, &[]),
     once("ssh", "generateKey", C, &[req("name", Name), opt("type", Choice(KEY_TYPES)), opt("comment", Short)]),
     write("ssh", "updateKey", C, &[req("keyId", Id), opt("name", Name)]),
-    ask("ssh", "removeKey", C, &[req("keyId", Id)], "usunąć klucz SSH {target}", false),
+    ask("ssh", "removeKey", C, &[req("keyId", Id)], "usunąć klucz SSH {target}", false, &["keyId"]),
     read("ssh", "identities", W, &[]),
     once("ssh", "addIdentity", W, &[req("name", Name), req("username", Short), opt("keyId", Ref)]),
     write("ssh", "updateIdentity", W, &[req("identityId", Id), opt("name", Name), opt("username", Short), opt("keyId", Ref)]),
-    ask("ssh", "removeIdentity", W, &[req("identityId", Id)], "usunąć tożsamość SSH {target}", false),
+    ask("ssh", "removeIdentity", W, &[req("identityId", Id)], "usunąć tożsamość SSH {target}", false, &["identityId"]),
     write("ssh", "test", C, &[req("hostId", Id)]),
     ActionDef {
         group: "ssh",
@@ -238,10 +267,12 @@ pub static APP_ACTIONS: &[ActionDef] = &[
         idempotent: true,
         fields: &[req("hostId", Id), req("keyId", Id)],
         confirm: Some("dopisać klucz publiczny do ~/.ssh/authorized_keys na serwerze {target}"),
+        // The server (the app adds its address and user).
+        target: &["hostId"],
     },
     once("ssh", "open", W, &[req("hostId", Id), opt("gridId", Id), opt("cwd", Path)]),
     read("ssh", "knownHosts", C, &[]),
-    ask("ssh", "forgetKnownHost", C, &[req("knownHostId", Id)], "zapomnieć klucz hosta {target}", false),
+    ask("ssh", "forgetKnownHost", C, &[req("knownHostId", Id)], "zapomnieć klucz hosta {target}", false, &["knownHostId"]),
     // ── databases: connections in the core (db:connections:*, db:sqlite:create), a tab in the main window ──
     read("databases", "list", C, &[]),
     read("databases", "get", C, &[req("connectionId", Id)]),
@@ -266,7 +297,7 @@ pub static APP_ACTIONS: &[ActionDef] = &[
         ],
     ),
     write("databases", "update", C, DB_FIELDS),
-    ask("databases", "remove", C, &[req("connectionId", Id)], "usunąć połączenie z bazą {target}", false),
+    ask("databases", "remove", C, &[req("connectionId", Id)], "usunąć połączenie z bazą {target}", false, &["connectionId"]),
     once("databases", "duplicate", C, &[req("connectionId", Id)]),
     write("databases", "test", C, &[req("connectionId", Id)]),
     once("databases", "open", W, &[req("connectionId", Id)]),
@@ -292,6 +323,8 @@ pub static APP_ACTIONS: &[ActionDef] = &[
         &[GIT_AT[0], GIT_AT[1], opt("remote", Short), opt("branch", Short), opt("setUpstream", Bool)],
         "wysłać (push) zmiany z {target}",
         true,
+        // The folder (the app resolves the caller's own one, and adds the branch and its remote).
+        &["path"],
     ),
     write("git", "checkout", C, &[GIT_AT[0], GIT_AT[1], req("branch", Short), opt("create", Bool)]),
     read("git", "worktrees", C, &GIT_AT),
@@ -300,9 +333,11 @@ pub static APP_ACTIONS: &[ActionDef] = &[
         "git",
         "removeWorktree",
         C,
-        &[GIT_AT[0], GIT_AT[1], req("worktreePath", Path), opt("force", Bool)],
+        &[GIT_AT[0], req("worktreePath", Path), opt("force", Bool)],
         "usunąć worktree {target}",
         false,
+        // The worktree (the app resolves a relative path against the project).
+        &["worktreePath"],
     ),
     read("git", "githubStatus", C, &[]),
     ask(
@@ -312,6 +347,8 @@ pub static APP_ACTIONS: &[ActionDef] = &[
         &[GIT_AT[0], GIT_AT[1], req("name", Name), opt("private", Bool), opt("description", Short)],
         "opublikować prywatne repozytorium {target} na GitHubie",
         true,
+        // The new repository's name (the app adds the folder it comes from; the key says private or public).
+        &["name"],
     ),
     // ── notes (the main window: shared/notes.ts) ──
     read("notes", "list", W, &[opt("projectId", Short)]),
@@ -336,7 +373,7 @@ pub static APP_ACTIONS: &[ActionDef] = &[
         ],
     ),
     once("notes", "append", W, &[req("noteId", Id), req("text", Text)]),
-    ask("notes", "remove", W, &[req("noteId", Id)], "usunąć notatkę {target}", false),
+    ask("notes", "remove", W, &[req("noteId", Id)], "usunąć notatkę {target}", false, &["noteId"]),
     write("notes", "open", W, &[req("noteId", Id)]),
     // ── files (the main window: the 1.2.8 file-drop paths) ──
     write("files", "open", W, &[req("path", Path), opt("beside", Bool)]),

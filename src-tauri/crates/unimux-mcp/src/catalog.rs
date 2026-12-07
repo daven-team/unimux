@@ -501,7 +501,7 @@ fn app_grid_definitions() -> Vec<Value> {
         tool(
             "create_grid",
             ASK,
-            "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; without the coordinator role the user is asked first and Settings > Agents limits how many run. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
+            "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; without the coordinator role the user is asked first, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
             obj(
                 vec![
                     ("name", str_(Some("new grid name"))),
@@ -551,7 +551,7 @@ fn app_grid_definitions() -> Vec<Value> {
         tool(
             "close_grid",
             DESTRUCTIVE,
-            "Stop a grid's cells and archive it (not your own grid). The user is asked first when agents still run there. cancelTasks:true if tasks are unfinished.",
+            "Stop a grid's cells and archive it (not your own grid). The user is asked first when its cells (agents, shells, SSH) still run. cancelTasks:true if tasks are unfinished.",
             obj(vec![("gridId", str_(None)), ("cancelTasks", bool_(None)), ("projectId", project())], &["gridId"]),
         ),
         tool(

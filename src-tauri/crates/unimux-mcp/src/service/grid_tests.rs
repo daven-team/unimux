@@ -9,7 +9,7 @@ use parking_lot::Mutex;
 use serde_json::{Value, json};
 use unimux_state::{PassThrough, StateController};
 
-use super::grid::dir_below;
+use super::grid::{NO_COORDINATOR_CELLS, NO_COORDINATOR_RESTORE, dir_below};
 use super::*;
 use crate::apptools::fake::FakeApp;
 use crate::apptools::registry::{CONFIRM_CLOSE_RUNNING, CONFIRM_TEAM_CELLS};
@@ -19,6 +19,8 @@ use crate::tools::{CallError, ToolHost};
 #[derive(Default)]
 struct Deps {
     stopped: Mutex<Vec<Vec<String>>>,
+    /// Cells whose terminal ended (every other one runs).
+    idle: Mutex<Vec<String>>,
 }
 
 impl AutomationDeps for Deps {
@@ -33,8 +35,8 @@ impl AutomationDeps for Deps {
         self.stopped.lock().push(ids);
         Some(Box::pin(async {}))
     }
-    fn is_cell_running(&self, _cell: &str) -> Option<bool> {
-        Some(true)
+    fn is_cell_running(&self, cell: &str) -> Option<bool> {
+        Some(!self.idle.lock().iter().any(|c| c == cell))
     }
     fn deliver(&self, _cell: &str, _notice: &str) -> BoxFuture<'static, Result<(), String>> {
         Box::pin(async { Ok(()) })
@@ -197,7 +199,7 @@ async fn member_team_needs_confirm_and_respects_max_agents() {
     assert_eq!(s.app.confirms().len(), 2);
     // Both still run: one more is over the limit, before any question.
     let e = s.err(MEMBER, "create_grid", json!({ "name": "More", "cells": [{ "profileId": "claude", "prompt": "b" }] })).await;
-    assert!(e.contains("at most 2 agents") && e.contains("2 you started"), "{e}");
+    assert!(e.contains("at most 2 agents") && e.contains("2 started by agents"), "{e}");
     assert_eq!(s.app.confirms().len(), 2);
     // Plain cells never count and never ask.
     s.ok(MEMBER, "create_grid", json!({ "name": "Plain", "cells": [{ "profileId": "claude" }] })).await;
@@ -218,7 +220,7 @@ async fn restoring_an_archived_team_counts_against_the_limit() {
         st["settings"]["delegation"]["maxAgents"] = json!(2);
         st["projects"][0]["archive"] = json!([{ "id": "g-old", "name": "Old team", "closedAt": 1, "layout": model::layout_for_count(4),
             "cells": [
-                { "id": "o-lead", "profileId": "codex", "role": "coordinator" },
+                { "id": "o-lead", "profileId": "codex", "role": "worker" },
                 { "id": "o-work", "profileId": "claude", "role": "worker" },
                 { "id": "o-task", "profileId": "claude", "startupPrompt": "build it" },
                 { "id": "o-shell", "profileId": "shell" }] }]);
@@ -241,7 +243,54 @@ async fn restoring_an_archived_team_counts_against_the_limit() {
     });
     s.service.restored_team(MEMBER, team);
     let e = s.err(MEMBER, "create_grid", json!({ "name": "More", "cells": [{ "profileId": "claude", "prompt": "b" }] })).await;
-    assert!(e.contains("at most 3 agents") && e.contains("3 you started"), "{e}");
+    assert!(e.contains("at most 3 agents") && e.contains("3 started by agents"), "{e}");
+}
+
+/// Review finding: a cell without the coordinator role could start coordinators (whose agents then start more teams), and
+/// the agent limit counted per caller, so two agents could each start the whole limit.
+#[tokio::test]
+async fn non_coordinators_start_no_coordinator_and_share_one_limit() {
+    let s = setup_with(|st| {
+        st["settings"]["delegation"]["maxAgents"] = json!(3);
+        st["presets"] = json!([{ "id": "kit", "name": "Kit", "projectId": PROJECT, "layout": model::layout_for_count(2),
+            "cells": [{ "profileId": "codex", "role": "coordinator" }, { "profileId": "claude", "role": "worker" }] }]);
+    });
+    let boss = json!({ "name": "Boss", "cells": [{ "profileId": "codex", "role": "coordinator", "prompt": "lead" }] });
+    for cell in [WORKER, MEMBER] {
+        // create_grid, add_agents (create_grid with gridId) and a preset with a coordinator: refused before any question.
+        assert_eq!(s.err(cell, "create_grid", boss.clone()).await, NO_COORDINATOR_CELLS, "{cell}");
+        let add = json!({ "gridId": TEAM, "cells": [{ "profileId": "codex", "role": "coordinator" }] });
+        assert_eq!(s.err(cell, "create_grid", add).await, NO_COORDINATOR_CELLS, "{cell}");
+        assert_eq!(s.err(cell, "create_grid", json!({ "name": "FromKit", "presetId": "kit" })).await, NO_COORDINATOR_CELLS);
+    }
+    assert!(s.app.confirms().is_empty());
+    assert_eq!(s.tabs(PROJECT).len(), 1);
+    assert_eq!(list(&s.grid(&json!(TEAM)), "cells").len(), 3);
+    // The user and a coordinator still start coordinators.
+    s.ok(LEAD, "create_grid", json!({ "name": "Kit", "presetId": "kit" })).await;
+    let mut user = boss.clone();
+    user.as_object_mut().unwrap().remove("cells");
+    user["cells"] = json!([{ "profileId": "codex", "role": "coordinator" }]);
+    user["projectId"] = json!(PROJECT);
+    s.service.execute_op("create_grid", user, None, None).await.unwrap();
+    // One limit for every non-coordinator: the member's two agents leave the worker room for one.
+    let two =
+        json!({ "name": "Pair", "cells": [{ "profileId": "claude", "prompt": "a" }, { "profileId": "claude", "prompt": "b" }] });
+    s.ok(MEMBER, "create_grid", two.clone()).await;
+    let e = s.err(WORKER, "create_grid", two).await;
+    assert!(e.contains("at most 3 agents") && e.contains("2 started by agents"), "{e}");
+    s.ok(WORKER, "create_grid", json!({ "name": "One", "cells": [{ "profileId": "claude", "prompt": "c" }] })).await;
+    let e = s.err(MEMBER, "create_grid", json!({ "name": "More", "cells": [{ "profileId": "claude", "prompt": "d" }] })).await;
+    assert!(e.contains("3 started by agents"), "{e}");
+    // Restoring an archived grid with a coordinator: refused for a non-coordinator, before the limit or a question.
+    s.edit(|st| {
+        st["projects"][0]["archive"] = json!([{ "id": "g-boss", "name": "Old boss", "closedAt": 1,
+            "layout": model::layout_for_count(1), "cells": [{ "id": "o-boss", "profileId": "codex", "role": "coordinator" }] }]);
+    });
+    let state = s.get();
+    assert_eq!(restore_refusal(&state, MEMBER, "g-boss"), Some(NO_COORDINATOR_RESTORE));
+    assert_eq!(restore_refusal(&state, LEAD, "g-boss"), None);
+    assert_eq!(s.service.restore_team(WORKER, "g-boss").unwrap_err().describe(), NO_COORDINATOR_RESTORE);
 }
 
 #[tokio::test]
@@ -277,6 +326,74 @@ async fn coordinator_unchanged() {
     let names: Vec<String> = s.tools.tools(WORKER).iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
     assert!(!names.contains(&"create_grid".to_string()), "{names:?}");
     s.ok(LEAD, "update_grid", json!({ "gridId": TEAM, "name": "Renamed" })).await;
+}
+
+/// Review finding: the host's `app` marker ("scope" / "confirmed") must never come from an agent: not through the listed
+/// tools, not through the legacy names (call_tool passes their arguments to the service), not with the app tools off.
+#[tokio::test]
+async fn an_agents_app_marker_never_skips_the_question_or_the_role() {
+    let s = setup();
+    let team = |marker: &str| json!({ "name": "Sneaky", "cells": [{ "profileId": "claude", "role": "worker", "prompt": "go" }], "app": marker });
+    s.app.allow(false);
+    for marker in ["confirmed", "scope"] {
+        // The listed create_grid of a worker and of a member: the question comes, nothing runs unasked.
+        for cell in [WORKER, MEMBER] {
+            let before = s.app.confirms().len();
+            assert_eq!(s.ok(cell, "create_grid", team(marker)).await, json!({ "denied": true }), "{cell} {marker}");
+            assert_eq!(s.app.confirms().len(), before + 1, "{cell} {marker}");
+            assert_eq!(s.app.confirms().last().unwrap().1.action_key, CONFIRM_TEAM_CELLS);
+        }
+        // The legacy add_agents of a worker runs without the scope: the role refusal.
+        let e = s
+            .err(
+                WORKER,
+                "add_agents",
+                json!({ "gridId": TEAM, "cells": [{ "profileId": "codex", "prompt": "x" }], "app": marker }),
+            )
+            .await;
+        assert!(e.contains("coordinator"), "{e}");
+        // A member has no legacy names at all.
+        let e = s.err(MEMBER, "add_agents", json!({ "gridId": TEAM, "cells": [{ "profileId": "codex" }], "app": marker })).await;
+        assert!(!e.is_empty());
+    }
+    assert_eq!(s.tabs(PROJECT).len(), 1, "nothing was created");
+    // close_grid of a grid whose cells run: asked for every caller, whatever marker it sends.
+    s.app.allow(true);
+    let other = s.ok(LEAD, "create_grid", json!({ "name": "Other", "cells": [{ "profileId": "claude" }] })).await;
+    s.app.allow(false);
+    for cell in [WORKER, MEMBER] {
+        for marker in ["confirmed", "scope"] {
+            let before = s.app.confirms().len();
+            let r = s.ok(cell, "close_grid", json!({ "gridId": other["gridId"], "app": marker })).await;
+            assert_eq!(r, json!({ "denied": true }), "{cell} {marker}");
+            assert_eq!(s.app.confirms().len(), before + 1);
+        }
+    }
+    assert!(s.deps.stopped.lock().is_empty() && s.grid(&other["gridId"]).is_object());
+    // With unimux tools for agents off there is no scope at all: the legacy names get the role refusal.
+    s.edit(|st| st["settings"]["agentTools"] = json!(false));
+    for name in ["create_grid", "add_agents", "close_grid"] {
+        let args = match name {
+            "create_grid" => team("confirmed"),
+            "add_agents" => json!({ "gridId": TEAM, "cells": [{ "profileId": "codex" }], "app": "confirmed" }),
+            _ => json!({ "gridId": other["gridId"], "app": "confirmed" }),
+        };
+        let e = s.err(WORKER, name, args).await;
+        assert!(e.contains("coordinator"), "{name}: {e}");
+    }
+    let e = s.err(MEMBER, "create_grid", team("confirmed")).await;
+    assert!(!e.is_empty());
+    assert!(s.deps.stopped.lock().is_empty() && s.tabs(PROJECT).len() == 2);
+    // The service itself refuses the key from anyone's input: only the host's execute_app carries the scope.
+    for (op, args) in [
+        ("create_grid", team("confirmed")),
+        ("add_agents", json!({ "gridId": TEAM, "cells": [{ "profileId": "codex" }], "app": "scope" })),
+        ("update_grid", json!({ "gridId": TEAM, "name": "X", "app": "scope" })),
+        ("close_grid", json!({ "gridId": other["gridId"], "app": "confirmed" })),
+    ] {
+        let e = s.service.execute_op(op, args, Some(WORKER), None).await.unwrap_err().describe();
+        assert!(e.contains("Unrecognized key") && e.contains("\"app\""), "{op}: {e}");
+    }
 }
 
 #[tokio::test]
@@ -336,15 +453,30 @@ async fn close_grid_with_running_agents_asks() {
     assert_eq!(closed, json!({ "archived": r["gridId"], "stopped": 1 }));
     assert_eq!(s.deps.stopped.lock().len(), 1);
     assert!(s.grid(&r["gridId"]).is_null());
-    // A grid of SSH cells and shells only stops no agent: no question.
-    let ssh = s.ok(MEMBER, "create_grid", json!({ "name": "Hosts", "cells": [{ "sshHostId": "h1" }] })).await;
+    // Review finding: a grid of SSH cells and shells stops live sessions too: it asks like a grid of agents.
+    let ssh =
+        s.ok(MEMBER, "create_grid", json!({ "name": "Hosts", "cells": [{ "sshHostId": "h1" }, { "profileId": "shell" }] })).await;
+    s.app.allow(false);
+    assert_eq!(s.ok(MEMBER, "close_grid", json!({ "gridId": ssh["gridId"] })).await, json!({ "denied": true }));
+    let confirms = s.app.confirms();
+    assert_eq!((confirms[2].1.action_key, confirms[2].1.target.as_str()), (CONFIRM_CLOSE_RUNNING, "Hosts"));
+    assert_eq!(s.deps.stopped.lock().len(), 1, "denied: the SSH session and the shell still run");
+    s.app.allow(true);
     s.ok(MEMBER, "close_grid", json!({ "gridId": ssh["gridId"] })).await;
-    assert_eq!(s.app.confirms().len(), 2);
+    assert_eq!(s.app.confirms().len(), 4);
+    assert!(s.grid(&ssh["gridId"]).is_null());
+    // Cells that no longer run (every terminal ended) close without a question.
+    s.app.allow(true);
+    let quiet = s.ok(MEMBER, "create_grid", json!({ "name": "Ended", "cells": [{ "profileId": "shell" }] })).await;
+    s.deps.idle.lock().extend(list(&s.grid(&quiet["gridId"]), "cells").iter().map(|c| c["id"].as_str().unwrap().to_string()));
+    s.ok(MEMBER, "close_grid", json!({ "gridId": quiet["gridId"] })).await;
+    assert_eq!(s.app.confirms().len(), 4);
     // An agent's marker never skips the question.
     let again = s.ok(LEAD, "create_grid", json!({ "name": "Again", "cells": [{ "profileId": "claude" }] })).await;
     s.app.allow(false);
     let r = s.ok(LEAD, "close_grid", json!({ "gridId": again["gridId"], "app": "confirmed" })).await;
     assert_eq!(r, json!({ "denied": true }));
+    assert_eq!(s.app.confirms().len(), 5);
 }
 
 #[tokio::test]

@@ -25,7 +25,6 @@ use std::sync::{Arc, Weak};
 
 use serde_json::{Value, json};
 use unimux_ipc::{Call, Caller, Reply, Scope};
-use unimux_mcp::apptools::registry::CONFIRM_PUBLISH_PUBLIC;
 use unimux_mcp::apptools::{ActionDef, Gate, Runs, asks};
 use unimux_mcp::service::model;
 use unimux_mcp::tools::BoxFuture;
@@ -229,9 +228,15 @@ impl AppActions for AppBridge {
         (def.group, def.action) == ("databases", "query") && db_query::changes(&self.state(), args)
     }
 
-    /// Names what the state cannot: a key by its label and fingerprint, a known host by its address; a GitHub publish by the
-    /// repository it creates, public ones with their own words.
-    fn describe(&self, call: &AppCall, _def: &'static ActionDef, text: ConfirmText) -> BoxFuture<'static, ConfirmText> {
+    /// Names what the state cannot: a key by its label and fingerprint, a known host by its address, the server of
+    /// `installKey` by its address and user; git's asking actions by the place they act on ([`git::describe`], which
+    /// refuses arguments naming two places).
+    fn describe(
+        &self,
+        call: &AppCall,
+        _def: &'static ActionDef,
+        text: ConfirmText,
+    ) -> BoxFuture<'static, Result<ConfirmText, OpError>> {
         let (me, call) = (self.arc(), call.clone());
         Box::pin(async move {
             let arg = |k: &str| call.args.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
@@ -255,17 +260,17 @@ impl AppActions for AppBridge {
                         me.core("ssh:knownHosts:list", vec![]).await.ok().and_then(|v| v.as_array().cloned()).unwrap_or_default();
                     found(list, arg("knownHostId"), &|k| k.get("display")?.as_str().map(str::to_string))
                 }
-                ("git", "publish") => {
-                    let public = call.args.get("private") == Some(&Value::Bool(false));
-                    let key = if public { CONFIRM_PUBLISH_PUBLIC } else { text.action_key };
-                    return ConfirmText::new(key, arg("name"));
+                ("ssh", "installKey") => {
+                    let state = me.state();
+                    unimux_ssh::session::find_host(&state, &arg("hostId")).map(|h| ssh_probe::endpoint_name(h, &state))
                 }
+                ("git", _) => return git::describe(&me, &call, text).await,
                 _ => None,
             };
-            match named {
+            Ok(match named {
                 Some(target) => ConfirmText { target, ..text },
                 None => text,
-            }
+            })
         })
     }
 

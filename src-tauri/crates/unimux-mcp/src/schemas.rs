@@ -76,12 +76,6 @@ fn grid_cell() -> Schema {
     ])
 }
 
-/// 1.2.8: set by the MCP host only (never an agent's): the call runs with the app tools' scope (every agent cell, every
-/// project), "confirmed" once the user allowed what the service asked for (team cells, closing running agents).
-fn app_call() -> Schema {
-    enumeration(&["scope", "confirmed"])
-}
-
 fn launch_cell() -> Schema {
     grid_cell().extend(vec![("after", array(int().min(0.0).max(19.0)).max(19.0).optional())])
 }
@@ -144,17 +138,11 @@ fn operations() -> Vec<(&'static str, Schema)> {
                 ("presetId", id().optional()),
                 ("rows", rows().optional()),
                 ("layout", grid_layout().optional()),
-                ("app", app_call().optional()),
             ]),
         ),
         (
             "close_grid",
-            object(vec![
-                ("gridId", id()),
-                ("cancelTasks", boolean().default(json!(false))),
-                ("projectId", id().optional()),
-                ("app", app_call().optional()),
-            ]),
+            object(vec![("gridId", id()), ("cancelTasks", boolean().default(json!(false))), ("projectId", id().optional())]),
         ),
         (
             "add_agents",
@@ -164,7 +152,6 @@ fn operations() -> Vec<(&'static str, Schema)> {
                 ("rows", rows().optional()),
                 ("layout", grid_layout().optional()),
                 ("projectId", id().optional()),
-                ("app", app_call().optional()),
             ]),
         ),
         (
@@ -174,7 +161,6 @@ fn operations() -> Vec<(&'static str, Schema)> {
                 ("name", name().optional()),
                 ("color", color().nullable().optional()),
                 ("projectId", id().optional()),
-                ("app", app_call().optional()),
             ]),
         ),
         (

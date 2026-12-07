@@ -34,12 +34,12 @@ use unimux_core::utf16;
 use unimux_state::StateController;
 use unimux_state::normalize::js::{self, truthy};
 
-use crate::automation::{Automation, OpError};
+use crate::automation::{AppScope, Automation, OpError};
 use crate::catalog::Role;
 use crate::js::Obj;
 use crate::schemas;
 use crate::tools::BoxFuture;
-pub use grid::archived_team;
+pub use grid::{NO_COORDINATOR_RESTORE, archived_team, restore_refusal};
 use model::{TaskIndex, id, is_closed, list, text};
 pub use status::StatusMap;
 
@@ -131,9 +131,9 @@ const GRID_OPS: [&str; 4] = ["create_grid", "add_agents", "update_grid", "close_
 /// the user and calls again (see [`grid`]).
 pub(crate) const TEAM_NEEDS_CONFIRM: &str =
     "Starting agents (cells with a role or a prompt) needs the user's OK in the unimux window; nothing was created.";
-/// The same for closing a grid whose agents still run.
+/// The same for closing a grid whose cells still run (agents, shells, SSH sessions).
 pub(crate) const CLOSE_NEEDS_CONFIRM: &str =
-    "Closing a grid with running agents needs the user's OK in the unimux window; nothing was closed.";
+    "Closing a grid whose cells still run (agents, terminals, SSH) needs the user's OK in the unimux window; nothing was closed.";
 /// An agent's cell folder (`dir` of create_grid / save_preset) must lie inside the project.
 pub(crate) const OUTSIDE_DIR: &str = "Cell folders outside the project are not available to agents.";
 /// An agent saves and removes only its own project's snippets; a global one is the user's.
@@ -428,7 +428,20 @@ impl AutomationService {
     ) -> BoxFuture<'static, Result<Value, OpError>> {
         let me = self.arc();
         let (op, actor) = (op.to_string(), actor.map(str::to_string));
-        Box::pin(async move { me.run(op, input, actor, cancel).await })
+        Box::pin(async move { me.run(op, input, actor, cancel, None).await })
+    }
+
+    /// 1.2.8: [`Self::execute_op`] of an agent's grid operation with the app tools' scope ([`Automation::execute_app`]).
+    pub fn execute_scoped(
+        &self,
+        op: &str,
+        input: Value,
+        actor: &str,
+        scope: AppScope,
+    ) -> BoxFuture<'static, Result<Value, OpError>> {
+        let me = self.arc();
+        let (op, actor) = (op.to_string(), actor.to_string());
+        Box::pin(async move { me.run(op, input, Some(actor), None, Some(scope)).await })
     }
 
     async fn run(
@@ -437,9 +450,17 @@ impl AutomationService {
         input: Value,
         actor: Option<String>,
         cancel: Option<CancellationToken>,
+        scope: Option<AppScope>,
     ) -> Result<Value, OpError> {
         let Some(schema) = schemas::operation(&op) else { return fail("Unknown operation.") };
-        let a = schema.parse(&input).map_err(OpError::Invalid)?;
+        let mut a = schema.parse(&input).map_err(OpError::Invalid)?;
+        // The app tools' scope comes only from the MCP host's own call ([`Self::execute_scoped`]): the schemas refuse an
+        // `app` key in the input, so the marker below is never an agent's.
+        if let Some(scope) = scope.filter(|_| actor.is_some() && GRID_OPS.contains(&op.as_str()))
+            && let Some(m) = a.as_object_mut()
+        {
+            m.insert(grid::APP_MARK.into(), json!(if scope == AppScope::Confirmed { "confirmed" } else { "scope" }));
+        }
         let actor = actor.as_deref();
         let state = self.state.get();
         if let Some(act) = actor {
@@ -447,7 +468,7 @@ impl AutomationService {
             if UI_ONLY.contains(&op.as_str()) {
                 return fail("This operation is controlled by the user.");
             }
-            let app_grid = GRID_OPS.contains(&op.as_str()) && a.get("app").is_some();
+            let app_grid = GRID_OPS.contains(&op.as_str()) && a.get(grid::APP_MARK).is_some();
             if !truthy(found.cell.get("role")) && !MEMBER_OPS.contains(&op.as_str()) && !app_grid {
                 return fail(TEAM_ROLE_ONLY);
             }
@@ -614,7 +635,7 @@ impl AutomationService {
                 let me = self.clone();
                 let (args, act) = (a.clone(), actor.map(str::to_string));
                 // The host's `app` marker is not part of the call: a retry the user already allowed gets the first answer.
-                let key = Obj::spread(Some(&a)).without(&["app"]).value();
+                let key = Obj::spread(Some(&a)).without(&[grid::APP_MARK]).value();
                 self.idempotent(&op, &key, actor, None, move |_| Box::pin(async move { me.close_grid(args, act).await })).await
             }
             "add_agents" | "create_grid" => {
@@ -624,7 +645,7 @@ impl AutomationService {
                     args["name"] = json!("");
                 }
                 let act = actor.map(str::to_string);
-                let key = Obj::spread(Some(&a)).without(&["app"]).value();
+                let key = Obj::spread(Some(&a)).without(&[grid::APP_MARK]).value();
                 self.idempotent(&op, &key, actor, cancel, move |token| {
                     Box::pin(async move { me.create_grid(args, act, Some(token)).await })
                 })
@@ -1313,5 +1334,8 @@ impl Automation for AutomationService {
         cancel: Option<CancellationToken>,
     ) -> BoxFuture<'static, Result<Value, OpError>> {
         self.execute_op(op, args, Some(actor), cancel)
+    }
+    fn execute_app(&self, op: &str, args: Value, actor: &str, scope: AppScope) -> BoxFuture<'static, Result<Value, OpError>> {
+        self.execute_scoped(op, args, actor, scope)
     }
 }

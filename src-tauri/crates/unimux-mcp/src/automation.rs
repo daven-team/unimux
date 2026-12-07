@@ -56,6 +56,22 @@ pub trait Automation: Send + Sync + 'static {
         actor: &str,
         cancel: Option<CancellationToken>,
     ) -> BoxFuture<'static, Result<Value, OpError>>;
+    /// 1.2.8: [`Self::execute`] of a grid operation (create_grid, add_agents, update_grid, close_grid) with the app tools'
+    /// scope. Only the MCP host calls it: the scope never travels in the arguments, so an agent cannot claim it (the
+    /// operations' schemas refuse an `app` key). The default ignores the scope (test doubles without grids).
+    fn execute_app(&self, op: &str, args: Value, actor: &str, scope: AppScope) -> BoxFuture<'static, Result<Value, OpError>> {
+        let _ = scope;
+        self.execute(op, args, actor, None)
+    }
+}
+
+/// 1.2.8: how a grid operation of an agent runs with the app tools' scope (every agent cell, every project).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppScope {
+    /// The app tools' scope; what needs the user's OK (team cells, closing running cells) is answered with a request to ask.
+    Scope,
+    /// The scope, and the user allowed what the service asked for.
+    Confirmed,
 }
 
 /// shared/state.ts findCell: the project, tab and cell of a cell ID.

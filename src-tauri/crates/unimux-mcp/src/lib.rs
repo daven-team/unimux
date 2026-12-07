@@ -28,7 +28,7 @@ pub mod tools;
 pub mod zod;
 
 pub use apptools::{AppActions, AppCall, ConfirmText};
-pub use automation::{Automation, OpError};
+pub use automation::{AppScope, Automation, OpError};
 pub use catalog::Role;
 pub use host::McpTools;
 pub use server::{Config, Connection, McpServer, in_request};

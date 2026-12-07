@@ -13,9 +13,11 @@ use std::sync::Arc;
 use serde_json::{Map, Value, json};
 use unimux_git::paths::{resolve as resolve_path, same_path};
 use unimux_mcp::apptools::Gate;
-use unimux_mcp::apptools::registry::{CONFIRM_CHECKOUT_DIRTY, CONFIRM_CLONE_NONEMPTY, CONFIRM_GIT_TRUST, CONFIRM_INIT_NONEMPTY};
+use unimux_mcp::apptools::registry::{
+    CONFIRM_CHECKOUT_DIRTY, CONFIRM_CLONE_NONEMPTY, CONFIRM_GIT_TRUST, CONFIRM_INIT_NONEMPTY, CONFIRM_PUBLISH_PUBLIC,
+};
 use unimux_mcp::service::model;
-use unimux_mcp::{AppCall, OpError};
+use unimux_mcp::{AppCall, ConfirmText, OpError};
 
 use super::AppBridge;
 
@@ -128,10 +130,21 @@ fn project_place(bridge: &AppBridge, call: &AppCall) -> Result<(Place, Option<Va
 
 /// The folder of an action: `path` (a worktree of the project, or its folder), else the caller's worktree or `dir` when the
 /// project is its own, else the project folder. A cell `dir` that is no worktree git lists runs in the project's repository.
+/// A `path` that is neither the project's folder nor one of its worktrees is refused (with `projectId`, it names two
+/// different places), before anything asks or runs.
 async fn place(bridge: &AppBridge, call: &AppCall) -> Result<Place, OpError> {
     let (mut at, cell) = project_place(bridge, call)?;
     let wanted = if let Some(p) = str_arg(&call.args, "path") {
-        Some(resolve_path(&at.project_path, p))
+        let path = resolve_path(&at.project_path, p);
+        if !same_path(&path, &at.project_path) && !listed(bridge, &at).await.iter().any(|w| same_path(&w.path, &path)) {
+            let state = bridge.state();
+            let name = project_of(&state, &at.project_id).and_then(|p| p.get("name")?.as_str()).unwrap_or(&at.project_id);
+            return fail(format!(
+                "{path} is not the folder or a worktree of the project {name}. Leave out path to use your own folder, or \
+                 check the projectId and the paths git worktrees lists."
+            ));
+        }
+        Some(path)
     } else if let Some(cell) = cell {
         let wt = cell.pointer("/worktree/path").and_then(Value::as_str).filter(|p| !p.is_empty());
         match (wt, cell.get("dir").and_then(Value::as_str).filter(|d| !d.is_empty())) {
@@ -146,6 +159,39 @@ async fn place(bridge: &AppBridge, call: &AppCall) -> Result<Place, OpError> {
     };
     at.worktree = wanted.filter(|w| !same_path(w, &at.project_path));
     Ok(at)
+}
+
+/// What the question of an asking git action names ([`unimux_mcp::AppActions::describe`]): the place the handler acts on,
+/// resolved the same way. `push`: the folder with its branch and the remote branch the panel pushes to; `removeWorktree`:
+/// the worktree's full path; `publish`: the new repository (public ones with their own words) and the folder it comes from.
+/// Arguments that name two different places are refused here, before the user is asked.
+pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> Result<ConfirmText, OpError> {
+    match call.action.as_str() {
+        "removeWorktree" => {
+            let (at, _) = project_place(bridge, call)?;
+            let path = resolve_path(&at.project_path, str_arg(&call.args, "worktreePath").unwrap_or_default());
+            Ok(ConfirmText { target: path, ..text })
+        }
+        "push" => {
+            let at = place(bridge, call).await?;
+            // Read without asking for trust here: the handler asks for it when it needs to.
+            let status = once(bridge, &at, "git:status", &json!({})).await?.ok();
+            let target = status.as_ref().and_then(|s| {
+                let local = s.get("branch").and_then(Value::as_str).filter(|b| !b.is_empty())?;
+                let push = s.get("push").filter(|p| p.is_object())?;
+                Some(format!("{} ({local} -> {}/{})", at.folder(), push["remote"].as_str()?, push["branch"].as_str()?))
+            });
+            Ok(ConfirmText { target: target.unwrap_or_else(|| at.folder().to_string()), ..text })
+        }
+        "publish" => {
+            let at = place(bridge, call).await?;
+            let public = call.args.get("private") == Some(&Value::Bool(false));
+            let key = if public { CONFIRM_PUBLISH_PUBLIC } else { text.action_key };
+            let name = str_arg(&call.args, "name").unwrap_or_default();
+            Ok(ConfirmText::new(key, format!("{name} ({})", at.folder())))
+        }
+        _ => Ok(text),
+    }
 }
 
 // ---------- answers ----------
@@ -976,7 +1022,7 @@ mod tests {
         let e = run(&lab, "status", json!({ "projectId": "nope" })).await.unwrap_err();
         assert!(e.describe().starts_with("Project nope not found."), "{e:?}");
         let e = run(&lab, "status", json!({ "path": s(&lab.root.join("elsewhere")) })).await.unwrap_err();
-        assert_eq!(e.describe(), "That path is not a worktree of this project. List them with git worktrees.");
+        assert!(e.describe().contains("elsewhere is not the folder or a worktree of the project Proj."), "{e:?}");
         // Reads never ask.
         assert!(last(&lab.sent, "mcp:confirm").is_none());
     }
@@ -1141,6 +1187,66 @@ mod tests {
         assert_eq!(sh(&proj, &["branch", "--list", "mc/try"]), "");
         let e = run(&lab, "removeWorktree", json!({ "worktreePath": s(&proj) })).await.unwrap_err();
         assert_eq!(e.describe(), "That is the project's own folder, not a worktree.");
+    }
+
+    /// Runs an asking action through the registry (its question, then the handler) as the cell `plain`.
+    fn through_registry(lab: &Lab, args: Value) -> tokio::task::JoinHandle<Result<Value, OpError>> {
+        let tools = unimux_mcp::apptools::AppTools::new(lab.bridge.clone());
+        let automation = Member(lab.ctx.clone());
+        tokio::spawn(async move { tools.call(&automation, "git", args, &unimux_mcp::host::plain_ctx("plain", false)).await })
+    }
+
+    /// Review finding: the question of removeWorktree, push and publish was built from generic fields in a fixed order, so
+    /// with projectId it named the project while the action removed a worktree or pushed the caller's own worktree; a path
+    /// that is no worktree of the named project ran anyway.
+    #[tokio::test]
+    async fn the_question_names_the_worktree_and_folder_the_action_acts_on() {
+        let lab = lab();
+        let proj = lab.root.join("proj");
+        let bare = lab.root.join("remote.git");
+        sh(&lab.root, &["init", "-q", "--bare", "-b", "main", &s(&bare)]);
+        sh(&proj, &["remote", "add", "origin", &s(&bare)]);
+        let wt = lab.root.join("proj-wt-x");
+        sh(&proj, &["worktree", "add", "-q", "-b", "mc/x", &s(&wt), "HEAD"]);
+        set(&lab.ctx, |st| st["projects"][0]["tabs"][0]["cells"][0]["worktree"] = json!({ "path": s(&wt), "branch": "mc/x" }));
+        // push with projectId: the caller's own worktree, its branch and where it goes, not the project's name.
+        let pushing = through_registry(&lab, json!({ "action": "push", "projectId": "p" }));
+        let q = sent_event(&lab.sent, "mcp:confirm").await;
+        let target = q["target"].as_str().unwrap().to_string();
+        assert!(target.starts_with(&s(&wt)) && target.ends_with("(mc/x -> origin/mc/x)"), "{q}");
+        lab.bridge.dialogs.answer_confirm(q["id"].as_str().unwrap(), false);
+        assert_eq!(pushing.await.unwrap(), Ok(json!({ "denied": true })));
+        // removeWorktree: the worktree's full path (a relative one resolved against the project), not the project.
+        let other = lab.root.join("proj-wt-y");
+        sh(&proj, &["worktree", "add", "-q", "-b", "mc/y", &s(&other), "HEAD"]);
+        let removing =
+            through_registry(&lab, json!({ "action": "removeWorktree", "projectId": "p", "worktreePath": "../proj-wt-y" }));
+        let q = super::super::db_query::tests::nth_confirm(&lab.sent, 1).await;
+        assert!(unimux_git::paths::same_path(q["target"].as_str().unwrap(), &s(&other)), "{q}");
+        lab.bridge.dialogs.answer_confirm(q["id"].as_str().unwrap(), false);
+        assert_eq!(removing.await.unwrap(), Ok(json!({ "denied": true })));
+        assert!(other.exists());
+        // projectId plus a path that is no worktree of that project: refused before any question, nothing pushed.
+        let asked = lab.sent.lock().iter().filter(|(e, _)| e == "mcp:confirm").count();
+        let elsewhere = lab.root.join("elsewhere");
+        repo(&elsewhere);
+        let conflict = through_registry(&lab, json!({ "action": "push", "projectId": "p", "path": s(&elsewhere) }));
+        let e = conflict.await.unwrap().unwrap_err().describe();
+        assert!(e.contains("is not the folder or a worktree of the project Proj"), "{e}");
+        assert_eq!(lab.sent.lock().iter().filter(|(e, _)| e == "mcp:confirm").count(), asked);
+        let publish =
+            through_registry(&lab, json!({ "action": "publish", "projectId": "p", "path": s(&elsewhere), "name": "x" }));
+        assert!(publish.await.unwrap().unwrap_err().describe().contains("is not the folder or a worktree"));
+        assert_eq!(lab.sent.lock().iter().filter(|(e, _)| e == "mcp:confirm").count(), asked);
+        // removeWorktree takes no path: the worktree is named once.
+        let e = through_registry(&lab, json!({ "action": "removeWorktree", "path": s(&proj), "worktreePath": s(&other) }))
+            .await
+            .unwrap()
+            .unwrap_err()
+            .describe();
+        assert!(e.contains("Unrecognized key") && e.contains("path"), "{e}");
+        let refs = Command::new("git").args(["rev-parse", "--verify", "--quiet", "mc/x"]).current_dir(&bare).output().unwrap();
+        assert!(!refs.status.success(), "nothing reached the remote");
     }
 
     #[test]

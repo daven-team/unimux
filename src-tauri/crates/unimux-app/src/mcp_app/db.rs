@@ -115,6 +115,9 @@ fn s<'a>(v: &'a Value, key: &str) -> &'a str {
 struct Vault {
     saved: HashSet<String>,
     locked: HashSet<String>,
+    /// The vault answered. When it did not, nobody knows which passwords are saved: a question about a saved password is
+    /// asked anyway ([`Vault::may_hold`]).
+    read: bool,
 }
 
 impl Vault {
@@ -123,7 +126,13 @@ impl Vault {
         let ids = |k: &str| -> HashSet<String> {
             info.get(k).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect()
         };
-        Vault { saved: ids("saved"), locked: ids("locked") }
+        let read = info.get("saved").is_some_and(Value::is_array);
+        Vault { saved: ids("saved"), locked: ids("locked"), read }
+    }
+
+    /// The connection may have a saved password: it has one, or the vault could not be read (fail closed: ask).
+    fn may_hold(&self, id: &str) -> bool {
+        !self.read || self.saved.contains(id)
     }
 }
 
@@ -493,7 +502,7 @@ async fn allowed_change(bridge: &AppBridge, call: &AppCall, old: &Value, new: &V
     {
         return Ok(false);
     }
-    if s(old, "kind") != "sqlite" && endpoint(old) != endpoint(new) && Vault::read(bridge).await.saved.contains(s(old, "id")) {
+    if s(old, "kind") != "sqlite" && endpoint(old) != endpoint(new) && Vault::read(bridge).await.may_hold(s(old, "id")) {
         let text = ConfirmText::new(CONFIRM_DB_SAVED_PASSWORD, name).with("address", address_text(bridge, new));
         return bridge.ask_text(call, Gate::AlwaysConfirm, text).await;
     }
@@ -702,6 +711,10 @@ mod tests {
     }
 
     /// Review finding: an update to an address the agent picked, then a test, sent the saved password there unasked.
+    ///
+    /// Windows only, on purpose: it saves a real password through the app's safeStorage, which on macOS is the login
+    /// Keychain item of the app itself (a test must not read or create it, and it may show the Keychain prompt). The
+    /// decision without a real vault runs everywhere: [`an_unreadable_vault_counts_as_a_saved_password`].
     #[cfg(windows)]
     #[tokio::test(flavor = "multi_thread")]
     async fn moving_a_saved_password_to_another_server_asks() {
@@ -731,6 +744,35 @@ mod tests {
         // A change that keeps the password where it was asks nothing.
         act(&bridge, "update", json!({ "connectionId": id, "name": "prod 2", "group": "x" })).await.unwrap();
         assert_eq!(sent.lock().iter().filter(|(e, p)| e == "mcp:confirm" && p.get("done").is_none()).count(), 2);
+    }
+
+    /// Review finding: a vault that could not be read counted as "no saved password", so moving the connection to an
+    /// address the agent picked asked nothing. Unread, it counts as saved. Runs everywhere: the bridge has no router, so
+    /// `db:vault:info` fails (the test above needs a real saved password, see its comment).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_unreadable_vault_counts_as_a_saved_password() {
+        let (_dir, _ctx, _router, bridge, sent) = bridge();
+        assert!(bridge.core("db:vault:info", vec![]).await.is_err(), "no router: the vault cannot be read");
+        let old = json!({ "id": "c1", "kind": "postgres", "name": "prod", "host": "db.example.com", "port": 5432, "user": "app",
+            "tls": "require", "readOnly": false });
+        let mut new = old.clone();
+        new["host"] = json!("127.0.0.1");
+        let c = call("databases", "update", json!({ "action": "update", "connectionId": "c1", "host": "127.0.0.1" }));
+        let asking = tokio::spawn({
+            let (b, c, old, new) = (bridge.clone(), c.clone(), old.clone(), new.clone());
+            async move { allowed_change(&b, &c, &old, &new).await }
+        });
+        let request = nth_confirm(&sent, 0).await;
+        assert_eq!(request["actionKey"], CONFIRM_DB_SAVED_PASSWORD);
+        assert_eq!(request["target"], "prod");
+        bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), false);
+        assert_eq!(asking.await.unwrap(), Ok(false));
+        // The same endpoint asks nothing, read or not.
+        assert_eq!(allowed_change(&bridge, &c, &old, &old).await, Ok(true));
+        let vault = Vault { saved: HashSet::new(), locked: HashSet::new(), read: false };
+        assert!(vault.may_hold("c1"));
+        let vault = Vault { saved: HashSet::new(), locked: HashSet::new(), read: true };
+        assert!(!vault.may_hold("c1"));
     }
 
     /// Review finding: an agent could quietly switch off the read-only protection the user set.

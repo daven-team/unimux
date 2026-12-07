@@ -70,6 +70,19 @@ fn host_name(host: &Value) -> String {
     [str_of(host, "label"), str_of(host, "address")].into_iter().find(|s| !s.is_empty()).unwrap_or("SSH host").to_string()
 }
 
+/// The host with the endpoint a login goes to, for the questions of a probe (a password, the server's host key) and of
+/// `installKey`: `label (user@address:port)`, the user the login signs in with (its identity's, else the host's). A label
+/// alone could hide that the host now points somewhere else.
+pub fn endpoint_name(host: &Value, state: &Value) -> String {
+    let user = unimux_ssh::session::host_login(host, state.get("sshIdentities")).username;
+    let port = host.get("port").and_then(Value::as_u64).unwrap_or(22);
+    let address = str_of(host, "address");
+    let address = if address.contains(':') { format!("[{address}]") } else { address.to_string() };
+    let endpoint = if user.is_empty() { format!("{address}:{port}") } else { format!("{user}@{address}:{port}") };
+    let name = host_name(host);
+    if name == str_of(host, "address") { endpoint } else { format!("{name} ({endpoint})") }
+}
+
 /// `test`: connect, authenticate, close. A failure is an answer (`ok: false` and why), not a tool error.
 async fn test(bridge: &Arc<AppBridge>, ctx: &Arc<AppContext>, call: &AppCall, host: &Value) -> Result<Value, OpError> {
     Ok(match connect(bridge, ctx, call, host).await {
@@ -365,8 +378,8 @@ async fn connect(
     let (tx, rx) = oneshot::channel();
     let host_key = Arc::new(AtomicBool::new(false));
     probes.waiters.lock().insert(id.clone(), tx);
-    let probe =
-        Probe { bridge: Arc::downgrade(bridge), cell: call.cell.clone(), target: host_name(host), host_key: host_key.clone() };
+    let target = endpoint_name(host, &bridge.state());
+    let probe = Probe { bridge: Arc::downgrade(bridge), cell: call.cell.clone(), target, host_key: host_key.clone() };
     probes.probes.lock().insert(id.clone(), probe);
     let session = Session { probes, coordinator: coordinator.clone(), id: id.clone(), host_key };
     let login = async {
@@ -663,6 +676,8 @@ mod tests {
         AskPassword {
             then_fail: bool,
         },
+        /// The server shows a host key unimux does not know; the login goes on only when it is accepted.
+        AskHostKey,
     }
 
     /// The login of a server: what it was asked to do and what it got.
@@ -673,6 +688,7 @@ mod tests {
         typed: Mutex<Vec<String>>,
         commands: Mutex<Vec<String>>,
         auth: Mutex<Option<oneshot::Sender<Option<Vec<String>>>>>,
+        host_key: Mutex<Option<oneshot::Sender<bool>>>,
     }
 
     struct FakeDialer(Arc<Fake>);
@@ -710,11 +726,22 @@ mod tests {
                             None => Err(SshErrorCode::Cancelled),
                         }
                     }
+                    Script::AskHostKey => {
+                        let (tx, rx) = oneshot::channel();
+                        *f.host_key.lock() = Some(tx);
+                        sink(HostMessage::HostKey { id, prompt_id: "k1".into(), key: BLOB.into() });
+                        if rx.await.unwrap_or(false) { conn() } else { Err(SshErrorCode::HostKeyRejected) }
+                    }
                 }
             })
         }
         fn answer(&self, cmd: HostCommand) {
             self.0.commands.lock().push(cmd.id().to_string());
+            if let HostCommand::HostKeyAnswer { accept, .. } = &cmd
+                && let Some(tx) = self.0.host_key.lock().take()
+            {
+                let _ = tx.send(*accept);
+            }
             if let HostCommand::AuthAnswer { values, .. } = cmd
                 && let Some(tx) = self.0.auth.lock().take()
             {
@@ -756,6 +783,7 @@ mod tests {
             typed: Mutex::default(),
             commands: Mutex::default(),
             auth: Mutex::default(),
+            host_key: Mutex::default(),
         });
         install(&ctx, Arc::new(FakeDialer(fake.clone())));
         Setup { _dir: dir, ctx, bridge, sent, fake }
@@ -828,6 +856,46 @@ mod tests {
         let s = setup(Script::Fail(SshErrorCode::Refused), FakeFiles::new(&[]));
         let r = run(s.bridge.clone(), call("ssh", "test", json!({ "action": "test", "hostId": HOST }))).await;
         assert_eq!(r, Ok(json!({ "ok": false, "error": "The server refused the connection." })));
+    }
+
+    /// Review finding: the host key question of a probe named the host by its label only, so a host an agent pointed at
+    /// another server looked like the old one. It shows the address, port and user the login goes to.
+    #[tokio::test]
+    async fn the_host_key_question_shows_the_real_endpoint() {
+        let s = setup(Script::AskHostKey, FakeFiles::new(&[]));
+        // The host now signs in through an identity: its user is the one shown.
+        s.ctx
+            .state
+            .change(
+                |st| {
+                    let mut st = st.clone();
+                    st["sshIdentities"] =
+                        json!([{ "id": KEY, "label": "Ops", "username": "ops", "createdAt": 1, "updatedAt": 1 }]);
+                    st["sshHosts"][0]["identityId"] = json!(KEY);
+                    st["sshHosts"][0]["address"] = json!("203.0.113.7");
+                    st["sshHosts"][0]["port"] = json!(2222);
+                    Ok(st)
+                },
+                None,
+                false,
+            )
+            .unwrap();
+        let running = tokio::spawn({
+            let b = s.bridge.clone();
+            async move { run(b, call("ssh", "test", json!({ "action": "test", "hostId": HOST }))).await }
+        });
+        let request = sent_event(&s.sent, "mcp:secret").await;
+        assert_eq!(request["prompt"]["kind"], "hostKey", "{request}");
+        assert_eq!(request["target"], "web (ops@203.0.113.7:2222)");
+        assert!(s.bridge.dialogs.answer_secret(request["id"].as_str().unwrap(), None));
+        let r = running.await.unwrap().unwrap();
+        assert_eq!(r["ok"], false, "{r}");
+        no_probe_left(&s);
+        // The plain host: the host's own user, the default port written out.
+        let host = json!({ "id": HOST, "label": "web", "address": "10.0.0.5", "username": "root" });
+        assert_eq!(endpoint_name(&host, &json!({})), "web (root@10.0.0.5:22)");
+        let bare = json!({ "id": HOST, "address": "fe80::1", "port": 2200 });
+        assert_eq!(endpoint_name(&bare, &json!({})), "[fe80::1]:2200");
     }
 
     #[tokio::test]
@@ -907,7 +975,7 @@ mod tests {
         let request = type_password(&s).await;
         // The question names the asking cell and the host, in the shape of today's `ssh:prompt`.
         assert_eq!(request["cellName"], "Builder");
-        assert_eq!(request["target"], "web");
+        assert_eq!(request["target"], "web (root@10.0.0.5:22)");
         assert_eq!(request["prompt"]["kind"], "password");
         assert_eq!(request["prompt"]["user"], "root");
         assert_eq!(request["prompt"]["endpoint"], "10.0.0.5");

@@ -3,8 +3,9 @@
 //!
 //! 1.2.8: with the app tools' scope (the MCP host's `app` marker while unimux tools for agents are on) every agent cell may
 //! create, rename and close grids in any project. A non-coordinator's team cells (a role or a prompt) count against
-//! Settings > Agents "most agents at once" and need the user's OK (the service answers [`TEAM_NEEDS_CONFIRM`], the host asks
-//! and calls again with "confirmed"); closing running agents asks the same way. Cells may name an SSH host (`sshHostId`) and
+//! Settings > Agents "most agents at once" (all such cells together) and need the user's OK (the service answers
+//! [`TEAM_NEEDS_CONFIRM`], the host asks and calls again with "confirmed"); they never have the coordinator role. Closing a
+//! grid whose cells still run asks the same way. Cells may name an SSH host (`sshHostId`) and
 //! a folder inside the project (`dir`).
 
 use std::collections::{HashMap, HashSet};
@@ -22,6 +23,13 @@ use super::{
 use crate::apptools::confirm_on;
 use crate::automation::{OpError, agent_tools_on};
 use crate::catalog::Delegation;
+
+/// 1.2.8: a cell that is not a coordinator starts no coordinator (whose agent would start more teams).
+pub(crate) const NO_COORDINATOR_CELLS: &str =
+    "Only the user or a coordinator can start a coordinator agent: give these cells the role worker, or none.";
+/// The same for `grids restore` of an archived grid with a coordinator cell.
+pub const NO_COORDINATOR_RESTORE: &str =
+    "This archived grid has a coordinator agent: only the user or a coordinator can restore it.";
 
 const CANCELLED: &str = "The request ended (the MCP client disconnected or timed out) before the grid was created; nothing was kept. Retry if it is still wanted.";
 
@@ -87,14 +95,19 @@ fn project_cells(project: &Value) -> usize {
 
 // ── 1.2.8: the app tools' scope ──────────────────────────────────────────────
 
-/// The call runs with the app tools' scope: an agent's call the MCP host marked (`app`) while unimux tools for agents are on.
+/// Where the parsed input of a grid operation carries the app tools' scope ("scope" or "confirmed"). Only
+/// `AutomationService::execute_scoped` (the MCP host's own call) puts it there, after the operation's schema refused any
+/// `app` key of the input: an agent can never pass it.
+pub(super) const APP_MARK: &str = "app";
+
+/// The call runs with the app tools' scope: an agent's call the MCP host made with it while unimux tools for agents are on.
 pub(super) fn app_scope(a: &Value, state: &Value, actor: Option<&str>) -> bool {
-    actor.is_some() && a.get("app").is_some_and(Value::is_string) && agent_tools_on(state)
+    actor.is_some() && a.get(APP_MARK).is_some_and(Value::is_string) && agent_tools_on(state)
 }
 
-/// The user allowed what the service asked for (team cells, closing running agents).
+/// The user allowed what the service asked for (team cells, closing running cells).
 fn confirmed(a: &Value) -> bool {
-    a.get("app").and_then(Value::as_str) == Some("confirmed")
+    a.get(APP_MARK).and_then(Value::as_str) == Some("confirmed")
 }
 
 /// Who may create, rename and close grids: the user, a coordinator, and with the app scope every agent cell. Ok(true) for
@@ -149,12 +162,29 @@ fn is_team(cell: &Value) -> bool {
     truthy(cell.get("role")) || truthy(cell.get("prompt"))
 }
 
+fn is_lead(state: &Value, actor: &str) -> bool {
+    model::find(state, actor).is_some_and(|(_, _, c)| text(&c, "role") == Some("coordinator"))
+}
+
+/// 1.2.8 `grids restore` of the app tools: an archived grid with a coordinator cell is the user's or a coordinator's to
+/// restore ([`NO_COORDINATOR_RESTORE`]); None when `actor` may restore it.
+pub fn restore_refusal(state: &Value, actor: &str, archived_id: &str) -> Option<&'static str> {
+    if is_lead(state, actor) {
+        return None;
+    }
+    let coordinator = list(state, "projects")
+        .iter()
+        .flat_map(|p| list(p, "archive"))
+        .find(|t| text(t, "id") == Some(archived_id))
+        .is_some_and(|t| list(t, "cells").iter().any(|c| text(c, "role") == Some("coordinator")));
+    coordinator.then_some(NO_COORDINATOR_RESTORE)
+}
+
 /// 1.2.8 `grids restore` of the app tools: the cells of the archived grid `archived_id` that start as agents again (a role,
 /// or a startup prompt or queued prompts not sent yet) when `actor` restores it. They are team cells like create_grid's:
 /// a non-coordinator needs the user's OK and the agent limit for them. None for a coordinator.
 pub fn archived_team(state: &Value, actor: &str, archived_id: &str) -> Vec<String> {
-    let lead = model::find(state, actor).is_some_and(|(_, _, c)| text(&c, "role") == Some("coordinator"));
-    if lead {
+    if is_lead(state, actor) {
         return Vec::new();
     }
     let queued = |c: &Value| c.get("promptQueue").and_then(Value::as_array).is_some_and(|q| !q.is_empty());
@@ -351,6 +381,10 @@ impl AutomationService {
             return fail("Specify 1 to 20 cells or a presetId.");
         }
         validate_cells(&state, &cells)?;
+        // A non-coordinator's cells (create_grid, add_agents, a preset it opens) never start a coordinator.
+        if !lead && cells.iter().any(|c| text(c, "role") == Some("coordinator")) {
+            return fail(NO_COORDINATOR_CELLS);
+        }
         let after_of =
             |i: usize| -> Vec<i64> { list(&cells[i], "after").iter().filter_map(Value::as_f64).map(|f| f as i64).collect() };
         let tracked = |i: usize| truthy(cells[i].get("prompt")) && truthy(cells[i].get("role"));
@@ -676,8 +710,9 @@ impl AutomationService {
         if !cancel_tasks && unfinished(&state) {
             return fail("Grid has unfinished tasks. Complete them or explicitly set cancelTasks:true.");
         }
-        // 1.2.8: stopping agents that still run is the user's call when the host can ask (the app tools' scope).
-        let running = list(&tab, "cells").iter().any(|c| model::is_agent_cell(&state, c) && self.runs(id(c)));
+        // 1.2.8: stopping what still runs (an agent, a shell, an SSH session) is the user's call when the host can ask (the
+        // app tools' scope).
+        let running = list(&tab, "cells").iter().any(|c| self.runs(id(c)));
         if scope && running && !confirmed(&a) && confirm_on(&state) {
             return fail(CLOSE_NEEDS_CONFIRM);
         }
@@ -724,9 +759,12 @@ impl AutomationService {
     }
 
     /// 1.2.8 `grids restore`: the archived grid's team cells a non-coordinator would start ([`archived_team`]), or the
-    /// refusal of Settings > Agents "most agents at once" for them.
+    /// refusal of a grid with a coordinator ([`restore_refusal`]) or of Settings > Agents "most agents at once" for them.
     pub fn restore_team(&self, actor: &str, archived_id: &str) -> Result<Vec<String>, OpError> {
         let state = self.state.get();
+        if let Some(refusal) = restore_refusal(&state, actor, archived_id) {
+            return fail(refusal);
+        }
         let team = archived_team(&state, actor, archived_id);
         if !team.is_empty()
             && let Some(refusal) = self.team_refusal(&state, actor, team.len())
@@ -743,21 +781,26 @@ impl AutomationService {
         }
     }
 
-    /// 1.2.8: Settings > Agents "most agents at once" for a non-coordinator's team cells: the team cells it started that
-    /// still run, and the agents holding open tasks from it, plus the new ones.
+    /// 1.2.8: Settings > Agents "most agents at once" for a non-coordinator's team cells, counted over every cell without
+    /// the coordinator role together (one agent cannot multiply the limit by asking another to start more): the team cells
+    /// they started that still run, and the agents holding open tasks from them, plus the new ones.
     fn team_refusal(&self, state: &Value, actor: &str, new: usize) -> Option<String> {
         let limit = Delegation::of_state(state).max_agents as usize;
-        let started = self.book.lock().created_by.get(actor).cloned().unwrap_or_default();
+        let (started, mut starters): (HashSet<String>, HashSet<String>) = {
+            let book = self.book.lock();
+            (book.created_by.values().flatten().cloned().collect(), book.created_by.keys().cloned().collect())
+        };
+        starters.insert(actor.to_string());
         let mut busy: HashSet<String> = started.into_iter().filter(|c| model::find(state, c).is_some() && self.runs(c)).collect();
         for t in model::tasks(state) {
-            let cell = text(t, "cellId").unwrap_or_default();
-            if text(t, "fromCellId") == Some(actor) && cell != actor && !model::is_closed(t) {
+            let (cell, from) = (text(t, "cellId").unwrap_or_default(), text(t, "fromCellId").unwrap_or_default());
+            if starters.contains(from) && cell != from && !model::is_closed(t) {
                 busy.insert(cell.to_string());
             }
         }
         (busy.len() + new > limit).then(|| {
             format!(
-                "Agent limit: at most {limit} agents at once (the user's setting in Settings > Agents). {} you started still run; close a grid you made (close_grid) or start fewer.",
+                "Agent limit: at most {limit} agents at once (the user's setting in Settings > Agents). {} started by agents without the coordinator role still run; close a grid (close_grid) or start fewer.",
                 busy.len()
             )
         })

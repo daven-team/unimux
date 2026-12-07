@@ -269,12 +269,31 @@ async fn the_dialog_names_keys_and_public_repositories() {
     let fingerprint = made["key"]["fingerprint"].as_str().unwrap().to_string();
     let def = find("ssh", "removeKey").unwrap();
     let c = call("ssh", "removeKey", json!({ "action": "removeKey", "keyId": key_id }));
-    let text = bridge.describe(&c, def, unimux_mcp::ConfirmText::new(def.confirm.unwrap(), key_id.clone())).await;
+    let text = bridge.describe(&c, def, unimux_mcp::ConfirmText::new(def.confirm.unwrap(), key_id.clone())).await.unwrap();
     assert_eq!(text.action_key, def.confirm.unwrap());
     assert_eq!(text.target, format!("deploy ({fingerprint})"));
     // An unknown key keeps what it was given.
     let c = call("ssh", "removeKey", json!({ "action": "removeKey", "keyId": "nope" }));
-    assert_eq!(bridge.describe(&c, def, unimux_mcp::ConfirmText::new(def.confirm.unwrap(), "nope")).await.target, "nope");
+    let text = bridge.describe(&c, def, unimux_mcp::ConfirmText::new(def.confirm.unwrap(), "nope")).await.unwrap();
+    assert_eq!(text.target, "nope");
+    // installKey: the server by its address and the user the login signs in with, not the label alone.
+    let host = "00000000-0000-4000-8000-0000000000a1";
+    ctx.state
+        .change(
+            |st| {
+                let mut st = st.clone();
+                st["sshHosts"] = json!([{ "id": host, "label": "web", "address": "10.0.0.5", "port": 2222, "username": "root",
+                    "createdAt": 1, "updatedAt": 1 }]);
+                Ok(st)
+            },
+            None,
+            false,
+        )
+        .unwrap();
+    let def = find("ssh", "installKey").unwrap();
+    let c = call("ssh", "installKey", json!({ "action": "installKey", "hostId": host, "keyId": key_id }));
+    let text = bridge.describe(&c, def, unimux_mcp::ConfirmText::new(def.confirm.unwrap(), "web")).await.unwrap();
+    assert_eq!(text.target, "web (root@10.0.0.5:2222)");
     let def = find("git", "publish").unwrap();
     let publish = |private: Option<bool>| {
         let mut args = json!({ "action": "publish", "projectId": "p", "name": "acme-internal" });
@@ -283,11 +302,14 @@ async fn the_dialog_names_keys_and_public_repositories() {
         }
         call("git", "publish", args)
     };
-    let shown = bridge.describe(&publish(Some(false)), def, unimux_mcp::ConfirmText::new(def.confirm.unwrap(), "Proj")).await;
-    assert_eq!((shown.action_key, shown.target.as_str()), (CONFIRM_PUBLISH_PUBLIC, "acme-internal"));
+    // The repository and the folder it is published from (the project's: the cell has no worktree).
+    let shown =
+        bridge.describe(&publish(Some(false)), def, unimux_mcp::ConfirmText::new(def.confirm.unwrap(), "Proj")).await.unwrap();
+    assert_eq!((shown.action_key, shown.target.as_str()), (CONFIRM_PUBLISH_PUBLIC, "acme-internal (/p)"));
     for private in [None, Some(true)] {
-        let shown = bridge.describe(&publish(private), def, unimux_mcp::ConfirmText::new(def.confirm.unwrap(), "Proj")).await;
-        assert_eq!((shown.action_key, shown.target.as_str()), (def.confirm.unwrap(), "acme-internal"));
+        let shown =
+            bridge.describe(&publish(private), def, unimux_mcp::ConfirmText::new(def.confirm.unwrap(), "Proj")).await.unwrap();
+        assert_eq!((shown.action_key, shown.target.as_str()), (def.confirm.unwrap(), "acme-internal (/p)"));
     }
     ctx.saver.stop();
 }

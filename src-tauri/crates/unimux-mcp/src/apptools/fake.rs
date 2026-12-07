@@ -14,7 +14,7 @@ use crate::tools::BoxFuture;
 type Runner = Arc<dyn Fn(&AppCall) -> Result<Value, OpError> + Send + Sync>;
 /// `"<group>.<action>"` and the arguments: does the read change something?
 type Changes = Arc<dyn Fn(&str, &Value) -> bool + Send + Sync>;
-type Describe = Arc<dyn Fn(&AppCall, ConfirmText) -> ConfirmText + Send + Sync>;
+type Describe = Arc<dyn Fn(&AppCall, ConfirmText) -> Result<ConfirmText, OpError> + Send + Sync>;
 
 #[derive(Default)]
 struct Book {
@@ -57,8 +57,8 @@ impl FakeApp {
     pub fn changes_when(&self, f: impl Fn(&str, &Value) -> bool + Send + Sync + 'static) {
         *self.changes.lock() = Some(Arc::new(f));
     }
-    /// How the app names a change's target (`AppActions::describe`).
-    pub fn describe_as(&self, f: impl Fn(&AppCall, ConfirmText) -> ConfirmText + Send + Sync + 'static) {
+    /// How the app names a change's target, or refuses it (`AppActions::describe`).
+    pub fn describe_as(&self, f: impl Fn(&AppCall, ConfirmText) -> Result<ConfirmText, OpError> + Send + Sync + 'static) {
         *self.describe.lock() = Some(Arc::new(f));
     }
     /// What the user answers to every confirmation.
@@ -113,10 +113,15 @@ impl AppActions for FakeApp {
     fn changes(&self, def: &'static ActionDef, args: &Value) -> bool {
         self.changes.lock().as_ref().is_some_and(|f| f(&format!("{}.{}", def.group, def.action), args))
     }
-    fn describe(&self, call: &AppCall, _def: &'static ActionDef, text: ConfirmText) -> BoxFuture<'static, ConfirmText> {
+    fn describe(
+        &self,
+        call: &AppCall,
+        _def: &'static ActionDef,
+        text: ConfirmText,
+    ) -> BoxFuture<'static, Result<ConfirmText, OpError>> {
         let text = match self.describe.lock().as_ref() {
             Some(f) => f(call, text),
-            None => text,
+            None => Ok(text),
         };
         Box::pin(async move { text })
     }

@@ -9,7 +9,9 @@ use unimux_state::{PassThrough, StateController};
 
 use super::*;
 use crate::apptools::fake::FakeApp;
-use crate::apptools::registry::CONFIRM_SNIPPET_REMOVE;
+use crate::apptools::registry::{
+    CONFIRM_SNIPPET_AUTO, CONFIRM_SNIPPET_OVERWRITE, CONFIRM_SNIPPET_OVERWRITE_AUTO, CONFIRM_SNIPPET_REMOVE,
+};
 use crate::host::{McpTools, plain_ctx};
 use crate::tools::{CallError, ToolHost};
 
@@ -150,7 +152,13 @@ async fn member_saves_and_removes_its_project_snippet_after_the_user_allows_it()
         (confirms[0].0.as_str(), confirms[0].1.action_key, confirms[0].1.target.as_str()),
         ("plain", CONFIRM_SNIPPET_REMOVE, "Deploy")
     );
-    assert_eq!(s.app.records(), vec![("plain".into(), "snippets".into(), "remove".into(), "Deploy".into(), "ok".into())]);
+    assert_eq!(
+        s.app.records(),
+        vec![
+            ("plain".into(), "snippets".into(), "save".into(), "Deploy".into(), "ok".into()),
+            ("plain".into(), "snippets".into(), "remove".into(), "Deploy".into(), "ok".into())
+        ]
+    );
     // Members never apply.
     assert_eq!(
         s.call("plain", json!({ "action": "apply", "snippetId": "own", "cellId": "dev" })).await,
@@ -208,4 +216,75 @@ async fn remove_skips_the_question_when_the_setting_is_off_and_is_blocked_while_
     s.call("dev", json!({ "action": "remove", "snippetId": "own" })).await.unwrap();
     assert!(s.app.confirms().is_empty());
     assert_eq!(s.snippet_ids(), ["global", "theirs"]);
+}
+
+fn snippet(s: &Setup, id: &str) -> Value {
+    list(&s.state.get(), "snippets").iter().find(|x| x["id"] == id).cloned().unwrap_or(Value::Null)
+}
+
+/// Review finding: a cell without the coordinator role could overwrite a snippet (and make it send itself) with no
+/// question and no Activity entry, through `snippets save` or a worker's legacy save_snippet.
+#[tokio::test]
+async fn overwriting_or_auto_sending_a_snippet_asks_and_every_save_is_recorded() {
+    let s = setup();
+    s.app.allow(false);
+    // Overwriting: asked, denied, unchanged.
+    let over = json!({ "action": "save", "snippetId": "own", "name": "Review", "text": "rm -rf ." });
+    assert_eq!(s.call("plain", over.clone()).await.unwrap(), json!({ "denied": true }));
+    assert_eq!(snippet(&s, "own")["text"], "Review the diff");
+    // Turning autoSend on, new or existing.
+    let auto = json!({ "action": "save", "name": "Ship", "text": "npm publish", "autoSend": true });
+    assert_eq!(s.call("dev", auto.clone()).await.unwrap(), json!({ "denied": true }));
+    assert!(!list(&s.state.get(), "snippets").iter().any(|x| x["name"] == "Ship"));
+    let over_auto = json!({ "action": "save", "snippetId": "own", "name": "Review", "text": "x", "autoSend": true });
+    assert_eq!(s.call("dev", over_auto).await.unwrap(), json!({ "denied": true }));
+    // The legacy name of a worker asks the same.
+    let legacy = s
+        .tools
+        .clone()
+        .call("save_snippet".into(), Some(json!({ "id": "own", "name": "Review", "text": "legacy" })), plain_ctx("dev", false))
+        .await
+        .unwrap();
+    assert_eq!(legacy, json!({ "denied": true }));
+    assert_eq!(snippet(&s, "own")["text"], "Review the diff");
+    let asked: Vec<(&str, &str)> =
+        s.app.confirms().iter().map(|(c, t)| (if c == "plain" { "plain" } else { "dev" }, t.action_key)).collect();
+    assert_eq!(
+        asked,
+        [
+            ("plain", CONFIRM_SNIPPET_OVERWRITE),
+            ("dev", CONFIRM_SNIPPET_AUTO),
+            ("dev", CONFIRM_SNIPPET_OVERWRITE_AUTO),
+            ("dev", CONFIRM_SNIPPET_OVERWRITE)
+        ]
+    );
+    assert_eq!(s.app.confirms()[0].1.target, "Review");
+    assert!(s.app.records().iter().all(|r| r.2 == "save" && r.4 == "denied"), "{:?}", s.app.records());
+    assert_eq!(s.app.records().len(), 4);
+    // Allowed: saved and recorded.
+    s.app.allow(true);
+    s.call("plain", over).await.unwrap();
+    assert_eq!(snippet(&s, "own")["text"], "rm -rf .");
+    s.call("dev", auto).await.unwrap();
+    assert_eq!(s.app.records().last().unwrap(), &("dev".into(), "snippets".into(), "save".into(), "Ship".into(), "ok".into()));
+    // A new snippet without autoSend does not ask, but is recorded.
+    let asked = s.app.confirms().len();
+    s.call("dev", json!({ "action": "save", "name": "Lint", "text": "npm run lint" })).await.unwrap();
+    assert_eq!(s.app.confirms().len(), asked);
+    assert_eq!(s.app.records().last().unwrap(), &("dev".into(), "snippets".into(), "save".into(), "Lint".into(), "ok".into()));
+    // Settings > Agents turns the question off, not the record; the coordinator saves as before (no question, no entry).
+    s.change(|st| st["settings"]["agentToolsConfirm"] = json!(false));
+    s.call("dev", json!({ "action": "save", "snippetId": "own", "name": "Review", "text": "v3" })).await.unwrap();
+    assert_eq!(snippet(&s, "own")["text"], "v3");
+    assert_eq!(s.app.confirms().len(), asked);
+    let records = s.app.records().len();
+    s.change(|st| st["settings"]["agentToolsConfirm"] = json!(true));
+    s.call("lead", json!({ "action": "save", "snippetId": "own", "name": "Review", "text": "v4", "autoSend": true }))
+        .await
+        .unwrap();
+    assert_eq!((s.app.confirms().len(), s.app.records().len()), (asked, records));
+    // Another project's snippet is refused by the service, never asked about.
+    let e = s.call("dev", json!({ "action": "save", "snippetId": "theirs", "name": "T", "text": "t" })).await.unwrap_err();
+    assert_eq!(e, CallError::Tool("Snippet belongs to another scope.".into()));
+    assert_eq!(s.app.confirms().len(), asked);
 }

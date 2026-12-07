@@ -8,14 +8,15 @@
 //!   or identity, not to an address, so a host moved to another address or port, or given an identity with a saved
 //!   password, would hand it to that server at the next connection (always asked, the address shown).
 //! - `grids restore` by a cell that is not a coordinator, of a grid with agent cells: they start again, so it is the team
-//!   create_grid asks about (Settings > Agents may turn the question off) and counts against "most agents at once".
+//!   create_grid asks about (Settings > Agents may turn the question off) and counts against "most agents at once". A grid
+//!   with a coordinator cell is refused: a non-coordinator never starts a coordinator (create_grid refuses it too).
 
 use std::sync::Arc;
 
 use serde_json::{Value, json};
 use unimux_mcp::apptools::Gate;
 use unimux_mcp::apptools::registry::{CONFIRM_SSH_SAVED_LOGIN, CONFIRM_SSH_STARTUP, CONFIRM_TEAM_CELLS};
-use unimux_mcp::service::archived_team;
+use unimux_mcp::service::{archived_team, restore_refusal};
 use unimux_mcp::{AppCall, ConfirmText, OpError};
 use unimux_state::normalize::remote::normalize_address;
 
@@ -48,12 +49,14 @@ pub async fn window(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpEr
     }
 }
 
-/// Which saved passwords the SSH vault has (`ssh:vault:info`: owner IDs only). None when it cannot be read: then every
-/// login counts as saved.
+/// Which saved passwords the SSH vault has (`ssh:vault:info`: owner IDs only). None when it cannot be read (an error, or an
+/// answer without the lists): then every login counts as saved, and the question is asked.
 async fn saved_logins(bridge: &AppBridge) -> Option<(Vec<String>, Vec<String>)> {
     let info = bridge.core("ssh:vault:info", vec![]).await.ok()?;
-    let ids = |k: &str| list(&info, k).iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>();
-    Some((ids("savedPasswords"), ids("savedIdentityPasswords")))
+    let ids = |k: &str| -> Option<Vec<String>> {
+        Some(info.get(k)?.as_array()?.iter().filter_map(Value::as_str).map(str::to_string).collect())
+    };
+    Some((ids("savedPasswords")?, ids("savedIdentityPasswords")?))
 }
 
 /// The questions of an `addHost` / `updateHost` call, in the order they are asked.
@@ -121,6 +124,9 @@ pub async fn host_questions(bridge: &AppBridge, call: &AppCall) -> Vec<ConfirmTe
 async fn restore(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     let id = s(&call.args, "archivedId");
     let automation = bridge.automation();
+    if let Some(refusal) = restore_refusal(&bridge.state(), &call.cell, id) {
+        return Err(OpError::message(refusal));
+    }
     let team = match &automation {
         Some(a) => a.restore_team(&call.cell, id)?,
         None => archived_team(&bridge.state(), &call.cell, id),
@@ -269,6 +275,21 @@ mod tests {
         assert!(!everything.contains("pw-of-web") && !everything.contains("pw-of-ops"));
     }
 
+    /// Review finding: a vault read failure must never count as "no saved password": the question is asked.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_unreadable_ssh_vault_counts_as_a_saved_password() {
+        let (_dir, ctx, _router, bridge, _sent) = crate::mcp_app::tests::bridge();
+        set(&ctx, |st| {
+            st["sshHosts"] = json!([{ "id": H2, "label": "spare", "address": "10.0.0.9", "port": 22, "username": "root",
+                "createdAt": 1, "updatedAt": 1 }]);
+        });
+        // No router: `ssh:vault:info` fails.
+        assert!(saved_logins(&bridge).await.is_none());
+        let q = host_questions(&bridge, &host_call("updateHost", json!({ "hostId": H2, "address": "127.0.0.1" }))).await;
+        assert_eq!(keys(&q), [CONFIRM_SSH_SAVED_LOGIN]);
+        assert_eq!(q[0].params, vec![("address", "127.0.0.1:22".to_string())]);
+    }
+
     /// Review finding: `grids restore` let a non-coordinator start an archived team with no question.
     #[tokio::test(flavor = "multi_thread")]
     async fn restoring_an_archived_team_asks() {
@@ -276,8 +297,10 @@ mod tests {
         set(&lab.ctx, |st| {
             st["projects"][0]["archive"] = json!([
                 { "id": "g-team", "name": "Old team", "closedAt": 1, "cells": [
-                    { "id": "o-lead", "profileId": "claude", "role": "coordinator" },
+                    { "id": "o-lead", "profileId": "claude", "role": "worker" },
                     { "id": "o-work", "profileId": "claude", "role": "worker", "startupPrompt": "build it" }] },
+                { "id": "g-boss", "name": "Old boss", "closedAt": 1, "cells": [
+                    { "id": "o-boss", "profileId": "claude", "role": "coordinator" }] },
                 { "id": "g-plain", "name": "Shells", "closedAt": 1, "cells": [{ "id": "o-sh", "profileId": "claude" }] }]);
         });
         lab.bridge.window_ready();
@@ -286,6 +309,10 @@ mod tests {
             let c = call("grids", "restore", json!({ "action": "restore", "archivedId": id }));
             tokio::spawn(async move { window(b, c).await })
         };
+        // Review finding: a grid with a coordinator is refused for a non-coordinator, before any question.
+        let e = restoring("g-boss").await.unwrap().unwrap_err().describe();
+        assert_eq!(e, unimux_mcp::service::NO_COORDINATOR_RESTORE);
+        assert!(crate::mcp_app::tests::last(&lab.sent, "mcp:confirm").is_none());
         let denied = restoring("g-team");
         let request = nth_confirm(&lab.sent, 0).await;
         assert_eq!(request["actionKey"], CONFIRM_TEAM_CELLS);
