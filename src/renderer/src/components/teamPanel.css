@@ -177,6 +177,7 @@ details.team-section[open] > summary h4::before { transform: rotate(90deg); }
 .team-event-action.task_completed { color: var(--waiting); }
 .team-event-action.task_blocked { color: var(--working); }
 .team-event-action.task_in_progress { color: var(--accent-text); }
+.team-event-action.app_denied, .team-event-action.app_failed { color: var(--working); }
 .team-event:hover { background: var(--bg-hover); }
 .team-event .team-who { color: var(--text-2); }
 .team-event-detail { min-width: 0; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

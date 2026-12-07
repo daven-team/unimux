@@ -1,0 +1,98 @@
+//! A stand-in for the app's [`AppActions`]: it records every run, confirmation, Activity entry and late outcome, answers
+//! confirmations with a set value and runs with a set function (the crate's tests and the app's tests of the registry).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use parking_lot::Mutex;
+use serde_json::{Value, json};
+
+use super::{ActionDef, AppActions, AppCall, ConfirmText};
+use crate::automation::OpError;
+use crate::tools::BoxFuture;
+
+type Runner = Arc<dyn Fn(&AppCall) -> Result<Value, OpError> + Send + Sync>;
+
+#[derive(Default)]
+struct Book {
+    runs: Vec<(String, String, Value)>,
+    confirms: Vec<(String, ConfirmText)>,
+    records: Vec<(String, String, String, String, String)>,
+    lates: Vec<(String, String, String, Result<Value, OpError>)>,
+}
+
+#[derive(Clone)]
+pub struct FakeApp {
+    book: Arc<Mutex<Book>>,
+    allow: Arc<Mutex<bool>>,
+    delay: Arc<Mutex<Duration>>,
+    runner: Arc<Mutex<Runner>>,
+}
+
+impl Default for FakeApp {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl FakeApp {
+    /// Allows every confirmation; every run answers `{"ran": "<group>.<action>"}` at once.
+    pub fn new() -> Self {
+        let runner: Runner = Arc::new(|c: &AppCall| Ok(json!({ "ran": format!("{}.{}", c.group, c.action) })));
+        Self {
+            book: Arc::default(),
+            allow: Arc::new(Mutex::new(true)),
+            delay: Arc::new(Mutex::new(Duration::ZERO)),
+            runner: Arc::new(Mutex::new(runner)),
+        }
+    }
+    /// What the user answers to every confirmation.
+    pub fn allow(&self, yes: bool) {
+        *self.allow.lock() = yes;
+    }
+    /// How long every run takes.
+    pub fn delay(&self, d: Duration) {
+        *self.delay.lock() = d;
+    }
+    pub fn answer(&self, f: impl Fn(&AppCall) -> Result<Value, OpError> + Send + Sync + 'static) {
+        *self.runner.lock() = Arc::new(f);
+    }
+    /// The runs so far: (group, action, args).
+    pub fn runs(&self) -> Vec<(String, String, Value)> {
+        self.book.lock().runs.clone()
+    }
+    pub fn confirms(&self) -> Vec<(String, ConfirmText)> {
+        self.book.lock().confirms.clone()
+    }
+    /// The Activity entries: (cell, group, action, target, outcome).
+    pub fn records(&self) -> Vec<(String, String, String, String, String)> {
+        self.book.lock().records.clone()
+    }
+    pub fn lates(&self) -> Vec<(String, String, String, Result<Value, OpError>)> {
+        self.book.lock().lates.clone()
+    }
+}
+
+impl AppActions for FakeApp {
+    fn run(&self, call: AppCall, _def: &'static ActionDef) -> BoxFuture<'static, Result<Value, OpError>> {
+        self.book.lock().runs.push((call.group.clone(), call.action.clone(), call.args.clone()));
+        let (runner, delay) = (self.runner.lock().clone(), *self.delay.lock());
+        Box::pin(async move {
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
+            }
+            runner(&call)
+        })
+    }
+    fn confirm(&self, cell: &str, text: ConfirmText) -> BoxFuture<'static, bool> {
+        self.book.lock().confirms.push((cell.to_string(), text));
+        let yes = *self.allow.lock();
+        Box::pin(async move { yes })
+    }
+    fn record(&self, cell: &str, group: &str, action: &str, target: &str, outcome: &str) {
+        self.book.lock().records.push((cell.into(), group.into(), action.into(), target.into(), outcome.into()));
+    }
+    fn late(&self, cell: &str, group: &str, action: &str, _target: &str, outcome: &Result<Value, OpError>) {
+        self.book.lock().lates.push((cell.into(), group.into(), action.into(), outcome.clone()));
+    }
+}

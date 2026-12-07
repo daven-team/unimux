@@ -6,14 +6,14 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 258,
-  "invokeMethods": 211,
+  "methods": 262,
+  "invokeMethods": 215,
   "sendMethods": 44,
   "syncMembers": 3,
-  "channels": 225,
-  "invokeChannels": 181,
+  "channels": 229,
+  "invokeChannels": 185,
   "sendChannels": 44,
-  "events": 46
+  "events": 49
  },
  "ports": [
   "mc:pty-port",
@@ -1017,6 +1017,27 @@
     "localFs.writeFile"
    ]
   },
+  "mcp:app-action:done": {
+   "kind": "invoke",
+   "domain": "mcp",
+   "methods": [
+    "mcpApp.done"
+   ]
+  },
+  "mcp:app-ready": {
+   "kind": "invoke",
+   "domain": "mcp",
+   "methods": [
+    "mcpApp.ready"
+   ]
+  },
+  "mcp:confirm:answer": {
+   "kind": "invoke",
+   "domain": "mcp",
+   "methods": [
+    "mcpApp.answerConfirm"
+   ]
+  },
   "mcp:info": {
    "kind": "invoke",
    "domain": "mcp",
@@ -1029,6 +1050,13 @@
    "domain": "mcp",
    "methods": [
     "retryMcp"
+   ]
+  },
+  "mcp:secret:answer": {
+   "kind": "invoke",
+   "domain": "mcp",
+   "methods": [
+    "mcpApp.answerSecret"
    ]
   },
   "monitor:kill": {
@@ -2155,6 +2183,39 @@
      "optional": false
     }
    ]
+  },
+  {
+   "name": "mcp:app-action",
+   "domain": "mcp",
+   "params": [
+    {
+     "name": "request",
+     "type": "McpAppRequest",
+     "optional": false
+    }
+   ]
+  },
+  {
+   "name": "mcp:confirm",
+   "domain": "mcp",
+   "params": [
+    {
+     "name": "request",
+     "type": "McpConfirmRequest",
+     "optional": false
+    }
+   ]
+  },
+  {
+   "name": "mcp:secret",
+   "domain": "mcp",
+   "params": [
+    {
+     "name": "request",
+     "type": "McpSecretRequest",
+     "optional": false
+    }
+   ]
   }
  ],
  "methods": [
@@ -2234,6 +2295,70 @@
    ],
    "returns": "Promise<unknown>",
    "call": "t.invoke('automation:execute', operation, input)"
+  },
+  {
+   "path": "mcpApp.ready",
+   "kind": "invoke",
+   "channel": "mcp:app-ready",
+   "domain": "mcp",
+   "params": [],
+   "returns": "Promise<void>",
+   "call": "t.invoke('mcp:app-ready')"
+  },
+  {
+   "path": "mcpApp.done",
+   "kind": "invoke",
+   "channel": "mcp:app-action:done",
+   "domain": "mcp",
+   "params": [
+    {
+     "name": "answer",
+     "type": "McpAppAnswer",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<boolean>",
+   "call": "t.invoke('mcp:app-action:done', answer)"
+  },
+  {
+   "path": "mcpApp.answerConfirm",
+   "kind": "invoke",
+   "channel": "mcp:confirm:answer",
+   "domain": "mcp",
+   "params": [
+    {
+     "name": "id",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "allow",
+     "type": "boolean",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<boolean>",
+   "call": "t.invoke('mcp:confirm:answer', id, allow)"
+  },
+  {
+   "path": "mcpApp.answerSecret",
+   "kind": "invoke",
+   "channel": "mcp:secret:answer",
+   "domain": "mcp",
+   "params": [
+    {
+     "name": "id",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "answer",
+     "type": "McpSecretAnswer | null",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<boolean>",
+   "call": "t.invoke('mcp:secret:answer', id, answer)"
   },
   {
    "path": "spawnCell",

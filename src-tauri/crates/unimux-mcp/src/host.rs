@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
+use crate::apptools::{self, AppActions, AppTools};
 use crate::automation::{Automation, OpError, find_cell};
 use crate::catalog::{self, Delegation, Role, Who};
 use crate::js::{self, Obj, truthy};
@@ -22,15 +23,25 @@ pub type Tr = Arc<dyn Fn(&str, &[(&str, String)]) -> String + Send + Sync>;
 pub struct McpTools<A: Automation> {
     automation: Arc<A>,
     tr: Option<Tr>,
+    /// 1.2.8: the app tools (projects, ssh, databases, git, notes, files, grids), when the app provides them.
+    app: Option<AppTools>,
 }
 
 impl<A: Automation> McpTools<A> {
     pub fn new(automation: Arc<A>) -> Arc<Self> {
-        Arc::new(Self { automation, tr: None })
+        Arc::new(Self { automation, tr: None, app: None })
     }
     /// With the app's translation of the elicitation texts (mcp.ts `tr`; English without it).
     pub fn with_tr(automation: Arc<A>, tr: Tr) -> Arc<Self> {
-        Arc::new(Self { automation, tr: Some(tr) })
+        Arc::new(Self { automation, tr: Some(tr), app: None })
+    }
+    /// With the app tools over the app's actions (English elicitation texts).
+    pub fn with_app(automation: Arc<A>, app: Arc<dyn AppActions>) -> Arc<Self> {
+        Arc::new(Self { automation, tr: None, app: Some(AppTools::new(app)) })
+    }
+    /// With the translation and the app tools (the app's own server).
+    pub fn with_tr_app(automation: Arc<A>, tr: Tr, app: Arc<dyn AppActions>) -> Arc<Self> {
+        Arc::new(Self { automation, tr: Some(tr), app: Some(AppTools::new(app)) })
     }
     pub fn automation(&self) -> &Arc<A> {
         &self.automation
@@ -46,14 +57,23 @@ impl<A: Automation> ToolHost for McpTools<A> {
         catalog::instructions(self.automation.role_of(cell), &who, &Delegation::of_state(&state))
     }
     fn tools(&self, cell: &str) -> Vec<Value> {
-        catalog::tools_for_role(self.automation.role_of(cell)).to_vec()
+        let mut out = catalog::tools_for_role(self.automation.role_of(cell)).to_vec();
+        let groups = self.app.as_ref().map_or(&[][..], |app| app.listed(&*self.automation, cell));
+        if !groups.is_empty() {
+            // help also explains the groups (the team list itself stays as 1.1.4 pinned it).
+            if let Some(help) = out.iter_mut().find(|t| t["name"] == "help") {
+                with_group_topics(help);
+            }
+            out.extend(groups.iter().cloned());
+        }
+        out
     }
     fn supports_task(&self, name: &str) -> bool {
         catalog::supports_task(name)
     }
     fn call(self: Arc<Self>, name: String, args: Option<Value>, ctx: CallCtx) -> BoxFuture<'static, Result<Value, CallError>> {
         Box::pin(async move {
-            let run = Run { a: &*self.automation, tr: self.tr.as_ref(), ctx: &ctx };
+            let run = Run { a: &*self.automation, tr: self.tr.as_ref(), ctx: &ctx, app: self.app.as_ref() };
             match run.call_tool(&name, args.unwrap_or_else(|| json!({}))).await {
                 Ok(Some(v)) => Ok(v),
                 Ok(None) => Err(CallError::Unknown),
@@ -215,11 +235,20 @@ fn expand_cells(cells: &[Value]) -> R<Vec<Value>> {
     Ok(out)
 }
 
-/// One call: the service, the translation and the server's call context.
+/// The listed `help` with the app groups among its topics.
+fn with_group_topics(help: &mut Value) {
+    let topics: Vec<&str> =
+        catalog::HELP_TOPICS.iter().copied().chain(apptools::GROUPS.iter().map(|g| g.name).filter(|n| *n != "grids")).collect();
+    help["description"] = json!(format!("Longer guidance on demand. topic: {} (default workflow).", topics.join(", ")));
+    help["inputSchema"]["properties"]["topic"]["enum"] = json!(topics);
+}
+
+/// One call: the service, the translation, the server's call context and the app tools.
 struct Run<'a, A: Automation> {
     a: &'a A,
     tr: Option<&'a Tr>,
     ctx: &'a CallCtx,
+    app: Option<&'a AppTools>,
 }
 
 impl<A: Automation> Run<'_, A> {
@@ -244,6 +273,27 @@ impl<A: Automation> Run<'_, A> {
 
     /// callTool: Ok(None) when the name is unknown.
     async fn call_tool(&self, name: &str, args: Value) -> R<Option<Value>> {
+        if let Some(app) = self.app {
+            if apptools::is_group(name) {
+                return app.call(self.a, name, args, self.ctx).await.map(Some);
+            }
+            // help {topic: "<group>"} (grids: the team text, then the app actions).
+            if name == "help"
+                && let Some(topic) = args.get("topic").and_then(Value::as_str)
+                && let Some(text) = apptools::schema::help(topic)
+                && !app.listed(self.a, self.actor()).is_empty()
+                && args.as_object().is_some_and(|m| m.len() == 1)
+            {
+                let text = match catalog::help(topic) {
+                    Some(team) => format!(
+                        "{team}
+{text}"
+                    ),
+                    None => text,
+                };
+                return Ok(Some(json!({ "topic": topic, "text": text })));
+            }
+        }
         let tool = catalog::find(name);
         let role = self.a.role_of(self.actor());
         if let Some(tool) = tool

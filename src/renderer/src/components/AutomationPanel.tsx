@@ -38,9 +38,10 @@ const runtimeLabels = { starting: 'Uruchamianie', working: 'pracuje', ready: 'Go
 const runtimeMarks: Record<AgentRuntimeStatus, StatusKind> = { starting: 'working', working: 'working', ready: 'done', needs_attention: 'ask', unknown: 'idle', exited: 'exited' };
 const groupLabels = { progress: 'W trakcie', open: 'Otwarte', done: 'Zakończone' } as const;
 const tabLabels = { tasks: 'Zadania', messages: 'Wiadomości', agents: 'Agenci', activity: 'Aktywność' } as const;
-/** What an activity entry did (automation.ts log actions); others show no label. */
+/** What an activity entry did (automation.ts log actions; 1.2.8 app_*: an agent's unimux tool, unimux-app mcp_app/activity.rs); others show no label. */
 const actionLabels: Record<string, Parameters<Tr>[0]> = {
   task_created: 'Nowe zadanie', task_in_progress: 'W trakcie', task_blocked: 'Zablokowane', task_completed: 'Ukończone', task_cancelled: 'Anulowane', message: 'Wiadomość',
+  app_ok: 'Akcja w unimux', app_denied: 'Odmowa', app_failed: 'Nieudana akcja',
 };
 
 const PauseIcon = () => <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="3" width="3" height="10" rx="1" fill="currentColor" /><rect x="9" y="3" width="3" height="10" rx="1" fill="currentColor" /></svg>;

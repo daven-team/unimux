@@ -1,0 +1,228 @@
+//! The app side of the app tools: the main window round trip and its timeouts, the dialogs, the core invoke and Activity.
+//! The group modules keep their own tests next to their code and reuse [`bridge`], [`call`], [`last`] and [`sent_event`].
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use parking_lot::Mutex;
+use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
+use unimux_ipc::{Call, Caller, Reply};
+use unimux_mcp::apptools::Gate;
+use unimux_mcp::{AppActions, AppCall};
+
+use super::window::NOT_READY;
+use super::{AppBridge, Emit, Focus};
+
+pub(crate) type Sent = Arc<Mutex<Vec<(String, Value)>>>;
+
+pub(crate) fn state() -> Value {
+    json!({ "version": 1,
+        "projects": [{ "id": "p", "name": "Proj", "path": "/p", "tabs": [{ "id": "g", "name": "Team", "cells": [
+            { "id": "plain", "name": "Builder", "color": "#22aa66", "profileId": "claude" }] }] }],
+        "profiles": [{ "id": "claude", "name": "Claude", "cli": "claude" }],
+        "settings": {} })
+}
+
+/// A bridge over a test context of [`state`] (`ctx.router` is not set: set it to use `core`), with the events it sends.
+pub(crate) fn bridge() -> (tempfile::TempDir, Arc<crate::context::AppContext>, unimux_ipc::Router, Arc<AppBridge>, Sent) {
+    let (dir, ctx, router) = crate::cells::test_ctx(state());
+    let sent: Sent = Arc::default();
+    let s = sent.clone();
+    let emit: Emit = Arc::new(move |event, payload| s.lock().push((event.to_string(), payload)));
+    let focus: Focus = Arc::new(|| {});
+    let bridge = AppBridge::new(&ctx, None, emit, focus);
+    (dir, ctx, router, bridge, sent)
+}
+
+/// A call of the cell `plain`.
+pub(crate) fn call(group: &str, action: &str, args: Value) -> AppCall {
+    AppCall {
+        cell: "plain".into(),
+        group: group.into(),
+        action: action.into(),
+        args,
+        cancel: CancellationToken::new(),
+        progress: None,
+    }
+}
+
+/// The last event of a name.
+pub(crate) fn last(sent: &Sent, event: &str) -> Option<Value> {
+    sent.lock().iter().rev().find(|(e, _)| e == event).map(|(_, p)| p.clone())
+}
+
+/// Waits (on the paused clock too) until an event of the name was sent.
+pub(crate) async fn sent_event(sent: &Sent, event: &str) -> Value {
+    for _ in 0..200 {
+        if let Some(p) = last(sent, event) {
+            return p;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    panic!("no {event}");
+}
+
+#[tokio::test]
+async fn window_action_round_trip() {
+    let (_dir, _ctx, _router, bridge, sent) = bridge();
+    bridge.window_ready();
+    let running = tokio::spawn({
+        let b = bridge.clone();
+        async move { b.window(&call("notes", "list", json!({ "action": "list" }))).await }
+    });
+    let request = sent_event(&sent, "mcp:app-action").await;
+    assert_eq!(request["cell"], "plain");
+    assert_eq!(request["projectId"], "p");
+    assert_eq!((request["group"].as_str(), request["action"].as_str()), (Some("notes"), Some("list")));
+    let id = request["id"].clone();
+    assert!(bridge.window.answer(&json!({ "id": id, "ok": true, "result": { "x": 1 } })));
+    assert_eq!(running.await.unwrap(), Ok(json!({ "x": 1 })));
+    // A second answer to the same ID finds nothing waiting.
+    assert!(!bridge.window.answer(&json!({ "id": id, "ok": true })));
+    // A handler's error comes back as its text.
+    let running = tokio::spawn({
+        let b = bridge.clone();
+        async move { b.window(&call("notes", "get", json!({ "action": "get", "noteId": "x" }))).await }
+    });
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let id = last(&sent, "mcp:app-action").unwrap()["id"].clone();
+    bridge.window.answer(&json!({ "id": id, "ok": false, "error": "Note not found." }));
+    assert_eq!(running.await.unwrap(), Err(unimux_mcp::OpError::message("Note not found.")));
+}
+
+#[tokio::test(start_paused = true)]
+async fn window_action_times_out_when_no_answer() {
+    let (_dir, _ctx, _router, bridge, sent) = bridge();
+    // The window never said it listens: the action waits 15 s for it, then fails readably.
+    let started = tokio::time::Instant::now();
+    let r = bridge.window(&call("projects", "list", json!({ "action": "list" }))).await;
+    assert_eq!(r, Err(unimux_mcp::OpError::message(NOT_READY)));
+    assert!(started.elapsed() >= Duration::from_secs(15));
+    assert!(last(&sent, "mcp:app-action").is_none());
+    // Listening, but the answer never comes.
+    bridge.window_ready();
+    let r = bridge.window(&call("projects", "list", json!({ "action": "list" }))).await;
+    assert_eq!(r, Err(unimux_mcp::OpError::message(NOT_READY)));
+    // A reload while an action runs fails it at once instead of after the timeout.
+    let running = tokio::spawn({
+        let b = bridge.clone();
+        async move { b.window(&call("projects", "list", json!({ "action": "list" }))).await }
+    });
+    tokio::task::yield_now().await;
+    let before = tokio::time::Instant::now();
+    bridge.window.set_ready(false);
+    assert_eq!(running.await.unwrap(), Err(unimux_mcp::OpError::message(NOT_READY)));
+    assert!(before.elapsed() < Duration::from_secs(1));
+}
+
+#[tokio::test(start_paused = true)]
+async fn confirm_times_out_as_deny() {
+    let (_dir, _ctx, _router, bridge, sent) = bridge();
+    let text = unimux_mcp::ConfirmText::new("usunąć notatkę {target}", "Plan");
+    let started = tokio::time::Instant::now();
+    assert!(!bridge.confirm("plain", text).await);
+    assert!(started.elapsed() >= Duration::from_secs(120));
+    let shown = sent.lock().iter().filter(|(e, _)| e == "mcp:confirm").map(|(_, p)| p.clone()).collect::<Vec<_>>();
+    assert_eq!(shown.len(), 2);
+    assert_eq!(shown[0]["cellName"], "Builder");
+    assert_eq!(shown[0]["cellColor"], "#22aa66");
+    assert_eq!(shown[0]["actionKey"], "usunąć notatkę {target}");
+    assert_eq!(shown[0]["target"], "Plan");
+    // The dialog is taken back when the time is up.
+    assert_eq!(shown[1], json!({ "id": shown[0]["id"], "done": true }));
+}
+
+#[tokio::test]
+async fn confirm_answer_true_allows() {
+    let (_dir, _ctx, _router, bridge, sent) = bridge();
+    let asking = tokio::spawn({
+        let b = bridge.clone();
+        async move { b.confirm("plain", unimux_mcp::ConfirmText::new("usunąć host SSH {target}", "web")).await }
+    });
+    let id = sent_event(&sent, "mcp:confirm").await["id"].as_str().unwrap().to_string();
+    // A reloaded window gets the open dialog again.
+    bridge.window_ready();
+    assert_eq!(sent.lock().iter().filter(|(e, _)| e == "mcp:confirm").count(), 2);
+    assert!(bridge.dialogs.answer_confirm(&id, true));
+    assert!(asking.await.unwrap());
+    assert!(!bridge.dialogs.answer_confirm(&id, true));
+}
+
+#[tokio::test]
+async fn ask_follows_the_gate_and_the_settings() {
+    let (_dir, ctx, _router, bridge, sent) = bridge();
+    let c = call("databases", "query", json!({}));
+    assert_eq!(bridge.ask(&c, Gate::Read, "x {target}", "db").await, Ok(true));
+    ctx.state
+        .change(
+            |s| {
+                let mut s = s.clone();
+                s["settings"]["agentToolsConfirm"] = json!(false);
+                Ok(s)
+            },
+            None,
+            false,
+        )
+        .unwrap();
+    // Questions off: Confirm goes on without a dialog, AlwaysConfirm still asks.
+    assert_eq!(bridge.ask(&c, Gate::Confirm, "x {target}", "db").await, Ok(true));
+    assert!(last(&sent, "mcp:confirm").is_none());
+    let asking = tokio::spawn({
+        let (b, c) = (bridge.clone(), c.clone());
+        async move { b.ask(&c, Gate::AlwaysConfirm, "wykonać w bazie {target} zapytanie, które zmienia dane", "db").await }
+    });
+    let id = sent_event(&sent, "mcp:confirm").await["id"].as_str().unwrap().to_string();
+    bridge.dialogs.answer_confirm(&id, false);
+    assert_eq!(asking.await.unwrap(), Ok(false));
+}
+
+#[tokio::test]
+async fn secret_answer_never_logged() {
+    let (dir, ctx, _router, bridge, sent) = bridge();
+    let prompt =
+        json!({ "id": "q1", "kind": "password", "user": "root", "endpoint": "10.0.0.5:22", "canSave": true, "retry": false });
+    let asking = tokio::spawn({
+        let (b, p) = (bridge.clone(), prompt.clone());
+        async move { b.secret("plain", "web", p).await }
+    });
+    let request = sent_event(&sent, "mcp:secret").await;
+    assert_eq!(request["prompt"], prompt);
+    assert_eq!(request["target"], "web");
+    let answer = json!({ "promptId": "q1", "values": ["hunter2-secret"], "remember": false });
+    assert!(bridge.dialogs.answer_secret(request["id"].as_str().unwrap(), Some(answer.clone())));
+    // The answer goes to the caller (the SSH coordinator) as the reply of the prompt.
+    assert_eq!(asking.await.unwrap(), Some(answer));
+    bridge.record("plain", "ssh", "installKey", "web", "ok");
+    bridge.record("plain", "ssh", "test", "web", "Authentication failed");
+    let events = ctx.state.get()["automation"]["events"].clone();
+    assert_eq!(events.as_array().unwrap().len(), 2, "{events}");
+    assert_eq!(events[0]["action"], "app_ok");
+    assert_eq!(events[0]["detail"], "ssh installKey: web");
+    assert_eq!(events[0]["cellId"], "plain");
+    assert_eq!(events[1]["action"], "app_failed");
+    assert_eq!(events[1]["detail"], "ssh test: web (Authentication failed)");
+    let everything = format!("{} {:?}", ctx.state.get(), sent.lock());
+    assert!(!everything.contains("hunter2-secret"));
+    ctx.saver.stop();
+    let logs: String = std::fs::read_dir(dir.path())
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().is_file())
+        .map(|e| std::fs::read_to_string(e.path()).unwrap_or_default())
+        .collect();
+    assert!(!logs.contains("hunter2-secret"));
+}
+
+#[tokio::test]
+async fn core_invoke_uses_registered_command() {
+    let (_dir, ctx, router, bridge, _sent) = bridge();
+    let direct =
+        router.invoke(Call::new("ssh:knownHosts:list", Caller::new("main", "http://tauri.localhost/"), vec![])).await.unwrap();
+    let _ = ctx.router.set(Arc::new(router));
+    let Reply::Json(direct) = direct else { panic!("binary") };
+    assert_eq!(bridge.core("ssh:knownHosts:list", vec![]).await, Ok(direct));
+    // An unknown command is a readable error.
+    let e = bridge.core("nope:nope", vec![]).await.unwrap_err();
+    assert_eq!(e.describe(), "unknown command nope:nope");
+}

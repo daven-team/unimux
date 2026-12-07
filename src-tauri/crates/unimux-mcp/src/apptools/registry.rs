@@ -1,0 +1,365 @@
+//! The app tool registry (1.2.8): one [`ActionDef`] per action of the spec's tool table
+//! (docs/superpowers/specs/2026-12-07-unimux-mcp-app-tools-design.md), grouped into one MCP tool per [`GroupDef`]. Adding an
+//! action is one entry here plus its handler in the app (`unimux-app/src/mcp_app/<group>.rs` for [`Runs::Core`],
+//! `src/renderer/src/mcpApp/<group>.ts` for [`Runs::Window`]) and its tests; nothing else in the server changes.
+//!
+//! `snippets` is not here: it stays the existing tool of the catalog (its `apply` is coordinator-only).
+
+use super::{ActionDef, Field, FieldKind, Gate, Runs};
+
+use FieldKind::{Bool, Choice, Color, Id, Int, Name, Path, Ref, Short, Strings, Text};
+
+/// One group tool: its name, what the agent reads in tools/list and one example for `help`.
+pub struct GroupDef {
+    pub name: &'static str,
+    pub intro: &'static str,
+    pub example: &'static str,
+}
+
+pub static GROUPS: &[GroupDef] = &[
+    GroupDef {
+        name: "projects",
+        intro: "unimux projects and the folders of the Projects panel (remove takes a project out of unimux, never off the disk).",
+        example: "{\"action\":\"create\",\"name\":\"Shop\",\"path\":\"C:/code/shop\",\"createFolder\":true}",
+    },
+    GroupDef {
+        name: "grids",
+        intro: "Grids of every project: list them with their cells, show one, restore one from History (create_grid, update_grid and close_grid make and change grids).",
+        example: "{\"action\":\"list\"}",
+    },
+    GroupDef {
+        name: "ssh",
+        intro: "SSH hosts, identities, keys and known hosts; test a host, install a public key on it, open it in a grid. Passwords and passphrases are asked by unimux, never passed here.",
+        example: "{\"action\":\"generateKey\",\"name\":\"deploy\"} then {\"action\":\"addHost\",\"label\":\"web\",\"address\":\"10.0.0.5\",\"username\":\"root\"} then {\"action\":\"installKey\",\"hostId\":\"...\",\"keyId\":\"...\"} then {\"action\":\"test\",\"hostId\":\"...\"} then {\"action\":\"open\",\"hostId\":\"...\"}",
+    },
+    GroupDef {
+        name: "databases",
+        intro: "Database connections (PostgreSQL, MySQL/MariaDB, Redis, SQLite): add, test, open a tab, query (statements that change data ask the user).",
+        example: "{\"action\":\"add\",\"kind\":\"sqlite\",\"name\":\"local\",\"path\":\"C:/data/app.db\"}",
+    },
+    GroupDef {
+        name: "git",
+        intro: "Git in your own folder (your worktree or cell folder) unless projectId or path names another: status, history, commits, branches, remotes, worktrees, GitHub publish.",
+        example: "{\"action\":\"commit\",\"message\":\"Fix the login form\",\"all\":true}",
+    },
+    GroupDef {
+        name: "notes",
+        intro: "Notes of the Notes panel (projectId \"current\" = your project; without projectId a note is global).",
+        example: "{\"action\":\"create\",\"name\":\"Deploy steps\",\"text\":\"1. build\",\"projectId\":\"current\"}",
+    },
+    GroupDef {
+        name: "files",
+        intro: "Open a project or local file in the unimux editor (as a tab, or beside the grid).",
+        example: "{\"action\":\"open\",\"path\":\"src/main.ts\",\"beside\":true}",
+    },
+];
+
+/// The confirmation texts of the actions whose need to ask depends on their arguments or on what they find (Polish keys of
+/// src/shared/mcpAppMessages.ts, `{target}` filled in). The handlers pass them to `AppBridge::ask`.
+pub const CONFIRM_QUERY_WRITE: &str = "wykonać w bazie {target} zapytanie, które zmienia dane";
+pub const CONFIRM_CHECKOUT_DIRTY: &str = "przełączyć gałąź na {target} mimo niezapisanych zmian";
+pub const CONFIRM_CLONE_NONEMPTY: &str = "sklonować repozytorium do niepustego folderu {target}";
+pub const CONFIRM_INIT_NONEMPTY: &str = "utworzyć repozytorium git w niepustym folderze {target}";
+pub const CONFIRM_GIT_TRUST: &str = "zaufać folderowi {target} i uruchamiać w nim git";
+pub const CONFIRM_TEAM_CELLS: &str = "uruchomić agentów w gridzie {target}";
+pub const CONFIRM_CLOSE_RUNNING: &str = "zamknąć grid {target} z działającymi agentami";
+pub const CONFIRM_SNIPPET_REMOVE: &str = "usunąć snippet {target}";
+
+/// Every confirmation key (the static ones of [`APP_ACTIONS`] and the dynamic ones above): each needs a row in
+/// src/shared/mcpAppMessages.ts.
+pub fn confirm_keys() -> Vec<&'static str> {
+    let mut keys: Vec<&'static str> = APP_ACTIONS.iter().filter_map(|d| d.confirm).collect();
+    keys.extend([
+        CONFIRM_QUERY_WRITE,
+        CONFIRM_CHECKOUT_DIRTY,
+        CONFIRM_CLONE_NONEMPTY,
+        CONFIRM_INIT_NONEMPTY,
+        CONFIRM_GIT_TRUST,
+        CONFIRM_TEAM_CELLS,
+        CONFIRM_CLOSE_RUNNING,
+        CONFIRM_SNIPPET_REMOVE,
+    ]);
+    keys
+}
+
+const fn req(name: &'static str, kind: FieldKind) -> Field {
+    (name, kind, true)
+}
+const fn opt(name: &'static str, kind: FieldKind) -> Field {
+    (name, kind, false)
+}
+
+const fn read(group: &'static str, action: &'static str, runs: Runs, fields: &'static [Field]) -> ActionDef {
+    ActionDef { group, action, runs, gate: Gate::Read, idempotent: false, fields, confirm: None }
+}
+const fn write(group: &'static str, action: &'static str, runs: Runs, fields: &'static [Field]) -> ActionDef {
+    ActionDef { group, action, runs, gate: Gate::Write, idempotent: false, fields, confirm: None }
+}
+/// A creating (or otherwise not repeatable) write: a retry within 5 minutes gets the first outcome.
+const fn once(group: &'static str, action: &'static str, runs: Runs, fields: &'static [Field]) -> ActionDef {
+    ActionDef { group, action, runs, gate: Gate::Write, idempotent: true, fields, confirm: None }
+}
+const fn ask(
+    group: &'static str,
+    action: &'static str,
+    runs: Runs,
+    fields: &'static [Field],
+    confirm: &'static str,
+    idempotent: bool,
+) -> ActionDef {
+    ActionDef { group, action, runs, gate: Gate::Confirm, idempotent, fields, confirm: Some(confirm) }
+}
+
+const W: Runs = Runs::Window;
+const C: Runs = Runs::Core;
+
+const DB_KINDS: &[&str] = &["postgres", "mysql", "redis", "sqlite"];
+const DB_TLS: &[&str] = &["disable", "prefer", "require", "verify-full"];
+const KEY_TYPES: &[&str] = &["ed25519", "rsa"];
+
+/// The folder of a git action: the caller's own unless one of these names another.
+const GIT_AT: [Field; 2] = [opt("projectId", Id), opt("path", Path)];
+
+const HOST_FIELDS: &[Field] = &[
+    req("hostId", Id),
+    opt("label", Name),
+    opt("address", Short),
+    opt("port", Int),
+    opt("username", Short),
+    opt("keyId", Ref),
+    opt("identityId", Ref),
+    opt("group", Short),
+    opt("tags", Strings),
+    opt("startupCommand", Short),
+    opt("color", Color),
+    opt("reconnectOnStart", Bool),
+];
+
+const DB_FIELDS: &[Field] = &[
+    req("connectionId", Id),
+    opt("name", Name),
+    opt("host", Short),
+    opt("port", Int),
+    opt("user", Short),
+    opt("database", Short),
+    opt("path", Path),
+    opt("tls", Choice(DB_TLS)),
+    opt("sshHostId", Ref),
+    opt("group", Short),
+    opt("color", Color),
+    opt("readOnly", Bool),
+    opt("dbIndex", Int),
+];
+
+/// Every app action. Gates follow the spec's Safety section: removals, push, publish and removing a worktree ask
+/// ([`Gate::Confirm`], skipped when Settings > Agents turns the questions off); installing a key on a server always asks
+/// ([`Gate::AlwaysConfirm`]); what depends on the arguments or on what the action finds (a query that writes, checkout with
+/// local changes, clone / init into a non-empty folder, git trust) asks from its handler.
+pub static APP_ACTIONS: &[ActionDef] = &[
+    // ── projects (the main window: src/shared/state.ts, projectFolders.ts, actions.ts) ──
+    read("projects", "list", W, &[]),
+    read("projects", "get", W, &[req("projectId", Id)]),
+    once(
+        "projects",
+        "create",
+        W,
+        &[req("name", Name), req("path", Path), opt("color", Color), opt("icon", Short), opt("createFolder", Bool)],
+    ),
+    write(
+        "projects",
+        "update",
+        W,
+        &[req("projectId", Id), opt("name", Name), opt("color", Color), opt("icon", Short), opt("path", Path)],
+    ),
+    ask("projects", "remove", W, &[req("projectId", Id)], "usunąć projekt {target} z unimux (pliki zostają na dysku)", false),
+    once("projects", "open", W, &[req("projectId", Id)]),
+    once("projects", "folderCreate", W, &[req("name", Name)]),
+    write("projects", "folderRename", W, &[req("folderId", Id), req("name", Name)]),
+    ask("projects", "folderRemove", W, &[req("folderId", Id)], "usunąć folder projektów {target} (projekty zostają)", false),
+    write("projects", "move", W, &[req("projectId", Id), opt("folderId", Ref), opt("index", Int)]),
+    // ── grids (the main window) ──
+    read("grids", "list", W, &[opt("projectId", Id)]),
+    once("grids", "open", W, &[req("gridId", Id)]),
+    once("grids", "restore", W, &[req("archivedId", Id)]),
+    // ── ssh: hosts, identities and open in the main window (shared/ssh.ts, sshIdentity.ts), the rest in the core ──
+    read("ssh", "hosts", W, &[]),
+    read("ssh", "getHost", W, &[req("hostId", Id)]),
+    once(
+        "ssh",
+        "addHost",
+        W,
+        &[
+            req("label", Name),
+            req("address", Short),
+            opt("port", Int),
+            opt("username", Short),
+            opt("keyId", Ref),
+            opt("identityId", Ref),
+            opt("group", Short),
+            opt("tags", Strings),
+            opt("startupCommand", Short),
+            opt("color", Color),
+            opt("reconnectOnStart", Bool),
+        ],
+    ),
+    write("ssh", "updateHost", W, HOST_FIELDS),
+    ask("ssh", "removeHost", W, &[req("hostId", Id)], "usunąć host SSH {target}", false),
+    read("ssh", "keys", C, &[]),
+    once("ssh", "generateKey", C, &[req("name", Name), opt("type", Choice(KEY_TYPES)), opt("comment", Short)]),
+    write("ssh", "updateKey", C, &[req("keyId", Id), opt("name", Name)]),
+    ask("ssh", "removeKey", C, &[req("keyId", Id)], "usunąć klucz SSH {target}", false),
+    read("ssh", "identities", W, &[]),
+    once("ssh", "addIdentity", W, &[req("name", Name), req("username", Short), opt("keyId", Ref)]),
+    write("ssh", "updateIdentity", W, &[req("identityId", Id), opt("name", Name), opt("username", Short), opt("keyId", Ref)]),
+    ask("ssh", "removeIdentity", W, &[req("identityId", Id)], "usunąć tożsamość SSH {target}", false),
+    write("ssh", "test", C, &[req("hostId", Id)]),
+    ActionDef {
+        group: "ssh",
+        action: "installKey",
+        runs: C,
+        gate: Gate::AlwaysConfirm,
+        idempotent: true,
+        fields: &[req("hostId", Id), req("keyId", Id)],
+        confirm: Some("dopisać klucz publiczny do ~/.ssh/authorized_keys na serwerze {target}"),
+    },
+    once("ssh", "open", W, &[req("hostId", Id), opt("gridId", Id), opt("cwd", Path)]),
+    read("ssh", "knownHosts", C, &[]),
+    ask("ssh", "forgetKnownHost", C, &[req("knownHostId", Id)], "zapomnieć klucz hosta {target}", false),
+    // ── databases: connections in the core (db:connections:*, db:sqlite:create), a tab in the main window ──
+    read("databases", "list", C, &[]),
+    read("databases", "get", C, &[req("connectionId", Id)]),
+    once(
+        "databases",
+        "add",
+        C,
+        &[
+            req("kind", Choice(DB_KINDS)),
+            req("name", Name),
+            opt("host", Short),
+            opt("port", Int),
+            opt("user", Short),
+            opt("database", Short),
+            opt("path", Path),
+            opt("tls", Choice(DB_TLS)),
+            opt("sshHostId", Ref),
+            opt("group", Short),
+            opt("color", Color),
+            opt("readOnly", Bool),
+            opt("dbIndex", Int),
+        ],
+    ),
+    write("databases", "update", C, DB_FIELDS),
+    ask("databases", "remove", C, &[req("connectionId", Id)], "usunąć połączenie z bazą {target}", false),
+    once("databases", "duplicate", C, &[req("connectionId", Id)]),
+    write("databases", "test", C, &[req("connectionId", Id)]),
+    once("databases", "open", W, &[req("connectionId", Id)]),
+    once("databases", "createSqlite", C, &[req("path", Path)]),
+    // A read here; a statement that is not read-only asks from its handler (CONFIRM_QUERY_WRITE, always).
+    read("databases", "query", C, &[req("connectionId", Id), opt("sql", Text), opt("command", Text), opt("limit", Int)]),
+    // ── git (the core: git:*, github:*) ──
+    read("git", "status", C, &GIT_AT),
+    read("git", "log", C, &[GIT_AT[0], GIT_AT[1], opt("limit", Int)]),
+    read("git", "diff", C, &[GIT_AT[0], GIT_AT[1], opt("file", Path), opt("staged", Bool)]),
+    read("git", "branches", C, &GIT_AT),
+    once("git", "init", C, &[req("dir", Path)]),
+    once("git", "clone", C, &[req("url", Short), req("dir", Path), opt("addProject", Bool)]),
+    write("git", "stage", C, &[GIT_AT[0], GIT_AT[1], opt("files", Strings), opt("all", Bool)]),
+    write("git", "unstage", C, &[GIT_AT[0], GIT_AT[1], opt("files", Strings), opt("all", Bool)]),
+    once("git", "commit", C, &[GIT_AT[0], GIT_AT[1], req("message", Text), opt("all", Bool)]),
+    write("git", "fetch", C, &[GIT_AT[0], GIT_AT[1], opt("remote", Short)]),
+    write("git", "pull", C, &[GIT_AT[0], GIT_AT[1], opt("remote", Short)]),
+    ask(
+        "git",
+        "push",
+        C,
+        &[GIT_AT[0], GIT_AT[1], opt("remote", Short), opt("branch", Short), opt("setUpstream", Bool)],
+        "wysłać (push) zmiany z {target}",
+        true,
+    ),
+    write("git", "checkout", C, &[GIT_AT[0], GIT_AT[1], req("branch", Short), opt("create", Bool)]),
+    read("git", "worktrees", C, &GIT_AT),
+    once("git", "createWorktree", C, &[GIT_AT[0], GIT_AT[1], req("name", Name), opt("branch", Short)]),
+    ask(
+        "git",
+        "removeWorktree",
+        C,
+        &[GIT_AT[0], GIT_AT[1], req("worktreePath", Path), opt("force", Bool)],
+        "usunąć worktree {target}",
+        false,
+    ),
+    read("git", "githubStatus", C, &[]),
+    ask(
+        "git",
+        "publish",
+        C,
+        &[GIT_AT[0], GIT_AT[1], req("name", Name), opt("private", Bool), opt("description", Short)],
+        "opublikować repozytorium {target} na GitHubie",
+        true,
+    ),
+    // ── notes (the main window: shared/notes.ts) ──
+    read("notes", "list", W, &[opt("projectId", Short)]),
+    read("notes", "get", W, &[req("noteId", Id)]),
+    once(
+        "notes",
+        "create",
+        W,
+        &[req("name", Name), req("text", Text), opt("projectId", Short), opt("color", Color), opt("language", Short)],
+    ),
+    write(
+        "notes",
+        "update",
+        W,
+        &[
+            req("noteId", Id),
+            opt("name", Name),
+            opt("text", Text),
+            opt("projectId", Short),
+            opt("color", Color),
+            opt("language", Short),
+        ],
+    ),
+    once("notes", "append", W, &[req("noteId", Id), req("text", Text)]),
+    ask("notes", "remove", W, &[req("noteId", Id)], "usunąć notatkę {target}", false),
+    write("notes", "open", W, &[req("noteId", Id)]),
+    // ── files (the main window: the 1.2.8 file-drop paths) ──
+    write("files", "open", W, &[req("path", Path), opt("beside", Bool)]),
+];
+
+/// What the agent reads about a field in the group schema.
+pub fn field_doc(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "projectId" => "project ID (default: your own project)",
+        "path" => "absolute path, or relative to the project root",
+        "createFolder" => "create the folder when it is missing",
+        "color" => "#rrggbb (\"\" clears it)",
+        "folderId" => "folder ID of the Projects panel (\"\" = top level)",
+        "index" => "position, 0-based",
+        "gridId" => "grid ID from grids list",
+        "archivedId" => "archived grid ID from History",
+        "hostId" => "SSH host ID from ssh hosts",
+        "keyId" => "SSH key ID from ssh keys (\"\" clears it)",
+        "identityId" => "SSH identity ID from ssh identities (\"\" clears it)",
+        "address" => "host name or IP address",
+        "port" => "1-65535",
+        "type" => "key type (default ed25519)",
+        "cwd" => "folder on the server to start in",
+        "knownHostId" => "ID from ssh knownHosts",
+        "connectionId" => "connection ID from databases list",
+        "sshHostId" => "SSH host ID of a tunnel (\"\" = none)",
+        "sql" => "SQL statement (PostgreSQL, MySQL, SQLite)",
+        "command" => "Redis command",
+        "limit" => "most rows or entries to return",
+        "dir" => "absolute target folder",
+        "url" => "repository URL",
+        "addProject" => "add the folder as a unimux project",
+        "files" => "paths relative to the repository root",
+        "all" => "every changed file",
+        "worktreePath" => "path of the worktree from git worktrees",
+        "private" => "private repository",
+        "noteId" => "note ID from notes list",
+        "text" => "note text (Markdown)",
+        "language" => "code language of the text (default Markdown)",
+        "beside" => "open beside the grid instead of as a tab",
+        _ => return None,
+    })
+}

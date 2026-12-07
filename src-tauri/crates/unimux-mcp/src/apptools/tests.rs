@@ -1,0 +1,299 @@
+//! The app tool registry and its dispatch over a stand-in app ([`FakeApp`]) and automation ([`FakeAutomation`]).
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use super::fake::FakeApp;
+use super::registry::{APP_ACTIONS, GROUPS, confirm_keys};
+use super::{Gate, SECRETS, TOOLS_OFF, schema};
+use crate::catalog::{self, Role};
+use crate::fake::FakeAutomation;
+use crate::host::{McpTools, plain_ctx};
+use crate::tools::{CallError, ToolHost};
+
+const GROUP_NAMES: [&str; 7] = ["projects", "grids", "ssh", "databases", "git", "notes", "files"];
+
+fn state() -> Value {
+    json!({ "version": 1,
+        "projects": [{ "id": "p", "name": "Proj", "path": "/p", "tabs": [{ "id": "g", "name": "Team", "cells": [
+            { "id": "lead", "name": "Lead", "profileId": "claude", "role": "coordinator" },
+            { "id": "dev", "name": "Dev", "profileId": "claude", "role": "worker" },
+            { "id": "plain", "name": "Plain", "profileId": "claude" },
+            { "id": "sh", "profileId": "shell" }] }] }],
+        "profiles": [{ "id": "claude", "name": "Claude", "cli": "claude" }, { "id": "shell", "name": "Shell", "cli": "shell" }],
+        "notes": [{ "id": "n1", "name": "Deploy steps", "text": "", "updatedAt": 0 }],
+        "sshHosts": [{ "id": "h1", "label": "web", "address": "10.0.0.5", "port": 22, "username": "root" }],
+        "automation": { "paused": false, "tasks": [], "messages": [], "events": [] },
+        "settings": {} })
+}
+
+fn setup() -> (FakeAutomation, FakeApp, Arc<McpTools<FakeAutomation>>) {
+    let automation = FakeAutomation::with_state(state());
+    let app = FakeApp::new();
+    let tools = McpTools::with_app(Arc::new(automation.clone()), Arc::new(app.clone()));
+    (automation, app, tools)
+}
+
+fn names(tools: &[Value]) -> Vec<String> {
+    tools.iter().map(|t| t["name"].as_str().unwrap().to_string()).collect()
+}
+
+async fn call(tools: &Arc<McpTools<FakeAutomation>>, cell: &str, name: &str, args: Value) -> Result<Value, CallError> {
+    tools.clone().call(name.into(), Some(args), plain_ctx(cell, false)).await
+}
+
+#[test]
+fn every_action_is_unique_and_documented_by_its_group() {
+    let mut seen = HashMap::new();
+    for d in APP_ACTIONS {
+        assert!(GROUP_NAMES.contains(&d.group), "{}", d.group);
+        assert!(seen.insert((d.group, d.action), ()).is_none(), "{}.{} twice", d.group, d.action);
+        assert_eq!(d.confirm.is_some(), matches!(d.gate, Gate::Confirm | Gate::AlwaysConfirm), "{}.{}", d.group, d.action);
+        // Never a secret among the fields an agent may pass.
+        for (name, _, _) in d.fields {
+            let n = name.to_ascii_lowercase();
+            assert!(!["password", "passphrase", "privatekey", "secret", "token"].iter().any(|s| n.contains(s)), "{name}");
+        }
+        // A field name means the same kind in every action of its group (one property in the group schema).
+        for other in APP_ACTIONS.iter().filter(|o| o.group == d.group) {
+            for (name, kind, _) in d.fields {
+                if let Some((_, k, _)) = other.fields.iter().find(|(n, _, _)| n == name) {
+                    let json_type = |k: &super::FieldKind| match k {
+                        super::FieldKind::Int => "integer",
+                        super::FieldKind::Bool => "boolean",
+                        super::FieldKind::Strings => "array",
+                        _ => "string",
+                    };
+                    assert_eq!(json_type(k), json_type(kind), "{}.{name}", d.group);
+                }
+            }
+        }
+    }
+    let groups: Vec<&str> = GROUPS.iter().map(|g| g.name).collect();
+    assert_eq!(groups, GROUP_NAMES);
+    for g in GROUP_NAMES {
+        assert!(APP_ACTIONS.iter().any(|d| d.group == g), "{g}");
+        assert!(schema::help(g).unwrap().contains("Example: {"), "{g}");
+    }
+    // The spec's gates.
+    let gate = |g: &str, a: &str| super::find(g, a).unwrap().gate;
+    assert_eq!(gate("ssh", "installKey"), Gate::AlwaysConfirm);
+    for (g, a) in [
+        ("projects", "remove"),
+        ("ssh", "removeHost"),
+        ("databases", "remove"),
+        ("git", "push"),
+        ("git", "publish"),
+        ("notes", "remove"),
+    ] {
+        assert_eq!(gate(g, a), Gate::Confirm, "{g}.{a}");
+    }
+    assert_eq!(gate("databases", "query"), Gate::Read);
+    assert!(super::find("git", "push").unwrap().idempotent && super::find("ssh", "addHost").unwrap().idempotent);
+}
+
+#[test]
+fn every_confirm_key_has_a_translation() {
+    for key in confirm_keys() {
+        assert!(key.contains("{target}"), "{key}");
+        assert_ne!(unimux_core::i18n::translate("en", key, &[]), key, "no row in src/shared/mcpAppMessages.ts: {key}");
+    }
+}
+
+#[tokio::test]
+async fn lists_groups_for_member_and_roles_when_on() {
+    let (automation, _app, tools) = setup();
+    for cell in ["lead", "dev", "plain"] {
+        let listed = names(&tools.tools(cell));
+        for g in GROUP_NAMES {
+            assert!(listed.contains(&g.to_string()), "{cell}: {listed:?}");
+        }
+        let help = tools.tools(cell).into_iter().find(|t| t["name"] == "help").unwrap();
+        assert!(help["inputSchema"]["properties"]["topic"]["enum"].as_array().unwrap().contains(&json!("ssh")));
+    }
+    // The team tools keep their 1.1.4 list.
+    let team = names(catalog::tools_for_role(Some(Role::Coordinator)));
+    assert_eq!(names(&tools.tools("lead"))[..team.len()], team[..]);
+    assert!(tools.tools("sh").is_empty());
+    automation.change(|s| s["settings"]["agentTools"] = json!(false));
+    for cell in ["lead", "dev", "plain"] {
+        let listed = names(&tools.tools(cell));
+        assert!(GROUP_NAMES.iter().all(|g| !listed.contains(&g.to_string())), "{cell}: {listed:?}");
+    }
+    assert_eq!(names(&tools.tools("lead")), team);
+    assert_eq!(call(&tools, "lead", "notes", json!({ "action": "list" })).await, Err(CallError::Tool(TOOLS_OFF.into())));
+}
+
+#[tokio::test]
+async fn help_explains_a_group_with_its_actions() {
+    let (_automation, _app, tools) = setup();
+    let r = call(&tools, "plain", "help", json!({ "topic": "ssh" })).await.unwrap();
+    let text = r["text"].as_str().unwrap();
+    assert!(text.contains("addHost {label, address, port?"), "{text}");
+    assert!(text.contains("installKey {hostId, keyId} (the user confirms in unimux)"), "{text}");
+    // grids: the team text first, then the app actions.
+    let r = call(&tools, "lead", "help", json!({ "topic": "grids" })).await.unwrap();
+    let text = r["text"].as_str().unwrap();
+    assert!(text.starts_with("One create_grid call") && text.contains("restore {archivedId}"), "{text}");
+    assert_eq!(call(&tools, "plain", "help", json!({ "topic": "tasks" })).await.unwrap()["topic"], "tasks");
+}
+
+#[tokio::test]
+async fn unknown_action_is_a_readable_error() {
+    let (_automation, app, tools) = setup();
+    let Err(CallError::Tool(text)) = call(&tools, "plain", "ssh", json!({ "action": "nope" })).await else { panic!() };
+    assert!(text.starts_with("Unknown action \"nope\" for ssh. Valid actions: hosts, getHost, addHost,"), "{text}");
+    let Err(CallError::Tool(text)) = call(&tools, "plain", "ssh", json!({})).await else { panic!() };
+    assert!(text.starts_with("ssh needs an action: hosts,"), "{text}");
+    let Err(CallError::Tool(text)) = call(&tools, "plain", "notes", json!({ "action": "get", "nope": 1 })).await else {
+        panic!()
+    };
+    assert!(text.starts_with("Invalid arguments - "), "{text}");
+    assert!(app.runs().is_empty());
+    // A shell cell has no MCP at all.
+    assert!(matches!(call(&tools, "sh", "notes", json!({ "action": "list" })).await, Err(CallError::Tool(_))));
+}
+
+#[tokio::test]
+async fn paused_blocks_writes_not_reads() {
+    let (automation, app, tools) = setup();
+    automation.change(|s| s["automation"]["paused"] = json!(true));
+    assert_eq!(call(&tools, "plain", "notes", json!({ "action": "list" })).await.unwrap(), json!({ "ran": "notes.list" }));
+    assert_eq!(
+        call(&tools, "plain", "notes", json!({ "action": "create", "name": "a", "text": "b" })).await,
+        Err(CallError::Tool("Automation is paused by the user.".into()))
+    );
+    assert_eq!(app.runs().len(), 1);
+    // Reads are never recorded.
+    assert!(app.records().is_empty());
+}
+
+#[tokio::test]
+async fn confirm_gate_denied_returns_denied() {
+    let (_automation, app, tools) = setup();
+    app.allow(false);
+    let r = call(&tools, "plain", "notes", json!({ "action": "remove", "noteId": "n1" })).await.unwrap();
+    assert_eq!(r, json!({ "denied": true }));
+    assert!(app.runs().is_empty());
+    let confirms = app.confirms();
+    assert_eq!(confirms.len(), 1);
+    assert_eq!(confirms[0].0, "plain");
+    assert_eq!(confirms[0].1.action_key, "usunąć notatkę {target}");
+    // The target in plain words: the note's name, not its ID.
+    assert_eq!(confirms[0].1.target, "Deploy steps");
+    assert_eq!(app.records(), vec![("plain".into(), "notes".into(), "remove".into(), "Deploy steps".into(), "denied".into())]);
+    app.allow(true);
+    let r = call(&tools, "plain", "notes", json!({ "action": "remove", "noteId": "n1" })).await.unwrap();
+    assert_eq!(r, json!({ "ran": "notes.remove" }));
+    assert_eq!(app.records().last().unwrap().4, "ok");
+}
+
+#[tokio::test]
+async fn confirm_skipped_when_setting_off_except_always() {
+    let (automation, app, tools) = setup();
+    automation.change(|s| s["settings"]["agentToolsConfirm"] = json!(false));
+    call(&tools, "plain", "ssh", json!({ "action": "removeHost", "hostId": "h1" })).await.unwrap();
+    assert!(app.confirms().is_empty());
+    call(&tools, "plain", "ssh", json!({ "action": "installKey", "hostId": "h1", "keyId": "k1" })).await.unwrap();
+    let confirms = app.confirms();
+    assert_eq!(confirms.len(), 1);
+    assert_eq!(confirms[0].1.target, "web");
+    assert_eq!(app.runs().len(), 2);
+}
+
+#[tokio::test]
+async fn rejects_secret_fields() {
+    let (_automation, app, tools) = setup();
+    for args in [
+        json!({ "action": "addHost", "label": "x", "address": "a", "password": "hunter2" }),
+        json!({ "action": "addHost", "label": "x", "address": "a", "Passphrase": "p" }),
+        json!({ "action": "generateKey", "name": "k", "privateKey": "-----BEGIN" }),
+        json!({ "action": "updateHost", "hostId": "h1", "tags": [{ "apiToken": "t" }] }),
+        json!({ "action": "addHost", "label": "x", "address": "a", "clientSecret": "s" }),
+    ] {
+        let r = call(&tools, "plain", "ssh", args.clone()).await;
+        assert_eq!(r, Err(CallError::Tool(SECRETS.into())), "{args}");
+    }
+    assert!(app.runs().is_empty() && app.records().is_empty());
+}
+
+#[tokio::test]
+async fn idempotent_create_replays_first_answer() {
+    let (_automation, app, tools) = setup();
+    let n = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = n.clone();
+    app.answer(move |_| Ok(json!({ "noteId": format!("n{}", counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst)) })));
+    let args = json!({ "action": "create", "name": "a", "text": "b" });
+    let first = call(&tools, "plain", "notes", args.clone()).await.unwrap();
+    let second = call(&tools, "plain", "notes", args.clone()).await.unwrap();
+    assert_eq!(first, second);
+    assert_eq!(app.runs().len(), 1);
+    // Other arguments, another cell or a repeatable action run again.
+    call(&tools, "plain", "notes", json!({ "action": "create", "name": "a", "text": "c" })).await.unwrap();
+    call(&tools, "dev", "notes", args).await.unwrap();
+    call(&tools, "plain", "notes", json!({ "action": "update", "noteId": "n1", "text": "x" })).await.unwrap();
+    call(&tools, "plain", "notes", json!({ "action": "update", "noteId": "n1", "text": "x" })).await.unwrap();
+    assert_eq!(app.runs().len(), 5);
+}
+
+#[tokio::test]
+async fn a_failed_or_denied_change_is_not_replayed() {
+    let (_automation, app, tools) = setup();
+    app.answer(|_| Err(crate::OpError::message("Port must be 1-65535")));
+    let args = json!({ "action": "addHost", "label": "x", "address": "a", "port": 0 });
+    assert_eq!(call(&tools, "plain", "ssh", args.clone()).await, Err(CallError::Tool("Port must be 1-65535".into())));
+    assert_eq!(call(&tools, "plain", "ssh", args).await, Err(CallError::Tool("Port must be 1-65535".into())));
+    assert_eq!(app.runs().len(), 2);
+    assert_eq!(app.records()[0].4, "Port must be 1-65535");
+    app.allow(false);
+    let push = json!({ "action": "push" });
+    assert_eq!(call(&tools, "plain", "git", push.clone()).await.unwrap(), json!({ "denied": true }));
+    assert_eq!(call(&tools, "plain", "git", push).await.unwrap(), json!({ "denied": true }));
+    assert_eq!(app.confirms().len(), 2);
+}
+
+#[tokio::test]
+async fn late_outcome_of_a_change_whose_client_left() {
+    let (_automation, app, tools) = setup();
+    app.delay(Duration::from_millis(200));
+    let ctx = plain_ctx("plain", false);
+    let cancel = ctx.cancel.clone();
+    let push = json!({ "action": "push" });
+    let running = tools.clone().call("git".into(), Some(push.clone()), ctx);
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        cancel.cancel();
+    });
+    assert_eq!(running.await, Err(CallError::Aborted));
+    // The push still finishes; its outcome goes to the cell, and a retry gets it without a second push.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let lates = app.lates();
+    assert_eq!(lates.len(), 1);
+    assert_eq!(lates[0].3, Ok(json!({ "ran": "git.push" })));
+    assert_eq!(call(&tools, "plain", "git", push).await.unwrap(), json!({ "ran": "git.push" }));
+    assert_eq!(app.runs().len(), 1);
+}
+
+#[tokio::test]
+async fn a_read_ends_with_its_client() {
+    let (_automation, app, tools) = setup();
+    app.delay(Duration::from_secs(30));
+    let ctx = plain_ctx("plain", false);
+    let cancel = ctx.cancel.clone();
+    let running = tools.clone().call("git".into(), Some(json!({ "action": "status" })), ctx);
+    cancel.cancel();
+    assert_eq!(running.await, Err(CallError::Aborted));
+    assert!(app.lates().is_empty());
+}
+
+#[tokio::test]
+async fn without_the_app_the_groups_are_unknown() {
+    let automation = FakeAutomation::with_state(state());
+    let tools = McpTools::new(Arc::new(automation));
+    assert_eq!(names(&tools.tools("plain")), ["get_context", "help"]);
+    let r = tools.clone().call("notes".into(), Some(json!({ "action": "list" })), plain_ctx("plain", false)).await;
+    assert_eq!(r, Err(CallError::Unknown));
+}

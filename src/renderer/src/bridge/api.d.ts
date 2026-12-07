@@ -26,6 +26,7 @@ import type { DetachedTarget, DetachedWork, OpenInMain } from '../../../shared/d
 import type { WaitMark } from '../../../shared/waiting';
 import type { CaptionArea, CaptionLabels, CaptionPointer } from '../../../shared/caption';
 import type { AgentPromptOutcome, AgentPromptRequest } from '../../../shared/agentPrompt';
+import type { McpAppApi, McpAppRequest, McpConfirmRequest, McpSecretRequest } from '../../../shared/mcpApp';
 
 export type DetachResult = { ok: true; id: string } | { ok: false; error: string };
 import type { AppState, CellSession, Profile, ProjectDirectory, ProjectFilePreview, SessionInfo, UpdateState, Worktree, WorktreeInspection, WorktreeInspectResult, WorktreeRemoveResult } from '../../../shared/types';
@@ -58,6 +59,8 @@ export interface McApi {
   /** Starts the MCP server again when it is not running (it failed to start); answers with the new info. */
   retryMcp(): Promise<McpInfo>;
   automation<K extends AutomationOperation>(operation: K, input: AutomationInput<K>): Promise<unknown>;
+  /** 1.2.8: the main window's side of the unimux tools for agents (window actions, confirmations, password questions). */
+  mcpApp: McpAppApi;
   /** `cliMissing` = the profile's CLI is not installed: nothing was spawned. */
   spawnCell(req: SpawnCellRequest): Promise<{ ok: true; startedWithPrompt?: boolean } | { ok: false; error: string; cliMissing?: CliId; cliStatus?: CliStatus }>;
   /** Detected Claude Code / Codex binaries (may still be empty while the first scan runs; `cli:changed` follows). */
@@ -344,6 +347,12 @@ export interface McApi {
   on(channel: 'mcp:info', cb: (info: McpInfo) => void): () => void;
   /** Pushed when an agent's runtime status changes: every known cell's status. */
   on(channel: 'automation:statuses', cb: (statuses: Record<string, AgentRuntimeStatus>) => void): () => void;
+  /** 1.2.8 (main window): an agent's app action to run with the UI's own functions; answer with mcpApp.done. */
+  on(channel: 'mcp:app-action', cb: (request: McpAppRequest) => void): () => void;
+  /** 1.2.8 (main window): an agent asks to be allowed an action; answer with mcpApp.answerConfirm. */
+  on(channel: 'mcp:confirm', cb: (request: McpConfirmRequest) => void): () => void;
+  /** 1.2.8 (main window): an agent's action needs a password or a host key decision; answer with mcpApp.answerSecret. */
+  on(channel: 'mcp:secret', cb: (request: McpSecretRequest) => void): () => void;
 }
 
 declare global {

@@ -1,0 +1,48 @@
+//! The Activity entries of app actions (the AI panel's Activity list, `automation.events` of the cell's project): who, what,
+//! the target and the outcome. Only names, IDs and error texts get here; an answer the user typed into a dialog never does.
+
+use serde_json::Value;
+use unimux_mcp::service::model;
+use unimux_state::StateController;
+
+/// The event actions of app tools (AutomationPanel.tsx labels them).
+pub const OK: &str = "app_ok";
+pub const DENIED: &str = "app_denied";
+pub const FAILED: &str = "app_failed";
+
+fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}
+
+/// `"ssh addHost: web"`, with the error after it when the action failed.
+pub fn detail(group: &str, action: &str, target: &str, outcome: &str) -> String {
+    let mut text = format!("{group} {action}");
+    if !target.is_empty() {
+        text.push_str(&format!(": {target}"));
+    }
+    if outcome != "ok" && outcome != "denied" {
+        text.push_str(&format!(" ({outcome})"));
+    }
+    text
+}
+
+/// Adds the entry to the calling cell's project (nothing when the cell is gone).
+pub fn record(state: &StateController, cell: &str, group: &str, action: &str, target: &str, outcome: &str) {
+    let kind = match outcome {
+        "ok" => OK,
+        "denied" => DENIED,
+        _ => FAILED,
+    };
+    let text = detail(group, action, target, outcome);
+    let _ = state.change(
+        |s| {
+            let Some((project, _, _)) = model::find(s, cell) else { return Err("cell not found".into()) };
+            let pid = project.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+            let mut next = s.clone();
+            model::log(&mut next, &pid, kind, &text, Some(cell), now());
+            Ok(next)
+        },
+        None,
+        false,
+    );
+}

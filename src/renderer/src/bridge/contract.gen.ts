@@ -138,8 +138,12 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "local:statFile": "invoke",
   "local:trash": "invoke",
   "local:writeFile": "invoke",
+  "mcp:app-action:done": "invoke",
+  "mcp:app-ready": "invoke",
+  "mcp:confirm:answer": "invoke",
   "mcp:info": "invoke",
   "mcp:retry": "invoke",
+  "mcp:secret:answer": "invoke",
   "monitor:kill": "invoke",
   "monitor:sample": "invoke",
   "notes:export": "invoke",
@@ -278,5 +282,8 @@ export const EVENTS: readonly string[] = [
   "fs:progress",
   "automation:start-cells",
   "mcp:info",
-  "automation:statuses"
+  "automation:statuses",
+  "mcp:app-action",
+  "mcp:confirm",
+  "mcp:secret"
 ];

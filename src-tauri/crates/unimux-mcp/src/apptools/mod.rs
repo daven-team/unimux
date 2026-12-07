@@ -1,0 +1,408 @@
+//! 1.2.8 app tools: grouped tools (`projects`, `grids`, `ssh`, `databases`, `git`, `notes`, `files`, each with an `action`
+//! field) that let an agent manage unimux the way the user does with the mouse. The server side is here: the registry
+//! ([`registry::APP_ACTIONS`]), the schemas ([`schema`]) and the dispatch ([`AppTools::call`]): access, the secret-field
+//! fence, the argument check, pause, the user's confirmation, the 5 minute retry memory, progress, the Activity record and
+//! the late outcome of a call whose client gave up. What an action does is the app's ([`AppActions`], implemented in
+//! `unimux-app/src/mcp_app`): core actions call the registered IPC commands, window actions run in the main window.
+
+pub mod registry;
+pub mod schema;
+
+#[cfg(any(test, feature = "fake-automation"))]
+pub mod fake;
+#[cfg(test)]
+mod tests;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures::FutureExt;
+use futures::future::Shared;
+use parking_lot::Mutex;
+use serde_json::{Value, json};
+use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
+
+use crate::automation::{Automation, OpError, agent_tools_on, find_cell};
+use crate::tools::{BoxFuture, CallCtx, Progress};
+pub use registry::{APP_ACTIONS, GROUPS};
+
+/// Where an action runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Runs {
+    /// In the app core: the registered IPC commands, called in-process.
+    Core,
+    /// In the main window: the same `src/shared` functions the UI calls (`src/renderer/src/mcpApp.ts`).
+    Window,
+}
+
+/// What an action needs before it runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gate {
+    /// Runs while automation is paused; never recorded.
+    Read,
+    /// A change: blocked while paused, recorded in Activity.
+    Write,
+    /// A change the user allows first, unless Settings > Agents turned the questions off (`agentToolsConfirm`).
+    Confirm,
+    /// A change the user always allows first (writes to a server, data-changing queries).
+    AlwaysConfirm,
+}
+
+/// The kind of an action field (its zod check and JSON Schema type, see [`schema`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldKind {
+    /// An ID: 1-128 characters.
+    Id,
+    /// A reference that may be cleared: 0-128 characters ("" clears).
+    Ref,
+    /// A name: trimmed, 1-140 characters.
+    Name,
+    /// A short text: up to 2000 characters (addresses, URLs, user names, branches, commands).
+    Short,
+    /// A long text: up to 200 000 characters (a note's text, SQL, a commit message).
+    Text,
+    /// A path: 1-4096 characters.
+    Path,
+    /// `#rrggbb` or "" (clears).
+    Color,
+    Int,
+    Bool,
+    /// A list of strings.
+    Strings,
+    /// One of these strings.
+    Choice(&'static [&'static str]),
+}
+
+/// A field of an action: name, kind, required.
+pub type Field = (&'static str, FieldKind, bool);
+
+/// One app action.
+#[derive(Debug)]
+pub struct ActionDef {
+    pub group: &'static str,
+    pub action: &'static str,
+    pub runs: Runs,
+    pub gate: Gate,
+    /// A retry (same cell, action and arguments) within 5 minutes gets the first outcome instead of running again: creating
+    /// actions and the ones that must never run twice (push, publish, installKey).
+    pub idempotent: bool,
+    pub fields: &'static [Field],
+    /// The confirmation text of a [`Gate::Confirm`] / [`Gate::AlwaysConfirm`] action: a Polish key of
+    /// src/shared/mcpAppMessages.ts with `{target}`.
+    pub confirm: Option<&'static str>,
+}
+
+/// One call of an app action, as the app runs it.
+#[derive(Clone)]
+pub struct AppCall {
+    /// The calling cell.
+    pub cell: String,
+    pub group: String,
+    pub action: String,
+    /// The checked arguments (`action` included; strings trimmed where the field says so).
+    pub args: Value,
+    /// Reads: the client's cancellation. Changes: never fired (an allowed change finishes even when the client gave up).
+    pub cancel: CancellationToken,
+    /// The call's progress reporter, when the client asked for progress (long actions may report their own steps).
+    pub progress: Option<Progress>,
+}
+
+/// What a confirmation dialog shows: the action (a Polish key with `{target}`) and its target in plain words.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConfirmText {
+    pub action_key: &'static str,
+    pub target: String,
+    /// More parameters of the key, if it has any besides `{target}`.
+    pub params: Vec<(&'static str, String)>,
+}
+
+impl ConfirmText {
+    pub fn new(action_key: &'static str, target: impl Into<String>) -> Self {
+        Self { action_key, target: target.into(), params: Vec::new() }
+    }
+}
+
+/// What the app provides to the app tools (implemented by `unimux-app/src/mcp_app::AppBridge`; tests use [`fake::FakeApp`]).
+pub trait AppActions: Send + Sync + 'static {
+    /// Runs a checked, allowed action and answers with its compact result (`{"denied": true}` when a question the handler
+    /// asked itself was denied).
+    fn run(&self, call: AppCall, def: &'static ActionDef) -> BoxFuture<'static, Result<Value, OpError>>;
+    /// Asks the user in the main window (2 minutes without an answer = deny).
+    fn confirm(&self, cell: &str, text: ConfirmText) -> BoxFuture<'static, bool>;
+    /// One entry of the AI panel's Activity list: outcome `ok`, `denied` or the error text (clipped).
+    fn record(&self, cell: &str, group: &str, action: &str, target: &str, outcome: &str);
+    /// A change finished after its client gave up: tell the cell's agent (its MCP inbox) and the user.
+    fn late(&self, _cell: &str, _group: &str, _action: &str, _target: &str, _outcome: &Result<Value, OpError>) {}
+}
+
+pub const DISABLED: &str = "Agent MCP integration is disabled or the cell is no longer available.";
+pub const TOOLS_OFF: &str = "unimux tools for agents are turned off in Settings > Agents.";
+pub const SECRETS: &str = "Secrets cannot be passed through MCP. unimux asks the user for them.";
+/// How long a finished change is remembered for a retry (the team tools' IDEMPOTENT_MS).
+pub const IDEMPOTENT: Duration = Duration::from_millis(crate::service::IDEMPOTENT_MS as u64);
+
+/// Settings > Agents "Ask before removing, pushing and writing to servers" (`settings.agentToolsConfirm`, default on).
+pub fn confirm_on(state: &Value) -> bool {
+    state.pointer("/settings/agentToolsConfirm") != Some(&Value::Bool(false))
+}
+
+/// Whether a gate asks the user with these settings.
+pub fn asks(gate: Gate, state: &Value) -> bool {
+    match gate {
+        Gate::AlwaysConfirm => true,
+        Gate::Confirm => confirm_on(state),
+        Gate::Read | Gate::Write => false,
+    }
+}
+
+/// True for a group tool name.
+pub fn is_group(name: &str) -> bool {
+    GROUPS.iter().any(|g| g.name == name)
+}
+
+/// The action of a group.
+pub fn find(group: &str, action: &str) -> Option<&'static ActionDef> {
+    APP_ACTIONS.iter().find(|d| d.group == group && d.action == action)
+}
+
+/// A field name that carries a secret (any depth, any case): such arguments are refused before anything else.
+fn secret_key(v: &Value) -> bool {
+    match v {
+        Value::Object(m) => m.iter().any(|(k, v)| {
+            let k = k.to_ascii_lowercase();
+            ["password", "passphrase", "privatekey", "secret", "token"].iter().any(|s| k.contains(s))
+                || k == "otp"
+                || secret_key(v)
+        }),
+        Value::Array(items) => items.iter().any(secret_key),
+        _ => false,
+    }
+}
+
+fn fail<T>(text: impl Into<String>) -> Result<T, OpError> {
+    Err(OpError::Message(text.into()))
+}
+
+fn clip(text: &str, max: usize) -> String {
+    if text.chars().count() <= max { text.to_string() } else { format!("{}...", text.chars().take(max).collect::<String>()) }
+}
+
+fn name_in(state: &Value, list: &str, id: &str, field: &str) -> Option<String> {
+    state.get(list)?.as_array()?.iter().find(|x| crate::js::is_str(x.get("id"), id))?.get(field)?.as_str().map(str::to_string)
+}
+
+fn grid_name(state: &Value, id: &str) -> Option<String> {
+    state.get("projects")?.as_array()?.iter().find_map(|p| {
+        p.get("tabs")?.as_array()?.iter().find(|t| crate::js::is_str(t.get("id"), id))?.get("name")?.as_str().map(str::to_string)
+    })
+}
+
+/// The target of an action in plain words for the dialog and Activity: the name of the first known ID (as the state holds
+/// it), else a path, URL or name argument, else the caller's project.
+pub fn target_of(state: &Value, cell: &str, args: &Value) -> String {
+    let s = |k: &str| args.get(k).and_then(Value::as_str).filter(|v| !v.is_empty());
+    let resolved = [
+        ("projectId", "projects", "name"),
+        ("hostId", "sshHosts", "label"),
+        ("connectionId", "dbConnections", "name"),
+        ("noteId", "notes", "name"),
+        ("identityId", "sshIdentities", "name"),
+        ("folderId", "projectFolders", "name"),
+        ("snippetId", "snippets", "name"),
+    ]
+    .iter()
+    .find_map(|(key, list, field)| s(key).map(|id| name_in(state, list, id, field).unwrap_or_else(|| id.to_string())));
+    let text = resolved
+        .or_else(|| s("gridId").map(|id| grid_name(state, id).unwrap_or_else(|| id.to_string())))
+        .or_else(|| {
+            ["keyId", "knownHostId", "archivedId", "worktreePath", "path", "dir", "url", "branch", "name", "label"]
+                .iter()
+                .find_map(|k| s(k).map(str::to_string))
+        })
+        .or_else(|| find_cell(state, cell).and_then(|(p, _, _)| p.get("name")?.as_str().map(str::to_string)))
+        .unwrap_or_default();
+    clip(&text, 200)
+}
+
+fn is_denied(v: &Value) -> bool {
+    v.get("denied") == Some(&Value::Bool(true))
+}
+
+type Answer = Shared<BoxFuture<'static, Result<Value, OpError>>>;
+
+struct Entry {
+    at: Instant,
+    running: bool,
+    /// A caller gave up before the answer: the outcome goes to [`AppActions::late`].
+    abandoned: bool,
+    answer: Answer,
+}
+
+/// The app tools of the server: the app's actions and the retry memory.
+pub struct AppTools {
+    app: Arc<dyn AppActions>,
+    book: Arc<Mutex<HashMap<String, Arc<Mutex<Entry>>>>>,
+}
+
+impl AppTools {
+    pub fn new(app: Arc<dyn AppActions>) -> Self {
+        Self { app, book: Arc::new(Mutex::new(HashMap::new())) }
+    }
+
+    /// The group tools a cell may see: every cell with MCP while Settings > Agents allows unimux tools for agents.
+    pub fn listed<A: Automation>(&self, a: &A, cell: &str) -> &'static [Value] {
+        if a.role_of(cell).is_some() && agent_tools_on(&a.state()) { schema::group_tools() } else { &[] }
+    }
+
+    /// Runs a group tool for the cell of `ctx`.
+    pub async fn call<A: Automation>(&self, a: &A, group: &str, args: Value, ctx: &CallCtx) -> Result<Value, OpError> {
+        let state = a.state();
+        let cell = ctx.cell.clone();
+        if a.role_of(&cell).is_none() {
+            return fail(DISABLED);
+        }
+        if !agent_tools_on(&state) {
+            return fail(TOOLS_OFF);
+        }
+        let names = schema::action_names(group).join(", ");
+        let def = match args.get("action") {
+            Some(Value::String(action)) => match find(group, action) {
+                Some(d) => d,
+                None => return fail(format!("Unknown action \"{action}\" for {group}. Valid actions: {names}.")),
+            },
+            _ => return fail(format!("{group} needs an action: {names}.")),
+        };
+        // Before the schema: a refused secret is never echoed back in an issue list.
+        if secret_key(&args) {
+            return fail(SECRETS);
+        }
+        let parsed = schema::action_schema(def).parse(&args).map_err(OpError::Invalid)?;
+        if def.gate != Gate::Read && crate::service::model::paused(&state) {
+            return fail(crate::service::PAUSED);
+        }
+        let target = target_of(&state, &cell, &parsed);
+        let mut call = AppCall {
+            cell: cell.clone(),
+            group: def.group.to_string(),
+            action: def.action.to_string(),
+            args: parsed,
+            cancel: CancellationToken::new(),
+            progress: ctx.progress.clone(),
+        };
+        if def.gate == Gate::Read {
+            call.cancel = ctx.cancel.clone();
+            let run = self.app.run(call, def).shared();
+            return self.wait(run, None, ctx).await;
+        }
+        let ask = asks(def.gate, &state);
+        let key = def
+            .idempotent
+            .then(|| format!("{cell}\0{}\0{}\0{}", def.group, def.action, unimux_core::js_json::stringify(&call.args)));
+        let entry = self.entry(key, def, call, target, ask);
+        let answer = entry.lock().answer.clone();
+        self.wait(answer, Some(entry), ctx).await
+    }
+
+    /// The running or remembered entry of an identical change, else a new one whose work runs as its own task.
+    fn entry(&self, key: Option<String>, def: &'static ActionDef, call: AppCall, target: String, ask: bool) -> Arc<Mutex<Entry>> {
+        let now = Instant::now();
+        let mut book = self.book.lock();
+        book.retain(|_, e| {
+            let e = e.lock();
+            e.running || now.duration_since(e.at) <= IDEMPOTENT
+        });
+        if let Some(found) = key.as_ref().and_then(|k| book.get(k)) {
+            return found.clone();
+        }
+        let (tx, rx) = tokio::sync::oneshot::channel::<Result<Value, OpError>>();
+        let answer: Answer =
+            async move { rx.await.unwrap_or_else(|_| Err(OpError::message("The operation ended before it answered."))) }
+                .boxed()
+                .shared();
+        let entry = Arc::new(Mutex::new(Entry { at: now, running: true, abandoned: false, answer }));
+        if let Some(k) = &key {
+            book.insert(k.clone(), entry.clone());
+        }
+        let (app, e, book_ref) = (self.app.clone(), entry.clone(), self.book.clone());
+        tokio::spawn(async move {
+            let (cell, group, action) = (call.cell.clone(), call.group.clone(), call.action.clone());
+            let result = work(app.clone(), call, def, target.clone(), ask).await;
+            let abandoned = {
+                let mut ent = e.lock();
+                ent.running = false;
+                ent.at = Instant::now();
+                ent.abandoned
+            };
+            // Only a finished change is replayed to a retry; a failure or a denial may be tried (and asked) again.
+            if let Some(k) = key
+                && !matches!(&result, Ok(v) if !is_denied(v))
+            {
+                let mut book = book_ref.lock();
+                if book.get(&k).is_some_and(|x| Arc::ptr_eq(x, &e)) {
+                    book.remove(&k);
+                }
+            }
+            if abandoned {
+                app.late(&cell, &group, &action, &target, &result);
+            }
+            let _ = tx.send(result);
+        });
+        entry
+    }
+
+    /// Waits for an answer: progress while the client asked for it, the client's cancellation ends the wait (a change keeps
+    /// running, its outcome then goes to [`AppActions::late`]).
+    async fn wait(&self, answer: Answer, entry: Option<Arc<Mutex<Entry>>>, ctx: &CallCtx) -> Result<Value, OpError> {
+        let started = Instant::now();
+        let every = ctx.progress_every.max(Duration::from_millis(1));
+        let mut tick = tokio::time::interval_at(started + every, every);
+        tokio::pin!(answer);
+        loop {
+            tokio::select! {
+                r = &mut answer => return r,
+                _ = ctx.cancel.cancelled() => {
+                    if let Some(e) = &entry {
+                        let mut e = e.lock();
+                        if e.running {
+                            e.abandoned = true;
+                        }
+                    }
+                    return Err(OpError::Aborted);
+                }
+                _ = tick.tick() => {
+                    if let Some(progress) = &ctx.progress {
+                        progress(started.elapsed().as_secs() as f64, 600.0, "running".to_string());
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The change itself: the user's confirmation when the gate asks, the app's run, the Activity record.
+async fn work(
+    app: Arc<dyn AppActions>,
+    call: AppCall,
+    def: &'static ActionDef,
+    target: String,
+    ask: bool,
+) -> Result<Value, OpError> {
+    let (cell, group, action) = (call.cell.clone(), call.group.clone(), call.action.clone());
+    if ask {
+        let text = ConfirmText::new(def.confirm.unwrap_or_default(), target.clone());
+        if !app.confirm(&cell, text).await {
+            app.record(&cell, &group, &action, &target, "denied");
+            return Ok(json!({ "denied": true }));
+        }
+    }
+    let result = app.run(call, def).await;
+    let outcome = match &result {
+        Ok(v) if is_denied(v) => "denied".to_string(),
+        Ok(_) => "ok".to_string(),
+        Err(e) => clip(&e.describe(), 200),
+    };
+    app.record(&cell, &group, &action, &target, &outcome);
+    result
+}

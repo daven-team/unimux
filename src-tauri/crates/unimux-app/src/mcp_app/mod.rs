@@ -1,0 +1,238 @@
+//! 1.2.8: the app side of the unimux tools for agents (unimux-mcp `apptools`): [`AppBridge`] implements its `AppActions`.
+//!
+//! - Core actions call the IPC commands the windows use, in-process ([`AppBridge::core`]: the router with the main window as
+//!   the caller), so an action through MCP and the same click in the UI run the same code. Each group has its module:
+//!   [`ssh`] (keys, known hosts), [`ssh_probe`] (test, installKey), [`db`] (connections), [`db_query`] (query), [`git`].
+//! - Window actions run in the main window ([`window`]): src/renderer/src/mcpApp.ts calls the same src/shared functions the
+//!   UI calls (projects, grids, SSH hosts and identities, notes, files, opening things).
+//! - Confirmations and password questions use one main-window dialog ([`confirm`]); the outcome of every change goes to the
+//!   AI panel's Activity list ([`activity`]).
+
+pub mod activity;
+pub mod confirm;
+pub mod db;
+pub mod db_query;
+pub mod git;
+pub mod ssh;
+pub mod ssh_probe;
+pub mod window;
+
+#[cfg(test)]
+pub(crate) mod tests;
+
+use std::sync::{Arc, Weak};
+
+use serde_json::{Value, json};
+use unimux_ipc::{Call, Caller, Reply, Scope};
+use unimux_mcp::apptools::{ActionDef, Gate, Runs, asks};
+use unimux_mcp::service::model;
+use unimux_mcp::tools::BoxFuture;
+use unimux_mcp::{AppActions, AppCall, AutomationService, ConfirmText, OpError};
+
+use crate::context::AppContext;
+
+/// Sends an event to the main window (`Scope::Main`; tests capture it).
+pub type Emit = Arc<dyn Fn(&str, Value) + Send + Sync>;
+/// Brings the main window up for a dialog.
+pub type Focus = Arc<dyn Fn() + Send + Sync>;
+
+pub const NOT_IMPLEMENTED: &str = "Not implemented yet.";
+/// The caller a core action runs as: the main window (the guard admits it like the UI's own calls).
+#[allow(dead_code, reason = "the group handlers of Tasks 6-10 call core")]
+const MAIN_URL: &str = "http://tauri.localhost/";
+
+/// What a group handler answers for an action it does not have yet.
+pub fn not_implemented() -> OpError {
+    OpError::message(NOT_IMPLEMENTED)
+}
+
+/// The app's [`AppActions`].
+pub struct AppBridge {
+    me: Weak<AppBridge>,
+    ctx: Weak<AppContext>,
+    /// The automation service: late outcomes go to the cell's MCP inbox through it.
+    automation: Option<Weak<AutomationService>>,
+    pub window: window::WindowRunner,
+    pub dialogs: confirm::Dialogs,
+}
+
+impl AppBridge {
+    pub fn new(ctx: &Arc<AppContext>, automation: Option<&Arc<AutomationService>>, emit: Emit, focus: Focus) -> Arc<Self> {
+        Arc::new_cyclic(|me| Self {
+            me: me.clone(),
+            ctx: Arc::downgrade(ctx),
+            automation: automation.map(Arc::downgrade),
+            window: window::WindowRunner::new(emit.clone()),
+            dialogs: confirm::Dialogs::new(emit, focus),
+        })
+    }
+
+    /// The app's bridge: events to the main window, which comes up (or shows offscreen) for a dialog.
+    pub fn for_app(ctx: &Arc<AppContext>, automation: &Arc<AutomationService>) -> Arc<Self> {
+        let events = ctx.events.clone();
+        let emit: Emit = Arc::new(move |event, payload| events.emit(Scope::Main, event, vec![payload]));
+        let c = Arc::downgrade(ctx);
+        let focus: Focus = Arc::new(move || {
+            let Some(ctx) = c.upgrade() else { return };
+            let Some(window) = ctx.app().and_then(|app| tauri::Manager::get_webview_window(app, crate::windows::MAIN)) else {
+                return;
+            };
+            if ctx.overrides.offscreen {
+                crate::windows::show_offscreen(&window);
+            } else {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        });
+        Self::new(ctx, Some(automation), emit, focus)
+    }
+
+    pub fn arc(&self) -> Arc<Self> {
+        self.me.upgrade().expect("the bridge lives while it runs")
+    }
+
+    #[allow(dead_code, reason = "the group handlers of Tasks 6-10 call it")]
+    fn ctx(&self) -> Result<Arc<AppContext>, OpError> {
+        self.ctx.upgrade().ok_or_else(|| OpError::message("unimux is closing."))
+    }
+
+    /// The current state (read fresh for every use).
+    pub fn state(&self) -> Arc<Value> {
+        self.ctx.upgrade().map(|c| c.state.get()).unwrap_or_else(|| Arc::new(Value::Null))
+    }
+
+    /// Runs a registered IPC command the way the main window calls it (`window.mc.<x>(...args)`): its JSON answer, or its
+    /// error message.
+    #[allow(dead_code, reason = "the group handlers of Tasks 6-10 call it")]
+    pub async fn core(&self, channel: &str, args: Vec<Value>) -> Result<Value, OpError> {
+        let ctx = self.ctx()?;
+        let Some(router) = ctx.router.get().cloned() else { return Err(OpError::message("unimux is still starting.")) };
+        match router.invoke(Call::new(channel, Caller::new("main", MAIN_URL), args)).await {
+            Ok(Reply::Json(v)) => Ok(v),
+            Ok(_) => Err(OpError::message(format!("{channel} answered with binary data."))),
+            Err(e) => Err(OpError::message(e.to_string())),
+        }
+    }
+
+    /// Runs a window action in the main window (with the calling cell's project as its default).
+    pub async fn window(&self, call: &AppCall) -> Result<Value, OpError> {
+        let state = self.state();
+        let project =
+            model::find(&state, &call.cell).and_then(|(p, _, _)| p.get("id").and_then(Value::as_str).map(str::to_string));
+        self.window.run(call, project).await
+    }
+
+    /// For a handler whose need to ask depends on its arguments or on what it found (a query that writes, checkout with
+    /// local changes, clone into a non-empty folder, git trust): Ok(true) to go on, Ok(false) when the user denied (answer
+    /// `{"denied": true}` then), an error while automation is paused. [`Gate::Confirm`] asks only while Settings > Agents
+    /// asks before removing, pushing and writing to servers; [`Gate::AlwaysConfirm`] always.
+    #[allow(dead_code, reason = "the group handlers of Tasks 6-10 call it")]
+    pub async fn ask(
+        &self,
+        call: &AppCall,
+        gate: Gate,
+        action_key: &'static str,
+        target: impl Into<String>,
+    ) -> Result<bool, OpError> {
+        let state = self.state();
+        if gate == Gate::Read {
+            return Ok(true);
+        }
+        if model::paused(&state) {
+            return Err(OpError::message("Automation is paused by the user."));
+        }
+        if !asks(gate, &state) {
+            return Ok(true);
+        }
+        Ok(self.confirm_text(&call.cell, ConfirmText::new(action_key, target)).await)
+    }
+
+    /// Asks the user for a password, passphrase or host key decision for a cell's action: `prompt` has the shape of today's
+    /// `ssh:prompt` / `db:prompt` payloads, `target` names the host or connection. The answer (the prompt reply) goes to the
+    /// caller only: never logged, never returned through MCP. None: cancelled or no answer in 5 minutes.
+    #[allow(dead_code, reason = "the group handlers of Tasks 6-10 call it")]
+    pub async fn secret(&self, cell: &str, target: &str, prompt: Value) -> Option<Value> {
+        let mut request = self.asker(cell);
+        request.insert("target".into(), json!(target));
+        request.insert("prompt".into(), prompt);
+        self.dialogs.secret(Value::Object(request)).await
+    }
+
+    /// `{cell, cellName, cellColor?}` of the asking cell.
+    fn asker(&self, cell: &str) -> serde_json::Map<String, Value> {
+        let state = self.state();
+        let found = model::find(&state, cell).map(|(_, _, c)| c);
+        let name = found.as_ref().and_then(|c| c.get("name")).and_then(Value::as_str).filter(|n| !n.is_empty()).unwrap_or(cell);
+        let mut m = serde_json::Map::new();
+        m.insert("cell".into(), json!(cell));
+        m.insert("cellName".into(), json!(name));
+        if let Some(color) = found.as_ref().and_then(|c| c.get("color")).and_then(Value::as_str) {
+            m.insert("cellColor".into(), json!(color));
+        }
+        m
+    }
+
+    async fn confirm_text(&self, cell: &str, text: ConfirmText) -> bool {
+        let mut request = self.asker(cell);
+        request.insert("actionKey".into(), json!(text.action_key));
+        request.insert("target".into(), json!(text.target));
+        if !text.params.is_empty() {
+            let params: serde_json::Map<String, Value> =
+                text.params.into_iter().map(|(k, v)| (k.to_string(), json!(v))).collect();
+            request.insert("params".into(), Value::Object(params));
+        }
+        self.dialogs.confirm(Value::Object(request)).await
+    }
+
+    /// The main window listens (again): window actions may go, open dialogs are shown again.
+    pub fn window_ready(&self) {
+        self.window.set_ready(true);
+        self.dialogs.replay();
+    }
+}
+
+impl AppActions for AppBridge {
+    fn run(&self, call: AppCall, def: &'static ActionDef) -> BoxFuture<'static, Result<Value, OpError>> {
+        let me = self.arc();
+        Box::pin(async move {
+            match def.runs {
+                Runs::Window => me.window(&call).await,
+                Runs::Core => match (call.group.as_str(), call.action.as_str()) {
+                    ("ssh", "test" | "installKey") => ssh_probe::run(me, call).await,
+                    ("ssh", _) => ssh::run(me, call).await,
+                    ("databases", "query") => db_query::run(me, call).await,
+                    ("databases", _) => db::run(me, call).await,
+                    ("git", _) => git::run(me, call).await,
+                    _ => Err(not_implemented()),
+                },
+            }
+        })
+    }
+
+    fn confirm(&self, cell: &str, text: ConfirmText) -> BoxFuture<'static, bool> {
+        let (me, cell) = (self.arc(), cell.to_string());
+        Box::pin(async move { me.confirm_text(&cell, text).await })
+    }
+
+    fn record(&self, cell: &str, group: &str, action: &str, target: &str, outcome: &str) {
+        if let Some(ctx) = self.ctx.upgrade() {
+            activity::record(&ctx.state, cell, group, action, target, outcome);
+        }
+    }
+
+    /// The agent's client gave up before a change finished: the outcome goes to its MCP inbox (a team cell; a cell without a
+    /// role has no inbox and finds it in Activity).
+    fn late(&self, cell: &str, group: &str, action: &str, target: &str, outcome: &Result<Value, OpError>) {
+        let Some(automation) = self.automation.as_ref().and_then(Weak::upgrade) else { return };
+        let what = match outcome {
+            Ok(v) => unimux_core::utf16::slice(&unimux_core::js_json::stringify(v), 0, 2000).to_string(),
+            Err(e) => e.describe(),
+        };
+        let text = format!("unimux: {group} {action} ({target}) finished after your call ended: {what}");
+        let args = json!({ "toCellId": cell, "text": text });
+        tokio::spawn(async move {
+            let _ = automation.execute_op("send_message", args, None, None).await;
+        });
+    }
+}

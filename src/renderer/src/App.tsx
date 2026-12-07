@@ -14,6 +14,8 @@ import { handleCellHook, initLoginResume } from './loginResume';
 import { initWaitTracking, revealCell } from './waiting';
 import { initTurnTracking } from './turnTimer';
 import { initOpenFromOs } from './openFromOs';
+import { initMcpApp } from './mcpApp';
+import { initMcpDialogs } from './mcpDialogs';
 import { noteAgentTurnEnd } from './turnRefresh';
 import { initBackgroundLoader } from './backgroundLoader';
 import { applyCliStatus, flushPendingSaves, ensureStarted, hasBlockedCells, recheckCli, refreshSessionTitles, resetStarted, releaseCellTerminal, setAliveAtStart } from './actions';
@@ -56,6 +58,7 @@ import { focusSplitSide, initSplitView, useShownFileId, useSplitStore } from './
 import { clampSplitRatio } from '../../shared/splitView';
 import { SplitDivider } from './components/SplitDivider';
 import { FileDropZone } from './components/FileDropZone';
+import { McpAppDialog } from './components/McpAppDialog';
 import { isWindowShown, onWindowShown } from './windowShown';
 
 let booted = false;
@@ -184,6 +187,9 @@ async function bootRest(mcpInfo: Awaited<ReturnType<typeof window.mc.getMcpInfo>
   bootStep(initSplitView);
   // Files opened from Explorer / Finder ("Open with unimux"): the ones that waited for this window, then every later one.
   bootStep(initOpenFromOs);
+  // 1.2.8: the unimux tools for agents: their dialogs first, then the window says it runs their window actions.
+  bootStep(initMcpDialogs);
+  bootStep(initMcpApp);
   window.mc.on('cell:restarted', (cellId) => { terminals.prepareSpawn(cellId); terminals.syncSize(cellId); });
   window.mc.on('cell:hook', (cellId, event, info) => handleCellHook(cellId, event, info));
   // 1.2.8: cells stopped at the usage limit get `continue` when the live Claude login moves to another account.
@@ -302,6 +308,7 @@ const commandPalette = <ErrorBoundary name="palette" fallback={() => null}><Comm
 const modals = <ErrorBoundary name="modals" fallback={(retry) => <PanelFallback retry={() => { setUi({ modal: null }); retry(); }} className="modal-failed" />}><Modals /></ErrorBoundary>;
 const contextMenuHost = <ContextMenuHost />;
 const toastView = <Toast />;
+const mcpAppDialog = <ErrorBoundary name="mcp-app" fallback={() => null}><McpAppDialog /></ErrorBoundary>;
 const tabSwitcher = <ErrorBoundary name="tab-switcher" fallback={() => null}><TabSwitcher /></ErrorBoundary>;
 
 export function App() {
@@ -425,6 +432,7 @@ export function App() {
       {commandPalette}
       {tabSwitcher}
       <div className="app-width-scope" style={sidebarWidthVar}>{modals}</div>
+      {mcpAppDialog}
       {contextMenuHost}
       {toastView}
     </div>

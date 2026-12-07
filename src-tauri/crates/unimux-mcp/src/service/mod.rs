@@ -102,7 +102,7 @@ const TARGET: &str = "Target must be an active agent cell with MCP enabled: see 
 const COORDINATOR_ONLY: &str = "This operation requires the coordinator role: ask your coordinator (send_message) instead.";
 pub(crate) const TEAM_ROLE_ONLY: &str =
     "This needs a team role (worker or coordinator); this cell has none. The user can give it one in the cell's role menu.";
-const PAUSED: &str = "Automation is paused by the user.";
+pub(crate) const PAUSED: &str = "Automation is paused by the user.";
 const ACCESS_DENIED: &str = "Project access denied.";
 const AGENT_NOT_FOUND: &str = "Agent cell not found.";
 

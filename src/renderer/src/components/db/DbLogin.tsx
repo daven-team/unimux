@@ -17,7 +17,8 @@ const reply = (sessionId: string) => (r: PromptReply): void => {
   else if ('values' in r) void window.mc.db.answer({ sessionId, promptId, values: r.values, ...(r.remember !== undefined ? { remember: r.remember } : {}) });
 };
 
-function DbPasswordPrompt({ sessionId, prompt }: { sessionId: string; prompt: Extract<DbPrompt, { kind: 'dbPassword' }> }) {
+/** In a DB session (`sessionId`) or, with `respond`, anywhere else that asks for it (1.2.8: an agent's action, McpAppDialog). */
+export function DbPasswordPrompt({ sessionId, prompt, respond }: { sessionId: string; prompt: Extract<DbPrompt, { kind: 'dbPassword' }>; respond?: (reply: PromptReply) => void }) {
   const { tr } = useI18n();
   const [value, setValue] = useState('');
   const [remember, setRemember] = useState(false);
@@ -25,8 +26,9 @@ function DbPasswordPrompt({ sessionId, prompt }: { sessionId: string; prompt: Ex
   const ref = useRef(value);
   ref.current = value;
   useEffect(() => () => { ref.current = ''; }, []);
-  const submit = () => { void window.mc.db.answer({ sessionId, promptId: prompt.id, values: [value], remember }); setValue(''); };
-  const cancel = () => { void window.mc.db.answer({ sessionId, promptId: prompt.id, cancel: true }); setValue(''); };
+  const send = respond ?? reply(sessionId);
+  const submit = () => { send({ promptId: prompt.id, values: [value], remember }); setValue(''); };
+  const cancel = () => { send({ promptId: prompt.id, cancel: true }); setValue(''); };
   const onKey = (e: KeyboardEvent) => {
     e.stopPropagation();
     const target = e.target as HTMLInputElement;

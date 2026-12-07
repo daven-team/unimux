@@ -45,6 +45,12 @@ export function createMcApi(t: McTransport): McApi {
     getMcpInfo: () => t.invoke('mcp:info'),
     retryMcp: () => t.invoke('mcp:retry'),
     automation: (operation, input) => t.invoke('automation:execute', operation, input),
+    mcpApp: {
+      ready: () => t.invoke('mcp:app-ready'),
+      done: (answer) => t.invoke('mcp:app-action:done', answer),
+      answerConfirm: (id, allow) => t.invoke('mcp:confirm:answer', id, allow),
+      answerSecret: (id, answer) => t.invoke('mcp:secret:answer', id, answer),
+    },
     spawnCell: (req) => t.invoke('cell:spawn', req),
     cliStatus: () => t.invoke('cli:status'),
     cliRecheck: (id) => t.invoke('cli:recheck', id),

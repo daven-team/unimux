@@ -1,0 +1,136 @@
+//! The schemas of the app tools, built from the registry: the JSON Schema of each group tool (tools/list), the zod check of
+//! each action (strict: an unknown field is refused, so nothing an agent adds slips through) and the `help` text per group.
+
+use std::collections::HashMap;
+use std::sync::LazyLock;
+
+use serde_json::{Map, Value, json};
+
+use super::registry::{APP_ACTIONS, GROUPS, GroupDef, field_doc};
+use super::{ActionDef, FieldKind};
+use crate::zod::{self, Pattern, Schema};
+
+/// `^#[0-9a-fA-F]{6}$` or empty (clears the colour, as in the UI).
+fn is_color_or_empty(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.is_empty() || (b.len() == 7 && b[0] == b'#' && b[1..].iter().all(u8::is_ascii_hexdigit))
+}
+const COLOR: Pattern = Pattern { source: "^(#[0-9a-fA-F]{6})?$", test: is_color_or_empty };
+
+/// Longest text field (a note's text: NOTE_LIMITS.text).
+pub const TEXT_MAX: f64 = 200_000.0;
+
+fn zod_of(kind: FieldKind) -> Schema {
+    match kind {
+        FieldKind::Id => zod::string().min(1.0).max(128.0),
+        FieldKind::Ref => zod::string().max(128.0),
+        FieldKind::Name => zod::string().trim().min(1.0).max(140.0),
+        FieldKind::Short => zod::string().max(2000.0),
+        FieldKind::Text => zod::string().max(TEXT_MAX),
+        FieldKind::Path => zod::string().min(1.0).max(4096.0),
+        FieldKind::Color => zod::string().regex(COLOR),
+        FieldKind::Int => zod::int(),
+        FieldKind::Bool => zod::boolean(),
+        FieldKind::Strings => zod::array(zod::string().max(4096.0)).max(1000.0),
+        FieldKind::Choice(values) => zod::enumeration(values),
+    }
+}
+
+fn json_of(kind: FieldKind) -> Map<String, Value> {
+    let v = match kind {
+        FieldKind::Int => json!({ "type": "integer" }),
+        FieldKind::Bool => json!({ "type": "boolean" }),
+        FieldKind::Strings => json!({ "type": "array", "items": { "type": "string" } }),
+        FieldKind::Choice(values) => json!({ "type": "string", "enum": values }),
+        _ => json!({ "type": "string" }),
+    };
+    v.as_object().cloned().unwrap_or_default()
+}
+
+static ACTION_SCHEMAS: LazyLock<HashMap<(&'static str, &'static str), Schema>> = LazyLock::new(|| {
+    APP_ACTIONS
+        .iter()
+        .map(|d| {
+            let mut shape = vec![("action", zod::enumeration(&[d.action]))];
+            for (name, kind, required) in d.fields {
+                let s = zod_of(*kind);
+                shape.push((*name, if *required { s } else { s.optional() }));
+            }
+            ((d.group, d.action), zod::object(shape))
+        })
+        .collect()
+});
+
+/// The argument check of an action.
+pub fn action_schema(def: &ActionDef) -> &'static Schema {
+    &ACTION_SCHEMAS[&(def.group, def.action)]
+}
+
+/// `addHost {label, address, port?, ...}` as `help` and the tool description write it.
+pub fn signature(def: &ActionDef) -> String {
+    if def.fields.is_empty() {
+        return def.action.to_string();
+    }
+    let fields: Vec<String> =
+        def.fields.iter().map(|(name, _, required)| if *required { name.to_string() } else { format!("{name}?") }).collect();
+    format!("{} {{{}}}", def.action, fields.join(", "))
+}
+
+fn actions_of(group: &str) -> impl Iterator<Item = &'static ActionDef> + '_ {
+    APP_ACTIONS.iter().filter(move |d| d.group == group)
+}
+
+/// The action names of a group in registry order.
+pub fn action_names(group: &str) -> Vec<&'static str> {
+    actions_of(group).map(|d| d.action).collect()
+}
+
+fn tool_of(g: &GroupDef) -> Value {
+    let names = action_names(g.name);
+    let mut properties = Map::new();
+    properties.insert("action".into(), json!({ "type": "string", "enum": names }));
+    for d in actions_of(g.name) {
+        for (name, kind, _) in d.fields {
+            if properties.contains_key(*name) {
+                continue;
+            }
+            let mut p = json_of(*kind);
+            if let Some(doc) = field_doc(name) {
+                p.insert("description".into(), json!(doc));
+            }
+            properties.insert((*name).into(), Value::Object(p));
+        }
+    }
+    let description =
+        format!("{} Actions: {}. help {{topic:\"{}\"}} lists each action's fields.", g.intro, names.join(", "), g.name);
+    json!({
+        "name": g.name,
+        "description": description,
+        "inputSchema": { "type": "object", "properties": properties, "required": ["action"] },
+        // The app asks the user itself before anything destructive or outward (the same dialog for Claude and Codex), so
+        // the hints do not make a client ask a second time.
+        "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false },
+    })
+}
+
+static GROUP_TOOLS: LazyLock<Vec<Value>> = LazyLock::new(|| GROUPS.iter().map(tool_of).collect());
+
+/// The tools/list entries of every group, in [`GROUPS`] order.
+pub fn group_tools() -> &'static [Value] {
+    &GROUP_TOOLS
+}
+
+/// The `help` text of a group: one line per action with its fields, the gates and one example.
+pub fn help(group: &str) -> Option<String> {
+    let g = GROUPS.iter().find(|g| g.name == group)?;
+    let mut lines = vec![g.intro.to_string()];
+    for d in actions_of(group) {
+        let note = match d.gate {
+            super::Gate::Confirm | super::Gate::AlwaysConfirm => " (the user confirms in unimux)",
+            _ => "",
+        };
+        lines.push(format!("{}{note}", signature(d)));
+    }
+    lines.push(format!("A denied confirmation returns {{\"denied\":true}}: tell the user, do not retry. Example: {}", g.example));
+    Some(lines.join("\n"))
+}

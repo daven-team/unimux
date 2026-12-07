@@ -11,6 +11,7 @@
 //! M3: the automation service of 1.1.4's automation.ts ([`service::AutomationService`]): the 27 operations over the
 //! StateController, the runtime statuses and wait_for; the app supplies the runtime through [`service::AutomationDeps`].
 
+pub mod apptools;
 pub mod automation;
 pub mod catalog;
 pub mod elicit;
@@ -26,6 +27,7 @@ mod surrogate_ids;
 pub mod tools;
 pub mod zod;
 
+pub use apptools::{AppActions, AppCall, ConfirmText};
 pub use automation::{Automation, OpError};
 pub use catalog::Role;
 pub use host::McpTools;

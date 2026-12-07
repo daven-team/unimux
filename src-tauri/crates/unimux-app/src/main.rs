@@ -20,6 +20,7 @@ mod hooks;
 mod ipc;
 mod lifecycle;
 mod mac_chrome;
+mod mcp_app;
 mod open_files;
 mod port_message;
 mod pty_transport;

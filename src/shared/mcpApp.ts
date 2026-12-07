@@ -1,0 +1,48 @@
+// 1.2.8: unimux tools for agents (MCP app tools): what travels between the app core (unimux-app src/mcp_app) and the main
+// window. A window action runs the same src/shared functions the UI calls (src/renderer/src/mcpApp.ts); a confirmation or a
+// password question shows in the main window's dialog (components/McpAppDialog.tsx). Passwords typed there go to the core
+// as the answer of today's SSH / DB prompts and never to the agent.
+import type { DbPrompt } from './db';
+import type { McpConfirmKey } from './mcpAppMessages';
+
+/** An app action for the main window (`mcp:app-action`). `projectId` is the calling cell's project. */
+export interface McpAppRequest {
+  id: string;
+  cell: string;
+  projectId: string | null;
+  group: string;
+  action: string;
+  args: Record<string, unknown>;
+}
+
+/** The main window's answer to an app action (`mcpApp.done`). */
+export type McpAppAnswer = { id: string; ok: true; result?: unknown } | { id: string; ok: false; error: string };
+
+/** Who asks in a dialog: the calling cell's name (or its ID) and colour. */
+export interface McpAsker { cell: string; cellName: string; cellColor?: string }
+
+/** A confirmation (`mcp:confirm`), or `done` when it was answered elsewhere or timed out (the dialog drops it). */
+export type McpConfirmRequest =
+  | { id: string; done: true }
+  | (McpAsker & { id: string; done?: undefined; actionKey: McpConfirmKey; target: string; params?: Record<string, string> });
+
+/** A password question (`mcp:secret`) with the shape of today's SSH / DB prompts, or `done`. */
+export type McpSecretRequest =
+  | { id: string; done: true }
+  | (McpAsker & { id: string; done?: undefined; target: string; prompt: DbPrompt });
+
+/** The user's answer to a password question: the reply of the SSH cell card / DB login (null: closed without answering). */
+export type McpSecretAnswer =
+  | { promptId: string; cancel: true }
+  | { promptId: string; values: string[]; remember?: boolean; useSaved?: boolean }
+  | { promptId: string; hostKey: 'once' | 'save' | 'replace' };
+
+/** window.mc.mcpApp: the main window's side of the app tools. */
+export interface McpAppApi {
+  /** The window listens (again after a reload): window actions may come, open dialogs are sent again. */
+  ready(): Promise<void>;
+  /** Answers an app action. False when the core no longer waits for it. */
+  done(answer: McpAppAnswer): Promise<boolean>;
+  answerConfirm(id: string, allow: boolean): Promise<boolean>;
+  answerSecret(id: string, answer: McpSecretAnswer | null): Promise<boolean>;
+}

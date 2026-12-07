@@ -29,6 +29,8 @@ pub struct McpService {
     pub server: Arc<McpServer>,
     /// The automation service (M3): the tools' operations and `automation:execute`.
     pub automation: Arc<AutomationService>,
+    /// 1.2.8: the app tools' side in the app (core actions, the main window's actions and dialogs).
+    pub bridge: Arc<crate::mcp_app::AppBridge>,
     /// True from launch until the first start attempt ended (`McpInfo.starting`).
     starting: AtomicBool,
     /// The message of the last failed start (`McpInfo.error`), cleared by a successful one.
@@ -119,6 +121,7 @@ impl McpService {
             Config { version: env!("CARGO_PKG_VERSION").to_string(), log: Arc::new(move |m| crash.warn(m)), ..Config::default() };
         let tr = translator(ctx.state.clone());
         let automation = crate::commands::automation::create(ctx);
+        let bridge = crate::mcp_app::AppBridge::for_app(ctx, &automation);
         #[cfg(feature = "test-bridge")]
         let (host, fake): (Arc<dyn ToolHost>, _) = {
             let state = ctx.state.clone();
@@ -126,12 +129,12 @@ impl McpService {
             let host: Arc<dyn ToolHost> = if fake_tools() {
                 Arc::new(test_tools::BridgeTools(McpTools::with_tr(Arc::new(fake.clone()), tr)))
             } else {
-                Arc::new(test_tools::BridgeTools(McpTools::with_tr(automation.clone(), tr)))
+                Arc::new(test_tools::BridgeTools(McpTools::with_tr_app(automation.clone(), tr, bridge.clone())))
             };
             (host, fake)
         };
         #[cfg(not(feature = "test-bridge"))]
-        let host: Arc<dyn ToolHost> = McpTools::with_tr(automation.clone(), tr);
+        let host: Arc<dyn ToolHost> = McpTools::with_tr_app(automation.clone(), tr, bridge.clone());
         let server = Arc::new(McpServer::new(host, cfg));
         let weak = Arc::downgrade(&server);
         automation.set_probe(Arc::new(move |cell| weak.upgrade().map_or("off", |s| s.connection(cell).as_str())));
@@ -143,6 +146,7 @@ impl McpService {
         Arc::new(Self {
             server,
             automation,
+            bridge,
             starting: AtomicBool::new(true),
             error: Mutex::new(None),
             push_pending: AtomicBool::new(false),
@@ -249,6 +253,7 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         let s = s.clone();
         async move { Ok(s.info()) }
     });
+    register_app_tools(r, ctx, &service(ctx).bridge);
 
     let (c, s) = (ctx.clone(), service(ctx));
     r.invoke("mcp:retry", move |_| {
@@ -258,6 +263,49 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
                 McpService::start(c, s.clone(), 0).await;
             }
             Ok(s.info())
+        }
+    });
+}
+
+/// 1.2.8: the main window's side of the app tools. Only the main window answers; a reload takes its readiness back (what it
+/// was running fails at once) until its renderer says `mcp:app-ready` again.
+fn register_app_tools(r: &mut RouterBuilder, ctx: &Arc<AppContext>, bridge: &Arc<crate::mcp_app::AppBridge>) {
+    let b = Arc::downgrade(bridge);
+    ctx.on_main_page_started(move || {
+        if let Some(b) = b.upgrade() {
+            b.window.set_ready(false);
+        }
+    });
+    let b = bridge.clone();
+    r.invoke("mcp:app-ready", move |call| {
+        let b = b.clone();
+        async move {
+            if call.caller.is_main() {
+                b.window_ready();
+            }
+            Ok(Value::Null)
+        }
+    });
+    let b = bridge.clone();
+    r.invoke("mcp:app-action:done", move |call| {
+        let b = b.clone();
+        async move { Ok(json!(call.caller.is_main() && b.window.answer(call.arg(0)))) }
+    });
+    let b = bridge.clone();
+    r.invoke("mcp:confirm:answer", move |call| {
+        let b = b.clone();
+        async move {
+            let id = call.arg(0).as_str().unwrap_or_default();
+            Ok(json!(call.caller.is_main() && b.dialogs.answer_confirm(id, call.arg(1) == &Value::Bool(true))))
+        }
+    });
+    let b = bridge.clone();
+    r.invoke("mcp:secret:answer", move |call| {
+        let b = b.clone();
+        async move {
+            let id = call.arg(0).as_str().unwrap_or_default();
+            let answer = Some(call.arg(1).clone()).filter(|a| a.is_object());
+            Ok(json!(call.caller.is_main() && b.dialogs.answer_secret(id, answer)))
         }
     });
 }

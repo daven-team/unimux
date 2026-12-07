@@ -78,7 +78,7 @@ mod tests {
         assert!(builder.errors().is_empty(), "{:?}", builder.errors());
         let router = builder.build(ctx.guard.clone());
         let report = router.report();
-        assert_eq!(report.len(), 225);
+        assert_eq!(report.len(), 229);
         for channel in [
             "state:load",
             "state:snapshot",
@@ -101,7 +101,9 @@ mod tests {
         }
         // W7: the status reports of the windows (relay, taskbar, observers).
         assert_eq!(report["cell:runtime"], Status::Implemented);
-        for channel in ["mcp:info", "mcp:retry"] {
+        for channel in
+            ["mcp:info", "mcp:retry", "mcp:app-ready", "mcp:app-action:done", "mcp:confirm:answer", "mcp:secret:answer"]
+        {
             assert_eq!(report[channel], Status::Implemented, "{channel}");
         }
         ctx.saver.stop();
