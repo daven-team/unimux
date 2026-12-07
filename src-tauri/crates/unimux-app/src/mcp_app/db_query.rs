@@ -108,26 +108,48 @@ const PG_SIDE_EFFECTS: &[&str] = &[
     "pg_read_binary_file",
     "pg_ls_",
     "pg_stat_file",
+    // They run SQL given as text, which can spell any call out of pieces.
+    "query_to_xml",
+    "cursor_to_xml",
+    "ts_stat",
 ];
 
 /// The text with every comment (`--` to the line end, nested `/* */`) replaced by one blank; string literals, quoted
-/// identifiers and dollar-quoted bodies are kept as they are, so a quoted function name is still seen and a comment can
-/// never sit between a name and its `(`. An unclosed comment swallows the rest.
-fn without_comments(sql: &str) -> String {
+/// identifiers and dollar-quoted bodies (`$$...$$`, `$tag$...$tag$`) are kept as they are, so a quoted function name is
+/// still seen and a comment can never sit between a name and its `(`. None when the text cannot be read the way the server
+/// reads it for sure: an unclosed string, identifier, comment or dollar quote, or a backslash in a string (an `E'...'`
+/// escape, or a server with `standard_conforming_strings` off, would end the string elsewhere). Such a statement asks.
+fn without_comments(sql: &str) -> Option<String> {
     let c: Vec<char> = sql.chars().collect();
+    let ident = |ch: char| ch.is_alphanumeric() || ch == '_' || ch == '$';
     let mut out = String::with_capacity(sql.len());
     let mut i = 0;
     while i < c.len() {
         match c[i] {
             q @ ('\'' | '"') => {
-                out.push(q);
-                i += 1;
-                while i < c.len() {
-                    out.push(c[i]);
-                    i += 1;
-                    if c[i - 1] == q {
-                        break;
+                let close = (i + 1..c.len()).find(|&j| c[j] == q)?;
+                if q == '\'' && c[i + 1..close].contains(&'\\') {
+                    return None;
+                }
+                out.extend(&c[i..=close]);
+                i = close + 1;
+            }
+            '$' if i == 0 || !ident(c[i - 1]) => {
+                // `$tag$` with an empty tag or an identifier one opens a dollar quote; `$1` is a parameter.
+                let mut j = i + 1;
+                if j < c.len() && (c[j].is_alphabetic() || c[j] == '_') {
+                    while j < c.len() && (c[j].is_alphanumeric() || c[j] == '_') {
+                        j += 1;
                     }
+                }
+                if j < c.len() && c[j] == '$' {
+                    let tag = &c[i..=j];
+                    let close = (j + 1..c.len()).find(|&k| c[k..].starts_with(tag))?;
+                    out.extend(&c[i..close + tag.len()]);
+                    i = close + tag.len();
+                } else {
+                    out.push('$');
+                    i += 1;
                 }
             }
             '-' if c.get(i + 1) == Some(&'-') => {
@@ -138,7 +160,10 @@ fn without_comments(sql: &str) -> String {
             }
             '/' if c.get(i + 1) == Some(&'*') => {
                 let mut depth = 0usize;
-                while i < c.len() {
+                loop {
+                    if i >= c.len() {
+                        return None;
+                    }
                     if c[i] == '/' && c.get(i + 1) == Some(&'*') {
                         depth += 1;
                         i += 2;
@@ -160,16 +185,15 @@ fn without_comments(sql: &str) -> String {
             }
         }
     }
-    out
+    Some(out)
 }
 
 /// The names of the functions a statement calls (an identifier, maybe schema-qualified or quoted, before `(`), lower case,
-/// with the comments taken out first.
-fn called_functions(sql: &str) -> Vec<String> {
-    let sql = without_comments(sql);
+/// in its text without comments ([`without_comments`]).
+fn called_functions(code: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut word = String::new();
-    let mut chars = sql.chars().peekable();
+    let mut chars = code.chars().peekable();
     while let Some(c) = chars.next() {
         if c.is_alphanumeric() || matches!(c, '_' | '$' | '"' | '.') {
             word.push(c);
@@ -192,11 +216,19 @@ fn called_functions(sql: &str) -> Vec<String> {
 }
 
 /// A PostgreSQL statement that calls a function of [`PG_SIDE_EFFECTS`] (other dialects: their read-only session is enough).
-/// A Unicode-escaped identifier (`U&"..."`) can spell any name, so it always counts as one.
+/// A Unicode-escaped identifier (`U&"..."`) can spell any name, and a text [`without_comments`] cannot read for sure may
+/// hide a call, so both count as one.
 pub fn calls_side_effects(sql: &str, dialect: Dialect) -> bool {
-    dialect == Dialect::Postgres
-        && (without_comments(sql).to_ascii_lowercase().contains("u&\"")
-            || called_functions(sql).iter().any(|f| PG_SIDE_EFFECTS.iter().any(|x| f.starts_with(x))))
+    if dialect != Dialect::Postgres {
+        return false;
+    }
+    match without_comments(sql) {
+        None => true,
+        Some(code) => {
+            code.to_ascii_lowercase().contains("u&\"")
+                || called_functions(&code).iter().any(|f| PG_SIDE_EFFECTS.iter().any(|x| f.starts_with(x)))
+        }
+    }
 }
 
 /// What `query` runs without asking: only reads, and calls nothing that acts outside the read.
@@ -838,6 +870,16 @@ pub(crate) mod tests {
             "SELECT dblink('host=x', 'select 1')",
             "SELECT pg_read_file('/etc/passwd')",
             "SELECT pg_ls_dir('.')",
+            // Text the scanner and the server would read differently: it asks.
+            "SELECT $$ -- $$, pg_terminate_backend(42)",
+            "SELECT $t$ /* $t$, pg_terminate_backend(42) -- */",
+            "SELECT E'\\'', pg_terminate_backend(42), ''",
+            "SELECT '\\', 1",
+            "SELECT 'open",
+            "SELECT 1 /* open",
+            "SELECT $q$ open",
+            "SELECT query_to_xml('select pg_termi' || 'nate_backend(42)', true, true, '')",
+            "SELECT * FROM ts_stat('select to_tsvector(x) from t')",
         ] {
             assert!(!sql_reads(sql, Dialect::Postgres), "{sql}");
         }
@@ -845,6 +887,7 @@ pub(crate) mod tests {
             "SELECT '/* x */' || name FROM t -- pg_terminate_backend(1)",
             "SELECT 1 /* pg_terminate_backend(1) */",
             "SELECT \"user\" FROM t",
+            "SELECT $$ pg_terminate_backend $$, 'it''s', a$b FROM t WHERE id = $1",
         ] {
             assert!(sql_reads(sql, Dialect::Postgres), "{sql}");
         }
