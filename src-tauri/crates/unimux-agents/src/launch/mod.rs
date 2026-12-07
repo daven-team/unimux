@@ -57,8 +57,9 @@ impl Shell {
     }
 }
 
-/// How long Codex waits for one unimux MCP tool call (its default is 60 s).
-pub const MCP_TOOL_TIMEOUT_SEC: u32 = 180;
+/// How long Codex waits for one unimux MCP tool call (its default is 60 s); 1.2.8: 600 s, so an app action the user
+/// confirms in unimux and then a clone or push fit.
+pub const MCP_TOOL_TIMEOUT_SEC: u32 = 600;
 
 /// PowerShell single-quoted literal.
 pub fn ps_quote(s: &str) -> String {

@@ -212,7 +212,7 @@ fn codex_gets_its_overrides_and_the_prompt_last() {
             "-c",
             "mcp_servers.unimux.bearer_token_env_var=\"UNIMUX_MCP_TOKEN\"",
             "-c",
-            "mcp_servers.unimux.tool_timeout_sec=180",
+            "mcp_servers.unimux.tool_timeout_sec=600",
             "next task",
         ])
     );

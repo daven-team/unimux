@@ -205,6 +205,9 @@ async fn keeps_roles_and_mcp_optional_and_revokes_access_when_disabled() {
     assert_eq!(grid["cells"][0]["startupPrompt"], "Just my original prompt");
     assert_eq!(model::tasks(&f.get()).len(), 0);
     let first = str_of(&created["cellIds"][0]);
+    // 1.2.8: without a role the cell is a member while unimux tools for agents are on, else MCP is off for it.
+    assert_eq!(f.ok("get_context", json!({}), Some(&first)).await["role"], "member");
+    edit_state(&f, |s| s["settings"]["agentTools"] = json!(false));
     assert!(f.err("get_context", json!({}), Some(&first)).await.contains("disabled"));
     f.ok("set_role", json!({ "cellId": first, "role": "worker" }), None).await;
     assert_eq!(f.ok("get_context", json!({}), Some(&first)).await["role"], "worker");
@@ -1484,4 +1487,87 @@ async fn a_finished_task_wins_over_an_exited_agent_and_all_true_waits_for_every_
     let r = all.await.unwrap().unwrap();
     assert_eq!(r["event"], "tasks");
     assert_eq!((r["tasks"][0]["status"].clone(), r["tasks"][1]["status"].clone()), (json!("completed"), json!("blocked")));
+}
+
+// ── 1.2.8: members (agent cells without a role while unimux tools for agents are on) ──
+
+const MEMBER: &str = "c-member";
+
+fn with_member(state: &mut Value) {
+    let cells = state["projects"][0]["tabs"][0]["cells"].as_array_mut().unwrap();
+    cells.push(json!({ "id": MEMBER, "profileId": "claude", "color": "#34d399" }));
+    cells.push(json!({ "id": "c-shell", "profileId": "shell" }));
+    cells.push(json!({ "id": "c-ssh", "profileId": "claude", "ssh": { "hostId": "h1" } }));
+}
+
+#[test]
+fn member_for_role_less_agent_cell_when_switch_on() {
+    let mut s = initial();
+    with_member(&mut s);
+    assert_eq!(crate::automation::role_in_state(&s, MEMBER), Some(Role::Member));
+    assert!(crate::automation::agent_tools_on(&s));
+    s["settings"]["agentTools"] = json!(true);
+    assert_eq!(crate::automation::role_in_state(&s, MEMBER), Some(Role::Member));
+}
+
+#[test]
+fn none_for_shell_ssh_or_switch_off() {
+    let mut s = initial();
+    with_member(&mut s);
+    assert_eq!(crate::automation::role_in_state(&s, "c-shell"), None);
+    assert_eq!(crate::automation::role_in_state(&s, "c-ssh"), None);
+    s["settings"]["agentTools"] = json!(false);
+    assert!(!crate::automation::agent_tools_on(&s));
+    assert_eq!(crate::automation::role_in_state(&s, MEMBER), None);
+    // Role cells keep their team role with the switch off.
+    assert_eq!(crate::automation::role_in_state(&s, WORKER), Some(Role::Worker));
+    assert_eq!(crate::automation::role_in_state(&s, COORDINATOR), Some(Role::Coordinator));
+}
+
+#[tokio::test]
+async fn member_calls_fail_after_switch_off() {
+    let mut s = initial();
+    with_member(&mut s);
+    let f = fixture_with(FakeDeps::new(), s);
+    let ctx = f.ok("get_context", json!({}), Some(MEMBER)).await;
+    assert_eq!((ctx["cellId"].clone(), ctx["role"].clone()), (json!(MEMBER), json!("member")));
+    assert_eq!(f.service.role_of(MEMBER), Some(Role::Member));
+    // Team operations need a team role.
+    let text = f.err("send_message", json!({ "toCellId": WORKER, "text": "hi" }), Some(MEMBER)).await;
+    assert!(text.contains("team role"), "{text}");
+    assert!(f.err("read_inbox", json!({}), Some(MEMBER)).await.contains("team role"));
+    // A member started before the switch went off keeps its token: every call fails from then on.
+    edit_state(&f, |s| s["settings"]["agentTools"] = json!(false));
+    assert_eq!(
+        f.err("get_context", json!({}), Some(MEMBER)).await,
+        "Agent MCP integration is disabled or the cell is no longer available."
+    );
+    assert_eq!(f.service.role_of(MEMBER), None);
+    assert_eq!(f.ok("get_context", json!({}), Some(WORKER)).await["role"], "worker");
+}
+
+#[test]
+fn member_is_not_coordinator() {
+    let mut s = initial();
+    with_member(&mut s);
+    assert_eq!(coordinator_in(&s, Some(MEMBER)).unwrap_err().describe(), COORDINATOR_ONLY);
+    assert!(coordinator_in(&s, Some(COORDINATOR)).is_ok());
+}
+
+#[test]
+fn member_catalog_has_app_access_without_team_tools_or_delegation() {
+    use crate::catalog::{self, Delegation, Who};
+    let who = Who { cell: MEMBER, name: Some(&json!("Helper")), project: Some(&json!("Own project")) };
+    let text = catalog::instructions(Some(Role::Member), &who, &Delegation::default());
+    assert!(text.contains("app tools"), "{text}");
+    assert!(text.starts_with("Unimux: you are cell c-member \"Helper\" (member) in project Own project."), "{text}");
+    let lead = catalog::coordinator_role_note(&Delegation::default());
+    assert!(!text.contains(&lead) && !text.contains("Delegate") && !text.contains("wait_for"), "{text}");
+    let names: Vec<&str> = catalog::tools_for_role(Some(Role::Member)).iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert!(names.contains(&"get_context") && names.contains(&"help"), "{names:?}");
+    for team in ["create_task", "read_inbox", "wait_for", "send_message", "update_task", "list_agents", "snippets"] {
+        assert!(!names.contains(&team), "{team}");
+    }
+    assert_eq!(Role::parse("member"), Some(Role::Member));
+    assert_eq!(Role::Member.as_str(), "member");
 }

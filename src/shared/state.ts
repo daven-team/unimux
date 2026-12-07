@@ -53,7 +53,7 @@ export function defaultState(platform: AppPlatform = 'win32'): AppState {
     sftp: defaultSftpPlaces(),
     dbConnections: [],
     dbGroupColors: {},
-    settings: { language: null, fontSize: 13, shell: defaultShell(platform), lastProfileId: 'claude', updateMode: DEFAULT_UPDATE_MODE, showAiUsage: true, usageIntervalMinutes: 5, usageCollapsed: false, alerts: defaultAlerts(), accountSwitch: defaultAutoSwitch(), backgroundLoad: DEFAULT_BACKGROUND_LOAD, shortcuts: {}, confirmCloseWorking: true, scrollbackLines: DEFAULT_SCROLLBACK_LINES, sshTheme: DEFAULT_SSH_THEME, stripScope: DEFAULT_STRIP_SCOPE, delegation: { ...DEFAULT_DELEGATION } },
+    settings: { language: null, fontSize: 13, shell: defaultShell(platform), lastProfileId: 'claude', updateMode: DEFAULT_UPDATE_MODE, showAiUsage: true, usageIntervalMinutes: 5, usageCollapsed: false, alerts: defaultAlerts(), accountSwitch: defaultAutoSwitch(), backgroundLoad: DEFAULT_BACKGROUND_LOAD, shortcuts: {}, confirmCloseWorking: true, scrollbackLines: DEFAULT_SCROLLBACK_LINES, sshTheme: DEFAULT_SSH_THEME, stripScope: DEFAULT_STRIP_SCOPE, delegation: { ...DEFAULT_DELEGATION }, agentTools: true, agentToolsConfirm: true },
     sidebarCollapsed: false,
     snippetsOpen: true,
     notesOpen: false,
@@ -531,6 +531,9 @@ export function normalizeState(raw: unknown, platform: AppPlatform = 'win32'): A
       alerts: readAlerts(r.settings as Record<string, unknown> | undefined),
       accountSwitch: normalizeAutoSwitch(r.settings?.accountSwitch),
       delegation: normalizeDelegation(r.settings?.delegation),
+      // 1.2.8: on unless switched off (anything but `false` counts as on).
+      agentTools: r.settings?.agentTools !== false,
+      agentToolsConfirm: r.settings?.agentToolsConfirm !== false,
     },
     // A damaged project (no id or path) or tab is dropped or repaired on its own instead of rejecting the whole file.
     projects: (r.projects as unknown[]).filter((p): p is Project => isRecord(p) && typeof p.id === 'string' && typeof p.path === 'string').map((p) => ({

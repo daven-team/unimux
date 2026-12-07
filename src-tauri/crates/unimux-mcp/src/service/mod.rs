@@ -100,6 +100,8 @@ pub trait AutomationDeps: Send + Sync + 'static {
 const DISABLED: &str = "Agent MCP integration is disabled or the cell is no longer available.";
 const TARGET: &str = "Target must be an active agent cell with MCP enabled: see list_agents for cell IDs.";
 const COORDINATOR_ONLY: &str = "This operation requires the coordinator role: ask your coordinator (send_message) instead.";
+pub(crate) const TEAM_ROLE_ONLY: &str =
+    "This needs a team role (worker or coordinator); this cell has none. The user can give it one in the cell's role menu.";
 const PAUSED: &str = "Automation is paused by the user.";
 const ACCESS_DENIED: &str = "Project access denied.";
 const AGENT_NOT_FOUND: &str = "Agent cell not found.";
@@ -115,6 +117,8 @@ const READS: [&str; 8] =
     ["get_context", "read_inbox", "list_agents", "list_library", "get_snippet", "get_tasks", "get_messages", "wait_for"];
 const UI_ONLY: [&str; 4] = ["set_paused", "set_role", "mark_pasted", "remove_items"];
 const PAUSE_FREE: [&str; 5] = ["set_paused", "set_role", "update_task", "acknowledge_message", "remove_items"];
+/// What a member (an agent cell without a team role, 1.2.8) may run; team operations need a role.
+const MEMBER_OPS: [&str; 1] = ["get_context"];
 
 pub(crate) fn fail<T>(text: impl Into<String>) -> Result<T, OpError> {
     Err(OpError::Message(text.into()))
@@ -136,18 +140,21 @@ impl Found {
 
 // ── the checks, over one state ───────────────────────────────────────────────
 
-/// AutomationService.actor: a cell with a role, no SSH cell, no shell profile.
+/// AutomationService.actor: an agent cell (no SSH cell, no shell profile) with a role, or 1.2.8 without one while
+/// Settings > Agents allows unimux tools for agents (a member). A member started before the switch went off keeps its
+/// token, so this is checked on every call.
 pub(crate) fn actor_in(state: &Value, actor: &str) -> Result<Found, OpError> {
     let Some((project, tab, cell)) = model::find(state, actor) else { return fail(DISABLED) };
-    if !truthy(cell.get("role")) || !model::is_agent_cell(state, &cell) {
+    if !crate::automation::mcp_cell(state, &cell) || !model::is_agent_cell(state, &cell) {
         return fail(DISABLED);
     }
     Ok(Found { project, tab, cell })
 }
 
-/// AutomationService.role.
+/// AutomationService.role: the cell's role, `"member"` without one.
 pub(crate) fn role_in(state: &Value, actor: &str) -> Result<Value, OpError> {
-    Ok(actor_in(state, actor)?.cell.get("role").cloned().unwrap_or(Value::Null))
+    let cell = actor_in(state, actor)?.cell;
+    Ok(cell.get("role").filter(|r| truthy(Some(r))).cloned().unwrap_or_else(|| json!(Role::Member.as_str())))
 }
 
 /// AutomationService.coordinator: an agent caller must be a coordinator (the user always may).
@@ -362,9 +369,9 @@ impl AutomationService {
         orphans.len()
     }
 
-    /// AutomationService.roleOf: the MCP role of a cell, None while MCP is disabled for it.
+    /// AutomationService.roleOf: the MCP role of a cell (`"member"` without a team role), None while MCP is disabled for it.
     pub fn role(&self, cell: &str) -> Option<String> {
-        actor_in(&self.state.get(), cell).ok().and_then(|f| f.cell.get("role").and_then(Value::as_str).map(str::to_string))
+        role_in(&self.state.get(), cell).ok().and_then(|r| r.as_str().map(str::to_string))
     }
 
     /// `state.change(fn, undefined, batch)` over an editable copy.
@@ -414,9 +421,12 @@ impl AutomationService {
         let actor = actor.as_deref();
         let state = self.state.get();
         if let Some(act) = actor {
-            actor_in(&state, act)?;
+            let found = actor_in(&state, act)?;
             if UI_ONLY.contains(&op.as_str()) {
                 return fail("This operation is controlled by the user.");
+            }
+            if !truthy(found.cell.get("role")) && !MEMBER_OPS.contains(&op.as_str()) {
+                return fail(TEAM_ROLE_ONLY);
             }
         }
         if model::paused(&state)

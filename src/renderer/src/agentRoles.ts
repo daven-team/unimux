@@ -13,7 +13,7 @@ export async function changeAgentRole(cellId: string, role: AgentRole | null): P
     if (!found) return;
     const resume = !!found.cell.session;
     const choice = await askChoice(tr('Zastosuj rolę i uruchom agenta ponownie'),
-      `${tr(role === 'coordinator' ? 'Koordynator' : role === 'worker' ? 'Wykonawca' : 'Bez MCP')}\n\n${tr(resume ? 'Rozmowa zostanie wznowiona. Nowa rola MCP zacznie działać po restarcie.' : 'Agent uruchomi nową rozmowę, ponieważ nie ma jeszcze zapisanej sesji.')}`,
+      `${tr(role === 'coordinator' ? 'Koordynator' : role === 'worker' ? 'Wykonawca' : 'Bez roli')}\n\n${tr(resume ? 'Rozmowa zostanie wznowiona. Nowa rola MCP zacznie działać po restarcie.' : 'Agent uruchomi nową rozmowę, ponieważ nie ma jeszcze zapisanej sesji.')}`,
       [{ label: tr('Zastosuj później'), value: 'later' }, { label: tr(resume ? 'Zastosuj i wznów' : 'Zastosuj i uruchom'), value: 'restart', primary: true }]);
     if (!choice) return;
     await window.mc.automation('set_role', { cellId, role });

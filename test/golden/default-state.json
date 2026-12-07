@@ -125,7 +125,9 @@
    "delegation": {
     "mode": "auto",
     "maxAgents": 4
-   }
+   },
+   "agentTools": true,
+   "agentToolsConfirm": true
   },
   "sidebarCollapsed": false,
   "snippetsOpen": true,
@@ -259,7 +261,9 @@
    "delegation": {
     "mode": "auto",
     "maxAgents": 4
-   }
+   },
+   "agentTools": true,
+   "agentToolsConfirm": true
   },
   "sidebarCollapsed": false,
   "snippetsOpen": true,

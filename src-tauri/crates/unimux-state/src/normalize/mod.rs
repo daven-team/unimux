@@ -387,6 +387,30 @@ mod tests {
         assert_eq!(load(None), true);
     }
 
+    // settings "agent tools switches default to on, only false turns them off"
+    #[test]
+    fn agent_tools_switches_default_on_and_keep_only_false() {
+        let fresh = state::default_state(Platform::Win32);
+        for key in ["agentTools", "agentToolsConfirm"] {
+            assert_eq!(fresh["settings"][key], true, "{key}");
+            let load = |v: Option<Value>| {
+                let mut s = fresh.clone();
+                match v {
+                    Some(v) => s["settings"][key] = v,
+                    None => {
+                        s["settings"].as_object_mut().unwrap().remove(key);
+                    }
+                }
+                StateNormalizer.normalize(s, Platform::Win32).unwrap()["settings"][key].clone()
+            };
+            assert_eq!(load(None), true, "{key}");
+            assert_eq!(load(Some(json!("no"))), true, "{key}");
+            assert_eq!(load(Some(json!(0))), true, "{key}");
+            assert_eq!(load(Some(json!(false))), false, "{key}");
+            assert_eq!(load(Some(json!(true))), true, "{key}");
+        }
+    }
+
     #[test]
     fn uses_zsh_on_macos_and_keeps_only_the_shells_of_the_current_platform() {
         assert_eq!(state::default_state(Platform::Darwin)["settings"]["shell"], "zsh");

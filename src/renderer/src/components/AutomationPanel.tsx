@@ -641,7 +641,7 @@ function AgentsView({ ctx, info, runtime, tasks, projectId, exits }: { ctx: Ctx;
             <span className="team-row-meta"><span>{grid.name}{cell.worktree ? ` · ${cell.worktree.branch}` : ''}</span></span>
           </span>
           {/* 1.1.3: one quiet state cluster: the status mark with its word, and an MCP chip whose dot says connected, waiting
-              for the agent or needing a restart (the full sentence in its tooltip). No chip without a role: the role menu says "Bez MCP". */}
+              for the agent or needing a restart (the full sentence in its tooltip). No chip without a role: the role menu says "Bez roli". */}
           <span className="team-agent-state">
             <span className={`team-agent-run ${status} ${ended ? 'ended' : never ? 'never-started' : ''}`} title={runTitle}>{runtime || ended || never ? <><StatusMark kind={runKind} />{runText}</> : '…'}</span>
             {cell.role && (() => {

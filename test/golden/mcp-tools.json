@@ -791,7 +791,8 @@
  "roles": {
   "get_context": [
    "coordinator",
-   "worker"
+   "worker",
+   "member"
   ],
   "list_agents": [
    "coordinator",
@@ -843,7 +844,8 @@
   ],
   "help": [
    "coordinator",
-   "worker"
+   "worker",
+   "member"
   ]
  },
  "taskCapable": [

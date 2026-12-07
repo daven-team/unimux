@@ -242,6 +242,10 @@ export interface Settings {
   sidePanels?: Partial<Record<'monitor' | 'waiting', boolean>>;
   /** 1.1.4: how a coordinator delegates and how many agents it uses at once (Settings > Agenci, shared/delegation.ts). */
   delegation: DelegationSettings;
+  /** 1.2.8: Claude Code and Codex cells get the unimux MCP app tools, also without a role (Settings > Agenci); applies at the agent's next start. */
+  agentTools: boolean;
+  /** 1.2.8: an agent's app action that removes, pushes or writes to a server waits for the user's Allow in unimux (writing queries and installing a key always do). */
+  agentToolsConfirm: boolean;
 }
 
 export interface AppState {

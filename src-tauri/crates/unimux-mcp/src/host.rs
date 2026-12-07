@@ -254,11 +254,14 @@ impl<A: Automation> Run<'_, A> {
             let parsed = schema.parse(&args).map_err(OpError::Invalid)?;
             return self.run(name, parsed).await.map(Some);
         }
-        if catalog::LEGACY_OPERATIONS.contains(&name) && schemas::operation(name).is_some() {
+        // The legacy names are team operations of 1.1.4 prompts; a member (no team role) has none of them.
+        if role != Some(Role::Member) && catalog::LEGACY_OPERATIONS.contains(&name) && schemas::operation(name).is_some() {
             return self.exec(name, args, true).await.map(Some);
         }
         if tool.is_some() {
-            return fail(if role.is_some() {
+            return fail(if role == Some(Role::Member) {
+                crate::service::TEAM_ROLE_ONLY
+            } else if role.is_some() {
                 "This tool requires the coordinator role."
             } else {
                 "Agent MCP integration is disabled or the cell is no longer available."

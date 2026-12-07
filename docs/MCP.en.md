@@ -91,7 +91,7 @@ The Streamable HTTP server listens on `127.0.0.1` on a random port. Each cell re
 
 ## Claude Code and Codex
 
-Claude gets `--mcp-config` with a per-cell file (`type: http`, literal header `Authorization: Bearer <cell token>`); Codex gets `-c mcp_servers.unimux.url=...`, `bearer_token_env_var="UNIMUX_MCP_TOKEN"` and `tool_timeout_sec=180` (the default 60 s is too short for a `create_grid` with many worktrees). Both connect to the local server and see the same tools. The schemas are flat (no `$ref`, `anyOf` or `null` types) because Codex passes them to the model unchanged.
+Claude gets `--mcp-config` with a per-cell file (`type: http`, literal header `Authorization: Bearer <cell token>`); Codex gets `-c mcp_servers.unimux.url=...`, `bearer_token_env_var="UNIMUX_MCP_TOKEN"` and `tool_timeout_sec=600` (the default 60 s is too short for a `create_grid` with many worktrees or an action the user confirms first). Both connect to the local server and see the same tools. The schemas are flat (no `$ref`, `anyOf` or `null` types) because Codex passes them to the model unchanged.
 
 Only Codex honours the tool hints, and it asks the user before a call unless the tool is `readOnlyHint`, or both `destructiveHint` and `openWorldHint` are false (Claude Code asks according to its own permission rules). The hints are:
 

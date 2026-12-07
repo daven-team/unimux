@@ -82,11 +82,22 @@ pub fn profile<'a>(state: &'a Value, id: Option<&Value>) -> Option<&'a Value> {
         .or_else(|| profiles.first())
 }
 
-/// AutomationService.roleOf over a state: the cell exists, has a role, is no SSH cell and its profile is not a shell.
+/// Settings > Agents "unimux tools for agents" (1.2.8, `settings.agentTools`): on unless the user turned it off.
+pub fn agent_tools_on(state: &Value) -> bool {
+    state.pointer("/settings/agentTools") != Some(&Value::Bool(false))
+}
+
+/// Whether a cell of the state may use MCP: no SSH cell, a role or (1.2.8) none while [`agent_tools_on`]. The profile is
+/// not looked at (see [`role_in_state`] for the full check).
+pub fn mcp_cell(state: &Value, cell: &Value) -> bool {
+    !crate::js::truthy(cell.get("ssh")) && (crate::js::truthy(cell.get("role")) || agent_tools_on(state))
+}
+
+/// AutomationService.roleOf over a state: the cell exists, is no SSH cell and its profile is not a shell; its role, or
+/// [`Role::Member`] for a cell without one while [`agent_tools_on`].
 pub fn role_in_state(state: &Value, cell: &str) -> Option<Role> {
     let (_, _, c) = find_cell(state, cell)?;
-    let role = c.get("role");
-    if !crate::js::truthy(role) || crate::js::truthy(c.get("ssh")) {
+    if !mcp_cell(state, c) {
         return None;
     }
     // No profile at all: `getProfile(...).cli` threw, and roleOf answered undefined.
@@ -94,5 +105,10 @@ pub fn role_in_state(state: &Value, cell: &str) -> Option<Role> {
     if crate::js::is_str(profile.get("cli"), "shell") {
         return None;
     }
-    role.and_then(Value::as_str).and_then(Role::parse)
+    let role = c.get("role");
+    if !crate::js::truthy(role) {
+        return Some(Role::Member);
+    }
+    // A stored role is a team role; "member" is only ever derived.
+    role.and_then(Value::as_str).and_then(Role::parse).filter(|r| *r != Role::Member)
 }

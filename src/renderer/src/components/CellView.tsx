@@ -205,7 +205,7 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
     ...(!ssh ? [{ sep: true as const }, ...profileItems()] : []),
     ...(!ssh && profile.cli !== 'shell' ? [
       { sep: true as const },
-      { label: tr('Bez MCP'), onClick: () => { void changeAgentRole(cell.id, null); } },
+      { label: tr('Bez roli'), onClick: () => { void changeAgentRole(cell.id, null); } },
       { label: tr('Koordynator'), onClick: () => { void changeAgentRole(cell.id, 'coordinator'); } },
       { label: tr('Wykonawca'), onClick: () => { void changeAgentRole(cell.id, 'worker'); } },
     ] : []),
@@ -335,13 +335,13 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
           : statusLabel && <span className={`status-text ${status} ${markKind}${exitFailed ? ' error' : ''}`} title={`${tr(statusLabel.key, statusLabel.params)}${tookLine}`}><StatusMark kind={markKind} /><span className="label">{tr(statusLabel.key, statusLabel.params)}</span>{timed && <TurnTime cellId={cell.id} />}</span>}
         <span className="actions">
           {profile.cli !== 'shell' && !ssh && <button className={`mcp-control ${cell.role ?? 'disabled'} ${mcpInfo.connectedCellIds?.includes(cell.id) ? 'connected' : ''}`}
-            aria-label={`${tr('Rola / MCP')}: ${tr(cell.role === 'coordinator' ? 'Koordynator' : cell.role === 'worker' ? 'Wykonawca' : 'Bez MCP')}`}
-            title={`${tr(cell.role === 'coordinator' ? 'Koordynator' : cell.role === 'worker' ? 'Wykonawca' : 'Bez MCP')} · ${tr(cell.role ? mcpInfo.connectedCellIds?.includes(cell.id) ? 'MCP działa' : mcpInfo.configuredCellIds?.includes(cell.id) ? 'MCP skonfigurowane · oczekiwanie na agenta' : 'Wymaga restartu' : 'Rola / MCP')}`}
+            aria-label={`${tr('Rola / MCP')}: ${tr(cell.role === 'coordinator' ? 'Koordynator' : cell.role === 'worker' ? 'Wykonawca' : 'Bez roli')}`}
+            title={`${tr(cell.role === 'coordinator' ? 'Koordynator' : cell.role === 'worker' ? 'Wykonawca' : 'Bez roli')} · ${tr(cell.role ? mcpInfo.connectedCellIds?.includes(cell.id) ? 'MCP działa' : mcpInfo.configuredCellIds?.includes(cell.id) ? 'MCP skonfigurowane · oczekiwanie na agenta' : 'Wymaga restartu' : 'Rola / MCP')}`}
             onClick={(e) => openMenuAt(e.currentTarget, [
               { header: tr('Rola / MCP') },
               { label: tr('Koordynator'), hint: cell.role === 'coordinator' ? '✓' : undefined, onClick: () => void changeAgentRole(cell.id, 'coordinator') },
               { label: tr('Wykonawca'), hint: cell.role === 'worker' ? '✓' : undefined, onClick: () => void changeAgentRole(cell.id, 'worker') },
-              { label: tr('Bez MCP'), hint: !cell.role ? '✓' : undefined, onClick: () => void changeAgentRole(cell.id, null) },
+              { label: tr('Bez roli'), hint: !cell.role ? '✓' : undefined, onClick: () => void changeAgentRole(cell.id, null) },
             ])}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               {cell.role === 'coordinator' ? <><circle cx="12" cy="5" r="2" /><circle cx="5" cy="19" r="2" /><circle cx="19" cy="19" r="2" /><path d="M12 7v6M5 17v-4h14v4" /></> : <><path d="M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4" />{!cell.role && <path d="m3 3 18 18" />}</>}

@@ -185,7 +185,7 @@ try {
   await until(() => evaluate('document.querySelector(".cell-table .role-select").dataset.role === "worker"'), 'preset MCP role');
   await evaluate('document.querySelector(".cell-table .role-select").click()');
   await until(() => evaluate('!!document.querySelector(".menu")'), 'styled role menu');
-  await evaluate('Array.from(document.querySelectorAll(".menu-item")).find(b => b.textContent.includes("Bez MCP")).click()');
+  await evaluate('Array.from(document.querySelectorAll(".menu-item")).find(b => b.textContent.includes("Bez roli")).click()');
   await evaluate('Array.from(document.querySelectorAll(".modal-foot button")).find(b => b.textContent.startsWith("Otwórz grid")).click()');
   await until(async () => (await snapshot()).state.projects[0].tabs.length === 3, 'ordinary UI grid');
   // The new grid opens next to the active one, so it is found by id, not by position.

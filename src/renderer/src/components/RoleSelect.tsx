@@ -10,7 +10,7 @@ export function RoleSelect({ value, disabled, onChange }: { value?: AgentRole; d
   return <button type="button" className={`select role-select ${value ?? ''}`} aria-label={tr('Rola agenta')} aria-haspopup="menu" data-role={value ?? ''} disabled={disabled}
     onClick={(e) => openMenuAt(e.currentTarget, [
       { header: tr('Rola / MCP') },
-      { label: tr('Bez MCP'), hint: !value ? '✓' : undefined, onClick: () => onChange(undefined) },
+      { label: tr('Bez roli'), hint: !value ? '✓' : undefined, onClick: () => onChange(undefined) },
       { label: tr('Koordynator'), hint: value === 'coordinator' ? '✓' : undefined, onClick: () => onChange('coordinator') },
       { label: tr('Wykonawca'), hint: value === 'worker' ? '✓' : undefined, onClick: () => onChange('worker') },
       { sep: true },
@@ -18,5 +18,5 @@ export function RoleSelect({ value, disabled, onChange }: { value?: AgentRole; d
       { header: delegation.mode === 'auto'
         ? tr('Koordynator sam deleguje duże zadania (do {max} agentów)', { max: delegation.maxAgents })
         : tr('Koordynator deleguje tylko na prośbę') },
-    ])}>{tr(value === 'coordinator' ? 'Koordynator' : value === 'worker' ? 'Wykonawca' : 'Bez MCP')}<IChevron /></button>;
+    ])}>{tr(value === 'coordinator' ? 'Koordynator' : value === 'worker' ? 'Wykonawca' : 'Bez roli')}<IChevron /></button>;
 }

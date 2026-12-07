@@ -279,14 +279,14 @@ try {
     const token = await h.issueToken(h.worker);
     // The same overrides buildCliCommand gives a Codex cell (src/shared/profiles.ts).
     const args = ['exec', '--skip-git-repo-check', '-c', 'model_provider="mock"', '-c', `model_providers.mock={name="mock",base_url="${base}/v1",wire_api="responses",env_key="MOCK_KEY"}`,
-      '-c', `mcp_servers.unimux.url="${h.url}"`, '-c', 'mcp_servers.unimux.bearer_token_env_var="UNIMUX_MCP_TOKEN"', '-c', 'mcp_servers.unimux.tool_timeout_sec=180', '-m', 'gpt-5', 'Use unimux get_context.'];
+      '-c', `mcp_servers.unimux.url="${h.url}"`, '-c', 'mcp_servers.unimux.bearer_token_env_var="UNIMUX_MCP_TOKEN"', '-c', 'mcp_servers.unimux.tool_timeout_sec=600', '-m', 'gpt-5', 'Use unimux get_context.'];
     const result = await run('codex', args, { cwd: project, env: { ...process.env, CODEX_HOME: home, MOCK_KEY: 'mock', UNIMUX_MCP_TOKEN: token, NO_PROXY: '127.0.0.1' } });
     assert.match(result.stdout, /DONE/, result.stdout + result.stderr);
     const text = typeof output === 'string' ? output : JSON.stringify(output);
     assert.ok(text.includes(h.worker), `codex got get_context: ${text}`);
     report.push(`codex exec: get_context answered for the worker cell; sessions open: ${await h.sessions()}`);
 
-    // MCP_CLI_WAIT: the longest wait_for of a Codex caller (170 s) within its tool_timeout_sec of 180.
+    // MCP_CLI_WAIT: the longest wait_for of a Codex caller (170 s) within its tool_timeout_sec of 600.
     if (waitSec) {
       let waitOutput;
       const waitMock = createServer((req, res) => {

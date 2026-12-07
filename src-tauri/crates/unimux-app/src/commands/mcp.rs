@@ -325,6 +325,20 @@ mod tests {
         let tools = McpTools::with_tr(crate::commands::automation::create(&ctx), translator(state.clone()));
         assert!(tools.instructions("lead").starts_with("Unimux: you are cell lead \"Lead\" (coordinator) in project Proj."));
         assert!(tools.instructions("lead").contains("Create agents only when the user asked to delegate"));
+        // 1.2.8: a cell without a role is a member (app tools only) until Settings > Agents turns unimux tools off.
+        assert!(tools.instructions("plain").contains("(member)"));
+        assert_eq!(tools.tools("plain").len(), unimux_mcp::catalog::tools_for_role(Some(Role::Member)).len());
+        state
+            .change(
+                |s| {
+                    let mut s = s.clone();
+                    s["settings"]["agentTools"] = json!(false);
+                    Ok(s)
+                },
+                None,
+                false,
+            )
+            .unwrap();
         assert_eq!(tools.instructions("plain"), "Unimux MCP is disabled for this cell.");
         assert_eq!(tools.tools("lead").len(), unimux_mcp::catalog::tools_for_role(Some(Role::Coordinator)).len());
         assert!(tools.tools("plain").is_empty());

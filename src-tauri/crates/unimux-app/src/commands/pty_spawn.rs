@@ -12,9 +12,10 @@
 //! 4. a resume of a Claude conversation whose transcript is missing starts a new conversation with the same id; role cells
 //!    get the startup / resume task prompt (the handed-over tasks count as delivered at startup), written to
 //!    `prompts/<cell>-<seq36>.txt`;
-//! 5. Claude cells bypass the proxy for 127.0.0.1; role cells get their MCP access (a 0600 config file for Claude, the
-//!    token variable for Codex; otherwise the cell's MCP access ends), Codex its notify hook, a coordinator its delegation
-//!    rules (unless the user's Codex config sets its own developer_instructions), role cells the exit URL of the reset tail;
+//! 5. Claude cells bypass the proxy for 127.0.0.1; role cells, and 1.2.8 cells without a role while Settings > Agents
+//!    allows unimux tools for agents, get their MCP access (a 0600 config file for Claude, the token variable for Codex;
+//!    otherwise the cell's MCP access ends), Codex its notify hook, a coordinator its delegation rules (unless the user's
+//!    Codex config sets its own developer_instructions), cells with MCP the exit URL of the reset tail;
 //! 6. the bookkeeping (verifiedCodex, automation status `starting`, alive, the prompt file queue) and the spawn through
 //!    the pty service; mark `first-spawn`. 1.2.0, Windows: the agent CLI starts as the terminal's own process with the
 //!    arguments of the launch line and the shell follows it in the same terminal (no shell idles under every agent); the
@@ -309,10 +310,11 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     if is_claude {
         bypass_proxy_for_hooks(&mut env, PLATFORM);
     }
-    // The token reaches Claude through its per-cell --mcp-config file only; Codex can only read it from a variable.
-    let has_role = profile_cli != "shell" && find_cell(&state, cell).and_then(|c| c.get("role")).is_some_and(|r| truthy(Some(r)));
+    // The token reaches Claude through its per-cell --mcp-config file only; Codex can only read it from a variable. 1.2.8:
+    // a cell without a role gets it too while Settings > Agents allows unimux tools for agents (app tools, no team tools).
+    let has_mcp = profile_cli != "shell" && find_cell(&state, cell).is_some_and(|c| unimux_mcp::automation::mcp_cell(&state, c));
     let server = crate::commands::mcp::server();
-    let mcp = match (has_role, server.as_ref().and_then(|s| s.url().map(|u| (s, u)))) {
+    let mcp = match (has_mcp, server.as_ref().and_then(|s| s.url().map(|u| (s, u)))) {
         (true, Some((server, url))) => {
             let token = server.issue_token(cell);
             Some(

@@ -126,7 +126,7 @@ fn codex_gets_notify_overrides_quoted_per_shell_and_the_mcp_server_with_its_toke
     assert!(line.contains(
         "-c mcp_servers.unimux.url='http://127.0.0.1:1/mcp' -c mcp_servers.unimux.bearer_token_env_var='UNIMUX_MCP_TOKEN'"
     ));
-    assert!(line.ends_with("-c mcp_servers.unimux.tool_timeout_sec=180"));
+    assert!(line.ends_with("-c mcp_servers.unimux.tool_timeout_sec=600"));
     // A URL that is not ours never reaches the line.
     let bad = LaunchOptions { codex_notify_url: Some("http://evil/'; x".into()), ..opts(Shell::Bash) };
     assert!(build_cli_command(&codex(), &bad).is_err());

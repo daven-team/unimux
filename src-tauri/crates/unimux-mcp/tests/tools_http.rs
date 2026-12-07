@@ -359,9 +359,17 @@ async fn initializes_with_a_role_aware_instruction_and_workers_see_none_of_the_c
     h.service.change(|s| s["settings"]["delegation"] = json!({ "mode": "ask", "maxAgents": 4 }));
     let init = h.post(&lead, support::init(json!({}))).await.json();
     assert!(init["result"]["instructions"].as_str().unwrap().contains("only when the user asked to delegate"));
-    // A cell whose role is gone gets the disabled text and no tools.
+    // 1.2.8: a cell whose role is gone is a member (app tools, no team tools) while unimux tools for agents are on.
     h.service.change(|s| s["projects"][0]["tabs"][0]["cells"][2]["role"] = Value::Null);
     let plain = h.server.issue_token(REVIEWER);
+    let init = h.post(&plain, support::init(json!({}))).await.json();
+    let member = init["result"]["instructions"].as_str().unwrap();
+    assert!(member.contains("(member)") && member.contains("app tools") && !member.contains("Delegate"), "{member}");
+    let list = h.post(&plain, json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })).await.json();
+    let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["get_context", "help"]);
+    // With the switch off it gets the disabled text and no tools.
+    h.service.change(|s| s["settings"]["agentTools"] = json!(false));
     let init = h.post(&plain, support::init(json!({}))).await.json();
     assert_eq!(init["result"]["instructions"], "Unimux MCP is disabled for this cell.");
     let list = h.post(&plain, json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })).await.json();

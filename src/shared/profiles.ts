@@ -44,8 +44,8 @@ export function cellShell(cell: { shell?: ShellKind } | undefined, setting: Shel
 
 /** Profiles shipped by earlier versions, folded into their base profile. */
 export const RETIRED_PROFILES: Record<string, string> = { 'claude-opus': 'claude', 'codex-high': 'codex' };
-/** How long Codex waits for one unimux MCP tool call (its default is 60 s). */
-export const MCP_TOOL_TIMEOUT_SEC = 180;
+/** How long Codex waits for one unimux MCP tool call (its default is 60 s); 1.2.8: 600 s, so an app action the user confirms in unimux and then a clone or push fit. */
+export const MCP_TOOL_TIMEOUT_SEC = 600;
 
 /** PowerShell single-quoted literal. */
 export const psQuote = (s: string) => `'${s.replace(/'/g, "''")}'`;
@@ -131,7 +131,7 @@ export function buildCliCommand(profile: Profile, opts: LaunchOptions): string |
         // cmd does not interpret TOML single quotes; these generated values contain no spaces/apostrophes.
         parts.push('-c', opts.shell === 'cmd' ? `mcp_servers.unimux.${key}='${value}'` : shellQuote(setting, opts.shell));
       }
-      // Codex gives a tool 60 s by default; create_grid with worktrees and close_grid can take longer (a number: no quoting).
+      // Codex gives a tool 60 s by default; create_grid with worktrees, close_grid and the confirmed app actions take longer (a number: no quoting).
       parts.push('-c', `mcp_servers.unimux.tool_timeout_sec=${MCP_TOOL_TIMEOUT_SEC}`);
     }
     // A TOML literal string (single quotes; the text has none): PowerShell 5.1 passes it whole, cmd within its double quotes.

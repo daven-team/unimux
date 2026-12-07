@@ -235,6 +235,15 @@ export function SettingsPage() {
         {!searching && <div>
           <button className="btn" onClick={() => update((st) => upsertProfile(st, { id: uid(), name: tr("Nowy profil"), cli: 'claude', args: '', color: '#8b5cf6' }))}>{tr("+ Dodaj profil")}</button>
         </div>}
+        {/* 1.2.8: the unimux MCP app tools for every Claude and Codex cell (also without a role); applies at the agent's next start. */}
+        <SettingsGroup title={tr('Agenci i unimux')}>
+          <SettingRow title={tr('Narzędzia unimux dla agentów')} htmlFor="settings-agent-tools" hint={tr('Agenci Claude i Codex mogą zarządzać projektami, SSH, bazami, gitem, notatkami i snippetami. Zmiana działa po restarcie agenta.')}>
+            <input id="settings-agent-tools" className="setting-switch" type="checkbox" role="switch" checked={settings.agentTools} onChange={(e) => setSetting({ agentTools: e.target.checked })} />
+          </SettingRow>
+          <SettingRow title={tr('Pytaj przed usuwaniem, pushem i zapisem na serwerach')} htmlFor="settings-agent-tools-confirm" hint={tr('Agent czeka, aż zezwolisz na to w unimux. Zapytania zmieniające bazę danych i dodanie klucza na serwerze pytają zawsze.')}>
+            <input id="settings-agent-tools-confirm" className="setting-switch" type="checkbox" role="switch" checked={settings.agentToolsConfirm} disabled={!settings.agentTools} onChange={(e) => setSetting({ agentToolsConfirm: e.target.checked })} />
+          </SettingRow>
+        </SettingsGroup>
         {/* 1.1.4: how a coordinator delegates (shared/delegation.ts); applies at the coordinator's next start. */}
         <SettingsGroup title={tr('Zespół AI: koordynator')}>
           <SettingRow title={tr('Kiedy koordynator tworzy agentów')} htmlFor="settings-delegation-mode" hint={tr(delegation.mode === 'auto'

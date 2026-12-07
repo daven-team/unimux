@@ -42,7 +42,7 @@ pub fn default_state(platform: Platform) -> Value {
             "showAiUsage": true, "usageIntervalMinutes": 5, "usageCollapsed": false, "alerts": settings::default_alerts(),
             "accountSwitch": settings::default_auto_switch(), "backgroundLoad": "project", "shortcuts": {}, "confirmCloseWorking": true,
             "scrollbackLines": 5000, "sshTheme": settings::DEFAULT_SSH_THEME, "stripScope": "all",
-            "delegation": {"mode": "auto", "maxAgents": 4},
+            "delegation": {"mode": "auto", "maxAgents": 4}, "agentTools": true, "agentToolsConfirm": true,
         },
         "sidebarCollapsed": false,
         "snippetsOpen": true,
@@ -182,6 +182,10 @@ fn normalize_settings(rs: Option<&Value>, d: &Map<String, Value>, platform: Plat
     s.insert("alerts".into(), alerts);
     s.insert("accountSwitch".into(), settings::normalize_auto_switch(g("accountSwitch")));
     s.insert("delegation".into(), settings::normalize_delegation(g("delegation")));
+    // 1.2.8: unimux tools for agents and their confirmations, on unless switched off (anything but `false` counts as on).
+    for k in ["agentTools", "agentToolsConfirm"] {
+        s.insert(k.into(), Value::Bool(g(k) != Some(&Value::Bool(false))));
+    }
     for k in settings::LEGACY_ALERT_KEYS {
         s.shift_remove(k);
     }

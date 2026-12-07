@@ -64,7 +64,7 @@ Serwer Streamable HTTP nasłuchuje tylko na `127.0.0.1`, na losowym porcie. Każ
 
 ## Claude Code i Codex
 
-Claude dostaje `--mcp-config` z plikiem komórki (`type: http`, nagłówek `Authorization: Bearer <token komórki>` wpisany dosłownie), Codex - `-c mcp_servers.unimux.url=...`, `bearer_token_env_var="UNIMUX_MCP_TOKEN"` i `tool_timeout_sec=180` (domyślne 60 s nie wystarcza na `create_grid` z wieloma worktree). Oba klienty łączą się z lokalnym serwerem i widzą te same narzędzia; schematy są płaskie (bez `$ref`, `anyOf` i typów `null`), bo Codex przekazuje je modelowi bez zmian.
+Claude dostaje `--mcp-config` z plikiem komórki (`type: http`, nagłówek `Authorization: Bearer <token komórki>` wpisany dosłownie), Codex - `-c mcp_servers.unimux.url=...`, `bearer_token_env_var="UNIMUX_MCP_TOKEN"` i `tool_timeout_sec=600` (domyślne 60 s nie wystarcza na `create_grid` z wieloma worktree ani na akcję, którą użytkownik najpierw potwierdza). Oba klienty łączą się z lokalnym serwerem i widzą te same narzędzia; schematy są płaskie (bez `$ref`, `anyOf` i typów `null`), bo Codex przekazuje je modelowi bez zmian.
 
 Wskazówki narzędzi uwzględnia tylko Codex: pyta użytkownika przed wywołaniem, chyba że narzędzie ma `readOnlyHint` albo `destructiveHint` i `openWorldHint` są fałszywe (Claude Code pyta według własnych reguł uprawnień). Ustawienia:
 
