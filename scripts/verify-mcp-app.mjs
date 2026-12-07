@@ -34,7 +34,8 @@ writeFileSync(join(data, 'state.json'), JSON.stringify({
     cells: [{ id: LEAD, name: 'Lead', profileId: 'claude', role: 'coordinator' }, { id: WORKER, name: 'Worker', profileId: 'claude', role: 'worker' }],
   }] }],
   profiles: [{ id: 'claude', name: 'Claude', cli: 'claude', args: '', color: '#d97757' }, { id: 'shell', name: 'Terminal', cli: 'shell', args: '', color: '#7a7a7a' }],
-  snippets: [], presets: [], settings: { language: 'en', fontSize: 13, notifications: false, shell: win ? 'cmd' : 'bash', lastProfileId: 'claude' },
+  // The team access of 1.1.4 (1.2.8: with unimux tools for agents off; verify-mcp-app-tools.mjs checks them on).
+  snippets: [], presets: [], settings: { language: 'en', fontSize: 13, notifications: false, shell: win ? 'cmd' : 'bash', lastProfileId: 'claude', agentTools: false },
   sidebarCollapsed: false, snippetsOpen: false, sidebarWidth: 228, snippetsWidth: 210,
 }));
 const home = scratchHome(root);
