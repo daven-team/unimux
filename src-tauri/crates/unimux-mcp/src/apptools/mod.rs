@@ -111,6 +111,9 @@ pub struct AppCall {
     pub cancel: CancellationToken,
     /// The call's progress reporter, when the client asked for progress (long actions may report their own steps).
     pub progress: Option<Progress>,
+    /// What the dialog of this call named that the action must still find when it runs ([`ConfirmText::pinned`]; git push:
+    /// the folder, its branch and the remote branch). Null when the app pinned nothing.
+    pub pinned: Value,
 }
 
 /// What a confirmation dialog shows: the action (a Polish key with `{target}`) and its target in plain words.
@@ -120,11 +123,20 @@ pub struct ConfirmText {
     pub target: String,
     /// More parameters of the key, if it has any besides `{target}`.
     pub params: Vec<(&'static str, String)>,
+    /// What the target names that can change before the action runs (the branch a push takes): [`AppActions::describe`]
+    /// sets it, the run gets it as [`AppCall::pinned`] and refuses when it no longer finds it. Null: nothing pinned.
+    pub pinned: Value,
 }
 
 impl ConfirmText {
     pub fn new(action_key: &'static str, target: impl Into<String>) -> Self {
-        Self { action_key, target: target.into(), params: Vec::new() }
+        Self { action_key, target: target.into(), params: Vec::new(), pinned: Value::Null }
+    }
+
+    /// What the run must still find ([`Self::pinned`]).
+    pub fn pin(mut self, pinned: Value) -> Self {
+        self.pinned = pinned;
+        self
     }
 
     /// One more parameter of the key (`{name}` in it).
@@ -420,6 +432,7 @@ impl AppTools {
             args: parsed,
             cancel: CancellationToken::new(),
             progress: ctx.progress.clone(),
+            pinned: Value::Null,
         };
         if gate == Gate::Read {
             call.cancel = ctx.cancel.clone();
@@ -543,7 +556,7 @@ impl AppTools {
 /// the app named it ([`AppActions::describe`]) with the outcome.
 async fn work(
     app: Arc<dyn AppActions>,
-    call: AppCall,
+    mut call: AppCall,
     def: &'static ActionDef,
     target: String,
     ask: bool,
@@ -558,6 +571,8 @@ async fn work(
         }
     };
     let target = text.target.clone();
+    // The run checks that what the dialog named still holds (the branch a push takes may change while the user reads it).
+    call.pinned = text.pinned.clone();
     if ask && !app.confirm(&cell, text).await {
         app.record(&cell, &group, &action, &target, "denied");
         return (target, Ok(json!({ "denied": true })));

@@ -1,7 +1,7 @@
 // "Publish to GitHub" of the Git panel: types, the repository name rules and request validation shared by main and the renderer.
 // Pure (no process, no DOM). The token itself never appears here: it lives in main only (src/main/github).
 import type { GitErrorCode } from './git';
-import { isRequestId } from './git';
+import { isRequestId, isSafeRef } from './git';
 
 /**
  * The client id of unimux's GitHub OAuth App (device flow, scope GITHUB_DEVICE_SCOPE). Empty: the app has no OAuth App registered yet, so
@@ -56,7 +56,8 @@ export interface GithubDeviceStart {
   expiresIn: number;
 }
 
-export interface GithubPublishRequest { requestId: string; name: string; private: boolean; worktree?: string }
+/** `branch`: the branch the publish was allowed for (the unimux tools for agents); refused when another one is checked out. */
+export interface GithubPublishRequest { requestId: string; name: string; private: boolean; worktree?: string; branch?: string }
 
 export interface GithubPublishResult {
   /** "owner/name" */
@@ -125,7 +126,9 @@ export function validatePublishRequest(input: unknown): Checked<GithubPublishReq
     if (typeof req.worktree !== 'string' || req.worktree.length > 1000 || req.worktree.includes('\0')) return invalid;
     worktree = req.worktree;
   }
-  return { ok: true, value: { requestId: req.requestId, name: req.name, private: req.private, ...(worktree ? { worktree } : {}) } };
+  if (req.branch !== undefined && !isSafeRef(req.branch)) return invalid;
+  const branch = req.branch === undefined ? {} : { branch: req.branch };
+  return { ok: true, value: { requestId: req.requestId, name: req.name, private: req.private, ...(worktree ? { worktree } : {}), ...branch } };
 }
 
 /** A device-flow id main handed out (a UUID). */

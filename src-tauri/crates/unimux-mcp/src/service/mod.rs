@@ -39,7 +39,7 @@ use crate::catalog::Role;
 use crate::js::Obj;
 use crate::schemas;
 use crate::tools::BoxFuture;
-pub use grid::{NO_COORDINATOR_RESTORE, archived_team, restore_refusal};
+pub use grid::{NO_COORDINATOR_RESTORE, TeamSlots, archived_team, restore_refusal};
 use model::{TaskIndex, id, is_closed, list, text};
 pub use status::StatusMap;
 
@@ -241,6 +241,9 @@ struct Book {
     /// 1.2.8: the team cells (role or prompt) each non-coordinator started with create_grid in this run of the app (its
     /// limit of Settings > Agents counts the ones still running).
     created_by: HashMap<String, HashSet<String>>,
+    /// 1.2.8: the agent slots calls hold for team cells not started yet ([`grid::TeamSlots`]), by slot id.
+    team_slots: HashMap<u64, usize>,
+    next_team_slots: u64,
 }
 
 #[derive(Clone, Copy, PartialEq)]

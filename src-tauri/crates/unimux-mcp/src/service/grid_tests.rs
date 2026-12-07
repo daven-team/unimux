@@ -233,17 +233,58 @@ async fn restoring_an_archived_team_counts_against_the_limit() {
     let e = s.service.restore_team(MEMBER, "g-old").unwrap_err().describe();
     assert!(e.contains("at most 2 agents"), "{e}");
     s.edit(|st| st["settings"]["delegation"]["maxAgents"] = json!(3));
-    let team = s.service.restore_team(MEMBER, "g-old").unwrap();
-    assert_eq!(team.len(), 3);
+    let slots = s.service.restore_team(MEMBER, "g-old").unwrap();
+    assert_eq!(slots.cells.len(), 3);
     // Restored, they count: the next team cell is over the limit.
     s.edit(|st| {
         let old = st["projects"][0]["archive"][0].clone();
         st["projects"][0]["tabs"].as_array_mut().unwrap().push(old);
         st["projects"][0]["archive"] = json!([]);
     });
-    s.service.restored_team(MEMBER, team);
+    let cells = slots.cells.clone();
+    slots.commit(cells);
     let e = s.err(MEMBER, "create_grid", json!({ "name": "More", "cells": [{ "profileId": "claude", "prompt": "b" }] })).await;
     assert!(e.contains("at most 3 agents") && e.contains("3 started by agents"), "{e}");
+}
+
+/// Review finding: the limit was checked before the user's answer and never again, and the cells counted only once they
+/// started, so two restores (or a restore and a create_grid) whose questions were open together each saw the whole limit
+/// free. Slots held from the check until the cells count close that.
+#[tokio::test]
+async fn slots_held_by_an_open_restore_count_for_every_other_call() {
+    let s = setup_with(|st| {
+        st["settings"]["delegation"]["maxAgents"] = json!(4);
+        let grid = |id: &str| {
+            json!({ "id": id, "name": id, "closedAt": 1, "layout": model::layout_for_count(4), "cells": (0..4)
+                .map(|i| json!({ "id": format!("{id}-{i}"), "profileId": "claude", "role": "worker" }))
+                .collect::<Vec<_>>() })
+        };
+        st["projects"][0]["archive"] = json!([grid("g-x"), grid("g-y")]);
+    });
+    // The member's restore of X holds all four slots while its question is open.
+    let x = s.service.restore_team(MEMBER, "g-x").unwrap();
+    assert_eq!(x.cells.len(), 4);
+    // Another non-coordinator restoring Y, or making a team, is refused meanwhile, before any question.
+    let e = s.service.restore_team(WORKER, "g-y").unwrap_err().describe();
+    assert!(e.contains("at most 4 agents") && e.contains("0 started by agents") && e.contains("4 more are being started"), "{e}");
+    let one = json!({ "name": "One", "cells": [{ "profileId": "claude", "prompt": "a" }] });
+    let e = s.err(WORKER, "create_grid", one.clone()).await;
+    assert!(e.contains("4 more are being started"), "{e}");
+    assert!(s.app.confirms().is_empty());
+    // Denied (the slots dropped): free again.
+    drop(x);
+    let y = s.service.restore_team(WORKER, "g-y").unwrap();
+    // A create_grid that the user allows holds its slots until its cells count, then they count as running.
+    drop(y);
+    s.edit(|st| st["settings"]["delegation"]["maxAgents"] = json!(1));
+    s.app.allow(true);
+    s.ok(WORKER, "create_grid", one.clone()).await;
+    assert!(s.service.book.lock().team_slots.is_empty(), "committed: no slot left held");
+    let e = s.service.restore_team(MEMBER, "g-x").unwrap_err().describe();
+    assert!(e.contains("1 started by agents") && !e.contains("being started"), "{e}");
+    // A coordinator holds no slots.
+    let lead = s.service.restore_team(LEAD, "g-x").unwrap();
+    assert!(lead.cells.is_empty() && s.service.book.lock().team_slots.is_empty());
 }
 
 /// Review finding: a cell without the coordinator role could start coordinators (whose agents then start more teams), and
@@ -471,12 +512,27 @@ async fn close_grid_with_running_agents_asks() {
     s.deps.idle.lock().extend(list(&s.grid(&quiet["gridId"]), "cells").iter().map(|c| c["id"].as_str().unwrap().to_string()));
     s.ok(MEMBER, "close_grid", json!({ "gridId": quiet["gridId"] })).await;
     assert_eq!(s.app.confirms().len(), 4);
+    // Review finding: an agent that ended (/exit, a crash) leaves its shell running, where the user may keep working: its
+    // "exited" status never skips the question.
+    let shell = s.ok(MEMBER, "create_grid", json!({ "name": "Left", "cells": [{ "profileId": "claude" }] })).await;
+    let cell = list(&s.grid(&shell["gridId"]), "cells")[0]["id"].as_str().unwrap().to_string();
+    s.service.statuses.set(&cell, "exited");
+    let stopped = s.deps.stopped.lock().len();
+    s.app.allow(false);
+    assert_eq!(s.ok(MEMBER, "close_grid", json!({ "gridId": shell["gridId"] })).await, json!({ "denied": true }));
+    let confirms = s.app.confirms();
+    assert_eq!((confirms[4].1.action_key, confirms[4].1.target.as_str()), (CONFIRM_CLOSE_RUNNING, "Left"));
+    assert_eq!(s.deps.stopped.lock().len(), stopped, "denied: the shell still runs");
+    assert!(s.grid(&shell["gridId"]).is_object());
+    s.app.allow(true);
+    s.ok(MEMBER, "close_grid", json!({ "gridId": shell["gridId"] })).await;
+    assert!(s.grid(&shell["gridId"]).is_null());
     // An agent's marker never skips the question.
     let again = s.ok(LEAD, "create_grid", json!({ "name": "Again", "cells": [{ "profileId": "claude" }] })).await;
     s.app.allow(false);
     let r = s.ok(LEAD, "close_grid", json!({ "gridId": again["gridId"], "app": "confirmed" })).await;
     assert_eq!(r, json!({ "denied": true }));
-    assert_eq!(s.app.confirms().len(), 5);
+    assert_eq!(s.app.confirms().len(), 7);
 }
 
 #[tokio::test]

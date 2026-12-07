@@ -56,6 +56,10 @@ pub static GROUPS: &[GroupDef] = &[
 
 /// The confirmation texts of the actions whose need to ask depends on their arguments or on what they find (Polish keys of
 /// src/shared/mcpAppMessages.ts, `{target}` filled in). The handlers pass them to `AppBridge::ask`.
+/// `git push`'s own question (its registry key): asked again by the handler when the first one could not name the branch.
+pub const CONFIRM_PUSH: &str = "wysłać (push) zmiany z {target}";
+/// `git publish` of a private repository (the registry's own key, the default).
+pub const CONFIRM_PUBLISH: &str = "opublikować prywatne repozytorium {target} na GitHubie";
 pub const CONFIRM_QUERY_WRITE: &str = "wykonać w bazie {target} zapytanie, które zmienia dane";
 pub const CONFIRM_CHECKOUT_DIRTY: &str = "przełączyć gałąź na {target} mimo niezapisanych zmian";
 pub const CONFIRM_CLONE_NONEMPTY: &str = "sklonować repozytorium do niepustego folderu {target}";
@@ -321,7 +325,7 @@ pub static APP_ACTIONS: &[ActionDef] = &[
         "push",
         C,
         &[GIT_AT[0], GIT_AT[1], opt("remote", Short), opt("branch", Short), opt("setUpstream", Bool)],
-        "wysłać (push) zmiany z {target}",
+        CONFIRM_PUSH,
         true,
         // The folder (the app resolves the caller's own one, and adds the branch and its remote).
         &["path"],
@@ -345,7 +349,7 @@ pub static APP_ACTIONS: &[ActionDef] = &[
         "publish",
         C,
         &[GIT_AT[0], GIT_AT[1], req("name", Name), opt("private", Bool), opt("description", Short)],
-        "opublikować prywatne repozytorium {target} na GitHubie",
+        CONFIRM_PUBLISH,
         true,
         // The new repository's name (the app adds the folder it comes from; the key says private or public).
         &["name"],

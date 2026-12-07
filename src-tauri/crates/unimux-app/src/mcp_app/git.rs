@@ -14,7 +14,8 @@ use serde_json::{Map, Value, json};
 use unimux_git::paths::{resolve as resolve_path, same_path};
 use unimux_mcp::apptools::Gate;
 use unimux_mcp::apptools::registry::{
-    CONFIRM_CHECKOUT_DIRTY, CONFIRM_CLONE_NONEMPTY, CONFIRM_GIT_TRUST, CONFIRM_INIT_NONEMPTY, CONFIRM_PUBLISH_PUBLIC,
+    CONFIRM_CHECKOUT_DIRTY, CONFIRM_CLONE_NONEMPTY, CONFIRM_GIT_TRUST, CONFIRM_INIT_NONEMPTY, CONFIRM_PUBLISH,
+    CONFIRM_PUBLISH_PUBLIC, CONFIRM_PUSH,
 };
 use unimux_mcp::service::model;
 use unimux_mcp::{AppCall, ConfirmText, OpError};
@@ -163,7 +164,8 @@ async fn place(bridge: &AppBridge, call: &AppCall) -> Result<Place, OpError> {
 
 /// What the question of an asking git action names ([`unimux_mcp::AppActions::describe`]): the place the handler acts on,
 /// resolved the same way. `push`: the folder with its branch and the remote branch the panel pushes to; `removeWorktree`:
-/// the worktree's full path; `publish`: the new repository (public ones with their own words) and the folder it comes from.
+/// the worktree's full path; `publish`: the new repository (public ones with their own words), the folder it comes from and
+/// its branch. Push and publish pin what they named ([`pin_of`]): the handler refuses to act on another branch or target.
 /// Arguments that name two different places are refused here, before the user is asked.
 pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> Result<ConfirmText, OpError> {
     match call.action.as_str() {
@@ -176,22 +178,60 @@ pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> 
             let at = place(bridge, call).await?;
             // Read without asking for trust here: the handler asks for it when it needs to.
             let status = once(bridge, &at, "git:status", &json!({})).await?.ok();
-            let target = status.as_ref().and_then(|s| {
-                let local = s.get("branch").and_then(Value::as_str).filter(|b| !b.is_empty())?;
-                let push = s.get("push").filter(|p| p.is_object())?;
-                Some(format!("{} ({local} -> {}/{})", at.folder(), push["remote"].as_str()?, push["branch"].as_str()?))
-            });
-            Ok(ConfirmText { target: target.unwrap_or_else(|| at.folder().to_string()), ..text })
+            let pin = pin_of(&at, status.as_ref());
+            Ok(ConfirmText { target: push_words(&pin), ..text }.pin(pin))
         }
         "publish" => {
             let at = place(bridge, call).await?;
-            let public = call.args.get("private") == Some(&Value::Bool(false));
-            let key = if public { CONFIRM_PUBLISH_PUBLIC } else { text.action_key };
-            let name = str_arg(&call.args, "name").unwrap_or_default();
-            Ok(ConfirmText::new(key, format!("{name} ({})", at.folder())))
+            let status = once(bridge, &at, "git:status", &json!({})).await?.ok();
+            Ok(publish_text(call, pin_of(&at, status.as_ref())))
         }
         _ => Ok(text),
     }
+}
+
+/// What push and publish pin ([`ConfirmText::pinned`]): the folder and, when its status could be read, its branch
+/// (`local`) and the panel's push target (`remote`, `branch`, `urlId`).
+fn pin_of(at: &Place, status: Option<&Value>) -> Value {
+    let mut pin = json!({ "folder": at.folder() });
+    let Some(s) = status else { return pin };
+    if let Some(local) = s.get("branch").and_then(Value::as_str).filter(|b| !b.is_empty()) {
+        pin["local"] = json!(local);
+    }
+    if let Some(target) = s.get("push").filter(|p| p.is_object()) {
+        for k in ["remote", "branch", "urlId"] {
+            pin[k] = target.get(k).cloned().unwrap_or(Value::Null);
+        }
+    }
+    pin
+}
+
+/// A push in the dialog's words: "folder (local -> remote/branch)", the folder alone when its branch or target is unknown.
+fn push_words(pin: &Value) -> String {
+    let text = |k: &str| pin.get(k).and_then(Value::as_str).filter(|v| !v.is_empty());
+    let folder = text("folder").unwrap_or_default();
+    match (text("local"), text("remote"), text("branch")) {
+        (Some(local), Some(remote), Some(branch)) => format!("{folder} ({local} -> {remote}/{branch})"),
+        _ => folder.to_string(),
+    }
+}
+
+/// The question of a publish: the repository's name, the folder and its branch (public ones with their own words).
+fn publish_text(call: &AppCall, pin: Value) -> ConfirmText {
+    let public = call.args.get("private") == Some(&Value::Bool(false));
+    let key = if public { CONFIRM_PUBLISH_PUBLIC } else { CONFIRM_PUBLISH };
+    let name = str_arg(&call.args, "name").unwrap_or_default();
+    let folder = pin.get("folder").and_then(Value::as_str).unwrap_or_default();
+    let target = match pin.get("local").and_then(Value::as_str) {
+        Some(branch) => format!("{name} ({folder}, {branch})"),
+        None => format!("{name} ({folder})"),
+    };
+    ConfirmText::new(key, target).pin(pin)
+}
+
+/// The folder the question named is no longer the one the action resolves to (the cell's worktree changed meanwhile).
+fn moved_folder(pin: &Value, at: &Place) -> bool {
+    pin.get("folder").and_then(Value::as_str).is_some_and(|f| !same_path(f, at.folder()))
 }
 
 // ---------- answers ----------
@@ -616,6 +656,7 @@ async fn clone(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
             args: json!({ "action": "create", "name": name, "path": path }),
             cancel: call.cancel.clone(),
             progress: None,
+            pinned: Value::Null,
         };
         match bridge.window(&add).await {
             Ok(project) => out["project"] = project,
@@ -709,7 +750,33 @@ async fn push(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
              to push first (git checkout)."
         ));
     }
-    let fields = json!({ "remote": remote, "branch": branch, "urlId": target["urlId"] });
+    // What the user allowed ([`describe`] pinned it): the same folder, branch and target, or nothing is pushed. A checkout
+    // while the dialog was open must not turn an allowed push of one branch into a push of another.
+    let now = pin_of(&at, Some(&s));
+    if call.pinned.is_object() {
+        let pin = &call.pinned;
+        let changed = || {
+            fail(format!(
+                "The user allowed pushing {}, but this would push {}. Nothing was pushed: call push again to ask the user \
+                 about it.",
+                push_words(pin),
+                push_words(&now)
+            ))
+        };
+        if moved_folder(pin, &at) {
+            return changed();
+        }
+        if pin.get("local").is_some() {
+            if ["local", "remote", "branch", "urlId"].iter().any(|k| pin.get(*k) != now.get(*k)) {
+                return changed();
+            }
+        } else if !bridge.ask(call, Gate::Confirm, CONFIRM_PUSH, push_words(&now)).await? {
+            // The question could not name the branch (the folder was not trusted yet): asked with it now.
+            return Ok(denied());
+        }
+    }
+    // `local`: the engine checks the branch again inside its write lock, so a checkout cannot slip in before the push.
+    let fields = json!({ "remote": remote, "branch": branch, "urlId": target["urlId"], "local": local });
     let Some(data) = git(bridge, call, &at, "git:push", fields).await? else { return Ok(denied()) };
     Ok(json!({ "pushed": true, "folder": at.folder(), "branch": local, "remote": remote, "remoteBranch": branch,
         "setUpstream": target["setUpstream"], "message": message_of(&data) }))
@@ -858,7 +925,29 @@ async fn publish(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     }
     let at = place(bridge, call).await?;
     let private = call.args.get("private").and_then(Value::as_bool).unwrap_or(true);
-    let fields = json!({ "name": str_arg(&call.args, "name").unwrap_or_default(), "private": private });
+    let mut fields = json!({ "name": str_arg(&call.args, "name").unwrap_or_default(), "private": private });
+    // The branch the user allowed ([`describe`] pinned it): the publisher refuses another one before creating anything.
+    if call.pinned.is_object() {
+        if moved_folder(&call.pinned, &at) {
+            return fail("The folder changed after the user allowed the publish. Nothing was published: call publish again.");
+        }
+        let branch = match call.pinned.get("local").and_then(Value::as_str) {
+            Some(branch) => Some(branch.to_string()),
+            None => {
+                // The question could not name the branch (the folder was not trusted yet): asked with it now.
+                let Some(s) = read_status(bridge, call, &at).await? else { return Ok(denied()) };
+                let now = pin_of(&at, Some(&s));
+                let branch = now.get("local").and_then(Value::as_str).map(str::to_string);
+                if branch.is_some() && !bridge.ask_text(call, Gate::Confirm, publish_text(call, now)).await? {
+                    return Ok(denied());
+                }
+                branch
+            }
+        };
+        if let Some(branch) = branch {
+            fields["branch"] = json!(branch);
+        }
+    }
     let Some(data) = git(bridge, call, &at, "github:publish", fields).await? else { return Ok(denied()) };
     let mut out = json!({ "published": true, "folder": at.folder(), "fullName": data["fullName"], "url": data["htmlUrl"],
         "branch": data["branch"], "private": private });
@@ -979,7 +1068,8 @@ mod tests {
             async move { super::run(b, call("git", &action, args)).await }
         });
         let mut question = Value::Null;
-        for _ in 0..2000 {
+        let deadline = std::time::Instant::now() + crate::mcp_app::tests::EVENT_WAIT;
+        while std::time::Instant::now() < deadline {
             let shown = lab.sent.lock().iter().filter(|(e, _)| e == "mcp:confirm").count();
             if shown > before {
                 question = last(&lab.sent, "mcp:confirm").unwrap();
@@ -1247,6 +1337,68 @@ mod tests {
         assert!(e.contains("Unrecognized key") && e.contains("path"), "{e}");
         let refs = Command::new("git").args(["rev-parse", "--verify", "--quiet", "mc/x"]).current_dir(&bare).output().unwrap();
         assert!(!refs.status.success(), "nothing reached the remote");
+    }
+
+    /// Review finding: the push the user allowed was not tied to the push that ran: a checkout while the dialog was open
+    /// pushed another branch to another remote branch, and Activity recorded the branch the user saw.
+    #[tokio::test]
+    async fn a_checkout_while_the_push_question_is_open_pushes_nothing() {
+        let lab = lab();
+        let proj = lab.root.join("proj");
+        let bare = lab.root.join("remote.git");
+        sh(&lab.root, &["init", "-q", "--bare", "-b", "main", &s(&bare)]);
+        sh(&proj, &["remote", "add", "origin", &s(&bare)]);
+        sh(&proj, &["checkout", "-q", "-b", "feature"]);
+        let pushing = through_registry(&lab, json!({ "action": "push" }));
+        let q = sent_event(&lab.sent, "mcp:confirm").await;
+        assert!(q["target"].as_str().unwrap().ends_with("(feature -> origin/feature)"), "{q}");
+        // Meanwhile the agent switches branch (a clean tree: checkout asks nothing), then the user allows the push.
+        assert_eq!(run(&lab, "checkout", json!({ "branch": "main" })).await.unwrap()["branch"], "main");
+        lab.bridge.dialogs.answer_confirm(q["id"].as_str().unwrap(), true);
+        let e = pushing.await.unwrap().unwrap_err().describe();
+        assert!(e.starts_with("The user allowed pushing") && e.ends_with("call push again to ask the user about it."), "{e}");
+        assert!(e.contains("(feature -> origin/feature)") && e.contains("(main -> origin/main)"), "{e}");
+        assert_eq!(sh(&bare, &["for-each-ref"]), "", "nothing reached the remote");
+        // The branch the question named is pushed when it is still the one checked out.
+        sh(&proj, &["checkout", "-q", "feature"]);
+        let pushing = through_registry(&lab, json!({ "action": "push" }));
+        let q = super::super::db_query::tests::nth_confirm(&lab.sent, 1).await;
+        lab.bridge.dialogs.answer_confirm(q["id"].as_str().unwrap(), true);
+        let r = pushing.await.unwrap().unwrap();
+        assert_eq!((r["branch"].as_str(), r["remoteBranch"].as_str()), (Some("feature"), Some("feature")), "{r}");
+        assert_eq!(sh(&bare, &["for-each-ref", "--format=%(refname)"]).trim(), "refs/heads/feature");
+        // publish names the branch it takes and pins it too (refused before the sign-in check when denied).
+        let publishing = through_registry(&lab, json!({ "action": "publish", "name": "demo" }));
+        let q = super::super::db_query::tests::nth_confirm(&lab.sent, 2).await;
+        assert!(q["target"].as_str().unwrap().starts_with("demo (") && q["target"].as_str().unwrap().ends_with(", feature)"));
+        lab.bridge.dialogs.answer_confirm(q["id"].as_str().unwrap(), false);
+        assert_eq!(publishing.await.unwrap(), Ok(json!({ "denied": true })));
+    }
+
+    /// The push question could not name the branch (an untrusted folder): after the trust grant the handler asks again with
+    /// the branch and its target, and a denial pushes nothing.
+    #[tokio::test]
+    async fn a_push_question_without_the_branch_is_asked_again_with_it() {
+        let lab = lab();
+        let proj = lab.root.join("proj");
+        let bare = lab.root.join("remote.git");
+        sh(&lab.root, &["init", "-q", "--bare", "-b", "main", &s(&bare)]);
+        sh(&proj, &["remote", "add", "origin", &s(&bare)]);
+        sh(&proj, &["config", "core.sshCommand", "calc"]);
+        let pushing = through_registry(&lab, json!({ "action": "push" }));
+        let nth = |n| super::super::db_query::tests::nth_confirm(&lab.sent, n);
+        let q = nth(0).await;
+        assert!(unimux_git::paths::same_path(q["target"].as_str().unwrap(), &s(&proj)), "the folder only: {q}");
+        lab.bridge.dialogs.answer_confirm(q["id"].as_str().unwrap(), true);
+        let q = nth(1).await;
+        assert_eq!(q["actionKey"], CONFIRM_GIT_TRUST, "{q}");
+        lab.bridge.dialogs.answer_confirm(q["id"].as_str().unwrap(), true);
+        let q = nth(2).await;
+        assert_eq!(q["actionKey"], unimux_mcp::apptools::registry::CONFIRM_PUSH);
+        assert!(q["target"].as_str().unwrap().ends_with("(main -> origin/main)"), "{q}");
+        lab.bridge.dialogs.answer_confirm(q["id"].as_str().unwrap(), false);
+        assert_eq!(pushing.await.unwrap(), Ok(json!({ "denied": true })));
+        assert_eq!(sh(&bare, &["for-each-ref"]), "", "nothing reached the remote");
     }
 
     #[test]

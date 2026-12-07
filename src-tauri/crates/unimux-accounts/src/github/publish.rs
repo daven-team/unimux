@@ -56,6 +56,9 @@ pub struct PublishRequest {
     pub name: String,
     pub private: bool,
     pub worktree: Option<String>,
+    /// The branch the publish was allowed for (the unimux tools for agents): refused before anything is created when
+    /// another one is checked out.
+    pub branch: Option<String>,
 }
 
 /// `validatePublishRequest(input)`: unknown fields are dropped, the name follows GitHub's rules, visibility is a boolean.
@@ -74,7 +77,12 @@ pub fn validate_publish_request(input: &Value) -> Result<PublishRequest, String>
         Some(Value::String(s)) if js::len16(s) <= 1000 && !s.contains('\0') => Some(s.clone()),
         Some(_) => return invalid(),
     };
-    Ok(PublishRequest { request_id: request_id.to_string(), name: name.to_string(), private, worktree })
+    let branch = match req.get("branch") {
+        None => None,
+        Some(v) if unimux_git::shared::is_safe_ref(v) => v.as_str().map(str::to_string),
+        Some(_) => return invalid(),
+    };
+    Ok(PublishRequest { request_id: request_id.to_string(), name: name.to_string(), private, worktree, branch })
 }
 
 fn git_fail_json(failure: &GitFailure) -> Value {
@@ -152,6 +160,10 @@ impl Publisher {
         if info.initial {
             return GhFail::new("no-commits", publish_err::NO_COMMITS).to_json();
         }
+        // Another branch than the one the user allowed: nothing is created (publish_push checks it again in its lock).
+        if req.branch.as_ref().is_some_and(|allowed| *allowed != branch) {
+            return GhFail::new("invalid", unimux_git::ops::PUSH_TARGET_CHANGED).to_json();
+        }
 
         let Some((token, source)) = self.auth.token().await else {
             return GhFail::new("auth", publish_err::SIGN_IN).to_json();
@@ -212,7 +224,13 @@ mod tests {
         let ok = validate_publish_request(&json!({"requestId": "req-000001-abcd", "name": "demo", "private": true, "extra": 1}));
         assert_eq!(
             ok,
-            Ok(PublishRequest { request_id: "req-000001-abcd".into(), name: "demo".into(), private: true, worktree: None })
+            Ok(PublishRequest {
+                request_id: "req-000001-abcd".into(),
+                name: "demo".into(),
+                private: true,
+                worktree: None,
+                branch: None
+            })
         );
         let wt = validate_publish_request(
             &json!({"requestId": "req-000001-abcd", "name": "demo", "private": false, "worktree": "C:/p-wt-x"}),
@@ -223,6 +241,10 @@ mod tests {
             validate_publish_request(&json!({"requestId": "req-000001-abcd", "name": "demo", "private": false, "worktree": ""}))
                 .unwrap();
         assert_eq!(empty_wt.worktree, None);
+        let pinned =
+            validate_publish_request(&json!({"requestId": "req-000001-abcd", "name": "demo", "private": true, "branch": "dev"}))
+                .unwrap();
+        assert_eq!(pinned.branch.as_deref(), Some("dev"));
         assert_eq!(
             validate_publish_request(&json!({"requestId": "req-000001-abcd", "name": "bad name", "private": false})),
             Err(INVALID_NAME.to_string())
@@ -237,6 +259,8 @@ mod tests {
             json!({"requestId": "req-000001-abcd", "name": "demo", "private": true, "worktree": 5}),
             json!({"requestId": "req-000001-abcd", "name": "demo", "private": true, "worktree": "a\u{0}b"}),
             json!({"requestId": "req-000001-abcd", "name": "demo", "private": true, "worktree": "a".repeat(1001)}),
+            json!({"requestId": "req-000001-abcd", "name": "demo", "private": true, "branch": "-f"}),
+            json!({"requestId": "req-000001-abcd", "name": "demo", "private": true, "branch": 5}),
         ] {
             assert_eq!(validate_publish_request(&bad), Err(INVALID.to_string()), "{bad}");
         }

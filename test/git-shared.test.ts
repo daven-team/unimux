@@ -66,6 +66,7 @@ describe('request validation', () => {
     expect(validateGitRequest('diff', { source: 'commit', hash: 'deadbeef', path: 'a.txt', oldPath: 'b.txt' })).toEqual({ ok: true, value: { source: 'commit', hash: 'deadbeef', path: 'a.txt', oldPath: 'b.txt' } });
     expect(validateGitRequest('stage', { requestId: rid, paths: [], all: true })).toEqual({ ok: true, value: { requestId: rid, paths: [], all: true } });
     expect(validateGitRequest('push', { requestId: rid, remote: 'origin', branch: 'main', urlId: 'abcdef0123456789' }).ok).toBe(true);
+    expect(validateGitRequest('push', { requestId: rid, remote: 'origin', branch: 'main', urlId: 'abcdef0123456789', local: 'dev' })).toEqual({ ok: true, value: { requestId: rid, remote: 'origin', branch: 'main', urlId: 'abcdef0123456789', local: 'dev' } });
     expect(validateGitRequest('commit', { requestId: rid, message: 'Dodaj ✓\n\nbody' }).ok).toBe(true);
     expect(validateGitRequest('checkout', { requestId: rid, branch: 'origin/x', remote: true })).toEqual({ ok: true, value: { requestId: rid, branch: 'origin/x', remote: true } });
   });
@@ -82,6 +83,7 @@ describe('request validation', () => {
       ['push', { requestId: rid, remote: '--receive-pack=x', branch: 'main' }], ['push', { requestId: rid, remote: 'origin', branch: '-f' }],
       ['push', { requestId: rid, remote: 'origin' }], ['push', { requestId: rid, remote: 'origin', branch: 'main' }],
       ['push', { requestId: rid, remote: 'origin', branch: 'main', urlId: 'xyz' }], ['push', { requestId: rid, remote: 'origin', branch: 'main', urlId: 'ABCDEF0123456789' }],
+      ['push', { requestId: rid, remote: 'origin', branch: 'main', urlId: 'abcdef0123456789', local: '-f' }], ['push', { requestId: rid, remote: 'origin', branch: 'main', urlId: 'abcdef0123456789', local: 5 }],
       ['stage', { requestId: rid, paths: [] }], ['stage', { requestId: rid, paths: ['../a'] }], ['stage', { requestId: rid, paths: 'a' }],
       ['stage', { requestId: rid, paths: [5] }], ['stage', { requestId: rid, paths: new Array(2001).fill('a') }],
       ['unstage', { requestId: rid, paths: ['a'], all: 'x' }],

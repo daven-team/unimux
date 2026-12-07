@@ -271,7 +271,19 @@ async fn fetch_pull_and_push_to_the_confirmed_target_only() {
         call(&git, &work, "push", json!({"requestId": id(), "remote": "origin", "branch": "main", "urlId": "0000000000000000"}))
             .await;
     assert_eq!(wrong.unwrap_err().0, GitErrorCode::Invalid, "a target that is not the confirmed one");
-    ok(&git, &work, "push", json!({"requestId": id(), "remote": "origin", "branch": "main", "urlId": url_id})).await;
+    // A push allowed for another local branch (the agent tools name it) is refused inside the write lock.
+    let other = call(
+        &git,
+        &work,
+        "push",
+        json!({"requestId": id(), "remote": "origin", "branch": "main", "urlId": url_id, "local": "feature"}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!((other.0, other.1.as_str()), (GitErrorCode::Invalid, unimux_git::ops::PUSH_TARGET_CHANGED));
+    assert!(lab.sh(&work, &["ls-remote", GITHUB_URL]).trim().is_empty(), "nothing reached the remote");
+    ok(&git, &work, "push", json!({"requestId": id(), "remote": "origin", "branch": "main", "urlId": url_id, "local": "main"}))
+        .await;
     let status = ok(&git, &work, "status", json!({})).await;
     assert_eq!(status["upstream"], "origin/main");
     assert_eq!(status["push"]["setUpstream"], false);

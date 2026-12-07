@@ -155,7 +155,8 @@ export interface GitBranchesRequest extends Base {}
 export interface GitMutation extends Base { requestId: string }
 export interface GitFetchRequest extends GitMutation {}
 export interface GitPullRequest extends GitMutation {}
-export interface GitPushRequest extends GitMutation { remote: string; branch: string; urlId: string }
+/** `local`: the branch the push was allowed for (the unimux tools for agents); refused when another one is checked out. */
+export interface GitPushRequest extends GitMutation { remote: string; branch: string; urlId: string; local?: string }
 /** `cached`: a display-only read (the Files tree marks) may use a scan of the last few seconds; every git run still checks itself. */
 export interface GitTrustRequest extends Base { cached?: boolean }
 export interface GitTrustGrantRequest extends GitMutation {}
@@ -327,7 +328,9 @@ export function validateGitRequest<C extends GitChannel>(channel: C, input: unkn
     case 'push': {
       const id = requestId();
       if (!id || !isSafeRemote(input.remote) || !isSafeRef(input.branch) || typeof input.urlId !== 'string' || !/^[0-9a-f]{16}$/.test(input.urlId)) return invalid;
-      return done({ ...base, requestId: id, remote: input.remote, branch: input.branch, urlId: input.urlId });
+      if (input.local !== undefined && !isSafeRef(input.local)) return invalid;
+      const local = input.local === undefined ? {} : { local: input.local };
+      return done({ ...base, requestId: id, remote: input.remote, branch: input.branch, urlId: input.urlId, ...local });
     }
     case 'stage':
     case 'unstage': {

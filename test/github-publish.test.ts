@@ -2,7 +2,7 @@
 // GitHub's error answers, the device-flow poll, the token store, the sign-in order and publishing, all with fakes (no network).
 import { describe, expect, it } from 'vitest';
 import {
-  folderBaseName, isValidRepoName, sanitizeRepoName,
+  folderBaseName, isValidRepoName, sanitizeRepoName, validatePublishRequest,
 } from '../src/shared/github';
 
 /** A fetch that answers from a list (or a function) and records every request. */
@@ -25,6 +25,16 @@ describe('repository names', () => {
   it('takes the folder name from either kind of path', () => {
     expect(folderBaseName('D:\\Projekty\\MULTICODING\\')).toBe('MULTICODING');
     expect(folderBaseName('/home/a/my app')).toBe('my app');
+  });
+});
+
+describe('publish requests', () => {
+  it('keeps a pinned branch (the agent tools) and refuses an odd one, like the Rust publisher', () => {
+    const base = { requestId: 'req-000001-abcd', name: 'demo', private: true };
+    expect(validatePublishRequest({ ...base, branch: 'dev', extra: 1 })).toEqual({ ok: true, value: { ...base, branch: 'dev' } });
+    expect(validatePublishRequest(base)).toEqual({ ok: true, value: base });
+    expect(validatePublishRequest({ ...base, branch: '-f' }).ok).toBe(false);
+    expect(validatePublishRequest({ ...base, branch: 5 }).ok).toBe(false);
   });
 });
 

@@ -566,7 +566,10 @@ impl Git {
             let Some(target) = self.push_target(&root, &branch).await else {
                 return fail(GitErrorCode::Invalid, NO_PUSH_REMOTE);
             };
-            if target.remote != req.remote || target.branch != req.branch || target.url_id != req.url_id {
+            // The target, and the branch when the request names it, are still what the user allowed (checked inside the write
+            // lock: a checkout cannot slip in between).
+            let moved = req.local.as_deref().is_some_and(|local| local != branch);
+            if moved || target.remote != req.remote || target.branch != req.branch || target.url_id != req.url_id {
                 return fail(GitErrorCode::Invalid, PUSH_TARGET_CHANGED);
             }
             let mut args: Vec<String> = vec!["push".into()];

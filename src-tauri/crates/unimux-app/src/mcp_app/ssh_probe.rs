@@ -154,6 +154,7 @@ async fn set_host_key(bridge: &AppBridge, call: &AppCall, host: &Value, key_id: 
         args: json!({ "action": "updateHost", "hostId": str_of(host, "id"), "keyId": key_id }),
         cancel: CancellationToken::new(),
         progress: None,
+        pinned: Value::Null,
     };
     match bridge.window(&update).await {
         Ok(_) => (true, None),

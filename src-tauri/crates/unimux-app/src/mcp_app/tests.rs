@@ -44,6 +44,7 @@ pub(crate) fn call(group: &str, action: &str, args: Value) -> AppCall {
         args,
         cancel: CancellationToken::new(),
         progress: None,
+        pinned: Value::Null,
     }
 }
 
@@ -52,9 +53,14 @@ pub(crate) fn last(sent: &Sent, event: &str) -> Option<Value> {
     sent.lock().iter().rev().find(|(e, _)| e == event).map(|(_, p)| p.clone())
 }
 
+/// How long the tests wait for an event, in real time: a question may follow real git or vault work (git::describe reads
+/// the status before the push question), which takes seconds on a busy machine; a paused clock would skip a tokio limit.
+pub(crate) const EVENT_WAIT: Duration = Duration::from_secs(30);
+
 /// Waits (on the paused clock too) until an event of the name was sent.
 pub(crate) async fn sent_event(sent: &Sent, event: &str) -> Value {
-    for _ in 0..200 {
+    let deadline = std::time::Instant::now() + EVENT_WAIT;
+    while std::time::Instant::now() < deadline {
         if let Some(p) = last(sent, event) {
             return p;
         }

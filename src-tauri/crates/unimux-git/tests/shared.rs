@@ -162,6 +162,13 @@ fn normalizes_a_good_request_and_drops_unknown_fields() {
         json!({ "requestId": RID, "paths": [], "all": true })
     );
     ok("push", json!({ "requestId": RID, "remote": "origin", "branch": "main", "urlId": "abcdef0123456789" }));
+    assert_eq!(
+        ok(
+            "push",
+            json!({ "requestId": RID, "remote": "origin", "branch": "main", "urlId": "abcdef0123456789", "local": "dev" })
+        ),
+        json!({ "requestId": RID, "remote": "origin", "branch": "main", "urlId": "abcdef0123456789", "local": "dev" })
+    );
     ok("commit", json!({ "requestId": RID, "message": "Dodaj ✓\n\nbody" }));
     assert_eq!(
         ok("checkout", json!({ "requestId": RID, "branch": "origin/x", "remote": true })),
@@ -205,6 +212,8 @@ fn refuses_malformed_requests() {
         ("push", json!({ "requestId": RID, "remote": "origin", "branch": "main" })),
         ("push", json!({ "requestId": RID, "remote": "origin", "branch": "main", "urlId": "xyz" })),
         ("push", json!({ "requestId": RID, "remote": "origin", "branch": "main", "urlId": "ABCDEF0123456789" })),
+        ("push", json!({ "requestId": RID, "remote": "origin", "branch": "main", "urlId": "abcdef0123456789", "local": "-f" })),
+        ("push", json!({ "requestId": RID, "remote": "origin", "branch": "main", "urlId": "abcdef0123456789", "local": 5 })),
         ("stage", json!({ "requestId": RID, "paths": [] })),
         ("stage", json!({ "requestId": RID, "paths": ["../a"] })),
         ("stage", json!({ "requestId": RID, "paths": "a" })),

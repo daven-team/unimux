@@ -843,7 +843,8 @@ pub(crate) mod tests {
 
     /// The `n`-th confirmation question the bridge sent (0-based; the "taken back" events left out).
     pub(crate) async fn nth_confirm(sent: &crate::mcp_app::tests::Sent, n: usize) -> Value {
-        for _ in 0..400 {
+        let deadline = std::time::Instant::now() + crate::mcp_app::tests::EVENT_WAIT;
+        while std::time::Instant::now() < deadline {
             let shown: Vec<Value> = sent
                 .lock()
                 .iter()

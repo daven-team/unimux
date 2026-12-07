@@ -5,11 +5,14 @@
 //!   `ssh open`, a grid cell or the user's own click later, so it is a write to the server like `installKey` (always asked,
 //!   the command shown).
 //! - `ssh addHost` / `updateHost` that would send a saved login password somewhere new: saved passwords belong to the host
-//!   or identity, not to an address, so a host moved to another address or port, or given an identity with a saved
-//!   password, would hand it to that server at the next connection (always asked, the address shown).
+//!   or identity, not to an address, so a host moved to another address or port, or signing in with another login (an
+//!   identity given or taken away) that has a saved password, would hand it to that server at the next connection (always
+//!   asked, the address shown). `ssh removeIdentity` takes the identity away from its hosts the same way: each host that
+//!   then signs in with its own saved password is asked about.
 //! - `grids restore` by a cell that is not a coordinator, of a grid with agent cells: they start again, so it is the team
-//!   create_grid asks about (Settings > Agents may turn the question off) and counts against "most agents at once". A grid
-//!   with a coordinator cell is refused: a non-coordinator never starts a coordinator (create_grid refuses it too).
+//!   create_grid asks about (Settings > Agents may turn the question off) and counts against "most agents at once": their
+//!   slots are held from the check through the question until they count as started. A grid with a coordinator cell is
+//!   refused: a non-coordinator never starts a coordinator (create_grid refuses it too).
 
 use std::sync::Arc;
 
@@ -36,8 +39,12 @@ fn list<'a>(state: &'a Value, key: &str) -> &'a [Value] {
 /// Runs a window action, after its question when it needs one (`{"denied": true}` when the user said no).
 pub async fn window(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError> {
     match (call.group.as_str(), call.action.as_str()) {
-        ("ssh", "addHost" | "updateHost") => {
-            for text in host_questions(&bridge, &call).await {
+        ("ssh", "addHost" | "updateHost" | "removeIdentity") => {
+            let questions = match call.action.as_str() {
+                "removeIdentity" => detach_questions(&bridge, &call).await,
+                _ => host_questions(&bridge, &call).await,
+            };
+            for text in questions {
                 if !bridge.ask_text(&call, Gate::AlwaysConfirm, text).await? {
                     return Ok(json!({ "denied": true }));
                 }
@@ -103,8 +110,10 @@ pub async fn host_questions(bridge: &AppBridge, call: &AppCall) -> Vec<ConfirmTe
     let moved = old_ref.is_some_and(|h| {
         normalize_address(s(h, "address")) != normalize_address(&address_after) || port_of(h.get("port")) != port_after
     });
-    let new_identity = identity_after.is_some() && identity_after != identity_before;
-    if moved || new_identity {
+    // Another login (an identity given, swapped or taken away): the saved password of the one it signs in with now goes to
+    // the host's address, also when the host itself did not move (it may have moved while its identity masked its own).
+    let new_login = identity_after != identity_before;
+    if moved || new_login {
         let saved = match saved_logins(bridge).await {
             None => true,
             Some((hosts, ids)) => match identity_after {
@@ -120,15 +129,45 @@ pub async fn host_questions(bridge: &AppBridge, call: &AppCall) -> Vec<ConfirmTe
     out
 }
 
-/// `grids restore`: the team question and the agent limit for a non-coordinator, then the main window's restore.
+/// The questions of `removeIdentity`: every host of the identity that then signs in with its own saved password (none
+/// when the identity does not exist: the window answers "not found").
+pub async fn detach_questions(bridge: &AppBridge, call: &AppCall) -> Vec<ConfirmText> {
+    let state = bridge.state();
+    let identity = s(&call.args, "identityId");
+    if identity.is_empty() || !list(&state, "sshIdentities").iter().any(|i| s(i, "id") == identity) {
+        return Vec::new();
+    }
+    let hosts: Vec<&Value> = list(&state, "sshHosts").iter().filter(|h| s(h, "identityId") == identity).collect();
+    if hosts.is_empty() {
+        return Vec::new();
+    }
+    let saved = saved_logins(bridge).await;
+    hosts
+        .into_iter()
+        .filter(|h| saved.as_ref().is_none_or(|(own, _)| own.iter().any(|x| x == s(h, "id"))))
+        .map(|h| {
+            let port = h.get("port").and_then(Value::as_u64).unwrap_or(22);
+            let address = format!("{}:{port}", normalize_address(s(h, "address")));
+            ConfirmText::new(CONFIRM_SSH_SAVED_LOGIN, s(h, "label")).with("address", address)
+        })
+        .collect()
+}
+
+/// `grids restore`: the team question and the agent limit for a non-coordinator, then the main window's restore. The
+/// limit's slots are held from the check until the restored cells count as running, so calls whose questions are open
+/// meanwhile cannot take them too.
 async fn restore(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     let id = s(&call.args, "archivedId");
     let automation = bridge.automation();
     if let Some(refusal) = restore_refusal(&bridge.state(), &call.cell, id) {
         return Err(OpError::message(refusal));
     }
-    let team = match &automation {
-        Some(a) => a.restore_team(&call.cell, id)?,
+    let slots = match &automation {
+        Some(a) => Some(a.restore_team(&call.cell, id)?),
+        None => None,
+    };
+    let team = match &slots {
+        Some(slots) => slots.cells.clone(),
         None => archived_team(&bridge.state(), &call.cell, id),
     };
     if !team.is_empty() {
@@ -144,8 +183,8 @@ async fn restore(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
         }
     }
     let out = bridge.window(call).await?;
-    if let Some(a) = automation {
-        a.restored_team(&call.cell, team);
+    if let Some(slots) = slots {
+        slots.commit(team);
     }
     Ok(out)
 }
@@ -273,6 +312,54 @@ mod tests {
         assert!(q.is_empty());
         let everything = format!("{:?} {}", lab.sent.lock(), lab.ctx.state.get());
         assert!(!everything.contains("pw-of-web") && !everything.contains("pw-of-ops"));
+    }
+
+    /// Review finding: a host's own saved password sat unchecked behind an identity: moving the host while the identity
+    /// signed in asked nothing (right then), and taking the identity away later (updateHost or removeIdentity) asked nothing
+    /// either, so the next connection sent the host's password to the address the agent picked.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn taking_an_identity_away_from_a_host_with_a_saved_password_asks() {
+        let lab = lab().await;
+        let b = &lab.bridge;
+        set(&lab.ctx, |st| {
+            st["sshHosts"][0]["identityId"] = json!(I1);
+            st["sshHosts"][1]["identityId"] = json!(I1);
+        });
+        // Step 1: the move while the identity (no saved password) signs in sends nothing: no question.
+        let q = host_questions(b, &host_call("updateHost", json!({ "hostId": H1, "address": "203.0.113.7" }))).await;
+        assert!(q.is_empty(), "{q:?}");
+        set(&lab.ctx, |st| st["sshHosts"][0]["address"] = json!("203.0.113.7"));
+        // Step 2: without the identity the host signs in with its own saved password: asked, with the address it goes to.
+        let q = host_questions(b, &host_call("updateHost", json!({ "hostId": H1, "identityId": "" }))).await;
+        assert_eq!(keys(&q), [CONFIRM_SSH_SAVED_LOGIN]);
+        assert_eq!((q[0].target.as_str(), q[0].params.clone()), ("web", vec![("address", "203.0.113.7:22".to_string())]));
+        // An identity that no longer exists counts as none.
+        let q = host_questions(b, &host_call("updateHost", json!({ "hostId": H1, "identityId": "gone" }))).await;
+        assert_eq!(keys(&q), [CONFIRM_SSH_SAVED_LOGIN]);
+        // A host without its own saved password loses its identity freely.
+        let q = host_questions(b, &host_call("updateHost", json!({ "hostId": H2, "identityId": "" }))).await;
+        assert!(q.is_empty(), "{q:?}");
+        // removeIdentity takes it away from both: only the host with a saved password is asked about, always (the
+        // questions of Settings > Agents are off here), and a denial keeps the identity.
+        set(&lab.ctx, |st| st["settings"]["agentToolsConfirm"] = json!(false));
+        let remove = call("ssh", "removeIdentity", json!({ "action": "removeIdentity", "identityId": I1 }));
+        let q = detach_questions(b, &remove).await;
+        assert_eq!(keys(&q), [CONFIRM_SSH_SAVED_LOGIN]);
+        assert_eq!((q[0].target.as_str(), q[0].params.clone()), ("web", vec![("address", "203.0.113.7:22".to_string())]));
+        lab.bridge.window_ready();
+        let running = tokio::spawn({
+            let b = lab.bridge.clone();
+            async move { window(b, remove).await }
+        });
+        let request = nth_confirm(&lab.sent, 0).await;
+        assert_eq!((request["actionKey"].as_str(), request["target"].as_str()), (Some(CONFIRM_SSH_SAVED_LOGIN), Some("web")));
+        lab.bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), false);
+        assert_eq!(running.await.unwrap(), Ok(json!({ "denied": true })));
+        assert!(last(&lab.sent, "mcp:app-action").is_none(), "denied: the window never got the removal");
+        // An identity none of whose hosts has a saved password is removed without this question.
+        let lone = call("ssh", "removeIdentity", json!({ "action": "removeIdentity", "identityId": I1 }));
+        set(&lab.ctx, |st| st["sshHosts"][0]["identityId"] = json!(""));
+        assert!(detach_questions(b, &lone).await.is_empty());
     }
 
     /// Review finding: a vault read failure must never count as "no saved password": the question is asked.

@@ -1210,6 +1210,7 @@ async fn publishing_creates_the_repository_adds_origin_and_pushes() {
         name: name.into(),
         private: true,
         worktree: None,
+        branch: None,
     };
 
     let s = setup(Gh::Token(GH_TOKEN), "", vec![created()]);
@@ -1242,6 +1243,15 @@ async fn publishing_creates_the_repository_adds_origin_and_pushes() {
     let detached = lab.repo("detached", 2);
     lab.sh(Path::new(&detached), &["checkout", "-q", "--detach", "HEAD~1"]);
     assert_eq!(publisher.publish(&detached, &detached, &req("x-detached")).await["code"], "detached");
+    assert_eq!(s.fetch.calls().len(), 1);
+    // allowed for another branch than the one checked out (the agent tools pin it): nothing is created
+    let moved = lab.repo("moved", 1);
+    let pinned = PublishRequest { branch: Some("feature".into()), ..req("x-moved") };
+    assert_eq!(
+        publisher.publish(&moved, &moved, &pinned).await,
+        json!({"ok": false, "code": "invalid", "error": unimux_git::ops::PUSH_TARGET_CHANGED})
+    );
+    assert_eq!(lab.sh(Path::new(&moved), &["remote"]).trim(), "");
     assert_eq!(s.fetch.calls().len(), 1);
 
     // a repository above the project folder answers like a refused write
@@ -1280,6 +1290,7 @@ async fn publishing_failures_keep_the_address_forget_a_refused_stored_token_and_
         name: name.into(),
         private: true,
         worktree: None,
+        branch: None,
     };
     let lab = PublishLab::new();
 

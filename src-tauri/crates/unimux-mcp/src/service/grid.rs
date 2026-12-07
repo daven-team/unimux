@@ -9,7 +9,7 @@
 //! a folder inside the project (`dir`).
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
@@ -30,6 +30,43 @@ pub(crate) const NO_COORDINATOR_CELLS: &str =
 /// The same for `grids restore` of an archived grid with a coordinator cell.
 pub const NO_COORDINATOR_RESTORE: &str =
     "This archived grid has a coordinator agent: only the user or a coordinator can restore it.";
+
+/// 1.2.8: agent slots of Settings > Agents "most agents at once" held for a non-coordinator's team cells from the limit
+/// check until the cells count as its own ([`Self::commit`]). Calls that run meanwhile count them: another `grids restore`
+/// whose question is open, a create_grid while this one makes its worktrees. Dropped without a commit (denied, failed, a
+/// question still to ask), they are free again.
+#[derive(Debug)]
+pub struct TeamSlots {
+    service: Weak<AutomationService>,
+    /// 0: nothing held (no team cells).
+    id: u64,
+    actor: String,
+    /// The cells they are for, when known before they start (an archived grid's); create_grid's are made later.
+    pub cells: Vec<String>,
+}
+
+impl TeamSlots {
+    /// The cells started: from now on they count as the actor's while they run, in the same step that frees the slots.
+    pub fn commit(self, cells: Vec<String>) {
+        if let Some(service) = self.service.upgrade() {
+            let mut book = service.book.lock();
+            book.team_slots.remove(&self.id);
+            if !cells.is_empty() {
+                book.created_by.entry(self.actor.clone()).or_default().extend(cells);
+            }
+        }
+    }
+}
+
+impl Drop for TeamSlots {
+    fn drop(&mut self) {
+        if self.id != 0
+            && let Some(service) = self.service.upgrade()
+        {
+            service.book.lock().team_slots.remove(&self.id);
+        }
+    }
+}
 
 const CANCELLED: &str = "The request ended (the MCP client disconnected or timed out) before the grid was created; nothing was kept. Retry if it is still wanted.";
 
@@ -424,11 +461,11 @@ impl AutomationService {
             return fail(refusal);
         }
         let team = cells.iter().filter(|c| is_team(c)).count();
-        if let Some(act) = actor.filter(|_| !lead && team > 0)
-            && let Some(refusal) = self.team_refusal(&state, act, team)
-        {
-            return fail(refusal);
-        }
+        // Held until the cells are recorded (or this call ends): the worktrees and the user's question take time.
+        let slots = match actor.filter(|_| !lead && team > 0) {
+            Some(act) => Some(self.reserve_team(&state, act, team, Vec::new())?),
+            None => None,
+        };
         let new_tasks = cells.iter().filter(|c| truthy(c.get("prompt")) && truthy(c.get("role"))).count();
         if new_tasks > 0 {
             let mut room = (*state).clone();
@@ -466,7 +503,7 @@ impl AutomationService {
                 existing.as_ref().map(|(_, t)| t),
                 &base_name,
                 new_tasks,
-                lead,
+                slots,
                 &mut created,
             )
             .await;
@@ -490,7 +527,7 @@ impl AutomationService {
         existing: Option<&Value>,
         base_name: &str,
         new_tasks: usize,
-        lead: bool,
+        slots: Option<TeamSlots>,
         created: &mut Vec<Value>,
     ) -> Result<Value, OpError> {
         let aborted = || signal.as_ref().is_some_and(CancellationToken::is_cancelled);
@@ -661,11 +698,9 @@ impl AutomationService {
             model::log(s, &pid, action, &label, actor, now);
             Ok(())
         })?;
-        if let Some(act) = actor.filter(|_| !lead) {
+        if let Some(slots) = slots {
             let team: Vec<String> = cell_ids.iter().zip(cells).filter(|(_, c)| is_team(c)).map(|(cid, _)| cid.clone()).collect();
-            if !team.is_empty() {
-                self.book.lock().created_by.entry(act.to_string()).or_default().extend(team);
-            }
+            slots.commit(team);
         }
         self.deps.start_cells(&cell_ids);
         // Cells whose CLI is not installed show an install prompt instead of starting; say so per cell.
@@ -711,8 +746,9 @@ impl AutomationService {
             return fail("Grid has unfinished tasks. Complete them or explicitly set cancelTasks:true.");
         }
         // 1.2.8: stopping what still runs (an agent, a shell, an SSH session) is the user's call when the host can ask (the
-        // app tools' scope).
-        let running = list(&tab, "cells").iter().any(|c| self.runs(id(c)));
+        // app tools' scope). A live terminal counts whatever its agent's status says: after the agent CLI ended ("exited")
+        // the user may work in the shell it left (a dev server, a build).
+        let running = list(&tab, "cells").iter().any(|c| self.deps.is_cell_running(id(c)).unwrap_or(true));
         if scope && running && !confirmed(&a) && confirm_on(&state) {
             return fail(CLOSE_NEEDS_CONFIRM);
         }
@@ -758,52 +794,50 @@ impl AutomationService {
         self.deps.is_cell_running(cell).unwrap_or(true) && self.statuses.get(cell).as_deref() != Some("exited")
     }
 
-    /// 1.2.8 `grids restore`: the archived grid's team cells a non-coordinator would start ([`archived_team`]), or the
-    /// refusal of a grid with a coordinator ([`restore_refusal`]) or of Settings > Agents "most agents at once" for them.
-    pub fn restore_team(&self, actor: &str, archived_id: &str) -> Result<Vec<String>, OpError> {
+    /// 1.2.8 `grids restore`: the slots for the archived grid's team cells a non-coordinator would start ([`archived_team`],
+    /// in [`TeamSlots::cells`]; none for a coordinator or a grid without them), held from now until the restore commits or
+    /// ends, or the refusal of a grid with a coordinator ([`restore_refusal`]) or of Settings > Agents "most agents at once".
+    pub fn restore_team(&self, actor: &str, archived_id: &str) -> Result<TeamSlots, OpError> {
         let state = self.state.get();
         if let Some(refusal) = restore_refusal(&state, actor, archived_id) {
             return fail(refusal);
         }
         let team = archived_team(&state, actor, archived_id);
-        if !team.is_empty()
-            && let Some(refusal) = self.team_refusal(&state, actor, team.len())
-        {
-            return fail(refusal);
+        if team.is_empty() {
+            return Ok(TeamSlots { service: self.me.clone(), id: 0, actor: actor.to_string(), cells: team });
         }
-        Ok(team)
+        self.reserve_team(&state, actor, team.len(), team)
     }
 
-    /// The restored grid's team cells count as `actor`'s from now on (like the team cells of its create_grid).
-    pub fn restored_team(&self, actor: &str, cells: Vec<String>) {
-        if !cells.is_empty() {
-            self.book.lock().created_by.entry(actor.to_string()).or_default().extend(cells);
-        }
-    }
-
-    /// 1.2.8: Settings > Agents "most agents at once" for a non-coordinator's team cells, counted over every cell without
-    /// the coordinator role together (one agent cannot multiply the limit by asking another to start more): the team cells
-    /// they started that still run, and the agents holding open tasks from them, plus the new ones.
-    fn team_refusal(&self, state: &Value, actor: &str, new: usize) -> Option<String> {
+    /// 1.2.8: Settings > Agents "most agents at once" for `new` team cells of a non-coordinator, counted over every cell
+    /// without the coordinator role together (one agent cannot multiply the limit by asking another to start more): the
+    /// team cells they started that still run, the agents holding open tasks from them and the slots other calls hold, plus
+    /// the new ones. Checked and held in one step, so two calls cannot both take the last slots.
+    fn reserve_team(&self, state: &Value, actor: &str, new: usize, cells: Vec<String>) -> Result<TeamSlots, OpError> {
         let limit = Delegation::of_state(state).max_agents as usize;
-        let (started, mut starters): (HashSet<String>, HashSet<String>) = {
-            let book = self.book.lock();
-            (book.created_by.values().flatten().cloned().collect(), book.created_by.keys().cloned().collect())
-        };
-        starters.insert(actor.to_string());
-        let mut busy: HashSet<String> = started.into_iter().filter(|c| model::find(state, c).is_some() && self.runs(c)).collect();
+        let mut book = self.book.lock();
+        let mut starters: HashSet<&str> = book.created_by.keys().map(String::as_str).collect();
+        starters.insert(actor);
+        let mut busy: HashSet<String> =
+            book.created_by.values().flatten().filter(|c| model::find(state, c).is_some() && self.runs(c)).cloned().collect();
         for t in model::tasks(state) {
             let (cell, from) = (text(t, "cellId").unwrap_or_default(), text(t, "fromCellId").unwrap_or_default());
             if starters.contains(from) && cell != from && !model::is_closed(t) {
                 busy.insert(cell.to_string());
             }
         }
-        (busy.len() + new > limit).then(|| {
-            format!(
-                "Agent limit: at most {limit} agents at once (the user's setting in Settings > Agents). {} started by agents without the coordinator role still run; close a grid (close_grid) or start fewer.",
+        let held: usize = book.team_slots.values().sum();
+        if busy.len() + held + new > limit {
+            let starting = if held > 0 { format!(" and {held} more are being started") } else { String::new() };
+            return fail(format!(
+                "Agent limit: at most {limit} agents at once (the user's setting in Settings > Agents). {} started by agents without the coordinator role still run{starting}; close a grid (close_grid) or start fewer.",
                 busy.len()
-            )
-        })
+            ));
+        }
+        book.next_team_slots += 1;
+        let id = book.next_team_slots;
+        book.team_slots.insert(id, new);
+        Ok(TeamSlots { service: self.me.clone(), id, actor: actor.to_string(), cells })
     }
 
     /// updateAgent: name, color, launch settings (coordinators only) and a safe restart.

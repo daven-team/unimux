@@ -301,6 +301,9 @@ pub struct GitPushRequest {
     pub remote: String,
     pub branch: String,
     pub url_id: String,
+    /// The local branch the push was allowed for (the unimux tools for agents): refused when another one is checked out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -700,12 +703,18 @@ pub fn validate_git_request(channel: GitChannel, input: &Value, windows: bool) -
             ) else {
                 return invalid();
             };
+            let local = match input.get("local") {
+                None => None,
+                Some(v) if is_safe_ref(v) => v.as_str().map(str::to_string),
+                Some(_) => return invalid(),
+            };
             Ok(GitRequest::Push(GitPushRequest {
                 worktree,
                 request_id,
                 remote: remote.into(),
                 branch: branch.into(),
                 url_id: url_id.into(),
+                local,
             }))
         }
         GitChannel::Stage | GitChannel::Unstage => {
