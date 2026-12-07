@@ -261,11 +261,18 @@ pub fn is_db_session_id(id: &str) -> bool {
     id.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("db:")) && is_uuid_ci(&id[3..])
 }
 
-/// `SessionHostKind`: the non-cell sessions by id prefix (SFTP sessions and DB tunnels).
+/// 1.2.8: `mcp:<uuid>` (case-insensitive), the short logins of an agent's `ssh test` / `installKey` (unimux MCP app tools).
+/// The app core owns them; their questions go to the main window's dialog, not to a cell or a view.
+pub fn is_mcp_session_id(id: &str) -> bool {
+    id.get(..4).is_some_and(|p| p.eq_ignore_ascii_case("mcp:")) && is_uuid_ci(&id[4..])
+}
+
+/// `SessionHostKind`: the non-cell sessions by id prefix (SFTP sessions, DB tunnels and, since 1.2.8, the MCP probes).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SessionHostKind {
     Sftp,
     Db,
+    Mcp,
 }
 
 /// `sessionHostOf`.
@@ -274,6 +281,8 @@ pub fn session_host_of(id: &str) -> Option<SessionHostKind> {
         Some(SessionHostKind::Sftp)
     } else if is_db_session_id(id) {
         Some(SessionHostKind::Db)
+    } else if is_mcp_session_id(id) {
+        Some(SessionHostKind::Mcp)
     } else {
         None
     }
@@ -392,6 +401,20 @@ mod tests {
         assert!(!is_db_session_id("db:00000000-0000-4000-8000-00000000000"));
         assert!(!is_sftp_session_id("00000000-0000-4000-8000-000000000001"));
         assert_eq!(session_host_of("db:00000000-0000-4000-8000-000000000001"), Some(SessionHostKind::Db));
+    }
+
+    #[test]
+    fn mcp_session_ids_are_their_own_kind() {
+        assert!(is_mcp_session_id("mcp:00000000-0000-4000-8000-000000000001"));
+        assert!(is_mcp_session_id("MCP:0000000A-0000-4000-8000-000000000001"));
+        assert!(!is_mcp_session_id("mcp:00000000-0000-4000-8000-00000000000"));
+        assert!(!is_mcp_session_id("mcp:"));
+        assert!(!is_mcp_session_id("db:00000000-0000-4000-8000-000000000001"));
+        assert!(!is_sftp_session_id("mcp:00000000-0000-4000-8000-000000000001"));
+        assert!(!is_db_session_id("mcp:00000000-0000-4000-8000-000000000001"));
+        assert_eq!(session_host_of("mcp:00000000-0000-4000-8000-000000000001"), Some(SessionHostKind::Mcp));
+        // A cell id stays a cell.
+        assert_eq!(session_host_of("00000000-0000-4000-8000-000000000001"), None);
     }
 
     #[test]

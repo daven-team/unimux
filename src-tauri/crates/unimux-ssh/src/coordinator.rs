@@ -932,6 +932,8 @@ pub struct HostRouter {
     cells: Slot,
     sftp: Slot,
     db: Slot,
+    /// 1.2.8: the app core's MCP probes (`mcp:` ids).
+    mcp: Slot,
 }
 
 impl std::fmt::Debug for HostRouter {
@@ -940,6 +942,7 @@ impl std::fmt::Debug for HostRouter {
             .field("cells", &self.cells.read().is_some())
             .field("sftp", &self.sftp.read().is_some())
             .field("db", &self.db.read().is_some())
+            .field("mcp", &self.mcp.read().is_some())
             .finish()
     }
 }
@@ -959,6 +962,7 @@ impl HostRouter {
             None => &self.cells,
             Some(SessionHostKind::Sftp) => &self.sftp,
             Some(SessionHostKind::Db) => &self.db,
+            Some(SessionHostKind::Mcp) => &self.mcp,
         }
     }
 }

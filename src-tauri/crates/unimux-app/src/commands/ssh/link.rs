@@ -14,8 +14,8 @@ use unimux_ssh::coordinator::{
 };
 use unimux_ssh::protocol::{HostKeyChoice, HostMessage, PromptAnswer};
 use unimux_ssh::session::{
-    SessionHostKind, SessionState, find_cell, find_host, is_db_session_id, is_sftp_session_id, patch_ssh_cell_resume,
-    resume_for_phase,
+    SessionHostKind, SessionState, find_cell, find_host, is_db_session_id, is_mcp_session_id, is_sftp_session_id,
+    patch_ssh_cell_resume, resume_for_phase,
 };
 use zeroize::Zeroizing;
 
@@ -40,6 +40,9 @@ pub struct AppSshEvents {
     ctx: Weak<AppContext>,
     pub sftp: OnceLock<Arc<dyn SessionSink>>,
     pub db: OnceLock<Arc<dyn SessionSink>>,
+    /// 1.2.8: `mcp:` ids, the logins of an agent's `ssh test` / `installKey` (their questions go to the main window's
+    /// dialog through [`crate::mcp_app::ssh_probe`]).
+    pub mcp: OnceLock<Arc<crate::mcp_app::ssh_probe::McpProbes>>,
 }
 
 impl CoordinatorEvents for AppSshEvents {
@@ -50,6 +53,10 @@ impl CoordinatorEvents for AppSshEvents {
             }
         } else if is_db_session_id(&s.cell_id) {
             if let Some(sink) = self.db.get() {
+                sink.session(&s.to_json());
+            }
+        } else if is_mcp_session_id(&s.cell_id) {
+            if let Some(sink) = self.mcp.get() {
                 sink.session(&s.to_json());
             }
         } else if let Some(ctx) = self.ctx.upgrade() {
@@ -65,6 +72,10 @@ impl CoordinatorEvents for AppSshEvents {
             }
         } else if is_db_session_id(cell_id) {
             if let Some(sink) = self.db.get() {
+                sink.prompt(cell_id, prompt);
+            }
+        } else if is_mcp_session_id(cell_id) {
+            if let Some(sink) = self.mcp.get() {
                 sink.prompt(cell_id, prompt);
             }
         } else if let Some(ctx) = self.ctx.upgrade() {
@@ -113,7 +124,12 @@ pub fn link(ctx: &Arc<AppContext>) -> Arc<SshLink> {
     ctx.ssh_link
         .get_or_init(|| {
             let owners = HostRouter::new();
-            let events = Arc::new(AppSshEvents { ctx: Arc::downgrade(ctx), sftp: OnceLock::new(), db: OnceLock::new() });
+            let events = Arc::new(AppSshEvents {
+                ctx: Arc::downgrade(ctx),
+                sftp: OnceLock::new(),
+                db: OnceLock::new(),
+                mcp: OnceLock::new(),
+            });
             let coordinator = SshCoordinator::new(CoordinatorDeps {
                 state: Arc::new(AppState(Arc::downgrade(ctx))),
                 stores: ctx.ssh.clone(),
