@@ -203,6 +203,38 @@ fn without_comments(sql: &str) -> Option<String> {
     Some(out)
 }
 
+/// A single-quoted string (`''` inside it is a quote) or a dollar-quoted body (`$$...$$`, `$tag$...$tag$`, the same rule
+/// as [`without_comments`]) starting at `i`: (the span of its text, the index after it). An unclosed one runs to the end.
+fn literal_at(c: &[char], i: usize) -> Option<((usize, usize), usize)> {
+    if c[i] == '\'' {
+        let mut j = i + 1;
+        loop {
+            match (j..c.len()).find(|&k| c[k] == '\'') {
+                Some(k) if c.get(k + 1) == Some(&'\'') => j = k + 2,
+                Some(k) => return Some(((i + 1, k), k + 1)),
+                None => return Some(((i + 1, c.len()), c.len())),
+            }
+        }
+    }
+    if c[i] != '$' || (i > 0 && ident_cont(c[i - 1])) {
+        return None;
+    }
+    let mut j = i + 1;
+    if j < c.len() && ident_start(c[j]) {
+        while j < c.len() && (ident_start(c[j]) || c[j].is_ascii_digit()) {
+            j += 1;
+        }
+    }
+    if j >= c.len() || c[j] != '$' {
+        return None;
+    }
+    let tag = &c[i..=j];
+    match (j + 1..c.len()).find(|&k| c[k..].starts_with(tag)) {
+        Some(k) => Some(((j + 1, k), k + tag.len())),
+        None => Some(((j + 1, c.len()), c.len())),
+    }
+}
+
 /// The names of the functions a statement may call, lower case, in its text without comments ([`without_comments`]): an
 /// identifier (maybe quoted) before `(`, schema-qualified or not, and every identifier after a `.`. PostgreSQL reads a
 /// field that is not a column (`t.f`, `(row).f`, `$1.f`) as the call `f(t)` of a function taking that row type, so a name
@@ -214,6 +246,14 @@ fn called_functions(code: &str) -> Vec<String> {
     let mut i = 0;
     while i < c.len() {
         let start = i;
+        if let Some((inner, end)) = literal_at(&c, i) {
+            // A string or dollar-quoted body is one token: a `"` in it never opens an identifier out here. Its text is
+            // still searched on its own (SQL given as text to a function), which can only ask more.
+            out.extend(called_functions(&c[inner.0..inner.1].iter().collect::<String>()));
+            i = end;
+            after_dot = false;
+            continue;
+        }
         if c[i] == '"' {
             // A quoted identifier; `""` is a quote inside it.
             i += 1;
@@ -1297,6 +1337,28 @@ pub(crate) mod tests {
         // A bare name is a column (PostgreSQL never reads it as a call), and other dots are not fields of a row.
         for sql in ["SELECT audit_ping FROM t", "SELECT x.* FROM t x", "SELECT 1.5, x.id FROM t x", "SELECT \"a\"\"b\".id FROM t"]
         {
+            assert!(sql_reads(sql, Dialect::Postgres, &list), "{sql}");
+        }
+    }
+
+    /// Security review: a `"` inside a string or a dollar-quoted body opened a quoted identifier in the call scan and hid
+    /// the call after it.
+    #[test]
+    fn a_quote_inside_a_string_hides_no_call() {
+        let list = asks(&["audit_ping"]);
+        for sql in [
+            "SELECT '\"', pg_terminate_backend(1), '\"'",
+            "SELECT 'it''s \"', pg_terminate_backend(1), '\"'",
+            "SELECT $$\"$$, pg_terminate_backend(1), $$\"$$",
+            "SELECT $q$\"$q$, x.audit_ping, '\"' FROM t x",
+            "SELECT '\"', x.audit_ping FROM t x",
+        ] {
+            assert!(!sql_reads(sql, Dialect::Postgres, &list), "{sql}");
+        }
+        // SQL given as text is still searched; plain strings with quotes stay reads.
+        assert!(!sql_reads("SELECT query_to_xml('select 1', true, true, '')", Dialect::Postgres, &[]));
+        assert!(!sql_reads("SELECT f('select pg_terminate_backend(1)')", Dialect::Postgres, &[]));
+        for sql in ["SELECT '\"' AS q, 'a''b' FROM t", "SELECT $$ \" $$, \"user\".id FROM \"user\""] {
             assert!(sql_reads(sql, Dialect::Postgres, &list), "{sql}");
         }
     }
