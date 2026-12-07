@@ -114,9 +114,9 @@ const PG_SIDE_EFFECTS: &[&str] = &[
     "ts_stat",
     "ts_rewrite",
     // Extensions: SQL in a background worker outside the read-only session (pg_background), requests to other servers
-    // (pgsql-http).
+    // (pgsql-http's http() and http_*, pg_net's net.http_*).
     "pg_background_",
-    "http_",
+    "http",
 ];
 
 /// PostgreSQL's lexer: an identifier starts with an ASCII letter, `_` or any non-ASCII character (every byte from 0x80 is a
@@ -897,6 +897,8 @@ pub(crate) mod tests {
             "SELECT pg_catalog.\"ts_rewrite\"('a'::tsquery, 'select pg_termi' || 'nate_backend(42)')",
             "SELECT pg_background_launch('delete from t')",
             "SELECT http_get('http://169.254.169.254/')",
+            "SELECT * FROM http(('GET', 'http://169.254.169.254/', NULL, NULL, NULL)::http_request)",
+            "SELECT net.http_post('http://x/')",
             // A non-ASCII tag is a dollar quote to the server.
             "SELECT $€$ -- $€$, pg_terminate_backend(42)",
             "SELECT $ $ -- $ $, pg_terminate_backend(42)",
