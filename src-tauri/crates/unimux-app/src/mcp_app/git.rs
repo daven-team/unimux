@@ -2,36 +2,1129 @@
 //! [`AppBridge::core`]. The folder is the calling cell's own (its worktree or `dir`) unless `projectId` / `path` name another.
 //! What depends on the folder asks from here with [`AppBridge::ask`]: checkout with local changes, clone or init into a
 //! non-empty folder, an untrusted folder (the existing trust grant).
+//!
+//! The Git panel's commands name a project and one of its worktrees, never a bare path; three actions need more than that
+//! and use the same engine (`commands::git::engine`) the commands run on: `init` of a folder that is no project, and
+//! `checkout {create: true}` (a new branch inside the engine's write lock, trust check and one-use request id).
+//! The engine's messages are Polish (the panel shows them); the agent gets them in English ([`english`]).
 
 use std::sync::Arc;
 
-use serde_json::Value;
+use serde_json::{Map, Value, json};
+use unimux_git::paths::{resolve as resolve_path, same_path};
+use unimux_mcp::apptools::Gate;
+use unimux_mcp::apptools::registry::{CONFIRM_CHECKOUT_DIRTY, CONFIRM_CLONE_NONEMPTY, CONFIRM_GIT_TRUST, CONFIRM_INIT_NONEMPTY};
+use unimux_mcp::service::model;
 use unimux_mcp::{AppCall, OpError};
 
-use super::{AppBridge, not_implemented};
+use super::AppBridge;
+
+/// Most files a status lists, most files a diff without `file` covers, and the most text it returns.
+const STATUS_FILES: usize = 300;
+const DIFF_FILES: usize = 30;
+const DIFF_TEXT: usize = 50_000;
+const LOG_DEFAULT: u64 = 20;
+const LOG_MAX: u64 = 200;
+
+pub const SIGN_IN_FIRST: &str = "Sign in to GitHub in unimux first (Git panel).";
+const NO_PROJECT: &str = "Your cell has no project. Give projectId (projects list).";
+const NO_FOLDER: &str = "The project has no folder.";
 
 /// Runs one action of the group; `call.args` are already checked against the registry (unimux-mcp apptools/registry.rs).
 pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError> {
-    let _ = &bridge;
+    let b = bridge.as_ref();
     match call.action.as_str() {
-        "status" => Err(not_implemented()),
-        "log" => Err(not_implemented()),
-        "diff" => Err(not_implemented()),
-        "branches" => Err(not_implemented()),
-        "init" => Err(not_implemented()),
-        "clone" => Err(not_implemented()),
-        "stage" => Err(not_implemented()),
-        "unstage" => Err(not_implemented()),
-        "commit" => Err(not_implemented()),
-        "fetch" => Err(not_implemented()),
-        "pull" => Err(not_implemented()),
-        "push" => Err(not_implemented()),
-        "checkout" => Err(not_implemented()),
-        "worktrees" => Err(not_implemented()),
-        "createWorktree" => Err(not_implemented()),
-        "removeWorktree" => Err(not_implemented()),
-        "githubStatus" => Err(not_implemented()),
-        "publish" => Err(not_implemented()),
-        _ => Err(not_implemented()),
+        "status" => status(b, &call).await,
+        "log" => log(b, &call).await,
+        "diff" => diff(b, &call).await,
+        "branches" => branches(b, &call).await,
+        "init" => init(b, &call).await,
+        "clone" => clone(b, &call).await,
+        "stage" | "unstage" => stage(b, &call).await,
+        "commit" => commit(b, &call).await,
+        "fetch" | "pull" => fetch_or_pull(b, &call).await,
+        "push" => push(b, &call).await,
+        "checkout" => checkout(b, &call).await,
+        "worktrees" => worktrees(b, &call).await,
+        "createWorktree" => create_worktree(b, &call).await,
+        "removeWorktree" => remove_worktree(b, &call).await,
+        "githubStatus" => github_status(b).await,
+        "publish" => publish(b, &call).await,
+        other => Err(OpError::message(format!("Unknown git action {other}."))),
+    }
+}
+
+fn str_arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
+    args.get(key).and_then(Value::as_str).filter(|s| !s.is_empty())
+}
+
+fn flag(args: &Value, key: &str) -> bool {
+    args.get(key) == Some(&Value::Bool(true))
+}
+
+fn fail<T>(text: impl Into<String>) -> Result<T, OpError> {
+    Err(OpError::message(text))
+}
+
+fn denied() -> Value {
+    json!({ "denied": true })
+}
+
+/// A one-use request id of the engine's mutations (`^[A-Za-z0-9_-]{8,64}$`).
+fn request_id() -> String {
+    format!("mcp-{}", uuid::Uuid::new_v4().simple())
+}
+
+// ---------- the folder ----------
+
+/// Where an action runs: a project and, when not its own folder, one of its worktrees (the panel's `worktree`).
+#[derive(Debug, Clone)]
+struct Place {
+    project_id: String,
+    project_path: String,
+    worktree: Option<String>,
+}
+
+impl Place {
+    fn folder(&self) -> &str {
+        self.worktree.as_deref().unwrap_or(&self.project_path)
+    }
+
+    /// The panel's request: `fields` with the worktree (and a fresh request id for a change).
+    fn request(&self, fields: &Value, change: bool) -> Value {
+        let mut m = fields.as_object().cloned().unwrap_or_default();
+        if let Some(w) = &self.worktree {
+            m.insert("worktree".into(), json!(w));
+        }
+        if change {
+            m.insert("requestId".into(), json!(request_id()));
+        }
+        Value::Object(m)
+    }
+}
+
+fn project_of<'a>(state: &'a Value, id: &str) -> Option<&'a Value> {
+    state.get("projects")?.as_array()?.iter().find(|p| p.get("id").and_then(Value::as_str) == Some(id))
+}
+
+/// The project of `projectId`, else the caller's.
+fn project_place(bridge: &AppBridge, call: &AppCall) -> Result<(Place, Option<Value>), OpError> {
+    let state = bridge.state();
+    let own = model::find(&state, &call.cell);
+    let own_project = own.as_ref().and_then(|(p, _, _)| p.get("id").and_then(Value::as_str).map(str::to_string));
+    let project_id = match str_arg(&call.args, "projectId") {
+        Some(id) => id.to_string(),
+        None => own_project.clone().ok_or_else(|| OpError::message(NO_PROJECT))?,
+    };
+    let Some(project) = project_of(&state, &project_id) else {
+        return fail(format!("Project {project_id} not found. List the projects with projects {{\"action\":\"list\"}}."));
+    };
+    let project_path = project.get("path").and_then(Value::as_str).filter(|p| !p.is_empty());
+    let Some(project_path) = project_path.map(str::to_string) else { return fail(NO_FOLDER) };
+    // The caller's cell, when the action is about its own project.
+    let cell = own.filter(|_| own_project.as_deref() == Some(project_id.as_str())).map(|(_, _, c)| c);
+    Ok((Place { project_id, project_path, worktree: None }, cell))
+}
+
+/// The folder of an action: `path` (a worktree of the project, or its folder), else the caller's worktree or `dir` when the
+/// project is its own, else the project folder. A cell `dir` that is no worktree git lists runs in the project's repository.
+async fn place(bridge: &AppBridge, call: &AppCall) -> Result<Place, OpError> {
+    let (mut at, cell) = project_place(bridge, call)?;
+    let wanted = if let Some(p) = str_arg(&call.args, "path") {
+        Some(resolve_path(&at.project_path, p))
+    } else if let Some(cell) = cell {
+        let wt = cell.pointer("/worktree/path").and_then(Value::as_str).filter(|p| !p.is_empty());
+        match (wt, cell.get("dir").and_then(Value::as_str).filter(|d| !d.is_empty())) {
+            (Some(wt), _) => Some(wt.to_string()),
+            (None, Some(dir)) if !same_path(dir, &at.project_path) => {
+                listed(bridge, &at).await.into_iter().any(|w| w.allowed && same_path(&w.path, dir)).then(|| dir.to_string())
+            }
+            _ => None,
+        }
+    } else {
+        None
+    };
+    at.worktree = wanted.filter(|w| !same_path(w, &at.project_path));
+    Ok(at)
+}
+
+// ---------- answers ----------
+
+/// A refusal of the engine: its code (`untrusted`, `dirty`, ...) and its (Polish) message.
+#[derive(Debug)]
+struct GitErr {
+    code: String,
+    error: String,
+    detail: Option<String>,
+    url: Option<String>,
+}
+
+/// `{ok: true, data}` or `{ok: false, code, error}` of a panel command.
+fn answer(reply: Value) -> Result<Value, GitErr> {
+    if reply.get("ok") == Some(&Value::Bool(true)) {
+        return Ok(reply.get("data").cloned().unwrap_or(Value::Null));
+    }
+    let text = |k: &str| reply.get(k).and_then(Value::as_str).map(str::to_string);
+    Err(GitErr {
+        code: text("code").unwrap_or_else(|| "failed".into()),
+        error: text("error").unwrap_or_default(),
+        detail: text("detail"),
+        url: text("url"),
+    })
+}
+
+/// The engine's message in English for the agent; git's own output (already English) stays as it is.
+fn english(e: &GitErr) -> String {
+    use unimux_accounts::github::publish::{INVALID_NAME, publish_err};
+    use unimux_git::{clone, handler, ops, runner, setup, shared};
+    let known: &[(&str, &str)] = &[
+        (
+            shared::INVALID_REQUEST,
+            "Invalid git request: check the branch, remote and file names (paths relative to the repository root, a commit message up to 20 000 characters).",
+        ),
+        (shared::INVALID_CLONE_URL, "Give a repository URL: https://..., ssh://... or git@host:path."),
+        (ops::PARENT, "The repository lies above the project folder: unimux does not change it."),
+        (ops::NO_SUCH_COMMIT, "No such commit."),
+        (ops::PUSH_NEEDS_BRANCH, "Push needs a branch with at least one commit."),
+        (ops::NO_PUSH_REMOTE, "There is no remote to push this branch to. Publish it (git publish) or add a remote."),
+        (ops::PUSH_TARGET_CHANGED, "The push target changed meanwhile. Try again."),
+        (ops::NOTHING_STAGED, "Nothing is staged. Stage files first (git stage), or commit with all: true."),
+        (ops::DIRTY, "There are uncommitted changes to tracked files. Commit or stash them before switching branch."),
+        (ops::NO_SUCH_BRANCH, "No such branch. List them with git branches."),
+        (ops::REMOTE_EXISTS, "This repository already has a remote: use git push."),
+        (runner::UNTRUSTED, "The repository's configuration names programs git would start, and the user did not trust it."),
+        (runner::NOT_REPO, "This folder is not a git repository (git init makes one)."),
+        (runner::TOO_LARGE, "The git output is too large."),
+        (runner::TIMED_OUT, "Git did not answer in time."),
+        (runner::GONE, "The folder no longer exists."),
+        (runner::INSTALL_HINT, "Git is not installed. The user installs it (git-scm.com) and restarts unimux."),
+        (handler::GONE, "The project no longer exists."),
+        (clone::BUSY, "Another git operation in this repository is still running. Try again in a moment."),
+        (clone::NOT_EMPTY, "The target folder is not empty."),
+        (clone::UNREADABLE_TARGET, "The target folder cannot be read."),
+        (clone::CANNOT_CREATE_TARGET, "The target folder cannot be created."),
+        (setup::ALREADY_REPO, "This folder already is a git repository (or git is not installed)."),
+        (unimux_git::ALREADY_DONE, "This request already ran."),
+        (unimux_git::NOT_A_WORKTREE, "That path is not a worktree of this project. List them with git worktrees."),
+        (publish_err::SIGN_IN, SIGN_IN_FIRST),
+        (publish_err::REMOTE_EXISTS, "This repository already has a remote: use git push."),
+        (publish_err::NO_COMMITS, "Commit first, then publish the repository."),
+        (publish_err::DETACHED, "Publishing needs a branch (HEAD is detached)."),
+        (publish_err::BUSY, "Publishing this repository is already running."),
+        (publish_err::REMOTE_FAILED, "The repository was created on GitHub, but adding it as origin failed."),
+        (publish_err::PUSH_FAILED, "The repository was created on GitHub, but pushing the branch failed. Try git push."),
+        (
+            publish_err::WORKFLOW_SCOPE,
+            "The repository was created on GitHub, but GitHub refused the branch: it has .github/workflows files and the unimux sign-in lacks the workflow scope. Push from a terminal with your own git credentials.",
+        ),
+        (INVALID_NAME, "Repository name: up to 100 letters, digits, dots, hyphens and underscores."),
+    ];
+    let mut text = match known.iter().find(|(pl, _)| *pl == e.error) {
+        Some((_, en)) => en.to_string(),
+        None if e.code == "auth" => SIGN_IN_FIRST.to_string(),
+        None if e.error.starts_with(unimux_git::worktree::NO_FREE_NAME) => "No free worktree name is left for that name.".into(),
+        None if e.error.is_empty() => format!("Git failed ({}).", e.code),
+        None => e.error.clone(),
+    };
+    if let Some(detail) = e.detail.as_deref().filter(|d| !d.is_empty()) {
+        text.push_str(&format!(" Git said: {detail}"));
+    }
+    if let Some(url) = &e.url {
+        text.push_str(&format!(" Repository: {url}"));
+    }
+    text
+}
+
+fn git_error(e: &GitErr) -> OpError {
+    OpError::message(english(e))
+}
+
+/// Whether a command is a change of the engine (it needs a one-use request id).
+fn is_change(channel: &str) -> bool {
+    matches!(
+        channel,
+        "git:fetch"
+            | "git:pull"
+            | "git:push"
+            | "git:stage"
+            | "git:unstage"
+            | "git:commit"
+            | "git:checkout"
+            | "git:trustGrant"
+            | "github:publish"
+    )
+}
+
+/// Runs a panel command once: its data, or the engine's refusal.
+async fn once(bridge: &AppBridge, at: &Place, channel: &str, fields: &Value) -> Result<Result<Value, GitErr>, OpError> {
+    let request = at.request(fields, is_change(channel));
+    Ok(answer(bridge.core(channel, vec![json!(at.project_id), request]).await?))
+}
+
+/// Runs a panel command; a folder unimux does not trust yet asks the user first (the panel's "Trust this repository"),
+/// never silently. None: the user denied.
+async fn git(bridge: &AppBridge, call: &AppCall, at: &Place, channel: &str, fields: Value) -> Result<Option<Value>, OpError> {
+    match once(bridge, at, channel, &fields).await? {
+        Ok(data) => Ok(Some(data)),
+        Err(e) if e.code == "untrusted" => {
+            if !trust(bridge, call, at).await? {
+                return Ok(None);
+            }
+            once(bridge, at, channel, &fields).await?.map(Some).map_err(|e| git_error(&e))
+        }
+        Err(e) => Err(git_error(&e)),
+    }
+}
+
+/// Asks the user to trust the repository of the place and grants it (`git:trustGrant`, as the panel's button does).
+async fn trust(bridge: &AppBridge, call: &AppCall, at: &Place) -> Result<bool, OpError> {
+    let info = once(bridge, at, "git:trust", &json!({})).await?.map_err(|e| git_error(&e))?;
+    let root = info.get("root").and_then(Value::as_str).unwrap_or(at.folder()).to_string();
+    if !bridge.ask(call, Gate::Confirm, CONFIRM_GIT_TRUST, &root).await? {
+        return Ok(false);
+    }
+    once(bridge, at, "git:trustGrant", &json!({})).await?.map_err(|e| git_error(&e))?;
+    Ok(true)
+}
+
+/// The engine's `{message}` of a change.
+fn message_of(data: &Value) -> Value {
+    data.get("message").cloned().unwrap_or(json!("OK"))
+}
+
+// ---------- reads ----------
+
+fn file_view(f: &Value) -> Value {
+    let mut m = Map::new();
+    m.insert("path".into(), f.get("path").cloned().unwrap_or(Value::Null));
+    if let Some(from) = f.get("origPath") {
+        m.insert("from".into(), from.clone());
+    }
+    for k in ["staged", "unstaged", "untracked", "conflict"] {
+        if f.get(k) == Some(&Value::Bool(true)) {
+            m.insert(k.into(), json!(true));
+        }
+    }
+    Value::Object(m)
+}
+
+/// The panel's status (trust asked when needed); None: denied.
+async fn read_status(bridge: &AppBridge, call: &AppCall, at: &Place) -> Result<Option<Value>, OpError> {
+    git(bridge, call, at, "git:status", json!({})).await
+}
+
+fn status_view(s: &Value, at: &Place) -> Value {
+    let files = s.get("files").and_then(Value::as_array).cloned().unwrap_or_default();
+    let push = s
+        .get("push")
+        .filter(|p| p.is_object())
+        .map(|p| json!({ "remote": p["remote"], "branch": p["branch"], "setUpstream": p["setUpstream"], "url": p["url"] }));
+    json!({
+        "folder": at.folder(),
+        "root": s["root"],
+        "branch": s["branch"],
+        "detached": s["detached"],
+        "initial": s["initial"],
+        "upstream": s["upstream"],
+        "ahead": s["ahead"],
+        "behind": s["behind"],
+        "files": files.iter().take(STATUS_FILES).map(file_view).collect::<Vec<_>>(),
+        "truncated": s["truncated"] == Value::Bool(true) || files.len() > STATUS_FILES,
+        "push": push,
+        "hasRemote": s.get("hasRemote").cloned().unwrap_or(Value::Bool(false)),
+    })
+}
+
+async fn status(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    let at = place(bridge, call).await?;
+    let Some(s) = read_status(bridge, call, &at).await? else { return Ok(denied()) };
+    Ok(status_view(&s, &at))
+}
+
+async fn log(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    let at = place(bridge, call).await?;
+    let count = call.args.get("limit").and_then(Value::as_u64).unwrap_or(LOG_DEFAULT).clamp(1, LOG_MAX);
+    let Some(page) = git(bridge, call, &at, "git:log", json!({ "count": count })).await? else { return Ok(denied()) };
+    let commits: Vec<Value> = page
+        .get("commits")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|c| {
+            let refs: Vec<Value> = c
+                .get("refs")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|r| r.get("name").cloned())
+                .collect();
+            json!({ "hash": c["hash"], "short": c["short"], "subject": c["subject"], "author": c["author"], "at": c["at"], "refs": refs })
+        })
+        .collect();
+    Ok(json!({ "folder": at.folder(), "commits": commits, "hasMore": page["hasMore"] }))
+}
+
+async fn diff(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    let at = place(bridge, call).await?;
+    let staged = flag(&call.args, "staged");
+    let Some(s) = read_status(bridge, call, &at).await? else { return Ok(denied()) };
+    let files = s.get("files").and_then(Value::as_array).cloned().unwrap_or_default();
+    let wanted: Vec<&Value> = match str_arg(&call.args, "file") {
+        Some(file) => {
+            let file = file.replace('\\', "/");
+            match files.iter().find(|f| f.get("path").and_then(Value::as_str) == Some(file.as_str())) {
+                Some(f) => vec![f],
+                None => return Ok(json!({ "folder": at.folder(), "files": [], "note": "No changes in that file." })),
+            }
+        }
+        None => files
+            .iter()
+            .filter(|f| {
+                let on = |k: &str| f.get(k) == Some(&Value::Bool(true));
+                if staged { on("staged") } else { on("unstaged") || on("untracked") }
+            })
+            .collect(),
+    };
+    let mut out = Vec::new();
+    let mut used = 0usize;
+    let mut truncated = wanted.len() > DIFF_FILES;
+    for f in wanted.into_iter().take(DIFF_FILES) {
+        let path = f.get("path").cloned().unwrap_or(Value::Null);
+        let untracked = f.get("untracked") == Some(&Value::Bool(true));
+        let source = if untracked {
+            "untracked"
+        } else if staged {
+            "staged"
+        } else {
+            "working"
+        };
+        let mut fields = json!({ "source": source, "path": path });
+        if let Some(from) = f.get("origPath") {
+            fields["oldPath"] = from.clone();
+        }
+        let Some(d) = git(bridge, call, &at, "git:diff", fields).await? else { return Ok(denied()) };
+        let text = d.get("text").and_then(Value::as_str).unwrap_or_default();
+        let left = DIFF_TEXT.saturating_sub(used);
+        let cut = text.chars().count() > left;
+        let text: String = text.chars().take(left).collect();
+        used += text.chars().count();
+        truncated |= cut || d["truncated"] == Value::Bool(true);
+        out.push(json!({ "path": path, "source": source, "binary": d["binary"], "text": text }));
+        if used >= DIFF_TEXT {
+            truncated = true;
+            break;
+        }
+    }
+    Ok(json!({ "folder": at.folder(), "files": out, "truncated": truncated }))
+}
+
+async fn branches(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    let at = place(bridge, call).await?;
+    let Some(list) = git(bridge, call, &at, "git:branches", json!({})).await? else { return Ok(denied()) };
+    let list: Vec<Value> = list
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|b| {
+            json!({ "name": b["name"], "current": b["current"], "remote": b["remote"], "upstream": b["upstream"], "track": b["track"] })
+        })
+        .collect();
+    Ok(json!({ "folder": at.folder(), "branches": list }))
+}
+
+/// The project's worktrees as git lists them (`git:worktrees`).
+#[derive(Debug)]
+struct Listed {
+    path: String,
+    branch: Option<String>,
+    main: bool,
+    allowed: bool,
+}
+
+async fn listed(bridge: &AppBridge, at: &Place) -> Vec<Listed> {
+    let Ok(reply) = bridge.core("git:worktrees", vec![json!(at.project_id), json!({})]).await else { return Vec::new() };
+    let Ok(list) = answer(reply) else { return Vec::new() };
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|w| {
+            Some(Listed {
+                path: w.get("path")?.as_str()?.to_string(),
+                branch: w.get("branch").and_then(Value::as_str).map(str::to_string),
+                main: w.get("main") == Some(&Value::Bool(true)),
+                allowed: w.get("allowed") == Some(&Value::Bool(true)),
+            })
+        })
+        .collect()
+}
+
+async fn worktrees(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    let (at, _) = project_place(bridge, call)?;
+    let reply = bridge.core("git:worktrees", vec![json!(at.project_id), json!({})]).await?;
+    let list = answer(reply).map_err(|e| git_error(&e))?;
+    let list: Vec<Value> = list
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|w| {
+            json!({ "path": w["path"], "branch": w["branch"], "main": w["main"], "detached": w["detached"],
+                "isProject": w["isProject"], "usable": w["allowed"] })
+        })
+        .collect();
+    Ok(json!({ "project": at.project_path, "worktrees": list }))
+}
+
+async fn github_status(bridge: &AppBridge) -> Result<Value, OpError> {
+    let s = bridge.core("github:status", vec![json!({})]).await?;
+    Ok(json!({ "signedIn": s["signedIn"], "login": s["login"], "source": s["source"] }))
+}
+
+// ---------- changes ----------
+
+fn absolute(dir: &str) -> Result<String, OpError> {
+    if std::path::Path::new(dir).is_absolute() { Ok(dir.to_string()) } else { fail("dir must be an absolute folder path.") }
+}
+
+/// Some(true): a folder with entries; Some(false): empty; None: missing.
+fn non_empty(dir: &str) -> Option<bool> {
+    std::fs::read_dir(dir).ok().map(|mut d| d.next().is_some())
+}
+
+/// `init {dir}`: the Git panel's init for a project's folder (`git:init`), the same engine call for any other folder.
+async fn init(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    let dir = absolute(str_arg(&call.args, "dir").unwrap_or_default())?;
+    let d = dir.clone();
+    let full = tokio::task::spawn_blocking(move || non_empty(&d)).await.unwrap_or(None);
+    if full == Some(true) && !bridge.ask(call, Gate::Confirm, CONFIRM_INIT_NONEMPTY, &dir).await? {
+        return Ok(denied());
+    }
+    let state = bridge.state();
+    let project = state
+        .get("projects")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|p| p.get("path").and_then(Value::as_str).is_some_and(|path| !path.is_empty() && same_path(path, &dir)));
+    let message = match project.and_then(|p| p.get("id").cloned()) {
+        Some(id) => {
+            let data = answer(bridge.core("git:init", vec![id]).await?).map_err(|e| git_error(&e))?;
+            message_of(&data)
+        }
+        None => {
+            let ctx = bridge.ctx()?;
+            let engine = crate::commands::git::engine(&ctx);
+            let d = dir.clone();
+            if !matches!(tokio::task::spawn_blocking(move || std::fs::create_dir_all(d)).await, Ok(Ok(()))) {
+                return fail("The folder cannot be created.");
+            }
+            if engine.probe(&dir).await != unimux_git::GitProbe::NoRepo {
+                return fail("This folder already is a git repository (or git is not installed).");
+            }
+            json!(engine.init_repo(&dir).await.map_err(OpError::message)?)
+        }
+    };
+    Ok(json!({ "initialized": true, "path": dir, "message": message }))
+}
+
+/// `clone {url, dir, addProject?}`: into `dir` when it is missing or empty; into a new folder named after the repository
+/// inside `dir` when `dir` has files (the user allows that first). `git:clone` with `{url, parent, name}` as the clone dialog.
+async fn clone(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    let url = str_arg(&call.args, "url").unwrap_or_default().to_string();
+    let dir = absolute(str_arg(&call.args, "dir").unwrap_or_default())?;
+    let d = dir.clone();
+    let full = tokio::task::spawn_blocking(move || non_empty(&d)).await.unwrap_or(None);
+    let (parent, name) = if full == Some(true) {
+        if !bridge.ask(call, Gate::Confirm, CONFIRM_CLONE_NONEMPTY, &dir).await? {
+            return Ok(denied());
+        }
+        (dir.clone(), unimux_git::shared::clone_folder_name(&url))
+    } else {
+        let path = std::path::Path::new(&dir);
+        let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+            return fail("dir must be a folder below a drive or root, not the root itself.");
+        };
+        (parent.to_string_lossy().into_owned(), name.to_string_lossy().into_owned())
+    };
+    let p = parent.clone();
+    let _ = tokio::task::spawn_blocking(move || std::fs::create_dir_all(p)).await;
+    let reply = bridge.core("git:clone", vec![json!({ "url": url, "parent": parent, "name": name })]).await?;
+    let data = answer(reply).map_err(|e| git_error(&e))?;
+    let path = data.get("path").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| resolve_path(&parent, &name));
+    let mut out = json!({ "cloned": true, "path": path, "message": message_of(&data) });
+    if flag(&call.args, "addProject") {
+        let name = std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(name);
+        let add = AppCall {
+            cell: call.cell.clone(),
+            group: "projects".into(),
+            action: "create".into(),
+            args: json!({ "action": "create", "name": name, "path": path }),
+            cancel: call.cancel.clone(),
+            progress: None,
+        };
+        match bridge.window(&add).await {
+            Ok(project) => out["project"] = project,
+            Err(e) => out["projectError"] = json!(format!("Cloned, but adding the project failed: {}", e.describe())),
+        }
+    }
+    Ok(out)
+}
+
+/// `stage` / `unstage {files?, all?}`.
+async fn stage(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    let all = flag(&call.args, "all");
+    let files: Vec<String> = call
+        .args
+        .get("files")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|f| f.replace('\\', "/"))
+        .collect();
+    if !all && files.is_empty() {
+        return fail("Give files (paths relative to the repository root) or all: true.");
+    }
+    let at = place(bridge, call).await?;
+    let channel = format!("git:{}", call.action);
+    let fields = if all { json!({ "all": true }) } else { json!({ "paths": files }) };
+    let Some(data) = git(bridge, call, &at, &channel, fields).await? else { return Ok(denied()) };
+    let key = if call.action == "stage" { "staged" } else { "unstaged" };
+    let what = if all { json!("all") } else { json!(files.len()) };
+    Ok(json!({ key: what, "folder": at.folder(), "message": message_of(&data) }))
+}
+
+/// `commit {message, all?}`: what is staged (everything first with `all`), never amended, hooks never skipped.
+async fn commit(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    let at = place(bridge, call).await?;
+    let message = str_arg(&call.args, "message").unwrap_or_default();
+    if flag(&call.args, "all") && git(bridge, call, &at, "git:stage", json!({ "all": true })).await?.is_none() {
+        return Ok(denied());
+    }
+    let Some(data) = git(bridge, call, &at, "git:commit", json!({ "message": message })).await? else {
+        return Ok(denied());
+    };
+    let head = once(bridge, &at, "git:log", &json!({ "count": 1 })).await?.ok();
+    let top = head.as_ref().and_then(|p| p.pointer("/commits/0")).cloned().unwrap_or(Value::Null);
+    Ok(
+        json!({ "committed": true, "folder": at.folder(), "hash": top["hash"], "subject": top["subject"], "message": message_of(&data) }),
+    )
+}
+
+/// `fetch` / `pull {remote?}`: the current branch's remote, like the panel (pull fast-forwards only).
+async fn fetch_or_pull(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    let at = place(bridge, call).await?;
+    if let Some(remote) = str_arg(&call.args, "remote") {
+        let Some(s) = read_status(bridge, call, &at).await? else { return Ok(denied()) };
+        let current = s.pointer("/push/remote").and_then(Value::as_str);
+        if current.is_some_and(|c| c != remote) {
+            let verb = if call.action == "fetch" { "fetches" } else { "pulls" };
+            return fail(format!(
+                "unimux {verb} from the current branch's remote ({}) only, like the Git panel.",
+                current.unwrap_or_default()
+            ));
+        }
+    }
+    let channel = format!("git:{}", call.action);
+    let Some(data) = git(bridge, call, &at, &channel, json!({})).await? else { return Ok(denied()) };
+    let key = if call.action == "fetch" { "fetched" } else { "pulled" };
+    Ok(json!({ key: true, "folder": at.folder(), "message": message_of(&data) }))
+}
+
+/// `push {remote?, branch?, setUpstream?}`: the current branch to the target the panel shows (its upstream, or origin with
+/// the same name and --set-upstream); never forced. The user allowed it before this runs (the registry's question).
+async fn push(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    let at = place(bridge, call).await?;
+    let Some(s) = read_status(bridge, call, &at).await? else { return Ok(denied()) };
+    let local = s.get("branch").and_then(Value::as_str).unwrap_or_default().to_string();
+    let Some(target) = s.get("push").filter(|p| p.is_object()) else {
+        return fail(if local.is_empty() || s["initial"] == Value::Bool(true) {
+            "Push needs a branch with at least one commit."
+        } else {
+            "There is no remote to push this branch to. Publish it (git publish) or add a remote."
+        });
+    };
+    let remote = target["remote"].as_str().unwrap_or_default().to_string();
+    let branch = target["branch"].as_str().unwrap_or_default().to_string();
+    let wrong_remote = str_arg(&call.args, "remote").is_some_and(|r| r != remote);
+    let wrong_branch = str_arg(&call.args, "branch").is_some_and(|b| b != branch && b != local);
+    if wrong_remote || wrong_branch {
+        return fail(format!(
+            "unimux pushes the current branch {local} to {remote}/{branch} only, like the Git panel. Check out the branch \
+             to push first (git checkout)."
+        ));
+    }
+    let fields = json!({ "remote": remote, "branch": branch, "urlId": target["urlId"] });
+    let Some(data) = git(bridge, call, &at, "git:push", fields).await? else { return Ok(denied()) };
+    Ok(json!({ "pushed": true, "folder": at.folder(), "branch": local, "remote": remote, "remoteBranch": branch,
+        "setUpstream": target["setUpstream"], "message": message_of(&data) }))
+}
+
+/// `checkout {branch, create?}`: a local branch, a remote one (a local branch that tracks it), or a new one from HEAD.
+/// Tracked changes stop it (the engine refuses, as in the panel); untracked files carry over after the user allows it.
+async fn checkout(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    let at = place(bridge, call).await?;
+    let branch = str_arg(&call.args, "branch").unwrap_or_default().to_string();
+    let create = flag(&call.args, "create");
+    let Some(s) = read_status(bridge, call, &at).await? else { return Ok(denied()) };
+    let files = s.get("files").and_then(Value::as_array).cloned().unwrap_or_default();
+    let tracked = files.iter().any(|f| f.get("untracked") != Some(&Value::Bool(true)));
+    if tracked && !create {
+        return fail("There are uncommitted changes to tracked files. Commit or stash them before switching branch.");
+    }
+    if !files.is_empty() && !bridge.ask(call, Gate::Confirm, CONFIRM_CHECKOUT_DIRTY, &branch).await? {
+        return Ok(denied());
+    }
+    let Some(list) = git(bridge, call, &at, "git:branches", json!({})).await? else { return Ok(denied()) };
+    let list = list.as_array().cloned().unwrap_or_default();
+    let named = |remote: bool| {
+        list.iter()
+            .filter(|b| b["remote"] == Value::Bool(remote))
+            .filter_map(|b| b["name"].as_str().map(str::to_string))
+            .collect::<Vec<_>>()
+    };
+    let (locals, remotes) = (named(false), named(true));
+    if create {
+        if locals.contains(&branch) {
+            return fail(format!("Branch {branch} already exists: leave out create."));
+        }
+        let message = create_branch(bridge, &at, &branch).await?;
+        return Ok(json!({ "branch": branch, "created": true, "folder": at.folder(), "message": message }));
+    }
+    let (name, remote) = if locals.contains(&branch) {
+        (branch.clone(), false)
+    } else if remotes.contains(&branch) {
+        (branch.clone(), true)
+    } else if let Some(r) = remotes.iter().find(|r| r.split_once('/').is_some_and(|(_, b)| b == branch)) {
+        (r.clone(), true)
+    } else {
+        return fail(format!("No branch {branch}. List them with git branches, or pass create: true."));
+    };
+    let fields = json!({ "branch": name, "remote": remote });
+    let Some(data) = git(bridge, call, &at, "git:checkout", fields).await? else { return Ok(denied()) };
+    Ok(json!({ "branch": branch, "folder": at.folder(), "message": message_of(&data) }))
+}
+
+/// `git switch -c <branch>` inside the engine's write lock (trust checked again, one-use request id), like its checkout.
+async fn create_branch(bridge: &AppBridge, at: &Place, branch: &str) -> Result<Value, OpError> {
+    if !unimux_git::shared::is_safe_ref_str(branch) {
+        return fail("Invalid branch name.");
+    }
+    let ctx = bridge.ctx()?;
+    let engine = crate::commands::git::engine(&ctx);
+    let extra = crate::commands::git::worktree_paths(&ctx, &json!(at.project_id));
+    let fail_with = |e: unimux_git::GitFailure| {
+        OpError::message(english(&GitErr { code: e.code.as_str().to_string(), error: e.message, detail: None, url: None }))
+    };
+    let dir = engine.resolve_dir(&at.project_path, at.worktree.as_deref(), &extra).await.map_err(fail_with)?;
+    let scope = at.worktree.clone().unwrap_or_else(|| at.project_path.clone());
+    let e = engine.clone();
+    let done = engine
+        .mutate(&dir, &request_id(), Some(&scope), |root| async move {
+            let options = unimux_git::RunOptions::write(unimux_git::runner::READ_TIMEOUT);
+            let out = e.run(&root, &["switch", "-c", branch], &options).await?;
+            Ok(unimux_git::ops::op_message(&out, "OK"))
+        })
+        .await
+        .map_err(fail_with)?;
+    Ok(json!(done.message))
+}
+
+/// `createWorktree {name}`: `<project>-wt-<name>` on the new branch `mc/<name>` from the project's HEAD, like a cell's.
+async fn create_worktree(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    if str_arg(&call.args, "branch").is_some() {
+        return fail("createWorktree makes the branch mc/<name> from HEAD, like a cell's worktree: leave out branch.");
+    }
+    let (at, _) = project_place(bridge, call)?;
+    let name = str_arg(&call.args, "name").unwrap_or_default();
+    let wt = bridge.core("git:createWorktree", vec![json!(at.project_path), json!(name)]).await?;
+    Ok(json!({ "path": wt["path"], "branch": wt["branch"], "project": at.project_path }))
+}
+
+/// `removeWorktree {worktreePath, force?}`: never the project's folder or a worktree a cell uses; its `mc/` branch (made by
+/// unimux) goes with it. Work that would be lost stops it unless `force` (the user allowed the removal first).
+async fn remove_worktree(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    let (at, _) = project_place(bridge, call)?;
+    let path = resolve_path(&at.project_path, str_arg(&call.args, "worktreePath").unwrap_or_default());
+    if same_path(&path, &at.project_path) {
+        return fail("That is the project's own folder, not a worktree.");
+    }
+    let state = bridge.state();
+    let user = state.get("projects").and_then(Value::as_array).into_iter().flatten().find_map(|p| {
+        p.get("tabs")?.as_array()?.iter().find_map(|t| {
+            t.get("cells")?
+                .as_array()?
+                .iter()
+                .find(|c| c.pointer("/worktree/path").and_then(Value::as_str).is_some_and(|w| same_path(w, &path)))
+        })
+    });
+    if let Some(cell) = user {
+        let name = cell.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()).unwrap_or("a cell");
+        return fail(format!("{name} works in this worktree. Close that cell first."));
+    }
+    let Some(found) = listed(bridge, &at).await.into_iter().find(|w| same_path(&w.path, &path)) else {
+        return fail("That path is not a worktree of this project. List them with git worktrees.");
+    };
+    if found.main {
+        return fail("That is the repository's main worktree.");
+    }
+    let branch = found.branch.unwrap_or_default();
+    let wt = json!({ "path": found.path, "branch": branch });
+    let delete_branch = branch.starts_with("mc/");
+    let remove = |confirmed: Value| {
+        bridge.core("git:removeWorktree", vec![json!(at.project_path), wt.clone(), json!(delete_branch), confirmed])
+    };
+    let mut reply = remove(Value::Null).await?;
+    if reply["code"] == "unsafe" {
+        let i = &reply["inspection"];
+        if !flag(&call.args, "force") {
+            return fail(format!(
+                "The worktree has {} changed files, {} commits no other branch has and {} detached commits: they would be \
+                 lost. Pass force: true to remove it anyway.",
+                i["dirty"], i["unmerged"], i["detached"]
+            ));
+        }
+        reply = remove(i.clone()).await?;
+    }
+    match reply["code"].as_str() {
+        None => Ok(json!({ "removed": true, "path": found.path, "branchDeleted": delete_branch })),
+        Some("branch") => Ok(json!({ "removed": true, "path": found.path, "branchDeleted": false,
+            "note": format!("The branch {branch} stayed: {}", reply["error"].as_str().unwrap_or_default()) })),
+        Some(_) => fail(reply["error"].as_str().unwrap_or("Removing the worktree failed.").to_string()),
+    }
+}
+
+/// `publish {name, private?, description?}`: the panel's "Publish to GitHub" (a new repository, origin, push with upstream);
+/// needs the GitHub sign-in the user made in unimux, which an agent cannot start. Private unless `private: false`.
+async fn publish(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    let signed = bridge.core("github:status", vec![json!({ "local": true })]).await?;
+    if signed["signedIn"] != Value::Bool(true) {
+        return fail(SIGN_IN_FIRST);
+    }
+    let at = place(bridge, call).await?;
+    let private = call.args.get("private").and_then(Value::as_bool).unwrap_or(true);
+    let fields = json!({ "name": str_arg(&call.args, "name").unwrap_or_default(), "private": private });
+    let Some(data) = git(bridge, call, &at, "github:publish", fields).await? else { return Ok(denied()) };
+    let mut out = json!({ "published": true, "folder": at.folder(), "fullName": data["fullName"], "url": data["htmlUrl"],
+        "branch": data["branch"], "private": private });
+    if str_arg(&call.args, "description").is_some() {
+        out["note"] = json!("unimux does not set a description: set it on GitHub.");
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+    use std::process::{Command, Stdio};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use serde_json::{Value, json};
+    use unimux_mcp::OpError;
+    use unimux_mcp::apptools::registry::{CONFIRM_CLONE_NONEMPTY, CONFIRM_GIT_TRUST};
+
+    use crate::mcp_app::AppBridge;
+    use crate::mcp_app::tests::{Sent, bridge, call, last, sent_event};
+
+    struct Lab {
+        _dir: tempfile::TempDir,
+        _tmp: tempfile::TempDir,
+        ctx: Arc<crate::context::AppContext>,
+        bridge: Arc<AppBridge>,
+        sent: Sent,
+        root: PathBuf,
+    }
+
+    fn sh(cwd: &Path, args: &[&str]) -> String {
+        let out = Command::new("git").args(args).current_dir(cwd).stdin(Stdio::null()).output().expect("git");
+        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    }
+
+    fn s(p: &Path) -> String {
+        p.to_string_lossy().into_owned()
+    }
+
+    /// A repository with one commit and its own identity (no signing, whatever the user's global configuration says).
+    fn repo(dir: &Path) {
+        std::fs::create_dir_all(dir).unwrap();
+        sh(dir, &["init", "-q", "-b", "main"]);
+        for (k, v) in [("user.name", "Tester"), ("user.email", "tester@example.com"), ("commit.gpgsign", "false")] {
+            sh(dir, &["config", k, v]);
+        }
+        std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+        sh(dir, &["add", "-A"]);
+        sh(dir, &["commit", "-q", "-m", "first"]);
+    }
+
+    /// A bridge whose cell `plain` sits in project `p` at `<tmp>/proj` (a repository), with the router set.
+    fn lab() -> Lab {
+        let (dir, ctx, router, bridge, sent) = bridge();
+        let _ = ctx.router.set(Arc::new(router));
+        let tmp = tempfile::Builder::new().prefix("mc-mcp-git-").tempdir().unwrap();
+        let root = PathBuf::from(unimux_git::paths::realpath_native(&s(tmp.path())).unwrap());
+        let proj = root.join("proj");
+        repo(&proj);
+        set(&ctx, |st| st["projects"][0]["path"] = json!(s(&proj)));
+        Lab { _dir: dir, _tmp: tmp, ctx, bridge, sent, root }
+    }
+
+    fn set(ctx: &crate::context::AppContext, f: impl Fn(&mut Value)) {
+        ctx.state
+            .change(
+                |st| {
+                    let mut st = st.clone();
+                    f(&mut st);
+                    Ok(st)
+                },
+                None,
+                false,
+            )
+            .unwrap();
+    }
+
+    /// The registry's view of the app for [`push_denied_changes_nothing`]: every cell is a member over the app's state.
+    struct Member(Arc<crate::context::AppContext>);
+
+    impl unimux_mcp::Automation for Member {
+        fn state(&self) -> Arc<Value> {
+            self.0.state.get()
+        }
+        fn role_of(&self, _cell: &str) -> Option<unimux_mcp::Role> {
+            Some(unimux_mcp::Role::Member)
+        }
+        fn prompts_shown(&self, _cell: &str) -> Arc<parking_lot::Mutex<std::collections::HashSet<String>>> {
+            Arc::default()
+        }
+        fn execute(
+            &self,
+            _op: &str,
+            _args: Value,
+            _actor: &str,
+            _cancel: Option<tokio_util::sync::CancellationToken>,
+        ) -> unimux_mcp::tools::BoxFuture<'static, Result<Value, OpError>> {
+            Box::pin(async { Err(OpError::message("no team operations here")) })
+        }
+    }
+
+    async fn run(lab: &Lab, action: &str, args: Value) -> Result<Value, OpError> {
+        let mut args = args;
+        args["action"] = json!(action);
+        super::run(lab.bridge.clone(), call("git", action, args)).await
+    }
+
+    /// Runs an action that asks; answers the question with `allow` and returns (question, result).
+    async fn asked(lab: &Lab, action: &str, args: Value, allow: bool) -> (Value, Result<Value, OpError>) {
+        let before = lab.sent.lock().iter().filter(|(e, _)| e == "mcp:confirm").count();
+        let running = tokio::spawn({
+            let (b, action) = (lab.bridge.clone(), action.to_string());
+            let mut args = args;
+            args["action"] = json!(action);
+            async move { super::run(b, call("git", &action, args)).await }
+        });
+        let mut question = Value::Null;
+        for _ in 0..2000 {
+            let shown = lab.sent.lock().iter().filter(|(e, _)| e == "mcp:confirm").count();
+            if shown > before {
+                question = last(&lab.sent, "mcp:confirm").unwrap();
+                break;
+            }
+            if running.is_finished() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        if let Some(id) = question["id"].as_str() {
+            assert!(lab.bridge.dialogs.answer_confirm(id, allow));
+        }
+        (question, running.await.unwrap())
+    }
+
+    #[tokio::test]
+    async fn status_uses_callers_worktree() {
+        let lab = lab();
+        let proj = lab.root.join("proj");
+        let wt = lab.root.join("proj-wt-x");
+        sh(&proj, &["worktree", "add", "-q", "-b", "mc/x", &s(&wt), "HEAD"]);
+        std::fs::write(wt.join("only-in-worktree.txt"), "x\n").unwrap();
+        // Without a worktree: the project's folder.
+        let r = run(&lab, "status", json!({})).await.unwrap();
+        assert!(unimux_git::paths::same_path(r["folder"].as_str().unwrap(), &s(&proj)), "{r}");
+        assert_eq!(r["files"], json!([]));
+        assert_eq!(r["branch"], "main");
+        // The cell's worktree.
+        set(&lab.ctx, |st| st["projects"][0]["tabs"][0]["cells"][0]["worktree"] = json!({ "path": s(&wt), "branch": "mc/x" }));
+        let r = run(&lab, "status", json!({})).await.unwrap();
+        assert_eq!(r["branch"], "mc/x", "{r}");
+        assert_eq!(r["files"][0]["path"], "only-in-worktree.txt", "{r}");
+        assert_eq!(r["files"][0]["untracked"], true);
+        // projectId / path name another folder.
+        let r = run(&lab, "status", json!({ "path": s(&proj) })).await.unwrap();
+        assert_eq!(r["branch"], "main");
+        let r = run(&lab, "status", json!({ "projectId": "p" })).await.unwrap();
+        assert_eq!(r["branch"], "mc/x", "the caller's own project keeps its worktree");
+        let e = run(&lab, "status", json!({ "projectId": "nope" })).await.unwrap_err();
+        assert!(e.describe().starts_with("Project nope not found."), "{e:?}");
+        let e = run(&lab, "status", json!({ "path": s(&lab.root.join("elsewhere")) })).await.unwrap_err();
+        assert_eq!(e.describe(), "That path is not a worktree of this project. List them with git worktrees.");
+        // Reads never ask.
+        assert!(last(&lab.sent, "mcp:confirm").is_none());
+    }
+
+    #[tokio::test]
+    async fn commit_all_then_push_to_bare_remote_after_allow() {
+        let lab = lab();
+        let proj = lab.root.join("proj");
+        let bare = lab.root.join("remote.git");
+        sh(&lab.root, &["init", "-q", "--bare", "-b", "main", &s(&bare)]);
+        sh(&proj, &["remote", "add", "origin", &s(&bare)]);
+        std::fs::write(proj.join("a.txt"), "two\n").unwrap();
+        std::fs::write(proj.join("b.txt"), "new\n").unwrap();
+        // Nothing staged: a readable error in English.
+        let e = run(&lab, "commit", json!({ "message": "nothing" })).await.unwrap_err();
+        assert!(e.describe().starts_with("Nothing is staged."), "{e:?}");
+        let r = run(&lab, "commit", json!({ "message": "second", "all": true })).await.unwrap();
+        assert_eq!(r["committed"], true, "{r}");
+        assert_eq!(r["subject"], "second");
+        assert_eq!(sh(&proj, &["status", "--porcelain"]), "");
+        // The registry asked about the push before this runs; the handler pushes to the panel's target.
+        let r = run(&lab, "push", json!({})).await.unwrap();
+        assert_eq!(r["pushed"], true, "{r}");
+        assert_eq!((r["remote"].as_str(), r["remoteBranch"].as_str()), (Some("origin"), Some("main")));
+        assert_eq!(r["setUpstream"], true);
+        assert_eq!(sh(&bare, &["log", "-1", "--format=%s", "main"]).trim(), "second");
+        let r = run(&lab, "status", json!({})).await.unwrap();
+        assert_eq!(r["upstream"], "origin/main");
+        assert_eq!(r["ahead"], 0);
+        // Another remote or branch than the panel's target is refused, nothing pushed.
+        let e = run(&lab, "push", json!({ "remote": "upstream" })).await.unwrap_err();
+        assert!(e.describe().starts_with("unimux pushes the current branch main to origin/main only"), "{e:?}");
+        let log = run(&lab, "log", json!({ "limit": 5 })).await.unwrap();
+        assert_eq!(log["commits"].as_array().unwrap().len(), 2);
+        assert_eq!(log["commits"][0]["subject"], "second");
+    }
+
+    #[tokio::test]
+    async fn push_denied_changes_nothing() {
+        // The whole path: the registry's question (push asks), the user denies, the handler never runs.
+        let lab = lab();
+        let proj = lab.root.join("proj");
+        let bare = lab.root.join("remote.git");
+        sh(&lab.root, &["init", "-q", "--bare", "-b", "main", &s(&bare)]);
+        sh(&proj, &["remote", "add", "origin", &s(&bare)]);
+        let tools = unimux_mcp::apptools::AppTools::new(lab.bridge.clone());
+        let automation = Member(lab.ctx.clone());
+        let running = tokio::spawn(async move {
+            let ctx = unimux_mcp::host::plain_ctx("plain", false);
+            tools.call(&automation, "git", json!({ "action": "push" }), &ctx).await
+        });
+        let q = sent_event(&lab.sent, "mcp:confirm").await;
+        assert_eq!(q["actionKey"], "wysłać (push) zmiany z {target}");
+        lab.bridge.dialogs.answer_confirm(q["id"].as_str().unwrap(), false);
+        assert_eq!(running.await.unwrap(), Ok(json!({ "denied": true })));
+        let refs = Command::new("git").args(["rev-parse", "--verify", "--quiet", "main"]).current_dir(&bare).output().unwrap();
+        assert!(!refs.status.success(), "nothing reached the remote");
+        let events = lab.ctx.state.get()["automation"]["events"].clone();
+        assert_eq!(events[0]["action"], "app_denied", "{events}");
+    }
+
+    #[tokio::test]
+    async fn clone_into_non_empty_dir_asks() {
+        let lab = lab();
+        let target = lab.root.join("full");
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join("keep.txt"), "mine\n").unwrap();
+        let url = "https://example.invalid/team/demo.git";
+        let (q, r) = asked(&lab, "clone", json!({ "url": url, "dir": s(&target) }), false).await;
+        assert_eq!(q["actionKey"], CONFIRM_CLONE_NONEMPTY);
+        assert_eq!(q["target"], s(&target));
+        assert_eq!(r, Ok(json!({ "denied": true })));
+        let entries: Vec<_> = std::fs::read_dir(&target).unwrap().collect();
+        assert_eq!(entries.len(), 1, "nothing written");
+        // init asks the same way for a folder with files.
+        let (q, r) = asked(&lab, "init", json!({ "dir": s(&target) }), false).await;
+        assert_eq!(q["actionKey"], unimux_mcp::apptools::registry::CONFIRM_INIT_NONEMPTY);
+        assert_eq!(r, Ok(json!({ "denied": true })));
+        assert!(!target.join(".git").exists());
+        // An empty folder needs no question.
+        let fresh = lab.root.join("fresh");
+        let r = run(&lab, "init", json!({ "dir": s(&fresh) })).await.unwrap();
+        assert_eq!(r["initialized"], true, "{r}");
+        assert!(fresh.join(".git").exists());
+        // A relative dir or a bad URL is refused readably.
+        assert_eq!(
+            run(&lab, "init", json!({ "dir": "rel" })).await.unwrap_err().describe(),
+            "dir must be an absolute folder path."
+        );
+        let e = run(&lab, "clone", json!({ "url": "file:///x", "dir": s(&lab.root.join("c")) })).await.unwrap_err();
+        assert_eq!(e.describe(), "Give a repository URL: https://..., ssh://... or git@host:path.");
+    }
+
+    #[tokio::test]
+    async fn untrusted_folder_asks_trust_first() {
+        let lab = lab();
+        let proj = lab.root.join("proj");
+        sh(&proj, &["config", "core.sshCommand", "calc"]);
+        std::fs::write(proj.join("a.txt"), "changed\n").unwrap();
+        // Denied: nothing granted, nothing staged.
+        let (q, r) = asked(&lab, "stage", json!({ "all": true }), false).await;
+        assert_eq!(q["actionKey"], CONFIRM_GIT_TRUST, "{q}");
+        assert!(unimux_git::paths::same_path(q["target"].as_str().unwrap(), &s(&proj)));
+        assert_eq!(r, Ok(json!({ "denied": true })));
+        assert_eq!(sh(&proj, &["diff", "--cached", "--name-only"]), "");
+        // Allowed: the panel's trust grant, then the action.
+        let (q, r) = asked(&lab, "stage", json!({ "all": true }), true).await;
+        assert_eq!(q["actionKey"], CONFIRM_GIT_TRUST);
+        assert_eq!(r.unwrap()["staged"], "all");
+        assert_eq!(sh(&proj, &["diff", "--cached", "--name-only"]).trim(), "a.txt");
+        // Trusted now: no second question.
+        let before = lab.sent.lock().len();
+        let r = run(&lab, "status", json!({})).await.unwrap();
+        assert_eq!(r["files"][0]["staged"], true, "{r}");
+        assert_eq!(lab.sent.lock().len(), before);
+    }
+
+    #[tokio::test]
+    async fn checkout_branches_and_worktrees() {
+        let lab = lab();
+        let proj = lab.root.join("proj");
+        let r = run(&lab, "checkout", json!({ "branch": "feature", "create": true })).await.unwrap();
+        assert_eq!(r["created"], true, "{r}");
+        assert_eq!(sh(&proj, &["branch", "--show-current"]).trim(), "feature");
+        let r = run(&lab, "checkout", json!({ "branch": "main" })).await.unwrap();
+        assert_eq!(r["branch"], "main", "{r}");
+        let e = run(&lab, "checkout", json!({ "branch": "nope" })).await.unwrap_err();
+        assert!(e.describe().starts_with("No branch nope."), "{e:?}");
+        std::fs::write(proj.join("a.txt"), "dirty\n").unwrap();
+        let e = run(&lab, "checkout", json!({ "branch": "feature" })).await.unwrap_err();
+        assert!(e.describe().starts_with("There are uncommitted changes"), "{e:?}");
+        sh(&proj, &["checkout", "--", "a.txt"]);
+        let b = run(&lab, "branches", json!({})).await.unwrap();
+        assert!(b["branches"].as_array().unwrap().iter().any(|x| x["name"] == "feature"), "{b}");
+        // A worktree made here, listed, then removed with its mc/ branch.
+        let w = run(&lab, "createWorktree", json!({ "name": "try" })).await.unwrap();
+        let path = w["path"].as_str().unwrap().to_string();
+        assert_eq!(w["branch"], "mc/try");
+        let list = run(&lab, "worktrees", json!({})).await.unwrap();
+        assert!(list["worktrees"].as_array().unwrap().iter().any(|x| x["branch"] == "mc/try"), "{list}");
+        let r = run(&lab, "removeWorktree", json!({ "worktreePath": path })).await.unwrap();
+        assert_eq!(r["removed"], true, "{r}");
+        assert!(!Path::new(&path).exists());
+        assert_eq!(sh(&proj, &["branch", "--list", "mc/try"]), "");
+        let e = run(&lab, "removeWorktree", json!({ "worktreePath": s(&proj) })).await.unwrap_err();
+        assert_eq!(e.describe(), "That is the project's own folder, not a worktree.");
+    }
+
+    #[test]
+    fn engine_messages_reach_the_agent_in_english() {
+        let e = |code: &str, error: &str| super::GitErr { code: code.into(), error: error.into(), detail: None, url: None };
+        assert_eq!(super::english(&e("dirty", unimux_git::ops::DIRTY)).chars().next(), Some('T'));
+        assert_eq!(super::english(&e("auth", "anything")), super::SIGN_IN_FIRST);
+        assert_eq!(super::english(&e("failed", "fatal: bad object")), "fatal: bad object");
+        assert_eq!(super::english(&e("busy", "")), "Git failed (busy).");
+        let mut push = e("push-failed", unimux_accounts::github::publish::publish_err::PUSH_FAILED);
+        push.detail = Some("rejected".into());
+        push.url = Some("https://github.com/a/b".into());
+        assert!(super::english(&push).ends_with("Git said: rejected Repository: https://github.com/a/b"));
     }
 }
