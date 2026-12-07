@@ -239,17 +239,35 @@ fn literal_at(c: &[char], i: usize) -> Option<((usize, usize), usize)> {
 /// identifier (maybe quoted) before `(`, schema-qualified or not, and every identifier after a `.`. PostgreSQL reads a
 /// field that is not a column (`t.f`, `(row).f`, `$1.f`) as the call `f(t)` of a function taking that row type, so a name
 /// after a dot counts as a call too (a table or column with a listed name in a qualified reference asks as well).
-fn called_functions(code: &str) -> Vec<String> {
-    let c: Vec<char> = code.chars().collect();
+/// None: string bodies nest deeper than [`NESTED_TEXT`] levels, which is not read further (the statement asks).
+fn called_functions(code: &str) -> Option<Vec<String>> {
     let mut out = Vec::new();
+    calls_in(code, 0, &mut out)?;
+    Some(out)
+}
+
+/// How deep [`called_functions`] follows text inside text (a string holding SQL that holds a string...).
+const NESTED_TEXT: usize = 4;
+
+fn calls_in(code: &str, depth: usize, out: &mut Vec<String>) -> Option<()> {
+    if depth > NESTED_TEXT {
+        return None;
+    }
+    let c: Vec<char> = code.chars().collect();
     let mut after_dot = false;
     let mut i = 0;
     while i < c.len() {
         let start = i;
         if let Some((inner, end)) = literal_at(&c, i) {
             // A string or dollar-quoted body is one token: a `"` in it never opens an identifier out here. Its text is
-            // still searched on its own (SQL given as text to a function), which can only ask more.
-            out.extend(called_functions(&c[inner.0..inner.1].iter().collect::<String>()));
+            // still searched on its own (SQL given as text to a function), which can only ask more: as the function gets
+            // it (`''` is one quote in a string) and without its comments when they can be read.
+            let mut text: String = c[inner.0..inner.1].iter().collect();
+            if c[i] == '\'' {
+                text = text.replace("''", "'");
+            }
+            let text = without_comments(&text).unwrap_or(text);
+            calls_in(&text, depth + 1, out)?;
             i = end;
             after_dot = false;
             continue;
@@ -284,7 +302,7 @@ fn called_functions(code: &str) -> Vec<String> {
         }
         after_dot = false;
     }
-    out
+    Some(())
 }
 
 /// The user's own functions that always ask (Settings > Agents, `settings.agentSqlAskFunctions`), read from the state at the
@@ -313,9 +331,9 @@ pub fn calls_side_effects(sql: &str, dialect: Dialect, asks: &[String]) -> bool 
         None => true,
         Some(code) => {
             code.to_ascii_lowercase().contains("u&\"")
-                || called_functions(&code)
-                    .iter()
-                    .any(|f| PG_SIDE_EFFECTS.iter().any(|x| f.starts_with(x)) || user_listed(f, asks))
+                || called_functions(&code).is_none_or(|calls| {
+                    calls.iter().any(|f| PG_SIDE_EFFECTS.iter().any(|x| f.starts_with(x)) || user_listed(f, asks))
+                })
         }
     }
 }
@@ -1355,6 +1373,18 @@ pub(crate) mod tests {
         ] {
             assert!(!sql_reads(sql, Dialect::Postgres, &list), "{sql}");
         }
+        // Text inside text: a doubled quote is one quote to the function that runs it, and nesting has a limit.
+        let hidden = "SELECT f('select ''\"'', pg_terminate_backend(1), ''\"''')";
+        assert!(!sql_reads(hidden, Dialect::Postgres, &list), "{hidden}");
+        let commented = "SELECT f('select pg_terminate_backend/**/(1)')";
+        assert!(!sql_reads(commented, Dialect::Postgres, &list), "{commented}");
+        let mut deep = String::from("1");
+        for n in 0..40 {
+            deep = format!("$t{n}$ {deep} $t{n}$");
+        }
+        let deep = format!("SELECT {deep}");
+        assert!(!sql_reads(&deep, Dialect::Postgres, &list), "too deep: asks");
+        assert!(sql_reads("SELECT $a$ $b$ 1 $b$ $a$", Dialect::Postgres, &list));
         // SQL given as text is still searched; plain strings with quotes stay reads.
         assert!(!sql_reads("SELECT query_to_xml('select 1', true, true, '')", Dialect::Postgres, &[]));
         assert!(!sql_reads("SELECT f('select pg_terminate_backend(1)')", Dialect::Postgres, &[]));
