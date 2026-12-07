@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { defaultState, normalizeState } from '../src/shared/state';
+import { BUILT_IN_SQL_ASK_FUNCTIONS, parseSqlAskFunctions } from '../src/shared/sqlAskFunctions';
 
 describe('agent tools settings (1.2.8)', () => {
   const load = (key: 'agentTools' | 'agentToolsConfirm', value: unknown) => {
@@ -18,5 +21,45 @@ describe('agent tools settings (1.2.8)', () => {
       expect(load(key, false)).toBe(false);
       expect(load(key, true)).toBe(true);
     }
+  });
+});
+
+describe('PostgreSQL functions that always ask (1.2.8)', () => {
+  const load = (value: unknown) => {
+    const raw = JSON.parse(JSON.stringify(defaultState())) as { settings: Record<string, unknown> };
+    if (value === undefined) delete raw.settings.agentSqlAskFunctions;
+    else raw.settings.agentSqlAskFunctions = value;
+    return normalizeState(raw)!.settings.agentSqlAskFunctions;
+  };
+
+  // The same vectors as sql_ask_functions_keep_bare_lower_case_names_deduped_and_capped (unimux-state normalize/mod.rs).
+  it('keep bare lower-case names, deduped and capped', () => {
+    expect(defaultState().settings.agentSqlAskFunctions).toEqual([]);
+    expect(load(undefined)).toEqual([]);
+    expect(load('audit_log')).toEqual([]);
+    expect(load({ 0: 'audit_log' })).toEqual([]);
+    expect(load([
+      '  Audit_Log ', 'notify_*', 'net.http_get', 'a b', '1x', '*', 'x**', 'f$1', 5, null, 'audit_log', 'NOTIFY_*', '',
+      `${String.fromCharCode(0xa0)}_x${String.fromCharCode(0xfeff)}`, 'zażółć', '"quoted"', 'x-y', `${String.fromCharCode(0x212a)}ill`,
+    ])).toEqual(['audit_log', 'notify_*', 'f$1', '_x', 'kill']);
+    const long = 'a'.repeat(63);
+    expect(load([long, `${long}*`, `${long}b`])).toEqual([long, `${long}*`]);
+    const kept = load(Array.from({ length: 250 }, (_, i) => `f${i}`));
+    expect(kept).toHaveLength(200);
+    expect([kept[0], kept[199]]).toEqual(['f0', 'f199']);
+  });
+
+  it('reads the Settings field one per line or comma separated', () => {
+    expect(parseSqlAskFunctions('audit_log\n Notify_* , net.http_get,,x y\n\naudit_log')).toEqual(['audit_log', 'notify_*', 'x', 'y']);
+    expect(parseSqlAskFunctions('')).toEqual([]);
+  });
+
+  it('shows the built-in list the Rust check uses', () => {
+    const rust = readFileSync(resolve(__dirname, '../src-tauri/crates/unimux-app/src/mcp_app/db_query.rs'), 'utf8');
+    const block = /const PG_SIDE_EFFECTS: &\[&str\] = &\[([\s\S]*?)\n\];/.exec(rust);
+    expect(block).not.toBeNull();
+    const names = [...block![1].replace(/\/\/[^\n]*/g, '').matchAll(/"([^"]*)"/g)].map((m) => m[1]);
+    expect(names.length).toBeGreaterThan(20);
+    expect([...BUILT_IN_SQL_ASK_FUNCTIONS]).toEqual(names);
   });
 });

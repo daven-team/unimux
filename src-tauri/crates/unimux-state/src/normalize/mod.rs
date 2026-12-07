@@ -411,6 +411,56 @@ mod tests {
         }
     }
 
+    // settings "PostgreSQL functions that always ask keep bare lower-case names, deduped and capped" (test/settings.test.ts)
+    #[test]
+    fn sql_ask_functions_keep_bare_lower_case_names_deduped_and_capped() {
+        let fresh = state::default_state(Platform::Win32);
+        assert_eq!(fresh["settings"]["agentSqlAskFunctions"], json!([]));
+        let load = |v: Option<Value>| {
+            let mut s = fresh.clone();
+            match v {
+                Some(v) => s["settings"]["agentSqlAskFunctions"] = v,
+                None => {
+                    s["settings"].as_object_mut().unwrap().remove("agentSqlAskFunctions");
+                }
+            }
+            StateNormalizer.normalize(s, Platform::Win32).unwrap()["settings"]["agentSqlAskFunctions"].clone()
+        };
+        assert_eq!(load(None), json!([]));
+        assert_eq!(load(Some(json!("audit_log"))), json!([]));
+        assert_eq!(load(Some(json!({ "0": "audit_log" }))), json!([]));
+        let mixed = json!([
+            "  Audit_Log ",
+            "notify_*",
+            "net.http_get",
+            "a b",
+            "1x",
+            "*",
+            "x**",
+            "f$1",
+            5,
+            null,
+            "audit_log",
+            "NOTIFY_*",
+            "",
+            "\u{a0}_x\u{feff}",
+            "zażółć",
+            "\"quoted\"",
+            "x-y",
+            "\u{212a}ill"
+        ]);
+        assert_eq!(load(Some(mixed)), json!(["audit_log", "notify_*", "f$1", "_x", "kill"]));
+        let long = "a".repeat(63);
+        assert_eq!(
+            load(Some(json!([long.clone(), format!("{long}*"), format!("{long}b")]))),
+            json!([long.clone(), format!("{long}*")])
+        );
+        let many: Vec<String> = (0..250).map(|i| format!("f{i}")).collect();
+        let kept = load(Some(json!(many)));
+        assert_eq!(kept.as_array().unwrap().len(), 200);
+        assert_eq!((kept[0].clone(), kept[199].clone()), (json!("f0"), json!("f199")));
+    }
+
     #[test]
     fn uses_zsh_on_macos_and_keeps_only_the_shells_of_the_current_platform() {
         assert_eq!(state::default_state(Platform::Darwin)["settings"]["shell"], "zsh");

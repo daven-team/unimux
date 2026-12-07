@@ -246,6 +246,8 @@ export interface Settings {
   agentTools: boolean;
   /** 1.2.8: an agent's app action that removes, pushes or writes to a server waits for the user's Allow in unimux (writing queries and installing a key always do). */
   agentToolsConfirm: boolean;
+  /** 1.2.8: PostgreSQL functions whose call makes an agent's `query` ask first, on top of the built-in list (shared/sqlAskFunctions.ts): bare lower-case names, `name*` a prefix. */
+  agentSqlAskFunctions: string[];
 }
 
 export interface AppState {

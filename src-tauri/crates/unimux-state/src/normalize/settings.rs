@@ -336,6 +336,35 @@ pub fn normalize_background_load(v: Option<&Value>) -> Value {
     if one_of(v, &["visible", "project", "all"]) { v.cloned().unwrap_or(Value::Null) } else { Value::from("project") }
 }
 
+/// Most entries of `settings.agentSqlAskFunctions` and the longest name of one (PostgreSQL's identifier limit; a trailing `*`
+/// does not count).
+pub const SQL_ASK_FUNCTIONS_MAX: usize = 200;
+pub const SQL_ASK_FUNCTION_CHARS: usize = 63;
+
+/// `normalizeSqlAskFunctions` (shared/sqlAskFunctions.ts, 1.2.8): the PostgreSQL functions the user wants the unimux MCP
+/// `query` to always ask about, on top of the built-in list. Each entry trimmed and lower case, kept only when it is a bare
+/// name (`^[a-z_][a-z0-9_$]*$`, at most 63 characters) maybe ending in `*` (a prefix); no schema. Repeats dropped (the
+/// first one stays), at most 200. Anything that is not an array counts as none.
+pub fn normalize_sql_ask_functions(v: Option<&Value>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for entry in v.and_then(Value::as_array).into_iter().flatten() {
+        let Some(text) = entry.as_str() else { continue };
+        let name = js::trim(text).to_lowercase();
+        let bare = name.strip_suffix('*').unwrap_or(&name);
+        let mut chars = bare.chars();
+        let ok = chars.next().is_some_and(|c| c.is_ascii_lowercase() || c == '_')
+            && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '$')
+            && bare.len() <= SQL_ASK_FUNCTION_CHARS;
+        if ok && !out.contains(&name) {
+            out.push(name);
+            if out.len() == SQL_ASK_FUNCTIONS_MAX {
+                break;
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

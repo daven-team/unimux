@@ -43,6 +43,7 @@ pub fn default_state(platform: Platform) -> Value {
             "accountSwitch": settings::default_auto_switch(), "backgroundLoad": "project", "shortcuts": {}, "confirmCloseWorking": true,
             "scrollbackLines": 5000, "sshTheme": settings::DEFAULT_SSH_THEME, "stripScope": "all",
             "delegation": {"mode": "auto", "maxAgents": 4}, "agentTools": true, "agentToolsConfirm": true,
+            "agentSqlAskFunctions": [],
         },
         "sidebarCollapsed": false,
         "snippetsOpen": true,
@@ -186,6 +187,8 @@ fn normalize_settings(rs: Option<&Value>, d: &Map<String, Value>, platform: Plat
     for k in ["agentTools", "agentToolsConfirm"] {
         s.insert(k.into(), Value::Bool(g(k) != Some(&Value::Bool(false))));
     }
+    // 1.2.8: PostgreSQL functions whose call makes an agent's query ask, on top of the built-in list (bare names, `name*`).
+    s.insert("agentSqlAskFunctions".into(), json!(settings::normalize_sql_ask_functions(g("agentSqlAskFunctions"))));
     for k in settings::LEGACY_ALERT_KEYS {
         s.shift_remove(k);
     }

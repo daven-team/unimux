@@ -80,7 +80,8 @@ pub fn sql_only_reads(sql: &str, dialect: Dialect) -> bool {
 /// PostgreSQL functions a SELECT may call that act outside its own read: other sessions, server files, settings, WAL,
 /// replication, statistics, sequences and large objects (each a prefix: `lo_` covers lo_export and lo_unlink, `pg_stat_reset`
 /// its variants). A read-only session stops some of them, not all (`pg_terminate_backend`, `lo_export`), so a statement
-/// calling one asks like a write.
+/// calling one asks like a write. Settings > Agents shows them from src/shared/sqlAskFunctions.ts (test/settings.test.ts
+/// keeps the two lists equal); the user's own functions ([`ask_functions`]) only add to them.
 const PG_SIDE_EFFECTS: &[&str] = &[
     "pg_terminate_backend",
     "pg_cancel_backend",
@@ -229,10 +230,25 @@ fn called_functions(code: &str) -> Vec<String> {
     out
 }
 
-/// A PostgreSQL statement that calls a function of [`PG_SIDE_EFFECTS`] (other dialects: their read-only session is enough).
-/// A Unicode-escaped identifier (`U&"..."`) can spell any name, and a text [`without_comments`] cannot read for sure may
-/// hide a call, so both count as one.
-pub fn calls_side_effects(sql: &str, dialect: Dialect) -> bool {
+/// The user's own functions that always ask (Settings > Agents, `settings.agentSqlAskFunctions`), read from the state at the
+/// time of the call and normalized again (bare lower-case names, `name*` a prefix; shared/sqlAskFunctions.ts). They only add
+/// to [`PG_SIDE_EFFECTS`]: nothing in them can take a built-in name off the list.
+pub fn ask_functions(state: &Value) -> Vec<String> {
+    unimux_state::normalize::settings::normalize_sql_ask_functions(state.pointer("/settings/agentSqlAskFunctions"))
+}
+
+/// A called function (lower case, no schema) the user listed: the same name, or one starting with the part before a `*`.
+fn user_listed(function: &str, asks: &[String]) -> bool {
+    asks.iter().any(|a| match a.strip_suffix('*') {
+        Some(prefix) => function.starts_with(prefix),
+        None => function == a,
+    })
+}
+
+/// A PostgreSQL statement that calls a function of [`PG_SIDE_EFFECTS`] or one the user listed (`asks`, [`ask_functions`])
+/// (other dialects: their read-only session is enough). A Unicode-escaped identifier (`U&"..."`) can spell any name, and a
+/// text [`without_comments`] cannot read for sure may hide a call, so both count as one.
+pub fn calls_side_effects(sql: &str, dialect: Dialect, asks: &[String]) -> bool {
     if dialect != Dialect::Postgres {
         return false;
     }
@@ -240,14 +256,17 @@ pub fn calls_side_effects(sql: &str, dialect: Dialect) -> bool {
         None => true,
         Some(code) => {
             code.to_ascii_lowercase().contains("u&\"")
-                || called_functions(&code).iter().any(|f| PG_SIDE_EFFECTS.iter().any(|x| f.starts_with(x)))
+                || called_functions(&code)
+                    .iter()
+                    .any(|f| PG_SIDE_EFFECTS.iter().any(|x| f.starts_with(x)) || user_listed(f, asks))
         }
     }
 }
 
-/// What `query` runs without asking: only reads, and calls nothing that acts outside the read.
-pub fn sql_reads(sql: &str, dialect: Dialect) -> bool {
-    sql_only_reads(sql, dialect) && !calls_side_effects(sql, dialect)
+/// What `query` runs without asking: only reads, and calls nothing that acts outside the read or that the user listed
+/// (`asks`, [`ask_functions`]).
+pub fn sql_reads(sql: &str, dialect: Dialect, asks: &[String]) -> bool {
+    sql_only_reads(sql, dialect) && !calls_side_effects(sql, dialect, asks)
 }
 
 /// A `databases query` whose statement or command changes something (it asks the user first; the registry runs it as a
@@ -263,7 +282,7 @@ pub fn changes(state: &Value, args: &Value) -> bool {
         "redis" => text("command")
             .and_then(|c| parse_command_line(c).ok())
             .is_some_and(|argv| classify_command(&argv).refused.is_none() && !redis_only_reads(&argv)),
-        kind => text("sql").is_some_and(|q| !sql_reads(q, dialect_of(kind))),
+        kind => text("sql").is_some_and(|q| !sql_reads(q, dialect_of(kind), &ask_functions(state))),
     }
 }
 
@@ -641,7 +660,8 @@ async fn query(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     if sql.chars().count() > unimux_db::sql::limits::SQL {
         return Err(OpError::message("The SQL text is too long."));
     }
-    let reads = sql_reads(sql, dialect_of(&kind));
+    // The user's list as it is now (the registry's [`changes`] read it the same way a moment before).
+    let reads = sql_reads(sql, dialect_of(&kind), &ask_functions(&bridge.state()));
     if !reads {
         if read_only_conn {
             return Err(refuse_write());
@@ -852,13 +872,13 @@ pub(crate) mod tests {
             "SELECT nextval ('s')",
         ] {
             assert!(sql_only_reads(sql, Dialect::Postgres), "the shared judgement calls it a read: {sql}");
-            assert!(!sql_reads(sql, Dialect::Postgres), "{sql}");
+            assert!(!sql_reads(sql, Dialect::Postgres, &[]), "{sql}");
         }
         for sql in ["SELECT count(*) FROM t", "SELECT lower(name), now() FROM t WHERE id IN (SELECT 1)"] {
-            assert!(sql_reads(sql, Dialect::Postgres), "{sql}");
+            assert!(sql_reads(sql, Dialect::Postgres, &[]), "{sql}");
         }
         // Other dialects: their read-only session is the guard.
-        assert!(sql_reads("SELECT setval(1)", Dialect::Mysql));
+        assert!(sql_reads("SELECT setval(1)", Dialect::Mysql, &[]));
     }
 
     #[test]
@@ -903,7 +923,7 @@ pub(crate) mod tests {
             "SELECT $€$ -- $€$, pg_terminate_backend(42)",
             "SELECT $ $ -- $ $, pg_terminate_backend(42)",
         ] {
-            assert!(!sql_reads(sql, Dialect::Postgres), "{sql}");
+            assert!(!sql_reads(sql, Dialect::Postgres, &[]), "{sql}");
         }
         for sql in [
             "SELECT '/* x */' || name FROM t -- pg_terminate_backend(1)",
@@ -911,7 +931,7 @@ pub(crate) mod tests {
             "SELECT \"user\" FROM t",
             "SELECT $$ pg_terminate_backend $$, 'it''s', a$b FROM t WHERE id = $1",
         ] {
-            assert!(sql_reads(sql, Dialect::Postgres), "{sql}");
+            assert!(sql_reads(sql, Dialect::Postgres, &[]), "{sql}");
         }
     }
 
@@ -1144,5 +1164,150 @@ pub(crate) mod tests {
         let e = ask(&bridge, json!({ "connectionId": id, "command": "SUBSCRIBE a" })).await.unwrap_err();
         assert!(e.describe().contains("not run here"), "{}", e.describe());
         assert_eq!(sent.lock().iter().filter(|(e, p)| e == "mcp:confirm" && p.get("done").is_none()).count(), 1);
+    }
+
+    fn asks(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// Settings > Agents "PostgreSQL functions that always ask": a bare name asks for that function only, `name*` for every
+    /// function starting with it, in any case, schema or quoting, also when a comment sits between the name and `(`.
+    #[test]
+    fn functions_the_user_listed_ask_exactly_or_by_prefix() {
+        let list = asks(&["audit_log", "notify_*"]);
+        for sql in [
+            "SELECT audit_log(1)",
+            "SELECT Audit_Log (1)",
+            "SELECT public.\"AUDIT_LOG\"(1)",
+            "SELECT 1 FROM t WHERE x IN (SELECT audit_log(id) FROM u)",
+            "SELECT notify_all('x')",
+            "SELECT app.notify_(1)",
+            // A comment between the name and `(` hides nothing.
+            "SELECT audit_log/**/(1)",
+            "SELECT audit_log /* a /* nested */ one */ (1)",
+            "SELECT audit_log -- x\n(1)",
+            "SELECT notify_all\t-- x\n\t(1)",
+        ] {
+            assert!(sql_only_reads(sql, Dialect::Postgres), "the shared judgement calls it a read: {sql}");
+            assert!(!sql_reads(sql, Dialect::Postgres, &list), "{sql}");
+            assert!(sql_reads(sql, Dialect::Postgres, &[]), "without the setting it is a read: {sql}");
+        }
+        for sql in [
+            // Exact: a longer or shorter name is another function.
+            "SELECT audit_log_x(1)",
+            "SELECT audit_lo(1)",
+            // `notify_*` is a prefix of `notify_`, not of `notify`.
+            "SELECT notify(1)",
+            // A name that is not called: a column, a comment, a string.
+            "SELECT audit_log FROM t",
+            "SELECT 1 /* audit_log(1) */",
+            "SELECT 'audit_log' -- notify_all(1)",
+        ] {
+            assert!(sql_reads(sql, Dialect::Postgres, &list), "{sql}");
+        }
+    }
+
+    /// The setting only adds: the built-in list asks whatever it holds (empty, junk, a built-in name, a negation, a damaged
+    /// value), read through [`ask_functions`] or passed as it is.
+    #[test]
+    fn the_built_in_list_asks_whatever_the_setting_holds() {
+        let hostile = [
+            json!([]),
+            json!(["*"]),
+            json!([""]),
+            json!(["pg_terminate_backend", "setval", "lo_*"]),
+            json!(["!pg_terminate_backend", "-setval", "net.http_get", "pg_*,dblink"]),
+            json!("pg_terminate_backend"),
+            json!({ "setval": false }),
+            json!(null),
+            json!((0..300).map(|i| format!("f{i}")).collect::<Vec<_>>()),
+        ];
+        for setting in hostile {
+            let state = json!({ "settings": { "agentSqlAskFunctions": setting.clone() } });
+            let read = ask_functions(&state);
+            let raw: Vec<String> =
+                setting.as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
+            for list in [&read, &raw] {
+                for name in PG_SIDE_EFFECTS {
+                    let sql = format!("SELECT {name}(1)");
+                    assert!(!sql_reads(&sql, Dialect::Postgres, list), "{setting}: {sql}");
+                }
+                for sql in ["SELECT pg_catalog.pg_terminate_backend/**/(42)", "SELECT U&\"x\"(1)", "SELECT 'open"] {
+                    assert!(!sql_reads(sql, Dialect::Postgres, list), "{setting}: {sql}");
+                }
+            }
+        }
+        // What the state holds is normalized again where it is read.
+        let state = json!({ "settings": { "agentSqlAskFunctions": [" AUDIT_LOG ", "net.http_get", 3, "audit_log", "x*"] } });
+        assert_eq!(ask_functions(&state), asks(&["audit_log", "x*"]));
+        assert!(ask_functions(&json!({})).is_empty());
+    }
+
+    /// Only PostgreSQL has the list (built-in or the user's): other dialects rely on their read-only session.
+    #[test]
+    fn the_listed_functions_leave_other_dialects_alone() {
+        let list = asks(&["audit_log", "count*"]);
+        for dialect in [Dialect::Mysql, Dialect::Sqlite] {
+            assert!(sql_reads("SELECT audit_log(1)", dialect, &list));
+            assert!(sql_reads("SELECT count(*) FROM t", dialect, &list));
+        }
+        let state = json!({
+            "settings": { "agentSqlAskFunctions": ["audit_log"] },
+            "dbConnections": [
+                { "id": "s", "kind": "sqlite", "name": "local" },
+                { "id": "m", "kind": "mysql", "name": "my" },
+                { "id": "p", "kind": "postgres", "name": "pg" },
+                { "id": "r", "kind": "redis", "name": "cache" }] });
+        let q = |id: &str, k: &str, text: &str| changes(&state, &json!({ "connectionId": id, k: text }));
+        assert!(q("p", "sql", "SELECT audit_log(1)"));
+        assert!(!q("p", "sql", "SELECT audit_log_x(1)"));
+        assert!(!q("s", "sql", "SELECT audit_log(1)"));
+        assert!(!q("m", "sql", "SELECT audit_log(1)"));
+        assert!(!q("r", "command", "GET audit_log(1)"));
+    }
+
+    /// Both places that decide whether a query asks (the registry's `changes` and `query` itself) read the setting from the
+    /// state at the time of the call.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_query_reads_the_users_functions_at_the_time_of_the_call() {
+        use unimux_mcp::AppActions;
+        let (_dir, ctx, router, bridge, sent) = bridge();
+        let router = router_of(&ctx, router);
+        // No PostgreSQL server is needed: the question comes before the connection.
+        let input = json!({ "kind": "postgres", "name": "pg", "host": "127.0.0.1", "port": 1, "user": "u", "database": "d",
+            "tls": "disable", "ssh": null, "readOnly": false });
+        let r = invoke(&router, "db:connections:save", vec![input, json!({ "keep": true })]).await;
+        let id = r["connection"]["id"].as_str().unwrap().to_string();
+        let set = |list: Value| {
+            ctx.state
+                .change(
+                    |s| {
+                        let mut s = s.clone();
+                        s["settings"]["agentSqlAskFunctions"] = list.clone();
+                        Ok(s)
+                    },
+                    None,
+                    false,
+                )
+                .unwrap();
+        };
+        let def = unimux_mcp::apptools::find("databases", "query").unwrap();
+        let args = json!({ "connectionId": id, "sql": "SELECT Audit_Log(1)" });
+        assert!(!bridge.changes(def, &args));
+        // Saved as it came (upper case): normalized where it is read.
+        set(json!(["AUDIT_*"]));
+        assert!(bridge.changes(def, &args));
+        let asking = tokio::spawn({
+            let (b, args) = (bridge.clone(), args.clone());
+            async move { ask(&b, args).await }
+        });
+        let request = nth_confirm(&sent, 0).await;
+        assert_eq!(request["actionKey"], CONFIRM_QUERY_WRITE);
+        assert_eq!(request["target"], "pg");
+        assert_eq!(request["params"]["command"], "SELECT Audit_Log(1)");
+        bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), false);
+        assert_eq!(asking.await.unwrap(), Ok(json!({ "denied": true })));
+        set(json!([]));
+        assert!(!bridge.changes(def, &args));
     }
 }

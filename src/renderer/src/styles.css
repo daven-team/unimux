@@ -818,6 +818,10 @@ button:focus-visible, .snippet:focus-visible { outline: 1px solid var(--focus-ri
 .setting-switch:checked::before { transform: translateX(12px); }
 .settings-card input.setting-switch:focus-visible, .switcher-pop input.setting-switch:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: 2px; box-shadow: none; }
 .setting-switch:disabled { opacity: .45; cursor: default; }
+/* 1.2.8: Settings > Agents, PostgreSQL functions that always ask (SettingsPage SqlAskFunctionsRow). */
+.setting-control .agent-sql-ask-input { width: 240px; max-width: 100%; min-height: 76px; padding: 6px 8px; background: #171717; border: 1px solid #ffffff0d; }
+.setting-control .agent-sql-ask-input:disabled { opacity: .45; cursor: default; }
+.setting-hint .agent-sql-ask-builtin { margin-top: 4px; color: #8f8f8f; font-size: 11.5px; overflow-wrap: anywhere; }
 .settings-profile-heading { display: flex; align-items: center; justify-content: space-between; color: #b4b4b4; font-size: 12px; }
 .setting-control .row.alert-quiet { flex-wrap: nowrap; gap: 6px; }
 .setting-control .alert-quiet .input { width: 84px; }

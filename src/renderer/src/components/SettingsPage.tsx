@@ -24,6 +24,7 @@ import { ISearch, IX, TSettings } from './icons';
 import { trustedHosts, withoutTrustedHost } from '../../../shared/linkTrust';
 import { SshSettings } from './ssh/SshSettings';
 import { delegationOf, MAX_AGENTS_MAX, MAX_AGENTS_MIN, normalizeDelegation, normalizeMaxAgents } from '../../../shared/delegation';
+import { BUILT_IN_SQL_ASK_FUNCTIONS, parseSqlAskFunctions } from '../../../shared/sqlAskFunctions';
 
 const BACKGROUND_LABEL: Record<BackgroundLoadMode, MessageKey> = { visible: 'Tylko widoczne (jak dotąd)', project: 'Zakładki aktywnego projektu', all: 'Wszystkie projekty' };
 const BACKGROUND_HINT: Record<BackgroundLoadMode, MessageKey> = {
@@ -71,6 +72,36 @@ function applySearch(root: HTMLElement, query: string): number[] {
     counts.push(sectionAny ? Math.max(1, shown) : 0);
   }
   return counts;
+}
+
+/**
+ * 1.2.8: PostgreSQL functions whose call makes an agent's unimux MCP query ask first, on top of the built-in ones (listed
+ * read-only under the hint). The text is kept as typed while the field has focus and saved, normalized, when it loses it.
+ */
+function SqlAskFunctionsRow({ value, disabled, onChange }: { value: string[]; disabled: boolean; onChange: (list: string[]) => void }) {
+  const { tr } = useI18n();
+  const [draft, setDraft] = useState<string | null>(null);
+  // What is typed and not saved yet, and the latest save: a section switch or a closed Settings page saves it too.
+  const pending = useRef<string | null>(null);
+  const save = useRef(onChange);
+  useEffect(() => { save.current = onChange; }, [onChange]);
+  useEffect(() => () => { if (pending.current !== null) save.current(parseSqlAskFunctions(pending.current)); }, []);
+  const edit = (text: string) => { pending.current = text; setDraft(text); };
+  const commit = () => {
+    if (draft === null) return;
+    const list = parseSqlAskFunctions(draft);
+    pending.current = null;
+    setDraft(null);
+    if (list.join('\n') !== value.join('\n')) onChange(list);
+  };
+  return <SettingRow title={tr('Funkcje PostgreSQL, które zawsze pytają o zgodę')} htmlFor="settings-agent-sql-ask" hint={<>
+    {tr('Zapytanie agenta, które wywołuje taką funkcję, czeka na Twoją zgodę. Jedna nazwa w wierszu albo po przecinku; nazwa* obejmuje każdą funkcję zaczynającą się od nazwa. Podawaj nazwy bez schematu (http_get, nie net.http_get).')}
+    <div className="agent-sql-ask-builtin">{tr('Wbudowane, pytają zawsze (także funkcje, których nazwa zaczyna się od jednej z nich): {list}', { list: BUILT_IN_SQL_ASK_FUNCTIONS.join(', ') })}</div>
+  </>}>
+    <textarea id="settings-agent-sql-ask" className="textarea agent-sql-ask-input" rows={4} spellCheck={false} disabled={disabled}
+      placeholder={'audit_log\nnotify_*'} value={draft ?? value.join('\n')}
+      onChange={(e) => edit(e.target.value)} onBlur={commit} />
+  </SettingRow>;
 }
 
 export function SettingsPage() {
@@ -243,6 +274,7 @@ export function SettingsPage() {
           <SettingRow title={tr('Pytaj przed usuwaniem, pushem i zapisem na serwerach')} htmlFor="settings-agent-tools-confirm" hint={tr('Agent czeka, aż zezwolisz na to w unimux. Zapytania zmieniające bazę danych i dodanie klucza na serwerze pytają zawsze.')}>
             <input id="settings-agent-tools-confirm" className="setting-switch" type="checkbox" role="switch" checked={settings.agentToolsConfirm} disabled={!settings.agentTools} onChange={(e) => setSetting({ agentToolsConfirm: e.target.checked })} />
           </SettingRow>
+          <SqlAskFunctionsRow value={settings.agentSqlAskFunctions ?? []} disabled={!settings.agentTools} onChange={(agentSqlAskFunctions) => setSetting({ agentSqlAskFunctions })} />
         </SettingsGroup>
         {/* 1.1.4: how a coordinator delegates (shared/delegation.ts); applies at the coordinator's next start. */}
         <SettingsGroup title={tr('Zespół AI: koordynator')}>

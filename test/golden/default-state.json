@@ -127,7 +127,8 @@
     "maxAgents": 4
    },
    "agentTools": true,
-   "agentToolsConfirm": true
+   "agentToolsConfirm": true,
+   "agentSqlAskFunctions": []
   },
   "sidebarCollapsed": false,
   "snippetsOpen": true,
@@ -263,7 +264,8 @@
     "maxAgents": 4
    },
    "agentTools": true,
-   "agentToolsConfirm": true
+   "agentToolsConfirm": true,
+   "agentSqlAskFunctions": []
   },
   "sidebarCollapsed": false,
   "snippetsOpen": true,

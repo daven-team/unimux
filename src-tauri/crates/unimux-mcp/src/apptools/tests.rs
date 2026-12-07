@@ -469,3 +469,48 @@ async fn without_the_app_the_groups_are_unknown() {
     let r = tools.clone().call("notes".into(), Some(json!({ "action": "list" })), plain_ctx("plain", false)).await;
     assert_eq!(r, Err(CallError::Unknown));
 }
+
+/// 1.2.8: no MCP tool writes the settings, so an agent cannot shorten Settings > Agents "PostgreSQL functions that always
+/// ask" (`agentSqlAskFunctions`) or switch its own questions off. No group, action or field names them, and every tool (the
+/// group tools with each action, the team tools and their legacy names) refuses a `settings` or `agentSqlAskFunctions`
+/// argument before it runs, for a coordinator, a worker and a cell without a role alike.
+#[tokio::test]
+async fn no_tool_writes_the_settings() {
+    for d in APP_ACTIONS {
+        for name in std::iter::once(d.group).chain(std::iter::once(d.action)).chain(d.fields.iter().map(|f| f.0)) {
+            let n = name.to_ascii_lowercase();
+            assert!(
+                !n.contains("setting") && !n.contains("askfunction") && !n.contains("confirm"),
+                "{}.{}: {name}",
+                d.group,
+                d.action
+            );
+        }
+    }
+    let (automation, app, tools) = setup();
+    automation.change(|s| s["settings"] = json!({ "agentTools": true, "agentSqlAskFunctions": ["audit_log"] }));
+    let before = crate::automation::Automation::state(&automation)["settings"].clone();
+    let hostile =
+        [("settings", json!({ "agentSqlAskFunctions": [], "agentToolsConfirm": false })), ("agentSqlAskFunctions", json!([]))];
+    let mut names: Vec<(String, Option<&str>)> = APP_ACTIONS.iter().map(|d| (d.group.to_string(), Some(d.action))).collect();
+    names.extend(catalog::definitions_all().iter().map(|t| (t.name.to_string(), None)));
+    names.extend(catalog::LEGACY_OPERATIONS.iter().map(|n| (n.to_string(), None)));
+    for cell in ["lead", "dev", "plain"] {
+        for (name, action) in &names {
+            for (key, value) in &hostile {
+                let mut args = json!({ *key: value.clone() });
+                if let Some(action) = action {
+                    args["action"] = json!(action);
+                }
+                let r = call(&tools, cell, name, args).await;
+                assert!(r.is_err(), "{cell} {name} {action:?} {key}: {r:?}");
+                // A group action names the refused key (the strict schema), whatever else it misses.
+                if action.is_some() {
+                    assert!(format!("{r:?}").contains(key), "{cell} {name} {action:?} {key}: {r:?}");
+                }
+            }
+        }
+    }
+    assert!(app.runs().is_empty(), "{:?}", app.runs());
+    assert_eq!(crate::automation::Automation::state(&automation)["settings"], before);
+}

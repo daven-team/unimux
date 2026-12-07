@@ -201,6 +201,16 @@ function edgeStates() {
   for (const v of ['0x10', '1e1', ' 12 ', '', '   ', 'Infinity', '-Infinity', '3.5', '2.5', '-1', '0b11', '+5', 'abc', 0, 21, 2.5, -0.5, null, true, [3], {}]) {
     out.push({ ...base(), settings: { delegation: { maxAgents: v, mode: 'auto' } } });
   }
+  // 1.2.8: PostgreSQL functions that always ask (trim, lower case, bare names, `name*`, repeats, the caps, JS white space).
+  const ch = (code) => String.fromCharCode(code);
+  for (const v of [
+    ['  Audit_Log ', 'notify_*', 'net.http_get', 'a b', '1x', '*', 'x**', 'f$1', 5, null, 'audit_log', 'NOTIFY_*', '', `${ch(0xa0)}_x${ch(0xfeff)}`, `za${ch(0x17c)}`, '"q"', `${ch(0x212a)}ill`, `x${ch(0x85)}`, `ss${ch(0xdf)}`],
+    [`${'a'.repeat(63)}`, `${'b'.repeat(63)}*`, `${'c'.repeat(64)}`, `${'d'.repeat(64)}*`],
+    Array.from({ length: 230 }, (_, i) => `f${i % 210}`),
+    'audit_log', { 0: 'x' }, null, 7,
+  ]) {
+    out.push({ ...base(), settings: { agentSqlAskFunctions: v } });
+  }
   // Layouts on the edge of usable, repeated grid ids, damaged tabs.
   out.push({ ...base(), activeProjectId: 'none', projects: [
     proj([tab('dup', [cell('a')]), tab('dup', [cell('b')]), { id: 'bad' }, { id: 'nocells', cells: [{ id: 1, profileId: 'x' }] }], { activeTabId: 'dup' }),
