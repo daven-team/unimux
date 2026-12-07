@@ -203,29 +203,46 @@ fn without_comments(sql: &str) -> Option<String> {
     Some(out)
 }
 
-/// The names of the functions a statement calls (an identifier, maybe schema-qualified or quoted, before `(`), lower case,
-/// in its text without comments ([`without_comments`]).
+/// The names of the functions a statement may call, lower case, in its text without comments ([`without_comments`]): an
+/// identifier (maybe quoted) before `(`, schema-qualified or not, and every identifier after a `.`. PostgreSQL reads a
+/// field that is not a column (`t.f`, `(row).f`, `$1.f`) as the call `f(t)` of a function taking that row type, so a name
+/// after a dot counts as a call too (a table or column with a listed name in a qualified reference asks as well).
 fn called_functions(code: &str) -> Vec<String> {
+    let c: Vec<char> = code.chars().collect();
     let mut out = Vec::new();
-    let mut word = String::new();
-    let mut chars = code.chars().peekable();
-    while let Some(c) = chars.next() {
-        if ident_cont(c) || matches!(c, '"' | '.') {
-            word.push(c);
+    let mut after_dot = false;
+    let mut i = 0;
+    while i < c.len() {
+        let start = i;
+        if c[i] == '"' {
+            // A quoted identifier; `""` is a quote inside it.
+            i += 1;
+            while i < c.len() && !(c[i] == '"' && c.get(i + 1) != Some(&'"')) {
+                i += if c[i] == '"' { 2 } else { 1 };
+            }
+            i = (i + 1).min(c.len());
+        } else if ident_start(c[i]) {
+            while i < c.len() && ident_cont(c[i]) {
+                i += 1;
+            }
+        } else {
+            if c[i] == '.' {
+                after_dot = true;
+            } else if !c[i].is_whitespace() {
+                after_dot = false;
+            }
+            i += 1;
             continue;
         }
-        let mut next = Some(c);
-        while next.is_some_and(char::is_whitespace) {
-            next = chars.next();
+        let mut next = i;
+        while next < c.len() && c[next].is_whitespace() {
+            next += 1;
         }
-        if next == Some('(') && !word.is_empty() {
-            let name = word.rsplit('.').next().unwrap_or("").trim_matches('"').to_lowercase();
-            out.push(name);
+        if after_dot || c.get(next) == Some(&'(') {
+            let name: String = c[start..i].iter().collect();
+            out.push(name.trim_matches('"').to_lowercase());
         }
-        word.clear();
-        if let Some(n) = next.filter(|&n| ident_cont(n) || matches!(n, '"' | '.')) {
-            word.push(n);
-        }
+        after_dot = false;
     }
     out
 }
@@ -1241,6 +1258,47 @@ pub(crate) mod tests {
         let state = json!({ "settings": { "agentSqlAskFunctions": [" AUDIT_LOG ", "net.http_get", 3, "audit_log", "x*"] } });
         assert_eq!(ask_functions(&state), asks(&["audit_log", "x*"]));
         assert!(ask_functions(&json!({})).is_empty());
+    }
+
+    /// Review finding: PostgreSQL reads a field that is not a column as a call (`t.f`, `(t).f` are `f(t)` for a function
+    /// taking the row type, which runs even in a read-only transaction), so a listed function written that way ran with no
+    /// question. A name after a dot counts as a call, for the user's list and the built-in one alike.
+    #[test]
+    fn a_function_called_as_a_field_asks() {
+        let list = asks(&["audit_ping", "kill_*"]);
+        for sql in [
+            "SELECT x.audit_ping FROM t x",
+            "SELECT (x).audit_ping FROM t x",
+            "SELECT t.audit_ping FROM t",
+            "SELECT x.kill_others FROM t x",
+            "SELECT x . audit_ping FROM t x",
+            "SELECT ( x ) /* c */ . -- c\n \"Audit_Ping\" FROM t x",
+            "SELECT x.\"audit_ping\"::text FROM t x",
+            "SELECT $1.audit_ping",
+            "SELECT 1 FROM t x WHERE x.audit_ping > 0",
+            "SELECT extract(year FROM x.audit_ping) FROM t x",
+            "SELECT s.t.col.audit_ping FROM s.t",
+        ] {
+            assert!(sql_only_reads(sql, Dialect::Postgres), "the shared judgement calls it a read: {sql}");
+            assert!(!sql_reads(sql, Dialect::Postgres, &list), "{sql}");
+            assert!(sql_reads(sql, Dialect::Postgres, &[]), "without the setting it is a read: {sql}");
+        }
+        // The built-in list too: pgsql-http's http() takes one composite argument.
+        for sql in [
+            "SELECT (ROW('GET','http://x/',NULL,NULL,NULL)::http_request).http",
+            "SELECT (r).http FROM reqs r",
+            "SELECT r.\"HTTP\" FROM reqs r",
+            "SELECT x.pg_terminate_backend FROM t x",
+        ] {
+            for list in [&[][..], &list[..]] {
+                assert!(!sql_reads(sql, Dialect::Postgres, list), "{sql}");
+            }
+        }
+        // A bare name is a column (PostgreSQL never reads it as a call), and other dots are not fields of a row.
+        for sql in ["SELECT audit_ping FROM t", "SELECT x.* FROM t x", "SELECT 1.5, x.id FROM t x", "SELECT \"a\"\"b\".id FROM t"]
+        {
+            assert!(sql_reads(sql, Dialect::Postgres, &list), "{sql}");
+        }
     }
 
     /// Only PostgreSQL has the list (built-in or the user's): other dialects rely on their read-only session.
