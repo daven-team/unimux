@@ -1,20 +1,72 @@
 # Agenci i lokalny MCP
 
-Integracja jest opcjonalna. Nowy grid domyślnie ma **Bez MCP**: uruchamia zwykłe terminale i agentów, zachowując oryginalne prompty startowe. Istniejące gridy nie dostają automatycznie ról ani integracji.
+Każda komórka Claude Code i Codex łączy się z lokalnym serwerem MCP unimux i dostaje **narzędzia unimux** (projekty, gridy, SSH, bazy danych, git, notatki, snippety, pliki), dopóki włączony jest przełącznik **Ustawienia > Agenci > Narzędzia unimux dla agentów** (domyślnie włączony, zob. [Narzędzia unimux dla agentów](#narzędzia-unimux-dla-agentów)). Praca zespołowa (zadania, wiadomości, delegowanie) jest opcjonalna i zależy od roli komórki. Nowy grid domyślnie ma **Bez roli**: agenci zachowują oryginalne prompty startowe i nie dostają instrukcji delegowania. Istniejące gridy nie dostają automatycznie ról.
 
 ## Włączenie
 
 W oknie „Nowy grid” wybierz rolę dla wybranych komórek:
 
-- **Bez MCP** - zwykły agent, bez połączenia z serwerem Unimux.
+- **Bez roli** - zwykły agent, bez narzędzi zespołu i bez instrukcji delegowania. Przy włączonym przełączniku **Narzędzia unimux dla agentów** ma narzędzia unimux oraz `get_context` i `help`; przy wyłączonym nie łączy się z serwerem unimux.
 - **Wykonawca** - własne zadania, raportowanie wyników, wiadomości do agentów projektu i snippety.
 - **Koordynator** - dodatkowo tworzenie gridów, presetów i przydzielanie zadań innym agentom.
 
-Można mieszać wszystkie warianty w jednym gridzie. Role zapisują się w presetach. PowerShell i inne zwykłe powłoki nie korzystają z MCP.
+Można mieszać wszystkie warianty w jednym gridzie. Role zapisują się w presetach. PowerShell i inne zwykłe powłoki oraz komórki SSH nie korzystają z MCP.
 
-Claude Code i Codex otrzymują konfigurację lokalnego serwera przy uruchamianiu komórki z rolą. Rolę można później zmienić w panelu **AI → Agenci** albo menu komórki. Aplikacja proponuje zastosowanie roli i restart w jednym kroku, ze wznowieniem zapisanej sesji. Jeśli sesja nie jest jeszcze znana, informuje o rozpoczęciu nowej rozmowy. Można też odłożyć restart. Wybranie „Bez MCP” odbiera dostęp do narzędzi; restart usuwa konfigurację z klienta.
+Claude Code i Codex otrzymują konfigurację lokalnego serwera przy uruchamianiu komórki z rolą, a przy włączonym przełączniku także komórki bez roli. Rolę można później zmienić w panelu **AI → Agenci** albo menu komórki. Aplikacja proponuje zastosowanie roli i restart w jednym kroku, ze wznowieniem zapisanej sesji. Jeśli sesja nie jest jeszcze znana, informuje o rozpoczęciu nowej rozmowy. Można też odłożyć restart. Wybranie „Bez roli” odbiera narzędzia zespołu; przy wyłączonym przełączniku odbiera cały dostęp, a restart usuwa konfigurację z klienta.
 
 Panel rozróżnia wymagany restart, skonfigurowane MCP oczekujące na agenta i faktyczne połączenie. Sam działający serwer nie oznacza, że agent już załadował narzędzia: „MCP działa” pojawia się dopiero, gdy klient agenta pobrał listę narzędzi albo wywołał narzędzie, i znika po 10 minutach bez takiego żądania. Gdy serwer MCP nie wystartował (np. przez oprogramowanie zabezpieczające), aplikacja ponawia start dwa razy, a w panelu jest przycisk **Spróbuj ponownie**.
+
+## Narzędzia unimux dla agentów
+
+Agent uruchomiony w unimux może zarządzać samym unimux tak, jak użytkownik robi to myszką: wygenerować klucz SSH, dodać i skonfigurować host, dopisać klucz na serwerze, połączyć się i otworzyć host w gridzie; dodać połączenia z bazami danych i je otworzyć; zrobić init, clone, commit i push w gicie; tworzyć i otwierać projekty i gridy; pisać notatki i snippety. Wystarczy poprosić agenta zwykłymi słowami, np. „Wygeneruj klucz SSH, dodaj serwer 10.0.0.5 z użytkownikiem deploy, wgraj na niego klucz i otwórz go w nowym gridzie”.
+
+Każda grupa to jedno narzędzie z polem `action`. `help` z `topic` równym nazwie grupy opisuje pola każdej akcji z przykładem; temat `ssh` zawiera przejście „SSH od zera” (`generateKey`, `addHost`, `installKey`, `test`, `open`). Wyniki to zwięzły JSON jak w pozostałych narzędziach (identyfikatory, nazwy, `next` przy listach, limit 60 000 znaków).
+
+| Narzędzie | Co agent może zrobić |
+| --- | --- |
+| `projects` | Lista i szczegóły projektów (`list`, `get`), utworzenie (`create`: `name`, `path`, opcjonalnie kolor, ikona i `createFolder`), zmiana nazwy, koloru, ikony i ścieżki (`update`), usunięcie z unimux (`remove`; pliki zostają na dysku), pokazanie projektu (`open`), foldery projektów (`folderCreate`, `folderRename`, `folderRemove`) i przeniesienie projektu (`move`) |
+| `grids` | Lista gridów wszystkich projektów z komórkami, profilami, rolami i hostami SSH (`list`), pokazanie gridu (`open`), przywrócenie zamkniętego gridu z Historii (`restore`). Tworzenie, rozbudowa, zmiana nazwy i zamykanie zostają w `create_grid`, `update_grid` i `close_grid` (zob. niżej) |
+| `ssh` | Hosty (`hosts`, `getHost`, `addHost`, `updateHost`, `removeHost`), klucze (`keys` z kluczami publicznymi i odciskami, `generateKey` z typem Ed25519 (domyślnie) albo RSA, `updateKey`, `removeKey`), tożsamości (`identities`, `addIdentity`, `updateIdentity`, `removeIdentity`), znane hosty (`knownHosts`, `forgetKnownHost`). `test` łączy się z hostem, uwierzytelnia i rozłącza. `installKey` dopisuje klucz publiczny do `~/.ssh/authorized_keys` na serwerze, tylko gdy tego klucza jeszcze tam nie ma (brakujący `~/.ssh` powstaje z uprawnieniami 700, plik z 600), i ustawia go jako klucz hosta. `open` otwiera komórkę połączoną z hostem w podanym gridzie albo w nowym gridzie projektu agenta i ją pokazuje |
+| `databases` | Lista, szczegóły, dodanie (Postgres, MySQL / MariaDB, SQLite, Redis), zmiana, usunięcie, duplikat i test połączenia (`list`, `get`, `add`, `update`, `remove`, `duplicate`, `test`), karta bazy (`open`), nowy plik SQLite (`createSqlite`). `query` wykonuje zapytanie SQL albo polecenie Redis: tylko do odczytu (według tej samej reguły co połączenie oznaczone jako tylko do odczytu) od razu, z przyciętym wynikiem; każde inne po zgodzie użytkownika |
+| `git` | `status`, `log`, `diff`, `branches`, `init`, `clone` (opcjonalnie dodaje projekt), `stage`, `unstage`, `commit`, `fetch`, `pull`, `push`, `checkout`, worktree (`worktrees`, `createWorktree`, `removeWorktree`), `githubStatus` i `publish` (nowe repozytorium na GitHubie; wymaga logowania do GitHuba wykonanego przez użytkownika w unimux, agent nie może go rozpocząć). Działa w folderze komórki agenta (jej worktree albo folderze startowym), chyba że agent poda `projectId` lub `path` znanego worktree |
+| `notes` | Lista, odczyt, utworzenie (`projectId: "current"` to projekt agenta), zmiana, dopisanie tekstu (`append`), usunięcie i pokazanie w panelu Notatek (`list`, `get`, `create`, `update`, `append`, `remove`, `open`) |
+| `snippets` | `list`, `get`, `save` i nowe `remove` dla każdego agenta; `apply` (przydziela śledzone zadanie) zostaje dla koordynatora |
+| `files` | `open` otwiera plik projektu albo lokalny w edytorze jako kartę albo obok gridu (`beside`) |
+
+**Zakres.** Narzędzia unimux działają na wszystkich projektach, bo tworzenie i otwieranie projektów jest ich celem. Domyślnym projektem jest projekt komórki agenta (także dla `ssh` `open` bez `gridId`). Narzędzia zespołu nadal widzą tylko własny projekt. Agent nie może usunąć własnego projektu ani zamknąć własnego gridu.
+
+**Gridy i zespoły.** Przy włączonym przełączniku `create_grid`, `update_grid` i `close_grid` są dostępne dla każdej komórki, z opcjonalnym `projectId`. Komórki w `create_grid` mogą mieć `sshHostId` i `dir` (folder względny wobec katalogu projektu albo bezwzględny, ale wewnątrz projektu; folder poza projektem jest odrzucany); `save_preset` zachowuje oba pola. Agent, który nie jest koordynatorem, tworzy zwykłe komórki (bez roli i promptu, np. host SSH albo powłokę) bez pytania; komórki z rolą albo promptem liczą się do limitu **Najwięcej agentów naraz** z **Ustawienia > Agenci** i wymagają zgody użytkownika. Koordynator działa jak dotąd. `close_grid` gridu z działającymi agentami pyta użytkownika.
+
+**Tak samo jak w interfejsie.** Akcja przez MCP daje ten sam stan co ta sama akcja kliknięta w aplikacji: te same walidacje, normalizacja i limity. Błędy wracają jako czytelny tekst, z którym agent może coś zrobić (np. "Port must be 1-65535"). Akcje `open` pokazują wynik (przełączają główne okno), a `create_grid` nadal tworzy grid w tle. Ponowione wywołanie akcji tworzącej (`addHost`, `generateKey`, `add`, `create`, `clone`, `open`) z tymi samymi argumentami w ciągu 5 minut dostaje pierwszą odpowiedź zamiast tworzyć drugi obiekt. Długie akcje (`clone`, `installKey`, `test`, `query`, `publish`) raportują postęp, gdy klient o to prosi, i dają się anulować.
+
+**Czego nie ma.** Konta Claude (dodawanie, usuwanie, przełączanie, logowanie) są celowo niedostępne. Ustawienia aplikacji, aktualizacje, alerty, monitor i wyszukiwanie w historii rozmów na razie też nie. Pliki projektu agent edytuje własnymi narzędziami; przez MCP tylko je otwiera.
+
+### Ustawienia
+
+**Ustawienia > Agenci** ma dwa przełączniki:
+
+- **Narzędzia unimux dla agentów** (domyślnie włączony). Wyłączony: komórka bez roli nie dostaje konfiguracji MCP, a komórki z rolą mają tylko narzędzia zespołu. Działające komórki przyjmują zmianę przy następnym starcie (panel Agenci pokazuje „Wymaga restartu”, aplikacja niczego nie restartuje sama); wywołania komórki bez roli uruchomionej przed wyłączeniem są od razu odrzucane.
+- **Pytaj przed usuwaniem, pushem i zapisem na serwerach** (domyślnie włączony). Wyłączony pomija okna zgody opisane niżej, z wyjątkiem zapytań zmieniających bazę danych i `installKey`, które pytają zawsze.
+
+### Bezpieczeństwo
+
+**Sekrety nie przechodzą przez MCP.** Żadna akcja nie przyjmuje ani nie zwraca haseł, haseł kluczy, kluczy prywatnych, kodów jednorazowych, tokenów GitHuba ani zawartości sejfu. Wyniki mówią tylko, czy hasło jest zapisane (`hasPassword`). Wywołanie z takim polem jest odrzucane i niczego nie zapisuje. Odczyt i eksport klucza prywatnego oraz zapis haseł SSH i baz danych nie są dostępne przez MCP. Klucz publiczny jest zwracany, bo agent może potrzebować wkleić go do GitHuba albo na serwer.
+
+**Gdy potrzebny jest sekret** (hasło hosta albo odpowiedź keyboard-interactive przy `test` i `installKey`, nieznany klucz hosta, hasło klucza, hasło bazy przy `test` i `query`, gdy nie jest zapisane), główne okno unimux pokazuje własne okno z tymi samymi pytaniami co karta komórki SSH (klucz hosta z odciskiem, hasło, hasło klucza, keyboard-interactive) i nazwą agenta, który pyta. Hasło wpisuje użytkownik w tym oknie; opcja zapamiętania zapisuje je w tych samych sejfach co zwykle. Wywołanie czeka na odpowiedź i zwraca agentowi tylko wynik. Brak odpowiedzi przez 5 minut anuluje pytanie. Akcje `open` pytają jak dotąd w karcie komórki albo karcie bazy.
+
+**Okno zgody.** Przed akcją, która usuwa, wysyła coś na zewnątrz albo zapisuje na serwerze, główne okno pokazuje agenta (nazwę i kolor), akcję i jej cel zwykłymi słowami, z przyciskami **Zezwól** i **Odmów**. Brak odpowiedzi przez 2 minuty to odmowa. Po odmowie narzędzie zwraca `{denied: true}`, żeby agent mógł powiedzieć o tym użytkownikowi. Okno działa tak samo dla Claude Code i Codexa (to nie elicitation MCP). Pytają:
+
+- każde usunięcie (projektu, folderu projektów, hosta, klucza, tożsamości, połączenia z bazą, notatki, snippetu, worktree) i zapomnienie klucza hosta;
+- `push` i `publish`, `checkout` przy niezacommitowanych zmianach, `clone` i `init` do niepustego folderu;
+- git w folderze, któremu unimux jeszcze nie ufa (zgoda na zaufanie, nigdy po cichu);
+- `close_grid` gridu z działającymi agentami i komórki zespołu tworzone przez agenta, który nie jest koordynatorem;
+- zawsze, także przy wyłączonym drugim przełączniku: `installKey` (zapis na serwerze) i `query`, które nie jest tylko do odczytu.
+
+**Wstrzymaj automatyzację** blokuje też każdą zmianę przez narzędzia unimux; odczyty działają dalej.
+
+**Aktywność.** Każda zmiana przez narzędzia unimux trafia na listę **Aktywność** w panelu AI: który agent, co, na czym i z jakim wynikiem (wykonano, odmowa, błąd).
+
+**Długie akcje.** Codex dostaje `tool_timeout_sec=600`, żeby zgoda i `clone` albo `push` zmieściły się w jednym wywołaniu. Jeśli klient i tak zrezygnuje po zgodzie użytkownika, akcja kończy się mimo to: wynik trafia do Aktywności i jako wiadomość do skrzynki MCP komórki. Akcje, których nie można bezpiecznie powtórzyć (`push`, `publish`, zapis w bazie, `installKey`), nigdy nie są uruchamiane drugi raz: ponowienie w ciągu 5 minut dostaje pierwszy wynik albo informację, że akcja nadal trwa.
 
 ## Praca z zespołem
 
@@ -42,23 +94,26 @@ Przykład polecenia: „Dodaj Backend i Reviewer do tego gridu, nadaj im różne
 
 | Narzędzia | Zastosowanie | Kto |
 | --- | --- | --- |
-| `get_context`, `list_agents` | Tożsamość komórki i liczniki skrzynki; zwięzła lista agentów (`verbose` dodaje szczegóły) | wszyscy |
-| `read_inbox`, `wait_for` | Otwarte zadania i wiadomości razem; ograniczone w czasie oczekiwanie zamiast odpytywania | wszyscy |
-| `update_task`, `send_message` | Wynik zadania; wiadomość do agenta | wszyscy |
-| `snippets` | `action`: `list`, `get`, `save`, `apply` - biblioteka promptów i presetów | wszyscy |
-| `update_agent`, `help` | Nazwa i kolor (własne; wykonawca), profil, model, restart i cudzy agenci (tylko koordynator); dłuższe wyjaśnienia na żądanie | wszyscy |
+| `get_context`, `help` | Tożsamość komórki i liczniki skrzynki; dłuższe wyjaśnienia na żądanie (także temat każdej grupy narzędzi unimux) | każdy agent z MCP |
+| `projects`, `grids`, `ssh`, `databases`, `git`, `notes`, `files` | Narzędzia unimux: projekty, gridy, SSH, bazy danych, git, notatki, otwieranie plików (zob. [Narzędzia unimux dla agentów](#narzędzia-unimux-dla-agentów)) | każdy agent, gdy przełącznik jest włączony |
+| `snippets` | `action`: `list`, `get`, `save`, `remove` - biblioteka promptów i presetów; `apply` przydziela śledzone zadanie (tylko koordynator) | każdy agent z MCP |
+| `list_agents` | Zwięzła lista agentów (`verbose` dodaje szczegóły) | wykonawca, koordynator |
+| `read_inbox`, `wait_for` | Otwarte zadania i wiadomości razem; ograniczone w czasie oczekiwanie zamiast odpytywania | wykonawca, koordynator |
+| `update_task`, `send_message` | Wynik zadania; wiadomość do agenta | wykonawca, koordynator |
+| `update_agent` | Nazwa i kolor (własne; wykonawca), profil, model, restart i cudzy agenci (tylko koordynator) | wykonawca, koordynator |
 | `create_task`, `get_tasks`, `deliver` | Przydział zadań, widok zadań projektu (strony, `next`), ponowienie dostarczenia | koordynator |
-| `create_grid`, `update_grid`, `close_grid`, `save_preset` | Zespoły w tle (z `gridId` dopisuje komórki), nazwa gridu (kolor tylko zapisywany), archiwizacja, presety | koordynator |
+| `create_grid`, `update_grid`, `close_grid` | Zespoły w tle (z `gridId` dopisuje komórki), nazwa gridu (kolor tylko zapisywany), archiwizacja; opcjonalne `projectId` | koordynator; każdy agent, gdy przełącznik jest włączony (zespół od agenta, który nie jest koordynatorem, za zgodą użytkownika) |
+| `save_preset` | Presety | koordynator |
 
-Lista narzędzi zależy od roli: wykonawca nie dostaje narzędzi koordynatora (`create_task`, `get_tasks`, `deliver`, `create_grid`, `update_grid`, `close_grid`, `save_preset`) ani ich schematów, a jego `update_agent` oferuje tylko nazwę i kolor. Koordynator widzi wszystkie. Dawne nazwy (`list_library`, `get_snippet`, `save_snippet`, `apply_snippet`, `add_agents`, `get_messages`, `acknowledge_message`, `deliver_task`, `deliver_message`) nigdy nie są wypisywane, ale pozostają wywoływalne z dawnymi parametrami i pełnymi rekordami w odpowiedzi - tak samo jak narzędzia koordynatora wywołane przez wykonawcę (wtedy rolę egzekwuje usługa). Niewypisane nazwy nie kosztują tokenów. Uprawnienia sprawdza usługa, a nie lista narzędzi; profil, model i restart agenta, także własnego, zmienia wyłącznie koordynator.
+Lista narzędzi zależy od roli: wykonawca nie dostaje narzędzi koordynatora (`create_task`, `get_tasks`, `deliver`, `save_preset`, a przy wyłączonym przełączniku także `create_grid`, `update_grid`, `close_grid`) ani ich schematów, a jego `update_agent` oferuje tylko nazwę i kolor. Agent bez roli nie dostaje żadnych narzędzi zespołu ani instrukcji delegowania. Koordynator widzi wszystkie. Dawne nazwy (`list_library`, `get_snippet`, `save_snippet`, `apply_snippet`, `add_agents`, `get_messages`, `acknowledge_message`, `deliver_task`, `deliver_message`) nigdy nie są wypisywane, ale pozostają wywoływalne z dawnymi parametrami i pełnymi rekordami w odpowiedzi - tak samo jak narzędzia koordynatora wywołane przez wykonawcę (wtedy rolę egzekwuje usługa). Niewypisane nazwy nie kosztują tokenów. Uprawnienia sprawdza usługa, a nie lista narzędzi; profil, model i restart agenta, także własnego, zmienia wyłącznie koordynator.
 
 Wyniki są zwięzłe: tworzenie zadania i wiadomości zwraca tylko `id` i stan dostarczenia, `update_task` - `id` i status, długie teksty kończą się znacznikiem `...[truncated N chars; full:true for all]`, a listy mają `next`. Odpowiedź to jeden blok tekstu JSON bez `structuredContent`, żeby klient nie liczył jej dwa razy.
 
 ## Koszt w tokenach
 
-Każdy agent z włączonym MCP płaci za definicje narzędzi i instrukcje w każdej rozmowie. Szacunek (znaki / 3,6): koordynator ok. 2200 tokenów (było 4425), wykonawca ok. 1190 (było 4425). Pomiar i opóźnienia: `node scripts/mcp-bench.mjs`.
+Każdy agent z włączonym MCP płaci za definicje narzędzi i instrukcje w każdej rozmowie; przy włączonym przełączniku **Narzędzia unimux dla agentów** dotyczy to każdej komórki Claude Code i Codex. Narzędzia unimux są pogrupowane (jedno narzędzie z polem `action` na grupę), a agent bez roli nie dostaje narzędzi zespołu ani instrukcji delegowania. Szacunek (znaki / 3,6): koordynator ok. 2200 tokenów (było 4425), wykonawca ok. 1190 (było 4425). Pomiar i opóźnienia: `node scripts/mcp-bench.mjs`.
 
-Agent ma dostęp wyłącznie do swojego projektu. Wykonawca widzi własne zadania i wiadomości; koordynator widzi zadania projektu. Snippety globalne są do odczytu, a zapis przez agenta dotyczy projektu. Zmiany ról i pauza są dostępne wyłącznie użytkownikowi.
+Narzędzia zespołu działają wyłącznie w projekcie agenta; narzędzia unimux obejmują wszystkie projekty (zob. wyżej). Wykonawca widzi własne zadania i wiadomości; koordynator widzi zadania projektu. Snippety globalne są do odczytu, a zapis przez agenta dotyczy projektu. Zmiany ról i pauza są dostępne wyłącznie użytkownikowi.
 
 Serwer Streamable HTTP nasłuchuje tylko na `127.0.0.1`, na losowym porcie. Każda komórka ma osobny token, unieważniany po zakończeniu lub restarcie komórki albo utracie roli; unieważnienie przerywa też trwające żądania tego tokenu (oczekujące `wait_for` kończy się komunikatem "Agent connection has expired."). Token nie trafia do argumentów procesu ani zapisanego stanu aplikacji. Claude dostaje go wyłącznie w prywatnym pliku `--mcp-config` komórki (`mcp/<komórka>.json` w folderze danych aplikacji, zapisywanym atomowo, z uprawnieniami 0600 w folderze 0700 na macOS i Linuksie, a na Windows w profilu użytkownika), a nie w środowisku, więc procesy uruchamiane przez agenta (narzędzia powłoki, skrypty, serwery deweloperskie, pakiety npm) go nie dziedziczą. Plik zostaje, dopóki działa proces komórki (Claude może go przeczytać ponownie przy ponownym połączeniu), i znika razem z tokenem: po zakończeniu lub zatrzymaniu procesu, przy nieudanym starcie, przy starcie bez MCP lub jako Codex oraz przy usunięciu komórki; pozostałości usuwa następne uruchomienie aplikacji. Przy folderze danych podanym przez `MC_DATA_DIR` (tylko do rozwoju i testów) plik chronią uprawnienia tego folderu. Codex potrafi wziąć token serwera HTTP tylko ze zmiennej środowiskowej (`bearer_token_env_var`) albo z `http_headers` w konfiguracji, co wpisałoby token do polecenia w powłoce komórki i jej historii, dlatego komórki Codex nadal dostają `UNIMUX_MCP_TOKEN`; domyślna polityka `shell_environment_policy` Codex pomija zmienne z `TOKEN` w nazwie w poleceniach, które uruchamia, chyba że użytkownik zmienił ją w swojej konfiguracji. Proces tego samego użytkownika, który celowo przeczyta pliki aplikacji, nadal może znaleźć token; ochrona dotyczy przypadkowego dziedziczenia. Komórki uruchomione przez 0.9.3 działają ze starym tokenem ze środowiska do restartu. Serwer odrzuca obce nagłówki Host i Origin (ochrona przed DNS rebinding). Liczbę żądań na token ogranicza koszyk żetonów na zegarze monotonicznym (serie do 120, 60 na sekundę, potem 429 z Retry-After) oraz liczba jednoczesnych żądań (8 na token, 256 łącznie, także 429; odrzucone żądania nie zużywają limitu). Żądania mają limit 256 KiB, a grid do 20 komórek. Gridy tworzone przez agentów ograniczono do 100 komórek w projekcie; skrzynki do 500 zadań i 500 wiadomości na projekt (z automatycznym usuwaniem zakończonych, zob. wyżej), dziennik do 200 zdarzeń. Wynik dłuższy niż 60 000 znaków wraca jako poprawny JSON `{truncated, hint, partial}`. Ponowione wywołanie `create_grid`, `add_agents` lub `close_grid` tego samego agenta (te same argumenty), gdy pierwsze jeszcze trwa albo klient zrezygnował przed odpowiedzią (do 5 minut), dostaje pierwszą odpowiedź zamiast tworzyć drugi zespół; wywołanie, którego odpowiedź dotarła, nigdy nie jest powtarzane; `create_grid` przerwany przez klienta (rozłączenie) w trakcie tworzenia worktree cofa utworzone worktree i niczego nie zapisuje.
 
@@ -72,6 +127,7 @@ Wskazówki narzędzi uwzględnia tylko Codex: pyta użytkownika przed wywołanie
 | --- | --- |
 | tylko odczyt, nie pyta | `get_context`, `list_agents`, `wait_for`, `get_tasks`, `help` |
 | zapis własnej pracy, nie pyta | `read_inbox` (z potwierdzeniem), `update_task` wykonawcy, `update_grid`, `save_preset` |
+| nie pyta w Codexie, pyta unimux | `projects`, `grids`, `ssh`, `databases`, `git`, `notes`, `files`: akcje, które usuwają, wysyłają albo zapisują na serwerze, pytają we własnym oknie zgody unimux (wskazówka obejmuje całe narzędzie, więc Codex nie pyta drugi raz) |
 | pyta (`openWorldHint: true`) | `send_message`, `create_task`, `deliver` (docierają do sesji innych agentów), `snippets` (zapisany snippet może być wysyłany automatycznie; `list` i `get` także pytają, bo wskazówka dotyczy całego narzędzia), `update_agent` (nazwa, kolor; koordynator także profil, model, restart), `create_grid` (uruchamia agentów i zużywa limity modeli) |
 | pyta (`destructiveHint: true`) | `close_grid` oraz `update_task` koordynatora (może anulować zadania innych komórek) |
 
