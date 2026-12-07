@@ -211,6 +211,39 @@ async fn member_team_needs_confirm_and_respects_max_agents() {
     assert_eq!(s.app.confirms().len(), 2);
 }
 
+/// Review finding: `grids restore` let a non-coordinator start an archived team with no question and no agent limit.
+#[tokio::test]
+async fn restoring_an_archived_team_counts_against_the_limit() {
+    let s = setup_with(|st| {
+        st["settings"]["delegation"]["maxAgents"] = json!(2);
+        st["projects"][0]["archive"] = json!([{ "id": "g-old", "name": "Old team", "closedAt": 1, "layout": model::layout_for_count(4),
+            "cells": [
+                { "id": "o-lead", "profileId": "codex", "role": "coordinator" },
+                { "id": "o-work", "profileId": "claude", "role": "worker" },
+                { "id": "o-task", "profileId": "claude", "startupPrompt": "build it" },
+                { "id": "o-shell", "profileId": "shell" }] }]);
+    });
+    let state = s.get();
+    assert_eq!(archived_team(&state, MEMBER, "g-old"), ["o-lead", "o-work", "o-task"]);
+    // A coordinator leads: its restores are its own business, as its create_grid is.
+    assert!(archived_team(&state, LEAD, "g-old").is_empty());
+    assert!(archived_team(&state, MEMBER, "nope").is_empty());
+    let e = s.service.restore_team(MEMBER, "g-old").unwrap_err().describe();
+    assert!(e.contains("at most 2 agents"), "{e}");
+    s.edit(|st| st["settings"]["delegation"]["maxAgents"] = json!(3));
+    let team = s.service.restore_team(MEMBER, "g-old").unwrap();
+    assert_eq!(team.len(), 3);
+    // Restored, they count: the next team cell is over the limit.
+    s.edit(|st| {
+        let old = st["projects"][0]["archive"][0].clone();
+        st["projects"][0]["tabs"].as_array_mut().unwrap().push(old);
+        st["projects"][0]["archive"] = json!([]);
+    });
+    s.service.restored_team(MEMBER, team);
+    let e = s.err(MEMBER, "create_grid", json!({ "name": "More", "cells": [{ "profileId": "claude", "prompt": "b" }] })).await;
+    assert!(e.contains("at most 3 agents") && e.contains("3 you started"), "{e}");
+}
+
 #[tokio::test]
 async fn coordinator_unchanged() {
     let s = setup();

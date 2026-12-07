@@ -17,8 +17,11 @@ const reply = (sessionId: string) => (r: PromptReply): void => {
   else if ('values' in r) void window.mc.db.answer({ sessionId, promptId, values: r.values, ...(r.remember !== undefined ? { remember: r.remember } : {}) });
 };
 
-/** In a DB session (`sessionId`) or, with `respond`, anywhere else that asks for it (1.2.8: an agent's action, McpAppDialog). */
-export function DbPasswordPrompt({ sessionId, prompt, respond }: { sessionId: string; prompt: Extract<DbPrompt, { kind: 'dbPassword' }>; respond?: (reply: PromptReply) => void }) {
+/**
+ * In a DB session (`sessionId`) or, with `respond`, anywhere else that asks for it (1.2.8: an agent's action, McpAppDialog,
+ * with `safeFocus`: Cancel has the focus, so text typed for something else never goes to the server as a password).
+ */
+export function DbPasswordPrompt({ sessionId, prompt, respond, safeFocus = false }: { sessionId: string; prompt: Extract<DbPrompt, { kind: 'dbPassword' }>; respond?: (reply: PromptReply) => void; safeFocus?: boolean }) {
   const { tr } = useI18n();
   const [value, setValue] = useState('');
   const [remember, setRemember] = useState(false);
@@ -42,7 +45,7 @@ export function DbPasswordPrompt({ sessionId, prompt, respond }: { sessionId: st
       <div className="ssh-card-hint">{`${prompt.user}@${prompt.endpoint}`}</div>
       {prompt.retry && <div className="ssh-error" role="alert">{tr('Nieprawidłowe hasło')}</div>}
       <label className="ssh-field">
-        <input className="input" type="password" autoComplete="off" spellCheck={false} autoFocus value={value} maxLength={4096} onChange={(e) => setValue(e.target.value)} />
+        <input className="input" type="password" autoComplete="off" spellCheck={false} autoFocus={!safeFocus} value={value} maxLength={4096} onChange={(e) => setValue(e.target.value)} />
       </label>
       {prompt.canSave && (
         <label className="check"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> {tr('Zapisz hasło')}
@@ -51,7 +54,7 @@ export function DbPasswordPrompt({ sessionId, prompt, respond }: { sessionId: st
       )}
       <div className="ssh-actions">
         <button type="submit" className="btn small primary">{tr('Połącz')}</button>
-        <button type="button" className="btn small" onClick={cancel}>{tr('Anuluj')}</button>
+        <button type="button" className="btn small" autoFocus={safeFocus} onClick={cancel}>{tr('Anuluj')}</button>
       </div>
     </form>
   );

@@ -1,0 +1,80 @@
+// 1.2.8 MCP app tools: the main window's agent dialog (components/McpAppDialog.tsx). Review findings: an unnamed cell was
+// named by its UUID, a host key question had the password heading, and the cards of a question that pops up on its own
+// focused "Trust and save" or the password field, so a key typed for a terminal could trust a host or send a password.
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { translate } from '../src/shared/i18n';
+
+// The terminals need a DOM; nothing here draws one.
+vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({
+  terminals: new Proxy({}, { get: () => () => ({ cols: 80, rows: 24 }) }),
+}));
+
+let dialog: any;
+let hostKey: any;
+let auth: any;
+let db: any;
+let react: any;
+let server: any;
+
+beforeAll(async () => {
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
+  vi.stubGlobal('navigator', { languages: ['en-US'], language: 'en-US' });
+  vi.stubGlobal('window', {
+    mc: { platform: 'linux', on: () => () => undefined, loadSnapshot: () => new Promise(() => undefined) },
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    setTimeout, clearTimeout,
+  });
+  // The renderer is not part of the node tsconfig: loaded through variables, so tsc does not follow the imports.
+  const paths = ['../src/renderer/src/components/McpAppDialog', '../src/renderer/src/components/ssh/HostKeyPrompt',
+    '../src/renderer/src/components/ssh/AuthPrompt', '../src/renderer/src/components/db/DbLogin'];
+  [dialog, hostKey, auth, db] = await Promise.all(paths.map((p) => import(/* @vite-ignore */ p)));
+  react = await import('react');
+  server = await import('react-dom/server');
+});
+
+const html = (node: unknown): string => server.renderToStaticMarkup(node);
+/** The text of the element that has `autofocus`, or null. */
+const focused = (markup: string): string | null => markup.match(/<(?:button|input)[^>]*autofocus=""[^>]*>([^<]*)/)?.[1] ?? null;
+
+const state = (cells: unknown[]) => ({
+  projects: [{ id: 'p', tabs: [{ id: 't', cells }] }],
+  profiles: [{ id: 'claude', name: 'Claude', cli: 'claude' }],
+  settings: { shell: 'powershell' },
+});
+
+describe('McpAppDialog', () => {
+  it('names the asking cell as its header does, never by its ID', () => {
+    const id = '3f2a9c1e-0000-4000-8000-00000000b7d0';
+    const ask = { cell: id, cellName: 'Claude' };
+    expect(dialog.askerLabel(state([{ id, profileId: 'claude' }]), {}, ask)).toBe('Claude');
+    expect(dialog.askerLabel(state([{ id, profileId: 'claude', session: { id: 's1' } }]), { s1: 'Fix the login' }, ask)).toBe('Fix the login');
+    expect(dialog.askerLabel(state([{ id, profileId: 'claude', name: 'Builder' }]), {}, ask)).toBe('Builder');
+    // A cell that is gone: what the core sent.
+    expect(dialog.askerLabel(state([]), {}, ask)).toBe('Claude');
+  });
+
+  it('asks about a host key with its own heading, in every language', () => {
+    expect(dialog.secretHeading('hostKey')).not.toBe(dialog.secretHeading('password'));
+    expect(translate('en', dialog.secretHeading('hostKey'), { target: 'web', name: 'Dev' })).toBe('unimux asks about the host key of web (asked by the agent Dev)');
+    for (const kind of ['password', 'passphrase', 'keyboard', 'dbPassword']) expect(dialog.secretHeading(kind)).toContain('hasła');
+  });
+
+  it('keeps the focus on Cancel in the cards of an agent question', () => {
+    const en = (key: string): string => translate('en', key as never);
+    const newHost = { id: 'q1', kind: 'hostKey', reason: 'new', endpoint: 'web:22', keyType: 'ssh-ed25519', fingerprint: 'SHA256:x', knownTypes: [], knownFingerprints: [] };
+    const respond = () => undefined;
+    // The cell card keeps its own focus; the agent's dialog focuses Cancel.
+    expect(focused(html(react.createElement(hostKey.HostKeyPrompt, { cellId: 'c', prompt: newHost, respond })))).toBe(en('Zaufaj i zapisz'));
+    expect(focused(html(react.createElement(hostKey.HostKeyPrompt, { cellId: 'c', prompt: newHost, respond, safeFocus: true })))).toBe(en('Anuluj'));
+    const password = { id: 'q2', kind: 'password', user: 'root', endpoint: 'web:22', canSave: true, retry: false };
+    const authCard = (safeFocus: boolean) => html(react.createElement(auth.AuthPrompt, { cellId: 'c', prompt: password, storage: 'dpapi', respond, safeFocus }));
+    expect(authCard(false)).toMatch(/<input[^>]*type="password"[^>]*autofocus=""/);
+    expect(authCard(true)).not.toMatch(/<input[^>]*autofocus=""/);
+    expect(focused(authCard(true))).toBe(en('Anuluj'));
+    const dbPassword = { id: 'q3', kind: 'dbPassword', connectionName: 'prod', user: 'app', endpoint: 'db:5432', canSave: true, retry: false };
+    const dbCard = html(react.createElement(db.DbPasswordPrompt, { sessionId: 'c', prompt: dbPassword, respond, safeFocus: true }));
+    expect(dbCard).not.toMatch(/<input[^>]*autofocus=""/);
+    expect(focused(dbCard)).toBe(en('Anuluj'));
+  });
+});

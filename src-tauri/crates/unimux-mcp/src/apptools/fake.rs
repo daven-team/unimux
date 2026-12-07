@@ -12,6 +12,9 @@ use crate::automation::OpError;
 use crate::tools::BoxFuture;
 
 type Runner = Arc<dyn Fn(&AppCall) -> Result<Value, OpError> + Send + Sync>;
+/// `"<group>.<action>"` and the arguments: does the read change something?
+type Changes = Arc<dyn Fn(&str, &Value) -> bool + Send + Sync>;
+type Describe = Arc<dyn Fn(&AppCall, ConfirmText) -> ConfirmText + Send + Sync>;
 
 #[derive(Default)]
 struct Book {
@@ -27,6 +30,8 @@ pub struct FakeApp {
     allow: Arc<Mutex<bool>>,
     delay: Arc<Mutex<Duration>>,
     runner: Arc<Mutex<Runner>>,
+    changes: Arc<Mutex<Option<Changes>>>,
+    describe: Arc<Mutex<Option<Describe>>>,
 }
 
 impl Default for FakeApp {
@@ -44,7 +49,17 @@ impl FakeApp {
             allow: Arc::new(Mutex::new(true)),
             delay: Arc::new(Mutex::new(Duration::ZERO)),
             runner: Arc::new(Mutex::new(runner)),
+            changes: Arc::default(),
+            describe: Arc::default(),
         }
+    }
+    /// Which reads change something (`AppActions::changes`).
+    pub fn changes_when(&self, f: impl Fn(&str, &Value) -> bool + Send + Sync + 'static) {
+        *self.changes.lock() = Some(Arc::new(f));
+    }
+    /// How the app names a change's target (`AppActions::describe`).
+    pub fn describe_as(&self, f: impl Fn(&AppCall, ConfirmText) -> ConfirmText + Send + Sync + 'static) {
+        *self.describe.lock() = Some(Arc::new(f));
     }
     /// What the user answers to every confirmation.
     pub fn allow(&self, yes: bool) {
@@ -94,5 +109,15 @@ impl AppActions for FakeApp {
     }
     fn late(&self, cell: &str, group: &str, action: &str, _target: &str, outcome: &Result<Value, OpError>) {
         self.book.lock().lates.push((cell.into(), group.into(), action.into(), outcome.clone()));
+    }
+    fn changes(&self, def: &'static ActionDef, args: &Value) -> bool {
+        self.changes.lock().as_ref().is_some_and(|f| f(&format!("{}.{}", def.group, def.action), args))
+    }
+    fn describe(&self, call: &AppCall, _def: &'static ActionDef, text: ConfirmText) -> BoxFuture<'static, ConfirmText> {
+        let text = match self.describe.lock().as_ref() {
+            Some(f) => f(call, text),
+            None => text,
+        };
+        Box::pin(async move { text })
     }
 }

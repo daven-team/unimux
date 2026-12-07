@@ -235,22 +235,94 @@ async fn rejects_secret_fields() {
 }
 
 #[tokio::test]
-async fn idempotent_create_replays_first_answer() {
+async fn identical_calls_while_running_share_one_run() {
     let (_automation, app, tools) = setup();
+    app.delay(Duration::from_millis(100));
     let n = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let counter = n.clone();
     app.answer(move |_| Ok(json!({ "noteId": format!("n{}", counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst)) })));
     let args = json!({ "action": "create", "name": "a", "text": "b" });
-    let first = call(&tools, "plain", "notes", args.clone()).await.unwrap();
-    let second = call(&tools, "plain", "notes", args.clone()).await.unwrap();
-    assert_eq!(first, second);
+    let (first, second) =
+        tokio::join!(call(&tools, "plain", "notes", args.clone()), call(&tools, "plain", "notes", args.clone()));
+    assert_eq!(first.unwrap(), second.unwrap());
     assert_eq!(app.runs().len(), 1);
     // Other arguments, another cell or a repeatable action run again.
+    app.delay(Duration::ZERO);
     call(&tools, "plain", "notes", json!({ "action": "create", "name": "a", "text": "c" })).await.unwrap();
     call(&tools, "dev", "notes", args).await.unwrap();
     call(&tools, "plain", "notes", json!({ "action": "update", "noteId": "n1", "text": "x" })).await.unwrap();
     call(&tools, "plain", "notes", json!({ "action": "update", "noteId": "n1", "text": "x" })).await.unwrap();
     assert_eq!(app.runs().len(), 5);
+}
+
+/// Review finding: a second push after a new commit got the first push's `{pushed: true}` back and pushed nothing.
+#[tokio::test]
+async fn a_repeat_after_the_answer_runs_again() {
+    let (_automation, app, tools) = setup();
+    let push = json!({ "action": "push" });
+    assert_eq!(call(&tools, "plain", "git", push.clone()).await.unwrap(), json!({ "ran": "git.push" }));
+    assert_eq!(call(&tools, "plain", "git", push).await.unwrap(), json!({ "ran": "git.push" }));
+    assert_eq!(app.runs().len(), 2);
+    assert_eq!(app.confirms().len(), 2, "each push is asked about");
+    assert_eq!(app.records().len(), 2);
+    for (group, args) in [
+        ("git", json!({ "action": "commit", "message": "wip", "all": true })),
+        ("notes", json!({ "action": "append", "noteId": "n1", "text": "more" })),
+        ("grids", json!({ "action": "open", "gridId": "g" })),
+    ] {
+        let before = app.runs().len();
+        call(&tools, "plain", group, args.clone()).await.unwrap();
+        call(&tools, "plain", group, args).await.unwrap();
+        assert_eq!(app.runs().len(), before + 2, "{group}");
+    }
+}
+
+/// Review finding: a data-changing query ran on the read path (cut with its client, never recorded, re-run by a retry).
+#[tokio::test]
+async fn a_read_that_changes_runs_as_a_change() {
+    let (automation, app, tools) = setup();
+    app.changes_when(|action, args| action == "databases.query" && args["sql"].as_str().is_some_and(|q| q.starts_with("UPDATE")));
+    app.delay(Duration::from_millis(200));
+    let update = json!({ "action": "query", "connectionId": "c1", "sql": "UPDATE t SET a = 1" });
+    let ctx = plain_ctx("plain", false);
+    let cancel = ctx.cancel.clone();
+    let running = tools.clone().call("databases".into(), Some(update.clone()), ctx);
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        cancel.cancel();
+    });
+    assert_eq!(running.await, Err(CallError::Aborted));
+    // It finishes all the same, is recorded and its outcome goes to the cell; a retry gets it without a second run.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let runs = app.runs();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(app.lates().len(), 1);
+    assert_eq!(app.records(), vec![("plain".into(), "databases".into(), "query".into(), "c1".into(), "ok".into())]);
+    app.delay(Duration::ZERO);
+    assert_eq!(call(&tools, "plain", "databases", update.clone()).await.unwrap(), json!({ "ran": "databases.query" }));
+    assert_eq!(app.runs().len(), 1);
+    // A read stays a read: never recorded; and a change is blocked while automation is paused.
+    call(&tools, "plain", "databases", json!({ "action": "query", "connectionId": "c1", "sql": "SELECT 1" })).await.unwrap();
+    assert_eq!(app.records().len(), 1);
+    automation.change(|s| s["automation"]["paused"] = json!(true));
+    let other = json!({ "action": "query", "connectionId": "c1", "sql": "UPDATE t SET a = 2" });
+    assert_eq!(call(&tools, "plain", "databases", other).await, Err(CallError::Tool("Automation is paused by the user.".into())));
+    call(&tools, "plain", "databases", json!({ "action": "query", "connectionId": "c1", "sql": "SELECT 1" })).await.unwrap();
+}
+
+/// Review finding: a key's or known host's dialog showed an internal ID; the app names it, for the dialog and Activity.
+#[tokio::test]
+async fn the_app_names_the_target_of_a_change() {
+    let (_automation, app, tools) = setup();
+    app.describe_as(|call, text| match call.action.as_str() {
+        "removeKey" => super::ConfirmText::new(text.action_key, "deploy (SHA256:abc)"),
+        _ => text,
+    });
+    call(&tools, "plain", "ssh", json!({ "action": "removeKey", "keyId": "6b1d0e4a-0000-4000-8000-000000000001" }))
+        .await
+        .unwrap();
+    assert_eq!(app.confirms()[0].1.target, "deploy (SHA256:abc)");
+    assert_eq!(app.records()[0].3, "deploy (SHA256:abc)");
 }
 
 #[tokio::test]

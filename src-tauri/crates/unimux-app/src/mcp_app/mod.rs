@@ -6,13 +6,14 @@
 //! - Window actions run in the main window ([`window`]): src/renderer/src/mcpApp.ts calls the same src/shared functions the
 //!   UI calls (projects, grids, SSH hosts and identities, notes, files, opening things).
 //! - Confirmations and password questions use one main-window dialog ([`confirm`]); the outcome of every change goes to the
-//!   AI panel's Activity list ([`activity`]).
+//!   AI panel's Activity list ([`activity`]). Window actions whose arguments need a question ask it first ([`guard`]).
 
 pub mod activity;
 pub mod confirm;
 pub mod db;
 pub mod db_query;
 pub mod git;
+pub mod guard;
 pub mod ssh;
 pub mod ssh_probe;
 pub mod window;
@@ -24,6 +25,7 @@ use std::sync::{Arc, Weak};
 
 use serde_json::{Value, json};
 use unimux_ipc::{Call, Caller, Reply, Scope};
+use unimux_mcp::apptools::registry::CONFIRM_PUBLISH_PUBLIC;
 use unimux_mcp::apptools::{ActionDef, Gate, Runs, asks};
 use unimux_mcp::service::model;
 use unimux_mcp::tools::BoxFuture;
@@ -88,6 +90,11 @@ impl AppBridge {
         Self::new(ctx, Some(automation), emit, focus)
     }
 
+    /// The automation service (None in tests without one).
+    pub fn automation(&self) -> Option<Arc<AutomationService>> {
+        self.automation.as_ref().and_then(Weak::upgrade)
+    }
+
     pub fn arc(&self) -> Arc<Self> {
         self.me.upgrade().expect("the bridge lives while it runs")
     }
@@ -132,6 +139,11 @@ impl AppBridge {
         action_key: &'static str,
         target: impl Into<String>,
     ) -> Result<bool, OpError> {
+        self.ask_text(call, gate, ConfirmText::new(action_key, target)).await
+    }
+
+    /// [`Self::ask`] with a text that has more parameters than its target.
+    pub async fn ask_text(&self, call: &AppCall, gate: Gate, text: ConfirmText) -> Result<bool, OpError> {
         let state = self.state();
         if gate == Gate::Read {
             return Ok(true);
@@ -142,7 +154,7 @@ impl AppBridge {
         if !asks(gate, &state) {
             return Ok(true);
         }
-        Ok(self.confirm_text(&call.cell, ConfirmText::new(action_key, target)).await)
+        Ok(self.confirm_text(&call.cell, text).await)
     }
 
     /// Asks the user for a password, passphrase or host key decision for a cell's action: `prompt` has the shape of today's
@@ -155,11 +167,18 @@ impl AppBridge {
         self.dialogs.secret(Value::Object(request)).await
     }
 
-    /// `{cell, cellName, cellColor?}` of the asking cell.
+    /// `{cell, cellName, cellColor?}` of the asking cell. The name is the cell's own, else its profile's (the window shows
+    /// the cell header's label, conversation title included); the ID only for a cell that is gone.
     fn asker(&self, cell: &str) -> serde_json::Map<String, Value> {
         let state = self.state();
         let found = model::find(&state, cell).map(|(_, _, c)| c);
-        let name = found.as_ref().and_then(|c| c.get("name")).and_then(Value::as_str).filter(|n| !n.is_empty()).unwrap_or(cell);
+        let text = |v: Option<&Value>| v.and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty()).map(str::to_string);
+        let profile = found.as_ref().and_then(|c| {
+            let id = c.get("profileId")?;
+            let p = state.get("profiles")?.as_array()?.iter().find(|p| p.get("id") == Some(id))?;
+            text(p.get("name"))
+        });
+        let name = found.as_ref().and_then(|c| text(c.get("name"))).or(profile).unwrap_or_else(|| cell.to_string());
         let mut m = serde_json::Map::new();
         m.insert("cell".into(), json!(cell));
         m.insert("cellName".into(), json!(name));
@@ -193,7 +212,7 @@ impl AppActions for AppBridge {
         let me = self.arc();
         Box::pin(async move {
             match def.runs {
-                Runs::Window => me.window(&call).await,
+                Runs::Window => guard::window(me, call).await,
                 Runs::Core => match (call.group.as_str(), call.action.as_str()) {
                     ("ssh", "test" | "installKey") => ssh_probe::run(me, call).await,
                     ("ssh", _) => ssh::run(me, call).await,
@@ -202,6 +221,50 @@ impl AppActions for AppBridge {
                     ("git", _) => git::run(me, call).await,
                     _ => Err(not_implemented()),
                 },
+            }
+        })
+    }
+
+    fn changes(&self, def: &'static ActionDef, args: &Value) -> bool {
+        (def.group, def.action) == ("databases", "query") && db_query::changes(&self.state(), args)
+    }
+
+    /// Names what the state cannot: a key by its label and fingerprint, a known host by its address; a GitHub publish by the
+    /// repository it creates, public ones with their own words.
+    fn describe(&self, call: &AppCall, _def: &'static ActionDef, text: ConfirmText) -> BoxFuture<'static, ConfirmText> {
+        let (me, call) = (self.arc(), call.clone());
+        Box::pin(async move {
+            let arg = |k: &str| call.args.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+            let found = |list: Vec<Value>, id: String, f: &dyn Fn(&Value) -> Option<String>| {
+                list.iter().find(|x| x.get("id").and_then(Value::as_str) == Some(id.as_str())).and_then(f)
+            };
+            let named = match (call.group.as_str(), call.action.as_str()) {
+                ("ssh", "removeKey") => {
+                    let info = me.core("ssh:vault:info", vec![]).await.unwrap_or(Value::Null);
+                    let keys = info.get("keys").and_then(Value::as_array).cloned().unwrap_or_default();
+                    found(keys, arg("keyId"), &|k| {
+                        let label = k.get("label")?.as_str()?;
+                        Some(match k.get("fingerprint").and_then(Value::as_str) {
+                            Some(f) => format!("{label} ({f})"),
+                            None => label.to_string(),
+                        })
+                    })
+                }
+                ("ssh", "forgetKnownHost") => {
+                    let list =
+                        me.core("ssh:knownHosts:list", vec![]).await.ok().and_then(|v| v.as_array().cloned()).unwrap_or_default();
+                    found(list, arg("knownHostId"), &|k| k.get("display")?.as_str().map(str::to_string))
+                }
+                ("git", "publish") => {
+                    let public = call.args.get("private") == Some(&Value::Bool(false));
+                    let key = if public { CONFIRM_PUBLISH_PUBLIC } else { text.action_key };
+                    return ConfirmText::new(key, arg("name"));
+                }
+                _ => None,
+            };
+            match named {
+                Some(target) => ConfirmText { target, ..text },
+                None => text,
             }
         })
     }

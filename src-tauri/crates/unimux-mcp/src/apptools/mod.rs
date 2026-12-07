@@ -85,8 +85,9 @@ pub struct ActionDef {
     pub action: &'static str,
     pub runs: Runs,
     pub gate: Gate,
-    /// A retry (same cell, action and arguments) within 5 minutes gets the first outcome instead of running again: creating
-    /// actions and the ones that must never run twice (push, publish, installKey).
+    /// An identical call (same cell, action and arguments) while this one runs, or the first retry within 5 minutes after its
+    /// client gave up, gets this call's outcome instead of running again: creating actions and the ones that must never run
+    /// twice by accident (push, publish, installKey). A call whose answer arrived is never replayed.
     pub idempotent: bool,
     pub fields: &'static [Field],
     /// The confirmation text of a [`Gate::Confirm`] / [`Gate::AlwaysConfirm`] action: a Polish key of
@@ -122,6 +123,12 @@ impl ConfirmText {
     pub fn new(action_key: &'static str, target: impl Into<String>) -> Self {
         Self { action_key, target: target.into(), params: Vec::new() }
     }
+
+    /// One more parameter of the key (`{name}` in it).
+    pub fn with(mut self, name: &'static str, value: impl Into<String>) -> Self {
+        self.params.push((name, value.into()));
+        self
+    }
 }
 
 /// What the app provides to the app tools (implemented by `unimux-app/src/mcp_app::AppBridge`; tests use [`fake::FakeApp`]).
@@ -135,6 +142,17 @@ pub trait AppActions: Send + Sync + 'static {
     fn record(&self, cell: &str, group: &str, action: &str, target: &str, outcome: &str);
     /// A change finished after its client gave up: tell the cell's agent (its MCP inbox) and the user.
     fn late(&self, _cell: &str, _group: &str, _action: &str, _target: &str, _outcome: &Result<Value, OpError>) {}
+    /// A [`Gate::Read`] action whose arguments make it a change (a `databases query` that is not read-only). It then runs
+    /// as one: blocked while paused, finished when its client gives up, a retry gets its outcome, recorded in Activity. Its
+    /// handler asks the user itself.
+    fn changes(&self, _def: &'static ActionDef, _args: &Value) -> bool {
+        false
+    }
+    /// The words of a change's dialog and Activity entry: `text` names the target the way the state does; the app may name
+    /// what only it knows (a key's label, a known host's address) or what the arguments change (a public repository).
+    fn describe(&self, _call: &AppCall, _def: &'static ActionDef, text: ConfirmText) -> BoxFuture<'static, ConfirmText> {
+        Box::pin(async move { text })
+    }
 }
 
 pub const DISABLED: &str = "Agent MCP integration is disabled or the cell is no longer available.";
@@ -337,7 +355,10 @@ impl AppTools {
             return fail(SECRETS);
         }
         let parsed = schema::action_schema(def).parse(&args).map_err(OpError::Invalid)?;
-        if def.gate != Gate::Read && crate::service::model::paused(&state) {
+        // A read whose arguments change something (a query that writes) runs the way a change does.
+        let changes = def.gate == Gate::Read && self.app.changes(def, &parsed);
+        let gate = if changes { Gate::Write } else { def.gate };
+        if gate != Gate::Read && crate::service::model::paused(&state) {
             return fail(crate::service::PAUSED);
         }
         if let Some(text) = refused(&state, &cell, def, &parsed) {
@@ -352,14 +373,13 @@ impl AppTools {
             cancel: CancellationToken::new(),
             progress: ctx.progress.clone(),
         };
-        if def.gate == Gate::Read {
+        if gate == Gate::Read {
             call.cancel = ctx.cancel.clone();
             let run = self.app.run(call, def).shared();
             return self.wait(run, None, ctx).await;
         }
-        let ask = asks(def.gate, &state);
-        let key = def
-            .idempotent
+        let ask = asks(gate, &state);
+        let key = (def.idempotent || changes)
             .then(|| format!("{cell}\0{}\0{}\0{}", def.group, def.action, unimux_core::js_json::stringify(&call.args)));
         let entry = self.entry(key, def, call, target, ask);
         let (answer, retry) = {
@@ -387,7 +407,9 @@ impl AppTools {
         answer.await
     }
 
-    /// The running or remembered entry of an identical change, else a new one whose work runs as its own task.
+    /// The running or remembered entry of an identical change, else a new one whose work runs as its own task. A finished
+    /// change is remembered only when its client gave up before the answer, and only for the first retry: a call whose
+    /// answer arrived is never replayed (a second push after a new commit pushes again).
     fn entry(&self, key: Option<String>, def: &'static ActionDef, call: AppCall, target: String, ask: bool) -> Arc<Mutex<Entry>> {
         let now = Instant::now();
         let mut book = self.book.lock();
@@ -395,8 +417,13 @@ impl AppTools {
             let e = e.lock();
             e.running || now.duration_since(e.at) <= IDEMPOTENT
         });
-        if let Some(found) = key.as_ref().and_then(|k| book.get(k)) {
-            return found.clone();
+        if let Some(k) = &key
+            && let Some(found) = book.get(k).cloned()
+        {
+            if !found.lock().running {
+                book.remove(k);
+            }
+            return found;
         }
         let (tx, rx) = tokio::sync::oneshot::channel::<Result<Value, OpError>>();
         let answer: Answer =
@@ -410,16 +437,17 @@ impl AppTools {
         let (app, e, book_ref) = (self.app.clone(), entry.clone(), self.book.clone());
         tokio::spawn(async move {
             let (cell, group, action) = (call.cell.clone(), call.group.clone(), call.action.clone());
-            let result = work(app.clone(), call, def, target.clone(), ask).await;
+            let (target, result) = work(app.clone(), call, def, target, ask).await;
             let abandoned = {
                 let mut ent = e.lock();
                 ent.running = false;
                 ent.at = Instant::now();
                 ent.abandoned
             };
-            // Only a finished change is replayed to a retry; a failure or a denial may be tried (and asked) again.
+            // Only a finished change whose client left before the answer is replayed to a retry; one whose answer is on its
+            // way, a failure or a denial may be run (and asked) again.
             if let Some(k) = key
-                && !matches!(&result, Ok(v) if !is_denied(v))
+                && (!abandoned || !matches!(&result, Ok(v) if !is_denied(v)))
             {
                 let mut book = book_ref.lock();
                 if book.get(&k).is_some_and(|x| Arc::ptr_eq(x, &e)) {
@@ -463,21 +491,21 @@ impl AppTools {
     }
 }
 
-/// The change itself: the user's confirmation when the gate asks, the app's run, the Activity record.
+/// The change itself: the user's confirmation when the gate asks, the app's run, the Activity record. Answers the target as
+/// the app named it ([`AppActions::describe`]) with the outcome.
 async fn work(
     app: Arc<dyn AppActions>,
     call: AppCall,
     def: &'static ActionDef,
     target: String,
     ask: bool,
-) -> Result<Value, OpError> {
+) -> (String, Result<Value, OpError>) {
     let (cell, group, action) = (call.cell.clone(), call.group.clone(), call.action.clone());
-    if ask {
-        let text = ConfirmText::new(def.confirm.unwrap_or_default(), target.clone());
-        if !app.confirm(&cell, text).await {
-            app.record(&cell, &group, &action, &target, "denied");
-            return Ok(json!({ "denied": true }));
-        }
+    let text = app.describe(&call, def, ConfirmText::new(def.confirm.unwrap_or_default(), target)).await;
+    let target = text.target.clone();
+    if ask && !app.confirm(&cell, text).await {
+        app.record(&cell, &group, &action, &target, "denied");
+        return (target, Ok(json!({ "denied": true })));
     }
     let result = app.run(call, def).await;
     let outcome = match &result {
@@ -486,5 +514,5 @@ async fn work(
         Err(e) => clip(&e.describe(), 200),
     };
     app.record(&cell, &group, &action, &target, &outcome);
-    result
+    (target, result)
 }

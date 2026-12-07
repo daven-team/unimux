@@ -5,9 +5,12 @@
 //! What only reads runs at once, judged like a read-only connection judges it (`readOnlyAllows` per dialect over every
 //! statement of the script; for Redis the known reads that are neither dangerous nor refused on a read-only connection; the
 //! Rust ports of src/shared/dbSql.ts, dbMysql.ts, dbSqlite.ts and dbRedis.ts, kept in step with them by
-//! test/golden/db-readonly.jsonl). Anything else asks first, always: `bridge.ask(&call, Gate::AlwaysConfirm,
-//! CONFIRM_QUERY_WRITE, <connection name>)`, answering `{"denied": true}` when the user says no. A connection the user made
-//! read-only stays read-only: a write on it is refused without a question.
+//! test/golden/db-readonly.jsonl), and for PostgreSQL without a call of a function that acts outside the read
+//! ([`calls_side_effects`]). Such a read runs on a session that is read-only on the server too (`db:connect` with
+//! `readOnly`), so a function that writes fails there instead of changing data unasked. Anything else asks first, always:
+//! `bridge.ask(&call, Gate::AlwaysConfirm, CONFIRM_QUERY_WRITE, <connection name>)`, answering `{"denied": true}` when the
+//! user says no; the registry runs it as a change then ([`changes`]: recorded, finished when the client gives up, never run
+//! twice by a retry). A connection the user made read-only stays read-only: a write on it is refused without a question.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -71,6 +74,87 @@ pub fn sql_only_reads(sql: &str, dialect: Dialect) -> bool {
     };
     let spans = split_sql(sql, dialect);
     !spans.is_empty() && spans.iter().all(|s| allows(&s.text))
+}
+
+/// PostgreSQL functions a SELECT may call that act outside its own read: other sessions, server files, settings, WAL,
+/// replication, statistics, sequences and large objects (each a prefix: `lo_` covers lo_export and lo_unlink, `pg_stat_reset`
+/// its variants). A read-only session stops some of them, not all (`pg_terminate_backend`, `lo_export`), so a statement
+/// calling one asks like a write.
+const PG_SIDE_EFFECTS: &[&str] = &[
+    "pg_terminate_backend",
+    "pg_cancel_backend",
+    "pg_reload_conf",
+    "pg_rotate_logfile",
+    "pg_switch_wal",
+    "pg_promote",
+    "pg_create_restore_point",
+    "pg_wal_replay_pause",
+    "pg_wal_replay_resume",
+    "pg_logical_emit_message",
+    "pg_notify",
+    "pg_import_system_collations",
+    "setval",
+    "nextval",
+    "lo_",
+    "pg_file_",
+    "pg_stat_reset",
+    "pg_create_",
+    "pg_drop_",
+    "pg_replication_origin_",
+    "pg_replication_slot_advance",
+];
+
+/// The names of the functions a statement calls (an identifier, maybe schema-qualified or quoted, before `(`), lower case.
+fn called_functions(sql: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut word = String::new();
+    let mut chars = sql.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c.is_alphanumeric() || matches!(c, '_' | '$' | '"' | '.') {
+            word.push(c);
+            continue;
+        }
+        let mut next = Some(c);
+        while next.is_some_and(char::is_whitespace) {
+            next = chars.next();
+        }
+        if next == Some('(') && !word.is_empty() {
+            let name = word.rsplit('.').next().unwrap_or("").trim_matches('"').to_lowercase();
+            out.push(name);
+        }
+        word.clear();
+        if let Some(n) = next.filter(|n| n.is_alphanumeric() || matches!(n, '_' | '$' | '"' | '.')) {
+            word.push(n);
+        }
+    }
+    out
+}
+
+/// A PostgreSQL statement that calls a function of [`PG_SIDE_EFFECTS`] (other dialects: their read-only session is enough).
+pub fn calls_side_effects(sql: &str, dialect: Dialect) -> bool {
+    dialect == Dialect::Postgres && called_functions(sql).iter().any(|f| PG_SIDE_EFFECTS.iter().any(|x| f.starts_with(x)))
+}
+
+/// What `query` runs without asking: only reads, and calls nothing that acts outside the read.
+pub fn sql_reads(sql: &str, dialect: Dialect) -> bool {
+    sql_only_reads(sql, dialect) && !calls_side_effects(sql, dialect)
+}
+
+/// A `databases query` whose statement or command changes something (it asks the user first; the registry runs it as a
+/// change). A query that cannot run (no such connection, no text, a refused command) is not one: it fails as a read.
+pub fn changes(state: &Value, args: &Value) -> bool {
+    let id = s(args, "connectionId");
+    let Some(conn) = state.get("dbConnections").and_then(Value::as_array).and_then(|l| l.iter().find(|c| s(c, "id") == id))
+    else {
+        return false;
+    };
+    let text = |k: &str| args.get(k).and_then(Value::as_str).filter(|t| !t.trim().is_empty());
+    match s(conn, "kind") {
+        "redis" => text("command")
+            .and_then(|c| parse_command_line(c).ok())
+            .is_some_and(|argv| classify_command(&argv).refused.is_none() && !redis_only_reads(&argv)),
+        kind => text("sql").is_some_and(|q| !sql_reads(q, dialect_of(kind))),
+    }
 }
 
 /// A Redis command that only reads: a known read (`REDIS_READ_COMMANDS`), not dangerous, not refused in the console and
@@ -210,10 +294,12 @@ pub(super) struct Session {
 
 impl Session {
     /// Connects to a saved connection and waits until the session is connected, answering its questions through the app's
-    /// dialog. `cancel`: the client's cancellation ends the wait (reads).
-    pub async fn open(bridge: &AppBridge, call: &AppCall, conn: &Value, cancel: bool) -> Result<Session, OpError> {
+    /// dialog. `read`: a read, whose session is read-only on the server and whose wait ends with the client's cancellation.
+    pub async fn open(bridge: &AppBridge, call: &AppCall, conn: &Value, read: bool) -> Result<Session, OpError> {
+        let cancel = read;
         let name = s(conn, "name").to_string();
-        let r = bridge.core("db:connect", vec![json!(s(conn, "id")), Value::Null]).await?;
+        let opts = if read { json!({ "readOnly": true }) } else { Value::Null };
+        let r = bridge.core("db:connect", vec![json!(s(conn, "id")), opts]).await?;
         if r.get("ok") != Some(&Value::Bool(true)) {
             return Err(OpError::message(error_text(s(&r, "error"), None)));
         }
@@ -430,7 +516,7 @@ async fn query(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     if sql.chars().count() > unimux_db::sql::limits::SQL {
         return Err(OpError::message("The SQL text is too long."));
     }
-    let reads = sql_only_reads(sql, dialect_of(&kind));
+    let reads = sql_reads(sql, dialect_of(&kind));
     if !reads {
         if read_only_conn {
             return Err(refuse_write());
@@ -627,6 +713,65 @@ pub(crate) mod tests {
             n += 1;
         }
         assert!(n >= 40, "{n} vectors");
+    }
+
+    /// Review finding: a SELECT that calls a function with effects outside the read ran with no question.
+    #[test]
+    fn selects_that_act_outside_the_read_ask() {
+        for sql in [
+            "SELECT setval('orders_id_seq', 1)",
+            "SELECT pg_catalog.pg_terminate_backend(42)",
+            "SELECT \"lo_unlink\"(16400)",
+            "select LO_EXPORT(16400, '/tmp/x')",
+            "SELECT pg_stat_reset_shared('bgwriter')",
+            "SELECT nextval ('s')",
+        ] {
+            assert!(sql_only_reads(sql, Dialect::Postgres), "the shared judgement calls it a read: {sql}");
+            assert!(!sql_reads(sql, Dialect::Postgres), "{sql}");
+        }
+        for sql in ["SELECT count(*) FROM t", "SELECT lower(name), now() FROM t WHERE id IN (SELECT 1)"] {
+            assert!(sql_reads(sql, Dialect::Postgres), "{sql}");
+        }
+        // Other dialects: their read-only session is the guard.
+        assert!(sql_reads("SELECT setval(1)", Dialect::Mysql));
+    }
+
+    #[test]
+    fn changes_tells_query_writes_from_reads() {
+        let state = json!({ "dbConnections": [
+            { "id": "s", "kind": "sqlite", "name": "local" },
+            { "id": "p", "kind": "postgres", "name": "pg" },
+            { "id": "r", "kind": "redis", "name": "cache" }] });
+        let q = |id: &str, k: &str, text: &str| changes(&state, &json!({ "connectionId": id, k: text }));
+        assert!(q("s", "sql", "DELETE FROM t"));
+        assert!(!q("s", "sql", "SELECT * FROM t"));
+        assert!(q("p", "sql", "SELECT setval('s', 1)"));
+        assert!(q("r", "command", "SET k v"));
+        assert!(!q("r", "command", "GET k"));
+        // What cannot run fails as a read: an unknown connection, a refused command, the wrong kind of text.
+        assert!(!q("x", "sql", "DELETE FROM t"));
+        assert!(!q("r", "command", "SUBSCRIBE a"));
+        assert!(!q("s", "command", "DELETE FROM t"));
+    }
+
+    /// Review finding: a statement judged a read ran on a writable session; the session of a read is read-only now.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_read_runs_on_a_read_only_session() {
+        let (dir, ctx, router, bridge, _sent) = bridge();
+        let router = router_of(&ctx, router);
+        let id = sqlite_connection(&bridge, &router, dir.path(), 3, false).await;
+        let c = call("databases", "query", json!({}));
+        let session = Session::open(&bridge, &c, &connection(&bridge, &id).unwrap(), true).await.unwrap();
+        let snap = invoke(&router, "db:sessions", vec![]).await;
+        assert_eq!(snap["sessions"][0]["readOnly"], true, "{snap}");
+        // A write that got past the judgement is refused by the session itself.
+        let e = sql_query(&bridge, &c, &session, "INSERT INTO t VALUES (99, 'x')", 10, true).await.unwrap_err();
+        assert!(e.describe().contains("read-only") || e.describe().contains("readonly"), "{}", e.describe());
+        session.close(&bridge).await;
+        let r = ask(&bridge, json!({ "connectionId": id, "sql": "SELECT count(*) FROM t" })).await.unwrap();
+        assert_eq!(text_of(&r["rows"][0][0]), "3");
+        // The connection itself stays writable for the user.
+        assert_eq!(connection(&bridge, &id).unwrap()["readOnly"], false);
     }
 
     #[test]

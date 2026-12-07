@@ -276,14 +276,24 @@ async fn git(bridge: &AppBridge, call: &AppCall, at: &Place, channel: &str, fiel
     }
 }
 
-/// Asks the user to trust the repository of the place and grants it (`git:trustGrant`, as the panel's button does).
+/// Asks the user to trust the repository of the place and grants it (`git:trustGrant`, as the panel's button does). Always
+/// asked, whatever Settings > Agents says about other questions: git then runs the programs the repository's config names
+/// (hooks, core.fsmonitor, core.sshCommand). The grant goes to Activity, also when a read (status, log) asked for it.
 async fn trust(bridge: &AppBridge, call: &AppCall, at: &Place) -> Result<bool, OpError> {
+    use unimux_mcp::AppActions;
     let info = once(bridge, at, "git:trust", &json!({})).await?.map_err(|e| git_error(&e))?;
     let root = info.get("root").and_then(Value::as_str).unwrap_or(at.folder()).to_string();
-    if !bridge.ask(call, Gate::Confirm, CONFIRM_GIT_TRUST, &root).await? {
+    if !bridge.ask(call, Gate::AlwaysConfirm, CONFIRM_GIT_TRUST, &root).await? {
+        bridge.record(&call.cell, "git", "trust", &root, "denied");
         return Ok(false);
     }
-    once(bridge, at, "git:trustGrant", &json!({})).await?.map_err(|e| git_error(&e))?;
+    let granted = once(bridge, at, "git:trustGrant", &json!({})).await?.map_err(|e| git_error(&e));
+    let outcome = match &granted {
+        Ok(_) => "ok".to_string(),
+        Err(e) => e.describe(),
+    };
+    bridge.record(&call.cell, "git", "trust", &root, &outcome);
+    granted?;
     Ok(true)
 }
 
@@ -1082,6 +1092,24 @@ mod tests {
         let r = run(&lab, "status", json!({})).await.unwrap();
         assert_eq!(r["files"][0]["staged"], true, "{r}");
         assert_eq!(lab.sent.lock().len(), before);
+    }
+
+    /// Review findings: a read granted git trust silently with the questions turned off, and left no Activity entry.
+    #[tokio::test]
+    async fn trust_from_a_read_always_asks_and_is_recorded() {
+        let lab = lab();
+        let proj = lab.root.join("proj");
+        sh(&proj, &["config", "core.sshCommand", "calc"]);
+        set(&lab.ctx, |st| st["settings"]["agentToolsConfirm"] = json!(false));
+        let (q, r) = asked(&lab, "status", json!({}), false).await;
+        assert_eq!(q["actionKey"], CONFIRM_GIT_TRUST, "asked although Settings > Agents turned questions off: {q}");
+        assert_eq!(r, Ok(json!({ "denied": true })));
+        let (q, r) = asked(&lab, "status", json!({}), true).await;
+        assert_eq!(q["actionKey"], CONFIRM_GIT_TRUST);
+        assert!(r.is_ok(), "{r:?}");
+        let events = lab.ctx.state.get().to_string();
+        assert!(events.contains("git trust: ") && events.contains(super::super::activity::DENIED), "{events}");
+        assert!(events.contains(super::super::activity::OK), "{events}");
     }
 
     #[tokio::test]

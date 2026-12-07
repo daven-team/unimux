@@ -4,8 +4,11 @@ import type { SshPrompt } from '../../../../shared/ssh';
 import { useI18n } from '../../i18n';
 import { promptReply, type PromptReply } from './promptReply';
 
-/** In a cell (`cellId`) or, with `respond`, anywhere else that shows a login prompt (the SFTP view, 0.9.8). */
-export function HostKeyPrompt({ cellId, prompt, respond }: { cellId: string; prompt: Extract<SshPrompt, { kind: 'hostKey' }>; respond?: (reply: PromptReply) => void }) {
+/**
+ * In a cell (`cellId`) or, with `respond`, anywhere else that shows a login prompt (the SFTP view, 0.9.8). `safeFocus`
+ * (1.2.8, an agent's question that pops up on its own): Cancel has the focus, so a key typed for something else never trusts.
+ */
+export function HostKeyPrompt({ cellId, prompt, respond, safeFocus = false }: { cellId: string; prompt: Extract<SshPrompt, { kind: 'hostKey' }>; respond?: (reply: PromptReply) => void; safeFocus?: boolean }) {
   const { tr } = useI18n();
   const [checked, setChecked] = useState(false);
   const send = respond ?? promptReply(cellId);
@@ -33,9 +36,9 @@ export function HostKeyPrompt({ cellId, prompt, respond }: { cellId: string; pro
       {prompt.reason === 'newType' && <p className="ssh-card-text">{tr('Ten host ma już zapisany klucz innego typu ({types})', { types: prompt.knownTypes.join(', ') })}</p>}
       {fingerprint}
       <div className="ssh-actions">
-        <button className="btn small primary" autoFocus onClick={() => answer('save')}>{tr('Zaufaj i zapisz')}</button>
+        <button className="btn small primary" autoFocus={!safeFocus} onClick={() => answer('save')}>{tr('Zaufaj i zapisz')}</button>
         <button className="btn small" onClick={() => answer('once')}>{tr('Tylko tym razem')}</button>
-        <button className="btn small" onClick={cancel}>{tr('Anuluj')}</button>
+        <button className="btn small" autoFocus={safeFocus} onClick={cancel}>{tr('Anuluj')}</button>
       </div>
     </div>
   );

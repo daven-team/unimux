@@ -232,10 +232,11 @@ pub fn answer() -> S {
 
 /// The options of `db:connect`: `{database?}` without NUL, or nothing (`.optional().nullable()`).
 pub fn connect_options() -> S {
-    S::Nullable(Box::new(obj(vec![opt(
-        "database",
-        S::Str { min: 0, max: limits::DATABASE, check: Some(|d| !d.contains('\0')) },
-    )])))
+    S::Nullable(Box::new(obj(vec![
+        opt("database", S::Str { min: 0, max: limits::DATABASE, check: Some(|d| !d.contains('\0')) }),
+        // 1.2.8: a session that is read-only whatever the connection says (an agent's query judged a read).
+        opt("readOnly", S::Bool),
+    ])))
 }
 
 fn sort() -> S {
@@ -746,7 +747,8 @@ pub fn connect(svc: &DbService, connection_id: &Value, opts: &Value) -> Value {
     if !connect_options().check(opts) {
         return invalid();
     }
-    match svc.connect(id, opts.get("database").and_then(Value::as_str)) {
+    let read_only = opts.get("readOnly") == Some(&Value::Bool(true));
+    match svc.connect_with(id, opts.get("database").and_then(Value::as_str), read_only) {
         Ok(session_id) => json!({ "ok": true, "sessionId": session_id }),
         Err(error) => json!({ "ok": false, "error": error }),
     }

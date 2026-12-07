@@ -1,11 +1,18 @@
 // 1.2.8: the main window's dialog for the unimux tools for agents. A confirmation names the asking agent (its name and
 // colour), the action and its target, with Zezwól / Odmów (Escape and closing deny; no answer in 2 minutes denies in the core).
 // A password, passphrase or host key question uses the same cards as an SSH cell, the SFTP view and a DB tab; what the user
-// types goes to the core as the prompt's reply and never to the agent. One dialog at a time, the oldest first.
+// types goes to the core as the prompt's reply and never to the agent. The question pops up on its own while the user may
+// be typing elsewhere, so its cards keep the focus on Cancel (safeFocus). One dialog at a time, the oldest first.
 import type { CSSProperties, KeyboardEvent } from 'react';
 import type { PromptReply } from './ssh/promptReply';
+import { cellLabel } from '../../../shared/agentWork';
+import type { DbPrompt } from '../../../shared/db';
+import { cellShell, shownProfileName } from '../../../shared/profiles';
+import { findCell, getProfile } from '../../../shared/state';
+import type { AppState } from '../../../shared/types';
 import { answerConfirm, answerSecret, useMcpDialogs, type McpDialog } from '../mcpDialogs';
 import { useI18n } from '../i18n';
+import { useStore } from '../store';
 import { useSshStore } from '../sshStore';
 import { AuthPrompt } from './ssh/AuthPrompt';
 import { HostKeyPrompt } from './ssh/HostKeyPrompt';
@@ -13,15 +20,37 @@ import { DbPasswordPrompt } from './db/DbLogin';
 import './ssh/ssh.css';
 import './mcpAppDialog.css';
 
-function Asker({ dialog }: { dialog: McpDialog }) {
+/**
+ * The asking cell as its header and the Agents panel name it (its name, its conversation's title, its profile); what the
+ * core sent (the cell's name or profile) for a cell that is gone.
+ */
+export function askerLabel(s: AppState, sessionTitles: Readonly<Record<string, string>>, dialog: Pick<McpDialog, 'cell' | 'cellName'>, tr?: (key: 'Wiersz polecenia') => string): string {
+  const found = findCell(s, dialog.cell);
+  if (!found) return dialog.cellName;
+  const { cell } = found;
+  return cellLabel(cell, sessionTitles, shownProfileName(getProfile(s, cell.profileId), cellShell(cell, s.settings.shell), tr));
+}
+
+/** The heading of a secret question: a host key decision is no password. */
+export function secretHeading(kind: DbPrompt['kind']): 'unimux pyta o klucz hosta {target} (prosi agent {name})' | 'unimux potrzebuje hasła dla {target} (prosi agent {name})' {
+  return kind === 'hostKey' ? 'unimux pyta o klucz hosta {target} (prosi agent {name})' : 'unimux potrzebuje hasła dla {target} (prosi agent {name})';
+}
+
+function useAskerName(dialog: McpDialog): string {
+  const { tr } = useI18n();
+  return useStore((st) => askerLabel(st.s, st.ui.sessionTitles, dialog, tr));
+}
+
+function Asker({ dialog, name }: { dialog: McpDialog; name: string }) {
   return <div className="mcp-app-who">
     <span className="mcp-app-dot" style={dialog.cellColor ? { '--mcp-app-color': dialog.cellColor } as CSSProperties : undefined} />
-    <span className="mcp-app-name">{dialog.cellName}</span>
+    <span className="mcp-app-name">{name}</span>
   </div>;
 }
 
 function ConfirmBody({ dialog }: { dialog: Extract<McpDialog, { kind: 'confirm' }> }) {
   const { tr } = useI18n();
+  const name = useAskerName(dialog);
   const action = tr(dialog.actionKey, { ...dialog.params, target: dialog.target });
   const deny = () => answerConfirm(dialog.id, false);
   const onKey = (e: KeyboardEvent) => {
@@ -29,8 +58,8 @@ function ConfirmBody({ dialog }: { dialog: Extract<McpDialog, { kind: 'confirm' 
     if (e.key === 'Escape') { e.preventDefault(); deny(); }
   };
   return <div className="mcp-app-body" onKeyDown={onKey}>
-    <Asker dialog={dialog} />
-    <p className="mcp-app-text">{tr('Agent {name} chce: {action}', { name: dialog.cellName, action })}</p>
+    <Asker dialog={dialog} name={name} />
+    <p className="mcp-app-text">{tr('Agent {name} chce: {action}', { name, action })}</p>
     <p className="mcp-app-hint">{tr('Bez odpowiedzi w ciągu 2 minut agent dostanie odmowę.')}</p>
     <div className="mcp-app-actions">
       {/* Deny has the focus: an Enter typed for something else never allows. */}
@@ -43,15 +72,16 @@ function ConfirmBody({ dialog }: { dialog: Extract<McpDialog, { kind: 'confirm' 
 function SecretBody({ dialog }: { dialog: Extract<McpDialog, { kind: 'secret' }> }) {
   const { tr } = useI18n();
   const storage = useSshStore((st) => st.vault?.storage ?? 'unavailable');
+  const name = useAskerName(dialog);
   const respond = (reply: PromptReply) => answerSecret(dialog.id, reply);
   const { prompt } = dialog;
   return <div className="mcp-app-body">
-    <Asker dialog={dialog} />
-    <p className="mcp-app-text">{tr('unimux potrzebuje hasła dla {target} (prosi agent {name})', { target: dialog.target, name: dialog.cellName })}</p>
+    <Asker dialog={dialog} name={name} />
+    <p className="mcp-app-text">{tr(secretHeading(prompt.kind), { target: dialog.target, name })}</p>
     <div className={`mcp-app-prompt${prompt.kind === 'hostKey' && prompt.reason === 'changed' ? ' danger' : ''}`}>
-      {prompt.kind === 'hostKey' ? <HostKeyPrompt key={prompt.id} cellId={dialog.cell} prompt={prompt} respond={respond} />
-        : prompt.kind === 'dbPassword' ? <DbPasswordPrompt key={prompt.id} sessionId={dialog.cell} prompt={prompt} respond={respond} />
-          : <AuthPrompt key={prompt.id} cellId={dialog.cell} prompt={prompt} storage={storage} respond={respond} />}
+      {prompt.kind === 'hostKey' ? <HostKeyPrompt key={prompt.id} cellId={dialog.cell} prompt={prompt} respond={respond} safeFocus />
+        : prompt.kind === 'dbPassword' ? <DbPasswordPrompt key={prompt.id} sessionId={dialog.cell} prompt={prompt} respond={respond} safeFocus />
+          : <AuthPrompt key={prompt.id} cellId={dialog.cell} prompt={prompt} storage={storage} respond={respond} safeFocus />}
     </div>
     <p className="mcp-app-hint">{tr('unimux nie przekazuje haseł agentowi.')}</p>
   </div>;

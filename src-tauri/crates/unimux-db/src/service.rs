@@ -429,8 +429,17 @@ impl DbService {
 
     /// Answers at once with the session id; the login (which may wait for prompts) runs after this answer went out.
     pub fn connect(&self, connection_id: &str, database: Option<&str>) -> Result<String, String> {
+        self.connect_with(connection_id, database, false)
+    }
+
+    /// [`Self::connect`]; `read_only`: the session is read-only on the server whatever the connection says (PostgreSQL
+    /// `default_transaction_read_only`, MySQL `SET SESSION TRANSACTION READ ONLY`, SQLite opened read-only).
+    pub fn connect_with(&self, connection_id: &str, database: Option<&str>, read_only: bool) -> Result<String, String> {
         let list = self.conns();
-        let Some(connection) = find_connection(&list, connection_id).cloned() else { return Err("connectionMissing".into()) };
+        let Some(mut connection) = find_connection(&list, connection_id).cloned() else { return Err("connectionMissing".into()) };
+        if read_only && let Some(m) = connection.as_object_mut() {
+            m.insert("readOnly".into(), json!(true));
+        }
         let kind = kind_of(&connection).to_string();
         let target = match database {
             None => connection,

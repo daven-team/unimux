@@ -39,6 +39,7 @@ use crate::catalog::Role;
 use crate::js::Obj;
 use crate::schemas;
 use crate::tools::BoxFuture;
+pub use grid::archived_team;
 use model::{TaskIndex, id, is_closed, list, text};
 pub use status::StatusMap;
 

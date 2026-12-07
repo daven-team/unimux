@@ -6,8 +6,12 @@ import { promptReply, type PromptReply } from './promptReply';
 
 type AuthKind = Extract<SshPrompt, { kind: 'passphrase' | 'password' | 'keyboard' | 'sudo' }>;
 
-/** In a cell (`cellId`) or, with `respond`, anywhere else that shows a login prompt (the SFTP view, 0.9.8). */
-export function AuthPrompt({ cellId, prompt, storage, respond }: { cellId: string; prompt: AuthKind; storage: SshVaultInfo['storage']; respond?: (reply: PromptReply) => void }) {
+/**
+ * In a cell (`cellId`) or, with `respond`, anywhere else that shows a login prompt (the SFTP view, 0.9.8). `safeFocus`
+ * (1.2.8, an agent's question that pops up on its own): Cancel has the focus, not the field, so text typed for a terminal
+ * and its Enter never go to the server as a password.
+ */
+export function AuthPrompt({ cellId, prompt, storage, respond, safeFocus = false }: { cellId: string; prompt: AuthKind; storage: SshVaultInfo['storage']; respond?: (reply: PromptReply) => void; safeFocus?: boolean }) {
   const { tr } = useI18n();
   const send = respond ?? promptReply(cellId);
   const fields = prompt.kind === 'keyboard' ? prompt.fields : [{ text: '', echo: false }];
@@ -47,7 +51,7 @@ export function AuthPrompt({ cellId, prompt, storage, respond }: { cellId: strin
       {fields.map((field, i) => (
         <label key={i} className="ssh-field">
           {field.text && <span>{field.text}</span>}
-          <input className="input" type={prompt.kind === 'keyboard' && field.echo ? 'text' : 'password'} autoComplete="off" spellCheck={false} autoFocus={i === 0}
+          <input className="input" type={prompt.kind === 'keyboard' && field.echo ? 'text' : 'password'} autoComplete="off" spellCheck={false} autoFocus={!safeFocus && i === 0}
             value={values[i] ?? ''} maxLength={1024} onChange={(e) => setValues((v) => v.map((x, j) => (j === i ? e.target.value : x)))} />
         </label>
       ))}
@@ -64,7 +68,7 @@ export function AuthPrompt({ cellId, prompt, storage, respond }: { cellId: strin
       <div className="ssh-actions">
         <button type="submit" className="btn small primary">{tr('Połącz')}</button>
         {prompt.kind === 'sudo' && prompt.canUseSaved && <button type="button" className="btn small" onClick={useSaved}>{tr('Użyj zapisanego hasła logowania')}</button>}
-        <button type="button" className="btn small" onClick={cancel}>{tr('Anuluj')}</button>
+        <button type="button" className="btn small" autoFocus={safeFocus} onClick={cancel}>{tr('Anuluj')}</button>
       </div>
     </form>
   );

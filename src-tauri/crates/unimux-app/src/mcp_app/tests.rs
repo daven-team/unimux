@@ -226,3 +226,68 @@ async fn core_invoke_uses_registered_command() {
     let e = bridge.core("nope:nope", vec![]).await.unwrap_err();
     assert_eq!(e.describe(), "unknown command nope:nope");
 }
+
+/// Review finding: a dialog of a cell the user never named showed its UUID; it names the cell by its profile then.
+#[tokio::test]
+async fn an_unnamed_cell_is_named_by_its_profile() {
+    let (_dir, ctx, _router, bridge, sent) = bridge();
+    ctx.state
+        .change(
+            |s| {
+                let mut s = s.clone();
+                s["projects"][0]["tabs"][0]["cells"][0].as_object_mut().unwrap().remove("name");
+                Ok(s)
+            },
+            None,
+            false,
+        )
+        .unwrap();
+    let asking = tokio::spawn({
+        let b = bridge.clone();
+        async move { b.confirm("plain", unimux_mcp::ConfirmText::new("usunąć notatkę {target}", "Plan")).await }
+    });
+    let request = sent_event(&sent, "mcp:confirm").await;
+    assert_eq!(request["cellName"], "Claude");
+    assert_eq!(request["cell"], "plain");
+    bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), false);
+    assert!(!asking.await.unwrap());
+}
+
+/// Review findings: removing a key showed its ID; publishing a public repository showed the local project, not the
+/// repository and not that everyone would see it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_dialog_names_keys_and_public_repositories() {
+    use unimux_mcp::apptools::find;
+    use unimux_mcp::apptools::registry::CONFIRM_PUBLISH_PUBLIC;
+    let (_dir, ctx, router, bridge, _sent) = bridge();
+    let _ = ctx.router.set(Arc::new(router));
+    let made = bridge
+        .core("ssh:key:generate", vec![json!({ "label": "deploy", "type": "ed25519", "savePassphrase": false })])
+        .await
+        .unwrap();
+    let key_id = made["key"]["id"].as_str().unwrap().to_string();
+    let fingerprint = made["key"]["fingerprint"].as_str().unwrap().to_string();
+    let def = find("ssh", "removeKey").unwrap();
+    let c = call("ssh", "removeKey", json!({ "action": "removeKey", "keyId": key_id }));
+    let text = bridge.describe(&c, def, unimux_mcp::ConfirmText::new(def.confirm.unwrap(), key_id.clone())).await;
+    assert_eq!(text.action_key, def.confirm.unwrap());
+    assert_eq!(text.target, format!("deploy ({fingerprint})"));
+    // An unknown key keeps what it was given.
+    let c = call("ssh", "removeKey", json!({ "action": "removeKey", "keyId": "nope" }));
+    assert_eq!(bridge.describe(&c, def, unimux_mcp::ConfirmText::new(def.confirm.unwrap(), "nope")).await.target, "nope");
+    let def = find("git", "publish").unwrap();
+    let publish = |private: Option<bool>| {
+        let mut args = json!({ "action": "publish", "projectId": "p", "name": "acme-internal" });
+        if let Some(p) = private {
+            args["private"] = json!(p);
+        }
+        call("git", "publish", args)
+    };
+    let shown = bridge.describe(&publish(Some(false)), def, unimux_mcp::ConfirmText::new(def.confirm.unwrap(), "Proj")).await;
+    assert_eq!((shown.action_key, shown.target.as_str()), (CONFIRM_PUBLISH_PUBLIC, "acme-internal"));
+    for private in [None, Some(true)] {
+        let shown = bridge.describe(&publish(private), def, unimux_mcp::ConfirmText::new(def.confirm.unwrap(), "Proj")).await;
+        assert_eq!((shown.action_key, shown.target.as_str()), (def.confirm.unwrap(), "acme-internal"));
+    }
+    ctx.saver.stop();
+}

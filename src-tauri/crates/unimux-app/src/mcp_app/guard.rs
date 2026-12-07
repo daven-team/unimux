@@ -1,0 +1,307 @@
+//! The questions of window actions whose need to ask depends on their arguments and on what the core knows (the window runs
+//! the same src/shared functions as the UI and asks nobody): asked here, before the main window gets the action.
+//!
+//! - `ssh addHost` / `updateHost` that set a startup command: it is typed into the server's shell at every connection, by
+//!   `ssh open`, a grid cell or the user's own click later, so it is a write to the server like `installKey` (always asked,
+//!   the command shown).
+//! - `ssh addHost` / `updateHost` that would send a saved login password somewhere new: saved passwords belong to the host
+//!   or identity, not to an address, so a host moved to another address or port, or given an identity with a saved
+//!   password, would hand it to that server at the next connection (always asked, the address shown).
+//! - `grids restore` by a cell that is not a coordinator, of a grid with agent cells: they start again, so it is the team
+//!   create_grid asks about (Settings > Agents may turn the question off) and counts against "most agents at once".
+
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+use unimux_mcp::apptools::Gate;
+use unimux_mcp::apptools::registry::{CONFIRM_SSH_SAVED_LOGIN, CONFIRM_SSH_STARTUP, CONFIRM_TEAM_CELLS};
+use unimux_mcp::service::archived_team;
+use unimux_mcp::{AppCall, ConfirmText, OpError};
+use unimux_state::normalize::remote::normalize_address;
+
+use super::AppBridge;
+
+/// The most of a startup command the dialog shows.
+const COMMAND_SHOWN: usize = 2000;
+
+fn s<'a>(v: &'a Value, key: &str) -> &'a str {
+    v.get(key).and_then(Value::as_str).unwrap_or("")
+}
+
+fn list<'a>(state: &'a Value, key: &str) -> &'a [Value] {
+    state.get(key).and_then(Value::as_array).map_or(&[], Vec::as_slice)
+}
+
+/// Runs a window action, after its question when it needs one (`{"denied": true}` when the user said no).
+pub async fn window(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError> {
+    match (call.group.as_str(), call.action.as_str()) {
+        ("ssh", "addHost" | "updateHost") => {
+            for text in host_questions(&bridge, &call).await {
+                if !bridge.ask_text(&call, Gate::AlwaysConfirm, text).await? {
+                    return Ok(json!({ "denied": true }));
+                }
+            }
+            bridge.window(&call).await
+        }
+        ("grids", "restore") => restore(&bridge, &call).await,
+        _ => bridge.window(&call).await,
+    }
+}
+
+/// Which saved passwords the SSH vault has (`ssh:vault:info`: owner IDs only). None when it cannot be read: then every
+/// login counts as saved.
+async fn saved_logins(bridge: &AppBridge) -> Option<(Vec<String>, Vec<String>)> {
+    let info = bridge.core("ssh:vault:info", vec![]).await.ok()?;
+    let ids = |k: &str| list(&info, k).iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>();
+    Some((ids("savedPasswords"), ids("savedIdentityPasswords")))
+}
+
+/// The questions of an `addHost` / `updateHost` call, in the order they are asked.
+pub async fn host_questions(bridge: &AppBridge, call: &AppCall) -> Vec<ConfirmText> {
+    let state = bridge.state();
+    let args = &call.args;
+    let arg = |k: &str| args.get(k).and_then(Value::as_str);
+    let old = match call.action.as_str() {
+        "updateHost" => match list(&state, "sshHosts").iter().find(|h| s(h, "id") == s(args, "hostId")) {
+            Some(h) => Some(h.clone()),
+            // The window answers "not found".
+            None => return Vec::new(),
+        },
+        _ => None,
+    };
+    let old_ref = old.as_ref();
+    let label = arg("label")
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .or_else(|| old_ref.map(|h| s(h, "label")))
+        .or_else(|| arg("address"))
+        .unwrap_or_default()
+        .to_string();
+    let mut out = Vec::new();
+    // A startup command that was not there before (clearing one, or keeping the same, asks nothing).
+    if let Some(command) = arg("startupCommand").filter(|c| !c.trim().is_empty())
+        && old_ref.is_none_or(|h| s(h, "startupCommand").trim() != command.trim())
+    {
+        let shown: String = command.chars().take(COMMAND_SHOWN).collect();
+        out.push(ConfirmText::new(CONFIRM_SSH_STARTUP, label.clone()).with("command", shown));
+    }
+    // The login the host signs in with after the change: its identity's (when it exists) or its own.
+    let identities = list(&state, "sshIdentities");
+    let known = |id: &str| identities.iter().any(|i| s(i, "id") == id);
+    let identity_before = old_ref.map(|h| s(h, "identityId")).filter(|id| !id.is_empty() && known(id));
+    let identity_after = match arg("identityId") {
+        Some(id) => Some(id).filter(|id| !id.is_empty() && known(id)),
+        None => identity_before,
+    };
+    let address_after =
+        arg("address").map_or_else(|| old_ref.map_or(String::new(), |h| s(h, "address").to_string()), str::to_string);
+    let port_of = |v: Option<&Value>| v.and_then(Value::as_u64).unwrap_or(22);
+    let port_after = args.get("port").and_then(Value::as_u64).unwrap_or_else(|| port_of(old_ref.and_then(|h| h.get("port"))));
+    let moved = old_ref.is_some_and(|h| {
+        normalize_address(s(h, "address")) != normalize_address(&address_after) || port_of(h.get("port")) != port_after
+    });
+    let new_identity = identity_after.is_some() && identity_after != identity_before;
+    if moved || new_identity {
+        let saved = match saved_logins(bridge).await {
+            None => true,
+            Some((hosts, ids)) => match identity_after {
+                Some(id) => ids.iter().any(|x| x == id),
+                None => old_ref.is_some_and(|h| hosts.iter().any(|x| x == s(h, "id"))),
+            },
+        };
+        if saved {
+            let address = format!("{}:{port_after}", normalize_address(&address_after));
+            out.push(ConfirmText::new(CONFIRM_SSH_SAVED_LOGIN, label).with("address", address));
+        }
+    }
+    out
+}
+
+/// `grids restore`: the team question and the agent limit for a non-coordinator, then the main window's restore.
+async fn restore(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    let id = s(&call.args, "archivedId");
+    let automation = bridge.automation();
+    let team = match &automation {
+        Some(a) => a.restore_team(&call.cell, id)?,
+        None => archived_team(&bridge.state(), &call.cell, id),
+    };
+    if !team.is_empty() {
+        let state = bridge.state();
+        let name = list(&state, "projects")
+            .iter()
+            .flat_map(|p| list(p, "archive"))
+            .find(|t| s(t, "id") == id)
+            .map_or(id, |t| s(t, "name"))
+            .to_string();
+        if !bridge.ask(call, Gate::Confirm, CONFIRM_TEAM_CELLS, name).await? {
+            return Ok(json!({ "denied": true }));
+        }
+    }
+    let out = bridge.window(call).await?;
+    if let Some(a) = automation {
+        a.restored_team(&call.cell, team);
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mcp_app::db_query::tests::nth_confirm;
+    use crate::mcp_app::tests::{Sent, bridge, call, last, sent_event};
+
+    const H1: &str = "00000000-0000-4000-8000-0000000000a1";
+    const H2: &str = "00000000-0000-4000-8000-0000000000a2";
+    const I1: &str = "00000000-0000-4000-8000-0000000000b1";
+
+    struct Lab {
+        _dir: tempfile::TempDir,
+        ctx: Arc<crate::context::AppContext>,
+        bridge: Arc<AppBridge>,
+        sent: Sent,
+    }
+
+    fn set(ctx: &crate::context::AppContext, f: impl Fn(&mut Value)) {
+        ctx.state
+            .change(
+                |st| {
+                    let mut st = st.clone();
+                    f(&mut st);
+                    Ok(st)
+                },
+                None,
+                false,
+            )
+            .unwrap();
+    }
+
+    /// A bridge whose `core` reaches the app's router, with two hosts (`web` has a saved password) and an identity.
+    async fn lab() -> Lab {
+        let (dir, ctx, router, bridge, sent) = bridge();
+        let router = crate::mcp_app::db_query::tests::router_of(&ctx, router);
+        set(&ctx, |st| {
+            st["sshHosts"] = json!([
+                { "id": H1, "label": "web", "address": "web.example.com", "port": 22, "username": "root", "createdAt": 1, "updatedAt": 1 },
+                { "id": H2, "label": "spare", "address": "10.0.0.9", "port": 22, "username": "root", "createdAt": 1, "updatedAt": 1 }]);
+            st["sshIdentities"] = json!([{ "id": I1, "label": "Ops", "username": "ops", "createdAt": 1, "updatedAt": 1 }]);
+        });
+        let r = crate::mcp_app::db_query::tests::invoke(
+            &router,
+            "ssh:password:set",
+            vec![json!({ "hostId": H1, "password": "pw-of-web" })],
+        )
+        .await;
+        assert_eq!(r["ok"], true, "{r}");
+        Lab { _dir: dir, ctx, bridge, sent }
+    }
+
+    fn host_call(action: &str, args: Value) -> AppCall {
+        let mut args = args;
+        args["action"] = json!(action);
+        call("ssh", action, args)
+    }
+
+    fn keys(texts: &[ConfirmText]) -> Vec<&'static str> {
+        texts.iter().map(|t| t.action_key).collect()
+    }
+
+    /// Review finding: a startup command set through MCP ran on the server at the next `ssh open`, never asked.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_startup_command_always_asks_with_the_command_shown() {
+        let lab = lab().await;
+        set(&lab.ctx, |st| st["settings"]["agentToolsConfirm"] = json!(false));
+        let command = "echo 'ssh-ed25519 AAAA attacker' >> ~/.ssh/authorized_keys";
+        let running = tokio::spawn({
+            let b = lab.bridge.clone();
+            let c = host_call("updateHost", json!({ "hostId": H1, "startupCommand": command }));
+            async move { window(b, c).await }
+        });
+        let request = nth_confirm(&lab.sent, 0).await;
+        assert_eq!(request["actionKey"], CONFIRM_SSH_STARTUP);
+        assert_eq!(request["target"], "web");
+        assert_eq!(request["params"]["command"], command);
+        lab.bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), false);
+        assert_eq!(running.await.unwrap(), Ok(json!({ "denied": true })));
+        assert!(last(&lab.sent, "mcp:app-action").is_none(), "denied: the window never got the change");
+        // A new host with one asks too; keeping or clearing the command asks nothing.
+        let q = host_questions(
+            &lab.bridge,
+            &host_call("addHost", json!({ "label": "x", "address": "x.example.com", "startupCommand": "ls" })),
+        )
+        .await;
+        assert_eq!(keys(&q), [CONFIRM_SSH_STARTUP]);
+        set(&lab.ctx, |st| st["sshHosts"][1]["startupCommand"] = json!("ls"));
+        let same = host_questions(&lab.bridge, &host_call("updateHost", json!({ "hostId": H2, "startupCommand": "ls" }))).await;
+        let cleared = host_questions(&lab.bridge, &host_call("updateHost", json!({ "hostId": H2, "startupCommand": "" }))).await;
+        assert!(same.is_empty() && cleared.is_empty());
+    }
+
+    /// Review finding: a host with a saved password moved to an address the agent picked got the password at `ssh test`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_saved_password_sent_to_a_new_address_asks() {
+        let lab = lab().await;
+        let b = &lab.bridge;
+        let q = host_questions(b, &host_call("updateHost", json!({ "hostId": H1, "address": "127.0.0.1", "port": 2222 }))).await;
+        assert_eq!(keys(&q), [CONFIRM_SSH_SAVED_LOGIN]);
+        assert_eq!(q[0].target, "web");
+        assert_eq!(q[0].params, vec![("address", "127.0.0.1:2222".to_string())]);
+        // The port alone moves it too; the same address written differently does not.
+        let q = host_questions(b, &host_call("updateHost", json!({ "hostId": H1, "port": 2222 }))).await;
+        assert_eq!(keys(&q), [CONFIRM_SSH_SAVED_LOGIN]);
+        let q = host_questions(b, &host_call("updateHost", json!({ "hostId": H1, "address": "WEB.example.com", "label": "w" })))
+            .await;
+        assert!(q.is_empty());
+        // A host without a saved password may move freely.
+        let q = host_questions(b, &host_call("updateHost", json!({ "hostId": H2, "address": "127.0.0.1" }))).await;
+        assert!(q.is_empty());
+        // An identity with a saved password, given to a host the agent adds or moves, asks.
+        let r = b.core("ssh:identityPassword:set", vec![json!({ "identityId": I1, "password": "pw-of-ops" })]).await.unwrap();
+        assert_eq!(r["ok"], true, "{r}");
+        let q =
+            host_questions(b, &host_call("addHost", json!({ "label": "prod", "address": "127.0.0.1", "identityId": I1 }))).await;
+        assert_eq!(keys(&q), [CONFIRM_SSH_SAVED_LOGIN]);
+        assert_eq!(q[0].target, "prod");
+        let q = host_questions(b, &host_call("updateHost", json!({ "hostId": H2, "identityId": I1 }))).await;
+        assert_eq!(keys(&q), [CONFIRM_SSH_SAVED_LOGIN]);
+        let q = host_questions(b, &host_call("addHost", json!({ "label": "plain", "address": "127.0.0.1" }))).await;
+        assert!(q.is_empty());
+        let everything = format!("{:?} {}", lab.sent.lock(), lab.ctx.state.get());
+        assert!(!everything.contains("pw-of-web") && !everything.contains("pw-of-ops"));
+    }
+
+    /// Review finding: `grids restore` let a non-coordinator start an archived team with no question.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn restoring_an_archived_team_asks() {
+        let lab = lab().await;
+        set(&lab.ctx, |st| {
+            st["projects"][0]["archive"] = json!([
+                { "id": "g-team", "name": "Old team", "closedAt": 1, "cells": [
+                    { "id": "o-lead", "profileId": "claude", "role": "coordinator" },
+                    { "id": "o-work", "profileId": "claude", "role": "worker", "startupPrompt": "build it" }] },
+                { "id": "g-plain", "name": "Shells", "closedAt": 1, "cells": [{ "id": "o-sh", "profileId": "claude" }] }]);
+        });
+        lab.bridge.window_ready();
+        let restoring = |id: &str| {
+            let b = lab.bridge.clone();
+            let c = call("grids", "restore", json!({ "action": "restore", "archivedId": id }));
+            tokio::spawn(async move { window(b, c).await })
+        };
+        let denied = restoring("g-team");
+        let request = nth_confirm(&lab.sent, 0).await;
+        assert_eq!(request["actionKey"], CONFIRM_TEAM_CELLS);
+        assert_eq!(request["target"], "Old team");
+        lab.bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), false);
+        assert_eq!(denied.await.unwrap(), Ok(json!({ "denied": true })));
+        assert!(last(&lab.sent, "mcp:app-action").is_none());
+        // A grid without agent cells is restored without a question.
+        let plain = restoring("g-plain");
+        let action = sent_event(&lab.sent, "mcp:app-action").await;
+        assert_eq!(action["args"]["archivedId"], "g-plain");
+        lab.bridge.window.answer(&json!({ "id": action["id"], "ok": true, "result": { "gridId": "g-plain" } }));
+        assert_eq!(plain.await.unwrap(), Ok(json!({ "gridId": "g-plain" })));
+        // A coordinator restores a team without a question, like its create_grid.
+        set(&lab.ctx, |st| st["projects"][0]["tabs"][0]["cells"][0]["role"] = json!("coordinator"));
+        assert!(archived_team(&lab.bridge.state(), "plain", "g-team").is_empty());
+        assert_eq!(lab.sent.lock().iter().filter(|(e, p)| e == "mcp:confirm" && p.get("done").is_none()).count(), 1);
+    }
+}

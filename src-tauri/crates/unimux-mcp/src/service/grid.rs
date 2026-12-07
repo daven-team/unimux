@@ -149,6 +149,29 @@ fn is_team(cell: &Value) -> bool {
     truthy(cell.get("role")) || truthy(cell.get("prompt"))
 }
 
+/// 1.2.8 `grids restore` of the app tools: the cells of the archived grid `archived_id` that start as agents again (a role,
+/// or a startup prompt or queued prompts not sent yet) when `actor` restores it. They are team cells like create_grid's:
+/// a non-coordinator needs the user's OK and the agent limit for them. None for a coordinator.
+pub fn archived_team(state: &Value, actor: &str, archived_id: &str) -> Vec<String> {
+    let lead = model::find(state, actor).is_some_and(|(_, _, c)| text(&c, "role") == Some("coordinator"));
+    if lead {
+        return Vec::new();
+    }
+    let queued = |c: &Value| c.get("promptQueue").and_then(Value::as_array).is_some_and(|q| !q.is_empty());
+    list(state, "projects")
+        .iter()
+        .flat_map(|p| list(p, "archive"))
+        .find(|t| text(t, "id") == Some(archived_id))
+        .map(|t| {
+            list(t, "cells")
+                .iter()
+                .filter(|c| truthy(c.get("role")) || truthy(c.get("startupPrompt")) || queued(c))
+                .map(|c| js::to_string(c.get("id")))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// The profile SSH cells use: the first shell profile (as ensureShellProfile finds it).
 fn shell_profile(state: &Value) -> Result<Value, OpError> {
     match list(state, "profiles").iter().find(|p| text(p, "cli") == Some("shell")).and_then(|p| p.get("id")) {
@@ -698,6 +721,26 @@ impl AutomationService {
     /// The cell's terminal runs an agent that has not exited (an unknown runtime counts as running).
     fn runs(&self, cell: &str) -> bool {
         self.deps.is_cell_running(cell).unwrap_or(true) && self.statuses.get(cell).as_deref() != Some("exited")
+    }
+
+    /// 1.2.8 `grids restore`: the archived grid's team cells a non-coordinator would start ([`archived_team`]), or the
+    /// refusal of Settings > Agents "most agents at once" for them.
+    pub fn restore_team(&self, actor: &str, archived_id: &str) -> Result<Vec<String>, OpError> {
+        let state = self.state.get();
+        let team = archived_team(&state, actor, archived_id);
+        if !team.is_empty()
+            && let Some(refusal) = self.team_refusal(&state, actor, team.len())
+        {
+            return fail(refusal);
+        }
+        Ok(team)
+    }
+
+    /// The restored grid's team cells count as `actor`'s from now on (like the team cells of its create_grid).
+    pub fn restored_team(&self, actor: &str, cells: Vec<String>) {
+        if !cells.is_empty() {
+            self.book.lock().created_by.entry(actor.to_string()).or_default().extend(cells);
+        }
     }
 
     /// 1.2.8: Settings > Agents "most agents at once" for a non-coordinator's team cells: the team cells it started that

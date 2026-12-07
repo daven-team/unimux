@@ -12,8 +12,10 @@ use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 use unimux_db::sqlite_files::valid_db_file_path;
+use unimux_mcp::apptools::Gate;
+use unimux_mcp::apptools::registry::{CONFIRM_DB_READ_WRITE, CONFIRM_DB_SAVED_PASSWORD};
 use unimux_mcp::service::model;
-use unimux_mcp::{AppCall, OpError};
+use unimux_mcp::{AppCall, ConfirmText, OpError};
 use unimux_state::normalize::remote::{address_ok, normalize_address};
 
 use super::db_query::{ask_prompt, connection, error_text, new_prompts};
@@ -419,6 +421,11 @@ async fn save(bridge: &AppBridge, call: &AppCall, existing: Option<Value>) -> Re
         }
     }
     let input = input_of(bridge, call, existing.as_ref())?;
+    if let Some(old) = &existing
+        && !allowed_change(bridge, call, old, &input).await?
+    {
+        return Ok(json!({ "denied": true }));
+    }
     // The password part: always "keep" (a new connection has none; the user saves one when the app asks for it).
     let r = bridge.core("db:connections:save", vec![input, json!({ "keep": true })]).await?;
     if r.get("ok") != Some(&Value::Bool(true)) {
@@ -434,6 +441,63 @@ async fn save(bridge: &AppBridge, call: &AppCall, existing: Option<Value>) -> Re
         out["note"] = json!("No password is saved: unimux asks the user for it when the connection is tested or opened.");
     }
     Ok(out)
+}
+
+/// Where a connection's password goes: kind, address, user, TLS and SSH tunnel (numbers compared as numbers).
+fn endpoint(c: &Value) -> Vec<String> {
+    let num = |v: Option<&Value>| v.and_then(Value::as_f64).map_or(String::new(), |n| n.to_string());
+    let ssh = c.get("ssh").filter(|t| t.is_object());
+    vec![
+        s(c, "kind").to_string(),
+        s(c, "host").to_lowercase(),
+        num(c.get("port")),
+        s(c, "user").to_string(),
+        s(c, "tls").to_string(),
+        ssh.map_or(String::new(), |t| s(t, "hostId").to_string()),
+        ssh.map_or(String::new(), |t| s(t, "dbHost").to_lowercase()),
+        num(ssh.and_then(|t| t.get("dbPort"))),
+    ]
+}
+
+/// The new address in plain words: `user@host:port, TLS <mode>`, through a tunnel `user@dbHost:dbPort (SSH <label>)`.
+fn address_text(bridge: &AppBridge, c: &Value) -> String {
+    let ssh = c.get("ssh").filter(|t| t.is_object());
+    let (host, port) = match ssh {
+        Some(t) => (s(t, "dbHost"), t.get("dbPort")),
+        None => (s(c, "host"), c.get("port")),
+    };
+    let port = port.and_then(Value::as_u64).map_or(String::new(), |p| format!(":{p}"));
+    let user = if s(c, "user").is_empty() { String::new() } else { format!("{}@", s(c, "user")) };
+    let tunnel = ssh.map_or(String::new(), |t| {
+        let state = bridge.state();
+        let id = s(t, "hostId");
+        let label = state
+            .get("sshHosts")
+            .and_then(Value::as_array)
+            .and_then(|h| h.iter().find(|h| s(h, "id") == id))
+            .map_or(id.to_string(), |h| s(h, "label").to_string());
+        format!(" (SSH {label})")
+    });
+    format!("{user}{host}{port}{tunnel}, TLS {}", s(c, "tls"))
+}
+
+/// An agent's update of a saved connection that weakens what the user set asks first, always: read-only switched off, or
+/// a saved password that would go to another address, user, TLS setting or tunnel (the password is bound to the
+/// connection, not to the server, so a new address would get it at the next test or query). False: the user denied.
+async fn allowed_change(bridge: &AppBridge, call: &AppCall, old: &Value, new: &Value) -> Result<bool, OpError> {
+    let name = s(old, "name").to_string();
+    let was_read_only = old.get("readOnly") == Some(&Value::Bool(true));
+    if was_read_only
+        && new.get("readOnly") != Some(&Value::Bool(true))
+        && !bridge.ask(call, Gate::AlwaysConfirm, CONFIRM_DB_READ_WRITE, name.clone()).await?
+    {
+        return Ok(false);
+    }
+    if s(old, "kind") != "sqlite" && endpoint(old) != endpoint(new) && Vault::read(bridge).await.saved.contains(s(old, "id")) {
+        let text = ConfirmText::new(CONFIRM_DB_SAVED_PASSWORD, name).with("address", address_text(bridge, new));
+        return bridge.ask_text(call, Gate::AlwaysConfirm, text).await;
+    }
+    Ok(true)
 }
 
 // ── test ────────────────────────────────────────────────────────────────────
@@ -631,10 +695,83 @@ mod tests {
         let got = act(&bridge, "get", json!({ "connectionId": id })).await.unwrap();
         assert_eq!(got["hasPassword"], true);
         // An update keeps the password without ever reading it.
-        let updated = act(&bridge, "update", json!({ "connectionId": id, "port": 5433 })).await.unwrap();
+        let updated = act(&bridge, "update", json!({ "connectionId": id, "name": "pg main" })).await.unwrap();
         assert_eq!(updated["hasPassword"], true);
         let everything = format!("{list} {got} {updated} {:?} {}", sent.lock(), ctx.state.get());
         assert!(!everything.contains("s3cret-pw-xyz"));
+    }
+
+    /// Review finding: an update to an address the agent picked, then a test, sent the saved password there unasked.
+    #[cfg(windows)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn moving_a_saved_password_to_another_server_asks() {
+        let (_dir, ctx, router, bridge, sent) = bridge();
+        let router = router_of(&ctx, router);
+        let input = json!({ "kind": "postgres", "name": "prod", "host": "db.example.com", "port": 5432, "user": "app",
+            "database": "postgres", "tls": "require", "ssh": null, "readOnly": false });
+        let r = invoke(&router, "db:connections:save", vec![input, json!({ "set": "s3cret-pw-xyz" })]).await;
+        let id = r["connection"]["id"].as_str().unwrap().to_string();
+        let moving = |args: Value| {
+            let b = bridge.clone();
+            tokio::spawn(async move { act(&b, "update", args).await })
+        };
+        let args = json!({ "connectionId": id, "host": "127.0.0.1", "port": 15432, "tls": "disable" });
+        let denied = moving(args.clone());
+        let request = nth_confirm(&sent, 0).await;
+        assert_eq!(request["actionKey"], CONFIRM_DB_SAVED_PASSWORD);
+        assert_eq!(request["target"], "prod");
+        assert_eq!(request["params"]["address"], "app@127.0.0.1:15432, TLS disable");
+        bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), false);
+        assert_eq!(denied.await.unwrap(), Ok(json!({ "denied": true })));
+        assert_eq!(connection(&bridge, &id).unwrap()["host"], "db.example.com", "denied: nothing changed");
+        let allowed = moving(args);
+        let request = nth_confirm(&sent, 1).await;
+        bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), true);
+        assert_eq!(allowed.await.unwrap().unwrap()["port"], 15432);
+        // A change that keeps the password where it was asks nothing.
+        act(&bridge, "update", json!({ "connectionId": id, "name": "prod 2", "group": "x" })).await.unwrap();
+        assert_eq!(sent.lock().iter().filter(|(e, p)| e == "mcp:confirm" && p.get("done").is_none()).count(), 2);
+    }
+
+    /// Review finding: an agent could quietly switch off the read-only protection the user set.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn switching_read_only_off_asks() {
+        let (dir, ctx, router, bridge, sent) = bridge();
+        let _router = router_of(&ctx, router);
+        let file = sqlite_file(dir.path(), "ro.sqlite");
+        act(&bridge, "createSqlite", json!({ "path": file })).await.unwrap();
+        let added =
+            act(&bridge, "add", json!({ "kind": "sqlite", "name": "Prod", "path": file, "readOnly": true })).await.unwrap();
+        let id = added["connectionId"].as_str().unwrap().to_string();
+        // Other changes of a read-only connection, and switching it on, ask nothing.
+        act(&bridge, "update", json!({ "connectionId": id, "group": "live" })).await.unwrap();
+        assert!(crate::mcp_app::tests::last(&sent, "mcp:confirm").is_none());
+        let off = |b: Arc<AppBridge>, id: String| {
+            tokio::spawn(async move { act(&b, "update", json!({ "connectionId": id, "readOnly": false })).await })
+        };
+        let denied = off(bridge.clone(), id.clone());
+        let request = nth_confirm(&sent, 0).await;
+        assert_eq!(request["actionKey"], CONFIRM_DB_READ_WRITE);
+        assert_eq!(request["target"], "Prod");
+        bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), false);
+        assert_eq!(denied.await.unwrap(), Ok(json!({ "denied": true })));
+        assert_eq!(connection(&bridge, &id).unwrap()["readOnly"], true);
+        // Settings > Agents cannot turn this question off.
+        ctx.state
+            .change(
+                |s| {
+                    let mut s = s.clone();
+                    s["settings"]["agentToolsConfirm"] = json!(false);
+                    Ok(s)
+                },
+                None,
+                false,
+            )
+            .unwrap();
+        let allowed = off(bridge.clone(), id.clone());
+        let request = nth_confirm(&sent, 1).await;
+        bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), true);
+        assert_eq!(allowed.await.unwrap().unwrap()["readOnly"], false);
     }
 
     // ── a Postgres server that asks for a password and refuses every one ──

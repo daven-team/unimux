@@ -64,6 +64,17 @@ pub const CONFIRM_GIT_TRUST: &str = "zaufać folderowi {target} i uruchamiać w 
 pub const CONFIRM_TEAM_CELLS: &str = "uruchomić agentów w gridzie {target}";
 pub const CONFIRM_CLOSE_RUNNING: &str = "zamknąć grid {target} z działającymi agentami";
 pub const CONFIRM_SNIPPET_REMOVE: &str = "usunąć snippet {target}";
+/// `git publish` of a public repository (the registry's own key is the private one, the default).
+pub const CONFIRM_PUBLISH_PUBLIC: &str = "opublikować PUBLICZNE repozytorium {target} na GitHubie (zobaczy je każdy)";
+/// `ssh addHost` / `updateHost` that sets a startup command (`{command}`): it runs on the server at every connection.
+pub const CONFIRM_SSH_STARTUP: &str =
+    "ustawić hostowi SSH {target} polecenie startowe, które uruchomi się na serwerze przy każdym połączeniu: {command}";
+/// `ssh addHost` / `updateHost` that sends a saved login password to an address (`{address}`) it was not saved for.
+pub const CONFIRM_SSH_SAVED_LOGIN: &str = "wysyłać zapisane hasło logowania hosta SSH {target} na adres {address}";
+/// `databases update` that sends a saved password to another server, user or TLS setting (`{address}`).
+pub const CONFIRM_DB_SAVED_PASSWORD: &str = "wysyłać zapisane hasło połączenia z bazą {target} do {address}";
+/// `databases update` that turns off the read-only protection the user set.
+pub const CONFIRM_DB_READ_WRITE: &str = "wyłączyć tryb tylko do odczytu połączenia z bazą {target}";
 
 /// Every confirmation key (the static ones of [`APP_ACTIONS`] and the dynamic ones above): each needs a row in
 /// src/shared/mcpAppMessages.ts.
@@ -78,6 +89,11 @@ pub fn confirm_keys() -> Vec<&'static str> {
         CONFIRM_TEAM_CELLS,
         CONFIRM_CLOSE_RUNNING,
         CONFIRM_SNIPPET_REMOVE,
+        CONFIRM_PUBLISH_PUBLIC,
+        CONFIRM_SSH_STARTUP,
+        CONFIRM_SSH_SAVED_LOGIN,
+        CONFIRM_DB_SAVED_PASSWORD,
+        CONFIRM_DB_READ_WRITE,
     ]);
     keys
 }
@@ -95,7 +111,7 @@ const fn read(group: &'static str, action: &'static str, runs: Runs, fields: &'s
 const fn write(group: &'static str, action: &'static str, runs: Runs, fields: &'static [Field]) -> ActionDef {
     ActionDef { group, action, runs, gate: Gate::Write, idempotent: false, fields, confirm: None }
 }
-/// A creating (or otherwise not repeatable) write: a retry within 5 minutes gets the first outcome.
+/// A creating (or otherwise not repeatable) write: a retry after its client gave up gets the first outcome (5 minutes).
 const fn once(group: &'static str, action: &'static str, runs: Runs, fields: &'static [Field]) -> ActionDef {
     ActionDef { group, action, runs, gate: Gate::Write, idempotent: true, fields, confirm: None }
 }
@@ -153,8 +169,9 @@ const DB_FIELDS: &[Field] = &[
 
 /// Every app action. Gates follow the spec's Safety section: removals, push, publish and removing a worktree ask
 /// ([`Gate::Confirm`], skipped when Settings > Agents turns the questions off); installing a key on a server always asks
-/// ([`Gate::AlwaysConfirm`]); what depends on the arguments or on what the action finds (a query that writes, checkout with
-/// local changes, clone / init into a non-empty folder, git trust) asks from its handler.
+/// ([`Gate::AlwaysConfirm`]); what depends on the arguments or on what the action finds asks from the app (a query that
+/// writes, checkout with local changes, clone / init into a non-empty folder, git trust, a host's startup command, a saved
+/// password sent to a new address, read-only switched off, an archived team restored by a non-coordinator).
 pub static APP_ACTIONS: &[ActionDef] = &[
     // ── projects (the main window: src/shared/state.ts, projectFolders.ts, actions.ts) ──
     read("projects", "list", W, &[]),
@@ -293,7 +310,7 @@ pub static APP_ACTIONS: &[ActionDef] = &[
         "publish",
         C,
         &[GIT_AT[0], GIT_AT[1], req("name", Name), opt("private", Bool), opt("description", Short)],
-        "opublikować repozytorium {target} na GitHubie",
+        "opublikować prywatne repozytorium {target} na GitHubie",
         true,
     ),
     // ── notes (the main window: shared/notes.ts) ──
