@@ -1,11 +1,12 @@
 import { matchesShortcut, shortcutText } from '../shortcuts';
 import { tr, useI18n } from '../i18n';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { describeLayout } from '../../../shared/layout';
 import {
   deleteArchived, getProfile, PROJECT_COLORS, removeSnippet, uid, updateProject, upsertSnippet,
 } from '../../../shared/state';
 import { fuzzyFilter } from '../../../shared/fuzzy';
+import { normalizePanelWidth } from '../../../shared/panels';
 import { splitAddress } from '../../../shared/linkTrust';
 import type { ProjectIcon, SessionInfo, Snippet } from '../../../shared/types';
 import { restoreArchived, resumeSession } from '../actions';
@@ -20,7 +21,6 @@ import { GridDialog } from './GridDialog';
 import { BroadcastDialog } from './ssh/BroadcastDialog';
 import { AgentPromptDialog } from './AgentPromptDialog';
 import { DbConnectionEditor } from './db/DbConnectionEditor';
-import { IEdit, IGrip, IX } from './icons';
 import { ProjectIconView } from './ProjectIcon';
 import { FilePreview } from './FilePreview';
 import { formatAgo } from '../../../shared/i18n';
@@ -28,134 +28,182 @@ import { CODE_LANGUAGES, codeLanguageLabel, normalizeCodeLanguage } from '../../
 import { fillSnippetVars, SNIPPET_BUILTINS } from '../../../shared/snippetVars';
 import { LazyTextCodeEditor } from './LazyTextCodeEditor';
 import { fillTokens } from './PanelEmpty';
-import { Select } from './Select';
-import { Kbd } from '../ui/Kbd';
+import {
+  Badge, Button, Callout, Checkbox, ConfirmDialog, Dialog as UiDialog, EmptyState, Field, Icon, IconButton, Input, Item, Kbd, PanelList, Select, Tabs, useLayer,
+} from '../ui';
+import './modals.css';
+
+/**
+ * The scrim of a dialog that is not on the Dialog primitive yet: the same layer stack as the primitives (Esc closes the top layer
+ * only, so a question or a list opened from the dialog goes first), a press beside the dialog closes it.
+ */
+function DialogScrim({ onEscape, onPressOutside, children }: { onEscape: () => void; onPressOutside: () => void; children: ReactNode }) {
+  const layer = useLayer(true, onEscape);
+  return (
+    <div data-testid="modal-overlay" className="modals-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget && layer.wasTopAtPress(e.target)) onPressOutside(); }}>
+      {children}
+    </div>
+  );
+}
+
+/** A named group of controls in a dialog (a palette, a preview); `end` sits at the right of the name. */
+function Group({ label, end, children }: { label: string; end?: ReactNode; children: ReactNode }) {
+  const id = useId();
+  return (
+    <div role="group" aria-labelledby={id} className="modals-group">
+      <div className="modals-group-head"><span id={id} className="modals-group-label">{label}</span>{end}</div>
+      {children}
+    </div>
+  );
+}
 
 export function Modals() {
   const modal = useStore((st) => st.ui.modal);
   const dialog = useStore((st) => st.ui.dialog);
   const install = useStore((st) => st.ui.install);
 
-  useEffect(() => {
-    if (!modal && !dialog && !install) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.stopPropagation();
-      if (dialog) closeDialog();
-      // A running install is never dismissed by accident (its X asks to cancel).
-      else if (install) { if (!install.locked) closeInstall(); }
-      // 1.1.1: the export of a found conversation goes back to the search.
-      else if (modal?.kind === 'convExport' && modal.back) setUi({ modal: { kind: 'conversations', restore: true } });
-      else closeModal();
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [modal, dialog, install]);
+  // 1.1.1: the export of a found conversation goes back to the search.
+  const leaveModal = () => {
+    if (modal?.kind === 'convExport' && modal.back) setUi({ modal: { kind: 'conversations', restore: true } });
+    else closeModal();
+  };
+  // A running install is never dismissed by accident (its X asks to cancel).
+  const leaveInstall = () => { if (!install?.locked) closeInstall(); };
 
   return (
     <>
-      {modal && (
-        <div data-testid="modal-overlay" className="overlay" onMouseDown={(e) => e.target === e.currentTarget && closeModal()}>
+      {modal?.kind === 'history' && <HistoryModal projectId={modal.projectId} />}
+      {modal?.kind === 'snippet' && <SnippetEditor key={modal.snippetId ?? modal.projectId ?? 'new'} snippetId={modal.snippetId} projectId={modal.projectId} />}
+      {modal?.kind === 'project' && <ProjectEditor key={modal.projectId} projectId={modal.projectId} />}
+      {modal && modal.kind !== 'history' && modal.kind !== 'snippet' && modal.kind !== 'project' && (
+        <DialogScrim onEscape={leaveModal} onPressOutside={closeModal}>
           {modal.kind === 'grid' && <GridDialog projectId={modal.projectId} />}
-          {modal.kind === 'history' && <HistoryModal projectId={modal.projectId} />}
           {modal.kind === 'changelog' && <ChangelogModal />}
           {modal.kind === 'conversations' && <ConversationSearch restore={!!modal.restore} />}
           {modal.kind === 'convExport' && <ConvExportDialog source={modal.source} back={modal.back} />}
           {modal.kind === 'search' && <FindReplaceModal key={modal.projectId} projectId={modal.projectId} />}
-          {modal.kind === 'snippet' && <SnippetEditor key={modal.snippetId ?? modal.projectId ?? 'new'} snippetId={modal.snippetId} projectId={modal.projectId} />}
-          {modal.kind === 'project' && <ProjectEditor key={modal.projectId} projectId={modal.projectId} />}
           {modal.kind === 'file' && <FilePreview projectId={modal.projectId} relativePath={modal.relativePath} />}
           {modal.kind === 'broadcast' && <BroadcastDialog key={modal.tabId} projectId={modal.projectId} tabId={modal.tabId} />}
           {modal.kind === 'agentPrompt' && <AgentPromptDialog tabId={modal.tabId} />}
           {modal.kind === 'dbConnection' && <DbConnectionEditor key={modal.connectionId ?? 'new'} connectionId={modal.connectionId} kind={modal.dbKind} />}
           {modal.kind === 'auth' && <AuthModal key={`${modal.provider}:${JSON.stringify(modal.target)}`} provider={modal.provider} target={modal.target} />}
-        </div>
+        </DialogScrim>
       )}
-      {install && (
-        <div data-testid="modal-overlay" className="overlay" style={{ zIndex: 54 }} onMouseDown={(e) => e.target === e.currentTarget && !install.locked && closeInstall()}>
-          <InstallModal key={install.cli} cli={install.cli} />
-        </div>
-      )}
-      {dialog && (
-        <div data-testid="modal-overlay" className="overlay" style={{ zIndex: 55 }} onMouseDown={(e) => e.target === e.currentTarget && closeDialog()}>
-          <DialogView key={dialog.id} dialog={dialog} />
-        </div>
-      )}
+      {/* The install dialog opens over the sign-in dialog. */}
+      {install && <DialogScrim onEscape={leaveInstall} onPressOutside={leaveInstall}><InstallModal key={install.cli} cli={install.cli} /></DialogScrim>}
+      {dialog && <DialogView key={dialog.id} dialog={dialog} />}
     </>
   );
 }
 
+type ConfirmState = Extract<Dialog, { kind: 'confirm' }>;
+
 function DialogView({ dialog }: { dialog: Dialog }) {
-  const { tr } = useI18n();
-  const [value, setValue] = useState(dialog.kind === 'prompt' ? dialog.value : '');
-  const [checked, setChecked] = useState(false);
   if (dialog.kind === 'snippetVars') return <SnippetVarsDialog dialog={dialog} />;
-  if (dialog.kind === 'prompt') {
-    return (
-      <div data-testid="dialog-prompt" className="modal" style={{ width: 440 }}>
-        <div className="modal-head"><h3 data-testid="dialog-prompt-title">{dialog.title}</h3></div>
-        <div className="modal-body">
-          <input
-            data-testid="dialog-prompt-input"
-            className="input"
-            autoFocus
-            value={value}
-            placeholder={dialog.placeholder}
-            onFocus={(e) => e.target.select()}
-            onChange={(e) => setValue(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && dialog.onSubmit(value)}
-          />
-        </div>
-        <div data-testid="dialog-prompt-foot" className="modal-foot">
-          <button data-testid="dialog-prompt-cancel" className="btn" onClick={closeDialog}>{tr("Anuluj")}</button>
-          <button data-testid="dialog-prompt-ok" className="btn primary" onClick={() => dialog.onSubmit(value)}>OK</button>
-        </div>
-      </div>
-    );
-  }
+  if (dialog.kind === 'prompt') return <PromptDialog dialog={dialog} />;
+  const [action, second] = dialog.actions;
+  // One plain main answer is the ConfirmDialog, focused on that answer. A removal keeps its own dialog: it opens on Cancel, so an
+  // Enter typed as it appears never confirms it.
+  const plain = !second && action?.primary && !action.danger && !action.side && !action.hint && !action.title && !dialog.check && !dialog.groups && !dialog.url;
+  if (!plain) return <ChoiceDialog dialog={dialog} />;
+  return (
+    <ConfirmDialog
+      open
+      title={dialog.title}
+      message={dialog.body}
+      confirmLabel={action.label}
+      cancelLabel={dialog.cancelLabel}
+      onConfirm={() => dialog.onChoose(action.value, false)}
+      onCancel={closeDialog}
+    />
+  );
+}
+
+/** A question with one line of text for an answer: Enter submits it. */
+function PromptDialog({ dialog }: { dialog: Extract<Dialog, { kind: 'prompt' }> }) {
+  const { tr } = useI18n();
+  const [value, setValue] = useState(dialog.value);
+  return (
+    <UiDialog
+      open
+      onClose={closeDialog}
+      title={dialog.title}
+      size="sm"
+      testId="dialog-prompt"
+      footer={<>
+        <Button testId="dialog-prompt-cancel" onClick={closeDialog}>{tr("Anuluj")}</Button>
+        <Button testId="dialog-prompt-ok" variant="primary" onClick={() => dialog.onSubmit(value)}>OK</Button>
+      </>}
+    >
+      <Input
+        testId="dialog-prompt-input"
+        autoFocus
+        aria-label={dialog.title}
+        value={value}
+        placeholder={dialog.placeholder}
+        onFocus={(e) => e.target.select()}
+        onChange={setValue}
+        onKeyDown={(e) => { if (e.key === 'Enter') dialog.onSubmit(value); }}
+      />
+    </UiDialog>
+  );
+}
+
+/** A question with several answers, a check, an address or a grouped list, or whose only answer removes something. */
+function ChoiceDialog({ dialog }: { dialog: ConfirmState }) {
+  const { tr } = useI18n();
+  const [checked, setChecked] = useState(false);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const textId = useId();
   // Exactly one button is `confirm-ok`: the first primary action, else the last main (non-left) action.
   const mainActions = dialog.actions.filter((a) => a.side !== 'left');
   const okValue = (mainActions.find((a) => a.primary) ?? mainActions[mainActions.length - 1])?.value;
+  const address = dialog.url ? splitAddress(dialog.url) : null;
   return (
-    <div data-testid="dialog-confirm" className={`modal${dialog.groups ? ' uw-dialog' : ''}`} style={{ width: dialog.groups ? 520 : 460 }}>
-      <div className="modal-head"><h3 data-testid="dialog-confirm-title">{dialog.title}</h3></div>
-      <div data-testid="dialog-confirm-body" className="modal-body">
-        {dialog.url && (() => {
-          const part = splitAddress(dialog.url);
-          return <div className="dialog-url">{part.before}<b>{part.host}</b>{part.after}</div>;
-        })()}
-        {dialog.body && <div className="muted" style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>{dialog.body}</div>}
-        {dialog.groups && dialog.groups.length > 0 && (
-          <ul data-testid="uw-groups" className="uw-groups">
-            {dialog.groups.map((g) => (
-              <li key={g.key} className={`uw-group uw-${g.tone}`} data-group={g.key}>
-                <div className="uw-title">{g.title}</div>
-                {g.names.length > 0 && <div className="uw-names">{g.names.join(', ')}</div>}
-                <div className="uw-note">{g.note}</div>
-              </li>
-            ))}
-          </ul>
-        )}
-        {dialog.check && (
-          <label data-testid="dialog-confirm-check" className="dialog-check" style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12 }}>
-            <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} />
-            {dialog.check}
-          </label>
-        )}
-      </div>
-      <div data-testid="dialog-confirm-foot" className="modal-foot">
+    <UiDialog
+      open
+      onClose={closeDialog}
+      title={dialog.title}
+      testId="dialog-confirm"
+      describedBy={dialog.body ? textId : undefined}
+      initialFocus={cancel}
+      footer={<>
         {dialog.actions.filter((a) => a.side === 'left').map((a) => (
-          <button key={a.value} data-testid={`confirm-action-${a.value}`} title={a.title} data-value={a.value} className="btn ghost foot-left" onClick={() => dialog.onChoose(a.value, checked)}>{a.label}</button>
+          <Button key={a.value} testId={`confirm-action-${a.value}`} variant="ghost" className="modals-foot-left" title={a.title} data-value={a.value} onClick={() => dialog.onChoose(a.value, checked)}>{a.label}</Button>
         ))}
-        <button data-testid="confirm-cancel" className="btn" onClick={closeDialog}>{dialog.cancelLabel ?? tr("Anuluj")}</button>
+        <Button ref={cancel} testId="confirm-cancel" onClick={closeDialog}>{dialog.cancelLabel ?? tr("Anuluj")}</Button>
         {mainActions.map((a) => (
-          <button key={a.value} data-testid={a.value === okValue ? 'confirm-ok' : `confirm-action-${a.value}`} data-danger={a.danger || undefined} autoFocus={a.primary} title={a.title} data-value={a.value} className={`btn ${a.danger ? 'danger' : ''} ${a.primary ? 'primary' : ''}`} onClick={() => dialog.onChoose(a.value, checked)}>
-            {a.label}
-            {a.hint && <span className="btn-key">{a.hint}</span>}
-          </button>
+          <Button
+            key={a.value}
+            testId={a.value === okValue ? 'confirm-ok' : `confirm-action-${a.value}`}
+            variant={a.danger ? 'danger' : a.primary ? 'primary' : 'secondary'}
+            className="modals-confirm-action"
+            autoFocus={a.primary}
+            title={a.title}
+            data-value={a.value}
+            data-danger={a.danger || undefined}
+            onClick={() => dialog.onChoose(a.value, checked)}
+          >
+            {a.label}{a.hint && <> <Kbd combo={a.hint} /></>}
+          </Button>
         ))}
-      </div>
-    </div>
+      </>}
+    >
+      {address && <div className="modals-confirm-url">{address.before}<b>{address.host}</b>{address.after}</div>}
+      {dialog.body && <div id={textId} className="modals-confirm-text">{dialog.body}</div>}
+      {dialog.groups && dialog.groups.length > 0 && (
+        <ul data-testid="uw-groups" className="uw-groups">
+          {dialog.groups.map((g) => (
+            <li key={g.key} className={`uw-group uw-${g.tone}`} data-group={g.key}>
+              <div className="uw-title">{g.title}</div>
+              {g.names.length > 0 && <div className="uw-names">{g.names.join(', ')}</div>}
+              <div className="uw-note">{g.note}</div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {dialog.check && <Checkbox testId="dialog-confirm-check" className="modals-confirm-check" checked={checked} onChange={setChecked} label={dialog.check} />}
+    </UiDialog>
   );
 }
 
@@ -167,34 +215,35 @@ function SnippetVarsDialog({ dialog }: { dialog: Extract<Dialog, { kind: 'snippe
   const shown = fillSnippetVars(dialog.text, { ...Object.fromEntries(dialog.builtins.map((name) => [name, `{{${name}}}`])), ...values });
   const submit = () => dialog.onSubmit(values);
   return (
-    <div data-testid="dialog-snippet-vars" className="modal snippet-vars" style={{ width: 480 }}>
-      <div className="modal-head"><h3 data-testid="dialog-snippet-vars-title">{dialog.title}</h3></div>
-      <div className="modal-body">
+    <UiDialog
+      open
+      onClose={closeDialog}
+      title={dialog.title}
+      testId="dialog-snippet-vars"
+      className="modals-vars"
+      footer={<>
+        <Button onClick={closeDialog}>{tr("Anuluj")}</Button>
+        <Button variant="primary" onClick={submit}>{tr("Wstaw")}</Button>
+      </>}
+    >
+      <div className="modals-form">
         {dialog.fields.map((field, i) => (
-          <div className="field" key={field.name}>
-            <label htmlFor={`snippet-var-${i}`}><code>{field.name}</code></label>
-            <input id={`snippet-var-${i}`} className="input" autoFocus={i === 0} value={values[field.name] ?? ''} data-var={field.name}
+          <Field key={field.name} label={field.name}>
+            <Input autoFocus={i === 0} value={values[field.name] ?? ''} data-var={field.name}
               placeholder={field.fallback ? tr('Domyślnie: {value}', { value: field.fallback }) : undefined}
               onFocus={(e) => e.target.select()}
-              onChange={(e) => setValues({ ...values, [field.name]: e.target.value })}
+              onChange={(value) => setValues({ ...values, [field.name]: value })}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } }} />
-          </div>
+          </Field>
         ))}
         {dialog.builtins.length > 0 && (
-          <div className="muted snippet-vars-builtins">
+          <p className="modals-note">
             {fillTokens(tr("Uzupełniane dla każdej komórki: {names}"), { names: <code>{dialog.builtins.map((name) => `{{${name}}}`).join(' ')}</code> })}
-          </div>
+          </p>
         )}
-        <div className="field">
-          <label>{tr("Do wysłania")}</label>
-          <pre className="snippet-vars-preview">{shown}</pre>
-        </div>
+        <Group label={tr("Do wysłania")}><pre className="modals-vars-preview">{shown}</pre></Group>
       </div>
-      <div className="modal-foot">
-        <button className="btn" onClick={closeDialog}>{tr("Anuluj")}</button>
-        <button className="btn primary" onClick={submit}>{tr("Wstaw")}</button>
-      </div>
-    </div>
+    </UiDialog>
   );
 }
 
@@ -225,65 +274,70 @@ function HistoryModal({ projectId }: { projectId: string }) {
   const archive = fuzzyFilter(project.archive, q, (t) => t.name, 300);
 
   return (
-    <div data-testid="dialog-history" className="modal wide">
-      <div className="modal-head">
-        <h3 data-testid="dialog-history-title">{tr('Historia')} · {project.name}</h3>
-        {/* 1.0.7: a segmented switch (two views of one list), not two buttons of which one looks like the main action. */}
-        <div className="tabs-switch" role="tablist" aria-label={tr('Historia')}>
-          <button type="button" role="tab" aria-selected={view === 'sessions'} className={view === 'sessions' ? 'on' : ''} onClick={() => setView('sessions')}>{tr("Czaty Claude / Codex")} {sessions ? `(${sessions.length})` : ''}</button>
-          <button type="button" role="tab" aria-selected={view === 'archive'} className={view === 'archive' ? 'on' : ''} onClick={() => setView('archive')}>{tr('Zamknięte gridy ({count})', { count: project.archive.length })}</button>
-        </div>
-        <button className="btn ghost icon" aria-label={tr('Zamknij')} onClick={closeModal}><IX /></button>
-      </div>
-      <div className="modal-body">
-        <input className="input" autoFocus placeholder={tr("Szukaj…")} value={q} onChange={(e) => setQ(e.target.value)} />
-        {view === 'archive' && (
-          <div className="hist-list">
-            {archive.map((t) => (
-              <div key={t.id} className="hist-item">
-                <span className="htitle">{t.name} <span className="muted">· {describeLayout(t.layout)}</span></span>
-                <span className="row" style={{ gap: 4 }}>
-                  {t.cells.slice(0, 6).map((c) => {
-                    const cli = getProfile(s, c.profileId).cli;
-                    return <span key={c.id} className={`cli ${cli}`}>{cli}</span>;
-                  })}
-                  {t.cells.length > 6 && <span className="muted">+{t.cells.length - 6}</span>}
-                </span>
-                <span className="hmeta">{formatAgo(language, t.closedAt)}</span>
-                <button className="btn small primary" onClick={() => { closeModal(); restoreArchived(projectId, t.id); }}>{tr("Przywróć")}</button>
-                <button className="btn small ghost icon" title={tr("Usuń z historii")} onClick={() => update((st) => deleteArchived(st, projectId, t.id))}><IX /></button>
-              </div>
-            ))}
-            {!project.archive.length && <div className="muted">{tr("Zamknięte zakładki pojawią się tutaj razem z rozmowami, które w nich były.")}</div>}
-          </div>
-        )}
-        {view === 'sessions' && (
-          <div className="hist-list">
-            {!sessions && <div className="muted">{tr("Wczytywanie…")}</div>}
-            {list.map((x) => (
-              <div key={x.cli + x.id} className="hist-item">
-                <span className={`cli ${x.cli}`}>{x.cli}</span>
-                <span className="htitle" title={x.title}>{x.title}</span>
-                {x.worktree && <span className={`tag hist-worktree ${x.worktree.exists ? '' : 'gone'}`} title={x.worktree.path}>
+    <UiDialog open onClose={closeModal} title={`${tr('Historia')} · ${project.name}`} size="xl" testId="dialog-history" className="modals-history">
+      <Tabs
+        ariaLabel={tr('Historia')}
+        value={view}
+        onChange={(id) => setView(id as typeof view)}
+        tabs={[
+          { id: 'sessions', label: `${tr("Czaty Claude / Codex")}${sessions ? ` (${sessions.length})` : ''}` },
+          { id: 'archive', label: tr('Zamknięte gridy ({count})', { count: project.archive.length }) },
+        ]}
+      />
+      <Input autoFocus aria-label={tr("Szukaj…")} placeholder={tr("Szukaj…")} value={q} onChange={setQ} />
+      {view === 'archive' && archive.length > 0 && (
+        <PanelList ariaLabel={tr('Historia')} className="modals-history-list">
+          {archive.map((t) => (
+            <Item
+              key={t.id}
+              title={t.name}
+              description={describeLayout(t.layout)}
+              meta={<>
+                {t.cells.slice(0, 6).map((c) => <CliBadge key={c.id} cli={getProfile(s, c.profileId).cli} />)}
+                {t.cells.length > 6 && <span>+{t.cells.length - 6}</span>}
+                <span>{formatAgo(language, t.closedAt)}</span>
+              </>}
+              actions={<>
+                <Button size="sm" variant="primary" onClick={() => { closeModal(); restoreArchived(projectId, t.id); }}>{tr("Przywróć")}</Button>
+                <IconButton size="sm" icon="close" label={tr("Usuń z historii")} onClick={() => update((st) => deleteArchived(st, projectId, t.id))} />
+              </>}
+            />
+          ))}
+        </PanelList>
+      )}
+      {view === 'archive' && !project.archive.length && <EmptyState icon="history" title={tr("Zamknięte zakładki pojawią się tutaj razem z rozmowami, które w nich były.")} />}
+      {view === 'sessions' && !sessions && <p className="modals-note">{tr("Wczytywanie…")}</p>}
+      {view === 'sessions' && list.length > 0 && (
+        <PanelList ariaLabel={tr("Czaty Claude / Codex")} className="modals-history-list">
+          {list.map((x) => (
+            <Item
+              key={x.cli + x.id}
+              media={<CliBadge cli={x.cli} />}
+              title={<span title={x.title}>{x.title}</span>}
+              meta={<>
+                {x.worktree && <Badge tone={x.worktree.exists ? 'accent' : 'neutral'} title={x.worktree.path}>
                   {x.worktree.exists ? tr('worktree {name}', { name: x.worktree.label }) : tr('worktree {name} (usunięty)', { name: x.worktree.label })}
-                </span>}
-                {openIds.has(x.id) && <span className="tag">{tr("otwarta")}</span>}
-                <span className="hmeta">{formatAgo(language, x.updatedAt)}</span>
-                {isActive && (
-                  <>
-                    {focused && <button className="btn small" onClick={() => { closeModal(); resumeSession(x, 'cell'); }}>{tr("W aktywnej")}</button>}
-                    <button className="btn small" onClick={() => { closeModal(); resumeSession(x, 'newCell'); }}>{tr("Nowa komórka")}</button>
-                  </>
-                )}
-                <button className="btn small primary" onClick={() => { closeModal(); resumeSession(x, 'newTab'); }} disabled={!isActive}>{tr("Nowa zakładka")}</button>
-              </div>
-            ))}
-            {sessions && !sessions.length && <div className="muted">{tr("Brak zapisanych rozmów Claude/Codex dla tego folderu.")}</div>}
-          </div>
-        )}
-      </div>
-    </div>
+                </Badge>}
+                {openIds.has(x.id) && <Badge tone="accent">{tr("otwarta")}</Badge>}
+                <span>{formatAgo(language, x.updatedAt)}</span>
+              </>}
+              actions={<>
+                {isActive && focused && <Button size="sm" onClick={() => { closeModal(); resumeSession(x, 'cell'); }}>{tr("W aktywnej")}</Button>}
+                {isActive && <Button size="sm" onClick={() => { closeModal(); resumeSession(x, 'newCell'); }}>{tr("Nowa komórka")}</Button>}
+                <Button size="sm" variant="primary" disabled={!isActive} onClick={() => { closeModal(); resumeSession(x, 'newTab'); }}>{tr("Nowa zakładka")}</Button>
+              </>}
+            />
+          ))}
+        </PanelList>
+      )}
+      {view === 'sessions' && sessions && !sessions.length && <EmptyState icon="history" title={tr("Brak zapisanych rozmów Claude/Codex dla tego folderu.")} />}
+    </UiDialog>
   );
+}
+
+/** The agent of a conversation or a closed cell, in its colour; a plain shell stays neutral. */
+function CliBadge({ cli }: { cli: string }) {
+  return cli === 'shell' ? <Badge>{cli}</Badge> : <Badge provider={cli}>{cli}</Badge>;
 }
 
 const SNIPPET_EMOJIS = ['🔍', '🧪', '🐛', '✨', '📝', '🚀', '♻️', '🔒', '📦', '🎨', '⚡', '🧹', '💬', '📊', '🛠️', '✅', '🔥', '🧠', '📋'];
@@ -306,67 +360,59 @@ function SnippetEditor({ snippetId, projectId }: { snippetId: string | null; pro
     closeModal();
   };
   return (
-    <div data-testid="dialog-snippet" className="modal">
-      <div className="modal-head">
-        <h3 data-testid="dialog-snippet-title">{existing ? tr("Edytuj snippet") : tr("Nowy snippet")}</h3>
-        <button className="btn ghost icon" onClick={closeModal}><IX /></button>
-      </div>
-      <div className="modal-body">
-        <div className="field">
-          <label>{tr("Nazwa")}</label>
-          <input className="input" autoFocus value={draft.name} placeholder={tr("np. Review zmian")} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-        </div>
-        <div className="field">
-          <div className="snippet-text-head">
-            <label id="snippet-text-label">{tr("Treść promptu")}</label>
-            <span style={{ flex: 1 }} />
-            <Select className="select snippet-language" value={language} aria-label={tr("Język snippetu")} title={tr("Język snippetu")}
-              onChange={(e) => setDraft({ ...draft, language: e.target.value })}>
-              {CODE_LANGUAGES.map((l) => <option key={l.id} value={l.id}>{l.id === 'text' ? tr("Zwykły tekst") : codeLanguageLabel(l.id)}</option>)}
-            </Select>
-          </div>
-          <LazyTextCodeEditor className="snippet-code" value={draft.text} language={language} markVariables ariaLabel={tr("Treść promptu")}
+    <UiDialog
+      open
+      onClose={closeModal}
+      title={existing ? tr("Edytuj snippet") : tr("Nowy snippet")}
+      testId="dialog-snippet"
+      footer={<>
+        {existing && <Button variant="danger" className="modals-foot-left" onClick={() => { update((st) => removeSnippet(st, existing.id)); closeModal(); }}>{tr("Usuń")}</Button>}
+        <Button onClick={closeModal}>{tr("Anuluj")}</Button>
+        <Button variant="primary" onClick={save}>{tr("Zapisz")} {shortcutText('modal.save') && <Kbd combo={shortcutText('modal.save')} />}</Button>
+      </>}
+    >
+      <div className="modals-form">
+        <Field label={tr("Nazwa")}>
+          <Input autoFocus value={draft.name} placeholder={tr("np. Review zmian")} onChange={(name) => setDraft({ ...draft, name })} />
+        </Field>
+        <Group label={tr("Treść promptu")} end={(
+          <Select className="modals-snippet-language" value={language} aria-label={tr("Język snippetu")} title={tr("Język snippetu")}
+            onChange={(e) => setDraft({ ...draft, language: e.target.value })}>
+            {CODE_LANGUAGES.map((l) => <option key={l.id} value={l.id}>{l.id === 'text' ? tr("Zwykły tekst") : codeLanguageLabel(l.id)}</option>)}
+          </Select>
+        )}>
+          <LazyTextCodeEditor className="modals-snippet-code" value={draft.text} language={language} markVariables ariaLabel={tr("Treść promptu")}
             onChange={(text) => setDraft((d) => ({ ...d, text }))} onKeyDown={(e) => { if (matchesShortcut('modal.save', e)) { e.preventDefault(); e.stopPropagation(); save(); } }} />
-          <div className="snippet-vars-hint muted">
+          <p className="modals-note">
             {fillTokens(tr("Zmienne: {example} pyta o wartość przy wysyłaniu, {builtins} wstawia aplikacja."), {
               example: <code>{`{{${tr("nazwa")}:${tr("domyślna")}}}`}</code>,
               builtins: <code>{SNIPPET_BUILTINS.map((name) => `{{${name}}}`).join(' ')}</code>,
             })}
-          </div>
-        </div>
-        <div className="field">
-          <label>{tr("Kolor")}</label>
-          <div className="color-row">
-            <button className={!draft.color ? 'on' : ''} style={{ background: '#2a2a2a' }} title={tr("Bez koloru")} onClick={() => setDraft({ ...draft, color: undefined })} />
+          </p>
+        </Group>
+        <Group label={tr("Kolor")}>
+          <div className="modals-colors">
+            <button type="button" title={tr("Bez koloru")} aria-label={tr("Bez koloru")} aria-pressed={!draft.color} onClick={() => setDraft({ ...draft, color: undefined })} />
             {PROJECT_COLORS.map((c) => (
-              <button key={c} className={draft.color === c ? 'on' : ''} style={{ background: c }} onClick={() => setDraft({ ...draft, color: c })} />
+              <button key={c} type="button" style={{ background: c }} aria-label={tr('Kolor {color}', { color: c })} aria-pressed={draft.color === c} onClick={() => setDraft({ ...draft, color: c })} />
             ))}
           </div>
-        </div>
-        <div className="field">
-          <label>{tr("Ikona")}</label>
-          <div className="emoji-grid">
-            <button className={!draft.icon ? 'on' : ''} title={tr("Bez ikony")} onClick={() => setDraft({ ...draft, icon: undefined })}><IX /></button>
+        </Group>
+        <Group label={tr("Ikona")}>
+          <div className="modals-icons">
+            <button type="button" title={tr("Bez ikony")} aria-label={tr("Bez ikony")} aria-pressed={!draft.icon} onClick={() => setDraft({ ...draft, icon: undefined })}><Icon name="close" size={14} /></button>
             {SNIPPET_EMOJIS.map((e) => (
-              <button key={e} className={draft.icon === e ? 'on' : ''} onClick={() => setDraft({ ...draft, icon: e })}>{e}</button>
+              <button key={e} type="button" aria-label={tr('Ikona {icon}', { icon: e })} aria-pressed={draft.icon === e} onClick={() => setDraft({ ...draft, icon: e })}>{e}</button>
             ))}
           </div>
-        </div>
-        <label className="check"><input type="checkbox" checked={draft.autoSend} onChange={(e) => setDraft({ ...draft, autoSend: e.target.checked })} />  {tr("Od razu wyślij (Enter po wklejeniu)")}</label>
+        </Group>
+        <Checkbox checked={draft.autoSend} onChange={(autoSend) => setDraft({ ...draft, autoSend })} label={tr("Od razu wyślij (Enter po wklejeniu)")} />
         {project && (
-          <label className="check">
-            <input type="checkbox" checked={!!draft.projectId} onChange={(e) => setDraft({ ...draft, projectId: e.target.checked ? project.id : undefined })} />
-            {tr('Tylko w projekcie „{name}”', { name: project.name })}
-          </label>
+          <Checkbox checked={!!draft.projectId} onChange={(only) => setDraft({ ...draft, projectId: only ? project.id : undefined })}
+            label={tr('Tylko w projekcie „{name}”', { name: project.name })} />
         )}
       </div>
-      <div className="modal-foot">
-        {existing && <button className="btn danger" onClick={() => { update((st) => removeSnippet(st, existing.id)); closeModal(); }}>{tr("Usuń")}</button>}
-        <span style={{ flex: 1 }} />
-        <button className="btn" onClick={closeModal}>{tr("Anuluj")}</button>
-        <button className="btn primary" onClick={save}>{tr("Zapisz")} {shortcutText('modal.save') && <Kbd combo={shortcutText('modal.save')} />}</button>
-      </div>
-    </div>
+    </UiDialog>
   );
 }
 
@@ -405,6 +451,7 @@ function readIcon(file: File): Promise<string> {
 function ProjectEditor({ projectId }: { projectId: string }) {
   const { tr } = useI18n();
   const project = useStore((st) => st.s.projects.find((p) => p.id === projectId));
+  const listWidth = useStore((st) => normalizePanelWidth(st.s.sidebarWidth, 'sidebar'));
   const [name, setName] = useState(project?.name ?? '');
   const [color, setColor] = useState(project?.color ?? PROJECT_COLORS[0]);
   const [icon, setIcon] = useState<ProjectIcon | undefined>(project?.icon);
@@ -425,13 +472,27 @@ function ProjectEditor({ projectId }: { projectId: string }) {
   };
   const preview = { name, color, icon };
   return (
-    <div data-testid="dialog-project" className="modal" onKeyDown={(e) => { if (matchesShortcut('modal.save', e)) { e.preventDefault(); save(); } }}>
-      <div className="modal-head">
-        <h3 data-testid="dialog-project-title">{tr("Edytuj projekt")}</h3>
-        <button className="btn ghost icon" aria-label={tr("Zamknij edytor projektu")} onClick={closeModal}><IX /></button>
-      </div>
-      <div className="modal-body">
-        <input ref={fileInput} className="hidden-file-input" type="file" accept="image/*" disabled={uploading} aria-label={tr("Wgraj własną ikonę")} onChange={async (e) => {
+    <UiDialog
+      open
+      onClose={closeModal}
+      title={tr("Edytuj projekt")}
+      testId="dialog-project"
+      onKeyDown={(e) => { if (matchesShortcut('modal.save', e)) { e.preventDefault(); save(); } }}
+      footer={<>
+        <Button variant="ghost" className="modals-foot-left" onClick={async () => {
+          try {
+            const selected = await window.mc.pickFolder();
+            if (selected) setPath(selected);
+          } catch {
+            setError(tr("Nie udało się otworzyć wyboru folderu."));
+          }
+        }}>{tr("Zmień folder…")}</Button>
+        <Button onClick={closeModal}>{tr("Anuluj")}</Button>
+        <Button variant="primary" disabled={!name.trim() || uploading} onClick={save}>{tr("Zapisz")}</Button>
+      </>}
+    >
+      <div className="modals-form">
+        <input ref={fileInput} hidden type="file" accept="image/*" disabled={uploading} aria-label={tr("Wgraj własną ikonę")} onChange={async (e) => {
           const file = e.currentTarget.files?.[0];
           e.currentTarget.value = '';
           if (!file) return;
@@ -445,61 +506,47 @@ function ProjectEditor({ projectId }: { projectId: string }) {
             setUploading(false);
           }
         }} />
-        <div className="project-editor-heading">
-          <button className="project-avatar-picker" title={tr("Kliknij, aby wybrać własną ikonę")} aria-label={tr("Wybierz własną ikonę projektu")} disabled={uploading} onClick={() => fileInput.current?.click()}>
-            <ProjectIconView project={preview} size="xl" />
-            <span className="avatar-edit"><IEdit /></span>
-          </button>
-          <div className="field project-name-field">
-            <label htmlFor="project-name">{tr("Nazwa")}</label>
-            <input id="project-name" className="input" autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } }} />
-            <span className="project-editor-path muted" title={path}>{path}</span>
-            <div className="row project-icon-actions">
-              <button className="btn small" disabled={uploading} onClick={() => fileInput.current?.click()}>{uploading ? tr("Wczytywanie…") : tr("Wgraj własną ikonę") + '…'}</button>
-              {icon && <button className="btn ghost small" onClick={() => setIcon(undefined)}>{tr("Użyj inicjału")}</button>}
+        <div className="modals-project-head">
+          <span className="modals-avatar">
+            <button type="button" title={tr("Kliknij, aby wybrać własną ikonę")} aria-label={tr("Wybierz własną ikonę projektu")} disabled={uploading} onClick={() => fileInput.current?.click()}>
+              <ProjectIconView project={preview} size="xl" />
+              <span className="modals-avatar-edit"><Icon name="edit" size={12} /></span>
+            </button>
+          </span>
+          <div className="modals-project-main">
+            <Field label={tr("Nazwa")} htmlFor="project-name">
+              <Input autoFocus value={name} onChange={setName} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } }} />
+            </Field>
+            <span className="modals-project-path" title={path}>{path}</span>
+            <div className="modals-project-actions">
+              <Button size="sm" disabled={uploading} onClick={() => fileInput.current?.click()}>{uploading ? tr("Wczytywanie…") : tr("Wgraj własną ikonę") + '…'}</Button>
+              {icon && <Button size="sm" variant="ghost" onClick={() => setIcon(undefined)}>{tr("Użyj inicjału")}</Button>}
             </div>
           </div>
         </div>
-        {error && <div className="icon-error" role="alert">{error}</div>}
-        <div className="field">
-          <label>{tr("Podgląd na liście projektów")}</label>
-          <div className="project active project-sample">
-            <span className="list-drag-grip" aria-hidden="true"><IGrip /></span>
-            <ProjectIconView project={preview} />
-            <span className="name">{name.trim() || tr("Nazwa projektu")}</span>
+        {error && <Callout tone="danger">{error}</Callout>}
+        <Group label={tr("Podgląd na liście projektów")}>
+          {/* As wide as the list of the sidebar (the dialog renders outside the parts that carry its width). */}
+          <div className="modals-project-sample" style={{ width: listWidth }}>
+            <Item selected media={<><Icon name="grip" size={12} /><ProjectIconView project={preview} /></>} title={name.trim() || tr("Nazwa projektu")} />
           </div>
-        </div>
-        <div className="field">
-          <label>{tr("Kolor")}</label>
-          <div className="color-row">
+        </Group>
+        <Group label={tr("Kolor")}>
+          <div className="modals-colors">
             {PROJECT_COLORS.map((c) => (
-              <button key={c} className={c === color ? 'on' : ''} style={{ background: c }} title={c} aria-label={tr('Kolor {color}', { color: c })} aria-pressed={c === color} onClick={() => setColor(c)} />
+              <button key={c} type="button" style={{ background: c }} title={c} aria-label={tr('Kolor {color}', { color: c })} aria-pressed={c === color} onClick={() => setColor(c)} />
             ))}
           </div>
-        </div>
-        <div className="field">
-          <label>{tr("Ikona")}</label>
-          <div className="emoji-grid">
-            <button className={!icon ? 'on' : ''} title={tr("Inicjał projektu")} aria-label={tr("Inicjał projektu")} onClick={() => setIcon(undefined)}>{name.trim().charAt(0).toUpperCase() || '?'}</button>
+        </Group>
+        <Group label={tr("Ikona")}>
+          <div className="modals-icons">
+            <button type="button" title={tr("Inicjał projektu")} aria-label={tr("Inicjał projektu")} aria-pressed={!icon} onClick={() => setIcon(undefined)}>{name.trim().charAt(0).toUpperCase() || '?'}</button>
             {EMOJIS.map((e) => (
-              <button key={e} className={icon?.kind === 'emoji' && icon.value === e ? 'on' : ''} title={tr('Ikona {icon}', { icon: e })} aria-label={tr('Ikona {icon}', { icon: e })} onClick={() => setIcon({ kind: 'emoji', value: e })}>{e}</button>
+              <button key={e} type="button" title={tr('Ikona {icon}', { icon: e })} aria-label={tr('Ikona {icon}', { icon: e })} aria-pressed={icon?.kind === 'emoji' && icon.value === e} onClick={() => setIcon({ kind: 'emoji', value: e })}>{e}</button>
             ))}
           </div>
-        </div>
+        </Group>
       </div>
-      <div className="modal-foot">
-        <button className="btn ghost" onClick={async () => {
-          try {
-            const selected = await window.mc.pickFolder();
-            if (selected) setPath(selected);
-          } catch {
-            setError(tr("Nie udało się otworzyć wyboru folderu."));
-          }
-        }}>{tr("Zmień folder…")}</button>
-        <span style={{ flex: 1 }} />
-        <button className="btn" onClick={closeModal}>{tr("Anuluj")}</button>
-        <button className="btn white" disabled={!name.trim() || uploading} onClick={save}>{tr("Zapisz")}</button>
-      </div>
-    </div>
+    </UiDialog>
   );
 }

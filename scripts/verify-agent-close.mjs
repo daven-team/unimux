@@ -14,7 +14,7 @@ import { removeScratch } from './app-env.mjs';
 import { tid, tidStart } from './testids.mjs';
 
 const js = JSON.stringify;
-const DIALOG = `${tid('modal-overlay')} > ${tidStart('dialog-')}`;
+const DIALOG = tid('dialog-confirm');
 const SECTION = tidStart('settings-section-');
 
 const ids = { a: randomUUID(), b: randomUUID(), c: randomUUID(), d: randomUUID() };
@@ -106,7 +106,7 @@ try {
   await sleep(500);
   await app.evaluate(`(${tabEl('Main')}).querySelector(${js(tid('tab-close'))}).click(), true`);
   await app.until(`!!document.querySelector(${js(DIALOG)})`, 'close dialog 2');
-  await app.click(`${tid('dialog-confirm-check')} input`);
+  await app.click(tid('dialog-confirm-check'));
   await clickDialog('Close anyway');
   await app.until(`!(${tabEl('Main')})`, 'tab closed');
   await selectTab('Other');

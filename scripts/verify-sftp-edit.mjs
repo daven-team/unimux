@@ -166,10 +166,10 @@ try {
   // 7. A big file offers a download instead of a tab; Pobierz puts it into the local pane's folder.
   await openSftpView();
   await dblRow('remote', 'big.log');
-  await app.until(`(document.querySelector('[data-testid="modal-overlay"] > [data-testid^="dialog-"] h3')?.textContent ?? '').includes('big.log')`, 'download offer for the big file');
+  await app.until(`(document.querySelector('[data-testid="dialog-confirm-title"]')?.textContent ?? '').includes('big.log')`, 'download offer for the big file');
   if (await ev(`${docs}.some((d) => d.relativePath === '/home/alice/big.log')`)) throw new Error('the big file got a tab');
   await shot(app, 'download');
-  await app.click('[data-testid="modal-overlay"] [data-testid^="dialog-"][data-testid$="-foot"] button', 'Pobierz');
+  await app.click('[data-testid="dialog-confirm-foot"] button', 'Pobierz');
   const t0 = Date.now();
   while (!(existsSync(join(local, 'big.log')) && statSync(join(local, 'big.log')).size === 9 * 1024 * 1024) && Date.now() - t0 < 30000) await sleep(200);
   if (!existsSync(join(local, 'big.log'))) throw new Error('the download did not arrive');
@@ -177,9 +177,9 @@ try {
   // A binary file closes its new tab and offers the download too.
   await openSftpView();
   await dblRow('remote', 'data.bin');
-  await app.until(`(document.querySelector('[data-testid="modal-overlay"] > [data-testid^="dialog-"] h3')?.textContent ?? '').includes('data.bin')`, 'download offer for the binary');
+  await app.until(`(document.querySelector('[data-testid="dialog-confirm-title"]')?.textContent ?? '').includes('data.bin')`, 'download offer for the binary');
   if (await ev(`${docs}.some((d) => d.relativePath === '/home/alice/data.bin')`)) throw new Error('the binary kept a tab');
-  await app.click('[data-testid="modal-overlay"] [data-testid^="dialog-"][data-testid$="-foot"] button', 'Anuluj');
+  await app.click('[data-testid="dialog-confirm-foot"] button', 'Anuluj');
   log('binary file: download offer, no tab');
 
   // 8. After a disconnect, Ctrl+S logs in again (the password question inside the tab) and saves.
@@ -286,7 +286,7 @@ try {
   process.stdout.write('verify-sftp-edit: all OK\n');
 } catch (error) {
   if (app) await shot(app, 'failure').catch(() => undefined);
-  if (app) process.stdout.write(`  state: ${await app.evaluate(`JSON.stringify({ editor: document.querySelector('[data-testid="file-editor"] .cm-content')?.textContent?.slice(0, 80), sftpShown: !!document.querySelector('[data-testid="sftp-view"]')?.offsetParent, modal: document.querySelector('[data-testid="modal-overlay"] > [data-testid^="dialog-"] h3')?.textContent, error: document.querySelector('[data-testid="file-editor"] [role=alert]')?.textContent })`).catch((e) => String(e))}\n`);
+  if (app) process.stdout.write(`  state: ${await app.evaluate(`JSON.stringify({ editor: document.querySelector('[data-testid="file-editor"] .cm-content')?.textContent?.slice(0, 80), sftpShown: !!document.querySelector('[data-testid="sftp-view"]')?.offsetParent, modal: document.querySelector('[data-testid="dialog-confirm-title"]')?.textContent, error: document.querySelector('[data-testid="file-editor"] [role=alert]')?.textContent })`).catch((e) => String(e))}\n`);
   process.stdout.write(`verify-sftp-edit: FAILED ${error.stack ?? error}\n`);
   process.exitCode = 1;
 } finally {

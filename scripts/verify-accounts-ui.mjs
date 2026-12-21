@@ -12,8 +12,8 @@ const js = JSON.stringify;
 const CARD = tidStart('usage-card-');
 const NOTICE = `${tid('usage-notices')} ${tid('usage-warning')}`;
 const MENU_ITEM = tid('context-menu-item');
-const DIALOG = `${tid('modal-overlay')} > ${tidStart('dialog-')}`;
-const FOOT_BUTTON = `${tid('modal-overlay')} ${tidStart('dialog-')}[data-testid$="-foot"] button`;
+const DIALOG = tid('dialog-confirm');
+const FOOT_BUTTON = `${tid('dialog-confirm-foot')} button`;
 
 const root = scratchRoot('accounts');
 const home = join(root, 'home');

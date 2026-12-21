@@ -14,7 +14,7 @@
 import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tid } from './testids.mjs';
+import { tid, tidStart } from './testids.mjs';
 import { sleep, waitFor } from './tauri-app.mjs';
 
 const js = JSON.stringify;
@@ -23,8 +23,8 @@ const js = JSON.stringify;
 export const SEED_CELLS = Object.freeze(['look-a', 'look-b', 'look-c', 'look-d']);
 
 /**
- * The state.json of a check run: one project on the scratch git repo `ctx.project` with one 2x2 grid of shell cells, English,
- * the sidebar open. A plain object (the caller writes it), so a surface can start from it and add what it needs.
+ * The state.json of a check run: one project on the scratch git repo `ctx.project` with one 2x2 grid of shell cells and one closed
+ * grid (the `dialog-history` surface), English, the sidebar open. A plain object (the caller writes it), so a surface can start from it and add what it needs.
  */
 export function seedState(ctx) {
   const areas = SEED_CELLS.map((_, i) => ({ col: i % 2, row: Math.floor(i / 2), colSpan: 1, rowSpan: 1 }));
@@ -32,8 +32,12 @@ export function seedState(ctx) {
     version: 1,
     activeProjectId: 'look',
     projects: [{
-      id: 'look', name: 'Look check', path: ctx.project, color: '#3b82f6', archive: [], activeTabId: 'look-grid',
+      id: 'look', name: 'Look check', path: ctx.project, color: '#3b82f6', activeTabId: 'look-grid',
       tabs: [{ id: 'look-grid', name: 'Grid', layout: { cols: 2, rows: 2, areas }, cells: SEED_CELLS.map((id) => ({ id, name: id, profileId: 'shell' })) }],
+      archive: [{
+        id: 'look-closed', name: 'Closed grid', closedAt: Date.now() - 3600000,
+        layout: { cols: 2, rows: 1, areas: areas.slice(0, 2) }, cells: [{ id: 'look-x', profileId: 'shell' }, { id: 'look-y', profileId: 'look-claude' }],
+      }],
     }],
     profiles: [
       { id: 'shell', name: 'Terminal', cli: 'shell', args: '', color: '#888888' },
@@ -117,18 +121,18 @@ export async function navigate(page, query) {
 }
 
 /**
- * Opens the main app window (not the gallery), closes the palette and the tab switcher an earlier surface left open, and waits
- * for the seeded grid's cells.
+ * Opens the main app window (not the gallery), closes the palette, the tab switcher and the dialogs an earlier surface left open, and
+ * waits for the seeded grid's cells.
  */
 export async function openApp(page) {
   await navigate(page, '');
   await waitFor(page, `document.querySelectorAll('[data-cell-id]').length >= ${SEED_CELLS.length}`, 60000, 'the seeded grid');
   await page.evaluate(`(() => {
     if (document.querySelector(${js(tid('dialog-tab-switcher'))})) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
-    window.__mc.useStore.getState().setUi({ palette: false });
+    window.__mc.useStore.getState().setUi({ palette: false, modal: null, dialog: null, install: null });
     return true;
   })()`);
-  await waitFor(page, `!document.querySelector(${js(`${tid('dialog-palette')}, ${tid('dialog-tab-switcher')}`)})`, 10000, 'no overlay');
+  await waitFor(page, `!document.querySelector(${js(tidStart('dialog-'))})`, 10000, 'no overlay');
   await settle(page);
 }
 
@@ -164,6 +168,38 @@ const TOP_DIALOG_CHECK = `const checkTopDialog = (name, selector, out) => {
     if (fill !== token('--accent-soft')) out.push('the selected row of ' + name + ' is ' + fill + ', not --accent-soft');
   }
 };`;
+
+/**
+ * Opens an app dialog of Modals.tsx: `ui` is the page-side source of the `setUi` patch (the store is the only way in that needs no
+ * menu), `testId` the dialog to wait for.
+ */
+async function openDialog(page, ui, testId) {
+  await openApp(page);
+  await page.evaluate(`(window.__mc.useStore.getState().setUi(${ui}), true)`);
+  await waitFor(page, `!!document.querySelector(${js(tid(testId))})`, 10000, testId);
+  await settle(page);
+  await sleep(200); // The field and button colours have a short transition.
+}
+
+/**
+ * Page-side checks shared by the app dialogs: `testId` is a named modal dialog inside the window, on --surface-popover, and `focusId`
+ * (a data-testid or an id) has the focus.
+ */
+const checkDialog = (page, testId, focusId) => page.evaluate(`(() => {
+  ${TOKEN_PROBE}
+  const out = [];
+  const dialog = document.querySelector(${js(tid(testId))});
+  if (!dialog) return [${js(`${testId} is missing`)}];
+  if (dialog.getAttribute('role') !== 'dialog' || dialog.getAttribute('aria-modal') !== 'true') out.push('not a modal dialog');
+  if (!dialog.querySelector('h2')?.textContent) out.push('no title');
+  const box = dialog.getBoundingClientRect();
+  if (box.top < 0 || box.left < 0 || box.bottom > innerHeight || box.right > innerWidth) out.push('the dialog leaves the window');
+  const fill = getComputedStyle(dialog).backgroundColor;
+  if (fill !== token('--surface-popover')) out.push('the dialog is ' + fill + ', not --surface-popover');
+  const focus = document.activeElement;
+  if (${js(focusId)} && focus?.dataset.testid !== ${js(focusId)} && focus?.id !== ${js(focusId)}) out.push('the focus is on ' + (focus?.dataset.testid || focus?.id || focus?.tagName));
+  return out;
+})()`);
 
 /** @type {Array<{ id: string; root: string; open(page: any, ctx: any): Promise<void>; check?(page: any): Promise<string[]>; allow?: string[] }>} */
 export const SURFACES = [
@@ -374,5 +410,48 @@ export const SURFACES = [
         return out;
       })()`);
     },
+  },
+  {
+    // Plan 02 CL-2.6: a question with a text answer (a tab name, a file name).
+    id: 'dialog-prompt',
+    root: tid('dialog-prompt'),
+    async open(page) {
+      await openDialog(page, `{ dialog: { id: 9001, kind: 'prompt', title: 'Grid name', value: 'Grid', placeholder: 'Name', onSubmit() {} } }`, 'dialog-prompt');
+    },
+    check: (page) => checkDialog(page, 'dialog-prompt', 'dialog-prompt-input'),
+  },
+  {
+    // Plan 02 CL-2.6: a removal with every part of a confirm: the address, the text, the check and the left action. It opens on
+    // Cancel.
+    id: 'dialog-confirm',
+    root: tid('dialog-confirm'),
+    async open(page) {
+      await openDialog(page, `{ dialog: { id: 9002, kind: 'confirm', title: 'Remove the worktree?', body: 'Uncommitted files: 1', url: 'https://example.com/path', check: 'Do not ask again',
+        actions: [{ label: 'Copy', value: 'copy', side: 'left' }, { label: 'Keep', value: 'keep' }, { label: 'Remove', value: 'remove', danger: true }], onChoose() {} } }`, 'dialog-confirm');
+    },
+    check: (page) => checkDialog(page, 'dialog-confirm', 'confirm-cancel'),
+  },
+  {
+    // Plan 02 CL-2.6: the project editor. The project icons and the swatches show the user's own colours.
+    id: 'dialog-project',
+    root: tid('dialog-project'),
+    allow: ['.picon', '.modals-colors'],
+    async open(page) {
+      await openDialog(page, `{ modal: { kind: 'project', projectId: 'look' } }`, 'dialog-project');
+    },
+    check: (page) => checkDialog(page, 'dialog-project', 'project-name'),
+  },
+  {
+    // Plan 02 CL-2.6: the history on its closed grids (the scratch home has no conversations).
+    id: 'dialog-history',
+    root: tid('dialog-history'),
+    async open(page) {
+      await openDialog(page, `{ modal: { kind: 'history', projectId: 'look' } }`, 'dialog-history');
+      await page.evaluate(`(document.querySelectorAll(${js(`${tid('dialog-history')} [role="tab"]`)})[1].click(), true)`);
+      await waitFor(page, `!!document.querySelector(${js(`${tid('dialog-history')} [role="listitem"]`)})`, 10000, 'the closed grid');
+      await settle(page);
+      await sleep(200); // The chosen tab's colour has a short transition.
+    },
+    check: (page) => checkDialog(page, 'dialog-history', ''),
   },
 ];

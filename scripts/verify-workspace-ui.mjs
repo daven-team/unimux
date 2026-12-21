@@ -16,7 +16,7 @@ const SETTINGS_TAB = tid('workspace-tab-settings');
 const SECTION = tidStart('settings-section-');
 const README_TAB = `${FILE_TAB}[title^="README.md"]`;
 const EDITOR_CM = `${tid('file-editor')} .cm-content`;
-const OVERLAY = tid('modal-overlay');
+const OVERLAY = tid('dialog-confirm');
 const CONFIRM_FOOT = `${tid('dialog-confirm-foot')} button`;
 export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, project, screenshot }) {
   // The rail tile of the open panel collapses it, so only click when Files is not the shown panel yet.

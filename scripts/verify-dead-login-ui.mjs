@@ -14,8 +14,8 @@ import { tid, tidStart } from './testids.mjs';
 const js = JSON.stringify;
 const CARD = tidStart('usage-card-');
 const MAIN_CHIP = `${tidStart('usage-chip-')}[data-state="main"]`;
-const DIALOG = `${tid('modal-overlay')} > ${tidStart('dialog-')}`;
-const FOOT_BUTTON = `${tid('modal-overlay')} ${tidStart('dialog-')}[data-testid$="-foot"] button`;
+const DIALOG = tid('dialog-confirm');
+const FOOT_BUTTON = `${tid('dialog-confirm-foot')} button`;
 
 const shots = process.argv[2] ?? join(tmpdir(), 'unimux-dead-login-shots');
 mkdirSync(shots, { recursive: true });
