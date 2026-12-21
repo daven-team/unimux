@@ -28,7 +28,7 @@ import { normalizeDbConnections, normalizeDbGroupColors } from './db';
 import { NOTE_LIMITS, normalizeNotes } from './notes';
 import { normalizePromptQueue } from './promptQueue';
 import { normalizeSqlAskFunctions } from './sqlAskFunctions';
-import { normalizeProviderPrefsMap, providerCustomsOf, type ProviderId } from './providers';
+import { normalizeCustomProviders, normalizeDefaultModel, normalizeDefaultProvider, normalizeEndpoints, normalizeProviderPrefsMap, providerCustomsOf, type ProviderId } from './providers';
 import { DEFAULT_APP_MODE, normalizeAppMode } from './appMode';
 import { normalizeAgentModeSettings } from './chat';
 import { normalizeUsagePlans } from './usageLedger';
@@ -566,6 +566,11 @@ export function normalizeState(raw: unknown, platform: AppPlatform = 'win32'): A
       railPins: normalizeRailPins(r.settings?.railPins, normalizeSidePanels(r.settings?.sidePanels)),
       // 1.3.0: per-provider settings; custom and endpoint keys need their custom provider or endpoint (absent stays absent).
       providers: normalizeProviderPrefsMap(r.settings?.providers, providerCustomsOf(r.settings)),
+      // 1.3.0: the default provider and model of new grids and agents, custom provider commands and compatible endpoints.
+      defaultProvider: normalizeDefaultProvider(r.settings?.defaultProvider),
+      defaultModel: normalizeDefaultModel(r.settings?.defaultModel),
+      customProviders: normalizeCustomProviders(r.settings?.customProviders),
+      endpoints: normalizeEndpoints(r.settings?.endpoints),
       // 1.3.0: Agent mode settings, normalized when saved (absent stays absent).
       agentMode: r.settings?.agentMode === undefined ? undefined : normalizeAgentModeSettings(r.settings.agentMode),
       // 1.3.0: what each account's plan costs a month (shared/usageLedger.ts); absent until the first one is set.

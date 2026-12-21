@@ -1,10 +1,11 @@
 //! The launch plan of a cell start (1.3.0, Task CL-1b): which path `cell:spawn` takes for a profile's `cli`. Claude and
-//! Codex keep their 1.2.8 paths and never depend on the `providers` feature; another registry provider starts only while the
-//! feature is on and the user enabled it; anything else (an id this build does not know, a disabled provider, a provider
-//! without a CLI mode) starts the cell's plain shell and the renderer says why. Pure: no I/O.
+//! Codex keep their 1.2.8 paths and never depend on the `providers` feature; another registry provider, a custom provider
+//! command or a compatible endpoint (PR-3b) starts only while the feature is on and it is enabled; anything else (an id this
+//! build does not know, a disabled provider, a provider without a CLI mode) starts the cell's plain shell and the renderer
+//! says why. Pure: no I/O.
 
 use serde_json::Value;
-use unimux_providers::{ProviderDescriptor, ProviderId, UpdatesBy, registry};
+use unimux_providers::{ProviderDescriptor, ProviderId, UpdatesBy, custom, registry};
 
 /// How a cell of a profile starts.
 #[derive(Debug, Clone, PartialEq)]
@@ -14,9 +15,15 @@ pub enum ProviderLaunch {
     Claude,
     Codex,
     /// A registry provider beyond Claude and Codex, enabled, with a CLI mode.
-    Provider { id: ProviderId, descriptor: ProviderDescriptor, updates_by_unimux: bool },
+    Provider {
+        id: ProviderId,
+        descriptor: ProviderDescriptor,
+        updates_by_unimux: bool,
+    },
     /// The cell starts its shell instead (`providerUnavailable` in the answer).
-    Unavailable { id: String },
+    Unavailable {
+        id: String,
+    },
 }
 
 /// `settings.providers[id]` of the state (a plain object), if any.
@@ -44,16 +51,36 @@ pub fn launch_plan(state: &Value, profile_cli: &str, providers_on: bool) -> Prov
             if !providers_on {
                 return unavailable();
             }
-            // Custom providers and endpoints get their descriptors in PR-3b; until then only registry rows start.
-            let Some(d) = registry().get(id) else { return unavailable() };
             let Some(pid) = ProviderId::new(id) else { return unavailable() };
-            let enabled = prefs(state, id).and_then(|p| p.get("enabled")).and_then(Value::as_bool).unwrap_or(d.default_enabled);
+            let Some((d, default_enabled)) = descriptor_of(state, id) else { return unavailable() };
+            let enabled = prefs(state, id).and_then(|p| p.get("enabled")).and_then(Value::as_bool).unwrap_or(default_enabled);
             if !enabled || d.tui.is_none() {
                 return unavailable();
             }
-            ProviderLaunch::Provider { id: pid, descriptor: d.clone(), updates_by_unimux: updates_by_unimux(state, d) }
+            let updates_by_unimux = updates_by_unimux(state, &d);
+            ProviderLaunch::Provider { id: pid, descriptor: d, updates_by_unimux }
         }
     }
+}
+
+/// The descriptor of a provider id and whether it is on without a user choice (TS `providerEnabled`): a registry row
+/// (`defaultEnabled`), a `custom-*` item of `settings.customProviders` or an `endpoint-*` item of `settings.endpoints`
+/// (both on), resolved through `unimux_providers::custom`. None when the id is in neither.
+fn descriptor_of(state: &Value, id: &str) -> Option<(ProviderDescriptor, bool)> {
+    if let Some(d) = registry().get(id) {
+        return Some((d.clone(), d.default_enabled));
+    }
+    let item = |list: &str| -> Option<&Value> {
+        state.get("settings")?.get(list)?.as_array()?.iter().find(|c| c.get("id").and_then(Value::as_str) == Some(id))
+    };
+    let d = if id.starts_with("custom-") {
+        custom::descriptor_for_custom(item("customProviders")?)?
+    } else if id.starts_with("endpoint-") {
+        custom::descriptor_for_endpoint(item("endpoints")?)?
+    } else {
+        return None;
+    };
+    Some((d, true))
 }
 
 /// The value of `name` in `env` (names ignore case on Windows; the last entry wins).
@@ -107,6 +134,36 @@ mod tests {
         let st = json!({ "settings": { "providers": { "antigravity": { "enabled": true }, "custom-x": { "enabled": true } } } });
         assert_eq!(launch_plan(&st, "antigravity", true), ProviderLaunch::Unavailable { id: "antigravity".into() });
         assert_eq!(launch_plan(&st, "custom-x", true), ProviderLaunch::Unavailable { id: "custom-x".into() });
+    }
+
+    #[test]
+    fn custom_providers_and_endpoints_start_from_the_settings() {
+        let st = json!({ "settings": {
+            "customProviders": [{ "id": "custom-gw", "name": "GW", "command": "gw", "args": [], "env": [], "mode": "cli" }],
+            "endpoints": [{ "id": "endpoint-local", "name": "Local", "baseUrl": "http://127.0.0.1:8080/v1", "api": "openai", "model": "m", "runsIn": "opencode", "secretEnv": [] }]
+        } });
+        match launch_plan(&st, "custom-gw", true) {
+            ProviderLaunch::Provider { id, descriptor, updates_by_unimux } => {
+                assert_eq!(id.as_str(), "custom-gw");
+                assert_eq!(descriptor.binary, "gw");
+                assert!(!updates_by_unimux, "unimux never updates a custom command");
+            }
+            other => panic!("custom-gw: {other:?}"),
+        }
+        assert!(matches!(launch_plan(&st, "custom-gw", false), ProviderLaunch::Unavailable { .. }), "the switch gates customs");
+        match launch_plan(&st, "endpoint-local", true) {
+            ProviderLaunch::Provider { descriptor, .. } => {
+                assert_eq!(descriptor.binary, "opencode");
+                assert!(descriptor.quirks.env.iter().any(|p| p.name == custom::OPENCODE_CONFIG_ENV));
+            }
+            other => panic!("endpoint-local: {other:?}"),
+        }
+        let removed = json!({ "settings": { "customProviders": [] } });
+        assert_eq!(launch_plan(&removed, "custom-gw", true), ProviderLaunch::Unavailable { id: "custom-gw".into() });
+        let off = json!({ "settings": { "customProviders": st["settings"]["customProviders"].clone(), "providers": { "custom-gw": { "enabled": false } } } });
+        assert!(matches!(launch_plan(&off, "custom-gw", true), ProviderLaunch::Unavailable { .. }));
+        let acp_only = json!({ "settings": { "customProviders": [{ "id": "custom-a", "name": "A", "command": "a", "args": [], "env": [], "mode": "acp" }] } });
+        assert!(matches!(launch_plan(&acp_only, "custom-a", true), ProviderLaunch::Unavailable { .. }), "no CLI mode");
     }
 
     #[test]

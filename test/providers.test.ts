@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ACCOUNT_HOME_ENV, isProviderId, isReservedEnvName, normalizeProviderPrefsMap, providerDisplayName, providerEnabled, updatesByOf } from '../src/shared/providers';
-import { normalizeState } from '../src/shared/state';
+import { ACCOUNT_HOME_ENV, defaultProfileId, isProviderId, isReservedEnvName, normalizeCustomProviders, normalizeDefaultModel, normalizeDefaultProvider, normalizeEndpoints, normalizeProviderPrefsMap, providerDisplayName, providerEnabled, updatesByOf } from '../src/shared/providers';
+import { defaultState, normalizeState } from '../src/shared/state';
 
 describe('provider ids and prefs', () => {
   it('accepts builtins and known customs only', () => {
@@ -73,5 +73,87 @@ describe('provider ids and prefs', () => {
       grok: { updatesBy: 'cli' },
     });
     expect(normalizeState({ version: 1, projects: [], settings: { providers: 'x' } })!.settings.providers).toBeUndefined();
+  });
+});
+
+describe('custom providers, endpoints and the default provider', () => {
+  it('normalizes custom providers, endpoints and the default provider', () => {
+    expect(normalizeCustomProviders([{ id: 'custom-gw', name: ' GW ', command: 'gw', args: ['-x', 3], env: [{ name: 'PATH', value: 'x' }], mode: 'weird' }, { id: 'bad', name: 'x', command: 'y' }]))
+      .toEqual([{ id: 'custom-gw', name: 'GW', command: 'gw', args: ['-x'], env: [], mode: 'cli' }]);
+    expect(normalizeEndpoints([{ id: 'endpoint-a', name: 'A', baseUrl: 'ftp://x', api: 'openai', model: 'm', runsIn: 'opencode', secretEnv: [] }])).toEqual([]);
+    expect(normalizeEndpoints([{ id: 'endpoint-a', name: 'A', baseUrl: 'https://x/v1', api: 'anthropic', model: 'm', runsIn: 'other', secretEnv: ['K'] }]))
+      .toEqual([{ id: 'endpoint-a', name: 'A', baseUrl: 'https://x/v1', api: 'anthropic', model: 'm', runsIn: 'opencode', secretEnv: ['K'] }]);
+    expect(normalizeDefaultProvider('future-x')).toBe('future-x');
+    expect(normalizeDefaultProvider('NOPE')).toBeUndefined();
+  });
+
+  it('keeps the first of a repeated id, caps the lists and drops what it cannot trust', () => {
+    const many = Array.from({ length: 60 }, (_, i) => ({ id: `custom-c${i}`, name: `C${i}`, command: 'c' }));
+    expect(normalizeCustomProviders(many)).toHaveLength(50);
+    expect(normalizeCustomProviders([
+      { id: 'custom-a', name: 'First', command: ' a ', mode: 'both', loginCommand: '  a login ', env: [{ name: 'K', value: '1' }, { name: 'K', value: '2' }] },
+      { id: 'custom-a', name: 'Second', command: 'b' },
+      { id: 'custom-n', name: '   ', command: 'n' },
+      { id: 'custom-c', name: 'C', command: 'c', args: 'x', mode: 'acp', loginCommand: '   ' },
+      'custom-z',
+    ])).toEqual([
+      { id: 'custom-a', name: 'First', command: 'a', args: [], env: [{ name: 'K', value: '2' }], mode: 'both', loginCommand: 'a login' },
+      { id: 'custom-c', name: 'C', command: 'c', args: [], env: [], mode: 'acp' },
+    ]);
+    expect(normalizeCustomProviders('x')).toBeUndefined();
+    expect(normalizeEndpoints([
+      { id: 'endpoint-k', name: 'K', baseUrl: ' http://127.0.0.1:11434/v1 ', api: 'openai', model: ' qwen3-coder ', secretEnv: ['A', 'A', 'PATH', '1X', 7, 'B'] },
+      { id: 'endpoint-k', name: 'Again', baseUrl: 'https://x', api: 'openai', model: 'm', secretEnv: [] },
+      { id: 'endpoint-s', name: 'S', baseUrl: 'https://a b', api: 'openai', model: 'm', secretEnv: [] },
+      { id: 'endpoint-h', name: 'H', baseUrl: 'https://', api: 'openai', model: 'm', secretEnv: [] },
+      { id: 'endpoint-m', name: 'M', baseUrl: 'https://x', api: 'openai', model: 'bad model', secretEnv: [] },
+      { id: 'endpoint-p', name: 'P', baseUrl: 'https://x', api: 'gemini', model: 'm' },
+    ])).toEqual([
+      { id: 'endpoint-k', name: 'K', baseUrl: 'http://127.0.0.1:11434/v1', api: 'openai', model: 'qwen3-coder', runsIn: 'opencode', secretEnv: ['A', 'B'] },
+    ]);
+    expect(normalizeEndpoints(null)).toBeUndefined();
+    expect(normalizeDefaultProvider(7)).toBeUndefined();
+    expect(normalizeDefaultModel(' gpt-5 ')).toBe('gpt-5');
+    expect(normalizeDefaultModel('bad model')).toBeUndefined();
+  });
+
+  it('normalizes the four settings inside the state', () => {
+    // One seed of the normalize golden corpus: the Rust twin (normalize::providers) must give the same bytes.
+    const raw = {
+      version: 1, projects: [],
+      settings: {
+        defaultProvider: 'custom-gw', defaultModel: '  m1  ',
+        customProviders: [{ id: 'custom-gw', name: 'Gateway', command: 'gw', args: ['--fast', null], env: [{ name: 'HOME', value: 'x' }, { name: 'GW_MODE', value: 'a' }], mode: 'both', loginCommand: 'gw login' }, { id: 'custom-gw', name: 'Dup', command: 'x' }],
+        endpoints: [{ id: 'endpoint-local', name: ' Local ', baseUrl: 'http://127.0.0.1:8080/v1', api: 'openai', model: 'qwen3-coder', runsIn: 'x', secretEnv: ['LOCAL_KEY'] }, { id: 'endpoint-bad', name: 'Bad', baseUrl: 'file:///x', api: 'openai', model: 'm', secretEnv: [] }],
+        providers: { 'custom-gw': { enabled: true }, 'endpoint-local': { enabled: false } },
+      },
+    };
+    const st = normalizeState(raw)!;
+    expect(st.settings.defaultProvider).toBe('custom-gw');
+    expect(st.settings.defaultModel).toBe('m1');
+    expect(st.settings.customProviders).toEqual([{ id: 'custom-gw', name: 'Gateway', command: 'gw', args: ['--fast'], env: [{ name: 'GW_MODE', value: 'a' }], mode: 'both', loginCommand: 'gw login' }]);
+    expect(st.settings.endpoints).toEqual([{ id: 'endpoint-local', name: 'Local', baseUrl: 'http://127.0.0.1:8080/v1', api: 'openai', model: 'qwen3-coder', runsIn: 'opencode', secretEnv: ['LOCAL_KEY'] }]);
+    const bad = normalizeState({ version: 1, projects: [], settings: { defaultProvider: 'Bad Id', defaultModel: 5, customProviders: {}, endpoints: 'x' } })!;
+    expect(JSON.parse(JSON.stringify(bad.settings))).not.toHaveProperty('defaultProvider');
+    expect(JSON.parse(JSON.stringify(bad.settings))).not.toHaveProperty('defaultModel');
+    expect(JSON.parse(JSON.stringify(bad.settings))).not.toHaveProperty('customProviders');
+    expect(JSON.parse(JSON.stringify(bad.settings))).not.toHaveProperty('endpoints');
+  });
+
+  it('new grids start with the default provider profile', () => {
+    const s = defaultState('win32');
+    expect(defaultProfileId({ ...s, settings: { ...s.settings, defaultProvider: 'codex' } })).toBe('codex');
+    expect(defaultProfileId({ ...s, settings: { ...s.settings, defaultProvider: 'gemini' } })).toBe(s.settings.lastProfileId);
+  });
+
+  it('falls back to the last profile, then the first one', () => {
+    const s = defaultState('win32');
+    const off = { ...s, settings: { ...s.settings, defaultProvider: 'codex', lastProfileId: 'shell', providers: { codex: { enabled: false } } } };
+    expect(defaultProfileId(off)).toBe('shell');
+    expect(defaultProfileId({ ...s, settings: { ...s.settings, lastProfileId: 'gone' } })).toBe('claude');
+    const gemini = { ...s, profiles: [...s.profiles, { id: 'g1', name: 'Gemini', cli: 'gemini', args: '', color: '#8ab4f8' }], settings: { ...s.settings, defaultProvider: 'gemini', providers: { gemini: { enabled: true } } } };
+    expect(defaultProfileId(gemini)).toBe('g1');
+    const custom = { ...s, profiles: [...s.profiles, { id: 'c1', name: 'GW', cli: 'custom-gw', args: '', color: '#a1a1aa' }], settings: { ...s.settings, defaultProvider: 'custom-gw' } };
+    expect(defaultProfileId(custom)).toBe('c1');
   });
 });

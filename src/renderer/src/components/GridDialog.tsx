@@ -6,6 +6,7 @@ import {
   createLayout, describeLayout, layoutForCount, layoutFromRows, MAX_COLS, MAX_ROWS, mergeRect, rowCountsOf, unmergeAll, type GridLayout,
 } from '../../../shared/layout';
 import { ensureShellProfile, getProfile, uid, upsertPreset } from '../../../shared/state';
+import { defaultProfileId } from '../../../shared/providers';
 import { normalizeTemplateCell, TEMPLATE_LIMITS, templatesFor } from '../../../shared/gridTemplates';
 import { cellSourcePatch, cellSourceValue, type SshHost } from '../../../shared/ssh';
 import { CLI_NAMES, missingCli, missingClis, type CliStatusMap } from '../../../shared/cliStatus';
@@ -24,7 +25,7 @@ export function GridDialog({ projectId }: { projectId: string }) {
   const { tr } = useI18n();
   const s = useStore((st) => st.s);
   const project = s.projects.find((p) => p.id === projectId);
-  const defaultProfile = s.settings.lastProfileId;
+  const defaultProfile = defaultProfileId(s);
   const hosts = s.sshHosts;
   const shellProfileId = ensureShellProfile(s).profileId;
   const [layout, setLayout] = useState<GridLayout>(createLayout(2, 2));
