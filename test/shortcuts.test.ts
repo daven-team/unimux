@@ -242,13 +242,28 @@ describe('conflicts', () => {
   });
 });
 
+describe('the Library key and the 1.2.8 snippets key', () => {
+  it('reads the 1.2.8 snippets key as the Library key and writes both', () => {
+    expect(normalizeShortcutOverrides({ 'snippets.toggle': 'ctrl+shift+j' }, 'win32')).toEqual({ 'library.toggle': 'Ctrl+Shift+J', 'snippets.toggle': 'Ctrl+Shift+J' });
+    expect(normalizeShortcutOverrides({ 'snippets.toggle': 'Ctrl+Shift+J', 'library.toggle': 'Ctrl+Shift+Y' }, 'win32')).toEqual({ 'library.toggle': 'Ctrl+Shift+Y', 'snippets.toggle': 'Ctrl+Shift+Y' });
+    expect(normalizeShortcutOverrides({ 'snippets.toggle': null }, 'win32')).toEqual({ 'library.toggle': null, 'snippets.toggle': null });
+    expect(normalizeShortcutOverrides({ 'library.toggle': 'Ctrl+Shift+B', 'snippets.toggle': 'Ctrl+Shift+J' }, 'win32')).toEqual({});
+  });
+  it('keeps the 1.2.8 key in step when the Library key changes', () => {
+    const both = { 'library.toggle': 'Ctrl+Shift+J', 'snippets.toggle': 'Ctrl+Shift+J' };
+    expect(setOverride(both, 'library.toggle', undefined, 'win32')).toEqual({});
+    expect(setOverride({}, 'library.toggle', parseCombo('Ctrl+Shift+Y'), 'win32')).toEqual({ 'library.toggle': 'Ctrl+Shift+Y', 'snippets.toggle': 'Ctrl+Shift+Y' });
+    expect(setOverride({}, 'library.toggle', null, 'win32')).toEqual({ 'library.toggle': null, 'snippets.toggle': null });
+  });
+});
+
 describe('persisted overrides', () => {
   it('drops unknown ids, malformed combos, read-only actions, reserved keys and values that equal the default', () => {
     const raw = {
       'nope.action': 'Ctrl+Shift+J', 'grid.new': 'Ctrl+Shift+', 'history.open': 42, 'terminal.copy': 'Ctrl+Shift+Y',
-      'agent.add': 'A', 'tab.close': 'Ctrl+Shift+W', 'snippets.toggle': 'ctrl+shift+j', 'sidebar.toggle': null,
+      'agent.add': 'A', 'tab.close': 'Ctrl+Shift+W', 'library.toggle': 'ctrl+shift+j', 'sidebar.toggle': null,
     };
-    expect(normalizeShortcutOverrides(raw, 'win32')).toEqual({ 'snippets.toggle': 'Ctrl+Shift+J', 'sidebar.toggle': null });
+    expect(normalizeShortcutOverrides(raw, 'win32')).toEqual({ 'library.toggle': 'Ctrl+Shift+J', 'sidebar.toggle': null, 'snippets.toggle': 'Ctrl+Shift+J' });
     expect(normalizeShortcutOverrides(undefined, 'win32')).toEqual({});
     expect(normalizeShortcutOverrides([], 'win32')).toEqual({});
     expect(normalizeShortcutOverrides('Ctrl+K', 'win32')).toEqual({});
@@ -331,7 +346,7 @@ describe('the default map reproduces the old behaviour', () => {
     ['Ctrl+Shift+G', 'grid.new', ''],
     ['Ctrl+Shift+H', 'history.open', ''],
     ['Ctrl+Shift+W', 'tab.close', ''],
-    ['Ctrl+Shift+B', 'snippets.toggle', ''],
+    ['Ctrl+Shift+B', 'library.toggle', ''],
     ['Ctrl+Shift+E', 'sidebar.toggle', ''],
     ['Ctrl+Shift+M', 'cell.maximize', ''],
     ['Ctrl+Tab', 'tab.next', ''],
@@ -391,7 +406,7 @@ describe('the default map reproduces the old behaviour', () => {
       if (!project) return null;
       return 'tab.close';
     }
-    if (ctrlShift && e.code === 'KeyB') return 'snippets.toggle';
+    if (ctrlShift && e.code === 'KeyB') return 'library.toggle';
     if (ctrlShift && e.code === 'KeyE') return 'sidebar.toggle';
     // Added after the old handler: a new project folder.
     if (ctrlShift && e.code === 'KeyK') return 'folder.new';
@@ -448,7 +463,7 @@ describe('dispatcher scope rules', () => {
   it('does nothing for a disabled shortcut', () => {
     const off = ctx({ 'sidebar.toggle': null });
     expect(decideShortcut(event('Ctrl+Shift+E'), off)).toBeNull();
-    expect(decideShortcut(event('Ctrl+Shift+B'), off)).toBe('snippets.toggle');
+    expect(decideShortcut(event('Ctrl+Shift+B'), off)).toBe('library.toggle');
   });
 
   it('is silent before the language is chosen and while a shortcut is recorded', () => {

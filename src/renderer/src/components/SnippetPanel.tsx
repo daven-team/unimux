@@ -42,7 +42,7 @@ export function SnippetPanel({ resize }: { resize: PanelResizeProps }) {
       ...(projectId ? [{ label: tr("Nowy snippet tylko w tym projekcie…"), icon: <IFolder />, onClick: () => create(projectId) }] : []),
       { sep: true },
       { label: tr("Przywróć szerokość panelu"), icon: <IWidth />, onClick: () => resize.onFinish(PANEL_LIMITS.snippets.default) },
-      { label: tr("Ukryj panel snippetów"), icon: <IEyeOff />, hint: shortcutText('snippets.toggle') || undefined, onClick: () => update((st) => ({ ...st, snippetsOpen: false })) },
+      { label: tr("Ukryj panel snippetów"), icon: <IEyeOff />, hint: shortcutText('library.toggle') || undefined, onClick: () => update((st) => ({ ...st, snippetsOpen: false })) },
     ]);
   };
   const snippetMenu = (e: React.MouseEvent, sn: Snippet) => {

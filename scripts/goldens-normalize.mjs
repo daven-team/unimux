@@ -407,6 +407,8 @@ function libraryStates() {
   out.push({ ...base(), snippetsOpen: true, notesOpen: true,
     notes: Array.from({ length: 300 }, (_, i) => ({ id: `note-${i}`, name: `Note ${i}`, text: `text ${i} #t${i % 7}`, ...(i % 10 === 0 ? { pinned: true } : {}), ...(i % 4 === 0 ? { projectId: 'p' } : {}), updatedAt: 1_762_000_000_000 + i })),
     snippets: Array.from({ length: 200 }, (_, i) => ({ id: i < 20 ? `note-${i * 3}` : i >= 197 ? 'snip-dup' : `snip-${i}`, name: `Snippet ${i}`, text: `echo ${i}`, autoSend: i % 2 === 0, ...(i % 5 === 0 ? { projectId: 'p' } : {}) })) });
+  // LB-1.3: the 1.2.8 snippets key read as the Library key and written next to it.
+  for (const shortcuts of [{ 'snippets.toggle': 'ctrl+shift+j' }, { 'snippets.toggle': 'Ctrl+Shift+J', 'library.toggle': 'Ctrl+Shift+Y' }, { 'snippets.toggle': null }, { 'library.toggle': 'Ctrl+Shift+B', 'snippets.toggle': 'Ctrl+Shift+J' }, { 'library.toggle': 'Ctrl+Shift+E' }, { 'snippets.toggle': 'Ctrl+Shift+E' }, { 'library.toggle': 'bogus', 'snippets.toggle': 'Ctrl+Shift+J' }]) out.push({ ...base(), settings: { shortcuts } });
   return out;
 }
 
