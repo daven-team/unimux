@@ -2,8 +2,11 @@
 pub const CRATE_PURPOSE: &str = "usage ledger";
 
 pub mod days;
+pub mod ledger;
 pub mod plans;
 pub mod pricing;
+
+pub use ledger::*;
 
 #[cfg(test)]
 mod tests {
