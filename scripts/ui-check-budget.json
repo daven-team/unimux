@@ -727,7 +727,7 @@
       "roleOutsideUi": 0,
       "nativeButton": 2
     },
-    "components/NoteEditor.tsx": {
+    "library/LibraryEditor.tsx": {
       "color": 0,
       "fontSize": 0,
       "radius": 0,
@@ -736,7 +736,7 @@
       "zIndex": 0,
       "modalMarkup": 0,
       "roleOutsideUi": 0,
-      "nativeButton": 9
+      "nativeButton": 3
     },
     "components/notes.css": {
       "color": 38,

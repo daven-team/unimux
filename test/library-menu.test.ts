@@ -121,6 +121,17 @@ describe('library item menu', () => {
     expect(libraryUi.useLibraryUi.getState().openId).toBe(next);
   });
 
+  it('keeps the item in both the column and its tab when converting gives it a new id', () => {
+    const long = 'r'.repeat(80);
+    store.update((s: AppState) => ({ ...s, snippets: [{ id: long, name: 'Long', text: 'x', autoSend: false }, ...s.snippets] }));
+    files.openNoteDocument(long, 'Long', '');
+    libraryUi.openLibraryItem(long);
+    const next = menu.convertLibraryItemUi(long);
+    expect(next).not.toBe(long);
+    expect(libraryUi.useLibraryUi.getState().openId).toBe(next);
+    expect(files.useFileStore.getState().documents.some((d: any) => d.note?.noteId === next)).toBe(true);
+  });
+
   it('pins, scopes, sets an icon and copies through the menu', () => {
     pick(findLibraryItem(store.getS(), 'p1')!, 'pin');
     expect(store.getS().snippets[0].pinned).toBe(true);

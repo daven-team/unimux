@@ -62,9 +62,13 @@ export function convertLibraryItemUi(id: string): string | null {
   });
   const nextId = result.id;
   if (nextId && nextId !== id) {
-    if (wasOpen) openLibraryItem(nextId);
+    // The tab opens directly (not through openLibraryTab), so an item shown in both places keeps its column too.
     const moved = current(nextId);
-    if (hadTab && moved) openLibraryTab(moved);
+    if (hadTab && moved) {
+      const f = libraryFields(moved);
+      openNoteDocument(f.id, libraryTitle(f), f.projectId ?? '');
+    }
+    if (wasOpen) openLibraryItem(nextId);
   }
   return nextId;
 }
