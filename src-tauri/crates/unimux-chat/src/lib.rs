@@ -7,6 +7,7 @@ pub mod ids;
 pub mod settings;
 pub mod store;
 pub mod thread;
+pub mod wire;
 
 pub use adapter::*;
 pub use approvals::{ApprovalBroker, ApprovalDone};
@@ -15,3 +16,4 @@ pub use event::*;
 pub use ids::*;
 pub use settings::{AgentModeSettings, SpawnCaps};
 pub use thread::*;
+pub use wire::{Coalescer, WIRE_WINDOW, WireSink};
