@@ -30,3 +30,6 @@ export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { Skeleton, type SkeletonProps } from './Skeleton';
 export { BusyRing, RefreshIcon, Spinner, useHoldBusy, type SpinnerProps } from './Spinner';
 export { Kbd, kbdParts, type KbdProps } from './Kbd';
+export { PanelHeader, PanelToolbar, PanelList, PanelListContext, listTarget, type PanelHeaderProps, type PanelToolbarProps, type PanelListProps, type PanelListRole } from './Panel';
+export { Item, type ItemProps } from './Item';
+export { Tabs, tabTarget, type TabDef, type TabsProps } from './Tabs';

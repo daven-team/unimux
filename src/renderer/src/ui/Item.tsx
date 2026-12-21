@@ -1,0 +1,112 @@
+import { useContext, useLayoutEffect, useRef, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref } from 'react';
+import { ITEM_FOCUS_ATTR, PanelListContext } from './Panel';
+import type { CommonProps } from './types';
+import { cx } from './cx';
+import './Item.css';
+
+type NativeDivProps = Omit<HTMLAttributes<HTMLDivElement>, 'className' | 'style' | 'children' | 'title' | 'role' | 'onClick' | 'onKeyDown'>;
+
+export type ItemProps = CommonProps & NativeDivProps & {
+  title: ReactNode;
+  /** An icon, avatar or provider mark before the text. */
+  media?: ReactNode;
+  /** A second line under the title (a path, a summary). */
+  description?: ReactNode;
+  /** Short trailing text or a badge (a time, a count, a state). */
+  meta?: ReactNode;
+  /**
+   * Buttons at the row's end, shown on hover and focus-within; their clicks never reach `onClick`. Inside a listbox an
+   * option cannot hold buttons, so there they are pointer shortcuts out of the tab order and hidden from screen readers:
+   * offer the same commands in `onContextMenu` (Shift+F10 and the menu key open it on the focused row).
+   */
+  actions?: ReactNode;
+  selected?: boolean;
+  /** Runs on a click anywhere on the row except the actions, and on Enter or Space on the focused row. */
+  onClick?: () => void;
+  onKeyDown?: (e: KeyboardEvent<HTMLElement>) => void;
+  draggable?: boolean;
+  ref?: Ref<HTMLDivElement>;
+};
+
+const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]';
+
+/**
+ * One row of a panel list, the full-row hit area pattern: the whole row is the clickable element (slots .ui-item-media,
+ * .ui-item-title, .ui-item-description, .ui-item-meta and the trailing .ui-item-actions). Inside a PanelList 'listbox' it
+ * is an option with aria-selected, inside a 'tree' a treeitem with aria-selected, inside a 'list' a listitem with
+ * aria-current when selected; outside any PanelList a plain row.
+ */
+export function Item({ title, media, description, meta, actions, selected = false, onClick, onKeyDown, onContextMenu, draggable, testId, className, ref, ...rest }: ItemProps) {
+  const listRole = useContext(PanelListContext);
+  const actionsRef = useRef<HTMLDivElement | null>(null);
+  const listbox = listRole === 'listbox';
+  const roving = listbox || listRole === 'tree';
+
+  // An option cannot own buttons, so inside a listbox the actions sit beside it, hidden from screen readers and out of
+  // the tab order (see `actions`).
+  useLayoutEffect(() => {
+    if (!listbox || !actionsRef.current) return;
+    for (const el of actionsRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)) el.tabIndex = -1;
+  });
+
+  const fromActions = (target: EventTarget) => target instanceof Node && !!actionsRef.current?.contains(target);
+  const handleClick = (e: MouseEvent<HTMLDivElement>) => {
+    if (!onClick || fromActions(e.target)) return;
+    onClick();
+  };
+  const handleKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    onKeyDown?.(e);
+    if (e.defaultPrevented || e.target !== e.currentTarget || !onClick) return;
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    onClick();
+  };
+
+  const body = (
+    <>
+      {media != null ? <span className="ui-item-media">{media}</span> : null}
+      <span className="ui-item-text">
+        <span className="ui-item-title">{title}</span>
+        {description != null ? <span className="ui-item-description">{description}</span> : null}
+      </span>
+      {meta != null ? <span className="ui-item-meta">{meta}</span> : null}
+    </>
+  );
+  const focusProps = {
+    [ITEM_FOCUS_ATTR]: '',
+    onKeyDown: handleKeyDown,
+    // A roving list (listbox, tree) owns the tab stop; elsewhere every clickable row is one.
+    ...(roving ? {} : { tabIndex: onClick ? 0 : undefined }),
+  };
+  const rowRole = listRole === 'tree' ? 'treeitem' : listRole === 'list' ? 'listitem' : undefined;
+  const actionSlot = actions != null
+    ? <div ref={actionsRef} className="ui-item-actions" aria-hidden={listbox ? true : undefined}>{actions}</div>
+    : null;
+
+  if (listbox) {
+    return (
+      <div {...rest} ref={ref} className={cx('ui-item', selected && 'is-selected', onClick && 'is-clickable', className)} data-testid={testId} draggable={draggable} onClick={handleClick} onContextMenu={onContextMenu}>
+        <div {...focusProps} role="option" aria-selected={selected} className="ui-item-row">{body}</div>
+        {actionSlot}
+      </div>
+    );
+  }
+  return (
+    <div
+      {...rest}
+      {...focusProps}
+      ref={ref}
+      role={rowRole}
+      aria-selected={listRole === 'tree' ? selected : undefined}
+      aria-current={listRole !== 'tree' && selected ? true : undefined}
+      className={cx('ui-item', selected && 'is-selected', onClick && 'is-clickable', className)}
+      data-testid={testId}
+      draggable={draggable}
+      onClick={handleClick}
+      onContextMenu={onContextMenu}
+    >
+      <span className="ui-item-row">{body}</span>
+      {actionSlot}
+    </div>
+  );
+}
