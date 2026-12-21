@@ -190,7 +190,8 @@ function normalizeEnvList(items: unknown[], id: ProviderId): { name: string; val
 
 /**
  * `settings.providers`: undefined unless a plain object. Keys must look like provider ids; `custom-*` and `endpoint-*` keys
- * survive only while their custom provider or endpoint exists (`customs`); other unknown keys stay (a newer build's provider).
+ * survive only while their custom provider or endpoint exists (`customs`: the normalized lists, so a dropped item takes its
+ * settings along at once); other unknown keys stay (a newer build's provider).
  * Each entry keeps only the fields it can trust; an entry that is not an object is dropped.
  */
 export function normalizeProviderPrefsMap(v: unknown, customs: readonly { id: string }[]): Record<ProviderId, ProviderPrefs> | undefined {
@@ -204,15 +205,6 @@ export function normalizeProviderPrefsMap(v: unknown, customs: readonly { id: st
     out[key] = normalizePrefs(key, entry);
   }
   return out;
-}
-
-/** The custom providers and endpoints of raw settings that carry a string id (the `customs` of normalizeProviderPrefsMap). */
-export function providerCustomsOf(settings: unknown): { id: string }[] {
-  const list = (key: string): unknown[] => {
-    const value = isPlainObject(settings) ? settings[key] : undefined;
-    return Array.isArray(value) ? value : [];
-  };
-  return [...list('customProviders'), ...list('endpoints')].filter((c): c is { id: string } => isPlainObject(c) && typeof c.id === 'string');
 }
 
 // ── settings.customProviders, settings.endpoints, settings.defaultProvider ──

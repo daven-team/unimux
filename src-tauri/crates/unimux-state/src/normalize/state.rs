@@ -202,13 +202,15 @@ fn normalize_settings(rs: Option<&Value>, d: &Map<String, Value>, platform: Plat
     let rail_pins = shell::normalize_rail_pins(g("railPins"), s.get("sidePanels"));
     put_opt(&mut s, "railPins", rail_pins);
     // 1.3.0: per-provider settings; custom and endpoint keys need their custom provider or endpoint (absent stays absent).
-    let customs = providers::customs_of(rs);
+    let custom_providers = providers::normalize_custom_providers(g("customProviders"));
+    let endpoints = providers::normalize_endpoints(g("endpoints"));
+    let customs = providers::customs_of(custom_providers.as_ref(), endpoints.as_ref());
     put_opt(&mut s, "providers", providers::normalize_providers(g("providers"), Some(&customs)));
     // 1.3.0: the default provider and model of new grids and agents, custom provider commands and compatible endpoints.
     put_opt(&mut s, "defaultProvider", providers::normalize_default_provider(g("defaultProvider")));
     put_opt(&mut s, "defaultModel", providers::normalize_default_model(g("defaultModel")));
-    put_opt(&mut s, "customProviders", providers::normalize_custom_providers(g("customProviders")));
-    put_opt(&mut s, "endpoints", providers::normalize_endpoints(g("endpoints")));
+    put_opt(&mut s, "customProviders", custom_providers);
+    put_opt(&mut s, "endpoints", endpoints);
     // 1.3.0: Agent mode settings, normalized when saved (absent stays absent).
     put_opt(&mut s, "agentMode", g("agentMode").map(|v| agent_mode::normalize_agent_mode(Some(v))));
     // 1.3.0: what each account's plan costs a month (an empty or invalid map leaves no key).

@@ -123,8 +123,7 @@ fn normalize_env_list(list: &[Value], id: &str) -> Vec<Value> {
 }
 
 /// `settings.providers`: None unless a plain object. Keys must look like provider ids; `custom-*` and `endpoint-*` keys stay
-/// only while their custom provider or endpoint is in `customs` (the raw `customProviders` and `endpoints` arrays,
-/// concatenated by the caller; items without a string id count for nothing); other unknown keys stay (a newer build's
+/// only while their custom provider or endpoint is in `customs` (see [`customs_of`]); other unknown keys stay (a newer build's
 /// provider). Each entry keeps only the fields it can trust; an entry that is not an object is dropped.
 pub fn normalize_providers(v: Option<&Value>, customs: Option<&Value>) -> Option<Value> {
     let map = v?.as_object()?;
@@ -143,12 +142,10 @@ pub fn normalize_providers(v: Option<&Value>, customs: Option<&Value>) -> Option
     Some(Value::Object(out))
 }
 
-/// The `customs` of [`normalize_providers`] from raw settings: `customProviders` then `endpoints` (arrays only).
-pub fn customs_of(settings: Option<&Value>) -> Value {
-    let list = |k: &str| js::get(settings, k).and_then(Value::as_array).cloned().unwrap_or_default();
-    let mut all = list("customProviders");
-    all.extend(list("endpoints"));
-    Value::Array(all)
+/// The `customs` of [`normalize_providers`]: the normalized `customProviders` then `endpoints`, so an item that was dropped
+/// takes its settings along at once.
+pub fn customs_of(custom_providers: Option<&Value>, endpoints: Option<&Value>) -> Value {
+    Value::Array([custom_providers, endpoints].into_iter().flatten().filter_map(Value::as_array).flatten().cloned().collect())
 }
 
 const MAX_CUSTOMS: usize = 50;

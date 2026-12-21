@@ -53,11 +53,12 @@ describe('provider ids and prefs', () => {
     const raw = {
       version: 1, projects: [],
       settings: {
-        customProviders: [{ id: 'custom-gw', name: 'Gateway' }, { name: 'no id' }],
-        endpoints: [{ id: 'endpoint-local', name: 'Local' }],
+        customProviders: [{ id: 'custom-gw', name: 'Gateway', command: 'gw' }, { id: 'custom-dropped', name: 'No command' }, { name: 'no id' }],
+        endpoints: [{ id: 'endpoint-local', name: 'Local', baseUrl: 'http://127.0.0.1:8080/v1', api: 'openai', model: 'm' }],
         providers: {
           'custom-gw': { binaryPath: '  C:\\tools\\gw.exe\u00a0', env: [{ name: 'GW_KEY', value: 'a' }, { name: 'GW_KEY', value: 'b' }, { name: 'HOME', value: 'x' }] },
           'endpoint-local': {},
+          'custom-dropped': { enabled: true },
           'endpoint-gone': { enabled: true },
           claude: { enabled: 'yes', updatesBy: 'later', defaultModel: ' bad ', hiddenModels: ['m1', 'm1', 'm2/x'], env: [{ name: 'claude_config_dir', value: 'y' }] },
           gemini: 5,
@@ -72,6 +73,8 @@ describe('provider ids and prefs', () => {
       claude: { hiddenModels: ['m1', 'm2/x'] },
       grok: { updatesBy: 'cli' },
     });
+    // The settings of a dropped custom provider go in the same pass: a second one changes nothing.
+    expect(normalizeState(JSON.parse(JSON.stringify(st)))!.settings).toEqual(st.settings);
     expect(normalizeState({ version: 1, projects: [], settings: { providers: 'x' } })!.settings.providers).toBeUndefined();
   });
 });

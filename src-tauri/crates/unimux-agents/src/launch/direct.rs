@@ -252,8 +252,8 @@ pub fn find_cli(name: &str, shell: Shell, env: &[(String, String)], cwd: &Path) 
     None
 }
 
-/// What starts a provider's CLI (1.3.0): the detector's `found` path when it is an absolute `.exe` or `.cmd` / `.bat` file,
-/// else the lookup of the descriptor's binary as [`find_cli`] does it (the binary, not the profile id: Cursor runs
+/// What starts a provider's CLI (1.3.0): the detector's `found` path, then the descriptor's binary itself (a custom provider's
+/// command may be a path), when it is an absolute `.exe` or `.cmd` / `.bat` file, else the lookup of the descriptor's binary as [`find_cli`] does it (the binary, not the profile id: Cursor runs
 /// `cursor-agent`, Mistral `vibe`). None for the POSIX shells.
 pub fn find_provider_cli(
     d: &unimux_providers::ProviderDescriptor,
@@ -265,7 +265,7 @@ pub fn find_provider_cli(
     if !matches!(shell, Shell::Pwsh | Shell::Powershell | Shell::Cmd) {
         return None;
     }
-    if let Some(path) = found.filter(|p| p.is_absolute() && p.is_file()) {
+    for path in [found, Some(Path::new(&d.binary))].into_iter().flatten().filter(|p| p.is_absolute() && p.is_file()) {
         let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase());
         match ext.as_deref() {
             Some("exe") => return Some(CliProgram::Exe(path.to_path_buf())),

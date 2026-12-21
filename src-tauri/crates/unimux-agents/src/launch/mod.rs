@@ -437,8 +437,20 @@ fn provider_word(word: &str, shell: Shell) -> String {
     if plain { word.to_string() } else { shell_quote(word, shell) }
 }
 
-/// The line of a provider beyond Claude and Codex: the descriptor's CLI argv (the binary as it is, the rest quoted where
-/// needed), then the profile's own arguments. Ok(None) when no descriptor is known or the provider has no CLI mode (1.2.8:
+/// The binary at the start of a provider's line. A custom provider's command is the user's own text and may be a path: what is
+/// not a plain word is quoted, for PowerShell behind the call operator (a quoted string alone is only printed). A leading `~/`
+/// stays outside the POSIX quotes, which would keep the shell from expanding it.
+fn provider_binary(binary: &str, shell: Shell) -> String {
+    if shell.posix()
+        && let Some(rest) = binary.strip_prefix("~/").filter(|r| !r.is_empty())
+    {
+        return format!("~/{}", provider_word(rest, shell));
+    }
+    let word = provider_word(binary, shell);
+    if word != binary && matches!(shell, Shell::Pwsh | Shell::Powershell) { format!("& {word}") } else { word }
+}
+
+/// The line of a provider beyond Claude and Codex: the descriptor's CLI argv (each word quoted where needed), then the profile's own arguments. Ok(None) when no descriptor is known or the provider has no CLI mode (1.2.8:
 /// the cell starts its shell). No prompt argument and no MCP: the startup prompt goes through the queue and new providers get
 /// MCP through Agent mode only.
 fn provider_line(
@@ -454,7 +466,7 @@ fn provider_line(
     let Some(argv) = provider_tui_argv(d, opts, model) else { return Ok(None) };
     let mut parts: Vec<String> = Vec::with_capacity(argv.len() + 1);
     let mut words = argv.into_iter();
-    parts.extend(words.next());
+    parts.extend(words.next().map(|b| provider_binary(&b, opts.shell)));
     parts.extend(words.map(|w| provider_word(&w, opts.shell)));
     if !args.is_empty() {
         parts.push(args);

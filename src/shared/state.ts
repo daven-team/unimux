@@ -28,7 +28,7 @@ import { normalizeDbConnections, normalizeDbGroupColors } from './db';
 import { NOTE_LIMITS, normalizeNotes } from './notes';
 import { normalizePromptQueue } from './promptQueue';
 import { normalizeSqlAskFunctions } from './sqlAskFunctions';
-import { normalizeCustomProviders, normalizeDefaultModel, normalizeDefaultProvider, normalizeEndpoints, normalizeProviderPrefsMap, providerCustomsOf, type ProviderId } from './providers';
+import { normalizeCustomProviders, normalizeDefaultModel, normalizeDefaultProvider, normalizeEndpoints, normalizeProviderPrefsMap, type ProviderId } from './providers';
 import { DEFAULT_APP_MODE, normalizeAppMode } from './appMode';
 import { normalizeAgentModeSettings } from './chat';
 import { normalizeUsagePlans } from './usageLedger';
@@ -507,6 +507,9 @@ export function normalizeState(raw: unknown, platform: AppPlatform = 'win32'): A
   const notes = normalizeNotes(r.notes);
   const snippets = fixLibraryIds(Array.isArray(r.snippets) ? r.snippets.map(normalizeSnippetLibraryFields) : [], notes) as Snippet[];
   const libraryOpen = libraryOpenOf(r as Record<string, unknown>);
+  // 1.3.0: normalized before settings.providers, whose custom and endpoint keys need a surviving item.
+  const customProviders = normalizeCustomProviders(r.settings?.customProviders);
+  const endpoints = normalizeEndpoints(r.settings?.endpoints);
   const normalized = {
     ...d,
     ...r,
@@ -565,12 +568,12 @@ export function normalizeState(raw: unknown, platform: AppPlatform = 'win32'): A
       // 1.3.0: rail pins per mode; CLI Monitor and Waiting follow sidePanels (1.2.8 may have changed them since).
       railPins: normalizeRailPins(r.settings?.railPins, normalizeSidePanels(r.settings?.sidePanels)),
       // 1.3.0: per-provider settings; custom and endpoint keys need their custom provider or endpoint (absent stays absent).
-      providers: normalizeProviderPrefsMap(r.settings?.providers, providerCustomsOf(r.settings)),
+      providers: normalizeProviderPrefsMap(r.settings?.providers, [...(customProviders ?? []), ...(endpoints ?? [])]),
       // 1.3.0: the default provider and model of new grids and agents, custom provider commands and compatible endpoints.
       defaultProvider: normalizeDefaultProvider(r.settings?.defaultProvider),
       defaultModel: normalizeDefaultModel(r.settings?.defaultModel),
-      customProviders: normalizeCustomProviders(r.settings?.customProviders),
-      endpoints: normalizeEndpoints(r.settings?.endpoints),
+      customProviders,
+      endpoints,
       // 1.3.0: Agent mode settings, normalized when saved (absent stays absent).
       agentMode: r.settings?.agentMode === undefined ? undefined : normalizeAgentModeSettings(r.settings.agentMode),
       // 1.3.0: what each account's plan costs a month (shared/usageLedger.ts); absent until the first one is set.

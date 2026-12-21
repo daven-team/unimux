@@ -137,3 +137,49 @@ fn a_provider_is_looked_up_by_its_binary_and_the_detected_path_wins() {
     let cmd = direct::direct_launch(&profile, &LaunchOptions::default(), &env, dir.path()).unwrap();
     assert!(cmd.file.ends_with("cursor-agent.exe"), "{}", cmd.file);
 }
+
+fn custom_with_command(command: &str) -> (Profile, LaunchOptions) {
+    let item =
+        serde_json::json!({ "id": "custom-gw", "name": "GW", "command": command, "args": ["--fast"], "env": [], "mode": "cli" });
+    let descriptor = unimux_providers::custom::descriptor_for_custom(&item);
+    assert!(descriptor.is_some());
+    (Profile { cli: "custom-gw".into(), args: String::new() }, LaunchOptions { descriptor, ..Default::default() })
+}
+
+#[test]
+fn a_custom_command_that_is_a_path_is_quoted_for_the_shell() {
+    let line = |command: &str, shell: Shell| {
+        let (profile, opts) = custom_with_command(command);
+        build_cli_command(&profile, &LaunchOptions { shell, ..opts }).unwrap().unwrap()
+    };
+    let win = "C:\\Program Files\\gw\\gw.exe";
+    assert_eq!(line(win, Shell::Pwsh), "& 'C:\\Program Files\\gw\\gw.exe' --fast");
+    assert_eq!(line(win, Shell::Powershell), "& 'C:\\Program Files\\gw\\gw.exe' --fast");
+    assert_eq!(line(win, Shell::Cmd), "\"C:\\Program Files\\gw\\gw.exe\" --fast");
+    assert_eq!(line("/Applications/My App/bin/x", Shell::Zsh), "'/Applications/My App/bin/x' --fast");
+    assert_eq!(line("/Applications/My App/bin/x", Shell::Bash), "'/Applications/My App/bin/x' --fast");
+    // The shell still expands the home folder.
+    assert_eq!(line("~/my tools/gw", Shell::Zsh), "~/'my tools/gw' --fast");
+    assert_eq!(line("~/bin/gw", Shell::Bash), "~/bin/gw --fast");
+    // A plain word stays as it is.
+    for shell in [Shell::Pwsh, Shell::Powershell, Shell::Cmd, Shell::Zsh, Shell::Bash] {
+        assert_eq!(line("gw", shell), "gw --fast");
+        assert_eq!(line("/usr/local/bin/gw", shell), "/usr/local/bin/gw --fast");
+    }
+}
+
+#[test]
+fn a_custom_command_that_is_an_absolute_program_path_starts_directly() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("My Tools");
+    std::fs::create_dir(&folder).unwrap();
+    let exe = folder.join("gw.exe");
+    let command = exe.to_string_lossy().into_owned();
+    let (profile, opts) = custom_with_command(&command);
+    let env = vec![("PATH".to_string(), String::new())];
+    assert_eq!(direct::direct_launch(&profile, &opts, &env, dir.path()), None, "no such file: the typed line stays");
+    std::fs::write(&exe, b"").unwrap();
+    let cmd = direct::direct_launch(&profile, &opts, &env, dir.path()).unwrap();
+    assert_eq!(cmd.file, command);
+    assert!(cmd.cmdline.ends_with("gw.exe\" --fast"), "{}", cmd.cmdline);
+}
