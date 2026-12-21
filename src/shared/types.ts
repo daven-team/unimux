@@ -177,6 +177,12 @@ export interface Snippet {
   language?: string;
   /** The values last entered for its variables (shared/snippetVars.ts), offered again on the next send. */
   values?: Record<string, string>;
+  /** 1.3.0: tags of the Library, as typed (no `#`); absent = none (shared/library.ts `cleanSnippetTags`). */
+  tags?: string[];
+  /** 1.3.0: pinned to the top of the Library; absent = not pinned. */
+  pinned?: boolean;
+  /** 1.3.0: last change in the Library (ms since the epoch); absent = unknown. */
+  updatedAt?: number;
 }
 
 /** A note of the Notes panel (1.0.4): a small plain-text page; `projectId` keeps it to one project. */
