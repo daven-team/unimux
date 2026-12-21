@@ -1,0 +1,40 @@
+/* unimux design tokens: the only place with colour, size, radius, font, spacing, shadow and duration literals.
+   Mirrored for code in tokens.ts (test/tokens.test.ts keeps them equal). A light theme later is a values-only file. */
+:root {
+  --surface-page: #17181b; --surface-chrome: #131416; --surface-sidebar: #151619; --surface-card: #1d1f23;
+  --surface-field: #25272c; --surface-track: #2c2f35; --surface-popover: #202227; --surface-overlay: rgba(10, 11, 13, .55);
+  --surface-hover: rgba(255, 255, 255, .04); --surface-active: rgba(255, 255, 255, .07);
+  --border-subtle: #2a2c31;
+  --text-primary: #e4e4e7; --text-secondary: #a1a1aa; --text-muted: #71717a; --text-on-accent: #131416;
+  --accent: #6d8dfa; --accent-soft: rgba(109, 141, 250, .16); --accent-text: #a5b8ff;
+  --focus-ring: 0 0 0 3px rgba(109, 141, 250, .15);
+  --status-ok: #86d4a0; --status-ok-soft: rgba(134, 212, 160, .14);
+  --status-warning: #f5d36b; --status-warning-soft: rgba(250, 204, 21, .12);
+  --status-danger: #f28b82; --status-danger-soft: rgba(242, 139, 130, .14);
+  --status-info: var(--accent); --status-info-soft: var(--accent-soft);
+  --status-working: var(--status-warning);
+  /* "Needs you": blue, so it never reads as done (green) or working (yellow) at a glance in the grid. */
+  --status-waiting: #8fb8ff;
+  --provider-claude: #e8916b; --provider-codex: #86d4a0; --provider-opencode: #c7c7cc; --provider-cursor: #b4b4f0;
+  --provider-grok: #d4d4d8; --provider-gemini: #8ab4f8; --provider-antigravity: #bef264; --provider-copilot: #a78bfa;
+  --provider-cline: #7dd3fc; --provider-kimi: #f0abfc; --provider-mistral: #fdba74; --provider-devin: #5eead4;
+  --provider-pi: #fca5a5; --provider-qwen: #c4b5fd; --provider-goose: #fcd34d; --provider-custom: #a1a1aa;
+  /* Chart series: provider colours first, then accent tints. */
+  --chart-1: #e8916b; --chart-2: #86d4a0; --chart-3: #8ab4f8; --chart-4: #a78bfa;
+  --chart-5: #fcd34d; --chart-6: #f0abfc; --chart-7: #6d8dfa; --chart-8: #a5b8ff;
+  /* Code highlighting (CodeMirror and the static highlighter). */
+  --syntax-keyword: #c4a1ef; --syntax-string: #a6c993; --syntax-literal: #e5b77e; --syntax-comment: #7d8278;
+  --syntax-function: #d9c58f; --syntax-type: #80c9bb; --syntax-property: #a1c5e7; --syntax-tag: #d69c8a;
+  --syntax-punctuation: #b9b9b9; --syntax-invalid: #ef8e8e;
+  --radius-xs: 5px; --radius-sm: 8px; --radius-lg: 11px; --radius-pill: 999px;
+  --space-1: 2px; --space-2: 4px; --space-3: 6px; --space-4: 8px; --space-5: 12px; --space-6: 16px; --space-7: 20px; --space-8: 24px;
+  --text-xs: 11px; --text-sm: 12px; --text-md: 13px; --text-lg: 14px; --text-xl: 16px; --text-2xl: 20px;
+  --weight-regular: 400; --weight-medium: 500; --weight-semibold: 600;
+  --font-ui: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-mono: 'Cascadia Mono', 'Cascadia Code', Consolas, ui-monospace, Menlo, 'SF Mono', monospace;
+  --control-h-sm: 24px; --control-h-md: 28px; --control-h-lg: 32px;
+  --dur-fast: 100ms; --dur-base: 160ms; --ease-standard: cubic-bezier(.2, .8, .2, 1);
+  --shadow-popover: 0 8px 24px rgba(0, 0, 0, .35);
+  --z-sticky: 10; --z-dropdown: 100; --z-popover: 200; --z-dialog: 300; --z-toast: 400; --z-tooltip: 500;
+  --cell-gap: 10px; --grid-padding: 10px; --cell-head-height: 34px;
+}

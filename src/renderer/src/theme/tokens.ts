@@ -1,0 +1,56 @@
+// The few design token values code needs (xterm, the native window, charts, provider marks).
+// Copied from tokens.css; test/tokens.test.ts keeps both equal.
+
+export const CARD_BG = '#1d1f23';
+export const WINDOW_BG = '#131416';
+
+/** The built-in provider ids with a `--provider-<id>` token, in registry order. */
+export const PROVIDER_TOKEN_IDS = ['claude', 'codex', 'opencode', 'cursor', 'grok', 'gemini', 'antigravity', 'copilot', 'cline', 'kimi', 'mistral', 'devin', 'pi', 'qwen', 'goose'] as const;
+export type ProviderTokenId = (typeof PROVIDER_TOKEN_IDS)[number];
+
+export const PROVIDER_COLORS: Readonly<Record<ProviderTokenId | 'custom', string>> = Object.freeze({
+  claude: '#e8916b',
+  codex: '#86d4a0',
+  opencode: '#c7c7cc',
+  cursor: '#b4b4f0',
+  grok: '#d4d4d8',
+  gemini: '#8ab4f8',
+  antigravity: '#bef264',
+  copilot: '#a78bfa',
+  cline: '#7dd3fc',
+  kimi: '#f0abfc',
+  mistral: '#fdba74',
+  devin: '#5eead4',
+  pi: '#fca5a5',
+  qwen: '#c4b5fd',
+  goose: '#fcd34d',
+  custom: '#a1a1aa',
+});
+
+function isTokenId(id: string): id is ProviderTokenId {
+  return (PROVIDER_TOKEN_IDS as readonly string[]).includes(id);
+}
+
+/** The provider's colour as hex; custom (`custom-*`), endpoint (`endpoint-*`) and unknown ids get the custom colour. */
+export function providerColor(id: string): string {
+  return isTokenId(id) ? PROVIDER_COLORS[id] : PROVIDER_COLORS.custom;
+}
+
+/** The provider's colour as a CSS variable reference, for inline styles. */
+export function providerVar(id: string): string {
+  return isTokenId(id) ? `var(--provider-${id})` : 'var(--provider-custom)';
+}
+
+export const CHART_SERIES: readonly string[] = Object.freeze(['#e8916b', '#86d4a0', '#8ab4f8', '#a78bfa', '#fcd34d', '#f0abfc', '#6d8dfa', '#a5b8ff']);
+
+export const STATUS_COLORS: Readonly<{ ok: string; warning: string; danger: string; info: string; working: string; waiting: string }> = Object.freeze({
+  ok: '#86d4a0',
+  warning: '#f5d36b',
+  danger: '#f28b82',
+  info: '#6d8dfa',
+  working: '#f5d36b',
+  waiting: '#8fb8ff',
+});
+
+/** Native caption (window controls) colours: the chrome background and the 1.2.8 symbol grey. */
+export const CAPTION_COLORS: Readonly<{ background: string; symbol: string }> = Object.freeze({ background: WINDOW_BG, symbol: '#8a8a8a' });
