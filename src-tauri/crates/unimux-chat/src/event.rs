@@ -1,0 +1,369 @@
+//! The normalized chat event model (contract 5.2). Every adapter turns provider output into these events; the TS mirror is
+//! `src/shared/chatEvents.ts` and `test/fixtures/chat-events/all-variants.json` pins the JSON of both sides.
+//!
+//! Serde rules: fields typed `T | null` in the contract serialize as `null`; optional fields (`?`) are skipped when `None`.
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use unimux_core::usage::TokenCounts;
+use unimux_providers::ProviderId;
+
+use crate::adapter::{AdapterCaps, Attachment};
+use crate::ids::{ItemId, RequestId, TurnId};
+
+/// One event of a thread.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum ThreadEvent {
+    SessionReady { provider_session_id: String, model: Option<String>, cwd: String, capabilities: AdapterCaps },
+    TurnStarted { turn_id: TurnId, origin: TurnOrigin },
+    UserMessage { item_id: ItemId, text: String, attachments: Vec<Attachment> },
+    TextDelta { item_id: ItemId, text: String },
+    ReasoningDelta { item_id: ItemId, text: String },
+    ItemStarted { item: ChatItem },
+    ItemDelta { item_id: ItemId, output_tail: String },
+    ItemCompleted { item: ChatItem },
+    Approval { request: ApprovalRequest },
+    ApprovalDone { request_id: RequestId, decision: ApprovalOutcome },
+    Usage { turn_id: TurnId, model: String, tokens: TokenCounts, reported_cost_usd: Option<f64>, source: UsageEventSource },
+    Limits { provider: ProviderId, windows: Vec<LimitWindow> },
+    TurnEnded { turn_id: TurnId, status: TurnStatus, duration_ms: u64 },
+    QueueChanged { items: Vec<QueuedMessage> },
+    TitleChanged { title: String, source: TitleSource },
+    Notice { level: NoticeLevel, key: String, params: BTreeMap<String, String> },
+    SessionEnded { reason: SessionEndReason },
+}
+
+impl ThreadEvent {
+    /// The JSON `type` of this event.
+    pub fn type_name(&self) -> &'static str {
+        match self {
+            ThreadEvent::SessionReady { .. } => "sessionReady",
+            ThreadEvent::TurnStarted { .. } => "turnStarted",
+            ThreadEvent::UserMessage { .. } => "userMessage",
+            ThreadEvent::TextDelta { .. } => "textDelta",
+            ThreadEvent::ReasoningDelta { .. } => "reasoningDelta",
+            ThreadEvent::ItemStarted { .. } => "itemStarted",
+            ThreadEvent::ItemDelta { .. } => "itemDelta",
+            ThreadEvent::ItemCompleted { .. } => "itemCompleted",
+            ThreadEvent::Approval { .. } => "approval",
+            ThreadEvent::ApprovalDone { .. } => "approvalDone",
+            ThreadEvent::Usage { .. } => "usage",
+            ThreadEvent::Limits { .. } => "limits",
+            ThreadEvent::TurnEnded { .. } => "turnEnded",
+            ThreadEvent::QueueChanged { .. } => "queueChanged",
+            ThreadEvent::TitleChanged { .. } => "titleChanged",
+            ThreadEvent::Notice { .. } => "notice",
+            ThreadEvent::SessionEnded { .. } => "sessionEnded",
+        }
+    }
+
+    /// Streaming deltas (`textDelta`, `reasoningDelta`, `itemDelta`): sent on the wire, never persisted.
+    pub fn is_delta(&self) -> bool {
+        matches!(self, ThreadEvent::TextDelta { .. } | ThreadEvent::ReasoningDelta { .. } | ThreadEvent::ItemDelta { .. })
+    }
+}
+
+/// One item of a turn; the body's fields sit next to the common ones in JSON (`kind` tags the body).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatItem {
+    pub id: ItemId,
+    pub turn_id: TurnId,
+    pub started_at: i64,
+    pub ended_at: Option<i64>,
+    #[serde(flatten)]
+    pub body: ItemBody,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum ItemBody {
+    AgentMessage { text: String },
+    Reasoning { text: String },
+    Command { command: String, cwd: String, exit_code: Option<i32>, output_tail: String, duration_ms: Option<u64> },
+    FileChange { changes: Vec<FileChangeEntry> },
+    ToolCall { server: Option<String>, name: String, input_summary: String, result_summary: Option<String>, is_error: bool },
+    WebSearch { query: String, results: Option<Vec<WebSearchResult>> },
+    Plan { steps: Vec<PlanStep> },
+    Subagent { name: String, description: String, status: SubagentStatus },
+}
+
+impl ItemBody {
+    /// The JSON `kind` of this body.
+    pub fn kind_name(&self) -> &'static str {
+        match self {
+            ItemBody::AgentMessage { .. } => "agentMessage",
+            ItemBody::Reasoning { .. } => "reasoning",
+            ItemBody::Command { .. } => "command",
+            ItemBody::FileChange { .. } => "fileChange",
+            ItemBody::ToolCall { .. } => "toolCall",
+            ItemBody::WebSearch { .. } => "webSearch",
+            ItemBody::Plan { .. } => "plan",
+            ItemBody::Subagent { .. } => "subagent",
+        }
+    }
+}
+
+/// One file of a `fileChange` item. `unified_diff` is capped at 200 KB (`truncated` beyond).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileChangeEntry {
+    pub path: String,
+    pub kind: FileChangeKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_path: Option<String>,
+    pub unified_diff: String,
+    pub stats: FileStats,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FileChangeKind {
+    Add,
+    Edit,
+    Delete,
+    Rename,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileStats {
+    pub added: u32,
+    pub removed: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebSearchResult {
+    pub title: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanStep {
+    pub text: String,
+    pub status: PlanStepStatus,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PlanStepStatus {
+    Pending,
+    InProgress,
+    Done,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SubagentStatus {
+    Running,
+    Done,
+    Failed,
+}
+
+/// What started a turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TurnOrigin {
+    User,
+    Queue,
+    Routine,
+    Workflow,
+    Agent,
+    Conductor,
+}
+
+/// How a turn ended: `{ "status": "completed" }`, `{ "status": "interrupted" }` or
+/// `{ "status": "failed", "kind": FailKind, "message": string }`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum TurnStatus {
+    Completed,
+    Interrupted,
+    Failed { kind: FailKind, message: String },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FailKind {
+    ProcessExited,
+    Limit,
+    Auth,
+    Version,
+    Protocol,
+    Provider,
+}
+
+/// A question to the user: a command, a file change, a tool call, a plan, a free question or a permission change.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalRequest {
+    pub request_id: RequestId,
+    pub kind: ApprovalKind,
+    pub summary: String,
+    /// Provider-specific details for the card (command and cwd, diff, tool input); may be `null`.
+    #[serde(default)]
+    pub details: serde_json::Value,
+    pub options: Vec<ApprovalOption>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub questions: Option<Vec<ApprovalQuestion>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ApprovalKind {
+    Command,
+    FileChange,
+    Tool,
+    Plan,
+    Question,
+    Permissions,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalQuestion {
+    pub id: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choices: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalOption {
+    pub id: String,
+    pub label: String,
+    pub kind: OptionKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OptionKind {
+    AllowOnce,
+    AllowSession,
+    AllowAlways,
+    Deny,
+    Cancel,
+    Answer,
+}
+
+/// How an approval was settled.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalOutcome {
+    pub option_id: String,
+    pub kind: OptionKind,
+    pub by: ApprovedBy,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ApprovedBy {
+    User,
+    Timeout,
+    Closed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum UsageEventSource {
+    ProviderEvent,
+    Result,
+    Estimate,
+}
+
+/// One limit window of a provider account. `kind` is a `UsageWindowKind` of `src/shared/usage.ts` (`5h`, `7d`, ...).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LimitWindow {
+    pub kind: String,
+    pub used_percent: f64,
+    pub resets_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+/// A message waiting for the current turn to end (the queue lives in Rust).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueuedMessage {
+    pub id: String,
+    pub text: String,
+    #[serde(default)]
+    pub attachments: Vec<Attachment>,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NoticeLevel {
+    Info,
+    Warning,
+    Error,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TitleSource {
+    Auto,
+    Agent,
+    User,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SessionEndReason {
+    IdleStop,
+    Cap,
+    Exit,
+    Closed,
+    Crashed,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chat_event_json_matches_ts_fixture() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../test/fixtures/chat-events/all-variants.json");
+        let original: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let events: Vec<ThreadEvent> = serde_json::from_value(original.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&events).unwrap(), original);
+        let types: std::collections::BTreeSet<_> = events.iter().map(ThreadEvent::type_name).collect();
+        assert_eq!(types.len(), 17);
+        let kinds: std::collections::BTreeSet<_> = events
+            .iter()
+            .filter_map(|e| match e {
+                ThreadEvent::ItemStarted { item } | ThreadEvent::ItemCompleted { item } => Some(item.body.kind_name()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(kinds.len(), 8);
+    }
+
+    #[test]
+    fn type_names_match_the_serialized_tag_and_deltas_are_flagged() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../test/fixtures/chat-events/all-variants.json");
+        let events: Vec<ThreadEvent> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        for e in &events {
+            let v = serde_json::to_value(e).unwrap();
+            assert_eq!(v["type"], e.type_name());
+            assert_eq!(e.is_delta(), matches!(e.type_name(), "textDelta" | "reasoningDelta" | "itemDelta"));
+            if let ThreadEvent::ItemStarted { item } | ThreadEvent::ItemCompleted { item } = e {
+                assert_eq!(v["item"]["kind"], item.body.kind_name());
+            }
+        }
+    }
+
+    #[test]
+    fn unknown_fields_are_ignored() {
+        let e: ThreadEvent =
+            serde_json::from_value(serde_json::json!({ "type": "textDelta", "itemId": "a", "text": "b", "extra": 1 })).unwrap();
+        assert_eq!(e, ThreadEvent::TextDelta { item_id: ItemId("a".into()), text: "b".into() });
+    }
+}

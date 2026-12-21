@@ -10,6 +10,7 @@ license.workspace = true
 unimux-core.workspace = true
 unimux-ipc.workspace = true
 unimux-state.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["net", "rt"] }
 parking_lot.workspace = true

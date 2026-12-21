@@ -1,0 +1,341 @@
+[
+  {
+    "type": "sessionReady",
+    "providerSessionId": "8d0c2f4e-1b7a-4c39-9e65-2f1d3a4b5c6d",
+    "model": "claude-sonnet-4-5",
+    "cwd": "D:\\Projects\\demo app",
+    "capabilities": {
+      "steer": true,
+      "interrupt": true,
+      "resume": true,
+      "fork": true,
+      "models": true,
+      "approvals": true,
+      "usage": true,
+      "limits": true,
+      "setMode": false
+    }
+  },
+  {
+    "type": "turnStarted",
+    "turnId": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1",
+    "origin": "user"
+  },
+  {
+    "type": "userMessage",
+    "itemId": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1:0",
+    "text": "Fix the failing test and explain why it failed.",
+    "attachments": [
+      { "kind": "path", "path": "src/main.rs", "mime": null },
+      { "kind": "image", "path": "C:\\Temp\\screen shot.png", "mime": "image/png" }
+    ]
+  },
+  {
+    "type": "textDelta",
+    "itemId": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1:1",
+    "text": "Looking at the test"
+  },
+  {
+    "type": "reasoningDelta",
+    "itemId": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1:2",
+    "text": "The assertion compares"
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1:1",
+      "turnId": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1",
+      "startedAt": 1766300000000,
+      "endedAt": null,
+      "kind": "agentMessage",
+      "text": ""
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1:2",
+      "turnId": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1",
+      "startedAt": 1766300000100,
+      "endedAt": 1766300001200,
+      "kind": "reasoning",
+      "text": "The assertion compares a sorted list with an unsorted one."
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "toolu_01ABCdef",
+      "turnId": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1",
+      "startedAt": 1766300001300,
+      "endedAt": null,
+      "kind": "command",
+      "command": "cargo test -p demo",
+      "cwd": "D:\\Projects\\demo app",
+      "exitCode": null,
+      "outputTail": "",
+      "durationMs": null
+    }
+  },
+  {
+    "type": "itemDelta",
+    "itemId": "toolu_01ABCdef",
+    "outputTail": "running 3 tests\n"
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "toolu_01ABCdef",
+      "turnId": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1",
+      "startedAt": 1766300001300,
+      "endedAt": 1766300004300,
+      "kind": "command",
+      "command": "cargo test -p demo",
+      "cwd": "D:\\Projects\\demo app",
+      "exitCode": 101,
+      "outputTail": "test result: FAILED. 2 passed; 1 failed\n",
+      "durationMs": 3000
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1:3",
+      "turnId": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1",
+      "startedAt": 1766300004400,
+      "endedAt": 1766300004500,
+      "kind": "fileChange",
+      "changes": [
+        {
+          "path": "src/sort.rs",
+          "kind": "edit",
+          "unifiedDiff": "--- a/src/sort.rs\n+++ b/src/sort.rs\n@@ -1,3 +1,3 @@\n-fn f() {}\n+fn f() { v.sort(); }\n",
+          "stats": { "added": 1, "removed": 1 },
+          "truncated": false
+        },
+        {
+          "path": "src/order.rs",
+          "kind": "rename",
+          "oldPath": "src/sorting.rs",
+          "unifiedDiff": "",
+          "stats": { "added": 0, "removed": 0 },
+          "truncated": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1:4",
+      "turnId": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1",
+      "startedAt": 1766300004600,
+      "endedAt": null,
+      "kind": "toolCall",
+      "server": "unimux",
+      "name": "notes",
+      "inputSummary": "{\"action\":\"list\"}",
+      "resultSummary": null,
+      "isError": false
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1:4",
+      "turnId": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1",
+      "startedAt": 1766300004600,
+      "endedAt": 1766300004700,
+      "kind": "toolCall",
+      "server": null,
+      "name": "Grep",
+      "inputSummary": "pattern: sort",
+      "resultSummary": "No matches",
+      "isError": true
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1:5",
+      "turnId": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1",
+      "startedAt": 1766300004800,
+      "endedAt": null,
+      "kind": "webSearch",
+      "query": "rust sort stable",
+      "results": null
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1:5",
+      "turnId": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1",
+      "startedAt": 1766300004800,
+      "endedAt": 1766300005800,
+      "kind": "webSearch",
+      "query": "rust sort stable",
+      "results": [
+        { "title": "slice::sort", "url": "https://doc.rust-lang.org/std/primitive.slice.html#method.sort" }
+      ]
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1:6",
+      "turnId": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1",
+      "startedAt": 1766300005900,
+      "endedAt": 1766300005900,
+      "kind": "plan",
+      "steps": [
+        { "text": "Reproduce the failure", "status": "done" },
+        { "text": "Sort before comparing", "status": "inProgress" },
+        { "text": "Run the suite", "status": "pending" }
+      ]
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1:7",
+      "turnId": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1",
+      "startedAt": 1766300006000,
+      "endedAt": null,
+      "kind": "subagent",
+      "name": "reviewer",
+      "description": "Review the fix",
+      "status": "running"
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1:7",
+      "turnId": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1",
+      "startedAt": 1766300006000,
+      "endedAt": 1766300009000,
+      "kind": "subagent",
+      "name": "reviewer",
+      "description": "Review the fix",
+      "status": "failed"
+    }
+  },
+  {
+    "type": "approval",
+    "request": {
+      "requestId": "6a1f0b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c",
+      "kind": "command",
+      "summary": "Run npm install",
+      "details": { "command": "npm install", "cwd": "D:\\Projects\\demo app" },
+      "options": [
+        { "id": "allow", "label": "Allow once", "kind": "allowOnce" },
+        { "id": "session", "label": "Allow for this session", "kind": "allowSession" },
+        { "id": "always", "label": "Always allow", "kind": "allowAlways" },
+        { "id": "deny", "label": "Deny", "kind": "deny" },
+        { "id": "cancel", "label": "Cancel the turn", "kind": "cancel" }
+      ]
+    }
+  },
+  {
+    "type": "approval",
+    "request": {
+      "requestId": "7b2a1c3d-4e5f-4a6b-9c7d-8e9f0a1b2c3d",
+      "kind": "question",
+      "summary": "Which database?",
+      "details": null,
+      "options": [{ "id": "answer", "label": "Answer", "kind": "answer" }],
+      "questions": [
+        { "id": "db", "text": "Which database should the tests use?", "choices": ["sqlite", "postgres"] },
+        { "id": "why", "text": "Anything else?" }
+      ]
+    }
+  },
+  {
+    "type": "approvalDone",
+    "requestId": "6a1f0b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c",
+    "decision": { "optionId": "deny", "kind": "deny", "by": "timeout" }
+  },
+  {
+    "type": "usage",
+    "turnId": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1",
+    "model": "claude-sonnet-4-5",
+    "tokens": {
+      "inputUncached": 1200,
+      "inputCached": 30000,
+      "cacheWrite5m": 1500,
+      "cacheWrite1h": null,
+      "output": 640,
+      "reasoning": null
+    },
+    "reportedCostUsd": 0.0421,
+    "source": "result"
+  },
+  {
+    "type": "usage",
+    "turnId": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:2",
+    "model": "gpt-5-codex",
+    "tokens": {
+      "inputUncached": 900,
+      "inputCached": null,
+      "cacheWrite5m": null,
+      "cacheWrite1h": null,
+      "output": 120,
+      "reasoning": 64
+    },
+    "reportedCostUsd": null,
+    "source": "provider-event"
+  },
+  {
+    "type": "limits",
+    "provider": "codex",
+    "windows": [
+      { "kind": "5h", "usedPercent": 42.5, "resetsAt": 1766310000, "label": "5 hours" },
+      { "kind": "7d", "usedPercent": 12.25, "resetsAt": 1766900000 }
+    ]
+  },
+  {
+    "type": "turnEnded",
+    "turnId": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1",
+    "status": { "status": "completed" },
+    "durationMs": 9000
+  },
+  {
+    "type": "turnEnded",
+    "turnId": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:2",
+    "status": { "status": "interrupted" },
+    "durationMs": 1500
+  },
+  {
+    "type": "turnEnded",
+    "turnId": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:3",
+    "status": { "status": "failed", "kind": "process-exited", "message": "The provider exited with code 1" },
+    "durationMs": 250
+  },
+  {
+    "type": "queueChanged",
+    "items": [
+      {
+        "id": "c4d5e6f7-a8b9-4c0d-9e1f-2a3b4c5d6e7f",
+        "text": "Then update the changelog",
+        "attachments": [],
+        "createdAt": 1766300010000
+      }
+    ]
+  },
+  {
+    "type": "titleChanged",
+    "title": "Fix the sort test",
+    "source": "agent"
+  },
+  {
+    "type": "notice",
+    "level": "warning",
+    "key": "Sesja wznowiona po zmianie konta",
+    "params": { "provider": "claude" }
+  },
+  {
+    "type": "sessionEnded",
+    "reason": "idle-stop"
+  }
+]

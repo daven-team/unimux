@@ -1,0 +1,284 @@
+//! Thread index and wire types (contract 5.3), serde camelCase mirrors of `src/shared/chat.ts`. Optional fields (`?` in
+//! the contract) are skipped when absent; `T | null` fields serialize as `null`.
+use serde::{Deserialize, Serialize};
+use unimux_core::usage::TokenCounts;
+use unimux_providers::ProviderId;
+
+use crate::adapter::{PermissionLevel, UserInput};
+use crate::event::{ThreadEvent, TitleSource, TurnOrigin};
+use crate::ids::ThreadId;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ThreadStatus {
+    Idle,
+    Starting,
+    Resuming,
+    Working,
+    NeedsYou,
+    Stopped,
+    Error,
+}
+
+/// One thread of the index (`<data>/chat/threads.json`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatThread {
+    pub id: ThreadId,
+    pub agent_ref: String,
+    pub project_id: String,
+    pub cwd: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<ThreadWorktree>,
+    pub title: String,
+    pub title_source: TitleSource,
+    pub provider: ProviderId,
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_session_id: Option<String>,
+    pub permission: PermissionLevel,
+    pub status: ThreadStatus,
+    pub created_at: i64,
+    pub updated_at: i64,
+    #[serde(default)]
+    pub archived: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_thread_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_from_item_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spawn: Option<ThreadSpawn>,
+    #[serde(default)]
+    pub unread: u32,
+    #[serde(default)]
+    pub needs_you: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_usd: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<TokenCounts>,
+}
+
+/// The worktree a thread runs in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadWorktree {
+    pub path: String,
+    pub branch: String,
+}
+
+/// Who started a thread that an agent asked for, and at which depth (0 = started by the user).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadSpawn {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_thread_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_cell_id: Option<String>,
+    pub depth: u32,
+    pub at: i64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadFilter {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_ref: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub include_archived: bool,
+}
+
+/// One line of `<data>/chat/threads/<threadId>.jsonl`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersistedEvent {
+    pub seq: u64,
+    pub at: i64,
+    pub event: ThreadEvent,
+}
+
+/// A page of a thread's events, newest last; `cursor` (`"<file>:<byteOffset>"`) reads the next older page.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadPage {
+    pub thread_id: ThreadId,
+    pub events: Vec<PersistedEvent>,
+    pub cursor: Option<String>,
+    pub has_older: bool,
+}
+
+/// What one window receives on the `chat` port per coalescing window.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatWireBatch {
+    pub seq: u64,
+    pub threads: Vec<WireThread>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WireThread {
+    pub thread_id: ThreadId,
+    pub events: Vec<ThreadEvent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<ThreadStatus>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartThreadRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_ref: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<ProviderId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    pub project_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission: Option<PermissionLevel>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_thread_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initial_message: Option<UserInput>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<TurnOrigin>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub worktree: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelInfo {
+    pub id: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub default: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hidden: bool,
+}
+
+/// The command a terminal cell runs to take a thread over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HandoffCommand {
+    Resume,
+}
+
+/// What "open in terminal" hands to a cell: resume `session_id` of `provider` in `cwd`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalHandoff {
+    pub cell_command: HandoffCommand,
+    pub provider: ProviderId,
+    pub session_id: String,
+    pub cwd: String,
+}
+
+/// How an agent definition starts a thread (contract 4.5; 09 fills it, 05 ships built-in agents only).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentLaunchSpec {
+    pub agent_ref: String,
+    pub provider: ProviderId,
+    pub model: Option<String>,
+    pub permission: PermissionLevel,
+    pub instructions: String,
+    pub skills: Vec<String>,
+    pub mcp_servers: Vec<String>,
+    pub agents_json: Option<serde_json::Value>,
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn thread_skips_absent_optionals_and_keeps_nullable_model() {
+        let t = ChatThread {
+            id: ThreadId("3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d".into()),
+            agent_ref: "builtin:claude".into(),
+            project_id: "p1".into(),
+            cwd: "D:\\demo".into(),
+            worktree: None,
+            title: "New chat".into(),
+            title_source: TitleSource::Auto,
+            provider: ProviderId::new("claude").unwrap(),
+            model: None,
+            provider_session_id: None,
+            permission: PermissionLevel::Ask,
+            status: ThreadStatus::NeedsYou,
+            created_at: 1,
+            updated_at: 2,
+            archived: false,
+            parent_thread_id: None,
+            branch_from_item_id: None,
+            channel_id: None,
+            spawn: Some(ThreadSpawn { by_thread_id: None, by_cell_id: Some("c1".into()), depth: 1, at: 3 }),
+            unread: 0,
+            needs_you: true,
+            cost_usd: None,
+            tokens: None,
+        };
+        let v = serde_json::to_value(&t).unwrap();
+        assert_eq!(
+            v,
+            json!({
+                "id": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d", "agentRef": "builtin:claude", "projectId": "p1", "cwd": "D:\\demo",
+                "title": "New chat", "titleSource": "auto", "provider": "claude", "model": null, "permission": "ask",
+                "status": "needsYou", "createdAt": 1, "updatedAt": 2, "archived": false,
+                "spawn": { "byCellId": "c1", "depth": 1, "at": 3 }, "unread": 0, "needsYou": true
+            })
+        );
+        assert_eq!(serde_json::from_value::<ChatThread>(v).unwrap(), t);
+    }
+
+    #[test]
+    fn requests_and_small_types_use_the_renderer_shape() {
+        let r: StartThreadRequest =
+            serde_json::from_value(json!({ "projectId": "p1", "provider": "codex", "origin": "agent" })).unwrap();
+        assert_eq!(r.project_id, "p1");
+        assert_eq!(r.origin, Some(TurnOrigin::Agent));
+        assert!(!r.worktree);
+        assert_eq!(serde_json::to_value(&r).unwrap(), json!({ "projectId": "p1", "provider": "codex", "origin": "agent" }));
+        let m: ModelInfo = serde_json::from_value(json!({ "id": "a", "label": "A", "default": true })).unwrap();
+        assert!(m.default && !m.hidden);
+        let h = TerminalHandoff {
+            cell_command: HandoffCommand::Resume,
+            provider: ProviderId::new("codex").unwrap(),
+            session_id: "s".into(),
+            cwd: "/tmp".into(),
+        };
+        assert_eq!(
+            serde_json::to_value(&h).unwrap(),
+            json!({ "cellCommand": "resume", "provider": "codex", "sessionId": "s", "cwd": "/tmp" })
+        );
+        let page = ThreadPage { thread_id: ThreadId("t".into()), events: vec![], cursor: None, has_older: false };
+        assert_eq!(
+            serde_json::to_value(&page).unwrap(),
+            json!({ "threadId": "t", "events": [], "cursor": null, "hasOlder": false })
+        );
+        let batch = ChatWireBatch {
+            seq: 7,
+            threads: vec![WireThread { thread_id: ThreadId("t".into()), events: vec![], status: Some(ThreadStatus::Working) }],
+        };
+        assert_eq!(
+            serde_json::to_value(&batch).unwrap(),
+            json!({ "seq": 7, "threads": [{ "threadId": "t", "events": [], "status": "working" }] })
+        );
+        assert_eq!(serde_json::to_value(ThreadFilter::default()).unwrap(), json!({}));
+    }
+}

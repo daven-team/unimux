@@ -1,10 +1,10 @@
 //! unimux 1.3.0: chat sessions with provider CLIs (adapters, the normalized event model, the thread store).
-pub const CRATE_PURPOSE: &str = "chat sessions";
+pub mod adapter;
+pub mod event;
+pub mod ids;
+pub mod thread;
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn crate_is_in_the_workspace() {
-        assert_eq!(super::CRATE_PURPOSE, "chat sessions");
-    }
-}
+pub use adapter::*;
+pub use event::*;
+pub use ids::*;
+pub use thread::*;

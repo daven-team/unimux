@@ -656,3 +656,46 @@ pub fn instructions(role: Option<Role>, who: &Who, delegation: &Delegation) -> S
         role.as_str()
     )
 }
+
+/// The MCP client a catalog variant is written for (1.3.0): Claude, Codex or an ACP agent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum McpClientKind {
+    Claude,
+    Codex,
+    Acp,
+}
+
+/// The role a catalog variant serves (1.3.0). `Member` is a role-less cell with app tools; `AgentSession` an Agent-mode
+/// chat thread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RoleKind {
+    Coordinator,
+    Worker,
+    Member,
+    AgentSession,
+}
+
+/// One tool list variant: which client reads it and in which role.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogVariant {
+    pub client: McpClientKind,
+    pub role: RoleKind,
+}
+
+#[cfg(test)]
+mod kind_tests {
+    use super::*;
+
+    #[test]
+    fn catalog_kinds_use_the_contract_json_names() {
+        assert_eq!(serde_json::to_value(McpClientKind::Acp).unwrap(), "acp");
+        assert_eq!(serde_json::to_value(RoleKind::AgentSession).unwrap(), "agentSession");
+        let v = CatalogVariant { client: McpClientKind::Codex, role: RoleKind::Member };
+        assert_eq!(serde_json::to_value(v).unwrap(), serde_json::json!({ "client": "codex", "role": "member" }));
+        let set: std::collections::HashSet<CatalogVariant> = [v, v].into_iter().collect();
+        assert_eq!(set.len(), 1);
+    }
+}
