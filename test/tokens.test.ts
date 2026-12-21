@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain ESM script without types
 import { TOKENS_CSS, contrastRatio, parseTokens, resolveToken } from '../scripts/tokens-lib.mjs';
-import { CAPTION_COLORS, CARD_BG, CHART_SERIES, PROVIDER_COLORS, PROVIDER_TOKEN_IDS, STATUS_COLORS, WINDOW_BG, providerColor, providerVar } from '../src/renderer/src/theme/tokens';
+import { CAPTION_COLORS, CARD_BG, CHART_SERIES, FIND_COLORS, PROVIDER_COLORS, PROVIDER_TOKEN_IDS, STATUS_COLORS, WINDOW_BG, providerColor, providerVar } from '../src/renderer/src/theme/tokens';
 import { CELL_GAP, CELL_HEAD_HEIGHT } from '../src/shared/cellBox';
 import { DEFAULT_SSH_THEME, sshThemeById } from '../src/shared/sshThemes';
 
@@ -39,6 +39,7 @@ describe('design tokens', () => {
     expect(CARD_BG).toBe(v('--surface-card'));
     expect(WINDOW_BG).toBe(v('--surface-chrome'));
     expect(CAPTION_COLORS.background).toBe(WINDOW_BG);
+    expect([FIND_COLORS.match, FIND_COLORS.current, FIND_COLORS.currentText]).toEqual([v('--find-match'), v('--status-warning'), v('--text-on-accent')]);
     for (const id of [...PROVIDER_TOKEN_IDS, 'custom'] as const) expect(PROVIDER_COLORS[id]).toBe(v(`--provider-${id}`));
     expect(CHART_SERIES.map((_, i) => v(`--chart-${i + 1}`))).toEqual([...CHART_SERIES]);
     for (const [k, hex] of Object.entries(STATUS_COLORS)) expect(hex).toBe(v(`--status-${k}`));
@@ -56,6 +57,8 @@ describe('design tokens', () => {
       expect(contrastRatio(v('--text-primary'), v(bg))).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(v('--text-secondary'), v(bg))).toBeGreaterThanOrEqual(4.5);
     }
+    expect(contrastRatio(v('--text-primary'), v('--find-match'))).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(v('--text-on-accent'), v('--status-warning'))).toBeGreaterThanOrEqual(4.5);
     for (const bg of ['--surface-page', '--surface-card']) expect(contrastRatio(v('--text-muted'), v(bg))).toBeGreaterThanOrEqual(3);
     expect(contrastRatio(v('--text-on-accent'), v('--accent'))).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(sshThemeById(DEFAULT_SSH_THEME).colors.brightBlack, CARD_BG)).toBeGreaterThanOrEqual(3);

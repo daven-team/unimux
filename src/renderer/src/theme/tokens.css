@@ -15,6 +15,8 @@
   --status-working: var(--status-warning);
   /* "Needs you": blue, so it never reads as done (green) or working (yellow) at a glance in the grid. */
   --status-waiting: #8fb8ff;
+  /* Find: the matches (opaque, xterm takes no alpha); the current one is --status-warning under --text-on-accent. */
+  --find-match: #4d4733;
   --provider-claude: #e8916b; --provider-codex: #86d4a0; --provider-opencode: #c7c7cc; --provider-cursor: #b4b4f0;
   --provider-grok: #d4d4d8; --provider-gemini: #8ab4f8; --provider-antigravity: #bef264; --provider-copilot: #a78bfa;
   --provider-cline: #7dd3fc; --provider-kimi: #f0abfc; --provider-mistral: #fdba74; --provider-devin: #5eead4;

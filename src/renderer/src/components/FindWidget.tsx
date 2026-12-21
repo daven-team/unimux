@@ -1,20 +1,13 @@
 // The find widget inside one file, in the style of VS Code: a small box floating at the top right of the text, a find field with
 // the match case / whole word / regexp toggles, the counter, previous / next and close, and (in editable files) a replace row.
 // The code editor (editorFind.tsx) drives @codemirror/search with it, the Markdown preview (MarkdownPreview.tsx) its rendered text.
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { findCounter, findKey, type FindOptions } from '../../../shared/findText';
 import { useI18n } from '../i18n';
-import { IX } from './icons';
+import { Button, IconButton, Input, SearchField, type IconName } from '../ui';
 import './findWidget.css';
 
 export type FindToggles = Omit<FindOptions, 'query'>;
-
-const Svg = ({ children }: { children: ReactNode }) => (
-  <svg width={14} height={14} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
-);
-const IUp = () => <Svg><path d="M8 12.5v-9M4 7.5l4-4 4 4" /></Svg>;
-const IDown = () => <Svg><path d="M8 3.5v9M4 8.5l4 4 4-4" /></Svg>;
-const IExpand = () => <Svg><path d="M6 4l4 4-4 4" /></Svg>;
 
 export interface FindWidgetProps {
   query: string;
@@ -47,6 +40,9 @@ export interface FindWidgetProps {
   isFindKey?(e: KeyboardEvent): boolean;
 }
 
+/** The buttons of the box leave the keyboard in its field. */
+const keepFocus = (e: MouseEvent) => e.preventDefault();
+
 const isMod = (e: KeyboardEvent) => (window.mc.platform === 'darwin' ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey);
 
 export function FindWidget(props: FindWidgetProps) {
@@ -72,8 +68,7 @@ export function FindWidget(props: FindWidgetProps) {
     const key = e.key;
     const shortcut = findKey(e, window.mc.platform);
     let handled = true;
-    if (key === 'Escape') props.onClose();
-    else if (key === 'F3') (e.shiftKey ? props.onPrev : props.onNext)();
+    if (key === 'F3') (e.shiftKey ? props.onPrev : props.onNext)();
     else if (key === 'Enter' && field === 'find') (e.shiftKey ? props.onPrev : props.onNext)();
     else if (key === 'Enter' && field === 'replace' && replace) (isMod(e) && e.altKey ? replace.onReplaceAll : replace.onReplace)();
     else if (shortcut === 'find' || (shortcut === 'replace' && !replace) || props.isFindKey?.(e)) { findInput.current?.focus(); findInput.current?.select(); }
@@ -88,44 +83,40 @@ export function FindWidget(props: FindWidgetProps) {
     if (handled) { e.preventDefault(); e.stopPropagation(); }
   };
 
-  const toggle = (name: keyof FindToggles, label: string, combo: string, glyph: ReactNode) => (
-    <button type="button" className={`find-toggle ${toggles[name] ? 'on' : ''}`} title={`${label} (${combo})`} aria-label={label} aria-pressed={toggles[name]}
-      data-find={name} onMouseDown={(e) => e.preventDefault()} onClick={() => props.onToggle(name)}>{glyph}</button>
+  const toggle = (name: keyof FindToggles, label: string, combo: string, icon: IconName) => (
+    <IconButton size="sm" icon={icon} label={`${label} (${combo})`} pressed={toggles[name]} data-find={name} onMouseDown={keepFocus} onClick={() => props.onToggle(name)} />
   );
-  const iconButton = (label: string, hint: string, action: string, onClick: () => void, icon: ReactNode, disabled = false) => (
-    <button type="button" className="btn ghost icon find-button" title={hint ? `${label} (${hint})` : label} aria-label={label} data-find={action}
-      disabled={disabled} onMouseDown={(e) => e.preventDefault()} onClick={onClick}>{icon}</button>
+  const iconButton = (label: string, hint: string, action: string, onClick: () => void, icon: IconName, disabled = false) => (
+    <IconButton size="sm" icon={icon} label={`${label} (${hint})`} data-find={action} disabled={disabled} onMouseDown={keepFocus} onClick={onClick} />
   );
   // Replace and Replace all are words, not icons: the two arrows of other editors are hard to tell apart at this size.
   const textButton = (label: string, hint: string, action: string, onClick: () => void, disabled: boolean) => (
-    <button type="button" className="btn ghost small find-text-button" title={`${label} (${hint})`} data-find={action}
-      disabled={disabled} onMouseDown={(e) => e.preventDefault()} onClick={onClick}>{label}</button>
+    <Button size="sm" variant="ghost" title={`${label} (${hint})`} data-find={action} disabled={disabled} onMouseDown={keepFocus} onClick={onClick}>{label}</Button>
   );
-  const replaceLabel = replace?.open ? tr('Ukryj zamianę') : tr('Pokaż zamianę');
   return (
+    // Escape closes the box from anywhere in it, also with text in the field (a SearchField alone would clear it first): the
+    // capture handler runs before the field's, and data-ui-own-escape keeps the key from a dialog around the box (ui/layers.ts).
     <div data-testid="find-widget" className={`find-widget ${replace ? 'with-replace' : ''} ${replace?.open ? 'replacing' : ''}`} role="search" aria-label={props.label ?? tr('Znajdź w pliku')}
-      onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); props.onClose(); } }}>
-      {replace && <button type="button" className="find-expand" title={replaceLabel} aria-label={replaceLabel} aria-expanded={replace.open} data-find="expand"
-        onMouseDown={(e) => e.preventDefault()} onClick={() => replace.onOpen(!replace.open)}><span className={replace.open ? 'open' : ''}><IExpand /></span></button>}
+      data-ui-own-escape="" onKeyDownCapture={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); props.onClose(); } }}>
+      {replace && <IconButton size="sm" className="find-expand" icon={replace.open ? 'chevron-down' : 'chevron-right'} label={replace.open ? tr('Ukryj zamianę') : tr('Pokaż zamianę')}
+        aria-expanded={replace.open} data-find="expand" onMouseDown={keepFocus} onClick={() => replace.onOpen(!replace.open)} />}
       <div className="find-rows">
         <div className="find-row">
-          <div className={`find-field ${text && empty ? 'no-match' : ''}`}>
-            <input ref={findInput} className="find-input" main-field="true" type="text" spellCheck={false} autoComplete="off" placeholder={tr('Znajdź')} aria-label={tr('Znajdź')}
-              value={text} onChange={(e) => { const value = e.target.value; setText(value); sent.current = value; props.onQuery(value); }} onKeyDown={(e) => onKey(e, 'find')} />
-            {toggle('caseSensitive', tr('Uwzględnij wielkość liter'), 'Alt+C', <span className="find-glyph">Aa</span>)}
-            {toggle('wholeWord', tr('Całe słowa'), 'Alt+W', <span className="find-glyph find-glyph-word">ab</span>)}
-            {toggle('regexp', tr('Wyrażenie regularne'), 'Alt+R', <span className="find-glyph">.*</span>)}
-          </div>
-          <span className={`find-count ${empty ? 'empty' : ''}`} role="status" aria-live="polite">{counter ? tr(counter.key, counter.params) : ''}</span>
-          {iconButton(tr('Poprzednie wystąpienie'), 'Shift+Enter', 'prev', props.onPrev, <IUp />, none)}
-          {iconButton(tr('Następne wystąpienie'), 'Enter', 'next', props.onNext, <IDown />, none)}
-          {iconButton(tr('Zamknij wyszukiwanie'), 'Esc', 'close', props.onClose, <IX />)}
+          <SearchField ref={findInput} className="find-field" main-field="true" autoComplete="off" placeholder={tr('Znajdź')} aria-label={tr('Znajdź')}
+            value={text} onChange={(value) => { setText(value); sent.current = value; props.onQuery(value); }} onKeyDown={(e) => onKey(e, 'find')}
+            trailing={<>
+              {toggle('caseSensitive', tr('Uwzględnij wielkość liter'), 'Alt+C', 'match-case')}
+              {toggle('wholeWord', tr('Całe słowa'), 'Alt+W', 'whole-word')}
+              {toggle('regexp', tr('Wyrażenie regularne'), 'Alt+R', 'regex')}
+            </>} />
+          <span data-testid="find-count" data-empty={empty || undefined} className="find-count" role="status" aria-live="polite">{counter ? tr(counter.key, counter.params) : ''}</span>
+          {iconButton(tr('Poprzednie wystąpienie'), 'Shift+Enter', 'prev', props.onPrev, 'move-up', none)}
+          {iconButton(tr('Następne wystąpienie'), 'Enter', 'next', props.onNext, 'move-down', none)}
+          {iconButton(tr('Zamknij wyszukiwanie'), 'Esc', 'close', props.onClose, 'close')}
         </div>
         {replace?.open && <div className="find-row">
-          <div className="find-field">
-            <input ref={replaceInput} className="find-input" type="text" spellCheck={false} autoComplete="off" placeholder={tr('Zamień na')} aria-label={tr('Zamień na')}
-              value={replaceText} onChange={(e) => { setReplaceText(e.target.value); replace.onValue(e.target.value); }} onKeyDown={(e) => onKey(e, 'replace')} />
-          </div>
+          <Input ref={replaceInput} className="find-field" autoComplete="off" placeholder={tr('Zamień na')} aria-label={tr('Zamień na')}
+            value={replaceText} onChange={(value) => { setReplaceText(value); replace.onValue(value); }} onKeyDown={(e) => onKey(e, 'replace')} />
           {textButton(tr('Zamień'), 'Enter', 'replace', replace.onReplace, none)}
           {textButton(tr('Zamień wszystko'), window.mc.platform === 'darwin' ? 'Cmd+Alt+Enter' : 'Ctrl+Alt+Enter', 'replace-all', replace.onReplaceAll, none)}
         </div>}

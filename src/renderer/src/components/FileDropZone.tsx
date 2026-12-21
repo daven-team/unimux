@@ -3,6 +3,7 @@ import { useI18n } from '../i18n';
 import { fileDropZoneSide } from '../../../shared/fileDrop';
 import { isFileDrag, openFileDrop, readFileDrop } from '../fileDrop';
 import { useSplitStore } from '../splitView';
+import './fileDropZone.css';
 
 /** A drag that stops sending dragover for this long has left the grid (WebKit gives dragleave no relatedTarget). */
 const IDLE_MS = 600;
@@ -75,7 +76,7 @@ export function FileDropZone() {
       data-testid="file-drop-zone"
       data-side={side}
       data-state={over ? 'over' : undefined}
-      className={`file-drop-zone file-drop-zone-${side} ${over ? 'file-drop-zone-over' : ''}`}
+      className="file-drop-zone"
       style={style}
       role="status"
       onDragEnter={(e) => { e.preventDefault(); setOver(true); }}

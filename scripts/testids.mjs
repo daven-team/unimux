@@ -217,7 +217,7 @@ export function renderedTestIds(files) {
       if (text) (cut ? prefixes : exact).add(text);
     }
     // A ui Dialog names its parts after its own id (ui/Dialog.tsx).
-    for (const m of source.matchAll(/\btestId="(dialog-[^"]*)"/g)) for (const part of ['title', 'body', 'foot']) exact.add(`${m[1]}-${part}`);
+    for (const m of source.matchAll(/\btestId="(dialog-[^"]*)"/g)) for (const part of ['title', 'close', 'body', 'foot']) exact.add(`${m[1]}-${part}`);
     // A menu item's own id (ContextMenu's `testId: '...'` property).
     for (const m of source.matchAll(/\btestId:\s*(['"`])((?:(?!\1)[^\\]|\\.)*)\1/g)) {
       const [text, cut] = cutAtTemplate(m[2]);

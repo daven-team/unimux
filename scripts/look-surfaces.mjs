@@ -14,6 +14,7 @@
 import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { scratchHome } from './app-env.mjs';
 import { tid, tidStart } from './testids.mjs';
 import { sleep, waitFor } from './tauri-app.mjs';
 
@@ -88,6 +89,21 @@ export function lookEnv(ctx) {
   writeFileSync(sh, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`);
   chmodSync(sh, 0o755);
   return { UNIMUX_CLAUDE_PATH: sh };
+}
+
+/** The conversation of the `dialog-conv-export` surface (`seedConversation` writes it into the scratch home). */
+const LOOK_SESSION = '0b8f3c1e-6a52-4d7b-9c1f-2e5a7d904b13';
+
+/** Writes one short Claude conversation of the scratch project into the scratch home of the check run. */
+function seedConversation(ctx) {
+  const dir = join(scratchHome(ctx.scratch).home, '.claude', 'projects', ctx.project.replace(/[^a-zA-Z0-9]/g, '-'));
+  mkdirSync(dir, { recursive: true });
+  const base = { isSidechain: false, cwd: ctx.project, sessionId: LOOK_SESSION };
+  const say = (role, uuid, content) => ({ ...base, type: role, uuid, timestamp: '2026-10-24T09:00:00.000Z', message: { role, content, ...(role === 'assistant' ? { model: 'claude-opus-5-5' } : {}) } });
+  writeFileSync(join(dir, `${LOOK_SESSION}.jsonl`), `${[
+    say('user', 'u1', 'Check the palette of this window.'),
+    say('assistant', 'a1', [{ type: 'text', text: 'Every colour comes from the tokens.' }]),
+  ].map((l) => JSON.stringify(l)).join('\n')}\n`);
 }
 
 /** Gives the keyboard focus to the seeded cell `id` (a press on its card marks it focused, CellView.markFocused). */
@@ -200,6 +216,16 @@ const checkDialog = (page, testId, focusId) => page.evaluate(`(() => {
   if (${js(focusId)} && focus?.dataset.testid !== ${js(focusId)} && focus?.id !== ${js(focusId)}) out.push('the focus is on ' + (focus?.dataset.testid || focus?.id || focus?.tagName));
   return out;
 })()`);
+
+/** Opens the find bar of the first seeded terminal with its shortcut, pressed in the terminal. */
+async function openFindBar(page) {
+  const mac = process.platform === 'darwin';
+  const inCard = `document.querySelector('[data-cell-id="' + ${js(SEED_CELLS[0])} + '"]')?.contains(document.activeElement)`;
+  await page.evaluate(`(window.__mc.terminals.focus(${js(SEED_CELLS[0])}), true)`);
+  await waitFor(page, inCard, 10000, 'the keyboard in the first terminal');
+  await page.evaluate(`(document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'F', code: 'KeyF', shiftKey: true, ctrlKey: ${!mac}, metaKey: ${mac}, bubbles: true, cancelable: true })), true)`);
+  await waitFor(page, `!!document.querySelector(${js(tid('find-widget'))})`, 10000, 'the find bar');
+}
 
 /** @type {Array<{ id: string; root: string; open(page: any, ctx: any): Promise<void>; check?(page: any): Promise<string[]>; allow?: string[] }>} */
 export const SURFACES = [
@@ -453,5 +479,84 @@ export const SURFACES = [
       await sleep(200); // The chosen tab's colour has a short transition.
     },
     check: (page) => checkDialog(page, 'dialog-history', ''),
+  },
+  {
+    // Plan 02 CL-2.7: the new grid dialog on its default 2x2 with the first cell marked for a merge. It opens on the chosen size;
+    // the profile dots show the user's own colours ([data-user-color]).
+    id: 'dialog-grid',
+    root: tid('dialog-grid'),
+    async open(page) {
+      await openDialog(page, `{ modal: { kind: 'grid', projectId: 'look' } }`, 'dialog-grid');
+      await page.evaluate(`(document.querySelector(${js(`${tid('dialog-grid-preview')} button`)}).click(), true)`);
+      await settle(page);
+    },
+    async check(page) {
+      const out = await checkDialog(page, 'dialog-grid', '');
+      return [...out, ...await page.evaluate(`(() => {
+        const out = [];
+        const dialog = document.querySelector(${js(tid('dialog-grid'))});
+        const focus = document.activeElement;
+        if (focus?.getAttribute('role') !== 'radio' || focus.textContent !== '2×2') out.push('the focus is not on the chosen size');
+        for (const part of dialog.querySelectorAll('[role="radiogroup"], ' + ${js(tid('dialog-grid-cells'))})) if (part.scrollWidth > part.clientWidth + 1) out.push((part.dataset.testid || part.getAttribute('aria-label')) + ' is cut off');
+        return out;
+      })()`)];
+    },
+  },
+  {
+    // Plan 02 CL-2.7: one prompt to many agents. The last seeded cell takes the stand-in Claude profile (lookEnv): the one agent.
+    id: 'dialog-agent-prompt',
+    root: tid('dialog-agent-prompt'),
+    async open(page) {
+      await openApp(page);
+      await page.evaluate(`(window.__mc.actions.changeCellProfile(${js(SEED_CELLS[3])}, 'look-claude'), true)`);
+      await openDialog(page, `{ modal: { kind: 'agentPrompt', tabId: 'look-grid' } }`, 'dialog-agent-prompt');
+      await waitFor(page, `!!document.querySelector(${js(tidStart('agent-prompt-row-'))})`, 10000, 'the agent row');
+      await settle(page);
+    },
+    check: (page) => checkDialog(page, 'dialog-agent-prompt', 'agent-prompt-text'),
+  },
+  {
+    // Plan 02 CL-2.7: the export of a conversation (seedConversation) with its preview.
+    id: 'dialog-conv-export',
+    root: tid('dialog-conv-export'),
+    async open(page, ctx) {
+      seedConversation(ctx);
+      await openDialog(page, `{ modal: { kind: 'convExport', source: { cli: 'claude', id: ${js(LOOK_SESSION)} } } }`, 'dialog-conv-export');
+      await waitFor(page, `!!document.querySelector(${js(tid('conv-export-preview'))})`, 20000, 'the export preview');
+      await settle(page);
+    },
+    check: (page) => checkDialog(page, 'dialog-conv-export', ''),
+  },
+  {
+    // Plan 02 CL-2.7: find in the first seeded terminal (Ctrl+Shift+F from its keyboard, dispatched), with one toggle on. The bar
+    // stays inside its cell, and Esc gives the keyboard back to the terminal; the check opens it again for the screenshot.
+    id: 'find-bar',
+    root: tid('find-widget'),
+    async open(page) {
+      await openApp(page);
+      await openFindBar(page);
+      await page.evaluate(`(document.querySelector(${js(`${tid('find-widget')} [data-find="caseSensitive"]`)}).click(), true)`);
+      await settle(page);
+      await sleep(200); // The toggle's fill has a short transition.
+    },
+    async check(page) {
+      const out = await page.evaluate(`(async () => {
+        const out = [];
+        const bar = document.querySelector(${js(tid('find-widget'))});
+        const card = document.querySelector('[data-cell-id="' + ${js(SEED_CELLS[0])} + '"]');
+        const input = bar.querySelector('input');
+        if (document.activeElement !== input) out.push('the find field does not have the focus');
+        const b = bar.getBoundingClientRect(), c = card.getBoundingClientRect();
+        if (b.left < c.left || b.right > c.right || b.top < c.top) out.push('the find bar leaves its cell');
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+        await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+        if (document.querySelector(${js(tid('find-widget'))})) out.push('Esc does not close the find bar');
+        if (!card.contains(document.activeElement)) out.push('Esc does not give the focus back to the terminal');
+        return out;
+      })()`);
+      await openFindBar(page);
+      await settle(page);
+      return out;
+    },
   },
 ];

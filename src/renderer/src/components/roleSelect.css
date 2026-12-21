@@ -1,0 +1,5 @@
+/* The role menu button of an agent (RoleSelect.tsx: the new grid dialog, the team panel): the text at the left and the arrow at the
+   right, like a select; a coordinator stands out, an agent without a role steps back. */
+.ui-button.role-select { justify-content: space-between; padding: 0 var(--space-4); }
+.role-select[data-role='coordinator'] > .ui-button__label { color: var(--accent-text); }
+.role-select[data-role=''] > .ui-button__label { color: var(--text-secondary); }

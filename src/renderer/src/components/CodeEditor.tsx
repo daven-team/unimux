@@ -121,9 +121,9 @@ export const theme = EditorView.theme({
   // The find widget (editorFind.tsx) floats at the top right over the text instead of pushing it down like a panel.
   '.cm-panels.cm-panels-top': { position: 'absolute', top: '0', left: 'auto', right: '0', maxWidth: '100%', zIndex: '250', backgroundColor: 'transparent', border: 'none' },
   '.cm-find-panel .find-widget': { position: 'relative', top: 'auto', right: 'auto', maxWidth: 'none', margin: '6px 18px 0 10px' },
-  '.cm-searchMatch': { backgroundColor: '#d8a5444a', borderRadius: '2px' },
-  '.cm-searchMatch.cm-searchMatch-selected, .cm-searchMatch-selected .cm-searchMatch': { backgroundColor: '#e2a33ccc', color: '#16130c', boxShadow: '0 0 0 1px #e2a33c' },
-  '.cm-searchMatch-selected *': { color: '#16130c' },
+  '.cm-searchMatch': { backgroundColor: 'var(--find-match)', borderRadius: '2px' },
+  '.cm-searchMatch.cm-searchMatch-selected, .cm-searchMatch-selected .cm-searchMatch': { backgroundColor: 'var(--status-warning)', color: 'var(--text-on-accent)' },
+  '.cm-searchMatch-selected *': { color: 'var(--text-on-accent)' },
   // The other places of the selected word (basicSetup's highlightSelectionMatches): a faint frame instead of CodeMirror's
   // green, so comments and strings stay readable; hidden while the find widget reports an invalid expression (editorFind.tsx).
   '.cm-selectionMatch': { backgroundColor: '#ffffff12', outline: '1px solid #ffffff2e', borderRadius: '2px' },

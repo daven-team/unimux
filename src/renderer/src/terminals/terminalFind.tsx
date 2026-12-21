@@ -9,6 +9,7 @@ import { findInTerminal, terminalScrollFor, terminalStartMatch, type TerminalFin
 import { FindWidget, type FindToggles } from '../components/FindWidget';
 import { useI18n } from '../i18n';
 import { matchesShortcut } from '../shortcuts';
+import { FIND_COLORS } from '../theme/tokens';
 import { terminals } from './TerminalManager';
 
 /** Open widgets: cell id -> a counter bumped by every Ctrl+Shift+F (moves the keyboard back into the field). */
@@ -28,9 +29,6 @@ export function focusedTerminalCell(): string | null {
   return active instanceof Element ? active.closest('[data-cell-id]')?.getAttribute('data-cell-id') ?? null : null;
 }
 
-const MATCH = '#5c4813';
-const CURRENT = '#e2a33c';
-const CURRENT_TEXT = '#16130c';
 /** Output keeps coming while the widget is open (an agent at work): search again at most this often. */
 const RESEARCH_MS = 400;
 
@@ -156,7 +154,7 @@ function TerminalFindBox({ cellId, focus }: { cellId: string; focus: number }) {
         decorations.current.push(marker);
         const decoration = term.registerDecoration({
           marker, x: span.col, width: span.width, layer: own ? 'top' : 'bottom',
-          backgroundColor: own ? CURRENT : MATCH, ...(own ? { foregroundColor: CURRENT_TEXT } : {}),
+          backgroundColor: own ? FIND_COLORS.current : FIND_COLORS.match, ...(own ? { foregroundColor: FIND_COLORS.currentText } : {}),
         });
         if (decoration) decorations.current.push(decoration);
       }

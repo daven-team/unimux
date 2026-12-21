@@ -35,11 +35,11 @@ export type DialogProps = CommonProps & {
 /**
  * A modal dialog: portal to the body, a scrim over the window, focus kept inside and given back on close, and Esc for the
  * top layer only. `role="dialog"`, `aria-modal="true"`, named by its title. With a `testId` its parts have ids too: `<testId>-title`,
- * `<testId>-body` and `<testId>-foot`.
+ * `<testId>-close`, `<testId>-body` and `<testId>-foot`.
  */
 export function Dialog({ open, onClose, title, hideTitle = false, size = 'md', footer, dismissable = true, initialFocus, describedBy, onKeyDown, inline = false, children, testId, className }: DialogProps) {
   const tr = useUiText();
-  const part = (name: 'title' | 'body' | 'foot') => testId ? `${testId}-${name}` : undefined;
+  const part = (name: 'title' | 'close' | 'body' | 'foot') => testId ? `${testId}-${name}` : undefined;
   const titleId = useId();
   const panel = useRef<HTMLDivElement | null>(null);
   const live = open && !inline;
@@ -66,7 +66,7 @@ export function Dialog({ open, onClose, title, hideTitle = false, size = 'md', f
       {hideTitle ? null : (
         <div className="ui-dialog__header">
           <h2 id={titleId} className="ui-dialog__title" data-testid={part('title')}>{title}</h2>
-          {dismissable ? <IconButton icon="close" label={tr('Zamknij')} size="sm" className="ui-dialog__close" data-ui-focus-skip="" onClick={onClose} /> : null}
+          {dismissable ? <IconButton icon="close" label={tr('Zamknij')} size="sm" testId={part('close')} className="ui-dialog__close" data-ui-focus-skip="" onClick={onClose} /> : null}
         </div>
       )}
       <div className="ui-dialog__body" data-testid={part('body')}>{children}</div>

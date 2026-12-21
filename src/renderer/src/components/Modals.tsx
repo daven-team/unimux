@@ -57,16 +57,14 @@ function Group({ label, end, children }: { label: string; end?: ReactNode; child
   );
 }
 
+/** The dialogs on the Dialog primitive: they bring their own scrim and layer. */
+const ON_DIALOG: ReadonlySet<string> = new Set(['history', 'snippet', 'project', 'grid', 'convExport', 'agentPrompt']);
+
 export function Modals() {
   const modal = useStore((st) => st.ui.modal);
   const dialog = useStore((st) => st.ui.dialog);
   const install = useStore((st) => st.ui.install);
 
-  // 1.1.1: the export of a found conversation goes back to the search.
-  const leaveModal = () => {
-    if (modal?.kind === 'convExport' && modal.back) setUi({ modal: { kind: 'conversations', restore: true } });
-    else closeModal();
-  };
   // A running install is never dismissed by accident (its X asks to cancel).
   const leaveInstall = () => { if (!install?.locked) closeInstall(); };
 
@@ -75,16 +73,16 @@ export function Modals() {
       {modal?.kind === 'history' && <HistoryModal projectId={modal.projectId} />}
       {modal?.kind === 'snippet' && <SnippetEditor key={modal.snippetId ?? modal.projectId ?? 'new'} snippetId={modal.snippetId} projectId={modal.projectId} />}
       {modal?.kind === 'project' && <ProjectEditor key={modal.projectId} projectId={modal.projectId} />}
-      {modal && modal.kind !== 'history' && modal.kind !== 'snippet' && modal.kind !== 'project' && (
-        <DialogScrim onEscape={leaveModal} onPressOutside={closeModal}>
-          {modal.kind === 'grid' && <GridDialog projectId={modal.projectId} />}
+      {modal?.kind === 'grid' && <GridDialog projectId={modal.projectId} />}
+      {modal?.kind === 'convExport' && <ConvExportDialog source={modal.source} back={modal.back} />}
+      {modal?.kind === 'agentPrompt' && <AgentPromptDialog tabId={modal.tabId} />}
+      {modal && !ON_DIALOG.has(modal.kind) && (
+        <DialogScrim onEscape={closeModal} onPressOutside={closeModal}>
           {modal.kind === 'changelog' && <ChangelogModal />}
           {modal.kind === 'conversations' && <ConversationSearch restore={!!modal.restore} />}
-          {modal.kind === 'convExport' && <ConvExportDialog source={modal.source} back={modal.back} />}
           {modal.kind === 'search' && <FindReplaceModal key={modal.projectId} projectId={modal.projectId} />}
           {modal.kind === 'file' && <FilePreview projectId={modal.projectId} relativePath={modal.relativePath} />}
           {modal.kind === 'broadcast' && <BroadcastDialog key={modal.tabId} projectId={modal.projectId} tabId={modal.tabId} />}
-          {modal.kind === 'agentPrompt' && <AgentPromptDialog tabId={modal.tabId} />}
           {modal.kind === 'dbConnection' && <DbConnectionEditor key={modal.connectionId ?? 'new'} connectionId={modal.connectionId} kind={modal.dbKind} />}
           {modal.kind === 'auth' && <AuthModal key={`${modal.provider}:${JSON.stringify(modal.target)}`} provider={modal.provider} target={modal.target} />}
         </DialogScrim>

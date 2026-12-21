@@ -34,28 +34,6 @@
       "roleOutsideUi": 0,
       "nativeButton": 1
     },
-    "components/agentPrompt.css": {
-      "color": 0,
-      "fontSize": 4,
-      "radius": 1,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/AgentPromptDialog.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 4,
-      "roleOutsideUi": 0,
-      "nativeButton": 7
-    },
     "components/AlertsSettings.tsx": {
       "color": 0,
       "fontSize": 0,
@@ -101,11 +79,11 @@
       "nativeButton": 4
     },
     "components/CodeEditor.tsx": {
-      "color": 32,
+      "color": 27,
       "fontSize": 0,
       "radius": 2,
       "transition": 0,
-      "shadow": 1,
+      "shadow": 0,
       "zIndex": 1,
       "modalMarkup": 0,
       "roleOutsideUi": 0,
@@ -176,28 +154,6 @@
       "modalMarkup": 2,
       "roleOutsideUi": 1,
       "nativeButton": 7
-    },
-    "components/convExport.css": {
-      "color": 1,
-      "fontSize": 5,
-      "radius": 1,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/ConvExportDialog.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 4,
-      "roleOutsideUi": 1,
-      "nativeButton": 5
     },
     "components/db/db.css": {
       "color": 54,
@@ -386,28 +342,6 @@
       "roleOutsideUi": 0,
       "nativeButton": 12
     },
-    "components/findWidget.css": {
-      "color": 16,
-      "fontSize": 4,
-      "radius": 5,
-      "transition": 1,
-      "shadow": 3,
-      "zIndex": 2,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/FindWidget.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 4
-    },
     "components/GitChanges.tsx": {
       "color": 0,
       "fontSize": 0,
@@ -495,17 +429,6 @@
       "modalMarkup": 0,
       "roleOutsideUi": 0,
       "nativeButton": 3
-    },
-    "components/GridDialog.tsx": {
-      "color": 0,
-      "fontSize": 1,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 4,
-      "roleOutsideUi": 0,
-      "nativeButton": 15
     },
     "components/helpPopover.css": {
       "color": 9,
@@ -803,17 +726,6 @@
       "modalMarkup": 0,
       "roleOutsideUi": 1,
       "nativeButton": 0
-    },
-    "components/RoleSelect.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 1
     },
     "components/SettingsPage.tsx": {
       "color": 1,
@@ -1322,29 +1234,20 @@
       "nativeButton": 1
     },
     "styles.css": {
-      "color": 165,
-      "fontSize": 126,
-      "radius": 78,
-      "transition": 19,
-      "shadow": 8,
-      "zIndex": 9,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "terminals/terminalFind.tsx": {
-      "color": 3,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
+      "color": 133,
+      "fontSize": 107,
+      "radius": 66,
+      "transition": 18,
+      "shadow": 7,
+      "zIndex": 8,
       "modalMarkup": 0,
       "roleOutsideUi": 0,
       "nativeButton": 0
     }
   },
   "migrated": [
+    "components/agentPrompt.css",
+    "components/AgentPromptDialog.tsx",
     "components/BackgroundLoadHint.tsx",
     "components/Brand.tsx",
     "components/CellFoot.tsx",
@@ -1356,7 +1259,15 @@
     "components/CommandPalette.tsx",
     "components/contextMeter.css",
     "components/ContextMeter.tsx",
+    "components/convExport.css",
+    "components/ConvExportDialog.tsx",
+    "components/fileDropZone.css",
+    "components/FileDropZone.tsx",
+    "components/findWidget.css",
+    "components/FindWidget.tsx",
     "components/grid.css",
+    "components/gridDialog.css",
+    "components/GridDialog.tsx",
     "components/GridDividers.tsx",
     "components/GridView.tsx",
     "components/MenuBar.tsx",
@@ -1366,6 +1277,8 @@
     "components/promptQueue.css",
     "components/PromptQueueBar.tsx",
     "components/resizeHandles.css",
+    "components/roleSelect.css",
+    "components/RoleSelect.tsx",
     "components/SplitDivider.tsx",
     "components/StatusBadges.tsx",
     "components/statusBar.css",
@@ -1380,6 +1293,7 @@
     "components/TurnTime.tsx",
     "components/UpdateBadge.tsx",
     "components/updater.css",
+    "terminals/terminalFind.tsx",
     "terminals/TerminalManager.ts"
   ],
   "allow": [
