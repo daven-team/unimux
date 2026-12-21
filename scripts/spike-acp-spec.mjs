@@ -21,6 +21,8 @@ const SOURCE = 'Written from the ACP v1 schema (agent-client-protocol-schema 1.2
 const SID = 'sess_spec_1';
 const CWD = '<WORK>/project';
 const FILE = `${CWD}/hello.txt`;
+/** The `ls` output of the tool call fixture (a variable, so the testid guard does not read it as a selector). */
+const LISTING = 'README.md\nhello.txt\n';
 
 /** A tiny script builder: each line advances the clock by `step` ms. */
 function script() {
@@ -91,7 +93,7 @@ export function specScenarios() {
     const p = s.open('session/prompt', prompt('List the files in the project.'));
     s.update({ sessionUpdate: 'tool_call', toolCallId: 'call_1', title: 'List files', kind: 'execute', status: 'pending', rawInput: { command: 'ls' } })
       .update({ sessionUpdate: 'tool_call_update', toolCallId: 'call_1', status: 'in_progress' })
-      .update({ sessionUpdate: 'tool_call_update', toolCallId: 'call_1', status: 'completed', content: [{ type: 'content', content: text('README.md\nhello.txt\n') }], rawOutput: { exitCode: 0 } })
+      .update({ sessionUpdate: 'tool_call_update', toolCallId: 'call_1', status: 'completed', content: [{ type: 'content', content: text(LISTING) }], rawOutput: { exitCode: 0 } })
       .update({ sessionUpdate: 'tool_call', toolCallId: 'call_2', title: 'Read README.md', kind: 'read', status: 'in_progress', locations: [{ path: `${CWD}/README.md`, line: 1 }] })
       .update({ sessionUpdate: 'tool_call_update', toolCallId: 'call_2', status: 'completed', content: [{ type: 'content', content: text('# Demo') }] })
       .update({ sessionUpdate: 'tool_call', toolCallId: 'call_3', title: 'Search the web', kind: 'fetch', status: 'pending', rawInput: { query: 'demo project' } })
