@@ -6207,6 +6207,12 @@ dependencies = [
 [[package]]
 name = "unimux-usage"
 version = "1.2.8"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "unimux-core",
+]
 
 [[package]]
 name = "universal-hash"
