@@ -9,10 +9,10 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { launchApp, scratchRoot, sleep, sshState, writeState } from './ssh-ui-lib.mjs';
-import { tid, tidStart } from './testids.mjs';
+import { tid } from './testids.mjs';
 
 const js = JSON.stringify;
-const DIALOG = `${tid('modal-overlay')} > ${tidStart('dialog-')}`;
+const DIALOG = tid('dialog-confirm');
 const FOOT_BUTTON = `${tid('dialog-confirm-foot')} button`;
 const DANGER = `${FOOT_BUTTON}[data-danger]`;
 const EDITOR = `${tid('file-editor')} .cm-content`;

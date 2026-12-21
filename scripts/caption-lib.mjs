@@ -90,6 +90,33 @@ export function diffImages(a, b, channelTolerance = 8) {
   return { ratio: differing / (a.width * a.height), differing, maxDelta, image: { width: a.width, height: a.height, data: out } };
 }
 
+/**
+ * Like diffImages, but on the foreground. 1.3.0 put the caption buttons on the chrome colour (WINDOW_BG) while the 1.1.4
+ * references sit on #0d0d0d, so a pixel matches when either its raw colours agree within the tolerance (opaque fills and
+ * glyphs, which hide the background) or its distances from its own image's background, |a - aBg| and |b - bBg|, do (the
+ * background itself and the translucent fills): the glyphs, hover and press fills stay those of 1.1.4.
+ */
+export function diffForeground(a, b, aBg, bBg, channelTolerance = 8) {
+  if (a.width !== b.width || a.height !== b.height) return { sizeMismatch: true, ratio: 1, differing: a.width * a.height, maxDelta: 255, a: [a.width, a.height], b: [b.width, b.height] };
+  let differing = 0; let maxDelta = 0; const out = Buffer.alloc(a.data.length);
+  for (let i = 0; i < a.width * a.height; i++) {
+    let raw = 0; let relative = 0;
+    for (let k = 0; k < 3; k++) {
+      const av = a.data[i * 4 + k]; const bv = b.data[i * 4 + k];
+      raw = Math.max(raw, Math.abs(av - bv));
+      relative = Math.max(relative, Math.abs(Math.abs(av - aBg[k]) - Math.abs(bv - bBg[k])));
+    }
+    const d = Math.min(raw, relative);
+    maxDelta = Math.max(maxDelta, d);
+    if (d > channelTolerance) { differing++; out[i * 4] = 255; out[i * 4 + 1] = 0; out[i * 4 + 2] = 0; } else { for (let k = 0; k < 3; k++) out[i * 4 + k] = a.data[i * 4 + k] >> 2; }
+    out[i * 4 + 3] = 255;
+  }
+  return { ratio: differing / (a.width * a.height), differing, maxDelta, image: { width: a.width, height: a.height, data: out } };
+}
+
+/** `#rrggbb` as [r, g, b]. */
+export const hexRgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+
 /** Bounding box of the pixels that are not the background colour (the glyph), for the "no glyph offset" check. */
 export function glyphBox(img, bg, tolerance = 24) {
   let x0 = Infinity; let y0 = Infinity; let x1 = -1; let y1 = -1;

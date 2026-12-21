@@ -35,6 +35,7 @@ import { parseRightPanelOrder, RIGHT_ORDER_KEY, rightPanelOrder, type RightPanel
 import { StatusBar } from './components/StatusBar';
 import { TitleBar, WorkspaceTabs } from './components/TitleBar';
 import { useShortcuts } from './shortcuts';
+import { useAppliedAppearance } from './appearanceHooks';
 import { TabSwitcher } from './components/TabSwitcher';
 import { getS, getUi, setUi, toast, update, useStore } from './store';
 import { terminals } from './terminals/TerminalManager';
@@ -385,6 +386,8 @@ export function App() {
     observer.observe(body.current);
     return () => observer.disconnect();
   }, [ready, languageChosen]);
+  // The cell gap and density (settings.appearance) on the document, before the grid's first paint and on every change.
+  useAppliedAppearance();
   useShortcuts();
   if (!ready) return bootFailed ? <WindowFallback message={tr('Nie udało się wczytać danych aplikacji.')} retry={() => setBootFailed(false)} /> : <div className="app" />;
   // Toasts show over it too (the ToastHost of main.tsx): a language that fails to load in the preview says so.

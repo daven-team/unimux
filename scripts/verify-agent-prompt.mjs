@@ -154,7 +154,7 @@ async function connect(match) {
 const store = 'window.__mc.useStore.getState()';
 // The text of the newest toast (ui/Toast.tsx rows, oldest first; up to three are shown at once).
 const lastToast = 'window.__mc.toasts.rows().at(-1)?.text';
-const rows = `[...document.querySelectorAll(${js(ROW)})].map((r) => ({ name: r.querySelector(${js(tid('agent-prompt-name'))})?.textContent, place: r.querySelector(${js(tid('agent-prompt-place'))})?.textContent, state: r.querySelector(${js(tid('agent-prompt-state'))})?.textContent, action: r.querySelector(${js(tid('agent-prompt-action'))})?.textContent, on: r.querySelector('input').checked }))`;
+const rows = `[...document.querySelectorAll(${js(ROW)})].map((r) => ({ name: r.querySelector(${js(tid('agent-prompt-name'))})?.textContent, place: r.querySelector(${js(tid('agent-prompt-place'))})?.textContent, state: r.querySelector(${js(tid('agent-prompt-state'))})?.textContent, action: r.querySelector(${js(tid('agent-prompt-action'))})?.textContent, on: r.querySelector(${js(tid('agent-prompt-check'))})?.getAttribute('aria-checked') === 'true' }))`;
 const readLog = (name) => { try { return readFileSync(join(logs, `${name}.log`), 'utf8'); } catch { return ''; } };
 const mod = process.platform === 'darwin' ? 4 : 2; // Cmd / Ctrl
 const key = async (app, k, code, vk, modifiers) => { for (const type of ['rawKeyDown', 'keyUp']) await app.cdp('Input.dispatchKeyEvent', { type, modifiers, key: k, code, windowsVirtualKeyCode: vk }); };
@@ -194,8 +194,9 @@ try {
   check(by.Katalog?.place === 'Agenci · Atlas', 'grid and project per row', by.Katalog?.place);
 
   // With "add to the queue" off, the busy ones are skipped.
-  const queueBox = `document.querySelector(${js(`${tid('agent-prompt-options')} input`)})`;
-  if (await main.evaluate(`${queueBox}.checked`)) await main.evaluate(`${queueBox}.click()`);
+  const queueBox = `document.querySelector(${js(tid('agent-prompt-queue'))})`;
+  const queueOn = `${queueBox}.getAttribute('aria-checked') === 'true'`;
+  if (await main.evaluate(queueOn)) await main.evaluate(`${queueBox}.click()`);
   await main.until(`document.querySelector(${js(tid('agent-prompt-plan'))}).textContent.includes('Teraz: 4 · do kolejki: 0 · pominięte: 2')`, 'plan without the queue');
   list = await main.evaluate(rows);
   check(list.find((r) => r.name === 'Importer')?.action === 'pominie' && list.find((r) => r.name === 'Katalog')?.action === 'wyśle teraz', 'per-row planned action');
@@ -233,8 +234,8 @@ try {
   await main.evaluate(`[...document.querySelectorAll(${js(MENU_ITEM)})].find((b) => b.textContent.includes('Wyślij prompt do agentów tego gridu')).click()`);
   await main.until(`${rows}.length === 6`, 'dialog from the tab menu') && check(true, 'the grid tab menu opens the dialog');
   await clickButton(main, 'Odznacz wszystkie');
-  await main.evaluate(`(() => { for (const r of document.querySelectorAll(${js(ROW)})) { const n = r.querySelector(${js(tid('agent-prompt-name'))}).textContent; if (n === 'Importer' || n === 'Porządki') r.querySelector('input').click(); } return true; })()`);
-  if (!await main.evaluate(`${queueBox}.checked`)) await main.evaluate(`${queueBox}.click()`);
+  await main.evaluate(`(() => { for (const r of document.querySelectorAll(${js(ROW)})) { const n = r.querySelector(${js(tid('agent-prompt-name'))}).textContent; if (n === 'Importer' || n === 'Porządki') r.querySelector(${js(tid('agent-prompt-check'))}).click(); } return true; })()`);
+  if (!await main.evaluate(queueOn)) await main.evaluate(`${queueBox}.click()`);
   await setText(main, 'Potem: uruchom lint.');
   await main.until(`document.querySelector(${js(tid('agent-prompt-plan'))}).textContent.includes('Teraz: 0 · do kolejki: 2 · pominięte: 0')`, 'plan: two to the queue');
   await main.shot('07-dialog-queue');

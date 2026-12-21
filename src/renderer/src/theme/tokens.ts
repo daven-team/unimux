@@ -52,5 +52,8 @@ export const STATUS_COLORS: Readonly<{ ok: string; warning: string; danger: stri
   waiting: '#8fb8ff',
 });
 
+/** Find in a terminal (xterm decorations): the matches, and the current one with its text. */
+export const FIND_COLORS: Readonly<{ match: string; current: string; currentText: string }> = Object.freeze({ match: '#4d4733', current: '#f5d36b', currentText: '#131416' });
+
 /** Native caption (window controls) colours: the chrome background and the 1.2.8 symbol grey. */
 export const CAPTION_COLORS: Readonly<{ background: string; symbol: string }> = Object.freeze({ background: WINDOW_BG, symbol: '#8a8a8a' });

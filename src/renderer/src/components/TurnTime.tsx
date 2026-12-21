@@ -13,5 +13,5 @@ function RunningTime({ since }: { since: number }) {
   useEffect(() => holdTurnClock(), []);
   const now = useTurnClock((st) => st.now);
   // The clock may be a tick behind a turn that just started: never a negative time.
-  return <span className="turn-time">{formatElapsed(Math.max(now, since) - since)}</span>;
+  return <span className="cell-turn-time">{formatElapsed(Math.max(now, since) - since)}</span>;
 }

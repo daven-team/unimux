@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readCaptionPointer } from '../src/shared/caption';
+// @ts-expect-error plain JS script without types
+import { diffForeground, hexRgb, readPng } from '../scripts/caption-lib.mjs';
 // The painter lives with the renderer (DOM types); loaded by path like the other renderer modules the tests use.
 const paintPath = '../src/renderer/src/captionPaint';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -81,7 +83,7 @@ describe('caption painting (W1)', () => {
 
   it('fills the container with the overlay colour and the glyphs with the symbol colour', () => {
     const fills = paint({});
-    expect(fills[0]).toEqual({ style: '#0d0d0d', x: 963, y: 1, w: 137, h: 35 });
+    expect(fills[0]).toEqual({ style: '#131416', x: 963, y: 1, w: 137, h: 35 });
     expect(fills.some((f) => f.style === '#8a8a8a')).toBe(true);
     for (const f of fills) expect(f.x).toBeGreaterThanOrEqual(963);
   });
@@ -115,4 +117,33 @@ describe('caption hover fade (W1)', () => {
     expect(readCaptionPointer({ hover: 'evil', pressed: 'close' })).toEqual({ hover: null, pressed: 'close' });
     expect(readCaptionPointer(null)).toEqual({ hover: null, pressed: null });
   });
+});
+
+describe('foreground comparison of verify-caption (1.3.0)', () => {
+  const REF_BG = [0x0d, 0x0d, 0x0d];
+  const OUR_BG: number[] = hexRgb('#131416');
+  const GLYPH = 0x8a;
+  const isRed = (d: Buffer, i: number) => d[i] - d[i + 1] > 100;
+  /** The reference as 1.3.0 paints it: grey pixels are the glyph colour blended over the new background, the rest is opaque. */
+  const onOurBackground = (ref: { width: number; height: number; data: Buffer }) => {
+    const data = Buffer.from(ref.data);
+    for (let i = 0; i < data.length; i += 4) {
+      const v = data[i];
+      if (v !== data[i + 1] || v !== data[i + 2] || v > GLYPH) continue;
+      const coverage = Math.max(0, v - REF_BG[0]) / (GLYPH - REF_BG[0]);
+      for (let k = 0; k < 3; k++) data[i + k] = Math.round(OUR_BG[k] + (GLYPH - OUR_BG[k]) * coverage);
+    }
+    return { ...ref, data };
+  };
+
+  for (const percent of [100, 125, 150, 200]) {
+    it(`accepts the hovered close button on the new background at ${percent} percent, not a missing fill`, () => {
+      const ref = readPng(join(__dirname, 'fixtures', 'caption', String(percent), 'hover-close.png'));
+      const ours = onOurBackground(ref);
+      expect(diffForeground(ours, ref, OUR_BG, REF_BG).ratio).toBeLessThanOrEqual(0.02);
+      const unfilled = { ...ours, data: Buffer.from(ours.data) };
+      for (let i = 0; i < unfilled.data.length; i += 4) if (isRed(unfilled.data, i)) for (let k = 0; k < 3; k++) unfilled.data[i + k] = OUR_BG[k];
+      expect(diffForeground(unfilled, ref, OUR_BG, REF_BG).ratio).toBeGreaterThan(0.02);
+    });
+  }
 });

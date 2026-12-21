@@ -39,6 +39,7 @@ export const ICONS = {
   grip: { d: [dot(5.5, 4), dot(10.5, 4), dot(5.5, 8), dot(10.5, 8), dot(5.5, 12), dot(10.5, 12)] },
   'chevron-down': { d: ['M4 6l4 4 4-4'] },
   'chevron-right': { d: ['M6 4l4 4-4 4'] },
+  'chevron-left': { d: ['M10 4L6 8l4 4'] },
   'arrow-left': { d: ['M13 8H3M7 4L3 8l4 4'] },
   'arrow-right': { d: ['M3 8h10M9 4l4 4-4 4'] },
   'arrow-up': { d: ['M8 13V3M4 7l4-4 4 4'] },
@@ -46,6 +47,7 @@ export const ICONS = {
   'move-down': { d: ['M8 3v9.5M4 8.5l4 4 4-4'] },
   play: { d: ['M4.5 3v10l8-5z'], fill: true },
   stop: { d: [rect(4, 4, 8, 8, 1)], fill: true },
+  pause: { d: [rect(4, 3, 2.6, 10, 0.8), rect(9.4, 3, 2.6, 10, 0.8)], fill: true },
 
   // Status.
   ok: { d: [circle(8, 8, 5.5), 'M5.6 8.2l1.7 1.7 3.2-3.4'] },
@@ -72,6 +74,9 @@ export const ICONS = {
   // Actions.
   refresh: { d: ['M13 8a5 5 0 1 1-1.5-3.5M13 3v3h-3'] },
   search: { d: [circle(7, 7, 4.5), 'M10.5 10.5L14 14'] },
+  'match-case': { d: ['M1.5 12.5 5 3.5l3.5 9M2.7 9.5h4.6', circle(11.9, 10.1, 2.3), 'M14.2 7.5v5'] },
+  'whole-word': { d: [circle(4.6, 7.6, 2.1), 'M6.7 5.3v4.4', 'M9.3 2.5v7.2', circle(11.4, 7.6, 2.1), 'M2 13h12'] },
+  regex: { d: [dot(3.8, 12.2), 'M10 3v6.4M7.2 4.6l5.6 3.2M12.8 4.6 7.2 7.8'] },
   edit: { d: ['M10.5 2.5l3 3L6 13H3v-3z'] },
   copy: { d: [rect(5.5, 5.5, 8, 8, 1.5), 'M10.5 5.5V4a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5'] },
   duplicate: { d: [rect(5.5, 5.5, 8, 8, 1.5), 'M10.5 5.5V4a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5M9.5 7.8v3.4M7.8 9.5h3.4'] },
@@ -150,6 +155,7 @@ export const ICONS = {
   },
   monitor: { viewBox: 24, d: ['M3 12h4l2.5-6 5 12 2.5-6h4'] },
   bell: { viewBox: 24, d: ['M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9', 'M10.3 21a1.94 1.94 0 0 0 3.4 0'] },
+  'bell-off': { viewBox: 24, d: ['M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9', 'M10.3 21a1.94 1.94 0 0 0 3.4 0', 'M3 3l18 18'] },
   team: { viewBox: 24, d: ['M12 8V4H8', rect(4, 8, 16, 12, 2), 'M2 14h2M20 14h2M15 13v2M9 13v2'] },
   calendar: { d: [rect(2.5, 3.5, 11, 10, 1.6), 'M2.5 7h11M5.5 2v3M10.5 2v3'] },
   palette: { d: ['M8 2.5a5.5 5.5 0 0 0 0 11c.9 0 1.3-.7 1-1.4l-.2-.5c-.3-.9.3-1.7 1.2-1.7h1.5a2 2 0 0 0 2-2c0-3-2.5-5.4-5.5-5.4z', dot(5.3, 7.2), dot(6.9, 4.9), dot(9.7, 5)] },

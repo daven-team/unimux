@@ -16,7 +16,7 @@ import { removeScratch } from './app-env.mjs';
 import { tid, tidStart } from './testids.mjs';
 
 const js = JSON.stringify;
-const DIALOG = `${tid('modal-overlay')} > ${tidStart('dialog-')}`;
+const DIALOG = tid('dialog-confirm');
 const SECTION = tidStart('settings-section-');
 const WAIT = tid('status-update-wait');
 

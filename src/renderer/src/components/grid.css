@@ -1,0 +1,50 @@
+/* The grid (GridView.tsx, GridDividers.tsx; 1.3.0 plan 02 CL-2.2): the cells are cards on the page ground, --cell-gap apart
+   and --cell-gap from the grid's edge (GridDividers.areaStyle; CELL_GAP in shared/cellBox.ts is the default, the appearance
+   setting changes the variable, renderer/appearance.ts). terminalCell.css draws the cards. Every cell card isolates its own
+   stacking (terminalCell.css), so the drop target and the dividers only need to sit one layer above the cards. */
+.grid { position: relative; flex: 1; min-height: 0; background: var(--surface-page); }
+.grid.resizing { user-select: none; }
+
+/* Compact density (Settings > Wygląd): smaller controls everywhere; ui/Item.css tightens its rows the same way. */
+html[data-density='compact'] { --control-h-sm: 22px; --control-h-md: 24px; --control-h-lg: 28px; }
+
+/* ── dividers ──────────────────────────────────────────────────────────── */
+/* The handle is the gap plus a little of each card's edge; its line shows in the middle of the gap on hover, focus and drag,
+   short of the cards' rounded corners. */
+.grid-divider { position: absolute; z-index: 1; touch-action: none; outline: none; --grid-divider-hit: calc(var(--cell-gap) + var(--space-2)); }
+.grid-divider.col { width: var(--grid-divider-hit); margin-left: calc(var(--grid-divider-hit) / -2); cursor: col-resize; }
+.grid-divider.row { height: var(--grid-divider-hit); margin-top: calc(var(--grid-divider-hit) / -2); cursor: row-resize; }
+.grid-divider::after {
+  content: ''; position: absolute; border-radius: var(--radius-pill); background: var(--accent); opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-standard) var(--dur-fast);
+}
+.grid-divider.col::after { left: calc(50% - var(--space-1) / 2); width: var(--space-1); top: var(--space-6); bottom: var(--space-6); }
+.grid-divider.row::after { top: calc(50% - var(--space-1) / 2); height: var(--space-1); left: var(--space-6); right: var(--space-6); }
+.grid-divider:hover::after, .grid-divider:focus-visible::after, .grid.resizing .grid-divider:active::after { opacity: 1; }
+
+/* ── dragging a cell by its header (useCellDrag.ts) ────────────────────── */
+.grid.dragging .cell-body, .grid.dragging .grid-divider { pointer-events: none; }
+.cell-drop-target {
+  position: absolute; z-index: 1; pointer-events: none; display: grid; place-items: center; border-radius: var(--radius-lg);
+  background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: -2px; color: var(--accent-text); font-size: var(--text-md);
+  animation: grid-drop-in var(--dur-base) var(--ease-standard);
+}
+@keyframes grid-drop-in { from { opacity: 0; } to { opacity: 1; } }
+.cell-ghost {
+  position: fixed; left: 0; top: 0; z-index: var(--z-tooltip); pointer-events: none; will-change: transform;
+  display: flex; align-items: center; gap: var(--space-3); max-width: calc(var(--menu-min-width) + var(--space-7) * 2);
+  padding: var(--space-2) var(--space-5); border-radius: var(--radius-sm);
+  background: var(--surface-popover); border: 1px solid var(--accent); color: var(--text-primary); font-size: var(--text-sm);
+  box-shadow: var(--shadow-popover);
+}
+.cell-ghost-chip { width: var(--swatch-size); height: var(--swatch-size); border-radius: calc(var(--swatch-size) / 4); flex: none; }
+.cell-ghost-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ── the empty grid's start buttons (GridView.tsx) ─────────────────────── */
+.grid-profile-swatch { width: var(--swatch-size); height: var(--swatch-size); border-radius: calc(var(--swatch-size) / 4); flex: none; }
+
+html[data-window-shown='false'] .cell-drop-target { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .grid-divider::after { transition: none; }
+  .cell-drop-target { animation: none; }
+}

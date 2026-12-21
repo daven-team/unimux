@@ -9,7 +9,8 @@ import type { StartScreen } from '../../../shared/startScreen';
 import { useI18n } from '../i18n';
 import { toast } from '../store';
 import { terminals } from '../terminals/TerminalManager';
-import { BusyRing } from './Spinner';
+import { Button } from '../ui/Button';
+import { BusyRing } from '../ui/Spinner';
 import { ProviderIcon } from './ProviderIcons';
 import { StatusMark } from './StatusMark';
 import './cellStart.css';
@@ -60,17 +61,17 @@ export function CellStartCard({ cellId, cli, name, screen, onRestart }: {
         {failed && failed.errorLines.length > 0 && <pre className="cell-start-error">{failed.errorLines.join('\n')}</pre>}
         {failed && failed.tail.length > 0 && (
           <div className="cell-start-output">
-            <button type="button" data-testid="cell-start-toggle" className="cell-start-toggle" aria-expanded={outputOpen} onClick={() => setOutputOpen(!outputOpen)}>
-              <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d={outputOpen ? 'M2 3.5l3 3 3-3' : 'M3.5 2l3 3-3 3'} fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
-              <span>{tr('Ostatnie polecenia / wyjście')}</span>
-            </button>
+            <Button variant="ghost" size="sm" icon={outputOpen ? 'chevron-down' : 'chevron-right'} testId="cell-start-toggle" className="cell-start-toggle"
+              aria-expanded={outputOpen} onClick={() => setOutputOpen(!outputOpen)}>
+              {tr('Ostatnie polecenia / wyjście')}
+            </Button>
             {outputOpen && <pre data-testid="cell-start-tail" className="cell-start-tail">{failed.tail.join('\n')}</pre>}
           </div>
         )}
         <div className="cell-start-actions">
-          {failed && <button type="button" className="btn small ghost" onClick={copy}>{tr('Kopiuj błąd')}</button>}
-          <button type="button" className={`btn small${failed ? '' : ' ghost'}`} onClick={() => { terminals.showTerminal(cellId); terminals.focus(cellId); }}>{tr('Pokaż terminal')}</button>
-          {failed && <button type="button" className="btn small primary" onClick={onRestart}>{tr('Uruchom ponownie')}</button>}
+          {failed && <Button variant="ghost" size="sm" onClick={copy}>{tr('Kopiuj błąd')}</Button>}
+          <Button variant={failed ? 'secondary' : 'ghost'} size="sm" onClick={() => { terminals.showTerminal(cellId); terminals.focus(cellId); }}>{tr('Pokaż terminal')}</Button>
+          {failed && <Button variant="primary" size="sm" onClick={onRestart}>{tr('Uruchom ponownie')}</Button>}
         </div>
       </div></div>
     </div>

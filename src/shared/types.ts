@@ -21,6 +21,7 @@ import type { AppMode } from './appMode';
 import type { RailPins } from './sidebarPanels';
 import type { AgentModeSettings } from './chat';
 import type { UsagePlans } from './usageLedger';
+import type { Appearance } from './appearance';
 
 /** 1.3.0: any provider id (an id this build does not know is kept verbatim and starts a shell) or a plain shell. */
 export type CliKind = ProviderId | 'shell';
@@ -280,6 +281,8 @@ export interface Settings {
   agentMode?: AgentModeSettings;
   /** 1.3.0: what each account's plan costs a month, keyed by account key (shared/usageLedger.ts normalizeUsagePlans); absent until the first one is set. */
   usagePlans?: UsagePlans;
+  /** 1.3.0: cell gap and density (shared/appearance.ts normalizeAppearance); absent = the defaults. */
+  appearance?: Appearance;
 }
 
 export interface AppState {

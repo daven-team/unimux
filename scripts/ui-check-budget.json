@@ -13,7 +13,7 @@
       "nativeButton": 0
     },
     "captionPaint.ts": {
-      "color": 6,
+      "color": 4,
       "fontSize": 0,
       "radius": 0,
       "transition": 0,
@@ -33,28 +33,6 @@
       "modalMarkup": 0,
       "roleOutsideUi": 0,
       "nativeButton": 1
-    },
-    "components/agentPrompt.css": {
-      "color": 0,
-      "fontSize": 4,
-      "radius": 1,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/AgentPromptDialog.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 4,
-      "roleOutsideUi": 0,
-      "nativeButton": 7
     },
     "components/AlertsSettings.tsx": {
       "color": 0,
@@ -89,50 +67,6 @@
       "roleOutsideUi": 0,
       "nativeButton": 41
     },
-    "components/Brand.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 1
-    },
-    "components/cellStart.css": {
-      "color": 2,
-      "fontSize": 5,
-      "radius": 2,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 1,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/CellStartCard.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 4
-    },
-    "components/CellView.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 8
-    },
     "components/Changelog.tsx": {
       "color": 0,
       "fontSize": 0,
@@ -144,32 +78,21 @@
       "roleOutsideUi": 0,
       "nativeButton": 4
     },
-    "components/CliMissingCard.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 5
-    },
     "components/CodeEditor.tsx": {
-      "color": 32,
+      "color": 27,
       "fontSize": 0,
       "radius": 2,
       "transition": 0,
-      "shadow": 1,
+      "shadow": 0,
       "zIndex": 1,
       "modalMarkup": 0,
       "roleOutsideUi": 0,
       "nativeButton": 0
     },
     "components/codeText.css": {
-      "color": 31,
-      "fontSize": 11,
-      "radius": 7,
+      "color": 29,
+      "fontSize": 6,
+      "radius": 5,
       "transition": 1,
       "shadow": 1,
       "zIndex": 0,
@@ -206,30 +129,8 @@
       "transition": 0,
       "shadow": 0,
       "zIndex": 0,
-      "modalMarkup": 2,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/ContextMenu.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
       "modalMarkup": 0,
-      "roleOutsideUi": 2,
-      "nativeButton": 2
-    },
-    "components/contextMeter.css": {
-      "color": 6,
-      "fontSize": 0,
-      "radius": 2,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
+      "roleOutsideUi": 1,
       "nativeButton": 0
     },
     "components/conversationSearch.css": {
@@ -253,28 +154,6 @@
       "modalMarkup": 2,
       "roleOutsideUi": 1,
       "nativeButton": 7
-    },
-    "components/convExport.css": {
-      "color": 1,
-      "fontSize": 5,
-      "radius": 1,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/ConvExportDialog.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 4,
-      "roleOutsideUi": 1,
-      "nativeButton": 5
     },
     "components/db/db.css": {
       "color": 54,
@@ -367,7 +246,7 @@
     "components/detached.css": {
       "color": 1,
       "fontSize": 2,
-      "radius": 3,
+      "radius": 2,
       "transition": 0,
       "shadow": 0,
       "zIndex": 0,
@@ -463,28 +342,6 @@
       "roleOutsideUi": 0,
       "nativeButton": 12
     },
-    "components/findWidget.css": {
-      "color": 16,
-      "fontSize": 4,
-      "radius": 5,
-      "transition": 1,
-      "shadow": 3,
-      "zIndex": 2,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/FindWidget.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 4
-    },
     "components/GitChanges.tsx": {
       "color": 0,
       "fontSize": 0,
@@ -573,28 +430,6 @@
       "roleOutsideUi": 0,
       "nativeButton": 3
     },
-    "components/GridDialog.tsx": {
-      "color": 0,
-      "fontSize": 1,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 4,
-      "roleOutsideUi": 0,
-      "nativeButton": 15
-    },
-    "components/GridView.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 1,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 6
-    },
     "components/helpPopover.css": {
       "color": 9,
       "fontSize": 3,
@@ -667,7 +502,7 @@
       "radius": 1,
       "transition": 0,
       "shadow": 0,
-      "zIndex": 1,
+      "zIndex": 0,
       "modalMarkup": 0,
       "roleOutsideUi": 0,
       "nativeButton": 0
@@ -682,28 +517,6 @@
       "modalMarkup": 2,
       "roleOutsideUi": 1,
       "nativeButton": 2
-    },
-    "components/MenuBar.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 1
-    },
-    "components/Modals.tsx": {
-      "color": 1,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 2,
-      "modalMarkup": 26,
-      "roleOutsideUi": 0,
-      "nativeButton": 33
     },
     "components/monitorPanel.css": {
       "color": 0,
@@ -792,28 +605,6 @@
       "modalMarkup": 0,
       "roleOutsideUi": 0,
       "nativeButton": 5
-    },
-    "components/promptQueue.css": {
-      "color": 1,
-      "fontSize": 5,
-      "radius": 1,
-      "transition": 0,
-      "shadow": 1,
-      "zIndex": 1,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/PromptQueueBar.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 1,
-      "nativeButton": 12
     },
     "components/ProviderIcons.tsx": {
       "color": 2,
@@ -935,39 +726,6 @@
       "modalMarkup": 0,
       "roleOutsideUi": 1,
       "nativeButton": 0
-    },
-    "components/RoleSelect.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 1
-    },
-    "components/select.css": {
-      "color": 12,
-      "fontSize": 1,
-      "radius": 2,
-      "transition": 0,
-      "shadow": 1,
-      "zIndex": 1,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/Select.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 1,
-      "nativeButton": 1
     },
     "components/SettingsPage.tsx": {
       "color": 1,
@@ -1261,7 +1019,7 @@
       "radius": 1,
       "transition": 0,
       "shadow": 1,
-      "zIndex": 1,
+      "zIndex": 0,
       "modalMarkup": 0,
       "roleOutsideUi": 0,
       "nativeButton": 0
@@ -1376,31 +1134,9 @@
       "roleOutsideUi": 0,
       "nativeButton": 23
     },
-    "components/StatusBar.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 10
-    },
     "components/StatusMark.tsx": {
-      "color": 5,
+      "color": 2,
       "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/statusStyles.css": {
-      "color": 1,
-      "fontSize": 1,
       "radius": 0,
       "transition": 0,
       "shadow": 0,
@@ -1431,17 +1167,6 @@
       "roleOutsideUi": 1,
       "nativeButton": 2
     },
-    "components/tabSwitcher.css": {
-      "color": 1,
-      "fontSize": 3,
-      "radius": 3,
-      "transition": 0,
-      "shadow": 1,
-      "zIndex": 1,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
     "components/TabSwitcher.tsx": {
       "color": 0,
       "fontSize": 0,
@@ -1449,7 +1174,7 @@
       "transition": 0,
       "shadow": 0,
       "zIndex": 0,
-      "modalMarkup": 1,
+      "modalMarkup": 0,
       "roleOutsideUi": 1,
       "nativeButton": 0
     },
@@ -1464,56 +1189,12 @@
       "roleOutsideUi": 0,
       "nativeButton": 0
     },
-    "components/terminalCell.css": {
-      "color": 18,
-      "fontSize": 8,
-      "radius": 4,
-      "transition": 1,
-      "shadow": 2,
-      "zIndex": 1,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
     "components/TextCodeEditor.tsx": {
       "color": 0,
       "fontSize": 1,
       "radius": 0,
       "transition": 0,
       "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/TitleBar.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 16
-    },
-    "components/tooltip.css": {
-      "color": 3,
-      "fontSize": 1,
-      "radius": 1,
-      "transition": 1,
-      "shadow": 1,
-      "zIndex": 1,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/updater.css": {
-      "color": 20,
-      "fontSize": 6,
-      "radius": 4,
-      "transition": 1,
-      "shadow": 2,
       "zIndex": 0,
       "modalMarkup": 0,
       "roleOutsideUi": 0,
@@ -1553,41 +1234,81 @@
       "nativeButton": 1
     },
     "styles.css": {
-      "color": 266,
-      "fontSize": 157,
-      "radius": 107,
-      "transition": 27,
-      "shadow": 13,
-      "zIndex": 21,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "terminals/terminalFind.tsx": {
-      "color": 3,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "terminals/TerminalManager.ts": {
-      "color": 1,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
+      "color": 133,
+      "fontSize": 107,
+      "radius": 66,
+      "transition": 18,
+      "shadow": 7,
+      "zIndex": 8,
       "modalMarkup": 0,
       "roleOutsideUi": 0,
       "nativeButton": 0
     }
   },
-  "migrated": [],
+  "migrated": [
+    "components/agentPrompt.css",
+    "components/AgentPromptDialog.tsx",
+    "components/BackgroundLoadHint.tsx",
+    "components/Brand.tsx",
+    "components/CellFoot.tsx",
+    "components/cellStart.css",
+    "components/CellStartCard.tsx",
+    "components/CellView.tsx",
+    "components/CliMissingCard.tsx",
+    "components/commandPalette.css",
+    "components/CommandPalette.tsx",
+    "components/contextMeter.css",
+    "components/ContextMeter.tsx",
+    "components/convExport.css",
+    "components/ConvExportDialog.tsx",
+    "components/fileDropZone.css",
+    "components/FileDropZone.tsx",
+    "components/findWidget.css",
+    "components/FindWidget.tsx",
+    "components/grid.css",
+    "components/gridDialog.css",
+    "components/GridDialog.tsx",
+    "components/GridDividers.tsx",
+    "components/GridView.tsx",
+    "components/MenuBar.tsx",
+    "components/modals.css",
+    "components/Modals.tsx",
+    "components/PanelResizeHandle.tsx",
+    "components/promptQueue.css",
+    "components/PromptQueueBar.tsx",
+    "components/resizeHandles.css",
+    "components/roleSelect.css",
+    "components/RoleSelect.tsx",
+    "components/SplitDivider.tsx",
+    "components/StatusBadges.tsx",
+    "components/statusBar.css",
+    "components/StatusBar.tsx",
+    "components/StatusMark.tsx",
+    "components/statusStyles.css",
+    "components/tabSwitcher.css",
+    "components/TabSwitcher.tsx",
+    "components/terminalCell.css",
+    "components/titleBar.css",
+    "components/TitleBar.tsx",
+    "components/TurnTime.tsx",
+    "components/UpdateBadge.tsx",
+    "components/updater.css",
+    "terminals/terminalFind.tsx",
+    "terminals/TerminalManager.ts"
+  ],
   "allow": [
+    {
+      "file": "components/CommandPalette.tsx",
+      "counter": "roleOutsideUi",
+      "max": 1,
+      "reason": "the role prop of the ui PanelList primitive (its listbox mode), not hand-made markup"
+    },
+    {
+      "file": "components/TabSwitcher.tsx",
+      "counter": "roleOutsideUi",
+      "max": 1,
+      "reason": "the role prop of the ui PanelList primitive (its listbox mode), not hand-made markup"
+    },
     {
       "file": "styles.css",
       "counter": "zIndex",
@@ -1601,16 +1322,16 @@
       "reason": ".mc-caption-tip: the caption button tooltip sits just under the caption strip and above everything else"
     },
     {
-      "file": "captionPaint.ts",
-      "counter": "color",
-      "max": 6,
-      "reason": "canvas port of the native caption painter; its colours come from CAPTION_COLORS after CL-2.4, until then the literals"
-    },
-    {
       "file": "components/ProviderIcons.tsx",
       "counter": "color",
       "max": 2,
       "reason": "vendor logo marks keep their brand colours"
+    },
+    {
+      "file": "components/StatusMark.tsx",
+      "counter": "color",
+      "max": 2,
+      "reason": "SVG mask luminance of the status marks (white keeps the disc, black cuts the check, \"!\" and cross out of it), never painted"
     }
   ],
   "release": {

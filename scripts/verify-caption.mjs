@@ -1,6 +1,7 @@
 // W1 acceptance check of the Tauri check build on Windows: the window has no system title bar, the caption buttons the page
 // draws match the 1.1.4 references (test/fixtures/caption, scripts/capture-caption-reference.mjs) per state at 100, 125, 150
-// and 200 percent (OS-level window capture: at most 2 percent differing pixels, the glyphs at the same place), Windows gets
+// and 200 percent (OS-level window capture: at most 2 percent differing pixels, compared as the distance from each image's own
+// background since 1.3.0 put the buttons on the chrome colour; the glyphs at the same place), Windows gets
 // every code of 1.1.4's WM_NCHITTEST map at every sampled pixel (HTMINBUTTON / HTMAXBUTTON / HTCLOSE over the buttons, which is
 // what opens the Windows 11 snap layouts, HTTOP / HTTOPRIGHT along the top edge, HTCAPTION over the title bar), the native
 // layout matches the page's, the native path works (hover and press reports, clicks run SC_MINIMIZE / SC_MAXIMIZE /
@@ -56,7 +57,10 @@ const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail
 
 const MAX_RATIO = 0.02;
 const CHANNEL_TOLERANCE = 8;
-const BG = [0x0d, 0x0d, 0x0d];
+/** The background of the 1.1.4 references, and ours since 1.3.0: the chrome colour (WINDOW_BG of tokens.ts). Pixels are
+ * compared raw or as their distance from their own background (L.diffForeground), so only the background colour may differ. */
+const REF_BG = [0x0d, 0x0d, 0x0d];
+const OUR_BG = L.hexRgb(/export const WINDOW_BG = '(#[0-9a-f]{6})'/i.exec(readFileSync(join(L.root, 'src', 'renderer', 'src', 'theme', 'tokens.ts'), 'utf8'))[1]);
 /** Window height (DIP) of the maximized look: below a 1080 px monitor at 200 percent, so Windows never moves it onto one
  * (300 DIP was too short: the first-run page then draws into the cropped 40 DIP). */
 const MAX_LOOK_H = 450;
@@ -200,12 +204,12 @@ async function runScale(wc, percent) {
       await sleep(400); // the 150 ms hover fade and a frame
       const ours = await grab();
       const refImg = L.readPng(join(L.FIXTURES, String(percent), `${state}.png`));
-      const d = L.diffImages(ours, refImg, CHANNEL_TOLERANCE);
+      const d = L.diffForeground(ours, refImg, OUR_BG, REF_BG, CHANNEL_TOLERANCE);
       let glyphOk = true;
       let glyphDetail = '';
       if (glyph) {
-        const a = L.glyphBox(container(ours), BG);
-        const b = L.glyphBox(container(refImg), BG);
+        const a = L.glyphBox(container(ours), OUR_BG);
+        const b = L.glyphBox(container(refImg), REF_BG);
         glyphOk = JSON.stringify(a) === JSON.stringify(b);
         glyphDetail = `, glyphs ${JSON.stringify(a)} vs ${JSON.stringify(b)}`;
       }
@@ -434,7 +438,7 @@ async function detachedCheck(wc, percent) {
     const refImg = L.readPng(join(L.FIXTURES, String(percent), 'idle.png'));
     // The detached page's own title bar differs from the first-run one left of the buttons: compare the 137 DIP container.
     const cut = (i) => L.crop(i, i.width - Math.round(137 * scale), 0, Math.round(137 * scale), i.height);
-    const d = L.diffImages(cut(ours), cut(refImg), CHANNEL_TOLERANCE);
+    const d = L.diffForeground(cut(ours), cut(refImg), OUR_BG, REF_BG, CHANNEL_TOLERANCE);
     L.writePng(join(shots, `detached-${percent}-idle.png`), ours);
     check(`${tag}: no title bar, buttons match 1.1.4, page agrees with the native layout`, probe.decorated === false && probe.visible && probe.pageMatches === true && d.ratio <= MAX_RATIO, `${(d.ratio * 100).toFixed(2)} % differing, area ${JSON.stringify(probe.area)}`);
     await compareHitMap(wc, r, percent, tag);

@@ -116,7 +116,7 @@ const FOCUSABLE = [
 
 /** The elements Tab stops at inside `root`, in document order. */
 export function focusableIn(root: HTMLElement): HTMLElement[] {
-  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => !el.closest('[hidden], [inert], [aria-hidden="true"]'));
+  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.getAttribute('tabindex') !== '-1' && !el.closest('[hidden], [inert], [aria-hidden="true"]'));
 }
 
 /**

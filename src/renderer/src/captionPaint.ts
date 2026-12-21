@@ -9,6 +9,10 @@
 //   the close cross without anti-aliasing (a pixel is drawn when its centre is inside), the Windows 11 rounded squares with it
 //   (the canvas is Skia as well); symbol size round(10 x scale), stroke round(scale).
 // Pure: it draws on any CanvasRenderingContext2D-like target (the vitest cases use a recording one).
+// 1.3.0: only the background changed: the buttons sit on the chrome colour of the title bar (CAPTION_COLORS.background, the
+// window colour); geometry, glyphs and hit-testing stay those of 1.1.4 (verify-caption.mjs compares the foreground).
+
+import { CAPTION_COLORS } from './theme/tokens';
 
 export type CaptionButton = 'min' | 'max' | 'close';
 
@@ -49,8 +53,9 @@ export interface CaptionLayout {
 
 export const CAPTION_HEIGHT_DIP = 36;
 export const CONTAINER_WIDTH_DIP = 137;
-export const SYMBOL_COLOR = '#8a8a8a';
-export const BG_COLOR = '#0d0d0d';
+/** The glyph grey of 1.1.4 and, since 1.3.0, the chrome surface behind the buttons (the window colour, tokens.ts). */
+export const SYMBOL_COLOR = CAPTION_COLORS.symbol;
+export const BG_COLOR = CAPTION_COLORS.background;
 export const CLOSE_RED: [number, number, number] = [0xe8, 0x11, 0x23];
 /** Non-close buttons: white at 0x1A / 0x33, times 1.3 because the overlay colour is opaque (win_caption_button.cc). */
 export const HOVER_ALPHA = Math.round(0x1a * 1.3);

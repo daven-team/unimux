@@ -22,10 +22,6 @@ html[data-platform="darwin"] .detached-titlebar { padding-left: 80px; }
 /* The split view belongs to the main window. */
 html[data-detached] [data-action="split-view"] { display: none; }
 
-/* The main window: a tab that lives in its own window, as a dimmed chip at the end of the strip. */
-.tab.detached-chip { color: var(--muted); border-style: dashed; border-color: var(--border-2); opacity: .8; }
-.tab.detached-chip:hover { opacity: 1; }
-.tab.detached-chip .tab-type-icon svg { width: 13px; height: 13px; }
-.workspace-tabs .tabs.attach-drop { outline: 1px dashed var(--accent); outline-offset: -1px; border-radius: 6px; }
+/* The main window's chip of a tab that lives in its own window, and the strip while one is dragged back: titleBar.css. */
 .detached-placeholder .row { display: flex; gap: 8px; justify-content: center; }
 .detached-tab .tab-project { flex: none; width: 7px; height: 7px; border-radius: 2px; background: var(--project-color, transparent); pointer-events: none; }

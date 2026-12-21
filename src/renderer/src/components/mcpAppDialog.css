@@ -1,6 +1,6 @@
-/* 1.2.8: the agent's confirmation and password dialog of the unimux tools for agents (McpAppDialog.tsx). Above the modals:
-   an agent waits for it. */
-.mcp-app-overlay { z-index: 60; }
+/* 1.2.8: the agent's confirmation and password dialog of the unimux tools for agents (McpAppDialog.tsx). Above every
+   dialog: an agent waits for it. */
+.mcp-app-overlay { z-index: var(--z-toast); }
 .mcp-app-dialog { width: 460px; }
 .mcp-app-body { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
 .mcp-app-who { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--text); min-width: 0; }

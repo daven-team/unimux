@@ -69,7 +69,7 @@ try {
   const activeProject = async () => { await showPanel('projects'); return app.evaluate(`document.querySelector(${js(ACTIVE_PROJECT_NAME)})?.textContent ?? null`); };
   const projectIs = async (name, label) => { await showPanel('projects'); await app.until(`document.querySelector(${js(ACTIVE_PROJECT_NAME)})?.textContent === ${JSON.stringify(name)}`, label); };
   const filesShow = async (path, label) => { await showPanel('files'); await app.until(`!!document.querySelector(${js(tid(`explorer-row-${path}`))})`, label); };
-  const dialogText = () => app.evaluate(`document.querySelector(${js(`${tid('modal-overlay')} ${tidStart('dialog-')}`)})?.textContent ?? ''`);
+  const dialogText = () => app.evaluate(`document.querySelector(${js(tid('dialog-confirm'))})?.textContent ?? ''`);
   const key = async (code, keyName, vk, modifiers) => {
     for (const type of ['rawKeyDown', 'keyUp']) await app.cdp('Input.dispatchKeyEvent', { type, key: keyName, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers });
   };
@@ -196,7 +196,7 @@ try {
   await main.hook(C.a, 'prompt'); // Reviewer in Alpha / Main works
   await sleep(600);
   await app.evaluate(`${tabSel(T.alphaMain)}.querySelector(${js(tid('tab-close'))}).click(), true`);
-  await app.until(`!!document.querySelector(${js(`${tid('modal-overlay')} ${tidStart('dialog-')}`)})`, 'close question');
+  await app.until(`!!document.querySelector(${js(tid('dialog-confirm'))})`, 'close question');
   const text = await dialogText();
   if (!text.includes('Close a tab where agents are working?') || !text.includes('Reviewer')) fail(`dialog: ${text}`);
   await app.screenshot('100-tabs-close-asks.png');
@@ -227,7 +227,7 @@ try {
   await key('KeyW', 'W', 87, CTRL | SHIFT);
   await app.until(`!document.querySelector(${js(`${TAB}[data-kind="file"]`)})`, 'file tab closed', 5000);
   await sleep(600);
-  if (await app.evaluate(`!!document.querySelector(${js(`${tid('modal-overlay')} ${tidStart('dialog-')}`)})`)) fail(`Mod+Shift+W asked about the grid: ${await dialogText()}`);
+  if (await app.evaluate(`!!document.querySelector(${js(tid('dialog-confirm'))})`)) fail(`Mod+Shift+W asked about the grid: ${await dialogText()}`);
   if (!(await app.evaluate(`!!${tabSel(T.alphaMain)}`))) fail('Mod+Shift+W closed the grid behind the file');
   if ((await activeKey()) !== `grid:${T.alphaMain}`) fail(`after closing the file: ${await activeKey()}`);
   ok('Mod+Shift+W with a file tab in front closes only the file tab');

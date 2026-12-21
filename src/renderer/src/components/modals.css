@@ -1,0 +1,88 @@
+/* The app's dialogs (Modals.tsx): the prompt, the confirm, the snippet variables, the history, the snippet editor and the project
+   editor, all built on the Dialog primitive. */
+
+/* The scrim of the dialogs that are not on the Dialog primitive yet. It stays under --z-dialog (a question asked from such a
+   dialog sits above it) and level with --z-dropdown, whose lists and menus open later in the body and so paint above it. */
+.modals-scrim {
+  position: fixed; inset: 0; z-index: var(--z-dropdown);
+  display: flex; align-items: flex-start; justify-content: center; padding-top: 9vh; background: var(--surface-overlay);
+}
+/* The install dialog opens over the new grid dialog (a Dialog): the same layer, later in the body. It has no lists or menus. */
+.modals-scrim.is-over-dialogs { z-index: var(--z-dialog); }
+.modals-scrim.is-over-dialogs > [role='dialog'] { outline: none; }
+
+/* A dialog body as a column of fields, and a named group of controls in it. */
+.modals-form { display: flex; flex-direction: column; gap: var(--space-5); }
+.modals-group { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.modals-group-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.modals-group-label { color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.modals-note { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.6; }
+.modals-note code { color: var(--syntax-literal); font-family: var(--font-mono); font-size: var(--text-xs); }
+.modals-foot-left { margin-right: auto; }
+
+/* The confirm: its text, the address of the link question and the check under both. */
+.modals-confirm-text { color: var(--text-secondary); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.modals-confirm-url {
+  margin-bottom: var(--space-5); padding: var(--space-4) var(--space-5); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
+  background: var(--surface-field); color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.5;
+  word-break: break-all; user-select: text;
+}
+.modals-confirm-url b { color: var(--text-primary); font-weight: var(--weight-semibold); }
+.modals-confirm-check { margin-top: var(--space-5); }
+/* A long answer ("remove anyway: ...") names what is lost, so it wraps instead of being cut. */
+.ui-button.modals-confirm-action { max-width: 100%; height: auto; min-height: var(--control-h-md); padding-top: var(--space-2); padding-bottom: var(--space-2); line-height: 1.35; white-space: normal; }
+
+/* The snippet variables: the names as code, the text that will be sent. */
+.modals-vars .ui-field__label { color: var(--syntax-literal); font-family: var(--font-mono); font-size: var(--text-xs); }
+.modals-vars-preview {
+  max-height: 160px; margin: 0; padding: var(--space-4) var(--space-5); overflow: auto; border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm); background: var(--surface-field); color: var(--text-primary);
+  font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+
+/* The history: the tabs and the search stay, the list scrolls. */
+.modals-history > .ui-dialog__body { display: flex; flex-direction: column; gap: var(--space-4); overflow: hidden; }
+.modals-history .ui-tabs, .modals-history .ui-input { flex: none; }
+.modals-history-list { padding: 0; }
+.modals-history-list > .ui-item { flex: none; }
+/* The actions are the point of a row here, so they do not wait for the pointer. */
+.modals-history-list .ui-item-actions { gap: var(--space-2); opacity: 1; }
+
+/* The snippet editor. */
+.modals-snippet-language { width: auto; min-width: 130px; }
+.text-code-editor.modals-snippet-code {
+  height: 190px; min-height: 90px; max-height: 60vh; resize: vertical;
+  border-color: var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-field);
+}
+.text-code-editor.modals-snippet-code:focus-within { border-color: var(--accent); }
+
+/* The colour and icon choices: one button per choice, the chosen one ringed. The swatches show the user's palette. */
+.modals-colors { display: flex; flex-wrap: wrap; gap: var(--space-4); }
+.modals-icons { display: grid; grid-template-columns: repeat(auto-fill, var(--control-h-lg)); gap: var(--space-3); }
+.modals-colors > button, .modals-icons > button {
+  display: grid; place-items: center; box-sizing: border-box; margin: 0; padding: 0; border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm); background: var(--surface-field); color: var(--text-primary); font-family: var(--font-ui); cursor: pointer;
+}
+.modals-colors > button { width: var(--control-h-sm); height: var(--control-h-sm); }
+.modals-icons > button { width: var(--control-h-lg); height: var(--control-h-lg); font-size: var(--text-xl); }
+.modals-icons > button:hover { background: var(--surface-track); }
+.modals-icons > button[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); }
+.modals-colors > button[aria-pressed='true'] { border: 2px solid var(--text-primary); }
+.modals-colors > button:focus-visible, .modals-icons > button:focus-visible, .modals-avatar > button:focus-visible {
+  outline: 1px solid var(--accent); outline-offset: 1px; box-shadow: var(--focus-ring);
+}
+
+/* The project editor: the icon (a button that picks an image) beside the name, and the row as the project list shows it. */
+.modals-project-head { display: flex; align-items: flex-start; gap: var(--space-6); }
+.modals-project-main { display: flex; flex: 1; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.modals-project-path { overflow: hidden; color: var(--text-secondary); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
+.modals-project-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.modals-avatar { flex: none; margin-top: var(--space-7); }
+.modals-avatar > button { position: relative; display: block; margin: 0; padding: 0; border: 0; border-radius: var(--radius-lg); background: transparent; cursor: pointer; }
+.modals-avatar-edit {
+  position: absolute; right: calc(var(--space-2) * -1); bottom: calc(var(--space-2) * -1); display: grid; place-items: center;
+  width: var(--control-h-sm); height: var(--control-h-sm); box-sizing: border-box; border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm); background: var(--surface-field); color: var(--text-primary);
+}
+.modals-project-sample { max-width: 100%; }
+.modals-project-sample .ui-item-media { gap: var(--space-3); }

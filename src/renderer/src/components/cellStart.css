@@ -1,61 +1,82 @@
-/* 1.1.5: the start card of an agent cell (CellStartCard.tsx): the panel of the SSH connecting card (sshConnect.css) with the
-   provider mark, the title and the shared BusyRing; failed, the same panel with the error lines, the output and the buttons. */
-.cell-start { position: absolute; inset: var(--cell-body-top, var(--cell-head)) 0 0 0; z-index: 3; overflow: auto; background: var(--card-bg); container-type: size; }
-.cell-start-frame { display: flex; min-height: 100%; padding: 14px; }
-.cell-start-panel {
-  display: flex; flex-direction: column; width: 100%; max-width: 400px; min-width: 0; margin: auto;
-  border: 1px solid var(--border-2); border-radius: 8px; background: var(--bg-2); overflow: hidden;
-  animation: cell-start-in .16s ease-out;
+/* 1.1.5: the start card of an agent cell (CellStartCard.tsx): a panel on the card with the provider mark, the title and the
+   shared BusyRing; failed, the same panel with the error lines, the output and the buttons. 1.3.0: tokens only. */
+.cell-start {
+  position: absolute; inset: var(--cell-body-top, var(--cell-head-height)) 0 0 0; z-index: 1; overflow: auto;
+  background: var(--surface-card); container-type: size;
 }
-.cell-start.failed .cell-start-panel { max-width: 460px; }
+.cell-start-frame { display: flex; min-height: 100%; padding: calc(var(--space-5) + var(--space-1)); }
+.cell-start-panel {
+  display: flex; flex-direction: column; width: 100%; max-width: var(--dialog-w-sm); min-width: 0; margin: auto; overflow: hidden;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-popover);
+  animation: cell-start-in var(--dur-base) var(--ease-standard);
+}
+.cell-start.failed .cell-start-panel { max-width: calc(var(--dialog-w-sm) + var(--space-8) * 2 + var(--space-5)); }
 @keyframes cell-start-in { from { opacity: 0; transform: translateY(3px); } }
-.cell-start-panel > * + * { border-top: 1px solid var(--border); }
+.cell-start-panel > * + * { border-top: 1px solid var(--border-subtle); }
 
-.cell-start-head { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 12px; }
-/* The provider mark on a tile like the cell header's icon; a failed start gets the error mark on its corner. */
-.cell-start-mark { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 6px; background: var(--bg-3); box-shadow: inset 0 0 0 1px var(--border); }
+.cell-start-head { display: flex; align-items: center; gap: calc(var(--space-2) + var(--space-3)); min-width: 0; padding: calc(var(--space-2) + var(--space-3)) var(--space-5); }
+/* The provider mark on a tile like the cell header's avatar; a failed start gets the error mark on its corner. */
+.cell-start-mark {
+  position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: calc(var(--control-h-sm) + var(--space-1)); height: calc(var(--control-h-sm) + var(--space-1));
+  border-radius: var(--radius-xs); background: var(--surface-field);
+}
 .cell-start-mark .provider-icon { display: block; }
-.cell-start-mark .cell-start-badge { position: absolute; right: -3px; bottom: -3px; border-radius: 50%; background: var(--bg-2); box-shadow: 0 0 0 2px var(--bg-2); }
-.cell-start-name { display: flex; flex: 1; flex-direction: column; gap: 1px; min-width: 0; }
+.cell-start-mark .cell-start-badge {
+  position: absolute; right: calc(-1 * var(--space-1)); bottom: calc(-1 * var(--space-1));
+  border-radius: 50%; background: var(--surface-popover); box-shadow: 0 0 0 var(--space-1) var(--surface-popover);
+}
+.cell-start-name { display: flex; flex: 1; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .cell-start-name strong, .cell-start-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cell-start-name strong { color: var(--text); font-size: 13px; font-weight: 600; }
-.cell-start-name span { color: var(--muted); font-size: 11.5px; }
-.cell-start.failed .cell-start-name span { color: var(--st-error); }
+.cell-start-name strong { color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.cell-start-name span { color: var(--text-secondary); font-size: var(--text-sm); }
+.cell-start.failed .cell-start-name span { color: var(--status-danger); }
 /* A BusyRing: it turns with the shared spinner animation (ui/Spinner.css) only while the card is shown. */
-.cell-start-ring { flex: none; width: 14px; height: 14px; border-radius: 50%; box-sizing: border-box; border: 1.5px solid var(--border-2); border-top-color: var(--btn-primary-bg); }
+.cell-start-ring {
+  flex: none; box-sizing: border-box; width: var(--icon-md); height: var(--icon-md); border-radius: 50%;
+  border: var(--spinner-stroke) solid var(--border-subtle); border-top-color: var(--accent);
+}
 
-.cell-start pre { margin: 0; font-family: "Cascadia Mono", "Cascadia Code", Consolas, Menlo, "SFMono-Regular", monospace; font-size: 11.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; cursor: text; }
-.cell-start-error { padding: 9px 12px; max-height: 120px; overflow: auto; color: #f0a3a3; background: color-mix(in srgb, #ef4444 6%, var(--bg-2)); }
-.cell-start-output { display: flex; flex-direction: column; min-width: 0; }
-.cell-start-toggle { display: flex; align-items: center; gap: 6px; padding: 7px 12px; border: 0; background: transparent; color: var(--text-2); font: inherit; font-size: 11.5px; text-align: left; cursor: pointer; }
-.cell-start-toggle:hover { color: var(--text); }
-.cell-start-toggle svg { flex: none; }
-.cell-start pre.cell-start-tail { max-height: 180px; padding: 8px 12px; overflow: auto; border-top: 1px solid var(--border); background: var(--bg-1); color: var(--text-2); font-size: 11px; }
+.cell-start pre {
+  margin: 0; font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.45;
+  white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; cursor: text;
+}
+.cell-start-error {
+  max-height: calc(var(--control-h-lg) * 4 - var(--space-4)); padding: var(--space-4) var(--space-5); overflow: auto;
+  background: var(--status-danger-soft); color: var(--status-danger);
+}
+.cell-start-output { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; padding: var(--space-2) var(--space-3); }
+.cell-start pre.cell-start-tail {
+  align-self: stretch; max-height: calc(var(--control-h-lg) * 6 - var(--space-5)); margin-top: var(--space-2);
+  padding: var(--space-4) var(--space-3); overflow: auto; border-radius: var(--radius-xs);
+  background: var(--surface-chrome); color: var(--text-secondary);
+}
 /* The footer bar: the buttons at its end, the primary one last (as on the SSH card). */
-.cell-start-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; padding: 8px 10px; background: var(--bg-1); }
+.cell-start-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); padding: var(--space-4) calc(var(--space-2) + var(--space-3)); }
 /* While starting the only button is a quiet way to the terminal: no footer bar under the title. */
-.cell-start:not(.failed) .cell-start-panel > .cell-start-actions { margin-top: -6px; padding-top: 0; border-top: 0; background: transparent; }
+.cell-start:not(.failed) .cell-start-panel > .cell-start-actions { margin-top: calc(-1 * var(--space-3)); padding-top: 0; border-top: 0; }
 
+html[data-window-shown='false'] .cell-start-panel { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) {
   .cell-start-panel { animation: none; }
 }
 /* A small grid cell: the panel fills the cell without its frame. */
 @container (max-width: 340px) or (max-height: 260px) {
   .cell-start-frame { padding: 0; }
-  .cell-start-panel { max-width: none; margin: 0 0 auto; border: 0; border-radius: 0; background: var(--card-bg); animation: none; }
+  .cell-start-panel { max-width: none; margin: 0 0 auto; border: 0; border-radius: 0; background: var(--surface-card); animation: none; }
   .cell-start:not(.failed) .cell-start-panel { margin: auto 0; }
-  .cell-start-head { gap: 8px; padding: 7px 8px; }
-  .cell-start-error, .cell-start-toggle, .cell-start pre.cell-start-tail { padding-inline: 8px; }
-  .cell-start-actions { padding: 6px 8px; }
+  .cell-start-head { gap: var(--space-4); padding: var(--space-3) var(--space-4); }
+  .cell-start-error, .cell-start pre.cell-start-tail { padding-inline: var(--space-4); }
+  .cell-start-actions { padding: var(--space-3) var(--space-4); }
 }
 @container (max-height: 200px) {
   .cell-start-output { display: none; }
-  .cell-start-error { max-height: 54px; }
+  .cell-start-error { max-height: calc(var(--control-h-lg) + var(--space-7) + var(--space-1)); }
 }
 @container (max-height: 120px) {
   .cell-start-name span, .cell-start:not(.failed) .cell-start-actions { display: none; }
 }
 @container (max-width: 220px) {
   .cell-start-mark { display: none; }
-  .cell-start-actions .btn { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cell-start-actions .ui-button { flex: 1 1 auto; min-width: 0; }
 }

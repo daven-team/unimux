@@ -93,9 +93,9 @@ try {
     await app.click('[data-testid="dialog-prompt-ok"]');
   };
   const dialogChoose = async (label, check = false) => {
-    await app.until(`!!document.querySelector('[data-testid="modal-overlay"] > [data-testid^="dialog-"] [data-testid="modal-overlay"] [data-testid^="dialog-"][data-testid$="-foot"]')`, `dialog for ${label}`);
-    if (check) await app.click('[data-testid="dialog-confirm-check"] input');
-    await app.click('[data-testid="modal-overlay"] [data-testid^="dialog-"][data-testid$="-foot"] button', label);
+    await app.until(`!!document.querySelector('[data-testid="dialog-confirm-foot"]')`, `dialog for ${label}`);
+    if (check) await app.click('[data-testid="dialog-confirm-check"]');
+    await app.click('[data-testid="dialog-confirm-foot"] button', label);
   };
   /** A drag of the rows `names` (selected first, Ctrl click) from one pane, dropped on the other pane or one of its folder rows. */
   const dragDrop = async (fromSide, names, toSide, folderName) => {
@@ -249,7 +249,7 @@ try {
   // Upload from the Actions menu with a selection.
   await clickRow('local', 'a.txt');
   await menu('local', 'Wyślij na serwer');
-  await app.until(`document.querySelector('[data-testid="modal-overlay"] > [data-testid^="dialog-"] h3')?.textContent === 'Konflikt nazw'`, 'conflict question');
+  await app.until(`document.querySelector('[data-testid="dialog-confirm-title"]')?.textContent === 'Konflikt nazw'`, 'conflict question');
   await shot(app, 'conflict');
   await dialogChoose('Zastąp');
   await app.until(allDone, 'overwrite done');
@@ -269,7 +269,7 @@ try {
   await upload(['a.txt', 'b.txt']);
   await dialogChoose('Zachowaj oba', true);
   await app.until(`${allDone} && ${hasRow('remote', 'b (1).txt')} && ${hasRow('remote', 'a (2).txt')}`, 'keep both for the rest');
-  const questions = await ev(`!!document.querySelector('[data-testid="modal-overlay"] > [data-testid^="dialog-"]')`);
+  const questions = await ev(`!!document.querySelector('[data-testid="dialog-confirm"]')`);
   if (questions) throw new Error('a second conflict question came although "do the same for the rest" was ticked');
   await clearDone();
   log('conflicts OK');
@@ -295,7 +295,7 @@ try {
   await ev(`document.querySelector('[data-testid="sftp-pane-remote"] [data-testid="sftp-list"]').focus()`);
   await app.cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46 });
   await app.cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46 });
-  await app.until(`document.querySelector('[data-testid="modal-overlay"] > [data-testid^="dialog-"] h3')?.textContent.startsWith('Usunąć z serwera (2)')`, 'delete question');
+  await app.until(`document.querySelector('[data-testid="dialog-confirm-title"]')?.textContent.startsWith('Usunąć z serwera (2)')`, 'delete question');
   const body = await ev(`document.querySelector('[data-testid="dialog-confirm-body"]').textContent`);
   if (!body.includes('docs') || !body.includes('site') || !/Plików: 4, folderów: 4/.test(body)) throw new Error(`delete question body: ${body}`);
   await shot(app, 'delete');
@@ -435,7 +435,7 @@ try {
   await app.click('[data-testid="sftp-pane-remote"] [data-testid="sftp-host-chip"]');
   await app.until(`!!document.querySelector('[data-testid="sftp-picker"]')`, 'picker over the session');
   await app.click('[data-testid="sftp-host-option"]', 'vps-password');
-  await app.until(`document.querySelector('[data-testid="modal-overlay"] > [data-testid^="dialog-"] h3')?.textContent === 'Przerwać transfery i zmienić host?'`, 'switch question');
+  await app.until(`document.querySelector('[data-testid="dialog-confirm-title"]')?.textContent === 'Przerwać transfery i zmienić host?'`, 'switch question');
   await shot(app, 'switch-ask');
   await dialogChoose('Zmień host');
   await app.until(`!!document.querySelector('[data-testid="sftp-prompt"] input[type=password]')`, 'password prompt in the view');
@@ -515,10 +515,10 @@ try {
   await app.click('[data-testid="dialog-sftp-permissions"] [data-field=recursive]');
   await app.setValue('[data-testid="dialog-sftp-permissions"] input[data-field=octal]', '750');
   await app.click('[data-testid="dialog-sftp-permissions-apply"]');
-  const unsafeAsk = `[...document.querySelectorAll('[data-testid="modal-overlay"] > [data-testid^="dialog-"] h3')].some((h) => h.textContent === 'Zmienić uprawnienia bez ochrony przed dowiązaniami?')`;
+  const unsafeAsk = `[...document.querySelectorAll('[data-testid="dialog-confirm-title"]')].some((h) => h.textContent === 'Zmienić uprawnienia bez ochrony przed dowiązaniami?')`;
   await app.until(unsafeAsk, 'single chmod as root without lsetstat asks first');
   await shot99('perms-sudo-single');
-  await ev(`(() => { const m = [...document.querySelectorAll('[data-testid="modal-overlay"] > [data-testid^="dialog-"]')].find((x) => x.querySelector('h3')?.textContent === 'Zmienić uprawnienia bez ochrony przed dowiązaniami?'); [...m.querySelectorAll('[data-testid="modal-overlay"] [data-testid^="dialog-"][data-testid$="-foot"] button')].find((b) => b.textContent === 'Anuluj').click(); return true; })()`);
+  await ev(`(() => { const m = [...document.querySelectorAll('[data-testid="dialog-confirm"]')].find((x) => x.querySelector('[data-testid="dialog-confirm-title"]')?.textContent === 'Zmienić uprawnienia bez ochrony przed dowiązaniami?'); [...m.querySelectorAll('[data-testid="dialog-confirm-foot"] button')].find((b) => b.textContent === 'Anuluj').click(); return true; })()`);
   await app.until(`!${unsafeAsk} && !!document.querySelector('[data-testid="dialog-sftp-permissions"]')`, 'question dismissed, dialog still open');
   if (await ev(`${permOf('remote', 'box')} === 'drwxr-x---'`)) throw new Error('the dismissed single chmod changed the mode');
   await app.click('[data-testid="dialog-sftp-permissions-foot"] button', 'Anuluj');
@@ -541,9 +541,9 @@ try {
   await app.setValue('[data-testid="dialog-sftp-permissions"] input[data-field=fileMode]', '4755');
   await app.until(`!!document.querySelector('[data-testid="dialog-sftp-permissions"] [data-field=setid]') && (document.querySelector('[data-testid="dialog-sftp-permissions"] [data-field=count]')?.textContent ?? '').includes('folderów') && !document.querySelector('[data-testid="dialog-sftp-permissions"] [data-field=unsafe]')`, 'setid warning, counted, lsetstat');
   await app.click('[data-testid="dialog-sftp-permissions-apply"]');
-  await app.until(`[...document.querySelectorAll('[data-testid="modal-overlay"] > [data-testid^="dialog-"] h3')].some((h) => h.textContent === 'Ustawić bity specjalne?')`, 'setid confirmation');
+  await app.until(`[...document.querySelectorAll('[data-testid="dialog-confirm-title"]')].some((h) => h.textContent === 'Ustawić bity specjalne?')`, 'setid confirmation');
   await shot99('perms-setid-confirm');
-  await ev(`(() => { const m = [...document.querySelectorAll('[data-testid="modal-overlay"] > [data-testid^="dialog-"]')].find((x) => x.querySelector('h3')?.textContent === 'Ustawić bity specjalne?'); [...m.querySelectorAll('[data-testid="modal-overlay"] [data-testid^="dialog-"][data-testid$="-foot"] button')].find((b) => b.textContent === 'Anuluj').click(); return true; })()`);
+  await ev(`(() => { const m = [...document.querySelectorAll('[data-testid="dialog-confirm"]')].find((x) => x.querySelector('[data-testid="dialog-confirm-title"]')?.textContent === 'Ustawić bity specjalne?'); [...m.querySelectorAll('[data-testid="dialog-confirm-foot"] button')].find((b) => b.textContent === 'Anuluj').click(); return true; })()`);
   await app.until(`!!document.querySelector('[data-testid="dialog-sftp-permissions"]') && !document.querySelector('[data-testid="dialog-sftp-permissions"] [data-testid="sftp-perms-progress"]')`, 'dialog still open after Anuluj');
   await app.setValue('[data-testid="dialog-sftp-permissions"] input[data-field=fileMode]', '644');
   await app.click('[data-testid="dialog-sftp-permissions-apply"]');
@@ -576,7 +576,7 @@ try {
   await upload(['big.bin']);
   await app.until(`${sftp}.transfers[0]?.state === 'running' && ${sftp}.transfers[0].bytesDone > 0`, 'running before the quit');
   await main.requestClose();
-  await app.until(`document.querySelector('[data-testid="modal-overlay"] > [data-testid^="dialog-"] h3')?.textContent === 'Zamknąć aplikację w trakcie transferów?'`, 'quit question about the transfers');
+  await app.until(`document.querySelector('[data-testid="dialog-confirm-title"]')?.textContent === 'Zamknąć aplikację w trakcie transferów?'`, 'quit question about the transfers');
   const quitBody = await ev(`document.querySelector('[data-testid="dialog-confirm-body"]').textContent`);
   if (!quitBody.includes('Transfery w toku: 1.')) throw new Error(`quit question body: ${quitBody}`);
   await shot(app, 'quit-ask');

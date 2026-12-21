@@ -36,9 +36,8 @@ import { snapCharWidth } from '../../../shared/cellWidth';
 import { AGENT_START_OSC, AGENT_START_PAYLOAD, showsLaunchLine, StartWatch, type StartScreen } from '../../../shared/startScreen';
 import { messageChannelPost, StagedQueue } from '../../../shared/stagedQueue';
 import { RestartMute } from '../../../shared/restartMute';
-
-/** The background of a cell card (--card-bg in styles.css): a local terminal draws on the card itself (1.0.7). */
-export const CARD_BG = '#131313';
+// The background of a cell card (--surface-card): a local terminal draws on the card itself (1.0.7).
+import { CARD_BG } from '../theme/tokens';
 
 /** Time one frame may spend fitting terminals to resized cells (see TerminalManager.runFits). */
 const FIT_BUDGET_MS = 8;

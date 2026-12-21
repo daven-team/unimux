@@ -106,7 +106,7 @@ const PARTS = {
           await app.click('button[aria-label="Szukaj wszędzie"]'); // the title bar button that opens the palette
           await app.until(`!!document.querySelector('[data-testid="palette-input"]')`, 'palette');
           await app.setValue('[data-testid="palette-input"]', title);
-          await app.until(`document.querySelector('[data-testid="palette-item"][aria-selected="true"] [data-testid="palette-item-title"]')?.textContent === ${JSON.stringify(title)}`, `palette entry ${title}`);
+          await app.until(`document.querySelector('[data-testid="palette-item"] [role="option"][aria-selected="true"] [data-testid="palette-item-title"]')?.textContent === ${JSON.stringify(title)}`, `palette entry ${title}`);
           await app.press('Enter');
         };
         const D = '[data-testid="ssh-detail"]';
@@ -197,7 +197,7 @@ const PARTS = {
           await app.click('button[aria-label="Szukaj wszędzie"]');
           await app.until(`!!document.querySelector('[data-testid="palette-input"]')`, 'palette');
           await app.setValue('[data-testid="palette-input"]', title);
-          await app.until(`document.querySelector('[data-testid="palette-item"][aria-selected="true"] [data-testid="palette-item-title"]')?.textContent === ${JSON.stringify(title)}`, `palette entry ${title}`);
+          await app.until(`document.querySelector('[data-testid="palette-item"] [role="option"][aria-selected="true"] [data-testid="palette-item-title"]')?.textContent === ${JSON.stringify(title)}`, `palette entry ${title}`);
           await app.press('Enter');
         }
         await app.until(`!!document.querySelector('${A} [data-field=address]')`, 'host editor without a project');
@@ -453,35 +453,35 @@ const PARTS = {
         await app.click('[data-testid="ssh-detail"] [data-testid="ssh-detail-close"]');
         await app.until(fullWidth, 'pane closed by its X');
         // Unsaved edits are never dropped silently: Esc and the X ask; "Anuluj" keeps the edit, "Odrzuć zmiany" closes.
-        const discardAsked = `[...document.querySelectorAll('[data-testid="modal-overlay"] [data-testid^="dialog-"][data-testid$="-foot"] button')].some((b) => b.textContent === 'Odrzuć zmiany')`;
+        const discardAsked = `[...document.querySelectorAll('[data-testid="dialog-confirm-foot"] button')].some((b) => b.textContent === 'Odrzuć zmiany')`;
         await editHost(app, 'web-1');
         await app.until(`!!document.querySelector('[data-testid="ssh-detail"] [data-field=label]')`, 'host form');
         await app.setValue('[data-testid="ssh-detail"] [data-field=label]', 'web-1 edited');
         await app.press('Escape');
         await app.until(discardAsked, 'Esc asks before dropping the edit');
-        await app.click('[data-testid="modal-overlay"] [data-testid^="dialog-"][data-testid$="-foot"] button', 'Anuluj');
-        await app.until(`!document.querySelector('[data-testid="modal-overlay"] [data-testid^="dialog-"][data-testid$="-foot"]') && document.querySelector('[data-testid="ssh-detail"] [data-field=label]')?.value === 'web-1 edited'`, 'edit kept after Anuluj');
+        await app.click('[data-testid="dialog-confirm-foot"] button', 'Anuluj');
+        await app.until(`!document.querySelector('[data-testid="dialog-confirm-foot"]') && document.querySelector('[data-testid="ssh-detail"] [data-field=label]')?.value === 'web-1 edited'`, 'edit kept after Anuluj');
         await app.click('[data-testid="ssh-detail"] [data-testid="ssh-detail-close"]');
         await app.until(discardAsked, 'the X asks too');
-        await app.click('[data-testid="modal-overlay"] [data-testid^="dialog-"][data-testid$="-foot"] button', 'Odrzuć zmiany');
+        await app.click('[data-testid="dialog-confirm-foot"] button', 'Odrzuć zmiany');
         await app.until(fullWidth, 'pane closed after discarding');
         // 0.9.3: another tile or another section with unsaved edits asks too; "Anuluj" keeps the item and the edit.
         const labelIs = (v) => `document.querySelector('[data-testid="ssh-detail"] [data-field=label]')?.value === ${JSON.stringify(v)}`;
-        const noModal = `!document.querySelector('[data-testid="modal-overlay"] [data-testid^="dialog-"][data-testid$="-foot"]')`;
+        const noModal = `!document.querySelector('[data-testid="dialog-confirm-foot"]')`;
         await editHost(app, 'web-1');
         await app.until(labelIs('web-1'), 'host form for the switch');
         await app.setValue('[data-testid="ssh-detail"] [data-field=label]', 'web-1 edited');
         await editHost(app, 'web-2');
         await app.until(discardAsked, 'another tile asks before dropping the edit');
-        await app.click('[data-testid="modal-overlay"] [data-testid^="dialog-"][data-testid$="-foot"] button', 'Anuluj');
+        await app.click('[data-testid="dialog-confirm-foot"] button', 'Anuluj');
         await app.until(`${noModal} && ${labelIs('web-1 edited')} && document.querySelector('[data-testid^="ssh-tile-"][aria-current="true"]')?.textContent.includes('web-1')`, 'Anuluj keeps the item and the edit');
         await app.click('[data-testid="ssh-nav-keys"]');
         await app.until(discardAsked, 'another section asks too');
-        await app.click('[data-testid="modal-overlay"] [data-testid^="dialog-"][data-testid$="-foot"] button', 'Anuluj');
+        await app.click('[data-testid="dialog-confirm-foot"] button', 'Anuluj');
         await app.until(`${noModal} && ${labelIs('web-1 edited')} && document.querySelector('[data-testid^="ssh-nav-"][aria-selected="true"]')?.dataset.section === 'hosts'`, 'Anuluj keeps the section');
         await editHost(app, 'web-2');
         await app.until(discardAsked, 'asked again');
-        await app.click('[data-testid="modal-overlay"] [data-testid^="dialog-"][data-testid$="-foot"] button', 'Odrzuć zmiany');
+        await app.click('[data-testid="dialog-confirm-foot"] button', 'Odrzuć zmiany');
         await app.until(`${noModal} && ${labelIs('web-2')}`, 'the other tile after discarding');
         // A clean form switches without a question.
         await editHost(app, 'web-1');
@@ -497,7 +497,7 @@ const PARTS = {
         await app.until(`!document.querySelector('[data-testid="workspace-tabs"] [data-testid^="workspace-tab-"][data-kind="ssh"]')`, 'no SSH tab in the strip');
         await app.click('[data-testid="ssh-detail"] [data-testid="ssh-detail-close"]');
         await app.until(discardAsked, 'closing the edited pane asks');
-        await app.click('[data-testid="modal-overlay"] [data-testid^="dialog-"][data-testid$="-foot"] button', 'Odrzuć zmiany');
+        await app.click('[data-testid="dialog-confirm-foot"] button', 'Odrzuć zmiany');
         await app.until(`${noModal} && ${sshShown} && ${fullWidth}`, 'the discarded pane closed');
         await editHost(app, 'web-1');
         await app.until(labelIs('web-1'), 'clean host form again');
@@ -508,7 +508,7 @@ const PARTS = {
         await app.until(`document.querySelector('[data-testid="ssh-detail"] [data-field=label]')?.value === 'web-1'`, 'clean host form');
         await app.evaluate(`document.querySelector('[data-testid="ssh-detail"] [data-field=label]').focus()`);
         await app.press('Escape');
-        await app.until(`${fullWidth} && !document.querySelector('[data-testid="modal-overlay"] [data-testid^="dialog-"][data-testid$="-foot"]')`, 'clean form closed by Esc without asking');
+        await app.until(`${fullWidth} && !document.querySelector('[data-testid="dialog-confirm-foot"]')`, 'clean form closed by Esc without asking');
         // "Nowy host" opens the pane too.
         await app.click('[data-testid="ssh-view-actions"] button', 'Nowy host');
         await app.until(`!!document.querySelector('[data-testid="ssh-detail"] [data-field=address]')`, 'new host form in the pane');
@@ -523,15 +523,15 @@ const PARTS = {
         const revealed = `document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-private-text"]')?.value ?? ''`;
         const reveal = async () => {
           await app.click('[data-testid="ssh-detail"] [data-testid="ssh-reveal"]');
-          await app.until(`[...document.querySelectorAll('[data-testid="modal-overlay"] [data-testid^="dialog-"][data-testid$="-foot"] button')].some((b) => b.textContent === 'Pokaż')`, 'reveal confirmation');
-          await app.click('[data-testid="modal-overlay"] [data-testid^="dialog-"][data-testid$="-foot"] button', 'Pokaż');
+          await app.until(`[...document.querySelectorAll('[data-testid="dialog-confirm-foot"] button')].some((b) => b.textContent === 'Pokaż')`, 'reveal confirmation');
+          await app.click('[data-testid="dialog-confirm-foot"] button', 'Pokaż');
           await app.until(`${revealed}.includes('BEGIN OPENSSH PRIVATE KEY')`, 'private key shown');
         };
         await openKey();
         // Cancelling the confirmation shows nothing.
         await app.click('[data-testid="ssh-detail"] [data-testid="ssh-reveal"]');
-        await app.until(`!!document.querySelector('[data-testid="modal-overlay"] [data-testid^="dialog-"][data-testid$="-foot"]')`, 'confirmation');
-        await app.click('[data-testid="modal-overlay"] [data-testid^="dialog-"][data-testid$="-foot"] button', 'Anuluj');
+        await app.until(`!!document.querySelector('[data-testid="dialog-confirm-foot"]')`, 'confirmation');
+        await app.click('[data-testid="dialog-confirm-foot"] button', 'Anuluj');
         await sleep(300);
         if (await app.evaluate(`!!document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-private-text"]')`)) throw new Error('the key was shown without the confirmation');
         await reveal();
@@ -565,8 +565,8 @@ const PARTS = {
         await app.until(`!!document.querySelector('[data-testid="ssh-replace-form"] textarea')`, 'replace form');
         await app.setValue('[data-testid="ssh-replace-form"] textarea', replacement.private);
         await app.click('[data-testid="ssh-replace-form"] [data-testid="ssh-editor-primary"]');
-        await app.until(`[...document.querySelectorAll('[data-testid="modal-overlay"] [data-testid^="dialog-"][data-testid$="-foot"] button')].some((b) => b.textContent === 'Zastąp klucz')`, 'replace confirmation');
-        await app.click('[data-testid="modal-overlay"] [data-testid^="dialog-"][data-testid$="-foot"] button', 'Zastąp klucz');
+        await app.until(`[...document.querySelectorAll('[data-testid="dialog-confirm-foot"] button')].some((b) => b.textContent === 'Zastąp klucz')`, 'replace confirmation');
+        await app.click('[data-testid="dialog-confirm-foot"] button', 'Zastąp klucz');
         await app.until(`document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-fingerprint"]')?.textContent === ${JSON.stringify(newFingerprint)}`, 'fingerprint of the replacement');
         if (before === newFingerprint) throw new Error('the fingerprint did not change');
         await app.until(`document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-banner-warn"][role=status]')?.textContent.includes('authorized_keys') && !document.querySelector('[data-testid="ssh-replace-form"]') && document.querySelector('[data-testid^="ssh-key-tile-"]').textContent.includes(${JSON.stringify(newFingerprint)})`, 'public key change reported, tile updated');
@@ -881,7 +881,7 @@ const PARTS = {
         await app.click('button[aria-label="Szukaj wszędzie"]');
         await app.until(`!!document.querySelector('[data-testid="palette-input"]')`, 'palette');
         await app.setValue('[data-testid="palette-input"]', 'SSH: połącz ponownie wszystkie');
-        await app.until(`document.querySelector('[data-testid="palette-item"][aria-selected="true"] [data-testid="palette-item-title"]')?.textContent === 'SSH: połącz ponownie wszystkie'`, 'palette entry');
+        await app.until(`document.querySelector('[data-testid="palette-item"] [role="option"][aria-selected="true"] [data-testid="palette-item-title"]')?.textContent === 'SSH: połącz ponownie wszystkie'`, 'palette entry');
         await app.press('Enter');
         await app.until(`${cellIs(autoCell, 'connected')} && ${cellIs(manualCell, 'connected')}`, 'palette reconnected the ended cell');
         const after = await app.evaluate(`${CELL_BUFFERS}.map((t) => [t.includes('keep-auto'), t.includes('[SSH')])`);

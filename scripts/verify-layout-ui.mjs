@@ -194,7 +194,7 @@ try {
     const cell = document.querySelectorAll(${js(CELL)})[2];
     const div = document.createElement('div');
     div.className = 'cell-hint';
-    div.innerHTML = '<span class="grow"></span><button class="btn small">Close</button>';
+    div.innerHTML = '<span class="cell-note-text"></span><button type="button" class="ui-button ui-button--secondary ui-button--sm"><span class="ui-button__label">Close</span></button>';
     div.firstChild.textContent = Array.from({ length: 30 }, () => 'The terminal sent mouse events to the shell - the mode was reset.').join(' ');
     cell.appendChild(div);
     const c = cell.getBoundingClientRect(), h = cell.querySelector(${js(tidStart('cell-head-'))}).getBoundingClientRect(), b = div.querySelector('button').getBoundingClientRect(), e = div.getBoundingClientRect(), g = div.firstChild;
@@ -214,7 +214,7 @@ try {
     const div = document.createElement('div');
     div.className = 'cell-error';
     div.dataset.testid = 'cell-error';
-    div.innerHTML = '<span class="grow"></span><button class="btn small">Try again</button>';
+    div.innerHTML = '<span class="cell-note-text"></span><button type="button" class="ui-button ui-button--secondary ui-button--sm"><span class="ui-button__label">Try again</span></button>';
     div.firstChild.textContent = Array.from({ length: 30 }, (_, i) => 'spawn failed: the command could not be started in C:\\\\some\\\\very\\\\long\\\\path\\\\number-' + i).join(' ');
     cell.appendChild(div);
     const c = cell.getBoundingClientRect(), h = cell.querySelector(${js(tidStart('cell-head-'))}).getBoundingClientRect(), b = div.querySelector('button').getBoundingClientRect(), e = div.getBoundingClientRect(), g = div.firstChild;

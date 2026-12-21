@@ -1,0 +1,8 @@
+/* The command palette (Ctrl+K, CommandPalette.tsx): a dialog 12 vh from the top, the search field above the results. */
+.ui-dialog.palette-dialog { align-self: flex-start; max-height: 76vh; margin-top: calc(12vh - var(--space-8)); }
+.palette-dialog > .ui-dialog__body { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
+.palette { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+.palette-search { flex: none; width: auto; margin: var(--space-4) var(--space-4) var(--space-2); }
+.palette-list { padding: var(--space-2) var(--space-4) var(--space-4); }
+.palette-list > .ui-item { flex: none; }
+.palette-kind { color: var(--text-muted); font-size: var(--text-xs); }

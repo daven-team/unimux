@@ -8,6 +8,7 @@ import { terminals } from '../terminals/TerminalManager';
 import { useUsage } from '../usage';
 import { IX } from './icons';
 import { RefreshIcon } from './Spinner';
+import { useFocusTrap } from '../ui';
 
 /** Closes the install window (and drops the terminal with it). */
 export const closeInstall = (): void => setUi({ install: null });
@@ -35,6 +36,10 @@ export function InstallModal({ cli }: { cli: CliId }) {
   const [refusal, setRefusal] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const container = useRef<HTMLDivElement>(null);
+  // The keyboard moves into the window (onto the window itself, so an Enter still held starts nothing) and stays there: the dialog
+  // under it keeps Tab inside itself.
+  const root = useRef<HTMLDivElement>(null);
+  useFocusTrap(root, true, root);
   const sessionRef = useRef<Session | null>(null);
   /** This instance is on screen; a start that resolves after it was closed is cancelled instead of adopted. */
   const mounted = useRef(false);
@@ -183,7 +188,7 @@ export function InstallModal({ cli }: { cli: CliId }) {
   const major = nodeMajor(options?.nodeVersion);
 
   return (
-    <div data-testid="dialog-install" className="modal install" role="dialog" aria-label={title}>
+    <div ref={root} tabIndex={-1} data-testid="dialog-install" className="modal install" role="dialog" aria-modal="true" aria-label={title}>
       <div className="modal-head">
         <h3 data-testid="dialog-install-title">{title}</h3>
         <button data-testid="dialog-install-close" className="btn ghost icon" onClick={() => void requestClose()} aria-label={tr('Zamknij')}><IX /></button>

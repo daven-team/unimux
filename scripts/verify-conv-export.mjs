@@ -20,7 +20,7 @@ const ACTIVE_LABEL = `${TAB}[aria-selected="true"] ${tid('tab-label')}`;
 const CELL = `${tidStart('cell-')}[data-cell-id]`;
 const EXPORT = tid('dialog-conv-export');
 const PREVIEW = tid('conv-export-preview');
-const TOOLS = `${tid('conv-export-tools')} input`;
+const TOOLS = tid('conv-export-tools');
 const HIT = tidStart('conv-search-result-');
 
 const shots = mkdtempSync(join(tmpdir(), 'unimux-convexport-shots-'));
@@ -174,7 +174,7 @@ try {
   await app.click(tid('conv-export'), 'Eksportuj do Markdown');
   await app.until(`document.querySelector(${js(PREVIEW)})?.textContent.includes('## Codex')`, 'codex export');
   // The option is remembered from the cell's export.
-  if (!(await app.evaluate(`document.querySelector(${js(TOOLS)}).checked`))) throw new Error('the tool option was not remembered');
+  if (!(await app.evaluate(`document.querySelector(${js(TOOLS)}).getAttribute('aria-checked') === 'true'`))) throw new Error('the tool option was not remembered');
   await app.until(`document.querySelector(${js(PREVIEW)})?.textContent.includes('> Narzędzie: shell \`rg createPool src\`')`, 'codex tool line');
   await shot('conv-export-codex.png');
   await app.press('Escape');
@@ -197,7 +197,7 @@ try {
   // Held: Tab, Tab goes two back (Gamma) and shows the switcher.
   await ctrl('rawKeyDown'); await tab(); await tab();
   await app.until(`!!document.querySelector(${js(tid('tab-switcher'))})`, 'switcher shown while held');
-  const rows = await app.evaluate(`[...document.querySelectorAll(${js(tid('tab-switcher-row'))})].map((e) => e.querySelector(${js(tid('tab-switcher-name'))}).textContent + (e.getAttribute('aria-selected') === 'true' ? '*' : ''))`);
+  const rows = await app.evaluate(`[...document.querySelectorAll(${js(tid('tab-switcher-row'))})].map((e) => e.querySelector(${js(tid('tab-switcher-name'))}).textContent + (e.querySelector('[role="option"]').getAttribute('aria-selected') === 'true' ? '*' : ''))`);
   if (JSON.stringify(rows) !== JSON.stringify(['Alfa', 'Delta', 'Gamma*', 'Beta'])) throw new Error(`switcher rows: ${JSON.stringify(rows)}`);
   await shot('tab-switcher.png');
   await ctrl('keyUp');

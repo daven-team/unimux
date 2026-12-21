@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent, type Ref } from 'react';
+import { useRef, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { useUiText } from './text';
 import { useFieldControl } from './Field';
 import { Icon } from './Icon';
@@ -18,6 +18,8 @@ export type SearchFieldProps = CommonProps & NativeInputProps & {
   /** Runs for every key but the Esc that clears a non-empty field. */
   onKeyDown?: (e: KeyboardEvent<HTMLInputElement>) => void;
   id?: string;
+  /** Controls inside the box after the clear button (the find toggles). */
+  trailing?: ReactNode;
   ref?: Ref<HTMLInputElement>;
 };
 
@@ -25,7 +27,7 @@ export type SearchFieldProps = CommonProps & NativeInputProps & {
  * A search box with a clear button while it holds text. Esc clears a non-empty field and stops there (a panel or dialog
  * around it stays open); in an empty field Esc goes on as usual.
  */
-export function SearchField({ value, onChange, placeholder, onClear, autoFocus, onKeyDown, id, testId, className, ref, disabled, ...rest }: SearchFieldProps) {
+export function SearchField({ value, onChange, placeholder, onClear, autoFocus, onKeyDown, id, trailing, testId, className, ref, disabled, ...rest }: SearchFieldProps) {
   const tr = useUiText();
   const input = useRef<HTMLInputElement | null>(null);
   const field = useFieldControl({ id, describedBy: rest['aria-describedby'] });
@@ -76,6 +78,7 @@ export function SearchField({ value, onChange, placeholder, onClear, autoFocus, 
           onClick={() => { clear(); input.current?.focus(); }}
         />
       ) : null}
+      {trailing}
     </div>
   );
 }

@@ -22,7 +22,9 @@ export type ItemProps = CommonProps & NativeDivProps & {
   actions?: ReactNode;
   selected?: boolean;
   /** Runs on a click anywhere on the row except the actions, and on Enter or Space on the focused row. */
-  onClick?: () => void;
+  onClick?: (e: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => void;
+  /** Inside a listbox the id goes to the option itself, so a search field can name it in aria-activedescendant. */
+  id?: string;
   onKeyDown?: (e: KeyboardEvent<HTMLElement>) => void;
   draggable?: boolean;
   ref?: Ref<HTMLDivElement>;
@@ -37,7 +39,7 @@ const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]';
  * aria-current when selected; outside any PanelList a plain row. An `id` goes on the element with the role (inside a
  * listbox the option, so aria-activedescendant can name it).
  */
-export function Item({ title, media, description, meta, actions, selected = false, onClick, onKeyDown, onContextMenu, draggable, testId, className, ref, id, ...rest }: ItemProps) {
+export function Item({ title, media, description, meta, actions, selected = false, onClick, onKeyDown, onContextMenu, draggable, id, testId, className, ref, ...rest }: ItemProps) {
   const listRole = useContext(PanelListContext);
   const actionsRef = useRef<HTMLDivElement | null>(null);
   const listbox = listRole === 'listbox';
@@ -53,14 +55,14 @@ export function Item({ title, media, description, meta, actions, selected = fals
   const fromActions = (target: EventTarget) => target instanceof Node && !!actionsRef.current?.contains(target);
   const handleClick = (e: MouseEvent<HTMLDivElement>) => {
     if (!onClick || fromActions(e.target)) return;
-    onClick();
+    onClick(e);
   };
   const handleKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     onKeyDown?.(e);
     if (e.defaultPrevented || e.target !== e.currentTarget || !onClick) return;
     if (e.key !== 'Enter' && e.key !== ' ') return;
     e.preventDefault();
-    onClick();
+    onClick(e);
   };
 
   const body = (
