@@ -130,26 +130,78 @@ export function testIdsIn(source) {
 }
 
 /**
- * The expressions of `data-testid={...}` and `testId={...}` attributes, up to their matching brace (braces inside quoted
- * strings are skipped; a template's `${...}` balances itself).
+ * Skips a string or template literal whose opening quote is at `i`; returns
+ * the index after its closing quote, or -1. A template's `${...}` may hold
+ * further literals and braces.
  */
+function skipLiteral(s, i) {
+  const quote = s[i++];
+  while (i < s.length) {
+    const c = s[i];
+    if (c === '\\') { i += 2; continue; }
+    if (c === quote) return i + 1;
+    if (quote === '`' && c === '$' && s[i + 1] === '{') {
+      i = skipCode(s, i + 2);
+      if (i < 0) return -1;
+      continue;
+    }
+    i++;
+  }
+  return -1;
+}
+
+/** Skips code after an opening brace; returns the index after its matching brace, or -1. */
+function skipCode(s, i) {
+  let depth = 1;
+  while (i < s.length) {
+    const c = s[i];
+    if (c === "'" || c === '"' || c === '`') {
+      i = skipLiteral(s, i);
+      if (i < 0) return -1;
+      continue;
+    }
+    if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) return i + 1;
+    i++;
+  }
+  return -1;
+}
+
+/** The expressions of `data-testid={...}` and `testId={...}` attributes, up to their matching brace. */
 function attributeExpressions(source) {
   const out = [];
   for (const m of source.matchAll(/(?:\bdata-testid|\btestId)=\{/g)) {
     const start = m.index + m[0].length;
-    let depth = 1;
-    let quote = null;
-    let i = start;
-    for (; i < source.length && depth > 0; i++) {
-      const c = source[i];
-      if (quote) {
-        if (c === '\\') i++;
-        else if (c === quote) quote = null;
-      } else if (c === "'" || c === '"') quote = c;
-      else if (c === '{') depth++;
-      else if (c === '}') depth--;
+    const end = skipCode(source, start);
+    if (end > 0) out.push(source.slice(start, end - 1));
+  }
+  return out;
+}
+
+/**
+ * The literals of an expression that are its possible results: the whole
+ * expression, or those right after `?`, `??`, `||` or `:` outside any
+ * bracket, call or template `${...}`
+ * (so `fn({ k: 'v' })` and `x-${c ? 'a' : 'b'}` add nothing of their own).
+ */
+function resultLiterals(expr) {
+  const out = [];
+  let depth = 0;
+  let i = 0;
+  while (i < expr.length) {
+    const c = expr[i];
+    if (c === "'" || c === '"' || c === '`') {
+      const end = skipLiteral(expr, i);
+      if (end < 0) break;
+      const before = expr.slice(0, i);
+      const whole = !before.trim() && !expr.slice(end).trim();
+      if (depth === 0 && (whole || /(?:\?|:|\|\|)\s*$/.test(before))) out.push(expr.slice(i + 1, end - 1));
+      i = end;
+      continue;
     }
-    if (depth === 0) out.push(source.slice(start, i - 1));
+    if (c === '(' || c === '[' || c === '{') depth++;
+    else if (c === ')' || c === ']' || c === '}') depth--;
+    i++;
   }
   return out;
 }
@@ -166,8 +218,8 @@ export function renderedTestIds(files) {
     }
     // An expression (`cond ? 'a' : `b-${id}``, chained conditions, `testId ?? 'a'`): every literal in a result position counts.
     for (const expr of attributeExpressions(source)) {
-      for (const m of expr.matchAll(/(?:\?\??|:)\s*(['"`])((?:(?!\1)[^\\]|\\.)*)\1/g)) {
-        const [text, cut] = cutAtTemplate(m[2]);
+      for (const literal of resultLiterals(expr)) {
+        const [text, cut] = cutAtTemplate(literal);
         if (text) (cut ? prefixes : exact).add(text);
       }
     }

@@ -131,7 +131,7 @@ try {
     await app.until(`!!${rowByText('items')}`, 'tree shows the tables of the default database', 30000);
     await app.until(`!!${rowByText(name)}.querySelector('[data-testid="db-kind-icon"][data-kind="${mariadb ? 'mariadb' : 'mysql'}"]')`, 'flavour icon', 20000);
     check(true, `${s.label}: the tree icon is the ${mariadb ? 'MariaDB seal' : 'MySQL dolphin'} after connecting`);
-    check(await ev(`!!${rowByText('information_schema')}`) && await ev(`${rowByText('information_schema')}.querySelector('[data-testid="db-name"]').classList.contains('dim')`), `${s.label}: system databases are listed dimmed`);
+    check(await ev(`!!${rowByText('information_schema')}`) && await ev(`${rowByText('information_schema')}.querySelector('[data-testid="db-name"]').dataset.state === 'dim'`), `${s.label}: system databases are listed dimmed`);
     await ev(`[...document.querySelectorAll('[data-testid^="db-folder-"]')].find((r) => r.textContent.includes('Widoki'))?.click()`);
     await app.until(`!!${rowByText('cheap')}`, 'views folder');
     await ev(`(${rowByText('items')}).querySelector('[data-testid="db-chev-hit"]').click()`);
@@ -164,7 +164,7 @@ try {
     await app.until(`!!document.querySelector('[data-testid="db-cell-editor"] input')`, 'cell editor');
     await app.setValue('[data-testid="db-cell-editor"] input', 'renamed ąę');
     await key('Enter');
-    await app.until(`${cell(0, 1)}?.classList.contains('changed')`, 'staged cell');
+    await app.until(`${cell(0, 1)}?.dataset.state === 'changed'`, 'staged cell');
     await app.click('[data-testid^="db-tab-"][data-kind="table"] [data-action=show-sql]');
     await app.until(`!!document.querySelector('[data-testid="db-preview-sql"]')`, 'SQL preview');
     const preview = await textOf('[data-testid="db-preview-sql"]');

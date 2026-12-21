@@ -129,7 +129,7 @@ try {
   await app.until(`!!document.querySelector('[data-testid="db-cell-editor"] input')`, 'cell editor');
   await app.setValue('[data-testid="db-cell-editor"] input', 'renamed ąę');
   await key('Enter');
-  await app.until(`${cell(0, 1)}?.classList.contains('changed')`, 'staged cell');
+  await app.until(`${cell(0, 1)}?.dataset.state === 'changed'`, 'staged cell');
   await app.click('[data-testid^="db-tab-"][data-kind="table"] [data-action=show-sql]');
   await app.until(`!!document.querySelector('[data-testid="db-preview-sql"]')`, 'SQL preview');
   const preview = await textOf('[data-testid="db-preview-sql"]');
@@ -190,7 +190,7 @@ try {
   await app.until(`document.querySelectorAll('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-history-item"]').length >= 6`, 'history entries', 20000);
   const entries = await ev(`[...document.querySelectorAll('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-history-item"] [data-testid="db-history-sql"]')].map((e) => e.textContent)`);
   check(entries[0] === 'SELECT count(*) FROM items' && entries.includes("SELECT 'a;b' AS s, sqlite_version() AS v"), 'the History panel lists every statement, newest first');
-  check(await ev(`[...document.querySelectorAll('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-history-item"]')].some((e) => e.classList.contains('error') && e.textContent.includes('syntax error'))`), 'a failed statement shows its error');
+  check(await ev(`[...document.querySelectorAll('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-history-item"]')].some((e) => e.dataset.state === 'error' && e.textContent.includes('syntax error'))`), 'a failed statement shows its error');
   await app.screenshot('106-sqlite-history.png');
   await app.setValue('[data-testid^="db-tab-"]:not([hidden]) [data-field=history-search]', 'a;b');
   await app.until(`document.querySelectorAll('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-history-item"]').length === 1`, 'search');

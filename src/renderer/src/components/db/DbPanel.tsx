@@ -276,8 +276,8 @@ export const DbPanel = memo(function DbPanel() {
         </>;
         break;
       }
-      case 'database': body = <><IDatabase /><span data-testid="db-name" className={`db-name ${row.info.system ? 'dim' : ''}`}>{row.database}</span>{row.current && <span className="db-meta">{tr('domyślna')}</span>}</>; break;
-      case 'schema': body = <><IFolder /><span data-testid="db-name" className={`db-name ${row.schema.system ? 'dim' : ''}`}>{row.schema.name}</span></>; break;
+      case 'database': body = <><IDatabase /><span data-testid="db-name" data-state={row.info.system ? 'dim' : undefined} className={`db-name ${row.info.system ? 'dim' : ''}`}>{row.database}</span>{row.current && <span className="db-meta">{tr('domyślna')}</span>}</>; break;
+      case 'schema': body = <><IFolder /><span data-testid="db-name" data-state={row.schema.system ? 'dim' : undefined} className={`db-name ${row.schema.system ? 'dim' : ''}`}>{row.schema.name}</span></>; break;
       case 'folder': body = <><span className="db-folder-name">{tr(FOLDER_LABEL[row.folder])}</span><span className="db-meta">{row.count}</span></>; break;
       case 'object': {
         const o = row.object;
@@ -296,7 +296,7 @@ export const DbPanel = memo(function DbPanel() {
       }
       case 'constraint': title = row.constraint.definition; body = <><IKey /><span data-testid="db-name" className="db-name">{row.constraint.name}</span><span data-testid="db-type" className="db-type">{row.constraint.type === 'p' ? 'PK' : row.constraint.type === 'u' ? 'UNIQUE' : 'FK'}</span></>; break;
       case 'index': title = row.index.definition; body = <><span className="db-idx">ix</span><span data-testid="db-name" className="db-name">{row.index.name}</span><span data-testid="db-type" className="db-type">{row.index.unique ? 'UNIQUE' : ''}</span></>; break;
-      case 'redisDb': body = <><IDatabase /><span data-testid="db-name" className={`db-name ${row.keys ? '' : 'dim'}`}>{`db${row.db}`}</span>{row.keys > 0 && <span className="db-meta">{formatCount(row.keys)}</span>}</>; break;
+      case 'redisDb': body = <><IDatabase /><span data-testid="db-name" data-state={row.keys ? undefined : 'dim'} className={`db-name ${row.keys ? '' : 'dim'}`}>{`db${row.db}`}</span>{row.keys > 0 && <span className="db-meta">{formatCount(row.keys)}</span>}</>; break;
       case 'redisFolder': body = <><IFolder /><span data-testid="db-name" className="db-name">{row.name}</span><span className="db-meta">{row.count}</span></>; break;
       case 'redisKey': title = redisDataDisplay(row.info.key); body = <><IKey /><span data-testid="db-name" className="db-name">{row.name}</span></>; break;
       case 'redisMore': body = <span className="db-status db-more">{tr('Wczytaj więcej')}</span>; break;
@@ -307,7 +307,7 @@ export const DbPanel = memo(function DbPanel() {
         break;
     }
     return (
-      <div key={row.key} data-testid={row.type === 'connection' ? `db-connection-${row.connection.id}` : row.type === 'folder' ? `db-folder-${row.folder}` : `db-node-${row.type}`}
+      <div key={row.key} data-testid={row.type === 'connection' ? `db-connection-${row.connection.id}` : row.type === 'folder' ? `db-folder-${row.connectionId}.${row.database}.${row.schema}.${row.folder}` : `db-node-${row.type}`}
         className={`db-row db-${row.type} ${selected === row.key ? 'sel' : ''}`} style={style} title={title} data-key={row.key}
         role="treeitem" id={`db-tree-row-${index}`} aria-selected={selected === row.key} aria-expanded={'expanded' in row ? row.expanded : undefined} aria-level={row.depth + 1}
         onClick={() => { setSelected(row.key); if (row.type === 'connection' || row.type === 'group' || row.type === 'database' || row.type === 'schema' || row.type === 'folder' || row.type === 'part' || row.type === 'redisDb' || row.type === 'redisFolder' || row.type === 'redisMore' || (row.type === 'status' && row.retry)) activate(row); }}

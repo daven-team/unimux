@@ -171,7 +171,7 @@ try {
   await app.until(`!!document.querySelector('[data-testid="db-cell-editor"] input')`, 'cell editor');
   await app.setValue('[data-testid="db-cell-editor"] input', 'renamed one');
   await key('Enter');
-  await app.until(`${cell(0, 1)}?.classList.contains('changed') && ${cell(0, 1)}.textContent === 'renamed one'`, 'staged cell');
+  await app.until(`${cell(0, 1)}?.dataset.state === 'changed' && ${cell(0, 1)}.textContent === 'renamed one'`, 'staged cell');
   // A type check: price is numeric.
   await dbl(cell(1, 2));
   await app.setValue('[data-testid="db-cell-editor"] input', 'abc');
@@ -195,7 +195,7 @@ try {
   await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-grid"] [aria-rowindex="5"] [data-testid="db-rn"]')`, 'top rows again');
   await mouseDown(`document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-grid"] [aria-rowindex="5"] [data-testid="db-rn"]')`);
   await app.click('[data-testid^="db-tab-"][data-kind="table"] [data-action=delete-rows]');
-  await app.until(`document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-grid"] [aria-rowindex="5"]')?.classList.contains('deleted')`, 'row marked deleted');
+  await app.until(`document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-grid"] [aria-rowindex="5"]')?.dataset.state === 'deleted'`, 'row marked deleted');
   check((await textOf('[data-testid^="db-tab-"][data-kind="table"] [data-field=pending]')).includes('3'), 'three staged changes (edit, insert, delete)');
   check(await ev(`document.querySelector('[data-testid="workspace-tabs"] [data-testid^="workspace-tab-"][data-kind="db"][aria-selected="true"] [data-testid="tab-dirty"]') !== null`), 'the tab shows unsaved changes');
   await app.screenshot('100-db-staged.png');
@@ -214,7 +214,7 @@ try {
   await dbl(cell(1, 1));
   await app.setValue('[data-testid="db-cell-editor"] input', 'will conflict');
   await key('Enter');
-  await app.until(`${cell(1, 1)}?.classList.contains('changed')`, 'staged for conflict');
+  await app.until(`${cell(1, 1)}?.dataset.state === 'changed'`, 'staged for conflict');
   const conflictTab = await ev(`(() => { const st = window.__mc.useFileStore.getState(); return st.activeFileId; })()`);
   await contextOn(rowByText('local pg'));
   await menu('Nowy edytor SQL');
@@ -229,7 +229,7 @@ try {
   await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-field=error]')`, 'conflict error', 20000);
   const conflictText = await textOf('[data-testid^="db-tab-"][data-kind="table"] [data-field=error]');
   check(conflictText.includes('id = 2') && conflictText.includes('nic nie zapisano'), 'a conflict names the row and saves nothing');
-  check(await ev(`document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-grid"] [aria-rowindex="3"]')?.classList.contains('conflict')`), 'the conflicting row is highlighted');
+  check(await ev(`document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-grid"] [aria-rowindex="3"]')?.dataset.state === 'conflict'`), 'the conflicting row is highlighted');
   await app.screenshot('100-db-conflict.png');
   await app.click('[data-testid^="db-tab-"][data-kind="table"] [data-action=discard]');
   await app.until(`!!document.querySelector('[data-testid="dialog-confirm-foot"]')`, 'discard asks');
@@ -361,7 +361,7 @@ try {
   await sleep(500);
   await app.click('[data-testid^="db-tab-"][data-kind="sql"] [data-action=cancel]');
   await app.until(`document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-action=cancel]').disabled`, 'cancelled', 15000);
-  check(await ev(`[...document.querySelectorAll('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-msg"]')].some((m) => m.classList.contains('error'))`), 'Anuluj stops a running query');
+  check(await ev(`[...document.querySelectorAll('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-msg"]')].some((m) => m.dataset.state === 'error')`), 'Anuluj stops a running query');
 
   // ── via SSH with the prompts ──
   await app.click('[data-testid="db-panel"] [data-action="new-connection"]');
@@ -398,7 +398,7 @@ try {
   await dbl(cell(0, 1));
   await app.setValue('[data-testid="db-cell-editor"] input', 'draft value');
   await key('Enter');
-  await app.until(`${cell(0, 1)}?.classList.contains('changed')`, 'draft staged');
+  await app.until(`${cell(0, 1)}?.dataset.state === 'changed'`, 'draft staged');
   const sqlName = await ev(`[...document.querySelectorAll('[data-testid="workspace-tabs"] [data-testid^="workspace-tab-"][data-kind="db"] [data-testid="tab-label"]')].map((l) => l.textContent).find((n) => n.startsWith('SQL'))`);
   await sleep(1200);
   await ev('location.reload(), true').catch(() => undefined);

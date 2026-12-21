@@ -253,7 +253,7 @@ export const DbGrid = memo(function DbGrid(props: DbGridProps) {
           const isFocus = focus?.row === r && focus.col === c;
           return (
             <span key={c} role="gridcell" data-col={c}
-              data-testid="db-gcell" className={`db-gcell ${isNumericKind(col.kind) ? 'num' : ''} ${sel ? 'sel' : ''} ${isFocus ? 'focus' : ''} ${changed ? 'changed' : ''}`}
+              data-testid="db-gcell" data-state={changed ? 'changed' : undefined} className={`db-gcell ${isNumericKind(col.kind) ? 'num' : ''} ${sel ? 'sel' : ''} ${isFocus ? 'focus' : ''} ${changed ? 'changed' : ''}`}
               style={{ left: RN + cw.lefts[c], width: widths[c] }}
               onMouseDown={(e) => {
                 if (e.button !== 0) return;
