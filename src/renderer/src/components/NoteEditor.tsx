@@ -141,7 +141,7 @@ export function NoteEditor({ note, variant, rename = false, fresh = false, curso
       }} />
   );
   const previewView = (
-    <div key="preview" className="note-preview" onKeyDown={escapeBack} onContextMenu={(e) => e.stopPropagation()}>
+    <div key="preview" data-testid="note-preview" className="note-preview" onKeyDown={escapeBack} onContextMenu={(e) => e.stopPropagation()}>
       {text.trim() ? (
         <Suspense fallback={null}>
           <MarkdownPreview text={notePreviewMarkdown(text, language)} projectId="" path={title} codeTools={{ copyLabel: tr('Kopiuj kod') }}
@@ -180,10 +180,10 @@ export function NoteEditor({ note, variant, rename = false, fresh = false, curso
         {stored.projectId && <span className="tag">{tr('Projekt')}</span>}
         {variant === 'tab' && tags.length > 0 && <span className="note-head-tags">{tags.slice(0, 6).map((tag) => <span key={tag} className="note-tag">#{tag}</span>)}</span>}
         <span style={{ flex: 1 }} />
-        <div className="note-modes" role="group" aria-label={tr('Widok notatki')}>
-          <button className={mode === 'edit' ? 'on' : ''} aria-pressed={mode === 'edit'} onClick={() => setMode('edit', true)}>{tr('Edytuj')}</button>
-          <button className={mode === 'preview' ? 'on' : ''} aria-pressed={mode === 'preview'} title={tr('Pokaż notatkę sformatowaną jak Markdown')} onClick={() => setMode('preview')}>{tr('Podgląd')}</button>
-          {variant === 'tab' && <button className={mode === 'split' ? 'on' : ''} aria-pressed={mode === 'split'} title={tr('Edycja i podgląd obok siebie')} onClick={() => setMode('split', true)}>{tr('Obok')}</button>}
+        <div data-testid="note-modes" className="note-modes" role="group" aria-label={tr('Widok notatki')}>
+          <button data-testid="note-mode-edit" className={mode === 'edit' ? 'on' : ''} aria-pressed={mode === 'edit'} onClick={() => setMode('edit', true)}>{tr('Edytuj')}</button>
+          <button data-testid="note-mode-preview" className={mode === 'preview' ? 'on' : ''} aria-pressed={mode === 'preview'} title={tr('Pokaż notatkę sformatowaną jak Markdown')} onClick={() => setMode('preview')}>{tr('Podgląd')}</button>
+          {variant === 'tab' && <button data-testid="note-mode-split" className={mode === 'split' ? 'on' : ''} aria-pressed={mode === 'split'} title={tr('Edycja i podgląd obok siebie')} onClick={() => setMode('split', true)}>{tr('Obok')}</button>}
         </div>
       </div>
       <div className="note-body">

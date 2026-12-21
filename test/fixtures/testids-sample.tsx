@@ -7,4 +7,5 @@ export const Sample = ({ id, c, testId }: { id: string; c: boolean; testId?: str
   <span data-testid={pick({ k: 'not-a-result' }) || 'or-default'} />
   <span data-testid={`quote-${c ? "it's" : 'x'}-${id}`} title="after" />
   <span data-testid={c ? `brace-{'${id}'}` : 'after-brace'} />
+  <Menu items={[{ label: 'x', testId: 'menu-item-own', onClick: () => {} }, { label: 'y', testId: `menu-dyn-${id}` }]} />
 </div>;

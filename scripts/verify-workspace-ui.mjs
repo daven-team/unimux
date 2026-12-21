@@ -1,4 +1,4 @@
-// Real Electron workspace checks, run by capture-readme.mjs --verify against disposable data.
+// Real-app workspace checks, run by capture-readme.mjs --verify against the disposable demo workspace (demo-workspace.mjs).
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -20,7 +20,8 @@ const OVERLAY = tid('modal-overlay');
 const CONFIRM_FOOT = `${tid('dialog-confirm-foot')} button`;
 export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, project, screenshot }) {
   // The rail tile of the open panel collapses it, so only click when Files is not the shown panel yet.
-  const openFilesPanel = async () => { if (!(await evaluate("document.querySelector('#files-view')?.getAttribute('aria-selected') === 'true'"))) await click('#files-view'); };
+  const FILES_TILE = tid('rail-tile-files');
+  const openFilesPanel = async () => { if (!(await evaluate(`document.querySelector(${js(FILES_TILE)})?.getAttribute('aria-selected') === 'true'`))) await click(FILES_TILE); };
   const version = appVersion();
   await until(() => evaluate(`Array.from(document.querySelectorAll(${js(`${tid('brand-mark')} img`)})).length > 0 && Array.from(document.querySelectorAll(${js(`${tid('brand-mark')} img`)})).every(img => img.complete && img.naturalWidth === 64 && img.naturalHeight === 64)`), 'bundled brand icon loads at its intended resolution');
   assert.equal(await evaluate(`document.querySelectorAll(${js(`${tid('titlebar')} ${TAB}`)}).length`), 0);

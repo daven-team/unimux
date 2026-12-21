@@ -72,7 +72,7 @@ export function useGitPublish({ projectId, folder, branch, opts, onChanged }: Op
     readStored();
   };
   const menu = (state: MenuState): MenuItem[] => [
-    ...(state.hasRemote === false ? [{ label: tr('Opublikuj na GitHubie'), icon: <IUpload />, hint: state.initial ? tr('najpierw commit') : undefined, disabled: !state.idle || state.initial || !state.branch, onClick: open }] : []),
+    ...(state.hasRemote === false ? [{ label: tr('Opublikuj na GitHubie'), icon: <IUpload />, testId: 'git-menu-publish', hint: state.initial ? tr('najpierw commit') : undefined, disabled: !state.idle || state.initial || !state.branch, onClick: open }] : []),
     ...(stored !== null ? [{ label: tr('Wyloguj z GitHuba'), icon: <IX />, hint: stored || undefined, onClick: () => void signOut() }] : []),
   ];
   const dialog = shown ? createPortal(

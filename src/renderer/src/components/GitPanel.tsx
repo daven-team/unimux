@@ -307,7 +307,7 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
       { label: 'Fetch', icon: <ICloud />, disabled: !idle, onClick: fetchNow },
       ...publish.menu({ hasRemote: status?.hasRemote, initial: !!status?.initial, branch: status?.branch ?? null, idle }),
       { label: tr('Przełącz na gałąź…'), icon: <IBranch />, onClick: () => void openBranches(button) },
-      { label: tr('Klonuj repozytorium…'), icon: <IFolder />, onClick: () => setCloning(true) },
+      { label: tr('Klonuj repozytorium…'), icon: <IFolder />, testId: 'git-menu-clone', onClick: () => setCloning(true) },
       { sep: true },
       { label: tr('Odśwież'), icon: <IRefresh />, onClick: () => void refreshNow() },
     ]);
@@ -383,7 +383,7 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
         {busy === 'Push' ? '…' : <><GitTransferIcon kind="push" />{status.ahead > 0 && <span className="git-sync-count">{status.ahead}</span>}</>}
       </button>
       {refreshButton(true)}
-      <button className="btn ghost icon small" onClick={(e) => openOverflow(e.currentTarget)} title={tr('Więcej akcji Git')} aria-label={tr('Więcej akcji Git')} aria-haspopup="menu"><IMore /></button>
+      <button data-testid="git-more" className="btn ghost icon small" onClick={(e) => openOverflow(e.currentTarget)} title={tr('Więcej akcji Git')} aria-label={tr('Więcej akcji Git')} aria-haspopup="menu"><IMore /></button>
     </>
   );
 

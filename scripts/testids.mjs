@@ -216,6 +216,11 @@ export function renderedTestIds(files) {
       const [text, cut] = cutAtTemplate(m[1] ?? m[3]);
       if (text) (cut ? prefixes : exact).add(text);
     }
+    // A menu item's own id (ContextMenu's `testId: '...'` property).
+    for (const m of source.matchAll(/\btestId:\s*(['"`])((?:(?!\1)[^\\]|\\.)*)\1/g)) {
+      const [text, cut] = cutAtTemplate(m[2]);
+      if (text) (cut ? prefixes : exact).add(text);
+    }
     // An expression (`cond ? 'a' : `b-${id}``, chained conditions, `testId ?? 'a'`): every literal in a result position counts.
     for (const expr of attributeExpressions(source)) {
       for (const literal of resultLiterals(expr)) {

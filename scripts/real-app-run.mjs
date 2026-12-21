@@ -56,6 +56,8 @@ export const SCRIPTS = [
   { file: 'smoke-start.mjs', windowsOnly: true },
   { file: 'smoke-automation.mjs' },
   { file: 'capture-readme.mjs', args: (scratch) => [join(scratch, 'shots'), '--verify'], timeout: 15 },
+  // W0-3.2: the screen tour (two screens at both scales; the full tour is a manual run with a label).
+  { file: 'capture-screens.mjs', args: (scratch) => ['--out', join(scratch, 'screens'), '--label', 'x1', '--only', 'main,settings-general'], timeout: 15 },
   { file: 'measure-startup.mjs', args: () => ['1'] },
   { file: 'perf-latency.mjs', args: () => ['20'] },
   { file: 'bench-jank.mjs', args: () => ['--reps=1'], timeout: 20, windowsOnly: true },
