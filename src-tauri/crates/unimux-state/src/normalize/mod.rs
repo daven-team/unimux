@@ -10,14 +10,23 @@
 //! - [`settings`], [`shortcuts`]: the settings normalizers. [`grid`]: layouts, templates, prompt queues, notes.
 //!   [`remote`]: SSH hosts / identities / cell refs, SFTP places, database connections and folder colours.
 //!   [`windows`]: workspace order, detached windows, pruneAutomation. [`timsort`]: V8's Array.prototype.sort.
+//! - 1.3.0 areas, each filled by its owner plan: [`shell`], [`appearance`], [`providers`], [`agent_mode`],
+//!   [`mcp_servers`], [`usage_plans`], [`library`].
 
+pub mod agent_mode;
+pub mod appearance;
 pub mod grid;
 pub mod js;
+pub mod library;
+pub mod mcp_servers;
+pub mod providers;
 pub mod remote;
 pub mod settings;
+pub mod shell;
 pub mod shortcuts;
 pub mod state;
 pub mod timsort;
+pub mod usage_plans;
 pub mod windows;
 
 use serde_json::{Map, Value};
