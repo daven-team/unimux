@@ -30,6 +30,7 @@ import { LazyTextCodeEditor } from './LazyTextCodeEditor';
 import { fillTokens } from './PanelEmpty';
 import { Select } from './Select';
 import { Kbd } from '../ui/Kbd';
+import { SNIPPET_EMOJIS } from '../library/libraryMenu';
 
 export function Modals() {
   const modal = useStore((st) => st.ui.modal);
@@ -285,8 +286,6 @@ function HistoryModal({ projectId }: { projectId: string }) {
     </div>
   );
 }
-
-const SNIPPET_EMOJIS = ['🔍', '🧪', '🐛', '✨', '📝', '🚀', '♻️', '🔒', '📦', '🎨', '⚡', '🧹', '💬', '📊', '🛠️', '✅', '🔥', '🧠', '📋'];
 
 // ── snippet editor ──────────────────────────────────────────────────────────
 

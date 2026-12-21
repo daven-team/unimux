@@ -22,7 +22,7 @@ import { ICalendar, ICapture, IChecklist, IImport, INoteBlank, IPeople, IPin, IS
 import { dropEdge, scrollDragList } from './listDrag';
 import { openMenu, openMenuAt, type MenuItem } from './ContextMenu';
 import type { PanelResizeProps } from './PanelResizeHandle';
-import { NoteEditor } from './NoteEditor';
+import { LibraryEditor } from '../library/LibraryEditor';
 import { HelpPopover } from './HelpPopover';
 import { Kbd } from '../ui/Kbd';
 import './notes.css';
@@ -176,7 +176,7 @@ export function NotesPanel({ resize }: { resize: PanelResizeProps }) {
         </span>
       </div>
       {opened ? (
-        <NoteEditor key={opened.id} note={opened} variant="panel" rename={rename} fresh={fresh} cursor={cursor} focusSeq={seq} onBack={closeNoteInPanel} />
+        <LibraryEditor key={opened.id} item={{ kind: 'note', note: opened }} variant="panel" rename={rename} fresh={fresh} cursor={cursor} focusSeq={seq} onBack={closeNoteInPanel} />
       ) : !available.length ? (
         <div data-testid="notes-empty" className="notes-empty">
           <div className="notes-empty-art" aria-hidden="true"><span /><span /><span /></div>

@@ -28,5 +28,5 @@ function subscribe(listener: () => void): () => void {
 
 /** The current target for a component (the editor's "Wyślij do czatu" button). */
 export function useLibraryChatTarget(): LibraryChatTarget | null {
-  return useSyncExternalStore(subscribe, getLibraryChatTarget);
+  return useSyncExternalStore(subscribe, getLibraryChatTarget, getLibraryChatTarget);
 }

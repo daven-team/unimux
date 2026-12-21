@@ -152,7 +152,7 @@ step('notes', async () => {
   await evaluate(`${store}.update((st) => ({ ...st, snippetsOpen: true, notesOpen: true, snippetsWidth: 340 }))`);
   await until(`document.querySelector(${js(tid('note-item-note-release'))})?.textContent.includes('Release checklist')`, 'notes list');
   await click(tid('note-item-note-release'));
-  await until(`!!document.querySelector(${js(tid('note-editor'))})`, 'note editor');
+  await until(`!!document.querySelector(${js(tid('library-editor'))})`, 'note editor');
   await click(tid('note-mode-preview'));
   await until(`!!document.querySelector(${js(`${tid('note-preview')} input[type=checkbox]`)})`, 'note preview');
   await screenshot('notes');

@@ -3,6 +3,7 @@
 import { create } from 'zustand';
 import type { Cell, Note } from '../../shared/types';
 import { NOTE_LIMITS } from '../../shared/notes';
+import { libraryFields, libraryItems } from '../../shared/library';
 import { findCell, getProfile, moveNote, uid, upsertNote } from '../../shared/state';
 import { cellLabel } from '../../shared/agentWork';
 import { shownProfileName } from '../../shared/profiles';
@@ -171,7 +172,13 @@ export function openNoteTab(note: Note): void {
   openNoteDocument(note.id, note.name.trim() || tr('Notatka bez nazwy'), note.projectId ?? '');
 }
 
-// Note tabs follow their notes (renamed, moved to a project, deleted), whoever changed them (this window, MCP, a sync).
+// Item tabs follow their notes and prompts (renamed, moved to a project, converted, deleted), whoever changed them (this
+// window, MCP, a sync). A prompt's tab uses the same tab id as a note's: ids are unique across both arrays.
 useStore.subscribe((st, prev) => {
-  if (st.s.notes !== prev.s.notes) syncNoteDocuments(st.s.notes, tr('Notatka bez nazwy'));
+  if (st.s.notes === prev.s.notes && st.s.snippets === prev.s.snippets) return;
+  const items = libraryItems(st.s).map((item) => {
+    const f = libraryFields(item);
+    return { id: f.id, name: f.name.trim() || (f.kind === 'prompt' ? tr('Prompt bez nazwy') : tr('Notatka bez nazwy')), projectId: f.projectId };
+  });
+  syncNoteDocuments(items, tr('Notatka bez nazwy'));
 });

@@ -310,7 +310,7 @@ export const SCREENS = [
       await app.click(tid('titlebar-notes'));
       await app.until(has(tid('note-item-note-release')), 'notes list');
       await app.click(tid('note-item-note-release'));
-      await app.until(has(tid('note-editor')), 'note editor');
+      await app.until(has(tid('library-editor')), 'note editor');
       await app.click(tid('note-mode-preview'));
       await app.until(has(tid('note-preview')), 'note preview');
     },
