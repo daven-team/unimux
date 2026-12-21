@@ -263,53 +263,14 @@ pub fn missing_clis<'a>(profiles: impl IntoIterator<Item = &'a str>, map: Option
 
 // ── version ──────────────────────────────────────────────────────────────────
 
-fn is_word(b: Option<&u8>) -> bool {
-    matches!(b, Some(c) if c.is_ascii_alphanumeric() || *c == b'_')
-}
-
 /// `parseVersion`: the first `x.y.z(-pre)` of the output, with the word boundaries of the JS regex
-/// `/\b(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)\b/`. Never returns anything else of the text.
+/// `/\b(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)\b/`. Never returns anything else of the text. The rule now lives in the provider
+/// registry (`version::parse_version` with the Claude descriptor).
 pub fn parse_version(text: &str) -> Option<String> {
-    let s = text.as_bytes();
-    let boundary = |p: usize| is_word(p.checked_sub(1).and_then(|i| s.get(i))) != is_word(s.get(p));
-    let digits = |mut p: usize| {
-        let start = p;
-        while p < s.len() && s[p].is_ascii_digit() {
-            p += 1;
-        }
-        (p > start).then_some(p)
-    };
-    for i in 0..s.len() {
-        if !s[i].is_ascii_digit() || !boundary(i) {
-            continue;
-        }
-        let Some(a) = digits(i) else { continue };
-        if s.get(a) != Some(&b'.') {
-            continue;
-        }
-        let Some(b) = digits(a + 1) else { continue };
-        if s.get(b) != Some(&b'.') {
-            continue;
-        }
-        let Some(c) = digits(b + 1) else { continue };
-        // Optional `-[0-9A-Za-z.]+`, greedy, then backtracking until a word boundary follows.
-        if s.get(c) == Some(&b'-') {
-            let mut end = c + 1;
-            while end < s.len() && (s[end].is_ascii_alphanumeric() || s[end] == b'.') {
-                end += 1;
-            }
-            while end > c + 1 {
-                if boundary(end) {
-                    return Some(text[i..end].to_string());
-                }
-                end -= 1;
-            }
-        }
-        if boundary(c) {
-            return Some(text[i..c].to_string());
-        }
+    match unimux_providers::registry().get("claude") {
+        Some(claude) => unimux_providers::version::parse_version(claude, text),
+        None => unimux_providers::version::semver_first(text),
     }
-    None
 }
 
 // ── environment (an ordered list of variables, like a JS Record) ─────────────

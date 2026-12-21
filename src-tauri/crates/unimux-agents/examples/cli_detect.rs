@@ -15,6 +15,7 @@ async fn main() {
         disable_registry: std::env::var("MC_CLI_NO_REGISTRY").as_deref() == Ok("1"),
         shell: shell.map(|s| Arc::new(move || Some(s.clone())) as Arc<dyn Fn() -> Option<String> + Send + Sync>),
         probe_profile: std::env::var("MC_CLI_PROBE_PROFILE").ok().filter(|p| !p.is_empty()),
+        first_paint: None,
     };
     let detector = CliDetector::new(SystemCliDeps::new(options));
     if std::env::var("H3_EACH").as_deref() == Ok("1") {

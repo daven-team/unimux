@@ -3,6 +3,7 @@
 
 use super::*;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::Ordering::SeqCst;
 
 type ExecFn = Arc<dyn Fn(&ExecRequest) -> BoxFuture<'static, ExecResult> + Send + Sync>;
 
@@ -19,6 +20,8 @@ struct World {
     calls: Vec<ExecRequest>,
     shell: Option<String>,
     probe_profile: Option<String>,
+    /// Open once the main window was painted (`first_paint` waits for it).
+    paint: tokio::sync::watch::Sender<bool>,
 }
 
 struct Fake {
@@ -68,6 +71,13 @@ impl CliDeps for Fake {
     }
     fn probe_profile(&self) -> Option<String> {
         self.w.lock().probe_profile.clone()
+    }
+    fn first_paint(&self) -> BoxFuture<'static, ()> {
+        let mut rx = self.w.lock().paint.subscribe();
+        async move {
+            let _ = rx.wait_for(|open| *open).await;
+        }
+        .boxed()
     }
 }
 
@@ -119,6 +129,7 @@ fn world() -> World {
         calls: vec![],
         shell: None,
         probe_profile: None,
+        paint: tokio::sync::watch::channel(true).0,
     }
 }
 
@@ -872,4 +883,83 @@ async fn a_windows_provider_found_by_the_powershell_probe() {
     assert_eq!((s.state, s.path.as_deref(), s.source), (CliState::Found, Some("C:\\tools\\gemini.cmd"), Some(CliSource::Shell)));
     let env = t.d.apply_env_for(env(&[("Path", "C:\\Windows")]), Some(&pid("gemini"))).await;
     assert_eq!(get_path(&env, Os::Windows), "C:\\tools;C:\\Windows");
+}
+
+#[tokio::test]
+async fn disabled_provider_is_never_probed() {
+    let t = plain(World { files: set(&["/Users/a/.local/bin/gemini"]), ..world() });
+    t.d.set_enabled_providers(BTreeSet::new());
+    let s = t.d.get_provider(&pid("gemini"), GetOptions::default()).await;
+    assert_eq!((s.state, s.reason), (CliState::Unknown, Some(CliReason::Disabled)));
+    assert!(t.calls().is_empty());
+}
+
+#[tokio::test]
+async fn new_provider_probes_wait_for_first_paint_and_run_three_at_a_time() {
+    let ids = ["opencode", "gemini", "copilot", "cline", "qwen"];
+    let files: Vec<String> = ids.iter().map(|b| format!("/Users/a/.local/bin/{b}")).collect();
+    let live = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let peak = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (l, p) = (live.clone(), peak.clone());
+    let exec: ExecFn = Arc::new(move |_| {
+        let (l, p) = (l.clone(), p.clone());
+        async move {
+            let n = l.fetch_add(1, SeqCst) + 1;
+            p.fetch_max(n, SeqCst);
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            l.fetch_sub(1, SeqCst);
+            version_ok()
+        }
+        .boxed()
+    });
+    let refs: Vec<&str> = files.iter().map(String::as_str).collect();
+    let t = detector(World { files: set(&refs), paint: tokio::sync::watch::channel(false).0, ..world() }, exec);
+    t.d.set_enabled_providers(ids.iter().map(|s| s.to_string()).collect());
+    let d = t.d.clone();
+    let all = tokio::spawn(async move {
+        let pids: Vec<unimux_providers::ProviderId> = ids.iter().map(|id| pid(id)).collect();
+        futures::future::join_all(pids.iter().map(|id| d.get_provider(id, GetOptions::default()))).await
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(t.calls().is_empty(), "nothing runs before the first paint");
+    t.fake.w.lock().paint.send_replace(true);
+    let out = all.await.unwrap();
+    assert!(out.iter().all(|s| s.state == CliState::Found));
+    assert_eq!(peak.load(SeqCst), 3);
+}
+
+#[tokio::test]
+async fn cmd_shim_without_a_version_falls_back_to_package_json() {
+    let npm = "C:\\Users\\a\\AppData\\Roaming\\npm";
+    let mut w = win();
+    w.env = env(&[
+        ("Path", npm),
+        ("PATHEXT", ".COM;.EXE;.BAT;.CMD"),
+        ("USERPROFILE", "C:\\Users\\a"),
+        ("APPDATA", "C:\\Users\\a\\AppData\\Roaming"),
+        ("ComSpec", "C:\\Windows\\System32\\cmd.exe"),
+    ]);
+    w.files = set(&[&format!("{npm}\\gemini.cmd")]);
+    w.texts.insert(format!("{npm}\\node_modules\\@google\\gemini-cli\\package.json"), r#"{"version":"0.9.1"}"#.into());
+    let t = detector(w, sync_exec(|_| res(false, "", true)));
+    t.d.set_enabled_providers(["gemini".to_string()].into());
+    let s = t.d.get_provider(&pid("gemini"), GetOptions::default()).await;
+    assert_eq!((s.state, s.version.as_deref()), (CliState::Found, Some("0.9.1")));
+}
+
+#[tokio::test]
+async fn refresh_all_scans_enabled_providers_after_claude_and_codex_and_a_turned_off_one_leaves_the_map() {
+    let t = plain(World {
+        files: set(&["/Users/a/.local/bin/claude", "/Users/a/.local/bin/gemini", "/Users/a/.local/bin/qwen"]),
+        ..world()
+    });
+    let map = t.d.refresh_all().await;
+    assert_eq!(map.keys().map(String::as_str).collect::<Vec<_>>(), vec!["claude", "codex"], "no set given: 1.2.8 scan only");
+    t.d.set_enabled_providers(["gemini".to_string()].into());
+    let map = t.d.refresh_all().await;
+    assert_eq!(map.keys().map(String::as_str).collect::<Vec<_>>(), vec!["claude", "codex", "gemini"]);
+    assert!(!t.calls().iter().any(|c| c.file.ends_with("/qwen")), "a provider that is not turned on is never run");
+    t.d.set_enabled_providers(BTreeSet::new());
+    assert_eq!(t.d.peek_provider("gemini"), None);
+    assert!(t.d.peek(Claude).is_some());
 }

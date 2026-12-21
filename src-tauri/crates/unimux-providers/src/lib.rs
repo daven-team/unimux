@@ -3,6 +3,7 @@ pub const CRATE_PURPOSE: &str = "provider registry";
 
 pub mod registry;
 pub mod types;
+pub mod version;
 
 pub use registry::{Registry, expand_placeholders, registry, validate};
 pub use types::*;

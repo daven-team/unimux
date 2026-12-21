@@ -28,6 +28,8 @@ const NODE_VERSIONS_TRIED: usize = 8;
 const WINDOWS_PROBE_TIMEOUT_MS: u64 = 8000;
 /// `versionFor`'s default wait.
 pub const VERSION_FOR_WAIT_MS: u64 = 2000;
+/// Detections of providers other than Claude and Codex running at once (each may start a `--version` run).
+pub const MAX_PARALLEL_PROBES: usize = 3;
 
 /// One program run (`exec(file, args, {timeout, env, verbatim})`).
 #[derive(Debug, Clone, PartialEq)]
@@ -67,6 +69,9 @@ pub trait CliDeps: Send + Sync + 'static {
     fn shell(&self) -> Option<String>;
     /// Test hook (dev-overrides builds): a PowerShell script dot-sourced instead of the user's profile.
     fn probe_profile(&self) -> Option<String>;
+    /// Resolves once the main window was painted (or gave up waiting): providers other than Claude and Codex are never
+    /// detected before it.
+    fn first_paint(&self) -> BoxFuture<'static, ()>;
 }
 
 #[derive(Debug, Clone, Default)]
@@ -129,11 +134,21 @@ pub struct CliDetector {
     inner: Mutex<Inner>,
     /// Provider id -> `settings.providers[id].binaryPath` (1.3.0).
     overrides: Mutex<BTreeMap<String, String>>,
+    /// Providers other than Claude and Codex that may be detected; None = never configured (no gate).
+    enabled: Mutex<Option<BTreeSet<String>>>,
+    /// At most [`MAX_PARALLEL_PROBES`] provider detections at once.
+    probes: tokio::sync::Semaphore,
 }
 
 impl CliDetector {
     pub fn new(deps: Arc<dyn CliDeps>) -> Arc<Self> {
-        Arc::new(Self { deps, inner: Mutex::new(Inner::default()), overrides: Mutex::new(BTreeMap::new()) })
+        Arc::new(Self {
+            deps,
+            inner: Mutex::new(Inner::default()),
+            overrides: Mutex::new(BTreeMap::new()),
+            enabled: Mutex::new(None),
+            probes: tokio::sync::Semaphore::new(MAX_PARALLEL_PROBES),
+        })
     }
 
     fn os(&self) -> Os {
@@ -174,6 +189,47 @@ impl CliDetector {
         }
     }
 
+    /// The providers other than Claude and Codex the user turned on. Once called, every other id answers `unknown` /
+    /// `disabled` without a file check or a program run, and a provider that was turned off leaves the cache.
+    pub fn set_enabled_providers(&self, ids: BTreeSet<String>) {
+        let dropped: Vec<String> = {
+            let mut enabled = self.enabled.lock();
+            if enabled.as_ref() == Some(&ids) {
+                return;
+            }
+            let g = self.inner.lock();
+            let dropped = g
+                .cache
+                .keys()
+                .chain(g.inflight.keys())
+                .filter(|id| !ids.contains(*id) && !is_claude_or_codex(id))
+                .cloned()
+                .collect();
+            *enabled = Some(ids);
+            dropped
+        };
+        if dropped.is_empty() {
+            return;
+        }
+        let mut g = self.inner.lock();
+        for id in &dropped {
+            g.cache.remove(id);
+            g.announced.remove(id);
+            g.inflight.remove(id);
+        }
+    }
+
+    /// Claude and Codex are never gated; the others only once [`Self::set_enabled_providers`] was called.
+    fn is_disabled(&self, id: &str) -> bool {
+        !is_claude_or_codex(id) && self.enabled.lock().as_ref().is_some_and(|set| !set.contains(id))
+    }
+
+    /// The enabled providers other than Claude and Codex (empty while no set was given).
+    fn enabled_providers(&self) -> Vec<ProviderId> {
+        let enabled = self.enabled.lock();
+        enabled.iter().flatten().filter(|id| !is_claude_or_codex(id)).filter_map(|id| ProviderId::new(id)).collect()
+    }
+
     pub fn snapshot(&self) -> CliStatusMap {
         self.inner.lock().cache.clone()
     }
@@ -200,6 +256,9 @@ impl CliDetector {
     /// [`Self::get`] for any provider: Claude and Codex take the 1.2.8 chain, the others follow their registry descriptor
     /// (an override first, then known folders, PATH and the shell unless the binary is a trap, then the fixed fallbacks).
     pub async fn get_provider(self: &Arc<Self>, id: &ProviderId, options: GetOptions) -> CliStatus {
+        if self.is_disabled(id.as_str()) {
+            return CliStatus::new(id.clone(), CliState::Unknown, Some(CliReason::Disabled), self.deps.now());
+        }
         if !options.force {
             let cached = self.peek_provider(id.as_str());
             if let Some(cached) = cached {
@@ -278,9 +337,17 @@ impl CliDetector {
         self.snapshot()
     }
 
-    /// Startup scan: never fails.
+    /// Startup scan: Claude and Codex first (like 1.2.8), then the enabled providers (after the first paint, three at a
+    /// time). Never fails.
     pub async fn refresh_all(self: &Arc<Self>) -> CliStatusMap {
-        self.recheck(None).await
+        let map = self.recheck(None).await;
+        let providers = self.enabled_providers();
+        if providers.is_empty() {
+            return map;
+        }
+        // `force` without a `forget`: the shell probe and registry PATH the scan above just read are reused.
+        futures::future::join_all(providers.iter().map(|id| self.get_provider(id, GetOptions { wait_ms: 0, force: true }))).await;
+        self.snapshot()
     }
 
     /// The next spawn reads the registry PATH again (window focus: the user may come back from an installer).
@@ -396,6 +463,10 @@ impl CliDetector {
     }
 
     fn store(&self, status: CliStatus) {
+        // A provider turned off while it was being detected stays out of the map.
+        if self.is_disabled(status.cli.as_str()) {
+            return;
+        }
         let notify = {
             let mut g = self.inner.lock();
             let key = status.cli.as_str().to_string();
@@ -505,6 +576,18 @@ impl CliDetector {
     /// Spec 5.3.3: (1) the override (no further search: the user asked for that file), (2) Claude and Codex unchanged,
     /// (3) the descriptor's own chain.
     async fn detect_any(self: &Arc<Self>, id: &ProviderId) -> CliStatus {
+        if CliId::from_provider(id).is_some() {
+            return self.detect_now(id).await;
+        }
+        // Providers other than Claude and Codex: never before the first paint, and only a few at once.
+        self.deps.first_paint().await;
+        let Ok(_permit) = self.probes.acquire().await else {
+            return CliStatus::new(id.clone(), CliState::Unknown, Some(CliReason::ProbeFailed), self.deps.now());
+        };
+        self.detect_now(id).await
+    }
+
+    async fn detect_now(self: &Arc<Self>, id: &ProviderId) -> CliStatus {
         let descriptor = registry().get(id.as_str());
         if let Some(path) = self.override_for(id) {
             if !self.deps.is_file(path.clone()).await {
@@ -909,11 +992,46 @@ impl CliDetector {
             verbatim = true;
         }
         let result = self.deps.exec(ExecRequest { file, args, timeout_ms: EXEC_TIMEOUT_MS, env: exec_env, verbatim }).await;
-        match parse_version(&result.stdout) {
-            Some(version) => base(None, Some(version), checked_at),
-            None => base(Some(if result.timed_out { CliReason::Timeout } else { CliReason::VersionFailed }), None, checked_at),
+        let descriptor = registry().get(cli.as_str());
+        let parsed = match descriptor {
+            Some(d) => unimux_providers::version::parse_version(d, &result.stdout),
+            None => parse_version(&result.stdout),
+        };
+        if let Some(version) = parsed {
+            return base(None, Some(version), checked_at);
         }
+        // An npm `.cmd` shim of a new provider that did not answer: the version of the package it starts.
+        if os.is_windows()
+            && lower.ends_with(".cmd")
+            && CliId::from_provider(&cli).is_none()
+            && let Some(version) = self.shim_package_version(&path, descriptor).await
+        {
+            return base(None, Some(version), checked_at);
+        }
+        base(Some(if result.timed_out { CliReason::Timeout } else { CliReason::VersionFailed }), None, checked_at)
     }
+
+    /// `<shim dir>\node_modules\<pkg>\package.json` `version` for a descriptor whose `versionSource` is `npm:<pkg>`.
+    async fn shim_package_version(&self, shim: &str, descriptor: Option<&ProviderDescriptor>) -> Option<String> {
+        let os = self.os();
+        let pkg = descriptor?.update.version_source.strip_prefix("npm:")?;
+        if pkg.is_empty() || pkg.split('/').any(|part| part.is_empty() || part == "." || part == "..") {
+            return None;
+        }
+        let dir = dirname(os, shim);
+        let mut parts: Vec<&str> = vec![&dir, "node_modules"];
+        parts.extend(pkg.split('/'));
+        parts.push("package.json");
+        let text = self.deps.read_file(join(os, &parts)).await?;
+        let json: serde_json::Value = serde_json::from_str(&text).ok()?;
+        let version = json.get("version")?.as_str()?.trim();
+        // Only a real version, never other text of the file.
+        (unimux_providers::version::semver_first(version).as_deref() == Some(version)).then(|| version.to_string())
+    }
+}
+
+fn is_claude_or_codex(id: &str) -> bool {
+    CliId::ALL.iter().any(|c| c.as_str() == id)
 }
 
 /// A path whose file stem (lower-cased, extension removed) is one of the descriptor's `binaryTraps`.
