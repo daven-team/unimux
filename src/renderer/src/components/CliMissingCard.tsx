@@ -22,7 +22,7 @@ export function CliMissingCard({ cli, cellId, onChangeProfile }: { cli: CliId; c
   };
 
   return (
-    <div className="cli-missing" role="group" aria-label={title} data-cli={cli} title={tr('Jeśli {name} działa w Twoim terminalu (np. jako alias albo z PATH z profilu powłoki), uruchom komórkę mimo to.', { name })}>
+    <div data-testid="cli-missing" className="cli-missing" role="group" aria-label={title} data-cli={cli} title={tr('Jeśli {name} działa w Twoim terminalu (np. jako alias albo z PATH z profilu powłoki), uruchom komórkę mimo to.', { name })}>
       <div className="cli-missing-inner">
         <div className="cli-missing-title" title={title}>{title}</div>
         <div className="cli-missing-text">{tr('Nie znaleziono polecenia „{command}”. Zainstaluj {name} albo użyj innego profilu.', { command: cli, name })}</div>

@@ -18,7 +18,7 @@ const MARIADB = 'M23.157 4.412c-.676.284-.79.31-1.673.372-.65.045-.757.057-1.212
 
 function MysqlIcon() {
   return (
-    <svg className="db-kind-icon mysql" width="16" height="16" viewBox="11.3 1.9 13.1 13.1" aria-hidden="true">
+    <svg data-testid="db-kind-icon" data-kind="mysql" className="db-kind-icon mysql" width="16" height="16" viewBox="11.3 1.9 13.1 13.1" aria-hidden="true">
       {/* The dolphin is line art: a lighter shade of MySQL's blue and a stroke of its own colour keep it readable at 16px on the dark panel. */}
       <path fill="#5d93c9" stroke="#5d93c9" strokeWidth="0.6" strokeLinejoin="round" d={MYSQL} />
     </svg>
@@ -27,7 +27,7 @@ function MysqlIcon() {
 
 function MariadbIcon() {
   return (
-    <svg className="db-kind-icon mariadb" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+    <svg data-testid="db-kind-icon" data-kind="mariadb" className="db-kind-icon mariadb" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
       <path fill="#c0765a" d={MARIADB} />
     </svg>
   );
@@ -35,7 +35,7 @@ function MariadbIcon() {
 
 function PostgresIcon() {
   return (
-    <svg className="db-kind-icon postgres" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+    <svg data-testid="db-kind-icon" data-kind="postgres" className="db-kind-icon postgres" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
       <path fill="#336791" d={POSTGRES_BODY} />
       <path fill="#fff" d={POSTGRES_LINES} />
     </svg>
@@ -44,7 +44,7 @@ function PostgresIcon() {
 
 function SqliteIcon() {
   return (
-    <svg className="db-kind-icon sqlite" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+    <svg data-testid="db-kind-icon" data-kind="sqlite" className="db-kind-icon sqlite" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
       {/* SQLite's own navy (#003b57) is lost on the dark panel: a lighter shade of its blue keeps the feather readable. */}
       <path fill="#4b9fd5" d={SQLITE} />
     </svg>
@@ -53,7 +53,7 @@ function SqliteIcon() {
 
 function RedisIcon() {
   return (
-    <svg className="db-kind-icon redis" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+    <svg data-testid="db-kind-icon" data-kind="redis" className="db-kind-icon redis" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
       <path fill="#ff4438" d={REDIS} />
     </svg>
   );

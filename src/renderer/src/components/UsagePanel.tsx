@@ -232,8 +232,8 @@ function AccountCard({ usage, now, language, showMain, savedIndex, swapping, onM
   if (state === 'expired') {
     // The same row for every expired sign-in (a rejected renewal, a dead main login, a dead or outdated copy).
     body = (
-      <div className="usage-expired" title={heldTitle ?? reasonTitle}>
-        <span className="usage-note">{tr('Logowanie wygasło')}</span>
+      <div data-testid="usage-expired" className="usage-expired" title={heldTitle ?? reasonTitle}>
+        <span data-testid="usage-note" className="usage-note">{tr('Logowanie wygasło')}</span>
         <button className="btn small primary" onClick={() => openAuth(usage.provider, reloginTarget(usage))}>{tr('Zaloguj ponownie')}</button>
       </div>
     );
@@ -241,15 +241,15 @@ function AccountCard({ usage, now, language, showMain, savedIndex, swapping, onM
     // 1.2.7: an unpaid subscription: signing in again would not help; the button opens claude.ai's page for the overdue invoice.
     const pay = usage.paymentUrl;
     body = (
-      <div className="usage-expired" title={tr(UNPAID_NOTE)}>
-        <span className="usage-note warn">{tr('Subskrypcja nieopłacona')}</span>
+      <div data-testid="usage-expired" className="usage-expired" title={tr(UNPAID_NOTE)}>
+        <span data-testid="usage-note" className="usage-note warn">{tr('Subskrypcja nieopłacona')}</span>
         {pay && <button className="btn small primary" onClick={() => window.mc.openExternal(pay)}>{tr('Opłać')}</button>}
       </div>
     );
   } else if (denied) {
     body = (
-      <div className="usage-expired" title={tr(FORBIDDEN_NOTE)}>
-        <span className="usage-note">{tr(FORBIDDEN_SHORT)}</span>
+      <div data-testid="usage-expired" className="usage-expired" title={tr(FORBIDDEN_NOTE)}>
+        <span data-testid="usage-note" className="usage-note">{tr(FORBIDDEN_SHORT)}</span>
         <button className="btn small primary" onClick={() => openAuth(usage.provider, reloginTarget(usage))}>{tr('Zaloguj ponownie')}</button>
       </div>
     );
@@ -257,18 +257,18 @@ function AccountCard({ usage, now, language, showMain, savedIndex, swapping, onM
     // The remove action of the account menu, on the card itself: a saved account goes, a main login's card leaves the panel.
     const remove = usage.managed ? () => void removeAccount() : onRemoveCard ? () => void removeCard() : undefined;
     body = (
-      <div className="usage-expired" title={tr(LAPSED_NOTE)}>
-        <span className="usage-note warn">{tr('Subskrypcja wygasła')}</span>
+      <div data-testid="usage-expired" className="usage-expired" title={tr(LAPSED_NOTE)}>
+        <span data-testid="usage-note" className="usage-note warn">{tr('Subskrypcja wygasła')}</span>
         {remove && <button className="btn small" disabled={usage.managed && busy} onClick={remove}>{tr('Usuń konto')}</button>}
       </div>
     );
   } else if (state === 'apiKey') {
-    body = <p className="usage-note">{tr('Codex: logowanie kluczem API, brak limitów.')}</p>;
+    body = <p data-testid="usage-note" className="usage-note">{tr('Codex: logowanie kluczem API, brak limitów.')}</p>;
   } else if (state === 'unavailable') {
     const codexDormant = dormant && usage.provider === 'codex';
     const text = codexDormant ? tr(CODEX_DORMANT) : dormant ? tr(DORMANT_SHORT) : failureText;
     const title = codexDormant ? tr(CODEX_DORMANT) : dormant ? tr(DORMANT_NOTE) : reasonTitle;
-    body = <p className={`usage-note ${calm || dormant ? '' : 'warn'}`} title={title}>{text}</p>;
+    body = <p data-testid="usage-note" className={`usage-note ${calm || dormant ? '' : 'warn'}`} title={title}>{text}</p>;
   } else {
     // `ok` and `stale`: the numbers, then at most one short line (why they are old). 1.1.0: whose copy this is (cswap, an
     // outside switch) is only a tooltip: a card with valid limits looks like every other one.
@@ -280,19 +280,19 @@ function AccountCard({ usage, now, language, showMain, savedIndex, swapping, onM
     body = (
       <>
         {!line && heldTitle ? <div className="usage-windows-held" title={heldTitle}>{windows}</div> : windows}
-        {line && <p className={`usage-note ${failed && !calm ? 'warn' : ''}`} title={title}>{line}</p>}
+        {line && <p data-testid="usage-note" className={`usage-note ${failed && !calm ? 'warn' : ''}`} title={title}>{line}</p>}
       </>
     );
   }
 
   return (
-    <div className={`usage-card ${expired || lapsed || denied ? 'expired' : ''} ${dormant && !expired ? 'dormant' : ''} ${state === 'stale' && usage.status === 'error' ? 'stale' : ''} ${swapping === usage.accountId ? 'busy' : ''}`} title={usage.org || undefined} aria-busy={swapping === usage.accountId || undefined}>
+    <div data-testid={`usage-card-${usage.provider}-${usage.accountId}`} data-state={expired || lapsed || denied ? 'expired' : dormant ? 'dormant' : undefined} className={`usage-card ${expired || lapsed || denied ? 'expired' : ''} ${dormant && !expired ? 'dormant' : ''} ${state === 'stale' && usage.status === 'error' ? 'stale' : ''} ${swapping === usage.accountId ? 'busy' : ''}`} title={usage.org || undefined} aria-busy={swapping === usage.accountId || undefined}>
       <div className="usage-card-head">
         <ProviderIcon provider={usage.provider} />
         <span className="usage-account" title={name}>{name}</span>
         {org && <span className="usage-org" title={org}>{org}</span>}
-        {usage.plan && <span className="usage-chip">{usage.plan}</span>}
-        {showMain && usage.active && <span className="usage-chip main">{tr('główne')}</span>}
+        {usage.plan && <span data-testid={`usage-chip-${usage.provider}`} className="usage-chip">{usage.plan}</span>}
+        {showMain && usage.active && <span data-testid={`usage-chip-${usage.provider}`} data-state="main" className="usage-chip main">{tr('główne')}</span>}
         {swapping === usage.accountId && (
           <span className="usage-swapping" role="status" aria-live="polite">
             <BusyRing className="usage-spinner" />
@@ -301,13 +301,14 @@ function AccountCard({ usage, now, language, showMain, savedIndex, swapping, onM
         )}
         {swapping !== usage.accountId && (
           <button
+            data-testid="usage-kebab"
             className="usage-kebab"
             aria-haspopup="menu"
             aria-label={tr('Menu konta')}
             title={tr('Menu konta')}
             onClick={(e) => openMenuAt(e.currentTarget, [
               ...(canMakeMain ? [{ label: tr('Ustaw jako główne'), disabled: busy, onClick: () => onMakeMain(usage) }] : []),
-              ...(onSwitchBest ? [{ label: tr('Przełącz teraz na konto z największym zapasem'), disabled: busy, onClick: onSwitchBest }] : []),
+              ...(onSwitchBest ? [{ label: tr('Przełącz teraz na konto z największym zapasem'), testId: 'switcher-best', disabled: busy, onClick: onSwitchBest }] : []),
               ...(canAdopt ? [{ label: tr(ADOPT_LABEL), disabled: busy, onClick: () => void adoptCopy() }] : []),
               ...(canRelogin ? [{ label: tr('Zaloguj ponownie to konto'), disabled: busy, onClick: () => openAuth(usage.provider, reloginTarget(usage)) }] : []),
               { label: tr('Skopiuj diagnostykę'), onClick: copyDiagnostics },
@@ -319,7 +320,7 @@ function AccountCard({ usage, now, language, showMain, savedIndex, swapping, onM
       </div>
       {body}
       {loginEnd && (
-        <p className="usage-note warn" title={loginEnd.kind === 'soon'
+        <p data-testid="usage-note" className="usage-note warn" title={loginEnd.kind === 'soon'
           ? tr('Zapisane logowanie tego konta wygasa {date}. Potem trzeba będzie zalogować się ponownie.', { date: new Date(now + loginEnd.leftMs).toLocaleString(language, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) })
           : tr('Zapisane logowanie tego konta wygasło. Zaloguj się ponownie, aby znów widzieć limity.')}>
           {loginEnd.kind === 'soon' ? tr('Zaloguj ponownie za {time}', { time: formatDuration(loginEnd.leftMs / 1000) }) : tr('Wymaga ponownego logowania')}
@@ -346,16 +347,16 @@ function AccountNotices({ notices, setAside, copies, readOnlyPath }: { notices: 
     await removeSaved(recordId, tr);
   };
   return (
-    <div className="usage-notices">
+    <div data-testid="usage-notices" className="usage-notices">
       {readOnlyPath && (
-        <div className="usage-warning" role="alert">
-          <p className="usage-note warn">{tr('Pliku kont aplikacji ({path}) nie da się bezpiecznie odczytać, więc aplikacja niczego w nim nie zapisuje. Do tego czasu nowych logowań nie można zapisać, a kont nie można usuwać. Napraw albo usuń ten plik i uruchom aplikację ponownie.', { path: readOnlyPath })}</p>
+        <div data-testid="usage-warning" className="usage-warning" role="alert">
+          <p data-testid="usage-note" className="usage-note warn">{tr('Pliku kont aplikacji ({path}) nie da się bezpiecznie odczytać, więc aplikacja niczego w nim nie zapisuje. Do tego czasu nowych logowań nie można zapisać, a kont nie można usuwać. Napraw albo usuń ten plik i uruchom aplikację ponownie.', { path: readOnlyPath })}</p>
         </div>
       )}
       {setAside.map((card) => (
-        <div key={`set-aside:${card.recordId}`} className="usage-warning" role="status">
-          <p className="usage-note">{tr(setAsideText(card.restoring), { email: card.email ?? NAMES.claude })}</p>
-          <div className="usage-empty-buttons">
+        <div key={`set-aside:${card.recordId}`} data-testid="usage-warning" className="usage-warning" role="status">
+          <p data-testid="usage-note" className="usage-note">{tr(setAsideText(card.restoring), { email: card.email ?? NAMES.claude })}</p>
+          <div data-testid="usage-empty-buttons" className="usage-empty-buttons">
             <button className="btn small" onClick={() => openAuth('claude', { type: 'account', id: card.recordId })}>{tr('Zaloguj ponownie')}</button>
             <button className="btn small" onClick={() => void removeCopy(card.recordId, card.email, true)}>{tr('Usuń konto')}</button>
           </div>
@@ -364,9 +365,9 @@ function AccountNotices({ notices, setAside, copies, readOnlyPath }: { notices: 
       {notices.map((notice) => {
         const text = noticeText(notice, window.mc.platform);
         return (
-          <div key={notice.id} className="usage-warning" role="status">
-            <p className="usage-note">{tr(text.key, text.params)}</p>
-            <div className="usage-empty-buttons">
+          <div key={notice.id} data-testid="usage-warning" className="usage-warning" role="status">
+            <p data-testid="usage-note" className="usage-note">{tr(text.key, text.params)}</p>
+            <div data-testid="usage-empty-buttons" className="usage-empty-buttons">
               {notice.kind === 'quarantined' && notice.recordId && copies.includes(notice.recordId) && <button className="btn small" onClick={() => void removeCopy(notice.recordId, notice.email)}>{tr('Usuń kopię')}</button>}
               <button className="btn small ghost" onClick={() => void window.mc.dismissAccountNotice(notice.id).catch(() => undefined)}>{tr('Ukryj')}</button>
             </div>
@@ -516,7 +517,7 @@ export function UsagePanel() {
   if (rail) {
     if (!shown.length) return null;
     return (
-      <div className="usage-panel usage-rail" title={summary}>
+      <div data-testid="usage-rail" className="usage-panel usage-rail" title={summary}>
         {shown.map((usage) => (
           <div key={usage.accountId} className={`usage-rail-item ${usage.status === 'dormant' ? 'dormant' : ''}`} title={accountDetail(usage, now)}>
             <ProviderIcon provider={usage.provider} size={14} />
@@ -551,31 +552,31 @@ export function UsagePanel() {
     hasCodex ? { label: tr('Dodaj konto Codex'), onClick: () => openAuth('codex', { type: 'new' }) } : { label: tr('Zaloguj się do Codex'), onClick: () => openAuth('codex', { type: 'main' }) },
   ]);
   return (
-    <section ref={section} className={`usage-panel ${height && !collapsed ? 'sized' : ''}`} aria-label={tr('Konta i limity')} style={height && !collapsed ? { '--usage-height': `${height}px` } as CSSProperties : undefined}>
-      <div className="usage-head">
+    <section ref={section} data-testid="usage-panel" className={`usage-panel ${height && !collapsed ? 'sized' : ''}`} aria-label={tr('Konta i limity')} style={height && !collapsed ? { '--usage-height': `${height}px` } as CSSProperties : undefined}>
+      <div data-testid="usage-head" className="usage-head">
         {!collapsed && <UsageResizeHandle panel={section} onChange={setHeight} />}
-        <button className="usage-title" onClick={toggle} aria-expanded={!collapsed} title={collapsed ? tr('Rozwiń konta i limity') : tr('Zwiń konta i limity')}>
+        <button data-testid="usage-title" className="usage-title" onClick={toggle} aria-expanded={!collapsed} title={collapsed ? tr('Rozwiń konta i limity') : tr('Zwiń konta i limity')}>
           {/* The chevron points where the panel goes: up to expand, down to collapse. */}
           <span className={`usage-chevron ${collapsed ? 'up' : ''}`}><IChevron /></span>
-          <span className="usage-title-text">{tr('Konta i limity')}</span>
+          <span data-testid="usage-title-text" className="usage-title-text">{tr('Konta i limity')}</span>
         </button>
-        <button className="btn ghost icon" onClick={(e) => openAddMenu(e.currentTarget)} title={tr('Dodaj konto')} aria-label={tr('Dodaj konto')}><IPlus /></button>
+        <button data-testid="usage-add" className="btn ghost icon" onClick={(e) => openAddMenu(e.currentTarget)} title={tr('Dodaj konto')} aria-label={tr('Dodaj konto')}><IPlus /></button>
         {/* 1.1.2: the Switcher in the header: its switch turns it on and off; its mark and word open its card. While it is on,
             a green eye and "Pilnuje" say that it watches the accounts (the details are the tooltip). */}
         {autoAvailable && (
-          <span className={`usage-auto ${autoOn ? 'on' : ''}`} onContextMenu={(e) => { e.preventDefault(); setSwitcherAnchor(e.currentTarget.querySelector<HTMLElement>('.usage-auto-open')); }}>
-            <button type="button" className="usage-auto-open" aria-haspopup="dialog" aria-expanded={!!switcherAnchor}
+          <span data-testid="usage-auto" data-state={autoOn ? 'on' : 'off'} className={`usage-auto ${autoOn ? 'on' : ''}`} onContextMenu={(e) => { e.preventDefault(); setSwitcherAnchor(e.currentTarget.querySelector<HTMLElement>('.usage-auto-open')); }}>
+            <button type="button" data-testid="usage-auto-open" className="usage-auto-open" aria-haspopup="dialog" aria-expanded={!!switcherAnchor}
               title={switcherSummary(settings.accountSwitch, visible, switchAway, tr)}
               onClick={(e) => { const el = e.currentTarget; setSwitcherAnchor((current) => (current === el ? null : el)); }}>
               {autoOn ? <WatchIcon /> : <SwitchIcon />}
-              <span className="usage-auto-label">{autoOn ? tr('Pilnuje') : tr('Switcher')}</span>
+              <span data-testid="usage-auto-label" className="usage-auto-label">{autoOn ? tr('Pilnuje') : tr('Switcher')}</span>
             </button>
-            <input type="checkbox" role="switch" className="usage-auto-switch" checked={autoOn} aria-label={tr('Automatyczne przełączanie kont')}
+            <input type="checkbox" role="switch" data-testid="usage-auto-switch" className="usage-auto-switch" checked={autoOn} aria-label={tr('Automatyczne przełączanie kont')}
               title={autoOn ? tr('Automatyczne przełączanie pilnuje limitów konta głównego i przełącza, gdy przekroczy próg. Kliknij, aby wyłączyć.') : tr('Włącz automatyczne przełączanie kont')}
               onChange={() => setAutoSwitch((current) => (current.enabled ? { ...current, enabled: false } : enableAutoSwitch(current, visible)))} />
           </span>
         )}
-        <button className="btn ghost icon" onClick={() => void refresh()} disabled={spinning} title={tr('Odśwież limity')} aria-label={tr('Odśwież limity')}><RefreshIcon spinning={spinning} /></button>
+        <button data-testid="usage-refresh" className="btn ghost icon" onClick={() => void refresh()} disabled={spinning} title={tr('Odśwież limity')} aria-label={tr('Odśwież limity')}><RefreshIcon spinning={spinning} /></button>
       </div>
       {switcherAnchor && <SwitcherPopover anchor={switcherAnchor} panel={section.current} settings={settings.accountSwitch} providers={visible} onClose={closeSwitcher} />}
       {collapsed && (shown.length ? (
@@ -607,19 +608,19 @@ export function UsagePanel() {
             );
           })}
         </div>
-      ) : <p className="usage-note">{providers.some((usage) => usage.status === 'dormant') ? tr(DORMANT_SHORT) : summary}</p>)}
+      ) : <p data-testid="usage-note" className="usage-note">{providers.some((usage) => usage.status === 'dormant') ? tr(DORMANT_SHORT) : summary}</p>)}
       {!collapsed && (
         <>
           {swapPending && (
-            <div className="usage-warning" role="alert">
-              <p className="usage-note">{tr('Poprzednia zamiana kont została przerwana. Konta mogą wymagać ponownego zalogowania: sprawdź oba konta, a po wyczyszczeniu ostrzeżenia zaloguj się ponownie na każde, które przestało działać (logowanie Claude zawsze można wykonać od nowa). Do czasu wyczyszczenia ostrzeżenia kolejne zamiany są zablokowane.')}</p>
+            <div data-testid="usage-warning" className="usage-warning" role="alert">
+              <p data-testid="usage-note" className="usage-note">{tr('Poprzednia zamiana kont została przerwana. Konta mogą wymagać ponownego zalogowania: sprawdź oba konta, a po wyczyszczeniu ostrzeżenia zaloguj się ponownie na każde, które przestało działać (logowanie Claude zawsze można wykonać od nowa). Do czasu wyczyszczenia ostrzeżenia kolejne zamiany są zablokowane.')}</p>
               <button className="btn small" onClick={() => void clearWarning()}>{tr('Wyczyść ostrzeżenie')}</button>
             </div>
           )}
           {switchOffer && (
-            <div className="usage-warning usage-switch-offer" role="status">
-              <p className="usage-note">{switchOfferText(switchOffer, tr)}</p>
-              <div className="usage-empty-buttons">
+            <div data-testid="usage-warning" className="usage-warning usage-switch-offer" role="status">
+              <p data-testid="usage-note" className="usage-note">{switchOfferText(switchOffer, tr)}</p>
+              <div data-testid="usage-empty-buttons" className="usage-empty-buttons">
                 <button className="btn small primary" disabled={swapping !== null} onClick={() => void acceptOffer()}>{tr('Przełącz na {to}', { to: switchOffer.toEmail ?? NAMES[switchOffer.provider] })}</button>
                 <button className="btn small ghost" onClick={() => void window.mc.dismissSwitchOffer().catch(() => undefined)}>{tr('Ukryj')}</button>
               </div>
@@ -629,12 +630,12 @@ export function UsagePanel() {
           {visible.length ? (
             <>
               {visible.map((usage) => <AccountCard key={usage.accountId} usage={usage} savedIndex={visible.filter((u) => u.managed && u.provider === usage.provider).indexOf(usage) + 1} org={orgTag(usage, visible)} now={now} language={language} showMain={(usage.provider === 'claude' ? claudeCount : codexCount) > 1} swapping={swapping} onMakeMain={(target) => void makeMain(target)} onRemoveCard={(target) => setRemovedCards([...removedCards, removedCardKey(target)])} {...(switchOffered(usage) ? { onSwitchBest: () => void switchBest(usage.provider) } : {})} />)}
-              {updated && <p className="usage-note">{tr('Zaktualizowano {time}', { time: updated })}</p>}
+              {updated && <p data-testid="usage-note" className="usage-note">{tr('Zaktualizowano {time}', { time: updated })}</p>}
             </>
           ) : (
-            <div className="usage-empty">
-              <p className="usage-note">{tr('Brak podłączonych kont. Dodaj konto, aby zobaczyć limity.')}</p>
-              <div className="usage-empty-buttons">
+            <div data-testid="usage-empty" className="usage-empty">
+              <p data-testid="usage-note" className="usage-note">{tr('Brak podłączonych kont. Dodaj konto, aby zobaczyć limity.')}</p>
+              <div data-testid="usage-empty-buttons" className="usage-empty-buttons">
                 <button className="btn small" disabled={!!readOnlyHint} title={readOnlyHint} onClick={() => openAuth('claude', { type: claudeLogin.emptyTarget })}><ProviderIcon provider="claude" size={14} />Claude</button>
                 <button className="btn small" onClick={() => openAuth('codex', { type: 'main' })}><ProviderIcon provider="codex" size={14} />Codex</button>
               </div>

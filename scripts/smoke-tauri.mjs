@@ -12,6 +12,10 @@ import { fileURLToPath } from 'node:url';
 import { runnerImport } from 'vite';
 import { removeScratch } from './app-env.mjs';
 import { connectPage, freePort, killTree, launchApp, listDir, readText, realProfileMarkers, sleep, waitExit, waitFor } from './tauri-app.mjs';
+import { tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
+const CELL = `${tidStart('cell-')}[data-cell-id]`;
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const shots = join(root, 'artifacts', 'tauri-smoke');
@@ -104,7 +108,7 @@ try {
   check('unknown keys reach the renderer', view.future?.kept === true);
   const domText = await page.evaluate('document.body.innerText');
   check('project names are on screen', domText.includes('unimux') && domText.includes('Dokumentacja'), domText.slice(0, 120).replace(/\s+/g, ' '));
-  const cells = await page.evaluate(`document.querySelectorAll('[data-cell-id], .cell').length`);
+  const cells = await page.evaluate(`document.querySelectorAll(${js(CELL)}).length`);
   check('grid cells rendered', cells >= 4, `${cells} cell elements`);
   console.log(`screenshot: ${await screenshot(page, '1-boot')}`);
   const boot = await page.evaluate('({ platform: window.mc.platform, windowsBuild: window.mc.windowsBuild, boot: window.__MC_BOOT__ })');

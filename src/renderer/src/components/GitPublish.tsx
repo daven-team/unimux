@@ -72,7 +72,7 @@ export function useGitPublish({ projectId, folder, branch, opts, onChanged }: Op
     readStored();
   };
   const menu = (state: MenuState): MenuItem[] => [
-    ...(state.hasRemote === false ? [{ label: tr('Opublikuj na GitHubie'), icon: <IUpload />, hint: state.initial ? tr('najpierw commit') : undefined, disabled: !state.idle || state.initial || !state.branch, onClick: open }] : []),
+    ...(state.hasRemote === false ? [{ label: tr('Opublikuj na GitHubie'), icon: <IUpload />, testId: 'git-menu-publish', hint: state.initial ? tr('najpierw commit') : undefined, disabled: !state.idle || state.initial || !state.branch, onClick: open }] : []),
     ...(stored !== null ? [{ label: tr('Wyloguj z GitHuba'), icon: <IX />, hint: stored || undefined, onClick: () => void signOut() }] : []),
   ];
   const dialog = shown ? createPortal(
@@ -320,25 +320,25 @@ function PublishDialog({ projectId, defaultName, branch, opts, onClose, onChange
   }
 
   return (
-    <div className="overlay gh-publish-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
-      <div className="modal gh-publish" role="dialog" aria-modal="true" aria-labelledby="gh-publish-title">
+    <div data-testid="modal-overlay" className="overlay gh-publish-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+      <div data-testid="dialog-git-publish" className="modal gh-publish" role="dialog" aria-modal="true" aria-labelledby="gh-publish-title">
         <div className="modal-head">
-          <h3 id="gh-publish-title">{tr('Opublikuj na GitHubie')}</h3>
-          <button className="btn ghost icon" disabled={busy} onClick={close} aria-label={tr('Zamknij')}><IX /></button>
+          <h3 data-testid="dialog-git-publish-title" id="gh-publish-title">{tr('Opublikuj na GitHubie')}</h3>
+          <button data-testid="dialog-git-publish-close" className="btn ghost icon" disabled={busy} onClick={close} aria-label={tr('Zamknij')}><IX /></button>
         </div>
         <div className="modal-body">
           {body}
           {problemBox}
         </div>
-        <div className="modal-foot">
-          {phase === 'device' && <button className="btn" onClick={cancelSignIn}>{tr('Anuluj')}</button>}
+        <div data-testid="dialog-git-publish-foot" className="modal-foot">
+          {phase === 'device' && <button data-testid="dialog-git-publish-cancel" className="btn" onClick={cancelSignIn}>{tr('Anuluj')}</button>}
           {phase === 'done' && result && <>
-            <button className="btn" onClick={() => window.mc.openExternal(result.htmlUrl)}>{tr('Otwórz na GitHubie')}</button>
-            <button className="btn primary" autoFocus onClick={onClose}>{tr('Zamknij')}</button>
+            <button data-testid="dialog-git-publish-open-github" className="btn" onClick={() => window.mc.openExternal(result.htmlUrl)}>{tr('Otwórz na GitHubie')}</button>
+            <button data-testid="dialog-git-publish-ok" className="btn primary" autoFocus onClick={onClose}>{tr('Zamknij')}</button>
           </>}
           {(phase === 'form' || phase === 'publishing') && <>
-            <button className="btn" disabled={busy} onClick={close}>{tr('Anuluj')}</button>
-            <button className="btn primary" disabled={!canPublish} onClick={() => void publish()}>
+            <button data-testid="dialog-git-publish-cancel" className="btn" disabled={busy} onClick={close}>{tr('Anuluj')}</button>
+            <button data-testid="dialog-git-publish-publish" className="btn primary" disabled={!canPublish} onClick={() => void publish()}>
               {busy ? <RefreshIcon spinning /> : <CloudUploadIcon />}{tr('Opublikuj')}
             </button>
           </>}

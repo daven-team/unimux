@@ -18,6 +18,10 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { removeScratch, scratchHome, scrubAppEnv } from './app-env.mjs';
 import { isMainPage, quitApp, spawnApp } from './real-app.mjs';
+import { tid, tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
+const CELL = `${tidStart('cell-')}[data-cell-id]`;
 
 const root = mkdtempSync(join(tmpdir(), 'unimux-mcp-app-tools-'));
 const data = join(root, 'data'), agents = join(root, 'fake-agents'), project = join(root, 'project'), other = join(root, 'other');
@@ -81,7 +85,7 @@ async function launch() {
     if (!app.exited) { if (win) execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }); else child.kill('SIGTERM'); }
     for (let i = 0; i < 50 && !app.exited; i++) await sleep(100);
   };
-  await app.until(() => app.evaluate('Boolean(window.mc && document.querySelector(".cell"))'), 'renderer boot');
+  await app.until(() => app.evaluate(`Boolean(window.mc && document.querySelector(${js(CELL)}))`), 'renderer boot');
   return app;
 }
 const configFile = (cellId) => join(data, 'mcp', `${cellId}.json`);
@@ -148,9 +152,9 @@ try {
   assert.equal(stored.text, '1. build\n2. ship');
   assert.equal(stored.projectId, 'p');
   const removal = call('notes', { action: 'remove', noteId: note.noteId });
-  const asked = await app.until(() => app.evaluate('document.querySelector(".mcp-app-dialog")?.textContent ?? ""'), 'the confirmation dialog');
+  const asked = await app.until(() => app.evaluate(`document.querySelector(${js(tid('dialog-mcp-app'))})?.textContent ?? ""`), 'the confirmation dialog');
   assert.match(asked, /Plain/);
-  await app.evaluate('[...document.querySelectorAll(".mcp-app-dialog button")].find((b) => b.textContent.trim() === "Deny").click()');
+  await app.evaluate(`[...document.querySelectorAll(${js(`${tid('dialog-mcp-app')} button`)})].find((b) => b.textContent.trim() === "Deny").click()`);
   assert.deepEqual(await removal, { denied: true });
   assert.ok((await snapshot(app)).notes.some((n) => n.id === note.noteId), 'the note stays');
   ok(`notes create + append; notes remove asked in the window ("${asked.trim().slice(0, 70)}..."), Deny -> {denied: true}, the note stays`);

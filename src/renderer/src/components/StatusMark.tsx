@@ -22,7 +22,7 @@ export function StatusMark({ kind, className = '' }: { kind: StatusKind; classNa
   const cls = `smark ${kind}${className ? ` ${className}` : ''}`;
   // A 12-unit SVG drawn at the size the CSS gives it; the cut-outs are masks, so the mark sits on any background.
   return (
-    <span className={cls} aria-hidden="true">
+    <span data-testid="state-mark" data-state={kind} className={cls} aria-hidden="true">
       <svg viewBox="0 0 12 12" width="100%" height="100%">
         {kind === 'working' && <>
           <circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" strokeWidth="1.6" opacity=".25" />

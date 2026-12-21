@@ -122,6 +122,8 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
       return (
         <div
           key={`${id}:${file.path}`}
+          data-testid={`git-change-${file.path}`}
+          data-group={id}
           className={`git-file git-row ${letter.letter === 'D' ? 'deleted' : ''}`}
           role="button"
           tabIndex={0}
@@ -155,7 +157,7 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
       const open = !closed.has(key);
       return (
         <div key={key}>
-          <div className="git-file git-row git-dir" role="button" tabIndex={0} style={{ paddingLeft: 12 + depth * 12 }} aria-expanded={open} onClick={() => toggleDir(key)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleDir(key); } }}>
+          <div data-testid="git-dir" className="git-file git-row git-dir" role="button" tabIndex={0} style={{ paddingLeft: 12 + depth * 12 }} aria-expanded={open} onClick={() => toggleDir(key)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleDir(key); } }}>
             <span className={`tree-chevron ${open ? 'open' : ''}`}><IChevron /></span>
             <span className="git-file-name">{node.name}</span>
           </div>
@@ -190,7 +192,7 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
   // The file rows are built again only when what they show changed: typing the commit message re-renders just the box.
   // No changes: nothing at all (no "no changes" line, no zero count), like Cursor.
   const list = useMemo(() => (
-    <div className="git-changes-body">
+    <div data-testid="git-changes-body" className="git-changes-body">
       {group('conflict', tr('Konflikty'), groups.conflict)}
       {group('staged', tr('Do zatwierdzenia'), groups.staged)}
       {group('unstaged', tr('Niedodane'), groups.unstaged)}
@@ -201,7 +203,7 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
 
   const commitButton = (
     <div className="git-split">
-      <button className="git-action-btn" disabled={busy || !committable} onClick={() => void commitNow()} title={titleWithShortcut(tr('Zatwierdź dodane pliki'), 'git.commit')}>
+      <button data-testid="git-submit" className="git-action-btn" disabled={busy || !committable} onClick={() => void commitNow()} title={titleWithShortcut(tr('Zatwierdź dodane pliki'), 'git.commit')}>
         <ICheck />{tr('Commit')}
       </button>
       {onPush && (
@@ -213,8 +215,8 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
   );
 
   return (
-    <section className={`git-changes ${open ? '' : 'collapsed'}`} aria-label={tr('Zmiany')}>
-      <div className="git-pane-head with-branch" onClick={onToggle}>
+    <section data-testid="git-changes" data-state={open ? 'open' : 'collapsed'} className={`git-changes ${open ? '' : 'collapsed'}`} aria-label={tr('Zmiany')}>
+      <div data-testid="git-changes-head" className="git-pane-head with-branch" onClick={onToggle}>
         <button className="git-pane-toggle" aria-expanded={open}>
           <span className={`tree-chevron ${open ? 'open' : ''}`}><IChevron /></span>
           <span className="git-pane-title">{tr('Zmiany')}</span>
@@ -228,9 +230,10 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
         </span>
       </div>
       {open && writable && (
-        <div className="git-commit-box">
+        <div data-testid="git-message-box" className="git-commit-box">
           <textarea
             ref={messageBox}
+            data-testid="git-message"
             className="git-message-input"
             rows={1}
             value={message}

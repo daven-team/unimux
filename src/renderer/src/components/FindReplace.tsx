@@ -113,29 +113,29 @@ export function FindReplaceModal({ projectId }: { projectId: string }) {
   const toggle = (path: string) => setClosed((previous) => { const next = new Set(previous); if (!next.delete(path)) next.add(path); return next; });
 
   return (
-    <div className="modal find-replace">
+    <div data-testid="dialog-find-replace" className="modal find-replace">
       <div className="modal-head">
-        <h3>{tr('Znajdź i zamień w projekcie')} <span className="fr-project">{project.name}</span></h3>
+        <h3 data-testid="dialog-find-replace-title">{tr('Znajdź i zamień w projekcie')} <span className="fr-project">{project.name}</span></h3>
         <button className="btn ghost icon" onClick={closeModal} aria-label={tr('Zamknij')}><IX /></button>
       </div>
-      <div className="fr-controls">
+      <div data-testid="find-replace" className="fr-controls">
         <div className="fr-row">
           <div className="fr-field">
-            <input className="input" autoFocus value={query} placeholder={tr('Znajdź')} aria-label={tr('Znajdź')}
+            <input data-testid="find-query" className="input" autoFocus value={query} placeholder={tr('Znajdź')} aria-label={tr('Znajdź')}
               onChange={(e) => setQuery(e.target.value)} onFocus={(e) => e.target.select()} />
             <div className="fr-toggles">
-              <button className={`fr-toggle ${caseSensitive ? 'on' : ''}`} aria-pressed={caseSensitive} title={tr('Uwzględnij wielkość liter')} onClick={() => setCaseSensitive(!caseSensitive)}>Aa</button>
-              <button className={`fr-toggle ${wholeWord ? 'on' : ''}`} aria-pressed={wholeWord} title={tr('Całe słowa')} onClick={() => setWholeWord(!wholeWord)}><u>ab</u></button>
-              <button className={`fr-toggle ${regex ? 'on' : ''}`} aria-pressed={regex} title={tr('Wyrażenie regularne')} onClick={() => setRegex(!regex)}>.*</button>
+              <button data-testid="find-toggle-case" className={`fr-toggle ${caseSensitive ? 'on' : ''}`} aria-pressed={caseSensitive} title={tr('Uwzględnij wielkość liter')} onClick={() => setCaseSensitive(!caseSensitive)}>Aa</button>
+              <button data-testid="find-toggle-word" className={`fr-toggle ${wholeWord ? 'on' : ''}`} aria-pressed={wholeWord} title={tr('Całe słowa')} onClick={() => setWholeWord(!wholeWord)}><u>ab</u></button>
+              <button data-testid="find-toggle-regex" className={`fr-toggle ${regex ? 'on' : ''}`} aria-pressed={regex} title={tr('Wyrażenie regularne')} onClick={() => setRegex(!regex)}>.*</button>
             </div>
           </div>
-          <button className="btn" onClick={() => setRerun((n) => n + 1)} disabled={!query || spinning} title={tr('Szukaj ponownie')}><RefreshIcon spinning={spinning} />{tr('Szukaj')}</button>
+          <button data-testid="find-rerun" className="btn" onClick={() => setRerun((n) => n + 1)} disabled={!query || spinning} title={tr('Szukaj ponownie')}><RefreshIcon spinning={spinning} />{tr('Szukaj')}</button>
         </div>
         <div className="fr-row">
           <div className="fr-field">
-            <input className="input" value={replacement} placeholder={tr('Zamień na')} aria-label={tr('Zamień na')} onChange={(e) => setReplacement(e.target.value)} />
+            <input data-testid="find-replacement" className="input" value={replacement} placeholder={tr('Zamień na')} aria-label={tr('Zamień na')} onChange={(e) => setReplacement(e.target.value)} />
           </div>
-          <button className="btn danger" onClick={() => void replaceAll()} disabled={!total || working}>{tr('Zamień wszystko')}{total ? ` (${total})` : ''}</button>
+          <button data-testid="find-replace-all" className="btn danger" onClick={() => void replaceAll()} disabled={!total || working}>{tr('Zamień wszystko')}{total ? ` (${total})` : ''}</button>
         </div>
         <button className="fr-filters-toggle" onClick={() => setFilters(!filters)} aria-expanded={filters}>{filters ? '▾' : '▸'} {tr('Filtry plików')}</button>
         {filters && (
@@ -146,23 +146,23 @@ export function FindReplaceModal({ projectId }: { projectId: string }) {
           </div>
         )}
       </div>
-      <div className="fr-status" role="status">
+      <div data-testid="find-status" className="fr-status" role="status">
         {searching && !result ? tr('Wyszukiwanie…')
           : result?.ok ? (total ? tr('Znaleziono {matches} w {files} plikach', { matches: total, files: files.length }) : tr('Brak wyników'))
-          : result && !result.ok ? <span className="fr-error">{result.error}</span>
+          : result && !result.ok ? <span data-testid="find-error" className="fr-error">{result.error}</span>
           : tr('Wpisz, czego szukać.')}
         {result?.ok && result.truncated && <span className="fr-note"> · {tr('Wyniki ograniczono, zawęź wyszukiwanie.')}</span>}
         {result?.ok && result.skipped > 0 && <span className="fr-note"> · {tr('Pominięto {count} plików (binarne lub duże).', { count: result.skipped })}</span>}
       </div>
       {problems.length > 0 && <ul className="fr-problems" role="alert">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
-      <div className="fr-results">
+      <div data-testid="find-results" className="fr-results">
         {files.map((file) => {
           if (budget <= 0) return null;
           const open = !closed.has(file.path);
           const shown = open ? file.matches.slice(0, budget) : [];
           budget -= open ? shown.length : 1;
           return (
-            <section key={file.path} className="fr-file">
+            <section key={file.path} data-testid="find-file" data-path={file.path} className="fr-file">
               <header>
                 <button className="fr-file-name" onClick={() => toggle(file.path)} aria-expanded={open}>
                   <span className="fr-caret">{open ? '▾' : '▸'}</span>{file.path}<span className="fr-count">{file.matches.length}</span>
@@ -171,10 +171,10 @@ export function FindReplaceModal({ projectId }: { projectId: string }) {
                 <button className="btn small" disabled={working} onClick={() => void apply({ kind: 'file', path: file.path }, [file.path])}>{tr('Zamień w pliku')}</button>
               </header>
               {shown.map((match) => (
-                <div key={`${match.line}:${match.column}`} className="fr-match">
+                <div key={`${match.line}:${match.column}`} data-testid="find-match" className="fr-match">
                   <span className="fr-lineno">{match.line}</span>
                   <MatchLine match={match} options={options} replacement={replacement} />
-                  <button className="btn small" disabled={working} onClick={() => void apply({ kind: 'match', path: file.path, line: match.line, column: match.column, text: match.text }, [file.path])}>{tr('Zamień')}</button>
+                  <button data-testid="find-match-replace" className="btn small" disabled={working} onClick={() => void apply({ kind: 'match', path: file.path, line: match.line, column: match.column, text: match.text }, [file.path])}>{tr('Zamień')}</button>
                 </div>
               ))}
             </section>

@@ -109,9 +109,9 @@ export function GitHistory({ projectId, historyKey, initial, opts, nonce, collap
   if (selected) return <GitCommitView projectId={projectId} commit={selected} opts={opts} actions={actions} sized={sized} style={sizeStyle} onBack={() => setSelected(null)} />;
 
   return (
-    <section className={`git-history ${collapsed ? 'collapsed' : sized ? 'sized' : ''}`} aria-label={tr('Historia')} style={sizeStyle}>
+    <section data-testid="git-history" data-state={collapsed ? 'collapsed' : 'open'} className={`git-history ${collapsed ? 'collapsed' : sized ? 'sized' : ''}`} aria-label={tr('Historia')} style={sizeStyle}>
       {/* The whole header toggles the section (the button is its keyboard handle); the buttons on the right stop the click. */}
-      <div className={onToggle ? 'git-pane-head' : 'git-pane-head static'} onClick={onToggle}>
+      <div data-testid="git-history-head" className={onToggle ? 'git-pane-head' : 'git-pane-head static'} onClick={onToggle}>
         {onToggle
           ? <button className="git-pane-toggle" aria-expanded={!collapsed} title={collapsed ? tr('Rozwiń historię') : tr('Zwiń historię')}><span className={`tree-chevron ${collapsed ? '' : 'open'}`}><IChevron /></span><span className="git-pane-title">{tr('Historia')}</span></button>
           : <span className="git-pane-toggle"><span className="git-pane-title">{tr('Historia')}</span></span>}
@@ -126,6 +126,7 @@ export function GitHistory({ projectId, historyKey, initial, opts, nonce, collap
       <HistorySearch initial={searchText.current} onText={(text) => { searchText.current = text; }} onQuery={setQuery} />
       <div
         ref={logRef}
+        data-testid="git-log"
         className="git-log"
         onScroll={(e) => { const el = e.currentTarget; measure(); if (el.scrollHeight - el.scrollTop - el.clientHeight < 240) loadMore(); }}
       >
@@ -156,7 +157,7 @@ function HistorySearch({ initial, onText, onQuery }: { initial: string; onText(t
   }, [search]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="git-search">
-      <input className="input" value={search} placeholder={tr('Szukaj w opisach commitów…')} aria-label={tr('Szukaj w opisach commitów…')} onChange={(e) => setSearch(e.target.value)} />
+      <input data-testid="git-search" className="input" value={search} placeholder={tr('Szukaj w opisach commitów…')} aria-label={tr('Szukaj w opisach commitów…')} onChange={(e) => setSearch(e.target.value)} />
       {search && <button className="btn ghost icon small" aria-label={tr('Wyczyść')} title={tr('Wyczyść')} onClick={() => setSearch('')}><IX /></button>}
     </div>
   );
@@ -171,6 +172,7 @@ const CommitRow = memo(function CommitRow({ commit, row, lanes, language, onSele
   const { shown, more } = chipRefs(commit.refs);
   return (
     <div
+      data-testid={`git-commit-${commit.hash}`}
       className="git-commit"
       role="button"
       tabIndex={0}
@@ -190,7 +192,7 @@ const CommitRow = memo(function CommitRow({ commit, row, lanes, language, onSele
     >
       {row && <GitGraph row={row} lanes={lanes} />}
       <div className="git-commit-text">
-        <div className="git-commit-subject">
+        <div data-testid="git-subject" className="git-commit-subject">
           <span className="git-subject-text">{commit.subject}</span>
           <span className="git-chips">
             {shown.map((ref) => <RefChip key={`${ref.kind}:${ref.name}`} gitRef={ref} />)}
@@ -232,7 +234,7 @@ function GitCommitView({ projectId, commit, opts, actions, sized, style, onBack 
 
   const { shown } = chipRefs(commit.refs, 8);
   return (
-    <section className={`git-history git-details${sized ? ' sized' : ''}`} aria-label={tr('Szczegóły commita')} style={style}>
+    <section data-testid="git-details" className={`git-history git-details${sized ? ' sized' : ''}`} aria-label={tr('Szczegóły commita')} style={style}>
       <div className="git-pane-head" onClick={onBack}>
         <button className="git-pane-toggle"><span className="tree-chevron git-back-chevron"><IChevron /></span><span className="git-pane-title">{tr('Historia')}</span></button>
         {actions && <span className="git-pane-actions" onClick={(e) => e.stopPropagation()}>{actions}</span>}

@@ -12,6 +12,12 @@ import { delimiter, join, resolve } from 'node:path';
 import { removeScratch, scrubAppEnv } from './app-env.mjs';
 import { killTree, sleep } from './ssh-ui-lib.mjs';
 import { isMainPage, requireBuild, spawnApp } from './real-app.mjs';
+import { tid, tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
+const ROW = tidStart('waiting-item-');
+const CELL = `${tidStart('cell-')}[data-cell-id]`;
+const rowOf = (cellId) => tid(`waiting-item-${cellId}`);
 
 const checkout = process.cwd();
 requireBuild(checkout);
@@ -125,7 +131,7 @@ async function connect(match) {
 }
 
 const store = 'window.__mc.useStore.getState()';
-const rows = `[...document.querySelectorAll('.waiting-row')].map((r) => ({ cell: r.dataset.cell, name: r.querySelector('.waiting-name')?.textContent, what: r.querySelector('.waiting-what')?.textContent, place: r.querySelector('.waiting-place')?.textContent, age: r.querySelector('.waiting-age')?.textContent, muted: r.classList.contains('muted') }))`;
+const rows = `[...document.querySelectorAll(${js(ROW)})].map((r) => ({ cell: r.dataset.cell, name: r.querySelector(${js(tid('waiting-name'))})?.textContent, what: r.querySelector(${js(tid('waiting-what'))})?.textContent, place: r.querySelector(${js(tid('waiting-place'))})?.textContent, age: r.querySelector(${js(tid('waiting-age'))})?.textContent, muted: r.dataset.state === 'muted' }))`;
 const pressStep = (app, dir) => (async () => {
   const k = dir > 0 ? { key: 'PageDown', code: 'PageDown', windowsVirtualKeyCode: 34 } : { key: 'PageUp', code: 'PageUp', windowsVirtualKeyCode: 33 };
   const modifiers = process.platform === 'darwin' ? 1 | 4 : 1 | 2; // Alt + Ctrl (Cmd on macOS)
@@ -136,16 +142,16 @@ let main, side;
 try {
   main = await connect((url) => isMainPage({ type: 'page', url }));
   await main.cdp('Emulation.setDeviceMetricsOverride', { width: 1400, height: 860, deviceScaleFactor: 1, mobile: false });
-  await main.until(`!!window.__mc && document.querySelectorAll('.cell').length === 4`, 'the Agenci grid');
+  await main.until(`!!window.__mc && document.querySelectorAll(${js(CELL)}).length === 4`, 'the Agenci grid');
   await main.until(`(() => { const w = ${store}.ui.waits; return ['${ids.perm}', '${ids.ask}', '${ids.done}', '${ids.fail}', '${ids.quiet}'].every((id) => w[id]); })()`, 'all five cells wait', 40000);
 
   // The panel from the rail; the badge counts four (the muted cell is not counted).
   await main.evaluate(`document.querySelector('#waiting-view').click()`);
-  await main.until(`document.querySelectorAll('.waiting-row').length === 5`, 'five rows');
+  await main.until(`document.querySelectorAll(${js(ROW)}).length === 5`, 'five rows');
   const list = await main.evaluate(rows);
   console.log(list);
   const byCell = Object.fromEntries(list.map((r) => [r.cell, r]));
-  check(await main.evaluate(`document.querySelector('#waiting-view .rail-badge')?.textContent`) === '4', 'the rail badge counts 4 (muted cell left out)');
+  check(await main.evaluate(`document.querySelector(${js(`${tid('rail-tile-waiting')} ${tid('rail-badge')}`)})?.textContent`) === '4', 'the rail badge counts 4 (muted cell left out)');
   check(byCell[ids.perm]?.what === 'czeka na zgodę: Bash', 'permission with its tool', byCell[ids.perm]?.what);
   check(byCell[ids.ask]?.what === 'pyta Cię o coś', 'AskUserQuestion is a question', byCell[ids.ask]?.what);
   check(byCell[ids.done]?.what === 'skończył, nieprzeczytane', 'a finished turn not seen yet', byCell[ids.done]?.what);
@@ -153,7 +159,7 @@ try {
   check(byCell[ids.quiet]?.muted === true, 'the muted cell is listed and marked');
   check(byCell[ids.fail]?.place === 'Recenzja · Atlas' && byCell[ids.perm]?.place === 'Agenci · Atlas', 'grid and project of each row', `${byCell[ids.fail]?.place} / ${byCell[ids.perm]?.place}`);
   check(list.every((r) => r.age === 'teraz'), 'fresh waits say "teraz"');
-  const sinces = await main.evaluate(`[...document.querySelectorAll('.waiting-row')].map((r) => ${store}.ui.waits[r.dataset.cell].since)`);
+  const sinces = await main.evaluate(`[...document.querySelectorAll(${js(ROW)})].map((r) => ${store}.ui.waits[r.dataset.cell].since)`);
   check(sinces.every((t, i) => i === 0 || sinces[i - 1] <= t), 'longest waiting first', JSON.stringify(sinces));
   await main.shot('01-waiting-panel');
 
@@ -166,9 +172,9 @@ try {
     return dir > 0 ? now[0] : now[now.length - 1];
   };
   const beforeClick = await cells();
-  await main.evaluate(`document.querySelector('.waiting-row[data-cell="${ids.done}"]').click()`);
-  await main.until(`${store}.ui.focusedCellId === '${ids.done}' && !document.querySelector('.waiting-row[data-cell="${ids.done}"]')`, 'the read turn leaves the list');
-  check(await main.evaluate(`!!document.querySelector('.cell[data-cell-id="${ids.done}"].wait-flash')`), 'the card flashes');
+  await main.evaluate(`document.querySelector(${js(rowOf(ids.done))}).click()`);
+  await main.until(`${store}.ui.focusedCellId === '${ids.done}' && !document.querySelector(${js(rowOf(ids.done))})`, 'the read turn leaves the list');
+  check(await main.evaluate(`!!document.querySelector(${js(`${tid(`cell-${ids.done}`)}[data-flash="wait"]`)})`), 'the card flashes');
   await main.shot('02-after-click');
 
   // Next / previous from the keyboard: the read cell left the list but keeps its place, so "next" goes on from there.
@@ -190,7 +196,7 @@ try {
   await main.evaluate(`window.__mc.detach.detachKey('grid:${tabB}', 'menu')`);
   side = await connect((url) => url.includes('detached='));
   await side.cdp('Emulation.setDeviceMetricsOverride', { width: 1000, height: 600, deviceScaleFactor: 1, mobile: false });
-  await side.until(`document.querySelectorAll('.cell').length === 2`, 'the detached grid');
+  await side.until(`document.querySelectorAll(${js(CELL)}).length === 2`, 'the detached grid');
   // A new permission in the detached window reaches the main window's list.
   await side.until(`!!window.__mc.terminals.has('${ids.quiet}')`, 'detached terminal');
   await side.evaluate(`window.__mc.terminals.paste('${ids.quiet}', 'again', true)`);
@@ -222,15 +228,15 @@ try {
 
   // The palette lists the waiting cells first.
   await main.evaluate(`${store}.setUi({ palette: true })`);
-  await main.until(`!!document.querySelector('.palette-item')`, 'palette');
-  const palette = await main.evaluate(`[...document.querySelectorAll('.palette-item')].slice(0, 6).map((i) => i.querySelector('.kind').textContent + '|' + i.querySelector('.ptitle').textContent)`);
+  await main.until(`!!document.querySelector(${js(tid('palette-item'))})`, 'palette');
+  const palette = await main.evaluate(`[...document.querySelectorAll(${js(tid('palette-item'))})].slice(0, 6).map((i) => i.querySelector(${js(tid('palette-item-kind'))}).textContent + '|' + i.querySelector(${js(tid('palette-item-title'))}).textContent)`);
   check(palette[0]?.startsWith('Czeka na Ciebie|'), 'the palette starts with the waiting cells', JSON.stringify(palette));
   await main.shot('05-palette');
   await main.evaluate(`${store}.setUi({ palette: false })`);
 
   // "Ukryj wyciszone": the muted cell goes from the list.
-  await main.evaluate(`document.querySelector('.waiting-filter input').click()`);
-  await main.until(`!document.querySelector('.waiting-row[data-cell="${ids.quiet}"]')`, 'muted row hidden') && check(true, '"Ukryj wyciszone" hides the muted cell');
+  await main.evaluate(`document.querySelector(${js(`${tid('waiting-filter')} input`)}).click()`);
+  await main.until(`!document.querySelector(${js(rowOf(ids.quiet))})`, 'muted row hidden') && check(true, '"Ukryj wyciszone" hides the muted cell');
   await main.shot('06-hide-muted');
 } catch (error) {
   check(false, String(error?.stack ?? error));

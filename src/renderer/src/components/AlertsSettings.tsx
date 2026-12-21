@@ -91,7 +91,7 @@ export function AlertsSettings() {
         {ALERT_EVENTS.map((event) => {
           const config = alerts.events[event];
           const label = tr(EVENT_LABELS[event]);
-          return <div key={event} className="alert-event-row alert-event-settings" role="group" aria-label={label} data-event={event}>
+          return <div key={event} data-testid={`alert-event-row-${event}`} className="alert-event-row alert-event-settings" role="group" aria-label={label} data-event={event}>
             <label className="alert-event-name" htmlFor={`settings-alert-notify-${event}`}><span className={`alert-dot ${event}`} />{label}</label>
             <input id={`settings-alert-notify-${event}`} className="setting-switch" type="checkbox" role="switch" checked={config.notify} aria-label={tr('Powiadomienie systemowe: {event}', { event: label })}
               onChange={(e) => setEvent(event, { notify: e.target.checked })} />
@@ -103,7 +103,7 @@ export function AlertsSettings() {
                 <option value="system">{tr('Sygnał systemu (bez regulacji głośności)')}</option>
                 <option value="file">{tr('Własny plik...')}</option>
               </Select>
-              <button type="button" className="btn alert-test" disabled={testing === event} aria-label={tr('Test: {event}', { event: label })}
+              <button type="button" data-testid="alert-test" className="btn alert-test" disabled={testing === event} aria-label={tr('Test: {event}', { event: label })}
                 onClick={() => void test(event)}>{tr('Test')}</button>
             </div>
             {config.sound.kind === 'file' && <div className="alert-file">

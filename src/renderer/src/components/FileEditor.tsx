@@ -114,8 +114,8 @@ export function FileEditor() {
   </>;
   if (doc.diff) {
     return (
-      <section ref={section} className="file-editor file-workspace-editor" aria-label={doc.relativePath} style={{ ['--file-zoom' as string]: zoom }} onKeyDownCapture={(e) => { handleZoomKey(e); }}>
-        <div className="file-editor-toolbar">
+      <section ref={section} data-testid="file-editor" className="file-editor file-workspace-editor" aria-label={doc.relativePath} style={{ ['--file-zoom' as string]: zoom }} onKeyDownCapture={(e) => { handleZoomKey(e); }}>
+        <div data-testid="file-editor-toolbar" className="file-editor-toolbar">
           <FileBreadcrumb projectName={project?.name} relativePath={doc.relativePath} fullPath={path} />
           <div className="file-editor-actions">
             {splitButton}
@@ -139,47 +139,47 @@ export function FileEditor() {
     ? { save: tr('Nie zapisano: plik zmienił się na serwerze w trakcie edycji.'), changed: tr('Plik zmienił się na serwerze. Masz tu niezapisane zmiany.'), reload: tr('Wczytaj z serwera (odrzuć moje zmiany)') }
     : { save: tr('Nie zapisano: plik zmienił się na dysku w trakcie edycji.'), changed: tr('Plik zmienił się na dysku. Masz tu niezapisane zmiany.'), reload: tr('Wczytaj z dysku (odrzuć moje zmiany)') };
   return (
-    <section ref={section} className="file-editor file-workspace-editor" aria-label={doc.relativePath} style={{ ['--file-zoom' as string]: zoom }} onKeyDownCapture={(e) => { handleZoomKey(e); }}>
-      <div className="file-editor-toolbar">
+    <section ref={section} data-testid="file-editor" className="file-editor file-workspace-editor" aria-label={doc.relativePath} style={{ ['--file-zoom' as string]: zoom }} onKeyDownCapture={(e) => { handleZoomKey(e); }}>
+      <div data-testid="file-editor-toolbar" className="file-editor-toolbar">
         <FileBreadcrumb projectName={remote ? hostLabel : project?.name} relativePath={doc.relativePath} fullPath={crumbTitle} />
-        <span role="status" className={`editor-save-status ${dirty ? 'dirty' : ''}`}>{doc.saving ? fileLabel('saving', language) : dirty ? `● ${fileLabel('dirty', language)}` : doc.status === 'ready' ? fileLabel('saved', language) : ''}</span>
+        <span role="status" data-testid="editor-save-status" data-state={dirty ? 'dirty' : undefined} className={`editor-save-status ${dirty ? 'dirty' : ''}`}>{doc.saving ? fileLabel('saving', language) : dirty ? `● ${fileLabel('dirty', language)}` : doc.status === 'ready' ? fileLabel('saved', language) : ''}</span>
         <div className="file-editor-actions">
-          {markdown && <div className="markdown-view-toggle" role="group" aria-label="Markdown">
+          {markdown && <div data-testid="markdown-view-toggle" className="markdown-view-toggle" role="group" aria-label="Markdown">
             <button className={`btn ghost small ${preview ? 'active' : ''}`} aria-pressed={preview} onClick={() => setFileMarkdownView(doc.id, 'preview')}>{viewLabels[0]}</button>
             <button className={`btn ghost small ${!preview ? 'active' : ''}`} aria-pressed={!preview} onClick={() => setFileMarkdownView(doc.id, 'source')}>{viewLabels[1]}</button>
           </div>}
           {zoom !== 1 && <button className="btn ghost small" title={tr('Przywróć rozmiar 100%')} aria-label={tr('Przywróć rozmiar 100%')} onClick={() => setFileZoom(1)}>{Math.round(zoom * 100)}%</button>}
-          {delimited && <div className="markdown-view-toggle" role="group" aria-label={tableLabels[0]}>
+          {delimited && <div data-testid="markdown-view-toggle" className="markdown-view-toggle" role="group" aria-label={tableLabels[0]}>
             <button className={`btn ghost small ${tableView ? 'active' : ''}`} aria-pressed={tableView} onClick={() => setFileDataView(doc.id, 'table')}>{tableLabels[0]}</button>
             <button className={`btn ghost small ${!tableView ? 'active' : ''}`} aria-pressed={!tableView} onClick={() => setFileDataView(doc.id, 'source')}>{tableLabels[1]}</button>
           </div>}
           {!preview && !tableView && doc.status === 'ready' && <button className={`btn ghost icon ${doc.wrap ? 'active' : ''}`} title={tr('Zawijaj wiersze')} aria-label={tr('Zawijaj wiersze')} aria-pressed={doc.wrap} onClick={() => toggleFileWrap(doc.id)}><FileActionIcon kind="wrap" /></button>}
-          <button className={`btn ghost icon ${dirty ? 'save-dirty' : ''}`} title={tr('Zapisz')} aria-label={tr('Zapisz')} disabled={!dirty || doc.saving || doc.status !== 'ready'} onClick={() => void saveFile(doc.id)}><FileActionIcon kind="save" /></button>
+          <button data-testid="file-save" data-state={dirty ? 'dirty' : undefined} className={`btn ghost icon ${dirty ? 'save-dirty' : ''}`} title={tr('Zapisz')} aria-label={tr('Zapisz')} disabled={!dirty || doc.saving || doc.status !== 'ready'} onClick={() => void saveFile(doc.id)}><FileActionIcon kind="save" /></button>
           {splitButton}
           <button className="btn ghost icon" title={tr('Zamknij podgląd pliku')} aria-label={tr('Zamknij podgląd pliku')} onClick={() => void closeFile(doc.id)}><IX /></button>
         </div>
       </div>
       {remote && <RemoteLogin hostId={remote.hostId} hostLabel={hostLabel} />}
-      {sudoHost && <div className="preview-notice remote-notice muted" data-field="sudo-rights" role="note">{tr('Karty edytora otwierają pliki z uprawnieniami użytkownika SSH (bez sudo).')}</div>}
-      {doc.error && <div className="preview-notice error remote-notice" role="alert" style={{ whiteSpace: 'pre-wrap' }}>
+      {sudoHost && <div data-testid="remote-notice" className="preview-notice remote-notice muted" data-field="sudo-rights" role="note">{tr('Karty edytora otwierają pliki z uprawnieniami użytkownika SSH (bez sudo).')}</div>}
+      {doc.error && <div data-testid="remote-notice" className="preview-notice error remote-notice" role="alert" style={{ whiteSpace: 'pre-wrap' }}>
         <span>{errorText(fileErrorLabel(doc.error, language))}</span>
         {remote && !hasSession && !connecting && <span className="remote-notice-actions">
           <button className="btn small" onClick={() => void ensureSession(remote.hostId)}>{tr('Połącz ponownie')}</button>
         </span>}
       </div>}
-      {remote && !hasSession && !connecting && !doc.error && dirty && <div className="preview-notice remote-notice" role="status">
+      {remote && !hasSession && !connecting && !doc.error && dirty && <div data-testid="remote-notice" className="preview-notice remote-notice" role="status">
         <span>{tr('Brak połączenia z {host}. Połącz ponownie, aby wczytać lub zapisać plik.', { host: hostLabel })}</span>
         <span className="remote-notice-actions"><button className="btn small" onClick={() => void ensureSession(remote.hostId)}>{tr('Połącz ponownie')}</button></span>
       </div>}
       {/* A clean tab without a connection is not checked any more: it may show an old version of the server file. */}
-      {remote && !hasSession && !connecting && !doc.error && !dirty && doc.status === 'ready' && <div className="preview-notice remote-notice muted remote-stale" role="status">
+      {remote && !hasSession && !connecting && !doc.error && !dirty && doc.status === 'ready' && <div data-testid="remote-stale" className="preview-notice remote-notice muted remote-stale" role="status">
         <span>{tr('Brak połączenia z {host} - zawartość może być nieaktualna.', { host: hostLabel })}</span>
         <span className="remote-notice-actions"><button className="btn small" onClick={() => void ensureSession(remote.hostId).then((r) => { if (r.ok) void checkFileOnDisk(doc.id, true); })}>{tr('Połącz ponownie')}</button></span>
       </div>}
-      {doc.notice && <div className="preview-notice remote-notice" role="status" style={{ whiteSpace: 'pre-wrap' }}>{doc.notice}</div>}
-      {doc.diskConflict && <div className={`preview-notice file-disk-conflict ${doc.diskConflict === 'save' ? 'error' : ''}`} role="alert">
-        <span>{doc.diskConflict === 'save' ? conflictText.save : conflictText.changed}</span>
-        <span className="file-disk-conflict-actions">
+      {doc.notice && <div data-testid="remote-notice" className="preview-notice remote-notice" role="status" style={{ whiteSpace: 'pre-wrap' }}>{doc.notice}</div>}
+      {doc.diskConflict && <div data-testid="file-disk-conflict" data-state={doc.diskConflict} className={`preview-notice file-disk-conflict ${doc.diskConflict === 'save' ? 'error' : ''}`} role="alert">
+        <span data-testid="file-disk-conflict-text">{doc.diskConflict === 'save' ? conflictText.save : conflictText.changed}</span>
+        <span data-testid="file-disk-conflict-actions" className="file-disk-conflict-actions">
           <button className="btn small" disabled={doc.saving} onClick={() => { setDiffFor(null); void reloadFileFromDisk(doc.id); }}>{conflictText.reload}</button>
           <button className={`btn small ${showDiff ? 'active' : ''}`} aria-pressed={showDiff} onClick={() => { if (showDiff) setDiffFor(null); else void loadDiskText(doc.id).then(() => setDiffFor(doc.id)); }}>{showDiff ? tr('Ukryj różnice') : tr('Pokaż różnice')}</button>
           <button className="btn small danger" disabled={doc.saving} onClick={() => { setDiffFor(null); void overwriteFileOnDisk(doc.id); }}>{tr('Nadpisz (zachowaj moje)')}</button>

@@ -198,9 +198,11 @@ function flashCard(cellId: string): void {
   const card = document.querySelector<HTMLElement>(`.cell[data-cell-id="${CSS.escape(cellId)}"]`);
   if (!card) return;
   card.classList.remove('wait-flash');
+  card.removeAttribute('data-flash');
   void card.offsetWidth; // restart the animation
   card.classList.add('wait-flash');
-  window.setTimeout(() => card.classList.remove('wait-flash'), 1300);
+  card.setAttribute('data-flash', 'wait'); // read by the real-app scripts
+  window.setTimeout(() => { card.classList.remove('wait-flash'); card.removeAttribute('data-flash'); }, 1300);
 }
 
 /** "Next / previous waiting cell": in a detached window the main window (which has every window's list) decides. */

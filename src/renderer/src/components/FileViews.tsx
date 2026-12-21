@@ -107,7 +107,7 @@ export function ImageView({ src, name, size }: { src: string; name: string; size
   const kb = size === undefined ? '' : `${new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(size / 1024)} KB`;
   return (
     <div className="image-view">
-      <div className="image-stage"><img src={src} alt={name} draggable={false} style={zoom === 1 ? undefined : { maxWidth: 'none', maxHeight: 'none', width: `${zoom * 100}%`, objectFit: 'contain' }} onLoad={(e) => setDimensions(`${e.currentTarget.naturalWidth} × ${e.currentTarget.naturalHeight}`)} /></div>
+      <div data-testid="image-stage" className="image-stage"><img src={src} alt={name} draggable={false} style={zoom === 1 ? undefined : { maxWidth: 'none', maxHeight: 'none', width: `${zoom * 100}%`, objectFit: 'contain' }} onLoad={(e) => setDimensions(`${e.currentTarget.naturalWidth} × ${e.currentTarget.naturalHeight}`)} /></div>
       <div className="image-meta muted">{[dimensions, kb].filter(Boolean).join(' · ')}</div>
     </div>
   );

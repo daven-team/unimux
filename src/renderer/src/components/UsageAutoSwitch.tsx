@@ -98,6 +98,7 @@ export function UsageResizeHandle({ panel, onChange }: { panel: RefObject<HTMLEl
     setTimeout(d.release, 0);
   };
   return <div
+    data-testid="usage-resize" data-state={dragging ? 'dragging' : undefined}
     className={`usage-resize ${dragging ? 'dragging' : ''}`}
     role="separator"
     aria-orientation="horizontal"

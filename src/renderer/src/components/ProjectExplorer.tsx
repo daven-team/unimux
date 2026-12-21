@@ -89,12 +89,12 @@ function RenameRow({ entry, depth, pos, size, top, projectId, actions }: { entry
     else { finished.current = false; input.current?.focus(); }
   };
   return (
-    <div className="file-entry editing" style={{ top, height: TREE_ROW_HEIGHT, paddingLeft: indentFor(depth) }} role="treeitem" aria-selected aria-level={depth + 1} aria-posinset={pos} aria-setsize={size}>
+    <div data-testid="explorer-rename-row" className="file-entry editing" style={{ top, height: TREE_ROW_HEIGHT, paddingLeft: indentFor(depth) }} role="treeitem" aria-selected aria-level={depth + 1} aria-posinset={pos} aria-setsize={size}>
       <Guides depth={depth} />
       {folder ? <span className="tree-chevron"><TreeChevron /></span> : <span className="tree-twistie" />}
       {folder ? <FolderIcon /> : <FileIcon name={entry.name} />}
       <input
-        ref={input} className="file-rename" defaultValue={entry.name} aria-label={tr('Nowa nazwa')} aria-invalid={error ? true : undefined} title={error ?? undefined} spellCheck={false}
+        ref={input} data-testid="explorer-rename" className="file-rename" defaultValue={entry.name} aria-label={tr('Nowa nazwa')} aria-invalid={error ? true : undefined} title={error ?? undefined} spellCheck={false}
         onChange={() => setError(null)}
         onBlur={() => void commit(true)}
         onClick={(e) => e.stopPropagation()}
@@ -139,6 +139,7 @@ const TreeEntryRow = memo(function TreeEntryRow({ entry, depth, open, pos, size,
   // Pinned copies are mouse shortcuts only: hidden from assistive technology (the real row is in the tree).
   return (
     <button
+      data-testid={pinned ? `explorer-pinned-${entry.path}` : `explorer-row-${entry.path}`}
       className={`file-entry ${folder ? 'folder' : ''} ${selected ? 'selected' : ''} ${cut ? 'cut' : ''} ${dropTarget ? 'drop-target' : ''} ${ignored ? 'ignored' : ''}`}
       role={pinned ? undefined : 'treeitem'}
       aria-expanded={folder && !pinned ? open : undefined}
@@ -174,11 +175,11 @@ const TreeEntryRow = memo(function TreeEntryRow({ entry, depth, open, pos, size,
       }}
     >
       {!pinned && <Guides depth={depth} />}
-      {folder ? <span className={`tree-chevron ${open ? 'open' : ''}`}><TreeChevron /></span> : <span className="tree-twistie" />}
+      {folder ? <span data-testid="tree-chevron" className={`tree-chevron ${open ? 'open' : ''}`}><TreeChevron /></span> : <span className="tree-twistie" />}
       {folder ? <FolderIcon open={open} dot={dot} /> : <FileIcon name={entry.name} />}
-      <span className="file-name">{entry.name}</span>
+      <span data-testid="explorer-name" className="file-name">{entry.name}</span>
       {entry.kind === 'symlink' && <span className="muted">↗</span>}
-      {letter && <span className={`file-git git-letter ${letterClass ?? ''}`} title={letterTitle}>{letter}</span>}
+      {letter && <span data-testid="explorer-git-letter" className={`file-git git-letter ${letterClass ?? ''}`} title={letterTitle}>{letter}</span>}
     </button>
   );
 });
@@ -190,7 +191,7 @@ function TreeMessageRow({ row, top, actions }: { row: Extract<TreeRow, { type: '
       : row.message === 'truncated' ? tr('Wyświetlono pierwsze 2000 elementów. Pełna lista jest w menedżerze plików.')
         : errorText(row.error ?? '');
   return (
-    <div className={`tree-message tree-row-message ${row.message === 'error' ? 'error' : ''}`} style={{ top, height: TREE_ROW_HEIGHT, paddingLeft: indentFor(row.depth) + TWISTIE + 4 }} role="none" title={text}>
+    <div data-testid="explorer-message" className={`tree-message tree-row-message ${row.message === 'error' ? 'error' : ''}`} style={{ top, height: TREE_ROW_HEIGHT, paddingLeft: indentFor(row.depth) + TWISTIE + 4 }} role="none" title={text}>
       <Guides depth={row.depth} />
       <span className="tree-message-text">{text}</span>
       {row.message === 'error' && <button className="btn small" onClick={() => actions.current.retry(row.dir)}>{tr('Spróbuj ponownie')}</button>}
@@ -579,19 +580,20 @@ export function ProjectExplorer({ project }: { project: Project }) {
   };
   const entryCount = entryPaths.length;
   return (
-    <div className="project-explorer file-workspace-explorer" onContextMenu={menu} onKeyDown={onTreeKey}>
+    <div data-testid="project-explorer" className="project-explorer file-workspace-explorer" onContextMenu={menu} onKeyDown={onTreeKey}>
       <div className="explorer-heading">
         <ProjectIconView project={project} />
         <span className="explorer-project" title={project.path}>{project.name}</span>
-        <div className="explorer-heading-actions">
-          <button className="btn ghost icon" title={tr('Nowy plik')} aria-label={tr('Nowy plik')} onClick={() => void createEntry(project.id, targetDirectory(project.id), 'file')}><NewEntryIcon /></button>
-          <button className="btn ghost icon" title={tr('Nowy folder')} aria-label={tr('Nowy folder')} onClick={() => void createEntry(project.id, targetDirectory(project.id), 'directory')}><NewEntryIcon folder /></button>
-          <button className="btn ghost icon" title={tr('Odśwież pliki')} aria-label={tr('Odśwież pliki')} onClick={reload}><RefreshIcon spinning={spinning} /></button>
-          <button className="btn ghost icon" title={actionsLabel} aria-label={actionsLabel} aria-haspopup="menu" onClick={moreActions}><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="8" r="1" /><circle cx="8" cy="8" r="1" /><circle cx="13" cy="8" r="1" /></svg></button>
+        <div data-testid="explorer-actions" className="explorer-heading-actions">
+          <button data-testid="explorer-new-file" className="btn ghost icon" title={tr('Nowy plik')} aria-label={tr('Nowy plik')} onClick={() => void createEntry(project.id, targetDirectory(project.id), 'file')}><NewEntryIcon /></button>
+          <button data-testid="explorer-new-folder" className="btn ghost icon" title={tr('Nowy folder')} aria-label={tr('Nowy folder')} onClick={() => void createEntry(project.id, targetDirectory(project.id), 'directory')}><NewEntryIcon folder /></button>
+          <button data-testid="explorer-refresh" className="btn ghost icon" title={tr('Odśwież pliki')} aria-label={tr('Odśwież pliki')} onClick={reload}><RefreshIcon spinning={spinning} /></button>
+          <button data-testid="explorer-more" className="btn ghost icon" title={actionsLabel} aria-label={actionsLabel} aria-haspopup="menu" onClick={moreActions}><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="8" r="1" /><circle cx="8" cy="8" r="1" /><circle cx="13" cy="8" r="1" /></svg></button>
         </div>
       </div>
       <div
         ref={treeRef}
+        data-testid="explorer-tree"
         className={`explorer-tree ${dropTarget === '' ? 'drop-root' : ''}`}
         data-rows={entryCount}
         data-loading={listings.pending}
@@ -609,13 +611,14 @@ export function ProjectExplorer({ project }: { project: Project }) {
         onDrop={(e) => actions.drop(e, '')}
       >
         {sticky.rows.length > 0 && (
-          <div className="tree-sticky" aria-hidden>
-            <div className="tree-sticky-rows" style={{ height: sticky.rows.length * TREE_ROW_HEIGHT + sticky.offset }}>
+          <div data-testid="explorer-sticky" className="tree-sticky" aria-hidden>
+            <div data-testid="explorer-sticky-rows" className="tree-sticky-rows" style={{ height: sticky.rows.length * TREE_ROW_HEIGHT + sticky.offset }}>
               {sticky.rows.map((i, position) => entryRow(i, position * TREE_ROW_HEIGHT + (position === sticky.rows.length - 1 ? sticky.offset : 0), position))}
             </div>
           </div>
         )}
         <div
+          data-testid="explorer-rows"
           className="tree-rows" role="tree" aria-multiselectable aria-label={tr('Pliki projektu {name}', { name: project.name })}
           style={{ height: rows.length * TREE_ROW_HEIGHT }}
         >
@@ -623,7 +626,7 @@ export function ProjectExplorer({ project }: { project: Project }) {
         </div>
       </div>
       {busy && (
-        <div className="explorer-busy" role="status">
+        <div data-testid="explorer-busy" className="explorer-busy" role="status">
           <span>{tr('Kopiowanie… ({count})', { count: busy.entries })}</span>
           <button className="btn small" onClick={cancelBusy}>{tr('Anuluj')}</button>
         </div>

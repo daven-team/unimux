@@ -98,19 +98,19 @@ export function DbConnectionEditor({ connectionId, kind: initialKind }: { connec
   };
 
   return (
-    <div className="modal db-editor" role="dialog" aria-label={connection ? connection.name : tr('Nowe połączenie')}
+    <div data-testid="dialog-db-connection" className="modal db-editor" role="dialog" aria-label={connection ? connection.name : tr('Nowe połączenie')}
       onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void save(); } }}>
       <div className="modal-head">
-        <h3>{connection ? connection.name : tr('Nowe połączenie')}</h3>
-        <button className="btn ghost icon" aria-label={tr('Zamknij')} onClick={closeModal}><IX /></button>
+        <h3 data-testid="dialog-db-connection-title">{connection ? connection.name : tr('Nowe połączenie')}</h3>
+        <button data-testid="dialog-db-connection-close" className="btn ghost icon" aria-label={tr('Zamknij')} onClick={closeModal}><IX /></button>
       </div>
       {/* A login question of "Testuj połączenie" is a form inside this one: its submit bubbles here and must not save and close. */}
-      <form className="modal-body db-form" onSubmit={(e) => { e.preventDefault(); if (e.target === e.currentTarget) void save(); }}>
+      <form data-testid="db-editor" className="modal-body db-form" onSubmit={(e) => { e.preventDefault(); if (e.target === e.currentTarget) void save(); }}>
         <div className="db-form-grid">
           <span className="db-label">{tr('Nazwa')}</span>
           <div className="db-line">
-            <input className="input grow" data-field="name" value={draft.name} maxLength={80} placeholder={draft.kind === 'sqlite' ? fileBaseName(draft.path.trim()) : draft.sshHostId ? draft.sshDbHost : draft.host} onChange={(e) => set({ name: e.target.value })} />
-            <Select className="select db-kind-select" value={draft.kind} data-field="kind" aria-label={tr('Typ')} disabled={!!connection} onChange={(e) => setKind(e.target.value as DbKind)}>
+            <input className="input grow" data-testid="db-field-name" data-field="name" value={draft.name} maxLength={80} placeholder={draft.kind === 'sqlite' ? fileBaseName(draft.path.trim()) : draft.sshHostId ? draft.sshDbHost : draft.host} onChange={(e) => set({ name: e.target.value })} />
+            <Select testId="db-kind-select" className="select db-kind-select" value={draft.kind} data-field="kind" aria-label={tr('Typ')} disabled={!!connection} onChange={(e) => setKind(e.target.value as DbKind)}>
               <option value="postgres">PostgreSQL</option>
               <option value="mysql">{connection?.kind === 'mysql' ? dbKindLabel(connection) : 'MySQL / MariaDB'}</option>
               <option value="redis">Redis</option>
@@ -119,7 +119,7 @@ export function DbConnectionEditor({ connectionId, kind: initialKind }: { connec
           </div>
           <span className="db-label">{tr('Grupa')}</span>
           <div className="db-line">
-            <input className="input grow" list="db-groups" data-field="group" value={draft.group} maxLength={60} onChange={(e) => set({ group: e.target.value })} />
+            <input className="input grow" list="db-groups" data-testid="db-field-group" data-field="group" value={draft.group} maxLength={60} onChange={(e) => set({ group: e.target.value })} />
             <datalist id="db-groups">{groups.map((g) => <option key={g} value={g} />)}</datalist>
           </div>
         </div>
@@ -128,7 +128,7 @@ export function DbConnectionEditor({ connectionId, kind: initialKind }: { connec
           <div className="db-form-grid">
             <span className="db-label">{tr('Plik bazy')}</span>
             <div className="db-line">
-              <input className="input grow mono" data-field="path" value={draft.path} spellCheck={false} placeholder={tr('Pełna ścieżka pliku .db lub .sqlite')} onChange={(e) => set({ path: e.target.value })} />
+              <input className="input grow mono" data-testid="db-field-path" data-field="path" value={draft.path} spellCheck={false} placeholder={tr('Pełna ścieżka pliku .db lub .sqlite')} onChange={(e) => set({ path: e.target.value })} />
             </div>
             {errors.path && <><span />{field('path')}</>}
             <span />
@@ -137,7 +137,7 @@ export function DbConnectionEditor({ connectionId, kind: initialKind }: { connec
               <button type="button" className="btn small" data-action="sqlite-new" onClick={() => void createSqlite(false)}>{tr('Nowy plik…')}</button>
             </div>
             <span />
-            <label className="check"><input type="checkbox" data-field="readOnly" checked={draft.readOnly} onChange={(e) => set({ readOnly: e.target.checked })} />{tr('Tylko do odczytu')}</label>
+            <label className="check"><input type="checkbox" data-testid="db-field-readOnly" data-field="readOnly" checked={draft.readOnly} onChange={(e) => set({ readOnly: e.target.checked })} />{tr('Tylko do odczytu')}</label>
             <span /><span className="ssh-card-hint">{tr('Bez edycji danych i bez zapytań zmieniających dane (chyba że jednorazowo na to pozwolisz).')}</span>
             <span /><span className="ssh-card-hint">{tr('Plik zostaje na tym komputerze. Inny program może go jednocześnie używać: zapis czeka, aż zwolni blokadę.')}</span>
           </div>
@@ -154,32 +154,32 @@ export function DbConnectionEditor({ connectionId, kind: initialKind }: { connec
           <span className="db-label">{tr('Host')}</span>
           {tunnel ? (
             <div className="db-line">
-              <input className="input grow" data-field="sshDbHost" value={draft.sshDbHost} spellCheck={false} title={tr('Zwykle 127.0.0.1: baza słucha tylko na serwerze, a połączenie idzie tunelem SSH.')} onChange={(e) => set({ sshDbHost: e.target.value })} />
+              <input className="input grow" data-testid="db-field-sshDbHost" data-field="sshDbHost" value={draft.sshDbHost} spellCheck={false} title={tr('Zwykle 127.0.0.1: baza słucha tylko na serwerze, a połączenie idzie tunelem SSH.')} onChange={(e) => set({ sshDbHost: e.target.value })} />
               <span className="db-label inline">{tr('Port')}</span>
-              <input className="input db-port" data-field="sshDbPort" value={draft.sshDbPort} inputMode="numeric" onChange={(e) => set({ sshDbPort: e.target.value })} />
+              <input className="input db-port" data-testid="db-field-sshDbPort" data-field="sshDbPort" value={draft.sshDbPort} inputMode="numeric" onChange={(e) => set({ sshDbPort: e.target.value })} />
             </div>
           ) : (
             <div className="db-line">
-              <input className="input grow" data-field="host" value={draft.host} spellCheck={false} onChange={(e) => set({ host: e.target.value })} />
+              <input className="input grow" data-testid="db-field-host" data-field="host" value={draft.host} spellCheck={false} onChange={(e) => set({ host: e.target.value })} />
               <span className="db-label inline">{tr('Port')}</span>
-              <input className="input db-port" data-field="port" value={draft.port} inputMode="numeric" placeholder={String(DB_DEFAULT_PORT[draft.kind])} onChange={(e) => set({ port: e.target.value })} />
+              <input className="input db-port" data-testid="db-field-port" data-field="port" value={draft.port} inputMode="numeric" placeholder={String(DB_DEFAULT_PORT[draft.kind])} onChange={(e) => set({ port: e.target.value })} />
             </div>
           )}
           {(tunnel ? errors.sshDbHost || errors.sshDbPort : errors.host || errors.port) && <><span /><div>{tunnel ? <>{field('sshDbHost')}{field('sshDbPort')}</> : <>{field('host')}{field('port')}</>}</div></>}
           {tunnel && <><span /><span className="ssh-card-hint">{tr('Zwykle 127.0.0.1: baza słucha tylko na serwerze, a połączenie idzie tunelem SSH.')}</span></>}
           <span className="db-label">{tr('Użytkownik')}</span>
           <div className="db-line">
-            <input className="input grow" data-field="user" value={draft.user} spellCheck={false} placeholder={draft.kind === 'redis' ? 'default' : ''} onChange={(e) => set({ user: e.target.value })} />
+            <input className="input grow" data-testid="db-field-user" data-field="user" value={draft.user} spellCheck={false} placeholder={draft.kind === 'redis' ? 'default' : ''} onChange={(e) => set({ user: e.target.value })} />
           </div>
           {errors.user && <><span />{field('user')}</>}
           <span className="db-label">{tr('Hasło')}</span>
           <div className="db-line">
             {saved && !changePassword ? (<>
-              <span className="db-saved-pw" data-field="passwordSaved">{tr('Hasło zapisane')}</span>
+              <span className="db-saved-pw" data-testid="db-field-passwordSaved" data-field="passwordSaved">{tr('Hasło zapisane')}</span>
               <button type="button" className="btn small" onClick={() => setChangePassword(true)}>{tr('Zmień')}</button>
               <button type="button" className="btn small ghost" onClick={() => { setClearPassword(true); setPassword(''); }}>{tr('Usuń hasło')}</button>
             </>) : (
-              <input className="input grow" type="password" data-field="password" autoComplete="off" value={password} maxLength={4096}
+              <input className="input grow" type="password" data-testid="db-field-password" data-field="password" autoComplete="off" value={password} maxLength={4096}
                 placeholder={tr('Puste: zapytamy przy łączeniu')} onChange={(e) => { setPassword(e.target.value); setTest(null); }} />
             )}
           </div>
@@ -187,12 +187,12 @@ export function DbConnectionEditor({ connectionId, kind: initialKind }: { connec
           {vault?.storage === 'unavailable' && <><span /><span className="ssh-card-hint">{tr('Bezpieczne przechowywanie haseł jest niedostępne na tym komputerze - hasło nie zostanie zapisane')}</span></>}
           {isSqlKind(draft.kind) ? (<>
             <span className="db-label">{tr('Baza danych')}</span>
-            <div className="db-line"><input className="input grow" data-field="database" value={draft.database} spellCheck={false} placeholder={draft.kind === 'mysql' ? tr('opcjonalnie') : 'postgres'}
+            <div className="db-line"><input className="input grow" data-testid="db-field-database" data-field="database" value={draft.database} spellCheck={false} placeholder={draft.kind === 'mysql' ? tr('opcjonalnie') : 'postgres'}
               title={draft.kind === 'mysql' ? tr('Puste: wszystkie bazy serwera, bez domyślnej') : undefined} onChange={(e) => set({ database: e.target.value })} /></div>
             {errors.database && <><span />{field('database')}</>}
           </>) : (<>
             <span className="db-label">{tr('Numer bazy')}</span>
-            <div className="db-line"><input className="input db-port" data-field="dbIndex" value={draft.dbIndex} inputMode="numeric" onChange={(e) => set({ dbIndex: e.target.value })} /></div>
+            <div className="db-line"><input className="input db-port" data-testid="db-field-dbIndex" data-field="dbIndex" value={draft.dbIndex} inputMode="numeric" onChange={(e) => set({ dbIndex: e.target.value })} /></div>
             {errors.dbIndex && <><span />{field('dbIndex')}</>}
           </>)}
         </div>
@@ -208,16 +208,16 @@ export function DbConnectionEditor({ connectionId, kind: initialKind }: { connec
           {!hosts.length && <><span /><span className="ssh-card-hint">{tr('Najpierw dodaj host w widoku SSH')}</span></>}
           <span className="db-label">{tr('TLS')}</span>
           <div className="db-line">
-            <Select className="select grow" value={draft.tls} data-field="tls" onChange={(e) => set({ tls: e.target.value as DbTlsMode })}>
+            <Select className="select grow" value={draft.tls} testId="db-field-tls" data-field="tls" onChange={(e) => set({ tls: e.target.value as DbTlsMode })}>
               {DB_TLS_MODES.map((m) => { const l = dbTlsModeLabel(m).label; return <option key={m} value={m}>{tr(l.key, l.params)}</option>; })}
             </Select>
           </div>
-          <span /><span className="ssh-card-hint" data-field="tlsDetail">{tr(dbTlsModeLabel(draft.tls).detail.key)}</span>
-          {tlsWarning && <><span /><span className="ssh-banner-warn" data-field="tlsWarning" role="note">{tr(tlsWarning.key)}</span></>}
+          <span /><span className="ssh-card-hint" data-testid="db-field-tlsDetail" data-field="tlsDetail">{tr(dbTlsModeLabel(draft.tls).detail.key)}</span>
+          {tlsWarning && <><span /><span className="ssh-banner-warn" data-testid="db-field-tlsWarning" data-field="tlsWarning" role="note">{tr(tlsWarning.key)}</span></>}
           {draft.tls === 'verify-full' && (<>
             <span className="db-label">{tr('Certyfikat CA')}</span>
             <div className="db-line">
-              <input className="input grow mono" data-field="caPath" value={draft.caPath} spellCheck={false} onChange={(e) => set({ caPath: e.target.value })} />
+              <input className="input grow mono" data-testid="db-field-caPath" data-field="caPath" value={draft.caPath} spellCheck={false} onChange={(e) => set({ caPath: e.target.value })} />
               <button type="button" className="btn small" onClick={() => void pickCa()}>{tr('Wybierz plik…')}</button>
             </div>
             {errors.caPath && <><span />{field('caPath')}</>}
@@ -226,11 +226,11 @@ export function DbConnectionEditor({ connectionId, kind: initialKind }: { connec
 
         <div className="db-form-grid" hidden={page !== 'advanced'}>
           <span />
-          <label className="check"><input type="checkbox" data-field="readOnly" checked={draft.readOnly} onChange={(e) => set({ readOnly: e.target.checked })} />{tr('Tylko do odczytu')}</label>
+          <label className="check"><input type="checkbox" data-testid="db-field-readOnly" data-field="readOnly" checked={draft.readOnly} onChange={(e) => set({ readOnly: e.target.checked })} />{tr('Tylko do odczytu')}</label>
           <span /><span className="ssh-card-hint">{tr('Bez edycji danych i bez zapytań zmieniających dane (chyba że jednorazowo na to pozwolisz).')}</span>
           {isSqlKind(draft.kind) && (<>
             <span className="db-label">{tr('Limit czasu zapytania (s)')}</span>
-            <div className="db-line"><input className="input db-port" data-field="statementTimeout" value={draft.statementTimeout} inputMode="decimal" placeholder={tr('serwera')} onChange={(e) => set({ statementTimeout: e.target.value })} /></div>
+            <div className="db-line"><input className="input db-port" data-testid="db-field-statementTimeout" data-field="statementTimeout" value={draft.statementTimeout} inputMode="decimal" placeholder={tr('serwera')} onChange={(e) => set({ statementTimeout: e.target.value })} /></div>
             {errors.statementTimeout && <><span />{field('statementTimeout')}</>}
             {draft.kind === 'mysql' && <><span /><span className="ssh-card-hint">{tr('MySQL ogranicza czas tylko zapytań SELECT; MariaDB wszystkich.')}</span></>}
           </>)}
@@ -239,17 +239,17 @@ export function DbConnectionEditor({ connectionId, kind: initialKind }: { connec
 
         {testing && <DbLogin sessionId={testSession} />}
         {test && (test.ok
-          ? <div className="db-test ok" role="status" data-test="ok">{tr('Połączenie działa')}{test.serverVersion ? ` · ${test.serverVersion}` : ''} · {test.timeMs} ms</div>
-          : <div className="db-test error" role="alert" data-test="error">
+          ? <div data-testid="db-test" className="db-test ok" role="status" data-test="ok">{tr('Połączenie działa')}{test.serverVersion ? ` · ${test.serverVersion}` : ''} · {test.timeMs} ms</div>
+          : <div data-testid="db-test" className="db-test error" role="alert" data-test="error">
             <span className="db-test-text">{dbErrorMessage(test.error, test.message, connection?.id, sqlite ? 'sqlite' : undefined)}</span>
             {sqlite && test.error === 'dbFileMissing' && <button type="button" className="btn small" data-action="sqlite-create" onClick={() => void createSqlite(true).then(() => runTest())}>{tr('Utwórz pusty plik bazy')}</button>}
           </div>)}
       </form>
-      <div className="modal-foot">
-        <button type="button" className="btn" data-action="test" disabled={testing} onClick={() => void runTest()}>{testing ? tr('Testowanie…') : tr('Testuj połączenie')}</button>
+      <div data-testid="dialog-db-connection-foot" className="modal-foot">
+        <button data-testid="dialog-db-connection-test" type="button" className="btn" data-action="test" disabled={testing} onClick={() => void runTest()}>{testing ? tr('Testowanie…') : tr('Testuj połączenie')}</button>
         <span className="grow" />
-        <button type="button" className="btn" onClick={closeModal}>{tr('Anuluj')}</button>
-        <button type="button" className="btn primary" data-action="save" disabled={saving} onClick={() => void save()}>{tr('Zapisz')}</button>
+        <button data-testid="dialog-db-connection-cancel" type="button" className="btn" onClick={closeModal}>{tr('Anuluj')}</button>
+        <button data-testid="dialog-db-connection-save" type="button" className="btn primary" data-action="save" disabled={saving} onClick={() => void save()}>{tr('Zapisz')}</button>
       </div>
     </div>
   );

@@ -48,12 +48,16 @@ export const SCRIPTS = [
   { file: 'verify-update-gate.mjs', only: 'tauri', windowsOnly: true, timeout: 20, missing: () => (existsSync(join(ROOT, 'src-tauri', 'target', 'u1', `unimux-u1_${u1PayloadVersion()}_x64-setup.exe`)) ? null : 'the payload installer (node scripts/verify-update-gate.mjs --build)') },
   // A6: the GitHub sign-in with 1.1.4's token.json (a stand-in gh, never the user's sign-in).
   { file: 'verify-tauri-github.mjs', only: 'tauri', windowsOnly: true },
+  // W0-2.7: restart with existing 1.2.8 data (the seed and every scripts/restart-checks/<area>.mjs).
+  { file: 'verify-restart-existing-data.mjs' },
   { file: 'verify-release-build.mjs', ci: 'release.yml checks the CI run of a tag (RELEASE_TAG, BUILD_RUN_ID)' },
   // the other real-app scripts
   { file: 'smoke-tauri.mjs', only: 'tauri' },
   { file: 'smoke-start.mjs', windowsOnly: true },
   { file: 'smoke-automation.mjs' },
   { file: 'capture-readme.mjs', args: (scratch) => [join(scratch, 'shots'), '--verify'], timeout: 15 },
+  // W0-3.2: the screen tour (two screens at both scales; the full tour is a manual run with a label).
+  { file: 'capture-screens.mjs', args: (scratch) => ['--out', join(scratch, 'screens'), '--label', 'x1', '--only', 'main,settings-general'], timeout: 15 },
   { file: 'measure-startup.mjs', args: () => ['1'] },
   { file: 'perf-latency.mjs', args: () => ['20'] },
   { file: 'bench-jank.mjs', args: () => ['--reps=1'], timeout: 20, windowsOnly: true },

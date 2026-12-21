@@ -98,5 +98,5 @@ export function SqlEditor({ text, onChange, onRun, readOnly = false, schema, lab
     const current = editor.state.doc.toString();
     if (current !== text) editor.dispatch({ changes: minimalChange(current, text) });
   }, [text]);
-  return <div ref={host} className="code-editor db-sql-editor" />;
+  return <div ref={host} data-testid="db-sql-editor" className="code-editor db-sql-editor" />;
 }

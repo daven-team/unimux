@@ -65,8 +65,8 @@ export function IdentityEditor({ identityId }: { identityId?: string }) {
   };
 
   return (
-    <form className="ssh-editor ssh-he" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-      <h2>{identity ? identity.label : tr('Nowa tożsamość')}</h2>
+    <form data-testid="ssh-editor" className="ssh-editor ssh-he" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <h2 data-testid="ssh-detail-title">{identity ? identity.label : tr('Nowa tożsamość')}</h2>
       <section className="ssh-he-card" aria-label={tr('Tożsamość')}>
         <h3>{tr('Tożsamość')}</h3>
         <input className="input" data-field="identityLabel" value={draft.label} maxLength={80} placeholder={tr('Etykieta')} aria-label={tr('Etykieta')} autoFocus={!identity}
@@ -88,7 +88,7 @@ export function IdentityEditor({ identityId }: { identityId?: string }) {
         </section>
       )}
       <div className="ssh-actions">
-        <button type="submit" className="btn primary">{tr('Zapisz')}</button>
+        <button type="submit" data-testid="ssh-editor-primary" className="btn primary">{tr('Zapisz')}</button>
         <span className="grow" />
         {identity && <button type="button" className="btn danger" onClick={() => void remove()}>{tr('Usuń tożsamość')}</button>}
       </div>

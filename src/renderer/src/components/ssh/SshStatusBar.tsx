@@ -136,7 +136,7 @@ function Bar({ cell }: { cell: Cell }) {
 
   if (entry?.stopped) return null;
   // Nothing on screen until the first answer (a server without sh never shows a bar): an empty line the observer can see.
-  if (!track) return <div ref={ref} className="ssh-bar ssh-bar-pending" aria-hidden="true" />;
+  if (!track) return <div ref={ref} data-testid="ssh-bar" data-state="pending" className="ssh-bar ssh-bar-pending" aria-hidden="true" />;
   // Until measured everything in full; the layout effect corrects it before the first paint.
   const layout = stage ?? { compact: false, spark: true, items: present, rank: 0 };
   const visible = present.filter((item) => layout.items.includes(item));
@@ -170,9 +170,9 @@ function Bar({ cell }: { cell: Cell }) {
     switch (item) {
       case 'host': return <>
         {icon ? (
-          <svg className="ssh-bar-logo" viewBox="0 0 24 24" aria-hidden="true" style={{ color: icon.color }}><path fill="currentColor" d={icon.path} /></svg>
+          <svg data-testid="ssh-bar-logo" className="ssh-bar-logo" viewBox="0 0 24 24" aria-hidden="true" style={{ color: icon.color }}><path fill="currentColor" d={icon.path} /></svg>
         ) : <IServer />}
-        <span className="ssh-bar-text">{name}</span>
+        <span data-testid="ssh-bar-text" className="ssh-bar-text">{name}</span>
       </>;
       case 'cpu': return <>
         <ICpu /><span className="ssh-bar-text ssh-bar-num ssh-bar-pct3">{fmtPct(cpu ?? 0)}</span>
@@ -186,8 +186,8 @@ function Bar({ cell }: { cell: Cell }) {
       </>;
       // Up and down apart, like MobaXterm: sending first.
       case 'net': return <>
-        <span className="ssh-bar-dir"><IUp /><span className={`ssh-bar-text ssh-bar-num ${compact ? 'ssh-bar-rate-short' : 'ssh-bar-rate'}`}>{formatRate(tx!, language, compact)}</span></span>
-        <span className="ssh-bar-dir"><IDown /><span className={`ssh-bar-text ssh-bar-num ${compact ? 'ssh-bar-rate-short' : 'ssh-bar-rate'}`}>{formatRate(rx!, language, compact)}</span></span>
+        <span data-testid="ssh-bar-dir" className="ssh-bar-dir"><IUp /><span className={`ssh-bar-text ssh-bar-num ${compact ? 'ssh-bar-rate-short' : 'ssh-bar-rate'}`}>{formatRate(tx!, language, compact)}</span></span>
+        <span data-testid="ssh-bar-dir" className="ssh-bar-dir"><IDown /><span className={`ssh-bar-text ssh-bar-num ${compact ? 'ssh-bar-rate-short' : 'ssh-bar-rate'}`}>{formatRate(rx!, language, compact)}</span></span>
       </>;
       case 'uptime': return <><IClock /><span className="ssh-bar-text">{formatUptimeShort(uptime!, language, compact)}</span></>;
       case 'user': return <>
@@ -207,9 +207,9 @@ function Bar({ cell }: { cell: Cell }) {
     const inner = body(it, layout.compact, layout.spark);
     const attrs = { 'data-item': it };
     switch (it) {
-      case 'host': return <span key={it} {...attrs} className="ssh-bar-item ssh-bar-host" title={hostTitle || undefined}>{inner}</span>;
+      case 'host': return <span key={it} {...attrs} data-testid="ssh-bar-host" className="ssh-bar-item ssh-bar-host" title={hostTitle || undefined}>{inner}</span>;
       case 'cpu': return (
-        <HoverCard key={it} attrs={attrs} className="ssh-bar-cpu" content={() => (
+        <HoverCard key={it} attrs={attrs} testId="ssh-bar-cpu" className="ssh-bar-cpu" content={() => (
           <table className="ssh-bar-table"><tbody>
             <tr><th>{tr('Procesor')}</th><td>{fmtPct(cpu ?? 0)}</td></tr>
             {track.ncpu !== undefined && <tr><th>{tr('Rdzenie')}</th><td>{track.ncpu}</td></tr>}
@@ -219,18 +219,18 @@ function Bar({ cell }: { cell: Cell }) {
         )}>{inner}</HoverCard>
       );
       case 'mem': return (
-        <span key={it} {...attrs} className="ssh-bar-item ssh-bar-mem" title={tr('Pamięć: {used} z {total} zajęte ({percent})', {
+        <span key={it} {...attrs} data-testid="ssh-bar-mem" className="ssh-bar-item ssh-bar-mem" title={tr('Pamięć: {used} z {total} zajęte ({percent})', {
           used: formatBytes(mem!.total - mem!.available, language), total: formatBytes(mem!.total, language), percent: fmtPct(memoryPercent(mem!)),
         })}>{inner}</span>
       );
       case 'net': return (
-        <span key={it} {...attrs} className="ssh-bar-item ssh-bar-net" title={tr('Sieć (wszystkie interfejsy poza lo): odbiór {rx}, wysyłanie {tx}', { rx: formatRate(rx!, language), tx: formatRate(tx!, language) })}>{inner}</span>
+        <span key={it} {...attrs} data-testid="ssh-bar-net" className="ssh-bar-item ssh-bar-net" title={tr('Sieć (wszystkie interfejsy poza lo): odbiór {rx}, wysyłanie {tx}', { rx: formatRate(rx!, language), tx: formatRate(tx!, language) })}>{inner}</span>
       );
       case 'uptime': return (
-        <span key={it} {...attrs} className="ssh-bar-item ssh-bar-uptime" title={tr('Czas działania serwera: {time}', { time: formatUptimeLong(uptime!, language) })}>{inner}</span>
+        <span key={it} {...attrs} data-testid="ssh-bar-uptime" className="ssh-bar-item ssh-bar-uptime" title={tr('Czas działania serwera: {time}', { time: formatUptimeLong(uptime!, language) })}>{inner}</span>
       );
       case 'user': return (
-        <HoverCard key={it} attrs={attrs} className="ssh-bar-user" content={() => (
+        <HoverCard key={it} attrs={attrs} testId="ssh-bar-user" className="ssh-bar-user" content={() => (
           who.self || who.others.length ? (
             <table className="ssh-bar-table ssh-bar-cols">
               <thead><tr><th>{tr('Użytkownik')}</th><th>{tr('Terminal')}</th><th>{tr('Skąd')}</th><th>{tr('Zalogowany od')}</th></tr></thead>
@@ -241,7 +241,7 @@ function Bar({ cell }: { cell: Cell }) {
         )}>{inner}</HoverCard>
       );
       case 'disk': return (
-        <HoverCard key={it} attrs={attrs} className={`ssh-bar-disk ${diskLevel(disk!.percent)}`} content={() => (
+        <HoverCard key={it} attrs={attrs} testId="ssh-bar-disk" state={diskLevel(disk!.percent)} className={`ssh-bar-disk ${diskLevel(disk!.percent)}`} content={() => (
           <table className="ssh-bar-table ssh-bar-cols">
             <thead><tr><th>{tr('Montowanie')}</th><th>{tr('Rozmiar')}</th><th>{tr('Użyte')}</th><th>{tr('Wolne')}</th><th>%</th></tr></thead>
             <tbody>{sample!.disks.map((d) => (
@@ -257,7 +257,7 @@ function Bar({ cell }: { cell: Cell }) {
   };
 
   return (
-    <div ref={ref} className="ssh-bar" role="status" aria-label={tr('Pasek stanu serwera')} data-stage={layout.rank} onContextMenu={menu}>
+    <div ref={ref} data-testid="ssh-bar" className="ssh-bar" role="status" aria-label={tr('Pasek stanu serwera')} data-stage={layout.rank} onContextMenu={menu}>
       {visible.map(shownItem)}
       {/* Every item in every form, out of sight: fitBar's widths. */}
       <div ref={measure} className="ssh-bar-measure" aria-hidden="true">
@@ -274,7 +274,7 @@ function Bar({ cell }: { cell: Cell }) {
 }
 
 /** A bar item with a small card above it while hovered (a table: the styled `title` tooltips are plain text). */
-function HoverCard({ className, attrs, content, children }: { className: string; attrs: Record<string, string>; content: () => ReactNode; children: ReactNode }) {
+function HoverCard({ testId, state, className, attrs, content, children }: { testId: string; state?: string; className: string; attrs: Record<string, string>; content: () => ReactNode; children: ReactNode }) {
   const ref = useRef<HTMLSpanElement>(null);
   const card = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -295,12 +295,12 @@ function HoverCard({ className, attrs, content, children }: { className: string;
     setPos({ left, top: above >= 6 ? above : placed.top });
   }, [open]);
   return (
-    <span ref={ref} {...attrs} className={`ssh-bar-item ${className}`}
+    <span ref={ref} {...attrs} data-testid={testId} data-state={state} className={`ssh-bar-item ${className}`}
       onMouseEnter={() => { window.clearTimeout(timer.current); timer.current = window.setTimeout(() => setOpen(true), 250); }}
       onMouseLeave={() => { window.clearTimeout(timer.current); setOpen(false); }}>
       {children}
       {open && createPortal(
-        <div ref={card} className="ssh-bar-card" role="tooltip" style={pos ? { left: pos.left, top: pos.top } : { left: -9999, top: -9999 }}>{content()}</div>,
+        <div ref={card} data-testid="ssh-bar-card" className="ssh-bar-card" role="tooltip" style={pos ? { left: pos.left, top: pos.top } : { left: -9999, top: -9999 }}>{content()}</div>,
         document.body,
       )}
     </span>
@@ -316,7 +316,7 @@ function clampInto(left: number, width: number, lo: number, hi: number): number 
 function Sparkline({ history }: { history: number[] }) {
   const points = sparklinePoints(history, 40, 12);
   return (
-    <svg className="ssh-bar-spark" width="40" height="12" viewBox="0 0 40 12" aria-hidden="true">
+    <svg data-testid="ssh-bar-spark" className="ssh-bar-spark" width="40" height="12" viewBox="0 0 40 12" aria-hidden="true">
       <line x1="0" y1="11.5" x2="40" y2="11.5" className="ssh-bar-spark-base" />
       {points && <polyline points={`${points.split(' ')[0].split(',')[0]},12 ${points} 40,12`} className="ssh-bar-spark-fill" />}
       {points && <polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" strokeLinecap="round" />}

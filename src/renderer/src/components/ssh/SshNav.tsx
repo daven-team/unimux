@@ -31,13 +31,13 @@ export function SshNav({ compact = false }: { compact?: boolean }) {
     if (tabs[target]?.dataset.section) selectSshSection(tabs[target].dataset.section);
   };
   return (
-    <div ref={list} className={`ssh-nav${compact ? ' compact' : ''}`} role="tablist" aria-orientation={compact ? 'horizontal' : 'vertical'} aria-label={tr('SSH')} onKeyDown={onKeyDown}>
+    <div ref={list} data-testid="ssh-nav" className={`ssh-nav${compact ? ' compact' : ''}`} role="tablist" aria-orientation={compact ? 'horizontal' : 'vertical'} aria-label={tr('SSH')} onKeyDown={onKeyDown}>
       {SSH_NAV.map((entry) => {
         const Icon = ICONS[entry.id];
         const on = entry.id === section;
         const count = counts[entry.id];
         return (
-          <button key={entry.id} type="button" role="tab" data-section={entry.id} className={`ssh-nav-item${on ? ' on' : ''}`}
+          <button key={entry.id} type="button" role="tab" data-testid={`ssh-nav-${entry.id}`} data-section={entry.id} className={`ssh-nav-item${on ? ' on' : ''}`}
             aria-selected={on} aria-controls={on ? 'ssh-section' : undefined} tabIndex={on ? 0 : -1} disabled={entry.disabled}
             title={tr(entry.label)}
             onClick={() => selectSshSection(entry.id)}>

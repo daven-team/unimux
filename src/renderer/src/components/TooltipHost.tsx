@@ -19,9 +19,11 @@ function anchorOf(target: Element | null): HTMLElement | SVGElement | null {
   return (el.getAttribute('title') ?? el.getAttribute(HIDDEN) ?? '').trim() ? el : null;
 }
 
+/** The one tooltip element of the window: data-testid="tooltip", with data-state="open" while it shows. */
 function installTooltips(): () => void {
   const tip = document.createElement('div');
   tip.className = 'mc-tooltip';
+  tip.setAttribute('data-testid', 'tooltip');
   tip.setAttribute('aria-hidden', 'true');
   document.body.appendChild(tip);
 
@@ -73,6 +75,7 @@ function installTooltips(): () => void {
     if (visible) warmUntil = performance.now() + WARM_MS;
     visible = false;
     tip.classList.remove('on');
+    delete tip.dataset.state;
   };
   const show = () => {
     if (!anchor || !anchor.isConnected || !text.trim()) return hide();
@@ -84,6 +87,7 @@ function installTooltips(): () => void {
     tip.style.left = `${place.left}px`;
     tip.style.top = `${place.top}px`;
     tip.classList.add('on');
+    tip.dataset.state = 'open';
     visible = true;
     window.clearInterval(watch);
     // A removed element sends no pointer event: the bubble checks for it while it shows.

@@ -38,8 +38,8 @@ export function BroadcastDialog({ projectId, tabId }: { projectId: string; tabId
   };
 
   return (
-    <div className="modal ssh-broadcast" onMouseDown={(e) => e.stopPropagation()}>
-      <div className="modal-head"><h3>{tr('Wysyłanie masowe: jedno polecenie do wielu sesji')}{tab ? ` · ${tab.name}` : ''}</h3><button className="btn ghost icon" aria-label={tr('Zamknij')} onClick={closeModal}><IX /></button></div>
+    <div data-testid="dialog-ssh-broadcast" className="modal ssh-broadcast" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="modal-head"><h3 data-testid="dialog-ssh-broadcast-title">{tr('Wysyłanie masowe: jedno polecenie do wielu sesji')}{tab ? ` · ${tab.name}` : ''}</h3><button data-testid="dialog-ssh-broadcast-close" className="btn ghost icon" aria-label={tr('Zamknij')} onClick={closeModal}><IX /></button></div>
       <div className="modal-body">
         {!cells.length ? <p className="muted">{tr('Ta siatka nie ma sesji SSH')}</p> : <>
           <textarea ref={area} className="input mono" rows={4} autoFocus spellCheck={false} value={text}
@@ -60,24 +60,24 @@ export function BroadcastDialog({ projectId, tabId }: { projectId: string; tabId
             <button className="btn small ghost" onClick={() => setUnchecked(new Set())}>{tr('Zaznacz wszystkie')}</button>
             <button className="btn small ghost" onClick={() => setUnchecked(new Set(rows.map((r) => r.cellId)))}>{tr('Odznacz wszystkie')}</button>
           </div>
-          <ul className="ssh-targets">
+          <ul data-testid="ssh-targets" className="ssh-targets">
             {rows.map((r) => (
-              <li key={r.cellId} className={r.enabled ? '' : 'disabled'}>
+              <li key={r.cellId} data-state={r.enabled ? undefined : 'disabled'} className={r.enabled ? '' : 'disabled'}>
                 <label className="check">
                   <input type="checkbox" disabled={!r.enabled} checked={r.enabled && !unchecked.has(r.cellId)}
                     onChange={(e) => setUnchecked((u) => { const n = new Set(u); if (e.target.checked) n.delete(r.cellId); else n.add(r.cellId); return n; })} />
                   <span className="grow">{r.label}</span><span className="muted">{r.endpoint}</span>
                 </label>
-                <span className="ssh-target-state">{(() => { const key = broadcastRowState(r, currentBroadcastResult(results[r.cellId], sessions[r.cellId])); return key ? tr(key) : ''; })()}</span>
+                <span data-testid="ssh-target-state" className="ssh-target-state">{(() => { const key = broadcastRowState(r, currentBroadcastResult(results[r.cellId], sessions[r.cellId])); return key ? tr(key) : ''; })()}</span>
               </li>
             ))}
           </ul>
         </>}
       </div>
-      <div className="modal-foot">
+      <div data-testid="dialog-ssh-broadcast-foot" className="modal-foot">
         <span style={{ flex: 1 }} />
-        <button className="btn" onClick={closeModal}>{tr('Zamknij')}</button>
-        <button className="btn white" disabled={!text.trim() || !!problem || !checked.length} onClick={send}>{tr('Wyślij do {count}', { count: checked.length })}</button>
+        <button data-testid="dialog-ssh-broadcast-cancel" className="btn" onClick={closeModal}>{tr('Zamknij')}</button>
+        <button data-testid="dialog-ssh-broadcast-send" className="btn white" disabled={!text.trim() || !!problem || !checked.length} onClick={send}>{tr('Wyślij do {count}', { count: checked.length })}</button>
       </div>
     </div>
   );

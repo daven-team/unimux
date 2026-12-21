@@ -12,6 +12,14 @@ import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
 import { removeScratch } from './app-env.mjs';
 import { connectPage, freePort, killTree, launchApp, realProfileMarkers, sleep, waitFor } from './tauri-app.mjs';
+import { tid, tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
+const rowAt = (path) => tid(`explorer-row-${path}`);
+const ROWS = `${tid('explorer-tree')} ${tidStart('explorer-row-')}`;
+const EDITOR = tid('file-editor');
+const DIRTY = `${EDITOR} ${tid('file-save')}[data-state="dirty"]`;
+const IMAGE = `${tid('image-stage')} img`;
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const shots = join(root, 'artifacts', 'tauri-files');
@@ -70,29 +78,29 @@ try {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', modifiers: 2, key, code, windowsVirtualKeyCode: vk });
   };
   await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
-  await until(`!!document.querySelector('#files-view')`, 'app UI', 60000);
-  if (!(await evaluate(`document.querySelector('#files-view').getAttribute('aria-selected') === 'true'`))) await click('#files-view');
+  await until(`!!document.querySelector(${js(tid('rail-tile-files'))})`, 'app UI', 60000);
+  if (!(await evaluate(`document.querySelector(${js(tid('rail-tile-files'))}).getAttribute('aria-selected') === 'true'`))) await click(tid('rail-tile-files'));
 
   // Listing: folders first, then files in the Polish natural order.
-  await until(`!!document.querySelector('.file-entry[data-path="notatki.txt"]')`, 'file tree');
-  const top = await evaluate(`[...document.querySelectorAll('.explorer-tree .file-entry')].map((e) => e.dataset.path)`);
+  await until(`!!document.querySelector(${js(rowAt('notatki.txt'))})`, 'file tree');
+  const top = await evaluate(`[...document.querySelectorAll(${js(ROWS)})].map((e) => e.dataset.path)`);
   check('top level: folders first, Polish name order', JSON.stringify(top) === JSON.stringify(['docs', 'src', 'dane.parquet', 'notatki.txt', 'obraz.png', 'Zebra.md', 'żaba.md']), JSON.stringify(top));
-  await click('.file-entry[data-path="src"]');
-  await until(`!!document.querySelector('.file-entry[data-path="src/plik10.ts"]')`, 'src expanded');
-  const inSrc = await evaluate(`[...document.querySelectorAll('.explorer-tree .file-entry')].map((e) => e.dataset.path).filter((p) => p.startsWith('src/'))`);
+  await click(rowAt('src'));
+  await until(`!!document.querySelector(${js(rowAt('src/plik10.ts'))})`, 'src expanded');
+  const inSrc = await evaluate(`[...document.querySelectorAll(${js(ROWS)})].map((e) => e.dataset.path).filter((p) => p.startsWith('src/'))`);
   check('numeric order inside a folder', JSON.stringify(inSrc) === JSON.stringify(['src/Plik1.ts', 'src/plik2.ts', 'src/plik10.ts']), JSON.stringify(inSrc));
 
   // Open, edit, save.
-  await click('.file-entry[data-path="notatki.txt"]');
-  await until(`document.querySelector('.file-editor .cm-content')?.textContent.includes('świat')`, 'editor with the file text');
+  await click(rowAt('notatki.txt'));
+  await until(`document.querySelector(${js(`${EDITOR} .cm-content`)})?.textContent.includes('świat')`, 'editor with the file text');
   check('file opens in the editor', true);
-  await evaluate(`document.querySelector('.file-editor .cm-content').focus()`);
+  await evaluate(`document.querySelector(${js(`${EDITOR} .cm-content`)}).focus()`);
   await ctrlKey('End', 'End', 35);
   await send('Input.insertText', { text: 'dopisane w Tauri' });
-  await until(`!!document.querySelector('.file-editor .save-dirty')`, 'dirty mark');
+  await until(`!!document.querySelector(${js(DIRTY)})`, 'dirty mark');
   await shot('01-edited');
   await ctrlKey('s', 'KeyS', 83);
-  await until(`!document.querySelector('.file-editor .save-dirty')`, 'saved (no dirty mark)');
+  await until(`!document.querySelector(${js(DIRTY)})`, 'saved (no dirty mark)');
   const saved = readFileSync(notes);
   const expected = Buffer.concat([BOM, Buffer.from('Cześć\r\nświat\r\ndopisane w Tauri', 'utf8')]);
   check('Ctrl+S writes the file with its BOM and CRLF kept', saved.equals(expected), JSON.stringify(saved.toString('utf8')));
@@ -102,22 +110,22 @@ try {
   const external = Buffer.from('zmienione obok\n', 'utf8');
   await send('Input.insertText', { text: ' i jeszcze' });
   writeFileSync(notes, external);
-  await until(`!!document.querySelector('.file-editor .save-dirty')`, 'dirty again');
+  await until(`!!document.querySelector(${js(DIRTY)})`, 'dirty again');
   await ctrlKey('s', 'KeyS', 83);
-  await until(`!!document.querySelector('.file-disk-conflict')`, 'conflict notice');
+  await until(`!!document.querySelector(${js(tid('file-disk-conflict'))})`, 'conflict notice');
   await shot('02-conflict');
-  check('a save after an external edit shows the conflict notice', true, await evaluate(`document.querySelector('.file-disk-conflict').textContent`));
+  check('a save after an external edit shows the conflict notice', true, await evaluate(`document.querySelector(${js(tid('file-disk-conflict'))}).textContent`));
   check('the externally written file is untouched', readFileSync(notes).equals(external));
 
   // Image preview: raw bytes over IPC, a data: URL the page decodes.
-  await click('.file-entry[data-path="obraz.png"]');
-  await until(`[...document.querySelectorAll('.image-stage img')].some((i) => i.complete && i.naturalWidth === 3 && i.naturalHeight === 2)`, 'decoded image');
-  const src = await evaluate(`[...document.querySelectorAll('.image-stage img')].find((i) => i.naturalWidth === 3).src.slice(0, 30)`);
+  await click(rowAt('obraz.png'));
+  await until(`[...document.querySelectorAll(${js(IMAGE)})].some((i) => i.complete && i.naturalWidth === 3 && i.naturalHeight === 2)`, 'decoded image');
+  const src = await evaluate(`[...document.querySelectorAll(${js(IMAGE)})].find((i) => i.naturalWidth === 3).src.slice(0, 30)`);
   check('PNG preview shows the decoded image from a data: URL', src.startsWith('data:image/png;base64,'), src);
   await shot('03-image');
 
   // Parquet: the large view shows the table (first 1000 of 1500 rows).
-  await click('.file-entry[data-path="dane.parquet"]');
+  await click(rowAt('dane.parquet'));
   // The table is windowed: the first row is on screen, the note tells the totals.
   await until(`document.body.innerText.includes('wiersz 0') && document.body.innerText.includes('PARQUET')`, 'parquet table', 30000);
   const note = await evaluate(`document.body.innerText.split('\\n').find((l) => l.includes('PARQUET'))`);

@@ -13,6 +13,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { removeScratch } from './app-env.mjs';
 import { launchApp, scratchRoot, sleep, sshState, writeState } from './ssh-ui-lib.mjs';
+import { tid, tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
 
 if (process.platform !== 'win32') throw new Error('Windows only (cmd fake CLI)');
 const shots = process.argv[2] ?? join(tmpdir(), 'unimux-first-login-shots');
@@ -73,8 +76,8 @@ async function launch(root, binDirs) {
 
 /** Pastes the code the browser "showed" into the login terminal and waits for the result line. */
 async function pasteCode(app, viaKeys = false) {
-  await app.until(`!!document.querySelector('.modal.auth .auth-paste')`, 'paste button');
-  await app.until(`document.querySelector('.modal.auth .auth-paste-note')?.textContent.includes('Jeśli przeglądarka pokazała kod, wklej go tutaj (Ctrl+V) i naciśnij Enter')`, 'paste hint');
+  await app.until(`!!document.querySelector(${js(tid('dialog-auth-paste'))})`, 'paste button');
+  await app.until(`document.querySelector(${js(tid('dialog-auth-paste-note'))})?.textContent.includes('Jeśli przeglądarka pokazała kod, wklej go tutaj (Ctrl+V) i naciśnij Enter')`, 'paste hint');
   // The fake CLI needs the shell to type the command and print its prompt.
   await sleep(3500);
   if (viaKeys) {
@@ -87,10 +90,10 @@ async function pasteCode(app, viaKeys = false) {
   }
   // The button trims what the browser copy put around the code and presses Enter itself.
   await app.evaluate(`window.mc.clipboardWrite('  fake-code#fake-state\\n'), true`);
-  await app.click('.modal.auth .auth-paste');
+  await app.click(tid('dialog-auth-paste'));
 }
 
-const card = (name) => `[...document.querySelectorAll('.usage-card')].find((c) => c.textContent.includes('${name}'))`;
+const card = (name) => `[...document.querySelectorAll(${js(tidStart('usage-card-'))})].find((c) => c.textContent.includes('${name}'))`;
 let failed = false;
 // ── A: the Claude Desktop leftover ──
 const rootA = scratchRoot('first-login');
@@ -108,23 +111,23 @@ try {
   writeFileSync(join(data, 'accounts', 'accounts.json'), JSON.stringify({ version: 2, claude: [{ id: adopted, addedAt: 1, email: EMAIL, org: 'Org', accountUuid: 'fake-uuid-maksy', organizationUuid: 'fake-org-1', custody: 'live', family: 'live' }], live: { email: EMAIL, org: 'Org', accountUuid: 'fake-uuid-maksy', organizationUuid: 'fake-org-1', recordId: adopted } }));
   const app = await launch(rootA, [join(rootA, 'fakebin')]);
   try {
-    await app.until(`document.querySelector('.usage-empty')?.textContent.includes('Brak podłączonych kont')`, 'empty limits panel');
+    await app.until(`document.querySelector(${js(tid('usage-empty'))})?.textContent.includes('Brak podłączonych kont')`, 'empty limits panel');
     await shoot(app, 'A1-empty-panel.png');
-    await app.click('.usage-empty-buttons button', 'Claude');
-    await app.until(`document.querySelector('.modal.auth h3')?.textContent === 'Dodaj konto Claude'`, 'add account dialog');
+    await app.click(`${tid('usage-empty-buttons')} button`, 'Claude');
+    await app.until(`document.querySelector(${js(tid('dialog-auth-title'))})?.textContent === 'Dodaj konto Claude'`, 'add account dialog');
     await pasteCode(app);
     await shoot(app, 'A2-code-pasted.png');
     // The adopted empty record had no saved login: no "signed out, the app kept its copy" notice for it.
     if (await app.evaluate(`document.body.textContent.includes('wylogowano z Claude Code')`)) throw new Error('a signed-out notice for a record without a login');
     try {
-      await app.until(`!!document.querySelector('.modal.auth .auth-make-main')`, 'offered as main', 30_000);
+      await app.until(`!!document.querySelector(${js(tid('dialog-auth-make-main'))})`, 'offered as main', 30_000);
     } catch (error) {
-      console.log(await app.evaluate(`document.querySelector('.modal.auth')?.textContent`));
+      console.log(await app.evaluate(`document.querySelector(${js(tid('dialog-auth'))})?.textContent`));
       throw error;
     }
     if (await app.evaluate(`document.body.textContent.includes('już dodane')`)) throw new Error('"already added" shown');
     await shoot(app, 'A3-added-offer-main.png');
-    await app.click('.modal.auth .auth-make-main');
+    await app.click(tid('dialog-auth-make-main'));
     await app.until(`document.body.textContent.includes('Konto główne: ${EMAIL}')`, 'made main', 30_000);
     await app.until(`!!${card(EMAIL)}?.textContent.includes('23%')`, 'limits of the new main account', 30_000);
     await shoot(app, 'A4-main-with-limits.png');
@@ -147,20 +150,20 @@ try {
   writeFileSync(join(rootB, 'fakesrc', 'claude.cmd'), FAKE_CLAUDE);
   const app = await launch(rootB, []);
   try {
-    await app.until(`document.querySelector('.usage-empty')?.textContent.includes('Brak podłączonych kont')`, 'empty limits panel');
-    await app.click('.usage-empty-buttons button', 'Claude');
-    await app.until(`!!document.querySelector('.modal.auth .auth-install')`, 'install offered', 30_000);
-    if (await app.evaluate(`!!document.querySelector('.modal.auth .auth-terminal')`)) throw new Error('a login terminal was opened');
+    await app.until(`document.querySelector(${js(tid('usage-empty'))})?.textContent.includes('Brak podłączonych kont')`, 'empty limits panel');
+    await app.click(`${tid('usage-empty-buttons')} button`, 'Claude');
+    await app.until(`!!document.querySelector(${js(tid('dialog-auth-install'))})`, 'install offered', 30_000);
+    if (await app.evaluate(`!!document.querySelector(${js(`${tid('dialog-auth')} ${tid('auth-terminal')}`)})`)) throw new Error('a login terminal was opened');
     await shoot(app, 'B1-install-offered.png');
-    await app.click('.modal.auth .auth-install');
-    await app.until(`!!document.querySelector('.modal.install .install-go') && !document.querySelector('.modal.install .install-go').disabled`, 'install window');
+    await app.click(tid('dialog-auth-install'));
+    await app.until(`!!document.querySelector(${js(tid('dialog-install-install'))}) && !document.querySelector(${js(tid('dialog-install-install'))}).disabled`, 'install window');
     await shoot(app, 'B2-install-window.png');
-    await app.click('.modal.install .install-go');
-    await app.until(`document.querySelector('.modal.install')?.textContent.includes('Za chwilę uruchomi się logowanie')`, 'install succeeded, login follows', 60_000);
+    await app.click(tid('dialog-install-install'));
+    await app.until(`document.querySelector(${js(tid('dialog-install'))})?.textContent.includes('Za chwilę uruchomi się logowanie')`, 'install succeeded, login follows', 60_000);
     await shoot(app, 'B3-installed-login-follows.png');
-    await app.until(`document.querySelector('.modal.auth h3')?.textContent === 'Dodaj konto Claude' && !document.querySelector('.modal.install')`, 'login started by itself', 15_000);
+    await app.until(`document.querySelector(${js(tid('dialog-auth-title'))})?.textContent === 'Dodaj konto Claude' && !document.querySelector(${js(tid('dialog-install'))})`, 'login started by itself', 15_000);
     await pasteCode(app, true);
-    await app.until(`!!document.querySelector('.modal.auth .auth-make-main')`, 'added and offered as main', 30_000);
+    await app.until(`!!document.querySelector(${js(tid('dialog-auth-make-main'))})`, 'added and offered as main', 30_000);
     await shoot(app, 'B4-added-after-install.png');
   } finally { await app.close(); }
   console.log('OK B: install offered and the login continued');

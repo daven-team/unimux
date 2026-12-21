@@ -55,9 +55,9 @@ function TabHeader({ doc, sessionId, children }: { doc: FileDocument; sessionId:
         // A MySQL database is the schema: "shop.orders", or the SQL tab's default database (none: the whole server).
         ? (ref.kind === 'table' ? `${ref.schema}.${ref.table}` : ref.kind === 'ddl' ? `${ref.schema}.${ref.name}` : ref.database)
         : `${ref.database}${ref.kind === 'table' ? ` · ${ref.schema}.${ref.table}` : ref.kind === 'ddl' ? ` · ${ref.schema}.${ref.name}` : ''}`}</span>
-      {(session ? session.readOnly : connection?.readOnly) && <span className="db-ro" data-field="ro" title={tr('To połączenie jest tylko do odczytu')}>RO</span>}
-      {session && connection && session.readOnly !== connection.readOnly && <span className="db-meta" data-field="ro-pending" title={tr('Zmiana trybu tylko do odczytu zadziała po ponownym połączeniu')}>{tr(connection.readOnly ? 'RO po ponownym połączeniu' : 'zapis po ponownym połączeniu')}</span>}
-      {session?.state === 'connected' && session.tls !== undefined && <span className={`db-tls ${session.tls ? 'on' : 'off'}`} data-field="tls"
+      {(session ? session.readOnly : connection?.readOnly) && <span className="db-ro" data-testid="db-field-ro" data-field="ro" title={tr('To połączenie jest tylko do odczytu')}>RO</span>}
+      {session && connection && session.readOnly !== connection.readOnly && <span className="db-meta" data-testid="db-field-ro-pending" data-field="ro-pending" title={tr('Zmiana trybu tylko do odczytu zadziała po ponownym połączeniu')}>{tr(connection.readOnly ? 'RO po ponownym połączeniu' : 'zapis po ponownym połączeniu')}</span>}
+      {session?.state === 'connected' && session.tls !== undefined && <span className={`db-tls ${session.tls ? 'on' : 'off'}`} data-testid="db-field-tls" data-field="tls"
         title={session.tls && connection?.tls !== 'verify-full' ? tr('Szyfrowane, ale certyfikat serwera nie jest sprawdzany') : undefined}>
         {!session.tls ? tr('Połączenie nieszyfrowane') : connection?.tls === 'verify-full' ? tr('Połączenie szyfrowane (TLS)') : tr('TLS bez weryfikacji certyfikatu')}</span>}
       {session?.serverVersion && <span className="db-meta" title={session.serverVersion}>{session.serverVersion.split(' ').slice(0, 2).join(' ')}</span>}
@@ -103,7 +103,7 @@ function ValueViewer({ target, onClose }: { target: ViewerTarget; onClose: () =>
       </div>
       {error ? <div className="db-error" role="alert">{error}</div>
         : !full ? <div className="db-status">{tr('Wczytywanie…')}</div>
-          : full.value === null && !target.onApply ? <div className="db-null big">NULL</div>
+          : full.value === null && !target.onApply ? <div data-testid="db-null" className="db-null big">NULL</div>
             : <textarea className="input mono db-viewer-text" value={text} readOnly={!target.onApply} spellCheck={false} onChange={(e) => { setText(e.target.value); setInputError(null); }} />}
       {inputError && <div className="db-error" role="alert">{inputError}</div>}
       <div className="db-viewer-foot">
@@ -123,14 +123,14 @@ function SqlPreview({ sql, onClose, onSave }: { sql: string; onClose: () => void
   const { tr } = useI18n();
   return (
     <div className="db-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}>
-      <div className="modal db-preview" role="dialog" aria-label={tr('SQL zmian')}>
-        <div className="modal-head"><h3>{tr('SQL zmian')}</h3><button className="btn ghost icon" aria-label={tr('Zamknij')} onClick={onClose}><IX /></button></div>
-        <div className="modal-body"><pre className="db-preview-sql">{sql}</pre></div>
-        <div className="modal-foot">
-          <button className="btn" onClick={() => window.mc.clipboardWrite(sql)}>{tr('Kopiuj')}</button>
+      <div data-testid="dialog-db-preview" className="modal db-preview" role="dialog" aria-label={tr('SQL zmian')}>
+        <div className="modal-head"><h3 data-testid="dialog-db-preview-title">{tr('SQL zmian')}</h3><button data-testid="dialog-db-preview-close" className="btn ghost icon" aria-label={tr('Zamknij')} onClick={onClose}><IX /></button></div>
+        <div className="modal-body"><pre data-testid="db-preview-sql" className="db-preview-sql">{sql}</pre></div>
+        <div data-testid="dialog-db-preview-foot" className="modal-foot">
+          <button data-testid="dialog-db-preview-copy" className="btn" onClick={() => window.mc.clipboardWrite(sql)}>{tr('Kopiuj')}</button>
           <span className="grow" />
-          <button className="btn" autoFocus onClick={onClose}>{tr('Zamknij')}</button>
-          {onSave && <button className="btn primary" data-action="preview-save" onClick={onSave}>{tr('Zapisz zmiany')}</button>}
+          <button data-testid="dialog-db-preview-cancel" className="btn" autoFocus onClick={onClose}>{tr('Zamknij')}</button>
+          {onSave && <button data-testid="dialog-db-preview-save" className="btn primary" data-action="preview-save" onClick={onSave}>{tr('Zapisz zmiany')}</button>}
         </div>
       </div>
     </div>
@@ -260,7 +260,7 @@ function DbTableView({ id }: { id: string }) {
   const to = st.offset + st.rows.length;
 
   return (
-    <section className="db-tab db-table-tab" aria-label={doc.name}>
+    <section data-testid={`db-tab-${id}`} data-kind="table" className="db-tab db-table-tab" aria-label={doc.name}>
       <TabHeader doc={doc} sessionId={st.sessionId}>
         {info?.rowEstimate !== null && info?.rowEstimate !== undefined && info.rowEstimate >= 0 && <span className="db-meta" title={tr('Szacunek z pg_class.reltuples')}>{tr('około {count} wierszy', { count: nf.format(Math.round(info.rowEstimate)) })}</span>}
         {st.timeMs !== null && <span className="db-meta">{st.timeMs} ms</span>}
@@ -269,7 +269,7 @@ function DbTableView({ id }: { id: string }) {
         <button className="btn small ghost" title={tr('Odśwież')} aria-label={tr('Odśwież')} data-action="refresh" onClick={() => void loadPage(id)}><RefreshIcon spinning={st.loading} /></button>
         <form className="db-where" onSubmit={(e) => { e.preventDefault(); void loadPage(id, { filter, offset: 0 }); }}>
           <span className="db-where-label">WHERE</span>
-          <input className="input mono" data-field="where" value={filter} spellCheck={false} placeholder={dialectOf(ref.connectionId) === 'postgres' ? "id > 100 AND name ILIKE '%a%'" : "id > 100 AND name LIKE '%a%'"} maxLength={DB_LIMITS.filter}
+          <input className="input mono" data-testid="db-field-where" data-field="where" value={filter} spellCheck={false} placeholder={dialectOf(ref.connectionId) === 'postgres' ? "id > 100 AND name ILIKE '%a%'" : "id > 100 AND name LIKE '%a%'"} maxLength={DB_LIMITS.filter}
             title={tr('Warunek działa w transakcji tylko do odczytu, ale nie jest piaskownicą: wpisuj tylko warunki, którym ufasz.')}
             onChange={(e) => setFilter(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && filter) { e.stopPropagation(); setFilter(''); void loadPage(id, { filter: '', offset: 0 }); } }} />
           {st.filter && <button type="button" className="btn small ghost" onClick={() => { setFilter(''); void loadPage(id, { filter: '', offset: 0 }); }}>{tr('Wyczyść')}</button>}
@@ -280,17 +280,17 @@ function DbTableView({ id }: { id: string }) {
         </Select>
         <button className="btn small ghost" disabled={st.offset === 0 || st.loading} aria-label={tr('Pierwsza strona')} onClick={() => void loadPage(id, { offset: 0 })}>«</button>
         <button className="btn small ghost" disabled={st.offset === 0 || st.loading} aria-label={tr('Poprzednia strona')} data-action="prev-page" onClick={() => void loadPage(id, { offset: Math.max(0, st.offset - st.pageSize) })}>‹</button>
-        <span className="db-pageinfo" data-field="pageinfo">{st.rows.length ? `${nf.format(from)}-${nf.format(to)}` : '0'}</span>
+        <span className="db-pageinfo" data-testid="db-field-pageinfo" data-field="pageinfo">{st.rows.length ? `${nf.format(from)}-${nf.format(to)}` : '0'}</span>
         <button className="btn small ghost" disabled={!st.hasMore || st.loading} aria-label={tr('Następna strona')} data-action="next-page" onClick={() => void loadPage(id, { offset: st.offset + st.pageSize })}>›</button>
       </div>
       <div className="db-toolbar db-edit-bar">
-        {readOnly ? <span className="db-note" data-field="readonly-note">{readOnly}</span> : <>
+        {readOnly ? <span className="db-note" data-testid="db-field-readonly-note" data-field="readonly-note">{readOnly}</span> : <>
           <button className="btn small" data-action="add-row" disabled={st.saving} onClick={() => { setStaged(id, addInsert(staged, uid())); setReveal((r) => ({ row: rowCount, seq: (r?.seq ?? 0) + 1 })); }}>{tr('Dodaj wiersz')}</button>
           <button className="btn small" disabled={!selRows.length || st.saving} onClick={() => duplicateRows(selRows)}>{tr('Duplikuj')}</button>
           <button className="btn small" disabled={!selRows.length || st.saving} data-action="delete-rows" onClick={() => deleteRows(selRows)}>{tr('Usuń')}</button>
         </>}
         <span className="grow" />
-        {pending > 0 && <span className="db-pending" data-field="pending">{tr('Zmiany do zapisania: {count}', { count: pending })}</span>}
+        {pending > 0 && <span className="db-pending" data-testid="db-field-pending" data-field="pending">{tr('Zmiany do zapisania: {count}', { count: pending })}</span>}
         {pending > 0 && <button className="btn small" data-action="show-sql" onClick={() => void showSql()}>{tr('Pokaż SQL')}</button>}
         {pending > 0 && <button className="btn small" data-action="discard" disabled={st.saving} onClick={() => void discard()}>{tr('Cofnij zmiany')}</button>}
         {pending > 0 && <button className="btn small primary" data-action="save" disabled={st.saving || !!readOnly} onClick={() => void applyStaged(id)}>{st.saving ? tr('Zapisywanie…') : tr('Zapisz zmiany')}</button>}
@@ -301,8 +301,8 @@ function DbTableView({ id }: { id: string }) {
         ])}>{tr('Eksport')}</button>
       </div>
       {prompt && <div className="db-tab-login"><DbLogin sessionId={prompt} /></div>}
-      {st.error && <div className="db-error" role="alert" data-field="error">{st.error}<button className="btn small ghost" onClick={() => void loadPage(id)}>{tr('Ponów')}</button></div>}
-      {st.notice && <div className="db-notice" role="status">{st.notice}</div>}
+      {st.error && <div className="db-error" role="alert" data-testid="db-field-error" data-field="error">{st.error}<button className="btn small ghost" onClick={() => void loadPage(id)}>{tr('Ponów')}</button></div>}
+      {st.notice && <div data-testid="db-notice" className="db-notice" role="status">{st.notice}</div>}
       <div className="db-tab-body">
         <DbGrid label={doc.name} columns={columns} rowCount={rowCount} cell={cell} rowState={rowState} firstNumber={from} sort={st.sort}
           onSort={changeSort} canEdit={canEdit} onEdit={onEdit} onOpenValue={openValue} onDeleteKey={locked ? undefined : deleteRows}
@@ -403,7 +403,7 @@ function DbSqlView({ id }: { id: string }) {
   const rowsCountLabel = (r: SqlResult) => (r.columns ? tr('{count} wierszy', { count: r.rows.length }) + (r.hasMore ? '+' : '') : r.error ? tr('błąd') : r.command ?? '');
 
   return (
-    <section className="db-tab db-sql-tab" aria-label={doc.name}>
+    <section data-testid={`db-tab-${id}`} data-kind="sql" className="db-tab db-sql-tab" aria-label={doc.name}>
       <TabHeader doc={doc} sessionId={st.sessionId}>
         {st.connecting && <span className="db-meta">{tr('łączenie…')}</span>}
         {session?.state === 'connected' && <span className="db-state connected" title={tr('połączono')} />}
@@ -414,11 +414,11 @@ function DbSqlView({ id }: { id: string }) {
         <button className="btn small" data-action="cancel" disabled={!st.running} onClick={() => void cancelSql(id)}><IStop /> {tr('Anuluj')}</button>
         <span className="db-sep" />
         <label className="check db-txmode" title={tr('Tryb transakcji: zmiany czekają na COMMIT albo ROLLBACK')}>
-          <input type="checkbox" data-field="txmode" checked={tx !== 'idle'} disabled={st.running} onChange={(e) => void toggleTx(e.target.checked)} />
+          <input type="checkbox" data-testid="db-field-txmode" data-field="txmode" checked={tx !== 'idle'} disabled={st.running} onChange={(e) => void toggleTx(e.target.checked)} />
           {tr('Transakcja')}
         </label>
         {tx !== 'idle' && <>
-          <span className={`db-tx ${tx}`} data-field="tx">{tx === 'failed' ? tr('transakcja przerwana - tylko ROLLBACK') : tr('transakcja otwarta')}</span>
+          <span className={`db-tx ${tx}`} data-testid="db-field-tx" data-field="tx">{tx === 'failed' ? tr('transakcja przerwana - tylko ROLLBACK') : tr('transakcja otwarta')}</span>
           <button className="btn small" data-action="commit" disabled={st.running || tx === 'failed'} onClick={() => void sqlTransaction(id, 'commit')}>COMMIT</button>
           <button className="btn small" data-action="rollback" disabled={st.running} onClick={() => void sqlTransaction(id, 'rollback')}>ROLLBACK</button>
         </>}
@@ -428,7 +428,7 @@ function DbSqlView({ id }: { id: string }) {
         <button className={`btn small ghost ${historyOpen ? 'on' : ''}`} data-action="history" aria-pressed={historyOpen} onClick={() => setHistoryOpen((v) => !v)}>{tr('Historia')}</button>
       </div>
       {prompt && <div className="db-tab-login"><DbLogin sessionId={prompt} /></div>}
-      {st.error && <div className="db-error" role="alert" data-field="error">{st.error}</div>}
+      {st.error && <div className="db-error" role="alert" data-testid="db-field-error" data-field="error">{st.error}</div>}
       <div className="db-sql-main">
       <div className="db-sql-body" ref={body}>
         <div className="db-sql-top" style={{ flexBasis: `${split * 100}%` }}>
@@ -440,35 +440,35 @@ function DbSqlView({ id }: { id: string }) {
         <div className="db-results">
           <div className="db-result-tabs" role="tablist">
             {st.results.map((r, i) => (
-              <button key={r.index} role="tab" aria-selected={shown?.index === r.index} className={`db-result-tab ${shown?.index === r.index ? 'on' : ''} ${r.error ? 'error' : ''}`}
+              <button key={r.index} data-testid="db-result-tab" role="tab" aria-selected={shown?.index === r.index} className={`db-result-tab ${shown?.index === r.index ? 'on' : ''} ${r.error ? 'error' : ''}`}
                 onClick={() => { useDbTabs.setState((s) => ({ ...s, [id]: { ...(s[id] as SqlTabState), shown: r.index } })); if (r.error) showError(r); }}>
                 {tr('Wynik {n}', { n: i + 1 })}{r.set ? <span className="db-meta" title={tr('Kolejny zestaw wyników tej samej instrukcji')}> · #{r.set}</span> : null} <span className="db-meta">{rowsCountLabel(r)}</span>
               </button>
             ))}
-            <button role="tab" aria-selected={st.shown === 'messages'} className={`db-result-tab ${st.shown === 'messages' ? 'on' : ''}`} data-tab="messages"
+            <button data-testid="db-result-tab" role="tab" aria-selected={st.shown === 'messages'} className={`db-result-tab ${st.shown === 'messages' ? 'on' : ''}`} data-tab="messages"
               onClick={() => useDbTabs.setState((s) => ({ ...s, [id]: { ...(s[id] as SqlTabState), shown: 'messages' } }))}>{tr('Wiadomości')}</button>
           </div>
           {st.shown === 'messages' || !shown ? (
-            <div className="db-messages" data-field="messages">
+            <div className="db-messages" data-testid="db-field-messages" data-field="messages">
               {!st.results.length && !st.running && <div className="db-status">{tr('Uruchom zapytanie: Ctrl+Enter (instrukcja pod kursorem) albo Ctrl+Shift+Enter (cały skrypt).')}</div>}
               {st.results.map((r, i) => (
-                <div key={r.index} className={`db-msg ${r.error ? 'error' : ''}`}>
+                <div key={r.index} data-testid="db-msg" data-state={r.error ? 'error' : undefined} className={`db-msg ${r.error ? 'error' : ''}`}>
                   <span className="db-msg-n">{i + 1}</span>
                   <span className="db-msg-sql">{r.set ? `#${r.set} ` : ''}{st.runText.slice(r.start, r.end).replace(/\s+/g, ' ').slice(0, 160)}</span>
                   <span className="db-msg-res">{r.error ?? `${r.command ?? ''}${r.rowCount !== null ? ` · ${tr('wiersze: {count}', { count: r.rowCount })}` : ''}`}{r.timeMs !== null ? ` · ${r.timeMs} ms` : ''}</span>
                   {r.readOnly && <button className="btn small" onClick={() => void overrideRun()}>{tr('Uruchom z zapisem (jednorazowo)')}</button>}
                 </div>
               ))}
-              {st.cancelled && <div className="db-msg error">{tr('Zapytanie anulowano')}</div>}
-              {st.notices.map((n, i) => <div key={`n${i}`} className="db-msg notice">{n}</div>)}
+              {st.cancelled && <div data-testid="db-msg" data-state="error" className="db-msg error">{tr('Zapytanie anulowano')}</div>}
+              {st.notices.map((n, i) => <div key={`n${i}`} data-testid="db-msg" data-state="notice" className="db-msg notice">{n}</div>)}
             </div>
           ) : shown.error ? (
-            <div className="db-messages"><div className="db-msg error" data-field="result-error">{shown.error}
+            <div className="db-messages"><div data-testid="db-msg" data-state="error" className="db-msg error" data-field="result-error">{shown.error}
               {shown.readOnly && <button className="btn small" onClick={() => void overrideRun()}>{tr('Uruchom z zapisem (jednorazowo)')}</button>}</div></div>
           ) : shown.columns ? (
             <ResultGrid key={`${st.queryId}:${shown.index}`} id={id} result={shown} name={doc.name} />
           ) : (
-            <div className="db-messages"><div className="db-msg" data-field="affected">{shown.command}{shown.rowCount !== null ? ` · ${tr('wiersze: {count}', { count: shown.rowCount })}` : ''}{shown.timeMs !== null ? ` · ${shown.timeMs} ms` : ''}</div></div>
+            <div className="db-messages"><div data-testid="db-msg" className="db-msg" data-field="affected">{shown.command}{shown.rowCount !== null ? ` · ${tr('wiersze: {count}', { count: shown.rowCount })}` : ''}{shown.timeMs !== null ? ` · ${shown.timeMs} ms` : ''}</div></div>
           )}
         </div>
       </div>
@@ -485,15 +485,15 @@ function ResultGrid({ id, result, name }: { id: string; result: SqlResult; name:
   const columns: GridColumn[] = (result.columns ?? []).map((c) => ({ name: c.name, typeName: c.typeName, kind: c.kind }));
   const cell = (r: number, c: number): GridCell => ({ value: result.rows[r]?.[c] ?? null });
   return (
-    <div className="db-result-body">
+    <div data-testid="db-result" className="db-result-body">
       <div className="db-tab-body">
         <DbGrid label={name} columns={columns} rowCount={result.rows.length} cell={cell} widths={widths} onWidths={setWidths}
           onOpenValue={(r, c) => setViewer({ title: columns[c].name, kind: columns[c].kind, typeName: columns[c].typeName, value: result.rows[r][c] })} />
         {viewer && <ValueViewer target={viewer} onClose={() => setViewer(null)} />}
       </div>
-      <div className="db-result-foot">
-        <span className="db-meta" data-field="result-rows">{tr('{count} wierszy', { count: result.rows.length })}{result.timeMs !== null ? ` · ${result.timeMs} ms` : ''}</span>
-        {result.capped && <span className="db-note" data-field="capped">{tr('Wczytano {count} wierszy - więcej nie mieści się w tym widoku', { count: result.rows.length })}</span>}
+      <div data-testid="db-result-foot" className="db-result-foot">
+        <span className="db-meta" data-testid="db-field-result-rows" data-field="result-rows">{tr('{count} wierszy', { count: result.rows.length })}{result.timeMs !== null ? ` · ${result.timeMs} ms` : ''}</span>
+        {result.capped && <span className="db-note" data-testid="db-field-capped" data-field="capped">{tr('Wczytano {count} wierszy - więcej nie mieści się w tym widoku', { count: result.rows.length })}</span>}
         {result.hasMore && !result.closed && !result.capped && <button className="btn small" data-action="load-more" disabled={result.loadingMore} onClick={() => void loadMore(id, result.index)}>{result.loadingMore ? tr('Wczytywanie…') : tr('Wczytaj więcej')}</button>}
         {result.truncated && <span className="db-note">{tr('Wynik obcięty do {count} wierszy (instrukcja nie jest zwykłym odczytem)', { count: result.rows.length })}</span>}
         {result.hasMore && result.closed && <span className="db-note">{tr('Wynik zamknięty - uruchom zapytanie ponownie, aby wczytać więcej')}</span>}
@@ -518,7 +518,7 @@ function DbDdlView({ id }: { id: string }) {
   useEffect(() => { if (!st) void loadDdl(id); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const connection = connectionOf(ref);
   return (
-    <section className="db-tab db-ddl-tab" aria-label={doc.name}>
+    <section data-testid={`db-tab-${id}`} data-kind="ddl" className="db-tab db-ddl-tab" aria-label={doc.name}>
       <TabHeader doc={doc} sessionId={null}>
         <span className="db-meta">DDL</span>
       </TabHeader>

@@ -186,13 +186,13 @@ export default function RedisKeyBrowser({ tabId, ref, readOnly }: RedisViewProps
   };
 
   return (
-    <div className="redis-browser">
-      <section className="redis-keys-pane" aria-label={tr('Przeglądarka kluczy')}>
+    <div data-testid="redis-browser" className="redis-browser">
+      <section data-testid="redis-keys-pane" className="redis-keys-pane" aria-label={tr('Przeglądarka kluczy')}>
         <div className="redis-toolbar">
-          <Select className="select redis-db-select" value={String(ref.db)} title={tr('Baza danych')} onChange={(e) => switchDb(Number(e.target.value))}>
+          <Select testId="redis-db-select" className="select redis-db-select" value={String(ref.db)} title={tr('Baza danych')} onChange={(e) => switchDb(Number(e.target.value))}>
             {Array.from({ length: Math.max(dbCount, ref.db + 1) }, (_, i) => <option key={i} value={String(i)}>{`DB ${i}${dbKeys(i) ? ` (${dbKeys(i).toLocaleString()})` : ''}`}</option>)}
           </Select>
-          <Select className="select redis-type-select" value={b.type} title={tr('Typ')} onChange={(e) => { patchB(tabId, { type: e.target.value }); void loadKeys(tabId, true); }}>
+          <Select testId="redis-type-select" className="select redis-type-select" value={b.type} title={tr('Typ')} onChange={(e) => { patchB(tabId, { type: e.target.value }); void loadKeys(tabId, true); }}>
             <option value="">{tr('Wszystkie typy')}</option>
             {REDIS_EDITABLE_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
           </Select>
@@ -200,33 +200,33 @@ export default function RedisKeyBrowser({ tabId, ref, readOnly }: RedisViewProps
           <button className="btn small icon ghost" title={tr('Odśwież')} aria-label={tr('Odśwież')} onClick={refresh}><RefreshIcon spinning={b.loading} /></button>
         </div>
         <div className="redis-toolbar sub">
-          <form className="redis-search" onSubmit={(e) => { e.preventDefault(); void loadKeys(tabId, true); }}>
+          <form data-testid="redis-search" className="redis-search" onSubmit={(e) => { e.preventDefault(); void loadKeys(tabId, true); }}>
             <ISearch />
             <input className="input" value={b.pattern} placeholder={tr('Szukaj kluczy lub wzorzec, np. user:*')} aria-label={tr('Wzorzec kluczy')} spellCheck={false}
               onChange={(e) => patchB(tabId, { pattern: e.target.value })} />
           </form>
         </div>
         <div className="redis-toolbar sub">
-          <div className="redis-seg" role="group" aria-label={tr('Widok kluczy')}>
+          <div data-testid="redis-seg" className="redis-seg" role="group" aria-label={tr('Widok kluczy')}>
             <button className={b.mode === 'tree' ? 'on' : ''} aria-pressed={b.mode === 'tree'} onClick={() => patchB(tabId, { mode: 'tree' })}>{tr('Drzewo')}</button>
             <button className={b.mode === 'flat' ? 'on' : ''} aria-pressed={b.mode === 'flat'} onClick={() => patchB(tabId, { mode: 'flat' })}>{tr('Lista')}</button>
           </div>
           <span className="grow" />
-          {!readOnly && <button className="btn small redis-pattern-delete" disabled={offline} onClick={() => setDialog({ pattern: scanPattern(b.applied) ?? '*' })}>{tr('Usuń wg wzorca…')}</button>}
-          {!readOnly && <button className="btn small primary redis-new-key" disabled={offline} onClick={() => setDialog('new')}><IPlus /> {tr('Nowy klucz')}</button>}
+          {!readOnly && <button data-testid="redis-pattern-delete" className="btn small redis-pattern-delete" disabled={offline} onClick={() => setDialog({ pattern: scanPattern(b.applied) ?? '*' })}>{tr('Usuń wg wzorca…')}</button>}
+          {!readOnly && <button data-testid="redis-new-key" className="btn small primary redis-new-key" disabled={offline} onClick={() => setDialog('new')}><IPlus /> {tr('Nowy klucz')}</button>}
         </div>
         {b.error && <div className="redis-error-text pad" role="alert">{b.error}</div>}
-        <VirtualList className="redis-key-list" label={tr('Przeglądarka kluczy')} count={rows.length} rowHeight={ROW} active={activeIndex}
+        <VirtualList testId="redis-keys-list" className="redis-key-list" label={tr('Przeglądarka kluczy')} count={rows.length} rowHeight={ROW} active={activeIndex}
           onMove={(i) => { if (rows[i]) activate(rows[i]); }} onKey={onListKey}
           row={(i) => {
             const r = rows[i];
             if (r.kind === 'folder') {
               const path = r.id.slice(2);
               return (
-                <div className="redis-key-row folder" style={{ paddingLeft: 8 + r.depth * 14 }} onClick={() => { patchB(tabId, { active: r.id }); toggleFolder(path); }}
+                <div data-testid={`redis-folder-${path}`} className="redis-key-row folder" style={{ paddingLeft: 8 + r.depth * 14 }} onClick={() => { patchB(tabId, { active: r.id }); toggleFolder(path); }}
                   onContextMenu={(e) => { e.preventDefault(); folderMenu(e.clientX, e.clientY, path); }}>
                   <span className={`redis-chev ${r.open ? 'open' : ''}`}><IChevron /></span>
-                  <span className="redis-key-name">{r.name}</span>
+                  <span data-testid="redis-row-name" className="redis-key-name">{r.name}</span>
                   <span className="redis-count">{r.count.toLocaleString()}</span>
                 </div>
               );
@@ -234,28 +234,28 @@ export default function RedisKeyBrowser({ tabId, ref, readOnly }: RedisViewProps
             const id = r.id;
             const ttl = formatTtl(r.info.ttlMs);
             return (
-              <div className={`redis-key-row ${id === currentId ? 'current' : ''} ${selected.has(id) ? 'selected' : ''}`} title={redisDataDisplay(r.info.key)}
+              <div data-testid={`redis-key-${redisDataDisplay(r.info.key)}`} className={`redis-key-row ${id === currentId ? 'current' : ''} ${selected.has(id) ? 'selected' : ''}`} title={redisDataDisplay(r.info.key)}
                 style={{ paddingLeft: 8 + r.depth * 14 }} onClick={() => activate(r)}
                 onContextMenu={(e) => { e.preventDefault(); keyMenu(e.clientX, e.clientY, r.info); }}>
-                {!readOnly && <input type="checkbox" className="redis-key-check" tabIndex={-1} checked={selected.has(id)} aria-label={tr('Zaznacz')} onClick={(e) => e.stopPropagation()} onChange={() => toggleSelect(id)} />}
+                {!readOnly && <input type="checkbox" data-testid="redis-row-check" className="redis-key-check" tabIndex={-1} checked={selected.has(id)} aria-label={tr('Zaznacz')} onClick={(e) => e.stopPropagation()} onChange={() => toggleSelect(id)} />}
                 <TypeBadge type={r.info.type} />
-                <span className="redis-key-name">{r.name}</span>
+                <span data-testid="redis-row-name" className="redis-key-name">{r.name}</span>
                 <span className={`redis-ttl ${ttl ? '' : 'none'}`} title={ttl ? tr('Wygasa za {ttl}', { ttl }) : tr('Bez wygaśnięcia')}>{ttl ?? ''}</span>
                 <span className="redis-size">{r.info.memory !== undefined ? formatBytes(r.info.memory) : ''}</span>
               </div>
             );
           }}
           end={!done && b.cursor !== null ? (
-            <div className="redis-more"><button className="btn small redis-load-more" disabled={b.loading} onClick={() => void loadKeys(tabId, false)}>{b.loading ? tr('Wczytywanie…') : tr('Wczytaj więcej')}</button></div>
+            <div className="redis-more"><button data-testid="redis-load-more" className="btn small redis-load-more" disabled={b.loading} onClick={() => void loadKeys(tabId, false)}>{b.loading ? tr('Wczytywanie…') : tr('Wczytaj więcej')}</button></div>
           ) : rows.length === 0 && !b.loading && b.cursor !== null ? <div className="redis-empty muted">{tr('Brak kluczy')}</div> : null}
         />
-        <footer className="redis-foot">
-          <span className="muted redis-loaded">{done ? tr('Kluczy: {count}', { count: b.keys.length.toLocaleString() }) : tr('Wczytano kluczy: {count}', { count: b.keys.length.toLocaleString() })}</span>
+        <footer data-testid="redis-foot" className="redis-foot">
+          <span data-testid="redis-loaded" className="muted redis-loaded">{done ? tr('Kluczy: {count}', { count: b.keys.length.toLocaleString() }) : tr('Wczytano kluczy: {count}', { count: b.keys.length.toLocaleString() })}</span>
           <span className="grow" />
           {b.selected.length > 0 && <>
             <span className="muted">{tr('Zaznaczono: {count}', { count: b.selected.length })}</span>
             <button className="btn small ghost" onClick={() => patchB(tabId, { selected: [] })}>{tr('Odznacz')}</button>
-            {!readOnly && <button className="btn small danger redis-delete-selected" disabled={offline} onClick={() => void deleteSelected()}>{tr('Usuń zaznaczone')}</button>}
+            {!readOnly && <button data-testid="redis-delete-selected" className="btn small danger redis-delete-selected" disabled={offline} onClick={() => void deleteSelected()}>{tr('Usuń zaznaczone')}</button>}
           </>}
         </footer>
       </section>
@@ -304,19 +304,19 @@ function NewKeyDialog({ tabId, onClose, onCreated }: { tabId: string; onClose: (
   return (
     <RedisDialog title={tr('Nowy klucz')} onClose={onClose} actions={<>
       <button className="btn small" onClick={onClose}>{tr('Anuluj')}</button>
-      <button className="btn small primary redis-create" disabled={busy} onClick={() => void create()}>{tr('Utwórz')}</button>
+      <button data-testid="redis-create" className="btn small primary redis-create" disabled={busy} onClick={() => void create()}>{tr('Utwórz')}</button>
     </>}>
-      <label className="field"><span>{tr('Nazwa klucza')}</span><input className="input redis-new-name" autoFocus value={key} spellCheck={false} onChange={(e) => setKey(e.target.value)} /></label>
+      <label className="field"><span>{tr('Nazwa klucza')}</span><input data-testid="redis-new-name" className="input redis-new-name" autoFocus value={key} spellCheck={false} onChange={(e) => setKey(e.target.value)} /></label>
       <div className="field"><span>{tr('Typ')}</span>
-        <div className="redis-seg wrap" role="radiogroup" aria-label={tr('Typ')}>
+        <div data-testid="redis-seg" className="redis-seg wrap" role="radiogroup" aria-label={tr('Typ')}>
           {REDIS_EDITABLE_TYPES.map((t) => <button key={t} role="radio" aria-checked={type === t} className={type === t ? 'on' : ''} onClick={() => setType(t)}><TypeBadge type={t} /> {t}</button>)}
         </div>
       </div>
       {type === 'string' || type === 'list' || type === 'set'
-        ? <label className="field"><span>{firstLabel}</span><textarea className="textarea redis-new-value" rows={4} value={a} spellCheck={false} onChange={(e) => setA(e.target.value)} /></label>
+        ? <label className="field"><span>{firstLabel}</span><textarea data-testid="redis-new-value" className="textarea redis-new-value" rows={4} value={a} spellCheck={false} onChange={(e) => setA(e.target.value)} /></label>
         : <div className="redis-two">
           <label className="field"><span>{firstLabel}</span><input className="input redis-new-field" value={a} spellCheck={false} onChange={(e) => setA(e.target.value)} /></label>
-          <label className="field"><span>{type === 'zset' ? tr('Wynik') : tr('Wartość')}</span><input className="input redis-new-value" value={v} spellCheck={false} onChange={(e) => setV(e.target.value)} /></label>
+          <label className="field"><span>{type === 'zset' ? tr('Wynik') : tr('Wartość')}</span><input data-testid="redis-new-value" className="input redis-new-value" value={v} spellCheck={false} onChange={(e) => setV(e.target.value)} /></label>
         </div>}
       <label className="field"><span>{tr('Czas wygaśnięcia (opcjonalnie)')}</span><input className="input" value={ttl} placeholder={tr('np. 60, 5m, 2h, 1d')} onChange={(e) => setTtl(e.target.value)} /></label>
       {error && <p className="redis-error-text" role="alert">{error}</p>}
@@ -371,12 +371,12 @@ function PatternDeleteDialog({ tabId, initial, type, where, onClose, onDeleted }
   return (
     <RedisDialog title={tr('Usuń klucze wg wzorca')} onClose={cancel} actions={<>
       <button className="btn small" onClick={cancel}>{step === 'idle' ? tr('Anuluj') : tr('Przerwij')}</button>
-      <button className={`btn small ${ready ? 'danger' : 'primary'} redis-pattern-run`} disabled={step !== 'idle' || offline || empty === effective} onClick={() => void run()}>
+      <button data-testid="redis-pattern-run" className={`btn small ${ready ? 'danger' : 'primary'} redis-pattern-run`} disabled={step !== 'idle' || offline || empty === effective} onClick={() => void run()}>
         {!ready ? tr('Policz klucze') : tr('Usuń {count} kluczy', { count: countText })}
       </button>
     </>}>
-      <p className="muted redis-where">{where}</p>
-      <label className="field"><span>{tr('Wzorzec')}</span><input className="input redis-pattern-input mono" autoFocus value={pattern} placeholder="*" spellCheck={false} disabled={step !== 'idle'} onChange={(e) => setPattern(e.target.value)} /></label>
+      <p data-testid="redis-where" className="muted redis-where">{where}</p>
+      <label className="field"><span>{tr('Wzorzec')}</span><input data-testid="redis-pattern-input" className="input redis-pattern-input mono" autoFocus value={pattern} placeholder="*" spellCheck={false} disabled={step !== 'idle'} onChange={(e) => setPattern(e.target.value)} /></label>
       {!pattern.trim() && <p className="redis-warn-text">{tr('Pusty wzorzec oznacza wszystkie klucze (*).')}</p>}
       {type && <p className="muted">{tr('Tylko klucze typu {type}', { type })}</p>}
       {step === 'counting' && <p className="muted" role="status">{tr('Liczenie kluczy…')}</p>}

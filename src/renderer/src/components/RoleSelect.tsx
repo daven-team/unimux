@@ -7,7 +7,7 @@ import { delegationOf } from '../../../shared/delegation';
 export function RoleSelect({ value, disabled, onChange }: { value?: AgentRole; disabled?: boolean; onChange: (role?: AgentRole) => void }) {
   const { tr } = useI18n();
   const delegation = delegationOf({ settings: { delegation: useStore((st) => st.s.settings.delegation) } });
-  return <button type="button" className={`select role-select ${value ?? ''}`} aria-label={tr('Rola agenta')} aria-haspopup="menu" data-role={value ?? ''} disabled={disabled}
+  return <button type="button" data-testid="role-select" className={`select role-select ${value ?? ''}`} aria-label={tr('Rola agenta')} aria-haspopup="menu" data-role={value ?? ''} disabled={disabled}
     onClick={(e) => openMenuAt(e.currentTarget, [
       { header: tr('Rola / MCP') },
       { label: tr('Bez roli'), hint: !value ? '✓' : undefined, onClick: () => onChange(undefined) },

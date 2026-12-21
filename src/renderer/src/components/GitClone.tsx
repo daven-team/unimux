@@ -70,18 +70,18 @@ function CloneDialog({ target, onClose }: { target: CloneTarget; onClose(): void
   const title = target.kind === 'here' ? tr('Sklonuj repozytorium tutaj') : tr('Klonuj repozytorium');
 
   return (
-    <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
-      <div className="modal git-clone" role="dialog" aria-modal="true" aria-labelledby="git-clone-title">
+    <div data-testid="modal-overlay" className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+      <div data-testid="dialog-git-clone" className="modal git-clone" role="dialog" aria-modal="true" aria-labelledby="git-clone-title">
         <div className="modal-head">
-          <h3 id="git-clone-title">{title}</h3>
-          <button className="btn ghost icon" disabled={busy} onClick={close} aria-label={tr('Zamknij')}><IX /></button>
+          <h3 data-testid="dialog-git-clone-title" id="git-clone-title">{title}</h3>
+          <button data-testid="dialog-git-clone-close" className="btn ghost icon" disabled={busy} onClick={close} aria-label={tr('Zamknij')}><IX /></button>
         </div>
         <div className="modal-body">
           {target.kind === 'here' && <p className="muted git-clone-lead">{tr('Repozytorium trafi do folderu projektu „{name}”. Folder musi być pusty.', { name: target.projectName })}</p>}
           <div className="field">
             <label htmlFor="git-clone-url">{tr('Adres repozytorium')}</label>
             <input
-              id="git-clone-url" className={`input ${trimmed && !validUrl ? 'invalid' : ''}`} autoFocus spellCheck={false} maxLength={2000} value={url} disabled={busy}
+              id="git-clone-url" data-testid="git-clone-url" className={`input ${trimmed && !validUrl ? 'invalid' : ''}`} autoFocus spellCheck={false} maxLength={2000} value={url} disabled={busy}
               placeholder="https://github.com/owner/repo.git" onChange={(e) => { setUrl(e.target.value); setError(null); }} onKeyDown={onEnter}
             />
             {trimmed && !validUrl && <span className="git-clone-hint">{tr(INVALID_CLONE_URL)}</span>}
@@ -106,9 +106,9 @@ function CloneDialog({ target, onClose }: { target: CloneTarget; onClose(): void
           {busy && <div className="git-clone-progress" role="status"><RefreshIcon spinning />{tr('Klonowanie…')}</div>}
           {error && <div className="git-clone-error" role="alert">{errorText(error)}</div>}
         </div>
-        <div className="modal-foot">
-          <button className="btn" disabled={busy} onClick={close}>{tr('Anuluj')}</button>
-          <button className="btn primary" disabled={!ready} onClick={() => void clone()}>{busy && <RefreshIcon spinning />}{tr('Klonuj')}</button>
+        <div data-testid="dialog-git-clone-foot" className="modal-foot">
+          <button data-testid="dialog-git-clone-cancel" className="btn" disabled={busy} onClick={close}>{tr('Anuluj')}</button>
+          <button data-testid="dialog-git-clone-ok" className="btn primary" disabled={!ready} onClick={() => void clone()}>{busy && <RefreshIcon spinning />}{tr('Klonuj')}</button>
         </div>
       </div>
     </div>

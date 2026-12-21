@@ -159,13 +159,14 @@ function CaptionLayer() {
   const scale = size?.cssScale ?? 1;
   return (
     <>
-      <canvas ref={canvas} className="mc-caption" aria-hidden="true" />
+      <canvas ref={canvas} data-testid="caption-canvas" className="mc-caption" aria-hidden="true" />
       {/* The tooltip anchors are the buttons for assistive technology too (Narrator's scan mode, UI Automation Invoke): the
           pointer never reaches them (the native child is over them), an accessibility click does. */}
       {rects && BUTTONS.map((b) => (
         <div
           key={b}
           ref={(el) => { tips.current[b] = el; }}
+          data-testid={`caption-tip-${b}`}
           className="mc-caption-tip"
           role="button"
           tabIndex={-1}

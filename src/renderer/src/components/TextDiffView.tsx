@@ -10,7 +10,7 @@ export default function TextDiffView({ disk, editor, path, remote = false, finde
   const { tr } = useI18n();
   const { lines, total, width } = useMemo(() => diffView(disk, editor), [disk, editor]);
   return (
-    <div className="git-diff-view file-conflict-diff" aria-label={tr('Różnice: dysk i edytor')}>
+    <div data-testid="file-conflict-diff" className="git-diff-view file-conflict-diff" aria-label={tr('Różnice: dysk i edytor')}>
       <div className="git-diff-path muted" title={path}><span className="git-diff-source">{remote ? tr('- na serwerze, + w edytorze') : tr('- na dysku, + w edytorze')}</span>{' · '}{path}</div>
       {!lines.length ? <div className="git-diff-message muted">{tr('Brak różnic do pokazania.')}</div> : (
         <DiffLines lines={lines} width={width} label={tr('Różnice: dysk i edytor')} finder={finder}>

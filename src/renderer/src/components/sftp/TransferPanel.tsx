@@ -55,11 +55,11 @@ export function TransferPanel() {
   return (
     <section ref={section} className="sftp-transfers" aria-label={tr('Transfery')} style={height ? { '--sftp-transfers-height': `${height}px` } as CSSProperties : undefined}>
       <Splitter section={section} height={height} onChange={changeHeight} />
-      <div className="sftp-transfers-head">
+      <div data-testid="sftp-transfers-head" className="sftp-transfers-head">
         <strong>{tr('Transfery')}</strong>
         <span className="muted">{tr('{finished} z {files} plików', { finished: total.finished, files: total.files })} · {formatBytes(total.done, language)} / {formatBytes(total.total, language)}</span>
         <div className="sftp-progress overall" role="progressbar" aria-label={tr('Postęp ogólny')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: `${percent}%` }} /></div>
-        <span className="sftp-percent">{percent}%</span>
+        <span data-testid="sftp-percent" className="sftp-percent">{percent}%</span>
         <span className="grow" />
         <button type="button" className="btn small" disabled={!finished} onClick={() => void clearFinishedTransfers()}>{tr('Wyczyść zakończone')}</button>
       </div>
@@ -87,7 +87,7 @@ function TransferRow({ item }: { item: TransferItem }) {
   const dir = item.direction === 'upload' ? <IUpload /> : item.direction === 'download' ? <IDownload /> : <IArrowRight />;
   const dirLabel = tr(item.direction === 'upload' ? 'Wysyłanie' : item.direction === 'download' ? 'Pobieranie' : item.direction === 'move' || item.direction === 'local-move' ? 'Przenoszenie' : 'Kopiowanie');
   return (
-    <div className={`sftp-transfer ${item.state}`} data-transfer-id={item.id} data-state={item.state} title={`${item.source}\n${item.target}`}>
+    <div data-testid={`sftp-transfer-${item.id}`} className={`sftp-transfer ${item.state}`} data-transfer-id={item.id} data-state={item.state} title={`${item.source}\n${item.target}`}>
       <span className="sftp-transfer-dir" title={dirLabel} aria-label={dirLabel}>{dir}</span>
       <div className="sftp-transfer-main">
         <div className="sftp-transfer-line">

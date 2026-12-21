@@ -20,7 +20,7 @@ export function ContextMeter({ cell }: { cell: Cell }) {
     level === 'high' ? tr('Kontekst prawie pełny: agent wkrótce go skompaktuje.') : '',
   ].filter(Boolean).join('\n');
   return (
-    <span className={`meta-item context-meter ${level}`} title={title}>
+    <span data-testid={`context-meter-${cell.id}`} data-state={level} className={`meta-item context-meter ${level}`} title={title}>
       <span className="context-bar" aria-hidden="true"><span style={{ width: `${Math.max(2, usage.percent)}%` }} /></span>
       <span className="context-text">{tr('Kontekst {percent}%', { percent: usage.percent })}</span>
       {/* Narrow headers show the number alone (the word goes first, never the number). */}

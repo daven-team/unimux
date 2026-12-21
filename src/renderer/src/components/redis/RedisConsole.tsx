@@ -139,19 +139,19 @@ export default function RedisConsole({ tabId, ref, readOnly }: RedisViewProps) {
     }
   };
   return (
-    <div className="redis-console" onClick={(e) => { if (e.target === e.currentTarget) input.current?.focus(); }}>
-      <div className="redis-console-log" ref={log} role="log" aria-live="polite">
+    <div data-testid="redis-console" className="redis-console" onClick={(e) => { if (e.target === e.currentTarget) input.current?.focus(); }}>
+      <div data-testid="redis-console-log" className="redis-console-log" ref={log} role="log" aria-live="polite">
         {!output.length && <p className="muted redis-console-hint">{tr('Wpisz polecenie Redis, np. GET klucz. Tab uzupełnia nazwę, strzałki przewijają historię, Ctrl+L czyści.')}</p>}
         {output.map((e) => <EntryView key={e.id} entry={e} />)}
       </div>
       <div className="redis-console-input">
         {suggestions.length > 0 && (
-          <ul className="redis-suggest" role="listbox" aria-label={tr('Podpowiedzi')}>
+          <ul data-testid="redis-suggest" className="redis-suggest" role="listbox" aria-label={tr('Podpowiedzi')}>
             {suggestions.map((s, i) => <li key={s} role="option" aria-selected={i === pick} className={i === pick ? 'on' : ''} onMouseDown={(e) => { e.preventDefault(); setLine(`${s} `); input.current?.focus(); }}>{s}</li>)}
           </ul>
         )}
         <span className="redis-prompt">db{ref.db}&gt;</span>
-        <input ref={input} className="redis-console-line" value={line} spellCheck={false} autoComplete="off" aria-label={tr('Polecenie Redis')} readOnly={busy} aria-busy={busy}
+        <input ref={input} data-testid="redis-console-line" className="redis-console-line" value={line} spellCheck={false} autoComplete="off" aria-label={tr('Polecenie Redis')} readOnly={busy} aria-busy={busy}
           placeholder={readOnly ? tr('Tylko do odczytu: polecenia zapisu są blokowane') : ''} onChange={(e) => { setLine(e.target.value); setAt(null); }} onKeyDown={onKey} />
         {busy && <span className="muted">{tr('Wykonywanie…')}</span>}
         <button className="btn ghost icon small redis-console-menu" aria-label={tr('Więcej akcji')} title={tr('Więcej akcji')} onClick={(e) => openMenuAt(e.currentTarget, [
@@ -166,8 +166,8 @@ export default function RedisConsole({ tabId, ref, readOnly }: RedisViewProps) {
 /** One entry of the output; memoized, so a new entry renders only itself. */
 const EntryView = memo(function EntryView({ entry: e }: { entry: Entry }) {
   const { tr } = useI18n();
-  if (e.kind === 'command') return <div className="redis-console-cmd"><span className="redis-prompt">db{e.db}&gt;</span> {e.line}</div>;
-  if (e.kind === 'note') return <div className={`redis-console-note ${e.tone}`}>{e.text}{e.action && <button className="btn small" onClick={e.action.run}>{e.action.label}</button>}</div>;
+  if (e.kind === 'command') return <div data-testid="redis-console-cmd" className="redis-console-cmd"><span className="redis-prompt">db{e.db}&gt;</span> {e.line}</div>;
+  if (e.kind === 'note') return <div data-testid="redis-console-note" data-tone={e.tone} className={`redis-console-note ${e.tone}`}>{e.text}{e.action && <button className="btn small" onClick={e.action.run}>{e.action.label}</button>}</div>;
   return (
     <div className="redis-console-reply">
       <Reply reply={e.reply} command={e.command} depth={0} />
@@ -183,18 +183,18 @@ const EntryView = memo(function EntryView({ entry: e }: { entry: Entry }) {
 function Reply({ reply, command, depth }: { reply: RedisReply; command: string; depth: number }) {
   const { tr } = useI18n();
   switch (reply.t) {
-    case 'simple': return <span className="rr simple">{reply.v}</span>;
-    case 'error': return <span className="rr error">(error) {reply.v}</span>;
-    case 'integer': return <span className="rr integer">(integer) {reply.v}</span>;
-    case 'null': return <span className="rr nil">(nil)</span>;
+    case 'simple': return <span data-testid="redis-reply" data-kind="simple" className="rr simple">{reply.v}</span>;
+    case 'error': return <span data-testid="redis-reply" data-kind="error" className="rr error">(error) {reply.v}</span>;
+    case 'integer': return <span data-testid="redis-reply" data-kind="integer" className="rr integer">(integer) {reply.v}</span>;
+    case 'null': return <span data-testid="redis-reply" data-kind="nil" className="rr nil">(nil)</span>;
     case 'bulk': return (
-      <span className="rr bulk">
-        {typeof reply.v !== 'string' && <span className="redis-bin" title={tr('Dane binarne')}>bin</span>}
+      <span data-testid="redis-reply" data-kind="bulk" className="rr bulk">
+        {typeof reply.v !== 'string' && <span data-testid="redis-bin" className="redis-bin" title={tr('Dane binarne')}>bin</span>}
         "{redisDataDisplay(reply.v)}"
         {reply.truncated && <span className="redis-cut"> {tr('(ucięto, całość: {bytes} B)', { bytes: reply.bytes })}</span>}
       </span>
     );
-    case 'array': return reply.items.length ? <ReplyArray reply={reply} command={command} depth={depth} /> : <span className="rr nil">(empty array)</span>;
+    case 'array': return reply.items.length ? <ReplyArray reply={reply} command={command} depth={depth} /> : <span data-testid="redis-reply" data-kind="nil" className="rr nil">(empty array)</span>;
   }
 }
 
@@ -214,10 +214,10 @@ function ReplyArray({ reply, command, depth }: { reply: Extract<RedisReply, { t:
       const k = reply.items[i * 2], v = reply.items[i * 2 + 1];
       rows.push(<tr key={i}><th>{k.t === 'bulk' || k.t === 'simple' ? (typeof k.v === 'string' ? k.v : redisDataDisplay(k.v)) : <Reply reply={k} command="" depth={depth + 1} />}</th><td><Reply reply={v} command="" depth={depth + 1} /></td></tr>);
     }
-    return <><table className="rr map"><tbody>{rows}</tbody></table>{more}</>;
+    return <><table data-testid="redis-reply" data-kind="map" className="rr map"><tbody>{rows}</tbody></table>{more}</>;
   }
   return (
-    <ol className="rr array">
+    <ol data-testid="redis-reply" data-kind="array" className="rr array">
       {reply.items.slice(0, visible).map((item, i) => <li key={i}><span className="rr-index">{i + 1})</span> <Reply reply={item} command="" depth={depth + 1} /></li>)}
       {more && <li>{more}</li>}
       {reply.length > reply.items.length && <li className="muted">{tr('… i jeszcze {count}', { count: reply.length - reply.items.length })}</li>}

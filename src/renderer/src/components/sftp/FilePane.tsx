@@ -363,50 +363,50 @@ export function FilePane(p: PaneProps) {
   const toolbarMenu = p.head !== null && !p.placeholder ? p.menu('toolbar', selected) : [];
   const empty = !rows.length && !f.loading && f.path !== null && !f.error;
   return (
-    <section className={`sftp-pane sftp-pane-${p.side}${p.extraColumns ? ' wide' : ''}`} aria-label={p.label}
+    <section data-testid={`sftp-pane-${p.side}`} className={`sftp-pane sftp-pane-${p.side}${p.extraColumns ? ' wide' : ''}`} aria-label={p.label}
       onDragOver={onDragOver} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null); }} onDrop={onDrop}>
       {p.head !== null && (
-        <div className="sftp-pane-head">
+        <div data-testid="sftp-pane-head" className="sftp-pane-head">
           {p.head}
           <span className="grow" />
           {!p.placeholder && (
             <>
-              <div className="sftp-filter">
+              <div data-testid="sftp-filter" className="sftp-filter">
                 <ISearch />
                 <input className="input" type="search" value={filter} placeholder={tr('Filtruj')} aria-label={tr('Filtruj')} spellCheck={false}
                   onChange={(e) => setFilter(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && filter) { e.stopPropagation(); setFilter(''); } }} />
               </div>
-              <button type="button" className="btn small sftp-actions" aria-haspopup="menu" disabled={!toolbarMenu.length}
+              <button type="button" data-testid="sftp-actions" className="btn small sftp-actions" aria-haspopup="menu" disabled={!toolbarMenu.length}
                 onClick={(e) => openMenuAt(e.currentTarget, toolbarMenu)}>{tr('Akcje')} <IChevron /></button>
             </>
           )}
         </div>
       )}
-      <div className="sftp-pathbar" style={p.placeholder ? { display: 'none' } : undefined}>
+      <div data-testid="sftp-pathbar" className="sftp-pathbar" style={p.placeholder ? { display: 'none' } : undefined}>
         <button type="button" className="btn ghost icon" aria-label={tr('Wstecz')} title={tr('Wstecz')} disabled={!f.canBack} onClick={p.onBack}><IArrowLeft /></button>
         <button type="button" className="btn ghost icon" aria-label={tr('Do przodu')} title={tr('Do przodu')} disabled={!f.canForward} onClick={p.onForward}><IArrowRight /></button>
         <button type="button" className="btn ghost icon" aria-label={tr('W górę')} title={tr('W górę')} disabled={!f.canUp} onClick={p.onUp}><IArrowUp /></button>
-        <PathBar path={f.path} crumbs={p.crumbs} over={over} input={p.pathInput} editing={editingPath && !p.placeholder} onEditing={setEditingPath}
+        <PathBar side={p.side} path={f.path} crumbs={p.crumbs} over={over} input={p.pathInput} editing={editingPath && !p.placeholder} onEditing={setEditingPath}
           onOpen={p.onOpen} onSelect={setPendingSelect} onDone={() => list.current?.focus({ preventScroll: true })} />
-        <button type="button" className={`btn ghost icon sftp-refresh${refreshing ? ' busy' : ''}`} aria-label={tr('Odśwież')} title={refreshing ? tr('Odświeżanie…') : tr('Odśwież')} aria-busy={refreshing}
+        <button type="button" data-testid="sftp-refresh" className={`btn ghost icon sftp-refresh${refreshing ? ' busy' : ''}`} aria-label={tr('Odśwież')} title={refreshing ? tr('Odświeżanie…') : tr('Odśwież')} aria-busy={refreshing}
           disabled={f.path === null} onClick={p.onRefresh}><RefreshIcon spinning={refreshing} /></button>
       </div>
       {p.placeholder ?? (
         <div className="sftp-table">
-          <div className="sftp-row sftp-columns" role="row">
+          <div data-testid="sftp-columns" className="sftp-row sftp-columns" role="row">
             {columns.map((c) => (
-              <button key={c.key} type="button" role="columnheader" className={`sftp-col sftp-col-${c.key}`}
+              <button key={c.key} type="button" role="columnheader" data-testid={`sftp-col-${c.key}`} className={`sftp-col sftp-col-${c.key}`}
                 aria-sort={sort.key === c.key ? (sort.desc ? 'descending' : 'ascending') : 'none'} onClick={() => setSort((s) => toggleSort(s, c.key))}>
                 {tr(c.label)}{sort.key === c.key && <span className={`sftp-sort${sort.desc ? ' desc' : ''}`}><IChevron /></span>}
               </button>
             ))}
           </div>
-          <div ref={list} className={`sftp-list${over === f.path ? ' drop' : ''}${f.loading && f.path !== null ? ' loading' : ''}`} role="grid" aria-label={p.label} aria-multiselectable tabIndex={0} aria-busy={f.loading}
+          <div ref={list} data-testid="sftp-list" className={`sftp-list${over === f.path ? ' drop' : ''}${f.loading && f.path !== null ? ' loading' : ''}`} role="grid" aria-label={p.label} aria-multiselectable tabIndex={0} aria-busy={f.loading}
             aria-rowcount={rows.length} onKeyDown={onKeyDown} onScroll={(e) => { const t = e.currentTarget.scrollTop; setView((v) => (v.top === t ? v : { ...v, top: t })); }}
             onContextMenu={(e) => { if (onEmptyPart(e)) onRowMenu(e, null); }}
             onMouseDown={onListMouseDown} onClickCapture={(e) => { if (swallowClick.current) { swallowClick.current = false; e.stopPropagation(); } }}>
             {upRow && (
-              <div className={`sftp-uprow${over !== null && over === f.parentPath ? ' drop' : ''}`} role="row" title={tr('Folder nadrzędny')}
+              <div data-testid="sftp-uprow" className={`sftp-uprow${over !== null && over === f.parentPath ? ' drop' : ''}`} role="row" title={tr('Folder nadrzędny')}
                 {...(f.parentPath ? { 'data-folder-path': f.parentPath } : {})}
                 onDoubleClick={p.onUp} onContextMenu={(ev) => { ev.preventDefault(); ev.stopPropagation(); }}>
                 <span className="sftp-col sftp-col-name"><span className="sftp-icon"><FolderIcon /></span><span className="sftp-name">..</span></span>
@@ -419,7 +419,7 @@ export function FilePane(p: PaneProps) {
               const folder = isFolderLike(e) && !e.unsafeName;
               const kind = kindLabel(e);
               return (
-                <div key={e.path || `unsafe-${slot.index}`} role="row" aria-rowindex={slot.index + 1} aria-selected={on}
+                <div key={e.path || `unsafe-${slot.index}`} data-testid={`sftp-row-${p.side}-${e.name}`} data-state={p.cutPaths?.has(e.path) ? 'cut' : undefined} role="row" aria-rowindex={slot.index + 1} aria-selected={on}
                   className={`sftp-row${on ? ' on' : ''}${sel.focus === e.path ? ' focus' : ''}${e.unsafeName ? ' unsafe' : ''}${over === e.path && folder ? ' drop' : ''}${p.cutPaths?.has(e.path) ? ' cut' : ''}`}
                   data-path={e.path} data-name={e.name} {...(folder ? { 'data-folder-path': e.path } : {})}
                   draggable={!e.unsafeName} onDragStart={(ev) => onDragStart(ev, e)} onDragEnd={() => { activeDrag = null; setOver(null); }}
@@ -433,7 +433,7 @@ export function FilePane(p: PaneProps) {
                   <span className="sftp-col sftp-col-mtime" title={e.mtime ? longDates.format(e.mtime) : undefined}>{e.mtime ? dates.format(e.mtime) : ''}</span>
                   <span className="sftp-col sftp-col-size">{isFolderLike(e) || e.kind === 'other' ? '' : formatBytes(e.size, language)}</span>
                   <span className="sftp-col sftp-col-kind">{tr(kind.key, kind.params)}</span>
-                  {p.extraColumns && <span className="sftp-col sftp-col-permissions">{e.permissions}</span>}
+                  {p.extraColumns && <span data-testid="sftp-col-permissions" className="sftp-col sftp-col-permissions">{e.permissions}</span>}
                   {p.extraColumns && <span className="sftp-col sftp-col-owner">{e.owner ?? ''}</span>}
                 </div>
               );
@@ -441,8 +441,8 @@ export function FilePane(p: PaneProps) {
             {empty && <div className="sftp-empty-list">{filter ? tr('Brak wyników dla filtra') : tr('Folder jest pusty')}</div>}
             {marquee && <div className="sftp-marquee" style={marquee} aria-hidden />}
           </div>
-          <div className="sftp-status" role="status">
-            {f.error ? <span className="sftp-error">{f.error}</span>
+          <div data-testid="sftp-status" className="sftp-status" role="status">
+            {f.error ? <span data-testid="sftp-error" className="sftp-error">{f.error}</span>
               : f.loading ? <span>{tr('Wczytywanie…')}</span>
                 : <span>{tr('Elementy: {count}', { count: rows.length })}{selected.length ? ` · ${tr('Zaznaczone: {count}', { count: selected.length })}` : ''}{f.truncated ? ` · ${tr('Lista jest niepełna (za dużo elementów)')}` : ''}</span>}
           </div>

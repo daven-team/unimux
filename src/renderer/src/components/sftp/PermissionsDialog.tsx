@@ -111,12 +111,12 @@ export function PermissionsDialog({ sessionId, entries, sudo, onClose }: { sessi
   const title = entries.length === 1 ? tr('Uprawnienia: {name}', { name: entries[0].name }) : tr('Uprawnienia ({count} elementów)', { count: entries.length });
   const gridDisabled = recursive || !!running || !!result;
   return (
-    <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget && !running) onClose(!!result); }}>
-      <div className="modal sftp-perms" role="dialog" aria-label={title} onMouseDown={(e) => e.stopPropagation()}
+    <div data-testid="modal-overlay" className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget && !running) onClose(!!result); }}>
+      <div data-testid="dialog-sftp-permissions" className="modal sftp-perms" role="dialog" aria-label={title} onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); cancel(); } if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT' && (e.target as HTMLInputElement).type !== 'checkbox') { e.preventDefault(); void apply(); } }}>
-        <div className="modal-head"><h3>{title}</h3><button type="button" className="btn ghost icon" aria-label={tr('Zamknij')} disabled={!!running} onClick={() => onClose(!!result)}><IX /></button></div>
+        <div className="modal-head"><h3 data-testid="dialog-sftp-permissions-title">{title}</h3><button data-testid="dialog-sftp-permissions-close" type="button" className="btn ghost icon" aria-label={tr('Zamknij')} disabled={!!running} onClick={() => onClose(!!result)}><IX /></button></div>
         <div className="modal-body">
-          {!recursive && <div className={`sftp-perms-main${gridDisabled ? ' off' : ''}`}>
+          {!recursive && <div data-testid="sftp-perms-main" className={`sftp-perms-main${gridDisabled ? ' off' : ''}`}>
             <label className="sftp-perms-octal">
               <span>{tr('Wartość ósemkowa')}</span>
               <input className="input mono" data-field="octal" value={octal} maxLength={4} inputMode="numeric" spellCheck={false} disabled={gridDisabled} autoFocus
@@ -177,7 +177,7 @@ export function PermissionsDialog({ sessionId, entries, sudo, onClose }: { sessi
             </div>
           )}
           {running && (
-            <div className="sftp-perms-progress" role="status">
+            <div data-testid="sftp-perms-progress" className="sftp-perms-progress" role="status">
               {tr('Zmienianie uprawnień… {done} z {total}', { done: progress?.done ?? 0, total: progress?.total ?? 0 })}
               <div className="sftp-progress"><span style={{ width: `${progress && progress.total ? Math.min(100, (progress.done / progress.total) * 100) : 0}%` }} /></div>
             </div>
@@ -194,10 +194,10 @@ export function PermissionsDialog({ sessionId, entries, sudo, onClose }: { sessi
             </div>
           )}
         </div>
-        <div className="modal-foot">
+        <div data-testid="dialog-sftp-permissions-foot" className="modal-foot">
           <span style={{ flex: 1 }} />
-          <button type="button" className="btn" onClick={cancel}>{result ? tr('Zamknij') : tr('Anuluj')}</button>
-          {!result && <button type="button" className="btn primary" disabled={!canApply} onClick={() => void apply()}>{tr('Zastosuj')}</button>}
+          <button data-testid="dialog-sftp-permissions-cancel" type="button" className="btn" onClick={cancel}>{result ? tr('Zamknij') : tr('Anuluj')}</button>
+          {!result && <button data-testid="dialog-sftp-permissions-apply" type="button" className="btn primary" disabled={!canApply} onClick={() => void apply()}>{tr('Zastosuj')}</button>}
         </div>
       </div>
     </div>

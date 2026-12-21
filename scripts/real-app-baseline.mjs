@@ -13,6 +13,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { appBinary, connectPage, freePort, killTree, launchApp, sleep, waitExit, waitFor } from './tauri-app.mjs';
+import { tid } from './testids.mjs';
+
+const js = JSON.stringify;
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const BASELINE_FILE = join(ROOT, 'artifacts', 'real-app', 'baseline-tauri.json');
@@ -50,7 +53,7 @@ async function measure() {
   const child = launchApp({ dataDir, scratch, port, extraEnv: { MC_NOT_YET_LOG: log } });
   try {
     const page = await connectPage(port, { timeoutMs: 45000 });
-    await waitFor(page, `!!document.querySelector('.app .workspace-tabs')`, 45000, 'app ready');
+    await waitFor(page, `!!document.querySelector(${js(tid('workspace-tabs'))})`, 45000, 'app ready');
     // The calls the UI makes right after it is up (first polls, deferred checks).
     await sleep(5000);
     await page.evaluate(`window.__TAURI_INTERNALS__.invoke('test_bridge', { op: 'quit', args: null }).catch(() => null)`).catch(() => null);

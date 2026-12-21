@@ -140,7 +140,7 @@ export const GridView = memo(function GridView() {
   const targetIndex = drag?.target ? tab.cells.findIndex((c) => c.id === drag.target) : -1;
   const draggedLabel = dragged && (dragged.name ?? dragTitle ?? dragName);
   return (
-    <div ref={gridRef} className={`grid ${preview ? 'resizing' : ''} ${drag ? 'dragging' : ''}`}>
+    <div ref={gridRef} data-testid={`grid-view-${tab.id}`} className={`grid ${preview ? 'resizing' : ''} ${drag ? 'dragging' : ''}`}>
       {tab.cells.map((cell, i) => {
         if (maxCell && cell.id !== maxCell.id) return null;
         const rect = rects[i] ?? rects[rects.length - 1];

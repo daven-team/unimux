@@ -72,6 +72,9 @@ export function FileDropZone() {
   return <>
     <span ref={anchor} hidden />
     {box && <div
+      data-testid="file-drop-zone"
+      data-side={side}
+      data-state={over ? 'over' : undefined}
       className={`file-drop-zone file-drop-zone-${side} ${over ? 'file-drop-zone-over' : ''}`}
       style={style}
       role="status"
@@ -87,7 +90,7 @@ export function FileDropZone() {
         if (drop) void openFileDrop(drop, true);
       }}
     >
-      <span className="file-drop-zone-label">{tr('Upuść tutaj, by otworzyć obok gridu')}</span>
+      <span data-testid="file-drop-zone-label" className="file-drop-zone-label">{tr('Upuść tutaj, by otworzyć obok gridu')}</span>
     </div>}
   </>;
 }

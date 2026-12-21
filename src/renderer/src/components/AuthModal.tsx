@@ -153,28 +153,28 @@ export function AuthModal({ provider, target }: { provider: 'claude' | 'codex'; 
   } else line = tr('Czekam na logowanie…');
 
   return (
-    <div className="modal auth">
+    <div data-testid="dialog-auth" className="modal auth">
       <div className="modal-head">
-        <h3>{title}</h3>
-        <button className="btn ghost icon" onClick={closeModal} aria-label={tr('Zamknij')}><IX /></button>
+        <h3 data-testid="dialog-auth-title">{title}</h3>
+        <button data-testid="dialog-auth-close" className="btn ghost icon" onClick={closeModal} aria-label={tr('Zamknij')}><IX /></button>
       </div>
       {!refused && <div className="auth-note muted">{tr('Dokończ logowanie w przeglądarce. Okno zamknie się samo, gdy logowanie się powiedzie.')}</div>}
       {!refused && provider === 'claude' && (
-        <div className="auth-note muted auth-paste-note">
+        <div data-testid="dialog-auth-paste-note" className="auth-note muted auth-paste-note">
           <span>{tr('Jeśli przeglądarka pokazała kod, wklej go tutaj ({keys}) i naciśnij Enter.', { keys: window.mc.platform === 'darwin' ? 'Cmd+V' : 'Ctrl+V' })}</span>
-          {waiting && ptyId && <button className="btn small auth-paste" onClick={() => void pasteCode()}>{tr('Wklej kod')}</button>}
+          {waiting && ptyId && <button data-testid="dialog-auth-paste" className="btn small auth-paste" onClick={() => void pasteCode()}>{tr('Wklej kod')}</button>}
         </div>
       )}
-      {!refused && <div className="auth-terminal" ref={container} />}
-      <div className={`auth-status ${waiting ? 'wait' : status === 'success' ? 'ok' : 'bad'}`}>
+      {!refused && <div data-testid="auth-terminal" className="auth-terminal" ref={container} />}
+      <div data-testid="dialog-auth-status" data-state={waiting ? 'wait' : status === 'success' ? 'ok' : 'bad'} className={`auth-status ${waiting ? 'wait' : status === 'success' ? 'ok' : 'bad'}`}>
         {waiting && <RefreshIcon spinning />}
         <span>{line}</span>
       </div>
-      <div className="modal-foot">
-        {refusal === 'cliMissing' && <button className="btn primary auth-install" onClick={install}>{tr('Zainstaluj {name}', { name: cliName })}</button>}
-        {offerMain && <button className="btn primary auth-make-main" disabled={makingMain} onClick={() => void makeMain()}>{tr('Ustaw jako główne')}</button>}
-        {status === 'mismatch' && !!current?.expected && <button className="btn primary" onClick={() => setUi({ modal: { kind: 'auth', provider, target: { type: 'new' } } })}>{tr('Dodaj jako nowe konto')}</button>}
-        <button className="btn" onClick={closeModal}>{waiting ? tr('Anuluj') : tr('Zamknij')}</button>
+      <div data-testid="dialog-auth-foot" className="modal-foot">
+        {refusal === 'cliMissing' && <button data-testid="dialog-auth-install" className="btn primary auth-install" onClick={install}>{tr('Zainstaluj {name}', { name: cliName })}</button>}
+        {offerMain && <button data-testid="dialog-auth-make-main" className="btn primary auth-make-main" disabled={makingMain} onClick={() => void makeMain()}>{tr('Ustaw jako główne')}</button>}
+        {status === 'mismatch' && !!current?.expected && <button data-testid="dialog-auth-add-new" className="btn primary" onClick={() => setUi({ modal: { kind: 'auth', provider, target: { type: 'new' } } })}>{tr('Dodaj jako nowe konto')}</button>}
+        <button data-testid="dialog-auth-cancel" className="btn" onClick={closeModal}>{waiting ? tr('Anuluj') : tr('Zamknij')}</button>
       </div>
     </div>
   );

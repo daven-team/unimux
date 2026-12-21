@@ -13,6 +13,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { removeScratch } from './app-env.mjs';
 import { connectPage, freePort, killTree, launchApp, realProfileMarkers, sleep, waitFor } from './tauri-app.mjs';
+import { tid } from './testids.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const shots = join(root, 'artifacts', 'tauri-fileops');
@@ -66,13 +67,13 @@ try {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', modifiers, key: k, code, windowsVirtualKeyCode: vk });
   };
   const ctrl = (letter) => key(letter, `Key${letter.toUpperCase()}`, letter.toUpperCase().charCodeAt(0), 2);
-  const row = (path) => `.file-entry[data-path=${JSON.stringify(path)}]`;
+  const row = (path) => tid(`explorer-row-${path}`);
   const select = async (path) => { await click(row(path)); await until(`document.querySelector(${JSON.stringify(row(path))})?.getAttribute('aria-selected') === 'true'`, `${path} selected`, 5000).catch(() => null); };
-  const toast = () => evaluate(`[...document.querySelectorAll('.toast, [role="status"], [role="alert"]')].map((t) => t.textContent).join(' | ')`);
+  const toast = () => evaluate(`[...document.querySelectorAll(${JSON.stringify(`${tid('toast')}, [role="status"], [role="alert"]`)})].map((t) => t.textContent).join(' | ')`);
 
   await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
-  await until(`!!document.querySelector('#files-view')`, 'app UI', 60000);
-  if (!(await evaluate(`document.querySelector('#files-view').getAttribute('aria-selected') === 'true'`))) await click('#files-view');
+  await until(`!!document.querySelector(${JSON.stringify(tid('rail-tile-files'))})`, 'app UI', 60000);
+  if (!(await evaluate(`document.querySelector(${JSON.stringify(tid('rail-tile-files'))}).getAttribute('aria-selected') === 'true'`))) await click(tid('rail-tile-files'));
   await until(`!!document.querySelector(${JSON.stringify(row('a.txt'))})`, 'file tree');
 
   // Copy a.txt into docs: the name exists there, the conflict dialog offers Keep both.
@@ -101,7 +102,7 @@ try {
   await ctrl('c');
   await select('docs');
   await ctrl('v');
-  const shown = `(() => { const b = document.querySelector('.explorer-busy'); const m = b && b.textContent.match(/\\((\\d[\\d\\s\\u00a0]*)\\)/); return m ? Number(m[1].replace(/\\D/g, '')) : null; })()`;
+  const shown = `(() => { const b = document.querySelector(${JSON.stringify(tid('explorer-busy'))}); const m = b && b.textContent.match(/\\((\\d[\\d\\s\\u00a0]*)\\)/); return m ? Number(m[1].replace(/\\D/g, '')) : null; })()`;
   const first = await until(shown, 'progress row', 30000);
   // Samples every 100 ms for up to 5 s, until the count moved twice (events come at most every 120 ms; a loaded disk may
   // stall the copy for a moment).
@@ -118,7 +119,7 @@ try {
   check('the progress row shows a growing count ("Kopiowanie… (n)")', moved >= 2 && samples.every((v, i) => i === 0 || v >= samples[i - 1]), `${[...new Set(samples)].join(' -> ')} in ${Date.now() - sampleStart} ms`);
   const cancelledAt = Date.now();
   await clickButton('Anuluj');
-  await until(`!document.querySelector('.explorer-busy')`, 'progress row gone after Cancel', 30000);
+  await until(`!document.querySelector(${JSON.stringify(tid('explorer-busy'))})`, 'progress row gone after Cancel', 30000);
   const stopMs = Date.now() - cancelledAt;
   await sleep(300);
   check('Cancel stops the copy and removes the partial tree', !existsSync(join(project, 'docs', 'big')) && !readdirSync(join(project, 'docs')).some((n) => n.startsWith('big')), `${stopMs} ms, docs: ${readdirSync(join(project, 'docs')).join(', ')}`);

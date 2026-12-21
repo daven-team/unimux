@@ -13,6 +13,13 @@ import { delimiter, join, resolve } from 'node:path';
 import { removeScratch, scrubAppEnv } from './app-env.mjs';
 import { killTree, sleep } from './ssh-ui-lib.mjs';
 import { isMainPage, requireBuild, spawnApp } from './real-app.mjs';
+import { tid, tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
+const CELL = `${tidStart('cell-')}[data-cell-id]`;
+const DIALOG = tid('dialog-agent-prompt');
+const ROW = tidStart('agent-prompt-row-');
+const MENU_ITEM = `${tid('context-menu')} [role=menuitem]`;
 
 const checkout = process.cwd();
 requireBuild(checkout);
@@ -145,32 +152,32 @@ async function connect(match) {
 }
 
 const store = 'window.__mc.useStore.getState()';
-const rows = `[...document.querySelectorAll('.agent-prompt-row')].map((r) => ({ name: r.querySelector('.agent-prompt-name')?.textContent, place: r.querySelector('.agent-prompt-place')?.textContent, state: r.querySelector('.agent-prompt-state')?.textContent, action: r.querySelector('.agent-prompt-action')?.textContent, on: r.querySelector('input').checked }))`;
+const rows = `[...document.querySelectorAll(${js(ROW)})].map((r) => ({ name: r.querySelector(${js(tid('agent-prompt-name'))})?.textContent, place: r.querySelector(${js(tid('agent-prompt-place'))})?.textContent, state: r.querySelector(${js(tid('agent-prompt-state'))})?.textContent, action: r.querySelector(${js(tid('agent-prompt-action'))})?.textContent, on: r.querySelector('input').checked }))`;
 const readLog = (name) => { try { return readFileSync(join(logs, `${name}.log`), 'utf8'); } catch { return ''; } };
 const mod = process.platform === 'darwin' ? 4 : 2; // Cmd / Ctrl
 const key = async (app, k, code, vk, modifiers) => { for (const type of ['rawKeyDown', 'keyUp']) await app.cdp('Input.dispatchKeyEvent', { type, modifiers, key: k, code, windowsVirtualKeyCode: vk }); };
-const setText = (app, text) => app.evaluate(`(() => { const t = document.querySelector('.agent-prompt-text'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(t, ${JSON.stringify(text)}); t.dispatchEvent(new Event('input', { bubbles: true })); t.focus(); return true; })()`);
-const clickButton = (app, label) => app.evaluate(`(() => { const b = [...document.querySelectorAll('.agent-prompt button')].find((x) => x.textContent.trim() === ${JSON.stringify(label)}); b?.click(); return !!b; })()`);
+const setText = (app, text) => app.evaluate(`(() => { const t = document.querySelector(${js(tid('agent-prompt-text'))}); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(t, ${JSON.stringify(text)}); t.dispatchEvent(new Event('input', { bubbles: true })); t.focus(); return true; })()`);
+const clickButton = (app, label) => app.evaluate(`(() => { const b = [...document.querySelectorAll(${js(`${DIALOG} button`)})].find((x) => x.textContent.trim() === ${JSON.stringify(label)}); b?.click(); return !!b; })()`);
 
 const PROMPT = 'Sprawdź testy w swoim folderze.\nNapisz krótko, co poprawiłeś.';
 let main, side;
 try {
   main = await connect((url) => isMainPage({ type: 'page', url }));
   await main.cdp('Emulation.setDeviceMetricsOverride', { width: 1400, height: 860, deviceScaleFactor: 1, mobile: false });
-  await main.until(`!!window.__mc && document.querySelectorAll('.cell').length === 6`, 'the Agenci grid');
+  await main.until(`!!window.__mc && document.querySelectorAll(${js(CELL)}).length === 6`, 'the Agenci grid');
   await main.until(`(() => { const u = ${store}.ui; return u.statuses['${ids.done}'] === 'waiting' && u.statuses['${ids.busy}'] === 'working' && u.statusDetails['${ids.perm}']?.kind === 'permission'; })()`, 'scripted turns settled', 40000);
 
   // "Recenzja" goes to its own window: its agent is a target too, served by that window.
   await main.evaluate(`window.__mc.detach.detachKey('grid:${tabB}', 'menu')`);
   side = await connect((url) => url.includes('detached='));
   await side.cdp('Emulation.setDeviceMetricsOverride', { width: 900, height: 560, deviceScaleFactor: 1, mobile: false });
-  await side.until(`document.querySelectorAll('.cell').length === 1 && window.__mc.useStore.getState().ui.statuses['${ids.side}'] === 'waiting'`, 'the detached agent finished its turn', 30000);
+  await side.until(`document.querySelectorAll(${js(CELL)}).length === 1 && window.__mc.useStore.getState().ui.statuses['${ids.side}'] === 'waiting'`, 'the detached agent finished its turn', 30000);
   await main.until(`!!window.__mc.terminals.has('${ids.codex}') && !window.__mc.terminals.has('${ids.side}')`, 'terminals in place');
 
   // The shortcut (Ctrl+Shift+U) opens the dialog with the agents of the active grid checked.
   await main.evaluate(`document.activeElement?.blur(); true`);
   await key(main, 'U', 'KeyU', 85, mod | 8);
-  await main.until(`!!document.querySelector('.agent-prompt')`, 'the dialog opens from the shortcut') && check(true, 'Ctrl+Shift+U opens "Wyślij prompt do wielu agentów"');
+  await main.until(`!!document.querySelector(${js(DIALOG)})`, 'the dialog opens from the shortcut') && check(true, 'Ctrl+Shift+U opens "Wyślij prompt do wielu agentów"');
   await main.until(`${rows}.length === 6`, 'six agent rows (the shell cell is no target)');
   let list = await main.evaluate(rows);
   check(list.length === 6 && !list.some((r) => r.name === 'Konsola'), 'lists the five agents of Agenci and the detached one, not the shell cell', JSON.stringify(list.map((r) => r.name)));
@@ -185,21 +192,21 @@ try {
   check(by.Katalog?.place === 'Agenci · Atlas', 'grid and project per row', by.Katalog?.place);
 
   // With "add to the queue" off, the busy ones are skipped.
-  const queueBox = `document.querySelector('.agent-prompt-options input')`;
+  const queueBox = `document.querySelector(${js(`${tid('agent-prompt-options')} input`)})`;
   if (await main.evaluate(`${queueBox}.checked`)) await main.evaluate(`${queueBox}.click()`);
-  await main.until(`document.querySelector('.agent-prompt-plan').textContent.includes('Teraz: 4 · do kolejki: 0 · pominięte: 2')`, 'plan without the queue');
+  await main.until(`document.querySelector(${js(tid('agent-prompt-plan'))}).textContent.includes('Teraz: 4 · do kolejki: 0 · pominięte: 2')`, 'plan without the queue');
   list = await main.evaluate(rows);
   check(list.find((r) => r.name === 'Importer')?.action === 'pominie' && list.find((r) => r.name === 'Katalog')?.action === 'wyśle teraz', 'per-row planned action');
   await main.shot('01-dialog-skip-busy');
   await main.evaluate(`${queueBox}.click()`);
-  await main.until(`document.querySelector('.agent-prompt-plan').textContent.includes('Teraz: 4 · do kolejki: 2 · pominięte: 0')`, 'plan with the queue');
+  await main.until(`document.querySelector(${js(tid('agent-prompt-plan'))}).textContent.includes('Teraz: 4 · do kolejki: 2 · pominięte: 0')`, 'plan with the queue');
   await main.shot('02-dialog-queue-busy');
   await main.evaluate(`${queueBox}.click()`);
 
   // Ctrl+Enter sends: idle agents get it now, the busy ones are skipped.
-  await main.evaluate(`document.querySelector('.agent-prompt-text').focus(); true`);
+  await main.evaluate(`document.querySelector(${js(tid('agent-prompt-text'))}).focus(); true`);
   await key(main, 'Enter', 'Enter', 13, mod);
-  await main.until(`!document.querySelector('.agent-prompt') && !!${store}.ui.toast`, 'sent and closed');
+  await main.until(`!document.querySelector(${js(DIALOG)}) && !!${store}.ui.toast`, 'sent and closed');
   const toast1 = await main.evaluate(`${store}.ui.toast?.text`);
   check(/^Wysłano do 4, w kolejce 0, pominięto 2: /.test(toast1 ?? '') && toast1.includes('Importer (pracuje)') && toast1.includes('Porządki (czeka na zgodę)'), 'toast summary with the skipped cells and why', toast1);
   await main.shot('03-toast');
@@ -218,19 +225,19 @@ try {
   await main.shot('05-grid-after-send');
 
   // Second round from the grid tab's menu: only the busy ones checked, "add to the queue" on.
-  await main.evaluate(`(() => { const t = document.querySelector('.grid-tab[data-project-id="p-atlas"]'); const r = t.getBoundingClientRect(); t.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r.left + 10, clientY: r.top + 10 })); return true; })()`);
-  await main.until(`[...document.querySelectorAll('.ctx-menu button, .context-menu button, [role=menuitem]')].some((b) => b.textContent.includes('Wyślij prompt do agentów tego gridu'))`, 'tab menu entry');
+  await main.evaluate(`(() => { const t = document.querySelector(${js(`${tidStart('workspace-tab-')}[data-kind="grid"][data-project-id="p-atlas"]`)}); const r = t.getBoundingClientRect(); t.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r.left + 10, clientY: r.top + 10 })); return true; })()`);
+  await main.until(`[...document.querySelectorAll(${js(MENU_ITEM)})].some((b) => b.textContent.includes('Wyślij prompt do agentów tego gridu'))`, 'tab menu entry');
   await main.shot('06-tab-menu');
-  await main.evaluate(`[...document.querySelectorAll('.ctx-menu button, .context-menu button, [role=menuitem]')].find((b) => b.textContent.includes('Wyślij prompt do agentów tego gridu')).click()`);
+  await main.evaluate(`[...document.querySelectorAll(${js(MENU_ITEM)})].find((b) => b.textContent.includes('Wyślij prompt do agentów tego gridu')).click()`);
   await main.until(`${rows}.length === 6`, 'dialog from the tab menu') && check(true, 'the grid tab menu opens the dialog');
   await clickButton(main, 'Odznacz wszystkie');
-  await main.evaluate(`(() => { for (const r of document.querySelectorAll('.agent-prompt-row')) { const n = r.querySelector('.agent-prompt-name').textContent; if (n === 'Importer' || n === 'Porządki') r.querySelector('input').click(); } return true; })()`);
+  await main.evaluate(`(() => { for (const r of document.querySelectorAll(${js(ROW)})) { const n = r.querySelector(${js(tid('agent-prompt-name'))}).textContent; if (n === 'Importer' || n === 'Porządki') r.querySelector('input').click(); } return true; })()`);
   if (!await main.evaluate(`${queueBox}.checked`)) await main.evaluate(`${queueBox}.click()`);
   await setText(main, 'Potem: uruchom lint.');
-  await main.until(`document.querySelector('.agent-prompt-plan').textContent.includes('Teraz: 0 · do kolejki: 2 · pominięte: 0')`, 'plan: two to the queue');
+  await main.until(`document.querySelector(${js(tid('agent-prompt-plan'))}).textContent.includes('Teraz: 0 · do kolejki: 2 · pominięte: 0')`, 'plan: two to the queue');
   await main.shot('07-dialog-queue');
   await clickButton(main, 'Wyślij teraz do wolnych, resztę dodaj do kolejki');
-  await main.until(`!document.querySelector('.agent-prompt') && /w kolejce 2/.test(${store}.ui.toast?.text ?? '')`, 'queued');
+  await main.until(`!document.querySelector(${js(DIALOG)}) && /w kolejce 2/.test(${store}.ui.toast?.text ?? '')`, 'queued');
   check(await main.evaluate(`${store}.ui.toast?.text`) === 'Wysłano do 0, w kolejce 2, pominięto 0', 'toast: queued 2');
   const queues = await main.evaluate(`(() => { const s = ${store}.s; const q = (id) => s.projects[0].tabs[0].cells.find((c) => c.id === id).promptQueue?.items.map((i) => i.text); return { busy: q('${ids.busy}'), perm: q('${ids.perm}') }; })()`);
   check(queues.busy?.[0] === 'Potem: uruchom lint.' && queues.perm?.[0] === 'Potem: uruchom lint.', 'the prompt waits in both busy cells\' queues', JSON.stringify(queues));

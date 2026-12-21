@@ -69,14 +69,14 @@ export function SqlHistoryPanel({ connectionId, onInsert, onRun, onClose }: { co
   };
 
   return (
-    <aside className="db-history" aria-label={tr('Historia zapytań')} data-field="history">
+    <aside className="db-history" aria-label={tr('Historia zapytań')} data-testid="db-field-history" data-field="history">
       <div className="db-history-head">
         <strong>{tr('Historia zapytań')}</strong>
         <span className="grow" />
         <button className="btn ghost icon" aria-label={tr('Zamknij')} onClick={onClose}><IX /></button>
       </div>
       <div className="db-history-tools">
-        <input className="input" data-field="history-search" placeholder={tr('Szukaj w historii…')} aria-label={tr('Szukaj w historii…')} value={query} spellCheck={false}
+        <input className="input" data-testid="db-field-history-search" data-field="history-search" placeholder={tr('Szukaj w historii…')} aria-label={tr('Szukaj w historii…')} value={query} spellCheck={false}
           onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery(''); } }} />
         <button className={`btn small ghost db-history-starred ${starred ? 'on' : ''}`} aria-pressed={starred} title={tr('Tylko ulubione')} aria-label={tr('Tylko ulubione')} onClick={() => setStarred((v) => !v)}>{starred ? '★' : '☆'}</button>
       </div>
@@ -85,14 +85,14 @@ export function SqlHistoryPanel({ connectionId, onInsert, onRun, onClose }: { co
         {entries === null ? <div className="db-status">{tr('Wczytywanie…')}</div>
           : !found.length ? <div className="db-status">{query || starred ? tr('Nic nie pasuje') : enabled ? tr('Historia zapytań jest pusta') : tr('Historia zapytań jest wyłączona')}</div>
             : found.slice(0, SHOWN).map((e) => (
-              <div key={e.id} className={`db-history-item ${e.ok ? '' : 'error'}`} role="option" aria-selected={false} tabIndex={0} data-history-id={e.id}
+              <div key={e.id} data-testid="db-history-item" data-state={e.ok ? undefined : 'error'} className={`db-history-item ${e.ok ? '' : 'error'}`} role="option" aria-selected={false} tabIndex={0} data-history-id={e.id}
                 title={`${e.sql}${e.error ? `\n\n${e.error}` : ''}\n\n${tr('Kliknij, aby wstawić; kliknij dwukrotnie, aby uruchomić')}`}
                 onClick={(ev) => { if (ev.detail <= 1) onInsert(e.sql); }} onDoubleClick={(ev) => { ev.preventDefault(); onRun(e.sql); }}
                 onKeyDown={(ev) => { if (ev.key === 'Enter') { ev.preventDefault(); if (ev.shiftKey) onRun(e.sql); else onInsert(e.sql); } }}>
-                <button className={`db-history-star ${e.star ? 'on' : ''}`} aria-label={e.star ? tr('Usuń z ulubionych') : tr('Dodaj do ulubionych')} aria-pressed={!!e.star}
+                <button data-testid="db-history-star" className={`db-history-star ${e.star ? 'on' : ''}`} aria-label={e.star ? tr('Usuń z ulubionych') : tr('Dodaj do ulubionych')} aria-pressed={!!e.star}
                   onClick={(ev) => { ev.stopPropagation(); void star(e); }} onDoubleClick={(ev) => ev.stopPropagation()}>{e.star ? '★' : '☆'}</button>
                 <div className="db-history-body">
-                  <div className="db-history-sql">{e.sql.replace(/\s+/g, ' ').slice(0, 400)}</div>
+                  <div data-testid="db-history-sql" className="db-history-sql">{e.sql.replace(/\s+/g, ' ').slice(0, 400)}</div>
                   <div className="db-history-meta">
                     <span>{time.format(e.at)}</span>
                     <span>{e.timeMs} ms</span>
@@ -106,7 +106,7 @@ export function SqlHistoryPanel({ connectionId, onInsert, onRun, onClose }: { co
       </div>
       <div className="db-history-foot">
         <label className="check" title={tr('Historia zostaje na tym komputerze i nie zawiera haseł z zapytań.')}>
-          <input type="checkbox" data-field="history-enabled" checked={enabled} onChange={(e) => void toggleEnabled(e.target.checked)} />{tr('Zapisuj historię zapytań')}
+          <input type="checkbox" data-testid="db-field-history-enabled" data-field="history-enabled" checked={enabled} onChange={(e) => void toggleEnabled(e.target.checked)} />{tr('Zapisuj historię zapytań')}
         </label>
         <span className="grow" />
         <button className="btn small ghost" data-action="history-clear" disabled={!entries?.some((e) => !e.star)} onClick={() => void clear()}>{tr('Wyczyść')}</button>

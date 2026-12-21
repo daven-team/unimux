@@ -183,10 +183,10 @@ export function InstallModal({ cli }: { cli: CliId }) {
   const major = nodeMajor(options?.nodeVersion);
 
   return (
-    <div className="modal install" role="dialog" aria-label={title}>
+    <div data-testid="dialog-install" className="modal install" role="dialog" aria-label={title}>
       <div className="modal-head">
-        <h3>{title}</h3>
-        <button className="btn ghost icon" onClick={() => void requestClose()} aria-label={tr('Zamknij')}><IX /></button>
+        <h3 data-testid="dialog-install-title">{title}</h3>
+        <button data-testid="dialog-install-close" className="btn ghost icon" onClick={() => void requestClose()} aria-label={tr('Zamknij')}><IX /></button>
       </div>
 
       {status === 'choose' && (
@@ -228,7 +228,7 @@ export function InstallModal({ cli }: { cli: CliId }) {
         <>
           {status === 'running' && <div className="auth-note muted">{tr('Postęp widać w terminalu poniżej. Nie zamykaj okna, dopóki instalacja trwa.')}</div>}
           {chosenOption && <div className="install-ran"><code className="install-cmd">{chosenOption.command}</code></div>}
-          <div className="auth-terminal" ref={container} />
+          <div data-testid="auth-terminal" className="auth-terminal" ref={container} />
           {status === 'running' && <div className="auth-status wait"><RefreshIcon spinning /><span>{tr('Instaluję {name}…', { name })}</span></div>}
           {live?.status === 'succeeded' && (
             <div className="install-result">
@@ -256,28 +256,28 @@ export function InstallModal({ cli }: { cli: CliId }) {
         </>
       )}
 
-      <div className="modal-foot">
+      <div data-testid="dialog-install-foot" className="modal-foot">
         {status === 'choose' && (
           <>
-            <button className="btn" onClick={() => showCliInstructions(cli)}>{tr('Pokaż instrukcję')}</button>
-            <button className="btn" onClick={closeInstall}>{tr('Anuluj')}</button>
-            <button className="btn primary install-go" disabled={!method || starting || !options} onClick={() => method && void begin(method)}>{starting ? tr('Sprawdzam…') : tr('Zainstaluj')}</button>
+            <button data-testid="dialog-install-instructions" className="btn" onClick={() => showCliInstructions(cli)}>{tr('Pokaż instrukcję')}</button>
+            <button data-testid="dialog-install-cancel" className="btn" onClick={closeInstall}>{tr('Anuluj')}</button>
+            <button data-testid="dialog-install-install" className="btn primary install-go" disabled={!method || starting || !options} onClick={() => method && void begin(method)}>{starting ? tr('Sprawdzam…') : tr('Zainstaluj')}</button>
           </>
         )}
-        {status === 'running' && <button className="btn install-stop" onClick={() => void requestClose()}>{tr('Przerwij instalację')}</button>}
+        {status === 'running' && <button data-testid="dialog-install-stop" className="btn install-stop" onClick={() => void requestClose()}>{tr('Przerwij instalację')}</button>}
         {live?.status === 'succeeded' && (
           <>
-            <button className="btn" onClick={closeInstall}>{tr('Zamknij')}</button>
-            {(needsLogin || !!then) && <button className="btn primary install-login" onClick={login}>{tr('Zaloguj się do {name}', { name })}</button>}
+            <button data-testid="dialog-install-cancel" className="btn" onClick={closeInstall}>{tr('Zamknij')}</button>
+            {(needsLogin || !!then) && <button data-testid="dialog-install-login" className="btn primary install-login" onClick={login}>{tr('Zaloguj się do {name}', { name })}</button>}
           </>
         )}
         {live?.status === 'failed' && (
           <>
-            <button className="btn" onClick={() => showCliInstructions(cli)}>{tr('Pokaż instrukcję')}</button>
-            {live.reason === 'notOnPath' && <button className="btn" onClick={() => void recheck()}>{tr('Sprawdź ponownie')}</button>}
-            <button className="btn" onClick={chooseAnother}>{tr('Wybierz inny sposób')}</button>
-            <button className="btn" onClick={closeInstall}>{tr('Zamknij')}</button>
-            {method && <button className="btn primary install-retry" onClick={() => void begin(method)}>{tr('Spróbuj ponownie')}</button>}
+            <button data-testid="dialog-install-instructions" className="btn" onClick={() => showCliInstructions(cli)}>{tr('Pokaż instrukcję')}</button>
+            {live.reason === 'notOnPath' && <button data-testid="dialog-install-recheck" className="btn" onClick={() => void recheck()}>{tr('Sprawdź ponownie')}</button>}
+            <button data-testid="dialog-install-choose-another" className="btn" onClick={chooseAnother}>{tr('Wybierz inny sposób')}</button>
+            <button data-testid="dialog-install-cancel" className="btn" onClick={closeInstall}>{tr('Zamknij')}</button>
+            {method && <button data-testid="dialog-install-retry" className="btn primary install-retry" onClick={() => void begin(method)}>{tr('Spróbuj ponownie')}</button>}
           </>
         )}
       </div>

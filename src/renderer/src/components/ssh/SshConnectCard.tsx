@@ -81,7 +81,7 @@ export function SshConnectCard({ cellId, host, session, prompt }: { cellId: stri
   // The clock runs while connecting; once over it stays only when the attempt took a while (an instant failure needs no 0:00).
   const elapsed = view.since !== undefined && (view.until === undefined || view.until - view.since >= 1000) ? formatClock((view.until ?? now) - view.since) : null;
   return (
-    <div className={`ssh-card ssh-connect is-${view.kind}${view.ended ? ' ended' : ''}${view.failed ? ' failed' : ''}${danger ? ' danger' : ''}`} role={prompt ? 'dialog' : 'group'} aria-label={host.label}>
+    <div data-testid="ssh-card" data-kind="connect" data-state={`${view.kind}${view.ended ? ' ended' : ''}${view.failed ? ' failed' : ''}${danger ? ' danger' : ''}`} className={`ssh-card ssh-connect is-${view.kind}${view.ended ? ' ended' : ''}${view.failed ? ' failed' : ''}${danger ? ' danger' : ''}`} role={prompt ? 'dialog' : 'group'} aria-label={host.label}>
       <div className="ssh-frame"><div className="ssh-panel">
         <SshPanelHead host={host}>
           <button type="button" className={`btn small ghost ssh-connect-logs-toggle${logsOpen ? ' on' : ''}`} aria-expanded={logsOpen}
@@ -127,12 +127,12 @@ export function SshConnectCard({ cellId, host, session, prompt }: { cellId: stri
           </ol>
         )}
         {view.ended ? (
-          <div className="ssh-connect-actions">
+          <div data-testid="ssh-connect-actions" className="ssh-connect-actions">
             <button type="button" className="btn small" onClick={() => void removeCell(cellId)}>{tr('Zamknij komórkę')}</button>
-            <button type="button" className="btn small primary" autoFocus onClick={() => void reconnectCell(cellId)}>{tr('Połącz ponownie')}</button>
+            <button type="button" data-testid="ssh-card-reconnect" className="btn small primary" autoFocus onClick={() => void reconnectCell(cellId)}>{tr('Połącz ponownie')}</button>
           </div>
         ) : !prompt && (
-          <div className="ssh-connect-actions">
+          <div data-testid="ssh-connect-actions" className="ssh-connect-actions">
             <button type="button" className="btn small" onClick={cancel}>{tr('Anuluj')}</button>
           </div>
         )}

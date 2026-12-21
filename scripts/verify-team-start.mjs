@@ -12,6 +12,10 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { removeScratch, scratchHome, scrubAppEnv } from './app-env.mjs';
 import { isMainPage, requireBuild, spawnApp } from './real-app.mjs';
+import { tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
+const CELL = `${tidStart('cell-')}[data-cell-id]`;
 
 if (process.platform !== 'win32') { console.log('skip: Windows only'); process.exit(0); }
 requireBuild();
@@ -79,7 +83,7 @@ try {
   let n = 0; const pending = new Map();
   socket.addEventListener('message', (e) => { const m = JSON.parse(e.data); pending.get(m.id)?.(m.result); pending.delete(m.id); });
   const evaluate = (expression) => new Promise((ok) => { const id = ++n; pending.set(id, (r) => ok(r?.result?.value)); socket.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } })); });
-  await until(() => evaluate('Boolean(window.mc && document.querySelector(".cell"))'), 'renderer boot');
+  await until(() => evaluate(`Boolean(window.mc && document.querySelector(${js(CELL)}))`), 'renderer boot');
   const info = await until(async () => { const i = await evaluate('window.mc.getMcpInfo()'); return i?.running && i; }, 'MCP server');
   const config = join(data, 'mcp', `${LEAD}.json`);
   const screen = (id) => evaluate(`(() => { const x = window.__mc.terminals.xterm?.(${JSON.stringify(id)}); if (!x) return null; const b = x.buffer.active; const out = []; for (let i = 0; i < b.length; i++) { const l = b.getLine(i)?.translateToString(true); if (l) out.push(l); } return out.join('\n').slice(-1500); })()`);
@@ -107,7 +111,7 @@ try {
     'the task is the first argument and --mcp-config is followed by its file only');
   console.log(`wait_for: ${await waited}`);
   // Show the grid: nothing starts again.
-  const shown = await evaluate(`(() => { const b = [...document.querySelectorAll('[role=tab], .grid-tab, .tab-item')].find((e) => e.textContent.includes('Paczka')); b?.click(); return !!b; })()`);
+  const shown = await evaluate(`(() => { const b = [...document.querySelectorAll(${js(`[role=tab], ${tidStart('workspace-tab-')}[data-kind="grid"], ${tidStart('project-grid-')}`)})].find((e) => e.textContent.includes('Paczka')); b?.click(); return !!b; })()`);
   console.log(`grid tab clicked: ${shown}`);
   await sleep(6000);
   lines = startLines().filter((l) => !l.includes(`${LEAD}.json`) && !l.includes('11111111-2222'));

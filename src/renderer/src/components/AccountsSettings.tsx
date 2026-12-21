@@ -116,7 +116,7 @@ export function AccountsSettings() {
     <SettingsGroup title={tr('Ostrzeżenia o limitach')} description={tr('Powiadomienie systemowe, gdy konto Claude lub Codex wykorzysta wybraną część limitu: raz na konto, okno i okres limitu, także po ponownym uruchomieniu aplikacji. Nie dotyczy kont z wygasłym logowaniem. Kliknięcie otwiera panel „Konta i limity”. Obowiązują główny przełącznik i godziny ciszy z sekcji „Powiadomienia i dźwięki”.')}>
       <SettingRow title={tr('Ostrzeżenia o limitach')} htmlFor="settings-limits-enabled"
         hint={!alertsOn ? tr('Powiadomienia są wyłączone w sekcji „Powiadomienia i dźwięki”, więc ostrzeżenia się nie pokażą.') : notAvailable}>
-        <button type="button" className="btn alert-test" disabled={!limits.enabled || !alertsOn} aria-label={tr('Test: {event}', { event: tr('Ostrzeżenia o limitach') })} onClick={() => window.mc.testLimitAlert()}>{tr('Test')}</button>
+        <button type="button" data-testid="alert-test" className="btn alert-test" disabled={!limits.enabled || !alertsOn} aria-label={tr('Test: {event}', { event: tr('Ostrzeżenia o limitach') })} onClick={() => window.mc.testLimitAlert()}>{tr('Test')}</button>
         <input id="settings-limits-enabled" className="setting-switch" type="checkbox" role="switch" checked={limits.enabled} onChange={(e) => { const enabled = e.target.checked; setLimits(() => ({ enabled })); }} />
       </SettingRow>
       {thresholdRow('limit', 'fiveHour', tr('Limit 5-godzinny'))}

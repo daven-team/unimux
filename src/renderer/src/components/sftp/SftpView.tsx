@@ -369,11 +369,11 @@ export function SftpView({ compactNav }: { compactNav: boolean }) {
   const remoteHead = (
     <div className="sftp-title">
       {host ? (
-        <button type="button" className="sftp-host-chip" title={`${host.label} · ${userAtEndpoint(host)}${status ? ` · ${status}` : ''}\n${tr('Zmień host')}`} onClick={openHostPicker}>
+        <button type="button" data-testid="sftp-host-chip" className="sftp-host-chip" title={`${host.label} · ${userAtEndpoint(host)}${status ? ` · ${status}` : ''}\n${tr('Zmień host')}`} onClick={openHostPicker}>
           <span className={`sftp-dot ${session?.state ?? 'closed'}`} aria-label={status || undefined} />
           <strong>{host.label}</strong>
           <span className="muted sftp-host-address">{userAtEndpoint(host)}</span>
-          {connected && session?.sudo && <span className="sftp-sudo-badge" title={`${tr('SFTP działa przez sudo')}. ${tr('Karty edytora otwierają pliki z uprawnieniami użytkownika SSH (bez sudo).')}`}>sudo</span>}
+          {connected && session?.sudo && <span data-testid="sftp-sudo-badge" className="sftp-sudo-badge" title={`${tr('SFTP działa przez sudo')}. ${tr('Karty edytora otwierają pliki z uprawnieniami użytkownika SSH (bez sudo).')}`}>sudo</span>}
         </button>
       ) : <strong>{tr('Serwer')}</strong>}
     </div>
@@ -387,7 +387,7 @@ export function SftpView({ compactNav }: { compactNav: boolean }) {
   } else if (sessionId && prompt) {
     const respond = sftpPromptReply(sessionId);
     remotePlaceholder = (
-      <div className={`sftp-center sftp-prompt${prompt.kind === 'hostKey' && prompt.reason === 'changed' ? ' danger' : ''}`} role="dialog" aria-label={host?.label}>
+      <div data-testid="sftp-prompt" className={`sftp-center sftp-prompt${prompt.kind === 'hostKey' && prompt.reason === 'changed' ? ' danger' : ''}`} role="dialog" aria-label={host?.label}>
         <div className="sftp-card">
           {prompt.kind === 'hostKey'
             ? <HostKeyPrompt key={prompt.id} cellId={sessionId} prompt={prompt} respond={respond} />
@@ -397,7 +397,7 @@ export function SftpView({ compactNav }: { compactNav: boolean }) {
     );
   } else if (!session || (!sessionId && session.state !== 'error')) {
     remotePlaceholder = (
-      <div className="sftp-center sftp-connect">
+      <div data-testid="sftp-connect" className="sftp-center sftp-connect">
         <span className="sftp-connect-icon"><IServer /></span>
         <h3>{tr('Połącz z hostem')}</h3>
         <p>{tr('Zacznij od połączenia z zapisanym hostem, aby zarządzać plikami przez SFTP')}</p>
@@ -414,9 +414,9 @@ export function SftpView({ compactNav }: { compactNav: boolean }) {
     );
   } else if (session.state !== 'connected') {
     remotePlaceholder = (
-      <div className="sftp-center sftp-ended" role="status">
+      <div data-testid="sftp-ended" className="sftp-center sftp-ended" role="status">
         <h3>{session.state === 'error' ? tr('Nie udało się połączyć') : tr('Rozłączono')}</h3>
-        {sessionError && <p className="sftp-error">{tr(sessionError.key, sessionError.params)}</p>}
+        {sessionError && <p data-testid="sftp-error" className="sftp-error">{tr(sessionError.key, sessionError.params)}</p>}
         <div className="ssh-actions">
           {host && <button type="button" className="btn primary" onClick={() => void connectSftp(host.id)}>{tr('Połącz ponownie')}</button>}
           <button type="button" className="btn" onClick={openHostPicker}>{tr('Wybierz host')}</button>
@@ -428,7 +428,7 @@ export function SftpView({ compactNav }: { compactNav: boolean }) {
   const localCrumbList = useMemo(() => (localDir === null ? [] : localCrumbs(localDir, flavor)), [localDir, flavor]);
   const remoteCrumbList = useMemo(() => (remoteDir === null || remotePlaceholder ? [] : remoteCrumbs(remoteDir)), [remoteDir, !!remotePlaceholder]);
   return (
-    <div className="sftp-view">
+    <div data-testid="sftp-view" className="sftp-view">
       {compactNav && <div className="sftp-nav"><SshNav compact /></div>}
       <div className="sftp-panes">
         <FilePane side="local" label={tr('Lokalne pliki')} head={localHead} folder={local.folder} crumbs={localCrumbList} pathInput={localPathInput} extraColumns={false}

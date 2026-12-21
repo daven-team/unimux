@@ -248,9 +248,10 @@ function PaletteInner() {
   };
 
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div className="modal palette">
+    <div data-testid="modal-overlay" className="overlay" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+      <div data-testid="palette" className="modal palette">
         <input
+          data-testid="palette-input"
           autoFocus
           placeholder={tr('Szukaj projektów, zakładek, snippetów, rozmów, akcji…') + (getS().projects.length ? '' : tr(' (zacznij od „Nowy projekt”)'))}
           value={q}
@@ -264,11 +265,11 @@ function PaletteInner() {
         />
         <div className="palette-list" ref={listRef}>
           {results.map((item, i) => (
-            <div key={i} className={`palette-item ${i === sel ? 'sel' : ''}`} onMouseMove={() => { if (i !== sel) setSel(i); }} onClick={(e) => run(item, e.shiftKey)}>
+            <div key={i} data-testid="palette-item" aria-selected={i === sel} className={`palette-item ${i === sel ? 'sel' : ''}`} onMouseMove={() => { if (i !== sel) setSel(i); }} onClick={(e) => run(item, e.shiftKey)}>
               {/* 1.0.7: the kind names a run of items once (its first row), not every row. */}
-              <span className="kind">{results[i - 1]?.kind === item.kind ? '' : item.kind}</span>
+              <span data-testid="palette-item-kind" className="kind">{results[i - 1]?.kind === item.kind ? '' : item.kind}</span>
               <span className="picon" aria-hidden="true">{item.icon ?? kindIcon(item.kind, tr)}</span>
-              <span className="ptitle">{item.title}</span>
+              <span data-testid="palette-item-title" className="ptitle">{item.title}</span>
               {item.desc && <span className="pdesc">{item.desc}</span>}
             </div>
           ))}

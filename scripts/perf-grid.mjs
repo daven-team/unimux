@@ -10,6 +10,10 @@ import { join } from 'node:path';
 import { launchApp, sleep } from './ssh-ui-lib.mjs';
 import { removeScratch } from './app-env.mjs';
 import { measurementNeedsCompleteApp } from './real-app.mjs';
+import { tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
+const CELL = `${tidStart('cell-')}[data-cell-id]`;
 
 // Numbers from an app that still answers MC_NOT_YET mean nothing: blocked until every package it calls landed.
 measurementNeedsCompleteApp();
@@ -55,17 +59,17 @@ const machineTimes = () => cpus().reduce((a, c) => ({ busy: a.busy + c.times.use
 let app;
 try {
   app = await launchApp(root);
-  await app.until(`document.querySelectorAll('.cell .xterm').length >= ${count}`, `${count} terminals`, 40000);
+  await app.until(`document.querySelectorAll(${js(`${CELL} .xterm`)}).length >= ${count}`, `${count} terminals`, 40000);
   await sleep(3000);
   for (let i = 0; i < count; i++) {
-    await app.evaluate(`document.querySelectorAll('.cell .xterm-helper-textarea')[${i}].focus(), true`);
+    await app.evaluate(`document.querySelectorAll(${js(`${CELL} .xterm-helper-textarea`)})[${i}].focus(), true`);
     await app.insertText(`"${process.execPath}" "${writer}"`);
     await app.press('Enter');
     await sleep(150);
   }
   // The last cell keeps the focus, as after typing into it.
   await sleep(6000);
-  const renderers = () => app.evaluate(`(() => { const cells = [...document.querySelectorAll('.cell')].filter((c) => c.querySelector('.xterm'));
+  const renderers = () => app.evaluate(`(() => { const cells = [...document.querySelectorAll(${js(CELL)})].filter((c) => c.querySelector('.xterm'));
     const webgl = cells.filter((c) => c.querySelector('.xterm-screen canvas')).length; return { cells: cells.length, webgl, dom: cells.length - webgl, visibility: document.visibilityState }; })()`);
   const results = { label, count, lines, before: await renderers() };
   await app.evaluate(`(() => {

@@ -244,7 +244,7 @@ export function DetachedApp() {
       <DetachedTitleBar />
       <div className="detached-body">
         {kind === 'grid'
-          ? <div className="terminal-workspace"><GridView /></div>
+          ? <div data-testid="terminal-workspace" className="terminal-workspace"><GridView /></div>
           : <div className="file-pane"><LazyScreen load={view === 'redis' ? loadRedisTab : view === 'db' ? loadDbTab : loadFileEditor} key={view} /></div>}
       </div>
       <ErrorBoundary name="modals" fallback={(retry) => <PanelFallback retry={() => { setUi({ modal: null }); retry(); }} className="modal-failed" />}><Modals /></ErrorBoundary>
@@ -256,7 +256,7 @@ export function DetachedApp() {
 
 function DetachedToast() {
   const t = useStore((st) => st.ui.toast);
-  return t ? <div className={`toast ${t.kind}`}>{t.text}</div> : null;
+  return t ? <div data-testid="toast" data-kind={t.kind} className={`toast ${t.kind}`}>{t.text}</div> : null;
 }
 
 function DetachedTitleBar() {
@@ -303,7 +303,7 @@ function DetachedTitleBar() {
     onDragEnd: (e: DragEvent<HTMLDivElement>) => { if (e.dataTransfer.dropEffect === 'none') void attachBack(true); },
   };
   return (
-    <div className="titlebar detached-titlebar">
+    <div data-testid="detached-titlebar" className="titlebar detached-titlebar">
       <div className="detached-tab no-drag" {...dragProps} style={color ? { ['--project-color' as string]: color } : undefined}
         title={tr('Przeciągnij na główne okno, aby przypiąć z powrotem')}>
         {color && <span className="tab-project" aria-hidden="true" />}
@@ -311,7 +311,7 @@ function DetachedTitleBar() {
         <span className="label">{name}</span>
         {grid && tab && <span className="size">{describeLayout(tab.layout)}</span>}
         {grid && tab && <StatusBadges counts={countsOf(tab.id)} />}
-        {dirty && <span className="file-dirty" aria-label={tr('Niezapisane zmiany')}>●</span>}
+        {dirty && <span data-testid="tab-dirty" className="file-dirty" aria-label={tr('Niezapisane zmiany')}>●</span>}
       </div>
       {where && <span className="detached-project" title={doc?.relativePath}>{where}</span>}
       <div className="spacer" />
@@ -322,7 +322,7 @@ function DetachedTitleBar() {
             <IPlusBold />  {tr('Dodaj')} <IChevron />
           </button>
         </>}
-        <button className="btn small detached-attach" title={tr('Przypnij kartę z powrotem do głównego okna')} onClick={() => void attachBack()}>
+        <button data-testid="detached-attach" className="btn small detached-attach" title={tr('Przypnij kartę z powrotem do głównego okna')} onClick={() => void attachBack()}>
           <IAttachBack /> {tr('Przypnij z powrotem')}
         </button>
       </div>

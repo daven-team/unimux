@@ -17,6 +17,10 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { removeScratch, scratchHome, scrubAppEnv } from './app-env.mjs';
 import { isMainPage, quitApp, spawnApp } from './real-app.mjs';
+import { tid, tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
+const CELL = `${tidStart('cell-')}[data-cell-id]`;
 
 const root = mkdtempSync(join(tmpdir(), 'unimux-mcp-app-'));
 const data = join(root, 'data'), agents = join(root, 'fake-agents'), project = join(root, 'project');
@@ -83,7 +87,7 @@ async function launch() {
     if (!app.exited) { if (win) execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }); else child.kill('SIGTERM'); }
     for (let i = 0; i < 50 && !app.exited; i++) await sleep(100);
   };
-  await app.until(() => app.evaluate('Boolean(window.mc && document.querySelector(".cell"))'), 'renderer boot');
+  await app.until(() => app.evaluate(`Boolean(window.mc && document.querySelector(${js(CELL)}))`), 'renderer boot');
   return app;
 }
 const configFile = (cellId) => join(data, 'mcp', `${cellId}.json`);
@@ -186,7 +190,7 @@ try {
   const sessionUrl = hooksBefore.SessionStart[0].hooks[0].args.at(-1);
   assert.equal((await fetch(sessionUrl, { method: 'POST', body: JSON.stringify({ session_id: '3f0b3f2a-4a6e-4b2f-9a59-6f8f0f5f3a11', source: 'startup' }) })).status, 204);
   await app.evaluate(`window.mc.reportCellStatus(${JSON.stringify(LEAD)}, 'working', 'heuristic', false)`);
-  const notice = await app.until(() => app.evaluate('document.querySelector(".toast, .toasts")?.textContent ?? ""').then((t) => t.includes('HTTP hooks') && t), 'fallback notice', 30000);
+  const notice = await app.until(() => app.evaluate(`document.querySelector(${js(tid('toast'))})?.textContent ?? ""`).then((t) => t.includes('HTTP hooks') && t), 'fallback notice', 30000);
   assert.ok(existsSync(join(data, 'claude-hook-fallback.json')));
   await app.evaluate(`window.__mc.actions.restartCell(${JSON.stringify(LEAD)}, 'new')`);
   await app.until(() => JSON.parse(readFileSync(hookFile(LEAD), 'utf8')).hooks.Stop[0].hooks[0].type === 'command', 'command hooks after the fallback');

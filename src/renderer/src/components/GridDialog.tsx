@@ -115,12 +115,12 @@ export function GridDialog({ projectId }: { projectId: string }) {
   };
 
   return (
-    <div className="modal wide" onMouseDown={(e) => e.stopPropagation()}>
+    <div data-testid="dialog-grid" className="modal wide" onMouseDown={(e) => e.stopPropagation()}>
       <div className="modal-head">
-        <h3>{tr('Nowy grid')} · {project.name}</h3>
-        <button className="btn ghost icon" onClick={closeModal}><IX /></button>
+        <h3 data-testid="dialog-grid-title">{tr('Nowy grid')} · {project.name}</h3>
+        <button data-testid="dialog-grid-close" className="btn ghost icon" onClick={closeModal}><IX /></button>
       </div>
-      <div className="modal-body">
+      <div data-testid="dialog-grid-body" className="modal-body">
         <div className="presets">
           {QUICK.map((q) => (
             <button key={q} className="btn small" onClick={() => { setLayout(layoutForCount(q)); setSelected(new Set()); }}>
@@ -135,7 +135,7 @@ export function GridDialog({ projectId }: { projectId: string }) {
           ))}
           {presets.length > 0 && <span className="muted" style={{ alignSelf: 'center', margin: '0 4px' }}>·</span>}
           {presets.map((p) => (
-            <span key={p.id} className="btn small grid-template-chip" onClick={() => loadPreset(p.id)}
+            <span key={p.id} data-testid="grid-template-chip" className="btn small grid-template-chip" onClick={() => loadPreset(p.id)}
               onContextMenu={(e) => { e.preventDefault(); openMenu(e.clientX, e.clientY, templateMenuItems(p, projectId)); }}
               title={`${p.projectId ? tr('Szablon projektu') : tr('Szablon globalny')} · ${describeLayout(p.layout)}\n${tr('Kliknij, aby wczytać · prawy klik: zmień nazwę, zaktualizuj, usuń')}`}>
               {p.name}
@@ -199,7 +199,7 @@ export function GridDialog({ projectId }: { projectId: string }) {
                 >
                   <div className="pc-head">
                     <span className="n">{i + 1}</span>
-                    <span className="nm">{cells[i].name || sshHost?.label || tr('Komórka {number}', { number: i + 1 })}</span>
+                    <span data-testid="dialog-grid-preview-name" className="nm">{cells[i].name || sshHost?.label || tr('Komórka {number}', { number: i + 1 })}</span>
                     <span className="pill" style={{ color: prof.color, background: prof.color + '1f' }}>{cells[i].sshHostId ? tr('SSH') : profileName(prof, tr)}</span>
                   </div>
                   <div className="pc-body">
@@ -241,7 +241,7 @@ export function GridDialog({ projectId }: { projectId: string }) {
           {isRepo && <label className="check"><input type="checkbox" onChange={(e) => setAllAgents({ worktree: e.target.checked })} />  {tr("worktree dla wszystkich")}</label>}
         </div>
 
-        <div className="cell-table">
+        <div data-testid="dialog-grid-cells" className="cell-table">
           <span className="hd" />
           <span className="hd">{tr("Nazwa")}</span>
           <span className="hd">{tr("Profil")}</span>
@@ -282,11 +282,11 @@ export function GridDialog({ projectId }: { projectId: string }) {
           </div>
         )}
       </div>
-      <div className="modal-foot">
-        <button className="btn" onClick={() => void savePreset()}>{tr('Zapisz jako szablon…')}</button>
+      <div data-testid="dialog-grid-foot" className="modal-foot">
+        <button data-testid="dialog-grid-save-template" className="btn" onClick={() => void savePreset()}>{tr('Zapisz jako szablon…')}</button>
         <span style={{ flex: 1 }} />
-        <button className="btn" onClick={closeModal}>{tr("Anuluj")}</button>
-        <button className="btn white" onClick={open}>{armed && lackingCells > 0 ? tr('Utwórz mimo to ({count})', { count: n }) : tr('Otwórz grid ({count})', { count: n })}</button>
+        <button data-testid="dialog-grid-cancel" className="btn" onClick={closeModal}>{tr("Anuluj")}</button>
+        <button data-testid="dialog-grid-create" className="btn white" onClick={open}>{armed && lackingCells > 0 ? tr('Utwórz mimo to ({count})', { count: n }) : tr('Otwórz grid ({count})', { count: n })}</button>
       </div>
     </div>
   );
@@ -309,8 +309,8 @@ function CellRow({ index, cell, profiles, hosts, cliStatus, snippets, isRepo, on
   return (
     <>
       <span className="num">{index + 1}</span>
-      <input className="input" placeholder={tr("np. backend")} value={cell.name ?? ''} onChange={(e) => onChange({ name: e.target.value })} />
-      <Select className="select" value={cellSourceValue(cell)} onChange={(e) => onSource(e.target.value)}>
+      <input data-testid="dialog-grid-cell-name" className="input" placeholder={tr("np. backend")} value={cell.name ?? ''} onChange={(e) => onChange({ name: e.target.value })} />
+      <Select className="select" testId="dialog-grid-cell-source" value={cellSourceValue(cell)} onChange={(e) => onSource(e.target.value)}>
         {profiles.map((p) => <option key={p.id} value={p.id}>{profileOptionLabel(p, cliStatus, tr)}</option>)}
         {hosts.length > 0 && <option value="#ssh" disabled>{tr('Hosty SSH')}</option>}
         {hosts.map((h) => <option key={h.id} value={`ssh:${h.id}`}>{h.label}</option>)}
@@ -337,7 +337,7 @@ function CellRow({ index, cell, profiles, hosts, cliStatus, snippets, isRepo, on
         </span>
       )}
       {isSsh ? <span /> : (
-        <input className="input" placeholder={tr('katalog projektu')} value={cell.worktree ? '' : (cell.dir ?? '')} disabled={cell.worktree}
+        <input data-testid="dialog-grid-cell-dir" className="input" placeholder={tr('katalog projektu')} value={cell.worktree ? '' : (cell.dir ?? '')} disabled={cell.worktree}
           title={cell.worktree ? tr('Komórka z worktree startuje w swoim worktree') : tr('Folder startowy: względny do katalogu projektu albo ścieżka bezwzględna')}
           onChange={(e) => onChange({ dir: e.target.value || undefined })} />
       )}

@@ -1,0 +1,477 @@
+{
+  "version": 1,
+  "automation": {
+    "paused": false,
+    "tasks": [],
+    "messages": [],
+    "events": []
+  },
+  "projects": [
+    {
+      "id": "00000000-0000-4000-8000-000000000101",
+      "name": "Sklep",
+      "path": "${PROJECT_A}",
+      "color": "#3b82f6",
+      "icon": {
+        "kind": "emoji",
+        "value": "🛒"
+      },
+      "activeTabId": "00000000-0000-4000-8000-000000000201",
+      "tabs": [
+        {
+          "id": "00000000-0000-4000-8000-000000000201",
+          "name": "Zespół",
+          "color": "#a78bfa",
+          "layout": {
+            "cols": 2,
+            "rows": 2,
+            "areas": [
+              {
+                "col": 0,
+                "row": 0,
+                "colSpan": 1,
+                "rowSpan": 1
+              },
+              {
+                "col": 1,
+                "row": 0,
+                "colSpan": 1,
+                "rowSpan": 1
+              },
+              {
+                "col": 0,
+                "row": 1,
+                "colSpan": 1,
+                "rowSpan": 1
+              },
+              {
+                "col": 1,
+                "row": 1,
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            ]
+          },
+          "cells": [
+            {
+              "id": "00000000-0000-4000-8000-000000000301",
+              "profileId": "claude",
+              "role": "coordinator",
+              "name": "Koordynator",
+              "color": "#60a5fa",
+              "model": "opus"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000302",
+              "profileId": "codex",
+              "role": "worker",
+              "name": "Wykonawca",
+              "color": "#34d399"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000303",
+              "profileId": "claude",
+              "name": "Recenzja",
+              "color": "#fbbf24",
+              "muted": true
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000304",
+              "profileId": "shell",
+              "name": "Testy",
+              "color": "#fb7185",
+              "fontSize": 12
+            }
+          ]
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000202",
+          "name": "Przegląd",
+          "layout": {
+            "cols": 2,
+            "rows": 1,
+            "areas": [
+              {
+                "col": 0,
+                "row": 0,
+                "colSpan": 1,
+                "rowSpan": 1
+              },
+              {
+                "col": 1,
+                "row": 0,
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            ]
+          },
+          "cells": [
+            {
+              "id": "00000000-0000-4000-8000-000000000305",
+              "profileId": "claude-review",
+              "name": "Plan",
+              "dir": "${PROJECT_A}\\src"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000306",
+              "profileId": "shell"
+            }
+          ]
+        }
+      ],
+      "archive": [
+        {
+          "id": "00000000-0000-4000-8000-000000000203",
+          "name": "Stary grid",
+          "closedAt": 1764913600000,
+          "layout": {
+            "cols": 1,
+            "rows": 1,
+            "areas": [
+              {
+                "col": 0,
+                "row": 0,
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            ]
+          },
+          "cells": [
+            {
+              "id": "00000000-0000-4000-8000-000000000307",
+              "profileId": "codex",
+              "name": "Poprawki"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000102",
+      "name": "Serwery",
+      "path": "${PROJECT_B}",
+      "color": "#22c55e",
+      "activeTabId": "00000000-0000-4000-8000-000000000204",
+      "tabs": [
+        {
+          "id": "00000000-0000-4000-8000-000000000204",
+          "name": "Produkcja",
+          "layout": {
+            "cols": 2,
+            "rows": 1,
+            "areas": [
+              {
+                "col": 0,
+                "row": 0,
+                "colSpan": 1,
+                "rowSpan": 1
+              },
+              {
+                "col": 1,
+                "row": 0,
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            ]
+          },
+          "cells": [
+            {
+              "id": "00000000-0000-4000-8000-000000000308",
+              "profileId": "shell",
+              "name": "web-1",
+              "ssh": {
+                "hostId": "00000000-0000-4000-8000-000000000801"
+              }
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000309",
+              "profileId": "shell",
+              "name": "Lokalny"
+            }
+          ]
+        }
+      ],
+      "archive": []
+    }
+  ],
+  "activeProjectId": "00000000-0000-4000-8000-000000000101",
+  "profiles": [
+    {
+      "id": "claude",
+      "name": "Claude",
+      "cli": "claude",
+      "args": "",
+      "color": "#d97757"
+    },
+    {
+      "id": "codex",
+      "name": "Codex",
+      "cli": "codex",
+      "args": "",
+      "color": "#10a37f"
+    },
+    {
+      "id": "shell",
+      "name": "PowerShell",
+      "cli": "shell",
+      "args": "",
+      "color": "#7a7a7a"
+    },
+    {
+      "id": "claude-review",
+      "name": "Claude review",
+      "cli": "claude",
+      "args": "--permission-mode plan --model opus",
+      "color": "#e11d48"
+    }
+  ],
+  "presets": [
+    {
+      "id": "00000000-0000-4000-8000-000000000401",
+      "name": "Para",
+      "layout": {
+        "cols": 2,
+        "rows": 1,
+        "areas": [
+          {
+            "col": 0,
+            "row": 0,
+            "colSpan": 1,
+            "rowSpan": 1
+          },
+          {
+            "col": 1,
+            "row": 0,
+            "colSpan": 1,
+            "rowSpan": 1
+          }
+        ]
+      },
+      "cells": [
+        {
+          "profileId": "claude",
+          "worktree": false,
+          "name": "Autor"
+        },
+        {
+          "profileId": "codex",
+          "worktree": true,
+          "name": "Recenzent"
+        }
+      ]
+    }
+  ],
+  "snippets": [
+    {
+      "id": "00000000-0000-4000-8000-000000000501",
+      "name": "Status",
+      "text": "git status",
+      "autoSend": true
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000502",
+      "name": "Gałąź",
+      "text": "git checkout {{branch}}",
+      "autoSend": false,
+      "values": {
+        "branch": "main"
+      },
+      "color": "#38bdf8"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000503",
+      "name": "Testy sklepu",
+      "text": "npm test",
+      "autoSend": true,
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "icon": "🧪"
+    }
+  ],
+  "notes": [
+    {
+      "id": "00000000-0000-4000-8000-000000000601",
+      "name": "Plan",
+      "text": "- [ ] koszyk\n- [x] logowanie",
+      "pinned": true,
+      "updatedAt": 1765000000000
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000602",
+      "name": "Zapytania",
+      "text": "select count(*) from orders;",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "language": "sql",
+      "updatedAt": 1765000001000
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000603",
+      "name": "Serwery",
+      "text": "## web-1\nrestart: systemctl restart shop",
+      "projectId": "00000000-0000-4000-8000-000000000102",
+      "color": "#22c55e",
+      "updatedAt": 1765000002000
+    }
+  ],
+  "sshHosts": [
+    {
+      "id": "00000000-0000-4000-8000-000000000801",
+      "label": "web-1",
+      "address": "web1.example.test",
+      "port": 22,
+      "username": "deploy",
+      "createdAt": 1765000000000,
+      "updatedAt": 1765000000000,
+      "group": "Produkcja",
+      "tags": [
+        "web",
+        "eu"
+      ],
+      "startupCommand": "cd /srv/shop",
+      "color": "#f97316"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000802",
+      "label": "test-db",
+      "address": "10.0.0.12",
+      "port": 2222,
+      "username": "admin",
+      "createdAt": 1765000000000,
+      "updatedAt": 1765000005000,
+      "group": "Test",
+      "tags": [
+        "db"
+      ],
+      "color": "#8b5cf6"
+    }
+  ],
+  "sshIdentities": [],
+  "sftp": {
+    "remotePaths": {
+      "00000000-0000-4000-8000-000000000801": "/srv/shop"
+    },
+    "localPath": "${PROJECT_A}"
+  },
+  "dbConnections": [
+    {
+      "id": "00000000-0000-4000-8000-000000000701",
+      "kind": "sqlite",
+      "name": "Sklep lokalnie",
+      "host": "",
+      "port": 0,
+      "user": "",
+      "tls": "disable",
+      "ssh": null,
+      "readOnly": false,
+      "path": "${DATA}/shop.sqlite",
+      "createdAt": 1765000000000,
+      "updatedAt": 1765000000000,
+      "color": "#22c55e",
+      "group": "Lokalne"
+    }
+  ],
+  "dbGroupColors": {
+    "Lokalne": "#22c55e"
+  },
+  "settings": {
+    "language": "pl",
+    "fontSize": 14,
+    "shell": "pwsh",
+    "lastProfileId": "codex",
+    "updateMode": "manual",
+    "showAiUsage": true,
+    "usageIntervalMinutes": 15,
+    "usageCollapsed": false,
+    "alerts": {
+      "enabled": true,
+      "volume": 0.7,
+      "notifyWhenFocused": false,
+      "quietHours": {
+        "enabled": false,
+        "start": "22:00",
+        "end": "07:00"
+      },
+      "events": {
+        "done": {
+          "notify": true,
+          "sound": {
+            "kind": "preset",
+            "id": "ding-dong"
+          }
+        },
+        "attention": {
+          "notify": true,
+          "sound": {
+            "kind": "preset",
+            "id": "alert"
+          }
+        },
+        "error": {
+          "notify": true,
+          "sound": {
+            "kind": "preset",
+            "id": "low-warn"
+          }
+        }
+      },
+      "notificationActions": true,
+      "flashWindow": true,
+      "taskbarBadge": true,
+      "limits": {
+        "enabled": true,
+        "fiveHour": {
+          "enabled": true,
+          "percent": 80
+        },
+        "sevenDay": {
+          "enabled": true,
+          "percent": 90
+        },
+        "resets": false
+      }
+    },
+    "accountSwitch": {
+      "enabled": true,
+      "codex": true,
+      "fiveHour": {
+        "enabled": true,
+        "percent": 90
+      },
+      "sevenDay": {
+        "enabled": true,
+        "percent": 98
+      },
+      "mode": "switch",
+      "cooldownMinutes": 30,
+      "target": {},
+      "primary": {},
+      "returnHome": false
+    },
+    "backgroundLoad": "project",
+    "shortcuts": {
+      "palette.open": "Ctrl+Shift+Y",
+      "terminal.new": null
+    },
+    "confirmCloseWorking": true,
+    "scrollbackLines": 5000,
+    "sshTheme": "unimux-dark",
+    "stripScope": "all",
+    "delegation": {
+      "mode": "ask",
+      "maxAgents": 6
+    },
+    "agentTools": true,
+    "agentToolsConfirm": true,
+    "agentSqlAskFunctions": [
+      "pg_terminate*"
+    ],
+    "sidePanels": {
+      "monitor": true,
+      "waiting": true
+    }
+  },
+  "sidebarCollapsed": false,
+  "snippetsOpen": true,
+  "notesOpen": true,
+  "sidebarWidth": 300,
+  "snippetsWidth": 280
+}

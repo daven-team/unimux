@@ -19,6 +19,11 @@ import { fileURLToPath } from 'node:url';
 import { runnerImport } from 'vite';
 import { removeScratch } from './app-env.mjs';
 import { connectPage, freePort, killTree, launchApp, realProfileMarkers, sleep, waitFor } from './tauri-app.mjs';
+import { tid, tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
+const MONITOR_CELL = tidStart('monitor-cell-');
+const APP_ROW = tid('monitor-app-row');
 
 if (process.platform !== 'win32') {
   console.log('SKIP verify-tauri-monitor: Windows only (the macOS monitor is compile-checked)');
@@ -106,14 +111,14 @@ try {
   } }, '', 15000, 'PING.EXE under each cmd.exe');
 
   await click('#monitor-view');
-  await until(`document.querySelectorAll('.monitor-cell').length === 2 && document.querySelectorAll('.monitor-row.app').length > 1`, 'both cells and the app rows', 20000);
-  const cells = await evaluate(`[...document.querySelectorAll('.monitor-cell')].map((c) => ({ id: c.dataset.cell, label: c.querySelector('.monitor-cell-label').textContent, rows: [...c.querySelectorAll('.monitor-proc')].map((r) => r.textContent) }))`);
+  await until(`document.querySelectorAll(${js(MONITOR_CELL)}).length === 2 && document.querySelectorAll(${js(APP_ROW)}).length > 1`, 'both cells and the app rows', 20000);
+  const cells = await evaluate(`[...document.querySelectorAll(${js(MONITOR_CELL)})].map((c) => ({ id: c.dataset.cell, label: c.querySelector(${js(tid('monitor-label'))}).textContent, rows: [...c.querySelectorAll(${js(tid('monitor-proc'))})].map((r) => r.textContent) }))`);
   for (const cell of [cellA, cellB]) {
     const shown = cells.find((c) => c.id === cell.id);
     check(`cell ${cell.profileId} is listed with its tree`, shown && /^cmd\.exe$/i.test(shown.rows[0]) && shown.rows.some((r) => /^ping\.exe$/i.test(r)), JSON.stringify(shown));
     check(`cell ${cell.profileId} has its grid label`, shown && /^[12]\. /.test(shown.label), shown?.label);
   }
-  const appRows = await evaluate(`[...document.querySelectorAll('.monitor-row.app .monitor-proc')].map((r) => r.textContent)`);
+  const appRows = await evaluate(`[...document.querySelectorAll(${js(`${APP_ROW} ${tid('monitor-proc')}`)})].map((r) => r.textContent)`);
   // 1.1.4 sorts the app rows by CPU (then memory), so the main process is anywhere in the list.
   check('the app section lists the main process once', appRows.filter((r) => r === 'Proces główny').length === 1, JSON.stringify(appRows));
   for (const label of ['Przeglądarka (WebView2)', 'Okno aplikacji', 'Grafika (GPU)']) check(`the app section lists "${label}"`, appRows.includes(label), JSON.stringify(appRows));
@@ -144,7 +149,7 @@ try {
   const pingB = pingOf.get(shells[1].pid);
   // The panel re-renders every 2 s; a click that lands during a re-render is tried again.
   for (let attempt = 1; ; attempt++) {
-    await click(`.monitor-cell[data-cell="${cellA.id}"] .monitor-row[title$="PID ${pingA}"] button`);
+    await click(`${tid(`monitor-cell-${cellA.id}`)} ${tid(`monitor-row-${pingA}`)} button`);
     try { await until(`!!document.querySelector('button[data-value="kill"]')`, 'the confirmation', 3000); break; } catch (error) { if (attempt === 3) throw error; }
   }
   const question = await evaluate(`document.body.innerText.includes('Zakończyć proces') && document.body.innerText.includes('PID ${pingA}')`);
@@ -153,7 +158,7 @@ try {
   await click('button[data-value="kill"]');
   await waitFor({ evaluate: async () => !alive(pingA) }, '', 10000, 'PING.EXE of cell A ended');
   check('the confirmed kill ends exactly that process', !alive(pingA) && alive(pingB) && alive(shells[1].pid) && alive(child.pid));
-  await until(`![...document.querySelectorAll('.monitor-row')].some((r) => r.title.endsWith('PID ${pingA}'))`, 'the ended process leaves the panel', 10000);
+  await until(`![...document.querySelectorAll(${js(`${tidStart('monitor-row-')}, ${APP_ROW}`)})].some((r) => r.title.endsWith('PID ${pingA}'))`, 'the ended process leaves the panel', 10000);
   check('the panel drops the ended process', true);
   await shot('03-after-kill');
 } catch (error) {

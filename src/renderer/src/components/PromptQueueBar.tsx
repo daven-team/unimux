@@ -56,7 +56,7 @@ function Bar({ cell, open }: { cell: Cell; open: boolean }) {
     : verdict.kind === 'ready' ? tr('następny po zakończeniu tury') : '';
   const next = items[0];
   return (
-    <div ref={barRef} className={`queue-bar${paused ? ' paused' : ''}${due !== undefined ? ' due' : ''}`} onMouseDown={(e) => e.stopPropagation()}>
+    <div ref={barRef} data-testid="queue-bar" className={`queue-bar${paused ? ' paused' : ''}${due !== undefined ? ' due' : ''}`} onMouseDown={(e) => e.stopPropagation()}>
       <button type="button" className={`queue-badge${open ? ' on' : ''}`} title={titleWithShortcut(tr('Kolejka promptów'), 'cell.queue')}
         aria-expanded={open} onClick={() => (open ? closeQueue() : openQueue(cell.id, false))}>
         <IQueue /><span>{tr('Kolejka {count}', { count: items.length })}</span>
@@ -130,7 +130,7 @@ function Panel({ cell, items, anchor }: { cell: Cell; items: QueuedPrompt[]; anc
 
   if (!place) return null;
   return createPortal(
-    <div ref={panelRef} className="queue-panel" role="dialog" aria-label={tr('Kolejka promptów')}
+    <div ref={panelRef} data-testid="queue-panel" className="queue-panel" role="dialog" aria-label={tr('Kolejka promptów')}
       style={{ left: place.left, bottom: place.bottom, width: place.width }} onMouseDown={(e) => e.stopPropagation()}>
       <div className="queue-panel-head">
         <span className="queue-panel-title">{tr('Kolejka promptów')}</span>
@@ -140,6 +140,7 @@ function Panel({ cell, items, anchor }: { cell: Cell; items: QueuedPrompt[]; anc
       {items.length > 0 && <ol className="queue-list" onDragOver={(e) => e.preventDefault()}>
         {items.map((item, index) => (
           <li key={item.id}
+            data-testid={`queue-item-${item.id}`}
             className={`queue-item${drag?.id === item.id ? ' dragging' : ''}${drag && drag.over === index && drag.id !== item.id ? ' over' : ''}`}
             draggable={editing?.id !== item.id}
             onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', item.id); dragged.current = item.id; setDrag({ id: item.id, over: index }); }}
@@ -150,7 +151,7 @@ function Panel({ cell, items, anchor }: { cell: Cell; items: QueuedPrompt[]; anc
             <span className="queue-grip" title={tr('Przeciągnij, aby zmienić kolejność')}><IGrip /></span>
             <span className="queue-index">{index + 1}</span>
             {editing?.id === item.id ? (
-              <textarea className="queue-edit" autoFocus value={editing.text} rows={Math.min(8, Math.max(2, editing.text.split('\n').length))}
+              <textarea data-testid="queue-edit" className="queue-edit" autoFocus value={editing.text} rows={Math.min(8, Math.max(2, editing.text.split('\n').length))}
                 onChange={(e) => setEditing({ id: item.id, text: e.target.value })}
                 onBlur={saveEdit}
                 onKeyDown={(e) => {
@@ -159,7 +160,7 @@ function Panel({ cell, items, anchor }: { cell: Cell; items: QueuedPrompt[]; anc
                   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); saveEdit(); }
                 }} />
             ) : (
-              <span className="queue-text" title={tr('Kliknij, aby edytować')} onClick={() => setEditing({ id: item.id, text: item.text })}>{item.text}</span>
+              <span data-testid="queue-text" className="queue-text" title={tr('Kliknij, aby edytować')} onClick={() => setEditing({ id: item.id, text: item.text })}>{item.text}</span>
             )}
             <span className="queue-item-actions">
               <button type="button" className="queue-btn" title={tr('Wyślij teraz')} aria-label={tr('Wyślij teraz')} onClick={() => sendQueuedNow(cell.id, item.id)}><ISend /></button>
@@ -168,7 +169,7 @@ function Panel({ cell, items, anchor }: { cell: Cell; items: QueuedPrompt[]; anc
           </li>
         ))}
       </ol>}
-      <div className="queue-compose">
+      <div data-testid="queue-compose" className="queue-compose">
         <textarea ref={composeRef} value={draft} rows={Math.min(6, Math.max(2, draft.split('\n').length))}
           placeholder={tr('Dodaj prompt do kolejki (Enter dodaje, Shift+Enter nowa linia)')}
           disabled={items.length >= QUEUE_MAX_ITEMS}
@@ -179,7 +180,7 @@ function Panel({ cell, items, anchor }: { cell: Cell; items: QueuedPrompt[]; anc
             if (e.key === 'Escape') { e.preventDefault(); closeQueue(); }
           }} />
       </div>
-      <div className="queue-panel-foot">
+      <div data-testid="queue-panel-foot" className="queue-panel-foot">
         <button type="button" className="btn small primary" disabled={!draft.trim()} onClick={add}>{tr('Dodaj')}</button>
         <span className="grow" />
         {items.length > 0 && (paused

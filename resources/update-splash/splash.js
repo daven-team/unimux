@@ -19,6 +19,7 @@ function setVersions(text) {
     }
     const span = document.createElement('span');
     span.className = i === parts.length - 1 && parts.length > 1 ? 'versions-to' : 'versions-from';
+    span.dataset.part = i === parts.length - 1 && parts.length > 1 ? 'to' : 'from';
     span.textContent = part;
     el.append(span);
   });

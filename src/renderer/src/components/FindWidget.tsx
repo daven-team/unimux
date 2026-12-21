@@ -103,7 +103,7 @@ export function FindWidget(props: FindWidgetProps) {
   );
   const replaceLabel = replace?.open ? tr('Ukryj zamianę') : tr('Pokaż zamianę');
   return (
-    <div className={`find-widget ${replace ? 'with-replace' : ''} ${replace?.open ? 'replacing' : ''}`} role="search" aria-label={props.label ?? tr('Znajdź w pliku')}
+    <div data-testid="find-widget" className={`find-widget ${replace ? 'with-replace' : ''} ${replace?.open ? 'replacing' : ''}`} role="search" aria-label={props.label ?? tr('Znajdź w pliku')}
       onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); props.onClose(); } }}>
       {replace && <button type="button" className="find-expand" title={replaceLabel} aria-label={replaceLabel} aria-expanded={replace.open} data-find="expand"
         onMouseDown={(e) => e.preventDefault()} onClick={() => replace.onOpen(!replace.open)}><span className={replace.open ? 'open' : ''}><IExpand /></span></button>}

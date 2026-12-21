@@ -150,7 +150,7 @@ export function NotesPanel({ resize }: { resize: PanelResizeProps }) {
   const pinnedCount = visible.filter((n) => n.pinned).length;
 
   return (
-    <aside className={`rpanel notes-panel ${fileDrop ? 'file-drop' : ''}`} aria-label={tr('Panel notatek')} onContextMenu={backgroundMenu} {...fileDropProps}>
+    <aside data-testid="notes-panel" className={`rpanel notes-panel ${fileDrop ? 'file-drop' : ''}`} aria-label={tr('Panel notatek')} onContextMenu={backgroundMenu} {...fileDropProps}>
       <div className="side-title">
         <span className="row" style={{ gap: 6 }}>
           {tr('Notatki')}
@@ -177,7 +177,7 @@ export function NotesPanel({ resize }: { resize: PanelResizeProps }) {
       {opened ? (
         <NoteEditor key={opened.id} note={opened} variant="panel" rename={rename} fresh={fresh} cursor={cursor} focusSeq={seq} onBack={closeNoteInPanel} />
       ) : !available.length ? (
-        <div className="notes-empty">
+        <div data-testid="notes-empty" className="notes-empty">
           <div className="notes-empty-art" aria-hidden="true"><span /><span /><span /></div>
           <p className="notes-empty-title">{notes.length ? tr('Brak notatek dostępnych w tym projekcie.') : tr('Twoje notatki, zawsze pod ręką')}</p>
           <p className="muted">{tr('Pomysły, listy zadań i fragmenty kodu obok terminali. Zacznij od szablonu albo upuść tu pliki .md.')}</p>
@@ -196,7 +196,7 @@ export function NotesPanel({ resize }: { resize: PanelResizeProps }) {
       ) : (
       <>
       <div className="notes-search">
-        <input ref={search} className="search" aria-label={tr('Szukaj notatek')} placeholder={tr('Szukaj albo #tag') + '…'} value={q} onChange={(e) => setQ(e.target.value)}
+        <input ref={search} data-testid="notes-search" className="search" aria-label={tr('Szukaj notatek')} placeholder={tr('Szukaj albo #tag') + '…'} value={q} onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Escape' && q) { e.preventDefault(); setQ(''); } }} />
         {q && <button className="notes-search-clear" title={tr('Wyczyść')} aria-label={tr('Wyczyść')} onClick={() => { setQ(''); search.current?.focus(); }}><IX /></button>}
         <button className={`btn ghost icon notes-sort ${sort !== 'manual' ? 'on' : ''}`} title={tr('Kolejność')} aria-label={tr('Kolejność')} onClick={(e) => openMenuAt(e.currentTarget, sortItems())}><ISort /></button>
@@ -233,6 +233,7 @@ export function NotesPanel({ resize }: { resize: PanelResizeProps }) {
             <Fragment key={n.id}>
             {section}
             <div
+              data-testid={`note-item-${n.id}`}
               className={`snippet note-card ${n.pinned ? 'pinned' : ''} ${dragId === n.id ? 'dragging' : ''} ${over?.id === n.id && dragId !== n.id ? `drop-${over.edge}` : ''}`}
               data-note-id={n.id}
               style={n.color ? ({ '--sc': n.color } as React.CSSProperties) : undefined}

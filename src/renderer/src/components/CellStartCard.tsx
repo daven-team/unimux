@@ -44,7 +44,7 @@ export function CellStartCard({ cellId, cli, name, screen, onRestart }: {
     toast(tr('Skopiowano'));
   };
   return (
-    <div className={`cell-start${failed ? ' failed' : ''}`} role={failed ? 'alert' : 'status'} aria-label={title} onMouseDown={toTerminal}>
+    <div data-testid="cell-start" className={`cell-start${failed ? ' failed' : ''}`} role={failed ? 'alert' : 'status'} aria-label={title} onMouseDown={toTerminal}>
       <div className="cell-start-frame"><div className="cell-start-panel">
         <div className="cell-start-head">
           <span className="cell-start-mark" aria-hidden="true">
@@ -60,11 +60,11 @@ export function CellStartCard({ cellId, cli, name, screen, onRestart }: {
         {failed && failed.errorLines.length > 0 && <pre className="cell-start-error">{failed.errorLines.join('\n')}</pre>}
         {failed && failed.tail.length > 0 && (
           <div className="cell-start-output">
-            <button type="button" className="cell-start-toggle" aria-expanded={outputOpen} onClick={() => setOutputOpen(!outputOpen)}>
+            <button type="button" data-testid="cell-start-toggle" className="cell-start-toggle" aria-expanded={outputOpen} onClick={() => setOutputOpen(!outputOpen)}>
               <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d={outputOpen ? 'M2 3.5l3 3 3-3' : 'M3.5 2l3 3-3 3'} fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
               <span>{tr('Ostatnie polecenia / wyjście')}</span>
             </button>
-            {outputOpen && <pre className="cell-start-tail">{failed.tail.join('\n')}</pre>}
+            {outputOpen && <pre data-testid="cell-start-tail" className="cell-start-tail">{failed.tail.join('\n')}</pre>}
           </div>
         )}
         <div className="cell-start-actions">

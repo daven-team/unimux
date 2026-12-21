@@ -11,6 +11,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { launchApp, scratchRoot, sleep, writeState } from './ssh-ui-lib.mjs';
 import { removeScratch } from './app-env.mjs';
+import { tid, tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
+const DIALOG = tid('dialog-conv-search');
+const HIT = tidStart('conv-search-result-');
 
 const argv = process.argv.slice(2);
 const many = Number(argv[argv.indexOf('--many') + 1] || 0) || 0;
@@ -103,16 +108,16 @@ const key = async (code, k, modifiers) => {
 /** The option of the open list box whose whole text is `text`. */
 const pick = (text) => app.evaluate(`(() => { const o = [...document.querySelectorAll('[role=option]')].find((e) => e.textContent.trim() === ${JSON.stringify(text)}); if (!o) throw new Error('option ' + ${JSON.stringify(text)}); o.click(); return true; })()`);
 const snapshot = () => app.evaluate(`window.mc.loadSnapshot().then((s) => s.state)`);
-const hitTitles = () => app.evaluate(`[...document.querySelectorAll('.conv-hit .conv-title')].map((e) => e.textContent)`);
+const hitTitles = () => app.evaluate(`[...document.querySelectorAll(${js(`${HIT} ${tid('conv-title')}`)})].map((e) => e.textContent)`);
 const openSearch = async () => {
   await app.evaluate(`document.activeElement?.blur?.(), true`);
   await key('KeyF', 'f', 1 | 2);
-  await app.until(`!!document.querySelector('.modal.conv-search')`, 'search opened by Ctrl+Alt+F');
+  await app.until(`!!document.querySelector(${js(DIALOG)})`, 'search opened by Ctrl+Alt+F');
 };
 const query = async (text) => {
-  await app.setValue('.conv-search .conv-query', text);
+  await app.setValue(tid('conv-query'), text);
   await sleep(500);
-  await app.until(`!/Indeksowanie/.test(document.querySelector('.conv-status')?.textContent ?? '')`, 'index complete', 60000);
+  await app.until(`!/Indeksowanie/.test(document.querySelector(${js(tid('conv-status'))})?.textContent ?? '')`, 'index complete', 60000);
   await sleep(300);
 };
 
@@ -122,19 +127,19 @@ try {
   await sleep(1000);
   const opened = Date.now();
   await openSearch();
-  await app.until(`document.querySelectorAll('.conv-hit').length >= 4`, 'every conversation listed', 60000);
-  await app.until(`!/Indeksowanie/.test(document.querySelector('.conv-status')?.textContent ?? '')`, 'index complete', 120000);
+  await app.until(`document.querySelectorAll(${js(HIT)}).length >= 4`, 'every conversation listed', 60000);
+  await app.until(`!/Indeksowanie/.test(document.querySelector(${js(tid('conv-status'))})?.textContent ?? '')`, 'index complete', 120000);
   const ready = Date.now() - opened;
-  const status = await app.evaluate(`document.querySelector('.conv-status').textContent`);
+  const status = await app.evaluate(`document.querySelector(${js(tid('conv-status'))}).textContent`);
   ok(`empty query lists the conversations (${status}; ${ready} ms from the shortcut to a complete index)`);
 
   await query('zazolc restart');
   let titles = await hitTitles();
   if (titles.length !== 1 || titles[0] !== 'Fix the lost tabs after a restart') throw new Error(`folded query: ${JSON.stringify(titles)}`);
-  const marks = await app.evaluate(`[...document.querySelectorAll('.conv-hit.on mark')].map((m) => m.textContent)`);
+  const marks = await app.evaluate(`[...document.querySelectorAll(${js(`${HIT}[aria-selected="true"] mark`)})].map((m) => m.textContent)`);
   if (!marks.includes('Zażółć') || !marks.some((m) => /restart/i.test(m))) throw new Error(`marks: ${JSON.stringify(marks)}`);
-  await app.until(`document.querySelectorAll('.conv-transcript .conv-msg').length === 4`, 'transcript preview');
-  const target = await app.evaluate(`document.querySelector('.conv-msg.target')?.textContent ?? ''`);
+  await app.until(`document.querySelectorAll(${js(`${tid('conv-transcript')} ${tid('conv-msg')}`)}).length === 4`, 'transcript preview');
+  const target = await app.evaluate(`document.querySelector(${js(`${tid('conv-msg')}[data-state="target"]`)})?.textContent ?? ''`);
   if (!target.includes('gubi zakładki')) throw new Error(`preview target: ${target}`);
   await shot('conv-search-query.png');
   ok(`a query without diacritics finds the Polish text and marks it (${JSON.stringify(marks)}), preview shows 4 messages`);
@@ -142,33 +147,33 @@ try {
   await query('pool');
   titles = await hitTitles();
   if (titles.length !== 2) throw new Error(`pool: ${JSON.stringify(titles)}`);
-  await app.click('.conv-toolbar .select', 'Claude i Codex');
+  await app.click(`${tid('conv-toolbar')} ${tid('select-trigger')}`, 'Claude i Codex');
   await pick('Codex');
   await sleep(600);
   titles = await hitTitles();
   if (titles.length !== 1 || !titles[0].startsWith('Migrate the Redis client')) throw new Error(`codex filter: ${JSON.stringify(titles)}`);
   await shot('conv-search-codex.png');
   ok('the agent filter keeps only the Codex conversation');
-  await app.click('.conv-toolbar .select', 'Codex');
+  await app.click(`${tid('conv-toolbar')} ${tid('select-trigger')}`, 'Codex');
   await pick('Claude i Codex');
   await sleep(400);
 
   // Copy id.
   await query('dark theme');
-  await app.click('.conv-actions .btn', 'Kopiuj ID');
+  await app.click(tid('conv-copy-id'), 'Kopiuj ID');
   await sleep(300);
   const clip = await app.evaluate(`window.mc.clipboardRead ? window.mc.clipboardRead() : null`).catch(() => null);
   if (clip !== null && clip !== ids.theme) throw new Error(`clipboard: ${clip}`);
   ok(`copy id${clip === null ? ' (toast only, no clipboard reader in the preload)' : ` copied ${clip}`}`);
 
   // Ctrl+Enter: the focused shell cell is free and in the project folder, so it takes the conversation.
-  await app.evaluate(`document.querySelector('.conv-search .conv-query').focus(), true`);
-  await app.until(`!document.querySelector('.conv-actions .btn:nth-child(2)')?.disabled`, 'focused-cell button enabled', 5000).catch(async () => {
-    const reason = await app.evaluate(`document.querySelector('.conv-actions .btn:nth-child(2)')?.title`);
+  await app.evaluate(`document.querySelector(${js(tid('conv-query'))}).focus(), true`);
+  await app.until(`!document.querySelector(${js(tid('conv-resume-focused'))})?.disabled`, 'focused-cell button enabled', 5000).catch(async () => {
+    const reason = await app.evaluate(`document.querySelector(${js(tid('conv-resume-focused'))})?.title`);
     throw new Error(`the focused cell is not free: ${reason}`);
   });
   await key('Enter', 'Enter', 2);
-  await app.until(`!document.querySelector('.modal.conv-search')`, 'modal closed after Ctrl+Enter');
+  await app.until(`!document.querySelector(${js(DIALOG)})`, 'modal closed after Ctrl+Enter');
   await sleep(800);
   let st = await snapshot();
   let cells = st.projects.find((p) => p.id === projectId).tabs[0].cells;
@@ -180,7 +185,7 @@ try {
   await openSearch();
   await query('createPool');
   await key('Enter', 'Enter', 0);
-  await app.until(`!document.querySelector('.modal.conv-search')`, 'modal closed after Enter');
+  await app.until(`!document.querySelector(${js(DIALOG)})`, 'modal closed after Enter');
   await sleep(800);
   st = await snapshot();
   cells = st.projects.find((p) => p.id === projectId).tabs[0].cells;
@@ -191,7 +196,7 @@ try {
   // An already open conversation: the button shows the open cell instead of a second copy.
   await openSearch();
   await query('createPool');
-  const label = await app.evaluate(`document.querySelector('.conv-actions .btn.primary')?.textContent`);
+  const label = await app.evaluate(`document.querySelector(${js(tid('conv-resume'))})?.textContent`);
   if (label !== 'Pokaż otwartą komórkę') throw new Error(`open conversation button: ${label}`);
   ok('a conversation that is already open offers its cell');
 
@@ -199,7 +204,7 @@ try {
   await query('release notes');
   await shot('conv-search-other-folder.png');
   await key('Enter', 'Enter', 0);
-  await app.until(`!document.querySelector('.modal.conv-search')`, 'modal closed (other folder)');
+  await app.until(`!document.querySelector(${js(DIALOG)})`, 'modal closed (other folder)');
   await sleep(1000);
   st = await snapshot();
   const added = st.projects.find((p) => p.path.toLowerCase() === other.toLowerCase());
@@ -211,7 +216,7 @@ try {
     await openSearch();
     const t0 = Date.now();
     await query('module 42');
-    const s2 = await app.evaluate(`document.querySelector('.conv-status').textContent`);
+    const s2 = await app.evaluate(`document.querySelector(${js(tid('conv-status'))}).textContent`);
     ok(`with ${many} extra conversations: "module 42" -> ${s2} (${Date.now() - t0} ms incl. 500 ms wait)`);
     await shot('conv-search-many.png');
   }

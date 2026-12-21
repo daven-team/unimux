@@ -7,8 +7,11 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { launchApp, scratchRoot, sleep, sshState, writeState } from './ssh-ui-lib.mjs';
+import { tid, tidStart } from './testids.mjs';
 import { removeScratch } from './app-env.mjs';
 
+const js = JSON.stringify;
+const COMMIT = tidStart('git-commit-');
 const SAVED_HISTORY = 520;
 const CASES = [
   { name: 'short panel, one change', height: 560, files: 0 },
@@ -38,13 +41,13 @@ async function check({ name, height, files, keepsHeight }) {
     await app.cdp('Emulation.setDeviceMetricsOverride', { width: 900, height, deviceScaleFactor: 1, mobile: false });
     await app.evaluate('location.reload(), true');
     await sleep(2000);
-    await app.until(`!!document.querySelector('#git-view')`, 'git button');
-    await app.click('#git-view');
-    await app.until(`document.querySelectorAll('.git-commit').length >= 5 && !!document.querySelector('.git-commit-box')`, 'git panel');
+    await app.until(`!!document.querySelector(${js(tid('rail-tile-git'))})`, 'git button');
+    await app.click(tid('rail-tile-git'));
+    await app.until(`document.querySelectorAll(${js(COMMIT)}).length >= 5 && !!document.querySelector(${js(tid('git-message-box'))})`, 'git panel');
     await sleep(400);
     const r = await app.evaluate(`(() => {
       const box = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom), h: Math.round(b.height) }; };
-      return { panel: box('.git-panel'), commitBox: box('.git-commit-box'), list: box('.git-changes-body'), history: box('.git-history') };
+      return { panel: box(${js(tid('git-panel'))}), commitBox: box(${js(tid('git-message-box'))}), list: box(${js(tid('git-changes-body'))}), history: box(${js(tid('git-history'))}) };
     })()`);
     const problems = [];
     if (r.commitBox.bottom > r.history.top + 1) problems.push('the commit box runs under the history');
@@ -56,27 +59,27 @@ async function check({ name, height, files, keepsHeight }) {
 
     // Changes collapsed: the history fills the rest of the panel (the saved height is not applied), its rows fill the list
     // down to the bottom (the row window re-measures), and scrolled to the end the last commit shows.
-    await app.click('.git-changes > .git-pane-head');
-    await app.until(`!!document.querySelector('.git-changes.collapsed')`, 'changes collapsed');
+    await app.click(tid('git-changes-head'));
+    await app.until(`!!document.querySelector(${js(`${tid('git-changes')}[data-state="collapsed"]`)})`, 'changes collapsed');
     await sleep(400);
     const fill = () => app.evaluate(`(() => {
-      const panel = document.querySelector('.git-panel').getBoundingClientRect();
-      const history = document.querySelector('.git-history').getBoundingClientRect();
-      const log = document.querySelector('.git-log');
+      const panel = document.querySelector(${js(tid('git-panel'))}).getBoundingClientRect();
+      const history = document.querySelector(${js(tid('git-history'))}).getBoundingClientRect();
+      const log = document.querySelector(${js(tid('git-log'))});
       const logBox = log.getBoundingClientRect();
-      const rows = [...log.querySelectorAll('.git-commit')].map((e) => e.getBoundingClientRect()).filter((b) => b.bottom > logBox.top && b.top < logBox.bottom);
+      const rows = [...log.querySelectorAll(${js(COMMIT)})].map((e) => e.getBoundingClientRect()).filter((b) => b.bottom > logBox.top && b.top < logBox.bottom);
       const lowest = Math.max(...rows.map((b) => b.bottom));
       return { panelBottom: Math.round(panel.bottom), historyBottom: Math.round(history.bottom), historyH: Math.round(history.height),
         logBottom: Math.round(logBox.bottom), rowsBottom: Math.round(lowest), atEnd: log.scrollHeight - log.scrollTop - log.clientHeight < 2,
-        commits: log.querySelectorAll('.git-commit').length, last: [...log.querySelectorAll('.git-commit-subject')].some((e) => e.textContent.includes('change number 0 '))
-          && (() => { const b = [...log.querySelectorAll('.git-commit')].pop().getBoundingClientRect(); return b.bottom <= logBox.bottom + 1 && b.top >= logBox.top - 1; })() };
+        commits: log.querySelectorAll(${js(COMMIT)}).length, last: [...log.querySelectorAll(${js(tid('git-subject'))})].some((e) => e.textContent.includes('change number 0 '))
+          && (() => { const b = [...log.querySelectorAll(${js(COMMIT)})].pop().getBoundingClientRect(); return b.bottom <= logBox.bottom + 1 && b.top >= logBox.top - 1; })() };
     })()`);
     let f = await fill();
     if (f.historyBottom < f.panelBottom - 12) problems.push(`with Changes collapsed the history stops ${f.panelBottom - f.historyBottom} px above the panel's end`);
     if (f.rowsBottom < f.logBottom - 30) problems.push(`with Changes collapsed the commit rows end ${f.logBottom - f.rowsBottom} px above the list's end`);
     if (process.env.GIT_LAYOUT_SHOTS) await app.screenshot(`git-history-collapsed-changes-${height}.png`);
     for (let i = 0; i < 20 && !(f.atEnd && f.last); i++) {
-      await app.evaluate(`(() => { const log = document.querySelector('.git-log'); log.scrollTop = log.scrollHeight; log.dispatchEvent(new Event('scroll')); return true; })()`);
+      await app.evaluate(`(() => { const log = document.querySelector(${js(tid('git-log'))}); log.scrollTop = log.scrollHeight; log.dispatchEvent(new Event('scroll')); return true; })()`);
       await sleep(500);
       f = await fill();
     }
@@ -84,10 +87,10 @@ async function check({ name, height, files, keepsHeight }) {
     if (process.env.GIT_LAYOUT_SHOTS) await app.screenshot(`git-history-collapsed-changes-${height}-end.png`);
 
     // Changes expanded again: the saved split comes back.
-    await app.click('.git-changes > .git-pane-head');
-    await app.until(`!document.querySelector('.git-changes.collapsed')`, 'changes expanded');
+    await app.click(tid('git-changes-head'));
+    await app.until(`!document.querySelector(${js(`${tid('git-changes')}[data-state="collapsed"]`)})`, 'changes expanded');
     await sleep(400);
-    const back = await app.evaluate(`Math.round(document.querySelector('.git-history').getBoundingClientRect().height)`);
+    const back = await app.evaluate(`Math.round(document.querySelector(${js(tid('git-history'))}).getBoundingClientRect().height)`);
     if (keepsHeight && Math.abs(back - SAVED_HISTORY) > 1) problems.push(`after expanding Changes the history did not get its saved height back (${back} px)`);
     if (!keepsHeight && back >= f.historyH - 1) problems.push(`after expanding Changes the history still fills the panel (${back} px)`);
     if (problems.length) throw new Error(`${name}: ${problems.join('; ')} ${JSON.stringify(f)}`);

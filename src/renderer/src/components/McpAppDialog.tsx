@@ -63,8 +63,8 @@ function ConfirmBody({ dialog }: { dialog: Extract<McpDialog, { kind: 'confirm' 
     <p className="mcp-app-hint">{tr('Bez odpowiedzi w ciągu 2 minut agent dostanie odmowę.')}</p>
     <div className="mcp-app-actions">
       {/* Deny has the focus: an Enter typed for something else never allows. */}
-      <button type="button" className="btn small" autoFocus onClick={deny}>{tr('Odmów')}</button>
-      <button type="button" className="btn small primary" onClick={() => answerConfirm(dialog.id, true)}>{tr('Zezwól')}</button>
+      <button data-testid="dialog-mcp-app-deny" type="button" className="btn small" autoFocus onClick={deny}>{tr('Odmów')}</button>
+      <button data-testid="dialog-mcp-app-allow" type="button" className="btn small primary" onClick={() => answerConfirm(dialog.id, true)}>{tr('Zezwól')}</button>
     </div>
   </div>;
 }
@@ -93,8 +93,8 @@ export function McpAppDialog() {
   const dialog = queue[0];
   if (!dialog) return null;
   const close = () => (dialog.kind === 'confirm' ? answerConfirm(dialog.id, false) : answerSecret(dialog.id, null));
-  return <div className="overlay mcp-app-overlay" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-    <div className="modal mcp-app-dialog" role="dialog" aria-modal="true" aria-label={tr('Pytanie agenta')}>
+  return <div data-testid="modal-overlay" className="overlay mcp-app-overlay" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+    <div data-testid="dialog-mcp-app" className="modal mcp-app-dialog" role="dialog" aria-modal="true" aria-label={tr('Pytanie agenta')}>
       {dialog.kind === 'confirm' ? <ConfirmBody key={dialog.id} dialog={dialog} /> : <SecretBody key={dialog.id} dialog={dialog} />}
       {queue.length > 1 && <div className="mcp-app-more">{tr('Jeszcze {count} w kolejce', { count: queue.length - 1 })}</div>}
     </div>

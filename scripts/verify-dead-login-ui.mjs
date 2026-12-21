@@ -9,6 +9,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { removeScratch } from './app-env.mjs';
 import { launchApp, scratchRoot, sshState, writeState } from './ssh-ui-lib.mjs';
+import { tid, tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
+const CARD = tidStart('usage-card-');
+const MAIN_CHIP = `${tidStart('usage-chip-')}[data-state="main"]`;
+const DIALOG = `${tid('modal-overlay')} > ${tidStart('dialog-')}`;
+const FOOT_BUTTON = `${tid('modal-overlay')} ${tidStart('dialog-')}[data-testid$="-foot"] button`;
 
 const shots = process.argv[2] ?? join(tmpdir(), 'unimux-dead-login-shots');
 mkdirSync(shots, { recursive: true });
@@ -17,12 +24,12 @@ const shoot = async (app, name, page = false) => {
   await app.cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1800, deviceScaleFactor: 1, mobile: false });
   await app.evaluate(`(() => { if (!document.getElementById('shot-style')) { const s = document.createElement('style'); s.id = 'shot-style'; s.textContent = '.side-panel > .usage-panel, .usage-panel { max-height: none !important; }'; document.head.appendChild(s); } return true; })()`);
   await new Promise((resolve) => setTimeout(resolve, 300));
-  const r = await app.evaluate(`(() => { const b = document.querySelector('.usage-panel').getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; })()`);
+  const r = await app.evaluate(`(() => { const b = document.querySelector(${js(tid('usage-panel'))}).getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; })()`);
   const { data } = await app.cdp('Page.captureScreenshot', { format: 'png', ...(page ? {} : { clip: { ...r, scale: 1 } }) });
   writeFileSync(join(shots, name), Buffer.from(data, 'base64'));
 };
 /** The expired row of a card without its tooltip: every expired card must render it identically. */
-const expiredRow = (card) => `(() => { const row = ${card}?.querySelector('.usage-expired')?.cloneNode(true); if (!row) return null; row.removeAttribute('title'); return row.outerHTML; })()`;
+const expiredRow = (card) => `(() => { const row = ${card}?.querySelector(${js(tid('usage-expired'))})?.cloneNode(true); if (!row) return null; row.removeAttribute('title'); return row.outerHTML; })()`;
 const usageBody = (five, seven) => JSON.stringify({ five_hour: { utilization: five, resets_at: new Date(Date.now() + 3_600_000).toISOString() }, seven_day: { utilization: seven, resets_at: new Date(Date.now() + 86_400_000).toISOString() } });
 const who = (name, org = 'Rossmann') => ({ emailAddress: `${name}@example.com`, organizationName: org, accountUuid: `fake-uuid-${name}`, organizationUuid: `fake-org-${org}` });
 const login = (n, expiresAt, plan = 'team') => ({ claudeAiOauth: { accessToken: `fake-access-${n}`, refreshToken: `fake-refresh-${n}`, expiresAt, scopes: ['user:inference'], subscriptionType: plan, rateLimitTier: 'default_claude_max_5x' } });
@@ -75,10 +82,10 @@ try {
     MC_USAGE_CLAUDE_URL: `http://127.0.0.1:${port}/usage`, MC_USAGE_CLAUDE_TOKEN_URL: `http://127.0.0.1:${port}/token`,
     CLAUDE_CONFIG_DIR: null, CLAUDE_CODE_OAUTH_TOKEN: null, ANTHROPIC_API_KEY: null, CODEX_HOME: null,
   });
-  const card = (name) => `[...document.querySelectorAll('.usage-card')].find((c) => c.textContent.includes('${name}@example.com'))`;
+  const card = (name) => `[...document.querySelectorAll(${js(CARD)})].find((c) => c.textContent.includes('${name}@example.com'))`;
   try {
     // Bug 1: the dead main login is an expired sign-in with "Sign in again", like a saved account whose renewal was rejected.
-    await app.until(`!!${card('daniel')} && ${card('daniel')}.textContent.includes('Logowanie wygasło') && [...${card('daniel')}.querySelectorAll('button')].some((b) => b.textContent === 'Zaloguj ponownie') && !!${card('daniel')}.querySelector('.usage-chip.main')`, 'dead main card says sign-in expired');
+    await app.until(`!!${card('daniel')} && ${card('daniel')}.textContent.includes('Logowanie wygasło') && [...${card('daniel')}.querySelectorAll('button')].some((b) => b.textContent === 'Zaloguj ponownie') && !!${card('daniel')}.querySelector(${js(MAIN_CHIP)})`, 'dead main card says sign-in expired');
     await app.until(`!!${card('app')} && ${card('app')}.textContent.includes('Logowanie wygasło') && !!${card('support')} && ${card('support')}.textContent.includes('12%')`, 'other cards');
     if (await app.evaluate(`document.body.textContent.includes('odświeży go przy najbliższym użyciu')`)) throw new Error('dormant text shown for a dead login');
     // Daniel (dead main login) and the app account (renewal rejected) render the very same row.
@@ -87,14 +94,14 @@ try {
     if (await app.evaluate(`${card('daniel')}.textContent.includes('dane sprzed')`)) throw new Error('old numbers shown on an expired card');
     await shoot(app, '1-dead-main-card.png');
     // Bug 2: support can be made main although the main login is dead.
-    await app.evaluate(`${card('support')}.querySelector('.usage-kebab').click()`);
-    await app.until(`[...document.querySelectorAll('.menu button')].some((b) => b.textContent.includes('Ustaw jako główne'))`, 'make main offered');
-    await app.evaluate(`[...document.querySelectorAll('.menu button')].find((b) => b.textContent.includes('Ustaw jako główne')).click()`);
-    await app.until(`document.querySelector('.modal')?.textContent.includes('nie ma ważnego logowania')`, 'confirmation for a dead main login');
+    await app.evaluate(`${card('support')}.querySelector(${js(tid('usage-kebab'))}).click()`);
+    await app.until(`[...document.querySelectorAll(${js(tid('context-menu-item'))})].some((b) => b.textContent.includes('Ustaw jako główne'))`, 'make main offered');
+    await app.evaluate(`[...document.querySelectorAll(${js(tid('context-menu-item'))})].find((b) => b.textContent.includes('Ustaw jako główne')).click()`);
+    await app.until(`document.querySelector(${js(DIALOG)})?.textContent.includes('nie ma ważnego logowania')`, 'confirmation for a dead main login');
     await shoot(app, '2-make-main-confirm.png', true);
-    await app.evaluate(`[...document.querySelectorAll('.modal-foot button')].find((b) => b.textContent === 'Ustaw jako główne').click()`);
+    await app.evaluate(`[...document.querySelectorAll(${js(FOOT_BUTTON)})].find((b) => b.textContent === 'Ustaw jako główne').click()`);
     await app.until(`document.body.textContent.includes('Konto główne: support@example.com')`, 'support made main');
-    await app.until(`!!${card('support')}?.querySelector('.usage-chip.main') && ${card('daniel')}.textContent.includes('Logowanie wygasło') && !${card('daniel')}.querySelector('.usage-chip.main')`, 'roles moved, daniel stays expired');
+    await app.until(`!!${card('support')}?.querySelector(${js(MAIN_CHIP)}) && ${card('daniel')}.textContent.includes('Logowanie wygasło') && !${card('daniel')}.querySelector(${js(MAIN_CHIP)})`, 'roles moved, daniel stays expired');
     if (await app.evaluate(`document.body.textContent.includes('Brak głównego logowania')`)) throw new Error('noMain refusal shown');
     await shoot(app, '3-after-make-main.png');
     // Bug 3: an outside switch (cswap) to the app account: no banner. support's login was valid: its card has one short line.
@@ -105,14 +112,14 @@ try {
     await app.evaluate(`window.mc.refreshUsage().then(() => true)`);
     // The live file watch (20 s) or the refresh picks the switch up.
     try {
-      await app.until(`!!${card('app')}?.querySelector('.usage-chip.main') && !!${card('support')}?.querySelector('[title*="cswap lub"], [data-mc-title*="cswap lub"]')`, 'outside switch picked up', 60_000);
+      await app.until(`!!${card('app')}?.querySelector(${js(MAIN_CHIP)}) && !!${card('support')}?.querySelector('[title*="cswap lub"], [data-mc-title*="cswap lub"]')`, 'outside switch picked up', 60_000);
     } catch (error) {
-      console.log(await app.evaluate(`[...document.querySelectorAll('.usage-card')].map((c) => c.textContent + ' [' + [...c.querySelectorAll('[title],[data-mc-title]')].map((e) => e.className + '=' + (e.getAttribute('title') ?? e.getAttribute('data-mc-title'))).join('; ') + ']').join(' | ')`));
+      console.log(await app.evaluate(`[...document.querySelectorAll(${js(CARD)})].map((c) => c.textContent + ' [' + [...c.querySelectorAll('[title],[data-mc-title]')].map((e) => e.className + '=' + (e.getAttribute('title') ?? e.getAttribute('data-mc-title'))).join('; ') + ']').join(' | ')`));
       throw error;
     }
     await app.until(`${card('daniel')}.textContent.includes('Logowanie wygasło')`, 'daniel still expired');
-    if (await app.evaluate(`document.querySelectorAll('.usage-notices .usage-warning').length`)) throw new Error('a banner is shown');
-    await app.evaluate(`document.querySelector('.usage-panel').scrollIntoView({ block: 'end' })`);
+    if (await app.evaluate(`document.querySelectorAll(${js(`${tid('usage-notices')} ${tid('usage-warning')}`)}).length`)) throw new Error('a banner is shown');
+    await app.evaluate(`document.querySelector(${js(tid('usage-panel'))}).scrollIntoView({ block: 'end' })`);
     await shoot(app, '4-after-outside-switch.png');
   } finally { await app.close(); }
   const stored = readFileSync(join(data, 'accounts', 'accounts.json'), 'utf8');
@@ -171,19 +178,19 @@ try {
     MC_USAGE_CLAUDE_URL: `http://127.0.0.1:${port}/usage`, MC_USAGE_CLAUDE_TOKEN_URL: `http://127.0.0.1:${port}/token`,
     CLAUDE_CONFIG_DIR: null, CLAUDE_CODE_OAUTH_TOKEN: null, ANTHROPIC_API_KEY: null, CODEX_HOME: null,
   });
-  const card = (name) => `[...document.querySelectorAll('.usage-card')].find((c) => c.textContent.includes('${name}@example.com'))`;
+  const card = (name) => `[...document.querySelectorAll(${js(CARD)})].find((c) => c.textContent.includes('${name}@example.com'))`;
   try {
     try {
       await app.until(`${card('fresh')}?.textContent.includes('20%') && ${card('cswapped')}?.textContent.includes('55%') && ${card('rejected')}?.textContent.includes('Logowanie wygasło') && ${card('outdated')}?.textContent.includes('Logowanie wygasło') && ${card('denied')}?.textContent.includes('HTTP 403') && !!${card('cswapped')}?.querySelector('[title*="cswap"], [data-mc-title*="cswap"]') && !${card('cswapped')}?.textContent.includes('trzyma kopię') && ${card('main')}?.textContent.includes('dane sprzed')`, 'all card states', 40_000);
     } catch (error) {
-      console.log(await app.evaluate(`[...document.querySelectorAll('.usage-card')].map((c) => c.textContent + ' [' + [...c.querySelectorAll('[title],[data-mc-title]')].map((e) => e.className + '=' + (e.getAttribute('title') ?? e.getAttribute('data-mc-title'))).join('; ') + ']').join(' | ')`));
+      console.log(await app.evaluate(`[...document.querySelectorAll(${js(CARD)})].map((c) => c.textContent + ' [' + [...c.querySelectorAll('[title],[data-mc-title]')].map((e) => e.className + '=' + (e.getAttribute('title') ?? e.getAttribute('data-mc-title'))).join('; ') + ']').join(' | ')`));
       throw error;
     }
     const [rejectedRow, outdatedRow] = [await app.evaluate(expiredRow(card('rejected'))), await app.evaluate(expiredRow(card('outdated')))];
     if (!rejectedRow || rejectedRow !== outdatedRow) throw new Error('expired rows differ');
     if (await app.evaluate(`${card('outdated')}.textContent.includes('%') || ${card('rejected')}.textContent.includes('%')`)) throw new Error('old numbers on an expired card');
     // No card carries more than one short line of text besides its numbers.
-    const longest = await app.evaluate(`Math.max(...[...document.querySelectorAll('.usage-card .usage-note')].map((n) => n.textContent.length))`);
+    const longest = await app.evaluate(`Math.max(...[...document.querySelectorAll(${js(`${CARD} ${tid('usage-note')}`)})].map((n) => n.textContent.length))`);
     if (longest > 110) throw new Error(`a card note is ${longest} characters long`);
     await shoot(app, '5-all-card-states.png');
   } finally { await app.close(); }

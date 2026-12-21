@@ -22,6 +22,9 @@ import { fileURLToPath } from 'node:url';
 import { removeScratch } from './app-env.mjs';
 import { launchApp, sleep } from './ssh-ui-lib.mjs';
 import { cdpKey, measureLatency, PROBE } from './sp5/latency-probe.mjs';
+import { tid, tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
 
 if (process.platform !== 'win32') throw new Error('verify-tauri-pty is Windows only (macOS: the pull transport, open in PROGRESS.md)');
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -66,7 +69,7 @@ async function withApp(count, fn) {
   writeFileSync(join(scratch, 'data', 'state.json'), JSON.stringify(gridState(scratch, count)));
   const app = await launchApp(scratch, transport ? { MC_PTY_TRANSPORT: transport } : {});
   try {
-    await app.until(`document.querySelectorAll('.cell .xterm').length >= ${count} && window.__mc.terminals.entries.size >= ${count}`, `${count} terminals`, 60000);
+    await app.until(`document.querySelectorAll(${js(`${tidStart('cell-')}[data-cell-id] .xterm`)}).length >= ${count} && window.__mc.terminals.entries.size >= ${count}`, `${count} terminals`, 60000);
     // The app starts the cells itself (cell:spawn, P3 / P4: cmd from the settings, at the terminal's size); a second start
     // through the test bridge would replace those terminals under a running page.
     await app.until(`[...window.__mc.terminals.entries.values()].every((e) => { const b = e.term.buffer.active; for (let i = 0; i < b.length; i++) if (/>\\s*$/.test(b.getLine(i)?.translateToString(true) ?? '')) return true; return false; })`, 'every prompt', 60000);
@@ -109,7 +112,7 @@ if (runs.includes('replay')) {
     const before = await app.evaluate(screenLines('c0'));
     await app.cdp('Page.reload');
     await sleep(1000);
-    await app.until(`!!document.querySelector('.app .workspace-tabs') && window.__mc?.terminals?.entries?.has('c0')`, 'reloaded', 60000);
+    await app.until(`!!document.querySelector(${js(tid('workspace-tabs'))}) && window.__mc?.terminals?.entries?.has('c0')`, 'reloaded', 60000);
     await app.until(`${screenLines('c0')}.some((l) => l.startsWith('${marker}-1100'))`, 'replayed', 30000);
     await sleep(1500);
     const after = await app.evaluate(screenLines('c0'));
@@ -210,7 +213,7 @@ if (runs.includes('reload')) {
     for (let round = 1; round <= reloads; round++) {
       await app.cdp('Page.reload');
       await sleep(1000);
-      await app.until(`!!document.querySelector('.app .workspace-tabs') && window.__mc?.terminals?.entries?.size >= ${cells} && !!window.__MC_PTY_PORT__`, 'reloaded', 60000);
+      await app.until(`!!document.querySelector(${js(tid('workspace-tabs'))}) && window.__mc?.terminals?.entries?.size >= ${cells} && !!window.__MC_PTY_PORT__`, 'reloaded', 60000);
       await sleep(3000);
       const a = (await app.bridge('pty', { action: 'stats' })).windows.main;
       await sleep(3000);

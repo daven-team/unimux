@@ -13,8 +13,8 @@ const BUFFER = `(() => { const s = window.__mc.useStore.getState().s; const p = 
 const CURSOR_LINE = `(() => { const s = window.__mc.useStore.getState().s; const p = s.projects.find((x) => x.id === s.activeProjectId); const t = p.tabs.find((x) => x.id === p.activeTabId);
   const b = window.__mc.terminals.entries.get(t.cells[0].id)?.term.buffer.active; return b ? (b.getLine(b.baseY + b.cursorY)?.translateToString(true) ?? '') : ''; })()`;
 const CELL = `(() => { const s = window.__mc.useStore.getState().s; const p = s.projects.find((x) => x.id === s.activeProjectId); return p.tabs.find((x) => x.id === p.activeTabId).cells[0]; })()`;
-const ITEMS = `[...document.querySelectorAll('.ssh-ac .ssh-ac-item .ssh-ac-text')].map((e) => e.textContent)`;
-const SELECTED = `document.querySelector('.ssh-ac .ssh-ac-item.sel .ssh-ac-text')?.textContent ?? null`;
+const ITEMS = `[...document.querySelectorAll('[data-testid="ssh-ac"] [data-testid="ssh-ac-item"] [data-testid="ssh-ac-text"]')].map((e) => e.textContent)`;
+const SELECTED = `document.querySelector('[data-testid="ssh-ac"] [data-testid="ssh-ac-item"][aria-selected="true"] [data-testid="ssh-ac-text"]')?.textContent ?? null`;
 
 const root = scratchRoot('paths');
 const remote = join(root, 'remote');
@@ -51,8 +51,8 @@ try {
   let app = await launchApp(root);
   try {
     await app.click('button[aria-label="Ustawienia"]');
-    await app.until(`!!document.querySelector('.settings-nav [role=tab]')`, 'settings page');
-    await app.click('.settings-nav [role=tab]', 'SSH');
+    await app.until(`!!document.querySelector('[data-testid="settings-nav"] [role=tab]')`, 'settings page');
+    await app.click('[data-testid="settings-nav"] [role=tab]', 'SSH');
     await app.until(`!!document.querySelector('#settings-ssh-restore')`, 'restore switch');
     check(await app.evaluate(`!document.querySelector('#settings-ssh-restore').checked`), 'the restore is off by default');
     await app.click('#settings-ssh-restore');
@@ -62,10 +62,10 @@ try {
     await app.evaluate(`document.querySelector('#settings-ssh-restore').scrollIntoView({ block: 'center' }), true`);
     await app.screenshot('ssh-paths-settings-restore.png');
     await app.evaluate(`window.__mc.useStore.getState().setUi({ settingsTabOpen: false, settingsActive: false }), true`);
-    await app.until(`!document.querySelector('.settings-tab')`, 'settings tab closed');
+    await app.until(`!document.querySelector('[data-testid="workspace-tab-settings"]')`, 'settings tab closed');
 
-    await app.until(`!!document.querySelector('.cell .ssh-card')`, 'idle card');
-    await app.click('.ssh-card button', 'Połącz');
+    await app.until(`!!document.querySelector('[data-testid^="cell-"][data-cell-id] [data-testid="ssh-card"]')`, 'idle card');
+    await app.click('[data-testid="ssh-card"] button', 'Połącz');
     await connectWithPassword(app, server.password, { save: true });
     await connected(app);
     await app.until(`${BUFFER}.includes('alice@test-server:/home/alice$')`, 'prompt in /home/alice');
@@ -112,7 +112,7 @@ try {
     await app.insertText('ab');
     await tab(app);
     await sleep(500);
-    check(await app.evaluate(`!document.querySelector('.ssh-ac')`), 'no popup inside vim');
+    check(await app.evaluate(`!document.querySelector('[data-testid="ssh-ac"]')`), 'no popup inside vim');
     await app.screenshot('ssh-paths-in-vim.png');
     await app.insertText(':q');
     await app.press('Enter');

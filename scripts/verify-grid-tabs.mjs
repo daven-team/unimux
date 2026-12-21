@@ -14,6 +14,15 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { launchApp, scratchRoot, sleep, writeState } from './ssh-ui-lib.mjs';
 import { removeScratch } from './app-env.mjs';
+import { tid, tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
+const TAB = tidStart('workspace-tab-');
+const ACTIVE_TAB = `${TAB}[aria-selected="true"]`;
+const GRID_TAB = `${TAB}[data-kind="grid"]`;
+const SETTINGS_TAB = tid('workspace-tab-settings');
+const SECTION = tidStart('settings-section-');
+const ACTIVE_PROJECT_NAME = `${tidStart('project-item-')}[aria-current="true"] ${tid('project-name')}`;
 
 const P = { alpha: randomUUID(), beta: randomUUID() };
 const T = { alphaMain: randomUUID(), alphaNotes: randomUUID(), betaBuild: randomUUID(), betaMain: randomUUID() };
@@ -50,17 +59,17 @@ const fail = (message) => { throw new Error(message); };
 try {
   app = await launchApp(root, env, [], { main: true });
   main = app.main;
-  const tabSel = (tabId) => `document.querySelector('.tab.grid-tab[data-workspace-id="grid:${tabId}"]')`;
+  const tabSel = (tabId) => `document.querySelector(${js(tid(`workspace-tab-${tabId}`))})`;
   const selectTab = (tabId) => app.evaluate(`${tabSel(tabId)}.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })), true`);
   /** The strip as the user sees it: workspace ids left to right. */
-  const strip = () => app.evaluate(`[...document.querySelectorAll('.workspace-tabs .tab')].sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map((el) => el.dataset.workspaceId)`);
-  const activeKey = () => app.evaluate(`document.querySelector('.workspace-tabs .tab.active')?.dataset.workspaceId ?? null`);
+  const strip = () => app.evaluate(`[...document.querySelectorAll(${js(`${tid('workspace-tabs')} ${TAB}`)})].sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map((el) => el.dataset.workspaceId)`);
+  const activeKey = () => app.evaluate(`document.querySelector(${js(ACTIVE_TAB)})?.dataset.workspaceId ?? null`);
   // The rail tile of the open panel collapses it, so a panel is only clicked when it is not the shown one.
   const showPanel = async (id) => { if (!(await app.evaluate(`document.querySelector('#${id}-view')?.getAttribute('aria-selected') === 'true'`))) await app.click(`#${id}-view`); };
-  const activeProject = async () => { await showPanel('projects'); return app.evaluate(`document.querySelector('.project.active .name')?.textContent ?? null`); };
-  const projectIs = async (name, label) => { await showPanel('projects'); await app.until(`document.querySelector('.project.active .name')?.textContent === ${JSON.stringify(name)}`, label); };
-  const filesShow = async (path, label) => { await showPanel('files'); await app.until(`!!document.querySelector('.file-entry[data-path=${JSON.stringify(path)}]')`, label); };
-  const dialogText = () => app.evaluate(`document.querySelector('.overlay .modal')?.textContent ?? ''`);
+  const activeProject = async () => { await showPanel('projects'); return app.evaluate(`document.querySelector(${js(ACTIVE_PROJECT_NAME)})?.textContent ?? null`); };
+  const projectIs = async (name, label) => { await showPanel('projects'); await app.until(`document.querySelector(${js(ACTIVE_PROJECT_NAME)})?.textContent === ${JSON.stringify(name)}`, label); };
+  const filesShow = async (path, label) => { await showPanel('files'); await app.until(`!!document.querySelector(${js(tid(`explorer-row-${path}`))})`, label); };
+  const dialogText = () => app.evaluate(`document.querySelector(${js(`${tid('modal-overlay')} ${tidStart('dialog-')}`)})?.textContent ?? ''`);
   const key = async (code, keyName, vk, modifiers) => {
     for (const type of ['rawKeyDown', 'keyUp']) await app.cdp('Input.dispatchKeyEvent', { type, key: keyName, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers });
   };
@@ -74,8 +83,8 @@ try {
   };
 
   // 1. Both projects' grids are tabs of the strip.
-  await app.until(`document.querySelectorAll('.tab.grid-tab').length === 4`, 'four grid tabs');
-  const tabs = await app.evaluate(`[...document.querySelectorAll('.tab.grid-tab')].map((t) => ({ id: t.dataset.workspaceId, project: t.dataset.projectId, label: t.querySelector('.label')?.textContent, title: t.title, bar: getComputedStyle(t.querySelector('.tab-project')).backgroundColor }))`);
+  await app.until(`document.querySelectorAll(${js(GRID_TAB)}).length === 4`, 'four grid tabs');
+  const tabs = await app.evaluate(`[...document.querySelectorAll(${js(GRID_TAB)})].map((t) => ({ id: t.dataset.workspaceId, project: t.dataset.projectId, label: t.querySelector(${js(tid('tab-label'))})?.textContent, title: t.title, bar: getComputedStyle(t.querySelector(${js(tid('tab-project'))})).backgroundColor }))`);
   const byId = Object.fromEntries(tabs.map((t) => [t.id.slice(5), t]));
   if (byId[T.betaBuild].project !== P.beta || byId[T.alphaNotes].project !== P.alpha) fail(`project ids: ${JSON.stringify(tabs)}`);
   if (byId[T.alphaMain].label !== 'Alpha · Main' || byId[T.betaMain].label !== 'Beta · Main' || byId[T.betaBuild].label !== 'Build') fail(`labels: ${JSON.stringify(tabs)}`);
@@ -85,7 +94,7 @@ try {
 
   // Every grid once so its shell starts (only shown cells start), ending on Alpha / Main.
   for (const id of [T.alphaNotes, T.betaMain, T.betaBuild, T.alphaMain]) { await selectTab(id); await sleep(1200); }
-  await app.until(`document.querySelectorAll('.cell .xterm').length >= 1`, 'terminals');
+  await app.until(`document.querySelectorAll(${js(`${tidStart('cell-')}[data-cell-id] .xterm`)}).length >= 1`, 'terminals');
   await app.screenshot('100-tabs-strip.png');
 
   // 2. A click on a grid of the other project switches the project (sidebar and Files follow) and the grid.
@@ -94,7 +103,7 @@ try {
   await filesShow('beta-only.txt', 'Files follow to Beta');
   await projectIs('Beta', 'Beta active in the sidebar');
   if ((await activeKey()) !== `grid:${T.betaBuild}`) fail(`active tab after the click: ${await activeKey()}`);
-  if ((await app.evaluate(`document.querySelectorAll('.tab.grid-tab').length`)) !== 4) fail('switching closed a grid');
+  if ((await app.evaluate(`document.querySelectorAll(${js(GRID_TAB)}).length`)) !== 4) fail('switching closed a grid');
   await app.screenshot('100-tabs-switch.png');
   ok('a click on a grid of the other project switches the project, the sidebar and Files');
 
@@ -107,12 +116,12 @@ try {
   await app.evaluate(`(document.activeElement?.blur(), true)`);
   // Used most recently: Alpha / Notes, Beta / Build, Alpha / Main, Beta / Main.
   await ctrlTab(CTRL);
-  await app.until(`document.querySelector('.workspace-tabs .tab.active')?.dataset.workspaceId === ${JSON.stringify(`grid:${T.betaBuild}`)}`, 'Ctrl+Tab from Alpha / Notes to Beta / Build', 5000);
+  await app.until(`document.querySelector(${js(ACTIVE_TAB)})?.dataset.workspaceId === ${JSON.stringify(`grid:${T.betaBuild}`)}`, 'Ctrl+Tab from Alpha / Notes to Beta / Build', 5000);
   await projectIs('Beta', 'Ctrl+Tab switched to Beta');
   await ctrlTab(CTRL);
-  await app.until(`document.querySelector('.workspace-tabs .tab.active')?.dataset.workspaceId === ${JSON.stringify(`grid:${T.alphaNotes}`)}`, 'Ctrl+Tab back to Alpha / Notes', 5000);
+  await app.until(`document.querySelector(${js(ACTIVE_TAB)})?.dataset.workspaceId === ${JSON.stringify(`grid:${T.alphaNotes}`)}`, 'Ctrl+Tab back to Alpha / Notes', 5000);
   await ctrlTab(CTRL | SHIFT);
-  await app.until(`document.querySelector('.workspace-tabs .tab.active')?.dataset.workspaceId === ${JSON.stringify(`grid:${T.betaMain}`)}`, 'Ctrl+Shift+Tab to the least recently used tab', 5000);
+  await app.until(`document.querySelector(${js(ACTIVE_TAB)})?.dataset.workspaceId === ${JSON.stringify(`grid:${T.betaMain}`)}`, 'Ctrl+Shift+Tab to the least recently used tab', 5000);
   await selectTab(T.betaBuild);
   ok('Ctrl+Tab toggles between the two recently used tabs across projects, Ctrl+Shift+Tab goes to the least recent one');
 
@@ -136,9 +145,9 @@ try {
   if (JSON.stringify(savedGrids) !== JSON.stringify(shownGrids)) fail(`state.json order ${JSON.stringify(saved)} vs strip ${JSON.stringify(moved)}`);
   // Inside a project too, and the project's grid list (the sidebar and its "last 3") follows the strip.
   await dragCard(`grid:${T.alphaNotes}`, `grid:${T.alphaMain}`, false);
-  await app.until(`(() => { const ids = [...document.querySelectorAll('.workspace-tabs .tab')].sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map((el) => el.dataset.workspaceId); return ids.indexOf('grid:${T.alphaNotes}') === ids.indexOf('grid:${T.alphaMain}') - 1; })()`, 'Notes before Main');
+  await app.until(`(() => { const ids = [...document.querySelectorAll(${js(`${tid('workspace-tabs')} ${TAB}`)})].sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map((el) => el.dataset.workspaceId); return ids.indexOf('grid:${T.alphaNotes}') === ids.indexOf('grid:${T.alphaMain}') - 1; })()`, 'Notes before Main');
   await showPanel('projects');
-  await app.until(`(() => { const names = [...document.querySelectorAll('.project')].find((p) => p.querySelector('.name')?.textContent === 'Alpha').parentElement.querySelectorAll('.tab-item .tname'); return [...names].map((n) => n.textContent).join(',') === 'Notes,Main'; })()`, 'sidebar follows the strip');
+  await app.until(`(() => { const names = [...document.querySelectorAll(${js(tidStart('project-item-'))})].find((p) => p.querySelector(${js(tid('project-name'))})?.textContent === 'Alpha').parentElement.querySelectorAll(${js(`${tidStart('project-grid-')} ${tid('grid-name')}`)}); return [...names].map((n) => n.textContent).join(',') === 'Notes,Main'; })()`, 'sidebar follows the strip');
   await sleep(1500);
   const savedState = JSON.parse(readFileSync(join(root, 'data', 'state.json'), 'utf8'));
   const alphaTabs = savedState.projects.find((p) => p.id === P.alpha).tabs.map((t) => t.id);
@@ -147,9 +156,9 @@ try {
   ok('a drag across projects reorders the strip and the order is in state.json; the sidebar list follows the strip');
 
   // 5. "All tabs" lists the entries grouped by project.
-  await app.click('.tabs-all');
-  await app.until(`!!document.querySelector('.ctx-menu, .context-menu, [role=menu]')`, 'all tabs menu');
-  const menu = await app.evaluate(`(document.querySelector('.ctx-menu, .context-menu, [role=menu]')).innerText`);
+  await app.click(tid('workspace-tabs-all'));
+  await app.until(`!!document.querySelector(${js(tid('context-menu'))})`, 'all tabs menu');
+  const menu = await app.evaluate(`(document.querySelector(${js(tid('context-menu'))})).innerText`);
   const lines = menu.split('\n').map((l) => l.trim()).filter(Boolean);
   const alphaAt = lines.indexOf('ALPHA'); // headers are upper case (CSS)
   const betaAt = lines.indexOf('BETA');
@@ -160,9 +169,9 @@ try {
   ok(`"All tabs" groups the entries by project: ${JSON.stringify(lines)}`);
 
   // 6. The cells become "agents" (profile cli claude in Settings; the running shells stay shells).
-  await app.click('.tb-btn[aria-label="Settings"]');
-  await app.until(`[...document.querySelectorAll('.settings-nav [role=tab]')].some((t) => t.textContent === 'Agents')`, 'settings page');
-  await app.click('.settings-nav [role=tab]', 'Agents');
+  await app.click(tid('titlebar-settings'));
+  await app.until(`[...document.querySelectorAll(${js(SECTION)})].some((t) => t.textContent === 'Agents')`, 'settings page');
+  await app.click(SECTION, 'Agents');
   await app.until(`!!document.querySelector('#settings-profile-cli-fake')`, 'profile card');
   await app.click('#settings-profile-cli-fake');
   await app.click('[role=option]', 'claude');
@@ -171,27 +180,27 @@ try {
   if ((await activeKey()) !== 'settings') fail(`Settings not in front: ${await activeKey()}`);
   await app.evaluate(`(document.activeElement?.blur(), true)`);
   await ctrlTab(CTRL);
-  await app.until(`!!document.querySelector('.workspace-tabs .tab.active') && document.querySelector('.workspace-tabs .tab.active').dataset.workspaceId !== 'settings'`, 'Mod+Tab leaves Settings', 5000);
-  if (!(await app.evaluate(`!!document.querySelector('.settings-tab')`))) fail('Mod+Tab closed Settings');
+  await app.until(`!!document.querySelector(${js(ACTIVE_TAB)}) && document.querySelector(${js(ACTIVE_TAB)}).dataset.workspaceId !== 'settings'`, 'Mod+Tab leaves Settings', 5000);
+  if (!(await app.evaluate(`!!document.querySelector(${js(SETTINGS_TAB)})`))) fail('Mod+Tab closed Settings');
   ok(`Mod+Tab leaves Settings (now ${await activeKey()})`);
-  await app.click('.settings-tab');
-  await app.until(`document.querySelector('.workspace-tabs .tab.active')?.dataset.workspaceId === 'settings'`, 'Settings in front again');
+  await app.click(SETTINGS_TAB);
+  await app.until(`document.querySelector(${js(ACTIVE_TAB)})?.dataset.workspaceId === 'settings'`, 'Settings in front again');
   // Mod+Shift+W with Settings in front closes Settings only.
   await key('KeyW', 'W', 87, CTRL | SHIFT);
-  await app.until(`!document.querySelector('.settings-tab')`, 'Settings closed by Mod+Shift+W');
-  if ((await app.evaluate(`document.querySelectorAll('.tab.grid-tab').length`)) !== 4) fail('Mod+Shift+W in Settings closed a grid');
+  await app.until(`!document.querySelector(${js(SETTINGS_TAB)})`, 'Settings closed by Mod+Shift+W');
+  if ((await app.evaluate(`document.querySelectorAll(${js(GRID_TAB)}).length`)) !== 4) fail('Mod+Shift+W in Settings closed a grid');
 
   // 7. Closing a grid of the other project with a working agent asks; Cancel keeps it.
   await selectTab(T.betaBuild);
   await projectIs('Beta', 'Beta again');
   await main.hook(C.a, 'prompt'); // Reviewer in Alpha / Main works
   await sleep(600);
-  await app.evaluate(`${tabSel(T.alphaMain)}.querySelector('.x').click(), true`);
-  await app.until(`!!document.querySelector('.overlay .modal')`, 'close question');
+  await app.evaluate(`${tabSel(T.alphaMain)}.querySelector(${js(tid('tab-close'))}).click(), true`);
+  await app.until(`!!document.querySelector(${js(`${tid('modal-overlay')} ${tidStart('dialog-')}`)})`, 'close question');
   const text = await dialogText();
   if (!text.includes('Close a tab where agents are working?') || !text.includes('Reviewer')) fail(`dialog: ${text}`);
   await app.screenshot('100-tabs-close-asks.png');
-  await app.click('.overlay .modal .modal-foot .btn', 'Cancel');
+  await app.click(tid('confirm-cancel'), 'Cancel');
   await sleep(400);
   if (!(await app.evaluate(`!!${tabSel(T.alphaMain)}`))) fail('Cancel closed the grid');
   ok('closing a grid with a working agent asks (also from another project); Cancel keeps it');
@@ -200,25 +209,25 @@ try {
   await selectTab(T.alphaMain);
   await projectIs('Alpha', 'Alpha again');
   await filesShow('notes.txt', 'Alpha files again');
-  await app.click('.file-entry[data-path="notes.txt"]');
-  await app.until(`document.querySelector('.workspace-tabs .tab.active')?.classList.contains('file-tab')`, 'file tab in front');
+  await app.click(tid('explorer-row-notes.txt'));
+  await app.until(`document.querySelector(${js(ACTIVE_TAB)})?.dataset.kind === 'file'`, 'file tab in front');
   // The file tab of Alpha stays in the strip while Beta is on screen (with Alpha's colour); clicking it switches back to Alpha.
-  const fileSel = `document.querySelector('.workspace-tabs .file-tab')`;
+  const fileSel = `document.querySelector(${js(`${tid('workspace-tabs')} ${TAB}[data-kind="file"]`)})`;
   await selectTab(T.betaBuild);
   await projectIs('Beta', 'Beta with the Alpha file open');
-  const fileTab = await app.evaluate(`(() => { const t = ${fileSel}; return t && { project: t.dataset.projectId, bar: getComputedStyle(t.querySelector('.tab-project')).backgroundColor, title: t.title }; })()`);
+  const fileTab = await app.evaluate(`(() => { const t = ${fileSel}; return t && { project: t.dataset.projectId, bar: getComputedStyle(t.querySelector(${js(tid('tab-project'))})).backgroundColor, title: t.title }; })()`);
   if (!fileTab || fileTab.project !== P.alpha || fileTab.bar !== 'rgb(59, 130, 246)' || !fileTab.title.includes('Project: Alpha')) fail(`Alpha file tab while Beta is shown: ${JSON.stringify(fileTab)}`);
   await app.screenshot('100-tabs-file-other-project.png');
   await app.evaluate(`${fileSel}.click(), true`);
   await projectIs('Alpha', 'the file tab switches to Alpha');
-  await app.until(`document.querySelector('.workspace-tabs .tab.active')?.classList.contains('file-tab') && !!document.querySelector('.file-editor')`, 'file in front again');
+  await app.until(`document.querySelector(${js(ACTIVE_TAB)})?.dataset.kind === 'file' && !!document.querySelector(${js(tid('file-editor'))})`, 'file in front again');
   ok('a file tab of another project stays in the strip with its colour; clicking it switches the project');
   await app.screenshot('100-tabs-file-front.png');
   await app.evaluate(`(document.activeElement?.blur(), true)`);
   await key('KeyW', 'W', 87, CTRL | SHIFT);
-  await app.until(`!document.querySelector('.file-tab')`, 'file tab closed', 5000);
+  await app.until(`!document.querySelector(${js(`${TAB}[data-kind="file"]`)})`, 'file tab closed', 5000);
   await sleep(600);
-  if (await app.evaluate(`!!document.querySelector('.overlay .modal')`)) fail(`Mod+Shift+W asked about the grid: ${await dialogText()}`);
+  if (await app.evaluate(`!!document.querySelector(${js(`${tid('modal-overlay')} ${tidStart('dialog-')}`)})`)) fail(`Mod+Shift+W asked about the grid: ${await dialogText()}`);
   if (!(await app.evaluate(`!!${tabSel(T.alphaMain)}`))) fail('Mod+Shift+W closed the grid behind the file');
   if ((await activeKey()) !== `grid:${T.alphaMain}`) fail(`after closing the file: ${await activeKey()}`);
   ok('Mod+Shift+W with a file tab in front closes only the file tab');
@@ -226,15 +235,15 @@ try {
   await sleep(500);
 
   // The profile goes back to a plain shell, so the cells start again after the restart (no real CLI is ever looked for).
-  await app.click('.tb-btn[aria-label="Settings"]');
-  await app.until(`[...document.querySelectorAll('.settings-nav [role=tab]')].some((t) => t.textContent === 'Agents')`, 'settings page (back to shell)');
-  await app.click('.settings-nav [role=tab]', 'Agents');
+  await app.click(tid('titlebar-settings'));
+  await app.until(`[...document.querySelectorAll(${js(SECTION)})].some((t) => t.textContent === 'Agents')`, 'settings page (back to shell)');
+  await app.click(SECTION, 'Agents');
   await app.until(`!!document.querySelector('#settings-profile-cli-fake')`, 'profile card (back to shell)');
   await app.click('#settings-profile-cli-fake');
   await app.click('[role=option]', 'shell');
   await sleep(300);
-  await app.click('.settings-tab .x');
-  await app.until(`!document.querySelector('.settings-tab')`, 'Settings closed');
+  await app.click(`${SETTINGS_TAB} ${tid('tab-close')}`);
+  await app.until(`!document.querySelector(${js(SETTINGS_TAB)})`, 'Settings closed');
   await sleep(1500); // the state is written to disk with a short delay
 
   // 9. Restart: the order of the strip is the same.
@@ -245,7 +254,7 @@ try {
   app = undefined;
   await sleep(1500);
   app = await launchApp(root, env);
-  await app.until(`document.querySelectorAll('.tab.grid-tab').length === 4`, 'four grid tabs after the restart');
+  await app.until(`document.querySelectorAll(${js(GRID_TAB)}).length === 4`, 'four grid tabs after the restart');
   await sleep(500);
   const orderAfter = await strip();
   if (JSON.stringify(orderAfter) !== JSON.stringify(orderBefore)) fail(`order after the restart ${JSON.stringify(orderAfter)} vs ${JSON.stringify(orderBefore)}`);
@@ -254,17 +263,17 @@ try {
   ok('the order of the strip survives a restart');
 
   // 10. Closing the grid in front brings its strip neighbour to the front, also when that one belongs to another project.
-  const owners = await app.evaluate(`[...document.querySelectorAll('.workspace-tabs .tab.grid-tab')].sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map((el) => [el.dataset.workspaceId, el.dataset.projectId])`);
+  const owners = await app.evaluate(`[...document.querySelectorAll(${js(`${tid('workspace-tabs')} ${GRID_TAB}`)})].sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map((el) => [el.dataset.workspaceId, el.dataset.projectId])`);
   const at = owners.findIndex(([, project], i) => owners[i + 1] && owners[i + 1][1] !== project);
   if (at < 0) fail(`no neighbours of different projects: ${JSON.stringify(owners)}`);
   const [closing, closingProject] = owners[at];
   const [neighbour, neighbourProject] = owners[at + 1];
   const closingId = closing.slice(5);
   await selectTab(closingId);
-  await app.until(`document.querySelector('.workspace-tabs .tab.active')?.dataset.workspaceId === ${JSON.stringify(closing)}`, 'grid to close in front');
-  await app.evaluate(`${tabSel(closingId)}.querySelector('.x').click(), true`);
+  await app.until(`document.querySelector(${js(ACTIVE_TAB)})?.dataset.workspaceId === ${JSON.stringify(closing)}`, 'grid to close in front');
+  await app.evaluate(`${tabSel(closingId)}.querySelector(${js(tid('tab-close'))}).click(), true`);
   await app.until(`!${tabSel(closingId)}`, 'grid closed');
-  await app.until(`document.querySelector('.workspace-tabs .tab.active')?.dataset.workspaceId === ${JSON.stringify(neighbour)}`, 'the strip neighbour in front', 5000);
+  await app.until(`document.querySelector(${js(ACTIVE_TAB)})?.dataset.workspaceId === ${JSON.stringify(neighbour)}`, 'the strip neighbour in front', 5000);
   await projectIs(neighbourProject === P.alpha ? 'Alpha' : 'Beta', 'the neighbour project is active');
   if (closingProject === neighbourProject) fail('the neighbour is of the same project');
   await app.screenshot('100-tabs-close-neighbour.png');

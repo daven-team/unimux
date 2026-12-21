@@ -12,11 +12,11 @@ const CODEX_PATH = 'M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.5
 /** The official marks: Claude's orange spark and Codex's light cloud with a ">_" prompt. One component for every view. */
 export function ProviderIcon({ provider, size = 16 }: { provider: UsageProvider; size?: number }) {
   return provider === 'claude' ? (
-    <svg className="provider-icon" width={size} height={size} viewBox="0 0 24 24" aria-hidden>
+    <svg data-testid="provider-icon" className="provider-icon" width={size} height={size} viewBox="0 0 24 24" aria-hidden>
       <path d={CLAUDE_PATH} fill="#d97757" />
     </svg>
   ) : (
-    <svg className="provider-icon" width={size} height={size} viewBox="0 0 24 24" aria-hidden>
+    <svg data-testid="provider-icon" className="provider-icon" width={size} height={size} viewBox="0 0 24 24" aria-hidden>
       <path d={CODEX_PATH} fill="#e8e8e8" fillRule="evenodd" clipRule="evenodd" />
     </svg>
   );

@@ -11,6 +11,9 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { launchApp, scratchRoot, sleep, writeState } from './ssh-ui-lib.mjs';
 import { removeScratch } from './app-env.mjs';
+import { tid, tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
 
 const cellId = randomUUID();
 const otherId = randomUUID();
@@ -57,7 +60,7 @@ try {
   await main.stubTaskbar();
   await main.record(['attention:flash'], { swallow: true });
   await main.record(['notify:show']);
-  const tabEl = (name) => `[...document.querySelectorAll('.tab.grid-tab')].find((t) => t.querySelector('.label')?.textContent === ${JSON.stringify(name)})`;
+  const tabEl = (name) => `[...document.querySelectorAll(${js(`${tidStart('workspace-tab-')}[data-kind="grid"]`)})].find((t) => t.querySelector(${js(tid('tab-label'))})?.textContent === ${JSON.stringify(name)})`;
   const selectTab = (name) => app.evaluate(`(${tabEl(name)}).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })), true`);
   const hook = (event, info) => main.hook(cellId, event, info);
   const shown = () => main.toasts();
@@ -71,9 +74,9 @@ try {
   await app.until(`document.querySelectorAll('.xterm').length >= 2`, 'terminals');
   await sleep(2500); // the shells start
   // The profile becomes an agent profile (the running shells stay shells), then the grid is shown again (the cells re-read it).
-  await app.click('.tb-btn[aria-label="Settings"]');
-  await app.until(`[...document.querySelectorAll('.settings-nav [role=tab]')].some((t) => t.textContent === 'Agents')`, 'settings page');
-  await app.click('.settings-nav [role=tab]', 'Agents');
+  await app.click(tid('titlebar-settings'));
+  await app.until(`[...document.querySelectorAll(${js(tidStart('settings-section-'))})].some((t) => t.textContent === 'Agents')`, 'settings page');
+  await app.click(tidStart('settings-section-'), 'Agents');
   await app.until(`!!document.querySelector('#settings-profile-cli-fake')`, 'profile card');
   await app.click('#settings-profile-cli-fake');
   await app.click('[role=option]', 'claude');
@@ -157,9 +160,9 @@ try {
   ok('still no taskbar overlay after more waiting cells');
 
   // 8. The setting off: no buttons at all.
-  await app.click('.tb-btn[aria-label="Settings"]');
-  await app.until(`[...document.querySelectorAll('.settings-nav [role=tab]')].some((t) => t.textContent.includes('Notifications'))`, 'settings nav');
-  await app.click('.settings-nav [role=tab]', 'Notifications');
+  await app.click(tid('titlebar-settings'));
+  await app.until(`[...document.querySelectorAll(${js(tidStart('settings-section-'))})].some((t) => t.textContent.includes('Notifications'))`, 'settings nav');
+  await app.click(tidStart('settings-section-'), 'Notifications');
   await app.until(`!!document.querySelector('#settings-alert-actions')`, 'actions switch');
   if (!(await app.evaluate(`document.querySelector('#settings-alert-actions').checked && document.querySelector('#settings-alert-flash').checked`))) throw new Error('new switches not on by default');
   await app.click('#settings-alert-actions');

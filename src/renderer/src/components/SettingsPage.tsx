@@ -10,7 +10,7 @@ import type { CliKind, ShellKind } from '../../../shared/types';
 import { normalizeUpdateMode } from '../../../shared/updateMode';
 import { AlertsSettings } from './AlertsSettings';
 import { AccountsSettings } from './AccountsSettings';
-import { SETTINGS_SECTIONS } from '../settingsSections';
+import { SETTINGS_SECTION_IDS, SETTINGS_SECTIONS } from '../settingsSections';
 import { ShortcutsSettings } from './ShortcutsSettings';
 import { isLanguage, LANGUAGES } from '../../../shared/languages';
 import { shellsForPlatform } from '../../../shared/platform';
@@ -298,17 +298,17 @@ export function SettingsPage() {
     }
   };
 
-  return <div className="settings-page">
-    <nav className="settings-nav" aria-label={tr('Ustawienia')}>
+  return <div data-testid="settings-page" className="settings-page">
+    <nav data-testid="settings-nav" className="settings-nav" aria-label={tr('Ustawienia')}>
       <div className="settings-nav-title"><TSettings />{tr('Ustawienia')}</div>
-      <label className="settings-search">
+      <label data-testid="settings-search" className="settings-search">
         <ISearch />
         <input type="search" aria-label={tr('Szukaj w ustawieniach')} placeholder={tr('Szukaj w ustawieniach') + '…'} value={query}
           onChange={(e) => { setQuery(e.target.value); contentRef.current?.scrollTo({ top: 0 }); }}
           onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.preventDefault(); e.stopPropagation(); setQuery(''); } }} />
       </label>
       <div role="tablist" aria-label={tr('Ustawienia')} aria-orientation="vertical">
-        {sections.map((label, index) => <button key={label} type="button" role="tab"
+        {sections.map((label, index) => <button key={label} type="button" role="tab" data-testid={`settings-section-${SETTINGS_SECTION_IDS[label]}`}
           id={`${settingsId}-section-${index}`} aria-controls={`${settingsId}-content`} aria-selected={!searching && section === index}
           tabIndex={section === index ? 0 : -1} ref={(element) => { sectionRefs.current[index] = element; }}
           className={!searching && section === index ? 'on' : searching && !hits[index] ? 'no-hits' : ''}
@@ -330,18 +330,18 @@ export function SettingsPage() {
           }}><span className="settings-nav-label">{tr(label)}</span>{searching && hits[index] > 0 && <span className="settings-nav-count" aria-hidden="true">{hits[index]}</span>}</button>)}
       </div>
     </nav>
-    <div className="settings-content" ref={contentRef} role="tabpanel" id={`${settingsId}-content`}
+    <div data-testid="settings-content" className="settings-content" ref={contentRef} role="tabpanel" id={`${settingsId}-content`}
       aria-labelledby={searching ? undefined : `${settingsId}-section-${section}`} aria-label={searching ? tr('Szukaj w ustawieniach') : undefined} tabIndex={0}>
       {searching
         ? <>
-          {sections.map((label, index) => <section key={label} className="settings-section">
-            <h2>{tr(label)}</h2>
+          {sections.map((label, index) => <section key={label} data-testid="settings-content-section" className="settings-section">
+            <h2 data-testid="settings-content-title">{tr(label)}</h2>
             <div className="settings-groups">{body(index)}</div>
           </section>)}
           {noMatch && <p className="settings-no-match">{tr('Nic nie znaleziono.')}</p>}
         </>
         : <>
-          <h2>{tr(sections[section])}</h2>
+          <h2 data-testid="settings-content-title">{tr(sections[section])}</h2>
           <div className="settings-groups">{body(section)}</div>
         </>}
     </div>

@@ -108,19 +108,19 @@ export function NewKeyEditor({ initialMode }: { initialMode?: Mode }) {
 
   if (readOnly) {
     return (
-      <div className="ssh-editor">
-        <h2>{tr('Nowy klucz')}</h2>
-        <div className="ssh-banner-warn">{tr(READ_ONLY_VAULT_HINT)}</div>
+      <div data-testid="ssh-editor" className="ssh-editor">
+        <h2 data-testid="ssh-detail-title">{tr('Nowy klucz')}</h2>
+        <div data-testid="ssh-banner-warn" className="ssh-banner-warn">{tr(READ_ONLY_VAULT_HINT)}</div>
       </div>
     );
   }
 
   const modes: Array<[Mode, 'Wygeneruj klucz' | 'Importuj z pliku' | 'Wklej klucz']> = [['generate', 'Wygeneruj klucz'], ['file', 'Importuj z pliku'], ['paste', 'Wklej klucz']];
   return (
-    <div className="ssh-editor">
-      <h2>{tr('Nowy klucz')}</h2>
-      {storage === 'unavailable' && <div className="ssh-banner-warn">{tr('Szyfrowanie systemowe jest niedostępne - klucze i hasła są trzymane tylko do zamknięcia aplikacji')}</div>}
-      <div className="ssh-segmented" role="tablist">
+    <div data-testid="ssh-editor" className="ssh-editor">
+      <h2 data-testid="ssh-detail-title">{tr('Nowy klucz')}</h2>
+      {storage === 'unavailable' && <div data-testid="ssh-banner-warn" className="ssh-banner-warn">{tr('Szyfrowanie systemowe jest niedostępne - klucze i hasła są trzymane tylko do zamknięcia aplikacji')}</div>}
+      <div data-testid="ssh-segmented" className="ssh-segmented" role="tablist">
         {modes.map(([m, text]) => (
           <button key={m} type="button" role="tab" aria-selected={mode === m} className={mode === m ? 'on' : ''} disabled={!!draft || busy} onClick={() => { if (m !== 'paste') setPrivateText(''); setMode(m); setError(null); }}>
             {tr(text)}
@@ -150,10 +150,10 @@ export function NewKeyEditor({ initialMode }: { initialMode?: Mode }) {
           </div>
           <label className="check"><input type="checkbox" checked={savePassphrase} disabled={!passphrase} onChange={(e) => setSavePassphrase(e.target.checked)} /> {tr('Zapisz hasło klucza')}</label>
         </div>
-        <div className="ssh-actions"><button type="button" className="btn primary" disabled={busy} onClick={() => void generate()}>{tr('Wygeneruj klucz')}</button></div>
+        <div className="ssh-actions"><button type="button" data-testid="ssh-editor-primary" className="btn primary" disabled={busy} onClick={() => void generate()}>{tr('Wygeneruj klucz')}</button></div>
       </>}
       {!draft && mode === 'file' && (
-        <div className={`ssh-drop ${dragOver ? 'over' : ''}`}
+        <div data-testid="ssh-drop" className={`ssh-drop ${dragOver ? 'over' : ''}`}
           onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDragOver(true); } }}
           onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(false); }}
           onDrop={onDrop}>
@@ -167,14 +167,14 @@ export function NewKeyEditor({ initialMode }: { initialMode?: Mode }) {
           <label className="ssh-field"><span>{tr('Klucz publiczny (opcjonalnie)')}</span><textarea className="input mono" rows={2} spellCheck={false} value={publicText} onChange={(e) => setPublicText(e.target.value)} /></label>
           <label className="ssh-field"><span>{tr('Certyfikat (opcjonalnie)')}</span><textarea className="input mono" rows={2} spellCheck={false} value={certText} onChange={(e) => setCertText(e.target.value)} /></label>
         </div>
-        <div className="ssh-actions"><button type="button" className="btn primary" disabled={!privateText.trim() || busy} onClick={() => void pasteDraft()}>{tr('Dalej')}</button></div>
+        <div className="ssh-actions"><button type="button" data-testid="ssh-editor-primary" className="btn primary" disabled={!privateText.trim() || busy} onClick={() => void pasteDraft()}>{tr('Dalej')}</button></div>
       </>}
       {draft?.needsPassphrase && <>
         <div className="ssh-section">
           <label className="ssh-field"><span>{tr('Hasło klucza')}</span><input className="input" type="password" autoComplete="off" autoFocus value={passphrase} maxLength={1024} onChange={(e) => setPassphrase(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void unlock(); }} /></label>
         </div>
         <div className="ssh-actions">
-          <button type="button" className="btn primary" disabled={!passphrase || busy} onClick={() => void unlock()}>{tr('Dalej')}</button>
+          <button type="button" data-testid="ssh-editor-primary" className="btn primary" disabled={!passphrase || busy} onClick={() => void unlock()}>{tr('Dalej')}</button>
           <button type="button" className="btn" onClick={cancelDraft}>{tr('Anuluj')}</button>
         </div>
       </>}
@@ -182,16 +182,16 @@ export function NewKeyEditor({ initialMode }: { initialMode?: Mode }) {
         {draft.duplicateOf && <div className="ssh-card-hint">{tr('Ten klucz już jest w sejfie')}</div>}
         {draft.certificateWarning && <div className="ssh-card-hint">{tr('Certyfikat jest zapisany, ale logowanie certyfikatem nie jest jeszcze obsługiwane')}</div>}
         <div className="ssh-section">
-          <dl className="ssh-facts"><dt>{tr('Typ')}</dt><dd>{draft.type}</dd><dt>{tr('Rozmiar')}</dt><dd>{draft.bits}</dd><dt>{tr('Odcisk')}</dt><dd><code className="ssh-fingerprint">{draft.fingerprint}</code></dd></dl>
+          <dl data-testid="ssh-facts" className="ssh-facts"><dt>{tr('Typ')}</dt><dd>{draft.type}</dd><dt>{tr('Rozmiar')}</dt><dd>{draft.bits}</dd><dt>{tr('Odcisk')}</dt><dd><code data-testid="ssh-fingerprint" className="ssh-fingerprint">{draft.fingerprint}</code></dd></dl>
           {draft.publicKey && <div className="ssh-field"><span>{tr('Klucz publiczny')}</span>
-            <pre className="ssh-public">{draft.publicKey}</pre>
+            <pre data-testid="ssh-public-key" className="ssh-public">{draft.publicKey}</pre>
             <div className="ssh-row"><button type="button" className="btn" onClick={() => copyPublic(draft.publicKey!)}>{tr('Kopiuj klucz publiczny')}</button></div>
           </div>}
           {!draft.duplicateOf && <label className="ssh-field"><span>{tr('Etykieta')}</span><input className="input" value={label} maxLength={80} onChange={(e) => setLabel(e.target.value)} /></label>}
           {draft.encrypted && !draft.duplicateOf && <label className="check"><input type="checkbox" checked={savePassphrase} onChange={(e) => setSavePassphrase(e.target.checked)} /> {tr('Zapisz hasło klucza')}</label>}
         </div>
         <div className="ssh-actions">
-          <button type="button" className="btn primary" disabled={busy} onClick={() => void commit()}>{tr('Zapisz')}</button>
+          <button type="button" data-testid="ssh-editor-primary" className="btn primary" disabled={busy} onClick={() => void commit()}>{tr('Zapisz')}</button>
           <button type="button" className="btn" onClick={cancelDraft}>{tr('Anuluj')}</button>
         </div>
       </>}
