@@ -15,6 +15,7 @@ use indexmap::IndexMap;
 use parking_lot::{Condvar, Mutex, RwLock};
 use rayon_core::{ThreadPool, ThreadPoolBuilder};
 use serde_json::{Map, Value, json};
+use unimux_core::usage::{UsageObservation, UsageSink};
 use unimux_state::normalize::timsort;
 
 use super::parse::{self, ConvMeta, ReadAt, Sink};
@@ -22,6 +23,7 @@ use super::paths::join;
 use super::search::{ConvDoc, ConvQuery, MESSAGE_SEP, search_docs};
 use super::text::{U16s, fold, utf16};
 use super::{ConvCli, ConvRole, INDEX_LIMITS, Limits, Roots, TRANSCRIPT_LIMITS, clip_title, node_error, num};
+use crate::context::usage::{ContextCli, TranscriptUsageState, usage_line};
 
 pub struct IndexerOptions {
     pub roots: Roots,
@@ -32,11 +34,13 @@ pub struct IndexerOptions {
     /// Threads of the pass workers: None shares the workers of the process (`workers()`); Some(n) gives this index its own
     /// n threads (the tests force a small machine with it).
     pub pass_threads: Option<usize>,
+    /// The usage ledger: the token usage of every line a pass reads goes there (one batch per file read).
+    pub usage_sink: Option<Arc<dyn UsageSink>>,
 }
 
 impl IndexerOptions {
     pub fn new(roots: Roots, cache_file: Option<PathBuf>) -> Self {
-        Self { roots, cache_file, fresh_ms: 4000.0, now: now_ms, pass_threads: None }
+        Self { roots, cache_file, fresh_ms: 4000.0, now: now_ms, pass_threads: None, usage_sink: None }
     }
 }
 
@@ -285,7 +289,57 @@ pub fn read_into_file(
     limits: Limits,
     size_hint: Option<u64>,
 ) -> std::io::Result<u64> {
+    read_into_file_with(fh, from, doc, limits, size_hint, None)
+}
+
+/// The usage state a read from the middle of a transcript starts with: what the lines before it said, as the document's
+/// meta keeps it. A Codex rollout's own session is the one its file name holds (a rollout that starts with a copied parent
+/// names the parent first, and the meta keeps the first id).
+fn usage_state_of(cli: ConvCli, file: &str, meta: &ConvMeta) -> TranscriptUsageState {
+    let named = match cli {
+        ConvCli::Codex => crate::context::tracker::rollout_session_id(file),
+        ConvCli::Claude => None,
+    };
+    TranscriptUsageState {
+        session_id: named.map(str::to_string).or_else(|| meta.id.clone().filter(|s| !s.is_empty())),
+        cwd: Some(meta.cwd.clone()).filter(|s| !s.is_empty()),
+        model: meta.model.clone().filter(|s| !s.is_empty()),
+    }
+}
+
+/// Adds a call to `out`. A call written on several lines (Claude repeats the usage on each content block of one message)
+/// stays one observation, the one with the largest output (the later line on ties), as `usage_observations` keeps it.
+fn push_usage(out: &mut Vec<UsageObservation>, at: &mut std::collections::HashMap<String, usize>, o: UsageObservation) {
+    match at.get(&o.dedupe_key) {
+        Some(&i) => {
+            if o.tokens.output.unwrap_or(0) >= out[i].tokens.output.unwrap_or(0) {
+                out[i] = o;
+            }
+        }
+        None => {
+            at.insert(o.dedupe_key.clone(), out.len());
+            out.push(o);
+        }
+    }
+}
+
+/// [`read_into_file`] that also collects the token usage of the lines read into `usage` (the usage ledger's feed).
+pub fn read_into_file_with(
+    fh: &mut fs::File,
+    from: u64,
+    doc: &mut DocState,
+    limits: Limits,
+    size_hint: Option<u64>,
+    mut usage: Option<&mut Vec<UsageObservation>>,
+) -> std::io::Result<u64> {
     let cli = doc.doc.cli;
+    let usage_cli = match cli {
+        ConvCli::Claude => ContextCli::Claude,
+        ConvCli::Codex => ContextCli::Codex,
+    };
+    let mut usage_state = usage.as_ref().map(|_| usage_state_of(cli, &doc.doc.file, &doc.meta));
+    let mut usage_at: std::collections::HashMap<String, usize> =
+        usage.as_ref().map(|u| u.iter().enumerate().map(|(i, o)| (o.dedupe_key.clone(), i)).collect()).unwrap_or_default();
     let DocState { doc: d, meta, len, .. } = doc;
     let mut sink = IndexSink {
         starts: &mut d.starts,
@@ -299,7 +353,18 @@ pub fn read_into_file(
     let offset = parse::read_lines(
         fh as &mut dyn ReadAt,
         from,
-        &mut |line| parse::feed_line(cli, meta, line, &mut sink),
+        &mut |line| {
+            let wanted = parse::feed_line(cli, meta, line, &mut sink);
+            let (Some(out), Some(state)) = (usage.as_deref_mut(), usage_state.as_mut()) else { return wanted };
+            match usage_line(usage_cli, state, line) {
+                // A line that parsed whole is read (also the last one, before its newline is written).
+                Some(o) => {
+                    push_usage(out, &mut usage_at, o);
+                    true
+                }
+                None => wanted,
+            }
+        },
         parse::MAX_LINE,
         size_hint,
     )?;
@@ -632,7 +697,9 @@ impl Indexer {
             Some(h) => ((*h.doc).clone(), h.offset),
             None => (DocState::empty(cli, file), 0),
         };
-        let offset = read_into_file(&mut fh, from, &mut doc, INDEX_LIMITS, Some(st.size))?;
+        let sink = self.opts.usage_sink.as_ref();
+        let mut usage: Vec<UsageObservation> = Vec::new();
+        let offset = read_into_file_with(&mut fh, from, &mut doc, INDEX_LIMITS, Some(st.size), sink.map(|_| &mut usage))?;
         {
             let mut s = self.stats.lock();
             s.bytes_read += offset.saturating_sub(from);
@@ -657,6 +724,11 @@ impl Indexer {
             doc: Arc::new(doc),
         };
         self.entries.write().insert(file.to_string(), entry);
+        if let Some(sink) = sink
+            && !usage.is_empty()
+        {
+            sink.observe(usage);
+        }
         Ok(())
     }
 
