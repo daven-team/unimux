@@ -41,6 +41,9 @@ import { detachedGridIds, detachedList, targetKey } from '../../../shared/detach
 import { IPopOut } from './detachIcons';
 import { noteIdOfTab } from '../../../shared/noteTools';
 import { openNoteInPanel } from '../notesUi';
+import { useFeature } from '../features';
+import { showLibrary } from '../library/libraryUi';
+import { Icon } from '../ui/Icon';
 
 export const TitleBar = memo(function TitleBar() {
   const { tr } = useI18n();
@@ -48,6 +51,8 @@ export const TitleBar = memo(function TitleBar() {
   const sidebarCollapsed = useStore((st) => st.s.sidebarCollapsed);
   const snippetsOpen = useStore((st) => st.s.snippetsOpen);
   const notesOpen = useStore((st) => st.s.notesOpen);
+  const libraryOn = useFeature('library');
+  const libraryOpen = useStore((st) => st.s.libraryOpen);
   const automationOpen = useStore((st) => st.ui.automationOpen);
   const settingsActive = useStore((st) => st.ui.settingsActive);
   const pendingTasks = useStore((st) => st.s.automation.tasks.filter((t) => !['completed', 'cancelled'].includes(t.status)).length);
@@ -64,8 +69,15 @@ export const TitleBar = memo(function TitleBar() {
         <button data-testid="team-toggle" className={`tb-btn team-toggle ${automationOpen ? 'on' : ''}`} title={tr('Zespół AI: zadania i wiadomości agentów')} aria-label={tr('Zespół AI')} aria-pressed={automationOpen} onClick={() => setUi({ automationOpen: !automationOpen })}>
           <TTeam />{pendingTasks > 0 && <span className="team-count">{pendingTasks}</span>}
         </button>
-        <button data-testid="titlebar-snippets" className={`tb-btn ${snippetsOpen ? 'on' : ''}`} title={titleWithShortcut(tr("Snippety"), 'library.toggle')} aria-label={tr("Snippety")} aria-pressed={snippetsOpen} onClick={() => update((st) => ({ ...st, snippetsOpen: !st.snippetsOpen }))}><TSnippet /></button>
-        <button data-testid="titlebar-notes" className={`tb-btn ${notesOpen ? 'on' : ''}`} title={titleWithShortcut(tr("Notatki"), 'notes.toggle')} aria-label={tr("Notatki")} aria-pressed={notesOpen} onClick={() => update((st) => ({ ...st, notesOpen: !st.notesOpen }))}><TNote /></button>
+        {libraryOn ? (
+          // 1.3.0: one button for the Library column (notes and prompts together).
+          <button data-testid="library-toggle" className={`tb-btn ${libraryOpen ? 'on' : ''}`} title={titleWithShortcut(tr('Biblioteka'), 'library.toggle')} aria-label={tr('Biblioteka')} aria-pressed={libraryOpen} onClick={() => showLibrary(null)}><Icon name="library" size={20} /></button>
+        ) : (
+          <>
+            <button data-testid="titlebar-snippets" className={`tb-btn ${snippetsOpen ? 'on' : ''}`} title={titleWithShortcut(tr("Snippety"), 'library.toggle')} aria-label={tr("Snippety")} aria-pressed={snippetsOpen} onClick={() => update((st) => ({ ...st, snippetsOpen: !st.snippetsOpen }))}><TSnippet /></button>
+            <button data-testid="titlebar-notes" className={`tb-btn ${notesOpen ? 'on' : ''}`} title={titleWithShortcut(tr("Notatki"), 'notes.toggle')} aria-label={tr("Notatki")} aria-pressed={notesOpen} onClick={() => update((st) => ({ ...st, notesOpen: !st.notesOpen }))}><TNote /></button>
+          </>
+        )}
         <span className="tb-sep" aria-hidden="true" />
         <button data-testid="titlebar-settings" className={`tb-btn ${settingsActive ? 'on' : ''}`} title={tr("Ustawienia")} aria-label={tr("Ustawienia")} onClick={() => setUi({ settingsTabOpen: true, settingsActive: true })}><TSettings /></button>
       </div>

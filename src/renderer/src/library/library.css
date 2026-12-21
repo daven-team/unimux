@@ -153,3 +153,70 @@
 }
 
 .lib-editor-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-5) 0; }
+
+/* The panel (LB-2.4): the right column's one panel, header, search, chips, tags and the list of cards. */
+.lib-panel { position: relative; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.lib-header { flex: none; }
+.lib-toolbar { flex: none; align-items: center; gap: var(--space-2); }
+.lib-search { flex: 1; min-width: 0; }
+.lib-filters {
+  flex: none;
+  padding: 0 var(--space-5) var(--space-3);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.lib-filters::-webkit-scrollbar { display: none; }
+.lib-tags { display: flex; flex: none; flex-wrap: wrap; gap: var(--space-1); padding: 0 var(--space-5) var(--space-3); }
+.lib-tag { cursor: pointer; }
+.lib-tag:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.lib-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+  padding: var(--space-1) var(--space-5) var(--space-5);
+  overflow-y: auto;
+}
+.lib-section {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+}
+.lib-section:first-child { padding-top: 0; }
+/* Below the last card: where a card dragged past the end lands (the end of its own kind). */
+.lib-list-end { position: relative; flex: none; min-height: var(--space-8); }
+.lib-list-end.is-drop::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+}
+.lib-no-match { padding: var(--space-4) 0; color: var(--text-muted); font-size: var(--text-sm); }
+.lib-empty { flex: 1; padding: var(--space-8) var(--space-5); }
+/* .md / .txt files over the panel: a dashed frame and a hint over the list. */
+.lib-panel.is-file-drop { box-shadow: inset 0 0 0 2px var(--accent); }
+.lib-drop-hint {
+  position: absolute;
+  left: var(--space-5);
+  right: var(--space-5);
+  bottom: var(--space-5);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px dashed var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--surface-popover);
+  color: var(--accent-text);
+  font-size: var(--text-sm);
+  pointer-events: none;
+}

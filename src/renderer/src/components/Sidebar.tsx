@@ -11,6 +11,7 @@ import { setUi, update, useStore } from '../store';
 import { PanelResizeHandle, type PanelResizeProps } from './PanelResizeHandle';
 import { SshNav } from './ssh/SshNav';
 import { UsagePanel } from './UsagePanel';
+import { useFeature } from '../features';
 
 /**
  * Left side: a rail of tiles (one per panel) and, next to it, the content of the selected panel with the resize handle.
@@ -31,10 +32,14 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
   const git = useGitProbe(projectId);
   const rail = useRef<HTMLDivElement>(null);
   const optional = useStore((st) => st.s.settings.sidePanels);
-  const ctx = { hasProject, platform: window.mc.platform, git, optional };
+  const library = useFeature('library');
+  const ctx = { hasProject, platform: window.mc.platform, git, optional, features: { library } };
   const panels = visiblePanels(SIDEBAR_PANELS, ctx);
-  const contentPanels = panels.filter((panel) => !panel.opensView);
-  const view = resolvePanelId(panels, wanted, ctx);
+  // A toggle tile (the Library column) never fills the side panel.
+  const contentPanels = panels.filter((panel) => !panel.opensView && !panel.toggle);
+  const view = resolvePanelId(panels.filter((panel) => !panel.toggle), wanted, ctx);
+  // The toggle tiles that are pressed now, as one string (the rail re-renders only when it changes).
+  const toggledOn = useStore((st) => SIDEBAR_PANELS.filter((panel) => panel.toggle?.active(st.s)).map((panel) => panel.id).join(' '));
   const active = contentPanels.find((panel) => panel.id === view) ?? contentPanels[0];
   const Content = active.component ?? (() => null);
   const sshMode = sshModeActive({ viewActive: sshActive, settingsActive });
@@ -74,6 +79,15 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
         <div ref={rail} data-testid="rail-tiles" className="rail-tiles" role="tablist" aria-orientation="vertical" aria-label={tr("Panele boczne")} onKeyDown={onKeyDown}>
           {panels.map((panel) => {
             const reason = panel.unavailableReason?.(ctx) ?? null;
+            if (panel.toggle) {
+              const on = toggledOn.split(' ').includes(panel.id);
+              const label = tr(panel.label);
+              const Icon = panel.icon;
+              return (
+                <button key={panel.id} data-testid={`rail-tile-${panel.id}`} type="button" className={`rail-tile ${on ? 'on' : ''}`}
+                  aria-pressed={on} aria-label={label} tabIndex={-1} title={label} onClick={() => panel.toggle?.onActivate()}><Icon /></button>
+              );
+            }
             const shown = railTileShown(panel, { collapsed, activeId: active.id, viewActive: sshActive, settingsActive });
             const Icon = panel.icon;
             const Badge = panel.badge;

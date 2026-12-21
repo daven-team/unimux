@@ -20,6 +20,8 @@ import { PanelEmpty } from './PanelEmpty';
 import { StatusBadges } from './StatusBadges';
 import type { PanelProps } from '../panelRegistry';
 import { ProjectIconView } from './ProjectIcon';
+import { featureOn } from '../features';
+import { createPrompt, showLibrary } from '../library/libraryUi';
 
 const INACTIVE_TABS = 3;
 const PROJECT_MIME = 'application/x-mc-project';
@@ -173,11 +175,17 @@ export function ProjectsPanel({ resize }: PanelProps) {
         { label: tr("Przeglądaj pliki projektu"), onClick: () => openFiles(project) },
       ] : []),
       { sep: true },
-      { label: tr("Nowy snippet") + '…', onClick: () => {
-        update((st) => ({ ...st, snippetsOpen: true }));
-        setUi({ modal: { kind: 'snippet', snippetId: null } });
-      } },
-      { label: snippetsOpen ? tr("Ukryj snippety") : tr("Pokaż snippety"), hint: shortcutText('library.toggle') || undefined, onClick: () => update((st) => ({ ...st, snippetsOpen: !st.snippetsOpen })) },
+      // 1.3.0 behind the `library` switch: prompts are made in the Library column (it opens with the new one).
+      ...(featureOn('library') ? [
+        { label: tr('Nowy prompt'), onClick: () => { createPrompt(); } },
+        { label: tr('Pokaż / ukryj bibliotekę'), hint: shortcutText('library.toggle') || undefined, onClick: () => showLibrary(null) },
+      ] : [
+        { label: tr("Nowy snippet") + '…', onClick: () => {
+          update((st) => ({ ...st, snippetsOpen: true }));
+          setUi({ modal: { kind: 'snippet', snippetId: null } });
+        } },
+        { label: snippetsOpen ? tr("Ukryj snippety") : tr("Pokaż snippety"), hint: shortcutText('library.toggle') || undefined, onClick: () => update((st) => ({ ...st, snippetsOpen: !st.snippetsOpen })) },
+      ]),
       { sep: true },
       { label: tr("Przywróć szerokość panelu"), onClick: () => resize.onFinish(PANEL_LIMITS.sidebar.default) },
     ]);

@@ -12,6 +12,7 @@ import { frontKey } from './workspaceStrip';
 import { terminals } from './terminals/TerminalManager';
 import { openTerminalFind } from './terminals/terminalFind';
 import { setUiZoom, stepUiZoom, uiZoom } from './uiZoom';
+import { featureOn } from './features';
 
 // ── what had the keyboard ───────────────────────────────────────────────────
 
@@ -200,7 +201,8 @@ function viewMenu(): MenuItem[] {
   const project = getS().projects.some((p) => p.id === getS().activeProjectId);
   return [
     { label: tr('Pokaż / ukryj panel boczny'), hint: hint('sidebar.toggle'), onClick: () => runShortcut('sidebar.toggle') },
-    { label: tr('Pokaż / ukryj snippety'), hint: hint('library.toggle'), onClick: () => runShortcut('library.toggle') },
+    // 1.3.0 behind the `library` switch: one Library column for notes and prompts (runShortcut picks the column).
+    { label: featureOn('library') ? tr('Pokaż / ukryj bibliotekę') : tr('Pokaż / ukryj snippety'), hint: hint('library.toggle'), onClick: () => runShortcut('library.toggle') },
     { label: tr('Pokaż / ukryj notatki'), hint: hint('notes.toggle'), onClick: () => runShortcut('notes.toggle') },
     { label: tr('Pokaż / ukryj zespół AI'), onClick: () => setUi((ui) => ({ automationOpen: !ui.automationOpen })) },
     { label: tr('Paleta poleceń'), hint: hint('palette.open'), onClick: () => setUi({ palette: true }) },
