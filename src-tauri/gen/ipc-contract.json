@@ -2502,7 +2502,7 @@
    "params": [
     {
      "name": "id",
-     "type": "CliId",
+     "type": "ProviderId",
      "optional": true
     }
    ],
@@ -2517,7 +2517,7 @@
    "params": [
     {
      "name": "id",
-     "type": "CliId",
+     "type": "ProviderId",
      "optional": false
     }
    ],

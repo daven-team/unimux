@@ -11,6 +11,7 @@ import {
 } from '../../shared/state';
 import { canSwapCells, neighborSlot } from '../../shared/gridDrag';
 import { CLI_NAMES, isCliId, profileAvailable, type CliId, type CliStatusMap } from '../../shared/cliStatus';
+import { PROVIDER_REGISTRY } from '../../shared/providers.gen';
 import { spawnStartsPty } from '../../shared/restartMute';
 import { snapshotCellRects } from './gridMotion';
 import { sessionSearchPaths } from '../../shared/sessionTrack';
@@ -107,11 +108,17 @@ export function ensureTerminal(cellId: string): void {
   const profile = getProfile(getS(), found.cell.profileId);
   // An SSH cell stays SSH whatever its profile says (R5).
   const ssh = !!found.cell.ssh;
+  const cli = profile.cli;
+  // Providers other than Claude and Codex report no turn end: their status is approximate, with the registry's idle time.
+  const ui = PROVIDER_REGISTRY.find((p) => p.id === cli);
+  const approximate = !ssh && cli !== 'shell' && !isCliId(cli);
   terminals.ensure(cellId, {
     fontSize: found.cell.fontSize ?? getS().settings.fontSize,
-    agent: !ssh && profile.cli !== 'shell',
-    codex: !ssh && profile.cli === 'codex',
+    agent: !ssh && cli !== 'shell',
+    codex: !ssh && cli === 'codex',
     remote: ssh,
+    idleMs: approximate ? ui?.idleMs ?? undefined : undefined,
+    approximate,
     onFontSize: (size) => saveFontSize(cellId, size),
   });
 }

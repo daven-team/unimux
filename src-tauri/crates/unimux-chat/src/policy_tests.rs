@@ -1,0 +1,368 @@
+//! Session limits, gates, crashes and account swaps (AG-1.9) against the scripted adapter of `testing`, plus the pure
+//! rules of `policy`.
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use tokio::time::Instant;
+
+use super::*;
+use crate::adapter::{AdapterCaps, ChatErrorCode, SendMode};
+use crate::event::{FailKind, SessionEndReason, ThreadEvent, TurnStatus};
+use crate::notices;
+use crate::testing::{FakeDeps, ScriptStep, harness, harness_deps, harness_with, input, pid};
+use crate::thread::{StartThreadRequest, ThreadFilter, ThreadStatus};
+
+fn notice_keys(events: &[ThreadEvent]) -> Vec<(String, BTreeMap<String, String>)> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            ThreadEvent::Notice { key, params, .. } => Some((key.clone(), params.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn lru_idle_session_stops_at_the_cap() {
+    let h = harness_with(|s| s.max_live_sessions = 2, AdapterCaps::all());
+    let (a, b, c) = (h.thread_after_one_turn("sa").await, h.thread_after_one_turn("sb").await, h.started_thread().await);
+    h.svc.send(&a.id, input("touch a"), SendMode::Queue).await.unwrap();
+    h.svc.send(&c.id, input("third"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    assert!(h.events(&b.id).iter().any(|e| matches!(e, ThreadEvent::SessionEnded { reason: SessionEndReason::Cap })));
+    assert!(!h.events(&a.id).iter().any(|e| matches!(e, ThreadEvent::SessionEnded { .. })));
+    assert!(notice_keys(&h.events(&b.id)).iter().any(|(k, _)| k == notices::CAP_STOPPED));
+    assert_eq!(h.thread(&b.id).status, ThreadStatus::Stopped);
+}
+
+#[tokio::test(start_paused = true)]
+async fn cap_reached_when_no_session_is_idle() {
+    let h = harness_with(|s| s.max_live_sessions = 1, AdapterCaps::all());
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    let (a, b) = (h.started_thread().await, h.started_thread().await);
+    h.svc.send(&a.id, input("busy"), SendMode::Queue).await.unwrap();
+    let err = h.svc.send(&b.id, input("no room"), SendMode::Queue).await.unwrap_err();
+    assert_eq!(err.code, ChatErrorCode::CapReached);
+    h.settle().await;
+    let reached = notice_keys(&h.events(&b.id));
+    assert_eq!(reached, [(notices::CAP_REACHED.to_string(), BTreeMap::from([("count".to_string(), "1".to_string())]))]);
+    assert_eq!(h.calls(), ["start", "send:queue:busy"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn idle_sessions_stop_and_resume_but_not_with_a_pending_approval() {
+    let h = harness(AdapterCaps::all());
+    let t = h.thread_after_one_turn("s1").await;
+    tokio::time::advance(Duration::from_secs(11 * 60)).await;
+    h.settle().await;
+    assert!(h.events(&t.id).iter().any(|e| matches!(e, ThreadEvent::SessionEnded { reason: SessionEndReason::IdleStop })));
+    let idle = notice_keys(&h.events(&t.id));
+    assert!(idle.iter().any(|(k, p)| k == notices::IDLE_STOPPED && p.get("minutes").map(String::as_str) == Some("10")));
+    assert_eq!(h.thread(&t.id).status, ThreadStatus::Stopped);
+    h.svc.send(&t.id, input("again"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    assert!(h.calls().contains(&"start:resume=s1".to_string()));
+    let waiting = h.thread_waiting_for_approval().await;
+    tokio::time::advance(Duration::from_secs(11 * 60)).await;
+    h.settle().await;
+    assert!(!h.events(&waiting.id).iter().any(|e| matches!(e, ThreadEvent::SessionEnded { .. })));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_idle_sweep_runs_only_while_a_session_lives() {
+    let h = harness(AdapterCaps::all());
+    assert!(!h.svc.sweeping());
+    let t = h.thread_after_one_turn("s1").await;
+    assert!(h.svc.sweeping());
+    h.svc.close(&t.id).await.unwrap();
+    tokio::time::advance(IDLE_SWEEP_EVERY).await;
+    h.settle().await;
+    assert!(!h.svc.sweeping());
+}
+
+#[tokio::test(start_paused = true)]
+async fn three_crashes_in_a_minute_mark_the_thread_errored() {
+    let h = harness(AdapterCaps::all());
+    let t = h.started_thread().await;
+    for _ in 0..3 {
+        h.factory.push_turn(vec![ScriptStep::Crash]);
+        let _ = h.svc.send(&t.id, input("x"), SendMode::Queue).await;
+        h.settle_for(Duration::from_secs(5)).await;
+    }
+    let failed = h
+        .events(&t.id)
+        .iter()
+        .filter(|e| matches!(e, ThreadEvent::TurnEnded { status: TurnStatus::Failed { kind: FailKind::ProcessExited, .. }, .. }))
+        .count();
+    assert_eq!(failed, 3);
+    assert_eq!(h.svc.list(&ThreadFilter::default())[0].status, ThreadStatus::Error);
+    let keys: Vec<_> = notice_keys(&h.events(&t.id)).into_iter().map(|(k, _)| k).collect();
+    assert_eq!(keys, [notices::CRASHED, notices::CRASHED, notices::CRASH_LOOP]);
+    // The next message from the user clears the counter and tries again.
+    h.factory.push_turn(vec![ScriptStep::Crash]);
+    h.svc.send(&t.id, input("retry"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.thread(&t.id).status, ThreadStatus::Stopped);
+}
+
+#[tokio::test(start_paused = true)]
+async fn version_gates_refuse_before_spawning() {
+    for (deps, code, key) in [
+        (FakeDeps::default().without_binary(), ChatErrorCode::NotInstalled, notices::NOT_INSTALLED),
+        (
+            FakeDeps::default().with_version("2.0.1").blocking("claude", "<2.0.5"),
+            ChatErrorCode::VersionBlocked,
+            notices::VERSION_BLOCKED,
+        ),
+        (
+            FakeDeps::default().with_version("0.1.0").with_min_version("claude", "1.0.0"),
+            ChatErrorCode::VersionTooOld,
+            notices::VERSION_TOO_OLD,
+        ),
+    ] {
+        let h = harness_deps(deps, AdapterCaps::all());
+        let t = h.started_thread().await;
+        assert_eq!(h.svc.send(&t.id, input("x"), SendMode::Queue).await.unwrap_err().code, code);
+        assert!(h.calls().is_empty());
+        h.settle().await;
+        let found = notice_keys(&h.events(&t.id));
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].0, key);
+        assert_eq!(found[0].1.get("provider").map(String::as_str), Some("Claude Code"));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_signed_out_turn_marks_the_thread_errored_with_a_sign_in_notice() {
+    let h = harness(AdapterCaps::all());
+    h.factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Failed { kind: FailKind::Auth, message: "401".into() })]);
+    let t = h.started_thread().await;
+    h.svc.send(&t.id, input("x"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.thread(&t.id).status, ThreadStatus::Error);
+    let found = notice_keys(&h.events(&t.id));
+    assert!(found.iter().any(|(k, p)| k == notices::SIGN_IN && p.get("provider").map(String::as_str) == Some("Claude Code")));
+    assert!(h.calls().ends_with(&["stop".to_string()]));
+}
+
+#[tokio::test(start_paused = true)]
+async fn account_change_restarts_and_continues_after_a_limit() {
+    let h = harness(AdapterCaps::all());
+    let idle = h.thread_after_one_turn("s-idle").await;
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    let busy = h.started_thread().await;
+    h.svc.send(&busy.id, input("work"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    h.svc.account_changed(&pid("claude"));
+    h.settle().await;
+    assert!(h.events(&idle.id).iter().any(|e| matches!(e, ThreadEvent::SessionEnded { .. })));
+    h.factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+    h.factory.release_hold(TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into() });
+    h.settle_for(Duration::from_secs(5)).await;
+    let calls = h.calls();
+    assert!(calls.iter().any(|c| c.starts_with("start:resume=")));
+    assert_eq!(calls.last().unwrap(), "send:queue:continue");
+    let keys: Vec<_> = notice_keys(&h.events(&busy.id)).into_iter().map(|(k, _)| k).collect();
+    assert_eq!(keys, [notices::ACCOUNT_CHANGED, notices::AUTO_CONTINUED]);
+    assert_eq!(notice_keys(&h.events(&idle.id)).len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn auto_continue_happens_at_most_once_per_two_minutes_and_follows_the_setting() {
+    let h = harness(AdapterCaps::all());
+    let t = h.started_thread().await;
+    for round in 0..2 {
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        h.svc.send(&t.id, input(&format!("work {round}")), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        h.svc.account_changed(&pid("claude"));
+        h.settle().await;
+        h.factory.release_hold(TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into() });
+        h.settle().await;
+    }
+    assert_eq!(h.calls().iter().filter(|c| *c == "send:queue:continue").count(), 1);
+
+    let h = harness_deps(FakeDeps::default().with_auto_continue(false), AdapterCaps::all());
+    let t = h.started_thread().await;
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    h.svc.send(&t.id, input("work"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    h.svc.account_changed(&pid("claude"));
+    h.factory.release_hold(TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into() });
+    h.settle().await;
+    assert!(h.calls().ends_with(&["stop".to_string()]));
+}
+
+#[tokio::test(start_paused = true)]
+async fn stop_agent_started_stops_only_spawned_live_threads() {
+    let h = harness(AdapterCaps::all());
+    let user = h.thread_after_one_turn("s-user").await;
+    let req = StartThreadRequest {
+        project_id: "p1".into(),
+        provider: Some(pid("claude")),
+        origin: Some(crate::event::TurnOrigin::Agent),
+        initial_message: Some(input("child")),
+        ..Default::default()
+    };
+    let child = h.svc.start(req).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.svc.live_counts("p1"), crate::caps::LiveCounts { live_in_project: 2, spawns_last_minute: 1, spawns_today: 1 });
+    assert_eq!(h.svc.stop_agent_started().await, 1);
+    h.settle().await;
+    assert!(h.events(&child.id).iter().any(|e| matches!(e, ThreadEvent::SessionEnded { .. })));
+    assert!(!h.events(&user.id).iter().any(|e| matches!(e, ThreadEvent::SessionEnded { .. })));
+    assert_eq!(h.svc.live_counts("p1").live_in_project, 1);
+    tokio::time::advance(Duration::from_secs(61)).await;
+    assert_eq!(h.svc.live_counts("p1").spawns_last_minute, 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn shutdown_lets_a_turn_finish_within_the_grace_then_stops_everything() {
+    let h = harness(AdapterCaps::all());
+    let idle = h.thread_after_one_turn("s-a").await;
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    let busy = h.started_thread().await;
+    h.svc.send(&busy.id, input("work"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let factory = h.factory.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        factory.release_hold(TurnStatus::Completed);
+    });
+    let started = Instant::now();
+    h.svc.shutdown(Duration::from_secs(2)).await;
+    assert!(started.elapsed() < Duration::from_secs(2));
+    h.settle().await;
+    assert!(h.events(&busy.id).iter().any(|e| matches!(e, ThreadEvent::TurnEnded { status: TurnStatus::Completed, .. })));
+    assert_eq!(h.calls().iter().filter(|c| *c == "stop").count(), 2);
+    assert_eq!(h.thread(&idle.id).status, ThreadStatus::Stopped);
+    assert!(h.svc.live_counts("p1").live_in_project == 0);
+    assert_eq!(h.svc.send(&idle.id, input("late"), SendMode::Queue).await.unwrap_err().code, ChatErrorCode::Refused);
+}
+
+#[tokio::test(start_paused = true)]
+async fn shutdown_interrupts_a_turn_that_outlasts_the_grace() {
+    let h = harness(AdapterCaps::all());
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    let t = h.started_thread().await;
+    h.svc.send(&t.id, input("long"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let started = Instant::now();
+    h.svc.shutdown(Duration::from_secs(2)).await;
+    assert!(started.elapsed() >= Duration::from_secs(2));
+    h.settle().await;
+    assert!(h.events(&t.id).iter().any(|e| matches!(e, ThreadEvent::TurnEnded { status: TurnStatus::Interrupted, .. })));
+    let page = h.svc.read(&t.id, None).await.unwrap();
+    assert!(page.events.iter().any(|e| e.event.type_name() == "turnEnded"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn diagnostics_are_redacted_and_keep_the_last_notices() {
+    let deps = FakeDeps::default().with_env("API_KEY", "key-secret-123").with_env("FLAG", "1");
+    let h = harness_deps(deps, AdapterCaps::all());
+    assert!(h.svc.diagnostics(&crate::ids::ThreadId::new()).is_none());
+    let t = h.started_thread().await;
+    for _ in 0..2 {
+        h.factory.push_turn(vec![ScriptStep::Crash]);
+        h.svc.send(&t.id, input("x"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+    }
+    h.factory.set_diagnostics("argv claude --x key-secret-123 Bearer token-abc\nstderr: boom");
+    h.svc.send(&t.id, input("y"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let text = h.svc.diagnostics(&t.id).unwrap();
+    assert!(text.contains("provider: claude"), "{text}");
+    assert!(text.contains("version: 2.0.0"), "{text}");
+    assert!(text.contains("transport: claude-stream-json"), "{text}");
+    assert!(text.contains("stderr: boom"), "{text}");
+    assert_eq!(text.matches(notices::CRASHED).count(), 2, "{text}");
+    assert!(!text.contains("key-secret-123") && !text.contains("token-abc") && !text.contains(&format!("token-{}", t.id)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn models_and_limits() {
+    let h = harness(AdapterCaps::all());
+    let models = h.svc.models(&pid("claude")).await;
+    let ids: Vec<_> = models.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids, ["default", "opus", "sonnet", "haiku"]);
+    assert!(models[0].default);
+    assert!(h.svc.limits().is_empty());
+    let windows = vec![crate::event::LimitWindow { kind: "5h".into(), used_percent: 50.0, resets_at: 1, label: None }];
+    h.factory.push_turn(vec![
+        ScriptStep::Emit(ThreadEvent::Limits { provider: pid("claude"), windows: windows.clone() }),
+        ScriptStep::EndTurn(TurnStatus::Completed),
+    ]);
+    let t = h.started_thread().await;
+    h.svc.send(&t.id, input("x"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.svc.limits().get("claude"), Some(&windows));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_expired_approval_leaves_a_notice() {
+    let h = harness_with(|s| s.approval_timeout_minutes = 1, AdapterCaps::all());
+    let t = h.thread_waiting_for_approval().await;
+    tokio::time::advance(Duration::from_secs(61)).await;
+    h.settle().await;
+    assert!(notice_keys(&h.events(&t.id)).iter().any(|(k, _)| k == notices::APPROVAL_EXPIRED));
+}
+
+#[test]
+fn the_cap_picks_the_least_recently_used_idle_session() {
+    let (a, b, c) = (ThreadId("a".into()), ThreadId("b".into()), ThreadId("c".into()));
+    let mut live = LiveSessions::default();
+    let now = Instant::now();
+    live.insert(&a, pid("claude"), "p".into());
+    live.insert(&b, pid("claude"), "p".into());
+    assert_eq!(live.pick(&c, 3), CapPick::Room);
+    assert_eq!(live.pick(&c, 2), CapPick::Full);
+    live.set_state(&b, Some(LiveState::Idle { since: now }));
+    live.set_state(&a, Some(LiveState::Idle { since: now }));
+    assert_eq!(live.pick(&c, 2), CapPick::Stop(b.clone()));
+    // b is stopping and no longer counted.
+    assert_eq!(live.pick(&c, 2), CapPick::Room);
+    live.touch(&a);
+    assert_eq!(live.pick(&c, 1), CapPick::Stop(a.clone()));
+    live.set_state(&a, Some(LiveState::Busy));
+    assert_eq!(live.pick(&c, 1), CapPick::Full);
+    live.set_state(&a, None);
+    assert!(!live.entries.contains_key(&a));
+}
+
+#[test]
+fn crashes_count_within_a_minute() {
+    let t = ThreadId("t".into());
+    let mut p = PolicyState::default();
+    let now = Instant::now();
+    assert_eq!(p.crash(&t, now), 1);
+    assert_eq!(p.crash(&t, now + Duration::from_secs(30)), 2);
+    assert_eq!(p.crash(&t, now + Duration::from_secs(61)), 2);
+    p.clear_crashes(&t);
+    assert_eq!(p.crash(&t, now + Duration::from_secs(62)), 1);
+    assert!(p.may_continue(&t, now));
+    assert!(!p.may_continue(&t, now + Duration::from_secs(119)));
+    assert!(p.may_continue(&t, now + Duration::from_secs(120)));
+}
+
+#[test]
+fn version_gate_checks_the_blocklist_then_the_minimum() {
+    let mut d = unimux_providers::registry().get("claude").cloned().unwrap();
+    d.agent.as_mut().unwrap().min_version = Some("1.0.0".into());
+    let entries = vec![unimux_providers::blocklist::BlockEntry {
+        provider: "claude".into(),
+        versions: "<2.0.5".into(),
+        reason: "r".into(),
+        since: "2026-12-21".into(),
+    }];
+    assert!(matches!(version_gate(Some(&d), Some("0.5.0"), &entries), Err(VersionGate::Blocked(_))));
+    assert_eq!(version_gate(Some(&d), Some("0.5.0"), &[]), Err(VersionGate::TooOld { min: "1.0.0".into() }));
+    assert_eq!(version_gate(Some(&d), Some("2.1.0"), &entries), Ok(()));
+    assert_eq!(version_gate(Some(&d), None, &entries), Ok(()));
+}
+
+#[test]
+fn local_midnight_is_within_a_day_before_now() {
+    let now = 1_766_300_000_000;
+    let midnight = local_midnight_ms(now);
+    assert!(midnight <= now && now - midnight < 86_400_000 + 3_600_000, "{midnight} {now}");
+}

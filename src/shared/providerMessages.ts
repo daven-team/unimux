@@ -99,4 +99,12 @@ export const providerMessages = {
   'Zgodne z Anthropic': ['Anthropic-compatible', 'Anthropic-kompatibel', 'Compatible con Anthropic', 'Compatible Anthropic', 'Compatível com Anthropic'],
   'Zmienna z kluczem API': ['Variable with the API key', 'Variable mit dem API-Schlüssel', 'Variable con la clave de API', "Variable avec la clé d'API", 'Variável com a chave de API'],
   'Klucz wpiszesz potem w sekcji „Środowisko”. Zostaw puste, gdy klucz nie jest potrzebny.': ['You enter the key later under “Environment”. Leave empty when no key is needed.', 'Den Schlüssel gibst du danach unter „Umgebung“ ein. Leer lassen, wenn kein Schlüssel nötig ist.', 'La clave se indica después en «Entorno». Déjalo vacío si no hace falta clave.', "Vous indiquerez la clé ensuite dans « Environnement ». Laissez vide si aucune clé n'est nécessaire.", 'A chave indica-se depois em “Ambiente”. Deixe vazio se não for precisa uma chave.'],
+  // The approximate status of provider TUIs (agent track).
+  'Stan przybliżony: ten dostawca nie zgłasza końca pracy.': [
+    'Approximate status: this provider does not report when it finishes.',
+    'Ungefährer Status: Dieser Anbieter meldet nicht, wann er fertig ist.',
+    'Estado aproximado: este proveedor no indica cuándo termina.',
+    'Statut approximatif : ce fournisseur ne signale pas la fin de son travail.',
+    'Estado aproximado: este provedor não informa quando termina.',
+  ],
 } as const satisfies Record<string, readonly [string, string, string, string, string]>;
