@@ -293,11 +293,17 @@ export interface AppState {
   dbGroupColors: Record<string, string>;
   settings: Settings;
   sidebarCollapsed: boolean;
+  /** 1.2.8's Snippets panel is open; since 1.3.0 always written `false` (the Library replaced it, see `libraryOpen`). */
   snippetsOpen: boolean;
-  /** The Notes panel is open; it shares the right column (and `snippetsWidth`) with the snippets. */
+  /**
+   * 1.2.8's Notes panel is open; it shares the right column (and `snippetsWidth`) with the snippets. Since 1.3.0 written from
+   * `libraryOpen`, so a downgrade opens the notes where the Library was open.
+   */
   notesOpen: boolean;
   sidebarWidth: number;
   snippetsWidth: number;
+  /** 1.3.0: the Library (notes and prompts, shared/library.ts) is open in the right column; `snippetsWidth` is its width. */
+  libraryOpen: boolean;
 }
 
 export interface ProjectFileEntry {

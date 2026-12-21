@@ -40,11 +40,21 @@ fn missing(want: &Value, got: &Value, path: &str, out: &mut Vec<String>) {
 
 #[test]
 fn rich_1_2_8_seed_survives_the_rust_normalizer() {
-    let raw = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../test/fixtures/state-1.2.8-rich.json")).unwrap();
-    let filled = raw.replace("${PROJECT_A}", r"C:\\work\\a").replace("${PROJECT_B}", r"C:\\work\\b").replace("${DATA}", r"C:\\work\\data");
+    let raw =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../test/fixtures/state-1.2.8-rich.json")).unwrap();
+    let filled =
+        raw.replace("${PROJECT_A}", r"C:\\work\\a").replace("${PROJECT_B}", r"C:\\work\\b").replace("${DATA}", r"C:\\work\\data");
     let seed: Value = serde_json::from_str(&filled).unwrap();
     let out = StateNormalizer.normalize(seed.clone(), Platform::Win32).expect("a state");
     let mut problems = Vec::new();
     missing(&seed, &out, "", &mut problems);
+    // 1.3.0 rewrites `snippetsOpen` on purpose: the Library replaced the Snippets panel, `snippetsOpen` is written `false` and
+    // `notesOpen` follows `libraryOpen` (normalize::library::normalize_library_open).
+    problems.retain(|p| p != "snippetsOpen");
     assert_eq!(problems, Vec::<String>::new());
+    assert_eq!((&seed["snippetsOpen"], &seed["notesOpen"]), (&Value::Bool(true), &Value::Bool(true)));
+    assert_eq!(
+        (&out["libraryOpen"], &out["notesOpen"], &out["snippetsOpen"]),
+        (&Value::Bool(true), &Value::Bool(true), &Value::Bool(false))
+    );
 }

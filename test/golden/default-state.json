@@ -131,10 +131,11 @@
    "agentSqlAskFunctions": []
   },
   "sidebarCollapsed": false,
-  "snippetsOpen": true,
-  "notesOpen": false,
+  "snippetsOpen": false,
+  "notesOpen": true,
   "sidebarWidth": 228,
-  "snippetsWidth": 280
+  "snippetsWidth": 280,
+  "libraryOpen": true
  },
  "darwin": {
   "version": 1,
@@ -268,9 +269,10 @@
    "agentSqlAskFunctions": []
   },
   "sidebarCollapsed": false,
-  "snippetsOpen": true,
-  "notesOpen": false,
+  "snippetsOpen": false,
+  "notesOpen": true,
   "sidebarWidth": 228,
-  "snippetsWidth": 280
+  "snippetsWidth": 280,
+  "libraryOpen": true
  }
 }

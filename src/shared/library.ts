@@ -342,3 +342,58 @@ export function moveLibraryItem(s: AppState, id: string, targetId: string | null
   const snippets = moveWithin(s.snippets, item.snippet, target && target.kind === 'prompt' ? target.snippet : null, edge);
   return snippets ? { ...s, snippets } : s;
 }
+
+// ── load normalizers ────────────────────────────────────────────────────────
+
+/**
+ * The 1.3.0 fields of one saved snippet entry, cleaned on load (the Rust port is `normalize::library::normalize_snippet_fields`).
+ * Anything that is not an object (null, numbers, arrays) comes back as it is, so 1.2.8 finds its junk where it left it; an
+ * object comes back as a copy where an own `tags` key holds `cleanSnippetTags` (or is gone), an own `pinned` key stays only
+ * when `true`, an own `updatedAt` key stays (rounded) only when a finite number above 0. Every other key stays in its place.
+ */
+export function normalizeSnippetLibraryFields(item: unknown): unknown {
+  if (!isRecord(item)) return item;
+  const out: Record<string, unknown> = { ...item };
+  if (Object.hasOwn(out, 'tags')) setOptional(out, 'tags', cleanSnippetTags(out.tags));
+  if (Object.hasOwn(out, 'pinned') && out.pinned !== true) delete out.pinned;
+  if (Object.hasOwn(out, 'updatedAt')) {
+    const v = out.updatedAt;
+    setOptional(out, 'updatedAt', typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v) : undefined);
+  }
+  return out;
+}
+
+/**
+ * Ids unique across `snippets[]` and `notes[]` (the Library finds an item by id whatever its kind): walking the snippets in
+ * order, an object whose string id a note or an earlier snippet already holds gets `newId()` in the same key position. Entries
+ * without a string id are left alone. The Rust port is `normalize::library::fix_library_ids`.
+ */
+export function fixLibraryIds(snippets: readonly unknown[], notes: readonly Note[], newId: () => string = uid): unknown[] {
+  const taken = new Set<string>();
+  for (const note of notes) if (typeof note.id === 'string') taken.add(note.id);
+  return snippets.map((item) => {
+    if (!isRecord(item) || typeof item.id !== 'string') return item;
+    if (!taken.has(item.id)) {
+      taken.add(item.id);
+      return item;
+    }
+    const id = newId();
+    taken.add(id);
+    return { ...item, id };
+  });
+}
+
+/**
+ * Is the Library open after this load? A saved `libraryOpen` wins; a file from 1.2.8 opens it when either of its panels was
+ * open (an absent `snippetsOpen` counts as open, as 1.2.8's default did). The Rust port is `normalize_library_open`.
+ */
+export function libraryOpenOf(raw: Record<string, unknown>): boolean {
+  if (typeof raw.libraryOpen === 'boolean') return raw.libraryOpen;
+  return raw.snippetsOpen === undefined || raw.snippetsOpen === true || raw.notesOpen === true;
+}
+
+/** Opens or closes the Library and writes the 1.2.8 flags from it (its Notes panel follows, its Snippets panel stays shut). */
+export function setLibraryOpen(s: AppState, open: boolean): AppState {
+  if (s.libraryOpen === open && s.notesOpen === open && s.snippetsOpen === false) return s;
+  return { ...s, libraryOpen: open, notesOpen: open, snippetsOpen: false };
+}

@@ -7,13 +7,21 @@ import { fillPlaceholders, missingPaths } from '../scripts/restart-lib.mjs';
 const raw = readFileSync('test/fixtures/state-1.2.8-rich.json', 'utf8');
 const paths = { PROJECT_A: 'C:\\work\\a', PROJECT_B: 'C:\\work\\b', DATA: 'C:\\work\\data' };
 const seed = JSON.parse(fillPlaceholders(raw, paths));
+// Top-level keys 1.3.0 added: a 1.2.8 file has none of them.
+const NEW_IN_1_3_0 = new Set(['libraryOpen']);
+// 1.2.8 keys 1.3.0 rewrites on purpose: the Snippets panel became the Library (`libraryOpen`), so `snippetsOpen` is written
+// `false` and `notesOpen` follows `libraryOpen` (src/shared/library.ts `libraryOpenOf`).
+const REWRITTEN_IN_1_3_0 = ['snippetsOpen'];
 
 describe('the rich 1.2.8 seed', () => {
   it('names every top-level key a 1.2.8 state has', () => {
-    expect(Object.keys(defaultState('win32')).filter((k) => !(k in seed))).toEqual([]);
+    expect(Object.keys(defaultState('win32')).filter((k) => !(k in seed) && !NEW_IN_1_3_0.has(k))).toEqual([]);
   });
   it('survives normalization: nothing it holds is dropped or changed', () => {
-    expect(missingPaths(seed, normalizeState(seed, 'win32'))).toEqual([]);
+    const out = normalizeState(seed, 'win32')!;
+    expect(missingPaths(seed, out).filter((p) => !REWRITTEN_IN_1_3_0.includes(p))).toEqual([]);
+    // Both 1.2.8 panels were open: the Library opens, and a downgrade finds the Notes panel open.
+    expect([seed.snippetsOpen, seed.notesOpen, out.libraryOpen, out.notesOpen, out.snippetsOpen]).toEqual([true, true, true, true, false]);
   });
   it('is rich', () => {
     const cells = seed.projects.flatMap((p: any) => p.tabs.flatMap((t: any) => t.cells));

@@ -6,15 +6,19 @@ import type { Note } from '../src/shared/types';
 const note = (id: string, extra: Partial<Note> = {}): Note => ({ id, name: id, text: `text ${id}`, updatedAt: 1, ...extra });
 
 describe('notes in the saved state', () => {
-  it('starts with no notes and the panel closed, also for files from before notes', () => {
+  it('starts with no notes and the panel open as the Library (1.3.0), also for files from before notes', () => {
     expect(defaultState().notes).toEqual([]);
-    expect(defaultState().notesOpen).toBe(false);
-    const { notes: _notes, notesOpen: _open, ...old } = defaultState();
-    const loaded = normalizeState(JSON.parse(JSON.stringify(old)))!;
+    expect(defaultState().notesOpen).toBe(true);
+    const { notes: _notes, notesOpen: _open, libraryOpen: _library, ...old } = defaultState();
+    const loaded = normalizeState(JSON.parse(JSON.stringify({ ...old, snippetsOpen: false })))!;
     expect(loaded.notes).toEqual([]);
     expect(loaded.notesOpen).toBe(false);
+    // A file from before notes with its snippets panel open (or absent) opens the Library, and with it the notes.
+    expect(normalizeState(JSON.parse(JSON.stringify({ ...old, snippetsOpen: true })))!.notesOpen).toBe(true);
+    // `notesOpen` follows `libraryOpen`, which defaultState() carries.
     expect(normalizeState({ ...defaultState(), notesOpen: true })!.notesOpen).toBe(true);
-    expect(normalizeState({ ...defaultState(), notesOpen: 'yes' })!.notesOpen).toBe(false);
+    expect(normalizeState({ ...defaultState(), notesOpen: 'yes' })!.notesOpen).toBe(true);
+    expect(normalizeState({ ...defaultState(), libraryOpen: false, notesOpen: true })!.notesOpen).toBe(false);
   });
 
   it('keeps good notes and drops or repairs damaged ones', () => {
