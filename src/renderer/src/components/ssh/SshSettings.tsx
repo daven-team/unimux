@@ -22,16 +22,16 @@ export function SshSettings() {
   const hostsNote = readOnlyStoreNote('knownHosts', hostsReadOnly, status?.knownHostsFile);
   return <>
     <SettingsGroup>
-      <SettingRow title={tr('Sejf SSH')} hint={vault?.storage === 'unavailable' ? tr('Szyfrowanie systemowe jest niedostępne - klucze i hasła są trzymane tylko do zamknięcia aplikacji') : undefined}>
+      <SettingRow rowId="ssh-vault" title={tr('Sejf SSH')} hint={vault?.storage === 'unavailable' ? tr('Szyfrowanie systemowe jest niedostępne - klucze i hasła są trzymane tylko do zamknięcia aplikacji') : undefined}>
         <span>{tr(storageLabel(vault?.storage ?? 'unavailable'))}</span>
       </SettingRow>
       {vaultNote && <div data-testid="ssh-banner-warn" className="ssh-banner-warn" role="alert">{tr(vaultNote, { file: status?.vaultFile ?? '' })}</div>}
-      <SettingRow title={tr('Zapomnij zapamiętane hasła kluczy')} hint={tr('Hasła kluczy wpisane z opcją „Pamiętaj do zamknięcia aplikacji”.')}>
+      <SettingRow rowId="forget-remembered-key-passphrases" title={tr('Zapomnij zapamiętane hasła kluczy')} hint={tr('Hasła kluczy wpisane z opcją „Pamiętaj do zamknięcia aplikacji”.')}>
         <button className="btn" onClick={() => void window.mc.ssh.forgetPassphrases().then(() => toast(tr('Zapomniano zapamiętane hasła kluczy')))}>{tr('Zapomnij')}</button>
       </SettingRow>
     </SettingsGroup>
     <SettingsGroup title={tr('Przywracanie sesji')}>
-      <SettingRow title={tr('Przywracaj sesje SSH po ponownym uruchomieniu')} htmlFor="settings-ssh-restore"
+      <SettingRow rowId="ssh-restore" title={tr('Przywracaj sesje SSH po ponownym uruchomieniu')} htmlFor="settings-ssh-restore"
         hint={tr('Komórki SSH połączone w chwili zamknięcia aplikacji łączą się ponownie po jej uruchomieniu (z pytaniem o klucz hosta lub hasło, gdy jest potrzebne) i wracają do ostatniego katalogu. Pozostałe komórki czekają na połączenie. Host z opcją „Łącz ponownie po uruchomieniu aplikacji” łączy się zawsze.')}>
         <input id="settings-ssh-restore" className="setting-switch" type="checkbox" role="switch" checked={restore}
           onChange={(e) => update((st) => updateSettings(st, { sshRestoreSessions: e.target.checked }))} />

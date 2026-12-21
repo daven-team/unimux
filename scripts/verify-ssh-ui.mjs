@@ -120,7 +120,7 @@ const PARTS = {
         // A half-filled host form survives Settings in front (the view stays mounted).
         await app.click('button[aria-label="Ustawienia"]');
         await app.until(hidden, 'settings in front');
-        await app.click('[data-testid="rail-tile-terminal"]');
+        await app.click('[data-testid="rail-tile-ssh"]');
         await app.until(`!!document.querySelector('${D} [data-field=address]') && !(${hidden})`, 'host form after settings');
         if (await fieldValues() !== '127.0.0.1|local test||22|') throw new Error(`host form lost its input: ${await fieldValues()}`);
         await app.setValue(`${D} [data-field=port]`, String(server.port));
@@ -132,7 +132,7 @@ const PARTS = {
         await connectWithPassword(app, server.password);
         await connected(app, 1);
         // Back in the view: the pane edits the saved host and its tile shows it connected.
-        await app.click('[data-testid="rail-tile-terminal"]');
+        await app.click('[data-testid="rail-tile-ssh"]');
         await app.until(`document.querySelector('${D} [data-testid="ssh-detail-title"]')?.textContent === 'local test' && !!document.querySelector('[data-testid^="ssh-tile-"] [data-testid="ssh-state"][data-state="connected"]')`, 'saved host with a connected tile');
         await app.screenshot('ssh-view-host.png');
         // D4: a typed passphrase does not survive the view going to the background; the label does.
@@ -143,7 +143,7 @@ const PARTS = {
         await app.setValue(`${D} input[type=password]`, 'typed-secret');
         await showGrid();
         await app.until(hidden, 'grid in front');
-        await app.click('[data-testid="rail-tile-terminal"]');
+        await app.click('[data-testid="rail-tile-ssh"]');
         await app.until(`document.querySelector('${D} [data-field=newKeyLabel]')?.value === 'check key'`, 'label kept');
         if (await app.evaluate(`[...document.querySelectorAll('${D} input[type=password]')].some((e) => e.value)`)) throw new Error('a hidden pane still held a typed secret');
         await app.screenshot('ssh-newkey-editor.png');
@@ -163,7 +163,7 @@ const PARTS = {
         await app.until(`document.querySelector('${D} [data-testid="ssh-facts"] dd')?.textContent === 'ssh-ed25519'`, 'dropped key draft');
         await showGrid();
         await app.until(hidden, 'grid in front again');
-        await app.click('[data-testid="rail-tile-terminal"]');
+        await app.click('[data-testid="rail-tile-ssh"]');
         await app.until(`document.querySelector('${D} [data-testid="ssh-public-key"]')?.textContent.includes('dropped@check')`, 'draft kept after the grid');
         await app.click(`${D} [data-testid="ssh-editor"] [data-testid="ssh-editor-primary"]`, 'Zapisz');
         await app.until(`document.querySelector('${D} [data-testid="ssh-public-key"]')?.textContent.includes('dropped@check') && !document.querySelector('${D} [data-testid="ssh-segmented"]')`, 'dropped key stored');
@@ -221,16 +221,16 @@ const PARTS = {
       writeState(root, sshState({ projectPath: join(root, 'project'), hosts }));
       const app = await launchApp(root);
       try {
-        await app.click('[data-testid="rail-tile-terminal"]');
+        await app.click('[data-testid="rail-tile-ssh"]');
         await app.until(`!!document.querySelector('[data-testid="ssh-view"]') && getComputedStyle(document.querySelector('[data-testid="ssh-workspace"]')).display !== 'none'`, 'SSH view in the main area');
         if (await app.evaluate(`!!document.querySelector('[data-testid^="side-panel-"] [data-testid^="ssh-tile-"]')`)) throw new Error('hosts are still listed in the left panel');
         // The SSH tile is a pressed toggle, not a second selected tab; in SSH mode no panel tile is selected (the side panel shows
         // the SSH navigation). Behind Settings the SSH tile is not pressed and the open panel's tile is selected again.
-        const railState = `(() => { const t = document.querySelector('[data-testid="rail-tile-terminal"]'); return [t.getAttribute('aria-pressed'), t.hasAttribute('aria-selected'), document.querySelectorAll('[data-testid="rail-tiles"] [aria-selected=true]').length].join('|'); })()`;
+        const railState = `(() => { const t = document.querySelector('[data-testid="rail-tile-ssh"]'); return [t.getAttribute('aria-pressed'), t.hasAttribute('aria-selected'), document.querySelectorAll('[data-testid="rail-tiles"] [aria-selected=true]').length].join('|'); })()`;
         if (await app.evaluate(railState) !== 'true|false|0') throw new Error(`rail state with the view in front: ${await app.evaluate(railState)}`);
         await app.click('button[aria-label="Ustawienia"]');
         await app.until(`${railState} === 'false|false|1'`, 'SSH tile not pressed behind Settings');
-        await app.click('[data-testid="rail-tile-terminal"]');
+        await app.click('[data-testid="rail-tile-ssh"]');
         await app.until(`${railState} === 'true|false|0'`, 'SSH tile pressed again');
         const heads = await app.evaluate(`[...document.querySelectorAll('[data-testid="ssh-group-head"] [data-testid="ssh-group-name"]')].map((e) => e.textContent)`);
         if (JSON.stringify(heads) !== JSON.stringify(['lab', 'Bez grupy'])) throw new Error(`groups: ${heads}`);
@@ -337,14 +337,14 @@ const PARTS = {
         const sshHidden = `getComputedStyle(document.querySelector('[data-testid="ssh-workspace"]')).display === 'none'`;
         const showGrid = () => app.evaluate(`document.querySelector('[data-testid="workspace-tabs"] [data-testid^="workspace-tab-"][data-kind="grid"]').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))`);
         // Entering SSH mode from the tile keeps a folded side panel folded: the view shows its sections as a row instead.
-        await app.click('[data-testid="rail-tile-terminal"]');
+        await app.click('[data-testid="rail-tile-ssh"]');
         await app.until(`!!document.querySelector('[data-testid="ssh-view"] [data-testid^="ssh-tile-"]') && !document.querySelector('[data-testid^="side-panel-"]') && !!document.querySelector('[data-testid="ssh-view-main"] [data-testid="ssh-nav"][aria-orientation="horizontal"]') && ${folded}`, 'SSH mode with the side panel still folded');
         await showGrid();
         await app.until(`${sshHidden} && ${folded}`, 'left SSH mode, the fold unchanged');
-        await app.click('[data-testid="rail-tile-terminal"]');
+        await app.click('[data-testid="rail-tile-ssh"]');
         await app.until(`!!document.querySelector('[data-testid="ssh-nav"][aria-orientation="horizontal"]') && ${folded}`, 'SSH mode from the rail again, still folded');
         // In SSH mode the SSH tile unfolds the side panel (and folds it again later).
-        await app.click('[data-testid="rail-tile-terminal"]');
+        await app.click('[data-testid="rail-tile-ssh"]');
         await app.until(`!!document.querySelector('[data-testid="ssh-view"] [data-testid^="ssh-tile-"]') && !!document.querySelector('[data-testid^="side-panel-"] [data-testid="ssh-nav"]')`, 'SSH mode with its navigation in the side panel');
         if (await app.evaluate(navState) !== 'hosts:on|keys|knownHosts|sftp') throw new Error(`side panel entries: ${await app.evaluate(navState)}`);
         if (await app.evaluate(`document.querySelector('[data-testid="ssh-nav-sftp"]').textContent.includes('wkrótce')`)) throw new Error('SFTP still has the coming-soon note');
@@ -380,12 +380,12 @@ const PARTS = {
         await app.cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
         await app.until(`document.querySelector('[data-testid^="ssh-nav-"][aria-selected="true"]')?.dataset.section === 'hosts' && document.activeElement?.dataset.section === 'hosts'`, 'ArrowDown wraps from SFTP to Hosty');
         // Folded side panel: the SSH tile folds it, the view offers the sections itself.
-        await app.click('[data-testid="rail-tile-terminal"]');
+        await app.click('[data-testid="rail-tile-ssh"]');
         await app.until(`!document.querySelector('[data-testid^="side-panel-"]') && !!document.querySelector('[data-testid="ssh-view-main"] [data-testid="ssh-nav"][aria-orientation="horizontal"]')`, 'compact sections in the folded state');
         await app.click('[data-testid="ssh-view-main"] [data-testid="ssh-nav"][aria-orientation="horizontal"] [data-testid^="ssh-nav-"]', 'Klucze');
         await app.until(`document.querySelectorAll('[data-testid^="ssh-key-tile-"]').length === 1`, 'Klucze from the compact row');
         await shot('collapsed');
-        await app.click('[data-testid="rail-tile-terminal"]');
+        await app.click('[data-testid="rail-tile-ssh"]');
         await app.until(`!!document.querySelector('[data-testid^="side-panel-"] [data-testid="ssh-nav"]') && !document.querySelector('[data-testid="ssh-nav"][aria-orientation="horizontal"]')`, 'side panel back');
         await app.click('[data-testid="ssh-nav-hosts"]');
         // A narrow window (1100x700) with the side panel open.
@@ -399,10 +399,10 @@ const PARTS = {
         // Leaving SSH mode: the Projects tile brings the normal side panel and the grid back; the SSH view stays open in the background (no tab in the strip since 1.0.4).
         await app.click('[data-testid="rail-tile-projects"]');
         await app.until(`!document.querySelector('[data-testid="ssh-nav"]') && !!document.querySelector('#sidebar-projects') && getComputedStyle(document.querySelector('[data-testid="ssh-workspace"]')).display === 'none' && !!document.querySelector('[data-testid="ssh-workspace"]') && !document.querySelector('[data-testid="workspace-tabs"] [data-testid^="workspace-tab-"][data-kind="ssh"]')`, 'normal side panel back');
-        const rail = await app.evaluate(`[document.querySelector('[data-testid="rail-tile-terminal"]').getAttribute('aria-pressed'), document.querySelector('[data-testid="rail-tile-projects"]').getAttribute('aria-selected')].join('|')`);
+        const rail = await app.evaluate(`[document.querySelector('[data-testid="rail-tile-ssh"]').getAttribute('aria-pressed'), document.querySelector('[data-testid="rail-tile-projects"]').getAttribute('aria-selected')].join('|')`);
         if (rail !== 'false|true') throw new Error(`rail after leaving SSH mode: ${rail}`);
         // The SSH tile brings SSH mode back on the section that was chosen; a grid tab ends it again.
-        await app.click('[data-testid="rail-tile-terminal"]');
+        await app.click('[data-testid="rail-tile-ssh"]');
         await app.until(`document.querySelector('[data-testid^="side-panel-"] [data-testid^="ssh-nav-"][aria-selected="true"]')?.dataset.section === 'hosts'`, 'SSH mode again from the rail');
         await shot('back');
         // "Pokaż w panelu plików" on a file tab ends SSH mode and reveals the file in the Files panel.
@@ -411,7 +411,7 @@ const PARTS = {
         await app.until(`!!document.querySelector('[data-testid="explorer-row-notes.txt"]')`, 'file in the Files panel');
         await app.click('[data-testid="explorer-row-notes.txt"]');
         await app.until(`!!document.querySelector('[data-testid="workspace-tabs"] [data-testid^="workspace-tab-"][data-kind="file"]')`, 'file tab');
-        await app.click('[data-testid="rail-tile-terminal"]');
+        await app.click('[data-testid="rail-tile-ssh"]');
         await app.until(`!!document.querySelector('[data-testid^="side-panel-"] [data-testid="ssh-nav"]')`, 'SSH mode before the reveal');
         await app.evaluate(`document.querySelector('[data-testid="workspace-tabs"] [data-testid^="workspace-tab-"][data-kind="file"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 400, clientY: 50 }))`);
         await app.click('[data-testid="context-menu"] [data-testid="context-menu-item"]', 'Pokaż w panelu plików');
@@ -437,7 +437,7 @@ const PARTS = {
         await app.cdp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
         const fullWidth = `!document.querySelector('[data-testid="ssh-detail"]') && document.querySelector('[data-testid="ssh-view-main"]').getBoundingClientRect().width === document.querySelector('[data-testid="ssh-view"]').getBoundingClientRect().width`;
         const showGrid = () => app.evaluate(`document.querySelector('[data-testid="workspace-tabs"] [data-testid^="workspace-tab-"][data-kind="grid"]').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))`);
-        await app.click('[data-testid="rail-tile-terminal"]');
+        await app.click('[data-testid="rail-tile-ssh"]');
         await app.until(`document.querySelectorAll('[data-testid="ssh-view"] [data-testid^="ssh-tile-"]').length === 5 && ${fullWidth}`, 'Hosty at full width without a pane');
         const tiles = await app.evaluate(`[...document.querySelectorAll('[data-testid="ssh-group-tile"]')].map((e) => e.textContent).join('|')`);
         if (tiles !== 'Wszystkie5|lab2|prod1') throw new Error(`group tiles: ${tiles}`);
@@ -491,7 +491,7 @@ const PARTS = {
         await app.setValue('[data-testid="ssh-detail"] [data-field=label]', 'web-1 edited');
         await showGrid();
         await app.until(`${noModal} && !(${sshShown})`, 'grid in front without a question');
-        await app.click('[data-testid="rail-tile-terminal"]');
+        await app.click('[data-testid="rail-tile-ssh"]');
         await app.until(`${noModal} && ${sshShown} && ${labelIs('web-1 edited')}`, 'back in the view with the edit');
         // 1.0.4: the SSH view has no tab in the strip to close; closing the edited pane asks, "Odrzuć zmiany" closes it.
         await app.until(`!document.querySelector('[data-testid="workspace-tabs"] [data-testid^="workspace-tab-"][data-kind="ssh"]')`, 'no SSH tab in the strip');
@@ -551,7 +551,7 @@ const PARTS = {
         await reveal();
         await showGrid();
         await app.until(`getComputedStyle(document.querySelector('[data-testid="ssh-workspace"]')).display === 'none'`, 'grid in front');
-        await app.click('[data-testid="rail-tile-terminal"]');
+        await app.click('[data-testid="rail-tile-ssh"]');
         await app.until(`document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-detail-title"]')?.textContent === 'deploy' && !document.querySelector('[data-testid="ssh-private-text"]')`, 'hidden pane cleared it');
         // Esc in the pane closes it and drops the text.
         await reveal();
@@ -682,14 +682,14 @@ const PARTS = {
       writeKnownHost(root, server);
       const app = await launchApp(root);
       try {
-        await app.click('[data-testid="rail-tile-terminal"]');
+        await app.click('[data-testid="rail-tile-ssh"]');
         await app.until(`!!document.querySelector('[data-testid="ssh-view"] [data-testid^="ssh-tile-"]')`, 'host tiles');
         await app.click('[data-testid="ssh-view-group"] [data-testid="ssh-group-open"]');
         await connected(app, 3);
         await app.until(`${CELL_BUFFERS}.length === 3 && ${CELL_BUFFERS}.every((t) => !t.includes('[SSH') && t.includes('$'))`, 'three cells with a prompt');
         // "Wysyłanie masowe" in the SSH view's header targets the active grid.
         const showGrid = () => app.evaluate(`[...document.querySelectorAll('[data-testid="workspace-tabs"] [data-testid^="workspace-tab-"][data-kind="grid"]')].find((t) => t.textContent.includes('lab')).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))`);
-        await app.click('[data-testid="rail-tile-terminal"]');
+        await app.click('[data-testid="rail-tile-ssh"]');
         await app.click('[data-testid="ssh-view-head"] [data-testid="ssh-broadcast-open"]', 'Wysyłanie masowe (3)');
         await app.until(`document.querySelector('[data-testid="dialog-ssh-broadcast-title"]')?.textContent.startsWith('Wysyłanie masowe: jedno polecenie do wielu sesji')`, 'bulk send dialog title');
         await app.until(`!!document.querySelector('[data-testid="dialog-ssh-broadcast"] textarea')`, 'broadcast dialog');
@@ -718,7 +718,7 @@ const PARTS = {
         await app.click('[data-testid^="cell-head-"] [data-testid="ssh-host"]');
         await app.click('[data-testid="context-menu"] [data-testid="context-menu-item"]', 'Rozłącz');
         await app.until(`document.querySelectorAll('[data-testid^="cell-"][data-cell-id] [data-testid="ssh-card"][data-state~="disconnected"]').length === 1`, 'first cell disconnected');
-        await app.click('[data-testid="rail-tile-terminal"]');
+        await app.click('[data-testid="rail-tile-ssh"]');
         await app.click('[data-testid="ssh-view-head"] [data-testid="ssh-broadcast-open"]', 'Wysyłanie masowe');
         await app.until(`document.querySelectorAll('[data-testid="ssh-targets"] li').length === 3 && document.querySelectorAll('[data-testid="ssh-targets"] li[data-state="disabled"]').length === 1`, 'disconnected cell disabled in the dialog');
         const reason = await app.evaluate(`document.querySelector('[data-testid="ssh-targets"] li[data-state="disabled"] [data-testid="ssh-target-state"]').textContent`);
@@ -887,7 +887,7 @@ const PARTS = {
         const after = await app.evaluate(`${CELL_BUFFERS}.map((t) => [t.includes('keep-auto'), t.includes('[SSH')])`);
         if (!after[0][0] || after.some(([, bracket]) => bracket)) throw new Error(`after the palette reconnect: ${JSON.stringify(after)} (the connected cell must not be touched, no [SSH lines)`);
         // The option in the host form of the SSH view.
-        await app.click('[data-testid="rail-tile-terminal"]');
+        await app.click('[data-testid="rail-tile-ssh"]');
         await app.until(`document.querySelectorAll('[data-testid="ssh-view"] [data-testid^="ssh-tile-"]').length === 2`, 'host tiles');
         await editHost(app, 'auto-host');
         await app.until(`!!document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-he-more"]')`, 'host form');
@@ -930,7 +930,7 @@ const PARTS = {
       writeState(root, sshState({ projectPath: join(root, 'project'), hosts: [host], cells: [host.id] }));
       const app = await launchApp(root, { MC_SSH_NO_SAFESTORAGE: '1' });
       try {
-        await app.click('[data-testid="rail-tile-terminal"]');
+        await app.click('[data-testid="rail-tile-ssh"]');
         await app.until(`!!document.querySelector('[data-testid="ssh-view"] [data-testid="ssh-banner-warn"]')`, 'unavailable banner');
         await app.screenshot('ssh-no-safestorage.png');
         // Back to the grid with the SSH cell (grid tabs select on mousedown).

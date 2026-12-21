@@ -1,20 +1,25 @@
 // The panels the left rail can switch between. To add one (SSH terminal, Git ...): write its component and add one entry here;
 // the rail, the keyboard handling and the resolving of a stored or unknown id come from shared/sidebarPanels.ts.
-//   id               stable identifier (also what `ui.sidebarView` holds)
+// 1.3.0: every entry is a page of `RAIL_PAGES` (same id, `kind: 'view'` exactly for the entries with `opensView` or `view`);
+// which tiles the rail shows comes from the user's pins (`settings.railPins`), the rest sit in the "..." menu. A page id
+// without an entry here is not shown at all, so each plan appends its page's entry when the page exists.
+//   id               stable identifier, the rail page id (also what `ui.sidebarView` holds)
 //   label            Polish translation key, shown as tile tooltip, accessible name and panel title
 //   icon             tile icon (18px, 24px grid, see icons.tsx)
 //   component        the panel content; it fills the column to the right of the rail (absent for a tile that opens a view)
 //   opensView        optional: the tile opens a view in the main area instead of a panel; onActivate is what it does
-//   available        optional: false hides the tile altogether (platform, feature switch)
+//   view             optional: a view page's main-area content (RailViewHost renders it; opened with openRailView)
+//   available        optional: false hides the tile altogether (platform)
 //   unavailableReason optional: the tile is shown but disabled, with this reason as its tooltip
 import type { ComponentType, ReactNode } from 'react';
 import type { MessageKey } from '../../shared/i18n';
-import { gitPanelReason, optionalPanelOn, type PanelContext, type PanelDef } from '../../shared/sidebarPanels';
+import { gitPanelReason, type PanelContext, type PanelDef } from '../../shared/sidebarPanels';
 import { FilesPanel } from './components/FilesPanel';
 import { TDatabase, TFiles, TGit, TMonitor, TProjects, TTerminal, TWaiting } from './components/icons';
 import { WaitingBadge, WaitingPanel } from './components/WaitingPanel';
 import type { PanelResizeProps } from './components/PanelResizeHandle';
 import { LazyScreen } from './components/LazyScreen';
+import { Icon } from './ui/Icon';
 import { ProjectsPanel, ProjectsPanelActions } from './components/ProjectsPanel';
 import { openSshView } from './ssh';
 import './components/gitPanel.css';
@@ -31,14 +36,20 @@ function DbPanelLazy() { return <LazyScreen load={loadDbPanel} panel />; }
 // The Monitor panel (1.0.6) loads when it is first opened.
 const loadMonitorPanel = () => import('./components/MonitorPanel').then((m) => ({ default: m.MonitorPanel }));
 function MonitorPanelLazy() { return <LazyScreen load={loadMonitorPanel} panel />; }
+// 1.3.0: the home panel of Agent mode. Agent mode code is reached only through import(), so CLI-only users never load it.
+const loadAgentList = () => import('./agent/AgentList').then((m) => ({ default: m.AgentList }));
+function AgentListLazy() { return <LazyScreen load={loadAgentList} panel />; }
+const TAgents = () => <Icon name="agent" size={20} />;
 
 export interface SidebarPanel extends Omit<PanelDef, 'unavailableReason'> {
   label: MessageKey;
   icon: () => ReactNode;
   /** The panel content next to the rail; absent for a tile that opens a view (`opensView`). */
   component?: ComponentType<PanelProps>;
-  /** What a view tile does when clicked. */
+  /** What a view tile does when clicked (absent: it brings `view` to the front with openRailView). */
   onActivate?: () => void;
+  /** 1.3.0: a view page's content in the main area, rendered by RailViewHost while `ui.railView` names the page. */
+  view?: ComponentType;
   unavailableReason?: (ctx: PanelContext) => MessageKey | null;
   /** 1.0.9: a count on the tile (it follows the store itself, so the rail does not re-render for it). */
   badge?: ComponentType;
@@ -52,10 +63,11 @@ export const SIDEBAR_PANELS: readonly SidebarPanel[] = [
   // Git needs a project that is a repository (the tile is disabled, with the reason as its tooltip, otherwise). SSH: opens the SSH view in the main area (W3).
   { id: 'git', label: 'Git', icon: TGit, component: GitPanelLazy, unavailableReason: gitPanelReason },
   { id: 'db', label: 'Bazy danych', icon: TDatabase, component: DbPanelLazy },
-  { id: 'terminal', label: 'SSH', icon: TTerminal, opensView: true, onActivate: () => openSshView() },
+  { id: 'ssh', label: 'SSH', icon: TTerminal, opensView: true, onActivate: () => openSshView() },
   // What loads the computer: samples only while it is open (1.0.6).
-  { id: 'monitor', label: 'Monitor', icon: TMonitor, component: MonitorPanelLazy, available: optionalPanelOn('monitor') },
-  // Monitor and "Czeka na Ciebie" are off by default (1.0.9): Settings > Ogólne switches them on.
+  { id: 'monitor', label: 'Monitor', icon: TMonitor, component: MonitorPanelLazy },
+  // Monitor and "Czeka na Ciebie" are unpinned by default (1.0.9); the "..." menu or Settings > Ogólne pins them.
   // 1.0.9: every cell that needs you (a question, a permission, an error, a turn you have not seen), across grids and windows.
-  { id: 'waiting', label: 'Czeka na Ciebie', icon: TWaiting, component: WaitingPanel, badge: WaitingBadge, available: optionalPanelOn('waiting') },
+  { id: 'waiting', label: 'Czeka na Ciebie', icon: TWaiting, component: WaitingPanel, badge: WaitingBadge },
+  { id: 'agents', label: 'Agenci', icon: TAgents, component: AgentListLazy },
 ];

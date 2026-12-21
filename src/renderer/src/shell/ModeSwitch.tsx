@@ -1,0 +1,40 @@
+// The Agent / CLI mode switch of the title bar (1.3.0, plan 03 SH-1). Hidden while the `agentMode` feature is off; the
+// first time it shows (in CLI mode) the intro card points at it.
+import { useState } from 'react';
+import type { AppMode } from '../../../shared/appMode';
+import { useI18n } from '../i18n';
+import { useFeature } from '../features';
+import { titleWithShortcut, useShortcutText } from '../shortcuts';
+import { SegmentedControl } from '../ui/SegmentedControl';
+import { setAppMode, useAppMode } from './appModeActions';
+import { AgentModeIntro } from './AgentModeIntro';
+import './shell.css';
+
+export function ModeSwitch() {
+  const on = useFeature('agentMode');
+  if (!on) return null;
+  return <ModeSwitchOn />;
+}
+
+function ModeSwitchOn() {
+  const { tr } = useI18n();
+  useShortcutText(); // the tooltip follows a rebound mode.toggle
+  const mode = useAppMode();
+  const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
+  return (
+    <div ref={setAnchor} className="shell-mode-switch no-drag" title={titleWithShortcut(tr('Przełącz tryb Agent / CLI'), 'mode.toggle')}>
+      <SegmentedControl<AppMode>
+        testId="mode-switch"
+        size="sm"
+        ariaLabel={tr('Tryb pracy')}
+        value={mode}
+        options={[
+          { value: 'agent', label: tr('Agent'), testId: 'mode-switch-agent' },
+          { value: 'cli', label: tr('CLI'), testId: 'mode-switch-cli' },
+        ]}
+        onChange={setAppMode}
+      />
+      <AgentModeIntro anchor={anchor} />
+    </div>
+  );
+}

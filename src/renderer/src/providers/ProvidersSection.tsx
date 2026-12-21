@@ -7,6 +7,7 @@ import {
 } from '../../../shared/providers';
 import { ensureProviderProfile } from '../../../shared/profiles';
 import { setProviderEnabled, updateSettings } from '../../../shared/state';
+import { AccountsSettings } from '../components/AccountsSettings';
 import { ProviderIcon } from '../components/ProviderIcons';
 import { useFeature } from '../features';
 import { useI18n } from '../i18n';
@@ -158,6 +159,9 @@ export default function ProvidersSection() {
   // Back from the detail page: the focus returns to the row it was opened from. Only then, never when that row mounts again
   // (a search, or a switch that moves it to the other list).
   useEffect(() => { if (opened === null) returnRef.current?.focus(); }, [opened]);
+  // A deep link to a row of this section (the account switcher, say) leaves the detail page: the rows are on the list.
+  const linkSeq = useStore((st) => st.ui.settingsSection?.seq);
+  useEffect(() => setOpened(null), [linkSeq]);
   const headingId = useId();
   const searched = query.trim();
   const { connected, others } = groupProviders(views, query);
@@ -179,7 +183,7 @@ export default function ProvidersSection() {
     return nothing ? <EmptyState icon="search" title={tr('Brak wyników dla „{query}”', { query: searched })} /> : null;
   };
 
-  return (
+  return <>
     <div className="providers-page">
       <DefaultProviderCard views={views} loading={loading} />
       <section className="providers-group" aria-labelledby={`${headingId}-connected`} {...settingsRow('connected')}>
@@ -207,5 +211,9 @@ export default function ProvidersSection() {
       {adding === 'custom' && <CustomProviderForm onSaved={open} onClose={() => setAdding(null)} />}
       {adding === 'endpoint' && <EndpointForm onSaved={open} onClose={() => setAdding(null)} />}
     </div>
-  );
+    <section className="settings-group settings-group-head">
+      <h3 className="settings-group-title">{tr('Konta i limity')}</h3>
+    </section>
+    <AccountsSettings />
+  </>;
 }

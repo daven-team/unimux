@@ -391,7 +391,7 @@ describe('the default map reproduces the old behaviour', () => {
   }
 
   /** The removed `useShortcuts` handler, kept here as the oracle. Context: a project with a tab, nothing open. */
-  function oldAction(e: DispatchEvent, platform: AppPlatform, settingsActive: boolean, project = true): string | null {
+  function oldAction(e: DispatchEvent, platform: AppPlatform, settingsActive: boolean, project = true, agentMode = false): string | null {
     const primary = platform === 'darwin' ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
     const ctrl = primary && !e.altKey;
     const ctrlShift = ctrl && e.shiftKey;
@@ -412,6 +412,8 @@ describe('the default map reproduces the old behaviour', () => {
     if (ctrlShift && e.code === 'KeyK') return 'folder.new';
     // Added after the old handler: a new untitled text tab (the context has the keyboard elsewhere than a terminal).
     if (ctrl && !e.shiftKey && e.code === 'KeyN') return 'file.new';
+    // 1.3.0, added after the old handler: the Agent / CLI mode switch, only while Agent mode is switched on.
+    if (ctrlShift && e.code === 'KeyA' && agentMode) return 'mode.toggle';
     // 1.0.0: Settings is a tab of the strip, so Mod+Tab also leaves it (it used to be blocked there).
     if (e.code === 'Tab' && (platform === 'darwin' ? e.ctrlKey && !e.metaKey && !e.altKey : ctrl)) return e.shiftKey ? 'tab.prev' : 'tab.next';
     if (settingsActive) return null;
@@ -429,11 +431,11 @@ describe('the default map reproduces the old behaviour', () => {
   it('agrees with the old handler for every modifier combination of every key it knew', () => {
     const codes = ['KeyK', 'KeyP', 'KeyT', 'KeyN', 'KeyG', 'KeyH', 'KeyW', 'KeyB', 'KeyE', 'KeyM', 'KeyS', 'KeyC', 'KeyA', 'Tab', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'F2', 'Enter', 'Digit1'];
     for (const platform of ['win32', 'darwin'] as const) {
-      for (const settingsActive of [false, true]) for (const hasProject of [true, false]) {
-        const ctx = base(platform, { settingsActive, hasProject, hasTab: hasProject });
+      for (const settingsActive of [false, true]) for (const hasProject of [true, false]) for (const agentMode of [false, true]) {
+        const ctx = base(platform, { settingsActive, hasProject, hasTab: hasProject, features: { agentMode } });
         for (const code of codes) for (let mask = 0; mask < 16; mask++) {
           const e: DispatchEvent = { code, ctrlKey: !!(mask & 1), altKey: !!(mask & 2), shiftKey: !!(mask & 4), metaKey: !!(mask & 8) };
-          expect(decideShortcut(e, ctx), `${platform} ${code} mask ${mask} settings=${settingsActive} project=${hasProject}`).toBe(oldAction(e, platform, settingsActive, hasProject));
+          expect(decideShortcut(e, ctx), `${platform} ${code} mask ${mask} settings=${settingsActive} project=${hasProject} agentMode=${agentMode}`).toBe(oldAction(e, platform, settingsActive, hasProject, agentMode));
         }
       }
     }

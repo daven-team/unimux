@@ -29,7 +29,7 @@ const fn def(id: &'static str, scope: Scope, default: Option<&'static str>, rebi
 }
 
 use Scope::*;
-const DEFS: [Def; 57] = [
+const DEFS: [Def; 58] = [
     def("palette.open", Global, Some("Mod+K"), true),
     def("palette.openAlt", Global, Some("Mod+Shift+P"), true),
     def("modal.save", Modal, Some("Mod+Enter"), true),
@@ -88,6 +88,8 @@ const DEFS: [Def; 57] = [
     def("terminal.paste", TerminalPassthrough, Some("Mod+V"), false),
     def("terminal.pasteShift", TerminalPassthrough, Some("Mod+Shift+V"), false),
     def("terminal.zoom", TerminalPassthrough, None, false),
+    // 1.3.0: the Agent / CLI mode switch of the title bar; last, as in SHORTCUTS.
+    def("mode.toggle", Global, Some("Mod+Shift+A"), true),
 ];
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -466,5 +468,12 @@ mod tests {
         assert_eq!(normalize_overrides(Some(&json!({"snippets.toggle": "Ctrl+Shift+J", "library.toggle": "Ctrl+Shift+Y"})), p), json!({"library.toggle": "Ctrl+Shift+Y", "snippets.toggle": "Ctrl+Shift+Y"}));
         assert_eq!(normalize_overrides(Some(&json!({"snippets.toggle": null})), p), json!({"library.toggle": null, "snippets.toggle": null}));
         assert_eq!(normalize_overrides(Some(&json!({"library.toggle": "Ctrl+Shift+B", "snippets.toggle": "Ctrl+Shift+J"})), p), json!({}));
+    }
+
+    #[test]
+    fn mode_toggle_is_a_known_action() {
+        // Ctrl+Alt+letter is AltGr on Windows (reserved), so a free Ctrl+Shift combo stands in for a user's key.
+        let raw = json!({ "mode.toggle": "Ctrl+Shift+J" });
+        assert_eq!(normalize_overrides(Some(&raw), Platform::Win32), json!({ "mode.toggle": "Ctrl+Shift+J" }));
     }
 }

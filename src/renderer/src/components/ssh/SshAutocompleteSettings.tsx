@@ -34,12 +34,12 @@ export function SshAutocompleteSettings() {
 
   return (
     <SettingsGroup title={tr('Podpowiedzi poleceń')} description={tr('Historia poleceń jest zapisywana tylko na tym komputerze, osobno dla każdego hosta, i nigdzie nie jest wysyłana. Polecenia zaczynające się od spacji oraz tekst wpisywany bez echa (hasła) nie są zapisywane.')}>
-      <SettingRow title={tr('Podpowiedzi poleceń w terminalach SSH')} htmlFor="settings-ssh-autocomplete"
+      <SettingRow rowId="ssh-autocomplete" title={tr('Podpowiedzi poleceń w terminalach SSH')} htmlFor="settings-ssh-autocomplete"
         hint={tr('Podczas pisania polecenia pod kursorem pojawiają się pasujące polecenia z historii hosta i jednowierszowe snippety. Klawisze należą do powłoki; gdy lista jest widoczna, strzałka w dół wchodzi w nią, strzałka w prawo dopełnia szary tekst za kursorem, a Esc ją zamyka. Nie działa w programach pełnoekranowych (vim, htop, tmux).')}>
         <input id="settings-ssh-autocomplete" className="setting-switch" type="checkbox" role="switch" checked={enabled}
           onChange={(e) => update((st) => updateSettings(st, { sshAutocomplete: e.target.checked }))} />
       </SettingRow>
-      <SettingRow title={tr('Dopełnianie ścieżek z serwera')} htmlFor="settings-ssh-path-complete"
+      <SettingRow rowId="ssh-path-complete" title={tr('Dopełnianie ścieżek z serwera')} htmlFor="settings-ssh-path-complete"
         hint={tr('Gdy wpisywane słowo jest ścieżką (po cd, ls, cat, vim, nano i podobnych poleceniach albo zawiera „/”), lista pokazuje pasujące pliki i foldery z serwera, foldery najpierw. Tab wstawia kolejne dopasowanie, Shift+Tab poprzednie, a Enter uruchamia polecenie. Folder jest odczytywany przez to samo połączenie SSH (polecenie ls), bez ponownego logowania.')}>
         <input id="settings-ssh-path-complete" className="setting-switch" type="checkbox" role="switch" checked={enabled && pathComplete} disabled={!enabled}
           onChange={(e) => update((st) => updateSettings(st, { sshPathComplete: e.target.checked }))} />
@@ -51,12 +51,12 @@ export function SshAutocompleteSettings() {
       )}
       {counts && !withHistory.length && <p className="muted">{tr('Brak zapisanej historii poleceń')}</p>}
       {withHistory.map((h) => (
-        <SettingRow key={h.id} title={h.label} hint={tr('Poleceń w historii: {count}', { count: counts![h.id] })}>
+        <SettingRow rowId={`history-${h.id}`} key={h.id} title={h.label} hint={tr('Poleceń w historii: {count}', { count: counts![h.id] })}>
           <button className="btn" disabled={readOnly} aria-label={`${tr('Wyczyść historię poleceń')}: ${h.label}`} onClick={() => void clear(h.id)}>{tr('Wyczyść')}</button>
         </SettingRow>
       ))}
       {withHistory.length > 1 && (
-        <SettingRow title={tr('Wyczyść całą historię poleceń')}>
+        <SettingRow rowId="clear-all-command-history" title={tr('Wyczyść całą historię poleceń')}>
           <button className="btn danger" disabled={readOnly} onClick={() => void clear(null)}>{tr('Wyczyść')}</button>
         </SettingRow>
       )}

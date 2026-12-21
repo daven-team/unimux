@@ -150,7 +150,7 @@ try {
   const clearDone = async () => { await app.click('[data-testid="sftp-transfers-head"] button', 'Wyczyść zakończone'); await app.until(`${sftp}.transfers.length === 0`, 'queue cleared'); };
 
   // 1. The SFTP entry of the SSH mode navigation opens the view with the empty state.
-  await app.click('[data-testid="rail-tile-terminal"]');
+  await app.click('[data-testid="rail-tile-ssh"]');
   await app.until(`!!document.querySelector('[data-testid="ssh-nav-sftp"]') && !document.querySelector('[data-testid="ssh-nav-sftp"]').disabled`, 'SFTP entry enabled');
   await app.click('[data-testid="ssh-nav-sftp"]');
   await app.until(`!!document.querySelector('[data-testid="sftp-view"] [data-testid="sftp-connect"]') && document.querySelector('[data-testid="sftp-connect"] h3').textContent === 'Połącz z hostem'`, 'empty state');

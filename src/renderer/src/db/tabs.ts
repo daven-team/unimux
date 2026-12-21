@@ -12,7 +12,7 @@ import { activateFile, editFile, setDbTabHooks, useFileStore, type FileDocument 
 import { tr } from '../i18n';
 import { askChoice, getS, setUi } from '../store';
 import { detachedWork, setDatabaseQuitWork } from '../closeGuard';
-import { useSshStore } from '../sshStore';
+import { leaveMainViews } from '../shell/railView';
 import { detachedId, detachedWindowOf } from '../windowRole';
 import { confirmCloseRedis, redisDraftTotal, redisQuitLine, redisQuitText, useRedisDrafts } from '../redis/redisDrafts';
 import { adoptTabSession, connectTab, dbErrorMessage, disconnectConnection, ensureShared, exportTabSession, forgetTabSession, initDb, liveSessionsOf, onQuery, releaseTab, resultError, useDbStore, type DbSessionHandoff } from './dbClient';
@@ -118,7 +118,7 @@ function openTab(ref: DbTabRef, name: string, relativePath: string, text = '', h
   const away = here ? undefined : detachedWindowOf(`file:${id}`);
   if (away) { window.mc.detach.focus(away.id); return id; }
   setUi({ settingsActive: false });
-  useSshStore.setState({ viewActive: false });
+  leaveMainViews();
   if (!useFileStore.getState().documents.some((d) => d.id === id)) {
     const doc: FileDocument = { id, projectId: '', relativePath, name, db: ref, text, savedText: '', diskText: '', status: 'ready', saving: false, error: null, wrap: false };
     useFileStore.setState((s) => ({ documents: [...s.documents, doc] }));

@@ -80,7 +80,7 @@ export function AlertsSettings() {
 
   return <>
     <SettingsGroup>
-      <SettingRow title={tr('Powiadomienia i dźwięki')} htmlFor="settings-alerts-enabled" hint={tr('Wyłącz, aby agenci niczego nie sygnalizowali: ani okienkami, ani dźwiękiem. Ustawienia poniżej zostają zapamiętane.')}>
+      <SettingRow rowId="alerts-enabled" title={tr('Powiadomienia i dźwięki')} htmlFor="settings-alerts-enabled" hint={tr('Wyłącz, aby agenci niczego nie sygnalizowali: ani okienkami, ani dźwiękiem. Ustawienia poniżej zostają zapamiętane.')}>
         <input id="settings-alerts-enabled" className="setting-switch" type="checkbox" role="switch" checked={alerts.enabled} onChange={(e) => setAlerts((a) => ({ ...a, enabled: e.target.checked }))} />
       </SettingRow>
     </SettingsGroup>
@@ -115,7 +115,7 @@ export function AlertsSettings() {
       </div>
     </SettingsGroup>
     <SettingsGroup title={tr('Ogólne')}>
-      <SettingRow title={tr('Głośność')} htmlFor="settings-alert-volume">
+      <SettingRow rowId="alert-volume" title={tr('Głośność')} htmlFor="settings-alert-volume">
         <input id="settings-alert-volume" type="range" min={0} max={100} value={volumePercent} aria-valuetext={`${volumePercent}%`}
           onPointerDown={() => { dragging.current = true; }}
           onPointerUp={(e) => commitVolume(Number(e.currentTarget.value))}
@@ -132,16 +132,16 @@ export function AlertsSettings() {
         <span className="muted alert-volume-value" aria-hidden="true">{volumePercent}%</span>
         <span className="sr-only" role="status">{announce}</span>
       </SettingRow>
-      <SettingRow title={tr('Powiadamiaj i graj dźwięk także w aktywnym oknie')} htmlFor="settings-alert-focused" hint={tr('Domyślnie, gdy patrzysz na komórkę w aktywnym oknie aplikacji, nie dostajesz ani powiadomienia, ani dźwięku. Po włączeniu dostaniesz je zawsze, gdy agent skończy pracę, potrzebuje Ciebie albo zgłosi błąd.')}>
+      <SettingRow rowId="alert-focused" title={tr('Powiadamiaj i graj dźwięk także w aktywnym oknie')} htmlFor="settings-alert-focused" hint={tr('Domyślnie, gdy patrzysz na komórkę w aktywnym oknie aplikacji, nie dostajesz ani powiadomienia, ani dźwięku. Po włączeniu dostaniesz je zawsze, gdy agent skończy pracę, potrzebuje Ciebie albo zgłosi błąd.')}>
         <input id="settings-alert-focused" className="setting-switch" type="checkbox" role="switch" checked={alerts.notifyWhenFocused} onChange={(e) => setAlerts((a) => ({ ...a, notifyWhenFocused: e.target.checked }))} />
       </SettingRow>
-      <SettingRow title={tr('Przyciski w powiadomieniach o zgodę')} htmlFor="settings-alert-actions" hint={tr('Gdy agent prosi o zgodę na użycie narzędzia, powiadomienie ma przyciski Zezwól, Odrzuć i Pokaż. Zezwól i Odrzuć odpowiadają tylko wtedy, gdy to samo okno zgody jest wciąż otwarte i nic w komórce się nie zmieniło; inaczej tylko pokazują komórkę. Dotyczy Claude Code i Codex.')}>
+      <SettingRow rowId="alert-actions" title={tr('Przyciski w powiadomieniach o zgodę')} htmlFor="settings-alert-actions" hint={tr('Gdy agent prosi o zgodę na użycie narzędzia, powiadomienie ma przyciski Zezwól, Odrzuć i Pokaż. Zezwól i Odrzuć odpowiadają tylko wtedy, gdy to samo okno zgody jest wciąż otwarte i nic w komórce się nie zmieniło; inaczej tylko pokazują komórkę. Dotyczy Claude Code i Codex.')}>
         <input id="settings-alert-actions" className="setting-switch" type="checkbox" role="switch" checked={alerts.notificationActions} onChange={(e) => setAlerts((a) => ({ ...a, notificationActions: e.target.checked }))} />
       </SettingRow>
-      <SettingRow title={tr('Zwróć uwagę na okno, gdy agent potrzebuje Ciebie')} htmlFor="settings-alert-flash" hint={tr('Tylko gdy okno nie jest aktywne. Windows: przycisk aplikacji na pasku zadań miga, aż przejdziesz do okna. macOS: ikona w Docku podskakuje raz.')}>
+      <SettingRow rowId="alert-flash" title={tr('Zwróć uwagę na okno, gdy agent potrzebuje Ciebie')} htmlFor="settings-alert-flash" hint={tr('Tylko gdy okno nie jest aktywne. Windows: przycisk aplikacji na pasku zadań miga, aż przejdziesz do okna. macOS: ikona w Docku podskakuje raz.')}>
         <input id="settings-alert-flash" className="setting-switch" type="checkbox" role="switch" checked={alerts.flashWindow} onChange={(e) => setAlerts((a) => ({ ...a, flashWindow: e.target.checked }))} />
       </SettingRow>
-      <SettingRow title={tr('Godziny ciszy')} htmlFor="settings-quiet-enabled" hint={`${tr('Nie powiadamiaj i nie graj dźwięku w godzinach ciszy')}. ${tr('Ciche godziny mogą przechodzić przez północ, np. od 22:00 do 07:00.')}`}>
+      <SettingRow rowId="quiet-enabled" title={tr('Godziny ciszy')} htmlFor="settings-quiet-enabled" hint={`${tr('Nie powiadamiaj i nie graj dźwięku w godzinach ciszy')}. ${tr('Ciche godziny mogą przechodzić przez północ, np. od 22:00 do 07:00.')}`}>
         <div className="row alert-quiet">
           <label htmlFor="settings-quiet-start">{tr('Od')}</label>
           <input id="settings-quiet-start" className="input" type="time" value={quiet.start} disabled={!quiet.enabled}
@@ -156,13 +156,13 @@ export function AlertsSettings() {
     </fieldset>
     {/* 1.1.2: the limit warnings and the switcher have their own section now; this row leads there. */}
     <SettingsGroup>
-      <SettingRow title={tr('Ostrzeżenia o limitach i Switcher kont')} hint={tr('Są teraz w sekcji „Konta i limity”.')}>
+      <SettingRow rowId="limit-warnings-and-the-account-switcher" title={tr('Ostrzeżenia o limitach i Switcher kont')} hint={tr('Są teraz w sekcji „Konta i limity”.')}>
         <button type="button" className="btn" onClick={() => openAccountSettings('settings-limits-enabled')}>{tr('Otwórz')}</button>
       </SettingRow>
     </SettingsGroup>
     {/* 1.1.2: the Dock badge only (the Windows taskbar overlay is gone). */}
     {window.mc.platform === 'darwin' && <SettingsGroup title={tr('Pasek zadań i Dock')}>
-      <SettingRow title={tr('Liczba agentów czekających na Ciebie')} htmlFor="settings-taskbar-badge" hint={tr('Plakietka z liczbą na ikonie w Docku. Liczą się agenci, którzy czekają na zgodę albo odpowiedź, we wszystkich oknach; wyciszone komórki nie.')}>
+      <SettingRow rowId="taskbar-badge" title={tr('Liczba agentów czekających na Ciebie')} htmlFor="settings-taskbar-badge" hint={tr('Plakietka z liczbą na ikonie w Docku. Liczą się agenci, którzy czekają na zgodę albo odpowiedź, we wszystkich oknach; wyciszone komórki nie.')}>
         <input id="settings-taskbar-badge" className="setting-switch" type="checkbox" role="switch" checked={alerts.taskbarBadge} onChange={(e) => setAlerts((a) => ({ ...a, taskbarBadge: e.target.checked }))} />
       </SettingRow>
     </SettingsGroup>}

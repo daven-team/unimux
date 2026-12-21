@@ -125,7 +125,7 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
   await screenshot('settings-general');
   await click(SECTION, 'Terminal');
   await until(() => evaluate('!!document.querySelector("#settings-shell")'), 'terminal settings layout');
-  assert.ok(await evaluate(`(() => { const rows = [...document.querySelectorAll(${js(`${tid('settings-card')} > ${tid('setting-row')}`)})]; return rows.length >= 3 && rows.every((row, index) => index === 0 || row.getBoundingClientRect().top >= rows[index - 1].getBoundingClientRect().bottom); })()`), 'terminal settings are separate rows');
+  assert.ok(await evaluate(`(() => { const rows = [...document.querySelectorAll(${js(`${tid('settings-card')} > [data-settings-row]`)})]; return rows.length >= 3 && rows.every((row, index) => index === 0 || row.getBoundingClientRect().top >= rows[index - 1].getBoundingClientRect().bottom); })()`), 'terminal settings are separate rows');
   await screenshot('settings-terminal');
   await click('#settings-shell');
   await until(() => evaluate(`!!document.querySelector(${js(tid('select-popup'))})`), 'shell menu');
@@ -139,7 +139,7 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
     await click(SECTION, label);
     await until(() => evaluate(`document.querySelector(${js(tid('settings-content-title'))})?.textContent === ${JSON.stringify(label)}`), `settings section ${label}`);
     assert.equal(await evaluate(`document.querySelectorAll(${js(`${SECTION}[role=tab][aria-selected=true]`)}).length`), 1);
-    assert.ok(await evaluate(`!!document.querySelector(${js(`${tid('settings-content')} input, ${tid('settings-content')} ${tid('select-trigger')}, ${tid('settings-content')} button`)})`), 'settings section provides controls');
+    await until(() => evaluate(`!!document.querySelector(${js(`${tid('settings-content')} input, ${tid('settings-content')} ${tid('select-trigger')}, ${tid('settings-content')} button`)})`), 'settings section provides controls'); // the section's code loads on its first visit
     if (label === 'Notifications and sounds') {
       assert.ok(await evaluate(`document.querySelectorAll(${js(`${tidStart('alert-event-row-')} input[role=switch]`)}).length === 3 && [...document.querySelectorAll(${js(tidStart('alert-event-row-'))})].every(row => row.querySelector(${js(tid('select-trigger'))}) && row.querySelector(${js(tid('alert-test'))}))`), 'event rows keep the notification switch, the sound select and the test button');
       assert.ok(await evaluate(`[...document.querySelectorAll(${js(`${tid('settings-card')} input[role=switch]`)})].every(input => { const r = input.getBoundingClientRect(); return r.width === 28 && r.height === 16; })`), 'switch tracks retain their dimensions');

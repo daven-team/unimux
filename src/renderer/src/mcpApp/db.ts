@@ -5,7 +5,7 @@ import { openSqlTab } from '../db/tabs';
 import { activateFile, useFileStore } from '../files';
 import { openRedisTab } from '../redis/redisClient';
 import { getS, setUi } from '../store';
-import { useSshStore } from '../sshStore';
+import { leaveMainViews } from '../shell/railView';
 import type { GroupHandlers } from './types';
 
 export const dbActions: GroupHandlers = {
@@ -21,7 +21,7 @@ export const dbActions: GroupHandlers = {
       (d.db?.kind === 'sql' && d.db.connectionId === id) || (d.redis?.connectionId === id && d.redis.view === 'keys'));
     if (existing) {
       setUi({ settingsActive: false });
-      useSshStore.setState({ viewActive: false });
+      leaveMainViews();
       activateFile(existing.id);
       return { opened: true, connectionId: id, name: c.name, tabId: existing.id, reused: true };
     }

@@ -15,6 +15,8 @@ import { openAgentPrompt } from './agentPrompt';
 import { stepToWaiting } from './waiting';
 import { stepTabSwitch } from './tabSwitcher';
 import { newUntitledFile } from './files';
+import { toggleAppMode } from './shell/appModeActions';
+import { featureFlags } from './features';
 
 let cached: { overrides: unknown; platform: string; resolution: ShortcutResolution } | null = null;
 
@@ -108,6 +110,8 @@ export function runShortcut(id: string, e?: KeyboardEvent): void {
     case 'cell.move.down': moveCellBy(0, 1); break;
     case 'waiting.next': stepToWaiting(1); break;
     case 'waiting.prev': stepToWaiting(-1); break;
+    // 1.3.0: the Agent / CLI mode switch (the key is not taken while Agent mode is switched off; the palette entry is hidden too).
+    case 'mode.toggle': toggleAppMode(); break;
     default: {
       // cell.goto.1 .. cell.goto.9: cell N of the grid on screen.
       const goto = /^cell\.goto\.([1-9])$/.exec(id);
@@ -128,7 +132,7 @@ export function useShortcuts(only?: ReadonlySet<string>): void {
       const id = decideShortcut(e, {
         resolution: currentShortcuts(), languageChosen: !!s.settings.language, recording,
         overlayOpen: !!(ui.dialog || ui.modal), paletteOpen: ui.palette, settingsActive: ui.settingsActive,
-        hasProject: !!project, hasTab: !!frontKey(), target: focusTarget(e.target),
+        hasProject: !!project, hasTab: !!frontKey(), target: focusTarget(e.target), features: featureFlags(),
       });
       if (!id || (only && !only.has(id))) return;
       e.preventDefault();

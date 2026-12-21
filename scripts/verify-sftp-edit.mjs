@@ -85,12 +85,12 @@ try {
     for (const type of ['keyDown', 'keyUp']) await app.cdp('Input.dispatchKeyEvent', { type, key: keyName, code, windowsVirtualKeyCode: vk, modifiers });
   };
   const openSftpView = async () => {
-    await app.click('[data-testid="rail-tile-terminal"]');
+    await app.click('[data-testid="rail-tile-ssh"]');
     await app.until(`!!document.querySelector('[data-testid="sftp-view"]') && document.querySelector('[data-testid="sftp-view"]').offsetParent !== null`, 'SFTP view shown');
   };
 
   // 1. Connect the SFTP view (password in the view; the host key is known).
-  await app.click('[data-testid="rail-tile-terminal"]');
+  await app.click('[data-testid="rail-tile-ssh"]');
   await app.until(`!!document.querySelector('[data-testid="ssh-nav-sftp"]') && !document.querySelector('[data-testid="ssh-nav-sftp"]').disabled`, 'SFTP entry');
   await app.click('[data-testid="ssh-nav-sftp"]');
   await app.until(`!!document.querySelector('[data-testid="sftp-view"] [data-testid="sftp-connect"]')`, 'SFTP empty state');
@@ -151,7 +151,7 @@ try {
   // 5. A clean tab follows a change on the server when it gets focus again (no polling).
   writeFileSync(notes, 'server side update\n');
   await sleep(3200); // at most one check per few seconds
-  await app.click('[data-testid="rail-tile-terminal"]');
+  await app.click('[data-testid="rail-tile-ssh"]');
   await app.click('[data-testid="workspace-tabs"] [data-testid^="workspace-tab-"][data-kind="file"]', 'notes.txt');
   await app.until(`${editorText}.includes('server side update')`, 'clean tab reloaded on focus', 15000);
   log('a clean tab reloaded the server change on focus');
@@ -234,7 +234,7 @@ try {
   writeFileSync(join(home, 'm.txt'), 'remote move me\n');
   mkdirSync(join(local, 'ldest'), { recursive: true });
   writeFileSync(join(local, 'loc-move.txt'), 'local move me\n');
-  await app.click('[data-testid="rail-tile-terminal"]');
+  await app.click('[data-testid="rail-tile-ssh"]');
   await app.until(`!!document.querySelector('[data-testid="ssh-nav-sftp"]')`, 'SFTP entry after the reload');
   await app.click('[data-testid="ssh-nav-sftp"]');
   await app.until(`!!document.querySelector('[data-testid="sftp-view"] [data-testid="sftp-connect"]')`, 'SFTP empty state after the reload');

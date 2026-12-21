@@ -24,12 +24,13 @@ import { addFolder, updateFolder } from '../../shared/projectFolders';
 import { confirmCloseWorking } from './closeGuard';
 import { namesList, workingAgents } from '../../shared/agentWork';
 import { flushDrafts, showTerminalTabs } from './files';
+import { getAppMode, setAppMode } from './shell/appModeActions';
 import { cancelReconnectAtStart, connectOnMount, reconnectCell, startSshCell } from './ssh';
 import { terminals } from './terminals/TerminalManager';
 import { activateWorkspaceKey, currentStrip } from './workspaceStrip';
 import { neighbourAfterClose } from '../../shared/workspaceOrder';
 import { fillSnippetForCells, snippetNeedsValues } from './snippetSend';
-import { cellShownHere, detachedWindowOf, windowOfCell } from './windowRole';
+import { cellShownHere, detachedId, detachedWindowOf, windowOfCell } from './windowRole';
 
 /** Cells whose pty was started (or found alive) during this renderer session. */
 const started = new Set<string>();
@@ -542,6 +543,9 @@ export function focusCell(cellId: string): void {
   // A cell of a detached grid (1.0.6): its window comes up instead (it focuses the cell itself on a notification click).
   const elsewhere = windowOfCell(cellId);
   if (elsewhere) { window.mc.detach.focus(elsewhere); return; }
+  // A cell shows only in CLI mode (1.3.0): every route that brings one to the front (notifications, Waiting, panels, a new
+  // grid) leaves Agent mode first, as selectTab does; a detached window has no mode of its own.
+  if (detachedId === null && getAppMode() === 'agent') setAppMode('cli');
   showTerminalTabs();
   update((s) => setActiveTab(setActiveProject(s, found.project.id), found.project.id, found.tab.id));
   // Keep a maximized cell only if it is the one being focused; otherwise the target would be hidden.
@@ -802,11 +806,15 @@ export function restoreArchived(projectId: string, archivedId: string): void {
   if (tab?.cells[0]) focusCell(tab.cells[0].id);
 }
 
-/** Brings a grid to the front; a grid of another project switches the project too (1.0.0: the strip holds all projects). */
+/**
+ * Brings a grid to the front; a grid of another project switches the project too (1.0.0: the strip holds all projects). A grid
+ * shows only in CLI mode (1.3.0), so Agent mode switches to CLI first.
+ */
 export function selectTab(projectId: string, tab: Tab): void {
   // A grid in its own window (1.0.6): that window comes up; the main window never shows it meanwhile.
   const elsewhere = detachedWindowOf(`grid:${tab.id}`);
   if (elsewhere) { window.mc.detach.focus(elsewhere.id); return; }
+  if (detachedId === null && getAppMode() === 'agent') setAppMode('cli'); // a detached window has no mode of its own
   showTerminalTabs();
   update((s) => focusGrid(s, projectId, tab.id));
   setUi({ maximizedCellId: null, focusedCellId: tab.cells[0]?.id ?? null });

@@ -1,6 +1,7 @@
 // Central registry of every keyboard shortcut of the app, plus the pure helpers around it: combo parsing and formatting,
 // matching keyboard events, conflict and reserved-key detection, and the normalisation of the user's overrides.
 // The renderer (dispatcher, tooltips, palette, Settings) and the persisted state all go through this file.
+import type { FeatureId } from './features';
 import type { MessageKey } from './i18n';
 import type { AppPlatform } from './platform';
 
@@ -164,6 +165,8 @@ export interface ShortcutDef {
   reason?: MessageKey;
   /** Read-only row that is not a key press at all (Ctrl+wheel); `Mod` as above. */
   fixedText?: string;
+  /** The action belongs to a 1.3.0 feature switch: while it is off the key is not taken and Settings does not list the row. */
+  feature?: FeatureId;
 }
 
 export const SHORTCUTS = [
@@ -250,6 +253,8 @@ export const SHORTCUTS = [
     id: 'terminal.zoom', label: 'Powiększ lub pomniejsz czcionkę komórki', group: 'terminal', scope: 'terminal-passthrough', default: null, rebindable: false,
     fixedText: 'Mod+Wheel', reason: 'To kółko myszy z przytrzymanym klawiszem, a nie skrót klawiszowy.',
   },
+  // 1.3.0: the Agent / CLI mode switch of the title bar (shell/appModeActions.ts); last, so it loses every collision.
+  { id: 'mode.toggle', label: 'Przełącz tryb Agent / CLI', group: 'general', scope: 'global', default: 'Mod+Shift+A', rebindable: true, feature: 'agentMode' },
 ] as const satisfies readonly ShortcutDef[];
 
 export type ShortcutId = typeof SHORTCUTS[number]['id'];

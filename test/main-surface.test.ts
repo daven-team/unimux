@@ -1,0 +1,39 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { createElement, type ComponentType } from 'react';
+import { effectiveAppMode, stripKeysForMode } from '../src/shared/appMode';
+import { mainSurface, type SurfaceInput } from '../src/shared/mainSurface';
+
+// A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
+const shellBase = '../src/renderer/src/shell/';
+let RailViewHost: ComponentType<{ active: string | null; pages: readonly { id: string; view?: ComponentType }[] }>;
+beforeAll(async () => { RailViewHost = (await import(/* @vite-ignore */ `${shellBase}RailViewHost`)).RailViewHost; });
+
+const base: SurfaceInput = { mode: 'cli', settingsActive: false, sshActive: false, railView: null, fileOpen: false, split: false };
+
+describe('main surface', () => {
+  it.each([
+    [{}, 'grid'], [{ mode: 'agent' }, 'agent'],
+    [{ mode: 'agent', settingsActive: true }, 'settings'], [{ mode: 'agent', sshActive: true }, 'ssh'],
+    [{ railView: 'usage', fileOpen: true }, 'railView'], [{ mode: 'agent', fileOpen: true, split: true }, 'file'],
+    [{ fileOpen: true, split: true }, 'split'], [{ settingsActive: true, sshActive: true, railView: 'x' }, 'settings'],
+  ] as const)('%o -> %s', (patch, want) => {
+    expect(mainSurface({ ...base, ...patch })).toBe(want);
+  });
+  it('an agent mode that is switched off shows the grid', () => {
+    expect(mainSurface({ ...base, mode: effectiveAppMode('agent', false) })).toBe('grid');
+  });
+  it('the agent strip has no grids but keeps settings and files', () => {
+    expect(stripKeysForMode(['grid:a', 'settings', 'file:b', 'grid:c'], 'agent')).toEqual(['settings', 'file:b']);
+    expect(stripKeysForMode(['grid:a', 'settings'], 'cli')).toEqual(['grid:a', 'settings']);
+  });
+  it('renders only the active view', () => {
+    const Demo = () => createElement('p', null, 'demo view');
+    const pages = [{ id: 'demo', view: Demo }, { id: 'other', view: () => createElement('p', null, 'other') }];
+    const html = renderToStaticMarkup(createElement(RailViewHost, { active: 'demo', pages }));
+    expect(html).toContain('data-testid="rail-view-demo"');
+    expect(html).toContain('demo view');
+    expect(html).not.toContain('other');
+    expect(renderToStaticMarkup(createElement(RailViewHost, { active: null, pages }))).toBe('');
+  });
+});

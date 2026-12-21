@@ -99,6 +99,17 @@ impl OsService {
             }),
             scheduler,
         });
+        // 1.3.0: the needs-you count of both modes also shows in the main window's title (`unimux (N)`), on every platform.
+        let (title_ctx, title_calls) = (weak.clone(), taskbar_calls.clone());
+        taskbar.set_title_sink(Box::new(move |text| {
+            if let Some(log) = title_calls.lock().as_mut() {
+                log.push(json!({ "title": text }));
+            }
+            let main = title_ctx.upgrade().and_then(|c| c.app().and_then(|a| a.get_webview_window(crate::windows::MAIN)));
+            if let Some(main) = main {
+                let _ = main.set_title(text);
+            }
+        }));
         Arc::new(Self {
             ctx: weak,
             desktop,

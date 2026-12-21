@@ -15,11 +15,13 @@ const emit = (channel: string) => act(async () => { for (const cb of handlers.ge
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const base = '../src/renderer/src/';
-let icons: any; let page: any; let store: any; let registry: any; let h: any;
+let icons: any; let context: any; let page: any; let store: any; let registry: any; let h: any;
 beforeAll(async () => {
   vi.stubGlobal('mc', {
     platform: 'win32',
     providers: { list },
+    // The accounts below the list read the limits panel's state.
+    getUsage: () => new Promise(() => undefined),
     applyStateEdit: () => new Promise(() => undefined),
     on: (channel: string, cb: (...args: unknown[]) => void) => {
       if (!handlers.has(channel)) handlers.set(channel, new Set());
@@ -32,6 +34,7 @@ beforeAll(async () => {
   icons = await import(/* @vite-ignore */ `${base}components/ProviderIcons`);
   page = await import(/* @vite-ignore */ `${base}providers/ProvidersSection`);
   store = await import(/* @vite-ignore */ `${base}store`);
+  context = (await import(/* @vite-ignore */ `${base}components/SettingRow`)).SettingsSectionContext;
   registry = await import(/* @vite-ignore */ `${base}settings/registry`);
   h = (await import('react')).createElement;
 });
@@ -167,7 +170,9 @@ describe('providers page', () => {
   it('is a Settings section whose rows the page renders', async () => {
     const section = registry.SETTINGS_SECTIONS.find((s: { id: string }) => s.id === 'providers');
     expect([section.titleKey, section.icon, section.group]).toEqual(['Dostawcy', 'plug', 'agents']);
-    const { container, unmount } = await mount(h(page.default));
+    // The two Codex rows of the switcher show only while it covers Codex.
+    store.update((s: any) => updateSettings(s, { accountSwitch: { ...s.settings.accountSwitch, codex: true } }));
+    const { container, unmount } = await mount(h(context.Provider, { value: 'providers' }, h(page.default)));
     const rendered = [...container.querySelectorAll('[data-settings-row]')].map((el) => el.getAttribute('data-settings-row'));
     for (const row of rendered) expect(find(container, `settings-row-${row}`), row!).not.toBeNull();
     expect(rendered.sort()).toEqual(section.rows.map((r: { id: string }) => `providers.${r.id}`).sort());

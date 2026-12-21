@@ -21,6 +21,11 @@ import { FileIcon } from './FileIcon';
 import { StatusBadges } from './StatusBadges';
 import { Brand } from './Brand';
 import { MenuBar } from './MenuBar';
+import { ModeSwitch } from '../shell/ModeSwitch';
+import { AgentStripSlot } from '../shell/AgentStripSlot';
+import { useAppMode } from '../shell/appModeActions';
+import { useRailView } from '../shell/railView';
+import { stripKeysForMode } from '../../../shared/appMode';
 import { activateFile, closeFile, closeFiles, keepFile, useFileStore, type FileDocument } from '../files';
 import { useStatusCounts } from '../statusCounts';
 import { splitMenuItems } from '../splitView';
@@ -54,6 +59,7 @@ export const TitleBar = memo(function TitleBar() {
   return (
     <div data-testid="titlebar" className="titlebar">
       <Brand collapsed={sidebarCollapsed}><MenuBar /></Brand>
+      <ModeSwitch />
       <div className="spacer" />
       {/* 1.0.7: three groups - search, the panels (left, bottom, right), settings. History left the bar: the project list,
           the project menu, the palette and Ctrl+Shift+H open it. */}
@@ -105,8 +111,11 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
   const activeFileId = documents.some((doc) => doc.id === selectedFile && tabShown(doc, project?.id)) ? selectedFile : null;
   const settingsTabOpen = useStore((st) => st.ui.settingsTabOpen);
   const settingsActive = useStore((st) => st.ui.settingsActive);
-  // The SSH view has no tab (1.0.4); while it is in front no tab of the strip is.
+  // The SSH view has no tab (1.0.4), nor has a rail view (1.3.0); while one is in front no tab of the strip is.
   const sshActive = useSshStore((st) => st.viewActive);
+  const railView = useRailView();
+  // 1.3.0: Agent mode shows no grids in the strip (they keep running in CLI mode); its own tabs come first.
+  const mode = useAppMode();
   const stripScope = useStore((st) => st.s.settings.stripScope);
   // 1.0.6: tabs in their own window: their grids leave the strip, a dimmed chip at its end brings the window up.
   const detachedWindows = useStore((st) => st.s.detachedWindows);
@@ -136,7 +145,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
   }, [order, savedOrder, gridIdsKey]);
   // 1.0.4: with the strip scope 'project' only the active project's tabs (and those of no project) show; the order keeps them all.
   const ownerOf = useMemo(() => stripKeyOwner({ projects, files: documents }), [projects, documents]);
-  const shown = useMemo(() => scopeWorkspaceKeys(order, stripScope, project?.id ?? null, ownerOf), [order, stripScope, project?.id, ownerOf]);
+  const shown = useMemo(() => stripKeysForMode(scopeWorkspaceKeys(order, stripScope, project?.id ?? null, ownerOf), mode), [order, stripScope, project?.id, ownerOf, mode]);
   const visible = useMemo(() => new Set(shown), [shown]);
   const tabLabels = useMemo(() => gridTabLabels(projects), [projects]);
   const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
@@ -226,7 +235,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
     el.addEventListener('wheel', wheel, { passive: false });
     return () => { observer.disconnect(); tabs.disconnect(); tabObserver.current = null; observedTabs.current.clear(); el.removeEventListener('wheel', wheel); };
   }, []);
-  const activeKey = activeWorkspaceKey({ settingsActive, sshActive, fileId: activeFileId, gridId: project?.activeTabId ?? null });
+  const activeKey = activeWorkspaceKey({ settingsActive, sshActive: sshActive || railView !== null, fileId: activeFileId, gridId: mode === 'agent' ? null : project?.activeTabId ?? null });
   useEffect(() => {
     const el = stripRef.current;
     if (!el || !activeKey) return;
@@ -366,6 +375,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
         const target = e.target as HTMLElement;
         if (e.detail <= 1) firstClick.current = target.closest('.x') ? null : target.closest<HTMLElement>('[data-workspace-id]')?.dataset.workspaceId ?? null;
       }}>
+      {mode === 'agent' && <AgentStripSlot />}
       {settingsTabOpen && <div {...dragProps('settings')} data-testid="workspace-tab-settings" data-kind="settings" aria-selected={settingsActive} style={{ order: order.indexOf('settings') }} className={`tab settings-tab ${settingsActive ? 'active' : ''}`} onClick={() => setUi({ settingsActive: true })} onAuxClick={(e) => { if (e.button === 1) setUi({ settingsTabOpen: false, settingsActive: false }); }}>
         <span data-testid="tab-type-icon" className="tab-type-icon"><TSettings /></span><span data-testid="tab-label" className="label">{tr('Ustawienia')}</span>
         <button data-testid="tab-close" className="x" aria-label={tr('Zamknij')} onClick={(e) => { e.stopPropagation(); setUi({ settingsTabOpen: false, settingsActive: false }); }}><IX /></button>

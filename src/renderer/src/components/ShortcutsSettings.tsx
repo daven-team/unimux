@@ -1,6 +1,6 @@
 // "Skróty klawiszowe" in Settings: every shortcut of the app (registry: shared/shortcuts.ts) with its current keys, recording of a
 // new combination, reset, disable, and the warnings for combinations another action already uses or that cannot be used at all.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
 import { askChoice, update, useStore } from '../store';
 import { updateSettings } from '../../../shared/state';
@@ -10,7 +10,8 @@ import {
 } from '../../../shared/shortcuts';
 import type { MessageKey } from '../../../shared/i18n';
 import { setShortcutRecording } from '../shortcuts';
-import { settingsSearchMatches } from '../../../shared/settingsSearch';
+import { useFeatureFlags } from '../features';
+import { SettingsSectionContext, settingsRowAttrs } from './SettingRow';
 import './shortcuts.css';
 
 const platform = () => window.mc.platform;
@@ -127,10 +128,12 @@ const problemText = (problem: NonNullable<ShortcutResolution['problems'][string]
   }
 };
 
-/** `search`: the query of the Settings search box (1.0.7); it replaces this page's own search field while it is set. */
-export function ShortcutsSettings({ search }: { search?: string } = {}) {
+export function ShortcutsSettings() {
   const { tr } = useI18n();
   const overrides = useStore((st) => st.s.settings.shortcuts);
+  const features = useFeatureFlags();
+  // 1.3.0: each shortcut is a searchable settings row (`shortcuts.<id>`), as declared in settings/registry.ts.
+  const section = useContext(SettingsSectionContext);
   const resolution = useMemo(() => resolveShortcuts(overrides, platform()), [overrides]);
   const [query, setQuery] = useState('');
   const [recording, setRecording] = useState<string | null>(null);
@@ -165,25 +168,20 @@ export function ShortcutsSettings({ search }: { search?: string } = {}) {
     setAnnounce(tr('Przywrócono wszystkie domyślne skróty.'));
   };
 
-  const outside = search !== undefined;
-  const needle = (outside ? search : query).trim().toLowerCase();
-  const visible = (def: ShortcutDef) => !needle || (outside
-    ? settingsSearchMatches(`${tr('Skróty klawiszowe')} ${tr(def.label)} ${tr(GROUP_LABEL[def.group])} ${keysOf(def)}`, needle)
-    : [tr(def.label), tr(GROUP_LABEL[def.group]), keysOf(def)].some((text) => text.toLowerCase().includes(needle)));
+  const needle = query.trim().toLowerCase();
+  const visible = (def: ShortcutDef) => !needle || [tr(def.label), tr(GROUP_LABEL[def.group]), keysOf(def)].some((text) => text.toLowerCase().includes(needle));
   const changed = Object.keys(overrides ?? {}).length > 0;
-  const groups = SHORTCUT_GROUPS.map((group) => ({ group, defs: SHORTCUT_DEFS.filter((def) => def.group === group && visible(def)) })).filter((entry) => entry.defs.length);
+  const groups = SHORTCUT_GROUPS.map((group) => ({ group, defs: SHORTCUT_DEFS.filter((def) => def.group === group && (!def.feature || features[def.feature]) && visible(def)) })).filter((entry) => entry.defs.length);
 
   return (
-    <div className="shortcuts-settings" data-search-self={outside ? '' : undefined}>
-      {!outside && <>
-        <div className="muted">{tr('Kliknij „Zmień”, a potem naciśnij nową kombinację klawiszy. Dwie akcje nie mogą mieć tego samego skrótu, a klawisze zarezerwowane przez system i terminal są niedostępne.')}</div>
-        <div className="shortcuts-toolbar">
-          <input type="search" className="input" aria-label={tr('Szukaj skrótu')} placeholder={tr('Szukaj skrótu…')} value={query} onChange={(event) => setQuery(event.target.value)} />
-          <button type="button" className="btn" disabled={!changed} onClick={() => void resetAll()}>{tr('Przywróć wszystkie domyślne')}</button>
-        </div>
-      </>}
+    <div className="shortcuts-settings">
+      <div className="muted">{tr('Kliknij „Zmień”, a potem naciśnij nową kombinację klawiszy. Dwie akcje nie mogą mieć tego samego skrótu, a klawisze zarezerwowane przez system i terminal są niedostępne.')}</div>
+      <div className="shortcuts-toolbar">
+        <input type="search" className="input" aria-label={tr('Szukaj skrótu')} placeholder={tr('Szukaj skrótu…')} value={query} onChange={(event) => setQuery(event.target.value)} />
+        <button type="button" className="btn" disabled={!changed} onClick={() => void resetAll()}>{tr('Przywróć wszystkie domyślne')}</button>
+      </div>
       <div className="sr-only" role="status" aria-live="polite">{announce}</div>
-      {!groups.length && !outside && <div className="muted">{tr('Nic nie znaleziono.')}</div>}
+      {!groups.length && <div className="muted">{tr('Nic nie znaleziono.')}</div>}
       {groups.map(({ group, defs }) => (
         <section key={group} className="shortcut-group" aria-label={tr(GROUP_LABEL[group])}>
           <h3>{tr(GROUP_LABEL[group])}</h3>
@@ -194,7 +192,7 @@ export function ShortcutsSettings({ search }: { search?: string } = {}) {
             const active = recording === def.id;
             const name = tr(def.label);
             return (
-              <div key={def.id} className={`shortcut-row ${def.rebindable ? '' : 'fixed'} ${problem ? 'problem' : ''}`} role="group" aria-label={name} data-shortcut={def.id}>
+              <div key={def.id} className={`shortcut-row ${def.rebindable ? '' : 'fixed'} ${problem ? 'problem' : ''}`} role="group" aria-label={name} data-shortcut={def.id} {...settingsRowAttrs(section, def.id)}>
                 <div className="shortcut-name">
                   <span>{name}</span>
                   {problem && <span className="shortcut-badge bad" title={problemText(problem, labelOf, tr)}><Warn /><span className="sr-only">{problemText(problem, labelOf, tr)}</span></span>}

@@ -34,9 +34,10 @@ const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]';
  * One row of a panel list, the full-row hit area pattern: the whole row is the clickable element (slots .ui-item-media,
  * .ui-item-title, .ui-item-description, .ui-item-meta and the trailing .ui-item-actions). Inside a PanelList 'listbox' it
  * is an option with aria-selected, inside a 'tree' a treeitem with aria-selected, inside a 'list' a listitem with
- * aria-current when selected; outside any PanelList a plain row.
+ * aria-current when selected; outside any PanelList a plain row. An `id` goes on the element with the role (inside a
+ * listbox the option, so aria-activedescendant can name it).
  */
-export function Item({ title, media, description, meta, actions, selected = false, onClick, onKeyDown, onContextMenu, draggable, testId, className, ref, ...rest }: ItemProps) {
+export function Item({ title, media, description, meta, actions, selected = false, onClick, onKeyDown, onContextMenu, draggable, testId, className, ref, id, ...rest }: ItemProps) {
   const listRole = useContext(PanelListContext);
   const actionsRef = useRef<HTMLDivElement | null>(null);
   const listbox = listRole === 'listbox';
@@ -86,7 +87,7 @@ export function Item({ title, media, description, meta, actions, selected = fals
   if (listbox) {
     return (
       <div {...rest} ref={ref} className={cx('ui-item', selected && 'is-selected', onClick && 'is-clickable', className)} data-testid={testId} draggable={draggable} onClick={handleClick} onContextMenu={onContextMenu}>
-        <div {...focusProps} role="option" aria-selected={selected} className="ui-item-row">{body}</div>
+        <div {...focusProps} id={id} role="option" aria-selected={selected} className="ui-item-row">{body}</div>
         {actionSlot}
       </div>
     );
@@ -95,6 +96,7 @@ export function Item({ title, media, description, meta, actions, selected = fals
     <div
       {...rest}
       {...focusProps}
+      id={id}
       ref={ref}
       role={rowRole}
       aria-selected={listRole === 'tree' ? selected : undefined}
