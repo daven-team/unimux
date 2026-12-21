@@ -15,10 +15,16 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { removeScratch } from './app-env.mjs';
 import { launchApp, scratchRoot, sleep, sshState, writeState } from './ssh-ui-lib.mjs';
+import { tid, tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
+const CARD = tidStart('usage-card-');
+const SIDE = tidStart('side-panel-');
+const POP_OPEN = `${tid('switcher-popover')}[data-state="open"]`;
 
 const shots = process.argv[2] ?? join(tmpdir(), 'unimux-auto-switch-shots');
 mkdirSync(shots, { recursive: true });
-const shoot = async (app, name, selector = '.usage-panel') => {
+const shoot = async (app, name, selector = tid('usage-panel')) => {
   await app.cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false });
   await sleep(300);
   const r = selector ? await app.evaluate(`(() => { const b = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; })()`) : null;
@@ -113,7 +119,7 @@ setTimeout(() => { fs.writeFileSync(path.join(process.env.CODEX_HOME, 'auth.json
     CLAUDE_CONFIG_DIR: null, CLAUDE_CODE_OAUTH_TOKEN: null, ANTHROPIC_API_KEY: null, CODEX_HOME: null,
     PATH: `${bin}${delimiter}${process.env.PATH}`,
   };
-  const card = (name) => `[...document.querySelectorAll('.usage-card')].find((c) => c.textContent.includes('${name}@example.com'))`;
+  const card = (name) => `[...document.querySelectorAll(${js(CARD)})].find((c) => c.textContent.includes('${name}@example.com'))`;
   const app = await launchApp(root, env, [], { main: true });
   const main = app.main;
   await main.stubToasts();
@@ -138,10 +144,10 @@ setTimeout(() => { fs.writeFileSync(path.join(process.env.CODEX_HOME, 'auth.json
     ok('daniel\'s login is kept on its card');
     await app.until(`${card('support')}?.textContent.includes('główne')`, 'support marked main', 30_000);
     // 1.1.2: no state line; the header shows a green eye with "Pilnuje" and the details as its tooltip.
-    await app.until(`!!document.querySelector('.usage-auto.on .usage-auto-open')`, 'watching mark');
-    const line = await app.evaluate(`(() => { const b = document.querySelector('.usage-auto-open'); return b.textContent + ' | ' + (b.getAttribute('title') ?? b.getAttribute('data-mc-title')); })()`);
+    await app.until(`!!document.querySelector(${js(`${tid('usage-auto')}[data-state="on"] ${tid('usage-auto-open')}`)})`, 'watching mark');
+    const line = await app.evaluate(`(() => { const b = document.querySelector(${js(tid('usage-auto-open'))}); return b.textContent + ' | ' + (b.getAttribute('title') ?? b.getAttribute('data-mc-title')); })()`);
     if (!line.includes('pilnuje limitów: 5 h 95%, 7 d 98% · największy zapas · wraca na daniel@example.com')) throw new Error(`switcher mark: ${line}`);
-    if (!(await app.evaluate(`document.querySelector('.usage-auto-switch').checked`))) throw new Error('the Switcher switch in the header is not on');
+    if (!(await app.evaluate(`document.querySelector(${js(tid('usage-auto-switch'))}).checked`))) throw new Error('the Switcher switch in the header is not on');
     ok(`the panel shows "${line}"`);
     await sleep(1500);
     notes = await shown();
@@ -157,7 +163,7 @@ setTimeout(() => { fs.writeFileSync(path.join(process.env.CODEX_HOME, 'auth.json
       for (const type of ['mousePressed', 'mouseReleased']) await app.cdp('Input.dispatchMouseEvent', { type, x, y, button, buttons: type === 'mousePressed' ? (button === 'left' ? 1 : 2) : 0, clickCount: 1 });
     };
     const centerOf = (selector) => app.evaluate(`(() => { const b = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
-    const popRect = () => app.evaluate(`(() => { const p = document.querySelector('.switcher-pop.on'); if (!p) return null; const b = p.getBoundingClientRect(); const s = document.querySelector('.side-panel').getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, sideLeft: s.left, sideRight: s.right, vw: innerWidth, vh: innerHeight, scroll: p.scrollHeight > p.clientHeight }; })()`);
+    const popRect = () => app.evaluate(`(() => { const p = document.querySelector(${js(POP_OPEN)}); if (!p) return null; const b = p.getBoundingClientRect(); const s = document.querySelector(${js(SIDE)}).getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, sideLeft: s.left, sideRight: s.right, vw: innerWidth, vh: innerHeight, scroll: p.scrollHeight > p.clientHeight }; })()`);
     const shootPop = async (name) => {
       const b = await popRect();
       const x = Math.max(0, Math.min(b.left, b.sideLeft) - 8);
@@ -167,18 +173,18 @@ setTimeout(() => { fs.writeFileSync(path.join(process.env.CODEX_HOME, 'auth.json
     };
     await app.cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false });
     await sleep(300);
-    const line0 = await centerOf('.usage-auto-open');
+    const line0 = await centerOf(tid('usage-auto-open'));
     await mouseAt(line0.x, line0.y);
-    await app.until(`!!document.querySelector('.switcher-pop.on')`, 'switcher card');
-    if (await app.evaluate(`!!document.querySelector('.menu')`)) throw new Error('a context menu opened instead of the card');
+    await app.until(`!!document.querySelector(${js(POP_OPEN)})`, 'switcher card');
+    if (await app.evaluate(`!!document.querySelector(${js(tid('context-menu'))})`)) throw new Error('a context menu opened instead of the card');
     await app.until(`document.activeElement?.id === 'switcher-pop-enabled'`, 'focus in the card');
-    const pop = await app.evaluate(`(() => { const p = document.querySelector('.switcher-pop'); return {
-      role: p.getAttribute('role'), title: p.querySelector('.switcher-pop-title').textContent, on: p.querySelector('#switcher-pop-enabled').checked,
+    const pop = await app.evaluate(`(() => { const p = document.querySelector(${js(tid('switcher-popover'))}); return {
+      role: p.getAttribute('role'), title: p.querySelector(${js(tid('switcher-pop-title'))}).textContent, on: p.querySelector('#switcher-pop-enabled').checked,
       modes: [...p.querySelectorAll('[role=radio]')].map((b) => b.textContent + (b.getAttribute('aria-checked') === 'true' ? '*' : '')),
-      selects: [...p.querySelectorAll('.switcher-pop-field > label')].map((l) => l.textContent),
+      selects: [...p.querySelectorAll(${js(`${tid('switcher-pop-field')} > label`)})].map((l) => l.textContent),
       sliders: [...p.querySelectorAll('input[type=range]')].map((r) => r.id + '=' + r.value),
-      switches: [...p.querySelectorAll('.switcher-pop-switch span')].map((s) => s.textContent),
-      link: p.querySelector('.switcher-pop-link').textContent }; })()`);
+      switches: [...p.querySelectorAll(${js(`${tid('switcher-pop-switch')} span`)})].map((s) => s.textContent),
+      link: p.querySelector(${js(tid('switcher-pop-link'))}).textContent }; })()`);
     if (pop.role !== 'dialog' || pop.title !== 'Switcher' || !pop.on || pop.modes.join('|') !== 'Zapytaj|Przełącz od razu*'
       || pop.selects.join('|') !== 'Przełączaj na|Konto podstawowe' || pop.sliders.join('|') !== 'switcher-pop-fiveHour=95|switcher-pop-sevenDay=98'
       || pop.switches.join('|') !== 'Wracaj na konto podstawowe po resecie|Także konta Codex' || pop.link !== 'Wszystkie ustawienia…') throw new Error(`card: ${JSON.stringify(pop)}`);
@@ -190,17 +196,17 @@ setTimeout(() => { fs.writeFileSync(path.join(process.env.CODEX_HOME, 'auth.json
     await shootPop('2-switcher-card.png');
     // The target select lists the accounts with their plan and current use.
     await app.click('#switcher-pop-target-claude');
-    await app.until(`!!document.querySelector('.select-popup')`, 'target list');
-    const targets = await app.evaluate(`[...document.querySelectorAll('.select-popup .select-option-label')].map((o) => o.textContent)`);
+    await app.until(`!!document.querySelector(${js(tid('select-popup'))})`, 'target list');
+    const targets = await app.evaluate(`[...document.querySelectorAll(${js(`${tid('select-popup')} ${tid('select-label')}`)})].map((o) => o.textContent)`);
     if (targets[0] !== 'Największy zapas' || !targets.some((t) => /^support@example\.com · max · 5 h 10% · 7 d 30%$/i.test(t))) throw new Error(`target list: ${JSON.stringify(targets)}`);
     ok(`"Przełączaj na": ${targets.join(' | ')}`);
     await shootPop('2b-switcher-target-list.png');
     // Esc closes the list first, the card stays.
     await keyPress('Escape', 27);
-    await app.until(`!document.querySelector('.select-popup')`, 'list closed');
-    if (!(await app.evaluate(`!!document.querySelector('.switcher-pop.on')`))) throw new Error('Esc in the list closed the card');
+    await app.until(`!document.querySelector(${js(tid('select-popup'))})`, 'list closed');
+    if (!(await app.evaluate(`!!document.querySelector(${js(POP_OPEN)})`))) throw new Error('Esc in the list closed the card');
     // The mode: arrow keys in the segmented control, applied at once.
-    await app.evaluate(`document.querySelector('.switcher-pop [role=radio][aria-checked=true]').focus()`);
+    await app.evaluate(`document.querySelector(${js(`${tid('switcher-popover')} [role=radio][aria-checked="true"]`)}).focus()`);
     await keyPress('ArrowLeft', 37);
     await app.until(`window.mc.loadSnapshot().then((snap) => snap.state.settings.accountSwitch.mode === 'ask')`, 'mode ask saved', 3000);
     if ((await app.evaluate(`document.activeElement?.dataset.mode`)) !== 'ask') throw new Error('focus did not follow the segment');
@@ -223,7 +229,7 @@ setTimeout(() => { fs.writeFileSync(path.join(process.env.CODEX_HOME, 'auth.json
     for (let i = 0; i < 10; i++) {
       await app.cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
       await app.cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-      order.push(await app.evaluate(`document.activeElement?.closest('.switcher-pop') ? (document.activeElement.id || document.activeElement.textContent) : 'OUT:' + document.activeElement?.className`));
+      order.push(await app.evaluate(`document.activeElement?.closest(${js(tid('switcher-popover'))}) ? (document.activeElement.id || document.activeElement.textContent) : 'OUT:' + document.activeElement?.className`));
       if (order.at(-1) === 'Wszystkie ustawienia…') break;
     }
     if (order.at(-1) !== 'Wszystkie ustawienia…') throw new Error(`Tab order: ${order.join(' > ')}`);
@@ -231,24 +237,24 @@ setTimeout(() => { fs.writeFileSync(path.join(process.env.CODEX_HOME, 'auth.json
     // Esc closes the card and gives the focus back to the row.
     await app.evaluate(`document.querySelector('#switcher-pop-enabled').focus()`);
     await keyPress('Escape', 27);
-    await app.until(`!document.querySelector('.switcher-pop')`, 'card closed by Esc');
+    await app.until(`!document.querySelector(${js(tid('switcher-popover'))})`, 'card closed by Esc');
     await app.until(`document.activeElement?.classList.contains('usage-auto-open')`, 'focus back on the row');
     ok('Esc closes the card and the focus goes back to the state row');
     // A right click on the header switch opens it too; a click elsewhere closes it.
-    const toggle = await centerOf('.usage-auto');
+    const toggle = await centerOf(tid('usage-auto'));
     await mouseAt(toggle.x, toggle.y, 'right');
-    await app.until(`!!document.querySelector('.switcher-pop.on')`, 'card from the header switch');
-    if (!(await app.evaluate(`document.querySelector('.usage-auto-switch').checked`))) throw new Error('the right click toggled the switch');
+    await app.until(`!!document.querySelector(${js(POP_OPEN)})`, 'card from the header switch');
+    if (!(await app.evaluate(`document.querySelector(${js(tid('usage-auto-switch'))}).checked`))) throw new Error('the right click toggled the switch');
     await mouseAt(700, 500);
-    await app.until(`!document.querySelector('.switcher-pop')`, 'card closed by a click outside');
+    await app.until(`!document.querySelector(${js(tid('switcher-popover'))})`, 'card closed by a click outside');
     ok('a right click on the header switch opens the card (the switch stays on); a click elsewhere closes it');
     // A narrow side panel: the card opens to its right. Zoom 125 % and 150 % (smaller CSS viewport): it stays in the window.
     for (const [zoom, width] of [[1, 200], [1.25, 0], [1.5, 0]]) {
       await app.cdp('Emulation.setDeviceMetricsOverride', { width: Math.round(1280 / zoom), height: Math.round(1000 / zoom), deviceScaleFactor: zoom, mobile: false });
-      await app.evaluate(`(() => { document.querySelector('.side-panel').style.width = ${width ? `'${width}px'` : `''`}; return true; })()`);
+      await app.evaluate(`(() => { document.querySelector(${js(SIDE)}).style.width = ${width ? `'${width}px'` : `''`}; return true; })()`);
       await sleep(300);
-      await app.evaluate(`document.querySelector('.usage-auto-open').click(), true`);
-      await app.until(`!!document.querySelector('.switcher-pop.on')`, `card at ${zoom * 100} %`);
+      await app.evaluate(`document.querySelector(${js(tid('usage-auto-open'))}).click(), true`);
+      await app.until(`!!document.querySelector(${js(POP_OPEN)})`, `card at ${zoom * 100} %`);
       await sleep(200);
       b = await popRect();
       if (b.left < 0 || b.right > b.vw + 0.5 || b.top < 0 || b.bottom > b.vh + 0.5) throw new Error(`zoom ${zoom}: the card leaves the window ${JSON.stringify(b)}`);
@@ -257,40 +263,40 @@ setTimeout(() => { fs.writeFileSync(path.join(process.env.CODEX_HOME, 'auth.json
       const { data } = await app.cdp('Page.captureScreenshot', { format: 'png' });
       writeFileSync(join(shots, `2c-switcher-card-${width ? 'narrow' : `zoom${zoom * 100}`}.png`), Buffer.from(data, 'base64'));
       await keyPress('Escape', 27);
-      await app.until(`!document.querySelector('.switcher-pop')`, 'closed');
+      await app.until(`!document.querySelector(${js(tid('switcher-popover'))})`, 'closed');
     }
-    await app.evaluate(`(() => { document.querySelector('.side-panel').style.width = ''; return true; })()`);
+    await app.evaluate(`(() => { document.querySelector(${js(SIDE)}).style.width = ''; return true; })()`);
     await app.cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false });
 
     // 3. Resizing the panel by its top edge (remembered; double-click resets).
-    const before = await app.evaluate(`document.querySelector('.side-panel > .usage-panel').offsetHeight`);
-    const handle = await app.evaluate(`(() => { const b = document.querySelector('.usage-resize').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + 2 }; })()`);
+    const before = await app.evaluate(`document.querySelector(${js(`${SIDE} > ${tid('usage-panel')}`)}).offsetHeight`);
+    const handle = await app.evaluate(`(() => { const b = document.querySelector(${js(tid('usage-resize'))}).getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + 2 }; })()`);
     await app.cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: handle.x, y: handle.y, button: 'left', clickCount: 1 });
     for (let i = 1; i <= 6; i++) await app.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: handle.x, y: handle.y - i * 30, button: 'left', buttons: 1 });
     await app.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: handle.x, y: handle.y - 180, button: 'left', clickCount: 1 });
     await sleep(300);
-    const after = await app.evaluate(`document.querySelector('.side-panel > .usage-panel').offsetHeight`);
+    const after = await app.evaluate(`document.querySelector(${js(`${SIDE} > ${tid('usage-panel')}`)}).offsetHeight`);
     const saved = await app.evaluate(`localStorage.getItem('mc-usage-height-v1')`);
     if (!(after > before + 100) || !saved) throw new Error(`resize: ${before} -> ${after}, saved ${saved}`);
     ok(`dragging the top edge 180 px up: ${before} px -> ${after} px (saved ${saved} px)`);
-    await shoot(app, '3-panel-taller.png', '.side-panel');
+    await shoot(app, '3-panel-taller.png', SIDE);
     await app.cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: handle.x, y: handle.y - 180, button: 'left', clickCount: 1 });
     await app.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: handle.x, y: handle.y - 180, button: 'left', clickCount: 1 });
-    await app.evaluate(`document.querySelector('.usage-resize').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })), true`);
+    await app.evaluate(`document.querySelector(${js(tid('usage-resize'))}).dispatchEvent(new MouseEvent('dblclick', { bubbles: true })), true`);
     await sleep(300);
-    const reset = await app.evaluate(`({ h: document.querySelector('.side-panel > .usage-panel').offsetHeight, saved: localStorage.getItem('mc-usage-height-v1') })`);
+    const reset = await app.evaluate(`({ h: document.querySelector(${js(`${SIDE} > ${tid('usage-panel')}`)}).offsetHeight, saved: localStorage.getItem('mc-usage-height-v1') })`);
     if (reset.saved !== null || reset.h > before + 5) throw new Error(`double-click reset: ${JSON.stringify(reset)}`);
     ok(`double-click resets the height (${reset.h} px, nothing saved)`);
 
     // 4. A second Codex account: "Dodaj konto Codex" runs `codex login` with CODEX_HOME at a new profile.
     await app.until(`!!${card('bob')} && !!${card('alice')}`, 'codex cards', 30_000);
-    await app.click('.usage-head button[aria-label="Dodaj konto"]');
-    await app.until(`[...document.querySelectorAll('.menu button')].some((b) => b.textContent.includes('Dodaj konto Codex'))`, 'add codex entry');
-    await app.evaluate(`[...document.querySelectorAll('.menu button')].find((b) => b.textContent.includes('Dodaj konto Codex')).click(), true`);
-    await app.until(`document.querySelector('.modal.auth h3')?.textContent === 'Dodaj konto Codex'`, 'auth modal');
-    await app.until(`document.querySelector('.auth-status')?.textContent.includes('Zalogowano jako carol@example.com')`, 'codex login success', 40_000)
-      .catch(async (error) => { throw new Error(`${error.message}: ${await app.evaluate(`document.querySelector('.modal.auth')?.innerText ?? 'no dialog'`)}`); });
-    await shoot(app, '4-codex-login.png', '.modal.auth');
+    await app.click(tid('usage-add'));
+    await app.until(`[...document.querySelectorAll(${js(tid('context-menu-item'))})].some((b) => b.textContent.includes('Dodaj konto Codex'))`, 'add codex entry');
+    await app.evaluate(`[...document.querySelectorAll(${js(tid('context-menu-item'))})].find((b) => b.textContent.includes('Dodaj konto Codex')).click(), true`);
+    await app.until(`document.querySelector(${js(tid('dialog-auth-title'))})?.textContent === 'Dodaj konto Codex'`, 'auth modal');
+    await app.until(`document.querySelector(${js(tid('dialog-auth-status'))})?.textContent.includes('Zalogowano jako carol@example.com')`, 'codex login success', 40_000)
+      .catch(async (error) => { throw new Error(`${error.message}: ${await app.evaluate(`document.querySelector(${js(tid('dialog-auth'))})?.innerText ?? 'no dialog'`)}`); });
+    await shoot(app, '4-codex-login.png', tid('dialog-auth'));
     ok('"Dodaj konto Codex": the fake codex wrote the login into the new profile, the dialog says "Zalogowano jako carol@example.com"');
     await app.until(`!!${card('carol')}`, 'carol card', 30_000);
     const codexFile = JSON.parse(readFileSync(join(data, 'codex-accounts', 'accounts.json'), 'utf8'));
@@ -312,32 +318,32 @@ setTimeout(() => { fs.writeFileSync(path.join(process.env.CODEX_HOME, 'auth.json
     await shoot(app, '5-codex-after-make-main.png');
 
     // 6. The header: the title on one line, the Switcher (on: an eye and "Pilnuje"); then the settings section through the menu's link.
-    const head = await app.evaluate(`(() => { const t = document.querySelector('.usage-title-text'); return { title: t.textContent, oneLine: getComputedStyle(t).whiteSpace === 'nowrap' && t.getBoundingClientRect().height < 20, label: document.querySelector('.usage-auto-label').textContent, aria: document.querySelector('.usage-panel').getAttribute('aria-label') }; })()`);
+    const head = await app.evaluate(`(() => { const t = document.querySelector(${js(tid('usage-title-text'))}); return { title: t.textContent, oneLine: getComputedStyle(t).whiteSpace === 'nowrap' && t.getBoundingClientRect().height < 20, label: document.querySelector(${js(tid('usage-auto-label'))}).textContent, aria: document.querySelector(${js(tid('usage-panel'))}).getAttribute('aria-label') }; })()`);
     if (head.title !== 'Konta i limity' || head.aria !== 'Konta i limity' || !head.oneLine) throw new Error(`panel title: ${JSON.stringify(head)}`);
     if (head.label !== 'Pilnuje') throw new Error(`header switcher label while on: ${head.label}`);
     ok(`the header says "${head.title}" on one line with the "${head.label}" switch`);
-    await app.evaluate(`(() => { document.querySelector('.usage-head').id = 'usage-head-shot'; return true; })()`);
+    await app.evaluate(`(() => { document.querySelector(${js(tid('usage-head'))}).id = 'usage-head-shot'; return true; })()`);
     await shoot(app, '6-panel-header.png', '#usage-head-shot');
     // A narrow side panel ellipsizes the title instead of wrapping it.
-    const narrow = await app.evaluate(`(() => { const p = document.querySelector('.side-panel'); const old = p.style.width; p.style.width = '190px'; const t = document.querySelector('.usage-title-text'); const r = { truncated: t.scrollWidth > t.clientWidth, height: t.getBoundingClientRect().height, auto: document.querySelector('.usage-auto').getBoundingClientRect().width }; p.style.width = old; return r; })()`);
+    const narrow = await app.evaluate(`(() => { const p = document.querySelector(${js(SIDE)}); const old = p.style.width; p.style.width = '190px'; const t = document.querySelector(${js(tid('usage-title-text'))}); const r = { truncated: t.scrollWidth > t.clientWidth, height: t.getBoundingClientRect().height, auto: document.querySelector(${js(tid('usage-auto'))}).getBoundingClientRect().width }; p.style.width = old; return r; })()`);
     if (narrow.height > 20 || narrow.auto < 40) throw new Error(`narrow header: ${JSON.stringify(narrow)}`);
     ok(`narrow side panel: the title stays on one line (${narrow.truncated ? 'ellipsized' : 'fits'}), the Switcher keeps its label`);
-    await app.click('.usage-auto-open');
-    await app.until(`!!document.querySelector('.switcher-pop.on .switcher-pop-link')`, 'Switcher card (settings link)');
-    await app.click('.switcher-pop-link');
-    await app.until(`!document.querySelector('.switcher-pop')`, 'card closed by its link');
-    await app.until(`document.querySelector('.settings-content h2')?.textContent === 'Konta i limity' && !!document.querySelector('#settings-switch-enabled')`, 'settings section Konta i limity');
+    await app.click(tid('usage-auto-open'));
+    await app.until(`!!document.querySelector(${js(`${POP_OPEN} ${tid('switcher-pop-link')}`)})`, 'Switcher card (settings link)');
+    await app.click(tid('switcher-pop-link'));
+    await app.until(`!document.querySelector(${js(tid('switcher-popover'))})`, 'card closed by its link');
+    await app.until(`document.querySelector(${js(tid('settings-content-title'))})?.textContent === 'Konta i limity' && !!document.querySelector('#settings-switch-enabled')`, 'settings section Konta i limity');
     await app.until(`document.activeElement?.id === 'settings-switch-enabled'`, 'switcher row focused');
-    const nav = await app.evaluate(`[...document.querySelectorAll('.settings-nav [role=tab]')].map((t) => t.textContent + (t.getAttribute('aria-selected') === 'true' ? '*' : ''))`);
+    const nav = await app.evaluate(`[...document.querySelectorAll(${js(`${tid('settings-nav')} [role=tab]`)})].map((t) => t.textContent + (t.getAttribute('aria-selected') === 'true' ? '*' : ''))`);
     if (!nav.includes('Konta i limity*')) throw new Error(`settings navigation: ${nav.join(', ')}`);
     ok(`the card link opens Settings > Konta i limity at the switcher (${nav.join(' | ')})`);
-    const titles = await app.evaluate(`[...document.querySelectorAll('.settings-content .settings-group-title')].map((t) => t.textContent)`);
+    const titles = await app.evaluate(`[...document.querySelectorAll(${js(`${tid('settings-content')} ${tid('settings-group-title')}`)})].map((t) => t.textContent)`);
     if (titles.join('|') !== 'Panel boczny|Switcher kont|Ostrzeżenia o limitach') throw new Error(`groups: ${titles.join('|')}`);
     ok(`section groups: ${titles.join(' | ')}`);
-    const sliders = await app.evaluate(`[...document.querySelectorAll('.settings-content input[type=range]')].map((r) => r.id + '=' + r.value + ' [' + r.min + '-' + r.max + '/' + r.step + ']')`);
+    const sliders = await app.evaluate(`[...document.querySelectorAll(${js(`${tid('settings-content')} input[type=range]`)})].map((r) => r.id + '=' + r.value + ' [' + r.min + '-' + r.max + '/' + r.step + ']')`);
     const expectSliders = ['settings-switch-fiveHour-percent=95 [1-100/1]', 'settings-switch-sevenDay-percent=98 [1-100/1]', 'settings-limit-fiveHour-percent=80 [1-100/1]', 'settings-limit-sevenDay-percent=90 [1-100/1]'];
     if (JSON.stringify(sliders) !== JSON.stringify(expectSliders)) throw new Error(`sliders: ${JSON.stringify(sliders)}`);
-    if (await app.evaluate(`document.querySelectorAll('.settings-content .alert-limit-percent').length`)) throw new Error('a threshold select is still there');
+    if (await app.evaluate(`document.querySelectorAll(${js(`${tid('settings-content')} [id$="-percent"]${tid('select-trigger')}`)}).length`)) throw new Error('a threshold select is still there');
     ok(`four threshold sliders: ${sliders.join(', ')}`);
     const savedPercent = (path) => app.evaluate(`window.mc.loadSnapshot().then((snap) => snap.state.settings.${path}.percent)`);
     const key = async (key, code) => {
@@ -348,7 +354,7 @@ setTimeout(() => { fs.writeFileSync(path.join(process.env.CODEX_HOME, 'auth.json
     await app.evaluate(`document.querySelector('#settings-switch-fiveHour-percent').focus()`);
     await key('PageDown', 34);
     await key('ArrowLeft', 37);
-    const shownValue = await app.evaluate(`document.querySelector('#settings-switch-fiveHour-percent').value + '|' + document.querySelector('#settings-switch-fiveHour-percent').closest('.threshold-slider').textContent`);
+    const shownValue = await app.evaluate(`document.querySelector('#settings-switch-fiveHour-percent').value + '|' + document.querySelector('#settings-switch-fiveHour-percent').closest(${js(tid('threshold-slider'))}).textContent`);
     if (shownValue !== '84|84%') throw new Error(`after PageDown and ArrowLeft: ${shownValue}`);
     const beforePause = await savedPercent('accountSwitch.fiveHour');
     await app.until(`window.mc.loadSnapshot().then((snap) => snap.state.settings.accountSwitch.fiveHour.percent === 84)`, 'switcher 5 h saved at 84', 5000);
@@ -366,7 +372,7 @@ setTimeout(() => { fs.writeFileSync(path.join(process.env.CODEX_HOME, 'auth.json
     await app.until(`window.mc.loadSnapshot().then((snap) => snap.state.settings.alerts.limits.fiveHour.percent === ${draggedTo})`, `limit warning 5 h saved at ${draggedTo}`, 3000);
     if (Math.abs(draggedTo - 50) > 1) throw new Error(`dragged to ${draggedTo}, expected about 50`);
     ok(`mouse drag 80 -> ${draggedTo} %: the state kept 80 % during the drag and was saved on release`);
-    const group = (id) => `[...document.querySelectorAll('.settings-group')].find((g) => g.querySelector('#${id}'))`;
+    const group = (id) => `[...document.querySelectorAll(${js(tid('settings-group'))})].find((g) => g.querySelector('#${id}'))`;
     await app.evaluate(`(() => { const g = ${group('settings-switch-enabled')}; g.id = 'switch-group'; g.scrollIntoView(); return true; })()`);
     await shoot(app, '7-settings-switcher.png', '#switch-group');
     await app.evaluate(`(() => { const g = ${group('settings-limits-enabled')}; g.id = 'limits-group'; g.scrollIntoView(); return true; })()`);
@@ -374,20 +380,20 @@ setTimeout(() => { fs.writeFileSync(path.join(process.env.CODEX_HOME, 'auth.json
     await app.evaluate(`(() => { document.querySelector('#settings-limit-fiveHour-percent').focus(); document.querySelector('#limits-group').scrollIntoView(); return true; })()`);
     await key('ArrowRight', 39);
     await shoot(app, '9-slider-focused.png', '#limits-group');
-    await app.evaluate(`(() => { document.querySelector('.settings-content').scrollTo({ top: 0 }); return true; })()`);
+    await app.evaluate(`(() => { document.querySelector(${js(tid('settings-content'))}).scrollTo({ top: 0 }); return true; })()`);
     await shoot(app, '10-settings-section.png', null);
     // The settings search finds the moved rows and keeps the keyboard navigation of the sections.
-    await app.setValue('.settings-search input', 'switcher');
-    await app.until(`[...document.querySelectorAll('.settings-section:not([data-search-hidden])')].some((sec) => sec.querySelector('h2').textContent === 'Konta i limity' && !!sec.querySelector('#settings-switch-enabled') && !sec.querySelector('#settings-switch-enabled').closest('[data-search-hidden]'))`, 'search: switcher');
-    await app.setValue('.settings-search input', 'ostrzeżenia o limitach');
-    await app.until(`(() => { const sec = [...document.querySelectorAll('.settings-section:not([data-search-hidden])')].find((x) => x.querySelector('h2').textContent === 'Konta i limity'); return !!sec && !!sec.querySelector('#settings-limits-enabled') && !sec.querySelector('#settings-limits-enabled').closest('[data-search-hidden]'); })()`, 'search: limit warnings');
-    const counts = await app.evaluate(`[...document.querySelectorAll('.settings-nav [role=tab]')].map((t) => t.textContent)`);
+    await app.setValue(`${tid('settings-search')} input`, 'switcher');
+    await app.until(`[...document.querySelectorAll(${js(`${tid('settings-content-section')}:not([data-search-hidden])`)})].some((sec) => sec.querySelector('h2').textContent === 'Konta i limity' && !!sec.querySelector('#settings-switch-enabled') && !sec.querySelector('#settings-switch-enabled').closest('[data-search-hidden]'))`, 'search: switcher');
+    await app.setValue(`${tid('settings-search')} input`, 'ostrzeżenia o limitach');
+    await app.until(`(() => { const sec = [...document.querySelectorAll(${js(`${tid('settings-content-section')}:not([data-search-hidden])`)})].find((x) => x.querySelector('h2').textContent === 'Konta i limity'); return !!sec && !!sec.querySelector('#settings-limits-enabled') && !sec.querySelector('#settings-limits-enabled').closest('[data-search-hidden]'); })()`, 'search: limit warnings');
+    const counts = await app.evaluate(`[...document.querySelectorAll(${js(`${tid('settings-nav')} [role=tab]`)})].map((t) => t.textContent)`);
     ok(`settings search finds the switcher and the limit warnings (${counts.join(' | ')})`);
     await shoot(app, '11-settings-search.png', null);
-    await app.setValue('.settings-search input', '');
-    await app.evaluate(`document.querySelector('.settings-nav [role=tab][aria-selected=true]').focus()`);
+    await app.setValue(`${tid('settings-search')} input`, '');
+    await app.evaluate(`document.querySelector(${js(`${tid('settings-nav')} [role=tab][aria-selected="true"]`)}).focus()`);
     await key('ArrowDown', 40);
-    const afterDown = await app.evaluate(`document.querySelector('.settings-content h2').textContent`);
+    const afterDown = await app.evaluate(`document.querySelector(${js(tid('settings-content-title'))}).textContent`);
     if (afterDown !== 'Agenci') throw new Error(`ArrowDown from Konta i limity opened ${afterDown}`);
     ok('the section navigation: ArrowDown from Konta i limity opens Agenci');
   } finally { main.close(); await app.close(); }

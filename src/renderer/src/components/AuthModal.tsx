@@ -160,13 +160,13 @@ export function AuthModal({ provider, target }: { provider: 'claude' | 'codex'; 
       </div>
       {!refused && <div className="auth-note muted">{tr('Dokończ logowanie w przeglądarce. Okno zamknie się samo, gdy logowanie się powiedzie.')}</div>}
       {!refused && provider === 'claude' && (
-        <div className="auth-note muted auth-paste-note">
+        <div data-testid="dialog-auth-paste-note" className="auth-note muted auth-paste-note">
           <span>{tr('Jeśli przeglądarka pokazała kod, wklej go tutaj ({keys}) i naciśnij Enter.', { keys: window.mc.platform === 'darwin' ? 'Cmd+V' : 'Ctrl+V' })}</span>
           {waiting && ptyId && <button data-testid="dialog-auth-paste" className="btn small auth-paste" onClick={() => void pasteCode()}>{tr('Wklej kod')}</button>}
         </div>
       )}
       {!refused && <div data-testid="auth-terminal" className="auth-terminal" ref={container} />}
-      <div className={`auth-status ${waiting ? 'wait' : status === 'success' ? 'ok' : 'bad'}`}>
+      <div data-testid="dialog-auth-status" data-state={waiting ? 'wait' : status === 'success' ? 'ok' : 'bad'} className={`auth-status ${waiting ? 'wait' : status === 'success' ? 'ok' : 'bad'}`}>
         {waiting && <RefreshIcon spinning />}
         <span>{line}</span>
       </div>

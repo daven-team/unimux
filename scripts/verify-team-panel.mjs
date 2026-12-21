@@ -14,6 +14,13 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { removeScratch, scratchHome, scrubAppEnv } from './app-env.mjs';
 import { isMainPage, requireBuild, spawnApp } from './real-app.mjs';
+import { tid, tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
+const CELL = `${tidStart('cell-')}[data-cell-id]`;
+const TAB = `${tid('team-panel')} [role=tab]`;
+const TASK = tidStart('team-task-');
+const GROUP_TOGGLE = tidStart('team-group-toggle-');
 
 requireBuild();
 const root = mkdtempSync(join(tmpdir(), 'unimux-team-panel-'));
@@ -94,7 +101,7 @@ try {
   };
   const click = (selector) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.click(); return true; })()`);
   const clickText = (selector, text) => evaluate(`(() => { const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.textContent.includes(${JSON.stringify(text)})); if (!el) return false; el.click(); return true; })()`);
-  await until(() => evaluate('Boolean(window.mc && document.querySelector(".cell"))'), 'renderer boot');
+  await until(() => evaluate(`Boolean(window.mc && document.querySelector(${js(CELL)}))`), 'renderer boot');
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1360, height: 860, deviceScaleFactor: 1, mobile: false });
   const info = await until(async () => { const i = await evaluate('window.mc.getMcpInfo()'); return i.running && i; }, 'MCP server');
   const configFile = (cellId) => join(data, 'mcp', `${cellId}.json`);
@@ -108,8 +115,8 @@ try {
   };
   const json = (r) => JSON.parse(r.content[0].text);
 
-  assert.ok(await click('.team-toggle'), 'the team toggle in the title bar');
-  await until(() => evaluate('Boolean(document.querySelector(".automation-panel"))'), 'team panel');
+  assert.ok(await click(tid('team-toggle')), 'the team toggle in the title bar');
+  await until(() => evaluate(`Boolean(document.querySelector(${js(tid('team-panel'))}))`), 'team panel');
   await shot('01-tasks');
 
   // Live MCP: the session client (like Claude Code) for the coordinator, a stateless one for the worker.
@@ -137,58 +144,58 @@ try {
   log(`coordinator wait_for on the task woke after ${(performance.now() - doneAt).toFixed(0)} ms: ${JSON.stringify(finished)}`);
   await api.callTool({ name: 'send_message', arguments: { toCellId: LEAD, text: 'CSV export is done, see the task result.' } });
   // The live task is done: in the old panel its card shows; in the new one the done group (collapsed while tasks are open) counts it.
-  await until(() => evaluate(`(() => { const p = document.querySelector('.automation-panel'); if (!p) return false; if (!p.querySelector('.team-panel, .team-group')) return p.textContent.includes('Order totals in the CSV export'); return [...p.querySelectorAll('.team-group-toggle')].some((g) => g.textContent === 'Zakończone3'); })()`), 'panel shows the live task');
+  await until(() => evaluate(`(() => { const p = document.querySelector(${js(tid('team-panel'))}); if (!p) return false; if (!p.querySelector(${js(tidStart('team-group-'))})) return p.textContent.includes('Order totals in the CSV export'); return [...p.querySelectorAll(${js(GROUP_TOGGLE)})].some((g) => g.textContent === 'Zakończone3'); })()`), 'panel shows the live task');
   log('the panel shows the task created over MCP');
   await shot('02-tasks-live');
 
-  const tabs = await evaluate(`[...document.querySelectorAll('.automation-panel [role=tab]')].map((t) => t.textContent)`);
+  const tabs = await evaluate(`[...document.querySelectorAll(${js(TAB)})].map((t) => t.textContent)`);
   console.log(`     tabs: ${tabs.join(' | ')}`);
   // A task's details.
-  if (!(await click('.team-task-row'))) await click('.task-open');
+  await click(TASK);
   await shot('03-task-detail');
-  await click('.team-task-back, .task-back');
+  await click(tid('team-detail-close'));
   for (let i = 0; i < tabs.length; i++) {
-    await evaluate(`document.querySelectorAll('.automation-panel [role=tab]')[${i}].click()`);
+    await evaluate(`document.querySelectorAll(${js(TAB)})[${i}].click()`);
     await shot(`04-tab-${i + 1}`);
   }
   // The thread with one agent (new panel only) and the inline task form.
-  if (await clickText('.automation-panel [role=tab]', process.env.TEAM_LANG === 'en' ? 'Messages' : 'Wiadomości') && await click('.team-thread-agent')) await shot('05-thread');
-  if (await clickText('.automation-panel [role=tab]', process.env.TEAM_LANG === 'en' ? 'Tasks' : 'Zadania') && await click('.team-new-task, .automation-head .btn.small')) await shot('06-new-task');
+  if (await clickText(TAB, process.env.TEAM_LANG === 'en' ? 'Messages' : 'Wiadomości') && await click(tidStart('team-thread-agent-'))) await shot('05-thread');
+  if (await clickText(TAB, process.env.TEAM_LANG === 'en' ? 'Tasks' : 'Zadania') && await click(tid('team-new-task'))) await shot('06-new-task');
 
   // The 1.1.2 panel: groups, the inline form, a reply in a thread, "assign again" (only when the new panel is built).
-  if (await evaluate(`Boolean(document.querySelector('.team-panel'))`)) {
+  if (await evaluate(`Boolean(document.querySelector(${js(tid('team-panel'))}))`)) {
     const type = (selector, value) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
       Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${JSON.stringify(value)}); el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
     const snapshot = () => evaluate('window.mc.loadSnapshot().then((s) => s.state.automation)');
-    const groups = await evaluate(`[...document.querySelectorAll('.team-group-toggle')].map((g) => g.textContent)`);
+    const groups = await evaluate(`[...document.querySelectorAll(${js(GROUP_TOGGLE)})].map((g) => g.textContent)`);
     assert.deepEqual(groups.map((g) => g.replace(/\d+$/, '')), ['W trakcie', 'Otwarte', 'Zakończone']);
     assert.ok(/Zakończone3/.test(groups[2]), `done group counts the live task: ${groups[2]}`);
     log(`task groups: ${groups.join(', ')}`);
-    await type('.team-compose-title', 'Check the invoice totals');
-    await type('.team-compose-text', 'Compare totalCents with the invoice PDF and report differences.');
-    await evaluate(`document.querySelector('.team-compose-text').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }))`);
+    await type(tid('team-compose-title'), 'Check the invoice totals');
+    await type(tid('team-compose-text'), 'Compare totalCents with the invoice PDF and report differences.');
+    await evaluate(`document.querySelector(${js(tid('team-compose-text'))}).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }))`);
     const added = await until(async () => (await snapshot()).tasks.find((t) => t.title === 'Check the invoice totals'), 'task from the inline form');
     assert.equal(added.cellId, LEAD);
-    assert.equal(await evaluate(`Boolean(document.querySelector('.team-compose'))`), false);
+    assert.equal(await evaluate(`Boolean(document.querySelector(${js(tid('team-compose'))}))`), false);
     log('inline "Nowe zadanie" form: Ctrl+Enter assigned the task and closed the form');
     // Done group: open it, pick the cancelled task and assign it again.
-    await evaluate(`[...document.querySelectorAll('.team-group-toggle')].find((g) => g.textContent.startsWith('Zakończone') && g.getAttribute('aria-expanded') === 'false')?.click()`);
-    assert.ok(await clickText('.team-task-row', 'Old dashboard tweaks'));
+    await evaluate(`[...document.querySelectorAll(${js(GROUP_TOGGLE)})].find((g) => g.textContent.startsWith('Zakończone') && g.getAttribute('aria-expanded') === 'false')?.click()`);
+    assert.ok(await clickText(TASK, 'Old dashboard tweaks'));
     await shot('07-done-task');
     const before = (await snapshot()).tasks.filter((t) => t.title === 'Old dashboard tweaks').length;
-    assert.ok(await clickText('.team-actions .btn', 'Przydziel ponownie'));
+    assert.ok(await clickText(`${tid('team-actions')} button`, 'Przydziel ponownie'));
     await until(async () => (await snapshot()).tasks.filter((t) => t.title === 'Old dashboard tweaks').length === before + 1, 'assigned again');
     log('"Przydziel ponownie" made a new task from the cancelled one');
-    assert.ok(await clickText('.team-task-row', 'Add the /orders endpoint'));
-    assert.ok(await evaluate(`[...document.querySelectorAll('.team-actions .btn')].some((b) => b.textContent.includes('Kopiuj wynik'))`));
+    assert.ok(await clickText(TASK, 'Add the /orders endpoint'));
+    assert.ok(await evaluate(`[...document.querySelectorAll(${js(`${tid('team-actions')} button`)})].some((b) => b.textContent.includes('Kopiuj wynik'))`));
     await shot('08-result');
     // A reply in the thread with QA.
-    await clickText('.automation-panel [role=tab]', 'Wiadomości');
-    assert.ok(await clickText('.team-thread-agent', 'QA'));
-    await type('.team-reply-text', 'I asked the user for a fixture; use the seed script meanwhile.');
-    await click('.team-reply button[type=submit]');
+    await clickText(TAB, 'Wiadomości');
+    assert.ok(await clickText(tidStart('team-thread-agent-'), 'QA'));
+    await type(tid('team-reply-text'), 'I asked the user for a fixture; use the seed script meanwhile.');
+    await click(`${tid('team-reply')} button[type=submit]`);
     await until(async () => (await snapshot()).messages.some((m) => m.toCellId === QA && m.text.startsWith('I asked the user')), 'reply sent');
-    await until(() => evaluate(`document.querySelector('.team-messages').textContent.includes('I asked the user')`), 'reply shown in the thread');
+    await until(() => evaluate(`document.querySelector(${js(tid('team-messages'))}).textContent.includes('I asked the user')`), 'reply shown in the thread');
     log('a reply in the QA thread reached the QA inbox and shows in the thread');
     await shot('09-thread-reply');
     // The worker's wait_for wakes on the user's message from the panel too.
@@ -196,8 +203,8 @@ try {
     await qa.callTool({ name: 'read_inbox', arguments: { acknowledge: true } });
     const qaWait = qa.callTool({ name: 'wait_for', arguments: { timeoutSec: 20 } });
     await sleep(200);
-    await type('.team-reply-text', 'One more thing: keep the old fixture.');
-    await click('.team-reply button[type=submit]');
+    await type(tid('team-reply-text'), 'One more thing: keep the old fixture.');
+    await click(`${tid('team-reply')} button[type=submit]`);
     assert.equal(json(await qaWait).event, 'inbox');
     log('a worker wait_for woke on a message sent from the panel');
   }

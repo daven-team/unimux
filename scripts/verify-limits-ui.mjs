@@ -12,10 +12,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { removeScratch } from './app-env.mjs';
 import { launchApp, scratchRoot, sleep, sshState, writeState } from './ssh-ui-lib.mjs';
+import { tid, tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
+const CARD = tidStart('usage-card-');
+const SPINNING = `${tid('usage-head')} ${tid('refresh-icon')}[data-state="spinning"]`;
 
 const shots = process.argv[2] ?? join(tmpdir(), 'unimux-limits-shots');
 mkdirSync(shots, { recursive: true });
-const shoot = async (app, name, selector = '.usage-panel') => {
+const shoot = async (app, name, selector = tid('usage-panel')) => {
   await app.cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1400, deviceScaleFactor: 1, mobile: false });
   await app.evaluate(`(() => { if (!document.getElementById('shot-style')) { const s = document.createElement('style'); s.id = 'shot-style'; s.textContent = '.side-panel > .usage-panel, .usage-panel { max-height: none !important; }'; document.head.appendChild(s); } return true; })()`);
   await sleep(300);
@@ -96,7 +101,7 @@ try {
     MC_USAGE_CLAUDE_URL: `http://127.0.0.1:${port}/usage`, MC_USAGE_CLAUDE_TOKEN_URL: `http://127.0.0.1:${port}/token`,
     CLAUDE_CONFIG_DIR: null, CLAUDE_CODE_OAUTH_TOKEN: null, ANTHROPIC_API_KEY: null, CODEX_HOME: null,
   };
-  const card = (name) => `[...document.querySelectorAll('.usage-card')].find((c) => c.textContent.includes('${name}@example.com'))`;
+  const card = (name) => `[...document.querySelectorAll(${js(CARD)})].find((c) => c.textContent.includes('${name}@example.com'))`;
   const usageReads = () => seen.filter((r) => r.path === '/usage' && r.auth.includes('support')).length;
   const stubNotifications = (main) => main.stubToasts();
   const shown = async (main) => (await main.toasts()).map((n) => ({ title: n.title, body: n.body }));
@@ -117,7 +122,7 @@ try {
     try {
       await app.until(`${card('support')}.textContent.includes('12%') && !${card('support')}.textContent.includes('dane sprzed')`, 'support read at once', 30_000);
     } catch (error) {
-      console.log(await app.evaluate(`[...document.querySelectorAll('.usage-card')].map((c) => c.textContent).join(' | ')`), JSON.stringify(seen.map((r) => [r.path, r.auth.slice(-12), r.at - started])));
+      console.log(await app.evaluate(`[...document.querySelectorAll(${js(CARD)})].map((c) => c.textContent).join(' | ')`), JSON.stringify(seen.map((r) => [r.path, r.auth.slice(-12), r.at - started])));
       throw error;
     }
     const firstRead = seen.find((r) => r.path === '/usage' && r.auth.includes('support'));
@@ -132,12 +137,12 @@ try {
     fivePercent = 85;
     const before = usageReads();
     const pressed = Date.now();
-    await app.click('.usage-head button[aria-label="Odśwież limity"]');
-    await app.until(`!!document.querySelector('.usage-head .refresh-icon.spinning')`, 'spinner', 3000);
+    await app.click(tid('usage-refresh'));
+    await app.until(`!!document.querySelector(${js(SPINNING)})`, 'spinner', 3000);
     await sleep(delayMs - 1500);
-    if (!(await app.evaluate(`!!document.querySelector('.usage-head .refresh-icon.spinning')`))) throw new Error('the spinner stopped before the read was back');
+    if (!(await app.evaluate(`!!document.querySelector(${js(SPINNING)})`))) throw new Error('the spinner stopped before the read was back');
     await app.until(`${card('support')}.textContent.includes('85%')`, 'refreshed numbers', 20_000);
-    await app.until(`!document.querySelector('.usage-head .refresh-icon.spinning')`, 'spinner stops');
+    await app.until(`!document.querySelector(${js(SPINNING)})`, 'spinner stops');
     if (usageReads() !== before + 1) throw new Error(`refresh reads: ${usageReads() - before}`);
     ok(`the refresh button read support at once (${Date.now() - pressed} ms with a ${delayMs} ms slow server) and spun until the read was back`);
     await sleep(500);
@@ -151,7 +156,7 @@ try {
     await sleep(31_000);
     fivePercent = 92;
     lastRead = Date.now();
-    await app.click('.usage-head button[aria-label="Odśwież limity"]');
+    await app.click(tid('usage-refresh'));
     await app.until(`${card('support')}.textContent.includes('92%')`, 'refreshed 92', 20_000);
     await sleep(500);
     notes = await shown(main);
@@ -159,18 +164,18 @@ try {
     ok('no second notification in the same reset period');
 
     // 4. A click on the notification brings the limits panel (the side panel was folded away, the limits collapsed).
-    await app.evaluate(`document.querySelector('.rail-tile.on')?.click(), true`);
-    await app.until(`!!document.querySelector('.sidebar.collapsed')`, 'sidebar folded');
+    await app.evaluate(`document.querySelector(${js(`${tidStart('rail-tile-')}[aria-selected="true"]`)})?.click(), true`);
+    await app.until(`!!document.querySelector(${js(`${tid('sidebar')}[data-state="collapsed"]`)})`, 'sidebar folded');
     await main.toastClick(0);
-    await app.until(`!document.querySelector('.sidebar.collapsed') && !!document.querySelector('.side-panel .usage-panel .usage-card')`, 'limits panel opened by the click');
+    await app.until(`!document.querySelector(${js(`${tid('sidebar')}[data-state="collapsed"]`)}) && !!document.querySelector(${js(`${tidStart('side-panel-')} ${tid('usage-panel')} ${CARD}`)})`, 'limits panel opened by the click');
     ok('a click on the notification unfolds the side panel with the limits');
 
     // 5. Settings: the group in the "Konta i limity" section (1.1.2; the thresholds are sliders), screenshot.
-    await app.click('.tb-btn[aria-label="Ustawienia"]');
-    await app.until(`[...document.querySelectorAll('.settings-nav [role=tab]')].some((t) => t.textContent === 'Konta i limity')`, 'settings');
-    await app.click('.settings-nav [role=tab]', 'Konta i limity');
+    await app.click(tid('titlebar-settings'));
+    await app.until(`!!document.querySelector(${js(tid('settings-section-providers'))})`, 'settings');
+    await app.click(tid('settings-section-providers'));
     await app.until(`!!document.querySelector('#settings-limits-enabled')`, 'limit settings');
-    const group = `[...document.querySelectorAll('.settings-group')].find((g) => g.querySelector('#settings-limits-enabled'))`;
+    const group = `[...document.querySelectorAll(${js(tid('settings-group'))})].find((g) => g.querySelector('#settings-limits-enabled'))`;
     const values = await app.evaluate(`({ on: document.querySelector('#settings-limits-enabled').checked, five: document.querySelector('#settings-limit-fiveHour-percent').value, seven: document.querySelector('#settings-limit-sevenDay-percent').value, kind: document.querySelector('#settings-limit-fiveHour-percent').type, resets: document.querySelector('#settings-limits-resets').checked })`);
     if (JSON.stringify(values) !== JSON.stringify({ on: true, five: '80', seven: '90', kind: 'range', resets: false })) throw new Error(`defaults: ${JSON.stringify(values)}`);
     await app.evaluate(`(() => { const g = ${group}; g.id = 'limits-group'; g.scrollIntoView(); return true; })()`);

@@ -86,7 +86,7 @@ export function Select({ children, value, onChange, className = '', disabled, au
           if (index >= 0) setActive(index);
         }
       }}>
-      {options.map((option, index) => <div key={option.value} id={`${listId}-${index}`} data-testid={`select-option-${option.value}`} role="option" data-index={index} aria-selected={index === selected} aria-disabled={option.disabled || undefined}
+      {options.map((option, index) => <div key={option.value} id={`${listId}-${index}`} data-testid={`select-option-${option.value}`} role="option" data-index={index} aria-selected={index === selected} aria-disabled={option.disabled || undefined} data-state={index === active ? 'focused' : undefined}
         className={`select-option ${index === active ? 'focused' : ''}`} title={option.title} lang={option.lang}
       onPointerMove={() => { if (!option.disabled) setActive(index); }} onClick={() => choose(index)}>
         <span data-testid="select-label" className="select-option-label">{option.label}</span><span className="select-check" aria-hidden="true">{index === selected ? '✓' : ''}</span>

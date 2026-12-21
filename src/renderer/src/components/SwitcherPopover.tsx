@@ -128,7 +128,7 @@ export function SwitcherPopover({ anchor, panel, settings, providers, onClose }:
       const value = settings[field][provider] ?? '';
       const listed = value && !options.some((o) => o.key === value) ? [...options, { key: value, label: value }] : options;
       const id = `switcher-pop-${field}-${provider}`;
-      return <div className="switcher-pop-field">
+      return <div data-testid="switcher-pop-field" className="switcher-pop-field">
         <label htmlFor={id}>{prefix}{title}</label>
         <Select id={id} className="select switcher-pop-select" value={value}
           onChange={(e) => { const key = e.target.value || undefined; set((current) => ({ [field]: { ...current[field], [provider]: key } })); }}>
@@ -150,7 +150,7 @@ export function SwitcherPopover({ anchor, panel, settings, providers, onClose }:
       // React events bubble through the portal to the panel: its own menus are not for the card.
       onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}>
       <div className="switcher-pop-head">
-        <div className="switcher-pop-title">
+        <div data-testid="switcher-pop-title" className="switcher-pop-title">
           <span className={`switcher-pop-dot ${on ? 'on' : ''}`} aria-hidden />
           <label htmlFor="switcher-pop-enabled">{tr('Switcher')}</label>
         </div>
@@ -180,17 +180,17 @@ export function SwitcherPopover({ anchor, panel, settings, providers, onClose }:
             </div>;
           })}
         </div>
-        <label className="switcher-pop-switch" htmlFor="switcher-pop-return">
+        <label data-testid="switcher-pop-switch" className="switcher-pop-switch" htmlFor="switcher-pop-return">
           <span>{tr('Wracaj na konto podstawowe po resecie')}</span>
           <input id="switcher-pop-return" className="setting-switch" type="checkbox" role="switch" checked={settings.returnHome} onChange={(e) => set({ returnHome: e.target.checked })} />
         </label>
-        {hasCodex && <label className="switcher-pop-switch" htmlFor="switcher-pop-codex">
+        {hasCodex && <label data-testid="switcher-pop-switch" className="switcher-pop-switch" htmlFor="switcher-pop-codex">
           <span>{tr('Także konta Codex')}</span>
           <input id="switcher-pop-codex" className="setting-switch" type="checkbox" role="switch" checked={settings.codex} onChange={(e) => set({ codex: e.target.checked })} />
         </label>}
       </fieldset>
       <div className="switcher-pop-foot">
-        <button type="button" className="switcher-pop-link" onClick={() => { onClose(); openAccountSettings(); }}>{tr('Wszystkie ustawienia…')}</button>
+        <button type="button" data-testid="switcher-pop-link" className="switcher-pop-link" onClick={() => { onClose(); openAccountSettings(); }}>{tr('Wszystkie ustawienia…')}</button>
       </div>
     </div>,
     document.body,

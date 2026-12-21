@@ -301,7 +301,7 @@ export function SettingsPage() {
   return <div data-testid="settings-page" className="settings-page">
     <nav data-testid="settings-nav" className="settings-nav" aria-label={tr('Ustawienia')}>
       <div className="settings-nav-title"><TSettings />{tr('Ustawienia')}</div>
-      <label className="settings-search">
+      <label data-testid="settings-search" className="settings-search">
         <ISearch />
         <input type="search" aria-label={tr('Szukaj w ustawieniach')} placeholder={tr('Szukaj w ustawieniach') + '…'} value={query}
           onChange={(e) => { setQuery(e.target.value); contentRef.current?.scrollTo({ top: 0 }); }}
@@ -334,7 +334,7 @@ export function SettingsPage() {
       aria-labelledby={searching ? undefined : `${settingsId}-section-${section}`} aria-label={searching ? tr('Szukaj w ustawieniach') : undefined} tabIndex={0}>
       {searching
         ? <>
-          {sections.map((label, index) => <section key={label} className="settings-section">
+          {sections.map((label, index) => <section key={label} data-testid="settings-content-section" className="settings-section">
             <h2 data-testid="settings-content-title">{tr(label)}</h2>
             <div className="settings-groups">{body(index)}</div>
           </section>)}

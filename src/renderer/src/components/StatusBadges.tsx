@@ -18,9 +18,9 @@ export function StatusBadges({ counts }: { counts: StatusCounts }) {
   const shown = items.filter(([, , n]) => n > 0);
   if (!shown.length) return null;
   return (
-    <span className="badges">
+    <span data-testid="badges" className="badges">
       {shown.map(([k, kind, n, label]) => (
-        <span key={k} className={`badge ${k}`} title={`${n} ${label}`}>
+        <span key={k} data-testid={`badge-${k}`} className={`badge ${k}`} title={`${n} ${label}`}>
           <StatusMark kind={kind} />
           <span className="n">{n}</span>
         </span>

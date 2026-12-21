@@ -16,6 +16,14 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { removeScratch, scratchHome, scrubAppEnv } from './app-env.mjs';
 import { isMainPage, requireBuild, spawnApp } from './real-app.mjs';
+import { tid, tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
+const CELL = `${tidStart('cell-')}[data-cell-id]`;
+const TAB = `${tid('team-panel')} [role=tab]`;
+const TASK = tidStart('team-task-');
+const STUCK_ROW = tidStart('team-stuck-row-');
+const RUN = tidStart('team-run-');
 
 if (process.platform !== 'win32') { console.log('skip: Windows only (PowerShell and the claude.cmd stand-in)'); process.exit(0); }
 requireBuild();
@@ -107,7 +115,7 @@ try {
   const text = (selector) => evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].map((e) => e.textContent)`);
   const snapshot = () => evaluate('window.mc.loadSnapshot().then((s) => s.state.automation)');
 
-  await until(() => evaluate('Boolean(window.mc && document.querySelector(".cell"))'), 'renderer boot');
+  await until(() => evaluate(`Boolean(window.mc && document.querySelector(${js(CELL)}))`), 'renderer boot');
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1360, height: 900, deviceScaleFactor: 1, mobile: false });
   const info = await until(async () => { const i = await evaluate('window.mc.getMcpInfo()'); return i.running && i; }, 'MCP server');
   const configFile = (cellId) => join(data, 'mcp', `${cellId}.json`);
@@ -121,50 +129,50 @@ try {
   }
   await until(async () => (await evaluate('window.mc.getMcpInfo()')).connectedCellIds?.includes(WEB), 'the web worker connected');
 
-  assert.ok(await click('.team-toggle'), 'the team toggle in the title bar');
-  await until(() => evaluate('Boolean(document.querySelector(".automation-panel"))'), 'team panel');
+  assert.ok(await click(tid('team-toggle')), 'the team toggle in the title bar');
+  await until(() => evaluate(`Boolean(document.querySelector(${js(tid('team-panel'))}))`), 'team panel');
   // The API worker's CLI fails 1 s after its start; the archived Docs agent's task is stuck at once.
-  await until(async () => (await text('.team-stuck-row')).some((t) => t.includes('API')), 'the banner names the API worker', 30000);
+  await until(async () => (await text(STUCK_ROW)).some((t) => t.includes('API')), 'the banner names the API worker', 30000);
   const exitCode = await evaluate(`window.__mc?.terminals?.detail?.(${JSON.stringify(API)}) ?? null`);
   console.log(`     API terminal detail: ${JSON.stringify(exitCode)}`);
-  const rows = await text('.team-task-row');
+  const rows = await text(TASK);
   assert.ok(rows.some((r) => r.includes('Orders page with filters') && /W trakcie od 12 min/.test(r)), `time in progress: ${rows.join(' | ')}`);
   assert.ok(rows.some((r) => r.includes('Add the /orders endpoint') && /W kolejce od 4 min/.test(r)), 'time queued');
   log('rows show how long a task is in its state');
-  const tags = await text('.team-task-row .team-stuck-tag');
+  const tags = await text(`${TASK} ${tid('team-stuck-tag')}`);
   assert.ok(tags.some((t) => t.startsWith('Agent zakończył działanie')), `ended badge: ${tags}`);
   // 1.1.4: the task of the agent in the closed grid was cancelled at start ("agent closed"); it is not stuck any more.
   const docs = (await snapshot()).tasks.find((t) => t.id === 't-docs');
   assert.ok(docs?.status === 'cancelled' && docs.cancelReason === 'agent closed', `the closed agent's task is cancelled: ${JSON.stringify(docs)}`);
-  assert.ok(!(await text('.team-task-row')).find((r) => r.includes('Orders page'))?.includes('Agent'), 'the running web worker has no badge');
+  assert.ok(!(await text(TASK)).find((r) => r.includes('Orders page'))?.includes('Agent'), 'the running web worker has no badge');
   log(`badges: ${tags.join(', ')}`);
-  const head = await text('.team-stuck-title');
-  console.log(`     banner: ${head[0]} | ${(await text('.team-stuck-row')).join(' | ')}`);
+  const head = await text(tid('team-stuck-title'));
+  console.log(`     banner: ${head[0]} | ${(await text(STUCK_ROW)).join(' | ')}`);
   await shot('10-stuck-banner');
 
   // The QA worker runs but never connects: after 90 s without MCP (plus up to one 30 s tick of the panel's clock).
-  await until(async () => (await text('.team-stuck-row')).some((t) => t.includes('QA')), 'the never-started QA worker', 140000);
-  const all = await text('.team-stuck-title');
+  await until(async () => (await text(STUCK_ROW)).some((t) => t.includes('QA')), 'the never-started QA worker', 140000);
+  const all = await text(tid('team-stuck-title'));
   assert.equal(all[0], '3 zadania stoją: agent nie działa');
   log(`banner: ${all[0]}`);
   await shot('11-stuck-banner-all');
-  assert.ok(await clickText('.team-task-row', 'End-to-end checkout tests'));
-  await until(() => evaluate(`Boolean(document.querySelector('.team-stuck-callout'))`), 'the reason in the task detail');
+  assert.ok(await clickText(TASK, 'End-to-end checkout tests'));
+  await until(() => evaluate(`Boolean(document.querySelector(${js(tid('team-stuck-callout'))}))`), 'the reason in the task detail');
   await shot('12-stuck-detail-never-started');
-  assert.ok(await clickText('.automation-panel [role=tab]', 'Agenci'));
-  const agentRuns = await text('.team-agent-run');
+  assert.ok(await clickText(TAB, 'Agenci'));
+  const agentRuns = await text(RUN);
   console.log(`     agents: ${agentRuns.join(' | ')}`);
   assert.ok(agentRuns.some((t) => t === 'Nie wystartował'), 'never started on the agent row');
   assert.ok(agentRuns.some((t) => t.startsWith('Zakończony')), 'ended on the agent row');
-  assert.ok(await evaluate(`Boolean(document.querySelector('.team-agent.stuck.ended .smark.error') && document.querySelector('.team-agent.stuck.never-started .smark.idle'))`), 'the error mark and the dashed ring');
-  const apiTitle = await evaluate(`document.querySelector('.team-agent-run.ended')?.title`);
+  assert.ok(await evaluate(`Boolean(document.querySelector(${js(`${tidStart('team-agent-')}[data-state="ended"] ${tid('state-mark')}[data-state="error"]`)}) && document.querySelector(${js(`${tidStart('team-agent-')}[data-state="never-started"] ${tid('state-mark')}[data-state="idle"]`)}))`), 'the error mark and the dashed ring');
+  const apiTitle = await evaluate(`document.querySelector(${js(`${RUN}[data-state="ended"]`)})?.title`);
   console.log(`     ended agent tooltip: ${apiTitle}`);
   await shot('14-stuck-agents');
-  assert.ok(await clickText('.automation-panel [role=tab]', 'Zadania'));
+  assert.ok(await clickText(TAB, 'Zadania'));
 
   // "Uruchom ponownie z zadaniem" of the API worker: it starts again with its task.
   const before = startsOf(API).length;
-  assert.ok(await evaluate(`(() => { const row = [...document.querySelectorAll('.team-stuck-row')].find((r) => r.textContent.includes('API')); const b = row?.querySelector('.btn.primary'); b?.click(); return !!b; })()`));
+  assert.ok(await evaluate(`(() => { const row = [...document.querySelectorAll(${js(STUCK_ROW)})].find((r) => r.textContent.includes('API')); const b = row?.querySelector(${js(tid('team-stuck-restart'))}); b?.click(); return !!b; })()`));
   const again = await until(() => startsOf(API).length > before && startsOf(API).at(-1), 'the API worker started again', 20000);
   assert.ok(again.args.some((a) => a.includes('[Unimux task t-api]')), `the start carries the task: ${JSON.stringify(again.args).slice(0, 200)}`);
   log(`"Uruchom ponownie z zadaniem" started the API worker again with its task: ${JSON.stringify(again.args).slice(0, 120)}`);

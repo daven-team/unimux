@@ -47,7 +47,7 @@ export function PercentSlider({ id, value, label, disabled, onCommit, min = THRE
 
   const shown = draft ?? value;
   const ratio = (shown - min) / (max - min || 1);
-  return <span className={`threshold-slider ${disabled ? 'disabled' : ''}`}>
+  return <span data-testid="threshold-slider" className={`threshold-slider ${disabled ? 'disabled' : ''}`}>
     <input id={id} type="range" min={min} max={max} step={1} value={shown} disabled={disabled}
       aria-label={label} aria-valuetext={`${shown}%`}
       style={{ '--fill': ratio } as CSSProperties}

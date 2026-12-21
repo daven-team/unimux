@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { removeScratch, scrubAppEnv } from './app-env.mjs';
 import { killTree, sleep } from './ssh-ui-lib.mjs';
 import { isMainPage, spawnApp } from './real-app.mjs';
+import { tid, tidStart } from './testids.mjs';
 
 const port = Number(process.env.MC_DEBUG_PORT ?? 9406);
 const root = mkdtempSync(join('D:\\Projekty', '_tmp-status-ui-'));
@@ -120,7 +121,7 @@ try {
     while (Date.now() - start < ms) { if (await evaluate(expression).catch(() => false)) return; await sleep(150); }
     throw new Error(`timeout: ${label}`);
   };
-  const pill = (id) => `(document.querySelector('[data-cell-id="${id}"] .status-text')?.textContent ?? '')`;
+  const pill = (id) => `(document.querySelector(${JSON.stringify(`${tid(`cell-${id}`)} ${tidStart('status-')}`)})?.textContent ?? '')`;
   const screen = (id) => `(() => { const rows = document.querySelectorAll('[data-cell-id="${id}"] .xterm-rows > div'); return [...rows].map((r) => r.textContent).join('\\n'); })()`;
   // Samples both pills every 250 ms and records every change.
   const last = {};

@@ -49,7 +49,7 @@ export function WaitingBadge() {
   const { tr } = useI18n();
   const count = useWaitingCount();
   if (!count) return null;
-  return <span className="rail-badge" aria-label={tr('Czeka na Ciebie: {n}', { n: count })}>{count > 99 ? '99+' : count}</span>;
+  return <span data-testid="rail-badge" className="rail-badge" aria-label={tr('Czeka na Ciebie: {n}', { n: count })}>{count > 99 ? '99+' : count}</span>;
 }
 
 export function WaitingPanel() {
@@ -80,9 +80,9 @@ export function WaitingPanel() {
   };
 
   return (
-    <div className="waiting-panel">
+    <div data-testid="waiting-panel" className="waiting-panel">
       {anyMuted && (
-        <label className="waiting-filter" title={tr('Komórki z wyciszonymi alertami nie są liczone w plakietce.')}>
+        <label data-testid="waiting-filter" className="waiting-filter" title={tr('Komórki z wyciszonymi alertami nie są liczone w plakietce.')}>
           <input type="checkbox" checked={hideMuted} onChange={(e) => setHideMuted(e.target.checked)} />
           <span>{tr('Ukryj wyciszone')}</span>
         </label>
@@ -94,7 +94,7 @@ export function WaitingPanel() {
         </PanelEmpty>
       )}
       {!!rows.length && (
-        <div ref={list} className="waiting-list" role="list" onKeyDown={onKeyDown}>
+        <div ref={list} data-testid="waiting-list" className="waiting-list" role="list" onKeyDown={onKeyDown}>
           {rows.map(({ entry, info }) => {
             const what = waitText(entry);
             const age = waitAge(entry.since, now);
@@ -103,6 +103,8 @@ export function WaitingPanel() {
               <div key={entry.cellId} role="listitem">
                 <button
                   type="button"
+                  data-testid={`waiting-item-${entry.cellId}`}
+                  data-state={entry.muted ? 'muted' : undefined}
                   className={`waiting-row ${waitTone(entry.kind)} ${entry.muted ? 'muted' : ''}`}
                   data-cell={entry.cellId}
                   onClick={() => revealWaiting(entry.cellId)}
@@ -110,12 +112,12 @@ export function WaitingPanel() {
                   <span className="waiting-agent"><AgentMark agent={info.agent} /></span>
                   <span className="waiting-main">
                     <span className="waiting-line">
-                      <span className="waiting-name" title={info.label}>{info.label}</span>
+                      <span data-testid="waiting-name" className="waiting-name" title={info.label}>{info.label}</span>
                       {entry.muted && <span className="waiting-muted" title={tr('Alerty tej komórki są wyciszone')} aria-label={tr('Alerty tej komórki są wyciszone')}><MutedIcon /></span>}
-                      <span className="waiting-age" title={tr('Czeka od {time}', { time: since })}>{tr(age.key, age.params)}</span>
+                      <span data-testid="waiting-age" className="waiting-age" title={tr('Czeka od {time}', { time: since })}>{tr(age.key, age.params)}</span>
                     </span>
-                    <span className="waiting-what">{tr(what.key, what.params)}</span>
-                    <span className="waiting-place" title={info.place}>{info.place}{info.detached ? ` · ${tr('w osobnym oknie')}` : ''}</span>
+                    <span data-testid="waiting-what" className="waiting-what">{tr(what.key, what.params)}</span>
+                    <span data-testid="waiting-place" className="waiting-place" title={info.place}>{info.place}{info.detached ? ` · ${tr('w osobnym oknie')}` : ''}</span>
                   </span>
                 </button>
               </div>

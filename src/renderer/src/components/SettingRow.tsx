@@ -12,8 +12,8 @@ export function SettingRow({ title, hint, htmlFor, children }: { title: ReactNod
 
 /** A titled card of settings; a page with several topics shows several of them. */
 export function SettingsGroup({ title, description, children }: { title?: ReactNode; description?: ReactNode; children: ReactNode }) {
-  return <section className="settings-group">
-    {title && <h3 className="settings-group-title">{title}</h3>}
+  return <section data-testid="settings-group" className="settings-group">
+    {title && <h3 data-testid="settings-group-title" className="settings-group-title">{title}</h3>}
     {description && <p className="settings-group-desc">{description}</p>}
     <div data-testid="settings-card" className="settings-card">{children}</div>
   </section>;

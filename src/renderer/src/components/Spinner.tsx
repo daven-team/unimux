@@ -20,7 +20,7 @@ export function useHoldBusy(busy: boolean, minMs = 700): boolean {
  * idle button costs nothing). Static with reduced motion.
  */
 export function RefreshIcon({ spinning }: { spinning: boolean }) {
-  return <span className={`refresh-icon ${spinning ? 'spinning' : ''}`} aria-hidden><IRestart /></span>;
+  return <span data-testid="refresh-icon" data-state={spinning ? 'spinning' : undefined} className={`refresh-icon ${spinning ? 'spinning' : ''}`} aria-hidden><IRestart /></span>;
 }
 
 /** A small busy ring (`className` styles it) that turns smoothly while it is shown (`.busy-ring` in styles.css). */
