@@ -1,6 +1,7 @@
 // Pure helpers for finding the agent CLIs (Claude Code, Codex): types, official install data,
 // PATH arithmetic and the "may this cell start?" decision. No I/O, so everything is unit-tested.
 import type { Profile } from './types';
+import type { ProviderId } from './providers';
 
 export type CliId = 'claude' | 'codex';
 export const CLI_IDS: readonly CliId[] = ['claude', 'codex'];
@@ -23,7 +24,7 @@ export interface CliStatus {
   reason?: CliReason;
   checkedAt: number;
 }
-export type CliStatusMap = Partial<Record<CliId, CliStatus>>;
+export type CliStatusMap = Partial<Record<ProviderId, CliStatus>>;
 
 // ── official documentation and install commands (allow-list; the renderer only ever sends a CliId) ──
 
@@ -33,11 +34,11 @@ export const CLI_DOCS: Record<CliId, string> = {
 };
 export const docsUrl = (cli: CliId): string => CLI_DOCS[cli];
 
-export type InstallMethod = 'native' | 'npm' | 'brew' | 'winget';
+export type InstallMethod = 'native' | 'npm' | 'brew' | 'winget' | 'scoop' | 'script' | 'manual';
 export type InstallPlatform = 'win32' | 'darwin' | 'linux';
 
 /** Exact official commands (verified against the vendors' documentation); null = not offered on that platform. */
-const INSTALL: Record<CliId, Record<InstallMethod, { win32: string | null; posix: string | null }>> = {
+const INSTALL: Record<CliId, Partial<Record<InstallMethod, { win32: string | null; posix: string | null }>>> = {
   claude: {
     native: { win32: 'irm https://claude.ai/install.ps1 | iex', posix: 'curl -fsSL https://claude.ai/install.sh | bash' },
     npm: { win32: 'npm install -g @anthropic-ai/claude-code', posix: 'npm install -g @anthropic-ai/claude-code' },
@@ -53,7 +54,7 @@ const INSTALL: Record<CliId, Record<InstallMethod, { win32: string | null; posix
 };
 
 export function installCommand(cli: CliId, platform: InstallPlatform, method: InstallMethod): string | null {
-  return INSTALL[cli][method][platform === 'win32' ? 'win32' : 'posix'];
+  return INSTALL[cli][method]?.[platform === 'win32' ? 'win32' : 'posix'] ?? null;
 }
 
 /** Methods the vendors document for a platform, the recommended one first. */

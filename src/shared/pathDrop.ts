@@ -110,7 +110,9 @@ export const normalizePathMode = (value: unknown): PathMode | undefined => (PATH
  * else the agent that was seen starting in it (see agentInfer.ts), else the quoted shell format.
  */
 export function resolveDropTarget(cli: CliKind, override: unknown, inferred: 'claude' | 'codex' | null): DropTarget {
-  if (cli !== 'shell') return cli;
+  if (cli === 'claude' || cli === 'codex') return cli;
+  // 1.3.0: another provider's cell gets the quoted shell format.
+  if (cli !== 'shell') return 'shell';
   return normalizePathMode(override) ?? inferred ?? 'shell';
 }
 

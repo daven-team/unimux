@@ -4,6 +4,7 @@
 use super::Platform;
 use super::grid::{self, MAX_CELLS};
 use super::js::{self, Js, Throw};
+use super::providers;
 use super::remote;
 use super::settings;
 use super::shortcuts;
@@ -189,6 +190,9 @@ fn normalize_settings(rs: Option<&Value>, d: &Map<String, Value>, platform: Plat
     }
     // 1.2.8: PostgreSQL functions whose call makes an agent's query ask, on top of the built-in list (bare names, `name*`).
     s.insert("agentSqlAskFunctions".into(), json!(settings::normalize_sql_ask_functions(g("agentSqlAskFunctions"))));
+    // 1.3.0: per-provider settings; custom and endpoint keys need their custom provider or endpoint (absent stays absent).
+    let customs = providers::customs_of(rs);
+    put_opt(&mut s, "providers", providers::normalize_providers(g("providers"), Some(&customs)));
     for k in settings::LEGACY_ALERT_KEYS {
         s.shift_remove(k);
     }

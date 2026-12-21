@@ -43,7 +43,18 @@ pub enum CliId {
     Codex,
 }
 
+impl From<CliId> for unimux_providers::ProviderId {
+    fn from(id: CliId) -> Self {
+        unimux_providers::ProviderId::new(id.as_str()).expect("builtin")
+    }
+}
+
 impl CliId {
+    /// The Claude or Codex id of a provider id; None for every other provider.
+    pub fn from_provider(id: &unimux_providers::ProviderId) -> Option<CliId> {
+        CliId::parse(id.as_str())
+    }
+
     /// `CLI_IDS`, in this order.
     pub const ALL: [CliId; 2] = [CliId::Claude, CliId::Codex];
 

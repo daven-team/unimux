@@ -3,6 +3,7 @@
 // file (the notes' save dialog), to the clipboard or as a note.
 import { capText, exportBaseName, renderConvMarkdown, type ConvExportData, type ConvExportSource, type MarkdownLabels } from '../../shared/convExport';
 import { NOTE_LIMITS } from '../../shared/notes';
+import { isCliId } from '../../shared/cliStatus';
 import { exportFileName } from '../../shared/noteTools';
 import { findCell, getProfile } from '../../shared/state';
 import { tr } from './i18n';
@@ -17,7 +18,7 @@ export function cellExportSource(cellId: string | null | undefined): ConvExportS
   if (!cell || cell.ssh || !cell.session) return null;
   const cli = getProfile(getS(), cell.profileId).cli;
   if (cli === 'shell') return null;
-  return { cli: cell.session.cli, id: cell.session.id };
+  return isCliId(cell.session.cli) ? { cli: cell.session.cli, id: cell.session.id } : null;
 }
 
 /** Is the cell one whose conversation can be exported (a Claude or Codex cell, even before its first turn)? */

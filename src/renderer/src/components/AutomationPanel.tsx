@@ -12,6 +12,7 @@ import {
   type Stuck, type StuckAgent, type TaskGroupId,
 } from '../../../shared/teamPanel';
 import type { AppState, Cell, Tab } from '../../../shared/types';
+import { isCliId } from '../../../shared/cliStatus';
 import { waitAge } from '../../../shared/waiting';
 import { focusCell } from '../actions';
 import { changeAgentRole } from '../agentRoles';
@@ -124,7 +125,7 @@ export function AutomationPanel() {
     const s = { profiles } as AppState;
     return project?.tabs.flatMap((grid) => grid.cells.flatMap((cell) => {
       const profile = getProfile(s, cell.profileId);
-      if (profile.cli === 'shell' || cell.ssh) return [];
+      if (!isCliId(profile.cli) || cell.ssh) return [];
       return [{ cell, grid, cli: profile.cli, name: cell.name ?? shownProfileName(profile, cellShell(cell, shell), tr) }];
     })) ?? [];
   }, [project, profiles, shell, tr]);
@@ -134,7 +135,7 @@ export function AutomationPanel() {
     const s = { profiles } as AppState;
     return new Map(project?.archive.flatMap((grid) => grid.cells.flatMap((cell) => {
       const profile = getProfile(s, cell.profileId);
-      return profile.cli === 'shell' ? [] : [[cell.id, { name: cell.name ?? shownProfileName(profile, cellShell(cell, shell), tr), cli: profile.cli }] as const];
+      return !isCliId(profile.cli) ? [] : [[cell.id, { name: cell.name ?? shownProfileName(profile, cellShell(cell, shell), tr), cli: profile.cli }] as const];
     })) ?? []);
   }, [project, profiles, shell, tr]);
   const name = (cellId?: string) => !cellId ? tr('Ty') : agentOf.get(cellId)?.name ?? (archived.has(cellId) ? tr('{name} (zamknięta siatka)', { name: archived.get(cellId)!.name }) : tr('Agent niedostępny'));

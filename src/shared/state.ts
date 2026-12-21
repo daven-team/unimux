@@ -28,6 +28,7 @@ import { normalizeDbConnections, normalizeDbGroupColors } from './db';
 import { NOTE_LIMITS, normalizeNotes } from './notes';
 import { normalizePromptQueue } from './promptQueue';
 import { normalizeSqlAskFunctions } from './sqlAskFunctions';
+import { normalizeProviderPrefsMap, providerCustomsOf } from './providers';
 import type {
   AppState, ArchivedTab, Cell, Note, Preset, Profile, Project, Settings, Snippet, Tab, Worktree,
 } from './types';
@@ -536,6 +537,8 @@ export function normalizeState(raw: unknown, platform: AppPlatform = 'win32'): A
       agentTools: r.settings?.agentTools !== false,
       agentToolsConfirm: r.settings?.agentToolsConfirm !== false,
       agentSqlAskFunctions: normalizeSqlAskFunctions(r.settings?.agentSqlAskFunctions),
+      // 1.3.0: per-provider settings; custom and endpoint keys need their custom provider or endpoint (absent stays absent).
+      providers: normalizeProviderPrefsMap(r.settings?.providers, providerCustomsOf(r.settings)),
     },
     // A damaged project (no id or path) or tab is dropped or repaired on its own instead of rejecting the whole file.
     projects: (r.projects as unknown[]).filter((p): p is Project => isRecord(p) && typeof p.id === 'string' && typeof p.path === 'string').map((p) => ({

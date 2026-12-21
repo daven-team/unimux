@@ -9,7 +9,7 @@ import { cellShell, shownProfileName } from '../../../shared/profiles';
 import { sshHeaderName } from '../../../shared/ssh';
 import { getProfile } from '../../../shared/state';
 import { waitAge, waitText, waitTone, type WaitingEntry } from '../../../shared/waiting';
-import type { AppState } from '../../../shared/types';
+import type { AppState, CliKind } from '../../../shared/types';
 import { useI18n } from '../i18n';
 import { useStore } from '../store';
 import { revealWaiting, setHideMuted, useWaitClock, useWaitingCount, useWaitingEntries, useWaitingPrefs } from '../waiting';
@@ -22,7 +22,7 @@ const MutedIcon = () => (
   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0M3 3l18 18" /></svg>
 );
 
-interface RowInfo { label: string; place: string; agent: 'claude' | 'codex' | 'ssh' | 'shell'; detached: boolean }
+interface RowInfo { label: string; place: string; agent: CliKind | 'ssh'; detached: boolean }
 
 /** The label, the grid and project, the kind of agent and whether a detached window has the cell (also for the palette). */
 export function waitingRowInfo(s: Pick<AppState, 'projects' | 'profiles' | 'settings' | 'sshHosts' | 'detachedWindows'>, entry: WaitingEntry, sessionTitles: Record<string, string>, tr: ReturnType<typeof useI18n>['tr'], owners: Map<string, string>): RowInfo | null {

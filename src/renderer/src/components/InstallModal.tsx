@@ -17,7 +17,7 @@ type Session = { sessionId: string; ptyId: string };
 /** After a successful install opened for a login: how long the result stays on screen before that login starts. */
 const CONTINUE_AFTER_MS = 1500;
 
-const METHOD_NAMES: Record<InstallMethod, string> = { native: '', winget: 'WinGet', brew: 'Homebrew', npm: 'npm' };
+const METHOD_NAMES: Partial<Record<InstallMethod, string>> = { native: '', winget: 'WinGet', brew: 'Homebrew', npm: 'npm' };
 
 /**
  * Guided install of a missing agent CLI. Step 1 lists only the methods that can work on this computer, each with its
@@ -153,7 +153,7 @@ export function InstallModal({ cli }: { cli: CliId }) {
     window.setTimeout(() => setCopied(false), 1500);
   };
 
-  const methodLabel = (m: InstallMethod) => (m === 'native' ? tr('Oficjalny instalator') : METHOD_NAMES[m]);
+  const methodLabel = (m: InstallMethod) => (m === 'native' ? tr('Oficjalny instalator') : METHOD_NAMES[m] ?? m);
   const methodText = (m: InstallMethod) => {
     if (m === 'native') return tr('Skrypt instalacyjny producenta. Instaluje w katalogu użytkownika, bez uprawnień administratora.');
     if (m === 'npm') return tr('Instalacja globalna przez npm.');

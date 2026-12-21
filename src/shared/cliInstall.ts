@@ -3,6 +3,7 @@
 // reason. No I/O, so everything is unit-tested. The renderer never supplies a command, only {cli, method}.
 import { installCommand, isCliId, parseVersion, type CliId, type InstallMethod, type InstallPlatform } from './cliStatus';
 import type { ShellKind } from './types';
+import type { ProviderId } from './providers';
 
 export const INSTALL_METHODS: readonly InstallMethod[] = ['native', 'winget', 'brew', 'npm'];
 export const isInstallMethod = (value: unknown): value is InstallMethod => typeof value === 'string' && (INSTALL_METHODS as readonly string[]).includes(value);
@@ -15,7 +16,7 @@ export const isAuxPtyId = (id: string): boolean => id.startsWith('auth:') || id.
 export type InstallReason = 'network' | 'proxy' | 'permission' | 'npmMissing' | 'policy' | 'notOnPath' | 'timeout' | 'aborted' | 'generic';
 export const INSTALL_REASONS: readonly InstallReason[] = ['network', 'proxy', 'permission', 'npmMissing', 'policy', 'notOnPath', 'timeout', 'aborted', 'generic'];
 
-export interface InstallRequest { cli: CliId; method: InstallMethod }
+export interface InstallRequest { cli: ProviderId; method: InstallMethod }
 
 /** Progress pushed to the renderer on `install:state`. `dir` is the folder the CLI is expected in / was found in. */
 export type InstallState =

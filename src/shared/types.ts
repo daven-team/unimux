@@ -16,8 +16,10 @@ import type { SftpPlaces } from './sftpView';
 import type { DbConnection } from './db';
 import type { StripScope } from './workspaceOrder';
 import type { PromptQueue } from './promptQueue';
+import type { ProviderId, ProviderPrefs } from './providers';
 
-export type CliKind = 'claude' | 'codex' | 'shell';
+/** 1.3.0: any provider id (an id this build does not know is kept verbatim and starts a shell) or a plain shell. */
+export type CliKind = ProviderId | 'shell';
 /** A forced path format of a shell cell: Claude (@path), Codex (plain path) or the quoted shell form. */
 export type PathMode = 'claude' | 'codex' | 'shell';
 
@@ -31,7 +33,7 @@ export interface Profile {
 }
 
 export interface CellSession {
-  cli: 'claude' | 'codex';
+  cli: ProviderId;
   id: string;
   /** Explicitly chosen by the user; transcript timestamp guesses cannot authorize delivery. */
   confirmed?: boolean;
@@ -248,6 +250,8 @@ export interface Settings {
   agentToolsConfirm: boolean;
   /** 1.2.8: PostgreSQL functions whose call makes an agent's `query` ask first, on top of the built-in list (shared/sqlAskFunctions.ts): bare lower-case names, `name*` a prefix. */
   agentSqlAskFunctions: string[];
+  /** 1.3.0: per-provider settings (shared/providers.ts normalizeProviderPrefsMap); absent until the first change. */
+  providers?: Record<ProviderId, ProviderPrefs>;
 }
 
 export interface AppState {
@@ -310,7 +314,7 @@ export type ProjectFilePreview =
   | { kind: 'error'; message: string };
 
 export interface SessionInfo {
-  cli: 'claude' | 'codex';
+  cli: ProviderId;
   id: string;
   cwd: string;
   title: string;

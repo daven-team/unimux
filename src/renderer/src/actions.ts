@@ -15,6 +15,7 @@ import { spawnStartsPty } from '../../shared/restartMute';
 import { snapshotCellRects } from './gridMotion';
 import { sessionSearchPaths } from '../../shared/sessionTrack';
 import { sshSpecName, sshStartEffects } from '../../shared/ssh';
+import type { ProviderId } from '../../shared/providers';
 import type { CellSession, Profile, SessionInfo, Snippet, Tab, Worktree, WorktreeInspection, WorktreeInspectResult, WorktreeRemoveResult } from '../../shared/types';
 import { askChoice, askText, getS, getUi, setUi, toast, update, type InstallThen } from './store';
 import { addFolder, updateFolder } from '../../shared/projectFolders';
@@ -794,7 +795,7 @@ export function selectTab(projectId: string, tab: Tab): void {
 
 // ── sessions ────────────────────────────────────────────────────────────────
 
-function profileFor(cli: 'claude' | 'codex'): Profile {
+function profileFor(cli: ProviderId): Profile {
   const s = getS();
   const last = s.profiles.find((p) => p.id === s.settings.lastProfileId);
   return last?.cli === cli ? last : (s.profiles.find((p) => p.cli === cli) ?? getProfile(s, 'shell'));

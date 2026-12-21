@@ -41,6 +41,7 @@ import { waitAge, waitText } from '../../../shared/waiting';
 import { currentWaiting, revealWaiting, stepToWaiting } from '../waiting';
 import { waitingRowInfo } from './WaitingPanel';
 import { TWaiting } from './icons';
+import { isCliId } from '../../../shared/cliStatus';
 import { useUsage } from '../usage';
 import { switchToBest } from './UsagePanel';
 import { claudeLoginActions } from '../../../shared/usage';
@@ -212,7 +213,7 @@ function PaletteInner() {
           const title = cellLabel(c, sessionTitles, profile.name);
           const conversation = c.session ? sessionTitles[c.session.id]?.trim() : undefined;
           const where = `${p.name} · ${t.name}`;
-          out.push({ kind: tr('Agent'), title, icon: <ProviderIcon provider={profile.cli} size={14} />, desc: conversation && conversation !== title ? `${conversation} · ${where}` : where, run: () => focusCell(c.id) });
+          out.push({ kind: tr('Agent'), title, icon: isCliId(profile.cli) ? <ProviderIcon provider={profile.cli} size={14} /> : <IPrompt />, desc: conversation && conversation !== title ? `${conversation} · ${where}` : where, run: () => focusCell(c.id) });
         }
     for (const sn of s.snippets.filter((x) => !x.projectId || x.projectId === project?.id))
       out.push({ kind: tr('Snippet'), title: sn.name, desc: tr("Enter: aktywna · Shift+Enter: wszystkie"), run: (shift) => sendSnippet(sn, shift ? 'all' : 'focused') });

@@ -1,5 +1,6 @@
 // Typical start options of the agent CLIs, offered as switches on the profile page. They only edit the profile's argument string.
 import type { CliKind } from './types';
+import { isCliId } from './cliStatus';
 import type { MessageKey } from './i18n';
 
 export interface AgentPreset {
@@ -29,6 +30,9 @@ export const AGENT_PRESETS: Record<CliKind, AgentPreset[]> = {
   shell: [],
 };
 
+/** The options of a profile's CLI; none for a shell or a provider without a preset list (1.3.0 ids). */
+export const presetsFor = (kind: CliKind): AgentPreset[] => (isCliId(kind) ? AGENT_PRESETS[kind] : []);
+
 const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const pattern = (flag: string): RegExp => new RegExp(`(^|\\s)${escape(flag)}(?=\\s|$)`);
 
@@ -38,10 +42,10 @@ const without = (args: string, flag: string): string => args.replace(pattern(fla
 
 /** The arguments with the option switched on (its group mates are removed) or off; the rest of the text stays untouched. */
 export function toggleFlag(args: string, kind: CliKind, flag: string, on: boolean): string {
-  const preset = AGENT_PRESETS[kind].find((p) => p.flag === flag);
+  const preset = presetsFor(kind).find((p) => p.flag === flag);
   let next = without(args, flag);
   if (!on) return next;
-  if (preset?.group) for (const mate of AGENT_PRESETS[kind]) if (mate.group === preset.group) next = without(next, mate.flag);
+  if (preset?.group) for (const mate of presetsFor(kind)) if (mate.group === preset.group) next = without(next, mate.flag);
   return next ? `${next} ${flag}` : flag;
 }
 

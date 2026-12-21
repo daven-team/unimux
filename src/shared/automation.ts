@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isCliId } from './cliStatus';
 
 export type AgentRole = 'coordinator' | 'worker';
 export type TaskStatus = 'queued' | 'in_progress' | 'blocked' | 'completed' | 'cancelled';
@@ -66,7 +67,7 @@ export const WAIT_MAX_SECONDS = 45;
  */
 export const WAIT_MAX_BY_CLI: Readonly<Record<string, number>> = { codex: 170, claude: 600 };
 export const WAIT_SCHEMA_MAX = 600;
-export const waitMaxFor = (cli: string | undefined): number => (cli && WAIT_MAX_BY_CLI[cli]) || WAIT_MAX_SECONDS;
+export const waitMaxFor = (cli: string | undefined): number => (isCliId(cli) ? WAIT_MAX_BY_CLI[cli] : undefined) || WAIT_MAX_SECONDS;
 const id = z.string().min(1).max(128);
 const PROJECT_ITEM_LIMIT_SCHEMA = 500;
 const name = z.string().trim().min(1).max(140);

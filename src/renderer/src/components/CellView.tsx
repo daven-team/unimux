@@ -11,7 +11,7 @@ import { turnDuration, turnTook } from '../../../shared/turnTimer';
 import { useTurns } from '../turnTimer';
 import { TurnTime } from './TurnTime';
 import { cellDrawColor, getProfile, PROJECT_COLORS, updateCell } from '../../../shared/state';
-import { missingCardCli } from '../../../shared/cliStatus';
+import { isCliId, missingCardCli } from '../../../shared/cliStatus';
 import { cellShell, genericProfileName, shownProfileName } from '../../../shared/profiles';
 import { sshHeaderName, sshPhaseLabel, userAtEndpoint } from '../../../shared/ssh';
 import { resolveSshTheme } from '../../../shared/sshThemes';
@@ -102,7 +102,7 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
   const [floodHint, setFloodHint] = useState(false);
   // 1.1.5: the start card of an agent cell (CellStartCard.tsx); never over an SSH session, a missing CLI or a failed spawn.
   const startScreen = useStartScreen(cell.id);
-  const startCli = !ssh && !lackingCli && !error && profile.cli !== 'shell' ? profile.cli : null;
+  const startCli = !ssh && !lackingCli && !error && isCliId(profile.cli) ? profile.cli : null;
 
   // The terminal stopped feeding a shell with the mouse reports it was echoing (see termReset.ts).
   useEffect(() => terminals.onMouseFlood((id) => { if (id === cell.id) setFloodHint(true); }), [cell.id]);
@@ -288,7 +288,7 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
             </button>
           ) : (
             <button type="button" className="cell-icon" onClick={(e) => openMenuAt(e.currentTarget, profileItems())} title={`${profileName}\n${tr("Zmień profil")}`} aria-label={`${tr("Zmień profil")}: ${profileName}`}>
-              <span className="cell-icon-tile">{profile.cli === 'shell' ? <IPrompt /> : <ProviderIcon provider={profile.cli} size={14} />}</span>
+              <span className="cell-icon-tile">{isCliId(profile.cli) ? <ProviderIcon provider={profile.cli} size={14} /> : <IPrompt />}</span>
               <StatusMark kind={markKind} className="cell-dot" />
             </button>
           )}

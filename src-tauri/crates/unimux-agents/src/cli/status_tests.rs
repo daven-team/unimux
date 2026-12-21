@@ -375,3 +375,11 @@ fn registry_install_commands_match_1_2_8() {
         assert_eq!(d.docs_url, docs_url(cli));
     }
 }
+
+#[test]
+fn cli_ids_convert_to_provider_ids_and_back() {
+    let p: unimux_providers::ProviderId = CliId::Codex.into();
+    assert_eq!(p.as_str(), "codex");
+    assert_eq!(CliId::from_provider(&p), Some(CliId::Codex));
+    assert_eq!(CliId::from_provider(&unimux_providers::ProviderId::new("gemini").unwrap()), None);
+}

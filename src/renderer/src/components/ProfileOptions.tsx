@@ -1,12 +1,12 @@
 // Start options of one agent profile: typical switches with a plain-language explanation, the raw arguments and a preview of the command.
 import type { Profile } from '../../../shared/types';
-import { AGENT_PRESETS, commandPreview, hasFlag, toggleFlag } from '../../../shared/agentPresets';
+import { commandPreview, hasFlag, presetsFor, toggleFlag } from '../../../shared/agentPresets';
 import { useI18n } from '../i18n';
 
 export function ProfileOptions({ profile, onChange }: { profile: Profile; onChange(args: string): void }) {
   const { tr } = useI18n();
   if (profile.cli === 'shell') return <p className="profile-note">{tr('Profil powłoki uruchamia zwykły terminal, bez opcji agenta.')}</p>;
-  const presets = AGENT_PRESETS[profile.cli];
+  const presets = presetsFor(profile.cli);
   const command = commandPreview(profile.cli, profile.args);
   return (
     <div className="profile-options">

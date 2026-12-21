@@ -10,7 +10,7 @@ import { normalizeTemplateCell, TEMPLATE_LIMITS, templatesFor } from '../../../s
 import { cellSourcePatch, cellSourceValue, type SshHost } from '../../../shared/ssh';
 import { CLI_NAMES, missingCli, missingClis, type CliStatusMap } from '../../../shared/cliStatus';
 import { profileName, profileOptionLabel } from '../cliUi';
-import type { PresetCell } from '../../../shared/types';
+import type { CliKind, PresetCell } from '../../../shared/types';
 import { offerInstall, openTab, showCliInstructions } from '../actions';
 import { askChoice, askText, closeModal, toast, update, useStore } from '../store';
 import { deleteTemplate, resolveTemplateCells, templateMenuItems } from '../templates';
@@ -295,7 +295,7 @@ export function GridDialog({ projectId }: { projectId: string }) {
 function CellRow({ index, cell, profiles, hosts, cliStatus, snippets, isRepo, onChange, onSource }: {
   index: number;
   cell: PresetCell;
-  profiles: Array<{ id: string; name: string; cli: 'claude' | 'codex' | 'shell' }>;
+  profiles: Array<{ id: string; name: string; cli: CliKind }>;
   hosts: SshHost[];
   cliStatus: CliStatusMap;
   snippets: Array<{ id: string; name: string; text: string }>;
