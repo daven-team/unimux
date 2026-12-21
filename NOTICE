@@ -1,0 +1,8 @@
+Required Notice: Copyright 2026 adamejzak (ajzak) and AzozowskY (azozowsky)
+
+unimux is licensed under the PolyForm Noncommercial License 1.0.0 (see LICENSE).
+
+Versions up to and including 1.2.8 were released under the MIT License and remain available under it.
+
+Third-party components keep their own licenses: see the license files that ship with them
+(for example src-tauri/vendor/regress) and the package metadata of each dependency.
