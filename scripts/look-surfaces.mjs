@@ -324,11 +324,11 @@ export const SURFACES = [
         if (css.borderBottomColor !== token('--border-subtle')) out.push('the title bar line is ' + css.borderBottomColor + ', --border-subtle is ' + token('--border-subtle'));
         const height = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--control-h-md'));
         for (const id of ['titlebar-search', 'titlebar-sidebar', 'titlebar-settings']) {
-          const h = document.querySelector('[data-testid="' + id + '"]')?.getBoundingClientRect().height;
+          const h = [...bar.querySelectorAll('[data-testid]')].find((el) => el.dataset.testid === id)?.getBoundingClientRect().height;
           if (h === undefined) out.push(id + ' is missing');
           else if (Math.abs(h - height) > 0.5) out.push(id + ' is ' + h + 'px high, not ' + height + 'px');
         }
-        if (!document.querySelector('[data-testid="titlebar"] [role="menubar"] .ui-button')) out.push('the menu bar titles are not Buttons');
+        if (![...bar.querySelectorAll('[role="menubar"] button')].some((b) => b.classList.contains('ui-button'))) out.push('the menu bar titles are not Buttons');
         return out;
       })()`);
     },
