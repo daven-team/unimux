@@ -354,3 +354,15 @@ export function withoutRemovedCards(list: ProviderUsage[], removed: readonly str
   });
   return { cards, removed: kept };
 }
+
+/** 1.3.0: every limit window kind a provider reports (Claude 5h, 7d and per-model weeks, Codex and ACP daily, monthly, credits). */
+export type UsageWindowKind = '5h' | '7d' | '7d-opus' | '7d-sonnet' | 'daily' | 'monthly' | 'credits';
+
+/** 1.3.0: one limit window as an Agent-mode session reports it (`limits` chat event, `chat:limits`). */
+export interface LimitWindow {
+  kind: UsageWindowKind;
+  /** 0 to 100. */
+  usedPercent: number;
+  resetsAt: number;
+  label?: string;
+}

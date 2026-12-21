@@ -1,0 +1,264 @@
+//! The approval broker (contract 4.5): open approval requests of every thread, answered by the user, by a timeout or
+//! by closing the thread. Each request is settled exactly once: the decision goes to the adapter waiting on the
+//! receiver and the outcome to `on_done` (the thread actor turns it into an `approvalDone` event).
+
+use std::collections::HashMap;
+use std::sync::{Arc, Weak};
+use std::time::Duration;
+
+use parking_lot::Mutex;
+use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
+
+use crate::adapter::ApprovalDecision;
+use crate::event::{ApprovalOutcome, ApprovalRequest, ApprovedBy, OptionKind};
+use crate::ids::{RequestId, ThreadId};
+
+/// Called once per settled request, outside the broker's lock.
+pub type ApprovalDone = Arc<dyn Fn(&ThreadId, &RequestId, &ApprovalOutcome) + Send + Sync>;
+
+struct Pending {
+    seq: u64,
+    thread: ThreadId,
+    request: ApprovalRequest,
+    reply: oneshot::Sender<ApprovalDecision>,
+    timer: Option<JoinHandle<()>>,
+}
+
+#[derive(Default)]
+struct Inner {
+    next_seq: u64,
+    open: HashMap<RequestId, Pending>,
+}
+
+/// Open approval requests of all threads.
+pub struct ApprovalBroker {
+    me: Weak<ApprovalBroker>,
+    on_done: ApprovalDone,
+    inner: Mutex<Inner>,
+}
+
+impl ApprovalBroker {
+    pub fn new(on_done: ApprovalDone) -> Arc<ApprovalBroker> {
+        Arc::new_cyclic(|me| ApprovalBroker { me: me.clone(), on_done, inner: Mutex::new(Inner::default()) })
+    }
+
+    /// Registers a request of `thread` under a fresh id (written into `req.request_id`). Unanswered after `timeout`,
+    /// it is denied with `by: timeout`. Must run inside a tokio runtime (the timeout is a spawned sleep).
+    pub fn open(
+        &self,
+        thread: &ThreadId,
+        mut req: ApprovalRequest,
+        timeout: Duration,
+    ) -> (RequestId, oneshot::Receiver<ApprovalDecision>) {
+        let id = RequestId::new();
+        req.request_id = id.clone();
+        let (reply, rx) = oneshot::channel();
+        let me = self.me.clone();
+        let timer_id = id.clone();
+        let timer = tokio::spawn(async move {
+            tokio::time::sleep(timeout).await;
+            if let Some(broker) = me.upgrade() {
+                broker.settle_automatically(&timer_id, ApprovedBy::Timeout, None);
+            }
+        });
+        let mut inner = self.inner.lock();
+        let seq = inner.next_seq;
+        inner.next_seq += 1;
+        inner.open.insert(id.clone(), Pending { seq, thread: thread.clone(), request: req, reply, timer: Some(timer) });
+        (id, rx)
+    }
+
+    /// The user's answer (`chat:respond`), the only way to settle a request with `by: user`. `false` when the id is
+    /// unknown or the request was already settled.
+    pub fn answer(&self, id: &RequestId, d: ApprovalDecision) -> bool {
+        let Some(pending) = self.take(id) else {
+            return false;
+        };
+        let kind =
+            pending.request.options.iter().find(|o| o.id == d.option_id).map(|o| o.kind).unwrap_or(if d.answers.is_some() {
+                OptionKind::Answer
+            } else {
+                OptionKind::Deny
+            });
+        let outcome = ApprovalOutcome { option_id: d.option_id.clone(), kind, by: ApprovedBy::User };
+        self.finish(id, pending, d, outcome);
+        true
+    }
+
+    /// Denies every open request of `thread` with `by: closed` (thread stopped, archived or deleted). `reason` goes
+    /// to the provider as the decision's note.
+    pub fn deny_all(&self, thread: &ThreadId, reason: &str) {
+        let mut ids: Vec<(u64, RequestId)> = {
+            let inner = self.inner.lock();
+            inner.open.iter().filter(|(_, p)| &p.thread == thread).map(|(id, p)| (p.seq, id.clone())).collect()
+        };
+        ids.sort();
+        for (_, id) in ids {
+            self.settle_automatically(&id, ApprovedBy::Closed, Some(reason));
+        }
+    }
+
+    /// Open requests of `thread` in the order they were opened.
+    pub fn pending(&self, thread: &ThreadId) -> Vec<ApprovalRequest> {
+        let inner = self.inner.lock();
+        let mut open: Vec<&Pending> = inner.open.values().filter(|p| &p.thread == thread).collect();
+        open.sort_by_key(|p| p.seq);
+        open.into_iter().map(|p| p.request.clone()).collect()
+    }
+
+    /// The thread of an open request.
+    pub fn thread_of(&self, id: &RequestId) -> Option<ThreadId> {
+        self.inner.lock().open.get(id).map(|p| p.thread.clone())
+    }
+
+    fn take(&self, id: &RequestId) -> Option<Pending> {
+        self.inner.lock().open.remove(id)
+    }
+
+    /// Settles a request with its first `deny` option, else its first `cancel` option (else a bare `deny`).
+    fn settle_automatically(&self, id: &RequestId, by: ApprovedBy, note: Option<&str>) {
+        let Some(pending) = self.take(id) else {
+            return;
+        };
+        let options = &pending.request.options;
+        let (option_id, kind) = options
+            .iter()
+            .find(|o| o.kind == OptionKind::Deny)
+            .or_else(|| options.iter().find(|o| o.kind == OptionKind::Cancel))
+            .map(|o| (o.id.clone(), o.kind))
+            .unwrap_or_else(|| ("deny".to_string(), OptionKind::Deny));
+        let decision = ApprovalDecision { option_id: option_id.clone(), note: note.map(str::to_string), ..Default::default() };
+        let outcome = ApprovalOutcome { option_id, kind, by };
+        self.finish(id, pending, decision, outcome);
+    }
+
+    fn finish(&self, id: &RequestId, mut pending: Pending, decision: ApprovalDecision, outcome: ApprovalOutcome) {
+        if let Some(timer) = pending.timer.take() {
+            timer.abort();
+        }
+        // The adapter may have gone away (process exited); the outcome is still reported.
+        let _ = pending.reply.send(decision);
+        (self.on_done)(&pending.thread, id, &outcome);
+    }
+}
+
+impl Drop for ApprovalBroker {
+    fn drop(&mut self) {
+        for pending in self.inner.get_mut().open.values_mut() {
+            if let Some(timer) = pending.timer.take() {
+                timer.abort();
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::event::{ApprovalKind, ApprovalOption};
+
+    type Done = Arc<Mutex<Vec<(ThreadId, RequestId, ApprovalOutcome)>>>;
+
+    fn broker() -> (Arc<ApprovalBroker>, Done) {
+        let done: Done = Arc::new(Mutex::new(Vec::new()));
+        let sink = done.clone();
+        let b = ApprovalBroker::new(Arc::new(move |t: &ThreadId, r: &RequestId, o: &ApprovalOutcome| {
+            sink.lock().push((t.clone(), r.clone(), o.clone()));
+        }));
+        (b, done)
+    }
+
+    fn option(id: &str, kind: OptionKind) -> ApprovalOption {
+        ApprovalOption { id: id.into(), label: id.into(), kind }
+    }
+
+    fn request_with(options: Vec<ApprovalOption>) -> ApprovalRequest {
+        ApprovalRequest {
+            request_id: RequestId(String::new()),
+            kind: ApprovalKind::Command,
+            summary: "run ls".into(),
+            details: serde_json::Value::Null,
+            options,
+            questions: None,
+        }
+    }
+
+    fn request() -> ApprovalRequest {
+        request_with(vec![option("allow", OptionKind::AllowOnce), option("deny", OptionKind::Deny)])
+    }
+
+    fn decision(option_id: &str) -> ApprovalDecision {
+        ApprovalDecision { option_id: option_id.into(), ..Default::default() }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn answer_delivers_once() {
+        let (b, done) = broker();
+        let t = ThreadId::new();
+        let (id, rx) = b.open(&t, request(), Duration::from_secs(60));
+        assert!(b.answer(&id, decision("allow")));
+        assert!(!b.answer(&id, decision("allow")));
+        assert_eq!(rx.await.unwrap().option_id, "allow");
+        assert_eq!(done.lock()[0].2.by, ApprovedBy::User);
+        assert!(b.pending(&t).is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn timeout_denies_with_the_first_deny_option() {
+        let (b, done) = broker();
+        let (_, rx) = b.open(&ThreadId::new(), request(), Duration::from_secs(1800));
+        tokio::time::advance(Duration::from_secs(1801)).await;
+        assert_eq!(rx.await.unwrap().option_id, "deny");
+        assert_eq!(done.lock()[0].2.by, ApprovedBy::Timeout);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn deny_all_closes_one_thread_only() {
+        let (b, _) = broker();
+        let (t1, t2) = (ThreadId::new(), ThreadId::new());
+        let (_, rx1) = b.open(&t1, request(), Duration::from_secs(60));
+        let (id2, _rx2) = b.open(&t2, request(), Duration::from_secs(60));
+        b.deny_all(&t1, "closed");
+        assert_eq!(rx1.await.unwrap().option_id, "deny");
+        assert_eq!(b.pending(&t2).len(), 1);
+        assert_eq!(b.thread_of(&id2), Some(t2));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn open_fills_the_request_id_and_pending_keeps_the_open_order() {
+        let (b, _) = broker();
+        let t = ThreadId::new();
+        let (first, _rx1) = b.open(&t, request(), Duration::from_secs(60));
+        let (second, _rx2) = b.open(&t, request(), Duration::from_secs(60));
+        let ids: Vec<RequestId> = b.pending(&t).into_iter().map(|r| r.request_id).collect();
+        assert_eq!(ids, vec![first, second]);
+        assert!(uuid::Uuid::parse_str(ids[0].as_str()).is_ok());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn closing_without_a_deny_option_uses_the_first_cancel_option() {
+        let (b, done) = broker();
+        let t = ThreadId::new();
+        let req = request_with(vec![option("yes", OptionKind::AllowOnce), option("stop", OptionKind::Cancel)]);
+        let (id, rx) = b.open(&t, req, Duration::from_secs(60));
+        b.deny_all(&t, "thread archived");
+        let d = rx.await.unwrap();
+        assert_eq!(d.option_id, "stop");
+        let done = done.lock();
+        assert_eq!((done[0].0.clone(), done[0].1.clone()), (t, id.clone()));
+        assert_eq!(done[0].2, ApprovalOutcome { option_id: "stop".into(), kind: OptionKind::Cancel, by: ApprovedBy::Closed });
+        assert!(!b.answer(&id, decision("yes")));
+        assert_eq!(b.thread_of(&id), None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_answered_request_does_not_time_out_later() {
+        let (b, done) = broker();
+        let (id, _rx) = b.open(&ThreadId::new(), request(), Duration::from_secs(5));
+        assert!(b.answer(&id, decision("allow")));
+        tokio::time::advance(Duration::from_secs(10)).await;
+        tokio::task::yield_now().await;
+        assert_eq!(done.lock().len(), 1);
+    }
+}

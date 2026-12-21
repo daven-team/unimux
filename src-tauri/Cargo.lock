@@ -5854,6 +5854,21 @@ version = "1.2.8"
 [[package]]
 name = "unimux-chat"
 version = "1.2.8"
+dependencies = [
+ "futures",
+ "parking_lot 0.13.0",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "unimux-agents",
+ "unimux-core",
+ "unimux-exec",
+ "unimux-mcp",
+ "unimux-providers",
+ "uuid",
+]
 
 [[package]]
 name = "unimux-core"
@@ -6010,6 +6025,7 @@ dependencies = [
  "hyper-util",
  "parking_lot 0.13.0",
  "regex",
+ "serde",
  "serde_json",
  "tokio",
  "tokio-util",

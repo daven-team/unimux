@@ -1,0 +1,210 @@
+/**
+ * Agent mode (1.3.0): thread index, wire and request types shared by the bridge and the chat UI; the serde camelCase mirror
+ * of Rust `unimux_chat::{adapter, thread}` (contract 5.3 and 7.2). Optional fields (`?`) may be absent; `T | null` fields
+ * are always present.
+ */
+import type { ThreadEvent, TitleSource, TokenCounts, TurnOrigin } from './chatEvents';
+import type { ProviderId } from './providers';
+
+export type PermissionLevel = 'ask' | 'auto' | 'full';
+export type SendMode = 'queue' | 'steer';
+
+export type AttachmentKind = 'path' | 'image';
+export interface Attachment {
+  kind: AttachmentKind;
+  path: string;
+  mime: string | null;
+}
+
+export interface UserInput {
+  text: string;
+  attachments: Attachment[];
+}
+
+/** The user's answer to an approval request. */
+export interface ApprovalDecision {
+  optionId: string;
+  note?: string;
+  answers?: Record<string, string>;
+  updatedInput?: unknown;
+}
+
+export type ChatErrorCode =
+  | 'capReached'
+  | 'versionBlocked'
+  | 'versionTooOld'
+  | 'notInstalled'
+  | 'signedOut'
+  | 'ownedElsewhere'
+  | 'unknownThread'
+  | 'busy'
+  | 'refused'
+  | 'processExited'
+  | 'failed';
+
+export type ThreadStatus = 'idle' | 'starting' | 'resuming' | 'working' | 'needsYou' | 'stopped' | 'error';
+
+export interface ChatThread {
+  id: string;
+  agentRef: string;
+  projectId: string;
+  cwd: string;
+  worktree?: { path: string; branch: string };
+  title: string;
+  titleSource: TitleSource;
+  provider: ProviderId;
+  model: string | null;
+  providerSessionId?: string;
+  permission: PermissionLevel;
+  status: ThreadStatus;
+  createdAt: number;
+  updatedAt: number;
+  archived: boolean;
+  parentThreadId?: string;
+  branchFromItemId?: string;
+  channelId?: string;
+  spawn?: { byThreadId?: string; byCellId?: string; depth: number; at: number };
+  unread: number;
+  needsYou: boolean;
+  costUsd?: number | null;
+  tokens?: TokenCounts;
+}
+
+/** One line of `<data>/chat/threads/<threadId>.jsonl`. */
+export interface PersistedEvent {
+  seq: number;
+  at: number;
+  event: ThreadEvent;
+}
+
+/** A page of a thread's events, newest last; `cursor` reads the next older page. */
+export interface ThreadPage {
+  threadId: string;
+  events: PersistedEvent[];
+  cursor: string | null;
+  hasOlder: boolean;
+}
+
+export interface WireThread {
+  threadId: string;
+  events: ThreadEvent[];
+  status?: ThreadStatus;
+}
+
+/** What one window receives on the `chat` port, at most once per 16 ms. */
+export interface ChatWireBatch {
+  seq: number;
+  threads: WireThread[];
+}
+
+export interface StartThreadRequest {
+  agentRef?: string;
+  provider?: ProviderId;
+  model?: string;
+  projectId: string;
+  cwd?: string;
+  permission?: PermissionLevel;
+  title?: string;
+  parentThreadId?: string;
+  channelId?: string;
+  initialMessage?: UserInput;
+  origin?: TurnOrigin;
+  worktree?: boolean;
+}
+
+export type ChatResult<T> = ({ ok: true } & T) | { ok: false; code: ChatErrorCode; message?: string };
+
+export interface ThreadFilter {
+  projectId?: string;
+  agentRef?: string;
+  includeArchived?: boolean;
+}
+
+export interface ModelInfo {
+  id: string;
+  label: string;
+  default?: boolean;
+  hidden?: boolean;
+}
+
+/** What "open in terminal" hands to a cell: resume `sessionId` of `provider` in `cwd`. */
+export interface TerminalHandoff {
+  cellCommand: 'resume';
+  provider: ProviderId;
+  sessionId: string;
+  cwd: string;
+}
+
+/** Spawn limits for agent requests (spec 5.5.14), checked by `unimux_chat::caps::decide`. */
+export interface AgentModeCaps {
+  perProject: number;
+  maxDepth: number;
+  perMinute: number;
+  perDay: number;
+}
+
+/** `settings.agentMode` (contract 5.2): the only chat data in `state.json`; Rust `unimux_chat::settings::AgentModeSettings`. */
+export interface AgentModeSettings {
+  maxLiveSessions: number;
+  idleStopMinutes: number;
+  approvalTimeoutMinutes: number;
+  defaultPermission: 'ask' | 'auto';
+  openThreads: string[];
+  archiveAfterDays: number;
+  caps: AgentModeCaps;
+}
+
+export const AGENT_MODE_DEFAULTS: AgentModeSettings = {
+  maxLiveSessions: 6,
+  idleStopMinutes: 10,
+  approvalTimeoutMinutes: 30,
+  defaultPermission: 'ask',
+  openThreads: [],
+  archiveAfterDays: 14,
+  caps: { perProject: 8, maxDepth: 2, perMinute: 6, perDay: 60 },
+};
+
+const MAX_OPEN_THREADS = 20;
+
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** A finite number floored and clamped to `[min, max]`; anything else is `fallback`. */
+const clampInt = (v: unknown, min: number, max: number, fallback: number): number =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.floor(v))) : fallback;
+
+/**
+ * `settings.agentMode` as saved (the same rules as Rust `normalize::agent_mode::normalize_agent_mode`): numbers floored and
+ * clamped, `defaultPermission` is `auto` only when exactly `auto` (never `full`), `openThreads` unique strings in order (at
+ * most 20). Unknown keys survive, also inside `caps`.
+ */
+export function normalizeAgentModeSettings(v: unknown): AgentModeSettings {
+  const raw = isRecord(v) ? v : {};
+  const rawCaps = isRecord(raw.caps) ? raw.caps : {};
+  const d = AGENT_MODE_DEFAULTS;
+  const openThreads: string[] = [];
+  for (const id of Array.isArray(raw.openThreads) ? raw.openThreads : []) {
+    if (openThreads.length >= MAX_OPEN_THREADS) break;
+    if (typeof id === 'string' && !openThreads.includes(id)) openThreads.push(id);
+  }
+  return {
+    ...raw,
+    maxLiveSessions: clampInt(raw.maxLiveSessions, 1, 16, d.maxLiveSessions),
+    idleStopMinutes: clampInt(raw.idleStopMinutes, 1, 120, d.idleStopMinutes),
+    approvalTimeoutMinutes: clampInt(raw.approvalTimeoutMinutes, 1, 240, d.approvalTimeoutMinutes),
+    defaultPermission: raw.defaultPermission === 'auto' ? 'auto' : 'ask',
+    openThreads,
+    archiveAfterDays: clampInt(raw.archiveAfterDays, 0, 365, d.archiveAfterDays),
+    caps: {
+      ...rawCaps,
+      perProject: clampInt(rawCaps.perProject, 1, 32, d.caps.perProject),
+      maxDepth: clampInt(rawCaps.maxDepth, 0, 2, d.caps.maxDepth),
+      perMinute: clampInt(rawCaps.perMinute, 1, 60, d.caps.perMinute),
+      perDay: clampInt(rawCaps.perDay, 1, 1000, d.caps.perDay),
+    },
+  };
+}
+
+/** The agent-mode settings of a state's settings, the defaults while none are saved. */
+export function agentModeSettingsOf(settings: { agentMode?: unknown }): AgentModeSettings {
+  return normalizeAgentModeSettings(settings.agentMode);
+}

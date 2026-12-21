@@ -1,0 +1,203 @@
+/**
+ * The normalized chat event model of Agent mode (1.3.0): the TS mirror of Rust `unimux_chat::event`. Type and field names
+ * are the same on both sides; `test/fixtures/chat-events/all-variants.json` pins the JSON (Rust round-trips it, vitest
+ * checks it with `isThreadEvent`). Fields typed `T | null` are always present; fields marked `?` may be absent.
+ */
+import type { Attachment } from './chat';
+import type { ProviderId } from './providers';
+import type { LimitWindow } from './usage';
+
+export type { LimitWindow } from './usage';
+
+/** Token counts of one request or turn (Rust `unimux_core::usage::TokenCounts`); `null` = not reported (not zero). */
+export interface TokenCounts {
+  inputUncached: number | null;
+  inputCached: number | null;
+  cacheWrite5m: number | null;
+  cacheWrite1h: number | null;
+  output: number | null;
+  reasoning: number | null;
+}
+
+export interface AdapterCaps {
+  steer: boolean;
+  interrupt: boolean;
+  resume: boolean;
+  fork: boolean;
+  models: boolean;
+  approvals: boolean;
+  usage: boolean;
+  limits: boolean;
+  setMode: boolean;
+}
+
+export type TurnOrigin = 'user' | 'queue' | 'routine' | 'workflow' | 'agent' | 'conductor';
+export type FailKind = 'process-exited' | 'limit' | 'auth' | 'version' | 'protocol' | 'provider';
+export type TurnStatus = { status: 'completed' } | { status: 'interrupted' } | { status: 'failed'; kind: FailKind; message: string };
+export type UsageEventSource = 'provider-event' | 'result' | 'estimate';
+export type NoticeLevel = 'info' | 'warning' | 'error';
+export type TitleSource = 'auto' | 'agent' | 'user';
+export type SessionEndReason = 'idle-stop' | 'cap' | 'exit' | 'closed' | 'crashed';
+
+export type FileChangeKind = 'add' | 'edit' | 'delete' | 'rename';
+export interface FileStats {
+  added: number;
+  removed: number;
+}
+export interface FileChangeEntry {
+  path: string;
+  kind: FileChangeKind;
+  oldPath?: string;
+  /** At most 200 KB; `truncated` beyond. */
+  unifiedDiff: string;
+  stats: FileStats;
+  truncated: boolean;
+}
+export type PlanStepStatus = 'pending' | 'inProgress' | 'done';
+export interface PlanStep {
+  text: string;
+  status: PlanStepStatus;
+}
+export type SubagentStatus = 'running' | 'done' | 'failed';
+export interface WebSearchResult {
+  title: string;
+  url: string;
+}
+
+export type ItemBody =
+  | { kind: 'agentMessage'; text: string }
+  | { kind: 'reasoning'; text: string }
+  | { kind: 'command'; command: string; cwd: string; exitCode: number | null; outputTail: string; durationMs: number | null }
+  | { kind: 'fileChange'; changes: FileChangeEntry[] }
+  | { kind: 'toolCall'; server: string | null; name: string; inputSummary: string; resultSummary: string | null; isError: boolean }
+  | { kind: 'webSearch'; query: string; results: WebSearchResult[] | null }
+  | { kind: 'plan'; steps: PlanStep[] }
+  | { kind: 'subagent'; name: string; description: string; status: SubagentStatus };
+
+export type ChatItem = { id: string; turnId: string; startedAt: number; endedAt: number | null } & ItemBody;
+
+export type ApprovalKind = 'command' | 'fileChange' | 'tool' | 'plan' | 'question' | 'permissions';
+export type OptionKind = 'allowOnce' | 'allowSession' | 'allowAlways' | 'deny' | 'cancel' | 'answer';
+export interface ApprovalOption {
+  id: string;
+  label: string;
+  kind: OptionKind;
+}
+export interface ApprovalQuestion {
+  id: string;
+  text: string;
+  choices?: string[];
+}
+export interface ApprovalRequest {
+  requestId: string;
+  kind: ApprovalKind;
+  summary: string;
+  details: unknown;
+  options: ApprovalOption[];
+  questions?: ApprovalQuestion[];
+}
+export type ApprovedBy = 'user' | 'timeout' | 'closed';
+export interface ApprovalOutcome {
+  optionId: string;
+  kind: OptionKind;
+  by: ApprovedBy;
+}
+
+export interface QueuedMessage {
+  id: string;
+  text: string;
+  attachments: Attachment[];
+  createdAt: number;
+}
+
+export type ThreadEvent =
+  | { type: 'sessionReady'; providerSessionId: string; model: string | null; cwd: string; capabilities: AdapterCaps }
+  | { type: 'turnStarted'; turnId: string; origin: TurnOrigin }
+  | { type: 'userMessage'; itemId: string; text: string; attachments: Attachment[] }
+  | { type: 'textDelta'; itemId: string; text: string }
+  | { type: 'reasoningDelta'; itemId: string; text: string }
+  | { type: 'itemStarted'; item: ChatItem }
+  | { type: 'itemDelta'; itemId: string; outputTail: string }
+  | { type: 'itemCompleted'; item: ChatItem }
+  | { type: 'approval'; request: ApprovalRequest }
+  | { type: 'approvalDone'; requestId: string; decision: ApprovalOutcome }
+  | { type: 'usage'; turnId: string; model: string; tokens: TokenCounts; reportedCostUsd: number | null; source: UsageEventSource }
+  | { type: 'limits'; provider: ProviderId; windows: LimitWindow[] }
+  | { type: 'turnEnded'; turnId: string; status: TurnStatus; durationMs: number }
+  | { type: 'queueChanged'; items: QueuedMessage[] }
+  | { type: 'titleChanged'; title: string; source: TitleSource }
+  | { type: 'notice'; level: NoticeLevel; key: string; params: Record<string, string> }
+  | { type: 'sessionEnded'; reason: SessionEndReason };
+
+export type ThreadEventType = ThreadEvent['type'];
+
+/** What each field must be: s string, n number, a array, o object, sn string or null, nn number or null. */
+type FieldCheck = 's' | 'n' | 'a' | 'o' | 'sn' | 'nn';
+
+const EVENT_FIELDS: Record<ThreadEventType, Record<string, FieldCheck>> = {
+  sessionReady: { providerSessionId: 's', model: 'sn', cwd: 's', capabilities: 'o' },
+  turnStarted: { turnId: 's', origin: 's' },
+  userMessage: { itemId: 's', text: 's', attachments: 'a' },
+  textDelta: { itemId: 's', text: 's' },
+  reasoningDelta: { itemId: 's', text: 's' },
+  itemStarted: { item: 'o' },
+  itemDelta: { itemId: 's', outputTail: 's' },
+  itemCompleted: { item: 'o' },
+  approval: { request: 'o' },
+  approvalDone: { requestId: 's', decision: 'o' },
+  usage: { turnId: 's', model: 's', tokens: 'o', reportedCostUsd: 'nn', source: 's' },
+  limits: { provider: 's', windows: 'a' },
+  turnEnded: { turnId: 's', status: 'o', durationMs: 'n' },
+  queueChanged: { items: 'a' },
+  titleChanged: { title: 's', source: 's' },
+  notice: { level: 's', key: 's', params: 'o' },
+  sessionEnded: { reason: 's' },
+};
+
+/** Every event type, in the contract's order. */
+export const THREAD_EVENT_TYPES: readonly ThreadEventType[] = Object.keys(EVENT_FIELDS) as ThreadEventType[];
+
+export const ITEM_KINDS: readonly ItemBody['kind'][] = ['agentMessage', 'reasoning', 'command', 'fileChange', 'toolCall', 'webSearch', 'plan', 'subagent'];
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+function fieldOk(v: unknown, check: FieldCheck): boolean {
+  switch (check) {
+    case 's': return typeof v === 'string';
+    case 'n': return typeof v === 'number';
+    case 'a': return Array.isArray(v);
+    case 'o': return isObject(v);
+    case 'sn': return v === null || typeof v === 'string';
+    case 'nn': return v === null || typeof v === 'number';
+  }
+}
+
+function itemOk(item: Record<string, unknown>): boolean {
+  return typeof item.id === 'string' && typeof item.turnId === 'string' && typeof item.startedAt === 'number'
+    && (item.endedAt === null || typeof item.endedAt === 'number') && ITEM_KINDS.includes(item.kind as ItemBody['kind']);
+}
+
+/**
+ * Whether `v` is a `ThreadEvent`: a known `type` with its required fields of the right shape. Item bodies are checked
+ * only for a known `kind`, approval requests and turn statuses only for their tags.
+ */
+export function isThreadEvent(v: unknown): v is ThreadEvent {
+  if (!isObject(v) || typeof v.type !== 'string' || !Object.hasOwn(EVENT_FIELDS, v.type)) return false;
+  const fields = EVENT_FIELDS[v.type as ThreadEventType];
+  for (const [name, check] of Object.entries(fields)) {
+    if (!fieldOk(v[name], check)) return false;
+  }
+  switch (v.type) {
+    case 'itemStarted':
+    case 'itemCompleted':
+      return itemOk(v.item as Record<string, unknown>);
+    case 'approval': {
+      const r = v.request as Record<string, unknown>;
+      return typeof r.requestId === 'string' && typeof r.kind === 'string' && Array.isArray(r.options);
+    }
+    case 'turnEnded':
+      return typeof (v.status as Record<string, unknown>).status === 'string';
+    default:
+      return true;
+  }
+}

@@ -1,0 +1,284 @@
+//! What every provider adapter implements (contract 4.5): the session spec it starts from, the user input it sends, the
+//! approval decisions it forwards and the errors it reports. Methods return `BoxFuture` (no async_trait dependency).
+use std::collections::BTreeMap;
+use std::fmt;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use futures::future::BoxFuture;
+use serde::{Deserialize, Serialize};
+use unimux_providers::ProviderId;
+
+use crate::event::ThreadEvent;
+use crate::ids::{RequestId, ThreadId};
+
+/// What an adapter can do. `Default` is all false.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdapterCaps {
+    pub steer: bool,
+    pub interrupt: bool,
+    pub resume: bool,
+    pub fork: bool,
+    pub models: bool,
+    pub approvals: bool,
+    pub usage: bool,
+    pub limits: bool,
+    pub set_mode: bool,
+}
+
+impl AdapterCaps {
+    /// Every capability on.
+    pub fn all() -> AdapterCaps {
+        AdapterCaps {
+            steer: true,
+            interrupt: true,
+            resume: true,
+            fork: true,
+            models: true,
+            approvals: true,
+            usage: true,
+            limits: true,
+            set_mode: true,
+        }
+    }
+}
+
+/// How a message sent during a turn is delivered: after the turn (`queue`) or into it (`steer`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SendMode {
+    Queue,
+    Steer,
+}
+
+/// The permission level of a thread; ordered Ask < Auto < Full.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PermissionLevel {
+    Ask,
+    Auto,
+    Full,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserInput {
+    pub text: String,
+    #[serde(default)]
+    pub attachments: Vec<Attachment>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Attachment {
+    pub kind: AttachmentKind,
+    pub path: String,
+    #[serde(default)]
+    pub mime: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AttachmentKind {
+    Path,
+    Image,
+}
+
+/// Everything an adapter needs to start or resume one provider session.
+#[derive(Clone)]
+pub struct SessionSpec {
+    pub thread: ThreadId,
+    pub provider: ProviderId,
+    pub binary: PathBuf,
+    pub cwd: PathBuf,
+    pub extra_roots: Vec<PathBuf>,
+    pub model: Option<String>,
+    pub permission: PermissionLevel,
+    /// The provider session id to resume.
+    pub resume: Option<String>,
+    /// Resume into a new provider session (branching) instead of continuing the old one.
+    pub fork: bool,
+    pub instructions: Option<String>,
+    pub mcp: McpGrant,
+    /// Prefs env and vault secrets: never logged (`Debug` prints the names only).
+    pub env: Vec<(String, String)>,
+    pub agents_json: Option<serde_json::Value>,
+    /// Use only the MCP servers of the grant (Claude `--strict-mcp-config`).
+    pub strict_mcp: bool,
+}
+
+impl fmt::Debug for SessionSpec {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let env_names: Vec<&str> = self.env.iter().map(|(k, _)| k.as_str()).collect();
+        f.debug_struct("SessionSpec")
+            .field("thread", &self.thread)
+            .field("provider", &self.provider)
+            .field("binary", &self.binary)
+            .field("cwd", &self.cwd)
+            .field("extra_roots", &self.extra_roots)
+            .field("model", &self.model)
+            .field("permission", &self.permission)
+            .field("resume", &self.resume)
+            .field("fork", &self.fork)
+            .field("instructions", &self.instructions.as_ref().map(|s| s.len()))
+            .field("mcp", &self.mcp)
+            .field("env", &env_names)
+            .field("agents_json", &self.agents_json.is_some())
+            .field("strict_mcp", &self.strict_mcp)
+            .finish()
+    }
+}
+
+/// The unimux MCP endpoint a session may use, plus the user's MCP servers (`McpServerDef` JSON, contract 8).
+#[derive(Clone, Default, PartialEq)]
+pub struct McpGrant {
+    pub url: String,
+    pub token: String,
+    pub servers: Vec<serde_json::Value>,
+}
+
+impl fmt::Debug for McpGrant {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("McpGrant")
+            .field("url", &self.url)
+            .field("token", &"<redacted>")
+            .field("servers", &self.servers.len())
+            .finish()
+    }
+}
+
+/// What a started session reports back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionStarted {
+    pub provider_session_id: String,
+    pub model: Option<String>,
+    pub caps: AdapterCaps,
+}
+
+/// The user's answer to an approval request.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalDecision {
+    pub option_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answers: Option<BTreeMap<String, String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_input: Option<serde_json::Value>,
+}
+
+/// Where an adapter delivers its events.
+pub trait EventSink: Send + Sync {
+    fn emit(&self, thread: &ThreadId, event: ThreadEvent);
+}
+
+/// One provider session behind a thread.
+pub trait ProviderAdapter: Send {
+    fn caps(&self) -> AdapterCaps;
+    fn start(&mut self, spec: SessionSpec, events: Arc<dyn EventSink>) -> BoxFuture<'_, Result<SessionStarted, ChatError>>;
+    fn send(&mut self, input: UserInput, mode: SendMode) -> BoxFuture<'_, Result<(), ChatError>>;
+    fn interrupt(&mut self) -> BoxFuture<'_, Result<(), ChatError>>;
+    fn respond(&mut self, request: RequestId, decision: ApprovalDecision) -> BoxFuture<'_, Result<(), ChatError>>;
+    /// `Ok(false)`: the model is applied by a restart with resume.
+    fn set_model(&mut self, model: Option<String>) -> BoxFuture<'_, Result<bool, ChatError>>;
+    fn stop(&mut self) -> BoxFuture<'_, ()>;
+    /// Parser counters and similar for the diagnostics view (redacted by the caller).
+    fn diagnostics(&self) -> String {
+        String::new()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ChatErrorCode {
+    CapReached,
+    VersionBlocked,
+    VersionTooOld,
+    NotInstalled,
+    SignedOut,
+    OwnedElsewhere,
+    UnknownThread,
+    Busy,
+    Refused,
+    ProcessExited,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+#[serde(rename_all = "camelCase")]
+#[error("{code:?}: {message}")]
+pub struct ChatError {
+    pub code: ChatErrorCode,
+    pub message: String,
+}
+
+impl ChatError {
+    pub fn new(code: ChatErrorCode, message: impl Into<String>) -> ChatError {
+        ChatError { code, message: message.into() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn enums_use_the_contract_json_names() {
+        assert_eq!(serde_json::to_value(ChatErrorCode::VersionTooOld).unwrap(), "versionTooOld");
+        assert_eq!(serde_json::to_value(PermissionLevel::Full).unwrap(), "full");
+        assert_eq!(serde_json::to_value(SendMode::Steer).unwrap(), "steer");
+        assert!(PermissionLevel::Ask < PermissionLevel::Auto && PermissionLevel::Auto < PermissionLevel::Full);
+    }
+
+    #[test]
+    fn caps_default_off_and_all_on() {
+        assert_eq!(
+            AdapterCaps::default(),
+            serde_json::from_value(serde_json::json!({
+                "steer": false, "interrupt": false, "resume": false, "fork": false, "models": false,
+                "approvals": false, "usage": false, "limits": false, "setMode": false
+            }))
+            .unwrap()
+        );
+        let all = serde_json::to_value(AdapterCaps::all()).unwrap();
+        assert!(all.as_object().unwrap().values().all(|v| v == true));
+        assert_eq!(all.as_object().unwrap().len(), 9);
+    }
+
+    #[test]
+    fn decisions_and_inputs_read_the_renderer_shape() {
+        let d: ApprovalDecision = serde_json::from_value(serde_json::json!({ "optionId": "allow" })).unwrap();
+        assert_eq!(d, ApprovalDecision { option_id: "allow".into(), ..Default::default() });
+        assert_eq!(serde_json::to_value(&d).unwrap(), serde_json::json!({ "optionId": "allow" }));
+        let i: UserInput = serde_json::from_value(serde_json::json!({ "text": "hi" })).unwrap();
+        assert!(i.attachments.is_empty());
+        let a: Attachment = serde_json::from_value(serde_json::json!({ "kind": "image", "path": "a.png" })).unwrap();
+        assert_eq!(serde_json::to_value(&a).unwrap(), serde_json::json!({ "kind": "image", "path": "a.png", "mime": null }));
+    }
+
+    #[test]
+    fn debug_never_prints_secrets() {
+        let spec = SessionSpec {
+            thread: ThreadId("t".into()),
+            provider: ProviderId::new("claude").unwrap(),
+            binary: PathBuf::from("claude"),
+            cwd: PathBuf::from("."),
+            extra_roots: vec![],
+            model: None,
+            permission: PermissionLevel::Ask,
+            resume: None,
+            fork: false,
+            instructions: None,
+            mcp: McpGrant { url: "http://127.0.0.1:1/mcp".into(), token: "tok-secret".into(), servers: vec![] },
+            env: vec![("API_KEY".into(), "key-secret".into())],
+            agents_json: None,
+            strict_mcp: true,
+        };
+        let s = format!("{spec:?}");
+        assert!(s.contains("API_KEY"));
+        assert!(!s.contains("tok-secret") && !s.contains("key-secret"));
+        assert_eq!(ChatError::new(ChatErrorCode::Busy, "turn running").to_string(), "Busy: turn running");
+    }
+}
