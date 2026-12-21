@@ -3,7 +3,11 @@
 
 use serde_json::Value;
 
-use super::types::{HeldBy, Provider, ProviderUsage, Source, Status, UsageWindow, WindowId, clamp_percent};
+use super::parse::num;
+use super::types::{
+    Credits, ExtraUsage, ExtraWindow, HeldBy, Overage, Provider, ProviderUsage, Source, Status, UsageWindow, WindowId,
+    WindowKind, clamp_percent,
+};
 use crate::js;
 
 fn text(value: Option<&Value>, max: usize) -> Option<String> {
@@ -15,6 +19,33 @@ fn text(value: Option<&Value>, max: usize) -> Option<String> {
 
 fn stamp(value: Option<&Value>) -> Option<f64> {
     js::finite(value).filter(|v| *v >= 0.0)
+}
+
+/// 1.3.0 `extraWindows`: entries of a known kind with a finite percent (clamped) and a reset time of 0 or more.
+fn extra_windows(value: Option<&Value>) -> Vec<ExtraWindow> {
+    let mut windows = Vec::new();
+    for entry in value.and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]) {
+        let Some(e) = entry.as_object() else { continue };
+        let Some(kind) = e.get("id").and_then(Value::as_str).and_then(WindowKind::parse) else { continue };
+        let Some(used) = js::finite(e.get("usedPercent")) else { continue };
+        let Some(resets) = js::finite(e.get("resetsAt")).filter(|r| *r >= 0.0) else { continue };
+        windows.push(ExtraWindow { kind, used_percent: clamp_percent(used), resets_at: resets });
+    }
+    windows
+}
+
+/// 1.3.0 `extra`: numbers through `num`, flags only when `true`; `None` when neither part is an object.
+fn extra_usage(value: Option<&Value>) -> Option<ExtraUsage> {
+    let raw = js::record(value)?;
+    let overage = js::record(raw.get("overage")).map(|o| Overage {
+        enabled: o.get("enabled") == Some(&Value::Bool(true)),
+        monthly_limit: num(o.get("monthlyLimit")),
+        used_credits: num(o.get("usedCredits")),
+        utilization: num(o.get("utilization")),
+    });
+    let credits = js::record(raw.get("credits"))
+        .map(|c| Credits { balance: num(c.get("balance")), unlimited: c.get("unlimited") == Some(&Value::Bool(true)) });
+    (overage.is_some() || credits.is_some()).then_some(ExtraUsage { overage, credits })
 }
 
 /// `sanitizeUsage` of a JSON value (the cache file).
@@ -42,6 +73,8 @@ pub fn sanitize_usage(raw: &Value) -> Option<ProviderUsage> {
         org: text(raw.get("org"), 120),
         managed: raw.get("managed").and_then(Value::as_bool),
         windows,
+        extra_windows: extra_windows(raw.get("extraWindows")),
+        extra: extra_usage(raw.get("extra")),
         fetched_at,
         source,
         error: text(raw.get("error"), 64),
@@ -88,6 +121,22 @@ mod tests {
             sanitize_usage(&json!({ "accountId": "a", "provider": "x", "status": "ok", "source": "live", "fetchedAt": 1 }))
                 .is_none()
         );
+    }
+
+    #[test]
+    fn extra_windows_round_trip_and_a_1_2_8_reader_keeps_the_main_windows() {
+        let raw = json!({ "accountId": "claude:main", "provider": "claude", "status": "ok", "source": "live", "fetchedAt": 1,
+            "windows": [{ "id": "5h", "usedPercent": 1, "resetsAt": 0 }],
+            "extraWindows": [{ "id": "7d-opus", "usedPercent": 140, "resetsAt": 5 }, { "id": "bogus", "usedPercent": 1, "resetsAt": 0 }],
+            "extra": { "overage": { "enabled": true, "monthlyLimit": 10, "usedCredits": null, "utilization": null } } });
+        let u = sanitize_usage(&raw).unwrap();
+        assert_eq!(u.extra_windows.len(), 1);
+        assert_eq!(u.extra_windows[0].used_percent, 100.0);
+        assert_eq!(sanitize_usage(&u.to_value()).unwrap(), u);
+        // the 1.2.8 rule: windows by WindowId only, unknown top-level keys ignored
+        let old: Vec<_> = raw["windows"].as_array().unwrap().iter().filter_map(|w| WindowId::parse(w["id"].as_str()?)).collect();
+        assert_eq!(old, [WindowId::FiveHour]);
+        assert!(WindowId::parse("7d-opus").is_none());
     }
 
     /// usage-shared "requires a non-empty account id of at most 80 characters", "keeps org (max 120) and managed (boolean

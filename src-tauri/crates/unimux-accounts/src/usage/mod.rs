@@ -18,4 +18,7 @@ pub mod types;
 
 pub use fetchers::{FetchResult, FetcherDeps, fetch_claude, fetch_codex};
 pub use service::{AccountsInfo, UsageOptions, UsageService, UsageState};
-pub use types::{CardState, HeldBy, Provider, ProviderUsage, Source, Status, UsageWindow, WindowId, card_state};
+pub use types::{
+    CardState, ExtraUsage, ExtraWindow, HeldBy, Provider, ProviderUsage, Source, Status, UsageWindow, WindowId, WindowKind,
+    card_state,
+};

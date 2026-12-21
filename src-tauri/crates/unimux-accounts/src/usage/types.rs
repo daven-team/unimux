@@ -198,6 +198,131 @@ impl UsageWindow {
     }
 }
 
+/// 1.3.0 `UsageWindowKind`: every limit window kind a provider reports. `WindowId` stays the two main windows (1.2.8 reads
+/// only those); the others ride in `extraWindows`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum WindowKind {
+    FiveHour,
+    SevenDay,
+    SevenDayOpus,
+    SevenDaySonnet,
+    Daily,
+    Monthly,
+    Credits,
+}
+
+impl WindowKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            WindowKind::FiveHour => "5h",
+            WindowKind::SevenDay => "7d",
+            WindowKind::SevenDayOpus => "7d-opus",
+            WindowKind::SevenDaySonnet => "7d-sonnet",
+            WindowKind::Daily => "daily",
+            WindowKind::Monthly => "monthly",
+            WindowKind::Credits => "credits",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "5h" => WindowKind::FiveHour,
+            "7d" => WindowKind::SevenDay,
+            "7d-opus" => WindowKind::SevenDayOpus,
+            "7d-sonnet" => WindowKind::SevenDaySonnet,
+            "daily" => WindowKind::Daily,
+            "monthly" => WindowKind::Monthly,
+            "credits" => WindowKind::Credits,
+            _ => return None,
+        })
+    }
+
+    /// `windowKindOf`: the kind of a window from its length in minutes (300, 1,440, 10,080, 43,200, each with 5 %
+    /// tolerance). The per-model weeks and credits come only from named fields, never from a length.
+    pub fn from_minutes(m: f64) -> Option<WindowKind> {
+        if !m.is_finite() {
+            return None;
+        }
+        [
+            (300.0, WindowKind::FiveHour),
+            (1_440.0, WindowKind::Daily),
+            (10_080.0, WindowKind::SevenDay),
+            (43_200.0, WindowKind::Monthly),
+        ]
+        .into_iter()
+        .find(|(length, _)| (m - length).abs() <= length * 0.05)
+        .map(|(_, kind)| kind)
+    }
+}
+
+/// 1.3.0: a limit window outside the two main ones (`extraWindows` entries `{ id, usedPercent, resetsAt }`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ExtraWindow {
+    pub kind: WindowKind,
+    /// 0 to 100 as reported when the data was read.
+    pub used_percent: f64,
+    /// Epoch seconds when the window resets; 0 when the provider reports no active window.
+    pub resets_at: f64,
+}
+
+impl ExtraWindow {
+    pub fn to_value(&self) -> Value {
+        let mut m = Map::new();
+        m.insert("id".into(), self.kind.as_str().into());
+        m.insert("usedPercent".into(), js::num(self.used_percent));
+        m.insert("resetsAt".into(), js::num(self.resets_at));
+        Value::Object(m)
+    }
+}
+
+fn opt_num(v: Option<f64>) -> Value {
+    v.map_or(Value::Null, js::num)
+}
+
+/// Claude's paid usage beyond the plan (`extra_usage`), in the units the endpoint sends.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Overage {
+    pub enabled: bool,
+    pub monthly_limit: Option<f64>,
+    pub used_credits: Option<f64>,
+    pub utilization: Option<f64>,
+}
+
+/// Codex credits (`credits`), in the units the endpoint sends.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Credits {
+    pub balance: Option<f64>,
+    pub unlimited: bool,
+}
+
+/// 1.3.0 `ExtraUsage`: `{ overage?, credits? }`.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ExtraUsage {
+    pub overage: Option<Overage>,
+    pub credits: Option<Credits>,
+}
+
+impl ExtraUsage {
+    pub fn to_value(&self) -> Value {
+        let mut m = Map::new();
+        if let Some(o) = &self.overage {
+            let mut v = Map::new();
+            v.insert("enabled".into(), o.enabled.into());
+            v.insert("monthlyLimit".into(), opt_num(o.monthly_limit));
+            v.insert("usedCredits".into(), opt_num(o.used_credits));
+            v.insert("utilization".into(), opt_num(o.utilization));
+            m.insert("overage".into(), Value::Object(v));
+        }
+        if let Some(c) = &self.credits {
+            let mut v = Map::new();
+            v.insert("balance".into(), opt_num(c.balance));
+            v.insert("unlimited".into(), c.unlimited.into());
+            m.insert("credits".into(), Value::Object(v));
+        }
+        Value::Object(m)
+    }
+}
+
 /// `ProviderUsage`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProviderUsage {
@@ -210,6 +335,10 @@ pub struct ProviderUsage {
     /// The account lives in an isolated profile managed by this app.
     pub managed: Option<bool>,
     pub windows: Vec<UsageWindow>,
+    /// 1.3.0: windows beyond `5h` and `7d` (Claude's per-model weeks); JSON `extraWindows`, written only when not empty.
+    pub extra_windows: Vec<ExtraWindow>,
+    /// 1.3.0: Claude's extra usage and Codex credits; JSON `extra`, written only when set.
+    pub extra: Option<ExtraUsage>,
     /// Epoch milliseconds of the read this data comes from.
     pub fetched_at: f64,
     pub source: Source,
@@ -240,6 +369,8 @@ impl ProviderUsage {
             org: None,
             managed: None,
             windows: Vec::new(),
+            extra_windows: Vec::new(),
+            extra: None,
             fetched_at,
             source,
             error: None,
@@ -266,6 +397,12 @@ impl ProviderUsage {
             }
         }
         m.insert("windows".into(), Value::Array(self.windows.iter().map(UsageWindow::to_value).collect()));
+        if !self.extra_windows.is_empty() {
+            m.insert("extraWindows".into(), Value::Array(self.extra_windows.iter().map(ExtraWindow::to_value).collect()));
+        }
+        if let Some(extra) = &self.extra {
+            m.insert("extra".into(), extra.to_value());
+        }
         m.insert("fetchedAt".into(), js::num(self.fetched_at));
         m.insert("source".into(), self.source.as_str().into());
         if let Some(e) = &self.error {
@@ -379,6 +516,32 @@ mod tests {
         assert_eq!(effective_percent(&u.windows[0], 1_700_000_100_000.0), 0.0);
         assert_eq!(clamp_percent(f64::NAN), 0.0);
         assert_eq!(clamp_percent(130.0), 100.0);
+    }
+
+    #[test]
+    fn window_kinds_from_their_length_and_extra_json() {
+        assert_eq!(WindowKind::from_minutes(300.0), Some(WindowKind::FiveHour));
+        assert_eq!(WindowKind::from_minutes(314.0), Some(WindowKind::FiveHour));
+        assert_eq!(WindowKind::from_minutes(316.0), None);
+        assert_eq!(WindowKind::from_minutes(1_440.0), Some(WindowKind::Daily));
+        assert_eq!(WindowKind::from_minutes(10_080.0), Some(WindowKind::SevenDay));
+        assert_eq!(WindowKind::from_minutes(43_200.0 * 1.03), Some(WindowKind::Monthly));
+        assert_eq!(WindowKind::from_minutes(f64::NAN), None);
+        for kind in ["5h", "7d", "7d-opus", "7d-sonnet", "daily", "monthly", "credits"] {
+            assert_eq!(WindowKind::parse(kind).map(WindowKind::as_str), Some(kind));
+        }
+        let mut u = ProviderUsage::new("claude:main", Provider::Claude, Status::Ok, 1.0, Source::Live);
+        assert!(!u.to_value().as_object().unwrap().contains_key("extraWindows"));
+        assert!(!u.to_value().as_object().unwrap().contains_key("extra"));
+        u.extra_windows.push(ExtraWindow { kind: WindowKind::SevenDaySonnet, used_percent: 3.0, resets_at: 0.0 });
+        u.extra = Some(ExtraUsage {
+            overage: Some(Overage { enabled: false, monthly_limit: None, used_credits: Some(2.0), utilization: None }),
+            credits: Some(Credits { balance: Some(1.5), unlimited: false }),
+        });
+        assert_eq!(
+            serde_json::to_string(&u.to_value()).unwrap(),
+            r#"{"accountId":"claude:main","provider":"claude","status":"ok","windows":[],"extraWindows":[{"id":"7d-sonnet","usedPercent":3,"resetsAt":0}],"extra":{"overage":{"enabled":false,"monthlyLimit":null,"usedCredits":2,"utilization":null},"credits":{"balance":1.5,"unlimited":false}},"fetchedAt":1,"source":"live"}"#
+        );
     }
 
     /// accounts-dead-login "keeps the other states apart: current, stale, unavailable"

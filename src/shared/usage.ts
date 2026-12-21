@@ -10,7 +10,8 @@ export type UsageStatus = 'ok' | 'signedOut' | 'expired' | 'dormant' | 'apiKey' 
 export type UsageSource = 'live' | 'log' | 'cache';
 
 export interface UsageWindow {
-  id: '5h' | '7d';
+  /** `ProviderUsage.windows` holds only `5h` and `7d`; the other kinds come in `extraWindows` (1.3.0). */
+  id: UsageWindowKind;
   /** 0 to 100 as reported when the data was read. */
   usedPercent: number;
   /** Epoch seconds when the window resets; 0 when the provider reports no active window. */
@@ -47,6 +48,10 @@ export interface ProviderUsage {
   /** The account lives in an isolated profile managed by this app. */
   managed?: boolean;
   windows: UsageWindow[];
+  /** 1.3.0: windows beyond `5h` and `7d` (Claude's per-model weeks); absent when there are none. */
+  extraWindows?: UsageWindow[];
+  /** 1.3.0: Claude's extra usage and Codex credits, in the units the endpoints send. */
+  extra?: ExtraUsage;
   /** Epoch milliseconds of the read this data comes from. */
   fetchedAt: number;
   source: UsageSource;
@@ -358,11 +363,34 @@ export function withoutRemovedCards(list: ProviderUsage[], removed: readonly str
 /** 1.3.0: every limit window kind a provider reports (Claude 5h, 7d and per-model weeks, Codex and ACP daily, monthly, credits). */
 export type UsageWindowKind = '5h' | '7d' | '7d-opus' | '7d-sonnet' | 'daily' | 'monthly' | 'credits';
 
-/** 1.3.0: one limit window as an Agent-mode session reports it (`limits` chat event, `chat:limits`). */
+/** 1.3.0: Claude's paid usage beyond the plan (`overage`) and Codex credits, in the units the endpoints send. */
+export interface ExtraUsage {
+  overage?: { enabled: boolean; monthlyLimit: number | null; usedCredits: number | null; utilization: number | null };
+  credits?: { balance: number | null; unlimited: boolean };
+}
+
+/** 1.3.0: one limit window as an Agent-mode session reports it (`limits` chat event, `chat:limits`) or a usage card holds. */
 export interface LimitWindow {
   kind: UsageWindowKind;
   /** 0 to 100. */
   usedPercent: number;
   resetsAt: number;
   label?: string;
+}
+
+/** 1.3.0: the length in minutes of each window kind that has one (credits have none). */
+export const WINDOW_MINUTES: Partial<Record<UsageWindowKind, number>> = { '5h': 300, daily: 1440, '7d': 10080, '7d-opus': 10080, '7d-sonnet': 10080, monthly: 43200 };
+
+/** The kinds a window length alone can name; the per-model weeks and credits come only from named fields. */
+const KINDS_BY_LENGTH: [UsageWindowKind, number][] = [['5h', 300], ['daily', 1440], ['7d', 10080], ['monthly', 43200]];
+
+/** 1.3.0: the kind of a window from its length in minutes (5 % tolerance); null for any other length. */
+export function windowKindOf(minutes: number): UsageWindowKind | null {
+  if (!Number.isFinite(minutes)) return null;
+  return KINDS_BY_LENGTH.find(([, length]) => Math.abs(minutes - length) <= length * 0.05)?.[0] ?? null;
+}
+
+/** 1.3.0: every limit window of a card, the main ones first, then the extra ones. */
+export function limitWindowsOf(u: ProviderUsage): LimitWindow[] {
+  return [...u.windows, ...(u.extraWindows ?? [])].map((w) => ({ kind: w.id, usedPercent: w.usedPercent, resetsAt: w.resetsAt }));
 }

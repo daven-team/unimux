@@ -15,7 +15,7 @@ use super::credentials::{
     ClaudeCredentials, CodexCredentials, CodexMode, CredentialSource, read_claude_credentials, read_claude_identity,
     read_cleared_claude_login, read_codex_credentials,
 };
-use super::parse::{parse_claude_usage, parse_codex_plan, parse_codex_rate_limits};
+use super::parse::{parse_claude_extra, parse_claude_usage, parse_codex_extra, parse_codex_plan, parse_codex_rate_limits};
 use super::subscription::parse_profile;
 use super::types::{HeldBy, Provider, ProviderUsage, Source, Status, held_by_of};
 use crate::identity::AccountIdentity;
@@ -303,6 +303,7 @@ pub async fn fetch_claude(deps: &FetcherDeps, r: &AccountRef) -> FetchResult {
             Some(windows) => {
                 let mut u = with(&known, Status::Ok, None);
                 u.windows = windows;
+                (u.extra_windows, u.extra) = parse_claude_extra(&body);
                 u.login_expires_at = credentials.refresh_expires_at;
                 FetchResult::of(u)
             }
@@ -427,6 +428,7 @@ async fn read_codex_limits(
     let mut u = with(known, Status::Ok, None);
     u.plan = parse_codex_plan(&body).or(known.plan.clone());
     u.windows = windows;
+    u.extra = parse_codex_extra(&body);
     Ok(FetchResult::of(u))
 }
 

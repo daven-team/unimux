@@ -745,6 +745,8 @@ impl UsageService {
             Some(p) if usage.windows.is_empty() && !p.windows.is_empty() => {
                 let mut u = usage.clone();
                 u.windows = p.windows.clone();
+                u.extra_windows = p.extra_windows.clone();
+                u.extra = p.extra;
                 u.fetched_at = p.fetched_at;
                 u.source = Source::Cache;
                 u
@@ -805,6 +807,8 @@ impl UsageService {
         };
         if u.status == Status::Lapsed {
             u.windows.clear();
+            u.extra_windows.clear();
+            u.extra = None;
             u.source = Source::Cache;
         }
         u.error = Some(error.clone());
