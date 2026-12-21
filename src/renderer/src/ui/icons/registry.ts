@@ -25,6 +25,9 @@ const dot = (x: number, y: number) => circle(x, y, 0.6);
 
 const EYE = ['M1.8 8S4 3.8 8 3.8 14.2 8 14.2 8 12 12.2 8 12.2 1.8 8 1.8 8z', circle(8, 8, 1.8)];
 const PIN = ['M6 2.5h4l-.6 3.6 2.1 2.4H4.5l2.1-2.4z', 'M8 8.5v5'];
+const PEOPLE = [circle(6, 6, 2.2), 'M2 13c.4-2.2 2-3.4 4-3.4s3.6 1.2 4 3.4M10.5 4.2a2 2 0 0 1 0 3.8M12 9.8c1 .5 1.8 1.6 2 3.2'];
+const PLUG = ['M6 2.5v3M10 2.5v3', 'M4.5 5.5h7v2a3.5 3.5 0 0 1-7 0z', 'M8 11v2.5'];
+const CLOCK = [circle(8, 8, 5.5), 'M8 5v3l2 1.5'];
 
 export const ICONS = {
   // Basic marks.
@@ -125,7 +128,7 @@ export const ICONS = {
   password: { d: [rect(1.8, 4, 12.4, 8, 2), dot(5, 8), dot(8, 8), dot(11, 8)] },
   shield: { d: ['M8 1.8 13 3.8v3.8c0 3-2.1 5.4-5 6.6-2.9-1.2-5-3.6-5-6.6V3.8z', 'm5.8 8 1.6 1.6 2.9-3'] },
   user: { d: [circle(8, 5.5, 2.7), 'M2.8 13.6c.6-2.6 2.7-4 5.2-4s4.6 1.4 5.2 4'] },
-  people: { d: [circle(6, 6, 2.2), 'M2 13c.4-2.2 2-3.4 4-3.4s3.6 1.2 4 3.4M10.5 4.2a2 2 0 0 1 0 3.8M12 9.8c1 .5 1.8 1.6 2 3.2'] },
+  people: { d: PEOPLE },
   identity: { d: [rect(1.8, 3, 12.4, 10, 1.8), circle(5.8, 7.2, 1.4), 'M3.8 11c.4-1.1 1.1-1.6 2-1.6s1.6.5 2 1.6M9.5 6.5h2.8M9.5 9h2.2'] },
 
   // Rail pages, panels and app areas.
@@ -155,11 +158,20 @@ export const ICONS = {
   chat: { d: ['M3.5 3h9a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H7l-3 2.5V11h-.5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z'] },
   dashboard: { d: [rect(2.5, 2.5, 5, 6, 1), rect(9.5, 2.5, 4, 3.5, 1), rect(9.5, 8, 4, 5.5, 1), rect(2.5, 10.5, 5, 3, 1)] },
   usage: { d: ['M2.5 13.5h11', 'M4.5 11V8M8 11V4.5M11.5 11V6.5'] },
-  schedule: { d: [circle(8, 8, 5.5), 'M8 5v3l2 1.5'] },
+  schedule: { d: CLOCK },
   workflows: { d: [rect(2, 2.5, 4, 3, 1), rect(10, 2.5, 4, 3, 1), rect(10, 10.5, 4, 3, 1), 'M6 4h4M4 5.5v4.5a2 2 0 0 0 2 2h4'] },
   skills: { d: ['M7 2.5l1.3 3.4 3.4 1.3-3.4 1.3L7 11.9 5.7 8.5 2.3 7.2l3.4-1.3z', 'M12.5 10.5v3M11 12h3'] },
-  mcp: { d: ['M6 2.5v3M10 2.5v3', 'M4.5 5.5h7v2a3.5 3.5 0 0 1-7 0z', 'M8 11v2.5'] },
+  mcp: { d: PLUG },
   agent: { d: [rect(3, 5, 10, 8, 2), 'M8 5V3', dot(8, 2.4), dot(6, 9), dot(10, 9)] },
+
+  // Settings sections (the ones no other entry names): users, plug and clock share the drawings of people, mcp and schedule.
+  keyboard: { d: [rect(1.5, 4, 13, 8, 1.5), dot(4.2, 6.6), dot(6.7, 6.6), dot(9.3, 6.6), dot(11.8, 6.6), 'M5 9.6h6'] },
+  plug: { d: PLUG },
+  users: { d: PEOPLE },
+  sparkle: { d: ['M8 2l1.5 4.5L14 8l-4.5 1.5L8 14l-1.5-4.5L2 8l4.5-1.5z'] },
+  layout: { d: [rect(2.5, 2.5, 11, 11, 1.5), 'M2.5 6h11M6.5 6v7.5'] },
+  clock: { d: CLOCK },
+  chart: { d: ['M2.5 2.5v11h11', 'M4.5 10.5l3-3.5 2 2 3.5-4.5'] },
 } satisfies Record<string, IconDef>;
 
 export type IconName = keyof typeof ICONS;

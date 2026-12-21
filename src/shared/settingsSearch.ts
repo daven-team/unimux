@@ -3,6 +3,9 @@
 // letters or more also matches a word of the text starting with it minus its ending ("paleta" finds "paletę", "skrótów"
 // finds "skróty").
 
+import { strictFuzzyScore } from './fuzzy';
+import type { MessageKey } from './i18n';
+
 /** Lower case, without diacritics and with single spaces: the form both sides are compared in. */
 export function searchText(text: string): string {
   return text.normalize('NFD').replace(/\p{M}/gu, '').replace(/ł/g, 'l').replace(/Ł/g, 'L').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -38,4 +41,58 @@ export function settingsSearchMatches(text: string, query: string): boolean {
   if (!words.length) return true;
   const haystack = searchText(text);
   return words.every((word) => wordMatches(haystack, word));
+}
+
+// Ranking of the Settings rows (1.3.0): every row of the section registry is searchable without rendering its section.
+
+/** One row of the Settings registry as the search sees it: its section and the message keys it is found by. */
+export interface SearchableRow {
+  sectionId: string;
+  sectionTitleKey: MessageKey;
+  rowId: string;
+  titleKey: MessageKey;
+  descriptionKey?: MessageKey;
+  keywords?: readonly MessageKey[];
+}
+
+/** A row the query found: where it is, how well it matched and by which field. */
+export interface SettingsHit {
+  sectionId: string;
+  rowId: string;
+  score: number;
+  matched: 'title' | 'keyword' | 'description' | 'section' | 'fuzzy';
+}
+
+const FIELD_SCORE = { title: 400, keyword: 300, description: 200, section: 100 } as const;
+/** Bonus for a title that starts with the query. */
+const PREFIX_BONUS = 50;
+const MAX_HITS = 50;
+
+/**
+ * The rows matching the query, best first: a match in the title beats one in a keyword, then the description, then the
+ * section title (the best field counts, plus 50 when the title starts with the query); a row with no such match may still
+ * be found by strict fuzzy matching of its title, below every direct hit. Ties keep the order of `rows`; an empty query
+ * finds nothing; at most 50 hits.
+ */
+export function rankSettingsRows(rows: readonly SearchableRow[], query: string, translate: (key: MessageKey) => string): SettingsHit[] {
+  const folded = searchText(query);
+  if (!folded) return [];
+  const hits: Array<SettingsHit & { index: number }> = [];
+  rows.forEach((row, index) => {
+    const title = translate(row.titleKey);
+    let matched: SettingsHit['matched'] | null = null;
+    if (settingsSearchMatches(title, query)) matched = 'title';
+    else if (row.keywords?.some((key) => settingsSearchMatches(translate(key), query))) matched = 'keyword';
+    else if (row.descriptionKey && settingsSearchMatches(translate(row.descriptionKey), query)) matched = 'description';
+    else if (settingsSearchMatches(translate(row.sectionTitleKey), query)) matched = 'section';
+    if (matched) {
+      const score = FIELD_SCORE[matched] + (searchText(title).startsWith(folded) ? PREFIX_BONUS : 0);
+      hits.push({ sectionId: row.sectionId, rowId: row.rowId, score, matched, index });
+      return;
+    }
+    const fuzzy = strictFuzzyScore(folded, searchText(title));
+    if (fuzzy !== null) hits.push({ sectionId: row.sectionId, rowId: row.rowId, score: Math.min(99, 50 + fuzzy), matched: 'fuzzy', index });
+  });
+  hits.sort((a, b) => b.score - a.score || a.index - b.index);
+  return hits.slice(0, MAX_HITS).map(({ sectionId, rowId, score, matched }) => ({ sectionId, rowId, score, matched }));
 }
