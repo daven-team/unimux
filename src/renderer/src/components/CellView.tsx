@@ -282,7 +282,7 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
         <div className="cell-heading">
           {/* The cell's icon (its agent, a shell, or the SSH host's chip) opens the profile or host menu; the status dot sits on it. */}
           {ssh ? (
-            <button type="button" className="cell-icon ssh-host" onClick={(e) => openMenuAt(e.currentTarget, sshItems())} title={host ? userAtEndpoint(host) : tr('Host usunięty')} aria-label={host?.label ?? tr('Host usunięty')}>
+            <button type="button" data-testid="ssh-host" className="cell-icon ssh-host" onClick={(e) => openMenuAt(e.currentTarget, sshItems())} title={host ? userAtEndpoint(host) : tr('Host usunięty')} aria-label={host?.label ?? tr('Host usunięty')}>
               <span className={`cell-icon-tile host${host?.color ? '' : ' uncolored'}`} style={host?.color ? { background: host.color } : undefined}>{hostInitials(host?.label ?? '?')}</span>
               <StatusMark kind={markKind} className="cell-dot" />
             </button>

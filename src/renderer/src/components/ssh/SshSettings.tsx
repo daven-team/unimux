@@ -25,7 +25,7 @@ export function SshSettings() {
       <SettingRow title={tr('Sejf SSH')} hint={vault?.storage === 'unavailable' ? tr('Szyfrowanie systemowe jest niedostępne - klucze i hasła są trzymane tylko do zamknięcia aplikacji') : undefined}>
         <span>{tr(storageLabel(vault?.storage ?? 'unavailable'))}</span>
       </SettingRow>
-      {vaultNote && <div className="ssh-banner-warn" role="alert">{tr(vaultNote, { file: status?.vaultFile ?? '' })}</div>}
+      {vaultNote && <div data-testid="ssh-banner-warn" className="ssh-banner-warn" role="alert">{tr(vaultNote, { file: status?.vaultFile ?? '' })}</div>}
       <SettingRow title={tr('Zapomnij zapamiętane hasła kluczy')} hint={tr('Hasła kluczy wpisane z opcją „Pamiętaj do zamknięcia aplikacji”.')}>
         <button className="btn" onClick={() => void window.mc.ssh.forgetPassphrases().then(() => toast(tr('Zapomniano zapamiętane hasła kluczy')))}>{tr('Zapomnij')}</button>
       </SettingRow>
@@ -41,14 +41,14 @@ export function SshSettings() {
     <SshBarSettings />
     <SettingsGroup title={tr('Znane hosty')}
       description={tr(knownHostsDescription(status?.knownHostsFile), { file: status?.knownHostsFile ?? '' })}>
-      {hostsNote && <div className="ssh-banner-warn" role="alert">{tr(hostsNote, { file: status?.knownHostsFile ?? '' })}</div>}
+      {hostsNote && <div data-testid="ssh-banner-warn" className="ssh-banner-warn" role="alert">{tr(hostsNote, { file: status?.knownHostsFile ?? '' })}</div>}
       {known && !known.length && <p className="muted">{tr('Brak znanych hostów')}</p>}
       {!!known?.length && (
-        <table className="ssh-known">
+        <table data-testid="ssh-known" className="ssh-known">
           <tbody>
             {known.map((k) => (
               <tr key={k.id}>
-                <td>{k.display}</td><td>{k.keyType}</td><td><code className="ssh-fingerprint">{k.fingerprint}</code></td>
+                <td>{k.display}</td><td>{k.keyType}</td><td><code data-testid="ssh-fingerprint" className="ssh-fingerprint">{k.fingerprint}</code></td>
                 <td>{k.addedAt ? new Date(k.addedAt).toLocaleDateString(language) : '-'}</td>
                 <td><button className="btn small" disabled={hostsReadOnly} aria-label={tr('Usuń {host}', { host: k.display })} onClick={() => remove(k.id)}>{tr('Usuń')}</button></td>
               </tr>

@@ -82,13 +82,13 @@ export function SshAutocomplete({ cellId }: { cellId: string }) {
         {ghostChars.map((ch, i) => <span key={i}>{ch}</span>)}
       </div>
     )}
-    <div ref={box} className="ssh-ac" role="listbox" aria-label={tr('Podpowiedzi')} onMouseDown={(e) => e.preventDefault()}>
+    <div ref={box} data-testid="ssh-ac" className="ssh-ac" role="listbox" aria-label={tr('Podpowiedzi')} onMouseDown={(e) => e.preventDefault()}>
       {view.items.map((item, i) => (
-        <div key={item.text} role="option" aria-selected={i === view.selected}
+        <div key={item.text} data-testid="ssh-ac-item" role="option" aria-selected={i === view.selected}
           className={`ssh-ac-item${i === view.selected ? ' sel' : ''}${item.kind === 'path' && item.display?.endsWith('/') ? ' dir' : ''}`}
           title={item.label ? `${item.label}\n${item.text}` : item.text} onClick={() => acceptSuggestion(cellId, i)}>
           {snippets && <span className="ssh-ac-kind" title={item.kind === 'snippet' ? tr('Snippet') : undefined}>{item.kind === 'snippet' && <ISnippet />}</span>}
-          <span className="ssh-ac-text"><Highlighted item={item} /></span>
+          <span data-testid="ssh-ac-text" className="ssh-ac-text"><Highlighted item={item} /></span>
           {item.label && <span className="ssh-ac-label">{item.label}</span>}
         </div>
       ))}

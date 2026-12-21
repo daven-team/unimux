@@ -12,7 +12,7 @@ export function SshCellCard({ cellId, host, session, prompt }: { cellId: string;
   const { tr } = useI18n();
   if (!host) {
     return (
-      <div data-testid="ssh-card" className="ssh-card ssh-idle" role="group">
+      <div data-testid="ssh-card" data-kind="idle" className="ssh-card ssh-idle" role="group">
         <div className="ssh-frame"><div className="ssh-panel"><p className="ssh-panel-note">{tr('Ten host został usunięty')}</p></div></div>
       </div>
     );
@@ -20,12 +20,12 @@ export function SshCellCard({ cellId, host, session, prompt }: { cellId: string;
   if (connectCardShown(session, prompt)) return <SshConnectCard cellId={cellId} host={host} session={session} prompt={prompt} />;
   if ((session?.phase ?? 'idle') !== 'idle') return null;
   return (
-    <div data-testid="ssh-card" className="ssh-card ssh-idle" role="group" aria-label={host.label}>
+    <div data-testid="ssh-card" data-kind="idle" className="ssh-card ssh-idle" role="group" aria-label={host.label}>
       {/* 1.0.7: no host head here - the cell's own header already names the host and user@address right above. */}
       <div className="ssh-frame"><div className="ssh-panel">
         <p className="ssh-panel-note">{tr('Sesja SSH nie jest wznawiana po ponownym uruchomieniu aplikacji')}</p>
-        <div className="ssh-connect-actions">
-          <button className="btn small primary" autoFocus onClick={() => void connectCell(cellId)}>{tr('Połącz')}</button>
+        <div data-testid="ssh-connect-actions" className="ssh-connect-actions">
+          <button data-testid="ssh-card-connect" className="btn small primary" autoFocus onClick={() => void connectCell(cellId)}>{tr('Połącz')}</button>
         </div>
       </div></div>
     </div>

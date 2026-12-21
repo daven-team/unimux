@@ -45,9 +45,9 @@ export function AuthPrompt({ cellId, prompt, storage, respond, safeFocus = false
 
   return (
     <form className="ssh-prompt" onSubmit={(e) => { e.preventDefault(); submit(); }} onKeyDown={onKey}>
-      <div className="ssh-card-title">{title}</div>
+      <div data-testid="ssh-card-title" className="ssh-card-title">{title}</div>
       {prompt.kind === 'keyboard' && prompt.instructions && <p className="ssh-card-text">{prompt.instructions}</p>}
-      {prompt.kind !== 'keyboard' && prompt.retry && <div className="ssh-error" role="alert">{tr(prompt.kind === 'passphrase' ? 'Nieprawidłowe hasło klucza' : prompt.kind === 'sudo' ? 'Nieprawidłowe hasło sudo' : 'Nieprawidłowe hasło')}</div>}
+      {prompt.kind !== 'keyboard' && prompt.retry && <div data-testid="ssh-error" className="ssh-error" role="alert">{tr(prompt.kind === 'passphrase' ? 'Nieprawidłowe hasło klucza' : prompt.kind === 'sudo' ? 'Nieprawidłowe hasło sudo' : 'Nieprawidłowe hasło')}</div>}
       {fields.map((field, i) => (
         <label key={i} className="ssh-field">
           {field.text && <span>{field.text}</span>}
@@ -56,10 +56,10 @@ export function AuthPrompt({ cellId, prompt, storage, respond, safeFocus = false
         </label>
       ))}
       {prompt.kind === 'passphrase' && (
-        <label className="check"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> {tr('Pamiętaj do zamknięcia aplikacji')}</label>
+        <label data-testid="ssh-prompt-remember" className="check"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> {tr('Pamiętaj do zamknięcia aplikacji')}</label>
       )}
       {prompt.kind === 'password' && (
-        <label className="check" title={memoryOnly ? tr('Bezpieczne przechowywanie haseł jest niedostępne na tym komputerze - hasło zostanie zapamiętane tylko do zamknięcia aplikacji') : undefined}>
+        <label data-testid="ssh-prompt-remember" className="check" title={memoryOnly ? tr('Bezpieczne przechowywanie haseł jest niedostępne na tym komputerze - hasło zostanie zapamiętane tylko do zamknięcia aplikacji') : undefined}>
           <input type="checkbox" disabled={!prompt.canSave} checked={remember} onChange={(e) => setRemember(e.target.checked)} /> {tr('Zapisz hasło')}
           {memoryOnly && <span className="muted"> ({tr('do zamknięcia aplikacji')})</span>}
         </label>

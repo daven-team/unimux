@@ -255,7 +255,7 @@ try {
   await page.evaluate(`[...document.querySelectorAll(${js(`${tid('ssh-view-head')} button`)})].find((b) => b.textContent.includes('Nowy klucz'))?.click(), true`);
   await waitFor(page, `!!document.querySelector(${js(`${tid('context-menu')} [role=menuitem]`)})`, 5000, 'new key menu').catch(() => undefined);
   await page.evaluate(`[...document.querySelectorAll(${js(`${tid('context-menu')} [role=menuitem]`)})].find((b) => b.textContent.includes('Importuj z pliku'))?.click(), true`);
-  const dropZone = await waitFor(page, `!!document.querySelector(${js(`${tid('ssh-view-detail')} ${tid('ssh-drop')}`)})`, 10000, 'key drop zone').then(() => center(`${tid('ssh-view-detail')} ${tid('ssh-drop')}`), () => null);
+  const dropZone = await waitFor(page, `!!document.querySelector(${js(`${tid('ssh-detail')} ${tid('ssh-drop')}`)})`, 10000, 'key drop zone').then(() => center(`${tid('ssh-detail')} ${tid('ssh-drop')}`), () => null);
   check('the key editor shows its drop zone', !!dropZone);
   if (dropZone) {
     const keyFile = join(dropDir, 'id_w3 ą');
@@ -279,7 +279,7 @@ try {
     return true;
   })()`);
   await clickEl(page, tid('ssh-nav-sftp'));
-  const sftpReady = await waitFor(page, `document.querySelector(${js(`${LOCAL_PANE} ${tid('sftp-crumb')}[aria-current="true"]`)}) !== null || document.querySelector(${js(`${LOCAL_PANE} ${tid('sftp-path-input')}`)})?.value === ${JSON.stringify(sftpLocal)} || [...document.querySelectorAll(${js(`${LOCAL_PANE} *`)})].some((e) => e.title === ${JSON.stringify(sftpLocal)})`, 15000, 'SFTP local pane').then(() => true, () => false);
+  const sftpReady = await waitFor(page, `document.querySelector(${js(`${LOCAL_PANE} ${tidStart('sftp-crumb-local-')}[aria-current="true"]`)}) !== null || document.querySelector(${js(`${LOCAL_PANE} ${tid('sftp-path-input')}`)})?.value === ${JSON.stringify(sftpLocal)} || [...document.querySelectorAll(${js(`${LOCAL_PANE} *`)})].some((e) => e.title === ${JSON.stringify(sftpLocal)})`, 15000, 'SFTP local pane').then(() => true, () => false);
   const localPane = await center(`${LOCAL_PANE} ${tid('sftp-list')}`) ?? await center(LOCAL_PANE);
   check('the SFTP view shows its local pane on a folder', sftpReady && !!localPane);
   if (localPane) {

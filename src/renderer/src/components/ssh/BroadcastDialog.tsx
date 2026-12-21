@@ -60,15 +60,15 @@ export function BroadcastDialog({ projectId, tabId }: { projectId: string; tabId
             <button className="btn small ghost" onClick={() => setUnchecked(new Set())}>{tr('Zaznacz wszystkie')}</button>
             <button className="btn small ghost" onClick={() => setUnchecked(new Set(rows.map((r) => r.cellId)))}>{tr('Odznacz wszystkie')}</button>
           </div>
-          <ul className="ssh-targets">
+          <ul data-testid="ssh-targets" className="ssh-targets">
             {rows.map((r) => (
-              <li key={r.cellId} className={r.enabled ? '' : 'disabled'}>
+              <li key={r.cellId} data-state={r.enabled ? undefined : 'disabled'} className={r.enabled ? '' : 'disabled'}>
                 <label className="check">
                   <input type="checkbox" disabled={!r.enabled} checked={r.enabled && !unchecked.has(r.cellId)}
                     onChange={(e) => setUnchecked((u) => { const n = new Set(u); if (e.target.checked) n.delete(r.cellId); else n.add(r.cellId); return n; })} />
                   <span className="grow">{r.label}</span><span className="muted">{r.endpoint}</span>
                 </label>
-                <span className="ssh-target-state">{(() => { const key = broadcastRowState(r, currentBroadcastResult(results[r.cellId], sessions[r.cellId])); return key ? tr(key) : ''; })()}</span>
+                <span data-testid="ssh-target-state" className="ssh-target-state">{(() => { const key = broadcastRowState(r, currentBroadcastResult(results[r.cellId], sessions[r.cellId])); return key ? tr(key) : ''; })()}</span>
               </li>
             ))}
           </ul>

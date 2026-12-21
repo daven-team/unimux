@@ -187,7 +187,7 @@ async function connectApp({ child, port, options, stderr }) {
     await main.record(['notify']);
     main.notes = async () => (await main.recorded('notify')).map((c) => c.args[0]);
   }
-  await until(`!!document.querySelector('.app .workspace-tabs')`, 'app ready');
+  await until(`!!document.querySelector('[data-testid="workspace-tabs"]')`, 'app ready');
   // `debugPort`: the DevTools port, for other windows of the app (1.0.8 detached windows: their own page targets).
   return { pid: child.pid, child, debugPort: port, cdp, evaluate, until, click, setValue, press, insertText, screenshot, close, quit, main,
     bridge: (op, args) => bridgeCall(evaluate, op, args) };
@@ -199,15 +199,15 @@ async function connectApp({ child, port, options, stderr }) {
  */
 export async function connected(app, count = 1, ms = 20000) {
   await app.until(`(() => {
-    const cells = [...document.querySelectorAll('.cell')].filter((c) => c.querySelector('.cell-head .ssh-host'));
-    return cells.length >= ${count} && cells.every((c) => !c.querySelector('.ssh-card') && !c.querySelector('.status-text.ssh'));
+    const cells = [...document.querySelectorAll('[data-testid^="cell-"][data-cell-id]')].filter((c) => c.querySelector('[data-testid^="cell-head-"] [data-testid="ssh-host"]'));
+    return cells.length >= ${count} && cells.every((c) => !c.querySelector('[data-testid="ssh-card"]') && !c.querySelector('[data-testid="status-ssh"]'));
   })()`, `${count} SSH cell(s) connected`, ms);
 }
 
 /** Answers the password prompt of the first SSH cell that shows one (L22), optionally ticking "Zapisz hasło". */
 export async function connectWithPassword(app, password, { save = false } = {}) {
-  await app.until(`!!document.querySelector('.ssh-card input[type=password]')`, 'password prompt');
-  await app.setValue('.ssh-card input[type=password]', password);
-  if (save) await app.click('.ssh-card label.check input');
-  await app.click('.ssh-card button[type=submit]');
+  await app.until(`!!document.querySelector('[data-testid="ssh-card"] input[type=password]')`, 'password prompt');
+  await app.setValue('[data-testid="ssh-card"] input[type=password]', password);
+  if (save) await app.click('[data-testid="ssh-card"] [data-testid="ssh-prompt-remember"] input');
+  await app.click('[data-testid="ssh-card"] button[type=submit]');
 }

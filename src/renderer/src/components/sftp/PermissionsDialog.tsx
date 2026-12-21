@@ -116,7 +116,7 @@ export function PermissionsDialog({ sessionId, entries, sudo, onClose }: { sessi
         onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); cancel(); } if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT' && (e.target as HTMLInputElement).type !== 'checkbox') { e.preventDefault(); void apply(); } }}>
         <div className="modal-head"><h3 data-testid="dialog-sftp-permissions-title">{title}</h3><button data-testid="dialog-sftp-permissions-close" type="button" className="btn ghost icon" aria-label={tr('Zamknij')} disabled={!!running} onClick={() => onClose(!!result)}><IX /></button></div>
         <div className="modal-body">
-          {!recursive && <div className={`sftp-perms-main${gridDisabled ? ' off' : ''}`}>
+          {!recursive && <div data-testid="sftp-perms-main" className={`sftp-perms-main${gridDisabled ? ' off' : ''}`}>
             <label className="sftp-perms-octal">
               <span>{tr('Wartość ósemkowa')}</span>
               <input className="input mono" data-field="octal" value={octal} maxLength={4} inputMode="numeric" spellCheck={false} disabled={gridDisabled} autoFocus
@@ -177,7 +177,7 @@ export function PermissionsDialog({ sessionId, entries, sudo, onClose }: { sessi
             </div>
           )}
           {running && (
-            <div className="sftp-perms-progress" role="status">
+            <div data-testid="sftp-perms-progress" className="sftp-perms-progress" role="status">
               {tr('Zmienianie uprawnień… {done} z {total}', { done: progress?.done ?? 0, total: progress?.total ?? 0 })}
               <div className="sftp-progress"><span style={{ width: `${progress && progress.total ? Math.min(100, (progress.done / progress.total) * 100) : 0}%` }} /></div>
             </div>

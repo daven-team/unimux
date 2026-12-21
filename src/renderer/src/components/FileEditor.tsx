@@ -142,7 +142,7 @@ export function FileEditor() {
     <section ref={section} data-testid="file-editor" className="file-editor file-workspace-editor" aria-label={doc.relativePath} style={{ ['--file-zoom' as string]: zoom }} onKeyDownCapture={(e) => { handleZoomKey(e); }}>
       <div data-testid="file-editor-toolbar" className="file-editor-toolbar">
         <FileBreadcrumb projectName={remote ? hostLabel : project?.name} relativePath={doc.relativePath} fullPath={crumbTitle} />
-        <span role="status" className={`editor-save-status ${dirty ? 'dirty' : ''}`}>{doc.saving ? fileLabel('saving', language) : dirty ? `● ${fileLabel('dirty', language)}` : doc.status === 'ready' ? fileLabel('saved', language) : ''}</span>
+        <span role="status" data-testid="editor-save-status" data-state={dirty ? 'dirty' : undefined} className={`editor-save-status ${dirty ? 'dirty' : ''}`}>{doc.saving ? fileLabel('saving', language) : dirty ? `● ${fileLabel('dirty', language)}` : doc.status === 'ready' ? fileLabel('saved', language) : ''}</span>
         <div className="file-editor-actions">
           {markdown && <div data-testid="markdown-view-toggle" className="markdown-view-toggle" role="group" aria-label="Markdown">
             <button className={`btn ghost small ${preview ? 'active' : ''}`} aria-pressed={preview} onClick={() => setFileMarkdownView(doc.id, 'preview')}>{viewLabels[0]}</button>
@@ -160,23 +160,23 @@ export function FileEditor() {
         </div>
       </div>
       {remote && <RemoteLogin hostId={remote.hostId} hostLabel={hostLabel} />}
-      {sudoHost && <div className="preview-notice remote-notice muted" data-field="sudo-rights" role="note">{tr('Karty edytora otwierają pliki z uprawnieniami użytkownika SSH (bez sudo).')}</div>}
-      {doc.error && <div className="preview-notice error remote-notice" role="alert" style={{ whiteSpace: 'pre-wrap' }}>
+      {sudoHost && <div data-testid="remote-notice" className="preview-notice remote-notice muted" data-field="sudo-rights" role="note">{tr('Karty edytora otwierają pliki z uprawnieniami użytkownika SSH (bez sudo).')}</div>}
+      {doc.error && <div data-testid="remote-notice" className="preview-notice error remote-notice" role="alert" style={{ whiteSpace: 'pre-wrap' }}>
         <span>{errorText(fileErrorLabel(doc.error, language))}</span>
         {remote && !hasSession && !connecting && <span className="remote-notice-actions">
           <button className="btn small" onClick={() => void ensureSession(remote.hostId)}>{tr('Połącz ponownie')}</button>
         </span>}
       </div>}
-      {remote && !hasSession && !connecting && !doc.error && dirty && <div className="preview-notice remote-notice" role="status">
+      {remote && !hasSession && !connecting && !doc.error && dirty && <div data-testid="remote-notice" className="preview-notice remote-notice" role="status">
         <span>{tr('Brak połączenia z {host}. Połącz ponownie, aby wczytać lub zapisać plik.', { host: hostLabel })}</span>
         <span className="remote-notice-actions"><button className="btn small" onClick={() => void ensureSession(remote.hostId)}>{tr('Połącz ponownie')}</button></span>
       </div>}
       {/* A clean tab without a connection is not checked any more: it may show an old version of the server file. */}
-      {remote && !hasSession && !connecting && !doc.error && !dirty && doc.status === 'ready' && <div className="preview-notice remote-notice muted remote-stale" role="status">
+      {remote && !hasSession && !connecting && !doc.error && !dirty && doc.status === 'ready' && <div data-testid="remote-stale" className="preview-notice remote-notice muted remote-stale" role="status">
         <span>{tr('Brak połączenia z {host} - zawartość może być nieaktualna.', { host: hostLabel })}</span>
         <span className="remote-notice-actions"><button className="btn small" onClick={() => void ensureSession(remote.hostId).then((r) => { if (r.ok) void checkFileOnDisk(doc.id, true); })}>{tr('Połącz ponownie')}</button></span>
       </div>}
-      {doc.notice && <div className="preview-notice remote-notice" role="status" style={{ whiteSpace: 'pre-wrap' }}>{doc.notice}</div>}
+      {doc.notice && <div data-testid="remote-notice" className="preview-notice remote-notice" role="status" style={{ whiteSpace: 'pre-wrap' }}>{doc.notice}</div>}
       {doc.diskConflict && <div data-testid="file-disk-conflict" data-state={doc.diskConflict} className={`preview-notice file-disk-conflict ${doc.diskConflict === 'save' ? 'error' : ''}`} role="alert">
         <span data-testid="file-disk-conflict-text">{doc.diskConflict === 'save' ? conflictText.save : conflictText.changed}</span>
         <span data-testid="file-disk-conflict-actions" className="file-disk-conflict-actions">

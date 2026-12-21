@@ -31,6 +31,8 @@ const SUGGEST_DELAY = 140;
 const SUGGEST_MAX = 50;
 
 interface PathBarProps {
+  /** The pane the bar belongs to (its crumbs' test ids). */
+  side: 'local' | 'remote';
   path: string | null;
   crumbs: Crumb[];
   /** The folder a drag is over (a crumb lights up as a drop target). */
@@ -188,7 +190,7 @@ export function PathBar(p: PathBarProps) {
           onKeyDown={onKeyDown}
           onBlur={() => { if (!busyRef.current) close(false); }} />
         {open && (
-          <ul id={listId} className="sftp-path-suggestions" role="listbox" aria-label={tr('Pasujące foldery')}>
+          <ul id={listId} data-testid="sftp-path-suggestions" className="sftp-path-suggestions" role="listbox" aria-label={tr('Pasujące foldery')}>
             {matches.map((name, i) => (
               <li key={name} id={`${listId}-${i}`} role="option" aria-selected={i === active} className={i === active ? 'on' : undefined}
                 onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setActive(i)} onClick={() => pick(name)}>
@@ -197,24 +199,24 @@ export function PathBar(p: PathBarProps) {
             ))}
           </ul>
         )}
-        {error && !open && <div className="sftp-path-error" role="alert">{error}</div>}
+        {error && !open && <div data-testid="sftp-path-error" className="sftp-path-error" role="alert">{error}</div>}
       </div>
     );
   }
   return (
     <>
-      <nav ref={crumbBar} onScroll={(e) => e.currentTarget.classList.toggle('cut', e.currentTarget.scrollLeft > 0)} className="sftp-crumbs" aria-label={tr('Ścieżka')} title={tr('Kliknij, aby wpisać ścieżkę ({key})', { key: editKey })}
+      <nav ref={crumbBar} data-testid="sftp-crumbs" onScroll={(e) => e.currentTarget.classList.toggle('cut', e.currentTarget.scrollLeft > 0)} className="sftp-crumbs" aria-label={tr('Ścieżka')} title={tr('Kliknij, aby wpisać ścieżkę ({key})', { key: editKey })}
         onClick={(e) => { if (!(e.target as Element).closest('button')) p.onEditing(true); }}
         onContextMenu={(e) => { e.preventDefault(); barMenu(e.clientX, e.clientY); }}>
         {p.crumbs.map((c, i) => (
           <span key={c.path} className="sftp-crumb">
             {i > 0 && c.label !== '/' && p.crumbs[i - 1].label !== '/' && <span className="sftp-crumb-sep">/</span>}
-            <button type="button" data-testid="sftp-crumb" aria-current={i === p.crumbs.length - 1 || undefined} className={`${i === p.crumbs.length - 1 ? 'on' : ''}${p.over === c.path && c.path !== p.path ? ' drop' : ''}`} title={c.path} data-folder-path={c.path} onClick={() => p.onOpen(c.path)}>{c.label}</button>
+            <button type="button" data-testid={`sftp-crumb-${p.side}-${i}`} aria-current={i === p.crumbs.length - 1 || undefined} className={`${i === p.crumbs.length - 1 ? 'on' : ''}${p.over === c.path && c.path !== p.path ? ' drop' : ''}`} title={c.path} data-folder-path={c.path} onClick={() => p.onOpen(c.path)}>{c.label}</button>
           </span>
         ))}
-        <span className="sftp-crumbs-rest" aria-hidden />
+        <span data-testid="sftp-crumbs-rest" className="sftp-crumbs-rest" aria-hidden />
       </nav>
-      <button type="button" className="btn ghost icon sftp-copy-path" aria-label={tr('Kopiuj ścieżkę')} title={tr('Kopiuj ścieżkę')} disabled={!copyable} onClick={copy}><ICopy /></button>
+      <button type="button" data-testid="sftp-copy-path" className="btn ghost icon sftp-copy-path" aria-label={tr('Kopiuj ścieżkę')} title={tr('Kopiuj ścieżkę')} disabled={!copyable} onClick={copy}><ICopy /></button>
     </>
   );
 }

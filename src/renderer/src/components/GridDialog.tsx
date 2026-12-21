@@ -199,7 +199,7 @@ export function GridDialog({ projectId }: { projectId: string }) {
                 >
                   <div className="pc-head">
                     <span className="n">{i + 1}</span>
-                    <span className="nm">{cells[i].name || sshHost?.label || tr('Komórka {number}', { number: i + 1 })}</span>
+                    <span data-testid="dialog-grid-preview-name" className="nm">{cells[i].name || sshHost?.label || tr('Komórka {number}', { number: i + 1 })}</span>
                     <span className="pill" style={{ color: prof.color, background: prof.color + '1f' }}>{cells[i].sshHostId ? tr('SSH') : profileName(prof, tr)}</span>
                   </div>
                   <div className="pc-body">
@@ -309,8 +309,8 @@ function CellRow({ index, cell, profiles, hosts, cliStatus, snippets, isRepo, on
   return (
     <>
       <span className="num">{index + 1}</span>
-      <input className="input" placeholder={tr("np. backend")} value={cell.name ?? ''} onChange={(e) => onChange({ name: e.target.value })} />
-      <Select className="select" value={cellSourceValue(cell)} onChange={(e) => onSource(e.target.value)}>
+      <input data-testid="dialog-grid-cell-name" className="input" placeholder={tr("np. backend")} value={cell.name ?? ''} onChange={(e) => onChange({ name: e.target.value })} />
+      <Select className="select" testId="dialog-grid-cell-source" value={cellSourceValue(cell)} onChange={(e) => onSource(e.target.value)}>
         {profiles.map((p) => <option key={p.id} value={p.id}>{profileOptionLabel(p, cliStatus, tr)}</option>)}
         {hosts.length > 0 && <option value="#ssh" disabled>{tr('Hosty SSH')}</option>}
         {hosts.map((h) => <option key={h.id} value={`ssh:${h.id}`}>{h.label}</option>)}

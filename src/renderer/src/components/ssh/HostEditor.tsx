@@ -100,8 +100,8 @@ export function HostEditor({ paneId, hostId }: { paneId: string; hostId?: string
   };
 
   return (
-    <form className="ssh-editor ssh-he" onSubmit={(e) => { e.preventDefault(); void save(false); }}>
-      <h2>{host ? host.label : tr('Nowy host')}</h2>
+    <form data-testid="ssh-editor" className="ssh-editor ssh-he" onSubmit={(e) => { e.preventDefault(); void save(false); }}>
+      <h2 data-testid="ssh-detail-title">{host ? host.label : tr('Nowy host')}</h2>
       <section className="ssh-he-card" aria-label={tr('Adres')}>
         <h3>{tr('Adres')}</h3>
         <div className="ssh-he-row">
@@ -143,7 +143,7 @@ export function HostEditor({ paneId, hostId }: { paneId: string; hostId?: string
           <KeyField keyId={draft.keyId} onChange={(keyId) => set({ keyId })} />
         </>}
         <div className="ssh-he-sep" />
-        <button type="button" className="ssh-he-more" aria-expanded={more} onClick={() => setMore((v) => !v)}>
+        <button type="button" data-testid="ssh-he-more" className="ssh-he-more" aria-expanded={more} onClick={() => setMore((v) => !v)}>
           {tr(more ? 'Pokaż mniej' : 'Pokaż więcej')}<span className={more ? 'ssh-he-chev up' : 'ssh-he-chev'}><IChevron /></span>
         </button>
         {more && (
@@ -163,7 +163,7 @@ export function HostEditor({ paneId, hostId }: { paneId: string; hostId?: string
         )}
       </section>
       <div className="ssh-actions">
-        <button type="submit" className="btn primary">{tr('Zapisz')}</button>
+        <button type="submit" data-testid="ssh-editor-primary" className="btn primary">{tr('Zapisz')}</button>
         <button type="button" className="btn" onClick={() => void save(true)}>{tr('Zapisz i połącz')}</button>
         <span className="grow" />
         <button type="button" className="btn danger" onClick={() => void remove()}>{tr('Usuń host')}</button>
