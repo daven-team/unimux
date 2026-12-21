@@ -1,0 +1,694 @@
+//! Test doubles for the chat service: `FakeDeps` (settable binary, version, blocklist, settings, project roots, spawn env,
+//! clock and in-memory session claims) and `ScriptedFactory` / `ScriptedAdapter`, which play turn scripts and keep a
+//! shared call log (`start`, `start:resume=<id>`, `send:<mode>:<text>`, `interrupt`, `respond:<option>`,
+//! `set_model:<m>`, `stop`). Built for this crate's tests and, with the `testing` feature, for dependent crates.
+use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::time::Duration;
+
+use futures::future::BoxFuture;
+use parking_lot::Mutex;
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+use unimux_core::usage::UsageSink;
+use unimux_mcp::catalog::McpClientKind;
+use unimux_providers::blocklist::BlockEntry;
+use unimux_providers::{AgentTransport, ProviderDescriptor, ProviderId};
+
+use crate::adapter::{
+    AdapterCaps, ApprovalDecision, Attachment, ChatError, EventSink, McpGrant, ProviderAdapter, SendMode, SessionSpec,
+    SessionStarted, UserInput,
+};
+use crate::caps::SessionOwner;
+use crate::event::{
+    ApprovalKind, ApprovalOption, ApprovalRequest, ChatItem, ItemBody, OptionKind, SessionEndReason, ThreadEvent, TurnStatus,
+};
+use crate::factory::{AdapterContext, AdapterFactory};
+use crate::ids::{ItemId, RequestId, ThreadId, TurnId};
+use crate::service::{ChatDeps, SessionClaims};
+use crate::settings::AgentModeSettings;
+use crate::thread::AgentLaunchSpec;
+
+/// Session claims in memory.
+#[derive(Debug, Default)]
+pub struct MemoryClaims {
+    owners: Mutex<HashMap<String, SessionOwner>>,
+}
+
+impl MemoryClaims {
+    pub fn owner_of(&self, session_id: &str) -> Option<SessionOwner> {
+        self.owners.lock().get(session_id).cloned()
+    }
+}
+
+impl SessionClaims for MemoryClaims {
+    fn claim(&self, session_id: &str, owner: SessionOwner) -> Result<(), SessionOwner> {
+        let mut owners = self.owners.lock();
+        match owners.get(session_id) {
+            Some(holder) if *holder != owner => Err(holder.clone()),
+            _ => {
+                owners.insert(session_id.to_string(), owner);
+                Ok(())
+            }
+        }
+    }
+
+    fn release(&self, session_id: &str, owner: &SessionOwner) {
+        let mut owners = self.owners.lock();
+        if owners.get(session_id) == Some(owner) {
+            owners.remove(session_id);
+        }
+    }
+}
+
+/// `ChatDeps` with settable answers. The clock follows tokio time (paused in tests) from a fixed base.
+pub struct FakeDeps {
+    binary: Mutex<Option<PathBuf>>,
+    version: Mutex<Option<String>>,
+    blocklist: Mutex<Vec<BlockEntry>>,
+    min_versions: Mutex<HashMap<String, String>>,
+    settings: Mutex<AgentModeSettings>,
+    roots: Mutex<HashMap<String, PathBuf>>,
+    env: Mutex<Vec<(String, String)>>,
+    homes: Mutex<HashMap<String, PathBuf>>,
+    auto_continue: AtomicBool,
+    base_ms: i64,
+    offset_ms: AtomicI64,
+    started: tokio::time::Instant,
+    pub claims: Arc<MemoryClaims>,
+    /// Threads whose MCP token was revoked.
+    pub revoked: Mutex<Vec<String>>,
+}
+
+impl Default for FakeDeps {
+    fn default() -> Self {
+        FakeDeps {
+            binary: Mutex::new(Some(PathBuf::from("fake-provider"))),
+            version: Mutex::new(Some("2.0.0".into())),
+            blocklist: Mutex::new(Vec::new()),
+            min_versions: Mutex::new(HashMap::new()),
+            settings: Mutex::new(AgentModeSettings::default()),
+            roots: Mutex::new(HashMap::from([("p1".to_string(), std::env::temp_dir())])),
+            env: Mutex::new(Vec::new()),
+            homes: Mutex::new(HashMap::new()),
+            auto_continue: AtomicBool::new(true),
+            base_ms: 1_700_000_000_000,
+            offset_ms: AtomicI64::new(0),
+            started: tokio::time::Instant::now(),
+            claims: Arc::new(MemoryClaims::default()),
+            revoked: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+impl FakeDeps {
+    pub fn without_binary(self) -> Self {
+        *self.binary.lock() = None;
+        self
+    }
+
+    pub fn with_binary(self, path: impl Into<PathBuf>) -> Self {
+        *self.binary.lock() = Some(path.into());
+        self
+    }
+
+    pub fn with_version(self, version: &str) -> Self {
+        *self.version.lock() = Some(version.to_string());
+        self
+    }
+
+    /// Blocks `versions` (a blocklist range) of `provider`.
+    pub fn blocking(self, provider: &str, versions: &str) -> Self {
+        self.blocklist.lock().push(BlockEntry {
+            provider: provider.into(),
+            versions: versions.into(),
+            reason: "broken in tests".into(),
+            since: "2026-12-21".into(),
+        });
+        self
+    }
+
+    /// Sets `agent.minVersion` of `provider`'s descriptor.
+    pub fn with_min_version(self, provider: &str, min: &str) -> Self {
+        self.min_versions.lock().insert(provider.into(), min.into());
+        self
+    }
+
+    pub fn with_settings(self, change: impl FnOnce(&mut AgentModeSettings)) -> Self {
+        change(&mut self.settings.lock());
+        self
+    }
+
+    pub fn with_project_root(self, project_id: &str, root: impl Into<PathBuf>) -> Self {
+        self.roots.lock().insert(project_id.into(), root.into());
+        self
+    }
+
+    pub fn with_env(self, name: &str, value: &str) -> Self {
+        self.env.lock().push((name.into(), value.into()));
+        self
+    }
+
+    pub fn with_account_home(self, provider: &str, home: impl Into<PathBuf>) -> Self {
+        self.homes.lock().insert(provider.into(), home.into());
+        self
+    }
+
+    pub fn with_auto_continue(self, on: bool) -> Self {
+        self.auto_continue.store(on, Ordering::Relaxed);
+        self
+    }
+
+    /// Moves the clock forward without moving tokio time.
+    pub fn advance_clock(&self, ms: i64) {
+        self.offset_ms.fetch_add(ms, Ordering::Relaxed);
+    }
+
+    pub fn set_settings(&self, settings: AgentModeSettings) {
+        *self.settings.lock() = settings;
+    }
+}
+
+impl ChatDeps for FakeDeps {
+    fn provider_binary(&self, _provider: &ProviderId) -> Option<PathBuf> {
+        self.binary.lock().clone()
+    }
+
+    fn provider_version(&self, _provider: &ProviderId) -> Option<String> {
+        self.version.lock().clone()
+    }
+
+    fn spawn_env(&self, _provider: &ProviderId) -> Vec<(String, String)> {
+        self.env.lock().clone()
+    }
+
+    fn account_home(&self, provider: &ProviderId) -> Option<PathBuf> {
+        self.homes.lock().get(provider.as_str()).cloned()
+    }
+
+    fn issue_mcp(&self, thread: &ThreadId, _client: McpClientKind) -> McpGrant {
+        McpGrant { url: "http://127.0.0.1:1/mcp".into(), token: format!("token-{thread}"), servers: Vec::new() }
+    }
+
+    fn revoke_mcp(&self, thread: &ThreadId) {
+        self.revoked.lock().push(thread.0.clone());
+    }
+
+    fn agent_spec(&self, agent_ref: &str, _project_id: &str) -> Option<AgentLaunchSpec> {
+        let provider = ProviderId::new(agent_ref.strip_prefix("builtin:")?)?;
+        Some(AgentLaunchSpec {
+            agent_ref: agent_ref.to_string(),
+            provider,
+            model: None,
+            permission: self.settings.lock().default_permission,
+            instructions: String::new(),
+            skills: Vec::new(),
+            mcp_servers: Vec::new(),
+            agents_json: None,
+        })
+    }
+
+    fn usage_sink(&self) -> Option<Arc<dyn UsageSink>> {
+        None
+    }
+
+    fn session_ownership(&self) -> Arc<dyn SessionClaims> {
+        self.claims.clone()
+    }
+
+    fn settings(&self) -> AgentModeSettings {
+        self.settings.lock().clone()
+    }
+
+    fn now_ms(&self) -> i64 {
+        let elapsed = i64::try_from(self.started.elapsed().as_millis()).unwrap_or(i64::MAX / 2);
+        self.base_ms + self.offset_ms.load(Ordering::Relaxed) + elapsed
+    }
+
+    fn descriptor(&self, provider: &ProviderId) -> Option<ProviderDescriptor> {
+        let mut d = unimux_providers::registry().get(provider.as_str()).cloned()?;
+        if let Some(min) = self.min_versions.lock().get(provider.as_str())
+            && let Some(agent) = d.agent.as_mut()
+        {
+            agent.min_version = Some(min.clone());
+        }
+        Some(d)
+    }
+
+    fn blocklist(&self) -> Vec<BlockEntry> {
+        self.blocklist.lock().clone()
+    }
+
+    fn project_root(&self, project_id: &str) -> Option<PathBuf> {
+        self.roots.lock().get(project_id).cloned()
+    }
+
+    fn create_worktree(&self, root: &Path, name: &str) -> BoxFuture<'static, Result<(PathBuf, String), String>> {
+        let path = root.join(".worktrees").join(name);
+        let branch = format!("unimux/{name}");
+        Box::pin(async move { Ok((path, branch)) })
+    }
+
+    fn auto_continue_after_login_change(&self) -> bool {
+        self.auto_continue.load(Ordering::Relaxed)
+    }
+}
+
+/// One step of a scripted turn.
+#[derive(Debug, Clone)]
+pub enum ScriptStep {
+    /// Emits an event as the provider would (`local:` ids and empty turn ids allowed).
+    Emit(ThreadEvent),
+    /// Asks for approval and waits for the answer.
+    Approval(ApprovalRequest),
+    /// Waits for `ScriptedFactory::release_hold`, then ends the turn with the given status.
+    Hold,
+    /// The provider process exits (`sessionEnded { crashed }`).
+    Crash,
+    EndTurn(TurnStatus),
+}
+
+struct ScriptShared {
+    caps: Mutex<AdapterCaps>,
+    calls: Mutex<Vec<String>>,
+    turns: Mutex<VecDeque<Vec<ScriptStep>>>,
+    hold_tx: mpsc::UnboundedSender<TurnStatus>,
+    hold_rx: tokio::sync::Mutex<mpsc::UnboundedReceiver<TurnStatus>>,
+    set_model_result: AtomicBool,
+    start_delay: Mutex<Duration>,
+    session_ids: Mutex<VecDeque<String>>,
+    specs: Mutex<Vec<SessionSpec>>,
+}
+
+impl ScriptShared {
+    fn log(&self, call: String) {
+        self.calls.lock().push(call);
+    }
+}
+
+/// Makes `ScriptedAdapter`s that share one call log and one list of turn scripts.
+pub struct ScriptedFactory {
+    shared: Arc<ScriptShared>,
+}
+
+impl ScriptedFactory {
+    pub fn new(caps: AdapterCaps) -> Arc<ScriptedFactory> {
+        let (hold_tx, hold_rx) = mpsc::unbounded_channel();
+        Arc::new(ScriptedFactory {
+            shared: Arc::new(ScriptShared {
+                caps: Mutex::new(caps),
+                calls: Mutex::new(Vec::new()),
+                turns: Mutex::new(VecDeque::new()),
+                hold_tx,
+                hold_rx: tokio::sync::Mutex::new(hold_rx),
+                set_model_result: AtomicBool::new(true),
+                start_delay: Mutex::new(Duration::ZERO),
+                session_ids: Mutex::new(VecDeque::new()),
+                specs: Mutex::new(Vec::new()),
+            }),
+        })
+    }
+
+    /// The script of the next turn (a turn without one completes at once).
+    pub fn push_turn(&self, steps: Vec<ScriptStep>) {
+        self.shared.turns.lock().push_back(steps);
+    }
+
+    /// Ends the turn waiting in `Hold` (or the next one to reach it) with `status`.
+    pub fn release_hold(&self, status: TurnStatus) {
+        let _ = self.shared.hold_tx.send(status);
+    }
+
+    /// What `set_model` answers (`false`: the model needs a restart with resume).
+    pub fn set_model_result(&self, ok: bool) {
+        self.shared.set_model_result.store(ok, Ordering::Relaxed);
+    }
+
+    /// How long `start` takes.
+    pub fn delay_start(&self, delay: Duration) {
+        *self.shared.start_delay.lock() = delay;
+    }
+
+    /// The provider session id of the next new (not resumed) session; a random uuid otherwise.
+    pub fn set_session_id(&self, id: &str) {
+        self.shared.session_ids.lock().push_back(id.to_string());
+    }
+
+    pub fn set_caps(&self, caps: AdapterCaps) {
+        *self.shared.caps.lock() = caps;
+    }
+
+    pub fn calls(&self) -> Vec<String> {
+        self.shared.calls.lock().clone()
+    }
+
+    /// The specs every `start` got, in order.
+    pub fn specs(&self) -> Vec<SessionSpec> {
+        self.shared.specs.lock().clone()
+    }
+}
+
+impl AdapterFactory for ScriptedFactory {
+    fn create(&self, _transport: AgentTransport, _ctx: &AdapterContext) -> Result<Box<dyn ProviderAdapter>, ChatError> {
+        let (respond_tx, respond_rx) = mpsc::unbounded_channel();
+        Ok(Box::new(ScriptedAdapter {
+            shared: self.shared.clone(),
+            thread: None,
+            sink: None,
+            task: None,
+            respond_tx,
+            respond_rx: Arc::new(tokio::sync::Mutex::new(respond_rx)),
+        }))
+    }
+}
+
+/// An adapter that plays the factory's turn scripts.
+pub struct ScriptedAdapter {
+    shared: Arc<ScriptShared>,
+    thread: Option<ThreadId>,
+    sink: Option<Arc<dyn EventSink>>,
+    task: Option<JoinHandle<()>>,
+    respond_tx: mpsc::UnboundedSender<(RequestId, ApprovalDecision)>,
+    respond_rx: Arc<tokio::sync::Mutex<mpsc::UnboundedReceiver<(RequestId, ApprovalDecision)>>>,
+}
+
+impl ScriptedAdapter {
+    fn abort(&mut self) {
+        if let Some(task) = self.task.take() {
+            task.abort();
+        }
+    }
+
+    fn emit(&self, event: ThreadEvent) {
+        if let (Some(sink), Some(thread)) = (&self.sink, &self.thread) {
+            sink.emit(thread, event);
+        }
+    }
+}
+
+fn turn_ended(status: TurnStatus) -> ThreadEvent {
+    ThreadEvent::TurnEnded { turn_id: TurnId(String::new()), status, duration_ms: 0 }
+}
+
+async fn play(
+    steps: Vec<ScriptStep>,
+    thread: ThreadId,
+    sink: Arc<dyn EventSink>,
+    shared: Arc<ScriptShared>,
+    respond_rx: Arc<tokio::sync::Mutex<mpsc::UnboundedReceiver<(RequestId, ApprovalDecision)>>>,
+) {
+    for step in steps {
+        match step {
+            ScriptStep::Emit(event) => sink.emit(&thread, event),
+            ScriptStep::Approval(request) => {
+                sink.emit(&thread, ThreadEvent::Approval { request });
+                let _ = respond_rx.lock().await.recv().await;
+            }
+            ScriptStep::Hold => {
+                let status = shared.hold_rx.lock().await.recv().await.unwrap_or(TurnStatus::Completed);
+                sink.emit(&thread, turn_ended(status));
+                return;
+            }
+            ScriptStep::Crash => {
+                sink.emit(&thread, ThreadEvent::SessionEnded { reason: SessionEndReason::Crashed });
+                return;
+            }
+            ScriptStep::EndTurn(status) => {
+                sink.emit(&thread, turn_ended(status));
+                return;
+            }
+        }
+        tokio::task::yield_now().await;
+    }
+}
+
+impl ProviderAdapter for ScriptedAdapter {
+    fn caps(&self) -> AdapterCaps {
+        *self.shared.caps.lock()
+    }
+
+    fn start(&mut self, spec: SessionSpec, events: Arc<dyn EventSink>) -> BoxFuture<'_, Result<SessionStarted, ChatError>> {
+        Box::pin(async move {
+            match &spec.resume {
+                Some(id) => self.shared.log(format!("start:resume={id}")),
+                None => self.shared.log("start".into()),
+            }
+            let delay = *self.shared.start_delay.lock();
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
+            }
+            let provider_session_id = match &spec.resume {
+                Some(id) => id.clone(),
+                None => self.shared.session_ids.lock().pop_front().unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
+            };
+            self.thread = Some(spec.thread.clone());
+            self.sink = Some(events);
+            let model = spec.model.clone();
+            self.shared.specs.lock().push(spec);
+            Ok(SessionStarted { provider_session_id, model, caps: self.caps() })
+        })
+    }
+
+    fn send(&mut self, input: UserInput, mode: SendMode) -> BoxFuture<'_, Result<(), ChatError>> {
+        Box::pin(async move {
+            let mode_name = match mode {
+                SendMode::Queue => "queue",
+                SendMode::Steer => "steer",
+            };
+            self.shared.log(format!("send:{mode_name}:{}", input.text));
+            if mode == SendMode::Steer && self.task.as_ref().is_some_and(|t| !t.is_finished()) {
+                return Ok(());
+            }
+            let steps = self.shared.turns.lock().pop_front().unwrap_or_else(|| vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+            let (Some(thread), Some(sink)) = (self.thread.clone(), self.sink.clone()) else {
+                return Err(ChatError::new(crate::adapter::ChatErrorCode::Failed, "not started"));
+            };
+            self.abort();
+            self.task = Some(tokio::spawn(play(steps, thread, sink, self.shared.clone(), self.respond_rx.clone())));
+            Ok(())
+        })
+    }
+
+    fn interrupt(&mut self) -> BoxFuture<'_, Result<(), ChatError>> {
+        Box::pin(async move {
+            self.shared.log("interrupt".into());
+            self.abort();
+            self.emit(turn_ended(TurnStatus::Interrupted));
+            Ok(())
+        })
+    }
+
+    fn respond(&mut self, _request: RequestId, decision: ApprovalDecision) -> BoxFuture<'_, Result<(), ChatError>> {
+        Box::pin(async move {
+            self.shared.log(format!("respond:{}", decision.option_id));
+            let _ = self.respond_tx.send((_request, decision));
+            Ok(())
+        })
+    }
+
+    fn set_model(&mut self, model: Option<String>) -> BoxFuture<'_, Result<bool, ChatError>> {
+        Box::pin(async move {
+            self.shared.log(format!("set_model:{}", model.as_deref().unwrap_or("default")));
+            Ok(self.shared.set_model_result.load(Ordering::Relaxed))
+        })
+    }
+
+    fn stop(&mut self) -> BoxFuture<'_, ()> {
+        Box::pin(async move {
+            self.shared.log("stop".into());
+            self.abort();
+        })
+    }
+}
+
+impl Drop for ScriptedAdapter {
+    fn drop(&mut self) {
+        self.abort();
+    }
+}
+
+pub fn pid(id: &str) -> ProviderId {
+    ProviderId::new(id).expect("a known provider id")
+}
+
+pub fn input(text: &str) -> UserInput {
+    UserInput { text: text.to_string(), attachments: Vec::<Attachment>::new() }
+}
+
+/// A text delta of the adapter-local item `local:<key>`.
+pub fn text_delta_local(key: &str, text: &str) -> ThreadEvent {
+    ThreadEvent::TextDelta { item_id: ItemId(format!("local:{key}")), text: text.to_string() }
+}
+
+/// A completed agent message of the adapter-local item `local:<key>` (turn id left for the actor).
+pub fn agent_message_local(key: &str, text: &str) -> ThreadEvent {
+    ThreadEvent::ItemCompleted {
+        item: ChatItem {
+            id: ItemId(format!("local:{key}")),
+            turn_id: TurnId(String::new()),
+            started_at: 0,
+            ended_at: Some(0),
+            body: ItemBody::AgentMessage { text: text.to_string() },
+        },
+    }
+}
+
+/// A command approval with `allow` (once) and `deny` options, under the adapter's own id `adapter-1`.
+pub fn command_request() -> ApprovalRequest {
+    ApprovalRequest {
+        request_id: RequestId("adapter-1".into()),
+        kind: ApprovalKind::Command,
+        summary: "run ls".into(),
+        details: serde_json::json!({ "command": "ls", "cwd": "/work" }),
+        options: vec![
+            ApprovalOption { id: "allow".into(), label: "Zezwól raz".into(), kind: OptionKind::AllowOnce },
+            ApprovalOption { id: "deny".into(), label: "Odmów".into(), kind: OptionKind::Deny },
+        ],
+        questions: None,
+    }
+}
+
+#[cfg(test)]
+pub use harness::*;
+
+#[cfg(test)]
+mod harness {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use parking_lot::Mutex;
+
+    use super::{FakeDeps, ScriptedFactory, input};
+    use crate::adapter::{AdapterCaps, SendMode};
+    use crate::event::ThreadEvent;
+    use crate::ids::{RequestId, ThreadId};
+    use crate::service::ChatService;
+    use crate::settings::AgentModeSettings;
+    use crate::thread::{ChatThread, ChatWireBatch, StartThreadRequest};
+    use crate::wire::WireSink;
+
+    /// Records every batch posted to it.
+    #[derive(Default)]
+    pub struct Rec(Mutex<Vec<ChatWireBatch>>);
+
+    impl WireSink for Rec {
+        fn post(&self, batch: &ChatWireBatch) {
+            self.0.lock().push(batch.clone());
+        }
+    }
+
+    /// A service on a scratch data dir with a scripted factory and the window `main` attached.
+    pub struct Harness {
+        pub svc: Arc<ChatService>,
+        pub factory: Arc<ScriptedFactory>,
+        pub deps: Arc<FakeDeps>,
+        pub rec: Arc<Rec>,
+        pub dir: tempfile::TempDir,
+    }
+
+    pub fn harness(caps: AdapterCaps) -> Harness {
+        harness_deps(FakeDeps::default(), caps)
+    }
+
+    pub fn harness_with(change: impl FnOnce(&mut AgentModeSettings), caps: AdapterCaps) -> Harness {
+        harness_deps(FakeDeps::default().with_settings(change), caps)
+    }
+
+    pub fn harness_deps(deps: FakeDeps, caps: AdapterCaps) -> Harness {
+        let dir = tempfile::tempdir().unwrap();
+        let deps = Arc::new(deps.with_project_root("p1", dir.path().join("p1")));
+        let factory = ScriptedFactory::new(caps);
+        let svc = ChatService::with_factory(deps.clone(), dir.path().to_path_buf(), factory.clone());
+        let rec = Arc::new(Rec::default());
+        svc.attach_window("main", rec.clone());
+        Harness { svc, factory, deps, rec, dir }
+    }
+
+    impl Harness {
+        /// A new Claude thread of project `p1`, shown in `main`.
+        pub async fn started_thread(&self) -> ChatThread {
+            let req = StartThreadRequest { project_id: "p1".into(), provider: Some(super::pid("claude")), ..Default::default() };
+            let t = self.svc.start(req).await.unwrap();
+            self.svc.set_visible("main", Some(t.id.clone()));
+            t
+        }
+
+        /// A thread whose session `session_id` finished one turn and stays live.
+        pub async fn thread_after_one_turn(&self, session_id: &str) -> ChatThread {
+            self.factory.set_session_id(session_id);
+            let t = self.started_thread().await;
+            self.svc.send(&t.id, input("first"), SendMode::Queue).await.unwrap();
+            self.settle().await;
+            self.thread(&t.id)
+        }
+
+        pub fn thread(&self, id: &ThreadId) -> ChatThread {
+            self.svc
+                .list(&crate::thread::ThreadFilter { include_archived: true, ..Default::default() })
+                .into_iter()
+                .find(|t| &t.id == id)
+                .expect("the thread exists")
+        }
+
+        /// Lets the actors, the scripted turns and the wire run.
+        pub async fn settle(&self) {
+            self.settle_for(Duration::from_millis(100)).await;
+        }
+
+        pub async fn settle_for(&self, d: Duration) {
+            tokio::time::sleep(d).await;
+            for _ in 0..10 {
+                tokio::task::yield_now().await;
+            }
+        }
+
+        /// Every event the window `main` received for `thread`.
+        pub fn events(&self, thread: &ThreadId) -> Vec<ThreadEvent> {
+            self.rec
+                .0
+                .lock()
+                .iter()
+                .flat_map(|b| b.threads.iter())
+                .filter(|w| &w.thread_id == thread)
+                .flat_map(|w| w.events.iter().cloned())
+                .collect()
+        }
+
+        /// The distinct item ids of `thread`'s events in the order they first appeared.
+        pub fn item_ids(&self, thread: &ThreadId) -> Vec<String> {
+            let mut ids: Vec<String> = Vec::new();
+            for event in self.events(thread) {
+                let id = match &event {
+                    ThreadEvent::UserMessage { item_id, .. }
+                    | ThreadEvent::TextDelta { item_id, .. }
+                    | ThreadEvent::ReasoningDelta { item_id, .. }
+                    | ThreadEvent::ItemDelta { item_id, .. } => item_id.0.clone(),
+                    ThreadEvent::ItemStarted { item } | ThreadEvent::ItemCompleted { item } => item.id.0.clone(),
+                    _ => continue,
+                };
+                if !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
+            ids
+        }
+
+        pub fn calls(&self) -> Vec<String> {
+            self.factory.calls()
+        }
+
+        /// The id of the newest approval request `thread` showed.
+        pub fn pending_request(&self, thread: &ThreadId) -> RequestId {
+            self.events(thread)
+                .iter()
+                .rev()
+                .find_map(|e| match e {
+                    ThreadEvent::Approval { request } => Some(request.request_id.clone()),
+                    _ => None,
+                })
+                .expect("an approval request")
+        }
+    }
+}

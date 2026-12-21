@@ -1,0 +1,164 @@
+//! Thread actor and service rules (AG-1.8) against the scripted adapter of `testing`.
+use std::time::Duration;
+
+use crate::adapter::{AdapterCaps, ApprovalDecision, SendMode};
+use crate::event::{ThreadEvent, TurnOrigin, TurnStatus};
+use crate::testing::{ScriptStep, agent_message_local, command_request, harness, input, pid, text_delta_local};
+use crate::thread::{StartThreadRequest, ThreadFilter, ThreadStatus};
+
+#[tokio::test(start_paused = true)]
+async fn start_creates_a_thread_without_a_process() {
+    let h = harness(AdapterCaps::all());
+    let t = h
+        .svc
+        .start(StartThreadRequest { project_id: "p1".into(), provider: Some(pid("claude")), ..Default::default() })
+        .await
+        .unwrap();
+    assert_eq!((t.status, t.agent_ref.as_str()), (ThreadStatus::Idle, "builtin:claude"));
+    assert!(h.calls().is_empty());
+    assert_eq!(h.svc.list(&ThreadFilter::default()).len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn first_send_starts_the_session_then_the_turn() {
+    let h = harness(AdapterCaps::all());
+    h.factory.push_turn(vec![
+        ScriptStep::Emit(text_delta_local("m", "hi ")),
+        ScriptStep::Emit(agent_message_local("m", "hi there")),
+        ScriptStep::EndTurn(TurnStatus::Completed),
+    ]);
+    let t = h.started_thread().await;
+    h.svc.send(&t.id, input("hello"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let types: Vec<_> = h.events(&t.id).iter().map(ThreadEvent::type_name).collect();
+    assert_eq!(types, ["sessionReady", "turnStarted", "userMessage", "textDelta", "itemCompleted", "turnEnded"]);
+    let ids = h.item_ids(&t.id);
+    assert_eq!(ids, [format!("{}:1:0", t.id.0), format!("{}:1:1", t.id.0)]);
+    assert_eq!(h.calls(), ["start", "send:queue:hello"]);
+    assert_eq!(h.svc.list(&ThreadFilter::default())[0].status, ThreadStatus::Idle);
+}
+
+#[tokio::test(start_paused = true)]
+async fn queue_mode_while_working_runs_after_turn_end() {
+    let h = harness(AdapterCaps::all());
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    h.factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+    let t = h.started_thread().await;
+    h.svc.send(&t.id, input("one"), SendMode::Queue).await.unwrap();
+    h.svc.send(&t.id, input("two"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    assert!(h.events(&t.id).iter().any(|e| matches!(e, ThreadEvent::QueueChanged { items } if items.len() == 1)));
+    h.factory.release_hold(TurnStatus::Completed);
+    h.settle().await;
+    assert_eq!(h.calls(), ["start", "send:queue:one", "send:queue:two"]);
+    assert!(h.events(&t.id).iter().any(|e| matches!(e, ThreadEvent::TurnStarted { origin: TurnOrigin::Queue, .. })));
+}
+
+#[tokio::test(start_paused = true)]
+async fn steer_mode_falls_back_to_queue_without_the_capability() {
+    let h = harness(AdapterCaps { steer: false, ..AdapterCaps::all() });
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    let t = h.started_thread().await;
+    h.svc.send(&t.id, input("one"), SendMode::Queue).await.unwrap();
+    h.svc.send(&t.id, input("steer me"), SendMode::Steer).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.calls(), ["start", "send:queue:one"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn interrupt_without_the_capability_stops_and_ends_the_turn_interrupted() {
+    let h = harness(AdapterCaps { interrupt: false, ..AdapterCaps::all() });
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    let t = h.started_thread().await;
+    h.svc.send(&t.id, input("long"), SendMode::Queue).await.unwrap();
+    h.svc.interrupt(&t.id).await.unwrap();
+    h.settle().await;
+    assert!(h.calls().ends_with(&["stop".to_string()]));
+    assert!(h.events(&t.id).iter().any(|e| matches!(e, ThreadEvent::TurnEnded { status: TurnStatus::Interrupted, .. })));
+}
+
+#[tokio::test(start_paused = true)]
+async fn set_model_restarts_with_resume_when_the_adapter_cannot_switch() {
+    let h = harness(AdapterCaps::all());
+    h.factory.set_model_result(false);
+    let t = h.thread_after_one_turn("sess-1").await;
+    h.svc.set_model(&t.id, Some("opus".into())).await.unwrap();
+    h.svc.send(&t.id, input("next"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.calls()[2..], ["set_model:opus", "stop", "start:resume=sess-1", "send:queue:next"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn messages_sent_while_starting_keep_their_order() {
+    let h = harness(AdapterCaps::all());
+    h.factory.delay_start(Duration::from_millis(500));
+    let t = h.started_thread().await;
+    for text in ["a", "b", "c"] {
+        h.svc.send(&t.id, input(text), SendMode::Queue).await.unwrap();
+    }
+    h.settle_for(Duration::from_secs(2)).await;
+    assert_eq!(h.calls(), ["start", "send:queue:a", "send:queue:b", "send:queue:c"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn respond_routes_to_the_adapter_and_read_returns_persisted_items() {
+    let h = harness(AdapterCaps::all());
+    h.factory.push_turn(vec![ScriptStep::Approval(command_request()), ScriptStep::EndTurn(TurnStatus::Completed)]);
+    let t = h.started_thread().await;
+    h.svc.send(&t.id, input("go"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    assert!(h.svc.list(&ThreadFilter::default())[0].needs_you);
+    let request = h.pending_request(&t.id);
+    h.svc
+        .respond(&request, ApprovalDecision { option_id: "allow".into(), note: None, answers: None, updated_input: None })
+        .await
+        .unwrap();
+    h.settle().await;
+    assert!(h.calls().contains(&"respond:allow".to_string()));
+    let page = h.svc.read(&t.id, None).await.unwrap();
+    assert!(page.events.iter().all(|e| !e.event.is_delta()));
+    assert!(page.events.iter().any(|e| e.event.type_name() == "approvalDone"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn unknown_threads_and_sessions_held_by_a_cell_are_refused() {
+    use crate::adapter::ChatErrorCode;
+    use crate::caps::SessionOwner;
+    use crate::ids::ThreadId;
+    use crate::service::SessionClaims;
+
+    let h = harness(AdapterCaps::all());
+    let err = h.svc.send(&ThreadId::new(), input("x"), SendMode::Queue).await.unwrap_err();
+    assert_eq!(err.code, ChatErrorCode::UnknownThread);
+    let t = h.thread_after_one_turn("sess-cell").await;
+    h.svc.close(&t.id).await.unwrap();
+    h.settle().await;
+    h.deps.claims.claim("sess-cell", SessionOwner::Cell("c1".into())).unwrap();
+    let err = h.svc.send(&t.id, input("again"), SendMode::Queue).await.unwrap_err();
+    assert_eq!(err.code, ChatErrorCode::OwnedElsewhere);
+    assert_eq!(h.calls(), ["start", "send:queue:first", "stop"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn archive_closes_the_thread_removes_its_files_and_revokes_its_token() {
+    use crate::event::SessionEndReason;
+    use crate::store::ChatDirs;
+
+    let h = harness(AdapterCaps::all());
+    let t = h.thread_after_one_turn("sess-a").await;
+    let dirs = ChatDirs::in_data_dir(h.dir.path());
+    for file in [dirs.mcp(&t.id), dirs.prompt(&t.id), dirs.bridge(&t.id)] {
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, b"x").unwrap();
+    }
+    h.svc.archive(&t.id, true).await.unwrap();
+    h.settle().await;
+    assert!(h.events(&t.id).iter().any(|e| matches!(e, ThreadEvent::SessionEnded { reason: SessionEndReason::Closed })));
+    assert!(!dirs.mcp(&t.id).exists() && !dirs.prompt(&t.id).exists() && !dirs.bridge(&t.id).exists());
+    assert_eq!(*h.deps.revoked.lock(), [t.id.0.clone()]);
+    let archived = h.thread(&t.id);
+    assert!(archived.archived);
+    assert_eq!(archived.status, ThreadStatus::Stopped);
+    assert!(h.svc.list(&ThreadFilter::default()).is_empty());
+    assert_eq!(h.deps.claims.owner_of("sess-a"), None);
+}

@@ -258,6 +258,22 @@ pub(crate) fn open_turn(dirs: &ChatDirs, thread: &ThreadId) -> Option<TurnId> {
     None
 }
 
+/// The `seq` of the newest turn in the thread's logs (`<threadId>:<seq>` of the last `turnStarted` or `turnEnded`), 0 when
+/// the thread has no turn yet. A thread actor continues numbering after it.
+pub(crate) fn last_turn_seq(dirs: &ChatDirs, thread: &ThreadId) -> u32 {
+    for path in [dirs.log(thread), dirs.old_log(thread)] {
+        let Ok(Some((mut lines, _))) = ReverseLines::open(&path, None) else { continue };
+        while let Ok(Some((_, line))) = lines.next_line() {
+            if let Some(ThreadEvent::TurnStarted { turn_id, .. } | ThreadEvent::TurnEnded { turn_id, .. }) =
+                parse_line(&line).map(|e| e.event)
+            {
+                return turn_id.0.rsplit(':').next().and_then(|s| s.parse().ok()).unwrap_or(0);
+            }
+        }
+    }
+    0
+}
+
 fn parse_line(line: &[u8]) -> Option<PersistedEvent> {
     serde_json::from_slice(line).ok()
 }
