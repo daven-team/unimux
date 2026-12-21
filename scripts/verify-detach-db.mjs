@@ -125,47 +125,47 @@ try {
   const mc = 'window.__mc';
   const docs = `${mc}.useFileStore.getState().documents`;
   const sessionsCount = () => ev('window.mc.db.sessions().then((s) => s.sessions.length)');
-  const cell = (row, col) => `document.querySelector('.db-tab:not([hidden]) .db-grid [aria-rowindex="${row + 2}"] .db-gcell[data-col="${col}"]')`;
-  const rowByText = (text) => `[...document.querySelectorAll('.db-row')].find((r) => r.querySelector('.db-name')?.textContent === ${JSON.stringify(text)})`;
+  const cell = (row, col) => `document.querySelector('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-grid"] [aria-rowindex="${row + 2}"] [data-testid="db-gcell"][data-col="${col}"]')`;
+  const rowByText = (text) => `[...document.querySelectorAll('[data-testid="db-tree"] [role=treeitem]')].find((r) => r.querySelector('[data-testid="db-name"]')?.textContent === ${JSON.stringify(text)})`;
   const key = async (target, k, code, vk, modifiers = 0, text) => {
     for (const type of ['keyDown', 'keyUp']) await target.cdp('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: vk, modifiers, ...(type === 'keyDown' && text ? { text } : {}) });
   };
   /** "Przenieś do nowego okna" from the menu of the tab in front. */
   const moveActiveTab = async () => {
-    await ev(`(() => { const t = document.querySelector('.workspace-tabs .file-tab.active'); if (!t) throw new Error('no active file tab'); const b = t.getBoundingClientRect(); t.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: b.left + 10, clientY: b.top + 8 })); return true; })()`);
-    await app.until(`[...document.querySelectorAll('[role=menu] button, [role=menuitem], .ctx-menu button')].some((b) => b.textContent.trim().startsWith('Przenieś do nowego okna'))`, 'tab menu');
-    await ev(`[...document.querySelectorAll('[role=menu] button, [role=menuitem], .ctx-menu button')].find((b) => b.textContent.trim().startsWith('Przenieś do nowego okna')).click()`);
+    await ev(`(() => { const t = document.querySelector('[data-testid="workspace-tabs"] [data-testid^="workspace-tab-"][aria-selected="true"]'); if (!t) throw new Error('no active file tab'); const b = t.getBoundingClientRect(); t.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: b.left + 10, clientY: b.top + 8 })); return true; })()`);
+    await app.until(`[...document.querySelectorAll('[role=menu] button, [role=menuitem]')].some((b) => b.textContent.trim().startsWith('Przenieś do nowego okna'))`, 'tab menu');
+    await ev(`[...document.querySelectorAll('[role=menu] button, [role=menuitem]')].find((b) => b.textContent.trim().startsWith('Przenieś do nowego okna')).click()`);
   };
 
   // ── 1. SQLite table tab with a staged edit, moved and back on the same session ──
-  await app.click('#db-view');
+  await app.click('[data-testid="rail-tile-db"]');
   await app.until(`!!${rowByText('shop')}`, 'shop connection');
   await ev(`${rowByText('shop')}.click()`);
   await app.until(`!!${rowByText('items')}`, 'items table', 30000);
   await ev(`${rowByText('items')}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
   await app.until(`${cell(0, 1)}?.textContent === 'item 1'`, 'table rows', 30000);
   await ev(`${cell(0, 1)}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
-  await app.until(`!!document.querySelector('.db-cell-editor input')`, 'cell editor');
-  await app.setValue('.db-cell-editor input', 'moved edit');
+  await app.until(`!!document.querySelector('[data-testid="db-cell-editor"] input')`, 'cell editor');
+  await app.setValue('[data-testid="db-cell-editor"] input', 'moved edit');
   await key(app, 'Enter', 'Enter', 13, 0, '\r');
   await app.until(`${cell(0, 1)}?.classList.contains('changed')`, 'staged cell');
   const tableId = await ev(`${mc}.useFileStore.getState().activeFileId`);
   const before = await sessionsCount();
   await moveActiveTab();
   win = await detachedPage(app.debugPort);
-  await win.until(`document.querySelector('.db-table-tab .db-grid [aria-rowindex="2"] .db-gcell[data-col="1"]')?.textContent === 'moved edit'`, 'staged edit in the detached window', 30000);
-  check(await win.evaluate(`document.querySelector('.db-table-tab .db-grid [aria-rowindex="2"] .db-gcell[data-col="1"]').classList.contains('changed') && document.querySelector('[data-field=pending]')?.textContent.includes('1')`), 'the table tab moved with its rows and its staged edit');
+  await win.until(`document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-grid"] [aria-rowindex="2"] [data-testid="db-gcell"][data-col="1"]')?.textContent === 'moved edit'`, 'staged edit in the detached window', 30000);
+  check(await win.evaluate(`document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-grid"] [aria-rowindex="2"] [data-testid="db-gcell"][data-col="1"]').classList.contains('changed') && document.querySelector('[data-field=pending]')?.textContent.includes('1')`), 'the table tab moved with its rows and its staged edit');
   check(await sessionsCount() === before, 'it uses the same database session (no second login)');
-  check(await ev(`!${docs}.some((d) => d.id === ${JSON.stringify(tableId)}) && !!document.querySelector('.workspace-tabs .detached-chip')`), 'the main window shows the dimmed chip instead of the tab');
+  check(await ev(`!${docs}.some((d) => d.id === ${JSON.stringify(tableId)}) && !!document.querySelector('[data-testid="workspace-tabs"] [data-testid^="workspace-tab-detached-"]')`), 'the main window shows the dimmed chip instead of the tab');
   await win.screenshot('108-detach-sqlite-table.png');
   await app.screenshot('108-detach-main-chip.png');
-  await win.evaluate(`setTimeout(() => document.querySelector('.detached-attach').click(), 0), true`);
+  await win.evaluate(`setTimeout(() => document.querySelector('[data-testid="detached-attach"]').click(), 0), true`);
   check(await noDetached(app.debugPort), 'Przypnij z powrotem closes the window');
   await app.until(`${cell(0, 1)}?.textContent === 'moved edit' && ${cell(0, 1)}?.classList.contains('changed')`, 'staged edit back in the main window', 20000);
   check(true, 'the staged edit came back to the main window');
   win.close(); win = null;
-  await app.click('.db-table-tab [data-action=save]');
-  await app.until(`!!document.querySelector('.db-table-tab .db-notice')`, 'saved', 20000);
+  await app.click('[data-testid^="db-tab-"][data-kind="table"] [data-action=save]');
+  await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-notice"]')`, 'saved', 20000);
   {
     const db = new DatabaseSync(sqliteFile, { readOnly: true });
     const row = db.prepare('SELECT name FROM items WHERE id = 1').get();
@@ -175,52 +175,52 @@ try {
 
   // ── 2. a running query asks before the tab moves ──
   const sqliteSql = await ev(`${mc}.dbTabs.openSqlTab(${JSON.stringify(SQLITE)}, ${mc}.dbClient.sharedDatabase(${mc}.useStore.getState().s.dbConnections.find((c) => c.kind === 'sqlite')), 'WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c LIMIT 500000000) SELECT count(*) FROM c')`);
-  await app.until(`!!document.querySelector('.db-sql-tab .cm-content')`, 'SQLite SQL tab');
+  await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] .cm-content')`, 'SQLite SQL tab');
   await ev(`(() => { const d = ${docs}.find((x) => x.id === ${JSON.stringify(sqliteSql)}); void ${mc}.dbTabs.runSql(d.id, d.text, 0); return true; })()`);
-  await app.until(`document.querySelector('.db-sql-tab [data-action=cancel]')?.disabled === false`, 'query running', 20000);
+  await app.until(`document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-action=cancel]')?.disabled === false`, 'query running', 20000);
   await sleep(500);
   const moving = ev(`${mc}.detach.detachKey('file:' + ${JSON.stringify(sqliteSql)}, 'menu')`);
-  await app.until(`[...document.querySelectorAll('.modal')].some((m) => m.textContent.includes('Zapytanie wciąż trwa'))`, 'the running query question');
+  await app.until(`[...document.querySelectorAll('[data-testid="dialog-confirm"]')].some((m) => m.textContent.includes('Zapytanie wciąż trwa'))`, 'the running query question');
   await app.screenshot('108-detach-running-query.png');
   check(true, 'moving a tab with a running query asks first');
-  await ev(`[...document.querySelectorAll('.modal button')].find((b) => b.textContent === 'Przerwij i przenieś').click()`);
+  await ev(`[...document.querySelectorAll('[data-testid="dialog-confirm"] button')].find((b) => b.textContent === 'Przerwij i przenieś').click()`);
   check(await moving === true, 'Przerwij i przenieś stops the query and moves the tab');
   win = await detachedPage(app.debugPort);
-  await win.until(`/anulowan/i.test(document.querySelector('.db-sql-tab')?.textContent ?? '')`, 'cancelled run shown in the detached window', 20000);
+  await win.until(`/anulowan/i.test(document.querySelector('[data-testid^="db-tab-"][data-kind="sql"]')?.textContent ?? '')`, 'cancelled run shown in the detached window', 20000);
   check(true, 'the detached tab shows the stopped run');
-  await win.evaluate(`setTimeout(() => document.querySelector('.detached-attach').click(), 0), true`);
+  await win.evaluate(`setTimeout(() => document.querySelector('[data-testid="detached-attach"]').click(), 0), true`);
   check(await noDetached(app.debugPort), 'attached back');
   win.close(); win = null;
   await app.until(`${docs}.some((d) => d.id === ${JSON.stringify(sqliteSql)})`, 'SQLite SQL tab back');
 
   // ── 3. Postgres SQL tab: results, an open transaction, load more and a query in the detached window ──
   const pgSql = await ev(`${mc}.dbTabs.openSqlTab(${JSON.stringify(PG)}, 'postgres', 'SELECT id, v FROM t ORDER BY id')`);
-  await app.until(`!!document.querySelector('.db-sql-tab .cm-content')`, 'Postgres SQL tab');
+  await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] .cm-content')`, 'Postgres SQL tab');
   await ev(`${mc}.dbTabs.sqlTransaction(${JSON.stringify(pgSql)}, 'begin')`);
   await ev(`${mc}.dbTabs.runSql(${JSON.stringify(pgSql)}, "INSERT INTO t VALUES (9001, 'in tx')", 0)`);
   await app.until(`${mc}.dbTabs.useDbTabs.getState()[${JSON.stringify(pgSql)}]?.running === false && ${mc}.dbTabs.sqlTx(${JSON.stringify(pgSql)}) !== 'idle'`, 'transaction open', 30000);
   await ev(`${mc}.dbTabs.runSql(${JSON.stringify(pgSql)}, 'SELECT id, v FROM t ORDER BY id', 0)`);
-  await app.until(`(document.querySelector('.db-sql-tab [data-field=result-rows]')?.textContent ?? '').startsWith('1000')`, 'first 1000 rows', 30000);
+  await app.until(`(document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-field=result-rows]')?.textContent ?? '').startsWith('1000')`, 'first 1000 rows', 30000);
   const pgBefore = await sessionsCount();
   await moveActiveTab();
   win = await detachedPage(app.debugPort);
-  await win.until(`(document.querySelector('.db-sql-tab [data-field=result-rows]')?.textContent ?? '').startsWith('1000')`, 'results in the detached window', 30000);
+  await win.until(`(document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-field=result-rows]')?.textContent ?? '').startsWith('1000')`, 'results in the detached window', 30000);
   check(await sessionsCount() === pgBefore, 'the SQL tab keeps its own session (the transaction goes along)');
-  check(await win.evaluate(`!!document.querySelector('.db-sql-tab [data-action=commit]') && !document.querySelector('.db-sql-tab [data-action=commit]').disabled`), 'the detached tab shows the open transaction (COMMIT available)');
+  check(await win.evaluate(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-action=commit]') && !document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-action=commit]').disabled`), 'the detached tab shows the open transaction (COMMIT available)');
   const works = await ev('window.mc.detach.works()');
   check(works.length === 1 && works[0].work.tx === 1, 'the main window learns the detached window holds an open transaction');
-  await win.evaluate(`document.querySelector('.db-sql-tab [data-action=load-more]').click()`);
-  await win.until(`(document.querySelector('.db-sql-tab [data-field=result-rows]')?.textContent ?? '').startsWith('2000')`, 'load more in the detached window', 30000);
+  await win.evaluate(`document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-action=load-more]').click()`);
+  await win.until(`(document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-field=result-rows]')?.textContent ?? '').startsWith('2000')`, 'load more in the detached window', 30000);
   check(true, '"Wczytaj więcej" works in the detached window (its rows come to that window)');
   await win.screenshot('108-detach-pg-loadmore.png');
   await win.evaluate(`window.__mc.dbTabs.runSql(${JSON.stringify(pgSql)}, "SELECT v FROM t WHERE id = 9001", 0)`);
-  await win.until(`document.querySelector('.db-sql-tab .db-grid [aria-rowindex="2"] .db-gcell[data-col="0"]')?.textContent === 'in tx'`, 'query inside the open transaction', 30000);
+  await win.until(`document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-grid"] [aria-rowindex="2"] [data-testid="db-gcell"][data-col="0"]')?.textContent === 'in tx'`, 'query inside the open transaction', 30000);
   check(true, 'a new query in the detached window sees the row of the still open transaction');
   await win.screenshot('108-detach-pg-tx.png');
-  await win.evaluate(`setTimeout(() => document.querySelector('.detached-attach').click(), 0), true`);
+  await win.evaluate(`setTimeout(() => document.querySelector('[data-testid="detached-attach"]').click(), 0), true`);
   check(await noDetached(app.debugPort), 'the Postgres tab is attached back');
   win.close(); win = null;
-  await app.until(`${mc}.dbTabs.sqlTx(${JSON.stringify(pgSql)}) !== 'idle' && document.querySelector('.db-sql-tab .db-grid [aria-rowindex="2"] .db-gcell[data-col="0"]')?.textContent === 'in tx'`, 'transaction still open in the main window', 20000);
+  await app.until(`${mc}.dbTabs.sqlTx(${JSON.stringify(pgSql)}) !== 'idle' && document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-grid"] [aria-rowindex="2"] [data-testid="db-gcell"][data-col="0"]')?.textContent === 'in tx'`, 'transaction still open in the main window', 20000);
   check(true, 'back in the main window the transaction is still open and the last result is shown');
   check((await ev('window.mc.detach.works()')).length === 0, 'the detached window\'s work report is gone');
   await ev(`${mc}.dbTabs.sqlTransaction(${JSON.stringify(pgSql)}, 'rollback')`);
@@ -234,7 +234,7 @@ try {
   check(sub.ok, 'subscribed to a channel in the main window');
   await moveActiveTab();
   win = await detachedPage(app.debugPort);
-  await win.until(`!!document.querySelector('.redis-view')`, 'Redis view in the detached window', 30000);
+  await win.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="redis"]')`, 'Redis view in the detached window', 30000);
   // A key browser in the main window publishes (its own session).
   const keysTab = await ev(`${mc}.redis.openRedisTab(${JSON.stringify(REDIS)}, 'keys', 0)`);
   await app.until(`${mc}.redis.useRedisStore.getState().sessions[${mc}.redis.useRedisStore.getState().tabSessions[${JSON.stringify(keysTab)}]]?.state === 'connected'`, 'key browser session', 30000);
@@ -246,7 +246,7 @@ try {
   check(true, 'the Pub/Sub message arrives in the detached window');
   await sleep(300);
   await win.screenshot('108-detach-redis-pubsub.png');
-  await win.evaluate(`setTimeout(() => document.querySelector('.detached-attach').click(), 0), true`);
+  await win.evaluate(`setTimeout(() => document.querySelector('[data-testid="detached-attach"]').click(), 0), true`);
   check(await noDetached(app.debugPort), 'the Redis tab is attached back');
   win.close(); win = null;
   await app.until(`${mc}.redis.useRedisStore.getState().tabSessions[${JSON.stringify(pubsubTab)}] === ${JSON.stringify(pubSid)}`, 'Pub/Sub session back');
@@ -256,31 +256,31 @@ try {
 
   // ── 5. a remote file with unsaved text ──
   const opening = ev(`${mc}.files.openRemoteFile(${JSON.stringify(host.id)}, '/home/alice/notes.txt')`);
-  await app.until(`!!document.querySelector('.remote-login input[type=password]')`, 'remote login prompt', 30000);
-  await app.setValue('.remote-login input[type=password]', ssh.password);
-  await app.click('.remote-login button[type=submit]');
+  await app.until(`!!document.querySelector('[data-testid="remote-login"] input[type=password]')`, 'remote login prompt', 30000);
+  await app.setValue('[data-testid="remote-login"] input[type=password]', ssh.password);
+  await app.click('[data-testid="remote-login"] button[type=submit]');
   await opening;
-  await app.until(`(document.querySelector('.file-editor .cm-content')?.textContent ?? '').includes('line one')`, 'remote file open', 30000);
-  await ev(`document.querySelector('.file-editor .cm-content').focus()`);
+  await app.until(`(document.querySelector('[data-testid="file-editor"] .cm-content')?.textContent ?? '').includes('line one')`, 'remote file open', 30000);
+  await ev(`document.querySelector('[data-testid="file-editor"] .cm-content').focus()`);
   await key(app, 'a', 'KeyA', 65, CTRL);
   await app.insertText('line one\nunsaved in main\n');
   await app.until(`${docs}.some((d) => d.source?.kind === 'remote' && d.text.includes('unsaved in main') && d.text !== d.savedText)`, 'unsaved remote text');
   const sftpBefore = await ev('window.mc.sftp.sessions().then((s) => s.sessions.length)');
   await moveActiveTab();
   win = await detachedPage(app.debugPort);
-  await win.until(`(document.querySelector('.file-editor .cm-content')?.textContent ?? '').includes('unsaved in main') && !!document.querySelector('.detached-titlebar .file-dirty')`, 'unsaved text in the detached window', 20000);
+  await win.until(`(document.querySelector('[data-testid="file-editor"] .cm-content')?.textContent ?? '').includes('unsaved in main') && !!document.querySelector('[data-testid="detached-titlebar"] [data-testid="tab-dirty"]')`, 'unsaved text in the detached window', 20000);
   check(true, 'the remote tab moved with its unsaved text');
-  await win.evaluate(`document.querySelector('.file-editor .cm-content').focus()`);
+  await win.evaluate(`document.querySelector('[data-testid="file-editor"] .cm-content').focus()`);
   for (const type of ['keyDown', 'keyUp']) await win.cdp('Input.dispatchKeyEvent', { type, key: 's', code: 'KeyS', windowsVirtualKeyCode: 83, modifiers: CTRL });
   let saved = false;
   for (let i = 0; i < 100 && !saved; i++) { await sleep(150); saved = readFileSync(remoteFile, 'utf8') === 'line one\nunsaved in main\n'; }
   check(saved, 'Ctrl+S in the detached window saves the file on the server');
   check(await ev('window.mc.sftp.sessions().then((s) => s.sessions.length)') === sftpBefore, 'the save used the existing SFTP session (no new login)');
-  await win.evaluate(`document.querySelector('.file-editor .cm-content').focus()`);
+  await win.evaluate(`document.querySelector('[data-testid="file-editor"] .cm-content').focus()`);
   await win.cdp('Input.insertText', { text: 'typed in the detached window\n' });
-  await win.until(`!!document.querySelector('.detached-titlebar .file-dirty')`, 'dirty again');
+  await win.until(`!!document.querySelector('[data-testid="detached-titlebar"] [data-testid="tab-dirty"]')`, 'dirty again');
   await win.screenshot('108-detach-remote.png');
-  await win.evaluate(`setTimeout(() => document.querySelector('.detached-attach').click(), 0), true`);
+  await win.evaluate(`setTimeout(() => document.querySelector('[data-testid="detached-attach"]').click(), 0), true`);
   check(await noDetached(app.debugPort), 'the remote tab is attached back');
   win.close(); win = null;
   await app.until(`${docs}.some((d) => d.source?.kind === 'remote' && d.text.includes('typed in the detached window') && d.text !== d.savedText)`, 'unsaved text back in the main window', 20000);
@@ -289,12 +289,12 @@ try {
 
   // ── 6. a restart reopens detached SQL and Redis tabs ──
   await ev(`${mc}.files.closeFiles(${docs}.filter((d) => d.source?.kind === 'remote').map((d) => d.id))`).catch(() => undefined);
-  if (await ev(`!!document.querySelector('.modal')`)) await ev(`[...document.querySelectorAll('.modal button')].find((b) => /Odrzuć|Discard/.test(b.textContent)).click()`);
+  if (await ev(`!!document.querySelector('[data-testid="dialog-confirm"]')`)) await ev(`[...document.querySelectorAll('[data-testid="dialog-confirm"] button')].find((b) => /Odrzuć|Discard/.test(b.textContent)).click()`);
   const restartSql = await ev(`${mc}.dbTabs.openSqlTab(${JSON.stringify(PG)}, 'postgres', 'SELECT 42 AS answer')`);
-  await app.until(`!!document.querySelector('.db-sql-tab .cm-content')`, 'SQL tab for the restart');
+  await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] .cm-content')`, 'SQL tab for the restart');
   await ev(`${mc}.detach.detachKey('file:' + ${JSON.stringify(restartSql)}, 'menu')`);
   win = await detachedPage(app.debugPort);
-  await win.until(`(document.querySelector('.db-sql-tab .cm-content')?.textContent ?? '').includes('SELECT 42')`, 'restart SQL tab detached');
+  await win.until(`(document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] .cm-content')?.textContent ?? '').includes('SELECT 42')`, 'restart SQL tab detached');
   await win.evaluate(`window.__mc.files.flushDrafts(); true`);
   win.close(); win = null;
   const redisKeys = await ev(`${mc}.redis.openRedisTab(${JSON.stringify(REDIS)}, 'keys', 0)`);
@@ -311,16 +311,16 @@ try {
   check(reopened.length === 2, 'both detached windows open again after a restart');
   const first = await detachedPage(app.debugPort);
   const second = await detachedPage(app.debugPort, [first.id]);
-  await first.until(`!!document.querySelector('.db-sql-tab, .redis-view')`, 'first window content', 20000);
-  await second.until(`!!document.querySelector('.db-sql-tab, .redis-view')`, 'second window content', 20000);
-  const sqlFirst = await first.evaluate(`!!document.querySelector('.db-sql-tab')`);
+  await first.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"], [data-testid^="db-tab-"][data-kind="redis"]')`, 'first window content', 20000);
+  await second.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"], [data-testid^="db-tab-"][data-kind="redis"]')`, 'second window content', 20000);
+  const sqlFirst = await first.evaluate(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"]')`);
   const [sqlPage, redisPage] = sqlFirst ? [first, second] : [second, first];
-  await sqlPage.until(`(document.querySelector('.db-sql-tab .cm-content')?.textContent ?? '').includes('SELECT 42')`, 'unsaved script after the restart', 20000);
+  await sqlPage.until(`(document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] .cm-content')?.textContent ?? '').includes('SELECT 42')`, 'unsaved script after the restart', 20000);
   await sqlPage.evaluate(`window.__mc.dbTabs.runSql(window.__mc.useFileStore.getState().activeFileId, 'SELECT 42 AS answer', 0)`);
-  await sqlPage.until(`document.querySelector('.db-sql-tab .db-grid [aria-rowindex="2"] .db-gcell[data-col="0"]')?.textContent === '42'`, 'query after the restart (new session)', 30000);
+  await sqlPage.until(`document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-grid"] [aria-rowindex="2"] [data-testid="db-gcell"][data-col="0"]')?.textContent === '42'`, 'query after the restart (new session)', 30000);
   check(true, 'the detached SQL tab came back with its script and runs on a new session');
   await sqlPage.screenshot('108-detach-restart-sql.png');
-  await redisPage.until(`[...document.querySelectorAll('.redis-view')].some((v) => /item/.test(v.textContent) && /queue/.test(v.textContent))`, 'Redis keys after the restart', 30000);
+  await redisPage.until(`[...document.querySelectorAll('[data-testid^="db-tab-"][data-kind="redis"]')].some((v) => /item/.test(v.textContent) && /queue/.test(v.textContent))`, 'Redis keys after the restart', 30000);
   check(true, 'the detached Redis key browser came back and logged in again');
   await redisPage.screenshot('108-detach-restart-redis.png');
   sqlPage.close(); redisPage.close();

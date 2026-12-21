@@ -107,11 +107,11 @@ function Items({ toolbar, count, row, more, onMore, loading, error, editor, empt
 }) {
   const { tr } = useI18n();
   return (
-    <div className={`redis-items ${className}`}>
+    <div data-testid="redis-items" className={`redis-items ${className}`}>
       {toolbar && <div className="redis-toolbar sub">{toolbar}</div>}
       {error && <div className="redis-error-text pad" role="alert">{error}</div>}
       <VirtualList className="redis-item-list" count={count} rowHeight={ROW} row={row} active={sel} onMove={onSel} label={label}
-        end={more ? <div className="redis-more"><button className="btn small redis-load-more" disabled={loading} onClick={onMore}>{loading ? tr('Wczytywanie…') : tr('Wczytaj więcej')}</button></div>
+        end={more ? <div className="redis-more"><button data-testid="redis-load-more" className="btn small redis-load-more" disabled={loading} onClick={onMore}>{loading ? tr('Wczytywanie…') : tr('Wczytaj więcej')}</button></div>
           : !count && !loading ? <div className="redis-empty muted">{empty}</div> : null} />
       {editor}
     </div>
@@ -131,7 +131,7 @@ function SearchField({ value, onChange, onSubmit, label }: { value: string; onCh
 function Editor({ title, children, actions, onClose }: { title: ReactNode; children: ReactNode; actions: ReactNode; onClose: () => void }) {
   const { tr } = useI18n();
   return (
-    <div className="redis-editor">
+    <div data-testid="redis-editor" className="redis-editor">
       <div className="redis-editor-head">{title}<span className="grow" /><button className="btn ghost icon small" aria-label={tr('Zamknij')} onClick={onClose}><IX /></button></div>
       <div className="redis-editor-body">{children}</div>
       <div className="redis-row-actions">{actions}</div>
@@ -184,7 +184,7 @@ function ValueBox({ item, readOnly }: { item: ReturnType<typeof useItemText>; re
   return (
     <>
       {item.note && <p className="muted small">{item.note}</p>}
-      <textarea className="textarea redis-value-text" value={item.shown} readOnly={readOnly || !item.canEdit} spellCheck={false} aria-label={tr('Wartość')} onChange={(e) => item.setText(e.target.value)} />
+      <textarea data-testid="redis-value-text" className="textarea redis-value-text" value={item.shown} readOnly={readOnly || !item.canEdit} spellCheck={false} aria-label={tr('Wartość')} onChange={(e) => item.setText(e.target.value)} />
     </>
   );
 }
@@ -288,42 +288,42 @@ export function StringView(p: ValueProps) {
     if (ok) { putDraft(p.tabId, slot, null); toast(tr('Zapisano')); void load(loadedMax.current); }
   };
   return (
-    <div className="redis-string">
+    <div data-testid="redis-string" className="redis-string">
       <div className="redis-toolbar sub">
-        <div className="redis-seg" role="group" aria-label={tr('Widok wartości')}>
+        <div data-testid="redis-seg" className="redis-seg" role="group" aria-label={tr('Widok wartości')}>
           <button className={mode === 'text' ? 'on' : ''} aria-pressed={mode === 'text'} onClick={() => switchMode('text')}>{tr('Tekst')}</button>
           <button className={mode === 'json' ? 'on' : ''} aria-pressed={mode === 'json'} disabled={binary} onClick={() => switchMode('json')}>JSON</button>
           <button className={mode === 'hex' ? 'on' : ''} aria-pressed={mode === 'hex'} onClick={() => switchMode('hex')}>Hex</button>
         </div>
-        {binary && <span className="redis-bin" title={tr('Dane binarne')}>bin</span>}
-        {eol === 'crlf' && <span className="redis-chip" title={tr('Końce linii CRLF zostaną zachowane.')}>CRLF</span>}
+        {binary && <span data-testid="redis-bin" className="redis-bin" title={tr('Dane binarne')}>bin</span>}
+        {eol === 'crlf' && <span data-testid="redis-chip" className="redis-chip" title={tr('Końce linii CRLF zostaną zachowane.')}>CRLF</span>}
         <span className="muted">{formatBytes(blob.bytes)}</span>
-        {mode === 'json' && <span className={jsonProblem ? 'redis-error-text' : 'redis-ok-text'}>{jsonProblem ? tr('Nieprawidłowy JSON') : tr('Poprawny JSON')}</span>}
+        {mode === 'json' && <span data-testid={jsonProblem ? 'redis-error-text' : 'redis-ok-text'} className={jsonProblem ? 'redis-error-text' : 'redis-ok-text'}>{jsonProblem ? tr('Nieprawidłowy JSON') : tr('Poprawny JSON')}</span>}
         <span className="grow" />
         <button className="btn small ghost" onClick={() => copy(tr, blob.data)}>{tr('Kopiuj wartość')}</button>
       </div>
       {truncated && (
-        <div className="redis-note" role="status">
+        <div data-testid="redis-note" className="redis-note" role="status">
           {tr('Pokazano pierwsze {shown} z {total}. Edycja jest wyłączona.', { shown: formatBytes(redisDataHex(blob.data, '').length / 2), total: formatBytes(blob.bytes) })}
           {blob.bytes <= 16 * 1024 * 1024 && <button className="btn small" onClick={() => void load(16 * 1024 * 1024)}>{tr('Wczytaj całość')}</button>}
         </div>
       )}
       {!p.readOnly && !truncated && textBlocked && !binary && (
-        <div className="redis-note" role="status">
+        <div data-testid="redis-note" className="redis-note" role="status">
           {eol === 'mixed' ? tr('Wartość ma mieszane końce linii (CR, LF, CRLF) - edytuj ją jako Hex, żeby ich nie zmienić.') : tr('Wartość z końcami linii CRLF edytuj w widoku Tekst lub Hex.')}
           <button className="btn small" onClick={() => switchMode('hex')}>{tr('Edytuj jako Hex')}</button>
         </div>
       )}
       {mode === 'hex' && blob.bytes > HEX_EDIT_BYTES
         ? <pre className="redis-hexdump">{hexDump(blob.data).join('\n')}</pre>
-        : <textarea className={`textarea redis-string-text ${mode === 'hex' ? 'hex' : ''} ${jsonProblem ? 'invalid' : ''}`} value={text}
+        : <textarea data-testid="redis-string-text" className={`textarea redis-string-text ${mode === 'hex' ? 'hex' : ''} ${jsonProblem ? 'invalid' : ''}`} value={text}
           readOnly={!editable} spellCheck={false} aria-label={tr('Wartość')} onChange={(e) => setDraft(e.target.value)} />}
       {editable && (
         <div className="redis-row-actions">
           <label className="check"><input type="checkbox" checked={keepTtl} onChange={(e) => setKeepTtl(e.target.checked)} /> {tr('Zachowaj czas wygaśnięcia')}</label>
           <span className="grow" />
           <button className="btn small" disabled={!dirty} onClick={() => setDraft(null)}>{tr('Cofnij zmiany')}</button>
-          <button className="btn small primary redis-save" disabled={!dirty || busy || offline} onClick={() => void save()}>{tr('Zapisz')}</button>
+          <button data-testid="redis-save" className="btn small primary redis-save" disabled={!dirty || busy || offline} onClick={() => void save()}>{tr('Zapisz')}</button>
         </div>
       )}
     </div>
@@ -368,14 +368,14 @@ export function HashView(p: ValueProps) {
       toolbar={<>
         <SearchField value={search} onChange={setSearch} onSubmit={() => void load(true)} label={tr('Szukaj pól')} />
         <span className="grow" />
-        {!p.readOnly && <button className="btn small redis-add" disabled={offline} onClick={() => { setAdding(true); setSel(null); }}><IPlus /> {tr('Dodaj pole')}</button>}
+        {!p.readOnly && <button data-testid="redis-add" className="btn small redis-add" disabled={offline} onClick={() => { setAdding(true); setSel(null); }}><IPlus /> {tr('Dodaj pole')}</button>}
       </>}
       row={(i) => {
         const e = entries[i];
         return (
-          <div className={`redis-item two ${i === sel ? 'current' : ''}`} onClick={() => { setSel(i); closeAdd(); }}>
+          <div data-testid={`redis-item-${i}`} className={`redis-item two ${i === sel ? 'current' : ''}`} onClick={() => { setSel(i); closeAdd(); }}>
             <DataText data={e.field} className="redis-item-field" />
-            <span className="redis-item-value">{preview(e.value.data)}{e.value.truncated ? <span className="redis-cut"> ({formatBytes(e.value.bytes)})</span> : null}</span>
+            <span data-testid="redis-entry-value" className="redis-item-value">{preview(e.value.data)}{e.value.truncated ? <span className="redis-cut"> ({formatBytes(e.value.bytes)})</span> : null}</span>
           </div>
         );
       }}
@@ -413,7 +413,7 @@ function HashEditor({ p, entry, onClose, onDone }: { p: ValueProps; entry: Redis
       <span className="grow" />
       {!p.readOnly && <button className="btn small danger" disabled={offline} onClick={() => void remove()}>{tr('Usuń pole')}</button>}
       {!p.readOnly && <button className="btn small redis-undo" disabled={item.text === null} onClick={() => item.setText(null)}>{tr('Cofnij zmiany')}</button>}
-      {!p.readOnly && <button className="btn small primary redis-save" disabled={item.text === null || whole.loading || !item.canEdit || offline} onClick={() => void save()}>{tr('Zapisz')}</button>}
+      {!p.readOnly && <button data-testid="redis-save" className="btn small primary redis-save" disabled={item.text === null || whole.loading || !item.canEdit || offline} onClick={() => void save()}>{tr('Zapisz')}</button>}
     </>}>
       {whole.loading ? <p className="muted">{tr('Wczytywanie…')}</p> : <ValueBox item={item} readOnly={p.readOnly} />}
     </Editor>
@@ -441,11 +441,11 @@ function AddPair({ tr, tabId, slot, first, second, onAdd, onClose, secondCheck }
       {error && <span className="redis-error-text">{error}</span>}
       <span className="grow" />
       <button className="btn small" onClick={onClose}>{tr('Anuluj')}</button>
-      <button className="btn small primary redis-add-save" disabled={offline} onClick={() => void submit()}>{tr('Dodaj')}</button>
+      <button data-testid="redis-add-save" className="btn small primary redis-add-save" disabled={offline} onClick={() => void submit()}>{tr('Dodaj')}</button>
     </>}>
       <div className="redis-two">
-        <label className="field"><span>{first}</span><input className="input redis-add-first" autoFocus value={a} spellCheck={false} onChange={(e) => setA(e.target.value)} /></label>
-        <label className="field"><span>{second}</span><input className="input redis-add-second" value={b} spellCheck={false} onChange={(e) => setB(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void submit(); }} /></label>
+        <label className="field"><span>{first}</span><input data-testid="redis-add-first" className="input redis-add-first" autoFocus value={a} spellCheck={false} onChange={(e) => setA(e.target.value)} /></label>
+        <label className="field"><span>{second}</span><input data-testid="redis-add-second" className="input redis-add-second" value={b} spellCheck={false} onChange={(e) => setB(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void submit(); }} /></label>
       </div>
     </Editor>
   );
@@ -488,16 +488,16 @@ export function ListView(p: ValueProps) {
     <Items loading={loading} error={error} count={items.length} more={items.length < length} onMore={() => void load(false)} empty={tr('Lista jest pusta')}
       sel={sel} onSel={(i) => { setSel(i); setRemoveOpen(false); }} label={tr('Element')}
       toolbar={!p.readOnly ? <>
-        <input className="input redis-push-input" value={push} placeholder={tr('Nowy element')} aria-label={tr('Nowy element')} spellCheck={false} onChange={(e) => setPush(e.target.value)} />
+        <input data-testid="redis-push-input" className="input redis-push-input" value={push} placeholder={tr('Nowy element')} aria-label={tr('Nowy element')} spellCheck={false} onChange={(e) => setPush(e.target.value)} />
         <button className="btn small redis-lpush" disabled={offline} onClick={() => void doPush('lpush')}>{tr('Dodaj na początek')}</button>
-        <button className="btn small redis-rpush" disabled={offline} onClick={() => void doPush('rpush')}>{tr('Dodaj na koniec')}</button>
+        <button data-testid="redis-rpush" className="btn small redis-rpush" disabled={offline} onClick={() => void doPush('rpush')}>{tr('Dodaj na koniec')}</button>
         <span className="grow" />
         <button className="btn small redis-lrem-open" disabled={offline} onClick={() => { setRemoveOpen(true); setSel(null); }}>{tr('Usuń wg wartości…')}</button>
       </> : undefined}
       row={(i) => (
-        <div className={`redis-item idx ${i === sel ? 'current' : ''}`} onClick={() => { setSel(i); setRemoveOpen(false); }}>
+        <div data-testid={`redis-item-${i}`} className={`redis-item idx ${i === sel ? 'current' : ''}`} onClick={() => { setSel(i); setRemoveOpen(false); }}>
           <span className="redis-item-index">{i}</span>
-          <span className="redis-item-value">{preview(items[i].data)}{items[i].truncated ? <span className="redis-cut"> ({formatBytes(items[i].bytes)})</span> : null}</span>
+          <span data-testid="redis-entry-value" className="redis-item-value">{preview(items[i].data)}{items[i].truncated ? <span className="redis-cut"> ({formatBytes(items[i].bytes)})</span> : null}</span>
         </div>
       )}
       editor={removeOpen ? <RemoveByValue p={p} onClose={() => setRemoveOpen(false)} onDone={() => void load(true)} />
@@ -530,7 +530,7 @@ function ListEditor({ p, index, blob, onClose, onDone }: { p: ValueProps; index:
       <span className="grow" />
       {!p.readOnly && <button className="btn small danger" disabled={expected === undefined || offline} onClick={() => void remove()}>{tr('Usuń element')}</button>}
       {!p.readOnly && <button className="btn small redis-undo" disabled={item.text === null} onClick={() => item.setText(null)}>{tr('Cofnij zmiany')}</button>}
-      {!p.readOnly && <button className="btn small primary redis-save" disabled={item.text === null || whole.loading || !item.canEdit || offline} onClick={() => void save()}>{tr('Zapisz')}</button>}
+      {!p.readOnly && <button data-testid="redis-save" className="btn small primary redis-save" disabled={item.text === null || whole.loading || !item.canEdit || offline} onClick={() => void save()}>{tr('Zapisz')}</button>}
     </>}>
       {whole.loading ? <p className="muted">{tr('Wczytywanie…')}</p> : <ValueBox item={item} readOnly={p.readOnly} />}
     </Editor>
@@ -560,7 +560,7 @@ function RemoveByValue({ p, onClose, onDone }: { p: ValueProps; onClose: () => v
       <button className="btn small danger redis-lrem" disabled={offline} onClick={() => void submit()}>{tr('Usuń…')}</button>
     </>}>
       <input className="input redis-lrem-value" autoFocus value={value} placeholder={tr('Wartość')} aria-label={tr('Wartość')} spellCheck={false} onChange={(e) => setValue(e.target.value)} />
-      <div className="redis-seg" role="radiogroup">
+      <div data-testid="redis-seg" className="redis-seg" role="radiogroup">
         <button role="radio" aria-checked={which === 'all'} className={which === 'all' ? 'on' : ''} onClick={() => setWhich('all')}>{tr('Wszystkie')}</button>
         <button role="radio" aria-checked={which === 'first'} className={which === 'first' ? 'on' : ''} onClick={() => setWhich('first')}>{tr('Pierwszy od początku')}</button>
         <button role="radio" aria-checked={which === 'last'} className={which === 'last' ? 'on' : ''} onClick={() => setWhich('last')}>{tr('Pierwszy od końca')}</button>
@@ -610,13 +610,13 @@ export function SetView(p: ValueProps) {
       toolbar={<>
         <SearchField value={search} onChange={setSearch} onSubmit={() => void load(true)} label={tr('Szukaj elementów')} />
         {!p.readOnly && <>
-          <input className="input redis-add-member" value={add} placeholder={tr('Nowy element')} aria-label={tr('Nowy element')} spellCheck={false} onChange={(e) => setAdd(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void doAdd(); }} />
-          <button className="btn small redis-add" disabled={offline} onClick={() => void doAdd()}><IPlus /> {tr('Dodaj')}</button>
+          <input data-testid="redis-add-member" className="input redis-add-member" value={add} placeholder={tr('Nowy element')} aria-label={tr('Nowy element')} spellCheck={false} onChange={(e) => setAdd(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void doAdd(); }} />
+          <button data-testid="redis-add" className="btn small redis-add" disabled={offline} onClick={() => void doAdd()}><IPlus /> {tr('Dodaj')}</button>
         </>}
       </>}
       row={(i) => (
-        <div className={`redis-item ${i === sel ? 'current' : ''}`} onClick={() => setSel(i)}>
-          <DataText data={members[i]} className="redis-item-value" />
+        <div data-testid={`redis-item-${i}`} className={`redis-item ${i === sel ? 'current' : ''}`} onClick={() => setSel(i)}>
+          <DataText data={members[i]} testId="redis-entry-value" className="redis-item-value" />
         </div>
       )}
       editor={current !== undefined ? (
@@ -624,7 +624,7 @@ export function SetView(p: ValueProps) {
           <button className="btn small ghost" onClick={() => copy(tr, current)}>{tr('Kopiuj')}</button>
           <span className="grow" />
           {!p.readOnly && <button className="btn small danger redis-remove" onClick={() => void remove(current)}>{tr('Usuń element')}</button>}
-        </>}><textarea className="textarea redis-value-text" readOnly value={redisDataDisplay(current)} /></Editor>
+        </>}><textarea data-testid="redis-value-text" className="textarea redis-value-text" readOnly value={redisDataDisplay(current)} /></Editor>
       ) : undefined}
     />
   );
@@ -666,16 +666,16 @@ export function ZsetView(p: ValueProps) {
     <Items loading={loading} error={error} count={entries.length} more={entries.length < length} onMore={() => void load(false)} empty={tr('Zbiór jest pusty')}
       sel={sel} onSel={(i) => { setSel(i); closeAdd(); }} label={tr('Element')}
       toolbar={<>
-        <button className="btn small redis-sort" aria-label={tr('Sortuj wg wyniku')} onClick={() => { setRev(!rev); void load(true, !rev); }}>
+        <button data-testid="redis-sort" className="btn small redis-sort" aria-label={tr('Sortuj wg wyniku')} onClick={() => { setRev(!rev); void load(true, !rev); }}>
           {rev ? tr('Wynik: malejąco') : tr('Wynik: rosnąco')}
         </button>
         <span className="grow" />
-        {!p.readOnly && <button className="btn small redis-add" disabled={offline} onClick={() => { setAdding(true); setSel(null); }}><IPlus /> {tr('Dodaj element')}</button>}
+        {!p.readOnly && <button data-testid="redis-add" className="btn small redis-add" disabled={offline} onClick={() => { setAdding(true); setSel(null); }}><IPlus /> {tr('Dodaj element')}</button>}
       </>}
       row={(i) => (
-        <div className={`redis-item zset ${i === sel ? 'current' : ''}`} onClick={() => { setSel(i); closeAdd(); }}>
+        <div data-testid={`redis-item-${i}`} data-kind="zset" className={`redis-item zset ${i === sel ? 'current' : ''}`} onClick={() => { setSel(i); closeAdd(); }}>
           <span className="redis-item-index">{rev ? length - 1 - i : i}</span>
-          <DataText data={entries[i].member} className="redis-item-value" />
+          <DataText data={entries[i].member} testId="redis-entry-value" className="redis-item-value" />
           <span className="redis-item-score">{entries[i].score}</span>
         </div>
       )}
@@ -715,10 +715,10 @@ function ZsetEditor({ p, entry, onClose, onDone }: { p: ValueProps; entry: Redis
       <button className="btn small ghost" onClick={() => copy(tr, entry.member)}>{tr('Kopiuj')}</button>
       <span className="grow" />
       {!p.readOnly && <button className="btn small danger" onClick={() => void remove()}>{tr('Usuń element')}</button>}
-      {!p.readOnly && <button className="btn small primary redis-save" disabled={score === entry.score || offline} onClick={() => void save()}>{tr('Zapisz wynik')}</button>}
+      {!p.readOnly && <button data-testid="redis-save" className="btn small primary redis-save" disabled={score === entry.score || offline} onClick={() => void save()}>{tr('Zapisz wynik')}</button>}
     </>}>
       <label className="field"><span>{tr('Wynik')}</span>
-        <input className="input redis-score-input" value={score} readOnly={p.readOnly} spellCheck={false} onChange={(e) => setScore(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void save(); }} />
+        <input data-testid="redis-score-input" className="input redis-score-input" value={score} readOnly={p.readOnly} spellCheck={false} onChange={(e) => setScore(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void save(); }} />
       </label>
     </Editor>
   );
@@ -765,14 +765,14 @@ export function StreamView(p: ValueProps) {
           <span className="muted">{tr('Najnowsze najpierw')}</span>
           <span className="grow" />
           {!p.readOnly && <button className="btn small" onClick={() => setDialog('trim')}>{tr('Przytnij…')}</button>}
-          {!p.readOnly && <button className="btn small redis-add" disabled={offline} onClick={() => setDialog('add')}><IPlus /> {tr('Dodaj wpis')}</button>}
+          {!p.readOnly && <button data-testid="redis-add" className="btn small redis-add" disabled={offline} onClick={() => setDialog('add')}><IPlus /> {tr('Dodaj wpis')}</button>}
         </>}
         row={(i) => {
           const e = entries[i];
           return (
-            <div className={`redis-item two ${i === sel ? 'current' : ''}`} onClick={() => setSel(i)}>
+            <div data-testid={`redis-item-${i}`} className={`redis-item two ${i === sel ? 'current' : ''}`} onClick={() => setSel(i)}>
               <span className="redis-item-field mono">{e.id}</span>
-              <span className="redis-item-value">{e.fields.map((f) => `${redisDataDisplay(f.field)}=${preview(f.value.data, 80)}`).join('  ')}</span>
+              <span data-testid="redis-entry-value" className="redis-item-value">{e.fields.map((f) => `${redisDataDisplay(f.field)}=${preview(f.value.data, 80)}`).join('  ')}</span>
             </div>
           );
         }}
@@ -815,13 +815,13 @@ function StreamAddDialog({ p, slot, onClose, onDone }: { p: ValueProps; slot: st
   return (
     <RedisDialog title={tr('Nowy wpis strumienia')} onClose={onClose} actions={<>
       <button className="btn small" onClick={onClose}>{tr('Anuluj')}</button>
-      <button className="btn small primary redis-xadd" disabled={offline} onClick={() => void submit()}>{tr('Dodaj')}</button>
+      <button data-testid="redis-xadd" className="btn small primary redis-xadd" disabled={offline} onClick={() => void submit()}>{tr('Dodaj')}</button>
     </>}>
       <label className="field"><span>{tr('Identyfikator (* = nadany przez serwer)')}</span><input className="input mono" value={id} onChange={(e) => setId(e.target.value)} /></label>
       {fields.map(([f, v], i) => (
         <div className="redis-two" key={i}>
-          <input className="input redis-xadd-field" autoFocus={i === 0} value={f} placeholder={tr('Pole')} aria-label={tr('Pole')} spellCheck={false} onChange={(e) => set(i, 0, e.target.value)} />
-          <input className="input redis-xadd-value" value={v} placeholder={tr('Wartość')} aria-label={tr('Wartość')} spellCheck={false} onChange={(e) => set(i, 1, e.target.value)} />
+          <input data-testid="redis-xadd-field" className="input redis-xadd-field" autoFocus={i === 0} value={f} placeholder={tr('Pole')} aria-label={tr('Pole')} spellCheck={false} onChange={(e) => set(i, 0, e.target.value)} />
+          <input data-testid="redis-xadd-value" className="input redis-xadd-value" value={v} placeholder={tr('Wartość')} aria-label={tr('Wartość')} spellCheck={false} onChange={(e) => set(i, 1, e.target.value)} />
         </div>
       ))}
       <button className="btn small ghost" onClick={() => setFields((f) => [...f, ['', '']])}><IPlus /> {tr('Dodaj pole')}</button>
@@ -850,7 +850,7 @@ function StreamTrimDialog({ p, length, onClose, onDone }: { p: ValueProps; lengt
       <button className="btn small" onClick={onClose}>{tr('Anuluj')}</button>
       <button className="btn small danger redis-xtrim" disabled={offline} onClick={() => void submit()}>{tr('Przytnij…')}</button>
     </>}>
-      <div className="redis-seg" role="radiogroup">
+      <div data-testid="redis-seg" className="redis-seg" role="radiogroup">
         <button role="radio" aria-checked={strategy === 'maxlen'} className={strategy === 'maxlen' ? 'on' : ''} onClick={() => setStrategy('maxlen')}>{tr('Zostaw N najnowszych')}</button>
         <button role="radio" aria-checked={strategy === 'minid'} className={strategy === 'minid' ? 'on' : ''} onClick={() => setStrategy('minid')}>{tr('Usuń starsze niż id')}</button>
       </div>

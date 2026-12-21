@@ -67,7 +67,7 @@ export function DbLogin({ sessionId }: { sessionId: string | null | undefined })
   if (!sessionId || !prompt) return null;
   const respond = reply(sessionId);
   return (
-    <div className={`db-login${prompt.kind === 'hostKey' && prompt.reason === 'changed' ? ' danger' : ''}`} role="dialog">
+    <div data-testid="db-login" data-kind={prompt.kind} className={`db-login${prompt.kind === 'hostKey' && prompt.reason === 'changed' ? ' danger' : ''}`} role="dialog">
       {prompt.kind === 'dbPassword' ? <DbPasswordPrompt key={prompt.id} sessionId={sessionId} prompt={prompt} />
         : prompt.kind === 'hostKey' ? <HostKeyPrompt key={prompt.id} cellId={sessionId} prompt={prompt} respond={respond} />
           : <AuthPrompt key={prompt.id} cellId={sessionId} prompt={prompt} storage={storage} respond={respond} />}

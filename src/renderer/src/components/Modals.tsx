@@ -118,7 +118,7 @@ function DialogView({ dialog }: { dialog: Dialog }) {
   return (
     <div data-testid="dialog-confirm" className={`modal${dialog.groups ? ' uw-dialog' : ''}`} style={{ width: dialog.groups ? 520 : 460 }}>
       <div className="modal-head"><h3 data-testid="dialog-confirm-title">{dialog.title}</h3></div>
-      <div className="modal-body">
+      <div data-testid="dialog-confirm-body" className="modal-body">
         {dialog.url && (() => {
           const part = splitAddress(dialog.url);
           return <div className="dialog-url">{part.before}<b>{part.host}</b>{part.after}</div>;

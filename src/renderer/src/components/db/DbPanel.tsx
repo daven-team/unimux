@@ -262,43 +262,43 @@ export const DbPanel = memo(function DbPanel() {
     let body: React.ReactNode = null;
     let title: string | undefined;
     switch (row.type) {
-      case 'group': body = <><span className="db-group-icon" style={groupColors[row.name] ? { color: groupColors[row.name] } : undefined}><IFolder /></span><span className="db-name">{row.name}</span><span className="db-meta">{row.count}</span></>; break;
+      case 'group': body = <><span className="db-group-icon" style={groupColors[row.name] ? { color: groupColors[row.name] } : undefined}><IFolder /></span><span data-testid="db-name" className="db-name">{row.name}</span><span className="db-meta">{row.count}</span></>; break;
       case 'connection': {
         const c = row.connection;
         const state = connectionState({ sessions }, c.id);
         title = `${c.name} (${dbKindLabel(c)})\n${c.user && c.kind !== 'sqlite' ? `${c.user}@` : ''}${dbEndpoint(c)}${c.ssh ? `\n${tr('przez SSH: {host}', { host: hostLabel(c.ssh.hostId) })}` : ''}${c.readOnly ? `\n${tr('Tylko do odczytu')}` : ''}`;
         body = <>
           <span title={dbKindLabel(c)}><DbKindIcon kind={c.kind} flavor={c.flavor} /></span>
-          <span className="db-name">{c.name}</span>
+          <span data-testid="db-name" className="db-name">{c.name}</span>
           {c.readOnly && <span className="db-ro" title={tr('Tylko do odczytu')}>RO</span>}
           {c.ssh && <span className="db-meta">SSH</span>}
           <span className={`db-state ${state}`} aria-label={state === 'connected' ? tr('połączono') : state === 'connecting' ? tr('łączenie…') : tr('rozłączono')} />
         </>;
         break;
       }
-      case 'database': body = <><IDatabase /><span className={`db-name ${row.info.system ? 'dim' : ''}`}>{row.database}</span>{row.current && <span className="db-meta">{tr('domyślna')}</span>}</>; break;
-      case 'schema': body = <><IFolder /><span className={`db-name ${row.schema.system ? 'dim' : ''}`}>{row.schema.name}</span></>; break;
+      case 'database': body = <><IDatabase /><span data-testid="db-name" className={`db-name ${row.info.system ? 'dim' : ''}`}>{row.database}</span>{row.current && <span className="db-meta">{tr('domyślna')}</span>}</>; break;
+      case 'schema': body = <><IFolder /><span data-testid="db-name" className={`db-name ${row.schema.system ? 'dim' : ''}`}>{row.schema.name}</span></>; break;
       case 'folder': body = <><span className="db-folder-name">{tr(FOLDER_LABEL[row.folder])}</span><span className="db-meta">{row.count}</span></>; break;
       case 'object': {
         const o = row.object;
         const Icon = o.kind === 'view' || o.kind === 'matview' ? IView : o.kind === 'sequence' ? ISequence : o.kind === 'function' || o.kind === 'procedure' ? IFunction
           : o.kind === 'trigger' ? ITrigger : o.kind === 'event' ? IEvent : o.kind === 'index' ? () => <span className="db-idx">ix</span> : ITable;
         title = `${o.schema}.${o.name}${o.args !== undefined ? `(${o.args})` : ''}${o.returns ? ` → ${o.returns}` : ''}${o.detail ? `\n${o.detail}` : ''}${o.comment ? `\n${o.comment}` : ''}`;
-        body = <><Icon /><span className="db-name">{o.name}{o.args !== undefined ? <span className="db-args">({o.args})</span> : null}</span>{o.detail ? <span className="db-detail">{o.detail}</span> : <span className="db-meta">{formatCount(o.rowEstimate)}</span>}</>;
+        body = <><Icon /><span data-testid="db-name" className="db-name">{o.name}{o.args !== undefined ? <span className="db-args">({o.args})</span> : null}</span>{o.detail ? <span className="db-detail">{o.detail}</span> : <span className="db-meta">{formatCount(o.rowEstimate)}</span>}</>;
         break;
       }
       case 'part': body = <><span className="db-folder-name">{tr(PART_LABEL[row.part])}</span><span className="db-meta">{row.count}</span></>; break;
       case 'column': {
         const c = row.column;
         title = `${c.name} ${c.typeName}${c.nullable ? '' : ' NOT NULL'}${c.default !== null ? ` DEFAULT ${c.default}` : ''}${c.comment ? `\n${c.comment}` : ''}`;
-        body = <>{row.primary ? <span className="db-pk"><IKey /></span> : <IColumn />}<span className="db-name">{c.name}</span><span className="db-type">{c.typeName}{c.nullable ? '' : '!'}</span></>;
+        body = <>{row.primary ? <span data-testid="db-pk" className="db-pk"><IKey /></span> : <IColumn />}<span data-testid="db-name" className="db-name">{c.name}</span><span data-testid="db-type" className="db-type">{c.typeName}{c.nullable ? '' : '!'}</span></>;
         break;
       }
-      case 'constraint': title = row.constraint.definition; body = <><IKey /><span className="db-name">{row.constraint.name}</span><span className="db-type">{row.constraint.type === 'p' ? 'PK' : row.constraint.type === 'u' ? 'UNIQUE' : 'FK'}</span></>; break;
-      case 'index': title = row.index.definition; body = <><span className="db-idx">ix</span><span className="db-name">{row.index.name}</span><span className="db-type">{row.index.unique ? 'UNIQUE' : ''}</span></>; break;
-      case 'redisDb': body = <><IDatabase /><span className={`db-name ${row.keys ? '' : 'dim'}`}>{`db${row.db}`}</span>{row.keys > 0 && <span className="db-meta">{formatCount(row.keys)}</span>}</>; break;
-      case 'redisFolder': body = <><IFolder /><span className="db-name">{row.name}</span><span className="db-meta">{row.count}</span></>; break;
-      case 'redisKey': title = redisDataDisplay(row.info.key); body = <><IKey /><span className="db-name">{row.name}</span></>; break;
+      case 'constraint': title = row.constraint.definition; body = <><IKey /><span data-testid="db-name" className="db-name">{row.constraint.name}</span><span data-testid="db-type" className="db-type">{row.constraint.type === 'p' ? 'PK' : row.constraint.type === 'u' ? 'UNIQUE' : 'FK'}</span></>; break;
+      case 'index': title = row.index.definition; body = <><span className="db-idx">ix</span><span data-testid="db-name" className="db-name">{row.index.name}</span><span data-testid="db-type" className="db-type">{row.index.unique ? 'UNIQUE' : ''}</span></>; break;
+      case 'redisDb': body = <><IDatabase /><span data-testid="db-name" className={`db-name ${row.keys ? '' : 'dim'}`}>{`db${row.db}`}</span>{row.keys > 0 && <span className="db-meta">{formatCount(row.keys)}</span>}</>; break;
+      case 'redisFolder': body = <><IFolder /><span data-testid="db-name" className="db-name">{row.name}</span><span className="db-meta">{row.count}</span></>; break;
+      case 'redisKey': title = redisDataDisplay(row.info.key); body = <><IKey /><span data-testid="db-name" className="db-name">{row.name}</span></>; break;
       case 'redisMore': body = <span className="db-status db-more">{tr('Wczytaj więcej')}</span>; break;
       case 'status':
         body = row.status === 'loading' ? <span className="db-status">{tr('Wczytywanie…')}</span>
@@ -307,13 +307,14 @@ export const DbPanel = memo(function DbPanel() {
         break;
     }
     return (
-      <div key={row.key} className={`db-row db-${row.type} ${selected === row.key ? 'sel' : ''}`} style={style} title={title} data-key={row.key}
+      <div key={row.key} data-testid={row.type === 'connection' ? `db-connection-${row.connection.id}` : row.type === 'folder' ? `db-folder-${row.folder}` : `db-node-${row.type}`}
+        className={`db-row db-${row.type} ${selected === row.key ? 'sel' : ''}`} style={style} title={title} data-key={row.key}
         role="treeitem" id={`db-tree-row-${index}`} aria-selected={selected === row.key} aria-expanded={'expanded' in row ? row.expanded : undefined} aria-level={row.depth + 1}
         onClick={() => { setSelected(row.key); if (row.type === 'connection' || row.type === 'group' || row.type === 'database' || row.type === 'schema' || row.type === 'folder' || row.type === 'part' || row.type === 'redisDb' || row.type === 'redisFolder' || row.type === 'redisMore' || (row.type === 'status' && row.retry)) activate(row); }}
         onDoubleClick={() => { if (row.type === 'object' || row.type === 'redisKey') activate(row); }}
         onContextMenu={(e) => { e.preventDefault(); setSelected(row.key); rowMenu(row, e.clientX, e.clientY); }}>
         {row.type === 'object' && row.expandable
-          ? <span className="db-chev-hit" onClick={(e) => { e.stopPropagation(); toggle(row); }}>{chevron}</span>
+          ? <span data-testid="db-chev-hit" className="db-chev-hit" onClick={(e) => { e.stopPropagation(); toggle(row); }}>{chevron}</span>
           : chevron}
         {body}
       </div>
@@ -321,13 +322,13 @@ export const DbPanel = memo(function DbPanel() {
   };
 
   return (
-    <div className="sidebar-content db-panel">
+    <div data-testid="db-panel" className="sidebar-content db-panel">
       {/* An empty panel has no head: its text starts under the title and offers both kinds itself. */}
       {connections.length > 0 && (
         <div className="db-panel-head">
-          <input className="input db-filter" placeholder={tr('Filtruj obiekty…')} aria-label={tr('Filtruj obiekty…')} value={filter} spellCheck={false}
+          <input data-testid="db-filter" className="input db-filter" placeholder={tr('Filtruj obiekty…')} aria-label={tr('Filtruj obiekty…')} value={filter} spellCheck={false}
             onChange={(e) => useDbStore.setState({ filter: e.target.value })} onKeyDown={(e) => { if (e.key === 'Escape') useDbStore.setState({ filter: '' }); }} />
-          <button className="btn ghost icon" title={tr('Nowe połączenie')} aria-label={tr('Nowe połączenie')} data-action="new-connection"
+          <button className="btn ghost icon" title={tr('Nowe połączenie')} aria-label={tr('Nowe połączenie')} data-testid="db-new-connection" data-action="new-connection"
             onClick={(e) => openMenuAt(e.currentTarget, [
               { header: tr('Nowe połączenie') },
               { label: 'PostgreSQL', onClick: () => openNewConnection('postgres') },
@@ -338,30 +339,30 @@ export const DbPanel = memo(function DbPanel() {
         </div>
       )}
       {promptSessions.map((s) => (
-        <div key={s.id} className="db-panel-login">
+        <div key={s.id} data-testid="db-panel-login" className="db-panel-login">
           <div className="db-panel-login-title">{connName(s.connectionId)}{s.database ? ` · ${s.database}` : ''}</div>
           <DbLogin sessionId={s.id} />
         </div>
       ))}
       {Object.entries(errors).filter(([id]) => connections.some((c) => c.id === id)).map(([id, message]) => (
-        <div key={id} className="db-panel-error" role="alert">
+        <div key={id} data-testid="db-panel-error" className="db-panel-error" role="alert">
           <span><strong>{connName(id)}</strong>: {message}</span>
           <button className="btn ghost icon small" aria-label={tr('Zamknij')} onClick={() => setErrors((e) => { const n = { ...e }; delete n[id]; return n; })}>×</button>
         </div>
       ))}
       {!connections.length ? (
-        <PanelEmpty className="db-empty">
+        <PanelEmpty data-testid="db-empty" className="db-empty">
           <p>{fillTokens(tr('Dodaj połączenie z bazą {postgres}, {mysql}, {redis} lub otwórz plik {sqlite}.'), {
             postgres: <EmptyLink label={`${tr('Nowe połączenie')}: PostgreSQL`} onClick={() => openNewConnection('postgres')}>PostgreSQL</EmptyLink>,
             mysql: <EmptyLink label={`${tr('Nowe połączenie')}: MySQL / MariaDB`} onClick={() => openNewConnection('mysql')}>MySQL / MariaDB</EmptyLink>,
             redis: <EmptyLink label={`${tr('Nowe połączenie')}: Redis`} onClick={() => openNewConnection('redis')}>Redis</EmptyLink>,
             sqlite: <EmptyLink label={`${tr('Nowe połączenie')}: SQLite`} onClick={() => openNewConnection('sqlite')}>SQLite</EmptyLink>,
           })}</p>
-          <button className="btn primary" onClick={() => openNewConnection('postgres')}>{tr('Nowe połączenie')}</button>
+          <button data-testid="db-empty-new" className="btn primary" onClick={() => openNewConnection('postgres')}>{tr('Nowe połączenie')}</button>
           <p>{tr('Bazy dostępne tylko na serwerze otworzysz przez tunel SSH.')}</p>
         </PanelEmpty>
       ) : (
-        <div className="db-tree" ref={scroller} role="tree" tabIndex={0} aria-label={tr('Bazy danych')} onKeyDown={onTreeKey}
+        <div data-testid="db-tree" className="db-tree" ref={scroller} role="tree" tabIndex={0} aria-label={tr('Bazy danych')} onKeyDown={onTreeKey}
           aria-activedescendant={selected && rows.some((r) => r.key === selected) ? `db-tree-row-${rows.findIndex((r) => r.key === selected)}` : undefined}
           onMouseDown={(e) => { if ((e.target as HTMLElement).closest('.db-row')) scroller.current?.focus(); }} onScroll={(e) => setView({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}>
           <div style={{ height: rows.length * ROW, position: 'relative' }}>

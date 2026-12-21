@@ -441,14 +441,14 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
               const color = stripTabColor({ connection: c ? { color: dbConnectionColor(dbGroupColors, c) } : null });
               return (
                 <div key={doc.id} {...dragProps(`file:${doc.id}`)} style={stripTabStyle(order.indexOf(`file:${doc.id}`), color)}
-                  data-testid={`workspace-tab-${doc.id}`} data-kind="db" aria-selected={activeKey === `file:${doc.id}`}
+                  data-testid={`workspace-tab-${doc.id}`} data-kind="db" data-db-kind="redis" aria-selected={activeKey === `file:${doc.id}`}
                   className={`tab file-tab redis-strip-tab ${activeKey === `file:${doc.id}` ? 'active' : ''}`} title={doc.relativePath}
                   onClick={() => activateFile(doc.id)} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); void closeFile(doc.id); } }}
                   onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
                   onContextMenu={(e) => { e.preventDefault(); fileTabMenu(e.clientX, e.clientY, doc); }}>
                   {color && <span data-testid="tab-project" className="tab-project" aria-hidden="true" />}
                   <span data-testid="tab-type-icon" className="tab-type-icon" aria-hidden="true"><DbKindIcon kind="redis" /></span><span data-testid="tab-label" className="label">{doc.name}</span>
-                  <span className="tab-host-tag">{doc.redis.view === 'keys' ? `DB ${doc.redis.db}` : viewLabel(doc.redis.view)}</span>
+                  <span data-testid="tab-host-tag" className="tab-host-tag">{doc.redis.view === 'keys' ? `DB ${doc.redis.db}` : viewLabel(doc.redis.view)}</span>
                   <button data-testid="tab-close" className="x" aria-label={tr('Zamknij')} onClick={(e) => { e.stopPropagation(); void closeFile(doc.id); }}><IX /></button>
                 </div>
               );
@@ -484,8 +484,8 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
                   onContextMenu={(e) => { e.preventDefault(); fileTabMenu(e.clientX, e.clientY, doc); }}>
                   {color && <span data-testid="tab-project" className="tab-project" aria-hidden="true" />}
                   <span data-testid="tab-type-icon" className="tab-type-icon" aria-hidden="true">{doc.db.kind === 'table' ? <ITable /> : <DbKindIcon kind={c?.kind === 'mysql' || c?.kind === 'sqlite' ? c.kind : 'postgres'} flavor={c?.flavor} />}</span><span data-testid="tab-label" className="label">{doc.name}</span>
-                  {doc.db.kind === 'ddl' && <span className="tab-diff-tag">DDL</span>}
-                  <span className="tab-host-tag">{c?.name ?? '?'}</span>
+                  {doc.db.kind === 'ddl' && <span data-testid="tab-diff-tag" className="tab-diff-tag">DDL</span>}
+                  <span data-testid="tab-host-tag" className="tab-host-tag">{c?.name ?? '?'}</span>
                   {doc.dirty && <span data-testid="tab-dirty" className="file-dirty" aria-label={tr('Niezapisane zmiany')}>●</span>}
                   <button data-testid="tab-close" className="x" aria-label={tr('Zamknij')} onClick={(e) => { e.stopPropagation(); void closeFile(doc.id); }}><IX /></button>
                 </div>
@@ -506,7 +506,7 @@ ${tr('Podgląd: następny kliknięty plik zastąpi tę kartę. Dwuklik zachowuje
               onContextMenu={(e) => { e.preventDefault(); fileTabMenu(e.clientX, e.clientY, doc); }}>
               {color && <span data-testid="tab-project" className="tab-project" aria-hidden="true" />}
               <span data-testid="tab-type-icon" className="tab-type-icon" aria-hidden="true"><FileIcon name={doc.name} /></span><span data-testid="tab-label" className="label">{doc.name}</span>{doc.diff && <span className="tab-diff-tag">diff</span>}
-              {doc.source?.kind === 'remote' && <span className="tab-host-tag">{hostLabel(doc.source.hostId)}</span>}
+              {doc.source?.kind === 'remote' && <span data-testid="tab-host-tag" className="tab-host-tag">{hostLabel(doc.source.hostId)}</span>}
               {doc.dirty && <span data-testid="tab-dirty" className="file-dirty" aria-label={tr('Niezapisane zmiany')}>●</span>}
               <button data-testid="tab-close" className="x" aria-label={tr('Zamknij')} onClick={(e) => { e.stopPropagation(); void closeFile(doc.id); }}><IX /></button>
             </div>

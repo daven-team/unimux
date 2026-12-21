@@ -5,11 +5,13 @@ import './select.css';
 
 type Props = Omit<SelectHTMLAttributes<HTMLSelectElement>, 'onChange'> & {
   onChange?: (event: { target: { value: string } }) => void;
+  /** The trigger's data-testid (default `select-trigger`). */
+  testId?: string;
 };
 type Option = { value: string; label: ReactNode; disabled?: boolean; title?: string; lang?: string };
 
 /** Shared, keyboard-accessible listbox with the same controlled value API as a select. */
-export function Select({ children, value, onChange, className = '', disabled, autoFocus, id, style, title, ...props }: Props) {
+export function Select({ children, value, onChange, className = '', disabled, autoFocus, id, style, title, testId, ...props }: Props) {
   const options: Option[] = [];
   const collect = (nodes: ReactNode) => Children.forEach(nodes, (node) => {
     if (!isValidElement<{ value?: string | number; children?: ReactNode; disabled?: boolean; title?: string; lang?: string }>(node)) return;
@@ -55,7 +57,7 @@ export function Select({ children, value, onChange, className = '', disabled, au
     return () => { window.removeEventListener('pointerdown', outside, true); window.removeEventListener('resize', dismiss); window.removeEventListener('blur', dismiss); document.removeEventListener('scroll', scroll, true); };
   }, [open]);
   return <>
-    <button ref={trigger} id={id} data-testid="select-trigger" type="button" className={`${className} styled-select`} style={style} disabled={disabled} title={title ?? (typeof options[selected]?.label === 'string' ? String(options[selected].label) : undefined)}
+    <button ref={trigger} id={id} data-testid={testId ?? 'select-trigger'} type="button" className={`${className} styled-select`} style={style} disabled={disabled} title={title ?? (typeof options[selected]?.label === 'string' ? String(options[selected].label) : undefined)}
       aria-label={props['aria-label']} aria-labelledby={props['aria-labelledby']} aria-describedby={props['aria-describedby']}
       aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? listId : undefined}
       onClick={() => open ? close() : show()}

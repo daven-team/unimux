@@ -74,7 +74,7 @@ function CellEditor({ column, initial, isDefault, onDone, style }: { column: Gri
     if (e.key === 'Escape') { e.preventDefault(); onDone(undefined); }
   };
   return (
-    <div className="db-cell-editor" style={style} onMouseDown={(e) => e.stopPropagation()}>
+    <div data-testid="db-cell-editor" className="db-cell-editor" style={style} onMouseDown={(e) => e.stopPropagation()}>
       {column.kind === 'bool' ? (
         <select ref={input} className="input" value={text === '' && initial === null ? '' : text} onKeyDown={onKey}
           onChange={(e) => (e.target.value === '' ? commit(true) : commit(false, e.target.value, true))}>
@@ -86,7 +86,7 @@ function CellEditor({ column, initial, isDefault, onDone, style }: { column: Gri
           onChange={(e) => { setText(e.target.value); setTouched(true); setError(null); }} onKeyDown={onKey} onBlur={() => commit()} aria-label={column.name} />
       )}
       <button type="button" className="db-null-btn" title={tr('Ustaw NULL')} onMouseDown={(e) => { e.preventDefault(); commit(true); }}>NULL</button>
-      {error && <div className="db-cell-error" role="alert">{error}</div>}
+      {error && <div data-testid="db-cell-error" className="db-cell-error" role="alert">{error}</div>}
     </div>
   );
 }
@@ -240,8 +240,8 @@ export const DbGrid = memo(function DbGrid(props: DbGridProps) {
   for (let r = rw.start; r < rw.end; r++) {
     const state = props.rowState?.(r) ?? null;
     rowsShown.push(
-      <div key={r} className={`db-grow ${state ?? ''} ${focus?.row === r ? 'cur' : ''}`} style={{ top: r * ROW, width: total }} role="row" aria-rowindex={r + 2}>
-        <span className={`db-rn ${range && r >= range.r0 && r <= range.r1 ? 'sel' : ''}`} role="rowheader"
+      <div key={r} data-testid={`db-row-${r}`} data-state={state ?? undefined} className={`db-grow ${state ?? ''} ${focus?.row === r ? 'cur' : ''}`} style={{ top: r * ROW, width: total }} role="row" aria-rowindex={r + 2}>
+        <span data-testid="db-rn" className={`db-rn ${range && r >= range.r0 && r <= range.r1 ? 'sel' : ''}`} role="rowheader"
           onMouseDown={(e) => { e.preventDefault(); scroller.current?.focus(); const end = { row: r, col: columns.length - 1 }; if (e.shiftKey && anchor) setFocus(end); else { setAnchor({ row: r, col: 0 }); setFocus(end); } }}
           onContextMenu={(e) => { e.preventDefault(); if (!range || r < range.r0 || r > range.r1) { setAnchor({ row: r, col: 0 }); setFocus({ row: r, col: columns.length - 1 }); } setTimeout(() => cellMenu(e.clientX, e.clientY)); }}>
           {state === 'inserted' ? '+' : first + r}
@@ -253,7 +253,7 @@ export const DbGrid = memo(function DbGrid(props: DbGridProps) {
           const isFocus = focus?.row === r && focus.col === c;
           return (
             <span key={c} role="gridcell" data-col={c}
-              className={`db-gcell ${isNumericKind(col.kind) ? 'num' : ''} ${sel ? 'sel' : ''} ${isFocus ? 'focus' : ''} ${changed ? 'changed' : ''}`}
+              data-testid="db-gcell" className={`db-gcell ${isNumericKind(col.kind) ? 'num' : ''} ${sel ? 'sel' : ''} ${isFocus ? 'focus' : ''} ${changed ? 'changed' : ''}`}
               style={{ left: RN + cw.lefts[c], width: widths[c] }}
               onMouseDown={(e) => {
                 if (e.button !== 0) return;
@@ -266,7 +266,7 @@ export const DbGrid = memo(function DbGrid(props: DbGridProps) {
               onMouseEnter={(e) => { if (dragging.current && e.buttons === 1) setFocus({ row: r, col: c }); }}
               onDoubleClick={() => startEdit({ row: r, col: c })}
               onContextMenu={(e) => { e.preventDefault(); if (!inRange(range, r, c)) { setAnchor({ row: r, col: c }); setFocus({ row: r, col: c }); } setTimeout(() => cellMenu(e.clientX, e.clientY)); }}>
-              {value === undefined ? <span className="db-default">DEFAULT</span> : value === null ? <span className="db-null">NULL</span> : cellText(value, col.kind)}
+              {value === undefined ? <span className="db-default">DEFAULT</span> : value === null ? <span data-testid="db-null" className="db-null">NULL</span> : cellText(value, col.kind)}
             </span>
           );
         })}
@@ -277,16 +277,16 @@ export const DbGrid = memo(function DbGrid(props: DbGridProps) {
   const editInitial = edit ? props.cell(edit.row, edit.col).value : undefined;
 
   return (
-    <div className="db-grid" ref={scroller} tabIndex={0} role="grid" aria-label={props.label} aria-rowcount={rowCount + 1} aria-colcount={columns.length}
+    <div data-testid="db-grid" className="db-grid" ref={scroller} tabIndex={0} role="grid" aria-label={props.label} aria-rowcount={rowCount + 1} aria-colcount={columns.length}
       onKeyDown={onKey} onScroll={(e) => { const el = e.currentTarget; setView({ top: el.scrollTop, left: el.scrollLeft, width: el.clientWidth, height: el.clientHeight }); }}>
-      <div className="db-ghead" style={{ width: total, height: HEAD }} role="row">
+      <div data-testid="db-ghead" className="db-ghead" style={{ width: total, height: HEAD }} role="row">
         <span className="db-rn db-corner" onMouseDown={(e) => { e.preventDefault(); if (rowCount && columns.length) { setAnchor({ row: 0, col: 0 }); setFocus({ row: rowCount - 1, col: columns.length - 1 }); } }} />
         {visibleCols.map((c) => {
           const col = columns[c];
           const s = sortOf(col.name);
           const dir = s >= 0 ? (props.sort![s].desc ? '↓' : '↑') : '';
           return (
-            <span key={c} className={`db-hcell ${s >= 0 ? 'sorted' : ''}`} style={{ left: RN + cw.lefts[c], width: widths[c] }} role="columnheader" data-col={col.name}
+            <span key={c} data-testid={`db-hcell-${col.name}`} className={`db-hcell ${s >= 0 ? 'sorted' : ''}`} style={{ left: RN + cw.lefts[c], width: widths[c] }} role="columnheader" data-col={col.name}
               title={`${col.name} · ${col.typeName}${props.onSort ? `\n${tr('Kliknij, aby sortować (Shift: kolejna kolumna)')}` : ''}`}
               onClick={(e) => props.onSort?.(col.name, e.shiftKey)}>
               <span className="db-hname">{col.key && <span className="db-hkey">PK</span>}{col.name}{dir && <span className="db-sortdir">{dir}{props.sort!.length > 1 ? s + 1 : ''}</span>}</span>

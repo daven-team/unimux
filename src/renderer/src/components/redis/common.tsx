@@ -30,8 +30,8 @@ export function stepIndex(key: string, index: number, count: number, page = 10):
  * Keyboard: the list takes the focus and marks `active` (aria-activedescendant, scrolled into view); `onMove` gets the index an
  * arrow / Home / End / Page key moves to; `onKey` gets every other key with the active index.
  */
-export function VirtualList({ count, rowHeight, row, className = '', end, active = null, label, onMove, onKey }: {
-  count: number; rowHeight: number; row: (index: number) => ReactNode; className?: string; end?: ReactNode; active?: number | null; label?: string;
+export function VirtualList({ count, rowHeight, row, className = '', end, active = null, label, onMove, onKey, testId }: {
+  count: number; rowHeight: number; row: (index: number) => ReactNode; className?: string; end?: ReactNode; active?: number | null; label?: string; testId?: string;
   onMove?: (index: number) => void; onKey?: (e: KeyboardEvent<HTMLDivElement>, index: number) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -65,7 +65,7 @@ export function VirtualList({ count, rowHeight, row, className = '', end, active
     if (active !== null && active >= 0) onKey?.(e, active);
   };
   return (
-    <div ref={ref} className={`redis-vlist ${className}`} role="listbox" tabIndex={0} aria-label={label} aria-activedescendant={active !== null && active >= 0 && active < count ? `${id}-${active}` : undefined}
+    <div ref={ref} data-testid={testId} className={`redis-vlist ${className}`} role="listbox" tabIndex={0} aria-label={label} aria-activedescendant={active !== null && active >= 0 && active < count ? `${id}-${active}` : undefined}
       onKeyDown={keyDown} onScroll={(e) => setView({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}>
       <div className="redis-vspace" style={{ height: count * rowHeight }}>{rows}</div>
       {end}
@@ -78,7 +78,7 @@ export function RedisDialog({ title, children, actions, onClose, wide }: { title
   const { tr } = useI18n();
   return (
     <div className="redis-dialog-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className={`redis-dialog ${wide ? 'wide' : ''}`} role="dialog" aria-label={title} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') onClose(); }}>
+      <div data-testid="redis-dialog" className={`redis-dialog ${wide ? 'wide' : ''}`} role="dialog" aria-label={title} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') onClose(); }}>
         <div className="redis-dialog-head"><strong>{title}</strong><button className="btn ghost icon small" aria-label={tr('Zamknij')} onClick={onClose}><IX /></button></div>
         <div className="redis-dialog-body">{children}</div>
         <div className="redis-dialog-actions">{actions}</div>
@@ -96,11 +96,11 @@ export function TypeBadge({ type }: { type?: string }) {
 }
 
 /** A key, field or member as text; binary data gets a marker and its escaped form. */
-export function DataText({ data, className = '' }: { data: RedisData; className?: string }) {
+export function DataText({ data, className = '', testId }: { data: RedisData; className?: string; testId?: string }) {
   const { tr } = useI18n();
   return (
-    <span className={`redis-data ${className}`}>
-      {isBinaryData(data) && <span className="redis-bin" title={tr('Dane binarne')}>bin</span>}
+    <span data-testid={testId} className={`redis-data ${className}`}>
+      {isBinaryData(data) && <span data-testid="redis-bin" className="redis-bin" title={tr('Dane binarne')}>bin</span>}
       {redisDataDisplay(data)}
     </span>
   );

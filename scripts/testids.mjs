@@ -129,6 +129,31 @@ export function testIdsIn(source) {
   return { exact: sortedUnique(exact), prefixes: sortedUnique(prefixes) };
 }
 
+/**
+ * The expressions of `data-testid={...}` and `testId={...}` attributes, up to their matching brace (braces inside quoted
+ * strings are skipped; a template's `${...}` balances itself).
+ */
+function attributeExpressions(source) {
+  const out = [];
+  for (const m of source.matchAll(/(?:\bdata-testid|\btestId)=\{/g)) {
+    const start = m.index + m[0].length;
+    let depth = 1;
+    let quote = null;
+    let i = start;
+    for (; i < source.length && depth > 0; i++) {
+      const c = source[i];
+      if (quote) {
+        if (c === '\\') i++;
+        else if (c === quote) quote = null;
+      } else if (c === "'" || c === '"') quote = c;
+      else if (c === '{') depth++;
+      else if (c === '}') depth--;
+    }
+    if (depth === 0) out.push(source.slice(start, i - 1));
+  }
+  return out;
+}
+
 /** The ids and id prefixes rendered by the given renderer source files. */
 export function renderedTestIds(files) {
   const exact = new Set();
@@ -139,10 +164,10 @@ export function renderedTestIds(files) {
       const [text, cut] = cutAtTemplate(m[1] ?? m[3]);
       if (text) (cut ? prefixes : exact).add(text);
     }
-    // `data-testid={cond ? 'a' : `b-${id}`}`: both branches count.
-    for (const m of source.matchAll(/(?:\bdata-testid|\btestId)=\{[^?{}`'"]*\?\s*(['"`])((?:(?!\1)[^\\]|\\.)*)\1\s*:\s*(['"`])((?:(?!\3)[^\\]|\\.)*)\3\s*\}/g)) {
-      for (const branch of [m[2], m[4]]) {
-        const [text, cut] = cutAtTemplate(branch);
+    // An expression (`cond ? 'a' : `b-${id}``, chained conditions, `testId ?? 'a'`): every literal in a result position counts.
+    for (const expr of attributeExpressions(source)) {
+      for (const m of expr.matchAll(/(?:\?\??|:)\s*(['"`])((?:(?!\1)[^\\]|\\.)*)\1/g)) {
+        const [text, cut] = cutAtTemplate(m[2]);
         if (text) (cut ? prefixes : exact).add(text);
       }
     }

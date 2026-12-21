@@ -1,11 +1,6 @@
 {
   "scripts/capture-readme.mjs": 118,
   "scripts/ssh-ui-lib.mjs": 9,
-  "scripts/verify-db-mysql-ui.mjs": 80,
-  "scripts/verify-db-pg-ui.mjs": 187,
-  "scripts/verify-db-redis-ui.mjs": 222,
-  "scripts/verify-db-sqlite-ui.mjs": 91,
-  "scripts/verify-detach-db.mjs": 53,
   "scripts/verify-sftp-edit.mjs": 74,
   "scripts/verify-sftp-path.mjs": 44,
   "scripts/verify-sftp-ui.mjs": 176,

@@ -54,9 +54,9 @@ export default function RedisServer({ tabId }: RedisViewProps) {
   ];
   const sectionName = (name: string) => ({ Memory: tr('Pamięć'), Clients: tr('Klienci'), Keyspace: tr('Bazy i klucze'), Replication: tr('Replikacja'), Persistence: tr('Trwałość'), Stats: tr('Statystyki') } as Record<string, string>)[name] ?? name;
   return (
-    <div className="redis-server">
+    <div data-testid="redis-server" className="redis-server">
       <div className="redis-toolbar">
-        <div className="redis-seg" role="tablist" aria-label={tr('Widoki serwera')}>
+        <div data-testid="redis-seg" className="redis-seg" role="tablist" aria-label={tr('Widoki serwera')}>
           {(['info', 'slowlog', 'clients'] as Section[]).map((s) => (
             <button key={s} role="tab" aria-selected={section === s} className={section === s ? 'on' : ''} onClick={() => setSection(s)}>
               {s === 'info' ? tr('Informacje') : s === 'slowlog' ? tr('Wolne polecenia') : tr('Klienci')}
@@ -72,7 +72,7 @@ export default function RedisServer({ tabId }: RedisViewProps) {
       <div className="redis-server-body">
         {section === 'info' && <>
           <div className="redis-stats">
-            {summary.map(([k, v]) => <div key={k} className="redis-stat"><span className="muted">{k}</span><strong>{v}</strong></div>)}
+            {summary.map(([k, v]) => <div key={k} data-testid="redis-stat" className="redis-stat"><span className="muted">{k}</span><strong>{v}</strong></div>)}
           </div>
           <div className="redis-info-grid">
             {groups.main.map((s) => (s.name.toLowerCase() === 'keyspace' ? <KeyspaceCard key={s.name} title={sectionName(s.name)} section={s} /> : <InfoCard key={s.name} title={sectionName(s.name)} section={s} />))}
@@ -84,7 +84,7 @@ export default function RedisServer({ tabId }: RedisViewProps) {
         </>}
         {section === 'slowlog' && (
           data.slowlog?.length ? (
-            <table className="redis-table">
+            <table data-testid="redis-table" className="redis-table">
               <thead><tr><th>#</th><th>{tr('Czas')}</th><th className="num">{tr('Trwanie')}</th><th>{tr('Polecenie')}</th><th>{tr('Klient')}</th></tr></thead>
               <tbody>{data.slowlog.map((e) => (
                 <tr key={e.id}>
@@ -100,7 +100,7 @@ export default function RedisServer({ tabId }: RedisViewProps) {
         )}
         {section === 'clients' && (
           data.clients?.length ? (
-            <table className="redis-table">
+            <table data-testid="redis-table" className="redis-table">
               <thead><tr>{CLIENT_COLUMNS.map((c) => <th key={c} className={c === 'age' || c === 'idle' || c === 'id' ? 'num' : ''}>{c}</th>)}</tr></thead>
               <tbody>{data.clients.map((c, i) => <tr key={c.id ?? i}>{CLIENT_COLUMNS.map((col) => <td key={col} className={col === 'age' || col === 'idle' || col === 'id' ? 'num' : col === 'cmd' ? 'mono' : ''}>{c[col] ?? ''}</td>)}</tr>)}</tbody>
             </table>
@@ -116,10 +116,10 @@ function KeyspaceCard({ title, section }: { title: string; section: RedisInfoSec
   const { tr } = useI18n();
   const dbs = parseRedisKeyspace([section]);
   return (
-    <section className="redis-info-card">
+    <section data-testid="redis-info-card" className="redis-info-card">
       <h3>{title}</h3>
       {dbs.length ? (
-        <table className="redis-table compact">
+        <table data-testid="redis-table" className="redis-table compact">
           <thead><tr><th>DB</th><th className="num">{tr('Klucze')}</th><th className="num">{tr('Z wygaśnięciem')}</th><th className="num">{tr('Średni TTL')}</th></tr></thead>
           <tbody>{dbs.map((d) => <tr key={d.index}><td>db{d.index}</td><td className="num">{d.keys.toLocaleString()}</td><td className="num">{d.expires.toLocaleString()}</td><td className="num">{d.avgTtlMs ? formatTtl(d.avgTtlMs) : '-'}</td></tr>)}</tbody>
         </table>
@@ -130,7 +130,7 @@ function KeyspaceCard({ title, section }: { title: string; section: RedisInfoSec
 
 function InfoCard({ title, section }: { title: string; section: RedisInfoSection }) {
   return (
-    <section className="redis-info-card">
+    <section data-testid="redis-info-card" className="redis-info-card">
       <h3>{title}</h3>
       <table className="redis-kv"><tbody>
         {section.entries.map(([k, v]) => <tr key={k}><th>{k}</th><td>{v}</td></tr>)}
