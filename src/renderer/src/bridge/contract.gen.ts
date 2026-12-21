@@ -157,6 +157,8 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "notes:image:save": "invoke",
   "notify": "send",
   "notify:show": "send",
+  "providers:secret:names": "invoke",
+  "providers:secret:set": "invoke",
   "sessions:list": "invoke",
   "sftp:answerConflict": "invoke",
   "sftp:cancel": "invoke",

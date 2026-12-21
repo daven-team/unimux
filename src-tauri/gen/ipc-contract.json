@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 268,
-  "invokeMethods": 221,
+  "methods": 270,
+  "invokeMethods": 223,
   "sendMethods": 44,
   "syncMembers": 3,
-  "channels": 235,
-  "invokeChannels": 191,
+  "channels": 237,
+  "invokeChannels": 193,
   "sendChannels": 44,
   "events": 50
  },
@@ -1148,6 +1148,20 @@
    "domain": "os",
    "methods": [
     "showCell"
+   ]
+  },
+  "providers:secret:names": {
+   "kind": "invoke",
+   "domain": "providers",
+   "methods": [
+    "providers.secretNames"
+   ]
+  },
+  "providers:secret:set": {
+   "kind": "invoke",
+   "domain": "providers",
+   "methods": [
+    "providers.setSecret"
    ]
   },
   "sessions:list": {
@@ -2425,7 +2439,7 @@
      "optional": false
     }
    ],
-   "returns": "Promise<{ ok: true; startedWithPrompt?: boolean } | { ok: false; error: string; cliMissing?: CliId; cliStatus?: CliStatus }>",
+   "returns": "Promise<SpawnResult>",
    "call": "t.invoke('cell:spawn', req)"
   },
   {
@@ -2702,6 +2716,46 @@
    "params": [],
    "returns": "Promise<{ ok: boolean }>",
    "call": "t.invoke('ledger:reset')"
+  },
+  {
+   "path": "providers.setSecret",
+   "kind": "invoke",
+   "channel": "providers:secret:set",
+   "domain": "providers",
+   "params": [
+    {
+     "name": "id",
+     "type": "ProviderId",
+     "optional": false
+    },
+    {
+     "name": "name",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "value",
+     "type": "string | null",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ ok: boolean; error?: 'reserved' | 'vault' }>",
+   "call": "t.invoke('providers:secret:set', id, name, value)"
+  },
+  {
+   "path": "providers.secretNames",
+   "kind": "invoke",
+   "channel": "providers:secret:names",
+   "domain": "providers",
+   "params": [
+    {
+     "name": "id",
+     "type": "ProviderId",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<string[]>",
+   "call": "t.invoke('providers:secret:names', id)"
   },
   {
    "path": "setQuitGuard",

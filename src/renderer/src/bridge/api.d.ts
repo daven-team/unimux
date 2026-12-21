@@ -371,6 +371,18 @@ export interface McApi {
   /** The development feature switches of this run (the defaults, plus MC_FEATURES in builds with the overrides). */
   features(): Promise<FeatureFlags>;
 
+  // ---- providers (1.3.0) ----
+  /**
+   * The `providers:` domain (`ProvidersApi` in src/shared/providers.ts). The methods arrive task by task; each one is listed
+   * here once its channel is registered, until the whole `ProvidersApi` is wired.
+   */
+  providers: {
+    /** Saves (`value` a string) or removes (`null`) a secret env variable of the provider in the encrypted vault. */
+    setSecret(id: ProviderId, name: string, value: string | null): Promise<{ ok: boolean; error?: 'reserved' | 'vault' }>;
+    /** The names of the provider's secrets (never the values). */
+    secretNames(id: ProviderId): Promise<string[]>;
+  };
+
   // ---- ledger (1.3.0) ----
   /** The usage ledger (Usage page, cell cost): tokens and costs from the transcripts, prices and plans. */
   ledger: LedgerApi;
