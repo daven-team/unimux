@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "divisor": 3.6,
+  "variants": {
+    "acp/coordinator": {
+      "tools": 22,
+      "toolsChars": 16786,
+      "instructionsChars": 624,
+      "tokens": 4836
+    },
+    "acp/member": {
+      "tools": 13,
+      "toolsChars": 11741,
+      "instructionsChars": 507,
+      "tokens": 3402
+    },
+    "acp/worker": {
+      "tools": 19,
+      "toolsChars": 14764,
+      "instructionsChars": 450,
+      "tokens": 4226
+    },
+    "claude/coordinator": {
+      "tools": 22,
+      "toolsChars": 16786,
+      "instructionsChars": 624,
+      "tokens": 4836
+    },
+    "claude/member": {
+      "tools": 13,
+      "toolsChars": 11741,
+      "instructionsChars": 507,
+      "tokens": 3402
+    },
+    "claude/worker": {
+      "tools": 19,
+      "toolsChars": 14764,
+      "instructionsChars": 450,
+      "tokens": 4226
+    },
+    "codex/coordinator": {
+      "tools": 22,
+      "toolsChars": 16786,
+      "instructionsChars": 624,
+      "tokens": 4836
+    },
+    "codex/member": {
+      "tools": 13,
+      "toolsChars": 11741,
+      "instructionsChars": 507,
+      "tokens": 3402
+    },
+    "codex/worker": {
+      "tools": 19,
+      "toolsChars": 14764,
+      "instructionsChars": 450,
+      "tokens": 4226
+    }
+  },
+  "appToolsOff": {
+    "coordinator": {
+      "tools": 15,
+      "toolsChars": 7897,
+      "instructionsChars": 624,
+      "tokens": 2367
+    },
+    "worker": {
+      "tools": 8,
+      "toolsChars": 3559,
+      "instructionsChars": 450,
+      "tokens": 1114
+    }
+  },
+  "commit": "19f1641dfa649bb524f1590e1f45a74978c4da7f"
+}
