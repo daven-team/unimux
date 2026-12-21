@@ -1,0 +1,19 @@
+/* Card: content on the card surface with a 1 px subtle border and --radius-lg; an optional header row (title, actions and
+   the kebab menu button) above a padded body. No motion. */
+.ui-card {
+  display: flex; flex-direction: column; box-sizing: border-box; min-width: 0;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-card);
+  color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md);
+}
+.ui-card__header {
+  display: flex; align-items: center; gap: var(--space-4); min-height: var(--control-h-lg); box-sizing: border-box;
+  padding: var(--space-4) var(--space-4) 0 var(--space-6);
+}
+.ui-card__title {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-semibold);
+}
+.ui-card__actions { display: flex; align-items: center; gap: var(--space-2); flex: none; }
+.ui-card__body { min-width: 0; padding: var(--space-5) var(--space-6) var(--space-6); }
+.ui-card--flush > .ui-card__body { padding: 0; }
+.ui-card--flush > .ui-card__header { padding-bottom: var(--space-4); }
