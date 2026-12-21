@@ -133,6 +133,11 @@ fn parse(version: &str) -> Option<Parsed<'_>> {
     Some(Parsed { core: numbers, pre })
 }
 
+/// The text is a version [`compare`] can read (`1`, `1.2`, `1.2.3`, optional `v`, `-pre` and `+build`).
+pub fn is_version(version: &str) -> bool {
+    parse(version).is_some()
+}
+
 /// Semver order of two pre-release identifier lists (both non-empty).
 fn compare_pre(a: &[&str], b: &[&str]) -> Ordering {
     for (x, y) in a.iter().zip(b) {

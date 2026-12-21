@@ -1,7 +1,9 @@
 //! unimux 1.3.0: the provider registry (data and per-provider rules, no I/O).
 pub const CRATE_PURPOSE: &str = "provider registry";
 
+pub mod blocklist;
 pub mod registry;
+pub mod status;
 pub mod types;
 pub mod version;
 

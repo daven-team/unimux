@@ -23,6 +23,7 @@ mod mac_chrome;
 mod mcp_app;
 mod open_files;
 mod port_message;
+mod providers;
 mod pty_transport;
 #[cfg(feature = "test-bridge")]
 mod spike_pty;
