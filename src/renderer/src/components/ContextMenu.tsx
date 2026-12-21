@@ -4,8 +4,9 @@ import { create } from 'zustand';
 
 export type MenuItem =
   /** color: a small swatch before the label (a profile's or an SSH host's colour). icon: a 14px icon before the label (1.0.7);
-   *  once one item of a menu has an icon, every item keeps the icon column, so the labels stay in one line. */
-  | { label: string; onClick: () => void; danger?: boolean; hint?: string; disabled?: boolean; color?: string; icon?: ReactNode }
+   *  once one item of a menu has an icon, every item keeps the icon column, so the labels stay in one line.
+   *  testId: the item's own data-testid instead of the shared context-menu-item. */
+  | { label: string; onClick: () => void; danger?: boolean; hint?: string; disabled?: boolean; color?: string; icon?: ReactNode; testId?: string }
   | { sep: true }
   | { header: string }
   | { colors: string[]; onPick: (color: string) => void }
@@ -163,7 +164,7 @@ export function ContextMenuHost() {
           );
         }
         return (
-          <button key={i} data-testid="context-menu-item" type="button" role="menuitem" tabIndex={item.disabled ? -1 : 0} className={`menu-item ${item.danger ? 'danger' : ''} ${item.disabled ? 'disabled' : ''}`} aria-disabled={item.disabled || undefined}
+          <button key={i} data-testid={item.testId ?? 'context-menu-item'} type="button" role="menuitem" tabIndex={item.disabled ? -1 : 0} className={`menu-item ${item.danger ? 'danger' : ''} ${item.disabled ? 'disabled' : ''}`} aria-disabled={item.disabled || undefined}
             onMouseEnter={top ? () => setSub(null) : undefined}
             onClick={() => { if (item.disabled) return; close(); item.onClick(); }}>
             {icons && <span className="menu-icon" aria-hidden="true">{item.icon}</span>}

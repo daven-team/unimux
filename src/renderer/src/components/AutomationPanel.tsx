@@ -390,7 +390,7 @@ function TasksView({ ctx, tasks, selectedId, select, composing, setComposing }: 
         <p>{tr(filterId ? 'Ten agent nie ma zadań.' : 'Brak zadań. Przydziel pierwsze zadanie agentowi.')}</p>
         {!filterId && <p>{tr('Koordynator przydziela zadania przez MCP; możesz też zrobić to tutaj.')}</p>}
       </PanelEmpty>}
-      {!!shown.length && <div data-testid="team-task-list" className="team-list" role="list" aria-label={tr('Zadania')} onKeyDown={(e) => rowKeys(e, '.team-task-row')}>
+      {!!shown.length && <div data-testid="team-list" className="team-list" role="list" aria-label={tr('Zadania')} onKeyDown={(e) => rowKeys(e, '.team-task-row')}>
         {groups.map((group) => !group.tasks.length ? null : <div key={group.id} data-testid={`team-group-${group.id}`} className="team-group" role="group" aria-label={tr(groupLabels[group.id])}>
           <div className="team-group-head">
             <button type="button" data-testid={`team-group-toggle-${group.id}`} className="team-group-toggle" aria-expanded={!collapsed.has(group.id)} onClick={() => toggle(group.id)}>

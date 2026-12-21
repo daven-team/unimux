@@ -308,7 +308,7 @@ function AccountCard({ usage, now, language, showMain, savedIndex, swapping, onM
             title={tr('Menu konta')}
             onClick={(e) => openMenuAt(e.currentTarget, [
               ...(canMakeMain ? [{ label: tr('Ustaw jako główne'), disabled: busy, onClick: () => onMakeMain(usage) }] : []),
-              ...(onSwitchBest ? [{ label: tr('Przełącz teraz na konto z największym zapasem'), disabled: busy, onClick: onSwitchBest }] : []),
+              ...(onSwitchBest ? [{ label: tr('Przełącz teraz na konto z największym zapasem'), testId: 'switcher-best', disabled: busy, onClick: onSwitchBest }] : []),
               ...(canAdopt ? [{ label: tr(ADOPT_LABEL), disabled: busy, onClick: () => void adoptCopy() }] : []),
               ...(canRelogin ? [{ label: tr('Zaloguj ponownie to konto'), disabled: busy, onClick: () => openAuth(usage.provider, reloginTarget(usage)) }] : []),
               { label: tr('Skopiuj diagnostykę'), onClick: copyDiagnostics },
