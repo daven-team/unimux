@@ -1,0 +1,9 @@
+{"fixture":1,"provider":"cline","version":"3.0.77","scenario":"auth-required","argv":["cline.cmd","--acp"],"recordedAt":"2026-12-21T14:09:40.055Z","notes":"S3 handshake of cline 3.0.77 over ACP stdio, scratch home, no sign-in. Client sends initialize then session/new."}
+{"dir":"send","ms":20,"msg":{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":true,"writeTextFile":true},"terminal":false},"clientInfo":{"name":"unimux","title":"unimux","version":"1.3.0"}}}}
+{"dir":"recv","ms":1674,"msg":{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"promptCapabilities":{"image":true,"audio":false,"embeddedContext":false}},"agentInfo":{"name":"cline","version":"3.0.77"},"authMethods":[{"id":"cline","name":"Sign in with Cline"},{"id":"cline-pass","name":"Sign in with ClinePass"},{"id":"openai-codex","name":"Sign in with ChatGPT Subscription"}]}}}
+{"dir":"send","ms":1675,"msg":{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"<WORK>\\project","mcpServers":[]}}}
+{"dir":"recv","ms":1678,"msg":{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"Authentication required: Call authenticate before starting a session"}}}
+{"dir":"note","ms":1678,"text":"outcome: session/new error -32000"}
+{"dir":"note","ms":3183,"text":"closed stdin"}
+{"dir":"note","ms":3183,"text":"killed process tree"}
+{"dir":"note","ms":3458,"text":"exited with code 1"}
