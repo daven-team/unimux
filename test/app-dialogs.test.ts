@@ -14,6 +14,8 @@ beforeAll(async () => {
   const answers: Record<string, unknown> = {
     platform: 'win32', on: () => () => undefined, listSessions: async () => sessions, getUsage: async () => ({ providers: [] }),
     applyStateEdit: async (edit: { id: string }) => ({ revision: 1, editId: edit.id }),
+    // The answered revision never moves on, so the store may ask for the full state: it never comes.
+    loadSnapshot: () => new Promise(() => undefined),
     installOptions: async () => ({ cli: 'claude', options: [] }), installCurrent: async () => null,
   };
   vi.stubGlobal('mc', new Proxy(answers, { get: (t, key) => (key in t ? t[key as string] : async () => undefined) }));
