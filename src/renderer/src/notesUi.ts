@@ -16,6 +16,8 @@ import { getS, getUi, toast, update, useStore } from './store';
 import { openNoteDocument, syncNoteDocuments } from './files';
 import { terminals } from './terminals/TerminalManager';
 import { focusedTerminalCell } from './terminals/terminalFind';
+import { featureOn } from './features';
+import { closeLibraryItem, openLibraryItem, showLibraryList, useLibraryUi } from './library/libraryUi';
 
 /**
  * The note open in the panel (null: the list) and how it opened: `fresh` = just created (the editor, not the preview, with
@@ -24,19 +26,30 @@ import { focusedTerminalCell } from './terminals/terminalFind';
 export const useNotesUi = create<{ openId: string | null; rename: boolean; fresh: boolean; cursor: number | null; seq: number; query: string }>(() => ({ openId: null, rename: false, fresh: false, cursor: null, seq: 0, query: '' }));
 export const setNotesQuery = (query: string): void => useNotesUi.setState({ query });
 
-/** A #tag clicked in a note's preview: the panel shows the list of the notes with that tag. */
+/** A #tag clicked in a note's preview: the panel shows the list of the notes with that tag (the Library while it is on). */
 export function filterNotesByTag(tag: string): void {
   if (!tag) return;
+  if (featureOn('library')) {
+    showLibraryList(`#${tag} `);
+    return;
+  }
   if (!getS().notesOpen) update((s) => ({ ...s, notesOpen: true }));
   useNotesUi.setState({ openId: null, rename: false, fresh: false, cursor: null, query: `#${tag} ` });
 }
 
-/** Shows a note in the panel (the panel opens when closed). */
+/** Shows a note in the panel (the panel opens when closed); in the Library while it is on. */
 export function openNoteInPanel(id: string, opts: { rename?: boolean; fresh?: boolean; cursor?: number } = {}): void {
+  if (featureOn('library')) { openLibraryItem(id, opts); return; }
   if (!getS().notesOpen) update((s) => ({ ...s, notesOpen: true }));
   useNotesUi.setState((st) => ({ openId: id, rename: !!opts.rename, fresh: !!opts.fresh, cursor: opts.cursor ?? null, seq: st.seq + 1 }));
 }
-export const closeNoteInPanel = (): void => useNotesUi.setState({ openId: null, rename: false, fresh: false, cursor: null });
+export const closeNoteInPanel = (): void => {
+  if (featureOn('library')) { closeLibraryItem(); return; }
+  useNotesUi.setState({ openId: null, rename: false, fresh: false, cursor: null });
+};
+
+/** The note shown in the panel (or the Library while it is on), null for the list. */
+const openInPanel = (): string | null => (featureOn('library') ? useLibraryUi.getState().openId : useNotesUi.getState().openId);
 
 /** Adds a note at the top of the list (or right below `after`) and returns it. */
 export function addNote(fields: Partial<Note> & { name: string }, after?: string): Note {
@@ -154,7 +167,7 @@ export async function saveNoteImage(file: File): Promise<string | null> {
 
 /** The note in a tab of the strip (the panel goes back to its list, the note is not shown twice). */
 export function openNoteTab(note: Note): void {
-  if (useNotesUi.getState().openId === note.id) closeNoteInPanel();
+  if (openInPanel() === note.id) closeNoteInPanel();
   openNoteDocument(note.id, note.name.trim() || tr('Notatka bez nazwy'), note.projectId ?? '');
 }
 

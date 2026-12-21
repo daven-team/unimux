@@ -6,6 +6,7 @@ import { NOTE_LIMITS } from './notes';
 import { foldText, noteTagsOf, sortNotes, type NoteSort } from './noteTools';
 import { normalizeCodeLanguage, type CodeLanguage } from './codeLanguages';
 import { uid, type DropEdge } from './state';
+import { fillSnippetVars, initialSnippetValues, isSnippetBuiltin, snippetUserVars, snippetVarMatches, type SnippetVar } from './snippetVars';
 
 export type LibraryKind = 'note' | 'prompt';
 export type LibraryItem = { kind: 'note'; note: Note } | { kind: 'prompt'; snippet: Snippet };
@@ -396,4 +397,48 @@ export function libraryOpenOf(raw: Record<string, unknown>): boolean {
 export function setLibraryOpen(s: AppState, open: boolean): AppState {
   if (s.libraryOpen === open && s.notesOpen === open && s.snippetsOpen === false) return s;
   return { ...s, libraryOpen: open, notesOpen: open, snippetsOpen: false };
+}
+
+// ── sending and the column ──────────────────────────────────────────────────
+
+/**
+ * What an item sends: a note its text as it is and never with Enter; a prompt its text with the variables filled from `values`
+ * (a missing one takes its default, else '') and its own `autoSend`.
+ */
+export function libraryPayload(item: LibraryItem, values: Readonly<Record<string, string | undefined>>): { text: string; autoSend: boolean } {
+  if (item.kind === 'note') return { text: item.note.text, autoSend: false };
+  return { text: fillSnippetVars(item.snippet.text, values), autoSend: item.snippet.autoSend === true };
+}
+
+/**
+ * The variables of a prompt the user fills (built-ins are worked out for the target), their values (what was entered, else the
+ * last values used with this prompt, else the defaults) and the text with those values in place. The built-ins stay as written
+ * in the preview: they are known only once the target is.
+ */
+export function promptVariables(snippet: Snippet, entered: Readonly<Record<string, string>>): { vars: SnippetVar[]; values: Record<string, string>; preview: string } {
+  const text = typeof snippet.text === 'string' ? snippet.text : '';
+  const vars = snippetUserVars(text);
+  const values = initialSnippetValues(vars, snippet.values);
+  for (const v of vars) {
+    const typed = Object.hasOwn(entered, v.name) ? entered[v.name] : undefined;
+    if (typeof typed === 'string') values[v.name] = typed;
+  }
+  let preview = '';
+  let at = 0;
+  for (const m of snippetVarMatches(text)) {
+    if (isSnippetBuiltin(m.name) || !Object.hasOwn(values, m.name)) continue;
+    preview += text.slice(at, m.from) + values[m.name];
+    at = m.to;
+  }
+  return { vars, values, preview: preview + text.slice(at) };
+}
+
+/**
+ * The column after a request: `null` (the Library key) opens or closes it as it is; a filter (the notes key) opens it on that
+ * filter, or closes it when it is already open on it.
+ */
+export function nextLibraryView(open: boolean, filter: LibraryFilter, asked: LibraryFilter | null): { open: boolean; filter: LibraryFilter } {
+  if (asked === null) return { open: !open, filter };
+  if (open && filter === asked) return { open: false, filter };
+  return { open: true, filter: asked };
 }
