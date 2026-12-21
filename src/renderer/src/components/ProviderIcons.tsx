@@ -30,6 +30,9 @@ const MONOGRAMS: Readonly<Record<Exclude<ProviderTokenId, 'claude' | 'codex'>, s
   goose: 'Go',
 };
 
+/** Every built-in provider that has a mark of its own (test/providers-page.test.ts keeps it equal to the registry). */
+export const PROVIDER_ICON_IDS: readonly ProviderTokenId[] = ['claude', 'codex', ...(Object.keys(MONOGRAMS) as (keyof typeof MONOGRAMS)[])];
+
 const MONOGRAM_TEXT: CSSProperties = { fontFamily: 'var(--font-ui)', fontWeight: 'var(--weight-semibold)' };
 
 function hasMonogram(id: string): id is keyof typeof MONOGRAMS {

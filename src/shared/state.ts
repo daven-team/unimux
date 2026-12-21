@@ -2,7 +2,7 @@
 import { DEFAULT_DELEGATION, normalizeDelegation } from './delegation';
 import { growLayout, isUsableLayout, layoutForCount, MAX_CELLS, removeArea, type GridLayout } from './layout';
 import { normalizeCellDir, normalizePresets } from './gridTemplates';
-import { DEFAULT_PROFILES, RETIRED_PROFILES } from './profiles';
+import { DEFAULT_PROFILES, RETIRED_PROFILES, ensureProviderProfile } from './profiles';
 import { isLanguage } from './languages';
 import { defaultShell, shellsForPlatform, type AppPlatform } from './platform';
 import { normalizePanelWidth, PANEL_LIMITS } from './panels';
@@ -28,7 +28,7 @@ import { normalizeDbConnections, normalizeDbGroupColors } from './db';
 import { NOTE_LIMITS, normalizeNotes } from './notes';
 import { normalizePromptQueue } from './promptQueue';
 import { normalizeSqlAskFunctions } from './sqlAskFunctions';
-import { normalizeProviderPrefsMap, providerCustomsOf } from './providers';
+import { normalizeCustomProviders, normalizeDefaultModel, normalizeDefaultProvider, normalizeEndpoints, normalizeProviderPrefsMap, type CustomProvider, type EndpointProvider, type ProviderId, type ProviderPrefs } from './providers';
 import { DEFAULT_APP_MODE, normalizeAppMode } from './appMode';
 import { normalizeAgentModeSettings } from './chat';
 import { normalizeUsagePlans } from './usageLedger';
@@ -395,6 +395,56 @@ export function moveNote(s: AppState, id: string, targetId: string | null, edge:
 export const removeNote = (s: AppState, id: string): AppState => ({ ...s, notes: s.notes.filter((x) => x.id !== id) });
 export const updateSettings = (s: AppState, patch: Partial<Settings>): AppState => ({ ...s, settings: { ...s.settings, ...patch } });
 
+/**
+ * Turns a provider on or off (`settings.providers[id].enabled`). Turning it on also gives it a cell profile
+ * (ensureProviderProfile); turning it off keeps the profile (its cells then start a plain shell with a notice).
+ */
+export function setProviderEnabled(s: AppState, id: ProviderId, enabled: boolean): AppState {
+  const providers = s.settings.providers ?? {};
+  const next = updateSettings(s, { providers: { ...providers, [id]: { ...providers[id], enabled } } });
+  return enabled ? ensureProviderProfile(next, id) : next;
+}
+
+/** Changes `settings.providers[id]`; a field set to undefined is removed (back to its default). */
+export function updateProviderPrefs(s: AppState, id: ProviderId, patch: Partial<ProviderPrefs>): AppState {
+  const providers = s.settings.providers ?? {};
+  const prefs = { ...providers[id], ...patch };
+  for (const key of Object.keys(patch) as Array<keyof ProviderPrefs>) if (patch[key] === undefined) delete prefs[key];
+  return updateSettings(s, { providers: { ...providers, [id]: prefs } });
+}
+
+const isEndpoint = (item: CustomProvider | EndpointProvider): item is EndpointProvider => item.id.startsWith('endpoint-');
+
+/**
+ * Adds or replaces one of the user's own providers. It is on from the start, so a new one with a CLI mode (an endpoint, or a
+ * custom command that is not for Agent mode only) gets its cell profile here, like a provider turned on by its switch.
+ */
+export function saveOwnProvider(s: AppState, item: CustomProvider | EndpointProvider): AppState {
+  if (isEndpoint(item)) {
+    const endpoints = s.settings.endpoints ?? [];
+    const next = updateSettings(s, { endpoints: upsert(endpoints, item) });
+    return endpoints.some((e) => e.id === item.id) ? next : ensureProviderProfile(next, item.id);
+  }
+  const customs = s.settings.customProviders ?? [];
+  const before = customs.find((c) => c.id === item.id);
+  const next = updateSettings(s, { customProviders: upsert(customs, item) });
+  const newCli = item.mode !== 'acp' && (!before || before.mode === 'acp');
+  return newCli ? ensureProviderProfile(next, item.id) : next;
+}
+
+/** Removes one of the user's own providers with its settings. Its cell profile stays: cells using it start a plain shell. */
+export function removeOwnProvider(s: AppState, id: ProviderId): AppState {
+  const { defaultProvider, ...settings } = s.settings;
+  const next: Settings = defaultProvider === undefined || defaultProvider === id ? settings : { ...settings, defaultProvider };
+  if (settings.customProviders) next.customProviders = settings.customProviders.filter((c) => c.id !== id);
+  if (settings.endpoints) next.endpoints = settings.endpoints.filter((e) => e.id !== id);
+  if (settings.providers) {
+    const { [id]: _removed, ...providers } = settings.providers;
+    next.providers = providers;
+  }
+  return { ...s, settings: next };
+}
+
 // ── ssh hosts ───────────────────────────────────────────────────────────────
 
 export const addSshHost = (s: AppState, host: SshHost): AppState => ({ ...s, sshHosts: upsert(s.sshHosts, host) });
@@ -497,6 +547,9 @@ export function normalizeState(raw: unknown, platform: AppPlatform = 'win32'): A
   const notes = normalizeNotes(r.notes);
   const snippets = fixLibraryIds(Array.isArray(r.snippets) ? r.snippets.map(normalizeSnippetLibraryFields) : [], notes) as Snippet[];
   const libraryOpen = libraryOpenOf(r as Record<string, unknown>);
+  // 1.3.0: normalized before settings.providers, whose custom and endpoint keys need a surviving item.
+  const customProviders = normalizeCustomProviders(r.settings?.customProviders);
+  const endpoints = normalizeEndpoints(r.settings?.endpoints);
   const normalized = {
     ...d,
     ...r,
@@ -555,7 +608,12 @@ export function normalizeState(raw: unknown, platform: AppPlatform = 'win32'): A
       // 1.3.0: rail pins per mode; CLI Monitor and Waiting follow sidePanels (1.2.8 may have changed them since).
       railPins: normalizeRailPins(r.settings?.railPins, normalizeSidePanels(r.settings?.sidePanels)),
       // 1.3.0: per-provider settings; custom and endpoint keys need their custom provider or endpoint (absent stays absent).
-      providers: normalizeProviderPrefsMap(r.settings?.providers, providerCustomsOf(r.settings)),
+      providers: normalizeProviderPrefsMap(r.settings?.providers, [...(customProviders ?? []), ...(endpoints ?? [])]),
+      // 1.3.0: the default provider and model of new grids and agents, custom provider commands and compatible endpoints.
+      defaultProvider: normalizeDefaultProvider(r.settings?.defaultProvider),
+      defaultModel: normalizeDefaultModel(r.settings?.defaultModel),
+      customProviders,
+      endpoints,
       // 1.3.0: Agent mode settings, normalized when saved (absent stays absent).
       agentMode: r.settings?.agentMode === undefined ? undefined : normalizeAgentModeSettings(r.settings.agentMode),
       // 1.3.0: what each account's plan costs a month (shared/usageLedger.ts); absent until the first one is set.

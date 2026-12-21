@@ -3,6 +3,7 @@
 // the env names a provider's env list may never set, and the shared types of the `providers:` IPC domain. Pure, no I/O.
 import { PROVIDER_REGISTRY, isBuiltinProviderId, type BuiltinProviderId, type ProviderUiDescriptor } from './providers.gen';
 import type { InstallOption, InstallStartResult } from './cliInstall';
+import type { MessageKey } from './i18n';
 
 /** A built-in registry id, `custom-<slug>` (settings.customProviders) or `endpoint-<slug>` (settings.endpoints). */
 export type ProviderId = string;
@@ -150,10 +151,11 @@ const MODEL_NAME = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 const MAX_HIDDEN_MODELS = 200;
 const MAX_ENV = 64;
-const MAX_ENV_VALUE = 8192;
+export const MAX_ENV_VALUE = 8192;
 const MAX_BINARY_PATH = 1024;
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const isEnvName = (v: string): boolean => ENV_NAME.test(v);
 const isModelName = (v: unknown): v is string => typeof v === 'string' && MODEL_NAME.test(v);
 
 function normalizePrefs(id: string, raw: Record<string, unknown>): ProviderPrefs {
@@ -170,22 +172,28 @@ function normalizePrefs(id: string, raw: Record<string, unknown>): ProviderPrefs
     if (path.length >= 1 && path.length <= MAX_BINARY_PATH) out.binaryPath = path;
   }
   if (Array.isArray(raw.env)) {
-    // The last value of a repeated name wins; the name keeps its first place.
-    const env = new Map<string, string>();
-    for (const item of raw.env) {
-      if (!isPlainObject(item) || typeof item.name !== 'string' || typeof item.value !== 'string') continue;
-      if (!ENV_NAME.test(item.name) || item.value.length > MAX_ENV_VALUE || isReservedEnvName(item.name, id)) continue;
-      env.set(item.name, item.value);
-    }
-    const list = [...env].slice(0, MAX_ENV).map(([name, value]) => ({ name, value }));
+    const list = normalizeEnvList(raw.env, id);
     if (list.length) out.env = list;
   }
   return out;
 }
 
+/** An env list of `id`: valid names, values of at most 8192 units, no reserved name; the last value of a repeated name wins
+ *  and the name keeps its first place; at most 64. */
+function normalizeEnvList(items: unknown[], id: ProviderId): { name: string; value: string }[] {
+  const env = new Map<string, string>();
+  for (const item of items) {
+    if (!isPlainObject(item) || typeof item.name !== 'string' || typeof item.value !== 'string') continue;
+    if (!ENV_NAME.test(item.name) || item.value.length > MAX_ENV_VALUE || isReservedEnvName(item.name, id)) continue;
+    env.set(item.name, item.value);
+  }
+  return [...env].slice(0, MAX_ENV).map(([name, value]) => ({ name, value }));
+}
+
 /**
  * `settings.providers`: undefined unless a plain object. Keys must look like provider ids; `custom-*` and `endpoint-*` keys
- * survive only while their custom provider or endpoint exists (`customs`); other unknown keys stay (a newer build's provider).
+ * survive only while their custom provider or endpoint exists (`customs`: the normalized lists, so a dropped item takes its
+ * settings along at once); other unknown keys stay (a newer build's provider).
  * Each entry keeps only the fields it can trust; an entry that is not an object is dropped.
  */
 export function normalizeProviderPrefsMap(v: unknown, customs: readonly { id: string }[]): Record<ProviderId, ProviderPrefs> | undefined {
@@ -201,11 +209,193 @@ export function normalizeProviderPrefsMap(v: unknown, customs: readonly { id: st
   return out;
 }
 
-/** The custom providers and endpoints of raw settings that carry a string id (the `customs` of normalizeProviderPrefsMap). */
-export function providerCustomsOf(settings: unknown): { id: string }[] {
-  const list = (key: string): unknown[] => {
-    const value = isPlainObject(settings) ? settings[key] : undefined;
-    return Array.isArray(value) ? value : [];
-  };
-  return [...list('customProviders'), ...list('endpoints')].filter((c): c is { id: string } => isPlainObject(c) && typeof c.id === 'string');
+// ── settings.customProviders, settings.endpoints, settings.defaultProvider ──
+
+const CUSTOM_ID = /^custom-[a-z0-9-]{1,40}$/;
+const ENDPOINT_ID = /^endpoint-[a-z0-9-]{1,40}$/;
+/** http or https, a host part, no white space. */
+const BASE_URL = /^https?:\/\/[^\s/?#]+(?:[/?#]\S*)?$/;
+const MAX_CUSTOMS = 50;
+const MAX_NAME = 80;
+const MAX_COMMAND = 1024;
+const MAX_ARGS = 64;
+const MAX_ARG = 1024;
+const MAX_BASE_URL = 2048;
+const MAX_SECRET_ENV = 8;
+
+/** A string trimmed to 1..max UTF-16 units, else undefined. */
+function trimmedText(v: unknown, max: number): string | undefined {
+  if (typeof v !== 'string') return undefined;
+  const t = v.trim();
+  return t.length >= 1 && t.length <= max ? t : undefined;
+}
+
+/** Keeps the items `one` accepts, the first of a repeated id, at most 50. */
+function normalizeCustomList<T extends { id: string }>(v: unknown, one: (raw: Record<string, unknown>) => T | undefined): T[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const out: T[] = [];
+  for (const raw of v) {
+    if (out.length >= MAX_CUSTOMS) break;
+    if (!isPlainObject(raw)) continue;
+    const item = one(raw);
+    if (item && !out.some((o) => o.id === item.id)) out.push(item);
+  }
+  return out;
+}
+
+/**
+ * `settings.customProviders`: undefined unless an array. An item needs a `custom-<slug>` id, a name (trimmed, 1..80) and a
+ * command (trimmed, 1..1024); args keep their strings of at most 1024 units (at most 64); env follows the prefs env rules;
+ * mode is `cli` unless `acp` or `both`; loginCommand (trimmed, at most 1024) only when not empty. At most 50; a repeated id
+ * keeps the first.
+ */
+export function normalizeCustomProviders(v: unknown): CustomProvider[] | undefined {
+  return normalizeCustomList<CustomProvider>(v, (raw) => {
+    const id = typeof raw.id === 'string' && CUSTOM_ID.test(raw.id) ? (raw.id as CustomProvider['id']) : undefined;
+    const name = trimmedText(raw.name, MAX_NAME);
+    const command = trimmedText(raw.command, MAX_COMMAND);
+    if (!id || !name || !command) return undefined;
+    const args = (Array.isArray(raw.args) ? raw.args : []).filter((a): a is string => typeof a === 'string' && a.length <= MAX_ARG).slice(0, MAX_ARGS);
+    const env = Array.isArray(raw.env) ? normalizeEnvList(raw.env, id) : [];
+    const mode = raw.mode === 'acp' || raw.mode === 'both' ? raw.mode : 'cli';
+    const out: CustomProvider = { id, name, command, args, env, mode };
+    const login = trimmedText(raw.loginCommand, MAX_COMMAND);
+    if (login) out.loginCommand = login;
+    return out;
+  });
+}
+
+/**
+ * `settings.endpoints`: undefined unless an array. An item needs an `endpoint-<slug>` id, a name (trimmed, 1..80), an http
+ * or https base URL (trimmed, at most 2048), `api` `openai` or `anthropic` and a valid model (trimmed); `runsIn` is always
+ * `opencode`; secretEnv keeps valid, not reserved env names once (at most 8). At most 50; a repeated id keeps the first.
+ */
+export function normalizeEndpoints(v: unknown): EndpointProvider[] | undefined {
+  return normalizeCustomList<EndpointProvider>(v, (raw) => {
+    const id = typeof raw.id === 'string' && ENDPOINT_ID.test(raw.id) ? (raw.id as EndpointProvider['id']) : undefined;
+    const name = trimmedText(raw.name, MAX_NAME);
+    const baseUrl = trimmedText(raw.baseUrl, MAX_BASE_URL);
+    const model = normalizeDefaultModel(raw.model);
+    const api = raw.api === 'openai' || raw.api === 'anthropic' ? raw.api : undefined;
+    if (!id || !name || !baseUrl || !BASE_URL.test(baseUrl) || !model || !api) return undefined;
+    const secretEnv: string[] = [];
+    for (const n of Array.isArray(raw.secretEnv) ? raw.secretEnv : []) {
+      if (secretEnv.length >= MAX_SECRET_ENV) break;
+      if (typeof n === 'string' && ENV_NAME.test(n) && !isReservedEnvName(n, id) && !secretEnv.includes(n)) secretEnv.push(n);
+    }
+    return { id, name, baseUrl, api, model, runsIn: 'opencode', secretEnv };
+  });
+}
+
+/** `settings.defaultProvider`: a string that looks like a provider id (unknown ids too, for a newer build), else undefined. */
+export function normalizeDefaultProvider(v: unknown): ProviderId | undefined {
+  return typeof v === 'string' && PROVIDER_KEY.test(v) ? v : undefined;
+}
+
+/** `settings.defaultModel` (and an endpoint's model): trimmed and a valid model name, else undefined. */
+export function normalizeDefaultModel(v: unknown): string | undefined {
+  if (typeof v !== 'string') return undefined;
+  const t = v.trim();
+  return MODEL_NAME.test(t) ? t : undefined;
+}
+
+/** A base URL `normalizeEndpoints` keeps. */
+export const isEndpointUrl = (v: string): boolean => v.trim().length <= MAX_BASE_URL && BASE_URL.test(v.trim());
+
+/** Longest slug of a custom provider or endpoint id (CUSTOM_ID, ENDPOINT_ID), and longest whole id (PROVIDER_KEY). */
+const MAX_SLUG = 40;
+const MAX_PROVIDER_ID = 48;
+
+/** A free id for a new custom provider or endpoint: a slug of its name, with `-2`, `-3` ... while it is in `taken`. */
+export function newOwnProviderId<P extends 'custom-' | 'endpoint-'>(prefix: P, name: string, taken: readonly string[]): `${P}${string}` {
+  const max = Math.min(MAX_SLUG, MAX_PROVIDER_ID - prefix.length);
+  const ascii = name.toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const slug = ascii.replace(/[^a-z0-9]+/g, '-').slice(0, max).replace(/^-+|-+$/g, '') || '1';
+  let id: `${P}${string}` = `${prefix}${slug}`;
+  for (let n = 2; taken.includes(id); n++) id = `${prefix}${slug.slice(0, max - `-${n}`.length)}-${n}`;
+  return id;
+}
+
+/** An absolute path of a program on this system, as `settings.providers[id].binaryPath` needs it. */
+export function isAbsoluteProgramPath(path: string, platform: string): boolean {
+  return path.length <= MAX_BINARY_PATH && (platform === 'win32' ? /^(?:[A-Za-z]:\\|\\\\)/ : /^\//).test(path);
+}
+
+/** What `defaultProfileId` reads from the state. */
+export interface DefaultProfileSource {
+  profiles: readonly { id: string; cli: string }[];
+  settings: { defaultProvider?: ProviderId; lastProfileId: string; providers?: Record<ProviderId, ProviderPrefs> };
+}
+
+/**
+ * The profile new grids start with: the first profile of `settings.defaultProvider` while that provider is enabled (Claude
+ * and Codex count as detected), else `settings.lastProfileId` when that profile exists, else the first profile.
+ */
+export function defaultProfileId(state: DefaultProfileSource): string {
+  const { defaultProvider, lastProfileId, providers } = state.settings;
+  if (defaultProvider) {
+    const detected = defaultProvider === 'claude' || defaultProvider === 'codex';
+    const profile = state.profiles.find((p) => p.cli === defaultProvider);
+    if (profile && providerEnabled(defaultProvider, providers?.[defaultProvider], detected)) return profile.id;
+  }
+  if (state.profiles.some((p) => p.id === lastProfileId)) return lastProfileId;
+  return state.profiles[0]?.id ?? lastProfileId;
+}
+
+// ── the Providers page ───────────────────────────────────────────────────────
+
+/** The colour role of a status badge (a part of the design system's `Tone`). */
+export type ProviderStatusTone = 'neutral' | 'accent' | 'ok' | 'warning' | 'danger';
+
+const STATUS_TONES: Readonly<Record<ProviderStatusKind, ProviderStatusTone>> = {
+  connected: 'ok',
+  connecting: 'neutral',
+  signInNeeded: 'warning',
+  notInstalled: 'neutral',
+  updateAvailable: 'accent',
+  updateRequired: 'danger',
+  disabled: 'neutral',
+  error: 'danger',
+};
+
+export const statusTone = (kind: ProviderStatusKind): ProviderStatusTone => STATUS_TONES[kind];
+
+/** The status names the page shows (Polish keys of providerMessages and the shared tables). */
+export const STATUS_LABEL_KEYS: Readonly<Record<ProviderStatusKind, MessageKey>> = {
+  connected: 'Połączony',
+  connecting: 'Łączenie',
+  signInNeeded: 'Wymaga logowania',
+  notInstalled: 'Nie zainstalowano',
+  updateAvailable: 'Dostępna aktualizacja',
+  updateRequired: 'Wymagana aktualizacja',
+  disabled: 'Wyłączony',
+  error: 'Błąd',
+};
+
+/** The statuses of the upper list: working providers and those that need the user's attention. */
+const CONNECTED_KINDS: ReadonlySet<ProviderStatusKind> = new Set<ProviderStatusKind>(['connected', 'connecting', 'updateAvailable', 'updateRequired', 'signInNeeded']);
+
+/** The two lists of the page, each in the order of `views`; `query` keeps the rows whose name or id contains it. */
+export function groupProviders(views: readonly ProviderView[], query: string): { connected: ProviderView[]; others: ProviderView[] } {
+  const wanted = query.trim().toLowerCase();
+  const connected: ProviderView[] = [];
+  const others: ProviderView[] = [];
+  for (const view of views) {
+    if (wanted && !view.displayName.toLowerCase().includes(wanted) && !view.id.toLowerCase().includes(wanted)) continue;
+    (view.enabled && CONNECTED_KINDS.has(view.status) ? connected : others).push(view);
+  }
+  return { connected, others };
+}
+
+/**
+ * The rows with the on/off choices of the settings on top, so a switch answers at once instead of after the next list: a
+ * provider just turned off reads as disabled, one just turned on as connecting until the app has checked it.
+ */
+export function withProviderChoices(views: readonly ProviderView[], prefs: Readonly<Record<ProviderId, ProviderPrefs>> | undefined): ProviderView[] {
+  return views.map((view) => {
+    const enabled = prefs?.[view.id]?.enabled;
+    if (enabled === undefined || enabled === view.enabled) return view;
+    if (!enabled) return { ...view, enabled, status: 'disabled' };
+    return { ...view, enabled, status: view.status === 'disabled' ? 'connecting' : view.status };
+  });
 }

@@ -963,3 +963,98 @@ async fn refresh_all_scans_enabled_providers_after_claude_and_codex_and_a_turned
     assert_eq!(t.d.peek_provider("gemini"), None);
     assert!(t.d.peek(Claude).is_some());
 }
+
+#[tokio::test]
+async fn custom_providers_are_found_by_their_own_command() {
+    let custom = |command: &str| {
+        let item =
+            serde_json::json!({ "id": "custom-gw", "name": "GW", "command": command, "args": [], "env": [], "mode": "cli" });
+        BTreeMap::from([("custom-gw".to_string(), unimux_providers::custom::descriptor_for_custom(&item).unwrap())])
+    };
+    let t = plain(World {
+        env: env(&[("PATH", "/usr/bin:/opt/bin"), ("SHELL", "/bin/zsh")]),
+        files: set(&["/opt/bin/gw", "/srv/gw2"]),
+        ..world()
+    });
+    let status = |command: &'static str| {
+        t.d.set_custom_descriptors(custom(command));
+        let d = t.d.clone();
+        async move { d.get_provider(&pid("custom-gw"), GetOptions::default()).await }
+    };
+    assert_eq!(status("gw").await.path.as_deref(), Some("/opt/bin/gw"));
+    // Another command drops the earlier result; a path is that file and nothing else.
+    let s = status("/srv/gw2").await;
+    assert_eq!((s.path.as_deref(), s.source), (Some("/srv/gw2"), Some(CliSource::Override)));
+    assert_eq!(status("/srv/none").await.state, CliState::Missing);
+    // A path relative to the cell's folder is never called missing.
+    assert_eq!(status("./gw").await.state, CliState::Unknown);
+}
+
+/// One custom provider as the settings describe it.
+fn custom_descriptor(id: &str, name: &str, command: &str) -> (String, ProviderDescriptor) {
+    let item = serde_json::json!({ "id": id, "name": name, "command": command, "args": [], "env": [], "mode": "cli" });
+    (id.to_string(), unimux_providers::custom::descriptor_for_custom(&item).unwrap())
+}
+
+#[tokio::test]
+async fn a_custom_provider_edited_without_changing_its_binary_is_announced_again() {
+    let t = plain(World {
+        env: env(&[("PATH", "/usr/bin:/opt/bin"), ("SHELL", "/bin/zsh")]),
+        files: set(&["/opt/bin/gw"]),
+        ..world()
+    });
+    let seen: Arc<Mutex<Vec<bool>>> = Arc::default();
+    let s = seen.clone();
+    t.d.on_change(move |map| s.lock().push(map.contains_key("custom-gw")));
+    let id = pid("custom-gw");
+    t.d.set_custom_descriptors(BTreeMap::from([custom_descriptor("custom-gw", "GW", "gw")]));
+    let first = t.d.get_provider(&id, GetOptions::default()).await;
+    assert_eq!(*seen.lock(), vec![true]);
+    // The edit empties the cache, so a list read now shows no status: the same result must be announced once more.
+    t.d.set_custom_descriptors(BTreeMap::from([custom_descriptor("custom-gw", "Renamed", "gw")]));
+    assert_eq!(t.d.peek_provider("custom-gw"), None);
+    let second = t.d.get_provider(&id, GetOptions::default()).await;
+    assert!(same_status(Some(&first), Some(&second)));
+    assert_eq!(*seen.lock(), vec![true, true]);
+    // A plain recheck with an unchanged result stays silent.
+    t.d.recheck_provider(Some(&id)).await;
+    assert_eq!(seen.lock().len(), 2);
+}
+
+#[tokio::test]
+async fn changing_one_provider_keeps_the_result_of_another_one_that_is_still_being_detected() {
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    let g = gate.clone();
+    let exec: ExecFn = Arc::new(move |_| {
+        let g = g.clone();
+        async move {
+            g.acquire().await.unwrap().forget();
+            version_ok()
+        }
+        .boxed()
+    });
+    let w = World {
+        env: env(&[("PATH", "/usr/bin:/opt/bin"), ("SHELL", "/bin/zsh")]),
+        files: set(&["/opt/bin/gw", "/opt/bin/other"]),
+        ..world()
+    };
+    let t = detector(w, exec);
+    let other = custom_descriptor("custom-other", "Other", "other");
+    t.d.set_custom_descriptors(BTreeMap::from([custom_descriptor("custom-gw", "GW", "gw"), other.clone()]));
+    let start = |id: &'static str| {
+        let d = t.d.clone();
+        tokio::spawn(async move { d.get_provider(&pid(id), GetOptions::default()).await })
+    };
+    let runs = [start("custom-gw"), start("custom-other")];
+    while t.calls().len() < 2 {
+        tokio::task::yield_now().await;
+    }
+    // Only the edited provider loses its running detection.
+    t.d.set_custom_descriptors(BTreeMap::from([custom_descriptor("custom-gw", "Renamed", "gw"), other]));
+    gate.add_permits(2);
+    for run in runs {
+        assert_eq!(run.await.unwrap().state, CliState::Found);
+    }
+    assert_eq!(t.d.peek_provider("custom-gw"), None, "the result of the old settings is not kept");
+    assert_eq!(t.d.peek_provider("custom-other").map(|s| s.state), Some(CliState::Found));
+}

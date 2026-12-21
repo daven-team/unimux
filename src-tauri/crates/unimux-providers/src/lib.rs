@@ -2,6 +2,8 @@
 pub const CRATE_PURPOSE: &str = "provider registry";
 
 pub mod blocklist;
+pub mod custom;
+pub mod flavor;
 pub mod registry;
 pub mod status;
 pub mod types;

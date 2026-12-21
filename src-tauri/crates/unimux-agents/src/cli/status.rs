@@ -156,6 +156,17 @@ impl CliStatus {
     pub fn new(cli: impl Into<ProviderId>, state: CliState, reason: Option<CliReason>, checked_at: i64) -> Self {
         Self { cli: cli.into(), state, path: None, version: None, source: None, reason, checked_at }
     }
+
+    /// A found CLI at `path` (`id`: a built-in, `custom-*` or `endpoint-*` id; anything else is a programming error).
+    pub fn found(id: &str, path: &str, version: Option<&str>) -> Self {
+        let cli = ProviderId::new(id).expect("a provider id");
+        Self {
+            path: Some(path.to_string()),
+            version: version.map(str::to_string),
+            source: Some(CliSource::Path),
+            ..Self::new(cli, CliState::Found, None, 0)
+        }
+    }
 }
 
 /// `CliStatusMap` (`Partial<Record<ProviderId, CliStatus>>`), keyed by provider id; serializes as

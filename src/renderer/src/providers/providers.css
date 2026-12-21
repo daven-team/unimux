@@ -1,0 +1,41 @@
+/* The Providers page of Settings: layout only, the looks come from the primitives in ui/. */
+.providers-page { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; font-family: var(--font-ui); }
+.providers-default { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); align-items: start; gap: var(--space-5) var(--space-6); }
+
+.providers-group { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.providers-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.providers-title { margin: 0; color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.providers-search { flex: 0 1 240px; }
+.providers-loading { display: flex; flex-direction: column; gap: var(--space-5); }
+
+/* The switch of a row is a state, not a shortcut: it shows without hovering the row. */
+.providers-row > .ui-item-actions { gap: var(--space-3); opacity: 1; }
+.providers-row .ui-item-meta { gap: var(--space-4); }
+.providers-version { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.providers-switch { display: inline-flex; padding: var(--space-2); }
+/* The hover goes to the wrapper with the tooltip (a disabled button takes no pointer events). */
+.providers-switch .ui-switch:disabled { pointer-events: none; }
+
+/* The detail page: a header line (name, status, version, buttons) over one card per topic. */
+.providers-detail-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); min-width: 0; }
+.providers-detail-name { min-width: 0; margin: 0; overflow: hidden; color: var(--text-primary); font-size: var(--text-xl); font-weight: var(--weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.providers-detail-actions { margin-left: auto; }
+.providers-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.providers-form { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; }
+.providers-note { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); }
+.providers-choice { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); min-width: 0; }
+.providers-choice-label { color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.providers-toggle { display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); }
+.providers-models { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: var(--space-3) var(--space-6); width: 100%; }
+
+.providers-env { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; container-type: inline-size; }
+.providers-env-rows { display: flex; flex-direction: column; gap: var(--space-3); }
+.providers-env-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; align-items: center; gap: var(--space-3); }
+.providers-env-name, .providers-env-value { font-family: var(--font-mono); }
+.providers-env-actions { display: inline-flex; align-items: center; gap: var(--space-3); }
+.providers-env-error { color: var(--status-danger); font-size: var(--text-xs); }
+/* A narrow page puts the value under the name. */
+@container (max-width: 460px) {
+  .providers-env-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .providers-env-value { grid-row: 2; grid-column: 1 / -1; }
+}

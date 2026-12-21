@@ -2,7 +2,10 @@ import { codexHookOverrides } from './codexHooks';
 import { shellSafeText } from './delegation';
 import { withResetTail } from './termReset';
 import { startClear } from './startScreen';
-import type { Profile, ShellKind } from './types';
+import { PROVIDER_REGISTRY, type BuiltinProviderId } from './providers.gen';
+import { providerDisplayName, type ProviderId, type ProviderNameSource, type ProviderPrefs } from './providers';
+import { providerColor } from '../renderer/src/theme/tokens';
+import type { AppState, Profile, ShellKind } from './types';
 
 export const DEFAULT_PROFILES: Profile[] = [
   { id: 'claude', name: 'Claude', cli: 'claude', args: '', color: '#d97757' },
@@ -34,8 +37,51 @@ export function genericProfileName(profile: Pick<Profile, 'id' | 'name' | 'cli'>
   const name = profile.name.trim().replace(/\s+/g, ' ').toLowerCase();
   return GENERIC_AGENT_NAMES[profile.cli]?.includes(name) || DEFAULT_PROFILES.some((p) => p.cli === profile.cli && p.name.toLowerCase() === name);
 }
-/** The product names of the agents, as a profile is often called (lower case). */
-const GENERIC_AGENT_NAMES: Partial<Record<Profile['cli'], string[]>> = { claude: ['claude', 'claude code'], codex: ['codex', 'codex cli', 'openai codex'] };
+/** Names a profile is often given besides the registry ones (lower case). */
+const EXTRA_AGENT_NAMES: Partial<Record<BuiltinProviderId, string[]>> = { codex: ['codex cli', 'openai codex'] };
+/** The product names of the agents, as a profile is often called (lower case): the id, the display and command names. */
+const GENERIC_AGENT_NAMES: Partial<Record<Profile['cli'], string[]>> = Object.fromEntries(PROVIDER_REGISTRY.map((d) => [
+  d.id,
+  [...new Set([d.id, d.displayName.toLowerCase(), d.cliName.toLowerCase(), ...(EXTRA_AGENT_NAMES[d.id] ?? [])])],
+]));
+
+/**
+ * The colour of a provider's cell profile: Claude and Codex keep their 1.2.8 profile colours, the others take their
+ * provider token (theme/tokens.ts `providerColor`).
+ */
+export const PROVIDER_COLORS: Readonly<Record<BuiltinProviderId, string>> = Object.freeze(Object.fromEntries(
+  PROVIDER_REGISTRY.map((d) => [d.id, DEFAULT_PROFILES.find((p) => p.cli === d.id)?.color ?? providerColor(d.id)]),
+) as Record<BuiltinProviderId, string>);
+
+/**
+ * The state with a cell profile for the provider (created when it is first enabled, so existing users see no flood of
+ * profiles). The same state object when a profile of that provider exists or the provider has no CLI mode. The profile id
+ * is the provider id, else `<id>-profile` (then `-2`, `-3` ...) when a profile of another CLI holds it.
+ */
+export function ensureProviderProfile(state: AppState, id: ProviderId): AppState {
+  if (id === 'shell' || state.profiles.some((p) => p.cli === id)) return state;
+  const builtin = PROVIDER_REGISTRY.find((d) => d.id === id);
+  if (builtin && !builtin.hasCliMode) return state;
+  const taken = new Set(state.profiles.map((p) => p.id));
+  let profileId = taken.has(id) ? `${id}-profile` : id;
+  for (let n = 2; taken.has(profileId); n++) profileId = `${id}-profile-${n}`;
+  const color = builtin ? PROVIDER_COLORS[builtin.id] : providerColor(id);
+  const profile: Profile = { id: profileId, name: providerDisplayName(id, state.settings as ProviderNameSource), cli: id, args: '', color };
+  return { ...state, profiles: [...state.profiles, profile] };
+}
+
+/**
+ * The CLIs the profile picker offers: Claude, Codex, the enabled providers with a CLI mode (only while the `providers`
+ * feature is on), the shell, and last the profile's current value when it is none of those (`available: false`, shown as
+ * unavailable: its cells start a plain shell).
+ */
+export function profileCliChoices(current: string, providers: Record<ProviderId, ProviderPrefs> | undefined, providersOn: boolean): { cli: string; available: boolean }[] {
+  const enabled = providersOn
+    ? PROVIDER_REGISTRY.filter((d) => d.id !== 'claude' && d.id !== 'codex' && d.hasCliMode && providers?.[d.id]?.enabled === true).map((d) => d.id)
+    : [];
+  const list = ['claude', 'codex', ...enabled, 'shell'].map((cli) => ({ cli, available: true }));
+  return list.some((c) => c.cli === current) ? list : [...list, { cli: current, available: false }];
+}
 
 /** The shell a cell's name follows: the one its terminal was started with, else the one of Settings > Terminal. */
 export function cellShell(cell: { shell?: ShellKind } | undefined, setting: ShellKind): ShellKind {

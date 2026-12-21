@@ -2,7 +2,7 @@
 // rows the search finds without rendering the section. Section owners append their entry to SETTINGS_SECTIONS; the
 // Settings page sorts the sections by SETTINGS_SECTION_ORDER.
 
-import type { ComponentType, LazyExoticComponent } from 'react';
+import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
 import type { FeatureId } from '../../../shared/features';
 import type { MessageKey } from '../../../shared/i18n';
 import type { SearchableRow } from '../../../shared/settingsSearch';
@@ -80,8 +80,19 @@ export const SETTINGS_SECTION_ICONS: Readonly<Record<SettingsSectionId, IconName
   ssh: 'key',
 };
 
-/** Every section of Settings; section owners append their entry here (empty until the sections move onto the registry). */
-export const SETTINGS_SECTIONS: SettingsSectionDef[] = [];
+/** Every section of Settings; section owners append their entry here (the other sections are still to move onto the registry). */
+export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
+  {
+    id: 'providers', titleKey: 'Dostawcy', icon: SETTINGS_SECTION_ICONS.providers, group: 'agents',
+    component: lazy(() => import('../providers/ProvidersSection')),
+    rows: [
+      { id: 'default', titleKey: 'Domyślny dostawca', descriptionKey: 'Nowe komórki i nowi agenci zaczynają od tego dostawcy.', keywords: ['Model'] },
+      { id: 'connected', titleKey: 'Połączeni' },
+      { id: 'others', titleKey: 'Inni dostawcy' },
+      { id: 'custom', titleKey: 'Własne polecenia i punkty końcowe' },
+    ],
+  },
+];
 
 /** The rows of the sections as the search sees them, without the rows of the other platform. */
 export function searchableRows(sections: readonly SettingsSectionDef[], platform: 'win32' | 'darwin'): SearchableRow[] {

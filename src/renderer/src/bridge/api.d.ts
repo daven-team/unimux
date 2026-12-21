@@ -29,11 +29,23 @@ import type { AgentPromptOutcome, AgentPromptRequest } from '../../../shared/age
 import type { McpAppApi, McpAppRequest, McpConfirmRequest, McpSecretRequest } from '../../../shared/mcpApp';
 import type { FeatureFlags } from '../../../shared/features';
 import type { LedgerApi, LedgerChange } from '../../../shared/usageLedger';
+import type { BlockEntry, LatestVersion, ProviderId, ProviderSignInState, ProviderView } from '../../../shared/providers';
 
 export type DetachResult = { ok: true; id: string } | { ok: false; error: string };
 import type { AppState, CellSession, Profile, ProjectDirectory, ProjectFilePreview, SessionInfo, UpdateState, Worktree, WorktreeInspection, WorktreeInspectResult, WorktreeRemoveResult } from '../../../shared/types';
 
 export type { SessionInfo };
+
+// ---- providers (1.3.0) ----
+/**
+ * The answer of `spawnCell`. `cliMissing` = the profile's CLI (Claude, Codex or another provider) is not installed: nothing
+ * was spawned. `promptViaQueue` = the CLI started without the startup prompt, which goes to the cell's prompt queue.
+ * `providerUnavailable` = the profile's provider is unknown, turned off or behind the feature switch: a plain shell started.
+ * `versionBlocked` = the installed version is on the blocklist: the CLI started, the cell warns.
+ */
+export type SpawnResult =
+  | { ok: true; startedWithPrompt?: boolean; promptViaQueue?: boolean; providerUnavailable?: ProviderId; versionBlocked?: { version: string; reason: string } }
+  | { ok: false; error: string; cliMissing?: ProviderId; cliStatus?: CliStatus };
 
 export interface SpawnCellRequest {
   /** Start although the CLI is known to be missing ("Uruchom mimo to"). */
@@ -63,14 +75,14 @@ export interface McApi {
   automation<K extends AutomationOperation>(operation: K, input: AutomationInput<K>): Promise<unknown>;
   /** 1.2.8: the main window's side of the unimux tools for agents (window actions, confirmations, password questions). */
   mcpApp: McpAppApi;
-  /** `cliMissing` = the profile's CLI is not installed: nothing was spawned. */
-  spawnCell(req: SpawnCellRequest): Promise<{ ok: true; startedWithPrompt?: boolean } | { ok: false; error: string; cliMissing?: CliId; cliStatus?: CliStatus }>;
+  /** Starts a cell's terminal and its agent (see SpawnResult). */
+  spawnCell(req: SpawnCellRequest): Promise<SpawnResult>;
   /** Detected Claude Code / Codex binaries (may still be empty while the first scan runs; `cli:changed` follows). */
   cliStatus(): Promise<CliStatusMap>;
-  /** Forgets cached results and detects again (one CLI or both). */
-  cliRecheck(id?: CliId): Promise<CliStatusMap>;
+  /** Forgets cached results and detects again (one built-in provider, or Claude and Codex); other ids are refused. */
+  cliRecheck(id?: ProviderId): Promise<CliStatusMap>;
   /** Opens the official documentation of the CLI (address comes from an allow-list in main). */
-  cliOpenDocs(id: CliId): void;
+  cliOpenDocs(id: ProviderId): void;
   /** Install methods that can work on this machine, each with the exact command (nothing runs). Null for an unknown CLI. */
   installOptions(cli: CliId): Promise<InstallOptions | null>;
   /** Starts the guided install in a visible terminal; main validates {cli, method} against its allow-list. */
@@ -359,6 +371,28 @@ export interface McApi {
   // ---- app (1.3.0) ----
   /** The development feature switches of this run (the defaults, plus MC_FEATURES in builds with the overrides). */
   features(): Promise<FeatureFlags>;
+
+  // ---- providers (1.3.0) ----
+  /**
+   * The `providers:` domain (`ProvidersApi` in src/shared/providers.ts). The methods arrive task by task; each one is listed
+   * here once its channel is registered, until the whole `ProvidersApi` is wired.
+   */
+  providers: {
+    /** Every provider the page shows, with its cached status: built-ins in registry order, custom providers, endpoints. */
+    list(): Promise<ProviderView[]>;
+    /** The text of "Copy diagnostics": no secret values, the home folder as `~`. */
+    diagnostics(id: ProviderId): Promise<string>;
+    /** The CLI versions known to be broken. */
+    blocklist(): Promise<BlockEntry[]>;
+    /** Saves (`value` a string) or removes (`null`) a secret env variable of the provider in the encrypted vault. */
+    setSecret(id: ProviderId, name: string, value: string | null): Promise<{ ok: boolean; error?: 'reserved' | 'vault' }>;
+    /** The names of the provider's secrets (never the values). */
+    secretNames(id: ProviderId): Promise<string[]>;
+  };
+  /** The newest published versions changed (the full map). */
+  on(channel: 'providers:versions', cb: (latest: Record<ProviderId, LatestVersion>) => void): () => void;
+  /** A provider sign-in moved on (browser opened, done, failed, timed out). */
+  on(channel: 'providers:signin', cb: (state: ProviderSignInState) => void): () => void;
 
   // ---- ledger (1.3.0) ----
   /** The usage ledger (Usage page, cell cost): tokens and costs from the transcripts, prices and plans. */

@@ -10,12 +10,13 @@ import {
   swapCells as swapCellsState, uid, updateCell, updateSettings,
 } from '../../shared/state';
 import { canSwapCells, neighborSlot } from '../../shared/gridDrag';
-import { CLI_NAMES, profileAvailable, type CliId, type CliStatusMap } from '../../shared/cliStatus';
+import { CLI_NAMES, isCliId, profileAvailable, type CliId, type CliStatusMap } from '../../shared/cliStatus';
 import { spawnStartsPty } from '../../shared/restartMute';
 import { snapshotCellRects } from './gridMotion';
 import { sessionSearchPaths } from '../../shared/sessionTrack';
 import { sshSpecName, sshStartEffects } from '../../shared/ssh';
-import type { ProviderId } from '../../shared/providers';
+import { providerDisplayName, type ProviderId, type ProviderNameSource } from '../../shared/providers';
+import { addToQueue } from './promptQueue';
 import type { CellSession, Profile, SessionInfo, Snippet, Tab, Worktree, WorktreeInspection, WorktreeInspectResult, WorktreeRemoveResult } from '../../shared/types';
 import { askChoice, askText, getS, getUi, setUi, toast, update, type InstallThen } from './store';
 import { addFolder, updateFolder } from '../../shared/projectFolders';
@@ -236,7 +237,8 @@ export async function spawnCell(cellId: string, mode: 'new' | 'resume', opts: { 
   terminals.prepareSpawn(cellId, mode === 'resume' && sameCli ? cell.session : undefined, { awaitReset: true });
   setUi((ui) => {
     const { [cellId]: _, ...rest } = ui.cellErrors;
-    return { cellErrors: rest };
+    const { [cellId]: __, ...notices } = ui.cellNotices;
+    return { cellErrors: rest, cellNotices: notices };
   });
   const { cols, rows } = terminals.size(cellId);
   let r: Awaited<ReturnType<typeof window.mc.spawnCell>>;
@@ -255,14 +257,26 @@ export async function spawnCell(cellId: string, mode: 'new' | 'resume', opts: { 
   }
   // Without a new pty no reset frame comes: the terminal must not keep ignoring the cell's output.
   terminals.spawnAnswered(cellId, spawnStartsPty(r));
+  // 1.3.0: a provider beyond Claude and Codex started without the prompt: it waits in the cell's prompt queue instead.
+  if (r.ok && r.promptViaQueue && cell.startupPrompt) addToQueue(cellId, cell.startupPrompt);
   // The startup prompt is a one-shot: once main started the CLI with it, later restarts must not send it again.
-  if (r.ok && cell.startupPrompt && (r.startedWithPrompt || mode === 'new')) update((s) => updateCell(s, cellId, { startupPrompt: undefined }));
+  if (r.ok && cell.startupPrompt && (r.startedWithPrompt || r.promptViaQueue || mode === 'new')) update((s) => updateCell(s, cellId, { startupPrompt: undefined }));
+  if (r.ok && r.providerUnavailable) {
+    const text = tr('Dostawca {name} jest niedostępny. Komórka uruchomiła zwykłą powłokę.', { name: providerDisplayName(r.providerUnavailable, getS().settings as ProviderNameSource) });
+    setUi((ui) => ({ cellNotices: { ...ui.cellNotices, [cellId]: text } }));
+  }
+  if (r.ok && r.versionBlocked) {
+    const { version, reason } = r.versionBlocked;
+    const text = tr('{name} {version} ma znane problemy: {reason}. Zaktualizuj, gdy możesz.', { name: providerDisplayName(profile.cli, getS().settings as ProviderNameSource), version, reason: reason.trim().replace(/\.+$/, '') });
+    setUi((ui) => ({ cellNotices: { ...ui.cellNotices, [cellId]: text } }));
+  }
   if (!r.ok && r.cliMissing) {
     // The renderer's picture was stale (still unknown): main knows the CLI is missing.
     const cli = r.cliMissing;
     const known = r.cliStatus ?? { cli, state: 'missing' as const, checkedAt: Date.now() };
     setUi((ui) => ({ cliStatus: { ...ui.cliStatus, [cli]: known } }));
-    return holdForCli(cellId);
+    // Claude and Codex wait behind the install card; another provider (no card yet) shows the error over the cell.
+    if (isCliId(cli)) return holdForCli(cellId);
   }
   if (!r.ok) setUi((ui) => ({ cellErrors: { ...ui.cellErrors, [cellId]: r.error } }));
   else terminals.syncSize(cellId);

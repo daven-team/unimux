@@ -60,6 +60,7 @@ pub const OPEN_COMMANDS: &[(&str, &str)] = &[
     ("mcp:info", "reads the MCP server status"),
     ("cell:alive", "lists running cell ids"),
     ("cli:status", "reads the cached CLI detection"),
+    ("providers:list", "lists the providers with their cached status"),
     ("install:options", "lists the install methods of a CLI"),
     ("install:current", "reads the running install, if any"),
     ("sound:load", "reads the sound file saved in the settings (the path never comes from the renderer)"),

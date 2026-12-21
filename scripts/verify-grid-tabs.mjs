@@ -174,7 +174,7 @@ try {
   await app.click(SECTION, 'Agents');
   await app.until(`!!document.querySelector('#settings-profile-cli-fake')`, 'profile card');
   await app.click('#settings-profile-cli-fake');
-  await app.click('[role=option]', 'claude');
+  await app.click('[role=option]', 'Claude Code');
   await sleep(300);
   // Settings is a tab of the strip: Mod+Tab leaves it (it used to be blocked there).
   if ((await activeKey()) !== 'settings') fail(`Settings not in front: ${await activeKey()}`);

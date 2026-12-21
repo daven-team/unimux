@@ -76,6 +76,13 @@ export function createMcApi(t: McTransport): McApi {
       plans: () => t.invoke('ledger:plans'),
       reset: () => t.invoke('ledger:reset'),
     },
+    providers: {
+      list: () => t.invoke('providers:list'),
+      diagnostics: (id) => t.invoke('providers:diagnostics', id),
+      blocklist: () => t.invoke('providers:blocklist'),
+      setSecret: (id, name, value) => t.invoke('providers:secret:set', id, name, value),
+      secretNames: (id) => t.invoke('providers:secret:names', id),
+    },
     setQuitGuard: (ask) => t.send('app:quitGuard', ask),
     answerQuit: (answer) => t.send('app:quitAnswer', answer),
     reportCellStatus: (cellId, status, reason, hooked, cliEnded, exitCode) => t.send('cell:runtime', cellId, status, reason, hooked, cliEnded, exitCode),

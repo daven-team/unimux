@@ -38,6 +38,7 @@ mod test_record;
 mod update;
 mod update_gate;
 mod update_window;
+mod vault;
 mod webview_import;
 mod windows;
 

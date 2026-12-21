@@ -6,14 +6,14 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 268,
-  "invokeMethods": 221,
+  "methods": 273,
+  "invokeMethods": 226,
   "sendMethods": 44,
   "syncMembers": 3,
-  "channels": 235,
-  "invokeChannels": 191,
+  "channels": 240,
+  "invokeChannels": 196,
   "sendChannels": 44,
-  "events": 50
+  "events": 52
  },
  "ports": [
   "mc:pty-port",
@@ -1150,6 +1150,41 @@
     "showCell"
    ]
   },
+  "providers:blocklist": {
+   "kind": "invoke",
+   "domain": "providers",
+   "methods": [
+    "providers.blocklist"
+   ]
+  },
+  "providers:diagnostics": {
+   "kind": "invoke",
+   "domain": "providers",
+   "methods": [
+    "providers.diagnostics"
+   ]
+  },
+  "providers:list": {
+   "kind": "invoke",
+   "domain": "providers",
+   "methods": [
+    "providers.list"
+   ]
+  },
+  "providers:secret:names": {
+   "kind": "invoke",
+   "domain": "providers",
+   "methods": [
+    "providers.secretNames"
+   ]
+  },
+  "providers:secret:set": {
+   "kind": "invoke",
+   "domain": "providers",
+   "methods": [
+    "providers.setSecret"
+   ]
+  },
   "sessions:list": {
    "kind": "invoke",
    "domain": "agents",
@@ -2260,6 +2295,28 @@
    ]
   },
   {
+   "name": "providers:versions",
+   "domain": "providers",
+   "params": [
+    {
+     "name": "latest",
+     "type": "Record<ProviderId, LatestVersion>",
+     "optional": false
+    }
+   ]
+  },
+  {
+   "name": "providers:signin",
+   "domain": "providers",
+   "params": [
+    {
+     "name": "state",
+     "type": "ProviderSignInState",
+     "optional": false
+    }
+   ]
+  },
+  {
    "name": "ledger:changed",
    "domain": "ledger",
    "params": [
@@ -2425,7 +2482,7 @@
      "optional": false
     }
    ],
-   "returns": "Promise<{ ok: true; startedWithPrompt?: boolean } | { ok: false; error: string; cliMissing?: CliId; cliStatus?: CliStatus }>",
+   "returns": "Promise<SpawnResult>",
    "call": "t.invoke('cell:spawn', req)"
   },
   {
@@ -2702,6 +2759,79 @@
    "params": [],
    "returns": "Promise<{ ok: boolean }>",
    "call": "t.invoke('ledger:reset')"
+  },
+  {
+   "path": "providers.list",
+   "kind": "invoke",
+   "channel": "providers:list",
+   "domain": "providers",
+   "params": [],
+   "returns": "Promise<ProviderView[]>",
+   "call": "t.invoke('providers:list')"
+  },
+  {
+   "path": "providers.diagnostics",
+   "kind": "invoke",
+   "channel": "providers:diagnostics",
+   "domain": "providers",
+   "params": [
+    {
+     "name": "id",
+     "type": "ProviderId",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<string>",
+   "call": "t.invoke('providers:diagnostics', id)"
+  },
+  {
+   "path": "providers.blocklist",
+   "kind": "invoke",
+   "channel": "providers:blocklist",
+   "domain": "providers",
+   "params": [],
+   "returns": "Promise<BlockEntry[]>",
+   "call": "t.invoke('providers:blocklist')"
+  },
+  {
+   "path": "providers.setSecret",
+   "kind": "invoke",
+   "channel": "providers:secret:set",
+   "domain": "providers",
+   "params": [
+    {
+     "name": "id",
+     "type": "ProviderId",
+     "optional": false
+    },
+    {
+     "name": "name",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "value",
+     "type": "string | null",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ ok: boolean; error?: 'reserved' | 'vault' }>",
+   "call": "t.invoke('providers:secret:set', id, name, value)"
+  },
+  {
+   "path": "providers.secretNames",
+   "kind": "invoke",
+   "channel": "providers:secret:names",
+   "domain": "providers",
+   "params": [
+    {
+     "name": "id",
+     "type": "ProviderId",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<string[]>",
+   "call": "t.invoke('providers:secret:names', id)"
   },
   {
    "path": "setQuitGuard",

@@ -76,6 +76,7 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
   const focused = useStore((st) => st.ui.focusedCellId === cell.id);
   const mcpInfo = useStore((st) => st.ui.mcpInfo);
   const error = useStore((st) => st.ui.cellErrors[cell.id]);
+  const notice = useStore((st) => st.ui.cellNotices[cell.id]);
   const epoch = useStore((st) => st.ui.epoch);
   const cliStatus = useStore((st) => st.ui.cliStatus);
   const held = useStore((st) => st.ui.heldCells[cell.id] === true);
@@ -378,6 +379,12 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
           <div data-testid="cell-hint" className="cell-hint" role="status">
             <span className="grow">{tr("Terminal wysyłał zdarzenia myszy do powłoki - zresetowano tryb")}</span>
             <button className="btn small" onClick={() => setFloodHint(false)}>{tr("Zamknij")}</button>
+          </div>
+        )}
+        {notice && !error && !floodHint && (
+          <div data-testid="cell-notice" className="cell-hint" role="status">
+            <span className="grow">{notice}</span>
+            <button className="btn small" onClick={() => setUi((ui) => { const { [cell.id]: _, ...rest } = ui.cellNotices; return { cellNotices: rest }; })}>{tr("Zamknij")}</button>
           </div>
         )}
         {error && (

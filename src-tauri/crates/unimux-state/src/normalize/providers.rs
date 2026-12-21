@@ -1,6 +1,8 @@
-//! Provider settings normalizers (plan 04, PR-1 and PR-3): `settings.providers`, `settings.defaultProvider`, `settings.customProviders` and `settings.endpoints`.
+//! Provider settings normalizers (plan 04, PR-1 and PR-3): `settings.providers`, `settings.defaultProvider`,
+//! `settings.defaultModel`, `settings.customProviders` and `settings.endpoints`.
 //!
-//! `normalize_providers` is the twin of `normalizeProviderPrefsMap` (src/shared/providers.ts); the normalize goldens check
+//! Each is the twin of its TS normalizer in src/shared/providers.ts (`normalize_providers` of `normalizeProviderPrefsMap`,
+//! `normalize_custom_providers` of `normalizeCustomProviders` and so on); the normalize goldens check
 //! both byte for byte.
 
 use super::js;
@@ -34,7 +36,10 @@ fn is_provider_key(key: &str) -> bool {
 
 /// `/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/`
 fn is_model_name(v: &Value) -> bool {
-    let Some(s) = v.as_str() else { return false };
+    v.as_str().is_some_and(is_model_str)
+}
+
+fn is_model_str(s: &str) -> bool {
     let b = s.as_bytes();
     (1..=128).contains(&b.len())
         && b[0].is_ascii_alphanumeric()
@@ -83,29 +88,7 @@ fn normalize_prefs(id: &str, raw: &Map<String, Value>) -> Value {
         }
     }
     if let Some(list) = raw.get("env").and_then(Value::as_array) {
-        // The last value of a repeated name wins; the name keeps its first place (a JS Map).
-        let mut env: Map<String, Value> = Map::new();
-        for item in list {
-            let Some(item) = item.as_object() else { continue };
-            let (Some(name), Some(value)) = (item.get("name").and_then(Value::as_str), item.get("value").and_then(Value::as_str))
-            else {
-                continue;
-            };
-            if !is_env_name(name) || js::len16(value) > MAX_ENV_VALUE || is_reserved_env(name, id) {
-                continue;
-            }
-            env.insert(name.to_string(), Value::from(value));
-        }
-        let items: Vec<Value> = env
-            .into_iter()
-            .take(MAX_ENV)
-            .map(|(name, value)| {
-                let mut pair = Map::new();
-                pair.insert("name".into(), Value::String(name));
-                pair.insert("value".into(), value);
-                Value::Object(pair)
-            })
-            .collect();
+        let items = normalize_env_list(list, id);
         if !items.is_empty() {
             out.insert("env".into(), Value::Array(items));
         }
@@ -113,9 +96,34 @@ fn normalize_prefs(id: &str, raw: &Map<String, Value>) -> Value {
     Value::Object(out)
 }
 
+/// `normalizeEnvList`: valid names, values of at most 8192 UTF-16 units, no reserved name; the last value of a repeated name
+/// wins and the name keeps its first place (a JS Map); at most 64.
+fn normalize_env_list(list: &[Value], id: &str) -> Vec<Value> {
+    let mut env: Map<String, Value> = Map::new();
+    for item in list {
+        let Some(item) = item.as_object() else { continue };
+        let (Some(name), Some(value)) = (item.get("name").and_then(Value::as_str), item.get("value").and_then(Value::as_str))
+        else {
+            continue;
+        };
+        if !is_env_name(name) || js::len16(value) > MAX_ENV_VALUE || is_reserved_env(name, id) {
+            continue;
+        }
+        env.insert(name.to_string(), Value::from(value));
+    }
+    env.into_iter()
+        .take(MAX_ENV)
+        .map(|(name, value)| {
+            let mut pair = Map::new();
+            pair.insert("name".into(), Value::String(name));
+            pair.insert("value".into(), value);
+            Value::Object(pair)
+        })
+        .collect()
+}
+
 /// `settings.providers`: None unless a plain object. Keys must look like provider ids; `custom-*` and `endpoint-*` keys stay
-/// only while their custom provider or endpoint is in `customs` (the raw `customProviders` and `endpoints` arrays,
-/// concatenated by the caller; items without a string id count for nothing); other unknown keys stay (a newer build's
+/// only while their custom provider or endpoint is in `customs` (see [`customs_of`]); other unknown keys stay (a newer build's
 /// provider). Each entry keeps only the fields it can trust; an entry that is not an object is dropped.
 pub fn normalize_providers(v: Option<&Value>, customs: Option<&Value>) -> Option<Value> {
     let map = v?.as_object()?;
@@ -134,18 +142,202 @@ pub fn normalize_providers(v: Option<&Value>, customs: Option<&Value>) -> Option
     Some(Value::Object(out))
 }
 
-/// The `customs` of [`normalize_providers`] from raw settings: `customProviders` then `endpoints` (arrays only).
-pub fn customs_of(settings: Option<&Value>) -> Value {
-    let list = |k: &str| js::get(settings, k).and_then(Value::as_array).cloned().unwrap_or_default();
-    let mut all = list("customProviders");
-    all.extend(list("endpoints"));
-    Value::Array(all)
+/// The `customs` of [`normalize_providers`]: the normalized `customProviders` then `endpoints`, so an item that was dropped
+/// takes its settings along at once.
+pub fn customs_of(custom_providers: Option<&Value>, endpoints: Option<&Value>) -> Value {
+    Value::Array([custom_providers, endpoints].into_iter().flatten().filter_map(Value::as_array).flatten().cloned().collect())
+}
+
+const MAX_CUSTOMS: usize = 50;
+const MAX_NAME: usize = 80;
+const MAX_COMMAND: usize = 1024;
+const MAX_ARGS: usize = 64;
+const MAX_ARG: usize = 1024;
+const MAX_BASE_URL: usize = 2048;
+const MAX_SECRET_ENV: usize = 8;
+
+/// `/^<prefix>[a-z0-9-]{1,40}$/`
+fn is_prefixed_id(id: &str, prefix: &str) -> bool {
+    id.strip_prefix(prefix).is_some_and(|slug| {
+        (1..=40).contains(&slug.len()) && slug.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    })
+}
+
+/// `/^https?:\/\/[^\s/?#]+(?:[/?#]\S*)?$/`: http or https, a host part, no white space.
+fn is_base_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("http://").or_else(|| url.strip_prefix("https://")) else { return false };
+    rest.chars().next().is_some_and(|c| !matches!(c, '/' | '?' | '#')) && !js::has_space(rest)
+}
+
+/// `trimmedText`: a string trimmed to 1..max UTF-16 units.
+fn trimmed_text(v: Option<&Value>, max: usize) -> Option<&str> {
+    let t = js::trim(v?.as_str()?);
+    (1..=max).contains(&js::len16(t)).then_some(t)
+}
+
+/// `normalizeCustomList`: the items `one` accepts, the first of a repeated id, at most 50.
+fn normalize_custom_list(v: Option<&Value>, one: impl Fn(&Map<String, Value>) -> Option<(String, Value)>) -> Option<Value> {
+    let list = v?.as_array()?;
+    let mut ids: Vec<String> = Vec::new();
+    let mut out = Vec::new();
+    for raw in list {
+        if out.len() >= MAX_CUSTOMS {
+            break;
+        }
+        let Some(raw) = raw.as_object() else { continue };
+        let Some((id, item)) = one(raw) else { continue };
+        if !ids.contains(&id) {
+            ids.push(id);
+            out.push(item);
+        }
+    }
+    Some(Value::Array(out))
+}
+
+/// `settings.customProviders` (TS `normalizeCustomProviders`): None unless an array. An item needs a `custom-<slug>` id, a
+/// name (trimmed, 1..80) and a command (trimmed, 1..1024); args keep their strings of at most 1024 units (at most 64); env
+/// follows the prefs env rules; mode is `cli` unless `acp` or `both`; loginCommand (trimmed, at most 1024) only when not
+/// empty. At most 50; a repeated id keeps the first.
+pub fn normalize_custom_providers(v: Option<&Value>) -> Option<Value> {
+    normalize_custom_list(v, |raw| {
+        let id = raw.get("id").and_then(Value::as_str).filter(|id| is_prefixed_id(id, "custom-"))?;
+        let name = trimmed_text(raw.get("name"), MAX_NAME)?;
+        let command = trimmed_text(raw.get("command"), MAX_COMMAND)?;
+        let args: Vec<Value> = raw
+            .get("args")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter(|x| x.as_str().is_some_and(|s| js::len16(s) <= MAX_ARG)).take(MAX_ARGS).cloned().collect())
+            .unwrap_or_default();
+        let env = raw.get("env").and_then(Value::as_array).map(|l| normalize_env_list(l, id)).unwrap_or_default();
+        let mode = raw.get("mode").and_then(Value::as_str).filter(|m| matches!(*m, "acp" | "both")).unwrap_or("cli");
+        let mut out = Map::new();
+        out.insert("id".into(), Value::from(id));
+        out.insert("name".into(), Value::from(name));
+        out.insert("command".into(), Value::from(command));
+        out.insert("args".into(), Value::Array(args));
+        out.insert("env".into(), Value::Array(env));
+        out.insert("mode".into(), Value::from(mode));
+        if let Some(login) = trimmed_text(raw.get("loginCommand"), MAX_COMMAND) {
+            out.insert("loginCommand".into(), Value::from(login));
+        }
+        Some((id.to_string(), Value::Object(out)))
+    })
+}
+
+/// `settings.endpoints` (TS `normalizeEndpoints`): None unless an array. An item needs an `endpoint-<slug>` id, a name
+/// (trimmed, 1..80), an http or https base URL (trimmed, at most 2048), `api` `openai` or `anthropic` and a valid model
+/// (trimmed); `runsIn` is always `opencode`; secretEnv keeps valid, not reserved env names once (at most 8). At most 50; a
+/// repeated id keeps the first.
+pub fn normalize_endpoints(v: Option<&Value>) -> Option<Value> {
+    normalize_custom_list(v, |raw| {
+        let id = raw.get("id").and_then(Value::as_str).filter(|id| is_prefixed_id(id, "endpoint-"))?;
+        let name = trimmed_text(raw.get("name"), MAX_NAME)?;
+        let base_url = trimmed_text(raw.get("baseUrl"), MAX_BASE_URL).filter(|u| is_base_url(u))?;
+        let model = normalize_default_model(raw.get("model"))?;
+        let api = raw.get("api").and_then(Value::as_str).filter(|a| matches!(*a, "openai" | "anthropic"))?;
+        let mut secret_env: Vec<Value> = Vec::new();
+        for n in raw.get("secretEnv").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default() {
+            if secret_env.len() >= MAX_SECRET_ENV {
+                break;
+            }
+            if let Some(n) = n.as_str().filter(|n| is_env_name(n) && !is_reserved_env(n, id))
+                && !secret_env.iter().any(|s| s == n)
+            {
+                secret_env.push(Value::from(n));
+            }
+        }
+        let mut out = Map::new();
+        out.insert("id".into(), Value::from(id));
+        out.insert("name".into(), Value::from(name));
+        out.insert("baseUrl".into(), Value::from(base_url));
+        out.insert("api".into(), Value::from(api));
+        out.insert("model".into(), model);
+        out.insert("runsIn".into(), Value::from("opencode"));
+        out.insert("secretEnv".into(), Value::Array(secret_env));
+        Some((id.to_string(), Value::Object(out)))
+    })
+}
+
+/// `settings.defaultProvider` (TS `normalizeDefaultProvider`): a string that looks like a provider id (unknown ids too, for a
+/// newer build), else None.
+pub fn normalize_default_provider(v: Option<&Value>) -> Option<Value> {
+    v?.as_str().filter(|s| is_provider_key(s)).map(Value::from)
+}
+
+/// `settings.defaultModel` (TS `normalizeDefaultModel`): trimmed and a valid model name, else None.
+pub fn normalize_default_model(v: Option<&Value>) -> Option<Value> {
+    let t = js::trim(v?.as_str()?);
+    is_model_str(t).then(|| Value::from(t))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn custom_providers_endpoints_and_the_default_provider_match_the_ts_rules() {
+        assert_eq!(
+            normalize_custom_providers(Some(
+                &json!([{ "id": "custom-gw", "name": " GW ", "command": "gw", "args": ["-x", 3], "env": [{ "name": "PATH", "value": "x" }], "mode": "weird" }, { "id": "bad", "name": "x", "command": "y" }])
+            )),
+            Some(json!([{ "id": "custom-gw", "name": "GW", "command": "gw", "args": ["-x"], "env": [], "mode": "cli" }]))
+        );
+        assert_eq!(
+            normalize_endpoints(Some(
+                &json!([{ "id": "endpoint-a", "name": "A", "baseUrl": "ftp://x", "api": "openai", "model": "m", "runsIn": "opencode", "secretEnv": [] }])
+            )),
+            Some(json!([]))
+        );
+        assert_eq!(
+            normalize_endpoints(Some(
+                &json!([{ "id": "endpoint-a", "name": "A", "baseUrl": "https://x/v1", "api": "anthropic", "model": "m", "runsIn": "other", "secretEnv": ["K"] }])
+            )),
+            Some(
+                json!([{ "id": "endpoint-a", "name": "A", "baseUrl": "https://x/v1", "api": "anthropic", "model": "m", "runsIn": "opencode", "secretEnv": ["K"] }])
+            )
+        );
+        assert_eq!(normalize_default_provider(Some(&json!("future-x"))), Some(json!("future-x")));
+        assert_eq!(normalize_default_provider(Some(&json!("NOPE"))), None);
+    }
+
+    #[test]
+    fn repeated_ids_caps_and_untrusted_items_match_the_ts_rules() {
+        let many: Vec<Value> =
+            (0..60).map(|i| json!({ "id": format!("custom-c{i}"), "name": format!("C{i}"), "command": "c" })).collect();
+        assert_eq!(normalize_custom_providers(Some(&Value::Array(many))).unwrap().as_array().unwrap().len(), 50);
+        assert_eq!(
+            normalize_custom_providers(Some(&json!([
+                { "id": "custom-a", "name": "First", "command": " a ", "mode": "both", "loginCommand": "  a login ", "env": [{ "name": "K", "value": "1" }, { "name": "K", "value": "2" }] },
+                { "id": "custom-a", "name": "Second", "command": "b" },
+                { "id": "custom-n", "name": "   ", "command": "n" },
+                { "id": "custom-c", "name": "C", "command": "c", "args": "x", "mode": "acp", "loginCommand": "   " },
+                "custom-z"
+            ]))),
+            Some(json!([
+                { "id": "custom-a", "name": "First", "command": "a", "args": [], "env": [{ "name": "K", "value": "2" }], "mode": "both", "loginCommand": "a login" },
+                { "id": "custom-c", "name": "C", "command": "c", "args": [], "env": [], "mode": "acp" }
+            ]))
+        );
+        assert_eq!(normalize_custom_providers(Some(&json!("x"))), None);
+        assert_eq!(
+            normalize_endpoints(Some(&json!([
+                { "id": "endpoint-k", "name": "K", "baseUrl": " http://127.0.0.1:11434/v1 ", "api": "openai", "model": " qwen3-coder ", "secretEnv": ["A", "A", "PATH", "1X", 7, "B"] },
+                { "id": "endpoint-k", "name": "Again", "baseUrl": "https://x", "api": "openai", "model": "m", "secretEnv": [] },
+                { "id": "endpoint-s", "name": "S", "baseUrl": "https://a b", "api": "openai", "model": "m", "secretEnv": [] },
+                { "id": "endpoint-h", "name": "H", "baseUrl": "https://", "api": "openai", "model": "m", "secretEnv": [] },
+                { "id": "endpoint-m", "name": "M", "baseUrl": "https://x", "api": "openai", "model": "bad model", "secretEnv": [] },
+                { "id": "endpoint-p", "name": "P", "baseUrl": "https://x", "api": "gemini", "model": "m" }
+            ]))),
+            Some(
+                json!([{ "id": "endpoint-k", "name": "K", "baseUrl": "http://127.0.0.1:11434/v1", "api": "openai", "model": "qwen3-coder", "runsIn": "opencode", "secretEnv": ["A", "B"] }])
+            )
+        );
+        assert_eq!(normalize_endpoints(Some(&Value::Null)), None);
+        assert_eq!(normalize_default_provider(Some(&json!(7))), None);
+        assert_eq!(normalize_default_model(Some(&json!(" gpt-5 "))), Some(json!("gpt-5")));
+        assert_eq!(normalize_default_model(Some(&json!("bad model"))), None);
+    }
     #[test]
     fn normalize_providers_matches_the_ts_rules() {
         let v = json!({

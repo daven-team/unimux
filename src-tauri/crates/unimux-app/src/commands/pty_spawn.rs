@@ -21,6 +21,14 @@
 //!    arguments of the launch line and the shell follows it in the same terminal (no shell idles under every agent); the
 //!    typed line stays where that is not certain (unimux-agents launch::direct) and with MC_AGENT_VIA_SHELL=1.
 //!
+//! 1.3.0 (Task CL-1b): the launch plan (`pty_provider::launch_plan`) picks the path first. Claude and Codex keep theirs
+//! (Claude only gains `DISABLE_AUTOUPDATER=1` when the user lets unimux update it). Every agent cell gets the environment the
+//! user gave its provider, secrets included (`ProviderService::spawn_env`, Task PR-3c); a Codex gateway also needs `-c`
+//! overrides. A version on the blocklist still starts and the answer names the reason (`versionBlocked`). Another enabled provider gets its own
+//! detection, its registry env, no MCP and no hook files, and its startup prompt goes through the prompt queue
+//! (`promptViaQueue`). An unavailable provider (unknown id, turned off, the feature off) starts the plain shell and the
+//! answer names it (`providerUnavailable`).
+//!
 //! A failure anywhere answers `{ok: false, error}` with the translated "Nie udało się uruchomić terminala: {error}" (the
 //! cell shows it), never a rejected call that leaves the cell blank with an MCP token issued.
 //!
@@ -39,16 +47,20 @@ use unimux_agents::hooks::claude::bypass_proxy_for_hooks;
 use unimux_agents::hooks::route::find_cell;
 use unimux_agents::launch::mcp_config::prepare_cell_mcp;
 use unimux_agents::launch::{self, LaunchOptions, Profile, PromptFile, Shell, team};
+use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;
 use unimux_core::utf16::js_trim;
 use unimux_ipc::RouterBuilder;
+use unimux_providers::ProviderId;
 use unimux_pty::manager::{AgentLaunch, SpawnRequest};
 use unimux_pty::shell::ShellKind;
 use unimux_state::normalize::js::truthy;
 
+use super::pty_provider::{self, ProviderLaunch};
 use super::{end_cell_mcp, host, service};
 use crate::context::AppContext;
 use crate::hooks::PLATFORM;
+use crate::providers::{ProviderService, cli_block_warning, set_env};
 
 /// How long a spawn waits for its CLI's detection (index.ts `CLI_WAIT_MS`).
 pub const CLI_WAIT_MS: u64 = 7000;
@@ -158,7 +170,9 @@ fn direct_agent(
     if detected.is_some_and(|s| s.state == CliState::Found && s.source == Some(CliSource::Shell)) {
         return None;
     }
-    let direct = launch::direct::direct_launch(profile, opts, env, std::path::Path::new(cwd))?;
+    // A provider beyond Claude and Codex prefers the path its detection found (Claude and Codex ignore it, as in 1.2.8).
+    let found = detected.filter(|s| s.state == CliState::Found).and_then(|s| s.path.as_deref()).map(std::path::Path::new);
+    let direct = launch::direct::direct_launch_found(profile, opts, env, std::path::Path::new(cwd), found)?;
     Some(AgentLaunch {
         file: direct.file,
         cmdline: direct.cmdline,
@@ -200,9 +214,17 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         return Ok(fatal());
     }
     let cell = req.cell.as_str();
-    let profile_cli = req.profile.cli.as_str();
-    let is_claude = profile_cli == "claude";
-    let is_codex = profile_cli == "codex";
+    let plan = pty_provider::launch_plan(&ctx.state.get(), req.profile.cli.as_str(), ctx.features.on(FeatureId::Providers));
+    // An unavailable provider starts the cell's plain shell (1.2.8 does that for an id it does not know).
+    let shell_profile = Profile { cli: "shell".into(), args: String::new() };
+    let profile = if matches!(plan, ProviderLaunch::Unavailable { .. }) { &shell_profile } else { &req.profile };
+    let profile_cli = profile.cli.as_str();
+    let is_claude = matches!(plan, ProviderLaunch::Claude);
+    let is_codex = matches!(plan, ProviderLaunch::Codex);
+    let provider = match &plan {
+        ProviderLaunch::Provider { id, descriptor, updates_by_unimux } => Some((id, descriptor, *updates_by_unimux)),
+        _ => None,
+    };
     // Taken before the first await: a kill while the folder or the CLI is being checked must not be undone by this spawn.
     let kills_before = host().kill_count(cell);
     // No agent starts before the hook and MCP servers have their ports, nor a Claude cell before the account recovery.
@@ -229,9 +251,52 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
             }));
         }
     }
-    let base = detector.apply_env(base_env(cell), cli).await;
+    if let Some((id, d, _)) = provider
+        && !req.force
+    {
+        // The same rule for every other provider: only a definite "missing" refuses.
+        let status = detector.get_provider(id, GetOptions { wait_ms: CLI_WAIT_MS, force: false }).await;
+        if status.state == CliState::Missing {
+            host().spawn_refused(ctx, cell);
+            return Ok(json!({
+                "ok": false,
+                "error": tr(ctx, "{name} nie jest zainstalowany", &[("name", &d.display_name)]),
+                "cliMissing": id,
+                "cliStatus": serde_json::to_value(&status).unwrap_or(Value::Null),
+            }));
+        }
+    }
+    let mut base = match provider {
+        Some((id, ..)) => detector.apply_env_for(base_env(cell), Some(id)).await,
+        None => detector.apply_env(base_env(cell), cli).await,
+    };
     // The version of the claude this cell's PATH really starts (an older install earlier on the PATH must not get http hooks).
     let claude_version = if is_claude { detector.version_for(CliId::Claude, &base, VERSION_WAIT_MS).await } else { None };
+    // What the user gave the provider (its settings and secrets). The secrets are decrypted off the async threads.
+    let agent = match &plan {
+        ProviderLaunch::Claude => ProviderId::new(ProviderId::CLAUDE),
+        ProviderLaunch::Codex => ProviderId::new(ProviderId::CODEX),
+        ProviderLaunch::Provider { id, .. } => Some(id.clone()),
+        ProviderLaunch::Shell | ProviderLaunch::Unavailable { .. } => None,
+    };
+    let mut extra_args = Vec::new();
+    let mut version_blocked = None;
+    if let Some(id) = agent {
+        let service = ProviderService::get(ctx);
+        service.refresh_blocklist();
+        let version = claude_version.clone().or_else(|| service.version(&id));
+        version_blocked = cli_block_warning(id.as_str(), version.as_deref(), &service.blocklist())
+            .map(|entry| json!({ "version": version, "reason": entry.reason }));
+        let read = move || (service.spawn_env(&id), service.extra_args(&id));
+        let (env, args) = tauri::async_runtime::spawn_blocking(read).await.map_err(|e| e.to_string())?;
+        extra_args = args;
+        for (name, value) in env {
+            // The cell's own id is unimux's: the hooks find the cell by it.
+            if !name.eq_ignore_ascii_case("MC_CELL_ID") {
+                set_env(&mut base, name, value);
+            }
+        }
+    }
     if host().kill_count(cell) != kills_before {
         return Ok(json!({ "ok": true })); // the cell was closed while the CLI was being looked up
     }
@@ -275,7 +340,11 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     let tasks = state.pointer("/automation/tasks").and_then(Value::as_array).unwrap_or(&empty);
     // 1.1.4: a role cell starts a new conversation with the tasks of its inbox it has not claimed; a resume the user asked
     // for gets a short note.
-    let prompt_text: Option<String> = if !resume {
+    // A provider beyond Claude and Codex takes no prompt on its command line: the renderer queues it (`promptViaQueue`).
+    let prompt_via_queue = provider.is_some() && startup_prompt.is_some_and(|t| !js_trim(t).is_empty());
+    let prompt_text: Option<String> = if provider.is_some() {
+        None
+    } else if !resume {
         match &role {
             Some(r) => team::startup_task_prompt(tasks, cell, r, req.startup_prompt.as_deref()),
             None => req.startup_prompt.clone(),
@@ -312,7 +381,10 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     }
     // The token reaches Claude through its per-cell --mcp-config file only; Codex can only read it from a variable. 1.2.8:
     // a cell without a role gets it too while Settings > Agents allows unimux tools for agents (app tools, no team tools).
-    let has_mcp = profile_cli != "shell" && find_cell(&state, cell).is_some_and(|c| unimux_mcp::automation::mcp_cell(&state, c));
+    // Providers beyond Claude and Codex get MCP through Agent mode only.
+    let has_mcp = profile_cli != "shell"
+        && provider.is_none()
+        && find_cell(&state, cell).is_some_and(|c| unimux_mcp::automation::mcp_cell(&state, c));
     let server = crate::commands::mcp::server();
     let mcp = match (has_mcp, server.as_ref().and_then(|s| s.url().map(|u| (s, u)))) {
         (true, Some((server, url))) => {
@@ -352,12 +424,19 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         resume_prompt: if resume { initial_prompt.clone() } else { None },
         system_prompt,
         exit_url,
+        descriptor: provider.map(|(_, d, _)| d.clone()),
+        updates_by_unimux: provider.is_some_and(|(_, _, by_unimux)| by_unimux),
+        extra_args,
     };
-    let command = launch::build_launch_command(&req.profile, &opts).map_err(str::to_string)?;
+    let command = launch::build_launch_command(profile, &opts).map_err(str::to_string)?;
     // Windows: the CLI as the terminal's own process (no shell idles under it), the shell after it; the line stays the
     // fallback (launch::direct says when) and the way back for A/B (MC_AGENT_VIA_SHELL=1, check builds).
     let agent = if command.is_some() && cfg!(windows) && !ctx.overrides.agent_via_shell {
-        direct_agent(&req.profile, &opts, &env, &req.cwd, cli.and_then(|id| detector.peek(id)).as_ref())
+        let detected = match provider {
+            Some((id, ..)) => detector.peek_provider(id.as_str()),
+            None => cli.and_then(|id| detector.peek(id)),
+        };
+        direct_agent(profile, &opts, &env, &req.cwd, detected.as_ref())
     } else {
         None
     };
@@ -390,7 +469,17 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     if !ctx.timer.has("first-spawn") {
         ctx.mark("first-spawn");
     }
-    Ok(json!({ "ok": true, "startedWithPrompt": initial_prompt.is_some() }))
+    let mut answer = json!({ "ok": true, "startedWithPrompt": initial_prompt.is_some() });
+    if prompt_via_queue {
+        answer["promptViaQueue"] = Value::Bool(true);
+    }
+    if let Some(blocked) = version_blocked {
+        answer["versionBlocked"] = blocked;
+    }
+    if let ProviderLaunch::Unavailable { id } = &plan {
+        answer["providerUnavailable"] = Value::String(id.clone());
+    }
+    Ok(answer)
 }
 
 #[cfg(test)]

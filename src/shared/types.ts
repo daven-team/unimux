@@ -16,7 +16,7 @@ import type { SftpPlaces } from './sftpView';
 import type { DbConnection } from './db';
 import type { StripScope } from './workspaceOrder';
 import type { PromptQueue } from './promptQueue';
-import type { ProviderId, ProviderPrefs } from './providers';
+import type { CustomProvider, EndpointProvider, ProviderId, ProviderPrefs } from './providers';
 import type { AppMode } from './appMode';
 import type { RailPins } from './sidebarPanels';
 import type { AgentModeSettings } from './chat';
@@ -268,6 +268,14 @@ export interface Settings {
   railPins?: RailPins;
   /** 1.3.0: per-provider settings (shared/providers.ts normalizeProviderPrefsMap); absent until the first change. */
   providers?: Record<ProviderId, ProviderPrefs>;
+  /** 1.3.0: the provider of new grids and agents (shared/providers.ts normalizeDefaultProvider); absent = Claude. */
+  defaultProvider?: ProviderId;
+  /** 1.3.0: the model of new agents (normalizeDefaultModel); absent = the provider's own default. */
+  defaultModel?: string;
+  /** 1.3.0: the user's own provider commands, edited only in the settings form (normalizeCustomProviders). */
+  customProviders?: CustomProvider[];
+  /** 1.3.0: OpenAI or Anthropic compatible endpoints run through OpenCode (normalizeEndpoints). */
+  endpoints?: EndpointProvider[];
   /** 1.3.0: Agent mode limits and open threads (shared/chat.ts normalizeAgentModeSettings); absent until the first change. */
   agentMode?: AgentModeSettings;
   /** 1.3.0: what each account's plan costs a month, keyed by account key (shared/usageLedger.ts normalizeUsagePlans); absent until the first one is set. */

@@ -86,6 +86,8 @@ export interface Ui {
   modal: Modal | null;
   dialog: Dialog | null;
   cellErrors: Record<string, string>;
+  /** 1.3.0: a notice over a running cell (its provider was unavailable, a plain shell started); the cell's next start clears it. */
+  cellNotices: Record<string, string>;
   missingPaths: Record<string, true>;
   /** Conversation titles by session id (from Claude/Codex transcripts) - default cell labels. */
   sessionTitles: Record<string, string>;
@@ -156,6 +158,7 @@ export const useStore = create<Store>((set, get) => ({
     modal: null,
     dialog: null,
     cellErrors: {},
+    cellNotices: {},
     missingPaths: {},
     sessionTitles: {},
     epoch: 0,

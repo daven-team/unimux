@@ -157,6 +157,11 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "notes:image:save": "invoke",
   "notify": "send",
   "notify:show": "send",
+  "providers:blocklist": "invoke",
+  "providers:diagnostics": "invoke",
+  "providers:list": "invoke",
+  "providers:secret:names": "invoke",
+  "providers:secret:set": "invoke",
   "sessions:list": "invoke",
   "sftp:answerConflict": "invoke",
   "sftp:cancel": "invoke",
@@ -292,5 +297,7 @@ export const EVENTS: readonly string[] = [
   "mcp:app-action",
   "mcp:confirm",
   "mcp:secret",
+  "providers:versions",
+  "providers:signin",
   "ledger:changed"
 ];

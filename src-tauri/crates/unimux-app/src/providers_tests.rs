@@ -1,0 +1,229 @@
+use super::*;
+use serde_json::json;
+use unimux_agents::cli::status::CliStatusMap;
+
+#[test]
+fn secrets_reach_the_cell_env_but_never_the_command_line() {
+    let d = unimux_providers::registry().get("grok").unwrap();
+    let prefs = json!({ "env": [{ "name": "GROK_LOG", "value": "info" }] });
+    let env = compose_spawn_env(d, Some(&prefs), vec![("XAI_API_KEY".into(), "xai-SECRET".into())], true, &|s| s.to_string());
+    assert!(env.contains(&("XAI_API_KEY".to_string(), "xai-SECRET".to_string())));
+    assert!(env.contains(&("GROK_LOG".to_string(), "info".to_string())));
+    let profile = unimux_agents::launch::Profile { cli: "grok".into(), args: String::new() };
+    let opts = unimux_agents::launch::LaunchOptions { descriptor: Some(d.clone()), ..Default::default() };
+    let line = unimux_agents::launch::build_cli_command(&profile, &opts).unwrap().unwrap();
+    assert!(!line.contains("xai-SECRET"));
+}
+
+#[test]
+fn diagnostics_redact_secrets_and_tokens() {
+    let prefs = json!({ "env": [{ "name": "GROK_AUTH_TOKEN", "value": "abc123" }, { "name": "GROK_LOG", "value": "info" }, { "name": "X", "value": "sk-live-999" }] });
+    let text = diagnostics::diagnostics_text(&diagnostics::DiagInputs {
+        provider: "grok",
+        home: "/Users/a",
+        binary: Some("/Users/a/.local/bin/grok"),
+        prefs: Some(&prefs),
+        vault_names: &["XAI_API_KEY".to_string()],
+        log_tail: &["token=eyJhbGciOi.payload.sig".to_string()],
+        ..Default::default()
+    });
+    for leaked in ["abc123", "sk-live-999", "eyJhbGciOi", "/Users/a/"] {
+        assert!(!text.contains(leaked), "{leaked} leaked:\n{text}");
+    }
+    assert!(text.contains("GROK_LOG=info"));
+    assert!(text.contains("XAI_API_KEY"));
+    assert!(text.contains("~/.local/bin/grok"));
+}
+
+#[test]
+fn blocked_versions_warn_in_cli_mode() {
+    let e = vec![unimux_providers::blocklist::BlockEntry {
+        provider: "qwen".into(),
+        versions: "<0.2.0".into(),
+        reason: "loses edits".into(),
+        since: "2026-12-01".into(),
+    }];
+    assert_eq!(cli_block_warning("qwen", Some("0.1.5"), &e).map(|b| b.reason), Some("loses edits".to_string()));
+    assert!(cli_block_warning("qwen", Some("0.2.0"), &e).is_none());
+    assert!(cli_block_warning("qwen", None, &e).is_none());
+}
+
+#[test]
+fn list_follows_the_switch_and_computes_status() {
+    let state = json!({ "settings": { "providers": { "gemini": { "enabled": true } } }, "profiles": [], "projects": [] });
+    let mut statuses = CliStatusMap::new();
+    statuses.insert("gemini".into(), unimux_agents::cli::CliStatus::found("gemini", "/x/gemini", Some("0.8.0")));
+    let blocked = vec![unimux_providers::blocklist::BlockEntry {
+        provider: "gemini".into(),
+        versions: "<0.9.0".into(),
+        reason: "r".into(),
+        since: "2026-12-01".into(),
+    }];
+    let off = view::build_views(&view::ViewInputs {
+        state: &state,
+        statuses: &statuses,
+        blocklist: &blocked,
+        providers_on: false,
+        ..view::ViewInputs::empty()
+    });
+    assert_eq!(off.iter().map(|v| v.id.as_str()).collect::<Vec<_>>(), ["claude", "codex"]);
+    let on = view::build_views(&view::ViewInputs {
+        state: &state,
+        statuses: &statuses,
+        blocklist: &blocked,
+        providers_on: true,
+        ..view::ViewInputs::empty()
+    });
+    let g = on.iter().find(|v| v.id == "gemini").unwrap();
+    assert_eq!(g.status, unimux_providers::status::ProviderStatusKind::UpdateRequired);
+    assert!(g.enabled && g.blocked.is_some());
+    assert_eq!(on.len(), 15);
+}
+#[test]
+fn customs_and_endpoints_follow_the_builtins_with_the_known_sign_in_and_sessions() {
+    let state = json!({ "settings": {
+        "providers": { "claude": { "enabled": false } },
+        "customProviders": [{ "id": "custom-gw", "name": "GW", "command": "gw", "args": [], "env": [], "mode": "cli" }],
+        "endpoints": [{ "id": "endpoint-lab", "name": "Lab", "baseUrl": "http://127.0.0.1:1/v1", "api": "openai", "model": "m", "runsIn": "opencode", "secretEnv": [] }],
+    } });
+    let mut statuses = CliStatusMap::new();
+    statuses.insert("endpoint-lab".into(), CliStatus::found("endpoint-lab", "/x/opencode", Some("1.0.0")));
+    statuses.insert("codex".into(), CliStatus::found("codex", "/x/codex", Some("1.0.0")));
+    let entry = |provider: &str| BlockEntry {
+        provider: provider.into(),
+        versions: "*".into(),
+        reason: "r".into(),
+        since: "2026-12-01".into(),
+    };
+    let blocked = [entry("opencode")];
+    let mut signed_in = BTreeMap::new();
+    view::merge_account_status(&mut signed_in, [("codex", true), ("codex", true), ("claude", true), ("claude", false)]);
+    let running = BTreeMap::from([("custom-gw".to_string(), 2)]);
+    let options = |id: &str| if id == "codex" { vec![json!({ "method": "npm" })] } else { Vec::new() };
+    let views = view::build_views(&view::ViewInputs {
+        state: &state,
+        statuses: &statuses,
+        blocklist: &blocked,
+        signed_in: &signed_in,
+        running: &running,
+        providers_on: true,
+        install_options: &options,
+        ..view::ViewInputs::empty()
+    });
+    assert_eq!(views[15..].iter().map(|v| v.id.as_str()).collect::<Vec<_>>(), ["custom-gw", "endpoint-lab"]);
+    let row = |id: &str| views.iter().find(|v| v.id == id).unwrap();
+    use unimux_providers::status::ProviderStatusKind as Kind;
+    assert_eq!((row("claude").status, row("claude").signed_in), (Kind::Disabled, Some(true)));
+    assert_eq!((row("codex").status, row("codex").install_methods.len()), (Kind::SignInNeeded, 1));
+    assert_eq!((row("custom-gw").status, row("custom-gw").running_sessions), (Kind::Connecting, 2));
+    assert_eq!(row("endpoint-lab").status, Kind::UpdateRequired, "an endpoint runs OpenCode");
+    assert!(!row("endpoint-lab").agent_ready);
+    let shown = serde_json::to_value(row("custom-gw")).unwrap();
+    assert_eq!(shown["signedIn"], Value::Null);
+    assert_eq!((shown.get("version"), shown.get("blocked")), (None, None));
+}
+
+#[test]
+fn claude_and_codex_are_on_unless_missing_or_turned_off() {
+    let mut statuses = CliStatusMap::new();
+    statuses.insert("claude".into(), CliStatus::new(unimux_agents::cli::CliId::Claude, CliState::Missing, None, 0));
+    let views = view::build_views(&view::ViewInputs { statuses: &statuses, ..view::ViewInputs::empty() });
+    assert_eq!(views.iter().map(|v| v.enabled).collect::<Vec<_>>(), [false, true]);
+}
+
+#[test]
+fn the_detector_probes_only_enabled_providers_while_the_feature_is_on() {
+    let endpoint = json!({ "id": "endpoint-lab", "name": "Lab", "baseUrl": "http://127.0.0.1:1/v1", "api": "openai", "model": "m", "runsIn": "opencode", "secretEnv": [] });
+    let custom =
+        |command: &str| json!([{ "id": "custom-gw", "name": "GW", "command": command, "args": [], "env": [], "mode": "cli" }]);
+    let state = json!({ "settings": {
+        "providers": {
+            "claude": { "enabled": true, "binaryPath": "/opt/claude" },
+            "gemini": { "enabled": true },
+            "opencode": { "binaryPath": "/opt/opencode" },
+            "qwen": { "enabled": false, "binaryPath": "/opt/qwen" },
+            "custom-x": { "enabled": true },
+        },
+        "customProviders": custom("gw"),
+        "endpoints": [endpoint],
+    } });
+    let on = Detection::of(&state, true);
+    assert_eq!(on.enabled.iter().map(String::as_str).collect::<Vec<_>>(), ["custom-gw", "endpoint-lab", "gemini"]);
+    assert_eq!(on.overrides.get("claude").map(String::as_str), Some("/opt/claude"));
+    assert_eq!(on.overrides.get("qwen").map(String::as_str), Some("/opt/qwen"));
+    assert_eq!(on.overrides.get("endpoint-lab").map(String::as_str), Some("/opt/opencode"));
+    let off = Detection::of(&state, false);
+    assert!(off.enabled.is_empty() && off.customs.is_empty(), "the feature switch off turns every new provider off");
+    assert_eq!(off.overrides.len(), 3);
+    assert_eq!(Detection::of(&json!({}), true), Detection::default());
+
+    // What a change makes the detector look for again.
+    let ids = |now: &Detection, was: &Detection| now.to_probe(was).iter().map(|p| p.as_str().to_string()).collect::<Vec<_>>();
+    assert_eq!(ids(&on, &off), ["custom-gw", "endpoint-lab", "gemini"]);
+    assert!(ids(&on, &on).is_empty() && ids(&off, &on).is_empty());
+    assert_eq!(ids(&off, &Detection::default()), ["claude"], "Claude and Codex are always probed");
+    let mut other = state.clone();
+    other["settings"]["customProviders"] = custom("gw2");
+    assert_eq!(ids(&Detection::of(&other, true), &on), ["custom-gw"]);
+    assert!(!same_provider_settings(&state, &other) && same_provider_settings(&state, &state));
+}
+
+#[test]
+fn updates_by_the_cli_unless_the_user_chose_unimux() {
+    let claude = registry().get("claude").unwrap();
+    assert!(!updates_by_unimux(&json!({}), claude));
+    assert!(updates_by_unimux(&json!({ "settings": { "providers": { "claude": { "updatesBy": "unimux" } } } }), claude));
+    let same = |s: &str| s.to_string();
+    assert!(compose_spawn_env(claude, None, Vec::new(), false, &same).is_empty());
+    assert_eq!(compose_spawn_env(claude, None, Vec::new(), true, &same), [("DISABLE_AUTOUPDATER".to_string(), "1".to_string())]);
+}
+
+#[test]
+fn later_env_entries_win_and_a_value_without_its_variable_is_left_out() {
+    let cline = registry().get("cline").unwrap();
+    let prefs = json!({ "env": [{ "name": "CLINE_SESSION_BACKEND_MODE", "value": "hub" }, { "name": "A", "value": "1" }] });
+    let env = compose_spawn_env(cline, Some(&prefs), vec![("A".into(), "2".into())], false, &|s| s.to_string());
+    let own = |k: &str, v: &str| (k.to_string(), v.to_string());
+    assert_eq!(env, [own("CLINE_SESSION_BACKEND_MODE", "hub"), own("A", "2")]);
+    let opencode = registry().get("opencode").unwrap();
+    assert!(compose_spawn_env(opencode, None, Vec::new(), false, &|_| String::new()).is_empty());
+    let shell = compose_spawn_env(opencode, None, Vec::new(), false, &expand_from_process);
+    if cfg!(windows) {
+        assert!(shell[0].0 == "SHELL" && shell[0].1.ends_with("powershell.exe") && !shell[0].1.contains('%'), "{shell:?}");
+    } else {
+        assert!(shell.is_empty());
+    }
+}
+
+/// The service over a temp data dir (no secret is stored, so no key is opened; nothing is probed).
+#[test]
+fn the_service_answers_env_arguments_views_and_diagnostics_from_the_state() {
+    use unimux_core::crash_log::RollingLog;
+    use unimux_core::dev_overrides::DevOverrides;
+    use unimux_core::startup_timing::{StartupLog, StartupTimer};
+
+    let _one = crate::commands::REGISTER_LOCK.lock();
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = AppContext::new(
+        dir.path().to_path_buf(),
+        DevOverrides::default(),
+        Arc::new(RollingLog::crash_log(dir.path())),
+        Arc::new(StartupTimer::new(std::time::Instant::now())),
+        Arc::new(StartupLog::new(dir.path().join("startup.log"), "")),
+        json!({ "version": 1, "projects": [], "settings": { "providers": {
+            "codex": { "env": [{ "name": "OPENAI_BASE_URL", "value": "https://gw.example/v1" }] },
+        } } }),
+    );
+    let service = ProviderService::get(&ctx);
+    assert!(Arc::ptr_eq(&service, &ProviderService::get(&ctx)));
+    let id = |s: &str| ProviderId::new(s).unwrap();
+    assert_eq!(service.spawn_env(&id("codex")), [("OPENAI_BASE_URL".to_string(), "https://gw.example/v1".to_string())]);
+    assert_eq!(service.extra_args(&id("codex")).len(), 8);
+    assert!(service.extra_args(&id("claude")).is_empty() && service.spawn_env(&id("claude")).is_empty());
+    assert_eq!(service.agent_gate(&id("custom-none")), AgentGate::NoAgentMode);
+    assert_eq!(service.views(&|_| Vec::new()).len(), 2);
+    assert!(service.diagnostics("codex", "test").unwrap().contains("OPENAI_BASE_URL=https://gw.example/v1"));
+    assert!(service.diagnostics("nope", "test").is_none());
+    assert!(!dir.path().join("providers").exists(), "nothing is written by reading");
+    ctx.saver.stop();
+}

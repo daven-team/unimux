@@ -1,6 +1,7 @@
 //! IPC surface of the CLI detection (port of `createCliHandlers` in src/main/cliIpc.ts): validated, allow-listed. The renderer
 //! only ever names a provider id; documentation addresses come from [`docs_url`] and the registry, never from the renderer.
-//! Providers other than Claude and Codex are answered only while the `providers` feature is on.
+//! Providers other than Claude and Codex are answered only while the `providers` feature is on; the user's own commands and
+//! endpoints can be rechecked while the detector knows them, but have no documentation to open.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -20,6 +21,8 @@ pub trait RecheckSource: Send + Sync + 'static {
     fn snapshot(&self) -> CliStatusMap;
     /// None = Claude and Codex.
     fn recheck(&self, id: Option<ProviderId>) -> BoxFuture<'static, CliStatusMap>;
+    /// Whether `id` is an enabled custom provider or endpoint of the user.
+    fn knows_custom(&self, id: &ProviderId) -> bool;
 }
 
 impl RecheckSource for Arc<CliDetector> {
@@ -29,6 +32,9 @@ impl RecheckSource for Arc<CliDetector> {
     fn recheck(&self, id: Option<ProviderId>) -> BoxFuture<'static, CliStatusMap> {
         let d = self.clone();
         async move { d.recheck_provider(id.as_ref()).await }.boxed()
+    }
+    fn knows_custom(&self, id: &ProviderId) -> bool {
+        CliDetector::knows_custom(self, id.as_str())
     }
 }
 
@@ -74,6 +80,14 @@ impl<S: RecheckSource> CliHandlers<S> {
         (CliId::from_provider(&id).is_some() || (self.providers_on)()).then_some(id)
     }
 
+    /// A provider id a recheck answers: [`Self::provider`], and with the feature on the user's own ones the detector knows.
+    fn recheckable(&self, id: &Value) -> Option<ProviderId> {
+        self.provider(id).or_else(|| {
+            let id = ProviderId::new(id.as_str()?)?;
+            ((self.providers_on)() && self.detector.knows_custom(&id)).then_some(id)
+        })
+    }
+
     /// `cli:status`: the detector snapshot.
     pub fn status(&self) -> CliStatusMap {
         self.detector.snapshot()
@@ -81,7 +95,7 @@ impl<S: RecheckSource> CliHandlers<S> {
 
     /// `cli:recheck(id?)`: undefined / null = Claude and Codex; anything else that is not an answered provider id is refused.
     pub fn recheck(&self, id: &Value) -> Result<Running, &'static str> {
-        let provider = if id.is_null() { None } else { Some(self.provider(id).ok_or(UNKNOWN_CLI)?) };
+        let provider = if id.is_null() { None } else { Some(self.recheckable(id).ok_or(UNKNOWN_CLI)?) };
         let key = provider.as_ref().map(|p| p.as_str().to_string()).unwrap_or_else(|| "*".to_string());
         let mut running = self.running.lock();
         if let Some((_, run)) = running.get(&key) {
@@ -155,6 +169,9 @@ mod tests {
             }
             .boxed()
         }
+        fn knows_custom(&self, id: &ProviderId) -> bool {
+            id.as_str() == "custom-known"
+        }
     }
 
     fn map() -> CliStatusMap {
@@ -184,10 +201,16 @@ mod tests {
         h.recheck(&Value::Null).unwrap().await;
         h.recheck(&json!("codex")).unwrap().await;
         assert_eq!(*d.calls.lock(), vec![None, Some(CliId::Codex.into())]);
-        // Other providers wait for the `providers` feature; custom ids are never rechecked here.
-        for bad in
-            [json!("shell"), json!("claude;calc"), json!(42), json!({}), json!(["claude"]), json!("gemini"), json!("custom-x")]
-        {
+        // Other providers and the user's own ones wait for the `providers` feature.
+        for bad in [
+            json!("shell"),
+            json!("claude;calc"),
+            json!(42),
+            json!({}),
+            json!(["claude"]),
+            json!("gemini"),
+            json!("custom-known"),
+        ] {
             assert_eq!(h.recheck(&bad).err(), Some(UNKNOWN_CLI), "{bad}");
         }
         assert_eq!(d.calls.lock().len(), 2);
@@ -233,7 +256,10 @@ mod tests {
         let o = opened.clone();
         let h = CliHandlers::new(d.clone(), move |url: &str| o.lock().push(url.to_string())).with_providers_on(|| true);
         h.recheck(&json!("gemini")).unwrap().await;
-        assert_eq!(*d.calls.lock(), vec![Some(ProviderId::new("gemini").unwrap())]);
+        h.recheck(&json!("custom-known")).unwrap().await;
+        let asked = ["gemini", "custom-known"].map(|id| Some(ProviderId::new(id).unwrap()));
+        assert_eq!(*d.calls.lock(), asked);
+        assert!(!h.open_docs(&json!("custom-known")));
         assert_eq!(h.recheck(&json!("custom-x")).err(), Some(UNKNOWN_CLI));
         assert_eq!(h.recheck(&json!("nope")).err(), Some(UNKNOWN_CLI));
         assert!(h.open_docs(&json!("gemini")));
