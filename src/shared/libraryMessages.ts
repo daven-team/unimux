@@ -70,5 +70,6 @@ export const libraryMessages = {
   'Nic nie pasuje do filtrów.': ['Nothing matches the filters.', 'Nichts passt zu den Filtern.', 'Nada coincide con los filtros.', 'Rien ne correspond aux filtres.', 'Nada corresponde aos filtros.'],
   'Pokaż / ukryj bibliotekę': ['Show / hide the library', 'Bibliothek ein- / ausblenden', 'Mostrar / ocultar la biblioteca', 'Afficher / masquer la bibliothèque', 'Mostrar / ocultar a biblioteca'],
   'Ukryj bibliotekę': ['Hide the library', 'Bibliothek ausblenden', 'Ocultar la biblioteca', 'Masquer la bibliothèque', 'Ocultar a biblioteca'],
+  'Pokaż lub ukryj bibliotekę': ['Show or hide the library', 'Bibliothek ein- oder ausblenden', 'Mostrar u ocultar la biblioteca', 'Afficher ou masquer la bibliothèque', 'Mostrar ou ocultar a biblioteca'],
   'Z tagiem #{tag}: {count}': ['Tagged #{tag}: {count}', 'Mit #{tag}: {count}', 'Con #{tag}: {count}', 'Avec #{tag} : {count}', 'Com #{tag}: {count}'],
 } as const satisfies Record<string, readonly [string, string, string, string, string]>;

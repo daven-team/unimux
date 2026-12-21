@@ -1,13 +1,11 @@
-import { matchesShortcut, shortcutText } from '../shortcuts';
+import { matchesShortcut } from '../shortcuts';
 import { tr, useI18n } from '../i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { describeLayout } from '../../../shared/layout';
-import {
-  deleteArchived, getProfile, PROJECT_COLORS, removeSnippet, uid, updateProject, upsertSnippet,
-} from '../../../shared/state';
+import { deleteArchived, getProfile, PROJECT_COLORS, updateProject } from '../../../shared/state';
 import { fuzzyFilter } from '../../../shared/fuzzy';
 import { splitAddress } from '../../../shared/linkTrust';
-import type { ProjectIcon, SessionInfo, Snippet } from '../../../shared/types';
+import type { ProjectIcon, SessionInfo } from '../../../shared/types';
 import { restoreArchived, resumeSession } from '../actions';
 import { closeDialog, closeModal, setUi, update, useStore, type Dialog } from '../store';
 import { AuthModal } from './AuthModal';
@@ -24,13 +22,8 @@ import { IEdit, IGrip, IX } from './icons';
 import { ProjectIconView } from './ProjectIcon';
 import { FilePreview } from './FilePreview';
 import { formatAgo } from '../../../shared/i18n';
-import { CODE_LANGUAGES, codeLanguageLabel, normalizeCodeLanguage } from '../../../shared/codeLanguages';
-import { fillSnippetVars, SNIPPET_BUILTINS } from '../../../shared/snippetVars';
-import { LazyTextCodeEditor } from './LazyTextCodeEditor';
+import { fillSnippetVars } from '../../../shared/snippetVars';
 import { fillTokens } from './PanelEmpty';
-import { Select } from './Select';
-import { Kbd } from '../ui/Kbd';
-import { SNIPPET_EMOJIS } from '../library/libraryMenu';
 
 export function Modals() {
   const modal = useStore((st) => st.ui.modal);
@@ -63,7 +56,6 @@ export function Modals() {
           {modal.kind === 'conversations' && <ConversationSearch restore={!!modal.restore} />}
           {modal.kind === 'convExport' && <ConvExportDialog source={modal.source} back={modal.back} />}
           {modal.kind === 'search' && <FindReplaceModal key={modal.projectId} projectId={modal.projectId} />}
-          {modal.kind === 'snippet' && <SnippetEditor key={modal.snippetId ?? modal.projectId ?? 'new'} snippetId={modal.snippetId} projectId={modal.projectId} />}
           {modal.kind === 'project' && <ProjectEditor key={modal.projectId} projectId={modal.projectId} />}
           {modal.kind === 'file' && <FilePreview projectId={modal.projectId} relativePath={modal.relativePath} />}
           {modal.kind === 'broadcast' && <BroadcastDialog key={modal.tabId} projectId={modal.projectId} tabId={modal.tabId} />}
@@ -282,88 +274,6 @@ function HistoryModal({ projectId }: { projectId: string }) {
             {sessions && !sessions.length && <div className="muted">{tr("Brak zapisanych rozmów Claude/Codex dla tego folderu.")}</div>}
           </div>
         )}
-      </div>
-    </div>
-  );
-}
-
-// ── snippet editor ──────────────────────────────────────────────────────────
-
-function SnippetEditor({ snippetId, projectId }: { snippetId: string | null; projectId?: string }) {
-  const { tr } = useI18n();
-  const s = useStore((st) => st.s);
-  const existing = s.snippets.find((x) => x.id === snippetId);
-  const [draft, setDraft] = useState<Snippet>(existing ?? { id: uid(), name: '', text: '', autoSend: false, projectId });
-  const project = s.projects.find((p) => p.id === s.activeProjectId);
-  const language = normalizeCodeLanguage(draft.language) ?? 'shell';
-  const save = () => {
-    if (!draft.text.trim()) return;
-    // Shell is the default and is not stored.
-    const { language: _language, ...rest } = draft;
-    const saved: Snippet = language === 'shell' ? rest : { ...rest, language };
-    update((st) => upsertSnippet(st, { ...saved, name: draft.name.trim() || draft.text.trim().split('\n')[0].slice(0, 40) }));
-    closeModal();
-  };
-  return (
-    <div data-testid="dialog-snippet" className="modal">
-      <div className="modal-head">
-        <h3 data-testid="dialog-snippet-title">{existing ? tr("Edytuj snippet") : tr("Nowy snippet")}</h3>
-        <button className="btn ghost icon" onClick={closeModal}><IX /></button>
-      </div>
-      <div className="modal-body">
-        <div className="field">
-          <label>{tr("Nazwa")}</label>
-          <input className="input" autoFocus value={draft.name} placeholder={tr("np. Review zmian")} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-        </div>
-        <div className="field">
-          <div className="snippet-text-head">
-            <label id="snippet-text-label">{tr("Treść promptu")}</label>
-            <span style={{ flex: 1 }} />
-            <Select className="select snippet-language" value={language} aria-label={tr("Język snippetu")} title={tr("Język snippetu")}
-              onChange={(e) => setDraft({ ...draft, language: e.target.value })}>
-              {CODE_LANGUAGES.map((l) => <option key={l.id} value={l.id}>{l.id === 'text' ? tr("Zwykły tekst") : codeLanguageLabel(l.id)}</option>)}
-            </Select>
-          </div>
-          <LazyTextCodeEditor className="snippet-code" value={draft.text} language={language} markVariables ariaLabel={tr("Treść promptu")}
-            onChange={(text) => setDraft((d) => ({ ...d, text }))} onKeyDown={(e) => { if (matchesShortcut('modal.save', e)) { e.preventDefault(); e.stopPropagation(); save(); } }} />
-          <div className="snippet-vars-hint muted">
-            {fillTokens(tr("Zmienne: {example} pyta o wartość przy wysyłaniu, {builtins} wstawia aplikacja."), {
-              example: <code>{`{{${tr("nazwa")}:${tr("domyślna")}}}`}</code>,
-              builtins: <code>{SNIPPET_BUILTINS.map((name) => `{{${name}}}`).join(' ')}</code>,
-            })}
-          </div>
-        </div>
-        <div className="field">
-          <label>{tr("Kolor")}</label>
-          <div className="color-row">
-            <button className={!draft.color ? 'on' : ''} style={{ background: '#2a2a2a' }} title={tr("Bez koloru")} onClick={() => setDraft({ ...draft, color: undefined })} />
-            {PROJECT_COLORS.map((c) => (
-              <button key={c} className={draft.color === c ? 'on' : ''} style={{ background: c }} onClick={() => setDraft({ ...draft, color: c })} />
-            ))}
-          </div>
-        </div>
-        <div className="field">
-          <label>{tr("Ikona")}</label>
-          <div className="emoji-grid">
-            <button className={!draft.icon ? 'on' : ''} title={tr("Bez ikony")} onClick={() => setDraft({ ...draft, icon: undefined })}><IX /></button>
-            {SNIPPET_EMOJIS.map((e) => (
-              <button key={e} className={draft.icon === e ? 'on' : ''} onClick={() => setDraft({ ...draft, icon: e })}>{e}</button>
-            ))}
-          </div>
-        </div>
-        <label className="check"><input type="checkbox" checked={draft.autoSend} onChange={(e) => setDraft({ ...draft, autoSend: e.target.checked })} />  {tr("Od razu wyślij (Enter po wklejeniu)")}</label>
-        {project && (
-          <label className="check">
-            <input type="checkbox" checked={!!draft.projectId} onChange={(e) => setDraft({ ...draft, projectId: e.target.checked ? project.id : undefined })} />
-            {tr('Tylko w projekcie „{name}”', { name: project.name })}
-          </label>
-        )}
-      </div>
-      <div className="modal-foot">
-        {existing && <button className="btn danger" onClick={() => { update((st) => removeSnippet(st, existing.id)); closeModal(); }}>{tr("Usuń")}</button>}
-        <span style={{ flex: 1 }} />
-        <button className="btn" onClick={closeModal}>{tr("Anuluj")}</button>
-        <button className="btn primary" onClick={save}>{tr("Zapisz")} {shortcutText('modal.save') && <Kbd combo={shortcutText('modal.save')} />}</button>
       </div>
     </div>
   );

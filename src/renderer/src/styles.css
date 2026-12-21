@@ -212,34 +212,18 @@ html[data-platform="darwin"] .first-run-titlebar { padding-left: calc(84px / var
 .empty-inner .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
 .empty-inner .hint { font-size: 12px; line-height: 1.7; }
 
-/* ── right panel: snippets ─────────────────────────────────────────────── */
+/* ── right column: the Library ─────────────────────────────────────────── */
 .rpanel { width: var(--snippets-width, 280px); flex: none; position: relative; border-left: 1px solid var(--border); background: var(--bg-1); display: flex; flex-direction: column; min-height: 0; }
 .rpanel .side-title { padding: 12px 14px 8px; }
 .search { margin: 0 10px 6px; height: 26px; border-radius: 4px; background: transparent; border: 1px solid var(--border); padding: 0 8px; outline: none; font-size: 12px; }
 .search:focus { border-color: #2b5a99; }
-.snippets { flex: 1; overflow-y: auto; padding: 0 0 10px; display: flex; flex-direction: column; gap: 0; }
-.snippet-empty { margin: 6px 10px; padding: 10px 8px; border: 1px dashed var(--border); border-radius: 6px; line-height: 1.6; overflow-wrap: anywhere; }
-/* Flat list rows: hairline divider, subtle hover, no card chrome. */
-.snippet {
-  border: 0; border-bottom: 1px solid var(--border); border-left: 2px solid transparent; background: transparent; border-radius: 0; padding: 7px 10px 7px 12px; cursor: pointer;
-  display: flex; flex-direction: column; gap: 2px;
-}
-.snippet:hover { background: #ffffff0a; }
-.snippet .s-head { display: flex; align-items: center; gap: 6px; }
-.snippet .s-name { flex: 1; font-weight: 400; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.snippet .s-text { color: var(--muted); font-size: 11.5px; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.snippet .s-edit { opacity: 0; }
-.snippet:hover .s-edit, .snippet:focus-within .s-edit { opacity: 1; }
 .tag { font-size: 10px; padding: 0 5px; border-radius: 4px; background: #1f2a3d; color: var(--accent-text); }
 .tag.green { background: #16301f; color: #86efac; }
 .rpanel-foot { border-top: 1px solid var(--border); padding: 8px 10px; color: var(--muted); font-size: 11px; line-height: 1.6; }
-/* The right column holds the snippets, the notes or both (each half of the height, the one opened first on top). */
+/* The right column holds the Library. */
 .rcolumn { width: var(--snippets-width, 280px); flex: none; position: relative; border-left: 1px solid var(--border); background: var(--bg-1); display: flex; flex-direction: column; min-height: 0; }
 .rcolumn > .rpanel, .rcolumn > .panel-failed { width: auto; flex: 1 1 0; min-height: 0; border-left: 0; overflow: hidden; }
-.rcolumn.split > .rpanel + .rpanel, .rcolumn.split > * + .panel-failed, .rcolumn.split > .panel-failed + * { border-top: 1px solid var(--border); }
-/* ── notes ── */
-.snippet.note .n-text { white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.snippet.note .n-text.empty { font-style: italic; opacity: .7; }
+/* ── the note editor ── */
 .note-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .note-editor-head { display: flex; align-items: center; gap: 4px; padding: 0 8px 6px 6px; }
 .note-name { flex: 1; min-width: 0; height: 26px; border: 1px solid transparent; border-radius: 4px; background: transparent; padding: 0 6px; outline: none; font-size: 13px; color: var(--text); }
@@ -392,7 +376,6 @@ html[data-platform="darwin"] .first-run-titlebar { padding-left: calc(84px / var
 .preview .pc .pname { font-size: 12px; color: #e0e0e0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preview .pc .pprof { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); }
 .preview .pc .pprof i { width: 7px; height: 7px; border-radius: 2px; display: inline-block; }
-.snippet.dragging { opacity: .4; }
 
 /* ── form controls ──────────────────────────────────────────────────────── */
 input[type='checkbox'] {
@@ -482,22 +465,6 @@ select option { background: #171717; color: var(--text); }
 .sub-item { height: 28px; padding-left: 43px; font-size: 12.5px; }
 .sub-item svg { flex: none; }
 
-/* snippet icon */
-.snippet .s-icon { display: grid; place-items: center; font-size: 13px; flex: none; }
-.snippet { cursor: grab; }
-.snippet:active { cursor: grabbing; }
-
-/* ── snippet cards: whole tile tinted by its color ──────────────────────── */
-.snippet { --sc: #8a8a8a; transition: background .12s, border-color .12s; }
-/* A snippet color only shows as a thin left accent bar. */
-.snippet[data-colored] { border-left-color: color-mix(in srgb, var(--sc) 70%, transparent); }
-.snippet .s-head { min-width: 0; }
-.snippet .s-name { flex: 1; min-width: 0; }
-.snippet .s-auto {
-  flex: none; width: 20px; height: 18px; border-radius: 5px; display: grid; place-items: center;
-  font-size: 11px; color: #86efac; background: #4ade801a;
-}
-
 /* ── toolbar buttons ────────────────────────────────────────────────────── */
 .tb-btn {
   height: 30px; min-width: 30px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -514,9 +481,6 @@ select option { background: #171717; color: var(--text); }
 /* 1.0.7: the title bar buttons in three groups (search | panels | settings), split by thin rules. */
 .row.tb-groups { gap: var(--space-1); }
 .tb-sep { flex: none; width: 1px; height: 14px; margin: 0 var(--space-2); background: var(--border-2); }
-
-/* snippet name hugs its tag */
-.snippet .s-name { flex: 0 1 auto; }
 
 /* ── update pill ────────────────────────────────────────────────────────── */
 .update-pill {
@@ -549,7 +513,7 @@ select option { background: #171717; color: var(--text); }
 .sidebar .sub-item { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .project-avatar { flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 7px; background: transparent; cursor: pointer; }
 .project-avatar:hover { box-shadow: 0 0 0 2px #ffffff28; }
-button:focus-visible, .snippet:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+button:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 
 /* Project icon editing */
 .hidden-file-input { display: none; }
@@ -610,24 +574,21 @@ button:focus-visible, .snippet:focus-visible { outline: 1px solid var(--accent);
   .titlebar .project-path { display: none; }
 }
 
-/* Ordered project and snippet lists */
+/* Ordered project lists */
 .project-group { position: relative; flex: none; margin-bottom: 4px; }
 .project-group.dragging { opacity: .4; }
 .project-group .project { cursor: grab; }
 .project-group .project:active { cursor: grabbing; }
 .list-drag-grip { width: 12px; flex: none; display: grid; place-items: center; color: var(--muted); opacity: .45; cursor: grab; }
-.project:hover .list-drag-grip, .snippet:hover .list-drag-grip { opacity: 1; }
-.snippet .list-drag-grip { opacity: 0; }
+.project:hover .list-drag-grip { opacity: 1; }
 .project-group .sub-item { padding-left: 24px; }
-.snippet { position: relative; flex: none; }
-.project-group.drop-before::before, .project-group.drop-after::after,
-.snippet.drop-before::before, .snippet.drop-after::after {
+.project-group.drop-before::before, .project-group.drop-after::after {
   content: ''; position: absolute; height: 2px; left: 0; right: 0; background: var(--accent); border-radius: 2px; pointer-events: none; z-index: 2;
 }
-.project-group.drop-before::before, .snippet.drop-before::before { top: 0; }
-.project-group.drop-after::after, .snippet.drop-after::after { bottom: 0; }
-.project-drop-space, .snippet-drop-space { position: relative; flex: 1; min-height: 28px; }
-.project-drop-space.drop-end::before, .snippet-drop-space.drop-end::before {
+.project-group.drop-before::before { top: 0; }
+.project-group.drop-after::after { bottom: 0; }
+.project-drop-space { position: relative; flex: 1; min-height: 28px; }
+.project-drop-space.drop-end::before {
   content: ''; position: absolute; height: 2px; top: 0; left: 0; right: 0; background: var(--accent); border-radius: 2px;
 }
 

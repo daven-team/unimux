@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NOTE_LIMITS, normalizeNotes, notePreview, parseRightPanelOrder, rightPanelOrder } from '../src/shared/notes';
+import { NOTE_LIMITS, normalizeNotes, notePreview } from '../src/shared/notes';
 import { defaultState, editNote, moveNote, normalizeState, removeNote, upsertNote } from '../src/shared/state';
 import type { Note } from '../src/shared/types';
 
@@ -74,48 +74,5 @@ describe('note helpers', () => {
     expect(notePreview('\n  first  \n\nsecond\nthird')).toBe('first\nsecond');
     expect(notePreview('one\r\ntwo', 1)).toBe('one');
     expect(notePreview('   \n')).toBe('');
-  });
-});
-
-describe('the right column order', () => {
-  const open = (snippets: boolean, notes: boolean) => ({ snippets, notes });
-
-  it('puts a newly opened panel below the one already open', () => {
-    let order = rightPanelOrder([], open(false, true));
-    expect(order).toEqual(['notes']);
-    order = rightPanelOrder(order, open(true, true));
-    expect(order).toEqual(['notes', 'snippets']);
-    // Closing the top one lets the other fill the column; opening it again puts it at the bottom.
-    order = rightPanelOrder(order, open(false, true));
-    expect(order).toEqual(['notes']);
-    order = rightPanelOrder(order, open(true, true));
-    expect(order).toEqual(['notes', 'snippets']);
-    order = rightPanelOrder(order, open(true, false));
-    expect(order).toEqual(['snippets']);
-    order = rightPanelOrder(order, open(true, true));
-    expect(order).toEqual(['snippets', 'notes']);
-    expect(rightPanelOrder(order, open(false, false))).toEqual([]);
-  });
-
-  it('starts with the snippets on top when both are open and keeps the same array when nothing changed', () => {
-    expect(rightPanelOrder([], open(true, true))).toEqual(['snippets', 'notes']);
-    const order = rightPanelOrder([], open(true, false));
-    expect(rightPanelOrder(order, open(true, false))).toBe(order);
-    expect(rightPanelOrder(['notes', 'notes'], open(true, true))).toEqual(['notes', 'snippets']);
-  });
-});
-
-describe('parseRightPanelOrder', () => {
-  it('reads a saved order and keeps it while both panels stay open', () => {
-    const saved = parseRightPanelOrder('["notes","snippets"]');
-    expect(saved).toEqual(['notes', 'snippets']);
-    expect(rightPanelOrder(saved, { snippets: true, notes: true })).toBe(saved);
-  });
-
-  it('drops unknown or repeated entries and broken values', () => {
-    expect(parseRightPanelOrder('["notes","x","notes",3]')).toEqual(['notes']);
-    expect(parseRightPanelOrder('{"a":1}')).toEqual([]);
-    expect(parseRightPanelOrder('not json')).toEqual([]);
-    expect(parseRightPanelOrder(null)).toEqual([]);
   });
 });

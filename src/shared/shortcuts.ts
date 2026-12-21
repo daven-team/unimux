@@ -212,7 +212,7 @@ export const SHORTCUTS = [
   // Ctrl+F itself belongs to the program in the terminal (readline: forward one character), so the terminal finds with Shift.
   { id: 'terminal.find', label: 'Znajdź w terminalu', group: 'terminal', scope: 'cell', default: 'Mod+Shift+F', rebindable: true, blockedInSettings: true, terminalOnly: true },
   // 1.3.0: the Library key; 1.2.8 stored it as `snippets.toggle` (LEGACY_LIBRARY_SHORTCUT), which stays in step with it.
-  { id: 'library.toggle', label: 'Pokaż lub ukryj snippety', group: 'panels', scope: 'global', default: 'Mod+Shift+B', rebindable: true },
+  { id: 'library.toggle', label: 'Pokaż lub ukryj bibliotekę', group: 'panels', scope: 'global', default: 'Mod+Shift+B', rebindable: true },
   { id: 'notes.toggle', label: 'Pokaż lub ukryj notatki', group: 'panels', scope: 'global', default: 'Mod+Shift+O', rebindable: true },
   // 1.0.7: quick capture; the selection of the terminal in focus (or of an editor) becomes a note.
   { id: 'notes.capture', label: 'Nowa notatka z zaznaczonego tekstu', group: 'panels', scope: 'global', default: 'Mod+Shift+L', rebindable: true },

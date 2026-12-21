@@ -35,7 +35,6 @@ import { getS, getUi, setUi, toast, update, useStore } from '../store';
 import { profileOptionLabel } from '../cliUi';
 import { statusLog, terminals } from '../terminals/TerminalManager';
 import { captureSelectionToNote, createNote, openNoteInPanel, openNoteTab } from '../notesUi';
-import { useFeature } from '../features';
 import { createPrompt, showLibrary } from '../library/libraryUi';
 import { noteExcerpt } from '../../../shared/noteTools';
 import { cellOwners } from '../../../shared/detached';
@@ -83,7 +82,6 @@ function PaletteInner() {
   const cliStatus = useStore((st) => st.ui.cliStatus);
   const sessionTitles = useStore((st) => st.ui.sessionTitles);
   const { providers: usageCards } = useUsage();
-  const libraryOn = useFeature('library');
   const [q, setQ] = useState('');
   const [sel, setSel] = useState(0);
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
@@ -162,13 +160,8 @@ function PaletteInner() {
       out.push({ kind: tr('Akcja'), title: tr('{provider}: przełącz na konto z największym zapasem', { provider: provider === 'claude' ? 'Claude' : 'Codex' }), icon: <ProviderIcon provider={provider} size={14} />, run: () => void switchToBest(provider, tr) });
     }
     out.push({ kind: tr('Akcja'), title: tr('Szukaj w rozmowach Claude i Codex…'), icon: <IHistory />, desc: keys('conversations.search') || undefined, run: () => setUi({ modal: { kind: 'conversations' } }) });
-    if (libraryOn) {
-      out.push({ kind: tr('Akcja'), title: tr('Pokaż / ukryj bibliotekę'), icon: <ISnippet />, desc: keys('library.toggle') || undefined, run: () => showLibrary(null) });
-      out.push({ kind: tr('Akcja'), title: tr("Pokaż / ukryj notatki"), icon: <INoteBlank />, desc: keys('notes.toggle') || undefined, run: () => showLibrary('notes') });
-    } else {
-      out.push({ kind: tr('Akcja'), title: tr("Pokaż / ukryj snippety"), icon: <ISnippet />, desc: keys('library.toggle') || undefined, run: () => update((st) => ({ ...st, snippetsOpen: !st.snippetsOpen })) });
-      out.push({ kind: tr('Akcja'), title: tr("Pokaż / ukryj notatki"), icon: <INoteBlank />, desc: keys('notes.toggle') || undefined, run: () => update((st) => ({ ...st, notesOpen: !st.notesOpen })) });
-    }
+    out.push({ kind: tr('Akcja'), title: tr('Pokaż / ukryj bibliotekę'), icon: <ISnippet />, desc: keys('library.toggle') || undefined, run: () => showLibrary(null) });
+    out.push({ kind: tr('Akcja'), title: tr("Pokaż / ukryj notatki"), icon: <INoteBlank />, desc: keys('notes.toggle') || undefined, run: () => showLibrary('notes') });
     out.push({ kind: tr('Akcja'), title: tr('Nowy folder projektów'), icon: <IFolder />, desc: keys('folder.new') || undefined, run: () => void createProjectFolder() });
     out.push({ kind: tr('Akcja'), title: tr('Notatki: nowa notatka'), icon: <INoteBlank />, run: () => createNote() });
     out.push({ kind: tr('Akcja'), title: tr('Notatki: notatka dzienna'), icon: <ICalendar />, run: () => createNote('daily') });
@@ -188,8 +181,7 @@ function PaletteInner() {
         void revealConnection(c.id).then((error) => { if (error) toast(error, 'error'); });
       } });
     }
-    if (libraryOn) out.push({ kind: tr('Akcja'), title: tr('Nowy prompt'), icon: <ISnippet />, run: () => { createPrompt(); } });
-    else out.push({ kind: tr('Akcja'), title: tr("Nowy snippet") + '…', icon: <ISnippet />, run: () => setUi({ modal: { kind: 'snippet', snippetId: null } }) });
+    out.push({ kind: tr('Akcja'), title: tr('Nowy prompt'), icon: <ISnippet />, run: () => { createPrompt(); } });
     out.push({ kind: tr('Akcja'), title: tr("Ustawienia"), icon: <ISettings />, run: () => setUi({ settingsTabOpen: true, settingsActive: true }) });
     out.push({ kind: tr('Akcja'), title: tr('Skopiuj dziennik statusów'), icon: <ICopy />, run: () => {
       if (!statusLog.size) { toast(tr('Dziennik statusów jest jeszcze pusty')); return; }
@@ -241,7 +233,7 @@ function PaletteInner() {
         out.push({ kind: x.cli, title: x.title, desc: tr("wznów w nowej zakładce · Shift: w nowej komórce"), run: (shift) => resumeSession(x, shift ? 'newCell' : 'newTab') });
     }
     return out;
-  }, [s, sessions, project, tr, cliStatus, keys, usageCards, sessionTitles, libraryOn]);
+  }, [s, sessions, project, tr, cliStatus, keys, usageCards, sessionTitles]);
 
   // Only a new query or new items filter again; moving the highlight (mouse, arrows) just re-renders the list.
   // 1.0.7: strict matching (word starts and contiguous runs, the title first), no scattered single letters.

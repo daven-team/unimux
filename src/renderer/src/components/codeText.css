@@ -1,10 +1,9 @@
-/* Notes and snippets with code (1.0.6): their CodeMirror editor, highlighted snippet cards and code blocks of a note preview. */
+/* Notes and prompts with code (1.0.6): their CodeMirror editor, highlighting and code blocks of a note preview. */
 .text-code-editor { position: relative; min-height: 0; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
 .text-code-editor:focus-within { border-color: #2b5a99; }
 .text-code-editor .cm-editor { height: 100%; }
 .text-code-editor.loading { background: transparent; }
 .note-editor .text-code-editor { flex: 1; margin: 0 10px; }
-.snippet-code { height: 190px; min-height: 90px; max-height: 60vh; resize: vertical; background: var(--bg); border-color: var(--border-2); border-radius: 6px; }
 
 /* Snippet variables: {{name}} and {{name:default}}. */
 .snip-var { color: #e5b77e; background: #e5b77e1c; border-radius: 3px; box-shadow: 0 0 0 1px #e5b77e2e; }
@@ -23,19 +22,8 @@
 .code-hl .tok-strong { font-weight: bold; }
 .code-hl .tok-invalid { color: #ef8e8e; }
 
-/* A snippet card: the first lines of its text, highlighted. */
-.snippet .s-text.s-code {
-  white-space: pre; overflow: hidden; text-overflow: clip; display: block; max-height: calc(1.45em * 3); line-height: 1.45;
-  font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11px; color: #a9a9a9;
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
-}
-
-/* The snippet editor: the language next to the text's label, the hint about variables under it. */
-.snippet-text-head { display: flex; align-items: center; gap: 8px; }
-.snippet-text-head .snippet-language { height: 24px; padding: 0 8px; font-size: 11.5px; min-width: 130px; }
-.snippet-vars-hint { font-size: 11px; line-height: 1.6; }
-.snippet-vars-hint code, .snippet-vars-builtins code, .snippet-vars label code { font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11px; color: #e5b77e; }
 /* The dialog asking for a snippet's variables before it is sent. */
+.snippet-vars-builtins code, .snippet-vars label code { font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11px; color: #e5b77e; }
 .snippet-vars .modal-body { display: flex; flex-direction: column; gap: 12px; }
 .snippet-vars-builtins { font-size: 11.5px; line-height: 1.6; }
 .snippet-vars-preview {

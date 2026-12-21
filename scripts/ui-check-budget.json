@@ -167,9 +167,9 @@
       "nativeButton": 0
     },
     "components/codeText.css": {
-      "color": 31,
-      "fontSize": 11,
-      "radius": 7,
+      "color": 29,
+      "fontSize": 8,
+      "radius": 6,
       "transition": 1,
       "shadow": 1,
       "zIndex": 0,
@@ -695,15 +695,15 @@
       "nativeButton": 1
     },
     "components/Modals.tsx": {
-      "color": 1,
+      "color": 0,
       "fontSize": 0,
       "radius": 0,
       "transition": 0,
       "shadow": 0,
       "zIndex": 2,
-      "modalMarkup": 26,
+      "modalMarkup": 22,
       "roleOutsideUi": 0,
-      "nativeButton": 33
+      "nativeButton": 25
     },
     "components/monitorPanel.css": {
       "color": 0,
@@ -739,26 +739,15 @@
       "nativeButton": 3
     },
     "components/notes.css": {
-      "color": 38,
-      "fontSize": 16,
-      "radius": 13,
-      "transition": 6,
-      "shadow": 1,
-      "zIndex": 1,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/NotesPanel.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
+      "color": 11,
+      "fontSize": 6,
+      "radius": 3,
+      "transition": 2,
       "shadow": 0,
       "zIndex": 0,
       "modalMarkup": 0,
       "roleOutsideUi": 0,
-      "nativeButton": 9
+      "nativeButton": 0
     },
     "components/panelEmpty.css": {
       "color": 3,
@@ -1089,17 +1078,6 @@
       "modalMarkup": 0,
       "roleOutsideUi": 0,
       "nativeButton": 1
-    },
-    "components/SnippetPanel.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 3
     },
     "components/ssh/AuthPrompt.tsx": {
       "color": 0,
@@ -1495,7 +1473,7 @@
       "zIndex": 0,
       "modalMarkup": 0,
       "roleOutsideUi": 0,
-      "nativeButton": 16
+      "nativeButton": 15
     },
     "components/tooltip.css": {
       "color": 3,
@@ -1553,12 +1531,12 @@
       "nativeButton": 1
     },
     "styles.css": {
-      "color": 266,
-      "fontSize": 157,
-      "radius": 107,
-      "transition": 27,
-      "shadow": 13,
-      "zIndex": 21,
+      "color": 242,
+      "fontSize": 150,
+      "radius": 99,
+      "transition": 26,
+      "shadow": 10,
+      "zIndex": 17,
       "modalMarkup": 0,
       "roleOutsideUi": 0,
       "nativeButton": 0

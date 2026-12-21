@@ -9,9 +9,8 @@ import { moveNote, PROJECT_COLORS, uid, upsertNote } from '../../../shared/state
 import type { MenuItem } from '../ui/types';
 import { tr } from '../i18n';
 import { askChoice, getS, toast, update } from '../store';
-import { featureOn } from '../features';
 import { openNoteDocument, useFileStore } from '../files';
-import { closeNoteInPanel, exportNote, openNoteInPanel, useNotesUi } from '../notesUi';
+import { closeNoteInPanel, exportNote, openNoteInPanel } from '../notesUi';
 import { openLibraryItem, useLibraryUi } from './libraryUi';
 import { sendLibraryItem, sendLibraryItemToChat } from './librarySend';
 import { getLibraryChatTarget } from './chatTarget';
@@ -26,8 +25,8 @@ export const libraryTitle = (f: Pick<LibraryFields, 'name' | 'kind'>): string =>
 /** The item as stored now (null once it is gone). */
 const current = (id: string): LibraryItem | null => findLibraryItem(getS(), id);
 
-/** The item open in the column: the Library's while it is on, the Notes panel's otherwise. */
-const openInColumn = (): string | null => (featureOn('library') ? useLibraryUi.getState().openId : useNotesUi.getState().openId);
+/** The item open in the Library column. */
+const openInColumn = (): string | null => useLibraryUi.getState().openId;
 const hasTab = (id: string): boolean => useFileStore.getState().documents.some((d) => d.note?.noteId === id);
 
 /** The item in a tab of the strip (the column goes back to its list, the item is not shown twice). */

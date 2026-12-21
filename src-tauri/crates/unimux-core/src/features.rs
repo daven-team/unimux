@@ -43,7 +43,7 @@ impl FeatureId {
 }
 
 /// The default of each switch, indexed by `FeatureId as usize`.
-pub const DEFAULTS: [bool; 6] = [false, false, false, false, false, false];
+pub const DEFAULTS: [bool; 6] = [false, false, false, false, true, false];
 
 /// The resolved switches of one run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -129,5 +129,10 @@ mod tests {
         let json = f.to_json();
         assert_eq!(json.as_object().unwrap().len(), 6);
         assert_eq!(json["providers"], serde_json::json!(true));
+    }
+
+    #[test]
+    fn library_is_on_by_default() {
+        assert!(Features::defaults().on(FeatureId::Library));
     }
 }

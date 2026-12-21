@@ -15,7 +15,6 @@ import { openAgentPrompt } from './agentPrompt';
 import { stepToWaiting } from './waiting';
 import { stepTabSwitch } from './tabSwitcher';
 import { newUntitledFile } from './files';
-import { featureOn } from './features';
 import { showLibrary } from './library/libraryUi';
 
 let cached: { overrides: unknown; platform: string; resolution: ShortcutResolution } | null = null;
@@ -85,9 +84,9 @@ export function runShortcut(id: string, e?: KeyboardEvent): void {
     case 'history.open': if (project) setUi({ modal: { kind: 'history', projectId: project.id } }); break;
     // The tab in front, whatever its kind: with a file or the SSH view in front this never closes the grid behind it.
     case 'tab.close': closeFrontTab(); break;
-    // 1.3.0 behind the `library` switch: the Library column; the notes key opens it on the notes (or closes it there).
-    case 'library.toggle': if (featureOn('library')) showLibrary(null); else update((s) => ({ ...s, snippetsOpen: !s.snippetsOpen })); break;
-    case 'notes.toggle': if (featureOn('library')) showLibrary('notes'); else update((s) => ({ ...s, notesOpen: !s.notesOpen })); break;
+    // 1.3.0: the Library column; the notes key opens it on the notes (or closes it there).
+    case 'library.toggle': showLibrary(null); break;
+    case 'notes.toggle': showLibrary('notes'); break;
     case 'notes.capture': captureSelectionToNote(); break;
     case 'folder.new': void createProjectFolder(); break;
     case 'file.new': newUntitledFile(); break;

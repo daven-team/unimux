@@ -27,7 +27,6 @@ export type Modal =
   /** Export of one conversation to Markdown (1.1.1); `back`: opened from the conversation search, closing returns there. */
   | { kind: 'convExport'; source: ConvExportSource; back?: 'conversations' }
   | { kind: 'search'; projectId: string }
-  | { kind: 'snippet'; snippetId: string | null; projectId?: string }
   | { kind: 'project'; projectId: string }
   | { kind: 'file'; projectId: string; relativePath: string }
   | { kind: 'auth'; provider: 'claude' | 'codex'; target: LoginTarget }

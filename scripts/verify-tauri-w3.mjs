@@ -321,9 +321,10 @@ try {
     return data;
   }
   const stateNow = async () => (await bridge(page, 'state')).snapshot.state;
-  // The snippet and note panels (opened only now: with them open at start the app rewrites mc-right-panels-v1 itself).
-  await page.evaluate(`window.__mc.useStore.getState().update((s) => ({ ...s, snippetsOpen: true, notesOpen: true })), true`);
-  await waitFor(page, `!!document.querySelector('[data-snippet-id="snip-1"]') && !!document.querySelector('[data-note-id="note-1"]')`, 10000, 'side panels').catch(() => undefined);
+  const card = (id) => tid(`library-card-${id}`);
+  // The Library column with the prompts and notes (1.3.0: one panel; the 1.2.8 flags follow it as setLibraryOpen writes them).
+  await page.evaluate(`window.__mc.useStore.getState().update((s) => ({ ...s, libraryOpen: true, notesOpen: true, snippetsOpen: false })), true`);
+  await waitFor(page, `!!document.querySelector(${js(card('snip-1'))}) && !!document.querySelector(${js(card('note-1'))})`, 10000, 'library panel').catch(() => undefined);
   await page.evaluate(`(() => {
     window.__w3.pastes = []; window.__w3.toastsSeen = [];
     const t = window.__mc.terminals; const paste = t.paste.bind(t);
@@ -359,33 +360,33 @@ try {
 
   // A snippet and a note dragged onto a cell.
   const cell2 = await center('[data-cell-id="cell-2"]');
-  const snippet = await center('[data-snippet-id="snip-1"]');
-  check('the snippet panel and the second cell are on screen', !!cell2 && !!snippet);
+  const snippet = await center(card('snip-1'));
+  check('the library panel and the second cell are on screen', !!cell2 && !!snippet);
   if (cell2 && snippet) {
     await clearSeen();
     const data = await htmlDrag(snippet, cell2);
     const ok = await waitFor(page, reachedCell('cell-2', 'git status'), 5000, 'snippet on the cell').then(() => true, () => false);
     check('snippet dragged onto a cell: the cell takes it (pastes, or starts first like 1.1.4)', !!data && ok, JSON.stringify(await page.evaluate('window.__w3.toastsSeen')));
   }
-  const note = await center('[data-note-id="note-1"]');
-  check('the notes panel is on screen', !!note);
+  const note = await center(card('note-1'));
+  check('the note card is in the library panel', !!note);
   if (cell2 && note) {
     await clearSeen();
     const data = await htmlDrag(note, cell2);
     const ok = await waitFor(page, reachedCell('cell-2', 'notatka 1'), 5000, 'note on the cell').then(() => true, () => false);
     check('note dragged onto a cell: the cell takes its text', !!data && ok, JSON.stringify(await page.evaluate('window.__w3.toastsSeen')));
   }
-  // Reorder inside the panels (drop on the lower half of the second card).
+  // Reorder inside the Library, each kind within itself (drop on the lower half of the second card of the same kind).
   const lowerHalf = (selector) => page.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return r ? { x: Math.round(r.left + r.width / 2), y: Math.round(r.bottom - 3) } : null; })()`);
-  const snip2 = await lowerHalf('[data-snippet-id="snip-2"]');
+  const snip2 = await lowerHalf(card('snip-2'));
   if (snippet && snip2) {
-    await htmlDrag(await center('[data-snippet-id="snip-1"]'), snip2);
+    await htmlDrag(await center(card('snip-1')), snip2);
     const order = (await stateNow()).snippets.map((s) => s.id);
     check('snippet reorder by drag', JSON.stringify(order) === '["snip-2","snip-1"]', JSON.stringify(order));
   }
-  const note2 = await lowerHalf('[data-note-id="note-2"]');
+  const note2 = await lowerHalf(card('note-2'));
   if (note && note2) {
-    await htmlDrag(await center('[data-note-id="note-1"]'), note2);
+    await htmlDrag(await center(card('note-1')), note2);
     const order = (await stateNow()).notes.map((n) => n.id);
     check('note reorder by drag', JSON.stringify(order) === '["note-2","note-1"]', JSON.stringify(order));
   }

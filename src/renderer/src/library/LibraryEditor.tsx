@@ -83,7 +83,6 @@ export function LibraryEditor({ item, variant, rename = false, fresh = false, cu
   const prompt = live.kind === 'prompt';
   const language: CodeLanguage = f.language;
   const markdown = language === 'markdown';
-  const libraryOn = useFeature('library');
   const agentMode = useFeature('agentMode');
   const chat = useLibraryChatTarget();
   const [name, setName] = useState(f.name);
@@ -232,7 +231,7 @@ export function LibraryEditor({ item, variant, rename = false, fresh = false, cu
       style={f.color ? ({ '--sc': f.color } as CSSProperties) : undefined} data-colored={f.color ? '' : undefined}>
       <div className="note-editor-head">
         {onBack && (
-          <IconButton testId="library-back" icon="arrow-left" size="sm" label={libraryOn ? tr('Wróć do biblioteki') : tr('Wróć do listy notatek')} onClick={back} />
+          <IconButton testId="library-back" icon="arrow-left" size="sm" label={tr('Wróć do biblioteki')} onClick={back} />
         )}
         <input ref={nameInput} className="note-name" aria-label={prompt ? tr('Nazwa') : tr('Nazwa notatki')}
           placeholder={prompt ? tr('Prompt bez nazwy') : tr('Notatka bez nazwy')} value={name} maxLength={prompt ? undefined : NOTE_LIMITS.name}
@@ -245,7 +244,7 @@ export function LibraryEditor({ item, variant, rename = false, fresh = false, cu
         <IconButton className="note-pin" icon="pin" size="sm" label={pinLabel} pressed={f.pinned} onClick={() => { flush(); update((st) => toggleLibraryPin(st, id)); }} />
         {variant === 'panel'
           ? <IconButton testId="library-open-tab" icon="open-tab" size="sm" label={tr('Otwórz w karcie')} onClick={() => { const now = flushed(); if (now) openLibraryTab(now); }} />
-          : <IconButton testId="library-open-tab" icon="panel-right" size="sm" label={libraryOn ? tr('Pokaż w bibliotece') : tr('Pokaż w panelu notatek')} onClick={() => { flush(); openNoteInPanel(id); }} />}
+          : <IconButton testId="library-open-tab" icon="panel-right" size="sm" label={tr('Pokaż w bibliotece')} onClick={() => { flush(); openNoteInPanel(id); }} />}
         <IconButton icon="more-horizontal" size="sm" label={tr('Więcej akcji')} onClick={menu} />
       </div>
       <div className="note-editor-tools">

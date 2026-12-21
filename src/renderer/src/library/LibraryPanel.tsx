@@ -386,7 +386,7 @@ export function LibraryPanel({ resize }: { resize?: PanelResizeProps }) {
           })}
           {shown.length > 0 && <div className={cx('lib-list-end', over?.key === null && 'is-drop')} aria-hidden="true" />}
           {!shown.length && (
-            <div className="lib-no-match">
+            <div data-testid="library-no-match" className="lib-no-match">
               {tr('Nic nie pasuje do filtrów.')} <Button variant="link" size="sm" onClick={clearFilters}>{tr('Wyczyść')}</Button>
             </div>
           )}

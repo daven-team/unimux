@@ -1,6 +1,5 @@
-// Notes (1.0.7), the renderer's side outside the panel: which note the panel shows, new notes (blank, from a template, from
-// a selection, from files), a note as a tab, export and pasted images. The panel and the note tab both use these.
-import { create } from 'zustand';
+// Notes (1.0.7), the renderer's side outside the Library column: new notes (blank, from a template, from a selection, from
+// files), a note as a tab, export and pasted images. The Library column and the note tab both use these.
 import type { Cell, Note } from '../../shared/types';
 import { NOTE_LIMITS } from '../../shared/notes';
 import { libraryFields, libraryItems } from '../../shared/library';
@@ -17,40 +16,21 @@ import { getS, getUi, toast, update, useStore } from './store';
 import { openNoteDocument, syncNoteDocuments } from './files';
 import { terminals } from './terminals/TerminalManager';
 import { focusedTerminalCell } from './terminals/terminalFind';
-import { featureOn } from './features';
 import { closeLibraryItem, openLibraryItem, showLibraryList, useLibraryUi } from './library/libraryUi';
 
-/**
- * The note open in the panel (null: the list) and how it opened: `fresh` = just created (the editor, not the preview, with
- * the name selected when `rename`); `seq` changes with every request so the same note asked again takes the focus again.
- */
-export const useNotesUi = create<{ openId: string | null; rename: boolean; fresh: boolean; cursor: number | null; seq: number; query: string }>(() => ({ openId: null, rename: false, fresh: false, cursor: null, seq: 0, query: '' }));
-export const setNotesQuery = (query: string): void => useNotesUi.setState({ query });
-
-/** A #tag clicked in a note's preview: the panel shows the list of the notes with that tag (the Library while it is on). */
+/** A #tag clicked in a note's preview: the Library shows the list of the items with that tag. */
 export function filterNotesByTag(tag: string): void {
-  if (!tag) return;
-  if (featureOn('library')) {
-    showLibraryList(`#${tag} `);
-    return;
-  }
-  if (!getS().notesOpen) update((s) => ({ ...s, notesOpen: true }));
-  useNotesUi.setState({ openId: null, rename: false, fresh: false, cursor: null, query: `#${tag} ` });
+  if (tag) showLibraryList(`#${tag} `);
 }
 
-/** Shows a note in the panel (the panel opens when closed); in the Library while it is on. */
+/** Shows a note in the Library column (the column opens when closed). */
 export function openNoteInPanel(id: string, opts: { rename?: boolean; fresh?: boolean; cursor?: number } = {}): void {
-  if (featureOn('library')) { openLibraryItem(id, opts); return; }
-  if (!getS().notesOpen) update((s) => ({ ...s, notesOpen: true }));
-  useNotesUi.setState((st) => ({ openId: id, rename: !!opts.rename, fresh: !!opts.fresh, cursor: opts.cursor ?? null, seq: st.seq + 1 }));
+  openLibraryItem(id, opts);
 }
-export const closeNoteInPanel = (): void => {
-  if (featureOn('library')) { closeLibraryItem(); return; }
-  useNotesUi.setState({ openId: null, rename: false, fresh: false, cursor: null });
-};
+export const closeNoteInPanel = (): void => closeLibraryItem();
 
-/** The note shown in the panel (or the Library while it is on), null for the list. */
-const openInPanel = (): string | null => (featureOn('library') ? useLibraryUi.getState().openId : useNotesUi.getState().openId);
+/** The item shown in the Library column, null for the list. */
+const openInPanel = (): string | null => useLibraryUi.getState().openId;
 
 /** Adds a note at the top of the list (or right below `after`) and returns it. */
 export function addNote(fields: Partial<Note> & { name: string }, after?: string): Note {

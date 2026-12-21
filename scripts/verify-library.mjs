@@ -21,7 +21,6 @@ import { tid, tidStart } from './testids.mjs';
 
 const js = JSON.stringify;
 const keep = process.argv.includes('--keep');
-const FEATURES = { MC_FEATURES: 'library=on' };
 const CELL = 'c1';
 const CARD = (id) => tid(`library-card-${id}`);
 const CARDS = `${tid('library-list')} ${tidStart('library-card-')}`;
@@ -74,7 +73,7 @@ let page = null;
 /** Starts the app on `dataDir` and connects to its page. */
 async function start(dataDir, home) {
   const port = await freePort();
-  child = launchApp({ dataDir, scratch: home, port, extraEnv: FEATURES });
+  child = launchApp({ dataDir, scratch: home, port });
   page = await connectPage(port, { timeoutMs: 60000 });
   await page.send('Page.enable').catch(() => undefined);
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });

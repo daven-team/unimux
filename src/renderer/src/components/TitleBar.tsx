@@ -15,7 +15,7 @@ import { gridAgentActions } from '../gridActions';
 import { newGridFromTemplateItems, saveGridAsTemplate } from '../templates';
 import { profileOptionLabel } from '../cliUi';
 import { openMenu, openMenuAt } from './ContextMenu';
-import { IChevron, IEdit, IGrid, IPlusBold, IRestart, ISearch, ITable, IX, TGrid, TSettings, TNote, TSidebar, TSnippet, TTeam } from './icons';
+import { IChevron, IEdit, IGrid, IPlusBold, IRestart, ISearch, ITable, IX, TGrid, TSettings, TNote, TSidebar, TTeam } from './icons';
 import { DbKindIcon } from './db/DbKindIcon';
 import { FileIcon } from './FileIcon';
 import { StatusBadges } from './StatusBadges';
@@ -49,8 +49,6 @@ export const TitleBar = memo(function TitleBar() {
   const { tr } = useI18n();
   useShortcutText(); // memoized: the shortcuts in the tooltips must still follow the settings
   const sidebarCollapsed = useStore((st) => st.s.sidebarCollapsed);
-  const snippetsOpen = useStore((st) => st.s.snippetsOpen);
-  const notesOpen = useStore((st) => st.s.notesOpen);
   const libraryOn = useFeature('library');
   const libraryOpen = useStore((st) => st.s.libraryOpen);
   const automationOpen = useStore((st) => st.ui.automationOpen);
@@ -69,15 +67,8 @@ export const TitleBar = memo(function TitleBar() {
         <button data-testid="team-toggle" className={`tb-btn team-toggle ${automationOpen ? 'on' : ''}`} title={tr('Zespół AI: zadania i wiadomości agentów')} aria-label={tr('Zespół AI')} aria-pressed={automationOpen} onClick={() => setUi({ automationOpen: !automationOpen })}>
           <TTeam />{pendingTasks > 0 && <span className="team-count">{pendingTasks}</span>}
         </button>
-        {libraryOn ? (
-          // 1.3.0: one button for the Library column (notes and prompts together).
-          <button data-testid="library-toggle" className={`tb-btn ${libraryOpen ? 'on' : ''}`} title={titleWithShortcut(tr('Biblioteka'), 'library.toggle')} aria-label={tr('Biblioteka')} aria-pressed={libraryOpen} onClick={() => showLibrary(null)}><Icon name="library" size={20} /></button>
-        ) : (
-          <>
-            <button data-testid="titlebar-snippets" className={`tb-btn ${snippetsOpen ? 'on' : ''}`} title={titleWithShortcut(tr("Snippety"), 'library.toggle')} aria-label={tr("Snippety")} aria-pressed={snippetsOpen} onClick={() => update((st) => ({ ...st, snippetsOpen: !st.snippetsOpen }))}><TSnippet /></button>
-            <button data-testid="titlebar-notes" className={`tb-btn ${notesOpen ? 'on' : ''}`} title={titleWithShortcut(tr("Notatki"), 'notes.toggle')} aria-label={tr("Notatki")} aria-pressed={notesOpen} onClick={() => update((st) => ({ ...st, notesOpen: !st.notesOpen }))}><TNote /></button>
-          </>
-        )}
+        {/* 1.3.0: one button for the Library column (notes and prompts together); none with the `library` switch off. */}
+        {libraryOn && <button data-testid="library-toggle" className={`tb-btn ${libraryOpen ? 'on' : ''}`} title={titleWithShortcut(tr('Biblioteka'), 'library.toggle')} aria-label={tr('Biblioteka')} aria-pressed={libraryOpen} onClick={() => showLibrary(null)}><Icon name="library" size={20} /></button>}
         <span className="tb-sep" aria-hidden="true" />
         <button data-testid="titlebar-settings" className={`tb-btn ${settingsActive ? 'on' : ''}`} title={tr("Ustawienia")} aria-label={tr("Ustawienia")} onClick={() => setUi({ settingsTabOpen: true, settingsActive: true })}><TSettings /></button>
       </div>
@@ -317,7 +308,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
         { label: tr('Zamknij karty po prawej'), disabled: idsFor('right').length === 0, onClick: () => void closeFiles(idsFor('right')) },
         { sep: true }, ...splitMenuItems(doc.id),
         { sep: true },
-        { label: tr('Pokaż w panelu notatek'), onClick: () => openNoteInPanel(noteId) },
+        { label: tr('Pokaż w bibliotece'), onClick: () => openNoteInPanel(noteId) },
       ]);
       return;
     }
