@@ -1,5 +1,6 @@
 // Which app-wide action (if any) a key press triggers: the pure decision behind the renderer's global keydown listener.
 // Scope rules live here so they can be tested with fake events.
+import type { FeatureFlags } from './features';
 import { matchShortcut, SHORTCUT_DEFS, type ShortcutDef, type ShortcutResolution } from './shortcuts';
 
 export interface DispatchEvent {
@@ -22,6 +23,8 @@ export interface DispatchContext {
   hasTab: boolean;
   /** What has the focus: the terminal, a text field (input, textarea, editor), or something else. */
   target: 'terminal' | 'input' | 'other';
+  /** The feature switches of this run: an action with a `feature` is skipped (its key goes through) unless that switch is on. */
+  features?: Partial<FeatureFlags>;
   defs?: readonly ShortcutDef[];
 }
 
@@ -35,6 +38,7 @@ export function decideShortcut(event: DispatchEvent, ctx: DispatchContext): stri
   const modified = event.ctrlKey || event.altKey || event.metaKey;
   for (const def of defs) {
     if (!DISPATCHED.has(def.scope) || !matchShortcut(event, ctx.resolution, def.id)) continue;
+    if (def.feature && ctx.features?.[def.feature] !== true) continue;
     // Over a dialog, modal or the palette itself only the palette key works, and it closes the palette.
     if (ctx.overlayOpen || ctx.paletteOpen) return ctx.paletteOpen && PALETTE.has(def.id) ? def.id : null;
     // Plain keys (F-keys) belong to the terminal and to text fields.

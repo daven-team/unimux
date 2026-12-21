@@ -29,6 +29,16 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+/** Every switch at once (the same object until the switches are read again). */
+export function featureFlags(): FeatureFlags {
+  return flags;
+}
+
+/** Every switch at once, re-rendering when they are read again. */
+export function useFeatureFlags(): FeatureFlags {
+  return useSyncExternalStore(subscribe, featureFlags);
+}
+
 export function useFeature(id: FeatureId): boolean {
   return useSyncExternalStore(subscribe, () => flags[id]);
 }

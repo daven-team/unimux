@@ -11,6 +11,7 @@ import {
 import type { MessageKey } from '../../../shared/i18n';
 import { setShortcutRecording } from '../shortcuts';
 import { settingsSearchMatches } from '../../../shared/settingsSearch';
+import { useFeatureFlags } from '../features';
 import './shortcuts.css';
 
 const platform = () => window.mc.platform;
@@ -131,6 +132,7 @@ const problemText = (problem: NonNullable<ShortcutResolution['problems'][string]
 export function ShortcutsSettings({ search }: { search?: string } = {}) {
   const { tr } = useI18n();
   const overrides = useStore((st) => st.s.settings.shortcuts);
+  const features = useFeatureFlags();
   const resolution = useMemo(() => resolveShortcuts(overrides, platform()), [overrides]);
   const [query, setQuery] = useState('');
   const [recording, setRecording] = useState<string | null>(null);
@@ -171,7 +173,7 @@ export function ShortcutsSettings({ search }: { search?: string } = {}) {
     ? settingsSearchMatches(`${tr('Skróty klawiszowe')} ${tr(def.label)} ${tr(GROUP_LABEL[def.group])} ${keysOf(def)}`, needle)
     : [tr(def.label), tr(GROUP_LABEL[def.group]), keysOf(def)].some((text) => text.toLowerCase().includes(needle)));
   const changed = Object.keys(overrides ?? {}).length > 0;
-  const groups = SHORTCUT_GROUPS.map((group) => ({ group, defs: SHORTCUT_DEFS.filter((def) => def.group === group && visible(def)) })).filter((entry) => entry.defs.length);
+  const groups = SHORTCUT_GROUPS.map((group) => ({ group, defs: SHORTCUT_DEFS.filter((def) => def.group === group && (!def.feature || features[def.feature]) && visible(def)) })).filter((entry) => entry.defs.length);
 
   return (
     <div className="shortcuts-settings" data-search-self={outside ? '' : undefined}>
