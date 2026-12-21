@@ -12,7 +12,7 @@
 //
 // Never touches the real profile: the check runs on the scratch data dir and home of verify-look.mjs.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tid } from './testids.mjs';
 import { sleep, waitFor } from './tauri-app.mjs';
@@ -35,7 +35,11 @@ export function seedState(ctx) {
       id: 'look', name: 'Look check', path: ctx.project, color: '#3b82f6', archive: [], activeTabId: 'look-grid',
       tabs: [{ id: 'look-grid', name: 'Grid', layout: { cols: 2, rows: 2, areas }, cells: SEED_CELLS.map((id) => ({ id, name: id, profileId: 'shell' })) }],
     }],
-    profiles: [{ id: 'shell', name: 'Terminal', cli: 'shell', args: '', color: '#888888' }],
+    profiles: [
+      { id: 'shell', name: 'Terminal', cli: 'shell', args: '', color: '#888888' },
+      // The agent profile of the `cell-start` surface (a stand-in Claude, lookEnv); no seeded cell uses it.
+      { id: 'look-claude', name: 'Claude', cli: 'claude', args: '', color: '#d97757' },
+    ],
     snippets: [], presets: [],
     settings: { language: 'en', fontSize: 12, shell: process.platform === 'win32' ? 'cmd' : 'bash', lastProfileId: 'shell', backgroundLoad: 'off' },
     sidebarCollapsed: false, snippetsOpen: false,
@@ -56,6 +60,41 @@ export function initProjectRepo(ctx) {
   git('init', '-q', '-b', 'main');
   git('add', 'README.md');
   git('-c', 'core.hooksPath=', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'Add the readme');
+}
+
+/**
+ * The extra environment of a check run (verify-look.mjs passes it to launchApp): a stand-in `claude` in the scratch dir that
+ * answers `--version` and then stays silent, so an agent cell keeps its start card (CellStartCard.tsx) on screen.
+ * UNIMUX_CLAUDE_PATH points the CLI detection at it; the real CLI is never started.
+ */
+export function lookEnv(ctx) {
+  const dir = join(ctx.scratch, 'agents');
+  mkdirSync(dir, { recursive: true });
+  const script = join(dir, 'claude-standin.mjs');
+  writeFileSync(script, [
+    "if (process.argv[2] === '--version') { console.log('2.1.318 (Claude Code)'); process.exit(0); }",
+    'setInterval(() => {}, 1 << 30);',
+  ].join('\n'));
+  if (process.platform === 'win32') {
+    const cmd = join(dir, 'claude.cmd');
+    writeFileSync(cmd, `@echo off\r\n"${process.execPath}" "${script}" %*\r\n`);
+    return { UNIMUX_CLAUDE_PATH: cmd };
+  }
+  const sh = join(dir, 'claude');
+  writeFileSync(sh, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`);
+  chmodSync(sh, 0o755);
+  return { UNIMUX_CLAUDE_PATH: sh };
+}
+
+/** Gives the keyboard focus to the seeded cell `id` (a press on its card marks it focused, CellView.markFocused). */
+export async function focusCell(page, id) {
+  await page.evaluate(`(() => {
+    const card = document.querySelector('[data-cell-id="' + ${js(id)} + '"]');
+    card?.querySelector('[data-testid="cell-name"]')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    return true;
+  })()`);
+  await waitFor(page, `document.querySelector('[data-cell-id="' + ${js(id)} + '"]')?.dataset.state === 'focused'`, 10000, `cell ${id} focused`);
+  await settle(page);
 }
 
 /** The origin of the app page (`http://tauri.localhost` on Windows, `tauri://localhost` on macOS). */
@@ -116,6 +155,50 @@ export const SURFACES = [
         }
         return out;
       })()`);
+    },
+  },
+  {
+    // Plan 02 CL-2.3: the cell card (header, avatar, status badge, actions, frame) of a focused cell. The terminal inside
+    // draws in its own theme (the ANSI palette of the terminal theme), so only the chrome around it is checked; the masks of
+    // the status marks hold luminance (white keeps, black cuts out), not paint.
+    id: 'cell',
+    root: `[data-cell-id="${SEED_CELLS[0]}"]`,
+    allow: ['.term-host', 'mask'],
+    async open(page) {
+      await openApp(page);
+      await focusCell(page, SEED_CELLS[0]);
+    },
+    async check(page) {
+      return page.evaluate(`(() => {
+        const out = [];
+        const card = document.querySelector('[data-cell-id="' + ${js(SEED_CELLS[0])} + '"]');
+        const head = card?.querySelector('[data-testid^="cell-head-"]');
+        if (!card || !head) return ['the focused cell card or its header is missing'];
+        const h = head.getBoundingClientRect().height;
+        if (Math.abs(h - 34) > 0.5) out.push(head.dataset.testid + ' is ' + h + 'px high, not 34px');
+        // The resolved --accent: a probe element takes it as its colour.
+        const probe = document.createElement('span');
+        probe.style.color = 'var(--accent)';
+        document.body.appendChild(probe);
+        const accent = getComputedStyle(probe).color;
+        probe.remove();
+        const frame = card.querySelector('[data-testid="cell-frame"]');
+        const border = frame ? getComputedStyle(frame).borderTopColor : 'none';
+        if (border !== accent) out.push('the focused card border is ' + border + ', --accent is ' + accent);
+        return out;
+      })()`);
+    },
+  },
+  {
+    // Plan 02 CL-2.3: the start card of a new agent cell. The last seeded cell switches to the stand-in Claude profile
+    // (lookEnv); the stand-in never draws, so the card stays in its starting state.
+    id: 'cell-start',
+    root: `[data-cell-id="${SEED_CELLS[3]}"] [data-testid="cell-start"]`,
+    async open(page) {
+      await openApp(page);
+      await page.evaluate(`(window.__mc.actions.changeCellProfile(${js(SEED_CELLS[3])}, 'look-claude'), true)`);
+      await waitFor(page, `!!document.querySelector('[data-cell-id="' + ${js(SEED_CELLS[3])} + '"] [data-testid="cell-start"]')`, 30000, 'the start card');
+      await settle(page);
     },
   },
 ];

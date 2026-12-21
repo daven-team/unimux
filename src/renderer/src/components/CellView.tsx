@@ -1,5 +1,5 @@
 import { changeAgentRole } from '../agentRoles';
-import { StatusMark, statusKind } from './StatusMark';
+import { StatusMark, statusKind, type StatusKind } from './StatusMark';
 import { cellLabel } from '../../../shared/agentWork';
 import { shortcutText, titleWithShortcut, useShortcutText } from '../shortcuts';
 import { useI18n } from '../i18n';
@@ -35,8 +35,14 @@ import { getUi, setUi, toast, update, useStore } from '../store';
 import { terminals } from '../terminals/TerminalManager';
 import { TerminalFind } from '../terminals/terminalFind';
 import { openMenu, openMenuAt, type MenuItem } from './ContextMenu';
-import { IBranch, IMax, IMore, IPrompt, IRestart, IRestore, IX } from './icons';
 import { ProviderIcon } from './ProviderIcons';
+import { providerVar } from '../theme/tokens';
+import { Badge } from '../ui/Badge';
+import { Button } from '../ui/Button';
+import { Icon } from '../ui/Icon';
+import { IconButton } from '../ui/IconButton';
+import { Input } from '../ui/Input';
+import type { Tone } from '../ui/types';
 import { hostInitials } from './ssh/SshConnectCard';
 import { CellFoot } from './CellFoot';
 import { openQueue } from '../promptQueue';
@@ -46,7 +52,11 @@ import './terminalCell.css';
 
 export const SNIPPET_MIME = 'application/x-mc-snippet';
 
-
+/**
+ * The status badge's tone for a status mark (plan 02 CL-2.3): working warning, done ok, an error danger; a question or a
+ * permission ("needs you") is neutral here and takes --status-waiting through `data-status-tone` (terminalCell.css).
+ */
+const MARK_TONE: Record<StatusKind, Tone> = { working: 'warning', done: 'ok', ask: 'neutral', error: 'danger', exited: 'neutral', idle: 'neutral' };
 
 /** Memoized: the grid re-renders a cell only when its cell object, slot, style values or drag props changed. */
 export const CellView = memo(function CellView({ cell, index, style, maximized, dragSource, onHeadPointerDown }: {
@@ -99,6 +109,7 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
   /** A file or folder from the Files tree is over the cell (blocked: the cell is not running and would refuse it). */
   const [pathDrop, setPathDrop] = useState<{ blocked: boolean; target: DropTarget } | null>(null);
   const [editing, setEditing] = useState(false);
+  const [draftName, setDraftName] = useState('');
   const [floodHint, setFloodHint] = useState(false);
   // 1.1.5: the start card of an agent cell (CellStartCard.tsx); never over an SSH session, a missing CLI or a failed spawn.
   const startScreen = useStartScreen(cell.id);
@@ -185,7 +196,7 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
 
   /** Every action of the cell: the header's context menu and its "more" button. */
   const menuItems = (): MenuItem[] => [
-    { label: tr("Zmień nazwę"), onClick: () => setEditing(true) },
+    { label: tr("Zmień nazwę"), onClick: startEditing },
     ...(cell.name ? [{ label: tr("Przywróć nazwę automatyczną"), onClick: () => renameCell(cell.id, '') }] : []),
     { header: tr("Kolor") },
     { colors: PROJECT_COLORS, onPick: (c: string) => setCellColor(cell.id, c) },
@@ -219,6 +230,18 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
     e.preventDefault();
     openMenu(e.clientX, e.clientY, menuItems());
   };
+
+  /** Rename in place: the field starts with the name the card shows (the user's, else the conversation title). */
+  function startEditing() {
+    setDraftName(cell.name ?? sessionTitle ?? '');
+    setEditing(true);
+  }
+
+  const roleName = tr(cell.role === 'coordinator' ? 'Koordynator' : cell.role === 'worker' ? 'Wykonawca' : 'Bez roli');
+  const mcpConnected = mcpInfo.connectedCellIds?.includes(cell.id) === true;
+  const mcpConfigured = mcpInfo.configuredCellIds?.includes(cell.id) === true;
+  const mcpState = tr(cell.role ? mcpConnected ? 'MCP działa' : mcpConfigured ? 'MCP skonfigurowane · oczekiwanie na agenta' : 'Wymaga restartu' : 'Rola / MCP');
+  const maximizeLabel = maximized ? tr("Przywróć siatkę") : tr("Maksymalizuj");
 
   return (
     <div
@@ -280,28 +303,33 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
         onDoubleClick={(e) => (e.target as HTMLElement).closest('button,.cell-name,input') || toggleMaximize(cell.id)}
       >
         <div className="cell-heading">
-          {/* The cell's icon (its agent, a shell, or the SSH host's chip) opens the profile or host menu; the status dot sits on it. */}
+          {/* The cell's avatar (its agent, a shell, or the SSH host's initials) opens the profile or host menu; the status mark sits on it. */}
           {ssh ? (
-            <button type="button" data-testid="ssh-host" className="cell-icon ssh-host" onClick={(e) => openMenuAt(e.currentTarget, sshItems())} title={host ? userAtEndpoint(host) : tr('Host usunięty')} aria-label={host?.label ?? tr('Host usunięty')}>
-              <span className={`cell-icon-tile host${host?.color ? '' : ' uncolored'}`} style={host?.color ? { background: host.color } : undefined}>{hostInitials(host?.label ?? '?')}</span>
+            <Button variant="ghost" size="sm" testId="ssh-host" className="cell-avatar-button" onClick={(e) => openMenuAt(e.currentTarget, sshItems())} title={host ? userAtEndpoint(host) : tr('Host usunięty')} aria-label={host?.label ?? tr('Host usunięty')}>
+              <span className={`cell-avatar is-host${host?.color ? '' : ' is-uncolored'}`} data-user-color={host?.color ? '' : undefined} style={host?.color ? { background: host.color } : undefined}>{hostInitials(host?.label ?? '?')}</span>
               <StatusMark kind={markKind} className="cell-dot" />
-            </button>
+            </Button>
           ) : (
-            <button type="button" className="cell-icon" onClick={(e) => openMenuAt(e.currentTarget, profileItems())} title={`${profileName}\n${tr("Zmień profil")}`} aria-label={`${tr("Zmień profil")}: ${profileName}`}>
-              <span className="cell-icon-tile">{isCliId(profile.cli) ? <ProviderIcon provider={profile.cli} size={14} /> : <IPrompt />}</span>
+            <Button variant="ghost" size="sm" className="cell-avatar-button" onClick={(e) => openMenuAt(e.currentTarget, profileItems())} title={`${profileName}\n${tr("Zmień profil")}`} aria-label={`${tr("Zmień profil")}: ${profileName}`}>
+              <span className="cell-avatar" style={{ ['--cell-provider' as string]: isCliId(profile.cli) ? providerVar(profile.cli) : 'var(--text-secondary)' }}>
+                {isCliId(profile.cli) ? <ProviderIcon provider={profile.cli} size={12} /> : <Icon name="terminal" size={12} />}
+              </span>
               <StatusMark kind={markKind} className="cell-dot" />
-            </button>
+            </Button>
           )}
-          <span className="idx">{index + 1}</span>
+          <span className="cell-index">{index + 1}</span>
+          {color && <span className="cell-swatch" data-user-color="" aria-hidden="true" />}
           {editing ? (
-            <input
+            <Input
+              size="sm"
               className="cell-name-input"
               autoFocus
-              defaultValue={cell.name ?? sessionTitle ?? ''}
+              value={draftName}
+              onChange={setDraftName}
               placeholder={tr("Nazwa komórki")}
               onFocus={(e) => e.target.select()}
-              onBlur={(e) => {
-                renameCell(cell.id, e.target.value);
+              onBlur={() => {
+                renameCell(cell.id, draftName);
                 setEditing(false);
               }}
               onKeyDown={(e) => {
@@ -311,64 +339,59 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
               }}
             />
           ) : (
-            <span data-testid="cell-name" className={`cell-name ${cell.name ? 'custom' : ''}`} title={`${shownName}\n${tr(cell.name ? 'Dwuklik: zmień nazwę' : 'Dwuklik: nadaj nazwę')}`} onDoubleClick={() => setEditing(true)}>
+            <span data-testid="cell-name" className="cell-name" title={`${shownName}\n${tr(cell.name ? 'Dwuklik: zmień nazwę' : 'Dwuklik: nadaj nazwę')}`} onDoubleClick={startEditing}>
               {shownName}
             </span>
           )}
           {/* Muted details: the context use of an agent's conversation, a custom profile when the name is not it, the model, the
               worktree branch, user@host of an SSH cell. */}
-          {!editing && (metaProfile || cell.model || cell.worktree || (ssh && host) || (!ssh && cell.session)) && <span data-testid="cell-meta" className="cell-meta">
+          {!editing && (metaProfile || cell.model || cell.worktree || (ssh && host) || (!ssh && cell.session)) && <div data-testid="cell-meta" className="cell-meta">
             {!ssh && cell.session && <ContextMeter cell={cell} />}
-            {metaProfile && <span data-testid="cell-meta-item" className="meta-item">{profileName}</span>}
-            {cell.model && <span data-testid="cell-meta-item" className="meta-item model" title={cell.model}>{cell.model}</span>}
+            {metaProfile && <span data-testid="cell-meta-item" className="cell-meta-item">{profileName}</span>}
+            {cell.model && <span data-testid="cell-meta-item" className="cell-meta-item is-model" title={cell.model}>{cell.model}</span>}
             {cell.worktree && (
-              <span data-testid="cell-meta-item" className="meta-item branch" title={cell.worktree.path}><IBranch /><span>{cell.worktree.branch || cell.worktree.path}</span></span>
+              <span data-testid="cell-meta-item" className="cell-meta-item is-branch" title={cell.worktree.path}><Icon name="branch" size={12} /><span>{cell.worktree.branch || cell.worktree.path}</span></span>
             )}
-            {ssh && host && <span data-testid="cell-meta-item" className="meta-item endpoint" title={userAtEndpoint(host)}>{userAtEndpoint(host)}</span>}
-          </span>}
-          {cell.muted && <span className="muted-mark" title={tr("Alerty tej komórki są wyciszone")} aria-label={tr("Alerty tej komórki są wyciszone")}>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0M3 3l18 18" /></svg>
+            {ssh && host && <span data-testid="cell-meta-item" className="cell-meta-item is-endpoint" title={userAtEndpoint(host)}>{userAtEndpoint(host)}</span>}
+          </div>}
+          {cell.muted && <span className="cell-muted" title={tr("Alerty tej komórki są wyciszone")}>
+            <Icon name="bell-off" size={12} title={tr("Alerty tej komórki są wyciszone")} />
           </span>}
         </div>
-        {/* The status as a pill beside the actions: it never pushes the name away, the details give way first. */}
+        {/* The status as a badge beside the actions: it never pushes the name away, the details give way first. */}
         {phaseLabel
-          ? <span data-testid="status-ssh" className="status-text ssh">{tr(phaseLabel.key, phaseLabel.params)}</span>
+          ? <Badge tone="neutral" testId="status-ssh" className="cell-status">{tr(phaseLabel.key, phaseLabel.params)}</Badge>
           : status === 'waiting' && failure !== undefined
-          ? <span data-testid="status-error" className="status-text error" title={`${tr(errorPhrase(failure))}${tookLine}`}><StatusMark kind="error" /><span className="label">{tr(failureLabel(failure))}</span></span>
-          : statusLabel && <span data-testid={`status-${status}`} className={`status-text ${status} ${markKind}${exitFailed ? ' error' : ''}`} title={`${tr(statusLabel.key, statusLabel.params)}${tookLine}`}><StatusMark kind={markKind} /><span className="label">{tr(statusLabel.key, statusLabel.params)}</span>{timed && <TurnTime cellId={cell.id} />}</span>}
-        <span className="actions">
-          {profile.cli !== 'shell' && !ssh && <button className={`mcp-control ${cell.role ?? 'disabled'} ${mcpInfo.connectedCellIds?.includes(cell.id) ? 'connected' : ''}`}
-            aria-label={`${tr('Rola / MCP')}: ${tr(cell.role === 'coordinator' ? 'Koordynator' : cell.role === 'worker' ? 'Wykonawca' : 'Bez roli')}`}
-            title={`${tr(cell.role === 'coordinator' ? 'Koordynator' : cell.role === 'worker' ? 'Wykonawca' : 'Bez roli')} · ${tr(cell.role ? mcpInfo.connectedCellIds?.includes(cell.id) ? 'MCP działa' : mcpInfo.configuredCellIds?.includes(cell.id) ? 'MCP skonfigurowane · oczekiwanie na agenta' : 'Wymaga restartu' : 'Rola / MCP')}`}
-            onClick={(e) => openMenuAt(e.currentTarget, [
-              { header: tr('Rola / MCP') },
-              { label: tr('Koordynator'), hint: cell.role === 'coordinator' ? '✓' : undefined, onClick: () => void changeAgentRole(cell.id, 'coordinator') },
-              { label: tr('Wykonawca'), hint: cell.role === 'worker' ? '✓' : undefined, onClick: () => void changeAgentRole(cell.id, 'worker') },
-              { label: tr('Bez roli'), hint: !cell.role ? '✓' : undefined, onClick: () => void changeAgentRole(cell.id, null) },
-            ])}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              {cell.role === 'coordinator' ? <><circle cx="12" cy="5" r="2" /><circle cx="5" cy="19" r="2" /><circle cx="19" cy="19" r="2" /><path d="M12 7v6M5 17v-4h14v4" /></> : <><path d="M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4" />{!cell.role && <path d="m3 3 18 18" />}</>}
-            </svg><span className="mcp-indicator" />
-          </button>}
-          <button data-testid={`cell-restart-${cell.id}`} className="restart" aria-label={tr("Uruchom ponownie")} title={tr("Uruchom ponownie")} onClick={(e) => {
+          ? <Badge tone="danger" testId="status-error" className="cell-status" title={`${tr(errorPhrase(failure))}${tookLine}`}>{tr(failureLabel(failure))}</Badge>
+          : statusLabel && <Badge tone={MARK_TONE[markKind]} data-status-tone={markKind === 'ask' ? 'waiting' : undefined} testId={`status-${status}`} className="cell-status"
+            title={`${tr(statusLabel.key, statusLabel.params)}${tookLine}`}>{tr(statusLabel.key, statusLabel.params)}{timed && <TurnTime cellId={cell.id} />}</Badge>}
+        <span className="cell-actions">
+          {profile.cli !== 'shell' && !ssh && <span className="cell-mcp" data-role={cell.role ?? 'none'} data-mcp={mcpConnected ? 'connected' : mcpConfigured ? 'configured' : 'off'}>
+            <IconButton icon={cell.role === 'coordinator' ? 'people' : 'plug'} size="sm"
+              label={cell.role ? `${tr('Rola / MCP')}: ${roleName} · ${mcpState}` : `${tr('Rola / MCP')}: ${roleName}`}
+              onClick={(e) => openMenuAt(e.currentTarget, [
+                { header: tr('Rola / MCP') },
+                { label: tr('Koordynator'), hint: cell.role === 'coordinator' ? '✓' : undefined, onClick: () => void changeAgentRole(cell.id, 'coordinator') },
+                { label: tr('Wykonawca'), hint: cell.role === 'worker' ? '✓' : undefined, onClick: () => void changeAgentRole(cell.id, 'worker') },
+                { label: tr('Bez roli'), hint: !cell.role ? '✓' : undefined, onClick: () => void changeAgentRole(cell.id, null) },
+              ])} />
+            <span className="cell-mcp-indicator" aria-hidden="true" />
+          </span>}
+          <IconButton icon="refresh" size="sm" testId={`cell-restart-${cell.id}`} className="cell-restart" label={tr("Uruchom ponownie")} onClick={(e) => {
             // One choice needs no menu (a shell, an agent without a conversation): the button restarts at once.
             const items = restartItems();
             if (items.length === 1 && 'onClick' in items[0]) items[0].onClick();
             else openMenuAt(e.currentTarget, items);
-          }}><IRestart /></button>
-          <button data-testid={`cell-menu-${cell.id}`} aria-label={tr('Więcej akcji')} title={tr('Więcej akcji')} onClick={(e) => openMenuAt(e.currentTarget, menuItems())}><IMore /></button>
-          <button data-testid={`cell-maximize-${cell.id}`} className="maximize" aria-label={maximized ? tr("Przywróć siatkę") : tr("Maksymalizuj")} title={titleWithShortcut(maximized ? tr("Przywróć siatkę") : tr("Maksymalizuj"), 'cell.maximize')} onClick={() => toggleMaximize(cell.id)}>
-            {maximized ? <IRestore /> : <IMax />}
-          </button>
-          <button data-testid={`cell-close-${cell.id}`} className="close" aria-label={tr("Zamknij komórkę")} title={tr("Zamknij komórkę")} onClick={() => void removeCell(cell.id)}><IX /></button>
+          }} />
+          <IconButton icon="more-horizontal" size="sm" testId={`cell-menu-${cell.id}`} label={tr('Więcej akcji')} onClick={(e) => openMenuAt(e.currentTarget, menuItems())} />
+          <IconButton icon={maximized ? 'restore' : 'maximize'} size="sm" testId={`cell-maximize-${cell.id}`} className="cell-maximize" label={titleWithShortcut(maximizeLabel, 'cell.maximize')} onClick={() => toggleMaximize(cell.id)} />
+          <IconButton icon="close" size="sm" testId={`cell-close-${cell.id}`} className="cell-close" label={tr("Zamknij komórkę")} onClick={() => void removeCell(cell.id)} />
         </span>
       </div>
       {/* The card's body: the terminal and everything drawn over it (the overlays are placed from its top, terminalCell.css). */}
       <div className="cell-main">
         <div data-testid={`cell-body-${cell.id}`} className="cell-body" ref={bodyRef} style={lackingCli ? { visibility: 'hidden' } : sshTheme ? { ['--term-bg' as string]: sshTheme.colors.background } : undefined} />
         {!lackingCli && <TerminalFind cellId={cell.id} />}
-        {pathDrop && <div data-testid="cell-path-drop" className={`cell-path-drop ${pathDrop.blocked ? 'blocked' : ''}`} role="status">{pathDrop.blocked ? tr(ssh ? 'Ścieżki lokalne nie działają w sesji SSH' : 'Komórka nie jest uruchomiona') : dropLabel(pathDrop.target)}</div>}
-        {drop && !pathDrop && <div data-testid="cell-snippet-drop" className="cell-snippet-drop" role="status">{tr('Upuść, aby wkleić')}</div>}
         {lackingCli && <CliMissingCard cli={lackingCli} cellId={cell.id} onChangeProfile={(anchor) => openMenuAt(anchor, profileItems())} />}
         {startScreen && startCli && <CellStartCard cellId={cell.id} cli={startCli} name={profileName} screen={startScreen}
           onRestart={() => { if (cell.role) void restartAgentWithTasks(cell.id); else restartCell(cell.id, cell.session ? 'resume' : 'new'); }} />}
@@ -376,20 +399,22 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
         {ssh && <SshAutocomplete cellId={cell.id} />}
         {floodHint && !error && (
           <div data-testid="cell-hint" className="cell-hint" role="status">
-            <span className="grow">{tr("Terminal wysyłał zdarzenia myszy do powłoki - zresetowano tryb")}</span>
-            <button className="btn small" onClick={() => setFloodHint(false)}>{tr("Zamknij")}</button>
+            <span className="cell-note-text">{tr("Terminal wysyłał zdarzenia myszy do powłoki - zresetowano tryb")}</span>
+            <Button size="sm" onClick={() => setFloodHint(false)}>{tr("Zamknij")}</Button>
           </div>
         )}
         {error && (
           <div data-testid="cell-error" className="cell-error">
-            <span className="grow">{errorText(error)}</span>
-            <button className="btn small" onClick={() => restartCell(cell.id, cell.session ? 'resume' : 'new')}>{tr("Spróbuj ponownie")}</button>
+            <span className="cell-note-text">{errorText(error)}</span>
+            <Button size="sm" onClick={() => restartCell(cell.id, cell.session ? 'resume' : 'new')}>{tr("Spróbuj ponownie")}</Button>
           </div>
         )}
+        {pathDrop && <div data-testid="cell-path-drop" className={`cell-path-drop ${pathDrop.blocked ? 'is-blocked' : ''}`} role="status">{pathDrop.blocked ? tr(ssh ? 'Ścieżki lokalne nie działają w sesji SSH' : 'Komórka nie jest uruchomiona') : dropLabel(pathDrop.target)}</div>}
+        {drop && !pathDrop && <div data-testid="cell-snippet-drop" className="cell-snippet-drop" role="status">{tr('Upuść, aby wkleić')}</div>}
       </div>
       {/* The footer slot (1.0.7): a bar under the terminal inside the card, e.g. the SSH status bar; see CellFoot.tsx. */}
       <div className="cell-foot"><CellFoot cell={cell} /></div>
-      <span className="cell-frame" aria-hidden="true" />
+      <span data-testid="cell-frame" className="cell-frame" aria-hidden="true" />
     </div>
   );
 }, propsEqualWithStyle);

@@ -3,9 +3,13 @@ import { useId } from 'react';
 /**
  * One visual language for a status wherever it shows (the badges of a tab and a project, the mark on a cell's icon, the
  * status in the cell header): working, waiting for you (a finished turn), asking (a permission, a question, an MCP form),
- * an error, exited, idle. Colours: --st-* in statusStyles.css. 1.1.2: crisp SVG marks (a turning arc, filled discs with a
+ * an error, exited, idle. Colours: the --status-* tokens in statusStyles.css. 1.1.2: crisp SVG marks (a turning arc, filled discs with a
  * cut-out check, "!" and cross, a ring), each state with its own shape, so they read apart without the colour too.
  */
+/** Mask luminance (not painted): white keeps the disc, black cuts the check, "!" or cross out of it. */
+const MASK_KEEP = '#fff';
+const MASK_CUT = '#000';
+
 export type StatusKind = 'working' | 'done' | 'ask' | 'error' | 'exited' | 'idle';
 /** The kind of a cell's status for the mark. */
 export function statusKind(status: string, error: boolean, detailKind?: string): StatusKind {
@@ -30,10 +34,10 @@ export function StatusMark({ kind, className = '' }: { kind: StatusKind; classNa
         </>}
         {(kind === 'done' || kind === 'ask' || kind === 'error') && <>
           <mask id={mask}>
-            <rect width="12" height="12" fill="#fff" />
-            {kind === 'done' && <path d="M3.6 6.2l1.6 1.6 3.2-3.4" fill="none" stroke="#000" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />}
-            {kind === 'ask' && <><rect x="5.25" y="2.9" width="1.5" height="4" rx=".75" fill="#000" /><circle cx="6" cy="8.75" r=".85" fill="#000" /></>}
-            {kind === 'error' && <path d="M4.2 4.2l3.6 3.6M7.8 4.2l-3.6 3.6" stroke="#000" strokeWidth="1.5" strokeLinecap="round" />}
+            <rect width="12" height="12" fill={MASK_KEEP} />
+            {kind === 'done' && <path d="M3.6 6.2l1.6 1.6 3.2-3.4" fill="none" stroke={MASK_CUT} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />}
+            {kind === 'ask' && <><rect x="5.25" y="2.9" width="1.5" height="4" rx=".75" fill={MASK_CUT} /><circle cx="6" cy="8.75" r=".85" fill={MASK_CUT} /></>}
+            {kind === 'error' && <path d="M4.2 4.2l3.6 3.6M7.8 4.2l-3.6 3.6" stroke={MASK_CUT} strokeWidth="1.5" strokeLinecap="round" />}
           </mask>
           <circle cx="6" cy="6" r="5.6" fill="currentColor" mask={`url(#${mask})`} />
         </>}

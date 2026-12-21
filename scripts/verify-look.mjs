@@ -1,6 +1,7 @@
 // Palette check over CDP (1.3.0 spec 5.1): every colour a surface paints must be a design token of
 // src/renderer/src/theme/tokens.css. Starts the check build on a scratch data dir and home (one project on a scratch git repo
-// with a 2x2 grid of shell cells, scripts/look-surfaces.mjs seedState), opens each surface of SURFACES, reads the computed
+// with a 2x2 grid of shell cells, scripts/look-surfaces.mjs seedState; a stand-in Claude from lookEnv for the start card),
+// opens each surface of SURFACES, reads the computed
 // `color` (of elements that paint text), `background-color`, the `border-*-color` of sides wider than 0, `outline-color` when
 // the outline is drawn, and SVG `fill`/`stroke` of every visible element under the surface root, and compares them with the
 // token palette. Skipped: the terminal canvas (`.xterm-screen`), the surface's `allow` selectors and the global ones below
@@ -199,7 +200,7 @@ async function screenshot(page, root, file) {
 }
 
 async function run({ only, features, keep }) {
-  const { SURFACES, initProjectRepo, seedState } = await import('./look-surfaces.mjs');
+  const { SURFACES, initProjectRepo, lookEnv, seedState } = await import('./look-surfaces.mjs');
   const { ensureShots } = await import('./real-app.mjs');
   const { removeScratch } = await import('./app-env.mjs');
   const { connectPage, freePort, killTree, launchApp, waitExit } = await import('./tauri-app.mjs');
@@ -216,7 +217,7 @@ async function run({ only, features, keep }) {
   initProjectRepo(ctx);
   writeFileSync(join(dataDir, 'state.json'), JSON.stringify(seedState(ctx), null, 2));
 
-  const child = launchApp({ dataDir, scratch, port, extraEnv: features ? { MC_FEATURES: features } : {} });
+  const child = launchApp({ dataDir, scratch, port, extraEnv: { ...lookEnv(ctx), ...(features ? { MC_FEATURES: features } : {}) } });
   let page;
   const offenders = [];
   try {

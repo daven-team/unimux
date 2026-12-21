@@ -1,10 +1,15 @@
-// "Kontekst 32%" with a tiny bar among the muted details of an agent cell's header; hidden while the usage is unknown.
+// "Kontekst 32%" with a small Meter among the muted details of an agent cell's header; hidden while the usage is unknown.
 import { useEffect } from 'react';
-import { contextLevel, groupDigits } from '../../../shared/contextUsage';
+import { contextLevel, groupDigits, type ContextLevel } from '../../../shared/contextUsage';
 import type { Cell } from '../../../shared/types';
 import { loadContext, useContextStore } from '../contextStore';
 import { useI18n } from '../i18n';
+import { Meter } from '../ui/Meter';
+import type { Tone } from '../ui/types';
 import './contextMeter.css';
+
+/** The bar's tone for a context level: warning above 70 %, danger above 90 %. */
+const LEVEL_TONE: Record<ContextLevel, Tone> = { ok: 'neutral', warn: 'warning', high: 'danger' };
 
 export function ContextMeter({ cell }: { cell: Cell }) {
   const { tr } = useI18n();
@@ -20,11 +25,12 @@ export function ContextMeter({ cell }: { cell: Cell }) {
     level === 'high' ? tr('Kontekst prawie pełny: agent wkrótce go skompaktuje.') : '',
   ].filter(Boolean).join('\n');
   return (
-    <span data-testid={`context-meter-${cell.id}`} data-state={level} className={`meta-item context-meter ${level}`} title={title}>
-      <span className="context-bar" aria-hidden="true"><span style={{ width: `${Math.max(2, usage.percent)}%` }} /></span>
+    <div data-testid={`context-meter-${cell.id}`} data-state={level} className="cell-meta-item context-meter" title={title}>
+      {/* The text says the number; the bar is its picture. */}
+      <Meter className="context-bar" value={Math.max(2, usage.percent)} tone={LEVEL_TONE[level]} size="sm" aria-hidden="true" />
       <span className="context-text">{tr('Kontekst {percent}%', { percent: usage.percent })}</span>
       {/* Narrow headers show the number alone (the word goes first, never the number). */}
       <span className="context-short">{usage.percent}%</span>
-    </span>
+    </div>
   );
 }

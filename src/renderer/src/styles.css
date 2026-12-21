@@ -119,7 +119,6 @@ html[data-platform="darwin"] .first-run-titlebar { padding-left: calc(84px / var
 .project.missing { opacity: .5; }
 .project .swatch { width: 9px; height: 9px; border-radius: 3px; flex: none; }
 .project .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.project .badges { display: flex; gap: 4px; }
 .sub-item { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 8px 0 25px; border-radius: 6px; cursor: pointer; color: var(--muted); font-size: 12px; }
 .sub-item:hover { background: var(--bg-hover); color: var(--text-2); }
 .side-footer { flex: none; border-top: 1px solid var(--border); padding: 8px; display: flex; flex-direction: column; gap: 6px; }
@@ -148,10 +147,6 @@ html[data-platform="darwin"] .first-run-titlebar { padding-left: calc(84px / var
 .titlebar .spacer { flex: 1; align-self: stretch; }
 
 /* ── grid ──────────────────────────────────────────────────────────────── */
-.cell { position: absolute; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--card-bg); border-radius: var(--card-radius); }
-.cell-path-drop, .cell-snippet-drop { position: absolute; inset: var(--cell-body-top, var(--cell-head)) 0 0 0; z-index: 8; display: grid; place-items: center; background: #3b82f61a; box-shadow: inset 0 0 0 2px var(--accent); color: var(--accent-text); font-size: 13px; pointer-events: none; animation: cell-drop-in .15s ease-out; }
-.cell-path-drop.blocked { background: #f8717114; box-shadow: inset 0 0 0 2px var(--error); color: #fecaca; }
-@media (prefers-reduced-motion: reduce) { .cell-path-drop, .cell-snippet-drop { animation: none; } }
 /* 1.2.8: files dragged over the grid show this zone at its edge (FileDropZone.tsx); a drop there opens them beside the grid. */
 .file-drop-zone { position: fixed; z-index: 40; box-sizing: border-box; display: grid; place-items: center; padding: 12px; background: #111111d9; border: 2px dashed var(--accent); border-radius: 8px; color: var(--accent-text); font-size: 12.5px; text-align: center; animation: cell-drop-in .15s ease-out; }
 .file-drop-zone.file-drop-zone-over { background: #1d2a40f0; border-style: solid; }
@@ -159,26 +154,11 @@ html[data-platform="darwin"] .first-run-titlebar { padding-left: calc(84px / var
 @media (prefers-reduced-motion: reduce) { .file-drop-zone { animation: none; } }
 /* Files dragged over the tab strip open as tabs (TitleBar.tsx). */
 .workspace-tabs.strip-file-drop { box-shadow: inset 0 0 0 1px var(--accent); background: #3b82f61a; }
-.cell-snippet-drop { background: #3b82f610; box-shadow: none; }
-/* The card header and body: terminalCell.css. */
 .term-host { width: 100%; height: 100%; }
-/* Placeholder for a cell whose agent CLI is not installed; shrinks gracefully with the cell. */
-.cli-missing { position: absolute; inset: var(--cell-body-top, var(--cell-head)) 0 0 0; z-index: 3; background: var(--card-bg); container-type: size; display: flex; align-items: center; justify-content: center; padding: 8px; overflow: hidden; }
-.cli-missing-inner { display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 440px; min-width: 0; max-height: 100%; text-align: center; }
-.cli-missing-title { max-width: 100%; color: var(--text); font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cli-missing-text { color: var(--muted); font-size: 11.5px; line-height: 1.35; }
-.cli-missing-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
-@container (max-height: 170px) { .cli-missing-text { display: none; } }
-@container (max-height: 112px) { .cli-missing-actions .cli-btn-docs, .cli-missing-actions .cli-btn-force, .cli-missing-actions .cli-btn-profile { display: none; } .cli-missing-inner { gap: 5px; } }
-@container (max-height: 74px) { .cli-missing-actions .cli-btn-check { display: none; } .cli-missing { padding: 4px; } .cli-missing-title { font-size: 11.5px; } }
-@container (max-height: 50px) { .cli-missing-actions { display: none; } }
-@container (max-width: 230px) { .cli-missing-actions .cli-btn-docs, .cli-missing-actions .cli-btn-force { display: none; } .cli-missing-title { font-size: 12px; } }
-@container (max-width: 150px) { .cli-missing-actions .cli-btn-profile { display: none; } }
 .cli-banner { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-radius: var(--radius); background: #2b2412; border: 1px solid #5c4a1a; color: #f3dca0; font-size: 12px; }
 .cli-banner.armed { background: #3a2a12; border-color: #8a6420; }
 .cli-banner .grow { flex: 1; min-width: 200px; }
 .term-host .xterm { height: 100%; }
-.term-host .xterm-viewport { background: var(--card-bg) !important; }
 /* xterm 6's scrollbar (VS Code's scrollable element) as in VS Code's terminal: a thin thumb at the right edge of the 14 px gutter
    the fit keeps free (FitAddon reserves it), so it never covers text. xterm reveals it whenever the buffer scrolls, which in an
    agent cell meant at every line of output: it shows only while the pointer is over the terminal (a wheel turn included) or
@@ -187,21 +167,6 @@ html[data-platform="darwin"] .first-run-titlebar { padding-left: calc(84px / var
 .term-host .xterm-scrollable-element > .scrollbar.vertical:hover > .slider,
 .term-host .xterm-scrollable-element > .scrollbar.vertical > .slider.active { width: 10px !important; border-radius: 5px; }
 .term-host:not(:hover):not(:has(.slider.active)) .xterm-scrollable-element > .scrollbar.vertical { opacity: 0 !important; pointer-events: none; }
-.cell-error {
-  position: absolute; left: 12px; right: 12px; bottom: 12px; padding: 10px 12px; border-radius: var(--radius);
-  background: #2a1414; border: 1px solid #5b2626; color: #fecaca; display: flex; gap: 10px; align-items: stretch; z-index: 2;
-}
-/* A long error or hint scrolls inside its box (never above the header), so its button stays visible in a small cell: the text
-   is stretched to the box height (align-items: stretch in both base rules) and scrolls, the button stays centered. */
-.cell-error, .cell-hint { max-height: calc(100% - var(--cell-body-top, var(--cell-head)) - 24px); }
-.cell-error > .btn, .cell-hint > .btn { align-self: center; flex: none; }
-.cell-error .grow, .cell-hint .grow { min-height: 0; overflow-y: auto; overflow-wrap: break-word; }
-.cell-error .grow { flex: 1; }
-.cell-hint {
-  position: absolute; left: 12px; right: 12px; bottom: 12px; padding: 6px 10px; border-radius: var(--radius); font-size: 12px;
-  background: #2b2412; border: 1px solid #5c4a1a; color: #f3dca0; display: flex; gap: 10px; align-items: stretch; z-index: 2;
-}
-.cell-hint .grow { flex: 1; }
 
 .empty { flex: 1; display: grid; place-items: center; color: var(--muted); }
 .empty-inner { text-align: center; display: flex; flex-direction: column; gap: 14px; align-items: center; max-width: 520px; }
@@ -362,8 +327,6 @@ html[data-platform="darwin"] .first-run-titlebar { padding-left: calc(84px / var
 .brand.t-aurora { --fx: #34d399; }
 .brand.t-rainbow { --fx: #f472b6; }
 
-/* ── cell names (the header itself: terminalCell.css) ─────────────────────── */
-.cell-name-input { flex: 1; min-width: 0; width: 180px; height: 20px; background: var(--bg); border: 1px solid var(--accent); border-radius: 4px; padding: 0 5px; outline: none; font-size: 11.5px; }
 
 /* ── project icons ──────────────────────────────────────────────────────── */
 .picon { width: 18px; height: 18px; flex: none; border-radius: 5px; display: grid; place-items: center; overflow: hidden; font-size: 13px; line-height: 1; }
@@ -463,7 +426,6 @@ select option { background: #171717; color: var(--text); }
 /* sidebar: grids under projects */
 .tab-item { gap: 7px; padding-right: 6px; }
 .tab-item .tname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tab-item .badges { display: flex; gap: 4px; flex: none; }
 .tab-item.on { color: #ececec; background: var(--bg-2); }
 .tab-item svg { width: 12px; height: 12px; flex: none; opacity: .8; }
 .tab-item .dot { width: 6px; height: 6px; }
@@ -778,14 +740,6 @@ button:focus-visible, .snippet:focus-visible { outline: 1px solid var(--accent);
   .setting-control { max-width: 100%; margin-left: auto; }
   .alert-event-settings .setting-control { max-width: 100%; }
 }
-.mcp-control { position: relative; width: 26px; height: 22px; padding: 0; flex: none; display: grid; place-items: center; border: 0; border-radius: 5px; background: transparent; color: var(--muted); cursor: pointer; }
-.mcp-control.coordinator { color: #b7abd5; }
-.mcp-control.worker { color: #9cb8a7; }
-.mcp-control.disabled { opacity: .5; }
-.mcp-control:hover { background: var(--bg-hover); color: var(--text); opacity: 1; }
-.mcp-indicator { position: absolute; right: 3px; bottom: 2px; width: 4px; height: 4px; border-radius: 50%; background: #78716c; box-shadow: 0 0 0 2px var(--bg-1); }
-.mcp-control.connected .mcp-indicator { background: var(--waiting); }
-.mcp-control.disabled .mcp-indicator { display: none; }
 .link-confirm-address { padding: 12px; border: 1px solid #353535; border-radius: 6px; background: #111; word-break: break-all; white-space: pre-wrap; font-family: Consolas, monospace; }
 
 .role-select { display: inline-flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; min-height: 28px; cursor: pointer; background-image: none !important; padding: 4px 8px !important; }
@@ -824,10 +778,7 @@ button:focus-visible, .snippet:focus-visible { outline: 1px solid var(--accent);
 @media (prefers-reduced-motion: reduce) { .sb-track > span { transition: none; } }
 
 /* ── dragging a cell by its header ─────────────────────────────────────── */
-.cell-head.draggable { cursor: grab; }
-.cell-head.draggable button { cursor: pointer; }
 body.cell-dragging, body.cell-dragging * { cursor: grabbing !important; user-select: none !important; }
-.cell.drag-source { opacity: .4; transition: opacity .15s; }
 @keyframes cell-drop-in { from { opacity: 0; } to { opacity: 1; } }
 
 /* ── changelog ─────────────────────────────────────────────────────────── */
@@ -1014,7 +965,6 @@ html[data-window-shown="false"] *, html[data-window-shown="false"] *::before, ht
 .install-result { display: flex; flex-direction: column; }
 .install-pathnote { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 16px 12px; font-size: 11.5px; line-height: 1.45; }
 .install-pathnote .btn { flex: none; }
-.grid-tab .badges { display: inline-flex; gap: 3px; margin-left: 4px; }
 .settings-card .alert-events { display: flex; flex-direction: column; gap: 0; padding: 0; }
 .alert-test { flex: none; }
 .alert-file { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
