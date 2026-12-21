@@ -5916,6 +5916,7 @@ name = "unimux-exec"
 version = "1.2.8"
 dependencies = [
  "libc",
+ "parking_lot 0.13.0",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

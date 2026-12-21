@@ -445,3 +445,101 @@ fn the_whole_decision() {
     assert_eq!(direct_launch(&claude(), &with_prompt, &env, cwd.path()), None);
     assert_eq!(direct_launch(&codex(), &opts, &env, cwd.path()), None, "not installed");
 }
+
+// ── piped provider children ──────────────────────────────────────────────────
+
+#[cfg(windows)]
+#[test]
+fn piped_program_unwraps_npm_shims_and_refuses_what_cmd_would_expand() {
+    let dir = tempfile::tempdir().unwrap();
+    let shim = dir.path().join("claude.cmd");
+    std::fs::write(&shim, "@ECHO off\r\n\"%_prog%\"  \"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js\" %*\r\n")
+        .unwrap();
+    std::fs::write(dir.path().join("node.exe"), b"").unwrap();
+    let args = s(&["-p", "--agents", "{\"a\":{\"description\":\"x y\"}}", "50%"]);
+    match piped_program(&shim, &args).unwrap() {
+        unimux_exec::Program::Args { program, args: a } => {
+            assert_eq!(program, dir.path().join("node.exe"));
+            assert_eq!(a[0], dir.path().join("node_modules\\@anthropic-ai\\claude-code\\cli.js").into_os_string());
+            assert_eq!(a[1..], args.iter().map(Into::into).collect::<Vec<std::ffi::OsString>>()[..]);
+        }
+        other => panic!("{other:?}"),
+    }
+    let plain = dir.path().join("tool.cmd");
+    std::fs::write(&plain, "@echo off\r\nrem not an npm shim\r\n").unwrap();
+    match piped_program(&plain, &s(&["-p", "a b"])).unwrap() {
+        unimux_exec::Program::Raw { raw, .. } => assert_eq!(raw, format!("/s /c \"\"{}\" -p \"a b\"\"", plain.display())),
+        other => panic!("{other:?}"),
+    }
+    assert!(piped_program(&plain, &s(&["50%"])).is_none());
+    assert!(matches!(piped_program(Path::new(r"C:\x\codex.exe"), &s(&["app-server"])), Some(unimux_exec::Program::Args { .. })));
+}
+
+#[cfg(windows)]
+#[test]
+fn piped_program_reads_the_script_of_a_full_npm_shim() {
+    // The shape npm's cmd-shim writes: `"%dp0%\node.exe"` comes first, the script is the quoted path before `%*`.
+    let dir = tempfile::tempdir().unwrap();
+    let shim = dir.path().join("codex.cmd");
+    let body = "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\r\n\
+        IF EXIST \"%dp0%\\node.exe\" (\r\n  SET \"_prog=%dp0%\\node.exe\"\r\n) ELSE (\r\n  SET \"_prog=node\"\r\n  SET PATHEXT=%PATHEXT:;.JS;=;%\r\n)\r\n\r\n\
+        endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & \"%_prog%\"  \"%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js\" %*\r\n";
+    std::fs::write(&shim, body).unwrap();
+    let node_dir = tempfile::tempdir().unwrap();
+    std::fs::write(node_dir.path().join("node.exe"), b"").unwrap();
+    // No node.exe beside the shim: the first absolute PATH entry that has one.
+    let path = std::env::join_paths(["relative\\bin".into(), node_dir.path().to_path_buf()]).unwrap();
+    match piped_program_with_path(&shim, &s(&["app-server"]), Some(path.as_os_str())).unwrap() {
+        unimux_exec::Program::Args { program, args } => {
+            assert_eq!(program, node_dir.path().join("node.exe"));
+            assert_eq!(args[0], dir.path().join("node_modules\\@openai\\codex\\bin\\codex.js").into_os_string());
+            assert_eq!(args[1], "app-server");
+        }
+        other => panic!("{other:?}"),
+    }
+    // No node.exe anywhere: the shim through cmd.exe, as the terminal would run it.
+    assert!(matches!(piped_program_with_path(&shim, &s(&["app-server"]), None), Some(unimux_exec::Program::Raw { .. })));
+    // A shim folder cmd.exe would expand: no command line through cmd.exe.
+    let odd = tempfile::Builder::new().prefix("100%").tempdir().unwrap();
+    let odd_shim = odd.path().join("tool.cmd");
+    std::fs::write(&odd_shim, "@echo off\r\n").unwrap();
+    assert!(piped_program(&odd_shim, &s(&["x"])).is_none());
+}
+
+#[test]
+fn piped_program_passes_a_native_program_as_argv() {
+    let exe = if cfg!(windows) {
+        Path::new(r"C:\Program Files\Zażółć 50%\claude.exe")
+    } else {
+        Path::new("/opt/Zażółć 50%/claude")
+    };
+    match piped_program(exe, &s(&["-p", "a b", "100%"])).unwrap() {
+        unimux_exec::Program::Args { program, args } => {
+            assert_eq!(program, exe);
+            assert_eq!(args, vec![std::ffi::OsString::from("-p"), "a b".into(), "100%".into()]);
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn piped_program_keeps_cmd_for_a_shim_of_another_interpreter() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("node.exe"), b"").unwrap();
+    let shim = dir.path().join("tool.cmd");
+    let body = "@ECHO off\r\nIF EXIST \"%dp0%\\sh.exe\" (\r\n  SET \"_prog=%dp0%\\sh.exe\"\r\n) ELSE (\r\n  SET \"_prog=sh\"\r\n)\r\n\
+        \"%_prog%\"  \"%dp0%\\node_modules\\tool\\bin\\tool.sh\" %*\r\n";
+    std::fs::write(&shim, body).unwrap();
+    assert!(matches!(piped_program(&shim, &s(&["x"])), Some(unimux_exec::Program::Raw { .. })));
+    // A native target of a shim starts directly.
+    let native = dir.path().join("native.cmd");
+    std::fs::write(&native, "@ECHO off\r\n\"%dp0%\\node_modules\\native\\bin\\native.exe\"   %*\r\n").unwrap();
+    match piped_program(&native, &s(&["50%"])).unwrap() {
+        unimux_exec::Program::Args { program, args } => {
+            assert_eq!(program, dir.path().join("node_modules\\native\\bin\\native.exe"));
+            assert_eq!(args, vec![std::ffi::OsString::from("50%")]);
+        }
+        other => panic!("{other:?}"),
+    }
+}

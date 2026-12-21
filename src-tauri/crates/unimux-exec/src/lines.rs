@@ -1,0 +1,121 @@
+//! A line reader for the stdout of a provider CLI: CRLF-tolerant (npm `.cmd` shims on Windows), lossy UTF-8 (a CLI printing
+//! in the console code page) and capped, so one enormous line (a 50 MB tool result) or a line that never ends is skipped and
+//! counted instead of growing without bound.
+
+use std::io;
+
+use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
+
+/// The longest line kept (16 MiB); a longer one is skipped and counted in [`LineReader::skipped`].
+pub const MAX_LINE: usize = 16 * 1024 * 1024;
+
+/// Reads `\n`-terminated lines from `R`. One trailing `\r` is trimmed, invalid UTF-8 is replaced with U+FFFD, a last line
+/// without `\n` is returned at the end of the stream. [`LineReader::next_line`] is cancel safe: a partial line stays in the
+/// reader when the future is dropped (a `select!` branch).
+pub struct LineReader<R> {
+    inner: BufReader<R>,
+    max_line: usize,
+    /// The bytes of the current line so far.
+    buf: Vec<u8>,
+    /// The current line went over `max_line`: its bytes are dropped up to the next `\n`.
+    discarding: bool,
+    skipped: u64,
+}
+
+impl<R: AsyncRead + Unpin> LineReader<R> {
+    pub fn new(r: R, max_line: usize) -> Self {
+        Self { inner: BufReader::new(r), max_line, buf: Vec::new(), discarding: false, skipped: 0 }
+    }
+
+    /// Lines skipped because they were longer than the cap.
+    pub fn skipped(&self) -> u64 {
+        self.skipped
+    }
+
+    /// The next line, None at the end of the stream.
+    pub async fn next_line(&mut self) -> Option<io::Result<String>> {
+        loop {
+            let available = match self.inner.fill_buf().await {
+                Ok(b) => b,
+                Err(e) => return Some(Err(e)),
+            };
+            if available.is_empty() {
+                if self.discarding {
+                    self.discarding = false;
+                    self.skipped += 1;
+                }
+                if self.buf.is_empty() {
+                    return None;
+                }
+                return Some(Ok(decode(std::mem::take(&mut self.buf))));
+            }
+            let (chunk, end) = match available.iter().position(|&b| b == b'\n') {
+                Some(i) => (i, Some(i + 1)),
+                None => (available.len(), None),
+            };
+            if !self.discarding {
+                if self.buf.len() + chunk > self.max_line {
+                    self.discarding = true;
+                    self.buf = Vec::new();
+                } else {
+                    self.buf.extend_from_slice(&available[..chunk]);
+                }
+            }
+            self.inner.consume(end.unwrap_or(chunk));
+            if end.is_some() {
+                if self.discarding {
+                    self.discarding = false;
+                    self.skipped += 1;
+                    continue;
+                }
+                // The caller owns the line: no buffer of a long line stays behind in the reader.
+                return Some(Ok(decode(std::mem::take(&mut self.buf))));
+            }
+        }
+    }
+}
+
+fn decode(mut line: Vec<u8>) -> String {
+    if line.last() == Some(&b'\r') {
+        line.pop();
+    }
+    match String::from_utf8(line) {
+        Ok(s) => s,
+        Err(e) => String::from_utf8_lossy(e.as_bytes()).into_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn oversized_line_is_skipped_and_counted() {
+        let mut data = vec![b'a'; 2_000];
+        data.extend_from_slice(b"\nok\n");
+        let mut r = LineReader::new(&data[..], 1_024);
+        assert_eq!(r.next_line().await.unwrap().unwrap(), "ok");
+        assert_eq!(r.skipped(), 1);
+        assert!(r.next_line().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_line_that_never_ends_is_skipped_without_growing() {
+        let mut data = b"first\n".to_vec();
+        data.extend(std::iter::repeat_n(b'x', 10_000));
+        let mut r = LineReader::new(&data[..], 1_024);
+        assert_eq!(r.next_line().await.unwrap().unwrap(), "first");
+        assert!(r.next_line().await.is_none());
+        assert_eq!(r.skipped(), 1);
+        assert!(r.buf.capacity() <= 1_024, "{}", r.buf.capacity());
+    }
+
+    #[tokio::test]
+    async fn crlf_and_invalid_utf8_lines_parse() {
+        let data: &[u8] = b"{\"a\":1}\r\n\xff\xfeok\r\nlast-without-newline";
+        let mut r = LineReader::new(data, 1_024);
+        assert_eq!(r.next_line().await.unwrap().unwrap(), "{\"a\":1}");
+        assert_eq!(r.next_line().await.unwrap().unwrap(), "\u{fffd}\u{fffd}ok");
+        assert_eq!(r.next_line().await.unwrap().unwrap(), "last-without-newline");
+    }
+}

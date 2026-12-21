@@ -337,6 +337,94 @@ pub fn direct_launch(profile: &Profile, opts: &LaunchOptions, env: &[(String, St
     direct_command(&program, &args, opts.shell, env)
 }
 
+/// How a long-lived piped provider child (Agent mode) starts the CLI at `path` with `args`, or None when it cannot carry
+/// them unchanged. A native program gets its argv as it is. On Windows an npm cmd-shim is unwrapped to
+/// `node <script> args...` (JSON such as `--agents` and long arguments never pass through cmd.exe); a `.exe` target of a
+/// shim starts directly. Any other `.cmd` / `.bat` goes through `cmd.exe /s /c` with the quoting of [`direct_command`],
+/// and an argument cmd.exe would expand or cannot carry (see [`cmd_arg`]), or a line that is too long, gives None.
+pub fn piped_program(path: &Path, args: &[String]) -> Option<unimux_exec::Program> {
+    piped_program_with_path(path, args, std::env::var_os("PATH").as_deref())
+}
+
+/// [`piped_program`] with the PATH that `node.exe` is looked up on.
+fn piped_program_with_path(path: &Path, args: &[String], path_var: Option<&std::ffi::OsStr>) -> Option<unimux_exec::Program> {
+    use std::ffi::OsString;
+    let argv = |first: Option<OsString>| first.into_iter().chain(args.iter().map(OsString::from)).collect::<Vec<_>>();
+    let batch = cfg!(windows) && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"));
+    if !batch {
+        return Some(unimux_exec::Program::Args { program: path.to_path_buf(), args: argv(None) });
+    }
+    if let Some((program, script)) = unwrap_npm_shim(path, path_var) {
+        return Some(match script {
+            Some(script) => unimux_exec::Program::Args { program, args: argv(Some(script.into_os_string())) },
+            None => unimux_exec::Program::Args { program, args: argv(None) },
+        });
+    }
+    let script = path.to_string_lossy();
+    if script.contains(['%', '!', '"']) {
+        return None;
+    }
+    let comspec = std::env::var_os("ComSpec").filter(|c| !c.is_empty()).map(PathBuf::from).unwrap_or_else(|| {
+        let root = std::env::var_os("SystemRoot").filter(|r| !r.is_empty()).unwrap_or_else(|| "C:\\Windows".into());
+        Path::new(&root).join("System32").join("cmd.exe")
+    });
+    let mut inner = format!("\"{script}\"");
+    for a in args {
+        inner.push(' ');
+        inner.push_str(&cmd_arg(a)?);
+    }
+    // /s: cmd.exe drops the outer quotes and runs the rest as it is.
+    let raw = format!("/s /c \"{inner}\"");
+    let line = quote_arg(&comspec.to_string_lossy()).len() + 1 + raw.len();
+    (line <= MAX_CMD_LINE).then_some(unimux_exec::Program::Raw { program: comspec, raw })
+}
+
+/// What an npm cmd-shim at `shim` runs, without cmd.exe: `(node.exe, Some(script))` for a script the shim hands to node,
+/// `(target, None)` for a native `.exe` / `.com` target. None when the file is not such a shim or no `node.exe` is found
+/// (beside the shim, then on the absolute entries of `path_var`).
+fn unwrap_npm_shim(shim: &Path, path_var: Option<&std::ffi::OsStr>) -> Option<(PathBuf, Option<PathBuf>)> {
+    if !is_npm_shim(shim) {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&std::fs::read(shim).ok()?).into_owned();
+    let dir = shim.parent()?;
+    // The line that runs the target: `... "%_prog%"  "%dp0%\<script>" %*` or `"%dp0%\<target>" %*`.
+    let line = text.lines().find(|l| l.contains("%*"))?;
+    let head = &line[..line.find("%*")?];
+    const DP0: &str = "\"%dp0%\\";
+    let start = head.rfind(DP0)? + DP0.len();
+    let rel = &head[start..start + head[start..].find('"')?];
+    if rel.is_empty() || rel.contains(['%', '!']) {
+        return None;
+    }
+    let target = dir.join(rel);
+    let ext = target.extension().map(|e| e.to_string_lossy().to_ascii_lowercase());
+    if matches!(ext.as_deref(), Some("exe" | "com")) {
+        return Some((target, None));
+    }
+    // Only a shim that runs node unwraps to node: every `_prog` it sets is `node` or `node.exe` (another interpreter, such
+    // as `sh` of a shell script's shebang, keeps the cmd.exe route).
+    let runs_node = text.split("_prog=").skip(1).all(|rest| {
+        let value = rest.split(['"', '\r', '\n']).next().unwrap_or("");
+        let name = value.rsplit('\\').next().unwrap_or("");
+        name.eq_ignore_ascii_case("node") || name.eq_ignore_ascii_case("node.exe")
+    });
+    if !line.contains("%_prog%") || !runs_node {
+        return None;
+    }
+    let beside = dir.join("node.exe");
+    let node = if beside.is_file() {
+        beside
+    } else {
+        std::env::split_paths(path_var?)
+            .map(|p| PathBuf::from(p.to_string_lossy().trim().trim_matches('"').trim()))
+            .filter(|p| p.is_absolute())
+            .map(|p| p.join("node.exe"))
+            .find(|p| p.is_file())?
+    };
+    Some((node, Some(target)))
+}
+
 #[cfg(test)]
 #[path = "direct_tests.rs"]
 mod tests;

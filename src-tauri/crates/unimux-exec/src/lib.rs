@@ -6,7 +6,8 @@
 //! - [`clean_env`]: the variables of a parent agent session never leak into children (src/shared/env.ts);
 //! - output caps (256 KiB per stream by default, like execFile's maxBuffer) and timeouts;
 //! - raw Windows command lines (`cmd /d /s /c "..."` verbatim) for the CLI probes;
-//! - [`spawn_detached`] for editors and the update window: breakaway from the job, so they outlive the app.
+//! - [`spawn_detached`] for editors and the update window: breakaway from the job, so they outlive the app;
+//! - [`spawn_piped`] for long-lived provider CLIs talking over stdin/stdout, read line by line with [`LineReader`].
 //!
 //! The calls are blocking; async callers use [`run_async`] (tokio `spawn_blocking`), so a slow CreateProcess (a 300 MB
 //! codex.exe takes about 0.8 s to map) never blocks the event loop.
@@ -23,6 +24,11 @@ use std::time::{Duration, Instant};
 
 #[cfg(windows)]
 mod job;
+mod lines;
+mod piped;
+
+pub use lines::{LineReader, MAX_LINE};
+pub use piped::{ChildHandle, PipedChild, PipedOptions, spawn_piped};
 
 /// Output kept per stream by default (EXEC_MAX_BUFFER of offMainExec.ts).
 pub const DEFAULT_MAX_OUTPUT: usize = 256 * 1024;

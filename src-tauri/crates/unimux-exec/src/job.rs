@@ -45,6 +45,12 @@ impl Job {
         unsafe { AssignProcessToJobObject(self.0, HANDLE(child.as_raw_handle())).map_err(io::Error::other) }
     }
 
+    /// [`Job::assign`] for a process handle of another child type (tokio's `Child::raw_handle`).
+    pub fn assign_raw(&self, handle: std::os::windows::io::RawHandle) -> io::Result<()> {
+        // SAFETY: the caller passes the handle of a child it still owns.
+        unsafe { AssignProcessToJobObject(self.0, HANDLE(handle)).map_err(io::Error::other) }
+    }
+
     /// Ends every process of the job.
     pub fn terminate(&self) {
         // SAFETY: a valid job handle.
