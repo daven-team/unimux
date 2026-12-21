@@ -68,7 +68,7 @@ export function SnippetPanel({ resize }: { resize: PanelResizeProps }) {
   };
 
   return (
-    <aside data-testid="snippet-panel" className="rpanel" aria-label={tr("Panel snippetów")} onContextMenu={backgroundMenu}>
+    <aside data-testid="snippets-panel" className="rpanel" aria-label={tr("Panel snippetów")} onContextMenu={backgroundMenu}>
       <div className="side-title">
         <span className="row" style={{ gap: 6 }}>
           {tr("Snippety")}

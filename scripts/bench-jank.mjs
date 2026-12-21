@@ -373,7 +373,7 @@ try {
     await measure('git panel + commit', async () => {
       for (let i = 0; i < reps; i++) {
         await showPanel('git'); await sleep(900);
-        await click(tid('git-commit')); await sleep(700);
+        await click(tidStart('git-commit-')); await sleep(700);
         await key('Escape', 'Escape', 27, 0); await sleep(300);
         await showPanel('projects'); await sleep(600);
       }

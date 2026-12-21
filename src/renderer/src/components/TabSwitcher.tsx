@@ -45,7 +45,7 @@ export function TabSwitcher() {
             onMouseDown={(e) => { e.preventDefault(); commitTabSwitch(row.key); }}>
             <span className={`tabsw-chip ${row.color ? '' : 'none'}`} aria-hidden="true" />
             <span className="tabsw-icon" aria-hidden="true">{row.icon}</span>
-            <span className="tabsw-name">{row.name}</span>
+            <span data-testid="tab-switcher-name" className="tabsw-name">{row.name}</span>
             {row.place && <span className="tabsw-place muted">{row.place}</span>}
           </div>
         ))}

@@ -6,6 +6,12 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { launchApp, scratchRoot, sleep, writeState } from './ssh-ui-lib.mjs';
+import { tid, tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
+const ZONE = tid('file-drop-zone');
+const CELL = `${tidStart('cell-')}[data-cell-id]`;
+const WORKSPACE = tid('terminal-workspace');
 
 const root = scratchRoot('filedrop');
 const project = join(root, 'project');
@@ -30,7 +36,7 @@ const dragStart = (x, y, data) => `(() => {
 const dragOn = (x, y, drop) => `(() => {
   const fire = (type, el) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, composed: true, clientX: ${x}, clientY: ${y}, dataTransfer: window.__dt }));
   const el = document.elementFromPoint(${x}, ${y}); fire('dragenter', el); fire('dragover', el);
-  const under = el.closest('.file-drop-zone') ? 'zone' : el.closest('.cell') ? 'cell' : el.closest('.workspace-tabs') ? 'strip' : String(el.className || el.tagName);
+  const under = el.closest(${js(ZONE)}) ? 'zone' : el.closest(${js(CELL)}) ? 'cell' : el.closest(${js(tid('workspace-tabs'))}) ? 'strip' : String(el.className || el.tagName);
   if (${drop}) fire('drop', el);
   return under;
 })()`;
@@ -46,27 +52,27 @@ const check = (ok, text) => { console.log(`${ok ? 'OK  ' : 'FAIL'} ${text}`); if
 try {
   writeState(root, state);
   app = await launchApp(root);
-  await app.until(`document.querySelectorAll('.cell').length === 2 && !!document.querySelector('.terminal-workspace')`, 'grid with two cells');
+  await app.until(`document.querySelectorAll(${js(CELL)}).length === 2 && !!document.querySelector(${js(WORKSPACE)})`, 'grid with two cells');
   await sleep(1500);
-  const box = await app.evaluate(`(() => { const b = document.querySelector('.terminal-workspace').getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom }; })()`);
+  const box = await app.evaluate(`(() => { const b = document.querySelector(${js(WORKSPACE)}).getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom }; })()`);
   const y = Math.round((box.t + box.b) / 2);
 
   // Hover only: the zone appears at the right edge, and the left half is still a cell.
   const rightUnder = await dragAt(Math.round(box.r - 20), y, payload('notes.md'), false);
   check(rightUnder === 'zone', `a file dragged near the grid's right edge is over the zone (got ${rightUnder})`);
-  const leftUnder = await app.evaluate(`(() => { const el = document.elementFromPoint(${Math.round(box.l + 40)}, ${y}); return el.closest('.file-drop-zone') ? 'zone' : el.closest('.cell') ? 'cell' : el.className; })()`);
+  const leftUnder = await app.evaluate(`(() => { const el = document.elementFromPoint(${Math.round(box.l + 40)}, ${y}); return el.closest(${js(ZONE)}) ? 'zone' : el.closest(${js(CELL)}) ? 'cell' : el.className; })()`);
   check(leftUnder === 'cell', `left of the zone the drop still goes to a cell (got ${leftUnder})`);
   await sleep(900);
-  check(await app.evaluate(`!document.querySelector('.file-drop-zone')`), 'the zone goes away when the drag stops moving');
+  check(await app.evaluate(`!document.querySelector(${js(ZONE)})`), 'the zone goes away when the drag stops moving');
 
   // Drop on the zone: the file opens beside the grid (the grid stays visible next to it).
   await dragAt(Math.round(box.r - 20), y, payload('notes.md'), true);
   await app.until(`document.body.innerText.includes('Dropped beside the grid')`, 'notes.md shown');
-  const besides = await app.evaluate(`(() => { const w = document.querySelector('.terminal-workspace'); return !!w && getComputedStyle(w).display !== 'none' && w.getBoundingClientRect().width > 0; })()`);
+  const besides = await app.evaluate(`(() => { const w = document.querySelector(${js(WORKSPACE)}); return !!w && getComputedStyle(w).display !== 'none' && w.getBoundingClientRect().width > 0; })()`);
   check(besides, 'a drop on the zone opens the file beside the grid, the grid stays on screen');
 
   // Drop on the tab strip: a tab for other.md.
-  const strip = await app.evaluate(`(() => { const b = document.querySelector('.workspace-tabs').getBoundingClientRect(); return { x: Math.round(b.right - 40), y: Math.round((b.top + b.bottom) / 2) }; })()`);
+  const strip = await app.evaluate(`(() => { const b = document.querySelector(${js(tid('workspace-tabs'))}).getBoundingClientRect(); return { x: Math.round(b.right - 40), y: Math.round((b.top + b.bottom) / 2) }; })()`);
   const stripUnder = await dragAt(strip.x, strip.y, payload('other.md'), true);
   check(stripUnder === 'strip', `the drop point on the strip is the strip (got ${stripUnder})`);
   await app.until(`[...document.querySelectorAll('[data-workspace-id]')].some((t) => t.textContent.includes('other.md'))`, 'other.md tab');

@@ -80,7 +80,7 @@ try {
   await app.until(`!!document.querySelector(${js(tid('explorer-tree'))})`, 'files tree');
   await sleep(800);
   writeFileSync(join(root, 'project', 'agent-made.txt'), 'x');
-  const fileShown = `[...document.querySelectorAll(${js(`${tid('explorer-tree')} ${tid('file-entry')}`)})].some((e) => e.textContent.includes('agent-made.txt'))`;
+  const fileShown = `[...document.querySelectorAll(${js(`${tid('explorer-tree')} ${tidStart('explorer-row-')}`)})].some((e) => e.textContent.includes('agent-made.txt'))`;
   await sleep(1000);
   if (await app.evaluate(fileShown)) throw new Error('the tree showed the file before the turn ended (no check possible)');
   await main.notes();

@@ -12,6 +12,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { launchApp, scratchRoot, sleep, writeState } from './ssh-ui-lib.mjs';
 import { removeScratch } from './app-env.mjs';
+import { tid, tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
+const TAB = `${tid('workspace-tabs')} ${tidStart('workspace-tab-')}`;
+const ACTIVE_LABEL = `${TAB}[aria-selected="true"] ${tid('tab-label')}`;
+const CELL = `${tidStart('cell-')}[data-cell-id]`;
+const EXPORT = tid('dialog-conv-export');
+const PREVIEW = tid('conv-export-preview');
+const TOOLS = `${tid('conv-export-tools')} input`;
+const HIT = tidStart('conv-search-result-');
 
 const shots = mkdtempSync(join(tmpdir(), 'unimux-convexport-shots-'));
 const root = scratchRoot('convexport');
@@ -77,23 +87,23 @@ const shot = async (name) => {
   writeFileSync(join(shots, name), Buffer.from(data, 'base64'));
 };
 const snapshot = () => app.evaluate(`window.mc.loadSnapshot().then((s) => s.state)`);
-const activeTab = () => app.evaluate(`document.querySelector('.workspace-tabs .tab.active .label')?.textContent ?? null`);
-const preview = () => app.evaluate(`document.querySelector('.convx-preview')?.textContent ?? ''`);
-const toastText = () => app.evaluate(`document.querySelector('.toast')?.textContent ?? ''`);
+const activeTab = () => app.evaluate(`document.querySelector(${js(ACTIVE_LABEL)})?.textContent ?? null`);
+const preview = () => app.evaluate(`document.querySelector(${js(PREVIEW)})?.textContent ?? ''`);
+const toastText = () => app.evaluate(`document.querySelector(${js(tid('toast'))})?.textContent ?? ''`);
 const ctrl = (type) => app.cdp('Input.dispatchKeyEvent', { type, key: 'Control', code: 'ControlLeft', windowsVirtualKeyCode: 17, modifiers: type === 'keyUp' ? 0 : 2 });
 const shift = (type) => app.cdp('Input.dispatchKeyEvent', { type, key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16, modifiers: type === 'keyUp' ? 2 : 10 });
 const tab = async (withShift = false) => {
   for (const type of ['rawKeyDown', 'keyUp']) await app.cdp('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: withShift ? 10 : 2 });
 };
-const clickTab = (name) => app.evaluate(`(() => { const t = [...document.querySelectorAll('.workspace-tabs .tab')].find((e) => e.querySelector('.label')?.textContent === ${JSON.stringify(name)}); if (!t) throw new Error('tab ' + ${JSON.stringify(name)}); t.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })); return true; })()`);
+const clickTab = (name) => app.evaluate(`(() => { const t = [...document.querySelectorAll(${js(TAB)})].find((e) => e.querySelector(${js(tid('tab-label'))})?.textContent === ${JSON.stringify(name)}); if (!t) throw new Error('tab ' + ${JSON.stringify(name)}); t.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })); return true; })()`);
 const expectTab = async (name, label) => {
-  await app.until(`document.querySelector('.workspace-tabs .tab.active .label')?.textContent === ${JSON.stringify(name)}`, `${label}: ${name} in front`, 5000)
+  await app.until(`document.querySelector(${js(ACTIVE_LABEL)})?.textContent === ${JSON.stringify(name)}`, `${label}: ${name} in front`, 5000)
     .catch(async (e) => { throw new Error(`${e.message} (in front: ${await activeTab()})`); });
 };
 const openCellExport = async () => {
-  await app.evaluate(`(() => { const b = document.querySelector('.cell [aria-label="Więcej akcji"]'); if (!b) throw new Error('no more button'); b.click(); return true; })()`);
-  await app.click('.menu .menu-item', 'Eksportuj rozmowę do Markdown');
-  await app.until(`document.querySelector('.convx-preview')?.textContent.includes('## Ty')`, 'export preview');
+  await app.evaluate(`(() => { const b = document.querySelector(${js(tidStart('cell-menu-'))}); if (!b) throw new Error('no more button'); b.click(); return true; })()`);
+  await app.click(tid('context-menu-item'), 'Eksportuj rozmowę do Markdown');
+  await app.until(`document.querySelector(${js(PREVIEW)})?.textContent.includes('## Ty')`, 'export preview');
 };
 
 try {
@@ -110,15 +120,15 @@ try {
   await shot('conv-export-dialog.png');
   ok('the cell menu opens the export: header, "## Ty" / "## Claude", no tool calls, no thinking or tool output');
 
-  await app.click('.convx-tools input');
-  await app.until(`document.querySelector('.convx-preview')?.textContent.includes('> Narzędzie: Bash \`npm test\`')`, 'tool lines');
+  await app.click(TOOLS);
+  await app.until(`document.querySelector(${js(PREVIEW)})?.textContent.includes('> Narzędzie: Bash \`npm test\`')`, 'tool lines');
   md = await preview();
   if (!md.includes('> Narzędzie: Edit `src/lib/atomicWrite.ts`') || md.includes('SECRET')) throw new Error(`tool lines: ${md}`);
   await shot('conv-export-tools.png');
   ok('"Dołącz wywołania narzędzi" adds one line per call');
 
-  await app.click('.convx-dialog .modal-foot .btn', 'Zapisz do pliku');
-  await app.until(`!document.querySelector('.convx-dialog')`, 'dialog closed after saving');
+  await app.click(tid('dialog-conv-export-save-file'), 'Zapisz do pliku');
+  await app.until(`!document.querySelector(${js(EXPORT)})`, 'dialog closed after saving');
   const saved = readdirSync(exportsDir);
   if (saved.length !== 1 || !/^Fix the lost tabs after a restart 2026-10-2\d\.md$/.test(saved[0])) throw new Error(`saved: ${JSON.stringify(saved)}`);
   const file = readFileSync(join(exportsDir, saved[0]), 'utf8');
@@ -126,12 +136,12 @@ try {
   ok(`saved to a file: ${saved[0]} (${file.length} chars, same as the preview)`);
 
   await openCellExport();
-  await app.click('.convx-dialog .modal-foot .btn', 'Kopiuj do schowka');
-  await app.until(`/Skopiowano rozmowę jako Markdown/.test(document.querySelector('.toast')?.textContent ?? '')`, 'copy toast');
+  await app.click(tid('dialog-conv-export-copy'), 'Kopiuj do schowka');
+  await app.until(`/Skopiowano rozmowę jako Markdown/.test(document.querySelector(${js(tid('toast'))})?.textContent ?? '')`, 'copy toast');
   ok(`copy: ${await toastText()}`);
 
-  await app.click('.convx-dialog .modal-foot .btn', 'Zapisz jako notatkę');
-  await app.until(`!document.querySelector('.convx-dialog')`, 'dialog closed after the note');
+  await app.click(tid('dialog-conv-export-save-note'), 'Zapisz jako notatkę');
+  await app.until(`!document.querySelector(${js(EXPORT)})`, 'dialog closed after the note');
   await sleep(800);
   const st = await snapshot();
   const note = st.notes?.find((n) => n.name === 'Fix the lost tabs after a restart');
@@ -141,15 +151,15 @@ try {
   await app.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })), true`);
 
   // The palette offers it for the focused cell.
-  await app.evaluate(`document.querySelector('.cell .xterm')?.closest('.cell')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })), true`);
+  await app.evaluate(`document.querySelector(${js(`${CELL} .xterm`)})?.closest(${js(CELL)})?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })), true`);
   await sleep(300);
   await app.evaluate(`document.activeElement?.blur?.(), true`);
   await app.cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'k', code: 'KeyK', windowsVirtualKeyCode: 75, modifiers: 2 });
   await app.cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'k', code: 'KeyK', windowsVirtualKeyCode: 75, modifiers: 2 });
-  await app.until(`!!document.querySelector('.modal.palette')`, 'palette');
-  await app.setValue('.modal.palette input', 'eksportuj rozmow');
+  await app.until(`!!document.querySelector(${js(tid('palette'))})`, 'palette');
+  await app.setValue(tid('palette-input'), 'eksportuj rozmow');
   await sleep(300);
-  const items = await app.evaluate(`[...document.querySelectorAll('.palette-item')].map((e) => e.textContent)`);
+  const items = await app.evaluate(`[...document.querySelectorAll(${js(tid('palette-item'))})].map((e) => e.textContent)`);
   if (!items.some((t) => t.includes('Komórka: eksportuj rozmowę do Markdown'))) throw new Error(`palette: ${JSON.stringify(items)}`);
   await app.press('Escape');
   ok('the palette offers "Komórka: eksportuj rozmowę do Markdown…" for the focused Claude cell');
@@ -157,41 +167,41 @@ try {
   // From the conversation search: the export of a result, and Esc goes back to the search with the query kept.
   await app.evaluate(`document.activeElement?.blur?.(), true`);
   for (const type of ['rawKeyDown', 'keyUp']) await app.cdp('Input.dispatchKeyEvent', { type, key: 'f', code: 'KeyF', windowsVirtualKeyCode: 70, modifiers: 3 });
-  await app.until(`!!document.querySelector('.modal.conv-search')`, 'search opened');
-  await app.setValue('.conv-search .conv-query', 'createPool');
-  await app.until(`document.querySelectorAll('.conv-hit').length === 1 && !/Indeksowanie/.test(document.querySelector('.conv-status')?.textContent ?? '')`, 'codex hit', 60000);
-  await app.click('.conv-actions .btn', 'Eksportuj do Markdown');
-  await app.until(`document.querySelector('.convx-preview')?.textContent.includes('## Codex')`, 'codex export');
+  await app.until(`!!document.querySelector(${js(tid('dialog-conv-search'))})`, 'search opened');
+  await app.setValue(tid('conv-query'), 'createPool');
+  await app.until(`document.querySelectorAll(${js(HIT)}).length === 1 && !/Indeksowanie/.test(document.querySelector(${js(tid('conv-status'))})?.textContent ?? '')`, 'codex hit', 60000);
+  await app.click(tid('conv-export'), 'Eksportuj do Markdown');
+  await app.until(`document.querySelector(${js(PREVIEW)})?.textContent.includes('## Codex')`, 'codex export');
   // The option is remembered from the cell's export.
-  if (!(await app.evaluate(`document.querySelector('.convx-tools input').checked`))) throw new Error('the tool option was not remembered');
-  await app.until(`document.querySelector('.convx-preview')?.textContent.includes('> Narzędzie: shell \`rg createPool src\`')`, 'codex tool line');
+  if (!(await app.evaluate(`document.querySelector(${js(TOOLS)}).checked`))) throw new Error('the tool option was not remembered');
+  await app.until(`document.querySelector(${js(PREVIEW)})?.textContent.includes('> Narzędzie: shell \`rg createPool src\`')`, 'codex tool line');
   await shot('conv-export-codex.png');
   await app.press('Escape');
-  await app.until(`document.querySelector('.conv-search .conv-query')?.value === 'createPool' && document.querySelectorAll('.conv-hit').length === 1`, 'back in the search with the query');
+  await app.until(`document.querySelector(${js(tid('conv-query'))})?.value === 'createPool' && document.querySelectorAll(${js(HIT)}).length === 1`, 'back in the search with the query');
   await shot('conv-export-back-to-search.png');
   await app.press('Escape');
   ok('a search result exports (Codex, shell line without the wrapper); Esc goes back to the search with the query kept');
 
   // ── K. Ctrl+Tab ─────────────────────────────────────────────────────────────
-  await app.until(`!document.querySelector('.overlay')`, 'no modal');
+  await app.until(`!document.querySelector(${js(tid('modal-overlay'))})`, 'no modal');
   for (const name of ['Beta', 'Gamma', 'Delta', 'Alfa']) { await clickTab(name); await expectTab(name, 'click'); await sleep(150); }
   // Recently used now: Alfa, Delta, Gamma, Beta.
   await ctrl('rawKeyDown'); await tab(); await ctrl('keyUp');
   await expectTab('Delta', 'tap');
-  const quiet = await app.evaluate(`!document.querySelector('.tabsw-panel')`);
+  const quiet = await app.evaluate(`!document.querySelector(${js(tid('tab-switcher'))})`);
   await ctrl('rawKeyDown'); await tab(); await ctrl('keyUp');
   await expectTab('Alfa', 'second tap');
   ok(`a quick Ctrl+Tab toggles between the last two tabs (Alfa -> Delta -> Alfa${quiet ? ', no switcher flashed' : ''})`);
 
   // Held: Tab, Tab goes two back (Gamma) and shows the switcher.
   await ctrl('rawKeyDown'); await tab(); await tab();
-  await app.until(`!!document.querySelector('.tabsw-panel')`, 'switcher shown while held');
-  const rows = await app.evaluate(`[...document.querySelectorAll('.tabsw-row')].map((e) => e.querySelector('.tabsw-name').textContent + (e.classList.contains('on') ? '*' : ''))`);
+  await app.until(`!!document.querySelector(${js(tid('tab-switcher'))})`, 'switcher shown while held');
+  const rows = await app.evaluate(`[...document.querySelectorAll(${js(tid('tab-switcher-row'))})].map((e) => e.querySelector(${js(tid('tab-switcher-name'))}).textContent + (e.getAttribute('aria-selected') === 'true' ? '*' : ''))`);
   if (JSON.stringify(rows) !== JSON.stringify(['Alfa', 'Delta', 'Gamma*', 'Beta'])) throw new Error(`switcher rows: ${JSON.stringify(rows)}`);
   await shot('tab-switcher.png');
   await ctrl('keyUp');
   await expectTab('Gamma', 'held twice');
-  await app.until(`!document.querySelector('.tabsw-panel')`, 'switcher gone');
+  await app.until(`!document.querySelector(${js(tid('tab-switcher'))})`, 'switcher gone');
   ok(`held Ctrl walks further with the switcher shown (${rows.join(', ')}), releasing Ctrl switches`);
 
   // Ctrl+Shift+Tab from the front goes to the least recently used tab.

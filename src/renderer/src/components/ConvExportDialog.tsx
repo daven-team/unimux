@@ -50,20 +50,20 @@ export function ConvExportDialog({ source, back }: { source: ConvExportSource; b
       </div>
       <div className="modal-body convx-body">
         {!data && <div className="muted">{tr('Wczytywanie rozmowy…')}</div>}
-        {failed && <div className="convx-error">{data.error === 'not-found' || data.error === 'unknown' ? tr('Nie znaleziono pliku tej rozmowy.') : tr('Nie udało się odczytać tej rozmowy.')}</div>}
+        {failed && <div data-testid="conv-export-error" className="convx-error">{data.error === 'not-found' || data.error === 'unknown' ? tr('Nie znaleziono pliku tej rozmowy.') : tr('Nie udało się odczytać tej rozmowy.')}</div>}
         {data?.ok && (
           <>
             <div className="convx-summary">
               <span className="convx-title" title={data.title}>{data.title || tr('Rozmowa bez tytułu')}</span>
               <span className="muted">{tr('Wiadomości: {count}', { count: counts.messages })} · {tr('Wywołania narzędzi: {count}', { count: counts.calls })} · {tr('Znaki: {count}', { count: markdown.length.toLocaleString() })}</span>
             </div>
-            <label className="check convx-tools">
+            <label data-testid="conv-export-tools" className="check convx-tools">
               <input type="checkbox" checked={tools} onChange={(e) => toggleTools(e.target.checked)} />
               {tr('Dołącz wywołania narzędzi')}
               <span className="muted">{tr('(jedna linia na wywołanie, bez wyników narzędzi)')}</span>
             </label>
             {data.capped && <div className="convx-note muted">{tr('Rozmowa jest bardzo długa: wyeksportowano tylko jej początek.')}</div>}
-            <pre className="convx-preview" aria-label={tr('Podgląd')}>{markdown.length > PREVIEW_CHARS ? `${markdown.slice(0, PREVIEW_CHARS)}\n…` : markdown}</pre>
+            <pre data-testid="conv-export-preview" className="convx-preview" aria-label={tr('Podgląd')}>{markdown.length > PREVIEW_CHARS ? `${markdown.slice(0, PREVIEW_CHARS)}\n…` : markdown}</pre>
           </>
         )}
       </div>

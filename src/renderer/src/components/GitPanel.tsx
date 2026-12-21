@@ -30,7 +30,7 @@ export function GitPanel() {
   const { tr } = useI18n();
   const project = useStore((st) => activeProject(st.s));
   const probe = useGitProbe(project?.id);
-  if (!project) return <div className="sidebar-content git-panel"><p className="git-note">{tr('Najpierw dodaj projekt')}</p></div>;
+  if (!project) return <div data-testid="git-panel" className="sidebar-content git-panel"><p className="git-note">{tr('Najpierw dodaj projekt')}</p></div>;
   if (probe === 'no-repo' || probe === 'no-git') return <GitSetup key={`${project.id}:${probe}`} projectId={project.id} projectName={project.name} kind={probe} />;
   return <RepoView key={`${project.id}:${project.path}`} projectId={project.id} projectPath={project.path} />;
 }
@@ -320,19 +320,19 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
 
   if (trustError && !trust) {
     return (
-      <div className="sidebar-content git-panel">
+      <div data-testid="git-panel" className="sidebar-content git-panel">
         <p className="git-note error">{errorText(trustError)}</p>
         <div className="git-note"><button className="btn small" onClick={() => void loadTrust()}>{tr('Spróbuj ponownie')}</button></div>
       </div>
     );
   }
-  if (!trust) return <div className="sidebar-content git-panel"><p className="git-note">{tr('Wczytywanie…')}</p></div>;
+  if (!trust) return <div data-testid="git-panel" className="sidebar-content git-panel"><p className="git-note">{tr('Wczytywanie…')}</p></div>;
 
   // ----- read-only: not trusted yet
   if (untrusted) {
     const branchLabel = readOnlyHead ? readOnlyHead.name ?? 'HEAD' : '';
     return (
-      <div className="sidebar-content git-panel">
+      <div data-testid="git-panel" className="sidebar-content git-panel">
         <div className="git-bar">
           <span className="git-branch static" title={branchLabel}><IBranch /><span className="git-branch-name">{branchLabel}</span></span>
           <span className="git-badge conflict" title={tr('Tryb tylko do odczytu')}>{tr('Tryb tylko do odczytu')}</span>
@@ -345,13 +345,13 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
 
   if (repo.error && !status) {
     return (
-      <div className="sidebar-content git-panel">
+      <div data-testid="git-panel" className="sidebar-content git-panel">
         <p className="git-note error">{errorText(repo.error.message)}</p>
         <div className="git-note"><button className="btn small" onClick={() => repo.refresh(0)}>{tr('Spróbuj ponownie')}</button></div>
       </div>
     );
   }
-  if (!status) return <div className="sidebar-content git-panel"><p className="git-note">{tr('Wczytywanie…')}</p></div>;
+  if (!status) return <div data-testid="git-panel" className="sidebar-content git-panel"><p className="git-note">{tr('Wczytywanie…')}</p></div>;
 
   const branchLabel = status.branch ?? tr('Odłączony HEAD ({head})', { head: status.head });
   const conflicts = status.files.filter((f) => f.conflict).length;
@@ -388,7 +388,7 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
   );
 
   return (
-    <div className="sidebar-content git-panel" ref={panel}>
+    <div data-testid="git-panel" className="sidebar-content git-panel" ref={panel}>
       {repo.error && <p className="git-note error" role="alert">{errorText(repo.error.message)}</p>}
       {status.parent && <p className="git-note error" role="note">{tr('Repozytorium nadrzędne: ten projekt jest podfolderem większego repozytorium ({root}). Zmiany w nim są wyłączone.', { root: status.root })}</p>}
       {publish.notice}

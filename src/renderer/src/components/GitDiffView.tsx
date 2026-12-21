@@ -26,7 +26,7 @@ export default function GitDiffView({ projectId, worktree, source, path, oldPath
   const width = parsed ? String(Math.max(...parsed.lines.map((l) => Math.max(l.oldNo ?? 0, l.newNo ?? 0)), 1)).length : 1;
 
   return (
-    <div className="git-diff-view" aria-label={tr('Zmiany w pliku')}>
+    <div data-testid="git-diff-view" className="git-diff-view" aria-label={tr('Zmiany w pliku')}>
       <div className="git-diff-path muted" title={path}><span className="git-diff-source">{sourceLabel}</span>{' · '}{oldPath && oldPath !== path ? `${oldPath} → ${path}` : path}</div>
       {!result && !error && <div className="git-diff-message muted">{tr('Wczytywanie…')}</div>}
       {error && <div className="git-diff-message error">{tr('Nie udało się wczytać zmian: {error}', { error: errorText(error) })}</div>}

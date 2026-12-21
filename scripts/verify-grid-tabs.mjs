@@ -68,7 +68,7 @@ try {
   const showPanel = async (id) => { if (!(await app.evaluate(`document.querySelector('#${id}-view')?.getAttribute('aria-selected') === 'true'`))) await app.click(`#${id}-view`); };
   const activeProject = async () => { await showPanel('projects'); return app.evaluate(`document.querySelector(${js(ACTIVE_PROJECT_NAME)})?.textContent ?? null`); };
   const projectIs = async (name, label) => { await showPanel('projects'); await app.until(`document.querySelector(${js(ACTIVE_PROJECT_NAME)})?.textContent === ${JSON.stringify(name)}`, label); };
-  const filesShow = async (path, label) => { await showPanel('files'); await app.until(`!!document.querySelector(${js(`${tid('file-entry')}[data-path=${JSON.stringify(path)}]`)})`, label); };
+  const filesShow = async (path, label) => { await showPanel('files'); await app.until(`!!document.querySelector(${js(tid(`explorer-row-${path}`))})`, label); };
   const dialogText = () => app.evaluate(`document.querySelector(${js(`${tid('modal-overlay')} ${tidStart('dialog-')}`)})?.textContent ?? ''`);
   const key = async (code, keyName, vk, modifiers) => {
     for (const type of ['rawKeyDown', 'keyUp']) await app.cdp('Input.dispatchKeyEvent', { type, key: keyName, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers });
@@ -209,7 +209,7 @@ try {
   await selectTab(T.alphaMain);
   await projectIs('Alpha', 'Alpha again');
   await filesShow('notes.txt', 'Alpha files again');
-  await app.click(`${tid('file-entry')}[data-path="notes.txt"]`);
+  await app.click(tid('explorer-row-notes.txt'));
   await app.until(`document.querySelector(${js(ACTIVE_TAB)})?.dataset.kind === 'file'`, 'file tab in front');
   // The file tab of Alpha stays in the strip while Beta is on screen (with Alpha's colour); clicking it switches back to Alpha.
   const fileSel = `document.querySelector(${js(`${tid('workspace-tabs')} ${TAB}[data-kind="file"]`)})`;

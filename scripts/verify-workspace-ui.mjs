@@ -72,19 +72,19 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
   await until(() => evaluate(`!document.documentElement.classList.contains("panel-resizing") && !document.querySelector(${js(`${tidStart('panel-resize-')}[data-state="dragging"]`)})`), 'resize cleanup');
   assert.equal(await evaluate(`getComputedStyle(document.querySelector(${js(tidStart('panel-resize-'))}), "::after").backgroundColor`), 'rgb(129, 161, 193)', 'the resize line is the steel blue of the selection (1.0.7)');
   await openFilesPanel();
-  await until(() => evaluate(`!!document.querySelector(${js(`${tid('file-entry')}[title=src]`)})`), 'file tree');
-  assert.equal(await evaluate(`!!document.querySelector(${js(`${tid('files-panel')} ${tid('project-add')}`)})`), false, 'Files panel omits Add project');
-  assert.ok(await evaluate(`[...document.querySelectorAll(${js(`${tid('file-entry')}:not([data-kind="directory"])`)})].every(row => !row.querySelector(${js(tid('tree-chevron'))}) && row.querySelector('[data-icon]'))`), 'files have type icons without an empty chevron');
-  await evaluate(`document.querySelector(${js(`${tid('file-entry')}[title=src]`)}).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 130, clientY: 140 }))`);
+  await until(() => evaluate(`!!document.querySelector(${js(tid('explorer-row-src'))})`), 'file tree');
+  assert.equal(await evaluate(`!!document.querySelector(${js(`${tid('files-view')} ${tid('project-add')}`)})`), false, 'Files panel omits Add project');
+  assert.ok(await evaluate(`[...document.querySelectorAll(${js(`${tidStart('explorer-row-')}:not([data-kind="directory"])`)})].every(row => !row.querySelector(${js(tid('tree-chevron'))}) && row.querySelector('[data-icon]'))`), 'files have type icons without an empty chevron');
+  await evaluate(`document.querySelector(${js(tid('explorer-row-src'))}).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 130, clientY: 140 }))`);
   await until(() => evaluate(`!!document.querySelector(${js(tid('context-menu'))})`), 'folder context menu');
   assert.equal(await evaluate(`[...document.querySelectorAll(${js(tid('context-menu-item'))})].some(item => item.textContent.includes("Open in editor") || item.textContent.includes("Preview file"))`), false, 'folders cannot open as editor files');
   assert.ok(await evaluate(`[...document.querySelectorAll(${js(tid('context-menu-hint'))})].every(hint => getComputedStyle(hint).borderTopWidth === "0px")`), 'context shortcuts use plain text');
   await screenshot('folder-menu');
   await key('Escape', 'Escape');
   // Children load asynchronously; their absence does not mean an open folder is collapsed.
-  if (await evaluate(`document.querySelector(${js(`${tid('file-entry')}[title=src]`)})?.getAttribute("aria-expanded") !== "true"`)) await click(`${tid('file-entry')}[title=src]`);
-  await until(() => evaluate(`!!document.querySelector(${js(`${tid('file-entry')}[title="src/catalog.mjs"]`)})`), 'expanded source tree');
-  await click(`${tid('file-entry')}[title="src/catalog.mjs"]`);
+  if (await evaluate(`document.querySelector(${js(tid('explorer-row-src'))})?.getAttribute("aria-expanded") !== "true"`)) await click(tid('explorer-row-src'));
+  await until(() => evaluate(`!!document.querySelector(${js(tid('explorer-row-src/catalog.mjs'))})`), 'expanded source tree');
+  await click(tid('explorer-row-src/catalog.mjs'));
   await until(() => evaluate(`!!document.querySelector(${js(EDITOR_CM)})`), 'editor');
   assert.equal(await evaluate(`!!document.querySelector(${js(`${GRID_TAB} ${tid('tab-type-icon')} svg`)}) && !!document.querySelector(${js(`${FILE_TAB} ${tid('tab-type-icon')} svg`)})`), true);
   assert.ok(await evaluate('[...document.querySelectorAll(".cm-lineNumbers .cm-gutterElement")].some(el => el.textContent === "1")'), 'line numbers');
@@ -215,8 +215,8 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
   // Back to the grid, unless a DB tab (capture-readme opens some) is the neighbour that takes over.
   if (!(await evaluate(`!!document.querySelector(${js(`${TAB}${ACTIVE}:not([data-kind="grid"]):not([data-kind="settings"])`)})`))) assert.equal(await evaluate(`document.querySelector(${js(tid('terminal-workspace'))}).style.display`), 'flex');
   await openFilesPanel();
-  await until(() => evaluate(`!!document.querySelector(${js(`${tid('file-entry')}[title="README.md"]`)})`), 'Markdown file in project explorer');
-  await click(`${tid('file-entry')}[title="README.md"]`);
+  await until(() => evaluate(`!!document.querySelector(${js(tid('explorer-row-README.md'))})`), 'Markdown file in project explorer');
+  await click(tid('explorer-row-README.md'));
   await until(() => evaluate(`!!document.querySelector(${js(tid('markdown-preview'))})`), 'Markdown opens in preview by default');
   assert.equal(await evaluate(`document.querySelector(${js(`${tid('markdown-view-toggle')} button[aria-pressed=true]`)}).textContent`), 'Preview');
   assert.equal(await evaluate(`!!document.querySelector(${js(EDITOR_CM)})`), false, 'preview renders document instead of source editor');

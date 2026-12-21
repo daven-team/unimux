@@ -8,7 +8,7 @@ export function FilesPanel() {
   const project = useStore((st) => activeProject(st.s));
   if (!project) return null;
   return (
-    <div data-testid="files-panel" className="sidebar-content files-panel">
+    <div data-testid="files-view" className="sidebar-content files-panel">
       <ProjectExplorer key={`${project.id}:${project.path}`} project={project} />
     </div>
   );

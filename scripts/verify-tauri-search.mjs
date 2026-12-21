@@ -12,6 +12,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { removeScratch } from './app-env.mjs';
 import { connectPage, freePort, killTree, launchApp, realProfileMarkers, sleep, waitFor } from './tauri-app.mjs';
+import { tid } from './testids.mjs';
+
+const js = JSON.stringify;
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const shots = join(root, 'artifacts', 'tauri-search');
@@ -56,14 +59,14 @@ try {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });
     if (text) await send('Input.insertText', { text });
   };
-  // The regex toggle by its text: while the pointer rests on it, TooltipHost keeps its title aside (no [title] to select).
-  const clickRegex = async () => clickAt(await until(boxOf(`[...document.querySelectorAll('.find-replace .fr-toggle')].find((b) => b.textContent === '.*')`), 'regex toggle'));
-  const status = () => evaluate(`document.querySelector('.find-replace .fr-status')?.textContent ?? ''`);
+  // The regex toggle by its test id: while the pointer rests on it, TooltipHost keeps its title aside (no [title] to select).
+  const clickRegex = async () => clickAt(await until(boxOf(`document.querySelector(${js(tid('find-toggle-regex'))})`), 'regex toggle'));
+  const status = () => evaluate(`document.querySelector(${js(tid('find-status'))})?.textContent ?? ''`);
 
   await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
-  await until(`!!document.querySelector('#files-view')`, 'app UI', 60000);
-  if (!(await evaluate(`document.querySelector('#files-view').getAttribute('aria-selected') === 'true'`))) await click('#files-view');
-  await until(`!!document.querySelector('.file-entry[data-path="notatki.txt"]')`, 'file tree');
+  await until(`!!document.querySelector(${js(tid('rail-tile-files'))})`, 'app UI', 60000);
+  if (!(await evaluate(`document.querySelector(${js(tid('rail-tile-files'))}).getAttribute('aria-selected') === 'true'`))) await click(tid('rail-tile-files'));
+  await until(`!!document.querySelector(${js(tid('explorer-row-notatki.txt'))})`, 'file tree');
 
   // The bridge answer itself: UTF-16 columns (the emoji is two units), previews, the binary skipped, node_modules left out.
   const direct = await evaluate(`window.mc.searchProject(${JSON.stringify(projectId)}, { query: 'token' })`);
@@ -79,39 +82,39 @@ try {
   check('includeIgnored and an include glob', withIgnored.ok && withIgnored.matches === 1 && withIgnored.files[0]?.path === 'node_modules/pkg/index.js', JSON.stringify(withIgnored.files?.map((f) => f.path)));
 
   // The modal: open it from the Files panel's more-actions menu.
-  await click('#explorer-panel button[aria-haspopup="menu"], .explorer button[aria-haspopup="menu"], button[aria-haspopup="menu"]');
+  await click(tid('explorer-more'));
   await clickText('Znajdź i zamień w plikach…');
-  await until(`!!document.querySelector('.find-replace input[aria-label="Znajdź"]')`, 'search modal');
-  await typeInto('.find-replace input[aria-label="Znajdź"]', 'żółw');
-  await until(`document.querySelector('.find-replace .fr-status')?.textContent.includes('Znaleziono')`, 'search result');
+  await until(`!!document.querySelector(${js(tid('find-query'))})`, 'search modal');
+  await typeInto(tid('find-query'), 'żółw');
+  await until(`document.querySelector(${js(tid('find-status'))})?.textContent.includes('Znaleziono')`, 'search result');
   const found = await status();
   check('the modal shows the counts and the skipped binary', found.includes('Znaleziono 5 w 2 plikach') && found.includes('Pominięto 1 plików'), found);
-  const previews = await evaluate(`[...document.querySelectorAll('.find-replace .fr-match')].map((m) => m.textContent)`);
+  const previews = await evaluate(`[...document.querySelectorAll(${js(tid('find-match'))})].map((m) => m.textContent)`);
   check('match rows with the emoji preview', previews.length === 5 && previews.some((p) => p.includes('ŻÓŁW 😀 token żółw')), JSON.stringify(previews));
   await shot('01-results');
 
   // An invalid expression: V8's message of 1.1.4.
   await clickRegex();
-  await typeInto('.find-replace input[aria-label="Znajdź"]', '(');
-  await until(`!!document.querySelector('.find-replace .fr-error')`, 'regex error');
-  const error = await evaluate(`document.querySelector('.find-replace .fr-error').textContent`);
+  await typeInto(tid('find-query'), '(');
+  await until(`!!document.querySelector(${js(tid('find-error'))})`, 'regex error');
+  const error = await evaluate(`document.querySelector(${js(tid('find-error'))}).textContent`);
   check('an invalid expression shows V8\'s message', error === 'Nieprawidłowe wyrażenie regularne: Invalid regular expression: /(/gi: Unterminated group', error);
   await shot('02-invalid');
   await clickRegex();
 
   // Replace one occurrence (the first of notatki.txt), then all of them after the in-app confirmation.
-  await typeInto('.find-replace input[aria-label="Znajdź"]', 'żółw');
-  await until(`document.querySelector('.find-replace .fr-status')?.textContent.includes('Znaleziono 5')`, 'search again');
-  await typeInto('.find-replace input[aria-label="Zamień na"]', 'Żaba 🐸');
-  await clickAt(await until(boxOf(`document.querySelector('.find-replace .fr-match button')`), 'replace one'));
-  await until(`document.querySelector('.find-replace .fr-status')?.textContent.includes('Znaleziono 4')`, 'four left', 20000);
+  await typeInto(tid('find-query'), 'żółw');
+  await until(`document.querySelector(${js(tid('find-status'))})?.textContent.includes('Znaleziono 5')`, 'search again');
+  await typeInto(tid('find-replacement'), 'Żaba 🐸');
+  await clickAt(await until(boxOf(`document.querySelector(${js(tid('find-match-replace'))})`), 'replace one'));
+  await until(`document.querySelector(${js(tid('find-status'))})?.textContent.includes('Znaleziono 4')`, 'four left', 20000);
   const afterOne = readFileSync(notes);
   check('one occurrence replaced, BOM and CRLF kept', afterOne.equals(Buffer.concat([BOM, Buffer.from('Żaba 🐸 token\r\nŻÓŁW 😀 token żółw\r\n', 'utf8')])), JSON.stringify(afterOne.toString('utf8')));
   await clickText('Zamień wszystko (4)');
   await until(`[...document.querySelectorAll('button')].filter((b) => b.textContent.trim() === 'Zamień wszystko').length > 0`, 'confirmation');
   await shot('03-confirm');
   await clickText('Zamień wszystko');
-  await until(`document.querySelector('.find-replace .fr-status')?.textContent.includes('Brak wyników')`, 'nothing left', 20000);
+  await until(`document.querySelector(${js(tid('find-status'))})?.textContent.includes('Brak wyników')`, 'nothing left', 20000);
   const notesAfter = readFileSync(notes);
   check('replace all in notatki.txt (case-insensitive), BOM and CRLF kept',
     notesAfter.equals(Buffer.concat([BOM, Buffer.from('Żaba 🐸 token\r\nŻaba 🐸 😀 token Żaba 🐸\r\n', 'utf8')])), JSON.stringify(notesAfter.toString('utf8')));

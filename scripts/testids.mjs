@@ -139,6 +139,13 @@ export function renderedTestIds(files) {
       const [text, cut] = cutAtTemplate(m[1] ?? m[3]);
       if (text) (cut ? prefixes : exact).add(text);
     }
+    // `data-testid={cond ? 'a' : `b-${id}`}`: both branches count.
+    for (const m of source.matchAll(/(?:\bdata-testid|\btestId)=\{[^?{}`'"]*\?\s*(['"`])((?:(?!\1)[^\\]|\\.)*)\1\s*:\s*(['"`])((?:(?!\3)[^\\]|\\.)*)\3\s*\}/g)) {
+      for (const branch of [m[2], m[4]]) {
+        const [text, cut] = cutAtTemplate(branch);
+        if (text) (cut ? prefixes : exact).add(text);
+      }
+    }
   }
   return { exact, prefixes };
 }

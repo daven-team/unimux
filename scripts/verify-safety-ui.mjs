@@ -87,8 +87,8 @@ try {
 
   // ── a clean tab reloads ──
   await click('#files-view');
-  await until(`!!document.querySelector(${js(`${tid('file-entry')}[title="clean.txt"]`)})`, 'file tree');
-  await click(`${tid('file-entry')}[title="clean.txt"]`);
+  await until(`!!document.querySelector(${js(tid('explorer-row-clean.txt'))})`, 'file tree');
+  await click(tid('explorer-row-clean.txt'));
   await until(`document.querySelector(${js(EDITOR)})?.textContent.includes('first version')`, 'clean file open');
   writeFileSync(join(project, 'clean.txt'), 'second version from an agent\n');
   await until(`document.querySelector(${js(EDITOR)})?.textContent.includes('second version from an agent')`, 'clean tab reloaded', 15000);
@@ -105,7 +105,7 @@ try {
     await evaluate('document.querySelector(".cm-content").focus()');
     for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 's', code: 'KeyS', windowsVirtualKeyCode: 83, modifiers: ctrl });
   };
-  await click(`${tid('file-entry')}[title="draft.txt"]`);
+  await click(tid('explorer-row-draft.txt'));
   await until(`document.querySelector(${js(EDITOR)})?.textContent.includes('disk line')`, 'draft file open');
   await setText('my edit\n');
   await until(`document.querySelector(${js(EDITOR)})?.textContent.includes('my edit')`, 'edited');

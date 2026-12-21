@@ -180,8 +180,8 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
         <span className="muted conv-scope">{tr('Wszystkie projekty, Claude Code i Codex')}</span>
         <button data-testid="dialog-conv-search-close" className="btn ghost icon" aria-label={tr('Zamknij')} onClick={closeModal}><IX /></button>
       </div>
-      <div className="conv-toolbar">
-        <input className="input conv-query" autoFocus value={q} spellCheck={false} placeholder={tr('Szukaj słów lub "całej frazy"…')}
+      <div data-testid="conv-toolbar" className="conv-toolbar">
+        <input data-testid="conv-query" className="input conv-query" autoFocus value={q} spellCheck={false} placeholder={tr('Szukaj słów lub "całej frazy"…')}
           aria-label={tr('Szukaj w rozmowach')} onChange={(e) => setQ(e.target.value)} />
         <Select className="select" value={cli} aria-label={tr('Agent')} onChange={(e) => setCli(e.target.value as typeof cli)}>
           <option value="all">{tr('Claude i Codex')}</option>
@@ -213,18 +213,18 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
           </span>
         )}
       </div>
-      <div className="conv-status muted" role="status">{status}</div>
-      <div className="conv-body">
+      <div data-testid="conv-status" className="conv-status muted" role="status">{status}</div>
+      <div data-testid="conv-search" className="conv-body">
         <div className="conv-list" ref={listRef} role="listbox" aria-label={tr('Wyniki')}>
           {result && !hits.length && !result.indexing && (
             <div className="muted conv-empty">{result.conversations ? tr('Żadna rozmowa nie pasuje do zapytania.') : tr('Nie znaleziono jeszcze żadnych rozmów Claude Code ani Codex.')}</div>
           )}
           {hits.map((h, i) => (
-            <div key={`${h.cli}:${h.id}`} data-hit={i} role="option" aria-selected={i === sel} className={`conv-hit ${i === sel ? 'on' : ''}`}
+            <div key={`${h.cli}:${h.id}`} data-testid={`conv-search-result-${i}`} data-hit={i} role="option" aria-selected={i === sel} className={`conv-hit ${i === sel ? 'on' : ''}`}
               onMouseDown={() => { setSel(i); setFocusIndex(null); }} onDoubleClick={() => resume(h, 'newCell')}>
               <div className="conv-hit-head">
                 <span className={`cli ${h.cli}`}>{h.cli}</span>
-                <span className="conv-title" title={h.title}><Marked text={h.title} marks={h.titleMarks} /></span>
+                <span data-testid="conv-title" className="conv-title" title={h.title}><Marked text={h.title} marks={h.titleMarks} /></span>
                 <span className="conv-time" title={new Date(h.updatedAt).toLocaleString(language)}>{formatAgo(language, h.updatedAt)}</span>
               </div>
               <div className="conv-hit-meta muted">
@@ -253,26 +253,26 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
                   <span>{tr('Wiadomości: {count}', { count: current.messages })}</span>
                   <span title={new Date(current.startedAt).toLocaleString(language)}>{tr('Rozpoczęta {when}', { when: formatAgo(language, current.startedAt) })}</span>
                 </div>
-                <div className="conv-actions">
+                <div data-testid="conv-actions" className="conv-actions">
                   {openCell ? (
-                    <button className="btn small primary" onClick={() => resume(current, 'newCell')}>{tr('Pokaż otwartą komórkę')}</button>
+                    <button data-testid="conv-resume" className="btn small primary" onClick={() => resume(current, 'newCell')}>{tr('Pokaż otwartą komórkę')}</button>
                   ) : (
                     <>
-                      <button className="btn small primary" title="Enter" onClick={() => resume(current, 'newCell')}>{tr('Wznów w nowej komórce')}</button>
-                      <button className="btn small" disabled={!focused?.ok} title={focused && !focused.ok ? tr(FOCUSED_REASON[focused.reason]) : `${MOD}+Enter`}
+                      <button data-testid="conv-resume" className="btn small primary" title="Enter" onClick={() => resume(current, 'newCell')}>{tr('Wznów w nowej komórce')}</button>
+                      <button data-testid="conv-resume-focused" className="btn small" disabled={!focused?.ok} title={focused && !focused.ok ? tr(FOCUSED_REASON[focused.reason]) : `${MOD}+Enter`}
                         onClick={() => resume(current, 'cell')}>{tr('Wznów w aktywnej komórce')}</button>
                     </>
                   )}
-                  <button className="btn small" onClick={() => copySessionId(current)}>{tr('Kopiuj ID')}</button>
-                  <button className="btn small" onClick={() => setUi({ modal: { kind: 'convExport', source: { file: current.file }, back: 'conversations' } })}>{tr('Eksportuj do Markdown…')}</button>
+                  <button data-testid="conv-copy-id" className="btn small" onClick={() => copySessionId(current)}>{tr('Kopiuj ID')}</button>
+                  <button data-testid="conv-export" className="btn small" onClick={() => setUi({ modal: { kind: 'convExport', source: { file: current.file }, back: 'conversations' } })}>{tr('Eksportuj do Markdown…')}</button>
                   <span className="conv-id muted" title={current.id}>{current.id}</span>
                 </div>
               </div>
-              <div className="conv-transcript" ref={previewRef}>
+              <div data-testid="conv-transcript" className="conv-transcript" ref={previewRef}>
                 {transcript?.file !== current.file && <div className="muted conv-empty">{tr('Wczytywanie…')}</div>}
                 {transcript?.file === current.file && !transcript.data.ok && <div className="muted conv-empty">{tr('Nie udało się odczytać tej rozmowy.')}</div>}
                 {transcript?.file === current.file && transcript.data.messages.map((m, i) => (
-                  <div key={i} data-msg={i} className={`conv-msg ${m.role} ${i === target ? 'target' : ''}`}>
+                  <div key={i} data-testid="conv-msg" data-state={i === target ? 'target' : undefined} data-msg={i} className={`conv-msg ${m.role} ${i === target ? 'target' : ''}`}>
                     <div className="conv-msg-head">
                       <span className={`conv-role ${m.role}`}>{m.role === 'user' ? tr('Ty') : tr('Agent')}</span>
                       {m.ts > 0 && <span className="muted">{new Date(m.ts).toLocaleString(language)}</span>}

@@ -155,7 +155,7 @@ export function NoteEditor({ note, variant, rename = false, fresh = false, curso
   );
 
   return (
-    <div className={`note-editor note-editor-${variant} mode-${mode}`} style={stored.color ? ({ '--sc': stored.color } as React.CSSProperties) : undefined} data-colored={stored.color ? '' : undefined}>
+    <div data-testid="note-editor" data-variant={variant} className={`note-editor note-editor-${variant} mode-${mode}`} style={stored.color ? ({ '--sc': stored.color } as React.CSSProperties) : undefined} data-colored={stored.color ? '' : undefined}>
       <div className="note-editor-head">
         {onBack && <button className="btn ghost icon" title={tr('Wróć do listy notatek')} aria-label={tr('Wróć do listy notatek')} onClick={back}><IArrowLeft /></button>}
         <input ref={nameInput} className="note-name" aria-label={tr('Nazwa notatki')} placeholder={tr('Notatka bez nazwy')} value={name} maxLength={NOTE_LIMITS.name}

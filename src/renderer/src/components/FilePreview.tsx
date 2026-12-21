@@ -33,15 +33,15 @@ export function FilePreview({ projectId, relativePath }: { projectId: string; re
         {preview && preview.kind !== 'error' && <span className="muted">{new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(preview.size / 1024)} KB</span>}
         {preview?.kind === 'text' && <button className={`btn ghost icon ${wrap ? 'active' : ''}`} title={tr('Zawijaj wiersze')} aria-label={tr('Zawijaj wiersze')} aria-pressed={wrap} onClick={() => setWrap((v) => !v)}><FileActionIcon kind="wrap" /></button>}
       </div>
-      {!preview && <div className="file-preview-message muted">{tr("Wczytywanie pliku…")}</div>}
+      {!preview && <div data-testid="file-preview-message" className="file-preview-message muted">{tr("Wczytywanie pliku…")}</div>}
       {preview?.kind === 'text' && (
         <>
           {preview.truncated && <div className="preview-notice">{tr("Podgląd pierwszych 256 KB. Cały plik możesz otworzyć w edytorze.")}</div>}
-          <pre className={`file-content ${wrap ? 'wrap' : ''}`}>{preview.text || <span className="muted">{tr("Pusty plik")}</span>}</pre>
+          <pre data-testid="file-preview" className={`file-content ${wrap ? 'wrap' : ''}`}>{preview.text || <span className="muted">{tr("Pusty plik")}</span>}</pre>
         </>
       )}
-      {preview?.kind === 'binary' && <div className="file-preview-message muted">{tr("Ten plik jest binarny lub ma nieobsługiwane kodowanie. Otwórz go w edytorze albo menedżerze plików.")}</div>}
-      {preview?.kind === 'error' && <div className="file-preview-message error">{errorText(preview.message)}</div>}
+      {preview?.kind === 'binary' && <div data-testid="file-preview-message" className="file-preview-message muted">{tr("Ten plik jest binarny lub ma nieobsługiwane kodowanie. Otwórz go w edytorze albo menedżerze plików.")}</div>}
+      {preview?.kind === 'error' && <div data-testid="file-preview-message" className="file-preview-message error">{errorText(preview.message)}</div>}
       <div className="modal-foot">
         <button className="btn ghost" onClick={() => window.mc.clipboardWrite(path)}>{tr("Kopiuj ścieżkę")}</button>
         <span style={{ flex: 1 }} />
