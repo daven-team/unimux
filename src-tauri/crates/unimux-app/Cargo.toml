@@ -38,6 +38,7 @@ unimux-sftp.workspace = true
 unimux-db.workspace = true
 unimux-accounts.workspace = true
 unimux-update.workspace = true
+unimux-usage.workspace = true
 tauri.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true

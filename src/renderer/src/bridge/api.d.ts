@@ -28,6 +28,7 @@ import type { CaptionArea, CaptionLabels, CaptionPointer } from '../../../shared
 import type { AgentPromptOutcome, AgentPromptRequest } from '../../../shared/agentPrompt';
 import type { McpAppApi, McpAppRequest, McpConfirmRequest, McpSecretRequest } from '../../../shared/mcpApp';
 import type { FeatureFlags } from '../../../shared/features';
+import type { LedgerApi, LedgerChange } from '../../../shared/usageLedger';
 
 export type DetachResult = { ok: true; id: string } | { ok: false; error: string };
 import type { AppState, CellSession, Profile, ProjectDirectory, ProjectFilePreview, SessionInfo, UpdateState, Worktree, WorktreeInspection, WorktreeInspectResult, WorktreeRemoveResult } from '../../../shared/types';
@@ -358,6 +359,12 @@ export interface McApi {
   // ---- app (1.3.0) ----
   /** The development feature switches of this run (the defaults, plus MC_FEATURES in builds with the overrides). */
   features(): Promise<FeatureFlags>;
+
+  // ---- ledger (1.3.0) ----
+  /** The usage ledger (Usage page, cell cost): tokens and costs from the transcripts, prices and plans. */
+  ledger: LedgerApi;
+  /** The ledger got records (at most once per 15 s): the sessions and threads whose cost changed. */
+  on(channel: 'ledger:changed', cb: (change: LedgerChange) => void): () => void;
 }
 
 declare global {

@@ -18,6 +18,7 @@ mod eval_bridge;
 mod file_drop;
 mod hooks;
 mod ipc;
+mod ledger_wiring;
 mod lifecycle;
 mod mac_chrome;
 mod mcp_app;

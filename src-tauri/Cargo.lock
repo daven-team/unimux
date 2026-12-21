@@ -5839,6 +5839,7 @@ dependencies = [
  "unimux-ssh",
  "unimux-state",
  "unimux-update",
+ "unimux-usage",
  "url",
  "uuid",
  "webview2-com",

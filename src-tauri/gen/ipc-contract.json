@@ -6,14 +6,14 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 263,
-  "invokeMethods": 216,
+  "methods": 268,
+  "invokeMethods": 221,
   "sendMethods": 44,
   "syncMembers": 3,
-  "channels": 230,
-  "invokeChannels": 186,
+  "channels": 235,
+  "invokeChannels": 191,
   "sendChannels": 44,
-  "events": 49
+  "events": 50
  },
  "ports": [
   "mc:pty-port",
@@ -952,6 +952,41 @@
    "domain": "agents",
    "methods": [
     "startInstall"
+   ]
+  },
+  "ledger:costs": {
+   "kind": "invoke",
+   "domain": "ledger",
+   "methods": [
+    "ledger.costs"
+   ]
+  },
+  "ledger:plans": {
+   "kind": "invoke",
+   "domain": "ledger",
+   "methods": [
+    "ledger.plans"
+   ]
+  },
+  "ledger:report": {
+   "kind": "invoke",
+   "domain": "ledger",
+   "methods": [
+    "ledger.report"
+   ]
+  },
+  "ledger:reset": {
+   "kind": "invoke",
+   "domain": "ledger",
+   "methods": [
+    "ledger.reset"
+   ]
+  },
+  "ledger:status": {
+   "kind": "invoke",
+   "domain": "ledger",
+   "methods": [
+    "ledger.status"
    ]
   },
   "local:list": {
@@ -2223,6 +2258,17 @@
      "optional": false
     }
    ]
+  },
+  {
+   "name": "ledger:changed",
+   "domain": "ledger",
+   "params": [
+    {
+     "name": "change",
+     "type": "LedgerChange",
+     "optional": false
+    }
+   ]
   }
  ],
  "methods": [
@@ -2599,6 +2645,63 @@
    "params": [],
    "returns": "Promise<FeatureFlags>",
    "call": "t.invoke('app:features')"
+  },
+  {
+   "path": "ledger.report",
+   "kind": "invoke",
+   "channel": "ledger:report",
+   "domain": "ledger",
+   "params": [
+    {
+     "name": "q",
+     "type": "ReportQuery",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<UsageReport>",
+   "call": "t.invoke('ledger:report', q)"
+  },
+  {
+   "path": "ledger.costs",
+   "kind": "invoke",
+   "channel": "ledger:costs",
+   "domain": "ledger",
+   "params": [
+    {
+     "name": "q",
+     "type": "CostQuery",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<Record<string, SessionCost>>",
+   "call": "t.invoke('ledger:costs', q)"
+  },
+  {
+   "path": "ledger.status",
+   "kind": "invoke",
+   "channel": "ledger:status",
+   "domain": "ledger",
+   "params": [],
+   "returns": "Promise<LedgerStatus>",
+   "call": "t.invoke('ledger:status')"
+  },
+  {
+   "path": "ledger.plans",
+   "kind": "invoke",
+   "channel": "ledger:plans",
+   "domain": "ledger",
+   "params": [],
+   "returns": "Promise<PlanInfo[]>",
+   "call": "t.invoke('ledger:plans')"
+  },
+  {
+   "path": "ledger.reset",
+   "kind": "invoke",
+   "channel": "ledger:reset",
+   "domain": "ledger",
+   "params": [],
+   "returns": "Promise<{ ok: boolean }>",
+   "call": "t.invoke('ledger:reset')"
   },
   {
    "path": "setQuitGuard",

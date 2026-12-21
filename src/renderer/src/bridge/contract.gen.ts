@@ -129,6 +129,11 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "install:current": "invoke",
   "install:options": "invoke",
   "install:start": "invoke",
+  "ledger:costs": "invoke",
+  "ledger:plans": "invoke",
+  "ledger:report": "invoke",
+  "ledger:reset": "invoke",
+  "ledger:status": "invoke",
   "local:list": "invoke",
   "local:mkdir": "invoke",
   "local:readFile": "invoke",
@@ -286,5 +291,6 @@ export const EVENTS: readonly string[] = [
   "automation:statuses",
   "mcp:app-action",
   "mcp:confirm",
-  "mcp:secret"
+  "mcp:secret",
+  "ledger:changed"
 ];
