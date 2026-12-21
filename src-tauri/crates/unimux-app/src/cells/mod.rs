@@ -285,13 +285,21 @@ mod tests;
 /// An app context on a scratch data dir with every domain registered (tests of the wiring); stop its saver at the end.
 #[cfg(test)]
 pub(crate) fn test_ctx(state: Value) -> (tempfile::TempDir, Arc<crate::context::AppContext>, unimux_ipc::Router) {
+    test_ctx_with(unimux_core::dev_overrides::DevOverrides::default(), state)
+}
+
+/// `test_ctx` with the given development overrides (as a check build reads them).
+#[cfg(test)]
+pub(crate) fn test_ctx_with(
+    overrides: unimux_core::dev_overrides::DevOverrides,
+    state: Value,
+) -> (tempfile::TempDir, Arc<crate::context::AppContext>, unimux_ipc::Router) {
     use unimux_core::crash_log::RollingLog;
-    use unimux_core::dev_overrides::DevOverrides;
     use unimux_core::startup_timing::{StartupLog, StartupTimer};
     let dir = tempfile::tempdir().unwrap();
     let ctx = crate::context::AppContext::new(
         dir.path().to_path_buf(),
-        DevOverrides::default(),
+        overrides,
         Arc::new(RollingLog::crash_log(dir.path())),
         Arc::new(StartupTimer::new(std::time::Instant::now())),
         Arc::new(StartupLog::new(dir.path().join("startup.log"), "header")),

@@ -1,5 +1,5 @@
 //! Commands of the `app` domain: the start claim, startup marks and renderer error reports (wave 0), the quit guard and its
-//! answer (`app:quitGuard`, `app:quitAnswer`, W6).
+//! answer (`app:quitGuard`, `app:quitAnswer`, W6) and the development feature switches (`app:features`, 1.3.0).
 
 use std::sync::Arc;
 
@@ -17,6 +17,13 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     r.invoke("app:claimStart", move |_| {
         let c = c.clone();
         async move { Ok(Value::Bool(c.claim_app_start())) }
+    });
+
+    // The development feature switches of this run, `{"agentMode": false, ...}`; the renderer reads them once at boot.
+    let c = ctx.clone();
+    r.invoke("app:features", move |_| {
+        let c = c.clone();
+        async move { Ok(c.features.to_json()) }
     });
 
     // The files the OS asked to open (open_files.rs), taken by the main window at boot and on every `app:open-files`; another
@@ -131,6 +138,22 @@ mod tests {
         assert_eq!(lines.len(), 20, "the limiter keeps 20 a minute: {log}");
         assert!(!log.contains("Bad Kind") && !log.contains("[object"), "{log}");
         assert!(!log.contains("n19") && log.contains("n18"), "{log}");
+        ctx.saver.stop();
+    }
+
+    #[tokio::test]
+    async fn features_channel_answers_the_flags() {
+        let overrides = unimux_core::dev_overrides::DevOverrides { features: Some("agentMode=on".into()), ..Default::default() };
+        let (_dir, ctx, router) = crate::cells::test_ctx_with(overrides, json!({ "version": 1, "projects": [] }));
+        let caller = Caller::new("main", "http://tauri.localhost/index.html");
+        let v = match router.invoke(Call::new("app:features", caller, vec![])).await.unwrap() {
+            unimux_ipc::Reply::Json(v) => v,
+            _ => panic!("app:features answers JSON"),
+        };
+        assert!(ctx.features.on(unimux_core::features::FeatureId::AgentMode));
+        assert_eq!(v["agentMode"], json!(ctx.features.on(unimux_core::features::FeatureId::AgentMode)));
+        assert_eq!(v["dashboard"], json!(false));
+        assert_eq!(v.as_object().unwrap().len(), 6);
         ctx.saver.stop();
     }
 

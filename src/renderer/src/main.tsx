@@ -11,6 +11,7 @@ import './components/statusStyles.css';
 import { watchSpinners } from '../../shared/spinSync';
 import { onWindowShown } from './windowShown';
 import { initUiZoom } from './uiZoom';
+import { loadFeatures } from './features';
 
 installErrorReporting();
 initUiZoom();
@@ -19,8 +20,12 @@ watchSpinners(document, requestAnimationFrame, onWindowShown);
 // The tooltip host sits beside the app: titles get the styled bubble on the boot and language screens and the fallback too.
 // So do the caption buttons of the Tauri build on Windows (W1): every screen of every window has them, like 1.1.4's overlay.
 // A detached window (1.0.6, `?detached=<id>`) shows one tab with its own title bar instead of the whole app.
+// The development feature switches (1.3.0) are read before the first render, so feature UI never flips after it appeared;
+// loadFeatures never rejects (the defaults stay when the app does not answer).
 const Root = detachedId !== null ? DetachedApp : App;
-createRoot(document.getElementById('root')!).render(<><ErrorBoundary name="window" fallback={() => <WindowFallback />}><Root /></ErrorBoundary><TooltipHost /><CaptionButtons /></>);
+void loadFeatures().then(() => {
+  createRoot(document.getElementById('root')!).render(<><ErrorBoundary name="window" fallback={() => <WindowFallback />}><Root /></ErrorBoundary><TooltipHost /><CaptionButtons /></>);
+});
 
 // Handle for automated smoke tests driven over the DevTools protocol.
 import * as actions from './actions';

@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 262,
-  "invokeMethods": 215,
+  "methods": 263,
+  "invokeMethods": 216,
   "sendMethods": 44,
   "syncMembers": 3,
-  "channels": 229,
-  "invokeChannels": 185,
+  "channels": 230,
+  "invokeChannels": 186,
   "sendChannels": 44,
   "events": 49
  },
@@ -124,6 +124,13 @@
    "domain": "app",
    "methods": [
     "claimAppStart"
+   ]
+  },
+  "app:features": {
+   "kind": "invoke",
+   "domain": "app",
+   "methods": [
+    "features"
    ]
   },
   "app:quitAnswer": {
@@ -2583,6 +2590,15 @@
    "params": [],
    "returns": "Promise<string[]>",
    "call": "t.invoke('app:takeOpenFiles')"
+  },
+  {
+   "path": "features",
+   "kind": "invoke",
+   "channel": "app:features",
+   "domain": "app",
+   "params": [],
+   "returns": "Promise<FeatureFlags>",
+   "call": "t.invoke('app:features')"
   },
   {
    "path": "setQuitGuard",

@@ -27,6 +27,7 @@ import type { WaitMark } from '../../../shared/waiting';
 import type { CaptionArea, CaptionLabels, CaptionPointer } from '../../../shared/caption';
 import type { AgentPromptOutcome, AgentPromptRequest } from '../../../shared/agentPrompt';
 import type { McpAppApi, McpAppRequest, McpConfirmRequest, McpSecretRequest } from '../../../shared/mcpApp';
+import type { FeatureFlags } from '../../../shared/features';
 
 export type DetachResult = { ok: true; id: string } | { ok: false; error: string };
 import type { AppState, CellSession, Profile, ProjectDirectory, ProjectFilePreview, SessionInfo, UpdateState, Worktree, WorktreeInspection, WorktreeInspectResult, WorktreeRemoveResult } from '../../../shared/types';
@@ -353,6 +354,10 @@ export interface McApi {
   on(channel: 'mcp:confirm', cb: (request: McpConfirmRequest) => void): () => void;
   /** 1.2.8 (main window): an agent's action needs a password or a host key decision; answer with mcpApp.answerSecret. */
   on(channel: 'mcp:secret', cb: (request: McpSecretRequest) => void): () => void;
+
+  // ---- app (1.3.0) ----
+  /** The development feature switches of this run (the defaults, plus MC_FEATURES in builds with the overrides). */
+  features(): Promise<FeatureFlags>;
 }
 
 declare global {

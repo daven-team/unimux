@@ -15,6 +15,7 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "agents:prompt:done": "send",
   "alerts:testLimit": "send",
   "app:claimStart": "invoke",
+  "app:features": "invoke",
   "app:quitAnswer": "send",
   "app:quitGuard": "send",
   "app:reportError": "send",

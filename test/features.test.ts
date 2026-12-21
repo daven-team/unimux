@@ -1,0 +1,11 @@
+import { describe, expect, it } from 'vitest';
+import { FEATURE_DEFAULTS, FEATURE_IDS } from '../src/shared/features';
+
+describe('feature switches', () => {
+  it('lists the six pillars in the Rust order', () => {
+    expect(FEATURE_IDS).toEqual(['agentMode', 'providers', 'usageLedger', 'dashboard', 'library', 'htmlPages']);
+  });
+  it('has a default for every id and nothing else', () => {
+    expect(Object.keys(FEATURE_DEFAULTS).sort()).toEqual([...FEATURE_IDS].sort());
+  });
+});

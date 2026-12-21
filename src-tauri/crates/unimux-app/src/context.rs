@@ -82,6 +82,8 @@ fn safe_storage(
 pub struct AppContext {
     pub data_dir: PathBuf,
     pub overrides: DevOverrides,
+    /// The development feature switches of this run (1.3.0): `DEFAULTS`, plus `MC_FEATURES` in builds with the overrides.
+    pub features: unimux_core::features::Features,
     pub platform: Platform,
     pub windows_build: u32,
     pub crash: Arc<RollingLog>,
@@ -227,9 +229,11 @@ impl AppContext {
         let hooks = Arc::new(crate::hooks::Hooks::new(&data_dir));
         let cells = Arc::new(crate::cells::Cells::default());
         wire_cells(&controller, &cells, &hooks, &detached);
+        let features = unimux_core::features::Features::from_overrides(&overrides);
         Arc::new(Self {
             data_dir,
             overrides,
+            features,
             platform: Platform::current(),
             windows_build: unimux_platform::windows_build(),
             crash,
