@@ -1,6 +1,6 @@
 // "Skróty klawiszowe" in Settings: every shortcut of the app (registry: shared/shortcuts.ts) with its current keys, recording of a
 // new combination, reset, disable, and the warnings for combinations another action already uses or that cannot be used at all.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
 import { askChoice, update, useStore } from '../store';
 import { updateSettings } from '../../../shared/state';
@@ -12,6 +12,7 @@ import type { MessageKey } from '../../../shared/i18n';
 import { setShortcutRecording } from '../shortcuts';
 import { settingsSearchMatches } from '../../../shared/settingsSearch';
 import { useFeatureFlags } from '../features';
+import { SettingsSectionContext, settingsRowAttrs } from './SettingRow';
 import './shortcuts.css';
 
 const platform = () => window.mc.platform;
@@ -133,6 +134,8 @@ export function ShortcutsSettings({ search }: { search?: string } = {}) {
   const { tr } = useI18n();
   const overrides = useStore((st) => st.s.settings.shortcuts);
   const features = useFeatureFlags();
+  // 1.3.0: each shortcut is a searchable settings row (`shortcuts.<id>`), as declared in settings/registry.ts.
+  const section = useContext(SettingsSectionContext);
   const resolution = useMemo(() => resolveShortcuts(overrides, platform()), [overrides]);
   const [query, setQuery] = useState('');
   const [recording, setRecording] = useState<string | null>(null);
@@ -196,7 +199,7 @@ export function ShortcutsSettings({ search }: { search?: string } = {}) {
             const active = recording === def.id;
             const name = tr(def.label);
             return (
-              <div key={def.id} className={`shortcut-row ${def.rebindable ? '' : 'fixed'} ${problem ? 'problem' : ''}`} role="group" aria-label={name} data-shortcut={def.id}>
+              <div key={def.id} className={`shortcut-row ${def.rebindable ? '' : 'fixed'} ${problem ? 'problem' : ''}`} role="group" aria-label={name} data-shortcut={def.id} {...settingsRowAttrs(section, def.id)}>
                 <div className="shortcut-name">
                   <span>{name}</span>
                   {problem && <span className="shortcut-badge bad" title={problemText(problem, labelOf, tr)}><Warn /><span className="sr-only">{problemText(problem, labelOf, tr)}</span></span>}

@@ -6,9 +6,9 @@ import type { Translate } from '../../../shared/alertBurst';
 import { updateSettings } from '../../../shared/state';
 import { claudeLoginActions, type ProviderUsage, type UsageProvider } from '../../../shared/usage';
 import { useI18n } from '../i18n';
-import { setUi, update } from '../store';
+import { update } from '../store';
 import { terminals } from '../terminals/TerminalManager';
-import { settingsSectionIndex } from '../settingsSections';
+import { openSettings } from '../settings/openSettings';
 
 const NAMES: Record<UsageProvider, string> = { claude: 'Claude', codex: 'Codex' };
 
@@ -33,7 +33,7 @@ export const setAutoSwitch = (change: (current: AutoSwitchSettings) => AutoSwitc
   update((st) => updateSettings(st, { accountSwitch: change(st.settings.accountSwitch) }));
 
 /** Settings at a row of the "Konta i limity" section (by default the switcher's). */
-export const openAccountSettings = (focus = 'settings-switch-enabled') => setUi({ settingsTabOpen: true, settingsActive: true, settingsSection: { index: settingsSectionIndex('Konta i limity'), focus, seq: Date.now() } });
+export const openAccountSettings = (focus = 'settings-switch-enabled') => openSettings('providers', { focus });
 export const openSwitchSettings = () => openAccountSettings();
 
 /** "Switcher: wł. · największy zapas · wraca na a@x" under the header, per provider that has something to switch; click: the Switcher card. */

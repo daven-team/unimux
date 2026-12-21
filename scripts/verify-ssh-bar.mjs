@@ -245,8 +245,8 @@ await run('debian', ['--bar', 'debian'], async (app) => {
   await app.click('button[aria-label="Ustawienia"]');
   await app.until(`!!document.querySelector('[data-testid="settings-nav"] [role=tab]')`, 'settings page 2');
   await app.click('[data-testid="settings-nav"] [role=tab]', 'SSH');
-  await app.until(`[...document.querySelectorAll('[data-testid="setting-row"] button')].some((b) => b.textContent === 'Pokaż we wszystkich')`, 'show again button');
-  await app.click('[data-testid="setting-row"] button', 'Pokaż we wszystkich');
+  await app.until(`[...document.querySelectorAll('[data-settings-row="ssh.cells-with-the-bar-hidden"] button')].some((b) => b.textContent === 'Pokaż we wszystkich')`, 'show again button');
+  await app.click('[data-settings-row="ssh.cells-with-the-bar-hidden"] button', 'Pokaż we wszystkich');
   await app.evaluate(`window.__mc.useStore.getState().setUi({ settingsTabOpen: false, settingsActive: false }), true`);
   await app.until(`!!${BAR} && ${TEXT('[data-testid="ssh-bar-mem"]')} !== null`, 'bar back', 10000);
 

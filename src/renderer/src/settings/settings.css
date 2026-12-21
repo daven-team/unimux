@@ -1,0 +1,12 @@
+/* The 1.3.0 Settings page: the grouped section list. Tokens only, no motion; the rest of the page is in styles.css. */
+
+.settings-nav-group { padding: var(--space-5) 9px var(--space-2); color: var(--text-muted); font-size: var(--text-xs); }
+.settings-nav-group:first-child { padding-top: 0; }
+
+/* While a section's code still loads, the search cannot say that nothing matches. */
+.settings-content:has(.settings-section-loading) > .settings-no-match { display: none; }
+
+/* A narrow page wraps the sections into rows: every group starts a new one under its name. */
+@container (max-width: 680px) {
+  .settings-nav-group { flex: 0 0 100%; padding: var(--space-2) 2px 0; }
+}

@@ -14,6 +14,7 @@ import type { CliId, CliStatusMap } from '../../shared/cliStatus';
 import type { DbKind } from '../../shared/db';
 import type { ConvExportSource } from '../../shared/convExport';
 import { toast as showToast } from './ui/Toast';
+import type { SettingsSectionId } from './settings/registry';
 
 /** What the install window does once the CLI is installed: the login it was opened for starts by itself. */
 export interface InstallThen { provider: CliId; target: LoginTarget }
@@ -98,8 +99,8 @@ export interface Ui {
   settingsActive: boolean;
   /** 1.3.0: the rail view in front of the main area (a `kind: 'view'` rail page id, shell/railView.ts), or null. */
   railView: string | null;
-  /** 1.1.2: open Settings at a section and scroll to an element (`seq` makes a repeated request count). */
-  settingsSection: { index: number; focus?: string; seq: number } | null;
+  /** 1.1.2: open Settings at a section and scroll to a row or a control (settings/openSettings.ts; `seq` makes a repeated request count). */
+  settingsSection: { section: SettingsSectionId; row?: string; focus?: string; seq: number } | null;
   mcpInfo: McpInfo;
   /** Detected Claude Code / Codex binaries; a missing entry means "not checked yet" (never blocks a start). */
   cliStatus: CliStatusMap;
