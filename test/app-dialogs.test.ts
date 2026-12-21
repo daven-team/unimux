@@ -56,7 +56,12 @@ describe('the prompt', () => {
     expect([tid('dialog-prompt')!.getAttribute('role'), tid('dialog-prompt-title')!.textContent, !!tid('dialog-prompt-foot')]).toEqual(['dialog', 'Name', true]);
     expect(await axeViolations(tid('dialog-prompt')!)).toEqual([]);
     await typeInto(input, 'new');
+    // The focus is back on the opener before the keypress of the same Enter, which would click it again.
+    let prevented = false;
+    const seen = (e: Event) => { prevented = e.defaultPrevented; };
+    window.addEventListener('keydown', seen, { once: true });
     await press(input, 'Enter');
+    expect(prevented).toBe(true);
     expect(await first.answer).toBe('new');
     const second = await ask<string | null>(() => store.askText('Name'));
     await press(tid('dialog-prompt-input')!, 'Escape');

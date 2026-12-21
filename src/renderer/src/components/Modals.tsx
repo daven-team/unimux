@@ -143,7 +143,7 @@ function PromptDialog({ dialog }: { dialog: Extract<Dialog, { kind: 'prompt' }> 
         placeholder={dialog.placeholder}
         onFocus={(e) => e.target.select()}
         onChange={setValue}
-        onKeyDown={(e) => { if (e.key === 'Enter') dialog.onSubmit(value); }}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); dialog.onSubmit(value); } }}
       />
     </UiDialog>
   );
