@@ -1,6 +1,6 @@
 // Settings > Dostawcy (1.3.0, plan 04): the default provider, the connected providers and all the others, each with its
 // status, version and on/off switch.
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState, type Ref } from 'react';
 import {
   groupProviders, normalizeDefaultModel, providerDisplayName, statusTone, STATUS_LABEL_KEYS,
   type ProviderId, type ProviderNameSource, type ProviderView,
@@ -92,10 +92,10 @@ function EnableSwitch({ view }: { view: ProviderView }) {
   return locked ? <Tooltip content={reason}><span className="providers-switch">{control}</span></Tooltip> : <span className="providers-switch">{control}</span>;
 }
 
-/** What the rows of both lists share: `onOpen` opens a detail page, `returnTo` is the provider whose page was just closed. */
-interface RowOptions { onOpen: (id: ProviderId) => void; returnTo: ProviderId | null }
+/** What the rows of both lists share: `onOpen` opens a detail page, `returnRef` gets the chevron of the row `returnTo`. */
+interface RowOptions { onOpen: (id: ProviderId) => void; returnTo: ProviderId | null; returnRef: Ref<HTMLButtonElement> }
 
-function ProviderRow({ view, onOpen, returnTo }: { view: ProviderView } & RowOptions) {
+function ProviderRow({ view, onOpen, returnTo, returnRef }: { view: ProviderView } & RowOptions) {
   const { tr } = useI18n();
   const open = () => onOpen(view.id);
   return (
@@ -110,8 +110,7 @@ function ProviderRow({ view, onOpen, returnTo }: { view: ProviderView } & RowOpt
       </>}
       actions={<>
         <EnableSwitch view={view} />
-        {/* Back from the detail page: the focus returns to the row it was opened from. */}
-        <IconButton icon="chevron-right" label={tr('Szczegóły')} size="sm" autoFocus={view.id === returnTo} testId={`provider-open-${view.id}`} onClick={open} />
+        <IconButton ref={view.id === returnTo ? returnRef : undefined} icon="chevron-right" label={tr('Szczegóły')} size="sm" testId={`provider-open-${view.id}`} onClick={open} />
       </>}
       onClick={open}
     />
@@ -155,11 +154,16 @@ export default function ProvidersSection() {
   /** The provider whose detail page is open, and the one whose page was open last. */
   const [opened, setOpened] = useState<ProviderId | null>(null);
   const [returnTo, setReturnTo] = useState<ProviderId | null>(null);
+  const returnRef = useRef<HTMLButtonElement>(null);
+  // Back from the detail page: the focus returns to the row it was opened from. Only then, never when that row mounts again
+  // (a search, or a switch that moves it to the other list).
+  useEffect(() => { if (opened === null) returnRef.current?.focus(); }, [opened]);
   const headingId = useId();
   const searched = query.trim();
   const { connected, others } = groupProviders(views, query);
   const nothing = !connected.length && !others.length;
   const open = (id: ProviderId) => { setAdding(null); setOpened(id); setReturnTo(id); };
+  const rows: RowOptions = { onOpen: open, returnTo, returnRef };
 
   const added = [...(customs ?? []), ...(endpoints ?? [])].find((own) => own.id === opened);
   const shown = views.find((view) => view.id === opened) ?? (added && addedView(added.id, added.name));
@@ -170,7 +174,7 @@ export default function ProvidersSection() {
     if (failed && !views.length) {
       return <EmptyState icon="plug" title={tr('Nie udało się wczytać dostawców.')} actions={<Button onClick={() => void refresh()}>{tr('Spróbuj ponownie')}</Button>} />;
     }
-    if (connected.length) return <ProviderList label={tr('Połączeni')} views={connected} onOpen={open} returnTo={returnTo} />;
+    if (connected.length) return <ProviderList label={tr('Połączeni')} views={connected} {...rows} />;
     if (!searched) return <EmptyState icon="plug" title={tr('Nie masz jeszcze połączonych dostawców')} description={tr('Włącz dostawcę z listy poniżej.')} />;
     return nothing ? <EmptyState icon="search" title={tr('Brak wyników dla „{query}”', { query: searched })} /> : null;
   };
@@ -196,7 +200,7 @@ export default function ProvidersSection() {
                 <Button size="sm" icon="plus" testId="provider-add-endpoint" onClick={() => setAdding('endpoint')}>{tr('Dodaj punkt końcowy')}</Button>
               </div>
             )}
-            {others.length > 0 && <ProviderList label={tr('Inni dostawcy')} views={others} onOpen={open} returnTo={returnTo} />}
+            {others.length > 0 && <ProviderList label={tr('Inni dostawcy')} views={others} {...rows} />}
           </div>
         </section>
       )}

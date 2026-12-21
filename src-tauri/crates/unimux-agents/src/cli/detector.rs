@@ -211,6 +211,11 @@ impl CliDetector {
         }
     }
 
+    /// Whether `id` is one of the descriptors given to [`Self::set_custom_descriptors`].
+    pub fn knows_custom(&self, id: &str) -> bool {
+        self.customs.lock().contains_key(id)
+    }
+
     /// The registry row of a provider, else the descriptor the user's settings made for it.
     fn descriptor(&self, id: &str) -> Option<ProviderDescriptor> {
         registry().get(id).cloned().or_else(|| self.customs.lock().get(id).cloned())

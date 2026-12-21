@@ -302,15 +302,17 @@ export function normalizeDefaultModel(v: unknown): string | undefined {
 /** A base URL `normalizeEndpoints` keeps. */
 export const isEndpointUrl = (v: string): boolean => v.trim().length <= MAX_BASE_URL && BASE_URL.test(v.trim());
 
-/** Longest slug of a custom provider or endpoint id. */
+/** Longest slug of a custom provider or endpoint id (CUSTOM_ID, ENDPOINT_ID), and longest whole id (PROVIDER_KEY). */
 const MAX_SLUG = 40;
+const MAX_PROVIDER_ID = 48;
 
 /** A free id for a new custom provider or endpoint: a slug of its name, with `-2`, `-3` ... while it is in `taken`. */
 export function newOwnProviderId<P extends 'custom-' | 'endpoint-'>(prefix: P, name: string, taken: readonly string[]): `${P}${string}` {
+  const max = Math.min(MAX_SLUG, MAX_PROVIDER_ID - prefix.length);
   const ascii = name.toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const slug = ascii.replace(/[^a-z0-9]+/g, '-').slice(0, MAX_SLUG).replace(/^-+|-+$/g, '') || '1';
+  const slug = ascii.replace(/[^a-z0-9]+/g, '-').slice(0, max).replace(/^-+|-+$/g, '') || '1';
   let id: `${P}${string}` = `${prefix}${slug}`;
-  for (let n = 2; taken.includes(id); n++) id = `${prefix}${slug.slice(0, MAX_SLUG - `-${n}`.length)}-${n}`;
+  for (let n = 2; taken.includes(id); n++) id = `${prefix}${slug.slice(0, max - `-${n}`.length)}-${n}`;
   return id;
 }
 

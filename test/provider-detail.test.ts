@@ -97,6 +97,45 @@ describe('provider detail page', () => {
     await unmount();
   });
 
+  it('returns the focus to the row once, never when a search mounts that row again', async () => {
+    const { unmount } = await openDetail('gemini');
+    await click('provider-back');
+    expect(document.activeElement).toBe(find('provider-open-gemini'));
+    const search = find('provider-search').closest('input') ?? find('provider-search').querySelector('input')!;
+    await act(async () => search.focus());
+    await typeInto(search, 'codex');
+    expect(all('provider-row-gemini')).toEqual([]);
+    await typeInto(search, '');
+    expect(all('provider-row-gemini')).toHaveLength(1);
+    expect(document.activeElement).toBe(search);
+    await unmount();
+  });
+
+  it('offers the Codex account switch only while the switcher can switch Codex accounts', async () => {
+    const { container, unmount } = await openDetail('codex');
+    const toggle = () => find('provider-account-switch') as HTMLButtonElement;
+    const setSwitch = (patch: object) => act(async () => store.update((s: any) => updateSettings(s, { accountSwitch: { ...s.settings.accountSwitch, ...patch } })));
+    const shown = () => [toggle().disabled, toggle().getAttribute('aria-checked'), find('provider-accounts').textContent!.includes('Przełączaj na')];
+    const note = () => document.getElementById(toggle().getAttribute('aria-describedby') ?? '')?.textContent;
+    // The default: the switcher itself is off, also with a Codex choice saved earlier.
+    expect(toggle().getAttribute('aria-label')).toBe('Przełączaj konto Codex automatycznie');
+    expect(shown()).toEqual([true, 'false', false]);
+    expect(note()).toContain('Najpierw włącz automatyczne przełączanie konta na stronie dostawcy Claude Code.');
+    expect(await axeViolations(container)).toEqual([]);
+    await setSwitch({ codex: true });
+    expect(shown()).toEqual([true, 'false', false]);
+    await setSwitch({ enabled: true });
+    expect([shown(), note()]).toEqual([[false, 'true', true], undefined]);
+    await click('provider-account-switch');
+    expect(settings().accountSwitch).toMatchObject({ enabled: true, codex: false });
+    expect(shown()).toEqual([false, 'false', false]);
+    const { fiveHour, sevenDay } = settings().accountSwitch;
+    await setSwitch({ codex: true, fiveHour: { ...fiveHour, enabled: false }, sevenDay: { ...sevenDay, enabled: false } });
+    expect(shown()).toEqual([true, 'false', false]);
+    expect(note()).toContain('Najpierw włącz próg limitu');
+    await unmount();
+  });
+
   it('shows the accounts of Claude and Codex only', async () => {
     store.update((s: any) => updateSettings(s, { showAiUsage: true }));
     getUsage.mockResolvedValue({ providers: [
@@ -255,7 +294,9 @@ describe('own providers', () => {
     await click('provider-form-save');
     expect(settings().customProviders).toEqual([{ id: 'custom-my-cli', name: 'My CLI', command: 'mycli', args: ['--fast', '--log file one.txt'], env: [], mode: 'cli' }]);
     expect(find('provider-detail-custom-my-cli').textContent).toContain('My CLI');
-    expect([...all('provider-check'), ...all('provider-docs'), ...all('provider-binary-path')]).toEqual([]);
+    expect([...all('provider-docs'), ...all('provider-binary-path')]).toEqual([]);
+    await click('provider-check');
+    expect(cliRecheck).toHaveBeenCalledWith('custom-my-cli');
     await click('provider-edit');
     await fill('provider-form-command', 'mycli2');
     await click('provider-form-save');

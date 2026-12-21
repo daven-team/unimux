@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyEnvPreset, ENV_PRESETS, envNameError, envPresetsFor } from '../src/shared/providerEnv';
-import { isAbsoluteProgramPath, isEndpointUrl, newOwnProviderId, type CustomProvider, type EndpointProvider } from '../src/shared/providers';
+import { isAbsoluteProgramPath, isEndpointUrl, newOwnProviderId, normalizeDefaultProvider, normalizeEndpoints, normalizeProviderPrefsMap, type CustomProvider, type EndpointProvider } from '../src/shared/providers';
 import { defaultState, removeOwnProvider, saveOwnProvider, updateProviderPrefs, updateSettings } from '../src/shared/state';
 
 describe('provider env editor rules', () => {
@@ -42,6 +42,19 @@ describe('provider detail rules', () => {
     expect(newOwnProviderId('custom-', '日本', [])).toBe('custom-1');
     const long = newOwnProviderId('custom-', 'a'.repeat(60), [`custom-${'a'.repeat(40)}`]);
     expect(long).toBe(`custom-${'a'.repeat(38)}-2`);
+  });
+  it('makes ids of long names that the settings keep', () => {
+    for (const prefix of ['custom-', 'endpoint-'] as const) {
+      const first = newOwnProviderId(prefix, 'a'.repeat(80), []);
+      const second = newOwnProviderId(prefix, 'a'.repeat(80), [first]);
+      expect(second).not.toBe(first);
+      for (const id of [first, second]) {
+        expect(normalizeProviderPrefsMap({ [id]: { enabled: false } }, [{ id }])).toEqual({ [id]: { enabled: false } });
+        expect(normalizeDefaultProvider(id)).toBe(id);
+      }
+    }
+    const id = newOwnProviderId('endpoint-', 'a'.repeat(80), []);
+    expect(normalizeEndpoints([{ id, name: 'A', baseUrl: 'https://x/v1', api: 'openai', model: 'm', secretEnv: [] }])!.map((e) => e.id)).toEqual([id]);
   });
   it('takes http and https endpoint addresses', () => {
     expect([isEndpointUrl('http://127.0.0.1:8080/v1'), isEndpointUrl('https://gw.example/v1')]).toEqual([true, true]);

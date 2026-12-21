@@ -1,10 +1,11 @@
 // 1.1.2: the "Konta i limity" settings section, named like the panel: the panel itself, the account switcher and the limit
 // warnings (until 1.1.2 the last two lived under "Powiadomienia i dźwięki", the panel under "Agenci").
+import { useId } from 'react';
 import { Select } from './Select';
 import { SettingRow, SettingsGroup } from './SettingRow';
 import { PercentSlider } from './PercentSlider';
 import type { LimitAlertSettings, LimitWindowAlert } from '../../../shared/alerts';
-import { AUTO_SWITCH_COOLDOWNS, enableAutoSwitch, strategyOf, type AutoSwitchSettings } from '../../../shared/autoSwitch';
+import { AUTO_SWITCH_COOLDOWNS, autoSwitchOn, enableAutoSwitch, strategyOf, type AutoSwitchSettings } from '../../../shared/autoSwitch';
 import { claudeLoginActions, USAGE_INTERVALS_MINUTES, type UsageProvider } from '../../../shared/usage';
 import { loginResumeOn } from '../../../shared/loginResume';
 import { updateSettings } from '../../../shared/state';
@@ -144,7 +145,14 @@ function ProviderAccounts({ provider }: { provider: UsageProvider }) {
   const hasMain = accounts.some((usage) => usage.active || !usage.managed);
   // The same offer as the "+" menu of the limits panel.
   const login = provider === 'claude' ? claudeLoginActions(window.mc.platform, hasMain).menu : hasMain ? 'new' : 'main';
-  const on = provider === 'claude' ? autoSwitch.enabled : autoSwitch.codex;
+  // The switcher looks at Codex accounts only while it is on itself (the switch of the Claude page) and watches a limit.
+  const codexReady = autoSwitchOn({ ...autoSwitch, codex: true }, 'codex');
+  const blocked = provider === 'codex' && !codexReady
+    ? tr(autoSwitch.enabled ? 'Najpierw włącz próg limitu 5-godzinnego lub 7-dniowego w sekcji „Konta i limity”.' : 'Najpierw włącz automatyczne przełączanie konta na stronie dostawcy Claude Code. Bez niego konta Codex się nie przełączają.')
+    : null;
+  const on = provider === 'claude' ? autoSwitch.enabled : autoSwitch.codex && codexReady;
+  const switchLabel = tr(provider === 'claude' ? 'Przełączaj konto Claude automatycznie' : 'Przełączaj konto Codex automatycznie');
+  const blockedId = useId();
   const setOn = (next: boolean) => update((st) => {
     const current = st.settings.accountSwitch;
     if (provider === 'codex') return updateSettings(st, { accountSwitch: { ...current, codex: next } });
@@ -194,9 +202,10 @@ function ProviderAccounts({ provider }: { provider: UsageProvider }) {
           </PanelList>
         )}
         <div className="providers-toggle">
-          <span>{tr(provider === 'claude' ? 'Przełączaj konto Claude automatycznie' : 'Także konta Codex')}</span>
-          <Switch checked={on} label={tr(provider === 'claude' ? 'Przełączaj konto Claude automatycznie' : 'Także konta Codex')} onChange={setOn} />
+          <span>{switchLabel}</span>
+          <Switch checked={on} disabled={!!blocked} label={switchLabel} aria-describedby={blocked ? blockedId : undefined} testId="provider-account-switch" onChange={setOn} />
         </div>
+        {blocked && <p id={blockedId} className="providers-note">{blocked}</p>}
         {on && <>
           {choice('target', tr('Przełączaj na'), autoPick)}
           {choice('primary', tr('Konto podstawowe'), tr('Brak'))}

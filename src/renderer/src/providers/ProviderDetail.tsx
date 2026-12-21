@@ -192,11 +192,9 @@ export function ProviderDetail({ view, onBack, onChecked }: {
         {view.latest && view.latest !== view.version ? <span className="providers-version">{tr('Najnowsza: {version}', { version: view.latest })}</span> : null}
         {endpoint ? <span className="providers-version">{tr('Działa w: {name}', { name: providerDisplayName(endpoint.runsIn, {}) })}</span> : null}
         <div className="providers-actions providers-detail-actions">
-          {/* The app checks and documents built-in providers only; the user's own ones are checked again when they change. */}
-          {own ? ownActions : <>
-            <Button size="sm" icon="refresh" loading={checking} disabled={!view.enabled} testId="provider-check" onClick={() => void check()}>{tr('Sprawdź teraz')}</Button>
-            <Button size="sm" variant="ghost" icon="external" testId="provider-docs" onClick={() => window.mc.cliOpenDocs(id)}>{tr('Instrukcja')}</Button>
-          </>}
+          <Button size="sm" icon="refresh" loading={checking} disabled={!view.enabled} testId="provider-check" onClick={() => void check()}>{tr('Sprawdź teraz')}</Button>
+          {/* The app knows the documentation of built-in providers only. */}
+          {own ? ownActions : <Button size="sm" variant="ghost" icon="external" testId="provider-docs" onClick={() => window.mc.cliOpenDocs(id)}>{tr('Instrukcja')}</Button>}
         </div>
       </header>
       <UpdateRequired view={view} />
