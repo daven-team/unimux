@@ -31,10 +31,12 @@ use tauri::{Manager, WindowEvent};
 use unimux_agents::cli::{CliDetector, CliHandlers, SystemCliDeps, SystemOptions};
 use unimux_agents::context::{ContextTarget, ContextTracker, ContextTrackerDeps, ContextUsage};
 use unimux_agents::conv::service::{self, ConvSearchService};
+use unimux_agents::conv::{IndexerOptions, Roots};
 use unimux_agents::hooks::HookSignal;
 use unimux_agents::hooks::route;
 use unimux_agents::sessions::{self, SessionIndex, state as sessions_state};
 use unimux_core::home;
+use unimux_core::usage::UsageSink;
 use unimux_ipc::{RouterBuilder, Scope};
 
 use crate::context::AppContext;
@@ -211,6 +213,8 @@ struct TrackerDeps {
     ctx: Weak<AppContext>,
     /// Claude's config folder and Codex's home when not the environment's (tests: scratch folders).
     dirs: Option<(PathBuf, PathBuf)>,
+    /// 1.3.0: the usage ledger's sink (`None` while the `usageLedger` switch is off: no usage work at all).
+    sink: Option<Arc<dyn UsageSink>>,
 }
 
 impl ContextTrackerDeps for TrackerDeps {
@@ -236,6 +240,14 @@ impl ContextTrackerDeps for TrackerDeps {
             Some((_, codex)) => codex.clone(),
             None => env_dir("CODEX_HOME", || home::home_dir().join(".codex")),
         }
+    }
+    fn usage_sink(&self) -> Option<Arc<dyn UsageSink>> {
+        self.sink.clone()
+    }
+    /// Cells run on the live account of their CLI (the user's own CLI home).
+    fn account_key(&self, cell: &str) -> Option<String> {
+        let target = self.target(cell)?;
+        crate::ledger_wiring::main_account_key(target.cli.as_str())
     }
 }
 
@@ -283,7 +295,8 @@ fn register_context(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
 /// from the environment. Returns the tracker the handlers use.
 fn register_context_with(r: &mut RouterBuilder, ctx: &Arc<AppContext>, dirs: Option<(PathBuf, PathBuf)>) -> Arc<ContextTracker> {
     let rt = tauri::async_runtime::handle().inner().clone();
-    let tracker = ContextTracker::new(TrackerDeps { ctx: Arc::downgrade(ctx), dirs }, rt);
+    let sink = crate::ledger_wiring::late_sink(ctx);
+    let tracker = ContextTracker::new(TrackerDeps { ctx: Arc::downgrade(ctx), dirs, sink }, rt);
     {
         let mut trackers = TRACKERS.lock();
         trackers.retain(|(c, _)| c.strong_count() > 0 && !std::ptr::eq(c.as_ptr(), Arc::as_ptr(ctx)));
@@ -478,7 +491,13 @@ async fn blocking(work: impl FnOnce() -> Value + Send + 'static, fallback: impl 
 
 /// conv:search, conv:transcript, conv:export (H5): the index lives in a Rust thread instead of 1.1.4's eval'd worker.
 fn register_conv(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
-    let conv = ConvSearchService::for_data_dir(ctx.data_dir.clone());
+    // `ConvSearchService::for_data_dir` plus the usage ledger's sink (1.3.0, only with the `usageLedger` switch on).
+    let cache_file = ctx.data_dir.join("conversation-index-v2.bin");
+    let sink = crate::ledger_wiring::late_sink(ctx);
+    let conv = ConvSearchService::new(
+        move || IndexerOptions { usage_sink: sink.clone(), ..IndexerOptions::new(Roots::from_env(), Some(cache_file.clone())) },
+        service::IDLE,
+    );
     *CONV.lock() = Some(conv.clone());
 
     let c = conv.clone();

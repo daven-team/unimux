@@ -141,6 +141,9 @@ pub struct AppContext {
     /// `loaded`, verify-tauri-normalize).
     #[cfg(feature = "test-bridge")]
     pub test_loaded: Value,
+    /// 1.3.0 (plan 07): the usage ledger, started after the first paint when the `usageLedger` switch is on
+    /// (`ledger_wiring::ensure_ledger`).
+    pub ledger: OnceLock<Arc<unimux_usage::LedgerService>>,
 }
 
 impl AppContext {
@@ -270,6 +273,7 @@ impl AppContext {
             test_record: crate::test_record::TestRecorder::from_env(),
             #[cfg(feature = "test-bridge")]
             test_loaded,
+            ledger: OnceLock::new(),
         })
     }
 

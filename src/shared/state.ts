@@ -31,6 +31,7 @@ import { normalizeSqlAskFunctions } from './sqlAskFunctions';
 import { normalizeProviderPrefsMap, providerCustomsOf } from './providers';
 import { DEFAULT_APP_MODE, normalizeAppMode } from './appMode';
 import { normalizeAgentModeSettings } from './chat';
+import { normalizeUsagePlans } from './usageLedger';
 import type {
   AppState, ArchivedTab, Cell, Note, Preset, Profile, Project, Settings, Snippet, Tab, Worktree,
 } from './types';
@@ -548,6 +549,8 @@ export function normalizeState(raw: unknown, platform: AppPlatform = 'win32'): A
       providers: normalizeProviderPrefsMap(r.settings?.providers, providerCustomsOf(r.settings)),
       // 1.3.0: Agent mode settings, normalized when saved (absent stays absent).
       agentMode: r.settings?.agentMode === undefined ? undefined : normalizeAgentModeSettings(r.settings.agentMode),
+      // 1.3.0: what each account's plan costs a month (shared/usageLedger.ts); absent until the first one is set.
+      usagePlans: normalizeUsagePlans(r.settings?.usagePlans),
     },
     // A damaged project (no id or path) or tab is dropped or repaired on its own instead of rejecting the whole file.
     projects: (r.projects as unknown[]).filter((p): p is Project => isRecord(p) && typeof p.id === 'string' && typeof p.path === 'string').map((p) => ({
@@ -557,6 +560,8 @@ export function normalizeState(raw: unknown, platform: AppPlatform = 'win32'): A
     })),
   } as AppState;
   for (const key of LEGACY_ALERT_KEYS) delete (normalized.settings as unknown as Record<string, unknown>)[key];
+  // An empty or invalid usagePlans map leaves no key behind (the Rust normalizer removes it the same way).
+  if (normalized.settings.usagePlans === undefined) delete normalized.settings.usagePlans;
   // Grid ids are unique across all projects (the strip keys grids by id): a repeated id (open or archived, a hand-edited or merged
   // file) gets a new one; an active tab that was re-id'd follows.
   const seenTabIds = new Set<string>();

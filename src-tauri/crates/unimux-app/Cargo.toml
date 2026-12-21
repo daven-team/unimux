@@ -40,6 +40,7 @@ unimux-accounts.workspace = true
 unimux-update.workspace = true
 # 1.3.0: the provider registry (contract 4.1).
 unimux-providers.workspace = true
+unimux-usage.workspace = true
 tauri.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true

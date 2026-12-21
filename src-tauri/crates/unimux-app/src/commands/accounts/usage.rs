@@ -400,7 +400,7 @@ impl Hub {
         out
     }
 
-    fn refs(&self) -> Vec<AccountRef> {
+    pub(crate) fn refs(&self) -> Vec<AccountRef> {
         let mut refs = self.claude.refs();
         refs.extend(self.codex_refs());
         refs

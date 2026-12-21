@@ -16,8 +16,11 @@ use futures::future::{BoxFuture, Shared};
 use parking_lot::Mutex;
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
+use unimux_core::usage::{UsageObservation, UsageSink};
 
-use super::usage::{ContextCli, ContextScan, ContextUsage, context_usage, same_usage, scan_lines};
+use super::usage::{
+    ContextCli, ContextScan, ContextUsage, TranscriptUsageState, context_usage, same_usage, scan_lines, usage_observations,
+};
 use crate::conv::text::{js_less, to_lower_str};
 use crate::fsstat::{self, read_at};
 use crate::sessions::claude_project_dir_name;
@@ -40,6 +43,14 @@ pub trait ContextTrackerDeps: Send + Sync + 'static {
     fn claude_dir(&self) -> PathBuf;
     /// Codex's home (CODEX_HOME or ~/.codex).
     fn codex_home(&self) -> PathBuf;
+    /// The usage ledger: the token usage of the lines a forward read finds goes there.
+    fn usage_sink(&self) -> Option<Arc<dyn UsageSink>> {
+        None
+    }
+    /// The ledger key of the account the cell runs on.
+    fn account_key(&self, _cell: &str) -> Option<String> {
+        None
+    }
 }
 
 /// The first backward read; it doubles until a usage line is found.
@@ -65,6 +76,8 @@ struct Entry {
     ino: u64,
     birthtime_ms: f64,
     scan: ContextScan,
+    /// What the usage lines read forwards need from the lines before them (the session, folder and model).
+    usage_state: TranscriptUsageState,
 }
 
 /// The newest model named at or after the usage line, with the scan of the first chunk that set the tokens.
@@ -214,6 +227,17 @@ fn basename(path: &str) -> &str {
         Some(i) => &trimmed[i + 1..],
         None => trimmed,
     }
+}
+
+/// The session id in a Codex rollout's file name (`rollout-<time>-<uuid>.jsonl`), as written; None for another name.
+pub fn rollout_session_id(path: &str) -> Option<&str> {
+    let name = basename(path);
+    let stem = name.strip_prefix("rollout-")?.strip_suffix(".jsonl")?;
+    let id = stem.get(stem.len().checked_sub(36)?..)?;
+    let shape =
+        id.bytes().enumerate().all(|(i, b)| if matches!(i, 8 | 13 | 18 | 23) { b == b'-' } else { b.is_ascii_hexdigit() });
+    let dash = stem.len().checked_sub(37).and_then(|i| stem.as_bytes().get(i)) == Some(&b'-');
+    (shape && dash).then_some(id)
 }
 
 fn is_file(path: &Path) -> bool {
@@ -391,11 +415,18 @@ impl ContextTracker {
         }
         let f = File::open(&file)?;
         self.reads.fetch_add(1, Ordering::SeqCst);
+        let sink = self.deps.usage_sink();
+        let mut found: Vec<UsageObservation> = Vec::new();
         let entry = match entry {
             Some(mut e) if st.size - e.offset <= MAX_FORWARD => {
                 let buf = read_at(&f, e.offset, (st.size - e.offset) as usize)?;
                 if let Some(last) = memchr::memrchr(b'\n', &buf) {
-                    e.scan = scan_lines(target.cli, &e.scan, &String::from_utf8_lossy(&buf[..=last]));
+                    let text = String::from_utf8_lossy(&buf[..=last]);
+                    e.scan = scan_lines(target.cli, &e.scan, &text);
+                    // Only forward reads feed the ledger: its own scan covers what a backward read skips.
+                    if sink.is_some() {
+                        found = usage_observations(target.cli, &mut e.usage_state, &text);
+                    }
                     e.offset += last as u64 + 1;
                 }
                 e
@@ -408,12 +439,38 @@ impl ContextTracker {
                 {
                     scan.model = Some(model);
                 }
-                Entry { key, file, offset, ino: st.ino, birthtime_ms: st.birthtime_ms, scan }
+                // A Codex call is keyed by the session its rollout names (the ledger's scan reads it there); the thread id the
+                // cell knows may differ in case.
+                let named = match target.cli {
+                    ContextCli::Codex => file.to_str().and_then(rollout_session_id),
+                    ContextCli::Claude => None,
+                };
+                let usage_state = TranscriptUsageState {
+                    session_id: Some(named.unwrap_or(&target.session_id).to_string()),
+                    cwd: Some(target.cwd.clone()).filter(|c| !c.is_empty()),
+                    model: scan.model.clone(),
+                };
+                Entry { key, file, offset, ino: st.ino, birthtime_ms: st.birthtime_ms, scan, usage_state }
             }
         };
         drop(f);
         let usage = context_usage(target.cli, &entry.scan, hint);
         self.inner.lock().entries.insert(cell.to_string(), entry);
+        if let Some(sink) = sink
+            && !found.is_empty()
+        {
+            let account = self.deps.account_key(cell);
+            for o in &mut found {
+                o.cell_id = Some(cell.to_string());
+                if o.session_id.is_none() {
+                    o.session_id = Some(target.session_id.clone());
+                }
+                if o.account_key.is_none() {
+                    o.account_key.clone_from(&account);
+                }
+            }
+            sink.observe(found);
+        }
         Ok(usage)
     }
 
@@ -455,14 +512,25 @@ mod tests {
     };
     use std::fs;
     use std::io::Write;
+    use unimux_core::usage::{TurnActivity, UsageObservation, UsageSink};
 
     type Emitted = Arc<Mutex<Vec<(String, Option<f64>)>>>;
+
+    struct Rec(Mutex<Vec<UsageObservation>>);
+    impl UsageSink for Rec {
+        fn observe(&self, b: Vec<UsageObservation>) {
+            self.0.lock().extend(b)
+        }
+        fn activity(&self, _: TurnActivity) {}
+    }
 
     #[derive(Clone)]
     struct Deps {
         targets: HashMap<String, ContextTarget>,
         emitted: Emitted,
         dir: PathBuf,
+        sink: Option<Arc<Rec>>,
+        account: Option<String>,
     }
 
     impl ContextTrackerDeps for Deps {
@@ -478,6 +546,12 @@ mod tests {
         fn codex_home(&self) -> PathBuf {
             self.dir.join(".codex")
         }
+        fn usage_sink(&self) -> Option<Arc<dyn UsageSink>> {
+            self.sink.clone().map(|s| s as Arc<dyn UsageSink>)
+        }
+        fn account_key(&self, _cell: &str) -> Option<String> {
+            self.account.clone()
+        }
     }
 
     fn target(cli: ContextCli, session: &str, cwd: &str) -> ContextTarget {
@@ -490,6 +564,8 @@ mod tests {
             targets: targets.iter().map(|(k, v)| (k.to_string(), v.clone())).collect(),
             emitted: emitted.clone(),
             dir: dir.to_path_buf(),
+            sink: None,
+            account: None,
         };
         (ContextTracker::new(deps, Handle::current()), emitted)
     }
@@ -708,6 +784,137 @@ mod tests {
         assert_eq!(emitted.lock().last().cloned(), Some(("c1".into(), None)));
         let (none, _) = setup(dir.path(), &[]);
         assert_eq!(none.get("zz").await, None);
+    }
+
+    /// A Claude cell whose transcript holds one usage line, with a recording sink.
+    struct TrackerWorld {
+        tracker: Arc<ContextTracker>,
+        file: PathBuf,
+        rec: Arc<Rec>,
+        _dir: tempfile::TempDir,
+    }
+
+    fn claude_usage_line(message: &str, request: &str, output: u64) -> String {
+        let mut line = claude_assistant(usage(1, 0, 10, output), None, false);
+        line["message"]["id"] = serde_json::json!(message);
+        line["requestId"] = serde_json::json!(request);
+        jsonl(&[line])
+    }
+
+    impl TrackerWorld {
+        fn claude_cell(cell: &str, account: Option<&str>) -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let cwd = "D:\\Projekty\\demo";
+            let rec = Arc::new(Rec(Mutex::new(Vec::new())));
+            let deps = Deps {
+                targets: [(cell.to_string(), target(ContextCli::Claude, SESSION, cwd))].into_iter().collect(),
+                emitted: Arc::new(Mutex::new(Vec::new())),
+                dir: dir.path().to_path_buf(),
+                sink: Some(rec.clone()),
+                account: account.map(str::to_string),
+            };
+            let folder = dir.path().join(".claude").join("projects").join(claude_project_dir_name(cwd));
+            fs::create_dir_all(&folder).unwrap();
+            let file = folder.join(format!("{SESSION}.jsonl"));
+            fs::write(&file, jsonl(&[claude_user("hi")]) + &claude_usage_line("m1", "r1", 30)).unwrap();
+            Self { tracker: ContextTracker::new(deps, Handle::current()), file, rec, _dir: dir }
+        }
+
+        fn append_usage(&self, message: &str, request: &str, output: u64) {
+            fs::OpenOptions::new()
+                .append(true)
+                .open(&self.file)
+                .unwrap()
+                .write_all(claude_usage_line(message, request, output).as_bytes())
+                .unwrap();
+        }
+
+        fn sent(&self) -> Vec<UsageObservation> {
+            self.rec.0.lock().clone()
+        }
+
+        fn text(&self) -> String {
+            fs::read_to_string(&self.file).unwrap()
+        }
+    }
+
+    #[tokio::test]
+    async fn forward_reads_send_usage_with_the_cell_and_account() {
+        let w = TrackerWorld::claude_cell("cell-1", Some("acct-0123456789abcdef"));
+        w.tracker.get("cell-1").await; // backward read: nothing sent
+        assert!(w.sent().is_empty());
+        w.append_usage("m2", "r2", 40);
+        w.tracker.get("cell-1").await;
+        let sent = w.sent();
+        assert_eq!(sent.len(), 1);
+        assert_eq!((sent[0].cell_id.as_deref(), sent[0].account_key.as_deref()), (Some("cell-1"), Some("acct-0123456789abcdef")));
+        assert_eq!((sent[0].dedupe_key.as_str(), sent[0].session_id.as_deref()), ("claude:m2:r2", Some(SESSION)));
+        // Nothing new: nothing sent again.
+        w.tracker.get("cell-1").await;
+        assert_eq!(w.sent().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn tracker_and_scan_overlap_counts_once() {
+        let w = TrackerWorld::claude_cell("cell-1", None);
+        w.tracker.get("cell-1").await;
+        w.append_usage("m2", "r2", 40);
+        w.tracker.get("cell-1").await;
+        let scanned = crate::context::usage::usage_observations(ContextCli::Claude, &mut Default::default(), &w.text());
+        let keys: std::collections::BTreeSet<_> = w.sent().into_iter().chain(scanned).map(|o| o.dedupe_key).collect();
+        assert_eq!(keys.len(), 2);
+    }
+
+    /// The tracker finds a rollout by a thread id in any case; its calls are keyed by the session the rollout names, as
+    /// the ledger's own scan keys them.
+    #[tokio::test]
+    async fn codex_forward_reads_key_usage_by_the_rollout_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let rec = Arc::new(Rec(Mutex::new(Vec::new())));
+        let deps = Deps {
+            targets: [("x1".to_string(), target(ContextCli::Codex, &CODEX_ID.to_uppercase(), "D:\\Projekty\\demo"))]
+                .into_iter()
+                .collect(),
+            emitted: Arc::new(Mutex::new(Vec::new())),
+            dir: dir.path().to_path_buf(),
+            sink: Some(rec.clone()),
+            account: None,
+        };
+        let tracker = ContextTracker::new(deps, Handle::current());
+        let day = dir.path().join(".codex").join("sessions").join("2026").join("10").join("14");
+        fs::create_dir_all(&day).unwrap();
+        let file = day.join(format!("rollout-2026-10-14T01-27-36-{CODEX_ID}.jsonl"));
+        fs::write(&file, jsonl(&[codex_meta(), turn_context("gpt-6.1-sol"), token_count(47_500, Some(475_000))])).unwrap();
+        tracker.get("x1").await;
+        assert!(rec.0.lock().is_empty());
+        fs::OpenOptions::new()
+            .append(true)
+            .open(&file)
+            .unwrap()
+            .write_all(jsonl(&[token_count(52_000, Some(475_000))]).as_bytes())
+            .unwrap();
+        tracker.get("x1").await;
+        let sent = rec.0.lock().clone();
+        let whole = crate::context::usage::usage_observations(
+            ContextCli::Codex,
+            &mut Default::default(),
+            &fs::read_to_string(&file).unwrap(),
+        );
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].dedupe_key, whole[1].dedupe_key);
+        assert_eq!((sent[0].model.as_str(), sent[0].cell_id.as_deref()), ("gpt-6.1-sol", Some("x1")));
+    }
+
+    #[test]
+    fn reads_the_session_id_of_a_rollout_file_name() {
+        let id = "01a13797-C84E-7c32-bc48-1da925af91e6";
+        assert_eq!(rollout_session_id(&format!("/s/rollout-2026-10-14T01-27-36-{id}.jsonl")), Some(id));
+        for bad in
+            [format!("rollout-{id}.jsonl"), format!("rollout-x-{id}.json"), "rollout-x-1234.jsonl".into(), "x.jsonl".into()]
+        {
+            assert_eq!(rollout_session_id(&bad), None, "{bad}");
+        }
+        assert_eq!(rollout_session_id(&format!("rollout-x{id}.jsonl")), None);
     }
 
     #[test]

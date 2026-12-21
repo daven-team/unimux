@@ -11,6 +11,7 @@ use unimux_agents::conv::indexer::{Indexer, IndexerOptions, mtime_ms, quick_stat
 use unimux_agents::conv::search::{ConvQuery, normalize_folder};
 use unimux_agents::conv::service::{ConvSearchService, ExportSource, sanitize_export_source, sanitize_query};
 use unimux_agents::conv::{ConvCli, Roots, date};
+use unimux_core::usage::{TurnActivity, UsageObservation, UsageSink};
 
 const ALPHA: &str = "11111111-aaaa-4bbb-8ccc-000000000001";
 const THEME: &str = "22222222-aaaa-4bbb-8ccc-000000000002";
@@ -427,4 +428,122 @@ fn the_quick_stat_of_a_pass_gives_what_fs_metadata_gives() {
     assert!(quick_stat(&s(dir.path())).is_ok());
     let missing = quick_stat(&s(&dir.path().join("nope.jsonl"))).unwrap_err();
     assert_eq!(missing.kind(), std::io::ErrorKind::NotFound);
+}
+
+// The usage ledger feed: every line a pass reads also goes through the usage parser, and the new calls go to the sink once.
+
+struct Rec(parking_lot::Mutex<Vec<UsageObservation>>);
+impl UsageSink for Rec {
+    fn observe(&self, b: Vec<UsageObservation>) {
+        self.0.lock().extend(b)
+    }
+    fn activity(&self, _: TurnActivity) {}
+}
+
+/// One Claude assistant line with usage: (message id, request id, output tokens).
+fn claude_usage_line((message, request, output): (&str, &str, u64)) -> String {
+    let line = json!({ "type": "assistant", "isSidechain": false, "requestId": request, "sessionId": "s1", "cwd": "D:\\p",
+        "uuid": format!("u-{message}"), "timestamp": "2026-12-10T10:00:00Z",
+        "message": { "id": message, "role": "assistant", "model": "claude-opus-5-5", "content": [{ "type": "text", "text": "Done." }],
+            "usage": { "input_tokens": 5, "cache_read_input_tokens": 100, "output_tokens": output } } });
+    format!("{line}\n")
+}
+
+fn claude_usage_file(dir: &Path, session: &str) -> PathBuf {
+    dir.join("claude").join("projects").join("p").join(format!("{session}.jsonl"))
+}
+
+/// `<dir>/claude/projects/p/<session>.jsonl` with a prompt and one assistant usage line per call.
+fn write_claude_with_usage(dir: &Path, session: &str, calls: &[(&str, &str, u64)]) {
+    let file = claude_usage_file(dir, session);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let user = json!({ "type": "user", "sessionId": session, "cwd": "D:\\p", "timestamp": "2026-12-10T09:59:00Z",
+        "message": { "role": "user", "content": "hello" } });
+    let mut text = format!("{user}\n");
+    for c in calls {
+        text.push_str(&claude_usage_line(*c));
+    }
+    std::fs::write(file, text).unwrap();
+}
+
+fn append(file: &Path, text: &str) {
+    use std::io::Write;
+    std::fs::OpenOptions::new().append(true).open(file).unwrap().write_all(text.as_bytes()).unwrap();
+}
+
+fn append_claude_usage(dir: &Path, session: &str, call: (&str, &str, u64)) {
+    append(&claude_usage_file(dir, session), &claude_usage_line(call));
+}
+
+#[test]
+fn a_pass_sends_usage_of_new_lines_once() {
+    let dir = tempfile::tempdir().unwrap();
+    write_claude_with_usage(dir.path(), "s1", &[("m1", "r1", 7)]);
+    let rec = Arc::new(Rec(Default::default()));
+    let idx = Indexer::new(IndexerOptions {
+        fresh_ms: 0.0,
+        usage_sink: Some(rec.clone()),
+        ..IndexerOptions::new(roots(dir.path()), None)
+    });
+    idx.refresh(true);
+    idx.refresh(true);
+    assert_eq!(rec.0.lock().iter().map(|o| o.dedupe_key.clone()).collect::<Vec<_>>(), ["claude:m1:r1"]);
+    append_claude_usage(dir.path(), "s1", ("m2", "r2", 9));
+    idx.refresh(true);
+    assert_eq!(rec.0.lock().len(), 2);
+}
+
+/// A rollout that starts with a copied parent names the parent first; the calls appended later belong to the rollout's
+/// own session (the latest session_meta), so an appended read keys them as a read of the whole file does.
+#[test]
+fn an_appended_codex_rollout_keys_its_usage_as_a_whole_read_does() {
+    let dir = tempfile::tempdir().unwrap();
+    let child = "0199aaaa-bbbb-7ccc-8ddd-0000000000c1";
+    let day = dir.path().join("codex").join("sessions").join("2026").join("12").join("10");
+    std::fs::create_dir_all(&day).unwrap();
+    let file = day.join(format!("rollout-2026-12-10T10-00-00-{child}.jsonl"));
+    let meta = |id: &str| json!({ "timestamp": "2026-12-10T10:00:00Z", "type": "session_meta", "payload": { "id": id, "cwd": "D:\\p" } });
+    let turn = json!({ "timestamp": "2026-12-10T10:00:01Z", "type": "turn_context", "payload": { "cwd": "D:\\p", "model": "gpt-6.1-sol" } });
+    let user = json!({ "timestamp": "2026-12-10T10:00:01Z", "type": "event_msg", "payload": { "type": "user_message", "message": "hi" } });
+    let tokens = |total: u64| {
+        json!({ "timestamp": "2026-12-10T10:00:02Z", "type": "event_msg", "payload": { "type": "token_count",
+        "info": { "total_token_usage": { "input_tokens": total, "output_tokens": total / 10, "total_tokens": total + total / 10 },
+            "last_token_usage": { "input_tokens": 100, "cached_input_tokens": 50, "output_tokens": 10, "total_tokens": 110 } } } })
+    };
+    let lines = |rows: &[Value]| rows.iter().map(|r| format!("{r}\n")).collect::<String>();
+    std::fs::write(&file, lines(&[meta(CODEX), turn.clone(), user.clone(), tokens(1000), meta(child), turn, user, tokens(2000)]))
+        .unwrap();
+    let rec = Arc::new(Rec(Default::default()));
+    let idx = Indexer::new(IndexerOptions {
+        fresh_ms: 0.0,
+        usage_sink: Some(rec.clone()),
+        ..IndexerOptions::new(roots(dir.path()), None)
+    });
+    idx.refresh(true);
+    append(&file, &lines(&[tokens(3000)]));
+    idx.refresh(true);
+    let sent: Vec<String> = rec.0.lock().iter().map(|o| o.dedupe_key.clone()).collect();
+    let whole = unimux_agents::context::usage::usage_observations(
+        unimux_agents::context::usage::ContextCli::Codex,
+        &mut Default::default(),
+        &std::fs::read_to_string(&file).unwrap(),
+    );
+    assert_eq!(sent, whole.into_iter().map(|o| o.dedupe_key).collect::<Vec<_>>());
+    assert_eq!(sent.len(), 3);
+    assert!(sent[2].starts_with(&format!("codex:{child}:")), "{sent:?}");
+}
+
+#[test]
+fn a_pass_without_a_usage_sink_reads_as_before() {
+    let dir = setup();
+    let ix = make(dir.path(), None);
+    ix.refresh(true);
+    let with = Indexer::new(IndexerOptions {
+        fresh_ms: 0.0,
+        usage_sink: Some(Arc::new(Rec(Default::default()))),
+        ..IndexerOptions::new(roots(dir.path()), None)
+    });
+    with.refresh(true);
+    let docs = |i: &Indexer| i.entries().into_iter().map(|e| (e.file, e.doc)).collect::<Vec<_>>();
+    assert_eq!(docs(&ix), docs(&with));
 }

@@ -20,6 +20,7 @@ import type { ProviderId, ProviderPrefs } from './providers';
 import type { AppMode } from './appMode';
 import type { RailPins } from './sidebarPanels';
 import type { AgentModeSettings } from './chat';
+import type { UsagePlans } from './usageLedger';
 
 /** 1.3.0: any provider id (an id this build does not know is kept verbatim and starts a shell) or a plain shell. */
 export type CliKind = ProviderId | 'shell';
@@ -263,6 +264,8 @@ export interface Settings {
   providers?: Record<ProviderId, ProviderPrefs>;
   /** 1.3.0: Agent mode limits and open threads (shared/chat.ts normalizeAgentModeSettings); absent until the first change. */
   agentMode?: AgentModeSettings;
+  /** 1.3.0: what each account's plan costs a month, keyed by account key (shared/usageLedger.ts normalizeUsagePlans); absent until the first one is set. */
+  usagePlans?: UsagePlans;
 }
 
 export interface AppState {

@@ -3,7 +3,9 @@
 //! the rollout (Codex, `<home>/sessions/.../rollout-*.jsonl`) and feeds the new lines here. Only token counts, model ids and
 //! compaction markers are read, never any message text.
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use unimux_core::usage::{ObservationSource, TokenCounts, UsageObservation};
 
 use crate::hooks::payload::js_parse;
 
@@ -365,6 +367,234 @@ fn js_round(n: f64) -> f64 {
     (n + 0.5).floor()
 }
 
+// Usage records for the usage ledger: one observation per API call, read from the same transcript lines as the meter above.
+// Only token counts, ids, the model and the working folder are read, never any message text.
+
+/// What the earlier lines of a transcript said that later usage lines need (Codex writes the session and the model on
+/// their own lines). Claude lines carry everything themselves and leave it untouched.
+#[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TranscriptUsageState {
+    pub session_id: Option<String>,
+    pub cwd: Option<String>,
+    pub model: Option<String>,
+}
+
+/// `"claude:<message_id>:<request_id>"`; the request id is `-` when absent.
+pub fn claude_dedupe_key(message_id: &str, request_id: &str) -> String {
+    let request_id = if request_id.is_empty() { "-" } else { request_id };
+    format!("claude:{message_id}:{request_id}")
+}
+
+/// `"codex:<session>:<total>:<output>"` from the cumulative counts after the call (they grow with every call, so the pair
+/// names one call of the session).
+pub fn codex_dedupe_key(session_id: &str, cumulative_total: u64, cumulative_output: u64) -> String {
+    format!("codex:{session_id}:{cumulative_total}:{cumulative_output}")
+}
+
+/// A count: a whole non-negative number (a float is truncated), else None.
+fn count(v: Option<&Value>) -> Option<u64> {
+    let v = v?;
+    v.as_u64().or_else(|| v.as_f64().filter(|n| n.is_finite() && *n >= 0.0).map(|n| n as u64))
+}
+
+/// A non-empty string field.
+fn text_field(v: Option<&Value>, key: &str) -> Option<String> {
+    field(v, key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
+}
+
+/// The line's `timestamp` in epoch milliseconds.
+fn timestamp_ms(e: &Value) -> Option<i64> {
+    let t = crate::conv::date::parse(field(Some(e), "timestamp")?.as_str()?);
+    t.is_finite().then_some(t as i64)
+}
+
+/// The model without a trailing `[1m]` (any case; the rest is kept as written) and whether it had one.
+fn strip_long_context(model: &str) -> (String, bool) {
+    let b = model.as_bytes();
+    let n = b.len();
+    if n > 4 && b[n - 4] == b'[' && b[n - 3] == b'1' && b[n - 2].eq_ignore_ascii_case(&b'm') && b[n - 1] == b']' {
+        (model[..n - 4].to_string(), true)
+    } else {
+        (model.to_string(), false)
+    }
+}
+
+/// One Claude transcript entry: an assistant message with usage (sidechain calls and compaction calls count; the
+/// `<synthetic>` error messages do not). None without a model, a time or an id to key it by.
+pub fn claude_usage_observation(e: &Value) -> Option<UsageObservation> {
+    if field(Some(e), "type").and_then(Value::as_str) != Some("assistant") {
+        return None;
+    }
+    let msg = field(Some(e), "message");
+    let usage = field(msg, "usage");
+    if !matches!(usage, Some(Value::Object(_))) {
+        return None;
+    }
+    let (model, long_context) = strip_long_context(&clean_model(field(msg, "model"))?);
+    let occurred_at_ms = timestamp_ms(e)?;
+    let dedupe_key = match (text_field(msg, "id"), text_field(Some(e), "requestId"), text_field(Some(e), "uuid")) {
+        (Some(id), request, _) => claude_dedupe_key(&id, request.as_deref().unwrap_or("")),
+        (None, _, Some(uuid)) => format!("claude:uuid:{uuid}"),
+        (None, _, None) => return None,
+    };
+    let input = count(field(usage, "input_tokens"));
+    let read = count(field(usage, "cache_read_input_tokens"));
+    let creation = count(field(usage, "cache_creation_input_tokens"));
+    let split = field(usage, "cache_creation");
+    let w5 = count(field(split, "ephemeral_5m_input_tokens"));
+    let w1 = count(field(split, "ephemeral_1h_input_tokens"));
+    // Writes the split does not name are billed as 5 minute writes.
+    let rest = creation.map(|c| c.saturating_sub(w5.unwrap_or(0).saturating_add(w1.unwrap_or(0)))).filter(|r| *r > 0);
+    let cache_write_5m = match (w5, rest) {
+        (None, None) => None,
+        (a, b) => Some(a.unwrap_or(0).saturating_add(b.unwrap_or(0))),
+    };
+    let cache_write_1h = w1;
+    let parts = [input, read, cache_write_5m, cache_write_1h];
+    let request_input_tokens =
+        parts.iter().any(Option::is_some).then(|| parts.iter().flatten().fold(0u64, |a, b| a.saturating_add(*b)));
+    Some(UsageObservation {
+        occurred_at_ms,
+        provider: ContextCli::Claude.as_str().to_string(),
+        model,
+        project_id: None,
+        cwd: text_field(Some(e), "cwd"),
+        session_id: text_field(Some(e), "sessionId"),
+        thread_id: None,
+        cell_id: None,
+        agent_id: None,
+        account_key: None,
+        source: ObservationSource::ClaudeTranscript,
+        dedupe_key,
+        tokens: TokenCounts {
+            input_uncached: input,
+            input_cached: read,
+            cache_write_5m,
+            cache_write_1h,
+            output: count(field(usage, "output_tokens")),
+            reasoning: None,
+        },
+        reported_cost_usd: None,
+        long_context,
+        request_input_tokens,
+    })
+}
+
+/// One Codex rollout line: `session_meta` and `turn_context` update the state (the latest `session_meta` in the file is in
+/// effect, so a rollout that starts with a copied parent keys the copied calls by the parent); a `token_count` event with
+/// the last call's usage becomes an observation once the session and the model are known.
+pub fn codex_usage_observation(state: &mut TranscriptUsageState, e: &Value) -> Option<UsageObservation> {
+    let p = field(Some(e), "payload");
+    match field(Some(e), "type").and_then(Value::as_str)? {
+        "session_meta" => {
+            if let Some(id) = text_field(p, "id") {
+                state.session_id = Some(id);
+            }
+            if let Some(cwd) = text_field(p, "cwd") {
+                state.cwd = Some(cwd);
+            }
+            return None;
+        }
+        "turn_context" => {
+            if let Some(model) = clean_model(field(p, "model")) {
+                state.model = Some(model);
+            }
+            if let Some(cwd) = text_field(p, "cwd") {
+                state.cwd = Some(cwd);
+            }
+            return None;
+        }
+        "event_msg" => {}
+        _ => return None,
+    }
+    if field(p, "type").and_then(Value::as_str) != Some("token_count") {
+        return None;
+    }
+    let info = field(p, "info");
+    let last = field(info, "last_token_usage");
+    let total = field(info, "total_token_usage");
+    if !matches!(last, Some(Value::Object(_))) {
+        return None; // rate-limit-only events
+    }
+    let session_id = state.session_id.clone()?;
+    let model = state.model.clone()?;
+    let dedupe_key = codex_dedupe_key(&session_id, count(field(total, "total_tokens"))?, count(field(total, "output_tokens"))?);
+    let occurred_at_ms = timestamp_ms(e)?;
+    let input = count(field(last, "input_tokens"));
+    let cached = count(field(last, "cached_input_tokens"));
+    let output = count(field(last, "output_tokens"));
+    let reasoning = count(field(last, "reasoning_output_tokens"));
+    Some(UsageObservation {
+        occurred_at_ms,
+        provider: ContextCli::Codex.as_str().to_string(),
+        model,
+        project_id: None,
+        cwd: state.cwd.clone(),
+        session_id: Some(session_id),
+        thread_id: None,
+        cell_id: None,
+        agent_id: None,
+        account_key: None,
+        source: ObservationSource::CodexTranscript,
+        dedupe_key,
+        tokens: TokenCounts {
+            input_uncached: input.map(|i| i.saturating_sub(cached.unwrap_or(0))),
+            input_cached: cached,
+            cache_write_5m: None,
+            cache_write_1h: None,
+            output: output.map(|o| o.saturating_sub(reasoning.unwrap_or(0))),
+            reasoning,
+        },
+        reported_cost_usd: None,
+        long_context: false,
+        request_input_tokens: input,
+    })
+}
+
+/// Cheap byte test before the JSON parse: only these lines can give or prepare an observation.
+fn usage_relevant(cli: ContextCli, line: &[u8]) -> bool {
+    let has = |needle: &[u8]| memchr::memmem::find(line, needle).is_some();
+    match cli {
+        ContextCli::Claude => has(b"\"usage\""),
+        ContextCli::Codex => has(b"token_count") || has(b"session_meta") || has(b"turn_context"),
+    }
+}
+
+/// One transcript line (without its newline). Garbage, a half-written line or invalid UTF-8 in message text never panics.
+pub fn usage_line(cli: ContextCli, state: &mut TranscriptUsageState, line: &[u8]) -> Option<UsageObservation> {
+    if line.is_empty() || !usage_relevant(cli, line) {
+        return None;
+    }
+    let text = String::from_utf8_lossy(line);
+    let entry = js_parse(&text)?;
+    match cli {
+        ContextCli::Claude => claude_usage_observation(&entry),
+        ContextCli::Codex => codex_usage_observation(state, &entry),
+    }
+}
+
+/// Every complete line of `text`. A call written on several lines (Claude repeats the usage on each content block of one
+/// message) gives one observation: the one with the largest output, the later line on ties, at the first line's place.
+pub fn usage_observations(cli: ContextCli, state: &mut TranscriptUsageState, text: &str) -> Vec<UsageObservation> {
+    let mut out: Vec<UsageObservation> = Vec::new();
+    let mut at: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for line in text.split('\n') {
+        let Some(o) = usage_line(cli, state, line.trim_end_matches('\r').as_bytes()) else { continue };
+        match at.get(&o.dedupe_key) {
+            Some(&i) => {
+                if o.tokens.output.unwrap_or(0) >= out[i].tokens.output.unwrap_or(0) {
+                    out[i] = o;
+                }
+            }
+            None => {
+                at.insert(o.dedupe_key.clone(), out.len());
+                out.push(o);
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     //! The pure cases of test/context-usage.test.ts.
@@ -585,5 +815,125 @@ pub(crate) mod tests {
         assert!(asks_long_window("x-1m"));
         assert!(!asks_long_window("x-1mb"));
         assert!(asks_long_window("x-1m-y"));
+    }
+}
+
+#[cfg(test)]
+mod ledger_tests {
+    //! The transcript usage records the usage ledger reads.
+    use super::tests::{CODEX_ID, SESSION, claude_assistant, claude_user, codex_meta, jsonl, token_count, turn_context, usage};
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_claude_usage_line_becomes_an_observation() {
+        let mut u = usage(10, 2000, 30_000, 500);
+        u["cache_creation"] = json!({ "ephemeral_5m_input_tokens": 1500, "ephemeral_1h_input_tokens": 500 });
+        let o = claude_usage_observation(&claude_assistant(u, None, false)).unwrap();
+        assert_eq!(
+            (o.provider.as_str(), o.model.as_str(), o.session_id.as_deref()),
+            ("claude", "claude-opus-5-5", Some(SESSION))
+        );
+        assert_eq!(o.dedupe_key, "claude:msg_1:req_1");
+        assert_eq!(
+            o.tokens,
+            TokenCounts {
+                input_uncached: Some(10),
+                input_cached: Some(30_000),
+                cache_write_5m: Some(1500),
+                cache_write_1h: Some(500),
+                output: Some(500),
+                reasoning: None
+            }
+        );
+        assert_eq!((o.request_input_tokens, o.long_context, o.occurred_at_ms), (Some(32_010), false, 1_792_490_405_000));
+        assert_eq!(o.source, ObservationSource::ClaudeTranscript);
+    }
+
+    #[test]
+    fn cache_writes_without_the_split_count_as_5_minute_writes() {
+        let o = claude_usage_observation(&claude_assistant(usage(1, 2000, 0, 1), None, false)).unwrap();
+        assert_eq!((o.tokens.cache_write_5m, o.tokens.cache_write_1h), (Some(2000), None));
+    }
+
+    #[test]
+    fn sidechains_count_synthetic_and_user_lines_do_not() {
+        assert!(claude_usage_observation(&claude_assistant(usage(1, 0, 0, 1), None, true)).is_some());
+        assert!(claude_usage_observation(&claude_assistant(usage(0, 0, 0, 0), Some("<synthetic>"), false)).is_none());
+        assert!(claude_usage_observation(&claude_user("hi")).is_none());
+    }
+
+    #[test]
+    fn a_long_context_suffix_is_stripped_and_flagged() {
+        let o = claude_usage_observation(&claude_assistant(usage(1, 0, 0, 1), Some("claude-sonnet-4-5[1m]"), false)).unwrap();
+        assert_eq!((o.model.as_str(), o.long_context), ("claude-sonnet-4-5", true));
+    }
+
+    #[test]
+    fn one_message_on_several_lines_counts_once_with_the_final_output() {
+        let mut st = TranscriptUsageState::default();
+        let text =
+            jsonl(&[claude_assistant(usage(10, 0, 100, 1), None, false), claude_assistant(usage(10, 0, 100, 420), None, false)]);
+        let obs = usage_observations(ContextCli::Claude, &mut st, &text);
+        assert_eq!(obs.len(), 1);
+        assert_eq!(obs[0].tokens.output, Some(420));
+    }
+
+    #[test]
+    fn codex_counts_use_the_last_call_and_split_cached_and_reasoning() {
+        let mut st = TranscriptUsageState::default();
+        let rate_only = json!({ "timestamp": "2026-10-14T01:28:01.000Z", "type": "event_msg", "payload": { "type": "token_count", "info": null, "rate_limits": {} } });
+        let obs = usage_observations(
+            ContextCli::Codex,
+            &mut st,
+            &jsonl(&[
+                codex_meta(),
+                turn_context("gpt-6.1-sol"),
+                token_count(215_365, Some(475_000)),
+                token_count(215_365, Some(475_000)),
+                rate_only,
+            ]),
+        );
+        assert_eq!(obs.len(), 1);
+        let o = &obs[0];
+        assert_eq!(o.dedupe_key, format!("codex:{CODEX_ID}:2154550:900"));
+        assert_eq!(
+            o.tokens,
+            TokenCounts {
+                input_uncached: Some(700),
+                input_cached: Some(214_365),
+                cache_write_5m: None,
+                cache_write_1h: None,
+                output: Some(180),
+                reasoning: Some(120)
+            }
+        );
+        assert_eq!(
+            (o.model.as_str(), o.request_input_tokens, o.occurred_at_ms),
+            ("gpt-6.1-sol", Some(215_065), 1_791_941_280_000)
+        );
+    }
+
+    #[test]
+    fn a_rollout_that_starts_with_a_copied_parent_keys_the_copy_by_the_parent() {
+        let mut st = TranscriptUsageState::default();
+        let mut child = codex_meta();
+        child["payload"]["id"] = json!("child-session");
+        let obs = usage_observations(
+            ContextCli::Codex,
+            &mut st,
+            &jsonl(&[codex_meta(), turn_context("gpt-6.1-sol"), token_count(1000, None), child, token_count(2000, None)]),
+        );
+        assert!(obs[0].dedupe_key.starts_with(&format!("codex:{CODEX_ID}:")));
+        assert!(obs[1].dedupe_key.starts_with("codex:child-session:"));
+    }
+
+    #[test]
+    fn a_half_written_line_gives_nothing() {
+        let mut st = TranscriptUsageState::default();
+        assert!(
+            usage_observations(ContextCli::Claude, &mut st, "{\"type\":\"assistant\",\"message\":{\"usage\":{\"input_tok")
+                .is_empty()
+        );
     }
 }

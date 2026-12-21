@@ -5840,6 +5840,7 @@ dependencies = [
  "unimux-ssh",
  "unimux-state",
  "unimux-update",
+ "unimux-usage",
  "url",
  "uuid",
  "webview2-com",
@@ -6224,6 +6225,18 @@ dependencies = [
 [[package]]
 name = "unimux-usage"
 version = "1.2.8"
+dependencies = [
+ "libc",
+ "parking_lot 0.13.0",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
+ "unimux-agents",
+ "unimux-core",
+ "windows",
+]
 
 [[package]]
 name = "universal-hash"

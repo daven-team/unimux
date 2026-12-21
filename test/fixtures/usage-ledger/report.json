@@ -1,0 +1,172 @@
+{
+  "fromDay": "2026-12-15",
+  "toDay": "2026-12-21",
+  "historyFrom": "2026-10-01",
+  "bucket": "day",
+  "totals": {
+    "apiUsd": 7.5,
+    "tokens": 2000500,
+    "cacheHitRate": 0.5,
+    "paidUsd": null,
+    "savedUsd": null,
+    "valuePerDollar": null
+  },
+  "series": [
+    {
+      "day": "2026-12-15",
+      "byProvider": {}
+    },
+    {
+      "day": "2026-12-16",
+      "byProvider": {}
+    },
+    {
+      "day": "2026-12-17",
+      "byProvider": {}
+    },
+    {
+      "day": "2026-12-18",
+      "byProvider": {}
+    },
+    {
+      "day": "2026-12-19",
+      "byProvider": {}
+    },
+    {
+      "day": "2026-12-20",
+      "byProvider": {
+        "claude": {
+          "usd": 4.0,
+          "tokens": 1000000
+        }
+      }
+    },
+    {
+      "day": "2026-12-21",
+      "byProvider": {
+        "claude": {
+          "usd": 0.5,
+          "tokens": 500
+        },
+        "codex": {
+          "usd": 3.0,
+          "tokens": 1000000
+        }
+      }
+    }
+  ],
+  "byModel": [
+    {
+      "key": "claude-opus-5-1",
+      "label": "claude-opus-5-1",
+      "usd": 4.5,
+      "share": 0.6,
+      "tokens": 1000000,
+      "cacheHitRate": 0.5
+    },
+    {
+      "key": "gpt-6.1-sol",
+      "label": "gpt-6.1-sol",
+      "usd": 3.0,
+      "share": 0.4,
+      "tokens": 1000000,
+      "cacheHitRate": null
+    },
+    {
+      "key": "mystery",
+      "label": "mystery",
+      "usd": null,
+      "share": 0.0,
+      "tokens": 500,
+      "cacheHitRate": null
+    }
+  ],
+  "byProvider": [
+    {
+      "key": "claude",
+      "label": "claude",
+      "usd": 4.5,
+      "share": 0.6,
+      "tokens": 1000500,
+      "cacheHitRate": 0.5
+    },
+    {
+      "key": "codex",
+      "label": "codex",
+      "usd": 3.0,
+      "share": 0.4,
+      "tokens": 1000000,
+      "cacheHitRate": null
+    }
+  ],
+  "byProject": [
+    {
+      "key": "p1",
+      "label": "p1",
+      "usd": 4.5,
+      "share": 0.6,
+      "tokens": 1000000,
+      "cacheHitRate": 0.5
+    },
+    {
+      "key": "p2",
+      "label": "p2",
+      "usd": 3.0,
+      "share": 0.4,
+      "tokens": 1000000,
+      "cacheHitRate": null
+    },
+    {
+      "key": "none",
+      "label": "none",
+      "usd": null,
+      "share": 0.0,
+      "tokens": 500,
+      "cacheHitRate": null
+    }
+  ],
+  "byAgent": [],
+  "byAccount": [
+    {
+      "key": "acct-a",
+      "label": "acct-a",
+      "usd": 3.0,
+      "share": 0.4,
+      "tokens": 1000000,
+      "cacheHitRate": null
+    }
+  ],
+  "byRole": [
+    {
+      "key": "worker",
+      "label": "worker",
+      "usd": 4.0,
+      "share": 0.5333333333333333,
+      "tokens": 1000000,
+      "cacheHitRate": 0.0
+    },
+    {
+      "key": "none",
+      "label": "none",
+      "usd": 3.5,
+      "share": 0.4666666666666667,
+      "tokens": 1000500,
+      "cacheHitRate": 1.0
+    }
+  ],
+  "missingUsage": [
+    {
+      "provider": "opencode",
+      "turns": 1
+    }
+  ],
+  "unpriced": [
+    {
+      "provider": "claude",
+      "model": "mystery",
+      "tokens": 500
+    }
+  ],
+  "costSource": "mixed",
+  "pricesVerifiedAt": "2026-12-21"
+}
