@@ -3,6 +3,7 @@ pub mod adapter;
 pub mod event;
 pub mod ids;
 pub mod settings;
+pub mod store;
 pub mod thread;
 
 pub use adapter::*;
