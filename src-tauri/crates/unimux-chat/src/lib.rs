@@ -2,9 +2,11 @@
 pub mod adapter;
 pub mod event;
 pub mod ids;
+pub mod settings;
 pub mod thread;
 
 pub use adapter::*;
 pub use event::*;
 pub use ids::*;
+pub use settings::{AgentModeSettings, SpawnCaps};
 pub use thread::*;

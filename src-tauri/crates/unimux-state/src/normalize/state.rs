@@ -2,6 +2,7 @@
 //! (src/main/stateController.ts `normalizeEditedState`), on `serde_json::Value` with JavaScript semantics.
 
 use super::Platform;
+use super::agent_mode;
 use super::grid::{self, MAX_CELLS};
 use super::js::{self, Js, Throw};
 use super::providers;
@@ -193,6 +194,8 @@ fn normalize_settings(rs: Option<&Value>, d: &Map<String, Value>, platform: Plat
     // 1.3.0: per-provider settings; custom and endpoint keys need their custom provider or endpoint (absent stays absent).
     let customs = providers::customs_of(rs);
     put_opt(&mut s, "providers", providers::normalize_providers(g("providers"), Some(&customs)));
+    // 1.3.0: Agent mode settings, normalized when saved (absent stays absent).
+    put_opt(&mut s, "agentMode", g("agentMode").map(|v| agent_mode::normalize_agent_mode(Some(v))));
     for k in settings::LEGACY_ALERT_KEYS {
         s.shift_remove(k);
     }
