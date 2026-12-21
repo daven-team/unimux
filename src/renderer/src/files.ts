@@ -4,6 +4,7 @@ import { askChoice, getS, getUi, setUi, update } from './store';
 import { refreshGitBadges } from './git/gitBadges';
 import { tr } from './i18n';
 import { useSshStore } from './sshStore';
+import { leaveMainViews } from './shell/railView';
 import type { GitDiffSource } from '../../shared/git';
 import type { ProjectFilePreview } from '../../shared/types';
 import { documentId, documentsUnder, removeDocuments, retargetDocuments, type FileMoveRecord } from '../../shared/fileOps';
@@ -157,7 +158,7 @@ export function holdTreeFocus(): void { treeOpen.hold = true; setTimeout(() => {
 export const isFileDirty = (d: FileDocument): boolean => d.text !== d.savedText;
 export function activateFile(id: string): void {
   setUi({ settingsActive: false });
-  useSshStore.setState({ viewActive: false });
+  leaveMainViews();
   const doc = useFileStore.getState().documents.find((d) => d.id === id);
   if (!doc) return;
   // 1.0.0: the strip shows the files of every project; a file of another project switches to that project (sidebar, Files, Git).
@@ -168,7 +169,7 @@ export function activateFile(id: string): void {
   useFileStore.setState({ activeFileId: id });
   void checkFileOnDisk(id);
 }
-export function showTerminalTabs(): void { setUi({ settingsActive: false }); useSshStore.setState({ viewActive: false }); useFileStore.setState({ activeFileId: null }); }
+export function showTerminalTabs(): void { setUi({ settingsActive: false }); leaveMainViews(); useFileStore.setState({ activeFileId: null }); }
 /**
  * Puts the tab `id` in the strip (see shared/previewTabs.ts): an open tab stays (a 'keep' open keeps it); a new one takes the
  * preview tab's place in the strip or opens right after the tab in front (mergeWorkspaceOrder). True when the tab was created
@@ -203,7 +204,7 @@ export function keepFile(id: string): void {
  */
 export async function openFile(projectId: string, relativePath: string, mode: OpenMode = 'keep'): Promise<void> {
   setUi({ settingsActive: false });
-  useSshStore.setState({ viewActive: false });
+  leaveMainViews();
   const path = relativePath.replace(/\\/g, '/');
   const id = documentId(projectId, path);
   const create = (): FileDocument => ({ id, projectId, relativePath: path, name: path.split('/').pop() ?? path, text: '', savedText: '', diskText: '', status: 'loading', saving: false, error: null, wrap: false });
@@ -303,7 +304,7 @@ export const isRemoteDoc = (doc: Pick<FileDocument, 'source'>): boolean => doc.s
 /** Opens a file outside the projects in a tab (the same file twice focuses its tab). Resolves to the tab id. */
 function openSourceTab(source: FileSource): { id: string; created: boolean } {
   setUi({ settingsActive: false });
-  useSshStore.setState({ viewActive: false });
+  leaveMainViews();
   const id = sourceDocumentId(source);
   if (useFileStore.getState().documents.some((d) => d.id === id)) { activateFile(id); return { id, created: false }; }
   const document: FileDocument = { id, projectId: '', relativePath: source.path, name: sourceName(source), source, text: '', savedText: '', diskText: '', status: 'loading', saving: false, error: null, wrap: false };
@@ -363,7 +364,7 @@ export function untitledTabId(n: number): string { return JSON.stringify(['untit
 /** File > New text file: an empty untitled tab ('Bez tytułu 1', the lowest free number) in front, with the keyboard in it. */
 export function newUntitledFile(): string {
   setUi({ settingsActive: false });
-  useSshStore.setState({ viewActive: false });
+  leaveMainViews();
   const used = new Set(useFileStore.getState().documents.flatMap((d) => (d.untitled ? [d.untitled] : [])));
   let n = 1;
   while (used.has(n)) n++;
@@ -607,9 +608,9 @@ export function watchFilesOnDisk(): void {
   soon(); // tabs restored with unsaved drafts get their conflict notice back right after a start
   setInterval(() => {
     const { activeFileId: active, documents } = useFileStore.getState();
-    // Only while the user looks at the editor: the window has focus and no settings or SSH view covers the tab. Remote tabs are
+    // Only while the user looks at the editor: the window has focus and no settings, SSH or rail view covers the tab. Remote tabs are
     // never polled (a check goes over the network): they are checked when they get focus.
-    if (active && !document.hidden && document.hasFocus() && !getUi().settingsActive && !useSshStore.getState().viewActive
+    if (active && !document.hidden && document.hasFocus() && !getUi().settingsActive && !useSshStore.getState().viewActive && getUi().railView === null
       && !documents.some((d) => d.id === active && (isRemoteDoc(d) || d.db || d.redis || d.note || d.untitled))) void checkFileOnDisk(active);
   }, ACTIVE_CHECK_MS);
   initRemoteSessions();
@@ -823,7 +824,7 @@ export function markDeleted(scope: SourceScope, paths: string[]): void {
  */
 export function openNoteDocument(noteId: string, name: string, projectId: string): string {
   setUi({ settingsActive: false });
-  useSshStore.setState({ viewActive: false });
+  leaveMainViews();
   const id = noteTabId(noteId);
   if (!useFileStore.getState().documents.some((d) => d.id === id)) {
     const document: FileDocument = { id, projectId, relativePath: name, name, note: { noteId }, text: '', savedText: '', diskText: '', status: 'ready', saving: false, error: null, wrap: true };

@@ -9,7 +9,7 @@ import { fullProjectPath } from '../../shared/platform';
 import { forgetDeletedFiles, holdTreeFocus, openFile, refreshReplacedFiles, retargetOpenFiles } from './files';
 import { errorText, tr } from './i18n';
 import { askChoice, askText, getS, setUi, toast, update } from './store';
-import { useSshStore } from './sshStore';
+import { leaveMainViews } from './shell/railView';
 import { switchProject } from './actions';
 
 export interface Selection { paths: string[]; anchor: string | null }
@@ -76,7 +76,7 @@ export function locateInFiles(projectId: string, path: string): void {
   if (getS().activeProjectId !== projectId) switchProject(projectId);
   update((st) => st.sidebarCollapsed ? { ...st, sidebarCollapsed: false } : st);
   // SSH mode ends (the side panel would show the SSH navigation instead of Files); the SSH view stays open as a tab.
-  useSshStore.setState({ viewActive: false });
+  leaveMainViews();
   setUi({ sidebarView: 'files' });
   expandAncestors(projectId, path);
   selectPaths(projectId, [path], path);

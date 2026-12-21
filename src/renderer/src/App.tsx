@@ -60,6 +60,13 @@ import { SplitDivider } from './components/SplitDivider';
 import { FileDropZone } from './components/FileDropZone';
 import { McpAppDialog } from './components/McpAppDialog';
 import { isWindowShown, onWindowShown } from './windowShown';
+import { mainSurface } from '../../shared/mainSurface';
+import { useAppMode } from './shell/appModeActions';
+import { useRailView } from './shell/railView';
+import { RailViewHost } from './shell/RailViewHost';
+import { AgentWorkspace } from './shell/AgentWorkspace';
+import { SIDEBAR_PANELS } from './panelRegistry';
+import './shell/shell.css';
 
 let booted = false;
 /** Asked once per renderer (main answers true only to the first renderer load of the app run); a retried boot reuses it. */
@@ -325,6 +332,13 @@ export function App() {
   const splitSwapped = useSplitStore((st) => st.swapped);
   const sshViewActive = useSshStore((st) => st.viewActive);
   const sshViewOpen = useSshStore((st) => st.viewOpen);
+  // 1.3.0: what the main area shows (shared/mainSurface.ts). Hidden workspaces stay mounted: grid cells keep running.
+  const appMode = useAppMode();
+  const railView = useRailView();
+  const surface = mainSurface({ mode: appMode, settingsActive, sshActive: sshViewActive, railView, fileOpen, split });
+  // The Agent workspace mounts on the first switch to Agent mode and then stays (a CLI-only user never loads its chunk).
+  const agentSeen = useRef(false);
+  if (appMode === 'agent') agentSeen.current = true;
   const ready = useStore((st) => st.ready);
   const automationOpen = useStore((st) => st.ui.automationOpen);
   const languageChosen = useStore((st) => st.s.settings.language !== null);
@@ -404,14 +418,16 @@ export function App() {
         </div>
         <div data-testid="app-main" className="main">
           {workspaceTabs}
-          <div data-testid="workspace-content" className={`workspace-content ${split && !settingsActive && !sshViewActive ? (splitSwapped ? 'split swapped' : 'split') : ''}`}>
+          <div data-testid="workspace-content" className={`workspace-content ${surface === 'split' ? (splitSwapped ? 'split swapped' : 'split') : ''}`}>
             {/* Split view: the grid on the left, the tab beside it on the right; a click on a side puts it in front (keyboard, strip). */}
-            <div data-testid="terminal-workspace" className="terminal-workspace" style={{ display: (fileOpen && !split) || settingsActive || sshViewActive ? 'none' : 'flex', ...(split ? { flex: `0 1 ${clampSplitRatio(splitRatio, available - widths.sidebar - (right.length ? widths.snippets : 0)) * 100}%` } : {}) }}
-              onPointerDownCapture={split ? () => focusSplitSide('grid', null) : undefined}>{gridView}{fileDropZone}</div>
-            {split && !settingsActive && !sshViewActive && <SplitDivider />}
-            {settingsTabOpen && <div className="settings-workspace" style={{ display: settingsActive ? 'flex' : 'none' }}><LazyScreen load={loadSettingsPage} /></div>}
-            {sshViewOpen && <div data-testid="ssh-workspace" className="ssh-workspace" style={{ display: sshViewActive && !settingsActive ? 'flex' : 'none' }}><LazyScreen load={loadSshView} /></div>}
-            {!settingsActive && !sshViewActive && fileOpen && <div className="file-pane" onPointerDownCapture={split ? () => focusSplitSide('file', shownFileId) : undefined}>
+            <div data-testid="terminal-workspace" className="terminal-workspace" style={{ display: surface === 'grid' || surface === 'split' ? 'flex' : 'none', ...(surface === 'split' ? { flex: `0 1 ${clampSplitRatio(splitRatio, available - widths.sidebar - (right.length ? widths.snippets : 0)) * 100}%` } : {}) }}
+              onPointerDownCapture={surface === 'split' ? () => focusSplitSide('grid', null) : undefined}>{gridView}{fileDropZone}</div>
+            {surface === 'split' && <SplitDivider />}
+            {agentSeen.current && <div data-testid="agent-workspace" className="shell-agent-workspace" style={{ display: surface === 'agent' ? 'flex' : 'none' }}><AgentWorkspace /></div>}
+            {settingsTabOpen && <div data-testid="settings-workspace" className="settings-workspace" style={{ display: surface === 'settings' ? 'flex' : 'none' }}><LazyScreen load={loadSettingsPage} /></div>}
+            {sshViewOpen && <div data-testid="ssh-workspace" className="ssh-workspace" style={{ display: surface === 'ssh' ? 'flex' : 'none' }}><LazyScreen load={loadSshView} /></div>}
+            <div className="shell-rail-view-host" style={{ display: surface === 'railView' ? 'flex' : 'none' }}><RailViewHost active={surface === 'railView' ? railView : null} pages={SIDEBAR_PANELS} /></div>
+            {(surface === 'file' || surface === 'split') && <div className="file-pane" onPointerDownCapture={surface === 'split' ? () => focusSplitSide('file', shownFileId) : undefined}>
               <LazyScreen load={shownKind === 'redis' ? loadRedisTab : shownKind === 'db' ? loadDbTab : shownKind === 'note' ? loadNoteTab : loadFileEditor} key={shownKind} />
             </div>}
           </div>

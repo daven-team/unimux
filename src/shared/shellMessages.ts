@@ -17,4 +17,13 @@ export const shellMessages = {
   ],
   'Wypróbuj': ['Try it', 'Ausprobieren', 'Probar', 'Essayer', 'Experimentar'],
   'Nie teraz': ['Not now', 'Nicht jetzt', 'Ahora no', 'Pas maintenant', 'Agora não'],
+  // SH-1.2: the Agent workspace placeholder (plan 06 replaces the content, the keys stay).
+  'Tryb Agent': ['Agent mode', 'Agent-Modus', 'Modo Agente', 'Mode Agent', 'Modo Agente'],
+  'Tu pojawią się rozmowy z agentami.': [
+    'Your conversations with agents will appear here.',
+    'Hier erscheinen deine Unterhaltungen mit Agenten.',
+    'Aquí aparecerán tus conversaciones con agentes.',
+    'Vos conversations avec les agents apparaîtront ici.',
+    'Suas conversas com agentes aparecerão aqui.',
+  ],
 } as const satisfies Record<string, readonly [string, string, string, string, string]>;

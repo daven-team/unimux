@@ -18,3 +18,8 @@ export function normalizeAppMode(v: unknown): AppMode {
 export function effectiveAppMode(mode: AppMode, agentModeOn: boolean): AppMode {
   return mode === 'agent' && agentModeOn ? 'agent' : 'cli';
 }
+
+/** The strip keys a mode shows: Agent mode has no grids (they keep running in CLI mode), Settings and files stay. */
+export function stripKeysForMode(keys: readonly string[], mode: AppMode): string[] {
+  return mode === 'agent' ? keys.filter((key) => !key.startsWith('grid:')) : [...keys];
+}

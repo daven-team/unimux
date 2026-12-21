@@ -96,6 +96,8 @@ export interface Ui {
   automationOpen: boolean;
   settingsTabOpen: boolean;
   settingsActive: boolean;
+  /** 1.3.0: the rail view in front of the main area (a `kind: 'view'` rail page id, shell/railView.ts), or null. */
+  railView: string | null;
   /** 1.1.2: open Settings at a section and scroll to an element (`seq` makes a repeated request count). */
   settingsSection: { index: number; focus?: string; seq: number } | null;
   mcpInfo: McpInfo;
@@ -164,6 +166,7 @@ export const useStore = create<Store>((set, get) => ({
     settingsTabOpen: false,
     settingsSection: null,
     settingsActive: false,
+    railView: null,
     mcpInfo: { running: false },
     cliStatus: {},
     install: null,

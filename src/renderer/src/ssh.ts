@@ -8,6 +8,7 @@ import { hostEndpoint, promptNeedsToast, reconnectAllTargets, reconnectAtStartCe
 import { menuHosts, sectionChange, sectionForDetail, type SshDetail } from '../../shared/sshView';
 import { createProject, ensureTerminal, focusCell, openTab } from './actions';
 import { gridCovered } from './splitView';
+import { getAppMode } from './shell/appModeActions';
 import type { MenuItem } from './components/ContextMenu';
 import { createElement } from 'react';
 import { IPlus, IServer } from './components/icons';
@@ -76,7 +77,7 @@ const cellVisible = (cellId: string): boolean => {
   return sshCellVisible({
     cellId,
     inActiveTab: !!tab?.cells.some((c) => c.id === cellId),
-    covered: gridCovered(getUi().settingsActive, useSshStore.getState().viewActive),
+    covered: gridCovered(getUi().settingsActive, useSshStore.getState().viewActive || getUi().railView !== null || getAppMode() === 'agent'),
     maximizedCellId: max && tab?.cells.some((c) => c.id === max) ? max : null,
   });
 };
@@ -258,7 +259,7 @@ export async function confirmRemoveSshHost(hostId: string): Promise<boolean> {
  */
 export function openSshView(detail?: SshDetail): void {
   useSshStore.setState((st) => (detail ? { viewOpen: true, viewActive: true, detail, section: sectionForDetail(detail) ?? st.section } : { viewOpen: true, viewActive: true }));
-  setUi({ settingsActive: false });
+  setUi({ settingsActive: false, railView: null });
 }
 
 /**

@@ -12,7 +12,7 @@ import { describeLayout } from '../../../shared/layout';
 import type { Project, ProjectFolder } from '../../../shared/types';
 import { addProjectFolder, closeTab, createProject, createProjectFolder, relocateProject, removeProject, renameProjectFolder, selectTab, switchProject } from '../actions';
 import { askText, getS, setUi, toast, update, useStore } from '../store';
-import { useSshStore } from '../sshStore';
+import { leaveMainViews } from '../shell/railView';
 import { openMenu } from './ContextMenu';
 import { IChevron, ICollapseAll, IExpandAll, IFolder, IGrid, IHistory, INewFolder, IPlus } from './icons';
 import { dropZone, scrollDragList, type DropZone } from './listDrag';
@@ -157,7 +157,7 @@ export function ProjectsPanel({ resize }: PanelProps) {
   const openFiles = (p: Project) => {
     if (activeProjectId !== p.id) switchProject(p.id);
     update((st) => ({ ...st, sidebarCollapsed: false }));
-    useSshStore.setState({ viewActive: false }); // SSH mode ends, so the Files panel shows
+    leaveMainViews(); // the SSH view or a rail view ends, so the Files panel shows
     setUi({ sidebarView: 'files' });
   };
 
