@@ -1,5 +1,6 @@
-import { useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { useI18n } from '../i18n';
+import { railLayout } from '../../../shared/railLayout';
 import { activeProject } from '../../../shared/state';
 import { useGitProbe, useGitProbeSync } from '../git/gitProbe';
 import {
@@ -28,7 +29,9 @@ interface RailTile { page: RailPage; entry: SidebarPanel }
  * Left side: a rail of tiles and, next to it, the content of the selected panel with the resize handle.
  * Clicking the open panel's tile folds the content away; the rail stays (the collapsed state).
  * 1.3.0: the tiles are the mode's home and the pages pinned for the app mode (`settings.railPins`); every other page of
- * the mode is in the "..." menu, and a right click on a tile other than the home unpins it.
+ * the mode is in the "..." menu, and a right click on a tile other than the home unpins it. Pinned tiles that do not fit the
+ * rail's height (railLayout) are left out in rail order; the "..." menu still lists them, and the "..." tile is marked
+ * `aria-current` while the open panel or view has no tile on screen.
  * SSH mode: while the SSH view is in front, the side panel shows the SSH navigation (Hosty, Klucze, Znane hosty, SFTP) instead;
  * a panel tile, a grid or a file tab ends it.
  */
@@ -48,6 +51,7 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
   useGitProbeSync(projectId, projectPath);
   const git = useGitProbe(projectId);
   const rail = useRef<HTMLDivElement>(null);
+  const railBox = useRef<HTMLDivElement>(null);
   const more = useRef<HTMLButtonElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const ctx: PanelContext = { hasProject, platform: window.mc.platform, git, features };
@@ -55,7 +59,14 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
   const registered = visiblePanels(SIDEBAR_PANELS, ctx);
   const withEntry = (pages: readonly RailPage[]): RailTile[] =>
     pages.flatMap((page) => { const entry = registered.find((e) => e.id === page.id); return entry ? [{ page, entry }] : []; });
-  const tiles = withEntry(pinnedPages(mode, pins, ctx));
+  const pinnedTiles = withEntry(pinnedPages(mode, pins, ctx));
+  const pinnedCount = pinnedTiles.filter((t) => t.entry.id !== home).length;
+  const fit = useRailFit(railBox, pinnedCount);
+  // The home first, then as many pinned tiles as fit (null: not measured yet, all of them).
+  const tiles = fit === null ? pinnedTiles : [
+    ...pinnedTiles.filter((t) => t.entry.id === home),
+    ...pinnedTiles.filter((t) => t.entry.id !== home).slice(0, fit),
+  ];
   // Any panel of the mode can be open, pinned or not (the "..." menu and the palette open unpinned ones too).
   const contentPanels = withEntry(railPagesFor(mode, ctx)).filter((t) => t.page.kind === 'panel').map((t) => t.entry);
   const view = resolvePanelId(contentPanels, wanted, ctx, home);
@@ -106,6 +117,9 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
   // One tile is the rail's tab stop: the selected one, else the open panel's, else the first.
   const selected = (tile: RailTile) => railTileShown(tileDef(tile), { collapsed, activeId: active?.id ?? home, activeView, settingsActive });
   const tabStop = (tiles.find(selected) ?? tiles.find((t) => t.entry.id === active?.id) ?? tiles[0])?.entry.id;
+  // The page in front (a view, else the open side panel) and whether it has no tile on screen: then the "..." tile is current.
+  const currentPage = activeView !== null && !settingsActive ? activeView : !collapsed && content?.kind === 'panel' ? active?.id ?? null : null;
+  const moreCurrent = currentPage !== null && !tiles.some((t) => t.entry.id === currentPage);
   const onKeyDown = (e: React.KeyboardEvent) => {
     const tiles = Array.from(rail.current?.querySelectorAll<HTMLButtonElement>('.rail-tile') ?? []);
     const target = railFocusTarget(tiles.length, tiles.indexOf(document.activeElement as HTMLButtonElement), e.key);
@@ -116,7 +130,7 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
 
   return (
     <aside data-testid="sidebar" data-state={collapsed ? 'collapsed' : undefined} className={`sidebar ${collapsed ? 'collapsed' : ''}`} aria-label={tr("Panel projektów")}>
-      <div className="rail">
+      <div ref={railBox} className="rail">
         <div ref={rail} data-testid="rail-tiles" className="rail-tiles" role="tablist" aria-orientation="vertical" aria-label={tr("Panele boczne")} onKeyDown={onKeyDown}>
           {tiles.map((tile) => {
             const panel = tile.entry;
@@ -151,16 +165,17 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
             ref={more}
             type="button"
             data-testid="rail-more"
-            className="rail-tile"
+            className={`rail-tile ${moreCurrent ? 'on' : ''}`}
             aria-label={tr('Więcej')}
             title={tr('Więcej')}
             aria-haspopup="dialog"
             aria-expanded={moreOpen}
+            aria-current={moreCurrent ? 'page' : undefined}
             tabIndex={tabStop === undefined ? 0 : -1}
             onClick={() => setMoreOpen((open) => !open)}
           ><Icon name="more-horizontal" size={20} /></button>
         </div>
-        <RailMore open={moreOpen} anchor={more.current} mode={mode} ctx={ctx} onClose={() => setMoreOpen(false)} />
+        <RailMore open={moreOpen} anchor={more.current} mode={mode} ctx={ctx} current={currentPage} onClose={() => setMoreOpen(false)} />
         {collapsed && <div className="rail-foot">{usage}</div>}
       </div>
       {content?.kind === 'view' && (
@@ -184,4 +199,37 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
       )}
     </aside>
   );
+}
+
+/**
+ * How many pinned tiles (other than the home) fit the rail's height, by railLayout; null until the rail is measured. One
+ * ResizeObserver watches the rail; the state changes only when the number of tiles does (React skips an equal value).
+ * The limit rings (SH-3.4) are not in the rail yet, so no ring slot is kept.
+ */
+function useRailFit(box: React.RefObject<HTMLDivElement | null>, pinned: number): number | null {
+  const [fit, setFit] = useState<number | null>(null);
+  const height = useRef<number | null>(null);
+  const count = useRef(pinned);
+  count.current = pinned;
+  const measure = () => {
+    if (height.current === null) return;
+    const next = railLayout({ height: height.current, pinned: count.current, rings: 0 }).tiles;
+    setFit((prev) => (prev === next ? prev : next));
+  };
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    height.current = el.getBoundingClientRect().height;
+    measure();
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      height.current = entry.contentRect.height;
+      measure();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [box]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A pin or an unpin changes how many tiles there are to place.
+  useLayoutEffect(measure, [pinned]); // eslint-disable-line react-hooks/exhaustive-deps
+  return fit;
 }

@@ -1,5 +1,6 @@
 // The "..." menu of the rail (1.3.0, plan 03 SH-2): every page of the app mode except its home, pinned or not. A row opens
-// its page; the pin button at the row's end pins or unpins it (the tile appears in or leaves the rail).
+// its page; the pin button at the row's end pins or unpins it (the tile appears in or leaves the rail). The row of the page
+// in front is marked current (pinned tiles that do not fit a short rail are reached here, plan 03 SH-2.2).
 import { useEffect, useRef } from 'react';
 import type { AppMode } from '../../../shared/appMode';
 import { railHome, railPagesFor, resolvePinned, visiblePanels, type PanelContext } from '../../../shared/sidebarPanels';
@@ -19,10 +20,12 @@ export interface RailMoreProps {
   mode: AppMode;
   /** The rail's context (project, platform, git probe, feature switches), the same the tiles use. */
   ctx: PanelContext;
+  /** The page in front (its view, else the open side panel), whose row is marked current; null for none. */
+  current?: string | null;
   onClose: () => void;
 }
 
-export function RailMore({ open, anchor, mode, ctx, onClose }: RailMoreProps) {
+export function RailMore({ open, anchor, mode, ctx, current = null, onClose }: RailMoreProps) {
   const { tr } = useI18n();
   const pins = useStore((st) => st.s.settings.railPins);
   const list = useRef<HTMLDivElement>(null);
@@ -56,6 +59,7 @@ export function RailMore({ open, anchor, mode, ctx, onClose }: RailMoreProps) {
               key={page.id}
               testId={'rail-more-' + page.id}
               className={pinned ? 'is-pinned' : undefined}
+              selected={page.id === current}
               media={<PageIcon />}
               title={label}
               onClick={() => { close(); openRailPage(page.id); }}
