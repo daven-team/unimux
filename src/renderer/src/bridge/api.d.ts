@@ -29,11 +29,22 @@ import type { AgentPromptOutcome, AgentPromptRequest } from '../../../shared/age
 import type { McpAppApi, McpAppRequest, McpConfirmRequest, McpSecretRequest } from '../../../shared/mcpApp';
 import type { FeatureFlags } from '../../../shared/features';
 import type { LedgerApi, LedgerChange } from '../../../shared/usageLedger';
+import type { ProviderId } from '../../../shared/providers';
 
 export type DetachResult = { ok: true; id: string } | { ok: false; error: string };
 import type { AppState, CellSession, Profile, ProjectDirectory, ProjectFilePreview, SessionInfo, UpdateState, Worktree, WorktreeInspection, WorktreeInspectResult, WorktreeRemoveResult } from '../../../shared/types';
 
 export type { SessionInfo };
+
+// ---- providers (1.3.0) ----
+/**
+ * The answer of `spawnCell`. `cliMissing` = the profile's CLI (Claude, Codex or another provider) is not installed: nothing
+ * was spawned. `promptViaQueue` = the CLI started without the startup prompt, which goes to the cell's prompt queue.
+ * `providerUnavailable` = the profile's provider is unknown, turned off or behind the feature switch: a plain shell started.
+ */
+export type SpawnResult =
+  | { ok: true; startedWithPrompt?: boolean; promptViaQueue?: boolean; providerUnavailable?: ProviderId }
+  | { ok: false; error: string; cliMissing?: ProviderId; cliStatus?: CliStatus };
 
 export interface SpawnCellRequest {
   /** Start although the CLI is known to be missing ("Uruchom mimo to"). */
@@ -63,8 +74,8 @@ export interface McApi {
   automation<K extends AutomationOperation>(operation: K, input: AutomationInput<K>): Promise<unknown>;
   /** 1.2.8: the main window's side of the unimux tools for agents (window actions, confirmations, password questions). */
   mcpApp: McpAppApi;
-  /** `cliMissing` = the profile's CLI is not installed: nothing was spawned. */
-  spawnCell(req: SpawnCellRequest): Promise<{ ok: true; startedWithPrompt?: boolean } | { ok: false; error: string; cliMissing?: CliId; cliStatus?: CliStatus }>;
+  /** Starts a cell's terminal and its agent (see SpawnResult). */
+  spawnCell(req: SpawnCellRequest): Promise<SpawnResult>;
   /** Detected Claude Code / Codex binaries (may still be empty while the first scan runs; `cli:changed` follows). */
   cliStatus(): Promise<CliStatusMap>;
   /** Forgets cached results and detects again (one CLI or both). */

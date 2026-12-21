@@ -57,7 +57,7 @@ try {
   await app.click(SECTION, 'Agents');
   await app.until(`!!document.querySelector('#settings-profile-cli-fake')`, 'profile card');
   await app.click('#settings-profile-cli-fake');
-  await app.click('[role=option]', 'claude');
+  await app.click('[role=option]', 'Claude Code');
   await sleep(300);
   await selectTab('Main');
   await sleep(500);

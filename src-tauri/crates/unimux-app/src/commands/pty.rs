@@ -432,6 +432,9 @@ impl PortOwner for PtyPort {
 #[path = "pty_spawn.rs"]
 pub mod spawn;
 
+#[path = "pty_provider.rs"]
+pub mod pty_provider;
+
 pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     *host().ctx.write() = Arc::downgrade(ctx);
     spawn::register(r, ctx);

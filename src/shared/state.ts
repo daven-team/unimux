@@ -2,7 +2,7 @@
 import { DEFAULT_DELEGATION, normalizeDelegation } from './delegation';
 import { growLayout, isUsableLayout, layoutForCount, MAX_CELLS, removeArea, type GridLayout } from './layout';
 import { normalizeCellDir, normalizePresets } from './gridTemplates';
-import { DEFAULT_PROFILES, RETIRED_PROFILES } from './profiles';
+import { DEFAULT_PROFILES, RETIRED_PROFILES, ensureProviderProfile } from './profiles';
 import { isLanguage } from './languages';
 import { defaultShell, shellsForPlatform, type AppPlatform } from './platform';
 import { normalizePanelWidth, PANEL_LIMITS } from './panels';
@@ -28,7 +28,7 @@ import { normalizeDbConnections, normalizeDbGroupColors } from './db';
 import { NOTE_LIMITS, normalizeNotes } from './notes';
 import { normalizePromptQueue } from './promptQueue';
 import { normalizeSqlAskFunctions } from './sqlAskFunctions';
-import { normalizeProviderPrefsMap, providerCustomsOf } from './providers';
+import { normalizeProviderPrefsMap, providerCustomsOf, type ProviderId } from './providers';
 import { DEFAULT_APP_MODE, normalizeAppMode } from './appMode';
 import { normalizeAgentModeSettings } from './chat';
 import { normalizeUsagePlans } from './usageLedger';
@@ -394,6 +394,16 @@ export function moveNote(s: AppState, id: string, targetId: string | null, edge:
 }
 export const removeNote = (s: AppState, id: string): AppState => ({ ...s, notes: s.notes.filter((x) => x.id !== id) });
 export const updateSettings = (s: AppState, patch: Partial<Settings>): AppState => ({ ...s, settings: { ...s.settings, ...patch } });
+
+/**
+ * Turns a provider on or off (`settings.providers[id].enabled`). Turning it on also gives it a cell profile
+ * (ensureProviderProfile); turning it off keeps the profile (its cells then start a plain shell with a notice).
+ */
+export function setProviderEnabled(s: AppState, id: ProviderId, enabled: boolean): AppState {
+  const providers = s.settings.providers ?? {};
+  const next = updateSettings(s, { providers: { ...providers, [id]: { ...providers[id], enabled } } });
+  return enabled ? ensureProviderProfile(next, id) : next;
+}
 
 // ── ssh hosts ───────────────────────────────────────────────────────────────
 

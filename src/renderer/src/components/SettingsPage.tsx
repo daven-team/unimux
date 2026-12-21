@@ -14,7 +14,9 @@ import { SETTINGS_SECTION_IDS, SETTINGS_SECTIONS } from '../settingsSections';
 import { ShortcutsSettings } from './ShortcutsSettings';
 import { isLanguage, LANGUAGES } from '../../../shared/languages';
 import { shellsForPlatform } from '../../../shared/platform';
-import { shownProfileName } from '../../../shared/profiles';
+import { profileCliChoices, shownProfileName } from '../../../shared/profiles';
+import { providerDisplayName, type ProviderNameSource } from '../../../shared/providers';
+import { featureOn } from '../features';
 import { BACKGROUND_LOAD_MODES, BACKGROUND_MAX_CELLS, normalizeBackgroundLoad, type BackgroundLoadMode } from '../../../shared/backgroundLoad';
 import type { MessageKey } from '../../../shared/i18n';
 import { DEFAULT_SCROLLBACK_LINES, normalizeScrollback, SCROLLBACK_CHOICES } from '../../../shared/terminalLimits';
@@ -253,9 +255,10 @@ export function SettingsPage() {
                 <ColorPicker value={p.color} label={`${tr('Kolor')}: ${shownProfileName(p, settings.shell, tr)}`} onChange={(color) => update((st) => upsertProfile(st, { ...p, color }))} />
                 <input id={`settings-profile-name-${p.id}`} className="input profile-name" aria-label={tr('Nazwa')} value={shownProfileName(p, settings.shell, tr)} placeholder={tr('Nazwa')} onChange={(e) => update((st) => upsertProfile(st, { ...p, name: e.target.value }))} />
                 <Select id={`settings-profile-cli-${p.id}`} className="select profile-cli" aria-label="CLI" value={p.cli} onChange={(e) => update((st) => upsertProfile(st, { ...p, cli: e.target.value as CliKind }))}>
-                  <option value="claude">claude</option>
-                  <option value="codex">codex</option>
-                  <option value="shell">shell</option>
+                  {profileCliChoices(p.cli, settings.providers, featureOn('providers')).map(({ cli, available }) => {
+                    const name = cli === 'shell' ? 'shell' : providerDisplayName(cli, settings as ProviderNameSource);
+                    return <option key={cli} value={cli}>{available ? name : tr('{name} (niedostępny)', { name })}</option>;
+                  })}
                 </Select>
                 <button className="btn ghost icon" aria-label={tr('Usuń profil')} title={tr("Usuń profil")} onClick={() => update((st) => removeProfile(st, p.id))}><IX /></button>
               </div>

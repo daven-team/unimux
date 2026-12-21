@@ -1,7 +1,8 @@
 // Typical start options of the agent CLIs, offered as switches on the profile page. They only edit the profile's argument string.
 import type { CliKind } from './types';
-import { isCliId } from './cliStatus';
 import type { MessageKey } from './i18n';
+import { PROVIDER_REGISTRY } from './providers.gen';
+import type { ProviderId } from './providers';
 
 export interface AgentPreset {
   /** The exact text appended to the arguments. */
@@ -14,9 +15,16 @@ export interface AgentPreset {
   group?: string;
 }
 
-export const AGENT_PRESETS: Record<CliKind, AgentPreset[]> = {
+/** The plain-words YOLO hint (Claude, and the providers whose switch means the same: approve every action without asking). */
+const YOLO_HINT: MessageKey = 'Tryb YOLO: agent wykonuje polecenia i zmienia pliki bez pytania o zgodę. Używaj tylko w zaufanych projektach.';
+
+/**
+ * The switches per provider (1.3.0: keyed by provider id; a provider without an entry has none). The provider flags were
+ * checked on the vendors' own pages on 2026-12-21: Gemini CLI and Qwen Code `--yolo`, Copilot CLI `--allow-all-tools`.
+ */
+export const AGENT_PRESETS: Partial<Record<ProviderId | 'shell', AgentPreset[]>> = {
   claude: [
-    { flag: '--dangerously-skip-permissions', risky: true, hint: 'Tryb YOLO: agent wykonuje polecenia i zmienia pliki bez pytania o zgodę. Używaj tylko w zaufanych projektach.' },
+    { flag: '--dangerously-skip-permissions', risky: true, hint: YOLO_HINT },
     { flag: '--permission-mode plan', hint: 'Agent najpierw układa plan i niczego nie zmienia, dopóki go nie zatwierdzisz.' },
     { flag: '--model opus', group: 'model', hint: 'Najmocniejszy model Claude: najlepszy do trudnych zadań, ale wolniejszy i droższy.' },
     { flag: '--model sonnet', group: 'model', hint: 'Szybszy i tańszy model do codziennej pracy.' },
@@ -27,11 +35,15 @@ export const AGENT_PRESETS: Record<CliKind, AgentPreset[]> = {
     { flag: '--search', hint: 'Pozwala agentowi szukać informacji w internecie.' },
     { flag: '-c model_reasoning_effort=high', hint: 'Wyższy wysiłek rozumowania: dokładniejsze, ale wolniejsze odpowiedzi.' },
   ],
+  opencode: [],
+  gemini: [{ flag: '--yolo', risky: true, hint: YOLO_HINT }],
+  copilot: [{ flag: '--allow-all-tools', risky: true, hint: YOLO_HINT }],
+  qwen: [{ flag: '--yolo', risky: true, hint: YOLO_HINT }],
   shell: [],
 };
 
-/** The options of a profile's CLI; none for a shell or a provider without a preset list (1.3.0 ids). */
-export const presetsFor = (kind: CliKind): AgentPreset[] => (isCliId(kind) ? AGENT_PRESETS[kind] : []);
+/** The options of a profile's CLI; none for a shell or a provider without a preset list. */
+export const presetsFor = (kind: CliKind): AgentPreset[] => (Object.hasOwn(AGENT_PRESETS, kind) ? AGENT_PRESETS[kind] ?? [] : []);
 
 const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const pattern = (flag: string): RegExp => new RegExp(`(^|\\s)${escape(flag)}(?=\\s|$)`);
@@ -49,5 +61,9 @@ export function toggleFlag(args: string, kind: CliKind, flag: string, on: boolea
   return next ? `${next} ${flag}` : flag;
 }
 
-/** The command line a cell of this profile starts with (for the preview). */
-export const commandPreview = (kind: CliKind, args: string): string => (kind === 'shell' ? '' : `${kind}${args.trim() ? ` ${args.trim()}` : ''}`);
+/** The command line a cell of this profile starts with (for the preview): a provider by its command name. */
+export function commandPreview(kind: CliKind, args: string): string {
+  if (kind === 'shell') return '';
+  const command = kind === 'claude' || kind === 'codex' ? kind : PROVIDER_REGISTRY.find((p) => p.id === kind)?.cliName ?? kind;
+  return `${command} ${args.trim()}`.trim();
+}

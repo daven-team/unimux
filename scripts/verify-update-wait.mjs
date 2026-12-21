@@ -72,7 +72,7 @@ try {
   await app.click(SECTION, 'Agents');
   await app.until(`!!document.querySelector('#settings-profile-cli-fake')`, 'profile card');
   await app.click('#settings-profile-cli-fake');
-  await app.click('[role=option]', 'claude');
+  await app.click('[role=option]', 'Claude Code');
   await sleep(300);
   await app.evaluate(`[...document.querySelectorAll(${js(`${tidStart('workspace-tab-')}[data-kind="grid"]`)})].find((t) => t.querySelector(${js(tid('tab-label'))})?.textContent === 'Main')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })), true`);
   await sleep(800);
