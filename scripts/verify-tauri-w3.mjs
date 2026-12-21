@@ -328,8 +328,10 @@ try {
     window.__w3.pastes = []; window.__w3.toastsSeen = [];
     const t = window.__mc.terminals; const paste = t.paste.bind(t);
     t.paste = (id, text, send) => { window.__w3.pastes.push({ id, text }); return paste(id, text, send); };
-    // Every toast set from now on (the same text twice is one element on screen, so the store is watched, not the DOM).
-    window.__mc.useStore.subscribe((st, prev) => { if (st.ui.toast && st.ui.toast !== prev.ui.toast) window.__w3.toastsSeen.push(st.ui.toast.text); });
+    // Every toast asked for from now on (a repeat folds into the shown one as a count, so the toast rows are watched, not the
+    // DOM: each ask raises the row's seq).
+    let lastSeq = Math.max(0, ...window.__mc.toasts.rows().map((r) => r.seq));
+    window.__mc.toasts.subscribe(() => { for (const r of window.__mc.toasts.rows()) if (r.seq > lastSeq) { lastSeq = r.seq; window.__w3.toastsSeen.push(r.text); } });
     window.__w3.detached = [];
     const drop = window.mc.detach.dropOutside;
     window.mc.detach.dropOutside = (target, docs) => { window.__w3.detached.push({ target, docs }); return Promise.resolve({ ok: false, error: 'w3-check' }); };

@@ -1,0 +1,8 @@
+/* Kbd: one small key cap per key of a shortcut, in the mono font on the field fill. No motion. */
+.ui-kbd { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; vertical-align: middle; white-space: nowrap; }
+.ui-kbd__key {
+  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+  min-width: var(--badge-h); height: var(--badge-h); padding: 0 var(--space-2);
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-xs); background: var(--surface-field);
+  color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-xs); font-weight: var(--weight-regular); line-height: 1;
+}

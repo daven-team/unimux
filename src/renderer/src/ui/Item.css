@@ -1,0 +1,47 @@
+/* Item: one panel row, the full-row hit area pattern. The row is --surface-hover under the pointer and --accent-soft when
+   selected; the trailing actions show on hover and focus-within. Rows use --space-3 vertical padding, --space-2 under
+   data-density='compact' (set on html; the gallery sets it on a wrapper). Every hover, focus and pressed rule has an
+   .is-hover, .is-focus, .is-active twin for the gallery. */
+.ui-item {
+  position: relative; display: flex; align-items: center; gap: var(--space-2); box-sizing: border-box; min-width: 0;
+  padding: var(--space-3) var(--space-4); border-radius: var(--radius-sm); background-color: transparent;
+  color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); line-height: 1.35;
+  user-select: none; transition: background-color var(--dur-fast) var(--ease-standard);
+}
+[data-density='compact'] .ui-item { padding-top: var(--space-2); padding-bottom: var(--space-2); }
+.ui-item.is-clickable { cursor: pointer; }
+
+.ui-item-row {
+  display: flex; align-items: center; gap: var(--space-4); flex: 1 1 auto; min-width: 0; align-self: stretch;
+  border-radius: var(--radius-xs);
+}
+.ui-item-media { display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--text-secondary); }
+.ui-item-text { display: flex; flex-direction: column; gap: var(--space-1); flex: 1 1 auto; min-width: 0; }
+.ui-item-title, .ui-item-description { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-item-title { color: var(--text-primary); }
+.ui-item-description { color: var(--text-secondary); font-size: var(--text-sm); }
+.ui-item-meta {
+  display: inline-flex; align-items: center; gap: var(--space-2); flex: none;
+  color: var(--text-secondary); font-size: var(--text-sm); white-space: nowrap;
+}
+.ui-item-actions {
+  display: inline-flex; align-items: center; gap: var(--space-1); flex: none; opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-standard);
+}
+
+.ui-item:hover, .ui-item.is-hover { background-color: var(--surface-hover); }
+.ui-item.is-clickable:active, .ui-item.is-clickable.is-active { background-color: var(--surface-active); }
+.ui-item.is-selected, .ui-item.is-selected:hover, .ui-item.is-selected.is-hover, .ui-item.is-selected:active, .ui-item.is-selected.is-active { background-color: var(--accent-soft); }
+
+.ui-item:hover .ui-item-actions, .ui-item.is-hover .ui-item-actions, .ui-item:focus-within .ui-item-actions,
+.ui-item.is-focus .ui-item-actions { opacity: 1; }
+
+/* The focus ring sits on the whole row, also when the focus is on its option inside a listbox. */
+.ui-item-row { outline: none; }
+.ui-item:focus-visible, .ui-item.is-focus, .ui-item:has(> .ui-item-row:focus-visible) {
+  outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-item, .ui-item-actions { transition: none; }
+}

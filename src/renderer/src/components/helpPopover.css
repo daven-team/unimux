@@ -21,7 +21,9 @@
 .help-pop .help-intro { margin: 0 0 9px; color: #d4d4d4; }
 .help-pop .help-intro:last-child { margin-bottom: 0; }
 .help-pop .help-rows { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; align-items: baseline; }
-.help-pop .help-rows .kbd { justify-self: start; max-width: 110px; color: var(--text); background: var(--bg-2); padding: 1px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.help-pop .help-rows .help-key { justify-self: start; max-width: 110px; flex-wrap: wrap; white-space: normal; }
+/* A long translated key ("Clique com o botão direito") wraps inside its cap instead of being cut off. */
+.help-pop .help-rows .help-key .ui-kbd__key { height: auto; min-height: var(--badge-h); padding-block: 2px; line-height: 1.2; text-align: start; }
 .help-pop .help-foot { margin-top: 9px; padding-top: 8px; border-top: 1px solid #2a2a2a; color: var(--muted); }
 .help-pop code { font-family: 'Cascadia Mono', Consolas, monospace; font-size: 10.5px; color: #d4d4d4; }
 .help-pop .help-line { display: block; }

@@ -1,0 +1,18 @@
+/* Ring: usage rings around a provider icon. Tracks are --surface-track, arcs take --ui-tone: neutral and provider get it
+   inline from the provider's token, accent and the status tones from their tokens. The pace tick is a 1 px line across the
+   outer arc. Not interactive itself (the rail wraps it in its own button) and no motion: a new value just redraws. */
+.ui-ring {
+  --ui-tone: var(--provider-custom);
+  position: relative; display: inline-grid; place-items: center; flex: none; box-sizing: border-box;
+  margin: 0; color: var(--text-primary); vertical-align: middle;
+}
+.ui-ring--accent { --ui-tone: var(--accent); }
+.ui-ring--ok { --ui-tone: var(--status-ok); }
+.ui-ring--warning { --ui-tone: var(--status-warning); }
+.ui-ring--danger { --ui-tone: var(--status-danger); }
+
+.ui-ring__svg { position: absolute; inset: 0; display: block; overflow: visible; }
+.ui-ring__track { fill: none; stroke: var(--surface-track); }
+.ui-ring__arc { fill: none; stroke: var(--ui-tone); }
+.ui-ring__pace { stroke: var(--text-primary); stroke-width: var(--meter-tick); }
+.ui-ring__content { position: relative; display: inline-flex; align-items: center; justify-content: center; line-height: 0; }

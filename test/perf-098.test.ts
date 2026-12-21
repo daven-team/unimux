@@ -89,13 +89,15 @@ describe('shared blink', () => {
       .flatMap((e) => (e.isDirectory() ? cssFiles(join(dir, e.name)) : e.name.endsWith('.css') ? [join(dir, e.name)] : []));
     const infinite: string[] = [];
     const spinners: Array<[string, string]> = [];
+    const shimmers: string[] = [];
     for (const file of cssFiles(join(root, 'src/renderer/src'))) {
       const css = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
       for (const rule of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
         const animation = /animation\s*:([^;]*\binfinite\b[^;]*)/.exec(rule[2]);
         if (!animation) continue;
         infinite.push(rule[1].trim());
-        if (!rule[1].includes('.brand')) spinners.push([rule[1].trim(), animation[1].trim()]);
+        if (rule[1].includes('.ui-skeleton')) shimmers.push(animation[1].trim());
+        else if (!rule[1].includes('.brand')) spinners.push([rule[1].trim(), animation[1].replace('var(--dur-spin)', '1s').trim()]);
       }
     }
     // 1.1.3: every turning mark turns the same way: one turn a second at up to 60 frames, a compositor-only transform.
@@ -108,7 +110,12 @@ describe('shared blink', () => {
     // smooth waves now and then steps with the shared pulse. 1.1.3: it turns again the whole time, at up to 60 frames a
     // second like every spinner (the display rate composited the window up to 150 times a second). Nothing else.
     // The wordmark's flowing colours went with the wordmark (the title bar shows the logo alone).
-    expect(infinite.sort()).toEqual(['.refresh-icon.spinning svg, .busy-ring', '.ssh-mark.active::after', '.smark.working > svg'].sort());
+    // 1.3.0: the shimmer of a Skeleton exists only while one is shown and moves by transform alone, in steps that keep it at
+    // 60 frames a second at most (static under reduced motion, paused while the window is hidden).
+    expect(infinite.sort()).toEqual(['.ui-refresh-icon.is-spinning svg, .ui-busy-ring', '.ssh-mark.active::after', '.smark.working > svg', '.ui-skeleton__bar::after'].sort());
+    expect(shimmers).toEqual(['ui-skeleton-shimmer var(--dur-shimmer) steps(96) infinite']);
+    const tokens = readFileSync(join(root, 'src/renderer/src/theme/tokens.css'), 'utf8');
+    expect([/--dur-spin:\s*([^;]+);/.exec(tokens)?.[1], /--dur-shimmer:\s*([^;]+);/.exec(tokens)?.[1]]).toEqual(['1s', '1.6s']);
   });
 });
 

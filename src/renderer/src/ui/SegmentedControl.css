@@ -1,0 +1,28 @@
+/* SegmentedControl: a --surface-field pill holding pill segments; the chosen one is --accent-soft with --accent-text.
+   Every hover, focus and pressed rule has an .is-hover, .is-focus, .is-active twin for the gallery. */
+.ui-segmented {
+  display: inline-flex; align-items: stretch; gap: var(--space-1); box-sizing: border-box; min-width: 0;
+  height: var(--control-h-md); padding: var(--space-1);
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-pill); background: var(--surface-field);
+}
+.ui-segmented--sm { height: var(--control-h-sm); }
+
+.ui-segmented__option {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-width: 0; margin: 0;
+  padding: 0 var(--space-5); border: 0; border-radius: var(--radius-pill); background: transparent;
+  color: var(--text-secondary); font-family: var(--font-ui); font-size: var(--text-md); font-weight: var(--weight-medium);
+  line-height: 1; white-space: nowrap; cursor: pointer; user-select: none;
+  transition: background-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
+}
+.ui-segmented--sm .ui-segmented__option { padding: 0 var(--space-4); font-size: var(--text-sm); }
+.ui-segmented__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.ui-segmented__option:hover, .ui-segmented__option.is-hover { background-color: var(--surface-hover); color: var(--text-primary); }
+.ui-segmented__option:active, .ui-segmented__option.is-active { background-color: var(--surface-active); color: var(--text-primary); }
+.ui-segmented__option.is-selected, .ui-segmented__option.is-selected:hover, .ui-segmented__option.is-selected.is-hover { background-color: var(--accent-soft); color: var(--accent-text); }
+
+.ui-segmented__option:focus-visible, .ui-segmented__option.is-focus { outline: 1px solid var(--accent); outline-offset: 0; box-shadow: var(--focus-ring); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-segmented__option { transition: none; }
+}

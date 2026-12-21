@@ -24,6 +24,7 @@ import { openMenu, openMenuAt, type MenuItem } from './ContextMenu';
 import type { PanelResizeProps } from './PanelResizeHandle';
 import { NoteEditor } from './NoteEditor';
 import { HelpPopover } from './HelpPopover';
+import { Kbd } from '../ui/Kbd';
 import './notes.css';
 
 const NOTE_MIME = 'application/x-mc-note';
@@ -189,7 +190,7 @@ export function NotesPanel({ resize }: { resize: PanelResizeProps }) {
           </div>
           <p className="muted notes-empty-foot">
             <button className="link-btn" onClick={captureSelectionToNote}><ICapture /> {tr('Z zaznaczonego tekstu')}</button>
-            {shortcutText('notes.capture') && <span className="kbd">{shortcutText('notes.capture')}</span>}
+            {shortcutText('notes.capture') && <Kbd combo={shortcutText('notes.capture')} />}
           </p>
           <p className="muted notes-empty-foot"><button className="link-btn" onClick={pickNoteFiles}><IImport /> {tr('Importuj pliki .md…')}</button></p>
         </div>

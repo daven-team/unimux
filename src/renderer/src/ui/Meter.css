@@ -1,0 +1,29 @@
+/* Meter: a usage bar. The track is --surface-track, the fill takes --ui-tone: each tone sets it, a provider (or a neutral
+   meter with a provider) gets it inline from the provider's token. The pace tick is a 1 px line across the bar. Not
+   interactive and no motion: a new value just redraws. */
+.ui-meter {
+  --ui-tone: var(--accent);
+  position: relative; display: block; flex: none; box-sizing: border-box; width: 100%; min-width: 0;
+  height: var(--meter-h-md); margin: 0; overflow: visible;
+  border-radius: var(--radius-pill); background: var(--surface-track);
+}
+.ui-meter--sm { height: var(--meter-h-sm); }
+.ui-meter--md { height: var(--meter-h-md); }
+
+.ui-meter--neutral { --ui-tone: var(--accent); }
+.ui-meter--accent { --ui-tone: var(--accent); }
+.ui-meter--ok { --ui-tone: var(--status-ok); }
+.ui-meter--warning { --ui-tone: var(--status-warning); }
+.ui-meter--danger { --ui-tone: var(--status-danger); }
+/* --ui-tone comes inline (providerVar); without a provider it stays the custom colour. */
+.ui-meter--provider { --ui-tone: var(--provider-custom); }
+
+.ui-meter__fill {
+  position: absolute; top: 0; bottom: 0; left: 0; display: block; max-width: 100%;
+  border-radius: inherit; background: var(--ui-tone);
+}
+/* The tick reaches a little past the bar on both sides so it reads on a full fill too. */
+.ui-meter__pace {
+  position: absolute; top: calc(-1 * var(--space-1)); bottom: calc(-1 * var(--space-1)); display: block;
+  width: var(--meter-tick); margin-left: calc(-1 * var(--meter-tick) / 2); background: var(--text-primary);
+}

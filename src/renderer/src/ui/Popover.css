@@ -1,0 +1,12 @@
+/* Popover: a floating panel on the popover surface next to its anchor. While it is measured for the first placement it
+   is hidden, so it never shows at the wrong spot. No motion. */
+.ui-popover {
+  position: fixed; left: 0; top: 0; z-index: var(--z-popover); box-sizing: border-box;
+  max-width: calc(100vw - var(--space-4) * 2); max-height: calc(100vh - var(--space-4) * 2); overflow: auto;
+  padding: var(--space-4); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg);
+  background: var(--surface-popover); box-shadow: var(--shadow-popover);
+  color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); line-height: 1.45;
+}
+.ui-popover.is-measuring { visibility: hidden; }
+/* In place (the gallery). */
+.ui-popover.is-inline { position: relative; display: inline-block; max-width: none; max-height: none; }

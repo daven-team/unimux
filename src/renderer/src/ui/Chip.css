@@ -1,0 +1,28 @@
+/* Chip and Badge: a label on a soft fill in one tone. Each tone sets --ui-tone (text, dot and icon) and --ui-tone-bg (fill);
+   'provider' gets --ui-tone inline from the provider's token and keeps the neutral field fill. Not interactive themselves:
+   the remove button is an IconButton with its own hover and focus rules. No motion. */
+.ui-chip {
+  --ui-tone: var(--text-secondary); --ui-tone-bg: var(--surface-field);
+  display: inline-flex; align-items: center; gap: var(--space-2); flex: none; box-sizing: border-box;
+  max-width: 100%; height: var(--control-h-sm); margin: 0; padding: 0 var(--space-4);
+  border-radius: var(--radius-sm); background: var(--ui-tone-bg); color: var(--ui-tone);
+  font-family: var(--font-ui); font-size: var(--text-sm); font-weight: var(--weight-medium); line-height: 1;
+  white-space: nowrap; vertical-align: middle;
+}
+.ui-chip--neutral { --ui-tone: var(--text-secondary); --ui-tone-bg: var(--surface-field); }
+.ui-chip--accent { --ui-tone: var(--accent-text); --ui-tone-bg: var(--accent-soft); }
+.ui-chip--ok { --ui-tone: var(--status-ok); --ui-tone-bg: var(--status-ok-soft); }
+.ui-chip--warning { --ui-tone: var(--status-warning); --ui-tone-bg: var(--status-warning-soft); }
+.ui-chip--danger { --ui-tone: var(--status-danger); --ui-tone-bg: var(--status-danger-soft); }
+/* --ui-tone comes inline (providerVar); the fill stays neutral so every provider colour reads on it. */
+.ui-chip--provider { --ui-tone-bg: var(--surface-field); }
+
+.ui-chip__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ui-chip-dot { flex: none; width: var(--badge-dot); height: var(--badge-dot); border-radius: 50%; background: var(--ui-tone); }
+
+/* The remove button sits flush at the right end, a little smaller than the chip, in the chip's tone. */
+.ui-chip--removable { padding-right: var(--space-1); }
+.ui-chip .ui-chip__remove { width: var(--badge-h); height: var(--badge-h); border-radius: var(--radius-xs); color: inherit; }
+
+/* Badge: smaller and without the remove slot. */
+.ui-badge { gap: var(--space-2); height: var(--badge-h); padding: 0 var(--space-3); border-radius: var(--radius-xs); font-size: var(--text-xs); }

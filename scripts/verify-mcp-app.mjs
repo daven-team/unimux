@@ -190,7 +190,7 @@ try {
   const sessionUrl = hooksBefore.SessionStart[0].hooks[0].args.at(-1);
   assert.equal((await fetch(sessionUrl, { method: 'POST', body: JSON.stringify({ session_id: '3f0b3f2a-4a6e-4b2f-9a59-6f8f0f5f3a11', source: 'startup' }) })).status, 204);
   await app.evaluate(`window.mc.reportCellStatus(${JSON.stringify(LEAD)}, 'working', 'heuristic', false)`);
-  const notice = await app.until(() => app.evaluate(`document.querySelector(${js(tid('toast'))})?.textContent ?? ""`).then((t) => t.includes('HTTP hooks') && t), 'fallback notice', 30000);
+  const notice = await app.until(() => app.evaluate(`[...document.querySelectorAll(${js(tid('toast'))})].map((t) => t.textContent).join(' | ')`).then((t) => t.includes('HTTP hooks') && t), 'fallback notice', 30000);
   assert.ok(existsSync(join(data, 'claude-hook-fallback.json')));
   await app.evaluate(`window.__mc.actions.restartCell(${JSON.stringify(LEAD)}, 'new')`);
   await app.until(() => JSON.parse(readFileSync(hookFile(LEAD), 'utf8')).hooks.Stop[0].hooks[0].type === 'command', 'command hooks after the fallback');

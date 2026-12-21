@@ -1,0 +1,29 @@
+/* Checkbox: a small box (--surface-field with --border-subtle; --accent with a check or a dash when on) and its label.
+   Every hover, focus and pressed rule has an .is-hover, .is-focus, .is-active twin for the gallery. */
+.ui-checkbox {
+  display: inline-flex; align-items: center; gap: var(--space-4); min-width: 0;
+  color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); cursor: pointer; user-select: none;
+}
+.ui-checkbox.is-disabled { opacity: .45; cursor: default; }
+.ui-checkbox__label { min-width: 0; }
+
+.ui-checkbox__box {
+  display: inline-flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box;
+  width: var(--checkbox-size); height: var(--checkbox-size); margin: 0; padding: 0;
+  border: 1px solid var(--text-muted); border-radius: var(--radius-xs); background-color: var(--surface-field); background-image: none;
+  color: var(--text-on-accent); cursor: inherit;
+  transition: background-color var(--dur-fast) var(--ease-standard), border-color var(--dur-fast) var(--ease-standard);
+}
+.ui-checkbox__box.is-checked { border-color: var(--accent); background-color: var(--accent); }
+
+.ui-checkbox__box:hover:not(:disabled), .ui-checkbox:hover .ui-checkbox__box:not(:disabled), .ui-checkbox__box.is-hover { border-color: var(--text-secondary); }
+.ui-checkbox__box.is-checked:hover:not(:disabled), .ui-checkbox:hover .ui-checkbox__box.is-checked:not(:disabled), .ui-checkbox__box.is-checked.is-hover {
+  border-color: var(--accent); background-image: linear-gradient(var(--surface-hover), var(--surface-hover));
+}
+.ui-checkbox__box:active:not(:disabled), .ui-checkbox__box.is-active { background-image: linear-gradient(var(--surface-active), var(--surface-active)); }
+
+.ui-checkbox__box:focus-visible, .ui-checkbox__box.is-focus { outline: 1px solid var(--accent); outline-offset: 1px; box-shadow: var(--focus-ring); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-checkbox__box { transition: none; }
+}

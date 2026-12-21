@@ -1,0 +1,28 @@
+/* Switch: a pill track (--surface-track off, --accent on) with a round knob. Every hover, focus and pressed rule has an
+   .is-hover, .is-focus, .is-active twin for the gallery. */
+.ui-switch {
+  position: relative; display: inline-block; flex: none; box-sizing: border-box;
+  width: var(--switch-w); height: var(--switch-h); margin: 0; padding: 0;
+  border: 0; border-radius: var(--radius-pill); background-color: var(--surface-track); background-image: none;
+  cursor: pointer; vertical-align: middle;
+  transition: background-color var(--dur-fast) var(--ease-standard);
+}
+.ui-switch__knob {
+  position: absolute; top: 50%; left: var(--space-1); width: var(--switch-knob); height: var(--switch-knob);
+  border-radius: var(--radius-pill); background: var(--text-secondary); transform: translateY(-50%);
+}
+.ui-switch.is-on { background-color: var(--accent); }
+.ui-switch.is-on .ui-switch__knob { left: auto; right: var(--space-1); background: var(--text-on-accent); }
+
+.ui-switch:hover:not(:disabled), .ui-switch.is-hover { background-image: linear-gradient(var(--surface-hover), var(--surface-hover)); }
+.ui-switch:hover:not(:disabled) .ui-switch__knob, .ui-switch.is-hover .ui-switch__knob { background: var(--text-primary); }
+.ui-switch.is-on:hover:not(:disabled) .ui-switch__knob, .ui-switch.is-on.is-hover .ui-switch__knob { background: var(--text-on-accent); }
+.ui-switch:active:not(:disabled), .ui-switch.is-active { background-image: linear-gradient(var(--surface-active), var(--surface-active)); }
+
+.ui-switch:focus-visible, .ui-switch.is-focus { outline: 1px solid var(--accent); outline-offset: 1px; box-shadow: var(--focus-ring); }
+
+.ui-switch:disabled { opacity: .45; cursor: default; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-switch { transition: none; }
+}

@@ -1,0 +1,20 @@
+/* The styled tooltip of every title (TooltipHost): the popover surface, above menus, dialogs and toasts. */
+.ui-tooltip {
+  position: fixed; left: 0; top: 0; z-index: var(--z-tooltip); box-sizing: border-box; max-width: min(var(--tooltip-max-width), calc(100vw - var(--space-5)));
+  padding: var(--space-2) var(--space-4); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
+  background: var(--surface-popover); box-shadow: var(--shadow-popover);
+  color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-sm); font-weight: var(--weight-regular);
+  line-height: 1.45; letter-spacing: 0; text-transform: none; white-space: pre-line; overflow-wrap: anywhere;
+  pointer-events: none; user-select: none; visibility: hidden; opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-standard);
+}
+.ui-tooltip--on { visibility: visible; opacity: 1; }
+/* Rich content (a <Tooltip> with a node): normal wrapping, the content lays itself out. */
+.ui-tooltip--rich { white-space: normal; }
+.ui-tooltip__rich:empty { display: none; }
+/* A bubble shown in place (the gallery), not following the pointer. */
+.ui-tooltip.is-static { position: relative; display: inline-block; visibility: visible; opacity: 1; z-index: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-tooltip { transition: none; }
+}

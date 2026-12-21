@@ -1,0 +1,114 @@
+// @vitest-environment jsdom
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { hover, leave, mount as mountNode, press, type Mounted } from './helpers/dom';
+
+// A non-literal path keeps the renderer's .tsx out of the node typecheck project (as in ui-basics.test.ts).
+const base = '../src/renderer/src/ui/';
+let ui: any; let h: any;
+beforeAll(async () => { vi.stubGlobal('mc', { platform: 'win32' }); ui = await import(/* @vite-ignore */ `${base}index`); h = (await import('react')).createElement; });
+// Every tree is unmounted after its test, so no menu (and no Esc layer) of one test is left for the next.
+const mounted: Mounted[] = [];
+const mount = async (node: any) => { const m = await mountNode(node); mounted.push(m); return m; };
+afterEach(async () => {
+  vi.useRealTimers();
+  for (const m of mounted.splice(0)) await m.unmount();
+  await act(async () => { ui.closeMenu(); });
+});
+
+describe('menus', () => {
+  it('normalizes 1.2.8 menu items', () => {
+    const onClick = () => {};
+    expect(ui.normalizeMenuItems([{ label: 'Kopiuj', onClick, hint: 'Ctrl+C', color: '#fff' }, { sep: true }, { header: 'Kolor' }]))
+      .toEqual([{ id: 'item-0', label: 'Kopiuj', onSelect: onClick, shortcut: 'Ctrl+C', swatch: '#fff' }, { separator: true }, { header: 'Kolor' }]);
+  });
+  it('moves with arrows past disabled items and selects with Enter', async () => {
+    const a = vi.fn(); const c = vi.fn(); const onClose = vi.fn();
+    const { container } = await mount(h(ui.Menu, { onClose, items: [{ id: 'a', label: 'A', onSelect: a }, { id: 'b', label: 'B', disabled: true }, { separator: true }, { id: 'c', label: 'C', onSelect: c, checked: true }] }));
+    const menu = container.querySelector('[role="menu"]')!;
+    await press(menu, 'ArrowDown'); await press(menu, 'ArrowDown');
+    expect(document.activeElement!.textContent).toContain('C');
+    expect(document.activeElement!.getAttribute('role')).toBe('menuitemcheckbox');
+    await press(document.activeElement!, 'Enter');
+    expect([c.mock.calls.length, onClose.mock.calls.length, a.mock.calls.length]).toEqual([1, 1, 0]);
+  });
+  it('Esc closes only the top layer', async () => {
+    const closeDialog = vi.fn(); const closeMenu = vi.fn(); const outer = vi.fn();
+    document.addEventListener('keydown', outer);
+    await mount(h(ui.Dialog, { open: true, onClose: closeDialog, title: 'D' }, h(ui.Popover, { open: true, anchor: { left: 0, right: 10, top: 0, bottom: 10, width: 10, height: 10 } as DOMRect, onClose: closeMenu }, h(ui.Menu, { onClose: closeMenu, items: [{ id: 'x', label: 'X' }] }))));
+    await press(document.querySelector('[role="menu"]')!, 'Escape');
+    expect([closeMenu.mock.calls.length, closeDialog.mock.calls.length, outer.mock.calls.length]).toEqual([1, 0, 0]);
+    document.removeEventListener('keydown', outer);
+  });
+  it('HoverCard opens after 250 ms and closes 80 ms after leaving', async () => {
+    vi.useFakeTimers();
+    const { container } = await mount(h(ui.HoverCard, { trigger: h('button', null, 'ring'), content: h('div', { 'data-testid': 'card' }, 'limits') }));
+    await hover(container.querySelector('button')!);
+    await vi.advanceTimersByTimeAsync(249);
+    expect(document.querySelector('[data-testid="card"]')).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(document.querySelector('[data-testid="card"]')).not.toBeNull();
+    await leave(container.querySelector('button')!);
+    await vi.advanceTimersByTimeAsync(80);
+    expect(document.querySelector('[data-testid="card"]')).toBeNull();
+  });
+  it('opens 1.2.8 items through the context menu host with the old test ids, and closes on a choice', async () => {
+    const copy = vi.fn();
+    await mount(h(ui.ContextMenuHost));
+    await act(async () => { ui.openMenu(20, 30, [{ header: 'Plik' }, { label: 'Kopiuj', onClick: copy, hint: 'Ctrl+C' }, { sep: true }, { colors: ['#123456'], onPick: () => {} }]); });
+    const menu = document.querySelector('[data-testid="context-menu"]')!;
+    expect(menu.getAttribute('role')).toBe('menu');
+    expect(menu.querySelector('[data-testid="context-menu-header"]')!.textContent).toBe('Plik');
+    const item = menu.querySelector<HTMLElement>('[data-testid="context-menu-item"]')!;
+    expect([item.firstChild!.textContent, menu.querySelector('[data-testid="context-menu-hint"]')!.textContent]).toEqual(['Kopiuj', 'Ctrl+C']);
+    expect(document.activeElement).toBe(item);
+    await act(async () => { item.click(); });
+    expect([copy.mock.calls.length, document.querySelector('[data-testid="context-menu"]')]).toEqual([1, null]);
+  });
+  it('opens a submenu with Right, closes it with Left or Esc and keeps the menu open', async () => {
+    const deep = vi.fn(); const onClose = vi.fn();
+    await mount(h(ui.Menu, { onClose, autoFocus: 'first', items: [{ id: 'more', label: 'More', submenu: [{ id: 'deep', label: 'Deep', onSelect: deep }] }, { id: 'other', label: 'Other' }] }));
+    const parent = document.activeElement as HTMLElement;
+    expect(parent.getAttribute('aria-haspopup')).toBe('menu');
+    await press(parent, 'ArrowRight');
+    expect(document.activeElement!.textContent).toBe('Deep');
+    await press(document.activeElement!, 'ArrowLeft');
+    expect([document.activeElement, document.querySelectorAll('[role="menu"]').length]).toEqual([parent, 1]);
+    await press(parent, 'Enter');
+    await press(document.activeElement!, 'Escape');
+    expect([document.activeElement, document.querySelectorAll('[role="menu"]').length, onClose.mock.calls.length]).toEqual([parent, 1, 0]);
+    await press(parent, 'ArrowRight');
+    await press(document.activeElement!, 'Enter');
+    expect([deep.mock.calls.length, onClose.mock.calls]).toEqual([1, [['select']]]);
+  });
+  it('jumps to the next item starting with a typed letter', async () => {
+    await mount(h(ui.Menu, { onClose: () => {}, items: [{ id: 'a', label: 'Kopiuj' }, { id: 'b', label: 'Wklej' }, { id: 'c', label: 'Kolor' }] }));
+    const menu = document.querySelector('[role="menu"]')!;
+    await press(menu, 'k');
+    expect(document.activeElement!.textContent).toBe('Kopiuj');
+    await press(document.activeElement!, 'k');
+    expect(document.activeElement!.textContent).toBe('Kolor');
+  });
+  it('keeps the surface on a submenu of a menu inside a popover', async () => {
+    const rect = { left: 0, right: 10, top: 0, bottom: 10, width: 10, height: 10 } as DOMRect;
+    await mount(h(ui.Popover, { open: true, anchor: rect, onClose: () => {} }, h(ui.Menu, { onClose: () => {}, autoFocus: 'first', items: [{ id: 'more', label: 'More', submenu: [{ id: 'deep', label: 'Deep' }] }] })));
+    await press(document.activeElement!, 'ArrowRight');
+    const [menu, submenu] = Array.from(document.querySelectorAll('.ui-popover > [role="menu"]'));
+    expect(submenu.classList.contains('is-floating')).toBe(true);
+    // The rule that drops the menu's own surface inside a popover matches the menu, not its floating submenu.
+    const css = readFileSync(join(__dirname, '../src/renderer/src/ui/Menu.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const selector = /(\.ui-popover > \.ui-menu[^{]*)\{/.exec(css)![1].trim();
+    expect([menu.matches(selector), submenu.matches(selector)]).toEqual([true, false]);
+  });
+  it('raises a context menu opened from inside a popover to the popover layer', async () => {
+    const rect = { left: 0, right: 10, top: 0, bottom: 10, width: 10, height: 10 } as DOMRect;
+    await mount(h('div', null, h(ui.ContextMenuHost), h(ui.Popover, { open: true, anchor: rect, onClose: () => {} }, h('button', { 'data-testid': 'inside' }, 'x'))));
+    await act(async () => { ui.openMenuAt(document.querySelector<HTMLElement>('[data-testid="inside"]')!, [{ id: 'a', label: 'A' }]); });
+    expect(document.querySelector('[data-testid="context-menu"]')!.parentElement!.className).toBe('ui-context-menu-layer');
+    await act(async () => { ui.closeMenu(); });
+    await act(async () => { ui.openMenu(5, 5, [{ id: 'a', label: 'A' }]); });
+    expect(document.querySelector('[data-testid="context-menu"]')!.parentElement).toBe(document.body);
+  });
+});

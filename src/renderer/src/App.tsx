@@ -307,7 +307,6 @@ const statusBar = <ErrorBoundary name="statusbar" fallback={(retry) => <PanelFal
 const commandPalette = <ErrorBoundary name="palette" fallback={() => null}><CommandPalette /></ErrorBoundary>;
 const modals = <ErrorBoundary name="modals" fallback={(retry) => <PanelFallback retry={() => { setUi({ modal: null }); retry(); }} className="modal-failed" />}><Modals /></ErrorBoundary>;
 const contextMenuHost = <ContextMenuHost />;
-const toastView = <Toast />;
 const mcpAppDialog = <ErrorBoundary name="mcp-app" fallback={() => null}><McpAppDialog /></ErrorBoundary>;
 const tabSwitcher = <ErrorBoundary name="tab-switcher" fallback={() => null}><TabSwitcher /></ErrorBoundary>;
 
@@ -374,8 +373,8 @@ export function App() {
   }, [ready, languageChosen]);
   useShortcuts();
   if (!ready) return bootFailed ? <WindowFallback message={tr('Nie udało się wczytać danych aplikacji.')} retry={() => setBootFailed(false)} /> : <div className="app" />;
-  // The toast too: a language that fails to load in the preview says so.
-  if (!languageChosen) return <><LanguageSetup />{toastView}</>;
+  // Toasts show over it too (the ToastHost of main.tsx): a language that fails to load in the preview says so.
+  if (!languageChosen) return <LanguageSetup />;
   const right = rightPanelOrder(rightOrder.current, { snippets: snippetsOpen, notes: notesOpen });
   if (right !== rightOrder.current) { rightOrder.current = right; try { localStorage.setItem(RIGHT_ORDER_KEY, JSON.stringify(right)); } catch { /* kept for this run */ } }
   const widths = fitPanelWidths(available, live.sidebar ?? sidebarWidth, live.snippets ?? snippetsWidth, collapsed, right.length > 0);
@@ -434,14 +433,6 @@ export function App() {
       <div className="app-width-scope" style={sidebarWidthVar}>{modals}</div>
       {mcpAppDialog}
       {contextMenuHost}
-      {toastView}
     </div>
   );
 }
-
-function Toast() {
-  const t = useStore((st) => st.ui.toast);
-  if (!t) return null;
-  return <div data-testid="toast" data-kind={t.kind} className={`toast ${t.kind}`}>{t.text}</div>;
-}
-

@@ -38,7 +38,7 @@
   background: var(--bg-hover);
 }
 .file-workspace-explorer .explorer-heading-actions svg { width: 16px; height: 16px; }
-.file-workspace-explorer .explorer-heading-actions .refresh-icon svg { stroke-width: 1.25px; }
+.file-workspace-explorer .explorer-heading-actions .ui-refresh-icon svg { stroke-width: 1.25px; }
 .file-workspace-explorer .explorer-tree { padding: 0; overflow-x: hidden; overflow-y: auto; }
 /* Rows: every row starts with a 16 px twistie slot (a chevron, or empty for a file) so files line up with folders; the
    slot overlaps the gap by 2 px, leaving 4 px before the icon. Row height and offsets are whole pixels, so the icons land

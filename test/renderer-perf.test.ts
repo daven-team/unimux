@@ -215,7 +215,7 @@ describe('memoized components follow rebound shortcuts', () => {
       const body = titleBar.slice(titleBar.indexOf(`memo(function ${name}(`));
       expect(body.slice(0, 400)).toContain('useShortcutText()');
     }
-    expect(source('src/renderer/src/components/GridView.tsx')).toMatch(/function Kbd[\s\S]{0,120}useShortcutText\(\)\(id\)/);
+    expect(source('src/renderer/src/components/GridView.tsx')).toMatch(/function ShortcutKbd[\s\S]{0,120}useShortcutText\(\)\(id\)/);
     expect(source('src/renderer/src/components/GitChanges.tsx')).toContain('useShortcutText()');
     expect(source('src/renderer/src/components/CellView.tsx')).toContain('useShortcutText()');
   });

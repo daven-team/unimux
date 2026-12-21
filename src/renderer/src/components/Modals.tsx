@@ -29,6 +29,7 @@ import { fillSnippetVars, SNIPPET_BUILTINS } from '../../../shared/snippetVars';
 import { LazyTextCodeEditor } from './LazyTextCodeEditor';
 import { fillTokens } from './PanelEmpty';
 import { Select } from './Select';
+import { Kbd } from '../ui/Kbd';
 
 export function Modals() {
   const modal = useStore((st) => st.ui.modal);
@@ -363,7 +364,7 @@ function SnippetEditor({ snippetId, projectId }: { snippetId: string | null; pro
         {existing && <button className="btn danger" onClick={() => { update((st) => removeSnippet(st, existing.id)); closeModal(); }}>{tr("Usuń")}</button>}
         <span style={{ flex: 1 }} />
         <button className="btn" onClick={closeModal}>{tr("Anuluj")}</button>
-        <button className="btn primary" onClick={save}>{tr("Zapisz")} {shortcutText('modal.save') && <span className="kbd">{shortcutText('modal.save')}</span>}</button>
+        <button className="btn primary" onClick={save}>{tr("Zapisz")} {shortcutText('modal.save') && <Kbd combo={shortcutText('modal.save')} />}</button>
       </div>
     </div>
   );

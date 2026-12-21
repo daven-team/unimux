@@ -189,7 +189,7 @@ try {
   await setValue('[data-testid="redis-add-first"]', 'ala');
   await setValue('[data-testid="redis-add-second"]', '5');
   await click('[data-testid="redis-add-save"]');
-  await until(`(document.querySelector('[data-testid="toast"]')?.textContent ?? '').includes('już istnieje')`, 'zset nx refusal');
+  await until(`[...document.querySelectorAll('[data-testid="toast"]')].some((t) => t.textContent.includes('już istnieje'))`, 'zset nx refusal');
   check((await cmd('ZSCORE', 'scores', 'ala')).v === '10', 'adding a sorted-set member that exists does not overwrite its score (NX)');
   await cmd('SET', 'crlf:1', 'line one\r\nline two\r\n');
   await openKey('crlf:1');

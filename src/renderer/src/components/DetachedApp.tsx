@@ -249,14 +249,8 @@ export function DetachedApp() {
       </div>
       <ErrorBoundary name="modals" fallback={(retry) => <PanelFallback retry={() => { setUi({ modal: null }); retry(); }} className="modal-failed" />}><Modals /></ErrorBoundary>
       <ContextMenuHost />
-      <DetachedToast />
     </div>
   );
-}
-
-function DetachedToast() {
-  const t = useStore((st) => st.ui.toast);
-  return t ? <div data-testid="toast" data-kind={t.kind} className={`toast ${t.kind}`}>{t.text}</div> : null;
 }
 
 function DetachedTitleBar() {

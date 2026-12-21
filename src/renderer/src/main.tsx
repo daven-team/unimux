@@ -4,6 +4,8 @@ import { DetachedApp } from './components/DetachedApp';
 import { detachedId } from './windowRole';
 import { ErrorBoundary, WindowFallback } from './components/ErrorBoundary';
 import { TooltipHost } from './components/TooltipHost';
+import { ConfirmHost } from './ui/ConfirmDialog';
+import { ToastHost, toastRows, subscribeToasts } from './ui/Toast';
 import { CaptionButtons } from './components/CaptionButtons';
 import { installErrorReporting } from './errorReport';
 import './theme/tokens.css';
@@ -20,13 +22,15 @@ initUiZoom();
 watchSpinners(document, requestAnimationFrame, onWindowShown);
 // The last resort: a render error no inner boundary caught leaves a "reload the window" card, not a blank window.
 // The tooltip host sits beside the app: titles get the styled bubble on the boot and language screens and the fallback too.
+// So does the confirm host (1.3.0): the confirms useConfirm asks for show in every window, over whatever screen is up.
+// And the toast host (1.3.0): toasts show in every window (the detached ones too) and over the boot and language screens.
 // So do the caption buttons of the Tauri build on Windows (W1): every screen of every window has them, like 1.1.4's overlay.
 // A detached window (1.0.6, `?detached=<id>`) shows one tab with its own title bar instead of the whole app.
 // The development feature switches (1.3.0) are read before the first render, so feature UI never flips after it appeared;
 // loadFeatures never rejects (the defaults stay when the app does not answer).
 const Root = detachedId !== null ? DetachedApp : App;
 void loadFeatures().then(() => {
-  createRoot(document.getElementById('root')!).render(<><ErrorBoundary name="window" fallback={() => <WindowFallback />}><Root /></ErrorBoundary><TooltipHost /><CaptionButtons /></>);
+  createRoot(document.getElementById('root')!).render(<><ErrorBoundary name="window" fallback={() => <WindowFallback />}><Root /></ErrorBoundary><TooltipHost /><ConfirmHost /><ToastHost /><CaptionButtons /></>);
 });
 
 // Handle for automated smoke tests driven over the DevTools protocol.
@@ -40,7 +44,9 @@ import * as detach from './detach';
 import * as dbTabs from './db/tabs';
 import * as dbClient from './db/dbClient';
 import * as redis from './redis/redisClient';
-(window as unknown as { __mc: unknown }).__mc = { actions, useStore, terminals, useSftpStore, useFileStore, files, detach, dbTabs, dbClient, redis };
+// `toasts`: the toasts on screen and their changes (a repeat of a shown toast is no new element, so scripts that count asks watch this).
+const toasts = { rows: toastRows, subscribe: subscribeToasts };
+(window as unknown as { __mc: unknown }).__mc = { actions, useStore, terminals, useSftpStore, useFileStore, files, detach, dbTabs, dbClient, redis, toasts };
 
 // A file dropped anywhere the app does not handle must never make the window navigate to it.
 for (const type of ['dragover', 'drop'] as const) {

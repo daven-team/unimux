@@ -1,5 +1,4 @@
 /* Settings > Keyboard shortcuts. */
-.kbd:empty { display: none; }
 .settings-card .shortcuts-settings { display: flex; flex-direction: column; gap: 16px; padding: 14px 0 18px; }
 .shortcuts-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .shortcuts-toolbar .input { flex: 1 1 220px; min-width: 0; }
