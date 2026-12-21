@@ -1,0 +1,2 @@
+/* Icon: an inline SVG in the text colour; it never shrinks inside a flex row. */
+.ui-icon { display: inline-block; flex: none; vertical-align: middle; overflow: visible; }

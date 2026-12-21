@@ -1,0 +1,50 @@
+/* Button: heights from --control-h-*, radius --radius-sm. Hover and pressed tint the filled variants with a translucent
+   layer (background-image over the colour), so no colour is mixed by hand. Every hover, focus and pressed rule
+   has an .is-hover, .is-focus, .is-active twin for the gallery. */
+.ui-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-3);
+  box-sizing: border-box; height: var(--control-h-md); min-width: 0; margin: 0; padding: 0 var(--space-5);
+  border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; background-image: none;
+  color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); font-weight: var(--weight-medium);
+  line-height: 1; white-space: nowrap; text-decoration: none; cursor: pointer; user-select: none;
+  transition: background-color var(--dur-fast) var(--ease-standard), border-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
+}
+.ui-button__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.ui-button--sm { height: var(--control-h-sm); padding: 0 var(--space-4); gap: var(--space-2); font-size: var(--text-sm); }
+.ui-button--md { height: var(--control-h-md); padding: 0 var(--space-5); }
+.ui-button--lg { height: var(--control-h-lg); padding: 0 var(--space-6); gap: var(--space-4); }
+
+.ui-button--primary { background-color: var(--accent); color: var(--text-on-accent); }
+.ui-button--secondary { background-color: var(--surface-field); border-color: var(--border-subtle); color: var(--text-primary); }
+.ui-button--ghost { background-color: transparent; color: var(--text-secondary); }
+.ui-button--danger { background-color: var(--status-danger-soft); color: var(--status-danger); }
+.ui-button--link { height: auto; padding: 0; border: 0; background-color: transparent; color: var(--accent-text); font-weight: var(--weight-regular); }
+
+.ui-button--primary:hover:not(:disabled), .ui-button--primary.is-hover,
+.ui-button--secondary:hover:not(:disabled), .ui-button--secondary.is-hover,
+.ui-button--danger:hover:not(:disabled), .ui-button--danger.is-hover {
+  background-image: linear-gradient(var(--surface-hover), var(--surface-hover));
+}
+.ui-button--primary:active:not(:disabled), .ui-button--primary.is-active,
+.ui-button--secondary:active:not(:disabled), .ui-button--secondary.is-active,
+.ui-button--danger:active:not(:disabled), .ui-button--danger.is-active {
+  background-image: linear-gradient(var(--surface-active), var(--surface-active));
+}
+.ui-button--ghost:hover:not(:disabled), .ui-button--ghost.is-hover { background-color: var(--surface-hover); color: var(--text-primary); }
+.ui-button--ghost:active:not(:disabled), .ui-button--ghost.is-active { background-color: var(--surface-active); color: var(--text-primary); }
+.ui-button--link:hover:not(:disabled), .ui-button--link.is-hover { text-decoration: underline; }
+.ui-button--link:active:not(:disabled), .ui-button--link.is-active { color: var(--accent); }
+
+.ui-button:focus-visible, .ui-button.is-focus { outline: 1px solid var(--accent); outline-offset: 0; box-shadow: var(--focus-ring); }
+
+.ui-button:disabled { opacity: .45; cursor: default; }
+.ui-button.is-loading { opacity: 1; cursor: progress; }
+
+/* The busy ring of a loading button: turns with the shared .busy-ring animation (reduced motion and hidden window in styles.css). */
+.ui-button__spinner { box-sizing: border-box; width: 12px; height: 12px; border: 1.5px solid currentColor; border-top-color: transparent; border-radius: var(--radius-pill); }
+.ui-button--lg .ui-button__spinner { width: 14px; height: 14px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-button { transition: none; }
+}
