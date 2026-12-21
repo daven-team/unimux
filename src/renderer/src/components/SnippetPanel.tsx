@@ -68,7 +68,7 @@ export function SnippetPanel({ resize }: { resize: PanelResizeProps }) {
   };
 
   return (
-    <aside className="rpanel" aria-label={tr("Panel snippetów")} onContextMenu={backgroundMenu}>
+    <aside data-testid="snippet-panel" className="rpanel" aria-label={tr("Panel snippetów")} onContextMenu={backgroundMenu}>
       <div className="side-title">
         <span className="row" style={{ gap: 6 }}>
           {tr("Snippety")}
@@ -103,7 +103,7 @@ export function SnippetPanel({ resize }: { resize: PanelResizeProps }) {
         </PanelEmpty>
       ) : (
       <>
-      <input className="search" aria-label={tr("Szukaj snippetów")} placeholder={tr("Szukaj snippetów") + '…'} value={q} onChange={(e) => setQ(e.target.value)} />
+      <input data-testid="snippet-search" className="search" aria-label={tr("Szukaj snippetów")} placeholder={tr("Szukaj snippetów") + '…'} value={q} onChange={(e) => setQ(e.target.value)} />
       <div className="snippets"
         onDragOver={(e) => {
           if (!dragId || !e.dataTransfer.types.includes(SNIPPET_MIME)) return;
@@ -123,6 +123,7 @@ export function SnippetPanel({ resize }: { resize: PanelResizeProps }) {
         {visible.map((sn) => (
           <div
             key={sn.id}
+            data-testid={`snippet-item-${sn.id}`}
             className={`snippet ${dragId === sn.id ? 'dragging' : ''} ${over?.id === sn.id && dragId !== sn.id ? `drop-${over.edge}` : ''}`}
             data-snippet-id={sn.id}
             style={sn.color ? ({ '--sc': sn.color } as React.CSSProperties) : undefined}
@@ -180,7 +181,7 @@ export function SnippetPanel({ resize }: { resize: PanelResizeProps }) {
           </div>
         ))}
         {visible.length > 0 && <div className={`snippet-drop-space ${over?.id === null ? 'drop-end' : ''}`} aria-hidden="true" />}
-        {!visible.length && <div className="muted snippet-empty">{tr('Nic nie pasuje do „{query}”.', { query: q })}</div>}
+        {!visible.length && <div data-testid="snippet-empty" className="muted snippet-empty">{tr('Nic nie pasuje do „{query}”.', { query: q })}</div>}
       </div>
       </>
       )}

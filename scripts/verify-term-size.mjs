@@ -8,6 +8,9 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { launchApp, sleep } from './ssh-ui-lib.mjs';
 import { removeScratch } from './app-env.mjs';
+import { tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
 
 if (process.platform !== 'win32') throw new Error('verify-term-size is Windows only');
 const root = mkdtempSync('D:\\Projekty\\_tmp-termsize-');
@@ -38,7 +41,7 @@ const results = [];
 try {
   app = await launchApp(root, { MC_CLI_NO_REGISTRY: '1' });
   const ev = app.evaluate;
-  await app.until(`document.querySelectorAll('.cell .xterm').length >= 4`, 'first grid', 60000);
+  await app.until(`document.querySelectorAll(${js(`${tidStart('cell-')}[data-cell-id] .xterm`)}).length >= 4`, 'first grid', 60000);
   await app.until(`${JSON.stringify(cellIds('a'))}.every((id) => { const x = window.__mc.terminals.xterm(id); if (!x) return false; const b = x.buffer.active; for (let y = 0; y < b.length; y++) if (b.getLine(y)?.translateToString(true).trimEnd().endsWith('>')) return true; return false; })`, 'prompts', 30000);
   for (const id of cellIds('a')) {
     await ev(`window.__mc.terminals.focus(${JSON.stringify(id)}), true`);

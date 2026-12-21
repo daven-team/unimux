@@ -49,9 +49,9 @@ export function ChangelogModal() {
   };
 
   return (
-    <div className="modal changelog">
+    <div data-testid="dialog-changelog" className="modal changelog">
       <div className="modal-head">
-        <h3>{tr('Co nowego')}</h3>
+        <h3 data-testid="dialog-changelog-title">{tr('Co nowego')}</h3>
         <button className="btn ghost icon" onClick={closeModal} aria-label={tr('Zamknij')}><IX /></button>
       </div>
       <div className="modal-body">
@@ -74,7 +74,7 @@ export function ChangelogModal() {
           </section>
         ))}
       </div>
-      <div className="modal-foot">
+      <div data-testid="dialog-changelog-foot" className="modal-foot">
         <button className="btn refresh-button" onClick={() => load(true)} disabled={spinning}><RefreshIcon spinning={spinning} />{tr('Odśwież')}</button>
         <button className="btn" onClick={() => window.mc.openExternal(RELEASES_PAGE)}>{tr('Otwórz na GitHubie')}</button>
       </div>

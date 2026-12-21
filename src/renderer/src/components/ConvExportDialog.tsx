@@ -43,9 +43,9 @@ export function ConvExportDialog({ source, back }: { source: ConvExportSource; b
 
   const failed = data && !data.ok;
   return (
-    <div className="modal convx-dialog" role="dialog" aria-label={tr('Eksportuj rozmowę do Markdown')}>
+    <div data-testid="dialog-conv-export" className="modal convx-dialog" role="dialog" aria-label={tr('Eksportuj rozmowę do Markdown')}>
       <div className="modal-head">
-        <h3>{tr('Eksportuj rozmowę do Markdown')}</h3>
+        <h3 data-testid="dialog-conv-export-title">{tr('Eksportuj rozmowę do Markdown')}</h3>
         <button className="btn ghost icon" aria-label={tr('Zamknij')} onClick={close}><IX /></button>
       </div>
       <div className="modal-body convx-body">
@@ -67,7 +67,7 @@ export function ConvExportDialog({ source, back }: { source: ConvExportSource; b
           </>
         )}
       </div>
-      <div className="modal-foot">
+      <div data-testid="dialog-conv-export-foot" className="modal-foot">
         <button className="btn" onClick={close}>{back ? tr('Wróć') : tr('Anuluj')}</button>
         <button className="btn" disabled={!data?.ok} onClick={() => void run('note')}>{tr('Zapisz jako notatkę')}</button>
         <button className="btn" disabled={!data?.ok} onClick={() => void run('copy')}>{tr('Kopiuj do schowka')}</button>

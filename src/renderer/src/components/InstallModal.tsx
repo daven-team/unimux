@@ -183,9 +183,9 @@ export function InstallModal({ cli }: { cli: CliId }) {
   const major = nodeMajor(options?.nodeVersion);
 
   return (
-    <div className="modal install" role="dialog" aria-label={title}>
+    <div data-testid="dialog-install" className="modal install" role="dialog" aria-label={title}>
       <div className="modal-head">
-        <h3>{title}</h3>
+        <h3 data-testid="dialog-install-title">{title}</h3>
         <button className="btn ghost icon" onClick={() => void requestClose()} aria-label={tr('Zamknij')}><IX /></button>
       </div>
 
@@ -228,7 +228,7 @@ export function InstallModal({ cli }: { cli: CliId }) {
         <>
           {status === 'running' && <div className="auth-note muted">{tr('Postęp widać w terminalu poniżej. Nie zamykaj okna, dopóki instalacja trwa.')}</div>}
           {chosenOption && <div className="install-ran"><code className="install-cmd">{chosenOption.command}</code></div>}
-          <div className="auth-terminal" ref={container} />
+          <div data-testid="auth-terminal" className="auth-terminal" ref={container} />
           {status === 'running' && <div className="auth-status wait"><RefreshIcon spinning /><span>{tr('Instaluję {name}…', { name })}</span></div>}
           {live?.status === 'succeeded' && (
             <div className="install-result">
@@ -256,7 +256,7 @@ export function InstallModal({ cli }: { cli: CliId }) {
         </>
       )}
 
-      <div className="modal-foot">
+      <div data-testid="dialog-install-foot" className="modal-foot">
         {status === 'choose' && (
           <>
             <button className="btn" onClick={() => showCliInstructions(cli)}>{tr('Pokaż instrukcję')}</button>

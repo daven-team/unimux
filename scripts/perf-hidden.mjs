@@ -9,6 +9,10 @@ import { join } from 'node:path';
 import { launchApp, sleep } from './ssh-ui-lib.mjs';
 import { removeScratch } from './app-env.mjs';
 import { measurementNeedsCompleteApp } from './real-app.mjs';
+import { tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
+const CELL = `${tidStart('cell-')}[data-cell-id]`;
 
 // Numbers from an app that still answers MC_NOT_YET mean nothing: blocked until every package it calls landed.
 measurementNeedsCompleteApp();
@@ -52,9 +56,9 @@ let app;
 const results = {};
 try {
   app = await launchApp(root);
-  await app.until(`document.querySelectorAll('.cell .xterm').length >= 2`, 'two terminals');
+  await app.until(`document.querySelectorAll(${js(`${CELL} .xterm`)}).length >= 2`, 'two terminals');
   await sleep(2500);
-  await app.evaluate(`document.querySelector('.cell .xterm-helper-textarea').focus(), true`);
+  await app.evaluate(`document.querySelector(${js(`${CELL} .xterm-helper-textarea`)}).focus(), true`);
   await app.insertText(`"${process.execPath}" "${writer}"`);
   await app.press('Enter');
   await sleep(1500);
@@ -68,7 +72,7 @@ try {
   };
   const probe = `(() => { window.__ticks = []; clearInterval(window.__probe); window.__probe = setInterval(() => window.__ticks.push(performance.now()), 400); return true; })()`;
   const cadence = async () => app.evaluate(`(() => { const t = window.__ticks; const d = t.slice(1).map((x, i) => x - t[i]).sort((a, b) => a - b); return d.length ? { ticks: t.length, median: Math.round(d[d.length >> 1]), p95: Math.round(d[Math.floor(d.length * 0.95)]), max: Math.round(d[d.length - 1]) } : null; })()`);
-  const state = () => app.evaluate(`({ visibility: document.visibilityState, windowShown: document.documentElement.dataset.windowShown ?? null, hostsHidden: [...document.querySelectorAll('.cell .xterm')].filter((x) => !x.offsetParent).length })`);
+  const state = () => app.evaluate(`({ visibility: document.visibilityState, windowShown: document.documentElement.dataset.windowShown ?? null, hostsHidden: [...document.querySelectorAll(${js(`${CELL} .xterm`)})].filter((x) => !x.offsetParent).length })`);
 
   // Visible: warm-up, then the measured run.
   await writeOnce();
@@ -104,7 +108,7 @@ try {
   // Restored: the off-screen window is now seen as occluded, so the page is hidden: the state Chromium throttles.
   results.restored = showWindow(app.pid, 9);
   await sleep(300);
-  results.afterRestore = { ...(await state()), focusInTerminal: await app.evaluate(`document.activeElement?.classList.contains('xterm-helper-textarea') ?? false`), canvases: await app.evaluate(`document.querySelectorAll('.cell .xterm canvas').length`) };
+  results.afterRestore = { ...(await state()), focusInTerminal: await app.evaluate(`document.activeElement?.classList.contains('xterm-helper-textarea') ?? false`), canvases: await app.evaluate(`document.querySelectorAll(${js(`${CELL} .xterm canvas`)}).length`) };
   await sleep(2000);
   results.occluded = await measure();
   console.log(JSON.stringify({ label, ...results }, null, 1));

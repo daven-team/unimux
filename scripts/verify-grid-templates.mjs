@@ -13,6 +13,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { launchApp, scratchRoot, sleep, writeState } from './ssh-ui-lib.mjs';
 import { removeScratch } from './app-env.mjs';
+import { tid, tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
+const MENU_ITEM = `${tid('context-menu')} [role="menuitem"]`;
 
 const SHOTS = process.env.GRID_TEMPLATE_SHOTS ?? join(tmpdir(), 'unimux-grid-templates-shots');
 const P = { alpha: randomUUID(), beta: randomUUID() };
@@ -60,24 +64,24 @@ try {
   mkdirSync(SHOTS, { recursive: true });
   app = await launchApp(root, env);
   const shot = async (name) => { const { data } = await app.cdp('Page.captureScreenshot', { format: 'png' }); writeFileSync(join(SHOTS, name), Buffer.from(data, 'base64')); };
-  const tabSel = (tabId) => `document.querySelector('.tab.grid-tab[data-workspace-id="grid:${tabId}"]')`;
-  const menuClick = (label) => app.click('.menu [role="menuitem"]', label);
+  const tabSel = (tabId) => `document.querySelector(${js(tid(`workspace-tab-${tabId}`))})`;
+  const menuClick = (label) => app.click(MENU_ITEM, label);
   const waitState = async (check, label, ms = 10000) => {
     const t0 = Date.now();
     while (Date.now() - t0 < ms) { try { const s = readState(); if (check(s)) return s; } catch { /* being written */ } await sleep(200); }
     fail(`timeout: ${label}`);
   };
-  await app.until(`document.querySelectorAll('.tab.grid-tab').length === 2`, 'two grid tabs');
+  await app.until(`document.querySelectorAll(${js(`${tidStart('workspace-tab-')}[data-kind="grid"]`)}).length === 2`, 'two grid tabs');
   await sleep(1200);
 
   // 1. Save the grid from its tab's menu.
   await app.evaluate(`(() => { const r = ${tabSel(T.stack)}.getBoundingClientRect(); ${tabSel(T.stack)}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r.left + 10, clientY: r.bottom - 4 })); return true; })()`);
-  await app.until(`[...document.querySelectorAll('.menu [role="menuitem"]')].some((b) => b.textContent.includes('Zapisz jako szablon'))`, 'save as template item');
+  await app.until(`[...document.querySelectorAll(${js(MENU_ITEM)})].some((b) => b.textContent.includes('Zapisz jako szablon'))`, 'save as template item');
   await shot('01-tab-menu-save-as-template.png');
   await menuClick('Zapisz jako szablon');
-  await app.until(`!!document.querySelector('.overlay .modal input')`, 'template name prompt');
-  if (await app.evaluate(`document.querySelector('.overlay .modal input').value`) !== 'Stack') fail('the name prompt does not suggest the grid name');
-  await app.setValue('.overlay .modal input', 'Pełny stack');
+  await app.until(`!!document.querySelector(${js(tid('dialog-prompt-input'))})`, 'template name prompt');
+  if (await app.evaluate(`document.querySelector(${js(tid('dialog-prompt-input'))}).value`) !== 'Stack') fail('the name prompt does not suggest the grid name');
+  await app.setValue(tid('dialog-prompt-input'), 'Pełny stack');
   await shot('02-template-name.png');
   await app.press('Enter');
   const saved = await waitState((s) => s.presets?.length === 1, 'template saved');
@@ -92,25 +96,25 @@ try {
   ];
   for (const [i, want] of expectCells.entries()) for (const [k, v] of Object.entries(want)) if (t.cells[i][k] !== v) fail(`cell ${i} ${k}: ${JSON.stringify(t.cells[i])}`);
   if (JSON.stringify(t).match(/never-copied|session/)) fail('a session or a remote folder was saved');
-  await app.until(`document.querySelector('.toast')?.textContent.includes('Pełny stack')`, 'saved toast');
+  await app.until(`document.querySelector(${js(tid('toast'))})?.textContent.includes('Pełny stack')`, 'saved toast');
   ok('a 2x2 grid of mixed profiles is saved as a global template with sizes, folders (relative), muted flag and SSH host, without sessions');
 
   // 2. The palette offers the template and saving the grid.
   await app.cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'k', code: 'KeyK', windowsVirtualKeyCode: 75, modifiers: 2 });
   await app.cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'k', code: 'KeyK', windowsVirtualKeyCode: 75, modifiers: 2 });
-  await app.until(`!!document.querySelector('.modal.palette input')`, 'palette');
-  await app.setValue('.modal.palette input', 'szablon');
-  await app.until(`[...document.querySelectorAll('.palette-item .ptitle')].some((e) => e.textContent === 'Nowy grid z szablonu: Pełny stack')`, 'palette template entry');
-  if (!(await app.evaluate(`[...document.querySelectorAll('.palette-item .ptitle')].some((e) => e.textContent.startsWith('Zapisz grid „Stack” jako szablon'))`))) fail('no save-as-template action in the palette');
+  await app.until(`!!document.querySelector(${js(tid('palette-input'))})`, 'palette');
+  await app.setValue(tid('palette-input'), 'szablon');
+  await app.until(`[...document.querySelectorAll(${js(tid('palette-item-title'))})].some((e) => e.textContent === 'Nowy grid z szablonu: Pełny stack')`, 'palette template entry');
+  if (!(await app.evaluate(`[...document.querySelectorAll(${js(tid('palette-item-title'))})].some((e) => e.textContent.startsWith('Zapisz grid „Stack” jako szablon'))`))) fail('no save-as-template action in the palette');
   await shot('03-palette.png');
   await app.press('Escape');
   ok('the palette offers "Nowy grid z szablonu: Pełny stack" and "Zapisz grid „Stack” jako szablon…"');
 
   // 3. In project Beta, the Add menu opens a new grid from the template.
   await app.evaluate(`${tabSel(T.betaMain)}.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })), true`);
-  await app.until(`document.querySelector('.workspace-tabs .tab.active')?.dataset.workspaceId === 'grid:${T.betaMain}'`, 'beta in front');
-  await app.click('.tb-add');
-  await app.until(`[...document.querySelectorAll('.menu .menu-label')].some((e) => e.textContent === 'Nowy grid z szablonu')`, 'template section in the Add menu');
+  await app.until(`document.querySelector(${js(`${tidStart('workspace-tab-')}[aria-selected="true"]`)})?.dataset.workspaceId === 'grid:${T.betaMain}'`, 'beta in front');
+  await app.click(tid('workspace-tabs-add'));
+  await app.until(`[...document.querySelectorAll(${js(tid('context-menu-header'))})].some((e) => e.textContent === 'Nowy grid z szablonu')`, 'template section in the Add menu');
   await shot('04-add-menu.png');
   await menuClick('Pełny stack');
   const opened = await waitState((s) => s.projects.find((p) => p.id === P.beta).tabs.length === 2, 'grid opened in beta');
@@ -126,30 +130,30 @@ try {
   if (c[0].name !== 'Web' || c[0].color !== '#22c55e' || c[1].name !== 'Review' || c[2].name !== 'Api') fail('names or colours');
   // A new agent cell gets a fresh session of its own when it starts; the template's never carries one over.
   if (JSON.stringify(c).includes('never-copied')) fail('a session or remote folder was copied');
-  await app.until(`document.querySelector('.toast')?.textContent.includes('api')`, 'missing folder note');
-  const note = await app.evaluate(`document.querySelector('.toast').textContent`);
+  await app.until(`document.querySelector(${js(tid('toast'))})?.textContent.includes('api')`, 'missing folder note');
+  const note = await app.evaluate(`document.querySelector(${js(tid('toast'))}).textContent`);
   // The claude and codex cells must show the install card (no real agent may run in a check).
-  await app.until(`document.querySelectorAll('.cli-missing').length >= 2`, 'install cards in the agent cells');
+  await app.until(`document.querySelectorAll(${js(tid('cli-missing'))}).length >= 2`, 'install cards in the agent cells');
   await sleep(1500);
   await shot('05-new-grid-in-beta.png');
   ok(`the template opens in project Beta: 2x2 with sizes, profiles shell/codex/claude/ssh, web -> ${c[0].dir}, api missing -> project root (note: "${note}")`);
 
   // 4. The grid dialog lists the template; loading it fills the folder column.
-  await app.evaluate(`[...document.querySelectorAll('.tb-btn')].find((b) => b.title.startsWith('Nowy grid')).click(), true`);
-  await app.until(`!!document.querySelector('.grid-template-chip')`, 'template chip in the grid dialog');
-  await app.click('.grid-template-chip', 'Pełny stack');
-  await app.until(`[...document.querySelectorAll('.cell-table input.input')].some((e) => e.value === 'api')`, 'folder column filled');
-  const folders = await app.evaluate(`[...document.querySelectorAll('.cell-table input[placeholder="katalog projektu"]')].map((e) => e.value)`);
+  await app.evaluate(`document.querySelector(${js(tid('workspace-tabs-new-grid'))}).click(), true`);
+  await app.until(`!!document.querySelector(${js(tid('grid-template-chip'))})`, 'template chip in the grid dialog');
+  await app.click(tid('grid-template-chip'), 'Pełny stack');
+  await app.until(`[...document.querySelectorAll(${js(tid('dialog-grid-cell-dir'))})].some((e) => e.value === 'api')`, 'folder column filled');
+  const folders = await app.evaluate(`[...document.querySelectorAll(${js(tid('dialog-grid-cell-dir'))})].map((e) => e.value)`);
   if (folders.join('|') !== 'web||api') fail(`folders in the dialog: ${JSON.stringify(folders)}`);
   await shot('06-grid-dialog-template.png');
-  await app.evaluate(`(document.querySelector('.modal.wide .modal-body').scrollTop = 9999, true)`);
+  await app.evaluate(`(document.querySelector(${js(tid('dialog-grid-body'))}).scrollTop = 9999, true)`);
   // A taller window shows the whole dialog with its cell table and the folder column.
   await app.cdp('Emulation.setDeviceMetricsOverride', { width: 1500, height: 1050, deviceScaleFactor: 1, mobile: false });
   await sleep(400);
   await shot('06b-grid-dialog-folders.png');
   await app.cdp('Emulation.clearDeviceMetricsOverride');
-  await app.evaluate(`(() => { const el = document.querySelector('.grid-template-chip'); const r = el.getBoundingClientRect(); el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r.left + 5, clientY: r.bottom })); return true; })()`);
-  await app.until(`[...document.querySelectorAll('.menu [role="menuitem"]')].some((b) => b.textContent.includes('Zmień nazwę'))`, 'template menu');
+  await app.evaluate(`(() => { const el = document.querySelector(${js(tid('grid-template-chip'))}); const r = el.getBoundingClientRect(); el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r.left + 5, clientY: r.bottom })); return true; })()`);
+  await app.until(`[...document.querySelectorAll(${js(MENU_ITEM)})].some((b) => b.textContent.includes('Zmień nazwę'))`, 'template menu');
   await shot('07-template-menu.png');
   ok('the grid dialog lists the template (rename / update / delete in its menu) and loading it fills the folder column');
   console.log(`ALL OK (${results.length}) - screenshots in ${SHOTS}`);

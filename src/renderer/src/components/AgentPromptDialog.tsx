@@ -110,11 +110,11 @@ export function AgentPromptDialog({ tabId }: { tabId?: string }) {
   const toggle = (cellId: string, on: boolean) => setChecked((cur) => { const n = new Set(cur); if (on) n.add(cellId); else n.delete(cellId); return n; });
 
   return (
-    <div className="modal agent-prompt" onMouseDown={(e) => e.stopPropagation()}>
-      <div className="modal-head"><h3>{tr('Wyślij prompt do wielu agentów')}</h3><button className="btn ghost icon" aria-label={tr('Zamknij')} onClick={closeModal}><IX /></button></div>
+    <div data-testid="dialog-agent-prompt" className="modal agent-prompt" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="modal-head"><h3 data-testid="dialog-agent-prompt-title">{tr('Wyślij prompt do wielu agentów')}</h3><button className="btn ghost icon" aria-label={tr('Zamknij')} onClick={closeModal}><IX /></button></div>
       <div className="modal-body">
         {!targets.length ? <p className="muted">{tr('Żaden grid nie ma komórki Claude ani Codex.')}</p> : <>
-          <textarea ref={area} className="input agent-prompt-text" rows={5} autoFocus spellCheck={false} value={text}
+          <textarea ref={area} data-testid="agent-prompt-text" className="input agent-prompt-text" rows={5} autoFocus spellCheck={false} value={text}
             placeholder={tr('Prompt (Enter: nowa linia, Ctrl+Enter: wyślij)')}
             onChange={(e) => { setText(e.target.value); setRecall(null); }}
             onKeyDown={(e) => {
@@ -127,7 +127,7 @@ export function AgentPromptDialog({ tabId }: { tabId?: string }) {
               }
               if (e.key === 'Escape') closeModal();
             }} />
-          <div className="agent-prompt-options">
+          <div data-testid="agent-prompt-options" className="agent-prompt-options">
             <label className="check"><input type="checkbox" checked={queueBusy} onChange={(e) => setQueueBusy(e.target.checked)} /> {tr('Zajętym agentom dodaj prompt do ich kolejki')}</label>
             {usesVars && <label className="check"><input type="checkbox" checked={fillVars} onChange={(e) => setFillVars(e.target.checked)} /> {tr('Wypełnij zmienne {{...}} przed wysłaniem')}</label>}
           </div>
@@ -148,23 +148,23 @@ export function AgentPromptDialog({ tabId }: { tabId?: string }) {
               const on = checked.has(t.cellId);
               const label = cellLabel(cell, sessionTitles, shownProfileName(getProfile({ profiles } as AppState, cell.profileId), cellShell(cell, settings.shell), tr));
               return (
-                <li key={t.cellId} className={`agent-prompt-row ${on ? `will-${action}` : 'off'}`}>
+                <li key={t.cellId} data-testid={`agent-prompt-row-${t.cellId}`} className={`agent-prompt-row ${on ? `will-${action}` : 'off'}`}>
                   <label className="check">
                     <input type="checkbox" checked={on} onChange={(e) => toggle(t.cellId, e.target.checked)} />
                     <span className="agent-prompt-icon"><ProviderIcon provider={t.cli} size={14} /></span>
-                    <span className="agent-prompt-name">{label}</span>
-                    <span className="agent-prompt-place">{tab.name} · {project.name}{owners.has(t.cellId) ? ` · ${tr('osobne okno')}` : ''}</span>
+                    <span data-testid="agent-prompt-name" className="agent-prompt-name">{label}</span>
+                    <span data-testid="agent-prompt-place" className="agent-prompt-place">{tab.name} · {project.name}{owners.has(t.cellId) ? ` · ${tr('osobne okno')}` : ''}</span>
                   </label>
-                  <span className={`agent-prompt-state st-${state}`}>{tr(TARGET_STATE_LABEL[state])}</span>
-                  <span className="agent-prompt-action">{on ? tr(action === 'send' ? 'wyśle teraz' : action === 'queue' ? 'do kolejki' : 'pominie') : ''}</span>
+                  <span data-testid="agent-prompt-state" className={`agent-prompt-state st-${state}`}>{tr(TARGET_STATE_LABEL[state])}</span>
+                  <span data-testid="agent-prompt-action" className="agent-prompt-action">{on ? tr(action === 'send' ? 'wyśle teraz' : action === 'queue' ? 'do kolejki' : 'pominie') : ''}</span>
                 </li>
               );
             })}
           </ul>
         </>}
       </div>
-      <div className="modal-foot">
-        <span className="agent-prompt-plan">{tr('Teraz: {send} · do kolejki: {queue} · pominięte: {skip}', { send: plan.send, queue: plan.queue, skip: plan.skip })}</span>
+      <div data-testid="dialog-agent-prompt-foot" className="modal-foot">
+        <span data-testid="agent-prompt-plan" className="agent-prompt-plan">{tr('Teraz: {send} · do kolejki: {queue} · pominięte: {skip}', { send: plan.send, queue: plan.queue, skip: plan.skip })}</span>
         <button className="btn" onClick={closeModal}>{tr('Zamknij')}</button>
         <button className="btn white" disabled={sending || !text.trim() || !plan.send && !plan.queue} onClick={() => void send()}>
           {queueBusy ? tr('Wyślij teraz do wolnych, resztę dodaj do kolejki') : tr('Wyślij do wolnych ({count})', { count: plan.send })}

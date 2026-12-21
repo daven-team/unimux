@@ -14,6 +14,10 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { removeScratch, scratchHome, scrubAppEnv } from './app-env.mjs';
 import { isMainPage, requireBuild, spawnApp } from './real-app.mjs';
+import { tid, tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
+const CELL = `${tidStart('cell-')}[data-cell-id]`;
 
 if (process.platform !== 'win32') { console.log('skip: Windows only'); process.exit(0); }
 requireBuild();
@@ -100,18 +104,18 @@ async function connect(pick, ms = 30000) {
 }
 
 // Page helpers (evaluated in the renderer).
-const card = (id) => `document.querySelector('[data-cell-id=${JSON.stringify(id)}] .cell-start')`;
+const card = (id) => `document.querySelector(${js(`${tid(`cell-${id}`)} ${tid('cell-start')}`)})`;
 const bufferText = (id, viewOnly) => `(() => { const x = window.__mc.terminals.xterm(${JSON.stringify(id)}); if (!x) return null; const b = x.buffer.active; const out = []; const from = ${viewOnly ? 'b.baseY' : '0'}; const to = ${viewOnly ? 'b.baseY + x.rows' : 'b.length'}; for (let i = from; i < to; i++) { const l = b.getLine(i)?.translateToString(true); if (l) out.push(l); } return out.join('\\n'); })()`;
 const LAUNCH = /Clear-Host|cls &|--session-id|finally \{|NonInteractive|tui\.notifications/;
 let main, win;
 try {
   main = await connect((t) => isMainPage(t));
-  await main.until('Boolean(window.__mc && document.querySelector(".cell"))', 'renderer boot');
+  await main.until(`Boolean(window.__mc && document.querySelector(${js(CELL)}))`, 'renderer boot');
 
   // ── 1. starting: every agent cell shows its card, the launch line is not to be seen ──
   await main.until(`!!(${card('ok')} && ${card('cx')} && ${card('fail')})`, 'the start cards of all three cells', 20000, 50);
-  const starting = await main.evaluate(`(() => { const c = ${card('ok')}; if (!c) return null; const r = c.getBoundingClientRect(); const body = c.closest('.cell').querySelector('.cell-body').getBoundingClientRect();
-    return { text: c.innerText, ring: !!c.querySelector('.busy-ring'), mark: !!c.querySelector('.provider-icon'), covers: r.top <= body.top + 1 && r.bottom >= body.bottom - 1 && r.left <= body.left + 1 && r.right >= body.right - 1,
+  const starting = await main.evaluate(`(() => { const c = ${card('ok')}; if (!c) return null; const r = c.getBoundingClientRect(); const body = c.closest(${js(CELL)}).querySelector(${js(tidStart('cell-body-'))}).getBoundingClientRect();
+    return { text: c.innerText, ring: !!c.querySelector(${js(tid('busy-ring'))}), mark: !!c.querySelector(${js(tid('provider-icon'))}), covers: r.top <= body.top + 1 && r.bottom >= body.bottom - 1 && r.left <= body.left + 1 && r.right >= body.right - 1,
       codex: ${card('cx')}?.innerText ?? '' }; })()`);
   check(!!starting && starting.text.includes('Uruchamianie Claude') && starting.ring && starting.mark, `the Claude cell shows the start card with its mark and spinner: ${JSON.stringify(starting?.text)}`);
   check(!!starting?.covers, 'the card covers the whole terminal of the cell');
@@ -131,14 +135,14 @@ try {
   check(okView.includes('unimux-fake-claude-ready') && !LAUNCH.test(okView), `the Claude cell shows the agent, not the launch line: ${JSON.stringify(okView.slice(0, 300))}`);
   check(!LAUNCH.test(okAll) && !LAUNCH.test(cxAll), 'the scrollback holds no launch line either (Claude and Codex)');
   check(cxAll.includes('unimux-fake-codex-ready'), 'the Codex cell shows the agent');
-  await main.evaluate(`document.querySelector('[data-cell-id="fail"] .cell-start-toggle')?.click()`);
+  await main.evaluate(`document.querySelector(${js(`${tid('cell-fail')} ${tid('cell-start-toggle')}`)})?.click()`);
   await sleep(300);
-  const tail = await main.evaluate(`document.querySelector('[data-cell-id="fail"] .cell-start-tail')?.innerText ?? ''`);
+  const tail = await main.evaluate(`document.querySelector(${js(`${tid('cell-fail')} ${tid('cell-start-tail')}`)})?.innerText ?? ''`);
   check(tail.includes('Invalid MCP configuration') && !LAUNCH.test(tail), `the recent output opens with the CLI's lines: ${JSON.stringify(tail)}`);
   await main.shot(`115-start-up-and-failed${tag}.png`);
 
   // ── 4. Pokaż terminal: the raw terminal with the error ──
-  await main.evaluate(`[...document.querySelectorAll('[data-cell-id="fail"] .cell-start button')].find((b) => b.textContent === 'Pokaż terminal').click()`);
+  await main.evaluate(`[...document.querySelectorAll(${js(`${tid('cell-fail')} ${tid('cell-start')} button`)})].find((b) => b.textContent === 'Pokaż terminal').click()`);
   await main.until(`!${card('fail')}`, 'the error card going on Pokaż terminal', 3000);
   const failAll = await main.evaluate(bufferText('fail', false));
   check(failAll.includes('MCP config file not found') && !LAUNCH.test(failAll), `the terminal shows the error and no launch line: ${JSON.stringify(failAll.slice(0, 300))}`);
@@ -158,12 +162,12 @@ try {
   check(okAfter.includes('unimux-fake-claude-ready') && !LAUNCH.test(okAfter), 'after the restart the terminal shows the agent only');
   // The error card's own restart (a role cell: the restart that carries its tasks) starts it again: it fails again.
   const before = readdirSync(starts).length;
-  await main.evaluate(`document.querySelector('[data-cell-id="fail"] .cell-head .restart').click()`);
+  await main.evaluate(`document.querySelector(${js(tid('cell-restart-fail'))}).click()`);
   await sleep(200);
-  const menu = await main.evaluate(`(() => { const i = [...document.querySelectorAll('.menu-item')].find((e) => /Nowa rozmowa|Uruchom ponownie/.test(e.textContent)); i?.click(); return !!i; })()`);
+  const menu = await main.evaluate(`(() => { const i = [...document.querySelectorAll(${js(tid('context-menu-item'))})].find((e) => /Nowa rozmowa|Uruchom ponownie/.test(e.textContent)); i?.click(); return !!i; })()`);
   if (!menu) console.log('(restart ran without a menu)');
   await main.until(`${card('fail')}?.classList.contains('failed')`, 'the error card after the restart of the failing cell', 20000);
-  await main.evaluate(`[...document.querySelectorAll('[data-cell-id="fail"] .cell-start button')].find((b) => b.textContent === 'Uruchom ponownie').click()`);
+  await main.evaluate(`[...document.querySelectorAll(${js(`${tid('cell-fail')} ${tid('cell-start')} button`)})].find((b) => b.textContent === 'Uruchom ponownie').click()`);
   await sleep(500);
   await main.until(`${card('fail')}?.classList.contains('failed')`, 'the error card again after its own Uruchom ponownie', 20000);
   check(readdirSync(starts).length >= before + 2, `both restarts started the CLI again: ${readdirSync(starts).length - before} starts`);
@@ -172,7 +176,7 @@ try {
   const moved = await main.evaluate(`window.__mc.detach.detachKey('grid:g', 'menu')`);
   check(moved === true, 'the grid moved to its own window');
   win = await connect((t) => t.url.includes('detached='));
-  await win.until('Boolean(window.__mc && document.querySelector("[data-cell-id=ok] .cell-body"))', 'the detached window with the cells');
+  await win.until(`Boolean(window.__mc && document.querySelector(${js(tid('cell-body-ok'))}))`, 'the detached window with the cells');
   await sleep(1500);
   await win.evaluate(`window.__mc.actions.restartCell('ok', 'new')`);
   const detachedCard = await win.until(`${card('ok')}?.innerText`, 'the start card in the detached window', 5000, 30);

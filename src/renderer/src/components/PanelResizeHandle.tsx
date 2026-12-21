@@ -56,6 +56,7 @@ export function PanelResizeHandle({ panel, width, maxWidth, onResize, onFinish }
   return (
     <div
       ref={handle}
+      data-testid={`panel-resize-${panel}`} data-state={dragging ? 'dragging' : undefined}
       className={`panel-resize edge-${panel} ${dragging ? 'dragging' : ''}`}
       role="separator"
       aria-orientation="vertical"

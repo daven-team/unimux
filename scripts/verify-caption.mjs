@@ -33,6 +33,9 @@ import * as L from './caption-lib.mjs';
 import { removeScratch, scratchHome, scrubAppEnv } from './app-env.mjs';
 import { bridgeCall, freePort, killAppTreeAndWait, requireBuild, sleep, spawnApp } from './real-app.mjs';
 import { connectPage, realProfileMarkers, waitExit, waitFor } from './tauri-app.mjs';
+import { tid, tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
 
 if (process.platform !== 'win32') {
   console.log('SKIP verify-caption: Windows only (1.1.4 is its reference, scripts/capture-caption-reference.mjs)');
@@ -155,7 +158,7 @@ async function runScale(wc, percent) {
     const run = await launch(scratch);
     child = run.child;
     const { page } = run;
-    await waitFor(page, `!!(document.querySelector('canvas.mc-caption') && document.querySelector('.titlebar'))`, 60000, 'caption canvas and title bar');
+    await waitFor(page, `!!(document.querySelector(${js(tid('caption-canvas'))}) && document.querySelector(${js(tid('titlebar'))}))`, 60000, 'caption canvas and title bar');
     const win = await L.findAppWindow(wc, child.pid);
     await assertOffscreen(wc, win.hwnd, 'the app window');
     // The native layout exists without the page's help (laid out from the client rect and the DPI at creation).
@@ -367,7 +370,7 @@ async function nativeChecks(wc, page, win, scale, tag) {
   }
 
   // Assistive technology: the native child is named, the page's anchors are buttons with names (UI Automation Invoke).
-  const named = await page.evaluate(`[...document.querySelectorAll('.mc-caption-tip')].map((e) => [e.dataset.captionButton, e.getAttribute('role'), e.getAttribute('aria-label'), e.getAttribute('aria-hidden')])`);
+  const named = await page.evaluate(`[...document.querySelectorAll(${js(tidStart('caption-tip-'))})].map((e) => [e.dataset.captionButton, e.getAttribute('role'), e.getAttribute('aria-label'), e.getAttribute('aria-hidden')])`);
   const names = Object.fromEntries(named.map(([b, , label]) => [b, label]));
   const ax = await page.send('Accessibility.getFullAXTree').catch(() => null);
   const axButtons = (ax?.nodes ?? []).filter((n) => n.role?.value === 'button').map((n) => n.name?.value);
@@ -375,7 +378,7 @@ async function nativeChecks(wc, page, win, scale, tag) {
 
   // Tooltips: the hovered button's title through tr() (the scratch profile has no language yet: the system one).
   await pointer(page, 'main', 'max', null);
-  const tip = await waitFor(page, `document.querySelector('.mc-tooltip.on')?.textContent`, 3000, 'tooltip').catch(() => null);
+  const tip = await waitFor(page, `document.querySelector(${js(`${tid('tooltip')}[data-state="open"]`)})?.textContent`, 3000, 'tooltip').catch(() => null);
   await pointer(page, 'main', null, null);
   check(`${tag} maximize tooltip`, NAMES.max.includes(tip), String(tip));
 }

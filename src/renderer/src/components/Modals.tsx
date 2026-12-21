@@ -54,7 +54,7 @@ export function Modals() {
   return (
     <>
       {modal && (
-        <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && closeModal()}>
+        <div data-testid="modal-overlay" className="overlay" onMouseDown={(e) => e.target === e.currentTarget && closeModal()}>
           {modal.kind === 'grid' && <GridDialog projectId={modal.projectId} />}
           {modal.kind === 'history' && <HistoryModal projectId={modal.projectId} />}
           {modal.kind === 'changelog' && <ChangelogModal />}
@@ -71,12 +71,12 @@ export function Modals() {
         </div>
       )}
       {install && (
-        <div className="overlay" style={{ zIndex: 54 }} onMouseDown={(e) => e.target === e.currentTarget && !install.locked && closeInstall()}>
+        <div data-testid="modal-overlay" className="overlay" style={{ zIndex: 54 }} onMouseDown={(e) => e.target === e.currentTarget && !install.locked && closeInstall()}>
           <InstallModal key={install.cli} cli={install.cli} />
         </div>
       )}
       {dialog && (
-        <div className="overlay" style={{ zIndex: 55 }} onMouseDown={(e) => e.target === e.currentTarget && closeDialog()}>
+        <div data-testid="modal-overlay" className="overlay" style={{ zIndex: 55 }} onMouseDown={(e) => e.target === e.currentTarget && closeDialog()}>
           <DialogView key={dialog.id} dialog={dialog} />
         </div>
       )}
@@ -91,10 +91,11 @@ function DialogView({ dialog }: { dialog: Dialog }) {
   if (dialog.kind === 'snippetVars') return <SnippetVarsDialog dialog={dialog} />;
   if (dialog.kind === 'prompt') {
     return (
-      <div className="modal" style={{ width: 440 }}>
-        <div className="modal-head"><h3>{dialog.title}</h3></div>
+      <div data-testid="dialog-prompt" className="modal" style={{ width: 440 }}>
+        <div className="modal-head"><h3 data-testid="dialog-prompt-title">{dialog.title}</h3></div>
         <div className="modal-body">
           <input
+            data-testid="dialog-prompt-input"
             className="input"
             autoFocus
             value={value}
@@ -104,16 +105,16 @@ function DialogView({ dialog }: { dialog: Dialog }) {
             onKeyDown={(e) => e.key === 'Enter' && dialog.onSubmit(value)}
           />
         </div>
-        <div className="modal-foot">
-          <button className="btn" onClick={closeDialog}>{tr("Anuluj")}</button>
-          <button className="btn primary" onClick={() => dialog.onSubmit(value)}>OK</button>
+        <div data-testid="dialog-prompt-foot" className="modal-foot">
+          <button data-testid="dialog-prompt-cancel" className="btn" onClick={closeDialog}>{tr("Anuluj")}</button>
+          <button data-testid="dialog-prompt-ok" className="btn primary" onClick={() => dialog.onSubmit(value)}>OK</button>
         </div>
       </div>
     );
   }
   return (
-    <div className={`modal${dialog.groups ? ' uw-dialog' : ''}`} style={{ width: dialog.groups ? 520 : 460 }}>
-      <div className="modal-head"><h3>{dialog.title}</h3></div>
+    <div data-testid="dialog-confirm" className={`modal${dialog.groups ? ' uw-dialog' : ''}`} style={{ width: dialog.groups ? 520 : 460 }}>
+      <div className="modal-head"><h3 data-testid="dialog-confirm-title">{dialog.title}</h3></div>
       <div className="modal-body">
         {dialog.url && (() => {
           const part = splitAddress(dialog.url);
@@ -121,7 +122,7 @@ function DialogView({ dialog }: { dialog: Dialog }) {
         })()}
         {dialog.body && <div className="muted" style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>{dialog.body}</div>}
         {dialog.groups && dialog.groups.length > 0 && (
-          <ul className="uw-groups">
+          <ul data-testid="uw-groups" className="uw-groups">
             {dialog.groups.map((g) => (
               <li key={g.key} className={`uw-group uw-${g.tone}`} data-group={g.key}>
                 <div className="uw-title">{g.title}</div>
@@ -132,19 +133,19 @@ function DialogView({ dialog }: { dialog: Dialog }) {
           </ul>
         )}
         {dialog.check && (
-          <label className="dialog-check" style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12 }}>
+          <label data-testid="dialog-confirm-check" className="dialog-check" style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12 }}>
             <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} />
             {dialog.check}
           </label>
         )}
       </div>
-      <div className="modal-foot">
+      <div data-testid="dialog-confirm-foot" className="modal-foot">
         {dialog.actions.filter((a) => a.side === 'left').map((a) => (
-          <button key={a.value} title={a.title} data-value={a.value} className="btn ghost foot-left" onClick={() => dialog.onChoose(a.value, checked)}>{a.label}</button>
+          <button key={a.value} data-testid={`confirm-action-${a.value}`} title={a.title} data-value={a.value} className="btn ghost foot-left" onClick={() => dialog.onChoose(a.value, checked)}>{a.label}</button>
         ))}
-        <button className="btn" onClick={closeDialog}>{dialog.cancelLabel ?? tr("Anuluj")}</button>
+        <button data-testid="confirm-cancel" className="btn" onClick={closeDialog}>{dialog.cancelLabel ?? tr("Anuluj")}</button>
         {dialog.actions.filter((a) => a.side !== 'left').map((a) => (
-          <button key={a.value} autoFocus={a.primary} title={a.title} data-value={a.value} className={`btn ${a.danger ? 'danger' : ''} ${a.primary ? 'primary' : ''}`} onClick={() => dialog.onChoose(a.value, checked)}>
+          <button key={a.value} data-testid={`confirm-${a.primary ? 'ok' : `action-${a.value}`}`} data-danger={a.danger || undefined} autoFocus={a.primary} title={a.title} data-value={a.value} className={`btn ${a.danger ? 'danger' : ''} ${a.primary ? 'primary' : ''}`} onClick={() => dialog.onChoose(a.value, checked)}>
             {a.label}
             {a.hint && <span className="btn-key">{a.hint}</span>}
           </button>
@@ -162,8 +163,8 @@ function SnippetVarsDialog({ dialog }: { dialog: Extract<Dialog, { kind: 'snippe
   const shown = fillSnippetVars(dialog.text, { ...Object.fromEntries(dialog.builtins.map((name) => [name, `{{${name}}}`])), ...values });
   const submit = () => dialog.onSubmit(values);
   return (
-    <div className="modal snippet-vars" style={{ width: 480 }}>
-      <div className="modal-head"><h3>{dialog.title}</h3></div>
+    <div data-testid="dialog-snippet-vars" className="modal snippet-vars" style={{ width: 480 }}>
+      <div className="modal-head"><h3 data-testid="dialog-snippet-vars-title">{dialog.title}</h3></div>
       <div className="modal-body">
         {dialog.fields.map((field, i) => (
           <div className="field" key={field.name}>
@@ -220,9 +221,9 @@ function HistoryModal({ projectId }: { projectId: string }) {
   const archive = fuzzyFilter(project.archive, q, (t) => t.name, 300);
 
   return (
-    <div className="modal wide">
+    <div data-testid="dialog-history" className="modal wide">
       <div className="modal-head">
-        <h3>{tr('Historia')} · {project.name}</h3>
+        <h3 data-testid="dialog-history-title">{tr('Historia')} · {project.name}</h3>
         {/* 1.0.7: a segmented switch (two views of one list), not two buttons of which one looks like the main action. */}
         <div className="tabs-switch" role="tablist" aria-label={tr('Historia')}>
           <button type="button" role="tab" aria-selected={view === 'sessions'} className={view === 'sessions' ? 'on' : ''} onClick={() => setView('sessions')}>{tr("Czaty Claude / Codex")} {sessions ? `(${sessions.length})` : ''}</button>
@@ -301,9 +302,9 @@ function SnippetEditor({ snippetId, projectId }: { snippetId: string | null; pro
     closeModal();
   };
   return (
-    <div className="modal">
+    <div data-testid="dialog-snippet" className="modal">
       <div className="modal-head">
-        <h3>{existing ? tr("Edytuj snippet") : tr("Nowy snippet")}</h3>
+        <h3 data-testid="dialog-snippet-title">{existing ? tr("Edytuj snippet") : tr("Nowy snippet")}</h3>
         <button className="btn ghost icon" onClick={closeModal}><IX /></button>
       </div>
       <div className="modal-body">
@@ -420,9 +421,9 @@ function ProjectEditor({ projectId }: { projectId: string }) {
   };
   const preview = { name, color, icon };
   return (
-    <div className="modal" onKeyDown={(e) => { if (matchesShortcut('modal.save', e)) { e.preventDefault(); save(); } }}>
+    <div data-testid="dialog-project" className="modal" onKeyDown={(e) => { if (matchesShortcut('modal.save', e)) { e.preventDefault(); save(); } }}>
       <div className="modal-head">
-        <h3>{tr("Edytuj projekt")}</h3>
+        <h3 data-testid="dialog-project-title">{tr("Edytuj projekt")}</h3>
         <button className="btn ghost icon" aria-label={tr("Zamknij edytor projektu")} onClick={closeModal}><IX /></button>
       </div>
       <div className="modal-body">

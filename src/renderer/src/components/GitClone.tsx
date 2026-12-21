@@ -70,10 +70,10 @@ function CloneDialog({ target, onClose }: { target: CloneTarget; onClose(): void
   const title = target.kind === 'here' ? tr('Sklonuj repozytorium tutaj') : tr('Klonuj repozytorium');
 
   return (
-    <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
-      <div className="modal git-clone" role="dialog" aria-modal="true" aria-labelledby="git-clone-title">
+    <div data-testid="modal-overlay" className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+      <div data-testid="dialog-git-clone" className="modal git-clone" role="dialog" aria-modal="true" aria-labelledby="git-clone-title">
         <div className="modal-head">
-          <h3 id="git-clone-title">{title}</h3>
+          <h3 data-testid="dialog-git-clone-title" id="git-clone-title">{title}</h3>
           <button className="btn ghost icon" disabled={busy} onClick={close} aria-label={tr('Zamknij')}><IX /></button>
         </div>
         <div className="modal-body">
@@ -106,7 +106,7 @@ function CloneDialog({ target, onClose }: { target: CloneTarget; onClose(): void
           {busy && <div className="git-clone-progress" role="status"><RefreshIcon spinning />{tr('Klonowanie…')}</div>}
           {error && <div className="git-clone-error" role="alert">{errorText(error)}</div>}
         </div>
-        <div className="modal-foot">
+        <div data-testid="dialog-git-clone-foot" className="modal-foot">
           <button className="btn" disabled={busy} onClick={close}>{tr('Anuluj')}</button>
           <button className="btn primary" disabled={!ready} onClick={() => void clone()}>{busy && <RefreshIcon spinning />}{tr('Klonuj')}</button>
         </div>

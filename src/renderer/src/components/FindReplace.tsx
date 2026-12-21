@@ -113,9 +113,9 @@ export function FindReplaceModal({ projectId }: { projectId: string }) {
   const toggle = (path: string) => setClosed((previous) => { const next = new Set(previous); if (!next.delete(path)) next.add(path); return next; });
 
   return (
-    <div className="modal find-replace">
+    <div data-testid="dialog-find-replace" className="modal find-replace">
       <div className="modal-head">
-        <h3>{tr('Znajdź i zamień w projekcie')} <span className="fr-project">{project.name}</span></h3>
+        <h3 data-testid="dialog-find-replace-title">{tr('Znajdź i zamień w projekcie')} <span className="fr-project">{project.name}</span></h3>
         <button className="btn ghost icon" onClick={closeModal} aria-label={tr('Zamknij')}><IX /></button>
       </div>
       <div className="fr-controls">

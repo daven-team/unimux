@@ -95,6 +95,7 @@ export function GridDividers({ layout, onPreview, onCommit }: {
         : { top: gridPos(box.pos), left: gridPos(box.start), width: `calc(${box.end - box.start} * (100% - ${CELL_GAP}px))` };
       return <div
         key={`${d.axis}:${d.line}:${d.from}`}
+        data-testid="grid-divider" data-kind={d.axis}
         className={`grid-divider ${d.axis}`}
         style={style}
         role="separator"

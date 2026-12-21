@@ -139,6 +139,7 @@ const TreeEntryRow = memo(function TreeEntryRow({ entry, depth, open, pos, size,
   // Pinned copies are mouse shortcuts only: hidden from assistive technology (the real row is in the tree).
   return (
     <button
+      data-testid="file-entry"
       className={`file-entry ${folder ? 'folder' : ''} ${selected ? 'selected' : ''} ${cut ? 'cut' : ''} ${dropTarget ? 'drop-target' : ''} ${ignored ? 'ignored' : ''}`}
       role={pinned ? undefined : 'treeitem'}
       aria-expanded={folder && !pinned ? open : undefined}
@@ -174,7 +175,7 @@ const TreeEntryRow = memo(function TreeEntryRow({ entry, depth, open, pos, size,
       }}
     >
       {!pinned && <Guides depth={depth} />}
-      {folder ? <span className={`tree-chevron ${open ? 'open' : ''}`}><TreeChevron /></span> : <span className="tree-twistie" />}
+      {folder ? <span data-testid="tree-chevron" className={`tree-chevron ${open ? 'open' : ''}`}><TreeChevron /></span> : <span className="tree-twistie" />}
       {folder ? <FolderIcon open={open} dot={dot} /> : <FileIcon name={entry.name} />}
       <span className="file-name">{entry.name}</span>
       {entry.kind === 'symlink' && <span className="muted">↗</span>}
@@ -592,6 +593,7 @@ export function ProjectExplorer({ project }: { project: Project }) {
       </div>
       <div
         ref={treeRef}
+        data-testid="explorer-tree"
         className={`explorer-tree ${dropTarget === '' ? 'drop-root' : ''}`}
         data-rows={entryCount}
         data-loading={listings.pending}

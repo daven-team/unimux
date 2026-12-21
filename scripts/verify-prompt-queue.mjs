@@ -12,6 +12,12 @@ import { join } from 'node:path';
 import { removeScratch, scrubAppEnv } from './app-env.mjs';
 import { killTree, sleep } from './ssh-ui-lib.mjs';
 import { isMainPage, spawnApp } from './real-app.mjs';
+import { tid, tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
+const QUEUE_TEXT = `${tid('queue-panel')} ${tid('queue-text')}`;
+const QUEUE_ITEM = `${tid('queue-panel')} ${tidStart('queue-item-')}`;
+const COMPOSE_TEXT = `${tid('queue-compose')} textarea`;
 
 const port = Number(process.env.MC_DEBUG_PORT ?? 9407);
 const shots = process.env.SHOTS ?? join(tmpdir(), 'unimux-queue-shots');
@@ -142,13 +148,13 @@ try {
     writeFileSync(file, Buffer.from(data, 'base64'));
     note(`shot   ${file}`);
   };
-  const cell = `document.querySelector('[data-cell-id="${cellId}"]')`;
-  const bar = `(${cell}?.querySelector('.queue-bar')?.textContent ?? '')`;
-  const pill = `(${cell}?.querySelector('.status-text')?.textContent ?? '')`;
+  const cell = `document.querySelector(${js(tid(`cell-${cellId}`))})`;
+  const bar = `(${cell}?.querySelector(${js(tid('queue-bar'))})?.textContent ?? '')`;
+  const pill = `(${cell}?.querySelector(${js(tidStart('status-'))})?.textContent ?? '')`;
   const click = (selector) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) throw new Error('missing ' + ${JSON.stringify(selector)}); el.click(); return true; })()`);
   const focusTerm = () => evaluate(`${cell}.querySelector('.xterm-helper-textarea').focus(), true`);
   const enter = async () => { for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) }); };
-  const items = () => evaluate(`[...document.querySelectorAll('.queue-panel .queue-text')].map((el) => el.textContent)`);
+  const items = () => evaluate(`[...document.querySelectorAll(${js(QUEUE_TEXT)})].map((el) => el.textContent)`);
 
   await until(`!!${cell}?.querySelector('.xterm-helper-textarea')`);
   check(await until(`/Kolejka 4/.test(${bar}) && /wstrzymana po ponownym uruchomieniu/.test(${bar})`, 10000), 'after the launch the saved queue is shown paused', await evaluate(bar));
@@ -157,9 +163,9 @@ try {
   check(received.length === 0, 'nothing was sent while paused', received.join(','));
 
   // Resume: no turn has ended in this run yet, so nothing goes by itself; "send next now" starts the chain.
-  await click(`[data-cell-id="${cellId}"] .queue-bar [aria-label="Wznów kolejkę"]`);
+  await click(`${tid(`cell-${cellId}`)} ${tid('queue-bar')} [aria-label="Wznów kolejkę"]`);
   check(await until(`/czeka na koniec tury/.test(${bar})`, 3000), 'resumed queue waits for a turn end', await evaluate(bar));
-  await click(`[data-cell-id="${cellId}"] .queue-bar [aria-label="Wyślij następny teraz"]`);
+  await click(`${tid(`cell-${cellId}`)} ${tid('queue-bar')} [aria-label="Wyślij następny teraz"]`);
   check(await until(`/Kolejka 3/.test(${bar})`, 3000), 'send now takes the first prompt off the queue', await evaluate(bar));
   const sawCountdown = await until(`/wysyłanie za/.test(${bar})`, 30000);
   check(sawCountdown, 'after the turn ends the next prompt counts down', await evaluate(bar));
@@ -183,31 +189,31 @@ try {
   // The shortcut opens the panel with the add field focused; add, edit, reorder.
   await focusTerm();
   for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'D', code: 'KeyD', windowsVirtualKeyCode: 68, modifiers: 2 | 8 });
-  check(await until(`document.activeElement?.closest('.queue-compose') !== null && !!document.activeElement?.closest('.queue-compose')`, 3000), 'Ctrl+Shift+D opens the panel with the add field focused');
+  check(await until(`document.activeElement?.closest(${js(tid('queue-compose'))}) !== null && !!document.activeElement?.closest(${js(tid('queue-compose'))})`, 3000), 'Ctrl+Shift+D opens the panel with the add field focused');
   await cdp('Input.insertText', { text: 'QUEUE_FIVE added in the panel' });
   await enter();
-  check(await until(`document.querySelectorAll('.queue-panel .queue-item').length === 2`, 3000), 'Enter adds the prompt', JSON.stringify(await items()));
+  check(await until(`document.querySelectorAll(${js(QUEUE_ITEM)}).length === 2`, 3000), 'Enter adds the prompt', JSON.stringify(await items()));
   // Edit the new one: click its text, replace it.
-  await evaluate(`[...document.querySelectorAll('.queue-panel .queue-text')][1].click(), true`);
-  await until(`!!document.querySelector('.queue-panel .queue-edit')`, 2000);
-  await evaluate(`document.querySelector('.queue-panel .queue-edit').select(), true`);
+  await evaluate(`[...document.querySelectorAll(${js(QUEUE_TEXT)})][1].click(), true`);
+  await until(`!!document.querySelector(${js(`${tid('queue-panel')} ${tid('queue-edit')}`)})`, 2000);
+  await evaluate(`document.querySelector(${js(`${tid('queue-panel')} ${tid('queue-edit')}`)}).select(), true`);
   await cdp('Input.insertText', { text: 'QUEUE_FIVE edited in the panel' });
   await enter();
-  check(await until(`[...document.querySelectorAll('.queue-panel .queue-text')].some((el) => el.textContent === 'QUEUE_FIVE edited in the panel')`, 2000), 'a prompt is edited in place', JSON.stringify(await items()));
+  check(await until(`[...document.querySelectorAll(${js(QUEUE_TEXT)})].some((el) => el.textContent === 'QUEUE_FIVE edited in the panel')`, 2000), 'a prompt is edited in place', JSON.stringify(await items()));
   // Drag the second prompt above the first.
   await evaluate(`(() => {
-    const rows = [...document.querySelectorAll('.queue-panel .queue-item')];
+    const rows = [...document.querySelectorAll(${js(QUEUE_ITEM)})];
     const dt = new DataTransfer();
     const fire = (el, type) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }));
     fire(rows[1], 'dragstart'); fire(rows[0], 'dragover'); fire(rows[0], 'drop'); fire(rows[1], 'dragend');
     return true;
   })()`);
-  check(await until(`document.querySelector('.queue-panel .queue-text')?.textContent === 'QUEUE_FIVE edited in the panel'`, 2000), 'dragging reorders the queue', JSON.stringify(await items()));
+  check(await until(`document.querySelector(${js(QUEUE_TEXT)})?.textContent === 'QUEUE_FIVE edited in the panel'`, 2000), 'dragging reorders the queue', JSON.stringify(await items()));
   await shot('4-panel');
 
   // Resume from the panel: the agent is idle at its prompt, so the two prompts go out one per turn.
-  await evaluate(`[...document.querySelectorAll('.queue-panel .queue-panel-foot button')].find((b) => b.textContent === 'Wznów kolejkę').click(), true`);
-  check(await until(`${JSON.stringify(received)}.length >= 0 && document.querySelectorAll('.queue-panel .queue-item').length === 0`, 60000), 'the resumed queue empties');
+  await evaluate(`[...document.querySelectorAll(${js(`${tid('queue-panel')} ${tid('queue-panel-foot')} button`)})].find((b) => b.textContent === 'Wznów kolejkę').click(), true`);
+  check(await until(`${JSON.stringify(received)}.length >= 0 && document.querySelectorAll(${js(QUEUE_ITEM)}).length === 0`, 60000), 'the resumed queue empties');
   await until(`false`, 3000);
   check(JSON.stringify(received.slice(3)) === JSON.stringify(['QUEUE_FIVE', 'QUEUE_FOUR']), 'the reordered prompts arrived in the new order', received.join(','));
   check(prompts.get('QUEUE_FIVE')?.includes('QUEUE_FIVE edited in the panel'), 'the edited text was sent', JSON.stringify(prompts.get('QUEUE_FIVE')?.slice(0, 120)));
@@ -217,12 +223,12 @@ try {
   await focusTerm();
   await cdp('Input.insertText', { text: 'half typed' });
   await sleep(500);
-  await evaluate(`document.querySelector('.queue-compose textarea')?.focus(), true`);
-  if (!(await evaluate(`!!document.querySelector('.queue-compose textarea')`))) {
+  await evaluate(`document.querySelector(${js(COMPOSE_TEXT)})?.focus(), true`);
+  if (!(await evaluate(`!!document.querySelector(${js(COMPOSE_TEXT)})`))) {
     await focusTerm();
     for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'D', code: 'KeyD', windowsVirtualKeyCode: 68, modifiers: 2 | 8 });
-    await until(`!!document.querySelector('.queue-compose textarea')`, 2000);
-    await evaluate(`document.querySelector('.queue-compose textarea').focus(), true`);
+    await until(`!!document.querySelector(${js(COMPOSE_TEXT)})`, 2000);
+    await evaluate(`document.querySelector(${js(COMPOSE_TEXT)}).focus(), true`);
   }
   await cdp('Input.insertText', { text: 'QUEUE_SIX must wait' });
   await enter();

@@ -22,13 +22,13 @@ export function FilePreview({ projectId, relativePath }: { projectId: string; re
   if (!project) return null;
   const path = fullProjectPath(project.path, relativePath);
   return (
-    <div className="modal wide file-preview file-workspace-preview">
+    <div data-testid="dialog-file-preview" className="modal wide file-preview file-workspace-preview">
       <div className="modal-head">
         <FileIcon name={relativePath} />
-        <h3 title={relativePath}>{relativePath.split('/').pop()}</h3>
+        <h3 data-testid="dialog-file-preview-title" title={relativePath}>{relativePath.split('/').pop()}</h3>
         <button className="btn ghost icon" aria-label={tr("Zamknij podgląd pliku")} onClick={closeModal}><IX /></button>
       </div>
-      <div className="file-editor-toolbar">
+      <div data-testid="file-editor-toolbar" className="file-editor-toolbar">
         <FileBreadcrumb projectName={project.name} relativePath={relativePath} fullPath={path} />
         {preview && preview.kind !== 'error' && <span className="muted">{new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(preview.size / 1024)} KB</span>}
         {preview?.kind === 'text' && <button className={`btn ghost icon ${wrap ? 'active' : ''}`} title={tr('Zawijaj wiersze')} aria-label={tr('Zawijaj wiersze')} aria-pressed={wrap} onClick={() => setWrap((v) => !v)}><FileActionIcon kind="wrap" /></button>}

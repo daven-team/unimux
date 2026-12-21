@@ -34,9 +34,9 @@ export function DiffLines({ lines, width, label, finder, children }: { lines: re
   useFileFinder(finder, find.open);
   return (
     <div className="find-host" onKeyDown={find.onKeyDown}>
-      <div ref={scroller} className="git-diff" role="table" tabIndex={0} aria-label={label} style={{ ['--ln' as string]: `${width}ch` }}>
+      <div ref={scroller} data-testid="git-diff" className="git-diff" role="table" tabIndex={0} aria-label={label} style={{ ['--ln' as string]: `${width}ch` }}>
         {lines.map((line, i) => (
-          <div key={i} className={`git-diff-line ${line.kind}`} role="row" data-line={i}>
+          <div key={i} data-testid="git-diff-line" data-kind={line.kind} className={`git-diff-line ${line.kind}`} role="row" data-line={i}>
             <span className="ln" aria-hidden>{line.oldNo ?? ''}</span>
             <span className="ln" aria-hidden>{line.newNo ?? ''}</span>
             <span className="sign" aria-hidden>{line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : ''}</span>

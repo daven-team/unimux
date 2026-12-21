@@ -230,7 +230,7 @@ export function AutomationPanel() {
     e.currentTarget.querySelector<HTMLButtonElement>(`[data-tab="${next}"]`)?.focus();
   };
 
-  return <section ref={section} className="automation-panel team-panel" aria-label={tr('Zadania i wiadomości agentów')} style={height ? { '--automation-height': `${height}px` } as CSSProperties : undefined}>
+  return <section ref={section} data-testid="automation-panel" className="automation-panel team-panel" aria-label={tr('Zadania i wiadomości agentów')} style={height ? { '--automation-height': `${height}px` } as CSSProperties : undefined}>
     <PanelSplitter section={section} height={height} onChange={changeHeight} />
     <header className="team-head">
       <strong className="team-title">{tr('Zespół AI')}</strong>
@@ -736,6 +736,7 @@ function PanelSplitter({ section, height, onChange }: { section: React.RefObject
     setTimeout(d.release, 0);
   };
   return <div
+    data-testid="automation-splitter" data-state={dragging ? 'dragging' : undefined}
     className={`automation-splitter ${dragging ? 'dragging' : ''}`}
     role="separator"
     aria-orientation="horizontal"

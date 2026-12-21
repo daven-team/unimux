@@ -8,6 +8,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { removeScratch, scratchHome, scrubAppEnv } from './app-env.mjs';
 import { isMainPage, measurementNeedsCompleteApp, processTree, spawnApp } from './real-app.mjs';
+import { tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
+const CELL = `${tidStart('cell-')}[data-cell-id]`;
 
 // Numbers from an app that still answers MC_NOT_YET mean nothing: blocked until every package it calls landed.
 measurementNeedsCompleteApp();
@@ -47,7 +51,7 @@ try {
   socket.addEventListener('message', (e) => { const m = JSON.parse(e.data); const p = pending.get(m.id); if (p) { pending.delete(m.id); m.error ? p.rej(new Error(m.error.message)) : p.res(m.result); } });
   await cdp('Runtime.enable');
   let bootMs = null;
-  for (let i = 0; i < 300; i++) { if (await evaluate('Boolean(document.querySelector(".cell .xterm"))')) { bootMs = Date.now() - t0; break; } await sleep(100); }
+  for (let i = 0; i < 300; i++) { if (await evaluate(`Boolean(document.querySelector(${js(`${CELL} .xterm`)}))`)) { bootMs = Date.now() - t0; break; } await sleep(100); }
   await sleep(4000); // let the shells settle
   const nav = await evaluate(`JSON.stringify((() => { const n = performance.getEntriesByType('navigation')[0]; const p = Object.fromEntries(performance.getEntriesByType('paint').map(e => [e.name, Math.round(e.startTime)])); return { dcl: Math.round(n.domContentLoadedEventEnd), load: Math.round(n.loadEventEnd), ...p }; })())`);
   const mem = await evaluate(`JSON.stringify({ heapMB: Math.round(performance.memory.usedJSHeapSize / 1048576), dom: document.getElementsByTagName('*').length, terms: document.querySelectorAll('.xterm').length })`);

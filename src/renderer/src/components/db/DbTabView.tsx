@@ -123,7 +123,7 @@ function SqlPreview({ sql, onClose, onSave }: { sql: string; onClose: () => void
   const { tr } = useI18n();
   return (
     <div className="db-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}>
-      <div className="modal db-preview" role="dialog" aria-label={tr('SQL zmian')}>
+      <div data-testid="dialog-db-preview" className="modal db-preview" role="dialog" aria-label={tr('SQL zmian')}>
         <div className="modal-head"><h3>{tr('SQL zmian')}</h3><button className="btn ghost icon" aria-label={tr('Zamknij')} onClick={onClose}><IX /></button></div>
         <div className="modal-body"><pre className="db-preview-sql">{sql}</pre></div>
         <div className="modal-foot">

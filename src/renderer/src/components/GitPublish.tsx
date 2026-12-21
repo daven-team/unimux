@@ -320,17 +320,17 @@ function PublishDialog({ projectId, defaultName, branch, opts, onClose, onChange
   }
 
   return (
-    <div className="overlay gh-publish-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
-      <div className="modal gh-publish" role="dialog" aria-modal="true" aria-labelledby="gh-publish-title">
+    <div data-testid="modal-overlay" className="overlay gh-publish-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+      <div data-testid="dialog-git-publish" className="modal gh-publish" role="dialog" aria-modal="true" aria-labelledby="gh-publish-title">
         <div className="modal-head">
-          <h3 id="gh-publish-title">{tr('Opublikuj na GitHubie')}</h3>
+          <h3 data-testid="dialog-git-publish-title" id="gh-publish-title">{tr('Opublikuj na GitHubie')}</h3>
           <button className="btn ghost icon" disabled={busy} onClick={close} aria-label={tr('Zamknij')}><IX /></button>
         </div>
         <div className="modal-body">
           {body}
           {problemBox}
         </div>
-        <div className="modal-foot">
+        <div data-testid="dialog-git-publish-foot" className="modal-foot">
           {phase === 'device' && <button className="btn" onClick={cancelSignIn}>{tr('Anuluj')}</button>}
           {phase === 'done' && result && <>
             <button className="btn" onClick={() => window.mc.openExternal(result.htmlUrl)}>{tr('Otwórz na GitHubie')}</button>

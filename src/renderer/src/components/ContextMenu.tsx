@@ -139,7 +139,7 @@ export function ContextMenuHost() {
   const subItems = openSub && 'submenu' in openSub ? openSub.submenu : null;
   const renderItems = (items: MenuItem[], top: boolean, icons: boolean) => items.map((item, i) => {
         if ('sep' in item) return <div key={i} className="menu-sep" role="separator" />;
-        if ('header' in item) return <div key={i} className="menu-label">{item.header}</div>;
+        if ('header' in item) return <div key={i} data-testid="context-menu-header" className="menu-label">{item.header}</div>;
         if ('colors' in item)
           return (
             <div key={i} className="colors" onMouseEnter={top ? () => setSub(null) : undefined}>
@@ -152,7 +152,7 @@ export function ContextMenuHost() {
           const open = top && sub?.index === i;
           const show = (focus: boolean) => (el: HTMLElement) => { if (!item.disabled && item.submenu.length) setSub({ index: i, anchor: el.getBoundingClientRect(), focus }); };
           return (
-            <button key={i} type="button" role="menuitem" aria-haspopup="menu" aria-expanded={open} data-sub={top ? i : undefined} tabIndex={item.disabled ? -1 : 0}
+            <button key={i} data-testid="context-menu-item" type="button" role="menuitem" aria-haspopup="menu" aria-expanded={open} data-sub={top ? i : undefined} tabIndex={item.disabled ? -1 : 0}
               className={`menu-item has-sub ${open ? 'open' : ''} ${item.disabled ? 'disabled' : ''}`} aria-disabled={item.disabled || undefined}
               onMouseEnter={(e) => show(false)(e.currentTarget)}
               onClick={(e) => show(true)(e.currentTarget)}>
@@ -163,20 +163,20 @@ export function ContextMenuHost() {
           );
         }
         return (
-          <button key={i} type="button" role="menuitem" tabIndex={item.disabled ? -1 : 0} className={`menu-item ${item.danger ? 'danger' : ''} ${item.disabled ? 'disabled' : ''}`} aria-disabled={item.disabled || undefined}
+          <button key={i} data-testid="context-menu-item" type="button" role="menuitem" tabIndex={item.disabled ? -1 : 0} className={`menu-item ${item.danger ? 'danger' : ''} ${item.disabled ? 'disabled' : ''}`} aria-disabled={item.disabled || undefined}
             onMouseEnter={top ? () => setSub(null) : undefined}
             onClick={() => { if (item.disabled) return; close(); item.onClick(); }}>
             {icons && <span className="menu-icon" aria-hidden="true">{item.icon}</span>}
             <span style={{ flex: 1 }}>{item.color && <span className="menu-swatch" style={{ background: item.color }} aria-hidden="true" />}{item.label}</span>
-            {item.hint && <span className="kbd">{item.hint}</span>}
+            {item.hint && <span data-testid="context-menu-hint" className="kbd">{item.hint}</span>}
           </button>
         );
       });
   return (
-    <div className={`menu ${withIcons ? 'with-icons' : ''}`} role="menu" ref={ref} style={{ left: pos.x, top: pos.y }} onContextMenu={(e) => e.preventDefault()}>
+    <div data-testid="context-menu" className={`menu ${withIcons ? 'with-icons' : ''}`} role="menu" ref={ref} style={{ left: pos.x, top: pos.y }} onContextMenu={(e) => e.preventDefault()}>
       {renderItems(menu.items, true, withIcons)}
       {sub && subItems && (
-        <div className={`menu submenu ${iconsIn(subItems) ? 'with-icons' : ''}`} role="menu" ref={subRef} style={{ left: subPos.x, top: subPos.y }}>
+        <div data-testid="context-menu-sub" className={`menu submenu ${iconsIn(subItems) ? 'with-icons' : ''}`} role="menu" ref={subRef} style={{ left: subPos.x, top: subPos.y }}>
           {renderItems(subItems, false, iconsIn(subItems))}
         </div>
       )}

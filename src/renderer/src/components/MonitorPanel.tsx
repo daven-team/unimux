@@ -138,12 +138,12 @@ export function MonitorPanel() {
         <div className="monitor-section">{tr('Komórki')}</div>
         {!cells.length && <PanelEmpty><p>{tr('Żadna komórka nie jest uruchomiona.')}</p></PanelEmpty>}
         {cells.map(({ cell, info }) => { const folded = collapsed.has(cell.cellId); return (
-          <div key={cell.cellId} className={`monitor-cell ${folded ? 'collapsed' : ''}`} data-cell={cell.cellId}>
+          <div key={cell.cellId} data-testid={`monitor-cell-${cell.cellId}`} className={`monitor-cell ${folded ? 'collapsed' : ''}`} data-cell={cell.cellId}>
             <div className="monitor-cell-head">
               <button type="button" className="monitor-toggle" aria-expanded={!folded} title={toggleTitle(folded)} onClick={() => toggleCollapsed(cell.cellId)}>
                 <span className="monitor-chevron"><IChevron /></span>
                 <span className="monitor-name">
-                  <span className="monitor-cell-label" title={info.label}>{info.label}</span>
+                  <span data-testid="monitor-label" className="monitor-cell-label" title={info.label}>{info.label}</span>
                   <span className="monitor-project" title={info.project}>{info.project}</span>
                 </span>
               </button>
@@ -154,8 +154,8 @@ export function MonitorPanel() {
               </span>
             </div>
             {!folded && cell.rows.map((row) => (
-              <div key={row.pid} className="monitor-row" title={`${row.name} · PID ${row.pid}`}>
-                <span className="monitor-proc" style={{ paddingLeft: 8 + row.depth * 10 }}>{row.name}</span>
+              <div key={row.pid} data-testid="monitor-row" className="monitor-row" title={`${row.name} · PID ${row.pid}`}>
+                <span data-testid="monitor-proc" className="monitor-proc" style={{ paddingLeft: 8 + row.depth * 10 }}>{row.name}</span>
                 <Usage cpu={row.cpu} mem={row.mem} />
                 <span className="monitor-actions">
                   {!/^(openconsole|conhost)(\.exe)?$/i.test(row.name) && (
@@ -174,8 +174,8 @@ export function MonitorPanel() {
           {appCollapsed && <Usage cpu={appCpu} mem={appMem} />}
         </div>
         {!appCollapsed && sample.app.map((row) => (
-          <div key={row.pid} className="monitor-row monitor-app-row" title={`${row.name} · PID ${row.pid}`}>
-            <span className="monitor-proc">{appLabel(row)}</span>
+          <div key={row.pid} data-testid="monitor-app-row" className="monitor-row monitor-app-row" title={`${row.name} · PID ${row.pid}`}>
+            <span data-testid="monitor-proc" className="monitor-proc">{appLabel(row)}</span>
             <Usage cpu={row.cpu} mem={row.mem} />
             <span className="monitor-actions" />
           </div>

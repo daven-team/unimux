@@ -28,6 +28,9 @@ import { isMainPage, measurementNeedsCompleteApp } from './real-app.mjs';
 // Numbers from an app that still answers MC_NOT_YET mean nothing: blocked until every package it calls landed.
 measurementNeedsCompleteApp();
 import { launchApp, sleep } from './ssh-ui-lib.mjs';
+import { tid, tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
 
 const opt = (name, fallback) => { const a = process.argv.find((x) => x.startsWith(`--${name}=`)); return a ? a.slice(name.length + 3) : fallback; };
 
@@ -301,10 +304,10 @@ try {
   await app.until(`(() => { const t = window.__mc.terminals.xterm(${JSON.stringify(T.a16.cells[4].id)}); return t && t.buffer.active.length > 5000; })()`, 'scrollback filled', 60000);
   await ev('document.activeElement?.blur(), true');
   // Every grid visited once (its cells start, its WebGL contexts exist): the runs measure switching, not first starts.
-  const selectTab = (id) => click(`.tab.grid-tab[data-workspace-id="grid:${id}"]`);
-  const selectProject = (name) => click('.sidebar .project .name', name);
+  const selectTab = (id) => click(tid(`workspace-tab-${id}`));
+  const selectProject = (name) => click(`${tid('sidebar')} ${tidStart('project-item-')} ${tid('project-name')}`, name);
   /** A rail tile: a click on the tile of the open panel would fold the side panel instead. */
-  const showPanel = async (id) => { if (!(await ev(`document.querySelector('#${id}-view')?.getAttribute('aria-selected') === 'true' && !document.querySelector('.sidebar.collapsed')`))) await click(`#${id}-view`); };
+  const showPanel = async (id) => { if (!(await ev(`document.querySelector('#${id}-view')?.getAttribute('aria-selected') === 'true' && !document.querySelector(${js(`${tid('sidebar')}[data-state="collapsed"]`)})`))) await click(`#${id}-view`); };
   await showPanel('projects');
   // The first visits are measured once (no reps), after the background start (BACKGROUND_MAX_CELLS = 12) started the 12-cell
   // grid and the window was idle for a while; the 4-cell grid was not started.
@@ -325,7 +328,7 @@ try {
     });
     await measure('tab settings-grid', async () => {
       for (let i = 0; i < reps; i++) {
-        await click('.tb-btn[aria-label="Settings"]'); await sleep(700);
+        await click(tid('titlebar-settings')); await sleep(700);
         await selectTab('a16'); await sleep(700);
       }
     });
@@ -348,7 +351,7 @@ try {
     await measure('scroll wheel long', async () => { for (let i = 0; i < reps; i++) { await wheel(quiet, 40, -120); await wheel(quiet, 40, 120); } });
     await measure('scroll scrollbar drag', async () => {
       for (let i = 0; i < reps; i++) {
-        const p = await ev(`(() => { const el = window.__mc.terminals.xterm(${JSON.stringify(quiet)}).element.querySelector('.scrollbar.vertical .slider'); if (!el) return null; const r = el.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + Math.max(2, r.height / 2)) }; })()`);
+        const p = await ev(`(() => { const el = window.__mc.terminals.xterm(${JSON.stringify(quiet)}).element.querySelector('[class~="scrollbar"][class~="vertical"] [class~="slider"]'); /* xterm.js's own scrollbar: no test id, its classes as attributes */ if (!el) return null; const r = el.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + Math.max(2, r.height / 2)) }; })()`);
         if (!p) throw new Error('no scrollbar slider');
         const b = await box(quiet);
         await drag(p, 0, -(p.y - b.top - 4), 40);
@@ -359,10 +362,10 @@ try {
   }
   if (only.has('panels')) {
     await measure('settings sections', async () => {
-      await click('.tb-btn[aria-label="Settings"]'); await sleep(800);
-      const n = await ev(`document.querySelectorAll('.settings-nav [role=tab]').length`);
+      await click(tid('titlebar-settings')); await sleep(800);
+      const n = await ev(`document.querySelectorAll(${js(tidStart('settings-section-'))}).length`);
       for (let r = 0; r < Math.max(1, Math.round(reps / 2)); r++) for (let i = 0; i < n; i++) {
-        const p = await ev(`(() => { const r = document.querySelectorAll('.settings-nav [role=tab]')[${i}].getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+        const p = await ev(`(() => { const r = document.querySelectorAll(${js(tidStart('settings-section-'))})[${i}].getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
         await mouse('mousePressed', p.x, p.y); await mouse('mouseReleased', p.x, p.y); await sleep(450);
       }
       await selectTab('a16');
@@ -370,14 +373,14 @@ try {
     await measure('git panel + commit', async () => {
       for (let i = 0; i < reps; i++) {
         await showPanel('git'); await sleep(900);
-        await click('.git-commit'); await sleep(700);
+        await click(tid('git-commit')); await sleep(700);
         await key('Escape', 'Escape', 27, 0); await sleep(300);
         await showPanel('projects'); await sleep(600);
       }
     });
     await measure('git history scroll', async () => {
       await showPanel('git'); await sleep(900);
-      const p = await center('.git-log');
+      const p = await center(tid('git-log'));
       for (let i = 0; i < reps * 10; i++) { await mouse('mouseWheel', p.x, p.y, { button: 'none', deltaX: 0, deltaY: 200 }); await sleep(16); }
       for (let i = 0; i < reps * 10; i++) { await mouse('mouseWheel', p.x, p.y, { button: 'none', deltaX: 0, deltaY: -200 }); await sleep(16); }
       await showPanel('projects'); await sleep(400);
@@ -385,11 +388,11 @@ try {
     for (const id of ['files', 'waiting', 'monitor']) {
       await measure(`${id} panel`, async () => { for (let i = 0; i < reps; i++) { await showPanel(id); await sleep(700); await showPanel('projects'); await sleep(600); } });
     }
-    await measure('ai team panel', async () => { for (let i = 0; i < reps; i++) { await click('.team-toggle'); await sleep(700); await click('.team-toggle'); await sleep(600); } });
+    await measure('ai team panel', async () => { for (let i = 0; i < reps; i++) { await click(tid('team-toggle')); await sleep(700); await click(tid('team-toggle')); await sleep(600); } });
     await measure('command palette', async () => { for (let i = 0; i < reps; i++) { await key('k', 'KeyK', 75, 2); await sleep(500); await app.insertText('gr'); await sleep(400); await key('Escape', 'Escape', 27, 0); await sleep(500); } });
-    await measure('all tabs menu', async () => { for (let i = 0; i < reps; i++) { await click('.tabs-all'); await sleep(500); await key('Escape', 'Escape', 27, 0); await sleep(500); } });
+    await measure('all tabs menu', async () => { for (let i = 0; i < reps; i++) { await click(tid('workspace-tabs-all')); await sleep(500); await key('Escape', 'Escape', 27, 0); await sleep(500); } });
     await measure('conversation search', async () => { for (let i = 0; i < reps; i++) { await key('f', 'KeyF', 70, 3); await sleep(700); await key('Escape', 'Escape', 27, 0); await sleep(500); } });
-    await measure('limits fold', async () => { for (let i = 0; i < reps; i++) { await click('.usage-head'); await sleep(500); await click('.usage-head'); await sleep(500); } });
+    await measure('limits fold', async () => { for (let i = 0; i < reps; i++) { await click(tid('usage-head')); await sleep(500); await click(tid('usage-head')); await sleep(500); } });
   }
   if (only.has('resize')) {
     await measure('resize window', async () => {
@@ -400,13 +403,13 @@ try {
       }
     });
     await measure('resize sidebar', async () => {
-      for (let i = 0; i < reps; i++) { const p = await center('.panel-resize.edge-sidebar'); await drag(p, 120, 0); await sleep(300); await drag({ x: p.x + 120, y: p.y }, -120, 0); await sleep(400); }
+      for (let i = 0; i < reps; i++) { const p = await center(tid('panel-resize-sidebar')); await drag(p, 120, 0); await sleep(300); await drag({ x: p.x + 120, y: p.y }, -120, 0); await sleep(400); }
     });
     await measure('resize grid divider', async () => {
-      for (let i = 0; i < reps; i++) { const p = await center('.grid-divider.col, .grid-divider'); await drag(p, 100, 0); await sleep(300); await drag({ x: p.x + 100, y: p.y }, -100, 0); await sleep(400); }
+      for (let i = 0; i < reps; i++) { const p = await center(`${tid('grid-divider')}[data-kind="col"], ${tid('grid-divider')}`); await drag(p, 100, 0); await sleep(300); await drag({ x: p.x + 100, y: p.y }, -100, 0); await sleep(400); }
     });
     await measure('resize limits handle', async () => {
-      for (let i = 0; i < reps; i++) { const p = await center('.usage-resize'); if (!p) throw new Error('no limits handle'); await drag(p, 0, -80); await sleep(300); await drag({ x: p.x, y: p.y - 80 }, 0, 80); await sleep(400); }
+      for (let i = 0; i < reps; i++) { const p = await center(tid('usage-resize')); if (!p) throw new Error('no limits handle'); await drag(p, 0, -80); await sleep(300); await drag({ x: p.x, y: p.y - 80 }, 0, 80); await sleep(400); }
     });
   }
   if (only.has('window')) {

@@ -244,7 +244,7 @@ export function DetachedApp() {
       <DetachedTitleBar />
       <div className="detached-body">
         {kind === 'grid'
-          ? <div className="terminal-workspace"><GridView /></div>
+          ? <div data-testid="terminal-workspace" className="terminal-workspace"><GridView /></div>
           : <div className="file-pane"><LazyScreen load={view === 'redis' ? loadRedisTab : view === 'db' ? loadDbTab : loadFileEditor} key={view} /></div>}
       </div>
       <ErrorBoundary name="modals" fallback={(retry) => <PanelFallback retry={() => { setUi({ modal: null }); retry(); }} className="modal-failed" />}><Modals /></ErrorBoundary>
@@ -256,7 +256,7 @@ export function DetachedApp() {
 
 function DetachedToast() {
   const t = useStore((st) => st.ui.toast);
-  return t ? <div className={`toast ${t.kind}`}>{t.text}</div> : null;
+  return t ? <div data-testid="toast" data-kind={t.kind} className={`toast ${t.kind}`}>{t.text}</div> : null;
 }
 
 function DetachedTitleBar() {

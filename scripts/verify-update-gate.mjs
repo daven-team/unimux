@@ -217,7 +217,7 @@ async function until(fn, timeoutMs, label) {
 
 const GATE_PAGE = /update-splash\/index\.html/;
 const MAIN_PAGE = /^https?:\/\/tauri\.localhost\/(index\.html)?(\?|#|$)/;
-const stageOf = (page) => page.evaluate(`(() => { const c = document.querySelector('.card'); return c ? { stage: c.dataset.stage, title: document.getElementById('title').textContent, versions: document.getElementById('versions').textContent, status: document.getElementById('status').textContent, percent: document.getElementById('percent').textContent } : null; })()`);
+const stageOf = (page) => page.evaluate(`(() => { const c = document.getElementById('card'); return c ? { stage: c.dataset.stage, title: document.getElementById('title').textContent, versions: document.getElementById('versions').textContent, status: document.getElementById('status').textContent, percent: document.getElementById('percent').textContent } : null; })()`);
 
 function prepare(name, updateMode) {
   const dir = join(scratch, name);

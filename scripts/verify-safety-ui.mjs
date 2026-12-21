@@ -9,6 +9,16 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { launchApp, scratchRoot, sleep, sshState, writeState } from './ssh-ui-lib.mjs';
+import { tid, tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
+const DIALOG = `${tid('modal-overlay')} > ${tidStart('dialog-')}`;
+const FOOT_BUTTON = `${tid('dialog-confirm-foot')} button`;
+const DANGER = `${FOOT_BUTTON}[data-danger]`;
+const EDITOR = `${tid('file-editor')} .cm-content`;
+const CONFLICT = tid('file-disk-conflict');
+const SAVE_CONFLICT = `${CONFLICT}[data-state="save"]`;
+const CONFLICT_BUTTON = `${tid('file-disk-conflict-actions')} button`;
 
 const root = scratchRoot('safety');
 const project = join(root, 'project');
@@ -48,28 +58,28 @@ try {
   // ── worktree removal ──
   await until(`document.querySelectorAll('button[aria-label="Zamknij komórkę"]').length === 2`, 'two cells');
   await click('button[aria-label="Zamknij komórkę"]');
-  await until(`!!document.querySelector('.modal .modal-body') && document.querySelector('.modal').textContent.includes('Niezatwierdzone pliki: 1')`, 'first removal dialog with counts');
-  const first = await text('.modal');
+  await until(`!!document.querySelector(${js(DIALOG)}) && document.querySelector(${js(DIALOG)}).textContent.includes('Niezatwierdzone pliki: 1')`, 'first removal dialog with counts');
+  const first = await text(DIALOG);
   if (!first.includes('Commity, których nie ma w main: 1')) throw new Error(`first dialog lacks the commit count: ${first}`);
   ok('the removal dialog shows 1 uncommitted file and 1 unmerged commit');
-  await click('.modal-foot button', 'Usuń worktree i branch');
-  await until(`[...document.querySelectorAll('.modal-foot button.danger')].some((b) => b.textContent.includes('Usuń mimo to'))`, 'second confirmation');
-  const second = await evaluate(`[...document.querySelectorAll('.modal-foot button.danger')].map((b) => b.textContent).join(' | ')`);
+  await click(FOOT_BUTTON, 'Usuń worktree i branch');
+  await until(`[...document.querySelectorAll(${js(DANGER)})].some((b) => b.textContent.includes('Usuń mimo to'))`, 'second confirmation');
+  const second = await evaluate(`[...document.querySelectorAll(${js(DANGER)})].map((b) => b.textContent).join(' | ')`);
   if (!second.includes('pliki (1)') || !second.includes('commity (1)')) throw new Error(`second confirmation lacks the counts: ${second}`);
   if (!existsSync(join(worktree, 'scratch.txt'))) throw new Error('the worktree was touched before the second confirmation');
   ok(`a second, red confirmation asks: "${second}"`);
   // The agent writes one more file while the user reads the dialog: the removal stops and asks again with the new count.
   writeFileSync(join(worktree, 'later.txt'), 'written after the confirmation\n');
-  await click('.modal-foot button.danger', 'Usuń mimo to');
+  await click(DANGER, 'Usuń mimo to');
   await until(`document.querySelectorAll('button[aria-label="Zamknij komórkę"]').length === 1`, 'cell closed');
-  await until(`!!document.querySelector('.modal') && document.querySelector('.modal').textContent.includes('nowa praca') && document.querySelector('.modal').textContent.includes('pliki (2)')`, 'third confirmation with the new count');
+  await until(`!!document.querySelector(${js(DIALOG)}) && document.querySelector(${js(DIALOG)}).textContent.includes('nowa praca') && document.querySelector(${js(DIALOG)}).textContent.includes('pliki (2)')`, 'third confirmation with the new count');
   if (!existsSync(join(worktree, 'later.txt'))) throw new Error('the worktree was removed although more work appeared');
   ok('work added after the confirmation stops the removal and asks again: files (2)');
-  await click('.modal-foot button.danger', 'Usuń mimo to');
+  await click(DANGER, 'Usuń mimo to');
   const t0 = Date.now();
   // The folder goes first, the branch right after it.
   while ((existsSync(worktree) || git(project, 'branch', '--list', 'mc/agent').trim()) && Date.now() - t0 < 20000) await sleep(200);
-  const toast = await text('.toast');
+  const toast = await text(tid('toast'));
   if (toast && !toast.includes('Usunięto worktree')) throw new Error(`unexpected toast: ${toast}`);
   if (existsSync(worktree)) throw new Error('the worktree folder is still there');
   if (git(project, 'branch', '--list', 'mc/agent').trim()) throw new Error('the branch is still there');
@@ -77,11 +87,11 @@ try {
 
   // ── a clean tab reloads ──
   await click('#files-view');
-  await until(`!!document.querySelector('.file-entry[title="clean.txt"]')`, 'file tree');
-  await click('.file-entry[title="clean.txt"]');
-  await until(`document.querySelector('.file-editor .cm-content')?.textContent.includes('first version')`, 'clean file open');
+  await until(`!!document.querySelector(${js(`${tid('file-entry')}[title="clean.txt"]`)})`, 'file tree');
+  await click(`${tid('file-entry')}[title="clean.txt"]`);
+  await until(`document.querySelector(${js(EDITOR)})?.textContent.includes('first version')`, 'clean file open');
   writeFileSync(join(project, 'clean.txt'), 'second version from an agent\n');
-  await until(`document.querySelector('.file-editor .cm-content')?.textContent.includes('second version from an agent')`, 'clean tab reloaded', 15000);
+  await until(`document.querySelector(${js(EDITOR)})?.textContent.includes('second version from an agent')`, 'clean tab reloaded', 15000);
   ok('an open clean file reloaded after an external write');
 
   // ── a dirty tab: notice, then the three conflict choices ──
@@ -95,40 +105,40 @@ try {
     await evaluate('document.querySelector(".cm-content").focus()');
     for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 's', code: 'KeyS', windowsVirtualKeyCode: 83, modifiers: ctrl });
   };
-  await click('.file-entry[title="draft.txt"]');
-  await until(`document.querySelector('.file-editor .cm-content')?.textContent.includes('disk line')`, 'draft file open');
+  await click(`${tid('file-entry')}[title="draft.txt"]`);
+  await until(`document.querySelector(${js(EDITOR)})?.textContent.includes('disk line')`, 'draft file open');
   await setText('my edit\n');
-  await until(`document.querySelector('.file-editor .cm-content')?.textContent.includes('my edit')`, 'edited');
+  await until(`document.querySelector(${js(EDITOR)})?.textContent.includes('my edit')`, 'edited');
   writeFileSync(join(project, 'draft.txt'), 'external line\n');
-  await until(`!!document.querySelector('.file-disk-conflict') && !document.querySelector('.file-disk-conflict.error')`, 'dirty tab notice', 15000);
-  if (!(await text('.file-editor .cm-content')).includes('my edit')) throw new Error('the dirty tab lost its edits');
-  ok(`a dirty tab keeps its edits and shows: "${await text('.file-disk-conflict > span')}"`);
+  await until(`!!document.querySelector(${js(CONFLICT)}) && !document.querySelector(${js(SAVE_CONFLICT)})`, 'dirty tab notice', 15000);
+  if (!(await text(EDITOR)).includes('my edit')) throw new Error('the dirty tab lost its edits');
+  ok(`a dirty tab keeps its edits and shows: "${await text(tid('file-disk-conflict-text'))}"`);
   await save();
-  await until(`!!document.querySelector('.file-disk-conflict.error')`, 'save conflict');
-  const choices = await evaluate(`[...document.querySelectorAll('.file-disk-conflict-actions button')].map((b) => b.textContent)`);
+  await until(`!!document.querySelector(${js(SAVE_CONFLICT)})`, 'save conflict');
+  const choices = await evaluate(`[...document.querySelectorAll(${js(CONFLICT_BUTTON)})].map((b) => b.textContent)`);
   if (choices.length !== 3) throw new Error(`expected three choices, got ${JSON.stringify(choices)}`);
   if (readFileSync(join(project, 'draft.txt'), 'utf8') !== 'external line\n') throw new Error('the conflicting save wrote the file');
   ok(`saving offers ${JSON.stringify(choices)} and writes nothing`);
-  await click('.file-disk-conflict-actions button', 'Pokaż różnice');
-  await until(`!!document.querySelector('.file-conflict-diff .git-diff-line.add') && !!document.querySelector('.file-conflict-diff .git-diff-line.del')`, 'diff view');
-  const diff = await text('.file-conflict-diff .git-diff');
+  await click(CONFLICT_BUTTON, 'Pokaż różnice');
+  await until(`!!document.querySelector(${js(`${tid('file-conflict-diff')} ${tid('git-diff-line')}[data-kind="add"]`)}) && !!document.querySelector(${js(`${tid('file-conflict-diff')} ${tid('git-diff-line')}[data-kind="del"]`)})`, 'diff view');
+  const diff = await text(`${tid('file-conflict-diff')} ${tid('git-diff')}`);
   if (!diff.includes('external line') || !diff.includes('my edit')) throw new Error(`diff lacks the lines: ${diff}`);
   ok('Show diff shows the disk line removed and the editor line added');
-  await click('.file-disk-conflict-actions button', 'Nadpisz');
+  await click(CONFLICT_BUTTON, 'Nadpisz');
   const t1 = Date.now();
   while (readFileSync(join(project, 'draft.txt'), 'utf8') !== 'my edit\n' && Date.now() - t1 < 10000) await sleep(150);
   if (readFileSync(join(project, 'draft.txt'), 'utf8') !== 'my edit\n') throw new Error('Overwrite did not write the editor text');
-  await until(`!document.querySelector('.file-disk-conflict') && !!document.querySelector('.file-editor .cm-content')`, 'conflict gone after overwrite');
+  await until(`!document.querySelector(${js(CONFLICT)}) && !!document.querySelector(${js(EDITOR)})`, 'conflict gone after overwrite');
   ok('Overwrite (keep mine) wrote the editor text');
 
   // Reload (discard my edits)
   await setText('another edit\n');
-  await until(`document.querySelector('.file-editor .cm-content')?.textContent.includes('another edit')`, 'edited again');
+  await until(`document.querySelector(${js(EDITOR)})?.textContent.includes('another edit')`, 'edited again');
   writeFileSync(join(project, 'draft.txt'), 'agent rewrote it\n');
   await save();
-  await until(`!!document.querySelector('.file-disk-conflict.error')`, 'second save conflict', 15000);
-  await click('.file-disk-conflict-actions button', 'Wczytaj z dysku');
-  await until(`document.querySelector('.file-editor .cm-content')?.textContent.includes('agent rewrote it') && !document.querySelector('.file-disk-conflict')`, 'reloaded from disk');
+  await until(`!!document.querySelector(${js(SAVE_CONFLICT)})`, 'second save conflict', 15000);
+  await click(CONFLICT_BUTTON, 'Wczytaj z dysku');
+  await until(`document.querySelector(${js(EDITOR)})?.textContent.includes('agent rewrote it') && !document.querySelector(${js(CONFLICT)})`, 'reloaded from disk');
   ok('Reload (discard my edits) shows the disk text');
   console.log(`\nall ${results.length} checks passed`);
 } finally {

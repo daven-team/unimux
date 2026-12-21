@@ -516,7 +516,7 @@ export function UsagePanel() {
   if (rail) {
     if (!shown.length) return null;
     return (
-      <div className="usage-panel usage-rail" title={summary}>
+      <div data-testid="usage-rail" className="usage-panel usage-rail" title={summary}>
         {shown.map((usage) => (
           <div key={usage.accountId} className={`usage-rail-item ${usage.status === 'dormant' ? 'dormant' : ''}`} title={accountDetail(usage, now)}>
             <ProviderIcon provider={usage.provider} size={14} />
@@ -551,8 +551,8 @@ export function UsagePanel() {
     hasCodex ? { label: tr('Dodaj konto Codex'), onClick: () => openAuth('codex', { type: 'new' }) } : { label: tr('Zaloguj się do Codex'), onClick: () => openAuth('codex', { type: 'main' }) },
   ]);
   return (
-    <section ref={section} className={`usage-panel ${height && !collapsed ? 'sized' : ''}`} aria-label={tr('Konta i limity')} style={height && !collapsed ? { '--usage-height': `${height}px` } as CSSProperties : undefined}>
-      <div className="usage-head">
+    <section ref={section} data-testid="usage-panel" className={`usage-panel ${height && !collapsed ? 'sized' : ''}`} aria-label={tr('Konta i limity')} style={height && !collapsed ? { '--usage-height': `${height}px` } as CSSProperties : undefined}>
+      <div data-testid="usage-head" className="usage-head">
         {!collapsed && <UsageResizeHandle panel={section} onChange={setHeight} />}
         <button className="usage-title" onClick={toggle} aria-expanded={!collapsed} title={collapsed ? tr('Rozwiń konta i limity') : tr('Zwiń konta i limity')}>
           {/* The chevron points where the panel goes: up to expand, down to collapse. */}

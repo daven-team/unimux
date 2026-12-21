@@ -403,11 +403,11 @@ export function App() {
         <div className="app-width-scope" style={sidebarWidthVar}>
           <ErrorBoundary name="sidebar" fallback={(retry) => <PanelFallback retry={retry} className="sidebar" />}><Sidebar resize={resizeProps('sidebar')} /></ErrorBoundary>
         </div>
-        <div className="main">
+        <div data-testid="app-main" className="main">
           {workspaceTabs}
-          <div className={`workspace-content ${split && !settingsActive && !sshViewActive ? (splitSwapped ? 'split swapped' : 'split') : ''}`}>
+          <div data-testid="workspace-content" className={`workspace-content ${split && !settingsActive && !sshViewActive ? (splitSwapped ? 'split swapped' : 'split') : ''}`}>
             {/* Split view: the grid on the left, the tab beside it on the right; a click on a side puts it in front (keyboard, strip). */}
-            <div className="terminal-workspace" style={{ display: (fileOpen && !split) || settingsActive || sshViewActive ? 'none' : 'flex', ...(split ? { flex: `0 1 ${clampSplitRatio(splitRatio, available - widths.sidebar - (right.length ? widths.snippets : 0)) * 100}%` } : {}) }}
+            <div data-testid="terminal-workspace" className="terminal-workspace" style={{ display: (fileOpen && !split) || settingsActive || sshViewActive ? 'none' : 'flex', ...(split ? { flex: `0 1 ${clampSplitRatio(splitRatio, available - widths.sidebar - (right.length ? widths.snippets : 0)) * 100}%` } : {}) }}
               onPointerDownCapture={split ? () => focusSplitSide('grid', null) : undefined}>{gridView}{fileDropZone}</div>
             {split && !settingsActive && !sshViewActive && <SplitDivider />}
             {settingsTabOpen && <div className="settings-workspace" style={{ display: settingsActive ? 'flex' : 'none' }}><LazyScreen load={loadSettingsPage} /></div>}
@@ -442,6 +442,6 @@ export function App() {
 function Toast() {
   const t = useStore((st) => st.ui.toast);
   if (!t) return null;
-  return <div className={`toast ${t.kind}`}>{t.text}</div>;
+  return <div data-testid="toast" data-kind={t.kind} className={`toast ${t.kind}`}>{t.text}</div>;
 }
 

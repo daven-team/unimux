@@ -153,7 +153,7 @@ export function NewKeyEditor({ initialMode }: { initialMode?: Mode }) {
         <div className="ssh-actions"><button type="button" className="btn primary" disabled={busy} onClick={() => void generate()}>{tr('Wygeneruj klucz')}</button></div>
       </>}
       {!draft && mode === 'file' && (
-        <div className={`ssh-drop ${dragOver ? 'over' : ''}`}
+        <div data-testid="ssh-drop" className={`ssh-drop ${dragOver ? 'over' : ''}`}
           onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDragOver(true); } }}
           onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(false); }}
           onDrop={onDrop}>

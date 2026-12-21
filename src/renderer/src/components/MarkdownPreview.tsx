@@ -251,8 +251,8 @@ export function MarkdownPreview({ text, projectId, path, finder, codeTools, note
     if (relative && projectId) void openFile(projectId, relative);
   };
   return <div className="markdown-preview-host find-host" onKeyDown={find.onKeyDown}>
-    <div ref={scroller} className="markdown-preview-scroll" tabIndex={0}>
-      <article ref={article} className="markdown-preview" aria-label={path} onClick={followLink} onAuxClick={followLink} onDoubleClick={onDoubleClick}
+    <div ref={scroller} data-testid="markdown-preview-scroll" className="markdown-preview-scroll" tabIndex={0}>
+      <article ref={article} data-testid="markdown-preview" className="markdown-preview" aria-label={path} onClick={followLink} onAuxClick={followLink} onDoubleClick={onDoubleClick}
         dangerouslySetInnerHTML={{ __html: html }} />
     </div>
     {find.widget}

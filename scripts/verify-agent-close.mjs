@@ -11,6 +11,11 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { launchApp, scratchRoot, sleep, writeState } from './ssh-ui-lib.mjs';
 import { removeScratch } from './app-env.mjs';
+import { tid, tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
+const DIALOG = `${tid('modal-overlay')} > ${tidStart('dialog-')}`;
+const SECTION = tidStart('settings-section-');
 
 const ids = { a: randomUUID(), b: randomUUID(), c: randomUUID(), d: randomUUID() };
 const tabs = { main: randomUUID(), other: randomUUID(), third: randomUUID() };
@@ -39,17 +44,17 @@ try {
   const path = ['C:\\Windows\\System32', 'C:\\Windows', 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0'].join(';');
   app = await launchApp(root, { PATH: path, Path: null }, [], { main: true });
   main = app.main;
-  const tabEl = (name) => `[...document.querySelectorAll('.tab.grid-tab')].find((t) => t.querySelector('.label')?.textContent === ${JSON.stringify(name)})`;
+  const tabEl = (name) => `[...document.querySelectorAll(${js(`${tidStart('workspace-tab-')}[data-kind="grid"]`)})].find((t) => t.querySelector(${js(tid('tab-label'))})?.textContent === ${JSON.stringify(name)})`;
   const selectTab = (name) => app.evaluate(`(${tabEl(name)}).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })), true`);
-  const dialogText = () => app.evaluate(`document.querySelector('.overlay .modal')?.textContent ?? ''`);
-  const clickDialog = (text) => app.click('.overlay .modal .modal-foot .btn', text);
+  const dialogText = () => app.evaluate(`document.querySelector(${js(DIALOG)})?.textContent ?? ''`);
+  const clickDialog = (text) => app.click(`${tid('dialog-confirm-foot')} button`, text);
   // Every grid once, so each cell's shell starts (only shown cells start).
   for (const name of ['Third', 'Main', 'Other']) { await selectTab(name); await sleep(1500); }
   await app.until(`document.querySelectorAll('.xterm').length >= 1`, 'terminals');
   // The profile becomes an agent profile (the running shells are not restarted).
-  await app.click('.tb-btn[aria-label="Settings"]');
-  await app.until(`[...document.querySelectorAll('.settings-nav [role=tab]')].some((t) => t.textContent === 'Agents')`, 'settings page');
-  await app.click('.settings-nav [role=tab]', 'Agents');
+  await app.click(tid('titlebar-settings'));
+  await app.until(`[...document.querySelectorAll(${js(SECTION)})].some((t) => t.textContent === 'Agents')`, 'settings page');
+  await app.click(SECTION, 'Agents');
   await app.until(`!!document.querySelector('#settings-profile-cli-fake')`, 'profile card');
   await app.click('#settings-profile-cli-fake');
   await app.click('[role=option]', 'claude');
@@ -60,8 +65,8 @@ try {
   // 1. A working agent: closing its tab asks, names it, and Cancel keeps the tab.
   await main.hook(ids.a, 'prompt');
   await sleep(500);
-  await app.evaluate(`(${tabEl('Main')}).querySelector('.x').click(), true`);
-  await app.until(`!!document.querySelector('.overlay .modal')`, 'close dialog');
+  await app.evaluate(`(${tabEl('Main')}).querySelector(${js(tid('tab-close'))}).click(), true`);
+  await app.until(`!!document.querySelector(${js(DIALOG)})`, 'close dialog');
   const text = await dialogText();
   if (!text.includes('Close a tab where agents are working?') || !text.includes('Reviewer') || !text.includes('Do not ask again')) throw new Error(`dialog text: ${text}`);
   await clickDialog('Cancel');
@@ -72,10 +77,10 @@ try {
   // 2. The notification names the cell (project and tab in the title), and a burst becomes one notification. A file the agent made
   // during the turn shows in the Files tree after the turn ends (debounced, about 1.5 s).
   await app.click('#files-view');
-  await app.until(`!!document.querySelector('.explorer-tree')`, 'files tree');
+  await app.until(`!!document.querySelector(${js(tid('explorer-tree'))})`, 'files tree');
   await sleep(800);
   writeFileSync(join(root, 'project', 'agent-made.txt'), 'x');
-  const fileShown = `[...document.querySelectorAll('.explorer-tree .file-entry')].some((e) => e.textContent.includes('agent-made.txt'))`;
+  const fileShown = `[...document.querySelectorAll(${js(`${tid('explorer-tree')} ${tid('file-entry')}`)})].some((e) => e.textContent.includes('agent-made.txt'))`;
   await sleep(1000);
   if (await app.evaluate(fileShown)) throw new Error('the tree showed the file before the turn ended (no check possible)');
   await main.notes();
@@ -99,25 +104,25 @@ try {
   // 4. "Do not ask again" + Close anyway closes the tab and turns the question off.
   await main.hook(ids.a, 'prompt');
   await sleep(500);
-  await app.evaluate(`(${tabEl('Main')}).querySelector('.x').click(), true`);
-  await app.until(`!!document.querySelector('.overlay .modal')`, 'close dialog 2');
-  await app.click('.overlay .modal .dialog-check input');
+  await app.evaluate(`(${tabEl('Main')}).querySelector(${js(tid('tab-close'))}).click(), true`);
+  await app.until(`!!document.querySelector(${js(DIALOG)})`, 'close dialog 2');
+  await app.click(`${tid('dialog-confirm-check')} input`);
   await clickDialog('Close anyway');
   await app.until(`!(${tabEl('Main')})`, 'tab closed');
   await selectTab('Other');
   await sleep(500);
   await main.hook(ids.c, 'prompt');
   await sleep(500);
-  await app.evaluate(`(${tabEl('Other')}).querySelector('.x').click(), true`);
+  await app.evaluate(`(${tabEl('Other')}).querySelector(${js(tid('tab-close'))}).click(), true`);
   await sleep(800);
-  if (await app.evaluate(`!!document.querySelector('.overlay .modal')`)) throw new Error('asked although "do not ask again" was ticked');
+  if (await app.evaluate(`!!document.querySelector(${js(DIALOG)})`)) throw new Error('asked although "do not ask again" was ticked');
   if (await app.evaluate(`!!(${tabEl('Other')})`)) throw new Error('the tab did not close');
   ok('"do not ask again" skips the question');
 
   // 5. The setting shows off in Settings and turns back on there.
-  await app.click('.tb-btn[aria-label="Settings"]');
-  await app.until(`[...document.querySelectorAll('.settings-nav [role=tab]')].some((t) => t.textContent === 'General')`, 'settings page 2');
-  await app.click('.settings-nav [role=tab]', 'General');
+  await app.click(tid('titlebar-settings'));
+  await app.until(`[...document.querySelectorAll(${js(SECTION)})].some((t) => t.textContent === 'General')`, 'settings page 2');
+  await app.click(SECTION, 'General');
   await app.until(`!!document.querySelector('#settings-confirm-close')`, 'setting switch');
   if (await app.evaluate(`document.querySelector('#settings-confirm-close').checked`)) throw new Error('the setting is still on');
   await app.click('#settings-confirm-close');
@@ -131,7 +136,7 @@ try {
   await main.hook(ids.d, 'prompt');
   await sleep(800);
   await main.requestClose();
-  await app.until(`!!document.querySelector('.overlay .modal')`, 'quit dialog');
+  await app.until(`!!document.querySelector(${js(DIALOG)})`, 'quit dialog');
   const quitText = await dialogText();
   if (!quitText.includes('Quit while agents are working?') || !quitText.includes('Tester')) throw new Error(`quit dialog: ${quitText}`);
   await clickDialog('Cancel');
@@ -145,7 +150,7 @@ try {
   await sleep(800);
   if (!(await main.windows())[0].minimized) throw new Error('the window did not minimize');
   await main.requestClose();
-  await app.until(`!!document.querySelector('.overlay .modal')`, 'quit dialog (minimized)');
+  await app.until(`!!document.querySelector(${js(DIALOG)})`, 'quit dialog (minimized)');
   await sleep(500);
   const shown = (await main.windows())[0];
   if (shown.minimized || !shown.visible) throw new Error(`the question is not visible: ${JSON.stringify(shown)}`);
@@ -154,14 +159,14 @@ try {
   await main.requestClose();
   await sleep(4000); // past the 3 s acknowledgement fallback
   if ((await main.windows()).length !== 1) throw new Error('the second Close quit while the question was open');
-  if ((await app.evaluate(`document.querySelectorAll('.overlay .modal').length`)) !== 1 || (await dialogText()) !== firstDialog) throw new Error('the second Close changed the question');
+  if ((await app.evaluate(`document.querySelectorAll(${js(DIALOG)}).length`)) !== 1 || (await dialogText()) !== firstDialog) throw new Error('the second Close changed the question');
   await clickDialog('Cancel');
   await sleep(1000);
   if ((await main.windows()).length !== 1) throw new Error('the window closed after Cancel (second Close)');
-  if (await app.evaluate(`!!document.querySelector('.overlay .modal')`)) throw new Error('the question stayed open after Cancel');
+  if (await app.evaluate(`!!document.querySelector(${js(DIALOG)})`)) throw new Error('the question stayed open after Cancel');
   // Not stuck: the next Close asks again at once.
   await main.requestClose();
-  await app.until(`!!document.querySelector('.overlay .modal')`, 'quit dialog after Cancel');
+  await app.until(`!!document.querySelector(${js(DIALOG)})`, 'quit dialog after Cancel');
   await clickDialog('Cancel');
   await sleep(800);
   ok('a second Close while the question is open does not get stuck; Cancel keeps the app');

@@ -50,7 +50,7 @@ export function ProjectsPanelActions() {
   const toggleLabel = anyOpen ? tr('Zwiń wszystkie foldery') : tr('Rozwiń wszystkie foldery');
   return (
     <div className="side-panel-actions">
-      <button className="btn ghost icon" title={tr('Dodaj projekt')} aria-label={tr('Dodaj projekt')} onClick={() => void createProject()}><IPlus /></button>
+      <button data-testid="project-add" className="btn ghost icon" title={tr('Dodaj projekt')} aria-label={tr('Dodaj projekt')} onClick={() => void createProject()}><IPlus /></button>
       <button className="btn ghost icon" title={titleWithShortcut(tr('Nowy folder'), 'folder.new')} aria-label={tr('Nowy folder')} onClick={() => void createProjectFolder()}><INewFolder /></button>
       {!!folders?.length && (
         <button className="btn ghost icon" title={toggleLabel} aria-label={toggleLabel} onClick={() => update((st) => setFoldersCollapsed(st, anyOpen))}>{anyOpen ? <ICollapseAll /> : <IExpandAll />}</button>
@@ -87,6 +87,7 @@ function TabList({ project, active, countsOf }: { project: Project; active: bool
         return (
           <div
             key={t.id}
+            data-testid={`project-grid-${t.id}`} aria-current={on || undefined}
             className={`sub-item tab-item ${on ? 'on' : ''}`}
             title={`${t.name} · ${describeLayout(t.layout)}`}
             onContextMenu={(e) => {
@@ -105,7 +106,7 @@ function TabList({ project, active, countsOf }: { project: Project; active: bool
             onClick={() => selectTab(project.id, t)}
           >
             <IGrid />
-            <span className="tname">{t.name}</span>
+            <span data-testid="grid-name" className="tname">{t.name}</span>
             <StatusBadges counts={counts} />
           </div>
         );
@@ -244,6 +245,7 @@ export function ProjectsPanel({ resize }: PanelProps) {
               }}
             >
               <div
+                data-testid={`project-item-${p.id}`} aria-current={active || undefined}
                 className={`project ${active ? 'active' : ''} ${missing[p.id] ? 'missing' : ''}`}
                 // 1.2.5: only the path (the name is on the row; dragging needs no hint).
                 title={missing[p.id] ? tr('Folder nie istnieje: {path}', { path: p.path }) : p.path}
@@ -264,7 +266,7 @@ export function ProjectsPanel({ resize }: PanelProps) {
                 }} onDoubleClick={(e) => e.stopPropagation()} draggable={false}>
                   <ProjectIconView project={p} />
                 </button>
-                <span className="name">{p.name}</span>
+                <span data-testid="project-name" className="name">{p.name}</span>
                 <StatusBadges counts={counts} />
               </div>
               <TabList project={p} active={active} countsOf={countsOf} />
@@ -338,6 +340,7 @@ export function ProjectsPanel({ resize }: PanelProps) {
           }}
         >
           <div
+            data-testid={`project-folder-${folder.id}`}
             className={`project folder-row ${folder.collapsed && holdsActive ? 'holds-active' : ''}`}
             // 1.2.5: a click only folds it (a quick second click on the chevron no longer opens the rename); renaming is in its menu.
             onClick={() => update((st) => updateFolder(st, folder.id, { collapsed: !folder.collapsed }))}

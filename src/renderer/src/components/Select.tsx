@@ -55,14 +55,14 @@ export function Select({ children, value, onChange, className = '', disabled, au
     return () => { window.removeEventListener('pointerdown', outside, true); window.removeEventListener('resize', dismiss); window.removeEventListener('blur', dismiss); document.removeEventListener('scroll', scroll, true); };
   }, [open]);
   return <>
-    <button ref={trigger} id={id} type="button" className={`${className} styled-select`} style={style} disabled={disabled} title={title ?? (typeof options[selected]?.label === 'string' ? String(options[selected].label) : undefined)}
+    <button ref={trigger} id={id} data-testid="select-trigger" type="button" className={`${className} styled-select`} style={style} disabled={disabled} title={title ?? (typeof options[selected]?.label === 'string' ? String(options[selected].label) : undefined)}
       aria-label={props['aria-label']} aria-labelledby={props['aria-labelledby']} aria-describedby={props['aria-describedby']}
       aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? listId : undefined}
       onClick={() => open ? close() : show()}
       onKeyDown={(event) => { if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) { event.preventDefault(); show(); } }}>
       <span className="select-value">{options[selected]?.label ?? options[0]?.label}</span><IChevron />
     </button>
-    {open && createPortal(<div ref={popup} id={listId} role="listbox" tabIndex={-1} className="select-popup" style={position}
+    {open && createPortal(<div ref={popup} id={listId} role="listbox" tabIndex={-1} data-testid="select-popup" className="select-popup" style={position}
       aria-label={props['aria-label']} aria-labelledby={props['aria-labelledby'] ?? id} aria-activedescendant={`${listId}-${active}`}
       onKeyDown={(event) => {
         event.stopPropagation();
@@ -86,10 +86,10 @@ export function Select({ children, value, onChange, className = '', disabled, au
           if (index >= 0) setActive(index);
         }
       }}>
-      {options.map((option, index) => <div key={option.value} id={`${listId}-${index}`} role="option" data-index={index} aria-selected={index === selected} aria-disabled={option.disabled || undefined}
+      {options.map((option, index) => <div key={option.value} id={`${listId}-${index}`} data-testid={`select-option-${option.value}`} role="option" data-index={index} aria-selected={index === selected} aria-disabled={option.disabled || undefined}
         className={`select-option ${index === active ? 'focused' : ''}`} title={option.title} lang={option.lang}
       onPointerMove={() => { if (!option.disabled) setActive(index); }} onClick={() => choose(index)}>
-        <span className="select-option-label">{option.label}</span><span className="select-check" aria-hidden="true">{index === selected ? '✓' : ''}</span>
+        <span data-testid="select-label" className="select-option-label">{option.label}</span><span className="select-check" aria-hidden="true">{index === selected ? '✓' : ''}</span>
       </div>)}
     </div>, document.body)}
   </>;

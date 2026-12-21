@@ -140,7 +140,7 @@ export function SshView() {
         </div>
       </div>
       {detail && (
-        <aside className="ssh-view-detail" aria-label={tr('Szczegóły')} onKeyDown={onPaneKeyDown}>
+        <aside data-testid="ssh-view-detail" className="ssh-view-detail" aria-label={tr('Szczegóły')} onKeyDown={onPaneKeyDown}>
           <button type="button" className="btn ghost icon ssh-detail-close" aria-label={tr('Zamknij szczegóły')} title={tr('Zamknij szczegóły')} onClick={() => void closePane()}><IX /></button>
           <PaneDirty.Provider value={reportDirty}>
             <PaneActive.Provider value={viewActive && !settingsActive}>
@@ -288,7 +288,7 @@ function HostsSection({ detail, onConnect }: { detail: SshDetail | null; onConne
   return (
     <>
       <div className="ssh-view-titlebar"><h2 className="ssh-view-title">{tr('Hosty')}</h2></div>
-      <div className="ssh-view-head">
+      <div data-testid="ssh-view-head" className="ssh-view-head">
         <input className="input ssh-search" placeholder={tr('Szukaj hostów...')} aria-label={tr('Szukaj hostów...')} value={query} onChange={(e) => search(e.target.value)} />
         <div className="ssh-view-actions">
           <button className="btn primary" onClick={() => showSshDetail({ kind: 'host' })}><IPlus />{tr('Nowy host')}</button>

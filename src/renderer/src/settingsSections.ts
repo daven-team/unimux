@@ -7,3 +7,17 @@ export type SettingsSectionName = (typeof SETTINGS_SECTIONS)[number];
 
 /** The index of a section, for `ui.settingsSection`. */
 export const settingsSectionIndex = (name: SettingsSectionName): number => SETTINGS_SECTIONS.indexOf(name);
+
+/**
+ * The contract section id of each section, for its `data-testid="settings-section-<id>"` nav button
+ * (the 1.3.0 settings registry keeps these ids).
+ */
+export const SETTINGS_SECTION_IDS: Record<SettingsSectionName, string> = {
+  'Ogólne': 'general',
+  'Terminal': 'terminal',
+  'Powiadomienia i dźwięki': 'alerts',
+  'Konta i limity': 'providers',
+  'Agenci': 'agents',
+  'Skróty klawiszowe': 'shortcuts',
+  'SSH': 'ssh',
+};

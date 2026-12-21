@@ -25,5 +25,5 @@ export function RefreshIcon({ spinning }: { spinning: boolean }) {
 
 /** A small busy ring (`className` styles it) that turns smoothly while it is shown (`.busy-ring` in styles.css). */
 export function BusyRing({ className }: { className: string }) {
-  return <span className={`busy-ring ${className}`} aria-hidden="true" />;
+  return <span data-testid="busy-ring" className={`busy-ring ${className}`} aria-hidden="true" />;
 }

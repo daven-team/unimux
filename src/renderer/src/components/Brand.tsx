@@ -15,9 +15,9 @@ export function Brand({ collapsed, children }: { collapsed: boolean; children?: 
     timer.current = setTimeout(() => setEffect((previous) => ({ ...previous, active: false })), 2400);
   };
   return (
-    <div className={`brand interactive-brand ${collapsed ? 'collapsed' : ''} ${effect.active ? 'fx' : ''} t-${effect.theme}`}>
-      <button className="brand-trigger no-drag" onClick={animate} aria-label="unimux">
-        <span className="brand-mark"><Logo size={20} /></span>
+    <div data-testid="brand" className={`brand interactive-brand ${collapsed ? 'collapsed' : ''} ${effect.active ? 'fx' : ''} t-${effect.theme}`}>
+      <button data-testid="brand-trigger" className="brand-trigger no-drag" onClick={animate} aria-label="unimux">
+        <span data-testid="brand-mark" className="brand-mark"><Logo size={20} /></span>
         {effect.active && <span key={effect.run} className="brand-burst" aria-hidden />}
       </button>
       {children}

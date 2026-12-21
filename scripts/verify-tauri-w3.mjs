@@ -24,6 +24,10 @@ import { fileURLToPath } from 'node:url';
 import { runnerImport } from 'vite';
 import { removeScratch } from './app-env.mjs';
 import { connectPage, freePort, killTree, launchApp, realProfileMarkers, sha256, sleep, waitExit, waitFor } from './tauri-app.mjs';
+import { tid, tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
+const LOCAL_PANE = tid('sftp-pane-local');
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const keep = process.argv.includes('--keep');
@@ -216,18 +220,18 @@ try {
     for (const type of ['dragEnter', 'dragOver', 'drop']) await page.send('Input.dispatchDragEvent', { type, x: point.x, y: point.y, data });
   };
   const startCheck = (t) => t.includes('dopiero się uruchamia') || t.includes('komórka nie jest uruchomiona');
-  const toasts = () => page.evaluate(`[...document.querySelectorAll('.toast')].map((t) => t.textContent)`);
+  const toasts = () => page.evaluate(`[...document.querySelectorAll(${js(tid('toast'))})].map((t) => t.textContent)`);
   // What the cells take (terminals.paste: the dropped paths of a running cell).
   await page.evaluate(`(() => { window.__w3.osPastes = []; const t = window.__mc.terminals; const paste = t.paste.bind(t); t.paste = (id, text, send) => { window.__w3.osPastes.push({ id, text }); return paste(id, text, send); }; return true; })()`);
 
-  const cellPoint = await center('[data-cell-id="cell-1"] .cell-body') ?? await center('[data-cell-id="cell-1"]') ?? await center('.cell');
+  const cellPoint = await center(tid('cell-body-cell-1')) ?? await center(tid('cell-cell-1')) ?? await center(`${tidStart('cell-')}[data-cell-id]`);
   check('a cell is on screen', !!cellPoint);
   await osDrop(cellPoint, [dropFile, dropFolder]);
   const cellCall = await waitFor(page, 'window.__w3.calls[0]', 5000, 'pathsForFiles from the cell').catch(() => null);
   check('OS drop of a file and a folder onto a cell: the cell gets both absolute paths', JSON.stringify(cellCall?.paths) === JSON.stringify([dropFile, dropFolder]), JSON.stringify(cellCall));
   check('... the page-level probe saw the same paths', JSON.stringify((await page.evaluate('window.__w3.probe[0]'))?.paths) === JSON.stringify([dropFile, dropFolder]));
   const pasted = `window.__w3.osPastes.some((p) => p.id === 'cell-1' && p.text.includes(${JSON.stringify('plik ą 1.txt')}) && p.text.includes(${JSON.stringify('folder ż')}))`;
-  await waitFor(page, `${pasted} || [...document.querySelectorAll('.toast')].some((t) => /dopiero się uruchamia|komórka nie jest uruchomiona|Nie udało się dodać ścieżki/.test(t.textContent))`, 5000, 'the cell took the drop').catch(() => undefined);
+  await waitFor(page, `${pasted} || [...document.querySelectorAll(${js(tid('toast'))})].some((t) => /dopiero się uruchamia|komórka nie jest uruchomiona|Nie udało się dodać ścieżki/.test(t.textContent))`, 5000, 'the cell took the drop').catch(() => undefined);
   const cellToasts = await toasts();
   // The cell pastes both paths into its terminal (1.1.4), or, while it is still starting, answers with its start check, which
   // comes only after the paths were there; "could not add the path" would mean they were missing.
@@ -245,13 +249,13 @@ try {
     window.mc.ssh.draftFromFile = (path) => { window.__w3.drafts.push(path); return new Promise(() => {}); };
     return true;
   })()`);
-  await clickEl(page, '.rail-tiles [aria-label="SSH"]');
-  const keyMenu = await waitFor(page, `!!document.querySelector('.ssh-view-head button')`, 15000, 'SSH view').then(() => true, () => false);
+  await clickEl(page, tid('rail-tile-terminal'));
+  const keyMenu = await waitFor(page, `!!document.querySelector(${js(`${tid('ssh-view-head')} button`)})`, 15000, 'SSH view').then(() => true, () => false);
   check('the SSH view opens', keyMenu);
-  await page.evaluate(`[...document.querySelectorAll('.ssh-view-head button')].find((b) => b.textContent.includes('Nowy klucz'))?.click(), true`);
-  await waitFor(page, `!!document.querySelector('.menu [role=menuitem]')`, 5000, 'new key menu').catch(() => undefined);
-  await page.evaluate(`[...document.querySelectorAll('.menu [role=menuitem]')].find((b) => b.textContent.includes('Importuj z pliku'))?.click(), true`);
-  const dropZone = await waitFor(page, `!!document.querySelector('.ssh-view-detail .ssh-drop')`, 10000, 'key drop zone').then(() => center('.ssh-view-detail .ssh-drop'), () => null);
+  await page.evaluate(`[...document.querySelectorAll(${js(`${tid('ssh-view-head')} button`)})].find((b) => b.textContent.includes('Nowy klucz'))?.click(), true`);
+  await waitFor(page, `!!document.querySelector(${js(`${tid('context-menu')} [role=menuitem]`)})`, 5000, 'new key menu').catch(() => undefined);
+  await page.evaluate(`[...document.querySelectorAll(${js(`${tid('context-menu')} [role=menuitem]`)})].find((b) => b.textContent.includes('Importuj z pliku'))?.click(), true`);
+  const dropZone = await waitFor(page, `!!document.querySelector(${js(`${tid('ssh-view-detail')} ${tid('ssh-drop')}`)})`, 10000, 'key drop zone').then(() => center(`${tid('ssh-view-detail')} ${tid('ssh-drop')}`), () => null);
   check('the key editor shows its drop zone', !!dropZone);
   if (dropZone) {
     const keyFile = join(dropDir, 'id_w3 ą');
@@ -274,9 +278,9 @@ try {
     window.mc.sftp.enqueue = async (queue, req) => { window.__w3.enqueued.push({ queue, req }); return { ok: true }; };
     return true;
   })()`);
-  await clickEl(page, '.ssh-nav [data-section="sftp"]');
-  const sftpReady = await waitFor(page, `document.querySelector('.sftp-pane-local .sftp-crumb button.on') !== null || document.querySelector('.sftp-pane-local .sftp-path-input')?.value === ${JSON.stringify(sftpLocal)} || [...document.querySelectorAll('.sftp-pane-local *')].some((e) => e.title === ${JSON.stringify(sftpLocal)})`, 15000, 'SFTP local pane').then(() => true, () => false);
-  const localPane = await center('.sftp-pane-local .sftp-list') ?? await center('.sftp-pane-local');
+  await clickEl(page, tid('ssh-nav-sftp'));
+  const sftpReady = await waitFor(page, `document.querySelector(${js(`${LOCAL_PANE} ${tid('sftp-crumb')}[aria-current="true"]`)}) !== null || document.querySelector(${js(`${LOCAL_PANE} ${tid('sftp-path-input')}`)})?.value === ${JSON.stringify(sftpLocal)} || [...document.querySelectorAll(${js(`${LOCAL_PANE} *`)})].some((e) => e.title === ${JSON.stringify(sftpLocal)})`, 15000, 'SFTP local pane').then(() => true, () => false);
+  const localPane = await center(`${LOCAL_PANE} ${tid('sftp-list')}`) ?? await center(LOCAL_PANE);
   check('the SFTP view shows its local pane on a folder', sftpReady && !!localPane);
   if (localPane) {
     await osDrop(localPane, [dropFile, dropFolder]);
@@ -285,9 +289,9 @@ try {
     await shot(page, 'sftp-drop');
   }
   // Back to the grid.
-  await clickEl(page, '.rail-tiles [aria-label="SSH"]');
-  await page.evaluate(`document.querySelector('.workspace-tabs .grid-tab')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })), true`);
-  await waitFor(page, `getComputedStyle(document.querySelector('.terminal-workspace')).display !== 'none'`, 10000, 'grid in front').catch(() => undefined);
+  await clickEl(page, tid('rail-tile-terminal'));
+  await page.evaluate(`document.querySelector(${js(`${tid('workspace-tabs')} ${tidStart('workspace-tab-')}[data-kind="grid"]`)})?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })), true`);
+  await waitFor(page, `getComputedStyle(document.querySelector(${js(tid('terminal-workspace'))})).display !== 'none'`, 10000, 'grid in front').catch(() => undefined);
 
   // ── 4. Internal HTML5 drags (WebView2's own drop target must still be in charge) ────────────────────────────
   // CDP Input.setInterceptDrags: the drag the page starts (its dragstart data) is caught and dropped back where we say, the
@@ -335,8 +339,8 @@ try {
   const clearSeen = () => page.evaluate('window.__w3.pastes = []; window.__w3.toastsSeen = []; true');
 
   // Grid tab reorder in the strip.
-  const tabA = await center('.workspace-tabs [data-workspace-id="grid:tab-a"]');
-  const tabB = await page.evaluate(`(() => { const r = document.querySelector('.workspace-tabs [data-workspace-id="grid:tab-b"]')?.getBoundingClientRect(); return r ? { x: Math.round(r.right - 4), y: Math.round(r.top + r.height / 2) } : null; })()`);
+  const tabA = await center(tid('workspace-tab-tab-a'));
+  const tabB = await page.evaluate(`(() => { const r = document.querySelector(${js(tid('workspace-tab-tab-b'))})?.getBoundingClientRect(); return r ? { x: Math.round(r.right - 4), y: Math.round(r.top + r.height / 2) } : null; })()`);
   check('both grid tabs are in the strip', !!tabA && !!tabB);
   if (tabA && tabB) {
     const before = (await stateNow()).projects[0].tabs.map((t) => t.id);
@@ -345,7 +349,7 @@ try {
     const after = (await stateNow()).projects[0].tabs.map((t) => t.id);
     check('grid tab dragged behind the other: the order changes', !!data && JSON.stringify(before) === '["tab-a","tab-b"]' && JSON.stringify(after) === '["tab-b","tab-a"]', `${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
     // Dropped outside the window (nobody takes it): the detach request goes to main with the tab under the cursor.
-    const tabNow = await center('.workspace-tabs [data-workspace-id="grid:tab-a"]');
+    const tabNow = await center(tid('workspace-tab-tab-a'));
     const out = await htmlDrag(tabNow, { x: tabNow.x, y: tabNow.y + 300 }, { cancel: true });
     const detached = await waitFor(page, 'window.__w3.detached[0]', 5000, 'detach request').catch(() => null);
     check('grid tab dropped outside the window: the detach request is sent', !!out && !!detached, JSON.stringify(detached));
@@ -391,7 +395,7 @@ try {
     window.mc.listProjectDirectoryBatch = async (_p, rels) => Object.fromEntries(rels.map((rel) => [rel, { ok: true, entries: entries[rel] ?? [], truncated: false }]));
     return true;
   })()`);
-  await clickEl(page, '.rail-tiles [aria-label="Pliki"]');
+  await clickEl(page, tid('rail-tile-files'));
   const row = await waitFor(page, `!!document.querySelector('[draggable="true"][data-path="plik ą 1.txt"]')`, 10000, 'tree row').then(() => center('[draggable="true"][data-path="plik ą 1.txt"]'), () => null);
   check('the explorer tree lists the project', !!row);
   if (row && cell2) {

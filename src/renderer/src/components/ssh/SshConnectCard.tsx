@@ -81,7 +81,7 @@ export function SshConnectCard({ cellId, host, session, prompt }: { cellId: stri
   // The clock runs while connecting; once over it stays only when the attempt took a while (an instant failure needs no 0:00).
   const elapsed = view.since !== undefined && (view.until === undefined || view.until - view.since >= 1000) ? formatClock((view.until ?? now) - view.since) : null;
   return (
-    <div className={`ssh-card ssh-connect is-${view.kind}${view.ended ? ' ended' : ''}${view.failed ? ' failed' : ''}${danger ? ' danger' : ''}`} role={prompt ? 'dialog' : 'group'} aria-label={host.label}>
+    <div data-testid="ssh-card" className={`ssh-card ssh-connect is-${view.kind}${view.ended ? ' ended' : ''}${view.failed ? ' failed' : ''}${danger ? ' danger' : ''}`} role={prompt ? 'dialog' : 'group'} aria-label={host.label}>
       <div className="ssh-frame"><div className="ssh-panel">
         <SshPanelHead host={host}>
           <button type="button" className={`btn small ghost ssh-connect-logs-toggle${logsOpen ? ' on' : ''}`} aria-expanded={logsOpen}

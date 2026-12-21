@@ -181,7 +181,7 @@ export function PathBar(p: PathBarProps) {
   if (p.editing) {
     return (
       <div className={`sftp-path-edit${error ? ' invalid' : ''}`}>
-        <input ref={field} className="sftp-path-input" value={text} spellCheck={false} autoComplete="off" aria-label={tr('Ścieżka')} placeholder={tr('Wpisz ścieżkę')}
+        <input ref={field} data-testid="sftp-path-input" className="sftp-path-input" value={text} spellCheck={false} autoComplete="off" aria-label={tr('Ścieżka')} placeholder={tr('Wpisz ścieżkę')}
           role="combobox" aria-expanded={open} aria-autocomplete="list" aria-controls={open ? listId : undefined} aria-invalid={!!error} aria-busy={busy}
           aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
           onChange={(e) => { setText(e.target.value); setError(null); setSuggest(true); }}
@@ -209,7 +209,7 @@ export function PathBar(p: PathBarProps) {
         {p.crumbs.map((c, i) => (
           <span key={c.path} className="sftp-crumb">
             {i > 0 && c.label !== '/' && p.crumbs[i - 1].label !== '/' && <span className="sftp-crumb-sep">/</span>}
-            <button type="button" className={`${i === p.crumbs.length - 1 ? 'on' : ''}${p.over === c.path && c.path !== p.path ? ' drop' : ''}`} title={c.path} data-folder-path={c.path} onClick={() => p.onOpen(c.path)}>{c.label}</button>
+            <button type="button" data-testid="sftp-crumb" aria-current={i === p.crumbs.length - 1 || undefined} className={`${i === p.crumbs.length - 1 ? 'on' : ''}${p.over === c.path && c.path !== p.path ? ' drop' : ''}`} title={c.path} data-folder-path={c.path} onClick={() => p.onOpen(c.path)}>{c.label}</button>
           </span>
         ))}
         <span className="sftp-crumbs-rest" aria-hidden />

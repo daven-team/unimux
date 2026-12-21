@@ -26,8 +26,8 @@ export function StatusBar() {
   const status = (() => {
     // Waiting for the agents (and the other work) to finish: a click says what for; the X stops waiting.
     if (waiting && ['available', 'downloading', 'ready'].includes(u.status)) {
-      return <span className="sb-update-wait">
-        <button className="sb-btn sb-action" data-update-wait onClick={install} title={tr('Kliknij, aby zobaczyć, na co czeka aktualizacja')}>
+      return <span data-testid="status-update-wait" className="sb-update-wait">
+        <button data-testid="status-update-action" className="sb-btn sb-action" data-update-wait onClick={install} title={tr('Kliknij, aby zobaczyć, na co czeka aktualizacja')}>
           <span className="sb-dot" aria-hidden />{tr(waiting.text.key, waiting.text.params)}
         </button>
         <button className="sb-btn uw-cancel" data-update-wait-cancel onClick={cancelWaitingUpdate} title={tr('Nie czekaj na aktualizację')} aria-label={tr('Nie czekaj na aktualizację')}><IX /></button>
@@ -50,16 +50,16 @@ export function StatusBar() {
         // The download runs in the background; a click opens the one update window, which finishes the download and installs.
         return u.portable
           ? <span className="sb-item" role="status" title={tr('Pobieranie aktualizacji w tle')}>{progress}</span>
-          : <button className="sb-btn sb-action" onClick={install} title={tr('Kliknij, aby otworzyć okno aktualizacji - zainstaluje się po pobraniu')}>{progress}</button>;
+          : <button data-testid="status-update-action" className="sb-btn sb-action" onClick={install} title={tr('Kliknij, aby otworzyć okno aktualizacji - zainstaluje się po pobraniu')}>{progress}</button>;
       }
       case 'ready':
-        return <button className="sb-btn sb-action" onClick={install} title={tr('Aktualizacja potrwa chwilę, rozmowy wznowią się same')}><span className="sb-dot new" aria-hidden />{tr('Wersja {version} gotowa - Zainstaluj', { version })}</button>;
+        return <button data-testid="status-update-action" className="sb-btn sb-action" onClick={install} title={tr('Aktualizacja potrwa chwilę, rozmowy wznowią się same')}><span className="sb-dot new" aria-hidden />{tr('Wersja {version} gotowa - Zainstaluj', { version })}</button>;
       case 'available':
         // Without in-app installation (portable build, macOS app that cannot replace itself) only the download page is offered.
-        if (!u.portable) return <button className="sb-btn sb-action" onClick={install} title={tr('Aktualizacja potrwa chwilę, rozmowy wznowią się same')}><span className="sb-dot new" aria-hidden />{tr('Dostępna wersja {version} - Aktualizuj', { version })}</button>;
-        return <button className="sb-btn sb-action" onClick={() => window.mc.openReleases()} title={u.message ? errorText(u.message) : tr('Otwórz stronę pobierania')}><span className="sb-dot new" aria-hidden />{tr('Nowa wersja {version} · pobierz', { version })}</button>;
+        if (!u.portable) return <button data-testid="status-update-action" className="sb-btn sb-action" onClick={install} title={tr('Aktualizacja potrwa chwilę, rozmowy wznowią się same')}><span className="sb-dot new" aria-hidden />{tr('Dostępna wersja {version} - Aktualizuj', { version })}</button>;
+        return <button data-testid="status-update-action" className="sb-btn sb-action" onClick={() => window.mc.openReleases()} title={u.message ? errorText(u.message) : tr('Otwórz stronę pobierania')}><span className="sb-dot new" aria-hidden />{tr('Nowa wersja {version} · pobierz', { version })}</button>;
       case 'unavailable':
-        return <span className="sb-item sb-muted" role="status">{errorText(u.message ?? '')}</span>;
+        return <span data-testid="status-update-muted" className="sb-item sb-muted" role="status">{errorText(u.message ?? '')}</span>;
       case 'installing':
         return <span className="sb-item" role="status"><RefreshIcon spinning />{tr('Instalowanie {version}…', { version })}</span>;
       case 'error': {
@@ -79,8 +79,8 @@ export function StatusBar() {
     ? <span className="sb-item" role="status"><RefreshIcon spinning />{tr('Sprawdzanie aktualizacji…')}</span>
     : status;
   return (
-    <footer className="statusbar">
-      {currentVersion && <button className="sb-version" onClick={check} title={currentTitle || `${tr('Wersja {version}', { version: currentVersion })} · ${tr('Sprawdź aktualizacje')}`} aria-label={`${tr('Wersja {version}', { version: currentVersion })}. ${tr('Sprawdź aktualizacje')}`}>
+    <footer data-testid="statusbar" className="statusbar">
+      {currentVersion && <button data-testid="status-version" className="sb-version" onClick={check} title={currentTitle || `${tr('Wersja {version}', { version: currentVersion })} · ${tr('Sprawdź aktualizacje')}`} aria-label={`${tr('Wersja {version}', { version: currentVersion })}. ${tr('Sprawdź aktualizacje')}`}>
         <span className={`sb-dot ${dot}`} aria-hidden />v{currentVersion}
       </button>}
       {shown}

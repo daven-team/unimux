@@ -114,8 +114,8 @@ export function FileEditor() {
   </>;
   if (doc.diff) {
     return (
-      <section ref={section} className="file-editor file-workspace-editor" aria-label={doc.relativePath} style={{ ['--file-zoom' as string]: zoom }} onKeyDownCapture={(e) => { handleZoomKey(e); }}>
-        <div className="file-editor-toolbar">
+      <section ref={section} data-testid="file-editor" className="file-editor file-workspace-editor" aria-label={doc.relativePath} style={{ ['--file-zoom' as string]: zoom }} onKeyDownCapture={(e) => { handleZoomKey(e); }}>
+        <div data-testid="file-editor-toolbar" className="file-editor-toolbar">
           <FileBreadcrumb projectName={project?.name} relativePath={doc.relativePath} fullPath={path} />
           <div className="file-editor-actions">
             {splitButton}
@@ -139,17 +139,17 @@ export function FileEditor() {
     ? { save: tr('Nie zapisano: plik zmienił się na serwerze w trakcie edycji.'), changed: tr('Plik zmienił się na serwerze. Masz tu niezapisane zmiany.'), reload: tr('Wczytaj z serwera (odrzuć moje zmiany)') }
     : { save: tr('Nie zapisano: plik zmienił się na dysku w trakcie edycji.'), changed: tr('Plik zmienił się na dysku. Masz tu niezapisane zmiany.'), reload: tr('Wczytaj z dysku (odrzuć moje zmiany)') };
   return (
-    <section ref={section} className="file-editor file-workspace-editor" aria-label={doc.relativePath} style={{ ['--file-zoom' as string]: zoom }} onKeyDownCapture={(e) => { handleZoomKey(e); }}>
-      <div className="file-editor-toolbar">
+    <section ref={section} data-testid="file-editor" className="file-editor file-workspace-editor" aria-label={doc.relativePath} style={{ ['--file-zoom' as string]: zoom }} onKeyDownCapture={(e) => { handleZoomKey(e); }}>
+      <div data-testid="file-editor-toolbar" className="file-editor-toolbar">
         <FileBreadcrumb projectName={remote ? hostLabel : project?.name} relativePath={doc.relativePath} fullPath={crumbTitle} />
         <span role="status" className={`editor-save-status ${dirty ? 'dirty' : ''}`}>{doc.saving ? fileLabel('saving', language) : dirty ? `● ${fileLabel('dirty', language)}` : doc.status === 'ready' ? fileLabel('saved', language) : ''}</span>
         <div className="file-editor-actions">
-          {markdown && <div className="markdown-view-toggle" role="group" aria-label="Markdown">
+          {markdown && <div data-testid="markdown-view-toggle" className="markdown-view-toggle" role="group" aria-label="Markdown">
             <button className={`btn ghost small ${preview ? 'active' : ''}`} aria-pressed={preview} onClick={() => setFileMarkdownView(doc.id, 'preview')}>{viewLabels[0]}</button>
             <button className={`btn ghost small ${!preview ? 'active' : ''}`} aria-pressed={!preview} onClick={() => setFileMarkdownView(doc.id, 'source')}>{viewLabels[1]}</button>
           </div>}
           {zoom !== 1 && <button className="btn ghost small" title={tr('Przywróć rozmiar 100%')} aria-label={tr('Przywróć rozmiar 100%')} onClick={() => setFileZoom(1)}>{Math.round(zoom * 100)}%</button>}
-          {delimited && <div className="markdown-view-toggle" role="group" aria-label={tableLabels[0]}>
+          {delimited && <div data-testid="markdown-view-toggle" className="markdown-view-toggle" role="group" aria-label={tableLabels[0]}>
             <button className={`btn ghost small ${tableView ? 'active' : ''}`} aria-pressed={tableView} onClick={() => setFileDataView(doc.id, 'table')}>{tableLabels[0]}</button>
             <button className={`btn ghost small ${!tableView ? 'active' : ''}`} aria-pressed={!tableView} onClick={() => setFileDataView(doc.id, 'source')}>{tableLabels[1]}</button>
           </div>}
@@ -177,9 +177,9 @@ export function FileEditor() {
         <span className="remote-notice-actions"><button className="btn small" onClick={() => void ensureSession(remote.hostId).then((r) => { if (r.ok) void checkFileOnDisk(doc.id, true); })}>{tr('Połącz ponownie')}</button></span>
       </div>}
       {doc.notice && <div className="preview-notice remote-notice" role="status" style={{ whiteSpace: 'pre-wrap' }}>{doc.notice}</div>}
-      {doc.diskConflict && <div className={`preview-notice file-disk-conflict ${doc.diskConflict === 'save' ? 'error' : ''}`} role="alert">
-        <span>{doc.diskConflict === 'save' ? conflictText.save : conflictText.changed}</span>
-        <span className="file-disk-conflict-actions">
+      {doc.diskConflict && <div data-testid="file-disk-conflict" data-state={doc.diskConflict} className={`preview-notice file-disk-conflict ${doc.diskConflict === 'save' ? 'error' : ''}`} role="alert">
+        <span data-testid="file-disk-conflict-text">{doc.diskConflict === 'save' ? conflictText.save : conflictText.changed}</span>
+        <span data-testid="file-disk-conflict-actions" className="file-disk-conflict-actions">
           <button className="btn small" disabled={doc.saving} onClick={() => { setDiffFor(null); void reloadFileFromDisk(doc.id); }}>{conflictText.reload}</button>
           <button className={`btn small ${showDiff ? 'active' : ''}`} aria-pressed={showDiff} onClick={() => { if (showDiff) setDiffFor(null); else void loadDiskText(doc.id).then(() => setDiffFor(doc.id)); }}>{showDiff ? tr('Ukryj różnice') : tr('Pokaż różnice')}</button>
           <button className="btn small danger" disabled={doc.saving} onClick={() => { setDiffFor(null); void overwriteFileOnDisk(doc.id); }}>{tr('Nadpisz (zachowaj moje)')}</button>

@@ -13,6 +13,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { launchApp, scratchRoot, sleep, writeState } from './ssh-ui-lib.mjs';
 import { removeScratch } from './app-env.mjs';
+import { tid, tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
+const DIALOG = `${tid('modal-overlay')} > ${tidStart('dialog-')}`;
+const SECTION = tidStart('settings-section-');
+const WAIT = tid('status-update-wait');
 
 const ids = { a: randomUUID(), b: randomUUID(), c: randomUUID() };
 const tabs = { main: randomUUID(), away: randomUUID() };
@@ -50,25 +56,25 @@ try {
   };
   // The hook goes to every window: the one that holds the cell's terminal takes it.
   const hook = (cellId, event) => main.hookAll(cellId, event);
-  const dialogText = () => app.evaluate(`document.querySelector('.overlay .modal')?.textContent ?? ''`);
-  const clickDialog = (text) => app.click('.overlay .modal .modal-foot .btn', text);
+  const dialogText = () => app.evaluate(`document.querySelector(${js(DIALOG)})?.textContent ?? ''`);
+  const clickDialog = (text) => app.click(`${tid('dialog-confirm-foot')} button`, text);
   // The hand-overs so far (the recorded update:install calls, counted up).
   let installCount = 0;
   const installs = async () => (installCount += (await main.recorded('update:install')).length);
-  const updateButton = `[...document.querySelectorAll('.statusbar .sb-action')].find((b) => b.textContent.includes('9.9.9'))`;
+  const updateButton = `[...document.querySelectorAll(${js(`${tid('statusbar')} ${tid('status-update-action')}`)})].find((b) => b.textContent.includes('9.9.9'))`;
 
   await app.until(`document.querySelectorAll('.xterm').length >= 2`, 'terminals');
   const windows = (await main.windows()).length;
   if (windows < 2) throw new Error(`the detached window did not open (${windows} windows)`);
   // The profile becomes an agent profile (the running shells are not restarted).
-  await app.click('.tb-btn[aria-label="Settings"]');
-  await app.until(`[...document.querySelectorAll('.settings-nav [role=tab]')].some((t) => t.textContent === 'Agents')`, 'settings page');
-  await app.click('.settings-nav [role=tab]', 'Agents');
+  await app.click(tid('titlebar-settings'));
+  await app.until(`[...document.querySelectorAll(${js(SECTION)})].some((t) => t.textContent === 'Agents')`, 'settings page');
+  await app.click(SECTION, 'Agents');
   await app.until(`!!document.querySelector('#settings-profile-cli-fake')`, 'profile card');
   await app.click('#settings-profile-cli-fake');
   await app.click('[role=option]', 'claude');
   await sleep(300);
-  await app.evaluate(`[...document.querySelectorAll('.tab.grid-tab')].find((t) => t.querySelector('.label')?.textContent === 'Main')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })), true`);
+  await app.evaluate(`[...document.querySelectorAll(${js(`${tidStart('workspace-tab-')}[data-kind="grid"]`)})].find((t) => t.querySelector(${js(tid('tab-label'))})?.textContent === 'Main')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })), true`);
   await sleep(800);
 
   // The fake update: ready to install, and the hand-over only recorded.
@@ -81,7 +87,7 @@ try {
   await hook(ids.c, 'prompt');
   await sleep(800);
   await app.evaluate(`(${updateButton}).click(), true`);
-  await app.until(`!!document.querySelector('.overlay .modal .uw-groups')`, 'update dialog');
+  await app.until(`!!document.querySelector(${js(`${DIALOG} ${tid('uw-groups')}`)})`, 'update dialog');
   const text = await dialogText();
   for (const part of ['The update would interrupt work in progress', 'Agents in the middle of a turn (2)', 'Reviewer', 'Writer', 'Update when they finish', 'Update now', 'Cancel', 'conversations come back after the restart']) {
     if (!text.includes(part)) throw new Error(`dialog lacks "${part}": ${text}`);
@@ -96,25 +102,25 @@ try {
   await clickDialog('Cancel');
   await sleep(500);
   if (await installs()) throw new Error('Cancel handed over');
-  if (await app.evaluate(`!!document.querySelector('.sb-update-wait')`)) throw new Error('Cancel started waiting');
+  if (await app.evaluate(`!!document.querySelector(${js(WAIT)})`)) throw new Error('Cancel started waiting');
   ok('Cancel neither updates nor waits');
 
   // 3. "Update when they finish": the waiting state; the hand-over only after both turns ended (and the short quiet time).
   await app.evaluate(`(${updateButton}).click(), true`);
-  await app.until(`!!document.querySelector('.overlay .modal .uw-groups')`, 'update dialog 2');
+  await app.until(`!!document.querySelector(${js(`${DIALOG} ${tid('uw-groups')}`)})`, 'update dialog 2');
   await clickDialog('Update when they finish');
-  await app.until(`document.querySelector('.sb-update-wait')?.textContent.includes('Update after the agents finish (2)')`, 'waiting state (2)');
+  await app.until(`document.querySelector(${js(WAIT)})?.textContent.includes('Update after the agents finish (2)')`, 'waiting state (2)');
   await shot('2-waiting-state.png');
   await hook(ids.a, 'stop');
-  await app.until(`document.querySelector('.sb-update-wait')?.textContent.includes('Update after the agents finish (1)')`, 'waiting state (1)');
+  await app.until(`document.querySelector(${js(WAIT)})?.textContent.includes('Update after the agents finish (1)')`, 'waiting state (1)');
   // A new prompt is allowed while waiting and holds the update again.
   await hook(ids.b, 'prompt');
-  await app.until(`document.querySelector('.sb-update-wait')?.textContent.includes('Update after the agents finish (2)')`, 'waiting state with a new prompt');
+  await app.until(`document.querySelector(${js(WAIT)})?.textContent.includes('Update after the agents finish (2)')`, 'waiting state with a new prompt');
   await sleep(5000);
   if (await installs()) throw new Error('handed over while agents still worked');
   // The click on the waiting state says what it waits for.
-  await app.click('.sb-update-wait [data-update-wait]');
-  await app.until(`document.querySelector('.overlay .modal')?.textContent.includes('The update waits for the work to finish')`, 'waiting dialog');
+  await app.click(`${WAIT} [data-update-wait]`);
+  await app.until(`document.querySelector(${js(DIALOG)})?.textContent.includes('The update waits for the work to finish')`, 'waiting dialog');
   const waitingText = await dialogText();
   if (!waitingText.includes('Writer') || !waitingText.includes('Tester') || !waitingText.includes('Keep waiting')) throw new Error(`waiting dialog: ${waitingText}`);
   await shot('3-waiting-dialog.png');
@@ -129,19 +135,19 @@ try {
   if ((await installs()) !== 1) throw new Error('no hand-over after the turns ended');
   if (waited < 3000) throw new Error(`handed over too soon after the turns ended (${waited} ms)`);
   await sleep(300);
-  if (await app.evaluate(`!!document.querySelector('.sb-update-wait')`)) throw new Error('the waiting state stayed after the hand-over');
+  if (await app.evaluate(`!!document.querySelector(${js(WAIT)})`)) throw new Error('the waiting state stayed after the hand-over');
   ok(`"Update when they finish" hands over only after the turns ended (${waited} ms later), the detached one included`);
 
   // 4. The X stops waiting: no hand-over when the turn ends later.
   await hook(ids.a, 'prompt');
   await sleep(600);
   await app.evaluate(`(${updateButton}).click(), true`);
-  await app.until(`!!document.querySelector('.overlay .modal .uw-groups')`, 'update dialog 3');
+  await app.until(`!!document.querySelector(${js(`${DIALOG} ${tid('uw-groups')}`)})`, 'update dialog 3');
   await clickDialog('Update when they finish');
-  await app.until(`!!document.querySelector('.sb-update-wait')`, 'waiting state 3');
-  await app.click('.sb-update-wait [data-update-wait-cancel]');
+  await app.until(`!!document.querySelector(${js(WAIT)})`, 'waiting state 3');
+  await app.click(`${WAIT} [data-update-wait-cancel]`);
   await sleep(300);
-  if (await app.evaluate(`!!document.querySelector('.sb-update-wait')`)) throw new Error('the X did not stop waiting');
+  if (await app.evaluate(`!!document.querySelector(${js(WAIT)})`)) throw new Error('the X did not stop waiting');
   await hook(ids.a, 'stop');
   await sleep(6000);
   if ((await installs()) !== 1) throw new Error('handed over after the wait was cancelled');
@@ -151,7 +157,7 @@ try {
   await hook(ids.b, 'prompt');
   await sleep(600);
   await app.evaluate(`(${updateButton}).click(), true`);
-  await app.until(`!!document.querySelector('.overlay .modal .uw-groups')`, 'update dialog 4');
+  await app.until(`!!document.querySelector(${js(`${DIALOG} ${tid('uw-groups')}`)})`, 'update dialog 4');
   await clickDialog('Update now');
   await sleep(500);
   if ((await installs()) !== 2) throw new Error('"Update now" did not hand over');
@@ -162,7 +168,7 @@ try {
   await sleep(800);
   await app.evaluate(`(${updateButton}).click(), true`);
   await sleep(800);
-  if (await app.evaluate(`!!document.querySelector('.overlay .modal')`)) throw new Error('asked with nothing in progress');
+  if (await app.evaluate(`!!document.querySelector(${js(DIALOG)})`)) throw new Error('asked with nothing in progress');
   if ((await installs()) !== 3) throw new Error('no hand-over with nothing in progress');
   ok('with nothing in progress the click hands over without a question');
   console.log(`ALL OK (${results.length})`);

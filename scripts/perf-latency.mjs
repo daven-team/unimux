@@ -16,6 +16,9 @@ import { measurementNeedsCompleteApp } from './real-app.mjs';
 // Numbers from an app that still answers MC_NOT_YET mean nothing: blocked until every package it calls landed.
 measurementNeedsCompleteApp();
 import { launchApp, scratchRoot, sleep, sshState, startTestServer, testHost, writeKnownHost, writeState } from './ssh-ui-lib.mjs';
+import { tid } from './testids.mjs';
+
+const js = JSON.stringify;
 
 const args = process.argv.slice(2);
 const appArg = args.indexOf('--app');
@@ -47,8 +50,8 @@ try {
   // launchApp starts the app in this checkout.
   app = await launchApp(root, {}, [], { cwd: here });
   const sshCell = tab.cells[0].id;
-  await app.until(`!!document.querySelector('.ssh-card button')`, 'connect card');
-  await app.click('.ssh-card button');
+  await app.until(`!!document.querySelector(${js(`${tid('ssh-card')} button`)})`, 'connect card');
+  await app.click(`${tid('ssh-card')} button`);
   await app.until(`(() => { const t = window.__mc.terminals.entries.get(${JSON.stringify(sshCell)})?.term; if (!t) return false; const b = t.buffer.active; for (let i = 0; i < b.length; i++) if (b.getLine(i)?.translateToString(true).startsWith('$')) return true; return false; })()`, 'SSH prompt', 30000);
   await app.until(`(() => { const t = window.__mc.terminals.entries.get('local-shell')?.term; if (!t) return false; const b = t.buffer.active; for (let i = 0; i < b.length; i++) if (/>\\s*$|\\$\\s*$|%\\s*$/.test(b.getLine(i)?.translateToString(true) ?? '')) return true; return false; })()`, 'local prompt', 30000);
   await sleep(1500);

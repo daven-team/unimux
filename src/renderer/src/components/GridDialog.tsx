@@ -115,12 +115,12 @@ export function GridDialog({ projectId }: { projectId: string }) {
   };
 
   return (
-    <div className="modal wide" onMouseDown={(e) => e.stopPropagation()}>
+    <div data-testid="dialog-grid" className="modal wide" onMouseDown={(e) => e.stopPropagation()}>
       <div className="modal-head">
-        <h3>{tr('Nowy grid')} · {project.name}</h3>
+        <h3 data-testid="dialog-grid-title">{tr('Nowy grid')} · {project.name}</h3>
         <button className="btn ghost icon" onClick={closeModal}><IX /></button>
       </div>
-      <div className="modal-body">
+      <div data-testid="dialog-grid-body" className="modal-body">
         <div className="presets">
           {QUICK.map((q) => (
             <button key={q} className="btn small" onClick={() => { setLayout(layoutForCount(q)); setSelected(new Set()); }}>
@@ -135,7 +135,7 @@ export function GridDialog({ projectId }: { projectId: string }) {
           ))}
           {presets.length > 0 && <span className="muted" style={{ alignSelf: 'center', margin: '0 4px' }}>·</span>}
           {presets.map((p) => (
-            <span key={p.id} className="btn small grid-template-chip" onClick={() => loadPreset(p.id)}
+            <span key={p.id} data-testid="grid-template-chip" className="btn small grid-template-chip" onClick={() => loadPreset(p.id)}
               onContextMenu={(e) => { e.preventDefault(); openMenu(e.clientX, e.clientY, templateMenuItems(p, projectId)); }}
               title={`${p.projectId ? tr('Szablon projektu') : tr('Szablon globalny')} · ${describeLayout(p.layout)}\n${tr('Kliknij, aby wczytać · prawy klik: zmień nazwę, zaktualizuj, usuń')}`}>
               {p.name}
@@ -241,7 +241,7 @@ export function GridDialog({ projectId }: { projectId: string }) {
           {isRepo && <label className="check"><input type="checkbox" onChange={(e) => setAllAgents({ worktree: e.target.checked })} />  {tr("worktree dla wszystkich")}</label>}
         </div>
 
-        <div className="cell-table">
+        <div data-testid="dialog-grid-cells" className="cell-table">
           <span className="hd" />
           <span className="hd">{tr("Nazwa")}</span>
           <span className="hd">{tr("Profil")}</span>
@@ -282,7 +282,7 @@ export function GridDialog({ projectId }: { projectId: string }) {
           </div>
         )}
       </div>
-      <div className="modal-foot">
+      <div data-testid="dialog-grid-foot" className="modal-foot">
         <button className="btn" onClick={() => void savePreset()}>{tr('Zapisz jako szablon…')}</button>
         <span style={{ flex: 1 }} />
         <button className="btn" onClick={closeModal}>{tr("Anuluj")}</button>
@@ -337,7 +337,7 @@ function CellRow({ index, cell, profiles, hosts, cliStatus, snippets, isRepo, on
         </span>
       )}
       {isSsh ? <span /> : (
-        <input className="input" placeholder={tr('katalog projektu')} value={cell.worktree ? '' : (cell.dir ?? '')} disabled={cell.worktree}
+        <input data-testid="dialog-grid-cell-dir" className="input" placeholder={tr('katalog projektu')} value={cell.worktree ? '' : (cell.dir ?? '')} disabled={cell.worktree}
           title={cell.worktree ? tr('Komórka z worktree startuje w swoim worktree') : tr('Folder startowy: względny do katalogu projektu albo ścieżka bezwzględna')}
           onChange={(e) => onChange({ dir: e.target.value || undefined })} />
       )}

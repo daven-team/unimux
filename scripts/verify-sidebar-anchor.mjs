@@ -5,6 +5,9 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { launchApp, scratchRoot, sleep, sshState, writeState } from './ssh-ui-lib.mjs';
+import { tid } from './testids.mjs';
+
+const js = JSON.stringify;
 
 const root = scratchRoot('sideanchor');
 const project = join(root, 'project');
@@ -21,12 +24,12 @@ let failed = false;
 try {
   writeState(root, sshState({ projectPath: project }));
   app = await launchApp(root);
-  await app.until(`!!document.querySelector('.usage-head') && !!document.querySelector('#git-view')`, 'sidebar with the limits panel');
+  await app.until(`!!document.querySelector(${js(tid('usage-head'))}) && !!document.querySelector('#git-view')`, 'sidebar with the limits panel');
   await sleep(1500);
   for (const tile of ['#git-view', '#db-view']) {
     // Every frame from the click on: the top of the limits panel's header.
     await app.evaluate(`(() => { const tops = window.__anchorTops = []; let n = 0;
-      const step = () => { const h = document.querySelector('.usage-head'); tops.push(h ? Math.round(h.getBoundingClientRect().top) : -1); if (++n < 90) requestAnimationFrame(step); };
+      const step = () => { const h = document.querySelector(${js(tid('usage-head'))}); tops.push(h ? Math.round(h.getBoundingClientRect().top) : -1); if (++n < 90) requestAnimationFrame(step); };
       requestAnimationFrame(step); document.querySelector('${tile}').click(); return true; })()`);
     await sleep(2500);
     const tops = await app.evaluate('window.__anchorTops');

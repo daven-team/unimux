@@ -174,9 +174,9 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
   })();
 
   return (
-    <div className="modal conv-search" onKeyDown={onKey}>
+    <div data-testid="dialog-conv-search" className="modal conv-search" onKeyDown={onKey}>
       <div className="modal-head">
-        <h3>{tr('Szukaj w rozmowach')}</h3>
+        <h3 data-testid="dialog-conv-search-title">{tr('Szukaj w rozmowach')}</h3>
         <span className="muted conv-scope">{tr('Wszystkie projekty, Claude Code i Codex')}</span>
         <button className="btn ghost icon" aria-label={tr('Zamknij')} onClick={closeModal}><IX /></button>
       </div>

@@ -98,10 +98,10 @@ export function DbConnectionEditor({ connectionId, kind: initialKind }: { connec
   };
 
   return (
-    <div className="modal db-editor" role="dialog" aria-label={connection ? connection.name : tr('Nowe połączenie')}
+    <div data-testid="dialog-db-connection" className="modal db-editor" role="dialog" aria-label={connection ? connection.name : tr('Nowe połączenie')}
       onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void save(); } }}>
       <div className="modal-head">
-        <h3>{connection ? connection.name : tr('Nowe połączenie')}</h3>
+        <h3 data-testid="dialog-db-connection-title">{connection ? connection.name : tr('Nowe połączenie')}</h3>
         <button className="btn ghost icon" aria-label={tr('Zamknij')} onClick={closeModal}><IX /></button>
       </div>
       {/* A login question of "Testuj połączenie" is a form inside this one: its submit bubbles here and must not save and close. */}
@@ -245,7 +245,7 @@ export function DbConnectionEditor({ connectionId, kind: initialKind }: { connec
             {sqlite && test.error === 'dbFileMissing' && <button type="button" className="btn small" data-action="sqlite-create" onClick={() => void createSqlite(true).then(() => runTest())}>{tr('Utwórz pusty plik bazy')}</button>}
           </div>)}
       </form>
-      <div className="modal-foot">
+      <div data-testid="dialog-db-connection-foot" className="modal-foot">
         <button type="button" className="btn" data-action="test" disabled={testing} onClick={() => void runTest()}>{testing ? tr('Testowanie…') : tr('Testuj połączenie')}</button>
         <span className="grow" />
         <button type="button" className="btn" onClick={closeModal}>{tr('Anuluj')}</button>

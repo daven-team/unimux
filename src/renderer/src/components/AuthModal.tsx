@@ -153,9 +153,9 @@ export function AuthModal({ provider, target }: { provider: 'claude' | 'codex'; 
   } else line = tr('Czekam na logowanie…');
 
   return (
-    <div className="modal auth">
+    <div data-testid="dialog-auth" className="modal auth">
       <div className="modal-head">
-        <h3>{title}</h3>
+        <h3 data-testid="dialog-auth-title">{title}</h3>
         <button className="btn ghost icon" onClick={closeModal} aria-label={tr('Zamknij')}><IX /></button>
       </div>
       {!refused && <div className="auth-note muted">{tr('Dokończ logowanie w przeglądarce. Okno zamknie się samo, gdy logowanie się powiedzie.')}</div>}
@@ -165,12 +165,12 @@ export function AuthModal({ provider, target }: { provider: 'claude' | 'codex'; 
           {waiting && ptyId && <button className="btn small auth-paste" onClick={() => void pasteCode()}>{tr('Wklej kod')}</button>}
         </div>
       )}
-      {!refused && <div className="auth-terminal" ref={container} />}
+      {!refused && <div data-testid="auth-terminal" className="auth-terminal" ref={container} />}
       <div className={`auth-status ${waiting ? 'wait' : status === 'success' ? 'ok' : 'bad'}`}>
         {waiting && <RefreshIcon spinning />}
         <span>{line}</span>
       </div>
-      <div className="modal-foot">
+      <div data-testid="dialog-auth-foot" className="modal-foot">
         {refusal === 'cliMissing' && <button className="btn primary auth-install" onClick={install}>{tr('Zainstaluj {name}', { name: cliName })}</button>}
         {offerMain && <button className="btn primary auth-make-main" disabled={makingMain} onClick={() => void makeMain()}>{tr('Ustaw jako główne')}</button>}
         {status === 'mismatch' && !!current?.expected && <button className="btn primary" onClick={() => setUi({ modal: { kind: 'auth', provider, target: { type: 'new' } } })}>{tr('Dodaj jako nowe konto')}</button>}

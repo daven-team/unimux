@@ -10,6 +10,10 @@ import { join } from 'node:path';
 import { launchApp, sleep } from './ssh-ui-lib.mjs';
 import { removeScratch } from './app-env.mjs';
 import { measurementNeedsCompleteApp } from './real-app.mjs';
+import { tid, tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
+const CELL = `${tidStart('cell-')}[data-cell-id]`;
 
 measurementNeedsCompleteApp();
 if (process.platform !== 'win32') throw new Error('perf-many is Windows only');
@@ -66,14 +70,14 @@ const perCore = (a, b, s) => { const o = { total: 0 }; for (const k of Object.ke
 try {
   app = await launchApp(root, { MC_CLI_NO_REGISTRY: '1' }, [], { main: true });
   const ev = app.evaluate;
-  await app.until(`document.querySelectorAll('.cell .xterm').length >= ${COUNT}`, 'first grid', 60000);
+  await app.until(`document.querySelectorAll(${js(`${CELL} .xterm`)}).length >= ${COUNT}`, 'first grid', 60000);
   await sleep(3000);
   await ev(RECORDER);
   await app.cdp('Performance.enable');
   const metrics = async () => Object.fromEntries((await app.cdp('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]));
   await ev(`(() => { window.__invokes = {}; const orig = window.fetch.bind(window);
     window.fetch = (url, ...rest) => { const u = String(url); if (u.startsWith('http://ipc.localhost/') || u.startsWith('ipc://')) { const cmd = decodeURIComponent(u.split('/').pop()); window.__invokes[cmd] = (window.__invokes[cmd] ?? 0) + 1; } return orig(url, ...rest); }; return true; })()`);
-  const webgl = () => ev(`(() => { const cells = [...document.querySelectorAll('.cell')].filter((c) => c.querySelector('.xterm')); const gl = cells.filter((c) => c.querySelector('.xterm-screen canvas')).length; return { cells: cells.length, webgl: gl }; })()`);
+  const webgl = () => ev(`(() => { const cells = [...document.querySelectorAll(${js(CELL)})].filter((c) => c.querySelector('.xterm')); const gl = cells.filter((c) => c.querySelector('.xterm-screen canvas')).length; return { cells: cells.length, webgl: gl }; })()`);
   const typeWriters = async (t) => {
     for (const id of cellIds(t)) {
       await ev(`window.__mc.terminals.focus(${JSON.stringify(id)}), true`);
@@ -84,7 +88,7 @@ try {
     await ev('document.activeElement?.blur(), true');
   };
   const clickTab = async (t) => {
-    const p = await ev(`(() => { const el = document.querySelector('.tab.grid-tab[data-workspace-id="grid:${t}"]'); if (!el) throw new Error('no tab ${t}'); const r = el.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+    const p = await ev(`(() => { const el = document.querySelector(${js(tid(`workspace-tab-${t}`))}); if (!el) throw new Error('no tab ${t}'); const r = el.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
     const mouse = (type, extra = {}) => app.cdp('Input.dispatchMouseEvent', { type, x: p.x, y: p.y, button: 'left', clickCount: 1, ...extra });
     await mouse('mouseMoved', { button: 'none' }); await mouse('mousePressed'); await mouse('mouseReleased');
   };

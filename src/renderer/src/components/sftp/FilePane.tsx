@@ -363,7 +363,7 @@ export function FilePane(p: PaneProps) {
   const toolbarMenu = p.head !== null && !p.placeholder ? p.menu('toolbar', selected) : [];
   const empty = !rows.length && !f.loading && f.path !== null && !f.error;
   return (
-    <section className={`sftp-pane sftp-pane-${p.side}${p.extraColumns ? ' wide' : ''}`} aria-label={p.label}
+    <section data-testid={`sftp-pane-${p.side}`} className={`sftp-pane sftp-pane-${p.side}${p.extraColumns ? ' wide' : ''}`} aria-label={p.label}
       onDragOver={onDragOver} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null); }} onDrop={onDrop}>
       {p.head !== null && (
         <div className="sftp-pane-head">
@@ -401,7 +401,7 @@ export function FilePane(p: PaneProps) {
               </button>
             ))}
           </div>
-          <div ref={list} className={`sftp-list${over === f.path ? ' drop' : ''}${f.loading && f.path !== null ? ' loading' : ''}`} role="grid" aria-label={p.label} aria-multiselectable tabIndex={0} aria-busy={f.loading}
+          <div ref={list} data-testid="sftp-list" className={`sftp-list${over === f.path ? ' drop' : ''}${f.loading && f.path !== null ? ' loading' : ''}`} role="grid" aria-label={p.label} aria-multiselectable tabIndex={0} aria-busy={f.loading}
             aria-rowcount={rows.length} onKeyDown={onKeyDown} onScroll={(e) => { const t = e.currentTarget.scrollTop; setView((v) => (v.top === t ? v : { ...v, top: t })); }}
             onContextMenu={(e) => { if (onEmptyPart(e)) onRowMenu(e, null); }}
             onMouseDown={onListMouseDown} onClickCapture={(e) => { if (swallowClick.current) { swallowClick.current = false; e.stopPropagation(); } }}>

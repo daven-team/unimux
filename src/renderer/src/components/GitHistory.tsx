@@ -126,6 +126,7 @@ export function GitHistory({ projectId, historyKey, initial, opts, nonce, collap
       <HistorySearch initial={searchText.current} onText={(text) => { searchText.current = text; }} onQuery={setQuery} />
       <div
         ref={logRef}
+        data-testid="git-log"
         className="git-log"
         onScroll={(e) => { const el = e.currentTarget; measure(); if (el.scrollHeight - el.scrollTop - el.clientHeight < 240) loadMore(); }}
       >
@@ -171,6 +172,7 @@ const CommitRow = memo(function CommitRow({ commit, row, lanes, language, onSele
   const { shown, more } = chipRefs(commit.refs);
   return (
     <div
+      data-testid="git-commit"
       className="git-commit"
       role="button"
       tabIndex={0}

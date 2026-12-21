@@ -69,9 +69,9 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
   };
 
   return (
-    <aside className={`sidebar ${collapsed ? 'collapsed' : ''}`} aria-label={tr("Panel projektów")}>
+    <aside data-testid="sidebar" data-state={collapsed ? 'collapsed' : undefined} className={`sidebar ${collapsed ? 'collapsed' : ''}`} aria-label={tr("Panel projektów")}>
       <div className="rail">
-        <div ref={rail} className="rail-tiles" role="tablist" aria-orientation="vertical" aria-label={tr("Panele boczne")} onKeyDown={onKeyDown}>
+        <div ref={rail} data-testid="rail-tiles" className="rail-tiles" role="tablist" aria-orientation="vertical" aria-label={tr("Panele boczne")} onKeyDown={onKeyDown}>
           {panels.map((panel) => {
             const reason = panel.unavailableReason?.(ctx) ?? null;
             const shown = railTileShown(panel, { collapsed, activeId: active.id, viewActive: sshActive, settingsActive });
@@ -82,6 +82,7 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
               <button
                 key={panel.id}
                 id={`${panel.id}-view`}
+                data-testid={`rail-tile-${panel.id}`}
                 type="button"
                 // A view tile is a toggle button (aria-pressed), so only the open panel's tile is the selected tab of the rail.
                 role={panel.opensView ? undefined : 'tab'}
@@ -101,7 +102,7 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
         {collapsed && <div className="rail-foot">{usage}</div>}
       </div>
       {content?.kind === 'view' && (
-        <div className="side-panel" id="sidebar-ssh">
+        <div data-testid="side-panel-ssh" className="side-panel" id="sidebar-ssh">
           <PanelResizeHandle {...resize} />
           <div className="side-panel-title">{tr('SSH')}</div>
           <SshNav />
@@ -109,7 +110,7 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
         </div>
       )}
       {content?.kind === 'panel' && (
-        <div className="side-panel" id={`sidebar-${active.id}`} role="tabpanel" aria-labelledby={`${active.id}-view`}>
+        <div data-testid={`side-panel-${active.id}`} className="side-panel" id={`sidebar-${active.id}`} role="tabpanel" aria-labelledby={`${active.id}-view`}>
           <PanelResizeHandle {...resize} />
           <div className="side-panel-title">{tr(active.label)}{active.actions && <active.actions />}</div>
           {contentElement}
