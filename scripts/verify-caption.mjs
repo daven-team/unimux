@@ -58,7 +58,7 @@ const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail
 const MAX_RATIO = 0.02;
 const CHANNEL_TOLERANCE = 8;
 /** The background of the 1.1.4 references, and ours since 1.3.0: the chrome colour (WINDOW_BG of tokens.ts). Pixels are
- * compared as their distance from their own background (L.diffForeground), so only the background colour may differ. */
+ * compared raw or as their distance from their own background (L.diffForeground), so only the background colour may differ. */
 const REF_BG = [0x0d, 0x0d, 0x0d];
 const OUR_BG = L.hexRgb(/export const WINDOW_BG = '(#[0-9a-f]{6})'/i.exec(readFileSync(join(L.root, 'src', 'renderer', 'src', 'theme', 'tokens.ts'), 'utf8'))[1]);
 /** Window height (DIP) of the maximized look: below a 1080 px monitor at 200 percent, so Windows never moves it onto one
