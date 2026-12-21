@@ -4,12 +4,6 @@ import { createContext, useContext, type ReactNode } from 'react';
 export const SettingsSectionContext = createContext<string | null>(null);
 
 /**
- * 1.3.0: the query of the Settings search box while one is typed ('' otherwise). The shortcuts list filters itself by it
- * and the agent profiles hide their "add" button while it is set.
- */
-export const SettingsQueryContext = createContext('');
-
-/**
  * The marks of a settings row for the search and deep links: `data-settings-row="<section>.<row>"` and the test id
  * `settings-row-<section>.<row>`. Outside Settings (no section around the row) it carries no marks.
  */

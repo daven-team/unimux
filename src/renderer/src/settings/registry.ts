@@ -32,6 +32,8 @@ export interface SettingsRowDef {
   descriptionKey?: MessageKey;
   keywords?: MessageKey[];
   platform?: 'win' | 'mac';
+  /** The row is shown (and found) only while this feature is on. */
+  feature?: FeatureId;
 }
 
 export interface SettingsSectionDef {
@@ -127,7 +129,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
   {
     id: 'shortcuts', titleKey: 'Skróty klawiszowe', icon: SETTINGS_SECTION_ICONS.shortcuts, group: 'app',
     component: lazy(() => import('./sections/ShortcutsSection').then((m) => ({ default: m.ShortcutsSection }))),
-    rows: SHORTCUT_DEFS.map((d) => ({ id: d.id, titleKey: d.label })),
+    rows: SHORTCUT_DEFS.map((d) => ({ id: d.id, titleKey: d.label, ...(d.feature ? { feature: d.feature } : {}) })),
   },
   {
     id: 'providers', titleKey: 'Konta i limity', icon: SETTINGS_SECTION_ICONS.providers, group: 'agents',

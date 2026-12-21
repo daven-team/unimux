@@ -382,13 +382,12 @@ setTimeout(() => { fs.writeFileSync(path.join(process.env.CODEX_HOME, 'auth.json
     await shoot(app, '9-slider-focused.png', '#limits-group');
     await app.evaluate(`(() => { document.querySelector(${js(tid('settings-content'))}).scrollTo({ top: 0 }); return true; })()`);
     await shoot(app, '10-settings-section.png', null);
-    // The settings search finds the moved rows and keeps the keyboard navigation of the sections.
+    // The settings search finds the moved rows and leaves the keyboard navigation of the sections alone.
     await app.setValue(`${tid('settings-search')} input`, 'switcher');
-    await app.until(`[...document.querySelectorAll(${js(`${tid('settings-content-section')}:not([data-search-hidden])`)})].some((sec) => sec.querySelector('h2').textContent === 'Konta i limity' && !!sec.querySelector('#settings-switch-enabled') && !sec.querySelector('#settings-switch-enabled').closest('[data-search-hidden]'))`, 'search: switcher');
+    await app.until(`!!document.querySelector(${js(tid('settings-hit-providers.switch-enabled'))})`, 'search: switcher');
     await app.setValue(`${tid('settings-search')} input`, 'ostrzeżenia o limitach');
-    await app.until(`(() => { const sec = [...document.querySelectorAll(${js(`${tid('settings-content-section')}:not([data-search-hidden])`)})].find((x) => x.querySelector('h2').textContent === 'Konta i limity'); return !!sec && !!sec.querySelector('#settings-limits-enabled') && !sec.querySelector('#settings-limits-enabled').closest('[data-search-hidden]'); })()`, 'search: limit warnings');
-    const counts = await app.evaluate(`[...document.querySelectorAll(${js(`${tid('settings-nav')} [role=tab]`)})].map((t) => t.textContent)`);
-    ok(`settings search finds the switcher and the limit warnings (${counts.join(' | ')})`);
+    await app.until(`!!document.querySelector(${js(tid('settings-hit-providers.limits-enabled'))})`, 'search: limit warnings');
+    ok('settings search finds the switcher and the limit warnings');
     await shoot(app, '11-settings-search.png', null);
     await app.setValue(`${tid('settings-search')} input`, '');
     await app.evaluate(`document.querySelector(${js(`${tid('settings-nav')} [role=tab][aria-selected="true"]`)}).focus()`);

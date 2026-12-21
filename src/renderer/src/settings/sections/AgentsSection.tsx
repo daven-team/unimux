@@ -1,8 +1,8 @@
 // Settings, section "Agenci": the agent profiles, the unimux MCP app tools and the AI team coordinator. Moved from
 // SettingsPage (1.3.0 settings registry); the row ids are declared in settings/registry.ts.
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Select } from '../../components/Select';
-import { SettingRow, SettingsGroup, SettingsQueryContext, SettingsRowSection } from '../../components/SettingRow';
+import { SettingRow, SettingsGroup, SettingsRowSection } from '../../components/SettingRow';
 import { ColorPicker } from '../../components/ColorPicker';
 import { ProfileOptions } from '../../components/ProfileOptions';
 import { IX } from '../../components/icons';
@@ -11,7 +11,6 @@ import { update, useStore } from '../../store';
 import { updateSettings, upsertProfile, removeProfile, uid } from '../../../../shared/state';
 import type { CliKind } from '../../../../shared/types';
 import { shownProfileName } from '../../../../shared/profiles';
-import { searchText } from '../../../../shared/settingsSearch';
 import { delegationOf, MAX_AGENTS_MAX, MAX_AGENTS_MIN, normalizeDelegation, normalizeMaxAgents } from '../../../../shared/delegation';
 import { BUILT_IN_SQL_ASK_FUNCTIONS, parseSqlAskFunctions } from '../../../../shared/sqlAskFunctions';
 
@@ -49,7 +48,6 @@ export function AgentsSection() {
   const { tr } = useI18n();
   const settings = useStore((st) => st.s.settings);
   const profiles = useStore((st) => st.s.profiles);
-  const searching = searchText(useContext(SettingsQueryContext)) !== '';
   const setSetting = (patch: Partial<typeof settings>) => update((st) => updateSettings(st, patch));
   const delegation = delegationOf({ settings });
   return <>
@@ -74,9 +72,9 @@ export function AgentsSection() {
         </div>
       </SettingsGroup>
     ))}
-    {!searching && <div>
+    <div>
       <button className="btn" onClick={() => update((st) => upsertProfile(st, { id: uid(), name: tr("Nowy profil"), cli: 'claude', args: '', color: '#8b5cf6' }))}>{tr("+ Dodaj profil")}</button>
-    </div>}
+    </div>
     {/* 1.2.8: the unimux MCP app tools for every Claude and Codex cell (also without a role); applies at the agent's next start. */}
     <SettingsGroup title={tr('Agenci i unimux')}>
       <SettingRow rowId="agent-tools" title={tr('Narzędzia unimux dla agentów')} htmlFor="settings-agent-tools" hint={tr('Agenci Claude i Codex mogą zarządzać projektami, SSH, bazami, gitem, notatkami i snippetami. Zmiana działa po restarcie agenta.')}>

@@ -693,25 +693,12 @@ button:focus-visible, .snippet:focus-visible { outline: 1px solid var(--accent);
 .settings-nav { width: 180px; flex: none; padding: 0; border: 0; overflow-y: auto; }
 .settings-nav-title { display: flex; align-items: center; gap: 7px; padding: 0 9px 16px; color: var(--text); font-weight: 600; font-size: 12px; }
 .settings-nav-title svg { width: 14px; height: 14px; color: var(--muted); }
-.settings-nav button { display: flex; align-items: center; gap: 6px; width: 100%; margin: 2px 0; padding: 7px 9px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-2); text-align: left; font-size: 12px; cursor: pointer; }
-/* 1.0.7: while searching, each section shows how many settings it found; a section without any fades. */
+.settings-nav [role=tab] { display: flex; align-items: center; gap: 6px; width: 100%; margin: 2px 0; padding: 7px 9px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-2); text-align: left; font-size: 12px; cursor: pointer; }
 .settings-nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.settings-nav-count { flex: none; min-width: 18px; height: 16px; padding: 0 5px; border-radius: 8px; background: color-mix(in srgb, var(--btn-primary-bg) 38%, #1c1c1c); color: #ececec; font-size: 10.5px; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
-.settings-nav button.no-hits { color: var(--muted); opacity: .6; }
-/* 1.0.7: the search box of Settings, above the sections; while it has text the page shows every matching row of every section. */
-.settings-search { display: flex; align-items: center; gap: var(--space-3); height: 28px; margin: 0 0 var(--space-5); padding: 0 var(--space-4); border: 1px solid #ffffff0d; border-radius: var(--radius-md); background: #141414; color: var(--muted); cursor: text; }
-.settings-search:focus-within { border-color: #2b5a99; }
-.settings-search svg { flex: none; width: 13px; height: 13px; }
-.settings-search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: transparent; color: var(--text); font-size: 12px; }
-.settings-search input::-webkit-search-cancel-button { filter: grayscale(1) brightness(1.6); cursor: pointer; }
-.settings-section + .settings-section { margin-top: 32px; }
-.settings-content .settings-section > h2 { margin-bottom: 14px; font-size: 15px; }
-.settings-content [data-search-hidden] { display: none !important; }
-.settings-no-match { margin: 0; color: var(--muted); font-size: 12.5px; }
 .settings-group-head + .settings-group { margin-top: -14px; }
-.settings-nav button:hover { background: #ffffff06; color: var(--text); }
-.settings-nav button.on { background: #ffffff0b; }
-.settings-nav button:focus-visible { outline: 1px solid var(--accent); box-shadow: var(--focus-ring); outline-offset: 2px; }
+.settings-nav [role=tab]:hover { background: #ffffff06; color: var(--text); }
+.settings-nav [role=tab].on { background: #ffffff0b; }
+.settings-nav [role=tab]:focus-visible { outline: 1px solid var(--accent); box-shadow: var(--focus-ring); outline-offset: 2px; }
 .settings-content { flex: 1; min-width: 0; max-width: 812px; padding: 0 12px 32px 0; overflow-y: auto; container-type: inline-size; }
 .settings-content h2 { margin: 0 0 24px; max-width: 800px; color: var(--text); font-size: 18px; font-weight: 600; }
 .settings-groups { display: flex; flex-direction: column; gap: 22px; max-width: 800px; }
@@ -769,9 +756,8 @@ button:focus-visible, .snippet:focus-visible { outline: 1px solid var(--accent);
   .settings-page { flex-direction: column; justify-content: flex-start; gap: var(--space-6); padding: var(--space-6) var(--space-6) 0; }
   .settings-nav { width: auto; overflow: visible; }
   .settings-nav-title { padding: 0 2px var(--space-4); }
-  .settings-search { margin-bottom: var(--space-4); }
   .settings-nav [role=tablist] { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-  .settings-nav button { width: auto; margin: 0; padding: 5px 9px; }
+  .settings-nav [role=tab] { width: auto; margin: 0; padding: 5px 9px; }
   .settings-content { flex: 1; max-width: none; padding: 0 var(--space-2) var(--space-6) 0; }
   .settings-content h2 { margin-bottom: var(--space-6); font-size: 16px; }
 }

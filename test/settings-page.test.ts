@@ -17,6 +17,8 @@ beforeAll(async () => {
     apply: () => Object.assign(() => {}, { then: pending.then.bind(pending), catch: pending.catch.bind(pending) }),
   });
   vi.stubGlobal('mc', call);
+  // The texts are in Polish: the search queries below are Polish too.
+  Object.defineProperty(navigator, 'languages', { value: ['pl'], configurable: true });
   Element.prototype.scrollIntoView = function scrollIntoView() { scrolled.push(this); };
   Element.prototype.scrollTo = () => {};
   if (!globalThis.CSS?.escape) vi.stubGlobal('CSS', { escape: (s: string) => s.replace(/[^\w-]/g, (c) => `\\${c}`) });
@@ -59,14 +61,58 @@ describe('settings page on the registry', { timeout: 60_000 }, () => {
     await until(() => scrolled.includes(row('shortcuts.palette.open')!));
   });
 
-  it('the search filters the rows of every section and Escape brings the section back', async () => {
+  const field = () => $('[data-testid="settings-search"] input') as HTMLInputElement;
+  const hits = () => [...view.container.querySelectorAll<HTMLElement>('[data-testid^="settings-hit-"]')];
+  const hitIds = () => hits().map((el) => el.dataset.testid!.slice('settings-hit-'.length));
+  const selectedHit = () => hitIds()[hits().findIndex((el) => el.querySelector('[aria-selected="true"]'))];
+
+  it('lists the hits of every section under its title and Escape brings the section back', async () => {
+    await until(() => !!row('general.language'));
     const before = title();
-    const input = $('[data-testid="settings-search"] input') as HTMLInputElement;
-    const shown = (id: string) => { const el = row(id); return !!el && !el.closest('[data-search-hidden]'); };
-    await typeInto(input, 'shell');
-    await until(() => shown('terminal.shell') && !shown('general.language'));
-    await press(input, 'Escape');
-    await until(() => !!row('general.language') && !row('terminal.shell'));
+    await typeInto(field(), 'dzwiek');
+    expect(hitIds()).toContain('alerts.alerts-enabled');
+    expect($('[data-settings-row]')).toBeNull();
+    expect($('[data-search-hidden]')).toBeNull();
+    const group = hits()[0].closest('[role=group]')!;
+    expect(document.getElementById(group.getAttribute('aria-labelledby')!)?.textContent).toBe('Powiadomienia i dźwięki');
+    expect(document.getElementById(field().getAttribute('aria-activedescendant')!)?.getAttribute('aria-selected')).toBe('true');
+    expect(await axeViolations(view.container)).toEqual([]);
+    await press(field(), 'Escape');
+    await until(() => !!row('general.language'));
+    expect(field().value).toBe('');
     expect(title()).toBe(before);
+  });
+
+  it('the arrows move the selection and Enter opens the row, marks it for a moment and focuses its control', async () => {
+    await typeInto(field(), 'panel');
+    const ids = hitIds();
+    expect(ids.length).toBeGreaterThan(2);
+    expect(selectedHit()).toBe(ids[0]);
+    await press(field(), 'ArrowUp');
+    expect(selectedHit()).toBe(ids[0]);
+    await press(field(), 'ArrowDown');
+    await press(field(), 'ArrowDown');
+    await press(field(), 'ArrowUp');
+    expect(selectedHit()).toBe(ids[1]);
+    await typeInto(field(), 'rozmiar czcionki');
+    expect(selectedHit()).toBe('terminal.font-size');
+    await press(field(), 'Enter');
+    await until(() => !!row('terminal.font-size')?.hasAttribute('data-search-match'));
+    expect(field().value).toBe('');
+    expect(scrolled).toContain(row('terminal.font-size'));
+    expect(document.activeElement?.id).toBe('settings-font-size');
+    await until(() => !$('[data-search-match]'));
+  });
+
+  it('a click opens a hit, a row of a switched-off feature is not found and no hit says so', async () => {
+    await typeInto(field(), 'paleta');
+    const hit = $('[data-testid="settings-hit-shortcuts.palette.open"]')!;
+    await act(async () => hit.click());
+    await until(() => !!row('shortcuts.palette.open')?.hasAttribute('data-search-match'));
+    await typeInto(field(), 'przełącz tryb agent');
+    expect(hitIds()).not.toContain('shortcuts.mode.toggle');
+    await typeInto(field(), 'xyzzy');
+    expect(hits()).toHaveLength(0);
+    expect($('[data-testid="settings-content"]')!.textContent).toContain('Nic nie znaleziono.');
   });
 });
