@@ -1,5 +1,5 @@
 import type { HTMLAttributes, Ref } from 'react';
-import { keyLabel } from '../platform';
+import type { AppPlatform } from '../../../shared/platform';
 import type { CommonProps } from './types';
 import { cx } from './cx';
 import './Kbd.css';
@@ -7,16 +7,22 @@ import './Kbd.css';
 type NativeSpanProps = Omit<HTMLAttributes<HTMLSpanElement>, 'className' | 'style' | 'children'>;
 
 export type KbdProps = CommonProps & NativeSpanProps & {
-  /** A shortcut such as "Mod+Shift+A" or "Ctrl+K": Mod is Ctrl (Cmd on macOS), then the platform's key names apply. */
+  /**
+   * A shortcut such as "Mod+Shift+A" or the text of shortcutText() ("Ctrl+K", "Cmd+K"). Only Mod (Cmd on macOS, Ctrl elsewhere)
+   * and Alt (Option on macOS) are translated; a literal Ctrl stays Ctrl, because shortcutText() already names the platform's keys.
+   */
   combo: string;
   ref?: Ref<HTMLSpanElement>;
 };
 
+/** The platform the bridge reports; without it (a test, the gallery outside the app) Windows names are used. */
+const bridgePlatform = (): AppPlatform | undefined => (window as { mc?: { platform?: AppPlatform } }).mc?.platform;
+
 /** The keys of a combo as shown on this platform, split on "+" ("Ctrl++" ends with the "+" key). */
-export function kbdParts(combo: string): string[] {
-  const text = combo.replace(/\bMod\b/g, 'Ctrl');
-  // Without the bridge (a test, the gallery outside the app) the keys stay as written.
-  const label = (window as { mc?: unknown }).mc ? keyLabel(text) : text;
+export function kbdParts(combo: string, platform: AppPlatform | undefined = bridgePlatform()): string[] {
+  const mac = platform === 'darwin';
+  const modded = combo.replace(/\bMod\b/g, mac ? 'Cmd' : 'Ctrl');
+  const label = mac ? modded.replace(/\bAlt\b/g, 'Option') : modded;
   const parts: string[] = [];
   let rest = label;
   while (rest.length > 0) {

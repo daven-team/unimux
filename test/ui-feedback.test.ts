@@ -35,6 +35,13 @@ describe('toasts', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(toasts().at(-1)!.textContent).toContain('×2');
   });
+  it('on macOS translates only Mod and Alt, so a real Ctrl from shortcutText() stays Ctrl', () => {
+    expect(ui.kbdParts('Ctrl+K', 'darwin')).toEqual(['Ctrl', 'K']);
+    expect(ui.kbdParts('Mod+K', 'darwin')).toEqual(['Cmd', 'K']);
+    expect(ui.kbdParts('Mod+Alt+P', 'darwin')).toEqual(['Cmd', 'Option', 'P']);
+    expect(ui.kbdParts('Ctrl+Tab', 'darwin')).toEqual(['Ctrl', 'Tab']);
+    expect(ui.kbdParts('Cmd+Shift+E', 'darwin')).toEqual(['Cmd', 'Shift', 'E']);
+  });
 });
 
 describe('feedback primitives', () => {
@@ -53,6 +60,14 @@ describe('feedback primitives', () => {
     expect(ui.kbdParts('Mod+Shift+A')).toEqual(['Ctrl', 'Shift', 'A']);
     expect(ui.kbdParts('Ctrl++')).toEqual(['Ctrl', '+']);
     expect(ui.kbdParts('Shift + klik')).toEqual(['Shift', 'klik']);
+    expect(ui.kbdParts('Mod+K', 'win32')).toEqual(['Ctrl', 'K']);
     expect([typeof ui.useHoldBusy, typeof ui.RefreshIcon, typeof ui.BusyRing, typeof ui.Spinner]).toEqual(['function', 'function', 'function', 'function']);
+  });
+  it('on macOS translates only Mod and Alt, so a real Ctrl from shortcutText() stays Ctrl', () => {
+    expect(ui.kbdParts('Ctrl+K', 'darwin')).toEqual(['Ctrl', 'K']);
+    expect(ui.kbdParts('Mod+K', 'darwin')).toEqual(['Cmd', 'K']);
+    expect(ui.kbdParts('Mod+Alt+P', 'darwin')).toEqual(['Cmd', 'Option', 'P']);
+    expect(ui.kbdParts('Ctrl+Tab', 'darwin')).toEqual(['Ctrl', 'Tab']);
+    expect(ui.kbdParts('Cmd+Shift+E', 'darwin')).toEqual(['Cmd', 'Shift', 'E']);
   });
 });
