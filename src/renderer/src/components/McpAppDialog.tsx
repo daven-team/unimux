@@ -63,8 +63,8 @@ function ConfirmBody({ dialog }: { dialog: Extract<McpDialog, { kind: 'confirm' 
     <p className="mcp-app-hint">{tr('Bez odpowiedzi w ciągu 2 minut agent dostanie odmowę.')}</p>
     <div className="mcp-app-actions">
       {/* Deny has the focus: an Enter typed for something else never allows. */}
-      <button type="button" className="btn small" autoFocus onClick={deny}>{tr('Odmów')}</button>
-      <button type="button" className="btn small primary" onClick={() => answerConfirm(dialog.id, true)}>{tr('Zezwól')}</button>
+      <button data-testid="dialog-mcp-app-deny" type="button" className="btn small" autoFocus onClick={deny}>{tr('Odmów')}</button>
+      <button data-testid="dialog-mcp-app-allow" type="button" className="btn small primary" onClick={() => answerConfirm(dialog.id, true)}>{tr('Zezwól')}</button>
     </div>
   </div>;
 }

@@ -114,7 +114,7 @@ export function PermissionsDialog({ sessionId, entries, sudo, onClose }: { sessi
     <div data-testid="modal-overlay" className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget && !running) onClose(!!result); }}>
       <div data-testid="dialog-sftp-permissions" className="modal sftp-perms" role="dialog" aria-label={title} onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); cancel(); } if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT' && (e.target as HTMLInputElement).type !== 'checkbox') { e.preventDefault(); void apply(); } }}>
-        <div className="modal-head"><h3 data-testid="dialog-sftp-permissions-title">{title}</h3><button type="button" className="btn ghost icon" aria-label={tr('Zamknij')} disabled={!!running} onClick={() => onClose(!!result)}><IX /></button></div>
+        <div className="modal-head"><h3 data-testid="dialog-sftp-permissions-title">{title}</h3><button data-testid="dialog-sftp-permissions-close" type="button" className="btn ghost icon" aria-label={tr('Zamknij')} disabled={!!running} onClick={() => onClose(!!result)}><IX /></button></div>
         <div className="modal-body">
           {!recursive && <div className={`sftp-perms-main${gridDisabled ? ' off' : ''}`}>
             <label className="sftp-perms-octal">
@@ -196,8 +196,8 @@ export function PermissionsDialog({ sessionId, entries, sudo, onClose }: { sessi
         </div>
         <div data-testid="dialog-sftp-permissions-foot" className="modal-foot">
           <span style={{ flex: 1 }} />
-          <button type="button" className="btn" onClick={cancel}>{result ? tr('Zamknij') : tr('Anuluj')}</button>
-          {!result && <button type="button" className="btn primary" disabled={!canApply} onClick={() => void apply()}>{tr('Zastosuj')}</button>}
+          <button data-testid="dialog-sftp-permissions-cancel" type="button" className="btn" onClick={cancel}>{result ? tr('Zamknij') : tr('Anuluj')}</button>
+          {!result && <button data-testid="dialog-sftp-permissions-apply" type="button" className="btn primary" disabled={!canApply} onClick={() => void apply()}>{tr('Zastosuj')}</button>}
         </div>
       </div>
     </div>

@@ -74,7 +74,7 @@ function CloneDialog({ target, onClose }: { target: CloneTarget; onClose(): void
       <div data-testid="dialog-git-clone" className="modal git-clone" role="dialog" aria-modal="true" aria-labelledby="git-clone-title">
         <div className="modal-head">
           <h3 data-testid="dialog-git-clone-title" id="git-clone-title">{title}</h3>
-          <button className="btn ghost icon" disabled={busy} onClick={close} aria-label={tr('Zamknij')}><IX /></button>
+          <button data-testid="dialog-git-clone-close" className="btn ghost icon" disabled={busy} onClick={close} aria-label={tr('Zamknij')}><IX /></button>
         </div>
         <div className="modal-body">
           {target.kind === 'here' && <p className="muted git-clone-lead">{tr('Repozytorium trafi do folderu projektu „{name}”. Folder musi być pusty.', { name: target.projectName })}</p>}
@@ -107,8 +107,8 @@ function CloneDialog({ target, onClose }: { target: CloneTarget; onClose(): void
           {error && <div className="git-clone-error" role="alert">{errorText(error)}</div>}
         </div>
         <div data-testid="dialog-git-clone-foot" className="modal-foot">
-          <button className="btn" disabled={busy} onClick={close}>{tr('Anuluj')}</button>
-          <button className="btn primary" disabled={!ready} onClick={() => void clone()}>{busy && <RefreshIcon spinning />}{tr('Klonuj')}</button>
+          <button data-testid="dialog-git-clone-cancel" className="btn" disabled={busy} onClick={close}>{tr('Anuluj')}</button>
+          <button data-testid="dialog-git-clone-ok" className="btn primary" disabled={!ready} onClick={() => void clone()}>{busy && <RefreshIcon spinning />}{tr('Klonuj')}</button>
         </div>
       </div>
     </div>

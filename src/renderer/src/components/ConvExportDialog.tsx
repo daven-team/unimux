@@ -46,7 +46,7 @@ export function ConvExportDialog({ source, back }: { source: ConvExportSource; b
     <div data-testid="dialog-conv-export" className="modal convx-dialog" role="dialog" aria-label={tr('Eksportuj rozmowę do Markdown')}>
       <div className="modal-head">
         <h3 data-testid="dialog-conv-export-title">{tr('Eksportuj rozmowę do Markdown')}</h3>
-        <button className="btn ghost icon" aria-label={tr('Zamknij')} onClick={close}><IX /></button>
+        <button data-testid="dialog-conv-export-close" className="btn ghost icon" aria-label={tr('Zamknij')} onClick={close}><IX /></button>
       </div>
       <div className="modal-body convx-body">
         {!data && <div className="muted">{tr('Wczytywanie rozmowy…')}</div>}
@@ -68,10 +68,10 @@ export function ConvExportDialog({ source, back }: { source: ConvExportSource; b
         )}
       </div>
       <div data-testid="dialog-conv-export-foot" className="modal-foot">
-        <button className="btn" onClick={close}>{back ? tr('Wróć') : tr('Anuluj')}</button>
-        <button className="btn" disabled={!data?.ok} onClick={() => void run('note')}>{tr('Zapisz jako notatkę')}</button>
-        <button className="btn" disabled={!data?.ok} onClick={() => void run('copy')}>{tr('Kopiuj do schowka')}</button>
-        <button className="btn primary" disabled={!data?.ok || busy} onClick={() => void run('file')}>{tr('Zapisz do pliku…')}</button>
+        <button data-testid="dialog-conv-export-cancel" className="btn" onClick={close}>{back ? tr('Wróć') : tr('Anuluj')}</button>
+        <button data-testid="dialog-conv-export-save-note" className="btn" disabled={!data?.ok} onClick={() => void run('note')}>{tr('Zapisz jako notatkę')}</button>
+        <button data-testid="dialog-conv-export-copy" className="btn" disabled={!data?.ok} onClick={() => void run('copy')}>{tr('Kopiuj do schowka')}</button>
+        <button data-testid="dialog-conv-export-save-file" className="btn primary" disabled={!data?.ok || busy} onClick={() => void run('file')}>{tr('Zapisz do pliku…')}</button>
       </div>
     </div>
   );

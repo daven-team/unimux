@@ -111,7 +111,7 @@ export function AgentPromptDialog({ tabId }: { tabId?: string }) {
 
   return (
     <div data-testid="dialog-agent-prompt" className="modal agent-prompt" onMouseDown={(e) => e.stopPropagation()}>
-      <div className="modal-head"><h3 data-testid="dialog-agent-prompt-title">{tr('Wyślij prompt do wielu agentów')}</h3><button className="btn ghost icon" aria-label={tr('Zamknij')} onClick={closeModal}><IX /></button></div>
+      <div className="modal-head"><h3 data-testid="dialog-agent-prompt-title">{tr('Wyślij prompt do wielu agentów')}</h3><button data-testid="dialog-agent-prompt-close" className="btn ghost icon" aria-label={tr('Zamknij')} onClick={closeModal}><IX /></button></div>
       <div className="modal-body">
         {!targets.length ? <p className="muted">{tr('Żaden grid nie ma komórki Claude ani Codex.')}</p> : <>
           <textarea ref={area} data-testid="agent-prompt-text" className="input agent-prompt-text" rows={5} autoFocus spellCheck={false} value={text}
@@ -165,8 +165,8 @@ export function AgentPromptDialog({ tabId }: { tabId?: string }) {
       </div>
       <div data-testid="dialog-agent-prompt-foot" className="modal-foot">
         <span data-testid="agent-prompt-plan" className="agent-prompt-plan">{tr('Teraz: {send} · do kolejki: {queue} · pominięte: {skip}', { send: plan.send, queue: plan.queue, skip: plan.skip })}</span>
-        <button className="btn" onClick={closeModal}>{tr('Zamknij')}</button>
-        <button className="btn white" disabled={sending || !text.trim() || !plan.send && !plan.queue} onClick={() => void send()}>
+        <button data-testid="dialog-agent-prompt-cancel" className="btn" onClick={closeModal}>{tr('Zamknij')}</button>
+        <button data-testid="dialog-agent-prompt-send" className="btn white" disabled={sending || !text.trim() || !plan.send && !plan.queue} onClick={() => void send()}>
           {queueBusy ? tr('Wyślij teraz do wolnych, resztę dodaj do kolejki') : tr('Wyślij do wolnych ({count})', { count: plan.send })}
         </button>
       </div>

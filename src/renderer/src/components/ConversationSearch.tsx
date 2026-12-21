@@ -178,7 +178,7 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
       <div className="modal-head">
         <h3 data-testid="dialog-conv-search-title">{tr('Szukaj w rozmowach')}</h3>
         <span className="muted conv-scope">{tr('Wszystkie projekty, Claude Code i Codex')}</span>
-        <button className="btn ghost icon" aria-label={tr('Zamknij')} onClick={closeModal}><IX /></button>
+        <button data-testid="dialog-conv-search-close" className="btn ghost icon" aria-label={tr('Zamknij')} onClick={closeModal}><IX /></button>
       </div>
       <div className="conv-toolbar">
         <input className="input conv-query" autoFocus value={q} spellCheck={false} placeholder={tr('Szukaj słów lub "całej frazy"…')}

@@ -145,7 +145,7 @@ export function SwitcherPopover({ anchor, panel, settings, providers, onClose }:
   const shownProviders = (['claude', 'codex'] as const).filter((p) => switchUseful(providers, p) && (p === 'claude' || settings.codex));
 
   return createPortal(
-    <div ref={card} role="dialog" aria-label={tr('Switcher')} className={`switcher-pop ${pos ? 'on' : ''}`}
+    <div ref={card} data-testid="switcher-popover" data-state={pos ? 'open' : undefined} role="dialog" aria-label={tr('Switcher')} className={`switcher-pop ${pos ? 'on' : ''}`}
       style={pos ? { left: pos.left, top: pos.top, maxHeight: pos.maxHeight } : undefined}
       // React events bubble through the portal to the panel: its own menus are not for the card.
       onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}>

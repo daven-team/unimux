@@ -230,7 +230,7 @@ export function AutomationPanel() {
     e.currentTarget.querySelector<HTMLButtonElement>(`[data-tab="${next}"]`)?.focus();
   };
 
-  return <section ref={section} data-testid="automation-panel" className="automation-panel team-panel" aria-label={tr('Zadania i wiadomości agentów')} style={height ? { '--automation-height': `${height}px` } as CSSProperties : undefined}>
+  return <section ref={section} data-testid="team-panel" className="automation-panel team-panel" aria-label={tr('Zadania i wiadomości agentów')} style={height ? { '--automation-height': `${height}px` } as CSSProperties : undefined}>
     <PanelSplitter section={section} height={height} onChange={changeHeight} />
     <header className="team-head">
       <strong className="team-title">{tr('Zespół AI')}</strong>

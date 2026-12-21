@@ -149,7 +149,7 @@ try {
   const pingB = pingOf.get(shells[1].pid);
   // The panel re-renders every 2 s; a click that lands during a re-render is tried again.
   for (let attempt = 1; ; attempt++) {
-    await click(`${tid(`monitor-cell-${cellA.id}`)} ${tid('monitor-row')}[title$="PID ${pingA}"] button`);
+    await click(`${tid(`monitor-cell-${cellA.id}`)} ${tid(`monitor-row-${pingA}`)} button`);
     try { await until(`!!document.querySelector('button[data-value="kill"]')`, 'the confirmation', 3000); break; } catch (error) { if (attempt === 3) throw error; }
   }
   const question = await evaluate(`document.body.innerText.includes('Zakończyć proces') && document.body.innerText.includes('PID ${pingA}')`);
@@ -158,7 +158,7 @@ try {
   await click('button[data-value="kill"]');
   await waitFor({ evaluate: async () => !alive(pingA) }, '', 10000, 'PING.EXE of cell A ended');
   check('the confirmed kill ends exactly that process', !alive(pingA) && alive(pingB) && alive(shells[1].pid) && alive(child.pid));
-  await until(`![...document.querySelectorAll(${js(`${tid('monitor-row')}, ${APP_ROW}`)})].some((r) => r.title.endsWith('PID ${pingA}'))`, 'the ended process leaves the panel', 10000);
+  await until(`![...document.querySelectorAll(${js(`${tidStart('monitor-row-')}, ${APP_ROW}`)})].some((r) => r.title.endsWith('PID ${pingA}'))`, 'the ended process leaves the panel', 10000);
   check('the panel drops the ended process', true);
   await shot('03-after-kill');
 } catch (error) {

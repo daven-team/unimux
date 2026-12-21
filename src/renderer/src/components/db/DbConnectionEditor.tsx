@@ -102,7 +102,7 @@ export function DbConnectionEditor({ connectionId, kind: initialKind }: { connec
       onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void save(); } }}>
       <div className="modal-head">
         <h3 data-testid="dialog-db-connection-title">{connection ? connection.name : tr('Nowe połączenie')}</h3>
-        <button className="btn ghost icon" aria-label={tr('Zamknij')} onClick={closeModal}><IX /></button>
+        <button data-testid="dialog-db-connection-close" className="btn ghost icon" aria-label={tr('Zamknij')} onClick={closeModal}><IX /></button>
       </div>
       {/* A login question of "Testuj połączenie" is a form inside this one: its submit bubbles here and must not save and close. */}
       <form className="modal-body db-form" onSubmit={(e) => { e.preventDefault(); if (e.target === e.currentTarget) void save(); }}>
@@ -246,10 +246,10 @@ export function DbConnectionEditor({ connectionId, kind: initialKind }: { connec
           </div>)}
       </form>
       <div data-testid="dialog-db-connection-foot" className="modal-foot">
-        <button type="button" className="btn" data-action="test" disabled={testing} onClick={() => void runTest()}>{testing ? tr('Testowanie…') : tr('Testuj połączenie')}</button>
+        <button data-testid="dialog-db-connection-test" type="button" className="btn" data-action="test" disabled={testing} onClick={() => void runTest()}>{testing ? tr('Testowanie…') : tr('Testuj połączenie')}</button>
         <span className="grow" />
-        <button type="button" className="btn" onClick={closeModal}>{tr('Anuluj')}</button>
-        <button type="button" className="btn primary" data-action="save" disabled={saving} onClick={() => void save()}>{tr('Zapisz')}</button>
+        <button data-testid="dialog-db-connection-cancel" type="button" className="btn" onClick={closeModal}>{tr('Anuluj')}</button>
+        <button data-testid="dialog-db-connection-save" type="button" className="btn primary" data-action="save" disabled={saving} onClick={() => void save()}>{tr('Zapisz')}</button>
       </div>
     </div>
   );

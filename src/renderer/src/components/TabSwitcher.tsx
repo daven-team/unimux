@@ -37,10 +37,10 @@ export function TabSwitcher() {
   });
   return (
     <div className="tabsw-overlay" role="presentation">
-      <div className="tabsw-panel" role="listbox" aria-label={tr('Ostatnio używane karty')}>
+      <div data-testid="tab-switcher" className="tabsw-panel" role="listbox" aria-label={tr('Ostatnio używane karty')}>
         <div className="tabsw-head muted">{tr('Ostatnio używane karty')}</div>
         {rows.map((row, i) => (
-          <div key={row.key} role="option" aria-selected={i === index} data-tab-key={row.key} className={`tabsw-row ${i === index ? 'on' : ''}`}
+          <div key={row.key} role="option" aria-selected={i === index} data-tab-key={row.key} data-testid="tab-switcher-row" className={`tabsw-row ${i === index ? 'on' : ''}`}
             style={row.color ? ({ '--tabsw-color': row.color } as React.CSSProperties) : undefined}
             onMouseDown={(e) => { e.preventDefault(); commitTabSwitch(row.key); }}>
             <span className={`tabsw-chip ${row.color ? '' : 'none'}`} aria-hidden="true" />

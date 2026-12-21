@@ -112,6 +112,9 @@ function DialogView({ dialog }: { dialog: Dialog }) {
       </div>
     );
   }
+  // Exactly one button is `confirm-ok`: the first primary action, else the last main (non-left) action.
+  const mainActions = dialog.actions.filter((a) => a.side !== 'left');
+  const okValue = (mainActions.find((a) => a.primary) ?? mainActions[mainActions.length - 1])?.value;
   return (
     <div data-testid="dialog-confirm" className={`modal${dialog.groups ? ' uw-dialog' : ''}`} style={{ width: dialog.groups ? 520 : 460 }}>
       <div className="modal-head"><h3 data-testid="dialog-confirm-title">{dialog.title}</h3></div>
@@ -144,8 +147,8 @@ function DialogView({ dialog }: { dialog: Dialog }) {
           <button key={a.value} data-testid={`confirm-action-${a.value}`} title={a.title} data-value={a.value} className="btn ghost foot-left" onClick={() => dialog.onChoose(a.value, checked)}>{a.label}</button>
         ))}
         <button data-testid="confirm-cancel" className="btn" onClick={closeDialog}>{dialog.cancelLabel ?? tr("Anuluj")}</button>
-        {dialog.actions.filter((a) => a.side !== 'left').map((a) => (
-          <button key={a.value} data-testid={`confirm-${a.primary ? 'ok' : `action-${a.value}`}`} data-danger={a.danger || undefined} autoFocus={a.primary} title={a.title} data-value={a.value} className={`btn ${a.danger ? 'danger' : ''} ${a.primary ? 'primary' : ''}`} onClick={() => dialog.onChoose(a.value, checked)}>
+        {mainActions.map((a) => (
+          <button key={a.value} data-testid={a.value === okValue ? 'confirm-ok' : `confirm-action-${a.value}`} data-danger={a.danger || undefined} autoFocus={a.primary} title={a.title} data-value={a.value} className={`btn ${a.danger ? 'danger' : ''} ${a.primary ? 'primary' : ''}`} onClick={() => dialog.onChoose(a.value, checked)}>
             {a.label}
             {a.hint && <span className="btn-key">{a.hint}</span>}
           </button>

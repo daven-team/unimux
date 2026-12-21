@@ -118,7 +118,7 @@ export function GridDialog({ projectId }: { projectId: string }) {
     <div data-testid="dialog-grid" className="modal wide" onMouseDown={(e) => e.stopPropagation()}>
       <div className="modal-head">
         <h3 data-testid="dialog-grid-title">{tr('Nowy grid')} · {project.name}</h3>
-        <button className="btn ghost icon" onClick={closeModal}><IX /></button>
+        <button data-testid="dialog-grid-close" className="btn ghost icon" onClick={closeModal}><IX /></button>
       </div>
       <div data-testid="dialog-grid-body" className="modal-body">
         <div className="presets">
@@ -283,10 +283,10 @@ export function GridDialog({ projectId }: { projectId: string }) {
         )}
       </div>
       <div data-testid="dialog-grid-foot" className="modal-foot">
-        <button className="btn" onClick={() => void savePreset()}>{tr('Zapisz jako szablon…')}</button>
+        <button data-testid="dialog-grid-save-template" className="btn" onClick={() => void savePreset()}>{tr('Zapisz jako szablon…')}</button>
         <span style={{ flex: 1 }} />
-        <button className="btn" onClick={closeModal}>{tr("Anuluj")}</button>
-        <button className="btn white" onClick={open}>{armed && lackingCells > 0 ? tr('Utwórz mimo to ({count})', { count: n }) : tr('Otwórz grid ({count})', { count: n })}</button>
+        <button data-testid="dialog-grid-cancel" className="btn" onClick={closeModal}>{tr("Anuluj")}</button>
+        <button data-testid="dialog-grid-create" className="btn white" onClick={open}>{armed && lackingCells > 0 ? tr('Utwórz mimo to ({count})', { count: n }) : tr('Otwórz grid ({count})', { count: n })}</button>
       </div>
     </div>
   );

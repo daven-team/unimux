@@ -18,7 +18,7 @@ import { tid, tidStart } from './testids.mjs';
 
 const js = JSON.stringify;
 const CELL = `${tidStart('cell-')}[data-cell-id]`;
-const PANEL = tid('automation-panel');
+const PANEL = tid('team-panel');
 const SPLITTER = tid('automation-splitter');
 const GRID = `${tid('app-main')} > ${tid('workspace-content')}`;
 

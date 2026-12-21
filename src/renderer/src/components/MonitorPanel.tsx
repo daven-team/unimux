@@ -129,7 +129,7 @@ export function MonitorPanel() {
   };
   const toggleTitle = (folded: boolean) => (folded ? tr('Rozwiń') : tr('Zwiń'));
   return (
-    <div className="monitor" onContextMenu={onMenu}>
+    <div data-testid="monitor-panel" className="monitor" onContextMenu={onMenu}>
       <div className="monitor-total" title={tr('Odświeżane co 2 s, gdy panel jest otwarty. 100% to cały procesor ({cores} rdzeni logicznych).', { cores: sample.cores })}>
         {tr('Razem: {cpu} CPU, {mem}', { cpu: formatCpu(sample.cpu), mem: formatBytes(sample.mem) })}
         {failed && <span className="monitor-stale"> · {tr('Nie udało się odczytać procesów.')}</span>}
@@ -154,7 +154,7 @@ export function MonitorPanel() {
               </span>
             </div>
             {!folded && cell.rows.map((row) => (
-              <div key={row.pid} data-testid="monitor-row" className="monitor-row" title={`${row.name} · PID ${row.pid}`}>
+              <div key={row.pid} data-testid={`monitor-row-${row.pid}`} className="monitor-row" title={`${row.name} · PID ${row.pid}`}>
                 <span data-testid="monitor-proc" className="monitor-proc" style={{ paddingLeft: 8 + row.depth * 10 }}>{row.name}</span>
                 <Usage cpu={row.cpu} mem={row.mem} />
                 <span className="monitor-actions">

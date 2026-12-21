@@ -39,7 +39,7 @@ export function BroadcastDialog({ projectId, tabId }: { projectId: string; tabId
 
   return (
     <div data-testid="dialog-ssh-broadcast" className="modal ssh-broadcast" onMouseDown={(e) => e.stopPropagation()}>
-      <div className="modal-head"><h3 data-testid="dialog-ssh-broadcast-title">{tr('Wysyłanie masowe: jedno polecenie do wielu sesji')}{tab ? ` · ${tab.name}` : ''}</h3><button className="btn ghost icon" aria-label={tr('Zamknij')} onClick={closeModal}><IX /></button></div>
+      <div className="modal-head"><h3 data-testid="dialog-ssh-broadcast-title">{tr('Wysyłanie masowe: jedno polecenie do wielu sesji')}{tab ? ` · ${tab.name}` : ''}</h3><button data-testid="dialog-ssh-broadcast-close" className="btn ghost icon" aria-label={tr('Zamknij')} onClick={closeModal}><IX /></button></div>
       <div className="modal-body">
         {!cells.length ? <p className="muted">{tr('Ta siatka nie ma sesji SSH')}</p> : <>
           <textarea ref={area} className="input mono" rows={4} autoFocus spellCheck={false} value={text}
@@ -76,8 +76,8 @@ export function BroadcastDialog({ projectId, tabId }: { projectId: string; tabId
       </div>
       <div data-testid="dialog-ssh-broadcast-foot" className="modal-foot">
         <span style={{ flex: 1 }} />
-        <button className="btn" onClick={closeModal}>{tr('Zamknij')}</button>
-        <button className="btn white" disabled={!text.trim() || !!problem || !checked.length} onClick={send}>{tr('Wyślij do {count}', { count: checked.length })}</button>
+        <button data-testid="dialog-ssh-broadcast-cancel" className="btn" onClick={closeModal}>{tr('Zamknij')}</button>
+        <button data-testid="dialog-ssh-broadcast-send" className="btn white" disabled={!text.trim() || !!problem || !checked.length} onClick={send}>{tr('Wyślij do {count}', { count: checked.length })}</button>
       </div>
     </div>
   );

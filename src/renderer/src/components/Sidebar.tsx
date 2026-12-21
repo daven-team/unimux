@@ -102,7 +102,7 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
         {collapsed && <div className="rail-foot">{usage}</div>}
       </div>
       {content?.kind === 'view' && (
-        <div data-testid="side-panel-ssh" className="side-panel" id="sidebar-ssh">
+        <div data-testid="side-panel-terminal" className="side-panel" id="sidebar-ssh">
           <PanelResizeHandle {...resize} />
           <div className="side-panel-title">{tr('SSH')}</div>
           <SshNav />

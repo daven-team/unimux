@@ -52,7 +52,7 @@ export function ChangelogModal() {
     <div data-testid="dialog-changelog" className="modal changelog">
       <div className="modal-head">
         <h3 data-testid="dialog-changelog-title">{tr('Co nowego')}</h3>
-        <button className="btn ghost icon" onClick={closeModal} aria-label={tr('Zamknij')}><IX /></button>
+        <button data-testid="dialog-changelog-close" className="btn ghost icon" onClick={closeModal} aria-label={tr('Zamknij')}><IX /></button>
       </div>
       <div className="modal-body">
         {result?.error && (
@@ -75,8 +75,8 @@ export function ChangelogModal() {
         ))}
       </div>
       <div data-testid="dialog-changelog-foot" className="modal-foot">
-        <button className="btn refresh-button" onClick={() => load(true)} disabled={spinning}><RefreshIcon spinning={spinning} />{tr('Odśwież')}</button>
-        <button className="btn" onClick={() => window.mc.openExternal(RELEASES_PAGE)}>{tr('Otwórz na GitHubie')}</button>
+        <button data-testid="dialog-changelog-refresh" className="btn refresh-button" onClick={() => load(true)} disabled={spinning}><RefreshIcon spinning={spinning} />{tr('Odśwież')}</button>
+        <button data-testid="dialog-changelog-open-github" className="btn" onClick={() => window.mc.openExternal(RELEASES_PAGE)}>{tr('Otwórz na GitHubie')}</button>
       </div>
     </div>
   );
