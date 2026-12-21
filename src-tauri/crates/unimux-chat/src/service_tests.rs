@@ -155,7 +155,7 @@ async fn archive_closes_the_thread_removes_its_files_and_revokes_its_token() {
     h.settle().await;
     assert!(h.events(&t.id).iter().any(|e| matches!(e, ThreadEvent::SessionEnded { reason: SessionEndReason::Closed })));
     assert!(!dirs.mcp(&t.id).exists() && !dirs.prompt(&t.id).exists() && !dirs.bridge(&t.id).exists());
-    assert_eq!(*h.deps.revoked.lock(), [t.id.0.clone()]);
+    assert_eq!(*h.deps.revoked.lock(), std::slice::from_ref(&t.id.0));
     let archived = h.thread(&t.id);
     assert!(archived.archived);
     assert_eq!(archived.status, ThreadStatus::Stopped);

@@ -1,36 +1,53 @@
 //! The chat service (contract 4.5): the thread index, one actor per live thread (`actor.rs`), the approval broker and the
 //! wire coalescer behind one API. Commands for a thread go to its actor over an `mpsc` channel, so every change of one
 //! thread happens in order on one task; the service itself only creates threads, reads the store and routes.
-use std::collections::{BTreeMap, HashMap};
+//!
+//! Limits (`policy.rs`): before a session starts the actor reserves a slot under `maxLiveSessions` (stopping the least
+//! recently used idle session, or refusing with `CapReached`); a 1 min sweep, running only while a session lives, stops
+//! sessions idle for `idleStopMinutes`. Account swaps, the stop of agent-started threads and the app exit go to the actors
+//! as commands.
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 use futures::future::BoxFuture;
 use parking_lot::Mutex;
-use tokio::sync::oneshot;
+use tokio::sync::{Notify, oneshot};
+use tokio::time::{Instant, MissedTickBehavior};
 use unimux_core::usage::UsageSink;
 use unimux_mcp::catalog::McpClientKind;
 use unimux_providers::blocklist::BlockEntry;
-use unimux_providers::{ProviderDescriptor, ProviderId};
+use unimux_providers::{AgentTransport, ProviderDescriptor, ProviderId};
 
-use crate::actor::{self, ActorHandle, Cmd};
+use crate::actor::{self, ActorHandle, Cmd, StopWhy};
 use crate::adapter::{ApprovalDecision, ChatError, ChatErrorCode, McpGrant, PermissionLevel, SendMode, UserInput};
 use crate::approvals::ApprovalBroker;
-use crate::caps::SessionOwner;
+use crate::caps::{LiveCounts, SessionOwner};
 use crate::event::{ApprovalOutcome, LimitWindow, QueuedMessage, TitleSource, TurnOrigin};
 use crate::factory::{AdapterFactory, DefaultAdapters};
 use crate::hosts::HostPools;
 use crate::ids::{RequestId, ThreadId};
+use crate::policy::{self, CapPick, IDLE_SWEEP_EVERY, LiveSessions, LiveState, PolicyState};
+use crate::redact::redact;
 use crate::settings::AgentModeSettings;
 use crate::store::{ChatDirs, ThreadIndex, read_page, recover_open_turns};
 use crate::thread::{
-    AgentLaunchSpec, ChatThread, StartThreadRequest, ThreadFilter, ThreadPage, ThreadSpawn, ThreadStatus, ThreadWorktree,
+    AgentLaunchSpec, ChatThread, ModelInfo, StartThreadRequest, ThreadFilter, ThreadPage, ThreadSpawn, ThreadStatus,
+    ThreadWorktree,
 };
 use crate::wire::{Coalescer, WireSink};
 
 /// Events per `read` page.
 pub const PAGE_EVENTS: usize = 200;
+/// Notices kept per thread for `diagnostics`.
+pub const DIAG_NOTICES: usize = 10;
+/// Env values shorter than this are flags and switches, not secrets: `diagnostics` does not mask them.
+pub(crate) const MIN_SECRET_CHARS: usize = 6;
+/// How long `shutdown` waits for the actors to stop their sessions after the grace.
+const SHUTDOWN_STOP_WAIT: Duration = Duration::from_secs(1);
 
 /// What the chat service needs from the app (`unimux-app/src/chat_wiring.rs` implements it; `testing::FakeDeps` in tests).
 pub trait ChatDeps: Send + Sync {
@@ -86,6 +103,32 @@ pub(crate) struct Shared {
     visible: Mutex<HashMap<String, ThreadId>>,
     limits: Mutex<BTreeMap<String, Vec<LimitWindow>>>,
     limit_listeners: Mutex<Vec<LimitsListener>>,
+    /// The live sessions (cap, idle sweep, account swaps, `live_counts`).
+    pub live: Mutex<LiveSessions>,
+    /// Signalled whenever a live session changes state (`shutdown` waits on it).
+    live_changed: Notify,
+    /// Crash counts and automatic `continue` times per thread.
+    pub policy: Mutex<PolicyState>,
+    /// What `diagnostics` shows per thread (kept beyond the thread's actor, so a crash's stderr tail stays).
+    diag: Mutex<HashMap<ThreadId, DiagState>>,
+    /// `shutdown` began: no session starts any more.
+    pub shutting_down: AtomicBool,
+}
+
+/// The diagnostics of one thread besides what the index holds.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct DiagState {
+    pub transport: Option<AgentTransport>,
+    pub binary: Option<PathBuf>,
+    pub version: Option<String>,
+    /// The last `DIAG_NOTICES` notices (key and params).
+    pub notices: VecDeque<String>,
+    /// The adapter's `diagnostics()` at its last snapshot (start, turn end, stop, exit).
+    pub adapter: String,
+    /// Adapter events the actor dropped (from a stopped session or of a kind the actor owns).
+    pub dropped: u64,
+    /// Env values and the MCP token of the last session: masked in the text.
+    pub secrets: Vec<String>,
 }
 
 impl Shared {
@@ -117,11 +160,81 @@ impl Shared {
         self.visible.lock().values().any(|t| t == thread)
     }
 
+    /// Reserves a live session slot for `thread` before its session starts. At `maxLiveSessions` the least recently used
+    /// idle session is asked to stop; when every slot is busy the start is refused (`CapReached`, the error's message is
+    /// the limit).
+    pub fn reserve(&self, thread: &ThreadId, provider: &ProviderId, project_id: &str) -> Result<(), ChatError> {
+        let max = self.deps.settings().max_live_sessions.max(1);
+        let victim = {
+            let mut live = self.live.lock();
+            let victim = match live.pick(thread, max as usize) {
+                CapPick::Room => None,
+                CapPick::Stop(victim) => Some(victim),
+                CapPick::Full => return Err(ChatError::new(ChatErrorCode::CapReached, max.to_string())),
+            };
+            live.insert(thread, provider.clone(), project_id.to_string());
+            if !live.sweeping {
+                live.sweeping = true;
+                tokio::spawn(sweep(self.me.clone()));
+            }
+            victim
+        };
+        self.live_changed.notify_waiters();
+        if let Some(victim) = victim {
+            let _ = self.dispatch(&victim, Cmd::Stop { why: StopWhy::Cap });
+        }
+        Ok(())
+    }
+
+    /// The state of `thread`'s session (`None`: no session any more).
+    pub fn set_live_state(&self, thread: &ThreadId, state: Option<LiveState>) {
+        self.live.lock().set_state(thread, state);
+        self.live_changed.notify_waiters();
+    }
+
+    /// `thread` got a message (least recently used order of the cap).
+    pub fn touch(&self, thread: &ThreadId) {
+        self.live.lock().touch(thread);
+    }
+
+    /// `thread` was asked to stop but is busy again: it counts against the cap again.
+    pub fn keep_live(&self, thread: &ThreadId) {
+        if let Some(entry) = self.live.lock().entries.get_mut(thread) {
+            entry.stopping = false;
+        }
+    }
+
+    pub fn diag(&self, thread: &ThreadId, change: impl FnOnce(&mut DiagState)) {
+        change(self.diag.lock().entry(thread.clone()).or_default());
+    }
+
     pub fn set_limits(&self, provider: &ProviderId, windows: &[LimitWindow]) {
         self.limits.lock().insert(provider.as_str().to_string(), windows.to_vec());
         let listeners = self.limit_listeners.lock().clone();
         for listener in listeners {
             listener(provider, windows);
+        }
+    }
+}
+
+/// The idle sweep: every minute, while a session lives, asks the sessions idle for `idleStopMinutes` to stop.
+async fn sweep(shared: Weak<Shared>) {
+    let mut tick = tokio::time::interval_at(Instant::now() + IDLE_SWEEP_EVERY, IDLE_SWEEP_EVERY);
+    tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    loop {
+        tick.tick().await;
+        let Some(shared) = shared.upgrade() else { return };
+        let minutes = shared.deps.settings().idle_stop_minutes.max(1);
+        let due = {
+            let mut live = shared.live.lock();
+            if live.entries.is_empty() {
+                live.sweeping = false;
+                return;
+            }
+            live.idle_due(Instant::now(), Duration::from_secs(u64::from(minutes) * 60))
+        };
+        for thread in due {
+            let _ = shared.dispatch(&thread, Cmd::Stop { why: StopWhy::Idle { minutes } });
         }
     }
 }
@@ -169,6 +282,11 @@ impl ChatService {
                 visible: Mutex::new(HashMap::new()),
                 limits: Mutex::new(BTreeMap::new()),
                 limit_listeners: Mutex::new(Vec::new()),
+                live: Mutex::new(LiveSessions::default()),
+                live_changed: Notify::new(),
+                policy: Mutex::new(PolicyState::default()),
+                diag: Mutex::new(HashMap::new()),
+                shutting_down: AtomicBool::new(false),
             }
         });
         Arc::new(ChatService { shared })
@@ -346,6 +464,8 @@ impl ChatService {
                 let _ = std::fs::remove_file(file);
             }
             self.shared.deps.revoke_mcp(thread);
+            self.shared.diag.lock().remove(thread);
+            self.shared.policy.lock().forget(thread);
         }
         self.update_index(thread, |t| t.archived = archived)
     }
@@ -386,6 +506,103 @@ impl ChatService {
             }
             None => self.shared.wire.set_visible(label, thread, Vec::new()),
         }
+    }
+
+    /// The newest limit windows each provider reported.
+    pub fn limits(&self) -> BTreeMap<String, Vec<LimitWindow>> {
+        self.shared.limits.lock().clone()
+    }
+
+    /// The models a thread of `provider` can pick: the live host's list (filled by the Codex and ACP adapters) or, for
+    /// Claude, the aliases its CLI takes.
+    pub async fn models(&self, provider: &ProviderId) -> Vec<ModelInfo> {
+        let transport = self.shared.deps.descriptor(provider).and_then(|d| d.agent).map(|a| a.transport);
+        match transport {
+            Some(AgentTransport::ClaudeStreamJson) => policy::claude_models(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Live sessions of `project_id` and its agent spawns in the last minute and since local midnight (`caps::decide`).
+    pub fn live_counts(&self, project_id: &str) -> LiveCounts {
+        let live_in_project = self.shared.live.lock().in_project(project_id);
+        let (spawns_last_minute, spawns_today) =
+            policy::spawn_counts(&self.shared.index.all(), project_id, self.shared.deps.now_ms());
+        LiveCounts { live_in_project, spawns_last_minute, spawns_today }
+    }
+
+    /// The main account of `provider` changed: idle sessions stop now, working ones after their turn (a turn that ended
+    /// on a limit gets an automatic `continue` when the setting allows); the next turn resumes on the new account.
+    pub fn account_changed(&self, provider: &ProviderId) {
+        let threads = self.shared.live.lock().of_provider(provider);
+        for thread in threads {
+            let _ = self.shared.dispatch(&thread, Cmd::AccountChanged);
+        }
+    }
+
+    /// Stops every live thread an agent started (pending approvals denied, turn interrupted, not archived); the count.
+    pub async fn stop_agent_started(&self) -> usize {
+        let live: HashSet<ThreadId> = self.shared.live.lock().entries.keys().cloned().collect();
+        let targets: Vec<ThreadId> =
+            self.shared.index.all().into_iter().filter(|t| t.spawn.is_some() && live.contains(&t.id)).map(|t| t.id).collect();
+        let mut stopped = 0;
+        for thread in targets {
+            if let Ok(true) = self.ask(&thread, |reply| Cmd::StopByUser { reply }).await {
+                stopped += 1;
+            }
+        }
+        stopped
+    }
+
+    /// App exit: no new session starts, working turns get up to `grace` to end, then every session stops (an open turn
+    /// ends `interrupted`) and the logs and the index are written.
+    pub async fn shutdown(&self, grace: Duration) {
+        self.shared.shutting_down.store(true, Ordering::SeqCst);
+        let deadline = Instant::now() + grace;
+        loop {
+            let changed = self.shared.live_changed.notified();
+            if !self.shared.live.lock().any_busy() {
+                break;
+            }
+            if tokio::time::timeout_at(deadline, changed).await.is_err() {
+                break;
+            }
+        }
+        let threads: Vec<ThreadId> = self.shared.actors.lock().keys().cloned().collect();
+        let stops = threads.iter().map(|thread| self.ask(thread, |reply| Cmd::Shutdown { reply }));
+        let _ = tokio::time::timeout(SHUTDOWN_STOP_WAIT, futures::future::join_all(stops)).await;
+        let _ = self.shared.index.flush();
+    }
+
+    /// What a bug report needs about `thread`: provider, version, binary, transport, session id, status, the last notices,
+    /// dropped events and the adapter's own diagnostics (argv, stderr tail), with every env value and the MCP token of
+    /// its session masked.
+    pub fn diagnostics(&self, thread: &ThreadId) -> Option<String> {
+        let t = self.shared.index.get(thread)?;
+        let d = self.shared.diag.lock().get(thread).cloned().unwrap_or_default();
+        let name = |v: serde_json::Value| v.as_str().map(str::to_string).unwrap_or_default();
+        let mut out = String::new();
+        let _ = writeln!(out, "provider: {}", t.provider.as_str());
+        let _ = writeln!(out, "version: {}", d.version.as_deref().unwrap_or("unknown"));
+        let _ = writeln!(out, "binary: {}", d.binary.as_ref().map(|b| b.display().to_string()).unwrap_or_default());
+        let transport = d.transport.map(|t| name(serde_json::to_value(t).unwrap_or_default())).unwrap_or_default();
+        let _ = writeln!(out, "transport: {transport}");
+        let _ = writeln!(out, "session: {}", t.provider_session_id.as_deref().unwrap_or("none"));
+        let _ = writeln!(out, "status: {}", name(serde_json::to_value(t.status).unwrap_or_default()));
+        let _ = writeln!(out, "dropped adapter events: {}", d.dropped);
+        let _ = writeln!(out, "notices:");
+        for notice in &d.notices {
+            let _ = writeln!(out, "  {notice}");
+        }
+        let _ = writeln!(out, "adapter:");
+        out.push_str(&d.adapter);
+        Some(redact(&out, &d.secrets))
+    }
+
+    /// Whether the idle sweep runs (test hook).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn sweeping(&self) -> bool {
+        self.shared.live.lock().sweeping
     }
 
     /// Listens to index changes (threads changed, ids removed).

@@ -1,0 +1,87 @@
+//! Notice keys and approval option labels: the Polish keys of `src/shared/agentModeChatMessages.ts` (the renderer
+//! translates them with `tr()` and the notice's params). `DENY` and `CANCEL` reuse keys of other tables.
+
+/// `{count}`: the live session limit.
+pub const CAP_REACHED: &str =
+    "Osiągnięto limit aktywnych sesji ({count}). Zatrzymaj nieużywany wątek albo podnieś limit w ustawieniach.";
+pub const CAP_STOPPED: &str = "Sesja zatrzymana, aby zwolnić miejsce. Następna wiadomość ją wznowi.";
+/// `{minutes}`: the idle limit.
+pub const IDLE_STOPPED: &str = "Sesja zatrzymana po {minutes} min bezczynności. Następna wiadomość ją wznowi.";
+pub const CRASHED: &str = "Proces dostawcy zakończył się w trakcie odpowiedzi. Następna wiadomość wznowi rozmowę.";
+pub const CRASH_LOOP: &str =
+    "Proces dostawcy padł 3 razy w ciągu minuty. Sprawdź diagnostykę i wyślij wiadomość, aby spróbować ponownie.";
+/// `{version}`, `{provider}`, `{reason}`.
+pub const VERSION_BLOCKED: &str = "Wersja {version} dostawcy {provider} jest zablokowana: {reason}. Zaktualizuj ją.";
+/// `{provider}`, `{min}`, `{version}`.
+pub const VERSION_TOO_OLD: &str = "Tryb agenta wymaga {provider} w wersji {min} lub nowszej (zainstalowana: {version}).";
+/// `{provider}`.
+pub const NOT_INSTALLED: &str = "{provider} nie jest zainstalowany.";
+/// `{provider}`.
+pub const SIGN_IN: &str = "Zaloguj się do {provider}, aby kontynuować.";
+/// `{provider}`.
+pub const ACCOUNT_CHANGED: &str = "Konto {provider} zostało zmienione. Rozmowa trwa dalej na nowym koncie.";
+pub const AUTO_CONTINUED: &str = "Wysłano „continue” na nowym koncie, aby dokończyć odpowiedź.";
+pub const APPROVAL_EXPIRED: &str = "Prośba o zgodę wygasła bez odpowiedzi i została odrzucona.";
+pub const OWNED_IN_TERMINAL: &str = "Ta rozmowa jest otwarta w terminalu. Zamknij ją tam, aby kontynuować tutaj.";
+pub const SESSION_EXPIRED: &str = "Poprzednia sesja dostawcy wygasła. Zaczęto nową sesję w tym wątku.";
+/// `{provider}`.
+pub const FOLDER_NOT_TRUSTED: &str =
+    "{provider} nie ufa temu folderowi. Otwórz go raz w {provider} i zaufaj mu, potem spróbuj ponownie.";
+/// `{provider}`.
+pub const NO_APPROVALS: &str = "{provider} nie pyta o zgodę: ten wątek działa z pełnym dostępem.";
+
+/// Approval option labels the adapters create.
+pub const ALLOW_ONCE: &str = "Zezwól raz";
+pub const ALLOW_SESSION: &str = "Zezwalaj w tej sesji";
+pub const ALLOW_ALWAYS: &str = "Zawsze zezwalaj";
+pub const APPROVE_PLAN: &str = "Zatwierdź plan";
+pub const ANSWER: &str = "Odpowiedz";
+/// In `src/shared/mcpAppMessages.ts`.
+pub const DENY: &str = "Odmów";
+/// In `src/shared/messages.ts`.
+pub const CANCEL: &str = "Anuluj";
+
+/// Every key of `agentModeChatMessages.ts` this module names.
+pub const CHAT_KEYS: &[&str] = &[
+    CAP_REACHED,
+    CAP_STOPPED,
+    IDLE_STOPPED,
+    CRASHED,
+    CRASH_LOOP,
+    VERSION_BLOCKED,
+    VERSION_TOO_OLD,
+    NOT_INSTALLED,
+    SIGN_IN,
+    ACCOUNT_CHANGED,
+    AUTO_CONTINUED,
+    APPROVAL_EXPIRED,
+    OWNED_IN_TERMINAL,
+    SESSION_EXPIRED,
+    FOLDER_NOT_TRUSTED,
+    NO_APPROVALS,
+    ALLOW_ONCE,
+    ALLOW_SESSION,
+    ALLOW_ALWAYS,
+    APPROVE_PLAN,
+    ANSWER,
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn table(name: &str) -> String {
+        let path = format!("{}/../../../src/shared/{name}", env!("CARGO_MANIFEST_DIR"));
+        std::fs::read_to_string(path).unwrap()
+    }
+
+    #[test]
+    fn every_key_is_in_a_message_table() {
+        let chat = table("agentModeChatMessages.ts");
+        for key in CHAT_KEYS {
+            assert!(chat.contains(&format!("'{key}': [")), "{key} is missing in agentModeChatMessages.ts");
+        }
+        assert!(table("mcpAppMessages.ts").contains(&format!("'{DENY}': [")));
+        assert!(table("messages.ts").contains(&format!("'{CANCEL}': [")));
+    }
+}

@@ -280,6 +280,7 @@ struct ScriptShared {
     start_delay: Mutex<Duration>,
     session_ids: Mutex<VecDeque<String>>,
     specs: Mutex<Vec<SessionSpec>>,
+    diagnostics: Mutex<String>,
 }
 
 impl ScriptShared {
@@ -307,6 +308,7 @@ impl ScriptedFactory {
                 start_delay: Mutex::new(Duration::ZERO),
                 session_ids: Mutex::new(VecDeque::new()),
                 specs: Mutex::new(Vec::new()),
+                diagnostics: Mutex::new(String::new()),
             }),
         })
     }
@@ -334,6 +336,11 @@ impl ScriptedFactory {
     /// The provider session id of the next new (not resumed) session; a random uuid otherwise.
     pub fn set_session_id(&self, id: &str) {
         self.shared.session_ids.lock().push_back(id.to_string());
+    }
+
+    /// What every adapter's `diagnostics()` answers.
+    pub fn set_diagnostics(&self, text: &str) {
+        *self.shared.diagnostics.lock() = text.to_string();
     }
 
     pub fn set_caps(&self, caps: AdapterCaps) {
@@ -501,6 +508,10 @@ impl ProviderAdapter for ScriptedAdapter {
             self.abort();
         })
     }
+
+    fn diagnostics(&self) -> String {
+        self.shared.diagnostics.lock().clone()
+    }
 }
 
 impl Drop for ScriptedAdapter {
@@ -560,7 +571,7 @@ mod harness {
 
     use parking_lot::Mutex;
 
-    use super::{FakeDeps, ScriptedFactory, input};
+    use super::{FakeDeps, ScriptStep, ScriptedFactory, command_request, input};
     use crate::adapter::{AdapterCaps, SendMode};
     use crate::event::ThreadEvent;
     use crate::ids::{RequestId, ThreadId};
@@ -620,6 +631,18 @@ mod harness {
             self.factory.set_session_id(session_id);
             let t = self.started_thread().await;
             self.svc.send(&t.id, input("first"), SendMode::Queue).await.unwrap();
+            self.settle().await;
+            self.thread(&t.id)
+        }
+
+        /// A thread whose turn waits for the answer to an approval request.
+        pub async fn thread_waiting_for_approval(&self) -> ChatThread {
+            self.factory.push_turn(vec![
+                ScriptStep::Approval(command_request()),
+                ScriptStep::EndTurn(crate::event::TurnStatus::Completed),
+            ]);
+            let t = self.started_thread().await;
+            self.svc.send(&t.id, input("wait"), SendMode::Queue).await.unwrap();
             self.settle().await;
             self.thread(&t.id)
         }
