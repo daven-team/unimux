@@ -41,7 +41,7 @@ const rightPanels = (app, { snippets = false, notes = false }) => updateState(ap
 /** Shows the SSH view and one of its sections: hosts, keys, known or sftp. */
 async function openSsh(app, section) {
   const nav = tid(`ssh-nav-${section}`);
-  if (!(await app.evaluate(has(tid('ssh-nav'))))) await app.click(tid('rail-tile-terminal'));
+  if (!(await app.evaluate(has(tid('ssh-nav'))))) await app.click(tid('rail-tile-ssh'));
   await app.until(`${has(nav)} && !${q(nav)}.disabled`, 'SSH view');
   await app.click(nav);
 }

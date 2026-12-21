@@ -12,18 +12,16 @@ export interface PanelContext {
   hasProject: boolean;
   platform: AppPlatform;
   git?: GitProbe | null;
-  /** 1.0.9: the optional panels the user switched on in the settings (`settings.sidePanels`); absent = off. */
-  optional?: Partial<Record<OptionalPanel, boolean>>;
   /** 1.3.0: the development feature switches that are on (shared/features.ts); a page with an absent or false switch is hidden. */
   features?: Partial<Record<FeatureId, boolean>>;
 }
 
-/** 1.0.9: panels the rail shows only when switched on in the settings (off by default). */
+/**
+ * 1.0.9: panels the rail showed only when switched on in the settings (`settings.sidePanels`, off by default). Since 1.3.0
+ * they are pinned rail pages like the others; `sidePanels` keeps their CLI pins in sync because 1.2.8 reads it.
+ */
 export const OPTIONAL_PANELS = ['monitor', 'waiting'] as const;
 export type OptionalPanel = typeof OPTIONAL_PANELS[number];
-
-/** `available` of an optional panel: shown only when its switch is on. */
-export const optionalPanelOn = (id: OptionalPanel) => (ctx: PanelContext): boolean => ctx.optional?.[id] === true;
 
 /** Keeps only `true` switches of known optional panels (a stored value from any version). */
 export function normalizeSidePanels(value: unknown): Partial<Record<OptionalPanel, boolean>> | undefined {
@@ -36,11 +34,11 @@ export function normalizeSidePanels(value: unknown): Partial<Record<OptionalPane
 /** What the rail needs to know about a panel. */
 export interface PanelDef {
   id: string;
-  /** False hides the tile altogether (a panel that does not exist on this platform or is switched off). Default: shown. */
+  /** False hides the tile altogether (a panel that does not exist on this platform). Default: shown. */
   available?: (ctx: PanelContext) => boolean;
   /** A reason (translation key) when the tile is shown but cannot be opened right now; null/absent: it can. */
   unavailableReason?: (ctx: PanelContext) => string | null;
-  /** The tile opens a workspace view in the main area (the SSH view) instead of a panel next to the rail. */
+  /** The tile opens a view in the main area (the SSH view, a rail view) instead of a panel next to the rail. */
   opensView?: boolean;
 }
 
@@ -59,11 +57,11 @@ export const panelOpenable = (def: PanelDef, ctx: PanelContext): boolean => !def
 
 /**
  * The panel to show for a wanted id (a stored or older value, or one from a newer version): the wanted one when it exists,
- * is visible and can be opened, otherwise the default panel.
+ * is visible and can be opened, otherwise `fallback` (the mode's home: Projects in CLI mode, Agents in Agent mode).
  */
-export function resolvePanelId(defs: readonly PanelDef[], wanted: unknown, ctx: PanelContext): string {
+export function resolvePanelId(defs: readonly PanelDef[], wanted: unknown, ctx: PanelContext, fallback: string = DEFAULT_PANEL): string {
   const found = typeof wanted === 'string' ? visiblePanels(defs, ctx).find((def) => def.id === wanted && !def.opensView) : undefined;
-  return found && panelOpenable(found, ctx) ? found.id : DEFAULT_PANEL;
+  return found && panelOpenable(found, ctx) ? found.id : fallback;
 }
 
 export interface RailState { collapsed: boolean; view: string }
@@ -74,15 +72,19 @@ export function railClick(state: RailState, clicked: string): RailState {
   return { collapsed: false, view: clicked };
 }
 
-export interface RailTileContext { collapsed: boolean; activeId: string; viewActive: boolean; settingsActive: boolean }
+/**
+ * `activeView`: the view in front of the main area, by its rail page id (`'ssh'` while the SSH view is in front, else
+ * `ui.railView`); null when none is. A view behind Settings still counts here, `settingsActive` tells it is not on screen.
+ */
+export interface RailTileContext { collapsed: boolean; activeId: string; activeView: string | null; settingsActive: boolean }
 
 /**
- * Whether a tile looks selected: a panel tile while its panel is open, a view tile while its view is on screen (not behind
- * Settings). While the view is on screen the side panel shows the view's navigation (SSH mode), so no panel tile is selected.
+ * Whether a tile looks selected: a panel tile while its panel is open, a view tile while its own view is on screen (not
+ * behind Settings). While a view is on screen no panel tile is selected (for SSH the side panel shows the view's navigation).
  */
 export function railTileShown(def: Pick<PanelDef, 'id' | 'opensView'>, ctx: RailTileContext): boolean {
-  const viewMode = ctx.viewActive && !ctx.settingsActive;
-  return def.opensView ? viewMode : !viewMode && !ctx.collapsed && def.id === ctx.activeId;
+  const viewMode = ctx.activeView !== null && !ctx.settingsActive;
+  return def.opensView ? viewMode && ctx.activeView === def.id : !viewMode && !ctx.collapsed && def.id === ctx.activeId;
 }
 
 export interface RailAction extends RailState {
@@ -93,18 +95,18 @@ export interface RailAction extends RailState {
 }
 
 /**
- * A click on a tile, also in view mode (the SSH view in front, its navigation in the side panel):
- * - a view tile opens its view and leaves the fold of the side panel as it is (like the palette);
- *   in view mode it folds and unfolds the side panel like an open panel's tile;
+ * A click on a tile, also in view mode (a view in front of the main area; for SSH its navigation in the side panel):
+ * - a view tile opens its view and leaves the fold of the side panel as it is (like the palette); while its own view is
+ *   on screen it folds and unfolds the side panel like an open panel's tile;
  * - a panel tile in view mode leaves the view and shows that panel (never folds it); otherwise railClick, and a view that
  *   waits behind Settings goes to the background too (choosing a panel ends view mode).
  */
-export function railTileAction(state: RailState & { viewActive: boolean; settingsActive: boolean }, def: Pick<PanelDef, 'id' | 'opensView'>): RailAction {
-  const { collapsed, view, viewActive, settingsActive } = state;
-  const viewMode = viewActive && !settingsActive;
-  if (def.opensView) return viewMode ? { collapsed: !collapsed, view, openView: false, leaveView: false } : { collapsed, view, openView: true, leaveView: false };
+export function railTileAction(state: RailState & { activeView: string | null; settingsActive: boolean }, def: Pick<PanelDef, 'id' | 'opensView'>): RailAction {
+  const { collapsed, view, activeView, settingsActive } = state;
+  const viewMode = activeView !== null && !settingsActive;
+  if (def.opensView) return viewMode && activeView === def.id ? { collapsed: !collapsed, view, openView: false, leaveView: false } : { collapsed, view, openView: true, leaveView: false };
   if (viewMode) return { collapsed: false, view: def.id, openView: false, leaveView: true };
-  return { ...railClick({ collapsed, view }, def.id), openView: false, leaveView: viewActive };
+  return { ...railClick({ collapsed, view }, def.id), openView: false, leaveView: activeView !== null };
 }
 
 /** What the side panel next to the rail shows: nothing when folded, the view's navigation in view mode, otherwise the panel. */

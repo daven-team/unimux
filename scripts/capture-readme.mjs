@@ -76,7 +76,7 @@ step('palette', async () => {
 /** Shows the SSH view (its rail tile) and one of its sections: hosts, keys, known or sftp. */
 async function openSsh(section) {
   const nav = tid(`ssh-nav-${section}`);
-  if (!(await evaluate(`!!document.querySelector(${js(tid('ssh-nav'))})`))) await click(tid('rail-tile-terminal'));
+  if (!(await evaluate(`!!document.querySelector(${js(tid('ssh-nav'))})`))) await click(tid('rail-tile-ssh'));
   await until(`!!document.querySelector(${js(nav)}) && !document.querySelector(${js(nav)}).disabled`, 'SSH view');
   await click(nav);
 }

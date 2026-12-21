@@ -56,7 +56,7 @@ try {
   const selectedRows = (side) => ev(`[...document.querySelectorAll('[data-testid="sftp-pane-${side}"] [data-testid="sftp-list"] [data-testid^="sftp-row-"][aria-selected="true"]')].map((r) => r.dataset.name).join('|')`);
 
   // Open the view; the local pane starts in the remembered folder.
-  await app.click('[data-testid="rail-tile-terminal"]');
+  await app.click('[data-testid="rail-tile-ssh"]');
   await app.until(`!!document.querySelector('[data-testid="ssh-nav-sftp"]') && !document.querySelector('[data-testid="ssh-nav-sftp"]').disabled`, 'SFTP entry enabled');
   await app.click('[data-testid="ssh-nav-sftp"]');
   await app.until(hasRow('local', 'Projekty'), 'local pane listed');

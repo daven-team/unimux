@@ -25,6 +25,11 @@ import { trustedHosts, withoutTrustedHost } from '../../../shared/linkTrust';
 import { SshSettings } from './ssh/SshSettings';
 import { delegationOf, MAX_AGENTS_MAX, MAX_AGENTS_MIN, normalizeDelegation, normalizeMaxAgents } from '../../../shared/delegation';
 import { BUILT_IN_SQL_ASK_FUNCTIONS, parseSqlAskFunctions } from '../../../shared/sqlAskFunctions';
+import { RAIL_PAGES, resolvePinned, type RailPage } from '../../../shared/sidebarPanels';
+import { setRailPinned } from '../shell/railPins';
+
+/** A rail page by id (Monitor and Waiting, whose CLI pins General shows as switches). */
+const railPage = (id: string): RailPage => RAIL_PAGES.find((page) => page.id === id)!;
 
 const BACKGROUND_LABEL: Record<BackgroundLoadMode, MessageKey> = { visible: 'Tylko widoczne (jak dotąd)', project: 'Zakładki aktywnego projektu', all: 'Wszystkie projekty' };
 const BACKGROUND_HINT: Record<BackgroundLoadMode, MessageKey> = {
@@ -192,13 +197,13 @@ export function SettingsPage() {
             </Select>
           </SettingRow>
         </SettingsGroup>
-        {/* 1.0.9: optional tiles of the left rail, off by default. */}
+        {/* 1.0.9: optional tiles of the left rail, off by default; 1.3.0: the CLI rail pins of Monitor and Waiting. */}
         <SettingsGroup title={tr('Panele po lewej')}>
           <SettingRow title={tr('Panel „Monitor”')} htmlFor="settings-panel-monitor" hint={tr('Co obciąża komputer: procesor i pamięć agentów, terminali i aplikacji. Dodaje kafelek na lewym pasku.')}>
-            <input id="settings-panel-monitor" className="setting-switch" type="checkbox" role="switch" checked={settings.sidePanels?.monitor === true} onChange={(e) => setSetting({ sidePanels: { ...settings.sidePanels, monitor: e.target.checked } })} />
+            <input id="settings-panel-monitor" className="setting-switch" type="checkbox" role="switch" checked={resolvePinned(railPage('monitor'), 'cli', settings.railPins)} onChange={(e) => setRailPinned('cli', 'monitor', e.target.checked)} />
           </SettingRow>
           <SettingRow title={tr('Panel „Czeka na Ciebie”')} htmlFor="settings-panel-waiting" hint={tr('Lista komórek, które czekają na Ciebie, ze wszystkich gridów i okien, z licznikiem na kafelku. Skróty do następnej i poprzedniej czekającej komórki działają także bez niego.')}>
-            <input id="settings-panel-waiting" className="setting-switch" type="checkbox" role="switch" checked={settings.sidePanels?.waiting === true} onChange={(e) => setSetting({ sidePanels: { ...settings.sidePanels, waiting: e.target.checked } })} />
+            <input id="settings-panel-waiting" className="setting-switch" type="checkbox" role="switch" checked={resolvePinned(railPage('waiting'), 'cli', settings.railPins)} onChange={(e) => setRailPinned('cli', 'waiting', e.target.checked)} />
           </SettingRow>
         </SettingsGroup>
         <SettingsGroup title={tr('Aktualizacje')}>

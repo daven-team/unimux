@@ -249,7 +249,7 @@ try {
     window.mc.ssh.draftFromFile = (path) => { window.__w3.drafts.push(path); return new Promise(() => {}); };
     return true;
   })()`);
-  await clickEl(page, tid('rail-tile-terminal'));
+  await clickEl(page, tid('rail-tile-ssh'));
   const keyMenu = await waitFor(page, `!!document.querySelector(${js(`${tid('ssh-view-head')} button`)})`, 15000, 'SSH view').then(() => true, () => false);
   check('the SSH view opens', keyMenu);
   await page.evaluate(`[...document.querySelectorAll(${js(`${tid('ssh-view-head')} button`)})].find((b) => b.textContent.includes('Nowy klucz'))?.click(), true`);
@@ -289,7 +289,7 @@ try {
     await shot(page, 'sftp-drop');
   }
   // Back to the grid.
-  await clickEl(page, tid('rail-tile-terminal'));
+  await clickEl(page, tid('rail-tile-ssh'));
   await page.evaluate(`document.querySelector(${js(`${tid('workspace-tabs')} ${tidStart('workspace-tab-')}[data-kind="grid"]`)})?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })), true`);
   await waitFor(page, `getComputedStyle(document.querySelector(${js(tid('terminal-workspace'))})).display !== 'none'`, 10000, 'grid in front').catch(() => undefined);
 
