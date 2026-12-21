@@ -122,7 +122,7 @@ export const SCREENS = [
   {
     name: 'empty-first-start', mode: 'cli', fresh: true,
     async open(app) {
-      await app.until(`!!document.querySelector('#root')?.firstElementChild`, 'the first screen');
+      await app.until(`${has(tid('language-setup'))} || ${has(tid('titlebar'))}`, 'the first screen');
       await sleep(1000);
     },
   },
@@ -205,7 +205,7 @@ export const SCREENS = [
     async open(app) {
       await gitMenu(app, tid('git-menu-clone'));
       await app.until(has(tid('dialog-git-clone')), 'clone dialog');
-      await app.setValue(`${tid('dialog-git-clone')} #git-clone-url`, 'https://github.com/example/atlas-api.git');
+      await app.setValue(`${tid('dialog-git-clone')} ${tid('git-clone-url')}`, 'https://github.com/example/atlas-api.git');
     },
     async close(app) { await app.key('Escape'); await backToProjects(app); },
   },

@@ -14,7 +14,7 @@ export function LanguageSetup() {
   return (
     <div className="app">
       <div className="titlebar first-run-titlebar"><Logo size={18} /><span>unimux</span></div>
-      <main className="language-setup">
+      <main data-testid="language-setup" className="language-setup">
         <form className="language-card" onSubmit={(event) => {
           event.preventDefault();
           update((state) => updateSettings(state, { language }));

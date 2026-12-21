@@ -192,8 +192,8 @@ step('git-clone', async () => {
   await click(tid('git-more'));
   await until(`!!document.querySelector(${js(tid('context-menu'))})`, 'git menu');
   await click(tid('git-menu-clone'));
-  await until(`!!document.querySelector(${js(`${tid('dialog-git-clone')} #git-clone-url`)})`, 'clone dialog');
-  await setValue('#git-clone-url', 'https://github.com/example/atlas-api.git');
+  await until(`!!document.querySelector(${js(`${tid('dialog-git-clone')} ${tid('git-clone-url')}`)})`, 'clone dialog');
+  await setValue(tid('git-clone-url'), 'https://github.com/example/atlas-api.git');
   await screenshot('git-clone');
   await press('Escape');
 });

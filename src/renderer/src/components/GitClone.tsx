@@ -81,7 +81,7 @@ function CloneDialog({ target, onClose }: { target: CloneTarget; onClose(): void
           <div className="field">
             <label htmlFor="git-clone-url">{tr('Adres repozytorium')}</label>
             <input
-              id="git-clone-url" className={`input ${trimmed && !validUrl ? 'invalid' : ''}`} autoFocus spellCheck={false} maxLength={2000} value={url} disabled={busy}
+              id="git-clone-url" data-testid="git-clone-url" className={`input ${trimmed && !validUrl ? 'invalid' : ''}`} autoFocus spellCheck={false} maxLength={2000} value={url} disabled={busy}
               placeholder="https://github.com/owner/repo.git" onChange={(e) => { setUrl(e.target.value); setError(null); }} onKeyDown={onEnter}
             />
             {trimmed && !validUrl && <span className="git-clone-hint">{tr(INVALID_CLONE_URL)}</span>}

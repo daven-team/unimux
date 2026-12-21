@@ -45,7 +45,13 @@ async function launch(ws, group) {
   if (features.length) extraEnv.MC_FEATURES = features.map((f) => `${f}=on`).join(',');
   if (group[0].fresh) extraEnv.MC_DATA_DIR = mkdtempSync(join(ws.root, 'fresh-'));
   const app = await launchDemoApp(ws, { extraEnv });
-  if (!group[0].fresh) await app.until(`!!window.mc && !!window.__mc && document.querySelectorAll(${JSON.stringify(CELL)}).length === 5`, 'the Agents grid', 60000);
+  try {
+    if (!group[0].fresh) await app.until(`!!window.mc && !!window.__mc && document.querySelectorAll(${JSON.stringify(CELL)}).length === 5`, 'the Agents grid', 60000);
+  } catch (error) {
+    // A slow start must not leave the off-screen app (and its WebView2 tree) running after the script.
+    await app.quit().catch(() => undefined);
+    throw error;
+  }
   return app;
 }
 
@@ -57,6 +63,7 @@ async function runGroup(ws, group) {
       for (const screen of group) {
         const result = results.get(screen.name);
         try {
+          // launch() quits the app it started when it throws; the exited one needs no quit.
           if (app.exited()) { app = await launch(ws, group); }
           await app.setScale(scale);
           if (!screen.fresh) await resetView(app);
