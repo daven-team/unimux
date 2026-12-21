@@ -1,5 +1,6 @@
 //! IPC surface of the CLI detection (port of `createCliHandlers` in src/main/cliIpc.ts): validated, allow-listed. The renderer
-//! only ever names a CliId; documentation addresses come from [`docs_url`], never from the renderer.
+//! only ever names a provider id; documentation addresses come from [`docs_url`] and the registry, never from the renderer.
+//! Providers other than Claude and Codex are answered only while the `providers` feature is on.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -9,22 +10,25 @@ use futures::future::{BoxFuture, Shared};
 use parking_lot::Mutex;
 use serde_json::Value;
 
+use unimux_providers::{ProviderId, registry};
+
 use super::detector::CliDetector;
 use super::status::{CliId, CliStatusMap, docs_url};
 
 /// What a recheck needs of the detector (the detector itself, or a fake in tests).
 pub trait RecheckSource: Send + Sync + 'static {
     fn snapshot(&self) -> CliStatusMap;
-    fn recheck(&self, cli: Option<CliId>) -> BoxFuture<'static, CliStatusMap>;
+    /// None = Claude and Codex.
+    fn recheck(&self, id: Option<ProviderId>) -> BoxFuture<'static, CliStatusMap>;
 }
 
 impl RecheckSource for Arc<CliDetector> {
     fn snapshot(&self) -> CliStatusMap {
         CliDetector::snapshot(self)
     }
-    fn recheck(&self, cli: Option<CliId>) -> BoxFuture<'static, CliStatusMap> {
+    fn recheck(&self, id: Option<ProviderId>) -> BoxFuture<'static, CliStatusMap> {
         let d = self.clone();
-        async move { d.recheck(cli).await }.boxed()
+        async move { d.recheck_provider(id.as_ref()).await }.boxed()
     }
 }
 
@@ -33,8 +37,10 @@ type Running = Shared<BoxFuture<'static, CliStatusMap>>;
 pub struct CliHandlers<S: RecheckSource> {
     detector: S,
     open_external: Arc<dyn Fn(&str) + Send + Sync>,
-    /// Several "check again" clicks (or focus events) while one check runs share it; key `claude`, `codex` or `*`.
-    running: Arc<Mutex<HashMap<&'static str, (u64, Running)>>>,
+    /// The `providers` feature: while it is off only Claude and Codex are answered.
+    providers_on: Arc<dyn Fn() -> bool + Send + Sync>,
+    /// Several "check again" clicks (or focus events) while one check runs share it; key = provider id or `*`.
+    running: Arc<Mutex<HashMap<String, (u64, Running)>>>,
     next: Mutex<u64>,
 }
 
@@ -42,8 +48,30 @@ pub struct CliHandlers<S: RecheckSource> {
 pub const UNKNOWN_CLI: &str = "Unknown CLI.";
 
 impl<S: RecheckSource> CliHandlers<S> {
+    /// Handlers for Claude and Codex only (the `providers` feature off); see [`Self::with_providers_on`].
     pub fn new(detector: S, open_external: impl Fn(&str) + Send + Sync + 'static) -> Self {
-        Self { detector, open_external: Arc::new(open_external), running: Arc::default(), next: Mutex::new(0) }
+        Self {
+            detector,
+            open_external: Arc::new(open_external),
+            providers_on: Arc::new(|| false),
+            running: Arc::default(),
+            next: Mutex::new(0),
+        }
+    }
+
+    /// Answers every built-in provider while `on` returns true.
+    pub fn with_providers_on(mut self, on: impl Fn() -> bool + Send + Sync + 'static) -> Self {
+        self.providers_on = Arc::new(on);
+        self
+    }
+
+    /// A built-in provider id the handlers answer: Claude and Codex always, the others only with the feature on.
+    fn provider(&self, id: &Value) -> Option<ProviderId> {
+        let id = ProviderId::new(id.as_str()?)?;
+        if !id.is_builtin() {
+            return None;
+        }
+        (CliId::from_provider(&id).is_some() || (self.providers_on)()).then_some(id)
     }
 
     /// `cli:status`: the detector snapshot.
@@ -51,12 +79,12 @@ impl<S: RecheckSource> CliHandlers<S> {
         self.detector.snapshot()
     }
 
-    /// `cli:recheck(id?)`: undefined / null = both; anything else that is not a CliId is refused.
+    /// `cli:recheck(id?)`: undefined / null = Claude and Codex; anything else that is not an answered provider id is refused.
     pub fn recheck(&self, id: &Value) -> Result<Running, &'static str> {
-        let cli = if id.is_null() { None } else { Some(CliId::from_value(id).ok_or(UNKNOWN_CLI)?) };
-        let key = cli.map(CliId::as_str).unwrap_or("*");
+        let provider = if id.is_null() { None } else { Some(self.provider(id).ok_or(UNKNOWN_CLI)?) };
+        let key = provider.as_ref().map(|p| p.as_str().to_string()).unwrap_or_else(|| "*".to_string());
         let mut running = self.running.lock();
-        if let Some((_, run)) = running.get(key) {
+        if let Some((_, run)) = running.get(&key) {
             return Ok(run.clone());
         }
         let n = {
@@ -65,12 +93,13 @@ impl<S: RecheckSource> CliHandlers<S> {
             *next
         };
         let table = self.running.clone();
-        let inner = self.detector.recheck(cli);
+        let inner = self.detector.recheck(provider);
+        let task_key = key.clone();
         let run = async move {
             let map = inner.await;
             let mut t = table.lock();
-            if t.get(key).is_some_and(|(i, _)| *i == n) {
-                t.remove(key);
+            if t.get(&task_key).is_some_and(|(i, _)| *i == n) {
+                t.remove(&task_key);
             }
             map
         }
@@ -80,10 +109,17 @@ impl<S: RecheckSource> CliHandlers<S> {
         Ok(run)
     }
 
-    /// `cli:openDocs(id)`: opens the allow-listed documentation; false for anything that is not a CliId.
+    /// `cli:openDocs(id)`: opens the allow-listed documentation (the registry is the allow-list); false for anything else.
     pub fn open_docs(&self, id: &Value) -> bool {
-        let Some(cli) = CliId::from_value(id) else { return false };
-        (self.open_external)(docs_url(cli));
+        let Some(provider) = self.provider(id) else { return false };
+        let url = match CliId::from_provider(&provider) {
+            Some(cli) => docs_url(cli),
+            None => match registry().get(provider.as_str()) {
+                Some(d) => d.docs_url.as_str(),
+                None => return false,
+            },
+        };
+        (self.open_external)(url);
         true
     }
 }
@@ -97,7 +133,7 @@ mod tests {
 
     struct FakeDetector {
         map: CliStatusMap,
-        calls: Arc<Mutex<Vec<Option<CliId>>>>,
+        calls: Arc<Mutex<Vec<Option<ProviderId>>>>,
         gate: Arc<tokio::sync::Semaphore>,
         block: bool,
     }
@@ -106,7 +142,7 @@ mod tests {
         fn snapshot(&self) -> CliStatusMap {
             self.map.clone()
         }
-        fn recheck(&self, cli: Option<CliId>) -> BoxFuture<'static, CliStatusMap> {
+        fn recheck(&self, cli: Option<ProviderId>) -> BoxFuture<'static, CliStatusMap> {
             self.calls.lock().push(cli);
             let map = self.map.clone();
             let gate = self.gate.clone();
@@ -122,7 +158,7 @@ mod tests {
     }
 
     fn map() -> CliStatusMap {
-        [(CliId::Claude, CliStatus::new(CliId::Claude, CliState::Missing, None, 1))].into()
+        [("claude".to_string(), CliStatus::new(CliId::Claude, CliState::Missing, None, 1))].into()
     }
 
     type Opened = Arc<Mutex<Vec<String>>>;
@@ -147,8 +183,11 @@ mod tests {
         let (d, _, h) = make(false);
         h.recheck(&Value::Null).unwrap().await;
         h.recheck(&json!("codex")).unwrap().await;
-        assert_eq!(*d.calls.lock(), vec![None, Some(CliId::Codex)]);
-        for bad in [json!("shell"), json!("claude;calc"), json!(42), json!({}), json!(["claude"])] {
+        assert_eq!(*d.calls.lock(), vec![None, Some(CliId::Codex.into())]);
+        // Other providers wait for the `providers` feature; custom ids are never rechecked here.
+        for bad in
+            [json!("shell"), json!("claude;calc"), json!(42), json!({}), json!(["claude"]), json!("gemini"), json!("custom-x")]
+        {
             assert_eq!(h.recheck(&bad).err(), Some(UNKNOWN_CLI), "{bad}");
         }
         assert_eq!(d.calls.lock().len(), 2);
@@ -179,5 +218,27 @@ mod tests {
             assert!(!h.open_docs(&bad), "{bad}");
         }
         assert_eq!(opened.lock().len(), 2);
+        assert!(!h.open_docs(&json!("gemini")), "providers off");
+    }
+
+    #[tokio::test]
+    async fn answers_every_builtin_provider_while_the_providers_feature_is_on() {
+        let d = Arc::new(FakeDetector {
+            map: map(),
+            calls: Arc::default(),
+            gate: Arc::new(tokio::sync::Semaphore::new(0)),
+            block: false,
+        });
+        let opened: Opened = Arc::default();
+        let o = opened.clone();
+        let h = CliHandlers::new(d.clone(), move |url: &str| o.lock().push(url.to_string())).with_providers_on(|| true);
+        h.recheck(&json!("gemini")).unwrap().await;
+        assert_eq!(*d.calls.lock(), vec![Some(ProviderId::new("gemini").unwrap())]);
+        assert_eq!(h.recheck(&json!("custom-x")).err(), Some(UNKNOWN_CLI));
+        assert_eq!(h.recheck(&json!("nope")).err(), Some(UNKNOWN_CLI));
+        assert!(h.open_docs(&json!("gemini")));
+        assert!(!h.open_docs(&json!("custom-x")));
+        let gemini_docs = registry().get("gemini").unwrap().docs_url.clone();
+        assert_eq!(*opened.lock(), vec![gemini_docs]);
     }
 }

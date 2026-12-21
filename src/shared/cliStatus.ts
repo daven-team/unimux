@@ -2,6 +2,7 @@
 // PATH arithmetic and the "may this cell start?" decision. No I/O, so everything is unit-tested.
 import type { Profile } from './types';
 import type { ProviderId } from './providers';
+import { PROVIDER_REGISTRY } from './providers.gen';
 
 export type CliId = 'claude' | 'codex';
 export const CLI_IDS: readonly CliId[] = ['claude', 'codex'];
@@ -11,11 +12,16 @@ export const isCliId = (value: unknown): value is CliId => value === 'claude' ||
 export const CLI_NAMES: Record<CliId, string> = { claude: 'Claude Code', codex: 'Codex' };
 
 export type CliState = 'found' | 'missing' | 'unknown';
-export type CliReason = 'notOnPath' | 'versionFailed' | 'timeout' | 'probeFailed' | 'registryFailed' | 'shellAlias';
-export type CliSource = 'known' | 'path' | 'shell';
+export type CliReason =
+  | 'notOnPath' | 'versionFailed' | 'timeout' | 'probeFailed' | 'registryFailed' | 'shellAlias'
+  // 1.3.0: a trap binary refused, the binary path the user set is not a file, the provider is turned off.
+  | 'trap' | 'overrideMissing' | 'disabled';
+/** `override`: the binary path the user set; `fallback`: a fixed install folder of the registry (1.3.0). */
+export type CliSource = 'known' | 'path' | 'shell' | 'override' | 'fallback';
 
 export interface CliStatus {
-  cli: CliId;
+  /** The provider id (`claude`, `codex` or any registry id). */
+  cli: ProviderId;
   /** `unknown` = detection failed or timed out; it never blocks a spawn. */
   state: CliState;
   path?: string;
@@ -33,6 +39,9 @@ export const CLI_DOCS: Record<CliId, string> = {
   codex: 'https://github.com/openai/codex',
 };
 export const docsUrl = (cli: CliId): string => CLI_DOCS[cli];
+/** Documentation of any built-in provider: Claude and Codex from `CLI_DOCS`, the others from the registry. */
+export const providerDocsUrl = (id: ProviderId): string | null =>
+  isCliId(id) ? CLI_DOCS[id] : PROVIDER_REGISTRY.find((p) => p.id === id)?.docsUrl ?? null;
 
 export type InstallMethod = 'native' | 'npm' | 'brew' | 'winget' | 'scoop' | 'script' | 'manual';
 export type InstallPlatform = 'win32' | 'darwin' | 'linux';

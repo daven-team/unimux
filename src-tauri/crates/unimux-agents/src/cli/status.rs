@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use unimux_providers::ProviderId;
 
 /// The operating system the rules are evaluated for (`process.platform`: win32, darwin, anything else = linux).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,6 +114,12 @@ pub enum CliReason {
     ProbeFailed,
     RegistryFailed,
     ShellAlias,
+    /// 1.3.0: the only candidate was a binary the registry lists as a trap (an editor launcher, not the agent CLI).
+    Trap,
+    /// 1.3.0: the binary path the user set (settings or `UNIMUX_<ID>_PATH`) is not a file.
+    OverrideMissing,
+    /// 1.3.0: the provider is turned off, so it is not probed.
+    Disabled,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,13 +128,18 @@ pub enum CliSource {
     Known,
     Path,
     Shell,
+    /// 1.3.0: the binary path the user set (settings or `UNIMUX_<ID>_PATH`).
+    Override,
+    /// 1.3.0: a fixed install folder of the registry (`windowsFallbacks` / `macFallbacks`).
+    Fallback,
 }
 
 /// `CliStatus` (same JSON: camelCase keys, absent optional keys left out, `checkedAt` in epoch milliseconds).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CliStatus {
-    pub cli: CliId,
+    /// The provider id (`claude`, `codex` or any registry id).
+    pub cli: ProviderId,
     pub state: CliState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
@@ -141,13 +153,14 @@ pub struct CliStatus {
 }
 
 impl CliStatus {
-    pub fn new(cli: CliId, state: CliState, reason: Option<CliReason>, checked_at: i64) -> Self {
-        Self { cli, state, path: None, version: None, source: None, reason, checked_at }
+    pub fn new(cli: impl Into<ProviderId>, state: CliState, reason: Option<CliReason>, checked_at: i64) -> Self {
+        Self { cli: cli.into(), state, path: None, version: None, source: None, reason, checked_at }
     }
 }
 
-/// `CliStatusMap` (`Partial<Record<CliId, CliStatus>>`); serializes as `{"claude": ..., "codex": ...}` in CLI_IDS order.
-pub type CliStatusMap = BTreeMap<CliId, CliStatus>;
+/// `CliStatusMap` (`Partial<Record<ProviderId, CliStatus>>`), keyed by provider id; serializes as
+/// `{"claude": ..., "codex": ...}` (string order keeps `claude` before `codex`, as in 1.2.8).
+pub type CliStatusMap = BTreeMap<String, CliStatus>;
 
 /// `sameStatus`: what makes a change worth announcing.
 pub fn same_status(a: Option<&CliStatus>, b: Option<&CliStatus>) -> bool {
@@ -215,7 +228,7 @@ pub fn cli_for_profile(profile_cli: &str) -> Option<CliId> {
 /// `missingCli`: the CLI a profile needs when it is known to be missing (unknown / not yet checked counts as available).
 pub fn missing_cli(profile_cli: &str, map: Option<&CliStatusMap>) -> Option<CliId> {
     let cli = cli_for_profile(profile_cli)?;
-    (map.and_then(|m| m.get(&cli)).map(|s| s.state) == Some(CliState::Missing)).then_some(cli)
+    (map.and_then(|m| m.get(cli.as_str())).map(|s| s.state) == Some(CliState::Missing)).then_some(cli)
 }
 
 /// `missingCardCli`: only a held cell (its start was skipped) shows the install card.
@@ -753,8 +766,13 @@ pub fn npm_prefix_bin_dir(npmrc: &str, os: Os, home: &str) -> Option<String> {
 
 /// `executableNames`: Windows follows PATHEXT (`.exe` first, never .ps1/.vbs/.js), POSIX is the bare name.
 pub fn executable_names(cli: CliId, os: Os, path_ext: Option<&str>) -> Vec<String> {
+    executable_names_for(cli.as_str(), os, path_ext)
+}
+
+/// [`executable_names`] for any command name (a registry `binary`).
+pub fn executable_names_for(binary: &str, os: Os, path_ext: Option<&str>) -> Vec<String> {
     if !os.is_windows() {
-        return vec![cli.as_str().to_string()];
+        return vec![binary.to_string()];
     }
     let exts: Vec<String> = path_ext
         .unwrap_or(".COM;.EXE;.BAT;.CMD")
@@ -771,7 +789,7 @@ pub fn executable_names(cli: CliId, os: Os, path_ext: Option<&str>) -> Vec<Strin
             wanted.push(e);
         }
     }
-    wanted.into_iter().filter(|e| e != ".ps1" && e != ".vbs" && e != ".js").map(|e| format!("{}{e}", cli.as_str())).collect()
+    wanted.into_iter().filter(|e| e != ".ps1" && e != ".vbs" && e != ".js").map(|e| format!("{binary}{e}")).collect()
 }
 
 // ── probes ───────────────────────────────────────────────────────────────────
@@ -927,6 +945,90 @@ pub fn shell_probe_script(shell_path: &str) -> Option<&'static str> {
     Some(
         "printf '__AJZ_PATH__=%s\\n' \"$PATH\"; printf '__AJZ_CLAUDE__=%s\\n' \"$(command -v claude 2>/dev/null)\"; printf '__AJZ_CODEX__=%s\\n' \"$(command -v codex 2>/dev/null)\"",
     )
+}
+
+// ── 1.3.0: one-binary probes for registry providers (the Claude/Codex scripts above stay as they are) ──
+
+/// The marker line of the one-binary probes.
+pub const PROBE_ONE_MARKER: &str = "__AJZ_BIN__=";
+
+/// A registry binary is put into a script only when it is a plain command name.
+fn plain_command_name(binary: &str) -> bool {
+    !binary.is_empty()
+        && !binary.starts_with('-')
+        && binary.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+/// `command -v <binary>` for the login shell (POSIX shells and fish read it the same way): prints `__AJZ_BIN__=<what the
+/// shell resolves>`. None when the name is not a plain command name.
+pub fn shell_probe_script_one(binary: &str) -> Option<String> {
+    plain_command_name(binary).then(|| format!("printf '{PROBE_ONE_MARKER}'; command -v {binary}; printf '\\n'"))
+}
+
+/// `Get-Command <binary>` for the user's PowerShell: prints `__AJZ_BIN__=<CommandType>|<Source>` (empty when unknown).
+pub fn windows_command_probe_script_one(binary: &str) -> Option<String> {
+    plain_command_name(binary).then(|| {
+        format!(
+            "$c = Get-Command {binary} -ErrorAction SilentlyContinue | Select-Object -First 1; if ($c) {{ Write-Output ('{PROBE_ONE_MARKER}' + $c.CommandType + '|' + $c.Source) }} else {{ Write-Output '{PROBE_ONE_MARKER}' }}"
+        )
+    })
+}
+
+/// The value of the first `__AJZ_BIN__=` line (trimmed, escape sequences removed); None when the probe printed no marker
+/// (the shell or its rc files failed). An empty value means the shell does not know the command.
+pub fn parse_probe_one(text: &str) -> Option<String> {
+    text.split('\n').find_map(|raw| {
+        let raw = raw.strip_suffix('\r').unwrap_or(raw);
+        let clean = strip_ansi(raw);
+        clean.trim().strip_prefix(PROBE_ONE_MARKER).map(|v| v.trim().to_string())
+    })
+}
+
+/// What a one-binary probe says about the command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProbeOneHit {
+    /// An absolute file.
+    File(String),
+    /// Something the shell runs that is not a file (alias, function, script): a cell can run it.
+    Alias,
+    /// The shell does not know the command.
+    Unknown,
+}
+
+/// Reads a POSIX `parse_probe_one` value (only absolute paths are files, like [`parse_shell_probe`]).
+pub fn posix_probe_one_hit(value: &str) -> ProbeOneHit {
+    if value.starts_with('/') {
+        ProbeOneHit::File(value.to_string())
+    } else if value.is_empty() {
+        ProbeOneHit::Unknown
+    } else {
+        ProbeOneHit::Alias
+    }
+}
+
+/// Reads a Windows `parse_probe_one` value (`<CommandType>|<Source>`) like [`parse_windows_command_probe`] does.
+pub fn windows_probe_one_hit(value: &str) -> ProbeOneHit {
+    let mut parts = value.split('|');
+    let ty = parts.next().unwrap_or("").trim();
+    let source = parts.collect::<Vec<_>>().join("|");
+    let source = source.trim();
+    if ty.is_empty() {
+        ProbeOneHit::Unknown
+    } else if ty == "Application" && is_absolute_windows(source) {
+        ProbeOneHit::File(source.to_string())
+    } else {
+        ProbeOneHit::Alias
+    }
+}
+
+/// The file stem of a path, lower-cased, extension removed (`C:\x\Cursor.CMD` -> `cursor`); traps are matched on it.
+pub fn file_stem_lower(path: &str) -> String {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    let stem = match name.rfind('.') {
+        Some(i) if i > 0 => &name[..i],
+        _ => name,
+    };
+    stem.to_lowercase()
 }
 
 #[cfg(test)]

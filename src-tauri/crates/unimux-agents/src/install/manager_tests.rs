@@ -7,7 +7,7 @@ use crate::cli::status::{CliReason, CliSource};
 
 fn found(cli: CliId, version: Option<&str>) -> CliStatus {
     CliStatus {
-        cli,
+        cli: cli.into(),
         state: CliState::Found,
         path: Some(if cli == CliId::Claude { "C:\\Users\\a\\.local\\bin\\claude.exe" } else { "C:\\x\\codex.exe" }.into()),
         version: version.map(str::to_string),
@@ -117,20 +117,20 @@ impl InstallDeps for Fake {
     fn detect(&self, cli: CliId) -> BoxFuture<'static, CliStatus> {
         *self.detects.lock() += 1;
         let mut s = self.status.lock().clone();
-        s.cli = cli;
+        s.cli = cli.into();
         async move { s }.boxed()
     }
     fn recheck(&self, cli: CliId) -> BoxFuture<'static, CliStatusMap> {
         *self.rechecks.lock() += 1;
         let gate = self.recheck_gate.lock().take();
         let mut s = self.status.lock().clone();
-        s.cli = cli;
+        s.cli = cli.into();
         async move {
             if let Some(g) = gate {
                 let _ = g.await;
             }
             let mut m = CliStatusMap::new();
-            m.insert(cli, s);
+            m.insert(cli.as_str().to_string(), s);
             m
         }
         .boxed()

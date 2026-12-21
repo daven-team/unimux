@@ -212,4 +212,9 @@ describe('install card only for held cells', () => {
     expect(missingCardCli({ cli: 'claude' }, { claude: { cli: 'claude', state: 'unknown', checkedAt: 1 } }, true)).toBeNull();
     expect(missingCardCli({ cli: 'codex' }, missing, true)).toBeNull();
   });
+
+  it('accepts provider keys in the status map', () => {
+    const map: CliStatusMap = { gemini: { cli: 'gemini', state: 'missing', reason: 'trap', checkedAt: 1 } };
+    expect(map.gemini?.reason).toBe('trap');
+  });
 });

@@ -14,6 +14,8 @@ use futures::FutureExt;
 use futures::future::{BoxFuture, Shared};
 use parking_lot::Mutex;
 
+use unimux_providers::{ProviderDescriptor, ProviderId, expand_placeholders, registry};
+
 use super::status::*;
 
 pub const FOUND_TTL_MS: i64 = 10 * 60_000;
@@ -103,7 +105,7 @@ struct Inner {
     cache: CliStatusMap,
     /// Last status handed to listeners; survives invalidation so an unchanged recheck is not announced again.
     announced: CliStatusMap,
-    inflight: HashMap<CliId, (u64, Task<CliStatus>)>,
+    inflight: HashMap<String, (u64, Task<CliStatus>)>,
     generation: u64,
     next_id: u64,
     listeners: Vec<(u64, Listener)>,
@@ -125,11 +127,13 @@ pub struct GetOptions {
 pub struct CliDetector {
     deps: Arc<dyn CliDeps>,
     inner: Mutex<Inner>,
+    /// Provider id -> `settings.providers[id].binaryPath` (1.3.0).
+    overrides: Mutex<BTreeMap<String, String>>,
 }
 
 impl CliDetector {
     pub fn new(deps: Arc<dyn CliDeps>) -> Arc<Self> {
-        Arc::new(Self { deps, inner: Mutex::new(Inner::default()) })
+        Arc::new(Self { deps, inner: Mutex::new(Inner::default()), overrides: Mutex::new(BTreeMap::new()) })
     }
 
     fn os(&self) -> Os {
@@ -138,7 +142,36 @@ impl CliDetector {
 
     /// Cached status, stale or not; None = never checked.
     pub fn peek(&self, cli: CliId) -> Option<CliStatus> {
-        self.inner.lock().cache.get(&cli).cloned()
+        self.peek_provider(cli.as_str())
+    }
+
+    /// [`Self::peek`] for any provider id.
+    pub fn peek_provider(&self, id: &str) -> Option<CliStatus> {
+        self.inner.lock().cache.get(id).cloned()
+    }
+
+    /// The binary paths the user set per provider (`settings.providers[id].binaryPath`); every id whose path changed is
+    /// detected again on its next `get`.
+    pub fn set_binary_overrides(&self, overrides: BTreeMap<String, String>) {
+        let overrides: BTreeMap<String, String> =
+            overrides.into_iter().map(|(k, v)| (k, v.trim().to_string())).filter(|(_, v)| !v.is_empty()).collect();
+        let changed: Vec<String> = {
+            let mut current = self.overrides.lock();
+            let ids: BTreeSet<&String> = current.keys().chain(overrides.keys()).collect();
+            let changed = ids.into_iter().filter(|id| current.get(*id) != overrides.get(*id)).cloned().collect();
+            *current = overrides;
+            changed
+        };
+        if changed.is_empty() {
+            return;
+        }
+        let mut g = self.inner.lock();
+        // A detection that still runs with the old path must not land in the cache.
+        g.generation += 1;
+        for id in &changed {
+            g.cache.remove(id);
+            g.inflight.remove(id);
+        }
     }
 
     pub fn snapshot(&self) -> CliStatusMap {
@@ -161,13 +194,19 @@ impl CliDetector {
     /// Status with caching: `found` 10 min (a stale one is returned at once and re-verified in the background),
     /// `missing` / `unknown` 30 s, concurrent calls share one detection.
     pub async fn get(self: &Arc<Self>, cli: CliId, options: GetOptions) -> CliStatus {
+        self.get_provider(&cli.into(), options).await
+    }
+
+    /// [`Self::get`] for any provider: Claude and Codex take the 1.2.8 chain, the others follow their registry descriptor
+    /// (an override first, then known folders, PATH and the shell unless the binary is a trap, then the fixed fallbacks).
+    pub async fn get_provider(self: &Arc<Self>, id: &ProviderId, options: GetOptions) -> CliStatus {
         if !options.force {
-            let cached = self.peek(cli);
+            let cached = self.peek_provider(id.as_str());
             if let Some(cached) = cached {
                 let age = self.deps.now() - cached.checked_at;
                 if cached.state == CliState::Found {
                     if age > FOUND_TTL_MS {
-                        drop(self.refresh(cli));
+                        drop(self.refresh(id));
                     }
                     return cached;
                 }
@@ -176,36 +215,66 @@ impl CliDetector {
                 }
             }
         }
-        let run = self.refresh(cli);
+        let run = self.refresh(id);
         if options.wait_ms == 0 {
             return run.await;
         }
         tokio::select! {
             status = run => status,
             _ = tokio::time::sleep(Duration::from_millis(options.wait_ms)) => {
-                CliStatus::new(cli, CliState::Unknown, Some(CliReason::Timeout), self.deps.now())
+                CliStatus::new(id.clone(), CliState::Unknown, Some(CliReason::Timeout), self.deps.now())
             }
         }
     }
 
-    /// Forgets cached results (and the shell / registry snapshots); the next `get` detects again.
+    /// Forgets cached results (and the shell / registry snapshots); the next `get` detects again. None = Claude and Codex.
     pub fn invalidate(&self, cli: Option<CliId>) {
+        let ids: Vec<&str> = match cli {
+            Some(c) => vec![c.as_str()],
+            None => CliId::ALL.iter().map(|c| c.as_str()).collect(),
+        };
+        self.forget(&ids);
+    }
+
+    /// [`Self::invalidate`] for any provider id; None = every cached provider.
+    pub fn invalidate_provider(&self, id: Option<&str>) {
+        match id {
+            Some(id) => self.forget(&[id]),
+            None => {
+                let ids: Vec<String> = {
+                    let g = self.inner.lock();
+                    g.cache.keys().chain(g.inflight.keys()).cloned().collect()
+                };
+                self.forget(&ids.iter().map(String::as_str).collect::<Vec<_>>());
+            }
+        }
+    }
+
+    fn forget(&self, ids: &[&str]) {
         let mut g = self.inner.lock();
         g.generation += 1;
         g.probe = None;
         g.win_probe = None;
         g.registry = None;
-        for id in cli.map(|c| vec![c]).unwrap_or_else(|| CliId::ALL.to_vec()) {
-            g.cache.remove(&id);
-            g.inflight.remove(&id);
+        for id in ids {
+            g.cache.remove(*id);
+            g.inflight.remove(*id);
         }
     }
 
     /// Explicit "check again": invalidates and detects the given CLI (or both).
     pub async fn recheck(self: &Arc<Self>, cli: Option<CliId>) -> CliStatusMap {
-        self.invalidate(cli);
-        let ids = cli.map(|c| vec![c]).unwrap_or_else(|| CliId::ALL.to_vec());
-        futures::future::join_all(ids.into_iter().map(|id| self.get(id, GetOptions { wait_ms: 0, force: true }))).await;
+        self.recheck_provider(cli.map(ProviderId::from).as_ref()).await
+    }
+
+    /// [`Self::recheck`] for any provider id; None = Claude and Codex (like 1.2.8).
+    pub async fn recheck_provider(self: &Arc<Self>, id: Option<&ProviderId>) -> CliStatusMap {
+        let ids: Vec<ProviderId> = match id {
+            Some(id) => vec![id.clone()],
+            None => CliId::ALL.into_iter().map(ProviderId::from).collect(),
+        };
+        self.forget(&ids.iter().map(ProviderId::as_str).collect::<Vec<_>>());
+        futures::future::join_all(ids.iter().map(|id| self.get_provider(id, GetOptions { wait_ms: 0, force: true }))).await;
         self.snapshot()
     }
 
@@ -222,6 +291,11 @@ impl CliDetector {
     /// Environment for a spawned process: on Windows the PATH is refreshed from the registry, and the folder of the detected
     /// CLI goes in front when the PATH lacks it.
     pub async fn apply_env(self: &Arc<Self>, env: Env, cli: Option<CliId>) -> Env {
+        self.apply_env_for(env, cli.map(ProviderId::from).as_ref()).await
+    }
+
+    /// [`Self::apply_env`] for any provider: the found binary's folder goes first on the PATH.
+    pub async fn apply_env_for(self: &Arc<Self>, env: Env, id: Option<&ProviderId>) -> Env {
         let os = self.os();
         let mut entries = split_path(get_env(&env, "PATH", os), os);
         if os.is_windows()
@@ -229,7 +303,7 @@ impl CliDetector {
         {
             entries = merge_paths(&entries, &registry, os);
         }
-        let status = cli.and_then(|c| self.peek(c));
+        let status = id.and_then(|c| self.peek_provider(c.as_str()));
         if let Some(path) = status.as_ref().filter(|s| s.state == CliState::Found).and_then(|s| s.path.as_deref()) {
             entries = prepend_dir(&entries, &dirname(os, path), os);
         }
@@ -276,7 +350,7 @@ impl CliDetector {
         let path = first.clone();
         let run = eager(
             async move {
-                let status = me.verify(cli, path.clone(), CliSource::Path).await;
+                let status = me.verify(cli.into(), path.clone(), CliSource::Path, &[]).await;
                 let now = me.deps.now();
                 me.inner.lock().path_versions.insert(path, (status.version.clone(), now));
                 status.version
@@ -289,41 +363,45 @@ impl CliDetector {
         }
     }
 
-    fn refresh(self: &Arc<Self>, cli: CliId) -> Task<CliStatus> {
+    fn refresh(self: &Arc<Self>, provider: &ProviderId) -> Task<CliStatus> {
+        let key = provider.as_str().to_string();
         let mut g = self.inner.lock();
-        if let Some((_, task)) = g.inflight.get(&cli) {
+        if let Some((_, task)) = g.inflight.get(&key) {
             return task.clone();
         }
         let generation = g.generation;
         g.next_id += 1;
         let id = g.next_id;
         let me = self.clone();
-        let fallback = CliStatus::new(cli, CliState::Unknown, Some(CliReason::ProbeFailed), self.deps.now());
+        let provider = provider.clone();
+        let fallback = CliStatus::new(provider.clone(), CliState::Unknown, Some(CliReason::ProbeFailed), self.deps.now());
+        let task_key = key.clone();
         let task = eager(
             async move {
-                let status = me.detect(cli).await;
+                let status = me.detect_any(&provider).await;
                 // A recheck that started meanwhile owns the cache; this older result only goes to its own callers.
                 if me.inner.lock().generation == generation {
                     me.store(status.clone());
                 }
                 let mut g = me.inner.lock();
-                if g.inflight.get(&cli).is_some_and(|(i, _)| *i == id) {
-                    g.inflight.remove(&cli);
+                if g.inflight.get(&task_key).is_some_and(|(i, _)| *i == id) {
+                    g.inflight.remove(&task_key);
                 }
                 status
             },
             fallback,
         );
-        g.inflight.insert(cli, (id, task.clone()));
+        g.inflight.insert(key, (id, task.clone()));
         task
     }
 
     fn store(&self, status: CliStatus) {
         let notify = {
             let mut g = self.inner.lock();
-            let previous = g.announced.get(&status.cli).cloned();
-            g.cache.insert(status.cli, status.clone());
-            g.announced.insert(status.cli, status.clone());
+            let key = status.cli.as_str().to_string();
+            let previous = g.announced.get(&key).cloned();
+            g.cache.insert(key.clone(), status.clone());
+            g.announced.insert(key, status.clone());
             if previous.is_none() || !same_status(previous.as_ref(), Some(&status)) {
                 Some((g.cache.clone(), g.listeners.iter().map(|(_, l)| l.clone()).collect::<Vec<_>>()))
             } else {
@@ -354,14 +432,14 @@ impl CliDetector {
 
         for dir in self.known_dirs(&env).await {
             if let Some(hit) = self.in_dir(&dir, &names).await {
-                return self.verify(cli, hit, CliSource::Known).await;
+                return self.verify(cli.into(), hit, CliSource::Known, &[]).await;
             }
         }
 
         let (entries, complete) = self.path_entries(&env).await;
         for dir in &entries {
             if let Some(hit) = self.in_dir(dir, &names).await {
-                return self.verify(cli, hit, CliSource::Path).await;
+                return self.verify(cli.into(), hit, CliSource::Path, &[]).await;
             }
         }
 
@@ -372,11 +450,11 @@ impl CliDetector {
                 if let Some(direct) = probe.found.get(&cli)
                     && self.deps.is_file(direct.clone()).await
                 {
-                    return self.verify(cli, direct.clone(), CliSource::Shell).await;
+                    return self.verify(cli.into(), direct.clone(), CliSource::Shell, &[]).await;
                 }
                 for dir in &probe.path {
                     if let Some(hit) = self.in_dir(dir, &names).await {
-                        return self.verify(cli, hit, CliSource::Shell).await;
+                        return self.verify(cli.into(), hit, CliSource::Shell, &[]).await;
                     }
                 }
                 // An alias or function is not a file, but a cell (login shell) can run it: never a "missing" verdict.
@@ -394,7 +472,7 @@ impl CliDetector {
                 if let Some(direct) = &direct
                     && self.deps.is_file(direct.clone()).await
                 {
-                    return self.verify(cli, direct.clone(), CliSource::Shell).await;
+                    return self.verify(cli.into(), direct.clone(), CliSource::Shell, &[]).await;
                 }
                 if direct.is_some() || probe.aliased.contains(&cli) {
                     probe_reason = Some(CliReason::ShellAlias);
@@ -413,6 +491,141 @@ impl CliDetector {
             return CliStatus::new(cli, CliState::Unknown, Some(CliReason::RegistryFailed), checked_at);
         }
         CliStatus::new(cli, CliState::Missing, Some(CliReason::NotOnPath), checked_at)
+    }
+
+    /// The binary path the user set for a provider: settings first, then `UNIMUX_<ID>_PATH`.
+    fn override_for(&self, id: &ProviderId) -> Option<String> {
+        if let Some(path) = self.overrides.lock().get(id.as_str()) {
+            return Some(path.clone());
+        }
+        let env = self.deps.env();
+        get_env(&env, &id.path_env_override(), self.os()).map(str::trim).filter(|v| !v.is_empty()).map(str::to_string)
+    }
+
+    /// Spec 5.3.3: (1) the override (no further search: the user asked for that file), (2) Claude and Codex unchanged,
+    /// (3) the descriptor's own chain.
+    async fn detect_any(self: &Arc<Self>, id: &ProviderId) -> CliStatus {
+        let descriptor = registry().get(id.as_str());
+        if let Some(path) = self.override_for(id) {
+            if !self.deps.is_file(path.clone()).await {
+                return CliStatus::new(id.clone(), CliState::Missing, Some(CliReason::OverrideMissing), self.deps.now());
+            }
+            if descriptor.is_some_and(|d| is_trap(d, &path)) {
+                return CliStatus::new(id.clone(), CliState::Missing, Some(CliReason::Trap), self.deps.now());
+            }
+            let args = descriptor.map(|d| d.version_args.as_slice()).unwrap_or(&[]);
+            return self.verify(id.clone(), path, CliSource::Override, args).await;
+        }
+        if let Some(cli) = CliId::from_provider(id) {
+            return self.detect(cli).await;
+        }
+        match descriptor {
+            Some(d) => self.detect_provider(id, d).await,
+            // Custom providers bring their own command (never blocks a spawn).
+            None => CliStatus::new(id.clone(), CliState::Unknown, Some(CliReason::ProbeFailed), self.deps.now()),
+        }
+    }
+
+    /// A registry provider other than Claude and Codex: known folders, PATH and the user's shell for `binary` (skipped when
+    /// the binary itself is a trap), then the fixed fallback folders. A trap found on the way is refused, never run.
+    async fn detect_provider(self: &Arc<Self>, id: &ProviderId, d: &ProviderDescriptor) -> CliStatus {
+        let os = self.os();
+        let env = self.deps.env();
+        let names = executable_names_for(&d.binary, os, get_env(&env, "PATHEXT", os));
+        let args = d.version_args.as_slice();
+        let mut saw_trap = false;
+        let mut probe_reason: Option<CliReason> = None;
+        let mut complete = true;
+
+        if !is_trap(d, &d.binary) {
+            for dir in self.known_dirs(&env).await {
+                if let Some(hit) = self.in_dir(&dir, &names).await {
+                    if is_trap(d, &hit) {
+                        saw_trap = true;
+                        continue;
+                    }
+                    return self.verify(id.clone(), hit, CliSource::Known, args).await;
+                }
+            }
+
+            let (entries, path_complete) = self.path_entries(&env).await;
+            complete = path_complete;
+            for dir in &entries {
+                if let Some(hit) = self.in_dir(dir, &names).await {
+                    if is_trap(d, &hit) {
+                        saw_trap = true;
+                        continue;
+                    }
+                    return self.verify(id.clone(), hit, CliSource::Path, args).await;
+                }
+            }
+
+            if !os.is_windows() {
+                let probe = self.shell_probe(&env).await;
+                if probe.ok {
+                    for dir in &probe.path {
+                        if let Some(hit) = self.in_dir(dir, &names).await {
+                            if is_trap(d, &hit) {
+                                saw_trap = true;
+                                continue;
+                            }
+                            return self.verify(id.clone(), hit, CliSource::Shell, args).await;
+                        }
+                    }
+                    match self.run_probe_one(&env, &d.binary).await {
+                        Ok(value) => match posix_probe_one_hit(&value) {
+                            ProbeOneHit::File(direct) if is_trap(d, &direct) => saw_trap = true,
+                            ProbeOneHit::File(direct) => {
+                                if self.deps.is_file(direct.clone()).await {
+                                    return self.verify(id.clone(), direct, CliSource::Shell, args).await;
+                                }
+                            }
+                            ProbeOneHit::Alias => probe_reason = Some(CliReason::ShellAlias),
+                            ProbeOneHit::Unknown => {}
+                        },
+                        Err(reason) => probe_reason = Some(reason),
+                    }
+                } else {
+                    probe_reason = Some(probe.reason.unwrap_or(CliReason::ProbeFailed));
+                }
+            } else if self.windows_probe_shell().is_some() {
+                match self.run_windows_probe_one(&env, &entries, &d.binary).await {
+                    Ok(value) => match windows_probe_one_hit(&value) {
+                        ProbeOneHit::File(direct) if is_trap(d, &direct) => saw_trap = true,
+                        ProbeOneHit::File(direct) => {
+                            if self.deps.is_file(direct.clone()).await {
+                                return self.verify(id.clone(), direct, CliSource::Shell, args).await;
+                            }
+                            probe_reason = Some(CliReason::ShellAlias);
+                        }
+                        ProbeOneHit::Alias => probe_reason = Some(CliReason::ShellAlias),
+                        ProbeOneHit::Unknown => {}
+                    },
+                    Err(reason) => probe_reason = Some(reason),
+                }
+            }
+        }
+
+        // Fixed install folders: the only place a binary whose name is also a trap is accepted.
+        let home = self.deps.home();
+        let lookup = |name: &str| get_env(&env, name, os).filter(|v| !v.is_empty()).map(str::to_string);
+        let fallbacks = if os.is_windows() { &d.windows_fallbacks } else { &d.mac_fallbacks };
+        for dir in fallbacks {
+            let Some(dir) = expand_placeholders(dir, &home, &lookup) else { continue };
+            if let Some(hit) = self.in_dir(&dir, &names).await {
+                return self.verify(id.clone(), hit, CliSource::Fallback, args).await;
+            }
+        }
+
+        let checked_at = self.deps.now();
+        if let Some(reason) = probe_reason {
+            return CliStatus::new(id.clone(), CliState::Unknown, Some(reason), checked_at);
+        }
+        if !complete {
+            return CliStatus::new(id.clone(), CliState::Unknown, Some(CliReason::RegistryFailed), checked_at);
+        }
+        let reason = if saw_trap { CliReason::Trap } else { CliReason::NotOnPath };
+        CliStatus::new(id.clone(), CliState::Missing, Some(reason), checked_at)
     }
 
     async fn known_dirs(&self, env: &Env) -> Vec<String> {
@@ -540,8 +753,34 @@ impl CliDetector {
 
     /// `powershell -Command Get-Command ...` with the profile loaded; stdin closed, time and output capped.
     async fn run_windows_probe(&self, env: Env, entries: Vec<String>) -> ProbeResult {
+        let run = self
+            .run_powershell(&env, &entries, windows_command_probe_script(), |out| {
+                let parsed = parse_windows_command_probe(out);
+                parsed.ran.then_some(parsed)
+            })
+            .await;
+        match run {
+            Ok(parsed) => ProbeResult { ok: true, reason: None, path: vec![], found: parsed.found, aliased: parsed.aliased },
+            Err(reason) => ProbeResult::failed(reason),
+        }
+    }
+
+    /// The one-binary PowerShell probe of a registry provider (`__AJZ_BIN__=<CommandType>|<Source>`).
+    async fn run_windows_probe_one(&self, env: &Env, entries: &[String], binary: &str) -> Result<String, CliReason> {
+        let Some(script) = windows_command_probe_script_one(binary) else { return Err(CliReason::ProbeFailed) };
+        self.run_powershell(env, entries, script, parse_probe_one).await
+    }
+
+    /// Runs `script` in the user's PowerShell (pwsh first when cells use it); `parse` returning None means the shell did not
+    /// get as far as printing a marker, and the next shell is tried.
+    async fn run_powershell<T>(
+        &self,
+        env: &Env,
+        entries: &[String],
+        script: String,
+        parse: impl Fn(&str) -> Option<T>,
+    ) -> Result<T, CliReason> {
         let os = self.os();
-        let script = windows_command_probe_script();
         let args: Vec<String> = match self.deps.probe_profile() {
             Some(profile) => vec![
                 "-NoLogo".into(),
@@ -552,7 +791,7 @@ impl CliDetector {
             ],
             None => vec!["-NoLogo".into(), "-NonInteractive".into(), "-Command".into(), script],
         };
-        let run_env = with_path(&clean_env(&env), &join_path(&entries, os), os);
+        let run_env = with_path(&clean_env(env), &join_path(entries, os), os);
         let files: &[&str] =
             if self.windows_probe_shell() == Some("pwsh") { &["pwsh.exe", "powershell.exe"] } else { &["powershell.exe"] };
         let mut timed_out = false;
@@ -567,13 +806,12 @@ impl CliDetector {
                     verbatim: false,
                 })
                 .await;
-            let parsed = parse_windows_command_probe(&result.stdout);
-            if parsed.ran {
-                return ProbeResult { ok: true, reason: None, path: vec![], found: parsed.found, aliased: parsed.aliased };
+            if let Some(parsed) = parse(&result.stdout) {
+                return Ok(parsed);
             }
             timed_out = timed_out || result.timed_out;
         }
-        ProbeResult::failed(if timed_out { CliReason::Timeout } else { CliReason::ProbeFailed })
+        Err(if timed_out { CliReason::Timeout } else { CliReason::ProbeFailed })
     }
 
     /// The shell cells run does the login probe; `$SHELL` only when that one is not there.
@@ -615,11 +853,32 @@ impl CliDetector {
         ProbeResult { ok: true, reason: None, path: parsed.path, found: parsed.found, aliased: parsed.aliased }
     }
 
-    /// `<bin> --version`; the file existing is what makes it `found`, the version is a bonus (fail open).
-    async fn verify(&self, cli: CliId, path: String, source: CliSource) -> CliStatus {
+    /// `command -v <binary>` in the login shell (only shells the 1.2.8 probe supports); Err when no marker came back.
+    async fn run_probe_one(&self, env: &Env, binary: &str) -> Result<String, CliReason> {
+        let shell = self.probe_shell_file(env).await;
+        let supported = shell.starts_with('/') && shell_probe_script(&shell).is_some();
+        let Some(script) = shell_probe_script_one(binary).filter(|_| supported) else { return Err(CliReason::ProbeFailed) };
+        let mut run_env = clean_env(env);
+        run_env.push(("Unimux_PROBE".into(), "1".into()));
+        let result = self
+            .deps
+            .exec(ExecRequest {
+                file: shell,
+                args: vec!["-ilc".into(), script],
+                timeout_ms: EXEC_TIMEOUT_MS,
+                env: run_env,
+                verbatim: false,
+            })
+            .await;
+        parse_probe_one(&result.stdout).ok_or(if result.timed_out { CliReason::Timeout } else { CliReason::ProbeFailed })
+    }
+
+    /// `<bin> --version` (or the descriptor's `versionArgs`; empty = `--version`); the file existing is what makes it
+    /// `found`, the version is a bonus (fail open).
+    async fn verify(&self, cli: ProviderId, path: String, source: CliSource, version_args: &[String]) -> CliStatus {
         let os = self.os();
         let base = |reason: Option<CliReason>, version: Option<String>, now: i64| CliStatus {
-            cli,
+            cli: cli.clone(),
             state: CliState::Found,
             path: Some(path.clone()),
             version,
@@ -633,7 +892,9 @@ impl CliDetector {
         let entries = prepend_dir(&split_path(get_env(&env, "PATH", os), os), &dirname(os, &path), os);
         let exec_env = with_path(&env, &join_path(&entries, os), os);
         let mut file = path.clone();
-        let mut args = vec!["--version".to_string()];
+        let version_args: Vec<String> =
+            if version_args.is_empty() { vec!["--version".to_string()] } else { version_args.to_vec() };
+        let mut args = version_args.clone();
         let mut verbatim = false;
         // Windows: through cmd.exe, also for an .exe (CreateProcess of a 300 MB codex.exe takes ~0.8 s; started by cmd.exe that
         // wait is cmd's). An .exe whose path cannot be quoted is run directly.
@@ -644,7 +905,7 @@ impl CliDetector {
             // Inside quotes `& | < > ^` are literal (`C:\Users\R&D` works); only `"`, `%` and line breaks cannot be quoted.
             let Some(quoted) = quoted else { return base(Some(CliReason::VersionFailed), None, checked_at) };
             file = get_env(&env, "ComSpec", os).filter(|c| !c.is_empty()).unwrap_or("cmd.exe").to_string();
-            args = vec!["/d".into(), "/s".into(), "/c".into(), format!("\"{quoted} --version\"")];
+            args = vec!["/d".into(), "/s".into(), "/c".into(), format!("\"{quoted} {}\"", version_args.join(" "))];
             verbatim = true;
         }
         let result = self.deps.exec(ExecRequest { file, args, timeout_ms: EXEC_TIMEOUT_MS, env: exec_env, verbatim }).await;
@@ -653,6 +914,12 @@ impl CliDetector {
             None => base(Some(if result.timed_out { CliReason::Timeout } else { CliReason::VersionFailed }), None, checked_at),
         }
     }
+}
+
+/// A path whose file stem (lower-cased, extension removed) is one of the descriptor's `binaryTraps`.
+fn is_trap(d: &ProviderDescriptor, path: &str) -> bool {
+    let stem = file_stem_lower(path);
+    d.binary_traps.iter().any(|t| t.to_lowercase() == stem)
 }
 
 #[cfg(test)]

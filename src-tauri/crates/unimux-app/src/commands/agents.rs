@@ -67,11 +67,16 @@ fn register_cli(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     let detector = cli_detector(ctx);
     // Offscreen check builds never start the user's browser (a smoke test sends this very message).
     let headless = ctx.overrides.offscreen;
-    let handlers = Arc::new(CliHandlers::new(detector, move |url: &str| {
-        if !headless {
-            unimux_platform::open_url(url);
-        }
-    }));
+    // Providers beyond Claude and Codex are answered only while the `providers` feature is on (1.3.0).
+    let providers_on = ctx.features.on(unimux_core::features::FeatureId::Providers);
+    let handlers = Arc::new(
+        CliHandlers::new(detector, move |url: &str| {
+            if !headless {
+                unimux_platform::open_url(url);
+            }
+        })
+        .with_providers_on(move || providers_on),
+    );
 
     // Open channel (any app window): the cached detection, never a new one.
     let h = handlers.clone();
