@@ -5,8 +5,10 @@ pub mod days;
 pub mod ledger;
 pub mod plans;
 pub mod pricing;
+pub mod scan;
 
 pub use ledger::*;
+pub use unimux_agents::context::usage::{claude_dedupe_key, codex_dedupe_key};
 
 #[cfg(test)]
 mod tests {
