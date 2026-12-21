@@ -11,15 +11,22 @@ pub mod accounts;
 pub mod agents;
 pub mod app;
 pub mod automation;
+pub mod catalog;
 pub mod cells;
+pub mod chat;
+pub mod dashboard;
 pub mod db;
 pub mod fallbacks;
 pub mod files;
 pub mod git;
 pub mod github;
+pub mod ledger;
 pub mod mcp;
+pub mod mcp_servers;
 pub mod os;
+pub mod providers;
 pub mod pty;
+pub mod routines;
 pub mod sftp;
 pub mod ssh;
 pub mod state;
@@ -48,6 +55,13 @@ pub fn register_all(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     db::register(r, ctx);
     accounts::register(r, ctx);
     update::register(r, ctx);
+    chat::register(r, ctx);
+    providers::register(r, ctx);
+    ledger::register(r, ctx);
+    catalog::register(r, ctx);
+    mcp_servers::register(r, ctx);
+    dashboard::register(r, ctx);
+    routines::register(r, ctx);
 }
 
 #[cfg(test)]

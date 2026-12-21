@@ -64,6 +64,16 @@ export function domainOf(channel) {
     attention: 'os',
     shell: 'os',
     clipboard: 'os',
+    chat: 'chat',
+    providers: 'providers',
+    ledger: 'ledger',
+    catalog: 'catalog',
+    skills: 'catalog',
+    mcpServers: 'mcp_servers',
+    dashboard: 'dashboard',
+    routines: 'routines',
+    workflows: 'routines',
+    waits: 'routines',
   };
   const domain = table[prefix];
   if (!domain) throw new Error(`gen-ipc-contract: no domain for channel "${channel}" (add its prefix to domainOf)`);
