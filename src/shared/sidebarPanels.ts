@@ -1,8 +1,11 @@
 // Logic of the left panel rail (the tiles that switch panels). The registry itself, with icons and components, lives in
 // the renderer (panelRegistry.ts); this file holds what can be tested without a DOM.
+import type { AppMode } from './appMode';
+import type { FeatureId } from './features';
 import type { GitProbe } from './git';
 import type { MessageKey } from './i18n';
 import type { AppPlatform } from './platform';
+import type { Settings } from './types';
 
 /** `git`: what a probe of the active project found (null: not known yet, which never blocks the tile). */
 export interface PanelContext {
@@ -11,6 +14,8 @@ export interface PanelContext {
   git?: GitProbe | null;
   /** 1.0.9: the optional panels the user switched on in the settings (`settings.sidePanels`); absent = off. */
   optional?: Partial<Record<OptionalPanel, boolean>>;
+  /** 1.3.0: the development feature switches that are on (shared/features.ts); a page with an absent or false switch is hidden. */
+  features?: Partial<Record<FeatureId, boolean>>;
 }
 
 /** 1.0.9: panels the rail shows only when switched on in the settings (off by default). */
@@ -116,4 +121,113 @@ export function railFocusTarget(count: number, index: number, key: string): numb
   if (key === 'Home') return 0;
   if (key === 'End') return count - 1;
   return null;
+}
+
+// ── 1.3.0: the rail page registry and the pages the user pins (plan 03 SH-0) ─────────────────────────────────────────
+// The rail of each app mode shows its home tile and the pages pinned for that mode; every other page of the mode sits in
+// the "..." list. `settings.railPins` keeps only the user's choices (absent = the page's default). Its Rust twin is
+// unimux-state `normalize::shell::normalize_rail_pins` with the same `RAIL_PAGES` table (the normalize goldens keep both
+// byte-equal). `cli.monitor` and `cli.waiting` follow `settings.sidePanels`, which 1.2.8 reads and writes too.
+
+/** A page the rail can show: a panel next to the rail or a view in the main area, in one mode or in both. */
+export interface RailPage {
+  id: string;
+  mode: 'cli' | 'agent' | 'both';
+  kind: 'panel' | 'view';
+  /** Pinned while the user has made no choice, per mode (a mode the page is not in is always false). */
+  defaultPinned: { cli: boolean; agent: boolean };
+  /** Shown only while this development feature switch is on. */
+  feature?: FeatureId;
+}
+
+/** Every rail page in rail order (the Rust `RAIL_PAGES` lists the same ids and modes in the same order). */
+export const RAIL_PAGES: readonly RailPage[] = [
+  { id: 'projects', mode: 'cli', kind: 'panel', defaultPinned: { cli: true, agent: false } },
+  { id: 'agents', mode: 'agent', kind: 'panel', defaultPinned: { cli: false, agent: true }, feature: 'agentMode' },
+  { id: 'files', mode: 'both', kind: 'panel', defaultPinned: { cli: true, agent: true } },
+  { id: 'git', mode: 'both', kind: 'panel', defaultPinned: { cli: true, agent: true } },
+  { id: 'db', mode: 'both', kind: 'panel', defaultPinned: { cli: true, agent: false } },
+  { id: 'ssh', mode: 'both', kind: 'view', defaultPinned: { cli: true, agent: false } },
+  { id: 'monitor', mode: 'cli', kind: 'panel', defaultPinned: { cli: false, agent: false } },
+  { id: 'waiting', mode: 'cli', kind: 'panel', defaultPinned: { cli: false, agent: false } },
+  { id: 'library', mode: 'both', kind: 'panel', defaultPinned: { cli: true, agent: true }, feature: 'library' },
+  { id: 'threads', mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: true }, feature: 'agentMode' },
+  { id: 'dashboard', mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: true }, feature: 'dashboard' },
+  { id: 'usage', mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: false }, feature: 'usageLedger' },
+  { id: 'schedule', mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: false }, feature: 'agentMode' },
+  { id: 'workflows', mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: false }, feature: 'agentMode' },
+  { id: 'skills', mode: 'agent', kind: 'view', defaultPinned: { cli: false, agent: false }, feature: 'agentMode' },
+  { id: 'mcpServers', mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: false } },
+];
+
+/** `settings.railPins`: the user's pin choices per mode (page id -> pinned); absent = the page's default. */
+export interface RailPins { cli?: Record<string, boolean>; agent?: Record<string, boolean> }
+
+const RAIL_MODES: readonly AppMode[] = ['cli', 'agent'];
+
+/** The fixed first tile of a mode's rail (never unpinned, never stored). */
+export function railHome(mode: AppMode): 'projects' | 'agents' {
+  return mode === 'agent' ? 'agents' : 'projects';
+}
+
+const inMode = (page: RailPage, mode: AppMode): boolean => page.mode === mode || page.mode === 'both';
+
+/** In CLI mode these two follow `settings.sidePanels` (1.2.8 switches them there). */
+const isSidePanel = (mode: AppMode, id: string): id is OptionalPanel => mode === 'cli' && (OPTIONAL_PANELS as readonly string[]).includes(id);
+
+const own = (v: unknown, key: string): unknown =>
+  v !== null && typeof v === 'object' && Object.prototype.hasOwnProperty.call(v, key) ? (v as Record<string, unknown>)[key] : undefined;
+
+/**
+ * A stored `settings.railPins` from any version: per mode (`cli`, then `agent`) only own boolean values of that mode's
+ * pages other than its home, in `RAIL_PAGES` order. `cli.monitor` / `cli.waiting` ignore the stored value and are `true`
+ * exactly when the normalized `sidePanels` has them on (1.3.0 writes both in sync, so a difference is a newer 1.2.8 edit).
+ * An empty mode is left out; undefined when both are empty.
+ */
+export function normalizeRailPins(v: unknown, sidePanels: Partial<Record<OptionalPanel, boolean>> | undefined): RailPins | undefined {
+  const out: RailPins = {};
+  for (const mode of RAIL_MODES) {
+    const raw = own(v, mode);
+    const map: Record<string, boolean> = {};
+    for (const page of RAIL_PAGES) {
+      if (!inMode(page, mode) || page.id === railHome(mode)) continue;
+      if (isSidePanel(mode, page.id)) {
+        if (sidePanels?.[page.id] === true) map[page.id] = true;
+        continue;
+      }
+      const value = own(raw, page.id);
+      if (typeof value === 'boolean') map[page.id] = value;
+    }
+    if (Object.keys(map).length) out[mode] = map;
+  }
+  return out.cli || out.agent ? out : undefined;
+}
+
+/** Whether a page is pinned in a mode: its home always, a page of another mode never, otherwise the choice before the default. */
+export function resolvePinned(page: RailPage, mode: AppMode, pins: RailPins | undefined): boolean {
+  if (!inMode(page, mode)) return false;
+  if (page.id === railHome(mode)) return true;
+  const choice = own(pins?.[mode], page.id);
+  return typeof choice === 'boolean' ? choice : page.defaultPinned[mode];
+}
+
+const featureOn = (page: RailPage, ctx: PanelContext): boolean => !page.feature || ctx.features?.[page.feature] === true;
+
+/** Every page of a mode whose feature is on, the home first (the "..." list of the rail). */
+export function railPagesFor(mode: AppMode, ctx: PanelContext): RailPage[] {
+  const home = railHome(mode);
+  const pages = RAIL_PAGES.filter((page) => inMode(page, mode) && featureOn(page, ctx));
+  return [...pages.filter((page) => page.id === home), ...pages.filter((page) => page.id !== home)];
+}
+
+/** The tiles of a mode's rail: the home first, then the pinned pages whose feature is on, in registry order. */
+export function pinnedPages(mode: AppMode, pins: RailPins | undefined, ctx: PanelContext): RailPage[] {
+  return railPagesFor(mode, ctx).filter((page) => resolvePinned(page, mode, pins));
+}
+
+/** Pins or unpins a page in a mode; in CLI mode Monitor and Waiting write `sidePanels` in sync (1.2.8 reads it). */
+export function withRailPin(s: Pick<Settings, 'railPins' | 'sidePanels'>, mode: AppMode, id: string, pinned: boolean): Pick<Settings, 'railPins' | 'sidePanels'> {
+  const sidePanels = isSidePanel(mode, id) ? normalizeSidePanels({ ...s.sidePanels, [id]: pinned }) : s.sidePanels;
+  const raw = { ...s.railPins, [mode]: { ...s.railPins?.[mode], [id]: pinned } };
+  return { railPins: normalizeRailPins(raw, sidePanels), sidePanels };
 }

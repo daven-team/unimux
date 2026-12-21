@@ -18,6 +18,7 @@ import type { StripScope } from './workspaceOrder';
 import type { PromptQueue } from './promptQueue';
 import type { ProviderId, ProviderPrefs } from './providers';
 import type { AppMode } from './appMode';
+import type { RailPins } from './sidebarPanels';
 
 /** 1.3.0: any provider id (an id this build does not know is kept verbatim and starts a shell) or a plain shell. */
 export type CliKind = ProviderId | 'shell';
@@ -255,6 +256,8 @@ export interface Settings {
   appMode: AppMode;
   /** 1.3.0: the Agent mode intro card was closed; written only when true (absent = false). */
   agentModeIntroDismissed?: boolean;
+  /** 1.3.0: the rail pages the user pinned or unpinned per mode (shared/sidebarPanels.ts normalizeRailPins); absent = the defaults. */
+  railPins?: RailPins;
   /** 1.3.0: per-provider settings (shared/providers.ts normalizeProviderPrefsMap); absent until the first change. */
   providers?: Record<ProviderId, ProviderPrefs>;
 }

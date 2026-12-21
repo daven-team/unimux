@@ -215,6 +215,14 @@ function edgeStates() {
   out.push({ ...base(), settings: { appMode: 'AGENT' } });
   out.push({ ...base(), settings: { appMode: 7 } });
   out.push({ ...base(), settings: { agentModeIntroDismissed: 1 } });
+  // 1.3.0: rail pins per mode in registry order; CLI Monitor and Waiting follow sidePanels (a 1.2.8 edit is newer).
+  out.push({ ...base(), settings: { railPins: { agent: { git: false, files: true, projects: true, monitor: true, nope: true }, cli: { db: 'yes', skills: true, git: false } } } });
+  out.push({ ...base(), settings: { railPins: { cli: {}, agent: [] } } });
+  out.push({ ...base(), settings: { railPins: 'x' } });
+  out.push({ ...base(), settings: { railPins: JSON.parse('{"cli":{"__proto__":true,"files":false}}') } });
+  out.push({ ...base(), settings: { railPins: { cli: { monitor: true, waiting: true, files: false } }, sidePanels: { waiting: true } } });
+  out.push({ ...base(), settings: { railPins: { agent: { threads: false, dashboard: false, skills: true }, cli: { ssh: false, usage: true } } } });
+  out.push({ ...base(), settings: { sidePanels: { monitor: true }, railPins: { cli: { monitor: false } } } });
   // Layouts on the edge of usable, repeated grid ids, damaged tabs.
   out.push({ ...base(), activeProjectId: 'none', projects: [
     proj([tab('dup', [cell('a')]), tab('dup', [cell('b')]), { id: 'bad' }, { id: 'nocells', cells: [{ id: 1, profileId: 'x' }] }], { activeTabId: 'dup' }),
@@ -278,7 +286,7 @@ const KEYS = [
   'dbGroupColors', 'group', 'color', 'mode', 'rowSizes', 'areas', 'cols', 'rows', 'version', 'projects', 'profiles', 'automation', 'tasks',
   'messages', 'dependsOn', 'status', 'updatedAt', 'readAt', 'target', 'bounds', 'remotePaths', 'localPath', 'sshStatusBarItems', 'sidePanels',
   'delegation', 'maxAgents', 'notifications', 'waitingSound', 'autoInstallUpdates', 'appMode', 'agentModeIntroDismissed', 'constructor',
-  '__proto__', '0', '7', '10',
+  '__proto__', '0', '7', '10', 'railPins', 'cli', 'agent', 'files', 'monitor',
 ];
 
 function paths(value, prefix = [], out = []) {
