@@ -4,7 +4,9 @@ pub mod index;
 pub mod log;
 
 use std::collections::HashSet;
+use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 pub use index::*;
 pub use log::*;
@@ -132,6 +134,22 @@ pub fn due_for_archive(index: &ThreadIndex, now_ms: i64, days: u32) -> Vec<Threa
         .collect();
     due.sort();
     due.into_iter().map(|(_, id)| id).collect()
+}
+
+/// Runs a file operation again while it fails with an error another process causes for a moment (a sharing violation or
+/// `EBUSY`, for example an antivirus scan): five more tries after 10, 20, 40, 80 and 160 ms.
+pub(crate) fn retry_transient<T>(mut op: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let mut wait = 10;
+    for _ in 0..5 {
+        match op() {
+            Err(e) if unimux_core::atomic_write::is_transient(&e) => {
+                std::thread::sleep(Duration::from_millis(wait));
+                wait *= 2;
+            }
+            other => return other,
+        }
+    }
+    op()
 }
 
 /// Statuses that only exist while a provider process runs; a loaded index turns them into `stopped`.

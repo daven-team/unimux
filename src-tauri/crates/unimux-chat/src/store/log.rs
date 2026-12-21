@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
-use super::{ChatDirs, log_file_name, old_log_file_name};
+use super::{ChatDirs, log_file_name, old_log_file_name, retry_transient};
 use crate::event::ThreadEvent;
 use crate::ids::{ThreadId, TurnId};
 use crate::thread::{PersistedEvent, ThreadPage};
@@ -110,8 +110,7 @@ impl EventLog {
         let data = std::mem::take(&mut self.buf);
         let result = self.write_lines(&data);
         if let Err((written, e)) = result {
-            // A failed write may have left part of a line behind: start the retry on a fresh line.
-            self.needs_newline = true;
+            // Only the lines not completely on disk go back to the buffer, so no line is written twice.
             let mut rest = data[written..].to_vec();
             rest.append(&mut self.buf);
             self.buf = rest;
@@ -125,7 +124,9 @@ impl EventLog {
         self.next_seq
     }
 
-    /// Writes `data` (whole lines); on an error returns how many bytes of `data` are on disk.
+    /// Writes `data` (whole lines); on an error returns the offset in `data` of the first line that is not completely on
+    /// disk. `file_len` counts every byte written, and a line left partly written makes the next write start a fresh
+    /// line.
     fn write_lines(&mut self, data: &[u8]) -> Result<(), (usize, io::Error)> {
         let mut file = open_append(&self.path).map_err(|e| (0, e))?;
         if self.needs_newline {
@@ -146,8 +147,7 @@ impl EventLog {
                 end = next;
             }
             if end > start {
-                file.write_all(&data[start..end]).map_err(|e| (start, e))?;
-                self.file_len += (end - start) as u64;
+                self.write_counted(&mut file, data, start, end)?;
                 start = end;
             }
             if start < data.len() {
@@ -160,6 +160,30 @@ impl EventLog {
                 }
                 file = open_append(&self.path).map_err(|e| (start, e))?;
             }
+        }
+        Ok(())
+    }
+
+    /// Writes `data[start..end]` (whole lines), adding every byte that reaches the file to `file_len`. On an error the
+    /// offset of the first incomplete line is returned, and a partly written line sets `needs_newline`.
+    fn write_counted(&mut self, file: &mut impl Write, data: &[u8], start: usize, end: usize) -> Result<(), (usize, io::Error)> {
+        let mut at = start;
+        while at < end {
+            let error = match file.write(&data[at..end]) {
+                Ok(0) => io::Error::new(io::ErrorKind::WriteZero, "the chat log took no bytes"),
+                Ok(n) => {
+                    at += n;
+                    self.file_len += n as u64;
+                    continue;
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => e,
+            };
+            let line_start = data[start..at].iter().rposition(|&b| b == b'\n').map_or(start, |i| start + i + 1);
+            if line_start < at {
+                self.needs_newline = true;
+            }
+            return Err((line_start, error));
         }
         Ok(())
     }
@@ -257,17 +281,7 @@ fn open_append(path: &Path) -> io::Result<File> {
 
 /// Renames the current log over the rolled one; a file another process holds for a moment is retried briefly.
 fn rename_with_retry(from: &Path, to: &Path) -> io::Result<()> {
-    let mut wait = 10;
-    for _ in 0..4 {
-        match std::fs::rename(from, to) {
-            Err(e) if unimux_core::atomic_write::is_transient(&e) => {
-                std::thread::sleep(Duration::from_millis(wait));
-                wait *= 2;
-            }
-            other => return other,
-        }
-    }
-    std::fs::rename(from, to)
+    retry_transient(|| std::fs::rename(from, to))
 }
 
 /// Reads the complete lines of a file from a given end towards its start, `READ_CHUNK` bytes at a time.
@@ -448,6 +462,64 @@ mod tests {
         let page = read_page(&dirs, &t, None, 50).unwrap();
         assert_eq!(page.events.iter().map(|e| e.seq).collect::<Vec<_>>(), [1, 2]);
         assert_eq!(EventLog::open(&dirs, &t).next_seq(), 3);
+    }
+
+    /// Takes `chunk` bytes per call until `budget` bytes are written, then fails like a full disk.
+    struct FullDisk {
+        out: Vec<u8>,
+        budget: usize,
+        chunk: usize,
+    }
+
+    impl Write for FullDisk {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            let n = buf.len().min(self.chunk).min(self.budget - self.out.len());
+            if n == 0 {
+                return Err(io::Error::new(io::ErrorKind::StorageFull, "disk full"));
+            }
+            self.out.extend_from_slice(&buf[..n]);
+            Ok(n)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_write_that_fails_partway_puts_back_only_the_incomplete_lines() {
+        let (dirs, t) = scratch();
+        let mut log = EventLog::open(&dirs, &t);
+        for i in 0..4 {
+            log.append(i, &text_done(&t, 1, &format!("message {i}")));
+        }
+        let data = std::mem::take(&mut log.buf);
+        let first_two = data.iter().enumerate().filter(|(_, b)| **b == b'\n').nth(1).unwrap().0 + 1;
+        let mut disk = FullDisk { out: Vec::new(), budget: first_two + 5, chunk: 7 };
+        let (written, _) = log.write_counted(&mut disk, &data, 0, data.len()).unwrap_err();
+        assert_eq!(written, first_two);
+        assert_eq!(log.file_len, (first_two + 5) as u64);
+        assert!(log.needs_newline);
+        // What a retry adds after the torn bytes: a fresh line, then the lines put back.
+        let mut file = disk.out;
+        file.push(b'\n');
+        file.extend_from_slice(&data[written..]);
+        let seqs: Vec<u64> = file.split(|&b| b == b'\n').filter_map(parse_line).map(|e| e.seq).collect();
+        assert_eq!(seqs, [1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn a_write_that_fails_on_a_line_boundary_needs_no_fresh_line() {
+        let (dirs, t) = scratch();
+        let mut log = EventLog::open(&dirs, &t);
+        log.append(1, &text_done(&t, 1, "one"));
+        let first = log.buf.len();
+        log.append(2, &text_done(&t, 1, "two"));
+        let data = std::mem::take(&mut log.buf);
+        let mut disk = FullDisk { out: Vec::new(), budget: first, chunk: usize::MAX };
+        assert_eq!(log.write_counted(&mut disk, &data, 0, data.len()).unwrap_err().0, first);
+        assert_eq!(log.file_len, first as u64);
+        assert!(!log.needs_newline);
     }
 
     #[test]

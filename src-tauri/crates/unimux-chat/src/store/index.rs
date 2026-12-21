@@ -1,6 +1,7 @@
 //! The thread index `<data>/chat/threads.json` (`{ "version": 1, "threads": ChatThread[] }`), written with `atomic_write`
 //! and debounced by 500 ms. Statuses that need a live provider process load as `stopped`, and a file this build cannot
-//! read is kept aside as `threads.json.unreadable-<ms>` before an empty index starts.
+//! read is kept aside as `threads.json.unreadable-<ms>` before an empty index starts. When it cannot be kept aside (another
+//! process holds it), no save overwrites it until it can.
 use std::collections::{BTreeMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -13,7 +14,7 @@ use serde::Serialize;
 use serde_json::Value;
 use unimux_core::atomic_write::{AtomicWriteOptions, atomic_write};
 
-use super::{ChatDirs, is_live};
+use super::{ChatDirs, is_live, retry_transient};
 use crate::ids::ThreadId;
 use crate::thread::{ChatThread, ThreadFilter, ThreadStatus};
 
@@ -39,6 +40,9 @@ struct Inner {
     save_pending: AtomicBool,
     /// Serializes writers, so an older snapshot never lands after a newer one.
     write_lock: Mutex<()>,
+    /// `threads.json` holds threads this index did not load and no copy of it could be kept aside: a save first moves it
+    /// aside and fails while that is not possible, so the original is never overwritten.
+    original_unsaved: AtomicBool,
 }
 
 #[derive(Serialize)]
@@ -50,20 +54,28 @@ struct IndexFileOut<'a> {
 impl ThreadIndex {
     /// Reads `threads.json`. A missing file gives an empty index. An unparsable file, a file of a newer version or one
     /// with threads this build cannot read is kept aside as `threads.json.unreadable-<ms>` (copied when some threads were
-    /// still readable, so the next save does not lose the original). `starting`, `resuming`, `working` and `needsYou`
-    /// load as `stopped`, and `needs_you` is cleared everywhere: no process or approval survives a restart.
+    /// still readable, and the readable threads are written back at once, so the next start is clean). A read that fails
+    /// for a moment (a sharing violation) is retried first. When the file cannot be kept aside, saves refuse to overwrite
+    /// it until it can. `starting`, `resuming`, `working` and `needsYou` load as `stopped`, and `needs_you` is cleared
+    /// everywhere: no process or approval survives a restart.
     pub fn load(dirs: &ChatDirs) -> ThreadIndex {
         let path = dirs.threads_json();
-        let threads = read_index(&path);
-        ThreadIndex {
+        let loaded = read_index(&path);
+        let index = ThreadIndex {
             inner: Arc::new(Inner {
                 path,
-                threads: Mutex::new(threads),
+                threads: Mutex::new(loaded.threads),
                 listeners: Mutex::new(Vec::new()),
                 save_pending: AtomicBool::new(false),
                 write_lock: Mutex::new(()),
+                original_unsaved: AtomicBool::new(!loaded.aside_kept),
             }),
+        };
+        if loaded.partial {
+            // A failed write leaves the original (and its copy) in place; the next save retries it.
+            let _ = index.inner.flush();
         }
+        index
     }
 
     pub fn get(&self, id: &ThreadId) -> Option<ChatThread> {
@@ -165,6 +177,10 @@ impl ThreadIndex {
 impl Inner {
     fn flush(&self) -> io::Result<()> {
         let _writer = self.write_lock.lock();
+        if self.original_unsaved.load(Ordering::Acquire) {
+            keep_aside(&self.path, false)?;
+            self.original_unsaved.store(false, Ordering::Release);
+        }
         let bytes = {
             let threads = self.threads.lock();
             let mut list: Vec<&ChatThread> = threads.values().collect();
@@ -182,26 +198,34 @@ fn sort_recent_first(threads: &mut [ChatThread]) {
     threads.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then_with(|| a.id.cmp(&b.id)));
 }
 
-fn read_index(path: &Path) -> BTreeMap<String, ChatThread> {
-    let raw = match std::fs::read(path) {
+/// What `read_index` found.
+struct Loaded {
+    threads: BTreeMap<String, ChatThread>,
+    /// Some entries could not be read (a copy of the file is kept aside when `aside_kept`).
+    partial: bool,
+    /// False when the file held threads that were not loaded and could not be moved or copied aside.
+    aside_kept: bool,
+}
+
+fn read_index(path: &Path) -> Loaded {
+    let unreadable =
+        |path: &Path| Loaded { threads: BTreeMap::new(), partial: false, aside_kept: keep_aside(path, false).is_ok() };
+    let raw = match retry_transient(|| std::fs::read(path)) {
         Ok(raw) => raw,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return BTreeMap::new(),
-        Err(_) => {
-            keep_aside(path, false);
-            return BTreeMap::new();
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            return Loaded { threads: BTreeMap::new(), partial: false, aside_kept: true };
         }
+        Err(_) => return unreadable(path),
     };
     let Ok(Value::Object(mut file)) = serde_json::from_slice::<Value>(&raw) else {
-        keep_aside(path, false);
-        return BTreeMap::new();
+        return unreadable(path);
     };
     let version_ok = file.get("version").and_then(Value::as_u64).is_some_and(|v| (1..=INDEX_VERSION).contains(&v));
     let Some(Value::Array(entries)) = file.remove("threads").filter(|_| version_ok) else {
-        keep_aside(path, false);
-        return BTreeMap::new();
+        return unreadable(path);
     };
     let mut threads = BTreeMap::new();
-    let mut skipped = false;
+    let mut partial = false;
     for entry in entries {
         match serde_json::from_value::<ChatThread>(entry) {
             Ok(mut thread) => {
@@ -211,32 +235,60 @@ fn read_index(path: &Path) -> BTreeMap<String, ChatThread> {
                 thread.needs_you = false;
                 threads.insert(thread.id.0.clone(), thread);
             }
-            Err(_) => skipped = true,
+            Err(_) => partial = true,
         }
     }
-    if skipped {
-        keep_aside(path, true);
-    }
-    threads
+    let aside_kept = !partial || keep_aside(path, true).is_ok();
+    Loaded { threads, partial, aside_kept }
 }
 
-/// Moves (or copies) an unreadable index to `threads.json.unreadable-<ms>`.
-fn keep_aside(path: &Path, copy: bool) {
+/// Moves (or copies) an unreadable index to `threads.json.unreadable-<ms>`, retrying a file another process holds for a
+/// moment. A file that is gone counts as kept aside: there is nothing left to overwrite.
+fn keep_aside(path: &Path, copy: bool) -> io::Result<()> {
+    #[cfg(test)]
+    if tests::KEEP_ASIDE_FAILS.with(|f| f.get()) {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "keep aside failed (test)"));
+    }
     let mut name = path.as_os_str().to_owned();
     name.push(format!(".unreadable-{}", unimux_core::time::now_ms()));
     let aside = PathBuf::from(name);
-    if copy || std::fs::rename(path, &aside).is_err() {
-        let _ = std::fs::copy(path, &aside);
+    if !copy {
+        match retry_transient(|| std::fs::rename(path, &aside)) {
+            Ok(()) => return Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(_) => {}
+        }
+    }
+    match retry_transient(|| std::fs::copy(path, &aside)) {
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use serde_json::Value;
 
     use super::*;
     use crate::ids::ThreadId;
     use crate::store::test_support::thread;
+
+    thread_local! {
+        /// Makes `keep_aside` fail on this thread, as when another process holds `threads.json`.
+        pub(super) static KEEP_ASIDE_FAILS: Cell<bool> = const { Cell::new(false) };
+    }
+
+    fn aside_files(dirs: &ChatDirs) -> Vec<PathBuf> {
+        std::fs::read_dir(&dirs.root)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("threads.json.unreadable-"))
+            .map(|e| e.path())
+            .collect()
+    }
 
     #[test]
     fn index_round_trips_and_writes_version_1() {
@@ -281,6 +333,82 @@ mod tests {
         assert_eq!(idx.ids(), HashSet::from(["t1".to_string()]));
         assert!(dirs.threads_json().exists());
         assert_eq!(std::fs::read_dir(&dirs.root).unwrap().count(), 2);
+        assert_eq!(std::fs::read_to_string(&aside_files(&dirs)[0]).unwrap(), body);
+        // The cleaned index was written back, so the next start keeps no second copy.
+        let raw: Value = serde_json::from_str(&std::fs::read_to_string(dirs.threads_json()).unwrap()).unwrap();
+        assert_eq!(raw["threads"].as_array().unwrap().len(), 1);
+        assert_eq!(ThreadIndex::load(&dirs).ids(), HashSet::from(["t1".to_string()]));
+        assert_eq!(std::fs::read_dir(&dirs.root).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn an_index_that_cannot_be_kept_aside_is_never_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = ChatDirs { root: dir.path().join("chat") };
+        std::fs::create_dir_all(&dirs.root).unwrap();
+        for body in ["{ not json".to_string(), serde_json::json!({ "version": 1, "threads": [{ "id": 5 }] }).to_string()] {
+            std::fs::write(dirs.threads_json(), &body).unwrap();
+            KEEP_ASIDE_FAILS.with(|f| f.set(true));
+            let idx = ThreadIndex::load(&dirs);
+            assert!(idx.ids().is_empty());
+            idx.upsert(thread("new"));
+            assert!(idx.flush().is_err());
+            KEEP_ASIDE_FAILS.with(|f| f.set(false));
+            assert_eq!(std::fs::read_to_string(dirs.threads_json()).unwrap(), body);
+            assert!(aside_files(&dirs).is_empty());
+            // Once the file can be moved aside, the save goes through and the original survives next to it.
+            idx.flush().unwrap();
+            let aside = aside_files(&dirs);
+            assert_eq!(aside.len(), 1);
+            assert_eq!(std::fs::read_to_string(&aside[0]).unwrap(), body);
+            assert_eq!(ThreadIndex::load(&dirs).ids(), HashSet::from(["new".to_string()]));
+            std::fs::remove_file(&aside[0]).unwrap();
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_briefly_locked_index_is_read_after_a_retry() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = ChatDirs { root: dir.path().join("chat") };
+        let idx = ThreadIndex::load(&dirs);
+        idx.upsert(thread("t1"));
+        idx.flush().unwrap();
+        // No sharing at all: reads, renames and copies fail with a sharing violation while it is open.
+        let lock = std::fs::OpenOptions::new().read(true).share_mode(0).open(dirs.threads_json()).unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(40));
+            drop(lock);
+        });
+        assert_eq!(ThreadIndex::load(&dirs).ids(), HashSet::from(["t1".to_string()]));
+        release.join().unwrap();
+        assert!(aside_files(&dirs).is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_locked_index_is_kept_until_it_can_be_moved_aside() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = ChatDirs { root: dir.path().join("chat") };
+        let idx = ThreadIndex::load(&dirs);
+        idx.upsert(thread("t1"));
+        idx.flush().unwrap();
+        let original = std::fs::read(dirs.threads_json()).unwrap();
+        let lock = std::fs::OpenOptions::new().read(true).share_mode(0).open(dirs.threads_json()).unwrap();
+        let idx = ThreadIndex::load(&dirs);
+        assert!(idx.ids().is_empty());
+        idx.upsert(thread("t2"));
+        assert!(idx.flush().is_err());
+        drop(lock);
+        assert_eq!(std::fs::read(dirs.threads_json()).unwrap(), original);
+        idx.flush().unwrap();
+        let aside = aside_files(&dirs);
+        assert_eq!(aside.len(), 1);
+        assert_eq!(std::fs::read(&aside[0]).unwrap(), original);
     }
 
     #[test]
