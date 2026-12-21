@@ -22,6 +22,7 @@ import { initSftpFollow } from '../sftp';
 import { chosenLanguage, loadLanguage, tr, useI18n } from '../i18n';
 import { reportError } from '../errorReport';
 import { useShortcuts, shortcutText, titleWithShortcut } from '../shortcuts';
+import { useAppliedAppearance } from '../appearanceHooks';
 import { initSsh, sshHostMenuItems } from '../ssh';
 import { initPromptQueue } from '../promptQueue';
 import { initAgentPrompt } from '../agentPrompt';
@@ -236,6 +237,8 @@ export function DetachedApp() {
     document.documentElement.dataset.platform = window.mc.platform;
     document.documentElement.dataset.detached = '';
   }, [language]);
+  // The grid of a detached window keeps the main window's cell gap and density.
+  useAppliedAppearance();
   useShortcuts(kind === 'file' ? DETACHED_FILE_SHORTCUTS : DETACHED_GRID_SHORTCUTS);
   if (!ready) return failed ? <WindowFallback message={tr('Nie udało się wczytać danych aplikacji.')} retry={() => setFailed(false)} /> : <div className="app detached-app" />;
   if (!entry) return <div className="app detached-app"><div className="detached-gone">{tr('Ta karta wróciła do głównego okna.')}</div></div>;

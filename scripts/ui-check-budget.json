@@ -1586,7 +1586,11 @@
       "nativeButton": 0
     }
   },
-  "migrated": [],
+  "migrated": [
+    "components/GridDividers.tsx",
+    "components/GridView.tsx",
+    "components/grid.css"
+  ],
   "allow": [
     {
       "file": "styles.css",

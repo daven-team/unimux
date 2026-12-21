@@ -95,4 +95,27 @@ export const SURFACES = [
       await settle(page);
     },
   },
+  {
+    // Plan 02 CL-2.2: the grid ground, the gap between the cards and the header height.
+    id: 'grid',
+    root: '.terminal-workspace',
+    async open(page) {
+      await openApp(page);
+    },
+    async check(page) {
+      return page.evaluate(`(() => {
+        const out = [];
+        const gap = getComputedStyle(document.documentElement).getPropertyValue('--cell-gap').trim();
+        const card = (id) => document.querySelector('[data-cell-id="' + id + '"]')?.getBoundingClientRect();
+        const a = card(${js(SEED_CELLS[0])}), b = card(${js(SEED_CELLS[1])});
+        if (!a || !b) out.push('the first two cell cards are missing');
+        else if (Math.abs(b.left - a.right - parseFloat(gap)) > 0.5) out.push('the cards are ' + (b.left - a.right) + 'px apart, --cell-gap is ' + gap);
+        for (const head of document.querySelectorAll('[data-testid^="cell-head-"]')) {
+          const h = head.getBoundingClientRect().height;
+          if (Math.abs(h - 34) > 0.5) out.push(head.dataset.testid + ' is ' + h + 'px high, not 34px');
+        }
+        return out;
+      })()`);
+    },
+  },
 ];

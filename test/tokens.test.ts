@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain ESM script without types
 import { TOKENS_CSS, contrastRatio, parseTokens, resolveToken } from '../scripts/tokens-lib.mjs';
 import { CAPTION_COLORS, CARD_BG, CHART_SERIES, PROVIDER_COLORS, PROVIDER_TOKEN_IDS, STATUS_COLORS, WINDOW_BG, providerColor, providerVar } from '../src/renderer/src/theme/tokens';
-import { CELL_HEAD_HEIGHT } from '../src/shared/cellBox';
+import { CELL_GAP, CELL_HEAD_HEIGHT } from '../src/shared/cellBox';
 import { DEFAULT_SSH_THEME, sshThemeById } from '../src/shared/sshThemes';
 
 const map: Record<string, string> = parseTokens(readFileSync(TOKENS_CSS, 'utf8'));
@@ -47,6 +47,9 @@ describe('design tokens', () => {
   });
   it('keeps the cell header height of code and CSS equal', () => {
     expect(`${CELL_HEAD_HEIGHT}px`).toBe(v('--cell-head-height'));
+  });
+  it('keeps the cell gap of code and CSS equal', () => {
+    expect(`${CELL_GAP}px`).toBe(v('--cell-gap'));
   });
   it('keeps readable contrast', () => {
     for (const bg of ['--surface-page', '--surface-card', '--surface-sidebar', '--surface-field', '--surface-popover']) {

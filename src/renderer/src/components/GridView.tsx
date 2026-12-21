@@ -13,12 +13,15 @@ import { useCellDrag, type DragContext } from './useCellDrag';
 import { CellView } from './CellView';
 import { CellFallback, ErrorBoundary } from './ErrorBoundary';
 import { areaStyle, FULL_AREA, GridDividers } from './GridDividers';
-import { IHistory, IPlus, Logo } from './icons';
+import { Logo } from './icons';
 import { ProjectIconView } from './ProjectIcon';
 import { requestAttach } from '../detach';
 import { detachedId } from '../windowRole';
 import type { AppState } from '../../../shared/types';
 import { Kbd } from '../ui/Kbd';
+import { Button } from '../ui/Button';
+import { useCellGap } from '../appearanceHooks';
+import './grid.css';
 
 /** The detached window of a grid, seen from the main window (a detached window draws its own grid). */
 const detachedOfGridIn = (s: AppState, tabId: string): string | null =>
@@ -38,6 +41,7 @@ export const GridView = memo(function GridView() {
   const profiles = useStore((st) => st.s.profiles);
   const maximized = useStore((st) => st.ui.maximizedCellId);
   const cliStatus = useStore((st) => st.ui.cliStatus);
+  const gap = useCellGap();
   const tab = activeTab(project);
   const away = useStore((st) => (tab ? detachedOfGridIn(st.s, tab.id) : null));
   const [preview, setPreview] = useState<{ tabId: string; layout: GridLayout } | null>(null);
@@ -78,7 +82,7 @@ export const GridView = memo(function GridView() {
           <Logo size={56} />
           <h2>unimux</h2>
           <div className="sub">{tr("Dodaj projekt, otwórz w nim grid terminali i odpal tyle Claude i Codexów, ile potrzebujesz.")}</div>
-          <button className="btn white lg" onClick={() => void createProject()}><IPlus />  {tr("Nowy projekt")}</button>
+          <Button variant="primary" size="lg" icon="plus" onClick={() => void createProject()}>{tr("Nowy projekt")}</Button>
           <div className="keys">
             <span><ShortcutKbd id="palette.open" />  {tr("Szukaj")}</span>
             <span><ShortcutKbd id="grid.new" />  {tr("Nowy grid")}</span>
@@ -96,17 +100,17 @@ export const GridView = memo(function GridView() {
           <ProjectIconView project={project} size="xl" />
           <h2>{project.name}</h2>
           <div className="sub">{tr("Otwórz grid terminali albo pojedynczy terminal z wybranym agentem.")}</div>
-          <button className="btn white lg" onClick={() => setUi({ modal: { kind: 'grid', projectId: project.id } })}><IPlus />  {tr("Nowy grid")}</button>
+          <Button variant="primary" size="lg" icon="plus" onClick={() => setUi({ modal: { kind: 'grid', projectId: project.id } })}>{tr("Nowy grid")}</Button>
           <div className="row" style={{ flexWrap: 'wrap', justifyContent: 'center', marginTop: 4 }}>
             {profiles.map((p) => (
-              <button key={p.id} className="btn" onClick={() => quickTab(p.id)} title={tr("Nowa zakładka z jednym terminalem")}>
-                <span style={{ width: 8, height: 8, borderRadius: 2, background: p.color }} /> {profileOptionLabel(p, cliStatus, tr)}
-              </button>
+              <Button key={p.id} onClick={() => quickTab(p.id)} title={tr("Nowa zakładka z jednym terminalem")}>
+                <span className="grid-profile-swatch" style={{ background: p.color }} /> {profileOptionLabel(p, cliStatus, tr)}
+              </Button>
             ))}
           </div>
-          <button className="btn ghost" onClick={() => setUi({ modal: { kind: 'history', projectId: project.id } })}>
-            <IHistory />  {tr("Historia czatów i gridów")}
-          </button>
+          <Button variant="ghost" icon="history" onClick={() => setUi({ modal: { kind: 'history', projectId: project.id } })}>
+            {tr("Historia czatów i gridów")}
+          </Button>
           <div className="keys">
             <span><ShortcutKbd id="palette.open" />  {tr("Szukaj")}</span>
             <span><ShortcutKbd id="terminal.new" />  {tr("Terminal")}</span>
@@ -125,8 +129,8 @@ export const GridView = memo(function GridView() {
           <h2>{tab.name}</h2>
           <div className="sub">{tr('Ten grid jest w osobnym oknie.')}</div>
           <div className="row">
-            <button className="btn white" onClick={() => window.mc.detach.focus(away)}>{tr('Pokaż okno')}</button>
-            <button className="btn" onClick={() => requestAttach(away)}>{tr('Przypnij z powrotem')}</button>
+            <Button variant="primary" onClick={() => window.mc.detach.focus(away)}>{tr('Pokaż okno')}</Button>
+            <Button onClick={() => requestAttach(away)}>{tr('Przypnij z powrotem')}</Button>
           </div>
         </div>
       </div>
@@ -157,14 +161,15 @@ export const GridView = memo(function GridView() {
       )}
       {dragged && (
         <div className="cell-ghost" ref={ghostRef}>
-          <span className="pchip" style={{ background: dragProfile?.color }} />
+          <span className="cell-ghost-chip" style={{ background: dragProfile?.color }} />
           <b>{tab.cells.indexOf(dragged) + 1}</b>
-          <span className="name">{draggedLabel}</span>
+          <span className="cell-ghost-name">{draggedLabel}</span>
         </div>
       )}
       {!maxCell && tab.cells.length > 1 && (
         <GridDividers
           layout={layout}
+          gap={gap}
           onPreview={(next) => setPreview(next && { tabId: tab.id, layout: next })}
           onCommit={(next) => update((st) => setTabLayout(st, project.id, tab.id, next))}
         />
