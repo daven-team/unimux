@@ -522,6 +522,9 @@ export function focusCell(cellId: string): void {
   // A cell of a detached grid (1.0.6): its window comes up instead (it focuses the cell itself on a notification click).
   const elsewhere = windowOfCell(cellId);
   if (elsewhere) { window.mc.detach.focus(elsewhere); return; }
+  // A cell shows only in CLI mode (1.3.0): every route that brings one to the front (notifications, Waiting, panels, a new
+  // grid) leaves Agent mode first, as selectTab does; a detached window has no mode of its own.
+  if (detachedId === null && getAppMode() === 'agent') setAppMode('cli');
   showTerminalTabs();
   update((s) => setActiveTab(setActiveProject(s, found.project.id), found.project.id, found.tab.id));
   // Keep a maximized cell only if it is the one being focused; otherwise the target would be hidden.
