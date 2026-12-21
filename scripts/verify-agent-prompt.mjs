@@ -152,6 +152,8 @@ async function connect(match) {
 }
 
 const store = 'window.__mc.useStore.getState()';
+// The text of the newest toast (ui/Toast.tsx rows, oldest first; up to three are shown at once).
+const lastToast = 'window.__mc.toasts.rows().at(-1)?.text';
 const rows = `[...document.querySelectorAll(${js(ROW)})].map((r) => ({ name: r.querySelector(${js(tid('agent-prompt-name'))})?.textContent, place: r.querySelector(${js(tid('agent-prompt-place'))})?.textContent, state: r.querySelector(${js(tid('agent-prompt-state'))})?.textContent, action: r.querySelector(${js(tid('agent-prompt-action'))})?.textContent, on: r.querySelector('input').checked }))`;
 const readLog = (name) => { try { return readFileSync(join(logs, `${name}.log`), 'utf8'); } catch { return ''; } };
 const mod = process.platform === 'darwin' ? 4 : 2; // Cmd / Ctrl
@@ -206,8 +208,8 @@ try {
   // Ctrl+Enter sends: idle agents get it now, the busy ones are skipped.
   await main.evaluate(`document.querySelector(${js(tid('agent-prompt-text'))}).focus(); true`);
   await key(main, 'Enter', 'Enter', 13, mod);
-  await main.until(`!document.querySelector(${js(DIALOG)}) && !!${store}.ui.toast`, 'sent and closed');
-  const toast1 = await main.evaluate(`${store}.ui.toast?.text`);
+  await main.until(`!document.querySelector(${js(DIALOG)}) && !!${lastToast}`, 'sent and closed');
+  const toast1 = await main.evaluate(lastToast);
   check(/^Wysłano do 4, w kolejce 0, pominięto 2: /.test(toast1 ?? '') && toast1.includes('Importer (pracuje)') && toast1.includes('Porządki (czeka na zgodę)'), 'toast summary with the skipped cells and why', toast1);
   await main.shot('03-toast');
   await sleep(2500);
@@ -237,8 +239,8 @@ try {
   await main.until(`document.querySelector(${js(tid('agent-prompt-plan'))}).textContent.includes('Teraz: 0 · do kolejki: 2 · pominięte: 0')`, 'plan: two to the queue');
   await main.shot('07-dialog-queue');
   await clickButton(main, 'Wyślij teraz do wolnych, resztę dodaj do kolejki');
-  await main.until(`!document.querySelector(${js(DIALOG)}) && /w kolejce 2/.test(${store}.ui.toast?.text ?? '')`, 'queued');
-  check(await main.evaluate(`${store}.ui.toast?.text`) === 'Wysłano do 0, w kolejce 2, pominięto 0', 'toast: queued 2');
+  await main.until(`!document.querySelector(${js(DIALOG)}) && /w kolejce 2/.test(${lastToast} ?? '')`, 'queued');
+  check(await main.evaluate(lastToast) === 'Wysłano do 0, w kolejce 2, pominięto 0', 'toast: queued 2');
   const queues = await main.evaluate(`(() => { const s = ${store}.s; const q = (id) => s.projects[0].tabs[0].cells.find((c) => c.id === id).promptQueue?.items.map((i) => i.text); return { busy: q('${ids.busy}'), perm: q('${ids.perm}') }; })()`);
   check(queues.busy?.[0] === 'Potem: uruchom lint.' && queues.perm?.[0] === 'Potem: uruchom lint.', 'the prompt waits in both busy cells\' queues', JSON.stringify(queues));
   await main.shot('08-queued');

@@ -1,0 +1,58 @@
+// @vitest-environment jsdom
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { axeViolations, mount } from './helpers/dom';
+
+let ui: any; let h: any;
+beforeAll(async () => { vi.stubGlobal('mc', { platform: 'win32' }); ui = await import(/* @vite-ignore */ '../src/renderer/src/ui/index'); h = (await import('react')).createElement; });
+afterEach(() => vi.useRealTimers());
+const toasts = () => [...document.querySelectorAll('[data-testid="toast"]')];
+
+describe('toasts', () => {
+  it('dismisses after the duration and runs the action', async () => {
+    vi.useFakeTimers();
+    await mount(h(ui.ToastHost));
+    const onClick = vi.fn();
+    ui.toast({ tone: 'neutral', text: 'Zapisano', action: { label: 'Cofnij', onClick } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(toasts().length).toBe(1);
+    (toasts()[0].querySelector('button') as HTMLButtonElement).click();
+    expect(onClick).toHaveBeenCalledOnce();
+    ui.toast({ tone: 'danger', text: 'Błąd' });
+    await vi.advanceTimersByTimeAsync(5999);
+    expect(toasts().length).toBe(1);
+    expect(toasts()[0].getAttribute('role')).toBe('alert');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(toasts().length).toBe(0);
+  });
+  it('a flood keeps at most three toasts and folds repeats', async () => {
+    vi.useFakeTimers();
+    await mount(h(ui.ToastHost));
+    for (let i = 0; i < 10; i++) ui.toast({ tone: 'danger', text: 'Ten sam błąd' });
+    for (const t of ['a', 'b', 'c']) ui.toast({ tone: 'neutral', text: t });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(toasts().map((t) => t.textContent)).toEqual(['a', 'b', 'c']);
+    ui.toast({ tone: 'neutral', text: 'c' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(toasts().at(-1)!.textContent).toContain('×2');
+  });
+});
+
+describe('feedback primitives', () => {
+  it('Callout, EmptyState, Skeleton and Kbd render accessibly', async () => {
+    const { container } = await mount(h('div', null,
+      h(ui.Callout, { tone: 'danger', title: 'Uwaga', onDismiss: () => {} }, 'tekst'),
+      h(ui.EmptyState, { icon: 'library', title: 'Pusto', description: 'Nic tu nie ma' }),
+      h(ui.Skeleton, { lines: 3 }),
+      h(ui.Kbd, { combo: 'Mod+Shift+A' })));
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    expect(container.querySelector('[aria-busy="true"]')!.textContent).toContain('Wczytywanie');
+    expect(container.querySelectorAll('kbd').length).toBe(3);
+    expect(await axeViolations(container)).toEqual([]);
+  });
+  it('splits key caps on + and keeps a + key, and still exports the moved spinners', () => {
+    expect(ui.kbdParts('Mod+Shift+A')).toEqual(['Ctrl', 'Shift', 'A']);
+    expect(ui.kbdParts('Ctrl++')).toEqual(['Ctrl', '+']);
+    expect(ui.kbdParts('Shift + klik')).toEqual(['Shift', 'klik']);
+    expect([typeof ui.useHoldBusy, typeof ui.RefreshIcon, typeof ui.BusyRing, typeof ui.Spinner]).toEqual(['function', 'function', 'function', 'function']);
+  });
+});

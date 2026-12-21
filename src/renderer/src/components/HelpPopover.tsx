@@ -5,10 +5,11 @@
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { placeTooltip } from '../../../shared/tooltipPosition';
+import { Kbd } from '../ui/Kbd';
 import './helpPopover.css';
 
 /** One line of the card: what to do (a key, a click) and what it does. */
-export type HelpRow = readonly [key: ReactNode, text: ReactNode];
+export type HelpRow = readonly [key: string, text: ReactNode];
 
 /** Leaving the "?" this long before reaching the card still keeps it open. */
 const CLOSE_DELAY = 160;
@@ -121,7 +122,7 @@ export function HelpPopover({ label, intro, rows, footer }: { label: string; int
           {intro && <p className="help-intro">{intro}</p>}
           {rows && rows.length > 0 && (
             <div className="help-rows">
-              {rows.map(([key, text], i) => <Fragment key={i}><span className="kbd">{key}</span><span>{text}</span></Fragment>)}
+              {rows.map(([key, text], i) => <Fragment key={i}><Kbd combo={key} className="help-key" /><span>{text}</span></Fragment>)}
             </div>
           )}
           {footer && <div className="help-foot">{footer}</div>}

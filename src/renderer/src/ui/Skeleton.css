@@ -1,0 +1,30 @@
+/* Skeleton: track-coloured bars in the shape of the content that is loading. A slow shimmer (a lighter band moving across
+   each bar) says it is alive; it moves by transform alone in 96 steps (60 frames a second at most), exists only while a
+   skeleton is shown, stops under reduced motion and pauses while the window is hidden (windowShown.ts). The label is for
+   screen readers only. */
+.ui-skeleton { position: relative; display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.ui-skeleton__label {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+.ui-skeleton__bar {
+  position: relative; display: block; width: 100%; height: var(--space-5); overflow: hidden;
+  border-radius: var(--radius-xs); background: var(--surface-track);
+}
+.ui-skeleton__bar::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(90deg, transparent, var(--surface-active), transparent);
+  transform: translateX(-100%); will-change: transform;
+  animation: ui-skeleton-shimmer var(--dur-shimmer) steps(96) infinite;
+}
+/* Of several lines the last is shorter, like the end of a paragraph (child 1 is the label, child 2 the first line). */
+.ui-skeleton--lines > .ui-skeleton__bar:last-child:nth-child(n+3) { width: 60%; }
+.ui-skeleton__block { height: var(--control-h-md); }
+.ui-skeleton--lg .ui-skeleton__bar { border-radius: var(--radius-lg); }
+
+@keyframes ui-skeleton-shimmer { to { transform: translateX(100%); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-skeleton__bar::after { animation: none; display: none; }
+}
+html[data-window-shown='false'] .ui-skeleton__bar::after { animation-play-state: paused; }

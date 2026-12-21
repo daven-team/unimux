@@ -89,7 +89,8 @@ const shot = async (name) => {
 const snapshot = () => app.evaluate(`window.mc.loadSnapshot().then((s) => s.state)`);
 const activeTab = () => app.evaluate(`document.querySelector(${js(ACTIVE_LABEL)})?.textContent ?? null`);
 const preview = () => app.evaluate(`document.querySelector(${js(PREVIEW)})?.textContent ?? ''`);
-const toastText = () => app.evaluate(`document.querySelector(${js(tid('toast'))})?.textContent ?? ''`);
+// Every toast on screen (1.3.0 stacks up to three): the newest is not always the first.
+const toastText = () => app.evaluate(`[...document.querySelectorAll(${js(tid('toast'))})].map((t) => t.textContent).join(' | ')`);
 const ctrl = (type) => app.cdp('Input.dispatchKeyEvent', { type, key: 'Control', code: 'ControlLeft', windowsVirtualKeyCode: 17, modifiers: type === 'keyUp' ? 0 : 2 });
 const shift = (type) => app.cdp('Input.dispatchKeyEvent', { type, key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16, modifiers: type === 'keyUp' ? 2 : 10 });
 const tab = async (withShift = false) => {
@@ -137,7 +138,7 @@ try {
 
   await openCellExport();
   await app.click(tid('dialog-conv-export-copy'), 'Kopiuj do schowka');
-  await app.until(`/Skopiowano rozmowę jako Markdown/.test(document.querySelector(${js(tid('toast'))})?.textContent ?? '')`, 'copy toast');
+  await app.until(`/Skopiowano rozmowę jako Markdown/.test([...document.querySelectorAll(${js(tid('toast'))})].map((t) => t.textContent).join(' | '))`, 'copy toast');
   ok(`copy: ${await toastText()}`);
 
   await app.click(tid('dialog-conv-export-save-note'), 'Zapisz jako notatkę');

@@ -96,7 +96,7 @@ try {
   ];
   for (const [i, want] of expectCells.entries()) for (const [k, v] of Object.entries(want)) if (t.cells[i][k] !== v) fail(`cell ${i} ${k}: ${JSON.stringify(t.cells[i])}`);
   if (JSON.stringify(t).match(/never-copied|session/)) fail('a session or a remote folder was saved');
-  await app.until(`document.querySelector(${js(tid('toast'))})?.textContent.includes('Pełny stack')`, 'saved toast');
+  await app.until(`[...document.querySelectorAll(${js(tid('toast'))})].map((t) => t.textContent).join(' | ').includes('Pełny stack')`, 'saved toast');
   ok('a 2x2 grid of mixed profiles is saved as a global template with sizes, folders (relative), muted flag and SSH host, without sessions');
 
   // 2. The palette offers the template and saving the grid.
@@ -130,8 +130,10 @@ try {
   if (c[0].name !== 'Web' || c[0].color !== '#22c55e' || c[1].name !== 'Review' || c[2].name !== 'Api') fail('names or colours');
   // A new agent cell gets a fresh session of its own when it starts; the template's never carries one over.
   if (JSON.stringify(c).includes('never-copied')) fail('a session or remote folder was copied');
-  await app.until(`document.querySelector(${js(tid('toast'))})?.textContent.includes('api')`, 'missing folder note');
-  const note = await app.evaluate(`document.querySelector(${js(tid('toast'))}).textContent`);
+  // The newest toast that names the folder (1.3.0 stacks up to three; the saved toast may still be shown).
+  const missingNote = `[...document.querySelectorAll(${js(tid('toast'))})].map((t) => t.textContent).reverse().find((t) => t.includes('api')) ?? ''`;
+  await app.until(missingNote, 'missing folder note');
+  const note = await app.evaluate(missingNote);
   // The claude and codex cells must show the install card (no real agent may run in a check).
   await app.until(`document.querySelectorAll(${js(tid('cli-missing'))}).length >= 2`, 'install cards in the agent cells');
   await sleep(1500);

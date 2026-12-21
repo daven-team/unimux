@@ -21,7 +21,7 @@
 .cell-start-name strong { color: var(--text); font-size: 13px; font-weight: 600; }
 .cell-start-name span { color: var(--muted); font-size: 11.5px; }
 .cell-start.failed .cell-start-name span { color: var(--st-error); }
-/* A BusyRing: it turns with the shared .busy-ring animation (styles.css) only while the card is shown. */
+/* A BusyRing: it turns with the shared spinner animation (ui/Spinner.css) only while the card is shown. */
 .cell-start-ring { flex: none; width: 14px; height: 14px; border-radius: 50%; box-sizing: border-box; border: 1.5px solid var(--border-2); border-top-color: var(--btn-primary-bg); }
 
 .cell-start pre { margin: 0; font-family: "Cascadia Mono", "Cascadia Code", Consolas, Menlo, "SFMono-Regular", monospace; font-size: 11.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; cursor: text; }

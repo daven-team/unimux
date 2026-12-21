@@ -1,5 +1,5 @@
 import type { ButtonHTMLAttributes, MouseEvent, ReactNode, Ref } from 'react';
-import { BusyRing } from '../components/Spinner';
+import { BusyRing } from './Spinner';
 import { Icon, type IconSize } from './Icon';
 import type { IconName } from './icons/registry';
 import type { CommonProps, Size } from './types';

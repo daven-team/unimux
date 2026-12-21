@@ -13,6 +13,7 @@ import type { LoginTarget } from '../../shared/accounts';
 import type { CliId, CliStatusMap } from '../../shared/cliStatus';
 import type { DbKind } from '../../shared/db';
 import type { ConvExportSource } from '../../shared/convExport';
+import { toast as showToast } from './ui/Toast';
 
 /** What the install window does once the CLI is installed: the login it was opened for starts by itself. */
 export interface InstallThen { provider: CliId; target: LoginTarget }
@@ -84,7 +85,6 @@ export interface Ui {
   palette: boolean;
   modal: Modal | null;
   dialog: Dialog | null;
-  toast: { text: string; kind: 'info' | 'error' } | null;
   cellErrors: Record<string, string>;
   missingPaths: Record<string, true>;
   /** Conversation titles by session id (from Claude/Codex transcripts) - default cell labels. */
@@ -155,7 +155,6 @@ export const useStore = create<Store>((set, get) => ({
     palette: false,
     modal: null,
     dialog: null,
-    toast: null,
     cellErrors: {},
     missingPaths: {},
     sessionTitles: {},
@@ -200,11 +199,9 @@ export const getUi = () => useStore.getState().ui;
 export const update = (fn: (s: AppState) => AppState) => useStore.getState().update(fn);
 export const setUi = (patch: Partial<Ui> | ((ui: Ui) => Partial<Ui>)) => useStore.getState().setUi(patch);
 
-let toastTimer: number | undefined;
+/** The 1.2.8 toast call of the whole app: a neutral note, or a danger one for errors (ui/Toast.tsx shows and times them). */
 export function toast(text: string, kind: 'info' | 'error' = 'info'): void {
-  setUi({ toast: { text, kind } });
-  clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => setUi({ toast: null }), kind === 'error' ? 6000 : 3000);
+  showToast({ tone: kind === 'error' ? 'danger' : 'neutral', text });
 }
 
 let dialogIds = 0;

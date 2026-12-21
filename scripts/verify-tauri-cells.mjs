@@ -145,7 +145,7 @@ try {
   const own = crash.split('\n').filter((l) => / error renderer [a-z-]+: /.test(l) && !l.includes(' w7 ')).map((l) => l.slice(25, 160));
   check('renderer reports are limited to 20 a minute', reports === 20 && loops >= 1 && loops < 25, `${reports} reports, ${loops} loop lines${own.length ? `, the renderer's own: ${JSON.stringify(own)}` : ''}`);
   await bridge('appNotice', { text: 'W7 notice text' });
-  await waitFor(page, `window.__mc.useStore.getState().ui.toast?.text === 'W7 notice text'`, 5000, 'app:notice toast');
+  await waitFor(page, `window.__mc.toasts.rows().some((t) => t.text === 'W7 notice text')`, 5000, 'app:notice toast');
   check('app:notice shows a toast in the main window', true);
 
   await page.evaluate(`window.__TAURI_INTERNALS__.invoke('test_bridge', { op: 'quit', args: null }).catch(() => null)`).catch(() => null);

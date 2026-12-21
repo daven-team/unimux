@@ -1,0 +1,19 @@
+/* Callout: a note in the flow of a page or dialog, on the tone's soft fill with the tone's icon; the text stays primary so
+   it reads on every tone. The close button is an IconButton with its own hover and focus rules. No motion. */
+.ui-callout {
+  --ui-tone: var(--status-info); --ui-tone-bg: var(--status-info-soft);
+  display: flex; align-items: flex-start; gap: var(--space-4); box-sizing: border-box; min-width: 0;
+  padding: var(--space-4) var(--space-5); border-radius: var(--radius-sm); background: var(--ui-tone-bg);
+  color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); line-height: 1.45;
+}
+.ui-callout--info { --ui-tone: var(--status-info); --ui-tone-bg: var(--status-info-soft); }
+.ui-callout--ok { --ui-tone: var(--status-ok); --ui-tone-bg: var(--status-ok-soft); }
+.ui-callout--warning { --ui-tone: var(--status-warning); --ui-tone-bg: var(--status-warning-soft); }
+.ui-callout--danger { --ui-tone: var(--status-danger); --ui-tone-bg: var(--status-danger-soft); }
+
+.ui-callout__icon { display: flex; flex: none; align-items: center; height: calc(var(--text-md) * 1.45); color: var(--ui-tone); }
+.ui-callout__content { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--space-2); min-width: 0; overflow-wrap: anywhere; }
+.ui-callout__title { font-weight: var(--weight-semibold); }
+.ui-callout__body { color: var(--text-primary); }
+.ui-callout__actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-2); }
+.ui-callout .ui-callout__dismiss { flex: none; margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2)) 0 0; color: var(--text-secondary); }

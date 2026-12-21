@@ -79,7 +79,7 @@ try {
   const t0 = Date.now();
   // The folder goes first, the branch right after it.
   while ((existsSync(worktree) || git(project, 'branch', '--list', 'mc/agent').trim()) && Date.now() - t0 < 20000) await sleep(200);
-  const toast = await text(tid('toast'));
+  const toast = await evaluate(`[...document.querySelectorAll(${JSON.stringify(tid('toast'))})].map((t) => t.textContent).join(' | ')`);
   if (toast && !toast.includes('Usunięto worktree')) throw new Error(`unexpected toast: ${toast}`);
   if (existsSync(worktree)) throw new Error('the worktree folder is still there');
   if (git(project, 'branch', '--list', 'mc/agent').trim()) throw new Error('the branch is still there');

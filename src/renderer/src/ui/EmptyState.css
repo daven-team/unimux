@@ -1,0 +1,15 @@
+/* EmptyState: centred in the space it gets; the icon sits on a field-coloured tile, the title in primary text, the
+   description in secondary text. No motion. */
+.ui-empty-state {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-3);
+  box-sizing: border-box; min-width: 0; margin: 0 auto; padding: var(--space-8) var(--space-6);
+  max-width: var(--empty-state-max-width); text-align: center;
+  color: var(--text-secondary); font-family: var(--font-ui); font-size: var(--text-md); line-height: 1.45;
+}
+.ui-empty-state__icon {
+  display: grid; place-items: center; width: var(--control-h-lg); height: var(--control-h-lg); margin-bottom: var(--space-2);
+  border-radius: var(--radius-sm); background: var(--surface-field); color: var(--text-secondary);
+}
+.ui-empty-state__title { color: var(--text-primary); font-size: var(--text-lg); font-weight: var(--weight-semibold); }
+.ui-empty-state__description { color: var(--text-secondary); overflow-wrap: anywhere; }
+.ui-empty-state__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-3); margin-top: var(--space-3); }

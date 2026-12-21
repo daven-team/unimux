@@ -18,15 +18,16 @@ import { ProjectIconView } from './ProjectIcon';
 import { requestAttach } from '../detach';
 import { detachedId } from '../windowRole';
 import type { AppState } from '../../../shared/types';
+import { Kbd } from '../ui/Kbd';
 
 /** The detached window of a grid, seen from the main window (a detached window draws its own grid). */
 const detachedOfGridIn = (s: AppState, tabId: string): string | null =>
   detachedId !== null ? null : (s.detachedWindows ?? []).find((w) => w.target.kind === 'grid' && w.target.tabId === tabId)?.id ?? null;
 
 /** The key of an action as a chip; nothing while the shortcut is switched off. */
-function Kbd({ id }: { id: string }) {
+function ShortcutKbd({ id }: { id: string }) {
   const text = useShortcutText()(id); // follows a rebound shortcut (the grid is memoized)
-  return text ? <span className="kbd">{text}</span> : null;
+  return text ? <Kbd combo={text} /> : null;
 }
 
 // Memoized and fed by narrow selectors: a change elsewhere in the state (snippets, settings, another project) or a
@@ -79,9 +80,9 @@ export const GridView = memo(function GridView() {
           <div className="sub">{tr("Dodaj projekt, otwórz w nim grid terminali i odpal tyle Claude i Codexów, ile potrzebujesz.")}</div>
           <button className="btn white lg" onClick={() => void createProject()}><IPlus />  {tr("Nowy projekt")}</button>
           <div className="keys">
-            <span><Kbd id="palette.open" />  {tr("Szukaj")}</span>
-            <span><Kbd id="grid.new" />  {tr("Nowy grid")}</span>
-            <span><Kbd id="agent.add" />  {tr("Dodaj agenta")}</span>
+            <span><ShortcutKbd id="palette.open" />  {tr("Szukaj")}</span>
+            <span><ShortcutKbd id="grid.new" />  {tr("Nowy grid")}</span>
+            <span><ShortcutKbd id="agent.add" />  {tr("Dodaj agenta")}</span>
           </div>
         </div>
       </div>
@@ -107,9 +108,9 @@ export const GridView = memo(function GridView() {
             <IHistory />  {tr("Historia czatów i gridów")}
           </button>
           <div className="keys">
-            <span><Kbd id="palette.open" />  {tr("Szukaj")}</span>
-            <span><Kbd id="terminal.new" />  {tr("Terminal")}</span>
-            <span><Kbd id="grid.new" />  {tr("Grid")}</span>
+            <span><ShortcutKbd id="palette.open" />  {tr("Szukaj")}</span>
+            <span><ShortcutKbd id="terminal.new" />  {tr("Terminal")}</span>
+            <span><ShortcutKbd id="grid.new" />  {tr("Grid")}</span>
           </div>
         </div>
       </div>

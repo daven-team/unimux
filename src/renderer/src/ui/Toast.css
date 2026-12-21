@@ -1,0 +1,26 @@
+/* Toasts: a column at the bottom right, above the status bar and every dialog (--z-toast), newest at the bottom. Each toast
+   is a popover-surface row with its message, an optional ×N count and an optional link-style action; the tone shows as a
+   bar at the left edge (danger, warning, ok, accent) so the text keeps its readable primary colour. The host lets clicks
+   through between toasts. No motion. */
+.ui-toast-host {
+  position: fixed; right: var(--space-6); bottom: calc(var(--statusbar, 0px) + var(--space-4)); z-index: var(--z-toast);
+  display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-3);
+  max-width: calc(100vw - var(--space-8)); pointer-events: none;
+}
+.ui-toast {
+  --ui-tone: var(--border-subtle);
+  display: flex; align-items: center; gap: var(--space-4); box-sizing: border-box;
+  max-width: min(var(--toast-max-width), 100%); min-height: var(--control-h-lg); padding: var(--space-3) var(--space-5);
+  border: 1px solid var(--border-subtle); border-left: var(--space-1) solid var(--ui-tone); border-radius: var(--radius-sm);
+  background: var(--surface-popover); box-shadow: var(--shadow-popover);
+  color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); line-height: 1.4;
+  pointer-events: auto; overflow-wrap: anywhere;
+}
+.ui-toast--accent { --ui-tone: var(--accent); }
+.ui-toast--ok { --ui-tone: var(--status-ok); }
+.ui-toast--warning { --ui-tone: var(--status-warning); }
+.ui-toast--danger { --ui-tone: var(--status-danger); }
+
+.ui-toast__text { min-width: 0; white-space: pre-line; }
+.ui-toast__count { flex: none; color: var(--text-secondary); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.ui-toast__action { flex: none; margin-left: auto; }
