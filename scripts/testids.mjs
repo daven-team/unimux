@@ -1,0 +1,184 @@
+// Test id helpers for the real-app scripts, plus the scanner behind
+// test/testid-selectors.test.ts (scripts select elements by data-testid,
+// never by our own CSS classes).
+//
+//   node scripts/testids.mjs --report    prints "<count>\t<file>" of class selectors per script
+//   node scripts/testids.mjs --baseline  rewrites test/fixtures/class-selectors-baseline.json
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const BASELINE = 'test/fixtures/class-selectors-baseline.json';
+
+/** `[data-testid="<id>"]` */
+export const tid = (id) => `[data-testid="${id}"]`;
+
+/** `[data-testid^="<prefix>"]` */
+export const tidStart = (prefix) => `[data-testid^="${prefix}"]`;
+
+/**
+ * Call names whose first string argument is a CSS selector. A script that adds
+ * a helper taking a selector adds its name here.
+ */
+export const SELECTOR_SINKS = Object.freeze([
+  'querySelector', 'querySelectorAll', 'closest', 'matches', 'getElementsByClassName',
+  'click', 'setValue', 'textOf', 'TEXT', 'clickText', 'box', 'text', 'center', 'centerOf',
+  'count', 'typeInto', 'type', 'contextMenu', 'submit', 'choose', 'hover',
+]);
+
+/** xterm.js and CodeMirror classes stay allowed in selectors. */
+export const THIRD_PARTY_CLASS = /^(xterm|cm-)/;
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const SINK_CALL = new RegExp(`\\b(?:${[...SELECTOR_SINKS].sort((a, b) => b.length - a.length).map(escapeRe).join('|')})\\(\\s*(\\\\?)(['"\`])`, 'g');
+const CLASS_TOKEN = /\.([A-Za-z_][\w-]*)/g;
+
+/**
+ * Reads a string or template literal whose opening quote ends right before
+ * `start`. Returns the raw text between the quotes (escapes and `${...}` kept
+ * verbatim), or null when the literal does not close.
+ */
+function readLiteral(source, start, quote, escapedOpen) {
+  if (escapedOpen) {
+    // A quote written as \' or \` inside an outer literal ends at the next \<quote>.
+    const end = source.indexOf(`\\${quote}`, start);
+    return end < 0 ? null : source.slice(start, end);
+  }
+  let i = start;
+  while (i < source.length) {
+    const c = source[i];
+    if (c === '\\') { i += 2; continue; }
+    if (c === quote) return source.slice(start, i);
+    if (quote !== '`' && c === '\n') return null;
+    if (quote === '`' && c === '$' && source[i + 1] === '{') {
+      let depth = 1;
+      i += 2;
+      while (i < source.length && depth > 0) {
+        if (source[i] === '{') depth++;
+        else if (source[i] === '}') depth--;
+        i++;
+      }
+      continue;
+    }
+    i++;
+  }
+  return null;
+}
+
+/** Drops `${...}` parts and attribute brackets, which hold no class selector of ours. */
+function selectorSkeleton(literal) {
+  let out = '';
+  let i = 0;
+  while (i < literal.length) {
+    if (literal[i] === '$' && literal[i + 1] === '{') {
+      let depth = 1;
+      i += 2;
+      while (i < literal.length && depth > 0) {
+        if (literal[i] === '{') depth++;
+        else if (literal[i] === '}') depth--;
+        i++;
+      }
+      out += ' ';
+      continue;
+    }
+    if (literal[i] === '[') {
+      const end = literal.indexOf(']', i);
+      if (end >= 0) { out += ' '; i = end + 1; continue; }
+    }
+    out += literal[i++];
+  }
+  return out;
+}
+
+const hasOwnClass = (literal) => [...selectorSkeleton(literal).matchAll(CLASS_TOKEN)].some((m) => !THIRD_PARTY_CLASS.test(m[1]));
+
+/**
+ * Every first-argument string or template literal of a selector sink call
+ * that holds a class selector of our own (not xterm.js or CodeMirror), in
+ * source order.
+ */
+export function classSelectorsIn(source) {
+  const found = [];
+  for (const m of source.matchAll(SINK_CALL)) {
+    const literal = readLiteral(source, m.index + m[0].length, m[2], m[1] === '\\');
+    if (literal !== null && hasOwnClass(literal)) found.push(literal);
+  }
+  return found;
+}
+
+const sortedUnique = (list) => [...new Set(list.filter((s) => s.length > 0))].sort();
+
+/** Splits a raw id at its first `${`: [text before it, whether it was cut]. */
+const cutAtTemplate = (raw) => {
+  const at = raw.indexOf('${');
+  return at < 0 ? [raw, false] : [raw.slice(0, at), true];
+};
+
+/** The test ids (exact) and test id prefixes a script uses. */
+export function testIdsIn(source) {
+  const exact = [];
+  const prefixes = [];
+  const add = (raw, prefix) => {
+    const [text, cut] = cutAtTemplate(raw);
+    (prefix || cut ? prefixes : exact).push(text);
+  };
+  for (const m of source.matchAll(/\btid\(\s*(['"`])((?:(?!\1)[^\\]|\\.)*)\1\s*\)/g)) add(m[2], false);
+  for (const m of source.matchAll(/\btidStart\(\s*(['"`])((?:(?!\1)[^\\]|\\.)*)\1\s*\)/g)) add(m[2], true);
+  for (const m of source.matchAll(/\[data-testid(\^?)=\\?(['"])((?:(?!\\?\2)[^\]])*)\\?\2\]/g)) add(m[3], m[1] === '^');
+  return { exact: sortedUnique(exact), prefixes: sortedUnique(prefixes) };
+}
+
+/** The ids and id prefixes rendered by the given renderer source files. */
+export function renderedTestIds(files) {
+  const exact = new Set();
+  const prefixes = new Set();
+  for (const file of files) {
+    const source = readFileSync(file, 'utf8');
+    for (const m of source.matchAll(/(?:\bdata-testid|\btestId)=(?:"([^"]*)"|\{\s*(['"`])((?:(?!\2)[^\\]|\\.)*)\2\s*\})/g)) {
+      const [text, cut] = cutAtTemplate(m[1] ?? m[3]);
+      if (text) (cut ? prefixes : exact).add(text);
+    }
+  }
+  return { exact, prefixes };
+}
+
+const listMjs = (dir) => {
+  try {
+    return readdirSync(join(ROOT, dir), { withFileTypes: true })
+      .filter((e) => e.isFile() && e.name.endsWith('.mjs'))
+      .map((e) => `${dir}/${e.name}`);
+  } catch {
+    return [];
+  }
+};
+
+/** The real-app scripts the guard scans, relative to the repository root. */
+export function scriptFiles() {
+  return ['scripts', 'scripts/restart-checks', 'scripts/screens']
+    .flatMap(listMjs)
+    .filter((f) => f !== 'scripts/testids.mjs')
+    .sort();
+}
+
+function classSelectorCounts() {
+  return scriptFiles()
+    .map((f) => [f, classSelectorsIn(readFileSync(join(ROOT, f), 'utf8')).length])
+    .filter(([, n]) => n > 0);
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const mode = process.argv[2];
+  if (mode === '--report') {
+    const rows = classSelectorCounts().sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    for (const [f, n] of rows) process.stdout.write(`${n}\t${f}\n`);
+    process.stdout.write(`${rows.reduce((s, [, n]) => s + n, 0)}\ttotal (${rows.length} files)\n`);
+  } else if (mode === '--baseline') {
+    const counts = Object.fromEntries(classSelectorCounts().sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)));
+    writeFileSync(join(ROOT, BASELINE), `${JSON.stringify(counts, null, 2)}\n`);
+    process.stdout.write(`wrote ${BASELINE} (${Object.keys(counts).length} files)\n`);
+  } else {
+    process.stderr.write('usage: node scripts/testids.mjs --report | --baseline\n');
+    process.exitCode = 2;
+  }
+}
