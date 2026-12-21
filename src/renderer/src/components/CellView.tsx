@@ -103,6 +103,8 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
   // 1.1.5: the start card of an agent cell (CellStartCard.tsx); never over an SSH session, a missing CLI or a failed spawn.
   const startScreen = useStartScreen(cell.id);
   const startCli = !ssh && !lackingCli && !error && isCliId(profile.cli) ? profile.cli : null;
+  // Providers other than Claude and Codex report no turn end: the status tooltip says it is a guess.
+  const approximateLine = !ssh && profile.cli !== 'shell' && !isCliId(profile.cli) ? `\n${tr('Stan przybliżony: ten dostawca nie zgłasza końca pracy.')}` : '';
 
   // The terminal stopped feeding a shell with the mouse reports it was echoing (see termReset.ts).
   useEffect(() => terminals.onMouseFlood((id) => { if (id === cell.id) setFloodHint(true); }), [cell.id]);
@@ -335,7 +337,7 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
           ? <span data-testid="status-ssh" className="status-text ssh">{tr(phaseLabel.key, phaseLabel.params)}</span>
           : status === 'waiting' && failure !== undefined
           ? <span data-testid="status-error" className="status-text error" title={`${tr(errorPhrase(failure))}${tookLine}`}><StatusMark kind="error" /><span className="label">{tr(failureLabel(failure))}</span></span>
-          : statusLabel && <span data-testid={`status-${status}`} className={`status-text ${status} ${markKind}${exitFailed ? ' error' : ''}`} title={`${tr(statusLabel.key, statusLabel.params)}${tookLine}`}><StatusMark kind={markKind} /><span className="label">{tr(statusLabel.key, statusLabel.params)}</span>{timed && <TurnTime cellId={cell.id} />}</span>}
+          : statusLabel && <span data-testid={`status-${status}`} className={`status-text ${status} ${markKind}${exitFailed ? ' error' : ''}`} title={`${tr(statusLabel.key, statusLabel.params)}${tookLine}${approximateLine}`}><StatusMark kind={markKind} /><span className="label">{tr(statusLabel.key, statusLabel.params)}</span>{timed && <TurnTime cellId={cell.id} />}</span>}
         <span className="actions">
           {profile.cli !== 'shell' && !ssh && <button className={`mcp-control ${cell.role ?? 'disabled'} ${mcpInfo.connectedCellIds?.includes(cell.id) ? 'connected' : ''}`}
             aria-label={`${tr('Rola / MCP')}: ${tr(cell.role === 'coordinator' ? 'Koordynator' : cell.role === 'worker' ? 'Wykonawca' : 'Bez roli')}`}

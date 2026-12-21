@@ -123,6 +123,8 @@ export interface HookInfo {
 }
 
 export const ECHO_MS = 250;
+/** Quiet time after which a heuristic turn counts as done, unless the cell's provider sets its own (StatusTracker.setQuietMs). */
+export const DEFAULT_QUIET_MS = 2000;
 /** Output right after a focus report / mouse report (a click on the cell) is the agent redrawing, not working. */
 export const FOCUS_ECHO_MS = 1000;
 /** Output separated by more than this starts a new activity run. */
@@ -290,7 +292,17 @@ export class StatusTracker {
   /** Set by the renderer: true while a full-screen program (or an agent typed by hand) runs in the shell, where marks say nothing. */
   interactiveGuard: (() => boolean) | null = null;
 
-  constructor(private readonly quietMs = 2000) {}
+  /** How long output must stop before a heuristic turn counts as done (a provider TUI sets its own, see setQuietMs). */
+  private quietMs: number;
+
+  constructor(quietMs = DEFAULT_QUIET_MS) {
+    this.quietMs = quietMs;
+  }
+
+  /** The quiet time of the heuristic turn end: the provider's idle time from the registry (`idleMs`). */
+  setQuietMs(ms: number): void {
+    this.quietMs = ms;
+  }
 
   /** Marks the cell as one that launches an agent CLI (its first command); kept across `reset`. */
   setAgent(on: boolean): void {

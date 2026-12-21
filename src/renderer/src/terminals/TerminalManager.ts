@@ -11,8 +11,9 @@ import type { BoundThread } from '../../../shared/codexHooks';
 import { screenWaitsForBackground } from '../../../shared/backgroundWait';
 import { AgentInference, keySequence, type InferredAgent, type ScreenLine, type ScreenState } from '../../../shared/agentInfer';
 import { FailureScanner } from '../../../shared/outputFailure';
-import { isFocusOrMouseReport, isUserInput, sameDetail, StatusTracker, type CellStatus, type HookEvent, type HookInfo, type StatusCause, type StatusDetail, type StatusReason } from '../../../shared/status';
+import { DEFAULT_QUIET_MS, isFocusOrMouseReport, isUserInput, sameDetail, StatusTracker, type CellStatus, type HookEvent, type HookInfo, type StatusCause, type StatusDetail, type StatusReason } from '../../../shared/status';
 import { hookDetail, StatusLog, type StatusTrigger } from '../../../shared/statusLog';
+import { titleBusy, tuiActivity } from '../../../shared/tuiStatus';
 import { parseShellMark, type ShellMarkKind } from '../../../shared/shellIntegration';
 import { sshModeReset } from '../../../shared/ssh';
 import { DEFAULT_SSH_THEME, sshThemeById } from '../../../shared/sshThemes';
@@ -89,6 +90,10 @@ interface Entry {
   agent: boolean;
   /** Codex cell: approval OSC 9 is an attention signal and the output is scanned for a failed turn (usage limit). */
   codex: boolean;
+  /** A provider TUI without precise signals: redraw noise is not work and a busy title is (see tuiStatus.ts). */
+  approximate: boolean;
+  /** The provider's own quiet time (registry `idleMs`) when it was given; undefined = the tracker's default. */
+  idleMs: number | undefined;
   scanner: FailureScanner;
   /** Stops mouse reports that only a shell prompt is echoing (see termReset.ts). */
   guard: MouseFloodGuard;
@@ -154,6 +159,10 @@ export interface EnsureOptions {
   codex?: boolean;
   /** The cell is an SSH session (src/renderer/src/ssh.ts). */
   remote?: boolean;
+  /** Quiet time before a heuristic turn counts as done (the provider's registry `idleMs`); only provider TUI cells pass it. */
+  idleMs?: number;
+  /** A provider TUI that reports no turn end itself: its status is guessed from output and title (see tuiStatus.ts). */
+  approximate?: boolean;
   onFontSize?: (size: number) => void;
 }
 
@@ -405,7 +414,10 @@ class TerminalManager {
       if (!e.agent) e.infer.output(performance.now());
       if (e.guard.watching(performance.now())) e.guard.output(performance.now(), m.data, this.inAlternate(e));
       // Published right away: output alone can flip the status to "working" (it used to surface only later).
-      this.setStatus(e, () => { e.tracker.output(performance.now()); return e.tracker.takeRenotify() ? 'renotify' : undefined; }, 'output');
+      // A provider TUI's pure redraws (cursor moves, frame borders) are not work (see tuiStatus.ts).
+      if (!e.approximate || tuiActivity(m.data, this.inAlternate(e)) === 'work') {
+        this.setStatus(e, () => { e.tracker.output(performance.now()); return e.tracker.takeRenotify() ? 'renotify' : undefined; }, 'output');
+      }
       // Live output only (a replay never comes through here): a failed Codex turn prints a red error line and fires no hook.
       if (e.codex) {
         const failure = e.scanner.feed(m.data);
@@ -487,6 +499,11 @@ class TerminalManager {
       existing.codex = opts.codex === true;
       existing.tracker.setCodex(existing.codex);
       existing.tracker.setAgent(existing.agent);
+      existing.approximate = opts.approximate === true;
+      // A profile switch away from a provider with its own idle time goes back to the default.
+      if (opts.idleMs !== undefined) existing.tracker.setQuietMs(opts.idleMs);
+      else if (existing.idleMs !== undefined) existing.tracker.setQuietMs(DEFAULT_QUIET_MS);
+      existing.idleMs = opts.idleMs;
       const remote = opts.remote === true;
       if (existing.remote !== remote) {
         existing.remote = remote;
@@ -530,7 +547,7 @@ class TerminalManager {
 
     const entry: Entry = {
       id: cellId, term, fit, webgl: null, shownAt: 0, createdAt: performance.now(), outputAt: undefined, webglChangedAt: undefined, webglBlockedUntil: undefined, webglGl: null, webglGrantedAt: -Infinity, webglLosses: 0, host, tracker: new StatusTracker(), win32: false, agent: opts.agent,
-      codex: opts.codex === true, scanner: new FailureScanner(), guard: new MouseFloodGuard(), infer: new AgentInference(window.mc.platform === 'win32' && opts.remote !== true), attachedTo: null, resizeObs: null, replaying: 0, replayMarks: null, refitAfterReplay: false, ptyLive: false, lastSize: { cols: term.cols, rows: term.rows },
+      codex: opts.codex === true, approximate: opts.approximate === true, idleMs: opts.idleMs, scanner: new FailureScanner(), guard: new MouseFloodGuard(), infer: new AgentInference(window.mc.platform === 'win32' && opts.remote !== true), attachedTo: null, resizeObs: null, replaying: 0, replayMarks: null, refitAfterReplay: false, ptyLive: false, lastSize: { cols: term.cols, rows: term.rows },
       parkedSelection: null, applySelection: null, remote: opts.remote === true, addon: null, askEpoch: 0,
       // No scrollbar syncs (and no frames for them) while nobody sees it: a minimized window or a terminal parked off any cell
       // (`entry` is read at sync time, after it is built). attach() and setWindowShown resume it.
@@ -541,6 +558,7 @@ class TerminalManager {
     for (const type of ['keydown', 'paste', 'focusin'] as const) host.addEventListener(type, wake, { capture: true, passive: true });
     entry.tracker.setCodex(entry.codex);
     entry.tracker.setAgent(entry.agent);
+    if (opts.idleMs !== undefined) entry.tracker.setQuietMs(opts.idleMs);
     entry.tracker.onBind = (thread) => this.bindListeners.forEach((l) => l(cellId, thread));
     entry.tracker.bgGuard = () => this.screenWaits(entry);
     // Prompt marks say "a command runs" only; a full-screen program, an agent typed by hand or a command run in an agent cell
@@ -615,7 +633,11 @@ class TerminalManager {
       if (entry.agent && entry.replaying === 0) this.setStatus(entry, () => entry.tracker.osc9(), 'osc9');
     });
 
-    term.onTitleChange((title) => { if (!entry.agent) entry.infer.title(title, performance.now()); });
+    term.onTitleChange((title) => {
+      if (!entry.agent) entry.infer.title(title, performance.now());
+      // A provider TUI that shows its work in the title (a spinner frame, "working"): that counts as output.
+      if (entry.approximate && entry.replaying === 0 && titleBusy(title) === true) this.setStatus(entry, () => entry.tracker.output(performance.now()), 'output');
+    });
     term.attachCustomKeyEventHandler((ev) => this.handleKey(entry, ev));
     term.onData((d) => {
       if (entry.replaying > 0) return;
