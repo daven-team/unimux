@@ -29,6 +29,7 @@ import { NOTE_LIMITS, normalizeNotes } from './notes';
 import { normalizePromptQueue } from './promptQueue';
 import { normalizeSqlAskFunctions } from './sqlAskFunctions';
 import { normalizeProviderPrefsMap, providerCustomsOf } from './providers';
+import { DEFAULT_APP_MODE, normalizeAppMode } from './appMode';
 import type {
   AppState, ArchivedTab, Cell, Note, Preset, Profile, Project, Settings, Snippet, Tab, Worktree,
 } from './types';
@@ -55,7 +56,7 @@ export function defaultState(platform: AppPlatform = 'win32'): AppState {
     sftp: defaultSftpPlaces(),
     dbConnections: [],
     dbGroupColors: {},
-    settings: { language: null, fontSize: 13, shell: defaultShell(platform), lastProfileId: 'claude', updateMode: DEFAULT_UPDATE_MODE, showAiUsage: true, usageIntervalMinutes: 5, usageCollapsed: false, alerts: defaultAlerts(), accountSwitch: defaultAutoSwitch(), backgroundLoad: DEFAULT_BACKGROUND_LOAD, shortcuts: {}, confirmCloseWorking: true, scrollbackLines: DEFAULT_SCROLLBACK_LINES, sshTheme: DEFAULT_SSH_THEME, stripScope: DEFAULT_STRIP_SCOPE, delegation: { ...DEFAULT_DELEGATION }, agentTools: true, agentToolsConfirm: true, agentSqlAskFunctions: [] },
+    settings: { language: null, fontSize: 13, shell: defaultShell(platform), lastProfileId: 'claude', updateMode: DEFAULT_UPDATE_MODE, showAiUsage: true, usageIntervalMinutes: 5, usageCollapsed: false, alerts: defaultAlerts(), accountSwitch: defaultAutoSwitch(), backgroundLoad: DEFAULT_BACKGROUND_LOAD, shortcuts: {}, confirmCloseWorking: true, scrollbackLines: DEFAULT_SCROLLBACK_LINES, sshTheme: DEFAULT_SSH_THEME, stripScope: DEFAULT_STRIP_SCOPE, delegation: { ...DEFAULT_DELEGATION }, agentTools: true, agentToolsConfirm: true, agentSqlAskFunctions: [], appMode: DEFAULT_APP_MODE },
     sidebarCollapsed: false,
     snippetsOpen: true,
     notesOpen: false,
@@ -537,6 +538,9 @@ export function normalizeState(raw: unknown, platform: AppPlatform = 'win32'): A
       agentTools: r.settings?.agentTools !== false,
       agentToolsConfirm: r.settings?.agentToolsConfirm !== false,
       agentSqlAskFunctions: normalizeSqlAskFunctions(r.settings?.agentSqlAskFunctions),
+      // 1.3.0: the app mode ('cli' unless exactly 'agent') and the Agent mode intro card flag (written only when true).
+      appMode: normalizeAppMode(r.settings?.appMode),
+      agentModeIntroDismissed: r.settings?.agentModeIntroDismissed === true ? true : undefined,
       // 1.3.0: per-provider settings; custom and endpoint keys need their custom provider or endpoint (absent stays absent).
       providers: normalizeProviderPrefsMap(r.settings?.providers, providerCustomsOf(r.settings)),
     },

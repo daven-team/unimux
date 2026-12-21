@@ -124,7 +124,7 @@ export function richState() {
       alerts: { enabled: true, volume: 0.333, quietHours: { enabled: true, start: '23:00', end: '25:00' }, events: { done: { notify: false, sound: { kind: 'file', path: 'C:\\s.wav' } }, error: { sound: { kind: 'preset', id: 'nope' } } }, limits: { fiveHour: { enabled: false, percent: 50.5 } } },
       accountSwitch: { enabled: true, codex: true, fiveHour: { percent: 90 }, mode: 'switch', cooldownMinutes: 30, target: { claude: 'ME@X.COM', codex: '' }, primary: { claude: 'a'.repeat(161) } },
       delegation: { mode: 'ask', maxAgents: '7' },
-      sshRestoreSessions: false, unknownSetting: { kept: true },
+      sshRestoreSessions: false, unknownSetting: { kept: true }, appMode: 'agent', agentModeIntroDismissed: true,
     },
     sidebarCollapsed: false, snippetsOpen: false, sidebarWidth: 1000, snippetsWidth: 250.6,
     workspaceOrder: ['settings', 'grid:g1', 'grid:g1', 'grid:gone', 'file:doc1', 'file:', 'ssh', 7, 'grid:g4'],
@@ -211,6 +211,10 @@ function edgeStates() {
   ]) {
     out.push({ ...base(), settings: { agentSqlAskFunctions: v } });
   }
+  // 1.3.0: the app mode is 'cli' unless exactly 'agent'; the Agent mode intro flag is written only when true.
+  out.push({ ...base(), settings: { appMode: 'AGENT' } });
+  out.push({ ...base(), settings: { appMode: 7 } });
+  out.push({ ...base(), settings: { agentModeIntroDismissed: 1 } });
   // Layouts on the edge of usable, repeated grid ids, damaged tabs.
   out.push({ ...base(), activeProjectId: 'none', projects: [
     proj([tab('dup', [cell('a')]), tab('dup', [cell('b')]), { id: 'bad' }, { id: 'nocells', cells: [{ id: 1, profileId: 'x' }] }], { activeTabId: 'dup' }),
@@ -273,7 +277,8 @@ const KEYS = [
   'sound', 'kind', 'language', 'shell', 'shortcuts', 'dir', 'ssh', 'promptQueue', 'items', 'paused', 'workspaceOrder', 'detachedWindows',
   'dbGroupColors', 'group', 'color', 'mode', 'rowSizes', 'areas', 'cols', 'rows', 'version', 'projects', 'profiles', 'automation', 'tasks',
   'messages', 'dependsOn', 'status', 'updatedAt', 'readAt', 'target', 'bounds', 'remotePaths', 'localPath', 'sshStatusBarItems', 'sidePanels',
-  'delegation', 'maxAgents', 'notifications', 'waitingSound', 'autoInstallUpdates', 'constructor', '__proto__', '0', '7', '10',
+  'delegation', 'maxAgents', 'notifications', 'waitingSound', 'autoInstallUpdates', 'appMode', 'agentModeIntroDismissed', 'constructor',
+  '__proto__', '0', '7', '10',
 ];
 
 function paths(value, prefix = [], out = []) {

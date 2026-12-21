@@ -128,7 +128,8 @@
    },
    "agentTools": true,
    "agentToolsConfirm": true,
-   "agentSqlAskFunctions": []
+   "agentSqlAskFunctions": [],
+   "appMode": "cli"
   },
   "sidebarCollapsed": false,
   "snippetsOpen": true,
@@ -265,7 +266,8 @@
    },
    "agentTools": true,
    "agentToolsConfirm": true,
-   "agentSqlAskFunctions": []
+   "agentSqlAskFunctions": [],
+   "appMode": "cli"
   },
   "sidebarCollapsed": false,
   "snippetsOpen": true,

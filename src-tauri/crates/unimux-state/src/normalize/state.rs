@@ -7,6 +7,7 @@ use super::js::{self, Js, Throw};
 use super::providers;
 use super::remote;
 use super::settings;
+use super::shell;
 use super::shortcuts;
 use super::windows;
 use serde_json::{Map, Value, json};
@@ -44,7 +45,7 @@ pub fn default_state(platform: Platform) -> Value {
             "accountSwitch": settings::default_auto_switch(), "backgroundLoad": "project", "shortcuts": {}, "confirmCloseWorking": true,
             "scrollbackLines": 5000, "sshTheme": settings::DEFAULT_SSH_THEME, "stripScope": "all",
             "delegation": {"mode": "auto", "maxAgents": 4}, "agentTools": true, "agentToolsConfirm": true,
-            "agentSqlAskFunctions": [],
+            "agentSqlAskFunctions": [], "appMode": "cli",
         },
         "sidebarCollapsed": false,
         "snippetsOpen": true,
@@ -190,6 +191,9 @@ fn normalize_settings(rs: Option<&Value>, d: &Map<String, Value>, platform: Plat
     }
     // 1.2.8: PostgreSQL functions whose call makes an agent's query ask, on top of the built-in list (bare names, `name*`).
     s.insert("agentSqlAskFunctions".into(), json!(settings::normalize_sql_ask_functions(g("agentSqlAskFunctions"))));
+    // 1.3.0: the app mode ("cli" unless exactly "agent") and the Agent mode intro card flag (written only when true).
+    s.insert("appMode".into(), shell::normalize_app_mode(g("appMode")));
+    put_opt(&mut s, "agentModeIntroDismissed", js::is_true(g("agentModeIntroDismissed")).then_some(Value::Bool(true)));
     // 1.3.0: per-provider settings; custom and endpoint keys need their custom provider or endpoint (absent stays absent).
     let customs = providers::customs_of(rs);
     put_opt(&mut s, "providers", providers::normalize_providers(g("providers"), Some(&customs)));
