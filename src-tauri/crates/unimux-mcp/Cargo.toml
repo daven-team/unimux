@@ -30,3 +30,7 @@ fake-automation = []
 unimux-mcp = { path = ".", features = ["fake-automation"] }
 regex.workspace = true
 tokio = { workspace = true, features = ["net", "rt", "rt-multi-thread", "macros"] }
+
+[[example]]
+name = "mcp_bench"
+required-features = ["fake-automation"]

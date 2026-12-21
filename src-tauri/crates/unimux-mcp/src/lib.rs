@@ -13,6 +13,8 @@
 
 pub mod apptools;
 pub mod automation;
+#[cfg(feature = "fake-automation")]
+pub mod bench;
 pub mod catalog;
 pub mod elicit;
 #[cfg(feature = "fake-automation")]
