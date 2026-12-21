@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value};
 
-use super::types::{UsageWindow, WindowId, clamp_percent};
+use super::types::{Credits, ExtraUsage, ExtraWindow, Overage, UsageWindow, WindowId, WindowKind, clamp_percent};
 use crate::js;
 use crate::localtime::{days_from_civil, local_to_utc};
 
@@ -134,19 +134,54 @@ pub fn parse_claude_usage(body: &Value) -> Option<Vec<UsageWindow>> {
     }
     let mut windows = Vec::new();
     for (key, id) in [("five_hour", WindowId::FiveHour), ("seven_day", WindowId::SevenDay)] {
-        let Some(raw) = js::record(body.get(key)) else { continue };
-        let Some(used) = num(raw.get("utilization")) else { continue };
-        let resets = match raw.get("resets_at") {
-            Some(Value::String(s)) => parse_iso_date(s),
-            _ => f64::NAN,
-        };
-        windows.push(UsageWindow {
-            id,
-            used_percent: clamp_percent(used),
-            resets_at: if resets.is_finite() { (resets / 1000.0).floor() } else { 0.0 },
-        });
+        let Some((used_percent, resets_at)) = claude_window(body.get(key)) else { continue };
+        windows.push(UsageWindow { id, used_percent, resets_at });
     }
     Some(windows)
+}
+
+/// One Claude window `{ utilization, resets_at }`: the clamped percent and the reset in epoch seconds (0 when unknown).
+fn claude_window(raw: Option<&Value>) -> Option<(f64, f64)> {
+    let raw = js::record(raw)?;
+    let used = num(raw.get("utilization"))?;
+    let resets = match raw.get("resets_at") {
+        Some(Value::String(s)) => parse_iso_date(s),
+        _ => f64::NAN,
+    };
+    Some((clamp_percent(used), if resets.is_finite() { (resets / 1000.0).floor() } else { 0.0 }))
+}
+
+/// 1.3.0 `parseClaudeExtra`: the per-model weekly windows (`seven_day_opus`, `seven_day_sonnet`, read like the main ones)
+/// and the paid usage beyond the plan (`extra_usage`: `is_enabled`, `monthly_limit`, `used_credits`, `utilization`, in the
+/// units the endpoint sends).
+pub fn parse_claude_extra(body: &Value) -> (Vec<ExtraWindow>, Option<ExtraUsage>) {
+    let Some(body) = body.as_object() else { return (Vec::new(), None) };
+    let windows = [("seven_day_opus", WindowKind::SevenDayOpus), ("seven_day_sonnet", WindowKind::SevenDaySonnet)]
+        .into_iter()
+        .filter_map(|(key, kind)| {
+            claude_window(body.get(key)).map(|(used_percent, resets_at)| ExtraWindow { kind, used_percent, resets_at })
+        })
+        .collect();
+    let extra = js::record(body.get("extra_usage")).map(|raw| ExtraUsage {
+        overage: Some(Overage {
+            enabled: raw.get("is_enabled") == Some(&Value::Bool(true)),
+            monthly_limit: num(raw.get("monthly_limit")),
+            used_credits: num(raw.get("used_credits")),
+            utilization: num(raw.get("utilization")),
+        }),
+        credits: None,
+    });
+    (windows, extra)
+}
+
+/// 1.3.0 `parseCodexExtra`: the Codex credits (`credits`: `balance` as a number or numeric string, `unlimited`); `None`
+/// when the body has no credits object.
+pub fn parse_codex_extra(body: &Value) -> Option<ExtraUsage> {
+    let raw = js::record(body.as_object()?.get("credits"))?;
+    Some(ExtraUsage {
+        overage: None,
+        credits: Some(Credits { balance: num(raw.get("balance")), unlimited: raw.get("unlimited") == Some(&Value::Bool(true)) }),
+    })
 }
 
 fn codex_window(raw: Option<&Value>, fallback: WindowId, now_ms: f64) -> Option<UsageWindow> {
@@ -362,6 +397,31 @@ mod tests {
         assert!(parse_codex_rate_limits(&json!(null), NOW).is_none());
         assert!(parse_codex_rate_limits(&json!({}), NOW).is_none());
         assert_eq!(parse_codex_plan(&json!({})), None);
+    }
+
+    #[test]
+    fn claude_extra_windows_and_overage() {
+        let body = json!({ "five_hour": { "utilization": 10, "resets_at": null }, "seven_day": { "utilization": 20, "resets_at": null },
+            "seven_day_opus": { "utilization": 55.5, "resets_at": "2026-12-24T10:00:00Z" }, "seven_day_sonnet": null,
+            "extra_usage": { "is_enabled": true, "monthly_limit": 5000, "used_credits": 1234, "utilization": 24.68 } });
+        let (windows, extra) = parse_claude_extra(&body);
+        assert_eq!(windows.len(), 1);
+        assert_eq!((windows[0].kind, windows[0].used_percent), (WindowKind::SevenDayOpus, 55.5));
+        let o = extra.unwrap().overage.unwrap();
+        assert_eq!((o.enabled, o.monthly_limit, o.used_credits, o.utilization), (true, Some(5000.0), Some(1234.0), Some(24.68)));
+        let (none, nothing) = parse_claude_extra(
+            &json!({ "extra_usage": { "is_enabled": false, "monthly_limit": null, "used_credits": null, "utilization": null } }),
+        );
+        assert!(none.is_empty());
+        assert_eq!(nothing.unwrap().overage.unwrap().monthly_limit, None);
+        assert_eq!(parse_claude_usage(&body).unwrap().len(), 2); // the main windows are unchanged
+    }
+
+    #[test]
+    fn codex_credits() {
+        let e = parse_codex_extra(&json!({ "credits": { "has_credits": true, "unlimited": false, "balance": "12.5" } })).unwrap();
+        assert_eq!((e.credits.as_ref().unwrap().balance, e.credits.unwrap().unlimited), (Some(12.5), false));
+        assert!(parse_codex_extra(&json!({})).is_none());
     }
 
     /// usage-parse "decodes the payload without verifying anything", "returns null for malformed tokens"

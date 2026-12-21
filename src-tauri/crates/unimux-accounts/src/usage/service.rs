@@ -24,17 +24,17 @@ use super::sanitize::{sanitize, sanitize_usage};
 use super::types::{Provider, ProviderUsage, Source, Status, held_by_of};
 use crate::js;
 use crate::refs::AccountRef;
+use crate::retry_after::usage_backoff_ms;
 
 pub const MIN_GAP_MS: f64 = 20_000.0;
-/// At most one read of an account in this window: the usage endpoint allows about 28-30 reads an hour per account.
-pub const MIN_IDENTITY_GAP_MS: f64 = 180_000.0;
+/// At most one read of an account in this window (a read is reused for 4 minutes): the usage endpoint allows about 28-30
+/// reads an hour per account.
+pub const MIN_IDENTITY_GAP_MS: f64 = 240_000.0;
 /// The first run after a start and the refresh button read every account at once, except one read in this window.
 pub const EAGER_GUARD_MS: f64 = 30_000.0;
 /// Added to the Retry-After of a usage 429: the limit often re-triggers right after the stated deadline.
 pub const RETRY_AFTER_MARGIN_MS: f64 = 15.0 * 60_000.0;
 pub const WATCH: Duration = Duration::from_secs(20);
-const BACKOFF_BASE_MS: f64 = 60_000.0;
-const BACKOFF_MAX_MS: f64 = 30.0 * 60_000.0;
 pub const FETCH_TIMEOUT: Duration = Duration::from_secs(30);
 /// 1.2.6: at most one progress state (see [`UsageService::on_progress`]) in this window while a run waits for slower reads.
 pub const PROGRESS_GAP: Duration = Duration::from_millis(250);
@@ -215,6 +215,8 @@ struct Inner {
     legacy_hold: HashMap<String, Backoff>,
     legacy_live: Option<(String, ProviderUsage)>,
     stamps: HashMap<String, Option<String>>,
+    /// Accounts (keys) whose read is in flight: one read per account at a time.
+    in_flight: HashSet<String>,
     timer: Option<JoinHandle<()>>,
     watcher: Option<JoinHandle<()>>,
     pending: Option<SharedState>,
@@ -241,6 +243,19 @@ fn key_of(r: &AccountRef) -> String {
 
 fn is_live_claude(r: &AccountRef) -> bool {
     r.provider == "claude" && r.config_dir.is_none()
+}
+
+/// Marks an account's read as in flight while alive: dropped on every exit of the read (a result, a timeout, a panic, a
+/// cancelled run), so an account is never left unreadable.
+struct InFlight<'a> {
+    inner: &'a Mutex<Inner>,
+    key: String,
+}
+
+impl Drop for InFlight<'_> {
+    fn drop(&mut self) {
+        self.inner.lock().in_flight.remove(&self.key);
+    }
 }
 
 impl UsageService {
@@ -635,7 +650,13 @@ impl UsageService {
                     continue;
                 }
                 // The file changed: one run now, which reconciles the live login first. It is no action about the
-                // account; the change is noted, so it triggers one run, not one every watch period.
+                // account; the change is noted, so it triggers one run, not one every watch period. New credentials
+                // start the pacing over: no backoff and no spacing from the old ones. A rate-limit hold stays (hitting
+                // the limiter again keeps it engaged; the CLI's own token renewal rewrites the file too).
+                if !g.backoff.get(&key).is_some_and(|h| rate_limited(h.error.as_deref())) {
+                    g.backoff.remove(&key);
+                }
+                g.last_read.remove(&key);
                 g.stamps.insert(key, current);
             }
             self.refresh(false, true, None).await;
@@ -667,8 +688,17 @@ impl UsageService {
     async fn update(self: &Arc<Self>, r: AccountRef, now: f64, manual: bool, subject: bool, gap: f64) -> bool {
         let key = key_of(&r);
         let as_profile = r.config_dir.is_some();
-        let hold = {
+        let (hold, _in_flight) = {
             let mut g = self.inner.lock();
+            // One read per account at a time.
+            if g.in_flight.contains(&key) {
+                return false;
+            }
+            // An action about the account (a finished sign-in, a switch) starts its pacing over.
+            if subject {
+                g.backoff.remove(&key);
+                g.last_read.remove(&key);
+            }
             let hold = g.backoff.get(&key).cloned();
             // A rate limit is never bypassed (not even by the refresh button): hitting the limiter again keeps it engaged.
             if let Some(h) = &hold
@@ -688,7 +718,8 @@ impl UsageService {
             }
             g.last_read.insert(key.clone(), now);
             g.read_as_profile.insert(key.clone(), as_profile);
-            hold
+            g.in_flight.insert(key.clone());
+            (hold, InFlight { inner: &self.inner, key: key.clone() })
         };
         let stamp = self.o.credentials_stamp.as_ref().and_then(|s| s(&r));
         // A fetcher that panics is a failed read like a throwing one in 1.1.4 (`network`): it must not take the run down,
@@ -745,6 +776,8 @@ impl UsageService {
             Some(p) if usage.windows.is_empty() && !p.windows.is_empty() => {
                 let mut u = usage.clone();
                 u.windows = p.windows.clone();
+                u.extra_windows = p.extra_windows.clone();
+                u.extra = p.extra;
                 u.fetched_at = p.fetched_at;
                 u.source = Source::Cache;
                 u
@@ -777,11 +810,11 @@ impl UsageService {
         retry_after_ms: Option<f64>,
         error: Option<String>,
     ) -> f64 {
-        let failures = previous_failures + 1;
+        let failures = previous_failures.saturating_add(1);
         // A usage-endpoint 429 waits the margin longer, with or without a Retry-After.
         let margin = if error.as_deref() == Some("http-429") { self.o.retry_after_margin_ms } else { 0.0 };
-        let base = retry_after_ms
-            .unwrap_or_else(|| BACKOFF_MAX_MS.min(BACKOFF_BASE_MS * 2f64.powi(failures.saturating_sub(1).min(60) as i32)));
+        // A Retry-After (already capped by MAX_RETRY_AFTER_MS) wins over the schedule.
+        let base = retry_after_ms.unwrap_or_else(|| usage_backoff_ms(failures));
         let wait = base + margin;
         g.backoff.insert(key.to_string(), Backoff { until: now + wait, failures, error, attempt_at: Some(now) });
         now + wait
@@ -805,6 +838,8 @@ impl UsageService {
         };
         if u.status == Status::Lapsed {
             u.windows.clear();
+            u.extra_windows.clear();
+            u.extra = None;
             u.source = Source::Cache;
         }
         u.error = Some(error.clone());

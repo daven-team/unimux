@@ -1,6 +1,6 @@
 //! Ports of the main cases of test/usage-service.test.ts.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use serde_json::json;
 
@@ -14,6 +14,10 @@ struct Fx {
     refs: Arc<Mutex<Vec<AccountRef>>>,
     answer: Arc<Mutex<FetchResult>>,
     calls: Arc<AtomicUsize>,
+    /// Every read takes this long (real time).
+    delay: Option<Duration>,
+    /// Every read fails with `network` while set.
+    failing: Arc<AtomicBool>,
 }
 
 const T0: f64 = 1_791_720_000_000.0;
@@ -52,18 +56,54 @@ impl Fx {
             refs: Arc::new(Mutex::new(vec![live_ref()])),
             answer: Arc::new(Mutex::new(ok("claude:main", 10.0))),
             calls: Arc::default(),
+            delay: None,
+            failing: Arc::default(),
         }
     }
 
+    /// Reads take 300 ms each.
+    fn slow() -> Self {
+        Self { delay: Some(Duration::from_millis(300)), ..Self::new() }
+    }
+
+    /// Every read fails with `network` until [`Self::set_failing`]`(false)`; then reads answer two windows.
+    fn failing() -> Self {
+        let f = Self::new();
+        f.failing.store(true, Ordering::SeqCst);
+        let mut good = ok("claude:main", 10.0);
+        good.usage.windows.push(UsageWindow { id: WindowId::SevenDay, used_percent: 30.0, resets_at: 1_792_000_000.0 });
+        *f.answer.lock() = good;
+        f
+    }
+
+    fn set_failing(&self, failing: bool) {
+        self.failing.store(failing, Ordering::SeqCst);
+    }
+
+    fn now(&self) -> f64 {
+        *self.now.lock()
+    }
+
     fn service(&self) -> Arc<UsageService> {
+        self.service_with(|_| {})
+    }
+
+    fn service_with(&self, edit: impl FnOnce(&mut UsageOptions)) -> Arc<UsageService> {
         let (refs, answer, calls, now) = (self.refs.clone(), self.answer.clone(), self.calls.clone(), self.now.clone());
+        let (delay, failing) = (self.delay, self.failing.clone());
         let mut o = UsageOptions::new(
             Arc::new(move || refs.lock().clone()),
             Arc::new(move |r: AccountRef| {
                 calls.fetch_add(1, Ordering::SeqCst);
-                let mut a = answer.lock().clone();
+                let mut a = if failing.load(Ordering::SeqCst) { err(&r.id, "network", None) } else { answer.lock().clone() };
                 a.usage.account_id = r.id.clone();
-                async move { a }.boxed()
+                async move {
+                    if let Some(d) = delay {
+                        tokio::time::sleep(d).await;
+                    }
+                    a
+                }
+                .boxed()
             }),
             self.cache.clone(),
             Arc::new(|| true),
@@ -71,6 +111,7 @@ impl Fx {
             tokio::runtime::Handle::current(),
         );
         o.now = Arc::new(move || *now.lock());
+        edit(&mut o);
         UsageService::new(o)
     }
 
@@ -91,7 +132,7 @@ async fn spacing_per_account_and_the_refresh_button_guard() {
     assert_eq!(state.providers.len(), 1);
     assert_eq!(state.providers[0].attempt_at, Some(T0));
     assert_eq!(f.calls(), 1);
-    // Within 20 s: no run at all; after it, the 3 minute spacing per account.
+    // Within 20 s: no run at all; after it, the 4 minute spacing per account.
     f.advance(10_000.0);
     s.refresh(false, false, None).await;
     f.advance(30_000.0);
@@ -118,17 +159,17 @@ async fn backoff_keeps_the_numbers_and_a_rate_limit_is_never_bypassed() {
     let s = f.service();
     s.refresh(false, false, None).await;
     *f.answer.lock() = err("claude:main", "http-429", Some(60_000.0));
-    f.advance(200_000.0);
+    f.advance(250_000.0);
     let state = s.refresh(false, false, None).await;
     let card = &state.providers[0];
     assert_eq!((card.status, card.source, card.error.as_deref()), (Status::Error, Source::Cache, Some("http-429")));
     assert_eq!(card.windows.len(), 1);
     // Retry-After + the 15 minute margin.
-    assert_eq!(card.retry_at, Some(T0 + 200_000.0 + 60_000.0 + RETRY_AFTER_MARGIN_MS));
+    assert_eq!(card.retry_at, Some(T0 + 250_000.0 + 60_000.0 + RETRY_AFTER_MARGIN_MS));
     f.advance(200_000.0);
     s.refresh_now().await;
     assert_eq!(f.calls(), 2, "the refresh button never bypasses a rate limit");
-    // Another failure: the button goes through; the backoff doubles without a Retry-After.
+    // Another failure: the button goes through; without a Retry-After the backoff follows 5, 10, 20, 40, 60 minutes.
     *f.answer.lock() = err("claude:main", "http-500", None);
     f.advance(RETRY_AFTER_MARGIN_MS);
     s.refresh(false, false, None).await;
@@ -137,7 +178,8 @@ async fn backoff_keeps_the_numbers_and_a_rate_limit_is_never_bypassed() {
     let state = s.refresh_now().await;
     assert_eq!(f.calls(), 4);
     let now = *f.now.lock();
-    assert_eq!(state.providers[0].retry_at, Some(now + 4.0 * 60_000.0));
+    // The third failure in a row (the 429 was the first).
+    assert_eq!(state.providers[0].retry_at, Some(now + 20.0 * 60_000.0));
     // A good read clears the hold.
     *f.answer.lock() = ok("claude:main", 50.0);
     s.refresh(true, true, Some("a@x.io")).await;
@@ -440,4 +482,59 @@ async fn a_slow_account_does_not_hold_back_the_fresh_numbers_of_the_others() {
     assert_eq!(complete.len(), 1);
     assert_eq!(pct(&complete[0], "claude:slow"), Some(70.0));
     assert_eq!(complete[0].providers.len(), 3);
+}
+
+#[test]
+fn usage_backoff_steps() {
+    use crate::retry_after::usage_backoff_ms;
+    let min = 60_000.0;
+    assert_eq!([1, 2, 3, 4, 5, 9].map(usage_backoff_ms), [5.0 * min, 10.0 * min, 20.0 * min, 40.0 * min, 60.0 * min, 60.0 * min]);
+    assert_eq!(usage_backoff_ms(0), 0.0);
+}
+
+#[tokio::test]
+async fn a_read_is_reused_for_four_minutes_and_one_account_reads_once_at_a_time() {
+    let f = Fx::slow();
+    let s = f.service();
+    s.refresh(false, false, None).await;
+    f.advance(230_000.0);
+    s.refresh(false, false, None).await;
+    assert_eq!(f.calls(), 1);
+    f.advance(11_000.0);
+    let (a, b) = tokio::join!(s.refresh(true, true, Some(LIVE_CARD)), s.refresh(true, true, Some(LIVE_CARD)));
+    let _ = (a, b);
+    assert_eq!(f.calls(), 2);
+    assert!(s.inner.lock().in_flight.is_empty(), "no read left marked as in flight");
+}
+
+#[tokio::test]
+async fn a_new_sign_in_or_credentials_file_clears_the_backoff() {
+    let f = Fx::failing();
+    let s = f.service();
+    s.refresh(false, false, None).await;
+    let held = s.state().providers[0].retry_at.unwrap();
+    assert_eq!(held - f.now(), 5.0 * 60_000.0);
+    f.set_failing(false);
+    s.refresh(true, true, Some(LIVE_CARD)).await; // a finished sign-in
+    assert!(s.state().providers[0].retry_at.is_none());
+    assert_eq!(s.state().providers[0].windows.len(), 2);
+}
+
+#[tokio::test]
+async fn a_read_that_times_out_or_panics_does_not_leave_the_account_in_flight() {
+    let f = Fx::slow();
+    let s = f.service_with(|o| o.fetch_timeout = Duration::from_millis(50));
+    let state = s.refresh(false, false, None).await;
+    assert_eq!(state.providers[0].error.as_deref(), Some("timeout"));
+    assert!(s.inner.lock().in_flight.is_empty());
+
+    let f = Fx::new();
+    let s = f.service_with(|o| o.fetch_account = Arc::new(|_| async { panic!("bad fetcher") }.boxed()));
+    let state = s.refresh(false, false, None).await;
+    assert_eq!(state.providers[0].error.as_deref(), Some("network"));
+    assert!(s.inner.lock().in_flight.is_empty());
+    // The next read of the account goes through (after the 5 minute backoff).
+    f.advance(5.0 * 60_000.0);
+    s.refresh(false, false, None).await;
+    assert_eq!(s.state().providers[0].attempt_at, Some(f.now()));
 }

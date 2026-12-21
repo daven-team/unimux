@@ -5,6 +5,20 @@ use std::time::{Duration, UNIX_EPOCH};
 /// A server asking for more than this is waited out in steps of it; manual refreshes still go through.
 pub const MAX_RETRY_AFTER_MS: f64 = 60.0 * 60_000.0;
 
+/// The usage backoff after `failures` failed reads in a row without a `Retry-After`: 5, 10, 20, 40, then 60 minutes; 0
+/// for no failure.
+pub fn usage_backoff_ms(failures: u32) -> f64 {
+    const MIN: f64 = 60_000.0;
+    match failures {
+        0 => 0.0,
+        1 => 5.0 * MIN,
+        2 => 10.0 * MIN,
+        3 => 20.0 * MIN,
+        4 => 40.0 * MIN,
+        _ => 60.0 * MIN,
+    }
+}
+
 /// `/^\d+(\.\d+)?$/` (ASCII digits, like JS `\d`).
 fn is_seconds(text: &str) -> bool {
     let (int, frac) = match text.split_once('.') {

@@ -366,12 +366,16 @@ async fn keeps_the_last_numbers_on_a_failure_and_backs_off_exponentially() {
     advance(MIN_GAP_MS as u64 + 1).await;
     s.refresh(false, false, None).await;
     assert_eq!(f.count("claude:main"), 2);
-    advance(60_000).await;
+    // 1.3.0: the first failure holds the account for 5 minutes, the second for 10.
+    advance(280_000).await;
     s.refresh(false, false, None).await;
     assert_eq!(f.count("claude:main"), 3);
-    advance(60_001).await;
+    advance(300_001).await;
     s.refresh(false, false, None).await;
     assert_eq!(f.count("claude:main"), 3);
+    advance(300_000).await;
+    s.refresh(false, false, None).await;
+    assert_eq!(f.count("claude:main"), 4);
 }
 
 /// "honours Retry-After and clears the backoff after a success", "keeps the last good numbers on a 429 and tells the card
@@ -641,7 +645,11 @@ async fn gives_up_on_a_read_that_never_settles_and_keeps_polling() {
     let p = &s.state().providers[0];
     assert_eq!((p.provider, p.status, p.error.as_deref()), (Provider::Claude, Status::Error, Some("timeout")));
     hang.store(false, Ordering::SeqCst);
-    advance(30_000).await;
+    // 1.3.0: the timeout holds the account for 5 minutes from the attempt; the polls before that skip it.
+    advance(240_000).await;
+    assert_eq!(f.count("claude:main"), 1);
+    // The poll due at 300 s (each re-armed timer may fire a millisecond late).
+    advance(60_000).await;
     assert_eq!(f.count("claude:main"), 2);
     assert_eq!(s.state().providers[0].status, Status::Ok);
     s.stop();
@@ -1053,7 +1061,7 @@ async fn a_switch_never_shows_the_previous_accounts_numbers_and_a_moved_account_
     assert_eq!(f.count_key("uuid:A:-"), 2);
 }
 
-/// "reads one account at most every 3 minutes, also when forced, unless the action was about it (investigation test 8)",
+/// "reads one account at most every 3 minutes (4 since 1.3.0), also when forced, unless the action was about it (investigation test 8)",
 /// "keeps a short read guard across a restart (1.1.1: the start read ignores older reads, see usage-restart.test.ts)"
 #[tokio::test(start_paused = true)]
 async fn one_read_per_account_every_3_minutes_unless_it_is_the_subject_and_a_short_guard_across_a_restart() {
@@ -1123,7 +1131,8 @@ async fn the_retry_after_margin_and_a_429_hold_of_an_unrelated_account() {
         f.options(|| vec![live_ref("claude:main", "uuid:A:-")], move |r: &AccountRef| ready(fx.error(&r.id, "http-429", None))),
     );
     s.refresh(true, true, None).await;
-    assert_eq!(s.state().providers[0].retry_at, Some(NOW + 60_000.0 + RETRY_AFTER_MARGIN_MS));
+    // 1.3.0: the first step of the schedule is 5 minutes.
+    assert_eq!(s.state().providers[0].retry_at, Some(NOW + 5.0 * 60_000.0 + RETRY_AFTER_MARGIN_MS));
 }
 
 /// "sends the account notices along with the state", "sends the state of the saved accounts file and the set-aside cards
@@ -1198,10 +1207,10 @@ async fn re_derives_the_main_managed_and_held_flags_from_the_current_card() {
     assert_eq!((st[1].status, st[1].source, st[1].windows[0].used_percent), (Status::Error, Source::Cache, 40.0));
 }
 
-/// watchLive (F23): "does not bypass the 3-minute spacing of the same account", "does not bypass a backoff", "reads a
-/// newly signed-in account at once"
+/// watchLive (F23), changed in 1.3.0: a changed credentials file starts the account's pacing over (its spacing and an
+/// error backoff, never a rate-limit hold), "reads a newly signed-in account at once"
 #[tokio::test(start_paused = true)]
-async fn a_changed_live_login_file_keeps_spacing_and_backoff_and_reads_a_new_account_at_once() {
+async fn a_changed_live_login_file_starts_the_pacing_over_except_a_rate_limit_and_reads_a_new_account_at_once() {
     let f = Arc::new(Fx::new());
     let fx = f.clone();
     let befores = Arc::new(AtomicUsize::new(0));
@@ -1220,7 +1229,7 @@ async fn a_changed_live_login_file_keeps_spacing_and_backoff_and_reads_a_new_acc
     *stamp.lock() = "b".into();
     advance(60_000).await;
     assert_eq!(befores.load(Ordering::SeqCst), 2, "the change is looked at (reconcile) once");
-    assert_eq!(f.total(), 1);
+    assert_eq!(f.total(), 2, "the new credentials are read at once, past the spacing");
     s.stop();
 
     let f = Arc::new(Fx::new());
@@ -1238,7 +1247,25 @@ async fn a_changed_live_login_file_keeps_spacing_and_backoff_and_reads_a_new_acc
     advance(100).await;
     *stamp.lock() = "b".into();
     advance(60_000).await;
-    assert_eq!(f.total(), 1);
+    assert_eq!(f.total(), 2, "an error backoff ends with the new credentials");
+    s.stop();
+
+    let f = Arc::new(Fx::new());
+    let fx = f.clone();
+    let o = UsageOptions {
+        min_identity_gap_ms: 0.0,
+        ..f.options(
+            || vec![live_ref("claude:main", "uuid:A:-")],
+            move |r: &AccountRef| ready(fx.error(&r.id, "http-429", Some(600_000.0))),
+        )
+    };
+    let stamp = Arc::new(Mutex::new("a".to_string()));
+    let s = UsageService::new(stamped(&f, o, stamp.clone(), Arc::default(), true));
+    s.start();
+    advance(100).await;
+    *stamp.lock() = "b".into();
+    advance(60_000).await;
+    assert_eq!(f.total(), 1, "a rate-limit hold is never bypassed");
     s.stop();
 
     let f = Arc::new(Fx::new());
