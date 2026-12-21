@@ -5,13 +5,16 @@ pub mod atomic_write;
 pub mod crash_log;
 pub mod data_dir;
 pub mod dev_overrides;
+pub mod features;
 pub mod home;
 pub mod i18n;
 pub mod js_json;
 pub mod json_file;
 pub mod panic_guard;
 pub mod startup_timing;
+pub mod theme;
 pub mod time;
+pub mod usage;
 pub mod utf16;
 
 /// The product version (Cargo.toml, kept equal to package.json and tauri.conf.json by the release script). A build with the

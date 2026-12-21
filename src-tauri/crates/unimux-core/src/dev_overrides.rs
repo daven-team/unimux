@@ -4,7 +4,8 @@
 
 use std::path::PathBuf;
 
-/// Every override the app reads, in one place (INVENTORY: the 16 MC_* switches of 1.1.x, plus MC_SAFE_STORAGE_NAME of 1.2.0).
+/// Every override the app reads, in one place (INVENTORY: the 16 MC_* switches of 1.1.x, plus MC_SAFE_STORAGE_NAME of 1.2.0,
+/// plus the five 1.3.0 switches at the end).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DevOverrides {
     pub data_dir: Option<PathBuf>,
@@ -32,10 +33,20 @@ pub struct DevOverrides {
     /// 1.2.0 only: on Windows an agent cell types its launch line into the shell again (A/B and diagnosis); without it the
     /// agent CLI is the terminal's own process and the shell starts after it.
     pub agent_via_shell: bool,
+    /// 1.3.0: `MC_FEATURES`, the development feature switches (`agentMode=on,dashboard=off`, see `features.rs`).
+    pub features: Option<String>,
+    /// 1.3.0: `MC_FAKE_PROVIDERS`, the folder holding the fake provider binaries the harness runs instead of real CLIs.
+    pub fake_providers: Option<PathBuf>,
+    /// 1.3.0: `MC_CLOCK_OFFSET_MS`, milliseconds added to "now" in routines and waits.
+    pub clock_offset_ms: Option<i64>,
+    /// 1.3.0: `MC_PROVIDER_BLOCKLIST_URL`, replaces the URL of the provider blocklist.
+    pub provider_blocklist_url: Option<String>,
+    /// 1.3.0: `MC_PROVIDER_VERSIONS_FILE`, a JSON file `{ "<providerId>": "<version>" }` replacing registry version lookups.
+    pub provider_versions_file: Option<PathBuf>,
 }
 
 /// The names, for docs and the release check (a release binary must not read them).
-pub const OVERRIDE_NAMES: [&str; 19] = [
+pub const OVERRIDE_NAMES: [&str; 24] = [
     "MC_DATA_DIR",
     "MC_DEBUG_PORT",
     "MC_OFFSCREEN",
@@ -55,6 +66,11 @@ pub const OVERRIDE_NAMES: [&str; 19] = [
     "MC_UPDATE_FEED",
     "MC_UPDATE_PUBKEY",
     "MC_AGENT_VIA_SHELL",
+    "MC_FEATURES",
+    "MC_FAKE_PROVIDERS",
+    "MC_CLOCK_OFFSET_MS",
+    "MC_PROVIDER_BLOCKLIST_URL",
+    "MC_PROVIDER_VERSIONS_FILE",
 ];
 
 impl DevOverrides {
@@ -93,6 +109,11 @@ impl DevOverrides {
             update_feed: s("MC_UPDATE_FEED"),
             update_pubkey: s("MC_UPDATE_PUBKEY"),
             agent_via_shell: one("MC_AGENT_VIA_SHELL"),
+            features: s("MC_FEATURES"),
+            fake_providers: s("MC_FAKE_PROVIDERS").map(PathBuf::from),
+            clock_offset_ms: s("MC_CLOCK_OFFSET_MS").and_then(|v| v.trim().parse().ok()),
+            provider_blocklist_url: s("MC_PROVIDER_BLOCKLIST_URL"),
+            provider_versions_file: s("MC_PROVIDER_VERSIONS_FILE").map(PathBuf::from),
         }
     }
 
@@ -171,6 +192,24 @@ mod tests {
             assert_eq!(o.agent_via_shell, on, "{value:?}");
         }
         assert!(!DevOverrides::from_lookup_enabled(false, env(&[("MC_AGENT_VIA_SHELL", "1")])).agent_via_shell);
+    }
+
+    #[test]
+    fn new_overrides_are_read() {
+        let o = DevOverrides::from_lookup_enabled(true, |k| match k {
+            "MC_FEATURES" => Some("agentMode=on".into()),
+            "MC_FAKE_PROVIDERS" => Some("C:/fake".into()),
+            "MC_CLOCK_OFFSET_MS" => Some("-60000".into()),
+            "MC_PROVIDER_BLOCKLIST_URL" => Some("http://127.0.0.1:9/b.json".into()),
+            "MC_PROVIDER_VERSIONS_FILE" => Some("C:/v.json".into()),
+            _ => None,
+        });
+        assert_eq!(o.features.as_deref(), Some("agentMode=on"));
+        assert_eq!(o.fake_providers, Some(std::path::PathBuf::from("C:/fake")));
+        assert_eq!(o.clock_offset_ms, Some(-60000));
+        assert_eq!(o.provider_blocklist_url.as_deref(), Some("http://127.0.0.1:9/b.json"));
+        assert_eq!(o.provider_versions_file, Some(PathBuf::from("C:/v.json")));
+        assert_eq!(OVERRIDE_NAMES.len(), 24);
     }
 
     #[test]
