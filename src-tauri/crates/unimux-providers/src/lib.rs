@@ -1,6 +1,12 @@
 //! unimux 1.3.0: the provider registry (data and per-provider rules, no I/O).
 pub const CRATE_PURPOSE: &str = "provider registry";
 
+pub mod registry;
+pub mod types;
+
+pub use registry::{Registry, expand_placeholders, registry, validate};
+pub use types::*;
+
 #[cfg(test)]
 mod tests {
     #[test]

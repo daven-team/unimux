@@ -1,0 +1,55 @@
+use unimux_providers::{InstallMethod, ProviderId, Registry, expand_placeholders, registry, validate};
+
+#[test]
+fn provider_ids_accept_builtins_customs_and_endpoints() {
+    let claude = ProviderId::new("claude").expect("builtin");
+    assert_eq!(claude.as_str(), ProviderId::CLAUDE);
+    assert!(claude.is_builtin());
+    let custom = ProviderId::new("custom-my-gw").expect("custom");
+    assert!(!custom.is_builtin());
+    assert_eq!(custom.path_env_override(), "UNIMUX_CUSTOM_MY_GW_PATH");
+    assert_eq!(ProviderId::new("codex").unwrap().path_env_override(), "UNIMUX_CODEX_PATH");
+    assert!(ProviderId::new("endpoint-local1").is_some());
+    let long = format!("custom-{}", "a".repeat(41));
+    for bad in ["", "Claude", "shell", "nope", "custom-", "custom-UP", "endpoint-a_b", long.as_str()] {
+        assert!(ProviderId::new(bad).is_none(), "{bad} must be refused");
+    }
+    assert_eq!(serde_json::to_string(&claude).unwrap(), "\"claude\"");
+}
+
+#[test]
+fn embedded_registry_is_valid_and_starts_with_claude_and_codex() {
+    let r = registry();
+    assert_eq!(validate(r), Ok(()));
+    let ids: Vec<&str> = r.ids().collect();
+    assert_eq!(&ids[..2], &["claude", "codex"]);
+    let c = r.get("claude").expect("claude row");
+    assert_eq!(c.binary, "claude");
+    assert_eq!(c.update.version_source, "npm:@anthropic-ai/claude-code");
+    assert!(c.install.iter().any(|s| s.method == InstallMethod::Winget));
+    assert!(r.get("shell").is_none());
+}
+
+#[test]
+fn validate_reports_duplicates_bad_idle_and_dashes() {
+    let mut r: Registry = serde_json::from_str(include_str!("../registry.json")).unwrap();
+    let dup = r.providers[0].clone();
+    r.providers.push(dup);
+    r.providers[1].tui.as_mut().unwrap().idle_ms = 0;
+    r.providers[1].notes = "bad \u{2014} dash".into();
+    let errors = validate(&r).unwrap_err();
+    assert!(errors.iter().any(|e| e == "duplicate id: claude"), "{errors:?}");
+    assert!(errors.iter().any(|e| e == "codex: tui.idleMs must be 500..=30000"), "{errors:?}");
+    assert!(errors.iter().any(|e| e == "codex: notes contains a long dash"), "{errors:?}");
+}
+
+#[test]
+fn placeholders_expand_or_refuse() {
+    let env = |k: &str| (k == "LOCALAPPDATA").then(|| "C:\\Users\\a\\AppData\\Local".to_string());
+    assert_eq!(
+        expand_placeholders("%LOCALAPPDATA%\\Programs\\x", "C:\\Users\\a", &env).as_deref(),
+        Some("C:\\Users\\a\\AppData\\Local\\Programs\\x")
+    );
+    assert_eq!(expand_placeholders("~/.local/bin", "/Users/a", &env).as_deref(), Some("/Users/a/.local/bin"));
+    assert_eq!(expand_placeholders("%APPDATA%\\npm", "C:\\Users\\a", &env), None);
+}

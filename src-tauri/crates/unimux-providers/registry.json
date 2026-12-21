@@ -1,0 +1,171 @@
+{
+  "version": 1,
+  "providers": [
+    {
+      "id": "claude",
+      "displayName": "Claude Code",
+      "cliName": "claude",
+      "binary": "claude",
+      "agentBinary": null,
+      "binaryTraps": [],
+      "windowsFallbacks": [],
+      "macFallbacks": [],
+      "versionArgs": ["--version"],
+      "versionParse": "claude",
+      "tui": {
+        "args": [],
+        "resume": ["--resume", "{sessionId}"],
+        "sessionIdFlag": "--session-id",
+        "modelFlag": "--model",
+        "appendPromptFlag": "--append-system-prompt-file",
+        "idleMs": 2000
+      },
+      "agent": {
+        "transport": "claude-stream-json",
+        "argv": ["-p", "--output-format", "stream-json", "--input-format", "stream-json", "--verbose"],
+        "flavor": "claude",
+        "minVersion": null
+      },
+      "signIn": [{ "kind": "external", "hint": "accounts" }],
+      "signOut": null,
+      "statusProbe": null,
+      "accountHomeEnv": "CLAUDE_CONFIG_DIR",
+      "autoSwitch": "allowed",
+      "autoUpdateOff": { "env": [{ "name": "DISABLE_AUTOUPDATER", "value": "1" }], "args": [] },
+      "install": [
+        {
+          "method": "native",
+          "os": "win32",
+          "command": "irm https://claude.ai/install.ps1 | iex",
+          "needs": null,
+          "sourceUrl": "https://code.claude.com/docs/en/setup",
+          "verifiedAt": "2026-12-21"
+        },
+        {
+          "method": "native",
+          "os": "darwin",
+          "command": "curl -fsSL https://claude.ai/install.sh | bash",
+          "needs": null,
+          "sourceUrl": "https://code.claude.com/docs/en/setup",
+          "verifiedAt": "2026-12-21"
+        },
+        {
+          "method": "npm",
+          "os": "any",
+          "command": "npm install -g @anthropic-ai/claude-code",
+          "needs": "npm",
+          "sourceUrl": "https://code.claude.com/docs/en/setup",
+          "verifiedAt": "2026-12-21"
+        },
+        {
+          "method": "brew",
+          "os": "darwin",
+          "command": "brew install --cask claude-code",
+          "needs": "brew",
+          "sourceUrl": "https://code.claude.com/docs/en/setup",
+          "verifiedAt": "2026-12-21"
+        },
+        {
+          "method": "winget",
+          "os": "win32",
+          "command": "winget install Anthropic.ClaudeCode",
+          "needs": "winget",
+          "sourceUrl": "https://code.claude.com/docs/en/setup",
+          "verifiedAt": "2026-12-21"
+        }
+      ],
+      "update": { "command": null, "reinstall": true, "versionSource": "npm:@anthropic-ai/claude-code" },
+      "mcpInjection": "claude-mcp-config",
+      "instructionFile": "CLAUDE.md",
+      "skillFolders": [".claude/skills", "~/.claude/skills"],
+      "hooks": "claude",
+      "limits": "claude-oauth",
+      "reportsCost": true,
+      "redistributable": false,
+      "defaultEnabled": true,
+      "updatesByDefault": "cli",
+      "quirks": { "env": [], "windowsShell": null },
+      "docsUrl": "https://code.claude.com/docs/en/setup",
+      "notes": "Install rows mirror cli::status::install_command of 1.2.8 byte for byte."
+    },
+    {
+      "id": "codex",
+      "displayName": "Codex",
+      "cliName": "codex",
+      "binary": "codex",
+      "agentBinary": null,
+      "binaryTraps": [],
+      "windowsFallbacks": [],
+      "macFallbacks": [],
+      "versionArgs": ["--version"],
+      "versionParse": "codex",
+      "tui": {
+        "args": [],
+        "resume": ["resume", "{sessionId}"],
+        "sessionIdFlag": null,
+        "modelFlag": "--model",
+        "appendPromptFlag": null,
+        "idleMs": 2000
+      },
+      "agent": {
+        "transport": "codex-app-server",
+        "argv": ["app-server"],
+        "flavor": "codex",
+        "minVersion": null
+      },
+      "signIn": [{ "kind": "external", "hint": "accounts" }],
+      "signOut": null,
+      "statusProbe": null,
+      "accountHomeEnv": "CODEX_HOME",
+      "autoSwitch": "allowed",
+      "autoUpdateOff": { "env": [], "args": ["-c", "check_for_update_on_startup=false"] },
+      "install": [
+        {
+          "method": "native",
+          "os": "win32",
+          "command": "powershell -ExecutionPolicy ByPass -c \"irm https://chatgpt.com/codex/install.ps1 | iex\"",
+          "needs": null,
+          "sourceUrl": "https://github.com/openai/codex",
+          "verifiedAt": "2026-12-21"
+        },
+        {
+          "method": "native",
+          "os": "darwin",
+          "command": "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
+          "needs": null,
+          "sourceUrl": "https://github.com/openai/codex",
+          "verifiedAt": "2026-12-21"
+        },
+        {
+          "method": "npm",
+          "os": "any",
+          "command": "npm install -g @openai/codex",
+          "needs": "npm",
+          "sourceUrl": "https://github.com/openai/codex",
+          "verifiedAt": "2026-12-21"
+        },
+        {
+          "method": "brew",
+          "os": "darwin",
+          "command": "brew install --cask codex",
+          "needs": "brew",
+          "sourceUrl": "https://github.com/openai/codex",
+          "verifiedAt": "2026-12-21"
+        }
+      ],
+      "update": { "command": null, "reinstall": true, "versionSource": "npm:@openai/codex" },
+      "mcpInjection": "codex-c",
+      "instructionFile": "AGENTS.md",
+      "skillFolders": [".agents/skills", "~/.codex/skills"],
+      "hooks": "codex-notify",
+      "limits": "codex-wham",
+      "reportsCost": false,
+      "redistributable": false,
+      "defaultEnabled": true,
+      "updatesByDefault": "cli",
+      "quirks": { "env": [], "windowsShell": null },
+      "docsUrl": "https://github.com/openai/codex",
+      "notes": "Install rows mirror cli::status::install_command of 1.2.8 byte for byte. Skill folders are probed per installed version (.agents/skills, $CODEX_HOME/skills or .codex/skills)."
+    }
+  ]
+}
