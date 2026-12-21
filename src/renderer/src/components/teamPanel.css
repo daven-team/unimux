@@ -24,7 +24,7 @@
 .team-tab.on::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; border-radius: 2px 2px 0 0; background: var(--btn-primary-bg); }
 /* 1.1.3: a soft ring inside the tab instead of a hard box around it. */
 .team-tab:focus-visible { outline: none; }
-.team-tab:focus-visible::before { content: ''; position: absolute; inset: 5px 2px; border-radius: 6px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--focus-ring) 70%, transparent); pointer-events: none; }
+.team-tab:focus-visible::before { content: ''; position: absolute; inset: 5px 2px; border-radius: 6px; box-shadow: 0 0 0 1px var(--accent); pointer-events: none; }
 .team-tab-count { min-width: 16px; height: 16px; padding: 0 5px; box-sizing: border-box; border-radius: 8px; background: var(--bg-3); color: var(--text-2); font-size: 10px; font-weight: 600; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
 .team-tab-count.alert { background: var(--accent); color: #fff; }
 
@@ -33,7 +33,7 @@
 .team-new-task.on { background: var(--btn-bg-hover); }
 .team-icon-btn { width: var(--icon-btn); height: var(--icon-btn); flex: none; display: inline-grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); cursor: pointer; }
 .team-icon-btn:hover:not(:disabled) { background: var(--btn-ghost-hover); color: var(--text); }
-.team-icon-btn:focus-visible { outline: 1px solid var(--focus-ring); }
+.team-icon-btn:focus-visible { outline: 1px solid var(--accent); box-shadow: var(--focus-ring); }
 .team-icon-btn.paused { color: var(--working); }
 
 .team-banner { flex: none; display: flex; align-items: center; gap: 10px; padding: 5px 12px; font-size: 11.5px; border-bottom: 1px solid var(--border); }
@@ -53,7 +53,7 @@
 .team-group-head { display: flex; align-items: center; gap: 6px; padding: 6px 4px 3px; }
 .team-group-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 10.5px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; cursor: pointer; text-align: left; }
 .team-group-toggle:hover { color: var(--text-2); }
-.team-group-toggle:focus-visible, .team-group-action:focus-visible { outline: 1px solid var(--focus-ring); border-radius: 3px; }
+.team-group-toggle:focus-visible, .team-group-action:focus-visible { outline: 1px solid var(--accent); box-shadow: var(--focus-ring); border-radius: 3px; }
 .team-chev { display: inline-grid; transition: transform .12s; }
 .team-chev.closed { transform: rotate(-90deg); }
 @media (prefers-reduced-motion: reduce) { .team-chev { transition: none; } }
@@ -64,7 +64,7 @@
 .team-task-row, .team-thread-row { position: relative; width: 100%; display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 8px; align-items: start; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--text-2); font: inherit; text-align: left; cursor: pointer; }
 .team-task-row:hover, .team-thread-row:hover { background: var(--bg-hover); }
 .team-task-row.on, .team-thread-row.on { background: var(--accent-soft); }
-.team-task-row:focus-visible, .team-thread-row:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: -1px; }
+.team-task-row:focus-visible, .team-thread-row:focus-visible { outline: 1px solid var(--accent); box-shadow: var(--focus-ring); outline-offset: -1px; }
 .team-task-row.cancelled .team-row-title { color: var(--muted); text-decoration: line-through; text-decoration-color: #ffffff30; }
 .team-row-main, .team-agent-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .team-row-line { display: flex; align-items: center; gap: 6px; min-width: 0; }

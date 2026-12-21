@@ -25,7 +25,7 @@
 .switcher-pop-segments button { min-width: 0; height: 22px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; color: var(--text-2); font: inherit; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .switcher-pop-segments button:hover:not(:disabled) { color: var(--text); background: #ffffff0d; }
 .switcher-pop-segments button.on { background: #2e2e2e; color: var(--text); box-shadow: 0 1px 2px #0006; }
-.switcher-pop-segments button:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: -1px; }
+.switcher-pop-segments button:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 .switcher-pop-segments button:disabled { cursor: default; }
 .switcher-pop-thresholds { display: flex; flex-direction: column; gap: 4px; }
 .switcher-pop-threshold { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -39,4 +39,4 @@
 .switcher-pop-foot { margin-top: 10px; padding-top: 7px; border-top: 1px solid #2a2a2a; }
 .switcher-pop-link { padding: 2px 0; border: 0; background: none; color: var(--accent-text); font: inherit; font-size: 11px; cursor: pointer; }
 .switcher-pop-link:hover { text-decoration: underline; }
-.switcher-pop-link:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: 2px; border-radius: 3px; }
+.switcher-pop-link:focus-visible { outline: 1px solid var(--accent); box-shadow: var(--focus-ring); outline-offset: 2px; border-radius: 3px; }

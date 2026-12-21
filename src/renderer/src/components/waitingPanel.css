@@ -8,7 +8,7 @@
 .waiting-row.attention::before { background: var(--working); }
 .waiting-row.error::before { background: var(--error); }
 .waiting-row:hover { background: var(--bg-hover); }
-.waiting-row:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: -1px; }
+.waiting-row:focus-visible { outline: 1px solid var(--accent); box-shadow: var(--focus-ring); outline-offset: -1px; }
 .waiting-row.muted { opacity: .62; }
 .waiting-agent { display: grid; place-items: center; height: 18px; color: var(--muted); }
 .waiting-main { min-width: 0; display: flex; flex-direction: column; gap: 1px; }

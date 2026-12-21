@@ -48,7 +48,7 @@
   flex: 1 1 auto; min-width: 0; resize: vertical; font: inherit; line-height: 1.4; color: var(--text);
   background: var(--bg); border: 1px solid var(--border-2); border-radius: var(--radius-sm); padding: 4px 6px;
 }
-.queue-edit:focus, .queue-compose textarea:focus { outline: none; border-color: var(--focus-ring); }
+.queue-edit:focus, .queue-compose textarea:focus { outline: none; border-color: var(--accent); }
 .queue-item-actions { display: inline-flex; gap: 2px; flex: none; opacity: .55; }
 .queue-item:hover .queue-item-actions { opacity: 1; }
 .queue-compose { display: flex; padding: 6px 8px 0; border-top: 1px solid var(--border); }

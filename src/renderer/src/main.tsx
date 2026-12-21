@@ -7,6 +7,7 @@ import { TooltipHost } from './components/TooltipHost';
 import { CaptionButtons } from './components/CaptionButtons';
 import { installErrorReporting } from './errorReport';
 import './theme/tokens.css';
+import './theme/legacy.css';
 import './styles.css';
 import './components/statusStyles.css';
 import { watchSpinners } from '../../shared/spinSync';

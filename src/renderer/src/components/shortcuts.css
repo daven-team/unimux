@@ -27,8 +27,8 @@
 .shortcut-warning .keycap { margin-right: 4px; }
 .shortcut-row.problem .shortcut-name > span:first-child { color: #f3d9a4; }
 .shortcut-reason { font-size: 11px; line-height: 1.5; }
-.shortcut-recorder { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; width: 100%; padding: 8px 10px; background: #181818; border: 1px solid var(--focus-ring); border-radius: 6px; outline: none; }
-.shortcut-recorder:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus-ring) 35%, transparent); }
+.shortcut-recorder { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; width: 100%; padding: 8px 10px; background: #181818; border: 1px solid var(--accent); border-radius: 6px; outline: none; }
+.shortcut-recorder:focus-visible { box-shadow: var(--focus-ring); }
 .shortcut-prompt { color: var(--text); font-size: 11.5px; }
 .shortcut-held { font: 600 11px 'Cascadia Mono', Consolas, monospace; color: var(--text-2); }
 .shortcut-conflict { display: flex; flex-direction: column; gap: 8px; width: 100%; }

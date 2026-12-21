@@ -1,0 +1,54 @@
+/* The 1.2.8 style variables mapped onto the design tokens, so every surface takes the new look before it migrates.
+   Surfaces replace these names with tokens as they move onto the design system; this file shrinks and goes away. */
+:root {
+  --bg: var(--surface-chrome);
+  --bg-1: var(--surface-sidebar);
+  --bg-2: var(--surface-card);
+  --bg-3: var(--surface-field);
+  --bg-hover: var(--surface-hover);
+  --border: var(--border-subtle);
+  --border-2: var(--border-subtle);
+  --card-border: var(--border-subtle);
+  --git-field-border: var(--border-subtle);
+  --text: var(--text-primary);
+  --btn-fg: var(--text-primary);
+  --git-row-text: var(--text-primary);
+  --git-row-hover-text: var(--text-primary);
+  --text-2: var(--text-secondary);
+  --git-head-text: var(--text-secondary);
+  --muted: var(--text-muted);
+  --st-exited: var(--text-muted);
+  --st-idle: var(--text-muted);
+  --git-placeholder: var(--text-muted);
+  --working: var(--status-working);
+  --st-working: var(--status-working);
+  --waiting: var(--status-ok);
+  --st-done: var(--status-ok);
+  --st-ask: var(--status-waiting);
+  --error: var(--status-danger);
+  --st-error: var(--status-danger);
+  --warn: var(--status-warning);
+  --btn-radius: var(--radius-sm);
+  --radius: var(--radius-sm);
+  --radius-md: var(--radius-sm);
+  --btn-bg: var(--surface-field);
+  --git-field: var(--surface-field);
+  --git-field-focus: var(--surface-field);
+  --btn-bg-hover: var(--surface-track);
+  --btn-primary-bg: var(--accent);
+  --git-action: var(--accent);
+  --git-field-focus-border: var(--accent);
+  --btn-primary-bg-hover: var(--accent-text);
+  --git-action-hover: var(--accent-text);
+  --git-pill: var(--accent-text);
+  --btn-primary-fg: var(--text-on-accent);
+  --git-action-text: var(--text-on-accent);
+  --git-pill-text: var(--text-on-accent);
+  --btn-ghost-hover: var(--surface-hover);
+  --selection-bg: var(--accent-soft);
+  --card-bg: var(--surface-card);
+  --card-radius: var(--radius-lg);
+  --grid-bg: var(--surface-page);
+  --mono: var(--font-mono);
+  --cell-head: var(--cell-head-height);
+}

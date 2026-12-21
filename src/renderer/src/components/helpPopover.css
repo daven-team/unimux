@@ -7,7 +7,7 @@
 .help:hover, .help.on { color: #fff; border-color: #666; }
 /* In a panel title the ring shows only on hover and while the card is open. */
 .rpanel .help:not(:hover):not(.on) { border-color: transparent; }
-.help:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: 2px; }
+.help:focus-visible { outline: 1px solid var(--accent); box-shadow: var(--focus-ring); outline-offset: 2px; }
 
 .help-pop {
   position: fixed; left: 0; top: 0; z-index: 70; box-sizing: border-box;

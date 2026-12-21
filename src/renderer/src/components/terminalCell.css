@@ -291,10 +291,10 @@
 }
 
 /* ── body ───────────────────────────────────────────────────────────────── */
-/* The terminal and what is drawn over it (cards, drop hints, find). Overlays placed below the header (top: var(--cell-head))
-   start at the top of the body instead. */
+/* The terminal and what is drawn over it (cards, drop hints, find). Overlays placed below the header
+   (top: var(--cell-body-top, var(--cell-head))) start at the top of the body instead. */
 .terminal-cell > .cell-main {
-  --cell-head: 0px;
+  --cell-body-top: 0px;
   position: relative;
   flex: 1;
   min-height: 0;

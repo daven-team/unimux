@@ -1,6 +1,6 @@
 /* 1.1.5: the start card of an agent cell (CellStartCard.tsx): the panel of the SSH connecting card (sshConnect.css) with the
    provider mark, the title and the shared BusyRing; failed, the same panel with the error lines, the output and the buttons. */
-.cell-start { position: absolute; inset: var(--cell-head) 0 0 0; z-index: 3; overflow: auto; background: var(--card-bg); container-type: size; }
+.cell-start { position: absolute; inset: var(--cell-body-top, var(--cell-head)) 0 0 0; z-index: 3; overflow: auto; background: var(--card-bg); container-type: size; }
 .cell-start-frame { display: flex; min-height: 100%; padding: 14px; }
 .cell-start-panel {
   display: flex; flex-direction: column; width: 100%; max-width: 400px; min-width: 0; margin: auto;

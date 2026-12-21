@@ -19,7 +19,7 @@
 .find-expand:hover { background: var(--btn-ghost-hover); color: var(--text); }
 .find-expand span { display: grid; transition: transform .12s; }
 .find-expand span.open { transform: rotate(90deg); }
-.find-expand:focus-visible, .find-toggle:focus-visible, .find-button:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: -1px; }
+.find-expand:focus-visible, .find-toggle:focus-visible, .find-button:focus-visible { outline: 1px solid var(--accent); box-shadow: var(--focus-ring); outline-offset: -1px; }
 
 .find-field {
   display: flex; align-items: center; gap: 1px; width: 250px; min-width: 120px; flex: 0 1 auto; height: 26px; box-sizing: border-box;
@@ -65,5 +65,5 @@ mark.find-mark.current { background-color: #e2a33ccc; color: #16130c; box-shadow
 .find-host { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
 /* Find in a terminal cell (terminalFind.tsx): the widget floats at the top right of the terminal, below the cell header. */
-.terminal-find { position: absolute; top: var(--cell-head); left: 0; right: 0; height: 0; z-index: 12; }
+.terminal-find { position: absolute; top: var(--cell-body-top, var(--cell-head)); left: 0; right: 0; height: 0; z-index: 12; }
 .terminal-find .find-widget { right: 16px; }

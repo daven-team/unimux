@@ -5,14 +5,6 @@
    old quarter steps restyled the whole document every 320 ms and looked choppy). Not `linear`: that composites the window
    at the display rate, 144 Hz and more on fast screens (scripts/bench-perf.mjs, 8 working cells on a ~150 Hz screen, one
    run: linear 55 % of a core, 60 steps 24 %, 30 steps 16 %, 15 steps 12 %). The cost is per window, not per mark. Under reduced motion every mark stands still. */
-:root {
-  --st-working: #d8a650;
-  --st-done: #5fbf86;
-  --st-ask: #7ea7ef;
-  --st-error: #ec7474;
-  --st-exited: #7a7a7a;
-  --st-idle: #5a5a5a;
-}
 
 .smark { position: relative; flex: none; display: inline-block; color: var(--st-idle); }
 .smark.working { color: var(--st-working); }
