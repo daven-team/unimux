@@ -29,7 +29,7 @@ import type { AgentPromptOutcome, AgentPromptRequest } from '../../../shared/age
 import type { McpAppApi, McpAppRequest, McpConfirmRequest, McpSecretRequest } from '../../../shared/mcpApp';
 import type { FeatureFlags } from '../../../shared/features';
 import type { LedgerApi, LedgerChange } from '../../../shared/usageLedger';
-import type { BlockEntry, ProviderId, ProviderView } from '../../../shared/providers';
+import type { BlockEntry, LatestVersion, ProviderId, ProviderSignInState, ProviderView } from '../../../shared/providers';
 
 export type DetachResult = { ok: true; id: string } | { ok: false; error: string };
 import type { AppState, CellSession, Profile, ProjectDirectory, ProjectFilePreview, SessionInfo, UpdateState, Worktree, WorktreeInspection, WorktreeInspectResult, WorktreeRemoveResult } from '../../../shared/types';
@@ -389,6 +389,10 @@ export interface McApi {
     /** The names of the provider's secrets (never the values). */
     secretNames(id: ProviderId): Promise<string[]>;
   };
+  /** The newest published versions changed (the full map). */
+  on(channel: 'providers:versions', cb: (latest: Record<ProviderId, LatestVersion>) => void): () => void;
+  /** A provider sign-in moved on (browser opened, done, failed, timed out). */
+  on(channel: 'providers:signin', cb: (state: ProviderSignInState) => void): () => void;
 
   // ---- ledger (1.3.0) ----
   /** The usage ledger (Usage page, cell cost): tokens and costs from the transcripts, prices and plans. */

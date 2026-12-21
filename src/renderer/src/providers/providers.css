@@ -1,0 +1,17 @@
+/* The Providers page of Settings: layout only, the looks come from the primitives in ui/. */
+.providers-page { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; font-family: var(--font-ui); }
+.providers-default { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); align-items: start; gap: var(--space-5) var(--space-6); }
+
+.providers-group { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.providers-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.providers-title { margin: 0; color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.providers-search { flex: 0 1 240px; }
+.providers-loading { display: flex; flex-direction: column; gap: var(--space-5); }
+
+/* The switch of a row is a state, not a shortcut: it shows without hovering the row. */
+.providers-row > .ui-item-actions { gap: var(--space-3); opacity: 1; }
+.providers-row .ui-item-meta { gap: var(--space-4); }
+.providers-version { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.providers-switch { display: inline-flex; padding: var(--space-2); }
+/* The hover goes to the wrapper with the tooltip (a disabled button takes no pointer events). */
+.providers-switch .ui-switch:disabled { pointer-events: none; }

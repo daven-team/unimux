@@ -3,6 +3,7 @@
 // the env names a provider's env list may never set, and the shared types of the `providers:` IPC domain. Pure, no I/O.
 import { PROVIDER_REGISTRY, isBuiltinProviderId, type BuiltinProviderId, type ProviderUiDescriptor } from './providers.gen';
 import type { InstallOption, InstallStartResult } from './cliInstall';
+import type { MessageKey } from './i18n';
 
 /** A built-in registry id, `custom-<slug>` (settings.customProviders) or `endpoint-<slug>` (settings.endpoints). */
 export type ProviderId = string;
@@ -316,4 +317,62 @@ export function defaultProfileId(state: DefaultProfileSource): string {
   }
   if (state.profiles.some((p) => p.id === lastProfileId)) return lastProfileId;
   return state.profiles[0]?.id ?? lastProfileId;
+}
+
+// ── the Providers page ───────────────────────────────────────────────────────
+
+/** The colour role of a status badge (a part of the design system's `Tone`). */
+export type ProviderStatusTone = 'neutral' | 'accent' | 'ok' | 'warning' | 'danger';
+
+const STATUS_TONES: Readonly<Record<ProviderStatusKind, ProviderStatusTone>> = {
+  connected: 'ok',
+  connecting: 'neutral',
+  signInNeeded: 'warning',
+  notInstalled: 'neutral',
+  updateAvailable: 'accent',
+  updateRequired: 'danger',
+  disabled: 'neutral',
+  error: 'danger',
+};
+
+export const statusTone = (kind: ProviderStatusKind): ProviderStatusTone => STATUS_TONES[kind];
+
+/** The status names the page shows (Polish keys of providerMessages and the shared tables). */
+export const STATUS_LABEL_KEYS: Readonly<Record<ProviderStatusKind, MessageKey>> = {
+  connected: 'Połączony',
+  connecting: 'Łączenie',
+  signInNeeded: 'Wymaga logowania',
+  notInstalled: 'Nie zainstalowano',
+  updateAvailable: 'Dostępna aktualizacja',
+  updateRequired: 'Wymagana aktualizacja',
+  disabled: 'Wyłączony',
+  error: 'Błąd',
+};
+
+/** The statuses of the upper list: working providers and those that need the user's attention. */
+const CONNECTED_KINDS: ReadonlySet<ProviderStatusKind> = new Set<ProviderStatusKind>(['connected', 'connecting', 'updateAvailable', 'updateRequired', 'signInNeeded']);
+
+/** The two lists of the page, each in the order of `views`; `query` keeps the rows whose name or id contains it. */
+export function groupProviders(views: readonly ProviderView[], query: string): { connected: ProviderView[]; others: ProviderView[] } {
+  const wanted = query.trim().toLowerCase();
+  const connected: ProviderView[] = [];
+  const others: ProviderView[] = [];
+  for (const view of views) {
+    if (wanted && !view.displayName.toLowerCase().includes(wanted) && !view.id.toLowerCase().includes(wanted)) continue;
+    (view.enabled && CONNECTED_KINDS.has(view.status) ? connected : others).push(view);
+  }
+  return { connected, others };
+}
+
+/**
+ * The rows with the on/off choices of the settings on top, so a switch answers at once instead of after the next list: a
+ * provider just turned off reads as disabled, one just turned on as connecting until the app has checked it.
+ */
+export function withProviderChoices(views: readonly ProviderView[], prefs: Readonly<Record<ProviderId, ProviderPrefs>> | undefined): ProviderView[] {
+  return views.map((view) => {
+    const enabled = prefs?.[view.id]?.enabled;
+    if (enabled === undefined || enabled === view.enabled) return view;
+    if (!enabled) return { ...view, enabled, status: 'disabled' };
+    return { ...view, enabled, status: view.status === 'disabled' ? 'connecting' : view.status };
+  });
 }

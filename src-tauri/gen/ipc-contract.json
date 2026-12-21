@@ -13,7 +13,7 @@
   "channels": 240,
   "invokeChannels": 196,
   "sendChannels": 44,
-  "events": 50
+  "events": 52
  },
  "ports": [
   "mc:pty-port",
@@ -2290,6 +2290,28 @@
     {
      "name": "request",
      "type": "McpSecretRequest",
+     "optional": false
+    }
+   ]
+  },
+  {
+   "name": "providers:versions",
+   "domain": "providers",
+   "params": [
+    {
+     "name": "latest",
+     "type": "Record<ProviderId, LatestVersion>",
+     "optional": false
+    }
+   ]
+  },
+  {
+   "name": "providers:signin",
+   "domain": "providers",
+   "params": [
+    {
+     "name": "state",
+     "type": "ProviderSignInState",
      "optional": false
     }
    ]
