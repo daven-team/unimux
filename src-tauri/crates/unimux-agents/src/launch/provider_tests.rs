@@ -183,3 +183,26 @@ fn a_custom_command_that_is_an_absolute_program_path_starts_directly() {
     assert_eq!(cmd.file, command);
     assert!(cmd.cmdline.ends_with("gw.exe\" --fast"), "{}", cmd.cmdline);
 }
+
+#[test]
+fn codex_extra_args_stand_right_after_codex_in_the_line_and_the_direct_start() {
+    let codex = Profile { cli: "codex".into(), args: "--full-auto".into() };
+    let extra_args = unimux_providers::flavor::codex_env_overrides(&[(
+        "OPENAI_BASE_URL".to_string(),
+        "https://gw.example/v1?a=1&b=2".to_string(),
+    )]);
+    let line = |shell| {
+        let opts = LaunchOptions { shell, extra_args: extra_args.clone(), ..Default::default() };
+        build_cli_command(&codex, &opts).unwrap().unwrap()
+    };
+    assert!(line(Shell::Pwsh).starts_with("codex -c 'model_provider=\"unimux-gateway\"' -c "));
+    assert!(line(Shell::Zsh).contains("-c 'model_providers.unimux-gateway.base_url=\"https://gw.example/v1?a=1&b=2\"' "));
+    assert!(line(Shell::Cmd).contains("-c \"model_providers.unimux-gateway.base_url='https://gw.example/v1?a=1&b=2'\" "));
+    assert!(line(Shell::Pwsh).ends_with(" -c tui.notifications=true --full-auto"));
+    let opts = LaunchOptions { extra_args: extra_args.clone(), ..Default::default() };
+    let direct = super::direct::cli_args(&codex, &opts).unwrap();
+    assert_eq!(direct[..extra_args.len()], extra_args);
+    // Claude ignores them.
+    let claude = Profile { cli: "claude".into(), args: String::new() };
+    assert_eq!(build_cli_command(&claude, &opts), build_cli_command(&claude, &LaunchOptions::default()));
+}

@@ -18,7 +18,7 @@
 pub mod install;
 pub mod prompt;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, LazyLock, OnceLock, Weak};
@@ -45,7 +45,8 @@ use crate::context::AppContext;
 static DETECTOR: OnceLock<Arc<CliDetector>> = OnceLock::new();
 
 /// The detector, created on first use with the real I/O: settings.shell of the live state decides the probe shell;
-/// `MC_CLI_NO_REGISTRY` / `MC_CLI_PROBE_PROFILE` only in dev-overrides builds (the struct is empty in release).
+/// `MC_CLI_NO_REGISTRY` / `MC_CLI_PROBE_PROFILE` only in dev-overrides builds (the struct is empty in release). Which
+/// providers it may probe and the binaries the user set come from `crate::providers::ProviderService` (1.3.0).
 pub fn cli_detector(ctx: &Arc<AppContext>) -> Arc<CliDetector> {
     DETECTOR
         .get_or_init(|| {
@@ -63,19 +64,6 @@ pub fn cli_detector(ctx: &Arc<AppContext>) -> Arc<CliDetector> {
             detector.on_change(move |map| {
                 events.emit(Scope::Broadcast, "cli:changed", vec![serde_json::to_value(map).unwrap_or(Value::Null)]);
             });
-            // Which providers may be detected and the binary paths the user set follow the settings (1.3.0; PR-3c moves
-            // this into the provider service and adds custom providers).
-            let providers_on = ctx.features.on(unimux_core::features::FeatureId::Providers);
-            let apply = {
-                let detector = detector.clone();
-                move |state: &Value| {
-                    let (enabled, overrides) = provider_settings(state, providers_on);
-                    detector.set_binary_overrides(overrides);
-                    detector.set_enabled_providers(enabled);
-                }
-            };
-            apply(&ctx.state.get());
-            ctx.state.on_change(move |change| apply(&change.snapshot.state));
             detector
         })
         .clone()
@@ -103,31 +91,8 @@ fn first_paint(ctx: &Arc<AppContext>) -> Arc<dyn Fn() -> futures::future::BoxFut
     })
 }
 
-/// The providers other than Claude and Codex the user turned on (`settings.providers[id].enabled`; none while the
-/// `providers` feature is off) and every `settings.providers[id].binaryPath`.
-fn provider_settings(state: &Value, providers_on: bool) -> (BTreeSet<String>, BTreeMap<String, String>) {
-    let mut enabled = BTreeSet::new();
-    let mut overrides = BTreeMap::new();
-    let Some(prefs) = state.get("settings").and_then(|s| s.get("providers")).and_then(Value::as_object) else {
-        return (enabled, overrides);
-    };
-    for (id, pref) in prefs {
-        if let Some(path) = pref.get("binaryPath").and_then(Value::as_str) {
-            overrides.insert(id.clone(), path.to_string());
-        }
-        let builtin = unimux_providers::ProviderId::new(id).is_some_and(|p| p.is_builtin());
-        if providers_on
-            && builtin
-            && !matches!(id.as_str(), "claude" | "codex")
-            && pref.get("enabled").and_then(Value::as_bool) == Some(true)
-        {
-            enabled.insert(id.clone());
-        }
-    }
-    (enabled, overrides)
-}
-
 fn register_cli(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
+    crate::providers::ProviderService::get(ctx);
     let detector = cli_detector(ctx);
     // Offscreen check builds never start the user's browser (a smoke test sends this very message).
     let headless = ctx.overrides.offscreen;
@@ -547,23 +512,6 @@ mod tests {
         fn allowed(&self, _: &Caller) -> bool {
             true
         }
-    }
-
-    #[test]
-    fn provider_settings_turn_on_only_enabled_builtins_while_the_feature_is_on() {
-        let state = json!({ "settings": { "providers": {
-            "claude": { "enabled": true, "binaryPath": "/opt/claude" },
-            "gemini": { "enabled": true },
-            "qwen": { "enabled": false, "binaryPath": "/opt/qwen" },
-            "custom-x": { "enabled": true },
-        } } });
-        let (enabled, overrides) = provider_settings(&state, true);
-        assert_eq!(enabled.into_iter().collect::<Vec<_>>(), vec!["gemini".to_string()]);
-        assert_eq!(overrides.get("claude").map(String::as_str), Some("/opt/claude"));
-        assert_eq!(overrides.get("qwen").map(String::as_str), Some("/opt/qwen"));
-        let (enabled, _) = provider_settings(&state, false);
-        assert!(enabled.is_empty(), "the feature switch off turns every new provider off");
-        assert!(provider_settings(&json!({}), true).0.is_empty());
     }
 
     #[test]

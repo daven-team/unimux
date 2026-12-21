@@ -144,6 +144,8 @@ pub struct AppContext {
     /// 1.3.0 (plan 07): the usage ledger, started after the first paint when the `usageLedger` switch is on
     /// (`ledger_wiring::ensure_ledger`).
     pub ledger: OnceLock<Arc<unimux_usage::LedgerService>>,
+    /// 1.3.0 (plan 04): the providers, their environment, secrets and versions (`ProviderService::get`).
+    pub providers: OnceLock<Arc<crate::providers::ProviderService>>,
 }
 
 impl AppContext {
@@ -274,6 +276,7 @@ impl AppContext {
             #[cfg(feature = "test-bridge")]
             test_loaded,
             ledger: OnceLock::new(),
+            providers: OnceLock::new(),
         })
     }
 

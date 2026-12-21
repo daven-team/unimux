@@ -265,6 +265,11 @@ export async function spawnCell(cellId: string, mode: 'new' | 'resume', opts: { 
     const text = tr('Dostawca {name} jest niedostępny. Komórka uruchomiła zwykłą powłokę.', { name: providerDisplayName(r.providerUnavailable, getS().settings as ProviderNameSource) });
     setUi((ui) => ({ cellNotices: { ...ui.cellNotices, [cellId]: text } }));
   }
+  if (r.ok && r.versionBlocked) {
+    const { version, reason } = r.versionBlocked;
+    const text = tr('{name} {version} ma znane problemy: {reason}. Zaktualizuj, gdy możesz.', { name: providerDisplayName(profile.cli, getS().settings as ProviderNameSource), version, reason: reason.trim().replace(/\.+$/, '') });
+    setUi((ui) => ({ cellNotices: { ...ui.cellNotices, [cellId]: text } }));
+  }
   if (!r.ok && r.cliMissing) {
     // The renderer's picture was stale (still unknown): main knows the CLI is missing.
     const cli = r.cliMissing;

@@ -38,6 +38,7 @@ pub fn options(v: &Value) -> LaunchOptions {
         system_prompt: s(v, "systemPrompt"),
         exit_url: s(v, "exitUrl"),
         descriptor: None,
+        extra_args: Vec::new(),
         updates_by_unimux: v.get("updatesByUnimux").and_then(Value::as_bool).unwrap_or(false),
     }
 }

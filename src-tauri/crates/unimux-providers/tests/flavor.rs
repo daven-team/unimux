@@ -106,3 +106,32 @@ fn spawn_env_adds_auto_update_off_only_when_unimux_updates() {
         assert!(oc.iter().any(|(k, v)| k == "SHELL" && v.starts_with("%SystemRoot%")));
     }
 }
+
+#[test]
+fn codex_gateway_env_becomes_config_overrides() {
+    let args = unimux_providers::flavor::codex_env_overrides(&[("OPENAI_BASE_URL".into(), "https://gw.example/v1".into())]);
+    assert!(args.windows(2).any(|w| w[0] == "-c" && w[1] == "model_providers.unimux-gateway.base_url=\"https://gw.example/v1\""));
+    assert!(unimux_providers::flavor::codex_env_overrides(&[]).is_empty());
+}
+
+#[test]
+fn codex_gateway_overrides_are_complete_and_refuse_a_url_with_quotes() {
+    let env = |url: &str| [("OPENAI_BASE_URL".to_string(), url.to_string())];
+    assert_eq!(
+        unimux_providers::flavor::codex_env_overrides(&env(" https://gw.example/v1 ")),
+        [
+            "-c",
+            "model_provider=\"unimux-gateway\"",
+            "-c",
+            "model_providers.unimux-gateway.name=\"unimux-gateway\"",
+            "-c",
+            "model_providers.unimux-gateway.base_url=\"https://gw.example/v1\"",
+            "-c",
+            "model_providers.unimux-gateway.env_key=\"OPENAI_API_KEY\"",
+        ]
+    );
+    for bad in ["", "  ", "https://a/\" & calc", "https://a/'x", "https://a b", "https://a\\b", "https://a\nb"] {
+        let args = unimux_providers::flavor::codex_env_overrides(&env(bad));
+        assert!(args.is_empty(), "{bad:?}: {args:?}");
+    }
+}

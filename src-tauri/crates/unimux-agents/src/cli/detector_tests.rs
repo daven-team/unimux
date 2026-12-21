@@ -963,3 +963,29 @@ async fn refresh_all_scans_enabled_providers_after_claude_and_codex_and_a_turned
     assert_eq!(t.d.peek_provider("gemini"), None);
     assert!(t.d.peek(Claude).is_some());
 }
+
+#[tokio::test]
+async fn custom_providers_are_found_by_their_own_command() {
+    let custom = |command: &str| {
+        let item =
+            serde_json::json!({ "id": "custom-gw", "name": "GW", "command": command, "args": [], "env": [], "mode": "cli" });
+        BTreeMap::from([("custom-gw".to_string(), unimux_providers::custom::descriptor_for_custom(&item).unwrap())])
+    };
+    let t = plain(World {
+        env: env(&[("PATH", "/usr/bin:/opt/bin"), ("SHELL", "/bin/zsh")]),
+        files: set(&["/opt/bin/gw", "/srv/gw2"]),
+        ..world()
+    });
+    let status = |command: &'static str| {
+        t.d.set_custom_descriptors(custom(command));
+        let d = t.d.clone();
+        async move { d.get_provider(&pid("custom-gw"), GetOptions::default()).await }
+    };
+    assert_eq!(status("gw").await.path.as_deref(), Some("/opt/bin/gw"));
+    // Another command drops the earlier result; a path is that file and nothing else.
+    let s = status("/srv/gw2").await;
+    assert_eq!((s.path.as_deref(), s.source), (Some("/srv/gw2"), Some(CliSource::Override)));
+    assert_eq!(status("/srv/none").await.state, CliState::Missing);
+    // A path relative to the cell's folder is never called missing.
+    assert_eq!(status("./gw").await.state, CliState::Unknown);
+}

@@ -22,7 +22,9 @@
 //!    typed line stays where that is not certain (unimux-agents launch::direct) and with MC_AGENT_VIA_SHELL=1.
 //!
 //! 1.3.0 (Task CL-1b): the launch plan (`pty_provider::launch_plan`) picks the path first. Claude and Codex keep theirs
-//! (Claude only gains `DISABLE_AUTOUPDATER=1` when the user lets unimux update it). Another enabled provider gets its own
+//! (Claude only gains `DISABLE_AUTOUPDATER=1` when the user lets unimux update it). Every agent cell gets the environment the
+//! user gave its provider, secrets included (`ProviderService::spawn_env`, Task PR-3c); a Codex gateway also needs `-c`
+//! overrides. A version on the blocklist still starts and the answer names the reason (`versionBlocked`). Another enabled provider gets its own
 //! detection, its registry env, no MCP and no hook files, and its startup prompt goes through the prompt queue
 //! (`promptViaQueue`). An unavailable provider (unknown id, turned off, the feature off) starts the plain shell and the
 //! answer names it (`providerUnavailable`).
@@ -49,6 +51,7 @@ use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;
 use unimux_core::utf16::js_trim;
 use unimux_ipc::RouterBuilder;
+use unimux_providers::ProviderId;
 use unimux_pty::manager::{AgentLaunch, SpawnRequest};
 use unimux_pty::shell::ShellKind;
 use unimux_state::normalize::js::truthy;
@@ -57,6 +60,7 @@ use super::pty_provider::{self, ProviderLaunch};
 use super::{end_cell_mcp, host, service};
 use crate::context::AppContext;
 use crate::hooks::PLATFORM;
+use crate::providers::{ProviderService, cli_block_warning, set_env};
 
 /// How long a spawn waits for its CLI's detection (index.ts `CLI_WAIT_MS`).
 pub const CLI_WAIT_MS: u64 = 7000;
@@ -262,12 +266,37 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
             }));
         }
     }
-    let base = match provider {
+    let mut base = match provider {
         Some((id, ..)) => detector.apply_env_for(base_env(cell), Some(id)).await,
         None => detector.apply_env(base_env(cell), cli).await,
     };
     // The version of the claude this cell's PATH really starts (an older install earlier on the PATH must not get http hooks).
     let claude_version = if is_claude { detector.version_for(CliId::Claude, &base, VERSION_WAIT_MS).await } else { None };
+    // What the user gave the provider (its settings and secrets). The secrets are decrypted off the async threads.
+    let agent = match &plan {
+        ProviderLaunch::Claude => ProviderId::new(ProviderId::CLAUDE),
+        ProviderLaunch::Codex => ProviderId::new(ProviderId::CODEX),
+        ProviderLaunch::Provider { id, .. } => Some(id.clone()),
+        ProviderLaunch::Shell | ProviderLaunch::Unavailable { .. } => None,
+    };
+    let mut extra_args = Vec::new();
+    let mut version_blocked = None;
+    if let Some(id) = agent {
+        let service = ProviderService::get(ctx);
+        service.refresh_blocklist();
+        let version = claude_version.clone().or_else(|| service.version(&id));
+        version_blocked = cli_block_warning(id.as_str(), version.as_deref(), &service.blocklist())
+            .map(|entry| json!({ "version": version, "reason": entry.reason }));
+        let read = move || (service.spawn_env(&id), service.extra_args(&id));
+        let (env, args) = tauri::async_runtime::spawn_blocking(read).await.map_err(|e| e.to_string())?;
+        extra_args = args;
+        for (name, value) in env {
+            // The cell's own id is unimux's: the hooks find the cell by it.
+            if !name.eq_ignore_ascii_case("MC_CELL_ID") {
+                set_env(&mut base, name, value);
+            }
+        }
+    }
     if host().kill_count(cell) != kills_before {
         return Ok(json!({ "ok": true })); // the cell was closed while the CLI was being looked up
     }
@@ -350,13 +379,6 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     if is_claude {
         bypass_proxy_for_hooks(&mut env, PLATFORM);
     }
-    let home = unimux_core::home::home_dir().to_string_lossy().into_owned();
-    if is_claude && let Some(claude) = unimux_providers::registry().get("claude") {
-        pty_provider::apply_spawn_env(&mut env, claude, pty_provider::updates_by_unimux(&state, claude), &home);
-    }
-    if let Some((_, d, updates_by_unimux)) = provider {
-        pty_provider::apply_spawn_env(&mut env, d, updates_by_unimux, &home);
-    }
     // The token reaches Claude through its per-cell --mcp-config file only; Codex can only read it from a variable. 1.2.8:
     // a cell without a role gets it too while Settings > Agents allows unimux tools for agents (app tools, no team tools).
     // Providers beyond Claude and Codex get MCP through Agent mode only.
@@ -404,6 +426,7 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         exit_url,
         descriptor: provider.map(|(_, d, _)| d.clone()),
         updates_by_unimux: provider.is_some_and(|(_, _, by_unimux)| by_unimux),
+        extra_args,
     };
     let command = launch::build_launch_command(profile, &opts).map_err(str::to_string)?;
     // Windows: the CLI as the terminal's own process (no shell idles under it), the shell after it; the line stays the
@@ -449,6 +472,9 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     let mut answer = json!({ "ok": true, "startedWithPrompt": initial_prompt.is_some() });
     if prompt_via_queue {
         answer["promptViaQueue"] = Value::Bool(true);
+    }
+    if let Some(blocked) = version_blocked {
+        answer["versionBlocked"] = blocked;
     }
     if let ProviderLaunch::Unavailable { id } = &plan {
         answer["providerUnavailable"] = Value::String(id.clone());

@@ -3,32 +3,25 @@
 //! PR-3a: the secret channels. `providers:secret:set(id, name, value | null)` saves or removes one secret env variable of a
 //! provider in `<data>/providers/vault.json`; `providers:secret:names(id)` answers the names only. Values are never logged,
 //! never echoed and never put in an error message.
+//!
+//! PR-3c: `providers:list` (the rows of the Providers page), `providers:diagnostics(id)` (the redacted text for an issue) and
+//! `providers:blocklist` (the blocked versions), all answered by [`ProviderService`].
 
-use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::collections::BTreeMap;
+use std::sync::Arc;
 
-use parking_lot::Mutex;
 use serde_json::{Value, json};
 use unimux_ipc::{IpcError, RouterBuilder};
 use unimux_providers::ProviderId;
 use unimux_state::normalize::providers::is_reserved_env;
 
 use crate::context::AppContext;
+use crate::providers::ProviderService;
 use crate::vault::SecretVault;
 
-/// The vault of each data dir, opened once (PR-3c moves the ownership into `ProviderService`).
-static VAULTS: OnceLock<Mutex<HashMap<PathBuf, Arc<SecretVault>>>> = OnceLock::new();
-
-/// The provider vault of `ctx` (`<data>/providers/vault.json`), opened on the first call. Reading the file opens no key.
+/// The provider vault of `ctx` (`<data>/providers/vault.json`), the one of its [`ProviderService`].
 pub fn vault_for(ctx: &Arc<AppContext>) -> Arc<SecretVault> {
-    let path = ctx.data_dir.join("providers").join("vault.json");
-    VAULTS
-        .get_or_init(Default::default)
-        .lock()
-        .entry(path.clone())
-        .or_insert_with(|| Arc::new(SecretVault::open(path, ctx.safe_storage.clone())))
-        .clone()
+    ProviderService::get(ctx).vault()
 }
 
 /// A provider id the vault keeps secrets for: a built-in id, or a custom provider or endpoint the settings list.
@@ -82,7 +75,58 @@ async fn blocking<T: Send + 'static>(command: &str, f: impl FnOnce() -> T + Send
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| IpcError::failed(command, e.to_string()))
 }
 
+/// The install methods of Claude and Codex as the install window offers them (the prerequisites are cached by the install
+/// manager). PR-4a adds the other providers.
+async fn install_options() -> BTreeMap<String, Vec<Value>> {
+    let mut out = BTreeMap::new();
+    let Some(manager) = crate::commands::agents::install::install_manager() else { return out };
+    for id in [ProviderId::CLAUDE, ProviderId::CODEX] {
+        if let Some(Value::Array(options)) = manager.options(&json!(id)).await.map(|mut o| o["options"].take()) {
+            out.insert(id.to_string(), options);
+        }
+    }
+    out
+}
+
+/// The system as the diagnostics name it.
+fn os_name(ctx: &AppContext) -> String {
+    let build = if ctx.windows_build > 0 { format!(" build {}", ctx.windows_build) } else { String::new() };
+    format!("{}{build} ({})", std::env::consts::OS, std::env::consts::ARCH)
+}
+
+fn register_reads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
+    // Open channel like cli:status: cached results only, it starts no detection.
+    let service = ProviderService::get(ctx);
+    r.invoke("providers:list", move |call| {
+        let service = service.clone();
+        async move {
+            service.refresh_blocklist();
+            let options = install_options().await;
+            let views = service.views(&|id| options.get(id).cloned().unwrap_or_default());
+            serde_json::to_value(views).map_err(|e| call.fail(e.to_string()))
+        }
+    });
+    let (c, service) = (Arc::downgrade(ctx), ProviderService::get(ctx));
+    r.invoke("providers:diagnostics", move |call| {
+        let (c, service) = (c.clone(), service.clone());
+        async move {
+            let id: String = call.arg_as(0)?;
+            let Some(ctx) = c.upgrade() else { return Err(call.fail("app is closing")) };
+            service.diagnostics(&id, &os_name(&ctx)).map(Value::String).ok_or_else(|| call.fail("unknown provider"))
+        }
+    });
+    let service = ProviderService::get(ctx);
+    r.invoke("providers:blocklist", move |_| {
+        let service = service.clone();
+        async move {
+            service.refresh_blocklist();
+            Ok(json!(service.blocklist()))
+        }
+    });
+}
+
 pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
+    register_reads(r, ctx);
     let (c, vault) = (Arc::downgrade(ctx), vault_for(ctx));
     r.invoke("providers:secret:set", move |call| {
         let (c, vault) = (c.clone(), vault.clone());

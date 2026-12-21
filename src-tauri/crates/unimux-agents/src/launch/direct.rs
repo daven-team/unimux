@@ -99,6 +99,7 @@ pub fn cli_args(profile: &Profile, opts: &LaunchOptions) -> Option<Vec<String>> 
             }
         }
         "codex" => {
+            opts.extra_args.iter().for_each(|a| push(a));
             if opts.resume
                 && let Some(id) = session
             {

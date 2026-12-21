@@ -172,7 +172,6 @@ impl SecretVault {
 
     /// The decrypted secrets of `owner` for a spawn's environment, sorted by name. A value that does not decrypt (another
     /// machine's key, a damaged file) is left out. Never logged.
-    #[cfg_attr(not(test), allow(dead_code))] // PR-3c: ProviderService::spawn_env; plan 09: the MCP server env.
     pub fn env_for(&self, owner: &str) -> Vec<(String, String)> {
         let encrypted: Vec<(String, String)> = self
             .file

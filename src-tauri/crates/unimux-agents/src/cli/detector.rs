@@ -134,6 +134,8 @@ pub struct CliDetector {
     inner: Mutex<Inner>,
     /// Provider id -> `settings.providers[id].binaryPath` (1.3.0).
     overrides: Mutex<BTreeMap<String, String>>,
+    /// The descriptors of the user's custom providers and endpoints (1.3.0), by id: the registry does not know them.
+    customs: Mutex<BTreeMap<String, ProviderDescriptor>>,
     /// Providers other than Claude and Codex that may be detected; None = never configured (no gate).
     enabled: Mutex<Option<BTreeSet<String>>>,
     /// At most [`MAX_PARALLEL_PROBES`] provider detections at once.
@@ -146,6 +148,7 @@ impl CliDetector {
             deps,
             inner: Mutex::new(Inner::default()),
             overrides: Mutex::new(BTreeMap::new()),
+            customs: Mutex::new(BTreeMap::new()),
             enabled: Mutex::new(None),
             probes: tokio::sync::Semaphore::new(MAX_PARALLEL_PROBES),
         })
@@ -177,16 +180,38 @@ impl CliDetector {
             *current = overrides;
             changed
         };
-        if changed.is_empty() {
+        self.drop_results(&changed);
+    }
+
+    /// The descriptors of the user's custom providers and endpoints; every id whose descriptor changed is detected again on
+    /// its next `get`.
+    pub fn set_custom_descriptors(&self, customs: BTreeMap<String, ProviderDescriptor>) {
+        let changed: Vec<String> = {
+            let mut current = self.customs.lock();
+            let ids: BTreeSet<&String> = current.keys().chain(customs.keys()).collect();
+            let changed = ids.into_iter().filter(|id| current.get(*id) != customs.get(*id)).cloned().collect();
+            *current = customs;
+            changed
+        };
+        self.drop_results(&changed);
+    }
+
+    /// Forgets the results of `ids`; a detection that still runs with the old settings does not land in the cache.
+    fn drop_results(&self, ids: &[String]) {
+        if ids.is_empty() {
             return;
         }
         let mut g = self.inner.lock();
-        // A detection that still runs with the old path must not land in the cache.
         g.generation += 1;
-        for id in &changed {
+        for id in ids {
             g.cache.remove(id);
             g.inflight.remove(id);
         }
+    }
+
+    /// The registry row of a provider, else the descriptor the user's settings made for it.
+    fn descriptor(&self, id: &str) -> Option<ProviderDescriptor> {
+        registry().get(id).cloned().or_else(|| self.customs.lock().get(id).cloned())
     }
 
     /// The providers other than Claude and Codex the user turned on. Once called, every other id answers `unknown` /
@@ -588,7 +613,8 @@ impl CliDetector {
     }
 
     async fn detect_now(self: &Arc<Self>, id: &ProviderId) -> CliStatus {
-        let descriptor = registry().get(id.as_str());
+        let descriptor = self.descriptor(id.as_str());
+        let descriptor = descriptor.as_ref();
         if let Some(path) = self.override_for(id) {
             if !self.deps.is_file(path.clone()).await {
                 return CliStatus::new(id.clone(), CliState::Missing, Some(CliReason::OverrideMissing), self.deps.now());
@@ -603,8 +629,19 @@ impl CliDetector {
             return self.detect(cli).await;
         }
         match descriptor {
+            // A custom command that is a path: that file and nothing else. A relative one (or `~/x`) depends on the cell's
+            // folder and shell, so nothing is claimed about it (never blocks a spawn).
+            Some(d) if d.binary.contains(['/', '\\']) => {
+                if !is_absolute(self.os(), &d.binary) {
+                    return CliStatus::new(id.clone(), CliState::Unknown, Some(CliReason::ProbeFailed), self.deps.now());
+                }
+                if !self.deps.is_file(d.binary.clone()).await {
+                    return CliStatus::new(id.clone(), CliState::Missing, Some(CliReason::NotOnPath), self.deps.now());
+                }
+                self.verify(id.clone(), d.binary.clone(), CliSource::Override, &d.version_args).await
+            }
             Some(d) => self.detect_provider(id, d).await,
-            // Custom providers bring their own command (never blocks a spawn).
+            // Nothing is known about this id (never blocks a spawn).
             None => CliStatus::new(id.clone(), CliState::Unknown, Some(CliReason::ProbeFailed), self.deps.now()),
         }
     }
@@ -1032,6 +1069,15 @@ impl CliDetector {
 
 fn is_claude_or_codex(id: &str) -> bool {
     CliId::ALL.iter().any(|c| c.as_str() == id)
+}
+
+/// `C:\x`, `C:/x`, `\\server\share` on Windows; `/x` elsewhere.
+fn is_absolute(os: Os, path: &str) -> bool {
+    if !os.is_windows() {
+        return path.starts_with('/');
+    }
+    let b = path.as_bytes();
+    path.starts_with("\\\\") || (b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/'))
 }
 
 /// A path whose file stem (lower-cased, extension removed) is one of the descriptor's `binaryTraps`.

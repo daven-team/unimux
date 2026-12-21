@@ -115,6 +115,29 @@ pub fn agent_argv(d: &ProviderDescriptor, launch: &AgentLaunch) -> Option<Vec<St
     Some(argv)
 }
 
+/// The Codex provider id unimux declares for a gateway (`openai`, `ollama` and `lmstudio` are reserved by Codex).
+const CODEX_GATEWAY: &str = "unimux-gateway";
+
+/// Codex reads a gateway from its config, not from the environment: `OPENAI_BASE_URL` in `env` (the last one wins) becomes
+/// `-c` overrides that declare and select a provider with that base URL and the key read from `OPENAI_API_KEY` (keys checked
+/// 2026-12-21 in the Codex config reference). Empty without the variable, and for a value with white space, quotes or
+/// backslashes: that is no URL and it would leave its TOML string.
+pub fn codex_env_overrides(env: &[(String, String)]) -> Vec<String> {
+    let url = env.iter().rev().find(|(name, _)| name == "OPENAI_BASE_URL").map_or("", |(_, value)| value.trim());
+    if url.is_empty() || url.contains(|c: char| c.is_whitespace() || c.is_control() || matches!(c, '"' | '\'' | '\\')) {
+        return Vec::new();
+    }
+    [
+        format!("model_provider=\"{CODEX_GATEWAY}\""),
+        format!("model_providers.{CODEX_GATEWAY}.name=\"{CODEX_GATEWAY}\""),
+        format!("model_providers.{CODEX_GATEWAY}.base_url=\"{url}\""),
+        format!("model_providers.{CODEX_GATEWAY}.env_key=\"OPENAI_API_KEY\""),
+    ]
+    .into_iter()
+    .flat_map(|setting| ["-c".to_string(), setting])
+    .collect()
+}
+
 /// The env a provider's process gets: `autoUpdateOff.env` when unimux updates it, then `quirks.env`, then on Windows
 /// `SHELL` = `quirks.windowsShell`. Values are raw (`%SystemRoot%` unexpanded): the caller runs `expand_placeholders`.
 pub fn spawn_env(d: &ProviderDescriptor, updates_by_unimux: bool) -> Vec<(String, String)> {

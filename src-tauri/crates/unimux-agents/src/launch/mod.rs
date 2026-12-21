@@ -181,10 +181,19 @@ pub struct LaunchOptions {
     pub descriptor: Option<unimux_providers::ProviderDescriptor>,
     /// 1.3.0: unimux updates the provider's CLI, so its own auto-update is switched off (`updatesByUnimux` in the goldens).
     pub updates_by_unimux: bool,
+    /// 1.3.0: Codex: arguments right after `codex` (the `-c` overrides of a gateway, `flavor::codex_env_overrides`),
+    /// unquoted. Never a secret. Empty by default; the other CLIs ignore them.
+    pub extra_args: Vec<String>,
 }
 
 fn truthy(s: &Option<String>) -> Option<&str> {
     s.as_deref().filter(|s| !s.is_empty())
+}
+
+/// One of `LaunchOptions::extra_args` for the cell's shell. cmd has no quoting for `"` inside an argument: the TOML basic
+/// strings become literal ones there (`flavor::codex_env_overrides` never lets a quote into a value).
+fn extra_arg(arg: &str, shell: Shell) -> String {
+    if shell == Shell::Cmd { provider_word(&arg.replace('"', "'"), shell) } else { provider_word(arg, shell) }
 }
 
 /// Quotes the system instructions as one argument of the cell's shell (plain words only).
@@ -343,6 +352,7 @@ pub fn build_cli_command(profile: &Profile, opts: &LaunchOptions) -> Result<Opti
         }
         "codex" => {
             parts.push("codex".into());
+            parts.extend(opts.extra_args.iter().map(|a| extra_arg(a, shell)));
             if opts.resume
                 && let Some(id) = session
             {

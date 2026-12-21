@@ -1,7 +1,7 @@
 //! GET of a small JSON document with ETag revalidation (the online blocklist, later the version sources), behind a trait so
 //! the stores are tested without the network.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use futures::future::BoxFuture;
@@ -23,15 +23,10 @@ pub trait JsonFetch: Send + Sync {
     fn get(&self, url: &str, etag: Option<&str>) -> BoxFuture<'static, Result<FetchOutcome, String>>;
 }
 
-/// [`JsonFetch`] over the app's HTTP client (system proxy route, 10 s timeout, up to 5 redirects).
+/// [`JsonFetch`] over the app's HTTP client (system proxy route, 10 s timeout, up to 5 redirects), built on the first request.
+#[derive(Default)]
 pub struct NetFetch {
-    client: Arc<HttpClient>,
-}
-
-impl NetFetch {
-    pub fn new(client: Arc<HttpClient>) -> Self {
-        Self { client }
-    }
+    client: OnceLock<Option<Arc<HttpClient>>>,
 }
 
 /// The request [`NetFetch`] sends.
@@ -54,9 +49,10 @@ fn request(url: &str, etag: Option<&str>) -> Result<Request, String> {
 
 impl JsonFetch for NetFetch {
     fn get(&self, url: &str, etag: Option<&str>) -> BoxFuture<'static, Result<FetchOutcome, String>> {
-        let client = self.client.clone();
+        let client = self.client.get_or_init(|| HttpClient::new().ok().map(Arc::new)).clone();
         let req = request(url, etag);
         Box::pin(async move {
+            let client = client.ok_or("no HTTP client")?;
             let res = client.fetch(req?).await.map_err(|e| e.to_string())?;
             if res.status == 304 {
                 return Ok(FetchOutcome::NotModified);

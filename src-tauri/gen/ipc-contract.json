@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 270,
-  "invokeMethods": 223,
+  "methods": 273,
+  "invokeMethods": 226,
   "sendMethods": 44,
   "syncMembers": 3,
-  "channels": 237,
-  "invokeChannels": 193,
+  "channels": 240,
+  "invokeChannels": 196,
   "sendChannels": 44,
   "events": 50
  },
@@ -1148,6 +1148,27 @@
    "domain": "os",
    "methods": [
     "showCell"
+   ]
+  },
+  "providers:blocklist": {
+   "kind": "invoke",
+   "domain": "providers",
+   "methods": [
+    "providers.blocklist"
+   ]
+  },
+  "providers:diagnostics": {
+   "kind": "invoke",
+   "domain": "providers",
+   "methods": [
+    "providers.diagnostics"
+   ]
+  },
+  "providers:list": {
+   "kind": "invoke",
+   "domain": "providers",
+   "methods": [
+    "providers.list"
    ]
   },
   "providers:secret:names": {
@@ -2716,6 +2737,39 @@
    "params": [],
    "returns": "Promise<{ ok: boolean }>",
    "call": "t.invoke('ledger:reset')"
+  },
+  {
+   "path": "providers.list",
+   "kind": "invoke",
+   "channel": "providers:list",
+   "domain": "providers",
+   "params": [],
+   "returns": "Promise<ProviderView[]>",
+   "call": "t.invoke('providers:list')"
+  },
+  {
+   "path": "providers.diagnostics",
+   "kind": "invoke",
+   "channel": "providers:diagnostics",
+   "domain": "providers",
+   "params": [
+    {
+     "name": "id",
+     "type": "ProviderId",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<string>",
+   "call": "t.invoke('providers:diagnostics', id)"
+  },
+  {
+   "path": "providers.blocklist",
+   "kind": "invoke",
+   "channel": "providers:blocklist",
+   "domain": "providers",
+   "params": [],
+   "returns": "Promise<BlockEntry[]>",
+   "call": "t.invoke('providers:blocklist')"
   },
   {
    "path": "providers.setSecret",

@@ -1,6 +1,442 @@
-//! 1.3.0 providers on the app side: the online copy of the version blocklist and the JSON fetch it goes through.
-//! `ProviderService` (Task PR-3c) is the first user; until then nothing outside the tests calls into this module.
-#![allow(dead_code)]
+//! 1.3.0 providers on the app side: [`ProviderService`] is what the rest of the app asks about a provider (its descriptor,
+//! environment, binary, version, secrets, models and the version blocklist). It also keeps the CLI detector's settings (which
+//! providers may be probed, the binaries the user set, the user's own commands) in step with the state.
+//!
+//! - [`view`]: the rows of `providers:list`;
+//! - [`diagnostics`]: the redacted text of `providers:diagnostics`;
+//! - [`models`]: the last model lists the CLIs reported (`<data>/providers/models.json`);
+//! - [`blocklist_store`], [`fetch`]: the online copy of the version blocklist.
 
 pub mod blocklist_store;
+pub mod diagnostics;
 pub mod fetch;
+pub mod models;
+pub mod view;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use serde_json::Value;
+use unimux_agents::cli::status::{CliState, CliStatus};
+use unimux_agents::cli::{CliDetector, GetOptions};
+use unimux_core::features::FeatureId;
+use unimux_providers::blocklist::{self, BlockEntry};
+use unimux_providers::status::AgentGate;
+use unimux_providers::{ProviderDescriptor, ProviderId, SignInMethod, UpdatesBy, custom, flavor, registry};
+use unimux_state::StateController;
+
+use crate::cells::Cells;
+use crate::context::AppContext;
+use crate::vault::SecretVault;
+
+use blocklist_store::BlocklistStore;
+use models::ModelStore;
+use view::ProviderView;
+
+// ── the settings of one provider ─────────────────────────────────────────────
+
+/// `settings.providers[id]` of the state (a plain object), if any.
+pub fn prefs_of<'a>(state: &'a Value, id: &str) -> Option<&'a Value> {
+    state.get("settings")?.get("providers")?.get(id).filter(|p| p.is_object())
+}
+
+/// The items of `settings.customProviders` or `settings.endpoints`.
+fn own_items<'a>(state: &'a Value, list: &str) -> &'a [Value] {
+    state.get("settings").and_then(|s| s.get(list)).and_then(Value::as_array).map_or(&[], Vec::as_slice)
+}
+
+/// The descriptors of the user's custom providers, then of the endpoints, in the order of the settings.
+pub fn own_descriptors(state: &Value) -> Vec<ProviderDescriptor> {
+    let customs = own_items(state, "customProviders").iter().filter_map(custom::descriptor_for_custom);
+    customs.chain(own_items(state, "endpoints").iter().filter_map(custom::descriptor_for_endpoint)).collect()
+}
+
+/// The descriptor of a provider id: a registry row, a `custom-*` item of `settings.customProviders` or an `endpoint-*` item
+/// of `settings.endpoints`. None when the id is in neither.
+pub fn descriptor_of(state: &Value, id: &str) -> Option<ProviderDescriptor> {
+    if let Some(d) = registry().get(id) {
+        return Some(d.clone());
+    }
+    let item = |list: &str| own_items(state, list).iter().find(|c| c.get("id").and_then(Value::as_str) == Some(id));
+    if id.starts_with("custom-") {
+        custom::descriptor_for_custom(item("customProviders")?)
+    } else if id.starts_with("endpoint-") {
+        custom::descriptor_for_endpoint(item("endpoints")?)
+    } else {
+        None
+    }
+}
+
+/// Whether unimux updates the provider's CLI (TS `updatesByOf`): the user's `updatesBy`, else the registry default.
+pub fn updates_by_unimux(state: &Value, d: &ProviderDescriptor) -> bool {
+    match prefs_of(state, &d.id).and_then(|p| p.get("updatesBy")).and_then(Value::as_str) {
+        Some("unimux") => true,
+        Some("cli") => false,
+        _ => d.updates_by_default == UpdatesBy::Unimux,
+    }
+}
+
+/// The provider whose blocklist entries hold for `id`: an endpoint runs OpenCode.
+fn blocklist_id(id: &str) -> &str {
+    if id.starts_with("endpoint-") { "opencode" } else { id }
+}
+
+// ── the environment of a cell ────────────────────────────────────────────────
+
+/// Sets one variable: it replaces an entry of the same name (Windows ignores the case of names).
+pub fn set_env(env: &mut Vec<(String, String)>, name: String, value: String) {
+    env.retain(|(k, _)| if cfg!(windows) { !k.eq_ignore_ascii_case(&name) } else { *k != name });
+    env.push((name, value));
+}
+
+/// What a provider's process gets on top of the cell's environment, later entries win: `flavor::spawn_env` (each value
+/// through `expand`; one that expands to nothing is left out), the `env` list of its settings, then its secrets. Never
+/// logged.
+pub fn compose_spawn_env(
+    d: &ProviderDescriptor,
+    prefs: Option<&Value>,
+    vault_env: Vec<(String, String)>,
+    updates_by_unimux: bool,
+    expand: &dyn Fn(&str) -> String,
+) -> Vec<(String, String)> {
+    let mut env = Vec::new();
+    for (name, raw) in flavor::spawn_env(d, updates_by_unimux) {
+        let value = expand(&raw);
+        if !value.is_empty() || raw.is_empty() {
+            set_env(&mut env, name, value);
+        }
+    }
+    for item in prefs.and_then(|p| p.get("env")).and_then(Value::as_array).into_iter().flatten() {
+        if let (Some(name), Some(value)) = (item.get("name").and_then(Value::as_str), item.get("value").and_then(Value::as_str)) {
+            set_env(&mut env, name.to_string(), value.to_string());
+        }
+    }
+    for (name, value) in vault_env {
+        set_env(&mut env, name, value);
+    }
+    env
+}
+
+/// `%NAME%` and `~` of a registry value from the app's own environment; empty when a variable is missing.
+fn expand_from_process(raw: &str) -> String {
+    let home = unimux_core::home::home_dir();
+    unimux_providers::expand_placeholders(raw, &home.to_string_lossy(), &|var| std::env::var(var).ok()).unwrap_or_default()
+}
+
+/// CLI mode still starts a blocked version, with a warning: the entry that blocks it. None for an unknown version.
+pub fn cli_block_warning(provider: &str, version: Option<&str>, entries: &[BlockEntry]) -> Option<BlockEntry> {
+    blocklist::blocked(entries, blocklist_id(provider), version?).cloned()
+}
+
+// ── the settings of the detector ─────────────────────────────────────────────
+
+/// What the detector needs of the settings.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Detection {
+    /// The providers other than Claude and Codex that may be probed.
+    enabled: BTreeSet<String>,
+    /// Provider id -> the binary the user set.
+    overrides: BTreeMap<String, String>,
+    /// The descriptors of the enabled custom providers and endpoints.
+    customs: BTreeMap<String, ProviderDescriptor>,
+}
+
+impl Detection {
+    /// Registry providers count only when the user turned them on; custom providers and endpoints unless turned off; none of
+    /// them while the `providers` feature is off. An endpoint without its own binary path uses OpenCode's.
+    fn of(state: &Value, providers_on: bool) -> Self {
+        let mut out = Self::default();
+        let prefs = state.get("settings").and_then(|s| s.get("providers")).and_then(Value::as_object);
+        for (id, pref) in prefs.into_iter().flatten() {
+            if let Some(path) = pref.get("binaryPath").and_then(Value::as_str) {
+                out.overrides.insert(id.clone(), path.to_string());
+            }
+            let builtin = ProviderId::new(id).is_some_and(|p| p.is_builtin()) && !is_claude_or_codex(id);
+            if providers_on && builtin && pref.get("enabled").and_then(Value::as_bool) == Some(true) {
+                out.enabled.insert(id.clone());
+            }
+        }
+        if !providers_on {
+            return out;
+        }
+        for d in own_descriptors(state) {
+            if !view::provider_enabled(&d, prefs_of(state, &d.id), false) {
+                continue;
+            }
+            if d.id.starts_with("endpoint-")
+                && !out.overrides.contains_key(&d.id)
+                && let Some(path) = out.overrides.get("opencode").cloned()
+            {
+                out.overrides.insert(d.id.clone(), path);
+            }
+            out.enabled.insert(d.id.clone());
+            out.customs.insert(d.id.clone(), d);
+        }
+        out
+    }
+
+    /// The providers whose earlier result no longer counts: newly enabled, another binary or another command. Claude and
+    /// Codex are always probed, so only another binary matters for them.
+    fn to_probe(&self, was: &Self) -> Vec<ProviderId> {
+        let changed = |id: &str| self.overrides.get(id) != was.overrides.get(id) || self.customs.get(id) != was.customs.get(id);
+        let always = ["claude", "codex"].into_iter().filter(|id| changed(id));
+        let enabled = self.enabled.iter().map(String::as_str).filter(|id| !was.enabled.contains(*id) || changed(id));
+        always.chain(enabled).filter_map(ProviderId::new).collect()
+    }
+}
+
+fn is_claude_or_codex(id: &str) -> bool {
+    matches!(id, "claude" | "codex")
+}
+
+/// Whether the settings [`Detection`] reads are the same in both states (most state changes touch none of them).
+fn same_provider_settings(a: &Value, b: &Value) -> bool {
+    let (a, b) = (a.get("settings"), b.get("settings"));
+    ["providers", "customProviders", "endpoints"].into_iter().all(|key| a.and_then(|s| s.get(key)) == b.and_then(|s| s.get(key)))
+}
+
+// ── the service ──────────────────────────────────────────────────────────────
+
+pub struct ProviderService {
+    state: Arc<StateController>,
+    cells: Arc<Cells>,
+    detector: Arc<CliDetector>,
+    vault: Arc<SecretVault>,
+    blocklist: Arc<BlocklistStore>,
+    models: ModelStore,
+    /// The `providers` feature: Claude and Codex never depend on it.
+    providers_on: bool,
+}
+
+impl ProviderService {
+    /// The service of this app context, made on the first call. That starts no probe and opens no key.
+    pub fn get(ctx: &Arc<AppContext>) -> Arc<ProviderService> {
+        ctx.providers.get_or_init(|| Self::new(ctx)).clone()
+    }
+
+    fn new(ctx: &Arc<AppContext>) -> Arc<Self> {
+        let dir = ctx.data_dir.join("providers");
+        let service = Arc::new(Self {
+            state: ctx.state.clone(),
+            cells: ctx.cells.clone(),
+            detector: crate::commands::agents::cli_detector(ctx),
+            vault: Arc::new(SecretVault::open(dir.join("vault.json"), ctx.safe_storage.clone())),
+            blocklist: Arc::new(BlocklistStore::new(
+                dir.clone(),
+                Arc::new(fetch::NetFetch::default()),
+                blocklist_store::blocklist_url(&ctx.overrides),
+            )),
+            models: ModelStore::new(dir),
+            providers_on: ctx.features.on(FeatureId::Providers),
+        });
+        service.apply(Detection::of(&ctx.state.get(), service.providers_on));
+        let weak = Arc::downgrade(&service);
+        ctx.state.on_change(move |change| {
+            if let Some(service) = weak.upgrade() {
+                service.state_changed(change.previous, &change.snapshot.state);
+            }
+        });
+        service
+    }
+
+    fn apply(&self, d: Detection) {
+        self.detector.set_custom_descriptors(d.customs);
+        self.detector.set_binary_overrides(d.overrides);
+        self.detector.set_enabled_providers(d.enabled);
+    }
+
+    /// The detector follows the settings; a provider that was just turned on (or got another binary) is probed at once, so
+    /// its row does not stay at "connecting".
+    fn state_changed(&self, previous: &Value, next: &Value) {
+        if same_provider_settings(previous, next) {
+            return;
+        }
+        let (was, now) = (Detection::of(previous, self.providers_on), Detection::of(next, self.providers_on));
+        if was == now {
+            return;
+        }
+        let probe = now.to_probe(&was);
+        self.apply(now);
+        for id in probe {
+            let detector = self.detector.clone();
+            tauri::async_runtime::spawn(async move {
+                detector.get_provider(&id, GetOptions::default()).await;
+            });
+        }
+    }
+
+    /// The registry row, or the descriptor of one of the user's custom providers and endpoints.
+    pub fn descriptor(&self, id: &str) -> Option<ProviderDescriptor> {
+        descriptor_of(&self.state.get(), id)
+    }
+
+    /// What the provider's process gets on top of a cell's environment ([`compose_spawn_env`]). Decrypts the provider's
+    /// secrets (DPAPI / Keychain): call it off the async threads, and never log the answer.
+    pub fn spawn_env(&self, id: &ProviderId) -> Vec<(String, String)> {
+        self.env_with(id, self.vault.env_for(id.as_str()))
+    }
+
+    fn env_with(&self, id: &ProviderId, secrets: Vec<(String, String)>) -> Vec<(String, String)> {
+        let state = self.state.get();
+        let Some(d) = descriptor_of(&state, id.as_str()) else { return Vec::new() };
+        let updates = updates_by_unimux(&state, &d);
+        compose_spawn_env(&d, prefs_of(&state, id.as_str()), secrets, updates, &expand_from_process)
+    }
+
+    /// Arguments the provider's CLI line needs besides its own: the gateway overrides of Codex, else none. They stand on a
+    /// command line, so they come from the plain settings only: a base URL kept as a secret gives none.
+    pub fn extra_args(&self, id: &ProviderId) -> Vec<String> {
+        if id.as_str() != ProviderId::CODEX
+            || self.vault.names(id.as_str()).iter().any(|n| n.eq_ignore_ascii_case("OPENAI_BASE_URL"))
+        {
+            return Vec::new();
+        }
+        flavor::codex_env_overrides(&self.env_with(id, Vec::new()))
+    }
+
+    fn status(&self, id: &str) -> Option<CliStatus> {
+        self.detector.peek_provider(id).filter(|s| s.state == CliState::Found)
+    }
+
+    /// The binary the last detection found.
+    #[allow(dead_code, reason = "plan 05: ChatDeps::provider_binary")]
+    pub fn binary_path(&self, id: &ProviderId) -> Option<PathBuf> {
+        self.status(id.as_str())?.path.map(PathBuf::from)
+    }
+
+    /// The version of the binary the last detection found.
+    pub fn version(&self, id: &ProviderId) -> Option<String> {
+        self.status(id.as_str())?.version
+    }
+
+    /// The last models the provider's CLI reported (contract `ModelInfo` items); empty when it never did.
+    #[allow(dead_code, reason = "plan 05: chat:models")]
+    pub fn models(&self, id: &str) -> Vec<Value> {
+        self.models.get(id)
+    }
+
+    #[allow(dead_code, reason = "plan 05: chat:models")]
+    pub fn store_models(&self, id: &str, models: Vec<Value>) {
+        self.models.store(id, models, unimux_core::time::now_ms());
+    }
+
+    /// The secrets of the providers (`<data>/providers/vault.json`).
+    pub fn vault(&self) -> Arc<SecretVault> {
+        self.vault.clone()
+    }
+
+    /// The blocked versions: the list shipped with the app and its cached online copy.
+    pub fn blocklist(&self) -> Vec<BlockEntry> {
+        self.blocklist.entries()
+    }
+
+    /// Looks for a newer online blocklist in the background (the store asks at most every 6 hours); nothing while the
+    /// `providers` feature is off.
+    pub fn refresh_blocklist(&self) {
+        if !self.providers_on {
+            return;
+        }
+        let store = self.blocklist.clone();
+        tauri::async_runtime::spawn(async move { store.refresh(unimux_core::time::now_ms()).await });
+    }
+
+    /// Whether Agent mode may start the installed version of the provider.
+    #[allow(dead_code, reason = "plan 05: chat:start")]
+    pub fn agent_gate(&self, id: &ProviderId) -> AgentGate {
+        match self.descriptor(id.as_str()) {
+            Some(d) => view::gate_of(&d, self.version(id).as_deref(), &self.blocklist()),
+            None => AgentGate::NoAgentMode,
+        }
+    }
+
+    /// The live cells per provider (cells whose profile runs it; not the SSH ones).
+    fn running(&self, state: &Value) -> BTreeMap<String, usize> {
+        use unimux_agents::hooks::route::{cell_cli, find_cell};
+        let mut running = BTreeMap::new();
+        for id in self.cells.alive() {
+            let Some(cell) = find_cell(state, &id).filter(|c| !unimux_state::normalize::js::truthy(c.get("ssh"))) else {
+                continue;
+            };
+            if let Some(cli) = cell_cli(state, cell).filter(|cli| *cli != "shell") {
+                *running.entry(cli.to_string()).or_insert(0) += 1;
+            }
+        }
+        running
+    }
+
+    /// Who is known to be signed in (or out): Claude and Codex from the account limits, the others when a secret one of
+    /// their API key methods reads (an endpoint: its key) is stored. An absent id is not known.
+    fn signed_in(&self, state: &Value) -> BTreeMap<String, bool> {
+        let mut out = BTreeMap::new();
+        if let Some(hub) = crate::commands::accounts::usage::existing() {
+            let usage = hub.usage.state();
+            let entries = usage.providers.iter().map(|p| (p.provider.as_str(), p.status.as_str() == "signedOut"));
+            view::merge_account_status(&mut out, entries);
+        }
+        for d in registry().providers.iter().filter(|d| !is_claude_or_codex(&d.id)) {
+            let names = self.vault.names(&d.id);
+            if d.sign_in.iter().any(|m| matches!(m, SignInMethod::ApiKey { env } if names.contains(env))) {
+                out.insert(d.id.clone(), true);
+            }
+        }
+        for endpoint in own_items(state, "endpoints") {
+            let Some(id) = endpoint.get("id").and_then(Value::as_str) else { continue };
+            let names = self.vault.names(id);
+            let mut wanted =
+                endpoint.get("secretEnv").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).peekable();
+            if wanted.peek().is_some() && wanted.all(|w| names.iter().any(|n| n == w)) {
+                out.insert(id.to_string(), true);
+            }
+        }
+        out
+    }
+
+    /// The rows of `providers:list`; `install_options` answers the install methods of a provider.
+    pub fn views(&self, install_options: &dyn Fn(&str) -> Vec<Value>) -> Vec<ProviderView> {
+        let state = self.state.get();
+        view::build_views(&view::ViewInputs {
+            state: &state,
+            statuses: &self.detector.snapshot(),
+            blocklist: &self.blocklist(),
+            signed_in: &self.signed_in(&state),
+            running: &self.running(&state),
+            providers_on: self.providers_on,
+            install_options,
+            // PR-4b fills `latest`, PR-4c `signing_in`.
+            ..view::ViewInputs::empty()
+        })
+    }
+
+    /// The text of `providers:diagnostics`, None for an id that is no provider of the settings or the registry.
+    pub fn diagnostics(&self, id: &str, os: &str) -> Option<String> {
+        let state = self.state.get();
+        let d = descriptor_of(&state, id)?;
+        let status = self.detector.peek_provider(id);
+        let version = status.as_ref().and_then(|s| s.version.as_deref());
+        let blocked = cli_block_warning(id, version, &self.blocklist());
+        let prefs = prefs_of(&state, id);
+        let home = unimux_core::home::home_dir().to_string_lossy().into_owned();
+        Some(diagnostics::diagnostics_text(&diagnostics::DiagInputs {
+            app_version: unimux_core::VERSION,
+            os,
+            provider: id,
+            home: &home,
+            binary: status.as_ref().and_then(|s| s.path.as_deref()),
+            status: status.as_ref(),
+            version,
+            latest: None,
+            blocked: blocked.as_ref(),
+            enabled: view::provider_enabled(&d, prefs, view::counts_as_detected(status.as_ref())),
+            updates_by: if updates_by_unimux(&state, &d) { "unimux" } else { "cli" },
+            prefs,
+            vault_names: &self.vault.names(id),
+            // PR-4a and PR-4c keep the last output of an install or a sign-in.
+            log_tail: &[],
+        }))
+    }
+}
+
+#[cfg(test)]
+#[path = "providers_tests.rs"]
+mod providers_tests;
