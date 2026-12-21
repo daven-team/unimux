@@ -5800,6 +5800,7 @@ dependencies = [
  "unimux-core",
  "unimux-exec",
  "unimux-ipc",
+ "unimux-providers",
  "unimux-state",
  "windows",
 ]

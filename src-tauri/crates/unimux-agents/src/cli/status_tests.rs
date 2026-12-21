@@ -349,3 +349,29 @@ fn node_path_join_and_dirname() {
     assert_eq!(dirname(M, "/usr/bin/claude"), "/usr/bin");
     assert_eq!(dirname(M, "/claude"), "/");
 }
+
+#[test]
+fn registry_install_commands_match_1_2_8() {
+    use unimux_providers::{InstallOs, registry};
+    for (cli, id) in [(CliId::Claude, "claude"), (CliId::Codex, "codex")] {
+        let d = registry().get(id).unwrap();
+        for os in [Os::Windows, Os::Mac, Os::Linux] {
+            for method in InstallMethod::ALL {
+                let from_registry = d
+                    .install
+                    .iter()
+                    .find(|s| {
+                        s.method.as_str() == serde_json::to_value(method).unwrap().as_str().unwrap()
+                            && match s.os {
+                                InstallOs::Any => true,
+                                InstallOs::Win32 => os.is_windows(),
+                                InstallOs::Darwin => !os.is_windows(),
+                            }
+                    })
+                    .map(|s| s.command.as_str());
+                assert_eq!(from_registry, install_command(cli, os, method), "{id} {os:?} {method:?}");
+            }
+        }
+        assert_eq!(d.docs_url, docs_url(cli));
+    }
+}

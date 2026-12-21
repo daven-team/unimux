@@ -53,3 +53,44 @@ fn placeholders_expand_or_refuse() {
     assert_eq!(expand_placeholders("~/.local/bin", "/Users/a", &env).as_deref(), Some("/Users/a/.local/bin"));
     assert_eq!(expand_placeholders("%APPDATA%\\npm", "C:\\Users\\a", &env), None);
 }
+
+#[test]
+fn registry_lists_all_builtins_in_order_with_their_rules() {
+    let ids: Vec<&str> = registry().ids().collect();
+    assert_eq!(
+        ids,
+        [
+            "claude",
+            "codex",
+            "opencode",
+            "cursor",
+            "grok",
+            "gemini",
+            "antigravity",
+            "copilot",
+            "cline",
+            "kimi",
+            "mistral",
+            "devin",
+            "pi",
+            "qwen",
+            "goose"
+        ]
+    );
+    let r = registry();
+    assert_eq!(r.get("cursor").unwrap().binary, "cursor-agent");
+    assert!(r.get("cursor").unwrap().binary_traps.contains(&"cursor".to_string()));
+    assert!(!r.get("cursor").unwrap().redistributable);
+    let ag = r.get("antigravity").unwrap();
+    assert!(ag.binary_traps.contains(&ag.binary));
+    assert!(!ag.windows_fallbacks.is_empty() && !ag.mac_fallbacks.is_empty());
+    assert_eq!(r.get("mistral").unwrap().agent_binary.as_deref(), Some("vibe-acp"));
+    assert_eq!(r.get("gemini").unwrap().auto_switch, unimux_providers::AutoSwitch::Never);
+    assert!(r.get("copilot").unwrap().sign_out.is_none());
+    for id in ids.iter().skip(2) {
+        let d = r.get(id).unwrap();
+        assert!(!d.default_enabled, "{id}");
+        assert_eq!(d.updates_by_default, unimux_providers::UpdatesBy::Unimux, "{id}");
+        assert!(d.install.iter().all(|s| s.source_url.starts_with("https://")), "{id}");
+    }
+}
