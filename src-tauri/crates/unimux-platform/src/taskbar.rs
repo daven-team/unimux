@@ -2,6 +2,8 @@
 //! the user; nothing on Windows since 1.1.2 (the taskbar overlay was dropped, the progress bar in 1.1.0). Statuses only mark
 //! the view dirty, one debounced pass (200 ms) computes it, and the OS is called only when what it shows changes.
 //! The statuses arrive through `cell:runtime` (W7 feeds them); this module owns the counting and the debounce.
+//! 1.3.0: other sources (Agent mode's chat threads) add their own needs-you counts ([`Taskbar::set_extra_attention`]),
+//! and the same pass sets the main window's title (`unimux (N)`, [`taskbar_title`]) on every platform.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
@@ -73,6 +75,12 @@ pub fn taskbar_view(counts: TaskbarCounts, taskbar_badge: bool, platform: &str) 
     if platform == "darwin" && count > 0 { count.to_string() } else { String::new() }
 }
 
+/// The main window's title: `unimux`, or `unimux (N)` while N items need the user. Unlike the Dock badge it shows on
+/// every platform and does not follow `settings.alerts.taskbarBadge`.
+pub fn taskbar_title(attention: u32) -> String {
+    if attention > 0 { format!("unimux ({attention})") } else { "unimux".to_string() }
+}
+
 /// What the taskbar reads from the app when it computes the view.
 pub struct TaskbarDeps {
     pub platform: String,
@@ -85,10 +93,19 @@ pub struct TaskbarDeps {
     pub scheduler: Arc<dyn Scheduler>,
 }
 
+/// Sets the main window's title (see [`Taskbar::set_title_sink`]).
+pub type TitleSink = Box<dyn Fn(&str) + Send + Sync>;
+
 struct Inner {
     runtime: HashMap<String, CellRuntime>,
     reporter: HashMap<String, String>,
+    /// Needs-you counts of other sources by name (`"chat"`: Agent mode's threads); a source at 0 is removed.
+    extra: HashMap<String, u32>,
+    /// Shared so a pass calls it outside the lock.
+    title_sink: Option<Arc<dyn Fn(&str) + Send + Sync>>,
     applied: String,
+    /// The title last given to the sink; starts as the title the main window is built with.
+    applied_title: String,
     timer: Option<TimerId>,
     disposed: bool,
 }
@@ -110,7 +127,10 @@ impl Taskbar {
             inner: Mutex::new(Inner {
                 runtime: HashMap::new(),
                 reporter: HashMap::new(),
+                extra: HashMap::new(),
+                title_sink: None,
                 applied: String::new(),
+                applied_title: taskbar_title(0),
                 timer: None,
                 disposed: false,
             }),
@@ -119,27 +139,50 @@ impl Taskbar {
         })
     }
 
-    fn compute(&self, runtime: &HashMap<String, CellRuntime>) -> String {
-        let counts = taskbar_counts(&(self.deps.cells)(), runtime, &(self.deps.alive)());
-        taskbar_view(counts, (self.deps.taskbar_badge)(), &self.deps.platform)
+    /// The cells' counts plus every extra source's needs-you count.
+    fn count(&self, runtime: &HashMap<String, CellRuntime>, extra: u32) -> TaskbarCounts {
+        let mut counts = taskbar_counts(&(self.deps.cells)(), runtime, &(self.deps.alive)());
+        counts.attention = counts.attention.saturating_add(extra);
+        counts
     }
 
-    /// Applies `next` when it differs (or always with `force`). The deps (the app's state, the alive cells) are read and the
+    fn extra_sum(inner: &Inner) -> u32 {
+        inner.extra.values().fold(0u32, |sum, n| sum.saturating_add(*n))
+    }
+
+    /// Applies the badge and the title when they differ (or always with `force`); each OS call is made only for the part
+    /// that changed. The deps (the app's state, the alive cells) are read and the
     /// OS is called outside the lock: the app forgets cells from inside its state controller's change, which must never wait
     /// for a pass that waits for the controller. Passes run one at a time (`pass`), each reading the statuses only once the
     /// previous one is done, so the last pass to finish is always the one that read the newest statuses.
     fn apply(&self, force: bool) {
         let _pass = self.pass.lock();
-        let runtime = self.inner.lock().runtime.clone();
-        let next = self.compute(&runtime);
-        {
+        let (runtime, extra) = {
+            let inner = self.inner.lock();
+            (inner.runtime.clone(), Self::extra_sum(&inner))
+        };
+        let counts = self.count(&runtime, extra);
+        let next = taskbar_view(counts, (self.deps.taskbar_badge)(), &self.deps.platform);
+        let title = taskbar_title(counts.attention);
+        let (dock, sink) = {
             let mut inner = self.inner.lock();
-            if !force && next == inner.applied {
-                return;
-            }
+            let dock = force || next != inner.applied;
             inner.applied = next.clone();
+            let sink = match &inner.title_sink {
+                Some(sink) if force || title != inner.applied_title => Some(sink.clone()),
+                _ => None,
+            };
+            if sink.is_some() {
+                inner.applied_title = title.clone();
+            }
+            (dock, sink)
+        };
+        if dock {
+            (self.deps.set_dock_badge)(&next);
         }
-        (self.deps.set_dock_badge)(&next);
+        if let Some(sink) = sink {
+            sink(&title);
+        }
     }
 
     fn run(&self) {
@@ -205,6 +248,22 @@ impl Taskbar {
         }
     }
 
+    /// Another source's needs-you count (plan 06: `"chat"`, the Agent mode threads that need the user); 0 drops the
+    /// source. It counts in [`Taskbar::counts`], the Dock badge and the title from the next pass.
+    pub fn set_extra_attention(&self, source: &str, count: u32) {
+        let mut inner = self.inner.lock();
+        let prev = if count == 0 { inner.extra.remove(source) } else { inner.extra.insert(source.to_string(), count) };
+        if prev.unwrap_or(0) != count {
+            self.schedule(&mut inner);
+        }
+    }
+
+    /// Where the title goes (the app sets the main window's title); called by a pass whenever the title text changed, on
+    /// every platform and whatever the badge setting.
+    pub fn set_title_sink(&self, sink: TitleSink) {
+        self.inner.lock().title_sink = Some(Arc::from(sink));
+    }
+
     /// Cells, mutes or the settings may have changed.
     pub fn invalidate(&self) {
         let mut inner = self.inner.lock();
@@ -236,8 +295,11 @@ impl Taskbar {
     /// What the next pass would count, from the current statuses (the test bridge reads it: on Windows the view is always
     /// empty, the counts still show that the reports and the alive cells reach the taskbar).
     pub fn counts(&self) -> TaskbarCounts {
-        let runtime = self.inner.lock().runtime.clone();
-        taskbar_counts(&(self.deps.cells)(), &runtime, &(self.deps.alive)())
+        let (runtime, extra) = {
+            let inner = self.inner.lock();
+            (inner.runtime.clone(), Self::extra_sum(&inner))
+        };
+        self.count(&runtime, extra)
     }
 
     pub fn view(&self) -> String {
@@ -386,6 +448,75 @@ mod tests {
         h.calls.lock().clear();
         h.taskbar.reapply();
         assert_eq!(*h.calls.lock(), vec!["dock:"]);
+    }
+
+    /// A macOS taskbar over agent cells that run and already reported `(id, status, reason)`; the second value records the
+    /// Dock badge texts.
+    fn darwin_taskbar_with_cells(reports: &[(&str, &str, Option<&str>)]) -> (Arc<Taskbar>, Arc<Mutex<Vec<String>>>) {
+        let dock = Arc::new(Mutex::new(Vec::new()));
+        let d = dock.clone();
+        let ids: Vec<String> = reports.iter().map(|(id, _, _)| id.to_string()).collect();
+        let (list, alive) = (ids.clone(), ids);
+        let taskbar = Taskbar::new(TaskbarDeps {
+            platform: "darwin".into(),
+            cells: Box::new(move || list.iter().map(|id| cell(id, true, false)).collect()),
+            alive: Box::new(move || alive.iter().cloned().collect()),
+            taskbar_badge: Box::new(|| true),
+            set_dock_badge: Box::new(move |t| d.lock().push(t.to_string())),
+            scheduler: Arc::new(ManualScheduler::default()),
+        });
+        for (id, status, reason) in reports {
+            taskbar.status(id, CellRuntime::new(status, *reason), None);
+        }
+        (taskbar, dock)
+    }
+
+    #[test]
+    fn extra_attention_counts_in_the_badge_and_the_title() {
+        let (taskbar, dock) = darwin_taskbar_with_cells(&[("a", "waiting", Some("attention"))]);
+        let titles: Arc<Mutex<Vec<String>>> = Arc::default();
+        let t = titles.clone();
+        taskbar.set_title_sink(Box::new(move |s| t.lock().push(s.to_string())));
+        taskbar.set_extra_attention("chat", 2);
+        taskbar.flush();
+        assert_eq!(taskbar.counts().attention, 3);
+        assert_eq!(dock.lock().last().map(String::as_str), Some("3"));
+        assert_eq!(titles.lock().last().map(String::as_str), Some("unimux (3)"));
+        taskbar.set_extra_attention("chat", 0);
+        taskbar.forget("a");
+        taskbar.flush();
+        assert_eq!(titles.lock().last().map(String::as_str), Some("unimux"));
+        assert_eq!(taskbar_title(0), "unimux");
+    }
+
+    /// The title follows the count also where no badge is shown (Windows, the badge setting off), and only calls the sink
+    /// when its text changes.
+    #[test]
+    fn the_title_ignores_the_badge_setting_and_the_platform() {
+        let titles: Arc<Mutex<Vec<String>>> = Arc::default();
+        let t = titles.clone();
+        let sched = Arc::new(ManualScheduler::default());
+        let taskbar = Taskbar::new(TaskbarDeps {
+            platform: "win32".into(),
+            cells: Box::new(|| vec![cell("a", true, false)]),
+            alive: Box::new(|| set(&["a"])),
+            taskbar_badge: Box::new(|| false),
+            set_dock_badge: Box::new(|_| {}),
+            scheduler: sched.clone(),
+        });
+        taskbar.set_title_sink(Box::new(move |s| t.lock().push(s.to_string())));
+        taskbar.status("a", CellRuntime::new("waiting", Some("attention")), None);
+        sched.fire();
+        assert_eq!(*titles.lock(), vec!["unimux (1)"]);
+        assert_eq!(taskbar.view(), "");
+        taskbar.set_extra_attention("chat", 0);
+        taskbar.invalidate();
+        sched.fire();
+        assert_eq!(titles.lock().len(), 1, "an unchanged title is not set again");
+        taskbar.set_extra_attention("chat", 4);
+        sched.fire();
+        assert_eq!(titles.lock().last().map(String::as_str), Some("unimux (5)"));
+        assert_eq!(taskbar_title(12), "unimux (12)");
     }
 
     #[test]
