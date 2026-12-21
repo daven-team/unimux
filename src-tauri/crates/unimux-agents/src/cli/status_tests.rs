@@ -42,7 +42,8 @@ fn blocks_a_spawn_only_for_a_definite_missing_and_fails_open_otherwise() {
 #[test]
 fn answers_availability_from_the_status_map() {
     let map: CliStatusMap =
-        [(CliId::Claude, st(CliId::Claude, CliState::Missing)), (CliId::Codex, st(CliId::Codex, CliState::Found))].into();
+        [("claude".to_string(), st(CliId::Claude, CliState::Missing)), ("codex".to_string(), st(CliId::Codex, CliState::Found))]
+            .into();
     assert!(!profile_available("claude", Some(&map)));
     assert!(profile_available("codex", Some(&map)));
     assert!(profile_available("shell", Some(&map)));
@@ -311,11 +312,11 @@ fn always_quotes_the_detected_path_on_windows_so_a_folder_like_r_and_d_works() {
 
 #[test]
 fn shows_the_card_for_a_held_cell_with_a_missing_cli_and_never_for_a_running_one() {
-    let missing: CliStatusMap = [(CliId::Claude, st(CliId::Claude, CliState::Missing))].into();
+    let missing: CliStatusMap = [("claude".to_string(), st(CliId::Claude, CliState::Missing))].into();
     assert_eq!(missing_card_cli("claude", Some(&missing), true), Some(CliId::Claude));
     assert_eq!(missing_card_cli("claude", Some(&missing), false), None);
     assert_eq!(missing_card_cli("shell", Some(&missing), true), None);
-    let unknown: CliStatusMap = [(CliId::Claude, st(CliId::Claude, CliState::Unknown))].into();
+    let unknown: CliStatusMap = [("claude".to_string(), st(CliId::Claude, CliState::Unknown))].into();
     assert_eq!(missing_card_cli("claude", Some(&unknown), true), None);
     assert_eq!(missing_card_cli("codex", Some(&missing), true), None);
 }
@@ -328,9 +329,11 @@ fn status_json_matches_the_ts_shape() {
         source: Some(CliSource::Known),
         ..st(CliId::Claude, CliState::Found)
     };
-    let map: CliStatusMap =
-        [(CliId::Codex, CliStatus::new(CliId::Codex, CliState::Unknown, Some(CliReason::RegistryFailed), 5)), (CliId::Claude, s)]
-            .into();
+    let map: CliStatusMap = [
+        ("codex".to_string(), CliStatus::new(CliId::Codex, CliState::Unknown, Some(CliReason::RegistryFailed), 5)),
+        ("claude".to_string(), s),
+    ]
+    .into();
     assert_eq!(
         serde_json::to_string(&map).unwrap(),
         r#"{"claude":{"cli":"claude","state":"found","path":"C:\\x\\claude.exe","version":"2.1.211","source":"known","checkedAt":1},"codex":{"cli":"codex","state":"unknown","reason":"registryFailed","checkedAt":5}}"#
@@ -382,4 +385,48 @@ fn cli_ids_convert_to_provider_ids_and_back() {
     assert_eq!(p.as_str(), "codex");
     assert_eq!(CliId::from_provider(&p), Some(CliId::Codex));
     assert_eq!(CliId::from_provider(&unimux_providers::ProviderId::new("gemini").unwrap()), None);
+}
+
+// ── 1.3.0: one-binary probes for registry providers ──────────────────────────
+
+#[test]
+fn one_binary_probe_scripts_take_only_plain_command_names() {
+    assert_eq!(
+        shell_probe_script_one("cursor-agent").as_deref(),
+        Some("printf '__AJZ_BIN__='; command -v cursor-agent; printf '\\n'")
+    );
+    assert!(windows_command_probe_script_one("vibe").unwrap().starts_with("$c = Get-Command vibe -ErrorAction SilentlyContinue"));
+    for bad in ["", "-rf", "a b", "x;calc", "$(id)", "a/b"] {
+        assert_eq!(shell_probe_script_one(bad), None, "{bad}");
+        assert_eq!(windows_command_probe_script_one(bad), None, "{bad}");
+    }
+    // The Claude/Codex scripts are untouched.
+    assert!(shell_probe_script("/bin/zsh").unwrap().contains("__AJZ_CLAUDE__"));
+}
+
+#[test]
+fn parses_the_one_binary_probe_markers() {
+    assert_eq!(parse_probe_one("rc noise\n\x1b[1m__AJZ_BIN__=/opt/bin/goose\x1b[0m\r\n\n").as_deref(), Some("/opt/bin/goose"));
+    assert_eq!(parse_probe_one("__AJZ_BIN__=\n").as_deref(), Some(""));
+    assert_eq!(parse_probe_one("nothing here"), None);
+    assert_eq!(posix_probe_one_hit("/opt/bin/goose"), ProbeOneHit::File("/opt/bin/goose".into()));
+    assert_eq!(posix_probe_one_hit("alias goose='x'"), ProbeOneHit::Alias);
+    assert_eq!(posix_probe_one_hit(""), ProbeOneHit::Unknown);
+    assert_eq!(windows_probe_one_hit("Application|C:\\x\\goose.exe"), ProbeOneHit::File("C:\\x\\goose.exe".into()));
+    assert_eq!(windows_probe_one_hit("Alias|goose"), ProbeOneHit::Alias);
+    assert_eq!(windows_probe_one_hit("ExternalScript|C:\\x\\goose.ps1"), ProbeOneHit::Alias);
+    assert_eq!(windows_probe_one_hit(""), ProbeOneHit::Unknown);
+}
+
+#[test]
+fn file_stems_and_executable_names_for_any_binary() {
+    assert_eq!(file_stem_lower("C:\\x\\Cursor.CMD"), "cursor");
+    assert_eq!(file_stem_lower("/opt/bin/cursor-agent"), "cursor-agent");
+    assert_eq!(file_stem_lower("/opt/.hidden"), ".hidden");
+    assert_eq!(executable_names_for("vibe", Os::Mac, None), vec!["vibe"]);
+    assert_eq!(
+        executable_names_for("vibe", Os::Windows, Some(".COM;.EXE;.BAT;.CMD")),
+        vec!["vibe.exe", "vibe.com", "vibe.bat", "vibe.cmd"]
+    );
+    assert_eq!(executable_names(CliId::Codex, Os::Windows, None), executable_names_for("codex", Os::Windows, None));
 }

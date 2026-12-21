@@ -5834,6 +5834,7 @@ dependencies = [
  "unimux-net",
  "unimux-oscrypt",
  "unimux-platform",
+ "unimux-providers",
  "unimux-pty",
  "unimux-sftp",
  "unimux-ssh",

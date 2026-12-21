@@ -3,6 +3,7 @@
 
 use super::*;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::Ordering::SeqCst;
 
 type ExecFn = Arc<dyn Fn(&ExecRequest) -> BoxFuture<'static, ExecResult> + Send + Sync>;
 
@@ -19,6 +20,8 @@ struct World {
     calls: Vec<ExecRequest>,
     shell: Option<String>,
     probe_profile: Option<String>,
+    /// Open once the main window was painted (`first_paint` waits for it).
+    paint: tokio::sync::watch::Sender<bool>,
 }
 
 struct Fake {
@@ -68,6 +71,13 @@ impl CliDeps for Fake {
     }
     fn probe_profile(&self) -> Option<String> {
         self.w.lock().probe_profile.clone()
+    }
+    fn first_paint(&self) -> BoxFuture<'static, ()> {
+        let mut rx = self.w.lock().paint.subscribe();
+        async move {
+            let _ = rx.wait_for(|open| *open).await;
+        }
+        .boxed()
     }
 }
 
@@ -119,6 +129,7 @@ fn world() -> World {
         calls: vec![],
         shell: None,
         probe_profile: None,
+        paint: tokio::sync::watch::channel(true).0,
     }
 }
 
@@ -570,7 +581,7 @@ async fn invalidate_recheck_forget_the_cache_and_the_login_shell_snapshot() {
     t.get(Claude).await;
     t.w().files.insert("/usr/local/bin/claude".into());
     assert_eq!(t.get(Claude).await.state, CliState::Missing); // still cached
-    assert_eq!(t.d.recheck(Some(Claude)).await[&Claude].state, CliState::Found);
+    assert_eq!(t.d.recheck(Some(Claude)).await[Claude.as_str()].state, CliState::Found);
     assert_eq!(t.d.peek(Claude).unwrap().path.as_deref(), Some("/usr/local/bin/claude"));
     t.d.invalidate(None);
     assert!(t.d.peek(Claude).is_none());
@@ -617,7 +628,9 @@ async fn notifies_listeners_about_changes_only() {
     );
     let seen = Arc::new(Mutex::new(Vec::new()));
     let s2 = seen.clone();
-    t.d.on_change(move |map| s2.lock().push((map.get(&Claude).map(|s| s.state), map.get(&Codex).map(|s| s.state))));
+    t.d.on_change(move |map| {
+        s2.lock().push((map.get(Claude.as_str()).map(|s| s.state), map.get(Codex.as_str()).map(|s| s.state)))
+    });
     t.get(Claude).await;
     t.d.recheck(Some(Claude)).await; // same result again: no second notification
     t.get(Codex).await; // codex is new (missing)
@@ -717,4 +730,236 @@ async fn gives_up_after_wait_ms_an_unknown_version_means_command_hooks() {
     let found = t.d.version_for(Claude, &env(&[("PATH", "/opt/old/bin:/Users/a/.local/bin")]), 20).await;
     assert_eq!(found, None);
     assert_eq!(claude_hook_form(found.as_deref()), ClaudeHookForm::Shell);
+}
+
+// ── 1.3.0: every registry provider (overrides, traps, fixed fallbacks) ──────
+
+fn pid(id: &str) -> unimux_providers::ProviderId {
+    unimux_providers::ProviderId::new(id).unwrap()
+}
+
+#[tokio::test]
+async fn finds_a_new_provider_on_the_path_by_its_registry_binary() {
+    let t = plain(World {
+        env: env(&[("PATH", "/usr/bin:/opt/bin"), ("SHELL", "/bin/zsh")]),
+        files: set(&["/opt/bin/cursor-agent"]),
+        ..world()
+    });
+    let s = t.d.get_provider(&pid("cursor"), GetOptions::default()).await;
+    assert_eq!((s.state, s.path.as_deref(), s.source), (CliState::Found, Some("/opt/bin/cursor-agent"), Some(CliSource::Path)));
+    assert_eq!(s.cli.as_str(), "cursor");
+}
+
+#[tokio::test]
+async fn trap_binary_on_path_is_refused() {
+    // The editor launcher `cursor` is on PATH and the user pointed the override at it by mistake.
+    let mut w =
+        World { env: env(&[("PATH", "/usr/bin:/opt/bin"), ("SHELL", "/bin/zsh")]), files: set(&["/opt/bin/cursor"]), ..world() };
+    w.env.push(("UNIMUX_CURSOR_PATH".into(), "/opt/bin/cursor".into()));
+    let t = plain(w);
+    let s = t.d.get_provider(&pid("cursor"), GetOptions::default()).await;
+    assert_eq!((s.state, s.reason), (CliState::Missing, Some(CliReason::Trap)));
+    assert!(t.calls().is_empty(), "a trap is never executed");
+}
+
+#[tokio::test]
+async fn antigravity_is_only_found_in_its_fixed_folder() {
+    let on_path = plain(World {
+        env: env(&[("PATH", "/usr/bin:/opt/bin"), ("SHELL", "/bin/zsh")]),
+        files: set(&["/opt/bin/antigravity"]),
+        ..world()
+    });
+    let s = on_path.d.get_provider(&pid("antigravity"), GetOptions::default()).await;
+    assert_eq!(s.state, CliState::Missing);
+    let fixed = unimux_providers::registry().get("antigravity").unwrap().mac_fallbacks[0].clone();
+    let path = format!("{fixed}/antigravity");
+    let in_folder = plain(World { files: set(&[path.as_str()]), ..world() });
+    let s = in_folder.d.get_provider(&pid("antigravity"), GetOptions::default()).await;
+    assert_eq!((s.state, s.path.as_deref(), s.source), (CliState::Found, Some(path.as_str()), Some(CliSource::Fallback)));
+}
+
+#[tokio::test]
+async fn binary_override_wins_and_a_missing_override_is_reported() {
+    let t = plain(World { files: set(&["/Users/a/tools/opencode", "/Users/a/.local/bin/opencode"]), ..world() });
+    t.d.set_binary_overrides([("opencode".to_string(), "/Users/a/tools/opencode".to_string())].into());
+    let s = t.d.get_provider(&pid("opencode"), GetOptions::default()).await;
+    assert_eq!((s.path.as_deref(), s.source), (Some("/Users/a/tools/opencode"), Some(CliSource::Override)));
+    t.d.set_binary_overrides([("opencode".to_string(), "/nope/opencode".to_string())].into());
+    let s = t.d.get_provider(&pid("opencode"), GetOptions::default()).await;
+    assert_eq!((s.state, s.reason), (CliState::Missing, Some(CliReason::OverrideMissing)));
+}
+
+#[tokio::test]
+async fn claude_and_codex_statuses_are_unchanged_by_provider_keys() {
+    let t = plain(World { files: set(&["/Users/a/.local/bin/claude", "/Users/a/.local/bin/codex"]), ..world() });
+    t.get(Claude).await;
+    t.get(Codex).await;
+    let json = serde_json::to_string(&t.d.snapshot()).unwrap();
+    assert_eq!(
+        json,
+        r#"{"claude":{"cli":"claude","state":"found","path":"/Users/a/.local/bin/claude","version":"2.1.211","source":"known","checkedAt":1000000},"codex":{"cli":"codex","state":"found","path":"/Users/a/.local/bin/codex","version":"2.1.211","source":"known","checkedAt":1000000}}"#
+    );
+}
+
+#[tokio::test]
+async fn windows_fallback_uses_localappdata() {
+    let dir = "C:\\Users\\a\\AppData\\Local\\Programs\\Antigravity\\bin";
+    let mut w = win();
+    w.env.push(("LOCALAPPDATA".into(), "C:\\Users\\a\\AppData\\Local".into()));
+    w.files = set(&[&format!("{dir}\\antigravity.exe")]);
+    let t = plain(w);
+    let s = t.d.get_provider(&pid("antigravity"), GetOptions::default()).await;
+    assert_eq!(s.source, Some(CliSource::Fallback));
+}
+
+#[tokio::test]
+async fn a_provider_the_login_shell_resolves_is_found_through_the_one_binary_probe() {
+    let t = detector(
+        World { files: set(&["/Users/a/odd/goose"]), ..world() },
+        sync_exec(|r| {
+            if is_probe(r) && r.args[1].contains("__AJZ_BIN__") {
+                res(true, "__AJZ_BIN__=/Users/a/odd/goose\n", false)
+            } else if is_probe(r) {
+                probe_out("/usr/bin:/bin", "", "")
+            } else {
+                res(true, "goose 1.9.0\n", false)
+            }
+        }),
+    );
+    let s = t.d.get_provider(&pid("goose"), GetOptions::default()).await;
+    assert_eq!(
+        (s.state, s.path.as_deref(), s.source, s.version.as_deref()),
+        (CliState::Found, Some("/Users/a/odd/goose"), Some(CliSource::Shell), Some("1.9.0"))
+    );
+    // An alias is not a "missing" verdict.
+    let t = detector(
+        world(),
+        sync_exec(|r| {
+            if is_probe(r) && r.args[1].contains("__AJZ_BIN__") {
+                res(true, "__AJZ_BIN__=alias goose='npx goose'\n", false)
+            } else {
+                probe_out("/usr/bin:/bin", "", "")
+            }
+        }),
+    );
+    let s = t.d.get_provider(&pid("goose"), GetOptions::default()).await;
+    assert_eq!((s.state, s.reason), (CliState::Unknown, Some(CliReason::ShellAlias)));
+}
+
+#[tokio::test]
+async fn a_provider_nowhere_is_missing_and_lands_in_the_string_keyed_map() {
+    let t = detector(
+        world(),
+        sync_exec(|r| {
+            if is_probe(r) && r.args[1].contains("__AJZ_BIN__") {
+                res(true, "__AJZ_BIN__=\n", false)
+            } else {
+                probe_out("/usr/bin:/bin", "", "")
+            }
+        }),
+    );
+    let s = t.d.get_provider(&pid("mistral"), GetOptions::default()).await;
+    assert_eq!((s.state, s.reason), (CliState::Missing, Some(CliReason::NotOnPath)));
+    assert_eq!(t.d.peek_provider("mistral").map(|s| s.state), Some(CliState::Missing));
+    // `vibe` is what was looked for.
+    assert!(t.calls().iter().any(|c| c.args.get(1).is_some_and(|a| a.contains("command -v vibe"))));
+    t.d.invalidate_provider(Some("mistral"));
+    assert_eq!(t.d.peek_provider("mistral"), None);
+}
+
+#[tokio::test]
+async fn a_windows_provider_found_by_the_powershell_probe() {
+    let t = detector(
+        World { files: set(&["C:\\tools\\gemini.cmd"]), ..win() },
+        sync_exec(|r| {
+            if is_win_probe(r) {
+                res(true, "Loading personal profile...\r\n__AJZ_BIN__=Application|C:\\tools\\gemini.cmd\r\n", false)
+            } else {
+                version_ok()
+            }
+        }),
+    );
+    let s = t.d.get_provider(&pid("gemini"), GetOptions::default()).await;
+    assert_eq!((s.state, s.path.as_deref(), s.source), (CliState::Found, Some("C:\\tools\\gemini.cmd"), Some(CliSource::Shell)));
+    let env = t.d.apply_env_for(env(&[("Path", "C:\\Windows")]), Some(&pid("gemini"))).await;
+    assert_eq!(get_path(&env, Os::Windows), "C:\\tools;C:\\Windows");
+}
+
+#[tokio::test]
+async fn disabled_provider_is_never_probed() {
+    let t = plain(World { files: set(&["/Users/a/.local/bin/gemini"]), ..world() });
+    t.d.set_enabled_providers(BTreeSet::new());
+    let s = t.d.get_provider(&pid("gemini"), GetOptions::default()).await;
+    assert_eq!((s.state, s.reason), (CliState::Unknown, Some(CliReason::Disabled)));
+    assert!(t.calls().is_empty());
+}
+
+#[tokio::test]
+async fn new_provider_probes_wait_for_first_paint_and_run_three_at_a_time() {
+    let ids = ["opencode", "gemini", "copilot", "cline", "qwen"];
+    let files: Vec<String> = ids.iter().map(|b| format!("/Users/a/.local/bin/{b}")).collect();
+    let live = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let peak = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (l, p) = (live.clone(), peak.clone());
+    let exec: ExecFn = Arc::new(move |_| {
+        let (l, p) = (l.clone(), p.clone());
+        async move {
+            let n = l.fetch_add(1, SeqCst) + 1;
+            p.fetch_max(n, SeqCst);
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            l.fetch_sub(1, SeqCst);
+            version_ok()
+        }
+        .boxed()
+    });
+    let refs: Vec<&str> = files.iter().map(String::as_str).collect();
+    let t = detector(World { files: set(&refs), paint: tokio::sync::watch::channel(false).0, ..world() }, exec);
+    t.d.set_enabled_providers(ids.iter().map(|s| s.to_string()).collect());
+    let d = t.d.clone();
+    let all = tokio::spawn(async move {
+        let pids: Vec<unimux_providers::ProviderId> = ids.iter().map(|id| pid(id)).collect();
+        futures::future::join_all(pids.iter().map(|id| d.get_provider(id, GetOptions::default()))).await
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(t.calls().is_empty(), "nothing runs before the first paint");
+    t.fake.w.lock().paint.send_replace(true);
+    let out = all.await.unwrap();
+    assert!(out.iter().all(|s| s.state == CliState::Found));
+    assert_eq!(peak.load(SeqCst), 3);
+}
+
+#[tokio::test]
+async fn cmd_shim_without_a_version_falls_back_to_package_json() {
+    let npm = "C:\\Users\\a\\AppData\\Roaming\\npm";
+    let mut w = win();
+    w.env = env(&[
+        ("Path", npm),
+        ("PATHEXT", ".COM;.EXE;.BAT;.CMD"),
+        ("USERPROFILE", "C:\\Users\\a"),
+        ("APPDATA", "C:\\Users\\a\\AppData\\Roaming"),
+        ("ComSpec", "C:\\Windows\\System32\\cmd.exe"),
+    ]);
+    w.files = set(&[&format!("{npm}\\gemini.cmd")]);
+    w.texts.insert(format!("{npm}\\node_modules\\@google\\gemini-cli\\package.json"), r#"{"version":"0.9.1"}"#.into());
+    let t = detector(w, sync_exec(|_| res(false, "", true)));
+    t.d.set_enabled_providers(["gemini".to_string()].into());
+    let s = t.d.get_provider(&pid("gemini"), GetOptions::default()).await;
+    assert_eq!((s.state, s.version.as_deref()), (CliState::Found, Some("0.9.1")));
+}
+
+#[tokio::test]
+async fn refresh_all_scans_enabled_providers_after_claude_and_codex_and_a_turned_off_one_leaves_the_map() {
+    let t = plain(World {
+        files: set(&["/Users/a/.local/bin/claude", "/Users/a/.local/bin/gemini", "/Users/a/.local/bin/qwen"]),
+        ..world()
+    });
+    let map = t.d.refresh_all().await;
+    assert_eq!(map.keys().map(String::as_str).collect::<Vec<_>>(), vec!["claude", "codex"], "no set given: 1.2.8 scan only");
+    t.d.set_enabled_providers(["gemini".to_string()].into());
+    let map = t.d.refresh_all().await;
+    assert_eq!(map.keys().map(String::as_str).collect::<Vec<_>>(), vec!["claude", "codex", "gemini"]);
+    assert!(!t.calls().iter().any(|c| c.file.ends_with("/qwen")), "a provider that is not turned on is never run");
+    t.d.set_enabled_providers(BTreeSet::new());
+    assert_eq!(t.d.peek_provider("gemini"), None);
+    assert!(t.d.peek(Claude).is_some());
 }

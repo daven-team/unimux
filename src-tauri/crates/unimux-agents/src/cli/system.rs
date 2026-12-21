@@ -57,6 +57,8 @@ pub struct SystemOptions {
     pub shell: Option<Arc<dyn Fn() -> Option<String> + Send + Sync>>,
     /// `MC_CLI_PROBE_PROFILE` (dev-overrides builds).
     pub probe_profile: Option<String>,
+    /// Resolves once the main window was painted (None: at once). Providers other than Claude and Codex wait for it.
+    pub first_paint: Option<Arc<dyn Fn() -> BoxFuture<'static, ()> + Send + Sync>>,
 }
 
 pub struct SystemCliDeps {
@@ -152,6 +154,12 @@ impl CliDeps for SystemCliDeps {
     }
     fn probe_profile(&self) -> Option<String> {
         self.options.probe_profile.clone()
+    }
+    fn first_paint(&self) -> BoxFuture<'static, ()> {
+        match &self.options.first_paint {
+            Some(wait) => wait(),
+            None => async {}.boxed(),
+        }
     }
 }
 

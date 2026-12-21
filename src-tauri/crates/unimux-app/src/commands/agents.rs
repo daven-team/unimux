@@ -18,11 +18,13 @@
 pub mod install;
 pub mod prompt;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, LazyLock, OnceLock, Weak};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
+use futures::FutureExt;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tauri::{Manager, WindowEvent};
@@ -52,26 +54,91 @@ pub fn cli_detector(ctx: &Arc<AppContext>) -> Arc<CliDetector> {
                     state.get().get("settings").and_then(|s| s.get("shell")).and_then(Value::as_str).map(str::to_string)
                 })),
                 probe_profile: ctx.overrides.cli_probe_profile.clone().filter(|p| !p.is_empty()),
+                first_paint: Some(first_paint(ctx)),
             }));
             // Every announced change goes to every window (`cli:changed` is a broadcast channel).
             let events = ctx.events.clone();
             detector.on_change(move |map| {
                 events.emit(Scope::Broadcast, "cli:changed", vec![serde_json::to_value(map).unwrap_or(Value::Null)]);
             });
+            // Which providers may be detected and the binary paths the user set follow the settings (1.3.0; PR-3c moves
+            // this into the provider service and adds custom providers).
+            let providers_on = ctx.features.on(unimux_core::features::FeatureId::Providers);
+            let apply = {
+                let detector = detector.clone();
+                move |state: &Value| {
+                    let (enabled, overrides) = provider_settings(state, providers_on);
+                    detector.set_binary_overrides(overrides);
+                    detector.set_enabled_providers(enabled);
+                }
+            };
+            apply(&ctx.state.get());
+            ctx.state.on_change(move |change| apply(&change.snapshot.state));
             detector
         })
         .clone()
+}
+
+/// How long provider detections wait for the main window at most (then they run anyway).
+const FIRST_PAINT_WAIT: Duration = Duration::from_secs(5);
+
+/// Resolves once the main window was shown (`ctx.main_shown`, polled every 100 ms like the update gate), at most 5 s later.
+fn first_paint(ctx: &Arc<AppContext>) -> Arc<dyn Fn() -> futures::future::BoxFuture<'static, ()> + Send + Sync> {
+    let ctx = Arc::downgrade(ctx);
+    Arc::new(move || {
+        let ctx = ctx.clone();
+        async move {
+            let deadline = Instant::now() + FIRST_PAINT_WAIT;
+            while Instant::now() < deadline {
+                match ctx.upgrade() {
+                    Some(ctx) if !ctx.main_shown.load(Ordering::SeqCst) => {}
+                    _ => return,
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        }
+        .boxed()
+    })
+}
+
+/// The providers other than Claude and Codex the user turned on (`settings.providers[id].enabled`; none while the
+/// `providers` feature is off) and every `settings.providers[id].binaryPath`.
+fn provider_settings(state: &Value, providers_on: bool) -> (BTreeSet<String>, BTreeMap<String, String>) {
+    let mut enabled = BTreeSet::new();
+    let mut overrides = BTreeMap::new();
+    let Some(prefs) = state.get("settings").and_then(|s| s.get("providers")).and_then(Value::as_object) else {
+        return (enabled, overrides);
+    };
+    for (id, pref) in prefs {
+        if let Some(path) = pref.get("binaryPath").and_then(Value::as_str) {
+            overrides.insert(id.clone(), path.to_string());
+        }
+        let builtin = unimux_providers::ProviderId::new(id).is_some_and(|p| p.is_builtin());
+        if providers_on
+            && builtin
+            && !matches!(id.as_str(), "claude" | "codex")
+            && pref.get("enabled").and_then(Value::as_bool) == Some(true)
+        {
+            enabled.insert(id.clone());
+        }
+    }
+    (enabled, overrides)
 }
 
 fn register_cli(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     let detector = cli_detector(ctx);
     // Offscreen check builds never start the user's browser (a smoke test sends this very message).
     let headless = ctx.overrides.offscreen;
-    let handlers = Arc::new(CliHandlers::new(detector, move |url: &str| {
-        if !headless {
-            unimux_platform::open_url(url);
-        }
-    }));
+    // Providers beyond Claude and Codex are answered only while the `providers` feature is on (1.3.0).
+    let providers_on = ctx.features.on(unimux_core::features::FeatureId::Providers);
+    let handlers = Arc::new(
+        CliHandlers::new(detector, move |url: &str| {
+            if !headless {
+                unimux_platform::open_url(url);
+            }
+        })
+        .with_providers_on(move || providers_on),
+    );
 
     // Open channel (any app window): the cached detection, never a new one.
     let h = handlers.clone();
@@ -461,6 +528,23 @@ mod tests {
         fn allowed(&self, _: &Caller) -> bool {
             true
         }
+    }
+
+    #[test]
+    fn provider_settings_turn_on_only_enabled_builtins_while_the_feature_is_on() {
+        let state = json!({ "settings": { "providers": {
+            "claude": { "enabled": true, "binaryPath": "/opt/claude" },
+            "gemini": { "enabled": true },
+            "qwen": { "enabled": false, "binaryPath": "/opt/qwen" },
+            "custom-x": { "enabled": true },
+        } } });
+        let (enabled, overrides) = provider_settings(&state, true);
+        assert_eq!(enabled.into_iter().collect::<Vec<_>>(), vec!["gemini".to_string()]);
+        assert_eq!(overrides.get("claude").map(String::as_str), Some("/opt/claude"));
+        assert_eq!(overrides.get("qwen").map(String::as_str), Some("/opt/qwen"));
+        let (enabled, _) = provider_settings(&state, false);
+        assert!(enabled.is_empty(), "the feature switch off turns every new provider off");
+        assert!(provider_settings(&json!({}), true).0.is_empty());
     }
 
     #[test]

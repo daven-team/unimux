@@ -1,0 +1,89 @@
+//! GET of a small JSON document with ETag revalidation (the online blocklist, later the version sources), behind a trait so
+//! the stores are tested without the network.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures::future::BoxFuture;
+use unimux_net::{HttpClient, Redirect, Request, Route};
+
+/// The answer of a conditional GET.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FetchOutcome {
+    /// 304: the copy with the sent ETag is still current.
+    NotModified,
+    Body {
+        text: String,
+        etag: Option<String>,
+    },
+}
+
+pub trait JsonFetch: Send + Sync {
+    /// GET `url`, sending `If-None-Match` when an ETag is given. Err for a network failure or a non-2xx, non-304 answer.
+    fn get(&self, url: &str, etag: Option<&str>) -> BoxFuture<'static, Result<FetchOutcome, String>>;
+}
+
+/// [`JsonFetch`] over the app's HTTP client (system proxy route, 10 s timeout, up to 5 redirects).
+pub struct NetFetch {
+    client: Arc<HttpClient>,
+}
+
+impl NetFetch {
+    pub fn new(client: Arc<HttpClient>) -> Self {
+        Self { client }
+    }
+}
+
+/// The request [`NetFetch`] sends.
+fn request(url: &str, etag: Option<&str>) -> Result<Request, String> {
+    let mut req = Request::get(url)
+        .map_err(|e| e.to_string())?
+        .header("User-Agent", "unimux")
+        .header("Accept", "application/json")
+        .timeout(Duration::from_secs(10))
+        .redirect(Redirect::Follow { max: 5 })
+        .route(Route::System);
+    if url.starts_with("https://api.github.com/") {
+        req = req.header("Accept", "application/vnd.github+json");
+    }
+    if let Some(etag) = etag {
+        req = req.header("If-None-Match", etag);
+    }
+    Ok(req)
+}
+
+impl JsonFetch for NetFetch {
+    fn get(&self, url: &str, etag: Option<&str>) -> BoxFuture<'static, Result<FetchOutcome, String>> {
+        let client = self.client.clone();
+        let req = request(url, etag);
+        Box::pin(async move {
+            let res = client.fetch(req?).await.map_err(|e| e.to_string())?;
+            if res.status == 304 {
+                return Ok(FetchOutcome::NotModified);
+            }
+            if !res.ok() {
+                return Err(format!("HTTP {}", res.status));
+            }
+            Ok(FetchOutcome::Body { text: res.text(), etag: res.header("ETag") })
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn requests_carry_the_etag_and_the_github_accept_header() {
+        let req = request("https://api.github.com/repos/a/b/releases/latest", Some("\"e1\"")).unwrap();
+        let has = |n: &str, v: &str| req.headers.iter().any(|(name, value)| name == n && value == v);
+        assert!(has("User-Agent", "unimux"));
+        assert!(has("Accept", "application/json"));
+        assert!(has("Accept", "application/vnd.github+json"));
+        assert!(has("If-None-Match", "\"e1\""));
+        assert_eq!(req.redirect, Redirect::Follow { max: 5 });
+        assert_eq!(req.route, Route::System);
+        let plain = request("https://raw.githubusercontent.com/x/y/main/z.json", None).unwrap();
+        assert!(!plain.headers.iter().any(|(n, v)| n == "If-None-Match" || v == "application/vnd.github+json"));
+    }
+}

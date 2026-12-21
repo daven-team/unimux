@@ -479,7 +479,7 @@ impl InstallManager {
 
     /// The command returned (marker, shell exit), the grace period after an early find ran out, or the time limit hit.
     async fn complete(self: &Arc<Self>, session: &Arc<Session>, exit_code: Option<i64>, mode: Mode) {
-        let status = self.deps.recheck(session.cli).await.remove(&session.cli);
+        let status = self.deps.recheck(session.cli).await.remove(session.cli.as_str());
         if session.ended() {
             return;
         }
