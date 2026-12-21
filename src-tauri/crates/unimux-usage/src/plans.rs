@@ -2,8 +2,9 @@
 //! and what the counted subscriptions cost over a period.
 //!
 //! An account's plan comes from the user's override first (`settings.usagePlans`: an amount, then a plan id), else from
-//! the account card's plan label (`hints`, compared lowercased; "Max" without a multiplier matches nothing, a plan is
-//! never guessed), else none. Only paid subscriptions count: lapsed, unpaid and API-key accounts pay 0 here.
+//! the account card's plan label (`hints`, compared lowercased; "Max" without a multiplier and the ChatGPT plan type "pro",
+//! which does not name its tier, match nothing: a plan is never guessed), else none. Only paid subscriptions count:
+//! lapsed, unpaid and API-key accounts pay 0 here.
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::OnceLock;
@@ -296,7 +297,13 @@ mod tests {
         assert_eq!(id("claude", "Max 5x"), Some("claude-max-5x"));
         assert_eq!(id("claude", "Pro"), Some("claude-pro"));
         assert_eq!(id("codex", "plus"), Some("chatgpt-plus"));
-        assert_eq!(id("codex", "pro"), Some("chatgpt-pro"));
+        // ChatGPT Pro has three tiers (Pro 100, Pro 200, Pro 500) and the plan type "pro" does not say which: never guessed.
+        assert_eq!(id("codex", "pro"), None);
+        let tiers = t.for_provider("codex").into_iter().map(|d| (d.id.as_str(), d.monthly_usd)).collect::<Vec<_>>();
+        assert_eq!(
+            tiers,
+            vec![("chatgpt-plus", 20.0), ("chatgpt-pro-100", 100.0), ("chatgpt-pro-200", 200.0), ("chatgpt-pro-500", 500.0)]
+        );
         assert_eq!(id("claude", "Max"), None);
         assert_eq!(id("codex", "Max 20x"), None);
     }

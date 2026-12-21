@@ -1,6 +1,7 @@
 // Warns (never fails) when an entry of src-tauri/crates/unimux-usage/prices.json or plans.json was verified more than
 // 90 days ago, so the prices and plans get checked on the vendors' pricing pages before a release. Exit code 1 only when
-// a file is unreadable or not the expected JSON. `--today YYYY-MM-DD` overrides the current UTC day (tests).
+// a file is unreadable or not the expected JSON, or `--today` is not followed by a real YYYY-MM-DD day. `--today
+// YYYY-MM-DD` overrides the current UTC day (tests).
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,22 +38,27 @@ function readTable(path, key) {
   return data[key];
 }
 
+/** The `--today` value, or the current UTC day without the flag; throws when the flag has no valid day. */
 function todayArg(argv) {
   const i = argv.indexOf('--today');
-  return i >= 0 ? argv[i + 1] : new Date().toISOString().slice(0, 10);
+  if (i < 0) return new Date().toISOString().slice(0, 10);
+  const day = argv[i + 1];
+  if (dayNumber(day) === null) throw new Error(`--today needs a YYYY-MM-DD day, got ${day === undefined ? 'nothing' : JSON.stringify(day)}`);
+  return day;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   let prices;
   let plans;
+  let today;
   try {
+    today = todayArg(process.argv);
     prices = readTable(PRICES_JSON, 'entries');
     plans = readTable(PLANS_JSON, 'plans');
   } catch (e) {
     console.error(`check-prices: ${e instanceof Error ? e.message : e}`);
     process.exit(1);
   }
-  const today = todayArg(process.argv);
   const stalePrices = staleEntries(prices, today);
   const stalePlans = staleEntries(plans, today);
   if (stalePrices.length + stalePlans.length === 0) {
