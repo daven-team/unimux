@@ -28,7 +28,7 @@ import { normalizeDbConnections, normalizeDbGroupColors } from './db';
 import { NOTE_LIMITS, normalizeNotes } from './notes';
 import { normalizePromptQueue } from './promptQueue';
 import { normalizeSqlAskFunctions } from './sqlAskFunctions';
-import { normalizeCustomProviders, normalizeDefaultModel, normalizeDefaultProvider, normalizeEndpoints, normalizeProviderPrefsMap, type ProviderId } from './providers';
+import { normalizeCustomProviders, normalizeDefaultModel, normalizeDefaultProvider, normalizeEndpoints, normalizeProviderPrefsMap, type CustomProvider, type EndpointProvider, type ProviderId, type ProviderPrefs } from './providers';
 import { DEFAULT_APP_MODE, normalizeAppMode } from './appMode';
 import { normalizeAgentModeSettings } from './chat';
 import { normalizeUsagePlans } from './usageLedger';
@@ -403,6 +403,46 @@ export function setProviderEnabled(s: AppState, id: ProviderId, enabled: boolean
   const providers = s.settings.providers ?? {};
   const next = updateSettings(s, { providers: { ...providers, [id]: { ...providers[id], enabled } } });
   return enabled ? ensureProviderProfile(next, id) : next;
+}
+
+/** Changes `settings.providers[id]`; a field set to undefined is removed (back to its default). */
+export function updateProviderPrefs(s: AppState, id: ProviderId, patch: Partial<ProviderPrefs>): AppState {
+  const providers = s.settings.providers ?? {};
+  const prefs = { ...providers[id], ...patch };
+  for (const key of Object.keys(patch) as Array<keyof ProviderPrefs>) if (patch[key] === undefined) delete prefs[key];
+  return updateSettings(s, { providers: { ...providers, [id]: prefs } });
+}
+
+const isEndpoint = (item: CustomProvider | EndpointProvider): item is EndpointProvider => item.id.startsWith('endpoint-');
+
+/**
+ * Adds or replaces one of the user's own providers. It is on from the start, so a new one with a CLI mode (an endpoint, or a
+ * custom command that is not for Agent mode only) gets its cell profile here, like a provider turned on by its switch.
+ */
+export function saveOwnProvider(s: AppState, item: CustomProvider | EndpointProvider): AppState {
+  if (isEndpoint(item)) {
+    const endpoints = s.settings.endpoints ?? [];
+    const next = updateSettings(s, { endpoints: upsert(endpoints, item) });
+    return endpoints.some((e) => e.id === item.id) ? next : ensureProviderProfile(next, item.id);
+  }
+  const customs = s.settings.customProviders ?? [];
+  const before = customs.find((c) => c.id === item.id);
+  const next = updateSettings(s, { customProviders: upsert(customs, item) });
+  const newCli = item.mode !== 'acp' && (!before || before.mode === 'acp');
+  return newCli ? ensureProviderProfile(next, item.id) : next;
+}
+
+/** Removes one of the user's own providers with its settings. Its cell profile stays: cells using it start a plain shell. */
+export function removeOwnProvider(s: AppState, id: ProviderId): AppState {
+  const { defaultProvider, ...settings } = s.settings;
+  const next: Settings = defaultProvider === undefined || defaultProvider === id ? settings : { ...settings, defaultProvider };
+  if (settings.customProviders) next.customProviders = settings.customProviders.filter((c) => c.id !== id);
+  if (settings.endpoints) next.endpoints = settings.endpoints.filter((e) => e.id !== id);
+  if (settings.providers) {
+    const { [id]: _removed, ...providers } = settings.providers;
+    next.providers = providers;
+  }
+  return { ...s, settings: next };
 }
 
 // ── ssh hosts ───────────────────────────────────────────────────────────────

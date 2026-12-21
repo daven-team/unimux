@@ -8,9 +8,14 @@ import {
 import { ensureProviderProfile } from '../../../shared/profiles';
 import { setProviderEnabled, updateSettings } from '../../../shared/state';
 import { ProviderIcon } from '../components/ProviderIcons';
+import { useFeature } from '../features';
 import { useI18n } from '../i18n';
 import { update, useStore } from '../store';
-import { Badge, Button, Card, EmptyState, Field, IconButton, Input, Item, PanelList, SearchField, Select, Skeleton, Switch, Tooltip } from '../ui';
+import { Badge, Button, Card, EmptyState, Field, IconButton, Item, PanelList, SearchField, Select, Skeleton, Switch, Tooltip } from '../ui';
+import { CustomProviderForm } from './CustomProviderForm';
+import { DraftField } from './DraftField';
+import { EndpointForm } from './EndpointForm';
+import { ProviderDetail } from './ProviderDetail';
 import { useProviders } from './useProviders';
 import './providers.css';
 
@@ -31,28 +36,17 @@ const saveDefaultModel = (model: string | undefined) => update((s) => {
 
 function DefaultModelField() {
   const { tr } = useI18n();
-  const saved = useStore((st) => st.s.settings.defaultModel) ?? '';
-  /** The text being typed; null = the saved model is shown. An invalid text stays until it is corrected or cleared. */
-  const [draft, setDraft] = useState<string | null>(null);
-  const typed = (draft ?? '').trim();
-  const model = normalizeDefaultModel(typed);
-  const invalid = typed !== '' && model === undefined;
-  const commit = () => {
-    if (draft === null || invalid) return;
-    saveDefaultModel(model);
-    setDraft(null);
-  };
+  const saved = useStore((st) => st.s.settings.defaultModel);
   return (
-    <Field label={tr('Model')} error={invalid ? tr('Nieprawidłowa nazwa modelu') : null}>
-      <Input
-        value={draft ?? saved}
-        placeholder={tr('Domyślny model dostawcy')}
-        testId="provider-default-model"
-        onChange={setDraft}
-        onBlur={commit}
-        onKeyDown={(e) => { if (e.key === 'Enter') commit(); }}
-      />
-    </Field>
+    <DraftField
+      label={tr('Model')}
+      error={tr('Nieprawidłowa nazwa modelu')}
+      saved={saved}
+      placeholder={tr('Domyślny model dostawcy')}
+      parse={normalizeDefaultModel}
+      onSave={saveDefaultModel}
+      testId="provider-default-model"
+    />
   );
 }
 
@@ -98,10 +92,12 @@ function EnableSwitch({ view }: { view: ProviderView }) {
   return locked ? <Tooltip content={reason}><span className="providers-switch">{control}</span></Tooltip> : <span className="providers-switch">{control}</span>;
 }
 
-/** One provider; `onOpen` opens its detail page (the chevron stays off without it). */
-function ProviderRow({ view, onOpen }: { view: ProviderView; onOpen?: (id: ProviderId) => void }) {
+/** What the rows of both lists share: `onOpen` opens a detail page, `returnTo` is the provider whose page was just closed. */
+interface RowOptions { onOpen: (id: ProviderId) => void; returnTo: ProviderId | null }
+
+function ProviderRow({ view, onOpen, returnTo }: { view: ProviderView } & RowOptions) {
   const { tr } = useI18n();
-  const open = onOpen ? () => onOpen(view.id) : undefined;
+  const open = () => onOpen(view.id);
   return (
     <Item
       className="providers-row"
@@ -114,18 +110,19 @@ function ProviderRow({ view, onOpen }: { view: ProviderView; onOpen?: (id: Provi
       </>}
       actions={<>
         <EnableSwitch view={view} />
-        <IconButton icon="chevron-right" label={tr('Szczegóły')} size="sm" disabled={!open} onClick={open} />
+        {/* Back from the detail page: the focus returns to the row it was opened from. */}
+        <IconButton icon="chevron-right" label={tr('Szczegóły')} size="sm" autoFocus={view.id === returnTo} testId={`provider-open-${view.id}`} onClick={open} />
       </>}
       onClick={open}
     />
   );
 }
 
-function ProviderList({ label, views }: { label: string; views: ProviderView[] }) {
+function ProviderList({ label, views, ...row }: { label: string; views: ProviderView[] } & RowOptions) {
   return (
     <Card padding="none">
       <PanelList ariaLabel={label}>
-        {views.map((view) => <ProviderRow key={view.id} view={view} />)}
+        {views.map((view) => <ProviderRow key={view.id} view={view} {...row} />)}
       </PanelList>
     </Card>
   );
@@ -142,21 +139,38 @@ function LoadingRows() {
   );
 }
 
+/** A provider that was just added, until the app lists it. */
+const addedView = (id: ProviderId, displayName: string): ProviderView =>
+  ({ id, displayName, status: 'connecting', enabled: true, signedIn: null, agentReady: false, installMethods: [], runningSessions: 0 });
+
 export default function ProvidersSection() {
   const { tr } = useI18n();
   const { views, loading, failed, refresh } = useProviders();
+  const customs = useStore((st) => st.s.settings.customProviders);
+  const endpoints = useStore((st) => st.s.settings.endpoints);
+  // The user's own commands and endpoints run only with the providers feature, like every provider beyond Claude and Codex.
+  const ownOn = useFeature('providers');
   const [query, setQuery] = useState('');
+  const [adding, setAdding] = useState<'custom' | 'endpoint' | null>(null);
+  /** The provider whose detail page is open, and the one whose page was open last. */
+  const [opened, setOpened] = useState<ProviderId | null>(null);
+  const [returnTo, setReturnTo] = useState<ProviderId | null>(null);
   const headingId = useId();
   const searched = query.trim();
   const { connected, others } = groupProviders(views, query);
   const nothing = !connected.length && !others.length;
+  const open = (id: ProviderId) => { setAdding(null); setOpened(id); setReturnTo(id); };
+
+  const added = [...(customs ?? []), ...(endpoints ?? [])].find((own) => own.id === opened);
+  const shown = views.find((view) => view.id === opened) ?? (added && addedView(added.id, added.name));
+  if (shown) return <ProviderDetail key={shown.id} view={shown} onBack={() => setOpened(null)} onChecked={refresh} />;
 
   const connectedBody = () => {
     if (loading) return <LoadingRows />;
     if (failed && !views.length) {
       return <EmptyState icon="plug" title={tr('Nie udało się wczytać dostawców.')} actions={<Button onClick={() => void refresh()}>{tr('Spróbuj ponownie')}</Button>} />;
     }
-    if (connected.length) return <ProviderList label={tr('Połączeni')} views={connected} />;
+    if (connected.length) return <ProviderList label={tr('Połączeni')} views={connected} onOpen={open} returnTo={returnTo} />;
     if (!searched) return <EmptyState icon="plug" title={tr('Nie masz jeszcze połączonych dostawców')} description={tr('Włącz dostawcę z listy poniżej.')} />;
     return nothing ? <EmptyState icon="search" title={tr('Brak wyników dla „{query}”', { query: searched })} /> : null;
   };
@@ -171,15 +185,23 @@ export default function ProvidersSection() {
         </div>
         {connectedBody()}
       </section>
-      {others.length > 0 && (
+      {(others.length > 0 || (ownOn && !searched && !loading)) && (
         <section className="providers-group" aria-labelledby={`${headingId}-others`} {...settingsRow('others')}>
           <h3 id={`${headingId}-others`} className="providers-title">{tr('Inni dostawcy')}</h3>
           {/* The user's own commands and endpoints come last in the list. */}
-          <div {...settingsRow('custom')}>
-            <ProviderList label={tr('Inni dostawcy')} views={others} />
+          <div className="providers-group" {...settingsRow('custom')}>
+            {ownOn && (
+              <div className="providers-actions">
+                <Button size="sm" icon="plus" testId="provider-add-custom" onClick={() => setAdding('custom')}>{tr('Dodaj własne polecenie')}</Button>
+                <Button size="sm" icon="plus" testId="provider-add-endpoint" onClick={() => setAdding('endpoint')}>{tr('Dodaj punkt końcowy')}</Button>
+              </div>
+            )}
+            {others.length > 0 && <ProviderList label={tr('Inni dostawcy')} views={others} onOpen={open} returnTo={returnTo} />}
           </div>
         </section>
       )}
+      {adding === 'custom' && <CustomProviderForm onSaved={open} onClose={() => setAdding(null)} />}
+      {adding === 'endpoint' && <EndpointForm onSaved={open} onClose={() => setAdding(null)} />}
     </div>
   );
 }

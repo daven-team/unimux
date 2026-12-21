@@ -5,17 +5,23 @@ import { SettingRow, SettingsGroup } from './SettingRow';
 import { PercentSlider } from './PercentSlider';
 import type { LimitAlertSettings, LimitWindowAlert } from '../../../shared/alerts';
 import { AUTO_SWITCH_COOLDOWNS, enableAutoSwitch, strategyOf, type AutoSwitchSettings } from '../../../shared/autoSwitch';
-import { USAGE_INTERVALS_MINUTES, type UsageProvider } from '../../../shared/usage';
+import { claudeLoginActions, USAGE_INTERVALS_MINUTES, type UsageProvider } from '../../../shared/usage';
 import { loginResumeOn } from '../../../shared/loginResume';
 import { updateSettings } from '../../../shared/state';
 import { useUsage } from '../usage';
 import { switchAccounts } from './UsageAutoSwitch';
 import { useI18n } from '../i18n';
-import { update, useStore } from '../store';
+import { setUi, update, useStore } from '../store';
+import { Badge, Button, Card, Field, Item, PanelList, Select as UiSelect, Switch } from '../ui';
 
 type Window = 'fiveHour' | 'sevenDay';
 
-export function AccountsSettings() {
+/** The whole section, or with `provider` (1.3.0, the provider's detail page) only that provider's accounts. */
+export function AccountsSettings({ provider }: { provider?: UsageProvider } = {}) {
+  return provider ? <ProviderAccounts provider={provider} /> : <AllAccountsSettings />;
+}
+
+function AllAccountsSettings() {
   const { tr } = useI18n();
   const settings = useStore((st) => st.s.settings);
   const showAiUsage = settings.showAiUsage;
@@ -126,4 +132,76 @@ export function AccountsSettings() {
       </SettingRow>
     </SettingsGroup>
   </>;
+}
+
+/** 1.3.0: the accounts of one provider the limits panel knows, a sign-in button and the provider's part of the switcher. */
+function ProviderAccounts({ provider }: { provider: UsageProvider }) {
+  const { tr } = useI18n();
+  const settings = useStore((st) => st.s.settings);
+  const { providers: usageCards, accountsReadOnly } = useUsage();
+  const autoSwitch = settings.accountSwitch;
+  const accounts = usageCards.filter((usage) => usage.provider === provider && usage.status !== 'signedOut');
+  const hasMain = accounts.some((usage) => usage.active || !usage.managed);
+  // The same offer as the "+" menu of the limits panel.
+  const login = provider === 'claude' ? claudeLoginActions(window.mc.platform, hasMain).menu : hasMain ? 'new' : 'main';
+  const on = provider === 'claude' ? autoSwitch.enabled : autoSwitch.codex;
+  const setOn = (next: boolean) => update((st) => {
+    const current = st.settings.accountSwitch;
+    if (provider === 'codex') return updateSettings(st, { accountSwitch: { ...current, codex: next } });
+    return updateSettings(st, { accountSwitch: next ? enableAutoSwitch(current, usageCards) : { ...current, enabled: false } });
+  });
+  const autoPick = strategyOf(autoSwitch) === 'weekly-first' ? tr('Konto z najbliższym resetem tygodniowym') : tr('Konto z największym zapasem');
+  const known = switchAccounts(usageCards, provider);
+
+  /** The account the switcher goes to, or comes back to (a saved choice the panel no longer knows stays listed). */
+  const choice = (field: 'target' | 'primary', label: string, none: string) => {
+    const value = autoSwitch[field][provider] ?? '';
+    return (
+      <Field label={label}>
+        <UiSelect value={value} onChange={(e) => {
+          const key = e.target.value || undefined;
+          update((st) => updateSettings(st, { accountSwitch: { ...st.settings.accountSwitch, [field]: { ...st.settings.accountSwitch[field], [provider]: key } } }));
+        }}>
+          <option value="">{none}</option>
+          {value && !known.some((a) => a.key === value) && <option value={value}>{value}</option>}
+          {known.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}
+        </UiSelect>
+      </Field>
+    );
+  };
+
+  const addAccount = login && settings.showAiUsage && (
+    <Button size="sm" icon="plus" testId="provider-account-add" disabled={!!accountsReadOnly && login === 'new'} onClick={() => setUi({ modal: { kind: 'auth', provider, target: { type: login } } })}>{tr('Dodaj konto')}</Button>
+  );
+  return (
+    <Card title={tr('Konta')} actions={addAccount || undefined} testId="provider-accounts">
+      <div className="providers-form">
+        {!settings.showAiUsage && <p className="providers-note">{tr('Działa tylko przy włączonym panelu „Konta i limity”.')}</p>}
+        {settings.showAiUsage && !accounts.length && <p className="providers-note">{tr('Brak podłączonych kont. Dodaj konto, aby zobaczyć limity.')}</p>}
+        {accounts.length > 0 && (
+          <PanelList ariaLabel={tr('Konta')}>
+            {accounts.map((usage) => (
+              <Item
+                key={usage.accountId}
+                title={usage.email || (provider === 'claude' ? 'Claude' : 'Codex')}
+                description={usage.org}
+                meta={<>
+                  {usage.plan ? <Badge>{usage.plan}</Badge> : null}
+                  {usage.active ? <Badge tone="accent">{tr('główne')}</Badge> : null}
+                </>}
+              />
+            ))}
+          </PanelList>
+        )}
+        <div className="providers-toggle">
+          <span>{tr(provider === 'claude' ? 'Przełączaj konto Claude automatycznie' : 'Także konta Codex')}</span>
+          <Switch checked={on} label={tr(provider === 'claude' ? 'Przełączaj konto Claude automatycznie' : 'Także konta Codex')} onChange={setOn} />
+        </div>
+        {on && <>
+          {choice('target', tr('Przełączaj na'), autoPick)}
+          {choice('primary', tr('Konto podstawowe'), tr('Brak'))}
+        </>}
+      </div>
+    </Card>
+  );
 }

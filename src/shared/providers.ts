@@ -151,10 +151,11 @@ const MODEL_NAME = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 const MAX_HIDDEN_MODELS = 200;
 const MAX_ENV = 64;
-const MAX_ENV_VALUE = 8192;
+export const MAX_ENV_VALUE = 8192;
 const MAX_BINARY_PATH = 1024;
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const isEnvName = (v: string): boolean => ENV_NAME.test(v);
 const isModelName = (v: unknown): v is string => typeof v === 'string' && MODEL_NAME.test(v);
 
 function normalizePrefs(id: string, raw: Record<string, unknown>): ProviderPrefs {
@@ -296,6 +297,26 @@ export function normalizeDefaultModel(v: unknown): string | undefined {
   if (typeof v !== 'string') return undefined;
   const t = v.trim();
   return MODEL_NAME.test(t) ? t : undefined;
+}
+
+/** A base URL `normalizeEndpoints` keeps. */
+export const isEndpointUrl = (v: string): boolean => v.trim().length <= MAX_BASE_URL && BASE_URL.test(v.trim());
+
+/** Longest slug of a custom provider or endpoint id. */
+const MAX_SLUG = 40;
+
+/** A free id for a new custom provider or endpoint: a slug of its name, with `-2`, `-3` ... while it is in `taken`. */
+export function newOwnProviderId<P extends 'custom-' | 'endpoint-'>(prefix: P, name: string, taken: readonly string[]): `${P}${string}` {
+  const ascii = name.toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const slug = ascii.replace(/[^a-z0-9]+/g, '-').slice(0, MAX_SLUG).replace(/^-+|-+$/g, '') || '1';
+  let id: `${P}${string}` = `${prefix}${slug}`;
+  for (let n = 2; taken.includes(id); n++) id = `${prefix}${slug.slice(0, MAX_SLUG - `-${n}`.length)}-${n}`;
+  return id;
+}
+
+/** An absolute path of a program on this system, as `settings.providers[id].binaryPath` needs it. */
+export function isAbsoluteProgramPath(path: string, platform: string): boolean {
+  return path.length <= MAX_BINARY_PATH && (platform === 'win32' ? /^(?:[A-Za-z]:\\|\\\\)/ : /^\//).test(path);
 }
 
 /** What `defaultProfileId` reads from the state. */

@@ -1,0 +1,299 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ProviderView } from '../src/shared/providers';
+import { defaultState, updateProviderPrefs, updateSettings } from '../src/shared/state';
+import { axeViolations, blur, mount, typeInto } from './helpers/dom';
+
+const v = (id: string, displayName: string, patch: Partial<ProviderView> = {}): ProviderView =>
+  ({ id, displayName, status: 'connected', enabled: true, signedIn: null, agentReady: false, installMethods: [], runningSessions: 0, ...patch });
+
+const VIEWS: ProviderView[] = [
+  v('claude', 'Claude Code', { version: '2.1.0', latest: '2.2.0' }),
+  v('codex', 'Codex'),
+  v('gemini', 'Gemini', { status: 'updateRequired', blocked: { provider: 'gemini', versions: '<1.0.0', reason: 'loses edits', since: '2026-12-01' } }),
+];
+
+const list = vi.fn<() => Promise<ProviderView[]>>();
+const setSecret = vi.fn<(id: string, name: string, value: string | null) => Promise<{ ok: boolean; error?: string }>>();
+const secretNames = vi.fn<(id: string) => Promise<string[]>>();
+const diagnostics = vi.fn<(id: string) => Promise<string>>();
+const cliRecheck = vi.fn<(id: string) => Promise<object>>();
+const cliOpenDocs = vi.fn<(id: string) => void>();
+const clipboardWrite = vi.fn<(text: string) => void>();
+const getUsage = vi.fn<() => Promise<object>>();
+const mc: Record<string, unknown> = {
+  platform: 'win32',
+  providers: { list, setSecret, secretNames, diagnostics },
+  cliRecheck, cliOpenDocs, clipboardWrite, getUsage,
+  features: () => Promise.resolve({ providers: true }),
+  applyStateEdit: () => new Promise(() => undefined),
+  on: () => () => undefined,
+};
+
+// A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
+const base = '../src/renderer/src/';
+let page: any; let store: any; let ui: any; let h: any; let Fragment: any;
+beforeAll(async () => {
+  vi.stubGlobal('mc', mc);
+  Element.prototype.scrollIntoView ??= () => undefined;
+  await (await import(/* @vite-ignore */ `${base}features`)).loadFeatures();
+  page = await import(/* @vite-ignore */ `${base}providers/ProvidersSection`);
+  store = await import(/* @vite-ignore */ `${base}store`);
+  ui = await import(/* @vite-ignore */ `${base}ui`);
+  ({ createElement: h, Fragment } = await import('react'));
+}, 60000);
+
+const settings = () => store.getS().settings;
+const all = (id: string) => [...document.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`)];
+const find = (id: string) => all(id).at(-1)!;
+const click = (id: string) => act(async () => find(id).click());
+const fill = async (id: string, value: string) => typeInto(find(id) as HTMLInputElement, value);
+/** Focus leaves the last variable's row. */
+const leaveRow = () => blur(find('provider-env-value'));
+/** The page with its confirms, and the detail page of `id` open. */
+const openDetail = async (id: string) => {
+  const mounted = await mount(h(Fragment, null, h(page.default), h(ui.ConfirmHost)));
+  await click(`provider-open-${id}`);
+  return mounted;
+};
+
+beforeEach(() => {
+  delete mc.chat;
+  list.mockReset().mockResolvedValue(VIEWS);
+  setSecret.mockReset().mockResolvedValue({ ok: true });
+  secretNames.mockReset().mockResolvedValue([]);
+  diagnostics.mockReset().mockResolvedValue('unimux: 1.3.0');
+  cliRecheck.mockReset().mockResolvedValue({});
+  getUsage.mockReset().mockResolvedValue({ providers: [] });
+  cliOpenDocs.mockReset();
+  clipboardWrite.mockReset();
+  ui.clearToasts();
+  store.useStore.setState({ s: updateSettings(defaultState('win32'), { language: 'pl' }) });
+});
+
+describe('provider detail page', () => {
+  it('opens from the chevron, checks again, opens the docs, copies the diagnostics and goes back', async () => {
+    const { container, unmount } = await openDetail('gemini');
+    const detail = find('provider-detail-gemini');
+    expect(detail.textContent).toContain('Wymagana aktualizacja');
+    expect(detail.textContent).toContain('Ta wersja jest zablokowana: loses edits. Tryb terminala działa, a tryb agenta wróci po aktualizacji.');
+    expect(document.activeElement).toBe(find('provider-back'));
+    expect(await axeViolations(container)).toEqual([]);
+    await click('provider-check');
+    expect(cliRecheck).toHaveBeenCalledWith('gemini');
+    expect(list).toHaveBeenCalledTimes(2);
+    cliRecheck.mockRejectedValueOnce(new Error('closed'));
+    await click('provider-check');
+    expect((find('provider-check') as HTMLButtonElement).disabled).toBe(false);
+    await click('provider-docs');
+    expect(cliOpenDocs).toHaveBeenCalledWith('gemini');
+    await click('provider-diagnostics');
+    expect(clipboardWrite).toHaveBeenCalledWith('unimux: 1.3.0');
+    expect(ui.toastRows().map((t: { text: string }) => t.text)).toEqual(['Nie udało się sprawdzić dostawcy.', 'Skopiowano diagnostykę']);
+    await click('provider-back');
+    expect(all('provider-detail-gemini')).toEqual([]);
+    expect(document.activeElement).toBe(find('provider-open-gemini'));
+    await unmount();
+  });
+
+  it('shows the accounts of Claude and Codex only', async () => {
+    store.update((s: any) => updateSettings(s, { showAiUsage: true }));
+    getUsage.mockResolvedValue({ providers: [
+      { accountId: 'a', provider: 'claude', status: 'ok', email: 'main@example.com', plan: 'Max', active: true, windows: [], fetchedAt: 0, source: 'api' },
+      { accountId: 'b', provider: 'codex', status: 'ok', email: 'other@example.com', active: true, windows: [], fetchedAt: 0, source: 'api' },
+    ] });
+    const claude = await openDetail('claude');
+    const accounts = find('provider-accounts').textContent!;
+    expect(accounts).toContain('main@example.com');
+    expect(accounts).not.toContain('other@example.com');
+    expect(find('provider-detail-claude').textContent).toContain('Najnowsza: 2.2.0');
+    expect(await axeViolations(claude.container)).toEqual([]);
+    await click('provider-account-add');
+    expect(store.getUi().modal).toEqual({ kind: 'auth', provider: 'claude', target: { type: 'new' } });
+    await claude.unmount();
+    const gemini = await openDetail('gemini');
+    expect(all('provider-accounts')).toEqual([]);
+    await gemini.unmount();
+  });
+
+  it('writes the updates, the program path and the default model, and clears them', async () => {
+    const { unmount } = await openDetail('gemini');
+    await click('provider-updates-cli');
+    await fill('provider-binary-path', 'gemini.cmd');
+    await blur(find('provider-binary-path'));
+    expect(find('provider-detail-gemini').textContent).toContain('Podaj pełną ścieżkę do programu');
+    expect(settings().providers.gemini).toEqual({ updatesBy: 'cli' });
+    await fill('provider-binary-path', 'C:\\tools\\gemini.cmd');
+    await blur(find('provider-binary-path'));
+    await fill('provider-model', 'gemini-3-pro');
+    await blur(find('provider-model'));
+    expect(settings().providers.gemini).toEqual({ updatesBy: 'cli', binaryPath: 'C:\\tools\\gemini.cmd', defaultModel: 'gemini-3-pro' });
+    await fill('provider-binary-path', '');
+    await blur(find('provider-binary-path'));
+    expect(settings().providers.gemini).toEqual({ updatesBy: 'cli', defaultModel: 'gemini-3-pro' });
+    await unmount();
+  });
+
+  it('lists the reported models and hides the unchecked ones', async () => {
+    mc.chat = { models: () => Promise.resolve([{ id: 'm1', label: 'Model 1' }, { id: 'm2', label: 'Model 2' }]) };
+    const { container, unmount } = await openDetail('gemini');
+    const boxes = [...container.querySelectorAll<HTMLElement>('[role="group"] [role="checkbox"]')];
+    await act(async () => boxes[1].click());
+    expect(settings().providers.gemini.hiddenModels).toEqual(['m2']);
+    await click('provider-model');
+    expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual(['Domyślny model dostawcy', 'Model 1']);
+    await act(async () => (document.querySelectorAll('[role="option"]')[1] as HTMLElement).click());
+    expect(settings().providers.gemini.defaultModel).toBe('m1');
+    await act(async () => boxes[1].click());
+    expect(settings().providers.gemini).toEqual({ defaultModel: 'm1' });
+    await unmount();
+  });
+});
+
+describe('provider environment', () => {
+  it('saves plain variables in the settings and shows why a name is refused', async () => {
+    const { container, unmount } = await openDetail('gemini');
+    await click('provider-env-add');
+    await fill('provider-env-name', 'PATH');
+    await fill('provider-env-value', 'x');
+    await leaveRow();
+    expect(container.textContent).toContain('Tej zmiennej nie można ustawić');
+    expect(settings().providers?.gemini?.env).toBeUndefined();
+    await fill('provider-env-name', 'GEMINI_LOG');
+    await leaveRow();
+    expect(settings().providers.gemini.env).toEqual([{ name: 'GEMINI_LOG', value: 'x' }]);
+    expect(await axeViolations(container)).toEqual([]);
+    await click('provider-env-remove');
+    expect(settings().providers.gemini).toEqual({});
+    await unmount();
+  });
+
+  it('never writes a secret to the settings and forgets its value once it is stored', async () => {
+    const seen: string[] = [];
+    const stop = store.useStore.subscribe((st: any) => seen.push(JSON.stringify(st.s.settings)));
+    const { container, unmount } = await openDetail('gemini');
+    await click('provider-env-add');
+    await fill('provider-env-name', 'GEMINI_API_KEY');
+    await fill('provider-env-value', 'top-secret');
+    // From the value to the checkbox of the same row: not saved as a plain variable on the way.
+    const value = find('provider-env-value');
+    await act(async () => { value.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: find('provider-env-secret') })); });
+    const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    await act(async () => { find('provider-env-secret').dispatchEvent(press); });
+    expect(press.defaultPrevented).toBe(true);
+    let answer: (a: { ok: boolean }) => void = () => undefined;
+    setSecret.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    await click('provider-env-secret');
+    expect(setSecret).toHaveBeenCalledWith('gemini', 'GEMINI_API_KEY', 'top-secret');
+    await act(async () => answer({ ok: true }));
+    const stored = find('provider-env-value') as HTMLInputElement;
+    expect([stored.value, stored.type, stored.placeholder]).toEqual(['', 'password', 'ustawiono']);
+    expect((find('provider-env-name') as HTMLInputElement).readOnly).toBe(true);
+    expect(container.innerHTML).not.toContain('top-secret');
+    expect(seen.join()).not.toContain('top-secret');
+    // A new value replaces the stored one; removing the row removes the secret.
+    await fill('provider-env-value', 'second');
+    await leaveRow();
+    expect(setSecret).toHaveBeenLastCalledWith('gemini', 'GEMINI_API_KEY', 'second');
+    await click('provider-env-remove');
+    expect(setSecret).toHaveBeenLastCalledWith('gemini', 'GEMINI_API_KEY', null);
+    expect(all('provider-env-row')).toEqual([]);
+    stop();
+    await unmount();
+  });
+
+  it('keeps the row and says so when the vault refuses', async () => {
+    secretNames.mockResolvedValue(['GEMINI_API_KEY']);
+    setSecret.mockResolvedValue({ ok: false, error: 'vault' });
+    const { container, unmount } = await openDetail('gemini');
+    expect((find('provider-env-value') as HTMLInputElement).placeholder).toBe('ustawiono');
+    await click('provider-env-remove');
+    expect(container.textContent).toContain('Nie udało się usunąć sekretu. Spróbuj ponownie.');
+    await fill('provider-env-value', 'next');
+    await leaveRow();
+    expect(container.textContent).toContain('Nie udało się zapisać sekretu. Spróbuj ponownie.');
+    expect((find('provider-env-value') as HTMLInputElement).value).toBe('');
+    await unmount();
+  });
+
+  it('keeps a saved plain variable that the vault refuses to take over', async () => {
+    store.update((s: any) => updateProviderPrefs(s, 'gemini', { env: [{ name: 'A', value: '1' }] }));
+    setSecret.mockRejectedValue(new Error('closed'));
+    const { unmount } = await openDetail('gemini');
+    await click('provider-env-secret');
+    expect(settings().providers.gemini.env).toEqual([{ name: 'A', value: '1' }]);
+    expect(find('provider-env-secret').getAttribute('aria-checked')).toBe('false');
+    setSecret.mockResolvedValue({ ok: true });
+    await click('provider-env-secret');
+    expect(settings().providers.gemini).toEqual({});
+    await unmount();
+  });
+
+  it('adds the gateway preset of Codex with its note', async () => {
+    const { container, unmount } = await openDetail('codex');
+    expect(container.textContent).toContain('Codex łączy się z bramką przez ustawienia -c, które unimux dodaje sam.');
+    expect(all('provider-env-preset-anthropicGateway')).toEqual([]);
+    await click('provider-env-preset-openaiGateway');
+    expect(all('provider-env-name').map((el) => (el as HTMLInputElement).value)).toEqual(['OPENAI_BASE_URL', 'OPENAI_API_KEY']);
+    expect(all('provider-env-value').map((el) => (el as HTMLInputElement).type)).toEqual(['text', 'password']);
+    await unmount();
+  });
+});
+
+describe('own providers', () => {
+  it('adds a custom command, opens its page, edits it and removes it with its secrets', async () => {
+    const { unmount } = await mount(h(Fragment, null, h(page.default), h(ui.ConfirmHost)));
+    await click('provider-add-custom');
+    expect(await axeViolations(find('dialog-provider-custom'))).toEqual([]);
+    await click('provider-form-save');
+    expect(find('dialog-provider-custom').textContent).toContain('Podaj nazwę');
+    expect(settings().customProviders ?? []).toEqual([]);
+    await fill('provider-form-name', 'My CLI');
+    await fill('provider-form-command', 'mycli');
+    await fill('provider-form-args', '--fast\n\n--log file one.txt');
+    await click('provider-form-save');
+    expect(settings().customProviders).toEqual([{ id: 'custom-my-cli', name: 'My CLI', command: 'mycli', args: ['--fast', '--log file one.txt'], env: [], mode: 'cli' }]);
+    expect(find('provider-detail-custom-my-cli').textContent).toContain('My CLI');
+    expect([...all('provider-check'), ...all('provider-docs'), ...all('provider-binary-path')]).toEqual([]);
+    await click('provider-edit');
+    await fill('provider-form-command', 'mycli2');
+    await click('provider-form-save');
+    expect(settings().customProviders.map((c: any) => c.command)).toEqual(['mycli2']);
+
+    secretNames.mockResolvedValue(['TOKEN']);
+    setSecret.mockResolvedValueOnce({ ok: false, error: 'vault' });
+    await click('provider-remove');
+    await click('confirm-ok');
+    expect(settings().customProviders).toHaveLength(1);
+    setSecret.mockImplementation(async () => {
+      expect(settings().customProviders).toHaveLength(1);
+      return { ok: true };
+    });
+    await click('provider-remove');
+    await click('confirm-ok');
+    expect(setSecret).toHaveBeenLastCalledWith('custom-my-cli', 'TOKEN', null);
+    expect(settings().customProviders).toEqual([]);
+    expect(all('provider-detail-custom-my-cli')).toEqual([]);
+    await unmount();
+  });
+
+  it('adds an endpoint whose key is then entered as a secret', async () => {
+    const { unmount } = await mount(h(Fragment, null, h(page.default), h(ui.ConfirmHost)));
+    await click('provider-add-endpoint');
+    await fill('provider-form-name', 'Local');
+    await fill('provider-form-url', 'gw.example/v1');
+    await fill('provider-form-model', 'qwen3-coder');
+    await click('provider-form-save');
+    expect(find('dialog-provider-endpoint').textContent).toContain('Podaj adres http lub https');
+    await fill('provider-form-url', 'http://127.0.0.1:8080/v1');
+    await click('provider-form-save');
+    expect(settings().endpoints).toEqual([{ id: 'endpoint-local', name: 'Local', baseUrl: 'http://127.0.0.1:8080/v1', api: 'openai', model: 'qwen3-coder', runsIn: 'opencode', secretEnv: ['ENDPOINT_API_KEY'] }]);
+    expect(find('provider-detail-endpoint-local').textContent).toContain('Działa w: OpenCode');
+    expect((find('provider-env-name') as HTMLInputElement).value).toBe('ENDPOINT_API_KEY');
+    await fill('provider-env-value', 'k');
+    await leaveRow();
+    expect(setSecret).toHaveBeenCalledWith('endpoint-local', 'ENDPOINT_API_KEY', 'k');
+    await unmount();
+  });
+});

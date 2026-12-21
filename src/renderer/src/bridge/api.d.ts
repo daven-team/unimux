@@ -79,10 +79,10 @@ export interface McApi {
   spawnCell(req: SpawnCellRequest): Promise<SpawnResult>;
   /** Detected Claude Code / Codex binaries (may still be empty while the first scan runs; `cli:changed` follows). */
   cliStatus(): Promise<CliStatusMap>;
-  /** Forgets cached results and detects again (one CLI or both). */
-  cliRecheck(id?: CliId): Promise<CliStatusMap>;
+  /** Forgets cached results and detects again (one built-in provider, or Claude and Codex); other ids are refused. */
+  cliRecheck(id?: ProviderId): Promise<CliStatusMap>;
   /** Opens the official documentation of the CLI (address comes from an allow-list in main). */
-  cliOpenDocs(id: CliId): void;
+  cliOpenDocs(id: ProviderId): void;
   /** Install methods that can work on this machine, each with the exact command (nothing runs). Null for an unknown CLI. */
   installOptions(cli: CliId): Promise<InstallOptions | null>;
   /** Starts the guided install in a visible terminal; main validates {cli, method} against its allow-list. */
