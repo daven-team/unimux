@@ -403,6 +403,30 @@ function retentionStates() {
   return states;
 }
 
+/** 1.3.0 library (LB-1): the 1.2.8 panel flags, colliding ids, the new snippet fields and a big 1.2.8 library. */
+function libraryStates() {
+  const base = () => ({ version: 1, projects: [] });
+  const out = [];
+  for (const flags of [{}, { snippetsOpen: false }, { snippetsOpen: false, notesOpen: true }, { snippetsOpen: true, notesOpen: false },
+    { snippetsOpen: null, notesOpen: 'yes' }, { snippetsOpen: true, libraryOpen: false }, { snippetsOpen: false, libraryOpen: true },
+    { libraryOpen: 'x' }, { libraryOpen: null, notesOpen: true }]) out.push({ ...base(), ...flags });
+  out.push({ ...base(), notes: [{ id: 'a', name: 'n', text: '' }, { id: 'b', name: 'n', text: '' }], snippets: [
+    { id: 'a', name: 's', text: 't', autoSend: false }, { id: 'c', text: 'x' }, { id: 'c', text: 'y' }, { id: '', text: 'z' }, { id: '', text: 'w' },
+    null, 5, 'x', [], { id: 7 }, JSON.parse('{"id":"b","__proto__":{"tags":["p"]},"tags":["#q"]}'),
+  ] });
+  const tagSets = [[' #Ops ', 'Ops', '', 7, '#', '##x', '# y', 'a'.repeat(40), 'a'.repeat(41), `${'a'.repeat(38)}\u{1F600}`, `${'a'.repeat(39)}\u{1F600}`, ' \u3000z\uFEFF '],
+    'ops', null, [], {}, Array.from({ length: 25 }, (_, i) => `t${i}`)];
+  for (const tags of tagSets) out.push({ ...base(), snippets: [{ id: 's', name: 's', text: 't', autoSend: true, tags, pinned: tags === null ? true : 'true', updatedAt: 1.5 }] });
+  for (const updatedAt of [0, -1, 2.5, 1e21, '5', null, 1_762_430_400_000.4]) out.push({ ...base(), snippets: [{ id: 's', text: 't', updatedAt, pinned: updatedAt === 0 }] });
+  // The library of the restart test: 300 notes, 200 snippets (20 with a note's id, 3 repeated), both 1.2.8 panels open.
+  out.push({ ...base(), snippetsOpen: true, notesOpen: true,
+    notes: Array.from({ length: 300 }, (_, i) => ({ id: `note-${i}`, name: `Note ${i}`, text: `text ${i} #t${i % 7}`, ...(i % 10 === 0 ? { pinned: true } : {}), ...(i % 4 === 0 ? { projectId: 'p' } : {}), updatedAt: 1_762_000_000_000 + i })),
+    snippets: Array.from({ length: 200 }, (_, i) => ({ id: i < 20 ? `note-${i * 3}` : i >= 197 ? 'snip-dup' : `snip-${i}`, name: `Snippet ${i}`, text: `echo ${i}`, autoSend: i % 2 === 0, ...(i % 5 === 0 ? { projectId: 'p' } : {}) })) });
+  // LB-1.3: the 1.2.8 snippets key read as the Library key and written next to it.
+  for (const shortcuts of [{ 'snippets.toggle': 'ctrl+shift+j' }, { 'snippets.toggle': 'Ctrl+Shift+J', 'library.toggle': 'Ctrl+Shift+Y' }, { 'snippets.toggle': null }, { 'library.toggle': 'Ctrl+Shift+B', 'snippets.toggle': 'Ctrl+Shift+J' }, { 'library.toggle': 'Ctrl+Shift+E' }, { 'snippets.toggle': 'Ctrl+Shift+E' }, { 'library.toggle': 'bogus', 'snippets.toggle': 'Ctrl+Shift+J' }]) out.push({ ...base(), settings: { shortcuts } });
+  return out;
+}
+
 export function normalizeRows({ normalizeState, root }) {
   const seeds = readFileSync(`${root}/test/golden/normalize-seeds.jsonl`, 'utf8').split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l));
   const inputs = [];
@@ -421,6 +445,7 @@ export function normalizeRows({ normalizeState, root }) {
   // Appended last so the rows above keep their `now`: projects over the 500-item cap with damaged timestamps, where the
   // retention comparator answers NaN and only V8's TimSort order gives the 1.1.4 result.
   retentionStates().forEach((input, i) => inputs.push({ platform: i % 2 ? 'darwin' : 'win32', input }));
+  libraryStates().forEach((input, i) => inputs.push({ platform: i % 2 ? 'darwin' : 'win32', input }));
   return inputs.map(({ platform, input }, i) => {
     const now = NOW + i * 1000;
     const text = JSON.stringify(input);

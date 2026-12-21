@@ -64,7 +64,7 @@ export const TitleBar = memo(function TitleBar() {
         <button data-testid="team-toggle" className={`tb-btn team-toggle ${automationOpen ? 'on' : ''}`} title={tr('Zespół AI: zadania i wiadomości agentów')} aria-label={tr('Zespół AI')} aria-pressed={automationOpen} onClick={() => setUi({ automationOpen: !automationOpen })}>
           <TTeam />{pendingTasks > 0 && <span className="team-count">{pendingTasks}</span>}
         </button>
-        <button data-testid="titlebar-snippets" className={`tb-btn ${snippetsOpen ? 'on' : ''}`} title={titleWithShortcut(tr("Snippety"), 'snippets.toggle')} aria-label={tr("Snippety")} aria-pressed={snippetsOpen} onClick={() => update((st) => ({ ...st, snippetsOpen: !st.snippetsOpen }))}><TSnippet /></button>
+        <button data-testid="titlebar-snippets" className={`tb-btn ${snippetsOpen ? 'on' : ''}`} title={titleWithShortcut(tr("Snippety"), 'library.toggle')} aria-label={tr("Snippety")} aria-pressed={snippetsOpen} onClick={() => update((st) => ({ ...st, snippetsOpen: !st.snippetsOpen }))}><TSnippet /></button>
         <button data-testid="titlebar-notes" className={`tb-btn ${notesOpen ? 'on' : ''}`} title={titleWithShortcut(tr("Notatki"), 'notes.toggle')} aria-label={tr("Notatki")} aria-pressed={notesOpen} onClick={() => update((st) => ({ ...st, notesOpen: !st.notesOpen }))}><TNote /></button>
         <span className="tb-sep" aria-hidden="true" />
         <button data-testid="titlebar-settings" className={`tb-btn ${settingsActive ? 'on' : ''}`} title={tr("Ustawienia")} aria-label={tr("Ustawienia")} onClick={() => setUi({ settingsTabOpen: true, settingsActive: true })}><TSettings /></button>

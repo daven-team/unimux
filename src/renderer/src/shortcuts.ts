@@ -83,7 +83,7 @@ export function runShortcut(id: string, e?: KeyboardEvent): void {
     case 'history.open': if (project) setUi({ modal: { kind: 'history', projectId: project.id } }); break;
     // The tab in front, whatever its kind: with a file or the SSH view in front this never closes the grid behind it.
     case 'tab.close': closeFrontTab(); break;
-    case 'snippets.toggle': update((s) => ({ ...s, snippetsOpen: !s.snippetsOpen })); break;
+    case 'library.toggle': update((s) => ({ ...s, snippetsOpen: !s.snippetsOpen })); break;
     case 'notes.toggle': update((s) => ({ ...s, notesOpen: !s.notesOpen })); break;
     case 'notes.capture': captureSelectionToNote(); break;
     case 'folder.new': void createProjectFolder(); break;

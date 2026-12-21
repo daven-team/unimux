@@ -5,6 +5,7 @@ use super::Platform;
 use super::agent_mode;
 use super::grid::{self, MAX_CELLS};
 use super::js::{self, Js, Throw};
+use super::library;
 use super::providers;
 use super::remote;
 use super::settings;
@@ -50,10 +51,11 @@ pub fn default_state(platform: Platform) -> Value {
             "agentSqlAskFunctions": [], "appMode": "cli",
         },
         "sidebarCollapsed": false,
-        "snippetsOpen": true,
-        "notesOpen": false,
+        "snippetsOpen": false,
+        "notesOpen": true,
         "sidebarWidth": 228,
         "snippetsWidth": 280,
+        "libraryOpen": true,
     })
 }
 
@@ -292,9 +294,22 @@ fn normalize_inner(raw: &Value, platform: Platform, env: &mut Env<'_>) -> Js<Opt
     out.insert("snippetsWidth".into(), settings::panel_width(g("snippetsWidth"), 220.0, 520.0, 280));
     out.insert("profiles".into(), Value::Array(profiles));
     out.insert("presets".into(), grid::normalize_presets(g("presets")));
-    out.insert("snippets".into(), arr(g("snippets")).map_or(json!([]), |s| Value::Array(s.clone())));
-    out.insert("notes".into(), grid::normalize_notes(g("notes")));
-    out.insert("notesOpen".into(), Value::Bool(js::is_true(g("notesOpen"))));
+    // 1.3.0 Library: snippet ids unique across both arrays (new ids drawn before the grid id repair, as in the TS code), the
+    // new snippet fields cleaned, junk snippet entries kept for 1.2.8; the 1.2.8 panel flags follow `libraryOpen`.
+    let notes = grid::normalize_notes(g("notes"));
+    let mut snippets: Vec<Value> = arr(g("snippets")).cloned().unwrap_or_default();
+    for item in snippets.iter_mut() {
+        if let Some(m) = item.as_object_mut() {
+            library::normalize_snippet_fields(m);
+        }
+    }
+    library::fix_library_ids(&mut snippets, notes.as_array().map(Vec::as_slice).unwrap_or_default(), env.uid);
+    let open = library::normalize_library_open(raw);
+    out.insert("snippets".into(), Value::Array(snippets));
+    out.insert("notes".into(), notes);
+    out.insert("snippetsOpen".into(), Value::Bool(false));
+    out.insert("notesOpen".into(), open.clone());
+    out.insert("libraryOpen".into(), open);
     out.insert("sshHosts".into(), remote::normalize_ssh_hosts(g("sshHosts")));
     out.insert("sshIdentities".into(), remote::normalize_ssh_identities(g("sshIdentities")));
     out.insert("sftp".into(), remote::normalize_sftp_places(g("sftp")));

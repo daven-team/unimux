@@ -211,7 +211,8 @@ export const SHORTCUTS = [
   { id: 'waiting.prev', label: 'Poprzednia komórka, która czeka na Ciebie', group: 'grid', scope: 'global', default: 'Mod+Alt+PageUp', rebindable: true },
   // Ctrl+F itself belongs to the program in the terminal (readline: forward one character), so the terminal finds with Shift.
   { id: 'terminal.find', label: 'Znajdź w terminalu', group: 'terminal', scope: 'cell', default: 'Mod+Shift+F', rebindable: true, blockedInSettings: true, terminalOnly: true },
-  { id: 'snippets.toggle', label: 'Pokaż lub ukryj snippety', group: 'panels', scope: 'global', default: 'Mod+Shift+B', rebindable: true },
+  // 1.3.0: the Library key; 1.2.8 stored it as `snippets.toggle` (LEGACY_LIBRARY_SHORTCUT), which stays in step with it.
+  { id: 'library.toggle', label: 'Pokaż lub ukryj snippety', group: 'panels', scope: 'global', default: 'Mod+Shift+B', rebindable: true },
   { id: 'notes.toggle', label: 'Pokaż lub ukryj notatki', group: 'panels', scope: 'global', default: 'Mod+Shift+O', rebindable: true },
   // 1.0.7: quick capture; the selection of the terminal in focus (or of an editor) becomes a note.
   { id: 'notes.capture', label: 'Nowa notatka z zaznaczonego tekstu', group: 'panels', scope: 'global', default: 'Mod+Shift+L', rebindable: true },
@@ -349,11 +350,33 @@ export interface ShortcutResolution {
   problems: Record<string, ShortcutProblem>;
   /** The older keys that still work for an action on its default (see `ShortcutDef.aliases`). */
   aliases: Record<string, Combo[]>;
-  /** The overrides that survive: exactly what normalisation writes back. */
+  /** The overrides that survive: what normalisation writes back, less the 1.2.8 mirror of the Library key. */
   overrides: Overrides;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
+
+/** The Library key (1.3.0). */
+export const LIBRARY_SHORTCUT = 'library.toggle';
+/**
+ * The id 1.2.8 stored the same key under. Read as the Library key when the overrides have no own `library.toggle`; written next
+ * to it (equal to it) whenever the Library key is an override, so 1.2.8 keeps the user's key after a downgrade.
+ */
+export const LEGACY_LIBRARY_SHORTCUT = 'snippets.toggle';
+
+/** The stored overrides with the 1.2.8 snippets key read as the Library key when the Library key itself is not stored. */
+function withLegacyLibraryKey(stored: Record<string, unknown>): Record<string, unknown> {
+  if (Object.hasOwn(stored, LIBRARY_SHORTCUT) || !Object.hasOwn(stored, LEGACY_LIBRARY_SHORTCUT)) return stored;
+  return { ...stored, [LIBRARY_SHORTCUT]: stored[LEGACY_LIBRARY_SHORTCUT] };
+}
+
+/** Sets the 1.2.8 snippets key to the Library key, or drops it when the Library key is not an override. */
+function mirrorLibraryKey(overrides: Overrides): Overrides {
+  const next = { ...overrides };
+  delete next[LEGACY_LIBRARY_SHORTCUT];
+  if (Object.hasOwn(next, LIBRARY_SHORTCUT)) next[LEGACY_LIBRARY_SHORTCUT] = next[LIBRARY_SHORTCUT];
+  return next;
+}
 
 /**
  * Turns the saved overrides into the combos in force. Unknown ids and malformed combos are ignored, an override that is reserved
@@ -361,7 +384,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => !!value &
  * result never contains two actions on the same key and never depends on the order of the stored keys.
  */
 export function resolveShortcuts(raw: unknown, platform: AppPlatform, defs: readonly ShortcutDef[] = SHORTCUT_DEFS): ShortcutResolution {
-  const stored = isRecord(raw) ? raw : {};
+  const stored = withLegacyLibraryKey(isRecord(raw) ? raw : {});
   const problems: Record<string, ShortcutProblem> = {};
   const defaults = new Map(defs.map((def) => [def.id, defaultCombo(def, platform)]));
   const candidates = new Map<string, Combo | null>();
@@ -441,8 +464,8 @@ export class RepeatGuard {
   }
 }
 
-/** The overrides that may be stored: what `resolveShortcuts` keeps. */
-export const normalizeShortcutOverrides = (raw: unknown, platform: AppPlatform): Overrides => resolveShortcuts(raw, platform).overrides;
+/** The overrides that may be stored: what `resolveShortcuts` keeps, plus the 1.2.8 snippets key equal to the Library key. */
+export const normalizeShortcutOverrides = (raw: unknown, platform: AppPlatform): Overrides => mirrorLibraryKey(resolveShortcuts(raw, platform).overrides);
 
 export type ShortcutCheck =
   | { ok: true; same: boolean }
@@ -467,7 +490,7 @@ export function setOverride(overrides: Overrides, id: string, value: Combo | nul
   const def = shortcutDef(id);
   if (value === undefined || (value && def && sameCombo(value, defaultCombo(def, platform)))) delete next[id];
   else next[id] = value ? formatCombo(value) : null;
-  return next;
+  return id === LIBRARY_SHORTCUT ? mirrorLibraryKey(next) : next;
 }
 
 /** Assigns `combo` to `id` and disables the actions that had it. */

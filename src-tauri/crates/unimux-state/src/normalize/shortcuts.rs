@@ -66,7 +66,8 @@ const DEFS: [Def; 57] = [
     def("waiting.next", Global, Some("Mod+Alt+PageDown"), true),
     def("waiting.prev", Global, Some("Mod+Alt+PageUp"), true),
     def("terminal.find", Cell, Some("Mod+Shift+F"), true),
-    def("snippets.toggle", Global, Some("Mod+Shift+B"), true),
+    // 1.3.0: the Library key; 1.2.8 stored it as `snippets.toggle` (LEGACY_LIBRARY_SHORTCUT), which stays in step with it.
+    def("library.toggle", Global, Some("Mod+Shift+B"), true),
     def("notes.toggle", Global, Some("Mod+Shift+O"), true),
     def("notes.capture", Global, Some("Mod+Shift+L"), true),
     def("folder.new", Global, Some("Mod+Shift+K"), true),
@@ -355,6 +356,12 @@ fn reserved(c: &Combo, platform: Platform, scope: Scope, own: Option<&Combo>) ->
     }
 }
 
+/// `LIBRARY_SHORTCUT`: the Library key (1.3.0).
+const LIBRARY_SHORTCUT: &str = "library.toggle";
+/// `LEGACY_LIBRARY_SHORTCUT`: the id 1.2.8 stored the same key under. Read as the Library key when the overrides have no own
+/// `library.toggle`; written last, equal to it, whenever the Library key is an override.
+const LEGACY_LIBRARY_SHORTCUT: &str = "snippets.toggle";
+
 /// `normalizeShortcutOverrides(raw, platform)`.
 pub fn normalize_overrides(raw: Option<&Value>, platform: Platform) -> Value {
     let stored = js::record(raw);
@@ -364,7 +371,9 @@ pub fn normalize_overrides(raw: Option<&Value>, platform: Platform) -> Value {
     let mut candidates: Vec<Option<Option<Combo>>> = vec![None; defs.len()];
     if let Some(stored) = stored {
         for (i, d) in defs.iter().enumerate() {
-            let Some(value) = stored.get(d.id) else { continue };
+            let own = stored.get(d.id);
+            let legacy = || if d.id == LIBRARY_SHORTCUT { stored.get(LEGACY_LIBRARY_SHORTCUT) } else { None };
+            let Some(value) = own.or_else(legacy) else { continue };
             if !d.rebindable {
                 continue;
             }
@@ -420,6 +429,9 @@ pub fn normalize_overrides(raw: Option<&Value>, platform: Platform) -> Value {
             out.insert(d.id.into(), c.as_ref().map_or(Value::Null, |c| Value::from(format_combo(c))));
         }
     }
+    if let Some(library) = out.get(LIBRARY_SHORTCUT).cloned() {
+        out.insert(LEGACY_LIBRARY_SHORTCUT.into(), library);
+    }
     Value::Object(out)
 }
 
@@ -445,5 +457,14 @@ mod tests {
     fn overrides_keep_only_usable_ones() {
         let raw = json!({"palette.open": "Ctrl+Shift+J", "unknown": "Ctrl+J", "terminal.copy": "Ctrl+Q", "tab.right": null, "agent.add": "Ctrl+Shift+J", "sidebar.toggle": "Ctrl+E"});
         assert_eq!(normalize_overrides(Some(&raw), Platform::Win32), json!({"palette.open": "Ctrl+Shift+J", "tab.right": null}));
+    }
+
+    #[test]
+    fn the_1_2_8_snippets_key_becomes_the_library_key_and_is_mirrored() {
+        let p = Platform::Win32;
+        assert_eq!(normalize_overrides(Some(&json!({"snippets.toggle": "ctrl+shift+j"})), p), json!({"library.toggle": "Ctrl+Shift+J", "snippets.toggle": "Ctrl+Shift+J"}));
+        assert_eq!(normalize_overrides(Some(&json!({"snippets.toggle": "Ctrl+Shift+J", "library.toggle": "Ctrl+Shift+Y"})), p), json!({"library.toggle": "Ctrl+Shift+Y", "snippets.toggle": "Ctrl+Shift+Y"}));
+        assert_eq!(normalize_overrides(Some(&json!({"snippets.toggle": null})), p), json!({"library.toggle": null, "snippets.toggle": null}));
+        assert_eq!(normalize_overrides(Some(&json!({"library.toggle": "Ctrl+Shift+B", "snippets.toggle": "Ctrl+Shift+J"})), p), json!({}));
     }
 }

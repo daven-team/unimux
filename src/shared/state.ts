@@ -32,6 +32,7 @@ import { normalizeProviderPrefsMap, providerCustomsOf } from './providers';
 import { DEFAULT_APP_MODE, normalizeAppMode } from './appMode';
 import { normalizeAgentModeSettings } from './chat';
 import { normalizeUsagePlans } from './usageLedger';
+import { fixLibraryIds, libraryOpenOf, normalizeSnippetLibraryFields } from './library';
 import type {
   AppState, ArchivedTab, Cell, Note, Preset, Profile, Project, Settings, Snippet, Tab, Worktree,
 } from './types';
@@ -60,10 +61,11 @@ export function defaultState(platform: AppPlatform = 'win32'): AppState {
     dbGroupColors: {},
     settings: { language: null, fontSize: 13, shell: defaultShell(platform), lastProfileId: 'claude', updateMode: DEFAULT_UPDATE_MODE, showAiUsage: true, usageIntervalMinutes: 5, usageCollapsed: false, alerts: defaultAlerts(), accountSwitch: defaultAutoSwitch(), backgroundLoad: DEFAULT_BACKGROUND_LOAD, shortcuts: {}, confirmCloseWorking: true, scrollbackLines: DEFAULT_SCROLLBACK_LINES, sshTheme: DEFAULT_SSH_THEME, stripScope: DEFAULT_STRIP_SCOPE, delegation: { ...DEFAULT_DELEGATION }, agentTools: true, agentToolsConfirm: true, agentSqlAskFunctions: [], appMode: DEFAULT_APP_MODE },
     sidebarCollapsed: false,
-    snippetsOpen: true,
-    notesOpen: false,
+    snippetsOpen: false,
+    notesOpen: true,
     sidebarWidth: PANEL_LIMITS.sidebar.default,
     snippetsWidth: PANEL_LIMITS.snippets.default,
+    libraryOpen: true,
   };
 }
 
@@ -490,6 +492,11 @@ export function normalizeState(raw: unknown, platform: AppPlatform = 'win32'): A
     return { ...rest, ...(pathMode ? { pathMode } : {}), ...(ref ? { ssh: ref } : {}), ...(promptQueue ? { promptQueue } : {}), ...(dir ? { dir } : {}) };
   });
   const profiles = (Array.isArray(r.profiles) && r.profiles.length ? r.profiles : d.profiles).filter((p) => !(p.id in RETIRED_PROFILES));
+  // 1.3.0 Library: snippet ids unique across both arrays (new ids drawn before the grid id repair below, as the Rust port
+  // does), the new snippet fields cleaned, junk snippet entries kept for 1.2.8; the 1.2.8 panel flags follow `libraryOpen`.
+  const notes = normalizeNotes(r.notes);
+  const snippets = fixLibraryIds(Array.isArray(r.snippets) ? r.snippets.map(normalizeSnippetLibraryFields) : [], notes) as Snippet[];
+  const libraryOpen = libraryOpenOf(r as Record<string, unknown>);
   const normalized = {
     ...d,
     ...r,
@@ -505,9 +512,11 @@ export function normalizeState(raw: unknown, platform: AppPlatform = 'win32'): A
     profiles: profiles.length ? profiles : d.profiles,
     // 1.1.1: grid templates are capped and repaired (shared/gridTemplates.ts).
     presets: normalizePresets(r.presets, remap),
-    snippets: Array.isArray(r.snippets) ? r.snippets : [],
-    notes: normalizeNotes(r.notes),
-    notesOpen: r.notesOpen === true,
+    snippets,
+    notes,
+    snippetsOpen: false,
+    notesOpen: libraryOpen,
+    libraryOpen,
     sshHosts: normalizeSshHosts(r.sshHosts),
     sshIdentities: normalizeSshIdentities(r.sshIdentities),
     sftp: normalizeSftpPlaces(r.sftp),
