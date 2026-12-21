@@ -35,6 +35,7 @@
   --control-h-sm: 24px; --control-h-md: 28px; --control-h-lg: 32px;
   --icon-sm: 12px; --icon-md: 14px; --icon-lg: 16px; --spinner-stroke: 1.5px; --tooltip-max-width: 380px;
   --switch-w: 28px; --switch-h: 16px; --switch-knob: 12px; --checkbox-size: 14px;
+  --dialog-w-sm: 400px; --dialog-w-md: 520px; --dialog-w-lg: 720px; --dialog-w-xl: 900px;
   --dur-fast: 100ms; --dur-base: 160ms; --ease-standard: cubic-bezier(.2, .8, .2, 1);
   --shadow-popover: 0 8px 24px rgba(0, 0, 0, .35);
   --z-sticky: 10; --z-dropdown: 100; --z-popover: 200; --z-dialog: 300; --z-toast: 400; --z-tooltip: 500;

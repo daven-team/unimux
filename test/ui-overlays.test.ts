@@ -1,0 +1,103 @@
+// @vitest-environment jsdom
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { axeViolations, mount, press } from './helpers/dom';
+
+// A non-literal path keeps the renderer's .tsx out of the node typecheck project (as in ui-basics.test.ts).
+const base = '../src/renderer/src/ui/';
+let ui: any; let h: any;
+beforeAll(async () => { vi.stubGlobal('mc', { platform: 'win32' }); ui = await import(/* @vite-ignore */ `${base}index`); h = (await import('react')).createElement; });
+
+describe('Dialog', () => {
+  it('is a labelled modal dialog that traps focus and closes on Esc and the scrim', async () => {
+    const onClose = vi.fn();
+    await mount(h(ui.Dialog, { open: true, onClose, title: 'Projekt', testId: 'dialog-project' }, h('input', { 'aria-label': 'a' }), h('button', null, 'b')));
+    const dialog = document.querySelector('[data-testid="dialog-project"]')!;
+    expect([dialog.getAttribute('role'), dialog.getAttribute('aria-modal')]).toEqual(['dialog', 'true']);
+    expect(document.getElementById(dialog.getAttribute('aria-labelledby')!)!.textContent).toBe('Projekt');
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    await press(document.activeElement!, 'Escape');
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+  it('ignores Esc and the scrim when not dismissable', async () => {
+    const onClose = vi.fn();
+    await mount(h(ui.Dialog, { open: true, onClose, title: 'X', dismissable: false }, h('button', null, 'b')));
+    await press(document.activeElement!, 'Escape');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('useConfirm', () => {
+  it('resolves true on confirm and false on cancel', async () => {
+    let ask: any;
+    const Probe = () => { ask = ui.useConfirm(); return null; };
+    await mount(h('div', null, h(Probe), h(ui.ConfirmHost)));
+    const yes = ask({ title: 'Usunąć?', message: 'Na pewno', confirmLabel: 'Usuń', tone: 'danger' });
+    await vi.waitFor(() => expect(document.querySelector('[data-testid="confirm-ok"]')).not.toBeNull());
+    expect(document.querySelector('[data-testid="confirm-ok"]')!.className).toContain('ui-button--danger');
+    (document.querySelector('[data-testid="confirm-ok"]') as HTMLButtonElement).click();
+    await expect(yes).resolves.toBe(true);
+    const no = ask({ title: 'T', message: 'M', confirmLabel: 'OK' });
+    await vi.waitFor(() => expect(document.querySelector('[data-testid="confirm-cancel"]')).not.toBeNull());
+    (document.querySelector('[data-testid="confirm-cancel"]') as HTMLButtonElement).click();
+    await expect(no).resolves.toBe(false);
+  });
+});
+
+describe('placePopover', () => {
+  const anchor = { left: 100, right: 160, top: 100, bottom: 120, width: 60, height: 20, x: 100, y: 100 } as DOMRect;
+  it('opens below and flips above when there is no room', () => {
+    expect(ui.placePopover(anchor, { width: 200, height: 100 }, { width: 1000, height: 800 }, 'bottom-start')).toEqual({ x: 100, y: 124, placement: 'bottom-start' });
+    expect(ui.placePopover(anchor, { width: 200, height: 100 }, { width: 1000, height: 200 }, 'bottom-start').placement).toBe('top-start');
+  });
+  it('stays 8 px inside the viewport', () => {
+    expect(ui.placePopover(anchor, { width: 950, height: 50 }, { width: 1000, height: 800 }, 'bottom-start').x).toBe(42);
+  });
+});
+
+describe('layers', () => {
+  it('Esc closes only the top layer and reaches no document listener', async () => {
+    const outer = vi.fn(); const inner = vi.fn(); const doc = vi.fn();
+    document.addEventListener('keydown', doc);
+    const m = await mount(h(ui.Dialog, { open: true, onClose: outer, title: 'A' }, h(ui.ConfirmDialog, { open: true, title: 'B', message: 'm', confirmLabel: 'OK', onConfirm: () => {}, onCancel: inner })));
+    await press(document.activeElement!, 'Escape');
+    expect([outer.mock.calls.length, inner.mock.calls.length, doc.mock.calls.length]).toEqual([0, 1, 0]);
+    document.removeEventListener('keydown', doc);
+    await m.unmount();
+  });
+  it('a search field with text keeps Esc inside a dialog', async () => {
+    const onClose = vi.fn(); const onChange = vi.fn();
+    const m = await mount(h(ui.Dialog, { open: true, onClose, title: 'S', testId: 'dialog-search' }, h(ui.SearchField, { value: 'abc', onChange })));
+    await press(document.querySelector('[data-testid="dialog-search"] input')!, 'Escape');
+    expect(onChange).toHaveBeenLastCalledWith('');
+    expect(onClose).not.toHaveBeenCalled();
+    await m.unmount();
+  });
+  it('gives focus back to the opener when the dialog closes', async () => {
+    const opener = document.createElement('button');
+    document.body.appendChild(opener);
+    opener.focus();
+    const dialog = (open: boolean) => h(ui.Dialog, { open, onClose: () => {}, title: 'F' }, h('button', null, 'x'));
+    const m = await mount(dialog(true));
+    expect(document.activeElement).not.toBe(opener);
+    await m.rerender(dialog(false));
+    expect(document.activeElement).toBe(opener);
+    await m.unmount();
+    opener.remove();
+  });
+  it('a popover closes on a press outside it, not inside or on its anchor', async () => {
+    const anchor = document.createElement('button');
+    document.body.appendChild(anchor);
+    const onClose = vi.fn();
+    const m = await mount(h(ui.Popover, { open: true, anchor, onClose, testId: 'pop' }, h('span', null, 'in')));
+    const down = async (el: Element) => { await act(async () => { el.dispatchEvent(new (globalThis.PointerEvent ?? MouseEvent)('pointerdown', { bubbles: true })); }); };
+    await down(document.querySelector('[data-testid="pop"] span')!);
+    await down(anchor);
+    expect(onClose).not.toHaveBeenCalled();
+    await down(document.body);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await m.unmount();
+    anchor.remove();
+  });
+});

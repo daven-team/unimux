@@ -1,0 +1,39 @@
+/* Dialog: a scrim over the window (no blur) and a panel on the popover surface. Widths sm 400, md 520, lg 720 and
+   xl 900 px come from --dialog-w-*; the panel never outgrows the window and its body scrolls. No motion. */
+.ui-dialog-scrim {
+  position: fixed; inset: 0; z-index: var(--z-dialog);
+  display: flex; align-items: center; justify-content: center; padding: var(--space-8);
+  background: var(--surface-overlay);
+}
+.ui-dialog {
+  display: flex; flex-direction: column; box-sizing: border-box;
+  width: var(--dialog-w-md); max-width: 100%; max-height: 100%; min-height: 0;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-lg);
+  background: var(--surface-popover); box-shadow: var(--shadow-popover);
+  color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); line-height: 1.45;
+  outline: none;
+}
+.ui-dialog--sm { width: var(--dialog-w-sm); }
+.ui-dialog--md { width: var(--dialog-w-md); }
+.ui-dialog--lg { width: var(--dialog-w-lg); }
+.ui-dialog--xl { width: var(--dialog-w-xl); }
+/* In place (the gallery): no scrim, no fixed position. */
+.ui-dialog.is-inline { max-height: none; }
+
+.ui-dialog__header {
+  display: flex; align-items: center; gap: var(--space-4); flex: none;
+  padding: var(--space-6) var(--space-6) 0;
+}
+.ui-dialog__title {
+  flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--text-xl); font-weight: var(--weight-semibold); color: var(--text-primary);
+}
+.ui-dialog__close { margin: calc(var(--space-2) * -1) calc(var(--space-2) * -1) calc(var(--space-2) * -1) 0; }
+.ui-dialog__body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: var(--space-6); }
+.ui-dialog__footer {
+  display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-4); flex: none;
+  padding: 0 var(--space-6) var(--space-6);
+}
+
+/* ConfirmDialog: the message in the body. */
+.ui-confirm__message { margin: 0; color: var(--text-secondary); white-space: pre-line; overflow-wrap: anywhere; }

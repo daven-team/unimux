@@ -1,0 +1,117 @@
+// Gallery: the overlays (Dialog in every size, ConfirmDialog default, danger and busy, Popover at every placement). The
+// samples are drawn in place (the `inline` path: no portal, scrim, focus trap or Esc layer); the buttons at the top open
+// the real ones over the page.
+import { useState, type CSSProperties, type ReactNode } from 'react';
+import { Button } from '../../Button';
+import { ConfirmDialog, useConfirm } from '../../ConfirmDialog';
+import { Dialog, type DialogSize } from '../../Dialog';
+import { Input } from '../../Input';
+import { Field } from '../../Field';
+import { Popover, type Placement } from '../../Popover';
+import type { GallerySection } from '../types';
+
+const SIZES: DialogSize[] = ['sm', 'md', 'lg', 'xl'];
+const PLACEMENTS: Placement[] = ['bottom-start', 'bottom-end', 'top-start', 'top-end', 'right-start', 'left-start'];
+
+const row: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 'var(--space-6)' };
+const column: CSSProperties = { display: 'grid', gap: 'var(--space-6)', justifyItems: 'start' };
+const sample: CSSProperties = { display: 'grid', gap: 'var(--space-2)', justifyItems: 'start' };
+const caption: CSSProperties = { color: 'var(--text-secondary)', fontSize: 'var(--text-xs)' };
+const heading: CSSProperties = { margin: 'var(--space-6) 0 var(--space-4)', color: 'var(--text-primary)', fontSize: 'var(--text-lg)', fontWeight: 'var(--weight-semibold)' };
+const text: CSSProperties = { margin: 0, color: 'var(--text-secondary)' };
+
+function Sample({ label, children }: { label: string; children: ReactNode }) {
+  return <div style={sample}><span style={caption}>{label}</span>{children}</div>;
+}
+
+const noop = () => {};
+
+/** Buttons that open the real overlays: a dialog with a field, a confirm through useConfirm, and a popover. */
+function LiveOverlays() {
+  const [dialog, setDialog] = useState(false);
+  const [name, setName] = useState('');
+  const [popover, setPopover] = useState<HTMLElement | null>(null);
+  const [answer, setAnswer] = useState('');
+  const confirm = useConfirm();
+  const ask = async () => {
+    const yes = await confirm({ title: 'Remove the project?', message: 'Its grids and notes are removed too.', confirmLabel: 'Remove', tone: 'danger' });
+    setAnswer(yes ? 'confirmed' : 'cancelled');
+  };
+  return (
+    <div style={row}>
+      <Button onClick={() => setDialog(true)}>Open dialog</Button>
+      <Button onClick={() => void ask()}>Ask to confirm</Button>
+      <Button onClick={(e) => { const el = e.currentTarget; setPopover((open) => (open ? null : el)); }} aria-expanded={popover !== null}>Toggle popover</Button>
+      {answer ? <span style={caption}>Last confirm: {answer}</span> : null}
+      <Dialog
+        open={dialog}
+        onClose={() => setDialog(false)}
+        title="Project"
+        footer={<><Button onClick={() => setDialog(false)}>Cancel</Button><Button variant="primary" onClick={() => setDialog(false)}>Save</Button></>}
+      >
+        <Field label="Name"><Input value={name} onChange={setName} autoFocus /></Field>
+      </Dialog>
+      <Popover open={popover !== null} anchor={popover} onClose={() => setPopover(null)} ariaLabel="Popover sample">
+        <p style={text}>A popover next to its button.</p>
+      </Popover>
+    </div>
+  );
+}
+
+function OverlaysGallery() {
+  return (
+    <div>
+      <h3 style={heading}>Live</h3>
+      <LiveOverlays />
+
+      <h3 style={heading}>Dialog sizes</h3>
+      <div style={column}>
+        {SIZES.map((size) => (
+          <Sample key={size} label={size}>
+            <Dialog
+              inline
+              open
+              onClose={noop}
+              size={size}
+              title={`Dialog ${size}`}
+              footer={<><Button>Cancel</Button><Button variant="primary">Save</Button></>}
+            >
+              <p style={text}>Body text of a {size} dialog. Long content scrolls inside the body.</p>
+            </Dialog>
+          </Sample>
+        ))}
+        <Sample label="not dismissable">
+          <Dialog inline open onClose={noop} size="sm" title="Installing" dismissable={false}>
+            <p style={text}>No close button, Esc and the scrim do nothing.</p>
+          </Dialog>
+        </Sample>
+      </div>
+
+      <h3 style={heading}>ConfirmDialog</h3>
+      <div style={row}>
+        <Sample label="default">
+          <ConfirmDialog inline open testId="gallery-confirm-default" title="Restart the agent?" message="The running turn stops." confirmLabel="Restart" onConfirm={noop} onCancel={noop} />
+        </Sample>
+        <Sample label="danger">
+          <ConfirmDialog inline open testId="gallery-confirm-danger" tone="danger" title="Delete the note?" message="This cannot be undone." confirmLabel="Delete" onConfirm={noop} onCancel={noop} />
+        </Sample>
+        <Sample label="busy">
+          <ConfirmDialog inline open testId="gallery-confirm-busy" tone="danger" busy title="Delete the note?" message="This cannot be undone." confirmLabel="Delete" onConfirm={noop} onCancel={noop} />
+        </Sample>
+      </div>
+
+      <h3 style={heading}>Popover placements</h3>
+      <div style={row}>
+        {PLACEMENTS.map((placement) => (
+          <Sample key={placement} label={placement}>
+            <Popover inline open anchor={null} onClose={noop} placement={placement}>
+              <p style={text}>Popover content</p>
+            </Popover>
+          </Sample>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export const section: GallerySection = { id: 'overlays', title: 'Overlays', render: () => <OverlaysGallery /> };

@@ -14,3 +14,7 @@ export { Select, type SelectProps } from './Select';
 export { Switch, type SwitchProps } from './Switch';
 export { Checkbox, type CheckboxProps } from './Checkbox';
 export { SegmentedControl, type SegmentedControlProps, type SegmentedOption } from './SegmentedControl';
+export { useLayer, useFocusTrap } from './layers';
+export { Dialog, type DialogProps, type DialogSize } from './Dialog';
+export { ConfirmDialog, ConfirmHost, useConfirm, type ConfirmDialogProps, type ConfirmOptions } from './ConfirmDialog';
+export { Popover, placePopover, type Placement, type PopoverProps } from './Popover';

@@ -2,6 +2,7 @@ import { Children, isValidElement, useEffect, useId, useLayoutEffect, useRef, us
 import { createPortal } from 'react-dom';
 import { useFieldControl } from './Field';
 import { Icon } from './Icon';
+import { useLayer } from './layers';
 import { cx } from './cx';
 import './Select.css';
 
@@ -44,6 +45,8 @@ export function Select({ children, value, onChange, className, disabled, autoFoc
   const close = () => { setOpen(false); trigger.current?.focus(); };
   const choose = (index: number) => { if (!options[index] || options[index].disabled) return; onChange?.({ target: { value: options[index].value } }); close(); };
   const show = () => { if (!enabled.length) return; setActive(selected >= 0 && !options[selected].disabled ? selected : enabled[0]); setOpen(true); };
+  // The open list is an overlay layer: Esc closes it and only it (not a dialog or popover it was opened from).
+  useLayer(open, close);
   useEffect(() => { if (autoFocus) trigger.current?.focus(); }, [autoFocus]);
   useLayoutEffect(() => {
     if (!open) return;
@@ -81,8 +84,7 @@ export function Select({ children, value, onChange, className, disabled, autoFoc
       aria-label={props['aria-label']} aria-labelledby={props['aria-labelledby'] ?? id} aria-activedescendant={`${listId}-${active}`}
       onKeyDown={(event) => {
         event.stopPropagation();
-        if (event.key === 'Escape') { event.preventDefault(); close(); }
-        else if (event.key === 'Tab') {
+        if (event.key === 'Tab') {
           event.preventDefault(); setOpen(false);
           const focusable = Array.from(document.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], [tabindex="0"]'))
             .filter((element) => !popup.current?.contains(element) && element.getClientRects().length > 0);

@@ -54,6 +54,8 @@ export function SearchField({ value, onChange, placeholder, onClear, autoFocus, 
         autoFocus={autoFocus}
         disabled={disabled}
         spellCheck={rest.spellCheck ?? false}
+        // While it holds text, Esc clears it instead of closing the dialog or popover it sits in (ui/layers.ts).
+        data-ui-own-escape={value !== '' ? '' : undefined}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Escape' && value !== '') {
