@@ -211,6 +211,8 @@ function edgeStates() {
   ]) {
     out.push({ ...base(), settings: { agentSqlAskFunctions: v } });
   }
+  // 1.3.0: per-account plan prices (an invalid key is dropped, the price is rounded to cents).
+  out.push({ ...base(), settings: { usagePlans: { 'acct-0123456789abcdef': { planId: 'claude-pro', monthlyUsd: 20.004 }, bad: 1 } } });
   // Layouts on the edge of usable, repeated grid ids, damaged tabs.
   out.push({ ...base(), activeProjectId: 'none', projects: [
     proj([tab('dup', [cell('a')]), tab('dup', [cell('b')]), { id: 'bad' }, { id: 'nocells', cells: [{ id: 1, profileId: 'x' }] }], { activeTabId: 'dup' }),

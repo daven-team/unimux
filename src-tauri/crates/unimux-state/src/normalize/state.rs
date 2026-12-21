@@ -8,6 +8,7 @@ use super::providers;
 use super::remote;
 use super::settings;
 use super::shortcuts;
+use super::usage_plans;
 use super::windows;
 use serde_json::{Map, Value, json};
 
@@ -193,6 +194,8 @@ fn normalize_settings(rs: Option<&Value>, d: &Map<String, Value>, platform: Plat
     // 1.3.0: per-provider settings; custom and endpoint keys need their custom provider or endpoint (absent stays absent).
     let customs = providers::customs_of(rs);
     put_opt(&mut s, "providers", providers::normalize_providers(g("providers"), Some(&customs)));
+    // 1.3.0: what each account's plan costs a month (an empty or invalid map leaves no key).
+    put_opt(&mut s, "usagePlans", usage_plans::normalize_usage_plans(g("usagePlans")));
     for k in settings::LEGACY_ALERT_KEYS {
         s.shift_remove(k);
     }

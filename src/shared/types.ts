@@ -17,6 +17,7 @@ import type { DbConnection } from './db';
 import type { StripScope } from './workspaceOrder';
 import type { PromptQueue } from './promptQueue';
 import type { ProviderId, ProviderPrefs } from './providers';
+import type { UsagePlans } from './usageLedger';
 
 /** 1.3.0: any provider id (an id this build does not know is kept verbatim and starts a shell) or a plain shell. */
 export type CliKind = ProviderId | 'shell';
@@ -252,6 +253,8 @@ export interface Settings {
   agentSqlAskFunctions: string[];
   /** 1.3.0: per-provider settings (shared/providers.ts normalizeProviderPrefsMap); absent until the first change. */
   providers?: Record<ProviderId, ProviderPrefs>;
+  /** 1.3.0: what each account's plan costs a month, keyed by account key (shared/usageLedger.ts normalizeUsagePlans); absent until the first one is set. */
+  usagePlans?: UsagePlans;
 }
 
 export interface AppState {
