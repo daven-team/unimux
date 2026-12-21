@@ -30,8 +30,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .app-width-scope { display: contents; }
 .main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 
-.team-toggle { position: relative; }
-.team-count { position: absolute; right: -3px; top: -3px; min-width: 14px; padding: 1px 3px; border-radius: var(--radius-md); background: var(--btn-primary-bg); color: var(--btn-primary-fg); font-size: 9px; font-weight: 700; line-height: 11px; }
 .coordinator-mark { color: #a78bfa; font-size: 10px; }
 .automation-panel { position: relative; flex: 0 1 var(--automation-height, 310px); min-height: 140px; display: flex; flex-direction: column; background: var(--bg-2); border-top: 1px solid var(--border-2); }
 /* The saved height is only a flex basis: in a short window the panel shrinks (down to 140px) so the grid keeps at least 200px. */
@@ -42,28 +40,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .automation-splitter:focus-visible { outline: none; }
 @media (prefers-reduced-motion: reduce) { .automation-splitter::after { transition: none; } }
 
-.titlebar {
-  display: flex; align-items: center; gap: 8px; padding: 0 calc(140px / var(--ui-zoom, 1)) 0 0;
-  border-bottom: 1px solid var(--border); background: var(--bg); -webkit-app-region: drag; user-select: none;
-}
-/* The logo sits over the sidebar; the menu bar follows it. The brand keeps the sidebar width (the strip starts where the
-   sidebar ends) and grows only when the menu bar needs more, as over the collapsed rail. */
-.titlebar .brand { width: var(--sidebar-width, 228px); min-width: max-content; flex: none; display: flex; align-items: center; gap: 6px; padding-left: 14px; font-weight: 600; letter-spacing: .2px; color: #e5e5e5; }
-.titlebar .brand.collapsed { width: auto; min-width: 48px; }
-html[data-platform="darwin"] .titlebar { padding-right: 8px; }
-html[data-platform="darwin"] .titlebar .brand { padding-left: calc(84px / var(--ui-zoom, 1)); }
-html[data-platform="darwin"] .titlebar .brand.collapsed { width: auto; min-width: 112px; }
 html[data-platform="darwin"] .first-run-titlebar { padding-left: calc(84px / var(--ui-zoom, 1)); }
-.brand-logo { width: 14px; height: 14px; border-radius: 4px; background: linear-gradient(135deg, #3b82f6, #a855f7); flex: none; }
-.titlebar .no-drag, .titlebar button, .titlebar .tab { -webkit-app-region: no-drag; }
-/* The menu bar (MenuBar.tsx): plain titles that light up while hovered or open. */
-.menubar { display: flex; align-items: center; gap: 1px; margin-left: 4px; }
-.menubar-item {
-  height: 26px; padding: 0 8px; border: 0; border-radius: var(--btn-radius); background: transparent; color: #a3a3a3;
-  font: inherit; font-size: 12.5px; font-weight: 400; letter-spacing: 0; cursor: default; transition: background .12s, color .12s;
-}
-.menubar-item:hover, .menubar-item.open { background: var(--btn-ghost-hover); color: #f2f2f2; }
-.menubar-item:focus-visible { outline: 1px solid var(--accent); box-shadow: var(--focus-ring); outline-offset: -2px; }
 /* 1.2.0 (Tauri on Windows, W1): the caption buttons, drawn on a strip above everything like 1.1.4's native overlay; the
    pointer goes to the native hit-test window over them, never to the page (CaptionButtons.tsx). */
 .mc-caption { position: fixed; left: 0; right: 0; top: 0; width: 100%; height: calc(40px / var(--ui-zoom, 1)); pointer-events: none; z-index: 2147483647; }
@@ -129,21 +106,6 @@ html[data-platform="darwin"] .first-run-titlebar { padding-left: calc(84px / var
 
 /* The status badges of tabs and projects (a mark and a count): statusStyles.css. */
 
-/* ── tab bar (inside titlebar) ─────────────────────────────────────────── */
-.tabs { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; flex: 0 1 auto; scrollbar-width: none; }
-.tabs::-webkit-scrollbar { display: none; }
-.tab {
-  display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 6px 0 10px; border-radius: 6px; cursor: pointer;
-  color: var(--muted); white-space: nowrap; border: 1px solid transparent; max-width: 220px;
-}
-.tab:hover { background: var(--bg-2); color: var(--text-2); }
-.tab.active { background: var(--bg-3); color: #ededed; border-color: var(--border-2); }
-.tab .label { overflow: hidden; text-overflow: ellipsis; }
-.tab .size { font-size: 10.5px; color: var(--muted); }
-.tab .x { width: 18px; height: 18px; border-radius: 4px; display: grid; place-items: center; color: var(--muted); opacity: 0; }
-.tab:hover .x, .tab.active .x { opacity: 1; }
-.tab .x:hover { background: #333; color: var(--text); }
-.tab input { width: 120px; background: var(--bg); border: 1px solid var(--accent); border-radius: 4px; padding: 1px 4px; outline: none; }
 .titlebar .spacer { flex: 1; align-self: stretch; }
 
 /* ── grid ──────────────────────────────────────────────────────────────── */
@@ -152,8 +114,6 @@ html[data-platform="darwin"] .first-run-titlebar { padding-left: calc(84px / var
 .file-drop-zone.file-drop-zone-over { background: #1d2a40f0; border-style: solid; }
 .file-drop-zone-label { pointer-events: none; max-width: 100%; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .file-drop-zone { animation: none; } }
-/* Files dragged over the tab strip open as tabs (TitleBar.tsx). */
-.workspace-tabs.strip-file-drop { box-shadow: inset 0 0 0 1px var(--accent); background: #3b82f61a; }
 .term-host { width: 100%; height: 100%; }
 .cli-banner { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-radius: var(--radius); background: #2b2412; border: 1px solid #5c4a1a; color: #f3dca0; font-size: 12px; }
 .cli-banner.armed { background: #3a2a12; border-color: #8a6420; }
@@ -313,20 +273,6 @@ html[data-platform="darwin"] .first-run-titlebar { padding-left: calc(84px / var
 /* 1.0.7: the right panels' titles sit on the same line as the left panel's title (.side-panel-title), the actions at the right edge. */
 .rpanel .side-title { min-height: 31px; padding: 5px var(--space-3) 2px 14px; }
 
-/* ── brand: the logo with random color moments ───────────────────────── */
-.brand { position: relative; --fx: #60a5fa; }
-.brand-mark { display: grid; place-items: center; transition: filter .8s ease, transform .8s cubic-bezier(.2,.9,.3,1.4); }
-.brand.fx .brand-mark { filter: drop-shadow(0 0 7px var(--fx)); transform: scale(1.08) rotate(-4deg); }
-.brand.t-blue { --fx: #60a5fa; }
-.brand.t-red { --fx: #f87171; }
-.brand.t-green { --fx: #4ade80; }
-.brand.t-amber { --fx: #fbbf24; }
-.brand.t-violet { --fx: #a78bfa; }
-.brand.t-sunset { --fx: #fb923c; }
-.brand.t-ocean { --fx: #22d3ee; }
-.brand.t-aurora { --fx: #34d399; }
-.brand.t-rainbow { --fx: #f472b6; }
-
 
 /* ── project icons ──────────────────────────────────────────────────────── */
 .picon { width: 18px; height: 18px; flex: none; border-radius: 5px; display: grid; place-items: center; overflow: hidden; font-size: 13px; line-height: 1; }
@@ -457,35 +403,8 @@ select option { background: #171717; color: var(--text); }
   font-size: 11px; color: #86efac; background: #4ade801a;
 }
 
-/* ── toolbar buttons ────────────────────────────────────────────────────── */
-.tb-btn {
-  height: 30px; min-width: 30px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  border: 1px solid transparent; border-radius: var(--btn-radius); background: transparent; color: #9a9a9a; cursor: pointer; font-size: 12.5px;
-  -webkit-app-region: no-drag; transition: background .12s, color .12s;
-}
-.tb-btn:hover { background: var(--btn-ghost-hover); color: #f2f2f2; }
-.tb-btn.on { color: #e6e6e6; }
-.tb-btn.wide { padding: 0 10px 0 7px; }
-.tb-btn svg { flex: none; }
-.titlebar .tb-btn { width: 26px; min-width: 26px; height: 26px; padding: 0; }
-.titlebar .tb-btn svg { width: 15px; height: 15px; }
-.titlebar .tb-btn.on { background: #252525; }
-/* 1.0.7: the title bar buttons in three groups (search | panels | settings), split by thin rules. */
-.row.tb-groups { gap: var(--space-1); }
-.tb-sep { flex: none; width: 1px; height: 14px; margin: 0 var(--space-2); background: var(--border-2); }
-
 /* snippet name hugs its tag */
 .snippet .s-name { flex: 0 1 auto; }
-
-/* ── update pill ────────────────────────────────────────────────────────── */
-.update-pill {
-  -webkit-app-region: no-drag; display: inline-flex; align-items: center; gap: 8px; height: 26px; padding: 0 12px;
-  border-radius: 13px; border: 1px solid #ffffff2e; background: #f2f2f2; color: #0b0b0b; font-size: 12px; font-weight: 600;
-  cursor: pointer; white-space: nowrap; box-shadow: 0 0 0 0 #ffffff55; animation: pill-in .35s ease;
-}
-.update-pill:hover { background: #fff; }
-.update-pill.muted-pill { background: var(--bg-2); color: var(--text-2); border-color: var(--border-2); cursor: default; font-weight: 500; }
-@keyframes pill-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 
 /* "+ Dodaj" in the tab bar: the strip's call to action, a steel-blue pill (like Cursor's "Agents Window" pill). */
 .tb-add {
@@ -496,12 +415,6 @@ select option { background: #171717; color: var(--text); }
 .tb-add:hover { background: var(--btn-primary-bg-hover); }
 .tb-add svg:last-child { opacity: .7; margin-left: -1px; }
 
-/* Resizable side panels */
-.panel-resize { position: absolute; top: 0; bottom: 0; width: 8px; z-index: 35; cursor: col-resize; touch-action: none; outline: none; }
-.panel-resize.edge-sidebar { right: -4px; }
-.panel-resize.edge-snippets { left: -4px; }
-.panel-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; border-radius: 2px; background: var(--btn-primary-bg); opacity: 0; transition: opacity .12s; }
-.panel-resize:hover::after, .panel-resize:focus-visible::after, .panel-resize.dragging::after { opacity: 1; }
 .panel-resizing, .panel-resizing * { cursor: col-resize !important; user-select: none !important; }
 .sidebar-content { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .side-list { min-height: 0; display: flex; flex-direction: column; }
@@ -562,13 +475,7 @@ button:focus-visible, .snippet:focus-visible { outline: 1px solid var(--accent);
 .file-content.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
 .file-preview-message { flex: 1; display: grid; place-items: center; padding: 24px; text-align: center; line-height: 1.6; }
 .preview-notice { padding: 8px 16px; font-size: 11.5px; color: #d4b77b; background: #f59e0b0a; border-bottom: 1px solid var(--border); }
-/* A remote file's tab (0.9.9): the host it belongs to, next to the file name. */
-.tab-host-tag { flex: none; max-width: 110px; margin-left: 4px; padding: 0 5px; overflow: hidden; border-radius: 3px; background: #38bdf81a; color: #7dd3fc; font-size: 10px; line-height: 14px; text-overflow: ellipsis; white-space: nowrap; }
 .file-preview .modal-foot { flex: none; }
-@media (max-width: 1100px) {
-  .titlebar .project-path { display: none; }
-}
-
 /* Ordered project and snippet lists */
 .project-group { position: relative; flex: none; margin-bottom: 4px; }
 .project-group.dragging { opacity: .4; }
@@ -590,40 +497,6 @@ button:focus-visible, .snippet:focus-visible { outline: 1px solid var(--accent);
   content: ''; position: absolute; height: 2px; top: 0; left: 0; right: 0; background: var(--accent); border-radius: 2px;
 }
 
-/* Workspace tabs live below the navbar. Grids and files of every project share the strip (1.0.0), so a tab shows at most one
-   colour, always in the same place: a small chip in the colour of what it belongs to, its project or its database connection
-   (--project-color, see stripTabColor in shared/tabStrip.ts). A grid's own colour is not drawn here. The active tab is the
-   lighter one with a thin top line in that colour (neutral without one); neighbouring tabs share one 1px separator. */
-.workspace-tabs { flex: none; height: 33px; min-width: 0; display: flex; background: #111; border-bottom: 1px solid var(--border); }
-.workspace-tabs .tabs { position: relative; display: flex; align-items: stretch; gap: 0; overflow-x: auto; flex: 0 1 auto; padding: 0; min-width: 0; }
-.workspace-tabs .tab { position: relative; display: flex; align-items: center; gap: 7px; flex: none; min-width: 94px; max-width: 230px; height: 32px; padding: 0 8px 0 10px; border: 0; border-right: 1px solid #222; border-radius: 0; background: transparent; color: #8c8c8c; cursor: pointer; }
-.workspace-tabs .tab:hover { background: #161616; color: #dcdcdc; }
-.workspace-tabs .tab.active { background: #1b1b1b; border-right-color: #222; color: #f2f2f2; }
-.workspace-tabs .tab.active::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--project-color, #8f8f8f); pointer-events: none; }
-.workspace-tabs .tab .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.workspace-tabs .tab .size { color: #727272; font-size: 10px; }
-.workspace-tabs .tab .x { flex: none; border: 0; background: transparent; padding: 2px; display: grid; place-items: center; border-radius: 3px; color: #888; cursor: pointer; }
-.workspace-tabs .tab .x:hover { color: #fff; background: #ffffff15; }
-.workspace-tabs .tb-btn, .workspace-tabs .tb-add { flex: none; align-self: center; margin: 0 5px; }
-.workspace-tabs .tab input { width: 130px; background: #121212; border: 1px solid #555; outline: none; }
-.workspace-tabs .tab-type-icon { display: grid; place-items: center; width: 15px; height: 15px; flex: none; opacity: .8; }
-.workspace-tabs .tab-type-icon svg { width: 14px; height: 14px; }
-/* The owner chip: a rounded square like the project swatches of the sidebar (status dots are round). */
-.workspace-tabs .tab .tab-project { flex: none; width: 7px; height: 7px; margin-right: -1px; border-radius: 2px; background: var(--project-color, transparent); pointer-events: none; }
-.workspace-tabs .tab[draggable="true"] { cursor: grab; }
-.workspace-tabs .tab[data-dragging] { opacity: .45; }
-.workspace-tabs .tab[data-drop]::after { content: ''; position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); pointer-events: none; z-index: 2; }
-.workspace-tabs .tab[data-drop="before"]::after { left: 0; }
-.workspace-tabs .tab[data-drop="after"]::after { right: 0; }
-.workspace-tabs .tab .x { opacity: .55; }
-.workspace-tabs .tab:hover .x, .workspace-tabs .tab.active .x { opacity: 1; }
-.workspace-tabs .tabs-scroll { flex: none; align-self: center; width: 22px; height: 26px; margin: 0 1px; display: grid; place-items: center; border: 0; border-radius: 4px; background: transparent; color: #aaa; cursor: pointer; }
-.workspace-tabs .tabs-scroll:hover:not(:disabled) { background: #ffffff15; color: #fff; }
-.workspace-tabs .tabs-scroll:disabled { opacity: .3; cursor: default; }
-.workspace-tabs .tabs-scroll .chev-left { display: grid; transform: rotate(90deg); }
-.workspace-tabs .tabs-scroll .chev-right { display: grid; transform: rotate(-90deg); }
-.workspace-tabs .tabs-all { margin-left: auto; }
-
 /* File tree: selection, drag and drop, inline rename, copy progress */
 .file-entry.selected { background: var(--selection-bg); color: var(--text); }
 .file-entry.cut { opacity: .5; }
@@ -635,7 +508,6 @@ button:focus-visible, .snippet:focus-visible { outline: 1px solid var(--accent);
 .file-rename-error { position: absolute; z-index: 5; margin-top: 44px; padding: 3px 7px; border-radius: 4px; background: var(--bg-2); border: 1px solid var(--error); color: var(--error); font-size: 11px; max-width: 220px; }
 .explorer-busy { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--border); font-size: 11.5px; color: var(--text-2); }
 .explorer-busy span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-dirty { color: #e5cfa7; font-size: 9px; }
 .workspace-content, .terminal-workspace { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .file-pane { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; }
 /* Split view (1.0.4): the grid and the tab beside it side by side, a draggable edge between them. */
@@ -644,9 +516,6 @@ button:focus-visible, .snippet:focus-visible { outline: 1px solid var(--accent);
 .workspace-content.split.swapped { flex-direction: row-reverse; }
 .file-editor .btn.icon.split-more { width: 16px; min-width: 16px; margin-left: -4px; padding: 0; }
 .workspace-content.split > .terminal-workspace, .workspace-content.split > .file-pane { min-width: 160px; }
-.split-divider { position: relative; flex: none; width: 5px; cursor: col-resize; touch-action: none; outline: none; background: var(--border); }
-.split-divider::after { content: ''; position: absolute; top: 0; bottom: 0; left: 1px; width: 3px; background: var(--btn-primary-bg); opacity: 0; transition: opacity .12s; }
-.split-divider:hover::after, .split-divider:focus-visible::after, .split-divider.dragging::after { opacity: 1; }
 .settings-workspace { flex: 1; min-width: 0; min-height: 0; container-type: inline-size; }
 .settings-page { display: flex; justify-content: center; flex: 1; min-width: 0; min-height: 0; gap: 40px; padding: 48px clamp(32px, 4vw, 64px) 32px; background: #181818; }
 .settings-nav { width: 180px; flex: none; padding: 0; border: 0; overflow-y: auto; }
@@ -749,34 +618,6 @@ button:focus-visible, .snippet:focus-visible { outline: 1px solid var(--accent);
 .role-select:disabled { cursor: default; opacity: .4; }
 
 
-/* ── status bar ────────────────────────────────────────────────────────── */
-.statusbar { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 0 8px 0 12px; border-top: 1px solid var(--border); background: var(--bg-1); color: var(--muted); font-size: 11px; user-select: none; }
-.statusbar > * { flex: none; }
-.sb-spacer { flex: 1; }
-.sb-version { display: inline-flex; align-items: center; gap: 7px; height: 18px; padding: 0 7px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-2); font: inherit; font-variant-numeric: tabular-nums; letter-spacing: .01em; cursor: pointer; }
-.sb-version:hover { background: var(--bg-hover); color: var(--text); }
-.sb-version:focus-visible { outline: 1px solid var(--accent); box-shadow: var(--focus-ring); outline-offset: 1px; }
-.sb-dot.err { background: var(--error); }
-.sb-item { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
-.sb-btn { display: inline-flex; align-items: center; gap: 6px; height: 18px; padding: 0 7px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-2); font: inherit; cursor: pointer; }
-.sb-btn:hover { background: var(--bg-hover); color: var(--text); }
-.sb-btn:focus-visible { outline: 1px solid var(--accent); box-shadow: var(--focus-ring); outline-offset: 1px; }
-.sb-action { background: color-mix(in srgb, var(--btn-primary-bg) 16%, transparent); color: #b9cde2; }
-.sb-action:hover { background: color-mix(in srgb, var(--btn-primary-bg) 28%, transparent); color: #e3edf7; }
-.sb-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
-.sb-dot.ok { background: var(--waiting); }
-.statusbar { gap: 8px; }
-.statusbar .sb-current { width: 18px; padding: 0; justify-content: center; margin-left: -4px; }
-.sb-dot.new { background: var(--accent); }
-.sb-track { width: 110px; height: 3px; border-radius: 3px; background: var(--border-2); overflow: hidden; }
-.sb-track > span { display: block; height: 100%; background: var(--accent); transition: width .25s ease-out; }
-.sb-transfer { color: var(--muted); font-variant-numeric: tabular-nums; }
-.sb-muted { color: var(--muted); }
-.sb-error { color: var(--error); }
-.sb-error .sb-btn { color: var(--error); }
-.sb-message { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (prefers-reduced-motion: reduce) { .sb-track > span { transition: none; } }
-
 /* ── dragging a cell by its header ─────────────────────────────────────── */
 body.cell-dragging, body.cell-dragging * { cursor: grabbing !important; user-select: none !important; }
 @keyframes cell-drop-in { from { opacity: 0; } to { opacity: 1; } }
@@ -798,7 +639,6 @@ body.cell-dragging, body.cell-dragging * { cursor: grabbing !important; user-sel
 .cl-entry code { padding: 0 4px; border-radius: 4px; background: var(--bg-3); font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11px; }
 
 /* ── refresh feedback (the spinners themselves are ui/Spinner.css) ────── */
-.statusbar .ui-refresh-icon svg { width: 12px; height: 12px; }
 /* While nobody can see the window (minimized or hidden, see windowShown.ts) nothing turns: WebView2 keeps a minimized window
    presenting frames (no occlusion as in Electron), so a busy cell's mark kept the GPU process at about 28 percent of a core. */
 html[data-window-shown="false"] *, html[data-window-shown="false"] *::before, html[data-window-shown="false"] *::after { animation-play-state: paused !important; }
@@ -1046,9 +886,6 @@ html[data-window-shown="false"] *, html[data-window-shown="false"] *::before, ht
 .panel-failed.statusbar { flex-direction: row; padding: 2px 10px; }
 .window-failed { display: grid; place-items: center; height: 100vh; color: var(--muted); }
 .window-failed .row { display: flex; gap: 8px; justify-content: center; margin-top: 12px; }
-
-/* Database tabs in the strip (1.0.0): the connection's colour is the tab's chip, so its name tag stays neutral. */
-.workspace-tabs .tab.db-tab-strip .tab-host-tag, .workspace-tabs .tab.redis-strip-tab .tab-host-tag { background: #ffffff10; color: var(--text-2); }
 
 /* 1.0.7: the icon buttons of the panel headers (Files, Git, AI limits, Snippets, Notes) draw one icon size with one stroke
    weight, the weight of the title bar icons; before they mixed 11 to 16px icons and 1 to 1.8px strokes. */

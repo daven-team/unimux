@@ -123,6 +123,19 @@ export async function openApp(page) {
   await settle(page);
 }
 
+/**
+ * Page-side source of `token(name)`: the computed colour of a colour token (a probe element takes it as its colour), for the
+ * `check` of a surface to compare computed colours with.
+ */
+const TOKEN_PROBE = `const token = (name) => {
+  const probe = document.createElement('span');
+  probe.style.color = 'var(' + name + ')';
+  document.body.appendChild(probe);
+  const value = getComputedStyle(probe).color;
+  probe.remove();
+  return value;
+};`;
+
 /** @type {Array<{ id: string; root: string; open(page: any, ctx: any): Promise<void>; check?(page: any): Promise<string[]>; allow?: string[] }>} */
 export const SURFACES = [
   {
@@ -199,6 +212,93 @@ export const SURFACES = [
       await page.evaluate(`(window.__mc.actions.changeCellProfile(${js(SEED_CELLS[3])}, 'look-claude'), true)`);
       await waitFor(page, `!!document.querySelector('[data-cell-id="' + ${js(SEED_CELLS[3])} + '"] [data-testid="cell-start"]')`, 30000, 'the start card');
       await settle(page);
+    },
+  },
+  {
+    // Plan 02 CL-2.4: the title bar (logo, menu bar, the panel toggles) on the chrome surface with its subtle bottom line; the
+    // buttons keep the title bar height of the controls (--control-h-md).
+    id: 'titlebar',
+    root: tid('titlebar'),
+    async open(page) {
+      await openApp(page);
+    },
+    async check(page) {
+      return page.evaluate(`(() => {
+        ${TOKEN_PROBE}
+        const out = [];
+        const bar = document.querySelector('[data-testid="titlebar"]');
+        if (!bar) return ['the title bar is missing'];
+        const css = getComputedStyle(bar);
+        if (css.backgroundColor !== token('--surface-chrome')) out.push('the title bar is ' + css.backgroundColor + ', --surface-chrome is ' + token('--surface-chrome'));
+        if (css.borderBottomColor !== token('--border-subtle')) out.push('the title bar line is ' + css.borderBottomColor + ', --border-subtle is ' + token('--border-subtle'));
+        const height = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--control-h-md'));
+        for (const id of ['titlebar-search', 'titlebar-sidebar', 'titlebar-settings']) {
+          const h = document.querySelector('[data-testid="' + id + '"]')?.getBoundingClientRect().height;
+          if (h === undefined) out.push(id + ' is missing');
+          else if (Math.abs(h - height) > 0.5) out.push(id + ' is ' + h + 'px high, not ' + height + 'px');
+        }
+        if (!document.querySelector('[data-testid="titlebar"] [role="menubar"] .ui-button')) out.push('the menu bar titles are not Buttons');
+        return out;
+      })()`);
+    },
+  },
+  {
+    // Plan 02 CL-2.4: the workspace tabs strip on the chrome surface: tabs without pills (--radius-sm), the active one on
+    // --surface-card in --text-primary, the others in --text-secondary. The project chip shows the user's own colour; the
+    // masks of the status marks hold luminance, not paint (as in the `cell` surface).
+    id: 'workspace-tabs',
+    root: tid('workspace-tabs'),
+    allow: [tid('tab-project'), 'mask'],
+    async open(page) {
+      await openApp(page);
+    },
+    async check(page) {
+      return page.evaluate(`(() => {
+        ${TOKEN_PROBE}
+        const out = [];
+        const strip = document.querySelector('[data-testid="workspace-tabs"]');
+        if (!strip) return ['the workspace tabs strip is missing'];
+        if (getComputedStyle(strip).backgroundColor !== token('--surface-chrome')) out.push('the strip is ' + getComputedStyle(strip).backgroundColor + ', not --surface-chrome');
+        const tabs = [...strip.querySelectorAll('[data-workspace-id]')];
+        const active = tabs.find((t) => t.getAttribute('aria-selected') === 'true');
+        if (!active) out.push('no active tab');
+        else {
+          const css = getComputedStyle(active);
+          if (css.backgroundColor !== token('--surface-card')) out.push('the active tab is ' + css.backgroundColor + ', not --surface-card');
+          if (css.color !== token('--text-primary')) out.push('the active tab text is ' + css.color + ', not --text-primary');
+          const radius = getComputedStyle(document.documentElement).getPropertyValue('--radius-sm').trim();
+          if (css.borderTopLeftRadius !== radius) out.push('the active tab radius is ' + css.borderTopLeftRadius + ', not --radius-sm ' + radius);
+        }
+        for (const tab of tabs) {
+          if (tab === active || tab.dataset.kind === 'detached') continue;
+          if (getComputedStyle(tab).color !== token('--text-secondary')) out.push(tab.dataset.testid + ' text is ' + getComputedStyle(tab).color + ', not --text-secondary');
+        }
+        return out;
+      })()`);
+    },
+  },
+  {
+    // Plan 02 CL-2.4: the status bar (version, update state, background loading, "What's new") on the chrome surface with
+    // its subtle top line.
+    id: 'statusbar',
+    root: tid('statusbar'),
+    async open(page) {
+      await openApp(page);
+      await waitFor(page, `!!document.querySelector(${js(tid('status-version'))})`, 30000, 'the version in the status bar');
+      await settle(page);
+    },
+    async check(page) {
+      return page.evaluate(`(() => {
+        ${TOKEN_PROBE}
+        const out = [];
+        const bar = document.querySelector('[data-testid="statusbar"]');
+        if (!bar) return ['the status bar is missing'];
+        const css = getComputedStyle(bar);
+        if (css.backgroundColor !== token('--surface-chrome')) out.push('the status bar is ' + css.backgroundColor + ', --surface-chrome is ' + token('--surface-chrome'));
+        if (css.borderTopColor !== token('--border-subtle')) out.push('the status bar line is ' + css.borderTopColor + ', --border-subtle is ' + token('--border-subtle'));
+        if (bar.getBoundingClientRect().bottom > innerHeight + 0.5) out.push('the status bar ends below the window');
+        return out;
+      })()`);
     },
   },
 ];

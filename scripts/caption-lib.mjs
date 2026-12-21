@@ -90,6 +90,27 @@ export function diffImages(a, b, channelTolerance = 8) {
   return { ratio: differing / (a.width * a.height), differing, maxDelta, image: { width: a.width, height: a.height, data: out } };
 }
 
+/**
+ * Like diffImages, but on the foreground: each pixel's distance from its own image's background, per channel. 1.3.0 put the
+ * caption buttons on the chrome colour (WINDOW_BG) while the 1.1.4 references sit on #0d0d0d, so a pixel matches when
+ * |a - aBg| and |b - bBg| agree within the tolerance: the glyphs, hover and press fills stay those of 1.1.4.
+ */
+export function diffForeground(a, b, aBg, bBg, channelTolerance = 8) {
+  if (a.width !== b.width || a.height !== b.height) return { sizeMismatch: true, ratio: 1, differing: a.width * a.height, maxDelta: 255, a: [a.width, a.height], b: [b.width, b.height] };
+  let differing = 0; let maxDelta = 0; const out = Buffer.alloc(a.data.length);
+  for (let i = 0; i < a.width * a.height; i++) {
+    let d = 0;
+    for (let k = 0; k < 3; k++) d = Math.max(d, Math.abs(Math.abs(a.data[i * 4 + k] - aBg[k]) - Math.abs(b.data[i * 4 + k] - bBg[k])));
+    maxDelta = Math.max(maxDelta, d);
+    if (d > channelTolerance) { differing++; out[i * 4] = 255; out[i * 4 + 1] = 0; out[i * 4 + 2] = 0; } else { for (let k = 0; k < 3; k++) out[i * 4 + k] = a.data[i * 4 + k] >> 2; }
+    out[i * 4 + 3] = 255;
+  }
+  return { ratio: differing / (a.width * a.height), differing, maxDelta, image: { width: a.width, height: a.height, data: out } };
+}
+
+/** `#rrggbb` as [r, g, b]. */
+export const hexRgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+
 /** Bounding box of the pixels that are not the background colour (the glyph), for the "no glyph offset" check. */
 export function glyphBox(img, bg, tolerance = 24) {
   let x0 = Infinity; let y0 = Infinity; let x1 = -1; let y1 = -1;

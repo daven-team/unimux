@@ -2,6 +2,7 @@ import { useI18n } from '../i18n';
 import { useEffect, useRef, useState } from 'react';
 import { PANEL_LIMITS, type Panel } from '../../../shared/panels';
 import { terminals } from '../terminals/TerminalManager';
+import './resizeHandles.css';
 
 export interface PanelResizeProps {
   panel: Panel;

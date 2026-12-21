@@ -15,7 +15,7 @@ import { gridAgentActions } from '../gridActions';
 import { newGridFromTemplateItems, saveGridAsTemplate } from '../templates';
 import { profileOptionLabel } from '../cliUi';
 import { openMenu, openMenuAt } from './ContextMenu';
-import { IChevron, IEdit, IGrid, IPlusBold, IRestart, ISearch, ITable, IX, TGrid, TSettings, TNote, TSidebar, TSnippet, TTeam } from './icons';
+import { IEdit, IGrid, IRestart, IX, TGrid } from './icons';
 import { DbKindIcon } from './db/DbKindIcon';
 import { FileIcon } from './FileIcon';
 import { StatusBadges } from './StatusBadges';
@@ -41,6 +41,12 @@ import { detachedGridIds, detachedList, targetKey } from '../../../shared/detach
 import { IPopOut } from './detachIcons';
 import { noteIdOfTab } from '../../../shared/noteTools';
 import { openNoteInPanel } from '../notesUi';
+import { Badge } from '../ui/Badge';
+import { Button } from '../ui/Button';
+import { Icon } from '../ui/Icon';
+import { IconButton } from '../ui/IconButton';
+import { cx } from '../ui/cx';
+import './titleBar.css';
 
 export const TitleBar = memo(function TitleBar() {
   const { tr } = useI18n();
@@ -54,20 +60,22 @@ export const TitleBar = memo(function TitleBar() {
   return (
     <div data-testid="titlebar" className="titlebar">
       <Brand collapsed={sidebarCollapsed}><MenuBar /></Brand>
-      <div className="spacer" />
+      <div className="titlebar-spacer" />
       {/* 1.0.7: three groups - search, the panels (left, bottom, right), settings. History left the bar: the project list,
           the project menu, the palette and Ctrl+Shift+H open it. */}
-      <div className="row no-drag tb-groups">
-        <button data-testid="titlebar-search" className="tb-btn" title={titleWithShortcut(tr("Szukaj wszędzie"), 'palette.open')} aria-label={tr("Szukaj wszędzie")} onClick={() => setUi({ palette: true })}><ISearch /></button>
-        <span className="tb-sep" aria-hidden="true" />
-        <button data-testid="titlebar-sidebar" className={`tb-btn ${!sidebarCollapsed ? 'on' : ''}`} title={titleWithShortcut(tr("Panel boczny"), 'sidebar.toggle')} aria-label={tr("Panel boczny")} aria-pressed={!sidebarCollapsed} onClick={() => update((st) => ({ ...st, sidebarCollapsed: !st.sidebarCollapsed }))}><TSidebar /></button>
-        <button data-testid="team-toggle" className={`tb-btn team-toggle ${automationOpen ? 'on' : ''}`} title={tr('Zespół AI: zadania i wiadomości agentów')} aria-label={tr('Zespół AI')} aria-pressed={automationOpen} onClick={() => setUi({ automationOpen: !automationOpen })}>
-          <TTeam />{pendingTasks > 0 && <span className="team-count">{pendingTasks}</span>}
-        </button>
-        <button data-testid="titlebar-snippets" className={`tb-btn ${snippetsOpen ? 'on' : ''}`} title={titleWithShortcut(tr("Snippety"), 'library.toggle')} aria-label={tr("Snippety")} aria-pressed={snippetsOpen} onClick={() => update((st) => ({ ...st, snippetsOpen: !st.snippetsOpen }))}><TSnippet /></button>
-        <button data-testid="titlebar-notes" className={`tb-btn ${notesOpen ? 'on' : ''}`} title={titleWithShortcut(tr("Notatki"), 'notes.toggle')} aria-label={tr("Notatki")} aria-pressed={notesOpen} onClick={() => update((st) => ({ ...st, notesOpen: !st.notesOpen }))}><TNote /></button>
-        <span className="tb-sep" aria-hidden="true" />
-        <button data-testid="titlebar-settings" className={`tb-btn ${settingsActive ? 'on' : ''}`} title={tr("Ustawienia")} aria-label={tr("Ustawienia")} onClick={() => setUi({ settingsTabOpen: true, settingsActive: true })}><TSettings /></button>
+      <div className="titlebar-actions no-drag">
+        <IconButton icon="search" testId="titlebar-search" label={titleWithShortcut(tr("Szukaj wszędzie"), 'palette.open')} onClick={() => setUi({ palette: true })} />
+        <span className="titlebar-sep" aria-hidden="true" />
+        <IconButton icon="sidebar" testId="titlebar-sidebar" label={titleWithShortcut(tr("Panel boczny"), 'sidebar.toggle')} pressed={!sidebarCollapsed} onClick={() => update((st) => ({ ...st, sidebarCollapsed: !st.sidebarCollapsed }))} />
+        <span className="titlebar-team">
+          <IconButton icon="team" testId="team-toggle" label={tr('Zespół AI: zadania i wiadomości agentów')} pressed={automationOpen} onClick={() => setUi({ automationOpen: !automationOpen })} />
+          {pendingTasks > 0 && <Badge tone="accent" testId="team-count" className="titlebar-team-count" aria-hidden="true">{pendingTasks}</Badge>}
+        </span>
+        <IconButton icon="snippet" testId="titlebar-snippets" label={titleWithShortcut(tr("Snippety"), 'library.toggle')} pressed={snippetsOpen} onClick={() => update((st) => ({ ...st, snippetsOpen: !st.snippetsOpen }))} />
+        <IconButton icon="note" testId="titlebar-notes" label={titleWithShortcut(tr("Notatki"), 'notes.toggle')} pressed={notesOpen} onClick={() => update((st) => ({ ...st, notesOpen: !st.notesOpen }))} />
+        <span className="titlebar-sep" aria-hidden="true" />
+        {/* Settings opens a tab, so it is no toggle: the open tab shows as the current page, not as a pressed button. */}
+        <IconButton icon="settings" testId="titlebar-settings" label={tr("Ustawienia")} aria-current={settingsActive ? 'page' : undefined} className={settingsActive ? 'is-active' : undefined} onClick={() => setUi({ settingsTabOpen: true, settingsActive: true })} />
       </div>
     </div>
   );
@@ -147,7 +155,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
     'data-dragging': drag?.id === id ? '' : undefined,
     'data-drop': drop?.id === id ? (drop.after ? 'after' : 'before') : undefined,
     onDragStart: (e: DragEvent<HTMLDivElement>) => {
-      if ((e.target as HTMLElement).closest('input, .x')) { e.preventDefault(); return; }
+      if ((e.target as HTMLElement).closest('input, .workspace-tab-close')) { e.preventDefault(); return; }
       e.dataTransfer.setData('application/x-unimux-workspace-tab', id);
       e.dataTransfer.effectAllowed = 'move';
       setDrag({ id });
@@ -342,7 +350,14 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
       ...(project ? newGridFromTemplateItems(project.id) : []),
     ]);
 
-  return <div data-testid="workspace-tabs" className={`workspace-tabs ${fileDrop ? 'strip-file-drop' : ''}`} aria-label={tr('Gridy i pliki')}
+  // The close button of a tab: a click there closes the tab and never selects it (grid tabs select on the press, so it stops that too).
+  const closeButton = (onClose: () => void, stopPress = false) => (
+    <IconButton icon="close" size="sm" testId="tab-close" className="workspace-tab-close" label={tr('Zamknij')}
+      onMouseDown={stopPress ? (e) => e.stopPropagation() : undefined}
+      onClick={(e) => { e.stopPropagation(); onClose(); }} />
+  );
+
+  return <div data-testid="workspace-tabs" className={cx('workspace-tabs', fileDrop && 'is-file-drop')} aria-label={tr('Gridy i pliki')}
     onDragOver={(e) => { if (!drag && isFileDrag(e.dataTransfer)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; if (!fileDrop) setFileDrop(true); } }}
     onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFileDrop(false); }}
     onDrop={(e) => {
@@ -353,8 +368,8 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
       e.preventDefault();
       void openFileDrop(files, false);
     }}>
-    {(edges.canLeft || edges.canRight) && <button className="tabs-scroll no-drag" disabled={!edges.canLeft} title={tr('Przewiń karty w lewo')} aria-label={tr('Przewiń karty w lewo')} onClick={() => scrollStrip(-1)}><span className="chev-left"><IChevron /></span></button>}
-    <div className={`tabs no-drag ${attachDrop ? 'attach-drop' : ''}`} ref={stripRef} onScroll={measure}
+    {(edges.canLeft || edges.canRight) && <IconButton icon="chevron-left" size="sm" className="workspace-tabs-scroll no-drag" disabled={!edges.canLeft} label={tr('Przewiń karty w lewo')} onClick={() => scrollStrip(-1)} />}
+    <div className={cx('workspace-tabs-strip no-drag', attachDrop && 'is-attach-drop')} ref={stripRef} onScroll={measure}
       onDragOver={(e) => { if (!drag && e.dataTransfer.types.includes('application/x-unimux-detached')) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (!attachDrop) setAttachDrop(true); } }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setAttachDrop(false); }}
       onDrop={(e) => {
@@ -364,11 +379,11 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
       }}
       onMouseDownCapture={(e) => {
         const target = e.target as HTMLElement;
-        if (e.detail <= 1) firstClick.current = target.closest('.x') ? null : target.closest<HTMLElement>('[data-workspace-id]')?.dataset.workspaceId ?? null;
+        if (e.detail <= 1) firstClick.current = target.closest('.workspace-tab-close') ? null : target.closest<HTMLElement>('[data-workspace-id]')?.dataset.workspaceId ?? null;
       }}>
-      {settingsTabOpen && <div {...dragProps('settings')} data-testid="workspace-tab-settings" data-kind="settings" aria-selected={settingsActive} style={{ order: order.indexOf('settings') }} className={`tab settings-tab ${settingsActive ? 'active' : ''}`} onClick={() => setUi({ settingsActive: true })} onAuxClick={(e) => { if (e.button === 1) setUi({ settingsTabOpen: false, settingsActive: false }); }}>
-        <span data-testid="tab-type-icon" className="tab-type-icon"><TSettings /></span><span data-testid="tab-label" className="label">{tr('Ustawienia')}</span>
-        <button data-testid="tab-close" className="x" aria-label={tr('Zamknij')} onClick={(e) => { e.stopPropagation(); setUi({ settingsTabOpen: false, settingsActive: false }); }}><IX /></button>
+      {settingsTabOpen && <div {...dragProps('settings')} data-testid="workspace-tab-settings" data-kind="settings" aria-selected={settingsActive} style={{ order: order.indexOf('settings') }} className={cx('workspace-tab settings-tab', settingsActive && 'is-active')} onClick={() => setUi({ settingsActive: true })} onAuxClick={(e) => { if (e.button === 1) setUi({ settingsTabOpen: false, settingsActive: false }); }}>
+        <span data-testid="tab-type-icon" className="tab-type-icon"><Icon name="settings" size={14} /></span><span data-testid="tab-label" className="workspace-tab-label">{tr('Ustawienia')}</span>
+        {closeButton(() => setUi({ settingsTabOpen: false, settingsActive: false }))}
       </div>}
       {/* The open grids of every project (1.0.0); a click on a grid of another project switches the project. */}
       {projects.flatMap((project) => project.tabs.map((t) => {
@@ -381,7 +396,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
                 {...dragProps(`grid:${t.id}`)}
                 data-project-id={project.id}
                 data-testid={`workspace-tab-${t.id}`} data-kind="grid" aria-selected={activeKey === `grid:${t.id}`}
-                className={`tab grid-tab ${activeKey === `grid:${t.id}` ? 'active' : ''}`}
+                className={cx('workspace-tab grid-tab', activeKey === `grid:${t.id}` && 'is-active')}
                 style={stripTabStyle(order.indexOf(`grid:${t.id}`), color)}
                 onMouseDown={(e) => e.button === 0 && selectTab(project.id, t)}
                 onAuxClick={(e) => e.button === 1 && void closeTab(project.id, t.id)}
@@ -408,9 +423,11 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
                 title={`${tr('Projekt: {name}', { name: project.name })}\n${tr("Dwuklik: zmień nazwę · prawy klik: menu · środkowy klik: zamknij")}`}
               >
                 {color && <span data-testid="tab-project" className="tab-project" aria-hidden="true" />}
-                <span data-testid="tab-type-icon" className="tab-type-icon" aria-hidden="true"><TGrid /></span>
+                <span data-testid="tab-type-icon" className="tab-type-icon" aria-hidden="true"><Icon name="grid" size={14} /></span>
                 {editing === t.id ? (
                   <input
+                    className="workspace-tab-rename"
+                    aria-label={tr("Zmień nazwę")}
                     autoFocus
                     defaultValue={t.name}
                     onBlur={(e) => {
@@ -425,11 +442,11 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
                     }}
                   />
                 ) : (
-                  <span data-testid="tab-label" className="label">{tabLabels.get(t.id) ?? t.name}</span>
+                  <span data-testid="tab-label" className="workspace-tab-label">{tabLabels.get(t.id) ?? t.name}</span>
                 )}
-                <span className="size">{describeLayout(t.layout)}</span>
+                <span className="workspace-tab-size">{describeLayout(t.layout)}</span>
                 <StatusBadges counts={counts} />
-                <span data-testid="tab-close" className="x" onMouseDown={(e) => e.stopPropagation()} onClick={() => void closeTab(project.id, t.id)}><IX /></span>
+                {closeButton(() => void closeTab(project.id, t.id), true)}
               </div>
             );
           }))}
@@ -442,14 +459,14 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
               return (
                 <div key={doc.id} {...dragProps(`file:${doc.id}`)} style={stripTabStyle(order.indexOf(`file:${doc.id}`), color)}
                   data-testid={`workspace-tab-${doc.id}`} data-kind="db" data-db-kind="redis" aria-selected={activeKey === `file:${doc.id}`}
-                  className={`tab file-tab redis-strip-tab ${activeKey === `file:${doc.id}` ? 'active' : ''}`} title={doc.relativePath}
+                  className={cx('workspace-tab file-tab redis-strip-tab', activeKey === `file:${doc.id}` && 'is-active')} title={doc.relativePath}
                   onClick={() => activateFile(doc.id)} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); void closeFile(doc.id); } }}
                   onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
                   onContextMenu={(e) => { e.preventDefault(); fileTabMenu(e.clientX, e.clientY, doc); }}>
                   {color && <span data-testid="tab-project" className="tab-project" aria-hidden="true" />}
-                  <span data-testid="tab-type-icon" className="tab-type-icon" aria-hidden="true"><DbKindIcon kind="redis" /></span><span data-testid="tab-label" className="label">{doc.name}</span>
-                  <span data-testid="tab-host-tag" className="tab-host-tag">{doc.redis.view === 'keys' ? `DB ${doc.redis.db}` : viewLabel(doc.redis.view)}</span>
-                  <button data-testid="tab-close" className="x" aria-label={tr('Zamknij')} onClick={(e) => { e.stopPropagation(); void closeFile(doc.id); }}><IX /></button>
+                  <span data-testid="tab-type-icon" className="tab-type-icon" aria-hidden="true"><DbKindIcon kind="redis" /></span><span data-testid="tab-label" className="workspace-tab-label">{doc.name}</span>
+                  <Badge testId="tab-host-tag" className="workspace-tab-tag">{doc.redis.view === 'keys' ? `DB ${doc.redis.db}` : viewLabel(doc.redis.view)}</Badge>
+                  {closeButton(() => void closeFile(doc.id))}
                 </div>
               );
             }
@@ -460,13 +477,13 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
               return (
                 <div key={doc.id} {...dragProps(`file:${doc.id}`)} data-project-id={owner?.id} style={stripTabStyle(order.indexOf(`file:${doc.id}`), color)}
                   data-testid={`workspace-tab-${doc.id}`} data-kind="note" aria-selected={activeKey === `file:${doc.id}`}
-                  className={`tab file-tab note-strip-tab ${activeKey === `file:${doc.id}` ? 'active' : ''}`} title={`${tr('Notatka')}: ${doc.name}`}
+                  className={cx('workspace-tab file-tab note-strip-tab', activeKey === `file:${doc.id}` && 'is-active')} title={`${tr('Notatka')}: ${doc.name}`}
                   onClick={() => activateFile(doc.id)} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); void closeFile(doc.id); } }}
                   onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
                   onContextMenu={(e) => { e.preventDefault(); fileTabMenu(e.clientX, e.clientY, doc); }}>
                   {color && <span data-testid="tab-project" className="tab-project" aria-hidden="true" />}
-                  <span data-testid="tab-type-icon" className="tab-type-icon" aria-hidden="true"><TNote /></span><span data-testid="tab-label" className="label">{doc.name}</span>
-                  <button data-testid="tab-close" className="x" aria-label={tr('Zamknij')} onClick={(e) => { e.stopPropagation(); void closeFile(doc.id); }}><IX /></button>
+                  <span data-testid="tab-type-icon" className="tab-type-icon" aria-hidden="true"><Icon name="note" size={14} /></span><span data-testid="tab-label" className="workspace-tab-label">{doc.name}</span>
+                  {closeButton(() => void closeFile(doc.id))}
                 </div>
               );
             }
@@ -477,17 +494,17 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
                 <div key={doc.id} {...dragProps(`file:${doc.id}`)}
                   style={stripTabStyle(order.indexOf(`file:${doc.id}`), color)}
                   data-testid={`workspace-tab-${doc.id}`} data-kind="db" aria-selected={activeKey === `file:${doc.id}`}
-                  className={`tab file-tab db-tab-strip ${activeKey === `file:${doc.id}` ? 'active' : ''}`}
+                  className={cx('workspace-tab file-tab db-tab-strip', activeKey === `file:${doc.id}` && 'is-active')}
                   title={doc.relativePath}
                   onClick={() => activateFile(doc.id)} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); void closeFile(doc.id); } }}
                   onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
                   onContextMenu={(e) => { e.preventDefault(); fileTabMenu(e.clientX, e.clientY, doc); }}>
                   {color && <span data-testid="tab-project" className="tab-project" aria-hidden="true" />}
-                  <span data-testid="tab-type-icon" className="tab-type-icon" aria-hidden="true">{doc.db.kind === 'table' ? <ITable /> : <DbKindIcon kind={c?.kind === 'mysql' || c?.kind === 'sqlite' ? c.kind : 'postgres'} flavor={c?.flavor} />}</span><span data-testid="tab-label" className="label">{doc.name}</span>
-                  {doc.db.kind === 'ddl' && <span data-testid="tab-diff-tag" className="tab-diff-tag">DDL</span>}
-                  <span data-testid="tab-host-tag" className="tab-host-tag">{c?.name ?? '?'}</span>
+                  <span data-testid="tab-type-icon" className="tab-type-icon" aria-hidden="true">{doc.db.kind === 'table' ? <Icon name="table" size={14} /> : <DbKindIcon kind={c?.kind === 'mysql' || c?.kind === 'sqlite' ? c.kind : 'postgres'} flavor={c?.flavor} />}</span><span data-testid="tab-label" className="workspace-tab-label">{doc.name}</span>
+                  {doc.db.kind === 'ddl' && <Badge testId="tab-diff-tag">DDL</Badge>}
+                  <Badge testId="tab-host-tag" className="workspace-tab-tag">{c?.name ?? '?'}</Badge>
                   {doc.dirty && <span data-testid="tab-dirty" className="file-dirty" aria-label={tr('Niezapisane zmiany')}>●</span>}
-                  <button data-testid="tab-close" className="x" aria-label={tr('Zamknij')} onClick={(e) => { e.stopPropagation(); void closeFile(doc.id); }}><IX /></button>
+                  {closeButton(() => void closeFile(doc.id))}
                 </div>
               );
             }
@@ -496,7 +513,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
             <div key={doc.id} {...dragProps(`file:${doc.id}`)} data-project-id={owner?.id}
               style={stripTabStyle(order.indexOf(`file:${doc.id}`), color)}
               data-testid={`workspace-tab-${doc.id}`} data-kind="file" aria-selected={activeKey === `file:${doc.id}`}
-              className={`tab file-tab ${activeKey === `file:${doc.id}` ? 'active' : ''} ${doc.preview ? 'preview' : ''}`}
+              className={cx('workspace-tab file-tab', activeKey === `file:${doc.id}` && 'is-active', doc.preview && 'is-preview')}
               title={(doc.source ? sourceTitle(doc.source, doc.source.kind === 'remote' ? hostLabel(doc.source.hostId) : undefined) : `${doc.relativePath}${owner ? `
 ${tr('Projekt: {name}', { name: owner.name })}` : ''}`)
                 + (doc.preview ? `
@@ -505,10 +522,10 @@ ${tr('Podgląd: następny kliknięty plik zastąpi tę kartę. Dwuklik zachowuje
               onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
               onContextMenu={(e) => { e.preventDefault(); fileTabMenu(e.clientX, e.clientY, doc); }}>
               {color && <span data-testid="tab-project" className="tab-project" aria-hidden="true" />}
-              <span data-testid="tab-type-icon" className="tab-type-icon" aria-hidden="true"><FileIcon name={doc.name} /></span><span data-testid="tab-label" className="label">{doc.name}</span>{doc.diff && <span className="tab-diff-tag">diff</span>}
-              {doc.source?.kind === 'remote' && <span data-testid="tab-host-tag" className="tab-host-tag">{hostLabel(doc.source.hostId)}</span>}
+              <span data-testid="tab-type-icon" className="tab-type-icon" aria-hidden="true"><FileIcon name={doc.name} /></span><span data-testid="tab-label" className="workspace-tab-label">{doc.name}</span>{doc.diff && <Badge>diff</Badge>}
+              {doc.source?.kind === 'remote' && <Badge tone="accent" testId="tab-host-tag" className="workspace-tab-tag">{hostLabel(doc.source.hostId)}</Badge>}
               {doc.dirty && <span data-testid="tab-dirty" className="file-dirty" aria-label={tr('Niezapisane zmiany')}>●</span>}
-              <button data-testid="tab-close" className="x" aria-label={tr('Zamknij')} onClick={(e) => { e.stopPropagation(); void closeFile(doc.id); }}><IX /></button>
+              {closeButton(() => void closeFile(doc.id))}
             </div>
             );
           })}
@@ -519,7 +536,7 @@ ${tr('Podgląd: następny kliknięty plik zastąpi tę kartę. Dwuklik zachowuje
             if (!name || (w.target.kind === 'grid' && !visible.has(targetKey(w.target)))) return null;
             const show = () => window.mc.detach.focus(w.id);
             return (
-              <div key={`detached:${w.id}`} data-testid={`workspace-tab-detached-${w.id}`} data-kind="detached" className="tab detached-chip" style={{ order: 1_000_000 + i }}
+              <div key={`detached:${w.id}`} data-testid={`workspace-tab-detached-${w.id}`} data-kind="detached" className="workspace-tab detached-chip" style={{ order: 1_000_000 + i }}
                 title={tr('{name} - w osobnym oknie. Kliknij, aby je pokazać.', { name })}
                 onClick={show}
                 onContextMenu={(e) => { e.preventDefault(); openMenu(e.clientX, e.clientY, [
@@ -527,20 +544,20 @@ ${tr('Podgląd: następny kliknięty plik zastąpi tę kartę. Dwuklik zachowuje
                   { label: tr('Pokaż okno'), onClick: show },
                   { label: tr('Przypnij z powrotem'), onClick: () => requestAttach(w.id) },
                 ]); }}>
-                <span data-testid="tab-type-icon" className="tab-type-icon" aria-hidden="true"><IPopOut /></span>
-                <span data-testid="tab-label" className="label">{name}</span>
+                <span data-testid="tab-type-icon" className="tab-type-icon" aria-hidden="true"><Icon name="pop-out" size={14} /></span>
+                <span data-testid="tab-label" className="workspace-tab-label">{name}</span>
                 {grid && <StatusBadges counts={countsOf(grid.id)} />}
               </div>
             );
           })}
     </div>
-    {(edges.canLeft || edges.canRight) && <button className="tabs-scroll no-drag" disabled={!edges.canRight} title={tr('Przewiń karty w prawo')} aria-label={tr('Przewiń karty w prawo')} onClick={() => scrollStrip(1)}><span className="chev-right"><IChevron /></span></button>}
+    {(edges.canLeft || edges.canRight) && <IconButton icon="chevron-right" size="sm" className="workspace-tabs-scroll no-drag" disabled={!edges.canRight} label={tr('Przewiń karty w prawo')} onClick={() => scrollStrip(1)} />}
     {project && <>
-      <button data-testid="workspace-tabs-all" className="tabs-scroll tabs-all no-drag" title={tr('Wszystkie karty')} aria-label={tr('Wszystkie karty')} aria-haspopup="menu" onClick={(e) => allTabsMenu(e.currentTarget)}><IChevron /></button>
-      <button data-testid="workspace-tabs-new-grid" className="tb-btn" title={titleWithShortcut(tr("Nowy grid"), 'grid.new')} onClick={() => setUi({ modal: { kind: 'grid', projectId: project.id } })}><TGrid /></button>
-      <button data-testid="workspace-tabs-add" className="tb-add" title={titleWithShortcut(tr("Dodaj agenta do siatki"), 'agent.add')} onClick={(e) => agentMenu(e.currentTarget)}>
-        <IPlusBold />  {tr("Dodaj")} <IChevron />
-      </button>
+      <IconButton icon="chevron-down" size="sm" testId="workspace-tabs-all" className="workspace-tabs-all no-drag" label={tr('Wszystkie karty')} aria-haspopup="menu" onClick={(e) => allTabsMenu(e.currentTarget)} />
+      <IconButton icon="grid" size="sm" testId="workspace-tabs-new-grid" className="workspace-tabs-new-grid no-drag" label={titleWithShortcut(tr("Nowy grid"), 'grid.new')} onClick={() => setUi({ modal: { kind: 'grid', projectId: project.id } })} />
+      <Button variant="primary" size="sm" icon="plus" iconRight="chevron-down" testId="workspace-tabs-add" className="workspace-tabs-add no-drag" title={titleWithShortcut(tr("Dodaj agenta do siatki"), 'agent.add')} aria-haspopup="menu" onClick={(e) => agentMenu(e.currentTarget)}>
+        {tr("Dodaj")}
+      </Button>
     </>}
   </div>;
 });

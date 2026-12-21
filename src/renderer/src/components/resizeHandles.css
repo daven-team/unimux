@@ -1,0 +1,22 @@
+/* The edges a person drags: the side panel edges (PanelResizeHandle.tsx) and the edge between the grid and the tab beside it
+   in the split view (SplitDivider.tsx). Each shows an accent line while hovered, focused or dragged. The cursor of the whole
+   window during a drag is `.panel-resizing` (styles.css). */
+.panel-resize { position: absolute; top: 0; bottom: 0; z-index: var(--z-sticky); width: var(--space-4); cursor: col-resize; touch-action: none; outline: none; }
+.panel-resize.edge-sidebar { right: calc(var(--space-2) * -1); }
+.panel-resize.edge-snippets { left: calc(var(--space-2) * -1); }
+.panel-resize::after {
+  content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; border-radius: var(--radius-pill);
+  background: var(--accent); opacity: 0; transition: opacity var(--dur-fast) var(--ease-standard);
+}
+.panel-resize:hover::after, .panel-resize:focus-visible::after, .panel-resize.dragging::after { opacity: 1; }
+
+.split-divider { position: relative; flex: none; width: 5px; cursor: col-resize; touch-action: none; outline: none; background: var(--border-subtle); }
+.split-divider::after {
+  content: ''; position: absolute; top: 0; bottom: 0; left: 1px; width: 3px;
+  background: var(--accent); opacity: 0; transition: opacity var(--dur-fast) var(--ease-standard);
+}
+.split-divider:hover::after, .split-divider:focus-visible::after, .split-divider.dragging::after { opacity: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .panel-resize::after, .split-divider::after { transition: none; }
+}

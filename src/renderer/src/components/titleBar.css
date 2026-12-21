@@ -1,0 +1,126 @@
+/* The title bar (TitleBar.tsx, Brand.tsx, MenuBar.tsx) and the workspace tabs strip below it (WorkspaceTabs in TitleBar.tsx),
+   both on the chrome surface with a subtle line. The caption buttons (CaptionButtons.tsx) keep their native geometry and
+   hit-testing; only their background takes the chrome colour (captionPaint.ts, CAPTION_COLORS). The detached windows
+   (DetachedApp.tsx) and the language screen reuse `.titlebar`, `.tab-type-icon`, `.tab-project` and `.file-dirty`. */
+
+/* ── title bar ─────────────────────────────────────────────────────────── */
+/* The right padding keeps the page clear of the caption buttons (137 DIP plus a gap), whatever the page zoom (uiZoom.ts). */
+.titlebar {
+  display: flex; align-items: center; gap: var(--space-4); padding: 0 calc(140px / var(--ui-zoom, 1)) 0 0;
+  border-bottom: 1px solid var(--border-subtle); background: var(--surface-chrome); color: var(--text-primary);
+  -webkit-app-region: drag; user-select: none;
+}
+.titlebar .no-drag, .titlebar button { -webkit-app-region: no-drag; }
+html[data-platform="darwin"] .titlebar { padding-right: var(--space-4); }
+.titlebar-spacer { flex: 1; align-self: stretch; }
+
+/* The logo sits over the sidebar; the menu bar follows it. The brand keeps the sidebar width (the strip starts where the
+   sidebar ends) and grows only when the menu bar needs more, as over the collapsed rail. */
+.titlebar-brand {
+  --brand-fx: var(--accent);
+  position: relative; flex: none; display: flex; align-items: center; gap: var(--space-3);
+  width: var(--sidebar-width, 228px); min-width: max-content; padding: 0 var(--space-4) 0 var(--space-5);
+  font-weight: var(--weight-semibold);
+}
+.titlebar-brand.is-collapsed { width: auto; min-width: 48px; }
+/* Room for the traffic lights of macOS. */
+html[data-platform="darwin"] .titlebar-brand { padding-left: calc(84px / var(--ui-zoom, 1)); }
+html[data-platform="darwin"] .titlebar-brand.is-collapsed { min-width: 112px; }
+
+/* The logo button (a ghost Button): a press plays the colour moment, each time in the next chart colour. */
+.titlebar .brand-trigger { position: relative; padding: 0 var(--space-2); isolation: isolate; }
+.brand-mark { display: grid; place-items: center; }
+/* The mark grows a little during the moment: the label box must not clip it. */
+.titlebar .brand-trigger .ui-button__label { overflow: visible; }
+.titlebar-brand.brand-fx-aurora { --brand-fx: var(--chart-2); }
+.titlebar-brand.brand-fx-rainbow { --brand-fx: var(--chart-6); }
+.titlebar-brand.brand-fx-ocean { --brand-fx: var(--chart-3); }
+.titlebar-brand.brand-fx-sunset { --brand-fx: var(--chart-1); }
+.titlebar-brand.brand-fx-violet { --brand-fx: var(--chart-4); }
+.titlebar-brand.is-fx .brand-mark { animation: brand-pop 2.4s var(--ease-standard) both; }
+.brand-burst {
+  position: absolute; inset: calc(var(--space-3) * -1) calc(var(--space-4) * -1); z-index: -1; pointer-events: none;
+  border-radius: var(--radius-lg); background: radial-gradient(ellipse, var(--brand-fx), transparent 72%);
+  animation: brand-bloom 2.4s var(--ease-standard) both;
+}
+@keyframes brand-pop { 0% { transform: none; } 25% { transform: scale(1.08) rotate(-4deg); } 100% { transform: none; } }
+@keyframes brand-bloom { 0% { opacity: 0; transform: scale(.75); } 20% { opacity: .26; transform: scale(1.12); } 100% { opacity: 0; transform: scale(1.35); } }
+html[data-window-shown='false'] .brand-burst, html[data-window-shown='false'] .titlebar-brand.is-fx .brand-mark { animation-play-state: paused; }
+
+/* The menu bar (MenuBar.tsx): ghost Buttons that light up while hovered or open (the open one carries .is-active). */
+.menubar { display: flex; align-items: center; gap: var(--space-1); margin-left: var(--space-2); }
+
+/* The panel toggles: search | sidebar, team, snippets, notes | settings, split by thin rules. */
+.titlebar-actions { display: flex; align-items: center; gap: var(--space-1); }
+.titlebar-sep { flex: none; width: 1px; height: var(--space-6); margin: 0 var(--space-2); background: var(--border-subtle); }
+/* The open tasks of the AI team, as a small count on the corner of its button. */
+.titlebar-team { position: relative; display: inline-flex; }
+.titlebar-team .titlebar-team-count { position: absolute; top: calc(var(--space-1) * -1); right: calc(var(--space-1) * -1); height: var(--space-6); padding: 0 var(--space-2); pointer-events: none; }
+
+/* ── workspace tabs ────────────────────────────────────────────────────── */
+/* Grids and files of every project share the strip (1.0.0), so a tab shows at most one colour, always in the same place: a
+   small chip in the colour of what it belongs to, its project or its database connection (--project-color, see
+   stripTabColor in shared/tabStrip.ts). Tabs have no pill: the active one sits on the card surface in the primary text, the
+   others are secondary text on the chrome. */
+.workspace-tabs {
+  flex: none; display: flex; align-items: center; gap: var(--space-1); min-width: 0;
+  height: calc(var(--control-h-md) + var(--space-3)); padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--border-subtle); background: var(--surface-chrome);
+}
+/* Files dragged over the strip open as tabs. */
+.workspace-tabs.is-file-drop { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.workspace-tabs-strip {
+  position: relative; flex: 0 1 auto; display: flex; align-items: center; gap: var(--space-1); min-width: 0;
+  overflow-x: auto; scrollbar-width: none;
+}
+.workspace-tabs-strip::-webkit-scrollbar { display: none; }
+/* A detached window's tab dragged back over the strip. */
+.workspace-tabs-strip.is-attach-drop { outline: 1px dashed var(--accent); outline-offset: -1px; border-radius: var(--radius-sm); }
+
+.workspace-tab {
+  position: relative; flex: none; display: flex; align-items: center; gap: var(--space-3);
+  min-width: 94px; max-width: 230px; height: var(--control-h-sm); padding: 0 var(--space-2) 0 var(--space-4);
+  border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary);
+  font-size: var(--text-sm); white-space: nowrap; cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
+}
+.workspace-tab:hover { background: var(--surface-hover); color: var(--text-primary); }
+.workspace-tab.is-active { background: var(--surface-card); color: var(--text-primary); }
+.workspace-tab[draggable="true"] { cursor: grab; }
+.workspace-tab[data-dragging] { opacity: .45; }
+/* Where a dragged tab lands: a thin accent line at the tab's edge. */
+.workspace-tab[data-drop]::after { content: ''; position: absolute; top: 0; bottom: 0; z-index: 1; width: 2px; background: var(--accent); pointer-events: none; }
+.workspace-tab[data-drop="before"]::after { left: 0; }
+.workspace-tab[data-drop="after"]::after { right: 0; }
+.workspace-tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-tab.is-preview .workspace-tab-label { font-style: italic; }
+.workspace-tab-size { color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.workspace-tab .workspace-tab-tag { max-width: 110px; }
+.workspace-tab-rename {
+  width: 130px; height: var(--badge-h); padding: 0 var(--space-2); border: 1px solid var(--accent); border-radius: var(--radius-xs);
+  background: var(--surface-field); color: var(--text-primary); font: inherit; outline: none;
+}
+/* The close button: smaller than the tab, shown on the active and the hovered tab. */
+.workspace-tab .workspace-tab-close { width: var(--badge-h); height: var(--badge-h); border-radius: var(--radius-xs); opacity: .55; }
+.workspace-tab:hover .workspace-tab-close, .workspace-tab.is-active .workspace-tab-close, .workspace-tab .workspace-tab-close:focus-visible { opacity: 1; }
+/* A tab that lives in its own window (1.0.6), as a dimmed chip at the end of the strip: a click brings the window up. */
+.workspace-tab.detached-chip { outline: 1px dashed var(--border-subtle); outline-offset: -1px; color: var(--text-muted); opacity: .8; }
+.workspace-tab.detached-chip:hover { opacity: 1; }
+
+/* Shared with the detached window's tab (detached.css): the type icon, the owner chip and the unsaved mark. */
+.workspace-tabs .tab-type-icon { flex: none; display: grid; place-items: center; width: var(--icon-md); height: var(--icon-md); opacity: .8; }
+.workspace-tabs .tab-type-icon svg { width: var(--icon-md); height: var(--icon-md); }
+/* The owner chip: a rounded square like the project swatches of the sidebar (status dots are round). */
+.workspace-tabs .tab-project { flex: none; width: var(--swatch-size); height: var(--swatch-size); border-radius: calc(var(--swatch-size) / 4); background: var(--project-color, transparent); pointer-events: none; }
+.file-dirty { color: var(--status-warning); font-size: var(--text-xs); line-height: 1; }
+
+/* The buttons at the strip's ends (two classes: the primitives' own `margin: 0` may load after this file). */
+.workspace-tabs .workspace-tabs-scroll, .workspace-tabs .workspace-tabs-new-grid { flex: none; }
+.workspace-tabs .workspace-tabs-all { flex: none; margin-left: auto; }
+.workspace-tabs .workspace-tabs-add { flex: none; margin-left: var(--space-1); }
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace-tab { transition: none; }
+  .titlebar-brand.is-fx .brand-mark { animation: none; }
+  .brand-burst { display: none; }
+}

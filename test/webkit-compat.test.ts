@@ -220,13 +220,14 @@ describe('title bar drag area on macOS (WKWebView ignores -webkit-app-region)', 
 
   it("matches 1.1.4's drag and no-drag rules of the CSS", async () => {
     const { readFileSync } = await import('node:fs');
-    const css = ['../src/renderer/src/styles.css', '../src/renderer/src/components/updater.css']
+    const css = ['../src/renderer/src/styles.css', '../src/renderer/src/components/titleBar.css']
       .map((f) => readFileSync(new URL(f, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')).join('\n');
     const selectors = (value: string) => [...css.matchAll(new RegExp(`([^{}]+)\\{[^}]*-webkit-app-region:\\s*${value};`, 'g'))]
       .flatMap((m) => m[1].split(',').map((s) => s.trim()));
     expect(selectors('drag')).toEqual([DRAG_SELECTOR]);
     const list = NO_DRAG_SELECTOR.split(',').map((s) => s.trim());
-    expect(selectors('no-drag').length).toBeGreaterThanOrEqual(8);
+    // 1.3.0: the title bar controls are design system buttons (every `button` of the bar is a hole), the update pill is gone.
+    expect(selectors('no-drag').length).toBeGreaterThanOrEqual(3);
     for (const hole of selectors('no-drag')) expect(list).toContain(hole.replace(/^\.titlebar\s+/, ''));
   });
 

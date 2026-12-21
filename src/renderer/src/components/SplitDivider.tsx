@@ -3,6 +3,7 @@ import { useI18n } from '../i18n';
 import { clampSplitRatio, splitRatioForKey, SPLIT_DEFAULT_RATIO } from '../../../shared/splitView';
 import { setSplitRatio, useSplitStore } from '../splitView';
 import { terminals } from '../terminals/TerminalManager';
+import './resizeHandles.css';
 
 /** The edge between the grid and the tab beside it (split view): drag, arrows, Home / End, Enter or a double click for half. */
 export function SplitDivider() {

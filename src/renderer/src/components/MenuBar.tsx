@@ -4,6 +4,7 @@
 // another title opens it, and Left / Right move between them.
 import { useRef } from 'react';
 import { useI18n } from '../i18n';
+import { Button } from '../ui/Button';
 import { closeMenu, menuOwner, openMenuAt, useMenuOwner } from './ContextMenu';
 import { MENU_IDS, menuItems, menuTitle, rememberFocus, type MenuId } from '../appMenu';
 
@@ -23,14 +24,16 @@ export function MenuBar() {
   return (
     <div className="menubar no-drag" role="menubar" aria-label={tr('Menu aplikacji')} data-menubar="">
       {MENU_IDS.map((id) => (
-        <button
+        <Button
           key={id}
           ref={(el) => { buttons.current[id] = el; }}
-          type="button"
+          variant="ghost"
+          size="sm"
           role="menuitem"
           aria-haspopup="menu"
           aria-expanded={open === id}
-          className={`menubar-item ${open === id ? 'open' : ''}`}
+          // The open menu's title keeps the pressed look of the Button while its menu is up.
+          className={open === id ? 'menubar-item is-active' : 'menubar-item'}
           data-menu={id}
           onMouseDown={(e) => {
             if (e.button !== 0) return;
@@ -47,7 +50,7 @@ export function MenuBar() {
           }}
         >
           {menuTitle(id)}
-        </button>
+        </Button>
       ))}
     </div>
   );

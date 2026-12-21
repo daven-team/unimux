@@ -13,7 +13,7 @@
       "nativeButton": 0
     },
     "captionPaint.ts": {
-      "color": 6,
+      "color": 4,
       "fontSize": 0,
       "radius": 0,
       "transition": 0,
@@ -88,17 +88,6 @@
       "modalMarkup": 0,
       "roleOutsideUi": 0,
       "nativeButton": 41
-    },
-    "components/Brand.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 1
     },
     "components/Changelog.tsx": {
       "color": 0,
@@ -627,17 +616,6 @@
       "modalMarkup": 2,
       "roleOutsideUi": 1,
       "nativeButton": 2
-    },
-    "components/MenuBar.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 1
     },
     "components/Modals.tsx": {
       "color": 1,
@@ -1299,17 +1277,6 @@
       "roleOutsideUi": 0,
       "nativeButton": 23
     },
-    "components/StatusBar.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 10
-    },
     "components/switcherPopover.css": {
       "color": 14,
       "fontSize": 10,
@@ -1376,17 +1343,6 @@
       "roleOutsideUi": 0,
       "nativeButton": 0
     },
-    "components/TitleBar.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 16
-    },
     "components/tooltip.css": {
       "color": 3,
       "fontSize": 1,
@@ -1394,17 +1350,6 @@
       "transition": 1,
       "shadow": 1,
       "zIndex": 1,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/updater.css": {
-      "color": 20,
-      "fontSize": 6,
-      "radius": 4,
-      "transition": 1,
-      "shadow": 2,
-      "zIndex": 0,
       "modalMarkup": 0,
       "roleOutsideUi": 0,
       "nativeButton": 0
@@ -1466,6 +1411,8 @@
     }
   },
   "migrated": [
+    "components/BackgroundLoadHint.tsx",
+    "components/Brand.tsx",
     "components/CellFoot.tsx",
     "components/cellStart.css",
     "components/CellStartCard.tsx",
@@ -1476,13 +1423,23 @@
     "components/grid.css",
     "components/GridDividers.tsx",
     "components/GridView.tsx",
+    "components/MenuBar.tsx",
+    "components/PanelResizeHandle.tsx",
     "components/promptQueue.css",
     "components/PromptQueueBar.tsx",
+    "components/resizeHandles.css",
+    "components/SplitDivider.tsx",
     "components/StatusBadges.tsx",
+    "components/statusBar.css",
+    "components/StatusBar.tsx",
     "components/StatusMark.tsx",
     "components/statusStyles.css",
     "components/terminalCell.css",
+    "components/titleBar.css",
+    "components/TitleBar.tsx",
     "components/TurnTime.tsx",
+    "components/UpdateBadge.tsx",
+    "components/updater.css",
     "terminals/TerminalManager.ts"
   ],
   "allow": [
@@ -1497,12 +1454,6 @@
       "counter": "zIndex",
       "max": 1,
       "reason": ".mc-caption-tip: the caption button tooltip sits just under the caption strip and above everything else"
-    },
-    {
-      "file": "captionPaint.ts",
-      "counter": "color",
-      "max": 6,
-      "reason": "canvas port of the native caption painter; its colours come from CAPTION_COLORS after CL-2.4, until then the literals"
     },
     {
       "file": "components/ProviderIcons.tsx",

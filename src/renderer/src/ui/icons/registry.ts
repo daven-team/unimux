@@ -39,6 +39,7 @@ export const ICONS = {
   grip: { d: [dot(5.5, 4), dot(10.5, 4), dot(5.5, 8), dot(10.5, 8), dot(5.5, 12), dot(10.5, 12)] },
   'chevron-down': { d: ['M4 6l4 4 4-4'] },
   'chevron-right': { d: ['M6 4l4 4-4 4'] },
+  'chevron-left': { d: ['M10 4L6 8l4 4'] },
   'arrow-left': { d: ['M13 8H3M7 4L3 8l4 4'] },
   'arrow-right': { d: ['M3 8h10M9 4l4 4-4 4'] },
   'arrow-up': { d: ['M8 13V3M4 7l4-4 4 4'] },

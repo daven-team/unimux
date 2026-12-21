@@ -58,7 +58,7 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
   await until(() => evaluate(`document.querySelectorAll(${js(tidStart('snippet-item-'))}).length === 3`), 'snippet search cleared');
   await click(tid('brand-trigger'));
   // The brand effect is only visible as a class of the brand.
-  await until(() => evaluate(`document.querySelector(${js(tid('brand'))}).classList.contains("fx")`), 'brand effect');
+  await until(() => evaluate(`document.querySelector(${js(tid('brand'))}).classList.contains("is-fx")`), 'brand effect');
   // Since 0.8.0 the update check is the version button in the status bar (the brand has no menu any more).
   await click(tid('status-version'));
   await until(() => evaluate(`!!document.querySelector(${js(tid('status-update-muted'))})`), 'visible dev update status');
@@ -71,7 +71,8 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
   await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: handle.x + 45, y: handle.y, button: 'left', clickCount: 1 });
   await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 500, y: 200 });
   await until(() => evaluate(`!document.documentElement.classList.contains("panel-resizing") && !document.querySelector(${js(`${tidStart('panel-resize-')}[data-state="dragging"]`)})`), 'resize cleanup');
-  assert.equal(await evaluate(`getComputedStyle(document.querySelector(${js(tidStart('panel-resize-'))}), "::after").backgroundColor`), 'rgb(129, 161, 193)', 'the resize line is the steel blue of the selection (1.0.7)');
+  // 1.3.0: the resize line is the accent of the design system (resizeHandles.css).
+  assert.equal(await evaluate(`getComputedStyle(document.querySelector(${js(tidStart('panel-resize-'))}), "::after").backgroundColor`), await evaluate(`(() => { const probe = document.createElement('span'); probe.style.color = 'var(--accent)'; document.body.appendChild(probe); const c = getComputedStyle(probe).color; probe.remove(); return c; })()`), 'the resize line is the accent');
   await openFilesPanel();
   await until(() => evaluate(`!!document.querySelector(${js(tid('explorer-row-src'))})`), 'file tree');
   assert.equal(await evaluate(`!!document.querySelector(${js(`${tid('files-view')} ${tid('project-add')}`)})`), false, 'Files panel omits Add project');

@@ -81,7 +81,7 @@ describe('caption painting (W1)', () => {
 
   it('fills the container with the overlay colour and the glyphs with the symbol colour', () => {
     const fills = paint({});
-    expect(fills[0]).toEqual({ style: '#0d0d0d', x: 963, y: 1, w: 137, h: 35 });
+    expect(fills[0]).toEqual({ style: '#131416', x: 963, y: 1, w: 137, h: 35 });
     expect(fills.some((f) => f.style === '#8a8a8a')).toBe(true);
     for (const f of fills) expect(f.x).toBeGreaterThanOrEqual(963);
   });
