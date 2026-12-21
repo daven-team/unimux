@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { axeViolations, mount } from './helpers/dom';
 // @ts-expect-error plain ESM script without types
 import { flavourEnv } from '../scripts/msvc-run.mjs';
 
 let gate: any; let gallery: any; let react: any;
 beforeAll(async () => {
+  // Sections that translate (the charts) load the renderer's i18n, whose store reads window.mc.
+  vi.stubGlobal('mc', { platform: 'win32' });
   const base = '../src/renderer/src/ui/gallery/';
   [gate, gallery, react] = await Promise.all([import(/* @vite-ignore */ `${base}galleryGate`), import(/* @vite-ignore */ `${base}Gallery`), import('react')]);
 });
