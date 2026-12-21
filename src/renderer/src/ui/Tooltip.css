@@ -1,6 +1,6 @@
 /* The styled tooltip of every title (TooltipHost): the popover surface, above menus, dialogs and toasts. */
 .ui-tooltip {
-  position: fixed; left: 0; top: 0; z-index: var(--z-tooltip); box-sizing: border-box; max-width: min(380px, calc(100vw - 12px));
+  position: fixed; left: 0; top: 0; z-index: var(--z-tooltip); box-sizing: border-box; max-width: min(var(--tooltip-max-width), calc(100vw - var(--space-5)));
   padding: var(--space-2) var(--space-4); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
   background: var(--surface-popover); box-shadow: var(--shadow-popover);
   color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-sm); font-weight: var(--weight-regular);

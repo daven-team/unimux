@@ -61,4 +61,13 @@ describe('primitive CSS', () => {
       for (const m of css.matchAll(/([^{}]*:focus-visible[^{]*)\{([^}]*)\}/g)) expect(m[2], `${f} ${m[1].trim()}`).toMatch(/outline\s*:\s*1px solid var\(--accent\)/);
     }
   });
+  it('no renderer layer sits above the tooltip (--z-tooltip: 500) except the native caption strip', () => {
+    const root = join(__dirname, '../src/renderer/src');
+    const files = (readdirSync(root, { recursive: true }) as string[]).map((f) => f.replace(/\\/g, '/')).filter((f) => /\.(css|tsx?)$/.test(f));
+    const above = files.flatMap((f) => readFileSync(join(root, f), 'utf8').split('\n')
+      .filter((line) => [...line.matchAll(/(?:z-index|zIndex)\s*:\s*['"]?(\d+)/g)].some((m) => Number(m[1]) > 500))
+      .filter((line) => !(f === 'styles.css' && /^\.mc-caption(-tip)? \{/.test(line)))
+      .map((line) => `${f}: ${line.trim()}`));
+    expect(above).toEqual([]);
+  });
 });

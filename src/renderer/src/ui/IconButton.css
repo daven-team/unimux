@@ -22,8 +22,9 @@
 .ui-icon-button--secondary:active:not(:disabled), .ui-icon-button--secondary.is-active { background-image: linear-gradient(var(--surface-active), var(--surface-active)); }
 .ui-icon-button--danger:active:not(:disabled), .ui-icon-button--danger.is-active { background-color: var(--status-danger-soft); background-image: linear-gradient(var(--surface-active), var(--surface-active)); }
 
-/* A toggle that is on: the accent's soft fill with accent text. */
-.ui-icon-button.is-pressed { background-color: var(--accent-soft); color: var(--accent-text); }
+/* A toggle that is on: the accent's soft fill with accent text, kept on hover (the hover rules above are more specific than
+   .is-pressed alone). */
+.ui-icon-button.is-pressed, .ui-icon-button.is-pressed:hover:not(:disabled), .ui-icon-button.is-pressed.is-hover { background-color: var(--accent-soft); color: var(--accent-text); }
 
 .ui-icon-button:focus-visible, .ui-icon-button.is-focus { outline: 1px solid var(--accent); outline-offset: 0; box-shadow: var(--focus-ring); }
 

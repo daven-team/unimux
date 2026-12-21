@@ -7,7 +7,7 @@
 .settings-card .styled-select:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
 .styled-select[aria-expanded="true"] { outline: none; box-shadow: none; }
 .styled-select:disabled { opacity: .45; cursor: default; }
-.select-popup { position: fixed; z-index: 10000; padding: 6px 5px; overflow-y: auto; border: 1px solid #343434; border-radius: 12px; background: #181818; color: #ededed; box-shadow: 0 3px 10px #0005; outline: none; font-size: 12px; }
+.select-popup { position: fixed; z-index: var(--z-dropdown); padding: 6px 5px; overflow-y: auto; border: 1px solid #343434; border-radius: 12px; background: #181818; color: #ededed; box-shadow: 0 3px 10px #0005; outline: none; font-size: 12px; }
 .select-option { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 30px; padding: 5px 8px; border-radius: 5px; cursor: pointer; }
 .select-option-label { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .select-option.focused { background: #2c2c2c; color: #fff; }

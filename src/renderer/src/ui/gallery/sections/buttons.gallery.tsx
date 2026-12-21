@@ -55,7 +55,11 @@ function ButtonGrid({ size }: { size: Size }) {
 }
 
 function IconButtonGrid({ size }: { size: Size }) {
-  const states = [...STATES.filter((s) => s.id !== 'loading'), { id: 'pressed', label: 'pressed', pressed: true } as const];
+  const states = [
+    ...STATES.filter((s) => s.id !== 'loading'),
+    { id: 'pressed', label: 'pressed', pressed: true } as const,
+    { id: 'pressed-hover', label: 'pressed + hover', className: 'is-hover', pressed: true } as const,
+  ];
   return (
     <div style={{ ...grid, gridTemplateColumns: `max-content repeat(${states.length}, max-content)` }}>
       <span />
