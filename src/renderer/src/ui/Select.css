@@ -1,0 +1,39 @@
+/* Select: a field-look trigger and its listbox on the popover surface. Every hover, focus and pressed rule has an
+   .is-hover, .is-focus, .is-active twin for the gallery. The option the keyboard or pointer is on is .is-focused; the
+   chosen option shows its check instead of a highlight. */
+.ui-select {
+  display: inline-flex; align-items: center; justify-content: space-between; gap: var(--space-3);
+  box-sizing: border-box; min-width: 0; min-height: var(--control-h-md); margin: 0; padding: 0 var(--space-4);
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background-color: var(--surface-field); background-image: none;
+  color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); text-align: left; cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease-standard);
+}
+.ui-select__value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-select__chevron { color: var(--text-secondary); }
+
+.ui-select:hover:not(:disabled), .ui-select.is-hover { border-color: var(--text-muted); }
+.ui-select:active:not(:disabled), .ui-select.is-active { background-image: linear-gradient(var(--surface-active), var(--surface-active)); }
+.ui-select:focus-visible, .ui-select.is-focus { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
+.ui-select[aria-expanded="true"] { border-color: var(--accent); }
+.ui-select:disabled { opacity: .45; cursor: default; }
+
+.ui-select-popup {
+  position: fixed; z-index: var(--z-dropdown); box-sizing: border-box; padding: var(--space-2); overflow-y: auto;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-popover);
+  color: var(--text-primary); box-shadow: var(--shadow-popover); outline: none;
+  font-family: var(--font-ui); font-size: var(--text-sm);
+}
+.ui-select__option {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-6);
+  box-sizing: border-box; min-height: var(--control-h-md); padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-xs); color: var(--text-primary); cursor: pointer;
+}
+.ui-select__option-label { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ui-select__option.is-focused { background: var(--surface-active); }
+.ui-select__option.is-focused[aria-selected="true"] { background: transparent; }
+.ui-select__option[aria-disabled="true"] { opacity: .4; cursor: default; }
+.ui-select__check { display: inline-flex; width: var(--icon-sm); flex: none; color: var(--accent-text); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-select { transition: none; }
+}

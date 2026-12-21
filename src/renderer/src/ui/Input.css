@@ -1,0 +1,47 @@
+/* Input, Textarea, SearchField and NumberField: one field look (--surface-field, --border-subtle, --radius-sm, heights from
+   --control-h-*). SearchField and NumberField draw the look on a box (.ui-input--box) around a bare native input, so the
+   search icon, the clear button and the unit sit inside the field. Every hover and focus rule has an .is-hover, .is-focus twin
+   for the gallery. */
+.ui-input {
+  box-sizing: border-box; width: 100%; min-width: 0; height: var(--control-h-md); margin: 0; padding: 0 var(--space-4);
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-field);
+  color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); line-height: normal;
+  outline: none;
+  transition: border-color var(--dur-fast) var(--ease-standard);
+}
+.ui-input::placeholder, .ui-input__native::placeholder { color: var(--text-muted); opacity: 1; }
+
+.ui-input--sm { height: var(--control-h-sm); padding: 0 var(--space-3); font-size: var(--text-sm); }
+.ui-input--md { height: var(--control-h-md); }
+.ui-input--lg { height: var(--control-h-lg); padding: 0 var(--space-5); }
+
+.ui-input:hover:not(:disabled):not(.is-disabled), .ui-input.is-hover { border-color: var(--text-muted); }
+
+.ui-input:focus-visible, .ui-input--box:has(.ui-input__native:focus-visible), .ui-input.is-focus {
+  border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring);
+}
+
+.ui-input[aria-invalid="true"], .ui-input.is-invalid { border-color: var(--status-danger); }
+
+.ui-input:disabled, .ui-input.is-disabled { opacity: .45; cursor: default; }
+
+/* The box of SearchField and NumberField: icon, bare input, clear button or unit in one row. */
+.ui-input--box { display: inline-flex; align-items: center; gap: var(--space-2); padding-right: var(--space-1); cursor: text; }
+.ui-input--box > .ui-icon { color: var(--text-secondary); }
+.ui-input__native {
+  flex: 1; min-width: 0; height: 100%; margin: 0; padding: 0; border: 0; background: transparent;
+  color: inherit; font: inherit; outline: none;
+}
+.ui-input__unit { flex: none; padding-right: var(--space-3); color: var(--text-secondary); font-size: var(--text-sm); }
+.ui-input__clear { flex: none; }
+
+/* Textarea: several lines; autoGrow sets the height from the content up to maxRows, then it scrolls. */
+.ui-textarea { display: block; height: auto; padding: var(--space-3) var(--space-4); line-height: 1.45; resize: vertical; }
+.ui-textarea--auto { resize: none; overflow-y: hidden; }
+
+/* NumberField: digits line up. */
+.ui-number-field .ui-input__native { font-variant-numeric: tabular-nums; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-input { transition: none; }
+}

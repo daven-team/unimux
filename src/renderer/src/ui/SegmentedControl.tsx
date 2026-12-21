@@ -1,0 +1,69 @@
+import { useRef, type KeyboardEvent } from 'react';
+import { Icon } from './Icon';
+import type { IconName } from './icons/registry';
+import type { CommonProps } from './types';
+import { cx } from './cx';
+import './SegmentedControl.css';
+
+export type SegmentedOption<T extends string> = { value: T; label: string; icon?: IconName; testId?: string };
+
+export type SegmentedControlProps<T extends string> = CommonProps & {
+  value: T;
+  options: readonly SegmentedOption<T>[];
+  onChange: (v: T) => void;
+  ariaLabel: string;
+  size?: 'sm' | 'md';
+};
+
+/** The option a key moves to from `index` (Left/Up back, Right/Down on, both wrapping; Home and End), or null for other keys. */
+export function segmentTarget(key: string, index: number, count: number): number | null {
+  if (count === 0) return null;
+  if (key === 'ArrowLeft' || key === 'ArrowUp') return (index - 1 + count) % count;
+  if (key === 'ArrowRight' || key === 'ArrowDown') return (index + 1) % count;
+  if (key === 'Home') return 0;
+  if (key === 'End') return count - 1;
+  return null;
+}
+
+/**
+ * A row of exclusive options (role="radiogroup" of role="radio" buttons). One tab stop, on the chosen option; the arrows
+ * move and choose, Home and End jump to the ends.
+ */
+export function SegmentedControl<T extends string>({ value, options, onChange, ariaLabel, size = 'md', testId, className }: SegmentedControlProps<T>) {
+  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+  const selected = options.findIndex((o) => o.value === value);
+  const tabStop = selected >= 0 ? selected : 0;
+  const choose = (index: number) => {
+    const option = options[index];
+    if (!option) return;
+    buttons.current[index]?.focus();
+    if (option.value !== value) onChange(option.value);
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const next = segmentTarget(e.key, index, options.length);
+    if (next === null) return;
+    e.preventDefault();
+    choose(next);
+  };
+  return (
+    <div role="radiogroup" aria-label={ariaLabel} className={cx('ui-segmented', `ui-segmented--${size}`, className)} data-testid={testId}>
+      {options.map((option, index) => (
+        <button
+          key={option.value}
+          ref={(el) => { buttons.current[index] = el; }}
+          type="button"
+          role="radio"
+          aria-checked={index === selected}
+          tabIndex={index === tabStop ? 0 : -1}
+          className={cx('ui-segmented__option', index === selected && 'is-selected')}
+          data-testid={option.testId}
+          onClick={() => choose(index)}
+          onKeyDown={(e) => onKeyDown(e, index)}
+        >
+          {option.icon ? <Icon name={option.icon} size={size === 'sm' ? 12 : 14} /> : null}
+          <span className="ui-segmented__label">{option.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}

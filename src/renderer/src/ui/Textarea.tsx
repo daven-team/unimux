@@ -1,0 +1,69 @@
+import { useLayoutEffect, useRef, type KeyboardEvent, type Ref, type TextareaHTMLAttributes } from 'react';
+import { useFieldControl } from './Field';
+import type { CommonProps } from './types';
+import { cx } from './cx';
+import './Input.css';
+
+type NativeTextareaProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'className' | 'style' | 'value' | 'onChange' | 'children' | 'rows' | 'placeholder' | 'onKeyDown'>;
+
+export type TextareaProps = CommonProps & NativeTextareaProps & {
+  value: string;
+  onChange: (value: string) => void;
+  /** Visible lines (3 by default); with autoGrow the smallest height. */
+  rows?: number;
+  /** Grows with the text up to maxRows lines, then scrolls. */
+  autoGrow?: boolean;
+  /** The most lines autoGrow shows before it scrolls (8 by default). */
+  maxRows?: number;
+  placeholder?: string;
+  /** Marks the field invalid; inside a Field with an error this is the default. */
+  invalid?: boolean;
+  onKeyDown?: (e: KeyboardEvent<HTMLTextAreaElement>) => void;
+  ref?: Ref<HTMLTextAreaElement>;
+};
+
+/** The height a textarea needs for its text, capped at `maxRows` lines; `overflow` says whether the text is longer than that. */
+export function autoGrowHeight(scrollHeight: number, lineHeight: number, chrome: number, rows: number, maxRows: number): { height: number; overflow: boolean } {
+  const min = lineHeight * rows + chrome;
+  const max = lineHeight * Math.max(rows, maxRows) + chrome;
+  const wanted = Math.max(min, scrollHeight + chrome);
+  return { height: Math.min(wanted, max), overflow: wanted > max };
+}
+
+/** A multi-line text field; `autoGrow` grows it with the text up to `maxRows` lines. */
+export function Textarea({ value, onChange, rows = 3, autoGrow = false, maxRows = 8, placeholder, invalid, onKeyDown, id, testId, className, ref, ...rest }: TextareaProps) {
+  const field = useFieldControl({ id, describedBy: rest['aria-describedby'], invalid });
+  const own = useRef<HTMLTextAreaElement | null>(null);
+  useLayoutEffect(() => {
+    const el = own.current;
+    if (!autoGrow || !el) return;
+    const style = getComputedStyle(el);
+    const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.45 || 0;
+    // scrollHeight holds the padding but not the border; the box height (border-box) holds both.
+    const padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+    const border = (parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.borderBottomWidth) || 0);
+    el.style.height = 'auto';
+    const { height, overflow } = autoGrowHeight(el.scrollHeight - padding, lineHeight, padding + border, rows, maxRows);
+    el.style.height = `${height}px`;
+    el.style.overflowY = overflow ? 'auto' : 'hidden';
+  }, [value, autoGrow, rows, maxRows]);
+  const setRef = (el: HTMLTextAreaElement | null) => {
+    own.current = el;
+    if (typeof ref === 'function') ref(el);
+    else if (ref) (ref as { current: HTMLTextAreaElement | null }).current = el;
+  };
+  return (
+    <textarea
+      {...rest}
+      {...field}
+      ref={setRef}
+      className={cx('ui-input', 'ui-textarea', autoGrow && 'ui-textarea--auto', className)}
+      value={value}
+      rows={rows}
+      placeholder={placeholder}
+      data-testid={testId}
+      onChange={(e) => onChange(e.target.value)}
+      onKeyDown={onKeyDown}
+    />
+  );
+}

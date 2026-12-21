@@ -84,9 +84,9 @@ export function SwitcherPopover({ anchor, panel, settings, providers, onClose }:
 
   useEffect(() => {
     // A list opened from a select of the card lives in its own portal: it is part of the card for these checks.
-    const inside = (target: EventTarget | null) => target instanceof Node && (card.current?.contains(target) || anchor.contains(target) || !!(target as Element).closest?.('.select-popup'));
+    const inside = (target: EventTarget | null) => target instanceof Node && (card.current?.contains(target) || anchor.contains(target) || !!(target as Element).closest?.('.ui-select-popup'));
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || document.querySelector('.select-popup')) return;
+      if (e.key !== 'Escape' || document.querySelector('.ui-select-popup')) return;
       e.preventDefault();
       e.stopPropagation();
       restore.current = true;
