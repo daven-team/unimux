@@ -141,10 +141,18 @@ impl Coalescer {
     }
 
     /// Sets the thread window `label` shows; `catch_up` (the open streaming text of that thread) goes first in the
-    /// window's next batch.
+    /// window's next batch. Queued deltas of every other thread are dropped, and so are those of `thread` when a
+    /// catch-up is given, because the catch-up already holds their text.
     pub fn set_visible(&self, label: &str, thread: Option<ThreadId>, catch_up: Vec<ThreadEvent>) {
         let mut inner = self.inner.lock();
         let window = inner.windows.entry(label.to_string()).or_insert_with(|| Window::new(None));
+        let replaces = !catch_up.is_empty();
+        window.pending.retain_mut(|w| {
+            if thread.as_ref() != Some(&w.thread_id) || replaces {
+                w.events.retain(|e| !e.is_delta());
+            }
+            !w.events.is_empty() || w.status.is_some()
+        });
         window.visible = thread.clone();
         if let Some(thread) = thread.filter(|_| !catch_up.is_empty()) {
             let mut first = match window.pending.iter().position(|w| w.thread_id == thread) {
@@ -341,6 +349,34 @@ mod tests {
         c.push(&t, delta(&t, " more"), None);
         settle().await;
         assert_eq!(rec.batch(0).threads[0].events, vec![delta(&t, "so far more")]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn repeated_catch_up_within_one_window_is_sent_once() {
+        let (c, rec, _) = setup_visible("main");
+        let t = ThreadId::new();
+        c.set_visible("main", Some(t.clone()), vec![delta(&t, "so far")]);
+        c.set_visible("main", Some(t.clone()), vec![delta(&t, "so far")]);
+        settle().await;
+        assert_eq!(rec.len(), 1);
+        assert_eq!(rec.batch(0).threads.len(), 1);
+        assert_eq!(rec.batch(0).threads[0].events, vec![delta(&t, "so far")]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn queued_deltas_of_a_thread_are_dropped_when_it_is_hidden() {
+        let (c, rec, a) = setup_visible("main");
+        c.push(&a, delta(&a, "old"), Some(ThreadStatus::Working));
+        let b = ThreadId::new();
+        c.set_visible("main", Some(b.clone()), vec![]);
+        c.push(&b, delta(&b, "new"), None);
+        settle().await;
+        assert_eq!(rec.len(), 1);
+        let batch = rec.batch(0);
+        let of_a = batch.threads.iter().find(|w| w.thread_id == a).expect("status of a");
+        assert_eq!((of_a.events.len(), of_a.status), (0, Some(ThreadStatus::Working)));
+        let of_b = batch.threads.iter().find(|w| w.thread_id == b).expect("delta of b");
+        assert_eq!(of_b.events, vec![delta(&b, "new")]);
     }
 
     #[tokio::test(start_paused = true)]
