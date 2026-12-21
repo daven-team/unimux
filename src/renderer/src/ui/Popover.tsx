@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useLayer, usePortalHost } from './layers';
 import type { CommonProps } from './types';
@@ -9,7 +9,8 @@ import './Popover.css';
 export type Placement = 'bottom-start' | 'bottom-end' | 'top-start' | 'top-end' | 'right-start' | 'left-start';
 
 /** The gap between the anchor and the popover (--space-2). */
-const GAP = 4;
+export const POPOVER_GAP = 4;
+const GAP = POPOVER_GAP;
 /** The popover never comes closer to the window edge than this (--space-4). */
 const MARGIN = 8;
 
@@ -63,6 +64,11 @@ export type PopoverProps = CommonProps & {
   ariaLabel?: string;
   /** Gallery only: drawn in place, without the portal, positioning, outside press or Esc layer. */
   inline?: boolean;
+  /** The panel's id (a hover card's trigger points at it with aria-describedby). */
+  id?: string;
+  /** The pointer entering and leaving the panel (a hover card stays open while the pointer is over it). */
+  onPointerEnter?: (e: ReactPointerEvent<HTMLDivElement>) => void;
+  onPointerLeave?: (e: ReactPointerEvent<HTMLDivElement>) => void;
   children?: ReactNode;
 };
 
@@ -72,7 +78,7 @@ type Position = { x: number; y: number; placement: Placement };
  * A floating panel next to an anchor, on the popover surface. It flips and stays inside the window, follows the anchor on
  * resize and scroll, and a press outside it (when nothing is open above it) or Esc calls `onClose`. Focus is not moved.
  */
-export function Popover({ open, anchor, onClose, placement = 'bottom-start', ariaLabel, inline = false, children, testId, className }: PopoverProps) {
+export function Popover({ open, anchor, onClose, placement = 'bottom-start', ariaLabel, inline = false, id, onPointerEnter, onPointerLeave, children, testId, className }: PopoverProps) {
   const panel = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
@@ -123,12 +129,15 @@ export function Popover({ open, anchor, onClose, placement = 'bottom-start', ari
   const box = (
     <div
       ref={panel}
+      id={id}
       className={cx('ui-popover', inline ? 'is-inline' : !position && 'is-measuring', className)}
       data-placement={shown}
       role={ariaLabel ? 'dialog' : undefined}
       aria-label={ariaLabel}
       data-testid={testId}
       style={!inline && position ? { left: position.x, top: position.y } : undefined}
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
     >
       {children}
     </div>

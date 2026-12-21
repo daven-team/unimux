@@ -1,0 +1,57 @@
+/* Menu: rows --control-h-md high with --radius-sm on the popover surface (--radius-lg, --shadow-popover). A floating menu
+   is fixed at its place, above the page and legacy layers (--z-dropdown); while it is measured it is hidden. No motion.
+   Every hover and focus rule has an .is-hover / .is-focus twin for the gallery. */
+.ui-menu {
+  display: flex; flex-direction: column; box-sizing: border-box;
+  min-width: var(--menu-min-width); max-width: calc(100vw - var(--space-4) * 2); max-height: calc(100vh - var(--space-4) * 2);
+  overflow-y: auto; padding: var(--space-2); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg);
+  background: var(--surface-popover); box-shadow: var(--shadow-popover);
+  color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); line-height: 1.35;
+  outline: none; user-select: none;
+}
+.ui-menu.is-floating { position: fixed; left: 0; top: 0; z-index: var(--z-dropdown); }
+.ui-menu.is-measuring { visibility: hidden; }
+/* In place (the gallery). */
+.ui-menu.is-inline { display: inline-flex; }
+/* Inside a Popover the popover is the surface. */
+.ui-popover > .ui-menu { min-width: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+
+.ui-menu__item {
+  display: flex; align-items: center; gap: var(--space-4); flex: none; box-sizing: border-box;
+  width: 100%; min-height: var(--control-h-md); margin: 0; padding: 0 var(--space-4);
+  border: 0; border-radius: var(--radius-sm); background: transparent;
+  color: var(--text-primary); font: inherit; text-align: left; cursor: pointer;
+}
+.ui-menu__item:hover, .ui-menu__item.is-hover, .ui-menu__item.is-open { background: var(--surface-hover); }
+.ui-menu__item:focus-visible, .ui-menu__item.is-focus {
+  background: var(--surface-active); outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring);
+}
+.ui-menu__item--danger { color: var(--status-danger); }
+.ui-menu__item[aria-disabled='true'] { opacity: .45; cursor: default; }
+.ui-menu__item[aria-disabled='true']:hover { background: transparent; }
+
+.ui-menu__lead { flex: none; display: grid; place-items: center; width: var(--icon-md); height: var(--icon-md); color: var(--text-secondary); }
+.ui-menu__lead svg { width: var(--icon-md); height: var(--icon-md); }
+.ui-menu__item--danger .ui-menu__lead { color: inherit; }
+.ui-menu__label { flex: 1; min-width: 0; max-width: var(--menu-max-width); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-menu__swatch {
+  display: inline-block; width: var(--swatch-size); height: var(--swatch-size); margin-right: var(--space-4);
+  border-radius: var(--radius-pill); vertical-align: 0; box-shadow: inset 0 0 0 1px var(--surface-active);
+}
+.ui-menu__shortcut { flex: none; margin-left: var(--space-6); color: var(--text-secondary); font-size: var(--text-sm); white-space: nowrap; }
+.ui-menu__arrow { flex: none; display: grid; place-items: center; margin-left: var(--space-4); color: var(--text-secondary); }
+
+.ui-menu__separator { flex: none; height: 1px; margin: var(--space-2) calc(var(--space-2) * -1); background: var(--border-subtle); }
+.ui-menu__header {
+  flex: none; max-width: var(--menu-max-width); padding: var(--space-3) var(--space-4) var(--space-2);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text-muted); font-size: var(--text-xs); font-weight: var(--weight-medium);
+}
+.ui-menu__colors { display: flex; flex-wrap: wrap; gap: var(--space-3); padding: var(--space-2) var(--space-4) var(--space-3); }
+.ui-menu__color {
+  width: var(--icon-lg); height: var(--icon-lg); margin: 0; padding: 0; border: 0; border-radius: var(--radius-xs); cursor: pointer;
+}
+.ui-menu__color:hover, .ui-menu__color.is-hover { box-shadow: inset 0 0 0 1px var(--text-primary); }
+.ui-menu__color:focus-visible, .ui-menu__color.is-focus { outline: 1px solid var(--accent); outline-offset: 1px; box-shadow: var(--focus-ring); }
+/* With a lead column, headers and colour rows line up with the labels. */
+.ui-menu--lead > .ui-menu__header, .ui-menu--lead > .ui-menu__colors { padding-left: calc(var(--space-4) * 2 + var(--icon-md)); }

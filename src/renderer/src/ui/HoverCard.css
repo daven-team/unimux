@@ -1,0 +1,2 @@
+/* HoverCard: a Popover with room for a few lines of details. No motion. */
+.ui-hovercard { max-width: min(var(--hovercard-max-width), calc(100vw - var(--space-4) * 2)); padding: var(--space-5); }

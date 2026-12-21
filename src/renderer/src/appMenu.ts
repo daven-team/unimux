@@ -19,7 +19,7 @@ import { setUiZoom, stepUiZoom, uiZoom } from './uiZoom';
 let remembered: HTMLElement | null = null;
 export function rememberFocus(): void {
   const el = document.activeElement;
-  if (el instanceof HTMLElement && !el.closest('.menu, [data-menubar]')) remembered = el;
+  if (el instanceof HTMLElement && !el.closest('.ui-menu, [data-menubar]')) remembered = el;
   else if (!(el instanceof HTMLElement) || el === document.body) remembered = null;
 }
 
