@@ -1,0 +1,53 @@
+/* The check-build component gallery (Gallery.tsx and sections/*.gallery.tsx). Tokens only, like every file under ui/. */
+.ui-gallery {
+  position: fixed; inset: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr);
+  background: var(--surface-page); color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md);
+}
+/* The top padding clears the native caption strip (window buttons) that sits over every window. */
+.ui-gallery-nav {
+  overflow: auto; padding: calc(var(--space-8) + var(--space-6)) var(--space-5) var(--space-6);
+  background: var(--surface-sidebar); border-right: 1px solid var(--border-subtle);
+}
+.ui-gallery-nav-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
+.ui-gallery-nav-link {
+  display: block; padding: var(--space-2) var(--space-4); border-radius: var(--radius-xs);
+  color: var(--text-secondary); text-decoration: none;
+}
+.ui-gallery-nav-link:hover, .ui-gallery-nav-link.is-hover,
+.ui-gallery-nav-link:focus-visible, .ui-gallery-nav-link.is-focus { background: var(--surface-hover); color: var(--text-primary); }
+.ui-gallery-nav-link:focus-visible, .ui-gallery-nav-link.is-focus { outline: 1px solid var(--accent); box-shadow: var(--focus-ring); }
+.ui-gallery-main { overflow: auto; padding: calc(var(--space-8) + var(--space-6)) var(--space-8) var(--space-8); }
+.ui-gallery-heading { margin: 0 0 var(--space-6); font-size: var(--text-2xl); font-weight: var(--weight-semibold); }
+.ui-gallery-section { padding: var(--space-6) 0; border-top: 1px solid var(--border-subtle); }
+.ui-gallery-section-title { margin: 0 0 var(--space-5); font-size: var(--text-xl); font-weight: var(--weight-semibold); }
+.ui-gallery-group-title {
+  margin: var(--space-6) 0 var(--space-4); font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--text-secondary);
+}
+/* A row of samples (one per state), wrapping. */
+.ui-gallery-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5); margin: 0; padding: 0; list-style: none; }
+.ui-gallery-sample { display: grid; gap: var(--space-2); justify-items: start; }
+.ui-gallery-caption { font-size: var(--text-xs); color: var(--text-secondary); }
+.ui-gallery-value { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-secondary); }
+
+/* Tokens section. */
+.ui-gallery-swatches {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-8) * 9), 1fr)); gap: var(--space-4);
+  margin: 0; padding: 0; list-style: none;
+}
+.ui-gallery-swatch-item { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-4); }
+.ui-gallery-swatch {
+  width: var(--control-h-lg); height: var(--control-h-lg); border-radius: var(--radius-xs); border: 1px solid var(--border-subtle);
+}
+.ui-gallery-swatch-text { display: grid; min-width: 0; }
+.ui-gallery-token-name { font-family: var(--font-mono); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.ui-gallery-type-sample { margin: 0; line-height: 1.3; }
+.ui-gallery-radius-box {
+  width: calc(var(--space-8) * 2); height: calc(var(--space-8) * 2); background: var(--surface-card); border: 1px solid var(--border-subtle);
+}
+.ui-gallery-space-bar { height: var(--space-4); background: var(--accent-soft); border: 1px solid var(--accent); }
+.ui-gallery-control-box {
+  width: calc(var(--space-8) * 4); background: var(--surface-field); border: 1px solid var(--border-subtle); border-radius: var(--radius-xs);
+}
+.ui-gallery-shadow-box {
+  width: calc(var(--space-8) * 4); height: calc(var(--space-8) * 2); background: var(--surface-popover); border-radius: var(--radius-sm);
+}
