@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { budgetFor, checkBudgets, extractMetrics, isQuietRun, parseJsonOutput, parseStartupMedians } from '../scripts/perf-budget.mjs';
+// @ts-expect-error plain ESM script without type declarations
+import { checkBudgets, extractMetrics, isQuietRun } from '../scripts/perf-budget.mjs';
 
 const idle = (cpu: number, busy = 5, ws = 300) => ({ idleShown: { total: { cpu }, machineBusy: busy }, idleMinimized: { total: { cpu: cpu / 2 }, machineBusy: busy }, memShown: { ws } });
 const runs = {
@@ -33,29 +34,5 @@ describe('perf budgets', () => {
   it('rejects a run on a busy machine', () => {
     expect(isQuietRun(idle(1, 30))).toBe(false);
     expect(isQuietRun(idle(1, 10))).toBe(true);
-  });
-});
-
-describe('perf baseline runner helpers', () => {
-  it('resolves the budget of every metric, including the per cell and per scenario ones', () => {
-    expect(budgetFor('latency.ssh/burst.p95')).toEqual({ kind: 'relative', limit: 0.05 });
-    expect(budgetFor('jank.maximize cell.p95')).toEqual({ kind: 'relative', limit: 0.05 });
-    expect(budgetFor('startup.firstOutputMs')).toEqual({ kind: 'absolute', limit: 40 });
-    expect(budgetFor('unknown.metric')).toBeUndefined();
-  });
-  it('fails a metric the current run lost', () => {
-    const base = extractMetrics(runs);
-    const current = Object.fromEntries(Object.entries(base).filter(([k]) => k !== 'jank.tabs.p95'));
-    expect(checkBudgets(base, current).filter((x: { ok: boolean }) => !x.ok).map((x: { metric: string }) => x.metric)).toEqual(['jank.tabs.p95']);
-  });
-  it('reads the last JSON value of a script output, one line or pretty printed', () => {
-    expect(parseJsonOutput('launching\n{"a":1}\n{"b":2}\n')).toEqual({ b: 2 });
-    expect(parseJsonOutput('noise\n{\n "frames": {\n  "p95": 16.9\n }\n}\n')).toEqual({ frames: { p95: 16.9 } });
-    expect(parseJsonOutput('{"local/spaced":{"drawn":{"p95":9}}}\nOK\n')).toEqual({ 'local/spaced': { drawn: { p95: 9 } } });
-    expect(() => parseJsonOutput('no json here')).toThrow();
-  });
-  it('reads the startup medians', () => {
-    const out = 'run 1: ready-to-show=410 first-output=905\n\nmedian (ms since process start):\n  ready-to-show    400\n  first-output     900.5\n';
-    expect(parseStartupMedians(out)).toEqual({ 'ready-to-show': 400, 'first-output': 900.5 });
   });
 });

@@ -1,18 +1,17 @@
 #!/usr/bin/env node
 // Records a performance baseline of one checkout with its own perf scripts and its own check build.
 //
-// Usage: node scripts/perf-baseline.mjs --checkout <dir> --label <label> --out <file> [--compare <baseline.json>]
+// Usage: node scripts/perf-baseline.mjs --checkout <dir> --label <label> --out <file>
 //
 // Runs in <dir> (cwd <dir>, so the scripts use that checkout's check build): perf-idle.mjs until 3 quiet runs
 // (--seconds=30; a run on a busy machine is repeated, at most 6 attempts), perf-grid.mjs <label> 20,
 // perf-latency.mjs 60 --json, bench-jank.mjs --reps=5 --out=<tmp>, measure-startup.mjs 5. Writes the PerfBaseline
-// JSON to <file> and prints the metrics table. With --compare it also checks the budgets of spec 3.2 against the
-// given baseline and exits 1 when a metric is over its budget. Windows only, like the perf scripts.
+// JSON to <file> and prints the metrics table. Windows only, like the perf scripts.
 import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus, release, tmpdir, type } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { checkBudgets, extractMetrics, formatMetrics, isQuietRun, parseJsonOutput, parseStartupMedians } from './perf-budget.mjs';
+import { extractMetrics, formatMetrics, isQuietRun, parseJsonOutput, parseStartupMedians } from './perf-budget.mjs';
 
 const IDLE_RUNS = 3;
 const IDLE_ATTEMPTS = 6;
@@ -33,12 +32,10 @@ if (process.platform !== 'win32') fail('perf-baseline: the perf scripts measure 
 const checkoutArg = opt('checkout');
 const label = opt('label');
 const outArg = opt('out');
-const compareArg = opt('compare');
-if (!checkoutArg || !label || !outArg) fail('usage: node scripts/perf-baseline.mjs --checkout <dir> --label <label> --out <file> [--compare <baseline.json>]');
+if (!checkoutArg || !label || !outArg) fail('usage: node scripts/perf-baseline.mjs --checkout <dir> --label <label> --out <file>');
 const checkout = resolve(checkoutArg);
 const outFile = resolve(outArg);
 if (!existsSync(join(checkout, 'scripts', 'perf-idle.mjs'))) fail(`perf-baseline: ${checkout} has no scripts/perf-idle.mjs`);
-const compareWith = compareArg ? JSON.parse(readFileSync(resolve(compareArg), 'utf8')) : null;
 
 /** Runs one script of the checkout; resolves with its exit code and output. */
 function runScript(script, args) {
@@ -117,11 +114,5 @@ const baseline = {
 mkdirSync(dirname(outFile), { recursive: true });
 writeFileSync(outFile, `${JSON.stringify(baseline, null, 1)}\n`);
 
-const checks = compareWith ? checkBudgets(compareWith.metrics ?? {}, metrics) : undefined;
-console.log(formatMetrics(metrics, checks));
+console.log(formatMetrics(metrics));
 console.log(`wrote ${outArg}`);
-if (checks) {
-  const over = checks.filter((c) => !c.ok);
-  if (over.length) fail(`over budget against ${compareWith.label ?? compareArg}: ${over.map((c) => `${c.metric} ${c.current} > ${c.limit}`).join(', ')}`);
-  console.log(`within budget against ${compareWith.label ?? compareArg}`);
-}

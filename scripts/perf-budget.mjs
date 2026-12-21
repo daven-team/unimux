@@ -120,14 +120,10 @@ export function parseStartupMedians(stdout) {
   return medians;
 }
 
-/** A plain text table of metrics, optionally with a budget check result per row. */
-export function formatMetrics(metrics, checks) {
-  const byMetric = new Map((checks ?? []).map((c) => [c.metric, c]));
+/** A plain text table of the metrics. */
+export function formatMetrics(metrics) {
   const width = Math.max(6, ...Object.keys(metrics).map((k) => k.length));
-  const rows = [`${'metric'.padEnd(width)}  ${'value'.padStart(10)}${checks ? `  ${'limit'.padStart(10)}  result` : ''}`];
-  for (const [k, v] of Object.entries(metrics)) {
-    const c = byMetric.get(k);
-    rows.push(`${k.padEnd(width)}  ${String(v).padStart(10)}${checks ? `  ${String(c?.limit ?? '-').padStart(10)}  ${c ? (c.ok ? 'ok' : 'OVER') : '-'}` : ''}`);
-  }
+  const rows = [`${'metric'.padEnd(width)}  ${'value'.padStart(10)}`];
+  for (const [k, v] of Object.entries(metrics)) rows.push(`${k.padEnd(width)}  ${String(v).padStart(10)}`);
   return rows.join('\n');
 }
