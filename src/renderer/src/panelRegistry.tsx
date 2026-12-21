@@ -19,7 +19,6 @@ import type { PanelResizeProps } from './components/PanelResizeHandle';
 import { LazyScreen } from './components/LazyScreen';
 import { ProjectsPanel, ProjectsPanelActions } from './components/ProjectsPanel';
 import { openSshView } from './ssh';
-import type { AppState } from '../../shared/types';
 import { Icon } from './ui/Icon';
 import { showLibrary } from './library/libraryUi';
 import './components/gitPanel.css';
@@ -49,8 +48,6 @@ export interface SidebarPanel extends Omit<PanelDef, 'unavailableReason'> {
   badge?: ComponentType;
   /** 1.2.5: icon buttons at the right of the panel title (shown while the pointer is over the panel, like Cursor's Explorer). */
   actions?: ComponentType;
-  /** 1.3.0: a page shown outside the side panel (the Library column): the tile toggles it and is pressed while it is shown. */
-  toggle?: { onActivate: () => void; active: (s: AppState) => boolean };
 }
 
 /** The Library tile (rail page `library`, contract 13): it opens and closes the right column, it never fills the side panel. */
@@ -69,8 +66,5 @@ export const SIDEBAR_PANELS: readonly SidebarPanel[] = [
   // 1.0.9: every cell that needs you (a question, a permission, an error, a turn you have not seen), across grids and windows.
   { id: 'waiting', label: 'Czeka na Ciebie', icon: TWaiting, component: WaitingPanel, badge: WaitingBadge, available: optionalPanelOn('waiting') },
   // 1.3.0 (behind the `library` switch): notes and prompts in the right column, next to the terminals (spec 5.7).
-  {
-    id: 'library', label: 'Biblioteka', icon: TLibrary, available: (ctx) => ctx.features?.library === true,
-    toggle: { onActivate: () => showLibrary(null), active: (s) => s.libraryOpen },
-  },
+  { id: 'library', label: 'Biblioteka', icon: TLibrary, available: (ctx) => ctx.features?.library === true, toggle: { onActivate: () => showLibrary(null), active: (s) => s.libraryOpen } },
 ];

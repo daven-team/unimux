@@ -49,6 +49,8 @@ export const libraryMessages = {
   ],
   'Shift+klik: do wszystkich komórek': ['Shift+click: to all cells', 'Umschalt+Klick: an alle Zellen', 'Mayús+clic: a todas las celdas', 'Maj+clic : à toutes les cellules', 'Shift+clique: para todas as células'],
   // The panel (LB-2.4).
+  // Plan 03 (wt/w2a-shellnav) owns this key in shellMessages.ts with the same translations; whichever branch reaches
+  // release-1.3.0 second drops it here (test/messages-unique.test.ts fails while both tables have it).
   'Biblioteka': ['Library', 'Bibliothek', 'Biblioteca', 'Bibliothèque', 'Biblioteca'],
   'Panel biblioteki': ['Library panel', 'Bibliotheksbereich', 'Panel de la biblioteca', 'Panneau de la bibliothèque', 'Painel da biblioteca'],
   'Szukaj w bibliotece': ['Search the library', 'Bibliothek durchsuchen', 'Buscar en la biblioteca', 'Rechercher dans la bibliothèque', 'Pesquisar na biblioteca'],
@@ -68,4 +70,5 @@ export const libraryMessages = {
   'Nic nie pasuje do filtrów.': ['Nothing matches the filters.', 'Nichts passt zu den Filtern.', 'Nada coincide con los filtros.', 'Rien ne correspond aux filtres.', 'Nada corresponde aos filtros.'],
   'Pokaż / ukryj bibliotekę': ['Show / hide the library', 'Bibliothek ein- / ausblenden', 'Mostrar / ocultar la biblioteca', 'Afficher / masquer la bibliothèque', 'Mostrar / ocultar a biblioteca'],
   'Ukryj bibliotekę': ['Hide the library', 'Bibliothek ausblenden', 'Ocultar la biblioteca', 'Masquer la bibliothèque', 'Ocultar a biblioteca'],
+  'Z tagiem #{tag}: {count}': ['Tagged #{tag}: {count}', 'Mit #{tag}: {count}', 'Con #{tag}: {count}', 'Avec #{tag} : {count}', 'Com #{tag}: {count}'],
 } as const satisfies Record<string, readonly [string, string, string, string, string]>;

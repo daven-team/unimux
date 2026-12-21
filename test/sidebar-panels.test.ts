@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs';
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_PANEL, gitPanelReason, normalizeSidePanels, optionalPanelOn, panelOpenable, railClick, railTileAction, railTileShown, railFocusTarget, resolvePanelId, sidePanelContent, visiblePanels, type PanelContext, type PanelDef,
+  DEFAULT_PANEL, fillsSidePanel, gitPanelReason, normalizeSidePanels, optionalPanelOn, panelOpenable, railClick, railTileAction, railTileShown, railFocusTarget, resolvePanelId, sidePanelContent, toggledTileIds, visiblePanels, type PanelContext, type PanelDef,
 } from '../src/shared/sidebarPanels';
 import { defaultState, normalizeState } from '../src/shared/state';
 
@@ -48,6 +48,20 @@ describe('sidebar panel registry helpers', () => {
     expect(visiblePanels(defs, ctx).map((d) => d.id)).toEqual(['projects', 'terminal']);
   });
 
+  it('a toggle tile (the Library column, 1.3.0) never fills the side panel and is pressed while its page is shown', () => {
+    const ctx: PanelContext = { hasProject: true, platform: 'win32', features: { library: true } };
+    const library: PanelDef = { id: 'library', available: (c) => c.features?.library === true, toggle: { onActivate: () => {}, active: (s) => s.libraryOpen } };
+    const defs: PanelDef[] = [{ id: 'projects' }, { id: 'files' }, library];
+    expect(visiblePanels(defs, ctx).map((d) => d.id)).toEqual(['projects', 'files', 'library']);
+    expect(visiblePanels(defs, { ...ctx, features: {} }).map((d) => d.id)).toEqual(['projects', 'files']);
+    expect(resolvePanelId(defs, 'library', ctx)).toBe(DEFAULT_PANEL);
+    expect(resolvePanelId(defs, 'files', ctx)).toBe('files');
+    expect(visiblePanels(defs, ctx).filter(fillsSidePanel).map((d) => d.id)).toEqual(['projects', 'files']);
+    expect(fillsSidePanel({ opensView: true })).toBe(false);
+    expect(toggledTileIds(defs, { ...defaultState(), libraryOpen: true })).toBe('library');
+    expect(toggledTileIds(defs, { ...defaultState(), libraryOpen: false })).toBe('');
+  });
+
   it('moves focus along the rail with wrapping and Home/End', () => {
     expect(railFocusTarget(3, 0, 'ArrowDown')).toBe(1);
     expect(railFocusTarget(3, 2, 'ArrowDown')).toBe(0);
@@ -92,15 +106,18 @@ describe('git and terminal tiles', () => {
     expect(resolvePanelId([git], 'git', none)).toBe(DEFAULT_PANEL);
   });
 
-  it('keeps the rail order Projects, Files, Git, Databases (1.0.0), SSH, Monitor (1.0.6), Czeka na Ciebie (1.0.9) and the SSH tile always available', () => {
+  it('keeps the rail order Projects, Files, Git, Databases (1.0.0), SSH, Monitor (1.0.6), Czeka na Ciebie (1.0.9), Biblioteka (1.3.0) and the SSH tile always available', () => {
     const source = readFileSync('src/renderer/src/panelRegistry.tsx', 'utf8');
     const entries = source.split(/\r?\n/).filter((line) => /^\s*\{ id: '/.test(line));
-    expect(entries.map((line) => /id: '([a-z]+)'/.exec(line)![1])).toEqual(['projects', 'files', 'git', 'db', 'terminal', 'monitor', 'waiting']);
+    expect(entries.map((line) => /id: '([a-z]+)'/.exec(line)![1])).toEqual(['projects', 'files', 'git', 'db', 'terminal', 'monitor', 'waiting', 'library']);
     const terminal = entries.find((line) => line.includes("id: 'terminal'"))!;
     expect(terminal).toContain("label: 'SSH'");
     expect(terminal).not.toContain('unavailableReason');
     expect(terminal).toContain('opensView: true');
     expect(entries.find((line) => line.includes("id: 'git'"))).toContain('unavailableReason: gitPanelReason');
+    const library = entries.find((line) => line.includes("id: 'library'"))!;
+    expect(library).toContain('ctx.features?.library === true');
+    expect(library).toContain('active: (s) => s.libraryOpen');
   });
 
   it('draws the folder on the Files tile and a different icon on the Projects tile', () => {

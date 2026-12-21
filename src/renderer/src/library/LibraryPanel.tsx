@@ -241,7 +241,6 @@ export function LibraryPanel({ resize }: { resize?: PanelResizeProps }) {
 
   const hide = () => showLibrary(null);
   const newItems = (): MenuItem[] => [
-    { header: tr('Nowa notatka') },
     { id: 'note', label: tr('Nowa notatka'), icon: 'note-blank', onSelect: () => createNote() },
     { id: 'daily', label: tr('Notatka dzienna'), icon: 'calendar', onSelect: () => createNote('daily') },
     { id: 'meeting', label: tr('Spotkanie'), icon: 'people', onSelect: () => createNote('meeting') },
@@ -341,7 +340,7 @@ export function LibraryPanel({ resize }: { resize?: PanelResizeProps }) {
               const on = parsed.tags.includes(tag);
               return (
                 <Chip key={tag} testId={`library-tag-${tag}`} className={cx('lib-tag', on && 'is-on')} tone={on ? 'accent' : 'neutral'}
-                  role="button" tabIndex={0} aria-pressed={on} title={tr('Notatki z tagiem #{tag}: {count}', { tag, count })}
+                  role="button" tabIndex={0} aria-pressed={on} title={tr('Z tagiem #{tag}: {count}', { tag, count })}
                   onClick={() => toggleTag(tag)}
                   onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleTag(tag); } }}>#{tag}</Chip>
               );

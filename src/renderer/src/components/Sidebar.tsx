@@ -2,7 +2,7 @@ import { useMemo, useRef } from 'react';
 import { useI18n } from '../i18n';
 import { activeProject } from '../../../shared/state';
 import { useGitProbe, useGitProbeSync } from '../git/gitProbe';
-import { panelOpenable, railFocusTarget, railTileAction, railTileShown, resolvePanelId, sidePanelContent, visiblePanels } from '../../../shared/sidebarPanels';
+import { fillsSidePanel, panelOpenable, railFocusTarget, railTileAction, railTileShown, resolvePanelId, sidePanelContent, toggledTileIds, visiblePanels } from '../../../shared/sidebarPanels';
 import { sshModeActive } from '../../../shared/sshView';
 import { SIDEBAR_PANELS, type SidebarPanel } from '../panelRegistry';
 import { leaveSshMode } from '../ssh';
@@ -35,11 +35,11 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
   const library = useFeature('library');
   const ctx = { hasProject, platform: window.mc.platform, git, optional, features: { library } };
   const panels = visiblePanels(SIDEBAR_PANELS, ctx);
-  // A toggle tile (the Library column) never fills the side panel.
-  const contentPanels = panels.filter((panel) => !panel.opensView && !panel.toggle);
-  const view = resolvePanelId(panels.filter((panel) => !panel.toggle), wanted, ctx);
+  // A view tile and a toggle tile (the Library column) never fill the side panel.
+  const contentPanels = panels.filter(fillsSidePanel);
+  const view = resolvePanelId(panels, wanted, ctx);
   // The toggle tiles that are pressed now, as one string (the rail re-renders only when it changes).
-  const toggledOn = useStore((st) => SIDEBAR_PANELS.filter((panel) => panel.toggle?.active(st.s)).map((panel) => panel.id).join(' '));
+  const toggledOn = useStore((st) => toggledTileIds(SIDEBAR_PANELS, st.s));
   const active = contentPanels.find((panel) => panel.id === view) ?? contentPanels[0];
   const Content = active.component ?? (() => null);
   const sshMode = sshModeActive({ viewActive: sshActive, settingsActive });

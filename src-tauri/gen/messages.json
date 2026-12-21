@@ -2612,6 +2612,7 @@
 "Nic nie pasuje do filtrów.":["Nothing matches the filters.","Nichts passt zu den Filtern.","Nada coincide con los filtros.","Rien ne correspond aux filtres.","Nada corresponde aos filtros."],
 "Pokaż / ukryj bibliotekę":["Show / hide the library","Bibliothek ein- / ausblenden","Mostrar / ocultar la biblioteca","Afficher / masquer la bibliothèque","Mostrar / ocultar a biblioteca"],
 "Ukryj bibliotekę":["Hide the library","Bibliothek ausblenden","Ocultar la biblioteca","Masquer la bibliothèque","Ocultar a biblioteca"],
+"Z tagiem #{tag}: {count}":["Tagged #{tag}: {count}","Mit #{tag}: {count}","Con #{tag}: {count}","Avec #{tag} : {count}","Com #{tag}: {count}"],
 "Wybierz język":["Choose your language","Sprache wählen","Elige tu idioma","Choisissez votre langue","Escolha o seu idioma"],
 "Nie udało się wczytać tego języka. Spróbuj ponownie.":["Could not load this language. Please try again.","Diese Sprache konnte nicht geladen werden. Bitte versuche es erneut.","No se pudo cargar este idioma. Inténtalo de nuevo.","Impossible de charger cette langue. Veuillez réessayer.","Não foi possível carregar este idioma. Tente novamente."],
 "Witaj w unimux":["Welcome to unimux","Willkommen bei unimux","Bienvenido a unimux","Bienvenue dans unimux","Bem-vindo ao unimux"],
