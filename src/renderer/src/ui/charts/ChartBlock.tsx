@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { chartData, parseChart } from '../../../../shared/chartFormat';
 import { useI18n } from '../../i18n';
+import { Callout } from '../Callout';
 import { Area } from './Area';
 import { Bars } from './Bars';
 import { Donut } from './Donut';
@@ -19,10 +20,9 @@ export function ChartBlock({ source, testId, className }: { source: string; test
   const parsed = useMemo(() => parseChart(source), [source]);
   if (!parsed.ok) {
     return (
-      <div className={className ? `ui-chart-error ${className}` : 'ui-chart-error'} role="note" data-testid={testId}>
-        <div className="ui-chart-error-title">{tr('Nie można narysować wykresu')}</div>
+      <Callout tone="warning" title={tr('Nie można narysować wykresu')} testId={testId} className={className ? `ui-chart-error ${className}` : 'ui-chart-error'}>
         <code>{parsed.error}</code>
-      </div>
+      </Callout>
     );
   }
   const { spec } = parsed;

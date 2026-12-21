@@ -202,22 +202,6 @@
   text-align: left;
 }
 
-.ui-chart-error {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-4) var(--space-5);
-  border-radius: var(--radius-sm);
-  background: var(--status-warning-soft);
-  color: var(--text-primary);
-  font-size: var(--text-md);
-}
-
-.ui-chart-error-title {
-  color: var(--status-warning);
-  font-weight: var(--weight-semibold);
-}
-
 .ui-chart-error code {
   font-family: var(--font-mono);
   font-size: var(--text-sm);
