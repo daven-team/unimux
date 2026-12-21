@@ -5846,6 +5846,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "unimux-catalog"
+version = "1.2.8"
+
+[[package]]
+name = "unimux-chat"
+version = "1.2.8"
+
+[[package]]
 name = "unimux-core"
 version = "1.2.8"
 dependencies = [
@@ -5859,6 +5867,10 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
 ]
+
+[[package]]
+name = "unimux-dashboard"
+version = "1.2.8"
 
 [[package]]
 name = "unimux-db"
@@ -5908,6 +5920,10 @@ dependencies = [
  "tokio",
  "windows",
 ]
+
+[[package]]
+name = "unimux-fakeagents"
+version = "1.2.8"
 
 [[package]]
 name = "unimux-files"
@@ -6068,6 +6084,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "unimux-providers"
+version = "1.2.8"
+
+[[package]]
 name = "unimux-pty"
 version = "1.2.8"
 dependencies = [
@@ -6080,6 +6100,10 @@ dependencies = [
  "unimux-ipc",
  "windows",
 ]
+
+[[package]]
+name = "unimux-routines"
+version = "1.2.8"
 
 [[package]]
 name = "unimux-sftp"
@@ -6172,6 +6196,10 @@ dependencies = [
  "unimux-net",
  "unimux-platform",
 ]
+
+[[package]]
+name = "unimux-usage"
+version = "1.2.8"
 
 [[package]]
 name = "universal-hash"

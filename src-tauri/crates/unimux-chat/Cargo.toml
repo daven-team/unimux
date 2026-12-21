@@ -1,0 +1,9 @@
+[package]
+name = "unimux-chat"
+description = "Agent mode: chat sessions with provider CLIs and the normalized chat event model"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]

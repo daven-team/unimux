@@ -1,5 +1,6 @@
 # unimux 1.2.0: one Rust process (Tauri 2). Every subsystem is its own crate; the member list is complete from wave 0 on,
-# so later packages never edit it (see docs/tauri/ARCHITECTURE.md section 2 and PLAN.md F1).
+# so later packages never edit it (see docs/tauri/ARCHITECTURE.md section 2 and PLAN.md F1). 1.3.0 registers all of its new
+# crates up front as well, so the list stays complete and the 1.3.0 tasks never edit it either.
 [workspace]
 resolver = "3"
 members = [
@@ -22,6 +23,13 @@ members = [
   "crates/unimux-accounts",
   "crates/unimux-update",
   "crates/unimux-hostd",
+  "crates/unimux-providers",
+  "crates/unimux-chat",
+  "crates/unimux-fakeagents",
+  "crates/unimux-usage",
+  "crates/unimux-catalog",
+  "crates/unimux-dashboard",
+  "crates/unimux-routines",
 ]
 # Patched third-party crates (see [patch.crates-io]); never workspace members (no fmt / clippy on upstream code).
 exclude = ["vendor"]
@@ -54,6 +62,13 @@ unimux-sftp = { path = "crates/unimux-sftp" }
 unimux-db = { path = "crates/unimux-db" }
 unimux-accounts = { path = "crates/unimux-accounts" }
 unimux-update = { path = "crates/unimux-update" }
+unimux-providers = { path = "crates/unimux-providers" }
+unimux-chat = { path = "crates/unimux-chat" }
+unimux-fakeagents = { path = "crates/unimux-fakeagents" }
+unimux-usage = { path = "crates/unimux-usage" }
+unimux-catalog = { path = "crates/unimux-catalog" }
+unimux-dashboard = { path = "crates/unimux-dashboard" }
+unimux-routines = { path = "crates/unimux-routines" }
 
 tauri = { version = "=2.13.0", default-features = false, features = ["wry", "common-controls-v6", "compression"] }
 tauri-build = { version = "=2.8.0", default-features = false }

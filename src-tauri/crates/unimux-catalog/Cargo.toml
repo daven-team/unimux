@@ -1,0 +1,9 @@
+[package]
+name = "unimux-catalog"
+description = "Catalog of agent definitions and skills"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]

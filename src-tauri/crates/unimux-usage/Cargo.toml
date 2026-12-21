@@ -1,0 +1,9 @@
+[package]
+name = "unimux-usage"
+description = "Usage ledger: token and cost observations, prices, plans and reports"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]

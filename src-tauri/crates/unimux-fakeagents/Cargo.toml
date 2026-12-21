@@ -1,0 +1,22 @@
+[package]
+name = "unimux-fakeagents"
+description = "Test binaries: protocol-faithful fake provider CLIs that replay scenario files"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "fake-claude"
+path = "src/bin/fake-claude.rs"
+
+[[bin]]
+name = "fake-codex-app-server"
+path = "src/bin/fake-codex-app-server.rs"
+
+[[bin]]
+name = "fake-acp"
+path = "src/bin/fake-acp.rs"
+
+[dependencies]

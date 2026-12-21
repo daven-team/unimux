@@ -1,0 +1,9 @@
+[package]
+name = "unimux-dashboard"
+description = "Dashboard: cards, scripts with consent and the pages scheme"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]

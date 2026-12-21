@@ -1,0 +1,9 @@
+[package]
+name = "unimux-providers"
+description = "Provider registry: data and per-provider rules, no I/O"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
