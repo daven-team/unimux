@@ -11,10 +11,13 @@
 }
 .ui-menu.is-floating { position: fixed; left: 0; top: 0; z-index: var(--z-dropdown); }
 .ui-menu.is-measuring { visibility: hidden; }
+/* A context menu opened from inside a Popover or HoverCard goes to their layer (later in the DOM, so above them). */
+.ui-context-menu-layer { display: contents; }
+.ui-context-menu-layer > .ui-menu.is-floating { z-index: var(--z-popover); }
 /* In place (the gallery). */
 .ui-menu.is-inline { display: inline-flex; }
-/* Inside a Popover the popover is the surface. */
-.ui-popover > .ui-menu { min-width: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+/* Inside a Popover the popover is the surface (not for a submenu: it floats next to the menu with its own surface). */
+.ui-popover > .ui-menu:not(.is-floating) { min-width: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 
 .ui-menu__item {
   display: flex; align-items: center; gap: var(--space-4); flex: none; box-sizing: border-box;
@@ -28,7 +31,7 @@
 }
 .ui-menu__item--danger { color: var(--status-danger); }
 .ui-menu__item[aria-disabled='true'] { opacity: .45; cursor: default; }
-.ui-menu__item[aria-disabled='true']:hover { background: transparent; }
+.ui-menu__item[aria-disabled='true']:hover, .ui-menu__item[aria-disabled='true'].is-hover { background: transparent; }
 
 .ui-menu__lead { flex: none; display: grid; place-items: center; width: var(--icon-md); height: var(--icon-md); color: var(--text-secondary); }
 .ui-menu__lead svg { width: var(--icon-md); height: var(--icon-md); }

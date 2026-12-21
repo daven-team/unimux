@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { hover, leave, mount as mountNode, press, type Mounted } from './helpers/dom';
 
 // A non-literal path keeps the renderer's .tsx out of the node typecheck project (as in ui-basics.test.ts).
@@ -88,5 +90,25 @@ describe('menus', () => {
     expect(document.activeElement!.textContent).toBe('Kopiuj');
     await press(document.activeElement!, 'k');
     expect(document.activeElement!.textContent).toBe('Kolor');
+  });
+  it('keeps the surface on a submenu of a menu inside a popover', async () => {
+    const rect = { left: 0, right: 10, top: 0, bottom: 10, width: 10, height: 10 } as DOMRect;
+    await mount(h(ui.Popover, { open: true, anchor: rect, onClose: () => {} }, h(ui.Menu, { onClose: () => {}, autoFocus: 'first', items: [{ id: 'more', label: 'More', submenu: [{ id: 'deep', label: 'Deep' }] }] })));
+    await press(document.activeElement!, 'ArrowRight');
+    const [menu, submenu] = Array.from(document.querySelectorAll('.ui-popover > [role="menu"]'));
+    expect(submenu.classList.contains('is-floating')).toBe(true);
+    // The rule that drops the menu's own surface inside a popover matches the menu, not its floating submenu.
+    const css = readFileSync(join(__dirname, '../src/renderer/src/ui/Menu.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const selector = /(\.ui-popover > \.ui-menu[^{]*)\{/.exec(css)![1].trim();
+    expect([menu.matches(selector), submenu.matches(selector)]).toEqual([true, false]);
+  });
+  it('raises a context menu opened from inside a popover to the popover layer', async () => {
+    const rect = { left: 0, right: 10, top: 0, bottom: 10, width: 10, height: 10 } as DOMRect;
+    await mount(h('div', null, h(ui.ContextMenuHost), h(ui.Popover, { open: true, anchor: rect, onClose: () => {} }, h('button', { 'data-testid': 'inside' }, 'x'))));
+    await act(async () => { ui.openMenuAt(document.querySelector<HTMLElement>('[data-testid="inside"]')!, [{ id: 'a', label: 'A' }]); });
+    expect(document.querySelector('[data-testid="context-menu"]')!.parentElement!.className).toBe('ui-context-menu-layer');
+    await act(async () => { ui.closeMenu(); });
+    await act(async () => { ui.openMenu(5, 5, [{ id: 'a', label: 'A' }]); });
+    expect(document.querySelector('[data-testid="context-menu"]')!.parentElement).toBe(document.body);
   });
 });
