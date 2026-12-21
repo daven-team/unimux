@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "currency": "USD",
+  "plans": [
+    { "provider": "claude", "id": "claude-pro", "name": "Pro", "monthlyUsd": 20, "hints": ["pro"], "sourceUrl": "https://claude.com/pricing", "verifiedAt": "2026-12-21" },
+    { "provider": "claude", "id": "claude-max-5x", "name": "Max 5x", "monthlyUsd": 100, "hints": ["max 5x"], "sourceUrl": "https://claude.com/pricing", "verifiedAt": "2026-12-21" },
+    { "provider": "claude", "id": "claude-max-20x", "name": "Max 20x", "monthlyUsd": 200, "hints": ["max 20x"], "sourceUrl": "https://claude.com/pricing", "verifiedAt": "2026-12-21" },
+    { "provider": "codex", "id": "chatgpt-plus", "name": "ChatGPT Plus", "monthlyUsd": 20, "hints": ["plus"], "sourceUrl": "https://chatgpt.com/pricing", "verifiedAt": "2026-12-21" },
+    { "provider": "codex", "id": "chatgpt-pro", "name": "ChatGPT Pro", "monthlyUsd": 200, "hints": ["pro"], "sourceUrl": "https://chatgpt.com/pricing", "verifiedAt": "2026-12-21" }
+  ]
+}
