@@ -39,6 +39,7 @@
   --menu-min-width: 220px; --menu-max-width: 420px; --swatch-size: 8px; --hovercard-max-width: 340px;
   --toast-max-width: 420px; --empty-state-max-width: 360px;
   --badge-h: 18px; --badge-dot: 6px; --panel-head-h: 36px; --tab-indicator: 2px;
+  --meter-h-sm: 4px; --meter-h-md: 6px; --meter-tick: 1px;
   --dur-fast: 100ms; --dur-base: 160ms; --ease-standard: cubic-bezier(.2, .8, .2, 1);
   --dur-spin: 1s; --dur-shimmer: 1.6s;
   --shadow-popover: 0 8px 24px rgba(0, 0, 0, .35);
