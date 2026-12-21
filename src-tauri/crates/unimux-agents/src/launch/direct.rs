@@ -19,8 +19,8 @@ use std::path::{Path, PathBuf};
 use unimux_core::utf16::{is_js_space_char, js_trim};
 
 use super::{
-    LaunchOptions, MCP_TOOL_TIMEOUT_SEC, Profile, PromptFile, Shell, shell_safe_text, squeeze_js_space, strip_model_flags,
-    truthy, valid_model,
+    LaunchOptions, MCP_TOOL_TIMEOUT_SEC, Profile, PromptFile, Shell, provider_descriptor, provider_tui_argv, shell_safe_text,
+    squeeze_js_space, strip_model_flags, truthy, valid_model,
 };
 use crate::hooks::codex::codex_hook_overrides;
 
@@ -136,7 +136,13 @@ pub fn cli_args(profile: &Profile, opts: &LaunchOptions) -> Option<Vec<String>> 
                 push(&format!("developer_instructions='{system}'"));
             }
         }
-        _ => return None,
+        _ => {
+            // 1.3.0: a provider from the registry gets its CLI line's arguments (no prompt, no MCP: see build_cli_command).
+            let d = provider_descriptor(profile, opts).filter(|d| d.tui.is_some())?;
+            let mut out: Vec<String> = provider_tui_argv(d, opts, model)?.into_iter().skip(1).collect();
+            out.extend(profile_args);
+            return Some(out);
+        }
     }
     out.extend(profile_args);
     if let Some(model) = model {
@@ -246,6 +252,30 @@ pub fn find_cli(name: &str, shell: Shell, env: &[(String, String)], cwd: &Path) 
     None
 }
 
+/// What starts a provider's CLI (1.3.0): the detector's `found` path when it is an absolute `.exe` or `.cmd` / `.bat` file,
+/// else the lookup of the descriptor's binary as [`find_cli`] does it (the binary, not the profile id: Cursor runs
+/// `cursor-agent`, Mistral `vibe`). None for the POSIX shells.
+pub fn find_provider_cli(
+    d: &unimux_providers::ProviderDescriptor,
+    found: Option<&Path>,
+    shell: Shell,
+    env: &[(String, String)],
+    cwd: &Path,
+) -> Option<CliProgram> {
+    if !matches!(shell, Shell::Pwsh | Shell::Powershell | Shell::Cmd) {
+        return None;
+    }
+    if let Some(path) = found.filter(|p| p.is_absolute() && p.is_file()) {
+        let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase());
+        match ext.as_deref() {
+            Some("exe") => return Some(CliProgram::Exe(path.to_path_buf())),
+            Some("cmd" | "bat") => return Some(CliProgram::Batch(path.to_path_buf())),
+            _ => {}
+        }
+    }
+    find_cli(&d.binary, shell, env, cwd)
+}
+
 /// One argument of a command line that a program's C runtime splits back (CommandLineToArgvW rules).
 pub fn quote_arg(arg: &str) -> String {
     if !arg.is_empty() && !arg.contains([' ', '\t', '\n', '\u{b}', '"']) {
@@ -332,8 +362,23 @@ pub fn direct_command(program: &CliProgram, args: &[String], shell: Shell, env: 
 /// The agent CLI of `profile` started without a shell, or None when the launch line typed into the shell must stay (see the
 /// module docs). `env` is the cell's environment (its PATH decides), `cwd` its folder.
 pub fn direct_launch(profile: &Profile, opts: &LaunchOptions, env: &[(String, String)], cwd: &Path) -> Option<DirectCommand> {
+    direct_launch_found(profile, opts, env, cwd, None)
+}
+
+/// [`direct_launch`] with the path the detector found the CLI at: a provider beyond Claude and Codex prefers it (see
+/// [`find_provider_cli`]); Claude and Codex are looked up on the cell's PATH as in 1.2.8.
+pub fn direct_launch_found(
+    profile: &Profile,
+    opts: &LaunchOptions,
+    env: &[(String, String)],
+    cwd: &Path,
+    found: Option<&Path>,
+) -> Option<DirectCommand> {
     let args = cli_args(profile, opts)?;
-    let program = find_cli(&profile.cli, opts.shell, env, cwd)?;
+    let program = match provider_descriptor(profile, opts) {
+        Some(d) => find_provider_cli(d, found, opts.shell, env, cwd)?,
+        None => find_cli(&profile.cli, opts.shell, env, cwd)?,
+    };
     direct_command(&program, &args, opts.shell, env)
 }
 

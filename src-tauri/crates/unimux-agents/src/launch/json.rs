@@ -37,6 +37,8 @@ pub fn options(v: &Value) -> LaunchOptions {
         resume_prompt: prompt(v, "resumePrompt"),
         system_prompt: s(v, "systemPrompt"),
         exit_url: s(v, "exitUrl"),
+        descriptor: None,
+        updates_by_unimux: v.get("updatesByUnimux").and_then(Value::as_bool).unwrap_or(false),
     }
 }
 

@@ -1,0 +1,93 @@
+{"fn":"buildCliCommand","profile":{"cli":"opencode","args":""},"options":{"shell":"pwsh"},"out":"opencode"}
+{"fn":"buildCliCommand","profile":{"cli":"opencode","args":"--verbose"},"options":{"shell":"bash"},"out":"opencode --verbose"}
+{"fn":"buildCliCommand","profile":{"cli":"opencode","args":"--model old --yolo"},"options":{"shell":"pwsh","model":"anthropic/claude-sonnet-4"},"out":"opencode --model anthropic/claude-sonnet-4 --yolo"}
+{"fn":"buildCliCommand","profile":{"cli":"opencode","args":""},"options":{"shell":"pwsh","model":"a; rm"},"out":{"error":"Invalid model name."}}
+{"fn":"buildCliCommand","profile":{"cli":"opencode","args":""},"options":{"shell":"bash","model":"a b"},"out":{"error":"Invalid model name."}}
+{"fn":"buildCliCommand","profile":{"cli":"opencode","args":""},"options":{"shell":"cmd","updatesByUnimux":true},"out":"opencode"}
+{"fn":"buildCliCommand","profile":{"cli":"opencode","args":""},"options":{"shell":"zsh","mode":"resume","sessionId":"s1"},"out":"opencode --session s1"}
+{"fn":"buildCliCommand","profile":{"cli":"opencode","args":""},"options":{"shell":"pwsh","mode":"resume","sessionId":"a b'c"},"out":"opencode --session 'a b''c'"}
+{"fn":"buildCliCommand","profile":{"cli":"opencode","args":""},"options":{"shell":"cmd","mode":"resume","sessionId":"a b"},"out":"opencode --session \"a b\""}
+{"fn":"buildCliCommand","profile":{"cli":"opencode","args":""},"options":{"shell":"pwsh","mode":"new","sessionId":"s1"},"out":"opencode"}
+{"fn":"buildCliCommand","profile":{"cli":"opencode","args":""},"options":{"shell":"pwsh","mcp":{"url":"http://127.0.0.1:65000/mcp","tokenEnv":"UNIMUX_MCP_TOKEN","claudeConfigPath":"C:\\d\\mcp\\c1.json"},"initialPrompt":{"file":"C:\\p\\c1-1.txt","text":"task"},"systemPrompt":"be brief"},"out":"opencode"}
+{"fn":"buildCliCommand","profile":{"cli":"cursor","args":""},"options":{"shell":"pwsh"},"out":"cursor-agent"}
+{"fn":"buildCliCommand","profile":{"cli":"cursor","args":"--verbose"},"options":{"shell":"bash"},"out":"cursor-agent --verbose"}
+{"fn":"buildCliCommand","profile":{"cli":"cursor","args":"-m old --force"},"options":{"shell":"pwsh","model":"gpt-5"},"out":"cursor-agent --model gpt-5 --force"}
+{"fn":"buildCliCommand","profile":{"cli":"cursor","args":""},"options":{"shell":"pwsh","model":"a; rm"},"out":{"error":"Invalid model name."}}
+{"fn":"buildCliCommand","profile":{"cli":"cursor","args":""},"options":{"shell":"bash","model":"a b"},"out":{"error":"Invalid model name."}}
+{"fn":"buildCliCommand","profile":{"cli":"cursor","args":""},"options":{"shell":"cmd","updatesByUnimux":true},"out":"cursor-agent"}
+{"fn":"buildCliCommand","profile":{"cli":"cursor","args":""},"options":{"shell":"bash","mode":"resume","sessionId":"s1"},"out":"cursor-agent --resume s1"}
+{"fn":"buildCliCommand","profile":{"cli":"cursor","args":""},"options":{"shell":"powershell","mode":"resume"},"out":"cursor-agent"}
+{"fn":"buildCliCommand","profile":{"cli":"grok","args":""},"options":{"shell":"pwsh"},"out":"grok --no-auto-update"}
+{"fn":"buildCliCommand","profile":{"cli":"grok","args":"--verbose"},"options":{"shell":"bash"},"out":"grok --no-auto-update --verbose"}
+{"fn":"buildCliCommand","profile":{"cli":"grok","args":"--model=old --x"},"options":{"shell":"pwsh","model":"grok-4"},"out":"grok --no-auto-update --x"}
+{"fn":"buildCliCommand","profile":{"cli":"grok","args":""},"options":{"shell":"pwsh","model":"a; rm"},"out":{"error":"Invalid model name."}}
+{"fn":"buildCliCommand","profile":{"cli":"grok","args":""},"options":{"shell":"bash","model":"a b"},"out":{"error":"Invalid model name."}}
+{"fn":"buildCliCommand","profile":{"cli":"grok","args":""},"options":{"shell":"cmd","updatesByUnimux":true},"out":"grok --no-auto-update"}
+{"fn":"buildCliCommand","profile":{"cli":"grok","args":""},"options":{"shell":"zsh","mode":"resume","sessionId":"s1"},"out":"grok --no-auto-update"}
+{"fn":"buildCliCommand","profile":{"cli":"gemini","args":""},"options":{"shell":"pwsh"},"out":"gemini"}
+{"fn":"buildCliCommand","profile":{"cli":"gemini","args":"--verbose"},"options":{"shell":"bash"},"out":"gemini --verbose"}
+{"fn":"buildCliCommand","profile":{"cli":"gemini","args":"--yolo"},"options":{"shell":"pwsh","model":"gemini-2.5-pro"},"out":"gemini --model gemini-2.5-pro --yolo"}
+{"fn":"buildCliCommand","profile":{"cli":"gemini","args":""},"options":{"shell":"pwsh","model":"a; rm"},"out":{"error":"Invalid model name."}}
+{"fn":"buildCliCommand","profile":{"cli":"gemini","args":""},"options":{"shell":"bash","model":"a b"},"out":{"error":"Invalid model name."}}
+{"fn":"buildCliCommand","profile":{"cli":"gemini","args":""},"options":{"shell":"cmd","updatesByUnimux":true},"out":"gemini"}
+{"fn":"buildCliCommand","profile":{"cli":"gemini","args":""},"options":{"shell":"bash","mode":"resume","sessionId":"s1"},"out":"gemini --resume s1"}
+{"fn":"buildCliCommand","profile":{"cli":"gemini","args":""},"options":{"shell":"pwsh","initialPrompt":{"file":"C:\\p\\c1-1.txt","text":"task"}},"out":"gemini"}
+{"fn":"buildCliCommand","profile":{"cli":"copilot","args":""},"options":{"shell":"pwsh"},"out":"copilot"}
+{"fn":"buildCliCommand","profile":{"cli":"copilot","args":"--verbose"},"options":{"shell":"bash"},"out":"copilot --verbose"}
+{"fn":"buildCliCommand","profile":{"cli":"copilot","args":"--allow-all-tools"},"options":{"shell":"pwsh","model":"claude-sonnet-4.5"},"out":"copilot --model claude-sonnet-4.5 --allow-all-tools"}
+{"fn":"buildCliCommand","profile":{"cli":"copilot","args":""},"options":{"shell":"pwsh","model":"a; rm"},"out":{"error":"Invalid model name."}}
+{"fn":"buildCliCommand","profile":{"cli":"copilot","args":""},"options":{"shell":"bash","model":"a b"},"out":{"error":"Invalid model name."}}
+{"fn":"buildCliCommand","profile":{"cli":"copilot","args":""},"options":{"shell":"cmd","updatesByUnimux":true},"out":"copilot"}
+{"fn":"buildCliCommand","profile":{"cli":"copilot","args":""},"options":{"shell":"cmd","mode":"resume","sessionId":"s1"},"out":"copilot --resume s1"}
+{"fn":"buildCliCommand","profile":{"cli":"cline","args":""},"options":{"shell":"pwsh"},"out":"cline"}
+{"fn":"buildCliCommand","profile":{"cli":"cline","args":"--verbose"},"options":{"shell":"bash"},"out":"cline --verbose"}
+{"fn":"buildCliCommand","profile":{"cli":"cline","args":"--verbose"},"options":{"shell":"bash","updatesByUnimux":true},"out":"cline --verbose"}
+{"fn":"buildCliCommand","profile":{"cli":"cline","args":"--model old --yolo"},"options":{"shell":"pwsh","model":"x"},"out":"cline --yolo"}
+{"fn":"buildCliCommand","profile":{"cli":"cline","args":""},"options":{"shell":"pwsh","model":"a; rm"},"out":{"error":"Invalid model name."}}
+{"fn":"buildCliCommand","profile":{"cli":"cline","args":""},"options":{"shell":"bash","model":"a b"},"out":{"error":"Invalid model name."}}
+{"fn":"buildCliCommand","profile":{"cli":"cline","args":""},"options":{"shell":"cmd","updatesByUnimux":true},"out":"cline"}
+{"fn":"buildCliCommand","profile":{"cli":"cline","args":""},"options":{"shell":"zsh","mode":"resume","sessionId":"s1"},"out":"cline"}
+{"fn":"buildCliCommand","profile":{"cli":"kimi","args":""},"options":{"shell":"pwsh"},"out":"kimi"}
+{"fn":"buildCliCommand","profile":{"cli":"kimi","args":"--verbose"},"options":{"shell":"bash"},"out":"kimi --verbose"}
+{"fn":"buildCliCommand","profile":{"cli":"kimi","args":""},"options":{"shell":"pwsh","model":"kimi-k2"},"out":"kimi --model kimi-k2"}
+{"fn":"buildCliCommand","profile":{"cli":"kimi","args":""},"options":{"shell":"pwsh","model":"a; rm"},"out":{"error":"Invalid model name."}}
+{"fn":"buildCliCommand","profile":{"cli":"kimi","args":""},"options":{"shell":"bash","model":"a b"},"out":{"error":"Invalid model name."}}
+{"fn":"buildCliCommand","profile":{"cli":"kimi","args":""},"options":{"shell":"cmd","updatesByUnimux":true},"out":"kimi"}
+{"fn":"buildCliCommand","profile":{"cli":"kimi","args":""},"options":{"shell":"bash","mode":"resume","sessionId":"s1"},"out":"kimi"}
+{"fn":"buildCliCommand","profile":{"cli":"mistral","args":""},"options":{"shell":"pwsh"},"out":"vibe"}
+{"fn":"buildCliCommand","profile":{"cli":"mistral","args":"--verbose"},"options":{"shell":"bash"},"out":"vibe --verbose"}
+{"fn":"buildCliCommand","profile":{"cli":"mistral","args":"--x"},"options":{"shell":"pwsh","model":"devstral"},"out":"vibe --x"}
+{"fn":"buildCliCommand","profile":{"cli":"mistral","args":""},"options":{"shell":"pwsh","model":"a; rm"},"out":{"error":"Invalid model name."}}
+{"fn":"buildCliCommand","profile":{"cli":"mistral","args":""},"options":{"shell":"bash","model":"a b"},"out":{"error":"Invalid model name."}}
+{"fn":"buildCliCommand","profile":{"cli":"mistral","args":""},"options":{"shell":"cmd","updatesByUnimux":true},"out":"vibe"}
+{"fn":"buildCliCommand","profile":{"cli":"devin","args":""},"options":{"shell":"pwsh"},"out":"devin"}
+{"fn":"buildCliCommand","profile":{"cli":"devin","args":"--verbose"},"options":{"shell":"bash"},"out":"devin --verbose"}
+{"fn":"buildCliCommand","profile":{"cli":"devin","args":""},"options":{"shell":"pwsh","model":"m"},"out":"devin"}
+{"fn":"buildCliCommand","profile":{"cli":"devin","args":""},"options":{"shell":"pwsh","model":"a; rm"},"out":{"error":"Invalid model name."}}
+{"fn":"buildCliCommand","profile":{"cli":"devin","args":""},"options":{"shell":"bash","model":"a b"},"out":{"error":"Invalid model name."}}
+{"fn":"buildCliCommand","profile":{"cli":"devin","args":""},"options":{"shell":"cmd","updatesByUnimux":true},"out":"devin"}
+{"fn":"buildCliCommand","profile":{"cli":"pi","args":""},"options":{"shell":"pwsh"},"out":"pi"}
+{"fn":"buildCliCommand","profile":{"cli":"pi","args":"--verbose"},"options":{"shell":"bash"},"out":"pi --verbose"}
+{"fn":"buildCliCommand","profile":{"cli":"pi","args":"-m old"},"options":{"shell":"zsh","model":"openai/gpt-5"},"out":"pi --model openai/gpt-5"}
+{"fn":"buildCliCommand","profile":{"cli":"pi","args":""},"options":{"shell":"pwsh","model":"a; rm"},"out":{"error":"Invalid model name."}}
+{"fn":"buildCliCommand","profile":{"cli":"pi","args":""},"options":{"shell":"bash","model":"a b"},"out":{"error":"Invalid model name."}}
+{"fn":"buildCliCommand","profile":{"cli":"pi","args":""},"options":{"shell":"cmd","updatesByUnimux":true},"out":"pi"}
+{"fn":"buildCliCommand","profile":{"cli":"pi","args":""},"options":{"shell":"pwsh","initialPrompt":{"file":"C:\\p\\c1-1.txt","text":"task"}},"out":"pi"}
+{"fn":"buildCliCommand","profile":{"cli":"qwen","args":""},"options":{"shell":"pwsh"},"out":"qwen"}
+{"fn":"buildCliCommand","profile":{"cli":"qwen","args":"--verbose"},"options":{"shell":"bash"},"out":"qwen --verbose"}
+{"fn":"buildCliCommand","profile":{"cli":"qwen","args":"--yolo"},"options":{"shell":"pwsh","model":"qwen3-coder-plus"},"out":"qwen --model qwen3-coder-plus --yolo"}
+{"fn":"buildCliCommand","profile":{"cli":"qwen","args":""},"options":{"shell":"pwsh","model":"a; rm"},"out":{"error":"Invalid model name."}}
+{"fn":"buildCliCommand","profile":{"cli":"qwen","args":""},"options":{"shell":"bash","model":"a b"},"out":{"error":"Invalid model name."}}
+{"fn":"buildCliCommand","profile":{"cli":"qwen","args":""},"options":{"shell":"cmd","updatesByUnimux":true},"out":"qwen"}
+{"fn":"buildCliCommand","profile":{"cli":"goose","args":""},"options":{"shell":"pwsh"},"out":"goose"}
+{"fn":"buildCliCommand","profile":{"cli":"goose","args":"--verbose"},"options":{"shell":"bash"},"out":"goose --verbose"}
+{"fn":"buildCliCommand","profile":{"cli":"goose","args":"--model a --x"},"options":{"shell":"pwsh","model":"m"},"out":"goose --x"}
+{"fn":"buildCliCommand","profile":{"cli":"goose","args":""},"options":{"shell":"pwsh","model":"a; rm"},"out":{"error":"Invalid model name."}}
+{"fn":"buildCliCommand","profile":{"cli":"goose","args":""},"options":{"shell":"bash","model":"a b"},"out":{"error":"Invalid model name."}}
+{"fn":"buildCliCommand","profile":{"cli":"goose","args":""},"options":{"shell":"cmd","updatesByUnimux":true},"out":"goose"}
+{"fn":"buildCliCommand","profile":{"cli":"goose","args":""},"options":{"shell":"pwsh","systemPrompt":"be brief"},"out":"goose"}
+{"fn":"buildCliCommand","profile":{"cli":"future-cli","args":""},"options":{"shell":"pwsh"},"out":null}
+{"fn":"buildCliCommand","profile":{"cli":"antigravity","args":""},"options":{"shell":"pwsh"},"out":null}
+{"fn":"buildCliCommand","profile":{"cli":"antigravity","args":""},"options":{"shell":"pwsh","model":"a; rm"},"out":null}
+{"fn":"buildCliCommand","profile":{"cli":"shell","args":""},"options":{"shell":"pwsh"},"out":null}
+{"fn":"buildCliCommand","profile":{"cli":"","args":""},"options":{"shell":"bash"},"out":null}

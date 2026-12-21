@@ -352,6 +352,9 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         resume_prompt: if resume { initial_prompt.clone() } else { None },
         system_prompt,
         exit_url,
+        // 1.3.0: Task CL-1b fills these from the provider launch plan.
+        descriptor: None,
+        updates_by_unimux: false,
     };
     let command = launch::build_launch_command(&req.profile, &opts).map_err(str::to_string)?;
     // Windows: the CLI as the terminal's own process (no shell idles under it), the shell after it; the line stays the

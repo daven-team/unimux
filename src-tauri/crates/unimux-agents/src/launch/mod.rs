@@ -176,6 +176,11 @@ pub struct LaunchOptions {
     pub resume_prompt: Option<PromptFile>,
     pub system_prompt: Option<String>,
     pub exit_url: Option<String>,
+    /// 1.3.0: the provider that builds the line of a profile that is not Claude or Codex; None reads the registry row of
+    /// `profile.cli`. Never serialized (the goldens leave it out).
+    pub descriptor: Option<unimux_providers::ProviderDescriptor>,
+    /// 1.3.0: unimux updates the provider's CLI, so its own auto-update is switched off (`updatesByUnimux` in the goldens).
+    pub updates_by_unimux: bool,
 }
 
 fn truthy(s: &Option<String>) -> Option<&str> {
@@ -380,7 +385,7 @@ pub fn build_cli_command(profile: &Profile, opts: &LaunchOptions) -> Result<Opti
                 });
             }
         }
-        _ => return Ok(None),
+        _ => return provider_line(profile, opts, args, model),
     }
     if !args.is_empty() {
         parts.push(args);
@@ -393,10 +398,66 @@ pub fn build_cli_command(profile: &Profile, opts: &LaunchOptions) -> Result<Opti
         parts.push(shell_quote(model, shell));
     }
     if claude_prompt.is_none()
-        && profile.cli != "claude"
+        && profile.cli == "codex"
         && let Some(p) = prompt
     {
         parts.push(prompt_arg(p, shell));
+    }
+    Ok(Some(parts.join(" ")))
+}
+
+/// The descriptor that builds the line of a profile that is not Claude or Codex: `opts.descriptor`, else the registry row of
+/// `profile.cli`. None for Claude and Codex (their own code paths) and for an id no build knows.
+pub fn provider_descriptor<'a>(profile: &Profile, opts: &'a LaunchOptions) -> Option<&'a unimux_providers::ProviderDescriptor> {
+    if matches!(profile.cli.as_str(), "claude" | "codex") {
+        return None;
+    }
+    opts.descriptor.as_ref().or_else(|| unimux_providers::registry().get(&profile.cli))
+}
+
+/// The CLI line of the descriptor's arguments ([`unimux_providers::flavor::TuiLaunch`]) without the binary, unquoted. The
+/// session id is passed only when resuming.
+fn provider_tui_argv(d: &unimux_providers::ProviderDescriptor, opts: &LaunchOptions, model: Option<&str>) -> Option<Vec<String>> {
+    let session = truthy(&opts.session_id).filter(|_| opts.resume);
+    let launch = unimux_providers::flavor::TuiLaunch {
+        resume: session,
+        model,
+        append_prompt_file: None,
+        mcp: None,
+        updates_by_unimux: opts.updates_by_unimux,
+    };
+    unimux_providers::flavor::tui_argv(d, &launch)
+}
+
+/// One word of a provider's line: a plain word (letters, digits, `_ - . / : = +`) as it is, anything else quoted for the
+/// shell.
+fn provider_word(word: &str, shell: Shell) -> String {
+    let plain = !word.is_empty()
+        && word.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/' | ':' | '=' | '+'));
+    if plain { word.to_string() } else { shell_quote(word, shell) }
+}
+
+/// The line of a provider beyond Claude and Codex: the descriptor's CLI argv (the binary as it is, the rest quoted where
+/// needed), then the profile's own arguments. Ok(None) when no descriptor is known or the provider has no CLI mode (1.2.8:
+/// the cell starts its shell). No prompt argument and no MCP: the startup prompt goes through the queue and new providers get
+/// MCP through Agent mode only.
+fn provider_line(
+    profile: &Profile,
+    opts: &LaunchOptions,
+    args: String,
+    model: Option<&str>,
+) -> Result<Option<String>, &'static str> {
+    let Some(d) = provider_descriptor(profile, opts).filter(|d| d.tui.is_some()) else { return Ok(None) };
+    if model.is_some_and(|m| !valid_model(m)) {
+        return Err(INVALID_MODEL);
+    }
+    let Some(argv) = provider_tui_argv(d, opts, model) else { return Ok(None) };
+    let mut parts: Vec<String> = Vec::with_capacity(argv.len() + 1);
+    let mut words = argv.into_iter();
+    parts.extend(words.next());
+    parts.extend(words.map(|w| provider_word(&w, opts.shell)));
+    if !args.is_empty() {
+        parts.push(args);
     }
     Ok(Some(parts.join(" ")))
 }
@@ -518,3 +579,6 @@ pub fn codex_config_sets_instructions(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod provider_tests;
