@@ -1,5 +1,5 @@
 // test/spike-fixtures.test.ts
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain ESM script without type declarations
 import { fixtureFiles, fixtureHeader, redact, validateFixture } from '../scripts/spike-lib.mjs';
@@ -22,5 +22,19 @@ describe('spike kit', () => {
   });
   it('every committed spike fixture is clean', () => {
     for (const f of fixtureFiles('test/fixtures')) expect(validateFixture(readFileSync(f, 'utf8')), f).toEqual([]);
+  });
+});
+
+describe('ACP fixtures (S3)', () => {
+  it('have spec scenarios and at least one real handshake', () => {
+    for (const s of ['stream-text', 'tool-calls', 'file-edit', 'approval', 'plan', 'interrupt', 'resume', 'error'])
+      expect(existsSync(`test/fixtures/acp/spec/${s}.jsonl`), s).toBe(true);
+    const real = readdirSync('test/fixtures/acp').filter((d) => d !== 'spec');
+    expect(real.length).toBeGreaterThanOrEqual(1);
+    for (const p of real) {
+      const lines = readFileSync(`test/fixtures/acp/${p}/initialize.jsonl`, 'utf8').trim().split('\n').slice(1).map((l) => JSON.parse(l));
+      const result = lines.find((l) => l.dir === 'recv' && l.msg?.result)?.msg.result;
+      expect(result, p).toHaveProperty('protocolVersion');
+    }
   });
 });

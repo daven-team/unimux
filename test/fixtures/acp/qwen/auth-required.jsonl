@@ -1,0 +1,9 @@
+{"fixture":1,"provider":"qwen","version":"0.30.9","scenario":"auth-required","argv":["qwen.cmd","--acp"],"recordedAt":"2026-12-21T14:09:22.935Z","notes":"S3 handshake of qwen 0.30.9 over ACP stdio, scratch home, no sign-in. Client sends initialize then session/new."}
+{"dir":"send","ms":18,"msg":{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":true,"writeTextFile":true},"terminal":false},"clientInfo":{"name":"unimux","title":"unimux","version":"1.3.0"}}}}
+{"dir":"recv","ms":2648,"msg":{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentInfo":{"name":"qwen-code","title":"Qwen Code","version":"0.30.9"},"authMethods":[{"id":"openai","name":"Use OpenAI API key","description":"Requires setting the `OPENAI_API_KEY` environment variable","_meta":{"type":"terminal","args":["--auth-type=openai"]}}],"agentCapabilities":{"loadSession":true,"promptCapabilities":{"image":true,"audio":true,"embeddedContext":true},"sessionCapabilities":{"delete":{},"close":{},"fork":{},"list":{},"resume":{}},"mcpCapabilities":{"sse":true,"http":true},"_meta":{"imageCapability":{"autoHandlesWrongModel":true,"maxBytes":10380902,"maxImagesPerTurn":4},"automaticMemory":{"optOut":true}}}}}}
+{"dir":"send","ms":2649,"msg":{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"<WORK>\\project","mcpServers":[]}}}
+{"dir":"recv","ms":2712,"msg":{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"Authentication required: Use /auth to sign in or configure a model first.","data":{"authMethods":[{"id":"openai","name":"Use OpenAI API key","description":"Requires setting the `OPENAI_API_KEY` environment variable","_meta":{"type":"terminal","args":["--auth-type=openai"]}}]}}}}
+{"dir":"note","ms":2712,"text":"outcome: session/new error -32000"}
+{"dir":"note","ms":4224,"text":"closed stdin"}
+{"dir":"note","ms":4224,"text":"killed process tree"}
+{"dir":"note","ms":4485,"text":"exited with code 1"}
