@@ -803,7 +803,7 @@ fn create_window(app: &AppHandle, win: &Arc<UpdateWindow>) -> tauri::Result<()> 
         .always_on_top(false)
         .focused(false)
         .visible(false)
-        .background_color(tauri::window::Color(0x0d, 0x0d, 0x0d, 0xff))
+        .background_color(crate::windows::WINDOW_BACKGROUND)
         .initialization_script(BRIDGE)
         .on_navigation(allow_navigation)
         .on_page_load(move |_w, payload| {

@@ -37,7 +37,7 @@ pub async fn open_window(ctx: &Arc<AppContext>, args: &Value) -> Result<Value, I
     let mut builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(url.clone().into()))
         .title("unimux")
         .inner_size(1100.0, 700.0)
-        .background_color(tauri::window::Color(0x0d, 0x0d, 0x0d, 0xff))
+        .background_color(crate::windows::WINDOW_BACKGROUND)
         // An off-screen run shows it only after parking it off every monitor (show_offscreen below).
         .visible(visible && !ctx.overrides.offscreen)
         .initialization_script(crate::windows::boot_script(ctx, &label))

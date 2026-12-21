@@ -18,7 +18,12 @@ use unimux_ipc::Scope;
 use crate::context::{AppContext, app_origins};
 
 pub const MAIN: &str = "main";
-const BACKGROUND: tauri::window::Color = tauri::window::Color(0x0d, 0x0d, 0x0d, 0xff);
+/// The background of every native window (main, detached, update gate, update window, spike windows): the `--surface-chrome`
+/// token, so a window never flashes another colour before the WebView paints.
+pub(crate) const WINDOW_BACKGROUND: tauri::window::Color = {
+    let (r, g, b, a) = unimux_core::theme::WINDOW_BG_RGBA;
+    tauri::window::Color(r, g, b, a)
+};
 
 /// The browser arguments of every app webview (they share one WebView2 data folder, so they must be identical: a mismatch
 /// fails with 0x8007139F). WebGL contexts for a 5x4 grid, no background throttling, autoplay for alert sounds.
@@ -99,7 +104,7 @@ pub fn create_main(app: &AppHandle, ctx: &Arc<AppContext>) -> tauri::Result<Webv
         .title("unimux")
         .inner_size(w, h)
         .min_inner_size(800.0, 500.0)
-        .background_color(BACKGROUND)
+        .background_color(WINDOW_BACKGROUND)
         .visible(false)
         .initialization_script(boot_script(ctx, MAIN))
         .on_navigation(allow_navigation)
@@ -377,6 +382,24 @@ mod tests {
         assert!(browser_args(Some(9333)).ends_with(" --remote-debugging-port=9333"));
         #[cfg(not(dev_overrides))]
         assert_eq!(browser_args(Some(9333)), a);
+    }
+
+    #[test]
+    fn every_window_uses_the_chrome_colour() {
+        assert_eq!(WINDOW_BACKGROUND, tauri::window::Color(0x13, 0x14, 0x16, 0xff));
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
+        let mut stack = vec![std::path::PathBuf::from(dir)];
+        while let Some(p) = stack.pop() {
+            for e in std::fs::read_dir(&p).unwrap().flatten() {
+                let path = e.path();
+                if path.is_dir() {
+                    stack.push(path);
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path).unwrap_or_default();
+                assert!(!text.contains(&["0x0d, 0x0d, 0x0d", ", 0xff)"].concat()), "old window black in {}", path.display());
+            }
+        }
     }
 
     #[test]

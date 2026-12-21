@@ -29,8 +29,6 @@ use super::{DetachedService, Host};
 use crate::context::AppContext;
 use crate::windows;
 
-const BACKGROUND: tauri::window::Color = tauri::window::Color(0x0d, 0x0d, 0x0d, 0xff);
-
 /// Check builds only: detached windows are placed for real but never shown (see the module docs).
 pub fn hidden_mode() -> bool {
     #[cfg(dev_overrides)]
@@ -352,7 +350,7 @@ impl Host for TauriHost {
             .title(title)
             .inner_size(bounds.width, bounds.height)
             .min_inner_size(MIN_SIZE.width, MIN_SIZE.height)
-            .background_color(BACKGROUND)
+            .background_color(windows::WINDOW_BACKGROUND)
             .visible(false)
             .focused(false)
             .initialization_script(windows::boot_script(&ctx, &label))
