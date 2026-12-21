@@ -1,0 +1,187 @@
+//! Spawn caps (spec 5.5.14): the pure decision whether an agent may start another session. Agent requests are checked
+//! against the pause switch, the permission ceiling, the depth limit, the per-project cap and the spawn rates; what passes
+//! may still need the user's confirmation. User starts are only stopped by the pause (they are bounded by
+//! `maxLiveSessions` elsewhere).
+
+use serde::{Deserialize, Serialize};
+use unimux_providers::ProviderId;
+
+use crate::adapter::PermissionLevel;
+use crate::settings::SpawnCaps;
+
+/// Who holds a provider session: a terminal cell or a chat thread (`{ "cell": id }` / `{ "thread": id }`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SessionOwner {
+    Cell(String),
+    Thread(String),
+}
+
+/// The agent session asking for a new one. Depth 0 is a session the user started.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Requester {
+    pub owner: SessionOwner,
+    pub depth: u32,
+    pub provider: ProviderId,
+    pub permission: PermissionLevel,
+}
+
+/// A request to start a session; `requester: None` is the user.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpawnRequest {
+    pub project_id: String,
+    pub requester: Option<Requester>,
+    pub target_provider: ProviderId,
+    pub target_permission: PermissionLevel,
+}
+
+/// Counts of the project the request is for: live agent-started sessions and agent spawns in the last minute and today.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveCounts {
+    pub live_in_project: u32,
+    pub spawns_last_minute: u32,
+    pub spawns_today: u32,
+}
+
+/// Why the user has to confirm an agent request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ConfirmReason {
+    /// The requester was itself started by an agent (depth 1 or more).
+    NonRootRequester,
+    /// The new session runs another provider than the requester.
+    OtherProvider,
+    /// The new session gets a higher permission level than the requester has.
+    HigherPermission,
+    /// The new session would be at depth 2.
+    DepthTwo,
+}
+
+/// Why an agent request is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RefuseReason {
+    ProjectCap,
+    DepthLimit,
+    RateMinute,
+    RateDay,
+    Paused,
+    FullFromAgent,
+}
+
+/// The outcome of [`decide`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CapDecision {
+    Allow,
+    Confirm(Vec<ConfirmReason>),
+    Refuse(RefuseReason),
+}
+
+/// The deepest session an agent chain may reach, whatever `max_depth` says.
+const DEPTH_CEILING: u32 = 2;
+
+/// Checks a spawn request against the caps. Order: pause, user start, Full from an agent, depth, project cap, rate per
+/// minute, rate per day; a request that passes needs confirmation for every reason that applies.
+pub fn decide(req: &SpawnRequest, live: &LiveCounts, caps: &SpawnCaps, paused: bool) -> CapDecision {
+    if paused {
+        return CapDecision::Refuse(RefuseReason::Paused);
+    }
+    let Some(by) = &req.requester else {
+        return CapDecision::Allow;
+    };
+    if req.target_permission == PermissionLevel::Full {
+        return CapDecision::Refuse(RefuseReason::FullFromAgent);
+    }
+    let depth = by.depth.saturating_add(1);
+    if depth > caps.max_depth || depth > DEPTH_CEILING {
+        return CapDecision::Refuse(RefuseReason::DepthLimit);
+    }
+    if live.live_in_project >= caps.per_project {
+        return CapDecision::Refuse(RefuseReason::ProjectCap);
+    }
+    if live.spawns_last_minute >= caps.per_minute {
+        return CapDecision::Refuse(RefuseReason::RateMinute);
+    }
+    if live.spawns_today >= caps.per_day {
+        return CapDecision::Refuse(RefuseReason::RateDay);
+    }
+    let mut reasons = Vec::new();
+    if by.depth >= 1 {
+        reasons.push(ConfirmReason::NonRootRequester);
+    }
+    if req.target_provider != by.provider {
+        reasons.push(ConfirmReason::OtherProvider);
+    }
+    if req.target_permission > by.permission {
+        reasons.push(ConfirmReason::HigherPermission);
+    }
+    if depth == 2 {
+        reasons.push(ConfirmReason::DepthTwo);
+    }
+    if reasons.is_empty() { CapDecision::Allow } else { CapDecision::Confirm(reasons) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn caps() -> SpawnCaps {
+        SpawnCaps { per_project: 8, max_depth: 2, per_minute: 6, per_day: 60 }
+    }
+    fn live(p: u32, m: u32, d: u32) -> LiveCounts {
+        LiveCounts { live_in_project: p, spawns_last_minute: m, spawns_today: d }
+    }
+    fn agent(depth: u32, provider: &str, permission: PermissionLevel) -> Requester {
+        Requester { owner: SessionOwner::Thread("t".into()), depth, provider: ProviderId::new(provider).unwrap(), permission }
+    }
+    fn req(by: Option<Requester>, provider: &str, permission: PermissionLevel) -> SpawnRequest {
+        SpawnRequest {
+            project_id: "p".into(),
+            requester: by,
+            target_provider: ProviderId::new(provider).unwrap(),
+            target_permission: permission,
+        }
+    }
+    use PermissionLevel::*;
+
+    #[test]
+    fn the_user_is_only_stopped_by_the_pause() {
+        assert_eq!(decide(&req(None, "codex", Full), &live(50, 50, 500), &caps(), false), CapDecision::Allow);
+        assert_eq!(decide(&req(None, "codex", Ask), &live(0, 0, 0), &caps(), true), CapDecision::Refuse(RefuseReason::Paused));
+    }
+
+    #[test]
+    fn refusals_come_in_order() {
+        let r = |by, p, l: LiveCounts, c: SpawnCaps| decide(&req(Some(by), "claude", p), &l, &c, false);
+        assert_eq!(r(agent(0, "claude", Full), Full, live(0, 0, 0), caps()), CapDecision::Refuse(RefuseReason::FullFromAgent));
+        assert_eq!(r(agent(2, "claude", Ask), Ask, live(0, 0, 0), caps()), CapDecision::Refuse(RefuseReason::DepthLimit));
+        assert_eq!(
+            r(agent(1, "claude", Ask), Ask, live(0, 0, 0), SpawnCaps { max_depth: 1, ..caps() }),
+            CapDecision::Refuse(RefuseReason::DepthLimit)
+        );
+        assert_eq!(r(agent(0, "claude", Ask), Ask, live(8, 0, 0), caps()), CapDecision::Refuse(RefuseReason::ProjectCap));
+        assert_eq!(r(agent(0, "claude", Ask), Ask, live(0, 6, 6), caps()), CapDecision::Refuse(RefuseReason::RateMinute));
+        assert_eq!(r(agent(0, "claude", Ask), Ask, live(0, 0, 60), caps()), CapDecision::Refuse(RefuseReason::RateDay));
+    }
+
+    #[test]
+    fn confirmations_collect_every_reason() {
+        use ConfirmReason::*;
+        assert_eq!(
+            decide(&req(Some(agent(0, "claude", Ask)), "codex", Auto), &live(0, 0, 0), &caps(), false),
+            CapDecision::Confirm(vec![OtherProvider, HigherPermission])
+        );
+        assert_eq!(
+            decide(&req(Some(agent(1, "claude", Auto)), "claude", Auto), &live(0, 0, 0), &caps(), false),
+            CapDecision::Confirm(vec![NonRootRequester, DepthTwo])
+        );
+        assert_eq!(
+            decide(&req(Some(agent(0, "claude", Auto)), "claude", Ask), &live(7, 5, 59), &caps(), false),
+            CapDecision::Allow
+        );
+    }
+}
