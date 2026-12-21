@@ -109,10 +109,12 @@ export function FindWidget(props: FindWidgetProps) {
               {toggle('wholeWord', tr('Całe słowa'), 'Alt+W', 'whole-word')}
               {toggle('regexp', tr('Wyrażenie regularne'), 'Alt+R', 'regex')}
             </>} />
-          <span data-testid="find-count" data-empty={empty || undefined} className="find-count" role="status" aria-live="polite">{counter ? tr(counter.key, counter.params) : ''}</span>
-          {iconButton(tr('Poprzednie wystąpienie'), 'Shift+Enter', 'prev', props.onPrev, 'move-up', none)}
-          {iconButton(tr('Następne wystąpienie'), 'Enter', 'next', props.onNext, 'move-down', none)}
-          {iconButton(tr('Zamknij wyszukiwanie'), 'Esc', 'close', props.onClose, 'close')}
+          <div className="find-nav">
+            <span data-testid="find-count" data-empty={empty || undefined} className="find-count" role="status" aria-live="polite">{counter ? tr(counter.key, counter.params) : ''}</span>
+            {iconButton(tr('Poprzednie wystąpienie'), 'Shift+Enter', 'prev', props.onPrev, 'move-up', none)}
+            {iconButton(tr('Następne wystąpienie'), 'Enter', 'next', props.onNext, 'move-down', none)}
+            {iconButton(tr('Zamknij wyszukiwanie'), 'Esc', 'close', props.onClose, 'close')}
+          </div>
         </div>
         {replace?.open && <div className="find-row">
           <Input ref={replaceInput} className="find-field" autoComplete="off" placeholder={tr('Zamień na')} aria-label={tr('Zamień na')}

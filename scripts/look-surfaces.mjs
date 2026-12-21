@@ -217,6 +217,32 @@ const checkDialog = (page, testId, focusId) => page.evaluate(`(() => {
   return out;
 })()`);
 
+/**
+ * The install window opened from the dialog `testId` (what its "Install" sets in the store) is on top of it: a press in its middle
+ * and on its cancel button reaches it. Closes it again; nothing is installed.
+ */
+async function checkInstallOver(page, testId) {
+  await page.evaluate(`(window.__mc.useStore.getState().setUi({ install: { cli: 'claude', locked: false } }), true)`);
+  await waitFor(page, `!!document.querySelector(${js(tid('dialog-install-cancel'))})`, 10000, 'the install window');
+  await settle(page);
+  const out = await page.evaluate(`(() => {
+    const out = [];
+    const install = document.querySelector(${js(tid('dialog-install'))});
+    const cancel = install.querySelector(${js(tid('dialog-install-cancel'))});
+    for (const [name, el] of [['the install window', install], ['its cancel button', cancel]]) {
+      const b = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+      if (!hit || !el.contains(hit)) out.push(name + ' is covered by ' + (hit?.closest('[data-testid]')?.dataset.testid || hit?.tagName));
+    }
+    if (!install.contains(document.activeElement)) out.push('the install window does not have the focus');
+    return out;
+  })()`);
+  await page.evaluate(`(window.__mc.useStore.getState().setUi({ install: null }), true)`);
+  await waitFor(page, `!document.querySelector(${js(tid('dialog-install'))}) && !!document.querySelector(${js(tid(testId))})`, 10000, 'the install window closed');
+  await settle(page);
+  return out;
+}
+
 /** Opens the find bar of the first seeded terminal with its shortcut, pressed in the terminal. */
 async function openFindBar(page) {
   const mac = process.platform === 'darwin';
@@ -499,7 +525,7 @@ export const SURFACES = [
         if (focus?.getAttribute('role') !== 'radio' || focus.textContent !== '2×2') out.push('the focus is not on the chosen size');
         for (const part of dialog.querySelectorAll('[role="radiogroup"], ' + ${js(tid('dialog-grid-cells'))})) if (part.scrollWidth > part.clientWidth + 1) out.push((part.dataset.testid || part.getAttribute('aria-label')) + ' is cut off');
         return out;
-      })()`)];
+      })()`), ...await checkInstallOver(page, 'dialog-grid')];
     },
   },
   {
@@ -548,6 +574,20 @@ export const SURFACES = [
         if (document.activeElement !== input) out.push('the find field does not have the focus');
         const b = bar.getBoundingClientRect(), c = card.getBoundingClientRect();
         if (b.left < c.left || b.right > c.right || b.top < c.top) out.push('the find bar leaves its cell');
+        // Narrow cells (a grid of 4 or 5 columns, down to MIN_CELL_WIDTH): the text stays readable and nothing leaves the bar.
+        const host = bar.parentElement;
+        for (const width of [366, 325, 240, 160]) {
+          host.style.right = 'auto';
+          host.style.width = width + 'px';
+          const box = bar.getBoundingClientRect(), field = input.parentElement.getBoundingClientRect();
+          if (input.clientWidth < 50) out.push('the find field shows ' + input.clientWidth + 'px of text in a cell of ' + width + 'px');
+          if (box.left < host.getBoundingClientRect().left) out.push('the find bar leaves a cell of ' + width + 'px');
+          for (const button of bar.querySelectorAll('button')) {
+            const r = button.getBoundingClientRect(), within = input.parentElement.contains(button) ? field : box;
+            if (r.width && (r.left < within.left || r.right > within.right)) out.push(button.dataset.find + ' overflows in a cell of ' + width + 'px');
+          }
+        }
+        host.style.right = host.style.width = '';
         input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
         await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
         if (document.querySelector(${js(tid('find-widget'))})) out.push('Esc does not close the find bar');

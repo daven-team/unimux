@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // The new grid dialog, the prompt to many agents, the conversation export and the find bar on the design system (1.3.0): their
 // hooks, keyboard, focus and layers.
+import { readFileSync } from 'node:fs';
 import { act } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
@@ -134,6 +135,27 @@ describe('the new grid dialog', () => {
   });
 });
 
+describe('the install window over the new grid dialog', () => {
+  it('opens above the dialog from its missing CLI notice, takes the keyboard and goes first on Esc', async () => {
+    await act(async () => { store.setUi({ cliStatus: { claude: { state: 'missing' } } }); });
+    await show({ kind: 'grid', projectId: 'p' });
+    const install = tid('dialog-grid-missing')!.querySelector('button')!;
+    install.focus();
+    await click(install);
+    const overlay = tid('dialog-install')!.closest<HTMLElement>('[data-testid="modal-overlay"]')!;
+    const scrim = tid('dialog-grid')!.parentElement!;
+    // The same layer (jsdom has no stylesheet, so the rule is read from the file) and later in the body: it paints above.
+    const css = readFileSync('src/renderer/src/components/modals.css', 'utf8');
+    expect(css).toMatch(/\.modals-scrim\.is-over-dialogs \{ z-index: var\(--z-dialog\); \}/);
+    expect([overlay.classList.contains('is-over-dialogs'), overlay.parentElement === document.body, scrim.parentElement === document.body]).toEqual([true, true, true]);
+    expect(scrim.compareDocumentPosition(overlay) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.activeElement).toBe(tid('dialog-install'));
+    await press(document.activeElement!, 'Escape');
+    expect([tid('dialog-install'), !!tid('dialog-grid'), document.activeElement === install]).toEqual([null, true, true]);
+    await act(async () => { store.setUi({ cliStatus: {} }); });
+  });
+});
+
 describe('the prompt to many agents', () => {
   it('opens on the prompt, counts the checked agents and closes on Esc with text in it', async () => {
     await show({ kind: 'agentPrompt', tabId: 'g' });
@@ -194,6 +216,12 @@ describe('the find bar', () => {
     expect([calls.onClose.mock.calls.length, calls.onQuery.mock.calls.length, input.value]).toEqual([1, 0, 'abc']);
     await press(button('next'), 'Escape');
     expect(calls.onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('the count and the steps are one group that can go under the field in a narrow cell', async () => {
+    const input = await find();
+    const nav = tid('find-count')!.parentElement!;
+    expect([nav.contains(button('prev')), nav.contains(button('next')), nav.contains(button('close')), nav.contains(input)]).toEqual([true, true, true, false]);
   });
 
   it('without matches the steps are off and the count is marked', async () => {

@@ -6,12 +6,19 @@
   color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-sm); line-height: normal;
 }
 .find-rows { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
-.find-row { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
+/* The field, then the count with the steps. In a narrow cell those (and the replace buttons) go to the next line. */
+.find-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-width: 0; }
+.find-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-1); min-width: 0; margin-left: auto; }
 /* The button that opens the replace row: as tall as both rows. */
 .ui-icon-button.find-expand { width: var(--space-7); height: auto; }
 
-/* The find and the replace field are equally wide; a narrow cell shrinks them. */
-.find-row > .find-field { flex: 0 1 auto; width: 290px; min-width: 130px; margin-right: var(--space-2); }
+/* The find and the replace field are equally wide; a narrow cell shrinks them to the flex basis, then wraps the rest of the row and
+   gives the field the whole line. */
+.find-row > .find-field { flex: 1 1 170px; width: 290px; min-width: 0; max-width: 290px; }
+/* The width of the field goes to the text: no search icon and no clear button (the bar has its own close and Esc), small toggles. */
+.find-field.ui-search-field { gap: 0; }
+.find-field > .ui-icon, .find-field > .ui-input__clear { display: none; }
+.find-field > .ui-icon-button { flex: none; width: var(--space-7); height: var(--space-7); }
 
 .find-count { flex: none; min-width: 66px; padding-right: var(--space-2); color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .find-count[data-empty] { color: var(--status-danger); }

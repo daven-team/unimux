@@ -1,6 +1,7 @@
 import { matchesShortcut, shortcutText } from '../shortcuts';
 import { tr, useI18n } from '../i18n';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { describeLayout } from '../../../shared/layout';
 import {
   deleteArchived, getProfile, PROJECT_COLORS, removeSnippet, uid, updateProject, upsertSnippet,
@@ -35,15 +36,17 @@ import './modals.css';
 
 /**
  * The scrim of a dialog that is not on the Dialog primitive yet: the same layer stack as the primitives (Esc closes the top layer
- * only, so a question or a list opened from the dialog goes first), a press beside the dialog closes it.
+ * only, so a question or a list opened from the dialog goes first), a press beside the dialog closes it. With `overDialogs` it is
+ * on the layer of the Dialog primitive, after an already open one in the body, so it paints above the dialog it was opened from.
  */
-function DialogScrim({ onEscape, onPressOutside, children }: { onEscape: () => void; onPressOutside: () => void; children: ReactNode }) {
+function DialogScrim({ onEscape, onPressOutside, overDialogs = false, children }: { onEscape: () => void; onPressOutside: () => void; overDialogs?: boolean; children: ReactNode }) {
   const layer = useLayer(true, onEscape);
-  return (
-    <div data-testid="modal-overlay" className="modals-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget && layer.wasTopAtPress(e.target)) onPressOutside(); }}>
+  const scrim = (
+    <div data-testid="modal-overlay" className={overDialogs ? 'modals-scrim is-over-dialogs' : 'modals-scrim'} onMouseDown={(e) => { if (e.target === e.currentTarget && layer.wasTopAtPress(e.target)) onPressOutside(); }}>
       {children}
     </div>
   );
+  return overDialogs ? createPortal(scrim, document.body) : scrim;
 }
 
 /** A named group of controls in a dialog (a palette, a preview); `end` sits at the right of the name. */
@@ -87,8 +90,8 @@ export function Modals() {
           {modal.kind === 'auth' && <AuthModal key={`${modal.provider}:${JSON.stringify(modal.target)}`} provider={modal.provider} target={modal.target} />}
         </DialogScrim>
       )}
-      {/* The install dialog opens over the sign-in dialog. */}
-      {install && <DialogScrim onEscape={leaveInstall} onPressOutside={leaveInstall}><InstallModal key={install.cli} cli={install.cli} /></DialogScrim>}
+      {/* The install dialog opens over the sign-in dialog and the new grid dialog. */}
+      {install && <DialogScrim overDialogs onEscape={leaveInstall} onPressOutside={leaveInstall}><InstallModal key={install.cli} cli={install.cli} /></DialogScrim>}
       {dialog && <DialogView key={dialog.id} dialog={dialog} />}
     </>
   );
