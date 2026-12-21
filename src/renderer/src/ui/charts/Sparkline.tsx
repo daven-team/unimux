@@ -1,9 +1,10 @@
-import { linePath, valueExtent, type ChartTone } from './scale';
+import type { Tone } from '../types';
+import { linePath, valueExtent } from './scale';
 import './charts.css';
 
 export interface SparklineProps {
   values: readonly number[];
-  tone?: ChartTone;
+  tone?: Tone;
   /** Names the trend for assistive technology; without it the line is decoration (the value is shown next to it). */
   ariaLabel?: string;
   width?: number;

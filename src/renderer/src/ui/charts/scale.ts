@@ -18,9 +18,6 @@ export interface ChartData {
   className?: string;
 }
 
-/** Tones a sparkline can take; the same names as the primitives' `Tone`. */
-export type ChartTone = 'neutral' | 'accent' | 'ok' | 'warning' | 'danger' | 'provider';
-
 export const CHART_HEIGHT = 160;
 const TICK_STEPS = [1, 2, 2.5, 5, 10];
 /** Rough width of one character of the 11 px axis text, used to size the value gutter and thin the labels. */

@@ -1,5 +1,6 @@
 import { useId, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { useI18n } from '../../i18n';
+import { Button } from '../Button';
 import { ChartTooltip, tooltipText, type TooltipRow } from './ChartTooltip';
 import { Legend, type LegendItem } from './Legend';
 import { formatValue, seriesColor, type ChartSeries } from './scale';
@@ -102,15 +103,16 @@ export function ChartFrame(p: ChartFrameProps) {
       </div>
       <div className="ui-chart-foot">
         {p.legend.length >= 2 ? <Legend items={p.legend} /> : null}
-        <button
-          type="button"
+        <Button
+          variant="link"
+          size="sm"
           className="ui-chart-data-toggle"
           aria-expanded={showData}
           aria-controls={showData ? tableId : undefined}
           onClick={() => setShowData((v) => !v)}
         >
           {showData ? tr('Ukryj dane') : tr('Pokaż dane')}
-        </button>
+        </Button>
       </div>
       {showData ? (
         <table id={tableId} className="ui-chart-table">

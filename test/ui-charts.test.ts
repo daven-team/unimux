@@ -36,6 +36,8 @@ describe('charts', () => {
     expect(container.textContent).toContain('unknown chart type "pie"');
   });
   it('stays out of the primitives barrel', () => {
-    expect(readFileSync(join(__dirname, '../src/renderer/src/ui/index.ts'), 'utf8')).not.toMatch(/charts|gallery/);
+    // Only the code counts: the barrel's header comment names charts and the gallery to say they are never exported.
+    const code = readFileSync(join(__dirname, '../src/renderer/src/ui/index.ts'), 'utf8').replace(/\/\/.*$/gm, '');
+    expect(code).not.toMatch(/charts|gallery/);
   });
 });
