@@ -95,6 +95,12 @@ describe('UsagePageView', () => {
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|backdrop-filter/i);
     expect([...css.matchAll(/^\s*\.([a-z-]+)/gm)].every((m) => m[1].startsWith('usage-'))).toBe(true);
   });
+  it('shares no class name with the app styles, where the limits panel has its own usage-* rules', () => {
+    const classes = (file: string) => new Set([...readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/\.(usage-[\w-]+)/g)].map((m) => m[1]));
+    const app = classes('src/renderer/src/styles.css');
+    expect(app.has('usage-head')).toBe(true);
+    expect([...classes('src/renderer/src/usage/usage.css')].filter((name) => app.has(name))).toEqual([]);
+  });
 });
 
 describe('UsagePage', () => {

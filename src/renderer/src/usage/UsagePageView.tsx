@@ -61,9 +61,9 @@ export function UsagePageView({ report, status, query, metric, onQuery, onMetric
   const empty = report !== null && report.totals.tokens === 0;
   return (
     <div className="usage-page" data-testid="usage-page">
-      <header className="usage-head">
+      <header className="usage-page-head">
         <div className="usage-heading">
-          <h1 className="usage-title">{tr('Użycie')}</h1>
+          <h1 className="usage-page-title">{tr('Użycie')}</h1>
           {history ? <div className="usage-since" data-testid="usage-history">{tr(history.key, { date: formatDay(history.params.date, lang) })}</div> : null}
         </div>
         <div className="usage-controls">
@@ -88,7 +88,7 @@ export function UsagePageView({ report, status, query, metric, onQuery, onMetric
       </header>
       {banners.filter((b) => b !== history).map((b) => <Callout key={b.key} tone={b.tone}>{tr(b.key, b.params)}</Callout>)}
       {report === null ? <Skeleton height={84} radius="lg" testId="usage-loading" /> : null}
-      {empty ? <EmptyState icon="usage" title={tr('Brak danych o użyciu w tym okresie')} description={tr('Dane pochodzą z rozmów agentów na tym komputerze.')} testId="usage-empty" /> : null}
+      {empty ? <EmptyState icon="usage" title={tr('Brak danych o użyciu w tym okresie')} description={tr('Dane pochodzą z rozmów agentów na tym komputerze.')} testId="usage-page-empty" /> : null}
       {report !== null && !empty ? (
         <>
           <UsageHero report={report} />
