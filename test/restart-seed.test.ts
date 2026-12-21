@@ -11,7 +11,9 @@ const seed = JSON.parse(fillPlaceholders(raw, paths));
 const NEW_IN_1_3_0 = new Set(['libraryOpen']);
 // 1.2.8 keys 1.3.0 rewrites on purpose: the Snippets panel became the Library (`libraryOpen`), so `snippetsOpen` is written
 // `false` and `notesOpen` follows `libraryOpen` (src/shared/library.ts `libraryOpenOf`).
-const REWRITTEN_IN_1_3_0 = ['snippetsOpen'];
+// Snippet ids a note or an earlier snippet holds are drawn again (`fixLibraryIds`): the first 20 snippets of the seed hold note
+// ids, the last 3 share one id (scripts/restart-checks/library-seed.mjs).
+const REWRITTEN_IN_1_3_0 = [...Array.from({ length: 20 }, (_, i) => `snippets[${i}].id`), 'snippets[198].id', 'snippets[199].id', 'snippetsOpen'];
 
 describe('the rich 1.2.8 seed', () => {
   it('names every top-level key a 1.2.8 state has', () => {
@@ -19,7 +21,7 @@ describe('the rich 1.2.8 seed', () => {
   });
   it('survives normalization: nothing it holds is dropped or changed', () => {
     const out = normalizeState(seed, 'win32')!;
-    expect(missingPaths(seed, out).filter((p) => !REWRITTEN_IN_1_3_0.includes(p))).toEqual([]);
+    expect(missingPaths(seed, out).sort()).toEqual([...REWRITTEN_IN_1_3_0].sort());
     // Both 1.2.8 panels were open: the Library opens, and a downgrade finds the Notes panel open.
     expect([seed.snippetsOpen, seed.notesOpen, out.libraryOpen, out.notesOpen, out.snippetsOpen]).toEqual([true, true, true, true, false]);
   });

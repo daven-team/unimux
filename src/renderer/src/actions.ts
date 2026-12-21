@@ -865,8 +865,11 @@ const sameFolder = (a: string | undefined, b: string | undefined): boolean =>
 
 // ── snippets ────────────────────────────────────────────────────────────────
 
-/** Pastes a snippet: into the focused cell, a given cell, or every cell of the active tab. */
-export function sendSnippet(snippet: Snippet, target: 'focused' | 'all' | { cellId: string }): void {
+/**
+ * Pastes a snippet: into the focused cell, a given cell, or every cell of the active tab. `entered`: values of its variables
+ * already typed (the Library editor), passed to the values dialog (snippetSend.ts `fillSnippetForCells`).
+ */
+export function sendSnippet(snippet: Snippet, target: 'focused' | 'all' | { cellId: string }, entered?: Record<string, string>): void {
   const tab = activeTab(activeProject(getS()));
   if (!tab) return toast(tr("Najpierw otwórz grid w projekcie"), 'error');
   let ids: string[];
@@ -877,7 +880,7 @@ export function sendSnippet(snippet: Snippet, target: 'focused' | 'all' | { cell
   } else ids = [target.cellId];
   // A snippet with {{variables}} asks for their values first and is filled in for each cell (snippetSend.ts).
   if (snippetNeedsValues(snippet)) {
-    void fillSnippetForCells(snippet, ids).then((texts) => { if (texts?.size) deliverSnippet([...texts.keys()], (id) => texts.get(id)!, snippet.autoSend); });
+    void fillSnippetForCells(snippet, ids, entered).then((texts) => { if (texts?.size) deliverSnippet([...texts.keys()], (id) => texts.get(id)!, snippet.autoSend); });
     return;
   }
   deliverSnippet(ids, () => snippet.text, snippet.autoSend);

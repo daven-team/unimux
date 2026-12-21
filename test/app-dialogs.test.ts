@@ -180,14 +180,4 @@ describe('the editors', () => {
     await press(document.querySelector('#project-name')!, 'Enter');
     expect(store.useStore.getState().s.projects[0].name).toBe('Gamma');
   });
-
-  it('the snippet editor is a named dialog on its name field', async () => {
-    await seedProject();
-    await start();
-    await act(async () => { store.setUi({ modal: { kind: 'snippet', snippetId: null } }); });
-    const dialog = tid('dialog-snippet')!;
-    expect(document.activeElement).toBe(dialog.querySelector('input'));
-    expect(dialog.querySelectorAll('[role="checkbox"]')).toHaveLength(2);
-    expect((await axeViolations(dialog)).filter((v) => !v.includes('.cm-'))).toEqual([]);
-  });
 });

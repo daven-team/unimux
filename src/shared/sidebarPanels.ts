@@ -5,7 +5,7 @@ import type { FeatureId } from './features';
 import type { GitProbe } from './git';
 import type { MessageKey } from './i18n';
 import type { AppPlatform } from './platform';
-import type { Settings } from './types';
+import type { AppState, Settings } from './types';
 
 /** `git`: what a probe of the active project found (null: not known yet, which never blocks the tile). */
 export interface PanelContext {
@@ -40,6 +40,11 @@ export interface PanelDef {
   unavailableReason?: (ctx: PanelContext) => string | null;
   /** The tile opens a view in the main area (the SSH view, a rail view) instead of a panel next to the rail. */
   opensView?: boolean;
+  /**
+   * 1.3.0: the tile toggles a page shown outside the side panel (the Library in the right column): a click runs
+   * `onActivate`, the tile looks pressed while `active` says so and the side panel stays as it is.
+   */
+  toggle?: { onActivate: () => void; active: (s: AppState) => boolean };
 }
 
 export const DEFAULT_PANEL = 'projects';
@@ -55,12 +60,20 @@ export function visiblePanels<T extends PanelDef>(defs: readonly T[], ctx: Panel
 
 export const panelOpenable = (def: PanelDef, ctx: PanelContext): boolean => !def.unavailableReason?.(ctx);
 
+/** Whether the tile's panel fills the side panel: a view tile (`opensView`) and a toggle tile (the Library) never do. */
+export const fillsSidePanel = (def: Pick<PanelDef, 'opensView' | 'toggle'>): boolean => !def.opensView && !def.toggle;
+
+/** The ids of the toggle tiles that look pressed in this state, as one string (a stable store selector value). */
+export function toggledTileIds(defs: readonly Pick<PanelDef, 'id' | 'toggle'>[], s: AppState): string {
+  return defs.filter((def) => def.toggle?.active(s)).map((def) => def.id).join(' ');
+}
+
 /**
  * The panel to show for a wanted id (a stored or older value, or one from a newer version): the wanted one when it exists,
  * is visible and can be opened, otherwise `fallback` (the mode's home: Projects in CLI mode, Agents in Agent mode).
  */
 export function resolvePanelId(defs: readonly PanelDef[], wanted: unknown, ctx: PanelContext, fallback: string = DEFAULT_PANEL): string {
-  const found = typeof wanted === 'string' ? visiblePanels(defs, ctx).find((def) => def.id === wanted && !def.opensView) : undefined;
+  const found = typeof wanted === 'string' ? visiblePanels(defs, ctx).find((def) => def.id === wanted && fillsSidePanel(def)) : undefined;
   return found && panelOpenable(found, ctx) ? found.id : fallback;
 }
 

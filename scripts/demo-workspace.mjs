@@ -683,7 +683,7 @@ export async function openPanel(app, id) {
 export async function resetView(app) {
   for (let i = 0; i < 3; i++) await app.key('Escape');
   await app.evaluate(`${STORE}.setUi({ palette: false, modal: null, dialog: null, settingsActive: false, settingsTabOpen: false })`);
-  await app.evaluate(`(() => { const s = ${STORE}; if (s.s.snippetsOpen || s.s.notesOpen) s.update((st) => ({ ...st, snippetsOpen: false, notesOpen: false })); })()`);
+  await app.evaluate(`(() => { const s = ${STORE}; if (s.s.libraryOpen || s.s.snippetsOpen || s.s.notesOpen) s.update((st) => ({ ...st, libraryOpen: false, snippetsOpen: false, notesOpen: false })); })()`);
   await selectGrid(app, 'agents');
   await openPanel(app, 'projects');
   await app.parkMouse();

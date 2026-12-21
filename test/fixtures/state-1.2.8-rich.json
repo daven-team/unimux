@@ -263,53 +263,3249 @@
   ],
   "snippets": [
     {
-      "id": "00000000-0000-4000-8000-000000000501",
-      "name": "Status",
-      "text": "git status",
-      "autoSend": true
+      "id": "note-0",
+      "name": "Snippet 0",
+      "text": "echo 0",
+      "autoSend": true,
+      "projectId": "00000000-0000-4000-8000-000000000101"
     },
     {
-      "id": "00000000-0000-4000-8000-000000000502",
-      "name": "Gałąź",
-      "text": "git checkout {{branch}}",
-      "autoSend": false,
+      "id": "note-3",
+      "name": "Snippet 1",
+      "text": "echo 1",
+      "autoSend": false
+    },
+    {
+      "id": "note-6",
+      "name": "Snippet 2",
+      "text": "git checkout {{branch}} # 2",
       "values": {
         "branch": "main"
       },
-      "color": "#38bdf8"
+      "autoSend": true
     },
     {
-      "id": "00000000-0000-4000-8000-000000000503",
-      "name": "Testy sklepu",
-      "text": "npm test",
-      "autoSend": true,
-      "projectId": "00000000-0000-4000-8000-000000000101",
+      "id": "note-9",
+      "name": "Snippet 3",
+      "text": "echo 3",
+      "autoSend": false,
+      "color": "#38bdf8",
       "icon": "🧪"
+    },
+    {
+      "id": "note-12",
+      "name": "Snippet 4",
+      "text": "echo 4",
+      "autoSend": true
+    },
+    {
+      "id": "note-15",
+      "name": "Snippet 5",
+      "text": "echo 5",
+      "autoSend": false,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "note-18",
+      "name": "Snippet 6",
+      "text": "echo 6",
+      "autoSend": true
+    },
+    {
+      "id": "note-21",
+      "name": "Snippet 7",
+      "text": "echo 7",
+      "autoSend": false
+    },
+    {
+      "id": "note-24",
+      "name": "Snippet 8",
+      "text": "echo 8",
+      "autoSend": true
+    },
+    {
+      "id": "note-27",
+      "name": "Snippet 9",
+      "text": "echo 9",
+      "autoSend": false
+    },
+    {
+      "id": "note-30",
+      "name": "Snippet 10",
+      "text": "echo 10",
+      "autoSend": true,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "note-33",
+      "name": "Snippet 11",
+      "text": "echo 11",
+      "autoSend": false,
+      "projectId": "p-other"
+    },
+    {
+      "id": "note-36",
+      "name": "Snippet 12",
+      "text": "echo 12",
+      "autoSend": true
+    },
+    {
+      "id": "note-39",
+      "name": "Snippet 13",
+      "text": "echo 13",
+      "autoSend": false
+    },
+    {
+      "id": "note-42",
+      "name": "Snippet 14",
+      "text": "echo 14",
+      "autoSend": true
+    },
+    {
+      "id": "note-45",
+      "name": "Snippet 15",
+      "text": "echo 15",
+      "autoSend": false,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "note-48",
+      "name": "Snippet 16",
+      "text": "echo 16",
+      "autoSend": true
+    },
+    {
+      "id": "note-51",
+      "name": "Snippet 17",
+      "text": "echo 17",
+      "autoSend": false
+    },
+    {
+      "id": "note-54",
+      "name": "Snippet 18",
+      "text": "echo 18",
+      "autoSend": true
+    },
+    {
+      "id": "note-57",
+      "name": "Snippet 19",
+      "text": "echo 19",
+      "autoSend": false
+    },
+    {
+      "id": "snip-20",
+      "name": "Snippet 20",
+      "text": "echo 20",
+      "autoSend": true,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-21",
+      "name": "Snippet 21",
+      "text": "echo 21",
+      "autoSend": false
+    },
+    {
+      "id": "snip-22",
+      "name": "Snippet 22",
+      "text": "echo 22",
+      "autoSend": true,
+      "projectId": "p-other"
+    },
+    {
+      "id": "snip-23",
+      "name": "Snippet 23",
+      "text": "echo 23",
+      "autoSend": false
+    },
+    {
+      "id": "snip-24",
+      "name": "Snippet 24",
+      "text": "echo 24",
+      "autoSend": true
+    },
+    {
+      "id": "snip-25",
+      "name": "Snippet 25",
+      "text": "echo 25",
+      "autoSend": false,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-26",
+      "name": "Snippet 26",
+      "text": "echo 26",
+      "autoSend": true
+    },
+    {
+      "id": "snip-27",
+      "name": "Snippet 27",
+      "text": "git checkout {{branch}} # 27",
+      "values": {
+        "branch": "main"
+      },
+      "autoSend": false
+    },
+    {
+      "id": "snip-28",
+      "name": "Snippet 28",
+      "text": "echo 28",
+      "autoSend": true,
+      "color": "#38bdf8",
+      "icon": "🧪"
+    },
+    {
+      "id": "snip-29",
+      "name": "Snippet 29",
+      "text": "echo 29",
+      "autoSend": false
+    },
+    {
+      "id": "snip-30",
+      "name": "Snippet 30",
+      "text": "echo 30",
+      "autoSend": true,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-31",
+      "name": "Snippet 31",
+      "text": "echo 31",
+      "autoSend": false
+    },
+    {
+      "id": "snip-32",
+      "name": "Snippet 32",
+      "text": "echo 32",
+      "autoSend": true
+    },
+    {
+      "id": "snip-33",
+      "name": "Snippet 33",
+      "text": "echo 33",
+      "autoSend": false,
+      "projectId": "p-other"
+    },
+    {
+      "id": "snip-34",
+      "name": "Snippet 34",
+      "text": "echo 34",
+      "autoSend": true
+    },
+    {
+      "id": "snip-35",
+      "name": "Snippet 35",
+      "text": "echo 35",
+      "autoSend": false,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-36",
+      "name": "Snippet 36",
+      "text": "echo 36",
+      "autoSend": true
+    },
+    {
+      "id": "snip-37",
+      "name": "Snippet 37",
+      "text": "echo 37",
+      "autoSend": false
+    },
+    {
+      "id": "snip-38",
+      "name": "Snippet 38",
+      "text": "echo 38",
+      "autoSend": true
+    },
+    {
+      "id": "snip-39",
+      "name": "Snippet 39",
+      "text": "echo 39",
+      "autoSend": false
+    },
+    {
+      "id": "snip-40",
+      "name": "Snippet 40",
+      "text": "echo 40",
+      "autoSend": true,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-41",
+      "name": "Snippet 41",
+      "text": "echo 41",
+      "autoSend": false
+    },
+    {
+      "id": "snip-42",
+      "name": "Snippet 42",
+      "text": "echo 42",
+      "autoSend": true
+    },
+    {
+      "id": "snip-43",
+      "name": "Snippet 43",
+      "text": "echo 43",
+      "autoSend": false
+    },
+    {
+      "id": "snip-44",
+      "name": "Snippet 44",
+      "text": "echo 44",
+      "autoSend": true,
+      "projectId": "p-other"
+    },
+    {
+      "id": "snip-45",
+      "name": "Snippet 45",
+      "text": "echo 45",
+      "autoSend": false,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-46",
+      "name": "Snippet 46",
+      "text": "echo 46",
+      "autoSend": true
+    },
+    {
+      "id": "snip-47",
+      "name": "Snippet 47",
+      "text": "echo 47",
+      "autoSend": false
+    },
+    {
+      "id": "snip-48",
+      "name": "Snippet 48",
+      "text": "echo 48",
+      "autoSend": true
+    },
+    {
+      "id": "snip-49",
+      "name": "Snippet 49",
+      "text": "echo 49",
+      "autoSend": false
+    },
+    {
+      "id": "snip-50",
+      "name": "Snippet 50",
+      "text": "echo 50",
+      "autoSend": true,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-51",
+      "name": "Snippet 51",
+      "text": "echo 51",
+      "autoSend": false
+    },
+    {
+      "id": "snip-52",
+      "name": "Snippet 52",
+      "text": "git checkout {{branch}} # 52",
+      "values": {
+        "branch": "main"
+      },
+      "autoSend": true
+    },
+    {
+      "id": "snip-53",
+      "name": "Snippet 53",
+      "text": "echo 53",
+      "autoSend": false,
+      "color": "#38bdf8",
+      "icon": "🧪"
+    },
+    {
+      "id": "snip-54",
+      "name": "Snippet 54",
+      "text": "echo 54",
+      "autoSend": true
+    },
+    {
+      "id": "snip-55",
+      "name": "Snippet 55",
+      "text": "echo 55",
+      "autoSend": false,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-56",
+      "name": "Snippet 56",
+      "text": "echo 56",
+      "autoSend": true
+    },
+    {
+      "id": "snip-57",
+      "name": "Snippet 57",
+      "text": "echo 57",
+      "autoSend": false
+    },
+    {
+      "id": "snip-58",
+      "name": "Snippet 58",
+      "text": "echo 58",
+      "autoSend": true
+    },
+    {
+      "id": "snip-59",
+      "name": "Snippet 59",
+      "text": "echo 59",
+      "autoSend": false
+    },
+    {
+      "id": "snip-60",
+      "name": "Snippet 60",
+      "text": "echo 60",
+      "autoSend": true,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-61",
+      "name": "Snippet 61",
+      "text": "echo 61",
+      "autoSend": false
+    },
+    {
+      "id": "snip-62",
+      "name": "Snippet 62",
+      "text": "echo 62",
+      "autoSend": true
+    },
+    {
+      "id": "snip-63",
+      "name": "Snippet 63",
+      "text": "echo 63",
+      "autoSend": false
+    },
+    {
+      "id": "snip-64",
+      "name": "Snippet 64",
+      "text": "echo 64",
+      "autoSend": true
+    },
+    {
+      "id": "snip-65",
+      "name": "Snippet 65",
+      "text": "echo 65",
+      "autoSend": false,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-66",
+      "name": "Snippet 66",
+      "text": "echo 66",
+      "autoSend": true,
+      "projectId": "p-other"
+    },
+    {
+      "id": "snip-67",
+      "name": "Snippet 67",
+      "text": "echo 67",
+      "autoSend": false
+    },
+    {
+      "id": "snip-68",
+      "name": "Snippet 68",
+      "text": "echo 68",
+      "autoSend": true
+    },
+    {
+      "id": "snip-69",
+      "name": "Snippet 69",
+      "text": "echo 69",
+      "autoSend": false
+    },
+    {
+      "id": "snip-70",
+      "name": "Snippet 70",
+      "text": "echo 70",
+      "autoSend": true,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-71",
+      "name": "Snippet 71",
+      "text": "echo 71",
+      "autoSend": false
+    },
+    {
+      "id": "snip-72",
+      "name": "Snippet 72",
+      "text": "echo 72",
+      "autoSend": true
+    },
+    {
+      "id": "snip-73",
+      "name": "Snippet 73",
+      "text": "echo 73",
+      "autoSend": false
+    },
+    {
+      "id": "snip-74",
+      "name": "Snippet 74",
+      "text": "echo 74",
+      "autoSend": true
+    },
+    {
+      "id": "snip-75",
+      "name": "Snippet 75",
+      "text": "echo 75",
+      "autoSend": false,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-76",
+      "name": "Snippet 76",
+      "text": "echo 76",
+      "autoSend": true
+    },
+    {
+      "id": "snip-77",
+      "name": "Snippet 77",
+      "text": "git checkout {{branch}} # 77",
+      "values": {
+        "branch": "main"
+      },
+      "autoSend": false,
+      "projectId": "p-other"
+    },
+    {
+      "id": "snip-78",
+      "name": "Snippet 78",
+      "text": "echo 78",
+      "autoSend": true,
+      "color": "#38bdf8",
+      "icon": "🧪"
+    },
+    {
+      "id": "snip-79",
+      "name": "Snippet 79",
+      "text": "echo 79",
+      "autoSend": false
+    },
+    {
+      "id": "snip-80",
+      "name": "Snippet 80",
+      "text": "echo 80",
+      "autoSend": true,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-81",
+      "name": "Snippet 81",
+      "text": "echo 81",
+      "autoSend": false
+    },
+    {
+      "id": "snip-82",
+      "name": "Snippet 82",
+      "text": "echo 82",
+      "autoSend": true
+    },
+    {
+      "id": "snip-83",
+      "name": "Snippet 83",
+      "text": "echo 83",
+      "autoSend": false
+    },
+    {
+      "id": "snip-84",
+      "name": "Snippet 84",
+      "text": "echo 84",
+      "autoSend": true
+    },
+    {
+      "id": "snip-85",
+      "name": "Snippet 85",
+      "text": "echo 85",
+      "autoSend": false,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-86",
+      "name": "Snippet 86",
+      "text": "echo 86",
+      "autoSend": true
+    },
+    {
+      "id": "snip-87",
+      "name": "Snippet 87",
+      "text": "echo 87",
+      "autoSend": false
+    },
+    {
+      "id": "snip-88",
+      "name": "Snippet 88",
+      "text": "echo 88",
+      "autoSend": true,
+      "projectId": "p-other"
+    },
+    {
+      "id": "snip-89",
+      "name": "Snippet 89",
+      "text": "echo 89",
+      "autoSend": false
+    },
+    {
+      "id": "snip-90",
+      "name": "Snippet 90",
+      "text": "echo 90",
+      "autoSend": true,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-91",
+      "name": "Snippet 91",
+      "text": "echo 91",
+      "autoSend": false
+    },
+    {
+      "id": "snip-92",
+      "name": "Snippet 92",
+      "text": "echo 92",
+      "autoSend": true
+    },
+    {
+      "id": "snip-93",
+      "name": "Snippet 93",
+      "text": "echo 93",
+      "autoSend": false
+    },
+    {
+      "id": "snip-94",
+      "name": "Snippet 94",
+      "text": "echo 94",
+      "autoSend": true
+    },
+    {
+      "id": "snip-95",
+      "name": "Snippet 95",
+      "text": "echo 95",
+      "autoSend": false,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-96",
+      "name": "Snippet 96",
+      "text": "echo 96",
+      "autoSend": true
+    },
+    {
+      "id": "snip-97",
+      "name": "Snippet 97",
+      "text": "echo 97",
+      "autoSend": false
+    },
+    {
+      "id": "snip-98",
+      "name": "Snippet 98",
+      "text": "echo 98",
+      "autoSend": true
+    },
+    {
+      "id": "snip-99",
+      "name": "Snippet 99",
+      "text": "echo 99",
+      "autoSend": false,
+      "projectId": "p-other"
+    },
+    {
+      "id": "snip-100",
+      "name": "Snippet 100",
+      "text": "echo 100",
+      "autoSend": true,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-101",
+      "name": "Snippet 101",
+      "text": "echo 101",
+      "autoSend": false
+    },
+    {
+      "id": "snip-102",
+      "name": "Snippet 102",
+      "text": "git checkout {{branch}} # 102",
+      "values": {
+        "branch": "main"
+      },
+      "autoSend": true
+    },
+    {
+      "id": "snip-103",
+      "name": "Snippet 103",
+      "text": "echo 103",
+      "autoSend": false,
+      "color": "#38bdf8",
+      "icon": "🧪"
+    },
+    {
+      "id": "snip-104",
+      "name": "Snippet 104",
+      "text": "echo 104",
+      "autoSend": true
+    },
+    {
+      "id": "snip-105",
+      "name": "Snippet 105",
+      "text": "echo 105",
+      "autoSend": false,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-106",
+      "name": "Snippet 106",
+      "text": "echo 106",
+      "autoSend": true
+    },
+    {
+      "id": "snip-107",
+      "name": "Snippet 107",
+      "text": "echo 107",
+      "autoSend": false
+    },
+    {
+      "id": "snip-108",
+      "name": "Snippet 108",
+      "text": "echo 108",
+      "autoSend": true
+    },
+    {
+      "id": "snip-109",
+      "name": "Snippet 109",
+      "text": "echo 109",
+      "autoSend": false
+    },
+    {
+      "id": "snip-110",
+      "name": "Snippet 110",
+      "text": "echo 110",
+      "autoSend": true,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-111",
+      "name": "Snippet 111",
+      "text": "echo 111",
+      "autoSend": false
+    },
+    {
+      "id": "snip-112",
+      "name": "Snippet 112",
+      "text": "echo 112",
+      "autoSend": true
+    },
+    {
+      "id": "snip-113",
+      "name": "Snippet 113",
+      "text": "echo 113",
+      "autoSend": false
+    },
+    {
+      "id": "snip-114",
+      "name": "Snippet 114",
+      "text": "echo 114",
+      "autoSend": true
+    },
+    {
+      "id": "snip-115",
+      "name": "Snippet 115",
+      "text": "echo 115",
+      "autoSend": false,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-116",
+      "name": "Snippet 116",
+      "text": "echo 116",
+      "autoSend": true
+    },
+    {
+      "id": "snip-117",
+      "name": "Snippet 117",
+      "text": "echo 117",
+      "autoSend": false
+    },
+    {
+      "id": "snip-118",
+      "name": "Snippet 118",
+      "text": "echo 118",
+      "autoSend": true
+    },
+    {
+      "id": "snip-119",
+      "name": "Snippet 119",
+      "text": "echo 119",
+      "autoSend": false
+    },
+    {
+      "id": "snip-120",
+      "name": "Snippet 120",
+      "text": "echo 120",
+      "autoSend": true,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-121",
+      "name": "Snippet 121",
+      "text": "echo 121",
+      "autoSend": false,
+      "projectId": "p-other"
+    },
+    {
+      "id": "snip-122",
+      "name": "Snippet 122",
+      "text": "echo 122",
+      "autoSend": true
+    },
+    {
+      "id": "snip-123",
+      "name": "Snippet 123",
+      "text": "echo 123",
+      "autoSend": false
+    },
+    {
+      "id": "snip-124",
+      "name": "Snippet 124",
+      "text": "echo 124",
+      "autoSend": true
+    },
+    {
+      "id": "snip-125",
+      "name": "Snippet 125",
+      "text": "echo 125",
+      "autoSend": false,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-126",
+      "name": "Snippet 126",
+      "text": "echo 126",
+      "autoSend": true
+    },
+    {
+      "id": "snip-127",
+      "name": "Snippet 127",
+      "text": "git checkout {{branch}} # 127",
+      "values": {
+        "branch": "main"
+      },
+      "autoSend": false
+    },
+    {
+      "id": "snip-128",
+      "name": "Snippet 128",
+      "text": "echo 128",
+      "autoSend": true,
+      "color": "#38bdf8",
+      "icon": "🧪"
+    },
+    {
+      "id": "snip-129",
+      "name": "Snippet 129",
+      "text": "echo 129",
+      "autoSend": false
+    },
+    {
+      "id": "snip-130",
+      "name": "Snippet 130",
+      "text": "echo 130",
+      "autoSend": true,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-131",
+      "name": "Snippet 131",
+      "text": "echo 131",
+      "autoSend": false
+    },
+    {
+      "id": "snip-132",
+      "name": "Snippet 132",
+      "text": "echo 132",
+      "autoSend": true,
+      "projectId": "p-other"
+    },
+    {
+      "id": "snip-133",
+      "name": "Snippet 133",
+      "text": "echo 133",
+      "autoSend": false
+    },
+    {
+      "id": "snip-134",
+      "name": "Snippet 134",
+      "text": "echo 134",
+      "autoSend": true
+    },
+    {
+      "id": "snip-135",
+      "name": "Snippet 135",
+      "text": "echo 135",
+      "autoSend": false,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-136",
+      "name": "Snippet 136",
+      "text": "echo 136",
+      "autoSend": true
+    },
+    {
+      "id": "snip-137",
+      "name": "Snippet 137",
+      "text": "echo 137",
+      "autoSend": false
+    },
+    {
+      "id": "snip-138",
+      "name": "Snippet 138",
+      "text": "echo 138",
+      "autoSend": true
+    },
+    {
+      "id": "snip-139",
+      "name": "Snippet 139",
+      "text": "echo 139",
+      "autoSend": false
+    },
+    {
+      "id": "snip-140",
+      "name": "Snippet 140",
+      "text": "echo 140",
+      "autoSend": true,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-141",
+      "name": "Snippet 141",
+      "text": "echo 141",
+      "autoSend": false
+    },
+    {
+      "id": "snip-142",
+      "name": "Snippet 142",
+      "text": "echo 142",
+      "autoSend": true
+    },
+    {
+      "id": "snip-143",
+      "name": "Snippet 143",
+      "text": "echo 143",
+      "autoSend": false,
+      "projectId": "p-other"
+    },
+    {
+      "id": "snip-144",
+      "name": "Snippet 144",
+      "text": "echo 144",
+      "autoSend": true
+    },
+    {
+      "id": "snip-145",
+      "name": "Snippet 145",
+      "text": "echo 145",
+      "autoSend": false,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-146",
+      "name": "Snippet 146",
+      "text": "echo 146",
+      "autoSend": true
+    },
+    {
+      "id": "snip-147",
+      "name": "Snippet 147",
+      "text": "echo 147",
+      "autoSend": false
+    },
+    {
+      "id": "snip-148",
+      "name": "Snippet 148",
+      "text": "echo 148",
+      "autoSend": true
+    },
+    {
+      "id": "snip-149",
+      "name": "Snippet 149",
+      "text": "echo 149",
+      "autoSend": false
+    },
+    {
+      "id": "snip-150",
+      "name": "Snippet 150",
+      "text": "echo 150",
+      "autoSend": true,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-151",
+      "name": "Snippet 151",
+      "text": "echo 151",
+      "autoSend": false
+    },
+    {
+      "id": "snip-152",
+      "name": "Snippet 152",
+      "text": "git checkout {{branch}} # 152",
+      "values": {
+        "branch": "main"
+      },
+      "autoSend": true
+    },
+    {
+      "id": "snip-153",
+      "name": "Snippet 153",
+      "text": "echo 153",
+      "autoSend": false,
+      "color": "#38bdf8",
+      "icon": "🧪"
+    },
+    {
+      "id": "snip-154",
+      "name": "Snippet 154",
+      "text": "echo 154",
+      "autoSend": true,
+      "projectId": "p-other"
+    },
+    {
+      "id": "snip-155",
+      "name": "Snippet 155",
+      "text": "echo 155",
+      "autoSend": false,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-156",
+      "name": "Snippet 156",
+      "text": "echo 156",
+      "autoSend": true
+    },
+    {
+      "id": "snip-157",
+      "name": "Snippet 157",
+      "text": "echo 157",
+      "autoSend": false
+    },
+    {
+      "id": "snip-158",
+      "name": "Snippet 158",
+      "text": "echo 158",
+      "autoSend": true
+    },
+    {
+      "id": "snip-159",
+      "name": "Snippet 159",
+      "text": "echo 159",
+      "autoSend": false
+    },
+    {
+      "id": "snip-160",
+      "name": "Snippet 160",
+      "text": "echo 160",
+      "autoSend": true,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-161",
+      "name": "Snippet 161",
+      "text": "echo 161",
+      "autoSend": false
+    },
+    {
+      "id": "snip-162",
+      "name": "Snippet 162",
+      "text": "echo 162",
+      "autoSend": true
+    },
+    {
+      "id": "snip-163",
+      "name": "Snippet 163",
+      "text": "echo 163",
+      "autoSend": false
+    },
+    {
+      "id": "snip-164",
+      "name": "Snippet 164",
+      "text": "echo 164",
+      "autoSend": true
+    },
+    {
+      "id": "snip-165",
+      "name": "Snippet 165",
+      "text": "echo 165",
+      "autoSend": false,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-166",
+      "name": "Snippet 166",
+      "text": "echo 166",
+      "autoSend": true
+    },
+    {
+      "id": "snip-167",
+      "name": "Snippet 167",
+      "text": "echo 167",
+      "autoSend": false
+    },
+    {
+      "id": "snip-168",
+      "name": "Snippet 168",
+      "text": "echo 168",
+      "autoSend": true
+    },
+    {
+      "id": "snip-169",
+      "name": "Snippet 169",
+      "text": "echo 169",
+      "autoSend": false
+    },
+    {
+      "id": "snip-170",
+      "name": "Snippet 170",
+      "text": "echo 170",
+      "autoSend": true,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-171",
+      "name": "Snippet 171",
+      "text": "echo 171",
+      "autoSend": false
+    },
+    {
+      "id": "snip-172",
+      "name": "Snippet 172",
+      "text": "echo 172",
+      "autoSend": true
+    },
+    {
+      "id": "snip-173",
+      "name": "Snippet 173",
+      "text": "echo 173",
+      "autoSend": false
+    },
+    {
+      "id": "snip-174",
+      "name": "Snippet 174",
+      "text": "echo 174",
+      "autoSend": true
+    },
+    {
+      "id": "snip-175",
+      "name": "Snippet 175",
+      "text": "echo 175",
+      "autoSend": false,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-176",
+      "name": "Snippet 176",
+      "text": "echo 176",
+      "autoSend": true,
+      "projectId": "p-other"
+    },
+    {
+      "id": "snip-177",
+      "name": "Snippet 177",
+      "text": "git checkout {{branch}} # 177",
+      "values": {
+        "branch": "main"
+      },
+      "autoSend": false
+    },
+    {
+      "id": "snip-178",
+      "name": "Snippet 178",
+      "text": "echo 178",
+      "autoSend": true,
+      "color": "#38bdf8",
+      "icon": "🧪"
+    },
+    {
+      "id": "snip-179",
+      "name": "Snippet 179",
+      "text": "echo 179",
+      "autoSend": false
+    },
+    {
+      "id": "snip-180",
+      "name": "Snippet 180",
+      "text": "echo 180",
+      "autoSend": true,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-181",
+      "name": "Snippet 181",
+      "text": "echo 181",
+      "autoSend": false
+    },
+    {
+      "id": "snip-182",
+      "name": "Snippet 182",
+      "text": "echo 182",
+      "autoSend": true
+    },
+    {
+      "id": "snip-183",
+      "name": "Snippet 183",
+      "text": "echo 183",
+      "autoSend": false
+    },
+    {
+      "id": "snip-184",
+      "name": "Snippet 184",
+      "text": "echo 184",
+      "autoSend": true
+    },
+    {
+      "id": "snip-185",
+      "name": "Snippet 185",
+      "text": "echo 185",
+      "autoSend": false,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-186",
+      "name": "Snippet 186",
+      "text": "echo 186",
+      "autoSend": true
+    },
+    {
+      "id": "snip-187",
+      "name": "Snippet 187",
+      "text": "echo 187",
+      "autoSend": false,
+      "projectId": "p-other"
+    },
+    {
+      "id": "snip-188",
+      "name": "Snippet 188",
+      "text": "echo 188",
+      "autoSend": true
+    },
+    {
+      "id": "snip-189",
+      "name": "Snippet 189",
+      "text": "echo 189",
+      "autoSend": false
+    },
+    {
+      "id": "snip-190",
+      "name": "Snippet 190",
+      "text": "echo 190",
+      "autoSend": true,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-191",
+      "name": "Snippet 191",
+      "text": "echo 191",
+      "autoSend": false
+    },
+    {
+      "id": "snip-192",
+      "name": "Snippet 192",
+      "text": "echo 192",
+      "autoSend": true
+    },
+    {
+      "id": "snip-193",
+      "name": "Snippet 193",
+      "text": "echo 193",
+      "autoSend": false
+    },
+    {
+      "id": "snip-194",
+      "name": "Snippet 194",
+      "text": "echo 194",
+      "autoSend": true
+    },
+    {
+      "id": "snip-195",
+      "name": "Snippet 195",
+      "text": "echo 195",
+      "autoSend": false,
+      "projectId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "snip-196",
+      "name": "Snippet 196",
+      "text": "echo 196",
+      "autoSend": true
+    },
+    {
+      "id": "snip-dup",
+      "name": "Snippet 197",
+      "text": "echo 197",
+      "autoSend": false
+    },
+    {
+      "id": "snip-dup",
+      "name": "Snippet 198",
+      "text": "echo 198",
+      "autoSend": true,
+      "projectId": "p-other"
+    },
+    {
+      "id": "snip-dup",
+      "name": "Snippet 199",
+      "text": "echo 199",
+      "autoSend": false
     }
   ],
   "notes": [
     {
-      "id": "00000000-0000-4000-8000-000000000601",
-      "name": "Plan",
-      "text": "- [ ] koszyk\n- [x] logowanie",
+      "id": "note-0",
+      "name": "Notatka 0",
+      "text": "- [ ] zadanie 0\n- [x] gotowe\n#t0",
       "pinned": true,
+      "projectId": "00000000-0000-4000-8000-000000000101",
       "updatedAt": 1765000000000
     },
     {
-      "id": "00000000-0000-4000-8000-000000000602",
-      "name": "Zapytania",
-      "text": "select count(*) from orders;",
-      "projectId": "00000000-0000-4000-8000-000000000101",
-      "language": "sql",
+      "id": "note-1",
+      "name": "Notatka 1",
+      "text": "- [ ] zadanie 1\n- [x] gotowe\n#t1",
+      "color": "#22c55e",
       "updatedAt": 1765000001000
     },
     {
-      "id": "00000000-0000-4000-8000-000000000603",
-      "name": "Serwery",
-      "text": "## web-1\nrestart: systemctl restart shop",
-      "projectId": "00000000-0000-4000-8000-000000000102",
-      "color": "#22c55e",
+      "id": "note-2",
+      "name": "Notatka 2",
+      "text": "- [ ] zadanie 2\n- [x] gotowe\n#t2",
+      "language": "sql",
       "updatedAt": 1765000002000
+    },
+    {
+      "id": "note-3",
+      "name": "Notatka 3",
+      "text": "- [ ] zadanie 3\n- [x] gotowe\n#t3",
+      "updatedAt": 1765000003000
+    },
+    {
+      "id": "note-4",
+      "name": "Notatka 4",
+      "text": "- [ ] zadanie 4\n- [x] gotowe\n#t4",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000004000
+    },
+    {
+      "id": "note-5",
+      "name": "Notatka 5",
+      "text": "- [ ] zadanie 5\n- [x] gotowe\n#t5",
+      "updatedAt": 1765000005000
+    },
+    {
+      "id": "note-6",
+      "name": "Notatka 6",
+      "text": "- [ ] zadanie 6\n- [x] gotowe\n#t6",
+      "updatedAt": 1765000006000
+    },
+    {
+      "id": "note-7",
+      "name": "Notatka 7",
+      "text": "- [ ] zadanie 7\n- [x] gotowe\n#t0",
+      "updatedAt": 1765000007000
+    },
+    {
+      "id": "note-8",
+      "name": "Notatka 8",
+      "text": "- [ ] zadanie 8\n- [x] gotowe\n#t1",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000008000
+    },
+    {
+      "id": "note-9",
+      "name": "Notatka 9",
+      "text": "- [ ] zadanie 9\n- [x] gotowe\n#t2",
+      "projectId": "p-other",
+      "updatedAt": 1765000009000
+    },
+    {
+      "id": "note-10",
+      "name": "Notatka 10",
+      "text": "- [ ] zadanie 10\n- [x] gotowe\n#t3",
+      "pinned": true,
+      "updatedAt": 1765000010000
+    },
+    {
+      "id": "note-11",
+      "name": "Notatka 11",
+      "text": "- [ ] zadanie 11\n- [x] gotowe\n#t4",
+      "updatedAt": 1765000011000
+    },
+    {
+      "id": "note-12",
+      "name": "Notatka 12",
+      "text": "- [ ] zadanie 12\n- [x] gotowe\n#t5",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000012000
+    },
+    {
+      "id": "note-13",
+      "name": "Notatka 13",
+      "text": "- [ ] zadanie 13\n- [x] gotowe\n#t6",
+      "updatedAt": 1765000013000
+    },
+    {
+      "id": "note-14",
+      "name": "Notatka 14",
+      "text": "- [ ] zadanie 14\n- [x] gotowe\n#t0",
+      "updatedAt": 1765000014000
+    },
+    {
+      "id": "note-15",
+      "name": "Notatka 15",
+      "text": "- [ ] zadanie 15\n- [x] gotowe\n#t1",
+      "updatedAt": 1765000015000
+    },
+    {
+      "id": "note-16",
+      "name": "Notatka 16",
+      "text": "- [ ] zadanie 16\n- [x] gotowe\n#t2",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000016000
+    },
+    {
+      "id": "note-17",
+      "name": "Notatka 17",
+      "text": "- [ ] zadanie 17\n- [x] gotowe\n#t3",
+      "updatedAt": 1765000017000
+    },
+    {
+      "id": "note-18",
+      "name": "Notatka 18",
+      "text": "- [ ] zadanie 18\n- [x] gotowe\n#t4",
+      "projectId": "p-other",
+      "updatedAt": 1765000018000
+    },
+    {
+      "id": "note-19",
+      "name": "Notatka 19",
+      "text": "- [ ] zadanie 19\n- [x] gotowe\n#t5",
+      "updatedAt": 1765000019000
+    },
+    {
+      "id": "note-20",
+      "name": "Notatka 20",
+      "text": "- [ ] zadanie 20\n- [x] gotowe\n#t6",
+      "pinned": true,
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000020000
+    },
+    {
+      "id": "note-21",
+      "name": "Notatka 21",
+      "text": "- [ ] zadanie 21\n- [x] gotowe\n#t0",
+      "updatedAt": 1765000021000
+    },
+    {
+      "id": "note-22",
+      "name": "Notatka 22",
+      "text": "- [ ] zadanie 22\n- [x] gotowe\n#t1",
+      "updatedAt": 1765000022000
+    },
+    {
+      "id": "note-23",
+      "name": "Notatka 23",
+      "text": "- [ ] zadanie 23\n- [x] gotowe\n#t2",
+      "updatedAt": 1765000023000
+    },
+    {
+      "id": "note-24",
+      "name": "Notatka 24",
+      "text": "- [ ] zadanie 24\n- [x] gotowe\n#t3",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000024000
+    },
+    {
+      "id": "note-25",
+      "name": "Notatka 25",
+      "text": "- [ ] zadanie 25\n- [x] gotowe\n#t4",
+      "updatedAt": 1765000025000
+    },
+    {
+      "id": "note-26",
+      "name": "Notatka 26",
+      "text": "- [ ] zadanie 26\n- [x] gotowe\n#t5",
+      "color": "#22c55e",
+      "updatedAt": 1765000026000
+    },
+    {
+      "id": "note-27",
+      "name": "Notatka 27",
+      "text": "- [ ] zadanie 27\n- [x] gotowe\n#t6",
+      "projectId": "p-other",
+      "updatedAt": 1765000027000
+    },
+    {
+      "id": "note-28",
+      "name": "Notatka 28",
+      "text": "- [ ] zadanie 28\n- [x] gotowe\n#t0",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000028000
+    },
+    {
+      "id": "note-29",
+      "name": "Notatka 29",
+      "text": "- [ ] zadanie 29\n- [x] gotowe\n#t1",
+      "updatedAt": 1765000029000
+    },
+    {
+      "id": "note-30",
+      "name": "Notatka 30",
+      "text": "- [ ] zadanie 30\n- [x] gotowe\n#t2",
+      "pinned": true,
+      "updatedAt": 1765000030000
+    },
+    {
+      "id": "note-31",
+      "name": "Notatka 31",
+      "text": "- [ ] zadanie 31\n- [x] gotowe\n#t3",
+      "updatedAt": 1765000031000
+    },
+    {
+      "id": "note-32",
+      "name": "Notatka 32",
+      "text": "- [ ] zadanie 32\n- [x] gotowe\n#t4",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000032000
+    },
+    {
+      "id": "note-33",
+      "name": "Notatka 33",
+      "text": "- [ ] zadanie 33\n- [x] gotowe\n#t5",
+      "updatedAt": 1765000033000
+    },
+    {
+      "id": "note-34",
+      "name": "Notatka 34",
+      "text": "- [ ] zadanie 34\n- [x] gotowe\n#t6",
+      "updatedAt": 1765000034000
+    },
+    {
+      "id": "note-35",
+      "name": "Notatka 35",
+      "text": "- [ ] zadanie 35\n- [x] gotowe\n#t0",
+      "updatedAt": 1765000035000
+    },
+    {
+      "id": "note-36",
+      "name": "Notatka 36",
+      "text": "- [ ] zadanie 36\n- [x] gotowe\n#t1",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000036000
+    },
+    {
+      "id": "note-37",
+      "name": "Notatka 37",
+      "text": "- [ ] zadanie 37\n- [x] gotowe\n#t2",
+      "updatedAt": 1765000037000
+    },
+    {
+      "id": "note-38",
+      "name": "Notatka 38",
+      "text": "- [ ] zadanie 38\n- [x] gotowe\n#t3",
+      "updatedAt": 1765000038000
+    },
+    {
+      "id": "note-39",
+      "name": "Notatka 39",
+      "text": "- [ ] zadanie 39\n- [x] gotowe\n#t4",
+      "updatedAt": 1765000039000
+    },
+    {
+      "id": "note-40",
+      "name": "Notatka 40",
+      "text": "- [ ] zadanie 40\n- [x] gotowe\n#t5",
+      "pinned": true,
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000040000
+    },
+    {
+      "id": "note-41",
+      "name": "Notatka 41",
+      "text": "- [ ] zadanie 41\n- [x] gotowe\n#t6",
+      "updatedAt": 1765000041000
+    },
+    {
+      "id": "note-42",
+      "name": "Notatka 42",
+      "text": "- [ ] zadanie 42\n- [x] gotowe\n#t0",
+      "updatedAt": 1765000042000
+    },
+    {
+      "id": "note-43",
+      "name": "Notatka 43",
+      "text": "- [ ] zadanie 43\n- [x] gotowe\n#t1",
+      "updatedAt": 1765000043000
+    },
+    {
+      "id": "note-44",
+      "name": "Notatka 44",
+      "text": "- [ ] zadanie 44\n- [x] gotowe\n#t2",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000044000
+    },
+    {
+      "id": "note-45",
+      "name": "Notatka 45",
+      "text": "- [ ] zadanie 45\n- [x] gotowe\n#t3",
+      "projectId": "p-other",
+      "updatedAt": 1765000045000
+    },
+    {
+      "id": "note-46",
+      "name": "Notatka 46",
+      "text": "- [ ] zadanie 46\n- [x] gotowe\n#t4",
+      "updatedAt": 1765000046000
+    },
+    {
+      "id": "note-47",
+      "name": "Notatka 47",
+      "text": "- [ ] zadanie 47\n- [x] gotowe\n#t5",
+      "updatedAt": 1765000047000
+    },
+    {
+      "id": "note-48",
+      "name": "Notatka 48",
+      "text": "- [ ] zadanie 48\n- [x] gotowe\n#t6",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000048000
+    },
+    {
+      "id": "note-49",
+      "name": "Notatka 49",
+      "text": "- [ ] zadanie 49\n- [x] gotowe\n#t0",
+      "updatedAt": 1765000049000
+    },
+    {
+      "id": "note-50",
+      "name": "Notatka 50",
+      "text": "- [ ] zadanie 50\n- [x] gotowe\n#t1",
+      "pinned": true,
+      "updatedAt": 1765000050000
+    },
+    {
+      "id": "note-51",
+      "name": "Notatka 51",
+      "text": "- [ ] zadanie 51\n- [x] gotowe\n#t2",
+      "color": "#22c55e",
+      "updatedAt": 1765000051000
+    },
+    {
+      "id": "note-52",
+      "name": "Notatka 52",
+      "text": "- [ ] zadanie 52\n- [x] gotowe\n#t3",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "language": "sql",
+      "updatedAt": 1765000052000
+    },
+    {
+      "id": "note-53",
+      "name": "Notatka 53",
+      "text": "- [ ] zadanie 53\n- [x] gotowe\n#t4",
+      "updatedAt": 1765000053000
+    },
+    {
+      "id": "note-54",
+      "name": "Notatka 54",
+      "text": "- [ ] zadanie 54\n- [x] gotowe\n#t5",
+      "projectId": "p-other",
+      "updatedAt": 1765000054000
+    },
+    {
+      "id": "note-55",
+      "name": "Notatka 55",
+      "text": "- [ ] zadanie 55\n- [x] gotowe\n#t6",
+      "updatedAt": 1765000055000
+    },
+    {
+      "id": "note-56",
+      "name": "Notatka 56",
+      "text": "- [ ] zadanie 56\n- [x] gotowe\n#t0",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000056000
+    },
+    {
+      "id": "note-57",
+      "name": "Notatka 57",
+      "text": "- [ ] zadanie 57\n- [x] gotowe\n#t1",
+      "updatedAt": 1765000057000
+    },
+    {
+      "id": "note-58",
+      "name": "Notatka 58",
+      "text": "- [ ] zadanie 58\n- [x] gotowe\n#t2",
+      "updatedAt": 1765000058000
+    },
+    {
+      "id": "note-59",
+      "name": "Notatka 59",
+      "text": "- [ ] zadanie 59\n- [x] gotowe\n#t3",
+      "updatedAt": 1765000059000
+    },
+    {
+      "id": "note-60",
+      "name": "Notatka 60",
+      "text": "- [ ] zadanie 60\n- [x] gotowe\n#t4",
+      "pinned": true,
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000060000
+    },
+    {
+      "id": "note-61",
+      "name": "Notatka 61",
+      "text": "- [ ] zadanie 61\n- [x] gotowe\n#t5",
+      "updatedAt": 1765000061000
+    },
+    {
+      "id": "note-62",
+      "name": "Notatka 62",
+      "text": "- [ ] zadanie 62\n- [x] gotowe\n#t6",
+      "updatedAt": 1765000062000
+    },
+    {
+      "id": "note-63",
+      "name": "Notatka 63",
+      "text": "- [ ] zadanie 63\n- [x] gotowe\n#t0",
+      "projectId": "p-other",
+      "updatedAt": 1765000063000
+    },
+    {
+      "id": "note-64",
+      "name": "Notatka 64",
+      "text": "- [ ] zadanie 64\n- [x] gotowe\n#t1",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000064000
+    },
+    {
+      "id": "note-65",
+      "name": "Notatka 65",
+      "text": "- [ ] zadanie 65\n- [x] gotowe\n#t2",
+      "updatedAt": 1765000065000
+    },
+    {
+      "id": "note-66",
+      "name": "Notatka 66",
+      "text": "- [ ] zadanie 66\n- [x] gotowe\n#t3",
+      "updatedAt": 1765000066000
+    },
+    {
+      "id": "note-67",
+      "name": "Notatka 67",
+      "text": "- [ ] zadanie 67\n- [x] gotowe\n#t4",
+      "updatedAt": 1765000067000
+    },
+    {
+      "id": "note-68",
+      "name": "Notatka 68",
+      "text": "- [ ] zadanie 68\n- [x] gotowe\n#t5",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000068000
+    },
+    {
+      "id": "note-69",
+      "name": "Notatka 69",
+      "text": "- [ ] zadanie 69\n- [x] gotowe\n#t6",
+      "updatedAt": 1765000069000
+    },
+    {
+      "id": "note-70",
+      "name": "Notatka 70",
+      "text": "- [ ] zadanie 70\n- [x] gotowe\n#t0",
+      "pinned": true,
+      "updatedAt": 1765000070000
+    },
+    {
+      "id": "note-71",
+      "name": "Notatka 71",
+      "text": "- [ ] zadanie 71\n- [x] gotowe\n#t1",
+      "updatedAt": 1765000071000
+    },
+    {
+      "id": "note-72",
+      "name": "Notatka 72",
+      "text": "- [ ] zadanie 72\n- [x] gotowe\n#t2",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000072000
+    },
+    {
+      "id": "note-73",
+      "name": "Notatka 73",
+      "text": "- [ ] zadanie 73\n- [x] gotowe\n#t3",
+      "updatedAt": 1765000073000
+    },
+    {
+      "id": "note-74",
+      "name": "Notatka 74",
+      "text": "- [ ] zadanie 74\n- [x] gotowe\n#t4",
+      "updatedAt": 1765000074000
+    },
+    {
+      "id": "note-75",
+      "name": "Notatka 75",
+      "text": "- [ ] zadanie 75\n- [x] gotowe\n#t5",
+      "updatedAt": 1765000075000
+    },
+    {
+      "id": "note-76",
+      "name": "Notatka 76",
+      "text": "- [ ] zadanie 76\n- [x] gotowe\n#t6",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "color": "#22c55e",
+      "updatedAt": 1765000076000
+    },
+    {
+      "id": "note-77",
+      "name": "Notatka 77",
+      "text": "- [ ] zadanie 77\n- [x] gotowe\n#t0",
+      "updatedAt": 1765000077000
+    },
+    {
+      "id": "note-78",
+      "name": "Notatka 78",
+      "text": "- [ ] zadanie 78\n- [x] gotowe\n#t1",
+      "updatedAt": 1765000078000
+    },
+    {
+      "id": "note-79",
+      "name": "Notatka 79",
+      "text": "- [ ] zadanie 79\n- [x] gotowe\n#t2",
+      "updatedAt": 1765000079000
+    },
+    {
+      "id": "note-80",
+      "name": "Notatka 80",
+      "text": "- [ ] zadanie 80\n- [x] gotowe\n#t3",
+      "pinned": true,
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000080000
+    },
+    {
+      "id": "note-81",
+      "name": "Notatka 81",
+      "text": "- [ ] zadanie 81\n- [x] gotowe\n#t4",
+      "projectId": "p-other",
+      "updatedAt": 1765000081000
+    },
+    {
+      "id": "note-82",
+      "name": "Notatka 82",
+      "text": "- [ ] zadanie 82\n- [x] gotowe\n#t5",
+      "updatedAt": 1765000082000
+    },
+    {
+      "id": "note-83",
+      "name": "Notatka 83",
+      "text": "- [ ] zadanie 83\n- [x] gotowe\n#t6",
+      "updatedAt": 1765000083000
+    },
+    {
+      "id": "note-84",
+      "name": "Notatka 84",
+      "text": "- [ ] zadanie 84\n- [x] gotowe\n#t0",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000084000
+    },
+    {
+      "id": "note-85",
+      "name": "Notatka 85",
+      "text": "- [ ] zadanie 85\n- [x] gotowe\n#t1",
+      "updatedAt": 1765000085000
+    },
+    {
+      "id": "note-86",
+      "name": "Notatka 86",
+      "text": "- [ ] zadanie 86\n- [x] gotowe\n#t2",
+      "updatedAt": 1765000086000
+    },
+    {
+      "id": "note-87",
+      "name": "Notatka 87",
+      "text": "- [ ] zadanie 87\n- [x] gotowe\n#t3",
+      "updatedAt": 1765000087000
+    },
+    {
+      "id": "note-88",
+      "name": "Notatka 88",
+      "text": "- [ ] zadanie 88\n- [x] gotowe\n#t4",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000088000
+    },
+    {
+      "id": "note-89",
+      "name": "Notatka 89",
+      "text": "- [ ] zadanie 89\n- [x] gotowe\n#t5",
+      "updatedAt": 1765000089000
+    },
+    {
+      "id": "note-90",
+      "name": "Notatka 90",
+      "text": "- [ ] zadanie 90\n- [x] gotowe\n#t6",
+      "pinned": true,
+      "projectId": "p-other",
+      "updatedAt": 1765000090000
+    },
+    {
+      "id": "note-91",
+      "name": "Notatka 91",
+      "text": "- [ ] zadanie 91\n- [x] gotowe\n#t0",
+      "updatedAt": 1765000091000
+    },
+    {
+      "id": "note-92",
+      "name": "Notatka 92",
+      "text": "- [ ] zadanie 92\n- [x] gotowe\n#t1",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000092000
+    },
+    {
+      "id": "note-93",
+      "name": "Notatka 93",
+      "text": "- [ ] zadanie 93\n- [x] gotowe\n#t2",
+      "updatedAt": 1765000093000
+    },
+    {
+      "id": "note-94",
+      "name": "Notatka 94",
+      "text": "- [ ] zadanie 94\n- [x] gotowe\n#t3",
+      "updatedAt": 1765000094000
+    },
+    {
+      "id": "note-95",
+      "name": "Notatka 95",
+      "text": "- [ ] zadanie 95\n- [x] gotowe\n#t4",
+      "updatedAt": 1765000095000
+    },
+    {
+      "id": "note-96",
+      "name": "Notatka 96",
+      "text": "- [ ] zadanie 96\n- [x] gotowe\n#t5",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000096000
+    },
+    {
+      "id": "note-97",
+      "name": "Notatka 97",
+      "text": "- [ ] zadanie 97\n- [x] gotowe\n#t6",
+      "updatedAt": 1765000097000
+    },
+    {
+      "id": "note-98",
+      "name": "Notatka 98",
+      "text": "- [ ] zadanie 98\n- [x] gotowe\n#t0",
+      "updatedAt": 1765000098000
+    },
+    {
+      "id": "note-99",
+      "name": "Notatka 99",
+      "text": "- [ ] zadanie 99\n- [x] gotowe\n#t1",
+      "projectId": "p-other",
+      "updatedAt": 1765000099000
+    },
+    {
+      "id": "note-100",
+      "name": "Notatka 100",
+      "text": "- [ ] zadanie 100\n- [x] gotowe\n#t2",
+      "pinned": true,
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000100000
+    },
+    {
+      "id": "note-101",
+      "name": "Notatka 101",
+      "text": "- [ ] zadanie 101\n- [x] gotowe\n#t3",
+      "color": "#22c55e",
+      "updatedAt": 1765000101000
+    },
+    {
+      "id": "note-102",
+      "name": "Notatka 102",
+      "text": "- [ ] zadanie 102\n- [x] gotowe\n#t4",
+      "language": "sql",
+      "updatedAt": 1765000102000
+    },
+    {
+      "id": "note-103",
+      "name": "Notatka 103",
+      "text": "- [ ] zadanie 103\n- [x] gotowe\n#t5",
+      "updatedAt": 1765000103000
+    },
+    {
+      "id": "note-104",
+      "name": "Notatka 104",
+      "text": "- [ ] zadanie 104\n- [x] gotowe\n#t6",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000104000
+    },
+    {
+      "id": "note-105",
+      "name": "Notatka 105",
+      "text": "- [ ] zadanie 105\n- [x] gotowe\n#t0",
+      "updatedAt": 1765000105000
+    },
+    {
+      "id": "note-106",
+      "name": "Notatka 106",
+      "text": "- [ ] zadanie 106\n- [x] gotowe\n#t1",
+      "updatedAt": 1765000106000
+    },
+    {
+      "id": "note-107",
+      "name": "Notatka 107",
+      "text": "- [ ] zadanie 107\n- [x] gotowe\n#t2",
+      "updatedAt": 1765000107000
+    },
+    {
+      "id": "note-108",
+      "name": "Notatka 108",
+      "text": "- [ ] zadanie 108\n- [x] gotowe\n#t3",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000108000
+    },
+    {
+      "id": "note-109",
+      "name": "Notatka 109",
+      "text": "- [ ] zadanie 109\n- [x] gotowe\n#t4",
+      "updatedAt": 1765000109000
+    },
+    {
+      "id": "note-110",
+      "name": "Notatka 110",
+      "text": "- [ ] zadanie 110\n- [x] gotowe\n#t5",
+      "pinned": true,
+      "updatedAt": 1765000110000
+    },
+    {
+      "id": "note-111",
+      "name": "Notatka 111",
+      "text": "- [ ] zadanie 111\n- [x] gotowe\n#t6",
+      "updatedAt": 1765000111000
+    },
+    {
+      "id": "note-112",
+      "name": "Notatka 112",
+      "text": "- [ ] zadanie 112\n- [x] gotowe\n#t0",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000112000
+    },
+    {
+      "id": "note-113",
+      "name": "Notatka 113",
+      "text": "- [ ] zadanie 113\n- [x] gotowe\n#t1",
+      "updatedAt": 1765000113000
+    },
+    {
+      "id": "note-114",
+      "name": "Notatka 114",
+      "text": "- [ ] zadanie 114\n- [x] gotowe\n#t2",
+      "updatedAt": 1765000114000
+    },
+    {
+      "id": "note-115",
+      "name": "Notatka 115",
+      "text": "- [ ] zadanie 115\n- [x] gotowe\n#t3",
+      "updatedAt": 1765000115000
+    },
+    {
+      "id": "note-116",
+      "name": "Notatka 116",
+      "text": "- [ ] zadanie 116\n- [x] gotowe\n#t4",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000116000
+    },
+    {
+      "id": "note-117",
+      "name": "Notatka 117",
+      "text": "- [ ] zadanie 117\n- [x] gotowe\n#t5",
+      "projectId": "p-other",
+      "updatedAt": 1765000117000
+    },
+    {
+      "id": "note-118",
+      "name": "Notatka 118",
+      "text": "- [ ] zadanie 118\n- [x] gotowe\n#t6",
+      "updatedAt": 1765000118000
+    },
+    {
+      "id": "note-119",
+      "name": "Notatka 119",
+      "text": "- [ ] zadanie 119\n- [x] gotowe\n#t0",
+      "updatedAt": 1765000119000
+    },
+    {
+      "id": "note-120",
+      "name": "Notatka 120",
+      "text": "- [ ] zadanie 120\n- [x] gotowe\n#t1",
+      "pinned": true,
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000120000
+    },
+    {
+      "id": "note-121",
+      "name": "Notatka 121",
+      "text": "- [ ] zadanie 121\n- [x] gotowe\n#t2",
+      "updatedAt": 1765000121000
+    },
+    {
+      "id": "note-122",
+      "name": "Notatka 122",
+      "text": "- [ ] zadanie 122\n- [x] gotowe\n#t3",
+      "updatedAt": 1765000122000
+    },
+    {
+      "id": "note-123",
+      "name": "Notatka 123",
+      "text": "- [ ] zadanie 123\n- [x] gotowe\n#t4",
+      "updatedAt": 1765000123000
+    },
+    {
+      "id": "note-124",
+      "name": "Notatka 124",
+      "text": "- [ ] zadanie 124\n- [x] gotowe\n#t5",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000124000
+    },
+    {
+      "id": "note-125",
+      "name": "Notatka 125",
+      "text": "- [ ] zadanie 125\n- [x] gotowe\n#t6",
+      "updatedAt": 1765000125000
+    },
+    {
+      "id": "note-126",
+      "name": "Notatka 126",
+      "text": "- [ ] zadanie 126\n- [x] gotowe\n#t0",
+      "projectId": "p-other",
+      "color": "#22c55e",
+      "updatedAt": 1765000126000
+    },
+    {
+      "id": "note-127",
+      "name": "Notatka 127",
+      "text": "- [ ] zadanie 127\n- [x] gotowe\n#t1",
+      "updatedAt": 1765000127000
+    },
+    {
+      "id": "note-128",
+      "name": "Notatka 128",
+      "text": "- [ ] zadanie 128\n- [x] gotowe\n#t2",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000128000
+    },
+    {
+      "id": "note-129",
+      "name": "Notatka 129",
+      "text": "- [ ] zadanie 129\n- [x] gotowe\n#t3",
+      "updatedAt": 1765000129000
+    },
+    {
+      "id": "note-130",
+      "name": "Notatka 130",
+      "text": "- [ ] zadanie 130\n- [x] gotowe\n#t4",
+      "pinned": true,
+      "updatedAt": 1765000130000
+    },
+    {
+      "id": "note-131",
+      "name": "Notatka 131",
+      "text": "- [ ] zadanie 131\n- [x] gotowe\n#t5",
+      "updatedAt": 1765000131000
+    },
+    {
+      "id": "note-132",
+      "name": "Notatka 132",
+      "text": "- [ ] zadanie 132\n- [x] gotowe\n#t6",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000132000
+    },
+    {
+      "id": "note-133",
+      "name": "Notatka 133",
+      "text": "- [ ] zadanie 133\n- [x] gotowe\n#t0",
+      "updatedAt": 1765000133000
+    },
+    {
+      "id": "note-134",
+      "name": "Notatka 134",
+      "text": "- [ ] zadanie 134\n- [x] gotowe\n#t1",
+      "updatedAt": 1765000134000
+    },
+    {
+      "id": "note-135",
+      "name": "Notatka 135",
+      "text": "- [ ] zadanie 135\n- [x] gotowe\n#t2",
+      "projectId": "p-other",
+      "updatedAt": 1765000135000
+    },
+    {
+      "id": "note-136",
+      "name": "Notatka 136",
+      "text": "- [ ] zadanie 136\n- [x] gotowe\n#t3",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000136000
+    },
+    {
+      "id": "note-137",
+      "name": "Notatka 137",
+      "text": "- [ ] zadanie 137\n- [x] gotowe\n#t4",
+      "updatedAt": 1765000137000
+    },
+    {
+      "id": "note-138",
+      "name": "Notatka 138",
+      "text": "- [ ] zadanie 138\n- [x] gotowe\n#t5",
+      "updatedAt": 1765000138000
+    },
+    {
+      "id": "note-139",
+      "name": "Notatka 139",
+      "text": "- [ ] zadanie 139\n- [x] gotowe\n#t6",
+      "updatedAt": 1765000139000
+    },
+    {
+      "id": "note-140",
+      "name": "Notatka 140",
+      "text": "- [ ] zadanie 140\n- [x] gotowe\n#t0",
+      "pinned": true,
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000140000
+    },
+    {
+      "id": "note-141",
+      "name": "Notatka 141",
+      "text": "- [ ] zadanie 141\n- [x] gotowe\n#t1",
+      "updatedAt": 1765000141000
+    },
+    {
+      "id": "note-142",
+      "name": "Notatka 142",
+      "text": "- [ ] zadanie 142\n- [x] gotowe\n#t2",
+      "updatedAt": 1765000142000
+    },
+    {
+      "id": "note-143",
+      "name": "Notatka 143",
+      "text": "- [ ] zadanie 143\n- [x] gotowe\n#t3",
+      "updatedAt": 1765000143000
+    },
+    {
+      "id": "note-144",
+      "name": "Notatka 144",
+      "text": "- [ ] zadanie 144\n- [x] gotowe\n#t4",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000144000
+    },
+    {
+      "id": "note-145",
+      "name": "Notatka 145",
+      "text": "- [ ] zadanie 145\n- [x] gotowe\n#t5",
+      "updatedAt": 1765000145000
+    },
+    {
+      "id": "note-146",
+      "name": "Notatka 146",
+      "text": "- [ ] zadanie 146\n- [x] gotowe\n#t6",
+      "updatedAt": 1765000146000
+    },
+    {
+      "id": "note-147",
+      "name": "Notatka 147",
+      "text": "- [ ] zadanie 147\n- [x] gotowe\n#t0",
+      "updatedAt": 1765000147000
+    },
+    {
+      "id": "note-148",
+      "name": "Notatka 148",
+      "text": "- [ ] zadanie 148\n- [x] gotowe\n#t1",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000148000
+    },
+    {
+      "id": "note-149",
+      "name": "Notatka 149",
+      "text": "- [ ] zadanie 149\n- [x] gotowe\n#t2",
+      "updatedAt": 1765000149000
+    },
+    {
+      "id": "note-150",
+      "name": "Notatka 150",
+      "text": "- [ ] zadanie 150\n- [x] gotowe\n#t3",
+      "pinned": true,
+      "updatedAt": 1765000150000
+    },
+    {
+      "id": "note-151",
+      "name": "Notatka 151",
+      "text": "- [ ] zadanie 151\n- [x] gotowe\n#t4",
+      "color": "#22c55e",
+      "updatedAt": 1765000151000
+    },
+    {
+      "id": "note-152",
+      "name": "Notatka 152",
+      "text": "- [ ] zadanie 152\n- [x] gotowe\n#t5",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "language": "sql",
+      "updatedAt": 1765000152000
+    },
+    {
+      "id": "note-153",
+      "name": "Notatka 153",
+      "text": "- [ ] zadanie 153\n- [x] gotowe\n#t6",
+      "projectId": "p-other",
+      "updatedAt": 1765000153000
+    },
+    {
+      "id": "note-154",
+      "name": "Notatka 154",
+      "text": "- [ ] zadanie 154\n- [x] gotowe\n#t0",
+      "updatedAt": 1765000154000
+    },
+    {
+      "id": "note-155",
+      "name": "Notatka 155",
+      "text": "- [ ] zadanie 155\n- [x] gotowe\n#t1",
+      "updatedAt": 1765000155000
+    },
+    {
+      "id": "note-156",
+      "name": "Notatka 156",
+      "text": "- [ ] zadanie 156\n- [x] gotowe\n#t2",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000156000
+    },
+    {
+      "id": "note-157",
+      "name": "Notatka 157",
+      "text": "- [ ] zadanie 157\n- [x] gotowe\n#t3",
+      "updatedAt": 1765000157000
+    },
+    {
+      "id": "note-158",
+      "name": "Notatka 158",
+      "text": "- [ ] zadanie 158\n- [x] gotowe\n#t4",
+      "updatedAt": 1765000158000
+    },
+    {
+      "id": "note-159",
+      "name": "Notatka 159",
+      "text": "- [ ] zadanie 159\n- [x] gotowe\n#t5",
+      "updatedAt": 1765000159000
+    },
+    {
+      "id": "note-160",
+      "name": "Notatka 160",
+      "text": "- [ ] zadanie 160\n- [x] gotowe\n#t6",
+      "pinned": true,
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000160000
+    },
+    {
+      "id": "note-161",
+      "name": "Notatka 161",
+      "text": "- [ ] zadanie 161\n- [x] gotowe\n#t0",
+      "updatedAt": 1765000161000
+    },
+    {
+      "id": "note-162",
+      "name": "Notatka 162",
+      "text": "- [ ] zadanie 162\n- [x] gotowe\n#t1",
+      "projectId": "p-other",
+      "updatedAt": 1765000162000
+    },
+    {
+      "id": "note-163",
+      "name": "Notatka 163",
+      "text": "- [ ] zadanie 163\n- [x] gotowe\n#t2",
+      "updatedAt": 1765000163000
+    },
+    {
+      "id": "note-164",
+      "name": "Notatka 164",
+      "text": "- [ ] zadanie 164\n- [x] gotowe\n#t3",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000164000
+    },
+    {
+      "id": "note-165",
+      "name": "Notatka 165",
+      "text": "- [ ] zadanie 165\n- [x] gotowe\n#t4",
+      "updatedAt": 1765000165000
+    },
+    {
+      "id": "note-166",
+      "name": "Notatka 166",
+      "text": "- [ ] zadanie 166\n- [x] gotowe\n#t5",
+      "updatedAt": 1765000166000
+    },
+    {
+      "id": "note-167",
+      "name": "Notatka 167",
+      "text": "- [ ] zadanie 167\n- [x] gotowe\n#t6",
+      "updatedAt": 1765000167000
+    },
+    {
+      "id": "note-168",
+      "name": "Notatka 168",
+      "text": "- [ ] zadanie 168\n- [x] gotowe\n#t0",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000168000
+    },
+    {
+      "id": "note-169",
+      "name": "Notatka 169",
+      "text": "- [ ] zadanie 169\n- [x] gotowe\n#t1",
+      "updatedAt": 1765000169000
+    },
+    {
+      "id": "note-170",
+      "name": "Notatka 170",
+      "text": "- [ ] zadanie 170\n- [x] gotowe\n#t2",
+      "pinned": true,
+      "updatedAt": 1765000170000
+    },
+    {
+      "id": "note-171",
+      "name": "Notatka 171",
+      "text": "- [ ] zadanie 171\n- [x] gotowe\n#t3",
+      "projectId": "p-other",
+      "updatedAt": 1765000171000
+    },
+    {
+      "id": "note-172",
+      "name": "Notatka 172",
+      "text": "- [ ] zadanie 172\n- [x] gotowe\n#t4",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000172000
+    },
+    {
+      "id": "note-173",
+      "name": "Notatka 173",
+      "text": "- [ ] zadanie 173\n- [x] gotowe\n#t5",
+      "updatedAt": 1765000173000
+    },
+    {
+      "id": "note-174",
+      "name": "Notatka 174",
+      "text": "- [ ] zadanie 174\n- [x] gotowe\n#t6",
+      "updatedAt": 1765000174000
+    },
+    {
+      "id": "note-175",
+      "name": "Notatka 175",
+      "text": "- [ ] zadanie 175\n- [x] gotowe\n#t0",
+      "updatedAt": 1765000175000
+    },
+    {
+      "id": "note-176",
+      "name": "Notatka 176",
+      "text": "- [ ] zadanie 176\n- [x] gotowe\n#t1",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "color": "#22c55e",
+      "updatedAt": 1765000176000
+    },
+    {
+      "id": "note-177",
+      "name": "Notatka 177",
+      "text": "- [ ] zadanie 177\n- [x] gotowe\n#t2",
+      "updatedAt": 1765000177000
+    },
+    {
+      "id": "note-178",
+      "name": "Notatka 178",
+      "text": "- [ ] zadanie 178\n- [x] gotowe\n#t3",
+      "updatedAt": 1765000178000
+    },
+    {
+      "id": "note-179",
+      "name": "Notatka 179",
+      "text": "- [ ] zadanie 179\n- [x] gotowe\n#t4",
+      "updatedAt": 1765000179000
+    },
+    {
+      "id": "note-180",
+      "name": "Notatka 180",
+      "text": "- [ ] zadanie 180\n- [x] gotowe\n#t5",
+      "pinned": true,
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000180000
+    },
+    {
+      "id": "note-181",
+      "name": "Notatka 181",
+      "text": "- [ ] zadanie 181\n- [x] gotowe\n#t6",
+      "updatedAt": 1765000181000
+    },
+    {
+      "id": "note-182",
+      "name": "Notatka 182",
+      "text": "- [ ] zadanie 182\n- [x] gotowe\n#t0",
+      "updatedAt": 1765000182000
+    },
+    {
+      "id": "note-183",
+      "name": "Notatka 183",
+      "text": "- [ ] zadanie 183\n- [x] gotowe\n#t1",
+      "updatedAt": 1765000183000
+    },
+    {
+      "id": "note-184",
+      "name": "Notatka 184",
+      "text": "- [ ] zadanie 184\n- [x] gotowe\n#t2",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000184000
+    },
+    {
+      "id": "note-185",
+      "name": "Notatka 185",
+      "text": "- [ ] zadanie 185\n- [x] gotowe\n#t3",
+      "updatedAt": 1765000185000
+    },
+    {
+      "id": "note-186",
+      "name": "Notatka 186",
+      "text": "- [ ] zadanie 186\n- [x] gotowe\n#t4",
+      "updatedAt": 1765000186000
+    },
+    {
+      "id": "note-187",
+      "name": "Notatka 187",
+      "text": "- [ ] zadanie 187\n- [x] gotowe\n#t5",
+      "updatedAt": 1765000187000
+    },
+    {
+      "id": "note-188",
+      "name": "Notatka 188",
+      "text": "- [ ] zadanie 188\n- [x] gotowe\n#t6",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000188000
+    },
+    {
+      "id": "note-189",
+      "name": "Notatka 189",
+      "text": "- [ ] zadanie 189\n- [x] gotowe\n#t0",
+      "projectId": "p-other",
+      "updatedAt": 1765000189000
+    },
+    {
+      "id": "note-190",
+      "name": "Notatka 190",
+      "text": "- [ ] zadanie 190\n- [x] gotowe\n#t1",
+      "pinned": true,
+      "updatedAt": 1765000190000
+    },
+    {
+      "id": "note-191",
+      "name": "Notatka 191",
+      "text": "- [ ] zadanie 191\n- [x] gotowe\n#t2",
+      "updatedAt": 1765000191000
+    },
+    {
+      "id": "note-192",
+      "name": "Notatka 192",
+      "text": "- [ ] zadanie 192\n- [x] gotowe\n#t3",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000192000
+    },
+    {
+      "id": "note-193",
+      "name": "Notatka 193",
+      "text": "- [ ] zadanie 193\n- [x] gotowe\n#t4",
+      "updatedAt": 1765000193000
+    },
+    {
+      "id": "note-194",
+      "name": "Notatka 194",
+      "text": "- [ ] zadanie 194\n- [x] gotowe\n#t5",
+      "updatedAt": 1765000194000
+    },
+    {
+      "id": "note-195",
+      "name": "Notatka 195",
+      "text": "- [ ] zadanie 195\n- [x] gotowe\n#t6",
+      "updatedAt": 1765000195000
+    },
+    {
+      "id": "note-196",
+      "name": "Notatka 196",
+      "text": "- [ ] zadanie 196\n- [x] gotowe\n#t0",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000196000
+    },
+    {
+      "id": "note-197",
+      "name": "Notatka 197",
+      "text": "- [ ] zadanie 197\n- [x] gotowe\n#t1",
+      "updatedAt": 1765000197000
+    },
+    {
+      "id": "note-198",
+      "name": "Notatka 198",
+      "text": "- [ ] zadanie 198\n- [x] gotowe\n#t2",
+      "projectId": "p-other",
+      "updatedAt": 1765000198000
+    },
+    {
+      "id": "note-199",
+      "name": "Notatka 199",
+      "text": "- [ ] zadanie 199\n- [x] gotowe\n#t3",
+      "updatedAt": 1765000199000
+    },
+    {
+      "id": "note-200",
+      "name": "Notatka 200",
+      "text": "- [ ] zadanie 200\n- [x] gotowe\n#t4",
+      "pinned": true,
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000200000
+    },
+    {
+      "id": "note-201",
+      "name": "Notatka 201",
+      "text": "- [ ] zadanie 201\n- [x] gotowe\n#t5",
+      "color": "#22c55e",
+      "updatedAt": 1765000201000
+    },
+    {
+      "id": "note-202",
+      "name": "Notatka 202",
+      "text": "- [ ] zadanie 202\n- [x] gotowe\n#t6",
+      "language": "sql",
+      "updatedAt": 1765000202000
+    },
+    {
+      "id": "note-203",
+      "name": "Notatka 203",
+      "text": "- [ ] zadanie 203\n- [x] gotowe\n#t0",
+      "updatedAt": 1765000203000
+    },
+    {
+      "id": "note-204",
+      "name": "Notatka 204",
+      "text": "- [ ] zadanie 204\n- [x] gotowe\n#t1",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000204000
+    },
+    {
+      "id": "note-205",
+      "name": "Notatka 205",
+      "text": "- [ ] zadanie 205\n- [x] gotowe\n#t2",
+      "updatedAt": 1765000205000
+    },
+    {
+      "id": "note-206",
+      "name": "Notatka 206",
+      "text": "- [ ] zadanie 206\n- [x] gotowe\n#t3",
+      "updatedAt": 1765000206000
+    },
+    {
+      "id": "note-207",
+      "name": "Notatka 207",
+      "text": "- [ ] zadanie 207\n- [x] gotowe\n#t4",
+      "projectId": "p-other",
+      "updatedAt": 1765000207000
+    },
+    {
+      "id": "note-208",
+      "name": "Notatka 208",
+      "text": "- [ ] zadanie 208\n- [x] gotowe\n#t5",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000208000
+    },
+    {
+      "id": "note-209",
+      "name": "Notatka 209",
+      "text": "- [ ] zadanie 209\n- [x] gotowe\n#t6",
+      "updatedAt": 1765000209000
+    },
+    {
+      "id": "note-210",
+      "name": "Notatka 210",
+      "text": "- [ ] zadanie 210\n- [x] gotowe\n#t0",
+      "pinned": true,
+      "updatedAt": 1765000210000
+    },
+    {
+      "id": "note-211",
+      "name": "Notatka 211",
+      "text": "- [ ] zadanie 211\n- [x] gotowe\n#t1",
+      "updatedAt": 1765000211000
+    },
+    {
+      "id": "note-212",
+      "name": "Notatka 212",
+      "text": "- [ ] zadanie 212\n- [x] gotowe\n#t2",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000212000
+    },
+    {
+      "id": "note-213",
+      "name": "Notatka 213",
+      "text": "- [ ] zadanie 213\n- [x] gotowe\n#t3",
+      "updatedAt": 1765000213000
+    },
+    {
+      "id": "note-214",
+      "name": "Notatka 214",
+      "text": "- [ ] zadanie 214\n- [x] gotowe\n#t4",
+      "updatedAt": 1765000214000
+    },
+    {
+      "id": "note-215",
+      "name": "Notatka 215",
+      "text": "- [ ] zadanie 215\n- [x] gotowe\n#t5",
+      "updatedAt": 1765000215000
+    },
+    {
+      "id": "note-216",
+      "name": "Notatka 216",
+      "text": "- [ ] zadanie 216\n- [x] gotowe\n#t6",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000216000
+    },
+    {
+      "id": "note-217",
+      "name": "Notatka 217",
+      "text": "- [ ] zadanie 217\n- [x] gotowe\n#t0",
+      "updatedAt": 1765000217000
+    },
+    {
+      "id": "note-218",
+      "name": "Notatka 218",
+      "text": "- [ ] zadanie 218\n- [x] gotowe\n#t1",
+      "updatedAt": 1765000218000
+    },
+    {
+      "id": "note-219",
+      "name": "Notatka 219",
+      "text": "- [ ] zadanie 219\n- [x] gotowe\n#t2",
+      "updatedAt": 1765000219000
+    },
+    {
+      "id": "note-220",
+      "name": "Notatka 220",
+      "text": "- [ ] zadanie 220\n- [x] gotowe\n#t3",
+      "pinned": true,
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000220000
+    },
+    {
+      "id": "note-221",
+      "name": "Notatka 221",
+      "text": "- [ ] zadanie 221\n- [x] gotowe\n#t4",
+      "updatedAt": 1765000221000
+    },
+    {
+      "id": "note-222",
+      "name": "Notatka 222",
+      "text": "- [ ] zadanie 222\n- [x] gotowe\n#t5",
+      "updatedAt": 1765000222000
+    },
+    {
+      "id": "note-223",
+      "name": "Notatka 223",
+      "text": "- [ ] zadanie 223\n- [x] gotowe\n#t6",
+      "updatedAt": 1765000223000
+    },
+    {
+      "id": "note-224",
+      "name": "Notatka 224",
+      "text": "- [ ] zadanie 224\n- [x] gotowe\n#t0",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000224000
+    },
+    {
+      "id": "note-225",
+      "name": "Notatka 225",
+      "text": "- [ ] zadanie 225\n- [x] gotowe\n#t1",
+      "projectId": "p-other",
+      "updatedAt": 1765000225000
+    },
+    {
+      "id": "note-226",
+      "name": "Notatka 226",
+      "text": "- [ ] zadanie 226\n- [x] gotowe\n#t2",
+      "color": "#22c55e",
+      "updatedAt": 1765000226000
+    },
+    {
+      "id": "note-227",
+      "name": "Notatka 227",
+      "text": "- [ ] zadanie 227\n- [x] gotowe\n#t3",
+      "updatedAt": 1765000227000
+    },
+    {
+      "id": "note-228",
+      "name": "Notatka 228",
+      "text": "- [ ] zadanie 228\n- [x] gotowe\n#t4",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000228000
+    },
+    {
+      "id": "note-229",
+      "name": "Notatka 229",
+      "text": "- [ ] zadanie 229\n- [x] gotowe\n#t5",
+      "updatedAt": 1765000229000
+    },
+    {
+      "id": "note-230",
+      "name": "Notatka 230",
+      "text": "- [ ] zadanie 230\n- [x] gotowe\n#t6",
+      "pinned": true,
+      "updatedAt": 1765000230000
+    },
+    {
+      "id": "note-231",
+      "name": "Notatka 231",
+      "text": "- [ ] zadanie 231\n- [x] gotowe\n#t0",
+      "updatedAt": 1765000231000
+    },
+    {
+      "id": "note-232",
+      "name": "Notatka 232",
+      "text": "- [ ] zadanie 232\n- [x] gotowe\n#t1",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000232000
+    },
+    {
+      "id": "note-233",
+      "name": "Notatka 233",
+      "text": "- [ ] zadanie 233\n- [x] gotowe\n#t2",
+      "updatedAt": 1765000233000
+    },
+    {
+      "id": "note-234",
+      "name": "Notatka 234",
+      "text": "- [ ] zadanie 234\n- [x] gotowe\n#t3",
+      "projectId": "p-other",
+      "updatedAt": 1765000234000
+    },
+    {
+      "id": "note-235",
+      "name": "Notatka 235",
+      "text": "- [ ] zadanie 235\n- [x] gotowe\n#t4",
+      "updatedAt": 1765000235000
+    },
+    {
+      "id": "note-236",
+      "name": "Notatka 236",
+      "text": "- [ ] zadanie 236\n- [x] gotowe\n#t5",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000236000
+    },
+    {
+      "id": "note-237",
+      "name": "Notatka 237",
+      "text": "- [ ] zadanie 237\n- [x] gotowe\n#t6",
+      "updatedAt": 1765000237000
+    },
+    {
+      "id": "note-238",
+      "name": "Notatka 238",
+      "text": "- [ ] zadanie 238\n- [x] gotowe\n#t0",
+      "updatedAt": 1765000238000
+    },
+    {
+      "id": "note-239",
+      "name": "Notatka 239",
+      "text": "- [ ] zadanie 239\n- [x] gotowe\n#t1",
+      "updatedAt": 1765000239000
+    },
+    {
+      "id": "note-240",
+      "name": "Notatka 240",
+      "text": "- [ ] zadanie 240\n- [x] gotowe\n#t2",
+      "pinned": true,
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000240000
+    },
+    {
+      "id": "note-241",
+      "name": "Notatka 241",
+      "text": "- [ ] zadanie 241\n- [x] gotowe\n#t3",
+      "updatedAt": 1765000241000
+    },
+    {
+      "id": "note-242",
+      "name": "Notatka 242",
+      "text": "- [ ] zadanie 242\n- [x] gotowe\n#t4",
+      "updatedAt": 1765000242000
+    },
+    {
+      "id": "note-243",
+      "name": "Notatka 243",
+      "text": "- [ ] zadanie 243\n- [x] gotowe\n#t5",
+      "projectId": "p-other",
+      "updatedAt": 1765000243000
+    },
+    {
+      "id": "note-244",
+      "name": "Notatka 244",
+      "text": "- [ ] zadanie 244\n- [x] gotowe\n#t6",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000244000
+    },
+    {
+      "id": "note-245",
+      "name": "Notatka 245",
+      "text": "- [ ] zadanie 245\n- [x] gotowe\n#t0",
+      "updatedAt": 1765000245000
+    },
+    {
+      "id": "note-246",
+      "name": "Notatka 246",
+      "text": "- [ ] zadanie 246\n- [x] gotowe\n#t1",
+      "updatedAt": 1765000246000
+    },
+    {
+      "id": "note-247",
+      "name": "Notatka 247",
+      "text": "- [ ] zadanie 247\n- [x] gotowe\n#t2",
+      "updatedAt": 1765000247000
+    },
+    {
+      "id": "note-248",
+      "name": "Notatka 248",
+      "text": "- [ ] zadanie 248\n- [x] gotowe\n#t3",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000248000
+    },
+    {
+      "id": "note-249",
+      "name": "Notatka 249",
+      "text": "- [ ] zadanie 249\n- [x] gotowe\n#t4",
+      "updatedAt": 1765000249000
+    },
+    {
+      "id": "note-250",
+      "name": "Notatka 250",
+      "text": "- [ ] zadanie 250\n- [x] gotowe\n#t5",
+      "pinned": true,
+      "updatedAt": 1765000250000
+    },
+    {
+      "id": "note-251",
+      "name": "Notatka 251",
+      "text": "- [ ] zadanie 251\n- [x] gotowe\n#t6",
+      "color": "#22c55e",
+      "updatedAt": 1765000251000
+    },
+    {
+      "id": "note-252",
+      "name": "Notatka 252",
+      "text": "- [ ] zadanie 252\n- [x] gotowe\n#t0",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "language": "sql",
+      "updatedAt": 1765000252000
+    },
+    {
+      "id": "note-253",
+      "name": "Notatka 253",
+      "text": "- [ ] zadanie 253\n- [x] gotowe\n#t1",
+      "updatedAt": 1765000253000
+    },
+    {
+      "id": "note-254",
+      "name": "Notatka 254",
+      "text": "- [ ] zadanie 254\n- [x] gotowe\n#t2",
+      "updatedAt": 1765000254000
+    },
+    {
+      "id": "note-255",
+      "name": "Notatka 255",
+      "text": "- [ ] zadanie 255\n- [x] gotowe\n#t3",
+      "updatedAt": 1765000255000
+    },
+    {
+      "id": "note-256",
+      "name": "Notatka 256",
+      "text": "- [ ] zadanie 256\n- [x] gotowe\n#t4",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000256000
+    },
+    {
+      "id": "note-257",
+      "name": "Notatka 257",
+      "text": "- [ ] zadanie 257\n- [x] gotowe\n#t5",
+      "updatedAt": 1765000257000
+    },
+    {
+      "id": "note-258",
+      "name": "Notatka 258",
+      "text": "- [ ] zadanie 258\n- [x] gotowe\n#t6",
+      "updatedAt": 1765000258000
+    },
+    {
+      "id": "note-259",
+      "name": "Notatka 259",
+      "text": "- [ ] zadanie 259\n- [x] gotowe\n#t0",
+      "updatedAt": 1765000259000
+    },
+    {
+      "id": "note-260",
+      "name": "Notatka 260",
+      "text": "- [ ] zadanie 260\n- [x] gotowe\n#t1",
+      "pinned": true,
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000260000
+    },
+    {
+      "id": "note-261",
+      "name": "Notatka 261",
+      "text": "- [ ] zadanie 261\n- [x] gotowe\n#t2",
+      "projectId": "p-other",
+      "updatedAt": 1765000261000
+    },
+    {
+      "id": "note-262",
+      "name": "Notatka 262",
+      "text": "- [ ] zadanie 262\n- [x] gotowe\n#t3",
+      "updatedAt": 1765000262000
+    },
+    {
+      "id": "note-263",
+      "name": "Notatka 263",
+      "text": "- [ ] zadanie 263\n- [x] gotowe\n#t4",
+      "updatedAt": 1765000263000
+    },
+    {
+      "id": "note-264",
+      "name": "Notatka 264",
+      "text": "- [ ] zadanie 264\n- [x] gotowe\n#t5",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000264000
+    },
+    {
+      "id": "note-265",
+      "name": "Notatka 265",
+      "text": "- [ ] zadanie 265\n- [x] gotowe\n#t6",
+      "updatedAt": 1765000265000
+    },
+    {
+      "id": "note-266",
+      "name": "Notatka 266",
+      "text": "- [ ] zadanie 266\n- [x] gotowe\n#t0",
+      "updatedAt": 1765000266000
+    },
+    {
+      "id": "note-267",
+      "name": "Notatka 267",
+      "text": "- [ ] zadanie 267\n- [x] gotowe\n#t1",
+      "updatedAt": 1765000267000
+    },
+    {
+      "id": "note-268",
+      "name": "Notatka 268",
+      "text": "- [ ] zadanie 268\n- [x] gotowe\n#t2",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000268000
+    },
+    {
+      "id": "note-269",
+      "name": "Notatka 269",
+      "text": "- [ ] zadanie 269\n- [x] gotowe\n#t3",
+      "updatedAt": 1765000269000
+    },
+    {
+      "id": "note-270",
+      "name": "Notatka 270",
+      "text": "- [ ] zadanie 270\n- [x] gotowe\n#t4",
+      "pinned": true,
+      "projectId": "p-other",
+      "updatedAt": 1765000270000
+    },
+    {
+      "id": "note-271",
+      "name": "Notatka 271",
+      "text": "- [ ] zadanie 271\n- [x] gotowe\n#t5",
+      "updatedAt": 1765000271000
+    },
+    {
+      "id": "note-272",
+      "name": "Notatka 272",
+      "text": "- [ ] zadanie 272\n- [x] gotowe\n#t6",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000272000
+    },
+    {
+      "id": "note-273",
+      "name": "Notatka 273",
+      "text": "- [ ] zadanie 273\n- [x] gotowe\n#t0",
+      "updatedAt": 1765000273000
+    },
+    {
+      "id": "note-274",
+      "name": "Notatka 274",
+      "text": "- [ ] zadanie 274\n- [x] gotowe\n#t1",
+      "updatedAt": 1765000274000
+    },
+    {
+      "id": "note-275",
+      "name": "Notatka 275",
+      "text": "- [ ] zadanie 275\n- [x] gotowe\n#t2",
+      "updatedAt": 1765000275000
+    },
+    {
+      "id": "note-276",
+      "name": "Notatka 276",
+      "text": "- [ ] zadanie 276\n- [x] gotowe\n#t3",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "color": "#22c55e",
+      "updatedAt": 1765000276000
+    },
+    {
+      "id": "note-277",
+      "name": "Notatka 277",
+      "text": "- [ ] zadanie 277\n- [x] gotowe\n#t4",
+      "updatedAt": 1765000277000
+    },
+    {
+      "id": "note-278",
+      "name": "Notatka 278",
+      "text": "- [ ] zadanie 278\n- [x] gotowe\n#t5",
+      "updatedAt": 1765000278000
+    },
+    {
+      "id": "note-279",
+      "name": "Notatka 279",
+      "text": "- [ ] zadanie 279\n- [x] gotowe\n#t6",
+      "projectId": "p-other",
+      "updatedAt": 1765000279000
+    },
+    {
+      "id": "note-280",
+      "name": "Notatka 280",
+      "text": "- [ ] zadanie 280\n- [x] gotowe\n#t0",
+      "pinned": true,
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000280000
+    },
+    {
+      "id": "note-281",
+      "name": "Notatka 281",
+      "text": "- [ ] zadanie 281\n- [x] gotowe\n#t1",
+      "updatedAt": 1765000281000
+    },
+    {
+      "id": "note-282",
+      "name": "Notatka 282",
+      "text": "- [ ] zadanie 282\n- [x] gotowe\n#t2",
+      "updatedAt": 1765000282000
+    },
+    {
+      "id": "note-283",
+      "name": "Notatka 283",
+      "text": "- [ ] zadanie 283\n- [x] gotowe\n#t3",
+      "updatedAt": 1765000283000
+    },
+    {
+      "id": "note-284",
+      "name": "Notatka 284",
+      "text": "- [ ] zadanie 284\n- [x] gotowe\n#t4",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000284000
+    },
+    {
+      "id": "note-285",
+      "name": "Notatka 285",
+      "text": "- [ ] zadanie 285\n- [x] gotowe\n#t5",
+      "updatedAt": 1765000285000
+    },
+    {
+      "id": "note-286",
+      "name": "Notatka 286",
+      "text": "- [ ] zadanie 286\n- [x] gotowe\n#t6",
+      "updatedAt": 1765000286000
+    },
+    {
+      "id": "note-287",
+      "name": "Notatka 287",
+      "text": "- [ ] zadanie 287\n- [x] gotowe\n#t0",
+      "updatedAt": 1765000287000
+    },
+    {
+      "id": "note-288",
+      "name": "Notatka 288",
+      "text": "- [ ] zadanie 288\n- [x] gotowe\n#t1",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000288000
+    },
+    {
+      "id": "note-289",
+      "name": "Notatka 289",
+      "text": "- [ ] zadanie 289\n- [x] gotowe\n#t2",
+      "updatedAt": 1765000289000
+    },
+    {
+      "id": "note-290",
+      "name": "Notatka 290",
+      "text": "- [ ] zadanie 290\n- [x] gotowe\n#t3",
+      "pinned": true,
+      "updatedAt": 1765000290000
+    },
+    {
+      "id": "note-291",
+      "name": "Notatka 291",
+      "text": "- [ ] zadanie 291\n- [x] gotowe\n#t4",
+      "updatedAt": 1765000291000
+    },
+    {
+      "id": "note-292",
+      "name": "Notatka 292",
+      "text": "- [ ] zadanie 292\n- [x] gotowe\n#t5",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000292000
+    },
+    {
+      "id": "note-293",
+      "name": "Notatka 293",
+      "text": "- [ ] zadanie 293\n- [x] gotowe\n#t6",
+      "updatedAt": 1765000293000
+    },
+    {
+      "id": "note-294",
+      "name": "Notatka 294",
+      "text": "- [ ] zadanie 294\n- [x] gotowe\n#t0",
+      "updatedAt": 1765000294000
+    },
+    {
+      "id": "note-295",
+      "name": "Notatka 295",
+      "text": "- [ ] zadanie 295\n- [x] gotowe\n#t1",
+      "updatedAt": 1765000295000
+    },
+    {
+      "id": "note-296",
+      "name": "Notatka 296",
+      "text": "- [ ] zadanie 296\n- [x] gotowe\n#t2",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "updatedAt": 1765000296000
+    },
+    {
+      "id": "note-297",
+      "name": "Notatka 297",
+      "text": "- [ ] zadanie 297\n- [x] gotowe\n#t3",
+      "projectId": "p-other",
+      "updatedAt": 1765000297000
+    },
+    {
+      "id": "note-298",
+      "name": "Notatka 298",
+      "text": "- [ ] zadanie 298\n- [x] gotowe\n#t4",
+      "updatedAt": 1765000298000
+    },
+    {
+      "id": "note-299",
+      "name": "Notatka 299",
+      "text": "- [ ] zadanie 299\n- [x] gotowe\n#t5",
+      "updatedAt": 1765000299000
     }
   ],
   "sshHosts": [

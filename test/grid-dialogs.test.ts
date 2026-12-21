@@ -21,6 +21,8 @@ beforeAll(async () => {
   const answers: Record<string, unknown> = {
     platform: 'win32', on: () => () => undefined, getUsage: async () => ({ providers: [] }), isGitRepo: async () => true,
     applyStateEdit: async (edit: { id: string }) => ({ revision: 1, editId: edit.id }), agentPrompt: async () => ({}),
+    // The answered revision never moves on, so the store may ask for the full state: it never comes.
+    loadSnapshot: () => new Promise(() => undefined),
     conversations: { exportData: async () => exported },
   };
   vi.stubGlobal('mc', new Proxy(answers, { get: (t, key) => (key in t ? t[key as string] : async () => undefined) }));

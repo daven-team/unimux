@@ -1,4 +1,4 @@
-/* The app's dialogs (Modals.tsx): the prompt, the confirm, the snippet variables, the history, the snippet editor and the project
+/* The app's dialogs (Modals.tsx): the prompt, the confirm, the snippet variables, the history and the project
    editor, all built on the Dialog primitive. */
 
 /* The scrim of the dialogs that are not on the Dialog primitive yet. It stays under --z-dialog (a question asked from such a
@@ -47,14 +47,6 @@
 .modals-history-list > .ui-item { flex: none; }
 /* The actions are the point of a row here, so they do not wait for the pointer. */
 .modals-history-list .ui-item-actions { gap: var(--space-2); opacity: 1; }
-
-/* The snippet editor. */
-.modals-snippet-language { width: auto; min-width: 130px; }
-.text-code-editor.modals-snippet-code {
-  height: 190px; min-height: 90px; max-height: 60vh; resize: vertical;
-  border-color: var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-field);
-}
-.text-code-editor.modals-snippet-code:focus-within { border-color: var(--accent); }
 
 /* The colour and icon choices: one button per choice, the chosen one ringed. The swatches show the user's palette. */
 .modals-colors { display: flex; flex-wrap: wrap; gap: var(--space-4); }

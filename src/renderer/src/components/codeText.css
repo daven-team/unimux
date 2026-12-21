@@ -1,4 +1,4 @@
-/* Notes and snippets with code (1.0.6): their CodeMirror editor, highlighted snippet cards and code blocks of a note preview. */
+/* Notes and prompts with code (1.0.6): their CodeMirror editor, highlighting and code blocks of a note preview. */
 .text-code-editor { position: relative; min-height: 0; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
 .text-code-editor:focus-within { border-color: #2b5a99; }
 .text-code-editor .cm-editor { height: 100%; }
@@ -21,13 +21,6 @@
 .code-hl .tok-emphasis { font-style: italic; }
 .code-hl .tok-strong { font-weight: bold; }
 .code-hl .tok-invalid { color: #ef8e8e; }
-
-/* A snippet card: the first lines of its text, highlighted. */
-.snippet .s-text.s-code {
-  white-space: pre; overflow: hidden; text-overflow: clip; display: block; max-height: calc(1.45em * 3); line-height: 1.45;
-  font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11px; color: #a9a9a9;
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
-}
 
 /* The toolbar of an open note: its language and the Markdown preview toggle. */
 .note-editor-tools { display: flex; align-items: center; gap: 6px; padding: 0 10px 6px; }

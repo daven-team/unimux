@@ -52,13 +52,15 @@ import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
 import { cx } from '../ui/cx';
 import './titleBar.css';
+import { useFeature } from '../features';
+import { showLibrary } from '../library/libraryUi';
 
 export const TitleBar = memo(function TitleBar() {
   const { tr } = useI18n();
   useShortcutText(); // memoized: the shortcuts in the tooltips must still follow the settings
   const sidebarCollapsed = useStore((st) => st.s.sidebarCollapsed);
-  const snippetsOpen = useStore((st) => st.s.snippetsOpen);
-  const notesOpen = useStore((st) => st.s.notesOpen);
+  const libraryOn = useFeature('library');
+  const libraryOpen = useStore((st) => st.s.libraryOpen);
   const automationOpen = useStore((st) => st.ui.automationOpen);
   const settingsActive = useStore((st) => st.ui.settingsActive);
   const pendingTasks = useStore((st) => st.s.automation.tasks.filter((t) => !['completed', 'cancelled'].includes(t.status)).length);
@@ -77,8 +79,8 @@ export const TitleBar = memo(function TitleBar() {
           <IconButton icon="team" testId="team-toggle" label={tr('Zespół AI: zadania i wiadomości agentów')} pressed={automationOpen} onClick={() => setUi({ automationOpen: !automationOpen })} />
           {pendingTasks > 0 && <Badge tone="accent" testId="team-count" className="titlebar-team-count" aria-hidden="true">{pendingTasks}</Badge>}
         </span>
-        <IconButton icon="snippet" testId="titlebar-snippets" label={titleWithShortcut(tr("Snippety"), 'library.toggle')} pressed={snippetsOpen} onClick={() => update((st) => ({ ...st, snippetsOpen: !st.snippetsOpen }))} />
-        <IconButton icon="note" testId="titlebar-notes" label={titleWithShortcut(tr("Notatki"), 'notes.toggle')} pressed={notesOpen} onClick={() => update((st) => ({ ...st, notesOpen: !st.notesOpen }))} />
+        {/* 1.3.0: one button for the Library column (notes and prompts together); none with the `library` switch off. */}
+        {libraryOn && <IconButton icon="library" testId="library-toggle" label={titleWithShortcut(tr('Biblioteka'), 'library.toggle')} pressed={libraryOpen} onClick={() => showLibrary(null)} />}
         <span className="titlebar-sep" aria-hidden="true" />
         {/* Settings opens a tab, so it is no toggle: the open tab shows as the current page, not as a pressed button. */}
         <IconButton icon="settings" testId="titlebar-settings" label={tr("Ustawienia")} aria-current={settingsActive ? 'page' : undefined} className={settingsActive ? 'is-active' : undefined} onClick={() => setUi({ settingsTabOpen: true, settingsActive: true })} />
@@ -322,7 +324,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
         { label: tr('Zamknij karty po prawej'), disabled: idsFor('right').length === 0, onClick: () => void closeFiles(idsFor('right')) },
         { sep: true }, ...splitMenuItems(doc.id),
         { sep: true },
-        { label: tr('Pokaż w panelu notatek'), onClick: () => openNoteInPanel(noteId) },
+        { label: tr('Pokaż w bibliotece'), onClick: () => openNoteInPanel(noteId) },
       ]);
       return;
     }

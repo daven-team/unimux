@@ -76,7 +76,7 @@ describe('PanelEmpty', () => {
 
   it('is what the side panels show when they are empty (no centred block with a big icon left)', () => {
     const read = (file: string) => readFileSync(`src/renderer/src/components/${file}`, 'utf8');
-    for (const file of ['ProjectsPanel.tsx', 'SnippetPanel.tsx', 'db/DbPanel.tsx', 'LazyScreen.tsx']) {
+    for (const file of ['ProjectsPanel.tsx', 'db/DbPanel.tsx', 'LazyScreen.tsx']) {
       const source = read(file);
       expect(source, file).toMatch(/<PanelEmpty[ >]/);
       expect(source, file).not.toMatch(/empty-state|es-icon/);
@@ -88,10 +88,6 @@ describe('PanelEmpty', () => {
     // No lone + row above the empty text: the head (filter and + menu) is there only with connections.
     expect(db).toMatch(/\{connections\.length > 0 && \(\s*<div className="db-panel-head">/);
     expect(readFileSync('src/renderer/src/styles.css', 'utf8')).not.toMatch(/\.empty-state|\.es-icon/);
-    // Snippets only of other projects: the same empty state, not a box under a search field with nothing to search.
-    const snippets = read('SnippetPanel.tsx');
-    expect(snippets).toContain('{!available.length ? (');
-    expect(snippets).toContain('{snippets.length ? tr("Brak snippetów dostępnych w tym projekcie.")');
     // A side panel that fails to load says so at its top too, and still fills the column (the usage box stays at the bottom).
     const registry = readFileSync('src/renderer/src/panelRegistry.tsx', 'utf8');
     expect(registry).toContain('<LazyScreen load={loadDbPanel} panel />');

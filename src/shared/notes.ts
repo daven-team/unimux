@@ -46,30 +46,3 @@ export function notePreviewMarkdown(text: string, language = 'markdown'): string
   const fence = '`'.repeat(Math.max(3, longest + 1));
   return `${fence}${language === 'text' ? '' : language}\n${text}\n${fence}\n`;
 }
-
-/** The panels of the right column, which share its width. */
-export type RightPanel = 'snippets' | 'notes';
-const RIGHT_PANELS: readonly RightPanel[] = ['snippets', 'notes'];
-
-/**
- * The open panels of the right column from top to bottom. A panel that stays open keeps its place, a newly opened one goes
- * below the others and a closed one leaves, so the other fills the column. Returns `previous` itself when nothing changed.
- */
-export function rightPanelOrder(previous: readonly RightPanel[], open: Record<RightPanel, boolean>): readonly RightPanel[] {
-  const kept = previous.filter((panel, i) => open[panel] && previous.indexOf(panel) === i);
-  const next = [...kept, ...RIGHT_PANELS.filter((panel) => open[panel] && !kept.includes(panel))];
-  return next.length === previous.length && next.every((panel, i) => panel === previous[i]) ? previous : next;
-}
-
-/** localStorage key of the right column's order (App.tsx). */
-export const RIGHT_ORDER_KEY = 'mc-right-panels-v1';
-
-/** The right column's order as saved by the renderer (localStorage, see App.tsx): known panels, each once; anything else is empty. */
-export function parseRightPanelOrder(raw: string | null): readonly RightPanel[] {
-  try {
-    const value: unknown = JSON.parse(raw ?? '[]');
-    return Array.isArray(value) ? value.filter((panel, i): panel is RightPanel => (RIGHT_PANELS as readonly unknown[]).includes(panel) && value.indexOf(panel) === i) : [];
-  } catch {
-    return [];
-  }
-}

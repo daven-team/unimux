@@ -20,6 +20,7 @@ import { PanelEmpty } from './PanelEmpty';
 import { StatusBadges } from './StatusBadges';
 import type { PanelProps } from '../panelRegistry';
 import { ProjectIconView } from './ProjectIcon';
+import { createPrompt, showLibrary } from '../library/libraryUi';
 
 const INACTIVE_TABS = 3;
 const PROJECT_MIME = 'application/x-mc-project';
@@ -123,7 +124,6 @@ export function ProjectsPanel({ resize }: PanelProps) {
   // The slices this list shows, and badge counts instead of every cell status (a flip that changes no count re-renders nothing).
   const projects = useStore((st) => st.s.projects);
   const activeProjectId = useStore((st) => st.s.activeProjectId);
-  const snippetsOpen = useStore((st) => st.s.snippetsOpen);
   const countsOf = useStatusCounts();
   const missing = useStore((st) => st.ui.missingPaths);
   const project = projects.find((p) => p.id === activeProjectId) ?? null;
@@ -173,11 +173,9 @@ export function ProjectsPanel({ resize }: PanelProps) {
         { label: tr("Przeglądaj pliki projektu"), onClick: () => openFiles(project) },
       ] : []),
       { sep: true },
-      { label: tr("Nowy snippet") + '…', onClick: () => {
-        update((st) => ({ ...st, snippetsOpen: true }));
-        setUi({ modal: { kind: 'snippet', snippetId: null } });
-      } },
-      { label: snippetsOpen ? tr("Ukryj snippety") : tr("Pokaż snippety"), hint: shortcutText('library.toggle') || undefined, onClick: () => update((st) => ({ ...st, snippetsOpen: !st.snippetsOpen })) },
+      // 1.3.0: prompts are made in the Library column (it opens with the new one).
+      { label: tr('Nowy prompt'), onClick: () => { createPrompt(); } },
+      { label: tr('Pokaż / ukryj bibliotekę'), hint: shortcutText('library.toggle') || undefined, onClick: () => showLibrary(null) },
       { sep: true },
       { label: tr("Przywróć szerokość panelu"), onClick: () => resize.onFinish(PANEL_LIMITS.sidebar.default) },
     ]);

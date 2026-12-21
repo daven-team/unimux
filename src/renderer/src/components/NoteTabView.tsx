@@ -1,15 +1,14 @@
-// A note of the Notes panel as a tab of the strip (1.0.7): the note's editor with room for the editor and the preview side
-// by side. The tab holds no text of its own (the note does), so it never has unsaved changes.
+// A Library item (a note or a prompt) as a tab of the strip (1.0.7, prompts since 1.3.0): the item's editor with room for
+// the editor and the preview side by side. The tab holds no text of its own (the item does), so it never has unsaved changes.
 import { useFileStore } from '../files';
 import { useShownFileId } from '../splitView';
-import { useStore } from '../store';
-import { NoteEditor } from './NoteEditor';
+import { LibraryEditor, useLibraryItem } from '../library/LibraryEditor';
 
 export function NoteTabView() {
   const shownId = useShownFileId();
-  const noteId = useFileStore((s) => s.documents.find((d) => d.id === shownId)?.note?.noteId);
-  const note = useStore((st) => (noteId ? st.s.notes.find((n) => n.id === noteId) : undefined));
-  // A deleted note closes its tab (notesUi.ts); until then nothing is shown.
-  if (!note) return <div className="note-tab" />;
-  return <div className="note-tab"><NoteEditor key={note.id} note={note} variant="tab" /></div>;
+  const itemId = useFileStore((s) => s.documents.find((d) => d.id === shownId)?.note?.noteId) ?? '';
+  const item = useLibraryItem(itemId);
+  // A deleted item closes its tab (notesUi.ts); until then nothing is shown.
+  if (!item) return <div className="note-tab" />;
+  return <div className="note-tab"><LibraryEditor key={itemId} item={item} variant="tab" /></div>;
 }

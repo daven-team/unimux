@@ -29,6 +29,7 @@ import { getS, getUi, setUi, toast, update, useStore } from '../store';
 import { profileOptionLabel } from '../cliUi';
 import { statusLog, terminals } from '../terminals/TerminalManager';
 import { captureSelectionToNote, createNote, openNoteInPanel, openNoteTab } from '../notesUi';
+import { createPrompt, showLibrary } from '../library/libraryUi';
 import { noteExcerpt } from '../../../shared/noteTools';
 import { cellOwners } from '../../../shared/detached';
 import { waitAge, waitText } from '../../../shared/waiting';
@@ -167,8 +168,8 @@ function PaletteInner() {
       out.push({ kind: tr('Akcja'), title: toAgent ? tr('Przełącz na tryb Agent') : tr('Przełącz na tryb CLI'), icon: toAgent ? 'chat' : 'terminal', combo: keys('mode.toggle') || undefined, run: () => toggleAppMode() });
     }
     out.push({ kind: tr('Akcja'), title: tr('Szukaj w rozmowach Claude i Codex…'), icon: 'history', combo: keys('conversations.search') || undefined, run: () => setUi({ modal: { kind: 'conversations' } }) });
-    out.push({ kind: tr('Akcja'), title: tr("Pokaż / ukryj snippety"), icon: 'snippet', combo: keys('library.toggle') || undefined, run: () => update((st) => ({ ...st, snippetsOpen: !st.snippetsOpen })) });
-    out.push({ kind: tr('Akcja'), title: tr("Pokaż / ukryj notatki"), icon: 'note-blank', combo: keys('notes.toggle') || undefined, run: () => update((st) => ({ ...st, notesOpen: !st.notesOpen })) });
+    out.push({ kind: tr('Akcja'), title: tr('Pokaż / ukryj bibliotekę'), icon: 'library', combo: keys('library.toggle') || undefined, run: () => showLibrary(null) });
+    out.push({ kind: tr('Akcja'), title: tr("Pokaż / ukryj notatki"), icon: 'note-blank', combo: keys('notes.toggle') || undefined, run: () => showLibrary('notes') });
     out.push({ kind: tr('Akcja'), title: tr('Nowy folder projektów'), icon: 'folder', combo: keys('folder.new') || undefined, run: () => void createProjectFolder() });
     out.push({ kind: tr('Akcja'), title: tr('Notatki: nowa notatka'), icon: 'note-blank', run: () => createNote() });
     out.push({ kind: tr('Akcja'), title: tr('Notatki: notatka dzienna'), icon: 'calendar', run: () => createNote('daily') });
@@ -189,7 +190,7 @@ function PaletteInner() {
         void revealConnection(c.id).then((error) => { if (error) toast(error, 'error'); });
       } });
     }
-    out.push({ kind: tr('Akcja'), title: tr("Nowy snippet") + '…', icon: 'snippet', run: () => setUi({ modal: { kind: 'snippet', snippetId: null } }) });
+    out.push({ kind: tr('Akcja'), title: tr('Nowy prompt'), icon: 'snippet', run: () => { createPrompt(); } });
     out.push({ kind: tr('Akcja'), title: tr("Ustawienia"), icon: 'settings', run: () => setUi({ settingsTabOpen: true, settingsActive: true }) });
     out.push({ kind: tr('Akcja'), title: tr('Skopiuj dziennik statusów'), icon: 'copy', run: () => {
       if (!statusLog.size) { toast(tr('Dziennik statusów jest jeszcze pusty')); return; }

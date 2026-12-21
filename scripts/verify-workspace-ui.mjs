@@ -45,17 +45,22 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
   assert.ok(await evaluate(`[...document.querySelectorAll(${js(tidStart('project-item-'))})].every(row => !/[\\\\/]/.test(row.textContent))`), 'projects show names without path rows');
   // 1.2.4 moved "Add project" from below the list into the panel header.
   assert.ok(await evaluate(`!!document.querySelector(${js(`${tid('side-panel-projects')} ${tid('project-add')}`)})`), 'add project is in the projects panel header');
-  await evaluate(`document.querySelector(${js(tid('snippet-search'))}).focus()`);
+  // 1.3.0: the Library column (notes and prompts) replaced the Snippets panel; its search says when nothing matches.
+  const SEARCH_INPUT = `${tid('library-search')} input`;
+  const LIB_CARDS = `${tid('library-list')} ${tidStart('library-card-')}`;
+  await until(() => evaluate(`document.querySelectorAll(${js(LIB_CARDS)}).length > 0`), 'library cards');
+  const libCards = await evaluate(`document.querySelectorAll(${js(LIB_CARDS)}).length`);
+  await evaluate(`document.querySelector(${js(SEARCH_INPUT)}).focus()`);
   await cdp('Input.insertText', { text: '__no_matching_snippet__' });
-  await until(() => evaluate(`!!document.querySelector(${js(tid('snippet-empty'))})`), 'snippet empty search state');
+  await until(() => evaluate(`!!document.querySelector(${js(tid('library-no-match'))})`), 'library empty search state');
   await screenshot('snippets-empty');
-  assert.ok(await evaluate(`(() => { const search = document.querySelector(${js(tid('snippet-search'))}).getBoundingClientRect(); const empty = document.querySelector(${js(tid('snippet-empty'))}).getBoundingClientRect(); return Math.abs(search.left-empty.left) < 1 && Math.abs(search.right-empty.right) < 1 && empty.top >= search.bottom; })()`), 'empty snippet message aligns with search field');
+  assert.ok(await evaluate(`(() => { const search = document.querySelector(${js(tid('library-search'))}).getBoundingClientRect(); const empty = document.querySelector(${js(tid('library-no-match'))}).getBoundingClientRect(); return empty.top >= search.bottom && empty.left >= search.left - 12 && empty.right <= search.right + 12; })()`), 'the no-match line sits under the library search field');
   await evaluate(`(() => {
-    const input = document.querySelector(${js(tid('snippet-search'))});
+    const input = document.querySelector(${js(SEARCH_INPUT)});
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '');
     input.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
-  await until(() => evaluate(`document.querySelectorAll(${js(tidStart('snippet-item-'))}).length === 3`), 'snippet search cleared');
+  await until(() => evaluate(`document.querySelectorAll(${js(LIB_CARDS)}).length === ${libCards}`), 'library search cleared');
   await click(tid('brand-trigger'));
   // The brand effect is only visible as a class of the brand.
   await until(() => evaluate(`document.querySelector(${js(tid('brand'))}).classList.contains("is-fx")`), 'brand effect');
@@ -250,5 +255,5 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
   await click(CONFIRM_FOOT, 'Discard');
   await until(() => evaluate(`!document.querySelector(${js(README_TAB)})`), 'Markdown draft discarded');
   assert.equal(readFileSync(readmePath, 'utf8'), readmeOriginal, 'discard keeps original Markdown file');
-  console.log('Workspace UI verified: settings tab/sections/grid/file navigation, aligned snippet empty state, project names and add placement, footer version, distinct grid/file tabs, aligned toolbar, line numbers, syntax colors, undo, project dragging, update menu, neutral resize cleanup, editor save/conflict/close and draft recovery, safe Markdown rendering, fragment/project links, source/preview toggles and draft protection.');
+  console.log('Workspace UI verified: settings tab/sections/grid/file navigation, library no-match state under its search, project names and add placement, footer version, distinct grid/file tabs, aligned toolbar, line numbers, syntax colors, undo, project dragging, update menu, neutral resize cleanup, editor save/conflict/close and draft recovery, safe Markdown rendering, fragment/project links, source/preview toggles and draft protection.');
 }

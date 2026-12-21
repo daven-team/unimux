@@ -1,8 +1,8 @@
-// Notes (1.0.7), the renderer's side outside the panel: which note the panel shows, new notes (blank, from a template, from
-// a selection, from files), a note as a tab, export and pasted images. The panel and the note tab both use these.
-import { create } from 'zustand';
+// Notes (1.0.7), the renderer's side outside the Library column: new notes (blank, from a template, from a selection, from
+// files), a note as a tab, export and pasted images. The Library column and the note tab both use these.
 import type { Cell, Note } from '../../shared/types';
 import { NOTE_LIMITS } from '../../shared/notes';
+import { libraryFields, libraryItems } from '../../shared/library';
 import { findCell, getProfile, moveNote, uid, upsertNote } from '../../shared/state';
 import { cellLabel } from '../../shared/agentWork';
 import { shownProfileName } from '../../shared/profiles';
@@ -16,27 +16,21 @@ import { getS, getUi, toast, update, useStore } from './store';
 import { openNoteDocument, syncNoteDocuments } from './files';
 import { terminals } from './terminals/TerminalManager';
 import { focusedTerminalCell } from './terminals/terminalFind';
+import { closeLibraryItem, openLibraryItem, showLibraryList, useLibraryUi } from './library/libraryUi';
 
-/**
- * The note open in the panel (null: the list) and how it opened: `fresh` = just created (the editor, not the preview, with
- * the name selected when `rename`); `seq` changes with every request so the same note asked again takes the focus again.
- */
-export const useNotesUi = create<{ openId: string | null; rename: boolean; fresh: boolean; cursor: number | null; seq: number; query: string }>(() => ({ openId: null, rename: false, fresh: false, cursor: null, seq: 0, query: '' }));
-export const setNotesQuery = (query: string): void => useNotesUi.setState({ query });
-
-/** A #tag clicked in a note's preview: the panel shows the list of the notes with that tag. */
+/** A #tag clicked in a note's preview: the Library shows the list of the items with that tag. */
 export function filterNotesByTag(tag: string): void {
-  if (!tag) return;
-  if (!getS().notesOpen) update((s) => ({ ...s, notesOpen: true }));
-  useNotesUi.setState({ openId: null, rename: false, fresh: false, cursor: null, query: `#${tag} ` });
+  if (tag) showLibraryList(`#${tag} `);
 }
 
-/** Shows a note in the panel (the panel opens when closed). */
+/** Shows a note in the Library column (the column opens when closed). */
 export function openNoteInPanel(id: string, opts: { rename?: boolean; fresh?: boolean; cursor?: number } = {}): void {
-  if (!getS().notesOpen) update((s) => ({ ...s, notesOpen: true }));
-  useNotesUi.setState((st) => ({ openId: id, rename: !!opts.rename, fresh: !!opts.fresh, cursor: opts.cursor ?? null, seq: st.seq + 1 }));
+  openLibraryItem(id, opts);
 }
-export const closeNoteInPanel = (): void => useNotesUi.setState({ openId: null, rename: false, fresh: false, cursor: null });
+export const closeNoteInPanel = (): void => closeLibraryItem();
+
+/** The item shown in the Library column, null for the list. */
+const openInPanel = (): string | null => useLibraryUi.getState().openId;
 
 /** Adds a note at the top of the list (or right below `after`) and returns it. */
 export function addNote(fields: Partial<Note> & { name: string }, after?: string): Note {
@@ -154,11 +148,17 @@ export async function saveNoteImage(file: File): Promise<string | null> {
 
 /** The note in a tab of the strip (the panel goes back to its list, the note is not shown twice). */
 export function openNoteTab(note: Note): void {
-  if (useNotesUi.getState().openId === note.id) closeNoteInPanel();
+  if (openInPanel() === note.id) closeNoteInPanel();
   openNoteDocument(note.id, note.name.trim() || tr('Notatka bez nazwy'), note.projectId ?? '');
 }
 
-// Note tabs follow their notes (renamed, moved to a project, deleted), whoever changed them (this window, MCP, a sync).
+// Item tabs follow their notes and prompts (renamed, moved to a project, converted, deleted), whoever changed them (this
+// window, MCP, a sync). A prompt's tab uses the same tab id as a note's: ids are unique across both arrays.
 useStore.subscribe((st, prev) => {
-  if (st.s.notes !== prev.s.notes) syncNoteDocuments(st.s.notes, tr('Notatka bez nazwy'));
+  if (st.s.notes === prev.s.notes && st.s.snippets === prev.s.snippets) return;
+  const items = libraryItems(st.s).map((item) => {
+    const f = libraryFields(item);
+    return { id: f.id, name: f.name.trim() || (f.kind === 'prompt' ? tr('Prompt bez nazwy') : tr('Notatka bez nazwy')), projectId: f.projectId };
+  });
+  syncNoteDocuments(items, tr('Notatka bez nazwy'));
 });

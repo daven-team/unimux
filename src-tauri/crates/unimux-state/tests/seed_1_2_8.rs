@@ -50,8 +50,13 @@ fn rich_1_2_8_seed_survives_the_rust_normalizer() {
     missing(&seed, &out, "", &mut problems);
     // 1.3.0 rewrites `snippetsOpen` on purpose: the Library replaced the Snippets panel, `snippetsOpen` is written `false` and
     // `notesOpen` follows `libraryOpen` (normalize::library::normalize_library_open).
-    problems.retain(|p| p != "snippetsOpen");
-    assert_eq!(problems, Vec::<String>::new());
+    // Snippet ids a note or an earlier snippet holds are drawn again (normalize::library::fix_library_ids): the first 20
+    // snippets of the seed hold note ids, the last 3 share one id (scripts/restart-checks/library-seed.mjs).
+    let mut rewritten: Vec<String> = (0..20).chain(198..200).map(|i| format!("snippets[{i}].id")).collect();
+    rewritten.push("snippetsOpen".to_string());
+    problems.sort();
+    rewritten.sort();
+    assert_eq!(problems, rewritten);
     assert_eq!((&seed["snippetsOpen"], &seed["notesOpen"]), (&Value::Bool(true), &Value::Bool(true)));
     assert_eq!(
         (&out["libraryOpen"], &out["notesOpen"], &out["snippetsOpen"]),

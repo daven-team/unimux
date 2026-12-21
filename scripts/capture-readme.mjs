@@ -148,21 +148,28 @@ step('sftp', async () => {
   await press('Escape');
 });
 
+// 1.3.0: notes and prompts are cards of the one Library column (libraryOpen; the 1.2.8 flags follow it as setLibraryOpen writes them).
+const LIBRARY_OPEN = 'libraryOpen: true, notesOpen: true, snippetsOpen: false';
+/** Back from an item open in the Library column to its list. */
+const libraryList = async () => { if (await evaluate(`!!document.querySelector(${js(tid('library-back'))})`)) await click(tid('library-back')); };
+
 step('notes', async () => {
-  await evaluate(`${store}.update((st) => ({ ...st, snippetsOpen: true, notesOpen: true, snippetsWidth: 340 }))`);
-  await until(`document.querySelector(${js(tid('note-item-note-release'))})?.textContent.includes('Release checklist')`, 'notes list');
-  await click(tid('note-item-note-release'));
-  await until(`!!document.querySelector(${js(tid('note-editor'))})`, 'note editor');
+  await evaluate(`${store}.update((st) => ({ ...st, ${LIBRARY_OPEN}, snippetsWidth: 340 }))`);
+  await libraryList();
+  await until(`document.querySelector(${js(tid('library-card-note-release'))})?.textContent.includes('Release checklist')`, 'notes list');
+  await click(tid('library-card-note-release'));
+  await until(`!!document.querySelector(${js(tid('library-editor'))})`, 'note editor');
   await click(tid('note-mode-preview'));
   await until(`!!document.querySelector(${js(`${tid('note-preview')} input[type=checkbox]`)})`, 'note preview');
   await screenshot('notes');
 });
 
 step('snippets', async () => {
-  await evaluate(`${store}.update((st) => ({ ...st, snippetsOpen: true, notesOpen: false, snippetsWidth: 340 }))`);
+  await evaluate(`${store}.update((st) => ({ ...st, ${LIBRARY_OPEN}, snippetsWidth: 340 }))`);
+  await libraryList();
   await evaluate(`window.__mc.actions.focusCell('readme-claude-coordinator')`);
-  await until(`document.querySelectorAll(${js(tidStart('snippet-item-'))}).length === 3`, 'snippets');
-  await click(tid('snippet-item-review'));
+  await until(`document.querySelectorAll(${js(`${tidStart('library-card-')}[data-kind="prompt"]`)}).length === 3`, 'prompts');
+  await click(tid('library-card-review'));
   await until(`[...document.querySelectorAll(${js(`${tid('dialog-snippet-vars')}, [role=dialog]`)})].some(d => d.textContent.includes('Review changes'))`, 'snippet variables');
   await screenshot('snippets');
   await press('Escape');
@@ -454,7 +461,8 @@ try {
   if (argv.includes('--verify')) {
     await resetView(app);
     await selectGrid(app, 'development');
-    await evaluate(`${store}.update((st) => ({ ...st, snippetsOpen: true, snippetsWidth: 260 }))`);
+    await evaluate(`${store}.update((st) => ({ ...st, ${LIBRARY_OPEN}, snippetsWidth: 260 }))`);
+    await libraryList();
     await verifyWorkspaceUI({ cdp, evaluate, click, key, until, project, cells, screenshot });
   }
   if (app.exceptions.length) throw new Error(`Renderer exceptions: ${app.exceptions.join('; ')}`);

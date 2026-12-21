@@ -90,8 +90,8 @@
       "nativeButton": 0
     },
     "components/codeText.css": {
-      "color": 29,
-      "fontSize": 6,
+      "color": 27,
+      "fontSize": 5,
       "radius": 5,
       "transition": 1,
       "shadow": 1,
@@ -540,38 +540,16 @@
       "roleOutsideUi": 0,
       "nativeButton": 2
     },
-    "components/NoteEditor.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
+    "components/notes.css": {
+      "color": 11,
+      "fontSize": 6,
+      "radius": 3,
+      "transition": 2,
       "shadow": 0,
       "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 9
-    },
-    "components/notes.css": {
-      "color": 38,
-      "fontSize": 16,
-      "radius": 13,
-      "transition": 6,
-      "shadow": 1,
-      "zIndex": 1,
       "modalMarkup": 0,
       "roleOutsideUi": 0,
       "nativeButton": 0
-    },
-    "components/NotesPanel.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 9
     },
     "components/panelEmpty.css": {
       "color": 3,
@@ -728,7 +706,7 @@
       "nativeButton": 0
     },
     "components/SettingsPage.tsx": {
-      "color": 1,
+      "color": 0,
       "fontSize": 0,
       "radius": 0,
       "transition": 0,
@@ -736,7 +714,7 @@
       "zIndex": 0,
       "modalMarkup": 0,
       "roleOutsideUi": 0,
-      "nativeButton": 4
+      "nativeButton": 1
     },
     "components/sftp/FilePane.tsx": {
       "color": 0,
@@ -846,18 +824,7 @@
       "zIndex": 0,
       "modalMarkup": 0,
       "roleOutsideUi": 0,
-      "nativeButton": 1
-    },
-    "components/SnippetPanel.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 3
+      "nativeButton": 2
     },
     "components/ssh/AuthPrompt.tsx": {
       "color": 0,
@@ -1233,11 +1200,55 @@
       "roleOutsideUi": 0,
       "nativeButton": 1
     },
+    "library/LibraryEditor.tsx": {
+      "color": 0,
+      "fontSize": 0,
+      "radius": 0,
+      "transition": 0,
+      "shadow": 0,
+      "zIndex": 0,
+      "modalMarkup": 0,
+      "roleOutsideUi": 0,
+      "nativeButton": 3
+    },
+    "settings/sections/AgentsSection.tsx": {
+      "color": 1,
+      "fontSize": 0,
+      "radius": 0,
+      "transition": 0,
+      "shadow": 0,
+      "zIndex": 0,
+      "modalMarkup": 0,
+      "roleOutsideUi": 0,
+      "nativeButton": 2
+    },
+    "settings/sections/GeneralSection.tsx": {
+      "color": 0,
+      "fontSize": 0,
+      "radius": 0,
+      "transition": 0,
+      "shadow": 0,
+      "zIndex": 0,
+      "modalMarkup": 0,
+      "roleOutsideUi": 0,
+      "nativeButton": 1
+    },
+    "settings/SettingsSearch.tsx": {
+      "color": 0,
+      "fontSize": 0,
+      "radius": 0,
+      "transition": 0,
+      "shadow": 0,
+      "zIndex": 0,
+      "modalMarkup": 0,
+      "roleOutsideUi": 1,
+      "nativeButton": 0
+    },
     "styles.css": {
-      "color": 133,
-      "fontSize": 107,
-      "radius": 66,
-      "transition": 18,
+      "color": 124,
+      "fontSize": 100,
+      "radius": 63,
+      "transition": 17,
       "shadow": 7,
       "zIndex": 8,
       "modalMarkup": 0,
@@ -1332,6 +1343,12 @@
       "counter": "color",
       "max": 2,
       "reason": "SVG mask luminance of the status marks (white keeps the disc, black cuts the check, \"!\" and cross out of it), never painted"
+    },
+    {
+      "file": "settings/SettingsSearch.tsx",
+      "counter": "roleOutsideUi",
+      "max": 1,
+      "reason": "the role prop of the ui PanelList primitive (its listbox mode), not hand-made markup"
     }
   ],
   "release": {

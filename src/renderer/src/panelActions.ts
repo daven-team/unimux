@@ -37,6 +37,11 @@ export function openSidebarPanel(id: string): boolean {
     if (reason) toast(tr(reason), 'error');
     return false;
   }
+  // A toggle page (the Library) has its own place, the right column: the side panel and the view in front stay.
+  if (panel.toggle) {
+    if (!panel.toggle.active(getS())) panel.toggle.onActivate();
+    return true;
+  }
   if (getS().sidebarCollapsed) update((s) => ({ ...s, sidebarCollapsed: false }));
   // The side panel shows the SSH navigation while the SSH view is in front: opening a panel ends SSH mode (and a rail view).
   leaveMainViews();

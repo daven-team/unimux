@@ -32,9 +32,9 @@ function cutPath() {
   return Object.fromEntries([...keys].map((k) => [k, system]));
 }
 
-/** The check modules of `dir` in name order: [{ area, check, edit }]. */
+/** The check modules of `dir` in name order: [{ area, check, edit }]. A `<area>-seed.mjs` writes a part of the seed, no check. */
 async function loadChecks(dir) {
-  const files = readdirSync(dir).filter((f) => f.endsWith('.mjs')).sort();
+  const files = readdirSync(dir).filter((f) => f.endsWith('.mjs') && !f.endsWith('-seed.mjs')).sort();
   const checks = [];
   for (const file of files) {
     const mod = await import(pathToFileURL(join(dir, file)).href);

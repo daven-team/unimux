@@ -35,8 +35,15 @@ async function connectSshCells(app, label) {
   await app.evaluate(`${visibleSshCells}.forEach((c) => c.querySelector(${js(tid('ssh-card-connect'))})?.click()), true`);
 }
 
-/** Shows a panel of the right column (snippets, notes) and hides the other. */
-const rightPanels = (app, { snippets = false, notes = false }) => updateState(app, `(st) => ({ ...st, snippetsOpen: ${snippets}, notesOpen: ${notes} })`);
+/** Closes the Library column (1.3.0: notes and prompts in one panel; the 1.2.8 flags follow it as setLibraryOpen writes them). */
+const closeLibrary = (app) => updateState(app, '(st) => ({ ...st, libraryOpen: false, notesOpen: false, snippetsOpen: false })');
+
+/** Opens the Library column on its list (an item left open by an earlier screen goes back to the list). */
+async function openLibrary(app) {
+  if (!(await app.evaluate(has(tid('library-panel'))))) await app.click(tid('library-toggle'));
+  await app.until(has(tid('library-panel')), 'library panel');
+  if (await app.evaluate(has(tid('library-back')))) await app.click(tid('library-back'));
+}
 
 /** Shows the SSH view and one of its sections: hosts, keys, known or sftp. */
 async function openSsh(app, section) {
@@ -307,22 +314,22 @@ export const SCREENS = [
   {
     name: 'notes', mode: 'cli',
     async open(app) {
-      await app.click(tid('titlebar-notes'));
-      await app.until(has(tid('note-item-note-release')), 'notes list');
-      await app.click(tid('note-item-note-release'));
-      await app.until(has(tid('note-editor')), 'note editor');
+      await openLibrary(app);
+      await app.until(has(tid('library-card-note-release')), 'notes list');
+      await app.click(tid('library-card-note-release'));
+      await app.until(has(tid('library-editor')), 'note editor');
       await app.click(tid('note-mode-preview'));
       await app.until(has(tid('note-preview')), 'note preview');
     },
-    async close(app) { await rightPanels(app, {}); },
+    async close(app) { await closeLibrary(app); },
   },
   {
     name: 'snippets', mode: 'cli',
     async open(app) {
-      await app.click(tid('titlebar-snippets'));
-      await app.until(`${count(tidStart('snippet-item-'))} === 3`, 'snippets');
+      await openLibrary(app);
+      await app.until(`${count(`${tidStart('library-card-')}[data-kind="prompt"]`)} === 3`, 'prompts');
     },
-    async close(app) { await rightPanels(app, {}); },
+    async close(app) { await closeLibrary(app); },
   },
   {
     name: 'monitor', mode: 'cli',

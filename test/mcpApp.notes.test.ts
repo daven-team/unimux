@@ -1,5 +1,5 @@
 // 1.2.8 MCP app tools: the main window's `notes` and `files` actions (src/renderer/src/mcpApp/notes.ts, files.ts) over the
-// real renderer store with a stubbed window: the same shared functions the Notes panel, the editor and a file drop use.
+// real renderer store with a stubbed window: the same shared functions the Library panel, the editor and a file drop use.
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NOTE_LIMITS } from '../src/shared/notes';
 import { documentId } from '../src/shared/fileOps';
@@ -12,7 +12,7 @@ vi.mock('../src/renderer/src/errorReport', () => ({ reportError: vi.fn() }));
 type Handler = (args: Record<string, unknown>, ctx: { cellId: string; projectId: string | null }) => Promise<unknown>;
 type Handlers = Record<string, Handler>;
 let store: any;
-let notesUi: any;
+let libraryUi: any;
 let files: any;
 let split: any;
 let notes: Handlers;
@@ -38,8 +38,8 @@ beforeAll(async () => {
     getSelection: () => null,
   });
   // The renderer is not part of the node tsconfig: loaded through variables, so tsc does not follow the imports.
-  const paths = ['../src/renderer/src/store', '../src/renderer/src/notesUi', '../src/renderer/src/files', '../src/renderer/src/splitView', '../src/renderer/src/mcpApp/notes', '../src/renderer/src/mcpApp/files'];
-  [store, notesUi, files, split, { notesActions: notes }, { filesActions: fileActions }] = await Promise.all(paths.map((p) => import(/* @vite-ignore */ p)));
+  const paths = ['../src/renderer/src/store', '../src/renderer/src/library/libraryUi', '../src/renderer/src/files', '../src/renderer/src/splitView', '../src/renderer/src/mcpApp/notes', '../src/renderer/src/mcpApp/files'];
+  [store, libraryUi, files, split, { notesActions: notes }, { filesActions: fileActions }] = await Promise.all(paths.map((p) => import(/* @vite-ignore */ p)));
 });
 
 const project = (id: string, path: string) => ({ id, name: id.toUpperCase(), path, activeTabId: null, tabs: [], archive: [] });
@@ -53,6 +53,7 @@ beforeEach(() => {
       projects: [project('p1', '/work/p1'), project('p2', '/work/p2')],
       activeProjectId: 'p1',
       notesOpen: false,
+      libraryOpen: false,
       notes: [
         { id: 'g1', name: 'Global', text: 'line one\nline two\nline three', updatedAt: 1 },
         { id: 'n2', name: 'Other', text: 'other', projectId: 'p2', color: '#112233', updatedAt: 2 },
@@ -74,7 +75,7 @@ describe('notes', () => {
     expect(note).toMatchObject({ name: 'Deploy steps', text: '1. build', projectId: 'p1', language: 'typescript' });
     // Like the panel's new notes: first in the list, the user's focus untouched.
     expect(store.getS().notes[0].id).toBe(r.noteId);
-    expect(notesUi.useNotesUi.getState().openId).toBeNull();
+    expect(libraryUi.useLibraryUi.getState().openId).toBeNull();
     // Without projectId a note is global; Markdown is the default (no field).
     const g = await notes.create({ action: 'create', name: 'G', text: '', language: 'markdown' }, ctx) as { noteId: string };
     expect(noteById(g.noteId)!.projectId).toBeUndefined();
@@ -134,8 +135,8 @@ describe('notes', () => {
   it('opens a note of another project in the panel with that project in front', async () => {
     expect(await notes.open({ action: 'open', noteId: 'n2' }, ctx)).toEqual({ opened: true, noteId: 'n2' });
     expect(store.getS().activeProjectId).toBe('p2');
-    expect(store.getS().notesOpen).toBe(true);
-    expect(notesUi.useNotesUi.getState().openId).toBe('n2');
+    expect(store.getS()).toMatchObject({ libraryOpen: true, notesOpen: true });
+    expect(libraryUi.useLibraryUi.getState().openId).toBe('n2');
   });
 });
 

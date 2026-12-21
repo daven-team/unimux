@@ -28,10 +28,9 @@ import { LanguageSetup } from './components/LanguageSetup';
 import { LazyScreen } from './components/LazyScreen';
 import { Modals } from './components/Modals';
 import { Sidebar } from './components/Sidebar';
-import { SnippetPanel } from './components/SnippetPanel';
-import { NotesPanel } from './components/NotesPanel';
+import { LibraryPanel } from './library/LibraryPanel';
+import { useFeature } from './features';
 import { PanelResizeHandle } from './components/PanelResizeHandle';
-import { parseRightPanelOrder, RIGHT_ORDER_KEY, rightPanelOrder, type RightPanel } from '../../shared/notes';
 import { StatusBar } from './components/StatusBar';
 import { TitleBar, WorkspaceTabs } from './components/TitleBar';
 import { useShortcuts } from './shortcuts';
@@ -343,12 +342,9 @@ export function App() {
   const ready = useStore((st) => st.ready);
   const automationOpen = useStore((st) => st.ui.automationOpen);
   const languageChosen = useStore((st) => st.s.settings.language !== null);
-  const snippetsOpen = useStore((st) => st.s.snippetsOpen);
-  const notesOpen = useStore((st) => st.s.notesOpen);
-  // The right column's panels top to bottom: the one opened first stays on top (see rightPanelOrder).
-  // Remembered across restarts (localStorage), so Notes above Snippets stays that way.
-  const rightOrder = useRef<readonly RightPanel[] | null>(null);
-  rightOrder.current ??= parseRightPanelOrder(localStorage.getItem(RIGHT_ORDER_KEY));
+  // The right column holds the Library (libraryOpen); with the `library` switch off (MC_FEATURES=library=off) it is not shown.
+  const libraryOn = useFeature('library');
+  const libraryOpen = useStore((st) => st.s.libraryOpen);
   const collapsed = useStore((st) => st.s.sidebarCollapsed);
   const sidebarWidth = useStore((st) => st.s.sidebarWidth);
   const snippetsWidth = useStore((st) => st.s.snippetsWidth);
@@ -392,9 +388,8 @@ export function App() {
   if (!ready) return bootFailed ? <WindowFallback message={tr('Nie udało się wczytać danych aplikacji.')} retry={() => setBootFailed(false)} /> : <div className="app" />;
   // Toasts show over it too (the ToastHost of main.tsx): a language that fails to load in the preview says so.
   if (!languageChosen) return <LanguageSetup />;
-  const right = rightPanelOrder(rightOrder.current, { snippets: snippetsOpen, notes: notesOpen });
-  if (right !== rightOrder.current) { rightOrder.current = right; try { localStorage.setItem(RIGHT_ORDER_KEY, JSON.stringify(right)); } catch { /* kept for this run */ } }
-  const widths = fitPanelWidths(available, live.sidebar ?? sidebarWidth, live.snippets ?? snippetsWidth, collapsed, right.length > 0);
+  const rightShown = libraryOn && libraryOpen;
+  const widths = fitPanelWidths(available, live.sidebar ?? sidebarWidth, live.snippets ?? snippetsWidth, collapsed, rightShown);
   const resizeProps = (panel: Panel) => ({
     panel,
     // The sidebar handle sizes the panel content; the rail in front of it is not part of that width.
@@ -423,7 +418,7 @@ export function App() {
           {workspaceTabs}
           <div data-testid="workspace-content" className={`workspace-content ${surface === 'split' ? (splitSwapped ? 'split swapped' : 'split') : ''}`}>
             {/* Split view: the grid on the left, the tab beside it on the right; a click on a side puts it in front (keyboard, strip). */}
-            <div data-testid="terminal-workspace" className="terminal-workspace" style={{ display: surface === 'grid' || surface === 'split' ? 'flex' : 'none', ...(surface === 'split' ? { flex: `0 1 ${clampSplitRatio(splitRatio, available - widths.sidebar - (right.length ? widths.snippets : 0)) * 100}%` } : {}) }}
+            <div data-testid="terminal-workspace" className="terminal-workspace" style={{ display: surface === 'grid' || surface === 'split' ? 'flex' : 'none', ...(surface === 'split' ? { flex: `0 1 ${clampSplitRatio(splitRatio, available - widths.sidebar - (rightShown ? widths.snippets : 0)) * 100}%` } : {}) }}
               onPointerDownCapture={surface === 'split' ? () => focusSplitSide('grid', null) : undefined}>{gridView}{fileDropZone}</div>
             {surface === 'split' && <SplitDivider />}
             {agentSeen.current && <div data-testid="agent-workspace" className="shell-agent-workspace" style={{ display: surface === 'agent' ? 'flex' : 'none' }}><AgentWorkspace /></div>}
@@ -436,13 +431,10 @@ export function App() {
           </div>
           {automationOpen && <LazyScreen load={loadAutomationPanel} />}
         </div>
-        {right.length > 0 && (
-          // One column, one width and one resize handle; with both panels open each takes half of its height.
-          <div className={`rcolumn ${right.length > 1 ? 'split' : ''}`} style={{ '--snippets-width': `${widths.snippets}px` } as CSSProperties}>
+        {rightShown && (
+          <div className="rcolumn" style={{ '--snippets-width': `${widths.snippets}px` } as CSSProperties}>
             <PanelResizeHandle {...resizeProps('snippets')} />
-            {right.map((panel) => panel === 'snippets'
-              ? <ErrorBoundary key="snippets" name="snippets" fallback={(retry) => <PanelFallback retry={retry} />}><SnippetPanel resize={resizeProps('snippets')} /></ErrorBoundary>
-              : <ErrorBoundary key="notes" name="notes" fallback={(retry) => <PanelFallback retry={retry} />}><NotesPanel resize={resizeProps('snippets')} /></ErrorBoundary>)}
+            <ErrorBoundary key="library" name="library" fallback={(retry) => <PanelFallback retry={retry} />}><LibraryPanel resize={resizeProps('snippets')} /></ErrorBoundary>
           </div>
         )}
       </div>

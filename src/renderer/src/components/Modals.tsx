@@ -1,15 +1,13 @@
-import { matchesShortcut, shortcutText } from '../shortcuts';
+import { matchesShortcut } from '../shortcuts';
 import { tr, useI18n } from '../i18n';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { describeLayout } from '../../../shared/layout';
-import {
-  deleteArchived, getProfile, PROJECT_COLORS, removeSnippet, uid, updateProject, upsertSnippet,
-} from '../../../shared/state';
+import { deleteArchived, getProfile, PROJECT_COLORS, updateProject } from '../../../shared/state';
 import { fuzzyFilter } from '../../../shared/fuzzy';
 import { normalizePanelWidth } from '../../../shared/panels';
 import { splitAddress } from '../../../shared/linkTrust';
-import type { ProjectIcon, SessionInfo, Snippet } from '../../../shared/types';
+import type { ProjectIcon, SessionInfo } from '../../../shared/types';
 import { restoreArchived, resumeSession } from '../actions';
 import { closeDialog, closeModal, setUi, update, useStore, type Dialog } from '../store';
 import { AuthModal } from './AuthModal';
@@ -25,12 +23,10 @@ import { DbConnectionEditor } from './db/DbConnectionEditor';
 import { ProjectIconView } from './ProjectIcon';
 import { FilePreview } from './FilePreview';
 import { formatAgo } from '../../../shared/i18n';
-import { CODE_LANGUAGES, codeLanguageLabel, normalizeCodeLanguage } from '../../../shared/codeLanguages';
-import { fillSnippetVars, SNIPPET_BUILTINS } from '../../../shared/snippetVars';
-import { LazyTextCodeEditor } from './LazyTextCodeEditor';
+import { fillSnippetVars } from '../../../shared/snippetVars';
 import { fillTokens } from './PanelEmpty';
 import {
-  Badge, Button, Callout, Checkbox, ConfirmDialog, Dialog as UiDialog, EmptyState, Field, Icon, IconButton, Input, Item, Kbd, PanelList, Select, Tabs, useLayer,
+  Badge, Button, Callout, Checkbox, ConfirmDialog, Dialog as UiDialog, EmptyState, Field, Icon, IconButton, Input, Item, Kbd, PanelList, Tabs, useLayer,
 } from '../ui';
 import './modals.css';
 
@@ -61,7 +57,7 @@ function Group({ label, end, children }: { label: string; end?: ReactNode; child
 }
 
 /** The dialogs on the Dialog primitive: they bring their own scrim and layer. */
-const ON_DIALOG: ReadonlySet<string> = new Set(['history', 'snippet', 'project', 'grid', 'convExport', 'agentPrompt']);
+const ON_DIALOG: ReadonlySet<string> = new Set(['history', 'project', 'grid', 'convExport', 'agentPrompt']);
 
 export function Modals() {
   const modal = useStore((st) => st.ui.modal);
@@ -74,7 +70,6 @@ export function Modals() {
   return (
     <>
       {modal?.kind === 'history' && <HistoryModal projectId={modal.projectId} />}
-      {modal?.kind === 'snippet' && <SnippetEditor key={modal.snippetId ?? modal.projectId ?? 'new'} snippetId={modal.snippetId} projectId={modal.projectId} />}
       {modal?.kind === 'project' && <ProjectEditor key={modal.projectId} projectId={modal.projectId} />}
       {modal?.kind === 'grid' && <GridDialog projectId={modal.projectId} />}
       {modal?.kind === 'convExport' && <ConvExportDialog source={modal.source} back={modal.back} />}
@@ -339,82 +334,6 @@ function HistoryModal({ projectId }: { projectId: string }) {
 /** The agent of a conversation or a closed cell, in its colour; a plain shell stays neutral. */
 function CliBadge({ cli }: { cli: string }) {
   return cli === 'shell' ? <Badge>{cli}</Badge> : <Badge provider={cli}>{cli}</Badge>;
-}
-
-const SNIPPET_EMOJIS = ['🔍', '🧪', '🐛', '✨', '📝', '🚀', '♻️', '🔒', '📦', '🎨', '⚡', '🧹', '💬', '📊', '🛠️', '✅', '🔥', '🧠', '📋'];
-
-// ── snippet editor ──────────────────────────────────────────────────────────
-
-function SnippetEditor({ snippetId, projectId }: { snippetId: string | null; projectId?: string }) {
-  const { tr } = useI18n();
-  const s = useStore((st) => st.s);
-  const existing = s.snippets.find((x) => x.id === snippetId);
-  const [draft, setDraft] = useState<Snippet>(existing ?? { id: uid(), name: '', text: '', autoSend: false, projectId });
-  const project = s.projects.find((p) => p.id === s.activeProjectId);
-  const language = normalizeCodeLanguage(draft.language) ?? 'shell';
-  const save = () => {
-    if (!draft.text.trim()) return;
-    // Shell is the default and is not stored.
-    const { language: _language, ...rest } = draft;
-    const saved: Snippet = language === 'shell' ? rest : { ...rest, language };
-    update((st) => upsertSnippet(st, { ...saved, name: draft.name.trim() || draft.text.trim().split('\n')[0].slice(0, 40) }));
-    closeModal();
-  };
-  return (
-    <UiDialog
-      open
-      onClose={closeModal}
-      title={existing ? tr("Edytuj snippet") : tr("Nowy snippet")}
-      testId="dialog-snippet"
-      footer={<>
-        {existing && <Button variant="danger" className="modals-foot-left" onClick={() => { update((st) => removeSnippet(st, existing.id)); closeModal(); }}>{tr("Usuń")}</Button>}
-        <Button onClick={closeModal}>{tr("Anuluj")}</Button>
-        <Button variant="primary" onClick={save}>{tr("Zapisz")} {shortcutText('modal.save') && <Kbd combo={shortcutText('modal.save')} />}</Button>
-      </>}
-    >
-      <div className="modals-form">
-        <Field label={tr("Nazwa")}>
-          <Input autoFocus value={draft.name} placeholder={tr("np. Review zmian")} onChange={(name) => setDraft({ ...draft, name })} />
-        </Field>
-        <Group label={tr("Treść promptu")} end={(
-          <Select className="modals-snippet-language" value={language} aria-label={tr("Język snippetu")} title={tr("Język snippetu")}
-            onChange={(e) => setDraft({ ...draft, language: e.target.value })}>
-            {CODE_LANGUAGES.map((l) => <option key={l.id} value={l.id}>{l.id === 'text' ? tr("Zwykły tekst") : codeLanguageLabel(l.id)}</option>)}
-          </Select>
-        )}>
-          <LazyTextCodeEditor className="modals-snippet-code" value={draft.text} language={language} markVariables ariaLabel={tr("Treść promptu")}
-            onChange={(text) => setDraft((d) => ({ ...d, text }))} onKeyDown={(e) => { if (matchesShortcut('modal.save', e)) { e.preventDefault(); e.stopPropagation(); save(); } }} />
-          <p className="modals-note">
-            {fillTokens(tr("Zmienne: {example} pyta o wartość przy wysyłaniu, {builtins} wstawia aplikacja."), {
-              example: <code>{`{{${tr("nazwa")}:${tr("domyślna")}}}`}</code>,
-              builtins: <code>{SNIPPET_BUILTINS.map((name) => `{{${name}}}`).join(' ')}</code>,
-            })}
-          </p>
-        </Group>
-        <Group label={tr("Kolor")}>
-          <div className="modals-colors">
-            <button type="button" title={tr("Bez koloru")} aria-label={tr("Bez koloru")} aria-pressed={!draft.color} onClick={() => setDraft({ ...draft, color: undefined })} />
-            {PROJECT_COLORS.map((c) => (
-              <button key={c} type="button" style={{ background: c }} aria-label={tr('Kolor {color}', { color: c })} aria-pressed={draft.color === c} onClick={() => setDraft({ ...draft, color: c })} />
-            ))}
-          </div>
-        </Group>
-        <Group label={tr("Ikona")}>
-          <div className="modals-icons">
-            <button type="button" title={tr("Bez ikony")} aria-label={tr("Bez ikony")} aria-pressed={!draft.icon} onClick={() => setDraft({ ...draft, icon: undefined })}><Icon name="close" size={14} /></button>
-            {SNIPPET_EMOJIS.map((e) => (
-              <button key={e} type="button" aria-label={tr('Ikona {icon}', { icon: e })} aria-pressed={draft.icon === e} onClick={() => setDraft({ ...draft, icon: e })}>{e}</button>
-            ))}
-          </div>
-        </Group>
-        <Checkbox checked={draft.autoSend} onChange={(autoSend) => setDraft({ ...draft, autoSend })} label={tr("Od razu wyślij (Enter po wklejeniu)")} />
-        {project && (
-          <Checkbox checked={!!draft.projectId} onChange={(only) => setDraft({ ...draft, projectId: only ? project.id : undefined })}
-            label={tr('Tylko w projekcie „{name}”', { name: project.name })} />
-        )}
-      </div>
-    </UiDialog>
-  );
 }
 
 // ── project editor ──────────────────────────────────────────────────────────

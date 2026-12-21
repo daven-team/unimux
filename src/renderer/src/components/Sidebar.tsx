@@ -4,7 +4,7 @@ import { railLayout } from '../../../shared/railLayout';
 import { activeProject } from '../../../shared/state';
 import { useGitProbe, useGitProbeSync } from '../git/gitProbe';
 import {
-  panelOpenable, pinnedPages, railFocusTarget, railHome, railPagesFor, railTileAction, railTileShown, resolvePanelId, sidePanelContent, visiblePanels,
+  fillsSidePanel, panelOpenable, pinnedPages, railFocusTarget, railHome, railPagesFor, railTileAction, railTileShown, resolvePanelId, sidePanelContent, toggledTileIds, visiblePanels,
   type PanelContext, type RailPage,
 } from '../../../shared/sidebarPanels';
 import { sshModeActive } from '../../../shared/sshView';
@@ -67,8 +67,10 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
     ...pinnedTiles.filter((t) => t.entry.id === home),
     ...pinnedTiles.filter((t) => t.entry.id !== home).slice(0, fit),
   ];
-  // Any panel of the mode can be open, pinned or not (the "..." menu and the palette open unpinned ones too).
-  const contentPanels = withEntry(railPagesFor(mode, ctx)).filter((t) => t.page.kind === 'panel').map((t) => t.entry);
+  // The toggle tiles that are pressed now, as one string (the rail re-renders only when it changes).
+  const toggledOn = useStore((st) => toggledTileIds(SIDEBAR_PANELS, st.s)).split(' ');
+  // Any panel of the mode can be open, pinned or not (the "..." menu and the palette open unpinned ones too), except a toggle page (the Library column).
+  const contentPanels = withEntry(railPagesFor(mode, ctx)).filter((t) => t.page.kind === 'panel' && fillsSidePanel(t.entry)).map((t) => t.entry);
   const view = resolvePanelId(contentPanels, wanted, ctx, home);
   const active = contentPanels.find((panel) => panel.id === view) ?? contentPanels[0];
   const Content = active?.component ?? (() => null);
@@ -136,7 +138,10 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
             const panel = tile.entry;
             const isView = tile.page.kind === 'view';
             const reason = panel.unavailableReason?.(ctx) ?? null;
-            const shown = selected(tile);
+            // A toggle tile (the Library column) is pressed while its page is shown; it never fills the side panel.
+            const { toggle } = panel;
+            const shown = toggle ? toggledOn.includes(panel.id) : selected(tile);
+            const isButton = isView || !!toggle;
             const TileIcon = panel.icon;
             const Badge = panel.badge;
             const label = tr(panel.label);
@@ -146,17 +151,17 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
                 id={`${panel.id}-view`}
                 data-testid={`rail-tile-${panel.id}`}
                 type="button"
-                // A view tile is a toggle button (aria-pressed), so only the open panel's tile is the selected tab of the rail.
-                role={isView ? undefined : 'tab'}
+                // A view or toggle tile is a toggle button (aria-pressed), so only the open panel's tile is the selected tab of the rail.
+                role={isButton ? undefined : 'tab'}
                 className={`rail-tile ${shown ? 'on' : ''}`}
-                aria-selected={isView ? undefined : shown}
-                aria-pressed={isView ? shown : undefined}
-                aria-controls={shown && !isView ? `sidebar-${panel.id}` : undefined}
+                aria-selected={isButton ? undefined : shown}
+                aria-pressed={isButton ? shown : undefined}
+                aria-controls={shown && !isButton ? `sidebar-${panel.id}` : undefined}
                 aria-disabled={reason ? true : undefined}
                 aria-label={label}
                 tabIndex={panel.id === tabStop ? 0 : -1}
-                title={reason ? tr(reason) : shown && (!isView || !collapsed) ? `${label} · ${tr("Kliknij ponownie, aby zwinąć panel")}` : label}
-                onClick={() => { if (panelOpenable(panel, ctx)) choose(tile); }}
+                title={reason ? tr(reason) : !toggle && shown && (!isView || !collapsed) ? `${label} · ${tr("Kliknij ponownie, aby zwinąć panel")}` : label}
+                onClick={() => { if (toggle) toggle.onActivate(); else if (panelOpenable(panel, ctx)) choose(tile); }}
                 onContextMenu={(e) => onTileMenu(e, panel.id)}
               ><TileIcon />{Badge && <Badge />}</button>
             );
