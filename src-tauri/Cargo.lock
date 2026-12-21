@@ -6208,6 +6208,7 @@ dependencies = [
 name = "unimux-usage"
 version = "1.2.8"
 dependencies = [
+ "libc",
  "parking_lot 0.13.0",
  "rusqlite",
  "serde",
@@ -6216,6 +6217,7 @@ dependencies = [
  "tempfile",
  "unimux-agents",
  "unimux-core",
+ "windows",
 ]
 
 [[package]]
