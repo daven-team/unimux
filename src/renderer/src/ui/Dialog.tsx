@@ -1,7 +1,7 @@
-import { useId, useRef, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useId, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { IconButton } from './IconButton';
-import { useFocusTrap, useLayer } from './layers';
+import { PortalHost, useFocusTrap, useLayer } from './layers';
 import { useUiText } from './text';
 import type { CommonProps } from './types';
 import { cx } from './cx';
@@ -39,14 +39,18 @@ export type DialogProps = CommonProps & {
 export function Dialog({ open, onClose, title, hideTitle = false, size = 'md', footer, dismissable = true, initialFocus, describedBy, onKeyDown, inline = false, children, testId, className }: DialogProps) {
   const tr = useUiText();
   const titleId = useId();
-  const panel = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement | null>(null);
   const live = open && !inline;
   const layer = useLayer(live, () => { if (dismissable) onClose(); });
   useFocusTrap(panel, live, initialFocus);
+  // Popovers, select lists and menus opened inside render into the panel: they paint above it (their z-index counts in the
+  // scrim's stacking context, the panel makes none) and stay inside the aria-modal element.
+  const [host, setHost] = useState<HTMLDivElement | null>(null);
+  const panelRef = useCallback((el: HTMLDivElement | null) => { panel.current = el; setHost(el); }, []);
   if (!open) return null;
   const dialog = (
     <div
-      ref={panel}
+      ref={panelRef}
       role="dialog"
       aria-modal={inline ? undefined : true}
       aria-labelledby={hideTitle ? undefined : titleId}
@@ -71,10 +75,11 @@ export function Dialog({ open, onClose, title, hideTitle = false, size = 'md', f
   return createPortal(
     <div
       className="ui-dialog-scrim"
-      // A press on the scrim while a popover or menu is open above only closes that layer (it handles the press itself).
-      onMouseDown={(e) => { if (e.target === e.currentTarget && dismissable && layer.isTop()) onClose(); }}
+      // A press on the scrim while a popover or menu is open above only closes that layer (it handles the press itself on
+      // pointerdown). The check is against the top layer when the press started: by this mousedown the popover is gone.
+      onMouseDown={(e) => { if (e.target === e.currentTarget && dismissable && layer.wasTopAtPress(e.target)) onClose(); }}
     >
-      {dialog}
+      <PortalHost.Provider value={host}>{dialog}</PortalHost.Provider>
     </div>,
     document.body,
   );

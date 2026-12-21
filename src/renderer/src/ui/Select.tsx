@@ -2,7 +2,7 @@ import { Children, isValidElement, useEffect, useId, useLayoutEffect, useRef, us
 import { createPortal } from 'react-dom';
 import { useFieldControl } from './Field';
 import { Icon } from './Icon';
-import { useLayer } from './layers';
+import { useLayer, usePortalHost } from './layers';
 import { cx } from './cx';
 import './Select.css';
 
@@ -47,9 +47,11 @@ export function Select({ children, value, onChange, className, disabled, autoFoc
   const show = () => { if (!enabled.length) return; setActive(selected >= 0 && !options[selected].disabled ? selected : enabled[0]); setOpen(true); };
   // The open list is an overlay layer: Esc closes it and only it (not a dialog or popover it was opened from).
   useLayer(open, close);
+  // Inside a dialog the list renders into the dialog panel (above it, inside the aria-modal element), else into the body.
+  const host = usePortalHost();
   useEffect(() => { if (autoFocus) trigger.current?.focus(); }, [autoFocus]);
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!open || !host) return;
     const bounds = trigger.current!.getBoundingClientRect();
     const longest = Math.max(0, ...Array.from(popup.current?.querySelectorAll<HTMLElement>('.ui-select__option-label') ?? []).map((label) => label.scrollWidth));
     const width = Math.min(Math.max(bounds.width, 200, longest + 60), window.innerWidth - 16);
@@ -59,7 +61,7 @@ export function Select({ children, value, onChange, className, disabled, autoFoc
     const maxHeight = Math.min(LIST_MAX_H, above ? bounds.top - 12 : below);
     setPosition({ left: Math.max(8, Math.min(bounds.right - width, window.innerWidth - width - 8)), top: above ? Math.max(8, bounds.top - Math.min(height, maxHeight) - 4) : bounds.bottom + 4, width, maxHeight });
     popup.current?.focus({ preventScroll: true });
-  }, [open]);
+  }, [open, host]);
   useEffect(() => { if (open) popup.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: 'nearest' }); }, [open, active]);
   useEffect(() => {
     if (!open) return;
@@ -80,7 +82,7 @@ export function Select({ children, value, onChange, className, disabled, autoFoc
       onKeyDown={(event) => { if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) { event.preventDefault(); show(); } }}>
       <span className="ui-select__value">{options[selected]?.label ?? options[0]?.label}</span><Icon name="chevron-down" size={12} className="ui-select__chevron" />
     </button>
-    {open && createPortal(<div ref={popup} id={listId} role="listbox" tabIndex={-1} data-testid="select-popup" className="ui-select-popup" style={position}
+    {open && host && createPortal(<div ref={popup} id={listId} role="listbox" tabIndex={-1} data-testid="select-popup" className="ui-select-popup" style={position}
       aria-label={props['aria-label']} aria-labelledby={props['aria-labelledby'] ?? id} aria-activedescendant={`${listId}-${active}`}
       onKeyDown={(event) => {
         event.stopPropagation();
@@ -108,6 +110,6 @@ export function Select({ children, value, onChange, className, disabled, autoFoc
       onPointerMove={() => { if (!option.disabled) setActive(index); }} onClick={() => choose(index)}>
         <span data-testid="select-label" className="ui-select__option-label">{option.label}</span><span className="ui-select__check" aria-hidden="true">{index === selected ? <Icon name="check" size={12} /> : null}</span>
       </div>)}
-    </div>, document.body)}
+    </div>, host)}
   </>;
 }

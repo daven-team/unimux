@@ -5,26 +5,37 @@ import { axeViolations, mount, press } from './helpers/dom';
 
 // A non-literal path keeps the renderer's .tsx out of the node typecheck project (as in ui-basics.test.ts).
 const base = '../src/renderer/src/ui/';
-let ui: any; let h: any;
-beforeAll(async () => { vi.stubGlobal('mc', { platform: 'win32' }); ui = await import(/* @vite-ignore */ `${base}index`); h = (await import('react')).createElement; });
+let ui: any; let h: any; let useState: any;
+beforeAll(async () => { vi.stubGlobal('mc', { platform: 'win32' }); ui = await import(/* @vite-ignore */ `${base}index`); ({ createElement: h, useState } = await import('react')); });
+
+/** One press as a browser sends it: `pointerdown`, then (after React has flushed what it set off) `mousedown`. */
+async function pressOn(el: Element): Promise<void> {
+  await act(async () => { el.dispatchEvent(new (globalThis.PointerEvent ?? MouseEvent)('pointerdown', { bubbles: true })); });
+  await act(async () => { el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); });
+}
 
 describe('Dialog', () => {
   it('is a labelled modal dialog that traps focus and closes on Esc and the scrim', async () => {
     const onClose = vi.fn();
-    await mount(h(ui.Dialog, { open: true, onClose, title: 'Projekt', testId: 'dialog-project' }, h('input', { 'aria-label': 'a' }), h('button', null, 'b')));
+    const m = await mount(h(ui.Dialog, { open: true, onClose, title: 'Projekt', testId: 'dialog-project' }, h('input', { 'aria-label': 'a' }), h('button', null, 'b')));
     const dialog = document.querySelector('[data-testid="dialog-project"]')!;
     expect([dialog.getAttribute('role'), dialog.getAttribute('aria-modal')]).toEqual(['dialog', 'true']);
     expect(document.getElementById(dialog.getAttribute('aria-labelledby')!)!.textContent).toBe('Projekt');
     expect(dialog.contains(document.activeElement)).toBe(true);
     await press(document.activeElement!, 'Escape');
     expect(onClose).toHaveBeenCalledTimes(1);
+    await pressOn(dialog.parentElement!);
+    expect(onClose).toHaveBeenCalledTimes(2);
     expect(await axeViolations(document.body)).toEqual([]);
+    await m.unmount();
   });
   it('ignores Esc and the scrim when not dismissable', async () => {
     const onClose = vi.fn();
-    await mount(h(ui.Dialog, { open: true, onClose, title: 'X', dismissable: false }, h('button', null, 'b')));
+    const m = await mount(h(ui.Dialog, { open: true, onClose, title: 'X', dismissable: false, testId: 'dialog-fixed' }, h('button', null, 'b')));
     await press(document.activeElement!, 'Escape');
+    await pressOn(document.querySelector('[data-testid="dialog-fixed"]')!.parentElement!);
     expect(onClose).not.toHaveBeenCalled();
+    await m.unmount();
   });
 });
 
@@ -85,6 +96,51 @@ describe('layers', () => {
     expect(document.activeElement).toBe(opener);
     await m.unmount();
     opener.remove();
+  });
+  it('gives focus back to the opener when the dialog had an autoFocus control', async () => {
+    const opener = document.createElement('button');
+    document.body.appendChild(opener);
+    opener.focus();
+    const dialog = (open: boolean) => h(ui.Dialog, { open, onClose: () => {}, title: 'F' }, h('input', { 'aria-label': 'n', autoFocus: true }));
+    const m = await mount(dialog(true));
+    expect(document.activeElement?.tagName).toBe('INPUT');
+    await m.rerender(dialog(false));
+    expect(document.activeElement).toBe(opener);
+    await m.unmount();
+    opener.remove();
+  });
+  it('a press on the scrim with a popover open inside the dialog closes only the popover', async () => {
+    const anchor = document.createElement('button');
+    document.body.appendChild(anchor);
+    const dialogClose = vi.fn(); const popoverClose = vi.fn();
+    const Harness = () => {
+      const [pop, setPop] = useState(true);
+      return h(ui.Dialog, { open: true, onClose: dialogClose, title: 'D', testId: 'dialog-pop' }, h('button', null, 'x'),
+        h(ui.Popover, { open: pop, anchor, onClose: () => { popoverClose(); setPop(false); }, testId: 'pop' }, h('span', null, 'in')));
+    };
+    const m = await mount(h(Harness));
+    // Rendered inside the dialog panel: above it, and inside the aria-modal element.
+    expect(document.querySelector('[data-testid="dialog-pop"] [data-testid="pop"]')).not.toBeNull();
+    const scrim = document.querySelector('[data-testid="dialog-pop"]')!.parentElement!;
+    expect(scrim.className).toBe('ui-dialog-scrim');
+    await pressOn(scrim);
+    expect([popoverClose.mock.calls.length, dialogClose.mock.calls.length]).toEqual([1, 0]);
+    expect(document.querySelector('[data-testid="pop"]')).toBeNull();
+    await pressOn(scrim);
+    expect([popoverClose.mock.calls.length, dialogClose.mock.calls.length]).toEqual([1, 1]);
+    await m.unmount();
+    anchor.remove();
+  });
+  it('a select list opened inside a dialog renders inside the dialog panel', async () => {
+    // jsdom has no layout: the list scrolls its active option into view.
+    const scroll = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = () => {};
+    const m = await mount(h(ui.Dialog, { open: true, onClose: () => {}, title: 'S', testId: 'dialog-select' },
+      h(ui.Select, { value: 'a', onChange: () => {}, 'aria-label': 'pick' }, h('option', { value: 'a' }, 'A'), h('option', { value: 'b' }, 'B'))));
+    await act(async () => { (document.querySelector('[data-testid="select-trigger"]') as HTMLButtonElement).click(); });
+    expect(document.querySelector('[data-testid="dialog-select"] [data-testid="select-popup"]')).not.toBeNull();
+    await m.unmount();
+    Element.prototype.scrollIntoView = scroll;
   });
   it('a popover closes on a press outside it, not inside or on its anchor', async () => {
     const anchor = document.createElement('button');

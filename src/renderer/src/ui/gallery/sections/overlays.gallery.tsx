@@ -8,6 +8,7 @@ import { Dialog, type DialogSize } from '../../Dialog';
 import { Input } from '../../Input';
 import { Field } from '../../Field';
 import { Popover, type Placement } from '../../Popover';
+import { Select } from '../../Select';
 import type { GallerySection } from '../types';
 
 const SIZES: DialogSize[] = ['sm', 'md', 'lg', 'xl'];
@@ -26,13 +27,19 @@ function Sample({ label, children }: { label: string; children: ReactNode }) {
 
 const noop = () => {};
 
-/** Buttons that open the real overlays: a dialog with a field, a confirm through useConfirm, and a popover. */
+/**
+ * Buttons that open the real overlays: a dialog with a field, a select and a popover of its own (both render inside the
+ * dialog panel, above it), a confirm through useConfirm, and a popover.
+ */
 function LiveOverlays() {
   const [dialog, setDialog] = useState(false);
   const [name, setName] = useState('');
+  const [kind, setKind] = useState('local');
+  const [inner, setInner] = useState<HTMLElement | null>(null);
   const [popover, setPopover] = useState<HTMLElement | null>(null);
   const [answer, setAnswer] = useState('');
   const confirm = useConfirm();
+  const closeDialog = () => { setDialog(false); setInner(null); };
   const ask = async () => {
     const yes = await confirm({ title: 'Remove the project?', message: 'Its grids and notes are removed too.', confirmLabel: 'Remove', tone: 'danger' });
     setAnswer(yes ? 'confirmed' : 'cancelled');
@@ -45,11 +52,24 @@ function LiveOverlays() {
       {answer ? <span style={caption}>Last confirm: {answer}</span> : null}
       <Dialog
         open={dialog}
-        onClose={() => setDialog(false)}
+        onClose={closeDialog}
         title="Project"
-        footer={<><Button onClick={() => setDialog(false)}>Cancel</Button><Button variant="primary" onClick={() => setDialog(false)}>Save</Button></>}
+        footer={<><Button onClick={closeDialog}>Cancel</Button><Button variant="primary" onClick={closeDialog}>Save</Button></>}
       >
-        <Field label="Name"><Input value={name} onChange={setName} autoFocus /></Field>
+        <div style={column}>
+          <Field label="Name"><Input value={name} onChange={setName} autoFocus /></Field>
+          <Field label="Kind">
+            <Select value={kind} onChange={(e) => setKind(e.target.value)}>
+              <option value="local">Local</option>
+              <option value="ssh">SSH</option>
+              <option value="wsl">WSL</option>
+            </Select>
+          </Field>
+          <Button onClick={(e) => { const el = e.currentTarget; setInner((open) => (open ? null : el)); }} aria-expanded={inner !== null}>Toggle popover in the dialog</Button>
+        </div>
+        <Popover open={inner !== null} anchor={inner} onClose={() => setInner(null)} ariaLabel="Popover in the dialog">
+          <p style={text}>Above the dialog panel. A press on the scrim closes only this popover.</p>
+        </Popover>
       </Dialog>
       <Popover open={popover !== null} anchor={popover} onClose={() => setPopover(null)} ariaLabel="Popover sample">
         <p style={text}>A popover next to its button.</p>

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { useLayer } from './layers';
+import { useLayer, usePortalHost } from './layers';
 import type { CommonProps } from './types';
 import { cx } from './cx';
 import './Popover.css';
@@ -78,10 +78,12 @@ export function Popover({ open, anchor, onClose, placement = 'bottom-start', ari
   close.current = onClose;
   const live = open && !inline;
   const layer = useLayer(live, onClose);
+  // Inside a dialog the popover renders into the dialog panel (see usePortalHost), else into the body.
+  const host = usePortalHost();
   const [position, setPosition] = useState<Position | null>(null);
 
   useLayoutEffect(() => {
-    if (!live) { setPosition(null); return; }
+    if (!live || !host) { setPosition(null); return; }
     const place = () => {
       const el = panel.current;
       if (!el || !anchor) return;
@@ -99,7 +101,7 @@ export function Popover({ open, anchor, onClose, placement = 'bottom-start', ari
       document.removeEventListener('scroll', place, true);
       observer?.disconnect();
     };
-  }, [live, anchor, placement]);
+  }, [live, host, anchor, placement]);
 
   useEffect(() => {
     if (!live) return;
@@ -107,8 +109,9 @@ export function Popover({ open, anchor, onClose, placement = 'bottom-start', ari
       const target = e.target as Node | null;
       if (!target || panel.current?.contains(target)) return;
       if (anchor instanceof Element && anchor.contains(target)) return;
-      // A layer above this one (a menu or select opened from inside it) handles its own outside press.
-      if (!layer.isTop()) return;
+      // A layer above this one (a menu or select opened from inside it) handles its own outside press. Checked against the
+      // top layer when the press started, so the order of the window listeners does not matter.
+      if (!layer.wasTopAtPress(e.target)) return;
       close.current();
     };
     window.addEventListener('pointerdown', outside, true);
@@ -130,5 +133,6 @@ export function Popover({ open, anchor, onClose, placement = 'bottom-start', ari
       {children}
     </div>
   );
-  return inline ? box : createPortal(box, document.body);
+  // Inside a dialog whose panel is not in the DOM yet (both opened in one commit), it waits one render.
+  return inline ? box : host ? createPortal(box, host) : null;
 }

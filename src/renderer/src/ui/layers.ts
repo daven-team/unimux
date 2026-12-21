@@ -2,7 +2,12 @@
 // `keydown` listener on window decide who gets Esc: only the top layer, and the key then stops there, so it reaches
 // neither the layers below, nor document listeners, nor the terminal (xterm) under them. A control that uses Esc itself
 // while it has something to undo (a search field with text) carries `data-ui-own-escape` and keeps the key.
-import { useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
+// A capture-phase `pointerdown` listener on window, installed before any layer's own outside-press listener, notes which
+// layer was on top when a press started: closing a popover on that press must not make the dialog under it the top layer
+// for the `mousedown` of the same press (React commits the popover's close in a microtask between the two events).
+// Popovers and select lists opened inside a dialog render into its panel (`usePortalHost`), so they paint above it and
+// stay inside the aria-modal element.
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
 
 interface Layer {
   /** Open order: a layer opened later (or rendered inside another in the same commit) sits above. */
@@ -13,6 +18,8 @@ interface Layer {
 const layers = new Set<Layer>();
 let nextOrder = 0;
 let installed = false;
+/** The press in progress: where the last `pointerdown` landed and which layer was on top at that moment. */
+let press: { target: EventTarget | null; top: Layer | null } | null = null;
 
 /** The layer Esc goes to: the one opened last. */
 function topLayer(): Layer | null {
@@ -33,10 +40,27 @@ function onKeyDown(e: KeyboardEvent): void {
   top.onEscape();
 }
 
+function onPointerDown(e: PointerEvent): void {
+  press = { target: e.target, top: topLayer() };
+}
+
 function install(): void {
   if (installed || typeof window === 'undefined') return;
   installed = true;
   window.addEventListener('keydown', onKeyDown, true);
+  // Added before the first layer's own outside-press listener (those are added in effects after this layout effect).
+  window.addEventListener('pointerdown', onPointerDown, true);
+}
+
+export interface LayerHandle {
+  /** Whether this layer is the top one right now. */
+  isTop(): boolean;
+  /**
+   * Whether this layer was the top one when the press that `target` belongs to started (its `pointerdown`), so a press that
+   * closed a popover above it on `pointerdown` does not close this layer too on `mousedown`. Without a recorded press on
+   * `target`, the same as `isTop()`.
+   */
+  wasTopAtPress(target: EventTarget | null): boolean;
 }
 
 /**
@@ -44,7 +68,7 @@ function install(): void {
  * that should not close on Esc passes a no-op, and still keeps Esc from the layers under it). `isTop()` tells whether this
  * layer is the top one right now.
  */
-export function useLayer(open: boolean, onEscape: () => void): { isTop(): boolean } {
+export function useLayer(open: boolean, onEscape: () => void): LayerHandle {
   const callback = useRef(onEscape);
   callback.current = onEscape;
   // The order is taken while rendering, which runs parents before children: a layer rendered inside another one that opens
@@ -64,7 +88,25 @@ export function useLayer(open: boolean, onEscape: () => void): { isTop(): boolea
       if (layer.current === entry) layer.current = null;
     };
   }, [open]);
-  return useMemo(() => ({ isTop: () => layer.current !== null && topLayer() === layer.current }), []);
+  return useMemo(() => {
+    const isTop = () => layer.current !== null && topLayer() === layer.current;
+    return {
+      isTop,
+      wasTopAtPress: (target: EventTarget | null) => press && press.target === target ? layer.current !== null && press.top === layer.current : isTop(),
+    };
+  }, []);
+}
+
+/**
+ * Where a portalled overlay renders. `undefined` outside a dialog (the overlay goes to `document.body`); inside a dialog the
+ * provider gives its panel, or `null` for the one render before the panel is in the DOM (the overlay then waits).
+ */
+export const PortalHost = createContext<HTMLElement | null | undefined>(undefined);
+
+/** The element a popover, select list or menu portals into: the enclosing dialog's panel, else `document.body`. */
+export function usePortalHost(): HTMLElement | null {
+  const host = useContext(PortalHost);
+  return host === undefined ? (typeof document === 'undefined' ? null : document.body) : host;
 }
 
 const FOCUSABLE = [
@@ -83,10 +125,15 @@ export function focusableIn(root: HTMLElement): HTMLElement[] {
  * stays), Tab and Shift+Tab wrap at the ends, and on close focus goes back to the element that had it before.
  */
 export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean, initialFocus?: RefObject<HTMLElement | null>): void {
+  // The opener is read while rendering the open, before the commit: an `autoFocus` child takes focus during the commit,
+  // before this effect runs, so `document.activeElement` in the effect would already be inside the layer.
+  const openedFrom = useRef<HTMLElement | null | undefined>(undefined);
+  if (!active) openedFrom.current = undefined;
+  else if (openedFrom.current === undefined) openedFrom.current = typeof document !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null;
   useEffect(() => {
     const root = ref.current;
     if (!active || !root) return;
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const opener = openedFrom.current ?? null;
     if (!root.contains(document.activeElement)) {
       const items = focusableIn(root);
       const target = initialFocus?.current ?? items.find((el) => !el.hasAttribute('data-ui-focus-skip')) ?? items[0] ?? root;
