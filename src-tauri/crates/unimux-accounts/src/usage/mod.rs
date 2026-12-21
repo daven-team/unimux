@@ -2,7 +2,7 @@
 //! the main-process half of src/shared/usage.ts.
 //!
 //! - [`fetchers`]: one read of a Claude or Codex account (requests from `unimux_net::calls`).
-//! - [`service`]: `UsageService` (spacing 20 s / 180 s, backoff 60 s doubling to 30 min, `usage-cache.json` version 2,
+//! - [`service`]: `UsageService` (spacing 20 s / 240 s, backoff 5, 10, 20, 40 then 60 min, `usage-cache.json` version 2,
 //!   0.9.0 cache adoption, credentials watcher, hidden-window polling).
 //! - [`credentials`]: the read-only credential helpers, with the macOS Keychain read behind a 30 minute failure cache.
 //! - [`subscription`]: the OAuth profile's plan fields (1.2.6): a lapsed subscription and the plan label.
