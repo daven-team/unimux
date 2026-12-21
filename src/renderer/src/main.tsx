@@ -1,3 +1,4 @@
+import { lazy, Suspense, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { DetachedApp } from './components/DetachedApp';
@@ -14,6 +15,7 @@ import { watchSpinners } from '../../shared/spinSync';
 import { onWindowShown } from './windowShown';
 import { initUiZoom } from './uiZoom';
 import { loadFeatures } from './features';
+import { galleryRequested } from './ui/gallery/galleryGate';
 
 installErrorReporting();
 initUiZoom();
@@ -24,7 +26,12 @@ watchSpinners(document, requestAnimationFrame, onWindowShown);
 // A detached window (1.0.6, `?detached=<id>`) shows one tab with its own title bar instead of the whole app.
 // The development feature switches (1.3.0) are read before the first render, so feature UI never flips after it appeared;
 // loadFeatures never rejects (the defaults stay when the app does not answer).
-const Root = detachedId !== null ? DetachedApp : App;
+// The component gallery (1.3.0) replaces the app only in a check build opened with `?gallery=1`; the env test comes first so a
+// release build (no VITE_MC_GALLERY) folds it to false and drops the gallery chunk.
+const galleryOn = import.meta.env.VITE_MC_GALLERY === '1' && galleryRequested(import.meta.env.VITE_MC_GALLERY, window.location.search);
+const LazyGallery = galleryOn ? lazy(() => import('./ui/gallery/Gallery')) : null;
+const GalleryRoot: ComponentType | null = LazyGallery && (() => <Suspense fallback={null}><LazyGallery /></Suspense>);
+const Root = detachedId !== null ? DetachedApp : GalleryRoot ?? App;
 void loadFeatures().then(() => {
   createRoot(document.getElementById('root')!).render(<><ErrorBoundary name="window" fallback={() => <WindowFallback />}><Root /></ErrorBoundary><TooltipHost /><CaptionButtons /></>);
 });

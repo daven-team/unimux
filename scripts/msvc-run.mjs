@@ -6,7 +6,7 @@
 // a Developer prompt) it just runs the command.
 //
 //   node scripts/msvc-run.mjs cargo build --workspace
-//   node scripts/msvc-run.mjs --target-dir=check tauri build ...   (CARGO_TARGET_DIR = src-tauri/target/check)
+//   node scripts/msvc-run.mjs --target-dir=check tauri build ...   (CARGO_TARGET_DIR = src-tauri/target/check, plus flavourEnv)
 import { spawnSync, execFileSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -97,13 +97,27 @@ function addUserSdk(env, pathKey) {
   env.WindowsSdkVerBinPath = `${join(cpp, 'bin', version)}\\`;
 }
 
+/**
+ * Environment of a build flavour (the `--target-dir=` name): the check build compiles in the component gallery
+ * (`VITE_MC_GALLERY`, read by the renderer through Vite); every other flavour adds nothing.
+ */
+export function flavourEnv(targetDir) {
+  return targetDir === 'check' ? { VITE_MC_GALLERY: '1' } : {};
+}
+
 if (process.argv[1] && process.argv[1].endsWith('msvc-run.mjs')) {
   let rest = process.argv.slice(2);
   const env = { ...msvcEnv() };
   // A target dir of its own per flavour, so the check build never overwrites the release build (and the reverse).
   if (rest[0]?.startsWith('--target-dir=')) {
-    env.CARGO_TARGET_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'src-tauri', 'target', rest[0].slice('--target-dir='.length));
+    const flavour = rest[0].slice('--target-dir='.length);
+    env.CARGO_TARGET_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'src-tauri', 'target', flavour);
+    delete env.VITE_MC_GALLERY;
+    Object.assign(env, flavourEnv(flavour));
     rest = rest.slice(1);
+  } else if (rest.includes('build')) {
+    // A release build never carries the gallery, even when the shell happens to export the switch.
+    delete env.VITE_MC_GALLERY;
   }
   const [command, ...args] = rest;
   if (!command) {
