@@ -15,6 +15,7 @@ import { openAgentPrompt } from './agentPrompt';
 import { stepToWaiting } from './waiting';
 import { stepTabSwitch } from './tabSwitcher';
 import { newUntitledFile } from './files';
+import { toggleAppMode } from './shell/appModeActions';
 
 let cached: { overrides: unknown; platform: string; resolution: ShortcutResolution } | null = null;
 
@@ -108,6 +109,8 @@ export function runShortcut(id: string, e?: KeyboardEvent): void {
     case 'cell.move.down': moveCellBy(0, 1); break;
     case 'waiting.next': stepToWaiting(1); break;
     case 'waiting.prev': stepToWaiting(-1); break;
+    // 1.3.0: the Agent / CLI mode switch (a no-op while Agent mode is switched off).
+    case 'mode.toggle': toggleAppMode(); break;
     default: {
       // cell.goto.1 .. cell.goto.9: cell N of the grid on screen.
       const goto = /^cell\.goto\.([1-9])$/.exec(id);

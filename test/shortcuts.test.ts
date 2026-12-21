@@ -412,6 +412,8 @@ describe('the default map reproduces the old behaviour', () => {
     if (ctrlShift && e.code === 'KeyK') return 'folder.new';
     // Added after the old handler: a new untitled text tab (the context has the keyboard elsewhere than a terminal).
     if (ctrl && !e.shiftKey && e.code === 'KeyN') return 'file.new';
+    // 1.3.0, added after the old handler: the Agent / CLI mode switch.
+    if (ctrlShift && e.code === 'KeyA') return 'mode.toggle';
     // 1.0.0: Settings is a tab of the strip, so Mod+Tab also leaves it (it used to be blocked there).
     if (e.code === 'Tab' && (platform === 'darwin' ? e.ctrlKey && !e.metaKey && !e.altKey : ctrl)) return e.shiftKey ? 'tab.prev' : 'tab.next';
     if (settingsActive) return null;

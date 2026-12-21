@@ -1,0 +1,8 @@
+/* The 1.3.0 shell: the Agent / CLI mode switch of the title bar and its intro card. Tokens only, no motion. */
+
+/* The switch sits right after the logo and the menu bar, centred in the title bar's height. */
+.shell-mode-switch { display: flex; flex: none; align-items: center; margin-left: var(--space-4); }
+
+/* The intro card: the Callout is the whole panel, so the popover adds no padding of its own. */
+.ui-popover.shell-mode-intro { width: 300px; padding: 0; }
+.shell-mode-intro .ui-callout { border-radius: var(--radius-lg); }

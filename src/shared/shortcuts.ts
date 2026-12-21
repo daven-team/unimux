@@ -250,6 +250,8 @@ export const SHORTCUTS = [
     id: 'terminal.zoom', label: 'Powiększ lub pomniejsz czcionkę komórki', group: 'terminal', scope: 'terminal-passthrough', default: null, rebindable: false,
     fixedText: 'Mod+Wheel', reason: 'To kółko myszy z przytrzymanym klawiszem, a nie skrót klawiszowy.',
   },
+  // 1.3.0: the Agent / CLI mode switch of the title bar (shell/appModeActions.ts); last, so it loses every collision.
+  { id: 'mode.toggle', label: 'Przełącz tryb Agent / CLI', group: 'general', scope: 'global', default: 'Mod+Shift+A', rebindable: true },
 ] as const satisfies readonly ShortcutDef[];
 
 export type ShortcutId = typeof SHORTCUTS[number]['id'];

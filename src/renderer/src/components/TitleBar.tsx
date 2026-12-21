@@ -21,6 +21,7 @@ import { FileIcon } from './FileIcon';
 import { StatusBadges } from './StatusBadges';
 import { Brand } from './Brand';
 import { MenuBar } from './MenuBar';
+import { ModeSwitch } from '../shell/ModeSwitch';
 import { activateFile, closeFile, closeFiles, keepFile, useFileStore, type FileDocument } from '../files';
 import { useStatusCounts } from '../statusCounts';
 import { splitMenuItems } from '../splitView';
@@ -54,6 +55,7 @@ export const TitleBar = memo(function TitleBar() {
   return (
     <div data-testid="titlebar" className="titlebar">
       <Brand collapsed={sidebarCollapsed}><MenuBar /></Brand>
+      <ModeSwitch />
       <div className="spacer" />
       {/* 1.0.7: three groups - search, the panels (left, bottom, right), settings. History left the bar: the project list,
           the project menu, the palette and Ctrl+Shift+H open it. */}
