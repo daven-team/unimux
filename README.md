@@ -10,7 +10,7 @@
 [![Downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdaven-team%2Funimux%2Fbadges%2Fdownloads.json&style=flat-square)](https://github.com/daven-team/unimux/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/daven-team/unimux/ci.yml?branch=main&style=flat-square&label=tests&labelColor=18181b)](https://github.com/daven-team/unimux/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-f4f4f5?style=flat-square&labelColor=18181b)](#install)
-[![License](https://img.shields.io/github/license/daven-team/unimux?style=flat-square&color=f4f4f5&labelColor=18181b)](LICENSE)
+[![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-f4f4f5?style=flat-square&labelColor=18181b)](LICENSE)
 
 [**Download**](https://github.com/daven-team/unimux/releases/latest) · [Features](#features) · [Install](#install) · [Shortcuts](#keyboard-shortcuts) · [Docs](#documentation) · [Po polsku](README.pl.md)
 
@@ -277,4 +277,4 @@ Ideas and bug reports are welcome in [Issues](https://github.com/daven-team/unim
 
 ## License
 
-[MIT](LICENSE). Not affiliated with Anthropic or OpenAI. Claude Code and Codex are their respective owners' products.
+[PolyForm Noncommercial 1.0.0](LICENSE), see [NOTICE](NOTICE): free for any noncommercial use. Versions up to and including 1.2.8 were released under the MIT License and remain available under it. Not affiliated with Anthropic or OpenAI. Claude Code and Codex are their respective owners' products.

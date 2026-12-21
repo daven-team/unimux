@@ -23,7 +23,7 @@
     "active": true,
     "targets": ["nsis"],
     "publisher": "ajzak, azozowsky",
-    "copyright": "MIT",
+    "copyright": "Copyright 2026 ajzak, azozowsky",
     "category": "DeveloperTool",
     "shortDescription": "Mission control for your AI coding agents",
     "longDescription": "Run a wall of Claude Code and Codex terminals side by side, get pinged when one needs you, pick up any conversation after a restart, and commit, edit and review without leaving the grid.",
