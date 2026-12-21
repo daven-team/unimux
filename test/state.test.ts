@@ -218,6 +218,14 @@ describe('state', () => {
     expect(findCell(s, cell.id)?.cell.profileId).toBe('b');
     expect(findCell(s, 'nope')).toBeNull();
   });
+
+  it('keeps a saved appearance normalized and drops an invalid one', () => {
+    const { s } = withProject();
+    const raw = (appearance: unknown) => JSON.parse(JSON.stringify({ ...s, settings: { ...s.settings, appearance } }));
+    expect(normalizeState(raw({ cellGap: 9, density: 'compact', extra: true }))!.settings.appearance).toEqual({ cellGap: 10, density: 'compact' });
+    expect(normalizeState(raw({ cellGap: 'wide', density: 'tiny' }))!.settings).not.toHaveProperty('appearance');
+    expect(normalizeState(raw([14]))!.settings).not.toHaveProperty('appearance');
+  });
 });
 
 describe('ssh hosts in state', () => {

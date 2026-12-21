@@ -1,0 +1,34 @@
+// The appearance setting (1.3.0, plan 02 CL-2): the gap between grid cells and the control density. `settings.appearance` is
+// additive: absent means the defaults and it is never written in defaultState. Its Rust twin is unimux-state
+// `normalize::appearance::normalize_appearance` (the normalize goldens keep both byte-equal). Pure, no I/O.
+
+export type Density = 'comfortable' | 'compact';
+
+export interface Appearance {
+  /** The gap between grid cells in px: an even number from 6 to 16. */
+  cellGap?: number;
+  density?: Density;
+}
+
+export const APPEARANCE_DEFAULTS: Required<Appearance> = { cellGap: 10, density: 'comfortable' };
+
+const DENSITIES: readonly Density[] = ['comfortable', 'compact'];
+const MIN_GAP = 6;
+const MAX_GAP = 16;
+
+/** A saved `settings.appearance`: `cellGap` only when a finite number, rounded to the nearest even integer (halves up) and
+ *  clamped to 6..16; `density` only when one of the two values; other keys dropped. Not an object, or nothing valid, is
+ *  undefined (the key stays absent). */
+export function normalizeAppearance(v: unknown): Appearance | undefined {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const r = v as Record<string, unknown>;
+  const out: Appearance = {};
+  if (typeof r.cellGap === 'number' && Number.isFinite(r.cellGap)) out.cellGap = Math.min(MAX_GAP, Math.max(MIN_GAP, Math.round(r.cellGap / 2) * 2));
+  if (DENSITIES.includes(r.density as Density)) out.density = r.density as Density;
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** The appearance in effect: the saved values over the defaults. */
+export function resolveAppearance(a: Appearance | undefined): Required<Appearance> {
+  return { cellGap: a?.cellGap ?? APPEARANCE_DEFAULTS.cellGap, density: a?.density ?? APPEARANCE_DEFAULTS.density };
+}
