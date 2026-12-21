@@ -106,7 +106,7 @@ const PARTS = {
           await app.click('button[aria-label="Szukaj wszędzie"]'); // the title bar button that opens the palette
           await app.until(`!!document.querySelector('[data-testid="palette-input"]')`, 'palette');
           await app.setValue('[data-testid="palette-input"]', title);
-          await app.until(`document.querySelector('[data-testid="palette-item"][aria-selected="true"] [data-testid="palette-item-title"]')?.textContent === ${JSON.stringify(title)}`, `palette entry ${title}`);
+          await app.until(`document.querySelector('[data-testid="palette-item"] [role="option"][aria-selected="true"] [data-testid="palette-item-title"]')?.textContent === ${JSON.stringify(title)}`, `palette entry ${title}`);
           await app.press('Enter');
         };
         const D = '[data-testid="ssh-detail"]';
@@ -197,7 +197,7 @@ const PARTS = {
           await app.click('button[aria-label="Szukaj wszędzie"]');
           await app.until(`!!document.querySelector('[data-testid="palette-input"]')`, 'palette');
           await app.setValue('[data-testid="palette-input"]', title);
-          await app.until(`document.querySelector('[data-testid="palette-item"][aria-selected="true"] [data-testid="palette-item-title"]')?.textContent === ${JSON.stringify(title)}`, `palette entry ${title}`);
+          await app.until(`document.querySelector('[data-testid="palette-item"] [role="option"][aria-selected="true"] [data-testid="palette-item-title"]')?.textContent === ${JSON.stringify(title)}`, `palette entry ${title}`);
           await app.press('Enter');
         }
         await app.until(`!!document.querySelector('${A} [data-field=address]')`, 'host editor without a project');
@@ -881,7 +881,7 @@ const PARTS = {
         await app.click('button[aria-label="Szukaj wszędzie"]');
         await app.until(`!!document.querySelector('[data-testid="palette-input"]')`, 'palette');
         await app.setValue('[data-testid="palette-input"]', 'SSH: połącz ponownie wszystkie');
-        await app.until(`document.querySelector('[data-testid="palette-item"][aria-selected="true"] [data-testid="palette-item-title"]')?.textContent === 'SSH: połącz ponownie wszystkie'`, 'palette entry');
+        await app.until(`document.querySelector('[data-testid="palette-item"] [role="option"][aria-selected="true"] [data-testid="palette-item-title"]')?.textContent === 'SSH: połącz ponownie wszystkie'`, 'palette entry');
         await app.press('Enter');
         await app.until(`${cellIs(autoCell, 'connected')} && ${cellIs(manualCell, 'connected')}`, 'palette reconnected the ended cell');
         const after = await app.evaluate(`${CELL_BUFFERS}.map((t) => [t.includes('keep-auto'), t.includes('[SSH')])`);

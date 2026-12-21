@@ -1,12 +1,6 @@
 import { useShortcutText } from '../shortcuts';
 import { useI18n } from '../i18n';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import {
-  IBranch, IDatabase, IFolder, IGrid, IHistory, IKey, IMax, IPlus, IPrompt, IRestart, IServer, ISettings, ISidebar, ISnippet, IDownload, IUpload, IX,
-  IArrowLeft, IArrowRight, IArrowUp,
-} from './icons';
-import { ICodeEditor, ICopy, IMoveDown, IRefresh } from './menuIcons';
-import { ICalendar, ICapture, INoteBlank } from './notesIcons';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { strictFieldFilter } from '../../../shared/fuzzy';
 import type { MessageKey } from '../../../shared/i18n';
 import { describeLayout } from '../../../shared/layout';
@@ -40,32 +34,36 @@ import { cellOwners } from '../../../shared/detached';
 import { waitAge, waitText } from '../../../shared/waiting';
 import { currentWaiting, revealWaiting, stepToWaiting } from '../waiting';
 import { waitingRowInfo } from './WaitingPanel';
-import { TWaiting } from './icons';
 import { isCliId } from '../../../shared/cliStatus';
 import { useUsage } from '../usage';
 import { switchToBest } from './UsagePanel';
 import { claudeLoginActions } from '../../../shared/usage';
+import { Dialog, EmptyState, Icon, Item, Kbd, PanelList, SearchField, type IconName } from '../ui';
+import './commandPalette.css';
 
-interface Item {
+interface PaletteEntry {
   kind: string;
   title: string;
+  /** A second line under the title: where it is, what it does. */
   desc?: string;
-  /** 1.0.7: a 14px icon like the menus'; without one the row shows its kind's icon. */
-  icon?: ReactNode;
+  /** The action's shortcut as text (shortcutText), shown as key caps. */
+  combo?: string;
+  /** 1.0.7: a 14px icon like the menus' (a name of the registry or a provider mark); without one the row shows its kind's icon. */
+  icon?: IconName | ReactElement;
   run: (shift: boolean) => void;
 }
 
 /** The icon of a row without its own: by its kind (projects, tabs, snippets, notes, sessions…). */
-function kindIcon(kind: string, tr: (key: MessageKey) => string): ReactNode {
-  if (kind === tr('Projekt')) return <IFolder />;
-  if (kind === tr('Zakładka') || kind === tr('Szablon')) return <IGrid />;
-  if (kind === tr('Snippet')) return <ISnippet />;
-  if (kind === tr('Notatka')) return <INoteBlank />;
-  if (kind === tr('Baza danych') || kind === 'Redis') return <IDatabase />;
-  if (kind === tr('Historia')) return <IHistory />;
-  if (kind === '+ agent') return <IPlus />;
+function kindIcon(kind: string, tr: (key: MessageKey) => string): IconName {
+  if (kind === tr('Projekt')) return 'folder';
+  if (kind === tr('Zakładka') || kind === tr('Szablon')) return 'grid';
+  if (kind === tr('Snippet')) return 'snippet';
+  if (kind === tr('Notatka')) return 'note-blank';
+  if (kind === tr('Baza danych') || kind === 'Redis') return 'database';
+  if (kind === tr('Historia')) return 'history';
+  if (kind === '+ agent') return 'plus';
   // Terminal profiles and resumable sessions of a CLI.
-  return <IPrompt />;
+  return 'terminal';
 }
 
 export function CommandPalette() {
@@ -84,7 +82,9 @@ function PaletteInner() {
   const [q, setQ] = useState('');
   const [sel, setSel] = useState(0);
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
+  const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const listId = useId();
   const project = activeProject(s);
 
   useEffect(() => {
@@ -93,8 +93,8 @@ function PaletteInner() {
 
   const close = () => setUi({ palette: false });
 
-  const items = useMemo<Item[]>(() => {
-    const out: Item[] = [];
+  const items = useMemo<PaletteEntry[]>(() => {
+    const out: PaletteEntry[] = [];
     const tab = activeTab(project);
     const focused = getUi().focusedCellId;
     // 1.0.9: the cells that wait for you come first (there are few, and they are what the user is most likely after).
@@ -108,70 +108,70 @@ function PaletteInner() {
       listedWaiting.add(entry.cellId);
       const what = waitText(entry);
       const age = waitAge(entry.since, waitingNow);
-      out.push({ kind: tr('Czeka na Ciebie'), title: info.label, icon: <TWaiting />, desc: `${tr(what.key, what.params)} · ${tr(age.key, age.params)} · ${info.place}`, run: () => revealWaiting(entry.cellId) });
+      out.push({ kind: tr('Czeka na Ciebie'), title: info.label, icon: 'bell', desc: `${tr(what.key, what.params)} · ${tr(age.key, age.params)} · ${info.place}`, run: () => revealWaiting(entry.cellId) });
     }
     // actions first so short queries like "his" / "ust" find them
-    out.push({ kind: tr('Akcja'), title: tr("Nowy projekt") + '…', icon: <IPlus />, run: () => void createProject() });
+    out.push({ kind: tr('Akcja'), title: tr("Nowy projekt") + '…', icon: 'plus', run: () => void createProject() });
     // SSH editors need no project: after "Nowy terminal (zakładka)" with a project (L16), right here without one.
-    const ssh: Item[] = [
-      { kind: tr('Akcja'), title: tr('SSH: hosty i klucze'), icon: <IServer />, run: () => openSshView() },
-      { kind: tr('Akcja'), title: tr('SSH: nowy host'), icon: <IServer />, run: () => openSshView({ kind: 'host' }) },
-      { kind: tr('Akcja'), title: tr('SSH: nowy klucz'), icon: <IKey />, run: () => openSshView({ kind: 'newKey' }) },
-      { kind: tr('Akcja'), title: tr('SFTP: połącz z hostem…'), icon: <IUpload />, run: () => openSftp({ picker: true }) },
+    const ssh: PaletteEntry[] = [
+      { kind: tr('Akcja'), title: tr('SSH: hosty i klucze'), icon: 'server', run: () => openSshView() },
+      { kind: tr('Akcja'), title: tr('SSH: nowy host'), icon: 'server', run: () => openSshView({ kind: 'host' }) },
+      { kind: tr('Akcja'), title: tr('SSH: nowy klucz'), icon: 'key', run: () => openSshView({ kind: 'newKey' }) },
+      { kind: tr('Akcja'), title: tr('SFTP: połącz z hostem…'), icon: 'upload', run: () => openSftp({ picker: true }) },
     ];
     if (!project) out.push(...ssh);
     if (project) {
-      out.push({ kind: tr('Akcja'), title: tr('Nowy grid / szablon…'), icon: <IGrid />, desc: keys('grid.new') || undefined, run: () => setUi({ modal: { kind: 'grid', projectId: project.id } }) });
-      out.push({ kind: tr('Akcja'), title: tr("Nowy terminal (zakładka)"), icon: <IPrompt />, desc: keys('terminal.new') || undefined, run: () => quickTab() });
+      out.push({ kind: tr('Akcja'), title: tr('Nowy grid / szablon…'), icon: 'grid', combo: keys('grid.new') || undefined, run: () => setUi({ modal: { kind: 'grid', projectId: project.id } }) });
+      out.push({ kind: tr('Akcja'), title: tr("Nowy terminal (zakładka)"), icon: 'terminal', combo: keys('terminal.new') || undefined, run: () => quickTab() });
       out.push(...ssh);
-      if (tab?.cells.some((c) => c.ssh)) out.push({ kind: tr('Akcja'), title: tr('SSH: wysyłanie masowe'), icon: <IServer />, run: () => setUi({ modal: { kind: 'broadcast', projectId: project.id, tabId: tab.id } }) });
-      if (tab && reconnectAllTargetsOf(project.id, tab.id).length) out.push({ kind: tr('Akcja'), title: tr('SSH: połącz ponownie wszystkie'), icon: <IRefresh />, run: () => reconnectAllSsh(project.id, tab.id) });
-      out.push({ kind: tr('Akcja'), title: tr("Historia projektu"), icon: <IHistory />, desc: keys('history.open') || undefined, run: () => setUi({ modal: { kind: 'history', projectId: project.id } }) });
-      out.push({ kind: tr('Akcja'), title: tr("Otwórz folder projektu"), icon: <IFolder />, run: () => window.mc.openPath(project.path) });
-      out.push({ kind: tr('Akcja'), title: tr("Otwórz projekt w Cursorze"), icon: <ICodeEditor />, run: () => window.mc.openInEditor(project.path) });
-      if (tab) out.push({ kind: tr('Akcja'), title: tr('Zapisz grid „{name}” jako szablon…', { name: tab.name }), icon: <IGrid />, run: () => void saveGridAsTemplate(project.id, tab.id) });
-      if (tab) out.push({ kind: tr('Akcja'), title: tr('Zamknij zakładkę „{name}”', { name: tab.name }), icon: <IX />, desc: keys('tab.close') || undefined, run: () => void closeTab(project.id, tab.id) });
+      if (tab?.cells.some((c) => c.ssh)) out.push({ kind: tr('Akcja'), title: tr('SSH: wysyłanie masowe'), icon: 'server', run: () => setUi({ modal: { kind: 'broadcast', projectId: project.id, tabId: tab.id } }) });
+      if (tab && reconnectAllTargetsOf(project.id, tab.id).length) out.push({ kind: tr('Akcja'), title: tr('SSH: połącz ponownie wszystkie'), icon: 'refresh', run: () => reconnectAllSsh(project.id, tab.id) });
+      out.push({ kind: tr('Akcja'), title: tr("Historia projektu"), icon: 'history', combo: keys('history.open') || undefined, run: () => setUi({ modal: { kind: 'history', projectId: project.id } }) });
+      out.push({ kind: tr('Akcja'), title: tr("Otwórz folder projektu"), icon: 'folder', run: () => window.mc.openPath(project.path) });
+      out.push({ kind: tr('Akcja'), title: tr("Otwórz projekt w Cursorze"), icon: 'code-editor', run: () => window.mc.openInEditor(project.path) });
+      if (tab) out.push({ kind: tr('Akcja'), title: tr('Zapisz grid „{name}” jako szablon…', { name: tab.name }), icon: 'grid', run: () => void saveGridAsTemplate(project.id, tab.id) });
+      if (tab) out.push({ kind: tr('Akcja'), title: tr('Zamknij zakładkę „{name}”', { name: tab.name }), icon: 'close', combo: keys('tab.close') || undefined, run: () => void closeTab(project.id, tab.id) });
       // Every agent of the grid on screen at once (the grid tab's menu offers the same).
-      if (tab) for (const a of gridAgentActions(project.id, tab.id)) out.push({ kind: tr('Akcja'), title: a.title, icon: a.id === 'restart' ? <IRestart /> : <IGrid />, desc: tab.name, run: a.run });
+      if (tab) for (const a of gridAgentActions(project.id, tab.id)) out.push({ kind: tr('Akcja'), title: a.title, icon: a.id === 'restart' ? 'refresh' : 'grid', desc: tab.name, run: a.run });
     }
     if (focused) {
-      out.push({ kind: tr('Akcja'), title: tr("Maksymalizuj / przywróć komórkę"), icon: <IMax />, desc: keys('cell.maximize') || undefined, run: () => toggleMaximize(focused) });
-      out.push({ kind: tr('Akcja'), title: tr("Komórka: wznów rozmowę od nowa (restart)"), icon: <IRestart />, run: () => restartCell(focused, 'resume') });
-      out.push({ kind: tr('Akcja'), title: tr("Komórka: nowa rozmowa"), icon: <IPlus />, run: () => restartCell(focused, 'new') });
+      out.push({ kind: tr('Akcja'), title: tr("Maksymalizuj / przywróć komórkę"), icon: 'maximize', combo: keys('cell.maximize') || undefined, run: () => toggleMaximize(focused) });
+      out.push({ kind: tr('Akcja'), title: tr("Komórka: wznów rozmowę od nowa (restart)"), icon: 'refresh', run: () => restartCell(focused, 'resume') });
+      out.push({ kind: tr('Akcja'), title: tr("Komórka: nowa rozmowa"), icon: 'plus', run: () => restartCell(focused, 'new') });
       // 1.0.9: the prompt queue of the focused agent cell, with its add field ready.
       const focusedCell = findCell(s, focused)?.cell;
-      if (focusedCell && queueCapable(s, focusedCell)) out.push({ kind: tr('Akcja'), title: tr('Komórka: dodaj prompt do kolejki'), icon: <IPlus />, desc: keys('cell.queue') || undefined, run: () => openQueue(focused) });
-      if (focusedCell?.session && cellCanExport(focused)) out.push({ kind: tr('Akcja'), title: tr('Komórka: eksportuj rozmowę do Markdown…'), icon: <IDownload />, run: () => exportCellConversation(focused) });
-      out.push({ kind: tr('Akcja'), title: tr("Komórka: zresetuj terminal (tryby myszy i klawiatury)"), icon: <IRefresh />, run: () => { terminals.resetInput(focused); toast(tr("Terminal zresetowany - historia została zachowana.")); } });
+      if (focusedCell && queueCapable(s, focusedCell)) out.push({ kind: tr('Akcja'), title: tr('Komórka: dodaj prompt do kolejki'), icon: 'plus', combo: keys('cell.queue') || undefined, run: () => openQueue(focused) });
+      if (focusedCell?.session && cellCanExport(focused)) out.push({ kind: tr('Akcja'), title: tr('Komórka: eksportuj rozmowę do Markdown…'), icon: 'download', run: () => exportCellConversation(focused) });
+      out.push({ kind: tr('Akcja'), title: tr("Komórka: zresetuj terminal (tryby myszy i klawiatury)"), icon: 'refresh', run: () => { terminals.resetInput(focused); toast(tr("Terminal zresetowany - historia została zachowana.")); } });
       const moves: Array<[string, string, number, number]> = [
         [tr('Komórka: przesuń w lewo'), 'left', -1, 0], [tr('Komórka: przesuń w prawo'), 'right', 1, 0],
         [tr('Komórka: przesuń w górę'), 'up', 0, -1], [tr('Komórka: przesuń w dół'), 'down', 0, 1],
       ];
-      const arrowIcon: Record<string, ReactNode> = { left: <IArrowLeft />, right: <IArrowRight />, up: <IArrowUp />, down: <IMoveDown /> };
-      for (const [title, arrow, dx, dy] of moves) out.push({ kind: tr('Akcja'), title, icon: arrowIcon[arrow], desc: keys(`cell.move.${arrow}`) || undefined, run: () => moveCellBy(dx, dy) });
+      const arrowIcon: Record<string, IconName> = { left: 'arrow-left', right: 'arrow-right', up: 'move-up', down: 'move-down' };
+      for (const [title, arrow, dx, dy] of moves) out.push({ kind: tr('Akcja'), title, icon: arrowIcon[arrow], combo: keys(`cell.move.${arrow}`) || undefined, run: () => moveCellBy(dx, dy) });
     }
     // 1.1.1: one prompt to several Claude and Codex cells (every grid and window).
-    if (agentTargets(s).length) out.push({ kind: tr('Akcja'), title: tr('Wyślij prompt do wielu agentów…'), icon: <ProviderIcon provider="claude" size={14} />, desc: keys('agents.prompt') || undefined, run: () => openAgentPrompt() });
+    if (agentTargets(s).length) out.push({ kind: tr('Akcja'), title: tr('Wyślij prompt do wielu agentów…'), icon: <ProviderIcon provider="claude" size={14} />, combo: keys('agents.prompt') || undefined, run: () => openAgentPrompt() });
     // 1.1.2: switch the main account to the saved one with the most room (Claude needs managed profiles: not on macOS).
     for (const provider of ['claude', 'codex'] as const) {
       const supported = provider === 'codex' || claudeLoginActions(window.mc.platform, true).managedAccounts;
       if (!supported || !usageCards.some((u) => u.provider === provider && u.active) || !usageCards.some((u) => u.provider === provider && u.managed && !u.active)) continue;
       out.push({ kind: tr('Akcja'), title: tr('{provider}: przełącz na konto z największym zapasem', { provider: provider === 'claude' ? 'Claude' : 'Codex' }), icon: <ProviderIcon provider={provider} size={14} />, run: () => void switchToBest(provider, tr) });
     }
-    out.push({ kind: tr('Akcja'), title: tr('Szukaj w rozmowach Claude i Codex…'), icon: <IHistory />, desc: keys('conversations.search') || undefined, run: () => setUi({ modal: { kind: 'conversations' } }) });
-    out.push({ kind: tr('Akcja'), title: tr("Pokaż / ukryj snippety"), icon: <ISnippet />, desc: keys('library.toggle') || undefined, run: () => update((st) => ({ ...st, snippetsOpen: !st.snippetsOpen })) });
-    out.push({ kind: tr('Akcja'), title: tr("Pokaż / ukryj notatki"), icon: <INoteBlank />, desc: keys('notes.toggle') || undefined, run: () => update((st) => ({ ...st, notesOpen: !st.notesOpen })) });
-    out.push({ kind: tr('Akcja'), title: tr('Nowy folder projektów'), icon: <IFolder />, desc: keys('folder.new') || undefined, run: () => void createProjectFolder() });
-    out.push({ kind: tr('Akcja'), title: tr('Notatki: nowa notatka'), icon: <INoteBlank />, run: () => createNote() });
-    out.push({ kind: tr('Akcja'), title: tr('Notatki: notatka dzienna'), icon: <ICalendar />, run: () => createNote('daily') });
-    out.push({ kind: tr('Akcja'), title: tr('Notatki: nowa z zaznaczonego tekstu'), icon: <ICapture />, desc: keys('notes.capture') || undefined, run: () => captureSelectionToNote() });
-    out.push({ kind: tr('Akcja'), title: tr("Pokaż / ukryj panel projektów"), icon: <ISidebar />, desc: keys('sidebar.toggle') || undefined, run: () => update((st) => ({ ...st, sidebarCollapsed: !st.sidebarCollapsed })) });
-    out.push({ kind: tr('Akcja'), title: tr('Panel: Git'), icon: <IBranch />, run: () => { openSidebarPanel('git'); } });
-    if (getS().settings.sidePanels?.waiting) out.push({ kind: tr('Akcja'), title: tr('Czeka na Ciebie: pokaż listę'), icon: <TWaiting />, run: () => { openSidebarPanel('waiting'); } });
-    out.push({ kind: tr('Akcja'), title: tr('Następna komórka, która czeka na Ciebie'), icon: <TWaiting />, desc: keys('waiting.next') || undefined, run: () => stepToWaiting(1) });
-    out.push({ kind: tr('Akcja'), title: tr('Poprzednia komórka, która czeka na Ciebie'), icon: <TWaiting />, desc: keys('waiting.prev') || undefined, run: () => stepToWaiting(-1) });
-    out.push({ kind: tr('Akcja'), title: tr('Bazy danych: nowe połączenie'), icon: <IDatabase />, run: () => setUi({ modal: { kind: 'dbConnection', dbKind: 'postgres' } }) });
-    out.push({ kind: tr('Akcja'), title: tr('Bazy danych: otwórz połączenie…'), icon: <IDatabase />, run: () => { openSidebarPanel('db'); } });
+    out.push({ kind: tr('Akcja'), title: tr('Szukaj w rozmowach Claude i Codex…'), icon: 'history', combo: keys('conversations.search') || undefined, run: () => setUi({ modal: { kind: 'conversations' } }) });
+    out.push({ kind: tr('Akcja'), title: tr("Pokaż / ukryj snippety"), icon: 'snippet', combo: keys('library.toggle') || undefined, run: () => update((st) => ({ ...st, snippetsOpen: !st.snippetsOpen })) });
+    out.push({ kind: tr('Akcja'), title: tr("Pokaż / ukryj notatki"), icon: 'note-blank', combo: keys('notes.toggle') || undefined, run: () => update((st) => ({ ...st, notesOpen: !st.notesOpen })) });
+    out.push({ kind: tr('Akcja'), title: tr('Nowy folder projektów'), icon: 'folder', combo: keys('folder.new') || undefined, run: () => void createProjectFolder() });
+    out.push({ kind: tr('Akcja'), title: tr('Notatki: nowa notatka'), icon: 'note-blank', run: () => createNote() });
+    out.push({ kind: tr('Akcja'), title: tr('Notatki: notatka dzienna'), icon: 'calendar', run: () => createNote('daily') });
+    out.push({ kind: tr('Akcja'), title: tr('Notatki: nowa z zaznaczonego tekstu'), icon: 'capture', combo: keys('notes.capture') || undefined, run: () => captureSelectionToNote() });
+    out.push({ kind: tr('Akcja'), title: tr("Pokaż / ukryj panel projektów"), icon: 'sidebar', combo: keys('sidebar.toggle') || undefined, run: () => update((st) => ({ ...st, sidebarCollapsed: !st.sidebarCollapsed })) });
+    out.push({ kind: tr('Akcja'), title: tr('Panel: Git'), icon: 'branch', run: () => { openSidebarPanel('git'); } });
+    if (getS().settings.sidePanels?.waiting) out.push({ kind: tr('Akcja'), title: tr('Czeka na Ciebie: pokaż listę'), icon: 'bell', run: () => { openSidebarPanel('waiting'); } });
+    out.push({ kind: tr('Akcja'), title: tr('Następna komórka, która czeka na Ciebie'), icon: 'bell', combo: keys('waiting.next') || undefined, run: () => stepToWaiting(1) });
+    out.push({ kind: tr('Akcja'), title: tr('Poprzednia komórka, która czeka na Ciebie'), icon: 'bell', combo: keys('waiting.prev') || undefined, run: () => stepToWaiting(-1) });
+    out.push({ kind: tr('Akcja'), title: tr('Bazy danych: nowe połączenie'), icon: 'database', run: () => setUi({ modal: { kind: 'dbConnection', dbKind: 'postgres' } }) });
+    out.push({ kind: tr('Akcja'), title: tr('Bazy danych: otwórz połączenie…'), icon: 'database', run: () => { openSidebarPanel('db'); } });
     for (const c of s.dbConnections) {
       out.push({ kind: tr('Baza danych'), title: c.name, desc: `${dbKindLabel(c)} · ${dbEndpoint(c)}`, run: () => {
         openSidebarPanel('db');
@@ -180,9 +180,9 @@ function PaletteInner() {
         void revealConnection(c.id).then((error) => { if (error) toast(error, 'error'); });
       } });
     }
-    out.push({ kind: tr('Akcja'), title: tr("Nowy snippet") + '…', icon: <ISnippet />, run: () => setUi({ modal: { kind: 'snippet', snippetId: null } }) });
-    out.push({ kind: tr('Akcja'), title: tr("Ustawienia"), icon: <ISettings />, run: () => setUi({ settingsTabOpen: true, settingsActive: true }) });
-    out.push({ kind: tr('Akcja'), title: tr('Skopiuj dziennik statusów'), icon: <ICopy />, run: () => {
+    out.push({ kind: tr('Akcja'), title: tr("Nowy snippet") + '…', icon: 'snippet', run: () => setUi({ modal: { kind: 'snippet', snippetId: null } }) });
+    out.push({ kind: tr('Akcja'), title: tr("Ustawienia"), icon: 'settings', run: () => setUi({ settingsTabOpen: true, settingsActive: true }) });
+    out.push({ kind: tr('Akcja'), title: tr('Skopiuj dziennik statusów'), icon: 'copy', run: () => {
       if (!statusLog.size) { toast(tr('Dziennik statusów jest jeszcze pusty')); return; }
       window.mc.clipboardWrite(statusLog.toText());
       toast(tr('Skopiowano dziennik statusów. Wpisów: {count}', { count: statusLog.size }));
@@ -213,7 +213,7 @@ function PaletteInner() {
           const title = cellLabel(c, sessionTitles, profile.name);
           const conversation = c.session ? sessionTitles[c.session.id]?.trim() : undefined;
           const where = `${p.name} · ${t.name}`;
-          out.push({ kind: tr('Agent'), title, icon: isCliId(profile.cli) ? <ProviderIcon provider={profile.cli} size={14} /> : <IPrompt />, desc: conversation && conversation !== title ? `${conversation} · ${where}` : where, run: () => focusCell(c.id) });
+          out.push({ kind: tr('Agent'), title, icon: isCliId(profile.cli) ? <ProviderIcon provider={profile.cli} size={14} /> : 'terminal', desc: conversation && conversation !== title ? `${conversation} · ${where}` : where, run: () => focusCell(c.id) });
         }
     for (const sn of s.snippets.filter((x) => !x.projectId || x.projectId === project?.id))
       out.push({ kind: tr('Snippet'), title: sn.name, desc: tr("Enter: aktywna · Shift+Enter: wszystkie"), run: (shift) => sendSnippet(sn, shift ? 'all' : 'focused') });
@@ -236,47 +236,71 @@ function PaletteInner() {
 
   // Only a new query or new items filter again; moving the highlight (mouse, arrows) just re-renders the list.
   // 1.0.7: strict matching (word starts and contiguous runs, the title first), no scattered single letters.
-  const results = useMemo(() => strictFieldFilter(items, q, (i) => [i.title, i.kind, i.desc ?? ''], 80), [items, q]);
+  const results = useMemo(() => strictFieldFilter(items, q, (i) => [i.title, i.kind, i.desc ?? i.combo ?? ''], 80), [items, q]);
   useEffect(() => setSel(0), [q]);
   useEffect(() => {
-    listRef.current?.querySelector('.palette-item.sel')?.scrollIntoView({ block: 'nearest' });
+    listRef.current?.querySelector('.ui-item.is-selected')?.scrollIntoView({ block: 'nearest' });
   }, [sel]);
 
-  const run = (item: Item | undefined, shift: boolean) => {
+  const run = (item: PaletteEntry | undefined, shift: boolean) => {
     if (!item) return;
     close();
     item.run(shift);
   };
 
+  // The highlight moves with the arrows while the focus stays in the search field (aria-activedescendant names the row).
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setSel((x) => Math.min(results.length - 1, x + 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setSel((x) => Math.max(0, x - 1)); }
+    else if (e.key === 'Enter') { e.preventDefault(); run(results[sel], e.shiftKey); }
+  };
+
   return (
-    <div data-testid="modal-overlay" className="overlay" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div data-testid="palette" className="modal palette">
-        <input
+    <Dialog open onClose={close} title={tr('Paleta poleceń')} hideTitle size="md" testId="dialog-palette" className="palette-dialog">
+      <div data-testid="palette" className="palette">
+        <SearchField
+          ref={inputRef}
           data-testid="palette-input"
+          className="palette-search"
           autoFocus
+          aria-label={tr('Paleta poleceń')}
+          aria-controls={results.length ? listId : undefined}
+          aria-activedescendant={results[sel] ? `${listId}-${sel}` : undefined}
           placeholder={tr('Szukaj projektów, zakładek, snippetów, rozmów, akcji…') + (getS().projects.length ? '' : tr(' (zacznij od „Nowy projekt”)'))}
           value={q}
-          onChange={(e) => setQ(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'ArrowDown') { e.preventDefault(); setSel((x) => Math.min(results.length - 1, x + 1)); }
-            else if (e.key === 'ArrowUp') { e.preventDefault(); setSel((x) => Math.max(0, x - 1)); }
-            else if (e.key === 'Enter') { e.preventDefault(); run(results[sel], e.shiftKey); }
-            else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
-          }}
+          onChange={setQ}
+          // One Esc closes the palette also with a query typed in: taken before the field would only clear its text.
+          onKeyDownCapture={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } }}
+          onKeyDown={onKeyDown}
         />
-        <div className="palette-list" ref={listRef}>
-          {results.map((item, i) => (
-            <div key={i} data-testid="palette-item" aria-selected={i === sel} className={`palette-item ${i === sel ? 'sel' : ''}`} onMouseMove={() => { if (i !== sel) setSel(i); }} onClick={(e) => run(item, e.shiftKey)}>
-              {/* 1.0.7: the kind names a run of items once (its first row), not every row. */}
-              <span data-testid="palette-item-kind" className="kind">{results[i - 1]?.kind === item.kind ? '' : item.kind}</span>
-              <span className="picon" aria-hidden="true">{item.icon ?? kindIcon(item.kind, tr)}</span>
-              <span data-testid="palette-item-title" className="ptitle">{item.title}</span>
-              {item.desc && <span className="pdesc">{item.desc}</span>}
-            </div>
-          ))}
-          {!results.length && <div className="muted" style={{ padding: 12 }}>{tr("Nic nie znaleziono.")}</div>}
-        </div>
+        {results.length ? (
+          <PanelList ref={listRef} id={listId} role="listbox" ariaLabel={tr('Wyniki')} className="palette-list" onFocus={() => inputRef.current?.focus()}>
+            {results.map((item, i) => {
+              const icon = item.icon ?? kindIcon(item.kind, tr);
+              return (
+                <Item
+                  key={i}
+                  id={`${listId}-${i}`}
+                  testId="palette-item"
+                  selected={i === sel}
+                  media={typeof icon === 'string' ? <Icon name={icon} size={14} /> : icon}
+                  title={<span data-testid="palette-item-title">{item.title}</span>}
+                  description={item.desc}
+                  meta={(
+                    <>
+                      {/* 1.0.7: the kind names a run of items once (its first row), not every row. */}
+                      <span data-testid="palette-item-kind" className="palette-kind">{results[i - 1]?.kind === item.kind ? '' : item.kind}</span>
+                      {item.combo ? <Kbd combo={item.combo} /> : null}
+                    </>
+                  )}
+                  onMouseMove={() => { if (i !== sel) setSel(i); }}
+                  onClick={(e) => run(item, e.shiftKey)}
+                />
+              );
+            })}
+          </PanelList>
+        ) : <EmptyState title={tr('Nic nie znaleziono.')} />}
       </div>
-    </div>
+    </Dialog>
   );
 }

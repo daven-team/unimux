@@ -116,10 +116,19 @@ export async function navigate(page, query) {
   await waitFor(page, `location.search === ${js(query)} && document.readyState === 'complete'`, 60000, `index.html${query}`);
 }
 
-/** Opens the main app window (not the gallery) and waits for the seeded grid's cells. */
+/**
+ * Opens the main app window (not the gallery), closes the palette and the tab switcher an earlier surface left open, and waits
+ * for the seeded grid's cells.
+ */
 export async function openApp(page) {
   await navigate(page, '');
   await waitFor(page, `document.querySelectorAll('[data-cell-id]').length >= ${SEED_CELLS.length}`, 60000, 'the seeded grid');
+  await page.evaluate(`(() => {
+    if (document.querySelector(${js(tid('dialog-tab-switcher'))})) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+    window.__mc.useStore.getState().setUi({ palette: false });
+    return true;
+  })()`);
+  await waitFor(page, `!document.querySelector(${js(`${tid('dialog-palette')}, ${tid('dialog-tab-switcher')}`)})`, 10000, 'no overlay');
   await settle(page);
 }
 
@@ -134,6 +143,26 @@ const TOKEN_PROBE = `const token = (name) => {
   const value = getComputedStyle(probe).color;
   probe.remove();
   return value;
+};`;
+
+/**
+ * Page-side checks shared by the two top-anchored dialogs: the dialog `selector` starts 12 vh from the top and stays in the window, its
+ * listbox has rows and exactly one selected option, painted --accent-soft. Pushes the problems onto `out`.
+ */
+const TOP_DIALOG_CHECK = `const checkTopDialog = (name, selector, out) => {
+  const dialog = document.querySelector(selector);
+  if (!dialog) { out.push(name + ' is missing'); return; }
+  const box = dialog.getBoundingClientRect();
+  if (Math.abs(box.top - innerHeight * 0.12) > 1) out.push(name + ' starts at ' + box.top + 'px, not 12vh (' + innerHeight * 0.12 + 'px)');
+  if (box.bottom > innerHeight) out.push(name + ' ends below the window');
+  const options = [...dialog.querySelectorAll('[role="listbox"] [role="option"]')];
+  const selected = options.filter((o) => o.getAttribute('aria-selected') === 'true');
+  if (options.length < 2) out.push(name + ' has ' + options.length + ' rows');
+  if (selected.length !== 1) out.push(name + ' has ' + selected.length + ' selected rows');
+  else {
+    const fill = getComputedStyle(selected[0].parentElement).backgroundColor;
+    if (fill !== token('--accent-soft')) out.push('the selected row of ' + name + ' is ' + fill + ', not --accent-soft');
+  }
 };`;
 
 /** @type {Array<{ id: string; root: string; open(page: any, ctx: any): Promise<void>; check?(page: any): Promise<string[]>; allow?: string[] }>} */
@@ -297,6 +326,51 @@ export const SURFACES = [
         if (css.backgroundColor !== token('--surface-chrome')) out.push('the status bar is ' + css.backgroundColor + ', --surface-chrome is ' + token('--surface-chrome'));
         if (css.borderTopColor !== token('--border-subtle')) out.push('the status bar line is ' + css.borderTopColor + ', --border-subtle is ' + token('--border-subtle'));
         if (bar.getBoundingClientRect().bottom > innerHeight + 0.5) out.push('the status bar ends below the window');
+        return out;
+      })()`);
+    },
+  },
+  {
+    // Plan 02 CL-2.5: the command palette, a dialog 12 vh from the top; the search field keeps the focus.
+    id: 'palette',
+    root: tid('dialog-palette'),
+    async open(page) {
+      await openApp(page);
+      await page.evaluate(`(window.__mc.useStore.getState().setUi({ palette: true }), true)`);
+      await waitFor(page, `document.querySelectorAll(${js(tid('palette-item'))}).length > 0`, 10000, 'the palette rows');
+      await settle(page);
+      await sleep(200); // The selected row's fill has a short transition.
+    },
+    async check(page) {
+      return page.evaluate(`(() => {
+        ${TOKEN_PROBE}
+        ${TOP_DIALOG_CHECK}
+        const out = [];
+        checkTopDialog('the palette', ${js(tid('dialog-palette'))}, out);
+        if (document.activeElement?.dataset.testid !== 'palette-input') out.push('the search field does not have the focus');
+        return out;
+      })()`);
+    },
+  },
+  {
+    // Plan 02 CL-2.5: the recently used tabs while Ctrl+Tab is held (the key press is dispatched, its keyup never comes); the
+    // Settings tab gives the strip a second tab.
+    id: 'tab-switcher',
+    root: tid('dialog-tab-switcher'),
+    async open(page) {
+      await openApp(page);
+      await page.evaluate(`(window.__mc.useStore.getState().setUi({ settingsTabOpen: true, settingsActive: false }), true)`);
+      await settle(page);
+      await page.evaluate(`(document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', ctrlKey: true, bubbles: true, cancelable: true })), true)`);
+      await waitFor(page, `!!document.querySelector(${js(tid('dialog-tab-switcher'))})`, 10000, 'the tab switcher');
+      await settle(page);
+    },
+    async check(page) {
+      return page.evaluate(`(() => {
+        ${TOKEN_PROBE}
+        ${TOP_DIALOG_CHECK}
+        const out = [];
+        checkTopDialog('the tab switcher', ${js(tid('dialog-tab-switcher'))}, out);
         return out;
       })()`);
     },

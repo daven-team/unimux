@@ -144,17 +144,6 @@
       "roleOutsideUi": 1,
       "nativeButton": 3
     },
-    "components/CommandPalette.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 2,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
     "components/ContextMenu.tsx": {
       "color": 0,
       "fontSize": 0,
@@ -1299,28 +1288,6 @@
       "roleOutsideUi": 1,
       "nativeButton": 2
     },
-    "components/tabSwitcher.css": {
-      "color": 1,
-      "fontSize": 3,
-      "radius": 3,
-      "transition": 0,
-      "shadow": 1,
-      "zIndex": 1,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/TabSwitcher.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 1,
-      "roleOutsideUi": 1,
-      "nativeButton": 0
-    },
     "components/teamPanel.css": {
       "color": 7,
       "fontSize": 33,
@@ -1388,12 +1355,12 @@
       "nativeButton": 1
     },
     "styles.css": {
-      "color": 230,
-      "fontSize": 144,
-      "radius": 96,
-      "transition": 25,
-      "shadow": 9,
-      "zIndex": 11,
+      "color": 176,
+      "fontSize": 132,
+      "radius": 85,
+      "transition": 19,
+      "shadow": 8,
+      "zIndex": 9,
       "modalMarkup": 0,
       "roleOutsideUi": 0,
       "nativeButton": 0
@@ -1418,6 +1385,8 @@
     "components/CellStartCard.tsx",
     "components/CellView.tsx",
     "components/CliMissingCard.tsx",
+    "components/commandPalette.css",
+    "components/CommandPalette.tsx",
     "components/contextMeter.css",
     "components/ContextMeter.tsx",
     "components/grid.css",
@@ -1434,6 +1403,8 @@
     "components/StatusBar.tsx",
     "components/StatusMark.tsx",
     "components/statusStyles.css",
+    "components/tabSwitcher.css",
+    "components/TabSwitcher.tsx",
     "components/terminalCell.css",
     "components/titleBar.css",
     "components/TitleBar.tsx",
@@ -1443,6 +1414,18 @@
     "terminals/TerminalManager.ts"
   ],
   "allow": [
+    {
+      "file": "components/CommandPalette.tsx",
+      "counter": "roleOutsideUi",
+      "max": 1,
+      "reason": "the role prop of the ui PanelList primitive (its listbox mode), not hand-made markup"
+    },
+    {
+      "file": "components/TabSwitcher.tsx",
+      "counter": "roleOutsideUi",
+      "max": 1,
+      "reason": "the role prop of the ui PanelList primitive (its listbox mode), not hand-made markup"
+    },
     {
       "file": "styles.css",
       "counter": "zIndex",

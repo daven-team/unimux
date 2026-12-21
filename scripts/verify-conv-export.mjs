@@ -197,7 +197,7 @@ try {
   // Held: Tab, Tab goes two back (Gamma) and shows the switcher.
   await ctrl('rawKeyDown'); await tab(); await tab();
   await app.until(`!!document.querySelector(${js(tid('tab-switcher'))})`, 'switcher shown while held');
-  const rows = await app.evaluate(`[...document.querySelectorAll(${js(tid('tab-switcher-row'))})].map((e) => e.querySelector(${js(tid('tab-switcher-name'))}).textContent + (e.getAttribute('aria-selected') === 'true' ? '*' : ''))`);
+  const rows = await app.evaluate(`[...document.querySelectorAll(${js(tid('tab-switcher-row'))})].map((e) => e.querySelector(${js(tid('tab-switcher-name'))}).textContent + (e.querySelector('[role="option"]').getAttribute('aria-selected') === 'true' ? '*' : ''))`);
   if (JSON.stringify(rows) !== JSON.stringify(['Alfa', 'Delta', 'Gamma*', 'Beta'])) throw new Error(`switcher rows: ${JSON.stringify(rows)}`);
   await shot('tab-switcher.png');
   await ctrl('keyUp');
