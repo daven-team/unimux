@@ -5,6 +5,7 @@ import { formatAgo, type MessageKey } from '../../../shared/i18n';
 import type { ProviderId } from '../../../shared/providers';
 import { ProviderIcon } from '../components/ProviderIcons';
 import { useI18n } from '../i18n';
+import { useStore } from '../store';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { Chip } from '../ui/Chip';
@@ -42,10 +43,15 @@ function dragWholeCard(e: DragEvent<HTMLElement>): void {
   e.dataTransfer.setDragImage(card, e.clientX - box.left, e.clientY - box.top);
 }
 
+/** `settings.dashboardScriptsPaused`: the user stopped every script, so no card starts or asks for one. */
+const useAllPaused = (): boolean => useStore((st) => st.s.settings.dashboardScriptsPaused) === true;
+
 /** Who added the card, and when it changed or how its refresh goes. A problem takes the whole line: small cards have no room. */
 function CardFoot({ card, ownerLabel, ownerProvider, readOnly, now }: Omit<CardViewProps, 'last'>) {
   const { tr, language } = useI18n();
-  const { refresh, refreshPaused, lastRefresh } = card;
+  const allPaused = useAllPaused();
+  const { refresh, lastRefresh } = card;
+  const refreshPaused = card.refreshPaused || allPaused;
   const last = refresh ? lastRefresh : undefined;
   if (last && !last.ok && !refreshPaused) {
     if (last.kind === 'consent') {
@@ -67,15 +73,20 @@ function CardFoot({ card, ownerLabel, ownerProvider, readOnly, now }: Omit<CardV
   const refreshed = last?.ok === true && card.bodyFrom === 'script';
   const at = refreshed ? last.at : card.updatedAt;
   const time = formatAgo(language, at, now);
+  const refreshing = refreshed ? tr('Odświeżono {time}', { time }) : tr('Zaktualizowano {time}', { time });
   return (
     <div className="dash-card-foot">
       <span className="dash-owner" title={tr('Dodane przez {owner}', { owner: ownerLabel })}>
-        {ownerProvider ? <ProviderIcon provider={ownerProvider} size={12} /> : null}
+        {/* On a narrow card only this mark is left of the owner (dashboard.css). */}
+        {ownerProvider ? <ProviderIcon provider={ownerProvider} size={12} /> : <Icon name="agent" size={12} />}
         <span className="dash-owner-name">{ownerLabel}</span>
       </span>
       {refresh && refreshPaused
-        ? <span className="dash-refresh"><Icon name="pause" size={12} /><span className="dash-refresh-text">{tr('Odświeżanie wstrzymane')}</span></span>
-        : <span className="dash-updated" title={new Date(at).toLocaleString(language)}>{refreshed ? tr('Odświeżono {time}', { time }) : tr('Zaktualizowano {time}', { time })}</span>}
+        ? <span className="dash-refresh" title={tr('Odświeżanie wstrzymane')}><Icon name="pause" size={12} /><span className="dash-refresh-text">{tr('Odświeżanie wstrzymane')}</span></span>
+        : <span className="dash-updated" title={`${refreshing}\n${new Date(at).toLocaleString(language)}`}>
+            <span className="dash-time-long">{refreshing}</span>
+            <span className="dash-time-short">{formatAgo(language, at, now, 'short')}</span>
+          </span>}
     </div>
   );
 }
@@ -98,9 +109,10 @@ export const CardView = memo(function CardView({ card, ownerLabel, ownerProvider
     });
     if (confirmed) await userChange({ kind: 'remove', id });
   };
+  const allPaused = useAllPaused();
   const paused = card.refreshPaused === true;
   const refreshItems: MenuItem[] = card.refresh ? [
-    { id: 'refresh', label: tr('Odśwież teraz'), icon: 'refresh', disabled: paused, testId: 'dashboard-card-refresh', onSelect: () => { void refreshNow(id); } },
+    { id: 'refresh', label: tr('Odśwież teraz'), icon: 'refresh', disabled: paused || allPaused, testId: 'dashboard-card-refresh', onSelect: () => { void refreshNow(id); } },
     { id: 'pause', label: tr(paused ? 'Wznów odświeżanie' : 'Wstrzymaj odświeżanie'), icon: paused ? 'play' : 'pause', testId: 'dashboard-card-pause', onSelect: () => { void userChange({ kind: 'pauseRefresh', id, paused: !paused }); } },
     { separator: true },
   ] : [];

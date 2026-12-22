@@ -120,6 +120,27 @@ describe('CardView', () => {
     expect(paused).toContain(en('Odświeżanie wstrzymane'));
     expect(paused).not.toContain(en('Wymaga zgody'));
   });
+  it('gives up the name of the owner before the time on a narrow card', () => {
+    const m = cardHtml({ ...rich().cards[0], refresh: undefined, updatedAt: Date.now() - 3 * 60_000 } as Card);
+    // The mark is there also for an owner whose provider is not known, and names the owner in its tooltip.
+    const page = new DOMParser().parseFromString(m, 'text/html');
+    const owner = page.querySelector<HTMLElement>('.dash-owner')!;
+    expect(owner.title).toBe(en('Dodane przez {owner}', { owner: 'Builder' }));
+    expect(owner.firstElementChild!.tagName.toLowerCase()).toBe('svg');
+    expect(page.querySelector('.dash-time-long')!.textContent).toBe('Updated 3 minutes ago');
+    expect(page.querySelector('.dash-time-short')!.textContent).toBe('3 min. ago');
+
+    const css = readFileSync('src/renderer/src/dashboard/dashboard.css', 'utf8');
+    const narrow = (part: string) => {
+      const block = [...css.matchAll(/@container dash-foot \(max-width: (\d+)px\) \{([\s\S]*?)\n\}/g)].find(([, , rules]) => rules.includes(part))!;
+      return Number(block[1]);
+    };
+    expect(css).toMatch(/\.dash-card-foot \{[^}]*container: dash-foot \/ inline-size/);
+    expect(narrow('.dash-owner-name')).toBeGreaterThan(narrow('.dash-time-short { display: inline; }'));
+    // In between, a long name shrinks to nothing before the time loses a letter.
+    const shrink = (name: string) => Number(new RegExp(`\\${name} \\{[^}]*flex: 0 (\\d+) auto`).exec(css)![1]);
+    expect(shrink('.dash-owner')).toBeGreaterThanOrEqual(1000 * shrink('.dash-updated'));
+  });
   it('writes numbers in the shown language and leaves years alone', () => {
     const body = { kind: 'table', columns: ['Year', 'Size'], rows: [[2026, 12345.5], ['x', null]] };
     const m = html(h(bodies.CardBodyView, { body, plain: false }));
@@ -253,6 +274,24 @@ describe('DashboardBody', () => {
     await click(find('dashboard-show-consent'));
     expect(refreshNow).toHaveBeenLastCalledWith('waits');
     expect(ui.toastRows().map((row: { text: string }) => row.text)).toEqual([en('Nie udało się zmienić pulpitu.')]);
+  });
+  it('offers no refresh and no consent while every script is paused', async () => {
+    const { useStore } = await import(/* @vite-ignore */ base + 'store') as any;
+    const pauseAll = (paused?: boolean) => useStore.setState((st: any) => ({ s: { ...st.s, settings: { ...st.s.settings, dashboardScriptsPaused: paused } } }));
+    const dashboard = rich();
+    const card = { ...dashboard.cards[0], refreshPaused: undefined, id: 'waits', lastRefresh: { at: 1, ok: false, kind: 'consent' } } as Card;
+    pauseAll(true);
+    try {
+      mounted = await mount(react.createElement(react.Fragment, null, h(view.DashboardBody, { dashboard: { ...dashboard, cards: [card] } }), h(menus.ContextMenuHost, {})));
+      expect(find('dashboard-show-consent')).toBeNull();
+      expect(find('dashboard-card-waits')!.textContent).toContain(en('Odświeżanie wstrzymane'));
+      await click(find('dashboard-card-waits')!.querySelector('[aria-haspopup="menu"]'));
+      expect(find('dashboard-card-refresh')!.getAttribute('aria-disabled')).toBe('true');
+      expect(find('dashboard-card-pause')!.textContent).toBe(en('Wstrzymaj odświeżanie'));
+    } finally {
+      await act(async () => { pauseAll(); });
+    }
+    expect(find('dashboard-show-consent')).not.toBeNull();
   });
   it('moves a card dropped on another one', async () => {
     const dashboard = rich();

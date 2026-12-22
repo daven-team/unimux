@@ -25,10 +25,10 @@ export function translateError(language: Language, message: string): string {
   return Object.hasOwn(messages, message) ? translate(language, message as MessageKey) : message;
 }
 
-export function formatAgo(language: Language, timestamp: number, now = Date.now()): string {
+export function formatAgo(language: Language, timestamp: number, now = Date.now(), style: 'long' | 'short' = 'long'): string {
   const seconds = Math.max(0, (now - timestamp) / 1000);
   if (seconds < 60) return translate(language, 'przed chwilą');
-  const formatter = new Intl.RelativeTimeFormat(language, { numeric: 'auto' });
+  const formatter = new Intl.RelativeTimeFormat(language, { numeric: 'auto', style });
   if (seconds < 3600) return formatter.format(-Math.floor(seconds / 60), 'minute');
   if (seconds < 86400) return formatter.format(-Math.floor(seconds / 3600), 'hour');
   if (seconds < 86400 * 7) return formatter.format(-Math.floor(seconds / 86400), 'day');

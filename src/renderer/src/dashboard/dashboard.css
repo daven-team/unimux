@@ -44,16 +44,27 @@
 .dash-card-title.is-handle { cursor: grab; }
 .ui-chip.dash-script { height: var(--badge-h); font-size: var(--text-xs); }
 .dash-card-content { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
-.dash-card-foot { display: flex; flex: none; align-items: center; gap: var(--space-4); min-width: 0; height: var(--space-6); margin-top: var(--space-2); color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.45; white-space: nowrap; }
-.dash-owner { display: inline-flex; flex: 0 1 auto; align-items: center; gap: var(--space-2); min-width: 0; }
-.dash-owner > .provider-icon { flex: none; }
+.dash-card-foot { container: dash-foot / inline-size; display: flex; flex: none; align-items: center; gap: var(--space-4); min-width: 0; height: var(--space-6); margin-top: var(--space-2); color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.45; white-space: nowrap; }
+/* Room runs out for the owner's name first: it shrinks before the time does, then only the mark (with its tooltip) stays. */
+.dash-owner { display: inline-flex; flex: 0 1000 auto; align-items: center; gap: var(--space-2); min-width: 0; }
+.dash-owner > .provider-icon, .dash-owner > svg { flex: none; }
 .dash-owner-name, .dash-updated { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dash-updated { flex: 0 1 auto; color: var(--text-muted); }
+.dash-time-short { display: none; }
 .dash-refresh { display: inline-flex; flex: 0 1 auto; align-items: center; gap: var(--space-2); min-width: 0; color: var(--text-muted); }
 .dash-refresh > svg { flex: none; }
 .dash-refresh-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dash-refresh.is-failed { color: var(--status-danger); }
 .dash-refresh.is-consent { color: var(--status-warning); }
+@container dash-foot (max-width: 250px) {
+  .dash-owner { position: relative; flex-shrink: 0; gap: 0; }
+  /* Out of sight, still there for a screen reader. */
+  .dash-owner-name { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+}
+@container dash-foot (max-width: 200px) {
+  .dash-time-long { display: none; }
+  .dash-time-short { display: inline; }
+}
 .ui-button.dash-consent-show { flex: none; margin-left: auto; font-size: var(--text-xs); line-height: 1.45; }
 
 /* The scripts in Settings: the buttons are always there, and the command keeps a line of its own. */
