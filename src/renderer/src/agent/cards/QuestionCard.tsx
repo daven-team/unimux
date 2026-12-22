@@ -1,6 +1,7 @@
 /** Questions an agent waits to have answered: one of the given choices, or free text. */
 import { useId, useState, type FormEvent } from 'react';
 import type { ApprovalQuestion } from '../../../../shared/chatEvents';
+import { visibleText } from '../../dashboard/scriptText';
 import { useI18n } from '../../i18n';
 import { Button } from '../../ui/Button';
 import { Field } from '../../ui/Field';
@@ -16,10 +17,10 @@ interface QuestionProps {
 
 function Question({ question: { id, text, choices, choiceDescriptions = {} }, answer, onAnswer }: QuestionProps) {
   const name = useId();
-  if (!choices?.length) return <Field label={text}><Input value={answer} onChange={onAnswer} /></Field>;
+  if (!choices?.length) return <Field label={visibleText(text)}><Input value={answer} onChange={onAnswer} /></Field>;
   return (
     <fieldset className="chat-question">
-      <legend className="chat-question__text">{text}</legend>
+      <legend className="chat-question__text">{visibleText(text)}</legend>
       {choices.map((choice, i) => (
         <label key={i} className="chat-question__choice">
           <input
@@ -27,8 +28,8 @@ function Question({ question: { id, text, choices, choiceDescriptions = {} }, an
             aria-labelledby={`${name}-${i}`} aria-describedby={Object.hasOwn(choiceDescriptions, choice) ? `${name}-${i}-about` : undefined}
           />
           <span className="chat-question__words">
-            <span id={`${name}-${i}`}>{choice}</span>
-            {Object.hasOwn(choiceDescriptions, choice) && <span id={`${name}-${i}-about`} className="chat-question__about">{choiceDescriptions[choice]}</span>}
+            <span id={`${name}-${i}`}>{visibleText(choice)}</span>
+            {Object.hasOwn(choiceDescriptions, choice) && <span id={`${name}-${i}-about`} className="chat-question__about">{visibleText(choiceDescriptions[choice])}</span>}
           </span>
         </label>
       ))}
@@ -53,7 +54,7 @@ export function QuestionCard({ request }: RequestProps) {
   return (
     <RequestCard request={request} title="Pytanie agenta" onPick={pick}>
       <form className="chat-question__form" onSubmit={submit}>
-        {questions.length === 0 && <div className="chat-request__text">{request.summary}</div>}
+        {questions.length === 0 && <div className="chat-request__text">{visibleText(request.summary)}</div>}
         {questions.map((q) => <Question key={q.id} question={q} answer={answers[q.id] ?? ''} onAnswer={(text) => setAnswers((all) => ({ ...all, [q.id]: text }))} />)}
         <div className="chat-request__options">
           <Button type="submit" variant="primary" disabled={!ready || sending} testId={`question-submit-${request.requestId}`}>{tr('Wyślij odpowiedź')}</Button>

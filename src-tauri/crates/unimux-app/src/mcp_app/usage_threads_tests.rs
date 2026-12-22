@@ -439,7 +439,7 @@ async fn caller_of_cell_and_thread() {
         (c.project_id.as_deref(), c.provider.as_deref(), c.session_id.as_deref()),
         (Some("p"), Some("claude"), Some("s1"))
     );
-    assert_eq!((c.depth, c.permission, c.user_started), (0, PermissionLevel::Auto, true));
+    assert_eq!((c.depth, c.permission, c.user_started), (0, PermissionLevel::Ask, true));
     assert_eq!(c.agent_ref.as_deref(), Some("unimux:builder"));
     // A cell without a name goes by its profile.
     let c = caller_of(&lab.bridge, "new").await.unwrap();

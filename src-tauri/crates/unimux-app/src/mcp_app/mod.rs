@@ -181,7 +181,7 @@ impl AppBridge {
         if !asks(gate, &state) {
             return Ok(true);
         }
-        Ok(self.confirm_text(&call.cell, text).await)
+        Ok(self.confirm_text(&call.cell, text.with_input(call.args.clone())).await)
     }
 
     /// Asks the user for a password, passphrase or host key decision for a cell's action: `prompt` has the shape of today's
@@ -220,6 +220,12 @@ impl AppBridge {
         }
         if let Some(diff) = text.diff {
             request.insert("diff".into(), json!(diff));
+        }
+        if let Some(prompt) = text.prompt {
+            request.insert("prompt".into(), json!(prompt));
+        }
+        if text.input.is_object() {
+            request.insert("input".into(), text.input);
         }
         self.dialogs.confirm(Value::Object(request)).await
     }

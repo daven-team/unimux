@@ -18,39 +18,81 @@ pub(super) const ELICITATION: &str = "mcpServer/elicitation/request";
 fn option(kind: OptionKind) -> ApprovalOption {
     let (id, label) = match kind {
         OptionKind::AllowOnce => ("allowOnce", notices::ALLOW_ONCE),
-        OptionKind::AllowSession => ("allowSession", notices::ALLOW_SESSION),
+        // The scope is another one for each request: `for_session`.
+        OptionKind::AllowSession => ("allowSession", notices::ALLOW_THIS_COMMAND),
         OptionKind::AllowAlways => ("allowAlways", notices::ALLOW_ALWAYS),
         OptionKind::Deny => ("deny", notices::DENY),
         OptionKind::Cancel => ("cancel", notices::CANCEL),
         OptionKind::Answer => ("answer", notices::ANSWER),
     };
-    ApprovalOption { id: id.into(), label: label.into(), kind }
+    ApprovalOption { id: id.into(), label: label.into(), kind, label_params: BTreeMap::new() }
 }
+
+/// Says on the option for the session what it allows.
+fn for_session(mut request: ApprovalRequest, label: &str, host: Option<&str>) -> ApprovalRequest {
+    if let Some(option) = request.options.iter_mut().find(|o| o.kind == OptionKind::AllowSession) {
+        option.label = label.into();
+        option.label_params = host.map(|host| ("host".to_string(), host.to_string())).into_iter().collect();
+    }
+    request
+}
+
+/// The fields of a command request that only name or repeat it, that the card has a place for, or that propose rules our
+/// answers never accept.
+const KNOWN_FIELDS: &[&str] = &[
+    "threadId",
+    "turnId",
+    "itemId",
+    "approvalId",
+    "startedAtMs",
+    "command",
+    "commandActions",
+    "proposedExecpolicyAmendment",
+    "proposedNetworkPolicyAmendments",
+];
 
 fn request(kind: ApprovalKind, summary: String, details: Value, options: &[OptionKind]) -> ApprovalRequest {
     let options = options.iter().copied().map(option).collect();
     ApprovalRequest { request_id: RequestId::new(), kind, summary, details, options, questions: None }
 }
 
-/// The approval request for a server request; `changes` are those of the file change it asks about. `None` for a method that
-/// asks the user nothing.
-pub(super) fn request_for(method: &str, params: &Value, changes: &[FileChangeEntry]) -> Option<ApprovalRequest> {
+/// The approval request for a server request; `changes` are those of the file change it asks about, `full` the server's own
+/// list of them when a diff in `changes` is cut. `None` for a method that asks the user nothing.
+pub(super) fn request_for(
+    method: &str,
+    params: &Value,
+    changes: &[FileChangeEntry],
+    full: Option<&Value>,
+) -> Option<ApprovalRequest> {
     use OptionKind::{AllowOnce, AllowSession, Answer, Cancel, Deny};
     let reason = params["reason"].as_str().unwrap_or("");
     Some(match method {
         COMMAND => {
-            let command = params["command"].as_str().or(params["networkApprovalContext"]["host"].as_str());
-            let details = json!({ "command": command, "cwd": params["cwd"], "reason": params["reason"] });
+            let host = params["networkApprovalContext"]["host"].as_str();
+            let command = params["command"].as_str().or(host);
+            let mut details = json!({ "command": command, "cwd": params["cwd"], "reason": params["reason"] });
+            for (key, value) in params.as_object().into_iter().flatten() {
+                let plain = value.is_null() || (key == "kind" && value == "command");
+                if !plain && !KNOWN_FIELDS.contains(&key.as_str()) {
+                    details[key] = value.clone();
+                }
+            }
             // The server takes no answer for the session when its policy wants a person to decide every time.
             let once = params["kind"] == "humanCommand";
             let options: &[OptionKind] = if once { &[AllowOnce, Deny, Cancel] } else { &[AllowOnce, AllowSession, Deny, Cancel] };
-            request(ApprovalKind::Command, command.unwrap_or(reason).to_string(), details, options)
+            let asked = request(ApprovalKind::Command, command.unwrap_or(reason).to_string(), details, options);
+            let label = if host.is_some() { notices::ALLOW_HOST } else { notices::ALLOW_THIS_COMMAND };
+            for_session(asked, label, host)
         }
         FILE_CHANGE => {
             let paths: Vec<&str> = changes.iter().map(|c| c.path.as_str()).collect();
             let summary = if paths.is_empty() { reason.to_string() } else { paths.join(", ") };
-            let details = json!({ "changes": changes, "reason": params["reason"], "grantRoot": params["grantRoot"] });
-            request(ApprovalKind::FileChange, summary, details, &[AllowOnce, AllowSession, Deny, Cancel])
+            let mut details = json!({ "changes": changes, "reason": params["reason"], "grantRoot": params["grantRoot"] });
+            if let Some(full) = full {
+                details["input"] = json!({ "changes": full });
+            }
+            let asked = request(ApprovalKind::FileChange, summary, details, &[AllowOnce, AllowSession, Deny, Cancel]);
+            for_session(asked, notices::ALLOW_THESE_FILES, None)
         }
         PERMISSIONS => {
             let profile = &params["permissions"];
@@ -60,7 +102,8 @@ pub(super) fn request_for(method: &str, params: &Value, changes: &[FileChangeEnt
             let access = json!({ "network": profile["network"]["enabled"] == true, "read": read, "write": write });
             let details = json!({ "permissions": profile, "access": access, "cwd": params["cwd"], "reason": params["reason"] });
             // Its answer grants permissions or none; it cannot end the turn.
-            request(ApprovalKind::Permissions, paths.join(", "), details, &[AllowOnce, AllowSession, Deny])
+            let asked = request(ApprovalKind::Permissions, paths.join(", "), details, &[AllowOnce, AllowSession, Deny]);
+            for_session(asked, notices::ALLOW_THIS_ACCESS, None)
         }
         USER_INPUT => {
             let questions: Vec<ApprovalQuestion> =

@@ -30,7 +30,7 @@ const file = (path: string, text: string, more: object = {}) => ({ path, text, b
 const question = (more: Partial<Question> = {}): Question => ({
   id: 'q', subject: 'card:a', reason: 'new', ownerLabel: 'Builder', cardId: 'a', cardTitle: 'Open PRs', everySeconds: 900,
   argv: ['node', '.unimux/dashboard/prs.js'], interpreter: 'C:\\Program Files\\nodejs\\node.exe', projectRoot: 'C:\\code\\shop',
-  files: [file('.unimux/dashboard/prs.js', 'console.log(7)')], ...more,
+  files: [file('.unimux/dashboard/prs.js', 'console.log(7)')], uncoveredFolders: [], ...more,
 });
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
@@ -83,6 +83,24 @@ describe('the consent dialog', () => {
     expect(find('consent-file-text')!.textContent).toBe(long);
   });
 
+  it('says what the consent does not cover', async () => {
+    const [covered, none] = ['Zgoda obejmuje tylko pokazane pliki. Innych plików, które skrypt wczytuje (na przykład importowanych z innych folderów), nie obejmuje: ich zmiana nie zapyta ponownie.',
+      'To polecenie nie wskazuje żadnego pliku projektu. Zgoda obejmuje samo polecenie: zmiana tego, co ono uruchamia, nie zapyta ponownie.'].map((key) => en(key));
+    await show(question());
+    expect([text().includes(covered), text().includes(none)]).toEqual([true, false]);
+    await mounted!.rerender(h(dialog.ConsentDialog, { request: question({ id: 'q9', argv: ['git', 'log'], files: [] }), onAnswer: () => undefined }));
+    expect([text().includes(covered), text().includes(none)]).toEqual([false, true]);
+    expect(await axeViolations(find('consent-dialog')!)).toEqual([]);
+  });
+
+  it('names the folders of the command that the consent does not cover, whatever files it covers', async () => {
+    const told = (folders: string) => en('Polecenie wskazuje foldery: {folders}. Zgoda nie obejmuje ich zawartości poza pokazanymi plikami: jej zmiana nie zapyta ponownie.', { folders });
+    await show(question());
+    expect(text()).not.toContain(told('').slice(0, 20));
+    await mounted!.rerender(h(dialog.ConsentDialog, { request: question({ id: 'q9', uncoveredFolders: ['tests', 'a\u202Eb'] }), onAnswer: () => undefined }));
+    expect(text()).toContain(told('tests, a<U+202E>b'));
+  });
+
   it('has a tab for each file and says what is not shown', async () => {
     await show(question({ files: [
       file('.unimux/dashboard/a.py', 'print(1)'), file('data/big.json', '[1', { bytes: 300_000, truncated: true }),
@@ -103,6 +121,10 @@ describe('the consent dialog', () => {
     expect(scriptText.visibleText('a\u202Eb\u200Bc\r\nd\te\rf\u2028\u0000')).toBe('a<U+202E>b<U+200B>c\nd\te<U+000D>f<U+2028><U+0000>');
     // Invisible without being format characters; the first one is a valid name in JavaScript.
     expect(scriptText.visibleText('{\u3164}\uFFA0\u115F\u034F\uFE0F\u{E0100}\u2800')).toBe('{<U+3164>}<U+FFA0><U+115F><U+034F><U+FE0F><U+E0100><U+2800>');
+    // What draws an emoji stays, a selector anywhere else does not.
+    const emoji = '\u26A0\uFE0F \u{1F468}\u200D\u{1F4BB} 1\uFE0F\u20E3 \u{1F44D}\u{1F3FD}';
+    expect(scriptText.visibleText(emoji)).toBe(emoji);
+    expect(scriptText.visibleText('a\uFE0F\u200D\u26A0\uFE0F\uFE0F\u200Db')).toBe('a<U+FE0F><U+200D>\u26A0\uFE0F<U+FE0F><U+200D>b');
     expect(scriptText.visibleText('zażółć 日本 한글 😀')).toBe('zażółć 日本 한글 😀');
     expect(scriptText.commandText(['node', '-e', 'a b', '', '"x"'])).toBe('node -e "a b" "" "\\"x\\""');
   });

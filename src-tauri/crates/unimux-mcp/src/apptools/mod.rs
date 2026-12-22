@@ -133,6 +133,10 @@ pub struct ConfirmText {
     pub params: Vec<(&'static str, String)>,
     /// The unified diff of the file the change writes, shown below the question.
     pub diff: Option<String>,
+    /// What an agent will be told, shown below the question as it is.
+    pub prompt: Option<String>,
+    /// The checked arguments of the call: the dialog lists every one, also what the question leaves out or cuts. Null: none.
+    pub input: Value,
     /// What the target names that can change before the action runs (the branch a push takes): [`AppActions::describe`]
     /// sets it, the run gets it as [`AppCall::pinned`] and refuses when it no longer finds it. Null: nothing pinned.
     pub pinned: Value,
@@ -140,7 +144,15 @@ pub struct ConfirmText {
 
 impl ConfirmText {
     pub fn new(action_key: &'static str, target: impl Into<String>) -> Self {
-        Self { action_key, target: target.into(), params: Vec::new(), diff: None, pinned: Value::Null }
+        Self {
+            action_key,
+            target: target.into(),
+            params: Vec::new(),
+            diff: None,
+            prompt: None,
+            input: Value::Null,
+            pinned: Value::Null,
+        }
     }
 
     /// What the run must still find ([`Self::pinned`]).
@@ -158,6 +170,18 @@ impl ConfirmText {
     /// The change as a unified diff ([`Self::diff`]).
     pub fn with_diff(mut self, diff: impl Into<String>) -> Self {
         self.diff = Some(diff.into());
+        self
+    }
+
+    /// The arguments of the call ([`Self::input`]).
+    pub fn with_input(mut self, input: Value) -> Self {
+        self.input = input;
+        self
+    }
+
+    /// What an agent will be told ([`Self::prompt`]).
+    pub fn with_prompt(mut self, prompt: impl Into<String>) -> Self {
+        self.prompt = Some(prompt.into());
         self
     }
 }
@@ -632,7 +656,7 @@ async fn work(
     let target = text.target.clone();
     // The run checks that what the dialog named still holds (the branch a push takes may change while the user reads it).
     call.pinned = text.pinned.clone();
-    if ask && !app.confirm(&cell, text).await {
+    if ask && !app.confirm(&cell, text.with_input(call.args.clone())).await {
         app.record(&cell, &group, &action, &target, "denied");
         return (target, Ok(json!({ "denied": true })));
     }

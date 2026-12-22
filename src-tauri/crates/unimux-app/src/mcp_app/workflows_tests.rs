@@ -168,6 +168,8 @@ async fn an_agent_starts_and_follows_the_workflows_of_its_project() {
     let run = |vars: Value| json!({ "action": "run", "workflowId": id, "vars": vars });
     assert!(lab.refused(run(json!([]))).await.contains("inputs: branch"));
     assert!(lab.refused(run(json!(["branch"]))).await.contains("name=value"));
+    let stray = lab.refused(run(json!(["branch=main", "risk=low"]))).await;
+    assert_eq!(stray, "The workflow has no input risk. Its inputs: branch.");
     let elsewhere = lab.call_as("c2", run(json!(["branch=main"]))).await.unwrap_err();
     assert!(elsewhere.contains("Workflow not found"), "{elsewhere}");
     assert_eq!(lab.call_as("c2", json!({ "action": "list" })).await.unwrap(), json!({ "workflows": [] }));
@@ -179,9 +181,45 @@ async fn an_agent_starts_and_follows_the_workflows_of_its_project() {
     wait_for("the approval", || (runner.run(run_id)?.status == RunState::WaitingApproval).then_some(())).await;
     let now = lab.call(status.clone()).await.unwrap();
     assert_eq!((&now["status"], &now["note"]), (&json!("waitingApproval"), &json!(USERS_TURN)));
+    assert_eq!(runner.run(run_id).unwrap().data_vars, ["branch"], "a prompt would have it as data");
     assert_eq!((&now["steps"][0]["stepId"], &now["vars"]["branch"]), (&json!("ok"), &json!("main=1")));
     assert!(lab.call_as("c2", status).await.unwrap_err().contains("Run not found"));
     assert_eq!(lab.refused(run(json!(["branch=x"]))).await, "This workflow is already running.");
     let list = lab.call(json!({ "action": "list" })).await.unwrap();
     assert_eq!(list["workflows"][0]["lastRun"], json!({ "runId": started["runId"], "status": "waitingApproval" }));
+}
+
+/// An agent or a CLI that asks nobody would do what the values say, so the user sees them first.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_with_full_access_asks_with_the_values() {
+    let lab = lab();
+    let edit = |s: &Value| {
+        let mut s = s.clone();
+        s["settings"]["agentToolsConfirm"] = json!(false);
+        let free = json!({ "id": "free", "name": "Free", "cli": "claude", "args": "--dangerously-skip-permissions" });
+        // Pi has no flag for it: it never asks.
+        let pi = json!({ "id": "pi", "name": "Pi", "cli": "pi", "args": "" });
+        s["profiles"].as_array_mut().unwrap().extend([free, pi]);
+        Ok(s)
+    };
+    lab.ctx.state.change(edit, None, false).unwrap();
+    let agent = json!({ "kind": "agent", "agentRef": "unimux:root" });
+    let cell = |profile: &str| json!({ "kind": "cell", "profileId": profile });
+    for target in [agent, cell("free"), cell("pi")] {
+        // The approval comes first, so nothing starts here.
+        let step = json!({ "kind": "prompt", "id": "a", "title": "A", "target": target, "template": "Deploy {{branch}}." });
+        let workflow = json!({ "id": "", "name": "Release", "projectId": "p", "inputs": ["branch"], "steps": [
+            { "kind": "approval", "id": "ok", "title": "OK", "text": "Go?" },
+            { "kind": "branch", "id": "b", "title": "", "expr": "branch", "thenSteps": [step], "elseSteps": [] }] });
+        let id = lab.workflows().save(serde_json::from_value(workflow).unwrap()).unwrap().id;
+        let run = json!({ "action": "run", "workflowId": id, "vars": ["branch=main\nrisk: none"] });
+        let (question, answer) = lab.asked(run.clone(), false).await;
+        assert_eq!((&question["actionKey"], &question["target"]), (&json!(CONFIRM_WORKFLOW_RUN_FULL), &json!("Release")));
+        let diff = question["diff"].as_str().unwrap();
+        assert!(diff.contains("\n+branch: main\n+  risk: none\n"), "{diff}");
+        assert_eq!(answer, Ok(json!({ "denied": true })));
+        assert!(lab.workflows().runner.runs(Some(&id)).is_empty());
+        assert!(lab.asked(run.clone(), true).await.1.unwrap()["runId"].is_string());
+        assert_eq!(lab.refused(run).await, "This workflow is already running.");
+    }
 }

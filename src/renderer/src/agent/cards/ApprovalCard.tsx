@@ -1,7 +1,9 @@
 /** What an agent wants to do and waits to be allowed: a command, a change of files, a tool, a plan or a permission. */
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import type { ApprovalOption, ApprovalOutcome, ApprovalRequest, FileChangeEntry } from '../../../../shared/chatEvents';
 import type { MessageKey, MessageParams } from '../../../../shared/i18n';
+import { InputFields, LongText, TEXT_SHOWN, type InputField } from '../../components/InputFields';
+import { visibleText } from '../../dashboard/scriptText';
 import { useI18n } from '../../i18n';
 import { Card } from '../../ui/Card';
 import { Textarea } from '../../ui/Textarea';
@@ -12,9 +14,6 @@ import { ChangedFiles } from './FileChangeCard';
 import { shownPath } from './paths';
 import { OptionButton, RequestCard, useRespond, type RequestProps } from './RequestCard';
 
-/** The most characters of a tool's input that are drawn. */
-const INPUT_CHARS = 4000;
-
 type Details = Record<string, unknown>;
 
 /** The details of a request; their shape depends on its kind and its provider. */
@@ -22,48 +21,97 @@ const detailsOf = (v: unknown): Details => (typeof v === 'object' && v !== null 
 
 const textOf = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 
-/** The arguments of a tool call as JSON; empty when it has none. */
-function inputText(details: Details): string {
+/** The arguments of a tool call; undefined when it has none. */
+function inputOf(details: Details): unknown {
   const input = 'input' in details ? details.input : details;
-  if (input === null || input === undefined || (typeof input === 'object' && Object.keys(input).length === 0)) return '';
+  return input === null || (typeof input === 'object' && Object.keys(input).length === 0) ? undefined : input;
+}
+
+/** The input as JSON. The longest fields stand last, so a cut never hides a short one behind them. */
+function inputText(input: unknown): string {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) return JSON.stringify(input, null, 2);
+  const size = (v: unknown): number => JSON.stringify(v)?.length ?? 0;
   const json = JSON.stringify(input, null, 2);
-  return json.length > INPUT_CHARS ? `${json.slice(0, INPUT_CHARS)}…` : json;
+  return json.length <= TEXT_SHOWN ? json : JSON.stringify(Object.fromEntries(Object.entries(input).sort(([, a], [, b]) => size(a) - size(b))), null, 2);
+}
+
+/** What the details say and the card has no other place for: their own fields but the `shown` ones, and those of their `input`. */
+function otherFields({ input, ...own }: Details, shown: readonly string[]): InputField[] {
+  const named = Object.entries(own).filter(([name, value]) => value !== null && value !== undefined && !shown.includes(name));
+  if (input === null || input === undefined) return named;
+  return [...named, ...(typeof input === 'object' && !Array.isArray(input) ? Object.entries(input) : [['input', input] as const])];
 }
 
 function Command({ request, cwd }: RequestProps) {
   const details = detailsOf(request.details);
   const folder = shownPath(textOf(details.cwd), cwd);
-  return (
-    <div className="chat-request__code" tabIndex={0}>
-      {folder && folder !== '.' && <div className="chat-command__cwd">{folder}</div>}
-      {/* The summary may be cut. */}
-      <div>{textOf(details.command) || request.summary}</div>
-    </div>
-  );
-}
-
-function Files({ request, cwd }: RequestProps) {
-  const { changes, paths } = detailsOf(request.details);
-  if (Array.isArray(changes) && changes.length > 0) {
-    return <Card padding="none" className="chat-card chat-request__files"><ChangedFiles changes={changes as FileChangeEntry[]} id={request.requestId} cwd={cwd} proposed /></Card>;
-  }
-  const names = Array.isArray(paths) ? paths.filter((p) => typeof p === 'string') : [];
-  return <div className="chat-request__code" tabIndex={0}>{names.length > 0 ? names.join('\n') : request.summary}</div>;
-}
-
-function ToolInput({ request }: RequestProps) {
-  const details = detailsOf(request.details);
-  const input = useMemo(() => inputText(detailsOf(request.details)), [request]);
+  const said = reasonOf(request);
+  // A reason that the card shows, or that says nothing more than the command, needs no line of its own.
+  const told = ['reason', 'description'].filter((name) => typeof details[name] === 'string' && (textOf(details[name]) === said || request.summary.includes(textOf(details[name]))));
   return (
     <>
-      <div className="chat-request__name">{request.summary || textOf(details.tool)}</div>
-      {input && <pre className="chat-request__code" tabIndex={0}>{input}</pre>}
+      <div className="chat-request__code" tabIndex={0}>
+        {folder && folder !== '.' && <div className="chat-command__cwd">{visibleText(folder)}</div>}
+        {/* The summary may be cut. */}
+        <div>{visibleText(textOf(details.command) || request.summary)}</div>
+      </div>
+      <InputFields fields={otherFields(details, ['command', 'cwd', ...told])} />
     </>
   );
 }
 
+function Files({ request, cwd }: RequestProps) {
+  const { tr } = useI18n();
+  const details = detailsOf(request.details);
+  const { changes, paths } = details;
+  const fields = otherFields(details, ['changes', 'paths', 'reason']);
+  let files: ReactNode;
+  let part = false;
+  if (Array.isArray(changes) && changes.length > 0) {
+    part = (changes as FileChangeEntry[]).some((c) => c.truncated || !c.unifiedDiff);
+    files = <Card padding="none" className="chat-card chat-request__files"><ChangedFiles changes={changes as FileChangeEntry[]} id={request.requestId} cwd={cwd} proposed /></Card>;
+  } else {
+    const names = Array.isArray(paths) ? paths.filter((p) => typeof p === 'string') : [];
+    files = <div className="chat-request__code" tabIndex={0}>{visibleText(names.length > 0 ? names.join('\n') : request.summary)}</div>;
+  }
+  return (
+    <>
+      {files}
+      {part && details.input !== undefined && <div className="input-cut">{tr('Diff nie pokazuje całej zmiany. Pełne dane są poniżej.')}</div>}
+      <InputFields fields={fields} />
+    </>
+  );
+}
+
+function ToolInput({ request }: RequestProps) {
+  const { tr } = useI18n();
+  const details = detailsOf(request.details);
+  const input = useMemo(() => inputOf(detailsOf(request.details)), [request]);
+  const text = useMemo(() => (input === undefined ? '' : inputText(input)), [input]);
+  const names = typeof input === 'object' && input !== null && !Array.isArray(input) ? visibleText(Object.keys(input).join(', ')) : '';
+  return (
+    <>
+      <div className="chat-request__name">{visibleText(request.summary || textOf(details.tool))}</div>
+      {text && <LongText className="chat-request__code" text={text} whenCut={names && tr('Pola wejścia: {names}', { names })} />}
+    </>
+  );
+}
+
+/** Markdown that draws nothing: HTML, comments and the targets and titles of links and images. */
+const UNDRAWN = /<[!/a-z]|\][(:]/i;
+
 function Plan({ request, cwd }: RequestProps) {
-  return <div className="chat-request__plan" tabIndex={0}><AssistantMarkdown text={textOf(request.details) || request.summary} streaming={false} cwd={cwd} /></div>;
+  const { tr } = useI18n();
+  const plan = textOf(request.details) || request.summary;
+  return (
+    <>
+      <div className="chat-request__plan" tabIndex={0}><AssistantMarkdown text={visibleText(plan)} streaming={false} cwd={cwd} /></div>
+      {UNDRAWN.test(plan) && <>
+        <div className="input-cut">{tr('Część tekstu planu nie jest widoczna powyżej. Pełny tekst:')}</div>
+        <LongText className="chat-request__code" text={plan} />
+      </>}
+    </>
+  );
 }
 
 /** What a request for more permissions wants, one line per kind of access; empty when its details do not say. */
@@ -78,9 +126,16 @@ function accessLines({ kind, details }: ApprovalRequest, tr: (key: MessageKey, p
   return lines;
 }
 
-function Permissions({ request }: RequestProps) {
+function Permissions({ request, cwd }: RequestProps) {
   const { tr } = useI18n();
-  return <div className="chat-request__code" tabIndex={0}>{accessLines(request, tr).join('\n') || request.summary}</div>;
+  const details = detailsOf(request.details);
+  const here = shownPath(textOf(details.cwd), cwd) === '.';
+  return (
+    <>
+      <div className="chat-request__code" tabIndex={0}>{visibleText(accessLines(request, tr).join('\n') || request.summary)}</div>
+      <InputFields fields={otherFields(details, ['access', 'reason', ...(here ? ['cwd'] : [])])} />
+    </>
+  );
 }
 
 function Body(props: RequestProps) {
@@ -90,7 +145,7 @@ function Body(props: RequestProps) {
     case 'tool': return <ToolInput {...props} />;
     case 'plan': return <Plan {...props} />;
     case 'permissions': return <Permissions {...props} />;
-    default: return <div className="chat-request__text">{props.request.summary}</div>;
+    default: return <div className="chat-request__text">{visibleText(props.request.summary)}</div>;
   }
 }
 
@@ -117,7 +172,7 @@ export function ApprovalCard({ request, cwd }: RequestProps) {
   return (
     <RequestCard request={request} title="Agent prosi o zgodę" onPick={pick}>
       <Body request={request} cwd={cwd} />
-      {reason && <div className="chat-request__text">{reason}</div>}
+      {reason && <div className="chat-request__text">{visibleText(reason)}</div>}
       {isPlan && (
         <Textarea
           value={note} onChange={setNote} rows={1} autoGrow aria-label={tr('Notatka dla agenta (opcjonalnie)')}
@@ -141,7 +196,7 @@ export function OutcomeRow({ entry: { request, outcome } }: { entry: Extract<Ent
   const { tr } = useI18n();
   if (!outcome) return null;
   const by = SETTLED_BY[outcome.by];
-  const what = accessLines(request, tr).join(', ') || request.summary;
+  const what = visibleText(accessLines(request, tr).join(', ') || request.summary);
   return (
     <div className="chat-outcome">
       <span className="chat-outcome__state">{tr(OUTCOMES[outcome.kind] ?? 'Odmówiono')}{by && ` ${tr(by)}`}</span>

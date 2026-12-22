@@ -171,6 +171,12 @@ pub fn render_template(template: &str, vars: &BTreeMap<String, Value>) -> String
     out + rest
 }
 
+/// Whether [`render_template`] would put `value` for `{{name}}` into the template.
+pub(crate) fn mentions(template: &str, name: &str, value: &Value) -> bool {
+    let only = BTreeMap::from([(name.to_string(), value.clone())]);
+    template.char_indices().any(|(at, _)| placeholder(&template[at..], &only).is_some())
+}
+
 /// The variable of the `{{name}}` that `text` starts with, and what follows it.
 fn placeholder<'a, 'v>(text: &'a str, vars: &'v BTreeMap<String, Value>) -> Option<(&'v Value, &'a str)> {
     let inner = text.strip_prefix("{{")?.trim_start_matches(' ');

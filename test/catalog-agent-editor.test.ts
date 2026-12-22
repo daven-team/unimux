@@ -123,7 +123,7 @@ describe('agents with files in the list', () => {
     files = [entry('unimux:wide', {}, { unimux: fields({ permission: 'auto' }) }), entry('project:p:full', {}, { unimux: fields({ permission: 'full' }) }), entry('user:open')];
     await changed();
     const level = async (slug: string) => { await click(q(`agent-item-${slug}`)); return ui.useAgentUi.getState().draft.permission; };
-    expect([await level('unimux-wide'), await level('project-p-full'), await level('user-open')]).toEqual(['auto', 'auto', 'ask']);
+    expect([await level('unimux-wide'), await level('project-p-full'), await level('user-open')]).toEqual(['auto', 'ask', 'ask']);
   });
 
   it('starts nothing from a broken file and says why', async () => {
@@ -264,7 +264,7 @@ describe('agent editor', () => {
     expect(save.mock.calls[0][2]).toBeNull();
   });
 
-  it('asks before full access, and has none for an agent of the project', async () => {
+  it('asks before full access, and gives an agent of the project no more than the default', async () => {
     await open({ agentRef: 'unimux:reviewer' });
     await click(q('agent-editor-permission-full'));
     await click(q('confirm-cancel'));
@@ -275,7 +275,10 @@ describe('agent editor', () => {
     expect(save.mock.calls[0][1].unimux.permission).toBe('full');
     files = [entry('project:p:deploy')];
     await open({ agentRef: 'project:p:deploy' });
-    expect([!!q('agent-editor-permission-auto'), q('agent-editor-permission-full')]).toEqual([true, null]);
+    const offered = () => ['ask', 'auto', 'full'].filter((level) => q(`agent-editor-permission-${level}`));
+    expect(offered()).toEqual(['ask']);
+    await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, agentMode: { defaultPermission: 'auto' } } })));
+    expect(offered()).toEqual(['ask', 'auto']);
   });
 
   it('saves what was typed before it makes a copy, and goes on with the copy', async () => {

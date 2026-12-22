@@ -415,7 +415,7 @@ export const AGENT_SCREENS = [
       { path: 'scripts/returns.mjs', text: RETURNS_SCRIPT, truncated: false, binary: false },
       { path: 'scripts/lib/db.mjs', text: "export const open = () => new URL(process.env.SHOP_DB);\n", truncated: false, binary: false },
     ].map((file) => ({ ...file, bytes: Buffer.byteLength(file.text) }));
-    await emit(app, 'dashboard:consent', { id: 'tour-consent', subject: 'card:zwroty', reason: 'changed', ownerLabel: 'Claude Code', cardId: 'zwroty', cardTitle: 'Zwroty do sprawdzenia', everySeconds: 1800, argv: ['node', 'scripts/returns.mjs', '--od', 'ostatni tydzień'], interpreter: 'C:/Program Files/nodejs/node.exe', projectRoot: 'C:/Projekty/atlas', files });
+    await emit(app, 'dashboard:consent', { id: 'tour-consent', subject: 'card:zwroty', reason: 'changed', ownerLabel: 'Claude Code', cardId: 'zwroty', cardTitle: 'Zwroty do sprawdzenia', everySeconds: 1800, argv: ['node', 'scripts/returns.mjs', '--od', 'ostatni tydzień'], interpreter: 'C:/Program Files/nodejs/node.exe', projectRoot: 'C:/Projekty/atlas', files, uncoveredFolders: [] });
     await app.until(`${has(tid('consent-allow'))} && !${q(tid('consent-allow'))}.disabled`, 'the question about the script');
     await sleep(300);
   }, (app) => emit(app, 'dashboard:consent', { id: 'tour-consent', done: true })),

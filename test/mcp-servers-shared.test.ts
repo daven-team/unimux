@@ -58,6 +58,14 @@ describe('serverAppliesTo', () => {
     expect(serverAppliesTo(SERVER, Q)).toBe(true);
   });
 
+  it('a file of the project names only servers whose scope it is in', () => {
+    const s = { ...SERVER, scope: { projects: ['p1'] } };
+    const file = { ...Q, named: ['github'], namedInScope: true };
+    expect(serverAppliesTo(s, { ...file, projectId: 'p2' })).toBe(false);
+    expect(serverAppliesTo(s, { ...file, projectId: 'p1', strict: true })).toBe(true);
+    expect(serverAppliesTo(s, { ...file, projectId: 'p2', strict: true })).toBe(false);
+  });
+
   it('strict takes only the named servers, and never a disabled one', () => {
     expect(serverAppliesTo(SERVER, { ...Q, strict: true, named: ['github'] })).toBe(true);
     expect(serverAppliesTo(SERVER, { ...Q, strict: true, named: ['linear'] })).toBe(false);

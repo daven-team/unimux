@@ -2,8 +2,9 @@
 //! tolerant of missing and unknown fields. One mapper lives as long as one session of a thread.
 use std::collections::BTreeMap;
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use unimux_core::usage::TokenCounts;
+use unimux_mcp::apptools::more::MORE_TOOL;
 
 use crate::diff::unified_diff;
 use crate::event::{
@@ -59,6 +60,8 @@ struct Call {
     paths: Vec<String>,
     /// The diffs the agent shows in the call's content.
     diffs: Vec<FileChangeEntry>,
+    /// The content those diffs were made from, when one of them is cut.
+    full: Option<Value>,
     /// What the call wrote through the client.
     written: Vec<FileChangeEntry>,
     failed: bool,
@@ -153,6 +156,12 @@ fn diffs_of(content: &Value, kind: &str) -> Vec<FileChangeEntry> {
         .collect()
 }
 
+/// The diffs of a call's content as the agent sent them, when one of `entries`, made from them, is cut.
+fn full_diffs(content: &Value, entries: &[FileChangeEntry]) -> Option<Value> {
+    let blocks = || content.as_array().into_iter().flatten().filter(|b| b["type"] == "diff");
+    entries.iter().any(|entry| entry.truncated).then(|| blocks().cloned().collect())
+}
+
 /// The text in a call's content blocks.
 fn output_of(content: &Value) -> String {
     let blocks = content.as_array().into_iter().flatten().filter(|b| b["type"] == "content");
@@ -183,6 +192,7 @@ impl Call {
         }
         if update["content"].is_array() {
             self.diffs = diffs_of(&update["content"], &self.kind);
+            self.full = full_diffs(&update["content"], &self.diffs);
             self.output = Output::of(&output_of(&update["content"]));
         }
         if let Some(status @ ("completed" | "failed")) = update["status"].as_str() {
@@ -243,7 +253,7 @@ impl Call {
     fn count_bytes(&self) -> usize {
         let outputs = [&self.output, &self.raw_output].into_iter().flat_map(|o| [&o.head, &o.tail]);
         let texts = [&self.title, &self.kind].into_iter().chain(outputs).chain(&self.paths).map(String::capacity);
-        let json = footprint::serialized(&self.input);
+        let json = footprint::serialized(&self.input) + self.full.as_ref().map_or(0, footprint::serialized);
         let changes = self.diffs.iter().chain(&self.written).map(footprint::change);
         size_of::<Call>() + texts.sum::<usize>() + json + changes.sum::<usize>() + self.shown.as_ref().map_or(0, footprint::body)
     }
@@ -525,6 +535,7 @@ impl AcpMapper {
             fill("rawInput", call.input.clone());
             if !call.diffs.is_empty() {
                 fill("changes", json!(call.diffs));
+                fill("fullChanges", json!(call.full));
             }
             fill("locations", call.paths.iter().map(|p| json!({ "path": p })).collect());
         }
@@ -548,23 +559,58 @@ impl AcpMapper {
     }
 }
 
+/// The raw input of a call without what the card shows of it anyway; null when nothing is left.
+fn beside(input: &Value, shown: &[&str]) -> Value {
+    let Some(fields) = input.as_object() else { return input.clone() };
+    let is_shown = |value: &Value| match value {
+        Value::String(text) => shown.contains(&text.as_str()),
+        // The words of a command: joined they are the same only while none of them has a space.
+        Value::Array(words) => {
+            let words: Vec<&str> = words.iter().map(|word| word.as_str().unwrap_or_default()).collect();
+            let plain = words.iter().all(|word| !word.is_empty() && !word.contains(char::is_whitespace));
+            plain && shown.contains(&words.join(" ").as_str())
+        }
+        _ => false,
+    };
+    let rest: Map<String, Value> =
+        fields.iter().filter(|(_, value)| !is_shown(value)).map(|(key, value)| (key.clone(), value.clone())).collect();
+    if rest.is_empty() { Value::Null } else { Value::Object(rest) }
+}
+
 /// A `session/request_permission` as an approval card. The options keep the agent's names; the caller sets the request id.
+/// `details.input`: what the agent sent and the card has no other place for.
 pub fn permission_request(params: &Value) -> ApprovalRequest {
     let call = &params["toolCall"];
     let (title, kind, input) = (text_of(&call["title"]), call["kind"].as_str().unwrap_or("other"), &call["rawInput"]);
-    let (approval, summary, details) = if kind == "execute" {
-        let command = command_of(input, &title);
-        (ApprovalKind::Command, command.clone(), json!({ "command": command, "cwd": cwd_of(input) }))
+    let (approval, summary, mut details) = if kind == "execute" {
+        let (command, cwd) = (command_of(input, &title), cwd_of(input));
+        let rest = beside(input, &[&command, &cwd]);
+        let details = json!({ "command": command, "cwd": cwd, "input": rest });
+        (ApprovalKind::Command, command, details)
     } else if is_file_kind(kind) {
         let own = diffs_of(&call["content"], kind);
+        let full = if own.is_empty() { call["fullChanges"].clone() } else { json!(full_diffs(&call["content"], &own)) };
         let changes = if own.is_empty() { call["changes"].clone() } else { json!(own) };
         let changes = if changes.is_array() { changes } else { json!([]) };
+        let blocks = call["content"].as_array().into_iter().flatten().filter(|b| full.is_null() && b["type"] == "diff");
+        let shown: Vec<&str> = blocks.flat_map(|b| ["path", "oldText", "newText"].map(|key| b[key].as_str())).flatten().collect();
+        let mut rest = beside(input, &shown);
+        if !full.is_null() {
+            rest = json!({ "input": rest, "changes": full });
+        }
         let paths: Vec<&Value> = call["locations"].as_array().into_iter().flatten().map(|l| &l["path"]).collect();
-        (ApprovalKind::FileChange, title, json!({ "changes": changes, "paths": paths }))
+        (ApprovalKind::FileChange, title, json!({ "changes": changes, "paths": paths, "input": rest }))
     } else {
         (ApprovalKind::Tool, title, json!({ "input": input, "text": output_of(&call["content"]) }))
     };
+    if approval != ApprovalKind::Tool && details["input"].is_null() {
+        details.as_object_mut().map(|fields| fields.remove("input"));
+    }
     let mut offered: Vec<&Value> = params["options"].as_array().into_iter().flatten().collect();
+    // It runs every other tool of unimux: allowed for good, it would allow them all.
+    if call["title"].as_str().is_some_and(|title| title.contains(MORE_TOOL)) {
+        offered.retain(|o| o["kind"] != "allow_always");
+    }
     // An unanswered card is denied with its first deny option: never the permanent one while there is another.
     offered.sort_by_key(|o| o["kind"] == "reject_always");
     let options = offered
@@ -577,7 +623,8 @@ pub fn permission_request(params: &Value) -> ApprovalRequest {
                 // An unknown kind is never picked automatically, so it must not count as a deny.
                 _ => OptionKind::AllowOnce,
             };
-            Some(ApprovalOption { label: o["name"].as_str().unwrap_or(&id).to_string(), id, kind })
+            let label = o["name"].as_str().unwrap_or(&id).to_string();
+            Some(ApprovalOption { label, id, kind, label_params: Default::default() })
         })
         .collect();
     ApprovalRequest { request_id: RequestId(String::new()), kind: approval, summary, details, options, questions: None }
@@ -605,6 +652,44 @@ mod tests {
             got,
             [("o1", "Allow", OptionKind::AllowOnce), ("o2", "Always", OptionKind::AllowAlways), ("o3", "No", OptionKind::Deny)]
         );
+    }
+
+    #[test]
+    fn a_permission_has_the_input_the_card_does_not_show() {
+        let ask = |call: Value| permission_request(&json!({ "toolCall": call, "options": [] })).details;
+        let command = json!({ "command": "ls", "cwd": "/p", "sandbox": false });
+        assert_eq!(ask(json!({ "kind": "execute", "rawInput": command }))["input"], json!({ "sandbox": false }));
+        assert!(ask(json!({ "kind": "execute", "rawInput": { "command": ["ls", "-l"] } })).get("input").is_none());
+        // The words of a list stay apart: joined, two different commands can look the same.
+        let list = json!({ "command": ["rm", "a b"] });
+        assert_eq!(ask(json!({ "kind": "execute", "rawInput": list }))["input"], list);
+
+        let edit = |text: &str| {
+            json!({ "kind": "edit", "rawInput": { "file": "/p/a", "text": text, "force": true },
+            "content": [{ "type": "diff", "path": "/p/a", "oldText": null, "newText": text }] })
+        };
+        assert_eq!(ask(edit("x\n"))["input"], json!({ "force": true }));
+        let long = "x\n".repeat(200_000);
+        let details = ask(edit(&long));
+        assert_eq!(details["changes"][0]["truncated"], true);
+        assert_eq!(details["input"]["changes"][0]["newText"], json!(long));
+        // The request may name only the call: what is known of it is kept whole.
+        let mut m = AcpMapper::new();
+        let mut call = edit(&long);
+        call["toolCallId"] = json!("c");
+        m.on_tool(&call);
+        let asked = m.describe_permission(&json!({ "toolCall": { "toolCallId": "c" }, "options": [] }));
+        assert_eq!(permission_request(&asked).details["input"]["changes"][0]["newText"], json!(long));
+    }
+
+    #[test]
+    fn the_tool_that_runs_any_tool_is_never_allowed_for_good() {
+        let options = json!([{ "optionId": "a", "name": "Always", "kind": "allow_always" }, { "optionId": "o", "name": "Once", "kind": "allow_once" }]);
+        let ids = |title: &str| {
+            let req = permission_request(&json!({ "toolCall": { "title": title, "kind": "other" }, "options": options }));
+            req.options.into_iter().map(|o| o.id).collect::<Vec<_>>()
+        };
+        assert_eq!((ids("unimux_more (unimux)"), ids("grids (unimux)")), (vec!["o".to_string()], vec!["a".into(), "o".into()]));
     }
 
     #[test]

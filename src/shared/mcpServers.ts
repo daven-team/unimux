@@ -64,8 +64,10 @@ export interface McpScopeQuery {
   projectId: string | null;
   agentRef: string | null;
   profileId: string | null;
-  /** Server names from the agent definition; they apply whatever the scope says. */
+  /** Server names from the agent definition; they apply whatever the scope says, unless `namedInScope`. */
   named: readonly string[];
+  /** The definition is a file of the project, which may come from someone else's commit: the scopes hold for its names too. */
+  namedInScope?: boolean;
   /** Only the named servers. */
   strict: boolean;
 }
@@ -179,11 +181,15 @@ export function normalizeMcpServers(v: unknown): McpServerDef[] | undefined {
   return out.length ? out : undefined;
 }
 
-/** Whether a session gets this server: never when it is off; when named; else, unless strict, when every scope list matches. */
+/**
+ * Whether a session gets this server: never when it is off; when named (with `namedInScope` only when every scope list
+ * matches); else, unless strict, when every scope list matches.
+ */
 export function serverAppliesTo(def: McpServerDef, q: McpScopeQuery): boolean {
   if (!def.enabled) return false;
-  if (q.named.includes(def.name)) return true;
-  if (q.strict) return false;
+  const named = q.named.includes(def.name);
+  if (named && !q.namedInScope) return true;
+  if (!named && q.strict) return false;
   const matches = (list: string[] | undefined, value: string | null) => !list?.length || (value !== null && list.includes(value));
   return matches(def.scope.projects, q.projectId) && matches(def.scope.agents, q.agentRef) && matches(def.scope.profiles, q.profileId);
 }

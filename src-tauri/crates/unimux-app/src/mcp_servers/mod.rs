@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use unimux_agents::launch::user_mcp::{self, EnvPair, McpScopeQuery, McpServerDef, ResolvedMcpServer};
+use unimux_catalog::{AgentScope, parse_agent_ref};
 use unimux_chat::ChatDeps;
 use unimux_core::i18n::translate;
 use unimux_mcp::catalog::McpClientKind;
@@ -113,8 +114,15 @@ pub fn for_session(
     }
     let agent = agent_ref.and_then(|agent| AppChatDeps::new(ctx).agent_spec(agent, project_id.unwrap_or_default()));
     let (named, strict) = agent.map(|a| (a.mcp_servers, a.strict_mcp)).unwrap_or_default();
-    let query = McpScopeQuery { project_id, agent_ref, profile_id, named: &named, strict };
-    let defs = user_mcp::select(&defs, &query);
+    // The file of a project may come from someone else's commit: what it names stays in the scopes the user gave.
+    let named_in_scope = agent_ref.and_then(parse_agent_ref).is_some_and(|(scope, ..)| scope == AgentScope::Project);
+    let query = McpScopeQuery { project_id, agent_ref, profile_id, named: &named, named_in_scope, strict };
+    let all = defs;
+    let defs = user_mcp::select(&all, &query);
+    for def in all.iter().filter(|def| def.enabled && named.contains(&def.name) && !defs.contains(def)) {
+        let key = "Pominięto serwer MCP {name}: wymienia go agent zapisany w projekcie, ale jego zakres tego nie obejmuje.";
+        notice(ctx, key, &[("name", &def.name)]);
+    }
     if defs.is_empty() {
         return Vec::new();
     }
@@ -199,6 +207,27 @@ mod tests {
         form.secret_env = vec!["CARGO_PKG_NAME".into(), "UNIMUX_NOT_SET".into()];
         let inherited = user_mcp::process_env(&service.resolve(vec![form]).0);
         assert_eq!(inherited, [pair("CARGO_PKG_NAME", env!("CARGO_PKG_NAME"))]);
+
+        // An agent of the user reaches a server by its name, one from the files of a project only in the server's scope.
+        for dir in ["agents", "repo/.claude/agents"] {
+            std::fs::create_dir_all(ctx.data_dir.join(dir)).unwrap();
+            let text = "---\nname: dev\ndescription: Works.\nunimux:\n  mcpServers: [gh]\n  strictMcp: true\n---\nWork.\n";
+            std::fs::write(ctx.data_dir.join(dir).join("dev.md"), text).unwrap();
+        }
+        let root = ctx.data_dir.join("repo");
+        let next = |s: &Value| {
+            let mut s = s.clone();
+            s["projects"] = json!([{ "id": "p1", "name": "P", "path": root, "tabs": [] }]);
+            Ok(s)
+        };
+        ctx.state.change(next, None, false).unwrap();
+        let agent = |agent: &str, project: &str| {
+            let servers = for_session(&ctx, Some(project), Some(agent), None, McpClientKind::Claude, &[]);
+            servers.into_iter().map(|s| s.def.name).collect::<Vec<_>>()
+        };
+        assert_eq!(agent("unimux:dev", "p2"), ["gh"]);
+        assert_eq!(agent("project:p1:dev", "p1"), ["gh"]);
+        assert!(agent("project:p1:dev", "p2").is_empty());
 
         service.prune(&ctx.state.get());
         assert!(service.secret_names("gone").is_empty());

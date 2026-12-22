@@ -220,6 +220,7 @@ fn agents_cannot_start_pi_threads() {
             depth: 0,
             provider: provider.clone(),
             permission: PermissionLevel::Auto,
+            project_id: Some("p1".into()),
         }),
         target_provider: provider,
         // Whatever the agent asks for.

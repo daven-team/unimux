@@ -200,7 +200,7 @@ mod tests {
     }
 
     fn option(id: &str, kind: OptionKind) -> ApprovalOption {
-        ApprovalOption { id: id.into(), label: id.into(), kind }
+        ApprovalOption { id: id.into(), label: id.into(), kind, label_params: Default::default() }
     }
 
     fn request_with(options: Vec<ApprovalOption>) -> ApprovalRequest {

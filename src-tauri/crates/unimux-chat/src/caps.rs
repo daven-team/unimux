@@ -25,6 +25,9 @@ pub struct Requester {
     pub depth: u32,
     pub provider: ProviderId,
     pub permission: PermissionLevel,
+    /// `None` for a session outside every project: each project is another one then.
+    #[serde(default)]
+    pub project_id: Option<String>,
 }
 
 /// A request to start a session; `requester: None` is the user.
@@ -58,6 +61,8 @@ pub enum ConfirmReason {
     HigherPermission,
     /// The new session would be at depth 2.
     DepthTwo,
+    /// The new session works in another project than the requester.
+    OtherProject,
 }
 
 /// Why an agent request is refused.
@@ -122,6 +127,9 @@ pub fn decide(req: &SpawnRequest, live: &LiveCounts, caps: &SpawnCaps, paused: b
     if depth == 2 {
         reasons.push(ConfirmReason::DepthTwo);
     }
+    if by.project_id.as_deref() != Some(&req.project_id) {
+        reasons.push(ConfirmReason::OtherProject);
+    }
     if reasons.is_empty() { CapDecision::Allow } else { CapDecision::Confirm(reasons) }
 }
 
@@ -136,7 +144,13 @@ mod tests {
         LiveCounts { live_in_project: p, spawns_last_minute: m, spawns_today: d }
     }
     fn agent(depth: u32, provider: &str, permission: PermissionLevel) -> Requester {
-        Requester { owner: SessionOwner::Thread("t".into()), depth, provider: ProviderId::new(provider).unwrap(), permission }
+        Requester {
+            owner: SessionOwner::Thread("t".into()),
+            depth,
+            provider: ProviderId::new(provider).unwrap(),
+            permission,
+            project_id: Some("p".into()),
+        }
     }
     fn req(by: Option<Requester>, provider: &str, permission: PermissionLevel) -> SpawnRequest {
         SpawnRequest {
@@ -183,5 +197,12 @@ mod tests {
             decide(&req(Some(agent(0, "claude", Auto)), "claude", Ask), &live(7, 5, 59), &caps(), false),
             CapDecision::Allow
         );
+        for project_id in [Some("other".to_string()), None] {
+            let elsewhere = Requester { project_id, ..agent(0, "claude", Auto) };
+            assert_eq!(
+                decide(&req(Some(elsewhere), "claude", Ask), &live(0, 0, 0), &caps(), false),
+                CapDecision::Confirm(vec![OtherProject])
+            );
+        }
     }
 }

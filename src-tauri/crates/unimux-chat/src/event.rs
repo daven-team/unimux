@@ -320,6 +320,9 @@ pub struct ApprovalOption {
     pub id: String,
     pub label: String,
     pub kind: OptionKind,
+    /// The parameters of a label that is a message key.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub label_params: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

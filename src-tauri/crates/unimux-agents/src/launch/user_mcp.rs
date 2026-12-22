@@ -261,8 +261,10 @@ pub struct McpScopeQuery<'a> {
     pub project_id: Option<&'a str>,
     pub agent_ref: Option<&'a str>,
     pub profile_id: Option<&'a str>,
-    /// Server names from the agent definition; they apply whatever the scope says.
+    /// Server names from the agent definition; they apply whatever the scope says, unless `named_in_scope`.
     pub named: &'a [String],
+    /// The definition is a file of the project, which may come from someone else's commit: the scopes hold for its names too.
+    pub named_in_scope: bool,
     /// Only the named servers.
     pub strict: bool,
 }
@@ -273,17 +275,17 @@ pub fn servers_of(state: &Value) -> Vec<McpServerDef> {
     servers.into_iter().flatten().filter_map(|s| McpServerDef::deserialize(s).ok()).collect()
 }
 
-/// The servers of a session, by the rule of `serverAppliesTo`: never one that is off; a named one; else, unless strict, one
-/// whose every scope list matches.
+/// The servers of a session, by the rule of `serverAppliesTo`: never one that is off; a named one (for `named_in_scope` only
+/// when every scope list matches); else, unless strict, one whose every scope list matches.
 pub fn select(defs: &[McpServerDef], q: &McpScopeQuery) -> Vec<McpServerDef> {
     let matches = |list: &[String], value: Option<&str>| list.is_empty() || value.is_some_and(|v| list.iter().any(|i| i == v));
     let applies = |def: &McpServerDef| {
         let scope = &def.scope;
-        q.named.contains(&def.name)
-            || !q.strict
-                && matches(&scope.projects, q.project_id)
-                && matches(&scope.agents, q.agent_ref)
-                && matches(&scope.profiles, q.profile_id)
+        let named = q.named.contains(&def.name);
+        let in_scope = matches(&scope.projects, q.project_id)
+            && matches(&scope.agents, q.agent_ref)
+            && matches(&scope.profiles, q.profile_id);
+        named && !q.named_in_scope || (named || !q.strict) && in_scope
     };
     defs.iter().filter(|def| def.enabled && applies(def)).cloned().collect()
 }
@@ -788,6 +790,11 @@ mod tests {
         assert_eq!(names(McpScopeQuery { project_id: Some("p2"), named: &named, ..here }), ["all", "scoped"]);
         assert_eq!(names(McpScopeQuery { named: &named, strict: true, ..here }), ["scoped"]);
         assert!(names(McpScopeQuery { strict: true, ..here }).is_empty());
+        // The names of a project's file reach no server outside its scope.
+        let file = McpScopeQuery { named: &named, named_in_scope: true, ..here };
+        assert_eq!(names(McpScopeQuery { project_id: Some("p2"), ..file }), ["all"]);
+        assert!(names(McpScopeQuery { project_id: Some("p2"), strict: true, ..file }).is_empty());
+        assert_eq!(names(McpScopeQuery { strict: true, ..file }), ["scoped"]);
     }
 
     #[test]

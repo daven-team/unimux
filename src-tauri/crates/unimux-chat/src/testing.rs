@@ -759,8 +759,15 @@ pub fn command_request() -> ApprovalRequest {
         summary: "run ls".into(),
         details: serde_json::json!({ "command": "ls", "cwd": "/work" }),
         options: vec![
-            ApprovalOption { id: "allow".into(), label: "Zezwól raz".into(), kind: OptionKind::AllowOnce },
-            ApprovalOption { id: "deny".into(), label: "Odmów".into(), kind: OptionKind::Deny },
+            ApprovalOption {
+                id: "allow".into(),
+                label: "Zezwól raz".into(),
+                kind: OptionKind::AllowOnce,
+                label_params: Default::default(),
+            },
+            ApprovalOption {
+                id: "deny".into(), label: "Odmów".into(), kind: OptionKind::Deny, label_params: Default::default()
+            },
         ],
         questions: None,
     }

@@ -3,6 +3,7 @@ import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { ApprovalDecision } from '../../../../shared/chat';
 import type { ApprovalOption, ApprovalRequest } from '../../../../shared/chatEvents';
 import type { MessageKey } from '../../../../shared/i18n';
+import { visibleText } from '../../dashboard/scriptText';
 import { errorText, tr as say, useI18n } from '../../i18n';
 import { toast } from '../../store';
 import { Button, type ButtonVariant } from '../../ui/Button';
@@ -102,7 +103,7 @@ export function OptionButton({ option, options, label, disabled, onPick }: Optio
   return (
     <Button variant={variant} disabled={disabled} aria-keyshortcuts={key} testId={`approval-option-${option.id}`} onClick={() => onPick(option.id)}>
       {/* Our adapters send a message key, others the words of their agent, which show as they are. */}
-      {tr(label ?? (option.label as MessageKey))}
+      {visibleText(tr(label ?? (option.label as MessageKey), option.labelParams))}
       {key && <Kbd className="chat-request__key" combo={key === 'Enter' ? 'Enter' : 'Esc'} aria-hidden="true" />}
     </Button>
   );

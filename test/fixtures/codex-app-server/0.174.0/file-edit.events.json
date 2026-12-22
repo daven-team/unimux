@@ -103,7 +103,7 @@
         },
         {
           "id": "allowSession",
-          "label": "Zezwalaj w tej sesji",
+          "label": "Zezwalaj na zmiany tych plików w tej sesji",
           "kind": "allowSession"
         },
         {

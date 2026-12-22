@@ -12,7 +12,8 @@ pub const UNIMUX_FIELDS_IN_FRONTMATTER: bool = true;
 
 const MAX_DESCRIPTION_CHARS: usize = 1024;
 const KNOWN_KEYS: [&str; 6] = ["name", "description", "tools", "model", "color", "unimux"];
-const PERMISSIONS: [&str; 3] = ["ask", "auto", "full"];
+/// From the least to the most.
+pub(crate) const PERMISSIONS: [&str; 3] = ["ask", "auto", "full"];
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

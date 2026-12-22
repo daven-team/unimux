@@ -910,7 +910,7 @@ impl<A: Automation> Run<'_, A> {
             if crate::service::model::paused(&state) {
                 return fail(crate::service::PAUSED);
             }
-            let text = apptools::ConfirmText::new(key, target.clone());
+            let text = apptools::ConfirmText::new(key, target.clone()).with_input(parsed.clone());
             if !app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, "snippets", "save", text).await {
                 return Ok(json!({ "denied": true }));
             }
@@ -934,7 +934,8 @@ impl<A: Automation> Run<'_, A> {
         }
         let Some(app) = self.app else { return fail("unimux cannot ask the user to allow this right now.") };
         let name = s.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
-        let text = apptools::ConfirmText::new(apptools::registry::CONFIRM_SNIPPET_REMOVE, name.clone());
+        let text = apptools::ConfirmText::new(apptools::registry::CONFIRM_SNIPPET_REMOVE, name.clone())
+            .with_input(json!({ "snippetId": snippet_id }));
         if !app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, "snippets", "remove", text).await {
             return Ok(json!({ "denied": true }));
         }
@@ -1012,7 +1013,7 @@ impl<A: Automation> Run<'_, A> {
         // A non-coordinator's team cells: the service checked everything else, now the user decides.
         let state = self.a.state();
         let target = team_target(&state, &args);
-        let text = apptools::ConfirmText::new(apptools::registry::CONFIRM_TEAM_CELLS, target);
+        let text = apptools::ConfirmText::new(apptools::registry::CONFIRM_TEAM_CELLS, target).with_input(args.clone());
         if !app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, "grids", op, text).await {
             return Ok(json!({ "denied": true }));
         }
@@ -1074,7 +1075,7 @@ impl<A: Automation> Run<'_, A> {
             let target = name
                 .filter(|n| !n.is_null())
                 .map_or_else(|| js::to_string_opt(js::get(Some(a), "gridId")), |n| js::to_string(&n));
-            let text = apptools::ConfirmText::new(apptools::registry::CONFIRM_CLOSE_RUNNING, target);
+            let text = apptools::ConfirmText::new(apptools::registry::CONFIRM_CLOSE_RUNNING, target).with_input(args.clone());
             if !app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, "grids", "close_grid", text).await {
                 return Ok(json!({ "denied": true }));
             }

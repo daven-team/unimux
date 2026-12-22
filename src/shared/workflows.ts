@@ -56,6 +56,8 @@ export interface WorkflowRunState {
   /** The steps of the version the run started with. */
   steps: Step[];
   vars: Record<string, unknown>;
+  /** The variables that an agent gave with the start: a prompt has their values as data. */
+  dataVars?: string[];
   /** The path to the current step; at a branch 0 is `thenSteps` and 1 is `elseSteps`. */
   cursor: number[];
   status: WorkflowRunStatus;

@@ -256,7 +256,8 @@ pub(super) fn tool<'a>(name: &'a str, input: &'a Value) -> Tool<'a> {
         "Bash" => text(input, "command").map(|command| Tool::Command { command }),
         "Edit" => path.zip(edit(input)).map(|(path, e)| Tool::Edit { path, edits: vec![e] }),
         "MultiEdit" => path
-            .map(|path| Tool::Edit { path, edits: items(&input["edits"]).iter().filter_map(edit).collect() })
+            // All of them or none: a change that cannot be read must not vanish from what the user sees.
+            .and_then(|path| Some(Tool::Edit { path, edits: items(&input["edits"]).iter().map(edit).collect::<Option<_>>()? }))
             .filter(|t| !matches!(t, Tool::Edit { edits, .. } if edits.is_empty())),
         "Write" => path.zip(input["content"].as_str()).map(|(path, content)| Tool::Write { path, content }),
         // `Task` before 2.1.63 and in the tools list of `init`, `Agent` in calls since.
