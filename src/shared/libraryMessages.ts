@@ -49,9 +49,6 @@ export const libraryMessages = {
   ],
   'Shift+klik: do wszystkich komórek': ['Shift+click: to all cells', 'Umschalt+Klick: an alle Zellen', 'Mayús+clic: a todas las celdas', 'Maj+clic : à toutes les cellules', 'Shift+clique: para todas as células'],
   // The panel (LB-2.4).
-  // Plan 03 (wt/w2a-shellnav) owns this key in shellMessages.ts with the same translations; whichever branch reaches
-  // release-1.3.0 second drops it here (test/messages-unique.test.ts fails while both tables have it).
-  'Biblioteka': ['Library', 'Bibliothek', 'Biblioteca', 'Bibliothèque', 'Biblioteca'],
   'Panel biblioteki': ['Library panel', 'Bibliotheksbereich', 'Panel de la biblioteca', 'Panneau de la bibliothèque', 'Painel da biblioteca'],
   'Szukaj w bibliotece': ['Search the library', 'Bibliothek durchsuchen', 'Buscar en la biblioteca', 'Rechercher dans la bibliothèque', 'Pesquisar na biblioteca'],
   'Szukaj, #tag albo typ:prompt': ['Search, #tag or type:prompt', 'Suchen, #tag oder type:prompt', 'Buscar, #tag o type:prompt', 'Rechercher, #tag ou type:prompt', 'Pesquisar, #tag ou type:prompt'],

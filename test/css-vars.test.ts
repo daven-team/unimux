@@ -5,7 +5,12 @@ import { describe, expect, it } from 'vitest';
 const root = join(__dirname, '../src/renderer/src');
 const files = (dir: string): string[] => readdirSync(dir).flatMap((n) => { const p = join(dir, n); return statSync(p).isDirectory() ? files(p) : [p]; });
 const all = files(root).filter((f) => /\.(css|tsx?)$/.test(f));
-const text = (f: string) => readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const cache = new Map<string, string>();
+const text = (f: string) => {
+  let t = cache.get(f);
+  if (t === undefined) cache.set(f, t = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''));
+  return t;
+};
 const LEGACY = ['--bg', '--bg-1', '--bg-2', '--bg-3', '--bg-hover', '--border', '--border-2', '--text', '--text-2', '--muted', '--working', '--waiting', '--error',
   '--st-working', '--st-done', '--st-ask', '--st-error', '--st-exited', '--st-idle', '--btn-radius', '--btn-bg', '--btn-bg-hover', '--btn-fg', '--btn-primary-bg',
   '--btn-primary-bg-hover', '--btn-primary-fg', '--btn-ghost-hover', '--selection-bg', '--card-bg', '--card-border', '--card-radius', '--grid-bg', '--radius', '--radius-md',

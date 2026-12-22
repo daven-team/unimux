@@ -85,7 +85,6 @@ export const usageLedgerMessages = {
   ],
   'Modele bez ceny nie są wyceniane.': ['Models without a price are not priced.', 'Modelle ohne Preis werden nicht bewertet.', 'Los modelos sin precio no se valoran.', 'Les modèles sans prix ne sont pas chiffrés.', 'Os modelos sem preço não são avaliados.'],
   // US-3.2: the chart and the breakdown tables ('Pokaż dane', 'Model', 'Dostawca', 'Projekt', 'Agent' and 'Bez roli' are in other tables).
-  'Dziennie': ['Daily', 'Täglich', 'Por día', 'Par jour', 'Por dia'],
   'Tygodniowo': ['Weekly', 'Wöchentlich', 'Por semana', 'Par semaine', 'Por semana'],
   'Pokaż wykres': ['Show chart', 'Diagramm anzeigen', 'Mostrar gráfico', 'Afficher le graphique', 'Mostrar gráfico'],
   'Użycie według': ['Usage by', 'Nutzung nach', 'Uso por', 'Utilisation par', 'Uso por'],

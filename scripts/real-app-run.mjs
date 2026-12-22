@@ -28,9 +28,9 @@ export const SCRIPTS = [
   // verify-*.mjs (verify-workspace-ui.mjs is a module: capture-readme.mjs --verify runs it)
   ...['accounts-ui', 'agent-close', 'agent-prompt', 'auto-switch-ui', 'conv-export', 'conv-search', 'db-core', 'db-mysql-ui', 'db-pg-ui',
     'db-redis-ui', 'db-redis', 'db-sqlite-ui', 'dead-login-ui', 'detach-db', 'file-drop', 'first-login-ui', 'git-layout', 'grid-tabs', 'grid-templates',
-    'layout-ui', 'limits-rings', 'limits-ui', 'mcp-app', 'mcp-app-tools', 'mcp-cli', 'mcp-team', 'notify-actions', 'prompt-queue', 'providers-page', 'safety-ui', 'sftp-edit', 'sftp-path',
+    'layout-ui', 'library', 'limits-rings', 'limits-ui', 'look', 'mcp-app', 'mcp-app-tools', 'mcp-cli', 'mcp-team', 'mode-switch', 'notify-actions', 'prompt-queue', 'providers-page', 'rail-pins', 'safety-ui', 'settings-search', 'sftp-edit', 'sftp-path',
     'sftp-ui', 'sidebar-anchor', 'ssh-bar', 'ssh-paths', 'ssh-ui', 'start-screen', 'status-ui', 'team-panel', 'team-stuck', 'tree-ui',
-    'update-wait', 'waiting-ui'].map((name) => ({ file: `verify-${name}.mjs` })),
+    'update-wait', 'usage-page', 'waiting-ui'].map((name) => ({ file: `verify-${name}.mjs` })),
   // the acceptance checks of the wave 1 packages (the ones that compared with the TS reference left with it in R1)
   ...['tauri-cells', 'tauri-db', 'tauri-detached', 'tauri-fileops', 'tauri-files', 'tauri-hooks', 'tauri-lifecycle', 'tauri-os', 'tauri-search', 'tauri-w3'].map((name) => ({ file: `verify-${name}.mjs`, only: 'tauri' })),
   { file: 'verify-safestorage.mjs', only: 'tauri', windowsOnly: true },

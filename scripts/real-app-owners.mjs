@@ -68,10 +68,12 @@ const PREFIXES = [
   ['detach:', 'W5'], ['window:', 'W1'], ['accounts:', 'A2'],
   // 1.3.0: the provider list, versions, updates and sign-in stand on the CLI detector
   ['providers:', 'H3'],
+  // 1.3.0: chat threads (next to the sessions list) and the usage ledger (next to the limits)
+  ['chat:', 'H4'], ['ledger:', 'A5'],
 ];
 
 /** Ports of the bridge (`port:<kind>`, mc_port_attach) and the events the check build cannot emit yet. */
-const PORTS = { 'port:pty': 'P2', 'port:sftp': 'T1', 'port:db': 'D12' };
+const PORTS = { 'port:chat': 'H4', 'port:pty': 'P2', 'port:sftp': 'T1', 'port:db': 'D12' };
 
 /**
  * Test-bridge ops of the harness that a later package adds (an older check build answers "unknown op"): the fake toast sink

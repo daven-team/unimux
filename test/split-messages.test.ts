@@ -37,6 +37,8 @@ describe('per-language message chunks of the renderer build', () => {
       const path = join(shared, file);
       const { code } = await transformWithOxc(readFileSync(path, 'utf8'), path, { lang: 'ts' });
       const result = call<{ code: string } | null>(plugin.transform, code, path);
+      // A table that has no rows yet has nothing to replace.
+      if (/Messages = \{\}/.test(code)) continue;
       expect(result, file).not.toBeNull();
       expect(result!.code).toContain('__mcMessageTable');
       // No translation row ([en, de, es, fr, pt]) is left; keys may stay where code uses them.
