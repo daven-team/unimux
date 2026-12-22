@@ -3,7 +3,6 @@ import { StatusMark, statusKind, type StatusKind } from './StatusMark';
 import { cellLabel } from '../../../shared/agentWork';
 import { shortcutText, titleWithShortcut, useShortcutText } from '../shortcuts';
 import { useI18n } from '../i18n';
-import { featureOn } from '../features';
 import { detachedId } from '../windowRole';
 import { memo, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { propsEqualWithStyle } from '../../../shared/renderEquality';
@@ -12,7 +11,7 @@ import { failedExit, statusText } from '../../../shared/statusDetail';
 import { turnDuration, turnTook } from '../../../shared/turnTimer';
 import { useTurns } from '../turnTimer';
 import { TurnTime } from './TurnTime';
-import { cellDrawColor, getProfile, PROJECT_COLORS, updateCell } from '../../../shared/state';
+import { cellDrawColor, findCell, getProfile, PROJECT_COLORS, updateCell } from '../../../shared/state';
 import { isCliId, missingCardCli } from '../../../shared/cliStatus';
 import { cellShell, genericProfileName, shownProfileName } from '../../../shared/profiles';
 import { sshHeaderName, sshPhaseLabel, userAtEndpoint } from '../../../shared/ssh';
@@ -33,7 +32,7 @@ import {
 import { PATH_MIME, type DropTarget } from '../../../shared/pathDrop';
 import type { PathMode } from '../../../shared/types';
 import { addDroppedFilesToCell, addPathsToCell, cellDropFormat, cellRefusesPaths, readDroppedPaths } from '../pathDrop';
-import { getUi, setUi, toast, update, useStore } from '../store';
+import { getS, getUi, setUi, toast, update, useStore } from '../store';
 import { terminals } from '../terminals/TerminalManager';
 import { TerminalFind } from '../terminals/terminalFind';
 import { openMenu, openMenuAt, type MenuItem } from './ContextMenu';
@@ -44,7 +43,9 @@ import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
 import { Input } from '../ui/Input';
-import type { Tone } from '../ui/types';
+import type { MenuItem as UiMenuItem, Tone } from '../ui/types';
+import { agentCellItems, cellAgents } from '../catalog/agentCells';
+import { featureOn } from '../features';
 import { hostInitials } from './ssh/SshConnectCard';
 import { CellFoot } from './CellFoot';
 import { openQueue } from '../promptQueue';
@@ -201,7 +202,7 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
   const dropLabel = (target: DropTarget) => tr(target === 'claude' ? 'Upuść: @ścieżka (Claude)' : target === 'codex' ? 'Upuść: ścieżka (Codex)' : 'Upuść: ścieżka w cudzysłowie (powłoka)');
 
   /** Every action of the cell: the header's context menu and its "more" button. */
-  const menuItems = (): MenuItem[] => [
+  const menuItems = (agentItems: UiMenuItem[]): (MenuItem | UiMenuItem)[] => [
     { label: tr("Zmień nazwę"), onClick: startEditing },
     ...(cell.name ? [{ label: tr("Przywróć nazwę automatyczną"), onClick: () => renameCell(cell.id, '') }] : []),
     { header: tr("Kolor") },
@@ -224,7 +225,7 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
     ] : []),
     { label: maximized ? tr("Przywróć siatkę") : tr("Maksymalizuj"), onClick: () => toggleMaximize(cell.id), hint: shortcutText('cell.maximize') || undefined },
     { label: tr("Zresetuj terminal"), onClick: () => { terminals.resetInput(cell.id); setFloodHint(false); toast(tr("Terminal zresetowany - historia została zachowana.")); } },
-    ...(!ssh ? [{ sep: true as const }, ...profileItems()] : []),
+    ...(!ssh ? [{ sep: true as const }, ...profileItems(), ...agentItems] : []),
     ...(!ssh && profile.cli !== 'shell' ? [
       { sep: true as const },
       { label: tr('Bez roli'), onClick: () => { void changeAgentRole(cell.id, null); } },
@@ -237,9 +238,17 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
     { label: tr("Zamknij komórkę"), danger: true, onClick: () => void removeCell(cell.id) },
   ];
 
+  /** Opens the cell's menu, with the agents the user has now (1.3.0; read only where Agent mode, which makes them, is on). */
+  const openCellMenu = async (open: (items: (MenuItem | UiMenuItem)[]) => void) => {
+    const projectId = ssh ? undefined : findCell(getS(), cell.id)?.project.id;
+    if (projectId === undefined || !(featureOn('agentMode') || cell.agentRef)) return open(menuItems([]));
+    open(menuItems(agentCellItems(cell, projectId, await cellAgents(projectId))));
+  };
+
   const headerMenu = (e: React.MouseEvent) => {
     e.preventDefault();
-    openMenu(e.clientX, e.clientY, menuItems());
+    const { clientX, clientY } = e;
+    void openCellMenu((items) => openMenu(clientX, clientY, items));
   };
 
   /** Rename in place: the field starts with the name the card shows (the user's, else the conversation title). */
@@ -395,7 +404,7 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
             if (items.length === 1 && 'onClick' in items[0]) items[0].onClick();
             else openMenuAt(e.currentTarget, items);
           }} />
-          <IconButton icon="more-horizontal" size="sm" testId={`cell-menu-${cell.id}`} label={tr('Więcej akcji')} onClick={(e) => openMenuAt(e.currentTarget, menuItems())} />
+          <IconButton icon="more-horizontal" size="sm" testId={`cell-menu-${cell.id}`} label={tr('Więcej akcji')} onClick={(e) => { const button = e.currentTarget; void openCellMenu((items) => openMenuAt(button, items)); }} />
           <IconButton icon={maximized ? 'restore' : 'maximize'} size="sm" testId={`cell-maximize-${cell.id}`} className="cell-maximize" label={titleWithShortcut(maximizeLabel, 'cell.maximize')} onClick={() => toggleMaximize(cell.id)} />
           <IconButton icon="close" size="sm" testId={`cell-close-${cell.id}`} className="cell-close" label={tr("Zamknij komórkę")} onClick={() => void removeCell(cell.id)} />
         </span>

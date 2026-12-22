@@ -260,6 +260,7 @@ export async function spawnCell(cellId: string, mode: 'new' | 'resume', opts: { 
       // then, and a worker created by create_grid must get its task in it instead of starting empty.
       startupPrompt: profile.cli !== 'shell' && (mode === 'new' || !cell.session?.confirmed) ? cell.startupPrompt : undefined,
       ...(opts.withTasks && cell.role ? { resumeWithTasks: true } : {}),
+      agentRef: cell.agentRef,
     });
   } catch (error) {
     // The call itself failed (main threw): the cell says so instead of staying blank.
@@ -268,7 +269,9 @@ export async function spawnCell(cellId: string, mode: 'new' | 'resume', opts: { 
   // Without a new pty no reset frame comes: the terminal must not keep ignoring the cell's output.
   terminals.spawnAnswered(cellId, spawnStartsPty(r));
   // 1.3.0: a provider beyond Claude and Codex started without the prompt: it waits in the cell's prompt queue instead.
-  if (r.ok && r.promptViaQueue && cell.startupPrompt) addToQueue(cellId, cell.startupPrompt);
+  // The instructions of its agent wait there too; a copy the last start left is not doubled.
+  const queued = r.ok && r.promptViaQueue ? r.queuedPrompt ?? cell.startupPrompt : undefined;
+  if (queued && !findCell(getS(), cellId)?.cell.promptQueue?.items.some((item) => item.text === queued)) addToQueue(cellId, queued);
   // The startup prompt is a one-shot: once main started the CLI with it, later restarts must not send it again.
   if (r.ok && cell.startupPrompt && (r.startedWithPrompt || r.promptViaQueue || mode === 'new')) update((s) => updateCell(s, cellId, { startupPrompt: undefined }));
   if (r.ok && r.providerUnavailable) {
@@ -374,9 +377,10 @@ export function restartAgentWithTasks(cellId: string): Promise<void> {
   return spawnCell(cellId, found.cell.session ? 'resume' : 'new', { withTasks: true });
 }
 
-export function changeCellProfile(cellId: string, profileId: string): void {
+/** Restarts the cell with another profile in a new conversation; without `agentRef` it is no catalog agent any more. */
+export function changeCellProfile(cellId: string, profileId: string, agentRef?: string): void {
   forcedCells.delete(cellId);
-  update((s) => updateCell(s, cellId, { profileId, session: undefined }));
+  update((s) => updateCell(s, cellId, { profileId, session: undefined, agentRef }));
   update((s) => updateSettings(s, { lastProfileId: profileId }));
   ensureTerminal(cellId);
   restartCell(cellId, 'new');
@@ -858,7 +862,7 @@ export function resumeSession(info: SessionInfo, target: 'cell' | 'newCell' | 'n
   const focusedCell = focused ? findCell(getS(), focused)?.cell : undefined;
   // The active cell can take it only when it works in the same folder (Claude and Codex resume a conversation per folder).
   if (target === 'cell' && focused && focusedCell && sameFolder(focusedCell.worktree?.path, worktree?.path)) {
-    update((s) => updateCell(s, focused, { profileId: profile.id, session }));
+    update((s) => updateCell(s, focused, { profileId: profile.id, session, agentRef: undefined }));
     restartCell(focused, 'resume');
     return;
   }

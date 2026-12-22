@@ -875,6 +875,10 @@ impl AutomationService {
         }
         if let Some(v) = a.get("profileId") {
             patch.push(("profileId", Some(v.clone())));
+            // As in the renderer (changeCellProfile): with another profile the cell is no catalog agent any more.
+            if Some(v) != found.get("profileId") {
+                patch.push(("agentRef", None));
+            }
         }
         if let Some(v) = a.get("model") {
             patch.push(("model", (!v.is_null()).then(|| v.clone())));

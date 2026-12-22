@@ -106,6 +106,8 @@ export interface Cell {
   shell?: ShellKind;
   /** 1.0.9: prompts waiting to be sent when the agent finishes its turn (shared/promptQueue.ts); absent when none waits. */
   promptQueue?: PromptQueue;
+  /** 1.3.0: the catalog agent the cell's CLI starts as (`unimux:<name>` and so on, shared/catalog.ts). */
+  agentRef?: string;
 }
 
 export interface Tab {

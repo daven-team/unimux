@@ -84,6 +84,7 @@ pub struct FakeDeps {
     mcp: Mutex<Option<McpIssuer>>,
     usage_sink: Option<Arc<dyn UsageSink>>,
     estimate: Mutex<Option<f64>>,
+    agents: Mutex<Vec<AgentLaunchSpec>>,
     /// Threads whose MCP token was revoked.
     pub revoked: Mutex<Vec<String>>,
 }
@@ -107,6 +108,7 @@ impl Default for FakeDeps {
             mcp: Mutex::new(None),
             usage_sink: None,
             estimate: Mutex::new(None),
+            agents: Mutex::new(Vec::new()),
             revoked: Mutex::new(Vec::new()),
         }
     }
@@ -170,6 +172,12 @@ impl FakeDeps {
         self
     }
 
+    /// An agent of the catalog, next to the built-in ones.
+    pub fn with_agent(self, spec: AgentLaunchSpec) -> Self {
+        self.agents.lock().push(spec);
+        self
+    }
+
     /// Grants of a real MCP server instead of the made up ones.
     pub fn with_mcp(self, issue: impl Fn(&ThreadId) -> McpGrant + Send + 'static) -> Self {
         *self.mcp.lock() = Some(Box::new(issue));
@@ -224,6 +232,9 @@ impl ChatDeps for FakeDeps {
     }
 
     fn agent_spec(&self, agent_ref: &str, _project_id: &str) -> Option<AgentLaunchSpec> {
+        if let Some(spec) = self.agents.lock().iter().find(|a| a.agent_ref == agent_ref) {
+            return Some(spec.clone());
+        }
         let provider = ProviderId::new(agent_ref.strip_prefix("builtin:")?)?;
         Some(AgentLaunchSpec {
             agent_ref: agent_ref.to_string(),
@@ -234,6 +245,7 @@ impl ChatDeps for FakeDeps {
             skills: Vec::new(),
             mcp_servers: Vec::new(),
             agents_json: None,
+            strict_mcp: false,
         })
     }
 

@@ -1,6 +1,6 @@
 /** The agents of Agent mode and what their threads say about them: the list on the left, the tabs and the chat read it from here. */
 import { create } from 'zustand';
-import type { ChatThread } from '../../../shared/chat';
+import type { ChatThread, PermissionLevel } from '../../../shared/chat';
 import { foldText } from '../../../shared/noteTools';
 import type { ProviderId, ProviderView } from '../../../shared/providers';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
@@ -15,6 +15,12 @@ export interface AgentSummary {
   builtin: boolean;
   /** Its provider can run in Agent mode now. */
   ready: boolean;
+  /** Where the file of an own agent is; Claude Code reads the ones of a project and of the user too. */
+  scope?: 'unimux' | 'user' | 'project';
+  /** The level its file gives it; without one the settings say. */
+  permission?: PermissionLevel;
+  /** The file cannot be read or has a name no agent can have: nothing starts from it. */
+  broken?: boolean;
 }
 
 export const BUILTIN = 'builtin:';
@@ -57,6 +63,7 @@ export const setCatalogAgents = (entries: AgentSummary[]): void => change({ cata
 export const setNewAgentHandler = (fn: (() => void) | null): void => useDirectory.setState({ newAgent: fn });
 
 export const useAgentDirectory = (): AgentSummary[] => useDirectory((d) => d.all);
+export const findAgent = (agentRef: string): AgentSummary | undefined => useDirectory.getState().all.find((a) => a.agentRef === agentRef);
 export const useIsDirectoryRead = (): boolean => useDirectory((d) => d.builtin !== null);
 export const useNewAgentHandler = (): (() => void) | null => useDirectory((d) => d.newAgent);
 

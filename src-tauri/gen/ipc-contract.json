@@ -6,14 +6,14 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 300,
-  "invokeMethods": 251,
+  "methods": 314,
+  "invokeMethods": 265,
   "sendMethods": 46,
   "syncMembers": 3,
-  "channels": 267,
-  "invokeChannels": 221,
+  "channels": 281,
+  "invokeChannels": 235,
   "sendChannels": 46,
-  "events": 56
+  "events": 58
  },
  "ports": [
   "mc:pty-port",
@@ -195,6 +195,48 @@
    "domain": "mcp",
    "methods": [
     "automation"
+   ]
+  },
+  "catalog:duplicate": {
+   "kind": "invoke",
+   "domain": "catalog",
+   "methods": [
+    "catalog.duplicate"
+   ]
+  },
+  "catalog:launchSpec": {
+   "kind": "invoke",
+   "domain": "catalog",
+   "methods": [
+    "catalog.launchSpec"
+   ]
+  },
+  "catalog:list": {
+   "kind": "invoke",
+   "domain": "catalog",
+   "methods": [
+    "catalog.list"
+   ]
+  },
+  "catalog:read": {
+   "kind": "invoke",
+   "domain": "catalog",
+   "methods": [
+    "catalog.read"
+   ]
+  },
+  "catalog:remove": {
+   "kind": "invoke",
+   "domain": "catalog",
+   "methods": [
+    "catalog.remove"
+   ]
+  },
+  "catalog:save": {
+   "kind": "invoke",
+   "domain": "catalog",
+   "methods": [
+    "catalog.save"
    ]
   },
   "cell:alive": {
@@ -1585,6 +1627,62 @@
     "revealPath"
    ]
   },
+  "skills:extend": {
+   "kind": "invoke",
+   "domain": "catalog",
+   "methods": [
+    "skills.extend"
+   ]
+  },
+  "skills:list": {
+   "kind": "invoke",
+   "domain": "catalog",
+   "methods": [
+    "skills.list"
+   ]
+  },
+  "skills:mirror": {
+   "kind": "invoke",
+   "domain": "catalog",
+   "methods": [
+    "skills.resolveMirror"
+   ]
+  },
+  "skills:override": {
+   "kind": "invoke",
+   "domain": "catalog",
+   "methods": [
+    "skills.overrideForProject"
+   ]
+  },
+  "skills:read": {
+   "kind": "invoke",
+   "domain": "catalog",
+   "methods": [
+    "skills.read"
+   ]
+  },
+  "skills:remove": {
+   "kind": "invoke",
+   "domain": "catalog",
+   "methods": [
+    "skills.remove"
+   ]
+  },
+  "skills:save": {
+   "kind": "invoke",
+   "domain": "catalog",
+   "methods": [
+    "skills.save"
+   ]
+  },
+  "skills:setEnabled": {
+   "kind": "invoke",
+   "domain": "catalog",
+   "methods": [
+    "skills.setEnabled"
+   ]
+  },
   "sound:beep": {
    "kind": "send",
    "domain": "os",
@@ -2565,6 +2663,16 @@
      "optional": false
     }
    ]
+  },
+  {
+   "name": "catalog:changed",
+   "domain": "catalog",
+   "params": []
+  },
+  {
+   "name": "skills:changed",
+   "domain": "catalog",
+   "params": []
   }
  ],
  "methods": [
@@ -3351,6 +3459,291 @@
    ],
    "returns": "Promise<ApplyResult>",
    "call": "t.invoke('dashboard:change', change)"
+  },
+  {
+   "path": "catalog.list",
+   "kind": "invoke",
+   "channel": "catalog:list",
+   "domain": "catalog",
+   "params": [
+    {
+     "name": "projectId",
+     "type": "string",
+     "optional": true
+    }
+   ],
+   "returns": "Promise<AgentEntry[]>",
+   "call": "t.invoke('catalog:list', projectId)"
+  },
+  {
+   "path": "catalog.read",
+   "kind": "invoke",
+   "channel": "catalog:read",
+   "domain": "catalog",
+   "params": [
+    {
+     "name": "agentRef",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<CatalogResult<{ entry: AgentEntry }>>",
+   "call": "t.invoke('catalog:read', agentRef)"
+  },
+  {
+   "path": "catalog.save",
+   "kind": "invoke",
+   "channel": "catalog:save",
+   "domain": "catalog",
+   "params": [
+    {
+     "name": "agentRef",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "def",
+     "type": "AgentDefinition",
+     "optional": false
+    },
+    {
+     "name": "expectedHash",
+     "type": "string | null",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<CatalogResult<{ entry: AgentEntry }>>",
+   "call": "t.invoke('catalog:save', agentRef, def, expectedHash)"
+  },
+  {
+   "path": "catalog.remove",
+   "kind": "invoke",
+   "channel": "catalog:remove",
+   "domain": "catalog",
+   "params": [
+    {
+     "name": "agentRef",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "expectedHash",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<CatalogResult<{}>>",
+   "call": "t.invoke('catalog:remove', agentRef, expectedHash)"
+  },
+  {
+   "path": "catalog.duplicate",
+   "kind": "invoke",
+   "channel": "catalog:duplicate",
+   "domain": "catalog",
+   "params": [
+    {
+     "name": "agentRef",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "newName",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "scope",
+     "type": "'unimux' | 'user' | 'project'",
+     "optional": false
+    },
+    {
+     "name": "projectId",
+     "type": "string",
+     "optional": true
+    }
+   ],
+   "returns": "Promise<CatalogResult<{ entry: AgentEntry }>>",
+   "call": "t.invoke('catalog:duplicate', agentRef, newName, scope, projectId)"
+  },
+  {
+   "path": "catalog.launchSpec",
+   "kind": "invoke",
+   "channel": "catalog:launchSpec",
+   "domain": "catalog",
+   "params": [
+    {
+     "name": "agentRef",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "projectId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<CatalogResult<{ spec: AgentLaunchSpec }>>",
+   "call": "t.invoke('catalog:launchSpec', agentRef, projectId)"
+  },
+  {
+   "path": "skills.list",
+   "kind": "invoke",
+   "channel": "skills:list",
+   "domain": "catalog",
+   "params": [
+    {
+     "name": "projectId",
+     "type": "string",
+     "optional": true
+    }
+   ],
+   "returns": "Promise<SkillEntry[]>",
+   "call": "t.invoke('skills:list', projectId)"
+  },
+  {
+   "path": "skills.read",
+   "kind": "invoke",
+   "channel": "skills:read",
+   "domain": "catalog",
+   "params": [
+    {
+     "name": "skillRef",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<CatalogResult<{ entry: SkillEntry; text: string }>>",
+   "call": "t.invoke('skills:read', skillRef)"
+  },
+  {
+   "path": "skills.save",
+   "kind": "invoke",
+   "channel": "skills:save",
+   "domain": "catalog",
+   "params": [
+    {
+     "name": "skillRef",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "text",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "expectedHash",
+     "type": "string | null",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<CatalogResult<{ entry: SkillEntry }>>",
+   "call": "t.invoke('skills:save', skillRef, text, expectedHash)"
+  },
+  {
+   "path": "skills.setEnabled",
+   "kind": "invoke",
+   "channel": "skills:setEnabled",
+   "domain": "catalog",
+   "params": [
+    {
+     "name": "skillRef",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "enabled",
+     "type": "boolean",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<CatalogResult<{}>>",
+   "call": "t.invoke('skills:setEnabled', skillRef, enabled)"
+  },
+  {
+   "path": "skills.remove",
+   "kind": "invoke",
+   "channel": "skills:remove",
+   "domain": "catalog",
+   "params": [
+    {
+     "name": "skillRef",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "expectedHash",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<CatalogResult<{}>>",
+   "call": "t.invoke('skills:remove', skillRef, expectedHash)"
+  },
+  {
+   "path": "skills.overrideForProject",
+   "kind": "invoke",
+   "channel": "skills:override",
+   "domain": "catalog",
+   "params": [
+    {
+     "name": "skillRef",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "projectId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<CatalogResult<{ entry: SkillEntry }>>",
+   "call": "t.invoke('skills:override', skillRef, projectId)"
+  },
+  {
+   "path": "skills.extend",
+   "kind": "invoke",
+   "channel": "skills:extend",
+   "domain": "catalog",
+   "params": [
+    {
+     "name": "skillRef",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "newName",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<CatalogResult<{ entry: SkillEntry }>>",
+   "call": "t.invoke('skills:extend', skillRef, newName)"
+  },
+  {
+   "path": "skills.resolveMirror",
+   "kind": "invoke",
+   "channel": "skills:mirror",
+   "domain": "catalog",
+   "params": [
+    {
+     "name": "skillRef",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "provider",
+     "type": "ProviderId",
+     "optional": false
+    },
+    {
+     "name": "choice",
+     "type": "'overwrite' | 'keep'",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<CatalogResult<{}>>",
+   "call": "t.invoke('skills:mirror', skillRef, provider, choice)"
   },
   {
    "path": "providers.list",

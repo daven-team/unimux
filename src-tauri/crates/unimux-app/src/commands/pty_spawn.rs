@@ -31,6 +31,11 @@
 //! (`promptViaQueue`). An unavailable provider (unknown id, turned off, the feature off) starts the plain shell and the
 //! answer names it (`providerUnavailable`).
 //!
+//! 1.3.0 (AD-1.5): a cell with a catalog agent (`agentRef`) starts its CLI with the agent's instructions: Claude and Codex on
+//! their line, another provider through its flag for a prompt file, else before the startup prompt in the prompt queue
+//! (`queuedPrompt`). Where the line is typed, the shell reads it from a file. An agent that cannot be read or whose
+//! instructions are too long starts nothing: it never runs without them unnoticed.
+//!
 //! A failure anywhere answers `{ok: false, error}` with the translated "Nie udało się uruchomić terminala: {error}" (the
 //! cell shows it), never a rejected call that leaves the cell blank with an MCP token issued.
 //!
@@ -56,7 +61,7 @@ use unimux_core::utf16::js_trim;
 use unimux_ipc::RouterBuilder;
 use unimux_providers::ProviderId;
 use unimux_pty::manager::{AgentLaunch, SpawnRequest};
-use unimux_pty::shell::ShellKind;
+use unimux_pty::shell::{Platform, ShellKind, resolve_shell};
 use unimux_state::normalize::js::truthy;
 
 use super::pty_provider::{self, ProviderLaunch};
@@ -71,6 +76,8 @@ pub const CLI_WAIT_MS: u64 = 7000;
 const VERSION_WAIT_MS: u64 = 2000;
 /// `pathExists` (src/main/fsProbe.ts `EXISTS_TIMEOUT_MS`).
 const EXISTS_TIMEOUT: Duration = Duration::from_millis(4000);
+/// The longest prompt of a cell's prompt queue, in UTF-16 units (src/shared/promptQueue.ts `QUEUE_MAX_TEXT`): it cuts longer ones.
+const QUEUE_MAX_TEXT: usize = 20_000;
 
 /// The request of `window.mc.spawnCell` (`SpawnCellRequest` of src/preload/api.d.ts).
 #[derive(Debug, Clone)]
@@ -87,6 +94,7 @@ struct SpawnCell {
     session_confirmed: bool,
     startup_prompt: Option<String>,
     resume_with_tasks: bool,
+    agent_ref: Option<String>,
 }
 
 /// A cell id that can name a file: `[A-Za-z0-9_-]{1,64}` (the cell file cleanup knows only these).
@@ -127,6 +135,7 @@ fn parse_request(v: &Value) -> Option<SpawnCell> {
         session_confirmed: v.get("sessionConfirmed") == Some(&Value::Bool(true)),
         startup_prompt: s("startupPrompt").map(str::to_string),
         resume_with_tasks: v.get("resumeWithTasks") == Some(&Value::Bool(true)),
+        agent_ref: s("agentRef").map(str::to_string),
     })
 }
 
@@ -190,6 +199,51 @@ fn claim_for_spawn(claims: &dyn SessionClaims, cell: &str, resume: bool, session
     claims.claim(session, SessionOwner::Cell(cell.to_string()))
 }
 
+/// The shell the launch line is written for: without PowerShell 7 a cell set to it runs Windows PowerShell, which passes
+/// quotes on in its own way.
+fn line_shell(kind: ShellKind, env: &[(String, String)]) -> Shell {
+    let file = resolve_shell(kind, env, Platform::current()).file;
+    if kind == ShellKind::Pwsh && file.to_ascii_lowercase().ends_with("powershell.exe") {
+        return Shell::Powershell;
+    }
+    Shell::parse(kind.as_str()).unwrap_or_default()
+}
+
+/// The id of the project whose grid holds the cell.
+fn project_of<'a>(state: &'a Value, cell: &str) -> &'a str {
+    let list = |v: &'a Value, key: &str| v.get(key).and_then(Value::as_array).into_iter().flatten();
+    let holds = |p: &'a Value| list(p, "tabs").any(|t| list(t, "cells").any(|c| c["id"] == cell));
+    list(state, "projects").find(|p| holds(p)).and_then(|p| p["id"].as_str()).unwrap_or("")
+}
+
+/// The instructions of the cell's catalog agent; the error is what the cell shows.
+async fn agent_instructions(ctx: &Arc<AppContext>, cell: &str, agent_ref: &str) -> Result<String, String> {
+    let project = project_of(&ctx.state.get(), cell).to_string();
+    let read = {
+        let (ctx, agent_ref) = (ctx.clone(), agent_ref.to_string());
+        move || crate::catalog_wiring::launch_spec(&ctx, &agent_ref, &project)
+    };
+    let Some(spec) = tauri::async_runtime::spawn_blocking(read).await.ok().flatten() else {
+        let name = agent_ref.rsplit(':').next().unwrap_or(agent_ref);
+        return Err(tr(ctx, "Nie można uruchomić agenta {name}: jego pliku nie ma albo jest nieprawidłowy.", &[("name", name)]));
+    };
+    if spec.instructions.chars().count() > launch::AGENT_INSTRUCTIONS_MAX {
+        return Err(tr(ctx, launch::AGENT_INSTRUCTIONS_TOO_LONG, &[]));
+    }
+    Ok(spec.instructions)
+}
+
+/// The first prompt of a CLI that takes no instructions of its own: the agent's, then the startup prompt after a blank line.
+fn prompt_with_instructions(instructions: &str, prompt: Option<&str>) -> String {
+    let parts = [Some(instructions), prompt].into_iter().flatten().map(str::trim).filter(|t| !t.is_empty());
+    parts.collect::<Vec<_>>().join("\n\n")
+}
+
+/// The instructions fit a CLI cell, but not the way this one takes them.
+fn too_long_here(ctx: &AppContext, max: &str) -> String {
+    tr(ctx, "Instrukcje agenta są za długie dla tej komórki (najwyżej {max} znaków).", &[("max", max)])
+}
+
 fn tr(ctx: &AppContext, key: &str, params: &[(&str, &str)]) -> String {
     translate(&crate::lifecycle::language(ctx), key, params)
 }
@@ -243,6 +297,11 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     if !unimux_git::path_exists(&req.cwd, EXISTS_TIMEOUT).await {
         return Ok(json!({ "ok": false, "error": tr(ctx, "Folder nie istnieje: {path}", &[("path", &req.cwd)]) }));
     }
+    // What the cell shows when its agent cannot start; nothing runs then.
+    let refused = |error: String| {
+        host().spawn_refused(ctx, cell);
+        json!({ "ok": false, "error": error })
+    };
     let detector = crate::commands::agents::cli_detector(ctx);
     let cli: Option<CliId> = cli_for_profile(profile_cli);
     // `force`: the user chose "start anyway" on the install card (the detection may be wrong, e.g. an alias).
@@ -307,6 +366,13 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
             }
         }
     }
+    let instructions = match req.agent_ref.as_deref().filter(|_| profile_cli != "shell") {
+        Some(agent_ref) => match agent_instructions(ctx, cell, agent_ref).await {
+            Ok(text) => text,
+            Err(error) => return Ok(refused(error)),
+        },
+        None => String::new(),
+    };
     if host().kill_count(cell) != kills_before {
         return Ok(json!({ "ok": true })); // the cell was closed while the CLI was being looked up
     }
@@ -347,6 +413,15 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         return Ok(json!({ "ok": false, "error": error }));
     }
 
+    // A provider beyond Claude and Codex takes the instructions from a file when its CLI has a flag for one; else they come
+    // before the first prompt of a new conversation.
+    let append_file = provider.is_some_and(|(_, d, _)| d.tui.as_ref().is_some_and(|t| t.append_prompt_flag.is_some()));
+    let queued_prompt = (provider.is_some() && !append_file && !resume && !js_trim(&instructions).is_empty())
+        .then(|| prompt_with_instructions(&instructions, startup_prompt));
+    if queued_prompt.as_ref().is_some_and(|t| t.encode_utf16().count() > QUEUE_MAX_TEXT) {
+        return Ok(refused(too_long_here(ctx, "20 000")));
+    }
+
     let state = ctx.state.get();
     let role_cell = if profile_cli != "shell" { find_cell(&state, cell) } else { None };
     let role: Option<String> = role_cell
@@ -360,7 +435,8 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     // 1.1.4: a role cell starts a new conversation with the tasks of its inbox it has not claimed; a resume the user asked
     // for gets a short note.
     // A provider beyond Claude and Codex takes no prompt on its command line: the renderer queues it (`promptViaQueue`).
-    let prompt_via_queue = provider.is_some() && startup_prompt.is_some_and(|t| !js_trim(t).is_empty());
+    let prompt_via_queue =
+        queued_prompt.is_some() || (provider.is_some() && startup_prompt.is_some_and(|t| !js_trim(t).is_empty()));
     let prompt_text: Option<String> = if provider.is_some() {
         None
     } else if !resume {
@@ -374,23 +450,18 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         None
     };
     let has_prompt = prompt_text.as_deref().is_some_and(|t| !js_trim(t).is_empty());
-    // The tasks handed over in the startup prompt count as delivered there (no second notice through the prompt queue).
-    if !resume && role.is_some() && has_prompt {
-        let handed = team::handed_over_ids(tasks, cell);
-        if !handed.is_empty() {
-            let _ = ctx.state.change(
-                |st| team::mark_startup_delivery(st, &handed).ok_or_else(|| "unchanged".to_string()),
-                None,
-                false,
-            );
-        }
-    }
-    let mut prompt_file: Option<PathBuf> = None;
+    let mut files: Vec<PathBuf> = Vec::new();
     let mut initial_prompt: Option<PromptFile> = None;
     if let (true, Some(text)) = (has_prompt, &prompt_text) {
         let file = ctx.hooks.write_prompt(cell, text).map_err(|e| e.to_string())?;
         initial_prompt = Some(PromptFile { file: file.to_string_lossy().into_owned(), text: text.clone() });
-        prompt_file = Some(file);
+        files.push(file);
+    }
+    let mut append_prompt_file = None;
+    if append_file && !js_trim(&instructions).is_empty() {
+        let file = ctx.hooks.write_prompt(cell, &instructions).map_err(|e| e.to_string())?;
+        append_prompt_file = Some(file.clone());
+        files.push(file);
     }
 
     let mut env = base;
@@ -421,14 +492,17 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     // Codex reports every finished turn (and its conversation id) to the hook server through a per-process `notify`.
     let codex_notify_url = if is_codex { Some(ctx.hooks.prepare_codex(cell)) } else { None };
     // A coordinator gets its delegation rules as system instructions (none in "ask" mode); the user's own Codex
-    // developer_instructions are never replaced.
-    let system_prompt = if mcp.is_some() && role.as_deref() == Some("coordinator") && !(is_codex && user_codex_instructions(&env))
+    // developer_instructions are never replaced by them. The instructions of an agent the user chose do replace those.
+    let has_instructions = provider.is_none() && !js_trim(&instructions).is_empty();
+    let system_prompt = if mcp.is_some()
+        && role.as_deref() == Some("coordinator")
+        && !(is_codex && !has_instructions && user_codex_instructions(&env))
     {
         launch::coordinator_system_rules(state.pointer("/settings/delegation"))
     } else {
         None
     };
-    let shell_name = settings_shell(&state);
+    let kind = ShellKind::parse(settings_shell(&state)).unwrap_or(ShellKind::Pwsh);
     let model = find_cell(&state, cell).and_then(|c| c.get("model")).and_then(Value::as_str).map(str::to_string);
     let exit_url = mcp.as_ref().map(|_| ctx.hooks.server.exit_url(cell));
     let opts = LaunchOptions {
@@ -436,7 +510,7 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         resume,
         session_id: req.session_id.clone(),
         claude_settings_path: settings_path,
-        shell: Shell::parse(shell_name).unwrap_or_default(),
+        shell: line_shell(kind, &env),
         codex_notify_url,
         mcp,
         initial_prompt: if resume { None } else { initial_prompt.clone() },
@@ -446,8 +520,10 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         descriptor: provider.map(|(_, d, _)| d.clone()),
         updates_by_unimux: provider.is_some_and(|(_, _, by_unimux)| by_unimux),
         extra_args,
+        agent_instructions: has_instructions.then(|| instructions.clone()),
+        append_prompt_file,
     };
-    let command = launch::build_launch_command(profile, &opts).map_err(str::to_string)?;
+    let mut command = launch::build_launch_command(profile, &opts).map_err(str::to_string)?;
     // Windows: the CLI as the terminal's own process (no shell idles under it), the shell after it; the line stays the
     // fallback (launch::direct says when) and the way back for A/B (MC_AGENT_VIA_SHELL=1, check builds).
     let agent = if command.is_some() && cfg!(windows) && !ctx.overrides.agent_via_shell {
@@ -459,6 +535,33 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     } else {
         None
     };
+    if has_instructions
+        && agent.is_none()
+        && let Some(line) = &command
+    {
+        if opts.shell != Shell::Cmd {
+            let file = ctx.hooks.write_prompt(cell, line).map_err(|e| e.to_string())?;
+            command = launch::saved_line(&file.to_string_lossy(), opts.shell);
+            files.push(file);
+        } else if line.encode_utf16().count() > launch::direct::MAX_CMD_LINE {
+            files.iter().for_each(|file| drop(std::fs::remove_file(file)));
+            end_cell_mcp(ctx, cell);
+            return Ok(refused(too_long_here(ctx, "8 000")));
+        }
+    }
+
+    // The tasks handed over in the startup prompt count as delivered there (no second notice through the prompt queue).
+    // Marked after the last check that can refuse this start: a refused one hands over nothing.
+    if !resume && role.is_some() && has_prompt {
+        let handed = team::handed_over_ids(tasks, cell);
+        if !handed.is_empty() {
+            let _ = ctx.state.change(
+                |st| team::mark_startup_delivery(st, &handed).ok_or_else(|| "unchanged".to_string()),
+                None,
+                false,
+            );
+        }
+    }
 
     host().set_verified_codex(cell, None);
     if is_codex
@@ -470,8 +573,7 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     }
     host().spawning(cell);
     ctx.cells.set_alive(cell, true);
-    ctx.hooks.queue_prompt(cell, prompt_file);
-    let kind = ShellKind::parse(shell_name).unwrap_or(ShellKind::Pwsh);
+    ctx.hooks.queue_prompt(cell, files);
     let mut spawn = SpawnRequest::new(cell, &req.cwd, kind);
     spawn.cols = req.cols;
     spawn.rows = req.rows;
@@ -491,6 +593,9 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     let mut answer = json!({ "ok": true, "startedWithPrompt": initial_prompt.is_some() });
     if prompt_via_queue {
         answer["promptViaQueue"] = Value::Bool(true);
+    }
+    if let Some(text) = queued_prompt {
+        answer["queuedPrompt"] = Value::String(text);
     }
     if let Some(blocked) = version_blocked {
         answer["versionBlocked"] = blocked;
@@ -521,12 +626,13 @@ mod tests {
         let req = parse_request(&json!({
             "cellId": "c1", "cwd": "C:\\p", "cols": 1.5, "rows": "x", "mode": "resume", "sessionId": "s 1",
             "profile": {"id": "claude", "name": "Claude", "cli": "claude", "args": "--verbose", "color": "#fff"},
-            "force": "true", "sessionConfirmed": true, "startupPrompt": "hi",
+            "force": "true", "sessionConfirmed": true, "startupPrompt": "hi", "agentRef": "unimux:reviewer",
         }))
         .unwrap();
         assert_eq!((req.cols, req.rows), (2, 24));
         assert!(req.resume && req.session_confirmed && !req.force && !req.resume_with_tasks);
         assert_eq!(req.session_id, None);
+        assert_eq!(req.agent_ref.as_deref(), Some("unimux:reviewer"));
         assert_eq!(req.profile, Profile { cli: "claude".into(), args: "--verbose".into() });
         assert!(parse_request(&json!({"cellId": "../x", "profile": {}})).is_none());
         assert!(parse_request(&json!({"cellId": "c1"})).is_none());
@@ -545,5 +651,32 @@ mod tests {
         assert!(o.claim("s2", SessionOwner::Thread("t2".into())).is_err(), "the second cell still runs s2");
         o.release_cell("c2");
         assert!(o.claim("s2", SessionOwner::Thread("t2".into())).is_ok());
+    }
+
+    #[test]
+    fn a_cell_belongs_to_the_project_whose_grid_holds_it() {
+        let state = json!({ "projects": [
+            { "id": "p", "tabs": [{ "cells": [{ "id": "a" }] }] },
+            { "id": "q", "tabs": [{ "cells": [] }, { "cells": [{ "id": "b" }] }] },
+        ] });
+        assert_eq!((project_of(&state, "a"), project_of(&state, "b"), project_of(&state, "c")), ("p", "q", ""));
+    }
+
+    #[test]
+    fn instructions_come_before_the_startup_prompt() {
+        assert_eq!(prompt_with_instructions("Review.\n", Some("Start with src.")), "Review.\n\nStart with src.");
+        assert_eq!(prompt_with_instructions("Review.\n", None), "Review.");
+        assert_eq!(prompt_with_instructions("Review.", Some(" \n")), "Review.");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_cell_without_powershell_7_gets_the_line_of_windows_powershell() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = |path: &std::path::Path| vec![("PATH".to_string(), path.to_string_lossy().into_owned())];
+        assert_eq!(line_shell(ShellKind::Pwsh, &env(dir.path())), Shell::Powershell);
+        std::fs::write(dir.path().join("pwsh.exe"), "").unwrap();
+        assert_eq!(line_shell(ShellKind::Pwsh, &env(dir.path())), Shell::Pwsh);
+        assert_eq!(line_shell(ShellKind::Cmd, &env(dir.path())), Shell::Cmd);
     }
 }

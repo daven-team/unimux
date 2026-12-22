@@ -188,7 +188,7 @@ pub struct TerminalHandoff {
     pub cwd: String,
 }
 
-/// How an agent definition starts a thread (contract 4.5; 09 fills it, 05 ships built-in agents only).
+/// How an agent definition starts a thread (contract 4.5; the agent catalog of 09 fills it).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentLaunchSpec {
@@ -200,6 +200,9 @@ pub struct AgentLaunchSpec {
     pub skills: Vec<String>,
     pub mcp_servers: Vec<String>,
     pub agents_json: Option<serde_json::Value>,
+    /// Only the servers of `mcp_servers`, none of the CLI's own.
+    #[serde(default)]
+    pub strict_mcp: bool,
 }
 
 fn is_false(v: &bool) -> bool {

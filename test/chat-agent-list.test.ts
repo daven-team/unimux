@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  agentRefSlug, agentStatus, builtinAgents, closeThreadTab, openThreadTab, searchAgents, setCatalogAgents, setNewAgentHandler, threadGroups,
+  agentRefSlug, agentStatus, builtinAgents, closeThreadTab, openThreadTab, searchAgents, setCatalogAgents, threadGroups,
 } from '../src/renderer/src/agent/agentDirectory';
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
 
@@ -74,6 +74,7 @@ beforeAll(async () => {
       chat: { start, visible, read, send, list: async () => [], models: async () => [] },
       providers: { list: async () => providerRows, secretNames: async () => [] },
       ledger: { costs: async () => ({}), report: async () => ({ toDay: '', series: [] }) },
+      catalog: { list: async () => [] },
       applyStateEdit: () => new Promise(() => undefined),
     },
   });
@@ -109,7 +110,6 @@ afterEach(async () => {
   await mounted.unmount();
   await emit('chat:threads', { upserts: [], removed: known.splice(0) });
   setCatalogAgents([]);
-  setNewAgentHandler(null);
 });
 
 const known: string[] = [];
@@ -195,13 +195,7 @@ describe('agent list', () => {
     expect(row.getAttribute('aria-selected')).toBe('false');
   });
 
-  it('offers a new agent only when something can make one', async () => {
-    expect(q('agent-new')).toBeNull();
-    const make = vi.fn();
-    await act(async () => setNewAgentHandler(make));
-    await click(q('agent-new'));
-    expect(make).toHaveBeenCalledOnce();
-  });
+  it('offers a new agent', () => expect(q('agent-new').textContent).toBe('+ New agent'));
 });
 
 describe('thread tabs', () => {

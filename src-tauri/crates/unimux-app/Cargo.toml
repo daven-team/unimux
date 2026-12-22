@@ -45,6 +45,8 @@ unimux-chat.workspace = true
 unimux-usage.workspace = true
 # 1.3.0 DB-1.3: the Dashboard.
 unimux-dashboard.workspace = true
+# 1.3.0 AD-1.3: the agent definitions and skills.
+unimux-catalog.workspace = true
 tauri.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true

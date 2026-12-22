@@ -72,11 +72,12 @@ fn file_of(dirs: &CellFileDirs, kind: Kind, cell_id: &str) -> PathBuf {
     })
 }
 
-/// Startup prompt files (one name per spawn) of each cell's processes, oldest first; None for a spawn without one. An exit or
+/// Startup prompt files (one name per file) of each cell's processes, oldest first; an entry without files for a spawn without
+/// one, with several when the launch line was saved too. An exit or
 /// a failed spawn always belongs to the oldest process of the cell, so it removes that one's file and never a respawn's new
 /// prompt (`PromptFiles`).
 pub struct PromptFiles {
-    files: HashMap<String, Vec<Option<PathBuf>>>,
+    files: HashMap<String, Vec<Vec<PathBuf>>>,
     /// Insertion order of the cells (a JS Map iterates in that order).
     order: Vec<String>,
     remove: Box<dyn Fn(&Path) + Send + Sync>,
@@ -87,11 +88,11 @@ impl PromptFiles {
         Self { files: HashMap::new(), order: Vec::new(), remove: Box::new(remove) }
     }
 
-    pub fn queue(&mut self, cell_id: &str, file: Option<PathBuf>) {
+    pub fn queue(&mut self, cell_id: &str, files: impl IntoIterator<Item = PathBuf>) {
         if !self.files.contains_key(cell_id) {
             self.order.push(cell_id.to_string());
         }
-        self.files.entry(cell_id.to_string()).or_default().push(file);
+        self.files.entry(cell_id.to_string()).or_default().push(files.into_iter().collect());
     }
 
     pub fn release(&mut self, cell_id: &str) {
@@ -99,12 +100,12 @@ impl PromptFiles {
         if queue.is_empty() {
             return;
         }
-        let file = queue.remove(0);
+        let files = queue.remove(0);
         if queue.is_empty() {
             self.files.remove(cell_id);
             self.order.retain(|c| c != cell_id);
         }
-        if let Some(file) = file {
+        for file in files {
             (self.remove)(&file);
         }
     }
@@ -274,9 +275,9 @@ mod tests {
         prompts.queue("c2", None);
         prompts.release("c2");
         prompts.release("c2"); // a stray exit does nothing
-        prompts.queue("c3", p("c3-1.txt"));
+        prompts.queue("c3", [PathBuf::from("c3-1.txt"), PathBuf::from("c3-2.txt")]); // a prompt and a saved launch line
         prompts.release_all();
-        assert_eq!(*removed.lock(), ["c1-1.txt", "c1-2.txt", "c3-1.txt"]);
+        assert_eq!(*removed.lock(), ["c1-1.txt", "c1-2.txt", "c3-1.txt", "c3-2.txt"]);
     }
 
     #[test]

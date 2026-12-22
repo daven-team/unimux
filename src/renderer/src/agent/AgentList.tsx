@@ -1,14 +1,20 @@
 /** The home panel of Agent mode: the agents of the project with their threads. Reached only through `import()` (panelRegistry.tsx). */
-import { useState, type KeyboardEvent } from 'react';
+import { useState, type KeyboardEvent, type MouseEvent } from 'react';
 import type { ChatThread } from '../../../shared/chat';
 import { providerDisplayName } from '../../../shared/providers';
 import { formatUsd } from '../../../shared/usageView';
 import { switchProject } from '../actions';
+import { agentMenu, copyAgent, KEPT_IN, removeAgent } from '../catalog/agentActions';
+import { hasCliMode, startAgentInCell } from '../catalog/agentCells';
+import { openAgentEditor } from '../catalog/agentEditorHost';
 import { ProviderIcon } from '../components/ProviderIcons';
 import { useI18n } from '../i18n';
 import { openSettings } from '../settings/openSettings';
 import { useStore } from '../store';
+import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
+import { useConfirm } from '../ui/ConfirmDialog';
+import { openMenu } from '../ui/ContextMenu';
 import { EmptyState } from '../ui/EmptyState';
 import { Icon } from '../ui/Icon';
 import { Item } from '../ui/Item';
@@ -16,7 +22,7 @@ import { PanelList, PanelToolbar } from '../ui/Panel';
 import { SearchField } from '../ui/SearchField';
 import { Select } from '../ui/Select';
 import {
-  agentRefSlug, agentStatus, searchAgents, threadGroups, useAgentDirectory, useIsDirectoryRead, useNewAgentHandler, type AgentThreads,
+  agentRefSlug, agentStatus, searchAgents, threadGroups, useAgentDirectory, useIsDirectoryRead, useNewAgentHandler, type AgentSummary, type AgentThreads,
 } from './agentDirectory';
 import { openDraft, openThread, useAgentUi } from './agentUi';
 import { useTodayCost } from './ledgerCosts';
@@ -43,7 +49,17 @@ function ThreadRow({ thread, level, isMain = false }: { thread: ChatThread; leve
   );
 }
 
+/** Tells agents of the same name apart; an agent with a name of its own says where it is in its tooltip only. */
+function ScopeBadge({ scope }: { scope: NonNullable<AgentSummary['scope']> }) {
+  const { tr } = useI18n();
+  const label = tr(KEPT_IN[scope]);
+  return <Badge role="img" aria-label={label} title={label}>{scope === 'unimux' ? 'unimux' : tr(scope === 'user' ? 'Dla mnie' : 'Projekt')}</Badge>;
+}
+
 interface AgentRowsProps {
+  projectId: string;
+  /** Another agent of the list has the same name. */
+  isNamesake: boolean;
   /** The agent with all its threads: what its own row says and opens. */
   row: AgentThreads;
   /** The same agent with the threads to list; a search leaves some out. */
@@ -57,12 +73,14 @@ interface AgentRowsProps {
 
 const openThreads = ({ main, side }: AgentThreads): ChatThread[] => (main ? [main, ...side] : side);
 
-function AgentRows({ row, found, isSearch, isOpen, onFold, isArchiveOpen, onFoldArchive }: AgentRowsProps) {
+function AgentRows({ projectId, isNamesake, row, found, isSearch, isOpen, onFold, isArchiveOpen, onFoldArchive }: AgentRowsProps) {
   const { agent, main } = row;
   const { archived } = found;
   const { tr, language } = useI18n();
   const settings = useStore((st) => st.s.settings);
-  const isDraft = useAgentUi((ui) => ui.draft?.agentRef === agent.agentRef);
+  const confirm = useConfirm();
+  const { agentRef, scope, broken = false } = agent;
+  const isDraft = useAgentUi((ui) => ui.draft?.agentRef === agentRef);
   const threads = openThreads(found);
   const isVisibleHidden = useAgentUi((ui) => openThreads(row).some((t) => t.id === ui.visibleThreadId && !(isOpen && threads.includes(t))));
   const hasThreads = threads.length > 0 || archived.length > 0;
@@ -71,8 +89,12 @@ function AgentRows({ row, found, isSearch, isOpen, onFold, isArchiveOpen, onFold
   const status = agentStatus(openThreads(row));
   const about = agent.builtin
     ? tr('{name} (wbudowany)', { name: agent.name })
-    : `${agent.name}\n${tr('Własny agent, działa na: {provider}', { provider: providerDisplayName(agent.provider, settings) })}`;
-  const today = formatUsd(useTodayCost(agent.agentRef), language);
+    : [
+      agent.name,
+      ...(broken ? [] : [tr('Własny agent, działa na: {provider}', { provider: providerDisplayName(agent.provider, settings) })]),
+      ...(scope === 'user' || scope === 'project' ? [tr(KEPT_IN[scope])] : []),
+    ].join('\n');
+  const today = formatUsd(useTodayCost(agentRef), language);
 
   function onKeyDown(e: KeyboardEvent<HTMLElement>): void {
     if (!canFold || e.target !== e.currentTarget || (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft')) return;
@@ -80,12 +102,23 @@ function AgentRows({ row, found, isSearch, isOpen, onFold, isArchiveOpen, onFold
     onFold(e.key === 'ArrowRight');
   }
 
+  function onContextMenu(e: MouseEvent): void {
+    e.preventDefault();
+    openMenu(e.clientX, e.clientY, agentMenu({ scope: scope ?? 'builtin', broken }, {
+      open: () => openAgentEditor({ agentRef, projectId }),
+      startInCell: hasCliMode(agent.provider) ? () => void startAgentInCell(agentRef, projectId) : undefined,
+      duplicate: () => openAgentEditor({ duplicateOf: agentRef, projectId }),
+      copyTo: (to) => void copyAgent(agentRef, to, projectId, confirm),
+      remove: () => void removeAgent(agentRef, confirm),
+    }));
+  }
+
   return (
     <>
       <Item
         aria-level={1}
         aria-expanded={hasThreads ? isOpen : undefined}
-        testId={`agent-item-${agentRefSlug(agent.agentRef)}`}
+        testId={`agent-item-${agentRefSlug(agentRef)}`}
         media={(
           <>
             {/* The arrow keys fold the row too, and `aria-expanded` tells its state. */}
@@ -97,14 +130,21 @@ function AgentRows({ row, found, isSearch, isOpen, onFold, isArchiveOpen, onFold
         )}
         title={today === null
           ? <span title={about}>{agent.name}</span>
-          : <span title={`${about}\n${tr('Dzisiaj: {cost}', { cost: today })}`} data-testid={`agent-today-${agentRefSlug(agent.agentRef)}`}>{agent.name}</span>}
-        meta={<StatusMark status={status === 'idle' && !agent.ready ? 'notReady' : status} />}
+          : <span title={`${about}\n${tr('Dzisiaj: {cost}', { cost: today })}`} data-testid={`agent-today-${agentRefSlug(agentRef)}`}>{agent.name}</span>}
+        meta={(
+          <>
+            {isNamesake && scope && <ScopeBadge scope={scope} />}
+            <StatusMark status={status !== 'idle' ? status : broken ? 'broken' : agent.ready ? 'idle' : 'notReady'} />
+          </>
+        )}
         selected={isDraft || isVisibleHidden}
         onClick={() => {
           onFold(true);
           if (main) openThread(main.id);
-          else openDraft(agent.agentRef);
+          else if (broken) openAgentEditor({ agentRef, projectId });
+          else openDraft(agentRef);
         }}
+        onContextMenu={onContextMenu}
         onKeyDown={onKeyDown}
       />
       {isOpen && threads.map((thread) => <ThreadRow key={thread.id} thread={thread} level={2} isMain={thread === main} />)}
@@ -140,6 +180,7 @@ function ProjectAgents({ projectId }: { projectId: string }) {
   const rows = agents.map((agent) => ({ agent, ...threadGroups(threads, agent.agentRef, projectId) }));
   const results = searchAgents(rows, query);
   const target = agents.find((a) => a.agentRef === selected) ?? agents[0];
+  const isNamesake = ({ scope, name }: AgentSummary) => scope !== undefined && agents.filter((a) => a.scope !== undefined && a.name === name).length > 1;
 
   return (
     <>
@@ -156,6 +197,8 @@ function ProjectAgents({ projectId }: { projectId: string }) {
             return (
               <AgentRows
                 key={agentRef}
+                projectId={projectId}
+                isNamesake={isNamesake(found.agent)}
                 row={rows.find((row) => row.agent === found.agent) ?? found}
                 found={found}
                 isSearch={isSearch}
@@ -176,7 +219,7 @@ function ProjectAgents({ projectId }: { projectId: string }) {
         </div>
       )}
       <div className="agent-list__foot">
-        <Button variant="ghost" size="sm" testId="thread-new" disabled={!target} title={target?.name} onClick={() => openDraft(target.agentRef)}>{tr('+ Nowy wątek')}</Button>
+        <Button variant="ghost" size="sm" testId="thread-new" disabled={!target || target.broken} title={target?.name} onClick={() => openDraft(target.agentRef)}>{tr('+ Nowy wątek')}</Button>
         {newAgent && <Button variant="ghost" size="sm" testId="agent-new" onClick={newAgent}>{tr('+ Nowy agent')}</Button>}
       </div>
     </>

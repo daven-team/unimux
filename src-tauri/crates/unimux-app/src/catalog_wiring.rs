@@ -1,0 +1,264 @@
+//! 1.3.0 (plan 09, AD-1.3): the agent catalog in the app. [`ensure_catalog`] makes `unimux_catalog::CatalogStore` on first
+//! use and keeps its folders and names (projects, providers, MCP servers) in step with the state; [`launch_spec`] is what an
+//! Agent mode session of an agent starts with.
+//!
+//! Nothing watches the folders: [`refresh`] looks for edits made outside unimux when the agents or skills are listed, when the
+//! main window gets the focus, after a launch and when something the catalog depends on changed.
+//!
+//! AD-2.3: the copies of the skills for the other CLIs ([`sync_skills`]) are made after a change of a skill in unimux and
+//! when a provider is turned on or off. Once there are copies, they also follow the changes [`refresh`] finds.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Weak};
+
+use parking_lot::Mutex;
+use serde_json::Value;
+use tauri::{Manager, WindowEvent};
+use unimux_catalog::{
+    BuiltinAgent, CatalogContext, CatalogError, CatalogErrorCode, CatalogProblem, CatalogRoots, CatalogStore, CodexSkillsCtx,
+    LaunchDefaults, ProblemCode, SkillTarget, codex_skill_dirs,
+};
+use unimux_chat::{AgentLaunchSpec, AgentModeSettings, PermissionLevel};
+use unimux_ipc::Scope;
+use unimux_providers::{ProviderDescriptor, ProviderId, registry};
+
+use crate::context::AppContext;
+use crate::providers::{ProviderService, descriptor_of, own_descriptors};
+
+/// One sync at a time: an older state never replaces the folders of a newer one.
+static SYNC: Mutex<()> = Mutex::new(());
+
+/// The catalog of this run with the folders and names of the current state; made on the first call. Reads no agent file.
+pub fn ensure_catalog(ctx: &Arc<AppContext>) -> Arc<CatalogStore> {
+    let mut made = false;
+    let store = ctx.catalog.get_or_init(|| {
+        made = true;
+        let store = CatalogStore::new(CatalogRoots::default());
+        store.set_mirror_lock(&lock_file(ctx));
+        Arc::new(store)
+    });
+    sync_context(ctx);
+    if made {
+        follow_changes(ctx);
+    }
+    store.clone()
+}
+
+/// Gives the catalog the projects, the user's Claude folder, the built-in agents and the names an agent file may refer to.
+/// Nothing while no catalog was made.
+pub fn sync_context(ctx: &Arc<AppContext>) {
+    let Some(store) = ctx.catalog.get() else { return };
+    let providers = ProviderService::get(ctx);
+    let _one = SYNC.lock();
+    let state = ctx.state.get();
+    store.set_roots(CatalogRoots {
+        unimux_dir: ctx.data_dir.join("agents"),
+        user_claude_dir: Some(claude_dir(ctx)),
+        projects: projects_of(&state).map(|(id, path)| (id.to_string(), PathBuf::from(path))).collect(),
+    });
+    let known = registry().providers.iter().map(|d| d.id.clone()).chain(own_descriptors(&state).into_iter().map(|d| d.id));
+    let builtin = providers.agent_providers().into_iter();
+    let (skill_targets, codex) = skill_targets(ctx, &state);
+    store.set_context(CatalogContext {
+        known_providers: known.collect(),
+        builtin_agents: builtin.map(|d| BuiltinAgent { provider: d.id, display_name: d.display_name }).collect(),
+        mcp_servers: mcp_server_names(&state),
+        codex,
+        skill_targets,
+    });
+}
+
+/// Which copies of skills unimux made, and what was in them.
+pub fn lock_file(ctx: &AppContext) -> PathBuf {
+    ctx.data_dir.join("skills").join("lock.json")
+}
+
+/// Where the CLIs that are in use read skills: the folders of the registry, for Codex those of the installed version.
+fn skill_targets(ctx: &Arc<AppContext>, state: &Value) -> (Vec<SkillTarget>, Option<CodexSkillsCtx>) {
+    let providers = ProviderService::get(ctx);
+    let home = home_dir(ctx);
+    let mut codex = None;
+    let target = |d: ProviderDescriptor| {
+        if d.id == ProviderId::CODEX {
+            let version = ProviderId::new(&d.id).and_then(|id| providers.version(&id));
+            let found = codex.insert(CodexSkillsCtx { codex_home: codex_dir(ctx), home: home.clone(), version });
+            let (user_dir, project_rel) = codex_skill_dirs(found);
+            return SkillTarget { provider: d.id, user_dir: Some(user_dir), project_rel: Some(project_rel.into()) };
+        }
+        let user = d.skill_folders.iter().find_map(|dir| dir.strip_prefix("~/"));
+        SkillTarget {
+            user_dir: user.map(|dir| dir.split('/').fold(home.clone(), |path, part| path.join(part))),
+            project_rel: d.skill_folders.iter().find(|dir| !dir.starts_with('~')).cloned(),
+            provider: d.id,
+        }
+    };
+    let targets = providers.providers_in_use(state).into_iter().filter(|d| !d.skill_folders.is_empty()).map(target).collect();
+    (targets, codex)
+}
+
+/// Brings the copies of the skills for the other CLIs up to date. A copy that could not be made shows as missing in the list.
+pub fn sync_skills(ctx: &AppContext, store: &CatalogStore) {
+    if let Err(error) = store.sync_mirrors(&lock_file(ctx)) {
+        ctx.crash.warn(&format!("skill copies: {error}"));
+    }
+}
+
+/// The id and the folder of every project that has one.
+fn projects_of(state: &Value) -> impl Iterator<Item = (&str, &str)> {
+    let projects = state.get("projects").and_then(Value::as_array).into_iter().flatten();
+    projects.filter_map(|p| Some((p.get("id")?.as_str()?, p.get("path")?.as_str().filter(|path| !path.is_empty())?)))
+}
+
+fn setting<'a>(state: &'a Value, key: &str) -> Option<&'a Value> {
+    state.get("settings")?.get(key)
+}
+
+fn mcp_server_names(state: &Value) -> Vec<String> {
+    let servers = setting(state, "mcpServers").and_then(Value::as_array).into_iter().flatten();
+    servers.filter_map(|s| s.get("name")?.as_str().map(str::to_string)).collect()
+}
+
+/// The Claude folder of the main account: `CLAUDE_CONFIG_DIR`, else `.claude` in `home`.
+pub fn user_claude_dir(env: &[(String, String)], home: &Path) -> PathBuf {
+    cli_dir(env, "CLAUDE_CONFIG_DIR", home, ".claude")
+}
+
+/// The folder a CLI keeps its settings in: the one `var` names, else `default` in `home`.
+fn cli_dir(env: &[(String, String)], var: &str, home: &Path, default: &str) -> PathBuf {
+    let configured = env.iter().find(|(name, _)| name == var).map(|(_, value)| value.trim());
+    configured.filter(|dir| !dir.is_empty()).map_or_else(|| home.join(default), PathBuf::from)
+}
+
+/// Never the folder of whoever runs the tests.
+fn home_dir(ctx: &AppContext) -> PathBuf {
+    if cfg!(test) { ctx.data_dir.join("home") } else { unimux_core::home::home_dir() }
+}
+
+/// One variable of the app's own environment; none in tests.
+fn own_env(var: &str) -> Vec<(String, String)> {
+    std::env::var(var).into_iter().filter(|_| !cfg!(test)).map(|value| (var.to_string(), value)).collect()
+}
+
+fn claude_dir(ctx: &AppContext) -> PathBuf {
+    user_claude_dir(&own_env("CLAUDE_CONFIG_DIR"), &home_dir(ctx))
+}
+
+fn codex_dir(ctx: &AppContext) -> PathBuf {
+    cli_dir(&own_env("CODEX_HOME"), "CODEX_HOME", &home_dir(ctx), ".codex")
+}
+
+/// Whether [`sync_context`] would read the same from both states (most state changes touch none of it).
+fn same_inputs(a: &Value, b: &Value) -> bool {
+    let same = |key: &str| setting(a, key) == setting(b, key);
+    ["providers", "customProviders", "endpoints", "mcpServers"].into_iter().all(same) && projects_of(a).eq(projects_of(b))
+}
+
+/// [`refresh`] whenever something the catalog depends on may have changed.
+fn follow_changes(ctx: &Arc<AppContext>) {
+    let weak = Arc::downgrade(ctx);
+    ctx.state.on_change(move |change| {
+        let next = &change.snapshot.state;
+        if !same_inputs(change.previous, next) {
+            // Another provider reads skills now, or one no longer does.
+            let targets = |state| weak.upgrade().map(|ctx| skill_targets(&ctx, state).0);
+            refresh_later(&weak, targets(change.previous) != targets(next));
+        }
+    });
+    // A CLI was found or is gone: the built-in agents follow.
+    let weak = Arc::downgrade(ctx);
+    crate::commands::agents::cli_detector(ctx).on_change(move |_| refresh_later(&weak, false));
+    if let Some(window) = ctx.app().and_then(|app| app.get_webview_window(crate::windows::MAIN)) {
+        let weak = Arc::downgrade(ctx);
+        window.on_window_event(move |event| {
+            if matches!(event, WindowEvent::Focused(true)) {
+                refresh_later(&weak, false);
+            }
+        });
+    }
+}
+
+/// The catalog, after telling the windows when the agents or skills changed since the last look (at most every 2 s; the
+/// folders of every project are looked at, so not on an async worker).
+pub fn refresh(ctx: &Arc<AppContext>) -> Arc<CatalogStore> {
+    look(ctx, false)
+}
+
+/// [`refresh`]; `sync` brings the copies of the skills up to date even when there are none yet.
+fn look(ctx: &Arc<AppContext>, sync: bool) -> Arc<CatalogStore> {
+    let store = ensure_catalog(ctx);
+    let changed = store.refresh_if_changed();
+    // A look at the skills never makes the first copies in the user's folders.
+    if sync || (changed && lock_file(ctx).is_file()) {
+        sync_skills(ctx, &store);
+    }
+    if sync || changed {
+        emit_changed(ctx);
+    }
+    store
+}
+
+fn refresh_later(ctx: &Weak<AppContext>, sync: bool) {
+    let ctx = ctx.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(ctx) = ctx.upgrade() {
+            look(&ctx, sync);
+        }
+    });
+}
+
+/// Agents name skills and skills say who uses them, so a change of either tells both lists.
+pub fn emit_changed(ctx: &AppContext) {
+    for event in ["catalog:changed", "skills:changed"] {
+        ctx.events.emit(Scope::Broadcast, event, Vec::new());
+    }
+}
+
+/// How `agent_ref` starts a session; the error says what is wrong with the agent. Reads its file.
+pub fn resolve_launch(ctx: &Arc<AppContext>, agent_ref: &str) -> Result<AgentLaunchSpec, CatalogError> {
+    let store = ensure_catalog(ctx);
+    let state = ctx.state.get();
+    let parts = store.launch_parts(agent_ref, &launch_defaults(&state))?;
+    let known = |id: &ProviderId| descriptor_of(&state, id.as_str()).is_some();
+    let Some(provider) = ProviderId::new(&parts.provider).filter(known) else {
+        let problem = CatalogProblem::new(ProblemCode::UnknownProvider, Some("unimux.provider"), &parts.provider);
+        let message = format!("{agent_ref}: unknown provider {}", parts.provider);
+        return Err(CatalogError { code: CatalogErrorCode::Invalid, problems: vec![problem], message });
+    };
+    refresh_later(&Arc::downgrade(ctx), false);
+    Ok(AgentLaunchSpec {
+        agent_ref: parts.agent_ref,
+        provider,
+        model: parts.model,
+        permission: match parts.permission.as_str() {
+            "full" => PermissionLevel::Full,
+            "auto" => PermissionLevel::Auto,
+            _ => PermissionLevel::Ask,
+        },
+        instructions: parts.instructions,
+        skills: parts.skills,
+        mcp_servers: parts.mcp_servers,
+        agents_json: parts.agents_json,
+        strict_mcp: parts.strict_mcp,
+    })
+}
+
+/// [`resolve_launch`] for the chat service. The ref of a project agent names its project, so `_project_id` decides nothing yet.
+pub fn launch_spec(ctx: &Arc<AppContext>, agent_ref: &str, _project_id: &str) -> Option<AgentLaunchSpec> {
+    resolve_launch(ctx, agent_ref).ok()
+}
+
+/// The user's settings for what an agent file leaves open.
+fn launch_defaults(state: &Value) -> LaunchDefaults {
+    let permission = match AgentModeSettings::from_json(setting(state, "agentMode")).default_permission {
+        PermissionLevel::Ask => "ask",
+        PermissionLevel::Auto => "auto",
+        PermissionLevel::Full => "full",
+    };
+    let providers = setting(state, "providers").and_then(Value::as_object).into_iter().flatten();
+    let models = providers.filter_map(|(id, prefs)| Some((id.clone(), prefs.get("defaultModel")?.as_str()?.to_string())));
+    LaunchDefaults { default_permission: permission.into(), provider_models: models.collect() }
+}
+
+#[cfg(test)]
+#[path = "catalog_wiring_tests.rs"]
+mod tests;

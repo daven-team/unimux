@@ -1,0 +1,165 @@
+// @vitest-environment jsdom
+// Catalog agents in CLI cells (1.3.0): where one starts, what the spawn request carries and what the cell's menu offers.
+import { act } from 'react';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AgentDefinition, AgentEntry } from '../src/shared/catalog';
+import type { ProviderId } from '../src/shared/providers';
+import { DEFAULT_PROFILES } from '../src/shared/profiles';
+import { defaultState, updateSettings } from '../src/shared/state';
+import type { Cell, Profile } from '../src/shared/types';
+
+const spawnCell = vi.fn<(request: Record<string, unknown>) => Promise<object>>();
+const launchSpec = vi.fn<(agentRef: string, projectId: string) => Promise<object>>();
+const list = vi.fn<(projectId: string) => Promise<AgentEntry[]>>();
+
+// A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
+const base = '../src/renderer/src/';
+let store: any; let actions: any; let cells: any;
+
+const GEMINI: Profile = { id: 'gemini-profile', name: 'Gemini', cli: 'gemini', args: '', color: '#888888' };
+const PROFILES: Profile[] = [{ ...DEFAULT_PROFILES[0], id: 'claude-review' }, ...DEFAULT_PROFILES, GEMINI];
+
+beforeAll(async () => {
+  const mc: Record<string, unknown> = {
+    platform: 'win32', on: () => () => undefined, spawnCell, killCell: () => undefined, applyStateEdit: () => new Promise(() => undefined),
+    catalog: { launchSpec, list },
+  };
+  vi.stubGlobal('mc', new Proxy(mc, { get: (t, key) => (key in t ? t[key as string] : async () => undefined) }));
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  store = await import(/* @vite-ignore */ `${base}store`);
+  actions = await import(/* @vite-ignore */ `${base}actions`);
+  cells = await import(/* @vite-ignore */ `${base}catalog/agentCells`);
+}, 60000);
+
+const LAYOUT = { cols: 1, rows: 1, areas: [{ col: 0, row: 0, colSpan: 1, rowSpan: 1 }] };
+function seed(cell: Partial<Cell> | null = {}): void {
+  const tabs = cell ? [{ id: 't', name: 'T', layout: LAYOUT, cells: [{ id: 'cell', profileId: 'claude', ...cell }] }] : [];
+  store.useStore.setState({ s: {
+    ...updateSettings(defaultState('win32'), { language: 'pl', providers: { gemini: { enabled: true }, qwen: { enabled: true } } }),
+    profiles: PROFILES, activeProjectId: 'p',
+    projects: [{ id: 'p', name: 'P', path: 'C:/p', color: '#3b82f6', archive: [], activeTabId: cell ? 't' : null, tabs }],
+  } });
+  store.setUi({ cliStatus: {}, heldCells: {}, cellErrors: {}, toasts: [] });
+}
+const grid = (): Cell[] => store.getS().projects[0].tabs.flatMap((t: { cells: Cell[] }) => t.cells);
+const runsOn = (provider: string) => launchSpec.mockResolvedValue({ ok: true, spec: { provider } });
+const start = (...args: unknown[]) => act(async () => cells.startAgentInCell(...args)) as Promise<boolean>;
+
+beforeEach(() => {
+  spawnCell.mockReset().mockResolvedValue({ ok: true });
+  launchSpec.mockReset();
+  list.mockReset();
+  runsOn('claude');
+  seed();
+});
+
+describe('the profile of a provider', () => {
+  const profileForProvider = (profiles: readonly Profile[], provider: ProviderId): string | null => cells.profileForProvider(profiles, provider);
+  it('picks the provider profile', () => expect(profileForProvider(PROFILES, 'codex')).toBe('codex'));
+  it('prefers the one named after the provider, else takes its first', () => {
+    expect(profileForProvider(PROFILES, 'claude')).toBe('claude');
+    expect(profileForProvider(PROFILES, 'gemini')).toBe('gemini-profile');
+  });
+  it('refuses providers without a CLI mode', () => {
+    expect(profileForProvider(PROFILES, 'devin-without-tui' as ProviderId)).toBeNull();
+    expect(profileForProvider([...PROFILES, { ...GEMINI, id: 'antigravity', cli: 'antigravity' }], 'antigravity')).toBeNull();
+  });
+});
+
+describe('starting an agent', () => {
+  it('adds a cell to the active grid', async () => {
+    runsOn('codex');
+    expect(await start('unimux:reviewer', 'p')).toBe(true);
+    expect(launchSpec).toHaveBeenCalledWith('unimux:reviewer', 'p');
+    expect(grid()).toHaveLength(2);
+    expect(grid()[1]).toMatchObject({ profileId: 'codex', agentRef: 'unimux:reviewer' });
+    expect(store.getUi().focusedCellId).toBe(grid()[1].id);
+  });
+
+  it('makes the first grid of a project and the profile a provider lacks', async () => {
+    seed(null);
+    runsOn('qwen');
+    expect(await start('unimux:reviewer', 'p')).toBe(true);
+    expect(grid()).toHaveLength(1);
+    expect(grid()[0]).toMatchObject({ profileId: 'qwen', agentRef: 'unimux:reviewer' });
+  });
+
+  it('starts nothing for a broken agent, a provider without a CLI mode or a full grid', async () => {
+    launchSpec.mockResolvedValue({ ok: false, code: 'invalid' });
+    expect(await start('unimux:bad', 'p')).toBe(false);
+    launchSpec.mockRejectedValue(new Error('gone'));
+    expect(await start('unimux:bad', 'p')).toBe(false);
+    for (const provider of ['antigravity', 'grok']) {
+      runsOn(provider);
+      expect(await start('unimux:reviewer', 'p')).toBe(false);
+    }
+    expect(grid()).toHaveLength(1);
+    store.update((s: any) => ({ ...s, projects: s.projects.map((p: any) => ({ ...p, tabs: p.tabs.map((t: any) => ({ ...t, cells: Array.from({ length: 20 }, (_, i) => ({ id: `c${i}`, profileId: 'claude' })) })) })) }));
+    runsOn('claude');
+    expect(await start('unimux:reviewer', 'p')).toBe(false);
+    expect(grid()).toHaveLength(20);
+  });
+
+  it('takes over a cell in a new conversation and says so to the app', async () => {
+    seed({ session: { cli: 'claude', id: 'old' } });
+    runsOn('codex');
+    expect(await start('project:p:reviewer', 'p', { cellId: 'cell' })).toBe(true);
+    expect(grid()[0]).toMatchObject({ profileId: 'codex', agentRef: 'project:p:reviewer' });
+    expect(spawnCell).toHaveBeenCalledTimes(1);
+    expect(spawnCell.mock.calls[0][0]).toMatchObject({ cellId: 'cell', mode: 'new', agentRef: 'project:p:reviewer', sessionId: undefined });
+    // Another profile is no agent any more.
+    await act(async () => { actions.changeCellProfile('cell', 'claude'); });
+    expect(grid()[0].agentRef).toBeUndefined();
+  });
+
+  it('leaves an SSH cell alone', async () => {
+    seed({ ssh: { hostId: 'h' } });
+    expect(await start('unimux:reviewer', 'p', { cellId: 'cell' })).toBe(false);
+    expect(spawnCell).not.toHaveBeenCalled();
+  });
+
+  it('queues the instructions a CLI cannot take, once', async () => {
+    seed({ profileId: 'gemini-profile', agentRef: 'unimux:reviewer', startupPrompt: 'Start.' });
+    spawnCell.mockResolvedValue({ ok: true, promptViaQueue: true, queuedPrompt: 'Review.\n\nStart.' });
+    await act(async () => { await actions.spawnCell('cell', 'new'); });
+    expect(grid()[0].promptQueue?.items.map((item) => item.text)).toEqual(['Review.\n\nStart.']);
+    expect(grid()[0].startupPrompt).toBeUndefined();
+    spawnCell.mockResolvedValue({ ok: true, promptViaQueue: true, queuedPrompt: 'Review.' });
+    for (let i = 0; i < 2; i++) await act(async () => { await actions.spawnCell('cell', 'new'); });
+    expect(grid()[0].promptQueue?.items.map((item) => item.text)).toEqual(['Review.\n\nStart.', 'Review.']);
+  });
+});
+
+describe('the menu of a cell', () => {
+  const entry = (agentRef: string, provider: string | null = null, o: Partial<AgentEntry> = {}): AgentEntry => ({
+    agentRef, scope: agentRef.split(':')[0] as AgentEntry['scope'], projectId: null, path: null, hash: '', readByClaude: false, problems: [], editable: true,
+    def: { name: 'x', unimux: provider && { provider } } as unknown as AgentDefinition, ...o,
+  });
+
+  it('offers the user\'s agents a cell can run', async () => {
+    list.mockResolvedValue([
+      entry('builtin:claude', 'claude', { editable: false }), entry('unimux:reviewer'), entry('user:reviewer'), entry('project:p:deploy', 'codex'),
+      entry('user:broken', null, { editable: false }), entry('unimux:no-cli', 'antigravity'),
+    ]);
+    const agents = await cells.cellAgents('p');
+    expect(agents.map((a: any) => [a.agentRef, a.name, a.place])).toEqual([
+      ['project:p:deploy', 'deploy', undefined], ['unimux:reviewer', 'reviewer', 'unimux'], ['user:reviewer', 'reviewer', 'Dla mnie'],
+    ]);
+    const [item] = cells.agentCellItems({ id: 'cell', agentRef: 'user:reviewer' }, 'p', agents);
+    expect(item.submenu.filter((i: any) => i.checked).map((i: any) => i.id)).toEqual(['user:reviewer']);
+    // Without an answer the ones last read stay.
+    list.mockRejectedValue(new Error('gone'));
+    expect(await cells.cellAgents('p')).toEqual(agents);
+  });
+
+  it('is not there without agents, and lets a cell drop one whose file is gone', async () => {
+    expect(cells.agentCellItems({ id: 'cell' }, 'p', [])).toEqual([]);
+    seed({ agentRef: 'unimux:gone', session: { cli: 'claude', id: 'old' } });
+    const [item] = cells.agentCellItems(grid()[0], 'p', []);
+    expect(item.submenu.map((i: any) => i.testId)).toEqual(['cell-agent-none']);
+    await act(async () => { item.submenu[0].onSelect(); });
+    expect(grid()[0].agentRef).toBeUndefined();
+    expect(spawnCell.mock.calls[0][0]).toMatchObject({ mode: 'resume', sessionId: 'old', agentRef: undefined });
+  });
+});

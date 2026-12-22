@@ -71,7 +71,7 @@ pub trait ChatDeps: Send + Sync {
     fn account_home(&self, provider: &ProviderId) -> Option<PathBuf>;
     fn issue_mcp(&self, thread: &ThreadId, client: McpClientKind) -> McpGrant;
     fn revoke_mcp(&self, thread: &ThreadId);
-    /// 09 fills it; 05 ships `builtin:<providerId>` only.
+    /// How the agent starts; `None` for one that does not exist or is broken.
     fn agent_spec(&self, agent_ref: &str, project_id: &str) -> Option<AgentLaunchSpec>;
     /// The usage ledger, `None` while it is off. Called from the thread actors, so the sink must not block.
     fn usage_sink(&self) -> Option<Arc<dyn UsageSink>>;

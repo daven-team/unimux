@@ -15,7 +15,7 @@ import { useSshStore } from '../sshStore';
 import { getS, getUi, toast, update, useStore } from '../store';
 import { providerColor } from '../theme/tokens';
 import { isWindowShown, onWindowShown } from '../windowShown';
-import { BUILTIN, closeThreadTab, openThreadTab, useAgentDirectory, type AgentSummary } from './agentDirectory';
+import { BUILTIN, closeThreadTab, findAgent, openThreadTab, useAgentDirectory, type AgentSummary } from './agentDirectory';
 import { ChatRequestError, chatErrorText, failureOf } from './chatErrors';
 import { draftKey, type DraftThread } from './composerContent';
 import { getThread, noteThread } from './threadIndex';
@@ -68,7 +68,7 @@ export function openDraft(agentRef: string, projectId: string | null = getS().ac
   const { settings } = getS();
   if (!projectId) return;
   showTerminalTabs();
-  const draft = { agentRef, projectId, model: null, permission: agentModeSettingsOf(settings).defaultPermission };
+  const draft = { agentRef, projectId, model: null, permission: findAgent(agentRef)?.permission ?? agentModeSettingsOf(settings).defaultPermission };
   useAgentUi.setState({ visibleThreadId: null, draft, selectedAgentRef: agentRef });
 }
 

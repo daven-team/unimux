@@ -4,9 +4,10 @@ use std::time::Duration;
 use crate::adapter::{AdapterCaps, ApprovalDecision, PermissionLevel, SendMode};
 use crate::event::{ThreadEvent, TurnOrigin, TurnStatus};
 use crate::testing::{
-    FakeDeps, ScriptStep, agent_message_local, command_completed_local, command_request, harness, input, pid, text_delta_local,
+    FakeDeps, ScriptStep, agent_message_local, command_completed_local, command_request, harness, harness_deps, input, pid,
+    text_delta_local,
 };
-use crate::thread::{StartThreadRequest, ThreadFilter, ThreadStatus};
+use crate::thread::{AgentLaunchSpec, StartThreadRequest, ThreadFilter, ThreadStatus};
 
 #[tokio::test(start_paused = true)]
 async fn start_creates_a_thread_without_a_process() {
@@ -526,4 +527,36 @@ async fn a_branch_during_a_turn_hands_over_what_was_said_so_far() {
     let calls = h.calls();
     assert_eq!(calls[4], "start");
     assert!(calls[5].contains("User: question three"), "{}", calls[5]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_catalog_agent_starts_with_what_its_file_says() {
+    let agent = AgentLaunchSpec {
+        agent_ref: "unimux:reviewer".into(),
+        provider: pid("claude"),
+        model: Some("sonnet".into()),
+        permission: PermissionLevel::Auto,
+        instructions: "You review.\n".into(),
+        skills: Vec::new(),
+        mcp_servers: Vec::new(),
+        agents_json: Some(serde_json::json!({ "helper": { "description": "d", "prompt": "p" } })),
+        strict_mcp: true,
+    };
+    let h = harness_deps(FakeDeps::default().with_agent(agent.clone()), AdapterCaps::all());
+    let request = |agent_ref: &str| StartThreadRequest {
+        project_id: "p1".into(),
+        agent_ref: Some(agent_ref.into()),
+        initial_message: Some(input("go")),
+        ..Default::default()
+    };
+    h.svc.start(request("unimux:reviewer")).await.unwrap();
+    h.settle().await;
+    let spec = &h.factory.specs()[0];
+    assert_eq!((spec.model.clone(), spec.permission), (agent.model, agent.permission));
+    assert_eq!((spec.instructions.clone(), spec.agents_json.clone()), (Some(agent.instructions), agent.agents_json));
+    assert!(spec.strict_mcp);
+
+    h.svc.start(request("builtin:claude")).await.unwrap();
+    h.settle().await;
+    assert!(!h.factory.specs()[1].strict_mcp);
 }

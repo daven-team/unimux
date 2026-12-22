@@ -222,3 +222,78 @@ fn launch_line_answer_has_the_cli_line_and_the_full_typed_line() {
     let (bad, code) = json::launch_line_answer(&json!({"profile": {"cli": "claude"}, "opts": {"mode": "new", "model": "x y"}}));
     assert_eq!((bad["error"].as_str(), code), (Some("MC_FAILED"), 1));
 }
+
+fn build(profile: &Profile, opts: LaunchOptions) -> String {
+    build_cli_command(profile, &opts).unwrap().unwrap()
+}
+
+fn agent(text: &str, shell: Shell) -> LaunchOptions {
+    LaunchOptions { agent_instructions: Some(text.into()), ..opts(shell) }
+}
+
+#[test]
+fn claude_line_appends_agent_instructions() {
+    let line = build(&claude(), agent("Line one\nSay \"hi\" $HOME", Shell::Pwsh));
+    assert!(line.contains("--append-system-prompt 'Line one\nSay \"hi\" $HOME'"), "{line}");
+    let line = build(&claude(), agent("a file\r\nof\x1b[31m Windows\x03\r\n", Shell::Bash));
+    assert!(line.ends_with("--append-system-prompt 'a file\nof[31m Windows'"), "{line}");
+    assert_eq!(build(&claude(), agent(" \n", Shell::Pwsh)), "claude", "an agent without instructions");
+}
+
+#[test]
+fn codex_line_sets_developer_instructions_as_toml() {
+    let line = build(&codex(), agent("a\n\"b\"", Shell::Bash));
+    assert!(line.contains(r#"'developer_instructions="a\n\"b\""'"#), "{line}");
+}
+
+#[test]
+fn agent_instructions_come_before_coordinator_rules() {
+    let with_rules = |shell| LaunchOptions { system_prompt: Some("the rules".into()), ..agent("Be brief.\nAsk \"why\".", shell) };
+    let line = build(&claude(), with_rules(Shell::Bash));
+    assert!(line.ends_with("--append-system-prompt 'Be brief.\nAsk \"why\".\n\nthe rules'"), "{line}");
+    let line = build(&codex(), with_rules(Shell::Bash));
+    assert!(line.ends_with(r#"'developer_instructions="Be brief.\nAsk \"why\".\n\nthe rules"'"#), "{line}");
+    // Only cmd squeezes the text.
+    let line = build(&claude(), with_rules(Shell::Cmd));
+    assert!(line.ends_with("--append-system-prompt \"Be brief. Ask why . the rules\""), "{line}");
+    let line = build(&codex(), with_rules(Shell::Cmd));
+    assert!(line.ends_with("\"developer_instructions='Be brief. Ask why . the rules'\""), "{line}");
+}
+
+#[test]
+fn agent_instructions_never_leave_their_argument() {
+    // PowerShell takes typographic quotes for single ones; Windows PowerShell hands double quotes on unescaped.
+    let line = build(&claude(), agent("don\u{2019}t; calc", Shell::Pwsh));
+    assert!(line.ends_with("--append-system-prompt 'don\u{2019}\u{2019}t; calc'"), "{line}");
+    let line = build(&claude(), agent(r#"a "b" c:\"d" e\"#, Shell::Powershell));
+    assert!(line.ends_with(r#"--append-system-prompt 'a \"b\" c:\\\"d\" e\\'"#), "{line}");
+    let line = build(&codex(), agent("a\n\"b\"", Shell::Powershell));
+    assert!(line.ends_with(r#"'developer_instructions=\"a\n\\\"b\\\"\"'"#), "{line}");
+}
+
+#[test]
+fn too_long_agent_instructions_are_refused() {
+    let o = agent(&"x".repeat(AGENT_INSTRUCTIONS_MAX + 1), Shell::Pwsh);
+    assert_eq!(build_cli_command(&claude(), &o), Err(AGENT_INSTRUCTIONS_TOO_LONG));
+    assert_eq!(direct::cli_args(&claude(), &o), None);
+    assert!(
+        build_cli_command(&claude(), &agent(&"\u{17c}".repeat(AGENT_INSTRUCTIONS_MAX), Shell::Pwsh)).is_ok(),
+        "characters, not bytes"
+    );
+}
+
+#[test]
+fn a_direct_start_passes_agent_instructions_as_one_argument() {
+    let text = "Line one\nSay \"hi\" 100% $HOME";
+    assert_eq!(direct::cli_args(&claude(), &agent(text, Shell::Powershell)).unwrap(), ["--append-system-prompt", text]);
+    let args = direct::cli_args(&codex(), &agent("a\n\"b\"", Shell::Pwsh)).unwrap();
+    assert_eq!(args.last().unwrap(), r#"developer_instructions="a\n\"b\"""#);
+}
+
+#[test]
+fn a_saved_line_is_typed_as_one_short_line() {
+    assert_eq!(saved_line("/p/it's.txt", Shell::Zsh).unwrap(), "eval \"$(cat '/p/it'\"'\"'s.txt')\"");
+    let ps = ". ([scriptblock]::Create((Get-Content -Raw -Encoding utf8 -LiteralPath 'D:\\p\\c1.txt')))";
+    assert_eq!(saved_line("D:\\p\\c1.txt", Shell::Pwsh).unwrap(), ps);
+    assert_eq!(saved_line("D:\\p\\c1.txt", Shell::Cmd), None);
+}

@@ -34,7 +34,7 @@ use crate::context::AppContext;
 use crate::ledger_wiring::cli_homes;
 use crate::lifecycle::wind_down::phase;
 use crate::providers::signin::AcpSignIn;
-use crate::providers::{ProviderService, descriptor_of, own_descriptors, prefs_of, set_env};
+use crate::providers::{ProviderService, descriptor_of, own_descriptors, set_env};
 
 /// At the quit a working turn gets this long to end.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
@@ -183,7 +183,7 @@ fn process_env(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
 
-/// Runs work that may block (the OS key store behind the provider secrets) without holding up the async runtime.
+/// Runs work that may block (the OS key store behind the provider secrets, agent files) without holding up the async runtime.
 fn blocking<T>(f: impl FnOnce() -> T) -> T {
     match Handle::try_current() {
         Ok(rt) if rt.runtime_flavor() == RuntimeFlavor::MultiThread => tokio::task::block_in_place(f),
@@ -295,27 +295,10 @@ impl ChatDeps for AppChatDeps {
         }
     }
 
-    /// `builtin:<providerId>`: the provider with its default model and the default permission (09 adds the user's agents).
-    fn agent_spec(&self, agent_ref: &str, _project_id: &str) -> Option<AgentLaunchSpec> {
-        let provider = ProviderId::new(agent_ref.strip_prefix("builtin:")?)?;
-        self.read_state(|state| {
-            descriptor_of(state, provider.as_str())?;
-            let model = prefs_of(state, provider.as_str())
-                .and_then(|p| p.get("defaultModel"))
-                .and_then(Value::as_str)
-                .filter(|m| !m.is_empty())
-                .map(str::to_string);
-            Some(AgentLaunchSpec {
-                agent_ref: agent_ref.to_string(),
-                provider: provider.clone(),
-                model,
-                permission: self.settings().default_permission,
-                instructions: String::new(),
-                skills: Vec::new(),
-                mcp_servers: Vec::new(),
-                agents_json: None,
-            })
-        })
+    /// The agent as the catalog has it, built-in ones included.
+    fn agent_spec(&self, agent_ref: &str, project_id: &str) -> Option<AgentLaunchSpec> {
+        let ctx = self.ctx.upgrade()?;
+        blocking(|| crate::catalog_wiring::launch_spec(&ctx, agent_ref, project_id))
     }
 
     /// The running ledger; the service starts none (the startup does after the first paint).

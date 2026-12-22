@@ -65,6 +65,7 @@ import { useAppMode } from './shell/appModeActions';
 import { useRailView } from './shell/railView';
 import { RailViewHost } from './shell/RailViewHost';
 import { AgentWorkspace } from './shell/AgentWorkspace';
+import { AgentEditorHost } from './catalog/agentEditorHost';
 import { showLimits } from './shell/usageActions';
 import { SIDEBAR_PANELS } from './panelRegistry';
 import './shell/shell.css';
@@ -312,6 +313,7 @@ const statusBar = <ErrorBoundary name="statusbar" fallback={(retry) => <PanelFal
 const commandPalette = <ErrorBoundary name="palette" fallback={() => null}><CommandPalette /></ErrorBoundary>;
 const modals = <ErrorBoundary name="modals" fallback={(retry) => <PanelFallback retry={() => { setUi({ modal: null }); retry(); }} className="modal-failed" />}><Modals /></ErrorBoundary>;
 const contextMenuHost = <ContextMenuHost />;
+const agentEditorHost = <AgentEditorHost />;
 const mcpAppDialog = <ErrorBoundary name="mcp-app" fallback={() => null}><McpAppDialog /></ErrorBoundary>;
 const tabSwitcher = <ErrorBoundary name="tab-switcher" fallback={() => null}><TabSwitcher /></ErrorBoundary>;
 
@@ -440,6 +442,7 @@ export function App() {
       {commandPalette}
       {tabSwitcher}
       <div className="app-width-scope" style={sidebarWidthVar}>{modals}</div>
+      {agentEditorHost}
       {mcpAppDialog}
       {contextMenuHost}
     </div>

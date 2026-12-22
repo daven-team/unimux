@@ -61,9 +61,23 @@ impl Shell {
 /// confirms in unimux and then a clone or push fit.
 pub const MCP_TOOL_TIMEOUT_SEC: u32 = 600;
 
-/// PowerShell single-quoted literal.
+/// The longest instructions of a catalog agent that a CLI cell starts with, in characters.
+pub const AGENT_INSTRUCTIONS_MAX: usize = 24_000;
+/// The error of longer ones: a message key, the cell shows it translated.
+pub const AGENT_INSTRUCTIONS_TOO_LONG: &str = "Instrukcje agenta są za długie dla trybu CLI (najwyżej 24 000 znaków).";
+
+/// PowerShell single-quoted literal. PowerShell ends one at a typographic single quote too, so those are doubled as well.
 pub fn ps_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('\'');
+    for c in s.chars() {
+        if matches!(c, '\'' | '\u{2018}'..='\u{201b}') {
+            out.push(c);
+        }
+        out.push(c);
+    }
+    out.push('\'');
+    out
 }
 
 /// POSIX shell single-quoted literal (bash / zsh).
@@ -184,6 +198,11 @@ pub struct LaunchOptions {
     /// 1.3.0: Codex: arguments right after `codex` (the `-c` overrides of a gateway, `flavor::codex_env_overrides`),
     /// unquoted. Never a secret. Empty by default; the other CLIs ignore them.
     pub extra_args: Vec<String>,
+    /// 1.3.0: what the cell's catalog agent tells the CLI; a coordinator's `system_prompt` follows it. Only Claude and Codex
+    /// take it on the line.
+    pub agent_instructions: Option<String>,
+    /// 1.3.0: a provider beyond Claude and Codex: the file with these instructions, for a CLI with a flag for one.
+    pub append_prompt_file: Option<std::path::PathBuf>,
 }
 
 fn truthy(s: &Option<String>) -> Option<&str> {
@@ -196,9 +215,54 @@ fn extra_arg(arg: &str, shell: Shell) -> String {
     if shell == Shell::Cmd { provider_word(&arg.replace('"', "'"), shell) } else { provider_word(arg, shell) }
 }
 
-/// Quotes the system instructions as one argument of the cell's shell (plain words only).
-fn system_arg(text: &str, shell: Shell) -> String {
-    if shell == Shell::Cmd { format!("\"{}\"", shell_safe_text(text)) } else { shell_quote(&shell_safe_text(text), shell) }
+/// The instructions of the cell's agent as plain text: LF line ends, none of the control characters a terminal or a process
+/// would act on.
+fn agent_text(opts: &LaunchOptions) -> Option<String> {
+    let text = opts.agent_instructions.as_deref()?.replace("\r\n", "\n").replace('\r', "\n");
+    let text: String = text.chars().filter(|c| matches!(c, '\n' | '\t') || !c.is_control()).collect();
+    Some(text.trim().to_string()).filter(|t| !t.is_empty())
+}
+
+/// The system instructions the CLI gets: the agent's, then the coordinator's rules after a blank line. cmd cannot quote every
+/// character, so it gets plain words only. Empty when there are none.
+fn system_text(opts: &LaunchOptions) -> String {
+    let rules = truthy(&opts.system_prompt).map(shell_safe_text).unwrap_or_default();
+    let Some(agent) = agent_text(opts) else { return rules };
+    let text = if rules.is_empty() { agent } else { format!("{agent}\n\n{rules}") };
+    if opts.shell == Shell::Cmd { shell_safe_text(&text) } else { text }
+}
+
+/// Codex's `developer_instructions` override with [`system_text`]: a TOML literal string for plain words, a basic one for the
+/// text of an agent.
+fn codex_instructions(system: &str, opts: &LaunchOptions) -> String {
+    if opts.shell == Shell::Cmd || agent_text(opts).is_none() {
+        return format!("developer_instructions='{system}'");
+    }
+    let mut setting = String::from("developer_instructions=");
+    unimux_core::js_json::write_string(&mut setting, system);
+    setting
+}
+
+/// Quotes text that may hold anything as one argument of a program. Windows PowerShell hands a double quote on unescaped, so
+/// the program would split the argument there: it gets the backslashes the program reads.
+fn text_arg(text: &str, shell: Shell) -> String {
+    if shell != Shell::Powershell || !text.contains(['"', '\\']) {
+        return shell_quote(text, shell);
+    }
+    let mut out = String::with_capacity(text.len() + 16);
+    let mut backslashes = 0;
+    for c in text.chars() {
+        if c == '"' {
+            out.extend(std::iter::repeat_n('\\', backslashes + 1));
+        }
+        backslashes = if c == '\\' { backslashes + 1 } else { 0 };
+        out.push(c);
+    }
+    // PowerShell puts an argument with white space in double quotes: the last backslashes must not escape the closing one.
+    if text.contains(char::is_whitespace) {
+        out.extend(std::iter::repeat_n('\\', backslashes));
+    }
+    shell_quote(&out, shell)
 }
 
 /// JS `s.replace(/\s+/g, ' ')`.
@@ -300,12 +364,20 @@ fn valid_model(model: &str) -> bool {
         && b[1..].iter().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b':' | b'/' | b'-'))
 }
 
+/// Whether the agent's instructions are over [`AGENT_INSTRUCTIONS_MAX`].
+fn agent_too_long(opts: &LaunchOptions) -> bool {
+    opts.agent_instructions.as_deref().is_some_and(|t| t.chars().count() > AGENT_INSTRUCTIONS_MAX)
+}
+
 /// The error `buildCliCommand` throws for a model name that is not one.
 pub const INVALID_MODEL: &str = "Invalid model name.";
 
 /// `buildCliCommand`: the agent's own command line; Ok(None) for plain shell profiles. Err for an invalid model name or a
-/// Codex notify URL that is not one of ours.
+/// Codex notify URL that is not one of ours, or for instructions of an agent over [`AGENT_INSTRUCTIONS_MAX`].
 pub fn build_cli_command(profile: &Profile, opts: &LaunchOptions) -> Result<Option<String>, &'static str> {
+    if agent_too_long(opts) {
+        return Err(AGENT_INSTRUCTIONS_TOO_LONG);
+    }
     let shell = opts.shell;
     let model = truthy(&opts.model);
     let args = match model {
@@ -325,7 +397,7 @@ pub fn build_cli_command(profile: &Profile, opts: &LaunchOptions) -> Result<Opti
     };
     let prompt = prompt.filter(|p| !js_trim(&p.text).is_empty());
     let claude_prompt = (profile.cli == "claude").then(|| prompt.map(|p| prompt_arg(p, shell))).flatten();
-    let system = truthy(&opts.system_prompt).map(shell_safe_text).unwrap_or_default();
+    let system = system_text(opts);
     match profile.cli.as_str() {
         "claude" => {
             parts.push("claude".into());
@@ -347,7 +419,7 @@ pub fn build_cli_command(profile: &Profile, opts: &LaunchOptions) -> Result<Opti
             // One argument, never variadic: it may stand before --mcp-config.
             if !system.is_empty() {
                 parts.push("--append-system-prompt".into());
-                parts.push(system_arg(&system, shell));
+                parts.push(text_arg(&system, shell));
             }
         }
         "codex" => {
@@ -388,11 +460,7 @@ pub fn build_cli_command(profile: &Profile, opts: &LaunchOptions) -> Result<Opti
             }
             if !system.is_empty() {
                 parts.push("-c".into());
-                parts.push(if shell == Shell::Cmd {
-                    format!("\"developer_instructions='{system}'\"")
-                } else {
-                    shell_quote(&format!("developer_instructions='{system}'"), shell)
-                });
+                parts.push(text_arg(&codex_instructions(&system, opts), shell));
             }
         }
         _ => return provider_line(profile, opts, args, model),
@@ -432,7 +500,7 @@ fn provider_tui_argv(d: &unimux_providers::ProviderDescriptor, opts: &LaunchOpti
     let launch = unimux_providers::flavor::TuiLaunch {
         resume: session,
         model,
-        append_prompt_file: None,
+        append_prompt_file: opts.append_prompt_file.as_deref(),
         mcp: None,
         updates_by_unimux: opts.updates_by_unimux,
     };
@@ -584,6 +652,16 @@ pub fn build_launch_command(profile: &Profile, opts: &LaunchOptions) -> Result<O
     let Some(command) = build_cli_command(profile, opts)? else { return Ok(None) };
     let exit = truthy(&opts.exit_url);
     Ok(Some(format!("{}{}", start_clear(opts.shell), with_reset_tail(&command, opts.shell, exit))))
+}
+
+/// The line typed to run the launch line saved in `file`: the text of an agent has line breaks, tabs and a length that no line
+/// editor takes as typed. None for cmd, which gets no line breaks and has no such command.
+pub fn saved_line(file: &str, shell: Shell) -> Option<String> {
+    match shell {
+        Shell::Cmd => None,
+        Shell::Zsh | Shell::Bash => Some(format!("eval \"$(cat {})\"", posix_quote(file))),
+        _ => Some(format!(". ([scriptblock]::Create((Get-Content -Raw -Encoding utf8 -LiteralPath {})))", ps_quote(file))),
+    }
 }
 
 /// 1.1.4 `userCodexInstructions`: the user's Codex config (`$CODEX_HOME/config.toml`, else `<home>/.codex/config.toml`)

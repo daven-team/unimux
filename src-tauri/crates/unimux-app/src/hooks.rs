@@ -233,9 +233,9 @@ impl Hooks {
         Ok(file)
     }
 
-    /// The spawn's prompt file (None for a spawn without one), released when that process ends.
-    pub fn queue_prompt(&self, cell: &str, file: Option<PathBuf>) {
-        self.prompts.lock().queue(cell, file);
+    /// The files [`Hooks::write_prompt`] wrote for the spawn (none is fine), released when that process ends.
+    pub fn queue_prompt(&self, cell: &str, files: impl IntoIterator<Item = PathBuf>) {
+        self.prompts.lock().queue(cell, files);
     }
 
     /// An exit or a failed spawn of the cell's oldest process: its prompt file goes.

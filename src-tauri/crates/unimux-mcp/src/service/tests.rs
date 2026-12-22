@@ -625,6 +625,18 @@ async fn update_agent_saves_launch_settings_and_restarts_safely() {
 }
 
 #[tokio::test]
+async fn update_agent_with_another_profile_ends_the_catalog_agent() {
+    let mut state = initial();
+    model::update_cell(&mut state, WORKER, &[("agentRef", Some(json!("unimux:reviewer")))]);
+    let f = fixture_with(FakeDeps::new(), state);
+    f.ok("update_agent", json!({ "cellId": WORKER, "profileId": "claude", "model": "new" }), Some(COORDINATOR)).await;
+    assert_eq!(f.tab(TEAM)["cells"][1]["agentRef"], "unimux:reviewer");
+    let r = f.ok("update_agent", json!({ "cellId": WORKER, "profileId": "codex" }), Some(COORDINATOR)).await;
+    assert_eq!(r["profileId"], "codex");
+    assert!(f.tab(TEAM)["cells"][1].get("agentRef").is_none());
+}
+
+#[tokio::test]
 async fn orphans_are_cancelled_the_waiting_coordinator_hears_it_and_can_reassign() {
     let f = fixture();
     let extra = f.ok("create_grid", json!({ "projectId": PROJECT, "name": "Extra", "cells": [{ "profileId": "claude", "role": "worker", "name": "Second" }] }), None).await;

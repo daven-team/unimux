@@ -1,0 +1,77 @@
+/** The list of skills, and what the page and the editor do with one. */
+import { useCallback, useEffect, useState } from 'react';
+import { parseAgentRef, type CatalogErrorCode, type CatalogProblem } from '../../../shared/catalog';
+import type { MessageKey } from '../../../shared/i18n';
+import { providerDisplayName } from '../../../shared/providers';
+import type { SkillEntry } from '../../../shared/skills';
+import { tr } from '../i18n';
+import { getS, toast } from '../store';
+import type { ConfirmOptions } from '../ui/ConfirmDialog';
+import { request } from './agentActions';
+import { ERRORS, problemText } from './problemText';
+
+export const SKILL_ERRORS: Record<CatalogErrorCode, MessageKey> = {
+  ...ERRORS,
+  invalid: 'Nie zapisano umiejętności, bo plik SKILL.md jest nieprawidłowy.',
+  exists: 'Umiejętność o tej nazwie już istnieje',
+  readOnly: 'Tej umiejętności nie można zmienić.',
+  io: 'Nie udało się odczytać ani zapisać plików umiejętności.',
+};
+
+export const saySkillError = (code: CatalogErrorCode): void => toast(tr(SKILL_ERRORS[code]), 'error');
+
+/** `problemText` where a skill is not like an agent. */
+export function skillProblemText(problem: CatalogProblem): string {
+  const { code, detail } = problem;
+  if (code === 'nameMismatch') return tr('Nazwa w pliku ({detail}) różni się od nazwy folderu. Zmień jedną z nich.', { detail });
+  if (code === 'duplicateName') return tr('Jest też wyłączona umiejętność o tej nazwie: {detail}', { detail });
+  if (code === 'notReadByProvider') return tr('Agent z tą umiejętnością działa na {detail}, a ten dostawca jej nie czyta.', { detail: providerDisplayName(detail, getS().settings) });
+  return problemText(problem);
+}
+
+/** The skills of the user and of the project, in step with their files; `null` until the first answer. */
+export function useSkills(projectId: string | null): { skills: SkillEntry[] | null; failed: boolean; reload: () => void } {
+  const [state, setState] = useState<{ skills: SkillEntry[] | null; failed: boolean }>({ skills: null, failed: false });
+  const [reads, setReads] = useState(0);
+  useEffect(() => {
+    /** An older answer that comes late is dropped. */
+    let lastRead = 0;
+    const read = () => {
+      const id = ++lastRead;
+      window.mc.skills.list(projectId ?? undefined).then(
+        (skills) => { if (id === lastRead) setState({ skills, failed: false }); },
+        // The skills last read stay when the app does not answer.
+        () => { if (id === lastRead) setState((now) => ({ ...now, failed: true })); },
+      );
+    };
+    read();
+    const off = window.mc.on('skills:changed', read);
+    return () => {
+      lastRead++;
+      off();
+    };
+  }, [projectId, reads]);
+  const reload = useCallback(() => setReads((n) => n + 1), []);
+  // Until the new project answered, the skills of the one before are not its own.
+  const skills = state.skills?.filter((skill) => skill.projectId === null || skill.projectId === projectId) ?? null;
+  return { skills, failed: state.failed, reload };
+}
+
+/** Deletes the folder of a skill, once the user agreed; whether it is gone. */
+export async function removeSkill(skill: SkillEntry, confirm: (options: ConfirmOptions) => Promise<boolean>): Promise<boolean> {
+  const folder = skill.path.replace(/[\\/][^\\/]*$/, '');
+  const agents = skill.usedBy.map((ref) => parseAgentRef(ref)?.name ?? ref);
+  const isWanted = await confirm({
+    title: tr('Usunąć umiejętność {name}?', { name: skill.name }),
+    message: [
+      tr('Folder {path} zostanie usunięty ze wszystkimi plikami.', { path: folder }),
+      ...(agents.length > 0 ? [tr('Korzystają z niej agenci: {agents}.', { agents: [...new Set(agents)].join(', ') })] : []),
+    ].join(' '),
+    confirmLabel: tr('Usuń'),
+    tone: 'danger',
+  });
+  if (!isWanted) return false;
+  const result = await request(() => window.mc.skills.remove(skill.skillRef, skill.hash));
+  if (!result.ok) saySkillError(result.code);
+  return result.ok;
+}

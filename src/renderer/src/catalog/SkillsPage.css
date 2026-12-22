@@ -1,0 +1,39 @@
+/* The skills page, the marks of a skill (Settings shows them too) and the editor of a SKILL.md. */
+.catalog-skills {
+  display: flex; flex: none; flex-direction: column; gap: var(--space-7); box-sizing: border-box; width: 100%; max-width: 960px; min-width: 0; margin: 0 auto;
+  padding: var(--space-7) var(--space-8); color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md);
+}
+.catalog-skills__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
+.catalog-skills__title { flex: 1 0 auto; margin: 0; font-size: var(--text-2xl); font-weight: var(--weight-semibold); line-height: 1.4; }
+.catalog-skills__search { flex: 0 1 260px; }
+.catalog-skills__group { min-width: 0; }
+.catalog-skills__group-title { display: flex; align-items: baseline; gap: var(--space-3); margin: 0 0 var(--space-4); font-size: var(--text-md); font-weight: var(--weight-semibold); line-height: 1.5; }
+.catalog-skills__group-name { min-width: 0; color: var(--text-secondary); font-weight: var(--weight-regular); overflow-wrap: anywhere; }
+.catalog-skills__list { margin: 0; padding: 0 var(--space-6); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); list-style: none; }
+
+.catalog-skill { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-5) 0; }
+.catalog-skill + .catalog-skill { border-top: 1px solid var(--border-subtle); }
+.catalog-skill__main { display: flex; align-items: flex-start; gap: var(--space-5); min-width: 0; }
+.catalog-skill__text { display: flex; flex: 1; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.catalog-skill__name { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.catalog-skill__name-text { min-width: 0; font-weight: var(--weight-semibold); line-height: 1.5; overflow-wrap: anywhere; }
+.catalog-skill__description { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.catalog-skill__readers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.catalog-skill__readers-label { color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.45; }
+.catalog-skill__actions { display: flex; flex: none; gap: var(--space-1); }
+.catalog-skill__path { display: block; margin-top: var(--space-1); color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
+.catalog-skill__problems { margin: 0; padding-left: var(--space-6); }
+.catalog-skill__problems > li:only-child { margin-left: calc(-1 * var(--space-6)); list-style: none; }
+
+/* Settings: a line per skill. */
+.catalog-skill-lines { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.catalog-skill-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-5); padding: var(--space-3) 0; }
+
+.catalog-skill-editor__form { display: flex; flex-direction: column; gap: var(--space-5); height: min(600px, 100vh - 240px); min-height: 280px; }
+.catalog-skill-editor__form > * { flex: none; }
+.catalog-skill-editor__form > .catalog-skill-editor__text { flex: 1; min-height: 160px; }
+.catalog-skill-editor__pair { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-6); }
+.catalog-skill-editor__pair > .ui-field { flex: 1 1 240px; }
+.catalog-skill-editor__scope { display: flex; flex-direction: column; gap: var(--space-2); align-items: flex-start; }
+.catalog-skill-editor__path { color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
+.catalog-skill-editor__hint { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }

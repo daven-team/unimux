@@ -132,7 +132,7 @@ async fn builtin_agent_spec_and_settings_come_from_the_state() {
     let ctx = test_context(json!({
         "settings": {
             "agentMode": { "defaultPermission": "auto" },
-            "providers": { "claude": { "enabled": true, "defaultModel": "sonnet" } },
+            "providers": { "claude": { "enabled": true, "defaultModel": "sonnet" }, "codex": { "enabled": true } },
         },
         "projects": [{ "id": "p1", "path": "C:/work/p1", "tabs": [], "archive": [] }],
     }));

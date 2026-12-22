@@ -156,6 +156,8 @@ pub struct AppContext {
     pub ownership: Arc<crate::cells::ownership::SessionOwnership>,
     /// 1.3.0 (plan 11): the Dashboard, made on first use (`DashboardService::get_or_start`).
     pub dashboard: OnceLock<Arc<crate::dashboard::DashboardService>>,
+    /// 1.3.0 (plan 09): the agent definitions and skills, made on first use (`catalog_wiring::ensure_catalog`).
+    pub catalog: OnceLock<Arc<unimux_catalog::CatalogStore>>,
 }
 
 impl AppContext {
@@ -292,6 +294,7 @@ impl AppContext {
             chat_port: Arc::default(),
             ownership: Arc::default(),
             dashboard: OnceLock::new(),
+            catalog: OnceLock::new(),
         })
     }
 
