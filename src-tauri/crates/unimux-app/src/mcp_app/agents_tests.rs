@@ -404,6 +404,37 @@ async fn spawn_activity_names_depth_and_requester() {
     }
 }
 
+/// Every decision about a start is in the Activity of the project it is for.
+#[tokio::test]
+async fn starts_refusals_and_denials_are_in_activity() {
+    let lab = lab();
+    let logged = || {
+        let events = lab.ctx.state.get()["automation"]["events"].as_array().unwrap().clone();
+        let spawns = events.into_iter().filter(|e| e["action"].as_str().unwrap().starts_with("agent_spawn"));
+        spawns
+            .map(|e| [&e["action"], &e["projectId"], &e["cellId"], &e["detail"]].map(|v| v.as_str().unwrap().to_string()))
+            .collect::<Vec<_>>()
+    };
+    let start = || start_args("unimux:reviewer");
+    run(&lab, start()).await.unwrap();
+    let child = actor(CHILD);
+    asked(&lab, &child, start(), false).await.1.unwrap();
+    asked(&lab, &child, start(), true).await.1.unwrap();
+    let grandchild = actor(GRANDCHILD);
+    run_as(&lab, &grandchild, start()).await.unwrap_err();
+    // An agent nobody knows was never decided about.
+    run(&lab, start_args("unimux:gone")).await.unwrap_err();
+    assert_eq!(
+        logged(),
+        [
+            ["agent_spawn", "p", "plain", "Builder -> reviewer (depth 1, claude)"],
+            ["agent_spawn_denied", "p", &child, "Child -> reviewer (depth 2, claude)"],
+            ["agent_spawn", "p", &child, "Child -> reviewer (depth 2, claude)"],
+            ["agent_spawn_refused", "p", &grandchild, "Grandchild -> reviewer (depth 3, claude): depthLimit"],
+        ]
+    );
+}
+
 #[test]
 fn the_reasons_are_translated() {
     for key in [SPAWN_NON_ROOT, SPAWN_OTHER_PROVIDER, SPAWN_HIGHER_PERMISSION, SPAWN_DEPTH_TWO, SPAWN_TARGET] {

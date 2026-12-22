@@ -11,6 +11,7 @@
 mod grid;
 mod idempotent;
 pub mod model;
+pub mod spawn_log;
 pub mod status;
 mod wait;
 
@@ -328,6 +329,9 @@ struct Book {
     /// 1.2.8: the team cells (role or prompt) each non-coordinator started with create_grid in this run of the app (its
     /// limit of Settings > Agents counts the ones still running).
     created_by: HashMap<String, HashSet<String>>,
+    /// 1.3.0: the agent cells any agent started in this run of the app, a coordinator's too (what they start is a level
+    /// deeper).
+    agent_started: HashSet<String>,
     /// 1.2.8: the agent slots calls hold for team cells not started yet ([`grid::TeamSlots`]), by slot id.
     team_slots: HashMap<u64, usize>,
     next_team_slots: u64,

@@ -617,3 +617,38 @@ fn dir_below_resolves_inside_the_project_only() {
     assert_eq!(dir_below("D:/own", "src/file:stream"), None);
     assert_eq!(dir_below("relative", "x"), None);
 }
+
+fn spawns(s: &Setup) -> Vec<(Value, Value, String)> {
+    let state = s.get();
+    let events = state["automation"]["events"].as_array().unwrap().iter().filter(|e| e["action"] == "agent_spawn");
+    events.map(|e| (e["projectId"].clone(), e["cellId"].clone(), e["detail"].as_str().unwrap().to_string())).collect()
+}
+
+#[tokio::test]
+async fn create_grid_by_an_agent_logs_a_spawn() {
+    let s = setup_with(|st| st["projects"][0]["tabs"][0]["cells"][0]["name"] = json!("Lead"));
+    let helpers =
+        json!({ "name": "Helpers", "cells": [{ "profileId": "claude", "role": "worker", "name": "Dev", "prompt": "x" }] });
+    let r = s.service.execute_op("create_grid", helpers, Some(LEAD), None).await.unwrap();
+    assert_eq!(spawns(&s), [(json!(PROJECT), json!(LEAD), "Lead -> Dev (depth 1, claude)".to_string())]);
+    // What an agent's agent starts is a level deeper; a shell and an SSH session are no agents.
+    let dev = r["cellIds"][0].as_str().unwrap().to_string();
+    let more = json!({ "name": "More", "cells": [{ "profileId": "codex", "prompt": "y" }, { "profileId": "claude" },
+        { "profileId": "shell" }, { "sshHostId": "h1" }] });
+    s.ok(&dev, "create_grid", more).await;
+    assert_eq!(spawns(&s)[1], (json!(PROJECT), json!(dev), "Dev -> Codex, Claude (depth 2)".to_string()));
+    s.ok(MEMBER, "create_grid", json!({ "name": "Shells", "cells": [{ "profileId": "shell" }] })).await;
+    assert_eq!(spawns(&s).len(), 2);
+    // Agents added to a grid name only the new ones, by their profile without a name.
+    s.ok(LEAD, "add_agents", json!({ "gridId": r["gridId"], "cells": [{ "profileId": "codex", "role": "worker" }] })).await;
+    assert_eq!(spawns(&s)[2].2, "Lead -> Codex (depth 1, codex)");
+}
+
+#[tokio::test]
+async fn create_grid_by_the_user_logs_no_spawn() {
+    let s = setup();
+    let mine = json!({ "projectId": PROJECT, "name": "Mine", "cells": [{ "profileId": "claude" }] });
+    s.service.execute_op("create_grid", mine, None, None).await.unwrap();
+    assert_eq!(s.tabs(PROJECT).len(), 2);
+    assert!(spawns(&s).is_empty());
+}

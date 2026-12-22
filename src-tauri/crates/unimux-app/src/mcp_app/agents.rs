@@ -25,9 +25,11 @@ use unimux_mcp::apptools::registry::{
     SPAWN_NON_ROOT, SPAWN_OTHER_PROVIDER, SPAWN_TARGET,
 };
 use unimux_mcp::service::model;
+use unimux_mcp::service::spawn_log::{SpawnOutcome, SpawnRecord};
 use unimux_mcp::{AppCall, ConfirmText, OpError};
 use unimux_providers::ProviderId;
 
+use super::activity::record_spawn;
 use super::caller::{Caller, CallerKind, caller_of, threads};
 use super::git::project_of;
 use super::skills::project_arg;
@@ -511,6 +513,30 @@ fn requester(caller: &Caller, target: &ProviderId) -> Requester {
     Requester { owner, depth: caller.depth, provider, permission: caller.permission }
 }
 
+/// The Activity entry of what was decided about a start.
+async fn log_start(
+    bridge: &AppBridge,
+    call: &AppCall,
+    caller: &Caller,
+    agent: &str,
+    project: &str,
+    provider: &str,
+    outcome: SpawnOutcome<'_>,
+) {
+    let Ok(ctx) = bridge.ctx() else { return };
+    let target = read(bridge, agent).await.map_or_else(|_| agent.to_string(), |entry| named(bridge, &entry));
+    let rec = SpawnRecord {
+        project_id: project,
+        requester: &caller.name,
+        requester_cell: Some(&call.cell),
+        depth: caller.depth + 1,
+        targets: &[target],
+        provider: Some(provider),
+        outcome,
+    };
+    record_spawn(&ctx.state, &rec);
+}
+
 async fn start(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value, OpError> {
     let prompt = arg(call, "prompt").unwrap_or_default();
     if prompt.trim().is_empty() {
@@ -532,45 +558,54 @@ async fn start(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value,
         };
         let state = bridge.state();
         let caps = AgentModeSettings::from_json(state.pointer("/settings/agentMode")).caps;
+        let log = |outcome| log_start(bridge, call, &caller, agent, &project, provider.as_str(), outcome);
         match decide(&request, &live_counts(bridge, &project).await?, &caps, model::paused(&state)) {
-            CapDecision::Refuse(reason) => return Err(refusal(reason, &caps)),
+            CapDecision::Refuse(reason) => {
+                let word = serde_json::to_value(reason).unwrap_or_default();
+                log(SpawnOutcome::Refused(word.as_str().unwrap_or_default())).await;
+                return Err(refusal(reason, &caps));
+            }
             CapDecision::Confirm(reasons) if reasons.iter().any(|r| !allowed.contains(r)) => {
                 drop(one);
                 let (language, entry) = (language(bridge)?, read(bridge, agent).await?);
                 let words: Vec<String> = reasons.iter().map(|r| translate(&language, reason_key(*r), &[])).collect();
                 let question = ConfirmText::new(CONFIRM_AGENT_SPAWN, named(bridge, &entry)).with("reasons", words.join(", "));
                 if !bridge.ask_text(call, Gate::AlwaysConfirm, question).await? {
+                    log(SpawnOutcome::Denied).await;
                     return Ok(json!({ "denied": true }));
                 }
                 allowed = reasons;
             }
             CapDecision::Allow | CapDecision::Confirm(_) => {
-                return start_now(bridge, &caller, agent, prompt, project, (provider, permission)).await;
+                let started = start_now(bridge, &caller, agent, prompt, &project, (provider.clone(), permission)).await?;
+                log(SpawnOutcome::Started).await;
+                return started;
             }
         }
     }
 }
 
-/// Starts the thread with the provider and permission that were decided about.
+/// Starts the thread with the provider and permission that were decided about: an error when it did not start, else the
+/// answer about it.
 async fn start_now(
     bridge: &AppBridge,
     caller: &Caller,
     agent: &str,
     prompt: &str,
-    project: String,
+    project: &str,
     (provider, permission): (ProviderId, PermissionLevel),
-) -> Result<Value, OpError> {
+) -> Result<Result<Value, OpError>, OpError> {
     let id = Some(caller.id.clone());
     let (by_thread_id, by_cell_id) = match caller.kind {
         CallerKind::Thread => (id, None),
         CallerKind::Cell => (None, id),
     };
     let request = StartThreadRequest {
-        worktree: helper_worktree(&bridge.ctx()?, HelperKind::AgentHelper, agent, &project).await,
+        worktree: helper_worktree(&bridge.ctx()?, HelperKind::AgentHelper, agent, project).await,
         agent_ref: Some(agent.to_string()),
         provider: Some(provider),
         permission: Some(permission),
-        project_id: project.clone(),
+        project_id: project.to_string(),
         parent_thread_id: by_thread_id.clone(),
         initial_message: Some(UserInput { text: prompt.to_string(), attachments: Vec::new() }),
         origin: Some(TurnOrigin::Agent),
@@ -578,10 +613,9 @@ async fn start_now(
         ..Default::default()
     };
     let mut answer = chat_answer(bridge.core("chat:start", vec![json!(request)]).await?)?;
-    bridge.spawns.record(&project, now_ms());
-    let thread: ChatThread =
-        serde_json::from_value(answer["thread"].take()).map_err(|_| OpError::message("The agent was started."))?;
-    Ok(thread_view(&thread))
+    bridge.spawns.record(project, now_ms());
+    let thread = serde_json::from_value::<ChatThread>(answer["thread"].take());
+    Ok(thread.map(|t| thread_view(&t)).map_err(|_| OpError::message("The agent was started.")))
 }
 
 #[cfg(test)]

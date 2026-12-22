@@ -3,6 +3,7 @@
 
 use serde_json::Value;
 use unimux_mcp::service::model;
+use unimux_mcp::service::spawn_log::{SpawnRecord, log_spawn};
 use unimux_state::StateController;
 
 /// The event actions of app tools (AutomationPanel.tsx labels them).
@@ -53,6 +54,19 @@ pub fn record(
             };
             let mut next = s.clone();
             model::log(&mut next, &pid, kind, &text, Some(cell), now());
+            Ok(next)
+        },
+        None,
+        false,
+    );
+}
+
+/// Adds the entry of an agent that asked for agents: started, refused by a limit or denied by the user.
+pub fn record_spawn(state: &StateController, rec: &SpawnRecord) {
+    let _ = state.change(
+        |s| {
+            let mut next = s.clone();
+            log_spawn(&mut next, rec, now());
             Ok(next)
         },
         None,

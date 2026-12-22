@@ -28,11 +28,13 @@ use unimux_mcp::apptools::registry::{
     CONFIRM_LIBRARY_SEND_OTHER, CONFIRM_SNIPPET_OVERWRITE, CONFIRM_SSH_SAVED_LOGIN, CONFIRM_SSH_STARTUP, CONFIRM_TEAM_CELLS,
 };
 use unimux_mcp::automation::role_in_state;
+use unimux_mcp::service::spawn_log::{SpawnOutcome, SpawnRecord, spawned_cells};
 use unimux_mcp::service::{archived_team, restore_refusal};
 use unimux_mcp::{AppCall, ConfirmText, OpError, Role};
 use unimux_state::normalize::remote::normalize_address;
 
 use super::AppBridge;
+use super::activity::record_spawn;
 use super::caller::caller_of;
 
 /// The most of a startup command the dialog shows.
@@ -202,9 +204,31 @@ async fn restore(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
             return Ok(json!({ "denied": true }));
         }
     }
+    // What starts again, and who asked: looked up while the grid is still in the archive.
+    let state = bridge.state();
+    let archived =
+        list(&state, "projects").iter().find_map(|p| Some((s(p, "id"), list(p, "archive").iter().find(|t| s(t, "id") == id)?)));
+    let agents = archived.map(|(_, grid)| spawned_cells(&state, list(grid, "cells"))).unwrap_or_default();
+    let caller = caller_of(bridge, &call.cell).await;
     let out = bridge.window(call).await?;
     if let Some(slots) = slots {
         slots.commit(team);
+    }
+    if let (Some((project, _)), Some(caller), Ok(ctx), false) = (archived, caller, bridge.ctx(), agents.ids.is_empty()) {
+        let depth = automation.as_ref().map_or(1, |a| a.spawn_depth(&call.cell)).max(caller.depth + 1);
+        let rec = SpawnRecord {
+            project_id: project,
+            requester: &caller.name,
+            requester_cell: Some(&call.cell),
+            depth,
+            targets: &agents.names,
+            provider: agents.provider.as_deref(),
+            outcome: SpawnOutcome::Started,
+        };
+        record_spawn(&ctx.state, &rec);
+    }
+    if let Some(automation) = automation {
+        automation.note_agent_started(agents.ids);
     }
     Ok(out)
 }
@@ -614,6 +638,12 @@ mod tests {
         assert_eq!(action["args"]["archivedId"], "g-plain");
         lab.bridge.window.answer(&json!({ "id": action["id"], "ok": true, "result": { "gridId": "g-plain" } }));
         assert_eq!(plain.await.unwrap(), Ok(json!({ "gridId": "g-plain" })));
+        // The Activity names the agents that started again; the denied restore started none.
+        let events = lab.ctx.state.get()["automation"]["events"].clone();
+        let spawns: Vec<_> =
+            list(&lab.bridge.state()["automation"], "events").iter().filter(|e| e["action"] == "agent_spawn").cloned().collect();
+        assert_eq!(spawns.len(), 1, "{events}");
+        assert!(spawns[0]["detail"].as_str().unwrap().ends_with(" (depth 1, claude)"), "{events}");
         // A coordinator restores a team without a question, like its create_grid.
         set(&lab.ctx, |st| st["projects"][0]["tabs"][0]["cells"][0]["role"] = json!("coordinator"));
         assert!(archived_team(&lab.bridge.state(), "plain", "g-team").is_empty());

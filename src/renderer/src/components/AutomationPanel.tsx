@@ -52,15 +52,17 @@ const runtimeLabels = { starting: 'Uruchamianie', working: 'pracuje', ready: 'Go
 const runtimeMarks: Record<AgentRuntimeStatus, StatusKind> = { starting: 'working', working: 'working', ready: 'done', needs_attention: 'ask', unknown: 'idle', exited: 'exited' };
 const groupLabels = { progress: 'W trakcie', open: 'Otwarte', done: 'Zakończone' } as const;
 const tabLabels = { tasks: 'Zadania', messages: 'Wiadomości', agents: 'Agenci', activity: 'Aktywność' } as const;
-/** What an activity entry did (automation.ts log actions; 1.2.8 app_*: an agent's unimux tool, unimux-app mcp_app/activity.rs); others show no label. */
+/** What an activity entry did (automation.ts log actions; 1.2.8 app_*: an agent's unimux tool, unimux-app mcp_app/activity.rs; 1.3.0 agents started by agents, unimux-mcp service/spawn_log.rs); others show no label. */
 const actionLabels: Record<string, Parameters<Tr>[0]> = {
   task_created: 'Nowe zadanie', task_in_progress: 'W trakcie', task_blocked: 'Zablokowane', task_completed: 'Ukończone', task_cancelled: 'Anulowane', message: 'Wiadomość',
   app_ok: 'Akcja w unimux', app_denied: 'Odmowa', app_failed: 'Nieudana akcja',
+  agent_spawn: 'Agent uruchomił agenta', agent_spawn_refused: 'Odmowa uruchomienia agenta', agent_spawn_denied: 'Uruchomienie agenta odrzucone', agents_stopped: 'Zatrzymano agentów',
 };
 
 /** The colour class of an activity entry's action; the others stay neutral. */
 const actionTones: Record<string, string> = {
   task_completed: 'is-ok', task_in_progress: 'is-accent', task_blocked: 'is-warning', app_denied: 'is-warning', app_failed: 'is-warning',
+  agent_spawn_refused: 'is-warning', agent_spawn_denied: 'is-warning',
 };
 /** The colour role of a task's state in its detail. */
 const taskTones: Record<TaskStatus, Tone> = { queued: 'neutral', in_progress: 'accent', blocked: 'warning', completed: 'ok', cancelled: 'neutral' };

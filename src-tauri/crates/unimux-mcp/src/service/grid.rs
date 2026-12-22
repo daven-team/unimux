@@ -19,6 +19,7 @@ use tokio_util::sync::CancellationToken;
 use unimux_state::normalize::js::{self, truthy};
 
 use super::model::{self, id, list, text};
+use super::spawn_log::{self, SpawnOutcome, SpawnRecord};
 use super::{
     AutomationService, CLOSE_NEEDS_CONFIRM, COORDINATOR_ONLY, Members, OUTSIDE_DIR, Restart, TEAM_NEEDS_CONFIRM, actor_in,
     coordinator_in, fail, grid_in, project_in, put, role_in,
@@ -581,6 +582,8 @@ impl AutomationService {
         let mut cell_ids: Vec<String> = Vec::new();
         let mut task_by_cell = Map::new();
         let grid_name = a.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
+        let depth = actor.map_or(0, |act| self.spawn_depth(act));
+        let mut agents: Vec<String> = Vec::new();
         self.edit(false, |s| {
             // Recheck permissions and project after asynchronous git operations.
             let e = |e: OpError| e.describe();
@@ -697,6 +700,23 @@ impl AutomationService {
             // Automation must preserve the user's active project/tab and keyboard focus.
             let active = latest.get("activeTabId").filter(|v| truthy(Some(v))).cloned().unwrap_or(Value::Null);
             model::set_active_tab(s, &pid, active);
+            if let Some(act) = actor {
+                let spawned = spawn_log::spawned_cells(s, list(&grid, "cells").get(existing_len..).unwrap_or_default());
+                if !spawned.ids.is_empty() {
+                    let requester = model::find(s, act).map(|(_, _, c)| spawn_log::cell_label(s, &c));
+                    let rec = SpawnRecord {
+                        project_id: &pid,
+                        requester: requester.as_deref().unwrap_or(act),
+                        requester_cell: Some(act),
+                        depth,
+                        targets: &spawned.names,
+                        provider: spawned.provider.as_deref(),
+                        outcome: SpawnOutcome::Started,
+                    };
+                    spawn_log::log_spawn(s, &rec, now);
+                }
+                agents = spawned.ids;
+            }
             let action = if existing.is_some() { "agents_added" } else { "grid_created" };
             model::log(s, &pid, action, &label, actor, now);
             Ok(())
@@ -705,6 +725,7 @@ impl AutomationService {
             let team: Vec<String> = cell_ids.iter().zip(cells).filter(|(_, c)| is_team(c)).map(|(cid, _)| cid.clone()).collect();
             slots.commit(team);
         }
+        self.note_agent_started(agents);
         self.deps.start_cells(&cell_ids);
         // Cells whose CLI is not installed show an install prompt instead of starting; say so per cell.
         let mut unavailable = Vec::new();
@@ -810,6 +831,16 @@ impl AutomationService {
             return Ok(TeamSlots { service: self.me.clone(), id: 0, actor: actor.to_string(), cells: team });
         }
         self.reserve_team(&state, actor, team.len(), team)
+    }
+
+    /// 1.3.0: the depth of an agent the cell `actor` starts: 2 when an agent started that cell, else 1.
+    pub fn spawn_depth(&self, actor: &str) -> u32 {
+        if self.book.lock().agent_started.contains(actor) { 2 } else { 1 }
+    }
+
+    /// 1.3.0: an agent started these agent cells (create_grid, or a grid it restored).
+    pub fn note_agent_started(&self, cells: Vec<String>) {
+        self.book.lock().agent_started.extend(cells);
     }
 
     /// 1.2.8: Settings > Agents "most agents at once" for `new` team cells of a non-coordinator, counted over every cell
