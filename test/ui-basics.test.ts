@@ -20,6 +20,13 @@ describe('Icon', () => {
     const titled = (await mount(h(ui.Icon, { name: 'check', title: 'OK' }))).container.querySelector('svg')!;
     expect([titled.getAttribute('role'), titled.querySelector('title')?.textContent]).toEqual(['img', 'OK']);
   });
+  it('IconButton turns the arrow of a refresh button while it spins', async () => {
+    const icon = async (spinning?: boolean) => {
+      const { container } = await mount(h(ui.IconButton, { icon: 'refresh', label: 'Odśwież', spinning }));
+      return container.querySelector<HTMLElement>('button > [data-testid="refresh-icon"]')?.dataset.state ?? !!container.querySelector('button > svg, button > span > svg');
+    };
+    expect([await icon(true), await icon(false), await icon()]).toEqual(['spinning', true, true]);
+  });
   it('maps every legacy icon export to a registry name', () => {
     const dir = join(__dirname, '../src/renderer/src/components');
     const names = ['icons.tsx', 'menuIcons.tsx', 'notesIcons.tsx', 'detachIcons.tsx']

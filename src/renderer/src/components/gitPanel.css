@@ -9,7 +9,8 @@
 /* Section heads: a click anywhere but on the buttons folds the section (its name is the keyboard handle). In a narrow panel the
    name gives way and the buttons keep their size; in the Changes head (with-branch) it gives way first, down to a few letters,
    then the branch name (it says more). */
-.git-pane-head { flex: none; display: flex; align-items: center; gap: var(--space-2); height: var(--control-h-lg); padding: 0 var(--space-2); cursor: pointer; user-select: none; }
+.git-pane-head { flex: none; display: flex; align-items: center; gap: var(--space-2); height: var(--control-h-lg); padding: 0 var(--space-2); user-select: none; }
+.git-pane-head.is-toggle { cursor: pointer; }
 .ui-button.git-pane-toggle { flex: 1 1 auto; justify-content: flex-start; font-weight: var(--weight-semibold); }
 .git-pane-title { flex: 1; min-width: 0; overflow: hidden; padding: 0 var(--space-4); color: var(--text-secondary); font-weight: var(--weight-semibold); line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
 .git-pane-actions { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 1px; cursor: default; }

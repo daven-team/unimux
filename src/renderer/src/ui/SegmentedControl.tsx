@@ -13,6 +13,8 @@ export type SegmentedControlProps<T extends string> = CommonProps & {
   onChange: (v: T) => void;
   ariaLabel: string;
   size?: 'sm' | 'md';
+  /** Greys the whole row out: no option takes a press, a key or focus. */
+  disabled?: boolean;
 };
 
 /** The option a key moves to from `index` (Left/Up back, Right/Down on, both wrapping; Home and End), or null for other keys. */
@@ -29,13 +31,13 @@ export function segmentTarget(key: string, index: number, count: number): number
  * A row of exclusive options (role="radiogroup" of role="radio" buttons). One tab stop, on the chosen option; the arrows
  * move and choose, Home and End jump to the ends.
  */
-export function SegmentedControl<T extends string>({ value, options, onChange, ariaLabel, size = 'md', testId, className }: SegmentedControlProps<T>) {
+export function SegmentedControl<T extends string>({ value, options, onChange, ariaLabel, size = 'md', disabled = false, testId, className }: SegmentedControlProps<T>) {
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const selected = options.findIndex((o) => o.value === value);
   const tabStop = selected >= 0 ? selected : 0;
   const choose = (index: number) => {
     const option = options[index];
-    if (!option) return;
+    if (!option || disabled) return; // An option focused when the row was turned off still gets the keys.
     buttons.current[index]?.focus();
     if (option.value !== value) onChange(option.value);
   };
@@ -46,7 +48,7 @@ export function SegmentedControl<T extends string>({ value, options, onChange, a
     choose(next);
   };
   return (
-    <div role="radiogroup" aria-label={ariaLabel} className={cx('ui-segmented', `ui-segmented--${size}`, className)} data-testid={testId}>
+    <div role="radiogroup" aria-label={ariaLabel} aria-disabled={disabled || undefined} className={cx('ui-segmented', `ui-segmented--${size}`, className)} data-testid={testId}>
       {options.map((option, index) => (
         <button
           key={option.value}
@@ -56,6 +58,7 @@ export function SegmentedControl<T extends string>({ value, options, onChange, a
           aria-checked={index === selected}
           tabIndex={index === tabStop ? 0 : -1}
           className={cx('ui-segmented__option', index === selected && 'is-selected')}
+          disabled={disabled}
           data-testid={option.testId}
           onClick={() => choose(index)}
           onKeyDown={(e) => onKeyDown(e, index)}

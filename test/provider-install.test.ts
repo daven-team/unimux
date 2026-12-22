@@ -6,7 +6,7 @@ import type { InstallOptions, InstallOptionsRefused } from '../src/shared/cliIns
 import { missingCardCli } from '../src/shared/cliStatus';
 import type { ProviderView } from '../src/shared/providers';
 import { defaultState, updateSettings } from '../src/shared/state';
-import { mount, type Mounted } from './helpers/dom';
+import { mount, press, type Mounted } from './helpers/dom';
 
 const installOptions = vi.fn<(id: string) => Promise<InstallOptions | InstallOptionsRefused | null>>();
 const startInstall = vi.fn<(request: object) => Promise<object>>();
@@ -141,6 +141,21 @@ describe('the install window', () => {
     await click(tid('dialog-install-install'));
     expect(startInstall).toHaveBeenCalledWith({ cli: 'qwen', method: 'npm' });
     expect(tid('dialog-install')!.textContent).toContain('Ten sposób instalacji nie jest dostępny na tym komputerze.');
+  });
+
+  it('the X asks before it stops a running install, and Esc does nothing', async () => {
+    installOptions.mockResolvedValue({ cli: 'qwen', options: [{ method: 'npm', command: 'npm.cmd install -g x' }] });
+    // The start stays in flight: the window is locked from the press on.
+    startInstall.mockReturnValue(new Promise(() => undefined));
+    await open('qwen');
+    await click(tid('dialog-install-install'));
+    await press(tid('dialog-install')!, 'Escape');
+    expect([!!tid('dialog-install'), store.getUi().dialog]).toEqual([true, null]);
+    await click(tid('dialog-install-close'));
+    expect(store.getUi().dialog).toMatchObject({ title: 'Przerwać instalację?' });
+    expect(store.getUi().install).toMatchObject({ cli: 'qwen', locked: true });
+    await act(async () => { store.getUi().dialog.onChoose('stop'); });
+    expect(store.getUi().install).toBeNull();
   });
 
   it('a manual method shows the page of the vendor and opens it', async () => {

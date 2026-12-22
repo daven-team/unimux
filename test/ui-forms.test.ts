@@ -96,6 +96,16 @@ describe('form control details', () => {
     const { segmentTarget } = await import(/* @vite-ignore */ `${base}SegmentedControl`);
     expect([segmentTarget('ArrowLeft', 0, 3), segmentTarget('ArrowRight', 2, 3), segmentTarget('Home', 2, 3), segmentTarget('End', 0, 3), segmentTarget('a', 0, 3)]).toEqual([2, 0, 0, 2, null]);
   });
+  it('SegmentedControl turned off takes no press and no key', async () => {
+    const onChange = vi.fn();
+    const { container } = await mount(h(ui.SegmentedControl, { value: 'a', onChange, ariaLabel: 'Tryb', disabled: true, options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }] }));
+    const radios = [...container.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+    expect([container.querySelector('[role="radiogroup"]')!.getAttribute('aria-disabled'), ...radios.map((r) => r.disabled)]).toEqual(['true', true, true]);
+    radios[1].click();
+    await press(radios[0], 'ArrowRight');
+    expect(onChange).not.toHaveBeenCalled();
+    expect(await axeViolations(container)).toEqual([]);
+  });
   it('Select keeps its trigger test id and takes the Field label', async () => {
     const { container } = await mount(h(ui.Field, { label: 'Powłoka', hint: 'Dla nowych terminali' }, h(ui.Select, { value: 'b', onChange: () => {} }, h('option', { value: 'a' }, 'A'), h('option', { value: 'b' }, 'B'))));
     const trigger = container.querySelector('[data-testid="select-trigger"]')!;

@@ -164,6 +164,7 @@ function FormsGallery() {
       <div style={row}>
         <SegmentedControl ariaLabel="Mode" value={mode} onChange={setMode} options={[{ value: 'agent', label: 'Agent', icon: 'agent' }, { value: 'cli', label: 'CLI', icon: 'terminal' }]} />
         <SegmentedControl ariaLabel="Density" size="sm" value={density} onChange={setDensity} options={[{ value: 'compact', label: 'Compact' }, { value: 'normal', label: 'Normal' }, { value: 'roomy', label: 'Roomy' }]} />
+        <SegmentedControl ariaLabel="Visibility" disabled value="private" onChange={() => {}} options={[{ value: 'private', label: 'Private' }, { value: 'public', label: 'Public' }]} />
       </div>
     </div>
   );

@@ -992,8 +992,12 @@ export const SURFACES = [
         if (lefts.length !== 2 || lefts[0] !== lefts[1]) out.push('the MCP badges are not in one column: ' + lefts.join(', '));
         panel.querySelector(${js(tid('team-tab-tasks'))}).click();
         await frames();
-        panel.querySelector(${js(tid('team-task-look-t2'))}).click();
+        // The open task stays open across the tabs; a click on its row would close it.
+        if (!panel.querySelector(${js(tid('team-detail'))})) panel.querySelector(${js(tid('team-task-look-t2'))}).click();
         await frames();
+        if (!panel.querySelector(${js(tid('team-detail'))})) out.push('the detail of the open task is gone after the tabs');
+        const stuck = panel.querySelector(${js(`${tid('team-task-look-t3')} .smark`)});
+        if (!stuck || getComputedStyle(stuck).color !== token('--status-danger')) out.push('the mark of the task whose agent is gone is not --status-danger');
         return out;
       })()`);
       await settle(page);

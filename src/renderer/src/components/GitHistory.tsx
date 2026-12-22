@@ -110,7 +110,7 @@ export function GitHistory({ projectId, historyKey, initial, opts, nonce, collap
   return (
     <section data-testid="git-history" data-state={collapsed ? 'collapsed' : 'open'} className={`git-history ${collapsed ? 'collapsed' : sized ? 'sized' : ''}`} aria-label={tr('Historia')} style={sizeStyle}>
       {/* The whole header toggles the section (the button is its keyboard handle); the buttons on the right stop the click. */}
-      <div data-testid="git-history-head" className="git-pane-head" onClick={onToggle}>
+      <div data-testid="git-history-head" className={onToggle ? 'git-pane-head is-toggle' : 'git-pane-head'} onClick={onToggle}>
         {onToggle
           ? <Button variant="ghost" size="sm" icon={collapsed ? 'chevron-right' : 'chevron-down'} className="git-pane-toggle" aria-expanded={!collapsed} title={collapsed ? tr('Rozwiń historię') : tr('Zwiń historię')}>{tr('Historia')}</Button>
           : <span className="git-pane-title">{tr('Historia')}</span>}
@@ -226,7 +226,7 @@ function GitCommitView({ projectId, commit, opts, actions, sized, style, onBack 
   const { shown } = chipRefs(commit.refs, 8);
   return (
     <section data-testid="git-details" className={`git-history git-details${sized ? ' sized' : ''}`} aria-label={tr('Szczegóły commita')} style={style}>
-      <div className="git-pane-head" onClick={onBack}>
+      <div className="git-pane-head is-toggle" onClick={onBack}>
         <Button variant="ghost" size="sm" icon="chevron-left" className="git-pane-toggle">{tr('Historia')}</Button>
         {actions && <span className="git-pane-actions" onClick={(e) => e.stopPropagation()}>{actions}</span>}
       </div>

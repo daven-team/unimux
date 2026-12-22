@@ -87,6 +87,9 @@ describe('find and replace in a project', () => {
     // The name of a file folds its matches.
     await click(tid('find-file')!.querySelector('header button')!);
     expect(document.querySelectorAll('[data-testid="find-match"]')).toHaveLength(0);
+    // An Esc that ends an IME composition is not a request to close.
+    await press(query, 'Escape', { isComposing: true });
+    expect([store.getUi().modal !== null, query.value]).toEqual([true, 'one']);
     await press(query, 'Escape');
     expect(store.getUi().modal).toBeNull();
   });
