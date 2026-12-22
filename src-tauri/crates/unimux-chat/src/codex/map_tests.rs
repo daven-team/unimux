@@ -1,0 +1,469 @@
+//! The Codex mapper and its approvals: single messages, the committed schema and the fixtures. The fixtures are stand-ins
+//! written by `scripts/spike-codex-spec.mjs`; `UNIMUX_BLESS=1` writes their goldens (`<name>.events.json`).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+use super::*;
+use crate::adapter::{ApprovalDecision, Attachment};
+use crate::event::{ApprovalKind, OptionKind};
+
+const NOW: i64 = 1_800_000_000_000;
+
+fn mapper() -> CodexMapper {
+    CodexMapper::new().at(|| NOW)
+}
+
+fn fixture_root(folder: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../test/fixtures").join(folder)
+}
+
+fn files(dir: &Path) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
+    files.sort();
+    files
+}
+
+fn read_json(path: &Path) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+/// Every method name in the generated schemas (`"method": {"enum": [...]}`).
+fn load_schema_methods(folder: &str) -> BTreeSet<String> {
+    fn walk(value: &Value, out: &mut BTreeSet<String>) {
+        if let Some(names) = value["method"]["enum"].as_array() {
+            out.extend(names.iter().filter_map(|n| n.as_str().map(str::to_string)));
+        }
+        match value {
+            Value::Object(fields) => fields.values().for_each(|v| walk(v, out)),
+            Value::Array(items) => items.iter().for_each(|v| walk(v, out)),
+            _ => {}
+        }
+    }
+    let mut out = BTreeSet::new();
+    for file in files(&fixture_root(folder)).iter().flat_map(|version| files(version)) {
+        walk(&read_json(&file), &mut out);
+    }
+    out
+}
+
+/// A decision name, checked against the answer schemas of the command and the file change approval.
+fn schema_value(name: &str) -> &str {
+    let dir = fixture_root("codex-app-server-schema/0.174.0");
+    let answers = [
+        ("CommandExecutionRequestApprovalResponse.json", "CommandExecutionApprovalDecision"),
+        ("FileChangeRequestApprovalResponse.json", "FileChangeApprovalDecision"),
+    ];
+    for (file, definition) in answers {
+        let schema = read_json(&dir.join(file));
+        let decisions = schema["definitions"][definition]["oneOf"].as_array().unwrap();
+        assert!(decisions.iter().any(|d| d["enum"] == json!([name])), "{name} is no decision of {file}");
+    }
+    name
+}
+
+fn decision(option: &str) -> ApprovalDecision {
+    ApprovalDecision { option_id: option.into(), ..Default::default() }
+}
+
+fn answers(option: &str, answers: &[(&str, &str)]) -> ApprovalDecision {
+    let answers = answers.iter().map(|(id, text)| (id.to_string(), text.to_string())).collect();
+    ApprovalDecision { answers: Some(answers), ..decision(option) }
+}
+
+fn breakdown(input: u64, cached: u64, output: u64, reasoning: u64) -> Value {
+    json!({ "inputTokens": input, "cachedInputTokens": cached, "outputTokens": output, "reasoningOutputTokens": reasoning,
+        "totalTokens": input + output })
+}
+
+fn token_usage_params(input: u64, cached: u64, output: u64, reasoning: u64) -> Value {
+    let counts = breakdown(input, cached, output, reasoning);
+    json!({ "threadId": "t", "turnId": "u", "tokenUsage": { "last": counts, "total": counts, "modelContextWindow": 272_000 } })
+}
+
+/// The input and output tokens of the usage events.
+fn usage_of(events: &[ThreadEvent]) -> Vec<(Option<u64>, Option<u64>)> {
+    let tokens = events.iter().filter_map(|e| match e {
+        ThreadEvent::Usage { tokens, .. } => Some((tokens.input_uncached, tokens.output)),
+        _ => None,
+    });
+    tokens.collect()
+}
+
+fn started(item: Value) -> Value {
+    json!({ "threadId": "t", "turnId": "u", "item": item, "startedAtMs": 1_000 })
+}
+
+fn completed(item: Value) -> Value {
+    json!({ "threadId": "t", "turnId": "u", "item": item, "completedAtMs": 2_000 })
+}
+
+fn delta(id: &str, delta: &str) -> Value {
+    json!({ "threadId": "t", "turnId": "u", "itemId": id, "delta": delta })
+}
+
+/// The one item of the events.
+fn only_item(events: Vec<ThreadEvent>) -> ChatItem {
+    match <[ThreadEvent; 1]>::try_from(events) {
+        Ok([ThreadEvent::ItemStarted { item } | ThreadEvent::ItemCompleted { item }]) => item,
+        other => panic!("not one item: {other:?}"),
+    }
+}
+
+fn turn_end(turn: Value) -> TurnStatus {
+    match mapper().on_notification("turn/completed", &json!({ "threadId": "t", "turn": turn })).pop() {
+        Some(ThreadEvent::TurnEnded { status, .. }) => status,
+        other => panic!("not a turn end: {other:?}"),
+    }
+}
+
+#[test]
+fn permission_levels_map_to_policy_and_sandbox() {
+    assert_eq!(policy_for(PermissionLevel::Ask), ("on-request", "workspace-write"));
+    assert_eq!(policy_for(PermissionLevel::Auto), ("never", "workspace-write"));
+    assert_eq!(policy_for(PermissionLevel::Full), ("never", "danger-full-access"));
+}
+
+#[test]
+fn token_usage_splits_cached_input() {
+    let mut m = CodexMapper::new();
+    m.set_model("gpt-x");
+    let ev = m.on_notification("thread/tokenUsage/updated", &token_usage_params(1_000, 800, 50, 20));
+    let ThreadEvent::Usage { tokens, source, model, .. } = &ev[0] else { panic!() };
+    assert_eq!(
+        (tokens.input_uncached, tokens.input_cached, tokens.output, tokens.reasoning),
+        (Some(200), Some(800), Some(50), Some(20))
+    );
+    assert_eq!((*source, model.as_str()), (UsageEventSource::ProviderEvent, "gpt-x"));
+}
+
+#[test]
+fn repeated_usage_counts_once_and_a_resumed_thread_only_its_new_turns() {
+    let report = |last: Value, total: Value| json!({ "tokenUsage": { "last": last, "total": total } });
+    let (first, both) = (breakdown(100, 0, 10, 0), breakdown(300, 0, 30, 0));
+    let mut m = mapper();
+    let mut usage = |params: &Value| usage_of(&m.on_notification("thread/tokenUsage/updated", params));
+    assert_eq!(usage(&report(first.clone(), first.clone())), [(Some(100), Some(10))]);
+    assert_eq!(usage(&report(first.clone(), first.clone())), []);
+    assert_eq!(usage(&report(breakdown(200, 0, 20, 0), both.clone())), [(Some(200), Some(20))]);
+    // A total that went down: the server counts anew.
+    assert_eq!(usage(&report(first.clone(), first.clone())), [(Some(100), Some(10))]);
+
+    let mut resumed = CodexMapper::resumed();
+    assert!(resumed.on_notification("thread/tokenUsage/updated", &report(first.clone(), first)).is_empty());
+    resumed.on_notification("turn/started", &json!({ "turn": { "id": "u" } }));
+    let ev = resumed.on_notification("thread/tokenUsage/updated", &report(breakdown(200, 0, 20, 0), both));
+    assert_eq!(usage_of(&ev), [(Some(200), Some(20))]);
+}
+
+#[test]
+fn deltas_stream_and_the_output_keeps_its_tail() {
+    let mut m = mapper();
+    m.on_notification("item/started", &started(json!({ "type": "agentMessage", "id": "a", "text": "" })));
+    let ev = m.on_notification("item/agentMessage/delta", &delta("a", "Hel"));
+    assert_eq!(ev, [ThreadEvent::TextDelta { item_id: ItemId("a".into()), text: "Hel".into() }]);
+
+    let part = |index: u64, text: &str| json!({ "itemId": "r", "delta": text, "summaryIndex": index });
+    let mut streamed = String::new();
+    for params in [part(0, "one "), part(0, "two"), part(1, "three")] {
+        let ev = m.on_notification("item/reasoning/summaryTextDelta", &params);
+        let [ThreadEvent::ReasoningDelta { text, .. }] = &ev[..] else { panic!("{ev:?}") };
+        streamed.push_str(text);
+    }
+    let reasoning = json!({ "type": "reasoning", "id": "r", "summary": ["one two", "three"], "content": [] });
+    let item = only_item(m.on_notification("item/completed", &completed(reasoning)));
+    assert_eq!(item.body, ItemBody::Reasoning { text: streamed });
+
+    let command = json!({ "type": "commandExecution", "id": "c", "command": "ls", "cwd": "/p", "status": "inProgress" });
+    m.on_notification("item/started", &started(command.clone()));
+    m.on_notification("item/commandExecution/outputDelta", &delta("c", &"ż".repeat(OUTPUT_TAIL)));
+    let ev = m.on_notification("item/commandExecution/outputDelta", &delta("c", "end"));
+    let [ThreadEvent::ItemDelta { output_tail, .. }] = &ev[..] else { panic!("{ev:?}") };
+    assert!(output_tail.len() <= OUTPUT_TAIL && output_tail.ends_with("żend"));
+    // The completed item came without its output: the streamed one stays, and so does the start.
+    let item = only_item(m.on_notification("item/completed", &completed(command)));
+    assert_eq!((item.started_at, item.ended_at), (1_000, Some(2_000)));
+    assert!(matches!(&item.body, ItemBody::Command { output_tail: kept, .. } if kept == output_tail));
+}
+
+#[test]
+fn a_cut_turn_keeps_the_streamed_text() {
+    let mut m = mapper();
+    m.on_notification("turn/started", &json!({ "turn": { "id": "u" } }));
+    assert_eq!(m.active_turn(), Some("u"));
+    m.on_notification("item/started", &started(json!({ "type": "agentMessage", "id": "a", "text": "" })));
+    m.on_notification("item/agentMessage/delta", &delta("a", "half an ans"));
+    m.on_notification("item/started", &started(json!({ "type": "reasoning", "id": "r" })));
+    let ev = m.on_notification("turn/completed", &json!({ "turn": { "id": "u", "status": "interrupted", "durationMs": 7 } }));
+    let [ThreadEvent::ItemCompleted { item }, ThreadEvent::TurnEnded { status, duration_ms: 7, .. }] = &ev[..] else {
+        panic!("{ev:?}")
+    };
+    assert_eq!(item.body, ItemBody::AgentMessage { text: "half an ans".into() });
+    assert_eq!((item.ended_at, status), (Some(NOW), &TurnStatus::Interrupted));
+    assert_eq!(m.active_turn(), None);
+}
+
+#[test]
+fn failed_turns_tell_limits_and_sign_in_from_the_rest() {
+    let kind = |error: Value| match turn_end(json!({ "status": "failed", "error": error })) {
+        TurnStatus::Failed { kind, .. } => kind,
+        other => panic!("{other:?}"),
+    };
+    let failed_with = |info: Value| kind(json!({ "message": "m", "codexErrorInfo": info }));
+    assert_eq!(failed_with(json!("usageLimitExceeded")), FailKind::Limit);
+    assert_eq!(failed_with(json!("unauthorized")), FailKind::Auth);
+    assert_eq!(failed_with(json!("serverOverloaded")), FailKind::Provider);
+    assert_eq!(failed_with(json!({ "httpConnectionFailed": { "httpStatusCode": 401 } })), FailKind::Auth);
+    assert_eq!(failed_with(json!({ "responseTooManyFailedAttempts": { "httpStatusCode": 429 } })), FailKind::Limit);
+    assert_eq!(failed_with(json!({ "activeTurnNotSteerable": { "turnKind": "review" } })), FailKind::Provider);
+    assert_eq!(kind(json!({ "message": "You've hit your usage limit." })), FailKind::Limit);
+    assert_eq!(turn_end(json!({ "status": "completed", "error": null })), TurnStatus::Completed);
+
+    let mut m = mapper();
+    m.on_notification("error", &json!({ "error": { "message": "gone", "codexErrorInfo": "unauthorized" }, "willRetry": false }));
+    let ev = m.on_notification("turn/completed", &json!({ "turn": { "status": "failed", "error": null } }));
+    let status = TurnStatus::Failed { kind: FailKind::Auth, message: "gone".into() };
+    assert_eq!(ev, [ThreadEvent::TurnEnded { turn_id: no_turn(), status, duration_ms: 0 }]);
+}
+
+#[test]
+fn rate_limits_keep_a_window_an_update_leaves_out() {
+    let window =
+        |used: u32, minutes: Value| json!({ "usedPercent": used, "windowDurationMins": minutes, "resetsAt": 1_800_000_000 });
+    let mut m = mapper();
+    let mut update = |snapshot: Value| {
+        let ev = m.on_notification("account/rateLimits/updated", &json!({ "rateLimits": snapshot }));
+        ev.into_iter().find_map(|e| match e {
+            ThreadEvent::Limits { provider, windows } => {
+                assert_eq!(provider.as_str(), "codex");
+                Some(windows.into_iter().map(|w| (w.kind, w.used_percent, w.resets_at)).collect::<Vec<_>>())
+            }
+            _ => None,
+        })
+    };
+    let entry = |kind: &str, used: f64| (kind.to_string(), used, 1_800_000_000);
+    let both = json!({ "limitId": "codex", "primary": window(40, json!(300)), "secondary": window(9, json!(10_080)) });
+    assert_eq!(update(both), Some(vec![entry("5h", 40.0), entry("7d", 9.0)]));
+    let one = json!({ "limitId": null, "primary": window(120, json!(299)), "secondary": null });
+    assert_eq!(update(one), Some(vec![entry("5h", 100.0), entry("7d", 9.0)]));
+    assert_eq!(update(json!({ "limitId": "codex_other", "primary": window(1, json!(300)) })), None);
+    assert_eq!(update(json!({ "credits": null })), None);
+    let only = limit_window(&window(1, json!(43_200)), "5h").unwrap();
+    assert_eq!((only.kind.as_str(), limit_window(&window(1, Value::Null), "7d").unwrap().kind.as_str()), ("monthly", "7d"));
+}
+
+#[test]
+fn declined_file_changes_changed_nothing() {
+    let change = |status: &str| {
+        let changes = json!([{ "path": "/p/a", "kind": { "type": "add" }, "diff": "x\n" }]);
+        json!({ "type": "fileChange", "id": "f", "changes": changes, "status": status })
+    };
+    let count = |status: &str| match only_item(mapper().on_notification("item/completed", &completed(change(status)))).body {
+        ItemBody::FileChange { changes } => changes.len(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!((count("completed"), count("declined"), count("failed")), (1, 0, 0));
+}
+
+#[test]
+fn tool_calls_carry_their_error_and_long_texts_are_cut() {
+    let call = json!({ "type": "mcpToolCall", "id": "m", "server": "docs", "tool": "get", "status": "failed",
+        "arguments": { "q": "ż".repeat(600) }, "result": null, "error": { "message": "no such page" } });
+    let ItemBody::ToolCall { server, name, input_summary, result_summary, is_error } =
+        only_item(mapper().on_notification("item/completed", &completed(call))).body
+    else {
+        panic!("a tool call")
+    };
+    assert_eq!((server.as_deref(), name.as_str(), is_error), (Some("docs"), "get", true));
+    assert_eq!(result_summary.as_deref(), Some("no such page"));
+    assert_eq!(input_summary.chars().count(), INPUT_SUMMARY_CHARS + 3);
+}
+
+#[test]
+fn an_agent_row_follows_its_agent() {
+    let mut m = mapper();
+    let spawn = |status: &str, agents: Value| {
+        json!({ "type": "collabAgentToolCall", "id": "s", "tool": "spawnAgent", "status": status, "prompt": "Review it",
+            "receiverThreadIds": agents, "agentsStates": {} })
+    };
+    let mut row = |method: &str, params: Value| {
+        let ev = m.on_notification(method, &params);
+        ev.into_iter().next().map(|e| match e {
+            ThreadEvent::ItemStarted { item } | ThreadEvent::ItemCompleted { item } => match item.body {
+                ItemBody::Subagent { name, status, .. } => (item.id.0, name, status, item.ended_at),
+                other => panic!("{other:?}"),
+            },
+            other => panic!("{other:?}"),
+        })
+    };
+    let expected = |name: &str, status, ended_at| Some(("s".to_string(), name.to_string(), status, ended_at));
+    use SubagentStatus::{Done, Running};
+    assert_eq!(row("item/started", started(spawn("inProgress", json!([])))), expected("agent", Running, None));
+    assert_eq!(row("item/completed", completed(spawn("completed", json!(["child"])))), expected("agent", Running, None));
+    let activity = json!({ "type": "subAgentActivity", "id": "x", "agentPath": "/root/reviewer", "agentThreadId": "child", "kind": "started" });
+    assert_eq!(row("item/completed", completed(activity)), expected("reviewer", Running, None));
+    let wait = |state: &str| json!({ "type": "collabAgentToolCall", "id": "w", "tool": "wait", "agentsStates": { "child": { "status": state } } });
+    assert_eq!(row("item/started", started(wait("running"))), None);
+    assert_eq!(row("item/completed", completed(wait("completed"))), expected("reviewer", Done, Some(2_000)));
+    let lost = only_item(mapper().on_notification("item/completed", &completed(spawn("completed", json!([])))));
+    assert!(matches!(lost.body, ItemBody::Subagent { status: SubagentStatus::Failed, .. }));
+}
+
+#[test]
+fn unknown_and_broken_messages_are_counted_not_fatal() {
+    let mut m = mapper();
+    assert!(m.on_notification("thread/brandNew", &json!({})).is_empty());
+    assert!(m.on_notification("item/started", &started(json!({ "type": "brandNew", "id": "x" }))).is_empty());
+    assert!(m.on_notification("item/completed", &json!({ "item": { "type": "agentMessage" } })).is_empty());
+    assert!(m.on_notification("thread/status/changed", &json!({})).is_empty());
+    let counts: Vec<(&str, u64)> = m.unknown_counts().iter().map(|(k, n)| (k.as_str(), *n)).collect();
+    assert_eq!(counts, [("item:brandNew", 1), ("item:no-id", 1), ("thread/brandNew", 1)]);
+    for method in USED_METHODS {
+        for params in [Value::Null, json!([]), json!({ "item": 1, "turn": "x", "plan": {}, "tokenUsage": 1, "rateLimits": [] })] {
+            m.on_notification(method, &params);
+            if let Some(req) = m.approval_for(method, &params) {
+                decision_result(method, &req, &decision("allowOnce"));
+            }
+        }
+    }
+}
+
+#[test]
+fn approval_requests_offer_the_schema_decisions() {
+    let m = CodexMapper::new();
+    let params = json!({ "threadId": "t", "itemId": "i", "command": "rm -rf x" });
+    let req = m.approval_for("item/commandExecution/requestApproval", &params).unwrap();
+    assert_eq!(
+        req.options.iter().map(|o| o.kind).collect::<Vec<_>>(),
+        [OptionKind::AllowOnce, OptionKind::AllowSession, OptionKind::Deny, OptionKind::Cancel]
+    );
+    assert_eq!((req.kind, req.summary.as_str()), (ApprovalKind::Command, "rm -rf x"));
+    let out = decision_result("item/commandExecution/requestApproval", &req, &decision("deny"));
+    assert_eq!(out, json!({ "decision": schema_value("decline") }));
+    let named = [("allowOnce", "accept"), ("allowSession", "acceptForSession"), ("cancel", "cancel"), ("unknown", "decline")];
+    for (option, name) in named {
+        for method in [COMMAND, FILE_CHANGE] {
+            assert_eq!(decision_result(method, &req, &decision(option)), json!({ "decision": schema_value(name) }));
+        }
+    }
+    let managed = m.approval_for(COMMAND, &json!({ "itemId": "i", "command": "x", "kind": "humanCommand" })).unwrap();
+    assert!(managed.options.iter().all(|o| o.kind != OptionKind::AllowSession));
+    assert!(m.approval_for("item/tool/call", &params).is_none());
+}
+
+#[test]
+fn a_file_change_approval_shows_the_changes_of_its_item() {
+    let mut m = mapper();
+    let change = |path: &str| json!([{ "path": path, "kind": { "type": "add" }, "diff": "x\n" }]);
+    m.on_notification("item/started", &started(json!({ "type": "fileChange", "id": "f", "changes": change("/p/a") })));
+    m.on_notification("item/fileChange/patchUpdated", &json!({ "itemId": "f", "changes": change("/p/b") }));
+    let req = m.approval_for(FILE_CHANGE, &json!({ "itemId": "f", "reason": null })).unwrap();
+    assert_eq!((req.kind, req.summary.as_str()), (ApprovalKind::FileChange, "/p/b"));
+    assert_eq!(req.details["changes"][0]["stats"], json!({ "added": 1, "removed": 0 }));
+}
+
+#[test]
+fn granted_permissions_are_the_requested_ones() {
+    let wanted = json!({ "network": { "enabled": true }, "fileSystem": { "read": null, "write": ["/data"],
+        "entries": [{ "access": "write", "path": { "type": "path", "path": "/data" } }] } });
+    let params = json!({ "itemId": "i", "cwd": "/p", "permissions": wanted, "reason": "Save the report" });
+    let req = mapper().approval_for(PERMISSIONS, &params).unwrap();
+    assert_eq!((req.kind, req.summary.as_str()), (ApprovalKind::Permissions, "Save the report - network, write: /data"));
+    let answer = |option: &str| decision_result(PERMISSIONS, &req, &decision(option));
+    assert_eq!(answer("allowOnce"), json!({ "permissions": wanted, "scope": "turn" }));
+    assert_eq!(answer("allowSession"), json!({ "permissions": wanted, "scope": "session" }));
+    assert_eq!(answer("deny"), json!({ "permissions": {}, "scope": "turn" }));
+}
+
+#[test]
+fn questions_are_answered_by_their_ids() {
+    let params = json!({ "itemId": "i", "isBlocking": true, "questions": [
+        { "id": "db", "header": "Database", "question": "Which one?", "options": [{ "label": "pg", "description": "" }] },
+        { "id": "why", "header": "Why", "question": "Why?", "options": null }] });
+    let req = mapper().approval_for(USER_INPUT, &params).unwrap();
+    let questions = req.questions.as_ref().unwrap();
+    assert_eq!((req.kind, questions[0].choices.as_deref()), (ApprovalKind::Question, Some(&["pg".to_string()][..])));
+    assert_eq!((questions[1].text.as_str(), &questions[1].choices), ("Why?", &None));
+    let given = answers("answer", &[("db", "pg"), ("why", "a, b")]);
+    let out = json!({ "answers": { "db": { "answers": ["pg"] }, "why": { "answers": ["a, b"] } } });
+    assert_eq!(decision_result(USER_INPUT, &req, &given), out);
+    assert_eq!(decision_result(USER_INPUT, &req, &decision("cancel")), json!({ "answers": {} }));
+}
+
+#[test]
+fn elicitations_answer_in_the_types_of_the_form() {
+    let m = mapper();
+    let fields = json!({ "count": { "type": "integer", "title": "How many?" }, "force": { "type": "boolean" },
+        "size": { "type": "string", "oneOf": [{ "const": "s", "title": "Small" }] }, "tags": { "type": "array",
+        "items": { "type": "string", "enum": ["a", "b"] } }, "note": { "type": "string" } });
+    let form = json!({ "threadId": "t", "serverName": "docs", "mode": "form", "message": "Fill it in",
+        "requestedSchema": { "type": "object", "properties": fields } });
+    let req = m.approval_for(ELICITATION, &form).unwrap();
+    let asked: BTreeMap<&str, Option<usize>> =
+        req.questions.iter().flatten().map(|q| (q.id.as_str(), q.choices.as_ref().map(Vec::len))).collect();
+    let expected = [("count", None), ("force", Some(2)), ("size", Some(1)), ("tags", Some(2)), ("note", None)];
+    assert_eq!(asked, BTreeMap::from(expected));
+    let given = answers("answer", &[("count", "3"), ("force", "true"), ("size", "s"), ("tags", "a, b"), ("note", "")]);
+    let content = json!({ "count": 3, "force": true, "size": "s", "tags": ["a", "b"] });
+    assert_eq!(decision_result(ELICITATION, &req, &given), json!({ "action": "accept", "content": content }));
+    assert_eq!(decision_result(ELICITATION, &req, &decision("deny")), json!({ "action": "decline" }));
+
+    let url = json!({ "threadId": "t", "serverName": "docs", "mode": "url", "message": "Sign in", "url": "https://x.test", "elicitationId": "e" });
+    let req = m.approval_for(ELICITATION, &url).unwrap();
+    assert_eq!((req.kind, req.summary.as_str()), (ApprovalKind::Tool, "Sign in https://x.test"));
+    assert_eq!(decision_result(ELICITATION, &req, &decision("allowOnce")), json!({ "action": "accept" }));
+    assert_eq!(decision_result(ELICITATION, &req, &decision("cancel")), json!({ "action": "cancel" }));
+}
+
+#[test]
+fn turn_input_mentions_files_and_attaches_images() {
+    let attachment = |kind, path: &str| Attachment { kind, path: path.into(), mime: None };
+    let attachments = vec![attachment(AttachmentKind::Path, "/p/a b.txt"), attachment(AttachmentKind::Image, "/p/x.png")];
+    let input = turn_input(&UserInput { text: "look".into(), attachments });
+    assert_eq!(input, json!([{ "type": "text", "text": "look @/p/a b.txt" }, { "type": "localImage", "path": "/p/x.png" }]));
+    let only_image = UserInput { text: String::new(), attachments: vec![attachment(AttachmentKind::Image, "/p/x.png")] };
+    assert_eq!(turn_input(&only_image), json!([{ "type": "localImage", "path": "/p/x.png" }]));
+}
+
+#[test]
+fn codex_methods_we_use_exist_in_the_schema() {
+    let schema = load_schema_methods("codex-app-server-schema");
+    for m in USED_METHODS.iter().chain(IGNORED_METHODS) {
+        assert!(schema.contains(*m), "{m} missing from the pinned schema");
+    }
+}
+
+#[test]
+fn codex_fixtures_match_expected_events() {
+    let bless = std::env::var_os("UNIMUX_BLESS").is_some();
+    let recordings: Vec<PathBuf> = files(&fixture_root("codex-app-server"))
+        .iter()
+        .flat_map(|version| files(version))
+        .filter(|f| f.extension().is_some_and(|e| e == "jsonl"))
+        .collect();
+    assert!(!recordings.is_empty());
+    for file in recordings {
+        let mut m = mapper();
+        let mut events = Vec::new();
+        for line in std::fs::read_to_string(&file).unwrap().lines() {
+            let line: Value = serde_json::from_str(line).unwrap();
+            let (Some(method), "recv") = (line["msg"]["method"].as_str(), line["dir"].as_str().unwrap_or("")) else { continue };
+            let params = &line["msg"]["params"];
+            match m.approval_for(method, params) {
+                Some(mut request) => {
+                    request.request_id.0 = "request".into();
+                    events.push(ThreadEvent::Approval { request });
+                }
+                None => events.extend(m.on_notification(method, params)),
+            }
+        }
+        assert!(m.unknown_counts().is_empty(), "{}: {:?}", file.display(), m.unknown_counts());
+        let golden = file.with_extension("events.json");
+        let events = serde_json::to_value(&events).unwrap();
+        if bless {
+            std::fs::write(&golden, serde_json::to_string_pretty(&events).unwrap() + "\n").unwrap();
+        } else {
+            assert_eq!(events, read_json(&golden), "{}", file.display());
+        }
+    }
+}

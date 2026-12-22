@@ -1,0 +1,149 @@
+[
+  {
+    "type": "turnStarted",
+    "turnId": "",
+    "origin": "agent"
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "item_0f6d2ac7-4404-4462-84c5-22a718e254c8_2",
+      "turnId": "",
+      "startedAt": 1797904000643,
+      "endedAt": null,
+      "kind": "agentMessage",
+      "text": ""
+    }
+  },
+  {
+    "type": "textDelta",
+    "itemId": "item_0f6d2ac7-4404-4462-84c5-22a718e254c8_2",
+    "text": "I need to delete the build folder."
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "item_0f6d2ac7-4404-4462-84c5-22a718e254c8_2",
+      "turnId": "",
+      "startedAt": 1797904000643,
+      "endedAt": 1797904000643,
+      "kind": "agentMessage",
+      "text": "I need to delete the build folder."
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "item_0f6d2ac7-4404-4462-84c5-22a718e254c8_3",
+      "turnId": "",
+      "startedAt": 1797904000643,
+      "endedAt": null,
+      "kind": "command",
+      "command": "rm -rf build",
+      "cwd": "<WORK>\\project",
+      "exitCode": null,
+      "outputTail": "",
+      "durationMs": null
+    }
+  },
+  {
+    "type": "approval",
+    "request": {
+      "requestId": "request",
+      "kind": "command",
+      "summary": "rm -rf build",
+      "details": {
+        "command": "rm -rf build",
+        "cwd": "<WORK>\\project",
+        "reason": "Delete the build folder"
+      },
+      "options": [
+        {
+          "id": "allowOnce",
+          "label": "Zezwól raz",
+          "kind": "allowOnce"
+        },
+        {
+          "id": "allowSession",
+          "label": "Zezwalaj w tej sesji",
+          "kind": "allowSession"
+        },
+        {
+          "id": "deny",
+          "label": "Odmów",
+          "kind": "deny"
+        },
+        {
+          "id": "cancel",
+          "label": "Anuluj",
+          "kind": "cancel"
+        }
+      ]
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "item_0f6d2ac7-4404-4462-84c5-22a718e254c8_3",
+      "turnId": "",
+      "startedAt": 1797904000643,
+      "endedAt": 1797904000643,
+      "kind": "command",
+      "command": "rm -rf build",
+      "cwd": "<WORK>\\project",
+      "exitCode": 0,
+      "outputTail": "",
+      "durationMs": 0
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "item_0f6d2ac7-4404-4462-84c5-22a718e254c8_4",
+      "turnId": "",
+      "startedAt": 1797904000643,
+      "endedAt": null,
+      "kind": "agentMessage",
+      "text": ""
+    }
+  },
+  {
+    "type": "textDelta",
+    "itemId": "item_0f6d2ac7-4404-4462-84c5-22a718e254c8_4",
+    "text": "The build folder is gone."
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "item_0f6d2ac7-4404-4462-84c5-22a718e254c8_4",
+      "turnId": "",
+      "startedAt": 1797904000643,
+      "endedAt": 1797904000643,
+      "kind": "agentMessage",
+      "text": "The build folder is gone."
+    }
+  },
+  {
+    "type": "usage",
+    "turnId": "",
+    "model": "gpt-fake",
+    "tokens": {
+      "inputUncached": 300,
+      "inputCached": 2400,
+      "cacheWrite5m": null,
+      "cacheWrite1h": null,
+      "output": 85,
+      "reasoning": 20
+    },
+    "reportedCostUsd": null,
+    "source": "provider-event"
+  },
+  {
+    "type": "turnEnded",
+    "turnId": "",
+    "status": {
+      "status": "completed"
+    },
+    "durationMs": 1
+  }
+]

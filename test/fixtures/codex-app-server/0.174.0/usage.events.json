@@ -1,0 +1,57 @@
+[
+  {
+    "type": "turnStarted",
+    "turnId": "",
+    "origin": "agent"
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "item_cced22f3-2fbc-4b72-9f64-6654daf662ba_2",
+      "turnId": "",
+      "startedAt": 1797904000932,
+      "endedAt": null,
+      "kind": "agentMessage",
+      "text": ""
+    }
+  },
+  {
+    "type": "textDelta",
+    "itemId": "item_cced22f3-2fbc-4b72-9f64-6654daf662ba_2",
+    "text": "This turn reports its usage."
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "item_cced22f3-2fbc-4b72-9f64-6654daf662ba_2",
+      "turnId": "",
+      "startedAt": 1797904000932,
+      "endedAt": 1797904000932,
+      "kind": "agentMessage",
+      "text": "This turn reports its usage."
+    }
+  },
+  {
+    "type": "usage",
+    "turnId": "",
+    "model": "gpt-fake",
+    "tokens": {
+      "inputUncached": 300,
+      "inputCached": 2400,
+      "cacheWrite5m": null,
+      "cacheWrite1h": null,
+      "output": 85,
+      "reasoning": 20
+    },
+    "reportedCostUsd": null,
+    "source": "provider-event"
+  },
+  {
+    "type": "turnEnded",
+    "turnId": "",
+    "status": {
+      "status": "completed"
+    },
+    "durationMs": 1
+  }
+]

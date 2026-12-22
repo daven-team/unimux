@@ -1,0 +1,204 @@
+[
+  {
+    "type": "turnStarted",
+    "turnId": "",
+    "origin": "agent"
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "item_be82b49c-de3a-465c-b139-6ddde6ac1bee_2",
+      "turnId": "",
+      "startedAt": 1797904000710,
+      "endedAt": null,
+      "kind": "agentMessage",
+      "text": ""
+    }
+  },
+  {
+    "type": "textDelta",
+    "itemId": "item_be82b49c-de3a-465c-b139-6ddde6ac1bee_2",
+    "text": "I will fix the greeting."
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "item_be82b49c-de3a-465c-b139-6ddde6ac1bee_2",
+      "turnId": "",
+      "startedAt": 1797904000710,
+      "endedAt": 1797904000710,
+      "kind": "agentMessage",
+      "text": "I will fix the greeting."
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "item_be82b49c-de3a-465c-b139-6ddde6ac1bee_3",
+      "turnId": "",
+      "startedAt": 1797904000710,
+      "endedAt": null,
+      "kind": "fileChange",
+      "changes": [
+        {
+          "path": "<WORK>\\project\\hello.txt",
+          "kind": "edit",
+          "unifiedDiff": "--- a/<WORK>\\project\\hello.txt\n+++ b/<WORK>\\project\\hello.txt\n@@ -1 +1 @@\n-Helo\n+Hello\n",
+          "stats": {
+            "added": 1,
+            "removed": 1
+          },
+          "truncated": false
+        },
+        {
+          "path": "<WORK>\\project\\notes.txt",
+          "kind": "add",
+          "unifiedDiff": "--- /dev/null\n+++ b/<WORK>\\project\\notes.txt\n@@ -0,0 +1,2 @@\n+first line\n+second line\n",
+          "stats": {
+            "added": 2,
+            "removed": 0
+          },
+          "truncated": false
+        }
+      ]
+    }
+  },
+  {
+    "type": "approval",
+    "request": {
+      "requestId": "request",
+      "kind": "fileChange",
+      "summary": "<WORK>\\project\\hello.txt, <WORK>\\project\\notes.txt",
+      "details": {
+        "changes": [
+          {
+            "path": "<WORK>\\project\\hello.txt",
+            "kind": "edit",
+            "unifiedDiff": "--- a/<WORK>\\project\\hello.txt\n+++ b/<WORK>\\project\\hello.txt\n@@ -1 +1 @@\n-Helo\n+Hello\n",
+            "stats": {
+              "added": 1,
+              "removed": 1
+            },
+            "truncated": false
+          },
+          {
+            "path": "<WORK>\\project\\notes.txt",
+            "kind": "add",
+            "unifiedDiff": "--- /dev/null\n+++ b/<WORK>\\project\\notes.txt\n@@ -0,0 +1,2 @@\n+first line\n+second line\n",
+            "stats": {
+              "added": 2,
+              "removed": 0
+            },
+            "truncated": false
+          }
+        ],
+        "reason": null,
+        "grantRoot": null
+      },
+      "options": [
+        {
+          "id": "allowOnce",
+          "label": "Zezwól raz",
+          "kind": "allowOnce"
+        },
+        {
+          "id": "allowSession",
+          "label": "Zezwalaj w tej sesji",
+          "kind": "allowSession"
+        },
+        {
+          "id": "deny",
+          "label": "Odmów",
+          "kind": "deny"
+        },
+        {
+          "id": "cancel",
+          "label": "Anuluj",
+          "kind": "cancel"
+        }
+      ]
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "item_be82b49c-de3a-465c-b139-6ddde6ac1bee_3",
+      "turnId": "",
+      "startedAt": 1797904000710,
+      "endedAt": 1797904000711,
+      "kind": "fileChange",
+      "changes": [
+        {
+          "path": "<WORK>\\project\\hello.txt",
+          "kind": "edit",
+          "unifiedDiff": "--- a/<WORK>\\project\\hello.txt\n+++ b/<WORK>\\project\\hello.txt\n@@ -1 +1 @@\n-Helo\n+Hello\n",
+          "stats": {
+            "added": 1,
+            "removed": 1
+          },
+          "truncated": false
+        },
+        {
+          "path": "<WORK>\\project\\notes.txt",
+          "kind": "add",
+          "unifiedDiff": "--- /dev/null\n+++ b/<WORK>\\project\\notes.txt\n@@ -0,0 +1,2 @@\n+first line\n+second line\n",
+          "stats": {
+            "added": 2,
+            "removed": 0
+          },
+          "truncated": false
+        }
+      ]
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "item_be82b49c-de3a-465c-b139-6ddde6ac1bee_4",
+      "turnId": "",
+      "startedAt": 1797904000711,
+      "endedAt": null,
+      "kind": "agentMessage",
+      "text": ""
+    }
+  },
+  {
+    "type": "textDelta",
+    "itemId": "item_be82b49c-de3a-465c-b139-6ddde6ac1bee_4",
+    "text": "Both files are done."
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "item_be82b49c-de3a-465c-b139-6ddde6ac1bee_4",
+      "turnId": "",
+      "startedAt": 1797904000711,
+      "endedAt": 1797904000711,
+      "kind": "agentMessage",
+      "text": "Both files are done."
+    }
+  },
+  {
+    "type": "usage",
+    "turnId": "",
+    "model": "gpt-fake",
+    "tokens": {
+      "inputUncached": 300,
+      "inputCached": 2400,
+      "cacheWrite5m": null,
+      "cacheWrite1h": null,
+      "output": 85,
+      "reasoning": 20
+    },
+    "reportedCostUsd": null,
+    "source": "provider-event"
+  },
+  {
+    "type": "turnEnded",
+    "turnId": "",
+    "status": {
+      "status": "completed"
+    },
+    "durationMs": 1
+  }
+]

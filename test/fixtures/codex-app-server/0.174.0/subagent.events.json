@@ -1,0 +1,123 @@
+[
+  {
+    "type": "turnStarted",
+    "turnId": "",
+    "origin": "agent"
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "item_91bef344-fb7f-4429-9ad3-d25ae6c70f1e_2",
+      "turnId": "",
+      "startedAt": 1797904000811,
+      "endedAt": null,
+      "kind": "agentMessage",
+      "text": ""
+    }
+  },
+  {
+    "type": "textDelta",
+    "itemId": "item_91bef344-fb7f-4429-9ad3-d25ae6c70f1e_2",
+    "text": "A subagent will look at this."
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "item_91bef344-fb7f-4429-9ad3-d25ae6c70f1e_2",
+      "turnId": "",
+      "startedAt": 1797904000811,
+      "endedAt": 1797904000811,
+      "kind": "agentMessage",
+      "text": "A subagent will look at this."
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "item_91bef344-fb7f-4429-9ad3-d25ae6c70f1e_3",
+      "turnId": "",
+      "startedAt": 1797904000811,
+      "endedAt": null,
+      "kind": "subagent",
+      "name": "agent",
+      "description": "Review the last change and report problems.",
+      "status": "running"
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "item_91bef344-fb7f-4429-9ad3-d25ae6c70f1e_3",
+      "turnId": "",
+      "startedAt": 1797904000811,
+      "endedAt": null,
+      "kind": "subagent",
+      "name": "agent",
+      "description": "Review the last change and report problems.",
+      "status": "running"
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "item_91bef344-fb7f-4429-9ad3-d25ae6c70f1e_3",
+      "turnId": "",
+      "startedAt": 1797904000811,
+      "endedAt": 1797904000812,
+      "kind": "subagent",
+      "name": "agent",
+      "description": "Review the last change and report problems.",
+      "status": "done"
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "item_91bef344-fb7f-4429-9ad3-d25ae6c70f1e_5",
+      "turnId": "",
+      "startedAt": 1797904000812,
+      "endedAt": null,
+      "kind": "agentMessage",
+      "text": ""
+    }
+  },
+  {
+    "type": "textDelta",
+    "itemId": "item_91bef344-fb7f-4429-9ad3-d25ae6c70f1e_5",
+    "text": "The review found nothing."
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "item_91bef344-fb7f-4429-9ad3-d25ae6c70f1e_5",
+      "turnId": "",
+      "startedAt": 1797904000812,
+      "endedAt": 1797904000812,
+      "kind": "agentMessage",
+      "text": "The review found nothing."
+    }
+  },
+  {
+    "type": "usage",
+    "turnId": "",
+    "model": "gpt-fake",
+    "tokens": {
+      "inputUncached": 300,
+      "inputCached": 2400,
+      "cacheWrite5m": null,
+      "cacheWrite1h": null,
+      "output": 85,
+      "reasoning": 20
+    },
+    "reportedCostUsd": null,
+    "source": "provider-event"
+  },
+  {
+    "type": "turnEnded",
+    "turnId": "",
+    "status": {
+      "status": "completed"
+    },
+    "durationMs": 2
+  }
+]
