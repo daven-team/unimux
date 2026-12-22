@@ -1,0 +1,46 @@
+[
+  {
+    "type": "turnStarted",
+    "turnId": "",
+    "origin": "agent"
+  },
+  {
+    "type": "textDelta",
+    "itemId": "local:1:0",
+    "text": "Done."
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:1:0",
+      "turnId": "",
+      "startedAt": 1800000000000,
+      "endedAt": 1800000000000,
+      "kind": "agentMessage",
+      "text": "Done."
+    }
+  },
+  {
+    "type": "usage",
+    "turnId": "",
+    "model": "local/demo-large",
+    "tokens": {
+      "inputUncached": 200,
+      "inputCached": 1000,
+      "cacheWrite5m": 0,
+      "cacheWrite1h": 0,
+      "output": 80,
+      "reasoning": 20
+    },
+    "reportedCostUsd": 0.0021,
+    "source": "provider-event"
+  },
+  {
+    "type": "turnEnded",
+    "turnId": "",
+    "status": {
+      "status": "completed"
+    },
+    "durationMs": 0
+  }
+]

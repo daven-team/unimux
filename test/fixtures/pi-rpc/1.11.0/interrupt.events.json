@@ -1,0 +1,31 @@
+[
+  {
+    "type": "turnStarted",
+    "turnId": "",
+    "origin": "agent"
+  },
+  {
+    "type": "textDelta",
+    "itemId": "local:1:0",
+    "text": "A long "
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:1:0",
+      "turnId": "",
+      "startedAt": 1800000000000,
+      "endedAt": 1800000000000,
+      "kind": "agentMessage",
+      "text": "A long "
+    }
+  },
+  {
+    "type": "turnEnded",
+    "turnId": "",
+    "status": {
+      "status": "interrupted"
+    },
+    "durationMs": 0
+  }
+]

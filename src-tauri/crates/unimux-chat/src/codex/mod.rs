@@ -4,7 +4,7 @@
 mod approval;
 pub mod host;
 pub mod map;
-mod patch;
+pub(crate) mod patch;
 pub mod session;
 
 pub use session::CodexAdapter;

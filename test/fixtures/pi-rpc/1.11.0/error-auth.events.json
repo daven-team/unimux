@@ -1,0 +1,17 @@
+[
+  {
+    "type": "turnStarted",
+    "turnId": "",
+    "origin": "agent"
+  },
+  {
+    "type": "turnEnded",
+    "turnId": "",
+    "status": {
+      "status": "failed",
+      "kind": "auth",
+      "message": "401: {\"message\":\"Incorrect API key provided.\",\"type\":\"authentication_error\"}"
+    },
+    "durationMs": 0
+  }
+]

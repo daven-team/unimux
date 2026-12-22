@@ -108,11 +108,13 @@ impl HostPool {
     }
 }
 
-/// The provider processes shared between threads.
+/// The provider processes shared between threads. A Pi process serves one thread; the pool only finds one to ask for the
+/// models.
 #[derive(Debug, Default)]
 pub struct HostPools {
     pub codex: HostPool,
     pub acp: HostPool,
+    pub pi: HostPool,
 }
 
 impl HostPools {

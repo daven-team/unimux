@@ -1,0 +1,1 @@
+{"phase":"turn","n":"*","steps":[{"text":"This turn reports its usage."},{"end":{"usage":{"input":300,"output":85,"cacheRead":2400,"cacheWrite":100,"cacheWrite1h":40,"reasoning":20,"cost":0.0125}}}]}

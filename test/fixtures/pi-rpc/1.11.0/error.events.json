@@ -1,0 +1,17 @@
+[
+  {
+    "type": "turnStarted",
+    "turnId": "",
+    "origin": "agent"
+  },
+  {
+    "type": "turnEnded",
+    "turnId": "",
+    "status": {
+      "status": "failed",
+      "kind": "provider",
+      "message": "400: {\"message\":\"The request was refused.\",\"type\":\"invalid_request_error\"}"
+    },
+    "durationMs": 0
+  }
+]

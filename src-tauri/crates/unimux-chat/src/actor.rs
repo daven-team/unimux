@@ -87,6 +87,12 @@ pub(crate) enum Cmd {
     Flush {
         reply: Reply<()>,
     },
+    /// The service has something to say in the thread.
+    Notice {
+        level: NoticeLevel,
+        key: &'static str,
+        params: Vec<(&'static str, String)>,
+    },
     /// The broker settled a request of this thread (user, timeout or closed).
     ApprovalDone {
         id: RequestId,
@@ -552,6 +558,7 @@ impl Actor {
                 self.flush();
                 let _ = reply.send(());
             }
+            Cmd::Notice { level, key, params } => self.notice_with(level, key, &params),
             Cmd::ApprovalDone { id, outcome } => self.on_approval_done(id, outcome),
             Cmd::Decided { generation, adapter_id, decision } => {
                 if generation == self.generation

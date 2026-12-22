@@ -58,7 +58,8 @@ fn from_content(path: &str, kind: FileChangeKind, content: &str) -> (String, Fil
     (out, stats, false)
 }
 
-fn from_hunks(path: &str, old_path: Option<&str>, diff: &str) -> (String, FileStats, bool) {
+/// The headers and the hunks of `diff` as one capped diff, with its line counts.
+pub(crate) fn from_hunks(path: &str, old_path: Option<&str>, diff: &str) -> (String, FileStats, bool) {
     // A renamed file may name its new path once more after the hunks.
     let diff = diff.strip_suffix(path).and_then(|d| d.strip_suffix("\n\nMoved to: ")).unwrap_or(diff);
     let mut stats = FileStats::default();

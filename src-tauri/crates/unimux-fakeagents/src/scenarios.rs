@@ -40,12 +40,18 @@ const FAKE_ACP: &[(&str, &str)] = files!("fake-acp":
     "usage", "auth-required", "resume",
 );
 
+/// Pi asks for no approvals and has no messages for questions, plans, rate limits and subagents.
+const FAKE_PI: &[(&str, &str)] = files!("fake-pi":
+    "stream-text", "tool-calls", "file-edit", "error", "crash-mid-turn", "slow-stream", "usage", "resume",
+);
+
 /// The text of scenario `name` of `binary`.
 pub fn text(binary: &str, name: &str) -> Option<&'static str> {
     let files = match binary {
         "fake-claude" => FAKE_CLAUDE,
         "fake-codex-app-server" => FAKE_CODEX,
         "fake-acp" => FAKE_ACP,
+        "fake-pi" => FAKE_PI,
         _ => return None,
     };
     files.iter().find(|(n, _)| *n == name).map(|(_, text)| *text)

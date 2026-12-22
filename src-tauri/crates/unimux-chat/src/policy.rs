@@ -7,8 +7,9 @@ use std::time::Duration;
 use tokio::time::Instant;
 use unimux_providers::blocklist::{BlockEntry, blocked};
 use unimux_providers::version::meets_min;
-use unimux_providers::{ProviderDescriptor, ProviderId};
+use unimux_providers::{AgentTransport, ProviderDescriptor, ProviderId};
 
+use crate::adapter::PermissionLevel;
 use crate::ids::ThreadId;
 use crate::thread::{ChatThread, ModelInfo};
 
@@ -24,6 +25,17 @@ pub const AUTO_CONTINUE_EVERY: Duration = Duration::from_secs(120);
 pub const CONTINUE_TEXT: &str = "continue";
 /// "Spawns in the last minute" of `live_counts`.
 pub const SPAWN_MINUTE_MS: i64 = 60_000;
+
+/// Whether the providers of `transport` ask for approvals. Pi has no such question: its tools always run.
+pub fn asks_approval(transport: Option<AgentTransport>) -> bool {
+    transport != Some(AgentTransport::PiRpc)
+}
+
+/// The permission level a thread really has when it asks for `level`; also `SpawnRequest::target_permission`, so an agent
+/// cannot get around the user with a provider that asks nobody (`caps::decide` refuses `Full`).
+pub fn permission_for(transport: Option<AgentTransport>, level: PermissionLevel) -> PermissionLevel {
+    if asks_approval(transport) { level } else { PermissionLevel::Full }
+}
 
 /// What a live session is doing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

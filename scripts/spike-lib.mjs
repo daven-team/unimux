@@ -365,7 +365,7 @@ export function fixtureFiles(root) {
       else if (name.endsWith('.jsonl')) out.push(p);
     }
   };
-  for (const sub of ['claude-stream-json', 'codex-app-server', 'acp']) {
+  for (const sub of ['claude-stream-json', 'codex-app-server', 'acp', 'pi-rpc']) {
     const dir = join(root, sub);
     if (existsSync(dir)) walk(dir);
   }

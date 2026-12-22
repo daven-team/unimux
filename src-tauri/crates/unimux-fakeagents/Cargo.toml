@@ -19,6 +19,10 @@ path = "src/bin/fake-codex-app-server.rs"
 name = "fake-acp"
 path = "src/bin/fake-acp.rs"
 
+[[bin]]
+name = "fake-pi"
+path = "src/bin/fake-pi.rs"
+
 # The fakes stay small and stand alone: no unimux crate here, only in the tests.
 [dependencies]
 serde_json.workspace = true

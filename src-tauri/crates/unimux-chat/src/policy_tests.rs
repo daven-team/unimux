@@ -6,8 +6,8 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use super::*;
-use crate::adapter::{AdapterCaps, ApprovalDecision, ChatErrorCode, SendMode};
-use crate::event::{FailKind, SessionEndReason, ThreadEvent, TurnStatus};
+use crate::adapter::{AdapterCaps, ApprovalDecision, ChatErrorCode, PermissionLevel, SendMode};
+use crate::event::{FailKind, SessionEndReason, ThreadEvent, TurnOrigin, TurnStatus};
 use crate::notices;
 use crate::testing::{FakeDeps, ScriptStep, command_request, harness, harness_deps, harness_with, input, pid};
 use crate::thread::{StartThreadRequest, ThreadFilter, ThreadStatus};
@@ -407,4 +407,34 @@ fn local_midnight_is_within_a_day_before_now() {
     let now = 1_766_300_000_000;
     let midnight = local_midnight_ms(now);
     assert!(midnight <= now && now - midnight < 86_400_000 + 3_600_000, "{midnight} {now}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_provider_that_asks_nobody_runs_with_full_access_and_says_so() {
+    let h = harness(AdapterCaps::all());
+    let request = |provider: &str| StartThreadRequest {
+        project_id: "p1".into(),
+        provider: Some(pid(provider)),
+        permission: Some(PermissionLevel::Ask),
+        ..Default::default()
+    };
+    let pi = h.svc.start(StartThreadRequest { initial_message: Some(input("go")), ..request("pi") }).await.unwrap();
+    h.settle().await;
+    assert_eq!(pi.permission, PermissionLevel::Full);
+    assert_eq!(h.factory.specs()[0].permission, PermissionLevel::Full);
+    let page = h.svc.read(&pi.id, None).await.unwrap();
+    let events: Vec<ThreadEvent> = page.events.into_iter().map(|e| e.event).collect();
+    let params = BTreeMap::from([("provider".to_string(), "Pi".to_string())]);
+    assert_eq!(notice_keys(&events), [(notices::NO_APPROVALS.to_string(), params)]);
+    assert_eq!(events[0].type_name(), "notice");
+    h.svc.set_permission(&pi.id, PermissionLevel::Auto).await.unwrap();
+    assert_eq!(h.thread(&pi.id).permission, PermissionLevel::Full);
+
+    let claude = h.svc.start(request("claude")).await.unwrap();
+    assert_eq!(claude.permission, PermissionLevel::Ask);
+    assert!(h.svc.read(&claude.id, None).await.unwrap().events.is_empty());
+
+    let agent = StartThreadRequest { origin: Some(TurnOrigin::Agent), ..request("pi") };
+    assert_eq!(h.svc.start(agent).await.unwrap_err().code, ChatErrorCode::Refused);
+    assert_eq!(h.svc.list(&ThreadFilter::default()).len(), 2);
 }

@@ -1,0 +1,65 @@
+[
+  {
+    "type": "turnStarted",
+    "turnId": "",
+    "origin": "agent"
+  },
+  {
+    "type": "usage",
+    "turnId": "",
+    "model": "local/demo-large",
+    "tokens": {
+      "inputUncached": 200,
+      "inputCached": 1000,
+      "cacheWrite5m": 0,
+      "cacheWrite1h": 0,
+      "output": 80,
+      "reasoning": 20
+    },
+    "reportedCostUsd": 0.0021,
+    "source": "provider-event"
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "local:1:call_bash_0",
+      "turnId": "",
+      "startedAt": 1800000000000,
+      "endedAt": null,
+      "kind": "command",
+      "command": "echo started; sleep 30",
+      "cwd": "/p",
+      "exitCode": null,
+      "outputTail": "",
+      "durationMs": null
+    }
+  },
+  {
+    "type": "itemDelta",
+    "itemId": "local:1:call_bash_0",
+    "outputTail": "started\n"
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:1:call_bash_0",
+      "turnId": "",
+      "startedAt": 1800000000000,
+      "endedAt": 1800000000000,
+      "kind": "command",
+      "command": "echo started; sleep 30",
+      "cwd": "/p",
+      "exitCode": null,
+      "outputTail": "started\n\n\nCommand aborted",
+      "durationMs": 921
+    }
+  },
+  {
+    "type": "turnEnded",
+    "turnId": "",
+    "status": {
+      "status": "interrupted"
+    },
+    "durationMs": 0
+  }
+]
