@@ -14,7 +14,7 @@ use unimux_agents::cli::status::{
 };
 use unimux_agents::cli::system::{process_env, read_registry_path};
 use unimux_agents::launch::direct::piped_program;
-use unimux_agents::launch::user_mcp::{EnvPair, McpTransport, ResolvedMcpServer};
+use unimux_agents::launch::user_mcp::{EnvPair, FilledMcpServer, McpTransport, ResolvedMcpServer};
 use unimux_core::js_json;
 use unimux_exec::{LineReader, MAX_LINE, PipedChild, PipedOptions, Program, spawn_piped};
 use unimux_net::{FetchError, HttpClient, Method, Request, Url};
@@ -232,7 +232,7 @@ async fn probe_child(child: PipedChild) -> (Result<Vec<String>, String>, String)
 
 /// Starts a stdio server with its variables and secrets in the environment.
 async fn start(server: &ResolvedMcpServer, cwd: Option<&Path>) -> Result<PipedChild, String> {
-    let (command, args) = (server.def.command.clone().unwrap_or_default(), server.def.args.clone());
+    let FilledMcpServer { command, args, env, .. } = server.filled();
     let dir = cwd.map(Path::to_path_buf);
     let lookup = move || {
         let env = clean_env(&process_env());
@@ -242,7 +242,7 @@ async fn start(server: &ResolvedMcpServer, cwd: Option<&Path>) -> Result<PipedCh
         Ok::<(Program, String), &str>((program, join_path(&path, Os::current())))
     };
     let (program, path) = tokio::task::spawn_blocking(lookup).await.map_err(|_| NOT_STARTED)??;
-    let own = server.def.env.iter().chain(&server.secret_values).map(|p| (p.name.as_str().into(), p.value.as_str().into()));
+    let own = env.into_iter().map(|p| (p.name.into(), p.value.into()));
     let options = PipedOptions {
         cwd: cwd.map(Path::to_path_buf),
         extra_env: std::iter::once(("PATH".into(), path.into())).chain(own).collect(),
@@ -302,9 +302,8 @@ struct HttpLink<'a> {
 }
 
 async fn probe_http(server: &ResolvedMcpServer, http: &HttpClient) -> Result<Vec<String>, String> {
-    let url = Url::parse(server.def.url.as_deref().unwrap_or_default()).map_err(|_| BAD_ADDRESS)?;
-    let value = |name: &str| server.secret_values.iter().chain(&server.def.env).find(|p| p.name == name).map(|p| p.value.clone());
-    let headers = server.def.headers_from_env.iter().filter_map(|h| Some((h.header.clone(), value(&h.env)?))).collect();
+    let FilledMcpServer { url, headers, .. } = server.filled();
+    let url = Url::parse(&url).map_err(|_| BAD_ADDRESS)?;
     let mut link = HttpLink { http, url, headers, session: None, version: None, last_id: 0 };
     let outcome = bounded(list_tools(&mut link)).await;
     link.end_session();

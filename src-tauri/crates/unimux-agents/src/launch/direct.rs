@@ -93,6 +93,9 @@ pub fn cli_args(profile: &Profile, opts: &LaunchOptions) -> Option<Vec<String>> 
                 push("--mcp-config");
                 push(path);
             }
+            if opts.strict_mcp {
+                push("--strict-mcp-config");
+            }
             if !system.is_empty() {
                 push("--append-system-prompt");
                 push(&system);

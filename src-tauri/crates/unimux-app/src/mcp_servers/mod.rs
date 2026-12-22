@@ -4,6 +4,7 @@
 //! test of a server ([`probe`]). [`import`] reads the servers the user has in other places.
 
 pub mod import;
+mod literals;
 pub mod probe;
 
 use std::sync::Arc;
@@ -12,6 +13,7 @@ use serde_json::Value;
 use unimux_agents::launch::user_mcp::{self, EnvPair, McpScopeQuery, McpServerDef, ResolvedMcpServer};
 use unimux_chat::ChatDeps;
 use unimux_core::i18n::translate;
+use unimux_mcp::catalog::McpClientKind;
 
 use crate::chat_wiring::AppChatDeps;
 use crate::context::AppContext;
@@ -29,14 +31,16 @@ impl McpServersService {
     }
 
     /// The servers with the values of their secrets, and the names of those left out because an earlier one uses the same
-    /// secret variable. May open the OS key store: not on the main thread.
+    /// secret variable. A secret nobody typed gets the value of the user's environment, as a CLI started there would. May
+    /// open the OS key store: not on the main thread.
     pub fn resolve(&self, defs: Vec<McpServerDef>) -> (Vec<ResolvedMcpServer>, Vec<String>) {
         let resolved = defs.into_iter().map(|def| {
             let saved = if def.secret_env.is_empty() { Vec::new() } else { self.vault.env_for(&def.id) };
             // The vault compares names without case; the server gets the name it declares.
             let value = |name: &String| {
-                let (_, value) = saved.iter().find(|(n, _)| n.eq_ignore_ascii_case(name))?;
-                Some(EnvPair { name: name.clone(), value: value.clone() })
+                let saved = saved.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, value)| value.clone());
+                let value = saved.or_else(|| std::env::var(name).ok().filter(|v| !v.is_empty()))?;
+                Some(EnvPair { name: name.clone(), value })
             };
             ResolvedMcpServer { secret_values: def.secret_env.iter().filter_map(value).collect(), def }
         });
@@ -87,13 +91,16 @@ pub fn ensure(ctx: &Arc<AppContext>) -> Arc<McpServersService> {
         .clone()
 }
 
-/// The user's servers for a session in the project, with their secrets; a server that is left out is told in a notice.
-/// Without servers in the settings nothing is read or opened. Blocks like [`McpServersService::resolve`].
+/// The user's servers for a session in the project, with their secrets; a server that is left out is told in a notice. `taken`
+/// are the variables the agent has from its provider's settings: no secret replaces one. Without servers in the settings
+/// nothing is read or opened. Blocks like [`McpServersService::resolve`].
 pub fn for_session(
     ctx: &Arc<AppContext>,
     project_id: Option<&str>,
     agent_ref: Option<&str>,
     profile_id: Option<&str>,
+    client: McpClientKind,
+    taken: &[String],
 ) -> Vec<ResolvedMcpServer> {
     let defs = user_mcp::servers_of(&ctx.state.get());
     if defs.is_empty() {
@@ -108,14 +115,26 @@ pub fn for_session(
     }
     let (servers, skipped) = ensure(ctx).resolve(defs);
     for name in skipped {
-        notice(ctx, "Pominięto serwer MCP {name}: ta sama zmienna sekretna jest już używana.", &name);
+        notice(ctx, "Pominięto serwer MCP {name}: ta sama zmienna sekretna jest już używana.", &[("name", &name)]);
+    }
+    let (servers, skipped) = user_mcp::split_taken(servers, taken);
+    for (name, variable) in skipped {
+        notice(ctx, unimux_chat::notices::MCP_SERVER_TAKEN, &[("name", &name), ("variable", &variable)]);
+    }
+    if client != McpClientKind::Codex {
+        return servers;
+    }
+    let (servers, skipped) = user_mcp::split_for_codex(servers);
+    for name in skipped {
+        let key = "Pominięto serwer MCP {name}: Codex nie wstawi sekretu do jego polecenia, argumentów, adresu ani zmiennej.";
+        notice(ctx, key, &[("name", &name)]);
     }
     servers
 }
 
-/// Tells the user in a toast that the session starts without the server `name`.
-pub fn notice(ctx: &AppContext, key: &str, name: &str) {
-    ctx.app_notice(&translate(&crate::lifecycle::language(ctx), key, &[("name", name)]));
+/// Tells the user in a toast that the session starts without a server.
+pub fn notice(ctx: &AppContext, key: &str, params: &[(&str, &str)]) {
+    ctx.app_notice(&translate(&crate::lifecycle::language(ctx), key, params));
 }
 
 #[cfg(test)]
@@ -162,9 +181,19 @@ mod tests {
         assert_eq!(values(vec![typed("GH_TOKEN", "typed"), typed("NEW", "n")]), [pair("GH_TOKEN", "typed"), pair("NEW", "n")]);
         assert_eq!(service.secret_names("s1"), ["GH_TOKEN"]);
 
-        let names = |project| for_session(&ctx, Some(project), None, None).into_iter().map(|s| s.def.name).collect::<Vec<_>>();
-        assert_eq!(names("p1"), ["gh"]);
-        assert_eq!(names("p2"), ["copy"]);
+        let names = |project, taken: &[String]| {
+            let servers = for_session(&ctx, Some(project), None, None, McpClientKind::Claude, taken);
+            servers.into_iter().map(|s| s.def.name).collect::<Vec<_>>()
+        };
+        assert_eq!(names("p1", &[]), ["gh"]);
+        assert_eq!(names("p2", &[]), ["copy"]);
+        // The provider's settings already set the variable.
+        assert!(names("p1", &["GH_TOKEN".into()]).is_empty());
+
+        // A secret nobody typed: the value of the environment (cargo sets this one).
+        form.secret_env = vec!["CARGO_PKG_NAME".into(), "UNIMUX_NOT_SET".into()];
+        let inherited = user_mcp::process_env(&service.resolve(vec![form]).0);
+        assert_eq!(inherited, [pair("CARGO_PKG_NAME", env!("CARGO_PKG_NAME"))]);
 
         service.prune(&ctx.state.get());
         assert!(service.secret_names("gone").is_empty());

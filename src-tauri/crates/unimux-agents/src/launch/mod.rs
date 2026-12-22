@@ -207,6 +207,9 @@ pub struct LaunchOptions {
     pub agent_instructions: Option<String>,
     /// 1.3.0: a provider beyond Claude and Codex: the file with these instructions, for a CLI with a flag for one.
     pub append_prompt_file: Option<std::path::PathBuf>,
+    /// 1.3.0: the cell's catalog agent uses only the MCP servers unimux names (Claude's `--strict-mcp-config`; Codex has no
+    /// such switch).
+    pub strict_mcp: bool,
 }
 
 fn truthy(s: &Option<String>) -> Option<&str> {
@@ -419,6 +422,9 @@ pub fn build_cli_command(profile: &Profile, opts: &LaunchOptions) -> Result<Opti
             if let Some(path) = opts.mcp.as_ref().and_then(|m| m.claude_config_path.as_deref()).filter(|p| !p.is_empty()) {
                 parts.push("--mcp-config".into());
                 parts.push(shell_quote(path, shell));
+            }
+            if opts.strict_mcp {
+                parts.push("--strict-mcp-config".into());
             }
             // One argument, never variadic: it may stand before --mcp-config.
             if !system.is_empty() {

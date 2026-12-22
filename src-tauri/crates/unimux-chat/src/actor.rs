@@ -922,11 +922,23 @@ impl Actor {
         let client = client_kind(transport);
         let mut mcp = deps.issue_mcp(&self.thread, client);
         let user_servers = deps.mcp_servers_for(&thread.project_id, &thread.agent_ref, client);
-        let user_secrets = user_mcp::process_env(&user_mcp::from_grant_json(&user_servers));
-        mcp.servers.extend(user_servers);
+        let mut user_servers = user_mcp::from_grant_json(&user_servers);
+        // An ACP agent gets the values inside `session/new`: they are no variables of its process.
+        if client != McpClientKind::Acp {
+            let taken: Vec<String> = env.iter().map(|(name, _)| name.clone()).collect();
+            let (kept, left_out) = user_mcp::split_taken(user_servers, &taken);
+            for (name, variable) in left_out {
+                self.notice_with(NoticeLevel::Warning, notices::MCP_SERVER_TAKEN, &[("name", name), ("variable", variable)]);
+            }
+            user_servers = kept;
+        }
+        let user_secrets = match client {
+            McpClientKind::Codex => user_mcp::codex_env(&user_servers),
+            _ => user_mcp::process_env(&user_servers),
+        };
+        mcp.servers.extend(user_mcp::to_grant_json(&user_servers));
         let mut secrets: Vec<String> =
             env.iter().chain(&user_secrets).map(|(_, v)| v.clone()).filter(|v| v.chars().count() >= MIN_SECRET_CHARS).collect();
-        // An ACP agent gets the values inside `session/new`: its process does not need them.
         if client != McpClientKind::Acp {
             env.extend(user_secrets);
         }

@@ -1,7 +1,7 @@
 /** What the form of an MCP server edits, what is wrong with it, and how it becomes a definition for the settings. */
 import { translate, type MessageKey, type MessageParams } from '../../../shared/i18n';
 import {
-  isMcpEnvName, MAX_SERVERS, MCP_HEADER, MCP_NAME, MCP_URL, normalizeMcpServers, RESERVED_ENV_NAMES, RESERVED_MCP_NAME, type McpServerDef,
+  isAgentEnv, isMcpEnvName, isReservedMcpEnv, MAX_SERVERS, MCP_HEADER, MCP_NAME, MCP_URL, normalizeMcpServers, RESERVED_MCP_NAME, type McpServerDef,
 } from '../../../shared/mcpServers';
 
 /** A server someone proposes (an agent through MCP): names of what is secret, never values. */
@@ -53,7 +53,9 @@ export const sameVariable = (a: string, b: string): boolean => a.toUpperCase() =
 /** `<SERVER>_<HEADER>`: the variable of a header's value, named as the import names it. */
 function headerVariable(server: string, header: string): string {
   const name = `${server}_${header}`.toUpperCase().replace(/[^A-Z0-9]/g, '_');
-  return (/^\d/.test(name) ? `_${name}` : name).slice(0, 128);
+  // A server called `openai` or `mc`: the agent reads such variables itself.
+  const isTaken = isAgentEnv(name) || isReservedMcpEnv(name);
+  return (isTaken ? `MCP_${name}` : /^\d/.test(name) ? `_${name}` : name).slice(0, 128);
 }
 
 /** The form of a server; without one a new form, empty or filled from a draft. */
@@ -115,7 +117,7 @@ function nameProblem(name: string, others: readonly McpServerDef[]): MessageKey 
 }
 
 function variableProblem(name: string, taken: readonly string[]): MessageKey | null {
-  if (RESERVED_ENV_NAMES.includes(name.toUpperCase())) return 'Tej zmiennej nie można ustawić';
+  if (isReservedMcpEnv(name)) return 'Tej zmiennej nie można ustawić';
   if (!isMcpEnvName(name)) return 'Nieprawidłowa nazwa zmiennej';
   return taken.some((t) => sameVariable(t, name)) ? 'Ta zmienna już jest na liście' : null;
 }
@@ -133,10 +135,15 @@ export function findProblems(form: McpServerForm, others: readonly McpServerDef[
     form[field].forEach((variable, row) => {
       if (!variable.name && !variable.value) return;
       const key = variableProblem(variable.name, taken);
+      const isAgents = !key && field === 'secretEnv' && isAgentEnv(variable.name);
       if (key) problems.push({ field, row, key });
+      if (isAgents) {
+        const secret = `MCP_${variable.name}`.slice(0, 128);
+        problems.push({ field, row, key: 'Zmiennej {name} używa sam agent. Nazwij sekret np. {secret}, a zmiennej środowiskowej {name} daj wartość {reference}.', params: { name: variable.name, secret, reference: `\${${secret}}` } });
+      }
       taken.push(variable.name);
       const owner = field === 'secretEnv' && others.find((d) => d.secretEnv?.some((s) => sameVariable(s, variable.name)));
-      if (!key && owner) problems.push({ field, row, key: 'Zmienną sekretną {name} ma już serwer {server}', params: { name: variable.name, server: owner.name } });
+      if (!key && !isAgents && owner) problems.push({ field, row, key: 'Zmienną sekretną {name} ma już serwer {server}', params: { name: variable.name, server: owner.name } });
     });
   }
   if (form.transport === 'http') {
