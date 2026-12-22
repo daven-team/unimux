@@ -62,12 +62,12 @@ export function openThread(id: string): void {
   show(id);
 }
 
-/** An empty chat with an agent in the active project; nothing starts before the first message. */
-export function openDraft(agentRef: string): void {
-  const { activeProjectId, settings } = getS();
-  if (!activeProjectId) return;
+/** An empty chat with an agent in a project (the active one by default); nothing starts before the first message. */
+export function openDraft(agentRef: string, projectId: string | null = getS().activeProjectId): void {
+  const { settings } = getS();
+  if (!projectId) return;
   showTerminalTabs();
-  const draft = { agentRef, projectId: activeProjectId, model: null, permission: agentModeSettingsOf(settings).defaultPermission };
+  const draft = { agentRef, projectId, model: null, permission: agentModeSettingsOf(settings).defaultPermission };
   useAgentUi.setState({ visibleThreadId: null, draft, selectedAgentRef: agentRef });
 }
 

@@ -1,14 +1,9 @@
-/** One thread model as an external store, and the hooks that read it. The dispatcher (`wire.ts`) owns and fills the stores. */
+/** The hooks that read a thread model from its external store (`ThreadStore`). The dispatcher (`wire.ts`) owns and fills the stores. */
 import { useMemo, useSyncExternalStore } from 'react';
 import type { ApprovalRequest } from '../../../shared/chatEvents';
+import type { AgentDraftTarget } from './openThread';
 import { pendingApprovalKeys, rowsOf, type ChatRow, type Entry, type ThreadModel } from './threadModel';
 import { chatWire } from './wire';
-
-export interface ThreadStore {
-  /** The current model; empty until the thread was shown, and again some time after it was left. */
-  get(): ThreadModel;
-  subscribe(fn: () => void): () => void;
-}
 
 /** `read` picks what the component draws, as the same value while it did not change: only a new one renders again. */
 export function useThreadValue<T>(threadId: string, read: (m: ThreadModel) => T): T {
@@ -42,4 +37,9 @@ export function usePendingApprovals(threadId: string): readonly ApprovalRequest[
       return entry?.kind === 'approval' ? [entry.request] : [];
     });
   }, [threadId, keys]);
+}
+
+/** `openAgentDraft` of `openThread.ts`, for the rest of the app; loaded on demand, as it needs the whole app around the chat. */
+export async function openAgentDraft(target: AgentDraftTarget, text: string): Promise<void> {
+  return (await import('./openThread')).openAgentDraft(target, text);
 }

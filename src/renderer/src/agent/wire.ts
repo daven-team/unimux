@@ -10,7 +10,13 @@ import type { ChatResult, ChatWireBatch, ThreadPage } from '../../../shared/chat
 import type { ThreadEvent } from '../../../shared/chatEvents';
 import { takeChatPort } from './chatPort';
 import { applyEvents, applyPage, createThreadModel, trimToTail, trimWhileBrowsing, type ThreadModel } from './threadModel';
-import type { ThreadStore } from './threadStore';
+
+/** One thread model as an external store. */
+export interface ThreadStore {
+  /** The current model; empty until the thread was shown, and again some time after it was left. */
+  get(): ThreadModel;
+  subscribe(fn: () => void): () => void;
+}
 
 export interface WireDeps {
   /** Runs `cb` once, with the next frame. */

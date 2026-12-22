@@ -17,7 +17,7 @@ import { cx } from '../ui/cx';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { Textarea } from '../ui/Textarea';
 import { BUILTIN } from './agentDirectory';
-import { useAgent } from './agentUi';
+import { useAgent, useAgentUi } from './agentUi';
 import { chatError, chatFailure } from './chatCall';
 import { failureOf } from './chatErrors';
 import { ChatFailureNote } from './ChatFailureNote';
@@ -74,6 +74,17 @@ function MessageBox({ id, field, place, transport, onSend, children }: MessageBo
   }, [field]);
   // A text that was left here is continued at its end.
   useLayoutEffect(() => field.current?.setSelectionRange(text.length, text.length), []);
+  // A text prepared for this composer takes the place of what was in it; the user sends it. A message that starts a thread stays whole.
+  const seed = useAgentUi(({ composerSeed }) => (composerSeed?.key === id ? composerSeed.text : null));
+  useLayoutEffect(() => {
+    if (seed === null || starting) return;
+    // The caret waits for the render that puts the text in the field.
+    if (text !== seed) return changeContent(id, { text: seed });
+    setSlash(false);
+    useAgentUi.setState({ composerSeed: null });
+    field.current?.focus();
+    field.current?.setSelectionRange(seed.length, seed.length);
+  }, [id, field, seed, starting, text]);
 
   function send(): void {
     if (starting || !text.trim() && attachments.length === 0) return;
