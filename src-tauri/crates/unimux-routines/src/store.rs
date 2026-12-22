@@ -42,8 +42,8 @@ impl RoutineStore {
     /// Reads the file (nothing is created). A damaged one is kept as a backup next to it; the file of a newer version, and one
     /// that cannot be read, is never written.
     pub fn open(path: PathBuf) -> RoutineStore {
-        let (data, read_only) = load(&path);
-        RoutineStore { path, read_only, data }
+        let (raw, read_only) = read_versioned(&path, FILE_VERSION);
+        RoutineStore { path, read_only, data: decode(&raw) }
     }
 
     pub fn read_only(&self) -> bool {
@@ -65,28 +65,29 @@ impl RoutineStore {
     }
 }
 
-/// The data of the file and whether it is read-only.
-fn load(path: &Path) -> (Data, bool) {
+/// The JSON of a file (null without one) and whether the file must not be written. A damaged one is kept as a backup.
+pub(crate) fn read_versioned(path: &Path, known: u32) -> (Value, bool) {
     let raw = match read_json_file(path) {
         JsonRead::Value(raw) => raw,
-        JsonRead::Missing => return (Data::default(), false),
+        JsonRead::Missing => return (Value::Null, false),
         // Still there: it could not be read or moved away.
-        JsonRead::Failed => return (Data::default(), path.exists()),
+        JsonRead::Failed => return (Value::Null, path.exists()),
     };
     match raw["version"].as_f64() {
-        Some(version) if version >= f64::from(FILE_VERSION) => (decode(&raw), version > f64::from(FILE_VERSION)),
-        _ => (Data::default(), std::fs::rename(path, backup_path(path)).is_err()),
+        Some(version) if version >= f64::from(known) => (raw, version > f64::from(known)),
+        _ => (Value::Null, std::fs::rename(path, backup_path(path)).is_err()),
     }
 }
 
 /// Leaves out what is broken.
+pub(crate) fn read_list<T: for<'de> Deserialize<'de>>(raw: &Value) -> Vec<T> {
+    raw.as_array().into_iter().flatten().filter_map(|item| T::deserialize(item).ok()).collect()
+}
+
 fn decode(raw: &Value) -> Data {
-    fn list<T: for<'de> Deserialize<'de>>(raw: &Value) -> Vec<T> {
-        raw.as_array().into_iter().flatten().filter_map(|item| T::deserialize(item).ok()).collect()
-    }
     Data {
-        routines: list(&raw["routines"]),
-        runs: list(&raw["runs"]),
+        routines: read_list(&raw["routines"]),
+        runs: read_list(&raw["runs"]),
         enabled_at: raw["enabledAt"].as_i64(),
         starts: BTreeMap::deserialize(&raw["starts"]).unwrap_or_default(),
     }

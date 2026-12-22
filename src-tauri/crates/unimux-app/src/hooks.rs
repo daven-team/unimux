@@ -32,6 +32,7 @@ use unimux_agents::hooks::fallback::{
 use unimux_agents::hooks::route::{deliveries, find_cell};
 use unimux_agents::hooks::{HookServer, HookSignal};
 use unimux_core::i18n::translate;
+use unimux_core::json_file::{ensure_private_dir, write_private_file};
 use unimux_ipc::Scope;
 
 use crate::context::AppContext;
@@ -359,16 +360,33 @@ pub fn start(ctx: &Arc<AppContext>) -> futures::future::BoxFuture<'static, ()> {
     }
     let ctx = ctx.clone();
     Box::pin(async move {
-        if let Err(e) = ctx.hooks.server.start().await {
-            ctx.crash.error(&format!("hook server did not start: {e}"));
+        match ctx.hooks.server.start().await {
+            Ok(port) => {
+                if let Err(e) = write_notify_token(&ctx, port) {
+                    ctx.crash.error(&format!("notify.token was not written: {e}"));
+                }
+            }
+            Err(e) => ctx.crash.error(&format!("hook server did not start: {e}")),
         }
         ctx.mark("hooks-started");
     })
 }
 
+fn notify_token_file(ctx: &AppContext) -> PathBuf {
+    ctx.hooks.cell_files.hooks.join("notify.token")
+}
+
+/// Where a `--notify` process finds this run. Only the user can read the file, and the token never is on a command line.
+fn write_notify_token(ctx: &AppContext, port: u16) -> std::io::Result<()> {
+    ensure_private_dir(&ctx.hooks.cell_files.hooks)?;
+    let text = json!({ "version": 1, "port": port, "token": ctx.hooks.server.notify_token() }).to_string();
+    write_private_file(&notify_token_file(ctx), &text)
+}
+
 /// The wind-down (W6 adds it to the full quit sequence): no new connections.
 pub fn stop(ctx: &AppContext) {
     ctx.hooks.server.stop();
+    let _ = std::fs::remove_file(notify_token_file(ctx));
 }
 
 #[cfg(test)]
@@ -506,6 +524,26 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir.path().join(FALLBACK_FILE)).unwrap(), r#"{"claudeVersion":"2.1.300"}"#);
         ctx.hooks.process_ended("c1");
         ctx.hooks.other_spawn("c1");
+        ctx.saver.stop();
+    }
+
+    #[tokio::test]
+    async fn notify_token_file_is_private_and_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = context(dir.path(), one_claude_cell());
+        start(&ctx).await;
+        let file = dir.path().join("hooks").join("notify.token");
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let server = &ctx.hooks.server;
+        assert_eq!(v, serde_json::json!({ "version": 1, "port": server.port(), "token": server.notify_token() }));
+        assert_eq!(v["token"].as_str().map(str::len), Some(32));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        stop(&ctx);
+        assert!(!file.exists());
         ctx.saver.stop();
     }
 

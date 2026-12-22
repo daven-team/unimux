@@ -9,6 +9,7 @@ pub mod runner;
 pub mod schedule;
 pub mod store;
 pub mod timer;
+pub mod waits;
 pub mod workflow;
 
 pub use condition::{CmpOp, Condition, Operand, eval_condition, parse_condition};
@@ -20,6 +21,9 @@ pub use runner::{RunError, RunState, StepRecord, WorkflowDeps, WorkflowRunState,
 pub use schedule::{due_between, next_due, validate};
 pub use store::RoutineStore;
 pub use timer::{RoutineDeps, RoutineEngine, run_timer, sleep_for};
+pub use waits::{
+    PAYLOAD_CAP, Wait, WaitOwner, WaitStatus, WaitStore, is_wait_id, notify_argv, notify_command_line, wrap_payload,
+};
 pub use workflow::{PromptTarget, Step, Trigger, Workflow, render_template, validate_workflow};
 
 #[cfg(test)]
