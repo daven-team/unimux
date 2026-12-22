@@ -2,7 +2,6 @@
 import { useEffect, useReducer, useRef, useState, type CSSProperties, type JSX, type KeyboardEvent, type ReactNode } from 'react';
 import type { ChatResult, ChatThread, ModelInfo, PermissionLevel } from '../../../shared/chat';
 import { providerDisplayName, type ProviderId } from '../../../shared/providers';
-import { formatUsd } from '../../../shared/usageView';
 import { ProviderIcon } from '../components/ProviderIcons';
 import { tr as say, useI18n } from '../i18n';
 import { toast, useStore } from '../store';
@@ -19,6 +18,7 @@ import { chatErrorText } from './chatErrors';
 import { draftKey, useComposerContent } from './composerContent';
 import { composerField } from './composerField';
 import { lastTurn, modelChoices, PERMISSION_LABELS, permissionChoices } from './headerLogic';
+import { ThreadCost } from './ThreadCost';
 import type { ThreadModel } from './threadModel';
 import { useThreadTitle } from './threadMarks';
 import { useThreadValue } from './threadStore';
@@ -184,13 +184,12 @@ function Head({ agentRef, provider, title, children }: { agentRef: string; provi
 }
 
 function ThreadHeader({ thread, actions }: { thread: ChatThread; actions?: ReactNode }) {
-  const { tr, language } = useI18n();
+  const { tr } = useI18n();
   const title = useThreadTitle()(thread);
   const isReady = useThreadValue(thread.id, (m) => m.caps !== null);
   const [isRenaming, setRenaming] = useState(false);
   /** The turn during which a change was made that the running session does not take. */
   const [changed, setChanged] = useState<{ in: string | null } | null>(null);
-  const cost = formatUsd(thread.costUsd ?? null, language);
 
   async function run(call: () => Promise<ChatResult<object>>): Promise<boolean> {
     const failure = await chatFailure(call);
@@ -223,7 +222,7 @@ function ThreadHeader({ thread, actions }: { thread: ChatThread; actions?: React
         : <h2 className="chat-head__title" title={title}>{title}</h2>}
     >
       {changed && <NextTurnNote threadId={thread.id} changedIn={changed.in} />}
-      {cost !== null && <span className="chat-head__cost" title={tr('Koszt')} data-testid="chat-cost">{cost}</span>}
+      <ThreadCost thread={thread} />
       <ModelPicker
         provider={thread.provider}
         model={thread.model}
