@@ -108,7 +108,7 @@ fn load(file: &Path) -> Dashboard {
 }
 
 /// Reads the file; one that another program holds for a moment is tried again.
-fn read(file: &Path) -> io::Result<Vec<u8>> {
+pub(crate) fn read(file: &Path) -> io::Result<Vec<u8>> {
     for wait_ms in [20, 40, 80, 160] {
         match std::fs::read(file) {
             Err(e) if is_transient(&e) => std::thread::sleep(Duration::from_millis(wait_ms)),

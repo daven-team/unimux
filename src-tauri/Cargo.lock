@@ -5892,6 +5892,8 @@ dependencies = [
 name = "unimux-dashboard"
 version = "1.2.8"
 dependencies = [
+ "dunce",
+ "junction",
  "parking_lot 0.13.0",
  "serde",
  "serde_json",
