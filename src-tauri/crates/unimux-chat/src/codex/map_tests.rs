@@ -368,7 +368,10 @@ fn granted_permissions_are_the_requested_ones() {
         "entries": [{ "access": "write", "path": { "type": "path", "path": "/data" } }] } });
     let params = json!({ "itemId": "i", "cwd": "/p", "permissions": wanted, "reason": "Save the report" });
     let req = mapper().approval_for(PERMISSIONS, &params).unwrap();
-    assert_eq!((req.kind, req.summary.as_str()), (ApprovalKind::Permissions, "Save the report - network, write: /data"));
+    // Data only: the card names the kinds of access in the user's language.
+    assert_eq!((req.kind, req.summary.as_str()), (ApprovalKind::Permissions, "/data"));
+    assert_eq!(req.details["access"], json!({ "network": true, "read": [], "write": ["/data"] }));
+    assert_eq!(req.details["reason"], "Save the report");
     let answer = |option: &str| decision_result(PERMISSIONS, &req, &decision(option));
     assert_eq!(answer("allowOnce"), json!({ "permissions": wanted, "scope": "turn" }));
     assert_eq!(answer("allowSession"), json!({ "permissions": wanted, "scope": "session" }));

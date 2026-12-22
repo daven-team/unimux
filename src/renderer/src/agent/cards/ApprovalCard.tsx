@@ -1,7 +1,7 @@
 /** What an agent wants to do and waits to be allowed: a command, a change of files, a tool, a plan or a permission. */
 import { useMemo, useState } from 'react';
-import type { ApprovalOption, ApprovalOutcome, FileChangeEntry } from '../../../../shared/chatEvents';
-import type { MessageKey } from '../../../../shared/i18n';
+import type { ApprovalOption, ApprovalOutcome, ApprovalRequest, FileChangeEntry } from '../../../../shared/chatEvents';
+import type { MessageKey, MessageParams } from '../../../../shared/i18n';
 import { useI18n } from '../../i18n';
 import { Card } from '../../ui/Card';
 import { Textarea } from '../../ui/Textarea';
@@ -66,12 +66,30 @@ function Plan({ request, cwd }: RequestProps) {
   return <div className="chat-request__plan" tabIndex={0}><AssistantMarkdown text={textOf(request.details) || request.summary} streaming={false} cwd={cwd} /></div>;
 }
 
+/** What a request for more permissions wants, one line per kind of access; empty when its details do not say. */
+function accessLines({ kind, details }: ApprovalRequest, tr: (key: MessageKey, params?: MessageParams) => string): string[] {
+  if (kind !== 'permissions') return [];
+  const { network, read, write } = detailsOf(detailsOf(details).access);
+  const paths = (v: unknown): string => (Array.isArray(v) ? v.join(', ') : '');
+  const lines: string[] = [];
+  if (network === true) lines.push(tr('Dostęp do sieci'));
+  if (paths(read)) lines.push(tr('Odczyt: {paths}', { paths: paths(read) }));
+  if (paths(write)) lines.push(tr('Zapis: {paths}', { paths: paths(write) }));
+  return lines;
+}
+
+function Permissions({ request }: RequestProps) {
+  const { tr } = useI18n();
+  return <div className="chat-request__code" tabIndex={0}>{accessLines(request, tr).join('\n') || request.summary}</div>;
+}
+
 function Body(props: RequestProps) {
   switch (props.request.kind) {
     case 'command': return <Command {...props} />;
     case 'fileChange': return <Files {...props} />;
     case 'tool': return <ToolInput {...props} />;
     case 'plan': return <Plan {...props} />;
+    case 'permissions': return <Permissions {...props} />;
     default: return <div className="chat-request__text">{props.request.summary}</div>;
   }
 }
@@ -123,10 +141,11 @@ export function OutcomeRow({ entry: { request, outcome } }: { entry: Extract<Ent
   const { tr } = useI18n();
   if (!outcome) return null;
   const by = SETTLED_BY[outcome.by];
+  const what = accessLines(request, tr).join(', ') || request.summary;
   return (
     <div className="chat-outcome">
       <span className="chat-outcome__state">{tr(OUTCOMES[outcome.kind] ?? 'Odmówiono')}{by && ` ${tr(by)}`}</span>
-      <span className="chat-outcome__what" title={request.summary}>{request.summary}</span>
+      <span className="chat-outcome__what" title={what}>{what}</span>
     </div>
   );
 }

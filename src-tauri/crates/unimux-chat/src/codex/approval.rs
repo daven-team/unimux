@@ -53,11 +53,14 @@ pub(super) fn request_for(method: &str, params: &Value, changes: &[FileChangeEnt
             request(ApprovalKind::FileChange, summary, details, &[AllowOnce, AllowSession, Deny, Cancel])
         }
         PERMISSIONS => {
-            let wanted = permission_list(&params["permissions"]);
-            let parts: Vec<&str> = [reason, wanted.as_str()].into_iter().filter(|p| !p.is_empty()).collect();
-            let details = json!({ "permissions": params["permissions"], "cwd": params["cwd"], "reason": params["reason"] });
+            let profile = &params["permissions"];
+            let (read, write) = (paths_of(profile, "read"), paths_of(profile, "write"));
+            let mut paths = read.clone();
+            paths.extend(write.iter().filter(|p| !read.contains(p)).cloned());
+            let access = json!({ "network": profile["network"]["enabled"] == true, "read": read, "write": write });
+            let details = json!({ "permissions": profile, "access": access, "cwd": params["cwd"], "reason": params["reason"] });
             // Its answer grants permissions or none; it cannot end the turn.
-            request(ApprovalKind::Permissions, parts.join(" - "), details, &[AllowOnce, AllowSession, Deny])
+            request(ApprovalKind::Permissions, paths.join(", "), details, &[AllowOnce, AllowSession, Deny])
         }
         USER_INPUT => {
             let questions: Vec<ApprovalQuestion> =
@@ -108,30 +111,21 @@ pub fn decision_result(method: &str, req: &ApprovalRequest, d: &ApprovalDecision
     }
 }
 
-/// `network, read: <paths>, write: <paths>` of a requested permission profile.
-fn permission_list(profile: &Value) -> String {
+/// The paths a requested permission profile wants `access` ("read" or "write") to.
+fn paths_of(profile: &Value, access: &str) -> Vec<String> {
     let files = &profile["fileSystem"];
     let path_of = |path: &Value| -> Option<String> {
         ["path", "pattern"].iter().find_map(|k| path[k].as_str()).or(path["value"]["kind"].as_str()).map(str::to_string)
     };
-    let mut parts = Vec::new();
-    if profile["network"]["enabled"] == true {
-        parts.push("network".to_string());
-    }
-    for access in ["read", "write"] {
-        let listed = files[access].as_array().into_iter().flatten().filter_map(|p| p.as_str().map(str::to_string));
-        let entries = files["entries"].as_array().into_iter().flatten().filter(|e| e["access"] == access);
-        let mut paths: Vec<String> = Vec::new();
-        for path in listed.chain(entries.filter_map(|e| path_of(&e["path"]))) {
-            if !paths.contains(&path) {
-                paths.push(path);
-            }
-        }
-        if !paths.is_empty() {
-            parts.push(format!("{access}: {}", paths.join(", ")));
+    let listed = files[access].as_array().into_iter().flatten().filter_map(|p| p.as_str().map(str::to_string));
+    let entries = files["entries"].as_array().into_iter().flatten().filter(|e| e["access"] == access);
+    let mut paths: Vec<String> = Vec::new();
+    for path in listed.chain(entries.filter_map(|e| path_of(&e["path"]))) {
+        if !paths.contains(&path) {
+            paths.push(path);
         }
     }
-    parts.join(", ")
+    paths
 }
 
 fn question(q: &Value) -> Option<ApprovalQuestion> {
