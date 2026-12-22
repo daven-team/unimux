@@ -136,6 +136,12 @@ fn lab_with(features: &str, threads: &[Value], logs: &[(&str, Vec<Value>)]) -> L
     let mut builder = RouterBuilder::new(Contract::embedded());
     crate::commands::chat::register(&mut builder, &ctx);
     builder.invoke("usage:get", |_| async { Ok(accounts()) });
+    // The git and database engines are not here: a folder git knows nothing about, and a file that is always made.
+    builder.invoke("git:status", |_| async { Ok(json!({ "ok": false, "code": "failed", "error": "" })) });
+    builder.invoke("db:sqlite:create", |call| {
+        let path = call.arg(0).clone();
+        async move { Ok(json!({ "ok": true, "path": path })) }
+    });
     let a = asked.clone();
     builder.invoke("ledger:report", move |call| {
         let q = call.arg(0).clone();
@@ -478,6 +484,36 @@ async fn a_thread_is_named_in_dialogs_the_window_and_activity() {
     let events = lab.ctx.state.get()["automation"]["events"].clone();
     assert_eq!(events.as_array().unwrap().len(), 1, "{events}");
     assert_eq!((events[0]["projectId"].as_str(), events[0]["cellId"].as_str()), (Some("p"), Some(me.as_str())));
+}
+
+/// Review finding: a thread had no project for `git` and `databases`, which looked for a cell of the state.
+#[tokio::test]
+async fn git_and_databases_use_the_threads_own_folder() {
+    let folder = |name: &str| std::path::absolute(name).unwrap().to_string_lossy().into_owned();
+    let (project, worktree) = (folder("/p"), folder("/p-wt"));
+    let mut in_worktree = thread(SPAWNED, "p", 2);
+    in_worktree["cwd"] = json!(worktree);
+    in_worktree["worktree"] = json!({ "path": worktree, "branch": "mc/x" });
+    let mut in_project = thread(MINE, "p", 3);
+    in_project["cwd"] = json!(project);
+    let lab = lab_with(ALL_ON, &[in_project, in_worktree], &[]);
+    let set_path = |s: &Value| {
+        let mut s = s.clone();
+        s["projects"][0]["path"] = json!(project);
+        Ok(s)
+    };
+    lab.ctx.state.change(set_path, None, false).unwrap();
+    for (id, own) in [(MINE, &project), (SPAWNED, &worktree)] {
+        let call = call_of(&actor(id), "git", json!({ "action": "publish", "name": "shop" }));
+        let text = unimux_mcp::ConfirmText::new("x {target}", "");
+        let text = lab.bridge.describe(&call, find("git", "publish").unwrap(), text).await.unwrap();
+        assert_eq!(text.target, format!("shop ({own})"));
+        let made = run_as(&lab, &actor(id), "databases", json!({ "action": "createSqlite", "path": "app.db" })).await.unwrap();
+        assert_eq!(made["path"], json!(Path::new(&project).join("app.db")));
+    }
+    let call = call_of("thread:gone", "git", json!({ "action": "publish", "name": "shop" }));
+    let text = unimux_mcp::ConfirmText::new("x {target}", "");
+    assert!(lab.bridge.describe(&call, find("git", "publish").unwrap(), text).await.is_err());
 }
 
 /// `library send` of a thread: to itself without a question, to another thread the user is asked by its title.

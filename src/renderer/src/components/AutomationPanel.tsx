@@ -15,6 +15,7 @@ import type { AppState, Cell, Tab } from '../../../shared/types';
 import { isCliId } from '../../../shared/cliStatus';
 import { waitAge } from '../../../shared/waiting';
 import { focusCell } from '../actions';
+import { initThreadIndex, useThreads } from '../agent/threadIndex';
 import { changeAgentRole } from '../agentRoles';
 import { useI18n } from '../i18n';
 import { agentStartedAt, HEALTH_BASELINE, noteStatuses, restartAgentWithTasks, useCliExits } from '../teamHealth';
@@ -659,15 +660,29 @@ function AgentsView({ ctx, info, runtime, tasks, projectId, exits }: { ctx: Ctx;
   </div>;
 }
 
+const ALL_THREADS = { includeArchived: true };
+/** The thread behind an actor of the app tools (`thread:<id>`); null for a cell. */
+const threadIdOf = (actor?: string): string | null => (actor?.startsWith('thread:') ? actor.slice('thread:'.length) : null);
+
 function ActivityView({ ctx, projectId }: { ctx: Ctx; projectId: string }) {
   const events = useStore((s) => s.s.automation.events);
   const { tr, name, agentOf, language } = ctx;
   const shown = useMemo(() => activityOf(events, projectId, ctx.filterId), [events, projectId, ctx.filterId]);
+  // An Agent mode thread is in no grid: it goes by its title. The threads are read only when one of them is in the list.
+  const hasThreads = shown.some((e) => threadIdOf(e.cellId) !== null);
+  useEffect(() => { if (hasThreads) initThreadIndex().catch(() => undefined); }, [hasThreads]);
+  const threads = useThreads(ALL_THREADS);
+  const who = (cellId?: string) => {
+    const threadId = threadIdOf(cellId);
+    if (threadId === null) return <><Mark agent={cellId ? agentOf.get(cellId) : undefined} />{name(cellId)}</>;
+    const thread = threads.find((t) => t.id === threadId);
+    return <><Mark agent={thread && isCliId(thread.provider) ? { cli: thread.provider } : undefined} />{thread ? thread.title || tr('Nowy wątek') : tr('Agent niedostępny')}</>;
+  };
   if (!shown.length) return <PanelEmpty className="team-empty"><p>{tr('Brak aktywności')}</p></PanelEmpty>;
   return <div className="team-scroll"><ol className="team-events">
     {shown.map((e) => <li key={e.id} className="team-event">
       <time className="team-age">{clock(e.createdAt, language)}</time>
-      <span className="team-who"><Mark agent={e.cellId ? agentOf.get(e.cellId) : undefined} />{name(e.cellId)}</span>
+      <span className="team-who">{who(e.cellId)}</span>
       <span className={cx('team-event-action', actionTones[e.action])}>{actionLabels[e.action] ? tr(actionLabels[e.action]) : ''}</span>
       <span className="team-event-detail" title={e.detail}>{e.detail}</span>
     </li>)}

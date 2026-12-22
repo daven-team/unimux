@@ -33,6 +33,10 @@ pub struct Caller {
     /// The CLI's own session, when one started.
     pub session_id: Option<String>,
     pub user_started: bool,
+    /// The worktree unimux made for it.
+    pub worktree: Option<String>,
+    /// The folder it was started in.
+    pub dir: Option<String>,
 }
 
 fn text(v: Option<&Value>) -> Option<String> {
@@ -65,6 +69,8 @@ fn cell_caller(state: &Value, cell: &str) -> Option<Caller> {
         agent_ref: text(c.get("agentRef")),
         session_id: text(c.pointer("/session/id")),
         user_started: true,
+        worktree: text(c.pointer("/worktree/path")),
+        dir: text(c.get("dir")),
     })
 }
 
@@ -83,6 +89,8 @@ async fn thread_caller(bridge: &AppBridge, id: &str) -> Option<Caller> {
         agent_ref: Some(t.agent_ref),
         session_id: t.provider_session_id,
         user_started: t.spawn.is_none(),
+        worktree: t.worktree.map(|w| w.path).filter(|p| !p.is_empty()),
+        dir: Some(t.cwd).filter(|d| !d.is_empty()),
     })
 }
 

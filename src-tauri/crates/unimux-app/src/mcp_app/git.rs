@@ -17,10 +17,10 @@ use unimux_mcp::apptools::registry::{
     CONFIRM_CHECKOUT_DIRTY, CONFIRM_CLONE_NONEMPTY, CONFIRM_GIT_TRUST, CONFIRM_INIT_NONEMPTY, CONFIRM_PUBLISH,
     CONFIRM_PUBLISH_PUBLIC, CONFIRM_PUSH,
 };
-use unimux_mcp::service::model;
 use unimux_mcp::{AppCall, ConfirmText, OpError};
 
 use super::AppBridge;
+use super::caller::{Caller, caller_of};
 
 /// Most files a status lists, most files a diff without `file` covers, and the most text it returns.
 const STATUS_FILES: usize = 300;
@@ -106,35 +106,35 @@ impl Place {
     }
 }
 
-fn project_of<'a>(state: &'a Value, id: &str) -> Option<&'a Value> {
+/// The project with the ID.
+pub(super) fn project_of<'a>(state: &'a Value, id: &str) -> Option<&'a Value> {
     state.get("projects")?.as_array()?.iter().find(|p| p.get("id").and_then(Value::as_str) == Some(id))
 }
 
-/// The project of `projectId`, else the caller's.
-fn project_place(bridge: &AppBridge, call: &AppCall) -> Result<(Place, Option<Value>), OpError> {
-    let state = bridge.state();
-    let own = model::find(&state, &call.cell);
-    let own_project = own.as_ref().and_then(|(p, _, _)| p.get("id").and_then(Value::as_str).map(str::to_string));
+/// The project of `projectId`, else the caller's. The caller comes with it when the project is its own.
+async fn project_place(bridge: &AppBridge, call: &AppCall) -> Result<(Place, Option<Caller>), OpError> {
+    let own = caller_of(bridge, &call.cell).await;
+    let own_project = own.as_ref().and_then(|c| c.project_id.clone());
     let project_id = match str_arg(&call.args, "projectId") {
         Some(id) => id.to_string(),
         None => own_project.clone().ok_or_else(|| OpError::message(NO_PROJECT))?,
     };
+    let state = bridge.state();
     let Some(project) = project_of(&state, &project_id) else {
         return fail(format!("Project {project_id} not found. List the projects with projects {{\"action\":\"list\"}}."));
     };
     let project_path = project.get("path").and_then(Value::as_str).filter(|p| !p.is_empty());
     let Some(project_path) = project_path.map(str::to_string) else { return fail(NO_FOLDER) };
-    // The caller's cell, when the action is about its own project.
-    let cell = own.filter(|_| own_project.as_deref() == Some(project_id.as_str())).map(|(_, _, c)| c);
-    Ok((Place { project_id, project_path, worktree: None }, cell))
+    let own = own.filter(|_| own_project.as_deref() == Some(project_id.as_str()));
+    Ok((Place { project_id, project_path, worktree: None }, own))
 }
 
 /// The folder of an action: `path` (a worktree of the project, or its folder), else the caller's worktree or `dir` when the
-/// project is its own, else the project folder. A cell `dir` that is no worktree git lists runs in the project's repository.
+/// project is its own, else the project folder. A caller's `dir` that is no worktree git lists runs in the project's repository.
 /// A `path` that is neither the project's folder nor one of its worktrees is refused (with `projectId`, it names two
 /// different places), before anything asks or runs.
 async fn place(bridge: &AppBridge, call: &AppCall) -> Result<Place, OpError> {
-    let (mut at, cell) = project_place(bridge, call)?;
+    let (mut at, own) = project_place(bridge, call).await?;
     let wanted = if let Some(p) = str_arg(&call.args, "path") {
         let path = resolve_path(&at.project_path, p);
         if !same_path(&path, &at.project_path) && !listed(bridge, &at).await.iter().any(|w| same_path(&w.path, &path)) {
@@ -146,12 +146,11 @@ async fn place(bridge: &AppBridge, call: &AppCall) -> Result<Place, OpError> {
             ));
         }
         Some(path)
-    } else if let Some(cell) = cell {
-        let wt = cell.pointer("/worktree/path").and_then(Value::as_str).filter(|p| !p.is_empty());
-        match (wt, cell.get("dir").and_then(Value::as_str).filter(|d| !d.is_empty())) {
-            (Some(wt), _) => Some(wt.to_string()),
-            (None, Some(dir)) if !same_path(dir, &at.project_path) => {
-                listed(bridge, &at).await.into_iter().any(|w| w.allowed && same_path(&w.path, dir)).then(|| dir.to_string())
+    } else if let Some(own) = own {
+        match (own.worktree, own.dir) {
+            (Some(wt), _) => Some(wt),
+            (None, Some(dir)) if !same_path(&dir, &at.project_path) => {
+                listed(bridge, &at).await.into_iter().any(|w| w.allowed && same_path(&w.path, &dir)).then_some(dir)
             }
             _ => None,
         }
@@ -170,7 +169,7 @@ async fn place(bridge: &AppBridge, call: &AppCall) -> Result<Place, OpError> {
 pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> Result<ConfirmText, OpError> {
     match call.action.as_str() {
         "removeWorktree" => {
-            let (at, _) = project_place(bridge, call)?;
+            let (at, _) = project_place(bridge, call).await?;
             let path = resolve_path(&at.project_path, str_arg(&call.args, "worktreePath").unwrap_or_default());
             Ok(ConfirmText { target: path, ..text })
         }
@@ -555,7 +554,7 @@ async fn listed(bridge: &AppBridge, at: &Place) -> Vec<Listed> {
 }
 
 async fn worktrees(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
-    let (at, _) = project_place(bridge, call)?;
+    let (at, _) = project_place(bridge, call).await?;
     let reply = bridge.core("git:worktrees", vec![json!(at.project_id), json!({})]).await?;
     let list = answer(reply).map_err(|e| git_error(&e))?;
     let list: Vec<Value> = list
@@ -857,7 +856,7 @@ async fn create_worktree(bridge: &AppBridge, call: &AppCall) -> Result<Value, Op
     if str_arg(&call.args, "branch").is_some() {
         return fail("createWorktree makes the branch mc/<name> from HEAD, like a cell's worktree: leave out branch.");
     }
-    let (at, _) = project_place(bridge, call)?;
+    let (at, _) = project_place(bridge, call).await?;
     let name = str_arg(&call.args, "name").unwrap_or_default();
     let wt = bridge.core("git:createWorktree", vec![json!(at.project_path), json!(name)]).await?;
     Ok(json!({ "path": wt["path"], "branch": wt["branch"], "project": at.project_path }))
@@ -866,7 +865,7 @@ async fn create_worktree(bridge: &AppBridge, call: &AppCall) -> Result<Value, Op
 /// `removeWorktree {worktreePath, force?}`: never the project's folder or a worktree a cell uses; its `mc/` branch (made by
 /// unimux) goes with it. Work that would be lost stops it unless `force` (the user allowed the removal first).
 async fn remove_worktree(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
-    let (at, _) = project_place(bridge, call)?;
+    let (at, _) = project_place(bridge, call).await?;
     let path = resolve_path(&at.project_path, str_arg(&call.args, "worktreePath").unwrap_or_default());
     if same_path(&path, &at.project_path) {
         return fail("That is the project's own folder, not a worktree.");

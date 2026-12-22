@@ -142,6 +142,18 @@ describe('AutomationPanel', () => {
     expect(await axeViolations(box)).toEqual([]);
   });
 
+  it('names an Agent mode thread in the activity by its title', async () => {
+    const thread = { id: 't1', title: 'Fix the login', projectId: 'p', provider: 'claude', agentRef: 'builtin:claude', archived: true, updatedAt: 1 };
+    const list = vi.fn(async () => [thread]);
+    Object.assign((window as any).mc, { chat: { list } });
+    const event = (id: string, cellId: string) => ({ id, projectId: 'p', action: 'app_ok', detail: 'ssh addHost: web', cellId, createdAt: now });
+    const box = await show({ events: [event('e1', 'lead')] });
+    await click(get('team-tab-activity')!);
+    expect(list).not.toHaveBeenCalled();
+    await act(async () => { store.update((s: any) => ({ ...s, automation: { ...s.automation, events: [event('e1', 'lead'), event('e2', 'thread:t1'), event('e3', 'thread:gone')] } })); });
+    expect([...box.querySelectorAll('.team-event .team-who')].map((w) => w.textContent)).toEqual(['Agent niedostępny', 'Fix the login', 'Lead']);
+  });
+
   it('says that the automation is paused and that the MCP server is down', async () => {
     const box = await show({ paused: true, running: false });
     expect([...box.querySelectorAll('.ui-callout')].map((c) => [...c.classList].find((k) => k.startsWith('ui-callout--')))).toEqual(['ui-callout--warning', 'ui-callout--danger']);
