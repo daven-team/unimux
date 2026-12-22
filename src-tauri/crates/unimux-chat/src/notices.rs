@@ -49,6 +49,9 @@ pub const APPROVE_PLAN: &str = "Zatwierdź plan";
 pub const ANSWER: &str = "Odpowiedz";
 /// In `src/shared/mcpAppMessages.ts`.
 pub const DENY: &str = "Odmów";
+/// In `src/shared/mcpServersMessages.ts`. `{name}` of the server and the `{variable}` of its secret.
+pub const MCP_SERVER_TAKEN: &str =
+    "Pominięto serwer MCP {name}: zmienną {variable} ustawia już dostawca agenta. Nazwij sekret serwera inaczej.";
 /// In `src/shared/messages.ts`.
 pub const CANCEL: &str = "Anuluj";
 

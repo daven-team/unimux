@@ -3,7 +3,7 @@
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defFromForm, formFromDef, formProblems, secretsToWrite, type McpServerForm } from '../src/renderer/src/catalog/mcpServerForm';
-import type { McpServerDef, McpServerTestResult } from '../src/shared/mcpServers';
+import type { McpServerDef, McpServerImport, McpServerTestResult } from '../src/shared/mcpServers';
 import { defaultState, updateSettings } from '../src/shared/state';
 import { axeViolations, mount, typeInto, type Mounted } from './helpers/dom';
 
@@ -20,6 +20,18 @@ describe('the form model', () => {
   it('flags a secret name another server uses', () => {
     expect(formProblems({ ...EMPTY, name: 'b', command: 'x', secretEnv: [{ name: 'API_KEY', value: '' }] }, [{ ...GH, secretEnv: ['API_KEY'] }]))
       .toContain('Zmienną sekretną API_KEY ma już serwer gh');
+  });
+  it('refuses a secret under a name the agent itself reads, and says what to do', () => {
+    const secretEnv = [{ name: 'OPENAI_API_KEY', value: '' }, { name: 'mc_cell_id', value: '' }];
+    expect(formProblems({ ...EMPTY, name: 'b', command: 'x', secretEnv }, [])).toEqual([
+      'Zmiennej OPENAI_API_KEY używa sam agent. Nazwij sekret np. MCP_OPENAI_API_KEY, a zmiennej środowiskowej OPENAI_API_KEY daj wartość ${MCP_OPENAI_API_KEY}.',
+      'Tej zmiennej nie można ustawić',
+    ]);
+    // What the text says works.
+    const env = [{ name: 'OPENAI_API_KEY', value: '${MCP_OPENAI_API_KEY}' }];
+    expect(formProblems({ ...EMPTY, name: 'b', command: 'x', env, secretEnv: [{ name: 'MCP_OPENAI_API_KEY', value: '' }] }, [])).toEqual([]);
+    const draft = formFromDef(null, { name: 'openai', transport: 'http', url: 'https://x', askHeaders: ['Authorization'] });
+    expect(draft.secretEnv).toEqual([{ name: 'MCP_OPENAI_AUTHORIZATION', value: '' }]);
   });
   it('flags a missing command or address and variables that cannot be set', () => {
     expect(formProblems({ ...EMPTY, name: 'b' }, [])).toEqual(['Podaj polecenie']);
@@ -192,6 +204,25 @@ describe('the page', () => {
     await click('mcp-import-pick-i2');
     await click('mcp-import-add');
     expect(servers()!.map((d) => [d.name, d.enabled])).toEqual([['gh', true], ['one', false]]);
+  });
+
+  it('shows the notes of the import and never adds a server it had to skip', async () => {
+    const found: McpServerImport[] = [
+      { ...GH, id: 'i1', name: 'one', enabled: false, secretEnv: ['X'], notes: [{ key: 'Nie przeniesiono: {names}. Serwer może działać inaczej niż w źródle.', params: { names: 'cwd' } }] },
+      { ...GH, id: 'i2', name: 'two', enabled: false, secretEnv: ['X'] },
+      { id: 'i3', name: 'old', transport: 'http', enabled: false, scope: {}, skipped: true, notes: [{ key: 'Tego serwera nie można przenieść: unimux obsługuje serwery stdio oraz HTTP z pełnym adresem.' }] },
+    ];
+    api.importPreview.mockImplementationOnce(async () => found);
+    await open();
+    await click('mcp-server-import');
+    await click('mcp-import-codex');
+    const text = find('dialog-mcp-import').textContent;
+    expect(text).toContain('Nie przeniesiono: cwd.');
+    expect(text).toContain('Tego serwera nie można przenieść');
+    expect(text).toContain('Zmienną sekretną X ma już serwer one');
+    expect(find<HTMLButtonElement>('mcp-import-pick-i3').disabled).toBe(true);
+    await click('mcp-import-add');
+    expect(servers()!.map((d) => [d.name, 'notes' in d])).toEqual([['one', false], ['two', false]]);
   });
 
   it('offers the agents of the user as a scope before Agent mode was opened', async () => {

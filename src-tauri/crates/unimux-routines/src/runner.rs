@@ -65,6 +65,9 @@ pub struct WorkflowRunState {
     pub thread_ids: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<String>,
+    /// Written by a newer unimux: shown with what this version understands of it, never changed. Not taken from the file.
+    #[serde(skip_deserializing, skip_serializing_if = "std::ops::Not::not")]
+    pub read_only: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,6 +137,8 @@ struct Entry {
     gate: Arc<tokio::sync::Mutex<()>>,
     /// Open since an earlier start of unimux: [`WorkflowRunner::resume_all`] has to go on with it.
     interrupted: bool,
+    /// The run ended, but its file could not be written: tried again before the next change of any run.
+    unsaved: bool,
 }
 
 /// What a step needs from outside. The state that asks for it is on disk before it happens.
@@ -147,7 +152,12 @@ enum Effect {
 impl WorkflowRunner {
     /// Reads the runs of `runs_dir`; the open ones wait for [`WorkflowRunner::resume_all`].
     pub fn new(runs_dir: PathBuf, deps: Arc<dyn WorkflowDeps>) -> Arc<WorkflowRunner> {
-        let entry = |state: WorkflowRunState| Entry { interrupted: state.is_open(), state, gate: Arc::default() };
+        let entry = |state: WorkflowRunState| Entry {
+            interrupted: state.is_open() && !state.read_only,
+            state,
+            gate: Arc::default(),
+            unsaved: false,
+        };
         let runs = load(&runs_dir).into_iter().map(entry).collect();
         Arc::new(WorkflowRunner { dir: runs_dir, deps, runs: Mutex::new(runs), announcing: Mutex::new(()) })
     }
@@ -174,16 +184,18 @@ impl WorkflowRunner {
             resent: false,
             thread_ids: BTreeMap::new(),
             worktree: None,
+            read_only: false,
         };
         let gate = Arc::new(tokio::sync::Mutex::new(()));
         let _held = gate.lock().await;
         {
             let mut runs = self.runs.lock();
+            self.save_unsaved(&mut runs);
             if runs.iter().any(|entry| entry.state.workflow_id == wf.id && entry.state.is_open()) {
                 return Err(RunError::Busy);
             }
             self.save(&state).map_err(|_| RunError::Invalid(NOT_SAVED.into()))?;
-            runs.push(Entry { state, gate: gate.clone(), interrupted: false });
+            runs.push(Entry { state, gate: gate.clone(), interrupted: false, unsaved: false });
         }
         self.announce(&run_id);
         self.drive(&run_id, Effect::None).await;
@@ -344,18 +356,28 @@ impl WorkflowRunner {
     }
 
     /// Changes a run, writes its file and tells the app. `change` answers `None` when it changed nothing. When the file cannot
-    /// be written, an open run fails and the answer is `None`, so what should have followed does not happen.
+    /// be written, an open run fails and the answer is `None`, so what should have followed does not happen; a run that ended
+    /// stays as it is and says so in its error.
     fn update<T>(&self, run_id: &str, change: impl FnOnce(&mut WorkflowRunState, i64) -> Option<T>) -> Option<T> {
         let now = self.deps.now_ms();
         let result = {
             let mut runs = self.runs.lock();
-            let run = &mut runs.iter_mut().find(|entry| entry.state.run_id == run_id)?.state;
+            self.save_unsaved(&mut runs);
+            let entry = runs.iter_mut().find(|entry| entry.state.run_id == run_id && !entry.state.read_only)?;
+            let run = &mut entry.state;
             let mut result = Some(change(run, now)?);
-            if let Err(error) = self.save(run)
-                && run.is_open()
-            {
-                run.fail(NOT_SAVED, Some(error.to_string()), now);
-                result = None;
+            let saved = self.save(run);
+            entry.unsaved = saved.is_err();
+            if let Err(error) = saved {
+                if run.is_open() {
+                    run.fail(NOT_SAVED, Some(error.to_string()), now);
+                    result = None;
+                } else {
+                    run.error.get_or_insert_with(|| NOT_SAVED.into());
+                }
+                // The file still says that the run is open: the next start of unimux would go on with it. A full disk refuses
+                // the new text, not the removal.
+                let _ = std::fs::remove_file(self.file(run_id));
             }
             if !run.is_open() {
                 let workflow_id = run.workflow_id.clone();
@@ -365,6 +387,19 @@ impl WorkflowRunner {
         };
         self.announce(run_id);
         result
+    }
+
+    /// Writes the files of the finished runs that could not be written before.
+    fn save_unsaved(&self, runs: &mut [Entry]) {
+        for entry in runs.iter_mut().filter(|entry| entry.unsaved) {
+            let mut run = entry.state.clone();
+            if run.status != RunState::Failed {
+                run.error = None;
+            }
+            if self.save(&run).is_ok() {
+                (entry.state, entry.unsaved) = (run, false);
+            }
+        }
     }
 
     fn save(&self, run: &WorkflowRunState) -> io::Result<()> {
@@ -383,7 +418,10 @@ impl WorkflowRunner {
     }
 
     fn forget_old(&self, runs: &mut Vec<Entry>, workflow_id: &str) {
-        let finished = |entry: &Entry| entry.state.workflow_id == workflow_id && !entry.state.is_open();
+        let finished = |entry: &Entry| {
+            let run = &entry.state;
+            run.workflow_id == workflow_id && !run.is_open() && !run.read_only
+        };
         let mut surplus = runs.iter().filter(|entry| finished(entry)).count().saturating_sub(KEPT_RUNS);
         runs.retain(|entry| {
             let old = surplus > 0 && finished(entry);
@@ -646,8 +684,7 @@ fn how_to_answer(outputs: &[OutputDecl]) -> String {
     format!("End your reply with these lines, each with its value after the colon:\n{}", answer_format(outputs))
 }
 
-/// The runs of the folder in the order they started. A file that is broken or was written by a newer unimux stays as it is and
-/// is left out.
+/// The runs of the folder in the order they started. A broken file stays as it is and is left out.
 fn load(dir: &Path) -> Vec<WorkflowRunState> {
     let Ok(entries) = dir.read_dir() else { return Vec::new() };
     let mut runs: Vec<_> = entries.flatten().filter_map(|entry| read(&entry.path())).collect();
@@ -658,8 +695,29 @@ fn load(dir: &Path) -> Vec<WorkflowRunState> {
 fn read(file: &Path) -> Option<WorkflowRunState> {
     let run_id = file.file_name()?.to_str()?.strip_suffix(".json")?;
     let state: Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
-    if state["version"] != FILE_VERSION {
-        return None;
+    let run = match state["version"].as_u64()? {
+        version if version == u64::from(FILE_VERSION) => serde_json::from_value(state).ok()?,
+        version if version > u64::from(FILE_VERSION) => read_newer(&state)?,
+        _ => return None,
+    };
+    (run.run_id == run_id).then_some(run)
+}
+
+/// The run of a newer unimux, read-only: a field this version does not understand gets an empty value. A run whose status is
+/// one of them is open until it has an end.
+fn read_newer(state: &Value) -> Option<WorkflowRunState> {
+    let status = if state["endedAt"].is_null() { RunState::Running } else { RunState::Stopped };
+    let mut run = json!({
+        "runId": state["runId"].as_str()?, "workflowId": state["workflowId"].as_str()?, "workflowVersion": 0, "projectId": "",
+        "steps": [], "vars": {}, "cursor": [], "status": status, "log": [], "startedAt": 0, "retryUsed": false, "resent": false,
+        "threadIds": {},
+    });
+    for (key, value) in state.as_object()? {
+        let before = run.get(key).cloned();
+        run[key] = value.clone();
+        if WorkflowRunState::deserialize(&run).is_err() {
+            run[key] = before.unwrap_or_default();
+        }
     }
-    serde_json::from_value(state).ok().filter(|run: &WorkflowRunState| run.run_id == run_id)
+    Some(WorkflowRunState { read_only: true, ..serde_json::from_value(run).ok()? })
 }

@@ -239,6 +239,28 @@ async fn http_probe_reads_sse_answers_and_session_id() {
 }
 
 #[tokio::test]
+async fn http_probe_fills_in_the_references_of_the_address_and_the_headers() {
+    let (listener, mut server) = http_server().await;
+    server.def.url = server.def.url.map(|url| format!("{url}/${{TEAM}}"));
+    server.def.env = vec![EnvPair { name: "AUTH".into(), value: "Bearer ${API_KEY}".into() }];
+    server.def.headers_from_env[0].env = "AUTH".into();
+    server.def.secret_env.push("TEAM".into());
+    server.secret_values = vec![
+        EnvPair { name: "API_KEY".into(), value: "s3cr3t-token".into() },
+        EnvPair { name: "TEAM".into(), value: "core".into() },
+    ];
+    let play = async {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let (head, _) = read_request(&mut socket).await;
+        socket.write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n").await.unwrap();
+        head
+    };
+    let http = HttpClient::new().unwrap();
+    let (_, head) = tokio::join!(probe(&server, None, &http), play);
+    assert!(head.starts_with("post /mcp/core ") && head.contains("authorization: bearer s3cr3t-token\r\n"), "{head}");
+}
+
+#[tokio::test]
 async fn http_probe_tells_the_status_and_never_follows_to_another_server() {
     let answers = [
         ("HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n", "HTTP 401"),

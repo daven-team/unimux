@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use unimux_catalog::{AgentDefinition, AgentEntry, AgentScope, CatalogError, CatalogStore, SkillEntry};
 use unimux_ipc::{Call, IpcError, RouterBuilder};
 
-use crate::catalog_wiring::{emit_changed, ensure_catalog, lock_file, refresh, resolve_launch, sync_skills};
+use crate::catalog_wiring::{emit_changed, ensure_catalog, follow_changes, lock_file, refresh, resolve_launch, sync_skills};
 use crate::context::AppContext;
 
 /// Runs `f` on the blocking pool: it reads and writes files.
@@ -127,6 +127,7 @@ fn register_skills(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
 }
 
 pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
+    follow_changes(ctx);
     register_skills(r, ctx);
 
     let weak = Arc::downgrade(ctx);

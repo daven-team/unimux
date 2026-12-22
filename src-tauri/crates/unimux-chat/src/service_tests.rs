@@ -5,7 +5,7 @@ use crate::adapter::{AdapterCaps, ApprovalDecision, PermissionLevel, SendMode};
 use crate::event::{ThreadEvent, TurnOrigin, TurnStatus};
 use crate::testing::{
     FakeDeps, ScriptStep, agent_message_local, command_completed_local, command_request, harness, harness_deps, input, pid,
-    text_delta_local,
+    text_delta_local, user_server,
 };
 use crate::thread::{AgentLaunchSpec, StartThreadRequest, ThreadFilter, ThreadStatus};
 
@@ -667,4 +667,23 @@ async fn a_session_another_thread_holds_is_named_as_such() {
     assert_eq!((refused.code, refused.key.as_deref()), (ChatErrorCode::OwnedElsewhere, Some(OWNED_IN_CHAT)));
     h.settle().await;
     assert!(h.events(&t).iter().any(|e| matches!(e, ThreadEvent::Notice { key, .. } if key == OWNED_IN_CHAT)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_secret_of_an_mcp_server_never_replaces_a_variable_of_the_provider() {
+    let deps = FakeDeps::default().with_env("GH_TOKEN", "of the provider");
+    let mut other = user_server();
+    other["def"]["name"] = "other".into();
+    other["def"]["secretEnv"] = serde_json::json!(["OTHER"]);
+    other["secretValues"] = serde_json::json!([{ "name": "OTHER", "value": "x" }]);
+    deps.set_user_servers(vec![user_server(), other]);
+    let h = harness_deps(deps, AdapterCaps::all());
+    let t = h.thread_after_one_turn("s-1").await;
+    let spec = &h.factory.specs()[0];
+    let env = |name: &str| spec.env.iter().filter(|(k, _)| k == name).map(|(_, v)| v.clone()).collect::<Vec<_>>();
+    assert_eq!((env("GH_TOKEN"), env("OTHER")), (vec!["of the provider".to_string()], vec!["x".to_string()]));
+    let names: Vec<_> = spec.mcp.servers.iter().map(|s| s["def"]["name"].clone()).collect();
+    assert_eq!(names, ["other"], "the left out server would get the key of the provider");
+    let told = |e: &ThreadEvent| matches!(e, ThreadEvent::Notice { key, .. } if key == crate::notices::MCP_SERVER_TAKEN);
+    assert!(h.events(&t.id).iter().any(told));
 }

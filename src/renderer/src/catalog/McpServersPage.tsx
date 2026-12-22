@@ -1,6 +1,6 @@
 /** The user's own MCP servers: the list, the import from other apps and the form with a test. The rail page and Settings show it. */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { MAX_SERVERS, normalizeMcpServers, type McpServerDef, type McpServerTestResult } from '../../../shared/mcpServers';
+import { MAX_SERVERS, normalizeMcpServers, type McpServerDef, type McpServerImport, type McpServerTestResult } from '../../../shared/mcpServers';
 import type { MessageKey } from '../../../shared/i18n';
 import { MAX_ENV_VALUE, providerDisplayName, providerEnabled, type ProviderNameSource } from '../../../shared/providers';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
@@ -148,6 +148,9 @@ function RowError({ problems, field, row }: { problems: readonly FormProblem[]; 
 
 const replaced = <T,>(rows: readonly T[], index: number, part: Partial<T>): T[] => rows.map((row, i) => (i === index ? { ...row, ...part } : row));
 
+/** How a text names a secret. */
+const SECRET_REFERENCE = '${API_KEY}';
+
 /** Variables with their values; of a secret one only that it is saved (`saved`), and a new value can be typed. */
 function VariableRows({ field, rows, saved = [], problems, onChange }: {
   field: 'env' | 'secretEnv';
@@ -161,7 +164,7 @@ function VariableRows({ field, rows, saved = [], problems, onChange }: {
   return (
     <section className="catalog-mcp-part">
       <h3 className="catalog-mcp-label">{tr(secret ? 'Sekrety' : 'Zmienne środowiskowe')}</h3>
-      <p className="catalog-mcp-note">{tr(secret ? 'Hasła, klucze i tokeny. Wartości są w zaszyfrowanym sejfie i nie pokazują się tu ponownie.' : 'Zwykłe wartości, zapisane w ustawieniach. Hasła i klucze dodaj jako sekrety.')}</p>
+      <p className="catalog-mcp-note">{tr(secret ? 'Hasła, klucze i tokeny. Wartości są w zaszyfrowanym sejfie i nie pokazują się tu ponownie.' : 'Zwykłe wartości, zapisane w ustawieniach. Hasła i klucze dodaj jako sekrety.')}{!secret && ` ${tr('W wartości, argumentach i adresie możesz wstawić sekret jako {reference}.', { reference: SECRET_REFERENCE })}`}</p>
       {rows.map((row, i) => {
         const isSaved = saved.some((name) => sameVariable(name, row.name));
         return (
@@ -430,10 +433,10 @@ function ServerForm({ start, onClose }: { start: McpServerForm; onClose: () => v
 type ImportSource = 'claudeUser' | 'project' | 'codex';
 
 /** The servers found in another app, to pick from. */
-function ImportDialog({ found, onClose }: { found: McpServerDef[]; onClose: () => void }) {
+function ImportDialog({ found, onClose }: { found: McpServerImport[]; onClose: () => void }) {
   const { tr } = useI18n();
   const servers = useServers();
-  const [picked, setPicked] = useState<readonly string[]>(() => found.map((d) => d.id));
+  const [picked, setPicked] = useState<readonly string[]>(() => found.filter((d) => !d.skipped).map((d) => d.id));
   const isOver = servers.length + picked.length > MAX_SERVERS;
   const add = () => {
     editServers((list) => [...list, ...found.filter((d) => picked.includes(d.id))]);
@@ -454,20 +457,22 @@ function ImportDialog({ found, onClose }: { found: McpServerDef[]; onClose: () =
     >
       {found.length === 0 ? <EmptyState icon="server" title={tr('Nie znaleziono serwerów MCP')} /> : (
         <div className="catalog-mcp-form">
-          <p className="catalog-mcp-note">{tr('Dodane serwery są wyłączone. Wartości zmiennych i nagłówków nie są kopiowane, wpiszesz je w ustawieniach serwera.')}</p>
+          <p className="catalog-mcp-note">{tr('Dodane serwery są wyłączone. Z wartości zmiennych i nagłówków kopiowane są tylko te, które odwołują się do innej zmiennej. Pozostałe oraz rozpoznane sekrety w argumentach i adresach wpiszesz w ustawieniach serwera.')}</p>
           {isOver && <Callout tone="warning">{tr('Można mieć najwyżej {max} serwerów MCP', { max: MAX_SERVERS })}</Callout>}
-          {found.map((def) => (
+          {found.map((def, at) => (
             <div key={def.id} className="catalog-mcp-found">
               <Checkbox
                 checked={picked.includes(def.id)}
+                disabled={def.skipped}
                 label={def.name}
                 testId={`mcp-import-pick-${def.id}`}
                 onChange={(on) => setPicked((ids) => (on ? [...ids, def.id] : ids.filter((id) => id !== def.id)))}
               />
               <div className="catalog-mcp-found-text">
-                <code>{def.transport === 'http' ? def.url : [def.command, ...(def.args ?? [])].join(' ')}</code>
+                {!def.skipped && <code>{def.transport === 'http' ? def.url : [def.command, ...(def.args ?? [])].join(' ')}</code>}
                 {def.secretEnv?.length ? <span>{tr('Do uzupełnienia: {names}', { names: def.secretEnv.join(', ') })}</span> : null}
-                {formProblems(formFromDef(def), servers, tr).map((text) => <span key={text} className="catalog-mcp-row-error">{text}</span>)}
+                {def.notes?.map((note) => <span key={note.key}>{tr(note.key as MessageKey, note.params)}</span>)}
+                {!def.skipped && formProblems(formFromDef(def), [...servers, ...found.slice(0, at).filter((d) => picked.includes(d.id))].slice(0, MAX_SERVERS - 1), tr).map((text) => <span key={text} className="catalog-mcp-row-error">{text}</span>)}
               </div>
             </div>
           ))}
@@ -515,7 +520,7 @@ export function McpServers({ takesDrafts = false }: { takesDrafts?: boolean }): 
   const { tr } = useI18n();
   const servers = useServers();
   const [form, setForm] = useState<McpServerForm | null>(null);
-  const [found, setFound] = useState<McpServerDef[] | null>(null);
+  const [found, setFound] = useState<McpServerImport[] | null>(null);
   const [isReading, setReading] = useState(false);
   const draft = useMcpServerDraft();
 

@@ -19,6 +19,13 @@ const RESERVED_ENV_NAMES: [&str; 9] = [
     "CLAUDECODE",
     "CLAUDE_CODE_ENTRYPOINT",
 ];
+/// unimux's own variables (`MC_CELL_ID`): a definition may not set one either.
+const RESERVED_ENV_PREFIX: &str = "MC_";
+/// What the variables of Claude and Codex begin with. A secret is in the environment of the agent itself, where such a name
+/// would change its account or address; a plain variable reaches the server only and may have it.
+const AGENT_ENV_PREFIXES: [&str; 4] = ["ANTHROPIC_", "CLAUDE_", "CODEX_", "OPENAI_"];
+/// unimux keeps the agent's requests to itself out of a proxy with it.
+const AGENT_ENV_NAME: &str = "NO_PROXY";
 const MAX_SERVERS: usize = 50;
 /// The most args, env variables, secret names and headers of one server.
 const MAX_ITEMS: usize = 64;
@@ -38,12 +45,20 @@ fn is_header(s: &str) -> bool {
     is_token(s) && !s.contains('_')
 }
 
-/// `/^[A-Za-z_][A-Za-z0-9_]{0,127}$/` and not reserved
-fn is_env_name(s: &str) -> bool {
+/// `isMcpEnvName`: `/^[A-Za-z_][A-Za-z0-9_]{0,127}$/` and not reserved
+pub fn is_env_name(s: &str) -> bool {
+    let upper = s.to_ascii_uppercase();
     (1..=128).contains(&s.len())
         && !s.as_bytes()[0].is_ascii_digit()
         && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-        && !RESERVED_ENV_NAMES.contains(&s.to_ascii_uppercase().as_str())
+        && !RESERVED_ENV_NAMES.contains(&upper.as_str())
+        && !upper.starts_with(RESERVED_ENV_PREFIX)
+}
+
+/// `isMcpSecretName`: a variable a secret may have, so not one the agent itself reads.
+pub fn is_secret_env_name(s: &str) -> bool {
+    let upper = s.to_ascii_uppercase();
+    is_env_name(s) && upper != AGENT_ENV_NAME && !AGENT_ENV_PREFIXES.iter().any(|p| upper.starts_with(p))
 }
 
 /// The items of a list; none for anything else.
@@ -107,7 +122,7 @@ fn normalize_server(raw: &Value) -> Option<Map<String, Value>> {
     let env = normalize_env(raw.get("env"));
     let mut secrets: Vec<&str> = Vec::new();
     for name in list(raw.get("secretEnv")).iter().filter_map(Value::as_str) {
-        if secrets.len() < MAX_ITEMS && is_env_name(name) && !secrets.contains(&name) {
+        if secrets.len() < MAX_ITEMS && is_secret_env_name(name) && !secrets.contains(&name) {
             secrets.push(name);
         }
     }

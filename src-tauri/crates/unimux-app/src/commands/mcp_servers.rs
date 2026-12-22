@@ -15,7 +15,7 @@ use unimux_net::HttpClient;
 use unimux_state::normalize::mcp_servers::normalize_mcp_servers;
 
 use crate::context::AppContext;
-use crate::mcp_servers::import::{ImportSource, read_servers, source_file, with_free_names};
+use crate::mcp_servers::import::{ImportSource, Imported, read_servers, source_file, with_free_names};
 use crate::mcp_servers::probe::{INCOMPLETE, McpServerTestResult, probe};
 use crate::mcp_servers::{McpServersService, ensure};
 
@@ -65,12 +65,13 @@ async fn test(ctx: &Weak<AppContext>, call: &Call) -> Result<McpServerTestResult
 }
 
 /// The servers of the source under names the settings do not have yet.
-fn import(state: &Value, source: ImportSource, project_id: Option<&str>) -> Result<Vec<McpServerDef>, String> {
+fn import(state: &Value, source: ImportSource, project_id: Option<&str>) -> Result<Imported, String> {
     let root = project_id.and_then(|id| project_root(state, id));
     let file = source_file(source, root.as_deref()).ok_or("unknown project")?;
-    let servers = read_servers(source, &file).map_err(|e| e.to_string())?;
+    let mut found = read_servers(source, &file).map_err(|e| e.to_string())?;
     let taken: Vec<String> = user_mcp::servers_of(state).into_iter().map(|s| s.name).collect();
-    Ok(with_free_names(servers, &taken))
+    found.servers = with_free_names(found.servers, &taken);
+    Ok(found)
 }
 
 /// Saves a secret of a server the settings have; a removal needs no server.
@@ -91,8 +92,8 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         let weak = weak.clone();
         async move {
             let (source, project): (ImportSource, Option<String>) = (call.arg_as(0)?, call.arg_as(1)?);
-            let servers = run(&weak, &call, move |ctx, _| import(&ctx.state.get(), source, project.as_deref())).await?;
-            Ok(json!(servers.map_err(|e| call.fail(e))?))
+            let found = run(&weak, &call, move |ctx, _| import(&ctx.state.get(), source, project.as_deref())).await?;
+            Ok(found.map_err(|e| call.fail(e))?.to_json())
         }
     });
 
@@ -143,9 +144,9 @@ mod tests {
         let gh = json!({ "id": "a", "name": "gh", "transport": "stdio", "command": "npx", "enabled": true, "scope": {} });
         let projects = json!([{ "id": "p1", "path": root }, { "id": "p2", "path": dir.path() }]);
         let state = json!({ "projects": projects, "settings": { "mcpServers": [gh] } });
-        let servers = import(&state, ImportSource::Project, Some("p1")).unwrap();
+        let servers = import(&state, ImportSource::Project, Some("p1")).unwrap().servers;
         assert_eq!((servers.len(), servers[0].name.as_str(), servers[0].enabled), (1, "gh-2", false));
-        assert!(import(&state, ImportSource::Project, Some("p2")).unwrap().is_empty());
+        assert!(import(&state, ImportSource::Project, Some("p2")).unwrap().to_json() == json!([]));
         assert!(import(&state, ImportSource::Project, None).is_err());
     }
 

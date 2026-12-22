@@ -4,6 +4,11 @@
 //! A secret value never stands in a file or on a command line. Claude's file and Codex's overrides name the variable and the
 //! value goes into the agent's own environment ([`process_env`]); an ACP agent gets the values inside the protocol, over its
 //! stdin pipe.
+//!
+//! `${NAME}` and `${NAME:-default}` in the command, the arguments, the address and the plain variables stand for a secret, a
+//! plain variable or a variable of the user's environment. Claude puts secrets there itself; for the others unimux does it.
+//! Codex cannot (its command line would show the value), so [`split_for_codex`] leaves such a server out, also when the value
+//! is that of the user's environment.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -95,6 +100,47 @@ pub struct ResolvedMcpServer {
     pub secret_values: Vec<EnvPair>,
 }
 
+/// What a stdio server is started with, or where an HTTP server is and what it is sent: with every value filled in.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct FilledMcpServer {
+    pub command: String,
+    pub args: Vec<String>,
+    pub url: String,
+    /// The plain variables, then the secrets.
+    pub env: Vec<EnvPair>,
+    /// Without those that have no value.
+    pub headers: Vec<(String, String)>,
+}
+
+/// `text` with the answer of `f` in the place of every `${NAME}` and `${NAME:-default}`; None leaves the text as it is.
+pub fn replace_references(text: &str, mut f: impl FnMut(&str, Option<&str>) -> Option<String>) -> String {
+    let (mut out, mut rest) = (String::with_capacity(text.len()), text);
+    while let Some(start) = rest.find("${") {
+        let (before, reference) = rest.split_at(start);
+        out.push_str(before);
+        let inside = reference[2..].split_once('}').map(|(inside, _)| inside);
+        let (name, default) = match inside.map(|i| i.split_once(":-").map_or((i, None), |(name, default)| (name, Some(default))))
+        {
+            Some((name, default)) if is_variable(name) => (name, default),
+            _ => {
+                out.push_str("${");
+                rest = &reference[2..];
+                continue;
+            }
+        };
+        let (reference, after) = reference.split_at(inside.unwrap_or_default().len() + 3);
+        out.push_str(&f(name, default).unwrap_or_else(|| reference.to_string()));
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+fn is_variable(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
 fn value_in<'a>(pairs: &'a [EnvPair], name: &str) -> Option<&'a str> {
     pairs.iter().find(|p| p.name == name).map(|p| p.value.as_str())
 }
@@ -112,6 +158,92 @@ impl ResolvedMcpServer {
     /// empty text otherwise, for Claude passes the reference itself on when the variable is missing.
     fn claude_reference(&self, name: &str) -> String {
         if self.secret(name).is_some() { format!("${{{name}}}") } else { format!("${{{name}:-}}") }
+    }
+
+    /// `text` with the values themselves; `plain` says that it may name plain variables (their own values may not). A secret
+    /// nobody typed is an empty text, as it is for Claude.
+    fn filled_text(&self, text: &str, plain: bool) -> String {
+        replace_references(text, |name, default| {
+            if self.is_secret(name) {
+                return Some(self.secret(name).or(default).unwrap_or_default().to_string());
+            }
+            match value_in(&self.def.env, name).filter(|_| plain) {
+                Some(value) => Some(self.filled_text(value, false)),
+                None => std::env::var(name).ok().or_else(|| default.map(String::from)),
+            }
+        })
+    }
+
+    /// Never logged: it holds the values of the secrets.
+    pub fn filled(&self) -> FilledMcpServer {
+        let header = |h: &HeaderFromEnv| {
+            let value = match self.is_secret(&h.env) {
+                true => self.secret(&h.env)?.to_string(),
+                false => self.filled_text(value_in(&self.def.env, &h.env)?, false),
+            };
+            Some((h.header.clone(), value))
+        };
+        let plain = self.def.env.iter().filter(|p| !self.is_secret(&p.name));
+        let plain = plain.map(|p| EnvPair { name: p.name.clone(), value: self.filled_text(&p.value, false) });
+        FilledMcpServer {
+            command: self.filled_text(self.command(), true),
+            args: self.def.args.iter().map(|a| self.filled_text(a, true)).collect(),
+            url: self.filled_text(self.url(), true),
+            env: plain.chain(self.secret_values.iter().cloned()).collect(),
+            headers: self.def.headers_from_env.iter().filter_map(header).collect(),
+        }
+    }
+
+    /// `text` for Claude's config file: secrets stay references, plain variables (Claude does not have them) become their
+    /// values, and Claude itself looks up everything else.
+    fn claude_text(&self, text: &str, plain: bool) -> String {
+        replace_references(text, |name, default| {
+            if self.is_secret(name) {
+                return Some(match default.filter(|_| self.secret(name).is_none()) {
+                    Some(default) => format!("${{{name}:-{default}}}"),
+                    None => self.claude_reference(name),
+                });
+            }
+            value_in(&self.def.env, name).filter(|_| plain).map(|value| self.claude_text(value, false))
+        })
+    }
+
+    /// `text` for the config of Codex, which looks nothing up; None when it needs a secret or a variable of the user's
+    /// environment. Of those only the home folder is filled in: any other may be a secret too. A default value stands for a
+    /// variable that is not set.
+    fn codex_text(&self, text: &str, plain: bool) -> Option<String> {
+        let mut is_whole = true;
+        let text = replace_references(text, |name, default| {
+            let value = if self.is_secret(name) {
+                None
+            } else if let Some(value) = value_in(&self.def.env, name).filter(|_| plain) {
+                self.codex_text(value, false)
+            } else {
+                match std::env::var_os(name) {
+                    Some(value) if matches!(name, "HOME" | "USERPROFILE") => value.into_string().ok(),
+                    Some(_) => None,
+                    None => default.map(String::from),
+                }
+            };
+            is_whole &= value.is_some();
+            value
+        });
+        is_whole.then_some(text)
+    }
+
+    /// Whether Codex can start the server: a secret may only be a variable or a header of its own, and a variable of the
+    /// user's environment only a part of a header.
+    pub fn fits_codex(&self) -> bool {
+        let plain = self.def.env.iter().filter(|p| !self.is_secret(&p.name));
+        match self.def.transport {
+            McpTransport::Stdio => {
+                std::iter::once(self.command())
+                    .chain(self.def.args.iter().map(String::as_str))
+                    .all(|t| self.codex_text(t, true).is_some())
+                    && plain.into_iter().all(|p| self.codex_text(&p.value, false).is_some())
+            }
+            McpTransport::Http => self.codex_text(self.url(), true).is_some(),
+        }
     }
 
     fn command(&self) -> &str {
@@ -173,6 +305,26 @@ pub fn dedupe_secret_names(servers: Vec<ResolvedMcpServer>) -> (Vec<ResolvedMcpS
     (kept, skipped)
 }
 
+/// The servers without those that declare a secret under a name in `taken`, the variables the agent already has from its
+/// provider's settings: the secret would replace the provider's value, or the server would get that value. The names of
+/// those servers and of the variables come second.
+pub fn split_taken(servers: Vec<ResolvedMcpServer>, taken: &[String]) -> (Vec<ResolvedMcpServer>, Vec<(String, String)>) {
+    let (mut kept, mut left_out) = (Vec::new(), Vec::new());
+    for server in servers {
+        match server.def.secret_env.iter().find(|name| taken.iter().any(|t| t.eq_ignore_ascii_case(name))).cloned() {
+            Some(name) => left_out.push((server.def.name, name)),
+            None => kept.push(server),
+        }
+    }
+    (kept, left_out)
+}
+
+/// The servers Codex can start, and the names of the others ([`ResolvedMcpServer::fits_codex`]).
+pub fn split_for_codex(servers: Vec<ResolvedMcpServer>) -> (Vec<ResolvedMcpServer>, Vec<String>) {
+    let (kept, left_out): (Vec<_>, Vec<_>) = servers.into_iter().partition(ResolvedMcpServer::fits_codex);
+    (kept, left_out.into_iter().map(|s| s.def.name).collect())
+}
+
 /// The entries of `mcpServers` in Claude's `--mcp-config` file.
 pub fn claude_entries(servers: &[ResolvedMcpServer]) -> Map<String, Value> {
     let takes = |s: &&ResolvedMcpServer| CLAUDE_EXPANDS_ENV_IN_MCP_CONFIG || s.def.secret_env.is_empty();
@@ -184,20 +336,23 @@ fn claude_entry(s: &ResolvedMcpServer) -> Value {
     match s.def.transport {
         McpTransport::Stdio => {
             let mut env: Map<String, Value> =
-                s.def.env.iter().map(|p| (p.name.clone(), Value::String(p.value.clone()))).collect();
+                s.def.env.iter().map(|p| (p.name.clone(), s.claude_text(&p.value, false).into())).collect();
             env.extend(s.def.secret_env.iter().map(|name| (name.clone(), reference(name))));
-            json!({ "type": "stdio", "command": s.command(), "args": s.def.args, "env": env })
+            let args: Vec<String> = s.def.args.iter().map(|a| s.claude_text(a, true)).collect();
+            json!({ "type": "stdio", "command": s.claude_text(s.command(), true), "args": args, "env": env })
         }
         McpTransport::Http => {
             let headers: Map<String, Value> = (s.def.headers_from_env.iter())
                 .filter_map(|h| {
                     // A plain variable is not in the agent's environment: its value stands here.
-                    let value =
-                        if s.is_secret(&h.env) { reference(&h.env) } else { value_in(&s.def.env, &h.env)?.to_string().into() };
+                    let value = match s.is_secret(&h.env) {
+                        true => reference(&h.env),
+                        false => s.claude_text(value_in(&s.def.env, &h.env)?, false).into(),
+                    };
                     Some((h.header.clone(), value))
                 })
                 .collect();
-            json!({ "type": "http", "url": s.url(), "headers": headers })
+            json!({ "type": "http", "url": s.claude_text(s.url(), true), "headers": headers })
         }
     }
 }
@@ -217,10 +372,11 @@ pub fn claude_mcp_config_with(unimux: Option<(&str, &str)>, servers: &[ResolvedM
 /// The config of the servers for Codex by dotted path. The keys are those of the Codex MCP reference
 /// (<https://developers.openai.com/codex/mcp>): `command`, `args`, `env` and `env_vars` (names forwarded from Codex's own
 /// environment) of a stdio server; `url`, `http_headers` and `env_http_headers` (header to variable name) of an HTTP server;
-/// `enabled`.
+/// `enabled`. A header with a secret in it is a variable of its own ([`codex_env`]). A server Codex cannot start is left out.
 pub fn codex_config(servers: &[ResolvedMcpServer]) -> Vec<(String, Value)> {
     let mut out = Vec::new();
-    for s in servers {
+    for s in servers.iter().filter(|s| s.fits_codex()) {
+        let text = |text: &str, plain: bool| Value::String(s.codex_text(text, plain).unwrap_or_default());
         let mut put = |key: &str, value: Value| {
             let empty = value.as_array().is_some_and(Vec::is_empty) || value.as_object().is_some_and(Map::is_empty);
             if !empty {
@@ -229,24 +385,52 @@ pub fn codex_config(servers: &[ResolvedMcpServer]) -> Vec<(String, Value)> {
         };
         match s.def.transport {
             McpTransport::Stdio => {
-                put("command", s.command().into());
-                put("args", s.def.args.clone().into());
+                put("command", text(s.command(), true));
+                put("args", s.def.args.iter().map(|a| text(a, true)).collect::<Vec<_>>().into());
                 let plain = s.def.env.iter().filter(|p| !s.is_secret(&p.name));
-                put("env", plain.map(|p| (p.name.clone(), Value::String(p.value.clone()))).collect::<Map<_, _>>().into());
+                put("env", plain.map(|p| (p.name.clone(), text(&p.value, false))).collect::<Map<_, _>>().into());
                 put("env_vars", s.def.secret_env.clone().into());
             }
             McpTransport::Http => {
-                put("url", s.url().into());
-                let (secret, plain): (Vec<_>, Vec<_>) = s.def.headers_from_env.iter().partition(|h| s.is_secret(&h.env));
-                let literal = |h: &HeaderFromEnv| Some((h.header.clone(), value_in(&s.def.env, &h.env)?.to_string().into()));
-                put("http_headers", plain.into_iter().filter_map(literal).collect::<Map<_, _>>().into());
-                let named = secret.into_iter().map(|h| (h.header.clone(), Value::String(h.env.clone())));
-                put("env_http_headers", named.collect::<Map<_, _>>().into());
+                put("url", text(s.url(), true));
+                let (mut literal, mut named) = (Map::new(), Map::new());
+                for h in &s.def.headers_from_env {
+                    if s.is_secret(&h.env) {
+                        named.insert(h.header.clone(), h.env.as_str().into());
+                    } else if let Some(value) = value_in(&s.def.env, &h.env) {
+                        match s.codex_text(value, false) {
+                            Some(value) => literal.insert(h.header.clone(), value.into()),
+                            None => named.insert(h.header.clone(), header_variable(&s.def.name, &h.header).into()),
+                        };
+                    }
+                }
+                put("http_headers", literal.into());
+                put("env_http_headers", named.into());
             }
         }
         put("enabled", true.into());
     }
     out
+}
+
+/// The variable Codex reads the header of a server from when only a part of its value is a secret. No other pair of names
+/// gives the same one, no definition may set it (`MC_`), and for its `TOKEN` Codex keeps it from the commands it runs.
+fn header_variable(server: &str, header: &str) -> String {
+    let part = |text: &str| text.replace('_', "_U").replace('-', "_D").to_ascii_uppercase();
+    format!("MC_MCP_TOKEN_{}_H_{}", part(server), part(header))
+}
+
+/// [`process_env`] for Codex: also the headers with a secret in them, ready to send.
+pub fn codex_env(servers: &[ResolvedMcpServer]) -> Vec<(String, String)> {
+    let mut env = process_env(servers);
+    for s in servers.iter().filter(|s| s.def.transport == McpTransport::Http && s.fits_codex()) {
+        for h in s.def.headers_from_env.iter().filter(|h| !s.is_secret(&h.env)) {
+            if let Some(value) = value_in(&s.def.env, &h.env).filter(|v| s.codex_text(v, false).is_none()) {
+                env.push((header_variable(&s.def.name, &h.header), s.filled_text(value, false)));
+            }
+        }
+    }
+    env
 }
 
 /// [`codex_config`] as the values of Codex's `-c`: `mcp_servers.<name>.<key>=<TOML value>`, every text a basic string.
@@ -338,17 +522,15 @@ pub fn acp_servers(servers: &[ResolvedMcpServer]) -> Vec<Value> {
 
 fn acp_server(s: &ResolvedMcpServer) -> Value {
     let pair = |name: &str, value: &str| json!({ "name": name, "value": value });
+    let filled = s.filled();
     match s.def.transport {
         McpTransport::Stdio => {
-            let plain = s.def.env.iter().filter(|p| !s.is_secret(&p.name));
-            let env: Vec<Value> = plain.chain(&s.secret_values).map(|p| pair(&p.name, &p.value)).collect();
-            json!({ "name": s.def.name, "command": s.command(), "args": s.def.args, "env": env })
+            let env: Vec<Value> = filled.env.iter().map(|p| pair(&p.name, &p.value)).collect();
+            json!({ "name": s.def.name, "command": filled.command, "args": filled.args, "env": env })
         }
         McpTransport::Http => {
-            let value = |name: &str| if s.is_secret(name) { s.secret(name) } else { value_in(&s.def.env, name) };
-            let headers: Vec<Value> =
-                s.def.headers_from_env.iter().filter_map(|h| Some(pair(&h.header, value(&h.env)?))).collect();
-            json!({ "type": "http", "name": s.def.name, "url": s.url(), "headers": headers })
+            let headers: Vec<Value> = filled.headers.iter().map(|(name, value)| pair(name, value)).collect();
+            json!({ "type": "http", "name": s.def.name, "url": filled.url, "headers": headers })
         }
     }
 }
@@ -498,6 +680,95 @@ mod tests {
                 json!({ "type": "http", "name": "api", "url": "https://x.example/mcp", "headers": headers }),
             ]
         );
+    }
+
+    /// `command` with a secret, a plain variable and a home folder in its texts.
+    fn with_references() -> ResolvedMcpServer {
+        let mut s = resolved_stdio("ref", &[("TOKEN", "s3cr3t")], &[("PORT", "80"), ("DB", "pg://u:${TOKEN}@h/db")]);
+        s.def.args = vec!["--key=${TOKEN}".into(), "${PORT:-1}".into(), "${UNIMUX_NOT_SET:-d}".into(), "${a b} $X ${".into()];
+        s
+    }
+
+    /// `Authorization: Bearer <secret>` as the import writes it.
+    fn with_bearer() -> ResolvedMcpServer {
+        let mut s = resolved_http("my-api", "https://x.example/mcp", &[], "");
+        s.def.env = pairs(&[("API_AUTHORIZATION", "Bearer ${TOKEN}")]);
+        s.def.secret_env = vec!["TOKEN".into()];
+        s.def.headers_from_env = vec![HeaderFromEnv { header: "Authorization".into(), env: "API_AUTHORIZATION".into() }];
+        s.secret_values = pairs(&[("TOKEN", "s3cr3t")]);
+        s
+    }
+
+    #[test]
+    fn references_are_filled_in_where_the_agent_does_not_do_it() {
+        let mut s = with_references();
+        let acp = acp_servers(&[s.clone(), with_bearer()]);
+        assert_eq!(acp[0]["args"], json!(["--key=s3cr3t", "80", "d", "${a b} $X ${"]));
+        assert_eq!(acp[0]["env"][1], json!({ "name": "DB", "value": "pg://u:s3cr3t@h/db" }));
+        assert_eq!(acp[1]["headers"], json!([{ "name": "Authorization", "value": "Bearer s3cr3t" }]));
+
+        // Claude's file names the secret, and has the plain variables Claude itself does not have.
+        let claude = claude_entries(&[s.clone(), with_bearer()]);
+        assert_eq!(claude["ref"]["args"], json!(["--key=${TOKEN}", "80", "${UNIMUX_NOT_SET:-d}", "${a b} $X ${"]));
+        assert_eq!(claude["ref"]["env"]["DB"], "pg://u:${TOKEN}@h/db");
+        assert_eq!(claude["my-api"]["headers"], json!({ "Authorization": "Bearer ${TOKEN}" }));
+        assert!(!Value::from(claude).to_string().contains("s3cr3t"));
+
+        // Nobody typed the secret: an empty text, not the reference.
+        s.secret_values.clear();
+        assert_eq!(claude_entries(std::slice::from_ref(&s))["ref"]["args"][0], "--key=${TOKEN:-}");
+        assert_eq!(s.filled().args[0], "--key=");
+    }
+
+    #[test]
+    fn codex_gets_a_header_with_a_secret_as_a_variable_and_no_server_with_one_in_its_arguments() {
+        let api = with_bearer();
+        let variable = "MC_MCP_TOKEN_MY_DAPI_H_AUTHORIZATION";
+        let servers = [with_references(), api.clone()];
+        let config = codex_config(&servers);
+        assert!(!config.iter().any(|(key, _)| key.starts_with("mcp_servers.ref.")), "{config:?}");
+        let header = ("mcp_servers.my-api.env_http_headers".to_string(), json!({ "Authorization": variable }));
+        assert!(config.contains(&header), "{config:?}");
+        assert!(!format!("{config:?}").contains("s3cr3t"));
+        assert_eq!(codex_env(&servers[1..]).last().unwrap(), &(variable.to_string(), "Bearer s3cr3t".to_string()));
+        assert_ne!(header_variable("a-b", "X"), header_variable("a_b", "X"));
+
+        let (kept, left_out) = split_for_codex(servers.to_vec());
+        assert_eq!((kept, left_out), (vec![api], vec!["ref".to_string()]));
+        // A plain variable is no secret.
+        let mut plain = resolved_stdio("plain", &[], &[("PORT", "80")]);
+        plain.def.args = vec!["--port=${PORT}".into()];
+        assert_eq!(codex_config(&[plain])[1].1, json!(["--port=80"]));
+    }
+
+    #[test]
+    fn codex_gets_no_server_with_a_variable_of_the_environment_in_its_arguments() {
+        // Cargo sets CARGO_PKG_NAME.
+        for (arg, expected) in [
+            ("${CARGO_PKG_NAME}/x", None),
+            ("${CARGO_PKG_NAME:-d}", None),
+            ("${UNIMUX_NOT_SET}", None),
+            ("${UNIMUX_NOT_SET:-80}", Some("80")),
+        ] {
+            let mut s = resolved_stdio("one", &[], &[]);
+            s.def.args = vec![arg.into()];
+            let args = codex_config(std::slice::from_ref(&s)).into_iter().find(|(key, _)| key.ends_with(".args"));
+            assert_eq!(args.map(|(_, args)| args), expected.map(|a| json!([a])), "{arg}");
+            assert_eq!(split_for_codex(vec![s]).1.len(), usize::from(expected.is_none()), "{arg}");
+        }
+        // Codex reads a header from a variable of its own.
+        let mut api = with_bearer();
+        api.def.env = pairs(&[("API_AUTHORIZATION", "Bearer ${CARGO_PKG_NAME}")]);
+        let sent = format!("Bearer {}", env!("CARGO_PKG_NAME"));
+        assert_eq!(codex_env(&[api]).last().unwrap().1, sent);
+    }
+
+    #[test]
+    fn a_server_with_a_secret_under_a_taken_name_is_left_out() {
+        let servers = vec![resolved_stdio("one", &[("Gateway_Key", "1")], &[]), resolved_stdio("two", &[("OTHER", "2")], &[])];
+        let (kept, left_out) = split_taken(servers, &["PATH".into(), "GATEWAY_KEY".into()]);
+        assert_eq!(kept.iter().map(|s| s.def.name.as_str()).collect::<Vec<_>>(), ["two"]);
+        assert_eq!(left_out, [("one".to_string(), "Gateway_Key".to_string())]);
     }
 
     #[test]

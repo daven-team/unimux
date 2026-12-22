@@ -167,6 +167,21 @@ fn codex_line_lists_user_server_overrides_after_unimux() {
     assert_eq!(args[2..], ["-c", overrides[0].as_str(), "-c", overrides[1].as_str()]);
 }
 
+/// `--strict-mcp-config` also ends the list of files of `--mcp-config`, and stands without one.
+#[test]
+fn an_agent_with_strict_servers_keeps_claude_from_loading_its_own() {
+    let claude = Profile { cli: "claude".into(), args: "--verbose".into() };
+    let mcp = McpLaunch { claude_config_path: Some("/d/c1.json".into()), ..Default::default() };
+    let strict = |mcp: Option<McpLaunch>, shell| LaunchOptions { mcp, strict_mcp: true, ..opts(shell) };
+    let line = |o: &LaunchOptions| build_cli_command(&claude, o).unwrap().unwrap();
+    assert_eq!(line(&strict(Some(mcp.clone()), Shell::Bash)), "claude --mcp-config '/d/c1.json' --strict-mcp-config --verbose");
+    assert_eq!(line(&strict(None, Shell::Bash)), "claude --strict-mcp-config --verbose");
+    assert!(!line(&LaunchOptions { mcp: Some(mcp.clone()), ..opts(Shell::Bash) }).contains("--strict-mcp-config"));
+    let args = direct::cli_args(&claude, &strict(Some(mcp), Shell::Pwsh)).unwrap();
+    assert_eq!(args, ["--mcp-config", "/d/c1.json", "--strict-mcp-config", "--verbose"]);
+    assert!(!build_cli_command(&codex(), &strict(None, Shell::Bash)).unwrap().unwrap().contains("strict"));
+}
+
 // codex-hooks "quotes the overrides for PowerShell, bash/zsh and cmd", "resumes the saved conversation of the cell with its
 // own hook and keeps profile args and model", "keeps the plain terminal notifications when no hook url is given", "resumes
 // each cell with its own saved conversation, in every shell"

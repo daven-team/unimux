@@ -296,9 +296,10 @@ impl ChatDeps for AppChatDeps {
         }
     }
 
-    fn mcp_servers_for(&self, project_id: &str, agent_ref: &str, _client: McpClientKind) -> Vec<Value> {
+    fn mcp_servers_for(&self, project_id: &str, agent_ref: &str, client: McpClientKind) -> Vec<Value> {
         let Some(ctx) = self.ctx.upgrade() else { return Vec::new() };
-        to_grant_json(&blocking(|| crate::mcp_servers::for_session(&ctx, Some(project_id), Some(agent_ref), None)))
+        // The thread itself knows its provider, so it checks the names of the secrets (`user_mcp::split_taken`).
+        to_grant_json(&blocking(|| crate::mcp_servers::for_session(&ctx, Some(project_id), Some(agent_ref), None, client, &[])))
     }
 
     /// The agent as the catalog has it, built-in ones included.

@@ -13,7 +13,10 @@ export interface McpServerDef {
   args?: string[];
   /** http only. */
   url?: string;
-  /** Plain variables, saved as they are. */
+  /**
+   * Plain variables, saved as they are. Their values, `command`, `args` and `url` may name a secret as `${NAME}`: it is filled
+   * in when the server starts. Codex cannot start a server with one there (only as a variable or header of its own).
+   */
   env?: { name: string; value: string }[];
   /** Names of the variables whose values are in the vault. */
   secretEnv?: string[];
@@ -27,6 +30,16 @@ export interface McpServerDef {
 /** What a test of a server found: the names of its tools, or why it failed (a Polish message key, or the server's own words). */
 export type McpServerTestResult = { ok: true; tools: string[]; ms: number } | { ok: false; error: string; stderrTail?: string };
 
+/** Something the import did not take over, or what the user has to know about it: a Polish message key. */
+export interface McpImportNote { key: string; params?: Record<string, string> }
+
+/** A server of `importPreview`. The settings keep only what `McpServerDef` has. */
+export interface McpServerImport extends McpServerDef {
+  notes?: McpImportNote[];
+  /** unimux cannot have this one: it has a name and a note, no command or address. */
+  skipped?: boolean;
+}
+
 /** window.mc.mcpServers (contract 7.6). The definitions themselves are saved through state edits of `settings.mcpServers`. */
 export interface McpServersApi {
   /**
@@ -36,9 +49,10 @@ export interface McpServersApi {
   test(def: McpServerDef, secrets?: { name: string; value: string }[]): Promise<McpServerTestResult>;
   /**
    * The servers of the user's Claude Code, of a project's `.mcp.json` or of Codex, turned off and without a single value: the
-   * names to ask for are in `secretEnv`. Only reads the files.
+   * names to ask for are in `secretEnv`. What looks like a secret in an argument or address is such a name too, and the
+   * notes tell what was left behind. Only reads the files.
    */
-  importPreview(source: 'claudeUser' | 'project' | 'codex', projectId?: string): Promise<McpServerDef[]>;
+  importPreview(source: 'claudeUser' | 'project' | 'codex', projectId?: string): Promise<McpServerImport[]>;
   /** Saves a secret of a server that is in the settings; null removes it. */
   setSecret(serverId: string, name: string, value: string | null): Promise<{ ok: boolean }>;
   /** The names of the server's saved secrets. */
@@ -64,6 +78,15 @@ export const RESERVED_ENV_NAMES: readonly string[] = [
   'PATH', 'HOME', 'USERPROFILE', 'NODE_OPTIONS', 'UNIMUX_MCP_TOKEN', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT',
 ];
 
+/** unimux's own variables (`MC_CELL_ID`): a definition may not set one either. */
+const RESERVED_ENV_PREFIX = 'MC_';
+/**
+ * Variables Claude and Codex read themselves (`NO_PROXY`: unimux keeps their requests to itself out of a proxy with it). A
+ * secret is in the environment of the agent, where such a name would change its account or address; a plain variable reaches
+ * the server only and may have it.
+ */
+const AGENT_ENV = /^(?:(?:ANTHROPIC|CLAUDE|CODEX|OPENAI)_.*|NO_PROXY)$/i;
+
 /** Server names, and ids. */
 export const MCP_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
@@ -81,8 +104,12 @@ const MAX_SCOPE_ITEM = 200;
 const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const listOf = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const isText = (v: unknown, min: number, max: number): v is string => typeof v === 'string' && v.length >= min && v.length <= max;
+export const isReservedMcpEnv = (name: string): boolean => RESERVED_ENV_NAMES.includes(name.toUpperCase()) || name.toUpperCase().startsWith(RESERVED_ENV_PREFIX);
+/** A variable the agent itself reads: no name for a secret. */
+export const isAgentEnv = (name: string): boolean => AGENT_ENV.test(name);
 /** A variable a server definition may set. */
-export const isMcpEnvName = (v: unknown): v is string => typeof v === 'string' && ENV_NAME.test(v) && !RESERVED_ENV_NAMES.includes(v.toUpperCase());
+export const isMcpEnvName = (v: unknown): v is string => typeof v === 'string' && ENV_NAME.test(v) && !isReservedMcpEnv(v);
+const isMcpSecretName = (v: unknown): v is string => isMcpEnvName(v) && !isAgentEnv(v);
 
 /** The last value of a repeated name wins and the name keeps its first place, like the provider env lists. */
 function normalizeEnv(v: unknown): { name: string; value: string }[] {
@@ -108,7 +135,7 @@ function normalizeServer(raw: unknown): McpServerDef | undefined {
   } else return undefined;
 
   const env = normalizeEnv(raw.env);
-  const secretEnv = [...new Set(listOf(raw.secretEnv).filter(isMcpEnvName))].slice(0, MAX_ITEMS);
+  const secretEnv = [...new Set(listOf(raw.secretEnv).filter(isMcpSecretName))].slice(0, MAX_ITEMS);
   const known = new Set([...env.map((e) => e.name), ...secretEnv]);
   const headersFromEnv: { header: string; env: string }[] = [];
   for (const item of listOf(raw.headersFromEnv)) {

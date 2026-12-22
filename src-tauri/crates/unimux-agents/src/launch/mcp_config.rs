@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use unimux_core::atomic_write::{AtomicWriteOptions, atomic_write};
 
 use super::McpLaunch;
-use super::user_mcp::{ResolvedMcpServer, claude_mcp_config_with, codex_overrides, process_env};
+use super::user_mcp::{ResolvedMcpServer, claude_mcp_config_with, codex_env, codex_overrides, process_env};
 
 /// The environment variable a Codex cell reads its MCP token from (Claude cells never get it).
 pub const MCP_TOKEN_ENV: &str = "UNIMUX_MCP_TOKEN";
@@ -64,7 +64,7 @@ pub fn remove_claude_mcp_config(dir: &Path, cell: &str) {
 /// in `env` (the cell's spawn environment, exact key like a JS object) and returns the launch options. `claude` is the
 /// profile's CLI being Claude (any other agent goes the Codex way, as in 1.1.4). `unimux` is the URL of unimux's own server
 /// and the cell's token (None: the cell gets no unimux tools), `servers` are the user's own, whose secret values go into
-/// `env`. None when the cell gets no server at all.
+/// `env` (the caller left out those that would replace a variable of the provider: `user_mcp::split_taken`). None when the cell gets no server at all.
 pub fn prepare_cell_mcp_full(
     claude: bool,
     dir: &Path,
@@ -84,7 +84,7 @@ pub fn prepare_cell_mcp_full(
     if !any {
         return Ok(None);
     }
-    for (name, value) in process_env(servers) {
+    for (name, value) in if claude { process_env(servers) } else { codex_env(servers) } {
         env.retain(|(k, _)| if cfg!(windows) { !k.eq_ignore_ascii_case(&name) } else { *k != name });
         env.push((name, value));
     }

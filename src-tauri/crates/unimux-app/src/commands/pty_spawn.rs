@@ -60,6 +60,7 @@ use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;
 use unimux_core::utf16::js_trim;
 use unimux_ipc::RouterBuilder;
+use unimux_mcp::catalog::McpClientKind;
 use unimux_providers::ProviderId;
 use unimux_pty::manager::{AgentLaunch, SpawnRequest};
 use unimux_pty::shell::{Platform, ShellKind, resolve_shell};
@@ -217,8 +218,8 @@ fn project_of<'a>(state: &'a Value, cell: &str) -> &'a str {
     list(state, "projects").find(|p| holds(p)).and_then(|p| p["id"].as_str()).unwrap_or("")
 }
 
-/// The instructions of the cell's catalog agent; the error is what the cell shows.
-async fn agent_instructions(ctx: &Arc<AppContext>, cell: &str, agent_ref: &str) -> Result<String, String> {
+/// The instructions of the cell's catalog agent and whether it uses only its own MCP servers; the error is what the cell shows.
+async fn agent_launch(ctx: &Arc<AppContext>, cell: &str, agent_ref: &str) -> Result<(String, bool), String> {
     let project = project_of(&ctx.state.get(), cell).to_string();
     let read = {
         let (ctx, agent_ref) = (ctx.clone(), agent_ref.to_string());
@@ -231,7 +232,7 @@ async fn agent_instructions(ctx: &Arc<AppContext>, cell: &str, agent_ref: &str) 
     if spec.instructions.chars().count() > launch::AGENT_INSTRUCTIONS_MAX {
         return Err(tr(ctx, launch::AGENT_INSTRUCTIONS_TOO_LONG, &[]));
     }
-    Ok(spec.instructions)
+    Ok((spec.instructions, spec.strict_mcp))
 }
 
 /// The first prompt of a CLI that takes no instructions of its own: the agent's, then the startup prompt after a blank line.
@@ -273,8 +274,14 @@ pub async fn spawn_cell(ctx: &Arc<AppContext>, request: &Value) -> Value {
     }
 }
 
-/// The user's MCP servers whose scope matches the project, agent definition and profile of the cell.
-async fn user_servers(ctx: &Arc<AppContext>, cell: &str) -> Result<Vec<user_mcp::ResolvedMcpServer>, String> {
+/// The user's MCP servers whose scope matches the project, agent definition and profile of the cell. `taken` are the
+/// variables its provider's settings set.
+async fn user_servers(
+    ctx: &Arc<AppContext>,
+    cell: &str,
+    client: McpClientKind,
+    taken: Vec<String>,
+) -> Result<Vec<user_mcp::ResolvedMcpServer>, String> {
     let (ctx, cell) = (ctx.clone(), cell.to_string());
     let read = move || {
         let state = ctx.state.get();
@@ -284,7 +291,7 @@ async fn user_servers(ctx: &Arc<AppContext>, cell: &str) -> Result<Vec<user_mcp:
         }
         let id = |of: &Value, key: &str| of.get(key).and_then(Value::as_str).map(str::to_string);
         let (project, agent, profile) = (id(project, "id"), id(cell, "agentRef"), id(cell, "profileId"));
-        crate::mcp_servers::for_session(&ctx, project.as_deref(), agent.as_deref(), profile.as_deref())
+        crate::mcp_servers::for_session(&ctx, project.as_deref(), agent.as_deref(), profile.as_deref(), client, &taken)
     };
     tauri::async_runtime::spawn_blocking(read).await.map_err(|e| e.to_string())
 }
@@ -367,6 +374,7 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     };
     let mut extra_args = Vec::new();
     let mut version_blocked = None;
+    let mut taken = Vec::new();
     if let Some(id) = agent {
         let service = ProviderService::get(ctx);
         service.refresh_blocklist();
@@ -379,19 +387,24 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         for (name, value) in env {
             // The cell's own id is unimux's: the hooks find the cell by it.
             if !name.eq_ignore_ascii_case("MC_CELL_ID") {
+                taken.push(name.clone());
                 set_env(&mut base, name, value);
             }
         }
     }
-    let instructions = match req.agent_ref.as_deref().filter(|_| profile_cli != "shell") {
-        Some(agent_ref) => match agent_instructions(ctx, cell, agent_ref).await {
-            Ok(text) => text,
+    let (instructions, strict_mcp) = match req.agent_ref.as_deref().filter(|_| profile_cli != "shell") {
+        Some(agent_ref) => match agent_launch(ctx, cell, agent_ref).await {
+            Ok(launch) => launch,
             Err(error) => return Ok(refused(error)),
         },
-        None => String::new(),
+        None => (String::new(), false),
     };
     // The user's own MCP servers for the cell; their secrets are decrypted off the async threads too.
-    let user_servers = if is_claude || is_codex { user_servers(ctx, cell).await? } else { Vec::new() };
+    let user_servers = match (is_claude, is_codex) {
+        (true, _) => user_servers(ctx, cell, McpClientKind::Claude, taken).await?,
+        (_, true) => user_servers(ctx, cell, McpClientKind::Codex, taken).await?,
+        _ => Vec::new(),
+    };
     if host().kill_count(cell) != kills_before {
         return Ok(json!({ "ok": true })); // the cell was closed while the CLI was being looked up
     }
@@ -539,6 +552,7 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         extra_args,
         agent_instructions: has_instructions.then(|| instructions.clone()),
         append_prompt_file,
+        strict_mcp,
     };
     let mut command = launch::build_launch_command(profile, &opts).map_err(str::to_string)?;
     // Windows: the CLI as the terminal's own process (no shell idles under it), the shell after it; the line stays the
@@ -586,7 +600,7 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     {
         for name in user_mcp::typed_codex_overrides(&mcp.codex_user_overrides, opts.shell).1 {
             let key = "Pominięto serwer MCP {name}: powłoka komórki nie przekaże jego ustawień do Codexa.";
-            crate::mcp_servers::notice(ctx, key, &name);
+            crate::mcp_servers::notice(ctx, key, &[("name", &name)]);
         }
     }
 

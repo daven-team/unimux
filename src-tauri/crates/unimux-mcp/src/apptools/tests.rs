@@ -232,7 +232,7 @@ async fn paused_blocks_writes_not_reads() {
 
 #[tokio::test]
 async fn confirm_gate_denied_returns_denied() {
-    let (_automation, app, tools) = setup();
+    let (automation, app, tools) = setup();
     app.allow(false);
     let r = call(&tools, "plain", "notes", json!({ "action": "remove", "noteId": "n1" })).await.unwrap();
     assert_eq!(r, json!({ "denied": true }));
@@ -244,6 +244,10 @@ async fn confirm_gate_denied_returns_denied() {
     // The target in plain words: the note's name, not its ID.
     assert_eq!(confirms[0].1.target, "Deploy steps");
     assert_eq!(app.records(), vec![("plain".into(), "notes".into(), "remove".into(), "Deploy steps".into(), "denied".into())]);
+    // One without a name is named by its ID, like a Library item.
+    automation.change(|s| s["notes"].as_array_mut().unwrap().push(json!({ "id": "n2", "name": "", "text": "x" })));
+    call(&tools, "plain", "notes", json!({ "action": "remove", "noteId": "n2" })).await.unwrap();
+    assert_eq!((app.confirms()[1].1.target.as_str(), app.records()[1].3.as_str()), ("n2", "n2"));
     app.allow(true);
     let r = call(&tools, "plain", "notes", json!({ "action": "remove", "noteId": "n1" })).await.unwrap();
     assert_eq!(r, json!({ "ran": "notes.remove" }));

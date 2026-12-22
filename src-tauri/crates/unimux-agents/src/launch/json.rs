@@ -43,6 +43,7 @@ pub fn options(v: &Value) -> LaunchOptions {
         updates_by_unimux: v.get("updatesByUnimux").and_then(Value::as_bool).unwrap_or(false),
         agent_instructions: s(v, "agentInstructions"),
         append_prompt_file: None,
+        strict_mcp: false,
     }
 }
 
