@@ -58,6 +58,34 @@ fn make_service(missing: Option<&'static str>) -> (Arc<AutomationService>, Arc<D
     (service, deps)
 }
 
+/// The Activity says which agents started: one whose CLI is not installed did not.
+#[tokio::test]
+async fn the_activity_names_only_the_agents_whose_cli_is_there() {
+    let (service, _) = make_service(Some("codex"));
+    let edit = |s: &Value| {
+        let mut s = s.clone();
+        s["profiles"].as_array_mut().unwrap().push(json!({ "id": "codex", "name": "Codex", "cli": "codex", "args": "" }));
+        let lead = json!({ "id": "lead", "name": "Lead", "profileId": "claude", "role": "coordinator" });
+        s["projects"][0]["tabs"] = json!([{ "id": "g", "name": "G", "cells": [lead] }]);
+        Ok(s)
+    };
+    service.state.change(edit, None, false).unwrap();
+    let create = async |cells: Value| {
+        let args = json!({ "projectId": "p", "name": "H", "cells": cells });
+        service.clone().execute_op("create_grid", args, Some("lead".into()), None).await.unwrap()
+    };
+    let spawns = || {
+        let state = service.state.get();
+        let events = model::list(&state["automation"], "events").iter().filter(|e| e["action"] == spawn_log::SPAWN);
+        events.map(|e| e["detail"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    let made = create(json!([{ "profileId": "codex", "name": "Dev" }])).await;
+    assert_eq!(made["unavailable"].as_array().unwrap().len(), 1);
+    assert!(spawns().is_empty(), "{:?}", spawns());
+    create(json!([{ "profileId": "codex", "name": "Dev" }, { "profileId": "claude", "name": "Reviewer" }])).await;
+    assert_eq!(spawns(), ["Lead -> Reviewer (depth 1, claude)"]);
+}
+
 #[tokio::test]
 async fn reports_every_cell_whose_cli_is_missing_and_keeps_the_plain_answer_otherwise() {
     let (service, deps) = make_service(Some("claude"));

@@ -63,21 +63,26 @@ pub(super) fn cell_label(state: &Value, cell: &Value) -> String {
     shown(cell).or_else(profile).unwrap_or_else(|| model::id(cell).to_string())
 }
 
-/// The agents among `cells` (no shell, no SSH session): their IDs and names, and the CLI when it is the same for all.
+/// The agents among `cells` (no shell, no SSH session).
 #[derive(Debug, Default, PartialEq)]
 pub struct SpawnedCells {
+    /// All of them: one whose CLI is not installed runs once the user has installed it.
     pub ids: Vec<String>,
+    /// Those that start now.
     pub names: Vec<String>,
+    /// The CLI of those that start now, when it is the same for all.
     pub provider: Option<String>,
 }
 
-pub fn spawned_cells(state: &Value, cells: &[Value]) -> SpawnedCells {
+/// `starts` says whether the CLI of a profile is installed.
+pub fn spawned_cells(state: &Value, cells: &[Value], starts: impl Fn(&str) -> bool) -> SpawnedCells {
     let agents: Vec<&Value> = cells.iter().filter(|c| model::is_agent_cell(state, c)).collect();
-    let mut clis: Vec<String> = agents.iter().filter_map(|c| model::profile_cli(state, c.get("profileId"))).collect();
+    let starting: Vec<&Value> = agents.iter().copied().filter(|c| starts(text(c, "profileId").unwrap_or_default())).collect();
+    let mut clis: Vec<String> = starting.iter().filter_map(|c| model::profile_cli(state, c.get("profileId"))).collect();
     clis.dedup();
     SpawnedCells {
         ids: agents.iter().map(|c| model::id(c).to_string()).collect(),
-        names: agents.iter().map(|c| cell_label(state, c)).collect(),
+        names: starting.iter().map(|c| cell_label(state, c)).collect(),
         provider: clis.pop().filter(|_| clis.is_empty()),
     }
 }
@@ -136,11 +141,15 @@ mod tests {
         let plain = json!({ "id": "b", "profileId": "claude" });
         let shell = json!({ "id": "c", "profileId": "shell", "name": "Logs" });
         let ssh = json!({ "id": "d", "profileId": "shell", "ssh": { "hostId": "h" } });
-        let found = spawned_cells(&state, &[dev.clone(), plain, shell.clone(), ssh]);
+        let found = spawned_cells(&state, &[dev.clone(), plain, shell.clone(), ssh], |_| true);
         assert_eq!((found.ids, found.names), (vec!["a".into(), "b".into()], vec!["Dev".into(), "Claude".into()]));
         assert_eq!(found.provider.as_deref(), Some("claude"));
         let codex = json!({ "id": "e", "profileId": "codex" });
-        assert_eq!(spawned_cells(&state, &[dev, codex]).provider, None);
-        assert_eq!(spawned_cells(&state, &[shell]), SpawnedCells::default());
+        assert_eq!(spawned_cells(&state, &[dev.clone(), codex.clone()], |_| true).provider, None);
+        assert_eq!(spawned_cells(&state, &[shell], |_| true), SpawnedCells::default());
+        // Without the Codex CLI only the other one starts.
+        let found = spawned_cells(&state, &[dev, codex], |profile| profile != "codex");
+        assert_eq!((found.ids, found.names), (vec!["a".into(), "e".into()], vec!["Dev".into()]));
+        assert_eq!(found.provider.as_deref(), Some("claude"));
     }
 }

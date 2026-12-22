@@ -585,6 +585,8 @@ impl AutomationService {
         let grid_name = a.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
         let depth = actor.map_or(0, |act| self.spawn_depth(act));
         let mut agents: Vec<String> = Vec::new();
+        // Asked before the edit, which holds the state.
+        let missing: Vec<Option<String>> = cells.iter().map(|c| self.missing_cli(&js::to_string(c.get("profileId")))).collect();
         self.edit(false, |s| {
             // Recheck permissions and project after asynchronous git operations.
             let e = |e: OpError| e.describe();
@@ -702,8 +704,10 @@ impl AutomationService {
             let active = latest.get("activeTabId").filter(|v| truthy(Some(v))).cloned().unwrap_or(Value::Null);
             model::set_active_tab(s, &pid, active);
             if let Some(act) = actor {
-                let spawned = spawn_log::spawned_cells(s, list(&grid, "cells").get(existing_len..).unwrap_or_default());
-                if !spawned.ids.is_empty() {
+                let spawned = list(&grid, "cells").get(existing_len..).unwrap_or_default();
+                let lacks = |p: &str| cells.iter().zip(&missing).any(|(c, m)| m.is_some() && text(c, "profileId") == Some(p));
+                let spawned = spawn_log::spawned_cells(s, spawned, |profile| !lacks(profile));
+                if !spawned.names.is_empty() {
                     let requester = model::find(s, act).map(|(_, _, c)| spawn_log::cell_label(s, &c));
                     let rec = SpawnRecord {
                         project_id: &pid,
@@ -731,9 +735,9 @@ impl AutomationService {
         // Cells whose CLI is not installed show an install prompt instead of starting; say so per cell.
         let mut unavailable = Vec::new();
         for (i, cid) in cell_ids.iter().enumerate() {
-            let Some(cli) = self.deps.missing_cli(&js::to_string(cells[i].get("profileId"))) else { continue };
+            let Some(cli) = &missing[i] else { continue };
             self.statuses.set(cid, "exited");
-            let name = model::cli_name(&cli);
+            let name = model::cli_name(cli);
             unavailable.push(json!({ "cellId": cid, "cli": cli, "error": format!(
                 "{name} is not installed on this computer, so this cell did not start an agent. It shows an install prompt; ask the user to install {name} or switch the profile."
             ) }));
@@ -837,6 +841,11 @@ impl AutomationService {
     /// 1.3.0: the depth of an agent the cell `actor` starts: 2 when an agent started that cell, else 1.
     pub fn spawn_depth(&self, actor: &str) -> u32 {
         if self.book.lock().agent_started.contains(actor) { 2 } else { 1 }
+    }
+
+    /// The CLI of the profile when it is not installed here: its cells show an install prompt instead of an agent.
+    pub fn missing_cli(&self, profile_id: &str) -> Option<String> {
+        self.deps.missing_cli(profile_id)
     }
 
     /// 1.3.0: an agent started these agent cells (create_grid, or a grid it restored).

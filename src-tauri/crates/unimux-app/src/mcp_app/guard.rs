@@ -208,13 +208,14 @@ async fn restore(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     let state = bridge.state();
     let archived =
         list(&state, "projects").iter().find_map(|p| Some((s(p, "id"), list(p, "archive").iter().find(|t| s(t, "id") == id)?)));
-    let agents = archived.map(|(_, grid)| spawned_cells(&state, list(grid, "cells"))).unwrap_or_default();
+    let starts = |profile: &str| automation.as_ref().is_none_or(|a| a.missing_cli(profile).is_none());
+    let agents = archived.map(|(_, grid)| spawned_cells(&state, list(grid, "cells"), starts)).unwrap_or_default();
     let caller = caller_of(bridge, &call.cell).await;
     let out = bridge.window(call).await?;
     if let Some(slots) = slots {
         slots.commit(team);
     }
-    if let (Some((project, _)), Some(caller), Ok(ctx), false) = (archived, caller, bridge.ctx(), agents.ids.is_empty()) {
+    if let (Some((project, _)), Some(caller), Ok(ctx), false) = (archived, caller, bridge.ctx(), agents.names.is_empty()) {
         let depth = automation.as_ref().map_or(1, |a| a.spawn_depth(&call.cell)).max(caller.depth + 1);
         let rec = SpawnRecord {
             project_id: project,
