@@ -25,6 +25,7 @@ pub mod actor;
 pub mod consent_flow;
 pub mod scheduler;
 pub mod scheme;
+pub mod script_list;
 
 /// The results of refresh scripts wait this long, so that they are saved together.
 const FLUSH_AFTER: Duration = Duration::from_secs(60);
@@ -247,6 +248,10 @@ impl DashboardService {
     /// The user's answer to a question; see [`ConsentAsker::answer`].
     pub fn answer_consent(&self, id: &str, allow: bool) -> std::io::Result<bool> {
         let answered = self.consents.answer(id, allow)?;
+        if answered && allow {
+            // The list of the scripts shows the consent, which is no change of the dashboard.
+            self.events.emit(Scope::Main, "dashboard:changed", vec![json!(self.snapshot().revision)]);
+        }
         self.wake_scheduler();
         Ok(answered)
     }

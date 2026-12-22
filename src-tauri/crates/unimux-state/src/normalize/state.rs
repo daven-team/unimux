@@ -225,6 +225,8 @@ fn normalize_settings(rs: Option<&Value>, d: &Map<String, Value>, platform: Plat
     put_opt(&mut s, "mcpServers", mcp_servers::normalize_mcp_servers(g("mcpServers")));
     // 1.3.0: a git worktree of their own for helper agents (written only when false).
     put_opt(&mut s, "memberWorktrees", (g("memberWorktrees") == Some(&Value::Bool(false))).then_some(Value::Bool(false)));
+    // 1.3.0: every refresh script of the Dashboard is paused (written only when true).
+    put_opt(&mut s, "dashboardScriptsPaused", js::is_true(g("dashboardScriptsPaused")).then_some(Value::Bool(true)));
     for k in settings::LEGACY_ALERT_KEYS {
         s.shift_remove(k);
     }
@@ -526,6 +528,21 @@ mod tests {
             let mut uid = String::new;
             let out = normalize_state(&raw, Platform::Win32, &mut Env { now_ms: 0.0, uid: &mut uid }).unwrap();
             assert_eq!(out["settings"].get("agentModeNoticeSeen").cloned(), expected);
+        }
+    }
+
+    #[test]
+    fn dashboard_scripts_paused_is_kept_only_when_true() {
+        for (settings, expected) in [
+            (json!({ "dashboardScriptsPaused": true }), Some(json!(true))),
+            (json!({ "dashboardScriptsPaused": "yes" }), None),
+            (json!({ "dashboardScriptsPaused": false }), None),
+            (json!({}), None),
+        ] {
+            let raw = json!({ "version": 1, "projects": [], "settings": settings });
+            let mut uid = String::new;
+            let out = normalize_state(&raw, Platform::Win32, &mut Env { now_ms: 0.0, uid: &mut uid }).unwrap();
+            assert_eq!(out["settings"].get("dashboardScriptsPaused").cloned(), expected);
         }
     }
 }

@@ -89,6 +89,12 @@ pub(super) fn scripts_paused(state: &Value) -> bool {
     state["settings"]["dashboardScriptsPaused"] == true
 }
 
+/// Whether the card found out after its last consent (0 without one) that it needs another one.
+pub(super) fn waits_for_consent(card: &Card, granted_at: i64) -> bool {
+    let waits = |last: &LastRefresh| last.kind == Some(RefreshFailKind::Consent) && last.at >= granted_at;
+    card.last_refresh.as_ref().is_some_and(waits)
+}
+
 async fn run_due(me: Weak<DashboardService>, wake: Arc<Notify>) {
     loop {
         let Some(wait) = me.upgrade().and_then(|service| service.start_due()) else { return };
@@ -147,7 +153,7 @@ impl DashboardService {
         })
     }
 
-    fn due_at(&self, card: &Card, now: i64) -> Option<i64> {
+    pub(super) fn due_at(&self, card: &Card, now: i64) -> Option<i64> {
         let at = next_run_at(card)?;
         let granted_at = self.consents.consents().granted_at(&card_subject(&card.id))?;
         match &card.last_refresh {
@@ -159,7 +165,7 @@ impl DashboardService {
         }
     }
 
-    fn all_paused(&self) -> bool {
+    pub(super) fn all_paused(&self) -> bool {
         self.ctx.upgrade().is_none_or(|ctx| scripts_paused(&ctx.state.get()))
     }
 
@@ -244,6 +250,12 @@ impl DashboardService {
         Ok(ScriptRequest { program, args: args.to_vec(), cwd: root, timeout: RUN_TIMEOUT, max_output: MAX_STDOUT })
     }
 
+    /// The hash of a command as it is now; `None` when it cannot be read.
+    pub(super) fn current_hash(&self, argv: &[String], root: &Path) -> Option<String> {
+        let program = resolve_program(argv.first()?, root).ok()?;
+        self.hash(argv, &program, root).ok()
+    }
+
     fn hash(&self, argv: &[String], program: &Path, root: &Path) -> Result<String, Blocked> {
         self.scheduler.hashes.consent_hash(argv, program, root).map_err(|e| Blocked::Broken(e.to_string()))
     }
@@ -309,8 +321,7 @@ impl DashboardService {
     /// Shows on the card that it waits for the user.
     pub(super) fn needs_consent(&self, card: &Card, spec: &RefreshSpec, message: &str) {
         let granted_at = self.consents.consents().granted_at(&card_subject(&card.id)).unwrap_or(0);
-        let waits = |last: &LastRefresh| last.kind == Some(RefreshFailKind::Consent) && last.at >= granted_at;
-        if card.last_refresh.as_ref().is_some_and(waits) {
+        if waits_for_consent(card, granted_at) {
             return;
         }
         let result = RefreshResult::Failed { fail_kind: RefreshFailKind::Consent, message: message.into() };

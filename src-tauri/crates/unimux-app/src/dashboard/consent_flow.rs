@@ -188,6 +188,11 @@ impl ConsentAsker {
         Ok(true)
     }
 
+    /// Whether a question about the subject is open.
+    pub fn asks(&self, subject: &str) -> bool {
+        self.open.lock().iter().any(|question| question.record.subject == subject)
+    }
+
     /// The subject is gone or has another command: its question closes and its consent ends.
     pub fn forget(&self, subject: &str) -> io::Result<()> {
         self.close(&mut self.open.lock(), subject);
@@ -224,7 +229,7 @@ pub(super) mod tests {
     /// Card `a` of the cell `c1` in the project `p`, whose folder has a script.
     pub(in crate::dashboard) struct Lab {
         pub(in crate::dashboard) rig: Rig,
-        seen: Arc<Seen>,
+        pub(in crate::dashboard) seen: Arc<Seen>,
         pub(in crate::dashboard) service: Arc<DashboardService>,
         pub(in crate::dashboard) project: tempfile::TempDir,
     }

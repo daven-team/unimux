@@ -292,6 +292,8 @@ export interface Settings {
   mcpServers?: McpServerDef[];
   /** 1.3.0: helper agents work in a git worktree of their own (shared/conductor.ts memberWorktreesOn); written only when false (absent = on). */
   memberWorktrees?: boolean;
+  /** 1.3.0: no refresh script of the Dashboard runs (Settings > Pulpit); written only when true (absent = false). */
+  dashboardScriptsPaused?: boolean;
 }
 
 export interface AppState {

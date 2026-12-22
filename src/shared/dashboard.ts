@@ -170,6 +170,28 @@ export type ConsentRequest =
       files: ConsentFile[];
     };
 
+/** One refresh script in Settings > Pulpit. */
+export type ScriptInfo = {
+  cardId: string;
+  cardTitle: string;
+  ownerKind: OwnerKind;
+  ownerId: string;
+  ownerLabel: string;
+  /** Empty for a card without a project. */
+  projectId: string;
+  argv: string[];
+  everySeconds: number;
+  /** The refresh of this card; the pause of all scripts is `settings.dashboardScriptsPaused`. */
+  paused: boolean;
+  /** `pending`: never allowed, the question is open. `missing`: never allowed, nobody asks. `changed`: another content was allowed. */
+  consent: 'allowed' | 'pending' | 'changed' | 'missing';
+  lastRefresh?: LastRefresh;
+  /** Null while nothing runs by itself: paused, or not allowed. */
+  nextRunAt: number | null;
+  /** The failed refreshes in a row. */
+  failures: number;
+};
+
 /** "30 min", "1 godz.", "90 s" in the UI language. */
 export function intervalText(seconds: number, language: string): string {
   const [value, unit] = seconds % 3600 === 0 ? [seconds / 3600, 'hour'] : seconds % 60 === 0 ? [seconds / 60, 'minute'] : [seconds, 'second'];
@@ -187,6 +209,8 @@ export interface DashboardApi {
    * cannot run, or the user has to allow the script first (then `dashboard:consent` asks).
    */
   refreshNow(cardId: string): Promise<{ ok: boolean }>;
+  /** Every card with a refresh script, in the order of the dashboard. */
+  scripts(): Promise<ScriptInfo[]>;
   /** Makes the prompt that asks the owner of a card to change it as `text` says; it sends nothing. */
   askAgent(cardId: string, text: string): Promise<AskAgentResult>;
   /** Answers a `dashboard:consent` question. Rejects when the consent could not be saved; the question is then still open. */

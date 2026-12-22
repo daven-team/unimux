@@ -1,6 +1,6 @@
-//! The `help` texts of the Dashboard: what a card's body can be (part of the topic `dashboard`) and the chart format (the
-//! topic `charts`, in short what docs/dashboard-charts.md says). Their examples are checked against the model by the app's
-//! tests (`unimux-app/src/mcp_app/dashboard.rs`).
+//! The `help` texts of the Dashboard: what a card's body can be (part of the topic `dashboard`), the chart format (the
+//! topic `charts`, in short what docs/dashboard-charts.md says) and the refresh scripts (the topic `dashboard-scripts`).
+//! Their examples are checked against the model by the app's tests (`unimux-app/src/mcp_app/dashboard.rs`).
 
 /// One body per line; every field of the model is in one of them.
 pub const CARDS_HELP: &str = r##"A card's body is one of these (caption, change, trend and progress may be left out):
@@ -46,3 +46,18 @@ stack: percent
 day,claude,codex
 12-19,100,50
 12-20,1000,250"#;
+
+pub const DASHBOARD_SCRIPTS_HELP: &str = r#"A refresh script updates one of your cards on an interval, without you. A refresh never calls a model.
+1. Write the script to <project>/.unimux/dashboard/<name>.<ext>. It runs in the project folder, with the user's rights and few environment variables: no tokens or API keys of unimux.
+2. dashboard {"action":"setRefresh","cardId":"...","argv":["node",".unimux/dashboard/prs.js"],"everySeconds":900,"parse":"auto"}. "clear":true instead of argv removes the refresh.
+argv: the program, then one element per argument. There is no shell: no pipes, && or variables. Give every file its own element, relative to the project folder; a file outside the project is refused. The program (node, python, python3, py, pwsh, ...) is looked up in PATH. A .cmd or .bat file is refused (name the real program: "node script.js", not "npm run"), and so is the Python stub of the Microsoft Store (the user has to install Python).
+Consent: the user sees the command and its files and allows exactly that content. Any change of the command, the interval or a file asks again, and nothing runs until then. A script that came with a clone or a pull never runs before the user allows it here. Denied: the refresh is removed; do not set it again unasked. {"pending":true}: the question is still open; do not repeat the call.
+Limits: every 60 s or more, 20 s per run, 64 KB of output, 2 scripts at a time. After a failure the card keeps its last value and the next try waits twice as long, up to an hour. The user can pause a card or all scripts.
+Output (parse: auto, json or text; auto takes JSON when the output starts with {, [ or "):
+json: one object with the fields of the card's body, of the same kind, e.g. {"value":7,"caption":"open pull requests"} for stat. A chart or text card also takes a JSON string.
+text, stat: the value on the first line, the caption on the second.
+text, numbers: 2 to 4 lines "label: value".
+text, chart: the chart source, see help {topic:"charts"}.
+text, table: CSV, the first line has the columns.
+text, text: the Markdown itself.
+The output is shown to the user as plain text and is never returned to you; dashboard list says only when the last run was and why it failed. Print errors to stderr and exit with a code other than 0."#;

@@ -78,7 +78,7 @@ export const SETTINGS_SECTION_ICONS: Readonly<Record<SettingsSectionId, IconName
   agentMode: 'chat',
   skills: 'sparkle',
   mcpServers: 'server',
-  dashboard: 'layout',
+  dashboard: 'dashboard',
   schedule: 'clock',
   usage: 'chart',
   ssh: 'key',
@@ -202,6 +202,14 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     rows: [
       { id: 'list', titleKey: 'Serwery MCP', descriptionKey: 'Dodatkowe narzędzia dla agentów. Zmiany działają od następnego uruchomienia komórki albo wątku.', keywords: ['Sekrety'] },
       { id: 'import', titleKey: 'Importuj serwery MCP', descriptionKey: 'Dodaj serwer albo zaimportuj go z Claude Code, z projektu lub z Codex.' },
+    ],
+  },
+  {
+    id: 'dashboard', titleKey: 'Pulpit', icon: SETTINGS_SECTION_ICONS.dashboard, group: 'agents', feature: 'dashboard',
+    component: lazy(() => import('./sections/DashboardSection').then((m) => ({ default: m.DashboardSection }))),
+    rows: [
+      { id: 'scriptsPaused', titleKey: 'Wstrzymaj wszystkie skrypty odświeżania', descriptionKey: 'Nie działa wtedy żaden skrypt pulpitu, harmonogramu ani przepływu pracy. Karty zachowują ostatnie wartości.', keywords: ['skrypt', 'odświeżanie'] },
+      { id: 'scripts', titleKey: 'Skrypty odświeżania' },
     ],
   },
   {

@@ -77,6 +77,7 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "dashboard:get": "invoke",
   "dashboard:pageUrl": "invoke",
   "dashboard:refresh": "invoke",
+  "dashboard:scripts": "invoke",
   "db:connect": "invoke",
   "db:connections:delete": "invoke",
   "db:connections:duplicate": "invoke",

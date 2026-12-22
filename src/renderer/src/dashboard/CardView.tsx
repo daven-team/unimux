@@ -1,6 +1,6 @@
 // One card of the Dashboard: its title (the handle to drag it by), a menu with what the user may do, the body and who added it.
 import { memo, useRef, useState, type DragEvent } from 'react';
-import { CARD_SIZES, OUTPUT_TOO_LARGE, type Card as DashboardCard, type CardSize, type LastRefresh } from '../../../shared/dashboard';
+import { CARD_SIZES, type Card as DashboardCard, type CardSize } from '../../../shared/dashboard';
 import { formatAgo, type MessageKey } from '../../../shared/i18n';
 import type { ProviderId } from '../../../shared/providers';
 import { ProviderIcon } from '../components/ProviderIcons';
@@ -14,19 +14,11 @@ import type { MenuItem } from '../ui/types';
 import { AskAgentPopover } from './AskAgentPopover';
 import { CardBodyView } from './cardBodies';
 import { refreshNow, userChange } from './dashboardStore';
+import { failReason } from './scriptText';
 
 const SIZE_LABEL: Readonly<Record<CardSize, MessageKey>> = {
   small: 'Mała', wide: 'Szeroka', tall: 'Wysoka', large: 'Duża', full: 'Pełna szerokość', fullTall: 'Pełny ekran',
 };
-
-function failReason(last: LastRefresh): MessageKey {
-  switch (last.kind) {
-    case 'timeout': return 'limit czasu';
-    case 'output': return last.message === OUTPUT_TOO_LARGE ? 'za dużo danych' : 'nieprawidłowy wynik skryptu';
-    case 'start': return 'nie udało się uruchomić';
-    default: return 'skrypt zakończył się błędem';
-  }
-}
 
 export interface CardViewProps {
   card: DashboardCard;

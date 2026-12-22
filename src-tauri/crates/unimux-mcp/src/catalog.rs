@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 
 use serde_json::{Map, Value, json};
 
-use crate::apptools::dashboard_help::CHARTS_HELP;
+use crate::apptools::dashboard_help::{CHARTS_HELP, DASHBOARD_SCRIPTS_HELP};
 use crate::apptools::more::more_tool;
 use crate::apptools::{GROUPS, THREAD_ACTOR_PREFIX, schema};
 
@@ -757,7 +757,8 @@ const ALIAS_GROUPS: &[&str] = &["notes"];
 
 pub type HelpText = fn() -> String;
 /// `help` topics that are neither a team topic nor a group: (topic, its text).
-pub static EXTRA_HELP_TOPICS: &[(&str, HelpText)] = &[("charts", || CHARTS_HELP.to_string())];
+pub static EXTRA_HELP_TOPICS: &[(&str, HelpText)] =
+    &[("charts", || CHARTS_HELP.to_string()), ("dashboard-scripts", || DASHBOARD_SCRIPTS_HELP.to_string())];
 
 /// The text of an [`EXTRA_HELP_TOPICS`] topic.
 pub fn extra_help(topic: &str) -> Option<String> {
