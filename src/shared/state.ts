@@ -35,6 +35,7 @@ import { normalizeUsagePlans } from './usageLedger';
 import { normalizeMcpServers } from './mcpServers';
 import { normalizeAppearance } from './appearance';
 import { fixLibraryIds, libraryOpenOf, normalizeSnippetLibraryFields } from './library';
+import { worktreeUser } from './worktreeUse';
 import type {
   AppState, ArchivedTab, Cell, Note, Preset, Profile, Project, Settings, Snippet, Tab, Worktree,
 } from './types';
@@ -356,17 +357,18 @@ export function findCell(s: AppState, cellId: string): { project: Project; tab: 
 /**
  * What closing a cell may do with its worktree, judged from the state as it is now (after any question was answered):
  * 'gone' = the cell is no longer open; 'last' = it is the only cell of its grid, so closing it sends the grid (with this
- * cell and its worktree) to the history; 'shared' = another open or closed-grid cell works in the same folder; 'own' = the
- * worktree belongs to this cell alone; 'none' = no worktree.
+ * cell and its worktree) to the history; 'cell' or 'thread' = another cell or a chat thread works in it (`worktreeUser`);
+ * 'own' = the worktree belongs to this cell alone; 'none' = no worktree.
  */
-export function cellWorktreeUse(s: AppState, cellId: string, samePath: (a: string, b: string) => boolean): 'gone' | 'last' | 'shared' | 'own' | 'none' {
+export function cellWorktreeUse(
+  s: AppState, cellId: string, threads: Parameters<typeof worktreeUser>[1], platform: AppPlatform,
+): 'gone' | 'last' | 'cell' | 'thread' | 'own' | 'none' {
   const found = findCell(s, cellId);
   if (!found) return 'gone';
   if (found.tab.cells.length <= 1) return 'last';
   const path = found.cell.worktree?.path;
   if (!path) return 'none';
-  const shared = s.projects.some((p) => [...p.tabs, ...p.archive].some((t) => t.cells.some((c) => c.id !== cellId && !!c.worktree?.path && samePath(c.worktree.path, path))));
-  return shared ? 'shared' : 'own';
+  return worktreeUser(s, threads, path, platform, cellId) ?? 'own';
 }
 
 // ── library: profiles, presets, snippets, settings ──────────────────────────

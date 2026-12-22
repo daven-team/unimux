@@ -1,0 +1,84 @@
+// @vitest-environment jsdom
+// Closing a cell with a worktree: the worktree of an open chat thread is not offered for removal, nor removed when the thread
+// was opened while the user was asked.
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { layoutForCount } from '../src/shared/layout';
+
+vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({
+  terminals: new Proxy({}, { get: () => () => ({ cols: 80, rows: 24 }) }),
+}));
+
+const listeners: Record<string, Array<(...args: any[]) => void>> = {};
+const list = vi.fn(async (): Promise<object[]> => []);
+const inspectWorktree = vi.fn(); const removeWorktree = vi.fn();
+const answers: Record<string, unknown> = {
+  platform: 'win32', chat: { list }, inspectWorktree, removeWorktree,
+  on: (channel: string, cb: () => void) => { (listeners[channel] ??= []).push(cb); return () => undefined; },
+  applyStateEdit: () => new Promise(() => undefined), loadSnapshot: () => new Promise(() => undefined),
+};
+
+// A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
+const src = '../src/renderer/src/';
+let store: any; let actions: any; let index: any; let toastRows: any; let clearToasts: any;
+const worktree = { path: 'C:\\p-wt-grid-1', branch: 'mc/grid-1' };
+const thread = (more: object) => ({ id: 't', projectId: 'p', cwd: 'C:\\p', updatedAt: 1, archived: false, ...more });
+const upsert = (...upserts: object[]) => { for (const cb of listeners['chat:threads'] ?? []) cb({ upserts, removed: [] }); };
+const cells = () => store.getS().projects[0].tabs[0].cells.map((c: { id: string }) => c.id);
+const lastToast = () => toastRows().at(-1).text;
+const asked = () => vi.waitFor(() => { const { dialog } = store.getUi(); if (!dialog) throw new Error('no dialog'); return dialog; });
+
+beforeAll(async () => {
+  vi.stubGlobal('mc', new Proxy(answers, { get: (t, key) => (key in t ? t[key as string] : async () => undefined) }));
+  const load = (path: string) => import(/* @vite-ignore */ src + path);
+  [store, actions, index] = [await load('store'), await load('actions'), await load('agent/threadIndex')];
+  ({ toastRows, clearToasts } = await load('ui/Toast'));
+}, 60000);
+
+beforeEach(() => {
+  inspectWorktree.mockResolvedValue({ ok: true, inspection: { dirty: 0, unmerged: 0, detached: 0 } });
+  removeWorktree.mockResolvedValue({ ok: true });
+  clearToasts();
+  store.setUi({ dialog: null });
+  store.update((s: any) => ({
+    ...s, settings: { ...s.settings, language: 'pl' }, activeProjectId: 'p',
+    projects: [{ id: 'p', name: 'P', path: 'C:\\p', color: '#3b82f6', archive: [], activeTabId: 'g', tabs: [{
+      id: 'g', name: 'Grid', layout: layoutForCount(2), cells: [{ id: 'c1', profileId: 'shell', worktree }, { id: 'c2', profileId: 'shell' }],
+    }] }],
+  }));
+});
+afterEach(() => { inspectWorktree.mockReset(); removeWorktree.mockReset(); });
+
+describe('closing a cell whose worktree a chat thread uses', () => {
+  it('keeps the worktree without a question while the threads cannot be read', async () => {
+    list.mockRejectedValueOnce(new Error('closing'));
+    await actions.removeCell('c1');
+    expect([cells(), inspectWorktree.mock.calls.length, removeWorktree.mock.calls.length]).toEqual([['c2'], 0, 0]);
+    expect(lastToast()).toBe('Nie udało się sprawdzić stanu worktree: closing');
+  });
+
+  it('keeps the worktree of an open thread without a question', async () => {
+    // Not read before: the cell is closed before Agent mode was ever opened.
+    list.mockResolvedValueOnce([thread({ worktree })]);
+    await actions.removeCell('c1');
+    expect([cells(), inspectWorktree.mock.calls.length, removeWorktree.mock.calls.length]).toEqual([['c2'], 0, 0]);
+    expect(lastToast()).toBe('Worktree zostaje: pracuje w nim otwarty wątek.');
+  });
+
+  it('asks and removes it for an archived one, unless one was opened meanwhile', async () => {
+    await index.initThreadIndex();
+    upsert(thread({ worktree, archived: true }));
+    let closed = actions.removeCell('c1');
+    (await asked()).onChoose('remove');
+    await closed;
+    expect(removeWorktree.mock.calls).toHaveLength(1);
+
+    store.update((s: any) => ({ ...s, projects: [{ ...s.projects[0], tabs: [{ ...s.projects[0].tabs[0], layout: layoutForCount(2), cells: [{ id: 'c1', profileId: 'shell', worktree }, { id: 'c2', profileId: 'shell' }] }] }] }));
+    closed = actions.removeCell('c1');
+    const dialog = await asked();
+    upsert(thread({ cwd: 'C:/p-wt-grid-1/src' }));
+    dialog.onChoose('remove');
+    await closed;
+    expect([cells(), removeWorktree.mock.calls.length]).toEqual([['c2'], 1]);
+    expect(lastToast()).toBe('Worktree zostaje: pracuje w nim otwarty wątek.');
+  });
+});

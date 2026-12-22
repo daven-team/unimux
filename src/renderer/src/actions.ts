@@ -24,6 +24,8 @@ import { askChoice, askText, getS, getUi, setUi, toast, update, type InstallThen
 import { addFolder, updateFolder } from '../../shared/projectFolders';
 import { confirmCloseWorking } from './closeGuard';
 import { namesList, workingAgents } from '../../shared/agentWork';
+import { initThreadIndex, listThreads } from './agent/threadIndex';
+import { worktreeUser } from '../../shared/worktreeUse';
 import { flushDrafts, showTerminalTabs } from './files';
 import { getAppMode, setAppMode } from './shell/appModeActions';
 import { cancelReconnectAtStart, connectOnMount, reconnectCell, startSshCell } from './ssh';
@@ -394,10 +396,14 @@ export async function removeCell(cellId: string): Promise<void> {
   // A working agent asks first (before the worktree question, which stays separate).
   if (!(await confirmCloseWorking([cellId], 'cell'))) return;
   let removeWt: false | { confirmed?: WorktreeInspection } = false;
-  // A worktree another cell still works in (open or in a closed grid, e.g. after a resumed conversation) stays without asking.
-  const use = cellWorktreeUse(getS(), cellId, sameFolder);
+  const unread = cell.worktree ? await initThreadIndex().then(() => null, (e: Error) => e.message) : null;
+  // A worktree another cell (open or in a closed grid, e.g. after a resumed conversation) or an open thread still works in
+  // stays without asking, and so does one of which that is not known.
+  const use = cellWorktreeUse(getS(), cellId, listThreads(), window.mc.platform);
   if (use === 'gone') return;
-  if (cell.worktree && use === 'own') {
+  if (cell.worktree && use === 'own' && unread !== null) {
+    toast(tr('Nie udało się sprawdzić stanu worktree: {error}', { error: errorText(unread) }), 'error');
+  } else if (cell.worktree && use === 'own') {
     const answer = await askWorktreeRemoval(project.path, cell.worktree);
     if (answer === null) return;
     removeWt = answer;
@@ -414,11 +420,12 @@ export async function removeCell(cellId: string): Promise<void> {
   }
   killAndDispose(cellId);
   update((s) => removeCellState(s, now.project.id, now.tab.id, cellId));
-  if (cell.worktree && use === 'shared') toast(tr('Worktree zostaje: używa go inna komórka lub zamknięty grid.'));
+  if (use === 'cell' || use === 'thread') tellWorktreeUser(use);
   if (removeWt && cell.worktree) {
     // Windows can't delete a folder that is still some process's cwd: wait for the pty to exit.
     await window.mc.killCellAndWait(cellId);
-    await deleteWorktree(project.path, cell.worktree, removeWt.confirmed);
+    const { worktree } = cell;
+    await deleteWorktree(project.path, worktree, removeWt.confirmed, () => worktreeStays(worktree));
   }
 }
 
@@ -476,23 +483,46 @@ async function confirmLoss(wt: Worktree, info: WorktreeInspection, title: string
 }
 
 /**
- * Removes the worktree after the cell's terminal is gone. Main inspects again: when more work appeared than the user
- * accepted (the agent kept writing while the dialog was open), it refuses and the user is asked again with the new numbers.
+ * Removes the worktree after the cell's terminal is gone; whether its folder is gone now. Main inspects again: when more
+ * work appeared than the user accepted (the agent kept writing while the dialog was open), it refuses and the user is asked
+ * again with the new numbers. `mustStay` is asked before every try: something may have begun to use it during a dialog.
  */
-async function deleteWorktree(projectPath: string, wt: Worktree, confirmed?: WorktreeInspection): Promise<void> {
+async function deleteWorktree(projectPath: string, wt: Worktree, confirmed?: WorktreeInspection, mustStay?: () => boolean): Promise<boolean> {
   const name = wt.branch || wt.path;
   for (let round = 0; round < 5; round++) {
+    if (mustStay?.()) return false;
     let result: WorktreeRemoveResult;
     try { result = await window.mc.removeWorktree(projectPath, wt, true, confirmed); }
     catch (e) { result = { ok: false, code: 'failed', error: (e as Error).message }; }
-    if (result.ok) return toast(tr('Usunięto worktree {branch}', { branch: name }));
-    if (result.code === 'branch') return toast(tr('Usunięto worktree, ale branch {branch} został: {error}', { branch: wt.branch, error: result.error }), 'error');
-    if (result.code !== 'unsafe' || !result.inspection) return toast(tr('Nie udało się usunąć worktree: {error}', { error: errorText(result.error) }), 'error');
+    if (result.ok) {
+      toast(tr('Usunięto worktree {branch}', { branch: name }));
+      return true;
+    }
+    if (result.code === 'branch') {
+      toast(tr('Usunięto worktree, ale branch {branch} został: {error}', { branch: wt.branch, error: result.error }), 'error');
+      return true;
+    }
+    if (result.code !== 'unsafe' || !result.inspection) {
+      toast(tr('Nie udało się usunąć worktree: {error}', { error: errorText(result.error) }), 'error');
+      return false;
+    }
     const again = await confirmLoss(wt, result.inspection, tr('W worktree pojawiła się nowa praca. Usunąć mimo to?'));
-    if (!again) return toast(tr('Worktree {branch} został na dysku.', { branch: name }));
+    if (!again) break;
     confirmed = result.inspection;
   }
   toast(tr('Worktree {branch} został na dysku.', { branch: name }));
+  return false;
+}
+
+/** Whether a worktree stays because a cell or an open thread works in it; the user is told which. The thread index is read. */
+function worktreeStays(wt: Worktree): boolean {
+  const user = worktreeUser(getS(), listThreads(), wt.path, window.mc.platform);
+  if (user) tellWorktreeUser(user);
+  return user !== null;
+}
+
+function tellWorktreeUser(user: 'cell' | 'thread'): void {
+  toast(user === 'cell' ? tr('Worktree zostaje: używa go inna komórka lub zamknięty grid.') : tr('Worktree zostaje: pracuje w nim otwarty wątek.'));
 }
 
 function killAndDispose(cellId: string): void {
