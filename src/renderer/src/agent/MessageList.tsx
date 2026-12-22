@@ -6,22 +6,20 @@
  * The list follows its end while the user is there. Otherwise the row being read stays where it is, whatever arrives,
  * grows or is dropped above or below it.
  */
-import { memo, useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent, type ReactNode, type WheelEvent } from 'react';
 import { variableRowWindow, type VariableRowWindow } from '../../../shared/virtualRows';
 import { useI18n } from '../i18n';
 import { Button } from '../ui/Button';
 import { Spinner } from '../ui/Spinner';
 import { estimateRowHeight, RowHeightCache } from './rowHeights';
 import { anchorAfterPrepend, anchorAt, appendedRows, findRow, followDecision, followsAfterScroll, isAtBottom, type ScrollAnchor } from './scrollFollow';
-import { MAX_HELD_ITEMS, rowsOf, type ChatRow } from './threadModel';
+import { MAX_HELD_ITEMS, rowsOf, type ChatRow, type ThreadModel } from './threadModel';
 import { useThreadModel } from './threadStore';
 import { chatWire } from './wire';
 import './messageList.css';
 
 /** Older messages are read this far before the top. */
 const LOAD_OLDER_PX = 400;
-/** Older pages also fill a view that is not full yet, so a list at its end trims only what is well beyond that. */
-const TRIM_ABOVE_ITEMS = 2 * MAX_HELD_ITEMS;
 /** Most pages arrive sooner: the note about reading them would only flash. */
 const LOADING_NOTE_MS = 200;
 
@@ -59,6 +57,8 @@ interface View {
   hasNewer: boolean;
   /** What decides whether more messages are to be read, as of the last look. */
   loadedFor: string;
+  /** The cursor the last trim left: the page it reads was dropped, or is not needed at the end. */
+  trimmedTo?: string | null;
   /** The rows in the DOM. */
   drawn: { rows: readonly ChatRow[]; window: VariableRowWindow };
 }
@@ -164,14 +164,29 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
     }
   });
 
-  /** Reads the messages missing near the view. Only for a settled list: until then its position means nothing. */
-  function loadMore(): void {
+  /** The list holds all it may hold at its end; another page would only be trimmed and read again, without an end. */
+  const isFull = (held: ThreadModel): boolean => held.order.length >= MAX_HELD_ITEMS || held.cursor === view.trimmedTo;
+
+  function trimToTail(): void {
+    const wire = chatWire();
+    const before = wire.store(threadId).get();
+    wire.trimToTail(threadId);
+    const after = wire.store(threadId).get();
+    if (after !== before) view.trimmedTo = after.cursor;
+  }
+
+  /**
+   * Reads the messages missing near the view. Only for a settled list: until then its position means nothing. Unless the
+   * user asks for older messages, they are read only until the list is full, however little of the view its rows take.
+   */
+  function loadMore(asked = false): void {
     const box = scrollRef.current;
     if (!box || box.clientHeight === 0) return;
     const wire = chatWire();
     const held = wire.store(threadId).get();
     if (held.hasNewer && isAtBottom(box)) void wire.loadNewer(threadId);
     if (!held.hasOlder || box.scrollTop >= LOAD_OLDER_PX || olderRequested.current) return;
+    if (!asked && isFull(held)) return;
     olderRequested.current = true;
     const note = setTimeout(() => setLoadingOlder(true), LOADING_NOTE_MS);
     void wire.loadOlder(threadId).finally(() => {
@@ -180,17 +195,21 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
       setLoadingOlder(false);
       // Another page if this one did not fill the space; a read that failed waits for the next scroll.
       if (wire.store(threadId).get().cursor !== held.cursor) loadMore();
+      // Reading older messages ended the trim of every frame; a list that is still at its end needs it again.
+      if (scrollRef.current && view.follow && !olderRequested.current) trimToTail();
     });
   }
 
   useEffect(() => {
-    if (view.follow && model.order.length > TRIM_ABOVE_ITEMS) chatWire().trimToTail(threadId);
+    if (view.follow && model.order.length > MAX_HELD_ITEMS) trimToTail();
   }, [model]);
 
   function onScroll(): void {
     const box = scrollRef.current!;
     if (box.clientHeight === 0) return;
     const followed = view.follow;
+    // The event of a position set here is no scroll of the user.
+    const moved = box.scrollTop !== view.scrollTop;
     view.follow = followsAfterScroll(box, view.scrollTop, followed) && (followed || !hasNewer);
     view.scrollTop = box.scrollTop;
     const { drawn } = view;
@@ -200,10 +219,28 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
     const next = variableRowWindow(at, view.height, known);
     if (view.follow && !followed) {
       setUnseen(0);
-      chatWire().trimToTail(threadId);
+      trimToTail();
     }
     if (next.start !== drawn.window.start || next.end !== drawn.window.end) redraw();
-    loadMore();
+    loadMore(moved && !view.follow);
+  }
+
+  /** The user goes up at the top of the list, where no scroll event comes; a short list has no other way to older messages. */
+  function goUp(): void {
+    if (scrollRef.current!.scrollTop >= 1) return;
+    const held = chatWire().store(threadId).get();
+    // More than a list at its end holds: the user reads older messages from here on.
+    if (held.hasOlder && isFull(held)) view.follow = false;
+    loadMore(true);
+  }
+
+  function onWheel(e: WheelEvent): void {
+    if (e.deltaY < 0 && !e.ctrlKey) goUp();
+  }
+
+  function onKeyDown(e: KeyboardEvent): void {
+    // Not the keys of a field or a card in the list.
+    if (e.target === e.currentTarget && (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'Home')) goUp();
   }
 
   async function showNewest(): Promise<void> {
@@ -212,7 +249,7 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
     if (!scrollRef.current || wire.store(threadId).get().hasNewer) return;
     view.follow = true;
     setUnseen(0);
-    wire.trimToTail(threadId);
+    trimToTail();
     redraw();
     // The button is gone now.
     scrollRef.current.focus({ preventScroll: true });
@@ -241,7 +278,10 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
 
   return (
     <div className="chat-list">
-      <div ref={scrollRef} className="chat-list__scroll" role="log" aria-live="polite" tabIndex={0} data-testid="chat-list" onScroll={onScroll}>
+      <div
+        ref={scrollRef} className="chat-list__scroll" role="log" aria-live="polite" tabIndex={0} data-testid="chat-list"
+        onScroll={onScroll} onWheel={onWheel} onKeyDown={onKeyDown}
+      >
         <div ref={rowsRef} className="chat-list__rows">
           <div style={{ height: shown.padTop }} />
           {rows.slice(shown.start, shown.end).map((row) => <Row key={row.key} row={row} renderRow={renderRow} watch={watch} />)}

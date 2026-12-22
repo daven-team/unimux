@@ -5,7 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { chatWire } from '../src/renderer/src/agent/wire';
 import type { ChatRow } from '../src/renderer/src/agent/threadModel';
 import type { ThreadEvent } from '../src/shared/chatEvents';
-import { axeViolations, mount, type Mounted } from './helpers/dom';
+import { axeViolations, mount, press, type Mounted } from './helpers/dom';
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
@@ -52,6 +52,7 @@ beforeAll(async () => {
 });
 
 const message = (id: string, text = id): ThreadEvent => ({ type: 'itemCompleted', item: { id, turnId: 't:1', startedAt: 1, endedAt: 2, kind: 'agentMessage', text } });
+const step = (id: string): ThreadEvent => ({ type: 'itemCompleted', item: { id, turnId: 't:1', startedAt: 1, endedAt: 2, kind: 'reasoning', text: id } });
 const pageOf = (threadId: string, ids: string[], firstSeq: number, cursor: string | null, wireSeq?: number) => ({
   ok: true, page: { threadId, events: ids.map((id, i) => ({ seq: firstSeq + i, at: 1, event: message(id) })), cursor, hasOlder: cursor !== null, wireSeq },
 });
@@ -78,6 +79,8 @@ const stream = (...events: ThreadEvent[]) => act(async () => {
   chatWire().push({ seq: ++seq, threads: [{ threadId: thread, events }] });
   for (const frame of frames.splice(0)) frame();
 });
+const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+const held = () => chatWire().store(thread).get();
 const open = async (first: object) => {
   read.mockResolvedValueOnce(first);
   await chatWire().setVisible(thread);
@@ -179,6 +182,69 @@ describe('MessageList', () => {
     expect(read).toHaveBeenCalledTimes(4);
     await stream(message('d0'));
     expect(read).toHaveBeenCalledTimes(4);
+  });
+
+  it('holds at most 300 messages while it follows its end, also after an older page filled the view', async () => {
+    read.mockResolvedValueOnce(pageOf(thread, ids('a', 3), 1000, 'c1')).mockResolvedValueOnce(pageOf(thread, ids('b', 30), 900, 'c2'));
+    await chatWire().setVisible(thread);
+    mounted = await mount(h(MessageList, { threadId: thread, renderRow }));
+    await settle();
+    expect(held().order).toHaveLength(33);
+    let most = 0;
+    const stop = chatWire().store(thread).subscribe(() => { most = Math.max(most, held().order.length); });
+    for (let i = 0; i < 40; i++) await stream(...ids(`s${i}-`, 10).map((id) => message(id)));
+    stop();
+    expect(most).toBe(300);
+    expect(atEnd()).toBe(true);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('trims at its end also while an older page is still being read', async () => {
+    read.mockResolvedValueOnce(pageOf(thread, ids('a', 3), 1000, 'c1')).mockReturnValueOnce(new Promise(() => {}));
+    await chatWire().setVisible(thread);
+    mounted = await mount(h(MessageList, { threadId: thread, renderRow }));
+    await stream(...ids('s', 500).map((id) => message(id)));
+    expect(held().order).toHaveLength(300);
+    expect(atEnd()).toBe(true);
+  });
+
+  // Consecutive steps of a turn are one short row, so no number of them fills the view. A list trimmed at a notice holds
+  // a little less than 300 entries.
+  it.each([['steps', false], ['steps and notices', true]])('stops reading pages of nothing but %s until the user goes up', async (_, notices) => {
+    const PAGE = 200;
+    rowPx = () => 36;
+    read.mockImplementation(async (_id: string, cursor: string | null) => {
+      if (read.mock.calls.length > 40) return { ok: false, code: 'failed' }; // endless reads fail the test, not hang it
+      const n = cursor === null ? 20 : Number(cursor);
+      const events = ids(`p${n}-`, PAGE).map((id, i) => ({
+        seq: n * PAGE + i, at: 1,
+        event: notices && i === PAGE / 2 ? { type: 'notice', level: 'info', key: 'x', params: {} } : step(id),
+      }));
+      return { ok: true, page: { threadId: thread, events, cursor: String(n - 1), hasOlder: true } };
+    });
+    await chatWire().setVisible(thread);
+    mounted = await mount(h(MessageList, { threadId: thread, renderRow }));
+    await settle();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(held().order).toHaveLength(notices ? 299 : 300);
+    // The event of a position the list set itself, and more messages.
+    await scrollTo(box().scrollTop);
+    await stream(step('s0'));
+    await settle();
+    expect(read).toHaveBeenCalledTimes(2);
+
+    const before = held().order.length;
+    await act(async () => { box().dispatchEvent(new WheelEvent('wheel', { deltaY: 100, bubbles: true })); });
+    expect(read).toHaveBeenCalledTimes(2);
+    await act(async () => { box().dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true })); });
+    await settle();
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(held().order.length).toBeGreaterThan(before);
+    await press(box(), 'PageUp');
+    await settle();
+    expect(read).toHaveBeenCalledTimes(4);
+    expect(held().order.length).toBeGreaterThan(before + PAGE);
+    expect(held().hasNewer).toBe(false);
   });
 
   it('lays out again when a card changes its size or the list gets another width', async () => {
