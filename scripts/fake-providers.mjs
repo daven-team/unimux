@@ -2,7 +2,7 @@
 // installed ones when MC_FAKE_PROVIDERS names their folder, so no script needs an account.
 //
 //   import { fakeProvidersDir } from './fake-providers.mjs';
-//   await launchApp({ extraEnv: { MC_FEATURES: 'agentMode=on', MC_FAKE_PROVIDERS: await fakeProvidersDir() } });
+//   await launchApp({ extraEnv: { MC_FAKE_PROVIDERS: await fakeProvidersDir() } });
 //
 // Only missing binaries start a build: after a change in the crate, delete them or run the cargo command below.
 import { spawn } from 'node:child_process';

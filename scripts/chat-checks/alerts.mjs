@@ -1,8 +1,8 @@
 // Phase `alerts` of scripts/verify-chat.mjs (1.3.0, plan 06 AG-7.5): the notifications of a chat thread while the app shows
 // CLI mode: one for its finished turn, one for its approval request, none for a finished turn with that notification off.
 //
-// `checkAlerts(page)` needs the check build on a scratch data dir with one project, MC_FEATURES `agentMode=on,providers=on`,
-// MC_FAKE_PROVIDERS and UNIMUX_FAKE_SCENARIO=slow-stream (the first turn must last until the app is back in CLI mode).
+// `checkAlerts(page)` needs the check build on a scratch data dir with one project, MC_FAKE_PROVIDERS and
+// UNIMUX_FAKE_SCENARIO=slow-stream (the first turn must last until the app is back in CLI mode).
 import { mainControl } from '../real-app.mjs';
 import { sleep, waitFor } from '../tauri-app.mjs';
 import { tid } from '../testids.mjs';

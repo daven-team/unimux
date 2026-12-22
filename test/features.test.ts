@@ -8,6 +8,9 @@ describe('feature switches', () => {
   it('has a default for every id and nothing else', () => {
     expect(Object.keys(FEATURE_DEFAULTS).sort()).toEqual([...FEATURE_IDS].sort());
   });
+  it('agent mode is on by default', () => {
+    expect(FEATURE_DEFAULTS.agentMode).toBe(true);
+  });
   it('turns the library on by default', () => {
     expect(FEATURE_DEFAULTS.library).toBe(true);
   });
