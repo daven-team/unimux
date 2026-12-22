@@ -3,6 +3,8 @@
 //! with [`AppChatDeps`]: binaries, versions and environments from the provider service, settings and projects from the
 //! state, MCP tokens from the app's MCP server, worktrees from the git engine and the session owners the cells share.
 //!
+//! [`register_acp_sign_in`] lets the providers page sign in to the agents that only do it through ACP.
+//!
 //! [`account_changed`] is what the accounts call after a swap of the main account; the quit stops the sessions through a
 //! wind-down step.
 
@@ -14,6 +16,7 @@ use futures::FutureExt;
 use futures::future::BoxFuture;
 use serde_json::Value;
 use tokio::runtime::{Handle, RuntimeFlavor};
+use unimux_chat::acp::signin;
 use unimux_chat::{AgentLaunchSpec, AgentModeSettings, ChatDeps, ChatService, McpGrant, SessionClaims, ThreadId};
 use unimux_core::usage::UsageSink;
 use unimux_mcp::catalog::McpClientKind;
@@ -23,6 +26,7 @@ use unimux_providers::{AgentTransport, ProviderDescriptor, ProviderId};
 use crate::cells::ownership::SessionOwnership;
 use crate::context::AppContext;
 use crate::lifecycle::wind_down::phase;
+use crate::providers::signin::AcpSignIn;
 use crate::providers::{ProviderService, descriptor_of, own_descriptors, prefs_of, set_env};
 
 /// At the quit a working turn gets this long to end.
@@ -67,6 +71,59 @@ pub fn account_changed(ctx: &AppContext, provider: &str) {
     if let (Some(chat), Some(provider)) = (chat_if_running(ctx), ProviderId::new(provider)) {
         chat.account_changed(&provider);
     }
+}
+
+/// Gives the provider service its ACP sign-in; the caller checks the `agentMode` switch first.
+pub fn register_acp_sign_in(ctx: &Arc<AppContext>) {
+    ProviderService::get(ctx).set_acp_sign_in(Arc::new(AcpSignInHook { ctx: Arc::downgrade(ctx) }));
+}
+
+/// Signs in through an agent process of its own: the chat service is not needed (and not made) for it.
+struct AcpSignInHook {
+    ctx: Weak<AppContext>,
+}
+
+impl AcpSignIn for AcpSignInHook {
+    fn authenticate(
+        &self,
+        provider: &ProviderId,
+        method_id: &str,
+        on_phase: Box<dyn Fn(&str) + Send + Sync>,
+    ) -> BoxFuture<'static, Result<(), String>> {
+        let (ctx, provider, method) = (self.ctx.clone(), provider.clone(), method_id.to_string());
+        async move {
+            let ctx = ctx.upgrade().ok_or("the app is closing")?;
+            let (deps, cwd) = (AppChatDeps::new(&ctx), ctx.data_dir.clone());
+            drop(ctx);
+            let waiting = move || on_phase("browserOpened");
+            signin::authenticate(&deps, &provider, &cwd, &method, waiting).await.map_err(|e| e.message)
+        }
+        .boxed()
+    }
+
+    fn check(&self, provider: &ProviderId) -> BoxFuture<'static, Option<bool>> {
+        let (ctx, provider) = (self.ctx.clone(), provider.clone());
+        async move {
+            let ctx = ctx.upgrade()?;
+            let (deps, cwd) = (AppChatDeps::new(&ctx), ctx.data_dir.clone());
+            drop(ctx);
+            signin::is_signed_in(&deps, &provider, &cwd).await
+        }
+        .boxed()
+    }
+}
+
+/// The program `name` in the folder of `cli`, the CLI the detector found (Mistral installs `vibe-acp` next to `vibe`), or
+/// in the folder its link points to.
+fn agent_binary(cli: &Path, name: &str) -> Option<PathBuf> {
+    let beside = |cli: &Path| {
+        let file = cli.with_file_name(match cli.extension() {
+            Some(ext) => format!("{name}.{}", ext.to_string_lossy()),
+            None => name.to_string(),
+        });
+        file.is_file().then_some(file)
+    };
+    beside(cli).or_else(|| beside(&std::fs::read_link(cli).map(|to| cli.with_file_name(to)).ok()?))
 }
 
 /// The fake provider binary in `dir` (`MC_FAKE_PROVIDERS`) that speaks `transport`.
@@ -159,7 +216,11 @@ impl ChatDeps for AppChatDeps {
             let transport = self.descriptor(provider)?.agent?.transport;
             return Some(fake_binary(dir, provider.as_str(), transport));
         }
-        ProviderService::get(&ctx).binary_path(provider)
+        let cli = ProviderService::get(&ctx).binary_path(provider)?;
+        match self.descriptor(provider).and_then(|d| d.agent_binary) {
+            Some(name) => agent_binary(&cli, &name),
+            None => Some(cli),
+        }
     }
 
     fn provider_version(&self, provider: &ProviderId) -> Option<String> {
