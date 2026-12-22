@@ -22,7 +22,7 @@ use unimux_core::time::now_ms;
 use unimux_mcp::apptools::Gate;
 use unimux_mcp::apptools::registry::{
     CONFIRM_AGENT_INSTRUCTIONS, CONFIRM_AGENT_PRIVILEGED, CONFIRM_AGENT_SPAWN, SPAWN_DEPTH_TWO, SPAWN_HIGHER_PERMISSION,
-    SPAWN_NON_ROOT, SPAWN_OTHER_PROVIDER, SPAWN_TARGET,
+    SPAWN_NON_ROOT, SPAWN_OTHER_PROJECT, SPAWN_OTHER_PROVIDER, SPAWN_TARGET,
 };
 use unimux_mcp::service::model;
 use unimux_mcp::service::spawn_log::{SpawnOutcome, SpawnRecord};
@@ -45,6 +45,7 @@ const BUILTIN: &str = "A built-in agent cannot be changed. Create an agent of yo
 const BROKEN: &str = "The file of this agent is broken; the user can repair it in unimux.";
 const WORKING: &str = "The agent is working; stop it first.";
 const USER_ONLY: &str = "Only the user can stop this thread.";
+const CHANGED: &str = "The provider, model or permission of the agent changed while the user was asked. Start it again.";
 const GONE: &str = "unimux does not know the agent that asks.";
 pub(super) const FULL_ACCESS: &str = "Full access can only be given by the user.";
 
@@ -490,15 +491,49 @@ fn reason_key(reason: ConfirmReason) -> &'static str {
         ConfirmReason::OtherProvider => SPAWN_OTHER_PROVIDER,
         ConfirmReason::HigherPermission => SPAWN_HIGHER_PERMISSION,
         ConfirmReason::DepthTwo => SPAWN_DEPTH_TWO,
+        ConfirmReason::OtherProject => SPAWN_OTHER_PROJECT,
     }
 }
 
 /// What the new thread runs on, with the permission it really gets.
-pub(super) async fn launch_of(bridge: &AppBridge, agent: &str) -> Result<(ProviderId, PermissionLevel), OpError> {
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Launch {
+    pub provider: ProviderId,
+    pub model: Option<String>,
+    pub permission: PermissionLevel,
+}
+
+pub(super) async fn launch_of(bridge: &AppBridge, agent: &str) -> Result<Launch, OpError> {
     let mut answer = checked(bridge.core("catalog:launchSpec", vec![json!(agent)]).await?, agent)?;
     let spec: AgentLaunchSpec = serde_json::from_value(answer["spec"].take()).map_err(|_| OpError::message(BROKEN))?;
     let transport = descriptor_of(&bridge.state(), spec.provider.as_str()).and_then(|d| d.agent).map(|a| a.transport);
-    Ok((spec.provider, permission_for(transport, spec.permission)))
+    Ok(Launch { permission: permission_for(transport, spec.permission), provider: spec.provider, model: spec.model })
+}
+
+/// The question about a start: which agent, in which project, what it runs on, why the user is asked and the whole prompt.
+async fn spawn_question(
+    bridge: &AppBridge,
+    agent: &str,
+    prompt: &str,
+    project: &str,
+    launch: &Launch,
+    reasons: &[ConfirmReason],
+) -> Result<ConfirmText, OpError> {
+    let (language, entry, state) = (language(bridge)?, read(bridge, agent).await?, bridge.state());
+    let project = project_of(&state, project).and_then(|p| p.get("name")?.as_str()).unwrap_or(project).to_string();
+    let provider = launch.provider.as_str();
+    let provider = descriptor_of(&state, provider).map_or_else(|| provider.to_string(), |d| d.display_name);
+    // The names of Agent mode for the levels.
+    let permission = match launch.permission {
+        PermissionLevel::Ask => "Pytaj",
+        PermissionLevel::Auto => "Automatycznie w projekcie",
+        PermissionLevel::Full => "Pełny dostęp",
+    };
+    let launch: Vec<String> =
+        [Some(provider), launch.model.clone(), Some(translate(&language, permission, &[]))].into_iter().flatten().collect();
+    let reasons: Vec<String> = reasons.iter().map(|r| translate(&language, reason_key(*r), &[])).collect();
+    let question = ConfirmText::new(CONFIRM_AGENT_SPAWN, named(bridge, &entry)).with("project", project);
+    Ok(question.with("launch", launch.join(", ")).with("reasons", reasons.join(", ")).with_prompt(prompt))
 }
 
 fn requester(caller: &Caller, target: &ProviderId) -> Requester {
@@ -511,7 +546,8 @@ fn requester(caller: &Caller, target: &ProviderId) -> Requester {
         CallerKind::Cell => SessionOwner::Cell(caller.id.clone()),
         CallerKind::Thread => SessionOwner::Thread(caller.id.clone()),
     };
-    Requester { owner, depth: caller.depth, provider, permission: caller.permission }
+    let project_id = caller.project_id.clone();
+    Requester { owner, depth: caller.depth, provider, permission: caller.permission, project_id }
 }
 
 /// The Activity entry of what was decided about a start.
@@ -545,40 +581,45 @@ async fn start(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value,
     }
     let caller = caller_of(bridge, &call.cell).await.ok_or_else(|| OpError::message(GONE))?;
     let project = project_arg(bridge, call).await?.ok_or_else(|| OpError::message(NO_PROJECT))?;
-    let mut allowed: Vec<ConfirmReason> = Vec::new();
+    // What the user agreed to.
+    let mut allowed: Option<(Launch, Vec<ConfirmReason>)> = None;
     loop {
         // One start at a time, so two of them never both take the last place. No lock while the user is asked; the agent,
         // the limits and the pause are looked at again after the answer.
         let one = bridge.starts.lock().await;
-        let (provider, permission) = launch_of(bridge, agent).await?;
+        let launch = launch_of(bridge, agent).await?;
+        let provider = &launch.provider;
         let request = SpawnRequest {
             project_id: project.clone(),
-            requester: Some(requester(&caller, &provider)),
+            requester: Some(requester(&caller, provider)),
             target_provider: provider.clone(),
-            target_permission: permission,
+            target_permission: launch.permission,
         };
         let state = bridge.state();
         let caps = AgentModeSettings::from_json(state.pointer("/settings/agentMode")).caps;
         let log = |outcome| log_start(bridge, call, &caller, agent, &project, provider.as_str(), outcome);
+        if allowed.as_ref().is_some_and(|(shown, _)| *shown != launch) {
+            log(SpawnOutcome::Refused("agentChanged")).await;
+            return Err(OpError::message(CHANGED));
+        }
+        let agreed = |r: &ConfirmReason| allowed.as_ref().is_some_and(|(_, reasons)| reasons.contains(r));
         match decide(&request, &live_counts(bridge, &project).await?, &caps, model::paused(&state)) {
             CapDecision::Refuse(reason) => {
                 let word = serde_json::to_value(reason).unwrap_or_default();
                 log(SpawnOutcome::Refused(word.as_str().unwrap_or_default())).await;
                 return Err(refusal(reason, &caps));
             }
-            CapDecision::Confirm(reasons) if reasons.iter().any(|r| !allowed.contains(r)) => {
+            CapDecision::Confirm(reasons) if !reasons.iter().all(agreed) => {
                 drop(one);
-                let (language, entry) = (language(bridge)?, read(bridge, agent).await?);
-                let words: Vec<String> = reasons.iter().map(|r| translate(&language, reason_key(*r), &[])).collect();
-                let question = ConfirmText::new(CONFIRM_AGENT_SPAWN, named(bridge, &entry)).with("reasons", words.join(", "));
+                let question = spawn_question(bridge, agent, prompt, &project, &launch, &reasons).await?;
                 if !bridge.ask_text(call, Gate::AlwaysConfirm, question).await? {
                     log(SpawnOutcome::Denied).await;
                     return Ok(json!({ "denied": true }));
                 }
-                allowed = reasons;
+                allowed = Some((launch, reasons));
             }
             CapDecision::Allow | CapDecision::Confirm(_) => {
-                let started = start_now(bridge, &caller, agent, prompt, &project, (provider.clone(), permission)).await?;
+                let started = start_now(bridge, &caller, agent, prompt, &project, &launch).await?;
                 log(SpawnOutcome::Started).await;
                 return started;
             }
@@ -586,7 +627,7 @@ async fn start(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value,
     }
 }
 
-/// Starts the thread with the provider and permission that were decided about: an error when it did not start, else the
+/// Starts the thread with the provider, model and permission that were decided about: an error when it did not start, else the
 /// answer about it.
 async fn start_now(
     bridge: &AppBridge,
@@ -594,7 +635,7 @@ async fn start_now(
     agent: &str,
     prompt: &str,
     project: &str,
-    (provider, permission): (ProviderId, PermissionLevel),
+    launch: &Launch,
 ) -> Result<Result<Value, OpError>, OpError> {
     let id = Some(caller.id.clone());
     let (by_thread_id, by_cell_id) = match caller.kind {
@@ -604,8 +645,9 @@ async fn start_now(
     let request = StartThreadRequest {
         worktree: helper_worktree(&bridge.ctx()?, HelperKind::AgentHelper, agent, project).await,
         agent_ref: Some(agent.to_string()),
-        provider: Some(provider),
-        permission: Some(permission),
+        provider: Some(launch.provider.clone()),
+        model: launch.model.clone(),
+        permission: Some(launch.permission),
         project_id: project.to_string(),
         parent_thread_id: by_thread_id.clone(),
         initial_message: Some(UserInput { text: prompt.to_string(), attachments: Vec::new() }),

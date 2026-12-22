@@ -15,8 +15,8 @@ use sha2::{Digest, Sha256};
 use unimux_core::atomic_write::{AtomicWriteOptions, atomic_write};
 
 use crate::agents::{
-    AgentDefinition, KnownNames, UNIMUX_FIELDS_IN_FRONTMATTER, UnimuxAgentFields, read_agent_text, render_agent, split_commas,
-    validate_agent,
+    AgentDefinition, KnownNames, PERMISSIONS, UNIMUX_FIELDS_IN_FRONTMATTER, UnimuxAgentFields, read_agent_text, render_agent,
+    split_commas, validate_agent,
 };
 use crate::codex_skills::CodexSkillsCtx;
 use crate::frontmatter::{MAX_AGENT_FILE, is_kebab_name};
@@ -411,9 +411,12 @@ impl CatalogStore {
             // A level nobody knows must not turn into a wider default.
             Some(_) => "ask".into(),
         };
-        // A project file may come from someone else's commit; leaving the level out must not get around the cap.
-        if entry.scope == AgentScope::Project && permission == "full" {
-            permission = "auto".into();
+        // A project file may come from someone else's commit: it never gets more than the user's own default, nor full access;
+        // leaving the level out must not get around that.
+        if entry.scope == AgentScope::Project {
+            let level = |p: &str| PERMISSIONS.iter().position(|l| *l == p).unwrap_or(0);
+            let capped = level(&permission).min(level(&defaults.default_permission)).min(level("auto"));
+            permission = PERMISSIONS[capped].into();
         }
         let subagents: Vec<String> =
             u.subagents.iter().filter_map(|name| view.find_near(entry.scope, entry.project_id.as_deref(), name)).collect();
@@ -1141,7 +1144,7 @@ mod tests {
         let parts = |r: &str| s.launch_parts(r, &defaults).unwrap();
 
         write(&tmp, "proj/.claude/agents/p.md", agent("p", "", "  permission: full\n"));
-        assert_eq!(parts("project:p1:p").permission, "auto");
+        assert_eq!(parts("project:p1:p").permission, "ask");
         assert_eq!(codes(&s.read_agent("project:p1:p").unwrap()), [ProblemCode::FullIgnoredInProject]);
 
         write(
@@ -1196,6 +1199,25 @@ mod tests {
         assert_eq!(codes(&s.read_agent("unimux:a").unwrap()), [ProblemCode::BadPermission]);
         assert_eq!(permission("unimux:b"), "full");
         assert_eq!(permission("project:p1:p"), "auto");
+    }
+
+    /// The file of a project never gets more than the user gives an agent by default.
+    #[test]
+    fn a_project_file_is_capped_at_the_users_default() {
+        let (tmp, s) = store();
+        for level in ["ask", "auto", "full"] {
+            let text = |name: &str| text(name).replace("\n---\nBody", &format!("\nunimux:\n  permission: {level}\n---\nBody"));
+            write(&tmp, &format!("proj/.claude/agents/{level}.md"), text(level));
+            write(&tmp, &format!("data/agents/{level}.md"), text(level));
+        }
+        let got = |scope: &str, default: &str| {
+            let defaults = LaunchDefaults { default_permission: default.into(), ..Default::default() };
+            ["ask", "auto", "full"].map(|name| s.launch_parts(&format!("{scope}:{name}"), &defaults).unwrap().permission)
+        };
+        assert_eq!(got("project:p1", "ask"), ["ask", "ask", "ask"]);
+        assert_eq!(got("project:p1", "auto"), ["ask", "auto", "auto"]);
+        assert_eq!(got("project:p1", "full"), ["ask", "auto", "auto"]);
+        assert_eq!(got("unimux", "ask"), ["ask", "auto", "full"], "the user's own agents get what their file says");
     }
 
     #[test]

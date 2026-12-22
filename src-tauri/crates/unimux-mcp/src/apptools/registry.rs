@@ -141,6 +141,11 @@ pub const CONFIRM_DB_READ_WRITE: &str = "wyłączyć tryb tylko do odczytu poł�
 pub const CONFIRM_LIBRARY_SEND_OTHER: &str = "wysłać z Biblioteki {item} do {target}";
 /// `skills update` of a skill that an agent other than the caller names in its definition (asked with the diff).
 pub const CONFIRM_SKILL_UPDATE_SHARED: &str = "zmienić umiejętność {target}, której używają też inni agenci";
+/// `skills create`, `update` and `enable` outside the project of the caller: the user's own skills and those of another
+/// project (asked with the diff, always).
+pub const CONFIRM_SKILL_CREATE_USER: &str = "utworzyć umiejętność {target} dla wszystkich projektów";
+pub const CONFIRM_SKILL_UPDATE_OUTSIDE: &str = "zmienić umiejętność {target} spoza projektu tego agenta";
+pub const CONFIRM_SKILL_ENABLE_OUTSIDE: &str = "włączyć umiejętność {target} spoza projektu tego agenta";
 pub const CONFIRM_SKILL_DISABLE: &str = "wyłączyć umiejętność {target}";
 pub const CONFIRM_SKILL_DELETE: &str = "usunąć umiejętność {target}";
 /// `mcpServers enable` / `disable`; `{state}` is one of the two words below in the user's language.
@@ -153,18 +158,22 @@ pub const CONFIRM_AGENT_PRIVILEGED: &str = "zapisać agenta {target} ze zmianą 
 /// `agents update` of the instructions only (asked with the diff, always).
 pub const CONFIRM_AGENT_INSTRUCTIONS: &str = "zmienić instrukcje agenta {target}";
 pub const CONFIRM_AGENT_DELETE: &str = "usunąć agenta {target}";
-/// `agents start` that needs the user (always asked); `{reasons}` are some of the four below in the user's language.
-pub const CONFIRM_AGENT_SPAWN: &str = "uruchomić agenta {target} ({reasons})";
+/// `agents start` that needs the user (always asked, with the prompt); `{launch}` is its provider, model and permission,
+/// `{reasons}` are some of the five below, in the user's language.
+pub const CONFIRM_AGENT_SPAWN: &str = "uruchomić agenta {target} w projekcie {project} ({launch}): {reasons}";
 pub const SPAWN_NON_ROOT: &str = "prosi agent uruchomiony przez innego agenta";
 pub const SPAWN_OTHER_PROVIDER: &str = "inny dostawca niż agent proszący";
 pub const SPAWN_HIGHER_PERMISSION: &str = "wyższe uprawnienia niż agent proszący";
 pub const SPAWN_DEPTH_TWO: &str = "drugi poziom zagnieżdżenia";
+pub const SPAWN_OTHER_PROJECT: &str = "inny projekt niż agent proszący";
 /// What Activity calls the start of an agent.
 pub const SPAWN_TARGET: &str = "{agent} (poziom {depth}, zleca {requester})";
 /// `routines create`, `update` and `delete` (asked with what changes; `{target}` is the routine).
 pub const CONFIRM_ROUTINE_CHANGE: &str = "zmienić harmonogram {target}";
 /// `workflows create` (asked with every step; `{target}` is the name).
 pub const CONFIRM_WORKFLOW_CREATE: &str = "utworzyć przepływ pracy {target}";
+/// `workflows run` when an agent of its steps has full access (asked with the values of the inputs, always).
+pub const CONFIRM_WORKFLOW_RUN_FULL: &str = "uruchomić przepływ pracy {target}, w którym agent ma pełny dostęp";
 
 /// Every confirmation key (the static ones of [`APP_ACTIONS`] and the dynamic ones above): each needs a row in
 /// src/shared/mcpAppMessages.ts.
@@ -189,6 +198,9 @@ pub fn confirm_keys() -> Vec<&'static str> {
         CONFIRM_DB_READ_WRITE,
         CONFIRM_LIBRARY_SEND_OTHER,
         CONFIRM_SKILL_UPDATE_SHARED,
+        CONFIRM_SKILL_CREATE_USER,
+        CONFIRM_SKILL_UPDATE_OUTSIDE,
+        CONFIRM_SKILL_ENABLE_OUTSIDE,
         CONFIRM_SKILL_DISABLE,
         CONFIRM_SKILL_DELETE,
         CONFIRM_MCP_SERVER_TOGGLE,
@@ -198,6 +210,7 @@ pub fn confirm_keys() -> Vec<&'static str> {
         CONFIRM_AGENT_SPAWN,
         CONFIRM_ROUTINE_CHANGE,
         CONFIRM_WORKFLOW_CREATE,
+        CONFIRM_WORKFLOW_RUN_FULL,
     ]);
     keys
 }
@@ -537,7 +550,8 @@ pub static APP_ACTIONS: &[ActionDef] = &[
     ),
     ask("library", "delete", W, &[req("itemId", Id)], "usunąć element Biblioteki {target}", false, &["itemId"]),
     write("library", "send", W, &[req("itemId", Id), opt("cellId", Id), opt("threadId", Id)]),
-    // ── skills (the core: skills:*); `update` asks when another agent uses the skill (mcp_app/skills.rs) ──
+    // ── skills (the core: skills:*); `create`, `update` and `enable` ask outside the caller's project, `update` also when
+    // another agent uses the skill (mcp_app/skills.rs) ──
     read("skills", "list", C, &[opt("projectId", Short)]),
     read("skills", "read", C, &[req("skillRef", Id)]),
     once(
@@ -552,7 +566,8 @@ pub static APP_ACTIONS: &[ActionDef] = &[
     ask("skills", "delete", C, &[req("skillRef", Id)], CONFIRM_SKILL_DELETE, false, &["skillRef"]),
     // ── mcpServers: names and the test in the core (never a command, address or variable), edits in the main window ──
     read("mcpServers", "list", C, &[]),
-    read("mcpServers", "test", C, &[req("serverId", Id)]),
+    // Starts the program of the server: a change, and only of a server the user turned on.
+    write("mcpServers", "test", C, &[req("serverId", Id)]),
     ask("mcpServers", "enable", W, &[req("serverId", Id)], CONFIRM_MCP_SERVER_TOGGLE, false, &["serverId"]),
     ask("mcpServers", "disable", W, &[req("serverId", Id)], CONFIRM_MCP_SERVER_TOGGLE, false, &["serverId"]),
     once(
@@ -725,7 +740,8 @@ pub static APP_ACTIONS: &[ActionDef] = &[
     )),
     always(ask("routines", "delete", C, &[req("routineId", Id)], CONFIRM_ROUTINE_CHANGE, false, &["routineId"])),
     write("routines", "runNow", C, &[req("routineId", Id)]),
-    // ── workflows (the core: RoutineService.workflows): the caller's own project; only the user answers an approval ──
+    // ── workflows (the core: RoutineService.workflows): the caller's own project; only the user answers an approval;
+    // `run` asks when an agent of a step has full access (mcp_app/workflows.rs) ──
     read("workflows", "list", C, &[]),
     read("workflows", "status", C, &[req("runId", Id)]),
     write("workflows", "run", C, &[req("workflowId", Id), opt("vars", Strings)]),

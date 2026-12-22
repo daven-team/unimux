@@ -116,6 +116,16 @@ impl Workflows {
 
     /// Starts a run and answers its id at once; `workflows:run` tells how it goes on. `Err` is a Polish message key.
     pub fn run(&self, id: &str, vars: BTreeMap<String, Value>) -> Result<String, String> {
+        self.run_with(id, vars, Vec::new())
+    }
+
+    /// [`Workflows::run`] for an agent: what it gives is data for the agents of the steps.
+    pub fn run_for_agent(&self, id: &str, vars: BTreeMap<String, Value>) -> Result<String, String> {
+        let data_vars = vars.keys().cloned().collect();
+        self.run_with(id, vars, data_vars)
+    }
+
+    fn run_with(&self, id: &str, vars: BTreeMap<String, Value>, data_vars: Vec<String>) -> Result<String, String> {
         let workflow = self.store.get(id).ok_or(NOT_FOUND)?;
         if self.deps.closing() {
             return Err(CLOSING.into());
@@ -123,7 +133,7 @@ impl Workflows {
         if self.deps.paused() {
             return Err(PAUSED.into());
         }
-        let run_id = self.runner.begin(&workflow, vars).map_err(|error| match error {
+        let run_id = self.runner.begin_with(&workflow, vars, data_vars).map_err(|error| match error {
             RunError::Busy => BUSY.to_string(),
             RunError::NotFound => NOT_FOUND.to_string(),
             RunError::Invalid(key) => key,

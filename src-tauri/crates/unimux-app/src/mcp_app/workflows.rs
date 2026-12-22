@@ -1,6 +1,7 @@
 //! `workflows`: the workflows of the caller's project and their runs, over [`RoutineService`] like the Workflows page. The user
 //! agrees to a new workflow with every step of it in front of them. An approval is only the user's to answer, so nothing here
-//! does; the scripts of the steps ask the user themselves when they run.
+//! does; the scripts of the steps ask the user themselves when they run. A run takes only the declared inputs, as data for the
+//! agents of the steps, and the user agrees to one that has an agent with full access.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -8,17 +9,24 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use unimux_catalog::CatalogStore;
+use unimux_chat::PermissionLevel;
 use unimux_core::i18n::translate;
+use unimux_mcp::apptools::Gate;
+use unimux_mcp::apptools::registry::CONFIRM_WORKFLOW_RUN_FULL;
 use unimux_mcp::{AppCall, ConfirmText, OpError};
 use unimux_routines::{
     CellMode, PromptTarget, RoutineTarget, RunState, Step, Trigger, Workflow, WorkflowRunState, validate_workflow,
 };
 
+use super::agents::launch_of;
+use super::caller::level_of_profile;
 use super::routines::{OFF, arg, blocking, check_target, english, own_project, project_of, service_of};
 use super::{AppBridge, not_implemented};
+use crate::routines::workflows::BUSY;
 use crate::routines::{RoutineService, routines_on, shown};
 
 const BAD_TRIGGER: &str = "trigger must be manual, routine:<routineId> or wait:<name>.";
+const CHANGED: &str = "The workflow changed while the user was asked. Run it again.";
 const USERS_TURN: &str = "The run waits for the user, who answers the approval in unimux.";
 
 pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError> {
@@ -43,7 +51,24 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
         "run" => {
             let workflow = existing(&service, &call, &project)?;
             let vars = vars_of(&call, &workflow)?;
-            let started = blocking(move || service.workflows.run(&workflow.id, vars)).await?;
+            if has_full_access(&bridge, &workflow.steps).await {
+                if service.workflows.runner.runs(Some(&workflow.id)).iter().any(WorkflowRunState::is_open) {
+                    return Err(english(BUSY));
+                }
+                let values = vars.iter().flat_map(|(name, value)| value_lines(name, value.as_str().unwrap_or_default(), 0));
+                let values: String = values.map(|line| line + "\n").collect();
+                let mut question = ConfirmText::new(CONFIRM_WORKFLOW_RUN_FULL, workflow.name.clone());
+                if !values.is_empty() {
+                    question = question.with_diff(CatalogStore::text_diff("", &values));
+                }
+                if !bridge.ask_text(&call, Gate::AlwaysConfirm, question).await? {
+                    return Ok(json!({ "denied": true }));
+                }
+                if existing(&service, &call, &project)? != workflow {
+                    return Err(OpError::message(CHANGED));
+                }
+            }
+            let started = blocking(move || service.workflows.run_for_agent(&workflow.id, vars)).await?;
             let run_id = started.map_err(|key| english(&key))?;
             Ok(json!({ "runId": run_id, "note": "It goes on by itself; status {runId} tells how far it is." }))
         }
@@ -80,7 +105,26 @@ fn existing(service: &RoutineService, call: &AppCall, project: &str) -> Result<W
     found.ok_or_else(|| OpError::message(format!("Workflow not found: {id}. Workflow IDs come from workflows list.")))
 }
 
-/// The variables of a `run` call: every input of the workflow needs one.
+/// Whether a step gives its prompt to an agent or a CLI that asks nobody.
+async fn has_full_access(bridge: &AppBridge, steps: &[Step]) -> bool {
+    let state = bridge.state();
+    for target in targets(steps) {
+        let level = match target {
+            // One that is not there fails its step.
+            PromptTarget::Agent { agent_ref } => launch_of(bridge, agent_ref).await.ok().map(|launch| launch.permission),
+            PromptTarget::Cell { profile_id } => {
+                let profiles = state.get("profiles").and_then(Value::as_array);
+                profiles.and_then(|all| all.iter().find(|profile| profile["id"] == **profile_id)).and_then(level_of_profile)
+            }
+        };
+        if level == Some(PermissionLevel::Full) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The variables of a `run` call: one for every input of the workflow, and no others.
 fn vars_of(call: &AppCall, workflow: &Workflow) -> Result<BTreeMap<String, Value>, OpError> {
     let mut vars = BTreeMap::new();
     for pair in call.args.get("vars").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
@@ -88,6 +132,10 @@ fn vars_of(call: &AppCall, workflow: &Workflow) -> Result<BTreeMap<String, Value
             return Err(OpError::message(format!("vars must be like name=value, not \"{pair}\".")));
         };
         vars.insert(name.trim().to_string(), json!(value));
+    }
+    if let Some(stray) = vars.keys().find(|name| !workflow.inputs.contains(name)) {
+        let inputs = if workflow.inputs.is_empty() { "none".to_string() } else { workflow.inputs.join(", ") };
+        return Err(OpError::message(format!("The workflow has no input {stray}. Its inputs: {inputs}.")));
     }
     let missing: Vec<&str> = workflow.inputs.iter().map(String::as_str).filter(|name| !vars.contains_key(*name)).collect();
     if !missing.is_empty() {
@@ -167,8 +215,7 @@ fn step_text(step: &Step, depth: usize) -> Vec<String> {
     let one_line = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut lines = vec![format!("{indent}- {kind} {}: {}", one_line(step.id()), one_line(title))];
     for (name, value) in fields.iter().filter(|(_, value)| !value.trim().is_empty()) {
-        let value = value.trim().lines().collect::<Vec<_>>().join(&format!("\n{indent}      "));
-        lines.extend(format!("{indent}    {name}: {value}").lines().map(str::to_string));
+        lines.extend(value_lines(name, value, depth).into_iter().map(|line| format!("    {line}")));
     }
     if let Step::Branch { then_steps, else_steps, .. } = step {
         for (name, steps) in [("then", then_steps), ("else", else_steps)].into_iter().filter(|(_, steps)| !steps.is_empty()) {
@@ -177,6 +224,13 @@ fn step_text(step: &Step, depth: usize) -> Vec<String> {
         }
     }
     lines
+}
+
+/// `name: value` with an indent for every further line of the value.
+fn value_lines(name: &str, value: &str, depth: usize) -> Vec<String> {
+    let indent = "  ".repeat(depth);
+    let value = value.trim().lines().collect::<Vec<_>>().join(&format!("\n{indent}  "));
+    format!("{indent}{name}: {value}").lines().map(str::to_string).collect()
 }
 
 // ---- the workflow a call asks for ----

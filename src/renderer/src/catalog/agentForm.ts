@@ -40,14 +40,18 @@ const FILE_PROVIDER: ProviderId = 'claude';
 const MAX_DESCRIPTION = 1024;
 const MAX_NAME = 64;
 
-/** A project file may come from someone else's commit, so it never gives full access. */
-export const permissionOptions = (scope: AgentFormScope): PermissionLevel[] => (scope === 'project' ? ['ask', 'auto'] : ['ask', 'auto', 'full']);
+const LEVELS: readonly PermissionLevel[] = ['ask', 'auto', 'full'];
+
+/** A project file may come from someone else's commit, so it gives neither full access nor more than the user's own default. */
+export const permissionOptions = (scope: AgentFormScope, fallback: PermissionLevel): PermissionLevel[] => (
+  LEVELS.filter((level) => effectiveLevel(level, scope, fallback) === level)
+);
 
 /** The level a session of the agent gets (`launch_parts` of unimux-catalog); one nobody knows asks. */
 function effectiveLevel(written: string | null | undefined, scope: AgentFormScope, fallback: PermissionLevel): PermissionLevel {
-  const level = written ?? fallback;
-  if (level === 'full') return scope === 'project' ? 'auto' : 'full';
-  return level === 'auto' ? 'auto' : 'ask';
+  const level = Math.max(0, LEVELS.findIndex((known) => known === (written ?? fallback)));
+  const cap = scope === 'project' ? Math.min(LEVELS.indexOf(fallback), LEVELS.indexOf('auto')) : level;
+  return LEVELS[Math.min(level, cap)];
 }
 
 const toolsText = (tools: readonly string[] | null | undefined): string => (tools?.length === 0 ? '[]' : tools?.join(', ') ?? '');
@@ -109,18 +113,19 @@ export function formFromEntry(entry: AgentEntry | null, defaults: AgentDefaults)
 
 /**
  * The definition to write. `base` is what the form was filled from: what the form does not show stays as it is there. With
- * `defaults` a level the file left open stays open until the user chooses another one.
+ * `defaults` a level the file left open, or one the user's default holds down, stays until the user chooses another one.
  */
 export function definitionFromForm(form: AgentForm, base: AgentDefinition | null, defaults?: AgentDefaults): AgentDefinition {
   const old = base?.unimux;
   const isProviderOpen = base !== null && !old?.provider && form.provider === FILE_PROVIDER;
-  const isLevelOpen = base !== null && defaults !== undefined && old?.permission == null
-    && form.permission === effectiveLevel(null, form.scope, defaults.permission);
+  const level = old?.permission ?? null;
+  const isLevelKept = base !== null && defaults !== undefined && (level === null || level === 'auto')
+    && form.permission === effectiveLevel(level, form.scope, defaults.permission);
   const unimux: UnimuxAgentFields = {
     provider: isProviderOpen ? null : form.provider,
     model: form.model || null,
     effort: old?.effort ?? null,
-    permission: isLevelOpen ? null : form.permission,
+    permission: isLevelKept ? level : form.permission,
     skills: form.skills,
     mcpServers: form.mcpServers,
     icon: form.icon || null,

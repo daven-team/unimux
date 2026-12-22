@@ -327,8 +327,7 @@ fn schedule_for(call: &AppCall, before: Option<&Schedule>, timezone: &str, now: 
 pub(super) async fn check_target(bridge: &AppBridge, target: &RoutineTarget) -> Result<(), OpError> {
     match target {
         RoutineTarget::Agent { agent_ref, .. } => {
-            let (_, permission) = agents::launch_of(bridge, agent_ref).await?;
-            if permission == PermissionLevel::Full {
+            if agents::launch_of(bridge, agent_ref).await?.permission == PermissionLevel::Full {
                 return Err(OpError::message(agents::FULL_ACCESS));
             }
         }

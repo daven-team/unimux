@@ -122,6 +122,8 @@ fn every_action_is_unique_and_documented_by_its_group() {
         assert_eq!(gate(g, a), Gate::Confirm, "{g}.{a}");
     }
     assert_eq!(gate("databases", "query"), Gate::Read);
+    // It starts a program.
+    assert_eq!(gate("mcpServers", "test"), Gate::Write);
     assert!(super::find("git", "push").unwrap().idempotent && super::find("ssh", "addHost").unwrap().idempotent);
 }
 

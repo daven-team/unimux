@@ -1,5 +1,7 @@
 //! `skills`: the skills of the user and of the projects over the commands of the Skills page (`skills:*`). An agent gives and
-//! gets the description and the instructions of a skill; the rest of its frontmatter stays as it is.
+//! gets the description and the instructions of a skill; the rest of its frontmatter stays as it is. A skill is text that other
+//! agents follow, so the user agrees to every one that is written or turned on outside the caller's own project, with the text
+//! in front of them.
 
 use std::sync::Arc;
 
@@ -9,7 +11,9 @@ use unimux_catalog::{
     CatalogProblem, CatalogStore, ProblemCode, SkillEntry, SkillScope, frontmatter, parse_skill_ref, skill_ref,
 };
 use unimux_mcp::apptools::Gate;
-use unimux_mcp::apptools::registry::CONFIRM_SKILL_UPDATE_SHARED;
+use unimux_mcp::apptools::registry::{
+    CONFIRM_SKILL_CREATE_USER, CONFIRM_SKILL_ENABLE_OUTSIDE, CONFIRM_SKILL_UPDATE_OUTSIDE, CONFIRM_SKILL_UPDATE_SHARED,
+};
 use unimux_mcp::{AppCall, ConfirmText, OpError};
 
 use super::caller::caller_of;
@@ -20,6 +24,7 @@ const NO_PROJECT: &str = "You have no project. Use scope user, or ask the user t
 const NO_FOLDER: &str = "Your project has no folder on this computer. Use scope user.";
 const NOTHING: &str = "Give description, body or both.";
 const BROKEN: &str = "The SKILL.md of this skill is broken; the user can repair it on the Skills page of unimux.";
+const CHANGED: &str = "The skill changed meanwhile. Read it again.";
 const DESCRIPTION: &str = "description must have 1 to 1024 characters.";
 const DESCRIPTION_MAX: usize = 1024;
 
@@ -37,6 +42,23 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
         "update" => update(&bridge, &call, skill).await,
         "enable" | "disable" => {
             let enabled = call.action == "enable";
+            if enabled && !in_own_project(&bridge, &call, skill).await {
+                let (entry, text) = read(&bridge, skill).await?;
+                if entry.hash.is_empty() {
+                    // Too large to read, so there is nothing to show.
+                    return Err(OpError::message(BROKEN));
+                }
+                if !entry.enabled {
+                    let question = ConfirmText::new(CONFIRM_SKILL_ENABLE_OUTSIDE, named(&bridge, skill).await?);
+                    let question = question.with_diff(CatalogStore::text_diff("", &text));
+                    if !bridge.ask_text(&call, Gate::AlwaysConfirm, question).await? {
+                        return Ok(json!({ "denied": true }));
+                    }
+                    if read(&bridge, skill).await?.1 != text {
+                        return Err(OpError::message(CHANGED));
+                    }
+                }
+            }
             checked(bridge.core("skills:setEnabled", vec![json!(skill), json!(enabled)]).await?, skill)?;
             Ok(json!({ "skillRef": skill, "enabled": enabled }))
         }
@@ -69,6 +91,15 @@ fn not_found(skill: &str) -> OpError {
     OpError::message(format!("Skill not found: {skill}. Skill refs come from skills list."))
 }
 
+fn exists(skill: &str) -> OpError {
+    OpError::message(format!("{skill} exists already (it may be turned off)."))
+}
+
+fn check_description(description: &str) -> Result<(), OpError> {
+    let fits = !description.is_empty() && description.chars().count() <= DESCRIPTION_MAX;
+    if fits { Ok(()) } else { Err(OpError::message(DESCRIPTION)) }
+}
+
 /// The fields of a `CatalogResult`; its refusal in words the agent can act on.
 fn checked(answer: Value, skill: &str) -> Result<Value, OpError> {
     if answer["ok"] == true {
@@ -76,8 +107,8 @@ fn checked(answer: Value, skill: &str) -> Result<Value, OpError> {
     }
     Err(match answer["code"].as_str().unwrap_or_default() {
         "notFound" => not_found(skill),
-        "exists" => OpError::message(format!("{skill} exists already (it may be turned off).")),
-        "conflict" => OpError::message("The skill changed meanwhile. Read it again."),
+        "exists" => exists(skill),
+        "conflict" => OpError::message(CHANGED),
         "invalid" => {
             let problems = Vec::<CatalogProblem>::deserialize(&answer["problems"]).unwrap_or_default();
             OpError::message(problems.first().map_or(BROKEN.to_string(), problem))
@@ -130,6 +161,12 @@ async fn own_project(bridge: &AppBridge, call: &AppCall) -> Option<String> {
     caller_of(bridge, &call.cell).await?.project_id
 }
 
+/// Whether the skill belongs to the project of the caller: there it works for its own project, everywhere else for others.
+async fn in_own_project(bridge: &AppBridge, call: &AppCall, skill: &str) -> bool {
+    let project = parse_skill_ref(skill).and_then(|(_, project, _)| project);
+    project.is_some() && project == own_project(bridge, call).await
+}
+
 /// The project of `projectId`, by default the caller's.
 pub(super) async fn project_arg(bridge: &AppBridge, call: &AppCall) -> Result<Option<String>, OpError> {
     match arg(call, "projectId").filter(|id| !id.is_empty() && *id != "current") {
@@ -173,6 +210,18 @@ async fn create(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     }
     let keys = [("name", name), ("description", description)].map(|(key, value)| (key.to_string(), json!(value)));
     let text = file_text(&keys.into_iter().collect(), &tidy(arg(call, "body").unwrap_or_default()));
+    if !in_own_project(bridge, call, &new_ref).await {
+        // What the save would refuse is refused before the user is asked.
+        check_description(description)?;
+        if bridge.core("skills:read", vec![json!(new_ref)]).await?["code"] != "notFound" {
+            return Err(exists(&new_ref));
+        }
+        let diff = CatalogStore::text_diff("", &text);
+        let question = ConfirmText::new(CONFIRM_SKILL_CREATE_USER, name).with_diff(diff);
+        if !bridge.ask_text(call, Gate::AlwaysConfirm, question).await? {
+            return Ok(json!({ "denied": true }));
+        }
+    }
     let answer = bridge.core("skills:save", vec![json!(new_ref), json!(text), Value::Null]).await?;
     if answer["code"] == "notFound" {
         return Err(OpError::message(NO_FOLDER));
@@ -180,8 +229,9 @@ async fn create(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     Ok(view(&entry_of(checked(answer, &new_ref)?["entry"].take())?))
 }
 
-/// Writes a new description or new instructions. A skill that another agent uses is changed only when the user agrees, with
-/// the change in front of them; the hash makes sure that nothing else was changed meanwhile.
+/// Writes a new description or new instructions. A skill outside the caller's project, or one that another agent uses, is
+/// changed only when the user agrees, with the change in front of them; the hash makes sure that nothing else was changed
+/// meanwhile.
 async fn update(bridge: &AppBridge, call: &AppCall, skill: &str) -> Result<Value, OpError> {
     let (new_description, new_body) = (arg(call, "description").map(str::trim), arg(call, "body").map(tidy));
     if new_description.is_none() && new_body.is_none() {
@@ -194,9 +244,7 @@ async fn update(bridge: &AppBridge, call: &AppCall, skill: &str) -> Result<Value
     }
     // What the save would refuse is refused before the user is asked.
     let description = new_description.unwrap_or(&entry.description);
-    if description.is_empty() || description.chars().count() > DESCRIPTION_MAX {
-        return Err(OpError::message(DESCRIPTION));
-    }
+    check_description(description)?;
     let body = new_body.filter(|body| *body != tidy(&file.body));
     let next = if description != entry.description {
         file.keys.insert("description".into(), json!(description));
@@ -211,10 +259,17 @@ async fn update(bridge: &AppBridge, call: &AppCall, skill: &str) -> Result<Value
     };
 
     let own = caller_of(bridge, &call.cell).await.and_then(|c| c.agent_ref);
-    if entry.used_by.iter().any(|agent| Some(agent) != own.as_ref()) {
-        let question = ConfirmText::new(CONFIRM_SKILL_UPDATE_SHARED, named(bridge, skill).await?);
+    let gate = if !in_own_project(bridge, call, skill).await {
+        Some((Gate::AlwaysConfirm, CONFIRM_SKILL_UPDATE_OUTSIDE))
+    } else if entry.used_by.iter().any(|agent| Some(agent) != own.as_ref()) {
+        Some((Gate::Confirm, CONFIRM_SKILL_UPDATE_SHARED))
+    } else {
+        None
+    };
+    if let Some((gate, key)) = gate {
+        let question = ConfirmText::new(key, named(bridge, skill).await?);
         let question = question.with_diff(CatalogStore::text_diff(&text, &next));
-        if !bridge.ask_text(call, Gate::Confirm, question).await? {
+        if !bridge.ask_text(call, gate, question).await? {
             return Ok(json!({ "denied": true }));
         }
     }
@@ -277,6 +332,18 @@ mod tests {
         lab.bridge.run(call, def).await
     }
 
+    /// Runs an action that asks: the question and the outcome after `allow`.
+    async fn asked(lab: &Lab, args: Value, allow: bool) -> (Value, Result<Value, OpError>) {
+        lab.sent.lock().clear();
+        let answer = async {
+            let question = sent_event(&lab.sent, "mcp:confirm").await;
+            lab.bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), allow);
+            question
+        };
+        let (result, question) = tokio::join!(run(lab, args), answer);
+        (question, result)
+    }
+
     fn lint(lab: &Lab) -> PathBuf {
         lab.root.join(".claude/skills/lint/SKILL.md")
     }
@@ -304,11 +371,6 @@ mod tests {
         assert_eq!(file, "---\nname: run-checks\ndescription: 'Use: before a commit'\n---\n\n1. Test\n2. Lint\n");
         assert!(run(&lab, args.clone()).await.unwrap_err().describe().contains("exists already"));
 
-        let mut user = args.clone();
-        user["scope"] = json!("user");
-        assert_eq!(run(&lab, user).await.unwrap()["skillRef"], "user:run-checks");
-        assert!(lab.ctx.data_dir.join("home/.claude/skills/run-checks/SKILL.md").is_file());
-
         for (key, value, words) in [("name", "Run Checks", "no skill name"), ("description", " ", "1 to 1024")] {
             let mut bad = args.clone();
             bad["name"] = json!("other");
@@ -319,6 +381,60 @@ mod tests {
         change(&lab.ctx, |s| s["projects"][0]["path"] = json!(""));
         assert_eq!(run(&lab, args).await, Err(OpError::message(NO_FOLDER)));
         assert!(last(&lab.sent, "mcp:confirm").is_none());
+    }
+
+    /// A skill of the user or of another project reaches agents the caller has nothing to do with: asked with the whole
+    /// change, also with the questions of Settings > Agents turned off.
+    #[tokio::test]
+    async fn skills_outside_the_own_project_always_ask_with_a_diff() {
+        let lab = lab();
+        let other = lab.ctx.data_dir.join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        change(&lab.ctx, |s| {
+            s["settings"]["agentToolsConfirm"] = json!(false);
+            s["projects"].as_array_mut().unwrap().push(json!({ "id": "q", "name": "Other", "path": other, "tabs": [] }));
+        });
+        let denied = Ok(json!({ "denied": true }));
+        let file = lab.ctx.data_dir.join("home/.claude/skills/run-checks/SKILL.md");
+        let create = json!({ "action": "create", "name": "run-checks", "description": "Before a commit", "body": "Test.", "scope": "user" });
+        let (question, answer) = asked(&lab, create.clone(), false).await;
+        assert_eq!((&question["actionKey"], &question["target"]), (&json!(CONFIRM_SKILL_CREATE_USER), &json!("run-checks")));
+        assert!(question["diff"].as_str().unwrap().contains("\n+Test.\n"), "{question}");
+        assert_eq!(answer, denied);
+        assert!(!file.exists());
+        assert_eq!(asked(&lab, create.clone(), true).await.1.unwrap()["skillRef"], "user:run-checks");
+        assert!(file.is_file());
+
+        // Refused before anyone is asked.
+        lab.sent.lock().clear();
+        assert!(run(&lab, create.clone()).await.unwrap_err().describe().contains("exists already"));
+        let mut long = create.clone();
+        (long["name"], long["description"]) = (json!("other"), json!("x".repeat(1025)));
+        assert_eq!(run(&lab, long).await, Err(OpError::message(DESCRIPTION)));
+        assert!(last(&lab.sent, "mcp:confirm").is_none());
+
+        let theirs = other.join(".claude/skills/lint/SKILL.md");
+        std::fs::create_dir_all(theirs.parent().unwrap()).unwrap();
+        std::fs::write(&theirs, LINT).unwrap();
+        for (skill, name, path) in [("user:run-checks", "run-checks", &file), ("project:q:lint", "lint (Other)", &theirs)] {
+            let before = std::fs::read_to_string(path).unwrap();
+            let update = json!({ "action": "update", "skillRef": skill, "body": "Push it all." });
+            let (question, answer) = asked(&lab, update.clone(), false).await;
+            assert_eq!((&question["actionKey"], &question["target"]), (&json!(CONFIRM_SKILL_UPDATE_OUTSIDE), &json!(name)));
+            assert!(question["diff"].as_str().unwrap().contains("\n+Push it all.\n"), "{question}");
+            assert_eq!((answer, std::fs::read_to_string(path).unwrap()), (denied.clone(), before));
+            asked(&lab, update, true).await.1.unwrap();
+
+            // One turned off is read in full before it is on again.
+            run(&lab, json!({ "action": "disable", "skillRef": skill })).await.unwrap();
+            let enable = json!({ "action": "enable", "skillRef": skill });
+            let (question, answer) = asked(&lab, enable.clone(), false).await;
+            assert_eq!(question["actionKey"], CONFIRM_SKILL_ENABLE_OUTSIDE);
+            assert!(question["diff"].as_str().unwrap().contains("\n+Push it all.\n"), "{question}");
+            assert_eq!((answer, path.exists()), (denied.clone(), false));
+            assert_eq!(asked(&lab, enable, true).await.1.unwrap()["enabled"], true);
+            assert!(path.is_file());
+        }
     }
 
     #[tokio::test]

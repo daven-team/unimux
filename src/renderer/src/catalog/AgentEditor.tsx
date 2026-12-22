@@ -392,9 +392,10 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
             <SegmentedControl
               ariaLabel={tr('Uprawnienia')}
               value={form.permission}
-              options={permissionOptions(form.scope).map((value) => ({ value, label: tr(PERMISSION_LABELS[value]), testId: `agent-editor-permission-${value}` }))}
+              options={permissionOptions(form.scope, defaults.permission).map((value) => ({ value, label: tr(PERMISSION_LABELS[value]), testId: `agent-editor-permission-${value}` }))}
               onChange={(level) => void choosePermission(level)}
             />
+            {form.scope === 'project' && <span className="ui-field__hint">{tr('Agent zapisany w projekcie nie dostaje pełnego dostępu ani więcej uprawnień niż Twoje domyślne.')}</span>}
           </div>
           <NameList
             label={tr('Umiejętności')}

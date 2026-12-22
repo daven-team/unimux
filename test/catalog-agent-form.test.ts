@@ -32,7 +32,10 @@ describe('agent form', () => {
     const base = { name: 'a', description: 'd', instructions: '', extra: { permissionMode: 'plan' } } as unknown as AgentDefinition;
     expect(definitionFromForm(formFromEntry({ def: base } as AgentEntry, DEFAULTS), base).extra).toEqual({ permissionMode: 'plan' });
   });
-  it('project scope never offers full access', () => expect(permissionOptions('project')).toEqual(['ask', 'auto']));
+  it('project scope never offers full access, nor more than the default', () => {
+    expect((['ask', 'auto', 'full'] as const).map((fallback) => permissionOptions('project', fallback))).toEqual([['ask'], ['ask', 'auto'], ['ask', 'auto']]);
+    expect(permissionOptions('unimux', 'ask')).toEqual(['ask', 'auto', 'full']);
+  });
   it('refs follow the scope', () => {
     expect(refForForm({ ...F, name: 'r', scope: 'project' }, 'p1')).toBe('project:p1:r');
     expect(refForForm({ ...F, name: 'r' }, 'p1')).toBe('unimux:r');
@@ -68,7 +71,12 @@ describe('agent form', () => {
   });
   it('shows what a start would use: capped, and asking for a level nobody knows', () => {
     const at = (permission: string, scope: 'unimux' | 'project') => formFromEntry(entry(def({ unimux: fields({ permission }) }), { scope }), DEFAULTS).permission;
-    expect([at('full', 'unimux'), at('full', 'project'), at('root', 'unimux')]).toEqual(['full', 'auto', 'ask']);
+    expect([at('full', 'unimux'), at('full', 'project'), at('root', 'unimux')]).toEqual(['full', 'ask', 'ask']);
+    // The file keeps the level that the user's default holds down.
+    const d = def({ unimux: fields({ permission: 'auto' }) });
+    const form = formFromEntry(entry(d, { scope: 'project', agentRef: 'project:p:a' }), DEFAULTS);
+    expect(form.permission).toBe('ask');
+    expect(definitionFromForm(form, d, DEFAULTS)).toEqual(d);
   });
   it('takes the name from the file, not from what it says', () => {
     expect(formFromEntry(entry(def({ name: 'other' }), { agentRef: 'project:p:real' }), DEFAULTS).name).toBe('real');

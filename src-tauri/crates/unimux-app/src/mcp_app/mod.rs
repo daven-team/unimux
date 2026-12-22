@@ -221,6 +221,9 @@ impl AppBridge {
         if let Some(diff) = text.diff {
             request.insert("diff".into(), json!(diff));
         }
+        if let Some(prompt) = text.prompt {
+            request.insert("prompt".into(), json!(prompt));
+        }
         self.dialogs.confirm(Value::Object(request)).await
     }
 

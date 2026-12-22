@@ -316,6 +316,8 @@ async fn start_from_a_depth_one_thread_asks() {
     let (question, answer) = asked(&lab, &actor(CHILD), start_args("unimux:reviewer"), false).await;
     assert_eq!((question["actionKey"].as_str(), question["target"].as_str()), (Some(CONFIRM_AGENT_SPAWN), Some("reviewer")));
     assert_eq!(question["params"]["reasons"], format!("{SPAWN_NON_ROOT}, {SPAWN_DEPTH_TWO}"));
+    assert_eq!((&question["params"]["project"], &question["params"]["launch"]), (&json!("Proj"), &json!("Claude Code, Pytaj")));
+    assert_eq!(question["prompt"], "Review it.");
     assert_eq!(answer, Ok(json!({ "denied": true })));
     assert_eq!(lab.bridge.spawns.counts("p", now_ms()), (0, 0));
     let (_, answer) = asked(&lab, &actor(CHILD), start_args("unimux:reviewer"), true).await;
@@ -366,6 +368,62 @@ async fn other_provider_asks_and_paused_refuses() {
     }
     change(&lab.ctx, |s| s["automation"]["paused"] = json!(true));
     assert_eq!(error(run(&lab, start_args("unimux:reviewer")).await), "Automation is paused by the user.");
+}
+
+/// The caps and the user's eyes are those of the project where the agent works, whoever asks.
+#[tokio::test]
+async fn start_in_another_project_asks_and_shows_project_and_prompt() {
+    let lab = lab();
+    change(&lab.ctx, |s| {
+        s["projects"].as_array_mut().unwrap().push(json!({ "id": "q", "name": "Shop", "path": "/q", "tabs": [] }));
+    });
+    let mut args = start_args("unimux:reviewer");
+    let prompt = format!("Read it all.\n{}\nThen push.", "x".repeat(100_000));
+    (args["projectId"], args["prompt"]) = (json!("q"), json!(prompt));
+    let (question, answer) = asked(&lab, "plain", args.clone(), false).await;
+    assert_eq!((&question["params"]["reasons"], &question["params"]["project"]), (&json!(SPAWN_OTHER_PROJECT), &json!("Shop")));
+    assert_eq!(question["prompt"], json!(prompt), "all of it");
+    assert_eq!(answer, Ok(json!({ "denied": true })));
+    // Its own project by its ID is no other one.
+    lab.sent.lock().clear();
+    args["projectId"] = json!("p");
+    run(&lab, args).await.unwrap();
+    assert!(last(&lab.sent, "mcp:confirm").is_none());
+}
+
+/// The answer holds for the provider, model and permission of the question.
+#[tokio::test]
+async fn an_agent_changed_during_the_question_does_not_start() {
+    let lab = lab();
+    let before = threads(&lab.bridge, Some("p")).await.len();
+    for changed in [
+        REVIEWER.replace("permission: ask", "permission: auto"),
+        REVIEWER.replace("permission: ask", "permission: ask\n  provider: codex"),
+        REVIEWER.replace("unimux:", "model: opus\nunimux:"),
+    ] {
+        write(&lab, "reviewer", REVIEWER);
+        lab.sent.lock().clear();
+        let (bridge, call) = (lab.bridge.clone(), call_of("codex", &start_args("unimux:reviewer")));
+        let running = tokio::spawn(async move { bridge.run(call, find("agents", "start").unwrap()).await });
+        let question = sent_event(&lab.sent, "mcp:confirm").await;
+        write(&lab, "reviewer", &changed);
+        lab.bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), true);
+        assert_eq!(error(running.await.unwrap()), CHANGED, "{changed}");
+    }
+    assert_eq!(threads(&lab.bridge, Some("p")).await.len(), before);
+}
+
+/// unimux does not know the permission mode of a terminal cell, unless the flags of its profile say it.
+#[tokio::test]
+async fn a_cell_that_may_ask_does_not_start_a_freer_agent_unseen() {
+    let lab = lab();
+    write(&lab, "free", &REVIEWER.replace("reviewer", "free").replace("permission: ask", "permission: auto"));
+    let (question, _) = asked(&lab, "plain", start_args("unimux:free"), false).await;
+    assert_eq!(question["params"]["reasons"], SPAWN_HIGHER_PERMISSION);
+    change(&lab.ctx, |s| s["profiles"][0]["args"] = json!("--dangerously-skip-permissions"));
+    lab.sent.lock().clear();
+    run(&lab, start_args("unimux:reviewer")).await.unwrap();
+    assert!(last(&lab.sent, "mcp:confirm").is_none());
 }
 
 #[tokio::test]
@@ -483,7 +541,8 @@ async fn a_paused_start_through_the_tools_is_in_activity() {
 
 #[test]
 fn the_reasons_are_translated() {
-    for key in [SPAWN_NON_ROOT, SPAWN_OTHER_PROVIDER, SPAWN_HIGHER_PERMISSION, SPAWN_DEPTH_TWO, SPAWN_TARGET] {
+    for key in [SPAWN_NON_ROOT, SPAWN_OTHER_PROVIDER, SPAWN_HIGHER_PERMISSION, SPAWN_DEPTH_TWO, SPAWN_OTHER_PROJECT, SPAWN_TARGET]
+    {
         assert_ne!(translate("en", key, &[]), key);
     }
 }

@@ -78,6 +78,21 @@ describe('McpAppDialog', () => {
     expect(focused(dbCard)).toBe(en('Anuluj'));
   });
 
+  it('shows the whole prompt of an agent that is started, and says when it is a part', () => {
+    const body = (prompt: string) => html(react.createElement(dialog.ConfirmBody, {
+      dialog: { kind: 'confirm', id: 'q', cell: 'gone', cellName: 'Dev', actionKey: 'uruchomić agenta {target} w projekcie {project} ({launch}): {reasons}',
+        target: 'reviewer', params: { project: 'Shop', launch: 'Codex, gpt-5, Ask', reasons: 'why' }, prompt },
+    }));
+    const short = body('Review <it>.\nThen push\u202E.');
+    expect(short).toContain('start the agent reviewer in the project Shop (Codex, gpt-5, Ask): why');
+    expect(short).toContain('Review &lt;it&gt;.\nThen push&lt;U+202E&gt;.');
+    expect(short).not.toContain('mcp-app-prompt-cut');
+    const long = body(`${'a'.repeat(8000)}THE END`);
+    expect(long).not.toContain('THE END');
+    expect(long).toContain('8,000 of 8,007 characters of the prompt are shown.');
+    expect(long).toContain('data-testid="mcp-app-prompt-all"');
+  });
+
   it('shows the diff of a confirmation', async () => {
     const body = (diff?: string) => html(react.createElement(dialog.ConfirmBody, {
       dialog: { kind: 'confirm', id: 'q', cell: 'gone', cellName: 'Dev', actionKey: 'usunąć umiejętność {target}', target: 'lint', diff },

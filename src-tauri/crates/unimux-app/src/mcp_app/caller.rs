@@ -27,7 +27,7 @@ pub struct Caller {
     /// How many agents stand between the user and this one (0: the user started it).
     pub depth: u32,
     pub provider: Option<String>,
-    /// A terminal cell counts as `Auto`.
+    /// Of a terminal cell what the flags of its profile say ([`level_of_flags`]); `Ask` when they do not.
     pub permission: PermissionLevel,
     pub agent_ref: Option<String>,
     /// The CLI's own session, when one started.
@@ -65,13 +65,52 @@ fn cell_caller(state: &Value, cell: &str) -> Option<Caller> {
         project_id: text(project.get("id")),
         depth: 0,
         provider: text(profile.get("cli")),
-        permission: PermissionLevel::Auto,
+        permission: level_of_profile(profile).unwrap_or(PermissionLevel::Ask),
         agent_ref: text(c.get("agentRef")),
         session_id: text(c.pointer("/session/id")),
         user_started: true,
         worktree: text(c.pointer("/worktree/path")),
         dir: text(c.get("dir")),
     })
+}
+
+/// The permission level the flags of a profile give its CLI.
+pub(super) fn level_of_profile(profile: &Value) -> Option<PermissionLevel> {
+    level_of_flags(profile.get("args")?.as_str()?)
+}
+
+/// `None` when the flags do not say it. A quoted text is one word, so what a prompt in it mentions is no flag.
+fn level_of_flags(args: &str) -> Option<PermissionLevel> {
+    const FULL: [&str; 7] = [
+        "--dangerously-skip-permissions",
+        "--yolo",
+        "--dangerously-bypass-approvals-and-sandbox",
+        "--allow-all-tools",
+        "bypassPermissions",
+        "danger-full-access",
+        "yolo",
+    ];
+    const AUTO: [&str; 3] = ["--full-auto", "acceptEdits", "auto_edit"];
+    let mut quote = None;
+    let words = args.split(|c: char| {
+        match quote {
+            Some(open) if open == c => quote = None,
+            None if matches!(c, '"' | '\'') => quote = Some(c),
+            _ => {}
+        }
+        quote.is_none() && c.is_whitespace()
+    });
+    // `--flag=value` and `key="value"` name the level after the last `=`.
+    let words: Vec<&str> =
+        words.map(|word| word.rsplit('=').next().unwrap_or(word).trim_matches(|c| matches!(c, '"' | '\''))).collect();
+    let has = |names: &[&str]| words.iter().any(|word| names.contains(word));
+    if has(&FULL) {
+        Some(PermissionLevel::Full)
+    } else if has(&AUTO) {
+        Some(PermissionLevel::Auto)
+    } else {
+        None
+    }
 }
 
 /// What the dialogs call a cell; `None` for one that is gone.
@@ -109,4 +148,34 @@ pub(super) async fn threads(bridge: &AppBridge, project_id: Option<&str>) -> Vec
     let filter = ThreadFilter { project_id: project_id.map(str::to_string), include_archived: true, ..ThreadFilter::default() };
     let list = bridge.core("chat:list", vec![json!(filter)]).await.unwrap_or(Value::Null);
     serde_json::from_value(list).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cell_asks_unless_its_flags_say_more() {
+        use PermissionLevel::{Auto, Full};
+        for (args, level) in [
+            ("", None),
+            ("--verbose --permission-mode plan", None),
+            ("--append-system-prompt \"never use --yolo here\"", None),
+            ("--verbose --dangerously-skip-permissions", Some(Full)),
+            ("--permission-mode=bypassPermissions", Some(Full)),
+            ("--permission-mode acceptEdits", Some(Auto)),
+            ("--yolo", Some(Full)),
+            ("--sandbox danger-full-access", Some(Full)),
+            ("--permission-mode \"bypassPermissions\"", Some(Full)),
+            ("-c 'sandbox_mode=\"danger-full-access\"'", Some(Full)),
+            ("--approval-mode yolo", Some(Full)),
+            ("--full-auto", Some(Auto)),
+        ] {
+            assert_eq!(level_of_flags(args), level, "{args}");
+            let state = json!({ "projects": [{ "id": "p", "tabs": [{ "id": "g", "cells": [{ "id": "c", "profileId": "x" }] }] }],
+                "profiles": [{ "id": "x", "name": "X", "cli": "claude", "args": args }] });
+            let caller = cell_caller(&state, "c").unwrap();
+            assert_eq!(caller.permission, level.unwrap_or(PermissionLevel::Ask), "{args}");
+        }
+    }
 }

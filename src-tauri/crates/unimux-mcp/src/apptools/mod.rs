@@ -133,6 +133,8 @@ pub struct ConfirmText {
     pub params: Vec<(&'static str, String)>,
     /// The unified diff of the file the change writes, shown below the question.
     pub diff: Option<String>,
+    /// What an agent will be told, shown below the question as it is.
+    pub prompt: Option<String>,
     /// What the target names that can change before the action runs (the branch a push takes): [`AppActions::describe`]
     /// sets it, the run gets it as [`AppCall::pinned`] and refuses when it no longer finds it. Null: nothing pinned.
     pub pinned: Value,
@@ -140,7 +142,7 @@ pub struct ConfirmText {
 
 impl ConfirmText {
     pub fn new(action_key: &'static str, target: impl Into<String>) -> Self {
-        Self { action_key, target: target.into(), params: Vec::new(), diff: None, pinned: Value::Null }
+        Self { action_key, target: target.into(), params: Vec::new(), diff: None, prompt: None, pinned: Value::Null }
     }
 
     /// What the run must still find ([`Self::pinned`]).
@@ -158,6 +160,12 @@ impl ConfirmText {
     /// The change as a unified diff ([`Self::diff`]).
     pub fn with_diff(mut self, diff: impl Into<String>) -> Self {
         self.diff = Some(diff.into());
+        self
+    }
+
+    /// What an agent will be told ([`Self::prompt`]).
+    pub fn with_prompt(mut self, prompt: impl Into<String>) -> Self {
+        self.prompt = Some(prompt.into());
         self
     }
 }

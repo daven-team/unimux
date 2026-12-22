@@ -17,6 +17,11 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
         "list" => Ok(json!({ "servers": servers_of(&bridge.state()).iter().map(view).collect::<Vec<_>>() })),
         "test" => {
             let server = server_of(&bridge, &call)?;
+            // A test starts the program of the server, so turning it on, which the user confirms, comes first.
+            if !server.enabled {
+                let text = format!("The MCP server {} is turned off. Turn it on first (mcpServers enable).", server.name);
+                return Err(OpError::message(text));
+            }
             let found = bridge.core("mcpServers:test", vec![json!(server)]).await?;
             // The test masks the secrets in its error; what the server wrote to stderr stays here.
             Ok(match found["error"].as_str() {
@@ -34,6 +39,7 @@ pub fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> Result
     let turn = match call.action.as_str() {
         "enable" => MCP_SERVER_ON,
         "disable" => MCP_SERVER_OFF,
+        "test" => return Ok(ConfirmText { target: server_of(bridge, call)?.name, ..text }),
         _ => {
             let name = call.args.get("name").and_then(Value::as_str).unwrap_or_default();
             return Ok(ConfirmText { target: name.to_string(), ..text });
@@ -123,8 +129,17 @@ mod tests {
     #[tokio::test]
     async fn mcp_servers_test_redacts_secrets() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let (_ctx, bridge) = lab(&format!("http://{}/mcp", listener.local_addr().unwrap()));
+        let (ctx, bridge) = lab(&format!("http://{}/mcp", listener.local_addr().unwrap()));
         let server = tokio::spawn(echo_server(listener));
+        // Not before the user turned it on.
+        let refused = run(&bridge, json!({ "action": "test", "serverId": "s2" })).await.unwrap_err().describe();
+        assert!(refused.contains("Turn it on first"), "{refused}");
+        let on = |s: &Value| {
+            let mut s = s.clone();
+            s["settings"]["mcpServers"][1]["enabled"] = json!(true);
+            Ok(s)
+        };
+        ctx.state.change(on, None, false).unwrap();
         let answer = run(&bridge, json!({ "action": "test", "serverId": "s2" })).await.unwrap();
         server.abort();
         assert_eq!(answer, json!({ "ok": false, "error": "refused: ***" }));
@@ -149,6 +164,8 @@ mod tests {
             assert_ne!(text.params[0].1, turn, "it is translated");
             assert!(describe(action, json!({ "serverId": "gone" })).await.is_err());
         }
+        let text = describe("test", json!({ "serverId": "s1" })).await.unwrap();
+        assert_eq!(text.target, "files");
         // An address may hold a key: Activity gets the name.
         let text = describe("requestAdd", json!({ "name": "gh", "url": "https://x/?key=1" })).await.unwrap();
         assert_eq!(text.target, "gh");
