@@ -86,6 +86,7 @@ export const ICONS = {
   undo: { d: ['M3 6.5h7a3.5 3.5 0 0 1 0 7H6M5.5 4 3 6.5 5.5 9'] },
   upload: { d: ['M8 10.5V2.5M4.5 6 8 2.5 11.5 6M2.5 10.5v2a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-2'] },
   download: { d: ['M8 2.5v8M4.5 7 8 10.5 11.5 7M2.5 10.5v2a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-2'] },
+  save: { d: ['M12 2.5H3.5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1V4z', 'M5 2.5V6h5.5V2.5M5 13.5v-4h6v4'] },
   import: { d: ['M8 2.5v7M5 6.5l3 3 3-3M3 11v1.5a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V11'] },
   capture: { d: ['M2.5 5.5v-2a1 1 0 0 1 1-1h2M10.5 2.5h2a1 1 0 0 1 1 1v2M13.5 10.5v2a1 1 0 0 1-1 1h-2M5.5 13.5h-2a1 1 0 0 1-1-1v-2M5.5 8h5M8 5.5v5'] },
   sort: { d: ['M4.5 3v10M2.5 11l2 2 2-2M9 4h4.5M9 8h3.2M9 12h2'] },
@@ -109,6 +110,7 @@ export const ICONS = {
   changelog: { d: ['M3 3.5h10M3 8h10M3 12.5h6', 'M12 10.5v4M10 12.5h4'] },
   checklist: { d: ['M2.5 4l1.3 1.3L6 3M2.5 10l1.3 1.3L6 9M8.5 4.5h5M8.5 10.5h5'] },
   log: { d: ['M5.5 4h8M5.5 8h8M5.5 12h5', dot(2.5, 4), dot(2.5, 8), dot(2.5, 12)] },
+  wrap: { d: ['M2.5 4h11M2.5 8h8.5a2.5 2.5 0 0 1 0 5H8.5M2.5 12h3', 'M10 11.2 8.2 13l1.8 1.8'] },
   hash: { d: ['M6 2.5l-1.5 11M11.5 2.5l-1.5 11M3 6h10.5M2.5 10H13'] },
   tag: { d: ['M8.6 2H13a1 1 0 0 1 1 1v4.4a1 1 0 0 1-.3.7l-5.6 5.6a1 1 0 0 1-1.4 0L2.3 9.3a1 1 0 0 1 0-1.4l5.6-5.6a1 1 0 0 1 .7-.3z', dot(11, 5)] },
 
@@ -116,6 +118,9 @@ export const ICONS = {
   branch: { viewBox: 24, d: [circle(6, 4, 2), circle(6, 20, 2), circle(18, 8, 2), 'M6 6v12M18 10c0 6-12 3-12 8'] },
   commit: { d: [circle(8, 8, 2.5), 'M1.5 8h4M10.5 8h4'] },
   diff: { d: ['M5 2.5v6M2 5.5h6M2.5 12h5.5', rect(9.5, 2.5, 4, 11, 1)] },
+  // Fetch changes only the remote branches: the arrow of `download` onto a dashed line instead of into the tray.
+  fetch: { d: ['M8 2.5v8M4.5 7 8 10.5 11.5 7', 'M2.5 13.5h1.6M7.2 13.5h1.6M11.9 13.5h1.6'] },
+  'cloud-upload': { d: ['M4.5 12.5H4a3 3 0 0 1-.4-5.97 4.5 4.5 0 0 1 8.7-.93 3.5 3.5 0 0 1-.3 6.9h-.5', 'M8 14V8.5M5.8 10.5 8 8.3l2.2 2.2'] },
 
   // Databases.
   database: { viewBox: 24, d: [ellipse(12, 5, 8, 3), 'M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5', 'M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3'] },

@@ -282,33 +282,12 @@ button:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 .file-entry.folder > svg { color: #cca467; }
 .file-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-git { flex: none; margin-left: auto; }
-.file-entry .git-letter { width: 16px; height: 16px; }
-.git-dot { width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: var(--muted); }
-.git-dot.add { background: #4ade80; }
-.git-dot.mod { background: #f5b942; }
-.git-dot.del { background: #f87171; }
-.git-dot.ren { background: #60a5fa; }
 .tree-chevron { flex: none; width: 10px; height: 10px; display: grid; place-items: center; transform: rotate(-90deg); }
 .tree-chevron.open { transform: none; }
 .tree-message { padding: 8px 12px; color: var(--muted); font-size: 11.5px; line-height: 1.5; }
 .tree-message.error { color: var(--error); display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .explorer-foot { padding: 8px 10px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; font-size: 11px; }
 .explorer-foot .btn { justify-content: flex-start; padding: 0 4px; overflow: hidden; font-size: 11.5px; }
-.file-preview { height: 72vh; }
-.file-preview .modal-head h3 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-preview-toolbar { display: flex; align-items: center; gap: 12px; padding: 0 16px 12px; border-bottom: 1px solid var(--border); font-size: 11.5px; }
-.file-preview-toolbar > :not(.file-preview-path) { flex: none; }
-.file-preview-path { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-editor .file-preview-toolbar { min-height: 42px; padding: 8px 12px; gap: 8px; }
-.file-editor .file-preview-path { min-width: 0; line-height: 22px; }
-.file-editor .file-preview-toolbar > [role=status] { line-height: 22px; font-size: 11px; }
-.file-editor .file-preview-toolbar .btn { display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
-.code-editor { flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
-.file-content { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 16px; background: var(--bg-1); font-family: 'Cascadia Mono', Consolas, monospace; font-size: 12px; line-height: 1.6; tab-size: 2; white-space: pre; user-select: text; }
-.file-content.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
-.file-preview-message { flex: 1; display: grid; place-items: center; padding: 24px; text-align: center; line-height: 1.6; }
-.preview-notice { padding: 8px 16px; font-size: 11.5px; color: #d4b77b; background: #f59e0b0a; border-bottom: 1px solid var(--border); }
-.file-preview .modal-foot { flex: none; }
 /* Ordered project lists */
 .project-group { position: relative; flex: none; margin-bottom: 4px; }
 .project-group.dragging { opacity: .4; }
@@ -344,7 +323,6 @@ button:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 .workspace-content.split { flex-direction: row; }
 /* "Zamień strony": the tab on the left, the grid on the right (only the visual order flips; splitView.ts keeps the grid's share). */
 .workspace-content.split.swapped { flex-direction: row-reverse; }
-.file-editor .btn.icon.split-more { width: 16px; min-width: 16px; margin-left: -4px; padding: 0; }
 .workspace-content.split > .terminal-workspace, .workspace-content.split > .file-pane { min-width: 160px; }
 .settings-workspace { flex: 1; min-width: 0; min-height: 0; container-type: inline-size; }
 .settings-page { display: flex; justify-content: center; flex: 1; min-width: 0; min-height: 0; gap: 40px; padding: 48px clamp(32px, 4vw, 64px) 32px; background: #181818; }
@@ -450,43 +428,6 @@ body.cell-dragging, body.cell-dragging * { cursor: grabbing !important; user-sel
 /* While nobody can see the window (minimized or hidden, see windowShown.ts) nothing turns: WebView2 keeps a minimized window
    presenting frames (no occlusion as in Electron), so a busy cell's mark kept the GPU process at about 28 percent of a core. */
 html[data-window-shown="false"] *, html[data-window-shown="false"] *::before, html[data-window-shown="false"] *::after { animation-play-state: paused !important; }
-
-/* ── find and replace ──────────────────────────────────────────────────── */
-.modal.find-replace { width: 900px; height: min(80vh, 760px); }
-.find-replace .modal-head h3 { display: flex; align-items: baseline; gap: 10px; }
-.fr-project { color: var(--muted); font-size: 11.5px; font-weight: 400; }
-.fr-controls { padding: 0 16px 8px; display: flex; flex-direction: column; gap: 8px; }
-.fr-row { display: flex; gap: 8px; align-items: center; }
-.fr-field { position: relative; flex: 1; min-width: 0; display: flex; }
-.fr-field .input { width: 100%; padding-right: 96px; }
-.fr-row:nth-child(2) .fr-field .input { padding-right: 8px; }
-.fr-toggles { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: flex; gap: 2px; }
-.fr-toggle { min-width: 26px; height: 22px; padding: 0 5px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--muted); cursor: pointer; font-size: 11px; font-family: 'Cascadia Mono', Consolas, monospace; }
-.fr-toggle:hover { background: var(--bg-hover); color: var(--text); }
-.fr-toggle.on { background: var(--accent-soft); border-color: #3b82f660; color: var(--accent-text); }
-.fr-filters-toggle { align-self: flex-start; border: 0; background: transparent; color: var(--muted); cursor: pointer; font: inherit; padding: 0; }
-.fr-filters-toggle:hover { color: var(--text); }
-.fr-filters { display: flex; flex-direction: column; gap: 6px; }
-.fr-status { padding: 4px 16px 8px; color: var(--text-2); font-size: 11.5px; border-bottom: 1px solid var(--border); }
-.fr-note { color: var(--muted); }
-.fr-error { color: var(--error); }
-.fr-problems { margin: 0; padding: 8px 16px 8px 32px; color: var(--error); font-size: 11.5px; border-bottom: 1px solid var(--border); background: #f8717110; }
-.fr-results { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 0 12px; }
-.fr-results > .btn { margin: 8px 16px; }
-.fr-file header { display: flex; align-items: center; gap: 6px; padding: 4px 16px 4px 10px; position: sticky; top: 0; background: var(--bg-2); z-index: 1; }
-.fr-file-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--text); cursor: pointer; font: inherit; font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 4px; border-radius: 5px; }
-.fr-file-name:hover { background: var(--bg-hover); }
-.fr-caret { color: var(--muted); width: 10px; flex: none; }
-.fr-count { margin-left: 6px; padding: 0 6px; border-radius: 9px; background: var(--bg-hover); color: var(--text-2); font-size: 10.5px; font-weight: 400; }
-.fr-match { display: flex; align-items: baseline; gap: 10px; padding: 2px 16px 2px 30px; }
-.fr-match:hover { background: #ffffff08; }
-.fr-match .btn { opacity: 0; flex: none; align-self: center; }
-.fr-match:hover .btn, .fr-match:focus-within .btn { opacity: 1; }
-.fr-lineno { flex: none; width: 38px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11px; }
-.fr-line { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11.5px; color: var(--text-2); }
-.fr-line mark { background: #f5b94238; color: #fde68a; border-radius: 2px; }
-.fr-line del { background: #f8717128; color: #fecaca; text-decoration: line-through; border-radius: 2px; }
-.fr-line ins { background: #4ade8024; color: #bbf7d0; text-decoration: none; border-radius: 2px; }
 
 .modal.auth { width: 720px; }
 .auth-note { padding: 0 16px 10px; font-size: 12px; line-height: 1.5; }
@@ -599,9 +540,9 @@ html[data-window-shown="false"] *, html[data-window-shown="false"] *::before, ht
 .window-failed { display: grid; place-items: center; height: 100vh; color: var(--muted); }
 .window-failed .row { display: flex; gap: 8px; justify-content: center; margin-top: 12px; }
 
-/* 1.0.7: the icon buttons of the panel headers (Files, Git, Snippets, Notes) draw one icon size with one stroke
+/* 1.0.7: the icon buttons of the panel headers (Files, Snippets, Notes) draw one icon size with one stroke
    weight, the weight of the title bar icons; before they mixed 11 to 16px icons and 1 to 1.8px strokes. */
-:is(.explorer-heading-actions, .git-pane-actions) > .btn.ghost.icon > svg,
+.explorer-heading-actions > .btn.ghost.icon > svg,
 .rpanel .side-title .sq > svg { width: var(--icon-size); height: var(--icon-size); stroke-width: 1.4px; }
 
 /* ── project folders (1.2.4): Discord-like groups in the Projects panel ─────── */

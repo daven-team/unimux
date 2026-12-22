@@ -14,16 +14,13 @@ import { locateInFiles } from '../explorer';
 import { useGitProbe } from '../git/gitProbe';
 import { newRequestId, type ChangesSort, type ChangesView } from '../../../shared/gitUi';
 import { useGitRepo } from '../git/useGitRepo';
-import { openMenu, openMenuAt } from './ContextMenu';
+import { Badge, Button, Callout, Icon, IconButton, openMenu, openMenuAt, RefreshIcon, useHoldBusy } from '../ui';
 import { GitChanges } from './GitChanges';
 import { GitHistory } from './GitHistory';
 import { GitSetup } from './GitSetup';
 import { GitCloneDialog } from './GitClone';
 import { GitPublishButton, useGitPublish } from './GitPublish';
 import { refreshGitBadges } from '../git/gitBadges';
-import { IBranch, ICheck, IChevron, ICloud, IDownload, IFile, IFolder, ILink, IMore, ISplit, IUpload } from './icons';
-import { ICodeEditor, IDiff, IRefresh } from './menuIcons';
-import { RefreshIcon, useHoldBusy } from './Spinner';
 import './gitPanel.css';
 
 export function GitPanel() {
@@ -36,42 +33,31 @@ export function GitPanel() {
 }
 
 const MAX_KEYS_SHOWN = 8;
-/**
- * The transfer marks of the History header's repository buttons, drawn at 12 px (like the refresh arrow next to them) with about
- * the same line weight (1.4 px): an arrow down onto a dashed line (fetch: only the remote branches change),
- * an arrow down into a tray (pull) and an arrow up out of it (push).
- */
-function GitTransferIcon({ kind }: { kind: 'fetch' | 'pull' | 'push' }) {
-  return (
-    <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {kind === 'push' ? <path d="M7 9V1.8M4 4.6L7 1.6l3 3" /> : <path d="M7 1.6v7.2M4 6l3 3 3-3" />}
-      {kind === 'fetch' ? <path d="M2 12.4h1.4M6.3 12.4h1.4M10.6 12.4H12" /> : <path d="M1.8 9.4v3h10.4v-3" />}
-    </svg>
-  );
-}
 
 /** Why the repository is read-only, what in its configuration can start programs, and the way out: an explicit "trust". */
 function TrustBanner({ keys, folded, onFold, onTrust }: { keys: string[]; folded: boolean; onFold(): void; onTrust(): void }) {
   const { tr } = useI18n();
   if (folded) {
     return (
-      <div className="git-trust folded" role="note">
-        <span>{tr('Tryb tylko do odczytu: historia działa, a zmiany, fetch, pull, push i commit są wyłączone, dopóki nie zaufasz repozytorium.')}</span>
-        <button className="btn small" onClick={onTrust}>{tr('Zaufaj temu repozytorium')}</button>
-      </div>
+      <Callout tone="warning" className="git-callout" actions={<Button size="sm" onClick={onTrust}>{tr('Zaufaj temu repozytorium')}</Button>}>
+        {tr('Tryb tylko do odczytu: historia działa, a zmiany, fetch, pull, push i commit są wyłączone, dopóki nie zaufasz repozytorium.')}
+      </Callout>
     );
   }
   return (
-    <div className="git-trust" role="alert">
-      <strong>{tr('To repozytorium ma w konfiguracji programy, które git może uruchomić')}</strong>
-      <ul className="git-trust-keys">
-        {keys.slice(0, MAX_KEYS_SHOWN).map((key) => <li key={key}><code>{key}</code></li>)}
-        {keys.length > MAX_KEYS_SHOWN && <li>+{keys.length - MAX_KEYS_SHOWN}</li>}
-      </ul>
-      <div className="git-trust-actions">
-        <button className="btn small primary" onClick={onTrust}>{tr('Zaufaj temu repozytorium')}</button>
-        <button className="btn small" onClick={onFold}>{tr('Tryb tylko do odczytu')}</button>
-      </div>
+    <div className="git-callout" role="alert">
+      <Callout
+        tone="warning" title={tr('To repozytorium ma w konfiguracji programy, które git może uruchomić')}
+        actions={<>
+          <Button variant="primary" size="sm" onClick={onTrust}>{tr('Zaufaj temu repozytorium')}</Button>
+          <Button size="sm" onClick={onFold}>{tr('Tryb tylko do odczytu')}</Button>
+        </>}
+      >
+        <ul className="git-trust-keys">
+          {keys.slice(0, MAX_KEYS_SHOWN).map((key) => <li key={key}><code>{key}</code></li>)}
+          {keys.length > MAX_KEYS_SHOWN && <li>+{keys.length - MAX_KEYS_SHOWN}</li>}
+        </ul>
+      </Callout>
     </div>
   );
 }
@@ -258,8 +244,8 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
     const remote = result.data.filter((b) => b.remote).slice(0, 40);
     openMenuAt(button, [
       { header: tr('Gałęzie') },
-      ...local.map((b) => ({ label: b.name, hint: b.current ? tr('bieżąca') : b.track || undefined, disabled: b.current || !canWrite, onClick: () => void switchBranch(b) })),
-      ...(remote.length ? [{ sep: true as const }, { header: tr('Zdalne') }, ...remote.map((b) => ({ label: b.name, disabled: !canWrite, onClick: () => void switchBranch(b) }))] : []),
+      ...local.map((b) => ({ id: `local-${b.name}`, label: b.name, shortcut: b.current ? tr('bieżąca') : b.track || undefined, disabled: b.current || !canWrite, onSelect: () => void switchBranch(b) })),
+      ...(remote.length ? [{ separator: true as const }, { header: tr('Zdalne') }, ...remote.map((b) => ({ id: `remote-${b.name}`, label: b.name, disabled: !canWrite, onSelect: () => void switchBranch(b) }))] : []),
     ]);
   };
 
@@ -279,50 +265,48 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
     const relative = editPath(file);
     const folder = file.path.endsWith('/');
     openMenu(e.clientX, e.clientY, [
-      { label: tr('Pokaż zmiany'), icon: <IDiff />, disabled: folder, onClick: () => openDiff(file, source) },
-      { label: tr('Pokaż zmiany obok gridu'), icon: <ISplit />, disabled: folder, onClick: () => { openDiff(file, source, true); openBesideGrid(); } },
-      { label: tr('Otwórz w edytorze'), icon: <ICodeEditor />, disabled: !relative, onClick: () => { if (relative) void openFile(projectId, relative); } },
-      { label: tr('Pokaż w panelu plików'), icon: <IFile />, disabled: !relative, onClick: () => { if (relative) locateInFiles(projectId, relative); } },
-      { sep: true },
-      { label: tr('Kopiuj ścieżkę względną'), icon: <ILink />, onClick: () => window.mc.clipboardWrite(file.path) },
+      { id: 'diff', label: tr('Pokaż zmiany'), icon: 'diff', disabled: folder, onSelect: () => openDiff(file, source) },
+      { id: 'diff-beside', label: tr('Pokaż zmiany obok gridu'), icon: 'split', disabled: folder, onSelect: () => { openDiff(file, source, true); openBesideGrid(); } },
+      { id: 'edit', label: tr('Otwórz w edytorze'), icon: 'code-editor', disabled: !relative, onSelect: () => { if (relative) void openFile(projectId, relative); } },
+      { id: 'locate', label: tr('Pokaż w panelu plików'), icon: 'file', disabled: !relative, onSelect: () => { if (relative) locateInFiles(projectId, relative); } },
+      { separator: true },
+      { id: 'copy-path', label: tr('Kopiuj ścieżkę względną'), icon: 'link', onSelect: () => window.mc.clipboardWrite(file.path) },
     ]);
   };
 
   /** The "..." menu of the panel: how the changes are shown and ordered, and the everyday actions (Cursor's menu, limited to what the panel can do). */
   const openOverflow = (button: HTMLElement) => {
-    const mark = (on: boolean) => (on ? <ICheck /> : undefined);
     const idle = !busy && canWrite;
     openMenuAt(button, [
       { header: tr('Widok zmian') },
-      { label: tr('Lista'), icon: mark(changesLayout.view === 'list'), onClick: () => updateChangesLayout({ ...changesLayout, view: 'list' }) },
-      { label: tr('Drzewo'), icon: mark(changesLayout.view === 'tree'), onClick: () => updateChangesLayout({ ...changesLayout, view: 'tree' }) },
-      { sep: true },
+      { id: 'view-list', label: tr('Lista'), checked: changesLayout.view === 'list', onSelect: () => updateChangesLayout({ ...changesLayout, view: 'list' }) },
+      { id: 'view-tree', label: tr('Drzewo'), checked: changesLayout.view === 'tree', onSelect: () => updateChangesLayout({ ...changesLayout, view: 'tree' }) },
+      { separator: true },
       { header: tr('Sortuj zmiany') },
-      { label: tr('Według nazwy'), icon: mark(changesLayout.sort === 'name'), onClick: () => updateChangesLayout({ ...changesLayout, sort: 'name' }) },
-      { label: tr('Według ścieżki'), icon: mark(changesLayout.sort === 'path'), onClick: () => updateChangesLayout({ ...changesLayout, sort: 'path' }) },
-      { label: tr('Według statusu'), icon: mark(changesLayout.sort === 'status'), onClick: () => updateChangesLayout({ ...changesLayout, sort: 'status' }) },
-      { sep: true },
-      { label: 'Pull', icon: <IDownload />, disabled: !idle || !status?.upstream, onClick: pullNow },
-      { label: 'Push', icon: <IUpload />, disabled: !idle || !status?.push || (!status.ahead && !status.push.setUpstream), onClick: () => void pushNow() },
-      { label: 'Fetch', icon: <ICloud />, disabled: !idle, onClick: fetchNow },
+      { id: 'sort-name', label: tr('Według nazwy'), checked: changesLayout.sort === 'name', onSelect: () => updateChangesLayout({ ...changesLayout, sort: 'name' }) },
+      { id: 'sort-path', label: tr('Według ścieżki'), checked: changesLayout.sort === 'path', onSelect: () => updateChangesLayout({ ...changesLayout, sort: 'path' }) },
+      { id: 'sort-status', label: tr('Według statusu'), checked: changesLayout.sort === 'status', onSelect: () => updateChangesLayout({ ...changesLayout, sort: 'status' }) },
+      { separator: true },
+      { id: 'pull', label: 'Pull', icon: 'download', disabled: !idle || !status?.upstream, onSelect: pullNow },
+      { id: 'push', label: 'Push', icon: 'upload', disabled: !idle || !status?.push || (!status.ahead && !status.push.setUpstream), onSelect: () => void pushNow() },
+      { id: 'fetch', label: 'Fetch', icon: 'fetch', disabled: !idle, onSelect: fetchNow },
       ...publish.menu({ hasRemote: status?.hasRemote, initial: !!status?.initial, branch: status?.branch ?? null, idle }),
-      { label: tr('Przełącz na gałąź…'), icon: <IBranch />, onClick: () => void openBranches(button) },
-      { label: tr('Klonuj repozytorium…'), icon: <IFolder />, testId: 'git-menu-clone', onClick: () => setCloning(true) },
-      { sep: true },
-      { label: tr('Odśwież'), icon: <IRefresh />, onClick: () => void refreshNow() },
+      { id: 'branch', label: tr('Przełącz na gałąź…'), icon: 'branch', onSelect: () => void openBranches(button) },
+      { id: 'clone', label: tr('Klonuj repozytorium…'), icon: 'folder', testId: 'git-menu-clone', onSelect: () => setCloning(true) },
+      { separator: true },
+      { id: 'refresh', label: tr('Odśwież'), icon: 'refresh', onSelect: () => void refreshNow() },
     ]);
   };
 
   /** `inMenu`: the "..." menu next to it has Refresh too, so a narrow panel may hide the button (gitPanel.css). */
   const refreshButton = (inMenu = false) => (
-    <button className={`btn ghost icon small ${inMenu ? 'git-refresh' : ''} ${spinning ? 'busy' : ''}`} onClick={() => void refreshNow()} title={spinning ? tr('Odświeżanie…') : tr('Odśwież')} aria-label={tr('Odśwież')} aria-busy={spinning}><RefreshIcon spinning={spinning} /></button>
+    <Button variant="ghost" size="sm" className={`git-repo-action ${inMenu ? 'git-refresh' : ''}`} onClick={() => void refreshNow()} title={spinning ? tr('Odświeżanie…') : tr('Odśwież')} aria-label={tr('Odśwież')} aria-busy={spinning}><RefreshIcon spinning={spinning} /></Button>
   );
 
   if (trustError && !trust) {
     return (
       <div data-testid="git-panel" className="sidebar-content git-panel">
-        <p className="git-note error">{errorText(trustError)}</p>
-        <div className="git-note"><button className="btn small" onClick={() => void loadTrust()}>{tr('Spróbuj ponownie')}</button></div>
+        <Callout tone="danger" className="git-callout" actions={<Button size="sm" onClick={() => void loadTrust()}>{tr('Spróbuj ponownie')}</Button>}>{errorText(trustError)}</Callout>
       </div>
     );
   }
@@ -334,8 +318,8 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
     return (
       <div data-testid="git-panel" className="sidebar-content git-panel">
         <div className="git-bar">
-          <span className="git-branch static" title={branchLabel}><IBranch /><span className="git-branch-name">{branchLabel}</span></span>
-          <span className="git-badge conflict" title={tr('Tryb tylko do odczytu')}>{tr('Tryb tylko do odczytu')}</span>
+          <span className="git-bar-branch" title={branchLabel}><Icon name="branch" size={12} /><span className="git-bar-name">{branchLabel}</span></span>
+          <Badge tone="warning">{tr('Tryb tylko do odczytu')}</Badge>
         </div>
         <TrustBanner keys={trust.keys} folded={folded} onFold={() => setFolded(true)} onTrust={() => void grantTrust()} />
         <GitHistory projectId={projectId} historyKey={`ro:${readOnlyHead?.name ?? ''}:${readOnlyHead?.hash ?? ''}`} initial={false} opts={opts} nonce={nonce} actions={refreshButton()} />
@@ -346,8 +330,7 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
   if (repo.error && !status) {
     return (
       <div data-testid="git-panel" className="sidebar-content git-panel">
-        <p className="git-note error">{errorText(repo.error.message)}</p>
-        <div className="git-note"><button className="btn small" onClick={() => repo.refresh(0)}>{tr('Spróbuj ponownie')}</button></div>
+        <Callout tone="danger" className="git-callout" actions={<Button size="sm" onClick={() => repo.refresh(0)}>{tr('Spróbuj ponownie')}</Button>}>{errorText(repo.error.message)}</Callout>
       </div>
     );
   }
@@ -366,31 +349,29 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
   // The branch switcher sits at the right end of the Changes header (commits go to it); the conflict count stays next to it.
   const branchControl = (
     <>
-      {conflicts > 0 && <span className="git-badge conflict" title={tr('Konflikt scalania')}>!{conflicts}</span>}
-      <button className="git-branch" onClick={(e) => void openBranches(e.currentTarget)} title={status.upstream ? `${tr('Zmień gałąź')}\n${tr('Śledzi: {upstream}', { upstream: status.upstream })}` : tr('Zmień gałąź')} aria-haspopup="menu">
-        <IBranch /><span className="git-branch-name">{branchLabel}</span><span className="git-branch-chevron"><IChevron /></span>
-      </button>
+      {conflicts > 0 && <Badge tone="danger" title={tr('Konflikt scalania')}>!{conflicts}</Badge>}
+      <Button variant="ghost" size="sm" icon="branch" iconRight="chevron-down" className="git-branch" onClick={(e) => void openBranches(e.currentTarget)} title={status.upstream ? `${tr('Zmień gałąź')}\n${tr('Śledzi: {upstream}', { upstream: status.upstream })}` : tr('Zmień gałąź')} aria-haspopup="menu">{branchLabel}</Button>
     </>
   );
   // The repository buttons live in the History header, like the ones of Cursor's graph header.
   const repoActions = (
     <>
-      <button className="btn ghost icon small git-fetch" disabled={!!busy || !canWrite} onClick={fetchNow} aria-label="Fetch" title="Fetch">{busy === 'Fetch' ? '…' : <GitTransferIcon kind="fetch" />}</button>
-      <button className={`btn ghost icon small git-sync ${status.behind > 0 ? 'down' : ''}`} disabled={!!busy || !canWrite || !status.upstream} onClick={pullNow} aria-label={pullLabel} title={pullLabel}>
-        {busy === 'Pull' ? '…' : <><GitTransferIcon kind="pull" />{status.behind > 0 && <span className="git-sync-count">{status.behind}</span>}</>}
-      </button>
-      <button className={`btn ghost icon small git-sync ${status.ahead > 0 ? 'up' : ''}`} disabled={!!busy || !canWrite || !status.push || (!status.ahead && !status.push.setUpstream)} onClick={() => void pushNow()} aria-label={pushLabel} title={pushLabel}>
-        {busy === 'Push' ? '…' : <><GitTransferIcon kind="push" />{status.ahead > 0 && <span className="git-sync-count">{status.ahead}</span>}</>}
-      </button>
+      <Button variant="ghost" size="sm" icon="fetch" className="git-repo-action git-fetch" loading={busy === 'Fetch'} disabled={!!busy || !canWrite} onClick={fetchNow} aria-label="Fetch" title="Fetch" />
+      <Button variant="ghost" size="sm" icon="download" className="git-repo-action" loading={busy === 'Pull'} disabled={!!busy || !canWrite || !status.upstream} onClick={pullNow} aria-label={pullLabel} title={pullLabel}>
+        {status.behind > 0 && <span className="git-behind">{status.behind}</span>}
+      </Button>
+      <Button variant="ghost" size="sm" icon="upload" className="git-repo-action" loading={busy === 'Push'} disabled={!!busy || !canWrite || !status.push || (!status.ahead && !status.push.setUpstream)} onClick={() => void pushNow()} aria-label={pushLabel} title={pushLabel}>
+        {status.ahead > 0 && <span className="git-ahead">{status.ahead}</span>}
+      </Button>
       {refreshButton(true)}
-      <button data-testid="git-more" className="btn ghost icon small" onClick={(e) => openOverflow(e.currentTarget)} title={tr('Więcej akcji Git')} aria-label={tr('Więcej akcji Git')} aria-haspopup="menu"><IMore /></button>
+      <IconButton size="sm" icon="more-horizontal" testId="git-more" label={tr('Więcej akcji Git')} onClick={(e) => openOverflow(e.currentTarget)} aria-haspopup="menu" />
     </>
   );
 
   return (
     <div data-testid="git-panel" className="sidebar-content git-panel" ref={panel}>
-      {repo.error && <p className="git-note error" role="alert">{errorText(repo.error.message)}</p>}
-      {status.parent && <p className="git-note error" role="note">{tr('Repozytorium nadrzędne: ten projekt jest podfolderem większego repozytorium ({root}). Zmiany w nim są wyłączone.', { root: status.root })}</p>}
+      {repo.error && <Callout tone="danger" className="git-callout">{errorText(repo.error.message)}</Callout>}
+      {status.parent && <Callout tone="warning" className="git-callout">{tr('Repozytorium nadrzędne: ten projekt jest podfolderem większego repozytorium ({root}). Zmiany w nim są wyłączone.', { root: status.root })}</Callout>}
       {publish.notice}
       <GitChanges
         view={changesLayout.view} sort={changesLayout.sort} projectId={projectId} status={status} busy={!!busy} writable={canWrite} programsNote={programsNote}

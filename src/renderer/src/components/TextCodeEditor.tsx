@@ -24,11 +24,11 @@ const variables = ViewPlugin.fromClass(class {
 }, { decorations: (plugin) => plugin.decorations });
 
 const compact = EditorView.theme({
-  '&': { fontSize: '12.5px', backgroundColor: 'transparent' },
-  '.cm-content': { padding: '8px 0' },
-  '.cm-line': { padding: '0 10px' },
+  '&': { fontSize: 'var(--text-sm)', backgroundColor: 'transparent' },
+  '.cm-content': { padding: 'var(--space-4) 0' },
+  '.cm-line': { padding: '0 var(--space-4)' },
   '.cm-scroller': { lineHeight: '1.55' },
-  '.cm-placeholder': { color: 'var(--muted)', fontStyle: 'normal' },
+  '.cm-placeholder': { color: 'var(--text-muted)', fontStyle: 'normal' },
 });
 
 export interface TextCodeEditorApi {

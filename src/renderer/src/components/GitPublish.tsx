@@ -2,7 +2,6 @@
 // its visibility, the GitHub sign-in it needs (the one unimux stored, the GitHub CLI's, or the device flow), and progress and
 // errors inline. Main creates the repository, adds it as origin and pushes the branch; the token never comes here.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
 import {
   folderBaseName, isValidRepoName, sanitizeRepoName, INVALID_NAME,
   type GithubAuthStatus, type GithubDeviceStart, type GithubPublishResult, type GithubResult,
@@ -10,31 +9,17 @@ import {
 import { newRequestId } from '../../../shared/gitUi';
 import { useI18n } from '../i18n';
 import { toast } from '../store';
-import type { MenuItem } from './ContextMenu';
-import { IUpload, IX } from './icons';
-import { RefreshIcon } from './Spinner';
+import { Button, Callout, Dialog, Field, Icon, Input, SegmentedControl, Spinner, type MenuItem } from '../ui';
 import './gitPublish.css';
-
-/** The cloud with an arrow up of VS Code's "Publish Branch". */
-export function CloudUploadIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M4.5 12.5H4a3 3 0 0 1-.4-5.97A4.5 4.5 0 0 1 12.3 5.6a3.5 3.5 0 0 1-.3 6.9h-.5" />
-      <path d="M8 14V8.5M5.8 10.5 8 8.3l2.2 2.2" />
-    </svg>
-  );
-}
 
 /**
  * Takes the Commit button's place (GitChanges' commitSlot, under the message box) while there is nothing to commit and the
- * repository has no remote. The classes are the Commit button's.
+ * repository has no remote.
  */
 export function GitPublishButton({ disabled, onClick }: { disabled: boolean; onClick(): void }) {
   const { tr } = useI18n();
   return (
-    <button className="btn small primary" disabled={disabled} onClick={onClick} title={tr('Utwórz repozytorium na GitHubie i wyślij do niego tę gałąź')}>
-      <CloudUploadIcon />{tr('Opublikuj na GitHubie')}
-    </button>
+    <Button variant="primary" icon="cloud-upload" disabled={disabled} onClick={onClick} title={tr('Utwórz repozytorium na GitHubie i wyślij do niego tę gałąź')}>{tr('Opublikuj na GitHubie')}</Button>
   );
 }
 
@@ -72,22 +57,21 @@ export function useGitPublish({ projectId, folder, branch, opts, onChanged }: Op
     readStored();
   };
   const menu = (state: MenuState): MenuItem[] => [
-    ...(state.hasRemote === false ? [{ label: tr('Opublikuj na GitHubie'), icon: <IUpload />, testId: 'git-menu-publish', hint: state.initial ? tr('najpierw commit') : undefined, disabled: !state.idle || state.initial || !state.branch, onClick: open }] : []),
-    ...(stored !== null ? [{ label: tr('Wyloguj z GitHuba'), icon: <IX />, hint: stored || undefined, onClick: () => void signOut() }] : []),
+    ...(state.hasRemote === false ? [{ id: 'publish', label: tr('Opublikuj na GitHubie'), icon: 'cloud-upload' as const, testId: 'git-menu-publish', shortcut: state.initial ? tr('najpierw commit') : undefined, disabled: !state.idle || state.initial || !state.branch, onSelect: open }] : []),
+    ...(stored !== null ? [{ id: 'github-sign-out', label: tr('Wyloguj z GitHuba'), icon: 'close' as const, shortcut: stored || undefined, onSelect: () => void signOut() }] : []),
   ];
-  const dialog = shown ? createPortal(
+  const dialog = shown ? (
     <PublishDialog
       projectId={projectId} defaultName={sanitizeRepoName(folderBaseName(folder))} branch={branch} opts={opts}
       onClose={() => { setShown(false); readStored(); }} onChanged={onChanged}
       onPublished={(result) => { setPublished(result); onChanged(); }}
-    />,
-    document.body,
+    />
   ) : null;
   const notice = published && (
     <div className="git-publish-notice" role="status">
-      <span className="git-publish-notice-text" title={published.htmlUrl}><CloudUploadIcon />{tr('Opublikowano na GitHubie: {name}', { name: published.fullName })}</span>
-      <button className="btn small" onClick={() => window.mc.openExternal(published.htmlUrl)}>{tr('Otwórz na GitHubie')}</button>
-      <button className="btn ghost icon small" onClick={() => setPublished(null)} aria-label={tr('Zamknij')} title={tr('Zamknij')}><IX /></button>
+      <Callout tone="ok" onDismiss={() => setPublished(null)} actions={<Button size="sm" onClick={() => window.mc.openExternal(published.htmlUrl)}>{tr('Otwórz na GitHubie')}</Button>}>
+        {tr('Opublikowano na GitHubie: {name}', { name: published.fullName })}
+      </Callout>
     </div>
   );
   return { open, menu, dialog, notice };
@@ -116,6 +100,7 @@ function PublishDialog({ projectId, defaultName, branch, opts, onClose, onChange
   /** The device flow is being started (main asks GitHub for a code): the sign-in button waits, so a double click starts one flow. */
   const [starting, setStarting] = useState(false);
   const startingNow = useRef(false);
+  const nameInput = useRef<HTMLInputElement>(null);
   const alive = useRef(true);
   const flow = useRef<string | null>(null);
 
@@ -139,12 +124,6 @@ function PublishDialog({ projectId, defaultName, branch, opts, onClose, onChange
   }, [loadAuth]);
 
   const busy = phase === 'publishing';
-  const close = useCallback(() => { if (!busy) onClose(); }, [busy, onClose]);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [close]);
 
   const failure = (res: Exclude<GithubResult<unknown>, { ok: true }>): Problem => ({ error: res.error, ...(res.detail ? { detail: res.detail } : {}), ...(res.url ? { url: res.url } : {}) });
 
@@ -221,17 +200,17 @@ function PublishDialog({ projectId, defaultName, branch, opts, onClose, onChange
     }
   };
 
-  const ghLink = <button className="btn small" onClick={() => window.mc.openExternal('https://cli.github.com')}>cli.github.com</button>;
+  const ghLink = <Button size="sm" icon="external" onClick={() => window.mc.openExternal('https://cli.github.com')}>cli.github.com</Button>;
   const account = (() => {
-    if (checking && !auth) return <div className="gh-publish-account muted"><RefreshIcon spinning />{tr('Sprawdzam logowanie do GitHuba…')}</div>;
+    if (checking && !auth) return <div className="gh-publish-account"><Spinner />{tr('Sprawdzam logowanie do GitHuba…')}</div>;
     if (auth?.signedIn) {
       return (
         <div className="gh-publish-account">
           <span className="gh-publish-account-name">
             {auth.login ? tr('Konto GitHub: {login}', { login: auth.login }) : tr('Zalogowano do GitHuba')}
-            {auth.source === 'gh' && <span className="muted"> · {tr('przez GitHub CLI')}</span>}
+            {auth.source === 'gh' && <span className="gh-publish-small"> · {tr('przez GitHub CLI')}</span>}
           </span>
-          {auth.source === 'stored' && <button className="btn ghost small" disabled={busy} onClick={() => void signOut()}>{tr('Wyloguj z GitHuba')}</button>}
+          {auth.source === 'stored' && <Button variant="ghost" size="sm" disabled={busy} onClick={() => void signOut()}>{tr('Wyloguj z GitHuba')}</Button>}
         </div>
       );
     }
@@ -240,17 +219,15 @@ function PublishDialog({ projectId, defaultName, branch, opts, onClose, onChange
         <span>{tr('Nie jesteś zalogowany do GitHuba.')}</span>
         {auth?.deviceFlow ? (
           <div className="gh-publish-actions">
-            <button className="btn small primary" disabled={starting} aria-busy={starting} onClick={() => void signIn()}>
-              {starting && <RefreshIcon spinning />}{tr('Zaloguj się do GitHuba')}
-            </button>
-            {auth.storage === 'unavailable' && <span className="muted gh-publish-small">{tr('Logowanie zostanie zapamiętane tylko do zamknięcia aplikacji (szyfrowanie systemowe jest niedostępne).')}</span>}
+            <Button variant="primary" size="sm" loading={starting} onClick={() => void signIn()}>{tr('Zaloguj się do GitHuba')}</Button>
+            {auth.storage === 'unavailable' && <span className="gh-publish-small">{tr('Logowanie zostanie zapamiętane tylko do zamknięcia aplikacji (szyfrowanie systemowe jest niedostępne).')}</span>}
           </div>
         ) : (
           <>
-            <span className="muted gh-publish-small">{tr('Zainstaluj GitHub CLI i zaloguj się poleceniem gh auth login, a potem sprawdź ponownie.')}</span>
+            <span className="gh-publish-small">{tr('Zainstaluj GitHub CLI i zaloguj się poleceniem gh auth login, a potem sprawdź ponownie.')}</span>
             <div className="gh-publish-actions">
               {ghLink}
-              <button className="btn small" disabled={checking} onClick={() => void loadAuth()}>{checking ? <RefreshIcon spinning /> : tr('Sprawdź ponownie')}</button>
+              <Button size="sm" loading={checking} onClick={() => void loadAuth()}>{tr('Sprawdź ponownie')}</Button>
             </div>
           </>
         )}
@@ -260,10 +237,9 @@ function PublishDialog({ projectId, defaultName, branch, opts, onClose, onChange
 
   // The detail is a message of ours (git's refusals, translated here) or git's or GitHub's own text (left as it is).
   const problemBox = problem && (
-    <div className="gh-publish-error" role="alert">
-      <span>{errorText(problem.error)}{problem.detail ? ` (${errorText(problem.detail)})` : ''}</span>
-      {problem.url && <button className="btn small" onClick={() => window.mc.openExternal(problem.url!)}>{tr('Otwórz na GitHubie')}</button>}
-    </div>
+    <Callout tone="danger" actions={problem.url ? <Button size="sm" onClick={() => window.mc.openExternal(problem.url!)}>{tr('Otwórz na GitHubie')}</Button> : undefined}>
+      {errorText(problem.error)}{problem.detail ? ` (${errorText(problem.detail)})` : ''}
+    </Callout>
   );
 
   let body: ReactNode;
@@ -272,78 +248,66 @@ function PublishDialog({ projectId, defaultName, branch, opts, onClose, onChange
       <div className="gh-publish-device">
         <span>{tr('Wpisz ten kod na stronie GitHuba:')}</span>
         <code className="gh-publish-code" aria-label={device.userCode}>{device.userCode}</code>
-        <button className="btn primary" autoFocus onClick={copyAndOpen}>{tr('Kopiuj i otwórz {url}', { url: device.verificationUri.replace(/^https:\/\//, '') })}</button>
-        <span className="gh-publish-wait muted">{copied ? tr('Kod skopiowany. Wklej go na stronie GitHuba.') : null}</span>
-        <span className="gh-publish-wait muted"><RefreshIcon spinning />{tr('Czekam na potwierdzenie w przeglądarce…')}</span>
+        <Button variant="primary" autoFocus onClick={copyAndOpen}>{tr('Kopiuj i otwórz {url}', { url: device.verificationUri.replace(/^https:\/\//, '') })}</Button>
+        <span className="gh-publish-wait">{copied ? tr('Kod skopiowany. Wklej go na stronie GitHuba.') : null}</span>
+        <span className="gh-publish-wait"><Spinner />{tr('Czekam na potwierdzenie w przeglądarce…')}</span>
       </div>
     );
   } else if (phase === 'done' && result) {
     body = (
       <div className="gh-publish-done">
-        <strong><CloudUploadIcon />{tr('Opublikowano na GitHubie: {name}', { name: result.fullName })}</strong>
+        <strong><Icon name="ok" size={16} />{tr('Opublikowano na GitHubie: {name}', { name: result.fullName })}</strong>
         <code className="gh-publish-url">{result.htmlUrl}</code>
       </div>
     );
   } else {
     body = (
       <>
-        <p className="muted gh-publish-lead">
+        <p className="gh-publish-lead">
           {tr('Na Twoim koncie GitHub powstanie nowe repozytorium. Gałąź {branch} zostanie do niego wysłana i będzie je śledzić.', { branch: branch ?? 'HEAD' })}
           {/* The first branch pushed to an empty repository becomes its default one: in a cell's worktree that is the cell's branch. */}
           {opts.worktree && <> {tr('Panel pokazuje worktree, więc gałąź {branch} zostanie domyślną gałęzią nowego repozytorium.', { branch: branch ?? 'HEAD' })}</>}
         </p>
-        <div className="field">
-          <label htmlFor="gh-publish-name">{tr('Nazwa repozytorium')}</label>
-          <input
-            id="gh-publish-name" className={`input ${!validName || nameTaken ? 'invalid' : ''}`} autoFocus spellCheck={false} maxLength={100} value={name} disabled={busy}
-            onChange={(e) => { setName(e.target.value); setNameTaken(false); }}
+        <Field label={tr('Nazwa repozytorium')} htmlFor="gh-publish-name" error={validName ? null : tr(INVALID_NAME)}>
+          <Input
+            ref={nameInput} className="gh-publish-mono" autoFocus maxLength={100} value={name} disabled={busy} invalid={!validName || nameTaken}
+            onChange={(value) => { setName(value); setNameTaken(false); }}
             onKeyDown={(e) => { if (e.key === 'Enter') void publish(); }}
           />
-          {!validName && <span className="gh-publish-hint">{tr(INVALID_NAME)}</span>}
-        </div>
-        <div className="gh-publish-visibility" role="radiogroup" aria-labelledby="gh-publish-visibility">
-          <span id="gh-publish-visibility" className="gh-publish-label">{tr('Widoczność')}</span>
-          {([true, false] as const).map((value) => (
-            <label key={String(value)} className={`gh-publish-option ${isPrivate === value ? 'selected' : ''}`}>
-              <input type="radio" name="gh-publish-visibility" checked={isPrivate === value} disabled={busy} onChange={() => setIsPrivate(value)} />
-              <span className="gh-publish-option-main">
-                <span className="gh-publish-option-name">{value ? tr('Prywatne repozytorium') : tr('Publiczne repozytorium')}</span>
-                <span className="muted gh-publish-small">{value ? tr('Widzisz je tylko Ty i osoby, które zaprosisz.') : tr('Każdy w internecie może je zobaczyć.')}</span>
-              </span>
-            </label>
-          ))}
+        </Field>
+        <div className="gh-publish-visibility">
+          <span className="gh-publish-label" aria-hidden="true">{tr('Widoczność')}</span>
+          <SegmentedControl
+            ariaLabel={tr('Widoczność')} value={isPrivate ? 'private' : 'public'} onChange={(value) => { if (!busy) setIsPrivate(value === 'private'); }}
+            options={[{ value: 'private', label: tr('Prywatne repozytorium') }, { value: 'public', label: tr('Publiczne repozytorium') }]}
+          />
+          <span className="gh-publish-small" role="status">{isPrivate ? tr('Widzisz je tylko Ty i osoby, które zaprosisz.') : tr('Każdy w internecie może je zobaczyć.')}</span>
         </div>
         {account}
-        {busy && <div className="gh-publish-progress" role="status"><RefreshIcon spinning />{tr('Tworzę repozytorium na GitHubie i wysyłam gałąź {branch}…', { branch: branch ?? 'HEAD' })}</div>}
+        {busy && <div className="gh-publish-wait" role="status"><Spinner />{tr('Tworzę repozytorium na GitHubie i wysyłam gałąź {branch}…', { branch: branch ?? 'HEAD' })}</div>}
       </>
     );
   }
 
   return (
-    <div data-testid="modal-overlay" className="overlay gh-publish-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
-      <div data-testid="dialog-git-publish" className="modal gh-publish" role="dialog" aria-modal="true" aria-labelledby="gh-publish-title">
-        <div className="modal-head">
-          <h3 data-testid="dialog-git-publish-title" id="gh-publish-title">{tr('Opublikuj na GitHubie')}</h3>
-          <button data-testid="dialog-git-publish-close" className="btn ghost icon" disabled={busy} onClick={close} aria-label={tr('Zamknij')}><IX /></button>
-        </div>
-        <div className="modal-body">
-          {body}
-          {problemBox}
-        </div>
-        <div data-testid="dialog-git-publish-foot" className="modal-foot">
-          {phase === 'device' && <button data-testid="dialog-git-publish-cancel" className="btn" onClick={cancelSignIn}>{tr('Anuluj')}</button>}
-          {phase === 'done' && result && <>
-            <button data-testid="dialog-git-publish-open-github" className="btn" onClick={() => window.mc.openExternal(result.htmlUrl)}>{tr('Otwórz na GitHubie')}</button>
-            <button data-testid="dialog-git-publish-ok" className="btn primary" autoFocus onClick={onClose}>{tr('Zamknij')}</button>
-          </>}
-          {(phase === 'form' || phase === 'publishing') && <>
-            <button data-testid="dialog-git-publish-cancel" className="btn" disabled={busy} onClick={close}>{tr('Anuluj')}</button>
-            <button data-testid="dialog-git-publish-publish" className="btn primary" disabled={!canPublish} onClick={() => void publish()}>
-              {busy ? <RefreshIcon spinning /> : <CloudUploadIcon />}{tr('Opublikuj')}
-            </button>
-          </>}
-        </div>
+    <Dialog
+      open onClose={onClose} title={tr('Opublikuj na GitHubie')} testId="dialog-git-publish" initialFocus={nameInput} dismissable={!busy}
+      footer={<>
+        {phase === 'device' && <Button testId="dialog-git-publish-cancel" onClick={cancelSignIn}>{tr('Anuluj')}</Button>}
+        {phase === 'done' && result && <>
+          <Button testId="dialog-git-publish-open-github" onClick={() => window.mc.openExternal(result.htmlUrl)}>{tr('Otwórz na GitHubie')}</Button>
+          <Button variant="primary" testId="dialog-git-publish-ok" autoFocus onClick={onClose}>{tr('Zamknij')}</Button>
+        </>}
+        {(phase === 'form' || phase === 'publishing') && <>
+          <Button testId="dialog-git-publish-cancel" disabled={busy} onClick={onClose}>{tr('Anuluj')}</Button>
+          <Button variant="primary" icon="cloud-upload" testId="dialog-git-publish-publish" loading={busy} disabled={!canPublish} onClick={() => void publish()}>{tr('Opublikuj')}</Button>
+        </>}
+      </>}
+    >
+      <div className="gh-publish">
+        {body}
+        {problemBox}
       </div>
-    </div>
+    </Dialog>
   );
 }

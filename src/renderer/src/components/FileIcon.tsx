@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from 'react';
 import { fileIconId, pixelPath, type FileIconId } from '../../../shared/fileIcons';
+import { FILE_TYPE_COLORS } from '../theme/brandColors';
 import './file-workspace.css';
 
 // Every glyph is drawn for a 16 px box at 1:1 (never scaled): fills sit on whole pixels and 1 px outlines on half
@@ -7,8 +8,8 @@ import './file-workspace.css';
 // font (2 px strokes) instead of SVG text, which blurs at these sizes. Outlines set their own stroke width, so a host's
 // `svg { stroke-width }` rule (the SFTP list thins its icons that way) cannot thicken them off the grid.
 
-const BLUE = '#4f9fe3', CYAN = '#5ccfe6', YELLOW = '#e6cf4f', AMBER = '#e2b34a', ORANGE = '#e8804a', RED = '#e8634f';
-const GREEN = '#8bc46a', PURPLE = '#b48ae0', PINK = '#e7739f', GREY = '#9aa4b2', BROWN = '#c49a6c';
+// Luminance of the SVG masks (white keeps, black cuts out); never painted.
+const MASK_KEEP = '#fff', MASK_CUT = '#000';
 
 /** Pixel font: 6×8 cells (M is 7 wide). */
 const FONT: Record<string, readonly string[]> = {
@@ -75,115 +76,104 @@ const atom = () => <>
 </>;
 const picture = () => <>{strokes('M1.5 2.5h13v11h-13z')}<circle cx="5.5" cy="6" r="1.5" /><path d="M2 13 6 9l3 3 2-2 3 3z" /></>;
 
-interface Glyph { color: string; body: (maskId: string) => ReactNode }
+interface Glyph { body: (maskId: string) => ReactNode }
 
 const GLYPHS: Record<FileIconId, Glyph> = {
-  file: { color: GREY, body: () => strokes(DOC) },
-  text: { color: '#b4bcc8', body: () => <>{strokes(DOC)}{pixels(pixelPath(['######', '', '######', '', '####'], 5, 7))}</> },
-  log: { color: '#8d9cae', body: () => pixels(pixelPath(['##.###########', '', '', '##.########', '', '', '##.##########', '', '', '##.#######'], 1, 3)) },
-  ts: { color: BLUE, body: letters('TS') },
-  tsx: { color: BLUE, body: atom },
-  js: { color: YELLOW, body: letters('JS') },
-  jsx: { color: CYAN, body: atom },
-  json: { color: AMBER, body: braces },
-  markdown: { color: BLUE, body: letters('M↓') },
-  mdx: { color: '#f0a94b', body: letters('M↓') },
-  css: { color: BLUE, body: hash },
-  scss: { color: PINK, body: hash },
-  less: { color: '#6f8fe0', body: hash },
-  html: { color: ORANGE, body: () => strokes('M5.5 4 1.5 8l4 4M10.5 4l4 4-4 4', 1.5) },
-  xml: { color: '#e5a04a', body: () => strokes('M5 4.5 1.5 8 5 11.5M11 4.5l3.5 3.5-3.5 3.5M9.5 3l-3 10', 1.25) },
-  yaml: { color: PURPLE, body: () => pixels(pixelPath(['#########', '#########', '', '', '##.#########', '##.#########', '', '', '##.#######', '##.#######'], 2, 3)) },
-  toml: { color: BROWN, body: gearIcon },
-  config: { color: GREY, body: gearIcon },
-  env: { color: '#e5c07b', body: gearIcon },
-  make: { color: '#e0884f', body: gearIcon },
+  file: { body: () => strokes(DOC) },
+  text: { body: () => <>{strokes(DOC)}{pixels(pixelPath(['######', '', '######', '', '####'], 5, 7))}</> },
+  log: { body: () => pixels(pixelPath(['##.###########', '', '', '##.########', '', '', '##.##########', '', '', '##.#######'], 1, 3)) },
+  ts: { body: letters('TS') },
+  tsx: { body: atom },
+  js: { body: letters('JS') },
+  jsx: { body: atom },
+  json: { body: braces },
+  markdown: { body: letters('M↓') },
+  mdx: { body: letters('M↓') },
+  css: { body: hash },
+  scss: { body: hash },
+  less: { body: hash },
+  html: { body: () => strokes('M5.5 4 1.5 8l4 4M10.5 4l4 4-4 4', 1.5) },
+  xml: { body: () => strokes('M5 4.5 1.5 8 5 11.5M11 4.5l3.5 3.5-3.5 3.5M9.5 3l-3 10', 1.25) },
+  yaml: { body: () => pixels(pixelPath(['#########', '#########', '', '', '##.#########', '##.#########', '', '', '##.#######', '##.#######'], 2, 3)) },
+  toml: { body: gearIcon },
+  config: { body: gearIcon },
+  env: { body: gearIcon },
+  make: { body: gearIcon },
   lock: {
-    color: '#cfa85e',
     body: () => <>
       <path d="M5 7.5V5.5a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" strokeWidth="2" />
       {pixels(pixelPath(['##########', '##########', '####..####', '####..####', '####..####', '##########', '.########.'], 3, 7))}
     </>,
   },
-  shell: { color: GREEN, body: terminal },
-  powershell: { color: BLUE, body: terminal },
-  batch: { color: '#b9c27a', body: terminal },
+  shell: { body: terminal },
+  powershell: { body: terminal },
+  batch: { body: terminal },
   python: {
-    color: '#5a9be0',
-    body: () => <>{pixels(pixelPath(PYTHON, 0, 0, 'b'))}<path d={pixelPath(PYTHON, 0, 0, 'y')} fill="#f0cc4a" shapeRendering="crispEdges" /></>,
+    body: () => <>{pixels(pixelPath(PYTHON, 0, 0, 'b'))}<path d={pixelPath(PYTHON, 0, 0, 'y')} fill={FILE_TYPE_COLORS['python-yellow']} shapeRendering="crispEdges" /></>,
   },
-  go: { color: '#56c2dd', body: letters('GO') },
-  rust: { color: '#e0936b', body: letters('RS') },
+  go: { body: letters('GO') },
+  rust: { body: letters('RS') },
   java: {
-    color: '#e0695a',
     body: () => <>
       {pixels(pixelPath(['.#..#.', '#..#..', '.#..#.'], 4, 2) + pixelPath(['##########', '##########', '##########', '##########', '.########.', '..######..'], 2, 7) + pixelPath(['#############'], 1, 14))}
       {strokes('M12 8.5h1.5v3H12')}
     </>,
   },
-  c: { color: '#6aa6e8', body: letters('C') },
-  cpp: { color: '#8a9cf0', body: letters('C+') },
-  header: { color: '#c08ad8', body: letters('H') },
-  csharp: { color: '#a682e6', body: letters('C#') },
+  c: { body: letters('C') },
+  cpp: { body: letters('C+') },
+  header: { body: letters('H') },
+  csharp: { body: letters('C#') },
   php: {
-    color: '#8f93e8',
     body: () => {
       const p = ['###.', '#..#', '#..#', '###.', '#...', '#...', '#...'];
       return pixels(pixelPath(p, 1, 5) + pixelPath(['#..#', '#..#', '#..#', '####', '#..#', '#..#', '#..#'], 6, 5) + pixelPath(p, 11, 5));
     },
   },
-  ruby: { color: '#e0535b', body: () => <path d="M4 3h8l2 3H2zM2 7h12l-6 7z" /> },
+  ruby: { body: () => <path d="M4 3h8l2 3H2zM2 7h12l-6 7z" /> },
   sql: {
-    color: '#8fa8f0',
     body: () => {
       const disc = ['.########.', '##########', '.########.'];
       return pixels(pixelPath([...disc, '', ...disc, '', ...disc], 3, 3));
     },
   },
-  csv: { color: '#7cc36e', body: () => strokes('M1.5 1.5h13v12h-13zM1.5 5.5h13M1.5 9.5h13M5.5 1.5v12') },
-  svg: { color: AMBER, body: picture },
-  image: { color: PURPLE, body: picture },
-  pdf: { color: '#e0585b', body: () => <>{strokes(DOC)}{pixels(pixelPath(['#########', '#########', '#########', '#########'], 2, 8))}</> },
+  csv: { body: () => strokes('M1.5 1.5h13v12h-13zM1.5 5.5h13M1.5 9.5h13M5.5 1.5v12') },
+  svg: { body: picture },
+  image: { body: picture },
+  pdf: { body: () => <>{strokes(DOC)}{pixels(pixelPath(['#########', '#########', '#########', '#########'], 2, 8))}</> },
   archive: {
-    color: BROWN,
     body: () => <>{strokes('M2.5 1.5h11v13h-11z')}{pixels(pixelPath(['#.', '.#', '#.', '.#', '#.', '.#'], 7, 2) + pixelPath(['####', '#..#', '####'], 6, 8))}</>,
   },
   docker: {
-    color: '#4aa8ec',
     body: () => <>
       {pixels(pixelPath(['##', '##'], 6, 2) + pixelPath(['##.##.##', '##.##.##'], 3, 5))}
       <path d="M1 8h12.3c.3-1 1.1-1.5 2.2-1.2-.2 1-.8 1.5-1.6 1.8C13.2 11.8 10.6 13.5 7 13.5 3.6 13.5 1.6 11.6 1 8z" />
     </>,
   },
-  license: { color: '#c5cbd3', body: () => <><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" strokeWidth="1" />{strokes('M10.1 6.2a2.75 2.75 0 1 0 0 3.6', 1.5)}</> },
+  license: { body: () => <><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" strokeWidth="1" />{strokes('M10.1 6.2a2.75 2.75 0 1 0 0 3.6', 1.5)}</> },
   git: {
-    color: RED,
     body: (id) => <>
       <mask id={id}>
-        <rect width="16" height="16" fill="#fff" />
-        <path d="M6.5 5.5v5.5M6.5 5.5l4 3" fill="none" stroke="#000" strokeWidth="1.25" strokeLinecap="round" />
-        <circle cx="6.5" cy="5.5" r="1.4" fill="#000" /><circle cx="6.5" cy="11" r="1.4" fill="#000" /><circle cx="10.5" cy="8.5" r="1.4" fill="#000" />
+        <rect width="16" height="16" fill={MASK_KEEP} />
+        <path d="M6.5 5.5v5.5M6.5 5.5l4 3" fill="none" stroke={MASK_CUT} strokeWidth="1.25" strokeLinecap="round" />
+        <circle cx="6.5" cy="5.5" r="1.4" fill={MASK_CUT} /><circle cx="6.5" cy="11" r="1.4" fill={MASK_CUT} /><circle cx="10.5" cy="8.5" r="1.4" fill={MASK_CUT} />
       </mask>
       <g mask={`url(#${id})`}><rect x="3" y="3" width="10" height="10" rx="1.6" transform="rotate(45 8 8)" /></g>
     </>,
   },
   npm: {
-    color: '#d9474a',
     body: () => pixels(pixelPath(['############', '############', '############', '###......###', '###......###', '###..##..###', '###..##..###', '###..##..###', '###..##..###', '###..##..###', '############', '############'], 2, 2)),
   },
-  node: { color: '#5fb88a', body: () => <>{strokes('M8 1.5l5.5 3v7L8 14.5l-5.5-3v-7z')}<path d="M8 4.5l3 1.75v3.5L8 11.5l-3-1.75v-3.5z" /></> },
-  tsconfig: { color: BLUE, body: () => pixels(word('TS', 0) + GEAR_BADGE) },
-  jsconfig: { color: YELLOW, body: () => pixels(word('JS', 0) + GEAR_BADGE) },
+  node: { body: () => <>{strokes('M8 1.5l5.5 3v7L8 14.5l-5.5-3v-7z')}<path d="M8 4.5l3 1.75v3.5L8 11.5l-3-1.75v-3.5z" /></> },
+  tsconfig: { body: () => pixels(word('TS', 0) + GEAR_BADGE) },
+  jsconfig: { body: () => pixels(word('JS', 0) + GEAR_BADGE) },
   vite: {
-    color: '#a77ef3',
-    body: () => <>{strokes('M1.5 2.5h13L8 14.5z')}<path d="M9 4 6 8.5h2.2L7.3 12l2.9-4.5H8z" fill="#f5c542" /></>,
+    body: () => <>{strokes('M1.5 2.5h13L8 14.5z')}<path d="M9 4 6 8.5h2.2L7.3 12l2.9-4.5H8z" fill={FILE_TYPE_COLORS['vite-bolt']} /></>,
   },
   vitest: {
-    color: '#8fc04a',
-    body: () => <><path d="M1 3h3.5L8 9l3.5-6H15L8 14z" /><path d="M8.8 1.5 6 6.5h2l-.8 3.5 3.3-5h-2z" fill="#f5c542" /></>,
+    body: () => <><path d="M1 3h3.5L8 9l3.5-6H15L8 14z" /><path d="M8.8 1.5 6 6.5h2l-.8 3.5 3.3-5h-2z" fill={FILE_TYPE_COLORS['vite-bolt']} /></>,
   },
-  vue: { color: '#4fc08d', body: () => <path d="M1 2h3.2L8 8.5 11.8 2H15L8 14z" /> },
-  svelte: { color: '#f0764a', body: letters('S') },
+  vue: { body: () => <path d="M1 2h3.2L8 8.5 11.8 2H15L8 14z" /> },
+  svelte: { body: letters('S') },
 };
 
 /** The glyph of one icon id (the Files tree, tabs and breadcrumbs go through {@link FileIcon}). */
@@ -191,7 +181,7 @@ export function FileTypeIcon({ id }: { id: FileIconId }) {
   const maskId = `fi${useId().replace(/[^\w-]/g, '')}`;
   const glyph = GLYPHS[id];
   return (
-    <span className="file-type-icon" data-icon={id} style={{ color: glyph.color }} aria-hidden="true">
+    <span className="file-type-icon" data-icon={id} style={{ color: FILE_TYPE_COLORS[id] }} aria-hidden="true">
       <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" fillRule="evenodd">{glyph.body(maskId)}</svg>
     </span>
   );
@@ -211,7 +201,7 @@ export function FolderIcon({ open = false, dot }: { open?: boolean; dot?: string
   return (
     <span className={`explorer-folder-icon ${open ? 'open' : ''}`} aria-hidden="true">
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeLinejoin="round">
-        {dot && <mask id={maskId}><rect width="16" height="16" fill="#fff" stroke="none" /><circle cx="13" cy="12" r="3.5" fill="#000" stroke="none" /></mask>}
+        {dot && <mask id={maskId}><rect width="16" height="16" fill={MASK_KEEP} stroke="none" /><circle cx="13" cy="12" r="3.5" fill={MASK_CUT} stroke="none" /></mask>}
         <path d={open ? FOLDER_OPEN : FOLDER} strokeWidth="1" mask={dot ? `url(#${maskId})` : undefined} />
         {dot && <circle className={`folder-dot ${dot}`} cx="13" cy="12" r="2.25" stroke="none" />}
       </svg>
@@ -233,10 +223,4 @@ export function FileBreadcrumb({ projectName, relativePath, fullPath }: { projec
       <span className="breadcrumb-name">{part}</span>
     </li>)}</ol>
   </nav>;
-}
-
-export function FileActionIcon({ kind }: { kind: 'save' | 'wrap' }) {
-  return <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    {kind === 'save' ? <><path d="M12 2H3a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V4z" /><path d="M5 2v4h6V2M5 14V9h6v5" /></> : <><path d="M2 4h12M2 8h9a2.5 2.5 0 0 1 0 5H8M2 12h3" /><path d="m10 11-2 2 2 2" /></>}
-  </svg>;
 }

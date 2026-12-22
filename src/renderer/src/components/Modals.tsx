@@ -58,7 +58,7 @@ function Group({ label, end, children }: { label: string; end?: ReactNode; child
 }
 
 /** The dialogs on the Dialog primitive: they bring their own scrim and layer. */
-const ON_DIALOG: ReadonlySet<string> = new Set(['history', 'project', 'grid', 'convExport', 'agentPrompt', 'providerSignIn']);
+const ON_DIALOG: ReadonlySet<string> = new Set(['history', 'project', 'grid', 'convExport', 'agentPrompt', 'providerSignIn', 'search', 'file']);
 
 export function Modals() {
   const modal = useStore((st) => st.ui.modal);
@@ -75,13 +75,13 @@ export function Modals() {
       {modal?.kind === 'grid' && <GridDialog projectId={modal.projectId} />}
       {modal?.kind === 'convExport' && <ConvExportDialog source={modal.source} back={modal.back} />}
       {modal?.kind === 'agentPrompt' && <AgentPromptDialog tabId={modal.tabId} />}
+      {modal?.kind === 'search' && <FindReplaceModal key={modal.projectId} projectId={modal.projectId} />}
+      {modal?.kind === 'file' && <FilePreview projectId={modal.projectId} relativePath={modal.relativePath} />}
       {modal?.kind === 'providerSignIn' && <SignInDialog key={`${modal.provider} ${modal.method}`} provider={modal.provider} method={modal.method} />}
       {modal && !ON_DIALOG.has(modal.kind) && (
         <DialogScrim onEscape={closeModal} onPressOutside={closeModal}>
           {modal.kind === 'changelog' && <ChangelogModal />}
           {modal.kind === 'conversations' && <ConversationSearch restore={!!modal.restore} />}
-          {modal.kind === 'search' && <FindReplaceModal key={modal.projectId} projectId={modal.projectId} />}
-          {modal.kind === 'file' && <FilePreview projectId={modal.projectId} relativePath={modal.relativePath} />}
           {modal.kind === 'broadcast' && <BroadcastDialog key={modal.tabId} projectId={modal.projectId} tabId={modal.tabId} />}
           {modal.kind === 'dbConnection' && <DbConnectionEditor key={modal.connectionId ?? 'new'} connectionId={modal.connectionId} kind={modal.dbKind} />}
           {modal.kind === 'auth' && <AuthModal key={`${modal.provider}:${JSON.stringify(modal.target)}`} provider={modal.provider} target={modal.target} />}

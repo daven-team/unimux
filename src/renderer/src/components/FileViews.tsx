@@ -6,6 +6,7 @@ import { useFileZoom } from '../fileZoom';
 import { DATA_FIND_LIMIT, lineWindow, type ItemMatch } from '../../../shared/findItems';
 import { ItemText, revealMarkHorizontally, rowScrollTop, useFileFinder, useItemFind } from './itemFind';
 import type { FileFinder } from './MarkdownPreview';
+import './file-workspace.css';
 import './fileViews.css';
 import './findWidget.css';
 
@@ -108,7 +109,7 @@ export function ImageView({ src, name, size }: { src: string; name: string; size
   return (
     <div className="image-view">
       <div data-testid="image-stage" className="image-stage"><img src={src} alt={name} draggable={false} style={zoom === 1 ? undefined : { maxWidth: 'none', maxHeight: 'none', width: `${zoom * 100}%`, objectFit: 'contain' }} onLoad={(e) => setDimensions(`${e.currentTarget.naturalWidth} × ${e.currentTarget.naturalHeight}`)} /></div>
-      <div className="image-meta muted">{[dimensions, kb].filter(Boolean).join(' · ')}</div>
+      <div className="image-meta">{[dimensions, kb].filter(Boolean).join(' · ')}</div>
     </div>
   );
 }

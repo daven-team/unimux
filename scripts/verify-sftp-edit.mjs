@@ -192,7 +192,7 @@ try {
   await app.until(`${editorText}.includes('server side update')`, 'notes tab');
   // A clean tab without a connection says its content may be outdated (it is not checked any more).
   await app.until(`!!document.querySelector('[data-testid="remote-stale"]')`, 'stale notice on a clean tab without a session');
-  log(`clean tab without a session: "${await ev(`document.querySelector('[data-testid="remote-stale"] span').textContent`)}"`);
+  log(`clean tab without a session: "${await ev(`document.querySelector('[data-testid="remote-stale"]').textContent`)}"`);
   await shot(app, 'stale');
   await setText('saved after a reconnect\n');
   await app.until(`!!document.querySelector('[data-testid="remote-notice"]')`, 'no connection notice');

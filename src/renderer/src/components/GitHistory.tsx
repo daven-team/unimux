@@ -6,11 +6,10 @@ import { rowSlots, rowWindow, type RowWindow } from '../../../shared/virtualRows
 import { useI18n } from '../i18n';
 import { openDiffTab } from '../files';
 import { baseName, chipRefs, dirName, letterOf } from '../../../shared/gitUi';
-import { openMenu } from './ContextMenu';
 import { FileIcon } from './FileIcon';
 import { GitGraph, GRAPH_ROW, graphLanes } from './GitGraph';
-import { IBranch, IChevron, ICloud, ITag, IView, IX } from './icons';
-import { ICopy } from './menuIcons';
+import { Badge, Button, Callout, Chip, Icon, IconButton, openMenu, SearchField } from '../ui';
+import './gitPanel.css';
 
 /** Loaded rows stop here: the list stays light, a filter or the search finds older commits. */
 const MAX_LOADED = 3000;
@@ -111,14 +110,12 @@ export function GitHistory({ projectId, historyKey, initial, opts, nonce, collap
   return (
     <section data-testid="git-history" data-state={collapsed ? 'collapsed' : 'open'} className={`git-history ${collapsed ? 'collapsed' : sized ? 'sized' : ''}`} aria-label={tr('Historia')} style={sizeStyle}>
       {/* The whole header toggles the section (the button is its keyboard handle); the buttons on the right stop the click. */}
-      <div data-testid="git-history-head" className={onToggle ? 'git-pane-head' : 'git-pane-head static'} onClick={onToggle}>
+      <div data-testid="git-history-head" className="git-pane-head" onClick={onToggle}>
         {onToggle
-          ? <button className="git-pane-toggle" aria-expanded={!collapsed} title={collapsed ? tr('Rozwiń historię') : tr('Zwiń historię')}><span className={`tree-chevron ${collapsed ? '' : 'open'}`}><IChevron /></span><span className="git-pane-title">{tr('Historia')}</span></button>
-          : <span className="git-pane-toggle"><span className="git-pane-title">{tr('Historia')}</span></span>}
+          ? <Button variant="ghost" size="sm" icon={collapsed ? 'chevron-right' : 'chevron-down'} className="git-pane-toggle" aria-expanded={!collapsed} title={collapsed ? tr('Rozwiń historię') : tr('Zwiń historię')}>{tr('Historia')}</Button>
+          : <span className="git-pane-title">{tr('Historia')}</span>}
         <span className="git-pane-actions" onClick={(e) => e.stopPropagation()}>
-          {!collapsed && <button className={`btn ghost icon small ${all ? 'on' : ''}`} aria-pressed={all} title={tr('Pokaż commity wszystkich gałęzi')} aria-label={tr('Pokaż commity wszystkich gałęzi')} onClick={() => setAll((v) => !v)}>
-            <IBranch />
-          </button>}
+          {!collapsed && <IconButton size="sm" icon="branch" pressed={all} label={tr('Pokaż commity wszystkich gałęzi')} onClick={() => setAll((v) => !v)} />}
           {actions}
         </span>
       </div>
@@ -130,16 +127,16 @@ export function GitHistory({ projectId, historyKey, initial, opts, nonce, collap
         className="git-log"
         onScroll={(e) => { const el = e.currentTarget; measure(); if (el.scrollHeight - el.scrollTop - el.clientHeight < 240) loadMore(); }}
       >
-        {error && <p className="git-note error">{errorText(error)}</p>}
-        {!error && !loading && !commits.length && <p className="git-note muted">{initial ? tr('Repozytorium nie ma jeszcze commitów.') : tr('Brak commitów.')}</p>}
+        {error && <Callout tone="danger" className="git-callout">{errorText(error)}</Callout>}
+        {!error && !loading && !commits.length && <p className="git-note">{initial ? tr('Repozytorium nie ma jeszcze commitów.') : tr('Brak commitów.')}</p>}
         <div ref={rowsRef} className="git-rows">
           {slots.map((slot) => slot.kind === 'gap'
             ? <div key={`gap:${slots.indexOf(slot)}`} style={{ height: slot.rows * GRAPH_ROW }} aria-hidden />
             : <CommitRow key={commits[slot.index].hash} commit={commits[slot.index]} row={graph ? rows[slot.index] : undefined} lanes={lanes}
                 language={language} onSelect={setSelected} onFocusRow={setFocusedHash} />)}
         </div>
-        {loading && <p className="git-note muted">{tr('Wczytywanie…')}</p>}
-        {!loading && hasMore && <button className="btn small git-more" onClick={loadMore}>{tr('Wczytaj więcej')}</button>}
+        {loading && <p className="git-note">{tr('Wczytywanie…')}</p>}
+        {!loading && hasMore && <Button size="sm" className="git-more" onClick={loadMore}>{tr('Wczytaj więcej')}</Button>}
       </div>
       </>}
     </section>
@@ -157,8 +154,7 @@ function HistorySearch({ initial, onText, onQuery }: { initial: string; onText(t
   }, [search]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="git-search">
-      <input data-testid="git-search" className="input" value={search} placeholder={tr('Szukaj w opisach commitów…')} aria-label={tr('Szukaj w opisach commitów…')} onChange={(e) => setSearch(e.target.value)} />
-      {search && <button className="btn ghost icon small" aria-label={tr('Wyczyść')} title={tr('Wyczyść')} onClick={() => setSearch('')}><IX /></button>}
+      <SearchField data-testid="git-search" value={search} placeholder={tr('Szukaj w opisach commitów…')} aria-label={tr('Szukaj w opisach commitów…')} onChange={setSearch} />
     </div>
   );
 }
@@ -185,8 +181,8 @@ const CommitRow = memo(function CommitRow({ commit, row, lanes, language, onSele
       onContextMenu={(e) => {
         e.preventDefault();
         openMenu(e.clientX, e.clientY, [
-          { label: tr('Pokaż szczegóły'), icon: <IView />, onClick: () => onSelect(commit) },
-          { label: tr('Kopiuj hash'), icon: <ICopy />, onClick: () => window.mc.clipboardWrite(commit.hash) },
+          { id: 'details', label: tr('Pokaż szczegóły'), icon: 'eye', onSelect: () => onSelect(commit) },
+          { id: 'copy-hash', label: tr('Kopiuj hash'), icon: 'copy', onSelect: () => window.mc.clipboardWrite(commit.hash) },
         ]);
       }}
     >
@@ -196,7 +192,7 @@ const CommitRow = memo(function CommitRow({ commit, row, lanes, language, onSele
           <span className="git-subject-text">{commit.subject}</span>
           <span className="git-chips">
             {shown.map((ref) => <RefChip key={`${ref.kind}:${ref.name}`} gitRef={ref} />)}
-            {more > 0 && <span className="git-chip more" title={tr('Pokaż commity wszystkich gałęzi')}>+{more}</span>}
+            {more > 0 && <Badge title={tr('Pokaż commity wszystkich gałęzi')}>+{more}</Badge>}
           </span>
         </div>
       </div>
@@ -206,13 +202,8 @@ const CommitRow = memo(function CommitRow({ commit, row, lanes, language, onSele
 
 /** A branch or tag of a commit: local branches and tags show their name, remote ones only a cloud (the name is in the tooltip). */
 function RefChip({ gitRef }: { gitRef: GitRef }) {
-  const remote = gitRef.kind === 'remote';
-  return (
-    <span className={`git-chip ${gitRef.kind} ${gitRef.current ? 'current' : ''} ${remote ? 'icon-only' : ''}`} title={gitRef.name}>
-      {remote ? <ICloud /> : gitRef.kind === 'tag' ? <ITag /> : <IBranch />}
-      {!remote && <span className="git-chip-name">{gitRef.name}</span>}
-    </span>
-  );
+  if (gitRef.kind === 'remote') return <Icon name="cloud" size={12} className="git-ref-remote" title={gitRef.name} />;
+  return <Chip tone={gitRef.current ? 'ok' : gitRef.kind === 'tag' ? 'warning' : 'neutral'} icon={gitRef.kind === 'tag' ? 'tag' : 'branch'} className="git-ref" title={gitRef.name}>{gitRef.name}</Chip>;
 }
 
 /** One commit: message, stats and its files (a click on a file opens the diff). The header keeps the repository buttons. */
@@ -236,21 +227,21 @@ function GitCommitView({ projectId, commit, opts, actions, sized, style, onBack 
   return (
     <section data-testid="git-details" className={`git-history git-details${sized ? ' sized' : ''}`} aria-label={tr('Szczegóły commita')} style={style}>
       <div className="git-pane-head" onClick={onBack}>
-        <button className="git-pane-toggle"><span className="tree-chevron git-back-chevron"><IChevron /></span><span className="git-pane-title">{tr('Historia')}</span></button>
+        <Button variant="ghost" size="sm" icon="chevron-left" className="git-pane-toggle">{tr('Historia')}</Button>
         {actions && <span className="git-pane-actions" onClick={(e) => e.stopPropagation()}>{actions}</span>}
       </div>
       <div className="git-details-body">
         <div className="git-details-subject">{commit.subject}</div>
-        <div className="git-commit-meta muted" title={commit.hash}>{commit.short} · {commit.author} · {formatAgo(language, commit.at * 1000)}</div>
+        <div className="git-commit-meta" title={commit.hash}>{commit.short} · {commit.author} · {formatAgo(language, commit.at * 1000)}</div>
         {shown.length > 0 && <div className="git-details-chips">{shown.map((ref) => <RefChip key={`${ref.kind}:${ref.name}`} gitRef={ref} />)}</div>}
-        {error && <p className="git-note error">{errorText(error)}</p>}
-        {!details && !error && <p className="git-note muted">{tr('Wczytywanie…')}</p>}
+        {error && <Callout tone="danger" className="git-callout">{errorText(error)}</Callout>}
+        {!details && !error && <p className="git-note">{tr('Wczytywanie…')}</p>}
         {details && (
           <>
             {details.message.includes('\n') && <pre className="git-message">{details.message.split('\n').slice(1).join('\n').trim()}</pre>}
-            <div className="git-stats muted">
+            <div className="git-stats">
               {tr('Pliki: {count}', { count: details.files.length + (details.filesTruncated ? 1 : 0) })}{details.filesTruncated ? '+' : ''}
-              {' · '}<span className="plus">+{details.added}</span> <span className="minus">-{details.deleted}</span>
+              {' · '}<span className="git-added">+{details.added}</span> <span className="git-deleted">-{details.deleted}</span>
             </div>
             <div className="git-files">
               {details.files.map((file) => {
@@ -258,6 +249,7 @@ function GitCommitView({ projectId, commit, opts, actions, sized, style, onBack 
                 return (
                   <div
                     key={`${file.status}:${file.path}`}
+                    data-testid="git-details-file"
                     className={`git-file git-row ${letter.letter === 'D' ? 'deleted' : ''}`}
                     role="button"
                     tabIndex={0}
@@ -268,12 +260,12 @@ function GitCommitView({ projectId, commit, opts, actions, sized, style, onBack 
                   >
                     <FileIcon name={file.path} />
                     <span className="git-file-name"><span className="git-file-base">{baseName(file.path)}</span><span className="git-file-dir">{dirName(file.path)}</span></span>
-                    <span className="git-file-stat muted">{file.added === null ? 'bin' : <><span className="plus">+{file.added}</span> <span className="minus">-{file.deleted}</span></>}</span>
+                    <span className="git-file-stat">{file.added === null ? 'bin' : <><span className="git-added">+{file.added}</span> <span className="git-deleted">-{file.deleted}</span></>}</span>
                     <span className={`git-letter ${letter.cls}`} title={tr(letter.title)}>{letter.letter}</span>
                   </div>
                 );
               })}
-              {details.filesTruncated && <p className="git-note muted">{tr('Pokazano pierwsze {count} plików.', { count: details.files.length })}</p>}
+              {details.filesTruncated && <p className="git-note">{tr('Pokazano pierwsze {count} plików.', { count: details.files.length })}</p>}
             </div>
           </>
         )}

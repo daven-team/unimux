@@ -107,5 +107,3 @@ export function buildChangeTree(files: readonly GitFileChange[]): ChangeNode[] {
   order(root.children);
   return root.children;
 }
-
-export const LANE_COLORS = ['#60a5fa', '#4ade80', '#f59e0b', '#c084fc', '#f472b6', '#22d3ee', '#fb923c', '#a3e635'];
