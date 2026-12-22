@@ -1,0 +1,279 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AgentDefinition, AgentEntry, UnimuxAgentFields } from '../src/shared/catalog';
+import { axeViolations, blur, mount, press, typeInto, type Mounted } from './helpers/dom';
+
+// CodeMirror needs a layout; a plain field stands in for it.
+vi.mock('../src/renderer/src/components/LazyTextCodeEditor', async () => {
+  const { createElement } = await import('react');
+  return {
+    LazyTextCodeEditor: ({ value, onChange, ariaLabel, onKeyDown }: { value: string; onChange: (text: string) => void; ariaLabel: string; onKeyDown: () => void }) => createElement('textarea', {
+      'data-testid': 'instructions', value, 'aria-label': ariaLabel, onKeyDown, onChange: (e: { target: { value: string } }) => onChange(e.target.value),
+    }),
+  };
+});
+
+const fields = (o: Partial<UnimuxAgentFields> = {}): UnimuxAgentFields => ({
+  provider: null, model: null, effort: null, permission: null, skills: [], mcpServers: [], icon: null, color: null, subagents: [], strictMcp: null, extra: {}, ...o,
+});
+function entry(agentRef: string, o: Partial<AgentEntry> = {}, def: Partial<AgentDefinition> = {}): AgentEntry {
+  const [scope, ...rest] = agentRef.split(':');
+  const name = rest.at(-1)!;
+  return {
+    agentRef, scope: scope as AgentEntry['scope'], projectId: scope === 'project' ? rest[0] : null, path: scope === 'builtin' ? null : `C:\\${scope}\\${name}.md`, hash: `${agentRef}#1`,
+    def: { name, description: `About ${name}`, tools: null, model: null, color: null, instructions: '', unimux: scope === 'builtin' ? fields({ provider: name }) : null, extra: {}, ...def },
+    readByClaude: scope === 'user' || scope === 'project', problems: [], editable: scope !== 'builtin', ...o,
+  };
+}
+const BUILTIN = [entry('builtin:claude'), entry('builtin:codex')];
+
+// A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
+const src = '../src/renderer/src/';
+const load = (path: string) => import(/* @vite-ignore */ src + path);
+let React: any; let store: any; let ui: any; let host: any; let parts: any[];
+let mounted: Mounted;
+let files: AgentEntry[] = [];
+const listeners: Record<string, Array<(...args: unknown[]) => void>> = {};
+const save = vi.fn(); const duplicate = vi.fn(); const remove = vi.fn(); const reveal = vi.fn();
+
+const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
+const click = (el: Element) => act(async () => { (el as HTMLElement).click(); });
+const field = (testId: string) => q(testId) as HTMLInputElement;
+const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+const changed = () => act(async () => { for (const cb of listeners['catalog:changed'] ?? []) cb(); });
+async function open(options: object): Promise<void> {
+  await act(async () => { host.openAgentEditor({ projectId: 'p', ...options }); });
+  await vi.waitFor(async () => { await settle(); expect(q('agent-editor')).not.toBeNull(); });
+}
+async function menu(testId: string): Promise<void> {
+  await act(async () => { q(testId).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
+}
+const menuItems = () => [...document.querySelectorAll('[data-testid^="agent-menu-"]')].map((el) => el.getAttribute('data-testid')!.slice('agent-menu-'.length));
+async function choose(testId: string, value: string): Promise<void> {
+  await click(q(testId));
+  await click(q(`select-option-${value}`));
+}
+
+beforeAll(async () => {
+  Element.prototype.scrollIntoView = vi.fn();
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  const view = (id: string, displayName: string) => ({ id, displayName, status: 'connected', enabled: true, signedIn: true, agentReady: true, installMethods: [], runningSessions: 0, updatable: true });
+  Object.assign(window, {
+    mc: {
+      platform: 'win32',
+      revealPath: reveal,
+      features: async () => ({ agentMode: true }),
+      on: (channel: string, cb: () => void) => { (listeners[channel] ??= []).push(cb); return () => { listeners[channel] = listeners[channel].filter((l) => l !== cb); }; },
+      chat: { visible: vi.fn(), list: async () => [], models: async (id: string) => (id === 'claude' ? [{ id: 'default', label: 'Default' }, { id: 'sonnet', label: 'Sonnet' }] : []) },
+      providers: { list: async () => [view('claude', 'Claude'), view('codex', 'Codex')], secretNames: async () => [] },
+      catalog: {
+        list: async () => [...BUILTIN, ...files],
+        read: async (ref: string) => { const found = files.find((f) => f.agentRef === ref); return found ? { ok: true, entry: found } : { ok: false, code: 'notFound' }; },
+        save, duplicate, remove,
+      },
+      applyStateEdit: () => new Promise(() => undefined),
+    },
+  });
+  React = await import('react');
+  store = await load('store');
+  ui = await load('agent/agentUi');
+  host = await load('catalog/agentEditorHost');
+  parts = [
+    (await load('agent/AgentList')).AgentList, (await load('agent/AgentMain')).AgentMain, host.AgentEditorHost,
+    (await load('ui/ContextMenu')).ContextMenuHost, (await load('ui/ConfirmDialog')).ConfirmHost, (await load('ui/Toast')).ToastHost,
+  ];
+  await (await load('features')).loadFeatures();
+  await load('catalog/AgentEditor');
+});
+
+beforeEach(async () => {
+  for (const f of [save, duplicate, remove, reveal]) f.mockReset();
+  save.mockImplementation(async (ref: string, def: AgentDefinition) => ({ ok: true, entry: entry(ref, {}, def) }));
+  files = [entry('unimux:reviewer', {}, { description: 'Reviews', extra: { permissionMode: 'plan' }, unimux: fields({ provider: 'codex', extra: { budget: 5 } }) })];
+  ui.useAgentUi.setState({ visibleThreadId: null, draft: null, selectedAgentRef: null, rightPanel: null, composerSeed: null });
+  store.update((s: any) => ({
+    ...s,
+    settings: { ...s.settings, language: 'en', appMode: 'agent', agentMode: undefined, mcpServers: [{ id: 'm', name: 'github', transport: 'stdio', command: 'x', enabled: true, scope: {} }] },
+    projects: [{ ...s.projects[0], id: 'p', name: 'P', path: 'C:\\p', tabs: [], activeTabId: null, archive: [] }],
+    activeProjectId: 'p',
+  }));
+  mounted = await mount(React.createElement('div', null, ...parts.map((part, i) => React.createElement(part, { key: i }))));
+});
+afterEach(async () => { await mounted.unmount(); });
+
+describe('agents with files in the list', () => {
+  it('shows them on one line with the mark of their provider, and the place only to tell namesakes apart', async () => {
+    files = [entry('unimux:reviewer', {}, { unimux: fields({ provider: 'codex' }) }), entry('project:p:reviewer'), entry('user:tester')];
+    await changed();
+    const row = (slug: string) => q(`agent-item-${slug}`);
+    expect(row('unimux-reviewer').querySelector('[data-provider-icon]')?.getAttribute('data-provider-icon')).toBe('codex');
+    expect(['unimux-reviewer', 'project-p-reviewer', 'user-tester'].map((slug) => row(slug).textContent)).toEqual(['reviewerunimux', 'reviewerProject', 'tester']);
+    expect(row('user-tester').querySelector('[title]')?.getAttribute('title')).toBe('tester\nOwn agent, runs on Claude Code\nSaved for me, read by Claude Code');
+    expect(document.querySelector('[data-testid="agent-list"] .ui-item-description')).toBeNull();
+    expect(await axeViolations(q('agent-list'))).toEqual([]);
+  });
+
+  it('starts a chat with the permission level of the file', async () => {
+    files = [entry('unimux:wide', {}, { unimux: fields({ permission: 'auto' }) }), entry('project:p:full', {}, { unimux: fields({ permission: 'full' }) }), entry('user:open')];
+    await changed();
+    const level = async (slug: string) => { await click(q(`agent-item-${slug}`)); return ui.useAgentUi.getState().draft.permission; };
+    expect([await level('unimux-wide'), await level('project-p-full'), await level('user-open')]).toEqual(['auto', 'auto', 'ask']);
+  });
+
+  it('starts nothing from a broken file and says why', async () => {
+    files = [entry('user:bad', { editable: false, problems: [{ code: 'invalidFrontmatter', field: null, detail: 'line 2' }] }, { description: '' })];
+    await changed();
+    const row = q('agent-item-user-bad');
+    expect(row.querySelector('.agent-mark')?.getAttribute('aria-label')).toBe('The agent file cannot be used');
+    await click(row);
+    await vi.waitFor(async () => { await settle(); expect(q('agent-editor')).not.toBeNull(); });
+    expect(ui.useAgentUi.getState().draft).toBeNull();
+    expect(q('agent-editor-broken').textContent).toContain('The file cannot be read: line 2');
+    expect([q('agent-editor-save'), q('agent-editor-description'), q('agent-editor-duplicate'), q('instructions')]).toEqual([null, null, null, null]);
+    expect(q('agent-editor-remove')).not.toBeNull();
+    expect(await axeViolations(q('agent-editor'))).toEqual([]);
+  });
+
+  it('offers what can be done with each kind', async () => {
+    files.push(entry('project:p:deploy'), entry('user:bad', { editable: false }));
+    await changed();
+    const of = async (slug: string) => { await menu(`agent-item-${slug}`); return menuItems(); };
+    expect(await of('builtin-claude')).toEqual(['open', 'duplicate']);
+    expect(await of('unimux-reviewer')).toEqual(['open', 'duplicate', 'save-project', 'save-user', 'remove']);
+    expect(await of('project-p-deploy')).toEqual(['open', 'duplicate', 'save-user', 'remove']);
+    expect(await of('user-bad')).toEqual(['open']);
+  });
+
+  it('copies an agent into the project after the note about Claude Code', async () => {
+    duplicate.mockResolvedValue({ ok: true, entry: entry('project:p:reviewer') });
+    await menu('agent-item-unimux-reviewer');
+    await click(q('agent-menu-save-project'));
+    expect(q('dialog-confirm').textContent).toContain('Claude Code will load this agent in every session in this project.');
+    expect(duplicate).not.toHaveBeenCalled();
+    await click(q('confirm-ok'));
+    expect(duplicate).toHaveBeenCalledWith('unimux:reviewer', 'reviewer', 'project', 'p');
+  });
+
+  it('removes the file as it is now, once asked', async () => {
+    remove.mockResolvedValue({ ok: true });
+    await menu('agent-item-unimux-reviewer');
+    files[0] = { ...files[0], hash: 'newer' };
+    await click(q('agent-menu-remove'));
+    await click(q('confirm-cancel'));
+    expect(remove).not.toHaveBeenCalled();
+    await menu('agent-item-unimux-reviewer');
+    await click(q('agent-menu-remove'));
+    await click(q('confirm-ok'));
+    expect(remove).toHaveBeenCalledWith('unimux:reviewer', 'newer');
+  });
+});
+
+describe('agent editor', () => {
+  it('makes a new agent in the unimux folder', async () => {
+    await click(q('agent-new'));
+    await vi.waitFor(async () => { await settle(); expect(q('agent-editor')).not.toBeNull(); });
+    expect(await axeViolations(q('agent-editor'))).toEqual([]);
+    await click(q('agent-editor-save'));
+    expect([save.mock.calls.length, document.activeElement]).toEqual([0, q('agent-editor-name')]);
+    expect(q('agent-editor').textContent).toContain('Name: lowercase letters');
+    await typeInto(field('agent-editor-name'), 'reviewer');
+    expect(q('agent-editor').textContent).toContain('An agent with this name already exists');
+    await typeInto(field('agent-editor-name'), 'tester');
+    await typeInto(field('agent-editor-description'), 'Runs tests');
+    await typeInto(q('instructions') as HTMLTextAreaElement, 'Run them.');
+    await choose('agent-editor-model', 'sonnet');
+    await choose('agent-editor-mcp-add', 'github');
+    await choose('agent-editor-subagents-add', 'reviewer');
+    await typeInto(field('agent-editor-skills-add'), 'lint, git-review');
+    await blur(field('agent-editor-skills-add'));
+    await click(q('agent-editor-save'));
+    expect(save).toHaveBeenCalledWith('unimux:tester', {
+      name: 'tester', description: 'Runs tests', tools: null, model: 'sonnet', color: null, instructions: 'Run them.', extra: {},
+      unimux: fields({ provider: 'claude', permission: 'ask', mcpServers: ['github'], subagents: ['reviewer'], skills: ['lint', 'git-review'] }),
+    }, null);
+    expect(q('agent-editor')).toBeNull();
+  });
+
+  it('saves an edited file with its hash and everything it does not show', async () => {
+    await open({ agentRef: 'unimux:reviewer' });
+    expect(q('agent-editor-name')).toBeNull();
+    await typeInto(field('agent-editor-description'), 'Reviews diffs');
+    await press(field('agent-editor-description'), 'Enter', { ctrlKey: true, code: 'Enter' });
+    expect(save).toHaveBeenCalledWith('unimux:reviewer', { ...files[0].def, description: 'Reviews diffs' }, 'unimux:reviewer#1');
+    expect(q('agent-editor')).toBeNull();
+  });
+
+  it('keeps the typed text on a conflict until the user loads the file', async () => {
+    await open({ agentRef: 'unimux:reviewer' });
+    await typeInto(field('agent-editor-description'), 'mine');
+    save.mockResolvedValue({ ok: false, code: 'conflict' });
+    files = [{ ...files[0], hash: 'other', def: { ...files[0].def, description: 'theirs' } }];
+    await changed();
+    expect(field('agent-editor-description').value).toBe('mine');
+    await click(q('agent-editor-save'));
+    expect(q('agent-editor-conflict').textContent).toContain('The file changed outside unimux.');
+    expect(field('agent-editor-description').value).toBe('mine');
+    await click(q('agent-editor-reload'));
+    expect(field('agent-editor-description').value).toBe('theirs');
+    expect(q('agent-editor-conflict')).toBeNull();
+  });
+
+  it('follows the file while nothing was typed', async () => {
+    await open({ agentRef: 'unimux:reviewer' });
+    files = [{ ...files[0], hash: 'other', def: { ...files[0].def, description: 'theirs' } }];
+    await changed();
+    expect(field('agent-editor-description').value).toBe('theirs');
+  });
+
+  it('asks before it drops changes', async () => {
+    await open({ agentRef: 'unimux:reviewer' });
+    await typeInto(field('agent-editor-description'), 'mine');
+    await click(q('agent-editor-cancel'));
+    await click(q('confirm-cancel'));
+    expect(field('agent-editor-description').value).toBe('mine');
+    await click(q('agent-editor-cancel'));
+    await click(q('confirm-ok'));
+    expect(q('agent-editor')).toBeNull();
+  });
+
+  it('shows a built-in agent read-only and copies it', async () => {
+    await open({ agentRef: 'builtin:codex' });
+    expect([q('agent-editor-save'), q('agent-editor-menu'), q('agent-editor-remove')]).toEqual([null, null, null]);
+    await click(q('agent-editor-duplicate'));
+    await vi.waitFor(async () => { await settle(); expect(field('agent-editor-name')?.value).toBe('codex-2'); });
+    await typeInto(field('agent-editor-name'), 'my-codex');
+    await click(q('agent-editor-save'));
+    expect(save.mock.calls[0][0]).toBe('unimux:my-codex');
+    expect(save.mock.calls[0][1].unimux).toMatchObject({ provider: 'codex' });
+    expect(save.mock.calls[0][2]).toBeNull();
+  });
+
+  it('asks before full access, and has none for an agent of the project', async () => {
+    await open({ agentRef: 'unimux:reviewer' });
+    await click(q('agent-editor-permission-full'));
+    await click(q('confirm-cancel'));
+    expect(q('agent-editor-permission-full').getAttribute('aria-checked')).toBe('false');
+    await click(q('agent-editor-permission-full'));
+    await click(q('confirm-ok'));
+    await click(q('agent-editor-save'));
+    expect(save.mock.calls[0][1].unimux.permission).toBe('full');
+    files = [entry('project:p:deploy')];
+    await open({ agentRef: 'project:p:deploy' });
+    expect([!!q('agent-editor-permission-auto'), q('agent-editor-permission-full')]).toEqual([true, null]);
+  });
+
+  it('saves what was typed before it makes a copy, and goes on with the copy', async () => {
+    await open({ agentRef: 'unimux:reviewer' });
+    await typeInto(field('agent-editor-description'), 'mine');
+    duplicate.mockImplementation(async () => {
+      files.push(entry('project:p:reviewer', {}, { description: 'mine' }));
+      return { ok: true, entry: files.at(-1) };
+    });
+    await click(q('agent-editor-menu'));
+    await click(q('agent-menu-save-project'));
+    expect(save.mock.calls[0][1].description).toBe('mine');
+    await click(q('confirm-ok'));
+    await vi.waitFor(async () => { await settle(); expect(q('agent-editor')?.textContent).toContain('C:\\project\\reviewer.md'); });
+  });
+});

@@ -1,5 +1,7 @@
 /** The main area of Agent mode: the chat and the panel beside it. Reached only through `import()` (shell/AgentWorkspace.tsx). */
 import { useEffect, useState } from 'react';
+import type { ProviderView } from '../../../shared/providers';
+import { useCatalogFeed } from '../catalog/agentFeed';
 import { errorText, tr as say, useI18n } from '../i18n';
 import { useProviders } from '../providers/useProviders';
 import { toast, useStore } from '../store';
@@ -32,15 +34,16 @@ function useThreadFeed(): void {
   useEffect(() => { void chatWire().setVisible(isSeen ? threadId : null); }, [isSeen, threadId]);
 }
 
-function useProviderFeed(): void {
+function useProviderFeed(): readonly ProviderView[] {
   const { views, loading, failed } = useProviders();
   useEffect(() => { if (!loading && !(failed && views.length === 0)) setProviderViews(views); }, [views, loading, failed]);
+  return views;
 }
 
 export function AgentMain() {
   const { tr } = useI18n();
   useThreadFeed();
-  useProviderFeed();
+  useCatalogFeed(useProviderFeed());
   const thread = useThread(useAgentUi((ui) => ui.visibleThreadId)) ?? null;
   const draft = useAgentUi((ui) => ui.draft);
   return (

@@ -1,0 +1,62 @@
+/** Brings the agents the user defined into the list of Agent mode. */
+import { useEffect, useMemo, useState } from 'react';
+import type { AgentEntry } from '../../../shared/catalog';
+import { agentModeSettingsOf, type PermissionLevel } from '../../../shared/chat';
+import type { ProviderView } from '../../../shared/providers';
+import { setCatalogAgents, setNewAgentHandler, type AgentSummary } from '../agent/agentDirectory';
+import { useStore } from '../store';
+import { providerColor } from '../theme/tokens';
+import { openAgentEditor } from './agentEditorHost';
+import { agentName, formFromEntry, hexColor } from './agentForm';
+
+/** Every agent with a file; the built-in ones come with the providers. */
+export function catalogAgents(entries: readonly AgentEntry[], views: readonly ProviderView[], defaultPermission: PermissionLevel): AgentSummary[] {
+  return entries.filter((entry) => entry.scope !== 'builtin').map((entry) => {
+    const { provider, color, scope, permission } = formFromEntry(entry, { provider: 'claude', permission: defaultPermission });
+    const view = views.find((v) => v.id === provider);
+    return {
+      agentRef: entry.agentRef,
+      name: agentName(entry),
+      provider,
+      color: hexColor(color) ?? providerColor(provider),
+      builtin: false,
+      ready: view !== undefined && view.enabled && view.agentReady,
+      scope,
+      permission,
+      broken: !entry.editable,
+    };
+  });
+}
+
+/** Keeps the list in step with the agent files of the active project, and lets it make new ones. */
+export function useCatalogFeed(views: readonly ProviderView[]): void {
+  const projectId = useStore((st) => st.s.activeProjectId);
+  const permission = useStore((st) => agentModeSettingsOf(st.s.settings).defaultPermission);
+  const [entries, setEntries] = useState<readonly AgentEntry[]>([]);
+
+  useEffect(() => {
+    if (projectId === null) return;
+    /** An older answer that comes late is dropped. */
+    let lastRead = 0;
+    const refresh = () => {
+      const read = ++lastRead;
+      // The agents last read stay when the app does not answer.
+      window.mc.catalog.list(projectId).then((list) => { if (read === lastRead) setEntries(list); }, () => undefined);
+    };
+    refresh();
+    const off = window.mc.on('catalog:changed', refresh);
+    setNewAgentHandler(() => openAgentEditor({ projectId }));
+    return () => {
+      lastRead++;
+      off();
+      setNewAgentHandler(null);
+    };
+  }, [projectId]);
+
+  // Until the new project answered, the agents of the one before are not its own.
+  const agents = useMemo(
+    () => catalogAgents(entries.filter((entry) => entry.projectId === null || entry.projectId === projectId), views, permission),
+    [entries, views, projectId, permission],
+  );
+  useEffect(() => setCatalogAgents(agents), [agents]);
+}

@@ -1,0 +1,184 @@
+// Real-app check of the agent definitions (1.3.0, AD-1.4) on the `check` build with Agent mode switched on: a scratch data
+// dir and home, and one project in a folder with a space and Polish letters; the window stays off screen, no model runs.
+// Checks, in order (the first failure ends the run and names itself):
+//   1. "+ New agent" writes <data>/agents/reviewer.md and the agent shows in the list;
+//   2. a copy of the built-in Claude agent gets a file of its own;
+//   3. "Save in the project" and "Save for me" copy it to the two Claude folders after the note;
+//   4. a file changed on disk while the editor holds changes is not overwritten: the conflict note, "Reload" shows the file,
+//      and the next save keeps the keys unimux does not know, inside the unimux block too;
+//   5. a broken file is marked in the list, opens without a form and stays as it is;
+//   6. "Delete" removes the file once confirmed;  7. nothing new in the real profile.
+// Screenshots: agent-editor.png, agent-list.png.
+//
+//   npm run build:check && node scripts/verify-agent-defs.mjs        (--keep leaves the scratch dir for inspection)
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { removeScratch } from './app-env.mjs';
+import { ensureShots, killAppTreeAndWait, quitApp, requireBuild } from './real-app.mjs';
+import { connectPage, freePort, launchApp, realProfileMarkers, sleep, waitFor } from './tauri-app.mjs';
+import { tid } from './testids.mjs';
+
+const js = JSON.stringify;
+const keep = process.argv.includes('--keep');
+
+requireBuild();
+
+const scratch = mkdtempSync(join(tmpdir(), 'unimux-agent-defs-'));
+const dataDir = join(scratch, 'data');
+const project = join(scratch, 'zażółć projekt');
+for (const dir of [dataDir, project]) mkdirSync(dir, { recursive: true });
+writeFileSync(join(dataDir, 'state.json'), js({
+  version: 1, activeProjectId: 'p',
+  projects: [{ id: 'p', name: 'Agents', path: project, color: '#3b82f6', archive: [], activeTabId: null, tabs: [] }],
+  profiles: [{ id: 'shell', name: 'Terminal', cli: 'shell', args: '', color: '#888888' }],
+  snippets: [], presets: [],
+  settings: { language: 'en', fontSize: 13, lastProfileId: 'shell', backgroundLoad: 'off', appMode: 'agent', providers: { claude: { enabled: true } } },
+}));
+const OWN = join(dataDir, 'agents');
+const IN_PROJECT = join(project, '.claude', 'agents');
+const FOR_ME = join(scratch, 'home', '.claude', 'agents');
+
+const markersBefore = realProfileMarkers();
+const shots = ensureShots();
+let child = null;
+let page = null;
+
+const ok = (name) => console.log(`ok   ${name}`);
+function assert(cond, name, detail = '') {
+  if (!cond) throw new Error(`FAIL ${name}${detail ? `: ${detail}` : ''}`);
+  ok(name);
+}
+const read = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : '');
+const isShown = (testId) => `!!document.querySelector(${js(tid(testId))})`;
+const until = (expression, label, ms = 15000) => waitFor(page, expression, ms, label);
+const click = async (testId) => {
+  await until(isShown(testId), testId);
+  await page.evaluate(`(document.querySelector(${js(tid(testId))}).click(), true)`);
+};
+/** Opens the context menu of a list row. */
+const menuOf = async (testId) => {
+  await until(isShown(testId), testId);
+  await page.evaluate(`(() => {
+    const el = document.querySelector(${js(tid(testId))});
+    const r = el.getBoundingClientRect();
+    el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 40, clientY: r.top + 10 }));
+    return true;
+  })()`);
+};
+/** Sets a React text field's value as typing would (the native setter, then an input event). */
+const fill = async (testId, value) => {
+  await until(isShown(testId), testId);
+  await page.evaluate(`(() => {
+    const el = document.querySelector(${js(tid(testId))});
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${js(value)});
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  })()`);
+};
+const valueOf = (testId) => `document.querySelector(${js(tid(testId))})?.value`;
+const textOf = (testId) => page.evaluate(`document.querySelector(${js(tid(testId))})?.textContent ?? ''`);
+const closed = () => until(`!(${isShown('agent-editor')})`, 'the editor to close');
+const shot = async (name) => {
+  await sleep(300);
+  const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
+  writeFileSync(join(shots, `${name}.png`), Buffer.from(data, 'base64'));
+};
+
+let failed = false;
+try {
+  const port = await freePort();
+  child = launchApp({ dataDir, scratch, port, extraEnv: { MC_FEATURES: 'agentMode=on' } });
+  page = await connectPage(port, { timeoutMs: 60000 });
+  await page.send('Page.enable').catch(() => undefined);
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
+  await until(isShown('agent-list'), 'the agent list', 60000);
+
+  // 1. A new agent.
+  await click('agent-new');
+  await fill('agent-editor-name', 'reviewer');
+  await fill('agent-editor-description', 'Reviews diffs before merge.');
+  const instructions = `${tid('agent-editor')} .cm-content`;
+  await until(`!!document.querySelector(${js(instructions)})`, 'the instructions editor');
+  await page.evaluate(`(document.querySelector(${js(instructions)}).focus(), true)`);
+  await page.send('Input.insertText', { text: 'You review changes.' });
+  await shot('agent-editor');
+  await click('agent-editor-save');
+  await closed();
+  const own = read(join(OWN, 'reviewer.md'));
+  assert(own.startsWith('---\nname: reviewer\n') && own.endsWith('---\nYou review changes.'), 'a new agent is written to the unimux folder', own);
+  await until(isShown('agent-item-unimux-reviewer'), 'the new agent in the list');
+  ok('the new agent shows in the list');
+
+  // 2. A copy of a built-in agent.
+  await menuOf('agent-item-builtin-claude');
+  await click('agent-menu-duplicate');
+  await fill('agent-editor-name', 'my-claude');
+  await click('agent-editor-save');
+  await closed();
+  assert(/\nunimux:\n {2}provider: claude\n/.test(read(join(OWN, 'my-claude.md'))), 'the built-in agent is copied to a file');
+
+  // 3. Copies Claude Code reads.
+  for (const [where, dir, note] of [['project', IN_PROJECT, 'in every session in this project'], ['user', FOR_ME, 'in all your sessions']]) {
+    await menuOf('agent-item-unimux-reviewer');
+    await click(`agent-menu-save-${where}`);
+    await until(isShown('confirm-ok'), 'the note about Claude Code');
+    assert((await textOf('dialog-confirm')).includes(note), `the note says who loads the copy (${where})`);
+    await click('confirm-ok');
+    await until(isShown(where === 'project' ? 'agent-item-project-p-reviewer' : 'agent-item-user-reviewer'), `the copy (${where})`);
+    assert(read(join(dir, 'reviewer.md')) === own, `the copy is the same file (${where})`);
+  }
+  await shot('agent-list');
+
+  // 4. An edit outside unimux.
+  const file = join(IN_PROJECT, 'reviewer.md');
+  const outside = '---\nname: reviewer\ndescription: Edited outside.\nmaxTurns: 5\nunimux:\n  permission: ask\n  budget:\n    usd: 5\n---\nOther text.\n';
+  await menuOf('agent-item-project-p-reviewer');
+  await click('agent-menu-open');
+  await fill('agent-editor-description', 'Edited in unimux.');
+  writeFileSync(file, outside);
+  await click('agent-editor-save');
+  await until(isShown('agent-editor-conflict'), 'the conflict note');
+  assert(read(file) === outside, 'a file changed outside is not overwritten');
+  await click('agent-editor-reload');
+  await until(`${valueOf('agent-editor-description')} === 'Edited outside.'`, 'the file as it is on the disk');
+  ok('"Reload" shows the file as it is on the disk');
+  await fill('agent-editor-description', 'Edited in unimux.');
+  await click('agent-editor-save');
+  await closed();
+  const saved = read(file);
+  assert(saved.includes('description: Edited in unimux.') && saved.includes('maxTurns: 5') && /\n {2}budget:\n {4}usd: 5\n/.test(saved), 'a save keeps the keys unimux does not know', saved);
+
+  // 5. A broken file.
+  const broken = join(OWN, 'broken.md');
+  writeFileSync(broken, 'no frontmatter\n');
+  await sleep(2100); // The folders are looked at again at most every 2 s.
+  await page.evaluate(`window.mc.catalog.list('p').then(() => true)`);
+  await click('agent-item-unimux-broken');
+  await until(isShown('agent-editor-broken'), 'what is wrong with the file');
+  assert(!(await page.evaluate(`${isShown('agent-editor-save')} || ${isShown('agent-editor-description')}`)), 'a broken file opens without a form');
+  assert(read(broken) === 'no frontmatter\n', 'a broken file stays as it is');
+  await click('agent-editor-close');
+  await closed();
+
+  // 6. Removing.
+  await menuOf('agent-item-unimux-my-claude');
+  await click('agent-menu-remove');
+  await click('confirm-ok');
+  await until(`!(${isShown('agent-item-unimux-my-claude')})`, 'the removed agent to leave the list');
+  assert(!existsSync(join(OWN, 'my-claude.md')), 'a removed agent has no file');
+
+  await quitApp({ child, evaluate: page.evaluate });
+  assert(js(realProfileMarkers()) === js(markersBefore), 'nothing new in the real profile');
+  console.log('verify-agent-defs: all checks passed');
+} catch (error) {
+  failed = true;
+  console.error(error instanceof Error ? error.message : String(error));
+} finally {
+  try { page?.close(); } catch { /* already closed */ }
+  if (child) await killAppTreeAndWait(child);
+  if (!keep) removeScratch(scratch);
+  else console.log(`scratch kept: ${scratch}`);
+}
+process.exit(failed ? 1 : 0);

@@ -8,12 +8,13 @@ import { Spinner } from '../ui/Spinner';
 import type { AgentStatus } from './agentDirectory';
 import './agentMode.css';
 
-const LABELS: Record<Exclude<AgentStatus, 'idle'> | 'notReady', MessageKey> = {
+const LABELS: Record<Exclude<AgentStatus, 'idle'> | 'notReady' | 'broken', MessageKey> = {
   needsYou: 'Potrzebuje Ciebie', working: 'Pracuje', error: 'Błąd', notReady: 'Dostawca niegotowy',
+  broken: 'Nie można użyć pliku agenta',
 };
 
 /** A dot for what waits for the user, a spinner for work; nothing for an idle thread. */
-export function StatusMark({ status }: { status: AgentStatus | 'notReady' }) {
+export function StatusMark({ status }: { status: AgentStatus | 'notReady' | 'broken' }) {
   const { tr } = useI18n();
   if (status === 'idle') return null;
   const label = tr(LABELS[status]);

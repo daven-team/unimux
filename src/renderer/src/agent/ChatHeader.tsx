@@ -8,7 +8,7 @@ import { tr as say, useI18n } from '../i18n';
 import { toast, useStore } from '../store';
 import { Button } from '../ui/Button';
 import { Chip } from '../ui/Chip';
-import { useConfirm } from '../ui/ConfirmDialog';
+import { useConfirm, type ConfirmOptions } from '../ui/ConfirmDialog';
 import { openMenuAt } from '../ui/ContextMenu';
 import { IconButton } from '../ui/IconButton';
 import { Input } from '../ui/Input';
@@ -29,7 +29,7 @@ const modelLists = new Map<ProviderId, readonly ModelInfo[]>();
 const NO_MODELS: readonly ModelInfo[] = [];
 
 /** The models `provider` lists; some know them only once a session runs, so `isReady` reads them again. */
-function useModels(provider: ProviderId, isReady: boolean): readonly ModelInfo[] {
+export function useModels(provider: ProviderId, isReady: boolean): readonly ModelInfo[] {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
     let isCurrent = true;
@@ -71,6 +71,16 @@ function ModelPicker({ provider, model, isReady = false, disabled, onChange }: M
   );
 }
 
+/** Asks before an agent gets full access. */
+export function confirmFullAccess(confirm: (o: ConfirmOptions) => Promise<boolean>): Promise<boolean> {
+  return confirm({
+    title: say('Pełny dostęp'),
+    message: say('Pełny dostęp pozwala agentowi uruchamiać polecenia i zmieniać pliki bez pytania, także poza projektem.'),
+    confirmLabel: say('Włącz pełny dostęp'),
+    tone: 'danger',
+  });
+}
+
 function PermissionPicker({ level, disabled, onChange }: { level: PermissionLevel; disabled?: boolean; onChange: (level: PermissionLevel) => void }) {
   const { tr } = useI18n();
   const confirm = useConfirm();
@@ -78,13 +88,7 @@ function PermissionPicker({ level, disabled, onChange }: { level: PermissionLeve
 
   async function choose(next: PermissionLevel): Promise<void> {
     if (next === level) return;
-    const isAllowed = next !== 'full' || await confirm({
-      title: tr('Pełny dostęp'),
-      message: tr('Pełny dostęp pozwala agentowi uruchamiać polecenia i zmieniać pliki bez pytania, także poza projektem.'),
-      confirmLabel: tr('Włącz pełny dostęp'),
-      tone: 'danger',
-    });
-    if (isAllowed) onChange(next);
+    if (next !== 'full' || await confirmFullAccess(confirm)) onChange(next);
   }
 
   return (

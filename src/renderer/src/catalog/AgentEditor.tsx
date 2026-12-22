@@ -1,0 +1,516 @@
+/** The editor of an agent definition: a new agent, a copy, or a file as it is. Reached only through `import()` (agentEditorHost.ts). */
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { parseAgentRef, type AgentEntry, type CatalogProblem, type CatalogResult } from '../../../shared/catalog';
+import { agentModeSettingsOf, type PermissionLevel } from '../../../shared/chat';
+import { providerDisplayName, type ProviderId } from '../../../shared/providers';
+import { PROJECT_COLORS } from '../../../shared/state';
+import { confirmFullAccess, useModels } from '../agent/ChatHeader';
+import { modelChoices, PERMISSION_LABELS } from '../agent/headerLogic';
+import { LazyTextCodeEditor } from '../components/LazyTextCodeEditor';
+import { ProviderIcon } from '../components/ProviderIcons';
+import { tr as say, useI18n } from '../i18n';
+import { matchesShortcut } from '../shortcuts';
+import { toast, useStore } from '../store';
+import { Button } from '../ui/Button';
+import { Callout } from '../ui/Callout';
+import { Chip } from '../ui/Chip';
+import { useConfirm } from '../ui/ConfirmDialog';
+import { openMenuAt } from '../ui/ContextMenu';
+import { Dialog } from '../ui/Dialog';
+import { Field } from '../ui/Field';
+import { IconButton } from '../ui/IconButton';
+import { Input } from '../ui/Input';
+import { SegmentedControl } from '../ui/SegmentedControl';
+import { Select } from '../ui/Select';
+import { Switch } from '../ui/Switch';
+import { Textarea } from '../ui/Textarea';
+import { cx } from '../ui/cx';
+import { agentMenu, copyAgent, KEPT_IN, removeAgent, request } from './agentActions';
+import { openAgentEditor, type AgentEditorOptions } from './agentEditorHost';
+import {
+  agentModel, agentName, copyName, definitionFromForm, DESCRIPTION_PROBLEM, formFromEntry, formProblems, hexColor, isReadable, permissionOptions,
+  refForForm, withModel, withProvider, type AgentDefaults, type AgentForm,
+} from './agentForm';
+import { ERRORS, problemText } from './problemText';
+import './AgentEditor.css';
+
+export interface AgentEditorProps extends AgentEditorOptions {
+  onClose: () => void;
+}
+
+const namesIn = (text: string): string[] => text.split(/[\s,]+/).filter(Boolean);
+
+function ProblemList({ problems }: { problems: readonly CatalogProblem[] }) {
+  return <ul className="catalog-editor__problems">{problems.map((p, i) => <li key={i}>{problemText(p)}</li>)}</ul>;
+}
+
+interface NameListProps {
+  label: string;
+  hint?: string;
+  names: readonly string[];
+  /** What there is to choose from; without it any name may be typed. */
+  options?: readonly string[];
+  /** Said when there is nothing to choose from. */
+  none?: string;
+  onChange: (names: string[]) => void;
+  testId: string;
+}
+
+/** Names as chips, with a list to add one from or a field to type it. */
+function NameList({ label, hint, names, options, none, onChange, testId }: NameListProps) {
+  const { tr } = useI18n();
+  const [text, setText] = useState('');
+  const left = options?.filter((name) => !names.includes(name));
+
+  function add(added: readonly string[]): void {
+    setText('');
+    const all = [...new Set([...names, ...added])];
+    if (all.length > names.length) onChange(all);
+  }
+
+  return (
+    <Field label={label} hint={left?.length === 0 && names.length === 0 ? none : hint} testId={testId}>
+      {names.length > 0 && (
+        <div className="catalog-editor__names">
+          {names.map((name) => {
+            const isKnown = !options || options.includes(name);
+            return (
+              <Chip
+                key={name}
+                tone={isKnown ? 'neutral' : 'warning'}
+                title={isKnown ? undefined : tr('Nie znaleziono: {name}', { name })}
+                removeLabel={tr('Usuń: {name}', { name })}
+                onRemove={() => onChange(names.filter((n) => n !== name))}
+              >
+                {name}
+              </Chip>
+            );
+          })}
+        </div>
+      )}
+      {left && left.length > 0 && (
+        <Select value="" onChange={(e) => add([e.target.value])} testId={`${testId}-add`}>
+          <option value="" disabled>{tr('Dodaj…')}</option>
+          {left.map((name) => <option key={name} value={name}>{name}</option>)}
+        </Select>
+      )}
+      {!options && (
+        <Input
+          value={text}
+          onChange={setText}
+          onBlur={() => add(namesIn(text))}
+          onKeyDown={(e) => {
+            if ((e.key !== 'Enter' && e.key !== ',') || e.nativeEvent.isComposing || e.ctrlKey || e.metaKey) return;
+            e.preventDefault();
+            add(namesIn(text));
+          }}
+          placeholder={tr('Nazwa umiejętności, Enter dodaje')}
+          testId={`${testId}-add`}
+        />
+      )}
+    </Field>
+  );
+}
+
+/** A list of the provider's models, or a field for one that lists none. */
+function ModelField({ provider, model, onChange, testId }: { provider: ProviderId; model: string; onChange: (model: string) => void; testId: string }) {
+  const { tr } = useI18n();
+  const hidden = useStore((st) => st.s.settings.providers?.[provider]?.hiddenModels);
+  const models = useModels(provider, true);
+  return (
+    <Field label={tr('Model')}>
+      {models.length === 0
+        ? <Input value={model} onChange={(text) => onChange(text.trim())} placeholder={tr('Domyślny')} testId={testId} />
+        : (
+          <Select value={model} onChange={(e) => onChange(e.target.value)} testId={testId}>
+            <option value="">{tr('Domyślny')}</option>
+            {modelChoices(models, hidden, model || null).map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+          </Select>
+        )}
+    </Field>
+  );
+}
+
+function ColorField({ color, onChange }: { color: string; onChange: (color: string) => void }) {
+  const { tr } = useI18n();
+  const own = hexColor(color);
+  const colors = own && !PROJECT_COLORS.includes(own) ? [own, ...PROJECT_COLORS] : PROJECT_COLORS;
+  return (
+    <div className="catalog-editor__row">
+      <span className="ui-field__label">{tr('Kolor')}</span>
+      <span className="catalog-editor__swatches" role="group" aria-label={tr('Kolor')}>
+        {colors.map((c) => (
+          <button
+            key={c}
+            type="button"
+            className={cx('catalog-swatch', c === own && 'is-on')}
+            style={{ '--catalog-swatch': c } as CSSProperties}
+            aria-label={`${tr('Kolor')} ${c}`}
+            aria-pressed={c === own}
+            onClick={() => onChange(c)}
+          />
+        ))}
+        <button type="button" className={cx('catalog-swatch', 'catalog-swatch--none', !own && 'is-on')} aria-label={tr('Bez koloru')} title={tr('Bez koloru')} aria-pressed={!own} onClick={() => onChange('')} />
+      </span>
+    </div>
+  );
+}
+
+/** Where the file is. */
+function FileLine({ entry }: { entry: AgentEntry }) {
+  const { tr } = useI18n();
+  if (entry.scope === 'builtin' || !entry.path) return null;
+  return (
+    <div className="catalog-editor__file">
+      <span>{tr(KEPT_IN[entry.scope])}</span>
+      <code title={entry.path}>{entry.path}</code>
+    </div>
+  );
+}
+
+interface ViewProps {
+  entry: AgentEntry;
+  projectId: string;
+  defaults: AgentDefaults;
+  hold: RefObject<boolean>;
+  onClose: () => void;
+}
+
+/** An agent that cannot be edited: a built-in one, or a file that is broken. What was read of such a file is never offered as its content. */
+function AgentDetails({ entry, projectId, defaults, hold, onClose }: ViewProps) {
+  const { tr } = useI18n();
+  const settings = useStore((st) => st.s.settings);
+  const confirm = useConfirm();
+  const isBuiltin = entry.scope === 'builtin';
+  const { provider } = formFromEntry(entry, defaults);
+  const { path } = entry;
+  const canRemove = !isBuiltin && entry.hash !== '' && parseAgentRef(entry.agentRef) !== null;
+
+  async function remove(): Promise<void> {
+    hold.current = true;
+    if (await removeAgent(entry.agentRef, confirm)) onClose();
+    else hold.current = false;
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={isBuiltin ? providerDisplayName(provider, settings) : agentName(entry)}
+      testId="agent-editor"
+      initialFocus="dialog"
+      footer={(
+        <>
+          {canRemove && <Button variant="ghost" onClick={() => void remove()} testId="agent-editor-remove">{tr('Usuń')}</Button>}
+          {path && <Button onClick={() => window.mc.revealPath(path)}>{tr('Pokaż w menedżerze plików')}</Button>}
+          {isReadable(entry) && <Button variant="primary" onClick={() => openAgentEditor({ duplicateOf: entry.agentRef, projectId })} testId="agent-editor-duplicate">{tr('Duplikuj')}</Button>}
+        </>
+      )}
+    >
+      <div className="catalog-editor__details">
+        {isBuiltin ? (
+          <>
+            <p>{tr('Wbudowany agent działa z ustawieniami dostawcy. Zduplikuj go, aby dać mu własne instrukcje, model albo uprawnienia.')}</p>
+            <dl>
+              <dt>{tr('Dostawca')}</dt>
+              <dd><ProviderIcon provider={provider} /> {providerDisplayName(provider, settings)}</dd>
+              <dt>{tr('Uprawnienia')}</dt>
+              <dd>{tr(PERMISSION_LABELS[defaults.permission])}</dd>
+            </dl>
+          </>
+        ) : (
+          <>
+            <Callout tone="danger" title={tr('Nie można użyć pliku agenta')} testId="agent-editor-broken"><ProblemList problems={entry.problems} /></Callout>
+            <p>{isReadable(entry) ? tr('Zmień nazwę pliku, aby używać tego agenta.') : tr('Popraw plik w edytorze tekstu. Dopóki nie da się go odczytać, unimux niczego w nim nie zmienia.')}</p>
+            <FileLine entry={entry} />
+          </>
+        )}
+      </div>
+    </Dialog>
+  );
+}
+
+interface FormProps extends Omit<ViewProps, 'entry'> {
+  entries: readonly AgentEntry[];
+  /** The agent the form is filled from; `null` for an empty one. */
+  source: AgentEntry | null;
+  /** The form makes a new agent, also when it is filled from another one. */
+  isNew: boolean;
+  /** Reads the files again, whatever was typed. */
+  onReload: () => void;
+}
+
+type Failure = Extract<CatalogResult<object>, { ok: false }>;
+
+function EditorForm({ entries, source, isNew, projectId, defaults, hold, onReload, onClose }: FormProps) {
+  const { tr } = useI18n();
+  const confirm = useConfirm();
+  const settings = useStore((st) => st.s.settings);
+  const taken = useMemo(() => (isNew ? entries.filter((e) => e.scope === 'unimux').map(agentName) : []), [entries, isNew]);
+  const [initial] = useState<AgentForm>(() => {
+    const form = formFromEntry(source, defaults);
+    return isNew && source ? { ...form, scope: 'unimux', name: copyName(form.name, taken) } : form;
+  });
+  const [form, setForm] = useState(initial);
+  /** The form with what the save key itself still adds (a name typed into a list). */
+  const latest = useRef(initial);
+  const [isBusy, setBusy] = useState(false);
+  const [isTried, setTried] = useState(false);
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const nameField = useRef<HTMLInputElement>(null);
+  const descriptionField = useRef<HTMLTextAreaElement>(null);
+
+  const isDirty = (Object.keys(form) as (keyof AgentForm)[]).some((key) => form[key] !== initial[key]);
+  hold.current = isDirty || isBusy;
+  const shown = isTried ? formProblems(form, taken) : [];
+  const isClaude = form.provider === 'claude';
+
+  function edit(next: (now: AgentForm) => AgentForm): void {
+    latest.current = next(latest.current);
+    setForm(latest.current);
+  }
+  const change = (part: Partial<AgentForm>) => edit((now) => ({ ...now, ...part }));
+
+  const providers = [...new Set([...entries.filter((e) => e.scope === 'builtin').map(agentName), form.provider])];
+  const servers = settings.mcpServers?.map((server) => server.name) ?? [];
+  const subagents = [...new Set(entries
+    .filter((e) => e.editable && e.agentRef !== (isNew ? null : source?.agentRef) && (e.scope === 'unimux' || e.scope === 'user' || e.scope === form.scope))
+    .map(agentName))];
+
+  async function save(): Promise<AgentEntry | null> {
+    if (isBusy) return null;
+    setTried(true);
+    const wanted = latest.current;
+    const wrong = formProblems(wanted, taken);
+    if (wrong.length > 0) {
+      (wrong[0] === DESCRIPTION_PROBLEM ? descriptionField : nameField).current?.focus();
+      return null;
+    }
+    setBusy(true);
+    const agentRef = isNew ? refForForm(wanted, projectId) : source!.agentRef;
+    const result = await request(() => window.mc.catalog.save(agentRef, definitionFromForm(wanted, source?.def ?? null, defaults), isNew ? null : source!.hash));
+    setBusy(false);
+    setFailure(result.ok ? null : result);
+    return result.ok ? result.entry : null;
+  }
+
+  const saveAndClose = async () => { if (await save()) onClose(); };
+
+  const mayDiscard = async () => !isDirty || await confirm({
+    title: tr('Odrzucić niezapisane zmiany?'),
+    message: tr('Zmiany w tym agencie nie zostały zapisane.'),
+    confirmLabel: tr('Odrzuć zmiany'),
+    tone: 'danger',
+  });
+
+  const close = async () => { if (await mayDiscard()) onClose(); };
+
+  /** A copy is made of the file, so what was typed is saved first. */
+  async function copyTo(scope: 'user' | 'project'): Promise<void> {
+    const saved = isDirty ? await save() : source;
+    if (!saved) return;
+    const copy = await copyAgent(saved.agentRef, scope, projectId, confirm);
+    if (copy || saved !== source) openAgentEditor({ agentRef: (copy ?? saved).agentRef, projectId });
+  }
+
+  async function remove(): Promise<void> {
+    setBusy(true);
+    if (await removeAgent(source!.agentRef, confirm)) onClose();
+    else setBusy(false);
+  }
+
+  async function choosePermission(level: PermissionLevel): Promise<void> {
+    if (level !== 'full' || await confirmFullAccess(confirm)) change({ permission: level });
+  }
+
+  function onKeyDown(e: KeyboardEvent): void {
+    if (!matchesShortcut('modal.save', e.nativeEvent)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    // Leaving a field takes what was typed into it.
+    if (e.target instanceof HTMLInputElement) e.target.blur();
+    void saveAndClose();
+  }
+
+  let notice: ReactNode = null;
+  if (failure?.code === 'conflict') {
+    notice = (
+      <Callout tone="warning" title={tr('Plik zmienił się poza unimux.')} actions={<Button size="sm" onClick={onReload} testId="agent-editor-reload">{tr('Wczytaj ponownie')}</Button>} testId="agent-editor-conflict">
+        {tr('Twoje zmiany nie są zapisane. Wczytanie pliku je odrzuci.')}
+      </Callout>
+    );
+  } else if (failure) {
+    notice = (
+      <Callout tone="danger" title={tr(ERRORS[failure.code])} testId="agent-editor-error">
+        {failure.problems && <ProblemList problems={failure.problems} />}
+      </Callout>
+    );
+  } else if (!isNew && source && source.problems.length > 0) {
+    notice = <Callout tone="warning" testId="agent-editor-problems"><ProblemList problems={source.problems} /></Callout>;
+  }
+
+  return (
+    <Dialog
+      open
+      size="xl"
+      onClose={() => void close()}
+      dismissable={!isBusy}
+      title={isNew ? tr('Nowy agent') : agentName(source!)}
+      testId="agent-editor"
+      className="catalog-editor"
+      initialFocus={isNew ? nameField : descriptionField}
+      onKeyDown={onKeyDown}
+      footer={(
+        <>
+          {!isNew && source && (
+            <IconButton
+              className="catalog-editor__more"
+              icon="more-horizontal"
+              label={tr('Więcej')}
+              aria-haspopup="menu"
+              disabled={isBusy}
+              testId="agent-editor-menu"
+              onClick={(e) => openMenuAt(e.currentTarget, agentMenu({ scope: source.scope, broken: false }, {
+                duplicate: () => void mayDiscard().then((may) => { if (may) openAgentEditor({ duplicateOf: source.agentRef, projectId }); }),
+                copyTo: (scope) => void copyTo(scope),
+                remove: () => void remove(),
+              }))}
+            />
+          )}
+          <Button disabled={isBusy} onClick={() => void close()} testId="agent-editor-cancel">{tr('Anuluj')}</Button>
+          <Button variant="primary" loading={isBusy} onClick={() => void saveAndClose()} testId="agent-editor-save">{tr('Zapisz')}</Button>
+        </>
+      )}
+    >
+      {notice}
+      <div className="catalog-editor__columns">
+        <div className="catalog-editor__fields">
+          {!isNew && source && <FileLine entry={source} />}
+          {isNew && (
+            <Field label={tr('Nazwa')} error={shown[0] && shown[0] !== DESCRIPTION_PROBLEM ? tr(shown[0]) : null}>
+              <Input ref={nameField} value={form.name} onChange={(name) => change({ name })} testId="agent-editor-name" />
+            </Field>
+          )}
+          <Field label={tr('Opis')} error={shown.includes(DESCRIPTION_PROBLEM) ? tr(DESCRIPTION_PROBLEM) : null}>
+            <Textarea
+              ref={descriptionField}
+              value={form.description}
+              onChange={(description) => change({ description })}
+              rows={2}
+              autoGrow
+              maxRows={6}
+              placeholder={tr('Do czego służy ten agent')}
+              testId="agent-editor-description"
+            />
+          </Field>
+          <div className="catalog-editor__pair">
+            <Field label={tr('Dostawca')}>
+              <Select value={form.provider} onChange={(e) => edit((now) => withProvider(now, e.target.value))} testId="agent-editor-provider">
+                {providers.map((id) => <option key={id} value={id}>{providerDisplayName(id, settings)}</option>)}
+              </Select>
+            </Field>
+            <ModelField provider={form.provider} model={agentModel(form)} onChange={(model) => edit((now) => withModel(now, model))} testId="agent-editor-model" />
+          </div>
+          <div className="catalog-editor__stack">
+            <span className="ui-field__label">{tr('Uprawnienia')}</span>
+            <SegmentedControl
+              ariaLabel={tr('Uprawnienia')}
+              value={form.permission}
+              options={permissionOptions(form.scope).map((value) => ({ value, label: tr(PERMISSION_LABELS[value]), testId: `agent-editor-permission-${value}` }))}
+              onChange={(level) => void choosePermission(level)}
+            />
+          </div>
+          <NameList label={tr('Umiejętności')} names={form.skills} onChange={(skills) => change({ skills })} testId="agent-editor-skills" />
+          <NameList
+            label={tr('Serwery MCP')}
+            names={form.mcpServers}
+            options={servers}
+            none={tr('W ustawieniach nie ma jeszcze serwerów MCP.')}
+            onChange={(mcpServers) => change({ mcpServers })}
+            testId="agent-editor-mcp"
+          />
+          {isClaude && (
+            <div className="catalog-editor__row">
+              <span className="catalog-editor__switch-text">
+                <span>{tr('Tylko te serwery MCP')}</span>
+                <span className="ui-field__hint">{tr('Bez serwerów z konfiguracji Claude Code.')}</span>
+              </span>
+              <Switch checked={form.strictMcp} onChange={(strictMcp) => change({ strictMcp })} label={tr('Tylko te serwery MCP')} testId="agent-editor-strict-mcp" />
+            </div>
+          )}
+          {(isClaude || form.subagents.length > 0) && (
+            <NameList
+              label={tr('Subagenci')}
+              hint={tr('Agenci, których ten agent może sam uruchamiać.')}
+              names={form.subagents}
+              options={subagents}
+              none={tr('Nie ma jeszcze innych agentów.')}
+              onChange={(names) => change({ subagents: names })}
+              testId="agent-editor-subagents"
+            />
+          )}
+          <ColorField color={form.color} onChange={(color) => change({ color })} />
+          <details className="catalog-editor__claude" open={initial.tools !== '' || (!isClaude && initial.claudeModel !== '')}>
+            <summary>{tr('Jako subagent Claude')}</summary>
+            <Field label={tr('Narzędzia')} hint={tr('Puste pole: wszystkie, []: żadne.')}>
+              <Input value={form.tools} onChange={(tools) => change({ tools })} placeholder="Read, Grep, Bash(git log:*)" testId="agent-editor-tools" />
+            </Field>
+            {!isClaude && <ModelField provider="claude" model={form.claudeModel} onChange={(claudeModel) => change({ claudeModel })} testId="agent-editor-claude-model" />}
+          </details>
+        </div>
+        <div className="catalog-editor__text">
+          <span className="ui-field__label" aria-hidden="true">{tr('Instrukcje')}</span>
+          <LazyTextCodeEditor
+            value={form.instructions}
+            language="markdown"
+            onChange={(instructions) => change({ instructions })}
+            ariaLabel={tr('Instrukcje')}
+            onKeyDown={onKeyDown}
+          />
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+export function AgentEditor({ agentRef, projectId, duplicateOf, onClose }: AgentEditorProps) {
+  const permission = useStore((st) => agentModeSettingsOf(st.s.settings).defaultPermission);
+  const [entries, setEntries] = useState<readonly AgentEntry[] | null>(null);
+  /** Something typed or a request on its way: the files are not read again under it. */
+  const hold = useRef(false);
+  const [reads, setReads] = useState(0);
+  const lastRead = useRef(0);
+  const wanted = agentRef ?? duplicateOf;
+
+  const read = useCallback(async (isForced: boolean): Promise<void> => {
+    const id = ++lastRead.current;
+    const result = await request(async () => ({ ok: true as const, list: await window.mc.catalog.list(projectId) }));
+    if (id !== lastRead.current || (hold.current && !isForced)) return;
+    const isThere = result.ok && (wanted === undefined || result.list.some((e) => e.agentRef === wanted));
+    if (!isThere) {
+      toast(say(ERRORS[result.ok ? 'notFound' : result.code]), 'error');
+      onClose();
+      return;
+    }
+    if (isForced) setReads((n) => n + 1);
+    setEntries(result.list);
+  }, [projectId, wanted]);
+
+  useEffect(() => {
+    void read(true);
+    const off = window.mc.on('catalog:changed', () => { if (!hold.current) void read(false); });
+    return () => {
+      lastRead.current++;
+      off();
+    };
+  }, [read]);
+
+  if (entries === null) return null;
+  const source = entries.find((e) => e.agentRef === wanted) ?? null;
+  const builtin = entries.filter((e) => e.scope === 'builtin').map(agentName);
+  const defaults: AgentDefaults = { provider: builtin.includes('claude') ? 'claude' : builtin[0] ?? 'claude', permission };
+  const view = { projectId, defaults, hold, onClose };
+  if (source && (!isReadable(source) || (agentRef !== undefined && !source.editable))) return <AgentDetails {...view} entry={source} />;
+  // Another file on the disk, or the same one asked for again, fills the form anew.
+  return <EditorForm {...view} key={`${source?.hash}:${reads}`} entries={entries} source={source} isNew={agentRef === undefined} onReload={() => void read(true)} />;
+}
