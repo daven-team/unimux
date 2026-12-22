@@ -10,9 +10,10 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
-use unimux_agents::hooks::{HookServer, HookSignal, log_stop_debug};
+use unimux_agents::hooks::{HookServer, HookSignal, MAX_NOTIFY_BODY, log_stop_debug};
 
 const ID: &str = "3f2b8c1e-0d4a-4b7e-9c11-2a5d6e7f8091";
+const WAIT: &str = "0f8e7a5c-8a8b-4c4d-9e9f-0a1b2c3d4e5f";
 
 struct Fixture {
     server: HookServer,
@@ -280,6 +281,37 @@ async fn the_cli_exit_route_needs_the_spawns_nonce_only() {
     f.server.forget("c1");
     assert_eq!(post(f.port, &format!("{exit}/8"), "").await, 204);
     assert_eq!(f.take(), vec![HookSignal::CliExit { cell: "c1".into(), code: Some(7) }]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn notify_route() {
+    let f = Fixture::new().await;
+    let path = format!("/notify/{WAIT}");
+    let send = |path: String, token: String, body: Vec<u8>| async move {
+        request(f.port, "POST", &path, &[("x-unimux-token", &token)], &body).await
+    };
+    let (notify, hook) = (f.server.notify_token().to_string(), f.server.token().to_string());
+    assert_eq!(notify.len(), 32);
+    assert_ne!(notify, hook);
+
+    assert_eq!(send(path.clone(), notify.clone(), b"hello".to_vec()).await, 202);
+    assert_eq!(send(path.clone(), notify.clone(), vec![0xff, b'o', b'k']).await, 202);
+    let largest = vec![b'a'; MAX_NOTIFY_BODY];
+    assert_eq!(send(path.clone(), notify.clone(), largest.clone()).await, 202);
+    let signal = |payload: String| HookSignal::Notify { wait_id: WAIT.into(), payload };
+    let largest = String::from_utf8(largest).unwrap();
+    assert_eq!(f.take(), vec![signal("hello".into()), signal("\u{fffd}ok".into()), signal(largest)]);
+
+    assert_eq!(send(path.clone(), hook.clone(), b"x".to_vec()).await, 403);
+    assert_eq!(request(f.port, "POST", &path, &[], b"x").await, 403);
+    assert_eq!(request(f.port, "GET", &path, &[("x-unimux-token", &notify)], b"").await, 403);
+    for bad in ["/notify", "/notify/not-an-id", &format!("{path}/more"), &path.to_uppercase().replace("NOTIFY", "notify")] {
+        assert_eq!(send(bad.to_string(), notify.clone(), b"x".to_vec()).await, 400, "{bad}");
+    }
+    assert_eq!(send(path.clone(), notify.clone(), vec![b'a'; 70_000]).await, 413);
+    // The token of the notify route opens no other route.
+    assert_eq!(request(f.port, "POST", &format!("/h/{notify}/c1/stop/x"), &[], b"").await, 403);
+    assert!(f.take().is_empty());
 }
 
 /// The body arrives in pieces cut inside multi-byte characters, with pauses: the head limit and the payload are the same.

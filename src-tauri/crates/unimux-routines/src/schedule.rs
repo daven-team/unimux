@@ -45,6 +45,20 @@ pub fn due_between(routine: &Routine, from_ms: i64, to_ms: i64, max: usize) -> V
     }
 }
 
+/// The last due time after `from_ms`, up to and including `to_ms`.
+pub(crate) fn last_due(routine: &Routine, from_ms: i64, to_ms: i64) -> Option<i64> {
+    // The end of the range first: a year of a schedule that is due every minute is long.
+    let starts = [MINUTE_MS * 60, MINUTE_MS * 60 * 24, MINUTE_MS * 60 * 24 * 32].map(|span| to_ms.saturating_sub(span));
+    let starts = starts.into_iter().filter(|start| *start > from_ms).chain([from_ms]);
+    starts.filter_map(|start| due_between(routine, start, to_ms, usize::MAX).last().copied()).next()
+}
+
+/// The date of a time in the routine's zone, like "2027-01-04".
+pub(crate) fn local_day(routine: &Routine, at_ms: i64) -> String {
+    let zone = zone(&routine.timezone).unwrap_or(TimeZone::UTC);
+    zone.to_datetime(Timestamp::from_millisecond(at_ms).unwrap_or_default()).date().to_string()
+}
+
 /// `Err` is a Polish message key.
 pub fn validate(routine: &Routine) -> Result<(), String> {
     let check = |ok: bool, key: &'static str| if ok { Ok(()) } else { Err(key) };
@@ -208,6 +222,17 @@ mod tests {
         let interval = r(Schedule::Interval { minutes: 90, anchor: utc(2027, 1, 4, 0, 0) }, "UTC");
         assert_eq!(next_due(&interval, after), Some(utc(2027, 1, 4, 10, 30)));
         assert_eq!(next_due(&r(Schedule::Once { at: utc(2027, 1, 4, 9, 0) }, "UTC"), after), None);
+    }
+
+    #[test]
+    fn last_due_time_of_a_range() {
+        let (from, to) = (utc(2026, 1, 4, 10, 20), utc(2027, 1, 4, 10, 20));
+        assert_eq!(last_due(&cron_at("* * * * *", "UTC"), from, to), Some(to));
+        assert_eq!(last_due(&cron_at("0 9 1 6 *", "UTC"), from, to), Some(utc(2026, 6, 1, 9, 0)));
+        let daily = r(Schedule::Daily { time: "09:00".into() }, "UTC");
+        assert_eq!(last_due(&daily, from, to), Some(utc(2027, 1, 4, 9, 0)));
+        assert_eq!(last_due(&daily, utc(2027, 1, 4, 9, 0), to), None);
+        assert_eq!(local_day(&r(Schedule::Hourly { minute: 0 }, "Europe/Warsaw"), utc(2027, 1, 4, 23, 30)), "2027-01-05");
     }
 
     #[test]

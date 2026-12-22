@@ -7,7 +7,9 @@
 //! Routes (127.0.0.1, a random port):
 //! - `POST /h/<token>/<cell>/<event>/<nonce>`: curl hooks, the run's token in the path;
 //! - `POST /k/<cell>/<event>/<nonce>` with `Authorization: Bearer <token>`: http hooks;
-//! - `POST /x/<cell>/<nonce>/<exit code>`: the end of the agent CLI (the spawn's nonce is the whole credential).
+//! - `POST /x/<cell>/<nonce>/<exit code>`: the end of the agent CLI (the spawn's nonce is the whole credential);
+//! - `POST /notify/<wait id>` with `x-unimux-token: <notify token>`: an outside command wakes a wait (1.3.0). Answers 202, 403,
+//!   400 for a bad id and 413 for a payload over 64 KiB.
 //!
 //! Answers: 403 for a wrong token, a wrong method or an unknown route; 400 for a cell id that does not decode or is not
 //! `[\w-]{1,64}`; 204 without a body otherwise, sent only after the whole body was read (an http hook whose connection breaks
@@ -55,6 +57,8 @@ pub const MAX_BODY: usize = 16 * 1024;
 pub const MAX_STOP_BODY: usize = 512 * 1024;
 /// Codex appends its whole notify payload to the command line; one that big still means "turn done".
 pub const MAX_CODEX_BODY: usize = 1024 * 1024;
+/// The payload of a notify request, in bytes.
+pub const MAX_NOTIFY_BODY: usize = 64 * 1024;
 /// hook-debug.log is restarted when it is larger than this.
 pub const DEBUG_LOG_MAX: u64 = 256 * 1024;
 /// Node's `server.requestTimeout` of the 1.1.4 server.
@@ -84,6 +88,8 @@ pub enum HookSignal {
     Codex { cell: String, notice: CodexNotice },
     /// `cliexit`: the launch line's tail reported that the agent CLI ended.
     CliExit { cell: String, code: Option<i64> },
+    /// An outside command wakes a wait (the server does not know which waits exist).
+    Notify { wait_id: String, payload: String },
 }
 
 impl HookSignal {
@@ -97,6 +103,7 @@ impl HookSignal {
             Self::Transcript { cell, session_id, path } => json!(["transcript", cell, session_id, path]),
             Self::Codex { cell, notice } => json!(["codex", cell, notice.to_json()]),
             Self::CliExit { cell, code } => json!(["cliexit", cell, code.map_or(Value::Null, |c| json!(c))]),
+            Self::Notify { wait_id, payload } => json!(["notify", wait_id, payload]),
         }
     }
 }
@@ -179,6 +186,8 @@ pub fn log_stop_debug(dir: &Path, cell_id: &str, body: &str, kind: Option<DebugK
 
 struct Shared {
     token: String,
+    /// Opens the notify route only. Agents are told how to use it, so it is not the hook token.
+    notify_token: String,
     /// The current spawn nonce per cell; hook URLs carry it.
     nonces: Mutex<HashMap<String, String>>,
     /// Set (MC_HOOK_DEBUG=1) to the data dir: Stop / StopFailure / SessionStart payload shapes go to hook-debug.log.
@@ -220,6 +229,7 @@ impl HookServer {
         Self {
             shared: Arc::new(Shared {
                 token: random_hex(16),
+                notify_token: random_hex(16),
                 nonces: Mutex::new(HashMap::new()),
                 debug_dir: RwLock::new(None),
                 handler: RwLock::new(None),
@@ -231,6 +241,10 @@ impl HookServer {
 
     pub fn token(&self) -> &str {
         &self.shared.token
+    }
+
+    pub fn notify_token(&self) -> &str {
+        &self.shared.notify_token
     }
 
     /// The listening port (0 until [`HookServer::start`] succeeded).
@@ -376,26 +390,34 @@ fn timed_out() -> Reply {
     r
 }
 
-/// Reads the body to its end, giving each decoded piece of text to `sink`. Err(true) when the 5 s ran out, Err(false) when
-/// the connection broke.
-async fn read_body(body: &mut Incoming, deadline: Instant, mut sink: impl FnMut(&str)) -> Result<(), bool> {
-    let mut decoder = Utf8Stream::default();
-    let mut text = String::new();
+/// Reads the body to its end, giving each piece to `sink`. Err(true) when the 5 s ran out, Err(false) when the connection
+/// broke.
+async fn read_bytes(body: &mut Incoming, deadline: Instant, mut sink: impl FnMut(&[u8])) -> Result<(), bool> {
     loop {
         let frame = match tokio::time::timeout_at(deadline, body.frame()).await {
             Err(_) => return Err(true),
-            Ok(None) => break,
+            Ok(None) => return Ok(()),
             Ok(Some(Err(_))) => return Err(false),
             Ok(Some(Ok(frame))) => frame,
         };
         if let Ok(data) = frame.into_data() {
-            text.clear();
-            decoder.push(&data, &mut text);
-            if !text.is_empty() {
-                sink(&text);
-            }
+            sink(&data);
         }
     }
+}
+
+/// [`read_bytes`] with each piece decoded to text.
+async fn read_body(body: &mut Incoming, deadline: Instant, mut sink: impl FnMut(&str)) -> Result<(), bool> {
+    let mut decoder = Utf8Stream::default();
+    let mut text = String::new();
+    read_bytes(body, deadline, |data| {
+        text.clear();
+        decoder.push(data, &mut text);
+        if !text.is_empty() {
+            sink(&text);
+        }
+    })
+    .await?;
     text.clear();
     decoder.finish(&mut text);
     if !text.is_empty() {
@@ -406,14 +428,7 @@ async fn read_body(body: &mut Incoming, deadline: Instant, mut sink: impl FnMut(
 
 /// Reads and discards the body (an answer is never sent before the request was read: the client would see a reset).
 async fn drain(body: &mut Incoming, deadline: Instant) -> Result<(), bool> {
-    loop {
-        match tokio::time::timeout_at(deadline, body.frame()).await {
-            Err(_) => return Err(true),
-            Ok(None) => return Ok(()),
-            Ok(Some(Err(_))) => return Err(false),
-            Ok(Some(Ok(_))) => {}
-        }
-    }
+    read_bytes(body, deadline, |_| {}).await
 }
 
 /// `req.url` of Node: the request target as sent (an absolute-form target keeps its scheme and host).
@@ -431,11 +446,43 @@ async fn handle(shared: &Shared, req: Request<Incoming>) -> Reply {
     let mut parts: Vec<String> = target.split('/').filter(|p| !p.is_empty()).map(str::to_string).collect();
     let post = req.method() == hyper::Method::POST;
     let bearer = req.headers().get(hyper::header::AUTHORIZATION).map(|v| v.as_bytes().to_vec());
+    let notify_token = req.headers().get("x-unimux-token").map(|v| v.as_bytes().to_vec());
     let mut body = req.into_body();
     let finish = |status: u16, read: Result<(), bool>| match read {
         Err(true) => timed_out(),
         _ => reply(status),
     };
+
+    // notify/<wait id>: the body is the payload.
+    if parts.first().map(String::as_str) == Some("notify") {
+        let allowed = post && notify_token.as_deref() == Some(shared.notify_token.as_bytes());
+        // Wait ids are lowercase uuids.
+        let wait_id = match &parts[1..] {
+            [id] if payload::is_session_id(id) && !id.bytes().any(|b| b.is_ascii_uppercase()) => Some(id.clone()),
+            _ => None,
+        };
+        let mut payload = Vec::new();
+        let mut size = 0;
+        let read = read_bytes(&mut body, deadline, |data| {
+            size += data.len();
+            if allowed && size <= MAX_NOTIFY_BODY {
+                payload.extend_from_slice(data);
+            }
+        })
+        .await;
+        let status = match wait_id {
+            _ if !allowed => 403,
+            None => 400,
+            Some(_) if size > MAX_NOTIFY_BODY => 413,
+            // The connection broke: the payload is not complete.
+            Some(_) if read.is_err() => 400,
+            Some(wait_id) => {
+                shared.emit(HookSignal::Notify { wait_id, payload: String::from_utf8_lossy(&payload).into_owned() });
+                202
+            }
+        };
+        return finish(status, read);
+    }
 
     // x/<cellId>/<nonce>/<exit code>: the launch line's tail says the agent CLI ended.
     if parts.first().map(String::as_str) == Some("x") {
