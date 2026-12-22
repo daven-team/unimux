@@ -35,7 +35,7 @@ import { addDroppedFilesToCell, addPathsToCell, cellDropFormat, cellRefusesPaths
 import { getS, getUi, setUi, toast, update, useStore } from '../store';
 import { terminals } from '../terminals/TerminalManager';
 import { TerminalFind } from '../terminals/terminalFind';
-import { openMenu, openMenuAt, type MenuItem } from './ContextMenu';
+import { openMenu, openMenuAt } from '../ui/ContextMenu';
 import { ProviderIcon } from './ProviderIcons';
 import { providerVar } from '../theme/tokens';
 import { Badge } from '../ui/Badge';
@@ -43,7 +43,7 @@ import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
 import { Input } from '../ui/Input';
-import type { MenuItem as UiMenuItem, Tone } from '../ui/types';
+import type { MenuItem, Tone } from '../ui/types';
 import { agentCellItems, cellAgents } from '../catalog/agentCells';
 import { featureOn } from '../features';
 import { hostInitials } from './ssh/SshConnectCard';
@@ -167,23 +167,23 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
   const markKind = statusKind(status, (status === 'waiting' && failure !== undefined) || exitFailed, statusDetail?.kind);
 
   const sshItems = (): MenuItem[] => [
-    { label: tr('Połącz ponownie'), onClick: () => void reconnectCell(cell.id) },
-    { label: tr('Rozłącz'), onClick: () => disconnectCell(cell.id) },
+    { id: 'ssh-reconnect', label: tr('Połącz ponownie'), onSelect: () => void reconnectCell(cell.id) },
+    { id: 'ssh-disconnect', label: tr('Rozłącz'), onSelect: () => disconnectCell(cell.id) },
     // 0.9.8: the SFTP view on this host, in the folder the shell last reported (OSC 7 / 9;9), else the login folder.
-    ...(host && sshSession?.phase === 'connected' ? [{ label: tr('Otwórz SFTP tutaj'), onClick: () => openSftp({ hostId: host.id, path: terminals.remoteCwd(cell.id) }) }] : []),
-    ...(host ? [{ label: tr('Edytuj host'), onClick: () => openSshView({ kind: 'host', hostId: host.id }) }] : []),
-    ...(host ? [{ label: tr('Kopiuj adres'), onClick: () => window.mc.clipboardWrite(userAtEndpoint(host)) }] : []),
+    ...(host && sshSession?.phase === 'connected' ? [{ id: 'ssh-sftp', label: tr('Otwórz SFTP tutaj'), onSelect: () => openSftp({ hostId: host.id, path: terminals.remoteCwd(cell.id) }) }] : []),
+    ...(host ? [{ id: 'ssh-edit-host', label: tr('Edytuj host'), onSelect: () => openSshView({ kind: 'host', hostId: host.id }) }] : []),
+    ...(host ? [{ id: 'ssh-copy-address', label: tr('Kopiuj adres'), onSelect: () => window.mc.clipboardWrite(userAtEndpoint(host)) }] : []),
   ];
 
   const profileItems = (): MenuItem[] => [
     { header: tr("Zmień profil (nowa rozmowa)") },
     // The current profile is marked and named as the header names it (the shell it really runs, 1.0.7).
-    ...profiles.map((p) => ({ label: p.id === profile.id && profile.cli === 'shell' ? profileName : profileOptionLabel(p, cliStatus, tr), hint: p.id === profile.id ? '✓' : undefined, onClick: () => changeCellProfile(cell.id, p.id) })),
+    ...profiles.map((p) => ({ id: `profile-${p.id}`, label: p.id === profile.id && profile.cli === 'shell' ? profileName : profileOptionLabel(p, cliStatus, tr), shortcut: p.id === profile.id ? '✓' : undefined, onSelect: () => changeCellProfile(cell.id, p.id) })),
   ];
 
   const restartItems = (): MenuItem[] => ssh ? sshItems() : [
-    ...(cell.session ? [{ label: tr("Uruchom ponownie i wznów rozmowę"), onClick: () => restartCell(cell.id, 'resume') }] : []),
-    { label: profile.cli === 'shell' ? tr("Uruchom ponownie") : tr("Nowa rozmowa"), onClick: () => restartCell(cell.id, 'new') },
+    ...(cell.session ? [{ id: 'restart-resume', label: tr("Uruchom ponownie i wznów rozmowę"), onSelect: () => restartCell(cell.id, 'resume') }] : []),
+    { id: 'restart-new', label: profile.cli === 'shell' ? tr("Uruchom ponownie") : tr("Nowa rozmowa"), onSelect: () => restartCell(cell.id, 'new') },
   ];
 
   /** What a shell cell inserts for dropped files: detected from the agent running in it, or forced by the user. */
@@ -192,54 +192,54 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
     const mark = (mode: PathMode | undefined) => (cell.pathMode === mode ? '✓' : undefined);
     return [
       { header: tr("Wstawianie ścieżek") },
-      { label: tr("Automatycznie (wykryj Claude lub Codex)"), hint: mark(undefined), onClick: choose(undefined) },
-      { label: tr("Claude: @ścieżka"), hint: mark('claude'), onClick: choose('claude') },
-      { label: tr("Codex: zwykła ścieżka"), hint: mark('codex'), onClick: choose('codex') },
-      { label: tr("Powłoka: ścieżka w cudzysłowie"), hint: mark('shell'), onClick: choose('shell') },
+      { id: 'paths-auto', label: tr("Automatycznie (wykryj Claude lub Codex)"), shortcut: mark(undefined), onSelect: choose(undefined) },
+      { id: 'paths-claude', label: tr("Claude: @ścieżka"), shortcut: mark('claude'), onSelect: choose('claude') },
+      { id: 'paths-codex', label: tr("Codex: zwykła ścieżka"), shortcut: mark('codex'), onSelect: choose('codex') },
+      { id: 'paths-shell', label: tr("Powłoka: ścieżka w cudzysłowie"), shortcut: mark('shell'), onSelect: choose('shell') },
     ];
   };
 
   const dropLabel = (target: DropTarget) => tr(target === 'claude' ? 'Upuść: @ścieżka (Claude)' : target === 'codex' ? 'Upuść: ścieżka (Codex)' : 'Upuść: ścieżka w cudzysłowie (powłoka)');
 
   /** Every action of the cell: the header's context menu and its "more" button. */
-  const menuItems = (agentItems: UiMenuItem[]): (MenuItem | UiMenuItem)[] => [
-    { label: tr("Zmień nazwę"), onClick: startEditing },
-    ...(cell.name ? [{ label: tr("Przywróć nazwę automatyczną"), onClick: () => renameCell(cell.id, '') }] : []),
+  const menuItems = (agentItems: MenuItem[]): MenuItem[] => [
+    { id: 'rename', label: tr("Zmień nazwę"), onSelect: startEditing },
+    ...(cell.name ? [{ id: 'rename-auto', label: tr("Przywróć nazwę automatyczną"), onSelect: () => renameCell(cell.id, '') }] : []),
     { header: tr("Kolor") },
     { colors: PROJECT_COLORS, onPick: (c: string) => setCellColor(cell.id, c) },
     // Only a colour the cell shows: an automatic accent behind the host's colour has nothing to remove.
-    ...(cell.color && color === cell.color ? [{ label: tr("Usuń kolor"), onClick: () => setCellColor(cell.id, undefined) }] : []),
-    { sep: true },
+    ...(cell.color && color === cell.color ? [{ id: 'color-clear', label: tr("Usuń kolor"), onSelect: () => setCellColor(cell.id, undefined) }] : []),
+    { separator: true },
     ...restartItems(),
     // 1.3.0: the same conversation in Agent mode, which only the main window has. Loaded on use: it belongs to the chat.
     ...(!ssh && isCliId(profile.cli) && cell.session?.cli === profile.cli && detachedId === null && featureOn('agentMode') ? [{
-      label: tr('Otwórz jako czat'), testId: `cell-open-as-chat-${cell.id}`,
-      onClick: () => { void import('../agent/handover').then((m) => m.openCellAsChat(cell.id)); },
+      id: 'open-as-chat', label: tr('Otwórz jako czat'), testId: `cell-open-as-chat-${cell.id}`,
+      onSelect: () => { void import('../agent/handover').then((m) => m.openCellAsChat(cell.id)); },
     }] : []),
-    ...(!ssh && profile.cli === 'shell' ? [{ sep: true as const }, ...pathModeItems()] : []),
+    ...(!ssh && profile.cli === 'shell' ? [{ separator: true as const }, ...pathModeItems()] : []),
     ...(!ssh && profile.cli !== 'shell' ? [
-      { label: tr('Kolejka promptów…'), hint: shortcutText('cell.queue') || undefined, onClick: () => openQueue(cell.id) },
+      { id: 'queue', label: tr('Kolejka promptów…'), shortcut: shortcutText('cell.queue') || undefined, onSelect: () => openQueue(cell.id) },
       // 1.1.1: the conversation as Markdown (a file, the clipboard or a note); nothing to export before the first turn.
-      { label: tr('Eksportuj rozmowę do Markdown…'), disabled: !cell.session, onClick: () => exportCellConversation(cell.id) },
-      { label: cell.muted ? tr("Włącz alerty tej komórki") : tr("Wycisz alerty tej komórki"), onClick: () => update((s) => updateCell(s, cell.id, { muted: cell.muted ? undefined : true })) },
+      { id: 'export', label: tr('Eksportuj rozmowę do Markdown…'), disabled: !cell.session, onSelect: () => exportCellConversation(cell.id) },
+      { id: 'mute', label: cell.muted ? tr("Włącz alerty tej komórki") : tr("Wycisz alerty tej komórki"), onSelect: () => update((s) => updateCell(s, cell.id, { muted: cell.muted ? undefined : true })) },
     ] : []),
-    { label: maximized ? tr("Przywróć siatkę") : tr("Maksymalizuj"), onClick: () => toggleMaximize(cell.id), hint: shortcutText('cell.maximize') || undefined },
-    { label: tr("Zresetuj terminal"), onClick: () => { terminals.resetInput(cell.id); setFloodHint(false); toast(tr("Terminal zresetowany - historia została zachowana.")); } },
-    ...(!ssh ? [{ sep: true as const }, ...profileItems(), ...agentItems] : []),
+    { id: 'maximize', label: maximized ? tr("Przywróć siatkę") : tr("Maksymalizuj"), onSelect: () => toggleMaximize(cell.id), shortcut: shortcutText('cell.maximize') || undefined },
+    { id: 'reset-terminal', label: tr("Zresetuj terminal"), onSelect: () => { terminals.resetInput(cell.id); setFloodHint(false); toast(tr("Terminal zresetowany - historia została zachowana.")); } },
+    ...(!ssh ? [{ separator: true as const }, ...profileItems(), ...agentItems] : []),
     ...(!ssh && profile.cli !== 'shell' ? [
-      { sep: true as const },
-      { label: tr('Bez roli'), onClick: () => { void changeAgentRole(cell.id, null); } },
-      { label: tr('Koordynator'), onClick: () => { void changeAgentRole(cell.id, 'coordinator'); } },
-      { label: tr('Wykonawca'), onClick: () => { void changeAgentRole(cell.id, 'worker'); } },
+      { separator: true as const },
+      { id: 'role-none', label: tr('Bez roli'), onSelect: () => { void changeAgentRole(cell.id, null); } },
+      { id: 'role-coordinator', label: tr('Koordynator'), onSelect: () => { void changeAgentRole(cell.id, 'coordinator'); } },
+      { id: 'role-worker', label: tr('Wykonawca'), onSelect: () => { void changeAgentRole(cell.id, 'worker'); } },
     ] : []),
-    { sep: true },
+    { separator: true },
     ...sshHostMenuItems('Dodaj komórkę SSH'),
-    { sep: true },
-    { label: tr("Zamknij komórkę"), danger: true, onClick: () => void removeCell(cell.id) },
+    { separator: true },
+    { id: 'close', label: tr("Zamknij komórkę"), danger: true, onSelect: () => void removeCell(cell.id) },
   ];
 
   /** Opens the cell's menu, with the agents the user has now (1.3.0; read only where Agent mode, which makes them, is on). */
-  const openCellMenu = async (open: (items: (MenuItem | UiMenuItem)[]) => void) => {
+  const openCellMenu = async (open: (items: MenuItem[]) => void) => {
     const projectId = ssh ? undefined : findCell(getS(), cell.id)?.project.id;
     if (projectId === undefined || !(featureOn('agentMode') || cell.agentRef)) return open(menuItems([]));
     open(menuItems(agentCellItems(cell, projectId, await cellAgents(projectId))));
@@ -392,16 +392,16 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
               label={cell.role ? `${tr('Rola / MCP')}: ${roleName} · ${mcpState}` : `${tr('Rola / MCP')}: ${roleName}`}
               onClick={(e) => openMenuAt(e.currentTarget, [
                 { header: tr('Rola / MCP') },
-                { label: tr('Koordynator'), hint: cell.role === 'coordinator' ? '✓' : undefined, onClick: () => void changeAgentRole(cell.id, 'coordinator') },
-                { label: tr('Wykonawca'), hint: cell.role === 'worker' ? '✓' : undefined, onClick: () => void changeAgentRole(cell.id, 'worker') },
-                { label: tr('Bez roli'), hint: !cell.role ? '✓' : undefined, onClick: () => void changeAgentRole(cell.id, null) },
+                { id: 'role-coordinator', label: tr('Koordynator'), shortcut: cell.role === 'coordinator' ? '✓' : undefined, onSelect: () => void changeAgentRole(cell.id, 'coordinator') },
+                { id: 'role-worker', label: tr('Wykonawca'), shortcut: cell.role === 'worker' ? '✓' : undefined, onSelect: () => void changeAgentRole(cell.id, 'worker') },
+                { id: 'role-none', label: tr('Bez roli'), shortcut: !cell.role ? '✓' : undefined, onSelect: () => void changeAgentRole(cell.id, null) },
               ])} />
             <span className="cell-mcp-indicator" aria-hidden="true" />
           </span>}
           <IconButton icon="refresh" size="sm" testId={`cell-restart-${cell.id}`} className="cell-restart" label={tr("Uruchom ponownie")} onClick={(e) => {
             // One choice needs no menu (a shell, an agent without a conversation): the button restarts at once.
             const items = restartItems();
-            if (items.length === 1 && 'onClick' in items[0]) items[0].onClick();
+            if (items.length === 1 && 'onSelect' in items[0]) items[0].onSelect?.();
             else openMenuAt(e.currentTarget, items);
           }} />
           <IconButton icon="more-horizontal" size="sm" testId={`cell-menu-${cell.id}`} label={tr('Więcej akcji')} onClick={(e) => { const button = e.currentTarget; void openCellMenu((items) => openMenuAt(button, items)); }} />

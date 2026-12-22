@@ -8,38 +8,9 @@ import { Icon } from './Icon';
 import { useLayer } from './layers';
 import { placePopover, type Placement } from './Popover';
 import { useUiText } from './text';
-import type { CommonProps, LegacyMenuItem, MenuItem } from './types';
+import type { CommonProps, MenuItem } from './types';
 import { cx } from './cx';
 import './Menu.css';
-
-/** An action row of a menu (the variant with an id). */
-type ActionItem = Extract<MenuItem, { id: string }>;
-
-/**
- * Turns 1.2.8 menu items into design system ones: `{ label, onClick, hint, color, icon }` becomes
- * `{ id: 'item-<index>', label, onSelect: onClick, shortcut: hint, swatch: color }` (a ReactNode icon is kept as the
- * internal `iconNode`), `{ sep: true }` becomes `{ separator: true }`; headers, colour rows and items that already have
- * an id stay as they are. Submenus are normalized too.
- */
-export function normalizeMenuItems(items: readonly (MenuItem | LegacyMenuItem)[]): MenuItem[] {
-  return items.map((item, index): MenuItem => {
-    if ('sep' in item) return { separator: true };
-    if ('separator' in item || 'header' in item || 'colors' in item || 'id' in item) return item;
-    const out: ActionItem = { id: `item-${index}`, label: item.label };
-    if ('onClick' in item) {
-      out.onSelect = item.onClick;
-      if (item.hint !== undefined) out.shortcut = item.hint;
-      if (item.color !== undefined) out.swatch = item.color;
-      if (item.danger !== undefined) out.danger = item.danger;
-      if (item.testId !== undefined) out.testId = item.testId;
-    } else {
-      out.submenu = normalizeMenuItems(item.submenu);
-    }
-    if (item.disabled !== undefined) out.disabled = item.disabled;
-    if (item.icon !== undefined && item.icon !== null && item.icon !== false) out.iconNode = item.icon;
-    return out;
-  });
-}
 
 /** Why a menu closes: an item was chosen, or Esc (the opener then gets the focus back). */
 export type MenuCloseReason = 'select' | 'escape';
@@ -155,7 +126,7 @@ export function Menu({ items, onClose, ariaLabel, anchor = null, placement = 'bo
     }
   };
 
-  const lead = items.some((item) => 'id' in item && (item.icon !== undefined || item.iconNode !== undefined || item.checked !== undefined));
+  const lead = items.some((item) => 'id' in item && (item.icon !== undefined || item.checked !== undefined));
   const openItem = sub ? items[sub.index] : null;
   const subItems = openItem && 'id' in openItem && openItem.submenu?.length ? openItem.submenu : null;
 
@@ -211,7 +182,7 @@ export function Menu({ items, onClose, ariaLabel, anchor = null, placement = 'bo
       >
         {lead ? (
           <span className="ui-menu__lead" aria-hidden="true">
-            {checkbox ? (item.checked ? <Icon name="check" size={14} /> : null) : item.icon ? <Icon name={item.icon} size={14} /> : item.iconNode}
+            {checkbox ? (item.checked ? <Icon name="check" size={14} /> : null) : item.icon ? <Icon name={item.icon} size={14} /> : null}
           </span>
         ) : null}
         <span className="ui-menu__label">

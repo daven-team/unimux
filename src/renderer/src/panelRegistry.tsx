@@ -5,7 +5,7 @@
 // without an entry here is not shown at all, so each plan appends its page's entry when the page exists.
 //   id               stable identifier, the rail page id (also what `ui.sidebarView` holds)
 //   label            Polish translation key, shown as tile tooltip, accessible name and panel title
-//   icon             tile icon (18px, 24px grid, see icons.tsx)
+//   icon             tile icon (20px, a name of ui/icons/registry.ts)
 //   component        the panel content; it fills the column to the right of the rail (absent for a tile that opens a view)
 //   opensView        optional: the tile opens a view in the main area instead of a panel; onActivate is what it does
 //   view             optional: a view page's main-area content (RailViewHost renders it; opened with openRailView)
@@ -17,7 +17,6 @@ import type { ComponentType, ReactNode } from 'react';
 import type { MessageKey } from '../../shared/i18n';
 import { gitPanelReason, type PanelContext, type PanelDef } from '../../shared/sidebarPanels';
 import { FilesPanel } from './components/FilesPanel';
-import { TDatabase, TFiles, TGit, TMonitor, TProjects, TTerminal, TWaiting } from './components/icons';
 import { WaitingBadge, WaitingPanel } from './components/WaitingPanel';
 import type { PanelResizeProps } from './components/PanelResizeHandle';
 import { LazyScreen } from './components/LazyScreen';
@@ -82,6 +81,13 @@ export interface SidebarPanel extends Omit<PanelDef, 'unavailableReason'> {
 
 /** The Library tile (rail page `library`, contract 13): it opens and closes the right column, it never fills the side panel. */
 function TLibrary() { return <Icon name="library" size={20} />; }
+const TProjects = () => <Icon name="projects" size={20} />;
+const TFiles = () => <Icon name="folder" size={20} />;
+const TGit = () => <Icon name="branch" size={20} />;
+const TDatabase = () => <Icon name="database" size={20} />;
+const TTerminal = () => <Icon name="terminal" size={20} />;
+const TMonitor = () => <Icon name="monitor" size={20} />;
+const TWaiting = () => <Icon name="bell" size={20} />;
 
 export const SIDEBAR_PANELS: readonly SidebarPanel[] = [
   { id: 'projects', label: 'Projekty', icon: TProjects, component: ProjectsPanel, actions: ProjectsPanelActions },

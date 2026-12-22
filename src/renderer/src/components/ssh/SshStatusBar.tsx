@@ -18,8 +18,8 @@ import { dropBar, setBarActive, useSshBarStore } from '../../sshBar';
 import { useSshStore } from '../../sshStore';
 import { toast, update, useStore } from '../../store';
 import { isWindowShown, onWindowShown } from '../../windowShown';
-import { openMenu, type MenuItem } from '../ContextMenu';
-import { Icon } from '../../ui';
+import { openMenu } from '../../ui/ContextMenu';
+import type { MenuItem } from '../../ui/types';
 import { OS_ICONS } from './osIcons';
 import './sshBar.css';
 
@@ -150,14 +150,14 @@ function Bar({ cell }: { cell: Cell }) {
     e.stopPropagation();
     const shownItems = shownBarItems(toggles);
     const entries: MenuItem[] = [
-      { label: tr('Ukryj pasek w tej komórce'), icon: <Icon name="eye-off" size={14} />, onClick: () => { update((st) => updateCell(st, cell.id, { sshBarHidden: true })); toast(tr('Pasek ukryty w tej komórce. Przywrócisz go w Ustawienia > SSH.')); } },
-      { label: tr('Ukryj pasek we wszystkich komórkach SSH'), icon: <Icon name="eye-off" size={14} />, onClick: () => update((st) => updateSettings(st, { sshStatusBar: false })) },
-      { sep: true },
+      { id: 'hide-here', label: tr('Ukryj pasek w tej komórce'), icon: 'eye-off', onSelect: () => { update((st) => updateCell(st, cell.id, { sshBarHidden: true })); toast(tr('Pasek ukryty w tej komórce. Przywrócisz go w Ustawienia > SSH.')); } },
+      { id: 'hide-all', label: tr('Ukryj pasek we wszystkich komórkach SSH'), icon: 'eye-off', onSelect: () => update((st) => updateSettings(st, { sshStatusBar: false })) },
+      { separator: true },
       { header: tr('Elementy paska') },
       ...SSH_BAR_ITEMS.map((item) => {
         const on = items.has(item);
         // The last item shown stays: hiding the whole bar has its own entries.
-        return { label: tr(BAR_ITEM_LABELS[item]), icon: on ? <Icon name="check" size={14} /> : undefined, disabled: on && shownItems.length === 1, onClick: () => setBarItem(item, !on) };
+        return { id: `item-${item}`, label: tr(BAR_ITEM_LABELS[item]), icon: on ? 'check' as const : undefined, disabled: on && shownItems.length === 1, onSelect: () => setBarItem(item, !on) };
       }),
     ];
     openMenu(e.clientX, e.clientY, entries);

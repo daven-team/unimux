@@ -7,7 +7,8 @@ import { identityCredential, identityCredentialText, matchIdentities, type SshId
 import { useI18n } from '../../i18n';
 import { showSshDetail } from '../../ssh';
 import { useSshStore } from '../../sshStore';
-import { openMenuAt, type MenuItem } from '../ContextMenu';
+import { openMenuAt } from '../../ui/ContextMenu';
+import type { MenuItem } from '../../ui/types';
 import { Button, Icon, IconButton, Input, type IconName } from '../../ui';
 
 const shortType = (type: string) => type.replace('ssh-', '').replace('ecdsa-sha2-nist', 'ecdsa-');
@@ -68,9 +69,9 @@ export function KeyField({ keyId, onChange }: { keyId?: string; onChange(keyId: 
     );
   }
   const items = (): MenuItem[] => [
-    ...(keys ?? []).map((k): MenuItem => ({ label: k.label, hint: shortType(k.type), onClick: () => onChange(k.id) })),
-    ...(keys?.length && !readOnly ? [{ sep: true } as const] : []),
-    ...(!readOnly ? [{ label: tr('Nowy klucz...'), onClick: () => showSshDetail({ kind: 'newKey' }) }] : []),
+    ...(keys ?? []).map((k): MenuItem => ({ id: `key-${k.id}`, label: k.label, shortcut: shortType(k.type), onSelect: () => onChange(k.id) })),
+    ...(keys?.length && !readOnly ? [{ separator: true } as const] : []),
+    ...(!readOnly ? [{ id: 'new-key', label: tr('Nowy klucz...'), onSelect: () => showSshDetail({ kind: 'newKey' }) }] : []),
   ];
   return (
     <Button variant="ghost" size="sm" icon="plus" className="ssh-he-add" aria-haspopup="menu" onClick={(e) => { const list = items(); if (list.length) openMenuAt(e.currentTarget, list); }}>{tr('Klucz SSH')}</Button>

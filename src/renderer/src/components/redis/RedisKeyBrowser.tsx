@@ -10,7 +10,7 @@ import { afterPatternCount, afterPatternDelete, folderPattern, formatBytes, form
 import { useI18n } from '../../i18n';
 import { askChoice, toast } from '../../store';
 import { moveTabToDb, onCarryTab, onForgetTab, resultText, takeKeyFocus, useKeyFocus, whereText, withTab } from '../../redis/redisClient';
-import { openMenu } from '../ContextMenu';
+import { openMenu } from '../../ui/ContextMenu';
 import { Button, Callout, Checkbox, EmptyState, Field, Icon, Input, RefreshIcon, SearchField, SegmentedControl, Select, Textarea } from '../../ui';
 import { RedisDialog, TypeBadge, useOffline, VirtualList } from './common';
 import { RedisValuePanel } from './RedisValuePanel';
@@ -153,14 +153,14 @@ export default function RedisKeyBrowser({ tabId, ref, readOnly }: RedisViewProps
   const deleteSelected = () => deleteKeys(b.keys.filter((k) => selected.has(redisDataKey(k.key))).map((k) => k.key));
   const folderMenu = (x: number, y: number, path: string) => openMenu(x, y, [
     { header: path },
-    { label: tr('Szukaj w tym folderze'), onClick: () => { patchB(tabId, { pattern: folderPattern(path) }); void loadKeys(tabId, true); } },
-    { label: tr('Kopiuj prefiks'), onClick: () => window.mc.clipboardWrite(path) },
-    ...(readOnly ? [] : [{ sep: true as const }, { label: tr('Usuń klucze pasujące do {pattern}…', { pattern: folderPattern(path) }), danger: true, onClick: () => setDialog({ pattern: folderPattern(path) }) }]),
+    { id: 'search-folder', label: tr('Szukaj w tym folderze'), onSelect: () => { patchB(tabId, { pattern: folderPattern(path) }); void loadKeys(tabId, true); } },
+    { id: 'copy-prefix', label: tr('Kopiuj prefiks'), onSelect: () => window.mc.clipboardWrite(path) },
+    ...(readOnly ? [] : [{ separator: true as const }, { id: 'delete-keys', label: tr('Usuń klucze pasujące do {pattern}…', { pattern: folderPattern(path) }), danger: true, onSelect: () => setDialog({ pattern: folderPattern(path) }) }]),
   ]);
   const keyMenu = (x: number, y: number, info: RedisKeyInfo) => openMenu(x, y, [
     { header: redisDataDisplay(info.key) },
-    { label: tr('Kopiuj nazwę klucza'), onClick: () => window.mc.clipboardWrite(redisDataDisplay(info.key)) },
-    ...(readOnly ? [] : [{ label: selected.has(redisDataKey(info.key)) ? tr('Odznacz') : tr('Zaznacz'), onClick: () => toggleSelect(redisDataKey(info.key)) }]),
+    { id: 'copy-name', label: tr('Kopiuj nazwę klucza'), onSelect: () => window.mc.clipboardWrite(redisDataDisplay(info.key)) },
+    ...(readOnly ? [] : [{ id: 'toggle-select', label: selected.has(redisDataKey(info.key)) ? tr('Odznacz') : tr('Zaznacz'), onSelect: () => toggleSelect(redisDataKey(info.key)) }]),
   ]);
   const activate = (row: RedisKeyRow) => {
     if (row.kind === 'folder') patchB(tabId, { active: row.id });

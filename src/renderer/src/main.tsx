@@ -4,7 +4,7 @@ import { App } from './App';
 import { DetachedApp } from './components/DetachedApp';
 import { detachedId } from './windowRole';
 import { ErrorBoundary, WindowFallback } from './components/ErrorBoundary';
-import { TooltipHost } from './components/TooltipHost';
+import { TooltipHost } from './ui/Tooltip';
 import { ConfirmHost } from './ui/ConfirmDialog';
 import { ToastHost, toastRows, subscribeToasts } from './ui/Toast';
 import { CaptionButtons } from './components/CaptionButtons';

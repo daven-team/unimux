@@ -16,7 +16,8 @@ import { connectionState, ensureShared, initDb, isLive, loadMoreRedisKeys, refre
 import { disconnectAsking, initDbTabs, openDdlTab, openSqlTab, openTableTab, openTransactions, stagedTabsOf } from '../../db/tabs';
 import { useI18n } from '../../i18n';
 import { askChoice, setUi, toast, update, useStore } from '../../store';
-import { openMenu, openMenuAt, type MenuItem } from '../ContextMenu';
+import { openMenu, openMenuAt } from '../../ui/ContextMenu';
+import type { MenuItem } from '../../ui/types';
 import { Badge, Button, Callout, Icon, IconButton, SearchField, type IconName } from '../../ui';
 import { EmptyLink, fillTokens, PanelEmpty } from '../PanelEmpty';
 import { DbKindIcon } from './DbKindIcon';
@@ -108,23 +109,23 @@ export const DbPanel = memo(function DbPanel() {
     openMenu(x, y, [
       { header: c.name },
       ...(isSqlKind(c.kind) ? [
-        isOn ? { label: tr('Rozłącz'), onClick: () => void disconnectAsking(c.id, c.name) } : { label: tr('Połącz'), onClick: () => void connect(c) },
-        { label: tr('Nowy edytor SQL'), onClick: () => openSqlTab(c.id, dbDefaultDatabase(c)) },
-        ...(isOn ? [{ label: tr('Odśwież'), onClick: () => refreshLoads((k) => k[1] === c.id) }] : []),
-        { sep: true } as MenuItem,
+        isOn ? { id: 'disconnect', label: tr('Rozłącz'), onSelect: () => void disconnectAsking(c.id, c.name) } : { id: 'connect', label: tr('Połącz'), onSelect: () => void connect(c) },
+        { id: 'new-sql', label: tr('Nowy edytor SQL'), onSelect: () => openSqlTab(c.id, dbDefaultDatabase(c)) },
+        ...(isOn ? [{ id: 'refresh', label: tr('Odśwież'), onSelect: () => refreshLoads((k) => k[1] === c.id) }] : []),
+        { separator: true } as MenuItem,
       ] : []),
       ...(c.kind === 'redis' ? [
         // Disconnecting ends the sessions of its tabs (they offer to connect again).
-        isOn ? { label: tr('Rozłącz'), onClick: () => void disconnectAsking(c.id, c.name) } : { label: tr('Połącz'), onClick: () => void connect(c) },
-        ...(isOn ? [{ label: tr('Odśwież'), onClick: () => refreshLoads((k) => k[1] === c.id) }] : []),
-        ...(['keys', 'console', 'pubsub', 'info'] as const).map((view) => ({ label: view === 'keys' ? tr('Otwórz przeglądarkę kluczy') : viewLabel(view), onClick: () => { openRedisTab(c.id, view); } })),
-        { sep: true } as MenuItem,
+        isOn ? { id: 'disconnect', label: tr('Rozłącz'), onSelect: () => void disconnectAsking(c.id, c.name) } : { id: 'connect', label: tr('Połącz'), onSelect: () => void connect(c) },
+        ...(isOn ? [{ id: 'refresh', label: tr('Odśwież'), onSelect: () => refreshLoads((k) => k[1] === c.id) }] : []),
+        ...(['keys', 'console', 'pubsub', 'info'] as const).map((view) => ({ id: `redis-${view}`, label: view === 'keys' ? tr('Otwórz przeglądarkę kluczy') : viewLabel(view), onSelect: () => { openRedisTab(c.id, view); } })),
+        { separator: true } as MenuItem,
       ] : []),
-      { label: tr('Edytuj…'), onClick: () => editConnection(c.id) },
-      { label: tr('Duplikuj'), onClick: () => void window.mc.db.duplicateConnection(c.id) },
-      { label: tr('Kopiuj adres'), onClick: () => window.mc.clipboardWrite(dbEndpoint(c)) },
-      { sep: true },
-      { label: tr('Usuń połączenie'), danger: true, onClick: () => void deleteConnection(c, tr) },
+      { id: 'edit', label: tr('Edytuj…'), onSelect: () => editConnection(c.id) },
+      { id: 'duplicate', label: tr('Duplikuj'), onSelect: () => void window.mc.db.duplicateConnection(c.id) },
+      { id: 'copy-address', label: tr('Kopiuj adres'), onSelect: () => window.mc.clipboardWrite(dbEndpoint(c)) },
+      { separator: true },
+      { id: 'remove', label: tr('Usuń połączenie'), danger: true, onSelect: () => void deleteConnection(c, tr) },
     ]);
   };
   const rowMenu = (row: DbTreeRow, x: number, y: number) => {
@@ -134,10 +135,10 @@ export const DbPanel = memo(function DbPanel() {
       openMenu(x, y, [
         { header: row.type === 'redisDb' ? `db${db}` : row.type === 'redisKey' ? redisDataDisplay(row.info.key) : row.path },
         ...(row.type === 'redisKey' ? [
-          { label: tr('Otwórz'), onClick: () => activate(row) },
-          { label: tr('Kopiuj nazwę klucza'), onClick: () => window.mc.clipboardWrite(redisDataDisplay(row.info.key)) },
-        ] : [{ label: tr('Otwórz przeglądarkę kluczy'), onClick: () => { openRedisTab(connectionId, 'keys', db); } }]),
-        { label: tr('Odśwież'), onClick: () => refreshLoads((k) => k[0] === 'redisKeys' && k[1] === connectionId && k[2] === String(db)) },
+          { id: 'open', label: tr('Otwórz'), onSelect: () => activate(row) },
+          { id: 'copy-name', label: tr('Kopiuj nazwę klucza'), onSelect: () => window.mc.clipboardWrite(redisDataDisplay(row.info.key)) },
+        ] : [{ id: 'open-keys', label: tr('Otwórz przeglądarkę kluczy'), onSelect: () => { openRedisTab(connectionId, 'keys', db); } }]),
+        { id: 'refresh', label: tr('Odśwież'), onSelect: () => refreshLoads((k) => k[0] === 'redisKeys' && k[1] === connectionId && k[2] === String(db)) },
       ]);
       return;
     }
@@ -146,7 +147,7 @@ export const DbPanel = memo(function DbPanel() {
       openMenu(x, y, [
         { header: row.name },
         { colors: PROJECT_COLORS, onPick: (color) => update((st) => setDbGroupColor(st, row.name, color)) },
-        ...(groupColors[row.name] ? [{ label: tr('Usuń kolor'), onClick: () => update((st) => setDbGroupColor(st, row.name, undefined)) }] : []),
+        ...(groupColors[row.name] ? [{ id: 'color-clear', label: tr('Usuń kolor'), onSelect: () => update((st) => setDbGroupColor(st, row.name, undefined)) }] : []),
       ]);
       return;
     }
@@ -156,32 +157,32 @@ export const DbPanel = memo(function DbPanel() {
     const sqlite = kind === 'sqlite';
     const dialect = mysql ? 'mysql' : sqlite ? 'sqlite' : 'postgres';
     if (row.type === 'database') {
-      items.push({ header: row.database }, { label: tr('Nowy edytor SQL tutaj'), onClick: () => openSqlTab(row.connectionId, row.database) },
-        { label: tr('Kopiuj nazwę'), onClick: () => window.mc.clipboardWrite(row.database) },
-        { label: tr('Odśwież'), onClick: () => refreshLoads((k) => k[1] === row.connectionId && k[2] === row.database) });
+      items.push({ header: row.database }, { id: 'new-sql', label: tr('Nowy edytor SQL tutaj'), onSelect: () => openSqlTab(row.connectionId, row.database) },
+        { id: 'copy-name', label: tr('Kopiuj nazwę'), onSelect: () => window.mc.clipboardWrite(row.database) },
+        { id: 'refresh', label: tr('Odśwież'), onSelect: () => refreshLoads((k) => k[1] === row.connectionId && k[2] === row.database) });
     } else if (row.type === 'schema' || row.type === 'folder') {
       const schema = row.type === 'schema' ? row.schema.name : row.schema;
       // A MySQL database is the schema: its SQL editor opens on it (USE is what its session starts with).
-      items.push({ header: schema }, { label: tr('Nowy edytor SQL tutaj'), onClick: () => (mysql ? openSqlTab(row.connectionId, schema) : sqlite ? openSqlTab(row.connectionId, row.database) : openSqlTab(row.connectionId, row.database, `SET search_path TO ${quoteIdent(schema)};\n\n`)) },
-        { label: tr('Kopiuj nazwę'), onClick: () => window.mc.clipboardWrite(schema) },
-        { label: tr('Odśwież'), onClick: () => refreshLoads((k) => k[1] === row.connectionId && k[2] === row.database && k[3] === schema) });
+      items.push({ header: schema }, { id: 'new-sql', label: tr('Nowy edytor SQL tutaj'), onSelect: () => (mysql ? openSqlTab(row.connectionId, schema) : sqlite ? openSqlTab(row.connectionId, row.database) : openSqlTab(row.connectionId, row.database, `SET search_path TO ${quoteIdent(schema)};\n\n`)) },
+        { id: 'copy-name', label: tr('Kopiuj nazwę'), onSelect: () => window.mc.clipboardWrite(schema) },
+        { id: 'refresh', label: tr('Odśwież'), onSelect: () => refreshLoads((k) => k[1] === row.connectionId && k[2] === row.database && k[3] === schema) });
     } else if (row.type === 'object') {
       const o = row.object;
       // A SQLite file shows its main database only: the name alone is the full name.
       const qualified = sqlite ? quoteIdent(o.name, dialect) : `${quoteIdent(o.schema, dialect)}.${quoteIdent(o.name, dialect)}`;
       items.push({ header: sqlite ? o.name : `${o.schema}.${o.name}` });
-      if (hasRows(o.kind)) items.push({ label: tr('Otwórz dane'), onClick: () => openTableTab(row.connectionId, row.database, o.schema, o.name, o.kind) });
-      items.push({ label: tr('Nowy edytor SQL tutaj'), onClick: () => openSqlTab(row.connectionId, mysql ? o.schema : row.database, hasRows(o.kind) ? `SELECT * FROM ${qualified} LIMIT 100;\n` : '') });
-      items.push({ label: tr('Kopiuj nazwę'), onClick: () => window.mc.clipboardWrite(o.name) });
-      items.push({ label: tr('Kopiuj pełną nazwę'), onClick: () => window.mc.clipboardWrite(qualified) });
-      items.push({ label: tr('Pokaż DDL'), onClick: () => openDdlTab(row.connectionId, row.database, o.schema, o.name, o.kind, o.args) });
-      items.push({ sep: true }, { label: tr('Odśwież'), onClick: () => refreshLoads((k) => k[1] === row.connectionId && k[2] === row.database && k[3] === o.schema && (k[0] === 'objects' || k[4] === o.name)) });
+      if (hasRows(o.kind)) items.push({ id: 'open-data', label: tr('Otwórz dane'), onSelect: () => openTableTab(row.connectionId, row.database, o.schema, o.name, o.kind) });
+      items.push({ id: 'new-sql', label: tr('Nowy edytor SQL tutaj'), onSelect: () => openSqlTab(row.connectionId, mysql ? o.schema : row.database, hasRows(o.kind) ? `SELECT * FROM ${qualified} LIMIT 100;\n` : '') });
+      items.push({ id: 'copy-name', label: tr('Kopiuj nazwę'), onSelect: () => window.mc.clipboardWrite(o.name) });
+      items.push({ id: 'copy-full-name', label: tr('Kopiuj pełną nazwę'), onSelect: () => window.mc.clipboardWrite(qualified) });
+      items.push({ id: 'show-ddl', label: tr('Pokaż DDL'), onSelect: () => openDdlTab(row.connectionId, row.database, o.schema, o.name, o.kind, o.args) });
+      items.push({ separator: true }, { id: 'refresh', label: tr('Odśwież'), onSelect: () => refreshLoads((k) => k[1] === row.connectionId && k[2] === row.database && k[3] === o.schema && (k[0] === 'objects' || k[4] === o.name)) });
     } else if (row.type === 'column') {
-      items.push({ header: row.column.name }, { label: tr('Kopiuj nazwę'), onClick: () => window.mc.clipboardWrite(row.column.name) });
+      items.push({ header: row.column.name }, { id: 'copy-name', label: tr('Kopiuj nazwę'), onSelect: () => window.mc.clipboardWrite(row.column.name) });
     } else if (row.type === 'constraint' || row.type === 'index') {
       const name = row.type === 'constraint' ? row.constraint.name : row.index.name;
       const def = row.type === 'constraint' ? row.constraint.definition : row.index.definition;
-      items.push({ header: name }, { label: tr('Kopiuj nazwę'), onClick: () => window.mc.clipboardWrite(name) }, { label: tr('Kopiuj definicję'), onClick: () => window.mc.clipboardWrite(def) });
+      items.push({ header: name }, { id: 'copy-name', label: tr('Kopiuj nazwę'), onSelect: () => window.mc.clipboardWrite(name) }, { id: 'copy-definition', label: tr('Kopiuj definicję'), onSelect: () => window.mc.clipboardWrite(def) });
     } else return;
     openMenu(x, y, items);
   };
@@ -329,10 +330,10 @@ export const DbPanel = memo(function DbPanel() {
           <IconButton icon="plus" label={tr('Nowe połączenie')} testId="db-new-connection" data-action="new-connection"
             onClick={(e) => openMenuAt(e.currentTarget, [
               { header: tr('Nowe połączenie') },
-              { label: 'PostgreSQL', onClick: () => openNewConnection('postgres') },
-              { label: 'MySQL / MariaDB', onClick: () => openNewConnection('mysql') },
-              { label: 'Redis', onClick: () => openNewConnection('redis') },
-              { label: 'SQLite', onClick: () => openNewConnection('sqlite') },
+              { id: 'postgres', label: 'PostgreSQL', onSelect: () => openNewConnection('postgres') },
+              { id: 'mysql', label: 'MySQL / MariaDB', onSelect: () => openNewConnection('mysql') },
+              { id: 'redis', label: 'Redis', onSelect: () => openNewConnection('redis') },
+              { id: 'sqlite', label: 'SQLite', onSelect: () => openNewConnection('sqlite') },
             ])} />
         </div>
       )}

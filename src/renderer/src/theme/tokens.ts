@@ -1,14 +1,14 @@
 // The few design token values code needs (xterm, the native window, charts, provider marks).
 // Copied from tokens.css; test/tokens.test.ts keeps both equal.
+import type { BuiltinProviderId } from '../../../shared/providers.gen';
 
 export const CARD_BG = '#1d1f23';
 export const WINDOW_BG = '#131416';
 
-/** The built-in provider ids with a `--provider-<id>` token, in registry order. */
-export const PROVIDER_TOKEN_IDS = ['claude', 'codex', 'opencode', 'cursor', 'grok', 'gemini', 'antigravity', 'copilot', 'cline', 'kimi', 'mistral', 'devin', 'pi', 'qwen', 'goose'] as const;
-export type ProviderTokenId = (typeof PROVIDER_TOKEN_IDS)[number];
+/** The built-in provider ids with a `--provider-<id>` token, in registry order (test/tokens.test.ts keeps it equal to the registry). */
+export const PROVIDER_TOKEN_IDS: readonly BuiltinProviderId[] = ['claude', 'codex', 'opencode', 'cursor', 'grok', 'gemini', 'antigravity', 'copilot', 'cline', 'kimi', 'mistral', 'devin', 'pi', 'qwen', 'goose'];
 
-export const PROVIDER_COLORS: Readonly<Record<ProviderTokenId | 'custom', string>> = Object.freeze({
+export const PROVIDER_COLORS: Readonly<Record<BuiltinProviderId | 'custom', string>> = Object.freeze({
   claude: '#e8916b',
   codex: '#86d4a0',
   opencode: '#c7c7cc',
@@ -27,7 +27,7 @@ export const PROVIDER_COLORS: Readonly<Record<ProviderTokenId | 'custom', string
   custom: '#a1a1aa',
 });
 
-function isTokenId(id: string): id is ProviderTokenId {
+function isTokenId(id: string): id is BuiltinProviderId {
   return (PROVIDER_TOKEN_IDS as readonly string[]).includes(id);
 }
 

@@ -3,7 +3,7 @@ import { tr } from './i18n';
 import { applyTemplateCells, captureTemplate, TEMPLATE_LIMITS, templateFolders, templatesFor } from '../../shared/gridTemplates';
 import { removePreset, uid, upsertPreset } from '../../shared/state';
 import type { Preset, PresetCell } from '../../shared/types';
-import type { MenuItem } from './components/ContextMenu';
+import type { MenuItem } from './ui/types';
 import { openTab, type TabSpecCell } from './actions';
 import { askChoice, askText, getS, toast, update } from './store';
 
@@ -100,10 +100,10 @@ export function templateMenuItems(template: Preset, projectId: string): MenuItem
   const tab = project?.tabs.find((t) => t.id === project.activeTabId);
   return [
     { header: template.name },
-    { label: tr('Zmień nazwę'), onClick: () => void renameTemplate(template.id) },
-    { label: tab ? tr('Zaktualizuj z gridu „{name}”', { name: tab.name }) : tr('Zaktualizuj z bieżącego gridu'), disabled: !tab, onClick: () => { if (tab) updateTemplateFromGrid(template.id, projectId, tab.id); } },
-    { sep: true },
-    { label: tr('Usuń szablon'), danger: true, onClick: () => void deleteTemplate(template.id) },
+    { id: 'rename', label: tr('Zmień nazwę'), onSelect: () => void renameTemplate(template.id) },
+    { id: 'update', label: tab ? tr('Zaktualizuj z gridu „{name}”', { name: tab.name }) : tr('Zaktualizuj z bieżącego gridu'), disabled: !tab, onSelect: () => { if (tab) updateTemplateFromGrid(template.id, projectId, tab.id); } },
+    { separator: true },
+    { id: 'remove', label: tr('Usuń szablon'), danger: true, onSelect: () => void deleteTemplate(template.id) },
   ];
 }
 
@@ -112,8 +112,8 @@ export function newGridFromTemplateItems(projectId: string): MenuItem[] {
   const list = templatesFor(getS().presets, projectId);
   if (!list.length) return [];
   return [
-    { sep: true },
+    { separator: true },
     { header: tr('Nowy grid z szablonu') },
-    ...list.slice(0, 12).map((t) => ({ label: t.name, onClick: () => void openTemplate(projectId, t.id) })),
+    ...list.slice(0, 12).map((t) => ({ id: `template-${t.id}`, label: t.name, onSelect: () => void openTemplate(projectId, t.id) })),
   ];
 }
