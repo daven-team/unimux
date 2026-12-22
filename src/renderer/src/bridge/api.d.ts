@@ -29,6 +29,7 @@ import type { AgentPromptOutcome, AgentPromptRequest } from '../../../shared/age
 import type { McpAppApi, McpAppRequest, McpConfirmRequest, McpSecretRequest } from '../../../shared/mcpApp';
 import type { FeatureFlags } from '../../../shared/features';
 import type { DashboardApi } from '../../../shared/dashboard';
+import type { CatalogApi } from '../../../shared/catalog';
 import type { LedgerApi, LedgerChange } from '../../../shared/usageLedger';
 import type { ChatApi, ThreadsChange } from '../../../shared/chat';
 import type { LimitWindow } from '../../../shared/usage';
@@ -440,6 +441,14 @@ export interface McApi {
   dashboard: DashboardApi;
   /** The dashboard changed (to this revision); read it again with `dashboard.get`. */
   on(channel: 'dashboard:changed', cb: (revision: number) => void): () => void;
+
+  // ---- catalog (1.3.0) ----
+  /** The agent definitions: files of the unimux folder, the user's Claude folder and the projects, and the built-in agents. */
+  catalog: CatalogApi;
+  /** Agent definitions may have changed (also outside unimux); read them again with `catalog.list`. */
+  on(channel: 'catalog:changed', cb: () => void): () => void;
+  /** Skills may have changed (also outside unimux). */
+  on(channel: 'skills:changed', cb: () => void): () => void;
 }
 
 declare global {

@@ -6,14 +6,14 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 297,
-  "invokeMethods": 248,
+  "methods": 303,
+  "invokeMethods": 254,
   "sendMethods": 46,
   "syncMembers": 3,
-  "channels": 264,
-  "invokeChannels": 218,
+  "channels": 270,
+  "invokeChannels": 224,
   "sendChannels": 46,
-  "events": 56
+  "events": 58
  },
  "ports": [
   "mc:pty-port",
@@ -195,6 +195,48 @@
    "domain": "mcp",
    "methods": [
     "automation"
+   ]
+  },
+  "catalog:duplicate": {
+   "kind": "invoke",
+   "domain": "catalog",
+   "methods": [
+    "catalog.duplicate"
+   ]
+  },
+  "catalog:launchSpec": {
+   "kind": "invoke",
+   "domain": "catalog",
+   "methods": [
+    "catalog.launchSpec"
+   ]
+  },
+  "catalog:list": {
+   "kind": "invoke",
+   "domain": "catalog",
+   "methods": [
+    "catalog.list"
+   ]
+  },
+  "catalog:read": {
+   "kind": "invoke",
+   "domain": "catalog",
+   "methods": [
+    "catalog.read"
+   ]
+  },
+  "catalog:remove": {
+   "kind": "invoke",
+   "domain": "catalog",
+   "methods": [
+    "catalog.remove"
+   ]
+  },
+  "catalog:save": {
+   "kind": "invoke",
+   "domain": "catalog",
+   "methods": [
+    "catalog.save"
    ]
   },
   "cell:alive": {
@@ -2544,6 +2586,16 @@
      "optional": false
     }
    ]
+  },
+  {
+   "name": "catalog:changed",
+   "domain": "catalog",
+   "params": []
+  },
+  {
+   "name": "skills:changed",
+   "domain": "catalog",
+   "params": []
   }
  ],
  "methods": [
@@ -3280,6 +3332,131 @@
    ],
    "returns": "Promise<ApplyResult>",
    "call": "t.invoke('dashboard:change', change)"
+  },
+  {
+   "path": "catalog.list",
+   "kind": "invoke",
+   "channel": "catalog:list",
+   "domain": "catalog",
+   "params": [
+    {
+     "name": "projectId",
+     "type": "string",
+     "optional": true
+    }
+   ],
+   "returns": "Promise<AgentEntry[]>",
+   "call": "t.invoke('catalog:list', projectId)"
+  },
+  {
+   "path": "catalog.read",
+   "kind": "invoke",
+   "channel": "catalog:read",
+   "domain": "catalog",
+   "params": [
+    {
+     "name": "agentRef",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<CatalogResult<{ entry: AgentEntry }>>",
+   "call": "t.invoke('catalog:read', agentRef)"
+  },
+  {
+   "path": "catalog.save",
+   "kind": "invoke",
+   "channel": "catalog:save",
+   "domain": "catalog",
+   "params": [
+    {
+     "name": "agentRef",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "def",
+     "type": "AgentDefinition",
+     "optional": false
+    },
+    {
+     "name": "expectedHash",
+     "type": "string | null",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<CatalogResult<{ entry: AgentEntry }>>",
+   "call": "t.invoke('catalog:save', agentRef, def, expectedHash)"
+  },
+  {
+   "path": "catalog.remove",
+   "kind": "invoke",
+   "channel": "catalog:remove",
+   "domain": "catalog",
+   "params": [
+    {
+     "name": "agentRef",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "expectedHash",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<CatalogResult<{}>>",
+   "call": "t.invoke('catalog:remove', agentRef, expectedHash)"
+  },
+  {
+   "path": "catalog.duplicate",
+   "kind": "invoke",
+   "channel": "catalog:duplicate",
+   "domain": "catalog",
+   "params": [
+    {
+     "name": "agentRef",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "newName",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "scope",
+     "type": "'unimux' | 'user' | 'project'",
+     "optional": false
+    },
+    {
+     "name": "projectId",
+     "type": "string",
+     "optional": true
+    }
+   ],
+   "returns": "Promise<CatalogResult<{ entry: AgentEntry }>>",
+   "call": "t.invoke('catalog:duplicate', agentRef, newName, scope, projectId)"
+  },
+  {
+   "path": "catalog.launchSpec",
+   "kind": "invoke",
+   "channel": "catalog:launchSpec",
+   "domain": "catalog",
+   "params": [
+    {
+     "name": "agentRef",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "projectId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<CatalogResult<{ spec: AgentLaunchSpec }>>",
+   "call": "t.invoke('catalog:launchSpec', agentRef, projectId)"
   },
   {
    "path": "providers.list",

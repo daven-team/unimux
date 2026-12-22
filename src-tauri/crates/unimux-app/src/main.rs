@@ -7,6 +7,7 @@
 mod caption;
 #[cfg(all(windows, feature = "test-bridge"))]
 mod caption_test;
+mod catalog_wiring;
 mod cells;
 #[cfg(feature = "test-bridge")]
 mod channel_bench;

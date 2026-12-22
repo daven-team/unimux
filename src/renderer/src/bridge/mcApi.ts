@@ -99,6 +99,15 @@ export function createMcApi(t: McTransport): McApi {
       get: () => t.invoke('dashboard:get'),
       userChange: (change) => t.invoke('dashboard:change', change),
     },
+    // ---- catalog (1.3.0) ----
+    catalog: {
+      list: (projectId) => t.invoke('catalog:list', projectId),
+      read: (agentRef) => t.invoke('catalog:read', agentRef),
+      save: (agentRef, def, expectedHash) => t.invoke('catalog:save', agentRef, def, expectedHash),
+      remove: (agentRef, expectedHash) => t.invoke('catalog:remove', agentRef, expectedHash),
+      duplicate: (agentRef, newName, scope, projectId) => t.invoke('catalog:duplicate', agentRef, newName, scope, projectId),
+      launchSpec: (agentRef, projectId) => t.invoke('catalog:launchSpec', agentRef, projectId),
+    },
     providers: {
       list: () => t.invoke('providers:list'),
       latest: (id, force) => t.invoke('providers:latest', id, force),

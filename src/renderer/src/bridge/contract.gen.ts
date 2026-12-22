@@ -25,6 +25,12 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "auth:cancel": "send",
   "auth:start": "invoke",
   "automation:execute": "invoke",
+  "catalog:duplicate": "invoke",
+  "catalog:launchSpec": "invoke",
+  "catalog:list": "invoke",
+  "catalog:read": "invoke",
+  "catalog:remove": "invoke",
+  "catalog:save": "invoke",
   "cell:alive": "invoke",
   "cell:kill": "send",
   "cell:killAndWait": "invoke",
@@ -327,5 +333,7 @@ export const EVENTS: readonly string[] = [
   "ledger:changed",
   "chat:threads",
   "chat:limits",
-  "dashboard:changed"
+  "dashboard:changed",
+  "catalog:changed",
+  "skills:changed"
 ];

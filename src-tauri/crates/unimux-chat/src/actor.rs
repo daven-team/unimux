@@ -924,8 +924,8 @@ impl Actor {
             instructions: agent.as_ref().map(|a| a.instructions.clone()).filter(|i| !i.trim().is_empty()),
             mcp,
             env,
+            strict_mcp: agent.as_ref().is_some_and(|a| a.strict_mcp),
             agents_json: agent.and_then(|a| a.agents_json),
-            strict_mcp: false,
         };
         self.pending_model = None;
         self.pending_permission = None;
