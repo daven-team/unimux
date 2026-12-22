@@ -850,12 +850,12 @@ impl AutomationService {
 
     /// 1.3.0: an agent started these agent cells (create_grid, or a grid it restored).
     pub fn note_agent_started(&self, cells: Vec<String>) {
+        self.set_held_back(&cells, false);
         for cell in cells {
             let running = self.runs(&cell);
             let mut book = self.book.lock();
             // The window may have started the cells of a restored grid already.
             if !(running && book.started_at.contains_key(&cell)) {
-                book.held_back.remove(&cell);
                 book.unstarted.insert(cell.clone());
             }
             book.agent_started.insert(cell);
@@ -882,15 +882,15 @@ impl AutomationService {
     }
 
     /// 1.3.0: "Stop all agents" for the cells of [`Self::agent_unstarted_cells`]: none of them starts by itself any more, and a
-    /// start on its way ends. How many.
+    /// start on its way ends. The cells keep that in the saved state, for the next start of unimux. How many.
     pub fn hold_back_unstarted_cells(&self) -> BoxFuture<'static, usize> {
         let cells = self.agent_unstarted_cells();
+        // First: a start that begins now sees it.
+        self.set_held_back(&cells, true);
         {
-            // First: a start that begins now sees it.
             let mut book = self.book.lock();
             for cell in &cells {
                 book.unstarted.remove(cell);
-                book.held_back.insert(cell.clone());
             }
         }
         self.stop_these(cells)
@@ -898,7 +898,22 @@ impl AutomationService {
 
     /// The user stopped the cell before its terminal started, and did not start it since.
     pub fn is_held_back(&self, cell: &str) -> bool {
-        self.book.lock().held_back.contains(cell)
+        model::is_held_back(&self.state.get(), cell)
+    }
+
+    /// Not under the lock of the book: the hooks of the state may need it.
+    pub(super) fn set_held_back(&self, cells: &[String], on: bool) {
+        let state = self.state.get();
+        let changed: Vec<&String> = cells.iter().filter(|c| model::is_held_back(&state, c) != on).collect();
+        if changed.is_empty() {
+            return;
+        }
+        let _ = self.edit(false, |s| {
+            for cell in changed {
+                model::update_cell(s, cell, &[(model::HELD_BACK, on.then(|| json!(true)))]);
+            }
+            Ok(())
+        });
     }
 
     /// 1.3.0: stops them; the cells stay in their grids. How many it stopped.

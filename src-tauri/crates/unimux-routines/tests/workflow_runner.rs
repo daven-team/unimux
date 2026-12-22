@@ -7,11 +7,12 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::time::Duration;
 use tokio::sync::Semaphore;
 use unimux_dashboard::model::RefreshFailKind;
 use unimux_routines::{
-    PAUSED, PromptTarget, RunError, RunState, ScriptOutcomeView, ScriptRef, Step, Trigger, WaitsFor, Workflow, WorkflowDeps,
-    WorkflowRunState, WorkflowRunner,
+    AFTER_RESET_MS, PAUSED, PromptTarget, RunError, RunState, ScriptOutcomeView, ScriptRef, Step, Trigger, WaitsFor, Workflow,
+    WorkflowDeps, WorkflowRunState, WorkflowRunner,
 };
 
 struct FakeWfDeps {
@@ -385,17 +386,25 @@ async fn a_turn_at_the_usage_limit_is_told_to_go_on_after_the_reset() {
     r.at_limit(&id, "a", Some(50));
     assert_eq!(waits(&r), (RunState::WaitingTurn, limit));
     r.at_limit(&id, "a", None);
-    r.limit_over(&id, "a").await;
+    r.limit_over(&id, "a", false).await;
     assert_eq!((d.prompts().len(), waits(&r)), (1, (RunState::WaitingTurn, None)));
     // It did not.
     r.at_limit(&id, "a", Some(50));
-    r.limit_over(&id, "a").await;
+    r.limit_over(&id, "a", false).await;
     assert_eq!((d.prompts().len(), waits(&r)), (2, (RunState::WaitingTurn, None)));
     assert!(d.prompts()[1].contains("usage limit was reset"));
-    // unimux starts again after the reset: the step is not lost, even when it had been sent again before.
+    // Its thread is not there any more: a new one does not know the step.
+    r.at_limit(&id, "a", Some(50));
+    r.limit_over(&id, "a", true).await;
+    assert_eq!((d.prompts()[2].as_str(), waits(&r)), ("one", (RunState::WaitingTurn, None)));
+    // unimux starts again after the reset: the step is not lost, even when it had been sent again before. It is sent with the
+    // same margin.
     r.at_limit(&id, "a", Some(50));
     let (r, d) = runner_in(dir.path());
     d.clock.store(60, Ordering::Relaxed);
+    let early = tokio::time::timeout(Duration::from_millis(50), r.resume_all()).await;
+    assert!(early.is_err() && d.prompts().is_empty());
+    d.clock.store(50 + AFTER_RESET_MS, Ordering::Relaxed);
     r.resume_all().await;
     assert_eq!((d.prompts().len(), waits(&r)), (1, (RunState::WaitingTurn, None)));
     r.turn_finished(&id, "a", None, true).await;

@@ -161,18 +161,20 @@ async fn a_pause_of_automation_holds_a_run_until_it_ends() {
     assert_eq!(ended(&lab, &run).await.status, RunState::Completed);
 }
 
+/// A turn that stops at a usage limit whose reset (s) the provider tells.
+fn limited(resets_at: i64) -> Vec<ScriptStep> {
+    let windows = vec![LimitWindow { kind: "5h".into(), used_percent: 100.0, resets_at, label: None }];
+    let status = TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into() };
+    vec![
+        ScriptStep::Emit(ThreadEvent::Limits { provider: ProviderId::new("claude").unwrap(), windows }),
+        ScriptStep::EndTurn(status),
+    ]
+}
+
 /// The turn of a step stops at a limit whose reset the provider told, and goes on when the user tells the agent to.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_turn_at_the_usage_limit_waits_for_the_reset() {
     let (lab, factory) = lab("agentMode=on");
-    let limited = |resets_at: i64| {
-        let windows = vec![LimitWindow { kind: "5h".into(), used_percent: 100.0, resets_at, label: None }];
-        let status = TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into() };
-        vec![
-            ScriptStep::Emit(ThreadEvent::Limits { provider: ProviderId::new("claude").unwrap(), windows }),
-            ScriptStep::EndTurn(status),
-        ]
-    };
     let reset = now_ms() / 1_000 + 3_600;
     let workflow = save(&lab, json!([ask("a")]));
     factory.push_turn(limited(reset));
@@ -190,6 +192,29 @@ async fn a_turn_at_the_usage_limit_waits_for_the_reset() {
     // A reset nobody knows: the turn has failed.
     factory.push_turn(limited(1));
     assert_eq!(ended(&lab, &start(&lab, &workflow)).await.status, RunState::Failed);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_step_whose_thread_was_archived_before_the_reset_begins_again_in_a_new_one() {
+    let (lab, factory) = lab("agentMode=on");
+    let workflow = save(&lab, json!([ask("a")]));
+    factory.push_turn(limited(now_ms() / 1_000 + 3_600));
+    let run = start(&lab, &workflow);
+    wait_for("the run to wait", || run_of(&lab, &run).waits_for).await;
+    let old = ThreadId(at_step(&lab, &run, "a").await.thread_ids["builtin:claude"].clone());
+    lab.chat.archive(&old, true).await.unwrap();
+
+    factory.push_turn(vec![ScriptStep::Hold]);
+    let deps = &lab.service.workflows.deps;
+    let turn = SentTurn { limited: None, ..deps.turns.lock()[&old].clone() };
+    deps.wait_for_reset(&old, turn, now_ms() - AFTER_RESET_MS - 1);
+    let new = || run_of(&lab, &run).thread_ids.get("builtin:claude").filter(|id| **id != old.0).cloned();
+    wait_for("the new thread", new).await;
+    assert!(!deps.turns.lock().contains_key(&old));
+    let told = factory.calls().iter().filter(|call| call.starts_with("send") && call.contains("Do a.")).count();
+    assert_eq!(told, 2, "{:?}", factory.calls());
+    factory.release_hold(TurnStatus::Completed);
+    assert_eq!(ended(&lab, &run).await.status, RunState::Completed);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -415,6 +440,17 @@ impl CellLab {
         };
         self.lab.ctx.state.change(edit, None, false).unwrap();
     }
+}
+
+/// The pause begins after the runner looked: the grid is there already, so the step would only add a cell.
+#[tokio::test]
+async fn a_cell_that_the_pause_refused_is_no_failed_step() {
+    let lab = cell_lab().await;
+    set(&lab.lab.ctx, "/automation/paused", json!(true));
+    let prompt = CellPrompt { project_id: "p", profile_id: "claude", last: None, name: "Two", grid: GRID_NAME, prompt: "Run." };
+    let refused = send_to_cell(&lab.lab.ctx, &lab.team, prompt).await.map_err(of_the_runner);
+    assert_eq!(refused, Err(PAUSED.to_string()));
+    assert_eq!(of_the_runner("Other.".into()), "Other.");
 }
 
 #[tokio::test]

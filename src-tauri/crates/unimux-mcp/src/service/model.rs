@@ -142,6 +142,13 @@ pub fn locate(state: &Value, cell: &str) -> Option<(usize, usize, usize)> {
     None
 }
 
+/// `Cell.heldBack`: "Stop all agents" came before the terminal of the cell started, so only the user starts it.
+pub const HELD_BACK: &str = "heldBack";
+
+pub fn is_held_back(state: &Value, cell: &str) -> bool {
+    locate(state, cell).is_some_and(|(p, t, c)| state["projects"][p]["tabs"][t]["cells"][c][HELD_BACK] == json!(true))
+}
+
 /// findCell as owned values (project, tab, cell).
 pub fn find(state: &Value, cell: &str) -> Option<(Value, Value, Value)> {
     let (pi, ti, ci) = locate(state, cell)?;

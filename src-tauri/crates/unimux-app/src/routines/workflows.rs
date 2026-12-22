@@ -24,10 +24,10 @@ use unimux_core::utf16::js_trim;
 use unimux_dashboard::model::RefreshFailKind;
 use unimux_ipc::Scope;
 use unimux_mcp::automation_tools::NOT_YOURS;
-use unimux_mcp::service::{AutomationService, model};
+use unimux_mcp::service::{self, AutomationService, model};
 use unimux_routines::{
-    NOT_RUNNING, PAUSED, PromptTarget, RunError, ScriptOutcomeView, ScriptRef, Step, Workflow, WorkflowDeps, WorkflowRunState,
-    WorkflowRunner, WorkflowStore, answer_format, parse_outputs, sleep_until,
+    AFTER_RESET_MS, NOT_RUNNING, PAUSED, PromptTarget, RunError, ScriptOutcomeView, ScriptRef, Step, Workflow, WorkflowDeps,
+    WorkflowRunState, WorkflowRunner, WorkflowStore, answer_format, parse_outputs, sleep_until,
 };
 
 use super::deps::{known_reset, read_usage_now};
@@ -64,9 +64,6 @@ const LIMIT_ERRORS: [&str; 2] = ["rate_limit", "usage-limit"];
 
 /// How often the reset of a limit is looked for while the usage of the account does not show it yet.
 const RESET_CHECK: Duration = Duration::from_secs(5);
-
-/// An agent is told to go on this long after the reset of its limit, unless it did by itself.
-const AFTER_RESET_MS: i64 = 60_000;
 
 /// Where the runs are kept.
 pub fn runs_dir(ctx: &AppContext) -> PathBuf {
@@ -307,6 +304,11 @@ fn of_a_step(reason: &str) -> &str {
     }
 }
 
+/// The runner keeps a prompt for the end of the pause when it hears [`PAUSED`]; the team service has its own words for it.
+fn of_the_runner(refusal: String) -> String {
+    if refusal == service::PAUSED { PAUSED.into() } else { refusal }
+}
+
 impl AppWorkflowDeps {
     fn runner(&self) -> Option<Arc<WorkflowRunner>> {
         self.runner.get()?.upgrade()
@@ -372,7 +374,10 @@ impl AppWorkflowDeps {
                 };
                 let sent = {
                     let _one = self.grids.lock().await;
-                    send_to_cell(&ctx, &team, cell_prompt).await?
+                    if self.paused() {
+                        return Err(PAUSED.into());
+                    }
+                    send_to_cell(&ctx, &team, cell_prompt).await.map_err(of_the_runner)?
                 };
                 let cell = sent.strip_prefix("cell:").unwrap_or_default().to_string();
                 let precise = says_when_done(&ctx.state.get(), profile_id);
@@ -470,7 +475,7 @@ impl AppWorkflowDeps {
     }
 
     /// The turn of a step stopped at a usage limit: the step waits for the reset, and the agent is told to go on after it
-    /// unless it did before.
+    /// unless it did before. A limit may last days: when the thread was archived or removed meanwhile, a new one gets the step.
     fn wait_for_reset(&self, thread: &ThreadId, turn: SentTurn, at: i64) {
         let waits = turn.limited == Some(at);
         let turn = SentTurn { limited: Some(at), ..turn };
@@ -483,12 +488,17 @@ impl AppWorkflowDeps {
                 return;
             }
             sleep_until(at + AFTER_RESET_MS, || me.now_ms()).await;
-            let chat = me.ctx.upgrade().filter(|_| !me.closing()).and_then(|ctx| chat_if_running(&ctx));
-            let rests = chat.and_then(|chat| chat.thread(&thread)).is_some_and(|thread| at_rest(&thread));
-            if rests && me.turns.lock().get(&thread).is_some_and(|sent| sent.is(&turn)) {
+            let Some(chat) = me.ctx.upgrade().filter(|_| !me.closing()).and_then(|ctx| chat_if_running(&ctx)) else { return };
+            let known = chat.thread(&thread).filter(|thread| !thread.archived);
+            let gone = known.is_none();
+            let stands = match known {
+                Some(known) => at_rest(&known) && me.turns.lock().get(&thread).is_some_and(|sent| sent.is(&turn)),
+                None => me.take(&thread, &turn),
+            };
+            if stands {
                 // The mark is gone when the agent only began to go on.
                 runner.at_limit(&turn.run_id, &turn.step_id, Some(at));
-                runner.limit_over(&turn.run_id, &turn.step_id).await;
+                runner.limit_over(&turn.run_id, &turn.step_id, gone).await;
             }
         });
     }

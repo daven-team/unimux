@@ -52,12 +52,13 @@ describe('state', () => {
     const { s: s0, p } = withProject();
     let s = addTab(s0, p.id, { layout: layoutForCount(1), cells: [{ profileId: 'claude' }] });
     const tab = s.projects[0].tabs[0];
-    s = updateCell(s, tab.cells[0].id, { session: { cli: 'claude', id: 'abc' } });
+    s = updateCell(s, tab.cells[0].id, { session: { cli: 'claude', id: 'abc' }, heldBack: true });
     s = closeTab(s, p.id, tab.id);
     expect(s.projects[0].tabs).toHaveLength(0);
     expect(s.projects[0].archive[0].cells[0].session).toEqual({ cli: 'claude', id: 'abc' });
     s = restoreTab(s, p.id, s.projects[0].archive[0].id);
     expect(s.projects[0].tabs[0].cells[0].session?.id).toBe('abc');
+    expect(s.projects[0].tabs[0].cells[0]).not.toHaveProperty('heldBack');
     expect(s.projects[0].archive).toHaveLength(0);
   });
 

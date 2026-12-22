@@ -37,6 +37,10 @@ const NOT_SAVED: &str = "Nie udało się zapisać stanu przepływu pracy.";
 // What agents read stays English.
 const RESTARTED: &str = "unimux was restarted; finish this step.";
 const LIMIT_OVER: &str = "The usage limit was reset; go on and finish this step.";
+
+/// A step goes on this long after the reset of its limit: at that very moment the provider may still refuse.
+pub const AFTER_RESET_MS: i64 = 60_000;
+
 /// What [`WorkflowRunner::answer`] says when the run does not wait for the step.
 pub const NOT_RUNNING: &str = "This step is not running.";
 
@@ -268,7 +272,7 @@ impl WorkflowRunner {
     async fn resume(&self, run_id: &str) {
         if let Some(at) = self.run(run_id).filter(WorkflowRunState::is_open).and_then(|run| run.limit_reset()) {
             // Before the reset the turn would only stop again.
-            sleep_until(at, || self.deps.now_ms()).await;
+            sleep_until(at + AFTER_RESET_MS, || self.deps.now_ms()).await;
         }
         let Some(gate) = self.gate(run_id) else { return };
         let _held = gate.lock().await;
@@ -284,11 +288,7 @@ impl WorkflowRunner {
             RunState::WaitingTurn => {
                 run.resent = true;
                 run.waits_for = None;
-                let mut prompt = format!("{}\n\n{RESTARTED}", run.prompt());
-                if run.retry_used {
-                    prompt = format!("{prompt}\n\n{}", how_to_answer(&run.outputs()));
-                }
-                Some(Effect::Prompt(prompt))
+                Some(Effect::Prompt(run.prompt_again(Some(RESTARTED))))
             }
             _ => None,
         });
@@ -349,14 +349,15 @@ impl WorkflowRunner {
         self.run(run_id).is_some_and(|run| run.is_open() && run.limit_reset().is_some())
     }
 
-    /// The usage limit was reset and the turn of the step did not go on by itself: its agent is told to.
-    pub async fn limit_over(&self, run_id: &str, step_id: &str) {
+    /// The usage limit was reset and the turn of the step did not go on by itself: its agent is told to. When its thread is
+    /// `gone`, a new one gets the whole prompt.
+    pub async fn limit_over(&self, run_id: &str, step_id: &str, gone: bool) {
         let Some(gate) = self.gate(run_id) else { return };
         let _held = gate.lock().await;
-        let stopped =
-            self.run(run_id).is_some_and(|run| run.waits_at(RunState::WaitingTurn, step_id) && run.limit_reset().is_some());
-        if stopped {
-            self.drive(run_id, Effect::Prompt(LIMIT_OVER.into())).await;
+        let stopped = |run: &WorkflowRunState| run.waits_at(RunState::WaitingTurn, step_id) && run.limit_reset().is_some();
+        if let Some(run) = self.run(run_id).filter(stopped) {
+            let prompt = if gone { run.prompt_again(None) } else { LIMIT_OVER.into() };
+            self.drive(run_id, Effect::Prompt(prompt)).await;
         }
     }
 
@@ -692,6 +693,13 @@ impl WorkflowRunState {
             Some(Step::Prompt { template, .. }) => render_template(template, &self.vars),
             _ => String::new(),
         }
+    }
+
+    /// The prompt for an agent that does not know (any more) what it was told in the current step.
+    fn prompt_again(&self, note: Option<&str>) -> String {
+        let how = self.retry_used.then(|| how_to_answer(&self.outputs()));
+        let parts = [Some(self.prompt()), note.map(Into::into), how];
+        parts.into_iter().flatten().collect::<Vec<_>>().join("\n\n")
     }
 
     fn outputs(&self) -> Vec<OutputDecl> {
