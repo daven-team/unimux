@@ -19,4 +19,14 @@ path = "src/bin/fake-codex-app-server.rs"
 name = "fake-acp"
 path = "src/bin/fake-acp.rs"
 
+# The fakes stay small and stand alone: no unimux crate here, only in the tests.
 [dependencies]
+serde_json.workspace = true
+
+[dev-dependencies]
+unimux-agents.workspace = true
+unimux-chat = { workspace = true, features = ["testing"] }
+unimux-mcp.workspace = true
+unimux-providers.workspace = true
+tempfile.workspace = true
+tokio.workspace = true

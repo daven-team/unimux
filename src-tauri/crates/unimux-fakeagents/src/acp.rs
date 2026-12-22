@@ -1,0 +1,195 @@
+//! What fake-acp says about itself, in one place: a recording corrects it here and nowhere else.
+//!
+//! Where a shape comes from:
+//! - CAPTURED: `test/fixtures/acp/<provider>`, handshakes of five unmodified CLIs without a sign-in. The fake reads these files
+//!   themselves, so a new recording changes it at once.
+//! - DOCUMENTED: `test/fixtures/acp/spec`, written from the ACP v1 schema. Every turn message follows them; no signed-in turn
+//!   has been recorded.
+//! - ASSUMED: a detail neither source states. Listed at the function; the first thing to check against a recording.
+
+use serde_json::{Value, json};
+
+use crate::rpc::{INVALID_REQUEST, RpcError};
+
+/// `0` or `1`: whether the agent takes MCP servers over HTTP. Without it the provider's recording decides, else yes.
+pub const HTTP_ENV: &str = "UNIMUX_FAKE_ACP_HTTP";
+
+/// The code of `authRequired` (DOCUMENTED, and CAPTURED for four providers).
+pub const AUTH_REQUIRED: i64 = -32000;
+/// The code of an unknown resource, for example a session (DOCUMENTED).
+pub const NOT_FOUND: i64 = -32002;
+
+macro_rules! recorded {
+    ($provider:literal) => {
+        (
+            $provider,
+            include_str!(concat!("../../../../test/fixtures/acp/", $provider, "/initialize.jsonl")),
+            include_str!(concat!("../../../../test/fixtures/acp/", $provider, "/auth-required.jsonl")),
+        )
+    };
+}
+
+const RECORDED: [(&str, &str, &str); 5] =
+    [recorded!("opencode"), recorded!("gemini"), recorded!("qwen"), recorded!("copilot"), recorded!("cline")];
+
+/// The agent a provider's fake is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Profile {
+    /// The result of `initialize`.
+    pub initialize: Value,
+    /// The result of `session/new` without its `sessionId`.
+    pub session: Value,
+    /// The error of `session/new` without a sign-in.
+    pub auth_error: RpcError,
+    /// The error of every `session/load`, for a provider that forgets its sessions.
+    pub lost_session: Option<RpcError>,
+    /// How many times `session/new` fails although the user is signed in.
+    pub auth_failures: u32,
+}
+
+/// The answer to request `id` in a recording.
+fn answer(recording: &str, id: i64) -> Value {
+    let messages = recording.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok());
+    let mut answers = messages.filter(|l| l["dir"] == "recv" && l["msg"]["id"] == id && l["msg"].get("method").is_none());
+    answers.next().map_or(Value::Null, |mut l| l["msg"].take())
+}
+
+/// The profile of a provider; `http` overrides its `mcpCapabilities.http`.
+pub fn profile(provider: &str, http: Option<bool>) -> Profile {
+    let mut out = generic();
+    if let Some((_, initialize, session)) = RECORDED.iter().find(|(name, ..)| *name == provider) {
+        out.initialize = answer(initialize, 1)["result"].take();
+        let mut new = answer(session, 2);
+        if new["result"].is_object() {
+            out.session = new["result"].take();
+            out.session.as_object_mut().map(|s| s.shift_remove("sessionId"));
+        } else {
+            out.auth_error = RpcError(new["error"].take());
+        }
+    }
+    if let Some(http) = http {
+        out.initialize["agentCapabilities"]["mcpCapabilities"]["http"] = json!(http);
+    }
+    match provider {
+        "cline" => out.lost_session = Some(RpcError::new(NOT_FOUND, "Resource not found")),
+        // ASSUMED: the text and the value of `errorKind`; the plan names only the code and the field.
+        "devin" => {
+            let data = json!({ "errorKind": "session_not_found" });
+            out.lost_session = Some(RpcError::with_data(-32016, "Session not found", data));
+        }
+        "gemini" => out.auth_failures = 2,
+        _ => {}
+    }
+    out
+}
+
+/// The agent of the spec fixtures, for a provider without a recording. ASSUMED: `models`, which clients pick from with
+/// `session/set_model`; the schema crate 1.26.0 has neither (config options took their place).
+fn generic() -> Profile {
+    Profile {
+        initialize: json!({
+            "protocolVersion": 1,
+            "agentCapabilities": {
+                "loadSession": true,
+                "promptCapabilities": { "image": true, "audio": false, "embeddedContext": true },
+                "mcpCapabilities": { "http": true, "sse": false },
+            },
+            "authMethods": [{ "id": "fake-login", "name": "Sign in", "description": "Sign in with the agent CLI in a terminal" }],
+            "agentInfo": { "name": "fake-acp", "title": "Fake agent", "version": "1.0.0" },
+        }),
+        session: json!({
+            "modes": {
+                "currentModeId": "ask",
+                "availableModes": [
+                    { "id": "ask", "name": "Ask", "description": "Ask before changes" },
+                    { "id": "auto", "name": "Auto", "description": "Edit without asking" },
+                ],
+            },
+            "models": {
+                "currentModelId": "fake-model",
+                "availableModels": [
+                    { "modelId": "fake-model", "name": "Fake Model" },
+                    { "modelId": "fake-model-mini", "name": "Fake Model Mini" },
+                ],
+            },
+        }),
+        auth_error: RpcError::new(AUTH_REQUIRED, "Authentication required"),
+        lost_session: None,
+        auth_failures: 0,
+    }
+}
+
+/// DOCUMENTED: the error of a call for a session this process does not know.
+pub fn unknown_session(id: &str) -> RpcError {
+    RpcError::with_data(NOT_FOUND, "Resource not found", json!({ "sessionId": id }))
+}
+
+/// ASSUMED: a second prompt in a session with a running one is refused.
+pub fn busy() -> RpcError {
+    RpcError::new(INVALID_REQUEST, "A prompt is already running in this session")
+}
+
+/// DOCUMENTED: the messages of the past `session/load` sends before its answer. The fake keeps no history, so they are always
+/// the same two.
+pub fn replay() -> [Value; 2] {
+    let chunk = |kind: &str, id: &str, text: &str| json!({ "sessionUpdate": kind, "messageId": id, "content": { "type": "text", "text": text } });
+    [
+        chunk("user_message_chunk", "msg_past_1", "An earlier question."),
+        chunk("agent_message_chunk", "msg_past_2", "An earlier answer."),
+    ]
+}
+
+/// The options of a permission request that names none (DOCUMENTED).
+pub fn permission_options() -> Value {
+    let option = |id: &str, name: &str, kind: &str| json!({ "optionId": id, "name": name, "kind": kind });
+    json!([
+        option("allow-once", "Allow once", "allow_once"),
+        option("allow-always", "Always allow", "allow_always"),
+        option("reject-once", "Reject", "reject_once"),
+        option("reject-always", "Always reject", "reject_always"),
+    ])
+}
+
+/// The text of a prompt; `None` when a block has no type of the protocol.
+pub fn prompt_text(prompt: &Value) -> Option<String> {
+    const BLOCKS: [&str; 5] = ["text", "image", "audio", "resource_link", "resource"];
+    let blocks = prompt.as_array()?;
+    if !blocks.iter().all(|b| b["type"].as_str().is_some_and(|t| BLOCKS.contains(&t))) {
+        return None;
+    }
+    Some(blocks.iter().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n"))
+}
+
+/// What a scenario shows as `$answer`: the picked option or the content of the read file, nothing for a written one.
+pub fn answer_text(answer: &Value) -> Option<String> {
+    answer["outcome"]["optionId"].as_str().or(answer["content"].as_str()).map(str::to_string)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recorded_providers_answer_with_their_recording() {
+        for (provider, ..) in RECORDED {
+            let p = profile(provider, None);
+            assert!(p.initialize["agentInfo"]["version"].is_string(), "{provider}");
+            assert!(!p.initialize["authMethods"].as_array().unwrap().is_empty(), "{provider}");
+            assert_eq!(p.auth_error.0["code"], AUTH_REQUIRED, "{provider}");
+            assert!(p.session.get("sessionId").is_none(), "{provider}");
+        }
+        assert!(profile("opencode", None).session["configOptions"].is_array());
+        assert_eq!(profile("kimi", None), generic());
+    }
+
+    #[test]
+    fn a_prompt_with_an_unknown_block_has_no_text() {
+        let image = json!({ "type": "image", "data": "", "mimeType": "image/png" });
+        assert_eq!(
+            prompt_text(&json!([{ "type": "text", "text": "a" }, image, { "type": "text", "text": "b" }])),
+            Some("a\nb".into())
+        );
+        assert_eq!(prompt_text(&json!([{ "type": "unknown_block" }])), None);
+        assert_eq!(prompt_text(&Value::Null), None);
+    }
+}

@@ -1,0 +1,188 @@
+use super::*;
+use serde_json::json;
+use unimux_chat::testing::{ScriptStep, ScriptedFactory, input};
+use unimux_chat::{AdapterCaps, PermissionLevel, SendMode, StartThreadRequest, ThreadFilter, ThreadStatus, TurnStatus};
+use unimux_core::crash_log::RollingLog;
+use unimux_core::dev_overrides::DevOverrides;
+use unimux_core::startup_timing::{StartupLog, StartupTimer};
+
+/// An app context on a scratch data dir; dropping it stops its saver.
+pub(crate) struct TestContext {
+    ctx: Arc<AppContext>,
+    _dir: tempfile::TempDir,
+}
+
+impl std::ops::Deref for TestContext {
+    type Target = Arc<AppContext>;
+    fn deref(&self) -> &Arc<AppContext> {
+        &self.ctx
+    }
+}
+
+impl Drop for TestContext {
+    fn drop(&mut self) {
+        self.ctx.saver.stop();
+    }
+}
+
+pub(crate) fn test_context_with(overrides: DevOverrides, state: Value) -> TestContext {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = AppContext::new(
+        dir.path().to_path_buf(),
+        overrides,
+        Arc::new(RollingLog::crash_log(dir.path())),
+        Arc::new(StartupTimer::new(std::time::Instant::now())),
+        Arc::new(StartupLog::new(dir.path().join("startup.log"), "")),
+        state,
+    );
+    TestContext { ctx, _dir: dir }
+}
+
+fn test_context(state: Value) -> TestContext {
+    test_context_with(DevOverrides::default(), state)
+}
+
+fn test_context_with_features(features: &str) -> TestContext {
+    let overrides = DevOverrides { features: Some(features.into()), ..DevOverrides::default() };
+    test_context_with(overrides, json!({ "version": 1, "projects": [] }))
+}
+
+fn pid(id: &str) -> ProviderId {
+    ProviderId::new(id).unwrap()
+}
+
+#[test]
+fn fake_providers_dir_selects_the_fake_binaries() {
+    let dir = Path::new("C:/fake");
+    let exe = |n: &str| dir.join(if cfg!(windows) { format!("{n}.exe") } else { n.to_string() });
+    assert_eq!(fake_binary(dir, "claude", AgentTransport::ClaudeStreamJson), exe("fake-claude"));
+    assert_eq!(fake_binary(dir, "codex", AgentTransport::CodexAppServer), exe("fake-codex-app-server"));
+    assert_eq!(fake_binary(dir, "opencode", AgentTransport::Acp), exe("fake-acp"));
+    assert_eq!(fake_binary(dir, "pi", AgentTransport::PiRpc), exe("fake-pi"));
+}
+
+#[test]
+fn fake_providers_get_their_id_and_the_scenario_of_the_app_env() {
+    let app = |name: &str| (name == "UNIMUX_FAKE_SCENARIO").then(|| "approval".to_string());
+    let mut env = vec![("A".to_string(), "1".to_string())];
+    add_fake_env(&mut env, "opencode", &app);
+    let own = |k: &str, v: &str| (k.to_string(), v.to_string());
+    assert_eq!(env, [own("A", "1"), own("UNIMUX_FAKE_PROVIDER", "opencode"), own("UNIMUX_FAKE_SCENARIO", "approval")]);
+
+    // The binary comes from the folder and the version of an installed CLI does not count.
+    let overrides = DevOverrides { fake_providers: Some("C:/fake".into()), ..DevOverrides::default() };
+    let ctx = test_context_with(overrides, json!({ "version": 1, "projects": [] }));
+    let deps = AppChatDeps::new(&ctx);
+    assert_eq!(
+        deps.provider_binary(&pid("claude")),
+        Some(fake_binary(Path::new("C:/fake"), "claude", AgentTransport::ClaudeStreamJson))
+    );
+    assert_eq!(deps.provider_version(&pid("claude")), None);
+}
+
+#[test]
+fn the_account_home_is_the_live_login_of_the_app_env() {
+    let env = |name: &str| match name {
+        "CLAUDE_CONFIG_DIR" => Some(" C:/work/.claude ".to_string()),
+        "CODEX_HOME" => Some("  ".to_string()),
+        _ => Some("other".to_string()),
+    };
+    assert_eq!(account_home_in("claude", &env), Some(PathBuf::from("C:/work/.claude")));
+    assert_eq!(account_home_in("codex", &env), None);
+    assert_eq!(account_home_in("opencode", &env), None);
+}
+
+#[test]
+fn a_blocked_opencode_version_blocks_the_endpoints_that_run_it() {
+    let state = json!({ "settings": { "endpoints": [{ "id": "endpoint-lab", "name": "Lab", "baseUrl": "http://127.0.0.1:1/v1",
+        "api": "openai", "model": "m", "runsIn": "opencode", "secretEnv": [] }] } });
+    let entry = |provider: &str| BlockEntry {
+        provider: provider.into(),
+        versions: "<1.0.0".into(),
+        reason: "r".into(),
+        since: "2026-12-01".into(),
+    };
+    let providers = |state: &Value| {
+        with_endpoint_blocks(vec![entry("claude"), entry("opencode")], state).into_iter().map(|e| e.provider).collect::<Vec<_>>()
+    };
+    assert_eq!(providers(&state), ["claude", "opencode", "endpoint-lab"]);
+    assert_eq!(providers(&json!({})), ["claude", "opencode"]);
+}
+
+#[tokio::test]
+async fn builtin_agent_spec_and_settings_come_from_the_state() {
+    let ctx = test_context(json!({
+        "settings": {
+            "agentMode": { "defaultPermission": "auto" },
+            "providers": { "claude": { "enabled": true, "defaultModel": "sonnet" } },
+        },
+        "projects": [{ "id": "p1", "path": "C:/work/p1", "tabs": [], "archive": [] }],
+    }));
+    let deps = AppChatDeps::new(&ctx);
+    let spec = deps.agent_spec("builtin:claude", "p1").unwrap();
+    assert_eq!((spec.permission, spec.model.as_deref()), (PermissionLevel::Auto, Some("sonnet")));
+    assert_eq!((spec.provider.as_str(), spec.instructions.as_str()), ("claude", ""));
+    assert!(deps.agent_spec("user:x", "p1").is_none());
+    assert!(deps.agent_spec("builtin:nope", "p1").is_none());
+    assert!(deps.agent_spec("builtin:custom-gone", "p1").is_none(), "a custom provider the settings no longer hold");
+    assert_eq!(deps.agent_spec("builtin:codex", "p1").unwrap().model, None);
+    assert_eq!(deps.project_root("p1"), Some(PathBuf::from("C:/work/p1")));
+    assert_eq!(deps.project_root("p2"), None);
+    assert!(deps.auto_continue_after_login_change());
+    let off = test_context(json!({ "settings": { "resumeAfterLoginChange": false }, "projects": [] }));
+    assert!(!AppChatDeps::new(&off).auto_continue_after_login_change());
+}
+
+#[tokio::test]
+async fn account_changes_reach_only_a_running_service() {
+    let ctx = test_context_with_features("agentMode=on");
+    account_changed(&ctx, "claude");
+    assert!(chat_if_running(&ctx).is_none());
+    let chat = ensure_chat(&ctx);
+    assert!(Arc::ptr_eq(&chat, &chat_if_running(&ctx).unwrap()));
+    assert!(Arc::ptr_eq(&chat, &ensure_chat(&ctx)));
+    // One wind-down step, however often the service is asked for.
+    let plan = ctx.lifecycle.wind_down.plan();
+    assert_eq!(plan.iter().filter(|(p, n)| *p == phase::STOP_SERVICES && n == "chat shutdown").count(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_swapped_account_stops_the_idle_session_of_that_provider_and_the_quit_every_session() {
+    let ctx =
+        test_context(json!({ "version": 1, "projects": [{ "id": "p1", "path": "C:/work/p1", "tabs": [], "archive": [] }] }));
+    let factory = ScriptedFactory::new(AdapterCaps::all());
+    let deps = Arc::new(unimux_chat::testing::FakeDeps::default());
+    let chat = ChatService::with_factory(deps, ctx.data_dir.clone(), factory.clone());
+    assert!(ctx.chat.set(chat.clone()).is_ok());
+    register_shutdown(&ctx, &chat);
+    let status = || chat.list(&ThreadFilter::default())[0].status;
+    let settle = || tokio::time::sleep(Duration::from_millis(100));
+
+    let req = StartThreadRequest { project_id: "p1".into(), provider: Some(pid("claude")), ..Default::default() };
+    let t = chat.start(req).await.unwrap();
+    factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+    chat.send(&t.id, input("one"), SendMode::Queue).await.unwrap();
+    settle().await;
+    account_changed(&ctx, "codex");
+    settle().await;
+    assert_eq!(status(), ThreadStatus::Idle);
+    account_changed(&ctx, "claude");
+    settle().await;
+    assert_eq!(status(), ThreadStatus::Stopped);
+
+    factory.push_turn(vec![ScriptStep::Hold]);
+    chat.send(&t.id, input("two"), SendMode::Queue).await.unwrap();
+    settle().await;
+    assert_eq!(status(), ThreadStatus::Working);
+    let reports = ctx.lifecycle.wind_down.run(&|_| {}).await;
+    let step = reports.iter().find(|r| r.name == "chat shutdown").unwrap();
+    assert_eq!(step.outcome, crate::lifecycle::wind_down::Outcome::Done);
+    assert_eq!(status(), ThreadStatus::Stopped);
+}
+
+/// The actors ask on the workers of the app's runtime; the tests above on a single thread.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn blocking_work_runs_on_every_kind_of_runtime_thread() {
+    assert_eq!(tokio::spawn(async { blocking(|| 1) }).await.unwrap(), 1);
+    assert_eq!(tokio::task::spawn_blocking(|| blocking(|| 2)).await.unwrap(), 2);
+}

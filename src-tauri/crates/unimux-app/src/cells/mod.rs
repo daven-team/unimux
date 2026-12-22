@@ -16,6 +16,7 @@
 //! controller's change, so they must not change the state themselves (the settled hooks run outside it).
 
 pub mod gates;
+pub mod ownership;
 pub mod startup;
 
 use std::collections::HashSet;

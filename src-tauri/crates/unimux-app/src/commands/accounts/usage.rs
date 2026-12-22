@@ -508,6 +508,9 @@ impl Hub {
         })
         .await
         .unwrap_or_else(|_| SwapResult::fail(SwapError::Write));
+        if result.ok {
+            self.tell_chat("claude");
+        }
         self.push_swap_pending();
         result
     }
@@ -532,9 +535,17 @@ impl Hub {
         .await
         .unwrap_or_else(|_| SwapResult::fail(SwapError::Write));
         if result.ok {
+            self.tell_chat("codex");
             self.refresh_later(None);
         }
         result
+    }
+
+    /// 1.3.0: the live chat sessions of `provider` go on with the new main account.
+    fn tell_chat(&self, provider: &str) {
+        if let Some(c) = self.ctx() {
+            crate::chat_wiring::account_changed(&c, provider);
+        }
     }
 
     /// Tells the renderer whether an unresolved swap blocks further swaps.

@@ -109,7 +109,7 @@ pub(crate) fn caller_of(webview: &Webview, request: &Request<'_>) -> Caller {
     caller(webview, request)
 }
 
-/// The page asks for one of its ports (`pty`, `sftp`, `db`) on every load. Answers `{transport}`: how the page receives
+/// The page asks for one of its ports (`pty`, `sftp`, `db`, `chat`) on every load. Answers `{transport}`: how the page receives
 /// the port's binary messages (`channel`, `sharedBuffer`, `pull`; see pty_transport.rs). `attach`: the page's id of this
 /// attach (pty), sent back with every shared buffer so the page can drop buffers of an earlier attach (a reload).
 #[tauri::command]

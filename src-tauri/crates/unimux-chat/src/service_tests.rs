@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use crate::adapter::{AdapterCaps, ApprovalDecision, SendMode};
 use crate::event::{ThreadEvent, TurnOrigin, TurnStatus};
-use crate::testing::{ScriptStep, agent_message_local, command_request, harness, input, pid, text_delta_local};
+use crate::testing::{FakeDeps, ScriptStep, agent_message_local, command_request, harness, input, pid, text_delta_local};
 use crate::thread::{StartThreadRequest, ThreadFilter, ThreadStatus};
 
 #[tokio::test(start_paused = true)]
@@ -137,6 +137,41 @@ async fn unknown_threads_and_sessions_held_by_a_cell_are_refused() {
     let err = h.svc.send(&t.id, input("again"), SendMode::Queue).await.unwrap_err();
     assert_eq!(err.code, ChatErrorCode::OwnedElsewhere);
     assert_eq!(h.calls(), ["start", "send:queue:first", "stop"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_startup_sweep_archives_old_threads_and_removes_files_nobody_needs() {
+    use crate::service::ChatDeps;
+    use crate::store::{ChatDirs, ThreadIndex, test_support::thread};
+
+    let dir = tempfile::tempdir().unwrap();
+    let dirs = ChatDirs::in_data_dir(dir.path());
+    let deps = std::sync::Arc::new(FakeDeps::default().with_settings(|s| s.archive_after_days = 14));
+    let now = deps.now_ms();
+    let index = ThreadIndex::load(&dirs);
+    for (id, age_days) in [("fresh", 1), ("old", 20)] {
+        let mut t = thread(id);
+        t.updated_at = now - age_days * 86_400_000;
+        index.upsert(t);
+    }
+    index.flush().unwrap();
+    let mcp = |id: &str| dirs.mcp(&crate::ids::ThreadId(id.into()));
+    std::fs::create_dir_all(mcp("x").parent().unwrap()).unwrap();
+    for id in ["fresh", "old", "gone"] {
+        std::fs::write(mcp(id), b"{}").unwrap();
+    }
+
+    let svc = crate::service::ChatService::with_factory(
+        deps,
+        dir.path().to_path_buf(),
+        crate::testing::ScriptedFactory::new(AdapterCaps::all()),
+    );
+    svc.startup_sweep();
+    assert_eq!((mcp("fresh").exists(), mcp("old").exists(), mcp("gone").exists()), (true, false, false));
+    let all = svc.list(&ThreadFilter { include_archived: true, ..Default::default() });
+    let seen: Vec<_> = all.iter().map(|t| (t.id.0.as_str(), t.archived, t.updated_at)).collect();
+    // The archive keeps the time of the last use.
+    assert_eq!(seen, [("fresh", false, now - 86_400_000), ("old", true, now - 20 * 86_400_000)]);
 }
 
 #[tokio::test(start_paused = true)]

@@ -1,7 +1,8 @@
 //! The three MessagePorts of 1.1.4 (`mc:pty-port`, `mc:sftp-port`, `mc:db-port`) become Tauri channels. The renderer bridge
 //! asks to attach (on every page load: a renderer-initiated handshake, never pushed on load); the owning service (P2 for pty,
 //! T1 for sftp, D12 for db) registers a [`PortOwner`] here. Until it does, an attach answers not-yet and the bridge posts no
-//! port, which is what the renderer saw in 1.1.4 before a host started.
+//! port, which is what the renderer saw in 1.1.4 before a host started. 1.3.0 adds a fourth port, `mc:chat-port` (the
+//! streaming of the Agent mode threads).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -59,7 +60,7 @@ pub struct Ports {
     owners: RwLock<HashMap<String, Arc<dyn PortOwner>>>,
 }
 
-pub const PORT_KINDS: [&str; 3] = ["pty", "sftp", "db"];
+pub const PORT_KINDS: [&str; 4] = ["pty", "sftp", "db", "chat"];
 
 impl Ports {
     pub fn new() -> Self {

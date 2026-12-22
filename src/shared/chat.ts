@@ -3,7 +3,7 @@
  * of Rust `unimux_chat::{adapter, thread}` (contract 5.3 and 7.2). Optional fields (`?`) may be absent; `T | null` fields
  * are always present.
  */
-import type { ThreadEvent, TitleSource, TokenCounts, TurnOrigin } from './chatEvents';
+import type { LimitWindow, QueuedMessage, ThreadEvent, TitleSource, TokenCounts, TurnOrigin } from './chatEvents';
 import type { ProviderId } from './providers';
 
 export type PermissionLevel = 'ask' | 'auto' | 'full';
@@ -133,6 +133,41 @@ export interface TerminalHandoff {
   provider: ProviderId;
   sessionId: string;
   cwd: string;
+}
+
+/** What `chat:threads` reports: the threads that changed (whole) and the ids that are gone. */
+export interface ThreadsChange {
+  upserts: ChatThread[];
+  removed: string[];
+}
+
+/**
+ * `window.mc.chat` (contract 7.2). While the `agentMode` switch is off the reads answer empty values and every `ChatResult`
+ * is `{ ok: false, code: 'refused' }`. The streaming comes over the `mc:chat-port` MessagePort (`ChatWireBatch`).
+ */
+export interface ChatApi {
+  start(req: StartThreadRequest): Promise<ChatResult<{ thread: ChatThread }>>;
+  send(threadId: string, input: UserInput, mode: SendMode): Promise<ChatResult<{}>>;
+  /** Replaces the queued messages of a thread. */
+  setQueue(threadId: string, items: QueuedMessage[]): Promise<ChatResult<{}>>;
+  interrupt(threadId: string): Promise<ChatResult<{}>>;
+  respond(requestId: string, decision: ApprovalDecision): Promise<ChatResult<{}>>;
+  /** Stops the session of a thread; the next message resumes it. */
+  close(threadId: string): Promise<ChatResult<{}>>;
+  setModel(threadId: string, model: string | null): Promise<ChatResult<{}>>;
+  setPermission(threadId: string, level: PermissionLevel): Promise<ChatResult<{}>>;
+  list(filter?: ThreadFilter): Promise<ChatThread[]>;
+  /** The newest page, or the next older one of a `cursor`. */
+  read(threadId: string, cursor?: string | null): Promise<ChatResult<{ page: ThreadPage }>>;
+  rename(threadId: string, title: string): Promise<ChatResult<{}>>;
+  archive(threadId: string, archived: boolean): Promise<ChatResult<{}>>;
+  models(provider: ProviderId): Promise<ModelInfo[]>;
+  /** The newest limit windows each provider reported. */
+  limits(): Promise<Record<ProviderId, LimitWindow[]>>;
+  /** The text of a bug report about a thread, secrets masked; empty for an unknown thread. */
+  diagnostics(threadId: string): Promise<string>;
+  /** The thread this window shows (`null`: none): its text streams to this window and it counts as read. */
+  visible(threadId: string | null): void;
 }
 
 /** Spawn limits for agent requests (spec 5.5.14), checked by `unimux_chat::caps::decide`. */

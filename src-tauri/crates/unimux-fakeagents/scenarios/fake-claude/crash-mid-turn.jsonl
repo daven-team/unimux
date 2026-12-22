@@ -1,0 +1,1 @@
+{"phase":"turn","n":"*","steps":[{"text":"I am about to stop working.","chunks":3},{"toolUse":{"name":"Bash","input":{"command":"npm test","description":"Run the tests"}}},{"stderr":"fake-claude: simulated crash"},{"exit":3}]}

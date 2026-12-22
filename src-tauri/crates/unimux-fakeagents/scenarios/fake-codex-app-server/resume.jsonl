@@ -1,0 +1,1 @@
+{"phase":"turn","n":"*","steps":[{"flag":"thread/resume","cases":{"present":[{"text":"Resumed thread $resumed."}],"absent":[{"text":"This is a new thread, nothing was resumed."}]}},{"end":{"usage":{"input_tokens":2700,"cached_input_tokens":2400,"output_tokens":85,"reasoning_output_tokens":20}}}]}

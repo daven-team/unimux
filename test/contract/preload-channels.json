@@ -3,7 +3,8 @@
  "ports": [
   { "electron": "pty-port", "page": "mc:pty-port" },
   { "electron": "sftp-port", "page": "mc:sftp-port" },
-  { "electron": "db-port", "page": "mc:db-port" }
+  { "electron": "db-port", "page": "mc:db-port" },
+  { "electron": "chat-port", "page": "mc:chat-port" }
  ],
  "updateSplash": [
   { "channel": "update-splash:init", "kind": "invoke", "method": "init" },

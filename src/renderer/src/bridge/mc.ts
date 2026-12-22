@@ -56,12 +56,13 @@ void transport.replayJournal();
 window.addEventListener('pagehide', (e) => { if (!e.persisted) transport.dispose(); });
 
 /**
- * The MessagePorts of 1.1.4 (`mc:sftp-port`, `mc:db-port`; the pty port is attachPtyPort below): a real MessageChannel
+ * The MessagePorts of 1.1.4 (`mc:sftp-port`, `mc:db-port`; the pty port is attachPtyPort below) and the chat port of 1.3.0
+ * (`mc:chat-port`): a real MessageChannel
  * whose far end is wired to a Tauri channel. The page gets port1 exactly as before (sftp.ts, dbClient.ts unchanged). Attached by this
  * page on every load (never pushed by Rust); a port whose service has not been ported yet is simply not posted. The DB port
  * on Windows (D12) brings its messages as WebView2 shared buffers of this attach (bridge/dbPort.ts) instead of the channel.
  */
-async function attachPort(kind: 'sftp' | 'db'): Promise<void> {
+async function attachPort(kind: 'sftp' | 'db' | 'chat'): Promise<void> {
   const pair = new MessageChannel();
   const channel = new Channel<unknown>();
   channel.onmessage = (message) => pair.port2.postMessage(message instanceof ArrayBuffer ? new Uint8Array(message) : message);
@@ -150,4 +151,4 @@ async function attachPtyPort(): Promise<void> {
 }
 
 void attachPtyPort();
-for (const kind of ['sftp', 'db'] as const) void attachPort(kind);
+for (const kind of ['sftp', 'db', 'chat'] as const) void attachPort(kind);

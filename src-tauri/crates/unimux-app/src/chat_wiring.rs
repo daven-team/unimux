@@ -1,0 +1,277 @@
+//! 1.3.0 (plan 05, AG-1.10): the chat service of Agent mode in the app. [`ensure_chat`] makes `unimux_chat::ChatService` on
+//! first use (the callers check the `agentMode` switch first: while it is off no service, actor, timer or process exists)
+//! with [`AppChatDeps`]: binaries, versions and environments from the provider service, settings and projects from the
+//! state, MCP tokens from the app's MCP server, worktrees from the git engine and the session owners the cells share.
+//!
+//! [`account_changed`] is what the accounts call after a swap of the main account; the quit stops the sessions through a
+//! wind-down step.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Weak};
+use std::time::Duration;
+
+use futures::FutureExt;
+use futures::future::BoxFuture;
+use serde_json::Value;
+use tokio::runtime::{Handle, RuntimeFlavor};
+use unimux_chat::{AgentLaunchSpec, AgentModeSettings, ChatDeps, ChatService, McpGrant, SessionClaims, ThreadId};
+use unimux_core::usage::UsageSink;
+use unimux_mcp::catalog::McpClientKind;
+use unimux_providers::blocklist::BlockEntry;
+use unimux_providers::{AgentTransport, ProviderDescriptor, ProviderId};
+
+use crate::cells::ownership::SessionOwnership;
+use crate::context::AppContext;
+use crate::lifecycle::wind_down::phase;
+use crate::providers::{ProviderService, descriptor_of, own_descriptors, prefs_of, set_env};
+
+/// At the quit a working turn gets this long to end.
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
+/// The budget of the quit's chat step: the grace, then the stop of the sessions and the last writes.
+const SHUTDOWN_BUDGET: Duration = Duration::from_secs(3);
+
+/// Tells a fake provider which provider it stands in for.
+const FAKE_PROVIDER_ENV: &str = "UNIMUX_FAKE_PROVIDER";
+/// What a fake provider reads besides its id, passed on from the app's environment.
+const FAKE_ENV: [&str; 3] = ["UNIMUX_FAKE_SCENARIO", "UNIMUX_FAKE_SCENARIO_FILE", "UNIMUX_FAKE_LOG"];
+
+/// The chat service of this run, made on the first call. The caller checks `ctx.features.on(FeatureId::AgentMode)` first.
+/// Reads the thread index and tidies the chat folder, so not on the main thread.
+pub fn ensure_chat(ctx: &Arc<AppContext>) -> Arc<ChatService> {
+    ctx.chat
+        .get_or_init(|| {
+            let chat = ChatService::new(Arc::new(AppChatDeps::new(ctx)), ctx.data_dir.clone());
+            chat.startup_sweep();
+            register_shutdown(ctx, &chat);
+            crate::commands::chat::connect(ctx, &chat);
+            chat
+        })
+        .clone()
+}
+
+/// The quit's chat step.
+fn register_shutdown(ctx: &AppContext, chat: &Arc<ChatService>) {
+    let chat = chat.clone();
+    ctx.lifecycle.wind_down.register(phase::STOP_SERVICES, "chat shutdown", SHUTDOWN_BUDGET, move || async move {
+        chat.shutdown(SHUTDOWN_GRACE).await;
+    });
+}
+
+/// The chat service when something already made it.
+pub fn chat_if_running(ctx: &AppContext) -> Option<Arc<ChatService>> {
+    ctx.chat.get().cloned()
+}
+
+/// The main account of `provider` changed: its live sessions go on with the new one. Nothing without a running service.
+pub fn account_changed(ctx: &AppContext, provider: &str) {
+    if let (Some(chat), Some(provider)) = (chat_if_running(ctx), ProviderId::new(provider)) {
+        chat.account_changed(&provider);
+    }
+}
+
+/// The fake provider binary in `dir` (`MC_FAKE_PROVIDERS`) that speaks `transport`.
+pub fn fake_binary(dir: &Path, provider: &str, transport: AgentTransport) -> PathBuf {
+    let name = match (provider, transport) {
+        ("claude", _) | (_, AgentTransport::ClaudeStreamJson) => "fake-claude",
+        ("codex", _) | (_, AgentTransport::CodexAppServer) => "fake-codex-app-server",
+        (_, AgentTransport::Acp) => "fake-acp",
+        (_, AgentTransport::PiRpc) => "fake-pi",
+    };
+    dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX))
+}
+
+/// What a fake provider gets on top of its environment; `app_env` reads the app's own.
+fn add_fake_env(env: &mut Vec<(String, String)>, provider: &str, app_env: &dyn Fn(&str) -> Option<String>) {
+    set_env(env, FAKE_PROVIDER_ENV.to_string(), provider.to_string());
+    for name in FAKE_ENV {
+        if let Some(value) = app_env(name) {
+            set_env(env, name.to_string(), value);
+        }
+    }
+}
+
+/// The CLI home of the live login when the app's environment names one (else the CLI uses its own default).
+fn account_home_in(provider: &str, app_env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    let var = match provider {
+        "claude" => "CLAUDE_CONFIG_DIR",
+        "codex" => "CODEX_HOME",
+        _ => return None,
+    };
+    app_env(var).map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+
+/// The blocklist with OpenCode's entries repeated for every endpoint of the settings: an endpoint runs OpenCode, and the chat
+/// service looks a version up under the thread's own provider id.
+fn with_endpoint_blocks(mut entries: Vec<BlockEntry>, state: &Value) -> Vec<BlockEntry> {
+    let opencode: Vec<BlockEntry> = entries.iter().filter(|e| e.provider == "opencode").cloned().collect();
+    if !opencode.is_empty() {
+        for endpoint in own_descriptors(state).into_iter().filter(|d| d.id.starts_with("endpoint-")) {
+            entries.extend(opencode.iter().map(|e| BlockEntry { provider: endpoint.id.clone(), ..e.clone() }));
+        }
+    }
+    entries
+}
+
+fn process_env(name: &str) -> Option<String> {
+    std::env::var(name).ok()
+}
+
+/// Runs work that may block (the OS key store behind the provider secrets) without holding up the async runtime.
+fn blocking<T>(f: impl FnOnce() -> T) -> T {
+    match Handle::try_current() {
+        Ok(rt) if rt.runtime_flavor() == RuntimeFlavor::MultiThread => tokio::task::block_in_place(f),
+        _ => f(),
+    }
+}
+
+/// The MCP token key of a thread (AG-3.2 moves it to `unimux_mcp::approval`).
+fn thread_key(thread: &ThreadId) -> String {
+    format!("thread:{}", thread.0)
+}
+
+/// What the chat service needs from the app. Holds the context weakly: the context owns the service.
+pub struct AppChatDeps {
+    ctx: Weak<AppContext>,
+    ownership: Arc<SessionOwnership>,
+}
+
+impl AppChatDeps {
+    pub fn new(ctx: &Arc<AppContext>) -> Self {
+        Self { ctx: Arc::downgrade(ctx), ownership: ctx.ownership.clone() }
+    }
+
+    /// `read` on the state; None once the app context is gone.
+    fn read_state<T>(&self, read: impl FnOnce(&Value) -> Option<T>) -> Option<T> {
+        read(&self.ctx.upgrade()?.state.get())
+    }
+
+    fn read_settings<T>(&self, read: impl FnOnce(Option<&Value>) -> T) -> T {
+        let ctx = self.ctx.upgrade();
+        let state = ctx.map(|c| c.state.get());
+        read(state.as_ref().and_then(|s| s.get("settings")))
+    }
+}
+
+impl ChatDeps for AppChatDeps {
+    fn provider_binary(&self, provider: &ProviderId) -> Option<PathBuf> {
+        let ctx = self.ctx.upgrade()?;
+        if let Some(dir) = &ctx.overrides.fake_providers {
+            let transport = self.descriptor(provider)?.agent?.transport;
+            return Some(fake_binary(dir, provider.as_str(), transport));
+        }
+        ProviderService::get(&ctx).binary_path(provider)
+    }
+
+    fn provider_version(&self, provider: &ProviderId) -> Option<String> {
+        let ctx = self.ctx.upgrade()?;
+        // The detected version is the installed CLI's; the fake that runs instead passes every version gate.
+        if ctx.overrides.fake_providers.is_some() {
+            return None;
+        }
+        ProviderService::get(&ctx).version(provider)
+    }
+
+    fn spawn_env(&self, provider: &ProviderId) -> Vec<(String, String)> {
+        let Some(ctx) = self.ctx.upgrade() else { return Vec::new() };
+        let mut env = blocking(|| ProviderService::get(&ctx).spawn_env(provider));
+        if ctx.overrides.fake_providers.is_some() {
+            add_fake_env(&mut env, provider.as_str(), &process_env);
+        }
+        env
+    }
+
+    fn account_home(&self, provider: &ProviderId) -> Option<PathBuf> {
+        account_home_in(provider.as_str(), &process_env)
+    }
+
+    /// A fresh token for the thread (its earlier one ends). The URL is empty while the MCP server does not listen.
+    fn issue_mcp(&self, thread: &ThreadId, _client: McpClientKind) -> McpGrant {
+        let (url, token) = match crate::commands::mcp::server() {
+            Some(server) => (server.url().unwrap_or_default(), server.issue_token(&thread_key(thread))),
+            None => Default::default(),
+        };
+        McpGrant { url, token, servers: Vec::new() }
+    }
+
+    fn revoke_mcp(&self, thread: &ThreadId) {
+        if let Some(server) = crate::commands::mcp::server() {
+            server.revoke_cell(&thread_key(thread));
+        }
+    }
+
+    /// `builtin:<providerId>`: the provider with its default model and the default permission (09 adds the user's agents).
+    fn agent_spec(&self, agent_ref: &str, _project_id: &str) -> Option<AgentLaunchSpec> {
+        let provider = ProviderId::new(agent_ref.strip_prefix("builtin:")?)?;
+        self.read_state(|state| {
+            descriptor_of(state, provider.as_str())?;
+            let model = prefs_of(state, provider.as_str())
+                .and_then(|p| p.get("defaultModel"))
+                .and_then(Value::as_str)
+                .filter(|m| !m.is_empty())
+                .map(str::to_string);
+            Some(AgentLaunchSpec {
+                agent_ref: agent_ref.to_string(),
+                provider: provider.clone(),
+                model,
+                permission: self.settings().default_permission,
+                instructions: String::new(),
+                skills: Vec::new(),
+                mcp_servers: Vec::new(),
+                agents_json: None,
+            })
+        })
+    }
+
+    /// 06 feeds the usage ledger (AG-8).
+    fn usage_sink(&self) -> Option<Arc<dyn UsageSink>> {
+        None
+    }
+
+    fn session_ownership(&self) -> Arc<dyn SessionClaims> {
+        self.ownership.clone()
+    }
+
+    fn settings(&self) -> AgentModeSettings {
+        self.read_settings(|s| AgentModeSettings::from_json(s.and_then(|s| s.get("agentMode"))))
+    }
+
+    fn now_ms(&self) -> i64 {
+        unimux_core::time::now_ms()
+    }
+
+    fn descriptor(&self, provider: &ProviderId) -> Option<ProviderDescriptor> {
+        self.read_state(|state| descriptor_of(state, provider.as_str()))
+    }
+
+    fn blocklist(&self) -> Vec<BlockEntry> {
+        let Some(ctx) = self.ctx.upgrade() else { return Vec::new() };
+        with_endpoint_blocks(ProviderService::get(&ctx).blocklist(), &ctx.state.get())
+    }
+
+    fn project_root(&self, project_id: &str) -> Option<PathBuf> {
+        self.read_state(|state| {
+            let projects = state.get("projects")?.as_array()?;
+            let project = projects.iter().find(|p| p.get("id").and_then(Value::as_str) == Some(project_id))?;
+            project.get("path")?.as_str().filter(|p| !p.is_empty()).map(PathBuf::from)
+        })
+    }
+
+    fn create_worktree(&self, root: &Path, name: &str) -> BoxFuture<'static, Result<(PathBuf, String), String>> {
+        let (ctx, root, name) = (self.ctx.clone(), root.to_string_lossy().into_owned(), name.to_string());
+        async move {
+            let ctx = ctx.upgrade().ok_or("the app is closing")?;
+            let worktree = crate::commands::git::create_worktree(&ctx, &root, &name).await?;
+            Ok((PathBuf::from(worktree.path), worktree.branch))
+        }
+        .boxed()
+    }
+
+    /// The setting of the CLI cells' automatic "continue" (on unless turned off).
+    fn auto_continue_after_login_change(&self) -> bool {
+        self.read_settings(|s| s.and_then(|s| s.get("resumeAfterLoginChange")) != Some(&Value::Bool(false)))
+    }
+}
+
+#[cfg(test)]
+#[path = "chat_wiring_tests.rs"]
+pub(crate) mod tests;
