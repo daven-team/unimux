@@ -260,6 +260,19 @@ describe('pending approval cards', () => {
     expect(respond).toHaveBeenLastCalledWith('r1', { optionId: 'cancel' });
   });
 
+  it('shows what a choice means under its label, and answers with the label alone', async () => {
+    const options = [{ id: 'answer', label: 'Odpowiedz', kind: 'answer' as const }];
+    await ask({ kind: 'question', summary: 'Which?', details: null, options, questions: [{ id: 'db', text: 'Which database?', choices: ['sqlite', 'postgres'], choiceDescriptions: { postgres: 'A server of its own' } }] });
+    const [plain, told] = [q('question-choice-db-0'), q('question-choice-db-1')];
+    const textOf = (el: HTMLElement, attribute: string) => document.getElementById(el.getAttribute(attribute) ?? '')?.textContent;
+    expect([textOf(plain, 'aria-labelledby'), plain.hasAttribute('aria-describedby')]).toEqual(['sqlite', false]);
+    expect([textOf(told, 'aria-labelledby'), textOf(told, 'aria-describedby')]).toEqual(['postgres', 'A server of its own']);
+    expect(await axeViolations(mounted!.container)).toEqual([]);
+    await click(told);
+    await click(q('question-submit-r1'));
+    expect(respond.mock.calls).toEqual([['r1', { optionId: 'answer', answers: { db: 'postgres' } }]]);
+  });
+
   it('leaves one line with the outcome in the list', async () => {
     const options = [{ id: 'answer', label: 'Odpowiedz', kind: 'answer' as const }];
     await ask();

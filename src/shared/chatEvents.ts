@@ -89,6 +89,8 @@ export interface ApprovalQuestion {
   id: string;
   text: string;
   choices?: string[];
+  /** What a choice means, by its text; the choices without a description are left out. */
+  choiceDescriptions?: Record<string, string>;
 }
 export interface ApprovalRequest {
   requestId: string;

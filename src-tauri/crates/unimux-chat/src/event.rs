@@ -290,6 +290,26 @@ pub struct ApprovalQuestion {
     pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub choices: Option<Vec<String>>,
+    /// What a choice means, by its text; the choices without a description are left out.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub choice_descriptions: BTreeMap<String, String>,
+}
+
+impl ApprovalQuestion {
+    /// `options`: the `[{ label, description? }]` of Claude and Codex; anything else asks for free text.
+    pub fn with_options(id: &str, text: &str, options: &serde_json::Value) -> Self {
+        let mut choices = Vec::new();
+        let mut choice_descriptions = BTreeMap::new();
+        for option in options.as_array().into_iter().flatten() {
+            let Some(label) = option["label"].as_str() else { continue };
+            choices.push(label.to_string());
+            if let Some(about) = option["description"].as_str().map(str::trim).filter(|d| !d.is_empty()) {
+                choice_descriptions.insert(label.to_string(), about.to_string());
+            }
+        }
+        let choices = Some(choices).filter(|c| !c.is_empty());
+        Self { id: id.into(), text: text.into(), choices, choice_descriptions }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -418,6 +438,14 @@ mod tests {
                 assert_eq!(v["item"]["kind"], item.body.kind_name());
             }
         }
+    }
+
+    #[test]
+    fn a_question_of_an_older_log_has_no_descriptions() {
+        let old = serde_json::json!({ "id": "db", "text": "Which?", "choices": ["pg", "sqlite"] });
+        let q: ApprovalQuestion = serde_json::from_value(old.clone()).unwrap();
+        assert_eq!((q.choices.as_ref().unwrap().len(), q.choice_descriptions.len()), (2, 0));
+        assert_eq!(serde_json::to_value(&q).unwrap(), old);
     }
 
     #[test]

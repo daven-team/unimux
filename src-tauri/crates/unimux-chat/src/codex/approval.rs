@@ -129,13 +129,8 @@ fn paths_of(profile: &Value, access: &str) -> Vec<String> {
 }
 
 fn question(q: &Value) -> Option<ApprovalQuestion> {
-    let choices: Vec<String> =
-        q["options"].as_array().into_iter().flatten().filter_map(|o| o["label"].as_str().map(str::to_string)).collect();
-    Some(ApprovalQuestion {
-        id: q["id"].as_str()?.to_string(),
-        text: q["question"].as_str().or(q["header"].as_str()).unwrap_or("").to_string(),
-        choices: Some(choices).filter(|c| !c.is_empty()),
-    })
+    let text = q["question"].as_str().or(q["header"].as_str()).unwrap_or("");
+    Some(ApprovalQuestion::with_options(q["id"].as_str()?, text, &q["options"]))
 }
 
 /// A question an MCP server asks through Codex: a form, a page to open, or (a form without fields) a plain confirmation.
@@ -153,6 +148,7 @@ fn elicitation(params: &Value) -> ApprovalRequest {
             id: id.clone(),
             text: field["title"].as_str().or(field["description"].as_str()).unwrap_or(id).to_string(),
             choices: field_choices(field),
+            choice_descriptions: BTreeMap::new(),
         })
         .collect();
     if questions.is_empty() {

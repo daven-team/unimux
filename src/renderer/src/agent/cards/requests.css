@@ -26,3 +26,5 @@
 .chat-question__form .ui-field__label { color: var(--text-primary); font-weight: var(--weight-regular); line-height: 1.5; overflow-wrap: anywhere; }
 .chat-question__choice { display: flex; align-items: flex-start; gap: var(--space-4); color: var(--text-primary); line-height: 1.5; overflow-wrap: anywhere; cursor: pointer; }
 .chat-question__choice input { flex: none; margin: var(--space-1) 0 0; accent-color: var(--accent); }
+.chat-question__words { display: flex; flex-direction: column; min-width: 0; }
+.chat-question__about { color: var(--text-secondary); }

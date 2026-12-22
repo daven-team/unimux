@@ -381,11 +381,15 @@ fn granted_permissions_are_the_requested_ones() {
 #[test]
 fn questions_are_answered_by_their_ids() {
     let params = json!({ "itemId": "i", "isBlocking": true, "questions": [
-        { "id": "db", "header": "Database", "question": "Which one?", "options": [{ "label": "pg", "description": "" }] },
+        { "id": "db", "header": "Database", "question": "Which one?", "options": [{ "label": "pg", "description": "" }, { "label": "sqlite", "description": "One file" }] },
         { "id": "why", "header": "Why", "question": "Why?", "options": null }] });
     let req = mapper().approval_for(USER_INPUT, &params).unwrap();
     let questions = req.questions.as_ref().unwrap();
-    assert_eq!((req.kind, questions[0].choices.as_deref()), (ApprovalKind::Question, Some(&["pg".to_string()][..])));
+    assert_eq!(
+        (req.kind, questions[0].choices.as_deref()),
+        (ApprovalKind::Question, Some(&["pg".to_string(), "sqlite".to_string()][..]))
+    );
+    assert_eq!(serde_json::to_value(&questions[0]).unwrap()["choiceDescriptions"], json!({ "sqlite": "One file" }));
     assert_eq!((questions[1].text.as_str(), &questions[1].choices), ("Why?", &None));
     let given = answers("answer", &[("db", "pg"), ("why", "a, b")]);
     let out = json!({ "answers": { "db": { "answers": ["pg"] }, "why": { "answers": ["a, b"] } } });

@@ -246,7 +246,7 @@
       "details": null,
       "options": [{ "id": "answer", "label": "Answer", "kind": "answer" }],
       "questions": [
-        { "id": "db", "text": "Which database should the tests use?", "choices": ["sqlite", "postgres"] },
+        { "id": "db", "text": "Which database should the tests use?", "choices": ["sqlite", "postgres"], "choiceDescriptions": { "sqlite": "One file, nothing to install" } },
         { "id": "why", "text": "Anything else?" }
       ]
     }

@@ -14,7 +14,7 @@ interface QuestionProps {
   onAnswer: (text: string) => void;
 }
 
-function Question({ question: { id, text, choices }, answer, onAnswer }: QuestionProps) {
+function Question({ question: { id, text, choices, choiceDescriptions = {} }, answer, onAnswer }: QuestionProps) {
   const name = useId();
   if (!choices?.length) return <Field label={text}><Input value={answer} onChange={onAnswer} /></Field>;
   return (
@@ -22,8 +22,14 @@ function Question({ question: { id, text, choices }, answer, onAnswer }: Questio
       <legend className="chat-question__text">{text}</legend>
       {choices.map((choice, i) => (
         <label key={i} className="chat-question__choice">
-          <input type="radio" name={name} checked={answer === choice} data-testid={`question-choice-${id}-${i}`} onChange={() => onAnswer(choice)} />
-          <span>{choice}</span>
+          <input
+            type="radio" name={name} checked={answer === choice} data-testid={`question-choice-${id}-${i}`} onChange={() => onAnswer(choice)}
+            aria-labelledby={`${name}-${i}`} aria-describedby={Object.hasOwn(choiceDescriptions, choice) ? `${name}-${i}-about` : undefined}
+          />
+          <span className="chat-question__words">
+            <span id={`${name}-${i}`}>{choice}</span>
+            {Object.hasOwn(choiceDescriptions, choice) && <span id={`${name}-${i}-about`} className="chat-question__about">{choiceDescriptions[choice]}</span>}
+          </span>
         </label>
       ))}
     </fieldset>

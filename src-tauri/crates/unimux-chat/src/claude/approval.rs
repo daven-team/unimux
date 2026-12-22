@@ -84,9 +84,7 @@ fn ask_options() -> Vec<ApprovalOption> {
 fn questions(input: &Value) -> Vec<ApprovalQuestion> {
     let read = |q: &Value| {
         let text = q["question"].as_str().filter(|t| !t.is_empty())?;
-        let labels = q["options"].as_array().into_iter().flatten().filter_map(|o| o["label"].as_str().map(str::to_string));
-        let choices = Some(labels.collect::<Vec<_>>()).filter(|c| !c.is_empty());
-        Some(ApprovalQuestion { id: text.to_string(), text: text.to_string(), choices })
+        Some(ApprovalQuestion::with_options(text, text, &q["options"]))
     };
     input["questions"].as_array().into_iter().flatten().filter_map(read).collect()
 }
@@ -162,9 +160,11 @@ mod tests {
     #[test]
     fn questions_and_plans_round_trip() {
         let input = json!({ "tool_name": "AskUserQuestion", "input": { "questions": [
-            { "question": "Which DB?", "options": [{ "label": "pg" }, { "label": "sqlite" }] }] } });
+            { "question": "Which DB?", "options": [{ "label": "pg", "description": "A server of its own" }, { "label": "sqlite" }] }] } });
         let r = request_for_tool(&input, Path::new("/p"));
         assert_eq!((r.kind, r.questions.as_ref().unwrap()[0].choices.as_ref().unwrap().len()), (ApprovalKind::Question, 2));
+        let about = BTreeMap::from([("pg".to_string(), "A server of its own".to_string())]);
+        assert_eq!(r.questions.as_ref().unwrap()[0].choice_descriptions, about);
         let answers = BTreeMap::from([("Which DB?".to_string(), "pg".to_string())]);
         let out = tool_result(&input["input"], &r, &ApprovalDecision { answers: Some(answers), ..decision("answer") });
         assert_eq!(out["updatedInput"]["answers"]["Which DB?"], "pg");
