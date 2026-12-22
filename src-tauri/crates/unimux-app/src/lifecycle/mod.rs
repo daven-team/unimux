@@ -168,6 +168,11 @@ impl Lifecycle {
         self.quitting.load(Ordering::SeqCst)
     }
 
+    #[cfg(test)]
+    pub fn set_quitting(&self) {
+        self.quitting.store(true, Ordering::SeqCst);
+    }
+
     pub fn is_gating(&self) -> bool {
         self.gating.load(Ordering::SeqCst)
     }

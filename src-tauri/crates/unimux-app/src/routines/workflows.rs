@@ -8,11 +8,13 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, Weak};
+use std::time::Duration;
 
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
+use tokio::time::Instant;
 use unimux_chat::{
     AutomationOrigin, ChatService, ChatThread, SendMode, StartThreadRequest, ThreadId, ThreadStatus, TurnEnd, TurnOrigin,
     TurnStatus, UserInput, Withdrawal,
@@ -29,7 +31,7 @@ use unimux_routines::{
 };
 
 use super::scripts::{self, ScriptOwner, forget_consent, run_check_script};
-use super::starts::{self, CellPrompt, chat_for, cli_of, send_to_cell, shown, title_at, why};
+use super::starts::{self, CLOSING, CellPrompt, chat_for, cli_of, send_to_cell, shown, still_open, title_at, why};
 use crate::chat_wiring::chat_if_running;
 use crate::context::AppContext;
 use crate::orchestration::worktrees::{HelperKind, helper_worktree};
@@ -44,13 +46,18 @@ const NO_PROJECT: &str = "Projekt tego przepływu pracy już nie istnieje.";
 /// The name of the grid for the cells of workflows, in the language of the user.
 const GRID_NAME: &str = "Przepływy";
 
-const CLOSING: &str = "The app is closing.";
 const NO_TEAM: &str = "The team service is not running.";
 const NOT_VALUES: &str = "values must be an object with the answers by name.";
 const INCOMPLETE: &str = "The answers are not complete. Correct them and call workflow_answer again.";
 
 /// The CLIs whose own signals say that a turn is over. For the others "needs attention" is all there is to see of it.
 const SIGNALLING_CLIS: [&str; 2] = ["claude", "codex"];
+
+/// A turn that failed may go on by itself: on another account, or when the CLI tries again.
+const FAILED_TURN_GRACE: Duration = Duration::from_secs(120);
+
+/// How long the terminal of a CLI that gave no signal must stay silent: it is also silent while it thinks.
+const SILENT_TURN_GRACE: Duration = Duration::from_secs(30);
 
 /// Where the runs are kept.
 pub fn runs_dir(ctx: &AppContext) -> PathBuf {
@@ -110,6 +117,9 @@ impl Workflows {
     /// Starts a run and answers its id at once; `workflows:run` tells how it goes on. `Err` is a Polish message key.
     pub fn run(&self, id: &str, vars: BTreeMap<String, Value>) -> Result<String, String> {
         let workflow = self.store.get(id).ok_or(NOT_FOUND)?;
+        if self.deps.closing() {
+            return Err(CLOSING.into());
+        }
         if self.deps.paused() {
             return Err(PAUSED.into());
         }
@@ -240,6 +250,17 @@ impl WorkflowDeps for AppWorkflowDeps {
         }
     }
 
+    /// Not the worktree of the run: the consent is for the files of the project.
+    fn script_folder(&self, script: &ScriptRef) -> Option<String> {
+        let state = self.ctx.upgrade()?.state.get();
+        let project = model::list(&state, "projects").iter().find(|project| model::id(project) == script.project_id)?;
+        model::text(project, "path").map(str::to_string)
+    }
+
+    fn closing(&self) -> bool {
+        self.ctx.upgrade().is_none_or(|ctx| ctx.lifecycle.is_quitting())
+    }
+
     fn notify(&self, run: &WorkflowRunState, text: &str) {
         let Some(ctx) = self.ctx.upgrade() else { return };
         if let Some(os) = ctx.os.get() {
@@ -336,7 +357,7 @@ impl AppWorkflowDeps {
                     send_to_cell(&ctx, &team, cell_prompt).await?
                 };
                 let cell = sent.strip_prefix("cell:").unwrap_or_default().to_string();
-                let precise = cli_of(&ctx.state.get(), profile_id).is_some_and(|cli| SIGNALLING_CLIS.contains(&cli.as_str()));
+                let precise = says_when_done(&ctx.state.get(), profile_id);
                 let (me, run_id, step_id) = (self.clone(), run.run_id.clone(), id.clone());
                 tauri::async_runtime::spawn(async move {
                     let still = || me.is_open(&run_id);
@@ -371,6 +392,7 @@ impl AppWorkflowDeps {
             worktree,
             ..StartThreadRequest::default()
         };
+        still_open(ctx)?;
         let thread = chat.start(request).await.map_err(|error| why(&error))?;
         if let (true, Some(made), Some(runner)) = (worktree, thread.worktree, self.runner()) {
             runner.set_worktree(&run.run_id, Some(made.path));
@@ -390,6 +412,9 @@ impl AppWorkflowDeps {
     // ---- the turns of the threads ----
 
     async fn send(self: &Arc<Self>, chat: &ChatService, thread: &ThreadId, turn: SentTurn) -> Result<(), String> {
+        if self.closing() {
+            return Err(CLOSING.into());
+        }
         self.turns.lock().insert(thread.clone(), turn.clone());
         let input = UserInput { text: turn.prompt.clone(), attachments: Vec::new() };
         if let Err(error) = chat.send_as(thread, input, SendMode::Queue, TurnOrigin::Workflow).await {
@@ -472,9 +497,14 @@ fn with_answer_hint(prompt: String, run_id: &str, step_id: &str, outputs: &str) 
     )
 }
 
-/// Waits until the CLI in a cell has done `prompt`: true, or false when it ended or its cell was closed before. `None` when
-/// nobody waits for it any more (`still`) or unimux is closing. `precise`: the CLI says itself when a turn is over.
-async fn cell_turn(
+/// Whether the CLI of a profile says itself when a turn is over.
+pub(super) fn says_when_done(state: &Value, profile_id: &str) -> bool {
+    cli_of(state, profile_id).is_some_and(|cli| SIGNALLING_CLIS.contains(&cli.as_str()))
+}
+
+/// Waits until the CLI in a cell has done `prompt`: true, or false when its turn failed, it ended or its cell was closed
+/// before. `None` when nobody waits for it any more (`still`) or unimux is closing. `precise`: [`says_when_done`].
+pub(super) async fn cell_turn(
     ctx: &Weak<AppContext>,
     team: &AutomationService,
     cell: &str,
@@ -484,6 +514,7 @@ async fn cell_turn(
 ) -> Option<bool> {
     let mut changed = team.statuses.subscribe();
     let mut worked = false;
+    let mut ending: Option<(bool, Instant)> = None;
     loop {
         changed.borrow_and_update();
         if !still() {
@@ -492,16 +523,43 @@ async fn cell_turn(
         let ctx = ctx.upgrade().filter(|ctx| !ctx.lifecycle.is_quitting())?;
         let Some((_, _, found)) = model::find(&ctx.state.get(), cell) else { return Some(false) };
         drop(ctx);
-        match team.statuses.get(cell).as_deref() {
+        let status = team.statuses.get(cell);
+        let report = team.statuses.report(cell);
+        let reason = report.as_ref().and_then(|report| report.reason.as_deref());
+        // How a turn ends that nothing else follows.
+        let mut seems = None;
+        match status.as_deref() {
             Some("exited") => return Some(false),
             Some("working") => worked = true,
             // The end of something before the prompt.
             Some("ready" | "needs_attention") if waits_for(&found, prompt) => worked = false,
             Some("ready") if worked => return Some(true),
-            Some("needs_attention") if worked && !precise => return Some(true),
+            Some("needs_attention") if worked => match (reason, report.as_ref().is_some_and(|report| !report.hooked)) {
+                (Some("error"), _) => seems = Some((false, FAILED_TURN_GRACE)),
+                _ if !precise => return Some(true),
+                (Some("attention"), _) | (_, false) => {}
+                // None of its signals came: that its terminal is silent is all there is to see of the end.
+                (_, true) => seems = Some((true, SILENT_TURN_GRACE)),
+            },
             _ => {}
         }
-        changed.changed().await.ok()?;
+        ending = seems.map(|(ok, after)| match ending {
+            Some((same, at)) if same == ok => (ok, at),
+            _ => (ok, Instant::now() + after),
+        });
+        let ended = async {
+            match ending {
+                Some((ok, at)) => {
+                    tokio::time::sleep_until(at).await;
+                    ok
+                }
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            changed = changed.changed() => changed.ok()?,
+            ok = ended => return Some(ok),
+        }
     }
 }
 

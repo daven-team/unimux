@@ -235,7 +235,9 @@ impl DashboardService {
     fn check(&self, subject: &str, argv: &[String], project_id: Option<&str>) -> Result<ScriptRequest, Blocked> {
         let checked = self.check_consent(subject, argv, project_id);
         // Last, right before the start: reading the files of the script takes a while.
-        if self.scheduler.state.lock().stopped { Err(Blocked::Closing) } else { checked }
+        // A service that is made only while unimux quits does not hear of the stop.
+        let quits = self.ctx.upgrade().is_none_or(|ctx| ctx.lifecycle.is_quitting());
+        if quits || self.scheduler.state.lock().stopped { Err(Blocked::Closing) } else { checked }
     }
 
     fn check_consent(&self, subject: &str, argv: &[String], project_id: Option<&str>) -> Result<ScriptRequest, Blocked> {

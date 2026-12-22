@@ -319,3 +319,62 @@ async fn a_cell_is_used_again_only_while_it_works() {
     let gone = send_to_cell(&lab.ctx, &team, CellPrompt { profile_id: "gone", ..to_claude }).await;
     assert_eq!(gone, Err("Profil tego zadania już nie istnieje.".into()));
 }
+
+/// Claude is not installed.
+struct NoCli;
+impl AutomationDeps for NoCli {
+    fn create_worktree(&self, path: &str, name: &str) -> BoxFuture<'static, Result<Value, String>> {
+        NoDeps.create_worktree(path, name)
+    }
+    fn remove_worktree(&self, path: &str, worktree: &Value) -> BoxFuture<'static, Result<(), String>> {
+        NoDeps.remove_worktree(path, worktree)
+    }
+    fn start_cells(&self, _: &[String]) {}
+    fn missing_cli(&self, profile_id: &str) -> Option<String> {
+        Some(profile_id.into())
+    }
+    fn deliver(&self, cell: &str, notice: &str) -> BoxFuture<'static, Result<(), String>> {
+        NoDeps.deliver(cell, notice)
+    }
+}
+
+#[tokio::test]
+async fn no_cell_is_made_for_a_cli_that_is_not_installed_or_while_unimux_quits() {
+    let (lab, _) = lab("agentMode=off");
+    let team = |deps: Arc<dyn AutomationDeps>| {
+        AutomationService::new(lab.ctx.state.clone(), deps, Arc::new(now_ms), Arc::new(|f| drop(tokio::spawn(f))))
+    };
+    let send = async |team| {
+        let prompt =
+            CellPrompt { project_id: "p", profile_id: "claude", last: None, name: "Report", grid: GRID_NAME, prompt: "x" };
+        send_to_cell(&lab.ctx, &team, prompt).await.unwrap_err()
+    };
+    assert_eq!(send(team(Arc::new(NoCli))).await, "Dostawca nie jest zainstalowany");
+    lab.ctx.lifecycle.set_quitting();
+    assert_eq!(send(team(Arc::new(NoDeps))).await, "The app is closing.");
+    assert_eq!(lab.ctx.state.get()["projects"][0]["tabs"].as_array().unwrap().len(), 1);
+}
+
+/// The quit has stopped the services by then, so one that is made only now would never hear of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_thread_script_or_workflow_starts_while_unimux_quits() {
+    let (lab, factory) = lab("agentMode=on,dashboard=on");
+    let routine = saved(&lab.service, agent_target());
+    let steps = json!([{ "kind": "notify", "id": "n", "title": "", "text": "x" }]);
+    let trigger = format!("routine:{}", routine.id);
+    let workflow = json!({ "id": "", "name": "W", "projectId": "p", "trigger": trigger, "steps": steps });
+    let workflow = lab.service.workflows.save(serde_json::from_value(workflow).unwrap()).unwrap();
+    lab.ctx.lifecycle.set_quitting();
+
+    lab.service.engine.run_now(&routine.id).await.unwrap();
+    assert!(factory.calls().is_empty() && lab.chat.list(&ThreadFilter::default()).is_empty());
+    assert_eq!(lab.run(&routine).status, RunStatus::Queued, "interrupted at the next start");
+    lab.service.start_triggered(Trigger::Routine(routine.id.clone()), None, BTreeMap::new()).await;
+    assert_eq!(lab.service.workflows.run(&workflow.id, BTreeMap::new()), Err("The app is closing.".into()));
+    assert!(lab.service.workflows.runner.runs(None).is_empty());
+
+    let owner = ScriptOwner::Routine { id: routine.id, name: routine.name };
+    let script = unimux_routines::ScriptRef { argv: vec!["node".into(), "a.js".into()], project_id: "p".into() };
+    let outcome = scripts::run_check_script(&lab.ctx, owner, &script).await;
+    assert_eq!((outcome.ok, outcome.message.as_deref()), (false, Some("unimux is closing.")));
+}

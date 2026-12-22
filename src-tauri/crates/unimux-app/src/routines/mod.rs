@@ -162,7 +162,8 @@ impl RoutineService {
     /// Starts the workflows that begin with `trigger`, only those of `project` when there is one. Nobody watches them, so only
     /// while routines are on.
     pub async fn start_triggered(&self, trigger: Trigger, project: Option<String>, vars: BTreeMap<String, Value>) {
-        let Some(ctx) = self.ctx.upgrade().filter(|ctx| routines_on(&ctx.state.get())) else { return };
+        let runs = |ctx: &Arc<AppContext>| routines_on(&ctx.state.get()) && !ctx.lifecycle.is_quitting();
+        let Some(ctx) = self.ctx.upgrade().filter(runs) else { return };
         let service = self.workflows.clone();
         let start = move || {
             let own = |id: &str| project.as_deref().is_none_or(|project| project == id);

@@ -45,6 +45,8 @@ export interface WorkflowStepRecord {
   output?: unknown;
   /** What the user wrote at an approval, or why the step failed. */
   note?: string;
+  /** Where a script ran, which is not the worktree of the run. */
+  folder?: string;
 }
 export interface WorkflowRunState {
   runId: string;

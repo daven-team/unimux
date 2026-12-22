@@ -365,6 +365,13 @@ describe('Workflows page', () => {
     expect(workflows.cancel).toHaveBeenCalledWith('x');
   });
 
+  it('says in which folder a script ran', async () => {
+    const steps: Step[] = [{ kind: 'script', id: 's', title: '', script: { argv: ['node'], projectId: 'p' } }];
+    const log = [{ stepId: 's', status: 'completed' as const, startedAt: 1, endedAt: 2, notified: false, folder: 'C:/shop' }];
+    await show([workflow()], [runOf({ steps, log, worktree: 'C:/shop-wt' })]);
+    expect($('workflow-run-folder-x-s')!.textContent).toBe('The script ran in the folder C:/shop.');
+  });
+
   it('offers nothing in a run of a newer unimux', async () => {
     await show([workflow()], [runOf({ status: 'waitingApproval', currentStep: 'a', readOnly: true })]);
     expect($('workflow-approve-x-a')).toBeNull();

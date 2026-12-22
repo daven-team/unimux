@@ -4,12 +4,14 @@ use unimux_chat::ThreadFilter;
 use unimux_chat::testing::{ScriptStep, ScriptedFactory, agent_message_local};
 use unimux_ipc::Router;
 use unimux_mcp::automation_tools::AutomationToolBridge;
+use unimux_mcp::service::Report;
 use unimux_routines::{RunState, Trigger};
 
 use super::*;
 use crate::dashboard::tests::{wait_for, watched};
 use crate::mcp_app::routines::AutomationTools;
 use crate::orchestration::worktrees::tests::{commit, git};
+use crate::routines::deps::follow_cell;
 use crate::routines::tests::{Lab, NoDeps, NoSession, agent_target, invoke, lab, lab_with, router, saved};
 
 fn prompt(id: &str, agent: &str, outputs: &str) -> Value {
@@ -167,10 +169,55 @@ async fn routine_trigger_starts_the_workflow_only_when_routines_are_on() {
     assert!(runs().is_empty());
 
     routines_on(&lab);
-    factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
-    lab.service.engine.run_now(&routine.id).await.unwrap();
+    // It comes after the routine: not when that begins, and not when its turn fails.
+    for status in [TurnStatus::Interrupted, TurnStatus::Completed] {
+        assert!(runs().is_empty());
+        factory.push_turn(vec![ScriptStep::Hold]);
+        let run_id = lab.service.engine.run_now(&routine.id).await.unwrap();
+        let ended = || lab.service.engine.history(&routine.id).into_iter().find(|run| run.id == run_id)?.ended_at;
+        wait_for("the turn", || (factory.calls().iter().filter(|call| call.starts_with("send")).count() > 0).then_some(())).await;
+        assert_eq!(ended(), None);
+        assert!(runs().is_empty());
+        factory.release_hold(status);
+        wait_for("the end of the routine", ended).await;
+    }
     let run = wait_for("the run", || runs().pop()).await;
     assert_eq!(run.workflow_id, workflow.id);
+    lab.service.workflows.cancel(&run.run_id).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(runs().len(), 1);
+}
+
+#[tokio::test]
+async fn a_routine_in_a_cell_starts_the_workflow_when_the_cli_is_done() {
+    let lab = cell_lab().await;
+    routines_on(&lab.lab);
+    let target = json!({ "kind": "cell", "projectId": "p", "profileId": "claude", "cellMode": "new" });
+    let routine = saved(&lab.lab.service, target);
+    let workflow = save_as(&lab.lab, "W", &format!("routine:{}", routine.id), json!([approval("ok")]));
+    let runs = || lab.lab.service.workflows.runner.runs(None);
+    lab.prompt_given();
+
+    let follow = || {
+        let (team, sent) = (lab.team.clone(), format!("cell:{}", lab.cell));
+        follow_cell(&lab.lab.ctx, team, &sent, "Run.".into(), routine.id.clone(), "claude");
+    };
+    follow();
+    lab.status("working").await;
+    lab.status("exited").await;
+    assert!(runs().is_empty(), "the CLI ended before");
+    lab.status("starting").await;
+    follow();
+    lab.status("working").await;
+    assert!(runs().is_empty());
+    lab.status("ready").await;
+    let run = wait_for("the run", || runs().pop()).await;
+    assert_eq!(run.workflow_id, workflow.id);
+
+    // What the user does in the cell later is no run of the routine.
+    lab.lab.service.workflows.cancel(&run.run_id).await;
+    lab.status("working").await;
+    lab.status("ready").await;
     assert_eq!(runs().len(), 1);
 }
 
@@ -286,6 +333,12 @@ impl CellLab {
         tokio::time::sleep(Duration::from_millis(30)).await;
     }
 
+    /// The CLI waits, with what its report says beyond that.
+    async fn report(&self, reason: Option<&str>, hooked: bool) {
+        self.team.statuses.set_reported(&self.cell, "needs_attention", Report { reason: reason.map(Into::into), hooked });
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+
     /// The CLI got the prompt it was started with.
     fn prompt_given(&self) {
         let edit = |state: &Value| {
@@ -326,6 +379,48 @@ async fn a_cell_has_done_its_step_when_it_worked_and_is_ready() {
     lab.status("working").await;
     lab.status("needs_attention").await;
     assert_eq!(turn.await.unwrap(), Some(true));
+}
+
+#[tokio::test]
+async fn a_cell_without_signals_is_done_when_its_terminal_stays_silent() {
+    let lab = cell_lab().await;
+    lab.prompt_given();
+    tokio::time::pause();
+    let turn = lab.turn(true);
+    lab.status("working").await;
+    lab.report(Some("attention"), false).await;
+    tokio::time::sleep(SILENT_TURN_GRACE * 2).await;
+    assert!(!turn.is_finished(), "an approval of Codex");
+    lab.status("working").await;
+    lab.report(Some("done"), false).await;
+    tokio::time::sleep(SILENT_TURN_GRACE / 2).await;
+    lab.status("working").await;
+    lab.report(Some("done"), false).await;
+    tokio::time::sleep(SILENT_TURN_GRACE / 2).await;
+    assert!(!turn.is_finished(), "it was silent while it worked");
+    tokio::time::sleep(SILENT_TURN_GRACE).await;
+    assert_eq!(turn.await.unwrap(), Some(true));
+}
+
+#[tokio::test]
+async fn a_failed_turn_in_a_cell_fails_its_step_unless_it_goes_on() {
+    let lab = cell_lab().await;
+    lab.prompt_given();
+    tokio::time::pause();
+    let turn = lab.turn(true);
+    lab.status("working").await;
+    // First the hint of the hook, then why.
+    lab.status("needs_attention").await;
+    lab.report(Some("error"), true).await;
+    tokio::time::sleep(FAILED_TURN_GRACE / 2).await;
+    lab.status("working").await;
+    tokio::time::sleep(FAILED_TURN_GRACE).await;
+    assert!(!turn.is_finished(), "it went on, as on another account");
+    lab.report(Some("error"), true).await;
+    tokio::time::sleep(FAILED_TURN_GRACE / 2).await;
+    assert!(!turn.is_finished());
+    tokio::time::sleep(FAILED_TURN_GRACE).await;
+    assert_eq!(turn.await.unwrap(), Some(false));
 }
 
 #[tokio::test]
@@ -372,6 +467,7 @@ async fn a_script_step_needs_a_consent_that_ends_with_its_script() {
     for _ in 0..2 {
         let run = run().await;
         assert_eq!((run.status, run.vars["count"].to_string().trim_matches('"')), (RunState::Completed, "4"), "{:?}", run.log);
+        assert_eq!(run.log[0].folder.as_deref(), folder.path().to_str());
     }
 
     let renamed = lab.service.workflows.save(Workflow { name: "X".into(), ..workflow.clone() }).unwrap();

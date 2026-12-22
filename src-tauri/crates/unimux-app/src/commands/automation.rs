@@ -20,7 +20,7 @@ use unimux_agents::cli::status::CliState;
 use unimux_agents::hooks::HookSignal;
 use unimux_agents::hooks::route::find_cell;
 use unimux_ipc::{RouterBuilder, Scope};
-use unimux_mcp::service::{AgentThreadInfo, AutomationDeps, Restart, model};
+use unimux_mcp::service::{AgentThreadInfo, AutomationDeps, Report, Restart, model};
 use unimux_mcp::tools::BoxFuture;
 use unimux_mcp::{AutomationService, OpError};
 use unimux_state::normalize::js::truthy;
@@ -349,7 +349,8 @@ fn runtime_report(service: &AutomationService, report: &CellReport) {
     let current = service.statuses.get(&report.cell);
     if let Some(next) = model::automation_status_for(&report.status, report.reason.as_deref(), report.hooked, current.as_deref())
     {
-        service.statuses.set(&report.cell, next);
+        let says = Report { reason: report.reason.clone(), hooked: report.hooked };
+        service.statuses.set_reported(&report.cell, next, says);
     }
 }
 

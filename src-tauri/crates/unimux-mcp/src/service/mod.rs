@@ -44,7 +44,7 @@ use crate::schemas;
 use crate::tools::BoxFuture;
 pub use grid::{NO_COORDINATOR_RESTORE, TeamSlots, archived_team, restore_refusal};
 use model::{TaskIndex, id, is_closed, list, text};
-pub use status::StatusMap;
+pub use status::{Report, StatusMap};
 
 /// Milliseconds since the epoch (`Date.now()`), injectable for tests.
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;

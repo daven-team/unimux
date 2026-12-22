@@ -25,7 +25,8 @@ struct FakeDeps {
     /// Prompt and origin.
     turns: Mutex<Vec<(String, String)>>,
     notifications: Mutex<Vec<String>>,
-    fired: Mutex<Vec<String>>,
+    completed: Mutex<Vec<String>>,
+    closing: Mutex<bool>,
     /// Turns take a permit before they have started.
     gate: Arc<Semaphore>,
     /// Keeps the folder of [`engine_with`] until the test ends.
@@ -121,8 +122,12 @@ impl RoutineDeps for FakeDeps {
         *self.paused.lock()
     }
 
-    fn fired(&self, _routine: &Routine, run_id: &str) {
-        self.fired.lock().push(run_id.into());
+    fn completed(&self, _routine: &Routine, run_id: &str) {
+        self.completed.lock().push(run_id.into());
+    }
+
+    fn closing(&self) -> bool {
+        *self.closing.lock()
     }
 }
 
@@ -145,7 +150,8 @@ fn open(dir: &Path, own_dir: Option<tempfile::TempDir>) -> (Arc<RoutineEngine>, 
         turn_error: Mutex::default(),
         turns: Mutex::default(),
         notifications: Mutex::default(),
-        fired: Mutex::default(),
+        completed: Mutex::default(),
+        closing: Mutex::default(),
         gate: Arc::new(Semaphore::new(1_000)),
         _own_dir: own_dir,
     });
@@ -242,7 +248,7 @@ async fn due_routine_fires_once() {
     assert_eq!(run.status, RunStatus::Running);
     assert_eq!((run.due_at, run.thread_id.as_deref()), (utc(2027, 1, 4, 9, 0), Some("t1")));
     assert_eq!(d.turns()[0], ("summarize".into(), format!("routine:r:{}", run.id)));
-    assert_eq!(*d.fired.lock(), std::slice::from_ref(&run.id));
+    assert!(d.completed.lock().is_empty());
 }
 
 #[tokio::test]
@@ -410,7 +416,7 @@ async fn check_script_can_skip_the_turn() {
     e.tick().await;
     assert_eq!(outcomes(&e)[1], (RunStatus::Failed, Some("checkScript".into())));
     assert!(d.notifications.lock()[0].ends_with(": Skrypt nie powiódł się."), "{:?}", d.notifications.lock());
-    assert!(d.turns().is_empty() && d.fired.lock().is_empty());
+    assert!(d.turns().is_empty() && d.completed.lock().is_empty());
 
     d.set_script(outcome(true, "{\"wake\": false}\nall good"));
     d.set_now(utc(2027, 1, 6, 9, 0));
@@ -548,6 +554,67 @@ async fn quiet_no_update() {
     e.turn_finished(&id, true);
     assert!(!e.no_update(&id));
     assert_eq!(e.history("r")[0].status, RunStatus::NoUpdate);
+}
+
+#[tokio::test]
+async fn a_run_is_completed_once_when_its_turn_ended_well() {
+    let dir = tempfile::tempdir().unwrap();
+    let (e, d) = engine_in(dir.path(), Routine { quiet: true, ..daily("09:00") });
+    let begin = async || e.run_now("r").await.unwrap();
+    let completed = || std::mem::take(&mut *d.completed.lock());
+
+    let run = begin().await;
+    assert!(completed().is_empty(), "its turn runs");
+    e.turn_finished(&run, true);
+    e.turn_finished(&run, true);
+    e.turn_finished(&run, false);
+    assert_eq!(completed(), [run]);
+
+    let quiet = begin().await;
+    assert!(e.no_update(&quiet));
+    assert!(completed().is_empty(), "the turn still runs");
+    e.turn_finished(&quiet, true);
+    assert_eq!(completed(), [quiet]);
+
+    let failed = begin().await;
+    e.turn_finished(&failed, false);
+    e.turn_finished(&failed, true);
+    let failed = begin().await;
+    assert!(e.no_update(&failed));
+    e.turn_finished(&failed, false);
+    assert!(completed().is_empty(), "a failed turn");
+
+    let open = begin().await;
+    let (after, d2) = self::open(dir.path(), None);
+    after.turn_finished(&open, true);
+    assert!(d2.completed.lock().is_empty(), "it was cut by the end of unimux");
+
+    d.fail_turns("no login");
+    e.turn_finished(&open, true);
+    completed();
+    assert!(e.run_now("r").await.is_err());
+    let failed = e.history("r").pop().unwrap();
+    assert_eq!(failed.status, RunStatus::Failed);
+    e.turn_finished(&failed.id, true);
+    assert!(completed().is_empty(), "it did not start");
+}
+
+#[tokio::test]
+async fn nothing_starts_while_unimux_quits() {
+    let dir = tempfile::tempdir().unwrap();
+    let (e, d) = engine_in(dir.path(), Routine { check_script: Some(script()), ..daily("09:00") });
+    e.set_enabled(true);
+    *d.closing.lock() = true;
+    d.set_now(utc(2027, 1, 4, 9, 0));
+    e.tick().await;
+    assert!(e.history("r").is_empty(), "the time is missed, as when unimux does not run");
+
+    // A run that was claimed a moment before, and one whose start the quit refused.
+    d.fail_turns("The app is closing.");
+    e.run_now("r").await.unwrap();
+    assert!(d.turns().is_empty() && d.notifications.lock().is_empty());
+    let (after, _) = open(dir.path(), None);
+    assert_eq!(outcomes(&after), [(RunStatus::Failed, Some("interrupted".into()))]);
 }
 
 #[tokio::test]

@@ -16,6 +16,16 @@ struct Inner {
     /// In insertion order, like a JavaScript Map (`Object.fromEntries` keeps it).
     map: Map<String, Value>,
     since: HashMap<String, i64>,
+    reports: HashMap<String, Report>,
+}
+
+/// What the report behind a status said beyond it; a status set without one has none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Report {
+    /// "done", "attention" or "error", as in `src/shared/status.ts`.
+    pub reason: Option<String>,
+    /// The signals of the agent itself said so, not the silence of its terminal.
+    pub hooked: bool,
 }
 
 pub struct StatusMap {
@@ -41,18 +51,39 @@ impl StatusMap {
 
     /// `statuses.set(cell, status)`: a new status restarts `since`; setting the same one changes nothing.
     pub fn set(&self, cell: &str, status: &str) {
-        let changed = {
+        self.put(cell, status, None);
+    }
+
+    /// [`StatusMap::set`] with what the report says beyond the status. That wakes the waiting ones also when only it changes.
+    pub fn set_reported(&self, cell: &str, status: &str, report: Report) {
+        self.put(cell, status, Some(report));
+    }
+
+    pub fn report(&self, cell: &str) -> Option<Report> {
+        self.inner.lock().reports.get(cell).cloned()
+    }
+
+    fn put(&self, cell: &str, status: &str, report: Option<Report>) {
+        let (changed, says_more) = {
             let mut inner = self.inner.lock();
             let changed = inner.map.get(cell).and_then(Value::as_str) != Some(status);
+            let says_more = report.is_some() && inner.reports.get(cell) != report.as_ref();
+            match report {
+                Some(report) => drop(inner.reports.insert(cell.to_string(), report)),
+                None if changed => drop(inner.reports.remove(cell)),
+                None => {}
+            }
             if changed || !inner.since.contains_key(cell) {
                 let now = (self.clock)();
                 inner.since.insert(cell.to_string(), now);
             }
             inner.map.insert(cell.to_string(), Value::String(status.to_string()));
-            changed
+            (changed, says_more)
         };
         if changed {
             self.changed();
+        } else if says_more {
+            self.tx.send_modify(|n| *n += 1);
         }
     }
 
@@ -60,6 +91,7 @@ impl StatusMap {
         let deleted = {
             let mut inner = self.inner.lock();
             inner.since.remove(cell);
+            inner.reports.remove(cell);
             inner.map.shift_remove(cell).is_some()
         };
         if deleted {
@@ -118,5 +150,28 @@ mod tests {
         assert!(map.delete("a") && !map.delete("a"));
         assert_eq!(calls.load(Ordering::SeqCst), 4);
         assert_eq!(map.since("a"), None);
+    }
+
+    #[test]
+    fn a_report_wakes_the_waiting_ones_and_ends_with_its_status() {
+        let map = StatusMap::new(Arc::new(|| 0));
+        let shown = Arc::new(AtomicUsize::new(0));
+        let s = shown.clone();
+        map.set_on_change(move || {
+            s.fetch_add(1, Ordering::SeqCst);
+        });
+        let mut waiting = map.subscribe();
+        let failed = Report { reason: Some("error".into()), hooked: true };
+        map.set("a", "needs_attention");
+        waiting.borrow_and_update();
+        map.set_reported("a", "needs_attention", failed.clone());
+        assert!(waiting.has_changed().unwrap());
+        assert_eq!(shown.load(Ordering::SeqCst), 1, "the windows see the same status");
+        waiting.borrow_and_update();
+        map.set_reported("a", "needs_attention", failed.clone());
+        map.set("a", "needs_attention");
+        assert_eq!((waiting.has_changed().unwrap(), map.report("a")), (false, Some(failed)));
+        map.set("a", "working");
+        assert_eq!(map.report("a"), None);
     }
 }

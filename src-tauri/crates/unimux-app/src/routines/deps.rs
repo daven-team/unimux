@@ -13,18 +13,18 @@ use unimux_accounts::usage::types::Provider;
 use unimux_core::i18n::translate;
 use unimux_core::time::now_ms;
 use unimux_dashboard::model::RefreshFailKind;
-use unimux_mcp::service::model;
+use unimux_mcp::service::{AutomationService, model};
 use unimux_providers::{AutoSwitch, registry};
 use unimux_routines::{CellMode, Routine, RoutineDeps, RoutineTarget, ScriptOutcomeView, ScriptRef, Trigger};
 
 use super::scripts::{self, ScriptOwner};
-use super::starts::{self, CellPrompt, StartedRun};
+use super::starts::{self, CLOSING, CellPrompt, StartedRun};
+use super::workflows::{cell_turn, says_when_done};
 use crate::chat_wiring::blocking;
 use crate::commands::accounts::usage;
 use crate::commands::os::language;
 use crate::context::AppContext;
 
-const CLOSING: &str = "The app is closing.";
 /// The title of a notification that names no routine.
 const SCHEDULE: &str = "Harmonogram";
 
@@ -89,7 +89,7 @@ impl RoutineDeps for AppRoutineDeps {
                     let team = crate::commands::mcp::automation().ok_or("The team service is not running.")?;
                     let _one = grids.lock().await;
                     let routine = &run.routine;
-                    let prompt = CellPrompt {
+                    let cell_prompt = CellPrompt {
                         project_id: &project_id,
                         profile_id: &profile_id,
                         last: routine.cell_id.as_deref().filter(|_| cell_mode == CellMode::Reuse),
@@ -97,7 +97,9 @@ impl RoutineDeps for AppRoutineDeps {
                         grid: starts::GRID_NAME,
                         prompt: &prompt,
                     };
-                    starts::send_to_cell(&ctx, &team, prompt).await
+                    let sent = starts::send_to_cell(&ctx, &team, cell_prompt).await?;
+                    follow_cell(&ctx, team, &sent, prompt, run.routine.id, &profile_id);
+                    Ok(sent)
                 }
             }
         }
@@ -148,15 +150,50 @@ impl RoutineDeps for AppRoutineDeps {
         .boxed()
     }
 
-    fn fired(&self, routine: &Routine, _run_id: &str) {
-        let Some(service) = self.ctx.upgrade().and_then(|ctx| ctx.routines.get().cloned()) else { return };
-        let trigger = Trigger::Routine(routine.id.clone());
-        tauri::async_runtime::spawn(async move { service.start_triggered(trigger, None, BTreeMap::new()).await });
+    fn completed(&self, routine: &Routine, _run_id: &str) {
+        let (ctx, id) = (self.ctx.clone(), routine.id.clone());
+        tauri::async_runtime::spawn(async move { start_next(&ctx, id).await });
+    }
+
+    fn closing(&self) -> bool {
+        self.ctx.upgrade().is_none_or(|ctx| ctx.lifecycle.is_quitting())
     }
 
     fn paused(&self) -> bool {
         self.ctx.upgrade().is_none_or(|ctx| model::paused(&ctx.state.get()))
     }
+}
+
+/// Starts the workflows that come after a run of the routine.
+async fn start_next(ctx: &Weak<AppContext>, routine_id: String) {
+    let service = ctx.upgrade().and_then(|ctx| ctx.routines.get().cloned());
+    if let Some(service) = service {
+        service.start_triggered(Trigger::Routine(routine_id), None, BTreeMap::new()).await;
+    }
+}
+
+/// The run of a routine in a cell is over for the engine once the prompt is sent. The workflows after it wait for the end of
+/// the turn, as the steps in a cell do.
+pub(super) fn follow_cell(
+    ctx: &Arc<AppContext>,
+    team: Arc<AutomationService>,
+    sent: &str,
+    prompt: String,
+    routine_id: String,
+    profile: &str,
+) {
+    let precise = says_when_done(&ctx.state.get(), profile);
+    let cell = sent.strip_prefix("cell:").unwrap_or(sent).to_string();
+    let ctx = Arc::downgrade(ctx);
+    tauri::async_runtime::spawn(async move {
+        let exists = || {
+            let service = ctx.upgrade().and_then(|ctx| ctx.routines.get().cloned());
+            service.is_some_and(|service| service.engine.list().iter().any(|routine| routine.id == routine_id))
+        };
+        if cell_turn(&ctx, &team, &cell, &prompt, precise, exists).await == Some(true) {
+            start_next(&ctx, routine_id).await;
+        }
+    });
 }
 
 /// The title and the text of the notification for what the engine tells ("<name of the routine>: <message key>").

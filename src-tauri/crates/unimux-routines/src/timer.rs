@@ -9,6 +9,7 @@ use crate::store::{Data, RoutineStore};
 use futures::future::{BoxFuture, join_all};
 use parking_lot::Mutex;
 use serde_json::Value;
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{Notify, watch};
@@ -57,8 +58,13 @@ pub trait RoutineDeps: Send + Sync {
     fn paused(&self) -> bool {
         false
     }
-    /// Called for every run that got as far as [`RoutineDeps::start_turn`], also when that failed.
-    fn fired(&self, _routine: &Routine, _run_id: &str) {}
+    /// The turn of a run ended well, also when the agent had nothing to tell. Called once for a run, and never for one that an
+    /// earlier process of unimux began. Not called for a prompt in a cell, whose end the engine does not hear of.
+    fn completed(&self, _routine: &Routine, _run_id: &str) {}
+    /// unimux quits: nothing starts any more, and what should have goes the way of every run that the end of unimux cut.
+    fn closing(&self) -> bool {
+        false
+    }
 }
 
 /// The reason of a run that was skipped is one of `missed`, `paused`, `overlap`, `dailyCap`, `noWake`, `limit` and `disabled`
@@ -73,6 +79,8 @@ pub struct RoutineEngine {
 struct State {
     store: RoutineStore,
     on: bool,
+    /// The runs of this process whose turn may still run.
+    begun: HashSet<String>,
 }
 
 /// A run that was claimed: it is in the file, and later due times see that it is open.
@@ -92,7 +100,11 @@ impl RoutineEngine {
         for run in store.data.runs.iter_mut().filter(|run| run.is_open() && run.status != RunStatus::WaitingForReset) {
             run.end(RunStatus::Failed, Some("interrupted"), now);
         }
-        Arc::new(RoutineEngine { state: Mutex::new(State { store, on: false }), deps, version: watch::Sender::new(0) })
+        Arc::new(RoutineEngine {
+            state: Mutex::new(State { store, on: false, begun: HashSet::new() }),
+            deps,
+            version: watch::Sender::new(0),
+        })
     }
 
     /// `settings.routinesEnabled`, also at the start of unimux: due times since the last start count as missed only when
@@ -179,6 +191,20 @@ impl RoutineEngine {
     /// The turn of a run ended; `ok` is false when it failed or was interrupted.
     pub fn turn_finished(&self, run_id: &str, ok: bool) {
         self.end_turn(run_id, if ok { RunStatus::Completed } else { RunStatus::Failed });
+        let completed = {
+            let mut state = self.state.lock();
+            if !state.begun.remove(run_id) || !ok {
+                return;
+            }
+            let data = &mut state.store.data;
+            // A quiet run said before that it has nothing to tell.
+            let ended = data.run(run_id).filter(|run| matches!(run.status, RunStatus::Completed | RunStatus::NoUpdate));
+            let routine_id = ended.map(|run| run.routine_id.clone());
+            routine_id.and_then(|id| data.routine(&id).cloned())
+        };
+        if let Some(routine) = completed {
+            self.deps.completed(&routine, run_id);
+        }
     }
 
     /// The agent has nothing to tell; false when the run does not go on (any more) or its routine is not quiet.
@@ -198,10 +224,10 @@ impl RoutineEngine {
 
     /// Notes everything that is due, with the runs that start now and the ones that do not.
     fn claim(&self) -> Vec<Job> {
-        let (now, paused) = (self.deps.now_ms(), self.deps.paused());
+        let (now, paused, closing) = (self.deps.now_ms(), self.deps.paused(), self.deps.closing());
         let mut jobs = Vec::new();
         self.change(|state| {
-            if !state.runs() {
+            if !state.runs() || closing {
                 return false;
             }
             let data = &mut state.store.data;
@@ -267,11 +293,15 @@ impl RoutineEngine {
     }
 
     /// Starts a claimed run, unless its script, a limit or the user says otherwise. `Err` when that should tell the user why.
+    /// While unimux quits the run stays open, so the next start of unimux ends it as interrupted.
     async fn perform(&self, job: &Job) -> Result<(), String> {
         let routine = self.state.lock().store.data.routine(&job.routine_id).cloned();
         let Some(routine) = routine else { return Ok(()) };
         if let Some(script) = routine.check_script.as_ref().filter(|_| job.check) {
             let outcome = self.deps.run_check(&routine, script).await;
+            if self.deps.closing() {
+                return Ok(());
+            }
             if !outcome.ok {
                 let message = outcome.message.filter(|message| !message.trim().is_empty());
                 self.fail(job, "checkScript", message.as_deref().unwrap_or(SCRIPT_FAILED));
@@ -289,16 +319,22 @@ impl RoutineEngine {
                 return if self.wait_for(job, reset_at) { Ok(()) } else { Err(LIMITED.into()) };
             }
         }
+        if self.deps.closing() {
+            return Ok(());
+        }
         let Some(routine) = self.begin_turn(job) else { return Ok(()) };
         let origin = format!("routine:{}:{}", routine.id, job.run_id);
         let started = self.deps.start_turn(&routine.target, routine.prompt.clone(), &origin).await;
-        let error = started.as_ref().err().cloned();
         match started {
             Ok(id) => self.turn_started(&job.run_id, id),
-            Err(error) => self.fail(job, &error, &error),
+            Err(_) if self.deps.closing() => {}
+            Err(error) => {
+                self.state.lock().begun.remove(&job.run_id);
+                self.fail(job, &error, &error);
+                return Err(error);
+            }
         }
-        self.deps.fired(&routine, &job.run_id);
-        error.map_or(Ok(()), Err)
+        Ok(())
     }
 
     /// The provider of a routine and the reset of its limit, when that was reached.
@@ -339,6 +375,8 @@ impl RoutineEngine {
             begun = data.routine(&job.routine_id).cloned();
             if let Some(routine) = &begun {
                 data.count_start(routine, now);
+                // Now, because the turn may end before its start is noted.
+                state.begun.insert(job.run_id.clone());
             }
             true
         });
@@ -360,6 +398,7 @@ impl RoutineEngine {
                 return true;
             };
             run.cell_id = Some(cell_id.into());
+            state.begun.remove(run_id);
             if starting {
                 run.end(RunStatus::Sent, None, now);
             }

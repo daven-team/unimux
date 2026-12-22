@@ -82,6 +82,7 @@ function StepLine({ run, step, depth, record }: ShownStep & { run: WorkflowRunSt
         {record && <WorkerButton run={run} step={step} />}
       </div>
       {output && !waits && <div className="workflow-run-step__text">{output}</div>}
+      {record?.folder && <div className="workflow-run-step__text" data-testid={`workflow-run-folder-${run.runId}-${step.id}`}>{tr('Skrypt działał w folderze {path}.', { path: record.folder })}</div>}
       {/* A message key, what the user wrote, or what the system said. */}
       {record?.note && <div className="workflow-run-step__text">{errorText(record.note)}</div>}
       {waits && <Approval run={run} step={step} text={output || (step.kind === 'approval' ? step.text : '')} />}

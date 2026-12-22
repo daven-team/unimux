@@ -6,8 +6,9 @@ use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use tokio::sync::Semaphore;
+use unimux_dashboard::model::RefreshFailKind;
 use unimux_routines::{
     PromptTarget, RunError, RunState, ScriptOutcomeView, ScriptRef, Step, Trigger, Workflow, WorkflowDeps, WorkflowRunState,
     WorkflowRunner,
@@ -29,6 +30,7 @@ struct FakeWfDeps {
     prompt_error: Mutex<Option<String>>,
     /// Prompts and scripts take a permit before they answer.
     gate: Arc<Semaphore>,
+    closing: AtomicBool,
 }
 
 impl FakeWfDeps {
@@ -84,6 +86,14 @@ impl WorkflowDeps for FakeWfDeps {
         self.after_gate(self.script.lock().clone())
     }
 
+    fn script_folder(&self, script: &ScriptRef) -> Option<String> {
+        Some(format!("/projects/{}", script.project_id))
+    }
+
+    fn closing(&self) -> bool {
+        self.closing.load(Ordering::Relaxed)
+    }
+
     fn notify(&self, run: &WorkflowRunState, text: &str) {
         self.keep_file(run);
         self.notifications.lock().push(text.into());
@@ -108,6 +118,7 @@ fn fake(dir: &Path, own_dir: Option<tempfile::TempDir>) -> (Arc<WorkflowRunner>,
         script: Mutex::new(ScriptOutcomeView { ok: true, fail: None, stdout: String::new(), message: None, at_ms: 0 }),
         prompt_error: Mutex::default(),
         gate: Arc::new(Semaphore::new(1_000)),
+        closing: AtomicBool::new(false),
     });
     (WorkflowRunner::new(dir.into(), deps.clone()), deps)
 }
@@ -368,6 +379,60 @@ async fn a_run_interrupted_inside_a_script_starts_the_script_again() {
     d2.set_script("7");
     r2.resume_all().await;
     assert_eq!((d2.notifications(), r2.runs(None)[0].log.len()), (vec!["7".to_string()], 2));
+}
+
+#[tokio::test]
+async fn the_log_says_in_which_folder_a_script_ran() {
+    let (r, d) = runner();
+    let folder = async |fail: Option<RefreshFailKind>| {
+        *d.script.lock() = ScriptOutcomeView { ok: fail.is_none(), fail, stdout: String::new(), message: None, at_ms: 0 };
+        let id = r.start(&wf(vec![script("s", None)]), vars(&[])).await.unwrap();
+        r.run(&id).unwrap().log[0].folder.clone()
+    };
+    assert_eq!(folder(None).await.as_deref(), Some("/projects/p"));
+    assert_eq!(folder(Some(RefreshFailKind::Exit)).await.as_deref(), Some("/projects/p"));
+    assert_eq!(folder(Some(RefreshFailKind::Consent)).await, None);
+    assert_eq!(folder(Some(RefreshFailKind::Start)).await, None);
+}
+
+#[tokio::test]
+async fn a_run_stands_still_while_unimux_quits_and_goes_on_later() {
+    let dir = tempfile::tempdir().unwrap();
+    let (r, d) = runner_in(dir.path());
+    // The quit stops the script, and refuses the prompt behind it.
+    d.hold();
+    let run = {
+        let r = r.clone();
+        tokio::spawn(async move { r.start(&wf(vec![script("s", None), prompt("p", "x", "")]), vars(&[])).await.unwrap() })
+    };
+    until(|| !d.files.lock().is_empty()).await;
+    d.closing.store(true, Ordering::Relaxed);
+    d.release();
+    let id = run.await.unwrap();
+    assert!(d.prompts().is_empty());
+    assert_eq!(r.run(&id).unwrap().status, RunState::Running);
+
+    let (r2, d2) = runner_in(dir.path());
+    d2.closing.store(true, Ordering::Relaxed);
+    r2.resume_all().await;
+    assert!(d2.files.lock().is_empty());
+    d2.closing.store(false, Ordering::Relaxed);
+    r2.resume_all().await;
+    assert_eq!(d2.prompts(), ["x"]);
+    assert_eq!(r2.run(&id).unwrap().status, RunState::WaitingTurn);
+
+    // A step whose prompt could not be sent any more has not failed.
+    let (r3, d3) = runner();
+    *d3.prompt_error.lock() = Some("The app is closing.".into());
+    d3.hold();
+    let run = {
+        let r = r3.clone();
+        tokio::spawn(async move { r.start(&wf(vec![prompt("p", "x", "")]), vars(&[])).await.unwrap() })
+    };
+    until(|| !d3.prompts().is_empty()).await;
+    d3.closing.store(true, Ordering::Relaxed);
+    d3.release();
+    assert_eq!(r3.run(&run.await.unwrap()).unwrap().status, RunState::WaitingTurn);
 }
 
 #[tokio::test]

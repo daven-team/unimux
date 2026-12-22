@@ -17,12 +17,14 @@ use crate::context::AppContext;
 
 /// The reason in the history of a run; [`shown`] has the key of its text.
 const AGENT_MODE_OFF: &str = "Agent mode is off.";
+pub(super) const CLOSING: &str = "The app is closing.";
 
 // Polish keys of `src/shared/orchestrationMessages.ts`.
 const AGENT_MODE_OFF_KEY: &str = "Tryb Agent jest wyłączony.";
 pub(super) const NO_AGENT: &str = "Agent tego zadania już nie istnieje.";
 pub(super) const NO_PROJECT: &str = "Projekt tego zadania już nie istnieje.";
 pub(super) const NO_PROFILE: &str = "Profil tego zadania już nie istnieje.";
+const NOT_INSTALLED: &str = "Dostawca nie jest zainstalowany";
 const QUEUE_FULL: &str = "Kolejka poleceń tej komórki jest pełna.";
 const TOO_LONG: &str = "Polecenie jest za długie dla kolejki komórki (najwyżej 20 000 znaków).";
 /// The name of the grid for the cells of routines, in the language of the user.
@@ -62,6 +64,7 @@ pub async fn start_thread(
     now: i64,
 ) -> Result<String, String> {
     let chat = chat_for(ctx, &agent_ref, &project_id).await?;
+    still_open(ctx)?;
     let request = StartThreadRequest {
         agent_ref: Some(agent_ref),
         project_id,
@@ -72,6 +75,11 @@ pub async fn start_thread(
         ..StartThreadRequest::default()
     };
     chat.start(request).await.map(|thread| thread.id.0).map_err(|error| why(&error))
+}
+
+/// Nothing starts once unimux quits. For the last moment before a start: what comes before it may take a while.
+pub(super) fn still_open(ctx: &AppContext) -> Result<(), String> {
+    if ctx.lifecycle.is_quitting() { Err(CLOSING.into()) } else { Ok(()) }
 }
 
 /// The chat service, when a thread of the agent can start in the project.
@@ -104,7 +112,7 @@ pub(super) fn why(error: &ChatError) -> String {
         ChatErrorCode::CapReached => "Osiągnięto limit aktywnych sesji",
         ChatErrorCode::VersionBlocked => "Ta wersja dostawcy jest zablokowana",
         ChatErrorCode::VersionTooOld => "Zaktualizuj dostawcę, żeby użyć trybu Agent",
-        ChatErrorCode::NotInstalled => "Dostawca nie jest zainstalowany",
+        ChatErrorCode::NotInstalled => NOT_INSTALLED,
         ChatErrorCode::SignedOut => "Zaloguj się u dostawcy",
         _ => &error.message,
     }
@@ -124,12 +132,13 @@ pub struct CellPrompt<'a> {
     pub prompt: &'a str,
 }
 
-/// Answers `cell:<id>`.
+/// Answers `cell:<id>`. No cell is made for a CLI that is not installed: it would only show the install prompt.
 pub async fn send_to_cell(
     ctx: &Arc<AppContext>,
     team: &Arc<AutomationService>,
     CellPrompt { project_id, profile_id, last, name, grid, prompt }: CellPrompt<'_>,
 ) -> Result<String, String> {
+    still_open(ctx)?;
     let state = ctx.state.get();
     let project = project(&state, project_id).ok_or(NO_PROJECT)?;
     // The team service would take the first profile instead.
@@ -141,6 +150,9 @@ pub async fn send_to_cell(
         return Ok(format!("cell:{cell}"));
     }
 
+    if team.missing_cli(profile_id).is_some() {
+        return Err(NOT_INSTALLED.into());
+    }
     let name = utf16::slice(name.trim(), 0, CELL_NAME_UNITS);
     let cells = json!([{ "profileId": profile_id, "name": name.trim(), "prompt": prompt }]);
     let (op, args) = match free_grid(project, grid) {

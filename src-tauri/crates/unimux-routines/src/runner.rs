@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use unimux_core::json_file::{ensure_private_dir, write_private_file};
 use unimux_core::utf16::js_trim;
+use unimux_dashboard::model::RefreshFailKind;
 
 /// The `version` of a state file.
 const FILE_VERSION: u32 = 1;
@@ -101,6 +102,9 @@ pub struct StepRecord {
     /// What the user wrote at an approval, or why the step failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// Where a script ran, which is not the worktree of the run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
 }
 
 pub trait WorkflowDeps: Send + Sync {
@@ -109,7 +113,15 @@ pub trait WorkflowDeps: Send + Sync {
     /// [`WorkflowRunner::turn_finished`] waits for the future.
     fn start_prompt(&self, run: &WorkflowRunState, step: &Step, prompt: String) -> BoxFuture<'static, Result<String, String>>;
     fn run_script(&self, run: &WorkflowRunState, script: &ScriptRef) -> BoxFuture<'static, ScriptOutcomeView>;
+    /// The folder [`WorkflowDeps::run_script`] runs the script in.
+    fn script_folder(&self, _script: &ScriptRef) -> Option<String> {
+        None
+    }
     fn notify(&self, run: &WorkflowRunState, text: &str);
+    /// unimux quits: a run does nothing more, and [`WorkflowRunner::resume_all`] goes on with it at the next start.
+    fn closing(&self) -> bool {
+        false
+    }
     /// Called one at a time, in the order of the changes; it must not change a run itself.
     fn changed(&self, run: &WorkflowRunState);
 }
@@ -233,7 +245,7 @@ impl WorkflowRunner {
     async fn resume(&self, run_id: &str) {
         let Some(gate) = self.gate(run_id) else { return };
         let _held = gate.lock().await;
-        if !self.take_interrupted(run_id) {
+        if self.deps.closing() || !self.take_interrupted(run_id) {
             return;
         }
         let effect = self.update(run_id, |run, now| match run.status {
@@ -352,7 +364,13 @@ impl WorkflowRunner {
         self.take_interrupted(run_id);
         let mut next = Some(first);
         while let Some(effect) = next {
+            if self.deps.closing() {
+                return;
+            }
             self.perform(run_id, effect).await;
+            if self.deps.closing() {
+                return;
+            }
             next = self.update(run_id, |run, now| (run.status == RunState::Running).then(|| run.begin_step(now)));
         }
     }
@@ -366,6 +384,9 @@ impl WorkflowRunner {
             Effect::Prompt(prompt) => {
                 let Some(step) = run.step() else { return };
                 let started = self.deps.start_prompt(&run, step, prompt).await;
+                if started.is_err() && self.deps.closing() {
+                    return;
+                }
                 self.update(run_id, |run, now| {
                     match started {
                         Ok(thread) => drop(run.thread_ids.insert(thread_key(step), thread)),
@@ -376,8 +397,20 @@ impl WorkflowRunner {
                 });
             }
             Effect::Script(script) => {
+                let folder = self.deps.script_folder(&script);
                 let outcome = self.deps.run_script(&run, &script).await;
-                self.update(run_id, |run, now| run.is_open().then(|| run.end_script(outcome, now)));
+                if !outcome.ok && self.deps.closing() {
+                    return;
+                }
+                let ran = !matches!(outcome.fail, Some(RefreshFailKind::Consent | RefreshFailKind::Start));
+                self.update(run_id, |run, now| {
+                    run.is_open().then(|| {
+                        if let Some(record) = run.record().filter(|_| ran) {
+                            record.folder = folder;
+                        }
+                        run.end_script(outcome, now);
+                    })
+                });
             }
         }
     }
@@ -651,6 +684,7 @@ impl WorkflowRunState {
                 notified: false,
                 output: None,
                 note: None,
+                folder: None,
             });
         }
     }

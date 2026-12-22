@@ -180,6 +180,7 @@ export const orchestrationMessages = {
   'To uruchomienie już się zakończyło.': ['This run is already over.', 'Diese Ausführung ist bereits beendet.', 'Esta ejecución ya ha terminado.', 'Cette exécution est déjà terminée.', 'Esta execução já terminou.'],
   'To uruchomienie zapisała nowsza wersja unimux.': ['This run was saved by a newer version of unimux.', 'Diese Ausführung wurde von einer neueren Version von unimux gespeichert.', 'Una versión más reciente de unimux guardó esta ejecución.', 'Cette exécution a été enregistrée par une version plus récente de unimux.', 'Esta execução foi guardada por uma versão mais recente do unimux.'],
   'Odrzuć krok': ['Reject', 'Ablehnen', 'Rechazar', 'Rejeter', 'Rejeitar'],
+  'Skrypt działał w folderze {path}.': ['The script ran in the folder {path}.', 'Das Skript lief im Ordner {path}.', 'El script se ejecutó en la carpeta {path}.', 'Le script s’est exécuté dans le dossier {path}.', 'O script foi executado na pasta {path}.'],
   'Ten krok nie czeka już na decyzję.': ['This step no longer waits for a decision.', 'Dieser Schritt wartet nicht mehr auf eine Entscheidung.', 'Este paso ya no espera una decisión.', 'Cette étape n’attend plus de décision.', 'Este passo já não espera uma decisão.'],
   'Komentarz (opcjonalny)': ['Comment (optional)', 'Kommentar (optional)', 'Comentario (opcional)', 'Commentaire (facultatif)', 'Comentário (opcional)'],
   'Zatrzymano': ['Stopped', 'Angehalten', 'Detenido', 'Arrêté', 'Parado'],
