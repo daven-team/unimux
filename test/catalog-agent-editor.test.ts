@@ -226,6 +226,14 @@ describe('agent editor', () => {
     expect(q('agent-editor-conflict')).toBeNull();
   });
 
+  it('marks only the skills the catalog does not know, not those of another project', async () => {
+    const problems = [{ code: 'unknownSkill' as const, field: 'unimux.skills', detail: 'gone' }];
+    files = [entry('unimux:reviewer', { problems }, { unimux: fields({ skills: ['lint', 'of-project-b', 'gone'] }) })];
+    await open({ agentRef: 'unimux:reviewer' });
+    const marked = [...q('agent-editor-skills').querySelectorAll('[title^="Not found"]')].map((el) => el.getAttribute('title'));
+    expect(marked).toEqual(['Not found: gone']);
+  });
+
   it('follows the file while nothing was typed', async () => {
     await open({ agentRef: 'unimux:reviewer' });
     files = [{ ...files[0], hash: 'other', def: { ...files[0].def, description: 'theirs' } }];

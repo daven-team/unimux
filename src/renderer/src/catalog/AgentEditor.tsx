@@ -247,7 +247,10 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
 
   const providers = [...new Set([...entries.filter((e) => e.scope === 'builtin').map(agentName), form.provider])];
   // A disabled skill is not offered, but one the agent already names is not missing.
-  const skillNames = [...new Set(skills.filter((s) => parseSkillRef(s.skillRef) && (s.enabled || form.skills.includes(s.name))).map((s) => s.name))];
+  const skillNames = new Set(skills.filter((s) => parseSkillRef(s.skillRef) && (s.enabled || form.skills.includes(s.name))).map((s) => s.name));
+  // An agent outside the projects may name a skill of any of them, and the list has only this project's: the catalog knows them all.
+  const unknownSkills = source?.problems.filter((p) => p.code === 'unknownSkill').map((p) => p.detail) ?? [];
+  for (const name of source?.def.unimux?.skills ?? []) if (!unknownSkills.includes(name)) skillNames.add(name);
   const servers = settings.mcpServers?.map((server) => server.name) ?? [];
   const subagents = [...new Set(entries
     .filter((e) => e.editable && e.agentRef !== (isNew ? null : source?.agentRef) && (e.scope === 'unimux' || e.scope === 'user' || e.scope === form.scope))
@@ -396,7 +399,7 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
           <NameList
             label={tr('Umiejętności')}
             names={form.skills}
-            options={skillNames}
+            options={[...skillNames]}
             none={tr('Nie ma jeszcze umiejętności')}
             onChange={(names) => change({ skills: names })}
             testId="agent-editor-skills"
