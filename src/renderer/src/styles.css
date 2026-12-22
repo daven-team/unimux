@@ -104,8 +104,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* The status badges of tabs and projects (a mark and a count): statusStyles.css. */
 
-.titlebar .spacer { flex: 1; align-self: stretch; }
-
 /* ── grid ──────────────────────────────────────────────────────────────── */
 .term-host { width: 100%; height: 100%; }
 .term-host .xterm { height: 100%; }
@@ -230,15 +228,6 @@ select option { background: #171717; color: var(--text); }
 .picon.xl.letter { font-size: 28px; }
 .sub-item { height: 28px; padding-left: 43px; font-size: 12.5px; }
 .sub-item svg { flex: none; }
-
-/* "+ Dodaj" in the tab bar: the strip's call to action, a steel-blue pill (like Cursor's "Agents Window" pill). */
-.tb-add {
-  -webkit-app-region: no-drag; height: 22px; display: inline-flex; align-items: center; gap: 5px; padding: 0 8px 0 9px; margin-left: 2px;
-  border: 0; border-radius: 11px; background: var(--btn-primary-bg); color: var(--btn-primary-fg); font-size: 12px; font-weight: 500; cursor: pointer;
-  transition: background .12s;
-}
-.tb-add:hover { background: var(--btn-primary-bg-hover); }
-.tb-add svg:last-child { opacity: .7; margin-left: -1px; }
 
 .panel-resizing, .panel-resizing * { cursor: col-resize !important; user-select: none !important; }
 .sidebar-content { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }

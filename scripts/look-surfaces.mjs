@@ -2,11 +2,13 @@
 // root whose painted colours must all be tokens, and what may paint other colours. Every restyle task appends its surfaces
 // here (ids unique, `gallery` first; test/verify-look.test.ts).
 //
-// LookSurface = { id, root, open(page, ctx), check?(page): Promise<string[]>, allow?: string[] }
+// LookSurface = { id, root, open(page, ctx), check?(page): Promise<string[]>, close?(page, ctx, shown), allow?: string[] }
 //   id     - the name used by `--only` and in the report (`<surface> <selector> <colour>`)
 //   root   - a CSS selector; every visible element under it is checked
-//   open   - brings the surface on screen (page: the connectPage client of scripts/tauri-app.mjs; ctx: LookContext)
+//   open   - brings the surface on screen (page: the connectPage client of scripts/tauri-app.mjs; ctx: LookContext); a surface
+//            in another window returns the client of that window's page, which is then read, checked and shot instead
 //   check  - optional extra checks; each returned string is reported as an offender of the surface
+//   close  - optional: puts back what the next surface would not expect (shown: the client that was read); also after a failure
 //   allow  - optional selectors whose elements (and their descendants) may paint colours outside the palette
 // LookContext = { dataDir, scratch, project, port }
 //
@@ -16,7 +18,7 @@ import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { scratchHome } from './app-env.mjs';
 import { tid, tidStart } from './testids.mjs';
-import { sleep, waitFor } from './tauri-app.mjs';
+import { connectPage, sleep, waitFor } from './tauri-app.mjs';
 
 const js = JSON.stringify;
 
@@ -276,7 +278,28 @@ async function openFindBar(page) {
   await waitFor(page, `!!document.querySelector(${js(tid('find-widget'))})`, 10000, 'the find bar');
 }
 
-/** @type {Array<{ id: string; root: string; open(page: any, ctx: any): Promise<void>; check?(page: any): Promise<string[]>; allow?: string[] }>} */
+/** Page-side source: the windows of detached tabs in the state (shared/detached.ts). */
+const DETACHED_WINDOWS = `(window.__mc.useStore.getState().s.detachedWindows ?? [])`;
+
+/**
+ * Moves the tab `key` (`file:<id>` or `grid:<id>`) to a new window the way its menu does and connects to the page of that window by
+ * its DevTools target id (the target URL carries `?detached=<window id>`).
+ */
+async function openDetached(page, ctx, key) {
+  const moved = await page.evaluate(`window.__mc.detach.detachKey(${js(key)}, 'menu')`);
+  if (!moved) throw new Error(`${key} did not go to its own window`);
+  const id = await waitFor(page, `${DETACHED_WINDOWS}[0]?.id`, 20000, 'the detached window in the state');
+  const deadline = Date.now() + 30000;
+  for (;;) {
+    const list = await fetch(`http://127.0.0.1:${ctx.port}/json/list`).then((r) => r.json()).catch(() => []);
+    const target = list.find((t) => t.type === 'page' && URL.canParse(t.url) && new URL(t.url).searchParams.get('detached') === id);
+    if (target) return connectPage(ctx.port, { match: target.id });
+    if (Date.now() > deadline) throw new Error(`no page for the detached window ${id}`);
+    await sleep(250);
+  }
+}
+
+/** @type {Array<{ id: string; root: string; open(page: any, ctx: any): Promise<any>; check?(page: any): Promise<string[]>; close?(page: any, ctx: any, shown: any): Promise<void>; allow?: string[] }>} */
 export const SURFACES = [
   {
     id: 'gallery',
@@ -722,5 +745,53 @@ export const SURFACES = [
       const box = document.querySelector(${js(tid('window-fallback'))}).getBoundingClientRect();
       return Math.abs(box.height - innerHeight) > 1 || Math.abs(box.width - innerWidth) > 1 ? ['the fallback is ' + box.width + 'x' + box.height + ', not the whole window'] : [];
     })()`),
+  },
+  {
+    // Plan 02 DS-6.9: a file tab in its own window: the title bar with the tab and "attach back" as in the main window, the editor
+    // under it to the bottom of the window. What the editor paints is checked by the editor's own surface, not here.
+    id: 'detached',
+    root: tid('detached-window'),
+    allow: ['.file-pane', '.file-type-icon'],
+    async open(page, ctx) {
+      await openApp(page);
+      await page.evaluate(`window.__mc.files.openFile('look', 'README.md').then(() => true)`);
+      const key = await page.evaluate(`'file:' + window.__mc.useFileStore.getState().activeFileId`);
+      const shown = await openDetached(page, ctx, key);
+      await waitFor(shown, `!!document.querySelector(${js(`${tid('detached-window')} ${tid('file-editor')}`)}) && window.__mc.useFileStore.getState().documents[0]?.status === 'ready'`, 60000, 'the file in the detached window');
+      await settle(shown);
+      return shown;
+    },
+    async check(shown) {
+      return shown.evaluate(`(() => {
+        ${TOKEN_PROBE}
+        const out = [];
+        const at = (id) => document.querySelector('[data-testid="' + id + '"]');
+        const bar = at('detached-titlebar'), tab = at('detached-tab'), attach = at('detached-attach');
+        if (!bar || !tab || !attach) return ['the title bar, its tab or "attach back" is missing'];
+        const bars = getComputedStyle(bar), tabs = getComputedStyle(tab);
+        if (bars.backgroundColor !== token('--surface-chrome')) out.push('the title bar is ' + bars.backgroundColor + ', not --surface-chrome');
+        if (bars.borderBottomColor !== token('--border-subtle')) out.push('the title bar line is ' + bars.borderBottomColor + ', not --border-subtle');
+        if (tabs.backgroundColor !== token('--surface-card')) out.push('the tab is ' + tabs.backgroundColor + ', not --surface-card');
+        const height = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--control-h-sm'));
+        for (const [name, el] of [['the tab', tab], ['"attach back"', attach]]) {
+          const box = el.getBoundingClientRect(), b = bar.getBoundingClientRect();
+          if (Math.abs(box.height - height) > 0.5) out.push(name + ' is ' + box.height + 'px high, not ' + height + 'px');
+          if (box.left < b.left || box.right > b.right - parseFloat(bars.paddingRight) + 0.5) out.push(name + ' leaves the title bar or runs under the caption buttons');
+        }
+        const body = document.querySelector('.file-pane')?.getBoundingClientRect();
+        if (!body || Math.abs(body.bottom - innerHeight) > 1 || Math.abs(body.top - bar.getBoundingClientRect().bottom) > 1) out.push('the file does not fill the window under the title bar');
+        return out;
+      })()`);
+    },
+    async close(page) {
+      // Back into the main window, and the file closed there: the next surface finds the grid alone.
+      await page.evaluate(`(${DETACHED_WINDOWS}.forEach((w) => window.__mc.detach.requestAttach(w.id)), true)`);
+      await waitFor(page, `${DETACHED_WINDOWS}.length === 0`, 20000, 'the tab back in the main window');
+      await waitFor(page, `(() => {
+        const files = window.__mc.useFileStore.getState().documents;
+        if (!files.length) return false;
+        return Promise.all(files.map((d) => window.__mc.files.closeFile(d.id))).then((closed) => closed.every(Boolean));
+      })()`, 20000, 'the file closed');
+    },
   },
 ];

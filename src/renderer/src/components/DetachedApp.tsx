@@ -40,13 +40,12 @@ import { openMenuAt, ContextMenuHost } from './ContextMenu';
 import { ErrorBoundary, PanelFallback, WindowFallback } from './ErrorBoundary';
 import { FileIcon } from './FileIcon';
 import { GridView } from './GridView';
-import { IChevron, IPlusBold, ITable, TGrid } from './icons';
 import { DbKindIcon } from './db/DbKindIcon';
-import { IAttachBack } from './detachIcons';
 import { LazyScreen } from './LazyScreen';
 import { Modals } from './Modals';
 import { StatusBadges } from './StatusBadges';
 import { useStatusCounts } from '../statusCounts';
+import { Button, EmptyState, Icon } from '../ui';
 import './detached.css';
 
 const loadFileEditor = () => import('./FileEditor').then((m) => ({ default: m.FileEditor }));
@@ -241,16 +240,23 @@ export function DetachedApp() {
   useAppliedAppearance();
   useShortcuts(kind === 'file' ? DETACHED_FILE_SHORTCUTS : DETACHED_GRID_SHORTCUTS);
   if (!ready) return failed ? <WindowFallback message={tr('Nie udało się wczytać danych aplikacji.')} retry={() => setFailed(false)} /> : <div className="app detached-app" />;
-  if (!entry) return <div className="app detached-app"><div className="detached-gone">{tr('Ta karta wróciła do głównego okna.')}</div></div>;
+  if (!entry) {
+    return (
+      <div className="app detached-app">
+        <div className="titlebar detached-titlebar" />
+        <EmptyState testId="detached-gone" className="detached-gone" icon="attach-back" title={tr('Ta karta wróciła do głównego okna.')} />
+      </div>
+    );
+  }
   return (
-    <div className="app detached-app">
+    <div data-testid="detached-window" className="app detached-app">
       <DetachedTitleBar />
       <div className="detached-body">
         {kind === 'grid'
           ? <div data-testid="terminal-workspace" className="terminal-workspace"><GridView /></div>
           : <div className="file-pane"><LazyScreen load={view === 'redis' ? loadRedisTab : view === 'db' ? loadDbTab : loadFileEditor} key={view} /></div>}
       </div>
-      <ErrorBoundary name="modals" fallback={(retry) => <PanelFallback retry={() => { setUi({ modal: null }); retry(); }} className="modal-failed" />}><Modals /></ErrorBoundary>
+      <ErrorBoundary name="modals" fallback={(retry) => <PanelFallback retry={() => { setUi({ modal: null }); retry(); }} />}><Modals /></ErrorBoundary>
       <ContextMenuHost />
     </div>
   );
@@ -275,7 +281,7 @@ function DetachedTitleBar() {
   const name = grid ? tab?.name ?? '' : entry.target.kind === 'file' ? entry.target.name : '';
   const outside = entry.target.kind === 'file' && !entry.target.projectId;
   const color = outside ? undefined : project?.color;
-  const icon = grid ? <TGrid /> : doc?.redis ? <DbKindIcon kind="redis" /> : doc?.db?.kind === 'table' ? <ITable />
+  const icon = grid ? <Icon name="grid" size={14} /> : doc?.redis ? <DbKindIcon kind="redis" /> : doc?.db?.kind === 'table' ? <Icon name="table" size={14} />
     : doc?.db ? <DbKindIcon kind={connection?.kind === 'mysql' || connection?.kind === 'sqlite' ? connection.kind : 'postgres'} flavor={connection?.flavor} /> : <FileIcon name={name} />;
   // A Redis tab is named after its connection: its view and DB say where it is ("cache · Pub/Sub · DB 0").
   const where = !outside ? project?.name : doc?.redis ? doc.relativePath : doc?.db ? connection?.name : hostLabel ? `${hostLabel}:${doc?.relativePath ?? ''}` : doc?.relativePath;
@@ -301,27 +307,27 @@ function DetachedTitleBar() {
   };
   return (
     <div data-testid="detached-titlebar" className="titlebar detached-titlebar">
-      <div className="detached-tab no-drag" {...dragProps} style={color ? { ['--project-color' as string]: color } : undefined}
+      <div data-testid="detached-tab" className="detached-tab no-drag" {...dragProps} style={color ? { ['--project-color' as string]: color } : undefined}
         title={tr('Przeciągnij na główne okno, aby przypiąć z powrotem')}>
-        {color && <span className="tab-project" aria-hidden="true" />}
+        {color && <span className="tab-project" data-user-color="" aria-hidden="true" />}
         <span className="tab-type-icon" aria-hidden="true">{icon}</span>
-        <span className="label">{name}</span>
-        {grid && tab && <span className="size">{describeLayout(tab.layout)}</span>}
+        <span className="detached-tab-label">{name}</span>
+        {grid && tab && <span className="detached-tab-size">{describeLayout(tab.layout)}</span>}
         {grid && tab && <StatusBadges counts={countsOf(tab.id)} />}
         {dirty && <span data-testid="tab-dirty" className="file-dirty" aria-label={tr('Niezapisane zmiany')}>●</span>}
       </div>
-      {where && <span className="detached-project" title={doc?.relativePath}>{where}</span>}
-      <div className="spacer" />
-      <div className="row no-drag detached-tools">
-        {grid && tab && <>
-          {/* 1.0.7: no grid-wide maximize button here: every cell has its own (and the shortcut stays), a lone square looked lost. */}
-          <button className="tb-add" title={titleWithShortcut(tr('Dodaj agenta do siatki'), 'agent.add')} onClick={(e) => agentMenu(e.currentTarget)}>
-            <IPlusBold />  {tr('Dodaj')} <IChevron />
-          </button>
-        </>}
-        <button data-testid="detached-attach" className="btn small detached-attach" title={tr('Przypnij kartę z powrotem do głównego okna')} onClick={() => void attachBack()}>
-          <IAttachBack /> {tr('Przypnij z powrotem')}
-        </button>
+      {where && <span data-testid="detached-project" className="detached-project" title={doc?.relativePath}>{where}</span>}
+      <div className="titlebar-spacer" />
+      <div className="detached-tools no-drag">
+        {/* 1.0.7: no grid-wide maximize button here: every cell has its own (and the shortcut stays), a lone square looked lost. */}
+        {grid && tab && (
+          <Button variant="primary" size="sm" icon="plus" iconRight="chevron-down" testId="detached-add" title={titleWithShortcut(tr('Dodaj agenta do siatki'), 'agent.add')} aria-haspopup="menu" onClick={(e) => agentMenu(e.currentTarget)}>
+            {tr('Dodaj')}
+          </Button>
+        )}
+        <Button size="sm" icon="attach-back" testId="detached-attach" title={tr('Przypnij kartę z powrotem do głównego okna')} onClick={() => void attachBack()}>
+          {tr('Przypnij z powrotem')}
+        </Button>
       </div>
     </div>
   );

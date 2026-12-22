@@ -12,7 +12,7 @@ export const DRAG_SELECTOR = '.titlebar';
  * take their own clicks.
  */
 export const NO_DRAG_SELECTOR = [
-  '.no-drag', 'button', '.tab', '.tb-btn', '.tb-add', '.update-pill', '.brand-trigger', '.updater-badge',
+  '.no-drag', 'button', '.tab', '.tb-btn', '.update-pill', '.brand-trigger', '.updater-badge',
   'input', 'textarea', 'select', 'a[href]', '[role="button"]', '[contenteditable="true"]', '[contenteditable=""]',
 ].join(', ');
 

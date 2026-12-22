@@ -210,28 +210,6 @@
       "roleOutsideUi": 1,
       "nativeButton": 4
     },
-    "components/detached.css": {
-      "color": 1,
-      "fontSize": 2,
-      "radius": 2,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/DetachedApp.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 1,
-      "roleOutsideUi": 0,
-      "nativeButton": 2
-    },
     "components/file-workspace.css": {
       "color": 25,
       "fontSize": 6,
@@ -1146,6 +1124,8 @@
     "components/ConversationSearch.tsx",
     "components/convExport.css",
     "components/ConvExportDialog.tsx",
+    "components/detached.css",
+    "components/DetachedApp.tsx",
     "components/errorBoundary.css",
     "components/ErrorBoundary.tsx",
     "components/fileDropZone.css",

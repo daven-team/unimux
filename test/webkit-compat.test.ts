@@ -227,7 +227,7 @@ describe('title bar drag area on macOS (WKWebView ignores -webkit-app-region)', 
     expect(selectors('drag')).toEqual([DRAG_SELECTOR]);
     const list = NO_DRAG_SELECTOR.split(',').map((s) => s.trim());
     // 1.3.0: the title bar controls are design system buttons (every `button` of the bar is a hole), the update pill is gone.
-    expect(selectors('no-drag').length).toBeGreaterThanOrEqual(3);
+    expect(selectors('no-drag').length).toBeGreaterThanOrEqual(2);
     for (const hole of selectors('no-drag')) expect(list).toContain(hole.replace(/^\.titlebar\s+/, ''));
   });
 

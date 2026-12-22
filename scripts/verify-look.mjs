@@ -5,7 +5,8 @@
 // `color` (of elements that paint text), `background-color`, the `border-*-color` of sides wider than 0, `outline-color` when
 // the outline is drawn, and SVG `fill`/`stroke` of every visible element under the surface root, and compares them with the
 // token palette. Skipped: the terminal canvas (`.xterm-screen`), the surface's `allow` selectors and the global ones below
-// (vendor marks, brand colours of theme/brandColors.ts, colours the user picked), each with its descendants.
+// (vendor marks, brand colours of theme/brandColors.ts, colours the user picked), each with its descendants. A surface in
+// another window of the app (a detached window) returns the page of that window from `open` and is read and shot there.
 //
 //   npm run build:check && node scripts/verify-look.mjs [--only id,id] [--features <MC_FEATURES value>] [--keep]
 //
@@ -223,16 +224,21 @@ async function run({ only, features, keep }) {
   try {
     page = await connectPage(port, { timeoutMs: 60000 });
     for (const surface of surfaces) {
+      let shown = page;
       try {
-        await surface.open(page, ctx);
+        shown = await surface.open(page, ctx) ?? page;
         const skip = [...SKIP, ...GLOBAL_ALLOW, ...(surface.allow ?? [])].join(',');
-        const entries = await page.evaluate(`(${collectColours.toString()})(${JSON.stringify(surface.root)}, ${JSON.stringify(skip)})`);
+        const entries = await shown.evaluate(`(${collectColours.toString()})(${JSON.stringify(surface.root)}, ${JSON.stringify(skip)})`);
         offenders.push(...offendersOf(surface.id, entries, palette));
-        if (surface.check) for (const line of await surface.check(page)) offenders.push(`${surface.id} ${line}`);
-        await screenshot(page, surface.root, join(shots, `${surface.id}.png`));
+        if (surface.check) for (const line of await surface.check(shown)) offenders.push(`${surface.id} ${line}`);
+        await screenshot(shown, surface.root, join(shots, `${surface.id}.png`));
       } catch (error) {
         offenders.push(`${surface.id} failed: ${error.message}`);
       }
+      if (surface.close) {
+        try { await surface.close(page, ctx, shown); } catch (error) { offenders.push(`${surface.id} failed to close: ${error.message}`); }
+      }
+      if (shown !== page) shown.close();
     }
   } finally {
     page?.close();
