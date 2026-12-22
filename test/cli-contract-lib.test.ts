@@ -34,7 +34,7 @@ describe('help', () => {
   });
   it('expects the flags of the CLI line, and warns about the commands beside it', () => {
     expect(expectedInHelp(row('grok'))).toEqual({ flags: ['--no-auto-update'], hints: ['update', 'login', 'agent'] });
-    expect(expectedInHelp(row('opencode')).flags).toEqual(['--model']);
+    expect(expectedInHelp(row('opencode')).flags).toEqual([]);
     expect(expectedInHelp(row('opencode')).hints).toEqual(expect.arrayContaining(['--session', 'auth', 'acp']));
     expect(expectedInHelp(row('antigravity')).flags).toEqual([]);
     expect(expectedInHelp({ ...row('gemini'), autoUpdateOff: { env: [], args: ['-c', 'x=false', '--quiet'] } }).flags).toEqual(['--model', '-c', '--quiet']);

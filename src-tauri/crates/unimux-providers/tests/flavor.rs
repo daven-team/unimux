@@ -21,8 +21,8 @@ fn tui_argv_follows_the_descriptor() {
 fn tui_argv_adds_resume_auto_update_off_and_the_prompt_file_in_order() {
     let opencode = registry().get("opencode").unwrap();
     let l = TuiLaunch { resume: Some("s1"), model: Some("m1"), updates_by_unimux: true, ..tl() };
-    // OpenCode switches its auto-update off through env only.
-    assert_eq!(tui_argv(opencode, &l).unwrap(), ["opencode", "--session", "s1", "--model", "m1"]);
+    // OpenCode switches its auto-update off through env only, and its TUI command has no model flag: the model is dropped.
+    assert_eq!(tui_argv(opencode, &l).unwrap(), ["opencode", "--session", "s1"]);
     // No resume template (Grok): the session id is dropped; no model flag: the model is dropped.
     let grok = registry().get("grok").unwrap();
     assert_eq!(tui_argv(grok, &l).unwrap(), ["grok", "--no-auto-update"]);

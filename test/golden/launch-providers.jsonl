@@ -1,6 +1,6 @@
 {"fn":"buildCliCommand","profile":{"cli":"opencode","args":""},"options":{"shell":"pwsh"},"out":"opencode"}
 {"fn":"buildCliCommand","profile":{"cli":"opencode","args":"--verbose"},"options":{"shell":"bash"},"out":"opencode --verbose"}
-{"fn":"buildCliCommand","profile":{"cli":"opencode","args":"--model old --yolo"},"options":{"shell":"pwsh","model":"anthropic/claude-sonnet-4"},"out":"opencode --model anthropic/claude-sonnet-4 --yolo"}
+{"fn":"buildCliCommand","profile":{"cli":"opencode","args":"--model old --yolo"},"options":{"shell":"pwsh","model":"anthropic/claude-sonnet-4"},"out":"opencode --yolo"}
 {"fn":"buildCliCommand","profile":{"cli":"opencode","args":""},"options":{"shell":"pwsh","model":"a; rm"},"out":{"error":"Invalid model name."}}
 {"fn":"buildCliCommand","profile":{"cli":"opencode","args":""},"options":{"shell":"bash","model":"a b"},"out":{"error":"Invalid model name."}}
 {"fn":"buildCliCommand","profile":{"cli":"opencode","args":""},"options":{"shell":"cmd","updatesByUnimux":true},"out":"opencode"}
