@@ -1,7 +1,6 @@
 /** What went wrong with a request to the chat service, in words. */
-import { agentModeChatMessages } from '../../../shared/agentModeChatMessages';
 import type { ChatErrorCode } from '../../../shared/chat';
-import type { MessageKey } from '../../../shared/i18n';
+import { isMessageKey, type MessageKey } from '../../../shared/i18n';
 
 const TEXTS: Record<ChatErrorCode, MessageKey> = {
   capReached: 'Osiągnięto limit aktywnych sesji',
@@ -32,10 +31,8 @@ export interface ChatFailure {
   key?: string;
 }
 
-const isKnown = (key: string | undefined): key is keyof typeof agentModeChatMessages => key !== undefined && Object.hasOwn(agentModeChatMessages, key);
-
 /** Why the service says it failed, else the text of the code. */
-export const failureText = ({ code, key }: ChatFailure): MessageKey => (isKnown(key) ? key : chatErrorText(code));
+export const failureText = ({ code, key }: ChatFailure): MessageKey => (key !== undefined && isMessageKey(key) ? key : chatErrorText(code));
 
 /** A failed request as an exception, for callers that hand the result on. */
 export class ChatRequestError extends Error {

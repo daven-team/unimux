@@ -13,6 +13,14 @@ export function translate(language: Language, key: MessageKey, params: MessagePa
   return message.replace(/\{(\w+)\}/g, (token, name: string) => String(params[name] ?? token));
 }
 
+/**
+ * Whether a key from the backend can be shown. The app build fills its tables per language (vite.messages.ts), so they are
+ * empty while only Polish was used: no row is missed then, as the key itself is the Polish text.
+ */
+export function isMessageKey(key: string): key is MessageKey {
+  return Object.hasOwn(messages, key) || Object.keys(messages).length === 0;
+}
+
 export function translateError(language: Language, message: string): string {
   return Object.hasOwn(messages, message) ? translate(language, message as MessageKey) : message;
 }
