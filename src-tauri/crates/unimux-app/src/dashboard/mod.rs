@@ -17,6 +17,8 @@ use unimux_ipc::{Events, Scope};
 use crate::context::AppContext;
 use crate::lifecycle::wind_down::phase;
 
+pub mod scheme;
+
 /// The results of refresh scripts wait this long, so that they are saved together.
 const FLUSH_AFTER: Duration = if cfg!(test) { Duration::from_millis(50) } else { Duration::from_secs(60) };
 /// The budget of the quit's last write.
@@ -29,6 +31,8 @@ pub struct DashboardService {
     crash: Arc<RollingLog>,
     /// A task that will flush the store is waiting.
     flush_waits: AtomicBool,
+    /// The HTML pages the user let run.
+    run_nonces: scheme::RunNonces,
 }
 
 impl DashboardService {
@@ -56,7 +60,14 @@ impl DashboardService {
         } else if store.damaged() {
             crash.warn("dashboard: the file is damaged, an empty dashboard is shown (the file is kept as a backup)");
         }
-        Arc::new_cyclic(|me| DashboardService { me: me.clone(), store, events, crash, flush_waits: AtomicBool::new(false) })
+        Arc::new_cyclic(|me| DashboardService {
+            me: me.clone(),
+            store,
+            events,
+            crash,
+            flush_waits: AtomicBool::new(false),
+            run_nonces: scheme::RunNonces::default(),
+        })
     }
 
     pub fn snapshot(&self) -> Dashboard {

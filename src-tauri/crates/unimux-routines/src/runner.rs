@@ -1,0 +1,665 @@
+//! Workflow runs: the steps of a workflow one after the other, with a state file per run that a restart of unimux goes on
+//! from. The JSON shapes are mirrored in `src/shared/workflows.ts`.
+
+use crate::condition::{eval_condition, parse_condition};
+use crate::model::{ScriptOutcomeView, ScriptRef};
+use crate::outputs::{OutputDecl, answer_format, check_answer, parse_answer_text, parse_outputs};
+use crate::workflow::{PromptTarget, Step, Workflow, render_template, validate_workflow};
+use futures::future::{BoxFuture, join_all};
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use unimux_core::json_file::{ensure_private_dir, write_private_file};
+use unimux_core::utf16::js_trim;
+
+/// The `version` of a state file.
+const FILE_VERSION: u32 = 1;
+/// Finished runs that are kept for each workflow.
+const KEPT_RUNS: usize = 20;
+
+// Polish keys of `src/shared/orchestrationMessages.ts`.
+const NOT_SENT: &str = "Nie udało się wysłać polecenia do agenta.";
+const TURN_FAILED: &str = "Tura agenta nie powiodła się.";
+const TURN_LOST: &str = "Praca agenta została dwa razy przerwana zamknięciem unimux.";
+const BAD_ANSWER: &str = "Agent nie podał odpowiedzi w oczekiwanym formacie.";
+const SCRIPT_FAILED: &str = "Skrypt nie powiódł się.";
+const CONDITION_FAILED: &str = "Nie udało się sprawdzić warunku.";
+const NOT_SAVED: &str = "Nie udało się zapisać stanu przepływu pracy.";
+
+// What agents read stays English.
+const RESTARTED: &str = "unimux was restarted; finish this step.";
+const NOT_RUNNING: &str = "This step is not running.";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowRunState {
+    pub run_id: String,
+    pub workflow_id: String,
+    pub workflow_version: u32,
+    pub project_id: String,
+    /// The steps of the version the run started with.
+    pub steps: Vec<Step>,
+    pub vars: BTreeMap<String, Value>,
+    /// The path to the current step; at a branch 0 is `then_steps` and 1 is `else_steps`.
+    pub cursor: Vec<usize>,
+    pub status: RunState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_step: Option<String>,
+    pub log: Vec<StepRecord>,
+    pub started_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<i64>,
+    /// A Polish message key; the note of the failed step says more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// The agent of the current prompt step was already asked for its answers again.
+    pub retry_used: bool,
+    /// The current prompt step was already sent again after a restart.
+    pub resent: bool,
+    /// What [`WorkflowDeps::start_prompt`] answered: by agent, as an agent keeps its thread for the whole run, and by step for
+    /// steps in a cell.
+    pub thread_ids: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RunState {
+    Running,
+    WaitingTurn,
+    WaitingApproval,
+    Completed,
+    /// By a condition that was false or a rejected approval.
+    Stopped,
+    Failed,
+    Cancelled,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StepRecord {
+    pub step_id: String,
+    /// "running", "completed", "failed", "rejected" or "cancelled".
+    pub status: String,
+    pub started_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<i64>,
+    pub notified: bool,
+    /// The answers of a prompt, the result of a condition or branch, the last line of a script, or the text that a
+    /// notification or approval showed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<Value>,
+    /// What the user wrote at an approval, or why the step failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+pub trait WorkflowDeps: Send + Sync {
+    fn now_ms(&self) -> i64;
+    /// Starts a turn and answers the thread id, or "cell:<id>". The future must not wait for the end of that turn:
+    /// [`WorkflowRunner::turn_finished`] waits for the future.
+    fn start_prompt(&self, run: &WorkflowRunState, step: &Step, prompt: String) -> BoxFuture<'static, Result<String, String>>;
+    fn run_script(&self, run: &WorkflowRunState, script: &ScriptRef) -> BoxFuture<'static, ScriptOutcomeView>;
+    fn notify(&self, run: &WorkflowRunState, text: &str);
+    /// Called one at a time, in the order of the changes; it must not change a run itself.
+    fn changed(&self, run: &WorkflowRunState);
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunError {
+    /// The workflow has an open run.
+    Busy,
+    /// A Polish message key.
+    Invalid(String),
+    NotFound,
+}
+
+pub struct WorkflowRunner {
+    dir: PathBuf,
+    deps: Arc<dyn WorkflowDeps>,
+    /// In the order they started.
+    runs: Mutex<Vec<Entry>>,
+    /// Keeps the calls of [`WorkflowDeps::changed`] in order.
+    announcing: Mutex<()>,
+}
+
+struct Entry {
+    state: WorkflowRunState,
+    /// Held by whoever moves the run from step to step. Only [`WorkflowRunner::cancel`] does without it.
+    gate: Arc<tokio::sync::Mutex<()>>,
+    /// Open since an earlier start of unimux: [`WorkflowRunner::resume_all`] has to go on with it.
+    interrupted: bool,
+}
+
+/// What a step needs from outside. The state that asks for it is on disk before it happens.
+enum Effect {
+    None,
+    Prompt(String),
+    Script(ScriptRef),
+    Notify(String),
+}
+
+impl WorkflowRunner {
+    /// Reads the runs of `runs_dir`; the open ones wait for [`WorkflowRunner::resume_all`].
+    pub fn new(runs_dir: PathBuf, deps: Arc<dyn WorkflowDeps>) -> Arc<WorkflowRunner> {
+        let entry = |state: WorkflowRunState| Entry { interrupted: state.is_open(), state, gate: Arc::default() };
+        let runs = load(&runs_dir).into_iter().map(entry).collect();
+        Arc::new(WorkflowRunner { dir: runs_dir, deps, runs: Mutex::new(runs), announcing: Mutex::new(()) })
+    }
+
+    /// Runs the workflow up to the first step that waits, and answers the id of the run.
+    pub async fn start(&self, wf: &Workflow, vars: BTreeMap<String, Value>) -> Result<String, RunError> {
+        validate_workflow(wf).map_err(RunError::Invalid)?;
+        let run_id = uuid::Uuid::new_v4().to_string();
+        let state = WorkflowRunState {
+            run_id: run_id.clone(),
+            workflow_id: wf.id.clone(),
+            workflow_version: wf.version,
+            project_id: wf.project_id.clone(),
+            steps: wf.steps.clone(),
+            vars,
+            cursor: vec![0],
+            status: RunState::Running,
+            current_step: None,
+            log: Vec::new(),
+            started_at: self.deps.now_ms(),
+            ended_at: None,
+            error: None,
+            retry_used: false,
+            resent: false,
+            thread_ids: BTreeMap::new(),
+            worktree: None,
+        };
+        let gate = Arc::new(tokio::sync::Mutex::new(()));
+        let _held = gate.lock().await;
+        {
+            let mut runs = self.runs.lock();
+            if runs.iter().any(|entry| entry.state.workflow_id == wf.id && entry.state.is_open()) {
+                return Err(RunError::Busy);
+            }
+            self.save(&state).map_err(|_| RunError::Invalid(NOT_SAVED.into()))?;
+            runs.push(Entry { state, gate: gate.clone(), interrupted: false });
+        }
+        self.announce(&run_id);
+        self.drive(&run_id, Effect::None).await;
+        Ok(run_id)
+    }
+
+    /// Goes on with the runs that the end of the last unimux process interrupted. A lost turn is sent again once; an approval
+    /// keeps waiting without a new notification.
+    pub async fn resume_all(&self) {
+        let runs = self.runs.lock().iter().filter(|entry| entry.interrupted).map(|e| e.state.run_id.clone()).collect::<Vec<_>>();
+        join_all(runs.iter().map(|run_id| self.resume(run_id))).await;
+    }
+
+    async fn resume(&self, run_id: &str) {
+        let Some(gate) = self.gate(run_id) else { return };
+        let _held = gate.lock().await;
+        if !self.take_interrupted(run_id) {
+            return;
+        }
+        let effect = self.update(run_id, |run, now| match run.status {
+            RunState::Running => Some(Effect::None),
+            RunState::WaitingTurn if run.resent => {
+                run.fail(TURN_LOST, None, now);
+                Some(Effect::None)
+            }
+            RunState::WaitingTurn => {
+                run.resent = true;
+                let mut prompt = format!("{}\n\n{RESTARTED}", run.prompt());
+                if run.retry_used {
+                    prompt = format!("{prompt}\n\n{}", how_to_answer(&run.outputs()));
+                }
+                Some(Effect::Prompt(prompt))
+            }
+            _ => None,
+        });
+        if let Some(effect) = effect {
+            self.drive(run_id, effect).await;
+        }
+    }
+
+    /// The turn of a prompt step ended; `ok` is false when it failed or was interrupted.
+    pub async fn turn_finished(&self, run_id: &str, step_id: &str, last_text: Option<String>, ok: bool) {
+        let Some(gate) = self.gate(run_id) else { return };
+        let _held = gate.lock().await;
+        let effect = self.update(run_id, |run, now| {
+            run.waits_at(RunState::WaitingTurn, step_id).then(|| run.end_turn(last_text.as_deref().unwrap_or_default(), ok, now))
+        });
+        if let Some(effect) = effect {
+            self.drive(run_id, effect).await;
+        }
+    }
+
+    /// The typed answers of the running prompt step. The last ones count, once the turn ends. `Err` tells the agent what is
+    /// wrong.
+    pub fn answer(&self, run_id: &str, step_id: &str, values: Map<String, Value>) -> Result<(), Vec<String>> {
+        let mut problems = vec![NOT_RUNNING.to_string()];
+        let taken = self.update(run_id, |run, _| {
+            if !run.waits_at(RunState::WaitingTurn, step_id) {
+                return None;
+            }
+            match check_answer(&run.outputs(), &values) {
+                Ok(answer) => run.record()?.output = Some(json!(answer)),
+                Err(wrong) => {
+                    problems = wrong;
+                    return None;
+                }
+            }
+            Some(())
+        });
+        taken.ok_or(problems)
+    }
+
+    /// The decision of the user; false when the run does not wait for it (any more).
+    pub async fn approve(&self, run_id: &str, step_id: &str, approve: bool, note: Option<String>) -> bool {
+        let Some(gate) = self.gate(run_id) else { return false };
+        let _held = gate.lock().await;
+        let decided = self.update(run_id, |run, now| {
+            if !run.waits_at(RunState::WaitingApproval, step_id) {
+                return None;
+            }
+            if approve {
+                run.status = RunState::Running;
+                run.close_record("completed", note, now);
+                run.advance();
+            } else {
+                run.close_record("rejected", note, now);
+                run.end(RunState::Stopped, now);
+            }
+            Some(())
+        });
+        if decided.is_some() {
+            self.drive(run_id, Effect::None).await;
+        }
+        decided.is_some()
+    }
+
+    /// Ends an open run at once. A prompt or script that is being started is not taken back; when it was a prompt, its
+    /// thread is added to the run later.
+    pub async fn cancel(&self, run_id: &str) -> bool {
+        let cancelled = self.update(run_id, |run, now| {
+            run.is_open().then(|| {
+                run.close_record("cancelled", None, now);
+                run.end(RunState::Cancelled, now);
+            })
+        });
+        cancelled.is_some()
+    }
+
+    /// Notes the folder a run works in instead of the project's; [`WorkflowDeps::start_prompt`] may call it.
+    pub fn set_worktree(&self, run_id: &str, worktree: Option<String>) -> bool {
+        let noted = self.update(run_id, |run, _| {
+            run.worktree = worktree;
+            Some(())
+        });
+        noted.is_some()
+    }
+
+    /// The newest first.
+    pub fn runs(&self, workflow_id: Option<&str>) -> Vec<WorkflowRunState> {
+        let runs = self.runs.lock();
+        let wanted = |run: &&WorkflowRunState| workflow_id.is_none_or(|id| run.workflow_id == id);
+        runs.iter().rev().map(|entry| &entry.state).filter(wanted).cloned().collect()
+    }
+
+    /// Goes from step to step until the run waits or ends. The caller holds the gate.
+    async fn drive(&self, run_id: &str, first: Effect) {
+        self.take_interrupted(run_id);
+        let mut next = Some(first);
+        while let Some(effect) = next {
+            self.perform(run_id, effect).await;
+            next = self.update(run_id, |run, now| (run.status == RunState::Running).then(|| run.begin_step(now)));
+        }
+    }
+
+    async fn perform(&self, run_id: &str, effect: Effect) {
+        // Cancelled a moment ago?
+        let Some(run) = self.run(run_id).filter(WorkflowRunState::is_open) else { return };
+        match effect {
+            Effect::None => {}
+            Effect::Notify(text) => self.deps.notify(&run, &text),
+            Effect::Prompt(prompt) => {
+                let Some(step) = run.step() else { return };
+                let started = self.deps.start_prompt(&run, step, prompt).await;
+                self.update(run_id, |run, now| {
+                    match started {
+                        Ok(thread) => drop(run.thread_ids.insert(thread_key(step), thread)),
+                        Err(error) if run.is_open() => run.fail(NOT_SENT, Some(error), now),
+                        Err(_) => return None,
+                    }
+                    Some(())
+                });
+            }
+            Effect::Script(script) => {
+                let outcome = self.deps.run_script(&run, &script).await;
+                self.update(run_id, |run, now| run.is_open().then(|| run.end_script(outcome, now)));
+            }
+        }
+    }
+
+    /// Changes a run, writes its file and tells the app. `change` answers `None` when it changed nothing. When the file cannot
+    /// be written, an open run fails and the answer is `None`, so what should have followed does not happen.
+    fn update<T>(&self, run_id: &str, change: impl FnOnce(&mut WorkflowRunState, i64) -> Option<T>) -> Option<T> {
+        let now = self.deps.now_ms();
+        let result = {
+            let mut runs = self.runs.lock();
+            let run = &mut runs.iter_mut().find(|entry| entry.state.run_id == run_id)?.state;
+            let mut result = Some(change(run, now)?);
+            if let Err(error) = self.save(run)
+                && run.is_open()
+            {
+                run.fail(NOT_SAVED, Some(error.to_string()), now);
+                result = None;
+            }
+            if !run.is_open() {
+                let workflow_id = run.workflow_id.clone();
+                self.forget_old(&mut runs, &workflow_id);
+            }
+            result
+        };
+        self.announce(run_id);
+        result
+    }
+
+    fn save(&self, run: &WorkflowRunState) -> io::Result<()> {
+        #[derive(Serialize)]
+        struct File<'a> {
+            version: u32,
+            #[serde(flatten)]
+            run: &'a WorkflowRunState,
+        }
+        ensure_private_dir(&self.dir)?;
+        write_private_file(&self.file(&run.run_id), &serde_json::to_string(&File { version: FILE_VERSION, run })?)
+    }
+
+    fn file(&self, run_id: &str) -> PathBuf {
+        self.dir.join(format!("{run_id}.json"))
+    }
+
+    fn forget_old(&self, runs: &mut Vec<Entry>, workflow_id: &str) {
+        let finished = |entry: &Entry| entry.state.workflow_id == workflow_id && !entry.state.is_open();
+        let mut surplus = runs.iter().filter(|entry| finished(entry)).count().saturating_sub(KEPT_RUNS);
+        runs.retain(|entry| {
+            let old = surplus > 0 && finished(entry);
+            if old {
+                surplus -= 1;
+                // A file that stays is read at the next start and counted again.
+                let _ = std::fs::remove_file(self.file(&entry.state.run_id));
+            }
+            !old
+        });
+    }
+
+    fn announce(&self, run_id: &str) {
+        let _in_order = self.announcing.lock();
+        // Read only now: another change may have been faster, and an older state must not come after a newer one.
+        if let Some(run) = self.run(run_id) {
+            self.deps.changed(&run);
+        }
+    }
+
+    fn run(&self, run_id: &str) -> Option<WorkflowRunState> {
+        self.runs.lock().iter().map(|entry| &entry.state).find(|run| run.run_id == run_id).cloned()
+    }
+
+    fn gate(&self, run_id: &str) -> Option<Arc<tokio::sync::Mutex<()>>> {
+        self.runs.lock().iter().find(|entry| entry.state.run_id == run_id).map(|entry| entry.gate.clone())
+    }
+
+    fn take_interrupted(&self, run_id: &str) -> bool {
+        let mut runs = self.runs.lock();
+        runs.iter_mut().find(|entry| entry.state.run_id == run_id).is_some_and(|entry| std::mem::take(&mut entry.interrupted))
+    }
+}
+
+impl WorkflowRunState {
+    pub fn is_open(&self) -> bool {
+        matches!(self.status, RunState::Running | RunState::WaitingTurn | RunState::WaitingApproval)
+    }
+
+    fn waits_at(&self, status: RunState, step_id: &str) -> bool {
+        self.status == status && self.current_step.as_deref() == Some(step_id)
+    }
+
+    /// The step of the cursor; `None` behind the last one.
+    fn step(&self) -> Option<&Step> {
+        step_at(&self.steps, &self.cursor)
+    }
+
+    /// The prompt of the current step with its variables.
+    fn prompt(&self) -> String {
+        match self.step() {
+            Some(Step::Prompt { template, .. }) => render_template(template, &self.vars),
+            _ => String::new(),
+        }
+    }
+
+    fn outputs(&self) -> Vec<OutputDecl> {
+        match self.step() {
+            Some(Step::Prompt { outputs, .. }) => parse_outputs(outputs).unwrap_or_default(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Begins the step of the cursor, or ends the run behind the last one. Steps that need nothing from outside are done here.
+    fn begin_step(&mut self, now: i64) -> Effect {
+        let Some(step) = self.step().cloned() else {
+            self.current_step = None;
+            self.end(RunState::Completed, now);
+            return Effect::None;
+        };
+        self.current_step = Some(step.id().into());
+        self.open_record(step.id(), now);
+        match step {
+            Step::Prompt { .. } => {
+                (self.retry_used, self.resent) = (false, false);
+                self.status = RunState::WaitingTurn;
+                return Effect::Prompt(self.prompt());
+            }
+            Step::Condition { expr, .. } => {
+                if let Some(met) = self.decide(&expr, now) {
+                    if met { self.advance() } else { self.end(RunState::Stopped, now) }
+                }
+            }
+            Step::Branch { expr, .. } => {
+                if let Some(met) = self.decide(&expr, now) {
+                    self.cursor.extend([usize::from(!met), 0]);
+                    self.leave_finished_blocks();
+                }
+            }
+            Step::Approval { text, .. } => {
+                self.status = RunState::WaitingApproval;
+                return self.show(&text);
+            }
+            Step::Notify { text, .. } => {
+                let effect = self.show(&text);
+                // Done before the user sees it: a restart in between must not show it twice.
+                self.close_record("completed", None, now);
+                self.advance();
+                return effect;
+            }
+            Step::Script { script, .. } => return Effect::Script(script),
+        }
+        Effect::None
+    }
+
+    fn show(&mut self, text: &str) -> Effect {
+        let text = render_template(text, &self.vars);
+        if let Some(record) = self.record() {
+            record.notified = true;
+            record.output = Some(text.as_str().into());
+        }
+        Effect::Notify(text)
+    }
+
+    /// Evaluates the condition of the current step; when that is not possible the run has failed.
+    fn decide(&mut self, expr: &str, now: i64) -> Option<bool> {
+        match parse_condition(expr).and_then(|condition| eval_condition(&condition, &self.vars)) {
+            Ok(met) => {
+                self.record()?.output = Some(met.into());
+                self.close_record("completed", None, now);
+                Some(met)
+            }
+            Err(error) => {
+                self.fail(CONDITION_FAILED, Some(error), now);
+                None
+            }
+        }
+    }
+
+    fn end_turn(&mut self, last_text: &str, ok: bool, now: i64) -> Effect {
+        if !ok {
+            self.fail(TURN_FAILED, None, now);
+            return Effect::None;
+        }
+        let outputs = self.outputs();
+        let given = self.record().and_then(|record| record.output.as_ref()?.as_object().cloned());
+        let answer = match given {
+            Some(answer) => Ok(answer.into_iter().collect()),
+            None => parse_answer_text(&outputs, last_text),
+        };
+        match answer {
+            Ok(answer) => {
+                if let Some(record) = self.record().filter(|_| !outputs.is_empty()) {
+                    record.output = Some(json!(answer));
+                }
+                self.vars.extend(answer);
+                self.status = RunState::Running;
+                self.close_record("completed", None, now);
+                self.advance();
+                Effect::None
+            }
+            Err(problems) if self.retry_used => {
+                self.fail(BAD_ANSWER, Some(problems.join("\n")), now);
+                Effect::None
+            }
+            Err(problems) => {
+                self.retry_used = true;
+                let problems = problems.join("\n");
+                Effect::Prompt(format!("The answers of this step are not complete:\n{problems}\n\n{}", how_to_answer(&outputs)))
+            }
+        }
+    }
+
+    fn end_script(&mut self, outcome: ScriptOutcomeView, now: i64) {
+        if !outcome.ok {
+            let kind = || json!(outcome.fail).as_str().map(str::to_string);
+            self.fail(SCRIPT_FAILED, outcome.message.clone().or_else(kind), now);
+            return;
+        }
+        let line = outcome.stdout.lines().map(js_trim).rfind(|line| !line.is_empty()).unwrap_or_default();
+        if let Some(Step::Script { output: Some(name), .. }) = self.step() {
+            let name = name.clone();
+            self.vars.insert(name, line.into());
+        }
+        if let Some(record) = self.record() {
+            record.output = Some(line.into());
+        }
+        self.close_record("completed", None, now);
+        self.advance();
+    }
+
+    /// The record of the current step.
+    fn record(&mut self) -> Option<&mut StepRecord> {
+        self.log.last_mut().filter(|record| record.ended_at.is_none())
+    }
+
+    /// A step that a restart begins again keeps its record.
+    fn open_record(&mut self, step_id: &str, now: i64) {
+        if self.record().is_none_or(|record| record.step_id != step_id) {
+            self.log.push(StepRecord {
+                step_id: step_id.into(),
+                status: "running".into(),
+                started_at: now,
+                ended_at: None,
+                notified: false,
+                output: None,
+                note: None,
+            });
+        }
+    }
+
+    fn close_record(&mut self, status: &str, note: Option<String>, now: i64) {
+        if let Some(record) = self.record() {
+            record.status = status.into();
+            record.ended_at = Some(now);
+            record.note = note;
+        }
+    }
+
+    fn end(&mut self, status: RunState, now: i64) {
+        self.status = status;
+        self.ended_at = Some(now);
+    }
+
+    /// `error` is a message key, `note` says more.
+    fn fail(&mut self, error: &str, note: Option<String>, now: i64) {
+        self.close_record("failed", note, now);
+        self.error = Some(error.into());
+        self.end(RunState::Failed, now);
+    }
+
+    fn advance(&mut self) {
+        if let Some(index) = self.cursor.last_mut() {
+            *index += 1;
+        }
+        self.leave_finished_blocks();
+    }
+
+    /// Behind the last step of a block the run goes on behind its branch.
+    fn leave_finished_blocks(&mut self) {
+        while self.cursor.len() > 2 && self.step().is_none() {
+            self.cursor.truncate(self.cursor.len() - 2);
+            if let Some(index) = self.cursor.last_mut() {
+                *index += 1;
+            }
+        }
+    }
+}
+
+fn step_at<'a>(steps: &'a [Step], cursor: &[usize]) -> Option<&'a Step> {
+    let (index, inside) = cursor.split_first()?;
+    let step = steps.get(*index)?;
+    match (inside, step) {
+        ([], step) => Some(step),
+        ([block, rest @ ..], Step::Branch { then_steps, else_steps, .. }) => {
+            step_at(if *block == 0 { then_steps } else { else_steps }, rest)
+        }
+        _ => None,
+    }
+}
+
+fn thread_key(step: &Step) -> String {
+    match step {
+        Step::Prompt { target: PromptTarget::Agent { agent_ref }, .. } => agent_ref.clone(),
+        step => step.id().into(),
+    }
+}
+
+fn how_to_answer(outputs: &[OutputDecl]) -> String {
+    format!("End your reply with these lines, each with its value after the colon:\n{}", answer_format(outputs))
+}
+
+/// The runs of the folder in the order they started. A file that is broken or was written by a newer unimux stays as it is and
+/// is left out.
+fn load(dir: &Path) -> Vec<WorkflowRunState> {
+    let Ok(entries) = dir.read_dir() else { return Vec::new() };
+    let mut runs: Vec<_> = entries.flatten().filter_map(|entry| read(&entry.path())).collect();
+    runs.sort_by_key(|run| run.started_at);
+    runs
+}
+
+fn read(file: &Path) -> Option<WorkflowRunState> {
+    let run_id = file.file_name()?.to_str()?.strip_suffix(".json")?;
+    let state: Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
+    if state["version"] != FILE_VERSION {
+        return None;
+    }
+    serde_json::from_value(state).ok().filter(|run: &WorkflowRunState| run.run_id == run_id)
+}

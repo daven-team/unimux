@@ -34,11 +34,16 @@ export interface Workflow {
 export type WorkflowRunStatus = 'running' | 'waitingTurn' | 'waitingApproval' | 'completed' | 'stopped' | 'failed' | 'cancelled';
 export interface WorkflowStepRecord {
   stepId: string;
-  status: string;
+  status: 'running' | 'completed' | 'failed' | 'rejected' | 'cancelled';
   startedAt: number;
   endedAt?: number;
   notified: boolean;
+  /**
+   * The answers of a prompt, the result of a condition or branch, the last line of a script, or the text that a notification
+   * or approval showed.
+   */
   output?: unknown;
+  /** What the user wrote at an approval, or why the step failed. */
   note?: string;
 }
 export interface WorkflowRunState {
@@ -56,9 +61,11 @@ export interface WorkflowRunState {
   log: WorkflowStepRecord[];
   startedAt: number;
   endedAt?: number;
+  /** A message key; the note of the failed step says more. */
   error?: string;
   retryUsed: boolean;
   resent: boolean;
+  /** "thread id" or "cell:<id>" by agent, or by step for steps in a cell. */
   threadIds: Record<string, string>;
   worktree?: string;
 }

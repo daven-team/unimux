@@ -1,0 +1,531 @@
+//! The workflow runner over fake deps: what an agent, a script and the user see, also across a restart of unimux.
+
+use futures::future::BoxFuture;
+use parking_lot::Mutex;
+use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
+use tokio::sync::Semaphore;
+use unimux_routines::{
+    PromptTarget, RunError, RunState, ScriptOutcomeView, ScriptRef, Step, Trigger, Workflow, WorkflowDeps, WorkflowRunState,
+    WorkflowRunner,
+};
+
+struct FakeWfDeps {
+    dir: PathBuf,
+    /// Keeps the folder of [`runner`] until the test ends.
+    _own_dir: Option<tempfile::TempDir>,
+    clock: AtomicI64,
+    prompts: Mutex<Vec<String>>,
+    notifications: Mutex<Vec<String>>,
+    /// The state file at the time of each prompt, notification and script.
+    files: Mutex<Vec<Value>>,
+    changes: Mutex<Vec<RunState>>,
+    script: Mutex<ScriptOutcomeView>,
+    prompt_error: Mutex<Option<String>>,
+    /// Prompts and scripts take a permit before they answer.
+    gate: Arc<Semaphore>,
+}
+
+impl FakeWfDeps {
+    fn prompts(&self) -> Vec<String> {
+        self.prompts.lock().clone()
+    }
+
+    fn notifications(&self) -> Vec<String> {
+        self.notifications.lock().clone()
+    }
+
+    fn set_script(&self, stdout: &str) {
+        self.script.lock().stdout = stdout.into();
+    }
+
+    /// Prompts and scripts hang until [`FakeWfDeps::release`].
+    fn hold(&self) {
+        self.gate.forget_permits(Semaphore::MAX_PERMITS);
+    }
+
+    fn release(&self) {
+        self.gate.add_permits(1);
+    }
+
+    fn keep_file(&self, run: &WorkflowRunState) {
+        let text = std::fs::read(self.dir.join(format!("{}.json", run.run_id))).unwrap();
+        self.files.lock().push(serde_json::from_slice(&text).unwrap());
+    }
+
+    fn after_gate<T: Send + 'static>(&self, value: T) -> BoxFuture<'static, T> {
+        let gate = self.gate.clone();
+        Box::pin(async move {
+            gate.acquire().await.unwrap().forget();
+            value
+        })
+    }
+}
+
+impl WorkflowDeps for FakeWfDeps {
+    fn now_ms(&self) -> i64 {
+        self.clock.fetch_add(1, Ordering::Relaxed)
+    }
+
+    fn start_prompt(&self, run: &WorkflowRunState, step: &Step, prompt: String) -> BoxFuture<'static, Result<String, String>> {
+        self.keep_file(run);
+        self.prompts.lock().push(prompt);
+        let error = self.prompt_error.lock().clone();
+        self.after_gate(error.map_or(Ok(format!("thread-{}", step.id())), Err))
+    }
+
+    fn run_script(&self, run: &WorkflowRunState, _script: &ScriptRef) -> BoxFuture<'static, ScriptOutcomeView> {
+        self.keep_file(run);
+        self.after_gate(self.script.lock().clone())
+    }
+
+    fn notify(&self, run: &WorkflowRunState, text: &str) {
+        self.keep_file(run);
+        self.notifications.lock().push(text.into());
+    }
+
+    fn changed(&self, run: &WorkflowRunState) {
+        self.changes.lock().push(run.status);
+    }
+}
+
+fn fake(dir: &Path, own_dir: Option<tempfile::TempDir>) -> (Arc<WorkflowRunner>, Arc<FakeWfDeps>) {
+    let deps = Arc::new(FakeWfDeps {
+        dir: dir.into(),
+        _own_dir: own_dir,
+        clock: AtomicI64::new(1),
+        prompts: Mutex::default(),
+        notifications: Mutex::default(),
+        files: Mutex::default(),
+        changes: Mutex::default(),
+        script: Mutex::new(ScriptOutcomeView { ok: true, fail: None, stdout: String::new(), message: None, at_ms: 0 }),
+        prompt_error: Mutex::default(),
+        gate: Arc::new(Semaphore::new(1_000)),
+    });
+    (WorkflowRunner::new(dir.into(), deps.clone()), deps)
+}
+
+fn runner_in(dir: &Path) -> (Arc<WorkflowRunner>, Arc<FakeWfDeps>) {
+    fake(dir, None)
+}
+
+fn runner() -> (Arc<WorkflowRunner>, Arc<FakeWfDeps>) {
+    let own_dir = tempfile::tempdir().unwrap();
+    fake(&own_dir.path().join("automation").join("runs"), Some(own_dir))
+}
+
+fn wf(steps: Vec<Step>) -> Workflow {
+    Workflow {
+        id: "w".into(),
+        name: "W".into(),
+        project_id: "p".into(),
+        version: 3,
+        steps,
+        trigger: Trigger::Manual,
+        inputs: vec![],
+        updated_at: 0,
+    }
+}
+
+fn vars(of: &[(&str, &str)]) -> BTreeMap<String, Value> {
+    of.iter().map(|(name, value)| (name.to_string(), json!(value))).collect()
+}
+
+fn vars_json(of: &[(&str, Value)]) -> BTreeMap<String, Value> {
+    of.iter().map(|(name, value)| (name.to_string(), value.clone())).collect()
+}
+
+fn obj(value: Value) -> Map<String, Value> {
+    value.as_object().unwrap().clone()
+}
+
+fn prompt(id: &str, template: &str, outputs: &str) -> Step {
+    let target = PromptTarget::Agent { agent_ref: "builtin:claude".into() };
+    Step::Prompt { id: id.into(), title: id.into(), target, template: template.into(), outputs: outputs.into() }
+}
+
+fn cell_prompt(id: &str, template: &str) -> Step {
+    let target = PromptTarget::Cell { profile_id: "claude".into() };
+    Step::Prompt { id: id.into(), title: id.into(), target, template: template.into(), outputs: String::new() }
+}
+
+fn notify(id: &str, text: &str) -> Step {
+    Step::Notify { id: id.into(), title: id.into(), text: text.into() }
+}
+
+fn approval(id: &str, text: &str) -> Step {
+    Step::Approval { id: id.into(), title: id.into(), text: text.into() }
+}
+
+fn condition(id: &str, expr: &str) -> Step {
+    Step::Condition { id: id.into(), title: id.into(), expr: expr.into() }
+}
+
+fn branch(id: &str, expr: &str, then_steps: Vec<Step>, else_steps: Vec<Step>) -> Step {
+    Step::Branch { id: id.into(), title: id.into(), expr: expr.into(), then_steps, else_steps }
+}
+
+fn script(id: &str, output: Option<&str>) -> Step {
+    let script = ScriptRef { argv: vec!["node".into(), "count.js".into()], project_id: "p".into() };
+    Step::Script { id: id.into(), title: id.into(), script, output: output.map(Into::into) }
+}
+
+/// Lets the tasks of the test run until `done`.
+async fn until(done: impl Fn() -> bool) {
+    for _ in 0..1_000 {
+        if done() {
+            return;
+        }
+        tokio::task::yield_now().await;
+    }
+    panic!("it never happened");
+}
+
+#[tokio::test]
+async fn linear_run_with_outputs_from_the_tool() {
+    let (r, d) = runner();
+    let steps = vec![prompt("p", "Review {{branch}}", "risk: low|high"), notify("n", "Risk {{risk}}")];
+    let id = r.start(&wf(steps), vars(&[("branch", "main")])).await.unwrap();
+    assert_eq!(d.prompts(), vec!["Review main"]);
+    r.answer(&id, "p", obj(json!({"risk": "high"}))).unwrap();
+    r.turn_finished(&id, "p", Some("done".into()), true).await;
+    assert_eq!(d.notifications(), vec!["Risk high"]);
+    assert_eq!(r.runs(None)[0].status, RunState::Completed);
+}
+
+#[tokio::test]
+async fn outputs_from_text_then_one_retry_then_fail() {
+    let (r, d) = runner();
+    let id = r.start(&wf(vec![prompt("p", "x", "risk: low|high")]), vars(&[])).await.unwrap();
+    r.turn_finished(&id, "p", Some("no idea".into()), true).await;
+    assert_eq!(d.prompts().len(), 2);
+    assert!(d.prompts()[1].contains("risk: low|high"));
+    r.turn_finished(&id, "p", Some("still no idea".into()), true).await;
+    assert_eq!(r.runs(None)[0].status, RunState::Failed);
+}
+
+#[tokio::test]
+async fn branch_and_condition() {
+    let (r, d) = runner();
+    let steps = vec![
+        branch("b", "n > 2", vec![notify("big", "big")], vec![notify("small", "small")]),
+        condition("c", "n > 10"),
+        notify("never", "never"),
+    ];
+    r.start(&wf(steps), vars_json(&[("n", json!(5))])).await.unwrap();
+    assert_eq!(d.notifications(), vec!["big"]);
+    assert_eq!(r.runs(None)[0].status, RunState::Stopped);
+}
+
+#[tokio::test]
+async fn approval_waits_and_reject_stops() {
+    let (r, d) = runner();
+    let id = r.start(&wf(vec![approval("a", "Deploy?"), notify("n", "deployed")]), vars(&[])).await.unwrap();
+    assert_eq!(r.runs(None)[0].status, RunState::WaitingApproval);
+    assert!(r.approve(&id, "a", false, Some("not today".into())).await);
+    let run = &r.runs(None)[0];
+    assert_eq!((run.status, d.notifications().len()), (RunState::Stopped, 1)); // the approval notice only
+    assert_eq!((run.log[0].status.as_str(), run.log[0].note.as_deref()), ("rejected", Some("not today")));
+}
+
+#[tokio::test]
+async fn one_open_run_per_workflow() {
+    let (r, _d) = runner();
+    let w = wf(vec![approval("a", "ok?")]);
+    let id = r.start(&w, vars(&[])).await.unwrap();
+    assert!(matches!(r.start(&w, vars(&[])).await, Err(RunError::Busy)));
+    r.start(&Workflow { id: "other".into(), ..w.clone() }, vars(&[])).await.unwrap();
+    assert!(r.cancel(&id).await);
+    r.start(&w, vars(&[])).await.unwrap();
+    assert_eq!((r.runs(None).len(), r.runs(Some("w")).len()), (3, 2));
+}
+
+#[tokio::test]
+async fn script_output_feeds_a_condition() {
+    let (r, d) = runner();
+    d.set_script("noise\n42\n");
+    let steps = vec![script("s", Some("count")), condition("c", "count > 40"), notify("n", "{{count}}")];
+    r.start(&wf(steps), vars(&[])).await.unwrap();
+    assert_eq!(d.notifications(), vec!["42"]);
+}
+
+#[tokio::test]
+async fn resume_does_not_repeat_notify() {
+    let dir = tempfile::tempdir().unwrap();
+    let (r, d) = runner_in(dir.path());
+    r.start(&wf(vec![notify("n", "hello"), approval("a", "ok?")]), vars(&[])).await.unwrap();
+    let (r2, d2) = runner_in(dir.path());
+    r2.resume_all().await;
+    // "hello" + the approval notice, never again after resume
+    assert_eq!((d.notifications().len() + d2.notifications().len()), 2);
+    assert_eq!(r2.runs(None)[0].status, RunState::WaitingApproval);
+    let run = r2.runs(None)[0].clone();
+    assert!(r2.approve(&run.run_id, "a", true, None).await);
+    assert_eq!(r2.runs(None)[0].status, RunState::Completed);
+}
+
+#[tokio::test]
+async fn resume_resends_a_lost_turn_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let (r, _) = runner_in(dir.path());
+    r.start(&wf(vec![prompt("p", "work", "")]), vars(&[])).await.unwrap();
+    let (r2, d2) = runner_in(dir.path());
+    r2.resume_all().await;
+    assert!(d2.prompts()[0].starts_with("work") && d2.prompts()[0].contains("unimux was restarted"));
+    let (r3, d3) = runner_in(dir.path());
+    r3.resume_all().await;
+    assert!(d3.prompts().is_empty());
+    assert_eq!(r3.runs(None)[0].status, RunState::Failed);
+    // On disk too.
+    assert_eq!(runner_in(dir.path()).0.runs(None)[0].status, RunState::Failed);
+}
+
+#[tokio::test]
+async fn cancel_ends_a_waiting_run() {
+    let (r, _d) = runner();
+    let id = r.start(&wf(vec![approval("a", "ok?")]), vars(&[])).await.unwrap();
+    assert!(r.cancel(&id).await);
+    assert_eq!(r.runs(None)[0].status, RunState::Cancelled);
+    assert!(!r.cancel(&id).await);
+    assert!(!r.approve(&id, "a", true, None).await);
+}
+
+#[tokio::test]
+async fn the_state_is_on_disk_before_every_side_effect() {
+    let (r, d) = runner();
+    let steps = vec![notify("n", "x"), script("s", None), prompt("p", "y", ""), approval("a", "ok?")];
+    let id = r.start(&wf(steps), vars(&[])).await.unwrap();
+    r.turn_finished(&id, "p", None, true).await;
+    let files = d.files.lock().clone();
+    let seen: Vec<_> = files.iter().map(|file| (file["currentStep"].clone(), file["status"].clone())).collect();
+    let wanted = [("n", "running"), ("s", "running"), ("p", "waitingTurn"), ("a", "waitingApproval")];
+    assert_eq!(seen, wanted.map(|(step, status)| (json!(step), json!(status))));
+    // A restart after the notification finds the run behind that step.
+    assert_eq!((&files[0]["log"][0]["notified"], &files[0]["cursor"]), (&json!(true), &json!([1])));
+    assert_eq!(files[3]["log"][3]["notified"], true);
+    // The shape of the file is the one of the TypeScript types: what is not there is absent.
+    assert_eq!((&files[2]["version"], &files[2]["threadIds"]), (&json!(1), &json!({})));
+    for absent in ["endedAt", "error", "worktree"] {
+        assert!(files[2].get(absent).is_none(), "{absent}");
+    }
+    assert!(files[2]["log"][2].get("output").is_none() && files[2]["log"][2].get("note").is_none());
+}
+
+#[tokio::test]
+async fn nothing_is_done_when_the_state_cannot_be_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let runs = dir.path().join("runs");
+    let (r, d) = runner_in(&runs);
+    let id = r.start(&wf(vec![approval("a", "ok?"), prompt("p", "deploy", "")]), vars(&[])).await.unwrap();
+    std::fs::remove_dir_all(&runs).unwrap();
+    std::fs::write(&runs, "in the way").unwrap();
+    assert!(!r.approve(&id, "a", true, None).await);
+    assert!(d.prompts().is_empty());
+    assert_eq!(r.runs(None)[0].status, RunState::Failed);
+    assert!(matches!(r.start(&wf(vec![notify("n", "x")]), vars(&[])).await, Err(RunError::Invalid(_))));
+    assert_eq!((r.runs(None).len(), d.notifications().len()), (1, 1));
+}
+
+#[tokio::test]
+async fn a_run_interrupted_inside_a_script_starts_the_script_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (r, d) = runner_in(dir.path());
+    d.hold();
+    let first = tokio::spawn({
+        let r = r.clone();
+        async move { r.start(&wf(vec![script("s", Some("n")), notify("n", "{{n}}")]), vars(&[])).await }
+    });
+    until(|| !d.files.lock().is_empty()).await;
+    first.abort();
+    let (r2, d2) = runner_in(dir.path());
+    d2.set_script("7");
+    r2.resume_all().await;
+    assert_eq!((d2.notifications(), r2.runs(None)[0].log.len()), (vec!["7".to_string()], 2));
+}
+
+#[tokio::test]
+async fn resume_leaves_the_runs_of_this_start_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let (r, _) = runner_in(dir.path());
+    let id = r.start(&wf(vec![approval("a", "ok?"), prompt("p", "work", "")]), vars(&[])).await.unwrap();
+    let (r2, d2) = runner_in(dir.path());
+    assert!(r2.approve(&id, "a", true, None).await);
+    r2.start(&Workflow { id: "other".into(), ..wf(vec![prompt("p", "new", "")]) }, vars(&[])).await.unwrap();
+    r2.resume_all().await;
+    r2.resume_all().await;
+    assert_eq!(d2.prompts(), vec!["work", "new"]);
+}
+
+#[tokio::test]
+async fn each_prompt_step_has_its_own_retry_and_resend() {
+    let dir = tempfile::tempdir().unwrap();
+    let (r, _) = runner_in(dir.path());
+    let steps = vec![prompt("p", "one", "a: int"), prompt("q", "two", "b: int")];
+    let id = r.start(&wf(steps), vars(&[])).await.unwrap();
+    r.turn_finished(&id, "p", None, true).await;
+    let (r2, d2) = runner_in(dir.path());
+    r2.resume_all().await;
+    // The agent already failed to answer once, so the resent prompt says how to.
+    assert!(d2.prompts()[0].starts_with("one") && d2.prompts()[0].ends_with("a: int"), "{}", d2.prompts()[0]);
+    r2.turn_finished(&id, "p", Some("a: 1".into()), true).await;
+    r2.turn_finished(&id, "q", Some("?".into()), true).await;
+    let (r3, d3) = runner_in(dir.path());
+    r3.resume_all().await;
+    r3.turn_finished(&id, "q", Some("b: 2".into()), true).await;
+    assert_eq!((d2.prompts().len(), d3.prompts().len()), (3, 1));
+    let run = &r3.runs(None)[0];
+    assert_eq!((run.status, &run.vars["a"], &run.vars["b"]), (RunState::Completed, &json!(1), &json!(2)));
+}
+
+#[tokio::test]
+async fn answers_are_checked_and_only_for_the_running_step() {
+    let (r, _d) = runner();
+    let id = r.start(&wf(vec![prompt("p", "x", "risk: low|high"), approval("a", "ok?")]), vars(&[])).await.unwrap();
+    assert_eq!(r.answer(&id, "p", obj(json!({"risk": "huge"}))).unwrap_err().len(), 1);
+    assert!(r.answer(&id, "q", obj(json!({"risk": "low"}))).is_err());
+    assert!(r.answer("nope", "p", obj(json!({"risk": "low"}))).is_err());
+    r.answer(&id, "p", obj(json!({"risk": "high"}))).unwrap();
+    r.answer(&id, "p", obj(json!({"risk": "low"}))).unwrap();
+    // The tool wins over the text of the turn.
+    r.turn_finished(&id, "p", Some("risk: high".into()), true).await;
+    assert_eq!(r.runs(None)[0].vars["risk"], "low");
+    assert!(r.answer(&id, "p", obj(json!({"risk": "low"}))).is_err());
+    // A second end of the same turn changes nothing.
+    r.turn_finished(&id, "p", None, false).await;
+    assert_eq!(r.runs(None)[0].status, RunState::WaitingApproval);
+}
+
+#[tokio::test]
+async fn failures_end_the_run() {
+    let (r, d) = runner();
+    let failed = || {
+        let run = r.runs(None)[0].clone();
+        assert_eq!((run.status, run.log.last().unwrap().status.as_str()), (RunState::Failed, "failed"));
+        assert!(run.ended_at.is_some() && run.error.is_some());
+        run.log.last().unwrap().note.clone().unwrap_or_default()
+    };
+    r.start(&wf(vec![condition("c", "missing > 1"), notify("n", "x")]), vars(&[])).await.unwrap();
+    assert!(failed().contains("missing"));
+    *d.prompt_error.lock() = Some("Agent mode is off.".into());
+    r.start(&wf(vec![prompt("p", "x", ""), notify("n", "x")]), vars(&[])).await.unwrap();
+    assert_eq!(failed(), "Agent mode is off.");
+    *d.prompt_error.lock() = None;
+    let id = r.start(&wf(vec![prompt("p", "x", ""), notify("n", "x")]), vars(&[])).await.unwrap();
+    r.turn_finished(&id, "p", None, false).await;
+    failed();
+    *d.script.lock() =
+        ScriptOutcomeView { ok: false, fail: None, stdout: "1".into(), message: Some("exit code 1".into()), at_ms: 0 };
+    r.start(&wf(vec![script("s", Some("n")), notify("n", "x")]), vars(&[])).await.unwrap();
+    assert_eq!(failed(), "exit code 1");
+    assert!(d.notifications().is_empty());
+    let invalid = r.start(&wf(vec![notify("n", "x"), notify("n", "x")]), vars(&[])).await;
+    assert!(matches!(invalid, Err(RunError::Invalid(_))));
+}
+
+#[tokio::test]
+async fn cancel_does_not_wait_for_a_prompt_or_script() {
+    let (r, d) = runner();
+    d.hold();
+    let start = tokio::spawn({
+        let r = r.clone();
+        async move { r.start(&wf(vec![prompt("p", "x", ""), notify("n", "x")]), vars(&[])).await }
+    });
+    until(|| !d.prompts().is_empty()).await;
+    let id = r.runs(None)[0].run_id.clone();
+    assert!(r.cancel(&id).await);
+    d.release();
+    start.await.unwrap().unwrap();
+    r.turn_finished(&id, "p", None, true).await;
+    let run = &r.runs(None)[0];
+    // The thread that started meanwhile is known, so it can be stopped.
+    assert_eq!((run.status, run.thread_ids["builtin:claude"].as_str()), (RunState::Cancelled, "thread-p"));
+    assert_eq!((run.log[0].status.as_str(), d.notifications().len()), ("cancelled", 0));
+    assert_eq!(*d.changes.lock().last().unwrap(), RunState::Cancelled);
+}
+
+#[tokio::test]
+async fn a_turn_that_ends_before_its_start_is_answered_waits_for_it() {
+    let (r, d) = runner();
+    d.hold();
+    let start = tokio::spawn({
+        let r = r.clone();
+        async move { r.start(&wf(vec![prompt("p", "x", ""), cell_prompt("q", "y")]), vars(&[])).await }
+    });
+    until(|| !d.prompts().is_empty()).await;
+    let id = r.runs(None)[0].run_id.clone();
+    let end = tokio::spawn({
+        let (r, id) = (r.clone(), id.clone());
+        async move { r.turn_finished(&id, "p", None, true).await }
+    });
+    tokio::task::yield_now().await;
+    d.release();
+    d.release();
+    start.await.unwrap().unwrap();
+    end.await.unwrap();
+    let run = &r.runs(None)[0];
+    assert_eq!((run.status, run.current_step.as_deref()), (RunState::WaitingTurn, Some("q")));
+    // A thread per agent, a cell per step.
+    assert_eq!(json!(run.thread_ids), json!({"builtin:claude": "thread-p", "q": "thread-q"}));
+}
+
+#[tokio::test]
+async fn nested_and_empty_branches() {
+    let (r, d) = runner();
+    let inner = branch("i", "yes", vec![notify("deep", "deep")], vec![]);
+    let steps = vec![
+        branch("empty", "no", vec![notify("no", "no")], vec![]),
+        branch("b", "no", vec![], vec![inner, approval("a", "{{who}}?")]),
+        notify("last", "last"),
+    ];
+    let id = r.start(&wf(steps), vars(&[("who", "you")])).await.unwrap();
+    let run = &r.runs(None)[0];
+    assert_eq!(run.cursor, vec![1, 1, 1]);
+    // What the user is asked has its variables filled in.
+    assert_eq!(run.log.last().unwrap().output, Some(json!("you?")));
+    assert!(r.approve(&id, "a", true, None).await);
+    assert_eq!(d.notifications(), vec!["deep", "you?", "last"]);
+    let run = &r.runs(None)[0];
+    assert_eq!((run.status, run.current_step.clone(), run.workflow_version), (RunState::Completed, None, 3));
+    let steps: Vec<_> = run.log.iter().map(|record| record.step_id.as_str()).collect();
+    assert_eq!(steps, ["empty", "b", "i", "deep", "a", "last"]);
+}
+
+#[tokio::test]
+async fn the_last_twenty_finished_runs_are_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = || std::fs::read_dir(dir.path()).unwrap().count();
+    let (r, _) = runner_in(dir.path());
+    let other = Workflow { id: "other".into(), ..wf(vec![notify("n", "x")]) };
+    r.start(&other, vars(&[])).await.unwrap();
+    for i in 0..22 {
+        r.start(&wf(vec![notify("n", "x")]), vars_json(&[("i", json!(i))])).await.unwrap();
+    }
+    r.start(&wf(vec![approval("a", "ok?")]), vars(&[])).await.unwrap();
+    assert_eq!(files(), 22);
+    let (r2, _) = runner_in(dir.path());
+    let runs = r2.runs(Some("w"));
+    assert_eq!((runs.len(), runs[0].status), (21, RunState::WaitingApproval));
+    assert_eq!((&runs[1].vars["i"], &runs[20].vars["i"]), (&json!(21), &json!(2)));
+    assert_eq!(r2.runs(Some("other")).len(), 1);
+}
+
+#[tokio::test]
+async fn files_it_does_not_understand_stay_as_they_are() {
+    let dir = tempfile::tempdir().unwrap();
+    let (r, _) = runner_in(dir.path());
+    let id = r.start(&wf(vec![approval("a", "ok?")]), vars(&[])).await.unwrap();
+    let file = dir.path().join(format!("{id}.json"));
+    let mut newer: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    std::fs::write(dir.path().join("renamed.json"), newer.to_string()).unwrap();
+    newer["version"] = json!(2);
+    std::fs::write(&file, newer.to_string()).unwrap();
+    std::fs::write(dir.path().join("broken.json"), "{").unwrap();
+    let (r2, _) = runner_in(dir.path());
+    r2.resume_all().await;
+    assert!(r2.runs(None).is_empty());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), newer.to_string());
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 3);
+}

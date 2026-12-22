@@ -69,6 +69,7 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "conv:transcript": "invoke",
   "dashboard:change": "invoke",
   "dashboard:get": "invoke",
+  "dashboard:pageUrl": "invoke",
   "db:connect": "invoke",
   "db:connections:delete": "invoke",
   "db:connections:duplicate": "invoke",
