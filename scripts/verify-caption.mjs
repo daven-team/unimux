@@ -170,7 +170,7 @@ async function runScale(wc, percent) {
     const run = await launch(scratch);
     child = run.child;
     const { page } = run;
-    await waitFor(page, `!!(document.querySelector(${js(tid('caption-canvas'))}) && document.querySelector(${js(tid('titlebar'))}))`, 60000, 'caption canvas and title bar');
+    await waitFor(page, `!!(document.querySelector(${js(tid('caption-canvas'))}) && document.querySelector(${js(`${tid('titlebar')}, .language-titlebar`)}))`, 60000, 'caption canvas and title bar');
     const win = await L.findAppWindow(wc, child.pid);
     await assertOffscreen(wc, win.hwnd, 'the app window');
     // The native layout exists without the page's help (laid out from the client rect and the DPI at creation).
