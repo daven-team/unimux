@@ -129,7 +129,7 @@ async fn the_user_cannot_add_cards() {
 #[tokio::test]
 async fn feature_off_answers_an_empty_read_only_dashboard_and_starts_nothing() {
     let rig = rig("dashboard=off");
-    let empty = json!({ "version": 1, "revision": 0, "cards": [], "pages": [], "readOnly": true });
+    let empty = json!({ "version": 1, "revision": 0, "cards": [], "pages": [], "readOnly": true, "readOnlyCause": "off" });
     assert_eq!(rig.invoke("dashboard:get", vec![]).await.unwrap(), empty);
     let answer = rig.invoke("dashboard:change", vec![json!({ "kind": "remove", "id": "a" })]).await.unwrap();
     assert_eq!(answer["refusal"], json!({ "code": "readOnly", "detail": "the dashboard is switched off in the settings" }));

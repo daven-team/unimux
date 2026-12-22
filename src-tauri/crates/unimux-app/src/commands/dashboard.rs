@@ -39,7 +39,7 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         async move {
             run(&weak, &call, |service| match service {
                 Some(service) => json!(service.snapshot()),
-                None => json!(Dashboard { read_only: true, ..empty_dashboard() }),
+                None => json!(Dashboard { read_only: true, read_only_cause: Some(ReadOnlyCause::Off), ..empty_dashboard() }),
             })
             .await
         }

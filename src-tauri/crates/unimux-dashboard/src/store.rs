@@ -42,7 +42,7 @@ impl DashboardStore {
 
     fn open_with(dir: &Path, backup: fn(&Path, &[u8]) -> io::Result<()>) -> DashboardStore {
         let (dashboard, read_only) = load(&dir.join(FILE), backup);
-        let dashboard = Dashboard { read_only: read_only.is_some(), ..dashboard };
+        let dashboard = Dashboard { read_only: read_only.is_some(), read_only_cause: read_only, ..dashboard };
         DashboardStore { dir: dir.to_owned(), read_only, inner: Mutex::new(Inner { dashboard, dirty: false }) }
     }
 
@@ -237,6 +237,7 @@ mod tests {
         std::fs::write(dir.path().join(FILE), text).unwrap();
         let store = DashboardStore::open(dir.path());
         assert!(store.snapshot().read_only);
+        assert_eq!(serde_json::to_value(store.snapshot()).unwrap()["readOnlyCause"], "newerVersion");
         assert!(matches!(store.apply(&add("a"), &agent(), 1), Err(Refusal::ReadOnly(ReadOnlyCause::NewerVersion))));
         assert!(!store.flush_if_dirty().unwrap());
         assert_eq!(std::fs::read_to_string(dir.path().join(FILE)).unwrap(), text);
@@ -250,6 +251,7 @@ mod tests {
         std::fs::create_dir(dir.path().join(FILE)).unwrap();
         let store = DashboardStore::open(dir.path());
         assert!(store.snapshot().read_only);
+        assert_eq!(store.snapshot().read_only_cause, Some(ReadOnlyCause::Unreadable));
         assert!(matches!(store.apply(&add("a"), &agent(), 1), Err(Refusal::ReadOnly(ReadOnlyCause::Unreadable))));
     }
 
@@ -260,6 +262,7 @@ mod tests {
         std::fs::write(&file, "{").unwrap();
         let store = DashboardStore::open_with(dir.path(), |_, _| Err(io::Error::other("the disk is full")));
         assert!(store.snapshot().read_only && store.damaged());
+        assert_eq!(store.snapshot().read_only_cause, Some(ReadOnlyCause::NoBackup));
         let refusal = store.apply(&add("a"), &agent(), 1).unwrap_err();
         assert_eq!(refusal, Refusal::ReadOnly(ReadOnlyCause::NoBackup));
         assert!(refusal.detail().contains("damaged") && !refusal.detail().contains("newer"), "{}", refusal.detail());
@@ -269,10 +272,10 @@ mod tests {
     #[test]
     fn wire_marks_in_the_file_mean_nothing() {
         let dir = tempfile::tempdir().unwrap();
-        let file = json!({ "version": 1, "revision": 3, "cards": [], "pages": [], "readOnly": true, "damaged": true });
+        let file = json!({ "version": 1, "revision": 3, "cards": [], "pages": [], "readOnly": true, "readOnlyCause": "off", "damaged": true });
         std::fs::write(dir.path().join(FILE), file.to_string()).unwrap();
         let snapshot = DashboardStore::open(dir.path()).snapshot();
-        assert_eq!((snapshot.revision, snapshot.read_only, snapshot.damaged), (3, false, false));
+        assert_eq!((snapshot.revision, snapshot.read_only, snapshot.read_only_cause, snapshot.damaged), (3, false, None, false));
     }
 
     #[test]

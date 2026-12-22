@@ -93,8 +93,11 @@ export type Page = {
   updatedAt: number;
 };
 
-/** `readOnly` and `damaged` exist on the wire only, never in the file. */
-export type Dashboard = { version: 1; revision: number; cards: Card[]; pages: Page[]; readOnly?: boolean; damaged?: boolean };
+/** Why the dashboard is read-only; absent when only the fact is known. */
+export type ReadOnlyCause = 'off' | 'newerVersion' | 'unreadable' | 'noBackup' | 'marked';
+
+/** `readOnly`, `readOnlyCause` and `damaged` exist on the wire only, never in the file. */
+export type Dashboard = { version: 1; revision: number; cards: Card[]; pages: Page[]; readOnly?: boolean; readOnlyCause?: ReadOnlyCause; damaged?: boolean };
 
 export type RefusalCode = 'limit' | 'unknownCard' | 'size' | 'chart' | 'content' | 'refresh' | 'notOwner' | 'readOnly';
 export type Refusal = { code: RefusalCode; detail: string };

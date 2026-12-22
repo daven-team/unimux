@@ -3,7 +3,7 @@
 export { Area } from './Area';
 export { Bars } from './Bars';
 export { ChartAxis } from './ChartAxis';
-export { ChartBlock } from './ChartBlock';
+export { ChartBlock, type ChartBlockProps } from './ChartBlock';
 export { ChartFrame, type ChartFrameProps, type FrameGeometry } from './ChartFrame';
 export { ChartTooltip, type TooltipRow } from './ChartTooltip';
 export { Donut } from './Donut';

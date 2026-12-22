@@ -1,7 +1,7 @@
 //! The Dashboard model: the Rust side of `src/shared/dashboard.ts` (same JSON shapes, same limits, same checks). The limits
 //! are checked by the `check_*` functions, which the decoder and `apply_change` share; serde checks the shapes.
 
-use crate::apply::Refusal;
+use crate::apply::{ReadOnlyCause, Refusal};
 use crate::chart::validate_chart;
 use serde::de::value::MapAccessDeserializer;
 use serde::de::{MapAccess, Visitor};
@@ -333,8 +333,8 @@ pub struct Page {
     pub updated_at: i64,
 }
 
-/// `read_only` and `damaged` exist on the wire only, never in the file. Read a file with [`decode_dashboard`]: the derived
-/// `Deserialize` is strict and checks no limits.
+/// `read_only`, `read_only_cause` and `damaged` exist on the wire only, never in the file. Read a file with
+/// [`decode_dashboard`]: the derived `Deserialize` is strict and checks no limits.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self", rename_all = "camelCase")]
 pub struct Dashboard {
@@ -346,12 +346,23 @@ pub struct Dashboard {
     pub pages: Vec<Page>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub read_only: bool,
+    /// Why it is read-only, when the store knows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_only_cause: Option<ReadOnlyCause>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub damaged: bool,
 }
 
 pub fn empty_dashboard() -> Dashboard {
-    Dashboard { version: 1, revision: 0, cards: Vec::new(), pages: Vec::new(), read_only: false, damaged: false }
+    Dashboard {
+        version: 1,
+        revision: 0,
+        cards: Vec::new(),
+        pages: Vec::new(),
+        read_only: false,
+        read_only_cause: None,
+        damaged: false,
+    }
 }
 
 /// What a card and a page have in common.

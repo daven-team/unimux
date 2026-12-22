@@ -83,7 +83,18 @@ function markTags(fragment: DocumentFragment): void {
   }
 }
 
-export function renderMarkdown(text: string, codeTools?: MarkdownCodeTools, note?: MarkdownNoteOptions): string {
+/** Dashboard pages (1.3.0): what stands in for a picture carries `data-blocked-image="1"`. */
+export interface MarkdownPageOptions { markImages?: boolean }
+
+/** The file name (else the host) in the address of a picture; empty when the address has none, like a `data:` one. */
+function pictureName(src: string): string {
+  const path = src.replace(/^[a-z][a-z\d+.-]*:\/\//i, '');
+  if (/^[a-z][a-z\d+.-]*:/i.test(path) && path === src) return '';
+  const name = path.split(/[?#]/)[0].split('/').filter(Boolean).pop() ?? '';
+  try { return decodeURIComponent(name); } catch { return name; }
+}
+
+export function renderMarkdown(text: string, codeTools?: MarkdownCodeTools, note?: MarkdownNoteOptions, page?: MarkdownPageOptions): string {
   // The language of a fenced block (class="language-ts") survives the sanitizer; any other class does not.
   DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
     if (data.attrName === 'class' && node.nodeName === 'CODE' && CODE_CLASS.test(data.attrValue)) data.forceKeepAttr = true;
@@ -149,11 +160,13 @@ export function renderMarkdown(text: string, codeTools?: MarkdownCodeTools, note
       image.className = 'note-image';
       return;
     }
-    const label = image.alt || image.title || 'Image';
+    // A page names the picture in the language of the app (pageMarkdown.ts), so it gets no English word for one.
+    const label = image.alt || image.title || (page?.markImages ? pictureName(image.getAttribute('src') ?? '') : 'Image');
     const href = externalMarkdownUrl(image.getAttribute('src') ?? '');
     const replacement = document.createElement(href ? 'a' : 'em');
     replacement.textContent = label;
     if (href) replacement.setAttribute('href', href);
+    if (page?.markImages) replacement.dataset.blockedImage = '1';
     image.replaceWith(replacement);
   });
   if (note?.tags) markTags(fragment);
@@ -179,13 +192,21 @@ export function projectLinkPath(href: string, path: string): string | null {
   } catch { return null; }
 }
 
-/** A click on the copy button (`.md-code-copy`) of a code block. */
-export function copyCodeBlock(button: Element): void {
-  const code = button.closest('.md-code')?.querySelector('pre > code');
+/** Copies the code block of a copy button (`.md-code-copy`) and marks the button for a moment. */
+export function copyMarkdownCode(copy: Element): void {
+  const code = copy.closest('.md-code')?.querySelector('pre > code');
   // Marked ends the code of a block with a line break; the copy does not.
   window.mc.clipboardWrite((code?.textContent ?? '').replace(/\r?\n$/, ''));
-  button.classList.add('copied');
-  window.setTimeout(() => button.classList.remove('copied'), 1200);
+  copy.classList.add('copied');
+  window.setTimeout(() => copy.classList.remove('copied'), 1200);
+}
+
+/** Scrolls to the heading a `#anchor` of the rendered Markdown in `root` names. */
+export function scrollToMarkdownAnchor(root: Element, href: string): void {
+  try {
+    const id = `markdown-${decodeURIComponent(href.slice(1))}`;
+    Array.from(root.querySelectorAll('[id]')).find((element) => element.id === id)?.scrollIntoView({ block: 'start' });
+  } catch { /* Invalid fragment. */ }
 }
 
 /** Opens the find widget of the file tab on screen (Ctrl+F outside the text, see FileEditor.tsx); set by the editor or the preview. */
@@ -235,21 +256,14 @@ export function MarkdownPreview({ text, projectId, path, finder, codeTools, note
     if (chip) { if (event.button === 0) onTag?.(chip.dataset.tag ?? ''); return; }
     const copy = (event.target as Element).closest('.md-code-copy');
     if (copy) {
-      if (event.button !== 0) return;
-      copyCodeBlock(copy);
+      if (event.button === 0) copyMarkdownCode(copy);
       return;
     }
     const anchor = (event.target as Element).closest('a');
     if (!anchor || !event.currentTarget.contains(anchor)) return;
     event.preventDefault();
     const href = anchor.getAttribute('href') ?? '';
-    if (href.startsWith('#')) {
-      try {
-        const id = `markdown-${decodeURIComponent(href.slice(1))}`;
-        Array.from(event.currentTarget.querySelectorAll('[id]')).find((element) => element.id === id)?.scrollIntoView({ block: 'start' });
-      } catch { /* Invalid fragment. */ }
-      return;
-    }
+    if (href.startsWith('#')) { scrollToMarkdownAnchor(event.currentTarget, href); return; }
     const external = externalMarkdownUrl(href);
     if (external) { window.mc.openExternal(external); return; }
     const relative = projectLinkPath(href, path);

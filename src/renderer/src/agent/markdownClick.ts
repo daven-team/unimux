@@ -1,6 +1,6 @@
 /** Clicks in the Markdown of an assistant message: the copy buttons of its code blocks and its links. */
 import type { MouseEvent } from 'react';
-import { copyCodeBlock, externalMarkdownUrl, projectLinkPath } from '../components/MarkdownPreview';
+import { copyMarkdownCode, externalMarkdownUrl, projectLinkPath } from '../components/MarkdownPreview';
 import { openLocalFile } from '../files';
 import { confirmTerminalLink } from '../terminalLinks';
 
@@ -22,7 +22,7 @@ export function handleMarkdownClick(e: MouseEvent, cwd: string): void {
   const target = e.target as Element;
   const copy = target.closest('.md-code-copy');
   if (copy) {
-    if (e.button === 0) copyCodeBlock(copy);
+    if (e.button === 0) copyMarkdownCode(copy);
     return;
   }
   const anchor = target.closest('a');

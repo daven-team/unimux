@@ -1,0 +1,128 @@
+/* The Dashboard page: the grid of cards and what the cards show; cards, chips, tabs, menus and charts come from ui/. */
+.dash-view {
+  container-type: inline-size; display: flex; flex: 1 0 auto; flex-direction: column; gap: var(--space-6); box-sizing: border-box; min-width: 0;
+  padding: var(--space-5) var(--space-6) var(--space-6); color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md);
+}
+
+.dash-head { display: flex; flex: none; align-items: flex-end; gap: var(--space-6); min-width: 0; border-bottom: 1px solid var(--border-subtle); }
+.dash-title { flex: none; margin: 0; padding-bottom: var(--space-3); font-size: var(--text-xl); font-weight: var(--weight-semibold); line-height: 1.4; }
+.ui-tabs.dash-tabs { flex: 0 1 auto; border-bottom: 0; }
+.dash-scripts { flex: none; margin: 0 0 var(--space-3) auto; }
+
+.dash-grid {
+  display: grid; flex: none; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 136px; grid-auto-flow: dense; gap: var(--space-6);
+  margin: 0; padding: 0; list-style: none;
+}
+.dash-slot { position: relative; min-width: 0; min-height: 0; }
+/* The spans are inline styles (cardGridStyle), so the narrow layouts have to win over them. */
+@container (max-width: 720px) {
+  .dash-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dash-slot[data-cols='4'] { grid-column: span 2 !important; }
+}
+@container (max-width: 420px) {
+  .dash-grid { grid-template-columns: minmax(0, 1fr); }
+  .dash-slot, .dash-slot[data-cols='4'] { grid-column: span 1 !important; }
+  .dash-head { flex-wrap: wrap; row-gap: 0; }
+  .ui-tabs.dash-tabs { order: 3; flex-basis: 100%; }
+}
+
+/* Moving a card: the dragged one fades, a line in the gap shows where it lands. */
+.dash-slot[data-dragged] { opacity: .5; }
+.dash-slot[data-drop]::before { content: ''; position: absolute; border-radius: var(--radius-pill); background: var(--accent); pointer-events: none; }
+.dash-slot[data-drop='left']::before, .dash-slot[data-drop='right']::before { top: 0; bottom: 0; width: 2px; }
+.dash-slot[data-drop='top']::before, .dash-slot[data-drop='bottom']::before { left: 0; right: 0; height: 2px; }
+.dash-slot[data-drop='left']::before { left: calc(var(--space-6) / -2 - 1px); }
+.dash-slot[data-drop='right']::before { right: calc(var(--space-6) / -2 - 1px); }
+.dash-slot[data-drop='top']::before { top: calc(var(--space-6) / -2 - 1px); }
+.dash-slot[data-drop='bottom']::before { bottom: calc(var(--space-6) / -2 - 1px); }
+
+/* A card fills its place in the grid. Its head, foot and paddings take 68 px (CHROME_PX in cardBodies.tsx). */
+.dash-card { height: 100%; }
+.dash-card > .ui-card__header { flex: none; padding-left: var(--space-5); }
+.dash-card > .ui-card__body { display: flex; flex: 1; flex-direction: column; min-height: 0; padding: var(--space-2) var(--space-5) var(--space-4); }
+.dash-card-title { overflow: hidden; text-overflow: ellipsis; line-height: 1.5; }
+.dash-card-title.is-handle { cursor: grab; }
+.ui-chip.dash-script { height: var(--badge-h); font-size: var(--text-xs); }
+.dash-card-content { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.dash-card-foot { display: flex; flex: none; align-items: center; gap: var(--space-4); min-width: 0; height: var(--space-6); margin-top: var(--space-2); color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.45; white-space: nowrap; }
+.dash-owner { display: inline-flex; flex: 0 1 auto; align-items: center; gap: var(--space-2); min-width: 0; }
+.dash-owner > .provider-icon { flex: none; }
+.dash-owner-name, .dash-updated { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dash-updated { flex: 0 1 auto; color: var(--text-muted); }
+
+.dash-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-2xl); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; line-height: 1.35; }
+.dash-caption { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.45; }
+.dash-caption--muted { color: var(--text-muted); }
+
+.dash-stat { display: flex; flex: 1; flex-direction: column; justify-content: space-between; gap: var(--space-1); min-width: 0; min-height: 0; }
+.dash-stat-text { min-width: 0; }
+.dash-stat-row { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
+.ui-chip.dash-stat-change { flex: 0 1 auto; min-width: 0; height: var(--badge-h); font-size: var(--text-xs); }
+.dash-stat-trend { flex: none; min-width: 0; }
+.dash-stat--ring { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: var(--space-1) var(--space-5); }
+.dash-stat--ring > .dash-stat-text { flex: 1; }
+.dash-stat--ring > .dash-stat-trend { flex-basis: 100%; }
+
+.dash-numbers { display: grid; flex: 1; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: center; min-height: 0; margin: 0; }
+.dash-numbers dd { margin: 0; }
+.dash-number { min-width: 0; padding: 0 var(--space-5); border-left: 1px solid var(--border-subtle); }
+.dash-number:first-child { padding-left: 0; border-left: 0; }
+.dash-numbers--stacked { grid-auto-flow: row; align-content: space-evenly; overflow: auto; }
+.dash-numbers--stacked > .dash-number { padding: 0; border-left: 0; }
+
+.dash-chart { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+/* One row: the legend stands next to the plot. The table of the numbers needs a larger card. */
+.dash-chart--low { overflow: visible; }
+.dash-chart--low > .ui-chart { flex-direction: row; align-items: center; gap: var(--space-4); }
+.dash-chart--low .ui-chart-plot { flex: 1; width: auto; }
+.dash-chart--low .ui-chart-foot { flex: 0 1 auto; min-width: 0; max-width: 45%; max-height: 68px; overflow: auto; }
+.dash-chart--low .ui-chart-foot:not(:has(.ui-chart-legend)), .dash-chart--low .ui-chart-data-toggle { display: none; }
+.dash-chart--low .ui-chart-legend { flex-flow: column nowrap; font-size: var(--text-xs); line-height: 1.45; }
+.dash-chart--low > .ui-chart--donut > .ui-chart-plot { flex: none; width: 68px; }
+.dash-chart--low > .ui-chart--donut > .ui-chart-foot { flex: 1; max-width: none; }
+
+.dash-scroll { flex: 1; min-width: 0; min-height: 0; margin: 0; overflow: auto; border-radius: var(--radius-xs); overflow-wrap: anywhere; user-select: text; }
+.dash-scroll:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; box-shadow: var(--focus-ring); }
+
+.dash-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.dash-table th { position: sticky; top: 0; z-index: 1; background: var(--surface-card); color: var(--text-secondary); font-size: var(--text-xs); font-weight: var(--weight-medium); }
+.dash-table th, .dash-table td { max-width: 240px; padding: var(--space-1) var(--space-2); overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; line-height: 1.5; }
+.dash-table tbody tr + tr > td { border-top: 1px solid var(--border-subtle); }
+.dash-table .is-number { text-align: right; }
+
+.dash-plain { color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.5; white-space: pre-wrap; }
+
+.dash-text { line-height: 1.5; }
+.dash-text > :first-child { margin-top: 0; }
+.dash-text > :last-child { margin-bottom: 0; }
+.dash-text :is(h1, h2, h3, h4, h5, h6) { margin: var(--space-4) 0 var(--space-2); font-size: var(--text-lg); font-weight: var(--weight-semibold); line-height: 1.4; }
+.dash-text :is(p, ul, ol, blockquote, pre, table) { margin: 0 0 var(--space-3); }
+.dash-text :is(ul, ol) { padding-left: var(--space-7); }
+.dash-text a { color: var(--accent-text); text-underline-offset: 2px; }
+.dash-text a:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; border-radius: var(--radius-xs); }
+.dash-text :is(code, kbd) { padding: 0 var(--space-2); border-radius: var(--radius-xs); background: var(--surface-field); font-family: var(--font-mono); font-size: var(--text-sm); }
+.dash-text pre { padding: var(--space-3) var(--space-4); overflow-x: auto; border-radius: var(--radius-sm); background: var(--surface-field); }
+.dash-text pre code { padding: 0; }
+.dash-text blockquote { padding-left: var(--space-5); border-left: 2px solid var(--border-subtle); color: var(--text-secondary); }
+.dash-text table { border-collapse: collapse; font-size: var(--text-sm); }
+.dash-text :is(th, td) { padding: var(--space-1) var(--space-4); border: 1px solid var(--border-subtle); text-align: left; }
+
+/* A page: the look of every Markdown preview, a little smaller and without its own scroll. */
+.dash-tabs > .ui-tabs__tab { max-width: 240px; }
+.dash-page { display: flex; flex: none; flex-direction: column; gap: var(--space-5); width: 100%; max-width: 820px; min-width: 0; }
+.dash-page-meta { display: flex; align-items: center; gap: var(--space-4); min-width: 0; color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.45; white-space: nowrap; }
+.markdown-preview.dash-page-text { --md-size: var(--text-md); width: 100%; min-width: 0; max-width: none; margin: 0; padding: 0; line-height: 1.6; user-select: text; }
+.dash-chart-slot { box-sizing: border-box; min-width: 0; margin: 0 0 var(--space-6); padding: var(--space-5) var(--space-6); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-card); }
+.dash-chart-slot:has(> .ui-chart-error) { padding: 0; border: 0; background: none; }
+.dash-image-blocked { display: inline-flex; align-items: center; gap: var(--space-3); box-sizing: border-box; max-width: 100%; padding: var(--space-1) var(--space-3); border: 1px dashed var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-card); font-size: var(--text-sm); font-style: normal; line-height: 1.5; vertical-align: middle; }
+.dash-image-blocked > svg { flex: none; width: var(--icon-md); height: var(--icon-md); }
+.dash-image-blocked > span { min-width: 0; }
+.markdown-preview .dash-image-blocked, .markdown-preview .dash-image-blocked > svg { color: var(--text-secondary); }
+.markdown-preview a.dash-image-blocked:hover { background: var(--surface-hover); color: var(--text-primary); text-decoration: none; }
+.dash-image-blocked--alone { display: flex; justify-content: center; min-height: 96px; border-radius: var(--radius-lg); }
+
+.ui-empty-state.dash-empty { max-width: 560px; margin-block: auto; }
+.dash-empty > .ui-empty-state__actions { width: 100%; }
+.dash-examples { display: flex; flex-direction: column; gap: var(--space-4); width: 100%; margin: var(--space-3) 0 0; padding: 0; list-style: none; text-align: left; }
+.dash-example { display: flex; align-items: center; gap: var(--space-5); padding: var(--space-4) var(--space-4) var(--space-4) var(--space-6); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-card); color: var(--text-primary); }
+.dash-example-text { flex: 1; min-width: 0; overflow-wrap: anywhere; user-select: text; }
