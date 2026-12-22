@@ -13,11 +13,11 @@
 //
 //   npm run build:check
 //   node scripts/verify-chat-backend.mjs [--keep]
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { removeScratch } from './app-env.mjs';
-import { seedChatApp, startChatApp } from './chat-app.mjs';
+import { saveClaudeSession, seedChatApp, startChatApp } from './chat-app.mjs';
 import { killAppTreeAndWait, quitApp, requireBuild } from './real-app.mjs';
 import { readText, realProfileMarkers } from './tauri-app.mjs';
 
@@ -147,11 +147,7 @@ try {
   await check(7, 'a restart keeps the threads and resumes their sessions', async () => {
     const sessions = Object.fromEntries((await app.chat.call('list')).map((t) => [t.id, t.providerSessionId]));
     await quit();
-    // The harness takes CLAUDE_CONFIG_DIR away, so fake-claude saves no transcript: without the file of its session Claude
-    // would start a new one.
-    const transcripts = join(scratch, 'home', '.claude', 'projects', 'chat-check');
-    mkdirSync(transcripts, { recursive: true });
-    writeFileSync(join(transcripts, `${sessions[claude]}.jsonl`), '{}\n');
+    saveClaudeSession(scratch, sessions[claude]);
 
     await start(secondLog);
     const threads = await app.chat.call('list');
