@@ -36,3 +36,36 @@ export function rowSlots(window: RowWindow, count: number, keep: readonly number
   if (count > next) out.push({ kind: 'gap', rows: count - next });
   return out;
 }
+
+/** The rows to render of a list whose rows differ in height, and the space of the skipped ones above and below them. */
+export interface VariableRowWindow extends RowWindow { padTop: number; padBottom: number }
+
+/** How many of the ascending `values` pass `test`; those that pass come first. */
+function countWhile(values: Float64Array, test: (value: number) => boolean): number {
+  let low = 0;
+  let high = values.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (test(values[middle])) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+/**
+ * `rowWindow` for rows of different `heights`: those with a part between `scrollTop` and `scrollTop + viewport`, plus
+ * `overscan` rows on each side.
+ */
+export function variableRowWindow(scrollTop: number, viewport: number, heights: readonly number[], overscan = 6): VariableRowWindow {
+  const count = heights.length;
+  if (count === 0) return { start: 0, end: 0, padTop: 0, padBottom: 0 };
+  // tops[i]: where row i starts; tops[count]: the height of all rows.
+  const tops = new Float64Array(count + 1);
+  for (let i = 0; i < count; i++) tops[i + 1] = tops[i] + heights[i];
+  const top = Math.max(0, scrollTop);
+  const first = countWhile(tops, (at) => at <= top) - 1;
+  const after = Math.min(count, countWhile(tops, (at) => at < top + Math.max(0, viewport)));
+  const start = Math.max(0, first - overscan);
+  const end = Math.min(count, Math.max(first, after) + overscan);
+  return { start, end, padTop: tops[start], padBottom: tops[count] - tops[end] };
+}

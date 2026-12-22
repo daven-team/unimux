@@ -22,4 +22,6 @@ export const agentModeChatMessages = {
   'Zawsze zezwalaj': ['Always allow', 'Immer erlauben', 'Permitir siempre', 'Toujours autoriser', 'Permitir sempre'],
   'Zatwierdź plan': ['Approve plan', 'Plan freigeben', 'Aprobar el plan', 'Approuver le plan', 'Aprovar o plano'],
   'Odpowiedz': ['Answer', 'Antworten', 'Responder', 'Répondre', 'Responder'],
+  'Nowe wiadomości ({count})': ['New messages ({count})', 'Neue Nachrichten ({count})', 'Mensajes nuevos ({count})', 'Nouveaux messages ({count})', 'Mensagens novas ({count})'],
+  'Wczytywanie starszych wiadomości': ['Loading older messages', 'Ältere Nachrichten werden geladen', 'Cargando mensajes anteriores', 'Chargement des messages précédents', 'A carregar mensagens anteriores'],
 } as const satisfies Record<string, readonly [string, string, string, string, string]>;

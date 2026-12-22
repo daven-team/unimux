@@ -1,0 +1,264 @@
+/**
+ * The messages of one thread. Only the rows in view (and a few around them) are in the DOM, between two spacers. Rows are
+ * measured once drawn; until then their height is an estimate, so a layout pass repeats until the drawn rows have their
+ * real heights and only then sets the scroll position, all before the browser paints.
+ *
+ * The list follows its end while the user is there. Otherwise the row being read stays where it is, whatever arrives,
+ * grows or is dropped above or below it.
+ */
+import { memo, useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react';
+import { variableRowWindow, type VariableRowWindow } from '../../../shared/virtualRows';
+import { useI18n } from '../i18n';
+import { Button } from '../ui/Button';
+import { Spinner } from '../ui/Spinner';
+import { estimateRowHeight, RowHeightCache } from './rowHeights';
+import { anchorAfterPrepend, anchorAt, appendedRows, findRow, followDecision, followsAfterScroll, isAtBottom, type ScrollAnchor } from './scrollFollow';
+import { MAX_HELD_ITEMS, rowsOf, type ChatRow } from './threadModel';
+import { useThreadModel } from './threadStore';
+import { chatWire } from './wire';
+import './messageList.css';
+
+/** Older messages are read this far before the top. */
+const LOAD_OLDER_PX = 400;
+/** Older pages also fill a view that is not full yet, so a list at its end trims only what is well beyond that. */
+const TRIM_ABOVE_ITEMS = 2 * MAX_HELD_ITEMS;
+/** Most pages arrive sooner: the note about reading them would only flash. */
+const LOADING_NOTE_MS = 200;
+
+export interface MessageListProps {
+  threadId: string;
+  /** Keep it stable: a new function draws every row in view again. */
+  renderRow: (row: ChatRow) => ReactNode;
+}
+
+export function MessageList({ threadId, renderRow }: MessageListProps) {
+  // Position, heights and counts belong to one thread.
+  return <ThreadRows key={threadId} threadId={threadId} renderRow={renderRow} />;
+}
+
+interface RowProps extends Pick<MessageListProps, 'renderRow'> {
+  row: ChatRow;
+  watch: (el: HTMLElement | null) => (() => void) | undefined;
+}
+
+const Row = memo(
+  function Row({ row, renderRow, watch }: RowProps) {
+    return <div ref={watch} className="chat-list__row">{renderRow(row)}</div>;
+  },
+  (a, b) => a.row.key === b.row.key && a.row.version === b.row.version && a.renderRow === b.renderRow && a.watch === b.watch,
+);
+
+/** What the last layout left behind, for the next one and for the event handlers. */
+interface View {
+  follow: boolean;
+  anchor: ScrollAnchor | null;
+  scrollTop: number;
+  height: number;
+  /** The rows the list was settled with, and whether newer ones were missing then. */
+  rows: readonly ChatRow[];
+  hasNewer: boolean;
+  /** What decides whether more messages are to be read, as of the last look. */
+  loadedFor: string;
+  /** The rows in the DOM. */
+  drawn: { rows: readonly ChatRow[]; window: VariableRowWindow };
+}
+
+function ThreadRows({ threadId, renderRow }: MessageListProps) {
+  const { tr } = useI18n();
+  const model = useThreadModel(threadId);
+  const rows = rowsOf(model);
+  const { hasOlder, hasNewer, cursor } = model;
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const [unseen, setUnseen] = useState(0);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [cache] = useState(() => new RowHeightCache(estimateRowHeight));
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const rowsRef = useRef<HTMLDivElement>(null);
+  const olderRequested = useRef(false);
+  const viewRef = useRef<View>({
+    follow: true, anchor: null, scrollTop: 0, height: 0, rows: [], hasNewer: false, loadedFor: '',
+    drawn: { rows: [], window: { start: 0, end: 0, padTop: 0, padBottom: 0 } },
+  });
+  const view = viewRef.current;
+
+  // Where this layout goes. The row being read is gone only when all rows were read again: with the newest page while
+  // newer rows were missing (they go on from its start), or with a fresh tail.
+  const heights = rows.map((row) => cache.expected(row));
+  const readIndex = view.follow || !view.anchor ? -1 : findRow(rows, view.anchor.row);
+  const place = readIndex >= 0 ? 'anchor' : !view.follow && view.hasNewer ? 'start' : 'end';
+  const top = place === 'anchor' ? anchorAfterPrepend(view.anchor!.offset, heights.slice(0, readIndex))
+    : place === 'start' ? 0
+      : anchorAfterPrepend(-view.height, heights);
+  const shown = variableRowWindow(top, view.height, heights);
+
+  /** Stores the heights of the drawn rows; true when one is not as expected. */
+  function measureRows(): boolean {
+    const list = rowsRef.current!;
+    const { drawn } = view;
+    cache.setWidth(list.clientWidth);
+    let changed = false;
+    for (let i = drawn.window.start; i < drawn.window.end; i++) {
+      const el = list.children[1 + i - drawn.window.start];
+      if (cache.measured(drawn.rows[i], el.getBoundingClientRect().height)) changed = true;
+    }
+    return changed;
+  }
+
+  /** Rows that got shorter let the browser move the view to the new end: that is no scroll of the user. */
+  function noteClamp(): void {
+    const box = scrollRef.current!;
+    if (box.scrollTop < view.scrollTop && box.scrollHeight - box.clientHeight - box.scrollTop < 1) view.scrollTop = box.scrollTop;
+  }
+
+  /** Scrolls to the end or back to the row being read. */
+  function keepPlace(): void {
+    const box = scrollRef.current!;
+    const { anchor, drawn } = view;
+    if (view.follow) {
+      box.scrollTop = box.scrollHeight;
+    } else if (anchor) {
+      const el = rowsRef.current!.children[1 + findRow(drawn.rows, anchor.row) - drawn.window.start];
+      if (el?.classList.contains('chat-list__row')) {
+        // A scroll whose event did not come yet is not undone.
+        const scrolled = box.scrollTop - view.scrollTop;
+        const shift = el.getBoundingClientRect().top - box.getBoundingClientRect().top + anchor.offset + scrolled;
+        if (Math.abs(shift) >= 0.5) box.scrollTop += shift;
+      }
+    }
+    view.scrollTop = box.scrollTop;
+  }
+
+  /** The scroll position counted from the first row. */
+  const rowsScrollTop = (): number => scrollRef.current!.getBoundingClientRect().top - rowsRef.current!.getBoundingClientRect().top;
+
+  // After every render: rows change their size with their content.
+  useLayoutEffect(() => {
+    const box = scrollRef.current!;
+    view.drawn = { rows, window: shown };
+    if (box.clientHeight === 0) return; // not shown
+    noteClamp();
+    const resized = box.clientHeight !== view.height;
+    view.height = box.clientHeight;
+    if (measureRows() || resized) {
+      redraw();
+      return;
+    }
+    if (place === 'end') view.follow = true;
+    if (place === 'start') {
+      view.anchor = null;
+      box.scrollTop = 0;
+    }
+    const appended = appendedRows(view.rows, rows);
+    // Rows that follow a gap were held back, not new.
+    if (followDecision(view.follow, appended > 0 ? 'append' : 'grow') === 'badge' && !view.hasNewer) setUnseen((n) => n + appended);
+    keepPlace();
+    if (view.hasNewer && !hasNewer && isAtBottom(box)) view.follow = true;
+    if (view.follow) setUnseen(0);
+    view.rows = rows;
+    view.hasNewer = hasNewer;
+    view.anchor = anchorAt(rows, heights, rowsScrollTop());
+    const loadedFor = `${hasOlder} ${hasNewer} ${cursor} ${view.height}`;
+    if (loadedFor !== view.loadedFor) {
+      view.loadedFor = loadedFor;
+      loadMore();
+    }
+  });
+
+  /** Reads the messages missing near the view. Only for a settled list: until then its position means nothing. */
+  function loadMore(): void {
+    const box = scrollRef.current;
+    if (!box || box.clientHeight === 0) return;
+    const wire = chatWire();
+    const held = wire.store(threadId).get();
+    if (held.hasNewer && isAtBottom(box)) void wire.loadNewer(threadId);
+    if (!held.hasOlder || box.scrollTop >= LOAD_OLDER_PX || olderRequested.current) return;
+    olderRequested.current = true;
+    const note = setTimeout(() => setLoadingOlder(true), LOADING_NOTE_MS);
+    void wire.loadOlder(threadId).finally(() => {
+      olderRequested.current = false;
+      clearTimeout(note);
+      setLoadingOlder(false);
+      // Another page if this one did not fill the space; a read that failed waits for the next scroll.
+      if (wire.store(threadId).get().cursor !== held.cursor) loadMore();
+    });
+  }
+
+  useEffect(() => {
+    if (view.follow && model.order.length > TRIM_ABOVE_ITEMS) chatWire().trimToTail(threadId);
+  }, [model]);
+
+  function onScroll(): void {
+    const box = scrollRef.current!;
+    if (box.clientHeight === 0) return;
+    const followed = view.follow;
+    view.follow = followsAfterScroll(box, view.scrollTop, followed) && (followed || !hasNewer);
+    view.scrollTop = box.scrollTop;
+    const { drawn } = view;
+    const known = drawn.rows.map((row) => cache.expected(row));
+    const at = rowsScrollTop();
+    view.anchor = anchorAt(drawn.rows, known, at);
+    const next = variableRowWindow(at, view.height, known);
+    if (view.follow && !followed) {
+      setUnseen(0);
+      chatWire().trimToTail(threadId);
+    }
+    if (next.start !== drawn.window.start || next.end !== drawn.window.end) redraw();
+    loadMore();
+  }
+
+  async function showNewest(): Promise<void> {
+    const wire = chatWire();
+    if (hasNewer) await wire.loadNewer(threadId);
+    if (!scrollRef.current || wire.store(threadId).get().hasNewer) return;
+    view.follow = true;
+    setUnseen(0);
+    wire.trimToTail(threadId);
+    redraw();
+    // The button is gone now.
+    scrollRef.current.focus({ preventScroll: true });
+  }
+
+  // Rows and the list itself also change their size without a render of the list: an opened card, a picture, the composer.
+  const onResize = useRef(() => {});
+  useLayoutEffect(() => {
+    onResize.current = () => {
+      const box = scrollRef.current;
+      if (!box || box.clientHeight === 0) return;
+      noteClamp();
+      if (!measureRows() && box.clientHeight === view.height) return;
+      keepPlace();
+      redraw();
+    };
+  });
+  const observer = useRef<ResizeObserver | null>(null);
+  const [watch] = useState(() => (el: HTMLElement | null) => {
+    if (!el) return undefined;
+    observer.current ??= new ResizeObserver(() => onResize.current());
+    observer.current.observe(el);
+    return () => observer.current?.unobserve(el);
+  });
+  useLayoutEffect(() => watch(scrollRef.current), [watch]);
+
+  return (
+    <div className="chat-list">
+      <div ref={scrollRef} className="chat-list__scroll" role="log" aria-live="polite" tabIndex={0} data-testid="chat-list" onScroll={onScroll}>
+        <div ref={rowsRef} className="chat-list__rows">
+          <div style={{ height: shown.padTop }} />
+          {rows.slice(shown.start, shown.end).map((row) => <Row key={row.key} row={row} renderRow={renderRow} watch={watch} />)}
+          <div style={{ height: shown.padBottom }} />
+        </div>
+      </div>
+      {loadingOlder && (
+        <div className="chat-list__loading" role="status">
+          <Spinner size={12} />
+          {tr('Wczytywanie starszych wiadomości')}
+        </div>
+      )}
+      {unseen > 0 && (
+        <Button className="chat-list__new" size="sm" icon="chevron-down" testId="chat-new-messages" onClick={() => void showNewest()}>
+          {tr('Nowe wiadomości ({count})', { count: unseen })}
+        </Button>
+      )}
+    </div>
+  );
+}
