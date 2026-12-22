@@ -9,6 +9,7 @@ use unimux_chat::{
 use unimux_core::dev_overrides::DevOverrides;
 use unimux_core::time::now_ms;
 use unimux_ipc::{Call, Caller, Contract, Guard, Reply, Router, RouterBuilder};
+use unimux_mcp::automation_tools::AutomationToolBridge;
 use unimux_mcp::service::{AutomationDeps, AutomationService, model};
 use unimux_providers::AgentTransport;
 use unimux_routines::CellMode;
@@ -17,6 +18,7 @@ use super::starts::{StartedRun, send_to_cell};
 use super::*;
 use crate::chat_wiring::tests::{TestContext, test_context_with};
 use crate::dashboard::tests::wait_for;
+use crate::mcp_app::routines::AutomationTools;
 
 fn state() -> Value {
     json!({ "version": 1, "settings": { "language": "en" },
@@ -180,6 +182,34 @@ async fn a_run_with_nothing_to_tell_archives_its_thread() {
     let thread = wait_for("the archived thread", archived).await;
     assert_eq!(Some(thread.id.0), lab.run(&routine).thread_id);
     assert_eq!(lab.run(&routine).status, RunStatus::NoUpdate);
+}
+
+/// What the agent of a run is told when it ends the run without news.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_update_only_for_its_own_run() {
+    let (lab, factory) = lab("agentMode=on");
+    let tools = AutomationTools::new(&lab.ctx);
+    let end = async |run_id: &str| tools.routine_no_update(run_id).await;
+    let start = async |routine: &Routine| {
+        factory.push_turn(vec![ScriptStep::Hold]);
+        lab.service.engine.run_now(&routine.id).await.unwrap()
+    };
+    let quiet = saved(&lab.service, agent_target());
+    let run = start(&quiet).await;
+    assert_eq!(end("run-2").await, json!({ "error": "This run is not yours." }));
+    assert_eq!(lab.run(&quiet).status, RunStatus::Running);
+    // Twice: the answer to the first call may get lost.
+    assert_eq!((end(&run).await, end(&run).await), (json!({ "ok": true }), json!({ "ok": true })));
+    assert_eq!(lab.run(&quiet).status, RunStatus::NoUpdate);
+    factory.release_hold(TurnStatus::Completed);
+
+    let loud = lab.service.save(Routine { id: String::new(), quiet: false, ..quiet }).unwrap();
+    let run = start(&loud).await;
+    assert_eq!(end(&run).await, json!({ "error": NOT_QUIET }));
+    lab.service.engine.turn_finished(&run, true);
+    lab.service.save(Routine { quiet: true, ..loud.clone() }).unwrap();
+    assert_eq!(end(&run).await, json!({ "error": OVER }));
+    assert_eq!(lab.run(&loud).status, RunStatus::Completed);
 }
 
 /// A provider whose sessions never start.

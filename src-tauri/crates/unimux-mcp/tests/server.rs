@@ -1089,3 +1089,60 @@ async fn a_thread_may_ask_about_a_write_of_a_megabyte_and_a_cell_keeps_its_body_
     assert_eq!(srv.post(&thread, write(unimux_mcp::server::MAX_THREAD_BODY)).await.status, 413);
     assert_eq!(srv.post(&srv.issue(WORKER), write(MAX_BODY)).await.status, 413);
 }
+
+// ---------- 1.3.0: the tools of a routine's run ----------
+
+/// Notes the runs it was told about.
+#[derive(Clone, Default)]
+struct Runs(Arc<Mutex<Vec<String>>>);
+
+impl unimux_mcp::automation_tools::AutomationToolBridge for Runs {
+    fn routine_no_update(&self, run_id: &str) -> unimux_mcp::tools::BoxFuture<'static, Value> {
+        self.0.lock().push(run_id.to_string());
+        Box::pin(async { json!({ "ok": true }) })
+    }
+    fn workflow_answer(&self, _: &str, _: &str, _: Value) -> unimux_mcp::tools::BoxFuture<'static, Value> {
+        unreachable!()
+    }
+}
+
+fn listed(r: &support::http::Res) -> Vec<Value> {
+    r.json()["result"]["tools"].as_array().unwrap().clone()
+}
+
+#[tokio::test]
+async fn only_the_token_of_a_run_ends_that_run_without_news() {
+    use unimux_mcp::approval::thread_key;
+    use unimux_mcp::catalog::{McpClientKind, TokenPurpose};
+    let srv = Srv::start(quick()).await;
+    let purpose = TokenPurpose::Routine { routine_id: "r".into(), run_id: "run-1".into() };
+    let run = srv.server.issue_token_to(&thread_key("t1"), McpClientKind::Codex, purpose);
+    let (thread, cell) = (srv.issue(&thread_key("t2")), srv.issue(WORKER));
+    let end = |id: u64, args: Value| call(id, "routine_no_update", args);
+    let is_there = |tools: &[Value]| tools.iter().any(|t| t["name"] == "routine_no_update");
+
+    // Without the app's side there is no such tool.
+    assert!(!is_there(&listed(&srv.post(&run, tools_list(1)).await)));
+    let runs = Runs::default();
+    srv.server.set_automation_tools(Arc::new(runs.clone()));
+
+    let tools = listed(&srv.post(&run, tools_list(2)).await);
+    let tool = tools.iter().find(|t| t["name"] == "routine_no_update").unwrap();
+    // The agent reads its run in the definition.
+    assert_eq!(tool["inputSchema"]["properties"]["runId"]["enum"], json!(["run-1"]));
+    for other in [&thread, &cell] {
+        assert!(!is_there(&listed(&srv.post(other, tools_list(3)).await)));
+        let r = srv.post(other, end(4, json!({ "runId": "run-1" }))).await;
+        assert!(r.text.contains("Unknown tool: routine_no_update"), "{}", r.text);
+    }
+
+    let answer = |r: &support::http::Res| -> Value {
+        serde_json::from_str(r.json()["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
+    };
+    for args in [json!({ "runId": "run-2" }), json!({})] {
+        assert_eq!(answer(&srv.post(&run, end(5, args)).await), json!({ "error": "This run is not yours." }));
+    }
+    assert!(runs.0.lock().is_empty());
+    assert_eq!(answer(&srv.post(&run, end(6, json!({ "runId": "run-1" }))).await), json!({ "ok": true }));
+    assert_eq!(*runs.0.lock(), ["run-1"]);
+}

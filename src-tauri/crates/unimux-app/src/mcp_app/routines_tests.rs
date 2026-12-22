@@ -1,0 +1,265 @@
+//! The `routines` group through the tools of the MCP server, and the tool that ends a quiet run.
+
+use unimux_core::dev_overrides::DevOverrides;
+use unimux_mcp::host::plain_ctx;
+use unimux_mcp::{AutomationService, CallError, McpTools, ToolHost};
+
+use super::*;
+use crate::chat_wiring::tests::{TestContext, test_context_with};
+use crate::mcp_app::tests::{Sent, bridge_over, last, sent_event};
+
+const REPORT: &str = "---\nname: report\ndescription: Writes reports.\n---\nWrite.\n";
+const ROOT: &str = "---\nname: root\ndescription: May do anything.\nunimux:\n  permission: full\n---\nWork.\n";
+
+struct Lab {
+    ctx: TestContext,
+    bridge: Arc<AppBridge>,
+    tools: Arc<McpTools<AutomationService>>,
+    sent: Sent,
+}
+
+/// The cells `c1` in the project `p` and `c2` in `q`; routines are on, and the user is asked.
+fn lab() -> Lab {
+    let project = |id: &str, cell: &str| {
+        json!({ "id": id, "name": id.to_uppercase(), "path": format!("/{id}"), "tabs": [
+            { "id": format!("g{id}"), "name": "G", "cells": [{ "id": cell, "name": "Agent", "profileId": "claude" }] }] })
+    };
+    let state = json!({ "version": 1, "projects": [project("p", "c1"), project("q", "c2")],
+        "profiles": [{ "id": "claude", "name": "Claude", "cli": "claude" }, { "id": "sh", "name": "Shell", "cli": "shell" }],
+        "automation": { "paused": false, "tasks": [], "messages": [], "events": [] },
+        "settings": { "language": "pl", "routinesEnabled": true } });
+    let ctx = test_context_with(DevOverrides { features: Some("agentMode=on".into()), ..DevOverrides::default() }, state);
+    let agents = ctx.data_dir.join("agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    std::fs::write(agents.join("report.md"), REPORT).unwrap();
+    std::fs::write(agents.join("root.md"), ROOT).unwrap();
+    let (bridge, sent) = bridge_over(&ctx, &[crate::commands::catalog::register]);
+    let tools = McpTools::with_app(crate::commands::automation::create(&ctx), bridge.clone());
+    Lab { ctx, bridge, tools, sent }
+}
+
+impl Lab {
+    async fn call_as(&self, cell: &str, args: Value) -> Result<Value, String> {
+        let answer = self.tools.clone().call("routines".into(), Some(args), plain_ctx(cell, false)).await;
+        answer.map_err(|error| match error {
+            CallError::Tool(text) => text,
+            other => panic!("{other:?}"),
+        })
+    }
+
+    async fn call(&self, args: Value) -> Result<Value, String> {
+        self.call_as("c1", args).await
+    }
+
+    /// The question of a call that asks, and the answer to the call.
+    async fn asked(&self, args: Value, allow: bool) -> (Value, Result<Value, String>) {
+        self.sent.lock().clear();
+        let answer = async {
+            let question = sent_event(&self.sent, "mcp:confirm").await;
+            self.bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), allow);
+            question
+        };
+        let (result, question) = tokio::join!(self.call(args), answer);
+        (question, result)
+    }
+
+    /// The error of a call that must be refused without a question.
+    async fn refused(&self, args: Value) -> String {
+        self.sent.lock().clear();
+        let error = self.call(args).await.unwrap_err();
+        assert!(last(&self.sent, "mcp:confirm").is_none(), "asked before: {error}");
+        error
+    }
+
+    fn service(&self) -> Arc<RoutineService> {
+        RoutineService::ensure(&self.ctx)
+    }
+
+    fn routines(&self) -> Vec<Routine> {
+        self.service().engine.list()
+    }
+
+    /// A routine the user made in the editor.
+    fn saved(&self, more: Value) -> Routine {
+        let mut routine = json!({ "id": "", "name": "Mine", "enabled": true, "prompt": "Go.", "timezone": "UTC",
+            "target": { "kind": "agent", "agentRef": "unimux:report", "projectId": "p" },
+            "schedule": { "kind": "daily", "time": "08:00" } });
+        routine.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        self.service().save(serde_json::from_value(routine).unwrap()).unwrap()
+    }
+}
+
+fn nightly() -> Value {
+    json!({ "action": "create", "name": "Nightly", "agentRef": "unimux:report", "prompt": "summarize",
+        "scheduleKind": "daily", "time": "02:00" })
+}
+
+fn with(mut args: Value, more: Value) -> Value {
+    args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    args
+}
+
+#[tokio::test]
+async fn create_asks_then_saves_in_the_callers_project() {
+    let lab = lab();
+    let (question, denied) = lab.asked(nightly(), false).await;
+    assert_eq!((&question["actionKey"], &question["target"]), (&json!("zmienić harmonogram {target}"), &json!("Nightly")));
+    let diff = question["diff"].as_str().unwrap();
+    for line in ["+agentRef: unimux:report", "+schedule: every day at 02:00", "+summarize"] {
+        assert!(diff.contains(line), "{line}: {diff}");
+    }
+    assert_eq!((denied, lab.routines()), (Ok(json!({ "denied": true })), vec![]));
+
+    let (_, made) = lab.asked(nightly(), true).await;
+    let made = made.unwrap();
+    let routine = lab.routines().remove(0);
+    assert_eq!(made["routineId"], json!(routine.id));
+    assert!(made["nextRun"].as_str().unwrap().ends_with("T02:00"), "{made}");
+    assert_eq!(routine.target, RoutineTarget::Agent { agent_ref: "unimux:report".into(), project_id: "p".into() });
+    assert!(routine.enabled && !routine.quiet && routine.check_script.is_none());
+    let events = lab.ctx.state.get()["automation"]["events"].clone();
+    assert_eq!(events.as_array().unwrap().last().unwrap()["detail"], "routines create: Nightly");
+}
+
+#[tokio::test]
+async fn check_script_is_not_accepted() {
+    let lab = lab();
+    let error = lab.refused(with(nightly(), json!({ "checkScript": ["python", "c.py"] }))).await;
+    assert!(error.contains("checkScript"), "{error}");
+    // The user's own script stays when an agent changes something else.
+    let script = json!({ "checkScript": { "projectId": "p", "argv": ["node", "c.js"] } });
+    let mine = lab.saved(script);
+    lab.asked(json!({ "action": "update", "routineId": mine.id, "time": "09:00" }), true).await.1.unwrap();
+    assert_eq!(lab.routines()[0].check_script, mine.check_script);
+}
+
+#[tokio::test]
+async fn what_cannot_be_saved_is_refused_before_the_user_is_asked() {
+    let lab = lab();
+    for (more, wanted) in [
+        (json!({ "time": "25:00" }), "The time is not valid (HH:MM)."),
+        (json!({ "minutes": 30 }), "minutes does not go with scheduleKind daily."),
+        (json!({ "scheduleKind": "weekly" }), "scheduleKind weekly needs day."),
+        (json!({ "scheduleKind": "weekly", "day": 300 }), "Invalid arguments - "),
+        (json!({ "timezone": "Mars/Base" }), "Unknown time zone."),
+        (json!({ "agentRef": "unimux:gone" }), "Agent not found: unimux:gone."),
+        (json!({ "agentRef": "unimux:root" }), agents::FULL_ACCESS),
+        (json!({ "profileId": "claude" }), TWO_TARGETS),
+    ] {
+        let error = lab.refused(with(nightly(), more)).await;
+        assert!(error.starts_with(wanted), "{wanted}: {error}");
+    }
+    let base = json!({ "action": "create", "name": "N", "prompt": "p", "scheduleKind": "once", "at": "2020-01-04T09:00" });
+    for (more, wanted) in [
+        (json!({}), NO_TARGET),
+        (json!({ "cellMode": "new" }), NO_PROFILE),
+        (json!({ "profileId": "sh", "at": "2099-01-04T09:00" }), "No agent profile sh."),
+        (json!({ "profileId": "claude", "quiet": true }), QUIET_CELL),
+        (json!({ "profileId": "claude" }), NEVER),
+        (json!({ "profileId": "claude", "at": "tomorrow" }), BAD_AT),
+    ] {
+        let error = lab.refused(with(base.clone(), more)).await;
+        assert!(error.starts_with(wanted) || error == wanted, "{wanted}: {error}");
+    }
+    assert!(lab.routines().is_empty());
+}
+
+#[tokio::test]
+async fn an_update_keeps_what_it_does_not_name() {
+    let lab = lab();
+    let mine = lab.saved(json!({ "quiet": true, "schedule": { "kind": "weekly", "day": 1, "time": "08:00" } }));
+    let update = |more: Value| with(json!({ "action": "update", "routineId": mine.id }), more);
+
+    let (question, saved) = lab.asked(update(json!({ "time": "09:30", "name": "Weekly" })), true).await;
+    assert_eq!(question["target"], "Mine", "the user knows it by its old name");
+    let diff = question["diff"].as_str().unwrap();
+    assert!(diff.contains("-schedule: every Monday at 08:00\n+schedule: every Monday at 09:30"), "{diff}");
+    assert_eq!(saved.unwrap()["schedule"], "every Monday at 09:30");
+    let after = &lab.routines()[0];
+    assert_eq!(
+        *after,
+        Routine {
+            name: "Weekly".into(),
+            schedule: Schedule::Weekly { day: 1, time: "09:30".into() },
+            updated_at: after.updated_at,
+            ..mine.clone()
+        }
+    );
+
+    // Another kind starts anew; a cell has no quiet runs.
+    let cell = json!({ "scheduleKind": "interval", "minutes": 30, "profileId": "claude" });
+    lab.asked(update(cell), true).await.1.unwrap();
+    let after = &lab.routines()[0];
+    assert!(matches!(after.schedule, Schedule::Interval { minutes: 30, anchor } if anchor > 0));
+    let target = RoutineTarget::Cell { project_id: "p".into(), profile_id: "claude".into(), cell_mode: CellMode::Reuse };
+    assert_eq!((&after.target, after.quiet), (&target, false));
+
+    assert_eq!(lab.refused(update(json!({ "enabled": true }))).await, NOTHING);
+}
+
+/// The user agreed to the change they saw, not to one of a routine they changed since.
+#[tokio::test]
+async fn a_routine_that_changed_during_the_question_is_not_written() {
+    let lab = lab();
+    let mine = lab.saved(json!({}));
+    let user = async {
+        let question = sent_event(&lab.sent, "mcp:confirm").await;
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        lab.service().save(Routine { prompt: "Mine.".into(), ..mine.clone() }).unwrap();
+        lab.bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), true);
+    };
+    let update = json!({ "action": "update", "routineId": mine.id, "time": "09:00" });
+    let (answer, ()) = tokio::join!(lab.call(update), user);
+    assert_eq!(answer, Err(CHANGED.into()));
+    assert_eq!(lab.routines()[0].prompt, "Mine.");
+}
+
+#[tokio::test]
+async fn an_agent_sees_and_changes_only_the_routines_of_its_project() {
+    let lab = lab();
+    let mine = lab.saved(json!({ "prompt": "Go. Now." }));
+    let list = json!({ "action": "list" });
+    let listed = lab.call(list.clone()).await.unwrap();
+    let row = &listed["routines"][0];
+    assert_eq!(
+        (&row["routineId"], &row["name"], &row["schedule"], &row["agentRef"], &row["prompt"]),
+        (&json!(mine.id), &json!("Mine"), &json!("every day at 08:00"), &json!("unimux:report"), &json!("Go. Now."))
+    );
+    assert!(row["nextRun"].as_str().unwrap().ends_with("T08:00") && row.get("lastRun").is_none(), "{row}");
+
+    assert_eq!(lab.call_as("c2", list).await.unwrap()["routines"], json!([]));
+    for action in ["update", "delete", "runNow"] {
+        let error = lab.call_as("c2", json!({ "action": action, "routineId": mine.id })).await.unwrap_err();
+        assert!(error.starts_with("Routine not found: "), "{action}: {error}");
+    }
+    let (question, gone) = lab.asked(json!({ "action": "delete", "routineId": mine.id }), true).await;
+    assert_eq!((&question["target"], gone.unwrap()["deleted"].clone()), (&json!("Mine"), json!(true)));
+    assert!(lab.routines().is_empty());
+}
+
+#[tokio::test]
+async fn an_agent_runs_a_routine_only_while_they_are_on() {
+    let lab = lab();
+    // The start fails: the profile is gone.
+    let target = json!({ "kind": "cell", "projectId": "p", "profileId": "gone", "cellMode": "new" });
+    let mine = lab.saved(json!({ "target": target }));
+    let run = json!({ "action": "runNow", "routineId": mine.id });
+    let switch = |on: bool| {
+        let next = |s: &Value| {
+            let mut s = s.clone();
+            s["settings"]["routinesEnabled"] = json!(on);
+            Ok(s)
+        };
+        lab.ctx.state.change(next, None, false).unwrap();
+    };
+    switch(false);
+    assert_eq!(lab.call(run.clone()).await, Err(OFF.into()));
+    let listed = lab.call(json!({ "action": "list" })).await.unwrap();
+    assert_eq!((&listed["on"], &listed["note"]), (&json!(false), &json!(OFF)));
+    assert!(lab.service().engine.history(&mine.id).is_empty());
+
+    switch(true);
+    lab.call(run).await.unwrap_err();
+    let listed = lab.call(json!({ "action": "list" })).await.unwrap();
+    assert_eq!(listed["routines"][0]["lastRun"]["status"], "failed", "{listed}");
+}

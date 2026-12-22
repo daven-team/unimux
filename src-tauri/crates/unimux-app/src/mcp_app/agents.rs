@@ -44,6 +44,7 @@ const BROKEN: &str = "The file of this agent is broken; the user can repair it i
 const WORKING: &str = "The agent is working; stop it first.";
 const USER_ONLY: &str = "Only the user can stop this thread.";
 const GONE: &str = "unimux does not know the agent that asks.";
+pub(super) const FULL_ACCESS: &str = "Full access can only be given by the user.";
 
 pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError> {
     let agent = arg(&call, "agentRef").unwrap_or_default();
@@ -477,7 +478,7 @@ fn refusal(reason: RefuseReason, caps: &SpawnCaps) -> OpError {
         RefuseReason::RateMinute => format!("Spawn limit reached: {} per minute.", caps.per_minute),
         RefuseReason::RateDay => format!("Spawn limit reached: {} per day.", caps.per_day),
         RefuseReason::Paused => "Automation is paused by the user.".into(),
-        RefuseReason::FullFromAgent => "Full access can only be given by the user.".into(),
+        RefuseReason::FullFromAgent => FULL_ACCESS.into(),
     })
 }
 
@@ -491,7 +492,7 @@ fn reason_key(reason: ConfirmReason) -> &'static str {
 }
 
 /// What the new thread runs on, with the permission it really gets.
-async fn launch_of(bridge: &AppBridge, agent: &str) -> Result<(ProviderId, PermissionLevel), OpError> {
+pub(super) async fn launch_of(bridge: &AppBridge, agent: &str) -> Result<(ProviderId, PermissionLevel), OpError> {
     let mut answer = checked(bridge.core("catalog:launchSpec", vec![json!(agent)]).await?, agent)?;
     let spec: AgentLaunchSpec = serde_json::from_value(answer["spec"].take()).map_err(|_| OpError::message(BROKEN))?;
     let transport = descriptor_of(&bridge.state(), spec.provider.as_str()).and_then(|d| d.agent).map(|a| a.transport);

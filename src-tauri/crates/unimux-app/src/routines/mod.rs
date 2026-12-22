@@ -13,6 +13,7 @@ use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
 use unimux_chat::{AutomationOrigin, ChatThread, ThreadObserver, ThreadStatus, TurnEnd, TurnOrigin, TurnStatus};
 use unimux_ipc::Scope;
+use unimux_mcp::automation_tools::NOT_YOURS;
 use unimux_routines::{Routine, RoutineEngine, RoutineRun, RoutineStore, RunStatus, due_between, run_timer};
 
 use crate::chat_wiring::chat_if_running;
@@ -22,7 +23,7 @@ use crate::ledger_wiring::after_first_paint;
 use crate::lifecycle::wind_down::phase;
 use deps::AppRoutineDeps;
 use scripts::ScriptOwner;
-pub use starts::shown;
+pub use starts::{cli_of, shown};
 
 pub mod deps;
 pub mod scripts;
@@ -31,6 +32,10 @@ mod starts;
 /// How far ahead `routines:list` looks, and how many runs it answers for each routine.
 const AHEAD_MS: i64 = 7 * 24 * 3_600_000;
 const AHEAD_RUNS: usize = 50;
+
+// What `RoutineService::no_update` tells an agent.
+const NOT_QUIET: &str = "The user wants to hear about every run of this routine: write your answer.";
+const OVER: &str = "This run is over.";
 
 /// A routine as `routines:list` answers it.
 #[derive(Debug, Clone, Serialize)]
@@ -89,9 +94,14 @@ impl RoutineService {
         self.engine.set_enabled(settings.get("routinesEnabled") == Some(&Value::Bool(true)));
     }
 
+    /// The clock of the routines.
+    pub fn now(&self) -> i64 {
+        self.deps.now()
+    }
+
     /// Every routine with its next runs and its last one.
     pub fn views(&self) -> Vec<RoutineView> {
-        let now = self.deps.now();
+        let now = self.now();
         let view = |routine: Routine| RoutineView {
             next_runs: due_between(&routine, now, now + AHEAD_MS, AHEAD_RUNS),
             last_run: self.engine.history(&routine.id).pop(),
@@ -120,6 +130,22 @@ impl RoutineService {
         removed
     }
 
+    /// The agent of a run has nothing to tell. `Err` says to the agent why the run does not end this way.
+    pub fn no_update(&self, run_id: &str) -> Result<(), &'static str> {
+        if self.engine.no_update(run_id) {
+            return Ok(());
+        }
+        let run_of = |routine: &Routine| self.engine.history(&routine.id).into_iter().find(|run| run.id == run_id);
+        let found = self.engine.list().into_iter().find_map(|routine| Some((run_of(&routine)?, routine)));
+        match found {
+            None => Err(NOT_YOURS),
+            // The client called again because it did not get the answer.
+            Some((run, _)) if run.status == RunStatus::NoUpdate => Ok(()),
+            Some((_, routine)) if !routine.quiet => Err(NOT_QUIET),
+            Some(_) => Err(OVER),
+        }
+    }
+
     fn forget_script(&self, routine_id: &str) {
         let Some(ctx) = self.ctx.upgrade() else { return };
         let owner = ScriptOwner::Routine { id: routine_id.into(), name: String::new() };
@@ -132,7 +158,7 @@ impl RoutineService {
 }
 
 /// `settings.routinesEnabled`: only `true` is on.
-fn routines_on(state: &Value) -> bool {
+pub fn routines_on(state: &Value) -> bool {
     state.pointer("/settings/routinesEnabled") == Some(&Value::Bool(true))
 }
 

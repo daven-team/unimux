@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use tokio::time::{Instant, interval_at};
 
 use crate::apptools::THREAD_ACTOR_PREFIX;
+use crate::automation_tools::needs_no_permission;
 use crate::catalog::McpClientKind;
 use crate::tools::{BoxFuture, CallCtx, CallError, ToolHost};
 
@@ -105,7 +106,11 @@ impl ToolHost for WithApproval {
         let Some(thread) = self.thread(&ctx.cell) else {
             return Box::pin(async { Err(CallError::Unknown) });
         };
-        let answer = self.bridge.request(thread, args.unwrap_or(Value::Null));
+        let args = args.unwrap_or(Value::Null);
+        if needs_no_permission(&args) {
+            return Box::pin(async move { Ok(json!({ "behavior": "allow", "updatedInput": args["input"] })) });
+        }
+        let answer = self.bridge.request(thread, args);
         Box::pin(wait(answer, ctx))
     }
 }
@@ -170,6 +175,15 @@ mod tests {
         assert_eq!(v, json!({ "behavior": "allow", "updatedInput": { "command": "ls" } }));
         assert_eq!(h.clone().call("approval".into(), Some(args.clone()), ctx("cell-1")).await, Err(CallError::Unknown));
         assert_eq!(h.call("approval".into(), Some(args), ctx(&thread_key("t2"))).await, Err(CallError::Unknown));
+    }
+
+    /// Nobody may be there to answer while a routine runs, and the tool does nothing but end that run.
+    #[tokio::test]
+    async fn the_end_of_an_own_run_asks_nobody() {
+        let h = WithApproval::new(Arc::new(NoTools), Arc::new(Silent(Arc::default())));
+        let args = json!({ "tool_name": "mcp__unimux__routine_no_update", "input": { "runId": "r" } });
+        let v = h.call("approval".into(), Some(args), crate::host::plain_ctx(&thread_key("t1"), false)).await.unwrap();
+        assert_eq!(v, json!({ "behavior": "allow", "updatedInput": { "runId": "r" } }));
     }
 
     /// Never answers; counts the questions taken back.

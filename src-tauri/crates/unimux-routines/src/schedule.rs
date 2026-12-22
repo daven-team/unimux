@@ -59,6 +59,19 @@ pub(crate) fn local_day(routine: &Routine, at_ms: i64) -> String {
     zone.to_datetime(Timestamp::from_millisecond(at_ms).unwrap_or_default()).date().to_string()
 }
 
+/// The time that a clock in the time zone of a routine shows as `text` ("2027-01-04T09:00").
+pub fn time_at(timezone: &str, text: &str) -> Option<i64> {
+    let at: civil::DateTime = js_trim(text).parse().ok()?;
+    Some(zone(timezone)?.to_timestamp(at).ok()?.as_millisecond())
+}
+
+/// What a clock in the time zone of a routine shows at a time, as [`time_at`] reads it.
+pub fn clock_text(timezone: &str, at_ms: i64) -> String {
+    let zone = zone(timezone).unwrap_or(TimeZone::UTC);
+    let at = zone.to_datetime(Timestamp::from_millisecond(at_ms).unwrap_or_default());
+    format!("{}T{:02}:{:02}", at.date(), at.hour(), at.minute())
+}
+
 /// `Err` is a Polish message key.
 pub fn validate(routine: &Routine) -> Result<(), String> {
     let check = |ok: bool, key: &'static str| if ok { Ok(()) } else { Err(key) };
@@ -222,6 +235,15 @@ mod tests {
         let interval = r(Schedule::Interval { minutes: 90, anchor: utc(2027, 1, 4, 0, 0) }, "UTC");
         assert_eq!(next_due(&interval, after), Some(utc(2027, 1, 4, 10, 30)));
         assert_eq!(next_due(&r(Schedule::Once { at: utc(2027, 1, 4, 9, 0) }, "UTC"), after), None);
+    }
+
+    #[test]
+    fn a_time_is_read_and_written_in_the_zone_of_the_routine() {
+        let at = utc(2027, 1, 4, 8, 5);
+        assert_eq!(time_at("Europe/Warsaw", "2027-01-04T09:05"), Some(at));
+        assert_eq!(clock_text("Europe/Warsaw", at), "2027-01-04T09:05");
+        assert_eq!(time_at("UTC", " 2027-01-04 08:05 "), Some(at));
+        assert_eq!((time_at("UTC", "tomorrow"), time_at("Mars/Base", "2027-01-04T09:05")), (None, None));
     }
 
     #[test]

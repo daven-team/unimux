@@ -2576,6 +2576,7 @@
 "wyższe uprawnienia niż agent proszący":["higher permissions than the asking agent","höhere Berechtigungen als der anfragende Agent","permisos superiores a los del agente que lo pide","autorisations plus élevées que l'agent demandeur","permissões superiores às do agente que pede"],
 "drugi poziom zagnieżdżenia":["second level of nesting","zweite Verschachtelungsebene","segundo nivel de anidamiento","deuxième niveau d'imbrication","segundo nível de aninhamento"],
 "{agent} (poziom {depth}, zleca {requester})":["{agent} (level {depth}, asked by {requester})","{agent} (Ebene {depth}, angefragt von {requester})","{agent} (nivel {depth}, lo pide {requester})","{agent} (niveau {depth}, demandé par {requester})","{agent} (nível {depth}, pedido por {requester})"],
+"zmienić harmonogram {target}":["change the routine {target}","die Routine {target} ändern","cambiar la rutina {target}","modifier la routine {target}","alterar a rotina {target}"],
 "Tryb pracy":["Work mode","Arbeitsmodus","Modo de trabajo","Mode de travail","Modo de trabalho"],
 "CLI":["CLI","CLI","CLI","CLI","CLI"],
 "Przełącz tryb Agent / CLI":["Switch between Agent and CLI mode","Zwischen Agent- und CLI-Modus wechseln","Cambiar entre el modo Agente y CLI","Basculer entre le mode Agent et CLI","Alternar entre o modo Agente e CLI"],

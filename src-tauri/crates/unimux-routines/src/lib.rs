@@ -18,7 +18,7 @@ pub use model::{
 };
 pub use outputs::{OutputDecl, OutputKind, answer_format, check_answer, parse_answer_text, parse_outputs};
 pub use runner::{RunError, RunState, StepRecord, WorkflowDeps, WorkflowRunState, WorkflowRunner};
-pub use schedule::{due_between, next_due, validate};
+pub use schedule::{clock_text, due_between, next_due, time_at, validate};
 pub use store::RoutineStore;
 pub use timer::{RoutineDeps, RoutineEngine, run_timer, sleep_for};
 pub use waits::{
