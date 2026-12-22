@@ -57,12 +57,16 @@ function SkillsPageLazy() { return <LazyScreen load={loadSkillsPage} />; }
 // 1.3.0: the user's own MCP servers, a view in the main area.
 const loadMcpServers = () => import('./catalog/McpServersPage');
 function McpServersLazy() { return <LazyScreen load={loadMcpServers} />; }
+// 1.3.0 (Agent mode): the routines, a view in the main area.
+const loadSchedule = () => import('./routines/SchedulePage');
+function ScheduleLazy() { return <LazyScreen load={loadSchedule} />; }
 const TUsage = () => <Icon name="usage" size={20} />;
 const TDashboard = () => <Icon name="dashboard" size={20} />;
 const TSkills = () => <Icon name="skills" size={20} />;
 const TAgents = () => <Icon name="agent" size={20} />;
 const TThreads = () => <Icon name="threads" size={20} />;
 const TMcpServers = () => <Icon name="server" size={20} />;
+const TSchedule = () => <Icon name="schedule" size={20} />;
 
 export interface SidebarPanel extends Omit<PanelDef, 'unavailableReason'> {
   label: MessageKey;
@@ -103,4 +107,5 @@ export const SIDEBAR_PANELS: readonly SidebarPanel[] = [
   { id: 'threads', label: 'Wątki', icon: TThreads, view: ThreadsBoardLazy, available: (ctx) => ctx.features?.agentMode === true },
   { id: 'skills', label: 'Umiejętności', icon: TSkills, view: SkillsPageLazy, available: (ctx) => ctx.features?.agentMode === true },
   { id: 'mcpServers', label: 'Serwery MCP', icon: TMcpServers, view: McpServersLazy },
+  { id: 'schedule', label: 'Harmonogram', icon: TSchedule, view: ScheduleLazy, available: (ctx) => ctx.features?.agentMode === true },
 ];

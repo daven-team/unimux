@@ -205,6 +205,13 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     ],
   },
   {
+    id: 'schedule', titleKey: 'Harmonogram', icon: SETTINGS_SECTION_ICONS.schedule, group: 'agents', feature: 'agentMode',
+    component: lazy(() => import('./sections/ScheduleSection').then((m) => ({ default: m.ScheduleSection }))),
+    rows: [
+      { id: 'routinesEnabled', titleKey: 'Uruchamiaj zadania z harmonogramu', descriptionKey: 'Harmonogram uruchamia agentów bez Ciebie i zużywa Twoją subskrypcję.' },
+    ],
+  },
+  {
     id: 'usage', titleKey: 'Użycie', icon: SETTINGS_SECTION_ICONS.usage, group: 'app', feature: 'usageLedger',
     component: lazy(() => import('./sections/UsageSection').then((m) => ({ default: m.UsageSection }))),
     rows: [

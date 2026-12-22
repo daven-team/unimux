@@ -14,7 +14,7 @@ export type InputProps = CommonProps & NativeInputProps & {
   size?: Size;
   /** Marks the field invalid (aria-invalid and the danger border); inside a Field with an error this is the default. */
   invalid?: boolean;
-  type?: 'text' | 'password' | 'url' | 'time';
+  type?: 'text' | 'password' | 'url' | 'time' | 'datetime-local';
   autoFocus?: boolean;
   onKeyDown?: (e: KeyboardEvent<HTMLInputElement>) => void;
   id?: string;

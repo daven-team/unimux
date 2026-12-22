@@ -1,0 +1,85 @@
+/** What the Schedule page and its settings do with routines, and the list of them. */
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { MessageKey } from '../../../shared/i18n';
+import type { Routine, RoutineView } from '../../../shared/routines';
+import { updateSettings } from '../../../shared/state';
+import { openThread } from '../agent/agentUi';
+import { getThread, initThreadIndex } from '../agent/threadIndex';
+import { errorText, tr } from '../i18n';
+import { setAppMode } from '../shell/appModeActions';
+import { getS, toast, update, useStore } from '../store';
+
+const NOT_SAVED: MessageKey = 'Nie udało się zapisać harmonogramu.';
+
+/** `settings.routinesEnabled`: absent is off. */
+export const useRoutinesOn = (): boolean => useStore((st) => st.s.settings.routinesEnabled) === true;
+export const setRoutinesOn = (on: boolean): void => update((st) => updateSettings(st, { routinesEnabled: on ? true : undefined }));
+
+/** The error of an answer, or of a call that got none: a message key or what the system said. */
+async function errorOf(call: () => Promise<{ ok: boolean; error?: string }>, fallback: MessageKey): Promise<string | null> {
+  try {
+    const answer = await call();
+    return answer.ok ? null : answer.error ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+async function told(failure: Promise<string | null>): Promise<boolean> {
+  const error = await failure;
+  if (error !== null) toast(errorText(error), 'error');
+  return error === null;
+}
+
+/** Saves a routine and answers why it could not. */
+export const saveRoutine = (routine: Routine): Promise<string | null> => errorOf(() => window.mc.routines.save(routine), NOT_SAVED);
+
+/** The routine of a row, without what the list adds to it. */
+export function routineOf({ nextRuns: _nextRuns, lastRun: _lastRun, ...routine }: RoutineView): Routine {
+  return routine;
+}
+
+export const setRoutineEnabled = (view: RoutineView, enabled: boolean): Promise<boolean> => told(saveRoutine({ ...routineOf(view), enabled }));
+
+/** A copy that is off, so that the same work is not done twice. */
+export const duplicateRoutine = (view: RoutineView): Promise<boolean> =>
+  told(saveRoutine({ ...routineOf(view), id: '', name: tr('{name} (kopia)', { name: view.name }), enabled: false }));
+
+export const removeRoutine = (id: string): Promise<boolean> => told(errorOf(() => window.mc.routines.remove(id), 'Nie udało się usunąć zadania.'));
+
+export const runRoutine = (id: string): Promise<boolean> => told(errorOf(() => window.mc.routines.runNow(id), 'Nie udało się uruchomić zadania.'));
+
+/** Shows the thread of a run. */
+export async function showRunThread(threadId: string): Promise<void> {
+  await initThreadIndex().catch(() => undefined);
+  const thread = getThread(threadId);
+  if (!thread || !getS().projects.some((p) => p.id === thread.projectId)) {
+    toast(tr('Tego wątku już nie ma.'), 'error');
+    return;
+  }
+  setAppMode('agent');
+  openThread(threadId);
+}
+
+/** Reads something of the routines now, after every change of them and when `key` changes; `null` until the first answer. */
+export function useRoutineData<T>(read: () => Promise<T>, key: string): { data: T | null; failed: boolean; reload: () => void } {
+  const [data, setData] = useState<T | null>(null);
+  const [failed, setFailed] = useState(false);
+  const reader = useRef(read);
+  reader.current = read;
+  /** An older answer that comes late is dropped. */
+  const lastRead = useRef(0);
+  const reload = useCallback(() => {
+    const id = ++lastRead.current;
+    reader.current().then(
+      (answer) => { if (id === lastRead.current) { setData(answer); setFailed(false); } },
+      () => { if (id === lastRead.current) setFailed(true); },
+    );
+  }, []);
+  useEffect(() => {
+    reload();
+    const off = window.mc.on('routines:changed', reload);
+    return () => { lastRead.current++; off(); };
+  }, [reload, key]);
+  return { data, failed, reload };
+}
