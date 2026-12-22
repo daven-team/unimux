@@ -596,8 +596,8 @@ pub fn command_request() -> ApprovalRequest {
     }
 }
 
-/// A recording of a provider (`test/fixtures/<folder>/<version or provider>/<name>.jsonl`) with its golden
-/// `<name>.events.json` next to it.
+/// A recording of a provider (`test/fixtures/<folder>/<version or provider>/<name>.jsonl`, the format of
+/// `scripts/spike-lib.mjs`) with its golden `<name>.events.json` next to it.
 pub struct Fixture {
     pub path: PathBuf,
     text: String,
@@ -619,13 +619,9 @@ impl Fixture {
         self.path.display().to_string()
     }
 
-    pub fn lines(&self) -> std::str::Lines<'_> {
-        self.text.lines()
-    }
-
-    /// The provider's messages of a recorded exchange (`{ "dir": "send" | "recv" | "note", "ms", "msg" }` lines), in order.
+    /// The provider's messages, in order.
     pub fn received(&self) -> impl Iterator<Item = serde_json::Value> + '_ {
-        let lines = self.lines().filter(|l| !l.trim().is_empty()).map(|l| serde_json::from_str(l).unwrap());
+        let lines = self.text.lines().filter(|l| !l.trim().is_empty()).map(|l| serde_json::from_str(l).unwrap());
         lines.filter(|l: &serde_json::Value| l["dir"] == "recv").map(|mut l| l["msg"].take())
     }
 

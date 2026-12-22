@@ -602,7 +602,7 @@ fn claude_fixtures_match_expected_events() {
     assert!(!all.is_empty());
     for fixture in all {
         let mut m = ClaudeMapper::new("/p".into());
-        let events: Vec<ThreadEvent> = fixture.lines().flat_map(|l| m.on_line(l)).collect();
+        let events: Vec<ThreadEvent> = fixture.received().flat_map(|l| m.on_line(&l.to_string())).collect();
         assert_eq!(m.unknown_counts().len(), 0, "{}: {:?}", fixture.name(), m.unknown_counts());
         fixture.assert_or_bless(&events);
     }
