@@ -32,6 +32,7 @@ export async function askAgent(card: Card, text: string): Promise<void> {
   const answer = await window.mc.dashboard.askAgent(card.id, text);
   if (!answer.ok) {
     if (answer.reason === 'ownerGone') sayOwnerGone();
+    else if (answer.reason === 'agentModeOff') toast({ tone: 'warning', text: tr('Tę kartę dodał agent z trybu Agent, a ten tryb jest wyłączony. Włącz go, aby poprosić o zmianę.') });
     else if (answer.reason === 'unknownCard') toast({ tone: 'danger', text: tr('Tej karty już nie ma na pulpicie.') });
     return;
   }

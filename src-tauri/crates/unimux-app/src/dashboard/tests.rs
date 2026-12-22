@@ -205,7 +205,11 @@ async fn refresh_results_are_saved_a_little_later_and_at_the_quit() {
 
 /// A rig whose dashboard has the card "a" of `owner` (its body is SECRET-OUTPUT), over a project "p" with the cell "plain".
 fn ask_rig(owner: &Actor) -> Rig {
-    let rig = rig("dashboard=on,agentMode=on");
+    ask_rig_with("dashboard=on,agentMode=on", owner)
+}
+
+fn ask_rig_with(features: &str, owner: &Actor) -> Rig {
+    let rig = rig(features);
     let seed = |state: &Value| {
         let mut next = state.clone();
         next["settings"] = json!({ "language": "en" });
@@ -257,6 +261,22 @@ async fn ask_agent_reports_a_gone_owner() {
         }
         let answer = rig.invoke("dashboard:askAgent", vec![json!("a"), json!("hi")]).await.unwrap();
         assert_eq!(answer, json!({ "ok": false, "reason": "ownerGone" }), "{owner:?}");
+        rig.ctx.saver.stop();
+    }
+}
+
+/// The thread or agent may still be there: it is not called gone, and only a cell can be asked.
+#[tokio::test]
+async fn ask_agent_says_that_agent_mode_is_off() {
+    for (kind, id, reason) in [
+        (OwnerKind::Thread, "t1", json!("agentModeOff")),
+        (OwnerKind::Agent, "unimux:reporter", json!("agentModeOff")),
+        (OwnerKind::Cell, "closed", json!("ownerGone")),
+        (OwnerKind::Cell, "plain", Value::Null),
+    ] {
+        let rig = ask_rig_with("dashboard=on,agentMode=off", &Actor::agent(kind, id));
+        let answer = rig.invoke("dashboard:askAgent", vec![json!("a"), json!("hi")]).await.unwrap();
+        assert_eq!(answer["reason"], reason, "{id}");
         rig.ctx.saver.stop();
     }
 }
