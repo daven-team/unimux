@@ -204,8 +204,8 @@ async fn pi_turns_stream_steer_abort_and_resume() {
     assert_eq!(texts(&events), [format!("Resumed session {session}.")]);
     let argvs = h.argvs();
     assert_eq!(argvs.len(), 2);
-    assert_eq!(argvs[0][1..], ["--mode", "rpc"]);
-    assert_eq!(argvs[1][1..], ["--mode", "rpc", "--session-id", session.as_str()]);
+    assert_eq!(argvs[0][1..], ["--mode", "rpc", "--approve"]);
+    assert_eq!(argvs[1][1..], ["--mode", "rpc", "--session-id", session.as_str(), "--approve"]);
     assert!(!h.has_notice(&t, notices::SESSION_EXPIRED).await);
 }
 
@@ -328,7 +328,7 @@ async fn a_signed_out_pi_asks_to_sign_in() {
     h.say(&t, "y").await;
     let events = h.until_turn_end(&t).await;
     assert_eq!((status(&events), texts(&events)), (&TurnStatus::Completed, vec!["Hello."]));
-    assert_eq!(h.argvs()[1][3..], ["--session-id", session.as_str()]);
+    assert_eq!(h.argvs()[1][3..], ["--session-id", session.as_str(), "--approve"]);
     assert!(!h.has_notice(&t, notices::SESSION_EXPIRED).await);
 }
 
@@ -426,5 +426,5 @@ async fn usage_and_images_use_the_shapes_of_pi() {
     let prompt = h.sent().into_iter().find(|m| m["type"] == "prompt").unwrap();
     assert_eq!(prompt["message"], "look @src/a.rs");
     assert_eq!(prompt["images"], json!([{ "type": "image", "data": "iVBORwE=", "mimeType": "image/png" }]));
-    assert_eq!(h.argvs()[0][3..], ["--model", "fake/pi-large"]);
+    assert_eq!(h.argvs()[0][3..], ["--model", "fake/pi-large", "--approve"]);
 }

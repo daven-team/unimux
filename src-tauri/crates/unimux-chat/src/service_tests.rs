@@ -1113,6 +1113,39 @@ async fn an_acp_agent_needs_trust_in_the_folder_of_the_project_too() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn gemini_hears_of_the_trust_only_when_it_starts_in_a_trusted_folder() {
+    const NAME: &str = "GEMINI_CLI_TRUST_WORKSPACE";
+    let (h, trust, root, _store) = asking_harness();
+    let start = |provider: &str| {
+        h.svc.start(StartThreadRequest { project_id: "p1".into(), provider: Some(pid(provider)), ..Default::default() })
+    };
+    let t = start("gemini").await.unwrap().id;
+    assert_eq!(h.svc.send(&t, input("hi"), SendMode::Queue).await.unwrap_err().code, ChatErrorCode::FolderUntrusted);
+    h.settle().await;
+    assert!(h.factory.specs().is_empty());
+    trust.trust(&root).unwrap();
+    // Sign-in checks and model lists run with this one.
+    let deps: &dyn crate::service::ChatDeps = &*h.deps;
+    assert!(deps.spawn_env(&pid("gemini")).iter().all(|(name, _)| name != NAME));
+    h.svc.send(&t, input("hi"), SendMode::Queue).await.unwrap();
+    for provider in ["claude", "cursor"] {
+        let t = start(provider).await.unwrap().id;
+        h.svc.send(&t, input("hi"), SendMode::Queue).await.unwrap();
+    }
+    h.deps.set_env(NAME, "false");
+    let t = start("gemini").await.unwrap().id;
+    h.svc.send(&t, input("hi"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let told = |spec: &crate::adapter::SessionSpec| {
+        let values: Vec<String> = spec.env.iter().filter(|(name, _)| name == NAME).map(|(_, v)| v.clone()).collect();
+        (spec.provider.as_str().to_string(), values.join(","))
+    };
+    let told: Vec<_> = h.factory.specs().iter().map(told).collect();
+    let expected = [("gemini", "true"), ("claude", ""), ("cursor", ""), ("gemini", "false")];
+    assert_eq!(told, expected.map(|(provider, value)| (provider.to_string(), value.to_string())), "the user's own value stays");
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_folder_that_is_gone_is_not_asked_about() {
     let (h, _, root, _store) = asking_harness();
     let t = h.started_thread().await.id;

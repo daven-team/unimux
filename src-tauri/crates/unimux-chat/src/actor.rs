@@ -26,6 +26,7 @@ use unimux_core::usage::{TurnActivity, UsageObservation};
 use unimux_mcp::catalog::McpClientKind;
 use unimux_providers::AgentTransport;
 
+use crate::acp::flavor::flavor_for;
 use crate::adapter::{
     AdapterCaps, ApprovalDecision, ChatError, ChatErrorCode, EventSink, PermissionLevel, ProviderAdapter, SendMode, SessionSpec,
     UserInput,
@@ -1050,6 +1051,12 @@ impl Actor {
             .ok_or_else(|| ChatError::new(ChatErrorCode::Refused, format!("{} has no Agent mode", provider.as_str())))?;
         self.shared.check_folder(&provider, &thread.project_id, Path::new(&thread.cwd))?;
         let mut env = self.shared.provider_env(&provider, descriptor.as_ref());
+        // The folder is trusted: a CLI with a question of its own hears so. What the user set for it stays.
+        if let Some((name, value)) = flavor_for(provider.as_str()).trust_env
+            && !env.iter().any(|(known, _)| known == name)
+        {
+            env.push((name.into(), value.into()));
+        }
         let agent = deps.agent_spec(&thread.agent_ref, &thread.project_id);
         // Without its file the agent would lose its instructions and the limits on its MCP servers. A built-in one has none
         // of them: it is only not listed while its provider is turned off, and its threads go on.

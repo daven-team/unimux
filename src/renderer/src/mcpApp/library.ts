@@ -12,7 +12,9 @@ import { NOTE_LIMITS, notePreview } from '../../../shared/notes';
 import { codeLineFlags, noteTags } from '../../../shared/noteTools';
 import { QUEUE_MAX_ITEMS, QUEUE_MAX_TEXT } from '../../../shared/promptQueue';
 import { findCell, uid } from '../../../shared/state';
-import { chatError } from '../agent/chatCall';
+import { chatFailure } from '../agent/chatCall';
+import { failureText } from '../agent/chatErrors';
+import { tr } from '../i18n';
 import { addNote } from '../notesUi';
 import { addToQueue, queueCapable } from '../promptQueue';
 import { snippetNeedsValues } from '../snippetSend';
@@ -185,8 +187,9 @@ export const libraryActions: GroupHandlers = {
       addToQueue(cellId, text);
       return { queued: true, itemId: id, cellId };
     }
-    const failure = await chatError(() => window.mc.chat.send(threadId!, { text, attachments: [] }, 'queue'));
-    if (failure) throw new Error(failure);
+    const failure = await chatFailure(() => window.mc.chat.send(threadId!, { text, attachments: [] }, 'queue'));
+    // A key stands for a text in the user's language that says what to do (a folder without trust); else the service's own words.
+    if (failure) throw new Error(failure.key ? tr(failureText(failure)) : failure.message ?? failure.code);
     return { queued: true, itemId: id, threadId };
   },
 };

@@ -293,11 +293,13 @@ fn files_in(dir: &Path) -> Vec<String> {
     let entries = std::fs::read_dir(dir.join(".claude")).into_iter().flatten().flatten();
     let names = entries.filter_map(|e| e.file_name().into_string().ok()).filter(|name| is_settings(name));
     let mut files: Vec<String> = names.map(|name| format!(".claude/{name}")).collect();
-    files.sort();
+    // The two Claude Code reads come first: many others must not push them off the list.
+    let is_read = |file: &str| matches!(file, ".claude/settings.json" | ".claude/settings.local.json");
+    files.sort_by(|a, b| (!is_read(a), a).cmp(&(!is_read(b), b)));
     files.truncate(10);
     let is_file = |name: &&str| dir.join(name).is_file();
     files.extend([".mcp.json"].iter().filter(|n| is_file(n)).map(|n| n.to_string()));
-    let folders = [".codex", ".cursor", ".gemini"];
+    let folders = [".codex", ".cursor", ".gemini", ".pi"];
     files.extend(folders.iter().filter(|name| dir.join(name).is_dir()).map(|name| format!("{name}/")));
     files.extend(["opencode.json", "opencode.jsonc"].iter().filter(|n| is_file(n)).map(|n| n.to_string()));
     files

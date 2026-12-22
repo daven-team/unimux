@@ -507,6 +507,9 @@ impl PiAdapter {
             write().map_err(|e| ChatError::new(ChatErrorCode::Failed, format!("{}: {e}", file.display())))?;
             add("--append-system-prompt", file.to_string_lossy().into_owned());
         }
+        // Over RPC Pi cannot ask about the folder and leaves out what `.pi` and `.agents/skills` of the project hold. No session
+        // gets here before the user trusts the folder (`trust.rs`).
+        extra.push("--approve".into());
         Ok(extra)
     }
 

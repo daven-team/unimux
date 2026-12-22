@@ -233,17 +233,25 @@ fn the_files_that_name_programs_are_listed() {
     let lab = Lab::new();
     let app = lab.at("home/work/app");
     assert!(UntrustedFolder::of(&app).unwrap().files.is_empty());
-    for dir in [".claude/agents", ".codex", ".gemini", ".git"] {
+    for dir in [".claude/agents", ".codex", ".gemini", ".pi", ".git"] {
         fs::create_dir_all(app.join(dir)).unwrap();
     }
     for file in [".claude/settings.json", ".claude/settings.local.json", ".claude/CLAUDE.md", ".mcp.json", "opencode.jsonc"] {
         fs::write(app.join(file), "{}").unwrap();
     }
-    let files = [".claude/settings.json", ".claude/settings.local.json", ".mcp.json", ".codex/", ".gemini/", "opencode.jsonc"];
+    let files =
+        [".claude/settings.json", ".claude/settings.local.json", ".mcp.json", ".codex/", ".gemini/", ".pi/", "opencode.jsonc"];
     assert_eq!(UntrustedFolder::of(&app).unwrap().files, files);
     // The CLIs also read what is above a folder of a repository.
     let inside = UntrustedFolder::of(&app.join("src")).unwrap().files;
     assert_eq!(inside.len(), files.len());
     assert!(inside[0].starts_with(&lab.real("home/work/app")), "{inside:?}");
     assert_eq!(UntrustedFolder::of(&app.join("gone")), None);
+    // Many others do not push the ones that are read off the list.
+    for n in 0..12 {
+        fs::write(app.join(format!(".claude/settings.{n:02}.json")), "{}").unwrap();
+    }
+    let many = UntrustedFolder::of(&app).unwrap().files;
+    assert_eq!(many[..3], [".claude/settings.json", ".claude/settings.local.json", ".claude/settings.00.json"]);
+    assert_eq!((many.len(), &many[10..]), (15, &files.map(String::from)[2..]));
 }
