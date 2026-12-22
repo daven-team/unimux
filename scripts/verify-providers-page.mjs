@@ -1,6 +1,8 @@
 // Real-app check of Settings > Dostawcy (1.3.0, plan 04): the provider list, the enable switch and the detail page with a
 // plain variable, a secret and the diagnostics. The secret must reach neither state.json, the vault file as plain text nor
-// the copied diagnostics. Gemini is a fake script in the scratch folder; no vendor CLI is installed or needed.
+// the copied diagnostics. Then Qwen Code is installed from its page (MC_INSTALL_COMMAND_OVERRIDE: a copy of a fake script), gets
+// an update offered (MC_PROVIDER_VERSIONS_FILE) and opens its sign-in terminal, which is cancelled. Gemini and Qwen Code are
+// fake scripts in the scratch folder; no vendor CLI is installed or needed.
 // Run: npm run build:check && node scripts/verify-providers-page.mjs
 // The two screenshots stay in a temp folder of their own (their paths are printed); everything else is removed.
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -13,11 +15,17 @@ import { tid, tidStart } from './testids.mjs';
 const js = JSON.stringify;
 const SECRET = 'verify-secret-value';
 const PROVIDERS = 15;
+/** What the fake Qwen Code prints when it starts without arguments, as its sign-in does; then it waits. */
+const SIGN_IN_PROMPT = 'fake qwen sign-in';
 
 const dataDir = mkdtempSync(join(tmpdir(), 'unimux-providers-data-'));
 const scratch = mkdtempSync(join(tmpdir(), 'unimux-providers-'));
 const shots = mkdtempSync(join(tmpdir(), 'unimux-providers-shots-'));
+const WIN = process.platform === 'win32';
 const stateFile = join(dataDir, 'state.json');
+const versionsFile = join(scratch, 'versions.json');
+/** Where the fake install puts Qwen Code (UNIMUX_QWEN_PATH: a real one on PATH is never used). */
+const qwenFile = join(scratch, 'bin', WIN ? 'qwen.cmd' : 'qwen');
 const vaultFile = join(dataDir, 'providers', 'vault.json');
 
 let step = 'start';
@@ -26,11 +34,21 @@ let page;
 
 /** A `gemini` that only answers with a version. */
 function fakeGemini() {
-  const win = process.platform === 'win32';
-  const file = join(scratch, win ? 'gemini.cmd' : 'gemini');
-  writeFileSync(file, win ? '@echo 0.9.1\r\n' : '#!/bin/sh\necho 0.9.1\n');
-  if (!win) chmodSync(file, 0o755);
+  const file = join(scratch, WIN ? 'gemini.cmd' : 'gemini');
+  writeFileSync(file, WIN ? '@echo 0.9.1\r\n' : '#!/bin/sh\necho 0.9.1\n');
+  if (!WIN) chmodSync(file, 0o755);
   return file;
+}
+
+/** The install command of the check: it copies a fake `qwen` to its place. */
+function fakeQwenInstall() {
+  mkdirSync(join(scratch, 'bin'));
+  const file = join(scratch, WIN ? 'qwen-package.cmd' : 'qwen-package');
+  writeFileSync(file, WIN
+    ? `@if "%~1"=="--version" (echo 0.1.0) else (echo ${SIGN_IN_PROMPT}& pause >nul)\r\n`
+    : `#!/bin/sh\nif [ "$1" = "--version" ]; then echo 0.1.0; else echo "${SIGN_IN_PROMPT}"; read -r _; fi\n`);
+  if (!WIN) chmodSync(file, 0o755);
+  return WIN ? `Copy-Item -Force -LiteralPath '${file}' -Destination '${qwenFile}'` : `cp -p '${file}' '${qwenFile}'`;
 }
 
 function seedState() {
@@ -38,7 +56,7 @@ function seedState() {
   mkdirSync(project);
   const id = '11111111-1111-4111-8111-111111111111';
   writeFileSync(stateFile, js({
-    version: 1, settings: { language: 'pl' }, activeProjectId: id,
+    version: 1, settings: { language: 'pl', shell: WIN ? 'powershell' : 'zsh' }, activeProjectId: id,
     projects: [{ id, name: 'providers-check', path: project, color: '#3b82f6', tabs: [], archive: [], activeTabId: null }],
   }));
 }
@@ -57,6 +75,9 @@ const enter = (id, value, leave = true) => page.evaluate(`(() => {
   if (${leave}) el.blur();
   return true;
 })()`);
+
+/** An expression: the detail page of `id` shows one of the texts (a status badge). */
+const detailSays = (id, ...texts) => `${js(texts)}.some((text) => document.querySelector(${js(tid(`provider-detail-${id}`))})?.textContent.includes(text))`;
 
 function check(ok, message) {
   if (!ok) throw new Error(message);
@@ -86,7 +107,17 @@ async function screenshot(name) {
 async function run() {
   seedState();
   const port = await freePort();
-  child = launchApp({ dataDir, scratch, port, offscreen: true, extraEnv: { MC_FEATURES: 'providers=on', UNIMUX_GEMINI_PATH: fakeGemini() } });
+  child = launchApp({
+    dataDir, scratch, port, offscreen: true,
+    extraEnv: {
+      MC_FEATURES: 'providers=on',
+      UNIMUX_GEMINI_PATH: fakeGemini(),
+      UNIMUX_QWEN_PATH: qwenFile,
+      MC_INSTALL_COMMAND_OVERRIDE: fakeQwenInstall(),
+      // Not there until the update step: no newer version is known before it, and no registry is asked.
+      MC_PROVIDER_VERSIONS_FILE: versionsFile,
+    },
+  });
   page = await connectPage(port, { timeoutMs: 60000 });
 
   step = 'provider list';
@@ -138,6 +169,49 @@ async function run() {
   check(copied.includes('GEMINI_LOG=1') && copied.includes('GEMINI_API_KEY'), 'the diagnostics miss the variables');
   check(!copied.includes(SECRET), 'the diagnostics hold the secret');
   const detailShot = await screenshot('provider-detail.png');
+
+  step = 'install qwen';
+  await press('provider-back');
+  await present('provider-enable-qwen');
+  await press('provider-enable-qwen');
+  await eventually(() => savedState().settings.providers?.qwen?.enabled === true, 'qwen turned on in state.json');
+  await press('provider-open-qwen');
+  await present('provider-install-qwen');
+  await press('provider-install-qwen');
+  const installButton = `document.querySelector(${js(tid('dialog-install-install'))})`;
+  await waitFor(page, `${installButton}?.disabled === false`, 30000, 'the install methods');
+  await press('dialog-install-install');
+  await waitFor(page, `!${installButton} && !document.querySelector(${js(tid('dialog-install-stop'))}) && !!document.querySelector(${js(tid('dialog-install-cancel'))})`, 60000, 'the end of the install');
+  // Only a failed install offers the instructions.
+  const failure = await page.evaluate(`document.querySelector(${js(tid('dialog-install-instructions'))}) ? document.querySelector(${js(tid('dialog-install'))}).textContent : null`);
+  check(failure === null, `the install failed: ${failure}`);
+  check(existsSync(qwenFile), 'the install command did not run');
+  await press('dialog-install-cancel');
+  await waitFor(page, detailSays('qwen', 'Połączony', 'Wymaga logowania'), 30000, 'qwen connected');
+  await present('provider-update-qwen');
+
+  step = 'update for qwen';
+  writeFileSync(versionsFile, js({ qwen: '9.9.9' }));
+  await press('provider-check');
+  await waitFor(page, detailSays('qwen', 'Dostępna aktualizacja'), 30000, 'the update of qwen');
+  await present('provider-update-qwen');
+
+  step = 'sign in to qwen';
+  await press('provider-signin-qwen');
+  await present('dialog-provider-signin');
+  await present('provider-signin-terminal');
+  // The sign-in terminals are named auth:<provider>:<session>; this one runs the fake and waits.
+  const pty = await waitFor(page, `[...window.__mc.terminals.entries.keys()].find((id) => id.startsWith('auth:qwen:'))`, 15000, 'the sign-in terminal');
+  await waitFor(page, `(() => {
+    const buffer = window.__mc.terminals.xterm(${js(pty)})?.buffer.active;
+    for (let y = 0; y < (buffer?.length ?? 0); y++) if (buffer.getLine(y)?.translateToString(true).includes(${js(SIGN_IN_PROMPT)})) return true;
+    return false;
+  })()`, 30000, 'the prompt of the fake sign-in');
+  const phase = await page.evaluate(`document.querySelector(${js(tid('provider-signin-status'))}).dataset.phase`);
+  check(phase === 'running', `the sign-in is ${phase}, expected running`);
+  await press('provider-signin-cancel');
+  await waitFor(page, `!document.querySelector(${js(tid('dialog-provider-signin'))}) && !window.__mc.terminals.has(${js(pty)})`, 15000, 'the cancelled sign-in gone');
+  await waitFor(page, detailSays('qwen', 'Dostępna aktualizacja'), 15000, 'qwen back to its status');
 
   console.log(listShot);
   console.log(detailShot);

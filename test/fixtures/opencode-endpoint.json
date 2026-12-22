@@ -1,0 +1,24 @@
+{
+  "endpoint": {
+    "id": "endpoint-contract",
+    "name": "Contract check",
+    "baseUrl": "http://127.0.0.1:9/v1",
+    "api": "openai",
+    "model": "contract-model",
+    "runsIn": "opencode",
+    "secretEnv": ["UNIMUX_CONTRACT_KEY"]
+  },
+  "args": ["--standalone"],
+  "config": {
+    "$schema": "https://opencode.ai/config.json",
+    "providers": {
+      "endpoint-contract": {
+        "name": "Contract check",
+        "package": "@opencode/ai/providers/openai-compatible",
+        "settings": { "baseURL": "http://127.0.0.1:9/v1", "apiKey": "{env:UNIMUX_CONTRACT_KEY}" },
+        "models": { "contract-model": {} }
+      }
+    },
+    "model": "endpoint-contract/contract-model"
+  }
+}

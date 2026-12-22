@@ -106,3 +106,14 @@ fn anthropic_endpoints_and_keyless_endpoints() {
         .is_none()
     );
 }
+
+/// scripts/verify-cli-contract.mjs gives the installed OpenCode the config of this fixture: it has to be the one a cell gets.
+#[test]
+fn the_cli_contract_check_uses_the_config_of_an_endpoint_cell() {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../test/fixtures/opencode-endpoint.json")).unwrap();
+    let d = descriptor_for_endpoint(&fixture["endpoint"]).unwrap();
+    let text = d.quirks.env.iter().find(|p| p.name == "OPENCODE_CONFIG_CONTENT").map(|p| p.value.clone()).unwrap();
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&text).unwrap(), fixture["config"]);
+    assert_eq!(json!(d.tui.unwrap().args), fixture["args"]);
+}
