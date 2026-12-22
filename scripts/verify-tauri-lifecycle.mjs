@@ -125,8 +125,8 @@ try {
     // W6's steps plus W5's detached windows, the M1 / H1 server stops (wave 1), H6 / A4 / A5's service stops (1.1.4 usage.stop,
     // login.dispose, install.dispose), the account swap waits around the hosts, and the three hosts (P3, T2, D12: 1.1.4's
     // Promise.all of pty / sftp / db shutdown; steps of one phase run together, D12's db shutdown closes the D2 tunnels too),
-    // in 1.1.4's before-quit order.
-    const expectedPlan = ['detached: quitting', 'install dispose', 'login dispose', 'accounts stop', 'app:before-quit', 'ssh history flush', 'renderer grace',
+    // in 1.1.4's before-quit order. 1.3.0 also ends a provider sign-in.
+    const expectedPlan = ['detached: quitting', 'install dispose', 'login dispose', 'accounts stop', 'provider sign-in', 'app:before-quit', 'ssh history flush', 'renderer grace',
       'close detached windows', 'state save', 'db history save', 'swap wait', 'sftp shutdown', 'db shutdown', 'terminals shutdown', 'swap wait after cells',
       'last state save', 'mcp stop', 'hooks stop'];
     check('wind-down plan has the wave 1-6 steps in 1.1.4 order', JSON.stringify(plan) === JSON.stringify(expectedPlan), plan.join(' > '));
