@@ -180,6 +180,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       { id: 'agent-sql-ask', titleKey: 'Funkcje PostgreSQL, które zawsze pytają o zgodę', descriptionKey: 'Zapytanie agenta, które wywołuje taką funkcję, czeka na Twoją zgodę. Jedna nazwa w wierszu albo po przecinku; nazwa* obejmuje każdą funkcję zaczynającą się od nazwa. Podawaj nazwy bez schematu (http_get, nie net.http_get).', keywords: ['Agenci i unimux'] },
       { id: 'delegation-mode', titleKey: 'Kiedy koordynator tworzy agentów', descriptionKey: 'Koordynator tworzy agentów tylko wtedy, gdy o to poprosisz. Działa od następnego uruchomienia koordynatora.', keywords: ['Zespół AI: koordynator'] },
       { id: 'delegation-max', titleKey: 'Najwięcej agentów naraz', keywords: ['Zespół AI: koordynator'] },
+      { id: 'memberWorktrees', titleKey: 'Osobny worktree dla agentów pomocniczych', descriptionKey: 'Agenci uruchomieni przez innych agentów, członkowie kanałów Dyrygenta i równoległe kroki przepływów pracy zmieniają pliki we własnym git worktree. Agenci, którzy tylko czytają, i wątki uruchomione przez Ciebie pracują w folderze projektu.', feature: 'agentMode' },
     ],
   },
   {

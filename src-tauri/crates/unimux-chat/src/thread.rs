@@ -72,6 +72,9 @@ pub struct ThreadWorktree {
     pub branch: String,
 }
 
+/// The same worktree as `ChatDeps` makes and removes it.
+pub type WorktreeRef = ThreadWorktree;
+
 /// Who started a thread that an agent asked for, and at which depth (0 = started by the user).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

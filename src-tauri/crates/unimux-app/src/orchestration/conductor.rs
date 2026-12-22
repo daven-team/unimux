@@ -35,6 +35,7 @@ use unimux_mcp::service::{AgentThreadInfo, model};
 
 use crate::commands::chat::channel_store;
 use crate::context::AppContext;
+use crate::orchestration::worktrees::{HelperKind, helper_worktree};
 
 /// The keys of `src/shared/orchestrationMessages.ts` used here.
 const ROUTED: &str = "Przekazuję do: {names}";
@@ -899,7 +900,9 @@ async fn start_member(
     if decide(&request, &chat.live_counts(&channel.project_id), &caps, model::paused(&state)) != CapDecision::Allow {
         return Err(refused(tr(&ctx, PAUSED)));
     }
+    let worktree = helper_worktree(&ctx, HelperKind::ConductorMember, &member, &channel.project_id).await;
     let request = StartThreadRequest {
+        worktree,
         // Else its first notice would name it.
         title: Some(agent_name(&member).to_string()),
         agent_ref: Some(member),

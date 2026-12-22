@@ -304,6 +304,96 @@ fn a_failed_inspection_is_failed_and_a_failed_creation_says_why() {
     });
 }
 
+fn link(target: &Path, at: &Path) {
+    #[cfg(windows)]
+    junction::create(target, at).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, at).unwrap();
+}
+
+/// git for Windows takes a junction for a folder and would empty what it points to.
+#[test]
+fn removing_a_worktree_never_deletes_through_a_linked_folder() {
+    let lab = Lab::new();
+    let repo = lab.repo();
+    std::fs::write(repo.join(".gitignore"), "node_modules\n").unwrap();
+    lab.sh(&repo, &["add", "."]);
+    lab.sh(&repo, &["commit", "-q", "-m", "ignore"]);
+    let modules = lab.dir.join("shared-modules");
+    std::fs::create_dir_all(modules.join("pkg")).unwrap();
+    std::fs::write(modules.join("pkg").join("index.js"), "1\n").unwrap();
+    let git = lab.git();
+    rt().block_on(async {
+        for forced in [false, true] {
+            let wt = git.create_worktree(&s(&repo), "linked").await.unwrap();
+            let p = PathBuf::from(&wt.path);
+            let deep = p.join("node_modules/a/b/c/d");
+            std::fs::create_dir_all(&deep).unwrap();
+            link(&modules, &deep.join("node_modules"));
+            if forced {
+                std::fs::write(p.join("b.txt"), "lost\n").unwrap();
+            }
+            let seen = git.inspect_worktree(&s(&repo), &wt).await.unwrap();
+            assert_eq!(seen.dirty, u64::from(forced));
+            if forced {
+                unsafe_inspection(git.remove_worktree(&s(&repo), &wt, true, None).await);
+                assert!(deep.join("node_modules/pkg/index.js").exists(), "a worktree that stays keeps its links");
+            }
+            assert_eq!(git.remove_worktree(&s(&repo), &wt, true, forced.then_some(&seen)).await, WorktreeRemoveResult::Ok);
+            assert!(!p.exists());
+            assert!(modules.join("pkg/index.js").is_file(), "the linked folder must survive (forced: {forced})");
+        }
+    });
+}
+
+/// An untracked link to a folder is no work of its own; a link in the repository goes with the worktree, unforced.
+#[test]
+fn folder_symlinks_do_not_keep_a_worktree() {
+    let lab = Lab::new();
+    let repo = lab.repo();
+    let target = lab.dir.join("target");
+    std::fs::create_dir_all(&target).unwrap();
+    std::fs::write(target.join("x.txt"), "x\n").unwrap();
+    let symlink = |at: &Path| {
+        #[cfg(windows)]
+        return std::os::windows::fs::symlink_dir(&target, at).is_ok(); // needs the developer mode or an elevated process
+        #[cfg(unix)]
+        return std::os::unix::fs::symlink(&target, at).is_ok();
+    };
+    lab.sh(&repo, &["config", "core.symlinks", "true"]);
+    if !symlink(&repo.join("tracked")) {
+        return;
+    }
+    lab.sh(&repo, &["add", "."]);
+    lab.sh(&repo, &["commit", "-q", "-m", "a link"]);
+    let git = lab.git();
+    rt().block_on(async {
+        let wt = git.create_worktree(&s(&repo), "symlinks").await.unwrap();
+        let p = PathBuf::from(&wt.path);
+        assert!(p.join("tracked").symlink_metadata().unwrap().file_type().is_symlink());
+        assert!(symlink(&p.join("untracked")));
+        assert_eq!(git.inspect_worktree(&s(&repo), &wt).await.unwrap().dirty, 0);
+        assert_eq!(git.remove_worktree(&s(&repo), &wt, true, None).await, WorktreeRemoveResult::Ok);
+        assert!(!p.exists());
+        assert!(target.join("x.txt").is_file());
+    });
+}
+
+#[test]
+fn has_commits_needs_a_first_commit() {
+    let lab = Lab::new();
+    let git = lab.git();
+    let empty = lab.dir.join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    lab.sh(&empty, &["init", "-q", "."]);
+    let repo = lab.repo();
+    rt().block_on(async {
+        assert!(git.has_commits(&s(&repo)).await);
+        assert!(!git.has_commits(&s(&empty)).await);
+        assert!(!git.has_commits(&s(&lab.dir.join("home"))).await);
+    });
+}
+
 #[test]
 fn init_makes_a_repository_on_main() {
     let lab = Lab::new();

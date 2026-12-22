@@ -29,9 +29,9 @@ use crate::event::{
 use crate::factory::{AdapterContext, AdapterFactory};
 use crate::ids::{ItemId, RequestId, ThreadId, TurnId};
 use crate::orchestration::AutomationOrigin;
-use crate::service::{ChatDeps, SessionClaims};
+use crate::service::{ChatDeps, SessionClaims, WorktreeRemoval};
 use crate::settings::AgentModeSettings;
-use crate::thread::AgentLaunchSpec;
+use crate::thread::{AgentLaunchSpec, WorktreeRef};
 
 /// Session claims in memory.
 #[derive(Debug, Default)]
@@ -97,6 +97,10 @@ pub struct FakeDeps {
     estimate: Mutex<Option<f64>>,
     agents: Mutex<Vec<AgentLaunchSpec>>,
     user_servers: Mutex<Vec<serde_json::Value>>,
+    /// What `remove_worktree` answers.
+    removal: Mutex<Result<WorktreeRemoval, String>>,
+    /// The worktrees it was asked to remove.
+    pub removals: Mutex<Vec<String>>,
     /// Threads whose MCP token was revoked.
     pub revoked: Mutex<Vec<String>>,
     /// The automation behind every session that got an MCP grant, in order.
@@ -124,6 +128,8 @@ impl Default for FakeDeps {
             estimate: Mutex::new(None),
             agents: Mutex::new(Vec::new()),
             user_servers: Mutex::default(),
+            removal: Mutex::new(Ok(WorktreeRemoval::Removed)),
+            removals: Mutex::default(),
             revoked: Mutex::new(Vec::new()),
             granted_for: Mutex::new(Vec::new()),
         }
@@ -217,6 +223,10 @@ impl FakeDeps {
     /// Moves the clock forward without moving tokio time.
     pub fn advance_clock(&self, ms: i64) {
         self.offset_ms.fetch_add(ms, Ordering::Relaxed);
+    }
+
+    pub fn set_removal(&self, answer: Result<WorktreeRemoval, String>) {
+        *self.removal.lock() = answer;
     }
 
     pub fn set_settings(&self, settings: AgentModeSettings) {
@@ -318,14 +328,20 @@ impl ChatDeps for FakeDeps {
         self.roots.lock().get(project_id).cloned()
     }
 
-    fn create_worktree(&self, root: &Path, name: &str) -> BoxFuture<'static, Result<(PathBuf, String), String>> {
-        let path = root.join(".worktrees").join(name);
+    fn create_worktree(&self, root: &Path, name: &str) -> BoxFuture<'static, Result<WorktreeRef, String>> {
+        let path = root.join(".worktrees").join(name).to_string_lossy().into_owned();
         let branch = format!("unimux/{name}");
         Box::pin(async move {
             // Git takes a while: other work goes on.
             tokio::task::yield_now().await;
-            Ok((path, branch))
+            Ok(WorktreeRef { path, branch })
         })
+    }
+
+    fn remove_worktree(&self, _project_root: &Path, wt: &WorktreeRef) -> BoxFuture<'static, Result<WorktreeRemoval, String>> {
+        self.removals.lock().push(wt.path.clone());
+        let answer = self.removal.lock().clone();
+        Box::pin(async move { answer })
     }
 
     fn auto_continue_after_login_change(&self) -> bool {

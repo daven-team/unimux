@@ -20,7 +20,8 @@ use unimux_agents::launch::user_mcp::to_grant_json;
 use unimux_chat::acp::signin;
 use unimux_chat::claude::approval::not_running;
 use unimux_chat::{
-    AgentLaunchSpec, AgentModeSettings, AutomationOrigin, ChatDeps, ChatService, McpGrant, SessionClaims, ThreadId,
+    AgentLaunchSpec, AgentModeSettings, AutomationOrigin, ChatDeps, ChatService, McpGrant, SessionClaims, ThreadId, WorktreeRef,
+    WorktreeRemoval,
 };
 use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;
@@ -377,12 +378,21 @@ impl ChatDeps for AppChatDeps {
         })
     }
 
-    fn create_worktree(&self, root: &Path, name: &str) -> BoxFuture<'static, Result<(PathBuf, String), String>> {
+    fn create_worktree(&self, root: &Path, name: &str) -> BoxFuture<'static, Result<WorktreeRef, String>> {
         let (ctx, root, name) = (self.ctx.clone(), root.to_string_lossy().into_owned(), name.to_string());
         async move {
             let ctx = ctx.upgrade().ok_or("the app is closing")?;
             let worktree = crate::commands::git::create_worktree(&ctx, &root, &name).await?;
-            Ok((PathBuf::from(worktree.path), worktree.branch))
+            Ok(WorktreeRef { path: worktree.path, branch: worktree.branch })
+        }
+        .boxed()
+    }
+
+    fn remove_worktree(&self, root: &Path, wt: &WorktreeRef) -> BoxFuture<'static, Result<WorktreeRemoval, String>> {
+        let (ctx, root, wt) = (self.ctx.clone(), root.to_string_lossy().into_owned(), wt.clone());
+        async move {
+            let ctx = ctx.upgrade().ok_or("the app is closing")?;
+            crate::orchestration::worktrees::remove(&ctx, &root, wt).await
         }
         .boxed()
     }

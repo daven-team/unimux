@@ -30,6 +30,13 @@ pub const FOLDER_NOT_TRUSTED: &str =
 /// `{provider}`.
 pub const NO_APPROVALS: &str = "{provider} nie pyta o zgodę: ten wątek działa z pełnym dostępem.";
 
+/// `{path}`: a worktree of an archived thread, in `src/shared/orchestrationMessages.ts`.
+pub const WORKTREE_KEPT: &str = "Worktree {path} ma niezapisane lub niescalone zmiany, więc zostaje.";
+/// In `src/shared/safetyMessages.ts`.
+pub const WORKTREE_IN_USE: &str = "Worktree zostaje: używa go inna komórka lub zamknięty grid.";
+/// `{error}`. In `src/shared/messages.ts`.
+pub const WORKTREE_FAILED: &str = "Nie udało się usunąć worktree: {error}";
+
 /// The title of a branch in the parent's words. `{title}`.
 pub const BRANCH_TITLE: &str = "{title} (gałąź)";
 pub const BRANCH_KEEPS_FILES: &str = "Gałąź nie cofa zmian w plikach.";
@@ -88,6 +95,13 @@ mod tests {
             assert!(chat.contains(&format!("'{key}': [")), "{key} is missing in agentModeChatMessages.ts");
         }
         assert!(table("mcpAppMessages.ts").contains(&format!("'{DENY}': [")));
-        assert!(table("messages.ts").contains(&format!("'{CANCEL}': [")));
+        for (name, key) in [
+            ("messages.ts", CANCEL),
+            ("messages.ts", WORKTREE_FAILED),
+            ("safetyMessages.ts", WORKTREE_IN_USE),
+            ("orchestrationMessages.ts", WORKTREE_KEPT),
+        ] {
+            assert!(table(name).contains(&format!("'{key}': [")), "{key} is missing in {name}");
+        }
     }
 }

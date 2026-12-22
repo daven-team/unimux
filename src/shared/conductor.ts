@@ -39,6 +39,9 @@ export function normalizeConductorChannel(v: unknown): ConductorChannel | null {
   };
 }
 
+/** Whether agents started by agents, members of a channel and parallel workflow steps get a git worktree of their own. */
+export const memberWorktreesOn = (settings: { memberWorktrees?: boolean }): boolean => settings.memberWorktrees !== false;
+
 /** The name in an agent ref: `project:p1:code-reviewer` is `code-reviewer`. */
 export function agentName(agentRef: string): string {
   return agentRef.slice(agentRef.lastIndexOf(':') + 1);

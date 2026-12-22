@@ -223,6 +223,8 @@ fn normalize_settings(rs: Option<&Value>, d: &Map<String, Value>, platform: Plat
     put_opt(&mut s, "appearance", appearance::normalize_appearance(g("appearance")));
     // 1.3.0: the user's own MCP servers (an empty or invalid list leaves no key).
     put_opt(&mut s, "mcpServers", mcp_servers::normalize_mcp_servers(g("mcpServers")));
+    // 1.3.0: a git worktree of their own for helper agents (written only when false).
+    put_opt(&mut s, "memberWorktrees", (g("memberWorktrees") == Some(&Value::Bool(false))).then_some(Value::Bool(false)));
     for k in settings::LEGACY_ALERT_KEYS {
         s.shift_remove(k);
     }
