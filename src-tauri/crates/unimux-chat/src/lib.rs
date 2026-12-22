@@ -28,6 +28,7 @@ pub mod store;
 pub mod testing;
 pub mod thread;
 pub mod thread_rules;
+pub mod trust;
 pub mod usage_feed;
 pub mod wire;
 
@@ -45,5 +46,6 @@ pub use orchestration::{AutomationOrigin, SendDecision, SendInterceptor, ThreadO
 pub use service::{ChatDeps, ChatService, LimitsListener, SessionClaims, ThreadsListener, WorktreeRemoval};
 pub use settings::{AgentModeSettings, SpawnCaps};
 pub use thread::*;
+pub use trust::{FolderTrust, TRUST_FILE, TrustPlaces, UntrustedFolder};
 pub use usage_feed::CostSource;
 pub use wire::{Coalescer, WIRE_WINDOW, WireSink};

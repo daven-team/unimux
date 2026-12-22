@@ -13,7 +13,7 @@ const { SETTINGS_SECTIONS, SETTINGS_SECTION_ORDER } = (await import(/* @vite-ign
 const FILES: Record<string, string[]> = {
   general: ['src/renderer/src/settings/sections/GeneralSection.tsx'], terminal: ['src/renderer/src/settings/sections/TerminalSection.tsx'],
   appearance: ['src/renderer/src/settings/sections/AppearanceSection.tsx'],
-  agents: ['src/renderer/src/settings/sections/AgentsSection.tsx'], alerts: ['src/renderer/src/components/AlertsSettings.tsx'],
+  agents: ['src/renderer/src/settings/sections/AgentsSection.tsx', 'src/renderer/src/agent/TrustedFoldersRow.tsx'], alerts: ['src/renderer/src/components/AlertsSettings.tsx'],
   providers: ['src/renderer/src/providers/ProvidersSection.tsx', 'src/renderer/src/components/AccountsSettings.tsx'],
   usage: ['src/renderer/src/settings/sections/UsageSection.tsx'],
   agentMode: ['src/renderer/src/settings/sections/AgentModeSection.tsx', 'src/renderer/src/routines/SpawnCapsRows.tsx'],

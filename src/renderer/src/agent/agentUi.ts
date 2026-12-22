@@ -19,6 +19,7 @@ import { BUILTIN, closeThreadTab, findAgent, openThreadTab, useAgentDirectory, t
 import { chatFailure } from './chatCall';
 import { ChatRequestError, failureOf, failureText } from './chatErrors';
 import { draftKey, type DraftThread } from './composerContent';
+import { withFolderTrust } from './folderTrust';
 import { getThread, noteThread } from './threadIndex';
 
 export type { DraftThread } from './composerContent';
@@ -76,7 +77,8 @@ export function openDraft(agentRef: string, projectId: string | null = getS().ac
 /** Starts the thread of a draft and gives its id (a `ChatRequestError` when it was refused); the user stays where they are if they left the draft meanwhile. */
 export async function startFromDraft(draft: DraftThread, input: UserInput): Promise<string> {
   const { agentRef, projectId, model, permission } = draft;
-  const result = await window.mc.chat.start({ agentRef, projectId, model: model ?? undefined, permission, initialMessage: input });
+  const request = { agentRef, projectId, model: model ?? undefined, permission, initialMessage: input };
+  const result = await withFolderTrust(() => window.mc.chat.start(request));
   if (!result.ok) throw new ChatRequestError(result);
   const { thread } = result;
   noteThread(thread);

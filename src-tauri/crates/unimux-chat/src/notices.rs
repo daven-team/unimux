@@ -32,6 +32,9 @@ pub const SESSION_EXPIRED: &str = "Poprzednia sesja dostawcy wygasła. Zaczęto 
 /// `{provider}`.
 pub const FOLDER_NOT_TRUSTED: &str =
     "{provider} nie ufa temu folderowi. Otwórz go raz w {provider} i zaufaj mu, potem spróbuj ponownie.";
+/// The folder of the thread waits for the user's yes (`trust.rs`).
+pub const FOLDER_UNTRUSTED: &str = "Nic się nie uruchomiło: ten folder nie jest jeszcze zaufany. Otwórz czat w tym projekcie, wyślij wiadomość i potwierdź, że ufasz folderowi.";
+pub const FOLDER_UNREADABLE: &str = "Nic się nie uruchomiło: nie można otworzyć folderu tej rozmowy. Sprawdź, czy istnieje.";
 /// `{provider}`.
 pub const NO_APPROVALS: &str = "{provider} nie pyta o zgodę: ten wątek działa z pełnym dostępem.";
 /// `{provider}`: its permission prompts go through the unimux MCP server.
@@ -82,6 +85,8 @@ pub const CHAT_KEYS: &[&str] = &[
     AGENT_UNREADABLE,
     SESSION_EXPIRED,
     FOLDER_NOT_TRUSTED,
+    FOLDER_UNTRUSTED,
+    FOLDER_UNREADABLE,
     NO_APPROVALS,
     CANNOT_ASK,
     BRANCH_TITLE,

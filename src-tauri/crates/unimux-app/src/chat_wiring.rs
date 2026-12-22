@@ -20,8 +20,8 @@ use unimux_agents::launch::user_mcp::to_grant_json;
 use unimux_chat::acp::signin;
 use unimux_chat::claude::approval::not_running;
 use unimux_chat::{
-    AgentLaunchSpec, AgentModeSettings, AutomationOrigin, ChatDeps, ChatService, McpGrant, SessionClaims, ThreadId, WorktreeRef,
-    WorktreeRemoval,
+    AgentLaunchSpec, AgentModeSettings, AutomationOrigin, ChatDeps, ChatService, FolderTrust, McpGrant, SessionClaims,
+    TRUST_FILE, ThreadId, TrustPlaces, WorktreeRef, WorktreeRemoval,
 };
 use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;
@@ -80,6 +80,21 @@ fn register_shutdown(ctx: &AppContext, chat: &Arc<ChatService>) {
 /// The chat service when something already made it.
 pub fn chat_if_running(ctx: &AppContext) -> Option<Arc<ChatService>> {
     ctx.chat.get().cloned()
+}
+
+/// The folders in which Agent mode may start agents. Reads files, so not on the main thread.
+pub fn folder_trust(ctx: &AppContext) -> Arc<FolderTrust> {
+    let open = || {
+        let home = if cfg!(test) { ctx.data_dir.join("test-home") } else { unimux_core::home::home_dir() };
+        let of_env = |provider| if cfg!(test) { None } else { account_home_in(provider, &process_env) };
+        let places = TrustPlaces {
+            claude_json: of_env("claude").unwrap_or_else(|| home.clone()).join(".claude.json"),
+            codex_config: of_env("codex").unwrap_or_else(|| home.join(".codex")).join("config.toml"),
+            home,
+        };
+        Arc::new(FolderTrust::open(ctx.data_dir.join(TRUST_FILE), places))
+    };
+    ctx.folder_trust.get_or_init(open).clone()
 }
 
 /// The main account of `provider` changed: its live sessions go on with the new one. Nothing without a running service.
@@ -378,6 +393,14 @@ impl ChatDeps for AppChatDeps {
             let project = projects.iter().find(|p| p.get("id").and_then(Value::as_str) == Some(project_id))?;
             project.get("path")?.as_str().filter(|p| !p.is_empty()).map(PathBuf::from)
         })
+    }
+
+    /// Nothing is trusted once the context is gone.
+    fn folder_trust(&self) -> Arc<FolderTrust> {
+        self.ctx.upgrade().map_or_else(
+            || Arc::new(FolderTrust::open(PathBuf::new(), TrustPlaces::default())),
+            |ctx| blocking(|| folder_trust(&ctx)),
+        )
     }
 
     fn create_worktree(&self, root: &Path, name: &str) -> BoxFuture<'static, Result<WorktreeRef, String>> {

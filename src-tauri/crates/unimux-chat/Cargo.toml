@@ -23,6 +23,7 @@ similar.workspace = true # AG-3.1: unified diffs of file changes
 agent-client-protocol.workspace = true # AG-5: ACP client
 base64.workspace = true # AG-5: image blocks of a prompt
 dunce.workspace = true # AG-5: the file gate compares canonical paths
+toml.workspace = true # the folders Codex trusts
 
 [features]
 # Test doubles (adapter factory, fake deps) for the crate's own tests and for dependent crates' tests.
@@ -33,5 +34,6 @@ footprint = []
 [dev-dependencies]
 # The crate's own test doubles for `tests/`.
 unimux-chat = { path = ".", features = ["testing"] }
+junction.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

@@ -45,6 +45,8 @@ const BUILTIN: &str = "A built-in agent cannot be changed. Create an agent of yo
 const BROKEN: &str = "The file of this agent is broken; the user can repair it in unimux.";
 const WORKING: &str = "The agent is working; stop it first.";
 const USER_ONLY: &str = "Only the user can stop this thread.";
+/// The user confirms a folder only with a message of their own.
+const FOLDER_UNTRUSTED: &str = "The user does not trust the folder of this project yet, so no agent was started. Ask the user to open a chat in this project in Agent mode, send a message and confirm the folder.";
 const GONE: &str = "unimux does not know the agent that asks.";
 pub(super) const FULL_ACCESS: &str = "Full access can only be given by the user.";
 
@@ -405,6 +407,7 @@ fn chat_answer(answer: Value) -> Result<Value, OpError> {
         "capReached" if message.parse::<u32>().is_ok() => {
             format!("Every one of the {message} Agent mode sessions unimux may run is busy. Try again later.")
         }
+        "folderUntrusted" => FOLDER_UNTRUSTED.into(),
         _ if message.is_empty() => "Agent mode could not do this.".into(),
         _ => format!("Agent mode refused: {message}."),
     }))
@@ -578,7 +581,11 @@ async fn start(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value,
                 allowed = reasons;
             }
             CapDecision::Allow | CapDecision::Confirm(_) => {
-                let started = start_now(bridge, &caller, agent, prompt, &project, (provider.clone(), permission)).await?;
+                let started = start_now(bridge, &caller, agent, prompt, &project, (provider.clone(), permission)).await;
+                if matches!(&started, Err(OpError::Message(why)) if why == FOLDER_UNTRUSTED) {
+                    log(SpawnOutcome::Refused("folderUntrusted")).await;
+                }
+                let started = started?;
                 log(SpawnOutcome::Started).await;
                 return started;
             }

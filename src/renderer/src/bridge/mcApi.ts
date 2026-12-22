@@ -99,6 +99,9 @@ export function createMcApi(t: McTransport): McApi {
       diagnostics: (threadId) => t.invoke('chat:diagnostics', threadId),
       visible: (threadId) => t.send('chat:visible', threadId),
       stopAgentStarted: () => t.invoke('chat:stopAll'),
+      trustedFolders: () => t.invoke('chat:trust:list'),
+      trustFolder: (path) => t.invoke('chat:trust:add', path),
+      distrustFolder: (path) => t.invoke('chat:trust:remove', path),
       channels: {
         list: (projectId) => t.invoke('chat:channels:list', projectId),
         save: (channel) => t.invoke('chat:channels:save', channel),

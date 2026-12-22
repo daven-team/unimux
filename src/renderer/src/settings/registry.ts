@@ -181,6 +181,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       { id: 'delegation-mode', titleKey: 'Kiedy koordynator tworzy agentów', descriptionKey: 'Koordynator tworzy agentów tylko wtedy, gdy o to poprosisz. Działa od następnego uruchomienia koordynatora.', keywords: ['Zespół AI: koordynator'] },
       { id: 'delegation-max', titleKey: 'Najwięcej agentów naraz', keywords: ['Zespół AI: koordynator'] },
       { id: 'memberWorktrees', titleKey: 'Osobny worktree dla agentów pomocniczych', descriptionKey: 'Agenci uruchomieni przez innych agentów, członkowie kanałów Dyrygenta i równoległe kroki przepływów pracy zmieniają pliki we własnym git worktree. Agenci, którzy tylko czytają, i wątki uruchomione przez Ciebie pracują w folderze projektu.', feature: 'agentMode' },
+      { id: 'trustedFolders', titleKey: 'Zaufane foldery', descriptionKey: 'Agenci w trybie Agent działają w tych folderach i w tym, co jest w środku, bez pytania o zaufanie. Foldery zaufane w Claude Code lub Codex też się liczą, ale nie ma ich na tej liście.', feature: 'agentMode' },
     ],
   },
   {

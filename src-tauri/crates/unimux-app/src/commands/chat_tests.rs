@@ -5,7 +5,7 @@ use unimux_chat::{AdapterCaps, TurnStatus};
 use unimux_core::dev_overrides::DevOverrides;
 use unimux_ipc::{Caller, Contract, Reply, Router};
 
-use crate::chat_wiring::tests::{TestContext, test_context_with};
+use crate::chat_wiring::tests::{TestContext, context_in, test_context_with};
 use crate::orchestration::worktrees::tests::{commit, git};
 
 struct TestRouter(Router);
@@ -27,11 +27,15 @@ fn call(channel: &str, args: Vec<Value>) -> Call {
 fn router_for(env: &[(&str, &str)]) -> (TestContext, TestRouter) {
     let get = |name: &str| env.iter().find(|(k, _)| *k == name).map(|(_, v)| v.to_string());
     let ctx = test_context_with(DevOverrides::from_lookup_enabled(true, get), json!({ "version": 1, "projects": [] }));
-    let mut builder = RouterBuilder::new(Contract::embedded());
-    register(&mut builder, &ctx);
-    assert!(builder.errors().is_empty(), "{:?}", builder.errors());
-    let router = TestRouter(builder.build(ctx.guard.clone()));
+    let router = router_of(&ctx);
     (ctx, router)
+}
+
+fn router_of(ctx: &Arc<AppContext>) -> TestRouter {
+    let mut builder = RouterBuilder::new(Contract::embedded());
+    register(&mut builder, ctx);
+    assert!(builder.errors().is_empty(), "{:?}", builder.errors());
+    TestRouter(builder.build(ctx.guard.clone()))
 }
 
 fn seed_project(ctx: &AppContext, id: &str) {
@@ -50,6 +54,43 @@ async fn chat_channels_refuse_while_agent_mode_is_off() {
     let r = router.invoke_json("chat:start", vec![json!({ "projectId": "p1" })]).await.unwrap();
     assert_eq!((r["ok"].clone(), r["code"].clone()), (json!(false), json!("refused")));
     assert!(chat_if_running(&ctx).is_none());
+}
+
+#[tokio::test]
+async fn the_window_asks_about_a_folder_and_the_answer_is_kept() {
+    use unimux_chat::{TRUST_FILE, TrustPlaces};
+
+    let (ctx, router) = router_for(&[("MC_FEATURES", "agentMode=on")]);
+    let project = ctx.data_dir.join("project");
+    std::fs::create_dir_all(project.join(".codex")).unwrap();
+    let trust = Arc::new(FolderTrust::open(ctx.data_dir.join(TRUST_FILE), TrustPlaces::default()));
+    let deps = FakeDeps::default().with_project_root("p1", &project).with_folder_trust(trust);
+    let factory = ScriptedFactory::new(AdapterCaps::all());
+    assert!(ctx.chat.set(ChatService::with_factory(Arc::new(deps), ctx.data_dir.clone(), factory.clone())).is_ok());
+    let start = json!({ "projectId": "p1", "provider": "claude", "initialMessage": { "text": "hi" } });
+    let refused = router.invoke_json("chat:start", vec![start]).await.unwrap();
+    assert_eq!((&refused["ok"], &refused["code"]), (&json!(false), &json!("folderUntrusted")));
+    assert_eq!(refused["folder"], json!(unimux_chat::UntrustedFolder::of(&project).unwrap()));
+    assert_eq!(refused["folder"]["files"], json!([".codex/"]));
+    assert!(factory.calls().is_empty());
+
+    // The answer goes to the trust of the app itself, also with the switch off.
+    let dir = tempfile::tempdir().unwrap();
+    let off = DevOverrides { features: Some("agentMode=off".into()), ..DevOverrides::default() };
+    let ctx = context_in(dir.path(), off, json!({ "version": 1, "projects": [] }));
+    let (router, ok) = (router_of(&ctx), json!({ "ok": true }));
+    let app = ctx.data_dir.join("app");
+    std::fs::create_dir(&app).unwrap();
+    let app = json!(unimux_chat::UntrustedFolder::of(&app).unwrap().path);
+    assert_eq!(router.invoke_json("chat:trust:add", vec![app.clone()]).await.unwrap(), ok);
+    assert_eq!(router.invoke_json("chat:trust:list", vec![]).await.unwrap(), json!([app]));
+    assert!(ctx.data_dir.join(TRUST_FILE).is_file());
+    assert_eq!(router.invoke_json("chat:trust:remove", vec![app]).await.unwrap(), ok);
+    assert_eq!(router.invoke_json("chat:trust:list", vec![]).await.unwrap(), json!([]));
+    let gone = router.invoke_json("chat:trust:add", vec![json!("nowhere")]).await.unwrap();
+    assert_eq!((&gone["ok"], &gone["code"]), (&json!(false), &json!("failed")));
+    assert!(chat_if_running(&ctx).is_none());
+    ctx.saver.stop();
 }
 
 #[tokio::test]

@@ -32,6 +32,7 @@ use crate::orchestration::AutomationOrigin;
 use crate::service::{ChatDeps, SessionClaims, WorktreeRemoval};
 use crate::settings::AgentModeSettings;
 use crate::thread::{AgentLaunchSpec, WorktreeRef};
+use crate::trust::FolderTrust;
 
 /// Session claims in memory.
 #[derive(Debug, Default)]
@@ -97,6 +98,7 @@ pub struct FakeDeps {
     estimate: Mutex<Option<f64>>,
     agents: Mutex<Vec<AgentLaunchSpec>>,
     unlisted: Mutex<Vec<String>>,
+    trust: Arc<FolderTrust>,
     user_servers: Mutex<Vec<serde_json::Value>>,
     /// What `remove_worktree` answers.
     removal: Mutex<Result<WorktreeRemoval, String>>,
@@ -131,6 +133,7 @@ impl Default for FakeDeps {
             estimate: Mutex::new(None),
             agents: Mutex::new(Vec::new()),
             unlisted: Mutex::default(),
+            trust: Arc::new(FolderTrust::of_everything()),
             user_servers: Mutex::default(),
             removal: Mutex::new(Ok(WorktreeRemoval::Removed)),
             removal_delay: Mutex::default(),
@@ -209,6 +212,11 @@ impl FakeDeps {
     pub fn without_agent(self, agent_ref: &str) -> Self {
         self.unlisted.lock().push(agent_ref.into());
         self
+    }
+
+    /// Folders are trusted as `trust` says instead of all of them.
+    pub fn with_folder_trust(self, trust: Arc<FolderTrust>) -> Self {
+        FakeDeps { trust, ..self }
     }
 
     /// Grants of a real MCP server instead of the made up ones.
@@ -356,6 +364,10 @@ impl ChatDeps for FakeDeps {
 
     fn project_root(&self, project_id: &str) -> Option<PathBuf> {
         self.roots.lock().get(project_id).cloned()
+    }
+
+    fn folder_trust(&self) -> Arc<FolderTrust> {
+        self.trust.clone()
     }
 
     fn create_worktree(&self, root: &Path, name: &str) -> BoxFuture<'static, Result<WorktreeRef, String>> {

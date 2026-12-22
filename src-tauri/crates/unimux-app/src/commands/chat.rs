@@ -21,7 +21,7 @@ use unimux_chat::handoff::{AdoptRequest, hand_over_allowed};
 use unimux_chat::store::ChatDirs;
 use unimux_chat::{
     AutomationOrigin, ChannelStore, ChatError, ChatErrorCode, ChatService, ChatThread, ChatWireBatch, ConductorChannel,
-    ConductorRequest, ThreadFilter, ThreadId, ThreadStatus, WireSink, normalize_channel,
+    ConductorRequest, FolderTrust, ThreadFilter, ThreadId, ThreadStatus, WireSink, normalize_channel,
 };
 use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;
@@ -31,7 +31,7 @@ use unimux_state::normalize::js::truthy;
 
 use super::pty::spawn::is_plain_session_id;
 use crate::catalog_wiring::ensure_catalog;
-use crate::chat_wiring::{chat_if_running, ensure_chat};
+use crate::chat_wiring::{chat_if_running, ensure_chat, folder_trust};
 use crate::context::AppContext;
 use crate::orchestration::conductor::{CHANNELS_READ_ONLY, INVALID_CHANNEL, NO_NAMED_AGENT, NO_PROJECT};
 use crate::orchestration::stop_all::stop_all;
@@ -204,6 +204,9 @@ fn chat_result(result: Result<Value, ChatError>) -> Value {
             if let Some(key) = e.key {
                 answer["key"] = key.into();
             }
+            if let Some(folder) = e.folder {
+                answer["folder"] = json!(folder);
+            }
             answer
         }
     }
@@ -260,6 +263,35 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     register_turns(r, ctx);
     register_reads(r, ctx);
     register_conductor(r, ctx);
+    register_trust(r, ctx);
+}
+
+/// The folders the user trusts. They need no chat service and answer with the switch off too.
+fn register_trust(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
+    fn channel<T: Serialize + Send + 'static>(
+        r: &mut RouterBuilder,
+        ctx: &Arc<AppContext>,
+        name: &str,
+        run: impl Fn(&FolderTrust, String) -> T + Clone + Send + Sync + 'static,
+    ) {
+        let ctx = Arc::downgrade(ctx);
+        r.invoke(name, move |call| {
+            let (ctx, run) = (ctx.upgrade(), run.clone());
+            async move {
+                let ctx = ctx.ok_or_else(|| call.fail("the app is closing"))?;
+                let path = call.arg_as::<Option<String>>(0)?.unwrap_or_default();
+                // Reads and writes files.
+                let answer = tokio::task::spawn_blocking(move || json!(run(&folder_trust(&ctx), path))).await;
+                answer.map_err(|e| call.fail(e.to_string()))
+            }
+        });
+    }
+    let done = |result: std::io::Result<()>| {
+        chat_result(result.map(empty).map_err(|e| ChatError::new(ChatErrorCode::Failed, e.to_string())))
+    };
+    channel(r, ctx, "chat:trust:list", |trust, _| trust.list());
+    channel(r, ctx, "chat:trust:add", move |trust, path| done(trust.trust(&path)));
+    channel(r, ctx, "chat:trust:remove", move |trust, path| done(trust.remove(&path)));
 }
 
 /// The threads themselves: start, branch, close, model, permission, title, archive.
