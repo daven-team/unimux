@@ -26,6 +26,18 @@ pub enum SendDecision {
     Handled,
 }
 
+/// What became of a message `ChatService::withdraw` asked about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Withdrawal {
+    /// A turn runs or starts, of this message or before it: the queue is as it was.
+    Busy,
+    /// No turn answers it: the thread does nothing on its own and the message is no longer queued.
+    Gone {
+        /// Why the session of the thread did not start or stopped, when the user has to do something about it.
+        reason: Option<String>,
+    },
+}
+
 /// Asked about every message the user sends to a thread of a channel, before the thread gets it.
 pub trait SendInterceptor: Send + Sync {
     fn intercept(&self, thread: &ChatThread, input: &UserInput) -> BoxFuture<'static, SendDecision>;
@@ -50,7 +62,7 @@ pub struct TurnEnd {
 
 /// Hears what happens in every thread. Called on the task of the thread, so an implementation must not block.
 pub trait ThreadObserver: Send + Sync {
-    /// A turn begins with the message `text`.
+    /// A turn begins with the message `text`, which is empty when the provider began the turn on its own.
     fn turn_started(&self, _thread: &ThreadId, _origin: TurnOrigin, _text: &str) {}
     /// The log of the thread holds everything of the turn.
     fn turn_ended(&self, end: &TurnEnd);
@@ -319,6 +331,70 @@ mod tests {
         let first_turn = [ThreadStatus::Starting, ThreadStatus::Idle, ThreadStatus::Working, ThreadStatus::Idle];
         assert_eq!(statuses[..4], first_turn);
         assert_eq!(statuses.last(), Some(&ThreadStatus::Stopped));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn observers_hear_a_turn_the_provider_begins() {
+        let h = harness(AdapterCaps::all());
+        let own = ThreadEvent::TurnStarted { turn_id: TurnId(String::new()), origin: TurnOrigin::Agent };
+        let end = ThreadEvent::TurnEnded { turn_id: TurnId(String::new()), status: TurnStatus::Completed, duration_ms: 0 };
+        h.factory.push_turn(vec![ScriptStep::Emit(end), ScriptStep::Emit(own), ScriptStep::EndTurn(TurnStatus::Completed)]);
+        let t = h.started_thread().await;
+        let seen = Arc::new(Recorder::default());
+        h.svc.observe(seen.clone());
+        h.svc.send(&t.id, input("hi"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        assert_eq!(*seen.starts.lock(), [(TurnOrigin::User, "hi".to_string()), (TurnOrigin::Agent, String::new())]);
+        assert_eq!(seen.ends().len(), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_message_is_withdrawn_only_from_a_thread_at_rest() {
+        let h = harness(AdapterCaps::all());
+        let gone = |reason: Option<&str>| Withdrawal::Gone { reason: reason.map(str::to_string) };
+        let withdraw = async |t: &ChatThread| h.svc.withdraw(&t.id, "task".into()).await.unwrap();
+        let send = async |t: &ChatThread, text: &str| {
+            h.svc.send_as(&t.id, input(text), SendMode::Queue, TurnOrigin::Conductor).await.unwrap();
+        };
+        let queue = async |t: &ChatThread| {
+            let queued = |e: ThreadEvent| if let ThreadEvent::QueueChanged { items } = e { Some(items) } else { None };
+            let items = log_of(&h, &t.id).await.into_iter().filter_map(queued).last().unwrap_or_default();
+            items.into_iter().map(|m| m.text).collect::<Vec<_>>()
+        };
+        // The session starts, then the turn runs, with one more task behind it.
+        h.factory.delay_start(Duration::from_secs(1));
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        let t = channel_thread(&h).await;
+        send(&t, "task 1").await;
+        assert_eq!(withdraw(&t).await, Withdrawal::Busy);
+        h.settle_for(Duration::from_secs(2)).await;
+        send(&t, "task 2").await;
+        assert_eq!(withdraw(&t).await, Withdrawal::Busy);
+        h.factory.release_hold(TurnStatus::Completed);
+        h.settle().await;
+        assert_eq!(withdraw(&t).await, Withdrawal::Busy, "the queue went on");
+        h.factory.release_hold(TurnStatus::Completed);
+        h.settle().await;
+        assert_eq!(withdraw(&t).await, gone(None));
+
+        // A start that fails leaves its message queued.
+        let holder = crate::caps::SessionOwner::Cell("w1".into());
+        crate::service::SessionClaims::claim(&*h.deps.claims, "held", holder).unwrap();
+        h.factory.set_session_id("held");
+        let t = channel_thread(&h).await;
+        send(&t, "task 3").await;
+        send(&t, "mine").await;
+        h.settle_for(Duration::from_secs(2)).await;
+        assert_eq!(h.thread(&t.id).status, ThreadStatus::Error);
+        assert_eq!(queue(&t).await, ["task 3", "mine"]);
+        assert_eq!(withdraw(&t).await, gone(Some("session held is open in terminal cell w1")));
+        assert_eq!(queue(&t).await, ["mine"]);
+        // The next send starts what is left.
+        send(&t, "again").await;
+        h.settle_for(Duration::from_secs(2)).await;
+        assert_eq!(user_texts(&log_of(&h, &t.id).await), ["mine", "again"]);
+        assert_eq!(withdraw(&t).await, gone(None));
     }
 
     #[tokio::test(start_paused = true)]

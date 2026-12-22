@@ -38,7 +38,7 @@ use crate::handoff::{
 use crate::hosts::HostPools;
 use crate::ids::{ItemId, RequestId, ThreadId};
 use crate::notices;
-use crate::orchestration::{AutomationOrigin, SendDecision, SendInterceptor, ThreadObserver};
+use crate::orchestration::{AutomationOrigin, SendDecision, SendInterceptor, ThreadObserver, Withdrawal};
 use crate::policy::{self, CapPick, IDLE_SWEEP_EVERY, LiveSessions, LiveState, PolicyState};
 use crate::redact::redact;
 use crate::settings::AgentModeSettings;
@@ -785,6 +785,12 @@ impl ChatService {
     /// Replaces the queue of `thread`.
     pub async fn set_queue(&self, thread: &ThreadId, items: Vec<QueuedMessage>) -> Result<(), ChatError> {
         self.ask(thread, |reply| Cmd::SetQueue { items, reply }).await?
+    }
+
+    /// Takes back the queued messages of `thread` that begin with `start` when the thread is at rest: the next send would
+    /// start them, nothing else does. A running or starting turn keeps them.
+    pub async fn withdraw(&self, thread: &ThreadId, start: String) -> Result<Withdrawal, ChatError> {
+        self.ask(thread, |reply| Cmd::Withdraw { start, reply }).await
     }
 
     pub async fn interrupt(&self, thread: &ThreadId) -> Result<(), ChatError> {

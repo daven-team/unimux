@@ -42,7 +42,7 @@ use crate::footprint;
 use crate::handoff::{HandoffCommand, PendingBranch, TerminalHandoff, hand_over_allowed, still_ends_at, with_packet};
 use crate::ids::{ItemId, RequestId, ThreadId, TurnId};
 use crate::notices;
-use crate::orchestration::TurnEnd;
+use crate::orchestration::{TurnEnd, Withdrawal};
 use crate::policy::{self, CONTINUE_TEXT, CRASH_LIMIT, LiveState, VersionGate};
 use crate::service::{DIAG_NOTICES, MIN_SECRET_CHARS, SessionClaims, Shared, unknown_thread};
 use crate::store::{EventLog, FLUSH_EVERY, last_turn_seq};
@@ -76,6 +76,11 @@ pub(crate) enum Cmd {
     SetQueue {
         items: Vec<QueuedMessage>,
         reply: Reply<Result<(), ChatError>>,
+    },
+    /// Takes the queued messages that begin with `start` back when they would only wait for the next send.
+    Withdraw {
+        start: String,
+        reply: Reply<Withdrawal>,
     },
     Interrupt {
         reply: Reply<Result<(), ChatError>>,
@@ -446,6 +451,8 @@ struct Actor {
     pending_permission: Option<PermissionLevel>,
     /// Start the next queued message when no turn runs.
     pump: bool,
+    /// Why the last session did not start or stopped, when the user has to do something about it; gone once one lives.
+    halted: Option<String>,
     status: ThreadStatus,
     /// The turn that just ended, for the rules that run after it (sign-in, account change).
     just_ended: Option<TurnStatus>,
@@ -504,6 +511,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         pending_model: None,
         pending_permission: None,
         pump: true,
+        halted: None,
         status,
         just_ended: None,
         account_restart: false,
@@ -639,6 +647,9 @@ impl Actor {
                 self.set_queue(items);
                 let _ = reply.send(Ok(()));
             }
+            Cmd::Withdraw { start, reply } => {
+                let _ = reply.send(self.withdraw(&start));
+            }
             Cmd::Interrupt { reply } => {
                 self.on_interrupt().await;
                 let _ = reply.send(Ok(()));
@@ -718,6 +729,9 @@ impl Actor {
             Cmd::SetQueue { items, reply } => {
                 self.set_queue(items);
                 let _ = reply.send(Ok(()));
+            }
+            Cmd::Withdraw { reply, .. } => {
+                let _ = reply.send(Withdrawal::Busy);
             }
             Cmd::Rename { title, reply } => {
                 self.rename(title);
@@ -1085,6 +1099,7 @@ impl Actor {
             permission,
         });
         self.phase = Phase::Live;
+        self.halted = None;
         let session_id = started.provider_session_id.clone();
         self.update_thread(|t| t.provider_session_id = Some(session_id));
         if self.ready_sent.as_ref() != Some(&(started.provider_session_id.clone(), model.clone())) {
@@ -1119,15 +1134,23 @@ impl Actor {
                 | ChatErrorCode::OwnedElsewhere
         );
         if e.code == ChatErrorCode::SignedOut {
-            let provider = self.provider_name();
-            self.notice_with(NoticeLevel::Error, notices::SIGN_IN, &[("provider", provider)]);
+            self.halt_with(notices::SIGN_IN);
         } else if e.message == notices::FOLDER_NOT_TRUSTED {
-            let provider = self.provider_name();
-            self.notice_with(NoticeLevel::Error, notices::FOLDER_NOT_TRUSTED, &[("provider", provider)]);
-        } else if !noticed {
-            self.notice(NoticeLevel::Error, &e.message);
+            self.halt_with(notices::FOLDER_NOT_TRUSTED);
+        } else {
+            self.halted = Some(e.message.clone());
+            if !noticed {
+                self.notice(NoticeLevel::Error, &e.message);
+            }
         }
         self.refresh_status();
+    }
+
+    /// The notice `key` about the provider, which also says why the queue waits.
+    fn halt_with(&mut self, key: &str) {
+        let provider = self.provider_name();
+        self.halted = Some(self.shared.deps.tr(key, &[("provider", &provider)]));
+        self.notice_with(NoticeLevel::Error, key, &[("provider", provider)]);
     }
 
     /// The provider answered with a protocol version this build does not speak (the gates only know its CLI version).
@@ -1293,8 +1316,7 @@ impl Actor {
             self.phase = Phase::Down(ThreadStatus::Error);
             self.pump = false;
             self.refresh_status();
-            let provider = self.provider_name();
-            self.notice_with(NoticeLevel::Error, notices::SIGN_IN, &[("provider", provider)]);
+            self.halt_with(notices::SIGN_IN);
             self.flush();
             return;
         }
@@ -1497,6 +1519,18 @@ impl Actor {
         self.emit_queue();
     }
 
+    /// Not while a session starts: `handle_while_starting` answers then.
+    fn withdraw(&mut self, start: &str) -> Withdrawal {
+        if self.turn.is_some() || (self.pump && !self.queue.is_empty()) {
+            return Withdrawal::Busy;
+        }
+        let (gone, rest): (Vec<_>, Vec<_>) = self.queue.iter().cloned().partition(|m| m.text.starts_with(start));
+        if !gone.is_empty() {
+            self.set_queue(rest);
+        }
+        Withdrawal::Gone { reason: self.halted.clone() }
+    }
+
     fn enqueue(&mut self, input: UserInput, origin: TurnOrigin) {
         let message = self.queued(input, origin);
         self.queue.push_back(message);
@@ -1575,6 +1609,7 @@ impl Actor {
                 // The actor opens turns itself; a turn the provider starts on its own is opened here.
                 if self.turn.is_none() && self.phase == Phase::Live {
                     self.begin_turn(origin);
+                    self.shared.notify(|observer| observer.turn_started(&self.thread, origin, ""));
                 }
             }
             ThreadEvent::TurnEnded { status, duration_ms, .. } => {
