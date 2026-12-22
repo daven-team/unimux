@@ -54,7 +54,8 @@ pub trait LedgerDeps: Send + Sync + 'static {
     fn now_ms(&self) -> i64;
 }
 
-/// `ledger:changed`: the sessions and threads whose records changed since the last change.
+/// `ledger:changed`: the sessions and threads whose records changed since the last change. Both lists empty: everything
+/// changed (the ledger was reset).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LedgerChange {
@@ -430,6 +431,8 @@ struct Pass {
 struct Changes {
     session_ids: BTreeSet<String>,
     thread_ids: BTreeSet<String>,
+    /// The ledger was reset since the last call: the next one goes out without ids, whatever else was collected.
+    all: bool,
     last_post: Option<Instant>,
     /// When the trailing call is due (only while something is collected).
     due: Option<Instant>,
@@ -513,6 +516,7 @@ impl Worker {
                 let result = ledger.reset();
                 ledger.set_backfill(BackfillStatus::default());
                 if result.is_ok() {
+                    self.changes.all = true;
                     self.note_change(std::iter::empty(), std::iter::empty());
                 }
                 let ok = result.is_ok();
@@ -593,6 +597,10 @@ impl Worker {
     }
 
     fn post(&mut self) {
+        if std::mem::take(&mut self.changes.all) {
+            self.changes.session_ids.clear();
+            self.changes.thread_ids.clear();
+        }
         let change = LedgerChange {
             at: self.inner.deps.now_ms(),
             session_ids: std::mem::take(&mut self.changes.session_ids).into_iter().collect(),
@@ -956,6 +964,18 @@ mod tests {
         w.wait(|| w.changes().len() == 2);
         let all: Vec<_> = w.changes().into_iter().flat_map(|c| c.session_ids).collect();
         assert_eq!(all, ["s1", "s2", "s3"]);
+    }
+
+    #[test]
+    fn a_reset_within_the_throttle_still_says_that_everything_changed() {
+        let w = World::empty();
+        let s = LedgerService::start_with(w.data(), w.deps(), LedgerTuning { throttle_ms: 200, ..LedgerTuning::default() });
+        s.observe(vec![w.obs("a", "s1", 1, ObservationSource::ClaudeTranscript)]);
+        s.reset().unwrap();
+        s.observe(vec![w.obs("b", "s2", 1, ObservationSource::ClaudeTranscript)]);
+        w.wait(|| w.changes().len() == 2);
+        let last = w.changes().pop().unwrap();
+        assert!(last.session_ids.is_empty() && last.thread_ids.is_empty(), "{last:?}");
     }
 
     #[test]

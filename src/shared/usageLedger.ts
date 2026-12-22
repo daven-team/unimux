@@ -148,7 +148,7 @@ export interface PlanInfo {
   counted: boolean;
 }
 
-/** `ledger:changed` (at most once per 15 s): the sessions and threads whose records changed. */
+/** `ledger:changed` (at most once per 15 s): the sessions and threads whose records changed; both lists empty (a reset): all of them. */
 export interface LedgerChange {
   at: number;
   sessionIds: string[];

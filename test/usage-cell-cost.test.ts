@@ -94,6 +94,20 @@ describe('cost store', () => {
 });
 
 describe('CellCost', () => {
+  it('drops the cost after a reset of the ledger', async () => {
+    answers.set('reset', known);
+    const box = await show('reset');
+    expect(words(box.textContent)).toBe('1,84 $');
+    answers.clear();
+    // A change of threads only is no reset.
+    await act(async () => { for (const cb of listeners) cb({ at: 1, sessionIds: [], threadIds: ['t1'] }); });
+    await settle();
+    expect(costs).toHaveBeenCalledTimes(1);
+    await changed();
+    await settle();
+    expect(costs.mock.calls[1]![0].sessionIds).toContain('reset');
+    expect(box.innerHTML).toBe('');
+  });
   it('shows the money the Polish way with a tooltip that explains it', async () => {
     answers.set('pl', known);
     const el = (await show('pl')).querySelector('[data-testid="cell-cost-c1"]')!;

@@ -54,8 +54,11 @@ function request(sessionIds: string[]): void {
 export function loadCosts(sessionIds: string[]): void {
   if (!listening) {
     listening = true;
-    // A change is newer than any read, however fresh.
-    window.mc.on('ledger:changed', (change) => request(change.sessionIds.filter((id) => reads.has(id))));
+    // A change is newer than any read, however fresh. One without any id (a reset) means that everything changed.
+    window.mc.on('ledger:changed', ({ sessionIds, threadIds }) => {
+      const all = !sessionIds.length && !threadIds.length;
+      request(all ? [...reads.keys()] : sessionIds.filter((id) => reads.has(id)));
+    });
   }
   const now = Date.now();
   request(sessionIds.filter((id) => now - (reads.get(id)?.at ?? 0) >= FRESH_MS));
