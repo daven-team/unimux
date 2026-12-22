@@ -146,6 +146,10 @@ pub struct AppContext {
     pub ledger: OnceLock<Arc<unimux_usage::LedgerService>>,
     /// 1.3.0 (plan 04): the providers, their environment, secrets and versions (`ProviderService::get`).
     pub providers: OnceLock<Arc<crate::providers::ProviderService>>,
+    /// 1.3.0 (plan 05): the chat service of Agent mode, made on first use (`chat_wiring::ensure_chat`).
+    pub chat: OnceLock<Arc<unimux_chat::ChatService>>,
+    /// 1.3.0 (plan 05): which terminal cell or chat thread holds which provider session.
+    pub ownership: Arc<crate::cells::ownership::SessionOwnership>,
 }
 
 impl AppContext {
@@ -277,6 +281,8 @@ impl AppContext {
             test_loaded,
             ledger: OnceLock::new(),
             providers: OnceLock::new(),
+            chat: OnceLock::new(),
+            ownership: Arc::default(),
         })
     }
 

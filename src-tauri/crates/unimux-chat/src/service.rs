@@ -33,7 +33,7 @@ use crate::ids::{RequestId, ThreadId};
 use crate::policy::{self, CapPick, IDLE_SWEEP_EVERY, LiveSessions, LiveState, PolicyState};
 use crate::redact::redact;
 use crate::settings::AgentModeSettings;
-use crate::store::{ChatDirs, ThreadIndex, read_page, recover_open_turns};
+use crate::store::{ChatDirs, ThreadIndex, cleanup_orphans, due_for_archive, read_page, recover_open_turns};
 use crate::thread::{
     AgentLaunchSpec, ChatThread, ModelInfo, StartThreadRequest, ThreadFilter, ThreadPage, ThreadSpawn, ThreadStatus,
     ThreadWorktree,
@@ -46,8 +46,9 @@ pub const PAGE_EVENTS: usize = 200;
 pub const DIAG_NOTICES: usize = 10;
 /// Env values shorter than this are flags and switches, not secrets: `diagnostics` does not mask them.
 pub(crate) const MIN_SECRET_CHARS: usize = 6;
-/// How long `shutdown` waits for the actors to stop their sessions after the grace.
-const SHUTDOWN_STOP_WAIT: Duration = Duration::from_secs(1);
+/// How long `shutdown` waits for the actors to stop their sessions after the grace. Grace (2 s in the app), this wait and the
+/// last write of the index together stay inside the 3 s the app's quit gives the chat.
+const SHUTDOWN_STOP_WAIT: Duration = Duration::from_millis(800);
 
 /// What the chat service needs from the app (`unimux-app/src/chat_wiring.rs` implements it; `testing::FakeDeps` in tests).
 pub trait ChatDeps: Send + Sync {
@@ -290,6 +291,22 @@ impl ChatService {
             }
         });
         Arc::new(ChatService { shared })
+    }
+
+    /// The housekeeping of one app run, before the service is handed out (no thread runs and none is created meanwhile):
+    /// archives the threads not used for `archiveAfterDays` (they keep the time of their last use) and removes the `mcp`,
+    /// `prompts` and `bridge` files of archived and unknown threads.
+    pub fn startup_sweep(&self) {
+        let index = &self.shared.index;
+        let due = due_for_archive(index, self.shared.deps.now_ms(), self.shared.deps.settings().archive_after_days);
+        for thread in &due {
+            index.update(thread, |t| t.archived = true);
+        }
+        if !due.is_empty() {
+            index.schedule_save();
+        }
+        let archived = index.all().into_iter().filter(|t| t.archived).map(|t| t.id.0).collect();
+        cleanup_orphans(&self.shared.dirs, &index.ids(), &archived);
     }
 
     /// Creates a thread (status `idle`, no process). With `initial_message` the first turn starts at once.

@@ -300,7 +300,6 @@ impl ProviderService {
     }
 
     /// The binary the last detection found.
-    #[allow(dead_code, reason = "plan 05: ChatDeps::provider_binary")]
     pub fn binary_path(&self, id: &ProviderId) -> Option<PathBuf> {
         self.status(id.as_str())?.path.map(PathBuf::from)
     }
