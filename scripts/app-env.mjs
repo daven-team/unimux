@@ -24,6 +24,16 @@ export function scratchHome(root) {
   return { home, env: { USERPROFILE: home, HOME: home, APPDATA: roaming, LOCALAPPDATA: local } };
 }
 
+/** PATH without the user's folders (no claude, codex or node of the person running the check), under every spelling. */
+export function cutPath() {
+  const windows = process.env.SystemRoot ?? 'C:\\Windows';
+  const system = process.platform === 'win32'
+    ? [join(windows, 'System32'), windows, join(windows, 'System32', 'WindowsPowerShell', 'v1.0')].join(';')
+    : '/usr/bin:/bin:/usr/sbin:/sbin';
+  const keys = new Set(['PATH', ...Object.keys(process.env).filter((k) => k.toUpperCase() === 'PATH')]);
+  return Object.fromEntries([...keys].map((k) => [k, system]));
+}
+
 /** Removes a scratch directory (root or home) after the app has exited (retries while Windows still holds its files). */
 export function removeScratch(dir) {
   try { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch (error) { console.error(`scratch dir not removed: ${dir}: ${error.message}`); }
