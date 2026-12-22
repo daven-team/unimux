@@ -43,7 +43,7 @@ impl FeatureId {
 }
 
 /// The default of each switch, indexed by `FeatureId as usize`.
-pub const DEFAULTS: [bool; 6] = [true, true, true, false, true, false];
+pub const DEFAULTS: [bool; 6] = [true, true, true, false, true, true];
 
 /// The resolved switches of one run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,6 +134,12 @@ mod tests {
     #[test]
     fn library_is_on_by_default() {
         assert!(Features::defaults().on(FeatureId::Library));
+    }
+
+    /// Their isolation is checked in the real app by scripts/verify-dashboard-html.mjs.
+    #[test]
+    fn html_pages_are_on_by_default() {
+        assert!(Features::defaults().on(FeatureId::HtmlPages));
     }
 
     #[test]

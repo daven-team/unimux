@@ -20,4 +20,8 @@ describe('feature switches', () => {
   it('turns the usage ledger on by default', () => {
     expect(FEATURE_DEFAULTS.usageLedger).toBe(true);
   });
+  // scripts/verify-dashboard-html.mjs is what allows it.
+  it('shows HTML pages by default', () => {
+    expect(FEATURE_DEFAULTS.htmlPages).toBe(true);
+  });
 });
