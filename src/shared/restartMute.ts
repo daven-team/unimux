@@ -42,7 +42,7 @@ interface Wait { count: number; timer: ReturnType<typeof setTimeout> | null }
 export class RestartMute {
   private waits = new Map<string, Wait>();
 
-  constructor(private readonly waitMs = RESET_WAIT_MS, private readonly timers: { set: typeof setTimeout; clear: typeof clearTimeout } = { set: setTimeout, clear: clearTimeout }) {}
+  constructor(private readonly waitMs = RESET_WAIT_MS) {}
 
   muted(id: string): boolean {
     return this.waits.has(id);
@@ -63,7 +63,7 @@ export class RestartMute {
     if (!w) return; // the reset came first (or a replay ended the wait)
     if (!startsPty) return this.release(id, w);
     this.stopTimer(w);
-    w.timer = this.timers.set(() => { if (this.waits.get(id) === w) this.end(id); }, this.waitMs);
+    w.timer = setTimeout(() => { if (this.waits.get(id) === w) this.end(id); }, this.waitMs);
   }
 
   /**
@@ -98,7 +98,7 @@ export class RestartMute {
   }
 
   private stopTimer(w: Wait): void {
-    if (w.timer !== null) this.timers.clear(w.timer);
+    if (w.timer !== null) clearTimeout(w.timer);
     w.timer = null;
   }
 }
