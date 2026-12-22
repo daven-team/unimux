@@ -44,6 +44,10 @@ pub trait Automation: Send + Sync + 'static {
     fn state(&self) -> Arc<Value>;
     /// AutomationService.roleOf: the cell's MCP role, None while MCP is disabled for it (see [`role_in_state`]).
     fn role_of(&self, cell: &str) -> Option<Role>;
+    /// 1.3.0: how the agent and its project are called: a cell of the state, or a team thread the service knows.
+    fn card(&self, actor: &str) -> Option<ActorCard> {
+        card_in_state(&self.state(), actor)
+    }
     /// AutomationService.promptsShown: the task prompts read_inbox has shown the cell's agent in full during this run of
     /// its CLI (the service clears it when the agent starts again).
     fn prompts_shown(&self, cell: &str) -> Arc<Mutex<HashSet<String>>>;
@@ -64,6 +68,24 @@ pub trait Automation: Send + Sync + 'static {
         let _ = scope;
         self.execute(op, args, actor, None)
     }
+}
+
+/// An agent's name and project, as its state or thread holds them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ActorCard {
+    pub name: Option<Value>,
+    pub project_id: Option<Value>,
+    pub project_name: Option<Value>,
+}
+
+/// [`Automation::card`] of a cell.
+pub fn card_in_state(state: &Value, cell: &str) -> Option<ActorCard> {
+    let (project, _, cell) = find_cell(state, cell)?;
+    Some(ActorCard {
+        name: cell.get("name").cloned(),
+        project_id: project.get("id").cloned(),
+        project_name: project.get("name").cloned(),
+    })
 }
 
 /// 1.2.8: how a grid operation of an agent runs with the app tools' scope (every agent cell, every project).

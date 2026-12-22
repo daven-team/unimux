@@ -1562,8 +1562,8 @@ async fn member_calls_fail_after_switch_off() {
 fn member_is_not_coordinator() {
     let mut s = initial();
     with_member(&mut s);
-    assert_eq!(coordinator_in(&s, Some(MEMBER)).unwrap_err().describe(), COORDINATOR_ONLY);
-    assert!(coordinator_in(&s, Some(COORDINATOR)).is_ok());
+    assert_eq!(coordinator_in(&s, Members::Cells, Some(MEMBER)).unwrap_err().describe(), COORDINATOR_ONLY);
+    assert!(coordinator_in(&s, Members::Cells, Some(COORDINATOR)).is_ok());
 }
 
 #[test]
