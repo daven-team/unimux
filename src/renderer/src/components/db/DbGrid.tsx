@@ -9,6 +9,7 @@ import { cellCommit, clampColumnWidth, columnWindow, defaultColumnWidth, inRange
 import { rowWindow } from '../../../../shared/virtualRows';
 import { useI18n } from '../../i18n';
 import { openMenu, type MenuItem } from '../ContextMenu';
+import { Button } from '../../ui';
 
 export interface GridColumn { name: string; typeName: string; kind: DbValueKind; key?: boolean }
 /** A cell as the grid shows it: undefined = DEFAULT (a new row's untouched cell). */
@@ -76,16 +77,16 @@ function CellEditor({ column, initial, isDefault, onDone, style }: { column: Gri
   return (
     <div data-testid="db-cell-editor" className="db-cell-editor" style={style} onMouseDown={(e) => e.stopPropagation()}>
       {column.kind === 'bool' ? (
-        <select ref={input} className="input" value={text === '' && initial === null ? '' : text} onKeyDown={onKey}
+        <select ref={input} className="db-cell-input" aria-label={column.name} value={text === '' && initial === null ? '' : text} onKeyDown={onKey}
           onChange={(e) => (e.target.value === '' ? commit(true) : commit(false, e.target.value, true))}>
           <option value="">NULL</option><option value="t">true</option><option value="f">false</option>
         </select>
       ) : (
-        <input ref={input} className={`input ${isNumericKind(column.kind) ? 'num' : ''} ${!touched && initial === null ? 'db-input-null' : ''}`} value={text} spellCheck={false}
+        <input ref={input} className={`db-cell-input ${isNumericKind(column.kind) ? 'num' : ''} ${!touched && initial === null ? 'db-input-null' : ''}`} value={text} spellCheck={false}
           placeholder={!touched && initial === null ? (isDefault ? 'DEFAULT' : 'NULL') : ''} data-state={!touched && initial === null ? (isDefault ? 'default' : 'null') : undefined}
           onChange={(e) => { setText(e.target.value); setTouched(true); setError(null); }} onKeyDown={onKey} onBlur={() => commit()} aria-label={column.name} />
       )}
-      <button type="button" className="db-null-btn" title={tr('Ustaw NULL')} onMouseDown={(e) => { e.preventDefault(); commit(true); }}>NULL</button>
+      <Button className="db-null-btn" size="sm" title={tr('Ustaw NULL')} onMouseDown={(e) => { e.preventDefault(); commit(true); }}>NULL</Button>
       {error && <div data-testid="db-cell-error" className="db-cell-error" role="alert">{error}</div>}
     </div>
   );

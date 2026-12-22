@@ -1,6 +1,5 @@
 // Logos of the operating systems the SSH status bar recognises (sshBar.ts OsId): path data of Simple Icons (simple-icons.org,
-// CC0 1.0), 24x24 viewBox, one path each. The colours are the brands' own (theme/brandColors.ts); Apple draws in the text
-// colour.
+// CC0 1.0), 24x24 viewBox, one path each. The colours are the brands' own (OS_COLORS in theme/brandColors.ts).
 import type { OsId } from '../../../../shared/sshBar';
 import { OS_COLORS } from '../../theme/brandColors';
 

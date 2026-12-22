@@ -168,12 +168,12 @@ await run('debian', ['--bar', 'debian'], async (app) => {
   check(h1 === h0, `no runs while the grid is hidden (${h1 - h0})`);
   await app.click('[data-testid="settings-nav"] [role=tab]', 'SSH');
   await app.until(`!!document.querySelector('#settings-ssh-bar')`, 'bar setting');
-  check(await app.evaluate(`document.querySelector('#settings-ssh-bar').checked`), 'bar on by default');
+  check(await app.evaluate(`document.querySelector('#settings-ssh-bar').getAttribute('aria-checked') === 'true'`), 'bar on by default');
   await app.evaluate(`document.querySelector('#settings-ssh-bar').scrollIntoView({ block: 'center' }), true`);
   await app.screenshot('ssh-bar-settings.png');
   // The uptime has its own switch among the items.
-  const UPTIME_BOX = `[...document.querySelectorAll('[data-testid="ssh-bar-setting-items"] label')].find((l) => l.textContent === 'Czas działania')?.querySelector('input')`;
-  check(await app.evaluate(`${UPTIME_BOX}?.checked === true`), 'uptime switch in Settings, on');
+  const UPTIME_BOX = `document.querySelector('[data-testid="ssh-bar-setting-items"] [role="checkbox"][data-item="uptime"]')`;
+  check(await app.evaluate(`${UPTIME_BOX}?.getAttribute('aria-checked') === 'true'`), 'uptime switch in Settings, on');
   await app.evaluate(`${UPTIME_BOX}.click(), true`);
   await app.until(`window.__mc.useStore.getState().s.settings.sshStatusBarItems?.uptime === false`, 'uptime switched off');
   await app.evaluate(`${UPTIME_BOX}.click(), true`);

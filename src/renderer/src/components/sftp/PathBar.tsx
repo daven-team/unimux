@@ -10,8 +10,7 @@ import { useI18n } from '../../i18n';
 import { toast } from '../../store';
 import { openMenu } from '../ContextMenu';
 import { FolderIcon } from '../FileIcon';
-import { IEdit } from '../icons';
-import { ICopy } from '../menuIcons';
+import { Icon, IconButton, Input } from '../../ui';
 
 /** What Enter in the field did: the folder is shown (and `select` names the file to select in it), or why it is not. */
 export type PathSubmit = { ok: true; select?: string } | { ok: false; error: string };
@@ -176,23 +175,23 @@ export function PathBar(p: PathBarProps) {
 
   const copy = () => { if (copyable) { window.mc.clipboardWrite(shown); toast(tr('Skopiowano ścieżkę'), 'info'); } };
   const barMenu = (x: number, y: number) => openMenu(x, y, [
-    { label: tr('Edytuj ścieżkę'), icon: <IEdit />, hint: editKey, onClick: () => p.onEditing(true) },
-    { label: tr('Kopiuj ścieżkę'), icon: <ICopy />, disabled: !copyable, onClick: copy },
+    { label: tr('Edytuj ścieżkę'), icon: <Icon name="edit" size={14} />, hint: editKey, onClick: () => p.onEditing(true) },
+    { label: tr('Kopiuj ścieżkę'), icon: <Icon name="copy" size={14} />, disabled: !copyable, onClick: copy },
   ]);
 
   if (p.editing) {
     return (
-      <div className={`sftp-path-edit${error ? ' invalid' : ''}`}>
-        <input ref={field} data-testid="sftp-path-input" className="sftp-path-input" value={text} spellCheck={false} autoComplete="off" aria-label={tr('Ścieżka')} placeholder={tr('Wpisz ścieżkę')}
-          role="combobox" aria-expanded={open} aria-autocomplete="list" aria-controls={open ? listId : undefined} aria-invalid={!!error} aria-busy={busy}
+      <div className="sftp-path-edit">
+        <Input ref={field} testId="sftp-path-input" size="sm" invalid={!!error} value={text} autoComplete="off" aria-label={tr('Ścieżka')} placeholder={tr('Wpisz ścieżkę')}
+          role="combobox" aria-expanded={open} aria-autocomplete="list" aria-controls={open ? listId : undefined} aria-busy={busy}
           aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
-          onChange={(e) => { setText(e.target.value); setError(null); setSuggest(true); }}
+          onChange={(value) => { setText(value); setError(null); setSuggest(true); }}
           onKeyDown={onKeyDown}
           onBlur={() => { if (!busyRef.current) close(false); }} />
         {open && (
           <ul id={listId} data-testid="sftp-path-suggestions" className="sftp-path-suggestions" role="listbox" aria-label={tr('Pasujące foldery')}>
             {matches.map((name, i) => (
-              <li key={name} id={`${listId}-${i}`} role="option" aria-selected={i === active} className={i === active ? 'on' : undefined}
+              <li key={name} id={`${listId}-${i}`} role="option" aria-selected={i === active}
                 onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setActive(i)} onClick={() => pick(name)}>
                 <FolderIcon /><span>{name}</span>
               </li>
@@ -211,12 +210,12 @@ export function PathBar(p: PathBarProps) {
         {p.crumbs.map((c, i) => (
           <span key={c.path} className="sftp-crumb">
             {i > 0 && c.label !== '/' && p.crumbs[i - 1].label !== '/' && <span className="sftp-crumb-sep">/</span>}
-            <button type="button" data-testid={`sftp-crumb-${p.side}-${i}`} aria-current={i === p.crumbs.length - 1 || undefined} className={`${i === p.crumbs.length - 1 ? 'on' : ''}${p.over === c.path && c.path !== p.path ? ' drop' : ''}`} title={c.path} data-folder-path={c.path} onClick={() => p.onOpen(c.path)}>{c.label}</button>
+            <button type="button" data-testid={`sftp-crumb-${p.side}-${i}`} aria-current={i === p.crumbs.length - 1 || undefined} data-state={p.over === c.path && c.path !== p.path ? 'drop' : undefined} title={c.path} data-folder-path={c.path} onClick={() => p.onOpen(c.path)}>{c.label}</button>
           </span>
         ))}
         <span data-testid="sftp-crumbs-rest" className="sftp-crumbs-rest" aria-hidden />
       </nav>
-      <button type="button" data-testid="sftp-copy-path" className="btn ghost icon sftp-copy-path" aria-label={tr('Kopiuj ścieżkę')} title={tr('Kopiuj ścieżkę')} disabled={!copyable} onClick={copy}><ICopy /></button>
+      <IconButton icon="copy" size="sm" testId="sftp-copy-path" label={tr('Kopiuj ścieżkę')} disabled={!copyable} onClick={copy} />
     </>
   );
 }

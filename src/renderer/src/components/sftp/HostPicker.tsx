@@ -7,7 +7,7 @@ import { filterHosts, groupHosts, userAtEndpoint, type SshHost } from '../../../
 import { cardStep } from '../../../../shared/sftpView';
 import { useI18n } from '../../i18n';
 import { openSshView } from '../../ssh';
-import { ISearch, IServer } from '../icons';
+import { Button, EmptyState, Icon, SearchField } from '../../ui';
 
 export function HostPicker({ hosts, currentHostId, onPick, onCancel }: { hosts: SshHost[]; currentHostId: string | null; onPick(hostId: string): void; onCancel?: () => void }) {
   const { tr } = useI18n();
@@ -17,7 +17,7 @@ export function HostPicker({ hosts, currentHostId, onPick, onCancel }: { hosts: 
   const shown = useMemo(() => (query.trim() ? filterHosts(hosts, query) : hosts), [hosts, query]);
   const groups = useMemo(() => groupHosts(shown, !query.trim()), [shown, query]);
   const headings = hosts.some((h) => !!h.group);
-  const buttons = () => Array.from(list.current?.querySelectorAll<HTMLButtonElement>('.sftp-host-option') ?? []);
+  const buttons = () => Array.from(list.current?.querySelectorAll<HTMLButtonElement>('[data-testid="sftp-host-option"]') ?? []);
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Escape' && onCancel) { e.preventDefault(); e.stopPropagation(); onCancel(); return; }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
@@ -29,25 +29,20 @@ export function HostPicker({ hosts, currentHostId, onPick, onCancel }: { hosts: 
     (next < 0 ? search.current : all[next])?.focus();
   };
   return (
-    <div data-testid="sftp-picker" className="sftp-picker" role="dialog" aria-label={tr('Wybierz host')} onKeyDown={onKeyDown}>
+    <div data-testid="sftp-picker" className="sftp-picker" role="group" aria-label={tr('Wybierz host')} onKeyDown={onKeyDown}>
       <div data-testid="sftp-picker-head" className="sftp-pane-head sftp-picker-head">
         <h3 className="sftp-title">{tr('Wybierz host')}</h3>
         <span className="grow" />
-        {onCancel && <button type="button" className="btn small" onClick={onCancel}>{tr('Anuluj')}</button>}
+        {onCancel && <Button size="sm" onClick={onCancel}>{tr('Anuluj')}</Button>}
       </div>
       {hosts.length > 0 && (
-        <div data-testid="sftp-picker-search" className="sftp-filter sftp-picker-search">
-          <ISearch />
-          <input ref={search} className="input" type="search" autoFocus value={query} placeholder={tr('Szukaj hostów')} aria-label={tr('Szukaj hostów')} spellCheck={false}
-            onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && shown[0]) { e.preventDefault(); onPick(shown[0].id); } }} />
-        </div>
+        <SearchField testId="sftp-picker-search" className="sftp-picker-search" ref={search} autoFocus value={query} placeholder={tr('Szukaj hostów')} aria-label={tr('Szukaj hostów')}
+          onChange={setQuery} onKeyDown={(e) => { if (e.key === 'Enter' && shown[0]) { e.preventDefault(); onPick(shown[0].id); } }} />
       )}
       <div ref={list} className="sftp-picker-list">
         {!hosts.length && (
-          <div className="sftp-center">
-            <p>{tr('Brak zapisanych hostów SSH')}</p>
-            <button type="button" className="btn primary" onClick={() => openSshView({ kind: 'host' })}>{tr('Dodaj host SSH…')}</button>
-          </div>
+          <EmptyState icon="server" title={tr('Brak zapisanych hostów SSH')}
+            actions={<Button variant="primary" onClick={() => openSshView({ kind: 'host' })}>{tr('Dodaj host SSH…')}</Button>} />
         )}
         {hosts.length > 0 && !shown.length && <p className="sftp-picker-none">{tr('Brak hostów pasujących do wyszukiwania')}</p>}
         {groups.map((g) => (
@@ -55,8 +50,8 @@ export function HostPicker({ hosts, currentHostId, onPick, onCancel }: { hosts: 
             {headings && <div data-testid="sftp-picker-group-name" className="sftp-picker-group-name">{g.name ?? tr('Bez grupy')}</div>}
             <div className="sftp-picker-cards">
               {g.hosts.map((h) => (
-                <button key={h.id} type="button" data-testid="sftp-host-option" className={`sftp-host-option${h.id === currentHostId ? ' on' : ''}`} data-host-id={h.id} title={`${h.label} · ${userAtEndpoint(h)}`} onClick={() => onPick(h.id)}>
-                  <span className="sftp-host-icon" style={h.color ? { color: h.color } : undefined}><IServer /></span>
+                <button key={h.id} type="button" data-testid="sftp-host-option" aria-current={h.id === currentHostId || undefined} data-host-id={h.id} title={`${h.label} · ${userAtEndpoint(h)}`} onClick={() => onPick(h.id)}>
+                  <span className="sftp-host-icon" data-user-color={h.color ? '' : undefined} style={h.color ? { color: h.color } : undefined}><Icon name="server" /></span>
                   <span className="sftp-host-text">
                     <span data-testid="sftp-host-label" className="sftp-host-label">{h.label}</span>
                     <span className="sftp-host-address">{userAtEndpoint(h)}</span>

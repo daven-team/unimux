@@ -9,9 +9,9 @@ import { useI18n } from '../../i18n';
 import { useStore } from '../../store';
 import { ensureTabSession, openRedisTab, reconnectTab, tabSessionState, useRedisStore, viewLabel } from '../../redis/redisClient';
 import { DbLogin } from '../db/DbLogin';
-import { BusyRing } from '../Spinner';
+import { DB_KIND_COLORS } from '../../theme/brandColors';
+import { Badge, Button, Card, EmptyState, SegmentedControl, Spinner } from '../../ui';
 import { OfflineContext } from './common';
-import '../ssh/ssh.css';
 import './redis.css';
 
 const RedisKeyBrowser = lazy(() => import('./RedisKeyBrowser'));
@@ -40,7 +40,7 @@ export function RedisTabView() {
   // A tab connects when it is shown (also after its session ended unexpectedly: then it waits for "connect again").
   useEffect(() => { if (tabId && connection && !sessionId && !tabError) void ensureTabSession(tabId); }, [tabId, connection, sessionId, tabError]);
   if (!doc || !ref) return null;
-  if (!connection) return <div data-testid={`db-tab-${tabId}`} data-kind="redis" className="redis-view"><div className="redis-center muted">{tr('To połączenie zostało usunięte')}</div></div>;
+  if (!connection) return <div data-testid={`db-tab-${tabId}`} data-kind="redis" className="redis-view"><EmptyState className="redis-fill" icon="database" title={tr('To połączenie zostało usunięte')} /></div>;
   const connected = session?.state === 'connected';
   // Once shown, the view stays mounted while its session reconnects or the key browser moves to another DB (unsaved edits, open
   // editors and the Pub/Sub detail survive; writes are disabled meanwhile). A login question or an ended session replaces it.
@@ -50,36 +50,32 @@ export function RedisTabView() {
   const readOnly = session?.readOnly ?? connection.readOnly;
   const phase = session && session.state === 'connecting' ? dbPhaseLabel(session.phase) : null;
   return (
-    <div data-testid={`db-tab-${tabId}`} data-kind="redis" className="redis-view" style={{ ['--conn-color' as string]: groupColor ?? '#dc382d' }}>
+    <div data-testid={`db-tab-${tabId}`} data-kind="redis" className="redis-view" style={{ ['--conn-color' as string]: groupColor ?? DB_KIND_COLORS.redis }}>
       <header className="redis-bar">
-        <span className="redis-conn-dot" aria-hidden="true" />
+        <span className="redis-conn-dot" data-user-color="" aria-hidden="true" />
         <strong className="redis-conn-name">{connection.name}</strong>
-        <span className="muted redis-endpoint" title={dbEndpoint(connection)}>{dbEndpoint(connection).replace(/\/\d+$/, '')}{connection.ssh ? ` ${tr('przez {host}', { host: sshLabel })}` : ''}</span>
-        <span data-testid="redis-chip" className="redis-chip">DB {ref.db}</span>
-        {session?.serverVersion && <span data-testid="redis-chip" className="redis-chip muted">{session.serverVersion}</span>}
-        {session?.tls && <span data-testid="redis-chip" className="redis-chip">TLS</span>}
-        {readOnly && <span data-testid="redis-chip" className="redis-chip warn" title={tr('Zapisy są wyłączone')}>{tr('tylko do odczytu')}</span>}
-        {session?.reconnecting && <span data-testid="redis-chip" className="redis-chip warn">{tr('Ponowne łączenie ({n})…', { n: session.reconnecting })}</span>}
-        <span className="grow" />
-        <nav className="redis-views" aria-label={tr('Widoki Redis')}>
-          {VIEWS.map((v) => (
-            <button key={v} data-testid="redis-view-btn" className={`redis-view-btn ${v === ref.view ? 'on' : ''}`} aria-pressed={v === ref.view}
-              onClick={() => { if (v !== ref.view) openRedisTab(ref.connectionId, v, ref.db); }}>{viewLabel(v)}</button>
-          ))}
-        </nav>
+        <span className="redis-dim redis-endpoint" title={dbEndpoint(connection)}>{dbEndpoint(connection).replace(/\/\d+$/, '')}{connection.ssh ? ` ${tr('przez {host}', { host: sshLabel })}` : ''}</span>
+        <Badge testId="redis-chip">DB {ref.db}</Badge>
+        {session?.serverVersion && <Badge testId="redis-chip">{session.serverVersion}</Badge>}
+        {session?.tls && <Badge testId="redis-chip" tone="ok">TLS</Badge>}
+        {readOnly && <Badge testId="redis-chip" tone="warning" title={tr('Zapisy są wyłączone')}>{tr('tylko do odczytu')}</Badge>}
+        {session?.reconnecting && <Badge testId="redis-chip" tone="warning">{tr('Ponowne łączenie ({n})…', { n: session.reconnecting })}</Badge>}
+        <span className="redis-grow" />
+        <SegmentedControl size="sm" ariaLabel={tr('Widoki Redis')} value={ref.view} options={VIEWS.map((v) => ({ value: v, label: viewLabel(v), testId: 'redis-view-btn' }))}
+          onChange={(v) => { openRedisTab(ref.connectionId, v, ref.db); }} />
       </header>
       {(connected && sessionId) || keepBody
         ? <OfflineContext.Provider value={offline}><Suspense fallback={null}><Body view={ref.view} props={{ tabId, sessionId: sessionId ?? '', ref, readOnly }} /></Suspense></OfflineContext.Provider>
         : (
           <div className="redis-center">
-            {prompt && sessionId ? <div data-testid="redis-card" className="redis-card login"><DbLogin sessionId={sessionId} /></div>
+            {prompt && sessionId ? <Card testId="redis-card" className="redis-card"><DbLogin sessionId={sessionId} /></Card>
               : tabError ? (
-                <div data-testid="redis-card" className="redis-card" role="alert">
+                <Card testId="redis-card" className="redis-card" role="alert">
                   <div data-testid="redis-card-title" className="redis-card-title">{tabError.closed ? tr('Rozłączono') : tr('Nie udało się połączyć')}</div>
                   {!tabError.closed && <p className="redis-error-text">{tabError.text}</p>}
-                  <button className="btn small primary" onClick={() => reconnectTab(tabId)}>{tr('Połącz ponownie')}</button>
-                </div>
-              ) : <div className="muted redis-connecting" role="status"><BusyRing className="redis-ring" /> {phase ? tr(phase.key, phase.params) : tr('łączenie…')}</div>}
+                  <Button variant="primary" size="sm" onClick={() => reconnectTab(tabId)}>{tr('Połącz ponownie')}</Button>
+                </Card>
+              ) : <div className="redis-dim redis-connecting" role="status"><Spinner size={12} /> {phase ? tr(phase.key, phase.params) : tr('łączenie…')}</div>}
           </div>
         )}
     </div>

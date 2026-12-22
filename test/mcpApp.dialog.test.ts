@@ -34,8 +34,8 @@ beforeAll(async () => {
 });
 
 const html = (node: unknown): string => server.renderToStaticMarkup(node);
-/** The text of the element that has `autofocus`, or null. */
-const focused = (markup: string): string | null => markup.match(/<(?:button|input)[^>]*autofocus=""[^>]*>([^<]*)/)?.[1] ?? null;
+/** The text of the element that has `autofocus` (a ui Button wraps its label), or null. */
+const focused = (markup: string): string | null => markup.match(/<(?:button|input)[^>]*autofocus=""[^>]*>(?:<[^>]+>)*([^<]*)/)?.[1] ?? null;
 
 const state = (cells: unknown[]) => ({
   projects: [{ id: 'p', tabs: [{ id: 't', cells }] }],

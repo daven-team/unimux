@@ -307,12 +307,12 @@ try {
   check(true, 'ROLLBACK undoes the insert');
   // COMMIT typed in the script ends the transaction: the toggle follows the session.
   await ev(`document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-field=txmode]').click()`);
-  await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-field=tx]') && document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-field=txmode]').checked`, 'transaction open again', 20000);
+  await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-field=tx]') && document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-field=txmode]').getAttribute('aria-checked') === 'true'`, 'transaction open again', 20000);
   await typeCm('COMMIT');
   await key('Enter', CTRL);
   // The session's transaction state (dbTx) and the run's end (queryEnd on the DB port) travel on different lanes: the
   // toggle can turn off while the run still counts as running (toggle disabled), so wait for the run to end too.
-  await app.until(`!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-field=tx]') && !document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-field=txmode]').checked && document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-action=cancel]').disabled`, 'toggle off after a typed COMMIT', 20000);
+  await app.until(`!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-field=tx]') && document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-field=txmode]')?.getAttribute('aria-checked') === 'false' && document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-action=cancel]').disabled`, 'toggle off after a typed COMMIT', 20000);
   check(true, 'a COMMIT typed in the script turns the transaction toggle off');
   // "Rozłącz" with an open transaction in a SQL tab asks first.
   await ev(`document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-field=txmode]').click()`);
@@ -368,7 +368,7 @@ try {
   await menu('PostgreSQL');
   await app.until(`!!document.querySelector('[data-testid="dialog-db-connection"]')`, 'form for the tunnel');
   await app.setValue('[data-testid="dialog-db-connection"] [data-field=name]', 'pg via ssh');
-  await ev(`document.querySelector('[data-testid="dialog-db-connection"] button[aria-label="Połącz przez SSH"]').click()`);
+  await ev(`document.querySelector('[data-testid="dialog-db-connection"] [data-testid="db-field-sshHost"]').click()`);
   await app.until(`!!document.querySelector('[data-testid="select-popup"] [role=option], [role=listbox] [role=option]')`, 'host options');
   await ev(`[...document.querySelectorAll('[role=option]')].find((o) => o.textContent.includes('test-server')).click()`);
   await app.until(`!!document.querySelector('[data-testid="dialog-db-connection"] [data-field=sshDbHost]')`, 'tunnel fields');

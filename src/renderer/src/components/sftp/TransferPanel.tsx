@@ -8,8 +8,7 @@ import { rowSlots, rowWindow } from '../../../../shared/virtualRows';
 import { useI18n } from '../../i18n';
 import { askConflict, cancelBatch, cancelTransfer, clearFinishedTransfers, retryTransfer } from '../../sftp';
 import { useSftpStore } from '../../sftpStore';
-import { IArrowRight, IDownload, IUpload } from '../icons';
-import { BusyRing } from '../Spinner';
+import { Button, Icon, Meter, Spinner, type Tone } from '../../ui';
 
 const HEIGHT_KEY = 'mc-sftp-transfers-height-v1';
 export const MIN_PANEL = 110;
@@ -25,6 +24,7 @@ function readHeight(): number | null {
 }
 
 const STATE_LABEL = { queued: 'w kolejce', running: 'przesyłanie', done: 'gotowe', failed: 'nieudane', cancelled: 'anulowano', conflict: 'konflikt' } as const;
+const STATE_TONE: Record<TransferItem['state'], Tone> = { queued: 'accent', running: 'accent', done: 'ok', failed: 'danger', cancelled: 'neutral', conflict: 'warning' };
 
 export function TransferPanel() {
   const { tr, language } = useI18n();
@@ -57,17 +57,17 @@ export function TransferPanel() {
       <Splitter section={section} height={height} onChange={changeHeight} />
       <div data-testid="sftp-transfers-head" className="sftp-transfers-head">
         <strong>{tr('Transfery')}</strong>
-        <span className="muted">{tr('{finished} z {files} plików', { finished: total.finished, files: total.files })} · {formatBytes(total.done, language)} / {formatBytes(total.total, language)}</span>
-        <div className="sftp-progress overall" role="progressbar" aria-label={tr('Postęp ogólny')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: `${percent}%` }} /></div>
+        <span className="sftp-transfers-sum">{tr('{finished} z {files} plików', { finished: total.finished, files: total.files })} · {formatBytes(total.done, language)} / {formatBytes(total.total, language)}</span>
+        <Meter size="sm" tone="accent" className="sftp-overall" label={tr('Postęp ogólny')} value={percent} />
         <span data-testid="sftp-percent" className="sftp-percent">{percent}%</span>
         <span className="grow" />
-        <button type="button" className="btn small" disabled={!finished} onClick={() => void clearFinishedTransfers()}>{tr('Wyczyść zakończone')}</button>
+        <Button size="sm" disabled={!finished} onClick={() => void clearFinishedTransfers()}>{tr('Wyczyść zakończone')}</Button>
       </div>
       {preparing.map((b) => (
         <div key={b.batchId} className="sftp-transfer preparing" data-batch-id={b.batchId}>
-          <BusyRing className="sftp-spinner small" />
+          <Spinner size={12} />
           <div className="sftp-transfer-main"><span className="sftp-transfer-name">{tr('Przygotowywanie transferu ({count})…', { count: b.sources })}</span></div>
-          <div className="sftp-transfer-actions"><button type="button" className="btn small" onClick={() => cancelBatch(b.queue, b.batchId)}>{tr('Anuluj')}</button></div>
+          <div className="sftp-transfer-actions"><Button size="sm" onClick={() => cancelBatch(b.queue, b.batchId)}>{tr('Anuluj')}</Button></div>
         </div>
       ))}
       <div ref={list} className="sftp-transfer-list" onScroll={(e) => { const t = e.currentTarget.scrollTop; setView((v) => (v.top === t ? v : { ...v, top: t })); }}>
@@ -84,11 +84,11 @@ function TransferRow({ item }: { item: TransferItem }) {
   const { tr, language } = useI18n();
   const p = percentOf(item);
   const error = item.error ? sftpErrorText(item.error) : null;
-  const dir = item.direction === 'upload' ? <IUpload /> : item.direction === 'download' ? <IDownload /> : <IArrowRight />;
+  const dir = item.direction === 'upload' ? 'upload' : item.direction === 'download' ? 'download' : 'arrow-right';
   const dirLabel = tr(item.direction === 'upload' ? 'Wysyłanie' : item.direction === 'download' ? 'Pobieranie' : item.direction === 'move' || item.direction === 'local-move' ? 'Przenoszenie' : 'Kopiowanie');
   return (
     <div data-testid={`sftp-transfer-${item.id}`} className={`sftp-transfer ${item.state}`} data-transfer-id={item.id} data-state={item.state} title={`${item.source}\n${item.target}`}>
-      <span className="sftp-transfer-dir" title={dirLabel} aria-label={dirLabel}>{dir}</span>
+      <span className="sftp-transfer-dir" title={dirLabel} role="img" aria-label={dirLabel}><Icon name={dir} /></span>
       <div className="sftp-transfer-main">
         <div className="sftp-transfer-line">
           <span className="sftp-transfer-name">{item.name}</span>
@@ -99,12 +99,12 @@ function TransferRow({ item }: { item: TransferItem }) {
           <span className="sftp-percent">{p}%</span>
           <span className="sftp-transfer-speed">{item.state === 'running' && item.speed > 0 ? `${formatBytes(item.speed, language)}/s` : ''}</span>
         </div>
-        <div className="sftp-progress"><span style={{ width: `${p}%` }} /></div>
+        <Meter size="sm" tone={STATE_TONE[item.state]} label={item.name} value={p} />
       </div>
       <div className="sftp-transfer-actions">
-        {item.state === 'conflict' && <button type="button" className="btn small" onClick={() => void askConflict(item)}>{tr('Rozwiąż')}</button>}
-        {canCancel(item) && <button type="button" className="btn small" onClick={() => cancelTransfer(item)}>{tr('Anuluj')}</button>}
-        {canRetry(item) && <button type="button" className="btn small" onClick={() => void retryTransfer(item)}>{tr('Ponów')}</button>}
+        {item.state === 'conflict' && <Button size="sm" onClick={() => void askConflict(item)}>{tr('Rozwiąż')}</Button>}
+        {canCancel(item) && <Button size="sm" onClick={() => cancelTransfer(item)}>{tr('Anuluj')}</Button>}
+        {canRetry(item) && <Button size="sm" onClick={() => void retryTransfer(item)}>{tr('Ponów')}</Button>}
       </div>
     </div>
   );
