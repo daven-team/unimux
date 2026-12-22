@@ -108,6 +108,16 @@ export function createMcApi(t: McTransport): McApi {
       duplicate: (agentRef, newName, scope, projectId) => t.invoke('catalog:duplicate', agentRef, newName, scope, projectId),
       launchSpec: (agentRef, projectId) => t.invoke('catalog:launchSpec', agentRef, projectId),
     },
+    skills: {
+      list: (projectId) => t.invoke('skills:list', projectId),
+      read: (skillRef) => t.invoke('skills:read', skillRef),
+      save: (skillRef, text, expectedHash) => t.invoke('skills:save', skillRef, text, expectedHash),
+      setEnabled: (skillRef, enabled) => t.invoke('skills:setEnabled', skillRef, enabled),
+      remove: (skillRef, expectedHash) => t.invoke('skills:remove', skillRef, expectedHash),
+      overrideForProject: (skillRef, projectId) => t.invoke('skills:override', skillRef, projectId),
+      extend: (skillRef, newName) => t.invoke('skills:extend', skillRef, newName),
+      resolveMirror: (skillRef, provider, choice) => t.invoke('skills:mirror', skillRef, provider, choice),
+    },
     providers: {
       list: () => t.invoke('providers:list'),
       latest: (id, force) => t.invoke('providers:latest', id, force),

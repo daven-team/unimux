@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { parseAgentRef, type AgentEntry, type CatalogProblem, type CatalogResult } from '../../../shared/catalog';
 import { agentModeSettingsOf, type PermissionLevel } from '../../../shared/chat';
 import { providerDisplayName, type ProviderId } from '../../../shared/providers';
+import { parseSkillRef, type SkillEntry } from '../../../shared/skills';
 import { PROJECT_COLORS } from '../../../shared/state';
 import { confirmFullAccess, useModels } from '../agent/ChatHeader';
 import { modelChoices, PERMISSION_LABELS } from '../agent/headerLogic';
@@ -38,8 +39,6 @@ export interface AgentEditorProps extends AgentEditorOptions {
   onClose: () => void;
 }
 
-const namesIn = (text: string): string[] => text.split(/[\s,]+/).filter(Boolean);
-
 function ProblemList({ problems }: { problems: readonly CatalogProblem[] }) {
   return <ul className="catalog-editor__problems">{problems.map((p, i) => <li key={i}>{problemText(p)}</li>)}</ul>;
 }
@@ -48,32 +47,25 @@ interface NameListProps {
   label: string;
   hint?: string;
   names: readonly string[];
-  /** What there is to choose from; without it any name may be typed. */
-  options?: readonly string[];
+  /** What there is to choose from. */
+  options: readonly string[];
   /** Said when there is nothing to choose from. */
-  none?: string;
+  none: string;
   onChange: (names: string[]) => void;
   testId: string;
 }
 
-/** Names as chips, with a list to add one from or a field to type it. */
+/** Names as chips, with a list to add one from. */
 function NameList({ label, hint, names, options, none, onChange, testId }: NameListProps) {
   const { tr } = useI18n();
-  const [text, setText] = useState('');
-  const left = options?.filter((name) => !names.includes(name));
-
-  function add(added: readonly string[]): void {
-    setText('');
-    const all = [...new Set([...names, ...added])];
-    if (all.length > names.length) onChange(all);
-  }
+  const left = options.filter((name) => !names.includes(name));
 
   return (
-    <Field label={label} hint={left?.length === 0 && names.length === 0 ? none : hint} testId={testId}>
+    <Field label={label} hint={left.length === 0 && names.length === 0 ? none : hint} testId={testId}>
       {names.length > 0 && (
         <div className="catalog-editor__names">
           {names.map((name) => {
-            const isKnown = !options || options.includes(name);
+            const isKnown = options.includes(name);
             return (
               <Chip
                 key={name}
@@ -88,25 +80,11 @@ function NameList({ label, hint, names, options, none, onChange, testId }: NameL
           })}
         </div>
       )}
-      {left && left.length > 0 && (
-        <Select value="" onChange={(e) => add([e.target.value])} testId={`${testId}-add`}>
+      {left.length > 0 && (
+        <Select value="" onChange={(e) => onChange([...names, e.target.value])} testId={`${testId}-add`}>
           <option value="" disabled>{tr('Dodaj…')}</option>
           {left.map((name) => <option key={name} value={name}>{name}</option>)}
         </Select>
-      )}
-      {!options && (
-        <Input
-          value={text}
-          onChange={setText}
-          onBlur={() => add(namesIn(text))}
-          onKeyDown={(e) => {
-            if ((e.key !== 'Enter' && e.key !== ',') || e.nativeEvent.isComposing || e.ctrlKey || e.metaKey) return;
-            e.preventDefault();
-            add(namesIn(text));
-          }}
-          placeholder={tr('Nazwa umiejętności, Enter dodaje')}
-          testId={`${testId}-add`}
-        />
       )}
     </Field>
   );
@@ -232,6 +210,8 @@ function AgentDetails({ entry, projectId, defaults, hold, onClose }: ViewProps) 
 
 interface FormProps extends Omit<ViewProps, 'entry'> {
   entries: readonly AgentEntry[];
+  /** The skills an agent may name. */
+  skills: readonly SkillEntry[];
   /** The agent the form is filled from; `null` for an empty one. */
   source: AgentEntry | null;
   /** The form makes a new agent, also when it is filled from another one. */
@@ -242,7 +222,7 @@ interface FormProps extends Omit<ViewProps, 'entry'> {
 
 type Failure = Extract<CatalogResult<object>, { ok: false }>;
 
-function EditorForm({ entries, source, isNew, projectId, defaults, hold, onReload, onClose }: FormProps) {
+function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold, onReload, onClose }: FormProps) {
   const { tr } = useI18n();
   const confirm = useConfirm();
   const settings = useStore((st) => st.s.settings);
@@ -252,8 +232,6 @@ function EditorForm({ entries, source, isNew, projectId, defaults, hold, onReloa
     return isNew && source ? { ...form, scope: 'unimux', name: copyName(form.name, taken) } : form;
   });
   const [form, setForm] = useState(initial);
-  /** The form with what the save key itself still adds (a name typed into a list). */
-  const latest = useRef(initial);
   const [isBusy, setBusy] = useState(false);
   const [isTried, setTried] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -265,13 +243,11 @@ function EditorForm({ entries, source, isNew, projectId, defaults, hold, onReloa
   const shown = isTried ? formProblems(form, taken) : [];
   const isClaude = form.provider === 'claude';
 
-  function edit(next: (now: AgentForm) => AgentForm): void {
-    latest.current = next(latest.current);
-    setForm(latest.current);
-  }
-  const change = (part: Partial<AgentForm>) => edit((now) => ({ ...now, ...part }));
+  const change = (part: Partial<AgentForm>) => setForm((now) => ({ ...now, ...part }));
 
   const providers = [...new Set([...entries.filter((e) => e.scope === 'builtin').map(agentName), form.provider])];
+  // A disabled skill is not offered, but one the agent already names is not missing.
+  const skillNames = [...new Set(skills.filter((s) => parseSkillRef(s.skillRef) && (s.enabled || form.skills.includes(s.name))).map((s) => s.name))];
   const servers = settings.mcpServers?.map((server) => server.name) ?? [];
   const subagents = [...new Set(entries
     .filter((e) => e.editable && e.agentRef !== (isNew ? null : source?.agentRef) && (e.scope === 'unimux' || e.scope === 'user' || e.scope === form.scope))
@@ -280,15 +256,14 @@ function EditorForm({ entries, source, isNew, projectId, defaults, hold, onReloa
   async function save(): Promise<AgentEntry | null> {
     if (isBusy) return null;
     setTried(true);
-    const wanted = latest.current;
-    const wrong = formProblems(wanted, taken);
+    const wrong = formProblems(form, taken);
     if (wrong.length > 0) {
       (wrong[0] === DESCRIPTION_PROBLEM ? descriptionField : nameField).current?.focus();
       return null;
     }
     setBusy(true);
-    const agentRef = isNew ? refForForm(wanted, projectId) : source!.agentRef;
-    const result = await request(() => window.mc.catalog.save(agentRef, definitionFromForm(wanted, source?.def ?? null, defaults), isNew ? null : source!.hash));
+    const agentRef = isNew ? refForForm(form, projectId) : source!.agentRef;
+    const result = await request(() => window.mc.catalog.save(agentRef, definitionFromForm(form, source?.def ?? null, defaults), isNew ? null : source!.hash));
     setBusy(false);
     setFailure(result.ok ? null : result);
     return result.ok ? result.entry : null;
@@ -327,8 +302,6 @@ function EditorForm({ entries, source, isNew, projectId, defaults, hold, onReloa
     if (!matchesShortcut('modal.save', e.nativeEvent)) return;
     e.preventDefault();
     e.stopPropagation();
-    // Leaving a field takes what was typed into it.
-    if (e.target instanceof HTMLInputElement) e.target.blur();
     void saveAndClose();
   }
 
@@ -405,11 +378,11 @@ function EditorForm({ entries, source, isNew, projectId, defaults, hold, onReloa
           </Field>
           <div className="catalog-editor__pair">
             <Field label={tr('Dostawca')}>
-              <Select value={form.provider} onChange={(e) => edit((now) => withProvider(now, e.target.value))} testId="agent-editor-provider">
+              <Select value={form.provider} onChange={(e) => setForm((now) => withProvider(now, e.target.value))} testId="agent-editor-provider">
                 {providers.map((id) => <option key={id} value={id}>{providerDisplayName(id, settings)}</option>)}
               </Select>
             </Field>
-            <ModelField provider={form.provider} model={agentModel(form)} onChange={(model) => edit((now) => withModel(now, model))} testId="agent-editor-model" />
+            <ModelField provider={form.provider} model={agentModel(form)} onChange={(model) => setForm((now) => withModel(now, model))} testId="agent-editor-model" />
           </div>
           <div className="catalog-editor__stack">
             <span className="ui-field__label">{tr('Uprawnienia')}</span>
@@ -420,7 +393,14 @@ function EditorForm({ entries, source, isNew, projectId, defaults, hold, onReloa
               onChange={(level) => void choosePermission(level)}
             />
           </div>
-          <NameList label={tr('Umiejętności')} names={form.skills} onChange={(skills) => change({ skills })} testId="agent-editor-skills" />
+          <NameList
+            label={tr('Umiejętności')}
+            names={form.skills}
+            options={skillNames}
+            none={tr('Nie ma jeszcze umiejętności')}
+            onChange={(names) => change({ skills: names })}
+            testId="agent-editor-skills"
+          />
           <NameList
             label={tr('Serwery MCP')}
             names={form.mcpServers}
@@ -475,7 +455,7 @@ function EditorForm({ entries, source, isNew, projectId, defaults, hold, onReloa
 
 export function AgentEditor({ agentRef, projectId, duplicateOf, onClose }: AgentEditorProps) {
   const permission = useStore((st) => agentModeSettingsOf(st.s.settings).defaultPermission);
-  const [entries, setEntries] = useState<readonly AgentEntry[] | null>(null);
+  const [lists, setLists] = useState<{ entries: readonly AgentEntry[]; skills: readonly SkillEntry[] } | null>(null);
   /** Something typed or a request on its way: the files are not read again under it. */
   const hold = useRef(false);
   const [reads, setReads] = useState(0);
@@ -484,16 +464,19 @@ export function AgentEditor({ agentRef, projectId, duplicateOf, onClose }: Agent
 
   const read = useCallback(async (isForced: boolean): Promise<void> => {
     const id = ++lastRead.current;
-    const result = await request(async () => ({ ok: true as const, list: await window.mc.catalog.list(projectId) }));
+    const result = await request(async () => {
+      const [entries, skills] = await Promise.all([window.mc.catalog.list(projectId), window.mc.skills.list(projectId)]);
+      return { ok: true as const, entries, skills };
+    });
     if (id !== lastRead.current || (hold.current && !isForced)) return;
-    const isThere = result.ok && (wanted === undefined || result.list.some((e) => e.agentRef === wanted));
+    const isThere = result.ok && (wanted === undefined || result.entries.some((e) => e.agentRef === wanted));
     if (!isThere) {
       toast(say(ERRORS[result.ok ? 'notFound' : result.code]), 'error');
       onClose();
       return;
     }
     if (isForced) setReads((n) => n + 1);
-    setEntries(result.list);
+    setLists(result);
   }, [projectId, wanted]);
 
   useEffect(() => {
@@ -505,12 +488,13 @@ export function AgentEditor({ agentRef, projectId, duplicateOf, onClose }: Agent
     };
   }, [read]);
 
-  if (entries === null) return null;
+  if (lists === null) return null;
+  const { entries, skills } = lists;
   const source = entries.find((e) => e.agentRef === wanted) ?? null;
   const builtin = entries.filter((e) => e.scope === 'builtin').map(agentName);
   const defaults: AgentDefaults = { provider: builtin.includes('claude') ? 'claude' : builtin[0] ?? 'claude', permission };
   const view = { projectId, defaults, hold, onClose };
   if (source && (!isReadable(source) || (agentRef !== undefined && !source.editable))) return <AgentDetails {...view} entry={source} />;
   // Another file on the disk, or the same one asked for again, fills the form anew.
-  return <EditorForm {...view} key={`${source?.hash}:${reads}`} entries={entries} source={source} isNew={agentRef === undefined} onReload={() => void read(true)} />;
+  return <EditorForm {...view} key={`${source?.hash}:${reads}`} entries={entries} skills={skills} source={source} isNew={agentRef === undefined} onReload={() => void read(true)} />;
 }

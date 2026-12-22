@@ -2,7 +2,8 @@
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentDefinition, AgentEntry, UnimuxAgentFields } from '../src/shared/catalog';
-import { axeViolations, blur, mount, press, typeInto, type Mounted } from './helpers/dom';
+import type { SkillEntry } from '../src/shared/skills';
+import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
 
 // CodeMirror needs a layout; a plain field stands in for it.
 vi.mock('../src/renderer/src/components/LazyTextCodeEditor', async () => {
@@ -26,6 +27,9 @@ function entry(agentRef: string, o: Partial<AgentEntry> = {}, def: Partial<Agent
     readByClaude: scope === 'user' || scope === 'project', problems: [], editable: scope !== 'builtin', ...o,
   };
 }
+const skill = (skillRef: string, enabled = true): SkillEntry => ({
+  skillRef, scope: 'user', projectId: null, name: skillRef.split(':').at(-1)!, description: '', path: '', hash: 'h', enabled, readBy: ['claude'], mirrors: [], usedBy: [], problems: [],
+});
 const BUILTIN = [entry('builtin:claude'), entry('builtin:codex')];
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
@@ -72,6 +76,7 @@ beforeAll(async () => {
         read: async (ref: string) => { const found = files.find((f) => f.agentRef === ref); return found ? { ok: true, entry: found } : { ok: false, code: 'notFound' }; },
         save, duplicate, remove,
       },
+      skills: { list: async () => [skill('user:git-review'), skill('user:lint'), skill('user:off', false)] },
       applyStateEdit: () => new Promise(() => undefined),
     },
   });
@@ -185,8 +190,10 @@ describe('agent editor', () => {
     await choose('agent-editor-model', 'sonnet');
     await choose('agent-editor-mcp-add', 'github');
     await choose('agent-editor-subagents-add', 'reviewer');
-    await typeInto(field('agent-editor-skills-add'), 'lint, git-review');
-    await blur(field('agent-editor-skills-add'));
+    await click(q('agent-editor-skills-add'));
+    expect(q('select-option-off')).toBeNull();
+    await click(q('select-option-lint'));
+    await choose('agent-editor-skills-add', 'git-review');
     await click(q('agent-editor-save'));
     expect(save).toHaveBeenCalledWith('unimux:tester', {
       name: 'tester', description: 'Runs tests', tools: null, model: 'sonnet', color: null, instructions: 'Run them.', extra: {},

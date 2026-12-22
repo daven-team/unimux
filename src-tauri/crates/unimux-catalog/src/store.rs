@@ -197,7 +197,7 @@ struct State {
     context: Arc<CatalogContext>,
     /// When the folders were last looked at and what was there; `None` after new roots or a new context.
     seen: Option<(Instant, Signature)>,
-    /// The lock file of the last mirror sync.
+    /// The lock file of the skill copies.
     mirror_lock: Option<Arc<Path>>,
 }
 
@@ -412,7 +412,8 @@ impl CatalogStore {
         })
     }
 
-    pub(crate) fn set_mirror_lock(&self, lock_file: &Path) {
+    /// Where the states of the copies are read from; a sync and a decision about a copy set it too.
+    pub fn set_mirror_lock(&self, lock_file: &Path) {
         self.state.write().mirror_lock = Some(lock_file.into());
     }
 

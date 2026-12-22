@@ -188,6 +188,14 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     rows: [...AGENT_MODE_ROWS],
   },
   {
+    id: 'skills', titleKey: 'Umiejętności', icon: SETTINGS_SECTION_ICONS.skills, group: 'agents', feature: 'agentMode',
+    component: lazy(() => import('./sections/SkillsSection').then((m) => ({ default: m.SkillsSection }))),
+    rows: [
+      { id: 'list', titleKey: 'Umiejętności', descriptionKey: 'Umiejętności użytkownika i otwartego projektu.' },
+      { id: 'mirrors', titleKey: 'Kopie dla innych CLI', descriptionKey: 'unimux kopiuje umiejętności z folderów Claude Code dla CLI, które tych folderów nie czytają. Kopii zmienionej poza unimux nie nadpisuje.' },
+    ],
+  },
+  {
     id: 'usage', titleKey: 'Użycie', icon: SETTINGS_SECTION_ICONS.usage, group: 'app', feature: 'usageLedger',
     component: lazy(() => import('./sections/UsageSection').then((m) => ({ default: m.UsageSection }))),
     rows: [

@@ -16,7 +16,6 @@ export const agentDefMessages = {
   'Zmiany w tym agencie nie zostały zapisane.': ['The changes to this agent have not been saved.', 'Die Änderungen an diesem Agenten wurden nicht gespeichert.', 'Los cambios de este agente no se han guardado.', 'Les modifications de cet agent n\'ont pas été enregistrées.', 'As alterações deste agente não foram guardadas.'],
   'Dodaj…': ['Add…', 'Hinzufügen…', 'Añadir…', 'Ajouter…', 'Adicionar…'],
   'Usuń: {name}': ['Remove: {name}', 'Entfernen: {name}', 'Quitar: {name}', 'Retirer : {name}', 'Remover: {name}'],
-  'Nazwa umiejętności, Enter dodaje': ['Name of a skill, Enter adds it', 'Name eines Skills, Enter fügt ihn hinzu', 'Nombre de una habilidad, Intro la añade', 'Nom d\'une compétence, Entrée l\'ajoute', 'Nome de uma habilidade, Enter adiciona'],
   'W ustawieniach nie ma jeszcze serwerów MCP.': ['There are no MCP servers in the settings yet.', 'In den Einstellungen gibt es noch keine MCP-Server.', 'Todavía no hay servidores MCP en los ajustes.', 'Il n\'y a pas encore de serveurs MCP dans les paramètres.', 'Ainda não há servidores MCP nas definições.'],
   'Nie ma jeszcze innych agentów.': ['There are no other agents yet.', 'Es gibt noch keine anderen Agenten.', 'Todavía no hay otros agentes.', 'Il n\'y a pas encore d\'autres agents.', 'Ainda não há outros agentes.'],
   'Nie znaleziono: {name}': ['Not found: {name}', 'Nicht gefunden: {name}', 'No encontrado: {name}', 'Introuvable : {name}', 'Não encontrado: {name}'],

@@ -30,6 +30,7 @@ import type { McpAppApi, McpAppRequest, McpConfirmRequest, McpSecretRequest } fr
 import type { FeatureFlags } from '../../../shared/features';
 import type { DashboardApi } from '../../../shared/dashboard';
 import type { CatalogApi } from '../../../shared/catalog';
+import type { SkillsApi } from '../../../shared/skills';
 import type { LedgerApi, LedgerChange } from '../../../shared/usageLedger';
 import type { ChatApi, ThreadsChange } from '../../../shared/chat';
 import type { LimitWindow } from '../../../shared/usage';
@@ -450,7 +451,9 @@ export interface McApi {
   catalog: CatalogApi;
   /** Agent definitions may have changed (also outside unimux); read them again with `catalog.list`. */
   on(channel: 'catalog:changed', cb: () => void): () => void;
-  /** Skills may have changed (also outside unimux). */
+  /** The skills of the user's Claude folder and of the projects, and their copies for the other CLIs. */
+  skills: SkillsApi;
+  /** Skills may have changed (also outside unimux); read them again with `skills.list`. */
   on(channel: 'skills:changed', cb: () => void): () => void;
 }
 

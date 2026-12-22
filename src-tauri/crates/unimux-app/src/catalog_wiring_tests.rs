@@ -145,3 +145,125 @@ async fn the_catalog_follows_the_settings() {
     assert_eq!(agents(&ctx), ["builtin:claude"]);
     assert!(Arc::ptr_eq(&ensure_catalog(&ctx), ctx.catalog.get().unwrap()));
 }
+
+fn skill(name: &str, body: &str) -> Value {
+    json!(format!("---\nname: {name}\ndescription: Deploys.\n---\n{body}\n"))
+}
+
+fn read(path: impl AsRef<Path>) -> String {
+    std::fs::read_to_string(path.as_ref()).unwrap_or_default()
+}
+
+#[tokio::test]
+async fn skills_channels_round_trip() {
+    let ctx = context(json!({}));
+    let r = router(&ctx);
+    let root = ctx.data_dir.join("zażółć gęślą");
+    let folder = root.join(".claude/skills/deploy");
+    let saved = invoke(&r, "skills:save", vec![json!("project:p1:deploy"), skill("deploy", "one"), Value::Null]).await;
+    assert_eq!(
+        (&saved["ok"], &saved["entry"]["name"], &saved["entry"]["enabled"]),
+        (&json!(true), &json!("deploy"), &json!(true))
+    );
+    assert!(folder.join("SKILL.md").is_file());
+    let list = invoke(&r, "skills:list", vec![json!("p1")]).await;
+    assert_eq!(list, json!([saved["entry"]]), "the answer of a save is what the list says, copies included");
+    assert_eq!(invoke(&r, "skills:list", vec![Value::Null]).await, json!([]));
+    let read_back = invoke(&r, "skills:read", vec![json!("project:p1:deploy")]).await;
+    assert_eq!((&read_back["entry"], &read_back["text"]), (&saved["entry"], &skill("deploy", "one")));
+    let conflict = invoke(&r, "skills:save", vec![json!("project:p1:deploy"), skill("deploy", "two"), json!("old")]).await;
+    assert_eq!(conflict, json!({ "ok": false, "code": "conflict" }));
+
+    let set = |on: bool| vec![json!("project:p1:deploy"), json!(on)];
+    assert_eq!(invoke(&r, "skills:setEnabled", set(false)).await, json!({ "ok": true }));
+    assert!(root.join(".claude/.unimux-disabled-skills/deploy/SKILL.md").is_file() && !folder.exists());
+    assert_eq!(invoke(&r, "skills:list", vec![json!("p1")]).await[0]["enabled"], false);
+    assert_eq!(invoke(&r, "skills:setEnabled", set(true)).await, json!({ "ok": true }));
+    assert!(folder.join("SKILL.md").is_file());
+
+    let more = invoke(&r, "skills:extend", vec![json!("project:p1:deploy"), json!("deploy-eu")]).await;
+    assert_eq!(more["entry"]["skillRef"], "project:p1:deploy-eu");
+    let user = invoke(&r, "skills:save", vec![json!("user:lint"), skill("lint", "x"), Value::Null]).await;
+    assert_eq!(user["ok"], true);
+    let own = invoke(&r, "skills:override", vec![json!("user:lint"), json!("p1")]).await;
+    assert_eq!((&own["ok"], &own["entry"]["scope"], &own["entry"]["projectId"]), (&json!(true), &json!("project"), &json!("p1")));
+
+    let gone = invoke(&r, "skills:remove", vec![json!("project:p1:deploy"), saved["entry"]["hash"].clone()]).await;
+    assert_eq!(gone, json!({ "ok": true }));
+    assert!(!folder.exists());
+}
+
+#[tokio::test]
+async fn mirror_sync_runs_after_save() {
+    let ctx = context(json!({}));
+    let r = router(&ctx);
+    let copy = ctx.data_dir.join("zażółć gęślą/.agents/skills/deploy/SKILL.md");
+    let saved = invoke(&r, "skills:save", vec![json!("project:p1:deploy"), skill("deploy", "one"), Value::Null]).await;
+    assert_eq!(json!(read(&copy)), skill("deploy", "one"));
+    assert_eq!(saved["entry"]["readBy"], json!(["claude", "codex"]));
+    assert_eq!(saved["entry"]["mirrors"][0]["status"], "inSync");
+
+    std::fs::write(&copy, "edited here").unwrap();
+    let again =
+        invoke(&r, "skills:save", vec![json!("project:p1:deploy"), skill("deploy", "two"), saved["entry"]["hash"].clone()]).await;
+    assert_eq!((&again["entry"]["mirrors"][0]["status"], read(&copy)), (&json!("modifiedLocally"), "edited here".to_string()));
+    let choose = |choice: &str| vec![json!("project:p1:deploy"), json!("codex"), json!(choice)];
+    assert_eq!(invoke(&r, "skills:mirror", choose("keep")).await, json!({ "ok": true }));
+    assert_eq!(invoke(&r, "skills:list", vec![json!("p1")]).await[0]["mirrors"][0]["status"], "kept");
+    assert_eq!(invoke(&r, "skills:mirror", choose("overwrite")).await, json!({ "ok": true }));
+    assert_eq!(json!(read(&copy)), skill("deploy", "two"));
+    let caller = Caller::new("main", "http://tauri.localhost/index.html");
+    assert!(r.invoke(Call::new("skills:mirror", caller, choose("other"))).await.is_err());
+
+    invoke(&r, "skills:setEnabled", vec![json!("project:p1:deploy"), json!(false)]).await;
+    assert!(!copy.exists(), "a disabled skill has no copy");
+}
+
+#[tokio::test]
+async fn skill_copies_follow_the_enabled_providers() {
+    let ctx = context(json!({ "providers": { "claude": { "enabled": true }, "codex": { "enabled": false } } }));
+    let folder = ctx.data_dir.join("zażółć gęślą/.claude/skills/deploy");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("SKILL.md"), skill("deploy", "one").as_str().unwrap()).unwrap();
+    let copy = ctx.data_dir.join("zażółć gęślą/.agents/skills/deploy/SKILL.md");
+    assert_eq!(refresh(&ctx).list_skills(Some("p1"))[0].read_by, ["claude"]);
+    assert!(!lock_file(&ctx).exists(), "looking at the skills copies nothing");
+
+    // A change that leaves the providers as they are copies nothing either.
+    set(
+        &ctx,
+        "settings",
+        json!({ "providers": { "claude": { "enabled": true, "defaultModel": "opus" }, "codex": { "enabled": false } } }),
+    );
+    set(&ctx, "settings", json!({ "providers": { "claude": { "enabled": true }, "codex": { "enabled": true } } }));
+    for _ in 0..200 {
+        if copy.is_file() && lock_file(&ctx).is_file() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert_eq!(json!(read(&copy)), skill("deploy", "one"));
+}
+
+#[tokio::test]
+async fn skill_folders_come_from_the_registry_and_the_codex_layout() {
+    let on = json!({ "enabled": true });
+    let ctx = context(json!({ "providers": { "claude": on, "codex": on, "gemini": on, "grok": { "enabled": false } } }));
+    let (targets, codex) = skill_targets(&ctx, &ctx.state.get());
+    let home = ctx.data_dir.join("home");
+    let agents = home.join(".agents").join("skills");
+    let target = |provider: &str, user: &Path, project: &str| SkillTarget {
+        provider: provider.into(),
+        user_dir: Some(user.to_path_buf()),
+        project_rel: Some(project.into()),
+    };
+    let mut expected = vec![
+        target("claude", &home.join(".claude").join("skills"), ".claude/skills"),
+        target("codex", &agents, ".agents/skills"),
+    ];
+    if ctx.features.on(unimux_core::features::FeatureId::Providers) {
+        expected.push(target("gemini", &agents, ".agents/skills"));
+    }
+    assert_eq!(targets, expected);
+    assert_eq!(codex.map(|c| (c.codex_home, c.version)), Some((home.join(".codex"), None)));
+}

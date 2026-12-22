@@ -489,13 +489,24 @@ impl ProviderService {
 
     /// The enabled providers with an Agent mode, one built-in agent each: the registry's in its order, then the user's own.
     pub fn agent_providers(&self) -> Vec<ProviderDescriptor> {
-        let (state, statuses) = (self.state.get(), self.detector.snapshot());
+        let mut providers = self.enabled_providers(&self.state.get(), view::counts_as_detected);
+        providers.retain(|d| d.agent.is_some());
+        providers
+    }
+
+    /// The providers the user turned on in `state`, and those on by default whose CLI was found: a CLI that was not checked
+    /// yet is not among them.
+    pub fn providers_in_use(&self, state: &Value) -> Vec<ProviderDescriptor> {
+        self.enabled_providers(state, |status| status.is_some_and(|s| s.state == CliState::Found))
+    }
+
+    /// The registry's enabled providers in its order, then the user's own; `detected` decides about those without a setting.
+    fn enabled_providers(&self, state: &Value, detected: fn(Option<&CliStatus>) -> bool) -> Vec<ProviderDescriptor> {
+        let statuses = self.detector.snapshot();
         let shipped = registry().providers.iter().filter(|d| self.providers_on || is_claude_or_codex(&d.id)).cloned();
-        let own = if self.providers_on { own_descriptors(&state) } else { Vec::new() };
-        let enabled = |d: &ProviderDescriptor| {
-            view::provider_enabled(d, prefs_of(&state, &d.id), view::counts_as_detected(statuses.get(&d.id)))
-        };
-        shipped.chain(own).filter(|d| d.agent.is_some() && enabled(d)).collect()
+        let own = if self.providers_on { own_descriptors(state) } else { Vec::new() };
+        let enabled = |d: &ProviderDescriptor| view::provider_enabled(d, prefs_of(state, &d.id), detected(statuses.get(&d.id)));
+        shipped.chain(own).filter(enabled).collect()
     }
 
     /// Whether Agent mode may start the installed version of the provider.
