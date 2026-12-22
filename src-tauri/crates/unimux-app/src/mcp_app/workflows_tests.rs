@@ -98,7 +98,6 @@ async fn mcp_create_asks_and_validates() {
     let not_json = json!({ "action": "create", "name": "W", "trigger": "manual", "steps": "[{" });
     for (args, wanted) in [
         (not_json, "steps are not valid"),
-        (create("W", "manual", &json!([])), "at least one step"),
         (create("W", "daily", &condition("x")), "trigger must be"),
         (create("W", "routine:gone", &condition("x")), "Routine not found: gone"),
         (create("W", "manual", &to(json!({ "kind": "cell", "profileId": "sh" }))), "No agent profile sh"),
@@ -107,6 +106,13 @@ async fn mcp_create_asks_and_validates() {
         let error = lab.refused(args).await;
         assert!(error.contains(wanted), "{wanted}: {error}");
     }
+
+    // The steps may follow later, as on the Workflows page.
+    let (question, made) = lab.asked(create("W", "manual", &json!([])), true).await;
+    assert_eq!((&question["actionKey"], &question["target"]), (&json!("utworzyć przepływ pracy {target}"), &json!("W")));
+    let empty = lab.workflows().store.list(None).remove(0);
+    assert_eq!((&made.unwrap()["workflowId"], empty.steps.len()), (&json!(empty.id), 0));
+    assert!(lab.workflows().store.remove(&empty.id));
 
     // Another project in a script is not the agent's to choose; a line of a text cannot pass for a step.
     let steps = json!([{ "kind": "script", "id": "s", "title": "S\n- notify x: y", "script": { "argv": ["node", "a.js"], "projectId": "q" } },

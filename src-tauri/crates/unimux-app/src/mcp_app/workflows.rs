@@ -19,7 +19,6 @@ use super::{AppBridge, not_implemented};
 use crate::routines::{RoutineService, routines_on, shown};
 
 const BAD_TRIGGER: &str = "trigger must be manual, routine:<routineId> or wait:<name>.";
-const NO_STEPS: &str = "Give at least one step.";
 const USERS_TURN: &str = "The run waits for the user, who answers the approval in unimux.";
 
 pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError> {
@@ -204,9 +203,6 @@ async fn drafted(bridge: &AppBridge, service: &RoutineService, call: &AppCall, p
         inputs: Vec::new(),
         updated_at: 0,
     };
-    if draft.steps.is_empty() {
-        return Err(OpError::message(NO_STEPS));
-    }
     validate_workflow(&draft).map_err(|key| english(&key))?;
     for target in targets(&draft.steps) {
         let project_id = project.to_string();
