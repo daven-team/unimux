@@ -11,7 +11,7 @@ beforeAll(async () => {
 
 const t = (id: string, o: Record<string, unknown> = {}) => ({ id, agentRef: 'builtin:claude', projectId: 'p', archived: false, updatedAt: 1, ...o }) as never;
 const deps = (threads: unknown[]) => ({
-  setAppMode: vi.fn(), ensureIndex: vi.fn(async () => threads as never), activeProjectId: () => 'p',
+  setAppMode: vi.fn(), ensureIndex: vi.fn(async () => threads as never), activeProjectId: () => 'p', hasProject: (id: string) => id !== 'gone',
   switchProject: vi.fn(), openThread: vi.fn(), openDraft: vi.fn(), seed: vi.fn(),
 });
 
@@ -47,5 +47,11 @@ describe('openAgentDraft', () => {
     const d = deps([]);
     await expect(createOpenAgentDraft(d)({ threadId: 'gone' }, 'x')).rejects.toThrow('unknown thread');
     expect(d.setAppMode).not.toHaveBeenCalled();
+  });
+  it('rejects a thread of a project that was removed, before anything moves', async () => {
+    const d = deps([t('orphan', { projectId: 'gone' })]);
+    await expect(createOpenAgentDraft(d)({ threadId: 'orphan' }, 'x')).rejects.toThrow('unknown project');
+    await expect(createOpenAgentDraft(d)({ agentRef: 'builtin:claude', projectId: 'gone' }, 'x')).rejects.toThrow('unknown project');
+    for (const moved of [d.setAppMode, d.switchProject, d.openThread, d.openDraft, d.seed]) expect(moved).not.toHaveBeenCalled();
   });
 });
