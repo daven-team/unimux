@@ -38,7 +38,7 @@ use crate::event::{
 };
 use crate::factory::AdapterContext;
 use crate::footprint;
-use crate::handoff::{PendingBranch, still_ends_at, with_packet};
+use crate::handoff::{HandoffCommand, PendingBranch, TerminalHandoff, hand_over_allowed, still_ends_at, with_packet};
 use crate::ids::{ItemId, RequestId, ThreadId, TurnId};
 use crate::notices;
 use crate::policy::{self, CONTINUE_TEXT, CRASH_LIMIT, LiveState, VersionGate};
@@ -82,6 +82,10 @@ pub(crate) enum Cmd {
     },
     Close {
         reply: Reply<()>,
+    },
+    /// A terminal cell takes the conversation over.
+    HandOver {
+        reply: Reply<Result<TerminalHandoff, ChatError>>,
     },
     Rename {
         title: String,
@@ -650,6 +654,9 @@ impl Actor {
             Cmd::Close { reply } => {
                 self.on_close("the thread was closed").await;
                 let _ = reply.send(());
+            }
+            Cmd::HandOver { reply } => {
+                let _ = reply.send(self.on_hand_over().await);
             }
             Cmd::StopByUser { reply } => {
                 let live = self.adapter.is_some();
@@ -1316,6 +1323,7 @@ impl Actor {
         self.deferred.clear();
         let had_session = self.adapter.is_some();
         self.stop_session().await;
+        self.shared.release_session(&self.thread);
         if !self.queue.is_empty() {
             self.queue.clear();
             self.emit_queue();
@@ -1326,6 +1334,35 @@ impl Actor {
         }
         self.pump = false;
         self.flush();
+    }
+
+    /// Stops the session and gives it up, so that a terminal cell can resume it. Not while the agent works or waits for an
+    /// answer, nor while another owner holds the session.
+    async fn on_hand_over(&mut self) -> Result<TerminalHandoff, ChatError> {
+        if self.turn.is_some() || !self.approvals.is_empty() {
+            return Err(ChatError::new(ChatErrorCode::Busy, "a turn is running"));
+        }
+        let thread = self.shared.index.get(&self.thread).ok_or_else(|| unknown_thread(&self.thread))?;
+        let refused = |m: &str| ChatError::new(ChatErrorCode::Refused, m);
+        if !hand_over_allowed(thread.provider.as_str()) {
+            return Err(refused("a terminal cannot resume the sessions of this provider"));
+        }
+        // The session of a branch without an answer does not hold the conversation.
+        let session = thread.provider_session_id.filter(|_| self.branch.is_none());
+        let session_id = session.ok_or_else(|| refused("the thread has no session yet"))?;
+        self.claims.claim(&session_id, self.owner.clone()).map_err(|holder| owned_elsewhere(&session_id, &holder))?;
+        // What the agent did not get stays queued; it must not start the session again.
+        self.pump = false;
+        let live = self.adapter.is_some();
+        self.stop_session().await;
+        if live {
+            self.emit(ThreadEvent::SessionEnded { reason: SessionEndReason::Closed });
+        }
+        self.claims.release(&session_id, &self.owner);
+        self.phase = Phase::Down(ThreadStatus::Stopped);
+        self.refresh_status();
+        self.flush();
+        Ok(TerminalHandoff { cell_command: HandoffCommand::Resume, provider: thread.provider, session_id, cwd: thread.cwd })
     }
 
     fn rename(&mut self, title: String) {
@@ -1700,7 +1737,7 @@ impl Actor {
     }
 }
 
-fn owned_elsewhere(session_id: &str, holder: &SessionOwner) -> ChatError {
+pub(crate) fn owned_elsewhere(session_id: &str, holder: &SessionOwner) -> ChatError {
     let by = match holder {
         SessionOwner::Cell(id) => format!("terminal cell {id}"),
         SessionOwner::Thread(id) => format!("thread {id}"),

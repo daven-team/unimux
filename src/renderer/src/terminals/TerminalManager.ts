@@ -369,19 +369,7 @@ class TerminalManager {
     if (routed === 'drop') { this.ack(m); return; }
     if (routed === 'done' || m.t === 'reset') return; // a reset only ends the wait
     if (m.t === 'data' && !this.firstOutput) { this.firstOutput = true; window.mc?.startupMark?.('first-output'); }
-    if (m.t === 'exit') {
-      this.exited.add(m.id);
-      const e = this.entries.get(m.id);
-      if (e) {
-        e.infer.exited();
-        e.term.write(inputModesOff(this.conpty(e)));
-        if (!e.remote) e.term.write(`\r\n\x1b[90m[${tr('Terminal')} · ${tr('zakończony')}]\x1b[0m\r\n`);
-        this.setStatus(e, () => e.tracker.exited(m.code), 'exit');
-        this.startStep(e, e.start.stop());
-      }
-      this.exitListeners.forEach((l) => l(m.id));
-      return;
-    }
+    if (m.t === 'exit') { this.ended(m.id, m.code); return; }
     const e = this.entries.get(m.id);
     if (!e) {
       if (this.disposed.has(m.id)) {
@@ -1452,6 +1440,20 @@ class TerminalManager {
   private syncAddon(e: Entry): void {
     if (e.remote && !e.addon && this.remoteAddon) e.addon = this.remoteAddon(e.id, e.term);
     else if (!e.remote && e.addon) { e.addon.dispose(); e.addon = null; }
+  }
+
+  /** The process of a cell ended. A terminal unimux killed sends no exit of its own: whoever killed it for good says so here. */
+  ended(cellId: string, code: number): void {
+    this.exited.add(cellId);
+    const e = this.entries.get(cellId);
+    if (e) {
+      e.infer.exited();
+      e.term.write(inputModesOff(this.conpty(e)));
+      if (!e.remote) e.term.write(`\r\n\x1b[90m[${tr('Terminal')} · ${tr('zakończony')}]\x1b[0m\r\n`);
+      this.setStatus(e, () => e.tracker.exited(code), 'exit');
+      this.startStep(e, e.start.stop());
+    }
+    this.exitListeners.forEach((l) => l(cellId));
   }
 
   /** An SSH session ended: the modes its remote programs switched on are switched off, the alternate screen is left (I2). */

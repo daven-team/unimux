@@ -5,15 +5,21 @@
 //! What a branch still owes its provider waits in `<data>/chat/branches/<threadId>.json` until the provider answers, so a
 //! branch may get its first message days later. It holds the packet also for a fork: the parent may go on in the meantime,
 //! and a fork would then bring what was said after the branch.
+//!
+//! Also the move of a whole conversation between a thread and a terminal cell: both run the same provider session, so one has
+//! to let go of it first (`ChatService::release_for_terminal`, `ChatService::adopt_session`).
 use std::io;
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use unimux_core::json_file::{ensure_private_dir, write_private_file};
+use unimux_providers::ProviderId;
 
 use crate::event::{FileChangeKind, ItemBody, PlanStepStatus, ThreadEvent};
 use crate::ids::{ItemId, ThreadId};
 use crate::store::{ChatDirs, ThreadIndex, is_live, item_said, last_item, read_page};
 use crate::thread::{ChatThread, PersistedEvent};
+pub use crate::thread::{HandoffCommand, TerminalHandoff};
 use crate::thread_rules::title_from_message;
 
 /// The budgets of the packet's sections, in characters.
@@ -32,6 +38,22 @@ const CUT: &str = "...";
 const GAP: &str = "\n\n";
 /// Branches of branches followed back for the packet.
 const MAX_ANCESTORS: usize = 16;
+
+/// The conversation of a terminal cell that goes on as a chat thread.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdoptRequest {
+    pub cell_id: String,
+    pub provider: ProviderId,
+    pub session_id: String,
+    pub cwd: PathBuf,
+    pub project_id: String,
+    pub title: Option<String>,
+}
+
+/// Whether a terminal cell of `provider` can resume the session of a thread and the other way round.
+pub fn hand_over_allowed(provider: &str) -> bool {
+    matches!(provider, ProviderId::CLAUDE | ProviderId::CODEX)
+}
 
 /// How a branch gets the conversation of its parent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -401,6 +423,12 @@ mod tests {
         let p = handoff_packet(&[user(1, "hi"), PersistedEvent { seq: 2, at: 0, event: title }], "");
         assert!(p.starts_with("This conversation branches from the thread \"Prices\"; the files were not rolled back.\n"));
         assert!(handoff_packet(&[], "").starts_with("This conversation branches from another thread;"));
+    }
+
+    #[test]
+    fn only_claude_and_codex_hand_over() {
+        assert!(hand_over_allowed("claude") && hand_over_allowed("codex"));
+        assert!(!hand_over_allowed("opencode") && !hand_over_allowed("custom-x"));
     }
 
     #[test]

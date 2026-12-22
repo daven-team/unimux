@@ -19,6 +19,7 @@ import { chatErrorText } from './chatErrors';
 import { draftKey, useComposerContent } from './composerContent';
 import { composerField } from './composerField';
 import { hasMessages, lastTurn, modelChoices, PERMISSION_LABELS, permissionChoices } from './headerLogic';
+import { canHandOver, openInTerminal } from './handover';
 import type { ThreadModel } from './threadModel';
 import { useThreadTitle } from './threadMarks';
 import { useThreadValue } from './threadStore';
@@ -234,6 +235,15 @@ function ThreadHeader({ thread, actions }: { thread: ChatThread; actions?: React
       />
       <PermissionPicker level={thread.permission} onChange={(level) => void change(() => window.mc.chat.setPermission(thread.id, level), isLive)} />
       {actions}
+      {canHandOver(thread.provider) && (
+        <IconButton
+          icon="terminal"
+          label={tr('Otwórz w terminalu')}
+          disabled={!thread.providerSessionId}
+          testId="chat-open-terminal"
+          onClick={() => void openInTerminal(thread)}
+        />
+      )}
       <IconButton
         icon="more-horizontal"
         label={tr('Więcej')}

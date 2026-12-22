@@ -12,6 +12,8 @@
 //! 4. a resume of a Claude conversation whose transcript is missing starts a new conversation with the same id; role cells
 //!    get the startup / resume task prompt (the handed-over tasks count as delivered at startup), written to
 //!    `prompts/<cell>-<seq36>.txt`;
+//!    1.3.0: a resume takes the conversation for the cell (`AppContext::ownership`) and is refused while a chat thread holds
+//!    it;
 //! 5. Claude cells bypass the proxy for 127.0.0.1; role cells, and 1.2.8 cells without a role while Settings > Agents
 //!    allows unimux tools for agents, get their MCP access (a 0600 config file for Claude, the token variable for Codex;
 //!    otherwise the cell's MCP access ends), Codex its notify hook, a coordinator its delegation rules (unless the user's
@@ -47,6 +49,7 @@ use unimux_agents::hooks::claude::bypass_proxy_for_hooks;
 use unimux_agents::hooks::route::find_cell;
 use unimux_agents::launch::mcp_config::prepare_cell_mcp;
 use unimux_agents::launch::{self, LaunchOptions, Profile, PromptFile, Shell, team};
+use unimux_chat::{SessionClaims, SessionOwner};
 use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;
 use unimux_core::utf16::js_trim;
@@ -178,6 +181,16 @@ fn direct_agent(
         cmdline: direct.cmdline,
         exit_url: opts.exit_url.clone().filter(|u| launch::is_exit_url(u)),
     })
+}
+
+/// Takes the conversation a cell resumes for the cell; the error is the chat thread that holds it. Two cells may resume one
+/// conversation (as in 1.2.8), the first one stays its owner.
+fn claim_for_spawn(claims: &dyn SessionClaims, cell: &str, resume: bool, session: Option<&str>) -> Result<(), SessionOwner> {
+    let Some(session) = session.filter(|_| resume) else { return Ok(()) };
+    match claims.claim(session, SessionOwner::Cell(cell.to_string())) {
+        Err(thread @ SessionOwner::Thread(_)) => Err(thread),
+        _ => Ok(()),
+    }
 }
 
 fn tr(ctx: &AppContext, key: &str, params: &[(&str, &str)]) -> String {
@@ -326,6 +339,15 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     }
     if resume && req.session_id.is_none() {
         resume = false;
+    }
+    // What the cell ran before gives way to this start. Asked with `req.resume`: also an unused conversation keeps its id.
+    ctx.ownership.release_cell(cell);
+    if claim_for_spawn(ctx.ownership.as_ref(), cell, req.resume, req.session_id.as_deref()).is_err() {
+        host().spawn_refused(ctx, cell);
+        service().kill(cell);
+        let error =
+            tr(ctx, "Ta rozmowa jest otwarta jako czat w trybie Agent. Otwórz ją tam albo użyj „Otwórz w terminalu”.", &[]);
+        return Ok(json!({ "ok": false, "error": error }));
     }
 
     let state = ctx.state.get();
@@ -511,5 +533,17 @@ mod tests {
         assert_eq!(req.profile, Profile { cli: "claude".into(), args: "--verbose".into() });
         assert!(parse_request(&json!({"cellId": "../x", "profile": {}})).is_none());
         assert!(parse_request(&json!({"cellId": "c1"})).is_none());
+    }
+
+    #[test]
+    fn a_resume_of_a_session_a_thread_holds_is_refused() {
+        let o = crate::cells::ownership::SessionOwnership::default();
+        o.claim("s1", SessionOwner::Thread("t1".into())).unwrap();
+        assert!(claim_for_spawn(&o, "c1", true, Some("s1")).is_err());
+        assert!(claim_for_spawn(&o, "c1", false, Some("s1")).is_ok(), "a new conversation claims nothing");
+        assert!(claim_for_spawn(&o, "c1", true, Some("s2")).is_ok());
+        assert!(o.claim("s2", SessionOwner::Thread("t2".into())).is_err(), "the cell now holds s2");
+        assert!(claim_for_spawn(&o, "c2", true, Some("s2")).is_ok(), "a second cell may resume it as well");
+        assert_eq!(o.owner_of("s2"), Some(SessionOwner::Cell("c1".into())));
     }
 }

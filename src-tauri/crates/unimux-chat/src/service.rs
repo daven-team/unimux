@@ -32,7 +32,9 @@ use crate::caps::{LiveCounts, SessionOwner};
 use crate::claude::approval as tool_approval;
 use crate::event::{ApprovalOutcome, ChatItem, LimitWindow, NoticeLevel, QueuedMessage, ThreadEvent, TitleSource, TurnOrigin};
 use crate::factory::{AdapterContext, AdapterFactory, DefaultAdapters};
-use crate::handoff::{BranchPlan, PendingBranch, branch_plan, branch_point, handoff_packet};
+use crate::handoff::{
+    AdoptRequest, BranchPlan, PendingBranch, TerminalHandoff, branch_plan, branch_point, hand_over_allowed, handoff_packet,
+};
 use crate::hosts::HostPools;
 use crate::ids::{ItemId, RequestId, ThreadId};
 use crate::notices;
@@ -244,12 +246,20 @@ impl Shared {
         }
     }
 
-    /// Drops what an archived thread needs no more: its `mcp`, `prompts` and `bridge` files, its MCP token, its diagnostics
-    /// and its crash counts.
+    /// Gives up the provider session of `thread`, also one it took from a terminal and never started.
+    pub fn release_session(&self, thread: &ThreadId) {
+        if let Some(session) = self.index.get(thread).and_then(|t| t.provider_session_id) {
+            self.deps.session_ownership().release(&session, &SessionOwner::Thread(thread.0.clone()));
+        }
+    }
+
+    /// Drops what an archived thread needs no more: its `mcp`, `prompts` and `bridge` files, its MCP token, its diagnostics,
+    /// its crash counts and its hold on the provider session.
     fn forget_session(&self, thread: &ThreadId) {
         for file in [self.dirs.mcp(thread), self.dirs.prompt(thread), self.dirs.bridge(thread)] {
             let _ = std::fs::remove_file(file);
         }
+        self.release_session(thread);
         self.deps.revoke_mcp(thread);
         self.diag.lock().remove(thread);
         self.policy.lock().forget(thread);
@@ -606,6 +616,65 @@ impl ChatService {
         let notice = Cmd::Notice { level: NoticeLevel::Info, key: notices::BRANCH_KEEPS_FILES, params: Vec::new() };
         shared.dispatch(&thread.id, notice)?;
         self.warn_without_approvals(&thread)?;
+        Ok(thread)
+    }
+
+    /// Stops the session of `thread` and gives it up, so that a terminal cell can resume it. `Busy` while a turn runs or an
+    /// approval waits; the thread stays and can take the conversation back once the cell has let go of it.
+    pub async fn release_for_terminal(&self, thread: &ThreadId) -> Result<TerminalHandoff, ChatError> {
+        self.ask(thread, |reply| Cmd::HandOver { reply }).await?
+    }
+
+    /// A thread that goes on with the session of a terminal cell; no process starts before its first message. The thread
+    /// that holds the session already is given back as it is. `OwnedElsewhere` while a cell holds it.
+    pub async fn adopt_session(&self, req: AdoptRequest) -> Result<ChatThread, ChatError> {
+        let shared = &self.shared;
+        let deps = &shared.deps;
+        if !hand_over_allowed(req.provider.as_str()) {
+            return Err(ChatError::new(ChatErrorCode::Refused, "a thread cannot resume the sessions of this provider"));
+        }
+        let id = ThreadId::new();
+        if let Err(holder) = deps.session_ownership().claim(&req.session_id, SessionOwner::Thread(id.0.clone())) {
+            let held = match &holder {
+                SessionOwner::Thread(holder) => shared.index.get(&ThreadId(holder.clone())),
+                SessionOwner::Cell(_) => None,
+            };
+            return held.ok_or_else(|| actor::owned_elsewhere(&req.session_id, &holder));
+        }
+        let agent_ref = format!("builtin:{}", req.provider.as_str());
+        let place = shared.take_place(&id, &agent_ref, false).inspect_err(|_| {
+            deps.session_ownership().release(&req.session_id, &SessionOwner::Thread(id.0.clone()));
+        })?;
+        let now = deps.now_ms();
+        let title = req.title.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+        let thread = ChatThread {
+            id: id.clone(),
+            model: deps.agent_spec(&agent_ref, &req.project_id).and_then(|s| s.model),
+            agent_ref,
+            project_id: req.project_id,
+            cwd: req.cwd.to_string_lossy().into_owned(),
+            worktree: None,
+            title_source: if title.is_some() { TitleSource::User } else { TitleSource::Auto },
+            title: title.unwrap_or_default(),
+            permission: policy::permission_for(self.transport(&req.provider), deps.settings().default_permission),
+            provider: req.provider,
+            provider_session_id: Some(req.session_id),
+            status: ThreadStatus::Idle,
+            created_at: now,
+            updated_at: now,
+            archived: false,
+            parent_thread_id: None,
+            branch_from_item_id: None,
+            channel_id: None,
+            spawn: None,
+            unread: 0,
+            needs_you: false,
+            cost_usd: None,
+            tokens: None,
+        };
+        shared.index.upsert(thread.clone());
+        drop(place);
+        shared.index.schedule_save();
         Ok(thread)
     }
 

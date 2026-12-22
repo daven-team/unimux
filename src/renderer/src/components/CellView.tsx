@@ -3,6 +3,8 @@ import { StatusMark, statusKind, type StatusKind } from './StatusMark';
 import { cellLabel } from '../../../shared/agentWork';
 import { shortcutText, titleWithShortcut, useShortcutText } from '../shortcuts';
 import { useI18n } from '../i18n';
+import { featureOn } from '../features';
+import { detachedId } from '../windowRole';
 import { memo, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { propsEqualWithStyle } from '../../../shared/renderEquality';
 import { errorPhrase, failureLabel } from '../../../shared/alerts';
@@ -208,6 +210,11 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
     ...(cell.color && color === cell.color ? [{ label: tr("Usuń kolor"), onClick: () => setCellColor(cell.id, undefined) }] : []),
     { sep: true },
     ...restartItems(),
+    // 1.3.0: the same conversation in Agent mode, which only the main window has. Loaded on use: it belongs to the chat.
+    ...(!ssh && isCliId(profile.cli) && cell.session?.cli === profile.cli && detachedId === null && featureOn('agentMode') ? [{
+      label: tr('Otwórz jako czat'), testId: `cell-open-as-chat-${cell.id}`,
+      onClick: () => { void import('../agent/handover').then((m) => m.openCellAsChat(cell.id)); },
+    }] : []),
     ...(!ssh && profile.cli === 'shell' ? [{ sep: true as const }, ...pathModeItems()] : []),
     ...(!ssh && profile.cli !== 'shell' ? [
       { label: tr('Kolejka promptów…'), hint: shortcutText('cell.queue') || undefined, onClick: () => openQueue(cell.id) },

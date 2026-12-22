@@ -90,6 +90,8 @@ export function createMcApi(t: McTransport): McApi {
       rename: (threadId, title) => t.invoke('chat:rename', threadId, title),
       archive: (threadId, archived) => t.invoke('chat:archive', threadId, archived),
       branch: (threadId, fromItemId) => t.invoke('chat:branch', threadId, fromItemId),
+      openInTerminal: (threadId) => t.invoke('chat:openInTerminal', threadId),
+      adoptCell: (cellId) => t.invoke('chat:adoptCell', cellId),
       models: (provider) => t.invoke('chat:models', provider),
       limits: () => t.invoke('chat:limits'),
       diagnostics: (threadId) => t.invoke('chat:diagnostics', threadId),

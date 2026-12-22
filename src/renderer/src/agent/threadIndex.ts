@@ -74,6 +74,20 @@ function subscribe(listener: () => void): () => void {
   return () => { listeners.delete(listener); };
 }
 
+/** Resolves once `done` holds for a thread (`undefined`: it is gone). */
+export function whenThread(threadId: string, done: (thread: ChatThread | undefined) => boolean): Promise<void> {
+  return new Promise((resolve) => {
+    let off = () => {};
+    const check = (): boolean => {
+      if (!done(getThread(threadId))) return false;
+      off();
+      resolve();
+      return true;
+    };
+    if (!check()) off = subscribe(check);
+  });
+}
+
 export function useThreads(filter?: ThreadFilter): readonly ChatThread[] {
   const get = () => listThreads(filter);
   return useSyncExternalStore(subscribe, get, get);

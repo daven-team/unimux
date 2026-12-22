@@ -13,11 +13,16 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use serde::Serialize;
 use serde_json::{Value, json};
+use unimux_agents::hooks::route::cell_cli;
+use unimux_agents::sessions::state::{cell_cwd, find_cell_in};
+use unimux_chat::handoff::{AdoptRequest, hand_over_allowed};
 use unimux_chat::{ChatError, ChatErrorCode, ChatService, ChatThread, ChatWireBatch, ThreadFilter, ThreadId, WireSink};
 use unimux_core::features::FeatureId;
 use unimux_ipc::{Call, IpcError, PortOwner, PortSink, RouterBuilder, Scope};
 use unimux_providers::ProviderId;
+use unimux_state::normalize::js::truthy;
 
+use super::pty::spawn::is_plain_session_id;
 use crate::chat_wiring::{chat_if_running, ensure_chat};
 use crate::context::AppContext;
 
@@ -232,7 +237,9 @@ where
 
 pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     ctx.ports.register("chat", ctx.chat_port.clone());
+    crate::cells::ownership::wire(ctx);
     register_threads(r, ctx);
+    register_handover(r, ctx);
     register_turns(r, ctx);
     register_reads(r, ctx);
 }
@@ -267,6 +274,73 @@ fn register_threads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         let (thread, archived) = (call.arg_as(0)?, call.arg_as(1)?);
         Ok(chat.archive(&thread, archived).await.map(empty))
     });
+}
+
+/// One conversation in a thread or in a terminal cell.
+fn register_handover(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
+    action(r, ctx, "chat:openInTerminal", |chat, call| async move {
+        let thread = call.arg_as(0)?;
+        Ok(chat.release_for_terminal(&thread).await.map(|handoff| json!({ "handoff": handoff })))
+    });
+    let weak = Arc::downgrade(ctx);
+    action(r, ctx, "chat:adoptCell", move |chat, call| {
+        let ctx = weak.upgrade();
+        async move {
+            let cell: String = call.arg_as(0)?;
+            let Some(ctx) = ctx else { return Ok(Err(ChatError::new(ChatErrorCode::Failed, "the app is closing"))) };
+            Ok(adopt_cell(&ctx, &chat, &cell).await.map(|thread| json!({ "thread": thread })))
+        }
+    });
+}
+
+/// Goes on with the conversation of a stopped cell in a thread. The cell loses it: its next start is a new conversation.
+async fn adopt_cell(ctx: &AppContext, chat: &ChatService, cell_id: &str) -> Result<ChatThread, ChatError> {
+    let state = ctx.state.get();
+    let request = adopt_request(&state, cell_id)
+        .ok_or_else(|| ChatError::new(ChatErrorCode::Refused, "the cell has no conversation a thread can go on with"))?;
+    if ctx.cells.is_alive(cell_id) {
+        return Err(ChatError::new(ChatErrorCode::Busy, "the agent of the cell is running"));
+    }
+    // A cell that began the conversation itself never claimed it.
+    let same = |c: &Value| c.pointer("/session/id").and_then(Value::as_str) == Some(request.session_id.as_str());
+    let running = crate::cells::cell_ids_of(&state, true, same).into_iter().find(|id| ctx.cells.is_alive(id));
+    if let Some(other) = running {
+        return Err(ChatError::new(ChatErrorCode::OwnedElsewhere, format!("the session is open in terminal cell {other}")));
+    }
+    let session = request.session_id.clone();
+    let thread = chat.adopt_session(request).await?;
+    let forget = |state: &Value| {
+        let mut next = state.clone();
+        let cell = cell_mut(&mut next, cell_id).filter(|c| c.pointer("/session/id") == Some(&json!(session)));
+        cell.and_then(Value::as_object_mut).and_then(|c| c.remove("session")).ok_or("unchanged")?;
+        Ok(next)
+    };
+    let _ = ctx.state.change(forget, None, false);
+    Ok(thread)
+}
+
+/// What a thread needs to take over from the cell; `None` for a cell without a Claude or Codex conversation.
+fn adopt_request(state: &Value, cell_id: &str) -> Option<AdoptRequest> {
+    let (project, cell) = find_cell_in(state, cell_id)?;
+    let cli = cell_cli(state, cell).filter(|cli| hand_over_allowed(cli) && !truthy(cell.get("ssh")))?;
+    let session = cell.get("session").filter(|s| s.get("cli").and_then(Value::as_str) == Some(cli))?;
+    Some(AdoptRequest {
+        cell_id: cell_id.to_string(),
+        provider: ProviderId::new(cli)?,
+        session_id: session.get("id")?.as_str().filter(|id| is_plain_session_id(id))?.to_string(),
+        cwd: cell_cwd(project, cell)?.as_str()?.into(),
+        project_id: project.get("id")?.as_str()?.to_string(),
+        title: cell.get("name").and_then(Value::as_str).map(str::to_string),
+    })
+}
+
+/// The cell `id` of an open grid.
+fn cell_mut<'a>(state: &'a mut Value, id: &str) -> Option<&'a mut Value> {
+    fn list<'a>(v: &'a mut Value, key: &str) -> impl Iterator<Item = &'a mut Value> {
+        v.get_mut(key).and_then(Value::as_array_mut).into_iter().flatten()
+    }
+    let cells = list(state, "projects").flat_map(|p| list(p, "tabs")).flat_map(|t| list(t, "cells"));
+    cells.into_iter().find(|c| c.get("id").and_then(Value::as_str) == Some(id))
 }
 
 /// The turns: messages, the queue, interrupt, approvals.

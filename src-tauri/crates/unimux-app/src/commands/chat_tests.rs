@@ -73,6 +73,8 @@ async fn every_chat_channel_answers_while_agent_mode_is_off() {
     for channel in [
         "start",
         "branch",
+        "openInTerminal",
+        "adoptCell",
         "send",
         "queue",
         "interrupt",
@@ -98,6 +100,58 @@ async fn service_errors_are_results_and_wrong_arguments_are_rejected() {
     assert_eq!(router.invoke_json("chat:diagnostics", vec![json!("gone")]).await.unwrap(), json!(""));
     assert_eq!(router.invoke_json("chat:models", vec![json!("nope")]).await.unwrap(), json!([]));
     assert_eq!(router.invoke_json("chat:send", vec![json!("gone")]).await.unwrap_err().code(), "MC_BAD_ARGS");
+}
+
+/// Grids of the project `p1` with `cells`.
+fn seed_cells(ctx: &AppContext, cells: Value) {
+    let seed = |state: &Value| {
+        let mut next = state.clone();
+        next["profiles"] = json!([{ "id": "cx", "cli": "codex" }, { "id": "sh", "cli": "shell" }]);
+        next["projects"] = json!([{
+            "id": "p1", "name": "p1", "path": "C:/work/p1", "tabs": [{ "id": "t1", "cells": cells }], "archive": [],
+        }]);
+        Ok(next)
+    };
+    ctx.state.change(seed, None, false).unwrap();
+}
+
+#[tokio::test]
+async fn a_stopped_cell_gives_its_conversation_to_a_thread() {
+    let (ctx, router) = router_for(&[("MC_FEATURES", "agentMode=on")]);
+    let session = |id: &str| json!({ "cli": "codex", "id": id, "confirmed": true });
+    seed_cells(
+        &ctx,
+        json!([
+            { "id": "c1", "profileId": "cx", "name": "Login", "dir": "C:/work/p1/app", "session": session("s1") },
+            { "id": "c2", "profileId": "cx", "session": session("s1") },
+            { "id": "c3", "profileId": "sh", "session": session("s3") },
+            { "id": "c4", "profileId": "cx" },
+        ]),
+    );
+    let adopt = async |cell: &str| router.invoke_json("chat:adoptCell", vec![json!(cell)]).await.unwrap();
+    for cell in ["c3", "c4", "gone"] {
+        assert_eq!(adopt(cell).await["code"], "refused", "{cell}");
+    }
+    ctx.cells.set_alive("c1", true);
+    assert_eq!(adopt("c1").await["code"], "busy");
+    ctx.cells.set_alive("c1", false);
+    ctx.cells.set_alive("c2", true);
+    assert_eq!(adopt("c1").await["code"], "ownedElsewhere");
+    ctx.cells.set_alive("c2", false);
+
+    let thread = adopt("c1").await["thread"].clone();
+    let seen = ["providerSessionId", "cwd", "title", "projectId", "agentRef"].map(|key| thread[key].clone());
+    assert_eq!(json!(seen), json!(["s1", "C:/work/p1/app", "Login", "p1", "builtin:codex"]));
+    let state = ctx.state.get();
+    let cells = &state["projects"][0]["tabs"][0]["cells"];
+    assert_eq!((cells[0].get("session"), cells[1]["session"]["id"].as_str()), (None, Some("s1")));
+    // The other cell of the conversation leads to the same thread.
+    assert_eq!(adopt("c2").await["thread"]["id"], thread["id"]);
+
+    let back = router.invoke_json("chat:openInTerminal", vec![thread["id"].clone()]).await.unwrap();
+    let handoff = json!({ "cellCommand": "resume", "provider": "codex", "sessionId": "s1", "cwd": "C:/work/p1/app" });
+    assert_eq!(back, json!({ "ok": true, "handoff": handoff }));
+    assert_eq!(ctx.ownership.owner_of("s1"), None);
 }
 
 /// The page's end of the port.

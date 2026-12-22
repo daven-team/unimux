@@ -843,7 +843,8 @@ function profileFor(cli: ProviderId): Profile {
   return last?.cli === cli ? last : (s.profiles.find((p) => p.cli === cli) ?? getProfile(s, 'shell'));
 }
 
-export function resumeSession(info: SessionInfo, target: 'cell' | 'newCell' | 'newTab'): void {
+/** `dir`: the folder a new cell works in when it is neither the project's nor a worktree. */
+export function resumeSession(info: SessionInfo, target: 'cell' | 'newCell' | 'newTab', dir?: string): void {
   const p = activeProject(getS());
   if (!p) return;
   const profile = profileFor(info.cli);
@@ -863,13 +864,13 @@ export function resumeSession(info: SessionInfo, target: 'cell' | 'newCell' | 'n
   }
   const tab = activeTab(p);
   if ((target === 'newCell' || target === 'cell') && tab) {
-    update((s) => addCell(s, p.id, tab.id, profile.id, { session, ...(worktree ? { worktree } : {}) }));
+    update((s) => addCell(s, p.id, tab.id, profile.id, { session, ...(worktree ? { worktree } : {}), ...(dir ? { dir } : {}) }));
     const t = activeTab(activeProject(getS()));
     const cell = t?.cells[t.cells.length - 1];
     if (cell) focusCell(cell.id);
     return;
   }
-  void openTab(p.id, layoutForCount(1), [{ profileId: profile.id, worktree: false, ...(worktree ? { existingWorktree: worktree } : {}), session }], info.title.slice(0, 24));
+  void openTab(p.id, layoutForCount(1), [{ profileId: profile.id, worktree: false, ...(worktree ? { existingWorktree: worktree } : {}), ...(dir ? { dir } : {}), session }], info.title.slice(0, 24));
 }
 
 const sameFolder = (a: string | undefined, b: string | undefined): boolean =>

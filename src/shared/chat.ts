@@ -165,6 +165,10 @@ export interface ChatApi {
   archive(threadId: string, archived: boolean): Promise<ChatResult<{}>>;
   /** A new thread that goes on from an item of a thread, or from its end; files stay as they are now. */
   branch(threadId: string, fromItemId?: string): Promise<ChatResult<{ thread: ChatThread }>>;
+  /** Stops the session of a thread and gives it up for a terminal cell; `busy` while the agent works or waits for an answer. */
+  openInTerminal(threadId: string): Promise<ChatResult<{ handoff: TerminalHandoff }>>;
+  /** Goes on with the conversation of a stopped cell in a thread; the next start of the cell is a new conversation. */
+  adoptCell(cellId: string): Promise<ChatResult<{ thread: ChatThread }>>;
   models(provider: ProviderId): Promise<ModelInfo[]>;
   /** The newest limit windows each provider reported. */
   limits(): Promise<Record<ProviderId, LimitWindow[]>>;
