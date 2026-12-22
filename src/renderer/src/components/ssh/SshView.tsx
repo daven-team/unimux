@@ -103,7 +103,8 @@ export function SshView() {
     const selector = shown.kind === 'host' ? (shown.hostId ? `[data-host-id="${shown.hostId}"]` : null)
       : shown.kind === 'identity' ? (shown.identityId ? `[data-identity-id="${shown.identityId}"]` : null)
         : `[data-key-id="${shown.keyId}"]`;
-    if (selector) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-testid="ssh-view"] ${selector}`)?.focus());
+    // Not when another pane opened by then: its form has the focus.
+    if (selector) requestAnimationFrame(() => { if (!useSshStore.getState().detail) document.querySelector<HTMLElement>(`[data-testid="ssh-view"] ${selector}`)?.focus(); });
   };
   const onPaneKeyDown = (e: KeyboardEvent) => {
     if (e.key !== 'Escape' || e.defaultPrevented || !paneEscape(true, detail)) return;
