@@ -5,7 +5,7 @@ import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/d
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const base = '../src/renderer/src/';
-let react: any; let page: any; let open: any; let store: any;
+let react: any; let page: any; let open: any; let store: any; let features: any;
 let view: Mounted;
 const scrolled: Element[] = [];
 
@@ -24,9 +24,18 @@ beforeAll(async () => {
   if (!globalThis.CSS?.escape) vi.stubGlobal('CSS', { escape: (s: string) => s.replace(/[^\w-]/g, (c) => `\\${c}`) });
   react = await import('react');
   store = await import(/* @vite-ignore */ `${base}store`);
+  features = await import(/* @vite-ignore */ `${base}features`);
   open = await import(/* @vite-ignore */ `${base}settings/openSettings`);
   page = await import(/* @vite-ignore */ `${base}components/SettingsPage`);
 }, 60_000);
+
+/** What the app answers to `app:features`; the switches left out keep their defaults. */
+async function setFeatures(answer: Record<string, boolean>): Promise<void> {
+  const mc = (globalThis as any).mc;
+  vi.stubGlobal('mc', new Proxy(mc, { get: (target, key) => (key === 'features' ? async () => answer : target[key]) }));
+  await act(async () => { await features.loadFeatures(); });
+  vi.stubGlobal('mc', mc);
+}
 
 const $ = (selector: string) => view.container.querySelector<HTMLElement>(selector);
 const title = () => $('[data-testid="settings-content-title"]')?.textContent;
@@ -43,7 +52,7 @@ afterEach(() => view.unmount());
 describe('settings page on the registry', { timeout: 60_000 }, () => {
   it('groups the sections in nav order and opens them with their rows', async () => {
     const tabs = [...view.container.querySelectorAll('[role=tab]')].map((t) => t.getAttribute('data-testid'));
-    expect(tabs).toEqual(['general', 'appearance', 'terminal', 'alerts', 'shortcuts', 'usage', 'providers', 'agents', 'mcpServers', 'ssh'].map((id) => `settings-section-${id}`));
+    expect(tabs).toEqual(['general', 'appearance', 'terminal', 'alerts', 'shortcuts', 'usage', 'providers', 'agents', 'agentMode', 'skills', 'mcpServers', 'ssh'].map((id) => `settings-section-${id}`));
     expect(view.container.querySelectorAll('.settings-nav-group')).toHaveLength(3);
     await until(() => !!row('general.language'));
     expect(await axeViolations($('[data-testid="settings-nav"]')!)).toEqual([]);
@@ -110,7 +119,14 @@ describe('settings page on the registry', { timeout: 60_000 }, () => {
     await act(async () => hit.click());
     await until(() => !!row('shortcuts.palette.open')?.hasAttribute('data-search-match'));
     await typeInto(field(), 'przełącz tryb agent');
-    expect(hitIds()).not.toContain('shortcuts.mode.toggle');
+    expect(hitIds()).toContain('shortcuts.mode.toggle');
+    await setFeatures({ agentMode: false });
+    try {
+      expect(hitIds()).not.toContain('shortcuts.mode.toggle');
+      expect($('[data-testid="settings-section-agentMode"]')).toBeNull();
+    } finally {
+      await setFeatures({});
+    }
     await typeInto(field(), 'xyzzy');
     expect(hits()).toHaveLength(0);
     expect($('[data-testid="settings-content"]')!.textContent).toContain('Nic nie znaleziono.');
