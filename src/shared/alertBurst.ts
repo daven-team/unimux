@@ -9,7 +9,10 @@ export type Translate = (key: MessageKey, params?: MessageParams) => string;
 
 export interface AlertItem {
   event: AlertEventId;
+  /** Empty for a chat thread: a click on its notification only brings the window forward. */
   cellId: string;
+  /** 1.3.0: the chat thread the alert is about. */
+  threadId?: string;
   /** The cell's own label (see cellLabel). */
   label: string;
   projectId: string;
@@ -35,13 +38,15 @@ export function alertBody(t: Translate, event: AlertEventId, name: string, error
   return t('{name} skończył pracę po {time}', { name, time: t(time.key, time.params) });
 }
 
-/** The alerts of one burst grouped by event (in the order they first came), each cell once (its latest alert counts). */
+const sourceOf = ({ cellId, threadId }: AlertItem): string => (threadId === undefined ? cellId : `thread:${threadId}`);
+
+/** The alerts of one burst grouped by event (in the order they first came), each cell or thread once (its latest alert counts). */
 export function groupAlerts(items: readonly AlertItem[]): AlertItem[][] {
   const latest = new Map<string, AlertItem>();
-  for (const item of items) { latest.delete(item.cellId); latest.set(item.cellId, item); }
+  for (const item of items) { latest.delete(sourceOf(item)); latest.set(sourceOf(item), item); }
   const groups = new Map<AlertEventId, AlertItem[]>();
   for (const item of items) {
-    if (latest.get(item.cellId) !== item) continue;
+    if (latest.get(sourceOf(item)) !== item) continue;
     const group = groups.get(item.event);
     if (group) group.push(item); else groups.set(item.event, [item]);
   }
@@ -62,7 +67,7 @@ export function alertNotice(t: Translate, group: readonly AlertItem[]): AlertNot
   const first = group[0];
   const oneProject = group.every((item) => item.projectId === first.projectId);
   const oneTab = oneProject && group.every((item) => item.tabId === first.tabId);
-  const title = oneTab ? `${first.projectName} · ${first.tabName}` : oneProject ? first.projectName : 'unimux';
+  const title = oneTab && first.tabName ? `${first.projectName} · ${first.tabName}` : (oneProject && first.projectName) || 'unimux';
   if (group.length === 1) return { title, body: alertBody(t, first.event, first.label, first.errorCode, first.took), cellId: first.cellId };
   const keys = COMBINED[first.event];
   const params = { project: first.projectName, count: group.length, names: namesList(group.map((item) => item.label)) };

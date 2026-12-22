@@ -10,6 +10,7 @@ import { ToastHost, toastRows, subscribeToasts } from './ui/Toast';
 import { CaptionButtons } from './components/CaptionButtons';
 import { installErrorReporting } from './errorReport';
 import './agent/chatPort';
+import './agent/chatBoot';
 import './theme/tokens.css';
 import './theme/legacy.css';
 import './styles.css';

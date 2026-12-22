@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { clampSplitRatio, rememberSplitFile, splitEndsAfterClose, splitSides, SPLIT_DEFAULT_RATIO, type SplitSides } from '../../shared/splitView';
 import { activateFile, useFileStore } from './files';
-import { useAppMode } from './shell/appModeActions';
+import { getAppMode, useAppMode } from './shell/appModeActions';
 import { getS, useStore } from './store';
 import { tr } from './i18n';
 import type { MenuItem } from './components/ContextMenu';
@@ -92,6 +92,14 @@ export function useShownFileId(): string | null {
   const on = useSplitStore((st) => st.on) && mode === 'cli';
   const recent = useSplitStore((st) => (projectId ? st.recent[projectId] : undefined));
   return useFileStore((st) => splitSides({ on, activeFileId: st.activeFileId, projectId, recent, documents: st.documents }).fileId);
+}
+
+/** The tab on screen, outside React. */
+export function getShownFileId(): string | null {
+  const { on, recent } = useSplitStore.getState();
+  const { activeFileId, documents } = useFileStore.getState();
+  const projectId = getS().activeProjectId;
+  return splitSides({ on: on && getAppMode() === 'cli', activeFileId, projectId, recent: projectId ? recent[projectId] : undefined, documents }).fileId;
 }
 
 /** The tab menu items: the tab beside the grid, or, when this tab already is there, the split turned off and the sides swapped. */

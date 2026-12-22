@@ -55,6 +55,20 @@ describe('chat wire', () => {
     expect(d.store('t1').get().entries.get('a1')).toMatchObject({ item: { text: 'ABC' } });
   });
 
+  it('passes every event on as it arrives, before any frame', () => {
+    frames.length = 0;
+    const d = createWireDispatcher(deps());
+    const heard = vi.fn();
+    const off = d.onEvents(heard);
+    d.push(batch(1, ended));
+    d.push(batch(2, usage(1)));
+    expect(heard.mock.calls).toEqual([['t1', [ended]], ['t1', [usage(1)]]]);
+    expect(frames).toHaveLength(1);
+    off();
+    d.push(batch(3, ended));
+    expect(heard).toHaveBeenCalledTimes(2);
+  });
+
   it('tells Rust which thread is on screen', async () => {
     const dd = deps();
     const d = createWireDispatcher(dd);

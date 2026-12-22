@@ -19,8 +19,12 @@ export interface WireDeps {
   visible(threadId: string | null): void;
 }
 
+type EventsListener = (threadId: string, events: readonly ThreadEvent[]) => void;
+
 export interface WireDispatcher {
   push(batch: ChatWireBatch): void;
+  /** Hears the events of every thread as they arrive, not with a frame: a hidden window draws none. Answers how to stop. */
+  onEvents(fn: EventsListener): () => void;
   /** Shows a thread (`null`: none) and settles once its model is ready; a read that failed is tried again by the next call. */
   setVisible(threadId: string | null): Promise<void>;
   store(threadId: string): ThreadStore;
@@ -96,6 +100,7 @@ class HeldThread implements ThreadStore {
 
 export function createWireDispatcher(deps: WireDeps): WireDispatcher {
   const threads = new Map<string, HeldThread>();
+  const watchers = new Set<EventsListener>();
   let queue: ChatWireBatch[] = [];
   let scheduled = false;
   let visible: string | null = null;
@@ -198,9 +203,15 @@ export function createWireDispatcher(deps: WireDeps): WireDispatcher {
   return {
     push(batch) {
       queue.push(batch);
-      if (scheduled) return;
-      scheduled = true;
-      deps.raf(flush);
+      if (!scheduled) {
+        scheduled = true;
+        deps.raf(flush);
+      }
+      for (const { threadId, events } of batch.threads) for (const watcher of watchers) watcher(threadId, events);
+    },
+    onEvents(fn) {
+      watchers.add(fn);
+      return () => { watchers.delete(fn); };
     },
     setVisible,
     store: thread,

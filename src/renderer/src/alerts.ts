@@ -1,5 +1,5 @@
 // Raises the alerts (OS notification and sound) for agent status changes. The decision itself is pure (shared/alerts).
-import { ALERT_EVENTS, alertEventOf, createAlertSoundThrottle, createTurnDedupe, decideAlert, type AlertEventId } from '../../shared/alerts';
+import { ALERT_EVENTS, alertEventOf, createAlertSoundThrottle, createTurnDedupe, decideAlert, type AlertDecision, type AlertEventId } from '../../shared/alerts';
 import { alertBody as bodyOf, alertNotice, createAlertBurst, groupAlerts, type AlertItem } from '../../shared/alertBurst';
 import { cellLabel } from '../../shared/agentWork';
 import { activeProject, activeTab, findCell, getProfile } from '../../shared/state';
@@ -30,10 +30,20 @@ const burst = createAlertBurst<AlertItem>((items) => {
     const notice = alertNotice(tr, group);
     // 1.0.9: a single cell's permission dialog gets Zezwól / Odrzuć / Pokaż; its token is taken now, when the toast goes out.
     const enabled = getS().settings.alerts.notificationActions;
-    const token = enabled && group.length === 1 && group[0].event === 'attention' ? terminals.permissionToken(notice.cellId) : null;
-    window.mc.notify({ ...notice, ...noticeActions({ event: group[0].event, cells: group.length, enabled, token }) });
+    const token = enabled && notice.cellId && group.length === 1 && group[0].event === 'attention' ? terminals.permissionToken(notice.cellId) : null;
+    // A chat thread has no cell the buttons could answer or show.
+    const actions = notice.cellId ? noticeActions({ event: group[0].event, cells: group.length, enabled, token }) : {};
+    window.mc.notify({ ...notice, ...actions });
   }
 }, { setTimer: (fn, ms) => window.setTimeout(fn, ms), clearTimer: (timer) => window.clearTimeout(timer as number) });
+
+/** Raises an alert that `decision` lets through (a notification, a sound or both), of a cell or of a chat thread. */
+export function raiseAgentAlert(item: AlertItem, decision: AlertDecision): void {
+  if (decision.notify) burst.push(item);
+  if (decision.sound) void playAlertSound(decision.event, decision.sound);
+  // 1.0.9: the taskbar button flashes (the Dock icon bounces once) when the window is not focused; main checks the focus.
+  if (decision.event === 'attention' && getS().settings.alerts.flashWindow && !document.hasFocus()) window.mc.flashAttention();
+}
 
 const allowSound = createAlertSoundThrottle();
 const firstOfTurn = createTurnDedupe();
@@ -57,16 +67,11 @@ export function alertForStatus(
   if (decision.suppressed) statusLog.markAlert(cellId, decision.suppressed);
   if (!decision.notify && !decision.sound) return;
   statusLog.markAlert(cellId);
-  if (decision.notify) {
-    burst.push({
-      event: decision.event, cellId, label: cellLabel(found.cell, getUi().sessionTitles, profileName(profile, tr)), errorCode: info?.error,
-      took: decision.event === 'done' ? freshTurnTook(cellId) : undefined,
-      projectId: found.project.id, projectName: found.project.name, tabId: found.tab.id, tabName: found.tab.name,
-    });
-  }
-  if (decision.sound) void playAlertSound(decision.event, decision.sound);
-  // 1.0.9: the taskbar button flashes (the Dock icon bounces once) when the window is not focused; main checks the focus.
-  if (decision.event === 'attention' && s.settings.alerts.flashWindow && !document.hasFocus()) window.mc.flashAttention();
+  raiseAgentAlert({
+    event: decision.event, cellId, label: cellLabel(found.cell, getUi().sessionTitles, profileName(profile, tr)), errorCode: info?.error,
+    took: decision.event === 'done' ? freshTurnTook(cellId) : undefined,
+    projectId: found.project.id, projectName: found.project.name, tabId: found.tab.id, tabName: found.tab.name,
+  }, decision);
 }
 
 let previewing = false;

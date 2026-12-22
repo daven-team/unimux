@@ -7,11 +7,11 @@ import { providerDisplayName, type ProviderId } from '../../../shared/providers'
 import { updateSettings } from '../../../shared/state';
 import { switchProject } from '../actions';
 import { showTerminalTabs } from '../files';
-import { useAppMode } from '../shell/appModeActions';
+import { getAppMode, useAppMode } from '../shell/appModeActions';
 import { useRailView } from '../shell/railView';
-import { useShownFileId } from '../splitView';
+import { getShownFileId, useShownFileId } from '../splitView';
 import { useSshStore } from '../sshStore';
-import { getS, update, useStore } from '../store';
+import { getS, getUi, update, useStore } from '../store';
 import { providerColor } from '../theme/tokens';
 import { isWindowShown, onWindowShown } from '../windowShown';
 import { BUILTIN, closeThreadTab, openThreadTab, useAgentDirectory, type AgentSummary } from './agentDirectory';
@@ -122,6 +122,14 @@ export function useIsChatInFront(): boolean {
   const railView = useRailView();
   const fileOpen = useShownFileId() !== null;
   return mainSurface({ mode, settingsActive, sshActive, railView, fileOpen, split: false }) === 'agent';
+}
+
+/** Whether the chat is what the main area shows, outside React. */
+export function isChatInFront(): boolean {
+  const { settingsActive, railView } = getUi();
+  return mainSurface({
+    mode: getAppMode(), settingsActive, sshActive: useSshStore.getState().viewActive, railView, fileOpen: getShownFileId() !== null, split: false,
+  }) === 'agent';
 }
 
 function subscribeWindow(listener: () => void): () => void {
