@@ -267,12 +267,19 @@ fn a_run_ends_with_the_status_of_its_last_message() {
         other => panic!("{other:?}"),
     };
     assert_eq!(kind("401: {\"message\":\"Incorrect API key\"}"), FailKind::Auth);
+    assert_eq!(kind("401 {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\"}}"), FailKind::Auth);
+    assert_eq!(kind("OpenAI API error (401): 401 Incorrect API key provided"), FailKind::Auth);
+    assert_eq!(kind("No API key for provider: anthropic"), FailKind::Auth);
     assert_eq!(kind("Authentication failed for \"x\". Run '/login x' to re-authenticate."), FailKind::Auth);
     assert_eq!(kind("429: too many requests"), FailKind::Limit);
+    assert_eq!(kind("429 {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\"}}"), FailKind::Limit);
+    assert_eq!(kind("OpenAI API error (429): 429 Rate limit reached"), FailKind::Limit);
     assert_eq!(kind("You have hit your usage limit."), FailKind::Limit);
     assert_eq!(kind("503: overloaded"), FailKind::Provider);
     // A number inside the text is no status.
     assert_eq!(kind("the file has 401 lines"), FailKind::Provider);
+    assert_eq!(kind("OpenAI API error (500): upstream error (401): no"), FailKind::Provider);
+    assert_eq!(kind("Bad answer: upstream error (401): no"), FailKind::Provider);
     assert_eq!(status_after(json!({ "stopReason": "length" }), settled()), TurnStatus::Completed);
     let aborted = json!({ "stopReason": "aborted", "errorMessage": "Request was aborted" });
     // Before 1.1.0 the last event does not say it.

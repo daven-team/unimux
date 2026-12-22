@@ -31,7 +31,7 @@ use crate::ids::{RequestId, ThreadId, TurnId};
 use crate::notices;
 use crate::redact::redact;
 use crate::service::MIN_SECRET_CHARS;
-use crate::store::ChatDirs;
+use crate::store::{ChatDirs, has_output};
 use crate::thread::ModelInfo;
 
 /// How long the process may take to end once its stdin is closed.
@@ -471,8 +471,10 @@ impl PiAdapter {
         if let (None, None, Some(model)) = (&spec.model, &spec.resume, &model) {
             let _ = process.default_model.set(model.clone());
         }
-        // Pi makes a new session when it has none with this id.
-        if spec.resume.is_some() && state["messageCount"] == 0 {
+        // Pi makes a new session when it has none with this id. One whose prompts were all refused was never saved, and
+        // nothing of it is lost.
+        let dirs = ChatDirs::in_data_dir(&self.ctx.data_dir);
+        if spec.resume.is_some() && state["messageCount"] == 0 && has_output(&dirs, &spec.thread) {
             let key = notices::SESSION_EXPIRED.to_string();
             sink.emit(&spec.thread, ThreadEvent::Notice { level: NoticeLevel::Warning, key, params: Default::default() });
         }

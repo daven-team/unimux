@@ -317,6 +317,19 @@ async fn a_signed_out_pi_asks_to_sign_in() {
     assert!(matches!(status(&h.until_turn_end(&t).await), TurnStatus::Failed { kind: FailKind::Auth, .. }));
     h.until(&t, "sign-in notice", |e| matches!(e, ThreadEvent::Notice { key, .. } if key == notices::SIGN_IN)).await;
     assert_eq!(h.svc.list(&ThreadFilter::default())[0].status, ThreadStatus::Error);
+
+    // Signed in now: the same thread goes on, and nothing of it was lost.
+    let session = h.session(&t);
+    std::fs::write(
+        h.dir.path().join("scenario.jsonl"),
+        "{\"phase\":\"turn\",\"n\":\"*\",\"steps\":[{\"text\":\"Hello.\"},{\"end\":{}}]}\n",
+    )
+    .unwrap();
+    h.say(&t, "y").await;
+    let events = h.until_turn_end(&t).await;
+    assert_eq!((status(&events), texts(&events)), (&TurnStatus::Completed, vec!["Hello."]));
+    assert_eq!(h.argvs()[1][3..], ["--session-id", session.as_str()]);
+    assert!(!h.has_notice(&t, notices::SESSION_EXPIRED).await);
 }
 
 #[tokio::test]

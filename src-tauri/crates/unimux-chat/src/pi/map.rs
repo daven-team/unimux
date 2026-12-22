@@ -559,19 +559,35 @@ pub(super) fn failure(message: &str) -> TurnStatus {
 }
 
 fn fail_kind(message: &str) -> FailKind {
-    // `<HTTP status>: <answer>`.
-    let status = message.split_once(':').and_then(|(status, _)| status.trim().parse::<u16>().ok());
     let text = message.to_ascii_lowercase();
     // The texts of Pi itself for a provider without a usable sign-in.
-    const SIGNED_OUT: [&str; 4] =
-        ["no api key found for", "no model selected", "no models available", "authentication failed for"];
-    match status {
+    const SIGNED_OUT: [&str; 5] = [
+        "no api key found for",
+        "no api key for provider",
+        "no model selected",
+        "no models available",
+        "authentication failed for",
+    ];
+    match http_status(message) {
         Some(401) => FailKind::Auth,
         Some(429) => FailKind::Limit,
         _ if SIGNED_OUT.iter().any(|t| text.starts_with(t)) => FailKind::Auth,
         _ if text.contains("usage limit") => FailKind::Limit,
         _ => FailKind::Provider,
     }
+}
+
+/// The HTTP status an error message begins with. Every provider of Pi writes its own: `401: <answer>`, `401 <answer>` or
+/// `<API> error (401): <answer>`.
+fn http_status(message: &str) -> Option<u16> {
+    let parse = |text: &str| text.parse::<u16>().ok().filter(|status| (100..600).contains(status));
+    let leading = message.split(|c: char| c == ':' || c.is_whitespace()).next().and_then(parse);
+    leading.or_else(|| {
+        let (api, rest) = message.split_once(" error (")?;
+        let (status, _) = rest.split_once("):")?;
+        // Further on it is a part of the answer.
+        if api.contains([':', '\n']) { None } else { parse(status) }
+    })
 }
 
 /// The text a tool answered with.
