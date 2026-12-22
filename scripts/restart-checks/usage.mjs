@@ -3,6 +3,7 @@
 // opens with it. The edit gives the signed-in account an own monthly amount in Settings > Użycie; after a quit and a restart
 // `settings.usagePlans` still holds it and the Usage page counts it in "Faktycznie płacisz".
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { waitFor } from '../tauri-app.mjs';
 import { tid } from '../testids.mjs';
@@ -37,8 +38,23 @@ async function leavePage(page) {
   await waitFor(page, `!${present(tid('usage-page'))} && !${present(tid('settings-page'))}`, 10000, 'the page closed');
 }
 
-/** One day of history and a signed-in Claude account; its limits are asked at a closed port, never at the vendor. */
-export function prepare({ home, paths }) {
+/** Answers every read of the limits; it does not keep the script running. */
+async function limitsServer() {
+  const server = createServer((_req, res) => {
+    const resetsAt = new Date(Date.now() + 3 * 3_600_000).toISOString();
+    res.setHeader('content-type', 'application/json');
+    res.end(js({ five_hour: { utilization: 20, resets_at: resetsAt }, seven_day: { utilization: 40, resets_at: resetsAt } }));
+  });
+  await new Promise((done) => { server.listen(0, '127.0.0.1', done); });
+  server.unref();
+  return `http://127.0.0.1:${server.address().port}`;
+}
+
+/**
+ * One day of history and a signed-in Claude account; its limits are asked here, never at the vendor. The read must work: an
+ * account whose only read failed has no card (and no plan) when the app starts again before it may be read once more.
+ */
+export async function prepare({ home, paths }) {
   const claude = join(home, '.claude');
   const project = join(claude, 'projects', claudeProjectDir(paths.PROJECT_A));
   mkdirSync(project, { recursive: true });
@@ -54,7 +70,7 @@ export function prepare({ home, paths }) {
   writeFileSync(join(home, '.claude.json'), js({
     oauthAccount: { emailAddress: 'restart@example.com', organizationName: 'Restart', accountUuid: 'fake-uuid-restart', organizationUuid: 'fake-org-restart' }, projects: {},
   }));
-  return { MC_USAGE_CLAUDE_URL: 'http://127.0.0.1:9/usage', MC_USAGE_CLAUDE_TOKEN_URL: 'http://127.0.0.1:9/token' };
+  return { MC_USAGE_CLAUDE_URL: `${await limitsServer()}/usage`, MC_USAGE_CLAUDE_TOKEN_URL: 'http://127.0.0.1:9/token' };
 }
 
 export async function check(page, phase) {

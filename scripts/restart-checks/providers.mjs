@@ -56,12 +56,14 @@ function claudeAndCodexKept(seed, s) {
 
 /** Rows of every built-in provider, with the names of Claude and Codex, and the default provider. */
 async function pageLists(page, defaultProvider) {
-  for (const { id, displayName } of JSON.parse(readFileSync(REGISTRY, 'utf8')).providers) {
+  const { providers } = JSON.parse(readFileSync(REGISTRY, 'utf8'));
+  for (const { id, displayName } of providers) {
     const text = await page.evaluate(`document.querySelector(${js(tid(`provider-row-${id}`))})?.textContent ?? null`);
     if (!text?.includes(displayName)) fail(`provider-row-${id} shows ${js(text)}, expected ${displayName}`);
   }
-  const chosen = await page.evaluate(`document.querySelector(${js(tid('provider-default-select'))})?.value ?? null`);
-  if (chosen !== defaultProvider) fail(`the default provider is ${js(chosen)}, expected ${defaultProvider}`);
+  const chosen = await page.evaluate(`document.querySelector(${js(tid('provider-default-select'))})?.textContent.trim() ?? null`);
+  const expected = providers.find((p) => p.id === defaultProvider).displayName;
+  if (chosen !== expected) fail(`the default provider is ${js(chosen)}, expected ${expected}`);
 }
 
 export async function check(page, phase) {
