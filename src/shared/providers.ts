@@ -60,9 +60,14 @@ export interface ProviderView {
   installMethods: InstallOption[];
   /** Cells and Agent mode sessions of this provider that run now. */
   runningSessions: number;
+  /** The sessions of every provider that runs the same program (OpenCode and its endpoints); absent when no other one runs. */
+  programSessions?: number;
   /** unimux can update the program; absent when it cannot. */
   updatable?: boolean;
 }
+
+/** An update of "Aktualizuj wszystkie" that was queued but could not start (`running`: sessions hold the program). */
+export interface ProviderUpdateSkip { id: ProviderId; error: 'running' | 'unavailable' | 'spawn' | 'invalid' }
 
 export type ProviderSignInStart = { ok: true; sessionId: string; ptyId?: string; headless?: boolean } | { ok: false; error: string };
 
@@ -77,7 +82,7 @@ export interface ProvidersApi {
   list(): Promise<ProviderView[]>;
   latest(id?: ProviderId, force?: boolean): Promise<Record<ProviderId, LatestVersion>>;
   update(id: ProviderId): Promise<InstallStartResult>;
-  updateAll(): Promise<{ queued: ProviderId[] }>;
+  updateAll(): Promise<{ queued: ProviderId[]; skipped: ProviderId[] }>;
   signIn(id: ProviderId, methodIndex: number): Promise<ProviderSignInStart>;
   cancelSignIn(sessionId: string): void;
   signOut(id: ProviderId): Promise<{ ok: boolean; error?: string }>;

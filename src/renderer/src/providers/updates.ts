@@ -24,10 +24,21 @@ export async function startProviderUpdate(id: ProviderId): Promise<'started' | '
   return 'failed';
 }
 
+const toastSkipped = (names: string[]) => toast({ tone: 'warning', text: tr('Pominięto: {names} (działające sesje)', { names: names.join(', ') }) });
+
 /** "Aktualizuj wszystkie" for the rows of the page. Install events name a session only, so its provider is asked for once. */
 export function useUpdateAll(views: readonly ProviderView[]): () => Promise<void> {
   /** The providers this page queued: id to name. An update with its own window reports there. */
   const queued = useRef(new Map<ProviderId, string>());
+
+  // Its turn came and it could not start: nothing else reports it.
+  useEffect(() => window.mc.on('providers:updateSkipped', ({ id, error }) => {
+    const name = queued.current.get(id);
+    if (!name) return;
+    queued.current.delete(id);
+    if (error === 'running') toastSkipped([name]);
+    else toast({ tone: 'danger', text: tr('Nie udało się zaktualizować: {name}', { name }) });
+  }), []);
 
   useEffect(() => {
     const sessions = new Map<string, Promise<ProviderId | undefined>>();
@@ -50,14 +61,17 @@ export function useUpdateAll(views: readonly ProviderView[]): () => Promise<void
   }, []);
 
   return useCallback(async () => {
-    const outdated = views.filter((view) => view.enabled && hasUpdate(view));
-    let ids: ProviderId[];
-    try { ids = (await window.mc.providers.updateAll()).queued; } catch {
+    // Noted before the answer: an event of the queue may come first. Those that were not queued are forgotten again.
+    const added = views.filter((view) => view.enabled && hasUpdate(view) && !queued.current.has(view.id));
+    for (const view of added) queued.current.set(view.id, view.displayName);
+    const keep = (ids: ProviderId[]) => { for (const { id } of added) if (!ids.includes(id)) queued.current.delete(id); };
+    try {
+      const { queued: ids, skipped } = await window.mc.providers.updateAll();
+      keep(ids);
+      if (skipped.length) toastSkipped(skipped.map((id) => views.find((view) => view.id === id)?.displayName ?? id));
+    } catch {
+      keep([]);
       toast({ tone: 'danger', text: tr('Nie udało się uruchomić aktualizacji.') });
-      return;
     }
-    for (const view of outdated) if (ids.includes(view.id)) queued.current.set(view.id, view.displayName);
-    const skipped = outdated.filter((view) => !ids.includes(view.id) && view.runningSessions > 0);
-    if (skipped.length) toast({ tone: 'warning', text: tr('Pominięto: {names} (działające sesje)', { names: skipped.map((view) => view.displayName).join(', ') }) });
   }, [views]);
 }

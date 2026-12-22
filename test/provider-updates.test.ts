@@ -14,7 +14,7 @@ const v = (id: string, displayName: string, patch: Partial<ProviderView> = {}): 
 const list = vi.fn<() => Promise<ProviderView[]>>();
 const latest = vi.fn<(id?: string, force?: boolean) => Promise<object>>();
 const updateOne = vi.fn<(id: string) => Promise<InstallStartResult>>();
-const updateAll = vi.fn<() => Promise<{ queued: string[] }>>();
+const updateAll = vi.fn<() => Promise<{ queued: string[]; skipped: string[] }>>();
 const installCurrent = vi.fn<() => Promise<object | null>>();
 const installOptions = vi.fn<(id: string) => Promise<object | null>>();
 const cancelInstall = vi.fn<(id: string) => void>();
@@ -58,7 +58,7 @@ beforeEach(() => {
   list.mockReset().mockResolvedValue([]);
   latest.mockReset().mockResolvedValue({});
   updateOne.mockReset().mockResolvedValue(STARTED);
-  updateAll.mockReset().mockResolvedValue({ queued: [] });
+  updateAll.mockReset().mockResolvedValue({ queued: [], skipped: [] });
   installCurrent.mockReset().mockResolvedValue(null);
   installOptions.mockReset().mockResolvedValue(null);
   cancelInstall.mockReset();
@@ -99,6 +99,14 @@ describe('the update of one provider', () => {
     await unmount();
   });
 
+  it('counts the sessions of the other providers that run the same program', async () => {
+    updateOne.mockResolvedValue({ ok: false, error: 'running' });
+    const { unmount } = await openDetail(v('opencode', 'OpenCode', { programSessions: 2 }));
+    await click('provider-update-opencode');
+    expect(tid('provider-detail-opencode')!.textContent).toContain('Zatrzymaj 2 sesji OpenCode, aby zaktualizować.');
+    await unmount();
+  });
+
   it('is offered only for an installed program that unimux can update', async () => {
     for (const patch of [{ updatable: undefined }, { status: 'notInstalled' }, { status: 'disabled', enabled: false }] as Partial<ProviderView>[]) {
       const { unmount } = await openDetail(v('gemini', 'Gemini CLI', patch));
@@ -118,7 +126,7 @@ describe('update all', () => {
       v('claude', 'Claude Code', { status: 'updateAvailable', runningSessions: 1 }), v('gemini', 'Gemini CLI', { status: 'updateAvailable' }),
       v('qwen', 'Qwen Code', { status: 'updateRequired' }), v('codex', 'Codex'),
     ]);
-    updateAll.mockResolvedValue({ queued: ['gemini', 'qwen'] });
+    updateAll.mockResolvedValue({ queued: ['gemini', 'qwen'], skipped: ['claude'] });
     mounted = await mount(h(page.default));
     await click('provider-update-all');
     expect(toasts()).toEqual(['Pominięto: Claude Code (działające sesje)']);
@@ -136,6 +144,30 @@ describe('update all', () => {
     expect(toasts()).toHaveLength(3);
     await mounted.unmount();
     expect(handlers.get('install:state')!.size).toBe(0);
+  });
+});
+
+describe('a queued update that could not start', () => {
+  it('is reported once and forgotten, even when it is skipped before the answer', async () => {
+    list.mockResolvedValue(['gemini', 'qwen', 'opencode', 'endpoint-lab'].map((id) => v(id, id, { status: 'updateAvailable', runningSessions: id === 'endpoint-lab' ? 1 : 0 })));
+    let answer: (result: { queued: string[]; skipped: string[] }) => void = () => undefined;
+    updateAll.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const { unmount } = await mount(h(page.default));
+    await click('provider-update-all');
+    await emit('providers:updateSkipped', { id: 'gemini', error: 'running' });
+    await act(async () => answer({ queued: ['gemini', 'qwen', 'opencode'], skipped: [] }));
+    await emit('providers:updateSkipped', { id: 'qwen', error: 'spawn' });
+    const reported = ['Pominięto: gemini (działające sesje)', 'Nie udało się zaktualizować: qwen'];
+    expect(toasts()).toEqual(reported);
+    // Later updates of the skipped ones, and of the endpoint that OpenCode stands for, have their own window.
+    for (const cli of ['gemini', 'qwen', 'endpoint-lab']) {
+      installCurrent.mockResolvedValue({ sessionId: cli, cli });
+      await emit('install:state', { sessionId: cli, status: 'running' });
+      await emit('install:state', { sessionId: cli, status: 'succeeded', version: '1.1.0' });
+    }
+    expect(toasts()).toEqual(reported);
+    await unmount();
+    expect(handlers.get('providers:updateSkipped')!.size).toBe(0);
   });
 });
 

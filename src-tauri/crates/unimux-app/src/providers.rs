@@ -24,6 +24,7 @@ use std::sync::Arc;
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use parking_lot::Mutex;
+use serde::Serialize;
 use serde_json::{Value, json};
 use unimux_agents::cli::status::{CliState, CliStatus, CliStatusMap, InstallMethod, Os};
 use unimux_agents::cli::{CliDetector, GetOptions};
@@ -228,6 +229,13 @@ fn same_provider_settings(a: &Value, b: &Value) -> bool {
 
 // ── the service ──────────────────────────────────────────────────────────────
 
+/// What "update all" did: the providers it queued, and those it left out because sessions hold their program.
+#[derive(Debug, Default, PartialEq, Serialize)]
+pub struct UpdateAll {
+    pub queued: Vec<String>,
+    pub skipped: Vec<String>,
+}
+
 pub struct ProviderService {
     state: Arc<StateController>,
     cells: Arc<Cells>,
@@ -405,7 +413,8 @@ impl ProviderService {
         manager.start_kind(&json!({ "cli": id, "method": method.as_str() }), kind).await
     }
 
-    /// How the provider would be updated now; `Running` while its sessions hold the file the update replaces.
+    /// How the provider would be updated now; `Running` while sessions of any provider
+    /// that runs the same program hold the file the update replaces.
     async fn update_step(&self, manager: &Arc<InstallManager>, id: &str) -> Result<(InstallMethod, InstallKind), StartError> {
         let state = self.state.get();
         let d = installable(&state, id, self.providers_on).ok_or(StartError::Unavailable)?;
@@ -418,25 +427,38 @@ impl ProviderService {
         } else {
             return Err(StartError::Unavailable);
         };
-        let running = self.running(&state).get(id).copied().unwrap_or(0);
+        let running = updates::program_sessions(id, &self.running(&state), &self.detector.snapshot());
         if updates::must_stop_sessions(Os::current(), &binary, method, running) {
             return Err(StartError::Running);
         }
         Ok((method, InstallKind::Update { from: found.version }))
     }
 
-    /// Queues the update of every enabled provider that has one, in the order of the page, and answers which ones. They run
-    /// one at a time; a provider that cannot be updated now (its sessions run) is left out.
-    pub async fn update_all(self: &Arc<Self>) -> Vec<String> {
-        let Some(manager) = install_manager() else { return Vec::new() };
-        let mut queued = Vec::new();
-        for view in self.views(&|_| Vec::new()) {
-            let outdated = matches!(view.status, ProviderStatusKind::UpdateAvailable | ProviderStatusKind::UpdateRequired);
-            if outdated && self.update_step(&manager, &view.id).await.is_ok() {
-                queued.push(view.id);
+    /// Every other provider that runs the program of `id`: an install or an update changed it for them too.
+    pub fn program_siblings(&self, id: &ProviderId) -> Vec<ProviderId> {
+        let statuses = self.detector.snapshot();
+        let others =
+            statuses.keys().filter(|other| *other != id.as_str() && updates::same_program(&statuses, id.as_str(), other));
+        others.filter_map(|other| ProviderId::new(other)).collect()
+    }
+
+    /// Queues the update of every program with an enabled provider that has one, in the order of the page (OpenCode and its
+    /// endpoints count once). They run one at a time; one that cannot be updated now is left out. `providers:updateSkipped`
+    /// tells when a queued one could not start after all.
+    pub async fn update_all(self: &Arc<Self>) -> UpdateAll {
+        let mut out = UpdateAll::default();
+        let Some(manager) = install_manager() else { return out };
+        let outdated =
+            |v: &ProviderView| matches!(v.status, ProviderStatusKind::UpdateAvailable | ProviderStatusKind::UpdateRequired);
+        let ids = self.views(&|_| Vec::new()).into_iter().filter(outdated).map(|v| v.id).collect();
+        for id in updates::one_per_program(ids, &self.detector.snapshot()) {
+            match self.update_step(&manager, &id).await {
+                Ok(_) => out.queued.push(id),
+                Err(StartError::Running) => out.skipped.push(id),
+                Err(_) => {}
             }
         }
-        if self.updates.lock().add(&queued) {
+        if self.updates.lock().add(&out.queued) {
             let me = self.clone();
             tauri::async_runtime::spawn(async move {
                 let start = |id: String| {
@@ -447,10 +469,13 @@ impl ProviderService {
                     let manager = manager.clone();
                     async move { manager.wait_idle().await }.boxed()
                 };
-                updates::run_queue(&me.updates, start, idle).await;
+                let skipped = |id: &str, e: StartError| {
+                    me.events.send("providers:updateSkipped", vec![json!({ "id": id, "error": e.as_str() })]);
+                };
+                updates::run_queue(&me.updates, start, idle, skipped).await;
             });
         }
-        queued
+        out
     }
 
     /// Nothing of "update all" starts any more (the page that shows it is gone, or the app quits).
@@ -512,18 +537,24 @@ impl ProviderService {
     /// The rows of `providers:list`; `install_options` answers the install methods of a provider.
     pub fn views(&self, install_options: &dyn Fn(&str) -> Vec<Value>) -> Vec<ProviderView> {
         let state = self.state.get();
-        view::build_views(&view::ViewInputs {
+        let (statuses, running) = (self.detector.snapshot(), self.running(&state));
+        let mut views = view::build_views(&view::ViewInputs {
             state: &state,
-            statuses: &self.detector.snapshot(),
+            statuses: &statuses,
             blocklist: &self.blocklist(),
             signed_in: &self.signed_in(&state),
-            running: &self.running(&state),
+            running: &running,
             providers_on: self.providers_on,
             install_options,
             latest: &self.versions.versions(),
             // PR-4c fills `signing_in`.
             ..view::ViewInputs::empty()
-        })
+        });
+        for view in &mut views {
+            let sessions = updates::program_sessions(&view.id, &running, &statuses);
+            view.program_sessions = (sessions > view.running_sessions).then_some(sessions);
+        }
+        views
     }
 
     /// The text of `providers:diagnostics`, None for an id that is no provider of the settings or the registry.

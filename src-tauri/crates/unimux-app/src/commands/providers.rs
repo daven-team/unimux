@@ -150,7 +150,7 @@ fn register_updates(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     let service = ProviderService::get(ctx);
     r.invoke("providers:updateAll", move |_| {
         let service = service.clone();
-        async move { Ok(json!({ "queued": service.update_all().await })) }
+        async move { Ok(json!(service.update_all().await)) }
     });
 }
 

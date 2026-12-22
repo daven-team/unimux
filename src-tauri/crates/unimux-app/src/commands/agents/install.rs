@@ -114,7 +114,16 @@ impl InstallDeps for AppInstallDeps {
     }
     fn recheck(&self, id: &ProviderId) -> BoxFuture<'static, CliStatusMap> {
         let (d, id) = (self.detector.clone(), id.clone());
-        async move { d.recheck_provider(Some(&id)).await }.boxed()
+        let ctx = self.ctx.upgrade();
+        let siblings = ctx.as_ref().and_then(|c| c.providers.get()).map_or_else(Vec::new, |s| s.program_siblings(&id));
+        async move {
+            d.recheck_provider(Some(&id)).await;
+            // OpenCode and its endpoints are one program: their rows show the new version too. The PATH just read is reused.
+            let fresh = GetOptions { wait_ms: 0, force: true };
+            futures::future::join_all(siblings.iter().map(|other| d.get_provider(other, fresh))).await;
+            d.snapshot()
+        }
+        .boxed()
     }
     fn apply_env(&self, env: Env, id: Option<&ProviderId>) -> BoxFuture<'static, Env> {
         let (d, id) = (self.detector.clone(), id.cloned());

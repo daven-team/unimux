@@ -13,7 +13,7 @@
   "channels": 243,
   "invokeChannels": 199,
   "sendChannels": 44,
-  "events": 52
+  "events": 53
  },
  "ports": [
   "mc:pty-port",
@@ -2327,6 +2327,17 @@
    ]
   },
   {
+   "name": "providers:updateSkipped",
+   "domain": "providers",
+   "params": [
+    {
+     "name": "skip",
+     "type": "ProviderUpdateSkip",
+     "optional": false
+    }
+   ]
+  },
+  {
    "name": "providers:signin",
    "domain": "providers",
    "params": [
@@ -2831,7 +2842,7 @@
    "channel": "providers:updateAll",
    "domain": "providers",
    "params": [],
-   "returns": "Promise<{ queued: ProviderId[] }>",
+   "returns": "Promise<{ queued: ProviderId[]; skipped: ProviderId[] }>",
    "call": "t.invoke('providers:updateAll')"
   },
   {

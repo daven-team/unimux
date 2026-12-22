@@ -301,6 +301,7 @@ export const EVENTS: readonly string[] = [
   "mcp:confirm",
   "mcp:secret",
   "providers:versions",
+  "providers:updateSkipped",
   "providers:signin",
   "ledger:changed"
 ];

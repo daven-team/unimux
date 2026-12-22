@@ -1,13 +1,15 @@
 //! Updates of the provider CLIs: which way a provider is updated, when its running sessions stand in the way, and the queue
 //! of "update all" (one provider at a time in the install terminal). Nothing here starts by itself.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 
 use futures::future::BoxFuture;
 use parking_lot::Mutex;
-use unimux_agents::cli::status::{InstallMethod, Os};
+use unimux_agents::cli::status::{CliState, CliStatusMap, InstallMethod, Os};
 use unimux_agents::install::manager::StartError;
+
+use super::program_id;
 
 /// The providers that wait for their update, and the one that runs.
 #[derive(Debug, Default)]
@@ -76,11 +78,12 @@ impl Updates {
 }
 
 /// Works through the queue: `start` starts the update of a provider, `idle` resolves once no install runs. A provider whose
-/// update cannot start is skipped; one that meets another install (the user's) waits for it.
+/// update cannot start is skipped, and `skipped` hears why; one that meets another install (the user's) waits for it.
 pub(super) async fn run_queue(
     updates: &Mutex<Updates>,
     start: impl Fn(String) -> BoxFuture<'static, Result<(), StartError>>,
     idle: impl Fn() -> BoxFuture<'static, ()>,
+    skipped: impl Fn(&str, StartError),
 ) {
     loop {
         let id = {
@@ -100,6 +103,10 @@ pub(super) async fn run_queue(
                 Err(StartError::Busy) => idle().await,
                 Err(e) => {
                     eprintln!("provider updates: {id} skipped: {}", e.as_str());
+                    // A cleared queue has nobody left to tell.
+                    if updates.lock().queue.runs(&id) {
+                        skipped(&id, e);
+                    }
                     break;
                 }
             }
@@ -113,10 +120,42 @@ pub(super) fn must_stop_sessions(os: Os, binary: &str, method: InstallMethod, ru
     os.is_windows() && running > 0 && method != InstallMethod::Npm && binary.to_ascii_lowercase().ends_with(".exe")
 }
 
+/// The path of a binary to compare: links resolved, lower case, forward slashes.
+fn resolved(binary: &str) -> String {
+    let path = std::fs::canonicalize(binary).unwrap_or_else(|_| Path::new(binary).to_path_buf());
+    path.to_string_lossy().to_lowercase().replace('\\', "/")
+}
+
+/// Whether two providers run the same program (an endpoint runs OpenCode): the binaries found for them are one file. While
+/// one of them is not known, the registry row decides.
+pub(super) fn same_program(statuses: &CliStatusMap, a: &str, b: &str) -> bool {
+    let binary = |id: &str| statuses.get(id).filter(|s| s.state == CliState::Found).and_then(|s| s.path.as_deref());
+    a == b
+        || match (binary(a), binary(b)) {
+            (Some(a), Some(b)) => a == b || resolved(a) == resolved(b),
+            _ => program_id(a) == program_id(b),
+        }
+}
+
+/// The first provider of each program, in the order of `ids`: one update serves them all.
+pub(super) fn one_per_program(ids: Vec<String>, statuses: &CliStatusMap) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for id in ids {
+        if !out.iter().any(|first| same_program(statuses, first, &id)) {
+            out.push(id);
+        }
+    }
+    out
+}
+
+/// The live sessions of every provider that runs the program of `id`; `running`: provider id -> live sessions.
+pub(super) fn program_sessions(id: &str, running: &BTreeMap<String, usize>, statuses: &CliStatusMap) -> usize {
+    running.iter().filter(|(other, _)| same_program(statuses, id, other)).map(|(_, count)| count).sum()
+}
+
 /// The package manager a binary belongs to, when its path (links resolved) says so.
 fn owner_of(binary: &str) -> Option<InstallMethod> {
-    let resolved = std::fs::canonicalize(binary).unwrap_or_else(|_| Path::new(binary).to_path_buf());
-    let path = resolved.to_string_lossy().to_lowercase().replace('\\', "/");
+    let path = resolved(binary);
     let has = |part: &str| path.contains(part);
     // Homebrew first: its formulas of npm packages have a node_modules folder too.
     if has("/cellar/") || has("/caskroom/") {
@@ -179,9 +218,38 @@ mod tests {
         assert_eq!(update_method(&[], "/x/y"), None);
     }
 
+    #[test]
+    fn opencode_and_its_endpoints_are_one_program() {
+        use unimux_agents::cli::status::CliStatus;
+        let exe = "C:\\x\\opencode.exe";
+        let mut statuses = CliStatusMap::new();
+        for (id, path) in [
+            ("gemini", "C:\\x\\gemini.cmd"),
+            ("opencode", exe),
+            ("endpoint-lab", "C:/X/opencode.exe"),
+            ("endpoint-own", "D:\\own\\opencode.exe"),
+        ] {
+            statuses.insert(id.into(), CliStatus::found(id, path, Some("1.0.0")));
+        }
+        let ids = ["gemini", "opencode", "endpoint-lab", "endpoint-own"].map(String::from).to_vec();
+        assert_eq!(one_per_program(ids, &statuses), ["gemini", "opencode", "endpoint-own"], "its own binary is its own program");
+        assert_eq!(one_per_program(vec!["endpoint-lab".into()], &statuses), ["endpoint-lab"], "OpenCode itself is turned off");
+
+        // The sessions of one hold the exe of the other.
+        let refused = |id: &str, by: &str| {
+            let running = BTreeMap::from([(by.to_string(), 2), ("gemini".to_string(), 1)]);
+            must_stop_sessions(Os::Windows, exe, InstallMethod::Script, program_sessions(id, &running, &statuses))
+        };
+        assert!(refused("endpoint-lab", "opencode") && refused("opencode", "endpoint-lab"));
+        assert!(!refused("opencode", "endpoint-own") && !refused("endpoint-own", "opencode"));
+        statuses.remove("opencode");
+        assert!(same_program(&statuses, "endpoint-lab", "opencode"), "not known: the registry row decides");
+        assert!(!same_program(&statuses, "endpoint-lab", "qwen"));
+    }
+
     type Log = Arc<Mutex<Vec<String>>>;
 
-    /// Runs the queue with scripted answers of `start`; the log has the starts and the waits.
+    /// Runs the queue with scripted answers of `start`; the log has the starts, the waits and the skipped ones.
     async fn run(
         updates: &Mutex<Updates>,
         answers: Vec<Result<(), StartError>>,
@@ -190,7 +258,7 @@ mod tests {
         let log: Log = Arc::default();
         let answers = Mutex::new(VecDeque::from(answers));
         let waits = Mutex::new(0);
-        let (l, i) = (log.clone(), log.clone());
+        let (l, i, s) = (log.clone(), log.clone(), log.clone());
         let start = move |id: String| {
             l.lock().push(id);
             let answer = answers.lock().pop_front().unwrap_or(Ok(()));
@@ -203,7 +271,8 @@ mod tests {
             on_idle(*waits);
             async {}.boxed()
         };
-        run_queue(updates, start, idle).await;
+        let skipped = move |id: &str, e: StartError| s.lock().push(format!("{id} {}", e.as_str()));
+        run_queue(updates, start, idle, skipped).await;
         Arc::try_unwrap(log).map_or_else(|l| l.lock().clone(), Mutex::into_inner)
     }
 
@@ -214,7 +283,7 @@ mod tests {
         assert!(updates.lock().add(&ids));
         assert!(!updates.lock().add(&ids), "one task works on the queue");
         let log = run(&updates, vec![Err(StartError::Busy), Ok(()), Err(StartError::Running), Ok(())], |_| ()).await;
-        assert_eq!(log, ["gemini", "idle", "gemini", "idle", "qwen", "cline", "idle"]);
+        assert_eq!(log, ["gemini", "idle", "gemini", "idle", "qwen", "qwen running", "cline", "idle"]);
         assert!(updates.lock().add(&ids[..1]), "the next click needs a new task");
     }
 

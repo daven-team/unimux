@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { ModelInfo } from '../../../shared/chat';
 import {
-  hasUpdate, isAbsoluteProgramPath, normalizeDefaultModel, providerDisplayName, statusTone, STATUS_LABEL_KEYS, updatesByOf,
+  hasUpdate, isAbsoluteProgramPath, normalizeDefaultModel, providerDisplayName, providerProgram, statusTone, STATUS_LABEL_KEYS, updatesByOf,
   type ProviderId, type ProviderView,
 } from '../../../shared/providers';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
@@ -98,9 +98,13 @@ function UpdateRequired({ view }: { view: ProviderView }) {
 /** What the last "Aktualizuj" of this page means for the sessions that run. */
 function UpdateNote({ view, update }: { view: ProviderView; update: 'started' | 'running' | null }) {
   const { tr } = useI18n();
-  if (!update || view.runningSessions === 0) return null;
+  const settings = useStore((st) => st.s.settings);
+  // Sessions of other providers that run the same program count too: they are named by the program.
+  const count = view.programSessions ?? view.runningSessions;
+  const name = view.programSessions === undefined ? view.displayName : providerProgram(view.id, settings).name;
+  if (!update || count === 0) return null;
   if (update === 'started') return <Callout tone="info">{tr('Działające sesje użyją nowej wersji po ponownym uruchomieniu.')}</Callout>;
-  return <Callout tone="warning">{tr('Zatrzymaj {count} sesji {name}, aby zaktualizować.', { count: view.runningSessions, name: view.displayName })}</Callout>;
+  return <Callout tone="warning">{tr('Zatrzymaj {count} sesji {name}, aby zaktualizować.', { count, name })}</Callout>;
 }
 
 function UpdatesCard({ id }: { id: ProviderId }) {

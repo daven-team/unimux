@@ -29,7 +29,7 @@ import type { AgentPromptOutcome, AgentPromptRequest } from '../../../shared/age
 import type { McpAppApi, McpAppRequest, McpConfirmRequest, McpSecretRequest } from '../../../shared/mcpApp';
 import type { FeatureFlags } from '../../../shared/features';
 import type { LedgerApi, LedgerChange } from '../../../shared/usageLedger';
-import type { BlockEntry, LatestVersion, ProviderId, ProviderSignInState, ProviderView } from '../../../shared/providers';
+import type { BlockEntry, LatestVersion, ProviderId, ProviderSignInState, ProviderUpdateSkip, ProviderView } from '../../../shared/providers';
 
 export type DetachResult = { ok: true; id: string } | { ok: false; error: string };
 import type { AppState, CellSession, Profile, ProjectDirectory, ProjectFilePreview, SessionInfo, UpdateState, Worktree, WorktreeInspection, WorktreeInspectResult, WorktreeRemoveResult } from '../../../shared/types';
@@ -387,8 +387,11 @@ export interface McApi {
     latest(id?: ProviderId, force?: boolean): Promise<Record<ProviderId, LatestVersion>>;
     /** Updates the CLI in the install terminal; `running`: its sessions must be stopped first. */
     update(id: ProviderId): Promise<InstallStartResult>;
-    /** Updates every enabled provider that has an update, one at a time; answers which ones (one with sessions in the way is left out). */
-    updateAll(): Promise<{ queued: ProviderId[] }>;
+    /**
+     * Updates every enabled provider that has an update, one at a time; providers of the same program (OpenCode and its
+     * endpoints) count once. `skipped`: left out because sessions hold their program.
+     */
+    updateAll(): Promise<{ queued: ProviderId[]; skipped: ProviderId[] }>;
     /** The text of "Copy diagnostics": no secret values, the home folder as `~`. */
     diagnostics(id: ProviderId): Promise<string>;
     /** The CLI versions known to be broken. */
@@ -400,6 +403,8 @@ export interface McApi {
   };
   /** The newest published versions changed (the full map). */
   on(channel: 'providers:versions', cb: (latest: Record<ProviderId, LatestVersion>) => void): () => void;
+  /** A provider queued by `updateAll` could not start its update when its turn came. */
+  on(channel: 'providers:updateSkipped', cb: (skip: ProviderUpdateSkip) => void): () => void;
   /** A provider sign-in moved on (browser opened, done, failed, timed out). */
   on(channel: 'providers:signin', cb: (state: ProviderSignInState) => void): () => void;
 
