@@ -53,7 +53,8 @@
 /* 26px: ROW_HEIGHT in FilePane.tsx (the windowed list counts with it). */
 .sftp-row, .sftp-uprow { display: grid; grid-template-columns: var(--sftp-cols); align-items: center; gap: var(--space-3); box-sizing: border-box; height: 26px; padding: 0 var(--space-4); color: var(--text-secondary); font-size: var(--text-sm); cursor: default; user-select: none; }
 .sftp-row.sftp-columns { flex: none; height: var(--control-h-md); border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle); background: var(--surface-sidebar); }
-.sftp-columns > .ui-button { justify-content: flex-start; padding: 0 var(--space-1); }
+/* The button's own padding and border hang out of the column, so the titles line up with the values under them. */
+.sftp-columns > .ui-button { justify-content: flex-start; margin: 0 calc(-1 * var(--space-1) - 1px); padding: 0 var(--space-1); }
 .sftp-columns > .sftp-col-size { justify-content: flex-end; }
 .sftp-columns > [aria-sort='ascending'] > .ui-icon { transform: rotate(180deg); }
 .sftp-col { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -165,6 +166,13 @@
 .sftp-perms-progress, .sftp-perms-result { display: flex; flex-direction: column; gap: var(--space-3); color: var(--text-secondary); }
 .sftp-perms-errors { max-height: 160px; margin: 0; padding: 0 0 0 var(--space-6); overflow: auto; }
 
+/* A pane with room to spare shows the whole column titles. */
+@container sftp-pane (min-width: 520px) {
+  .sftp-table { --sftp-cols: minmax(96px, 1fr) 128px 60px 72px; }
+}
+@container sftp-pane (min-width: 640px) {
+  .sftp-pane.wide .sftp-table { --sftp-cols: minmax(96px, 1fr) 128px 60px 72px 96px 76px; }
+}
 /* Narrow panes drop the less important columns, track and cells together (the pane is the container). A remote pane of
    about 470 px shows every column; Owner goes first, then Kind, then Permissions; the date goes last. */
 @container sftp-pane (max-width: 469px) {

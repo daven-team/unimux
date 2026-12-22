@@ -15,7 +15,7 @@
 // Later plans add their seeds inside createDemoWorkspace behind their feature switch (the app reads MC_FEATURES, extraEnv).
 // The app gets a scratch home, so it never reads the real profile (~/.claude, ~/.codex, ~/.ssh, its appData).
 import { spawn, execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { createServer as createHttpServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -507,6 +507,12 @@ INSERT INTO orders (customer_id, product_id, quantity, status, ordered_at) SELEC
   scrubAppEnv(env); // never the real login folders or tokens
   const pathKey = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
   env[pathKey] = `${bin}${delimiter}${env[pathKey] ?? ''}`;
+  // GitHub: a stand-in gh, signed out (where.exe exits 1 for "auth token"), so the real one never answers with the user's own
+  // sign-in: it reads the Windows Credential Manager even with a scratch config folder.
+  if (process.platform === 'win32') copyFileSync(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'where.exe'), join(bin, 'gh.exe'));
+  else { writeFileSync(join(bin, 'gh'), '#!/bin/sh\nexit 1\n'); chmodSync(join(bin, 'gh'), 0o755); }
+  env.GH_CONFIG_DIR = join(home, 'gh');
+  for (const key of ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'GH_HOST']) delete env[key];
   let stopped = false;
   return {
     root, data, home, project, bin, env, language,
@@ -666,10 +672,10 @@ export async function selectGrid(app, tabId) {
   await app.until(`document.querySelector(${js(tab)})?.getAttribute('aria-selected') === 'true'`, `tab ${tabId}`, 5000).catch(() => undefined);
 }
 
-/** Closes the file, note and database tabs of the top strip (none of them has unsaved changes here). */
+/** Closes the file, note and database tabs of the top strip. A SQL script asks before its text is lost: it may go. */
 export async function closeFileTabs(app) {
   await app.evaluate(`[...document.querySelectorAll(${js(FILE_TABS)})].forEach((t) => t.querySelector(${js(tid('tab-close'))})?.click())`);
-  await app.until(`!document.querySelector(${js(FILE_TABS)})`, 'file tabs closed', 5000);
+  await app.until(`(document.querySelector(${js(`${tid('dialog-confirm')} [data-value="discard"]`)})?.click(), !document.querySelector(${js(FILE_TABS)}))`, 'file tabs closed', 5000);
 }
 
 /** Shows a panel of the left rail (a click on the tile of the panel already shown would fold it). */

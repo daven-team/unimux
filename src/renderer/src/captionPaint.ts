@@ -10,7 +10,7 @@
 //   (the canvas is Skia as well); symbol size round(10 x scale), stroke round(scale).
 // Pure: it draws on any CanvasRenderingContext2D-like target (the vitest cases use a recording one).
 // 1.3.0: only the background changed: the buttons sit on the chrome colour of the title bar (CAPTION_COLORS.background, the
-// window colour); geometry, glyphs and hit-testing stay those of 1.1.4 (verify-caption.mjs compares the foreground).
+// window colour) and leave the title bar's bottom line to the page (`line`), so it runs on under them; geometry, glyphs and hit-testing stay those of 1.1.4 (verify-caption.mjs compares the foreground).
 
 import { CAPTION_COLORS } from './theme/tokens';
 
@@ -136,9 +136,10 @@ const mix = (a: number, b: number, t: number) => Math.round(a + (b - a) * t);
 
 /**
  * Paints the container into `ctx`, whose pixel (0, 0) is client pixel (`originX`, `originY`). Pixels outside the container are
- * cleared (the page shows through, as around the native overlay).
+ * cleared (the page shows through, as around the native overlay), like the last `line` rows of its background: the bottom line of the
+ * title bar (a hover or press fill still covers it).
  */
-export function paintCaption(ctx: Paint2D, layout: CaptionLayout, state: CaptionState, opts: { originX: number; originY: number; width: number; height: number; windows11: boolean }): void {
+export function paintCaption(ctx: Paint2D, layout: CaptionLayout, state: CaptionState, opts: { originX: number; originY: number; width: number; height: number; windows11: boolean; line?: number }): void {
   const s = layout.scale;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, opts.width, opts.height);
@@ -148,7 +149,7 @@ export function paintCaption(ctx: Paint2D, layout: CaptionLayout, state: Caption
   const layerH = layout.bottom - layout.top;
   // The container's own background (the overlay colour), over its whole layer.
   ctx.fillStyle = BG_COLOR;
-  ctx.fillRect(ox, oy, layerW, layerH);
+  ctx.fillRect(ox, oy, layerW, layerH - (opts.line ?? 0));
   ctx.save();
   ctx.beginPath();
   ctx.rect(ox, oy, layerW, layerH);

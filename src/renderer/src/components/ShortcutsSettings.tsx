@@ -192,18 +192,18 @@ export function ShortcutsSettings() {
                   {source === 'custom' && <Badge tone="accent">{tr('Własny')}</Badge>}
                   {source === 'disabled' && <Badge>{tr('Wyłączony')}</Badge>}
                 </div>
+                {def.rebindable && !active && (
+                  <div className="shortcut-actions">
+                    <Button variant="ghost" size="sm" className="shortcut-optional shortcut-disable" aria-label={`${tr('Wyłącz')}: ${name}`} disabled={source === 'disabled'} onClick={() => commit(def, null)}>{tr('Wyłącz')}</Button>
+                    <Button variant="ghost" size="sm" className="shortcut-optional" aria-label={`${tr('Domyślny')}: ${name}`} disabled={source === 'default' && !problem} onClick={() => reset(def)}>{tr('Domyślny')}</Button>
+                  </div>
+                )}
                 <div className="shortcut-keys">
                   {active
                     ? <Recorder def={def} resolution={resolution} onCommit={(next, swap) => commit(def, next, swap)} onCancel={() => finish(def, tr('Anulowano zmianę skrótu: {name}', { name }))} />
                     : keysOf(def) ? <Kbd combo={keysOf(def)} /> : <span className="shortcut-note">{tr('Brak skrótu')}</span>}
                 </div>
-                {def.rebindable && !active && (
-                  <div className="shortcut-actions">
-                    <Button size="sm" aria-label={`${tr('Zmień')}: ${name}`} onClick={() => setRecording(def.id)}>{tr('Zmień')}</Button>
-                    <Button variant="ghost" size="sm" className="shortcut-optional shortcut-disable" aria-label={`${tr('Wyłącz')}: ${name}`} disabled={source === 'disabled'} onClick={() => commit(def, null)}>{tr('Wyłącz')}</Button>
-                    <Button variant="ghost" size="sm" className="shortcut-optional" aria-label={`${tr('Domyślny')}: ${name}`} disabled={source === 'default' && !problem} onClick={() => reset(def)}>{tr('Domyślny')}</Button>
-                  </div>
-                )}
+                {def.rebindable && !active && <Button size="sm" aria-label={`${tr('Zmień')}: ${name}`} onClick={() => setRecording(def.id)}>{tr('Zmień')}</Button>}
                 {problem && !active && <div className="shortcut-note"><Callout tone="warning">{problemText(problem, labelOf, tr)}</Callout></div>}
                 {!def.rebindable && def.reason && <div className="shortcut-note">{tr('Tego skrótu nie można zmienić.')} {tr(def.reason)}</div>}
               </div>

@@ -169,6 +169,13 @@ export async function openApp(page) {
   await settle(page);
 }
 
+/** Takes away the grids a surface added and brings the seeded one to the front (`openApp` waits for its cells). */
+async function onlyGrid(page) {
+  await page.evaluate(`(window.__mc.useStore.getState().update((st) => ({
+    ...st, projects: st.projects.map((p) => (p.id === 'look' ? { ...p, activeTabId: 'look-grid', tabs: p.tabs.filter((t) => t.id === 'look-grid') } : p)),
+  })), true)`);
+}
+
 /**
  * Page-side source of `token(name)`: the computed colour of a colour token (a probe element takes it as its colour), for the
  * `check` of a surface to compare computed colours with.
@@ -527,6 +534,7 @@ async function openSettings(page, section) {
   await waitFor(page, `!!document.querySelector(${js(tab)})`, 15000, 'the Settings page');
   await page.evaluate(`(document.querySelector(${js(tab)}).click(), true)`);
   await waitFor(page, `document.querySelector(${js(tab)}).getAttribute('aria-selected') === 'true' && !!document.querySelector('[data-settings-row^="${section}."]')`, 20000, `the ${section} settings`);
+  await waitFor(page, `!document.querySelector(${js(`${tid('settings-page')} .ui-skeleton`)})`, 30000, `the lists of the ${section} settings`);
   await settle(page);
   await sleep(200); // The controls have a short colour transition.
 }
@@ -924,8 +932,9 @@ export const SURFACES = [
     },
   },
   {
-    // Plan 02 DS-6.6: the team panel. Two agents with a role in a second grid (never opened, so no CLI starts) and their tasks, only in
-    // this window's copy of the state; the agent of one task is gone, so the banner of the stuck tasks shows.
+    // Plan 02 DS-6.6: the team panel. Two agents with a role in a second grid (never opened, so no CLI starts) and their tasks, saved
+    // with the state. The page clock runs a few minutes ahead, so the agent of the queued task counts as never started and the banner
+    // of the stuck tasks shows (a task of a closed agent does not stay open: the app cancels it).
     id: 'team',
     root: tid('team-panel'),
     allow: ['mask'],
@@ -933,20 +942,22 @@ export const SURFACES = [
       await openApp(page);
       await page.evaluate(`(() => {
         const store = window.__mc.useStore;
+        window.__lookNow ??= Date.now;
+        Date.now = () => window.__lookNow.call(Date) + 5 * 60000;
         const ago = (minutes) => Date.now() - minutes * 60000;
         const cell = (id, name, role) => ({ id, name, profileId: 'look-claude', role });
         const team = { id: 'look-team', name: 'Team', layout: { cols: 2, rows: 1, areas: [{ col: 0, row: 0, colSpan: 1, rowSpan: 1 }, { col: 1, row: 0, colSpan: 1, rowSpan: 1 }] }, cells: [cell('look-lead', 'Lead', 'coordinator'), cell('look-api', 'API', 'worker')] };
         const task = (id, title, status, extra = {}) => ({ id, projectId: 'look', cellId: 'look-api', fromCellId: 'look-lead', title, prompt: 'Read the plan and do this part of it.', status, delivery: 'native', createdAt: ago(20), updatedAt: ago(10), ...extra });
         const message = (id, toCellId, fromCellId, text, extra = {}) => ({ id, projectId: 'look', toCellId, fromCellId, text, delivery: 'native', createdAt: ago(8), ...extra });
-        store.setState((st) => ({ s: {
-          ...st.s,
-          projects: st.s.projects.map((p) => (p.id === 'look' ? { ...p, tabs: [...p.tabs.filter((t) => t.id !== 'look-team'), team] } : p)),
+        store.getState().update((st) => ({
+          ...st,
+          projects: st.projects.map((p) => (p.id === 'look' ? { ...p, tabs: [...p.tabs.filter((t) => t.id !== 'look-team'), team] } : p)),
           automation: {
             paused: false,
             tasks: [
               task('look-t1', 'Orders endpoint with paging', 'in_progress'),
               task('look-t2', 'Validate the query parameters', 'blocked', { blockedReason: 'The schema of the filter is not decided yet.' }),
-              task('look-t3', 'Tests for the orders endpoint', 'queued', { cellId: 'look-gone', dependsOn: ['look-t1'] }),
+              task('look-t3', 'Tests for the orders endpoint', 'queued', { dependsOn: ['look-t1'] }),
               task('look-t4', 'Read the old client', 'completed', { result: { summary: 'The client never sent the page size.', files: ['src/client.ts'], tests: ['npm test: 12 passed'], branch: 'orders', commit: 'abc1234' } }),
               task('look-t5', 'Port the reports page', 'cancelled'),
             ],
@@ -956,7 +967,7 @@ export const SURFACES = [
               { id: 'look-e2', projectId: 'look', cellId: 'look-api', action: 'task_blocked', detail: 'Validate the query parameters', createdAt: ago(10) },
             ],
           },
-        } }));
+        }));
         localStorage.setItem('mc-automation-height-v1', '420');
         store.getState().setUi({ automationOpen: true });
         return true;
@@ -966,6 +977,10 @@ export const SURFACES = [
       await waitFor(page, `!!document.querySelector(${js(tid('team-detail'))})`, 10000, 'the task detail');
       await settle(page);
       await sleep(200); // The row and button colours have a short transition.
+    },
+    async close(page) {
+      await page.evaluate(`(Date.now = window.__lookNow, delete window.__lookNow, window.__mc.useStore.getState().setUi({ automationOpen: false }), true)`);
+      await onlyGrid(page);
     },
     async check(page) {
       const out = await page.evaluate(`(async () => {
@@ -988,6 +1003,8 @@ export const SURFACES = [
         }
         panel.querySelector(${js(tid('team-tab-agents'))}).click();
         await frames();
+        const never = panel.querySelector('[data-testid="team-run-look-api"][data-state="never-started"] .smark');
+        if (!never || getComputedStyle(never).color !== token('--status-danger')) out.push('the mark of the agent that never started is not --status-danger');
         const lefts = [...panel.querySelectorAll(${js(tidStart('team-mcp-'))})].map((b) => Math.round(b.getBoundingClientRect().left));
         if (lefts.length !== 2 || lefts[0] !== lefts[1]) out.push('the MCP badges are not in one column: ' + lefts.join(', '));
         panel.querySelector(${js(tid('team-tab-tasks'))}).click();
@@ -997,7 +1014,7 @@ export const SURFACES = [
         await frames();
         if (!panel.querySelector(${js(tid('team-detail'))})) out.push('the detail of the open task is gone after the tabs');
         const stuck = panel.querySelector(${js(`${tid('team-task-look-t3')} .smark`)});
-        if (!stuck || getComputedStyle(stuck).color !== token('--status-danger')) out.push('the mark of the task whose agent is gone is not --status-danger');
+        if (!stuck || getComputedStyle(stuck).color !== token('--status-danger')) out.push('the mark of the task whose agent never started is not --status-danger');
         return out;
       })()`);
       await settle(page);
@@ -1521,7 +1538,7 @@ export const SURFACES = [
     },
   },
   {
-    // Plan 02 DS-6.5: the connecting card of an SSH cell with its host key question. Last: it opens a grid of its own.
+    // Plan 02 DS-6.5: the connecting card of an SSH cell with its host key question, in a grid of its own (closed again after).
     id: 'ssh-connect',
     root: tid('ssh-card'),
     async open(page, ctx) {
@@ -1534,11 +1551,14 @@ export const SURFACES = [
       await waitFor(page, question, 30000, 'the host key question in the card');
       await settle(page);
     },
+    async close(page) { await onlyGrid(page); },
   },
   // Plan 02 DS-6.7: the Settings page, one surface per section.
   ...SETTINGS_SECTIONS.map((section) => ({
     id: `settings-${section}`,
     root: tid('settings-page'),
+    // The previews of the terminal themes of SSH hosts show the colours of those themes.
+    ...(section === 'ssh' ? { allow: ['.ssh-theme-preview'] } : {}),
     open: (page) => openSettings(page, section),
     check: (page) => checkSettings(page, section),
   })),
@@ -1627,10 +1647,24 @@ export const SURFACES = [
     check: (page) => page.evaluate(`document.activeElement?.id === 'setup-language' ? [] : ['the focus is on ' + (document.activeElement?.id || document.activeElement?.tagName)]`),
   },
   {
-    // Plan 02 DS-6.8: the main area without a project.
+    // Plan 02 DS-6.8: the main area without a project. A real change of the state (the app sends its own state again after a change it did
+    // not make), taken back by `close`.
     id: 'start',
     root: tid('start-screen'),
-    open: (page) => breakStore(page, '(s) => ({ ...s, projects: [], activeProjectId: null })', 'start-screen'),
+    async open(page) {
+      await openApp(page);
+      await page.evaluate(`(() => {
+        const store = window.__mc.useStore.getState();
+        window.__lookProjects = store.s.projects;
+        store.update((st) => ({ ...st, projects: [], activeProjectId: null }));
+        return true;
+      })()`);
+      await waitFor(page, `!!document.querySelector(${js(tid('start-screen'))})`, 20000, 'the start screen');
+      await settle(page);
+    },
+    async close(page) {
+      await page.evaluate(`(window.__mc.useStore.getState().update((st) => ({ ...st, projects: window.__lookProjects, activeProjectId: 'look' })), true)`);
+    },
   },
   {
     // Plan 02 DS-6.8: the window that failed to draw: the state throws on a field that only the frame of the window reads, so its

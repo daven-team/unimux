@@ -107,7 +107,7 @@ describe('the sign-in dialog', () => {
 });
 
 describe('the install dialog', () => {
-  it('chooses a method, runs it, and only its own button ends a running install', async () => {
+  it('chooses a method, runs it, and only a confirmed stop ends a running install', async () => {
     await open({ install: { cli: 'claude', locked: false } });
     expect([isDialog('dialog-install'), document.activeElement === tid('dialog-install')]).toEqual([['dialog', 'true'], true]);
     const radios = all('[data-testid="dialog-install"] input[type="radio"]') as HTMLInputElement[];
@@ -115,9 +115,14 @@ describe('the install dialog', () => {
     expect(await axeViolations(tid('dialog-install')!)).toEqual([]);
     await click(tid('dialog-install-install'));
     expect(mc.startInstall).toHaveBeenCalledWith({ cli: 'claude', method: 'native' });
-    expect([!!tid('auth-terminal'), tid('dialog-install-close'), store.getUi().install.locked]).toEqual([true, null, true]);
+    expect([!!tid('auth-terminal'), store.getUi().install.locked]).toEqual([true, true]);
     await press(tid('dialog-install')!, 'Escape');
     expect([!!tid('dialog-install'), store.getUi().dialog]).toEqual([true, null]);
+    // The X stays and asks, like the stop button; a refusal lets the install run on.
+    await click(tid('dialog-install-close'));
+    expect(tid('dialog-confirm')).not.toBeNull();
+    await click(tid('confirm-cancel'));
+    expect([!!tid('dialog-install'), mc.cancelInstall.mock.calls.length]).toEqual([true, 0]);
     await click(tid('dialog-install-stop'));
     expect(tid('dialog-confirm')).not.toBeNull();
     await click(document.querySelector('[data-value="stop"]'));

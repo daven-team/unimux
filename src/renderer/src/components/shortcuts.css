@@ -4,15 +4,18 @@
 .shortcuts-toolbar > .ui-search-field { flex: 1 1 220px; width: auto; }
 .shortcut-group { display: flex; flex-direction: column; }
 .shortcut-group-title { margin: 0 0 var(--space-2); color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-semibold); }
-.shortcut-row { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(130px, auto) auto; align-items: center; gap: var(--space-3) var(--space-5); padding: var(--space-3) 0; }
+.shortcut-row { display: grid; grid-template-columns: minmax(150px, 1fr) auto minmax(130px, auto) auto; align-items: center; gap: var(--space-3) var(--space-5); padding: var(--space-3) 0; }
 .shortcut-row + .shortcut-row { border-top: 1px solid var(--border-subtle); }
 .shortcut-row > .shortcut-note { grid-column: 1 / -1; }
 .shortcut-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); min-width: 0; color: var(--text-primary); font-size: var(--text-md); }
 .shortcut-problem { display: inline-flex; color: var(--status-warning); }
 .shortcut-keys { display: flex; align-items: center; justify-content: flex-end; min-width: 0; }
+/* The recorder, or the keys of a fixed shortcut: no actions around them. */
+.shortcut-keys:nth-child(2) { grid-column: 2 / -1; }
 .shortcut-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 /* 1.0.7: one visible action per row. "Wyłącz" shows while the row is hovered or holds the focus, "Domyślny" only when the
-   shortcut differs from its default; neither moves the row. */
+   shortcut differs from its default; both sit before the keys, so "Zmień" ends every row at the same edge and the room kept
+   for them reads as the space after the name. */
 .shortcut-optional:disabled { visibility: hidden; }
 .shortcut-row:not(:hover, :focus-within) .shortcut-disable { opacity: 0; }
 .shortcut-note { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
@@ -27,6 +30,7 @@
 .shortcut-conflict .ui-kbd { margin-right: var(--space-2); }
 .shortcut-conflict-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-4); }
 @container (max-width: 520px) {
-  .shortcut-row { grid-template-columns: 1fr; }
-  .shortcut-keys, .shortcut-actions { justify-content: flex-start; }
+  .shortcut-row { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .shortcut-name { grid-column: 1 / -1; }
+  .shortcut-keys:nth-child(2) { grid-column: 1 / -1; justify-content: flex-start; }
 }

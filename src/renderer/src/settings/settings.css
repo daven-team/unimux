@@ -101,6 +101,10 @@
   .settings-content { max-width: none; padding: 0 var(--space-2) var(--space-6) 0; }
   .settings-content h2 { margin-bottom: var(--space-6); font-size: var(--text-xl); }
 }
+/* A long label of a single button is not cut while the text beside it can wrap. */
+@container (min-width: 431px) {
+  .setting-control:has(> .ui-button:only-child) { flex-shrink: 0; max-width: 60%; }
+}
 @container (max-width: 430px) {
   .setting-row { flex-wrap: wrap; gap: var(--space-4); }
   .setting-copy { flex-basis: 100%; }
