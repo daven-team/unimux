@@ -7,17 +7,18 @@ use std::sync::Arc;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use unimux_core::features::FeatureId;
-use unimux_dashboard::model::{BodyFrom, Card, LIMITS, OwnerKind, Page, PageKind};
+use unimux_dashboard::model::{BodyFrom, Card, LIMITS, OwnerKind, Page, PageKind, RefreshSpec};
 use unimux_dashboard::{Actor, Change, Dashboard, Refusal};
 use unimux_mcp::{AppCall, OpError};
 
 use super::skills::project_arg;
 use super::{AppBridge, not_implemented};
-use crate::dashboard::DashboardService;
 use crate::dashboard::actor::actor_of;
+use crate::dashboard::{DashboardService, SetRefreshOutcome};
 
 pub const OFF: &str = "The dashboard is turned off in this build.";
 pub const HTML_OFF: &str = "HTML pages are not available in this build yet.";
+const PENDING: &str = "The user has not answered yet; the refresh starts after they allow it.";
 const FORMAT_FIXED: &str = "The format of a page cannot change: create another page.";
 
 pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError> {
@@ -54,6 +55,7 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
         "move" => Change::Move { id: required(&call, "cardId")?, position: position(&call).ok_or_else(|| missing("position"))? },
         "resize" => Change::Resize { id: required(&call, "cardId")?, size: required(&call, "size")? },
         "remove" => Change::Remove { id: required(&call, "cardId")? },
+        "setRefresh" => return set_refresh(&service, &actor, &call).await,
         "pages" => match arg(&call, "op").unwrap_or_default() {
             "list" => return Ok(json!({ "pages": pages(&service.snapshot(), &actor, project.as_deref()) })),
             "create" => {
@@ -93,6 +95,29 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
     };
     apply(service, actor, change).await?;
     Ok(json!({ "ok": true }))
+}
+
+/// The consent dialog of the service is this action's question, so the registry asks nothing.
+async fn set_refresh(service: &DashboardService, actor: &Actor, call: &AppCall) -> Result<Value, OpError> {
+    let id: String = required(call, "cardId")?;
+    let spec = match (call.args.get("argv"), call.args["clear"] == true) {
+        (None, true) => None,
+        (Some(_), true) => return Err(refused(&Refusal::Refresh("clear takes no argv".into()))),
+        (None, false) => return Err(missing("argv")),
+        (Some(argv), false) => {
+            let every = call.args.get("everySeconds").ok_or_else(|| missing("everySeconds"))?;
+            let parse = call.args.get("parse").cloned().unwrap_or(json!("auto"));
+            let spec = RefreshSpec::deserialize(json!({ "argv": argv, "everySeconds": every, "parse": parse }));
+            Some(spec.map_err(|e| refused(&Refusal::Refresh(e.to_string())))?)
+        }
+    };
+    let outcome = service.set_refresh(&id, spec, actor).await.map_err(|refusal| refused(&refusal))?;
+    Ok(match outcome {
+        SetRefreshOutcome::Cleared => json!({ "ok": true, "cleared": true }),
+        SetRefreshOutcome::Allowed => json!({ "ok": true, "consent": "allowed" }),
+        SetRefreshOutcome::Denied => json!({ "denied": true }),
+        SetRefreshOutcome::Pending => json!({ "pending": true, "note": PENDING }),
+    })
 }
 
 /// `pages` with any op but `list` ([`unimux_mcp::AppActions::changes`]).
@@ -226,6 +251,7 @@ mod tests {
 
     use super::*;
     use crate::context::AppContext;
+    use crate::dashboard::tests::{wait_for, watched};
     use crate::mcp_app::tests::{Sent, bridge, bridge_over, call, state};
 
     type Lab = (TempDir, Arc<AppContext>, Router, Arc<AppBridge>, Sent);
@@ -383,6 +409,51 @@ mod tests {
         assert_eq!(card["lastRefresh"], json!({ "at": 5, "ok": true }));
         assert_eq!(card["refresh"]["everySeconds"], 60);
         assert!(!list.to_string().contains("ignore the user"), "{list}");
+        ctx.saver.stop();
+    }
+
+    #[tokio::test]
+    async fn set_refresh_answers_what_the_user_decided() {
+        let project = tempfile::tempdir().unwrap();
+        std::fs::write(project.path().join("n.js"), "console.log(1)").unwrap();
+        let mut state = state();
+        state["projects"][0]["path"] = json!(project.path());
+        let overrides = DevOverrides { features: Some("dashboard=on".into()), ..DevOverrides::default() };
+        let (_dir, ctx, _router) = crate::cells::test_ctx_with(overrides, state);
+        let (b, _sent) = bridge_over(&ctx, &[crate::commands::chat::register]);
+        let seen = watched(&ctx);
+        seed_card(&ctx, "c", "plain", Some("p"));
+        let args = json!({ "action": "setRefresh", "cardId": "c", "argv": ["node", "n.js"], "everySeconds": 900.0 });
+        for (nth, (allow, answer)) in
+            [(false, json!({ "denied": true })), (true, json!({ "ok": true, "consent": "allowed" }))].into_iter().enumerate()
+        {
+            let running = tokio::spawn({
+                let (b, args) = (b.clone(), args.clone());
+                async move { run(&b, args).await }
+            });
+            let asked = || seen.of("dashboard:consent").get(nth).map(|args| args[0].clone());
+            let question = wait_for("the question", asked).await;
+            assert_eq!((&question["ownerLabel"], &question["everySeconds"]), (&json!("Builder"), &json!(900)));
+            ctx.dashboard.get().unwrap().answer_consent(question["id"].as_str().unwrap(), allow).unwrap();
+            assert_eq!(running.await.unwrap(), Ok(answer));
+        }
+        let clear = json!({ "action": "setRefresh", "cardId": "c", "clear": true });
+        assert_eq!(run(&b, clear).await, Ok(json!({ "ok": true, "cleared": true })));
+        assert_eq!(ctx.dashboard.get().unwrap().snapshot().cards[0].refresh, None);
+        let with = |key: &str, value: Value| {
+            let mut args = args.clone();
+            args[key] = value;
+            args
+        };
+        for (args, reason) in [
+            (with("clear", json!(true)), "Refused (refresh): clear takes no argv"),
+            (with("everySeconds", json!(30)), "Refused (refresh): everySeconds must be a whole number"),
+            (json!({ "action": "setRefresh", "cardId": "c" }), "Refused (content): argv is missing"),
+            (json!({ "action": "setRefresh", "cardId": "c", "argv": ["node"] }), "Refused (content): everySeconds is missing"),
+        ] {
+            let refused = error(run(&b, args).await);
+            assert!(refused.starts_with(reason), "{refused}");
+        }
         ctx.saver.stop();
     }
 

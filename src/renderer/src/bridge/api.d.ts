@@ -28,7 +28,7 @@ import type { CaptionArea, CaptionLabels, CaptionPointer } from '../../../shared
 import type { AgentPromptOutcome, AgentPromptRequest } from '../../../shared/agentPrompt';
 import type { McpAppApi, McpAppRequest, McpConfirmRequest, McpSecretRequest } from '../../../shared/mcpApp';
 import type { FeatureFlags } from '../../../shared/features';
-import type { DashboardApi } from '../../../shared/dashboard';
+import type { ConsentRequest, DashboardApi } from '../../../shared/dashboard';
 import type { CatalogApi } from '../../../shared/catalog';
 import type { SkillsApi } from '../../../shared/skills';
 import type { McpServersApi } from '../../../shared/mcpServers';
@@ -446,6 +446,8 @@ export interface McApi {
   dashboard: DashboardApi;
   /** The dashboard changed (to this revision); read it again with `dashboard.get`. */
   on(channel: 'dashboard:changed', cb: (revision: number) => void): () => void;
+  /** A script needs the user's consent, or a question about one is over (`done`). */
+  on(channel: 'dashboard:consent', cb: (request: ConsentRequest) => void): () => void;
 
   // ---- catalog (1.3.0) ----
   /** The agent definitions: files of the unimux folder, the user's Claude folder and the projects, and the built-in agents. */

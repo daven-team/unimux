@@ -101,6 +101,7 @@ export function createMcApi(t: McTransport): McApi {
     dashboard: {
       get: () => t.invoke('dashboard:get'),
       userChange: (change) => t.invoke('dashboard:change', change),
+      answerConsent: (id, allow) => t.invoke('dashboard:consent:answer', id, allow),
       pageUrl: (pageId, run) => t.invoke('dashboard:pageUrl', pageId, run),
     },
     // ---- catalog (1.3.0) ----

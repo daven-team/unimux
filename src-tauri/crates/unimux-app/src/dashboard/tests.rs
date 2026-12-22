@@ -19,7 +19,15 @@ impl Guard for Open {
 
 /// Records every event as `(label, name, arguments)`.
 #[derive(Default)]
-struct Seen(Mutex<Vec<(String, String, Value)>>);
+pub(crate) struct Seen(Mutex<Vec<(String, String, Value)>>);
+
+impl Seen {
+    /// The arguments of the events of a name.
+    pub(crate) fn of(&self, event: &str) -> Vec<Value> {
+        self.0.lock().iter().filter(|(_, name, _)| name == event).map(|(.., args)| args.clone()).collect()
+    }
+}
+
 impl EventSink for Seen {
     fn app_windows(&self) -> Vec<String> {
         vec!["main".into(), "detached-1".into()]
@@ -37,6 +45,36 @@ pub(super) struct Rig {
 
 /// A context over a scratch data dir with `features` as MC_FEATURES, and a router with the dashboard channels.
 pub(super) fn rig(features: &str) -> Rig {
+    rig_over(features, json!({"version": 1, "projects": []}))
+}
+
+/// [`rig`] over `state`, with a started service whose events are recorded.
+pub(super) fn rig_with(features: &str, state: Value) -> (Rig, Arc<Seen>) {
+    let rig = rig_over(features, state);
+    let seen = watched(&rig.ctx);
+    (rig, seen)
+}
+
+/// Gives a context a service whose events are recorded.
+pub(crate) fn watched(ctx: &Arc<AppContext>) -> Arc<Seen> {
+    let seen = Arc::new(Seen::default());
+    assert!(ctx.dashboard.set(DashboardService::new(ctx, Arc::new(Events::new(seen.clone())))).is_ok());
+    seen
+}
+
+/// Waits for what another task does.
+pub(crate) async fn wait_for<T>(what: &str, found: impl Fn() -> Option<T>) -> T {
+    let started = Instant::now();
+    loop {
+        if let Some(found) = found() {
+            return found;
+        }
+        assert!(started.elapsed() < Duration::from_secs(30), "no {what}");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+fn rig_over(features: &str, state: Value) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let ctx = AppContext::new(
         dir.path().to_path_buf(),
@@ -44,7 +82,7 @@ pub(super) fn rig(features: &str) -> Rig {
         Arc::new(RollingLog::crash_log(dir.path())),
         Arc::new(StartupTimer::new(Instant::now())),
         Arc::new(StartupLog::new(dir.path().join("startup.log"), "")),
-        json!({"version": 1, "projects": []}),
+        state,
     );
     let mut builder = RouterBuilder::new(Contract::embedded());
     crate::commands::dashboard::register(&mut builder, &ctx);
@@ -70,7 +108,7 @@ fn text(markdown: &str) -> CardBody {
     CardBody::Text { markdown: markdown.into() }
 }
 
-fn add(id: &str) -> Change {
+pub(super) fn add(id: &str) -> Change {
     Change::Add {
         id: id.into(),
         project_id: Some("p".into()),
@@ -92,11 +130,8 @@ fn ids(dashboard: &Value) -> Vec<&str> {
 
 #[tokio::test]
 async fn user_changes_go_through_apply_and_emit_the_revision() {
-    let rig = rig("dashboard=on");
-    let seen = Arc::new(Seen::default());
-    let events = Arc::new(Events::new(seen.clone()));
-    let service = DashboardService::new(&rig.dir.path().join("dashboard"), events, rig.ctx.crash.clone());
-    assert!(rig.ctx.dashboard.set(service.clone()).is_ok());
+    let (rig, seen) = rig_with("dashboard=on", json!({"version": 1, "projects": []}));
+    let service = rig.ctx.dashboard.get().unwrap().clone();
     service.apply(add("a"), &agent()).unwrap();
     service.apply(add("b"), &agent()).unwrap();
     seen.0.lock().clear();

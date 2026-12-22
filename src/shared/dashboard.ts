@@ -131,12 +131,44 @@ export type UserChange =
 
 export type ApplyResult = { ok: true; dashboard: Dashboard } | { ok: false; refusal: Refusal };
 
+/** A file of a script as the consent dialog shows it: its text (only the start when `truncated`), nothing when it is no text. */
+export type ConsentFile = { path: string; text: string; bytes: number; truncated: boolean; binary: boolean };
+
+/** The question before a script may run (`dashboard:consent`), or `done` when it no longer matters (the dialog drops it). */
+export type ConsentRequest =
+  | { id: string; done: true }
+  | {
+      id: string;
+      done?: undefined;
+      /** `card:<id>`, `routine:<id>` or `workflow:<runId>:<stepId>`. */
+      subject: string;
+      /** `changed`: the user allowed another content before. */
+      reason: 'new' | 'changed';
+      ownerLabel: string;
+      cardId?: string;
+      cardTitle?: string;
+      everySeconds?: number;
+      argv: string[];
+      /** The absolute path of the program. */
+      interpreter: string;
+      projectRoot: string;
+      files: ConsentFile[];
+    };
+
+/** "30 min", "1 godz.", "90 s" in the UI language. */
+export function intervalText(seconds: number, language: string): string {
+  const [value, unit] = seconds % 3600 === 0 ? [seconds / 3600, 'hour'] : seconds % 60 === 0 ? [seconds / 60, 'minute'] : [seconds, 'second'];
+  return new Intl.NumberFormat(language, { style: 'unit', unit, unitDisplay: 'short' }).format(value);
+}
+
 /** window.mc.dashboard (contract 7.7). */
 export interface DashboardApi {
   /** The whole dashboard; with the `dashboard` switch off an empty read-only one. */
   get(): Promise<Dashboard>;
   /** What the user may do with a card; everything else is refused with `notOwner`. */
   userChange(change: UserChange): Promise<ApplyResult>;
+  /** Answers a `dashboard:consent` question. Rejects when the consent could not be saved; the question is then still open. */
+  answerConsent(id: string, allow: boolean): Promise<void>;
   /**
    * The address of an HTML page for a sandboxed frame; null for any other page or with the `htmlPages` switch off. `run`
    * (only after the user's click) gives a new address under which the page's scripts run, and ends the previous one.

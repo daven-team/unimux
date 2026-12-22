@@ -226,6 +226,7 @@ const MCP_TRANSPORTS: &[&str] = &["stdio", "http"];
 /// Full access is the user's to give.
 const AGENT_PERMISSIONS: &[&str] = &["ask", "auto"];
 const CARD_SIZES: &[&str] = &["small", "wide", "tall", "large", "full", "fullTall"];
+const PARSE_MODES: &[&str] = &["auto", "json", "text"];
 const PAGE_OPS: &[&str] = &["list", "create", "update", "remove"];
 const PAGE_FORMATS: &[&str] = &["markdown", "html"];
 
@@ -606,6 +607,19 @@ pub static APP_ACTIONS: &[ActionDef] = &[
     write("dashboard", "move", C, &[req("cardId", Id), req("position", Int)]),
     write("dashboard", "resize", C, &[req("cardId", Id), req("size", Choice(CARD_SIZES))]),
     write("dashboard", "remove", C, &[req("cardId", Id)]),
+    // The handler asks: the consent dialog shows the script itself.
+    once(
+        "dashboard",
+        "setRefresh",
+        C,
+        &[
+            req("cardId", Id),
+            opt("argv", Strings),
+            opt("everySeconds", Int),
+            opt("parse", Choice(PARSE_MODES)),
+            opt("clear", Bool),
+        ],
+    ),
     // A read here; every op but `list` is a change (`AppActions::changes`).
     read(
         "dashboard",
@@ -705,6 +719,10 @@ fn name_doc(name: &str) -> Option<&'static str> {
         "request" => "the user's words that asked for this card",
         "size" => "small 1x1, wide 2x1, tall 1x2, large 2x2, full 4x2, fullTall 4x4",
         "position" => "0-based place among the cards",
+        "argv" => "program and arguments, no shell; keep scripts in .unimux/dashboard",
+        "everySeconds" => "at least 60",
+        "parse" => "script output (default auto)",
+        "clear" => "remove the refresh",
         "op" => "pages operation",
         "pageId" => "page ID from pages list",
         "format" => "markdown or html (html shows in a sandbox, scripts off until the user runs it)",

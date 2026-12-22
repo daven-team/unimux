@@ -56,6 +56,24 @@ pub const NOT_IMPLEMENTED: &str = "This action is not available in this version 
 /// The caller a core action runs as: the main window (the guard admits it like the UI's own calls).
 const MAIN_URL: &str = "http://tauri.localhost/";
 
+/// The main window comes up (or shows offscreen) for a question an agent waits on.
+pub fn focus_main(ctx: &Arc<AppContext>) -> Focus {
+    let c = Arc::downgrade(ctx);
+    Arc::new(move || {
+        let Some(ctx) = c.upgrade() else { return };
+        let Some(window) = ctx.app().and_then(|app| tauri::Manager::get_webview_window(app, crate::windows::MAIN)) else {
+            return;
+        };
+        if ctx.overrides.offscreen {
+            crate::windows::show_offscreen(&window);
+        } else {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    })
+}
+
 /// What a group handler answers for an action of the registry it has no handler for (every_core_ssh_action_has_a_handler
 /// and the TS registry test keep that from happening).
 pub fn not_implemented() -> OpError {
@@ -93,21 +111,7 @@ impl AppBridge {
     pub fn for_app(ctx: &Arc<AppContext>, automation: &Arc<AutomationService>) -> Arc<Self> {
         let events = ctx.events.clone();
         let emit: Emit = Arc::new(move |event, payload| events.emit(Scope::Main, event, vec![payload]));
-        let c = Arc::downgrade(ctx);
-        let focus: Focus = Arc::new(move || {
-            let Some(ctx) = c.upgrade() else { return };
-            let Some(window) = ctx.app().and_then(|app| tauri::Manager::get_webview_window(app, crate::windows::MAIN)) else {
-                return;
-            };
-            if ctx.overrides.offscreen {
-                crate::windows::show_offscreen(&window);
-            } else {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
-        });
-        Self::new(ctx, Some(automation), emit, focus)
+        Self::new(ctx, Some(automation), emit, focus_main(ctx))
     }
 
     /// The automation service (None in tests without one).
@@ -219,6 +223,9 @@ impl AppBridge {
     pub fn window_ready(&self) {
         self.window.set_ready(true);
         self.dialogs.replay();
+        if let Some(dashboard) = self.ctx.upgrade().and_then(|ctx| ctx.dashboard.get().cloned()) {
+            dashboard.replay_consents();
+        }
     }
 }
 

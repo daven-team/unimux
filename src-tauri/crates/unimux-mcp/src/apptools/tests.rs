@@ -374,7 +374,7 @@ async fn help_explains_a_group_with_its_actions() {
 fn the_dashboard_group_lists_its_actions_and_takes_json_bodies() {
     let find = super::find;
     assert!(super::is_group("dashboard"));
-    assert_eq!(schema::action_names("dashboard"), ["list", "add", "update", "move", "resize", "remove", "pages"]);
+    assert_eq!(schema::action_names("dashboard"), ["list", "add", "update", "move", "resize", "remove", "setRefresh", "pages"]);
     let add = schema::action_schema(find("dashboard", "add").unwrap());
     let card = json!({"action":"add","title":"T","request":"r","size":"wide","body":{"kind":"text","markdown":"x"}});
     assert_eq!(add.parse(&card).unwrap()["body"], card["body"]);
@@ -385,6 +385,7 @@ fn the_dashboard_group_lists_its_actions_and_takes_json_bodies() {
     assert!(pages.parse(&page(524_288)).is_ok() && pages.parse(&page(524_289)).is_err());
     let help = schema::help("dashboard").unwrap();
     assert!(help.contains("pages {op") && help.contains("\"kind\":\"table\""), "{help}");
+    assert!(help.contains("setRefresh {cardId") && help.contains("A refresh never calls a model."), "{help}");
 }
 
 #[tokio::test]

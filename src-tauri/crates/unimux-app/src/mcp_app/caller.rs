@@ -74,13 +74,22 @@ fn cell_caller(state: &Value, cell: &str) -> Option<Caller> {
     })
 }
 
+/// What the dialogs call a cell; `None` for one that is gone.
+pub fn cell_name(state: &Value, cell: &str) -> Option<String> {
+    cell_caller(state, cell).map(|c| c.name)
+}
+
+/// What the dialogs call a thread: its title, else its agent.
+pub fn thread_name(t: &ChatThread) -> String {
+    if t.title.trim().is_empty() { t.agent_ref.clone() } else { t.title.trim().to_string() }
+}
+
 async fn thread_caller(bridge: &AppBridge, id: &str) -> Option<Caller> {
     let t = threads(bridge, None).await.into_iter().find(|t| t.id.0 == id)?;
-    let name = if t.title.trim().is_empty() { t.agent_ref.clone() } else { t.title.trim().to_string() };
     Some(Caller {
         kind: CallerKind::Thread,
+        name: thread_name(&t),
         id: t.id.0,
-        name,
         color: None,
         project_id: Some(t.project_id).filter(|p| !p.is_empty()),
         depth: t.spawn.as_ref().map_or(0, |s| s.depth),

@@ -10,7 +10,8 @@ pub const CARDS_HELP: &str = r##"A card's body is one of these (caption, change,
 {"kind":"table","columns":["Branch","Status"],"rows":[["main","ok"],["dev",null]]}
 {"kind":"text","markdown":"**Release** is ready."}
 direction: up, down, flat. tone: ok, warning, danger, neutral. shape: bar, ring.
-At most: 60 cards, 30 pages, title 80 characters, request 500, value 40, caption 120, trend 2 to 60 numbers, 2 to 4 items, table 50 rows and 12 columns, markdown 2000."##;
+At most: 60 cards, 30 pages, title 80 characters, request 500, value 40, caption 120, trend 2 to 60 numbers, 2 to 4 items, table 50 rows and 12 columns, markdown 2000.
+setRefresh runs a script of the project (cwd: the project folder) on an interval and shows its output as the card's body: JSON of the body, or plain text. The user must allow the exact script first, and again after every change of it. A refresh never calls a model."##;
 
 pub const CHARTS_HELP: &str = r#"A chart is plain text: a few "key: value" lines, then CSV. It is the source of a chart card, or a fenced block with the language chart in a Markdown page or an answer.
 Keys, all optional: type (bar, line, area, donut, stackedBar; default bar), title, unit (shown with the values, e.g. ms, USD), x (the column with the labels; default the first), stack (normal or percent, for stackedBar).

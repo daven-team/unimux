@@ -59,6 +59,8 @@ import { clampSplitRatio } from '../../shared/splitView';
 import { SplitDivider } from './components/SplitDivider';
 import { FileDropZone } from './components/FileDropZone';
 import { McpAppDialog } from './components/McpAppDialog';
+import { ConsentDialogHost } from './dashboard/ConsentDialogHost';
+import { initConsentQueue } from './dashboard/consentQueue';
 import { isWindowShown, onWindowShown } from './windowShown';
 import { mainSurface } from '../../shared/mainSurface';
 import { useAppMode } from './shell/appModeActions';
@@ -198,6 +200,7 @@ async function bootRest(mcpInfo: Awaited<ReturnType<typeof window.mc.getMcpInfo>
   bootStep(initOpenFromOs);
   // 1.2.8: the unimux tools for agents: their dialogs first, then the window says it runs their window actions.
   bootStep(initMcpDialogs);
+  bootStep(initConsentQueue);
   bootStep(initMcpApp);
   window.mc.on('cell:restarted', (cellId) => { terminals.prepareSpawn(cellId); terminals.syncSize(cellId); });
   window.mc.on('cell:hook', (cellId, event, info) => handleCellHook(cellId, event, info));
@@ -315,6 +318,7 @@ const modals = <ErrorBoundary name="modals" fallback={(retry) => <PanelFallback 
 const contextMenuHost = <ContextMenuHost />;
 const agentEditorHost = <AgentEditorHost />;
 const mcpAppDialog = <ErrorBoundary name="mcp-app" fallback={() => null}><McpAppDialog /></ErrorBoundary>;
+const consentDialog = <ErrorBoundary name="dashboard-consent" fallback={() => null}><ConsentDialogHost /></ErrorBoundary>;
 const tabSwitcher = <ErrorBoundary name="tab-switcher" fallback={() => null}><TabSwitcher /></ErrorBoundary>;
 
 export function App() {
@@ -444,6 +448,7 @@ export function App() {
       <div className="app-width-scope" style={sidebarWidthVar}>{modals}</div>
       {agentEditorHost}
       {mcpAppDialog}
+      {consentDialog}
       {contextMenuHost}
     </div>
   );
