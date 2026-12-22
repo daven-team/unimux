@@ -409,6 +409,7 @@ async fn check_script_can_skip_the_turn() {
     d.set_now(utc(2027, 1, 5, 9, 0));
     e.tick().await;
     assert_eq!(outcomes(&e)[1], (RunStatus::Failed, Some("checkScript".into())));
+    assert!(d.notifications.lock()[0].ends_with(": Skrypt nie powiódł się."), "{:?}", d.notifications.lock());
     assert!(d.turns().is_empty() && d.fired.lock().is_empty());
 
     d.set_script(outcome(true, "{\"wake\": false}\nall good"));

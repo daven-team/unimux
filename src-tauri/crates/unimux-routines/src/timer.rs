@@ -25,6 +25,7 @@ const NOT_FOUND: &str = "Nie ma tego zadania w harmonogramie.";
 const BUSY: &str = "Poprzednie uruchomienie jeszcze trwa.";
 const PAUSED: &str = "Automatyzacja jest wstrzymana.";
 const DAILY_CAP: &str = "Osiągnięto dzisiejszy limit uruchomień.";
+const SCRIPT_FAILED: &str = "Skrypt nie powiódł się.";
 const LIMITED: &str = "Limit użycia jest wyczerpany.";
 const NOT_SAVED: &str = "Nie udało się zapisać harmonogramu.";
 const READ_ONLY: &str = "Harmonogram jest tylko do odczytu: plik jest nieczytelny albo zapisała go nowsza wersja unimux.";
@@ -39,6 +40,10 @@ pub trait RoutineDeps: Send + Sync {
     fn run_script(&self, script: &ScriptRef) -> BoxFuture<'static, ScriptOutcomeView>;
     /// Tells the user why a routine did not start.
     fn notify(&self, text: &str);
+    /// A text of the message tables in the user's language, for [`RoutineDeps::notify`].
+    fn tr(&self, key: &str) -> String {
+        key.into()
+    }
     /// Whose usage limit counts for the target.
     fn provider_of(&self, _target: &RoutineTarget) -> Option<String> {
         None
@@ -267,7 +272,8 @@ impl RoutineEngine {
         if let Some(script) = routine.check_script.as_ref().filter(|_| job.check) {
             let outcome = self.deps.run_script(script).await;
             if !outcome.ok {
-                self.fail(job, "checkScript", outcome.message.as_deref());
+                let message = outcome.message.filter(|message| !message.trim().is_empty());
+                self.fail(job, "checkScript", &message.unwrap_or_else(|| self.deps.tr(SCRIPT_FAILED)));
                 return Ok(());
             }
             if !wants_a_turn(&outcome.stdout) {
@@ -288,7 +294,7 @@ impl RoutineEngine {
         let error = started.as_ref().err().cloned();
         match started {
             Ok(id) => self.turn_started(&job.run_id, id),
-            Err(error) => self.fail(job, &error, Some(&error)),
+            Err(error) => self.fail(job, &error, &error),
         }
         self.deps.fired(&routine, &job.run_id);
         error.map_or(Ok(()), Err)
@@ -383,7 +389,7 @@ impl RoutineEngine {
     }
 
     /// Ends a run that could not start. The user is told, but not again and again when every run fails for the same reason.
-    fn fail(&self, job: &Job, reason: &str, message: Option<&str>) {
+    fn fail(&self, job: &Job, reason: &str, message: &str) {
         let now = self.deps.now_ms();
         let mut name = None;
         self.change(|state| {
@@ -399,7 +405,7 @@ impl RoutineEngine {
             true
         });
         if let Some(name) = name {
-            self.deps.notify(&format!("{name}: {}", message.unwrap_or(reason)));
+            self.deps.notify(&format!("{name}: {message}"));
         }
     }
 

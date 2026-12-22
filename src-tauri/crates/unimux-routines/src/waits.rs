@@ -221,9 +221,21 @@ fn is_plain(arg: &str) -> bool {
 }
 
 fn windows_word(arg: &str) -> String {
-    // Network and verbatim paths need their backslashes.
-    let arg = if arg.starts_with(r"\\") { arg.to_string() } else { arg.replace('\\', "/") };
-    if is_plain(&arg) { arg } else { format!("\"{arg}\"") }
+    // Network paths work with slashes too; in double quotes Git Bash would make one backslash of the first two. Only a
+    // verbatim path needs its backslashes, so it is written the usual way.
+    let arg = match arg.strip_prefix(r"\\?\") {
+        Some(path) if path.starts_with(r"UNC\") => format!("/{}", &path[3..]),
+        Some(path) if path.as_bytes().get(1) == Some(&b':') => path.to_string(),
+        _ => arg.to_string(),
+    };
+    let arg = arg.replace('\\', "/");
+    if is_plain(&arg) {
+        return arg;
+    }
+    // Git Bash and PowerShell read these in double quotes, and a network share can end with `$`. cmd knows no single quotes,
+    // but no agent runs its commands there by default.
+    let quote = if arg.contains(['$', '`']) && !arg.contains('\'') { '\'' } else { '"' };
+    format!("{quote}{arg}{quote}")
 }
 
 fn posix_word(arg: &str) -> String {
@@ -351,8 +363,16 @@ mod tests {
         let argv = notify_argv(Path::new(r"C:\Users\Łucja\unimux.exe"), ID, Some(Path::new(r"\\nas\out.txt")));
         assert_eq!(
             notify_command_line(&argv, true),
-            format!("C:/Users/Łucja/unimux.exe --notify {ID} --payload-file \"\\\\nas\\out.txt\"")
+            format!("C:/Users/Łucja/unimux.exe --notify {ID} --payload-file //nas/out.txt")
         );
+        for (path, word) in [
+            (r"\\nas\my files\a.txt", "\"//nas/my files/a.txt\""),
+            (r"\\nas\data$\a.txt", "'//nas/data$/a.txt'"),
+            (r"\\?\UNC\nas\x\a.txt", "//nas/x/a.txt"),
+            (r"\\?\C:\x\a.txt", "C:/x/a.txt"),
+        ] {
+            assert_eq!(notify_command_line(&[path.into()], true), word);
+        }
         let argv = notify_argv(Path::new("/Applications/it's unimux"), ID, Some(Path::new("/tmp/out.txt")));
         assert_eq!(
             notify_command_line(&argv, false),
