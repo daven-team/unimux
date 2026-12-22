@@ -29,6 +29,7 @@ mod mac_chrome;
 mod mcp_app;
 mod mcp_bridge;
 mod mcp_servers;
+mod notify_cli;
 mod open_files;
 mod orchestration;
 mod port_message;
@@ -119,6 +120,10 @@ fn main() {
     // An agent's MCP server over stdio (Agent mode): it only forwards to the running app.
     if let Some(file) = mcp_bridge::bridge_arg() {
         std::process::exit(mcp_bridge::run_bridge(&file));
+    }
+    // An outside command that wakes a wait of an agent: it only posts to the running app.
+    if let Some(args) = notify_cli::notify_arg() {
+        std::process::exit(notify_cli::run(&args, &startup::current_data_dir(&DevOverrides::from_env())));
     }
     if std::env::args().any(|a| a == "--ipc-routes") && !unimux_core::PACKAGED {
         std::process::exit(print_routes());

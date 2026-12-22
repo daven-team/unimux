@@ -1,5 +1,5 @@
 //! 1.2.8 app tools: grouped tools (`projects`, `grids`, `ssh`, `databases`, `git`, `notes`, `files`, and since 1.3.0 `usage`,
-//! `threads`, `library`, `skills`, `mcpServers`, `agents`, `dashboard`, `routines` and `workflows`, each with an `action` field) that let an agent manage unimux the way the user does with the mouse. The server side is here: the registry
+//! `threads`, `library`, `skills`, `mcpServers`, `agents`, `dashboard`, `routines`, `workflows` and `waits`, each with an `action` field) that let an agent manage unimux the way the user does with the mouse. The server side is here: the registry
 //! ([`registry::APP_ACTIONS`]), the schemas ([`schema`]) and the dispatch ([`AppTools::call`]): access, the secret-field
 //! fence, the argument check, pause, the user's confirmation, the 5 minute retry memory, progress, the Activity record and
 //! the late outcome of a call whose client gave up. What an action does is the app's ([`AppActions`], implemented in
@@ -9,6 +9,7 @@ pub mod dashboard_help;
 pub mod more;
 pub mod registry;
 pub mod schema;
+pub mod wait_help;
 pub mod workflow_help;
 
 #[cfg(any(test, feature = "fake-automation"))]

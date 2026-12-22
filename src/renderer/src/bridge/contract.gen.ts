@@ -290,6 +290,8 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "update:open": "send",
   "usage:get": "invoke",
   "usage:refresh": "invoke",
+  "waits:close": "invoke",
+  "waits:list": "invoke",
   "window:captionArea": "send",
   "window:close": "send",
   "window:isMaximized": "invoke",
@@ -371,6 +373,7 @@ export const EVENTS: readonly string[] = [
   "dashboard:consent",
   "routines:changed",
   "workflows:run",
+  "waits:changed",
   "catalog:changed",
   "skills:changed"
 ];

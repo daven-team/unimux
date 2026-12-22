@@ -151,7 +151,7 @@ impl RoutineDeps for AppRoutineDeps {
     fn fired(&self, routine: &Routine, _run_id: &str) {
         let Some(service) = self.ctx.upgrade().and_then(|ctx| ctx.routines.get().cloned()) else { return };
         let trigger = Trigger::Routine(routine.id.clone());
-        tauri::async_runtime::spawn(async move { service.start_triggered(trigger, BTreeMap::new()).await });
+        tauri::async_runtime::spawn(async move { service.start_triggered(trigger, None, BTreeMap::new()).await });
     }
 
     fn paused(&self) -> bool {

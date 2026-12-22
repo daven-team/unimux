@@ -2,7 +2,7 @@
 //! by the app's tests (`unimux-app/src/mcp_app/workflows.rs`).
 
 /// One step per line; every kind of step is there.
-pub const STEPS_HELP: &str = r#"trigger: manual, routine:<routineId> (every time that routine starts) or wait:<name>; the last two only while the user has routines turned on.
+pub const STEPS_HELP: &str = r#"trigger: manual, routine:<routineId> (every time that routine starts) or wait:<name> (the variable payload has the data, marked as data from outside); the last two only while the user has routines turned on.
 steps: a JSON array of steps, run one after the other. Every step has its own id and a title:
 {"kind":"prompt","id":"review","title":"Review","target":{"kind":"agent","agentRef":"builtin:claude"},"template":"Review the branch {{branch}}.","outputs":"risk: low|high\nfiles: list\nnote?: text"}
 {"kind":"prompt","id":"cell","title":"Tests","target":{"kind":"cell","profileId":"claude"},"template":"Run the tests."}

@@ -128,6 +128,10 @@ export function createMcApi(t: McTransport): McApi {
       cancel: (runId) => t.invoke('workflows:cancel', runId),
       answerApproval: (runId, stepId, approve, note) => t.invoke('workflows:approval', runId, stepId, approve, note),
     },
+    waits: {
+      list: () => t.invoke('waits:list'),
+      close: (id) => t.invoke('waits:close', id),
+    },
     // ---- catalog (1.3.0) ----
     catalog: {
       list: (projectId) => t.invoke('catalog:list', projectId),

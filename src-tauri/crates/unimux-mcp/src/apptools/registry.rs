@@ -97,6 +97,11 @@ pub static GROUPS: &[GroupDef] = &[
         intro: "Workflows of your project: steps that prompt agents, check conditions, run scripts, notify and wait for the user's approval. list, status, run and create (the user confirms).",
         example: "{\"action\":\"run\",\"workflowId\":\"...\",\"vars\":[\"branch=main\"]}",
     },
+    GroupDef {
+        name: "waits",
+        intro: "Waits: a command from outside (a CI job, a deploy script, a long build) wakes you and may pass data. create answers the command.",
+        example: "{\"action\":\"create\",\"name\":\"deploy\",\"timeoutMinutes\":60}",
+    },
 ];
 
 /// The confirmation texts of the actions whose need to ask depends on their arguments or on what they find (Polish keys of
@@ -729,6 +734,10 @@ pub static APP_ACTIONS: &[ActionDef] = &[
         true,
         &["name"],
     ),
+    // ── waits (the core: RoutineService.waits): the caller's own project; `unimux --notify` wakes one ──
+    once("waits", "create", C, &[req("name", Name), req("timeoutMinutes", Int)]),
+    read("waits", "list", C, &[]),
+    write("waits", "close", C, &[req("waitId", Id)]),
 ];
 
 /// What the agent reads about a field in the group schema: the group's own words where a shared name means something else
@@ -778,6 +787,9 @@ pub fn field_doc(group: &str, name: &str) -> Option<&'static str> {
         ("workflows", "vars") => "the values of its inputs as name=value",
         ("workflows", "trigger") => "manual, routine:<routineId> or wait:<name>",
         ("workflows", "steps") => "JSON array of steps, see help",
+        ("waits", "name") => "what you wait for, up to 80 characters",
+        ("waits", "timeoutMinutes") => "1-10080: then you are told that nothing came",
+        ("waits", "waitId") => "from create or list",
         _ => return name_doc(name),
     })
 }

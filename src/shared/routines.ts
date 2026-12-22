@@ -72,6 +72,25 @@ export interface RoutinesApi {
   history(id: string): Promise<RoutineRun[]>;
 }
 
+/** An agent that a command from outside (`unimux --notify <id>`) wakes. */
+export interface Wait {
+  id: string;
+  name: string;
+  owner: { kind: 'cell'; cellId: string } | { kind: 'thread'; threadId: string };
+  projectId: string;
+  createdAt: number;
+  timeoutAt: number;
+  status: 'open' | 'notified' | 'timedOut' | 'closed';
+  notifiedAt?: number;
+}
+
+export interface WaitsApi {
+  /** The open waits of every project, and the ones that ended in the last 7 days. */
+  list(): Promise<Wait[]>;
+  /** False when the wait had ended before. */
+  close(id: string): Promise<{ ok: boolean }>;
+}
+
 export const ROUTINE_LIMITS = { minIntervalMinutes: 10, maxIntervalMinutes: 10_080, runsPerDay: 24, maxRunsPerDay: 96 } as const;
 
 type Obj = Record<string, unknown>;

@@ -69,6 +69,7 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     });
 
     register_workflows(r, ctx);
+    register_waits(r, ctx);
     wire(ctx);
 }
 
@@ -152,6 +153,23 @@ fn register_workflows(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             let (approve, note): (bool, Option<String>) = (call.arg_as(2)?, call.arg_as(3)?);
             let workflows = with_service(&weak, |s| s.workflows.clone()).await.map_err(|e| call.fail(e))?;
             Ok(json!({ "ok": workflows.approve(&run_id, &step_id, approve, note).await }))
+        }
+    });
+}
+
+fn register_waits(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
+    let weak = Arc::downgrade(ctx);
+    r.invoke("waits:list", move |call| {
+        let weak = weak.clone();
+        async move { with_service(&weak, |s| json!(s.waits.list(None))).await.map_err(|e| call.fail(e)) }
+    });
+
+    let weak = Arc::downgrade(ctx);
+    r.invoke("waits:close", move |call| {
+        let weak = weak.clone();
+        async move {
+            let id: String = call.arg_as(0)?;
+            with_service(&weak, move |s| json!({ "ok": s.waits.close(&id) })).await.map_err(|e| call.fail(e))
         }
     });
 }

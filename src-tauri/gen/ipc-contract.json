@@ -6,14 +6,14 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 337,
-  "invokeMethods": 288,
+  "methods": 339,
+  "invokeMethods": 290,
   "sendMethods": 46,
   "syncMembers": 3,
-  "channels": 304,
-  "invokeChannels": 258,
+  "channels": 306,
+  "invokeChannels": 260,
   "sendChannels": 46,
-  "events": 61
+  "events": 62
  },
  "ports": [
   "mc:pty-port",
@@ -2082,6 +2082,20 @@
     "refreshUsage"
    ]
   },
+  "waits:close": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "waits.close"
+   ]
+  },
+  "waits:list": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "waits.list"
+   ]
+  },
   "window:captionArea": {
    "kind": "send",
    "domain": "window",
@@ -2851,6 +2865,11 @@
      "optional": false
     }
    ]
+  },
+  {
+   "name": "waits:changed",
+   "domain": "routines",
+   "params": []
   },
   {
    "name": "catalog:changed",
@@ -3971,6 +3990,30 @@
    ],
    "returns": "Promise<{ ok: boolean }>",
    "call": "t.invoke('workflows:approval', runId, stepId, approve, note)"
+  },
+  {
+   "path": "waits.list",
+   "kind": "invoke",
+   "channel": "waits:list",
+   "domain": "routines",
+   "params": [],
+   "returns": "Promise<Wait[]>",
+   "call": "t.invoke('waits:list')"
+  },
+  {
+   "path": "waits.close",
+   "kind": "invoke",
+   "channel": "waits:close",
+   "domain": "routines",
+   "params": [
+    {
+     "name": "id",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ ok: boolean }>",
+   "call": "t.invoke('waits:close', id)"
   },
   {
    "path": "catalog.list",

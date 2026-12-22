@@ -2,7 +2,7 @@
 //! at the start of unimux only when the user turned routines on. It runs the engine of `unimux-routines` over
 //! [`deps::AppRoutineDeps`], tells the windows about changes (`routines:changed`) and tells the engine how the threads that
 //! its runs started ended ([`RunObserver`], which the chat service gets when it is made). The workflows of the same service
-//! are in [`workflows`].
+//! are in [`workflows`], the waits of the agents in [`waits`].
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
@@ -13,6 +13,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
+use unimux_agents::hooks::HookSignal;
 use unimux_chat::{AutomationOrigin, ChatThread, ThreadObserver, ThreadStatus, TurnEnd, TurnOrigin, TurnStatus};
 use unimux_ipc::Scope;
 use unimux_mcp::automation_tools::NOT_YOURS;
@@ -27,11 +28,13 @@ use crate::lifecycle::wind_down::phase;
 use deps::AppRoutineDeps;
 use scripts::{ScriptOwner, forget_consent};
 pub use starts::{cli_of, shown};
+use waits::{Waits, notified_later, run_timeouts};
 use workflows::{Workflows, runs_dir};
 
 pub mod deps;
 pub mod scripts;
 mod starts;
+pub mod waits;
 pub mod workflows;
 
 /// How far ahead `routines:list` looks, and how many runs it answers for each routine.
@@ -55,6 +58,7 @@ pub struct RoutineView {
 pub struct RoutineService {
     pub engine: Arc<RoutineEngine>,
     pub workflows: Arc<Workflows>,
+    pub waits: Arc<Waits>,
     deps: Arc<AppRoutineDeps>,
     ctx: Weak<AppContext>,
     /// The threads of runs whose turn or session ended, in order.
@@ -88,12 +92,14 @@ impl RoutineService {
         tauri::async_runtime::spawn(follow_ends(Arc::downgrade(ctx), Arc::downgrade(&engine), ended));
 
         let workflows = Arc::new(Workflows::new(ctx));
+        let waits = Arc::new(Waits::new(ctx));
         let stop = CancellationToken::new();
-        tauri::async_runtime::spawn(run_when_ready(Arc::downgrade(ctx), engine.clone(), workflows.clone(), stop.clone()));
+        let runs = run_when_ready(Arc::downgrade(ctx), engine.clone(), workflows.clone(), waits.clone(), stop.clone());
+        tauri::async_runtime::spawn(runs);
         ctx.lifecycle
             .wind_down
             .register(phase::STOP_SERVICES, "routines stop", Duration::from_secs(1), move || async move { stop.cancel() });
-        Arc::new(RoutineService { engine, workflows, deps, ctx: Arc::downgrade(ctx), ends, following: Mutex::default() })
+        Arc::new(RoutineService { engine, workflows, waits, deps, ctx: Arc::downgrade(ctx), ends, following: Mutex::default() })
     }
 
     /// `settings.routinesEnabled` as it is now.
@@ -153,12 +159,14 @@ impl RoutineService {
         }
     }
 
-    /// Starts the workflows that begin with `trigger`. Nobody watches them, so only while routines are on.
-    pub async fn start_triggered(&self, trigger: Trigger, vars: BTreeMap<String, Value>) {
+    /// Starts the workflows that begin with `trigger`, only those of `project` when there is one. Nobody watches them, so only
+    /// while routines are on.
+    pub async fn start_triggered(&self, trigger: Trigger, project: Option<String>, vars: BTreeMap<String, Value>) {
         let Some(ctx) = self.ctx.upgrade().filter(|ctx| routines_on(&ctx.state.get())) else { return };
         let service = self.workflows.clone();
         let start = move || {
-            for workflow in service.store.triggered_by(&trigger) {
+            let own = |id: &str| project.as_deref().is_none_or(|project| project == id);
+            for workflow in service.store.triggered_by(&trigger).into_iter().filter(|workflow| own(&workflow.project_id)) {
                 // One run at a time: the last one may still wait for the user.
                 if let Err(why) = service.run(&workflow.id, vars.clone())
                     && why != workflows::BUSY
@@ -182,9 +190,15 @@ pub fn routines_on(state: &Value) -> bool {
     state.pointer("/settings/routinesEnabled") == Some(&Value::Bool(true))
 }
 
-/// The timer, and the workflows that the end of the last unimux process interrupted. They wait until the agents can start and
+/// The timers, and the workflows that the end of the last unimux process interrupted. They wait until the agents can start and
 /// somebody hears that they should: the cells are started by the window.
-async fn run_when_ready(ctx: Weak<AppContext>, engine: Arc<RoutineEngine>, workflows: Arc<Workflows>, stop: CancellationToken) {
+async fn run_when_ready(
+    ctx: Weak<AppContext>,
+    engine: Arc<RoutineEngine>,
+    workflows: Arc<Workflows>,
+    waits: Arc<Waits>,
+    stop: CancellationToken,
+) {
     let ready = async {
         let gates = ctx.upgrade().map(|ctx| (ctx.cells.gates.cell_services.wait(), ctx.cells.gates.accounts_ready.wait()));
         if let Some((services, accounts)) = gates {
@@ -198,12 +212,13 @@ async fn run_when_ready(ctx: Weak<AppContext>, engine: Arc<RoutineEngine>, workf
     };
     if ready {
         tauri::async_runtime::spawn(async move { workflows.runner.resume_all().await });
+        tauri::async_runtime::spawn(run_timeouts(waits, stop.clone()));
         run_timer(engine, Arc::new(Notify::new()), stop).await;
     }
 }
 
-/// Hooks of the app: the service starts with unimux when routines are on or a workflow was interrupted, and follows the switch
-/// in the settings.
+/// Hooks of the app: the service starts with unimux when routines are on, a workflow was interrupted or an agent waits, and
+/// follows the switch in the settings. A `--notify` command reaches the waits through the hook server.
 pub fn wire(ctx: &Arc<AppContext>) {
     let weak = Arc::downgrade(ctx);
     ctx.startup_steps.on_accounts_ready("routines", move || {
@@ -214,6 +229,12 @@ pub fn wire(ctx: &Arc<AppContext>) {
     ctx.cells.on_state_changed("routines", move |previous, next| {
         if routines_on(previous) != routines_on(next) {
             follow_later(&weak);
+        }
+    });
+    let weak = Arc::downgrade(ctx);
+    ctx.hooks.observe(move |signal| {
+        if let HookSignal::Notify { wait_id, payload } = signal {
+            notified_later(&weak, wait_id.clone(), payload.clone());
         }
     });
 }
@@ -230,7 +251,7 @@ fn follow_later(ctx: &Weak<AppContext>) {
 fn resume_later(ctx: &Weak<AppContext>) {
     let ctx = ctx.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        if let Some(ctx) = ctx.upgrade().filter(|ctx| WorkflowRunner::left_open(&runs_dir(ctx))) {
+        if let Some(ctx) = ctx.upgrade().filter(|ctx| WorkflowRunner::left_open(&runs_dir(ctx)) || waits::left_open(ctx)) {
             RoutineService::ensure(&ctx);
         }
     });

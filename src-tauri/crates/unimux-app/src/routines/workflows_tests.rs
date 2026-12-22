@@ -163,7 +163,7 @@ async fn routine_trigger_starts_the_workflow_only_when_routines_are_on() {
     save_as(&lab, "Other", "routine:x", json!([approval("ok")]));
     let runs = || lab.service.workflows.runner.runs(None);
 
-    lab.service.start_triggered(Trigger::Routine(routine.id.clone()), BTreeMap::new()).await;
+    lab.service.start_triggered(Trigger::Routine(routine.id.clone()), None, BTreeMap::new()).await;
     assert!(runs().is_empty());
 
     routines_on(&lab);

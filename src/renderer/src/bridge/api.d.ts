@@ -30,7 +30,7 @@ import type { McpAppApi, McpAppRequest, McpConfirmRequest, McpSecretRequest } fr
 import type { FeatureFlags } from '../../../shared/features';
 import type { ConsentRequest, DashboardApi } from '../../../shared/dashboard';
 import type { CatalogApi } from '../../../shared/catalog';
-import type { RoutinesApi } from '../../../shared/routines';
+import type { RoutinesApi, WaitsApi } from '../../../shared/routines';
 import type { WorkflowRunState, WorkflowsApi } from '../../../shared/workflows';
 import type { SkillsApi } from '../../../shared/skills';
 import type { McpServersApi } from '../../../shared/mcpServers';
@@ -460,6 +460,10 @@ export interface McApi {
   workflows: WorkflowsApi;
   /** A run began or changed. */
   on(channel: 'workflows:run', cb: (run: WorkflowRunState) => void): () => void;
+  /** Waits: agents that a command from outside wakes. */
+  waits: WaitsApi;
+  /** A wait was made or ended; read them again with `waits.list`. */
+  on(channel: 'waits:changed', cb: () => void): () => void;
 
   // ---- catalog (1.3.0) ----
   /** The agent definitions: files of the unimux folder, the user's Claude folder and the projects, and the built-in agents. */

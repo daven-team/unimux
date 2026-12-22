@@ -157,7 +157,7 @@ pub async fn send_to_cell(
 }
 
 /// Puts the prompt in the queue of the cell, which sends it when the agent is ready for it.
-fn queue(ctx: &AppContext, cell: &str, prompt: &str) -> Result<(), String> {
+pub(super) fn queue(ctx: &AppContext, cell: &str, prompt: &str) -> Result<(), String> {
     if utf16::len(prompt) > model::QUEUE_MAX_TEXT {
         return Err(TOO_LONG.into());
     }

@@ -10,7 +10,7 @@ use parking_lot::Mutex;
 
 use unimux_core::PACKAGED;
 use unimux_core::crash_log::{RollingLog, describe_error};
-use unimux_core::data_dir::{DATA_DIR_NAME, MigrationOptions, copy_multicoding_state, migrate_data_dir};
+use unimux_core::data_dir::{DATA_DIR_NAME, LEGACY_DATA_DIR_NAME, MigrationOptions, copy_multicoding_state, migrate_data_dir};
 use unimux_core::dev_overrides::DevOverrides;
 use unimux_core::home::app_data_dir;
 use unimux_core::i18n::{detect_language, translate};
@@ -129,6 +129,17 @@ pub fn data_dir(overrides: &DevOverrides, log: &dyn Fn(&str)) -> PathBuf {
             || result.data_dir.ends_with("ajzakomator")
     );
     result.data_dir
+}
+
+/// The data dir a running unimux uses, for the modes that only talk to it: nothing is moved or written.
+pub fn current_data_dir(overrides: &DevOverrides) -> PathBuf {
+    overrides.data_dir.clone().unwrap_or_else(|| used_data_dir(&app_data_dir()))
+}
+
+/// The one of the old name is still used where it could not be moved.
+fn used_data_dir(app_data: &std::path::Path) -> PathBuf {
+    let dirs = [DATA_DIR_NAME, LEGACY_DATA_DIR_NAME].map(|name| app_data.join(name));
+    dirs.iter().find(|dir| dir.join("state.json").is_file()).unwrap_or(&dirs[0]).clone()
 }
 
 /// The update window of 1.1.x writes `update/work/heartbeat` every second while it supervises an install.
@@ -257,6 +268,21 @@ mod tests {
         assert!(shows_dialog(false, false));
         assert!(!shows_dialog(false, true));
         assert!(!shows_dialog(true, false));
+    }
+
+    #[test]
+    fn the_data_dir_in_use_is_found_without_a_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let (new, old) = (dir.path().join(DATA_DIR_NAME), dir.path().join(LEGACY_DATA_DIR_NAME));
+        assert_eq!(used_data_dir(dir.path()), new);
+        assert!(!new.exists());
+        for data_dir in [&old, &new] {
+            std::fs::create_dir(data_dir).unwrap();
+            std::fs::write(data_dir.join("state.json"), "{}").unwrap();
+            assert_eq!(&used_data_dir(dir.path()), data_dir);
+        }
+        let overrides = DevOverrides { data_dir: Some("x".into()), ..DevOverrides::default() };
+        assert_eq!(current_data_dir(&overrides), PathBuf::from("x"));
     }
 
     /// test/stability.test.ts "describes anything thrown": a panic with a text, a formatted one, any other payload.
