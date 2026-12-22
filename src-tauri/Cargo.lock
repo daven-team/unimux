@@ -5944,6 +5944,15 @@ dependencies = [
 [[package]]
 name = "unimux-fakeagents"
 version = "1.2.8"
+dependencies = [
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "unimux-agents",
+ "unimux-chat",
+ "unimux-mcp",
+ "unimux-providers",
+]
 
 [[package]]
 name = "unimux-files"
