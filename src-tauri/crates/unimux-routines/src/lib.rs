@@ -1,12 +1,18 @@
 //! unimux 1.3.0: routines (schedules, timers, workflows, conditions and waits).
 pub const CRATE_PURPOSE: &str = "routines and workflows";
 
+pub mod condition;
 pub mod cron;
 pub mod model;
+pub mod outputs;
 pub mod schedule;
+pub mod workflow;
 
+pub use condition::{CmpOp, Condition, Operand, eval_condition, parse_condition};
 pub use model::{CellMode, LimitPolicy, MissedPolicy, Routine, RoutineRun, RoutineTarget, RunStatus, Schedule, ScriptRef};
+pub use outputs::{OutputDecl, OutputKind, answer_format, check_answer, parse_answer_text, parse_outputs};
 pub use schedule::{due_between, next_due, validate};
+pub use workflow::{PromptTarget, Step, Trigger, Workflow, render_template, validate_workflow};
 
 #[cfg(test)]
 mod tests {
