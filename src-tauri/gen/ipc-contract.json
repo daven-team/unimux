@@ -6,14 +6,14 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 289,
-  "invokeMethods": 241,
-  "sendMethods": 45,
+  "methods": 295,
+  "invokeMethods": 246,
+  "sendMethods": 46,
   "syncMembers": 3,
-  "channels": 256,
-  "invokeChannels": 211,
-  "sendChannels": 45,
-  "events": 54
+  "channels": 262,
+  "invokeChannels": 216,
+  "sendChannels": 46,
+  "events": 55
  },
  "ports": [
   "mc:pty-port",
@@ -1277,6 +1277,13 @@
     "providers.diagnostics"
    ]
   },
+  "providers:latest": {
+   "kind": "invoke",
+   "domain": "providers",
+   "methods": [
+    "providers.latest"
+   ]
+  },
   "providers:list": {
    "kind": "invoke",
    "domain": "providers",
@@ -1296,6 +1303,41 @@
    "domain": "providers",
    "methods": [
     "providers.setSecret"
+   ]
+  },
+  "providers:signIn": {
+   "kind": "invoke",
+   "domain": "providers",
+   "methods": [
+    "providers.signIn"
+   ]
+  },
+  "providers:signIn:cancel": {
+   "kind": "send",
+   "domain": "providers",
+   "methods": [
+    "providers.cancelSignIn"
+   ]
+  },
+  "providers:signOut": {
+   "kind": "invoke",
+   "domain": "providers",
+   "methods": [
+    "providers.signOut"
+   ]
+  },
+  "providers:update": {
+   "kind": "invoke",
+   "domain": "providers",
+   "methods": [
+    "providers.update"
+   ]
+  },
+  "providers:updateAll": {
+   "kind": "invoke",
+   "domain": "providers",
+   "methods": [
+    "providers.updateAll"
    ]
   },
   "sessions:list": {
@@ -2419,6 +2461,17 @@
    ]
   },
   {
+   "name": "providers:updateSkipped",
+   "domain": "providers",
+   "params": [
+    {
+     "name": "skip",
+     "type": "ProviderUpdateSkip",
+     "optional": false
+    }
+   ]
+  },
+  {
    "name": "providers:signin",
    "domain": "providers",
    "params": [
@@ -2672,11 +2725,11 @@
    "params": [
     {
      "name": "cli",
-     "type": "CliId",
+     "type": "ProviderId",
      "optional": false
     }
    ],
-   "returns": "Promise<InstallOptions | null>",
+   "returns": "Promise<InstallOptions | InstallOptionsRefused | null>",
    "call": "t.invoke('install:options', cli)"
   },
   {
@@ -2715,7 +2768,7 @@
    "channel": "install:current",
    "domain": "agents",
    "params": [],
-   "returns": "Promise<{ sessionId: string; ptyId: string; cli: CliId; method: InstallMethod; command: string } | null>",
+   "returns": "Promise<{ sessionId: string; ptyId: string; cli: ProviderId; method: InstallMethod; command: string } | null>",
    "call": "t.invoke('install:current')"
   },
   {
@@ -3187,6 +3240,100 @@
    "params": [],
    "returns": "Promise<ProviderView[]>",
    "call": "t.invoke('providers:list')"
+  },
+  {
+   "path": "providers.latest",
+   "kind": "invoke",
+   "channel": "providers:latest",
+   "domain": "providers",
+   "params": [
+    {
+     "name": "id",
+     "type": "ProviderId",
+     "optional": true
+    },
+    {
+     "name": "force",
+     "type": "boolean",
+     "optional": true
+    }
+   ],
+   "returns": "Promise<Record<ProviderId, LatestVersion>>",
+   "call": "t.invoke('providers:latest', id, force)"
+  },
+  {
+   "path": "providers.update",
+   "kind": "invoke",
+   "channel": "providers:update",
+   "domain": "providers",
+   "params": [
+    {
+     "name": "id",
+     "type": "ProviderId",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<InstallStartResult>",
+   "call": "t.invoke('providers:update', id)"
+  },
+  {
+   "path": "providers.updateAll",
+   "kind": "invoke",
+   "channel": "providers:updateAll",
+   "domain": "providers",
+   "params": [],
+   "returns": "Promise<{ queued: ProviderId[]; skipped: ProviderId[] }>",
+   "call": "t.invoke('providers:updateAll')"
+  },
+  {
+   "path": "providers.signIn",
+   "kind": "invoke",
+   "channel": "providers:signIn",
+   "domain": "providers",
+   "params": [
+    {
+     "name": "id",
+     "type": "ProviderId",
+     "optional": false
+    },
+    {
+     "name": "methodIndex",
+     "type": "number",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ProviderSignInStart>",
+   "call": "t.invoke('providers:signIn', id, methodIndex)"
+  },
+  {
+   "path": "providers.cancelSignIn",
+   "kind": "send",
+   "channel": "providers:signIn:cancel",
+   "domain": "providers",
+   "params": [
+    {
+     "name": "sessionId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "void",
+   "call": "t.send('providers:signIn:cancel', sessionId)"
+  },
+  {
+   "path": "providers.signOut",
+   "kind": "invoke",
+   "channel": "providers:signOut",
+   "domain": "providers",
+   "params": [
+    {
+     "name": "id",
+     "type": "ProviderId",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ ok: boolean; error?: string }>",
+   "call": "t.invoke('providers:signOut', id)"
   },
   {
    "path": "providers.diagnostics",

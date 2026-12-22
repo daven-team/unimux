@@ -16,6 +16,7 @@ const VIEWS: ProviderView[] = [
 
 const list = vi.fn<() => Promise<ProviderView[]>>();
 const setSecret = vi.fn<(id: string, name: string, value: string | null) => Promise<{ ok: boolean; error?: string }>>();
+const latest = vi.fn<(id?: string, force?: boolean) => Promise<object>>(async () => ({}));
 const secretNames = vi.fn<(id: string) => Promise<string[]>>();
 const diagnostics = vi.fn<(id: string) => Promise<string>>();
 const cliRecheck = vi.fn<(id: string) => Promise<object>>();
@@ -24,7 +25,7 @@ const clipboardWrite = vi.fn<(text: string) => void>();
 const getUsage = vi.fn<() => Promise<object>>();
 const mc: Record<string, unknown> = {
   platform: 'win32',
-  providers: { list, setSecret, secretNames, diagnostics },
+  providers: { list, latest, setSecret, secretNames, diagnostics },
   cliRecheck, cliOpenDocs, clipboardWrite, getUsage,
   features: () => Promise.resolve({ providers: true }),
   applyStateEdit: () => new Promise(() => undefined),
@@ -82,6 +83,7 @@ describe('provider detail page', () => {
     expect(await axeViolations(container)).toEqual([]);
     await click('provider-check');
     expect(cliRecheck).toHaveBeenCalledWith('gemini');
+    expect(latest).toHaveBeenCalledWith('gemini', true);
     expect(list).toHaveBeenCalledTimes(2);
     cliRecheck.mockRejectedValueOnce(new Error('closed'));
     await click('provider-check');

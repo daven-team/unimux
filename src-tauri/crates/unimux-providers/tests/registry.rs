@@ -87,6 +87,10 @@ fn registry_lists_all_builtins_in_order_with_their_rules() {
     assert_eq!(r.get("mistral").unwrap().agent_binary.as_deref(), Some("vibe-acp"));
     assert_eq!(r.get("gemini").unwrap().auto_switch, unimux_providers::AutoSwitch::Never);
     assert!(r.get("copilot").unwrap().sign_out.is_none());
+    assert!(
+        r.get("opencode").unwrap().sign_out.is_none(),
+        "its logout only works in a prompt, a sign-out runs without a terminal"
+    );
     for id in ids.iter().skip(2) {
         let d = r.get(id).unwrap();
         assert!(!d.default_enabled, "{id}");

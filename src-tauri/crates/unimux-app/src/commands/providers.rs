@@ -6,17 +6,28 @@
 //!
 //! PR-3c: `providers:list` (the rows of the Providers page), `providers:diagnostics(id)` (the redacted text for an issue) and
 //! `providers:blocklist` (the blocked versions), all answered by [`ProviderService`].
+//!
+//! PR-4b: `providers:latest(id?, force?)` (the newest published versions), `providers:update(id)` and `providers:updateAll`.
+//!
+//! PR-4c: `providers:signIn(id, methodIndex)`, `providers:signIn:cancel(sessionId)` and `providers:signOut(id)`; the event
+//! `providers:signin` tells how a sign-in goes on.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::{Value, json};
+use unimux_agents::install::manager::start_result_json;
 use unimux_ipc::{IpcError, RouterBuilder};
-use unimux_providers::ProviderId;
+use unimux_providers::{ProviderId, registry};
+use unimux_pty::service::HostEvent;
 use unimux_state::normalize::providers::is_reserved_env;
 
+use crate::commands::pty::{AUTH_PTY_PREFIX, host};
 use crate::context::AppContext;
-use crate::providers::ProviderService;
+use crate::lifecycle::wind_down::phase;
+use crate::providers::signin::sign_in_json;
+use crate::providers::{ProviderService, own_descriptors};
 use crate::vault::SecretVault;
 
 /// The provider vault of `ctx` (`<data>/providers/vault.json`), the one of its [`ProviderService`].
@@ -75,13 +86,16 @@ async fn blocking<T: Send + 'static>(command: &str, f: impl FnOnce() -> T + Send
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| IpcError::failed(command, e.to_string()))
 }
 
-/// The install methods of Claude and Codex as the install window offers them (the prerequisites are cached by the install
-/// manager). PR-4a adds the other providers.
-async fn install_options() -> BTreeMap<String, Vec<Value>> {
+/// The install methods of every provider that may be installed, as the install window offers them (the prerequisites are
+/// cached by the install manager).
+async fn install_options(state: &Value) -> BTreeMap<String, Vec<Value>> {
     let mut out = BTreeMap::new();
     let Some(manager) = crate::commands::agents::install::install_manager() else { return out };
-    for id in [ProviderId::CLAUDE, ProviderId::CODEX] {
-        if let Some(Value::Array(options)) = manager.options(&json!(id)).await.map(|mut o| o["options"].take()) {
+    let own = own_descriptors(state);
+    for id in registry().ids().chain(own.iter().map(|d| d.id.as_str())) {
+        if let Some(Value::Array(options)) =
+            manager.options(&json!(id)).await.and_then(|mut o| o.get_mut("options").map(Value::take))
+        {
             out.insert(id.to_string(), options);
         }
     }
@@ -96,12 +110,14 @@ fn os_name(ctx: &AppContext) -> String {
 
 fn register_reads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     // Open channel like cli:status: cached results only, it starts no detection.
-    let service = ProviderService::get(ctx);
+    let (c, service) = (Arc::downgrade(ctx), ProviderService::get(ctx));
     r.invoke("providers:list", move |call| {
-        let service = service.clone();
+        let (c, service) = (c.clone(), service.clone());
         async move {
+            let Some(ctx) = c.upgrade() else { return Err(call.fail("app is closing")) };
             service.refresh_blocklist();
-            let options = install_options().await;
+            service.latest(None, false);
+            let options = install_options(&ctx.state.get()).await;
             let views = service.views(&|id| options.get(id).cloned().unwrap_or_default());
             serde_json::to_value(views).map_err(|e| call.fail(e.to_string()))
         }
@@ -125,8 +141,99 @@ fn register_reads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     });
 }
 
+fn register_updates(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
+    let service = ProviderService::get(ctx);
+    r.invoke("providers:latest", move |call| {
+        let service = service.clone();
+        async move { Ok(json!(service.latest(call.arg(0).as_str(), call.arg(1) == &Value::Bool(true)))) }
+    });
+    let service = ProviderService::get(ctx);
+    r.invoke("providers:update", move |call| {
+        let service = service.clone();
+        async move {
+            let id: String = call.arg_as(0)?;
+            Ok(start_result_json(&service.update(&id).await))
+        }
+    });
+    let service = ProviderService::get(ctx);
+    r.invoke("providers:updateAll", move |_| {
+        let service = service.clone();
+        async move { Ok(json!(service.update_all().await)) }
+    });
+}
+
+fn register_sign_in(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
+    let service = ProviderService::get(ctx);
+    // The sign-in terminals are not cells. The terminals of the account windows (`auth:<uuid>`) are not this service's.
+    let weak = Arc::downgrade(&service);
+    host().on_prefix(AUTH_PTY_PREFIX, move |event| {
+        let Some(service) = weak.upgrade() else { return false };
+        match event {
+            HostEvent::Exit { id, code } => service.sign_in_exited(id, *code),
+            HostEvent::SpawnError { id, .. } => service.sign_in_exited(id, -1),
+            _ => false,
+        }
+    });
+    // No sign-in goes on unseen: not after a crash of the pty service, a reload of the page that shows it, or the quit.
+    let weak = Arc::downgrade(&service);
+    let cancel_all = move || {
+        if let Some(service) = weak.upgrade() {
+            service.cancel_sign_ins(None);
+        }
+    };
+    host().on_crashed("provider sign-in", cancel_all.clone());
+    let cancel = cancel_all.clone();
+    ctx.lifecycle.on_page_gone(move |label| {
+        if label == crate::windows::MAIN {
+            cancel();
+        }
+    });
+    ctx.lifecycle.wind_down.register(phase::STOP_SERVICES, "provider sign-in", Duration::from_secs(1), move || async move {
+        cancel_all();
+    });
+    // update:busy: an app update waits for a sign-in like it waits for an account login.
+    let weak = Arc::downgrade(&service);
+    let updates = ctx.update.get_or_init(|| crate::update::UpdateService::new(ctx)).clone();
+    updates.add_busy_probe(Arc::new(move || (false, weak.upgrade().is_some_and(|s| s.signing_in()))));
+
+    let (c, s) = (Arc::downgrade(ctx), service.clone());
+    r.invoke("providers:signIn", move |call| {
+        let (c, service) = (c.clone(), s.clone());
+        async move {
+            let id: String = call.arg_as(0)?;
+            let Some(ctx) = c.upgrade() else { return Err(call.fail("app is closing")) };
+            let result = match call.arg(1).as_u64().and_then(|i| usize::try_from(i).ok()) {
+                Some(method) => service.sign_in(&ctx, &id, method).await,
+                None => Err("invalid"),
+            };
+            Ok(sign_in_json(&result))
+        }
+    });
+    let s = service.clone();
+    r.send("providers:signIn:cancel", move |call| {
+        let service = s.clone();
+        async move {
+            if let Some(session) = call.arg(0).as_str() {
+                service.cancel_sign_in(session);
+            }
+        }
+    });
+    r.invoke("providers:signOut", move |call| {
+        let service = service.clone();
+        async move {
+            let id: String = call.arg_as(0)?;
+            Ok(match service.sign_out(&id).await {
+                Ok(()) => json!({ "ok": true }),
+                Err(error) => json!({ "ok": false, "error": error }),
+            })
+        }
+    });
+}
+
 pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     register_reads(r, ctx);
+    register_updates(r, ctx);
+    register_sign_in(r, ctx);
     let (c, vault) = (Arc::downgrade(ctx), vault_for(ctx));
     r.invoke("providers:secret:set", move |call| {
         let (c, vault) = (c.clone(), vault.clone());

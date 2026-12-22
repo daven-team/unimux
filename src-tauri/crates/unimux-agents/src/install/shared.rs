@@ -7,9 +7,11 @@ use std::sync::OnceLock;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
-use crate::cli::status::{CliId, Env, InstallMethod, Os, get_env, install_command, parse_version};
+use unimux_providers::ProviderDescriptor;
 
-/// `INSTALL_METHODS`, in this order (the recommended one first).
+use crate::cli::status::{CliId, Env, InstallMethod, Os, get_env, install_command, parse_version, step_fits};
+
+/// The methods of Claude and Codex (`INSTALL_METHODS` of 1.2.8), in this order (the recommended one first).
 pub const INSTALL_METHODS: [InstallMethod; 4] =
     [InstallMethod::Native, InstallMethod::Winget, InstallMethod::Brew, InstallMethod::Npm];
 
@@ -23,25 +25,10 @@ pub fn is_aux_pty_id(id: &str) -> bool {
     id.starts_with(AUTH_PTY_PREFIX) || id.starts_with(INSTALL_PTY_PREFIX)
 }
 
-/// The wire name of a method.
-pub fn method_name(method: InstallMethod) -> &'static str {
-    match method {
-        InstallMethod::Native => "native",
-        InstallMethod::Winget => "winget",
-        InstallMethod::Brew => "brew",
-        InstallMethod::Npm => "npm",
-    }
-}
-
 /// `isInstallMethod` over an IPC value: only the exact strings.
 pub fn parse_method(value: &Value) -> Option<InstallMethod> {
-    match value.as_str()? {
-        "native" => Some(InstallMethod::Native),
-        "winget" => Some(InstallMethod::Winget),
-        "brew" => Some(InstallMethod::Brew),
-        "npm" => Some(InstallMethod::Npm),
-        _ => None,
-    }
+    let name = value.as_str()?;
+    InstallMethod::ALL.into_iter().find(|m| m.as_str() == name)
 }
 
 /// `InstallReason`.
@@ -135,26 +122,53 @@ pub struct InstallTools {
     pub npm: bool,
     pub node: bool,
     pub curl: bool,
+    pub scoop: bool,
+    pub uv: bool,
     pub node_version: Option<String>,
 }
 
-/// `availableMethods`: methods that can work on this machine, the recommended one first. Impossible combinations are never
-/// listed.
+/// Whether the tools a method needs are on this machine. A manual step always "works": it is only shown.
+fn method_works(method: InstallMethod, os: Os, tools: &InstallTools) -> bool {
+    match method {
+        InstallMethod::Native | InstallMethod::Script => os.is_windows() || tools.curl,
+        InstallMethod::Winget => os.is_windows() && tools.winget,
+        InstallMethod::Scoop => os.is_windows() && tools.scoop,
+        InstallMethod::Brew => os == Os::Mac && tools.brew,
+        InstallMethod::Npm => tools.npm && tools.node,
+        InstallMethod::Manual => true,
+    }
+}
+
+/// The `needs` of a registry step; a tool the probe does not know counts as missing.
+fn need_met(needs: Option<&str>, tools: &InstallTools) -> bool {
+    match needs {
+        None => true,
+        Some("npm") => tools.npm && tools.node,
+        Some("node") => tools.node,
+        Some("brew") => tools.brew,
+        Some("winget") => tools.winget,
+        Some("scoop") => tools.scoop,
+        Some("uv") => tools.uv,
+        Some("curl") => tools.curl,
+        Some(_) => false,
+    }
+}
+
+/// `availableMethods` of 1.2.8: the methods of Claude and Codex that can work on this machine, the recommended one first.
+/// [`available_methods_for`] answers the same for them.
 pub fn available_methods(cli: CliId, os: Os, tools: &InstallTools) -> Vec<InstallMethod> {
-    INSTALL_METHODS
-        .into_iter()
-        .filter(|method| {
-            if install_command(cli, os, *method).is_none() {
-                return false;
-            }
-            match method {
-                InstallMethod::Native => os.is_windows() || tools.curl,
-                InstallMethod::Winget => os.is_windows() && tools.winget,
-                InstallMethod::Brew => os == Os::Mac && tools.brew,
-                InstallMethod::Npm => tools.npm && tools.node,
-            }
-        })
-        .collect()
+    INSTALL_METHODS.into_iter().filter(|m| install_command(cli, os, *m).is_some() && method_works(*m, os, tools)).collect()
+}
+
+/// The registry steps of any provider that can work on this machine, each with its official command: in registry order (the
+/// recommended one first), the manual ones last (their "command" is the vendor's page). A step without a command (the user's
+/// own CLI) is left out.
+pub fn available_methods_for(d: &ProviderDescriptor, os: Os, tools: &InstallTools) -> Vec<(InstallMethod, String)> {
+    let fits = d.install.iter().filter(|s| {
+        !s.command.is_empty() && step_fits(s, os) && method_works(s.method, os, tools) && need_met(s.needs.as_deref(), tools)
+    });
+    let (manual, runnable): (Vec<_>, Vec<_>) = fits.partition(|s| s.method == InstallMethod::Manual);
+    runnable.into_iter().chain(manual).map(|s| (s.method, s.command.clone())).collect()
 }
 
 /// `nodeMajor`: `22` for `v22.3.0`; None when unparsable.
@@ -192,25 +206,37 @@ pub fn child_powershell(command: &str) -> String {
     format!("powershell -NoProfile -ExecutionPolicy Bypass -Command \"{command}\"")
 }
 
-/// `installCommandFor`: the command in the form the configured shell runs it. None = impossible combination (allow-list).
+/// `installCommandFor`: the command of Claude or Codex in the form the configured shell runs it. None = impossible
+/// combination (allow-list).
 pub fn install_command_for(cli: CliId, method: InstallMethod, os: Os, shell: Option<&str>) -> Option<String> {
-    let official = install_command(cli, os, method)?;
+    install_command(cli, os, method).map(|official| shell_command(official, method, os, shell))
+}
+
+/// An official command in the form the configured shell runs it.
+pub fn shell_command(official: &str, method: InstallMethod, os: Os, shell: Option<&str>) -> String {
     if os.is_windows() {
         // `irm ... | iex` always runs in a one-off child PowerShell (this process only, no policy change): the vendor script sets
         // $ErrorActionPreference = 'Stop' and calls Write-Error / exit, which would abort the whole typed line (and with it the
         // end marker) in the interactive shell.
         if official.starts_with("irm ") {
-            return Some(child_powershell(official));
+            return child_powershell(official);
         }
         // `npm` resolves to npm.ps1 first in PowerShell, which a default execution policy blocks; npm.cmd is the same program.
         if shell_family(shell, os) == ShellFamily::Powershell
             && method == InstallMethod::Npm
             && let Some(rest) = official.strip_prefix("npm ")
         {
-            return Some(format!("npm.cmd {rest}"));
+            return format!("npm.cmd {rest}");
         }
     }
-    Some(official.to_string())
+    official.to_string()
+}
+
+/// A vendor's own update command (`update.command` of the registry) in the form the configured shell runs it. PowerShell would
+/// pick the `.ps1` shim of the CLI first, which a default execution policy blocks; cmd.exe runs the same program by its
+/// `.cmd` or `.exe` and hands the exit code back.
+pub fn update_command(official: &str, os: Os, shell: Option<&str>) -> String {
+    if shell_family(shell, os) == ShellFamily::Powershell { format!("cmd /c {official}") } else { official.to_string() }
 }
 
 /// Output prefix of the end marker; the typed command spells it in pieces so the echo of the command never matches.
@@ -340,7 +366,7 @@ pub fn classify_install_failure(input: &FailureInput<'_>) -> InstallReason {
 // ── expected location ────────────────────────────────────────────────────────
 
 /// `expectedBinDir`: where the method puts the binary (for the "not on PATH" hint); None when not documented.
-pub fn expected_bin_dir(cli: CliId, method: InstallMethod, os: Os, home: &str, env: &Env) -> Option<String> {
+pub fn expected_bin_dir(cli: &str, method: InstallMethod, os: Os, home: &str, env: &Env) -> Option<String> {
     let sep = if os.is_windows() { "\\" } else { "/" };
     let join = |parts: &[&str]| {
         parts
@@ -353,7 +379,7 @@ pub fn expected_bin_dir(cli: CliId, method: InstallMethod, os: Os, home: &str, e
     // `env.X || fallback`: an empty value counts as unset.
     let var = |name: &str| get_env(env, name, os).filter(|v| !v.is_empty()).map(str::to_string);
     if method == InstallMethod::Native {
-        return (cli == CliId::Claude).then(|| join(&[home, ".local", "bin"]));
+        return (cli == "claude").then(|| join(&[home, ".local", "bin"]));
     }
     if os.is_windows() {
         if method == InstallMethod::Npm {
@@ -363,6 +389,9 @@ pub fn expected_bin_dir(cli: CliId, method: InstallMethod, os: Os, home: &str, e
         if method == InstallMethod::Winget {
             let local = var("LOCALAPPDATA").unwrap_or_else(|| join(&[home, "AppData", "Local"]));
             return Some(join(&[&local, "Microsoft", "WinGet", "Links"]));
+        }
+        if method == InstallMethod::Scoop {
+            return Some(join(&[home, "scoop", "shims"]));
         }
     }
     if method == InstallMethod::Brew {
@@ -378,14 +407,14 @@ pub fn tool_probe_script(shell_path: &str) -> Option<&'static str> {
     let name = shell_path.rsplit('/').next().unwrap_or("");
     if name == "fish" {
         return Some(
-            "for t in brew npm node curl; printf '__AJZ_TOOL_%s__=%s\\n' $t (command -v $t); end; printf '__AJZ_NODEV__=%s\\n' (node --version 2>/dev/null)",
+            "for t in brew npm node curl uv; printf '__AJZ_TOOL_%s__=%s\\n' $t (command -v $t); end; printf '__AJZ_NODEV__=%s\\n' (node --version 2>/dev/null)",
         );
     }
     if !["zsh", "bash", "sh", "dash", "ksh"].contains(&name) {
         return None;
     }
     Some(
-        "for t in brew npm node curl; do printf '__AJZ_TOOL_%s__=%s\\n' \"$t\" \"$(command -v \"$t\" 2>/dev/null)\"; done; printf '__AJZ_NODEV__=%s\\n' \"$(node --version 2>/dev/null)\"",
+        "for t in brew npm node curl uv; do printf '__AJZ_TOOL_%s__=%s\\n' \"$t\" \"$(command -v \"$t\" 2>/dev/null)\"; done; printf '__AJZ_NODEV__=%s\\n' \"$(node --version 2>/dev/null)\"",
     )
 }
 
@@ -399,7 +428,7 @@ pub fn parse_tool_probe(output: &str) -> Option<InstallTools> {
         let raw = raw.strip_suffix('\r').unwrap_or(raw);
         let line = unimux_core::utf16::js_trim(raw);
         if let Some(rest) = line.strip_prefix("__AJZ_TOOL_") {
-            let found = ["brew", "npm", "node", "curl"]
+            let found = ["brew", "npm", "node", "curl", "uv"]
                 .into_iter()
                 .find_map(|t| rest.strip_prefix(t).and_then(|r| r.strip_prefix("__=")).map(|value| (t, value)));
             if let Some((tool, value)) = found {
@@ -409,7 +438,8 @@ pub fn parse_tool_probe(output: &str) -> Option<InstallTools> {
                         "brew" => tools.brew = true,
                         "npm" => tools.npm = true,
                         "node" => tools.node = true,
-                        _ => tools.curl = true,
+                        "curl" => tools.curl = true,
+                        _ => tools.uv = true,
                     }
                 }
                 continue;
@@ -576,24 +606,22 @@ mod tests {
         let env = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<Env>();
         let w = Os::Windows;
         assert_eq!(
-            expected_bin_dir(CliId::Claude, Native, w, "C:\\Users\\a", &env(&[])).as_deref(),
+            expected_bin_dir("claude", Native, w, "C:\\Users\\a", &env(&[])).as_deref(),
             Some("C:\\Users\\a\\.local\\bin")
         );
+        assert_eq!(expected_bin_dir("claude", Native, Os::Mac, "/Users/a", &env(&[])).as_deref(), Some("/Users/a/.local/bin"));
+        assert_eq!(expected_bin_dir("codex", Native, Os::Mac, "/Users/a", &env(&[])), None);
         assert_eq!(
-            expected_bin_dir(CliId::Claude, Native, Os::Mac, "/Users/a", &env(&[])).as_deref(),
-            Some("/Users/a/.local/bin")
-        );
-        assert_eq!(expected_bin_dir(CliId::Codex, Native, Os::Mac, "/Users/a", &env(&[])), None);
-        assert_eq!(
-            expected_bin_dir(CliId::Claude, Npm, w, "C:\\Users\\a", &env(&[("APPDATA", "C:\\Users\\a\\AppData\\Roaming")]))
-                .as_deref(),
+            expected_bin_dir("claude", Npm, w, "C:\\Users\\a", &env(&[("APPDATA", "C:\\Users\\a\\AppData\\Roaming")])).as_deref(),
             Some("C:\\Users\\a\\AppData\\Roaming\\npm")
         );
         assert_eq!(
-            expected_bin_dir(CliId::Claude, Winget, w, "C:\\Users\\a", &env(&[("LOCALAPPDATA", "C:\\L")])).as_deref(),
+            expected_bin_dir("claude", Winget, w, "C:\\Users\\a", &env(&[("LOCALAPPDATA", "C:\\L")])).as_deref(),
             Some("C:\\L\\Microsoft\\WinGet\\Links")
         );
-        assert_eq!(expected_bin_dir(CliId::Claude, Brew, Os::Mac, "/Users/a", &env(&[])).as_deref(), Some("/opt/homebrew/bin"));
+        assert_eq!(expected_bin_dir("grok", Script, w, "C:\\Users\\a", &env(&[])), None);
+        assert_eq!(expected_bin_dir("grok", Scoop, w, "C:\\Users\\a", &env(&[])).as_deref(), Some("C:\\Users\\a\\scoop\\shims"));
+        assert_eq!(expected_bin_dir("claude", Brew, Os::Mac, "/Users/a", &env(&[])).as_deref(), Some("/opt/homebrew/bin"));
     }
 
     #[test]
@@ -601,10 +629,16 @@ mod tests {
         assert!(tool_probe_script("/bin/zsh").unwrap().contains("command -v"));
         assert!(tool_probe_script("/usr/bin/fish").unwrap().contains("command -v"));
         assert_eq!(tool_probe_script("/bin/csh"), None);
-        let out = "Welcome!\n__AJZ_TOOL_brew__=/opt/homebrew/bin/brew\n__AJZ_TOOL_npm__=\n__AJZ_TOOL_node__=/usr/bin/node\n__AJZ_TOOL_curl__=curl: aliased\n__AJZ_NODEV__=v22.4.1\n";
+        let out = "Welcome!\n__AJZ_TOOL_brew__=/opt/homebrew/bin/brew\n__AJZ_TOOL_npm__=\n__AJZ_TOOL_node__=/usr/bin/node\n__AJZ_TOOL_curl__=curl: aliased\n__AJZ_TOOL_uv__=/usr/local/bin/uv\n__AJZ_NODEV__=v22.4.1\n";
         assert_eq!(
             parse_tool_probe(out),
-            Some(InstallTools { brew: true, node: true, node_version: Some("22.4.1".into()), ..InstallTools::default() })
+            Some(InstallTools {
+                brew: true,
+                node: true,
+                uv: true,
+                node_version: Some("22.4.1".into()),
+                ..InstallTools::default()
+            })
         );
         assert_eq!(parse_tool_probe("nothing useful"), None);
         assert!(is_aux_pty_id("auth:1"));

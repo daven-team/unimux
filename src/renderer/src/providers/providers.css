@@ -5,6 +5,7 @@
 .providers-group { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
 .providers-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4); }
 .providers-title { margin: 0; color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.providers-tools { flex: 0 1 auto; justify-content: flex-end; }
 .providers-search { flex: 0 1 240px; }
 .providers-loading { display: flex; flex-direction: column; gap: var(--space-5); }
 
@@ -39,3 +40,8 @@
   .providers-env-row { grid-template-columns: minmax(0, 1fr) auto; }
   .providers-env-value { grid-row: 2; grid-column: 1 / -1; }
 }
+
+/* The sign-in window. */
+.providers-signin-methods { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-4); }
+.providers-signin-terminal { height: min(320px, 45vh); min-height: 96px; margin-bottom: var(--space-5); overflow: hidden; }
+.providers-signin-wait { display: inline-flex; align-items: center; gap: var(--space-4); color: var(--text-secondary); }

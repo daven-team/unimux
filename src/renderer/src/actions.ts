@@ -11,13 +11,13 @@ import {
   swapCells as swapCellsState, uid, updateCell, updateSettings,
 } from '../../shared/state';
 import { canSwapCells, neighborSlot } from '../../shared/gridDrag';
-import { CLI_NAMES, isCliId, profileAvailable, type CliId, type CliStatusMap } from '../../shared/cliStatus';
+import { isCliId, missingCli, profileAvailable, type CliStatusMap } from '../../shared/cliStatus';
 import { PROVIDER_REGISTRY } from '../../shared/providers.gen';
 import { spawnStartsPty } from '../../shared/restartMute';
 import { snapshotCellRects } from './gridMotion';
 import { sessionSearchPaths } from '../../shared/sessionTrack';
 import { sshSpecName, sshStartEffects } from '../../shared/ssh';
-import { providerDisplayName, type ProviderId, type ProviderNameSource } from '../../shared/providers';
+import { providerDisplayName, providerProgram, type ProviderId, type ProviderNameSource } from '../../shared/providers';
 import { addToQueue } from './promptQueue';
 import type { CellSession, Profile, SessionInfo, Snippet, Tab, Worktree, WorktreeInspection, WorktreeInspectResult, WorktreeRemoveResult } from '../../shared/types';
 import { askChoice, askText, getS, getUi, setUi, toast, update, type InstallThen } from './store';
@@ -223,7 +223,8 @@ export async function spawnCell(cellId: string, mode: 'new' | 'resume', opts: { 
   if (cell.ssh) { void reconnectCell(cellId); return; }
   ensureTerminal(cellId);
   // A CLI known to be missing never gets a shell that only prints "command not found": the cell shows an install card.
-  if (!forcedCells.has(cellId) && !profileAvailable(profile, getUi().cliStatus)) return holdForCli(cellId);
+  // Main answers for the providers beyond Claude and Codex: one that was turned off meanwhile starts a plain shell instead.
+  if (isCliId(profile.cli) && !forcedCells.has(cellId) && !profileAvailable(profile, getUi().cliStatus)) return holdForCli(cellId);
   unhold(cellId);
 
   let sessionId: string | undefined;
@@ -284,8 +285,7 @@ export async function spawnCell(cellId: string, mode: 'new' | 'resume', opts: { 
     const cli = r.cliMissing;
     const known = r.cliStatus ?? { cli, state: 'missing' as const, checkedAt: Date.now() };
     setUi((ui) => ({ cliStatus: { ...ui.cliStatus, [cli]: known } }));
-    // Claude and Codex wait behind the install card; another provider (no card yet) shows the error over the cell.
-    if (isCliId(cli)) return holdForCli(cellId);
+    return holdForCli(cellId);
   }
   if (!r.ok) setUi((ui) => ({ cellErrors: { ...ui.cellErrors, [cellId]: r.error } }));
   else terminals.syncSize(cellId);
@@ -322,23 +322,35 @@ export function resumeBlockedCells(): void {
 export function applyCliStatus(map: CliStatusMap): void {
   const before = getUi().cliStatus;
   setUi((ui) => ({ cliStatus: { ...ui.cliStatus, ...map } }));
-  const recovered = (Object.keys(map) as CliId[]).filter((cli) => before[cli]?.state === 'missing' && map[cli]?.state === 'found');
-  if (recovered.length && hasBlockedCells()) toast(tr('Wykryto: {name}', { name: recovered.map((cli) => CLI_NAMES[cli]).join(', ') }));
+  const recovered = Object.keys(map).filter((cli) => before[cli]?.state === 'missing' && map[cli]?.state === 'found');
+  if (recovered.length && hasBlockedCells()) toast(tr('Wykryto: {name}', { name: [...new Set(recovered.map((cli) => providerProgram(cli, getS().settings).name))].join(', ') }));
   resumeBlockedCells();
 }
 
 /** Forgets cached detection and looks again; resolves with the new status of that CLI. */
-export async function recheckCli(cli?: CliId): Promise<void> {
+export async function recheckCli(cli?: ProviderId): Promise<void> {
   try { applyCliStatus(await window.mc.cliRecheck(cli)); } catch { /* the next focus or click tries again */ }
 }
 
-/** Opens the official instructions (address chosen in main from an allow-list). */
-export function showCliInstructions(cli: CliId): void {
-  window.mc.cliOpenDocs(cli);
+/** Looks again for every CLI a held cell waits for: Claude and Codex in one check, each other provider by itself. */
+export function recheckBlockedClis(): void {
+  const lacking = new Set<ProviderId | undefined>();
+  for (const cellId of Object.keys(getUi().heldCells)) {
+    const found = findCell(getS(), cellId);
+    const cli = found && missingCli(getProfile(getS(), found.cell.profileId), getUi().cliStatus);
+    if (cli) lacking.add(isCliId(cli) ? undefined : cli);
+  }
+  for (const cli of lacking) void recheckCli(cli);
 }
 
-/** "Zainstaluj": the single entry point of the install flow (cell card, new-grid banner, menus, palette). Opens the install window; nothing runs until the user confirms there. */
-export function offerInstall(cli: CliId, then?: InstallThen): void {
+/** Opens the official instructions (address chosen in main from an allow-list); an endpoint: those of the program it runs in. */
+export function showCliInstructions(cli: ProviderId): void {
+  const { vendor } = providerProgram(cli, getS().settings);
+  if (vendor) window.mc.cliOpenDocs(vendor);
+}
+
+/** "Zainstaluj": the single entry point of the install flow (cell card, new-grid banner, menus, palette, provider page). Opens the install window; nothing runs until the user confirms there. */
+export function offerInstall(cli: ProviderId, then?: InstallThen): void {
   if (getUi().install?.locked) return; // an install is running: it is never replaced behind the user's back
   setUi({ install: { cli, locked: false, ...(then ? { then } : {}) } });
 }

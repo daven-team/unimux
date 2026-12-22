@@ -1,7 +1,7 @@
 // Provider ids and the per-provider settings (1.3.0, plan 04): which ids exist, their display names, the normalizer of
 // `settings.providers` (its Rust twin is unimux-state `normalize::providers`; the normalize goldens keep both byte-equal),
 // the env names a provider's env list may never set, and the shared types of the `providers:` IPC domain. Pure, no I/O.
-import { PROVIDER_REGISTRY, isBuiltinProviderId, type BuiltinProviderId, type ProviderUiDescriptor } from './providers.gen';
+import { PROVIDER_REGISTRY, PROVIDER_SIGN_IN, isBuiltinProviderId, type BuiltinProviderId, type ProviderSignInMethod, type ProviderUiDescriptor } from './providers.gen';
 import type { InstallOption, InstallStartResult } from './cliInstall';
 import type { MessageKey } from './i18n';
 
@@ -60,7 +60,14 @@ export interface ProviderView {
   installMethods: InstallOption[];
   /** Cells and Agent mode sessions of this provider that run now. */
   runningSessions: number;
+  /** The sessions of every provider that runs the same program (OpenCode and its endpoints); absent when no other one runs. */
+  programSessions?: number;
+  /** unimux can update the program; absent when it cannot. */
+  updatable?: boolean;
 }
+
+/** An update of "Aktualizuj wszystkie" that was queued but could not start (`running`: sessions hold the program). */
+export interface ProviderUpdateSkip { id: ProviderId; error: 'running' | 'unavailable' | 'spawn' | 'invalid' }
 
 export type ProviderSignInStart = { ok: true; sessionId: string; ptyId?: string; headless?: boolean } | { ok: false; error: string };
 
@@ -75,7 +82,7 @@ export interface ProvidersApi {
   list(): Promise<ProviderView[]>;
   latest(id?: ProviderId, force?: boolean): Promise<Record<ProviderId, LatestVersion>>;
   update(id: ProviderId): Promise<InstallStartResult>;
-  updateAll(): Promise<{ queued: ProviderId[] }>;
+  updateAll(): Promise<{ queued: ProviderId[]; skipped: ProviderId[] }>;
   signIn(id: ProviderId, methodIndex: number): Promise<ProviderSignInStart>;
   cancelSignIn(sessionId: string): void;
   signOut(id: ProviderId): Promise<{ ok: boolean; error?: string }>;
@@ -108,6 +115,32 @@ export function providerDisplayName(id: ProviderId, settings: ProviderNameSource
   if (builtin) return builtin.displayName;
   const own = [...(settings.customProviders ?? []), ...(settings.endpoints ?? [])].find((c) => c.id === id);
   return own && own.name ? own.name : id;
+}
+
+/** The program a provider runs, as the install card and the install window name it. */
+export interface ProviderProgram {
+  name: string;
+  command: string;
+  /** The built-in provider whose installer and documentation apply; null for the user's own command (nothing to install). */
+  vendor: BuiltinProviderId | null;
+}
+
+/** An endpoint runs the program of `runsIn`; a custom provider the user's own command; an unknown id names itself. */
+export function providerProgram(id: ProviderId, settings: { customProviders?: readonly CustomProvider[]; endpoints?: readonly EndpointProvider[] }): ProviderProgram {
+  const d = descriptorOf(settings.endpoints?.find((e) => e.id === id)?.runsIn ?? id);
+  if (d) return { name: d.displayName, command: d.cliName, vendor: d.id };
+  const custom = settings.customProviders?.find((c) => c.id === id);
+  return { name: custom?.name || id, command: custom?.command ?? id, vendor: null };
+}
+
+/**
+ * The ways to sign in to a provider, by the index `providers.signIn` takes: the registry's, or the login command of a custom
+ * provider. Empty for an endpoint (its key is a part of its environment) and for a command without a login.
+ */
+export function providerSignInMethods(id: ProviderId, customs?: readonly CustomProvider[]): readonly ProviderSignInMethod[] {
+  if (isBuiltinProviderId(id)) return PROVIDER_SIGN_IN[id];
+  const login = customs?.find((c) => c.id === id)?.loginCommand;
+  return login ? [{ kind: 'terminal', command: login, hint: null, keyEnv: null }] : [];
 }
 
 /** `prefs.enabled`, else the registry default: `defaultEnabled` and detected; custom providers and endpoints are on. */
@@ -374,6 +407,9 @@ export const STATUS_LABEL_KEYS: Readonly<Record<ProviderStatusKind, MessageKey>>
 
 /** The statuses of the upper list: working providers and those that need the user's attention. */
 const CONNECTED_KINDS: ReadonlySet<ProviderStatusKind> = new Set<ProviderStatusKind>(['connected', 'connecting', 'updateAvailable', 'updateRequired', 'signInNeeded']);
+
+/** An update waits: a newer version, or one the app needs (the installed one is blocked). */
+export const hasUpdate = (view: ProviderView): boolean => view.status === 'updateAvailable' || view.status === 'updateRequired';
 
 /** The two lists of the page, each in the order of `views`; `query` keeps the rows whose name or id contains it. */
 export function groupProviders(views: readonly ProviderView[], query: string): { connected: ProviderView[]; others: ProviderView[] } {

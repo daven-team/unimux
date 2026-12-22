@@ -27,7 +27,7 @@ const withKeys = (rows: EnvRow[]): Row[] => rows.map((row) => ({ ...row, key: ++
 const keepFocus = (e: MouseEvent) => e.preventDefault();
 
 /** `secretNames`: secrets the provider needs (the key of an endpoint); they are listed even while they are not set. */
-export function EnvEditor({ id, secretNames = [] }: { id: ProviderId; secretNames?: readonly string[] }) {
+export function EnvEditor({ id, secretNames = [], onSecretsChanged }: { id: ProviderId; secretNames?: readonly string[]; /** The app saved or removed a secret. */ onSecretsChanged?: () => void }) {
   const { tr } = useI18n();
   const baseId = useId();
   const [rows, setRows] = useState<Row[]>(() => withKeys([
@@ -78,7 +78,7 @@ export function EnvEditor({ id, secretNames = [] }: { id: ProviderId; secretName
   const store = async (name: string, value: string | null, failed: MessageKey): Promise<MessageKey | null> => {
     try {
       const answer = await window.mc.providers.setSecret(id, name, value);
-      if (answer.ok) return null;
+      if (answer.ok) { onSecretsChanged?.(); return null; }
       return answer.error === 'reserved' ? 'Tej zmiennej nie można ustawić' : failed;
     } catch {
       return failed;

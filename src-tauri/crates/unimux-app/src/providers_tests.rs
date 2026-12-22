@@ -80,6 +80,22 @@ fn list_follows_the_switch_and_computes_status() {
     assert_eq!(on.len(), 15);
 }
 #[test]
+fn claude_and_codex_are_always_installable_the_others_only_while_enabled() {
+    let state = json!({ "settings": {
+        "providers": { "claude": { "enabled": false }, "gemini": { "enabled": true }, "qwen": { "enabled": false } },
+        "endpoints": [{ "id": "endpoint-lab", "name": "Lab", "baseUrl": "http://127.0.0.1:1/v1", "api": "openai", "model": "m", "runsIn": "opencode", "secretEnv": [] }],
+    } });
+    let on = |id: &str| installable(&state, id, true).is_some();
+    let off = |id: &str| installable(&state, id, false).is_some();
+    assert!(on("claude") && off("claude") && off("codex"));
+    assert!(on("gemini") && !off("gemini"));
+    assert!(!on("qwen") && !on("grok") && !on("custom-gone"));
+    // An endpoint installs the program it runs in.
+    let endpoint = installable(&state, "endpoint-lab", true).unwrap();
+    assert_eq!(endpoint.install, descriptor_of(&state, "opencode").unwrap().install);
+}
+
+#[test]
 fn customs_and_endpoints_follow_the_builtins_with_the_known_sign_in_and_sessions() {
     let state = json!({ "settings": {
         "providers": { "claude": { "enabled": false } },
@@ -221,9 +237,37 @@ fn the_service_answers_env_arguments_views_and_diagnostics_from_the_state() {
     assert_eq!(service.extra_args(&id("codex")).len(), 8);
     assert!(service.extra_args(&id("claude")).is_empty() && service.spawn_env(&id("claude")).is_empty());
     assert_eq!(service.agent_gate(&id("custom-none")), AgentGate::NoAgentMode);
-    assert_eq!(service.views(&|_| Vec::new()).len(), 2);
+    assert_eq!(service.views(&|_| Vec::new()).len(), registry().providers.len(), "the providers feature is on by default");
     assert!(service.diagnostics("codex", "test").unwrap().contains("OPENAI_BASE_URL=https://gw.example/v1"));
     assert!(service.diagnostics("nope", "test").is_none());
     assert!(!dir.path().join("providers").exists(), "nothing is written by reading");
     ctx.saver.stop();
+}
+
+#[test]
+fn versions_are_looked_up_for_enabled_providers_and_shown() {
+    let state = json!({ "settings": {
+        "providers": { "gemini": { "enabled": true }, "antigravity": { "enabled": true }, "qwen": { "enabled": false } },
+        "endpoints": [{ "id": "endpoint-lab", "name": "Lab", "baseUrl": "http://127.0.0.1:1/v1", "api": "openai", "model": "m", "runsIn": "opencode", "secretEnv": [] }],
+    } });
+    let mut statuses = CliStatusMap::new();
+    statuses.insert("claude".into(), CliStatus::found("claude", "/x/claude", Some("2.1.0")));
+    statuses.insert("gemini".into(), CliStatus::found("gemini", "/x/gemini", Some("0.8.0")));
+    assert_eq!(looked_up(&state, &statuses, true), ["claude", "gemini", "antigravity", "endpoint-lab"], "Codex was not found");
+    assert_eq!(looked_up(&state, &statuses, false), ["claude"]);
+
+    let latest = BTreeMap::from([("claude".to_string(), "2.1.0".to_string()), ("gemini".to_string(), "0.9.0".to_string())]);
+    let views = view::build_views(&view::ViewInputs {
+        state: &state,
+        statuses: &statuses,
+        latest: &latest,
+        providers_on: true,
+        ..view::ViewInputs::empty()
+    });
+    let row = |id: &str| views.iter().find(|v| v.id == id).unwrap();
+    use unimux_providers::status::ProviderStatusKind as Kind;
+    assert_eq!((row("claude").status, row("claude").updatable), (Kind::Connected, true));
+    assert_eq!((row("gemini").status, row("gemini").latest.as_deref()), (Kind::UpdateAvailable, Some("0.9.0")));
+    assert!(row("endpoint-lab").updatable, "an endpoint updates OpenCode");
+    assert_eq!(serde_json::to_value(row("antigravity")).unwrap().get("updatable"), None, "the vendor's page only");
 }

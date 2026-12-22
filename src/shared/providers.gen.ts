@@ -59,7 +59,7 @@ export const PROVIDER_REGISTRY: readonly ProviderUiDescriptor[] = [
     agentTransport: 'acp',
     agentMinVersion: null,
     signIn: ['terminal'],
-    hasSignOut: true,
+    hasSignOut: false,
     autoSwitch: 'allowed',
     mcpInjection: 'acp-session',
     instructionFile: 'AGENTS.md',
@@ -299,6 +299,146 @@ export const PROVIDER_REGISTRY: readonly ProviderUiDescriptor[] = [
     docsUrl: 'https://goose-docs.ai/docs/getting-started/installation',
   },
 ];
+
+/** The official install commands in the order they are offered (`darwin` = every POSIX system, `manual` = a page to read). */
+export interface ProviderInstallStep {
+  method: 'native' | 'npm' | 'brew' | 'winget' | 'scoop' | 'script' | 'manual'; os: 'win32' | 'darwin' | 'any';
+  command: string; needs: string | null;
+}
+
+export const PROVIDER_INSTALL: Readonly<Record<BuiltinProviderId, readonly ProviderInstallStep[]>> = {
+  claude: [
+    { method: 'native', os: 'win32', command: 'irm https://claude.ai/install.ps1 | iex', needs: null },
+    { method: 'native', os: 'darwin', command: 'curl -fsSL https://claude.ai/install.sh | bash', needs: null },
+    { method: 'winget', os: 'win32', command: 'winget install Anthropic.ClaudeCode', needs: 'winget' },
+    { method: 'brew', os: 'darwin', command: 'brew install --cask claude-code', needs: 'brew' },
+    { method: 'npm', os: 'any', command: 'npm install -g @anthropic-ai/claude-code', needs: 'npm' },
+  ],
+  codex: [
+    { method: 'native', os: 'win32', command: 'powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"', needs: null },
+    { method: 'native', os: 'darwin', command: 'curl -fsSL https://chatgpt.com/codex/install.sh | sh', needs: null },
+    { method: 'brew', os: 'darwin', command: 'brew install --cask codex', needs: 'brew' },
+    { method: 'npm', os: 'any', command: 'npm install -g @openai/codex', needs: 'npm' },
+  ],
+  opencode: [
+    { method: 'npm', os: 'any', command: 'npm install -g @opencode/cli', needs: 'npm' },
+    { method: 'script', os: 'darwin', command: 'curl -fsSL https://opencode.ai/v2/install | bash', needs: null },
+    { method: 'brew', os: 'darwin', command: 'brew install anomalyco/tap/opencode-v2', needs: 'brew' },
+  ],
+  cursor: [
+    { method: 'script', os: 'darwin', command: 'curl https://cursor.com/install -fsS | bash', needs: null },
+    { method: 'script', os: 'win32', command: 'irm \'https://cursor.com/install?win32=true\' | iex', needs: null },
+  ],
+  grok: [
+    { method: 'script', os: 'darwin', command: 'curl -fsSL https://x.ai/cli/unified/install.sh | bash', needs: null },
+    { method: 'script', os: 'win32', command: 'irm https://x.ai/cli/unified/install.ps1 | iex', needs: null },
+  ],
+  gemini: [
+    { method: 'npm', os: 'any', command: 'npm install -g @google/gemini-cli', needs: 'npm' },
+    { method: 'brew', os: 'darwin', command: 'brew install gemini-cli', needs: 'brew' },
+  ],
+  antigravity: [
+    { method: 'manual', os: 'any', command: 'https://antigravity.google/docs/cli/install', needs: null },
+  ],
+  copilot: [
+    { method: 'npm', os: 'any', command: 'npm install -g @github/copilot', needs: 'npm' },
+    { method: 'winget', os: 'win32', command: 'winget install GitHub.Copilot', needs: 'winget' },
+    { method: 'brew', os: 'darwin', command: 'brew install copilot-cli', needs: 'brew' },
+    { method: 'script', os: 'darwin', command: 'curl -fsSL https://gh.io/copilot-install | bash', needs: null },
+  ],
+  cline: [
+    { method: 'npm', os: 'any', command: 'npm i -g cline', needs: 'npm' },
+  ],
+  kimi: [
+    { method: 'script', os: 'darwin', command: 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash', needs: null },
+    { method: 'script', os: 'win32', command: 'irm https://code.kimi.com/kimi-code/install.ps1 | iex', needs: null },
+    { method: 'brew', os: 'darwin', command: 'brew install kimi-code', needs: 'brew' },
+    { method: 'npm', os: 'any', command: 'npm install -g @moonshot-ai/kimi-code', needs: 'npm' },
+  ],
+  mistral: [
+    { method: 'script', os: 'darwin', command: 'curl -LsSf https://mistral.ai/vibe/install.sh | bash', needs: null },
+    { method: 'script', os: 'win32', command: 'uv tool install --python 3.14 mistral-vibe', needs: 'uv' },
+  ],
+  devin: [
+    { method: 'script', os: 'darwin', command: 'curl -fsSL https://cli.devin.ai/install.sh | bash', needs: null },
+    { method: 'script', os: 'win32', command: 'irm https://static.devin.ai/cli/setup.ps1 | iex', needs: null },
+    { method: 'brew', os: 'darwin', command: 'brew install --cask devin-cli', needs: 'brew' },
+  ],
+  pi: [
+    { method: 'npm', os: 'any', command: 'npm install -g --ignore-scripts @earendil-works/pi-coding-agent', needs: 'npm' },
+  ],
+  qwen: [
+    { method: 'npm', os: 'any', command: 'npm install -g @qwen-code/qwen-code@latest', needs: 'npm' },
+    { method: 'script', os: 'darwin', command: 'curl -fsSL https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash', needs: null },
+    { method: 'script', os: 'win32', command: 'irm https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.ps1 | iex', needs: null },
+    { method: 'brew', os: 'darwin', command: 'brew install qwen-code', needs: 'brew' },
+  ],
+  goose: [
+    { method: 'script', os: 'darwin', command: 'curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | CONFIGURE=false bash', needs: null },
+    { method: 'brew', os: 'darwin', command: 'brew install block-goose-cli', needs: 'brew' },
+    { method: 'manual', os: 'win32', command: 'https://goose-docs.ai/docs/getting-started/installation', needs: null },
+  ],
+};
+
+/** The sign-in methods in registry order (the index `providers:signIn` takes). `hint`: what to type once the command runs. */
+export interface ProviderSignInMethod { kind: SignInKind; command: string | null; hint: string | null; keyEnv: string | null }
+
+export const PROVIDER_SIGN_IN: Readonly<Record<BuiltinProviderId, readonly ProviderSignInMethod[]>> = {
+  claude: [
+    { kind: 'external', command: null, hint: 'accounts', keyEnv: null },
+  ],
+  codex: [
+    { kind: 'external', command: null, hint: 'accounts', keyEnv: null },
+  ],
+  opencode: [
+    { kind: 'terminal', command: 'opencode auth login', hint: null, keyEnv: null },
+  ],
+  cursor: [
+    { kind: 'cliCommand', command: 'cursor-agent login', hint: null, keyEnv: null },
+    { kind: 'apiKey', command: null, hint: null, keyEnv: 'CURSOR_API_KEY' },
+  ],
+  grok: [
+    { kind: 'terminal', command: 'grok login', hint: null, keyEnv: null },
+    { kind: 'terminal', command: 'grok login --device-auth', hint: null, keyEnv: null },
+    { kind: 'apiKey', command: null, hint: null, keyEnv: 'XAI_API_KEY' },
+  ],
+  gemini: [
+    { kind: 'terminal', command: 'gemini', hint: '/auth', keyEnv: null },
+    { kind: 'apiKey', command: null, hint: null, keyEnv: 'GEMINI_API_KEY' },
+  ],
+  antigravity: [
+    { kind: 'acpAuthenticate', command: null, hint: null, keyEnv: null },
+  ],
+  copilot: [
+    { kind: 'terminal', command: 'copilot login', hint: null, keyEnv: null },
+    { kind: 'terminal', command: 'copilot login --device-code', hint: null, keyEnv: null },
+    { kind: 'apiKey', command: null, hint: null, keyEnv: 'COPILOT_GITHUB_TOKEN' },
+  ],
+  cline: [
+    { kind: 'terminal', command: 'cline auth -p cline', hint: null, keyEnv: null },
+    { kind: 'apiKey', command: null, hint: null, keyEnv: 'CLINE_API_KEY' },
+  ],
+  kimi: [
+    { kind: 'terminal', command: 'kimi', hint: '/login', keyEnv: null },
+  ],
+  mistral: [
+    { kind: 'acpAuthenticate', command: null, hint: null, keyEnv: null },
+    { kind: 'cliCommand', command: 'vibe --setup', hint: null, keyEnv: null },
+  ],
+  devin: [
+    { kind: 'acpAuthenticate', command: null, hint: null, keyEnv: null },
+    { kind: 'terminal', command: 'devin auth login', hint: null, keyEnv: null },
+  ],
+  pi: [
+    { kind: 'terminal', command: 'pi', hint: '/login', keyEnv: null },
+  ],
+  qwen: [
+    { kind: 'terminal', command: 'qwen', hint: '/auth', keyEnv: null },
+  ],
+  goose: [
+    { kind: 'terminal', command: 'goose configure', hint: null, keyEnv: null },
+  ],
+};
 
 const BUILTIN_SET: ReadonlySet<string> = new Set(BUILTIN_PROVIDER_IDS);
 

@@ -460,6 +460,14 @@ fn provider_binary(binary: &str, shell: Shell) -> String {
     if word != binary && matches!(shell, Shell::Pwsh | Shell::Powershell) { format!("& {word}") } else { word }
 }
 
+/// The line that runs `argv` (a provider's own command, for example its sign-in) in `shell`: the program, then its arguments,
+/// each quoted where the shell needs it.
+pub fn command_line(argv: &[String], shell: Shell) -> String {
+    let mut words = argv.iter();
+    let program = words.next().map(|b| provider_binary(b, shell));
+    program.into_iter().chain(words.map(|w| provider_word(w, shell))).collect::<Vec<_>>().join(" ")
+}
+
 /// The line of a provider beyond Claude and Codex: the descriptor's CLI argv (each word quoted where needed), then the profile's own arguments. Ok(None) when no descriptor is known or the provider has no CLI mode (1.2.8:
 /// the cell starts its shell). No prompt argument and no MCP: the startup prompt goes through the queue and new providers get
 /// MCP through Agent mode only.

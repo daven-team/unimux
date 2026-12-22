@@ -1,7 +1,7 @@
 import type { HookEvent, HookInfo } from '../../../shared/status';
 import type { CellStatus, StatusReason } from '../../../shared/status';
-import type { CliId, CliStatus, CliStatusMap, InstallMethod } from '../../../shared/cliStatus';
-import type { InstallOptions, InstallRequest, InstallStartResult, InstallState } from '../../../shared/cliInstall';
+import type { CliStatus, CliStatusMap, InstallMethod } from '../../../shared/cliStatus';
+import type { InstallOptions, InstallOptionsRefused, InstallRequest, InstallStartResult, InstallState } from '../../../shared/cliInstall';
 import type { AgentRuntimeStatus, AutomationInput, AutomationOperation, McpInfo } from '../../../shared/automation';
 import type { StateEdit, StateSnapshot } from '../../../shared/stateEdits';
 import type { StateAck, StateChange } from '../../../shared/statePatch';
@@ -31,7 +31,7 @@ import type { FeatureFlags } from '../../../shared/features';
 import type { LedgerApi, LedgerChange } from '../../../shared/usageLedger';
 import type { ChatApi, ThreadsChange } from '../../../shared/chat';
 import type { LimitWindow } from '../../../shared/usage';
-import type { BlockEntry, LatestVersion, ProviderId, ProviderSignInState, ProviderView } from '../../../shared/providers';
+import type { BlockEntry, LatestVersion, ProviderId, ProviderSignInStart, ProviderSignInState, ProviderUpdateSkip, ProviderView } from '../../../shared/providers';
 
 export type DetachResult = { ok: true; id: string } | { ok: false; error: string };
 import type { AppState, CellSession, Profile, ProjectDirectory, ProjectFilePreview, SessionInfo, UpdateState, Worktree, WorktreeInspection, WorktreeInspectResult, WorktreeRemoveResult } from '../../../shared/types';
@@ -85,13 +85,13 @@ export interface McApi {
   cliRecheck(id?: ProviderId): Promise<CliStatusMap>;
   /** Opens the official documentation of the CLI (address comes from an allow-list in main). */
   cliOpenDocs(id: ProviderId): void;
-  /** Install methods that can work on this machine, each with the exact command (nothing runs). Null for an unknown CLI. */
-  installOptions(cli: CliId): Promise<InstallOptions | null>;
+  /** Install methods that can work on this machine, each with the exact command (nothing runs). Null for an unknown id, `{ error }` for a provider that is turned off. */
+  installOptions(cli: ProviderId): Promise<InstallOptions | InstallOptionsRefused | null>;
   /** Starts the guided install in a visible terminal; main validates {cli, method} against its allow-list. */
   startInstall(request: InstallRequest): Promise<InstallStartResult>;
   cancelInstall(sessionId: string): void;
   /** The install that is running now (a window opened while it runs attaches to it), or null. */
-  installCurrent(): Promise<{ sessionId: string; ptyId: string; cli: CliId; method: InstallMethod; command: string } | null>;
+  installCurrent(): Promise<{ sessionId: string; ptyId: string; cli: ProviderId; method: InstallMethod; command: string } | null>;
   killCell(cellId: string): void;
   killCellAndWait(cellId: string): Promise<void>;
   /** Binds the freshest unclaimed Codex session in `cwd` to the cell (emits cell:session). */
@@ -382,6 +382,28 @@ export interface McApi {
   providers: {
     /** Every provider the page shows, with its cached status: built-ins in registry order, custom providers, endpoints. */
     list(): Promise<ProviderView[]>;
+    /**
+     * The newest published versions known now (of `id`, else of every enabled provider). Versions older than 6 hours, or all
+     * asked for with `force`, are looked up in the background; `providers:versions` follows when one changed.
+     */
+    latest(id?: ProviderId, force?: boolean): Promise<Record<ProviderId, LatestVersion>>;
+    /** Updates the CLI in the install terminal; `running`: its sessions must be stopped first. */
+    update(id: ProviderId): Promise<InstallStartResult>;
+    /**
+     * Updates every enabled provider that has an update, one at a time; providers of the same program (OpenCode and its
+     * endpoints) count once. `skipped`: left out because sessions hold their program.
+     */
+    updateAll(): Promise<{ queued: ProviderId[]; skipped: ProviderId[] }>;
+    /**
+     * Starts sign-in method `methodIndex` (the order of `providerSignInMethods`): a terminal (`ptyId`) or without one
+     * (`headless`); `providers:signin` tells how it goes on. Errors: `accounts` (the account windows of Claude and Codex),
+     * `apiKey` (save the key with `setSecret`), `notInstalled`, `unavailable`, `unsupported`, `spawn`, `invalid`.
+     */
+    signIn(id: ProviderId, methodIndex: number): Promise<ProviderSignInStart>;
+    /** Ends a sign-in that still runs (its terminal too). */
+    cancelSignIn(sessionId: string): void;
+    /** Signs the provider's CLI out; one without a sign-out command forgets its stored API key. */
+    signOut(id: ProviderId): Promise<{ ok: boolean; error?: string }>;
     /** The text of "Copy diagnostics": no secret values, the home folder as `~`. */
     diagnostics(id: ProviderId): Promise<string>;
     /** The CLI versions known to be broken. */
@@ -393,6 +415,8 @@ export interface McApi {
   };
   /** The newest published versions changed (the full map). */
   on(channel: 'providers:versions', cb: (latest: Record<ProviderId, LatestVersion>) => void): () => void;
+  /** A provider queued by `updateAll` could not start its update when its turn came. */
+  on(channel: 'providers:updateSkipped', cb: (skip: ProviderUpdateSkip) => void): () => void;
   /** A provider sign-in moved on (browser opened, done, failed, timed out). */
   on(channel: 'providers:signin', cb: (state: ProviderSignInState) => void): () => void;
 

@@ -47,3 +47,17 @@ fn agent_gate_refuses_blocked_and_old_versions() {
     no_agent.agent = None;
     assert_eq!(agent_gate(&no_agent, Some("1.0.0"), &e), AgentGate::NoAgentMode);
 }
+
+#[test]
+fn probe_output_is_parsed_per_mode() {
+    use unimux_providers::ProbeParse;
+    use unimux_providers::status::parse_probe;
+    assert_eq!(parse_probe(ProbeParse::ExitCode, true, ""), Some(true));
+    assert_eq!(parse_probe(ProbeParse::ExitCode, false, ""), Some(false));
+    assert_eq!(parse_probe(ProbeParse::JsonLoggedIn, true, r#"{"loggedIn":false}"#), Some(false));
+    assert_eq!(parse_probe(ProbeParse::JsonLoggedIn, true, r#"{"user":{"authenticated":true},"loggedIn":"yes"}"#), Some(true));
+    assert_eq!(parse_probe(ProbeParse::JsonLoggedIn, true, "garbage"), None);
+    assert_eq!(parse_probe(ProbeParse::TextNotLogged, true, "Not logged in. Run login."), Some(false));
+    assert_eq!(parse_probe(ProbeParse::TextNotLogged, true, "Logged in as a@b"), Some(true));
+    assert_eq!(parse_probe(ProbeParse::TextNotLogged, false, "Logged in as a@b"), Some(false));
+}

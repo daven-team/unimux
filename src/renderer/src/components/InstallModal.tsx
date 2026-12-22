@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { nodeMajor, NPM_NODE_MIN, type InstallOptions, type InstallReason, type InstallState } from '../../../shared/cliInstall';
-import { CLI_NAMES, type CliId, type InstallMethod } from '../../../shared/cliStatus';
+import { isCliId, type InstallMethod } from '../../../shared/cliStatus';
+import { providerProgram, providerSignInMethods, type ProviderId } from '../../../shared/providers';
 import { recheckCli, showCliInstructions } from '../actions';
+import { openProviderSignIn } from '../providers/signIn';
 import { useI18n } from '../i18n';
 import { askChoice, getUi, setUi, toast, useStore } from '../store';
 import { terminals } from '../terminals/TerminalManager';
 import { useUsage } from '../usage';
 import { IX } from './icons';
 import { RefreshIcon } from './Spinner';
-import { useFocusTrap } from '../ui';
+import { Button, useFocusTrap } from '../ui';
 
 /** Closes the install window (and drops the terminal with it). */
 export const closeInstall = (): void => setUi({ install: null });
@@ -18,20 +20,25 @@ type Session = { sessionId: string; ptyId: string };
 /** After a successful install opened for a login: how long the result stays on screen before that login starts. */
 const CONTINUE_AFTER_MS = 1500;
 
-const METHOD_NAMES: Partial<Record<InstallMethod, string>> = { native: '', winget: 'WinGet', brew: 'Homebrew', npm: 'npm' };
+const METHOD_NAMES: Partial<Record<InstallMethod, string>> = { winget: 'WinGet', brew: 'Homebrew', npm: 'npm', scoop: 'Scoop' };
 
 /**
  * Guided install of a missing agent CLI. Step 1 lists only the methods that can work on this computer, each with its
- * exact command; nothing runs before "Zainstaluj". Step 2 runs the command in a visible embedded terminal and follows
- * the main process' progress. The renderer only ever names {cli, method}; main owns the command text.
+ * exact command; nothing runs before "Zainstaluj". A manual method has no command: it shows the vendor's page. Step 2 runs
+ * the command in a visible embedded terminal and follows the main process' progress. The renderer only ever names
+ * {cli, method}; main owns the command text. An update of an installed CLI starts on the provider's page: the window opens at
+ * step 2 with its running session and has nothing to choose.
  */
-export function InstallModal({ cli }: { cli: CliId }) {
+export function InstallModal({ cli }: { cli: ProviderId }) {
   const { tr } = useI18n();
-  const name = CLI_NAMES[cli];
+  const settings = useStore((st) => st.s.settings);
+  const { name, command } = providerProgram(cli, settings);
   const [options, setOptions] = useState<InstallOptions | null | undefined>(undefined);
   const [method, setMethod] = useState<InstallMethod | null>(null);
   const [starting, setStarting] = useState(false);
-  const [session, setSession] = useState<Session | null>(null);
+  /** The running update this window was opened for. */
+  const [updating] = useState(() => { const { install } = getUi(); return install?.cli === cli ? install.update : undefined; });
+  const [session, setSession] = useState<Session | null>(updating ?? null);
   const [state, setState] = useState<InstallState | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -51,7 +58,8 @@ export function InstallModal({ cli }: { cli: CliId }) {
 
   const loadOptions = () => {
     setOptions(undefined);
-    void window.mc.installOptions(cli).then((result) => {
+    void window.mc.installOptions(cli).then((answer) => {
+      const result = answer && 'options' in answer ? answer : null; // turned off meanwhile: nothing to choose from
       setOptions(result);
       setMethod((current) => (current && result?.options.some((o) => o.method === current) ? current : result?.options[0]?.method ?? null));
     }).catch(() => setOptions(null));
@@ -61,7 +69,10 @@ export function InstallModal({ cli }: { cli: CliId }) {
     // The latest state may arrive before startInstall resolves, so it is matched to the session at render time.
     mounted.current = true;
     const off = window.mc.on('install:state', (next) => setState(next));
-    loadOptions();
+    if (updating) {
+      terminals.ensure(updating.ptyId, { fontSize: 13, agent: false });
+      sessionRef.current = updating;
+    } else loadOptions();
     // An install that is already running (window reopened, or opened while one started) is shown, not refused as "busy".
     void window.mc.installCurrent().then((active) => {
       if (!active || active.cli !== cli || !mounted.current || sessionRef.current) return;
@@ -85,8 +96,8 @@ export function InstallModal({ cli }: { cli: CliId }) {
   const locked = starting || status === 'running';
 
   useEffect(() => {
-    // The pending login (`then`) stays with the window.
-    setUi((ui) => ({ install: { cli, locked, ...(ui.install?.cli === cli && ui.install.then ? { then: ui.install.then } : {}) } }));
+    // The pending login (`then`) and the update stay with the window.
+    setUi((ui) => ({ install: { ...(ui.install?.cli === cli ? ui.install : {}), cli, locked } }));
   }, [cli, locked]);
 
   const succeeded = live?.status === 'succeeded';
@@ -95,6 +106,18 @@ export function InstallModal({ cli }: { cli: CliId }) {
     const timer = setTimeout(() => setUi({ install: null, modal: { kind: 'auth', provider: then.provider, target: then.target } }), CONTINUE_AFTER_MS);
     return () => clearTimeout(timer);
   }, [succeeded, then]);
+
+  /** Another provider than Claude and Codex: whether its sign-in comes next (not after an update, nor when a key is stored). */
+  const signInMethods = isCliId(cli) || updating ? 0 : providerSignInMethods(cli, settings.customProviders).length;
+  const [needsSignIn, setNeedsSignIn] = useState(false);
+  useEffect(() => {
+    if (!succeeded || !signInMethods) return;
+    let alive = true;
+    const signedIn = async () => (await window.mc.providers.list()).some((view) => view.id === cli && view.signedIn);
+    void signedIn().catch(() => false).then((yes) => { if (alive) setNeedsSignIn(!yes); });
+    return () => { alive = false; };
+  }, [succeeded, signInMethods, cli]);
+  const signIn = () => { closeInstall(); openProviderSignIn(cli); };
 
   useEffect(() => {
     const el = container.current;
@@ -145,8 +168,10 @@ export function InstallModal({ cli }: { cli: CliId }) {
 
   const chooseAnother = () => { dropSession(); loadOptions(); };
 
-  const needsLogin = !providers.some((usage) => usage.provider === cli && usage.status !== 'signedOut');
-  const login = () => setUi({ install: null, modal: { kind: 'auth', provider: then?.provider ?? cli, target: then?.target ?? { type: 'main' } } });
+  /** The login windows are for Claude and Codex accounts. */
+  const loginOf = then?.provider ?? (isCliId(cli) ? cli : null);
+  const needsLogin = !!loginOf && !providers.some((usage) => usage.provider === cli && usage.status !== 'signedOut');
+  const login = () => { if (loginOf) setUi({ install: null, modal: { kind: 'auth', provider: loginOf, target: then?.target ?? { type: 'main' } } }); };
   const recheck = async () => {
     await recheckCli(cli);
     if (getUi().cliStatus[cli]?.state === 'found') { toast(tr('Wykryto: {name}', { name })); closeInstall(); }
@@ -158,22 +183,29 @@ export function InstallModal({ cli }: { cli: CliId }) {
     window.setTimeout(() => setCopied(false), 1500);
   };
 
-  const methodLabel = (m: InstallMethod) => (m === 'native' ? tr('Oficjalny instalator') : METHOD_NAMES[m] ?? m);
+  const methodLabel = (m: InstallMethod) => {
+    if (m === 'native' || m === 'script') return tr('Oficjalny instalator');
+    return m === 'manual' ? tr('Instalacja ręczna') : METHOD_NAMES[m] ?? m;
+  };
   const methodText = (m: InstallMethod) => {
-    if (m === 'native') return tr('Skrypt instalacyjny producenta. Instaluje w katalogu użytkownika, bez uprawnień administratora.');
+    if (m === 'native' || m === 'script') return tr('Skrypt instalacyjny producenta. Instaluje w katalogu użytkownika, bez uprawnień administratora.');
     if (m === 'npm') return tr('Instalacja globalna przez npm.');
+    if (m === 'manual') return tr('Producent nie podaje polecenia instalacji. Zainstaluj program według jego strony, potem wróć do unimux.');
     return tr('Menedżer pakietów systemu. Aktualizacje wykonujesz ręcznie.');
   };
+  const hasInstaller = !!options?.options.some((option) => option.method === 'native' || option.method === 'script');
+  const manual = method === 'manual';
   const reasonText = (reason: InstallReason, dir?: string): string => {
     switch (reason) {
       case 'network': return tr('Nie udało się pobrać instalatora. Sprawdź połączenie z internetem i spróbuj ponownie.');
       case 'proxy': return tr('Pobieranie zostało odrzucone (błąd 403 albo strona HTML zamiast instalatora). Zwykle blokuje je sieć firmowa lub proxy.');
-      case 'permission': return tr('Brak uprawnień do zapisu w katalogu docelowym. Wybierz oficjalny instalator, który instaluje w katalogu użytkownika (nie używaj sudo).');
+      case 'permission': return hasInstaller ? tr('Brak uprawnień do zapisu w katalogu docelowym. Wybierz oficjalny instalator, który instaluje w katalogu użytkownika (nie używaj sudo).')
+        : tr('Brak uprawnień do zapisu w katalogu docelowym. Szczegóły są w terminalu.');
       case 'npmMissing': return tr('Nie znaleziono npm. Zainstaluj Node.js albo wybierz inny sposób instalacji.');
       case 'policy': return tr('Zasady wykonywania skryptów blokują uruchomienie. Wybierz inny sposób instalacji albo skorzystaj z instrukcji.');
       case 'notOnPath': return dir
-        ? tr('Instalator zakończył się bez błędu, ale polecenie „{command}” nadal nie jest widoczne. Sprawdź katalog {dir} i dodaj go do PATH.', { command: cli, dir })
-        : tr('Instalator zakończył się bez błędu, ale polecenie „{command}” nadal nie jest widoczne. Dodaj katalog instalacji do PATH i sprawdź ponownie.', { command: cli });
+        ? tr('Instalator zakończył się bez błędu, ale polecenie „{command}” nadal nie jest widoczne. Sprawdź katalog {dir} i dodaj go do PATH.', { command, dir })
+        : tr('Instalator zakończył się bez błędu, ale polecenie „{command}” nadal nie jest widoczne. Dodaj katalog instalacji do PATH i sprawdź ponownie.', { command });
       case 'timeout': return tr('Instalacja trwała zbyt długo i została przerwana.');
       case 'aborted': return tr('Instalacja została przerwana w terminalu (Ctrl+C).');
       default: return tr('Polecenie zakończyło się błędem. Szczegóły są w terminalu.');
@@ -182,8 +214,12 @@ export function InstallModal({ cli }: { cli: CliId }) {
   const refusalText = (code: string) => (code === 'busy' ? tr('Inna instalacja jest w toku. Poczekaj, aż się zakończy.')
     : code === 'unavailable' ? tr('Ten sposób instalacji nie jest dostępny na tym komputerze.') : tr('Nie udało się uruchomić instalacji.'));
 
-  const title = tr('Zainstaluj {name}', { name });
-  const chosenOption = options?.options.find((option) => option.method === method);
+  const title = updating ? tr('Aktualizacja: {name}', { name }) : tr('Zainstaluj {name}', { name });
+  const doneText = (version: string | undefined) => {
+    if (!version) return tr('Zainstalowano {name}.', { name });
+    return updating ? tr('Zaktualizowano {name} do {version}', { name, version }) : tr('Zainstalowano {name} {version}', { name, version });
+  };
+  const ranCommand = updating?.command ?? options?.options.find((option) => option.method === method)?.command;
   const npmSelected = method === 'npm' && options?.options.some((option) => option.method === 'npm');
   const major = nodeMajor(options?.nodeVersion);
 
@@ -202,7 +238,7 @@ export function InstallModal({ cli }: { cli: CliId }) {
           {options && options.options.length === 0 && <div className="auth-note muted">{tr('Na tym komputerze nie ma sposobu na automatyczną instalację. Skorzystaj z oficjalnej instrukcji.')}</div>}
           {options && options.options.length > 0 && (
             <>
-              <div className="auth-note muted install-lead">{tr('Wybierz sposób instalacji. Polecenie uruchomi się w widocznym terminalu, bez uprawnień administratora.')}</div>
+              {options.options.some((option) => option.method !== 'manual') && <div className="auth-note muted install-lead">{tr('Wybierz sposób instalacji. Polecenie uruchomi się w widocznym terminalu, bez uprawnień administratora.')}</div>}
               <div className="install-options" role="radiogroup" aria-label={tr('Wybierz sposób')}>
                 {options.options.map((option) => (
                   <label key={option.method} className={`install-option${option.method === method ? ' selected' : ''}`} data-method={option.method}>
@@ -232,16 +268,16 @@ export function InstallModal({ cli }: { cli: CliId }) {
       {status !== 'choose' && (
         <>
           {status === 'running' && <div className="auth-note muted">{tr('Postęp widać w terminalu poniżej. Nie zamykaj okna, dopóki instalacja trwa.')}</div>}
-          {chosenOption && <div className="install-ran"><code className="install-cmd">{chosenOption.command}</code></div>}
+          {ranCommand && <div className="install-ran"><code className="install-cmd">{ranCommand}</code></div>}
           <div data-testid="auth-terminal" className="auth-terminal" ref={container} />
-          {status === 'running' && <div className="auth-status wait"><RefreshIcon spinning /><span>{tr('Instaluję {name}…', { name })}</span></div>}
+          {status === 'running' && <div className="auth-status wait"><RefreshIcon spinning /><span>{updating ? tr('Aktualizuję {name}…', { name }) : tr('Instaluję {name}…', { name })}</span></div>}
           {live?.status === 'succeeded' && (
             <div className="install-result">
-              <div className="auth-status ok"><span>{live.version ? tr('Zainstalowano {name} {version}', { name, version: live.version }) : tr('Zainstalowano {name}.', { name })}</span></div>
+              <div className="auth-status ok"><span>{doneText(live.version)}</span></div>
               {then && <div className="auth-status wait"><RefreshIcon spinning /><span>{tr('Za chwilę uruchomi się logowanie…')}</span></div>}
               {cli === 'claude' && method === 'native' && live.dir && (
                 <div className="install-pathnote muted">
-                  <span>{tr('Aby używać „{command}” także w innych terminalach, dodaj katalog {dir} do PATH.', { command: cli, dir: live.dir })}</span>
+                  <span>{tr('Aby używać „{command}” także w innych terminalach, dodaj katalog {dir} do PATH.', { command, dir: live.dir })}</span>
                   <button className="btn small" onClick={() => copyDir(live.dir as string)}>{copied ? tr('Skopiowano') : tr('Kopiuj katalog')}</button>
                 </div>
               )}
@@ -249,7 +285,7 @@ export function InstallModal({ cli }: { cli: CliId }) {
           )}
           {live?.status === 'failed' && (
             <div className="install-result">
-              <div className="auth-status bad"><span><strong>{tr('Instalacja nie powiodła się')}.</strong> {reasonText(live.reason, live.dir)}</span></div>
+              <div className="auth-status bad"><span><strong>{updating ? tr('Aktualizacja nie powiodła się') : tr('Instalacja nie powiodła się')}.</strong> {reasonText(live.reason, live.dir)}</span></div>
               {live.reason === 'notOnPath' && live.dir && (
                 <div className="install-pathnote muted">
                   <code className="install-cmd inline">{live.dir}</code>
@@ -264,9 +300,11 @@ export function InstallModal({ cli }: { cli: CliId }) {
       <div data-testid="dialog-install-foot" className="modal-foot">
         {status === 'choose' && (
           <>
-            <button data-testid="dialog-install-instructions" className="btn" onClick={() => showCliInstructions(cli)}>{tr('Pokaż instrukcję')}</button>
+            {!manual && <button data-testid="dialog-install-instructions" className="btn" onClick={() => showCliInstructions(cli)}>{tr('Pokaż instrukcję')}</button>}
             <button data-testid="dialog-install-cancel" className="btn" onClick={closeInstall}>{tr('Anuluj')}</button>
-            <button data-testid="dialog-install-install" className="btn primary install-go" disabled={!method || starting || !options} onClick={() => method && void begin(method)}>{starting ? tr('Sprawdzam…') : tr('Zainstaluj')}</button>
+            {manual
+              ? <Button variant="primary" icon="external" testId="dialog-install-open-page" onClick={() => showCliInstructions(cli)}>{tr('Otwórz stronę instalacji')}</Button>
+              : <button data-testid="dialog-install-install" className="btn primary install-go" disabled={!method || starting || !options} onClick={() => method && void begin(method)}>{starting ? tr('Sprawdzam…') : tr('Zainstaluj')}</button>}
           </>
         )}
         {status === 'running' && <button data-testid="dialog-install-stop" className="btn install-stop" onClick={() => void requestClose()}>{tr('Przerwij instalację')}</button>}
@@ -274,15 +312,16 @@ export function InstallModal({ cli }: { cli: CliId }) {
           <>
             <button data-testid="dialog-install-cancel" className="btn" onClick={closeInstall}>{tr('Zamknij')}</button>
             {(needsLogin || !!then) && <button data-testid="dialog-install-login" className="btn primary install-login" onClick={login}>{tr('Zaloguj się do {name}', { name })}</button>}
+            {needsSignIn && <Button variant="primary" testId="dialog-install-login" onClick={signIn}>{tr('Zaloguj się do {name}', { name })}</Button>}
           </>
         )}
         {live?.status === 'failed' && (
           <>
             <button data-testid="dialog-install-instructions" className="btn" onClick={() => showCliInstructions(cli)}>{tr('Pokaż instrukcję')}</button>
             {live.reason === 'notOnPath' && <button data-testid="dialog-install-recheck" className="btn" onClick={() => void recheck()}>{tr('Sprawdź ponownie')}</button>}
-            <button data-testid="dialog-install-choose-another" className="btn" onClick={chooseAnother}>{tr('Wybierz inny sposób')}</button>
+            {!updating && <button data-testid="dialog-install-choose-another" className="btn" onClick={chooseAnother}>{tr('Wybierz inny sposób')}</button>}
             <button data-testid="dialog-install-cancel" className="btn" onClick={closeInstall}>{tr('Zamknij')}</button>
-            {method && <button data-testid="dialog-install-retry" className="btn primary install-retry" onClick={() => void begin(method)}>{tr('Spróbuj ponownie')}</button>}
+            {method && !updating && <button data-testid="dialog-install-retry" className="btn primary install-retry" onClick={() => void begin(method)}>{tr('Spróbuj ponownie')}</button>}
           </>
         )}
       </div>

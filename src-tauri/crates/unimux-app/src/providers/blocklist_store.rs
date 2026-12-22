@@ -139,38 +139,8 @@ impl BlocklistStore {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::VecDeque;
-
+    use super::super::fetch::fake::FakeFetch;
     use super::*;
-
-    struct FakeFetch {
-        answers: Mutex<VecDeque<Result<FetchOutcome, String>>>,
-        calls: Mutex<usize>,
-        last_etag: Mutex<Option<String>>,
-    }
-
-    impl FakeFetch {
-        fn new(answers: Vec<Result<FetchOutcome, String>>) -> Self {
-            Self { answers: Mutex::new(answers.into()), calls: Mutex::new(0), last_etag: Mutex::new(None) }
-        }
-
-        fn calls(&self) -> usize {
-            *self.calls.lock()
-        }
-
-        fn last_etag(&self) -> Option<String> {
-            self.last_etag.lock().clone()
-        }
-    }
-
-    impl JsonFetch for FakeFetch {
-        fn get(&self, _url: &str, etag: Option<&str>) -> BoxFuture<'static, Result<FetchOutcome, String>> {
-            *self.calls.lock() += 1;
-            *self.last_etag.lock() = etag.map(str::to_string);
-            let answer = self.answers.lock().pop_front().unwrap_or_else(|| Err("no answer".into()));
-            Box::pin(async move { answer })
-        }
-    }
 
     #[tokio::test]
     async fn online_copy_is_cached_with_etag_and_refreshed_at_most_every_six_hours() {

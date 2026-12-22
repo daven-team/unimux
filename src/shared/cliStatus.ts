@@ -2,7 +2,7 @@
 // PATH arithmetic and the "may this cell start?" decision. No I/O, so everything is unit-tested.
 import type { Profile } from './types';
 import type { ProviderId } from './providers';
-import { PROVIDER_REGISTRY } from './providers.gen';
+import { isBuiltinProviderId, PROVIDER_INSTALL, PROVIDER_REGISTRY, type ProviderInstallStep } from './providers.gen';
 
 export type CliId = 'claude' | 'codex';
 export const CLI_IDS: readonly CliId[] = ['claude', 'codex'];
@@ -43,27 +43,18 @@ export const docsUrl = (cli: CliId): string => CLI_DOCS[cli];
 export const providerDocsUrl = (id: ProviderId): string | null =>
   isCliId(id) ? CLI_DOCS[id] : PROVIDER_REGISTRY.find((p) => p.id === id)?.docsUrl ?? null;
 
-export type InstallMethod = 'native' | 'npm' | 'brew' | 'winget' | 'scoop' | 'script' | 'manual';
+export type InstallMethod = ProviderInstallStep['method'];
 export type InstallPlatform = 'win32' | 'darwin' | 'linux';
 
-/** Exact official commands (verified against the vendors' documentation); null = not offered on that platform. */
-const INSTALL: Record<CliId, Partial<Record<InstallMethod, { win32: string | null; posix: string | null }>>> = {
-  claude: {
-    native: { win32: 'irm https://claude.ai/install.ps1 | iex', posix: 'curl -fsSL https://claude.ai/install.sh | bash' },
-    npm: { win32: 'npm install -g @anthropic-ai/claude-code', posix: 'npm install -g @anthropic-ai/claude-code' },
-    brew: { win32: null, posix: 'brew install --cask claude-code' },
-    winget: { win32: 'winget install Anthropic.ClaudeCode', posix: null },
-  },
-  codex: {
-    native: { win32: 'powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"', posix: 'curl -fsSL https://chatgpt.com/codex/install.sh | sh' },
-    npm: { win32: 'npm install -g @openai/codex', posix: 'npm install -g @openai/codex' },
-    brew: { win32: null, posix: 'brew install --cask codex' },
-    winget: { win32: null, posix: null },
-  },
-};
+/** The registry's install steps of a built-in provider for a platform (`darwin` steps are the POSIX ones); none for any other id. */
+export function installSteps(id: ProviderId, platform: InstallPlatform): readonly ProviderInstallStep[] {
+  if (!isBuiltinProviderId(id)) return [];
+  return PROVIDER_INSTALL[id].filter((step) => step.os === 'any' || step.os === (platform === 'win32' ? 'win32' : 'darwin'));
+}
 
-export function installCommand(cli: CliId, platform: InstallPlatform, method: InstallMethod): string | null {
-  return INSTALL[cli][method]?.[platform === 'win32' ? 'win32' : 'posix'] ?? null;
+/** Exact official command; null = not offered on that platform. */
+export function installCommand(cli: ProviderId, platform: InstallPlatform, method: InstallMethod): string | null {
+  return installSteps(cli, platform).find((step) => step.method === method)?.command ?? null;
 }
 
 /** Methods the vendors document for a platform, the recommended one first. */
@@ -73,13 +64,13 @@ export function installMethods(cli: CliId, platform: InstallPlatform): InstallMe
 
 // ── profiles ─────────────────────────────────────────────────────────────────
 
-/** Profiles run a fixed binary chosen by their `cli`; shell profiles never need one. */
-export function cliForProfile(profile: Pick<Profile, 'cli'>): CliId | null {
-  return profile.cli === 'claude' || profile.cli === 'codex' ? profile.cli : null;
+/** Profiles run the CLI of the provider their `cli` names; shell profiles never need one. */
+export function cliForProfile(profile: Pick<Profile, 'cli'>): ProviderId | null {
+  return profile.cli === 'shell' ? null : profile.cli;
 }
 
 /** The CLI a profile needs when it is known to be missing (unknown or not yet checked counts as available). */
-export function missingCli(profile: Pick<Profile, 'cli'>, map: CliStatusMap | undefined): CliId | null {
+export function missingCli(profile: Pick<Profile, 'cli'>, map: CliStatusMap | undefined): ProviderId | null {
   const cli = cliForProfile(profile);
   return cli && map?.[cli]?.state === 'missing' ? cli : null;
 }
@@ -88,13 +79,13 @@ export function missingCli(profile: Pick<Profile, 'cli'>, map: CliStatusMap | un
  * The CLI an install card is shown for: only a cell that is actually HELD (its start was skipped) shows it. A cell whose
  * terminal already runs keeps showing that terminal, whatever a later detection says.
  */
-export function missingCardCli(profile: Pick<Profile, 'cli'>, map: CliStatusMap | undefined, held: boolean): CliId | null {
+export function missingCardCli(profile: Pick<Profile, 'cli'>, map: CliStatusMap | undefined, held: boolean): ProviderId | null {
   return held ? missingCli(profile, map) : null;
 }
 
 export const profileAvailable = (profile: Pick<Profile, 'cli'>, map: CliStatusMap | undefined): boolean => missingCli(profile, map) === null;
 
-export type SpawnDecision = { spawn: true } | { spawn: false; cli: CliId };
+export type SpawnDecision = { spawn: true } | { spawn: false; cli: ProviderId };
 
 /** Fail open: only a definite "missing" blocks a spawn. */
 export function spawnDecision(profile: Pick<Profile, 'cli'>, status: CliStatus | undefined): SpawnDecision {
@@ -103,8 +94,8 @@ export function spawnDecision(profile: Pick<Profile, 'cli'>, status: CliStatus |
 }
 
 /** Distinct missing CLIs among the given profiles (for the new-grid warning). */
-export function missingClis(profiles: Array<Pick<Profile, 'cli'>>, map: CliStatusMap | undefined): CliId[] {
-  const out: CliId[] = [];
+export function missingClis(profiles: Array<Pick<Profile, 'cli'>>, map: CliStatusMap | undefined): ProviderId[] {
+  const out: ProviderId[] = [];
   for (const profile of profiles) {
     const cli = missingCli(profile, map);
     if (cli && !out.includes(cli)) out.push(cli);

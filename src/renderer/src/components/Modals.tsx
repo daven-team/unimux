@@ -21,6 +21,7 @@ import { BroadcastDialog } from './ssh/BroadcastDialog';
 import { AgentPromptDialog } from './AgentPromptDialog';
 import { DbConnectionEditor } from './db/DbConnectionEditor';
 import { ProjectIconView } from './ProjectIcon';
+import { SignInDialog } from '../providers/SignInDialog';
 import { FilePreview } from './FilePreview';
 import { formatAgo } from '../../../shared/i18n';
 import { fillSnippetVars } from '../../../shared/snippetVars';
@@ -57,7 +58,7 @@ function Group({ label, end, children }: { label: string; end?: ReactNode; child
 }
 
 /** The dialogs on the Dialog primitive: they bring their own scrim and layer. */
-const ON_DIALOG: ReadonlySet<string> = new Set(['history', 'project', 'grid', 'convExport', 'agentPrompt']);
+const ON_DIALOG: ReadonlySet<string> = new Set(['history', 'project', 'grid', 'convExport', 'agentPrompt', 'providerSignIn']);
 
 export function Modals() {
   const modal = useStore((st) => st.ui.modal);
@@ -74,6 +75,7 @@ export function Modals() {
       {modal?.kind === 'grid' && <GridDialog projectId={modal.projectId} />}
       {modal?.kind === 'convExport' && <ConvExportDialog source={modal.source} back={modal.back} />}
       {modal?.kind === 'agentPrompt' && <AgentPromptDialog tabId={modal.tabId} />}
+      {modal?.kind === 'providerSignIn' && <SignInDialog key={`${modal.provider} ${modal.method}`} provider={modal.provider} method={modal.method} />}
       {modal && !ON_DIALOG.has(modal.kind) && (
         <DialogScrim onEscape={closeModal} onPressOutside={closeModal}>
           {modal.kind === 'changelog' && <ChangelogModal />}
