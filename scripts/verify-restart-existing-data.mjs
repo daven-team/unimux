@@ -38,7 +38,7 @@ async function loadChecks(dir) {
 }
 
 /** Waits until state.json has not changed for `quietMs` (the renderer's boot-time and edit saves are written). */
-async function settledState(file, quietMs = 2000, maxMs = 20000) {
+export async function settledState(file, quietMs = 2000, maxMs = 20000) {
   const t0 = Date.now();
   let last = readText(file);
   let since = Date.now();

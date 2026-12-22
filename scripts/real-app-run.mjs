@@ -61,6 +61,8 @@ export const SCRIPTS = [
   { file: 'verify-waits.mjs' },
   // W0-2.7: restart with existing 1.2.8 data (the seed and every scripts/restart-checks/<area>.mjs).
   { file: 'verify-restart-existing-data.mjs' },
+  // The same start, save and restart on whole invented states; on a copy of someone's own state with --state.
+  { file: 'verify-real-data-upgrade.mjs' },
   { file: 'verify-release-build.mjs', ci: 'release.yml checks the CI run of a tag (RELEASE_TAG, BUILD_RUN_ID)' },
   // the other real-app scripts
   { file: 'smoke-tauri.mjs', only: 'tauri' },
