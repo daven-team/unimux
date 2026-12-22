@@ -30,7 +30,7 @@
 .catalog-editor__swatches { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .catalog-swatch { width: 16px; height: 16px; padding: 0; border: 1px solid var(--border-subtle); border-radius: var(--radius-pill); background: var(--catalog-swatch, transparent); cursor: pointer; }
 .catalog-swatch:hover { border-color: var(--text-secondary); }
-.catalog-swatch:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.catalog-swatch:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; box-shadow: var(--focus-ring); }
 .catalog-swatch.is-on { border-color: var(--text-primary); box-shadow: 0 0 0 1px var(--text-primary); }
 .catalog-swatch--none { background: linear-gradient(135deg, transparent 45%, var(--text-muted) 45%, var(--text-muted) 55%, transparent 55%); }
 

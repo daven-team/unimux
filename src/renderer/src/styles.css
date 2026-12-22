@@ -46,7 +46,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .term-host .xterm-scrollable-element > .scrollbar.vertical > .slider { left: auto !important; right: 2px; width: 6px !important; border-radius: var(--radius-pill); transition: width var(--dur-fast) var(--ease-standard); }
 .term-host .xterm-scrollable-element > .scrollbar.vertical:hover > .slider,
 .term-host .xterm-scrollable-element > .scrollbar.vertical > .slider.active { width: 10px !important; }
-.term-host:not(:hover):not(:has(.slider.active)) .xterm-scrollable-element > .scrollbar.vertical { opacity: 0 !important; pointer-events: none; }
+.term-host:not(:hover):not(:has(.slider.active)) .xterm-scrollable-element > .scrollbar.vertical { opacity: 0; pointer-events: none; }
 
 /* ── right column: the Library ─────────────────────────────────────────── */
 .rpanel, .rcolumn { width: var(--snippets-width, 280px); flex: none; position: relative; border-left: 1px solid var(--border-subtle); background: var(--surface-sidebar); display: flex; flex-direction: column; min-height: 0; }
@@ -73,7 +73,7 @@ input[type='checkbox']:checked::before {
 }
 
 .panel-resizing, .panel-resizing * { cursor: col-resize !important; user-select: none !important; }
-button:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+button:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; box-shadow: var(--focus-ring); }
 
 /* The shown tab: the grid, a file, the settings. */
 .workspace-content, .terminal-workspace { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }

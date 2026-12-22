@@ -80,7 +80,7 @@
 
 .workflow-row__pick { padding: 0; border: 0; border-radius: var(--radius-xs); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .workflow-row__pick:hover .routine-row__name { text-decoration: underline; text-underline-offset: 3px; }
-.workflow-row__pick:focus-visible { outline: 1px solid var(--accent); outline-offset: 3px; }
+.workflow-row__pick:focus-visible { outline: 1px solid var(--accent); outline-offset: 3px; box-shadow: var(--focus-ring); }
 .workflow-row[data-selected] .routine-row__name { color: var(--accent-text); }
 
 .workflow-runs { display: flex; flex-direction: column; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
@@ -131,7 +131,7 @@
   display: flex; flex: 1; align-items: center; gap: var(--space-4); min-width: 0; padding: var(--space-3) var(--space-2); border: 0; border-radius: var(--radius-xs);
   background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
-.workflow-step__main:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.workflow-step__main:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .workflow-step__main > .ui-icon { flex: none; color: var(--text-secondary); }
 .workflow-step__text { display: flex; flex-direction: column; min-width: 0; line-height: 1.45; }
 .workflow-step__title, .workflow-step__summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -15,7 +15,7 @@
   background: transparent; color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); font-weight: var(--weight-semibold);
 }
 .note-name:hover { border-color: var(--border-subtle); }
-.note-name:focus { border-color: var(--accent); }
+.note-name:focus-visible { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .note-editor-foot { display: flex; align-items: center; gap: var(--space-5); flex-wrap: wrap; min-height: 22px; padding: var(--space-3) var(--space-5); font-size: var(--text-xs); }
 .note-editor[data-colored] .note-editor-head { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--sc) 75%, transparent); }
 .note-editor-tools { flex-wrap: wrap; row-gap: var(--space-2); }

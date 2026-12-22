@@ -3,7 +3,7 @@
 .chat-dock { display: flex; flex: none; flex-direction: column; gap: var(--space-3); box-sizing: border-box; width: 100%; max-width: calc(870px + 2 * var(--space-7)); margin: 0 auto; padding: 0 calc(var(--space-7) + 10px) var(--space-5) var(--space-7); }
 
 .chat-composer { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-card); }
-.chat-composer:has(.chat-composer__field:focus) { border-color: var(--accent); box-shadow: var(--focus-ring); }
+.chat-composer:has(.chat-composer__field:focus-visible) { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .chat-composer.is-drop-target { border-color: var(--accent); background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--surface-card); }
 /* The box around the field has its look. */
 .chat-composer .chat-composer__field.ui-textarea { padding: var(--space-2) var(--space-3); border: 0; outline: none; background: transparent; box-shadow: none; line-height: 1.5; }

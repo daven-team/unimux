@@ -1,7 +1,7 @@
 // The Dashboard page (rail page `dashboard`, a lazy chunk): the cards agents add, in a grid of four columns. The user moves,
 // resizes and removes them; nothing is added by hand, so an empty dashboard shows what to ask an agent for. Pages of agents
 // are further tabs, and the main one opens first.
-import { useEffect, useMemo, useState, type CSSProperties, type DragEvent } from 'react';
+import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import { CARD_SPANS, type Card, type CardSize, type Dashboard, type Page, type ReadOnlyCause } from '../../../shared/dashboard';
 import type { MessageKey } from '../../../shared/i18n';
 import { useI18n } from '../i18n';
@@ -42,10 +42,9 @@ const READ_ONLY_TEXT: Readonly<Partial<Record<ReadOnlyCause, MessageKey>>> = {
   noBackup: 'Plik pulpitu jest uszkodzony i nie udało się zrobić jego kopii, więc niczego w nim nie zmieniamy.',
 };
 
-/** Where a card of this size stands in the grid (narrow pages change it in dashboard.css). */
-export function cardGridStyle(size: CardSize): { gridColumn: string; gridRow: string } {
-  const { cols, rows } = CARD_SPANS[size];
-  return { gridColumn: `span ${cols}`, gridRow: `span ${rows}` };
+/** The rows a card of this size takes; its columns follow the width of the page (data-cols in dashboard.css). */
+export function cardGridStyle(size: CardSize): { gridRow: string } {
+  return { gridRow: `span ${CARD_SPANS[size].rows}` };
 }
 
 /** The position to move a card to when it is dropped before or after the card at `over` (a move takes the card out first). */
@@ -121,7 +120,7 @@ function CardGrid({ cards, readOnly }: { cards: readonly Card[]; readOnly: boole
         <li
           key={card.id}
           className="dash-slot"
-          style={cardGridStyle(card.size) as CSSProperties}
+          style={cardGridStyle(card.size)}
           data-card={card.id}
           data-cols={CARD_SPANS[card.size].cols}
           data-dragged={card.id === dragged || undefined}
