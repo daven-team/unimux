@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 346,
-  "invokeMethods": 298,
+  "methods": 349,
+  "invokeMethods": 301,
   "sendMethods": 45,
   "syncMembers": 3,
-  "channels": 313,
-  "invokeChannels": 268,
+  "channels": 316,
+  "invokeChannels": 271,
   "sendChannels": 45,
   "events": 64
  },
@@ -461,6 +461,27 @@
    "domain": "chat",
    "methods": [
     "chat.stopAgentStarted"
+   ]
+  },
+  "chat:trust:add": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.trustFolder"
+   ]
+  },
+  "chat:trust:list": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.trustedFolders"
+   ]
+  },
+  "chat:trust:remove": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.distrustFolder"
    ]
   },
   "chat:visible": {
@@ -3751,6 +3772,45 @@
    "params": [],
    "returns": "Promise<number>",
    "call": "t.invoke('chat:stopAll')"
+  },
+  {
+   "path": "chat.trustedFolders",
+   "kind": "invoke",
+   "channel": "chat:trust:list",
+   "domain": "chat",
+   "params": [],
+   "returns": "Promise<string[]>",
+   "call": "t.invoke('chat:trust:list')"
+  },
+  {
+   "path": "chat.trustFolder",
+   "kind": "invoke",
+   "channel": "chat:trust:add",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "path",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:trust:add', path)"
+  },
+  {
+   "path": "chat.distrustFolder",
+   "kind": "invoke",
+   "channel": "chat:trust:remove",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "path",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:trust:remove', path)"
   },
   {
    "path": "chat.channels.list",

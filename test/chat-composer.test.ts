@@ -70,7 +70,7 @@ describe('composer', () => {
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
-let React: any; let Composer: any; let store: any; let chatTarget: any; let threadIndex: any; let toastRows: any;
+let React: any; let ConfirmHost: any; let Composer: any; let store: any; let chatTarget: any; let threadIndex: any; let toastRows: any;
 let mounted: Mounted;
 let threadId = '';
 let threads = 0;
@@ -97,6 +97,7 @@ beforeAll(async () => {
   React = await import('react');
   const load = (path: string) => import(/* @vite-ignore */ src + path);
   ({ Composer } = await load('agent/Composer'));
+  ({ ConfirmHost } = await load('ui/ConfirmDialog'));
   store = await load('store');
   chatTarget = await load('library/chatTarget');
   threadIndex = await load('agent/threadIndex');
@@ -194,6 +195,18 @@ describe('composer of a thread', () => {
     expect(q('chat-provider-settings')).toBeNull();
     await press(field(), 'Enter');
     expect(q('chat-failure')).toBeNull();
+  });
+
+  it('keeps the message when the user does not trust the folder', async () => {
+    send.mockResolvedValueOnce({ ok: false, code: 'folderUntrusted', message: 'x', key: 'x', folder: { path: 'C:\\wt', files: [] } });
+    await write('hello');
+    await press(field(), 'Enter');
+    const dialogs = await mount(React.createElement(ConfirmHost));
+    await click(q('confirm-cancel'));
+    expect(field().value).toBe('hello');
+    expect(q('chat-failure').textContent).toBe('This folder is not trusted yet');
+    expect(send).toHaveBeenCalledTimes(1);
+    await dialogs.unmount();
   });
 
   it('leads to the settings of a provider that needs something', async () => {

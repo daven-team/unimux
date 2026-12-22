@@ -206,6 +206,7 @@ async fn two_threads_share_one_app_server() {
     for t in [&a, &b] {
         let token = format!("token-{t}");
         let config = json!({
+            "projects": { starts[0]["cwd"].as_str().unwrap(): { "trust_level": "trusted" } },
             "mcp_servers.unimux.url": "http://127.0.0.1:1/mcp",
             "mcp_servers.unimux.http_headers.Authorization": format!("Bearer {token}"),
             "mcp_servers.unimux.tool_timeout_sec": 600,

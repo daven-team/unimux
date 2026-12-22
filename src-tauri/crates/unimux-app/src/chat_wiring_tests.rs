@@ -27,15 +27,22 @@ impl Drop for TestContext {
 
 pub(crate) fn test_context_with(overrides: DevOverrides, state: Value) -> TestContext {
     let dir = tempfile::tempdir().unwrap();
-    let ctx = AppContext::new(
-        dir.path().to_path_buf(),
-        overrides,
-        Arc::new(RollingLog::crash_log(dir.path())),
-        Arc::new(StartupTimer::new(std::time::Instant::now())),
-        Arc::new(StartupLog::new(dir.path().join("startup.log"), "")),
-        state,
-    );
+    let ctx = context_in(dir.path(), overrides, state);
+    // The projects of most tests are no real folders.
+    let _ = ctx.folder_trust.set(Arc::new(FolderTrust::of_everything()));
     TestContext { ctx, _dir: dir }
+}
+
+/// Like the app itself, also with its own trust in folders.
+pub(crate) fn context_in(dir: &Path, overrides: DevOverrides, state: Value) -> Arc<AppContext> {
+    AppContext::new(
+        dir.to_path_buf(),
+        overrides,
+        Arc::new(RollingLog::crash_log(dir)),
+        Arc::new(StartupTimer::new(std::time::Instant::now())),
+        Arc::new(StartupLog::new(dir.join("startup.log"), "")),
+        state,
+    )
 }
 
 fn test_context(state: Value) -> TestContext {
@@ -78,6 +85,30 @@ fn fake_providers_get_their_id_and_the_scenario_of_the_app_env() {
         Some(fake_binary(Path::new("C:/fake"), "claude", AgentTransport::ClaudeStreamJson))
     );
     assert_eq!(deps.provider_version(&pid("claude")), None);
+}
+
+#[test]
+fn folder_trust_reads_the_answers_to_the_clis_and_keeps_its_own_in_the_data_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = context_in(dir.path(), DevOverrides::default(), json!({ "version": 1, "projects": [] }));
+    let folder = |name: &str| {
+        let path = dir.path().join("work").join(name);
+        std::fs::create_dir_all(&path).unwrap();
+        path
+    };
+    let (of_claude, of_codex, new) = (folder("a"), folder("b"), folder("c"));
+    let home = dir.path().join("test-home");
+    std::fs::create_dir_all(home.join(".codex")).unwrap();
+    let real = |path: &Path| unimux_chat::UntrustedFolder::of(path).unwrap().path;
+    let claude = json!({ "projects": { real(&of_claude): { "hasTrustDialogAccepted": true } } });
+    std::fs::write(home.join(".claude.json"), claude.to_string()).unwrap();
+    let codex = format!("[projects.'{}']\ntrust_level = \"trusted\"\n", real(&of_codex));
+    std::fs::write(home.join(".codex/config.toml"), codex).unwrap();
+    let trust = AppChatDeps::new(&ctx).folder_trust();
+    assert!(trust.trusts(&of_claude) && trust.trusts(&of_codex) && !trust.trusts(&new));
+    trust.trust(&real(&new)).unwrap();
+    assert!(folder_trust(&ctx).trusts(&new) && dir.path().join(TRUST_FILE).is_file());
+    ctx.saver.stop();
 }
 
 #[test]

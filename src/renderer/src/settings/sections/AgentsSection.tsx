@@ -1,6 +1,7 @@
 // Settings, section "Agenci": the agent profiles, the unimux MCP app tools and the AI team coordinator. Moved from
 // SettingsPage (1.3.0 settings registry); the row ids are declared in settings/registry.ts.
 import { useEffect, useRef, useState } from 'react';
+import { TrustedFoldersRow } from '../../agent/TrustedFoldersRow';
 import { SettingRow, SettingsGroup, SettingsRowSection } from '../../components/SettingRow';
 import { ColorPicker } from '../../components/ColorPicker';
 import { ProfileOptions } from '../../components/ProfileOptions';
@@ -110,6 +111,7 @@ export function AgentsSection() {
         <Switch id="settings-memberWorktrees" label={tr('Osobny worktree dla agentów pomocniczych')} checked={memberWorktreesOn(settings)}
           onChange={(on) => setSetting({ memberWorktrees: on ? undefined : false })} />
       </SettingRow>
+      <TrustedFoldersRow />
     </SettingsGroup>}
   </>;
 }

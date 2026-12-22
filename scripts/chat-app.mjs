@@ -4,7 +4,7 @@
 // in `window.__chatBatches` as `{ at, seq, threads }` (`at` in ms of the page).
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { seedState } from './chat-seed.mjs';
+import { seedState, seedTrust } from './chat-seed.mjs';
 import { fakeProvidersDir } from './fake-providers.mjs';
 import { connectPage, freePort, launchApp, waitFor } from './tauri-app.mjs';
 import { tid, tidStart } from './testids.mjs';
@@ -12,12 +12,16 @@ import { tid, tidStart } from './testids.mjs';
 const js = JSON.stringify;
 const SCENARIOS = resolve(import.meta.dirname, '../src-tauri/crates/unimux-fakeagents/scenarios/fake-claude');
 
-/** Makes the folders and the saved state in `scratch`; `agentMode` and `settings`: what differs from the defaults. */
-export function seedChatApp(scratch, { agentMode = {}, settings = {} } = {}) {
+/**
+ * Makes the folders and the saved state in `scratch`; `agentMode` and `settings`: what differs from the defaults. Without
+ * `trusted` the user is asked about the project first.
+ */
+export function seedChatApp(scratch, { agentMode = {}, settings = {}, trusted = true } = {}) {
   const dataDir = join(scratch, 'data');
   const project = join(scratch, 'project');
   mkdirSync(project, { recursive: true });
   const { projectId } = seedState(dataDir, { projectPath: project, settings: { ...settings, agentMode } });
+  if (trusted) seedTrust(dataDir, project);
   return { scratch, dataDir, project, projectId };
 }
 

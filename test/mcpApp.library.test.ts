@@ -226,5 +226,9 @@ describe('library', () => {
     await expect(run('send', { itemId: 's1', threadId: 't9' })).rejects.toThrow('no such thread');
     chatSend.mockResolvedValue({ ok: false, code: 'busy' });
     await expect(run('send', { itemId: 's1', threadId: 't9' })).rejects.toThrow('busy');
+    // Nobody is there to ask about the folder: the agent reads what the user has to do, not the key of the text.
+    const key = 'Nic się nie uruchomiło: ten folder nie jest jeszcze zaufany. Otwórz czat w tym projekcie, wyślij wiadomość i potwierdź, że ufasz folderowi.';
+    chatSend.mockResolvedValue({ ok: false, code: 'folderUntrusted', message: key, key });
+    await expect(run('send', { itemId: 's1', threadId: 't1' })).rejects.toThrow('Nothing was started: this folder is not trusted yet. Open a chat in this project, send a message and confirm that you trust the folder.');
   });
 });

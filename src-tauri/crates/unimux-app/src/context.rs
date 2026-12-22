@@ -150,6 +150,8 @@ pub struct AppContext {
     pub providers: OnceLock<Arc<crate::providers::ProviderService>>,
     /// 1.3.0 (plan 05): the chat service of Agent mode, made on first use (`chat_wiring::ensure_chat`).
     pub chat: OnceLock<Arc<unimux_chat::ChatService>>,
+    /// 1.3.0 (plan 13): the folders the user trusts, read on first use (`chat_wiring::folder_trust`).
+    pub folder_trust: OnceLock<Arc<unimux_chat::FolderTrust>>,
     /// 1.3.0 (plan 05): the owner of the `chat` port; keeps the windows' sinks until the chat service exists.
     pub chat_port: Arc<crate::commands::chat::ChatPort>,
     /// 1.3.0 (plan 05): which terminal cell or chat thread holds which provider session.
@@ -304,6 +306,7 @@ impl AppContext {
             dashboard: OnceLock::new(),
             catalog: OnceLock::new(),
             mcp_servers: OnceLock::new(),
+            folder_trust: OnceLock::new(),
             channels: OnceLock::new(),
             conductor: OnceLock::new(),
             routines: OnceLock::new(),

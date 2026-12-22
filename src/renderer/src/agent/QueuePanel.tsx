@@ -9,6 +9,7 @@ import { chatError, chatFailure } from './chatCall';
 import { fileName } from './chatText';
 import { changeContent, returnToContent } from './composerContent';
 import { editQueued, moveQueued, removeQueued } from './composerLogic';
+import { withFolderTrust } from './folderTrust';
 import { useThreadValue } from './threadStore';
 
 /** Tells the user when the service refused a change of the queue; whether it took it. */
@@ -44,7 +45,7 @@ export function QueuePanel({ threadId }: { threadId: string }) {
 
   async function sendNow(item: QueuedMessage): Promise<void> {
     // The service takes it out of the queue itself: it knows who queued it, and it never goes out twice.
-    const failure = await chatFailure(() => window.mc.chat.sendQueued(threadId, item.id));
+    const failure = await chatFailure(() => withFolderTrust(() => window.mc.chat.sendQueued(threadId, item.id)));
     changeContent(threadId, { failure: failure ?? undefined });
   }
 

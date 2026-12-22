@@ -13,7 +13,7 @@
 //! session (status `error`); after an account change the session stops once its turn ends and a turn that ended on a
 //! limit gets an automatic `continue`.
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -26,6 +26,7 @@ use unimux_core::usage::{TurnActivity, UsageObservation};
 use unimux_mcp::catalog::McpClientKind;
 use unimux_providers::AgentTransport;
 
+use crate::acp::flavor::flavor_for;
 use crate::adapter::{
     AdapterCaps, ApprovalDecision, ChatError, ChatErrorCode, EventSink, PermissionLevel, ProviderAdapter, SendMode, SessionSpec,
     UserInput,
@@ -828,6 +829,10 @@ impl Actor {
         let prepared = match self.prepare_start() {
             Ok(p) => p,
             Err(e) => {
+                // The window asks the user; what an automation wanted to say has nobody to tell.
+                if origin != TurnOrigin::User && is_about_folder(&e) {
+                    self.notice(NoticeLevel::Error, e.key.as_deref().unwrap_or(&e.message));
+                }
                 let _ = reply.send(Err(e));
                 return;
             }
@@ -1008,8 +1013,8 @@ impl Actor {
     }
 
     /// Builds the session spec and the adapter; checks run here answer `send` directly. Gates, in order: the app is not
-    /// closing, the binary exists, the version is neither blocked nor below `agent.minVersion`, the session id is not
-    /// held elsewhere, a live session slot is free.
+    /// closing, the binary exists, the version is neither blocked nor below `agent.minVersion`, the user trusts the folder,
+    /// the session id is not held elsewhere, a live session slot is free.
     fn prepare_start(&mut self) -> Result<Prepared, ChatError> {
         if self.shared.shutting_down.load(Ordering::SeqCst) {
             return Err(ChatError::new(ChatErrorCode::Refused, "the app is closing"));
@@ -1044,7 +1049,14 @@ impl Actor {
             .and_then(|d| d.agent.as_ref())
             .map(|a| a.transport)
             .ok_or_else(|| ChatError::new(ChatErrorCode::Refused, format!("{} has no Agent mode", provider.as_str())))?;
+        self.shared.check_folder(&provider, &thread.project_id, Path::new(&thread.cwd))?;
         let mut env = self.shared.provider_env(&provider, descriptor.as_ref());
+        // The folder is trusted: a CLI with a question of its own hears so. What the user set for it stays.
+        if let Some((name, value)) = flavor_for(provider.as_str()).trust_env
+            && !env.iter().any(|(known, _)| known == name)
+        {
+            env.push((name.into(), value.into()));
+        }
         let agent = deps.agent_spec(&thread.agent_ref, &thread.project_id);
         // Without its file the agent would lose its instructions and the limits on its MCP servers. A built-in one has none
         // of them: it is only not listed while its provider is turned off, and its threads go on.
@@ -1278,6 +1290,8 @@ impl Actor {
             self.halt_with(notices::SIGN_IN);
         } else if e.message == notices::FOLDER_NOT_TRUSTED {
             self.halt_with(notices::FOLDER_NOT_TRUSTED);
+        } else if is_about_folder(e) {
+            self.halt_with(e.key.as_deref().unwrap_or(&e.message));
         } else {
             self.halted = Some(e.message.clone());
             if !noticed {
@@ -2076,6 +2090,11 @@ impl Actor {
         open.on_event(&event);
         self.shared.wire.push(&self.thread, event, None);
     }
+}
+
+/// Whether `Shared::check_folder` refused.
+fn is_about_folder(e: &ChatError) -> bool {
+    matches!(e.key.as_deref(), Some(notices::FOLDER_UNTRUSTED | notices::FOLDER_UNREADABLE))
 }
 
 pub(crate) fn owned_elsewhere(session_id: &str, holder: &SessionOwner) -> ChatError {

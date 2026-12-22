@@ -13,6 +13,8 @@ export type ConfirmOptions = {
   cancelLabel?: string;
   /** 'danger' makes the confirm button the danger button (removing, discarding). */
   tone?: 'default' | 'danger';
+  /** Opens on Cancel, and only the confirm button itself confirms: an Enter typed as the dialog appears says no. */
+  cautious?: boolean;
 };
 
 export type ConfirmDialogProps = CommonProps & ConfirmOptions & {
@@ -32,14 +34,15 @@ function keepsEnter(target: EventTarget | null): boolean {
 
 /**
  * A small yes/no dialog: the message, Cancel and the confirm button (focused, so Enter confirms; Enter anywhere else in the
- * dialog confirms too). Test ids: the dialog `dialog-confirm`, the buttons `confirm-ok` and `confirm-cancel`.
+ * dialog confirms too, unless it is `cautious`). Test ids: the dialog `dialog-confirm`, the buttons `confirm-ok` and `confirm-cancel`.
  */
-export function ConfirmDialog({ open, title, message, confirmLabel, cancelLabel, tone = 'default', busy = false, onConfirm, onCancel, inline, testId = 'dialog-confirm', className }: ConfirmDialogProps) {
+export function ConfirmDialog({ open, title, message, confirmLabel, cancelLabel, tone = 'default', cautious = false, busy = false, onConfirm, onCancel, inline, testId = 'dialog-confirm', className }: ConfirmDialogProps) {
   const tr = useUiText();
   const messageId = useId();
   const confirmButton = useRef<HTMLButtonElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.nativeEvent.isComposing || keepsEnter(e.target)) return;
+    if (cautious || e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.nativeEvent.isComposing || keepsEnter(e.target)) return;
     e.preventDefault();
     if (!busy) onConfirm();
   };
@@ -50,14 +53,14 @@ export function ConfirmDialog({ open, title, message, confirmLabel, cancelLabel,
       title={title}
       size="sm"
       dismissable={!busy}
-      initialFocus={confirmButton}
+      initialFocus={cautious ? cancelButton : confirmButton}
       describedBy={messageId}
       onKeyDown={onKeyDown}
       inline={inline}
       testId={testId}
       className={className}
       footer={<>
-        <Button testId="confirm-cancel" disabled={busy} onClick={onCancel}>{cancelLabel ?? tr('Anuluj')}</Button>
+        <Button ref={cancelButton} testId="confirm-cancel" disabled={busy} onClick={onCancel}>{cancelLabel ?? tr('Anuluj')}</Button>
         <Button ref={confirmButton} testId="confirm-ok" variant={tone === 'danger' ? 'danger' : 'primary'} loading={busy} onClick={onConfirm}>{confirmLabel}</Button>
       </>}
     >
@@ -120,6 +123,7 @@ export function ConfirmHost() {
       confirmLabel={current.confirmLabel}
       cancelLabel={current.cancelLabel}
       tone={current.tone}
+      cautious={current.cautious}
       onConfirm={() => answer(true)}
       onCancel={() => answer(false)}
     />

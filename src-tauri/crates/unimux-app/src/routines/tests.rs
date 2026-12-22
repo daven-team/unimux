@@ -1,10 +1,11 @@
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use serde_json::json;
+use unimux_chat::notices::FOLDER_UNTRUSTED;
 use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory};
 use unimux_chat::{
-    AdapterCaps, AdapterContext, AdapterFactory, ApprovalDecision, ChatError, ChatErrorCode, ChatService, EventSink,
-    ProviderAdapter, RequestId, SendMode, SessionSpec, SessionStarted, ThreadFilter, UserInput,
+    AdapterCaps, AdapterContext, AdapterFactory, ApprovalDecision, ChatError, ChatErrorCode, ChatService, EventSink, FolderTrust,
+    ProviderAdapter, RequestId, SendMode, SessionSpec, SessionStarted, TRUST_FILE, ThreadFilter, TrustPlaces, UserInput,
 };
 use unimux_core::dev_overrides::DevOverrides;
 use unimux_core::time::now_ms;
@@ -129,9 +130,21 @@ pub(super) fn lab(features: &str) -> (Lab, Arc<ScriptedFactory>) {
 }
 
 pub(super) fn lab_with(features: &str, factory: Arc<dyn AdapterFactory>) -> Lab {
-    let ctx = context(features);
-    let deps = Arc::new(FakeDeps::default().with_project_root("p", "C:/work/p"));
-    let chat = ChatService::with_factory(deps, ctx.data_dir.clone(), factory);
+    lab_over(context(features), FakeDeps::default().with_project_root("p", "C:/work/p"), factory)
+}
+
+/// A lab whose project is a folder the user was not asked about yet.
+fn untrusting_lab(factory: Arc<dyn AdapterFactory>) -> Lab {
+    let ctx = context("agentMode=on");
+    let project = ctx.data_dir.join("project");
+    std::fs::create_dir(&project).unwrap();
+    let trust = FolderTrust::open(ctx.data_dir.join(TRUST_FILE), TrustPlaces::default());
+    let deps = FakeDeps::default().with_project_root("p", &project).with_folder_trust(Arc::new(trust));
+    lab_over(ctx, deps, factory)
+}
+
+fn lab_over(ctx: TestContext, deps: FakeDeps, factory: Arc<dyn AdapterFactory>) -> Lab {
+    let chat = ChatService::with_factory(Arc::new(deps), ctx.data_dir.clone(), factory);
     chat.observe(RunObserver::new(&ctx));
     assert!(ctx.chat.set(chat.clone()).is_ok());
     let service = RoutineService::ensure(&ctx);
@@ -209,6 +222,26 @@ async fn no_update_only_for_its_own_run() {
     lab.service.save(Routine { quiet: true, ..loud.clone() }).unwrap();
     assert_eq!(end(&run).await, json!({ "error": OVER }));
     assert_eq!(lab.run(&loud).status, RunStatus::Completed);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn nothing_runs_in_a_folder_the_user_does_not_trust_and_the_run_says_why() {
+    let factory = ScriptedFactory::new(AdapterCaps::all());
+    let lab = untrusting_lab(factory.clone());
+    let routine = saved(&lab.service, agent_target());
+    let _ = lab.service.engine.run_now(&routine.id).await;
+    let run = lab.run(&routine);
+    assert_eq!((run.status, run.reason.as_deref()), (RunStatus::Failed, Some(FOLDER_UNTRUSTED)));
+
+    let step = json!({ "kind": "prompt", "id": "a", "title": "", "target": { "kind": "agent", "agentRef": "builtin:claude" },
+        "template": "Do it.", "outputs": "" });
+    let workflow = json!({ "id": "", "name": "W", "projectId": "p", "trigger": "manual", "steps": [step] });
+    let workflow = lab.service.workflows.save(serde_json::from_value(workflow).unwrap()).unwrap();
+    let id = lab.service.workflows.run(&workflow.id, Default::default()).unwrap();
+    let ended = || lab.service.workflows.runner.run(&id).filter(|run| !run.is_open());
+    let run = wait_for("the end of the workflow", ended).await;
+    assert_eq!(run.log[0].note.as_deref(), Some(FOLDER_UNTRUSTED));
+    assert!(factory.calls().is_empty() && lab.chat.list(&ThreadFilter::default()).is_empty());
 }
 
 /// A provider whose sessions never start.

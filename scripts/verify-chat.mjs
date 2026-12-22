@@ -1,6 +1,7 @@
 // Real-app check of the Agent mode chat (1.3.0): what the user sees and clicks in the check build, against the fake Claude, on
 // a scratch data dir and home. Every phase starts the app again on the data the phases before it left:
 //   lazy             a user of CLI mode loads no chunk of the chat
+//   folder-trust     the first message asks about the folder of the project: a no keeps the message, a yes starts the agent
 //   stream-text      an answer grows while it is written and ends with the footer of its turn
 //   tool-calls       a row of steps and a command with its exit code
 //   file-edit        a file change shows its diff only when asked
@@ -17,7 +18,7 @@
 //   npm run build:check
 //   node scripts/verify-chat.mjs [--phase lazy,resume] [--keep]
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { removeScratch } from './app-env.mjs';
@@ -35,6 +36,7 @@ import { tid, tidStart } from './testids.mjs';
  */
 const PHASES = [
   ['lazy', lazy],
+  ['folder-trust', folderTrust],
   ['stream-text', streamText],
   ['tool-calls', toolCalls],
   ['file-edit', fileEdit],
@@ -300,6 +302,28 @@ async function usage(run) {
 async function alerts(run) {
   const { page } = await run.start({ UNIMUX_FAKE_SCENARIO: 'slow-stream' });
   await checkAlerts(page);
+}
+
+/** On data of its own: the project of the other phases is trusted. */
+async function folderTrust(run) {
+  const seed = seedChatApp(join(run.scratch, 'untrusted'), { settings: { agentModeNoticeSeen: true }, trusted: false });
+  writeFileSync(join(seed.project, '.mcp.json'), '{}');
+  const { chat, ui } = await run.start({}, seed);
+  await ui.openAgentMode();
+  await ui.click(tid('agent-item-builtin-claude'));
+  await ui.click(tid('thread-new'));
+  await ui.say('hello');
+  await ui.see(tid('folder-trust-path'), 'the question about the folder');
+  assert((await ui.text(tid('folder-trust-files'))) === '.mcp.json', 'the question names the files of the folder');
+  await ui.click(tid('confirm-cancel'));
+  await ui.see(tid('chat-failure'), 'the note that nothing started');
+  assert((await run.page.evaluate(`document.querySelector(${js(tid('chat-composer'))}).value`)) === 'hello', 'the message stays in the composer');
+  assert((await chat.call('list')).length === 0, 'a thread was made without trust');
+  await ui.click(tid('chat-send'));
+  await ui.see(tid('confirm-ok'), 'the question again');
+  await ui.click(tid('confirm-ok'));
+  await ui.turns(await ui.shown(), 1);
+  assert((await chat.call('trustedFolders')).length === 1, 'the answer was not kept');
 }
 
 async function resume(run) {

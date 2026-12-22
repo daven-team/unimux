@@ -11,6 +11,7 @@ use unimux_providers::ProviderId;
 
 use crate::event::ThreadEvent;
 use crate::ids::{RequestId, ThreadId};
+use crate::trust::UntrustedFolder;
 
 /// What an adapter can do. `Default` is all false.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -216,6 +217,8 @@ pub enum ChatErrorCode {
     NotInstalled,
     SignedOut,
     OwnedElsewhere,
+    /// The user has not said yet that the files of the folder may start programs (`trust.rs`).
+    FolderUntrusted,
     UnknownThread,
     Busy,
     Refused,
@@ -232,11 +235,14 @@ pub struct ChatError {
     /// A key of the message tables that tells the user more than the code does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
+    /// The folder to ask the user about (`folderUntrusted`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<UntrustedFolder>,
 }
 
 impl ChatError {
     pub fn new(code: ChatErrorCode, message: impl Into<String>) -> ChatError {
-        ChatError { code, message: message.into(), key: None }
+        ChatError { code, message: message.into(), key: None, folder: None }
     }
 
     pub fn with_key(self, key: &str) -> ChatError {

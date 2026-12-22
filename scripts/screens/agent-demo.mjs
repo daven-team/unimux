@@ -4,6 +4,7 @@
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { STORE } from '../demo-workspace.mjs';
+import { seedTrust } from '../chat-seed.mjs';
 import { fakeProvidersDir } from '../fake-providers.mjs';
 import { bridgeCall } from '../real-app.mjs';
 import { tid, tidStart } from '../testids.mjs';
@@ -205,6 +206,7 @@ export async function prepareAgentDemo(ws) {
     ],
   });
   writeFileSync(stateFile, js(state));
+  seedTrust(dataDir, ws.project);
   writeThreads(dataDir, ws.project);
   writeDashboard(dataDir);
 

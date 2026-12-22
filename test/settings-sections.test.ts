@@ -16,6 +16,7 @@ let view: Mounted | null = null;
 beforeAll(async () => {
   vi.stubGlobal('mc', new Proxy({
     platform: 'win32', on: () => () => undefined, applyStateEdit: () => new Promise(() => undefined), features: async () => ({}),
+    chat: { trustedFolders: async () => [] },
   } as Record<string, unknown>, { get: (target, key: string) => target[key] ?? (() => new Promise(() => undefined)) }));
   Object.defineProperty(navigator, 'languages', { value: ['pl'], configurable: true });
   Element.prototype.scrollIntoView = () => {};

@@ -49,6 +49,7 @@ use crate::thread::{
     ThreadStatus, WorktreeRef,
 };
 use crate::thread_rules::{MAX_OPEN_AGENT_STARTED, MAX_OPEN_PER_AGENT, ThreadFacts, archive_due, check_open_limit};
+use crate::trust::{FolderTrust, UntrustedFolder};
 use crate::wire::{Coalescer, WireSink};
 
 /// Events per `read` page.
@@ -113,6 +114,8 @@ pub trait ChatDeps: Send + Sync {
     fn descriptor(&self, provider: &ProviderId) -> Option<ProviderDescriptor>;
     fn blocklist(&self) -> Vec<BlockEntry>;
     fn project_root(&self, project_id: &str) -> Option<PathBuf>;
+    /// The folders in which sessions may start.
+    fn folder_trust(&self) -> Arc<FolderTrust>;
     /// Creates a git worktree of `project_root` named `name`.
     fn create_worktree(&self, _project_root: &Path, _name: &str) -> BoxFuture<'static, Result<WorktreeRef, String>> {
         async { Err(NO_WORKTREES.to_string()) }.boxed()
@@ -336,6 +339,24 @@ impl Shared {
             env.push((name, home.to_string_lossy().into_owned()));
         }
         env
+    }
+
+    /// Whether a session of `provider` may start in `cwd`. Everything that starts one asks this first.
+    pub fn check_folder(&self, provider: &ProviderId, project_id: &str, cwd: &Path) -> Result<(), ChatError> {
+        let Some(folder) = self.untrusted_folder(provider, project_id, cwd) else { return Ok(()) };
+        let folder = UntrustedFolder::of(&folder);
+        let (code, key) = match folder {
+            Some(_) => (ChatErrorCode::FolderUntrusted, notices::FOLDER_UNTRUSTED),
+            None => (ChatErrorCode::Refused, notices::FOLDER_UNREADABLE),
+        };
+        Err(ChatError { folder, ..ChatError::new(code, self.deps.tr(key, &[])).with_key(key) })
+    }
+
+    fn untrusted_folder(&self, provider: &ProviderId, project_id: &str, cwd: &Path) -> Option<PathBuf> {
+        let transport = self.deps.descriptor(provider).and_then(|d| d.agent).map(|a| a.transport);
+        let root = self.deps.project_root(project_id);
+        // One process of an ACP agent serves all threads of the project, so it runs in the project's folder.
+        self.deps.folder_trust().missing(cwd, root.as_deref(), transport == Some(AgentTransport::Acp))
     }
 
     /// The models Codex offers: from a live process, else as last read, else from a process started for the list.
@@ -714,6 +735,10 @@ impl ChatService {
             .map(PathBuf::from)
             .or_else(|| deps.project_root(&req.project_id))
             .ok_or_else(|| refused("unknown project"))?;
+        // Refused before anything is made for it. A thread the user only opens is empty and asks with its first message.
+        if req.initial_message.is_some() || req.worktree || req.automation.is_some() || by_agent {
+            self.shared.check_folder(&provider, &req.project_id, &root)?;
+        }
         let id = ThreadId::new();
         let place = self.shared.take_place(&id, &agent_ref, by_agent, &req.project_id)?;
         let (cwd, worktree) = if req.worktree {
@@ -979,8 +1004,12 @@ impl ChatService {
         let interceptor = self.shared.interceptor.lock().clone();
         if let Some(interceptor) = interceptor
             && let Some(t) = self.shared.index.get(thread).filter(|t| t.channel_id.is_some())
-            && interceptor.intercept(&t, &input).await == SendDecision::Handled
         {
+            // The members the message goes to have nobody to ask.
+            self.shared.check_folder(&t.provider, &t.project_id, Path::new(&t.cwd))?;
+            if interceptor.intercept(&t, &input).await != SendDecision::Handled {
+                return self.send_as(thread, input, mode, TurnOrigin::User).await;
+            }
             let shown = self.ask(thread, |reply| Cmd::Record { input: input.clone(), reply }).await;
             interceptor.handled(&t, &input).await;
             return shown;

@@ -38,6 +38,7 @@ export type ChatErrorCode =
   | 'notInstalled'
   | 'signedOut'
   | 'ownedElsewhere'
+  | 'folderUntrusted'
   | 'unknownThread'
   | 'busy'
   | 'refused'
@@ -124,8 +125,14 @@ export interface StartThreadRequest {
   spawn?: { byThreadId?: string; byCellId?: string; depth: number };
 }
 
-/** `key`: a message key that tells the user more than the code does. */
-export type ChatResult<T> = ({ ok: true } & T) | { ok: false; code: ChatErrorCode; message?: string; key?: string };
+/** A folder the user has to trust before an agent starts in it, and the files in it that can name programs. */
+export interface UntrustedFolder {
+  path: string;
+  files: string[];
+}
+
+/** `key`: a message key that tells the user more than the code does; `folder`: what to ask about (`folderUntrusted`). */
+export type ChatResult<T> = ({ ok: true } & T) | { ok: false; code: ChatErrorCode; message?: string; key?: string; folder?: UntrustedFolder };
 
 export interface ThreadFilter {
   projectId?: string;
@@ -198,6 +205,11 @@ export interface ChatApi {
   visible(threadId: string | null): void;
   /** Stops every agent another agent started, threads and cells (the cells also with the switch off); answers how many. */
   stopAgentStarted(): Promise<number>;
+  /** The folders in which agents may start, also with the switch off; without those the user trusts in Claude Code or Codex. */
+  trustedFolders(): Promise<string[]>;
+  /** The user trusts the folder `path`, as a `folderUntrusted` result named it. */
+  trustFolder(path: string): Promise<ChatResult<{}>>;
+  distrustFolder(path: string): Promise<ChatResult<{}>>;
   /** The conductor channels: a lead agent and its members on one conversation. */
   channels: {
     /** Of one project, or all. */

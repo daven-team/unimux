@@ -8,6 +8,7 @@ import { useAgentDirectory } from '../agent/agentDirectory';
 import { closeTab, openThread } from '../agent/agentUi';
 import { chatFailure } from '../agent/chatCall';
 import { ChatRequestError, failureOf, failureText, type ChatFailure } from '../agent/chatErrors';
+import { withFolderTrust } from '../agent/folderTrust';
 import { initThreadIndex, listThreads, noteThread, useThreads } from '../agent/threadIndex';
 import { tr } from '../i18n';
 import { getS, toast } from '../store';
@@ -157,5 +158,5 @@ export const reroute = (channelId: string, requestId: string, members: string[])
 export function replyToMember({ memberAgentRefs }: ConductorChannel, lead: ChatThread, member: { ref: string; thread?: ChatThread }, text: string): Promise<boolean> {
   const isMention = canMention(member.ref, memberAgentRefs, text) || !member.thread;
   const [threadId, message] = isMention ? [lead.id, `@${agentName(member.ref)} ${text}`] : [member.thread!.id, text];
-  return ran(() => window.mc.chat.send(threadId, { text: message, attachments: [] }, 'queue'), (failure) => tr('Nie udało się wysłać: {error}', { error: tr(failureText(failure)) }));
+  return ran(() => withFolderTrust(() => window.mc.chat.send(threadId, { text: message, attachments: [] }, 'queue')), (failure) => tr('Nie udało się wysłać: {error}', { error: tr(failureText(failure)) }));
 }

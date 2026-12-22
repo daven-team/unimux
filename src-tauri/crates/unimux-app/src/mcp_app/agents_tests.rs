@@ -1,9 +1,9 @@
 //! The `agents` group over the real catalog commands and a real chat service whose provider is a script.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory};
-use unimux_chat::{AdapterCaps, ChatService};
+use unimux_chat::{AdapterCaps, ChatService, FolderTrust, TRUST_FILE, TrustPlaces};
 use unimux_core::dev_overrides::DevOverrides;
 use unimux_mcp::AppActions;
 use unimux_mcp::apptools::registry::CONFIRM_AGENT_DELETE;
@@ -54,6 +54,11 @@ fn spec(name: &str) -> AgentLaunchSpec {
 
 /// The cells `plain` (Claude) and `codex` in the project `p`, the agent `unimux:reviewer`, one MCP server, Polish.
 fn lab() -> Lab {
+    lab_trusting(|_| FolderTrust::of_everything())
+}
+
+/// A lab with the folders that `trust` makes for its data folder.
+fn lab_trusting(trust: impl Fn(&Path) -> FolderTrust) -> Lab {
     let state = json!({ "version": 1,
         "projects": [{ "id": "p", "name": "Proj", "path": "/p", "tabs": [{ "id": "g", "name": "Team", "cells": [
             { "id": "plain", "name": "Builder", "profileId": "claude" }, { "id": "codex", "name": "Coder", "profileId": "codex" }] }] }],
@@ -74,6 +79,7 @@ fn lab() -> Lab {
     std::fs::write(ctx.data_dir.join("chat/threads.json"), json!({ "version": 1, "threads": threads }).to_string()).unwrap();
     let factory = ScriptedFactory::new(AdapterCaps::all());
     let deps = FakeDeps::default().with_project_root("p", &root).with_agent(spec("reviewer")).with_agent(spec("reader"));
+    let deps = deps.with_folder_trust(Arc::new(trust(&ctx.data_dir)));
     let chat = ChatService::with_factory(Arc::new(deps), ctx.data_dir.clone(), factory.clone());
     assert!(ctx.chat.set(chat).is_ok());
     let (bridge, sent) = bridge_over(&ctx, &[crate::commands::catalog::register, crate::commands::chat::register]);
@@ -433,6 +439,18 @@ async fn starts_refusals_and_denials_are_in_activity() {
             ["agent_spawn_refused", "p", &grandchild, "Grandchild -> reviewer (depth 3, claude): depthLimit"],
         ]
     );
+}
+
+#[tokio::test]
+async fn an_agent_starts_nothing_in_a_folder_the_user_does_not_trust() {
+    let lab = lab_trusting(|data| FolderTrust::open(data.join(TRUST_FILE), TrustPlaces::default()));
+    assert_eq!(error(run(&lab, start_args("unimux:reviewer")).await), FOLDER_UNTRUSTED);
+    let state = lab.ctx.state.get();
+    let events = state["automation"]["events"].as_array().unwrap();
+    let logged: Vec<_> = events.iter().map(|e| (e["action"].as_str().unwrap(), e["detail"].as_str().unwrap())).collect();
+    assert_eq!(logged, [("agent_spawn_refused", "Builder -> reviewer (depth 1, claude): folderUntrusted")]);
+    assert!(lab.factory.calls().is_empty());
+    assert_eq!(threads(&lab.bridge, Some("p")).await.len(), 3, "no thread was made");
 }
 
 /// The registry's view of the app: every cell is a member over the app's state.

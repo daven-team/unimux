@@ -48,6 +48,13 @@ pub struct AcpFlavor {
     pub usage: UsageSource,
     /// Words of the agent's refusal to work in a folder the user has not trusted, in lower case.
     pub trust_error: Option<&'static str>,
+    /// The variable that makes the agent trust the folder of its process, for that process alone. Only for a session in a
+    /// folder the user trusts (`trust.rs`).
+    ///
+    /// The others have nothing documented for ACP (checked 2026-12-22): `--trust` of Cursor and `--trust-folder` of Copilot are
+    /// for headless runs, `COPILOT_ALLOW_ALL` would also allow every tool, `vibe-acp` takes no such argument, and Qwen Code asks
+    /// only when the user turned that on. They go by the answers in their own terminals.
+    pub trust_env: Option<(&'static str, &'static str)>,
     /// The extension method that tells the account's limits, asked after each turn.
     pub ext_limits: Option<&'static str>,
 }
@@ -59,6 +66,7 @@ const DEFAULT: AcpFlavor = AcpFlavor {
     steer: SteerSupport::None,
     usage: UsageSource::AcpUsage,
     trust_error: None,
+    trust_env: None,
     ext_limits: None,
 };
 
@@ -73,7 +81,9 @@ pub fn flavor_for(provider: &str) -> AcpFlavor {
         // The words of the question in its terminal ("Workspace Trust Required"); its ACP answer was never recorded.
         "cursor" => AcpFlavor { trust_error: Some("workspace trust"), ..DEFAULT },
         "grok" => AcpFlavor { usage: UsageSource::XaiBilling, ext_limits: Some("_x.ai/billing"), ..DEFAULT },
-        "gemini" | "antigravity" => AcpFlavor { signed_out_when_no_models: true, auth_recheck: OFFLINE_RECHECK, ..DEFAULT },
+        // Without its trust Gemini CLI connects no MCP servers and ignores the settings of the project (its trusted-folders.md).
+        "gemini" => AcpFlavor { trust_env: Some(("GEMINI_CLI_TRUST_WORKSPACE", "true")), ..flavor_for("antigravity") },
+        "antigravity" => AcpFlavor { signed_out_when_no_models: true, auth_recheck: OFFLINE_RECHECK, ..DEFAULT },
         // It says more in `data.errorKind`, whose values are not documented: the code decides.
         "devin" => AcpFlavor { lost_session_codes: &[-32016], ..DEFAULT },
         _ => DEFAULT,
@@ -147,7 +157,7 @@ mod tests {
         assert!(flavor_for("gemini").signed_out_when_no_models);
         let waits = [5, 10, 20].map(Duration::from_secs);
         assert_eq!(flavor_for("gemini").auth_recheck, &waits);
-        assert_eq!(flavor_for("antigravity"), flavor_for("gemini"));
+        assert_eq!(flavor_for("antigravity"), AcpFlavor { trust_env: None, ..flavor_for("gemini") });
         assert!(matches!(flavor_for("opencode").usage, UsageSource::ReportedCost));
         assert!(matches!(flavor_for("opencode").steer, SteerSupport::Deferred));
         assert!(matches!(flavor_for("endpoint-deepseek").usage, UsageSource::ReportedCost));

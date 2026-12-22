@@ -26,6 +26,7 @@ import { changeContent, contentOf, draftKey, rememberSent, returnToContent, sent
 import { readDrop } from './composerDrop';
 import { setComposerField } from './composerField';
 import { agentTransportOf, attachmentsFromDrop, composerKey, pasteText, recalledText, sendModes } from './composerLogic';
+import { withFolderTrust } from './folderTrust';
 import { QueuePanel } from './QueuePanel';
 import { SlashPrompts, slashPrompts } from './SlashPrompts';
 import { useThread } from './threadIndex';
@@ -256,7 +257,7 @@ function ThreadComposer({ threadId }: { threadId: string }) {
   async function send(input: UserInput): Promise<void> {
     rememberSent(threadId, input.text);
     changeContent(threadId, { failure: undefined });
-    const failure = await chatFailure(() => window.mc.chat.send(threadId, input, mode));
+    const failure = await chatFailure(() => withFolderTrust(() => window.mc.chat.send(threadId, input, mode)));
     if (failure === null) return;
     returnToContent(threadId, input);
     changeContent(threadId, { failure });

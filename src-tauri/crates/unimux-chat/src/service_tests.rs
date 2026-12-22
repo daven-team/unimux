@@ -945,3 +945,212 @@ async fn a_secret_of_an_mcp_server_never_replaces_a_variable_of_the_provider() {
     let told = |e: &ThreadEvent| matches!(e, ThreadEvent::Notice { key, .. } if key == crate::notices::MCP_SERVER_TAKEN);
     assert!(h.events(&t.id).iter().any(told));
 }
+
+/// A harness whose folders wait for the user's yes: its trust, the folder of its project and the one the trust is kept in.
+fn asking_harness() -> (Harness, std::sync::Arc<crate::trust::FolderTrust>, String, tempfile::TempDir) {
+    use crate::trust::{FolderTrust, TrustPlaces, UntrustedFolder};
+
+    let store = tempfile::tempdir().unwrap();
+    let trust = std::sync::Arc::new(FolderTrust::open(store.path().join("trusted-folders.json"), TrustPlaces::default()));
+    let h = harness_deps(FakeDeps::default().with_folder_trust(trust.clone()), AdapterCaps::all());
+    let root = h.dir.path().join("p1");
+    std::fs::create_dir(&root).unwrap();
+    let root = UntrustedFolder::of(&root).unwrap().path;
+    (h, trust, root, store)
+}
+
+fn folder_notices(h: &Harness, t: &ThreadId) -> usize {
+    use crate::notices::FOLDER_UNTRUSTED;
+    h.events(t).iter().filter(|e| matches!(e, ThreadEvent::Notice { key, .. } if key == FOLDER_UNTRUSTED)).count()
+}
+
+#[tokio::test(start_paused = true)]
+async fn nothing_starts_before_the_user_trusts_the_folder() {
+    let (h, trust, root, _store) = asking_harness();
+    let t = h.started_thread().await.id;
+    let refused = h.svc.send(&t, input("hi"), SendMode::Queue).await.unwrap_err();
+    assert_eq!((refused.code, refused.key.as_deref()), (ChatErrorCode::FolderUntrusted, Some(crate::notices::FOLDER_UNTRUSTED)));
+    assert_eq!(refused.folder.map(|f| f.path), Some(root.clone()), "what the window asks about");
+    h.settle().await;
+    // The window asks and still has the message; nothing of it is in the thread.
+    assert!(h.calls().is_empty() && shown_messages(&h, &t).is_empty() && shown_queue(&h, &t).is_empty());
+    assert_eq!((folder_notices(&h, &t), h.deps.granted_for.lock().len()), (0, 0));
+    trust.trust(&root).unwrap();
+    h.svc.send(&t, input("hi"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.calls(), ["start", "send:queue:hi"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_start_with_work_in_an_untrusted_folder_leaves_no_thread() {
+    use crate::orchestration::AutomationOrigin;
+    use crate::thread::SpawnInfo;
+
+    let (h, ..) = asking_harness();
+    let of = || StartThreadRequest { project_id: "p1".into(), provider: Some(pid("codex")), ..Default::default() };
+    let automation = AutomationOrigin::Conductor { channel_id: "ch".into() };
+    let spawn = SpawnInfo { by_thread_id: None, by_cell_id: Some("c1".into()), depth: 1 };
+    for request in [
+        StartThreadRequest { initial_message: Some(input("hi")), ..of() },
+        StartThreadRequest { worktree: true, ..of() },
+        StartThreadRequest { automation: Some(automation), ..of() },
+        StartThreadRequest { spawn: Some(spawn), ..of() },
+    ] {
+        assert_eq!(h.svc.start(request).await.unwrap_err().code, ChatErrorCode::FolderUntrusted);
+    }
+    h.settle().await;
+    assert!(h.calls().is_empty() && h.svc.list(&ThreadFilter { include_archived: true, ..Default::default() }).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_automation_is_refused_in_an_untrusted_folder_and_the_thread_says_so() {
+    let (h, ..) = asking_harness();
+    let t = h.started_thread().await.id;
+    let origins = [TurnOrigin::Routine, TurnOrigin::Workflow, TurnOrigin::Wait, TurnOrigin::Agent, TurnOrigin::Conductor];
+    for (n, origin) in origins.into_iter().enumerate() {
+        let refused = h.svc.send_as(&t, input("go"), SendMode::Queue, origin).await.unwrap_err();
+        assert_eq!(refused.code, ChatErrorCode::FolderUntrusted);
+        assert!(refused.message.starts_with("Nic się nie uruchomiło"), "the text of the user's language: {}", refused.message);
+        h.settle().await;
+        assert_eq!(folder_notices(&h, &t), n + 1);
+    }
+    assert!(h.calls().is_empty() && shown_queue(&h, &t).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_resume_and_a_branch_ask_too() {
+    let (h, trust, root, _store) = asking_harness();
+    trust.trust(&root).unwrap();
+    let t = h.thread_after_one_turn("s-1").await.id;
+    h.svc.close(&t).await.unwrap();
+    let started = h.calls().len();
+    trust.remove(&root).unwrap();
+    let branch = h.svc.branch(&t, None).await.unwrap().id;
+    for thread in [&t, &branch] {
+        let refused = h.svc.send(thread, input("again"), SendMode::Queue).await.unwrap_err();
+        assert_eq!(refused.code, ChatErrorCode::FolderUntrusted);
+    }
+    h.settle().await;
+    assert_eq!(h.calls().len(), started);
+    trust.trust(&root).unwrap();
+    h.svc.send(&t, input("again"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.calls()[started..], ["start:resume=s-1", "send:queue:again"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_queued_message_waits_when_the_folder_is_not_trusted_any_more() {
+    let (h, trust, root, _store) = asking_harness();
+    trust.trust(&root).unwrap();
+    let t = queued_thread(&h, &["one", "two"]).await;
+    // The next message needs a new process.
+    h.factory.set_model_result(false);
+    h.svc.set_model(&t, Some("opus".into())).await.unwrap();
+    trust.remove(&root).unwrap();
+    h.factory.release_hold(TurnStatus::Completed);
+    h.settle().await;
+    assert_eq!(h.calls(), ["start", "send:queue:one", "set_model:opus", "stop"]);
+    let queue = shown_queue(&h, &t);
+    assert_eq!((queue.len(), folder_notices(&h, &t)), (1, 1));
+    // "Send now" asks as well, and the message stays where it is.
+    let refused = h.svc.send_queued(&t, queue[0].id.clone()).await.unwrap_err();
+    assert_eq!((refused.code, shown_queue(&h, &t).len()), (ChatErrorCode::FolderUntrusted, 1));
+    trust.trust(&root).unwrap();
+    h.svc.send_queued(&t, queue[0].id.clone()).await.unwrap();
+    h.settle().await;
+    assert_eq!(
+        h.calls()[4..],
+        ["start:resume=".to_string() + &h.thread(&t).provider_session_id.unwrap(), "send:queue:two".into()]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_channel_does_not_get_a_message_in_an_untrusted_folder() {
+    use futures::FutureExt;
+    use futures::future::BoxFuture;
+
+    use crate::adapter::UserInput;
+    use crate::orchestration::{SendDecision, SendInterceptor};
+    use crate::thread::ChatThread;
+
+    struct Never;
+
+    impl SendInterceptor for Never {
+        fn intercept(&self, _: &ChatThread, _: &UserInput) -> BoxFuture<'static, SendDecision> {
+            async { panic!("the members would start") }.boxed()
+        }
+    }
+
+    let (h, ..) = asking_harness();
+    h.svc.set_interceptor(std::sync::Arc::new(Never));
+    let request = StartThreadRequest {
+        project_id: "p1".into(),
+        provider: Some(pid("claude")),
+        channel_id: Some("ch".into()),
+        ..Default::default()
+    };
+    let t = h.svc.start(request).await.unwrap().id;
+    assert_eq!(h.svc.send(&t, input("hi"), SendMode::Queue).await.unwrap_err().code, ChatErrorCode::FolderUntrusted);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_acp_agent_needs_trust_in_the_folder_of_the_project_too() {
+    let (h, trust, root, _store) = asking_harness();
+    let elsewhere = tempfile::tempdir().unwrap();
+    trust.trust(&crate::trust::UntrustedFolder::of(elsewhere.path()).unwrap().path).unwrap();
+    for (provider, starts) in [("claude", true), ("gemini", false)] {
+        let request = StartThreadRequest {
+            project_id: "p1".into(),
+            provider: Some(pid(provider)),
+            cwd: Some(elsewhere.path().to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        let t = h.svc.start(request).await.unwrap().id;
+        assert_eq!(h.svc.send(&t, input("hi"), SendMode::Queue).await.is_ok(), starts, "{provider}, {root}");
+        h.settle().await;
+    }
+    assert_eq!(h.calls(), ["start", "send:queue:hi"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn gemini_hears_of_the_trust_only_when_it_starts_in_a_trusted_folder() {
+    const NAME: &str = "GEMINI_CLI_TRUST_WORKSPACE";
+    let (h, trust, root, _store) = asking_harness();
+    let start = |provider: &str| {
+        h.svc.start(StartThreadRequest { project_id: "p1".into(), provider: Some(pid(provider)), ..Default::default() })
+    };
+    let t = start("gemini").await.unwrap().id;
+    assert_eq!(h.svc.send(&t, input("hi"), SendMode::Queue).await.unwrap_err().code, ChatErrorCode::FolderUntrusted);
+    h.settle().await;
+    assert!(h.factory.specs().is_empty());
+    trust.trust(&root).unwrap();
+    // Sign-in checks and model lists run with this one.
+    let deps: &dyn crate::service::ChatDeps = &*h.deps;
+    assert!(deps.spawn_env(&pid("gemini")).iter().all(|(name, _)| name != NAME));
+    h.svc.send(&t, input("hi"), SendMode::Queue).await.unwrap();
+    for provider in ["claude", "cursor"] {
+        let t = start(provider).await.unwrap().id;
+        h.svc.send(&t, input("hi"), SendMode::Queue).await.unwrap();
+    }
+    h.deps.set_env(NAME, "false");
+    let t = start("gemini").await.unwrap().id;
+    h.svc.send(&t, input("hi"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let told = |spec: &crate::adapter::SessionSpec| {
+        let values: Vec<String> = spec.env.iter().filter(|(name, _)| name == NAME).map(|(_, v)| v.clone()).collect();
+        (spec.provider.as_str().to_string(), values.join(","))
+    };
+    let told: Vec<_> = h.factory.specs().iter().map(told).collect();
+    let expected = [("gemini", "true"), ("claude", ""), ("cursor", ""), ("gemini", "false")];
+    assert_eq!(told, expected.map(|(provider, value)| (provider.to_string(), value.to_string())), "the user's own value stays");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_folder_that_is_gone_is_not_asked_about() {
+    let (h, _, root, _store) = asking_harness();
+    let t = h.started_thread().await.id;
+    std::fs::remove_dir(root).unwrap();
+    let refused = h.svc.send(&t, input("hi"), SendMode::Queue).await.unwrap_err();
+    assert_eq!((refused.code, refused.key.as_deref()), (ChatErrorCode::Refused, Some(crate::notices::FOLDER_UNREADABLE)));
+    assert!(h.calls().is_empty());
+}

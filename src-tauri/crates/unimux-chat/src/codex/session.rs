@@ -399,16 +399,18 @@ fn open_params(spec: &SessionSpec) -> Value {
             params[key] = value.as_str().into();
         }
     }
-    let config = thread_config(spec);
-    if !config.is_empty() {
-        params["config"] = config.into();
-    }
+    // Codex writes the folder of a thread with full access down as trusted, for its terminal too. unimux has its own answer of
+    // the user (`trust.rs`) and tells it to this thread alone: with it Codex reads the folder's config and writes nothing. The
+    // flag is for the versions that know it; the others ignore it.
+    params["disableImplicitProjectTrust"] = true.into();
+    params["config"] = thread_config(spec).into();
     params
 }
 
 /// The thread's own config, by dotted path. Without a URL (the MCP server does not listen) unimux's server is left out.
 fn thread_config(spec: &SessionSpec) -> Map<String, Value> {
     let mut config = Map::new();
+    config.insert("projects".into(), json!({ spec.cwd.to_string_lossy(): { "trust_level": "trusted" } }));
     if !spec.mcp.url.is_empty() {
         let bearer = format!("Bearer {}", spec.mcp.token);
         config.insert("mcp_servers.unimux.url".into(), spec.mcp.url.as_str().into());
@@ -501,10 +503,17 @@ mod tests {
     }
 
     #[test]
-    fn a_thread_without_an_mcp_url_gets_no_config() {
+    fn a_thread_without_an_mcp_url_gets_only_the_trust_in_its_folder() {
         let mut spec = spec();
         spec.mcp.token = "tok".into();
-        assert_eq!(open_params(&spec), json!({ "cwd": "/work", "approvalPolicy": "never", "sandbox": "workspace-write" }));
+        let params = json!({
+            "cwd": "/work",
+            "approvalPolicy": "never",
+            "sandbox": "workspace-write",
+            "disableImplicitProjectTrust": true,
+            "config": { "projects": { "/work": { "trust_level": "trusted" } } },
+        });
+        assert_eq!(open_params(&spec), params);
     }
 
     #[test]
@@ -517,6 +526,7 @@ mod tests {
         let params = open_params(&spec);
         assert_eq!((&params["model"], &params["developerInstructions"]), (&json!("m"), &json!("be brief")));
         let config = json!({
+            "projects": { "/work": { "trust_level": "trusted" } },
             "mcp_servers.unimux.url": "http://127.0.0.1:5/mcp",
             "mcp_servers.unimux.http_headers.Authorization": "Bearer tok",
             "mcp_servers.unimux.tool_timeout_sec": 600,
@@ -530,6 +540,7 @@ mod tests {
         let mut spec = spec();
         spec.mcp.servers = vec![crate::testing::user_server()];
         let config = json!({
+            "projects": { "/work": { "trust_level": "trusted" } },
             "mcp_servers.gh.command": "npx",
             "mcp_servers.gh.args": ["-y", "gh-mcp"],
             "mcp_servers.gh.env": { "LOG": "1" },
