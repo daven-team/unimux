@@ -62,12 +62,28 @@ impl Wait {
     }
 }
 
+/// A wait in the file.
+#[derive(Serialize, Deserialize)]
+struct Stored {
+    #[serde(flatten)]
+    wait: Wait,
+    /// Only while the owner of an ended wait was not told yet: the payload, empty without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    undelivered: Option<String>,
+}
+
+impl Stored {
+    fn is_kept(&self, now: i64) -> bool {
+        self.undelivered.is_some() || !self.wait.is_old(now)
+    }
+}
+
 /// `<data>/automation/waits.json`.
 pub struct WaitStore {
     path: PathBuf,
     /// The file of a newer version: its waits are listed and never change.
     read_only: bool,
-    waits: Mutex<Vec<Wait>>,
+    waits: Mutex<Vec<Stored>>,
 }
 
 impl WaitStore {
@@ -86,7 +102,7 @@ impl WaitStore {
             return Err(BAD_TIMEOUT.into());
         }
         let mut waits = self.waits.lock();
-        if waits.iter().filter(|wait| wait.is_open() && wait.project_id == project_id).count() >= MAX_OPEN_PER_PROJECT {
+        if waits.iter().filter(|kept| kept.wait.is_open() && kept.wait.project_id == project_id).count() >= MAX_OPEN_PER_PROJECT {
             return Err(TOO_MANY.into());
         }
         let wait = Wait {
@@ -99,8 +115,8 @@ impl WaitStore {
             status: WaitStatus::Open,
             notified_at: None,
         };
-        waits.retain(|wait| !wait.is_old(now));
-        waits.push(wait.clone());
+        waits.retain(|kept| kept.is_kept(now));
+        waits.push(Stored { wait: wait.clone(), undelivered: None });
         if self.write(&waits).is_err() {
             waits.pop();
             return Err(NOT_SAVED.into());
@@ -109,31 +125,35 @@ impl WaitStore {
     }
 
     pub fn list(&self, project_id: Option<&str>) -> Vec<Wait> {
-        self.waits.lock().iter().filter(|wait| project_id.is_none_or(|id| wait.project_id == id)).cloned().collect()
+        let waits = self.waits.lock();
+        waits.iter().map(|kept| &kept.wait).filter(|wait| project_id.is_none_or(|id| wait.project_id == id)).cloned().collect()
     }
 
-    /// Answers the wait the first time only: a wait wakes once.
-    pub fn notify(&self, id: &str, now: i64) -> Option<Wait> {
-        self.end(id, WaitStatus::Notified, Some(now))
+    /// Answers the wait the first time only: a wait wakes once. It counts as undelivered, with the part of the payload that
+    /// [`wrap_payload`] shows, until [`WaitStore::delivered`].
+    pub fn notify(&self, id: &str, payload: &str, now: i64) -> Option<Wait> {
+        self.end(id, WaitStatus::Notified, Some(now), Some(shown_part(payload)))
     }
 
     /// Whether the wait was open until now.
     pub fn close(&self, id: &str) -> bool {
-        self.end(id, WaitStatus::Closed, None).is_some()
+        self.end(id, WaitStatus::Closed, None, None).is_some()
     }
 
-    /// Ends the open waits whose time is over and answers them. Forgets the old ones.
+    /// Ends the open waits whose time is over and answers them; each counts as undelivered until [`WaitStore::delivered`].
+    /// Forgets the old ones.
     pub fn expire(&self, now: i64) -> Vec<Wait> {
         if self.read_only {
             return Vec::new();
         }
         let mut waits = self.waits.lock();
         let before = waits.len();
-        waits.retain(|wait| !wait.is_old(now));
+        waits.retain(|kept| kept.is_kept(now));
         let mut expired = Vec::new();
-        for wait in waits.iter_mut().filter(|wait| wait.is_open() && wait.timeout_at <= now) {
-            wait.status = WaitStatus::TimedOut;
-            expired.push(wait.clone());
+        for kept in waits.iter_mut().filter(|kept| kept.wait.is_open() && kept.wait.timeout_at <= now) {
+            kept.wait.status = WaitStatus::TimedOut;
+            kept.undelivered = Some(String::new());
+            expired.push(kept.wait.clone());
         }
         if !expired.is_empty() || waits.len() != before {
             let _ = self.write(&waits);
@@ -146,27 +166,44 @@ impl WaitStore {
         if self.read_only {
             return None;
         }
-        self.waits.lock().iter().filter(|wait| wait.is_open()).map(|wait| wait.timeout_at).min()
+        self.waits.lock().iter().filter(|kept| kept.wait.is_open()).map(|kept| kept.wait.timeout_at).min()
+    }
+
+    /// The ended waits whose owner was not told yet, with their payloads.
+    pub fn undelivered(&self) -> Vec<(Wait, String)> {
+        if self.read_only {
+            return Vec::new();
+        }
+        self.waits.lock().iter().filter_map(|kept| Some((kept.wait.clone(), kept.undelivered.clone()?))).collect()
+    }
+
+    /// The owner of the wait was told: its payload is no longer kept.
+    pub fn delivered(&self, id: &str) {
+        let mut waits = self.waits.lock();
+        let told = waits.iter_mut().find(|kept| kept.wait.id == id).and_then(|kept| kept.undelivered.take());
+        if told.is_some() {
+            let _ = self.write(&waits);
+        }
     }
 
     /// Holds in this run also when the file cannot be written.
-    fn end(&self, id: &str, status: WaitStatus, notified_at: Option<i64>) -> Option<Wait> {
+    fn end(&self, id: &str, status: WaitStatus, notified_at: Option<i64>, undelivered: Option<String>) -> Option<Wait> {
         if self.read_only {
             return None;
         }
         let mut waits = self.waits.lock();
-        let wait = waits.iter_mut().find(|wait| wait.id == id && wait.is_open())?;
-        (wait.status, wait.notified_at) = (status, notified_at);
-        let ended = wait.clone();
+        let kept = waits.iter_mut().find(|kept| kept.wait.id == id && kept.wait.is_open())?;
+        (kept.wait.status, kept.wait.notified_at, kept.undelivered) = (status, notified_at, undelivered);
+        let ended = kept.wait.clone();
         let _ = self.write(&waits);
         Some(ended)
     }
 
-    fn write(&self, waits: &[Wait]) -> io::Result<()> {
+    fn write(&self, waits: &[Stored]) -> io::Result<()> {
         #[derive(Serialize)]
         struct File<'a> {
             version: u32,
-            waits: &'a [Wait],
+            waits: &'a [Stored],
         }
         if self.read_only {
             return Err(io::ErrorKind::PermissionDenied.into());
@@ -189,6 +226,13 @@ pub fn wrap_payload(header: &str, payload: &str) -> String {
     let more = if cut.len() < text.len() { "\n[...]" } else { "" };
     let fence = "`".repeat(fence_for(cut));
     format!("{header}\n\n{fence}text\n{cut}{more}\n{fence}")
+}
+
+/// What [`wrap_payload`] can show of a payload, and a little more when it cuts it, so that it still says so.
+fn shown_part(payload: &str) -> String {
+    let mut text = plain_text(payload);
+    text.truncate(text.ceil_char_boundary(PAYLOAD_CAP + 1));
+    text
 }
 
 /// Without control characters: the text may be pasted into a terminal, where an escape sequence would end the paste and the
@@ -253,8 +297,8 @@ mod tests {
         let w = s.create("deploy", 30, cell(), "p", 0).unwrap();
         assert!(is_wait_id(&w.id));
         assert_eq!(s.next_timeout(), Some(30 * 60_000));
-        assert!(s.notify(&w.id, 5).is_some());
-        assert!(s.notify(&w.id, 6).is_none(), "a wait wakes once");
+        assert!(s.notify(&w.id, "", 5).is_some());
+        assert!(s.notify(&w.id, "", 6).is_none(), "a wait wakes once");
         assert!(s.create("", 30, cell(), "p", 0).is_err());
         assert!(s.create("x", 0, cell(), "p", 0).is_err());
         let t = s.create("t", 1, WaitOwner::Thread { thread_id: "t".into() }, "p", 0).unwrap();
@@ -276,7 +320,7 @@ mod tests {
         assert!(s.create("x", 1, cell(), "other", 0).is_ok());
         assert!(s.close(&first.id));
         assert!(!s.close(&first.id));
-        assert!(s.notify(&first.id, 1).is_none(), "a closed wait does not wake");
+        assert!(s.notify(&first.id, "", 1).is_none(), "a closed wait does not wake");
         assert!(s.create("x", 1, cell(), "p", 0).is_ok());
         assert_eq!((s.list(Some("p")).len(), s.list(None).len()), (51, 52));
     }
@@ -288,7 +332,8 @@ mod tests {
         let s = WaitStore::open(path.clone());
         let done = s.create("done", 30, cell(), "p", 0).unwrap();
         let open = s.create("open", 10_080, WaitOwner::Thread { thread_id: "t".into() }, "p", DAY).unwrap();
-        s.notify(&done.id, 5);
+        s.notify(&done.id, "", 5);
+        s.delivered(&done.id);
 
         let s = WaitStore::open(path.clone());
         let raw: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
@@ -296,7 +341,7 @@ mod tests {
         assert_eq!(raw["waits"][0]["status"], "notified");
         assert_eq!(raw["waits"][1]["owner"], json!({ "kind": "thread", "threadId": "t" }));
         assert_eq!(s.list(None).len(), 2);
-        assert!(s.notify(&done.id, 6).is_none(), "a wait wakes once, also after a restart");
+        assert!(s.notify(&done.id, "", 6).is_none(), "a wait wakes once, also after a restart");
         assert!(s.expire(7 * DAY).is_empty());
         assert_eq!(s.list(None).len(), 2);
         assert!(s.expire(7 * DAY + 5).is_empty());
@@ -305,17 +350,45 @@ mod tests {
     }
 
     #[test]
+    fn an_ended_wait_keeps_its_payload_until_it_was_delivered() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("waits.json");
+        let s = WaitStore::open(path.clone());
+        let [ran, late, closed] = ["ran", "late", "closed"].map(|name| s.create(name, 1, cell(), "p", 0).unwrap());
+        let big = "\u{1b}[31mż".repeat(20_000);
+        s.notify(&ran.id, &big, 5);
+        s.close(&closed.id);
+        s.expire(60_000);
+
+        let s = WaitStore::open(path.clone());
+        let left = s.undelivered();
+        assert_eq!(left.iter().map(|(wait, _)| &wait.id).collect::<Vec<_>>(), [&ran.id, &late.id]);
+        assert!(left[0].1.len() < PAYLOAD_CAP + 8, "only what the agent reads is kept");
+        assert_eq!(wrap_payload("H", &left[0].1), wrap_payload("H", &big));
+        assert_eq!((left[1].0.status, left[1].1.as_str()), (WaitStatus::TimedOut, ""));
+        s.expire(30 * DAY);
+        assert_eq!(s.list(None).len(), 2, "an undelivered wait is not forgotten");
+
+        s.delivered(&ran.id);
+        s.delivered(&late.id);
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("undelivered"));
+        assert!(WaitStore::open(path).undelivered().is_empty());
+    }
+
+    #[test]
     fn the_file_of_a_newer_version_stays_as_it_is() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("waits.json");
-        let wait = json!({ "id": ID, "name": "ci", "owner": { "kind": "cell", "cellId": "c" }, "projectId": "p", "createdAt": 0, "timeoutAt": 1, "status": "open" });
+        let wait = json!({ "id": ID, "name": "ci", "owner": { "kind": "cell", "cellId": "c" }, "projectId": "p", "createdAt": 0, "timeoutAt": 1, "status": "open", "undelivered": "" });
         let text = json!({ "version": 2, "waits": [wait, { "id": "broken" }] }).to_string();
         std::fs::write(&path, &text).unwrap();
         let s = WaitStore::open(path.clone());
         assert_eq!(s.list(None).len(), 1);
         assert!(s.create("x", 1, cell(), "p", 0).is_err());
-        assert!(s.notify(ID, 0).is_none() && !s.close(ID) && s.expire(5).is_empty());
+        assert!(s.notify(ID, "", 0).is_none() && !s.close(ID) && s.expire(5).is_empty());
         assert_eq!(s.next_timeout(), None, "nothing to wake up for");
+        s.delivered(ID);
+        assert!(s.undelivered().is_empty(), "or every start would deliver it again");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
     }
 

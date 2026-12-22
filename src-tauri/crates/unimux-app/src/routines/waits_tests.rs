@@ -4,7 +4,7 @@ use serde_json::Value;
 use unimux_chat::testing::{ScriptStep, ScriptedFactory};
 use unimux_chat::{AdapterCaps, PersistedEvent, StartThreadRequest, ThreadEvent, TurnStatus};
 use unimux_core::dev_overrides::DevOverrides;
-use unimux_routines::{WaitStatus, notify_argv};
+use unimux_routines::notify_argv;
 
 use super::super::tests::{Lab, NoDeps, invoke, lab_with, router};
 use super::*;
@@ -193,10 +193,40 @@ async fn a_wait_whose_time_is_over_tells_its_owner() {
     assert_eq!(prompt, "unimux: wait \"ci\" timed out after 3 min.");
     assert_eq!(waits.list(None)[0].status, WaitStatus::TimedOut);
     waits.notified(&made.id, "late".into());
-    assert!(!left_open(&ctx));
+    wait_for("the end of the delivery", || (!left_open(&ctx)).then_some(())).await;
     stop.cancel();
     timer.await.unwrap();
     assert_eq!(queued(&ctx, "plain").len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_ended_during_a_pause_wakes_the_agent_after_a_restart() {
+    let ctx = context();
+    pause(&ctx, true);
+    let before = Arc::new(Waits::new(&ctx));
+    let ran = before.create("ci", 5, cell("plain"), "p").unwrap();
+    before.store.create("late", 3, cell("plain"), "p", now_ms() - 4 * 60_000).unwrap();
+    before.notified(&ran.id, "payload".into());
+    before.expire();
+    // unimux quits while automation is still paused.
+    drop(before);
+    assert!(left_open(&ctx), "the next start has to tell the agent");
+
+    let waits = Arc::new(Waits::new(&ctx));
+    let stop = CancellationToken::new();
+    let timer = tokio::spawn(run_timeouts(waits.clone(), stop.clone()));
+    waits.notified(&ran.id, "again".into());
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert!(queued(&ctx, "plain").is_empty() && left_open(&ctx), "still paused");
+    pause(&ctx, false);
+    wait_for("the end of the deliveries", || (!left_open(&ctx)).then_some(())).await;
+    let mut prompts = queued(&ctx, "plain");
+    prompts.sort();
+    assert_eq!(prompts.len(), 2, "each wait wakes once: {prompts:?}");
+    assert!(prompts[0].contains(&ran.id) && prompts[0].contains("```text\npayload\n```"), "{prompts:?}");
+    assert_eq!(prompts[1], "unimux: wait \"late\" timed out after 3 min.");
+    stop.cancel();
+    timer.await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

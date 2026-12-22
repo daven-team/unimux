@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
+use parking_lot::Mutex;
 use serde_json::json;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
@@ -14,7 +15,7 @@ use unimux_core::i18n::translate;
 use unimux_core::time::now_ms;
 use unimux_ipc::Scope;
 use unimux_mcp::service::{AutomationService, model};
-use unimux_routines::{Trigger, Wait, WaitOwner, WaitStore, sleep_for, wrap_payload};
+use unimux_routines::{Trigger, Wait, WaitOwner, WaitStatus, WaitStore, sleep_for, wrap_payload};
 use unimux_state::normalize::js::truthy;
 
 use super::RoutineService;
@@ -30,9 +31,10 @@ fn file(ctx: &AppContext) -> PathBuf {
     ctx.data_dir.join("automation").join("waits.json")
 }
 
-/// Whether an agent waits since an earlier run of unimux.
+/// Whether an agent waits since an earlier run of unimux, or was not told that its wait ended.
 pub fn left_open(ctx: &AppContext) -> bool {
-    WaitStore::open(file(ctx)).next_timeout().is_some()
+    let store = WaitStore::open(file(ctx));
+    store.next_timeout().is_some() || !store.undelivered().is_empty()
 }
 
 /// Every change writes the file, so not on an async worker.
@@ -41,12 +43,16 @@ pub struct Waits {
     ctx: Weak<AppContext>,
     clock_offset_ms: i64,
     changed: watch::Sender<()>,
+    /// What an earlier run of unimux ended and did not tell: [`run_timeouts`] does it. What ends in this run is told at once.
+    left: Mutex<Vec<(Wait, String)>>,
 }
 
 impl Waits {
     pub fn new(ctx: &Arc<AppContext>) -> Waits {
+        let store = WaitStore::open(file(ctx));
         Waits {
-            store: WaitStore::open(file(ctx)),
+            left: Mutex::new(store.undelivered()),
+            store,
             ctx: Arc::downgrade(ctx),
             clock_offset_ms: ctx.overrides.clock_offset_ms.unwrap_or(0),
             changed: watch::Sender::new(()),
@@ -78,27 +84,29 @@ impl Waits {
     }
 
     /// The command of the wait ran. An unknown wait and one that has ended stay silent.
-    fn notified(&self, id: &str, payload: String) {
-        let Some(wait) = self.store.notify(id, self.now()) else { return };
+    fn notified(self: &Arc<Self>, id: &str, payload: String) {
+        let Some(wait) = self.store.notify(id, &payload, self.now()) else { return };
         self.tell_windows();
-        self.once_not_paused(async move |ctx| deliver(&ctx, &wait, &payload).await);
+        self.wake(wait, payload);
     }
 
     /// Ends the waits whose time is over and answers when the next one is.
-    fn expire(&self) -> Option<i64> {
+    fn expire(self: &Arc<Self>) -> Option<i64> {
         let over = self.store.expire(self.now());
         if !over.is_empty() {
             self.tell_windows();
         }
         for wait in over {
-            self.once_not_paused(async move |ctx| tell(&ctx, &wait.owner, timeout_text(&wait)).await);
+            self.wake(wait, String::new());
         }
         self.store.next_timeout()
     }
 
-    /// While automation is paused no agent is woken: it hears what happened when the user goes on.
-    fn once_not_paused<F: Future<Output = ()> + Send>(&self, wake: impl FnOnce(Arc<AppContext>) -> F + Send + 'static) {
+    /// Tells the owner of an ended wait. While automation is paused no agent is woken: it hears what happened when the user
+    /// goes on, also when that is in a later run of unimux, because the wait stays undelivered in the file until then.
+    fn wake(self: &Arc<Self>, wait: Wait, payload: String) {
         let Some(ctx) = self.ctx.upgrade() else { return };
+        let waits = Arc::downgrade(self);
         tauri::async_runtime::spawn(async move {
             let mut changes = ctx.state.watch();
             while model::paused(&ctx.state.get()) {
@@ -106,7 +114,12 @@ impl Waits {
                     return;
                 }
             }
-            wake(ctx).await;
+            let Some(waits) = waits.upgrade().filter(|_| !ctx.lifecycle.is_quitting()) else { return };
+            match wait.status {
+                WaitStatus::TimedOut => tell(&ctx, &wait.owner, timeout_text(&wait)).await,
+                _ => deliver(&ctx, &wait, &payload).await,
+            }
+            let _ = tokio::task::spawn_blocking(move || waits.store.delivered(&wait.id)).await;
         });
     }
 
@@ -118,8 +131,13 @@ impl Waits {
     }
 }
 
-/// Tells the agents whose time is over, until `stop`. Sleeps for good while nobody waits.
+/// Tells the agents what an earlier run of unimux did not, then those whose time is over, until `stop`. Sleeps for good while
+/// nobody waits.
 pub async fn run_timeouts(waits: Arc<Waits>, stop: CancellationToken) {
+    let left = std::mem::take(&mut *waits.left.lock());
+    for (wait, payload) in left {
+        waits.wake(wait, payload);
+    }
     let mut changed = waits.changed.subscribe();
     while !stop.is_cancelled() {
         changed.borrow_and_update();
