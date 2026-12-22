@@ -20,6 +20,9 @@ const RESULT_CAP: usize = 2 * 1024;
 /// The start of a tool call's input that is kept.
 const INPUT_CAP: usize = 512;
 
+/// The bytes finished calls may hold until their turn ends; past that the oldest are given up.
+const FINISHED_CAP: usize = 512 * 1024;
+
 /// The message or the reasoning being streamed.
 struct OpenText {
     id: String,
@@ -30,14 +33,29 @@ struct OpenText {
     started_at: i64,
 }
 
+/// The parts of a call's output that can be shown.
+#[derive(Default)]
+struct Output {
+    head: String,
+    tail: String,
+}
+
+impl Output {
+    fn of(text: &str) -> Output {
+        Output { head: head(text, RESULT_CAP), tail: tail(text, OUTPUT_TAIL_CAP) }
+    }
+}
+
 /// A tool call of this turn, merged from its `tool_call` and `tool_call_update`s.
 #[derive(Default)]
 struct Call {
     title: String,
     kind: String,
     input: Value,
-    raw_output: Value,
-    output: String,
+    /// From the call's `rawOutput`.
+    exit_code: Option<i32>,
+    raw_output: Output,
+    output: Output,
     paths: Vec<String>,
     /// The diffs the agent shows in the call's content.
     diffs: Vec<FileChangeEntry>,
@@ -48,8 +66,10 @@ struct Call {
     asked: bool,
     started_at: i64,
     ended_at: Option<i64>,
-    /// The body last sent to the thread.
+    /// The body last sent to the thread, while the call runs.
     shown: Option<ItemBody>,
+    /// It finished and what it held was dropped ([`FINISHED_CAP`]): a later update cannot show it again.
+    dropped: bool,
     /// The bytes of all this, counted when it changes: the calls stay until the turn ends.
     bytes: usize,
 }
@@ -152,14 +172,18 @@ impl Call {
             self.input = update["rawInput"].clone();
         }
         if !update["rawOutput"].is_null() {
-            self.raw_output = update["rawOutput"].clone();
+            let raw = &update["rawOutput"];
+            let code = raw["exitCode"].as_i64().or_else(|| raw["exit_code"].as_i64());
+            self.exit_code = code.and_then(|c| i32::try_from(c).ok());
+            let text = raw.as_str().or_else(|| first_text(raw, &["output", "stdout", "text"]));
+            self.raw_output = Output::of(text.unwrap_or_default());
         }
         if let Some(locations) = update["locations"].as_array() {
             self.paths = locations.iter().filter_map(|l| l["path"].as_str().map(str::to_string)).collect();
         }
         if update["content"].is_array() {
             self.diffs = diffs_of(&update["content"], &self.kind);
-            self.output = output_of(&update["content"]);
+            self.output = Output::of(&output_of(&update["content"]));
         }
         if let Some(status @ ("completed" | "failed")) = update["status"].as_str() {
             self.failed = status == "failed";
@@ -177,25 +201,19 @@ impl Call {
         changes
     }
 
-    fn output(&self) -> &str {
-        if !self.output.is_empty() {
-            return &self.output;
-        }
-        self.raw_output.as_str().or_else(|| first_text(&self.raw_output, &["output", "stdout", "text"])).unwrap_or_default()
+    fn output(&self) -> &Output {
+        if self.output.tail.is_empty() { &self.raw_output } else { &self.output }
     }
 
     fn body(&self) -> ItemBody {
         match self.kind.as_str() {
-            "execute" => {
-                let code = self.raw_output["exitCode"].as_i64().or_else(|| self.raw_output["exit_code"].as_i64());
-                ItemBody::Command {
-                    command: command_of(&self.input, &self.title),
-                    cwd: cwd_of(&self.input),
-                    exit_code: code.and_then(|c| i32::try_from(c).ok()),
-                    output_tail: tail(self.output(), OUTPUT_TAIL_CAP),
-                    duration_ms: self.ended_at.map(|end| u64::try_from(end - self.started_at).unwrap_or(0)),
-                }
-            }
+            "execute" => ItemBody::Command {
+                command: command_of(&self.input, &self.title),
+                cwd: cwd_of(&self.input),
+                exit_code: self.exit_code,
+                output_tail: self.output().tail.clone(),
+                duration_ms: self.ended_at.map(|end| u64::try_from(end - self.started_at).unwrap_or(0)),
+            },
             "fetch" => ItemBody::WebSearch {
                 query: first_text(&self.input, &["query", "url"]).unwrap_or(&self.title).to_string(),
                 results: None,
@@ -210,12 +228,12 @@ impl Call {
                     Value::String(s) => s.clone(),
                     input => input.to_string(),
                 };
-                let output = self.output();
+                let output = &self.output().head;
                 ItemBody::ToolCall {
                     server: None,
                     name: if self.title.is_empty() { kind.to_string() } else { self.title.clone() },
                     input_summary: head(&input, INPUT_CAP),
-                    result_summary: (!output.is_empty()).then(|| head(output, RESULT_CAP)),
+                    result_summary: Some(output.clone()).filter(|o| !o.is_empty()),
                     is_error: self.failed,
                 }
             }
@@ -223,8 +241,9 @@ impl Call {
     }
 
     fn count_bytes(&self) -> usize {
-        let texts = [&self.title, &self.kind, &self.output].into_iter().chain(&self.paths).map(String::capacity);
-        let json = footprint::serialized(&self.input) + footprint::serialized(&self.raw_output);
+        let outputs = [&self.output, &self.raw_output].into_iter().flat_map(|o| [&o.head, &o.tail]);
+        let texts = [&self.title, &self.kind].into_iter().chain(outputs).chain(&self.paths).map(String::capacity);
+        let json = footprint::serialized(&self.input);
         let changes = self.diffs.iter().chain(&self.written).map(footprint::change);
         size_of::<Call>() + texts.sum::<usize>() + json + changes.sum::<usize>() + self.shown.as_ref().map_or(0, footprint::body)
     }
@@ -241,7 +260,7 @@ impl Call {
             }
             _ => false,
         };
-        self.shown = Some(body.clone());
+        self.shown = self.ended_at.is_none().then(|| body.clone());
         let item_id = local(id);
         if let ItemBody::Command { output_tail, .. } = &body
             && only_output
@@ -389,10 +408,29 @@ impl AcpMapper {
             }
         };
         let (id, call) = &mut self.calls[index];
+        if call.dropped {
+            self.count("update-of-a-dropped-call");
+            return events;
+        }
         call.merge(update, now);
         events.extend(call.show(id));
         call.bytes = call.count_bytes();
+        self.drop_finished();
         events
+    }
+
+    /// The thread has the finished calls already: they stay only for an update that comes late.
+    fn drop_finished(&mut self) {
+        let mut finished: Vec<&mut Call> =
+            self.calls.iter_mut().map(|(_, call)| call).filter(|c| c.ended_at.is_some() && !c.dropped).collect();
+        let mut held: usize = finished.iter().map(|c| c.bytes).sum();
+        for call in &mut finished {
+            if held <= FINISHED_CAP {
+                return;
+            }
+            held -= call.bytes;
+            **call = Call { started_at: call.started_at, ended_at: call.ended_at, dropped: true, ..Call::default() };
+        }
     }
 
     fn on_plan(&mut self, update: &Value) -> Vec<ThreadEvent> {
@@ -637,6 +675,37 @@ mod tests {
         assert!(matches!(done[..], [("local:c", ItemBody::FileChange { changes })] if changes.len() == 1), "{done:?}");
         let alone = m.on_file_written(unified_diff("/p/b.txt", "", "y\n"));
         assert!(matches!(bodies(&alone)[..], [(_, ItemBody::FileChange { .. })]));
+    }
+
+    #[test]
+    fn a_turn_with_a_lot_of_output_holds_little_of_it() {
+        let mut m = AcpMapper::new();
+        let long = format!("start{}end", "o".repeat(256 * 1024));
+        let call = |id: &str, kind: &str| {
+            json!({ "sessionUpdate": "tool_call", "toolCallId": id, "title": "T", "kind": kind, "status": "completed",
+                "content": [{ "type": "content", "content": { "type": "text", "text": long } }],
+                "rawOutput": { "output": long, "exitCode": 3 } })
+        };
+        for i in 0..200 {
+            let kind = if i % 2 == 0 { "execute" } else { "read" };
+            let events = update(&mut m, call(&format!("c{i}"), kind));
+            match bodies(&events)[..] {
+                [(_, ItemBody::Command { output_tail, exit_code: Some(3), .. })] => {
+                    assert!(output_tail.len() == OUTPUT_TAIL_CAP && output_tail.ends_with("oend"));
+                }
+                [(_, ItemBody::ToolCall { result_summary: Some(text), .. })] => {
+                    assert!(text.len() == RESULT_CAP && text.starts_with("start"));
+                }
+                _ => panic!("{events:?}"),
+            }
+        }
+        let held = m.buffered_bytes();
+        assert!(held < 2 * FINISHED_CAP, "{held}");
+        // A late update shows a call again while it is held and never an empty one.
+        let late = |id: &str| json!({ "sessionUpdate": "tool_call_update", "toolCallId": id, "title": "Later" });
+        assert!(matches!(bodies(&update(&mut m, late("c199")))[..], [(_, ItemBody::ToolCall { name, .. })] if name == "Later"));
+        assert!(update(&mut m, late("c0")).is_empty());
+        assert!(m.finish_turn().is_empty());
     }
 
     #[test]
