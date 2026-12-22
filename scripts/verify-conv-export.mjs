@@ -103,6 +103,8 @@ const expectTab = async (name, label) => {
 };
 const openCellExport = async () => {
   await app.evaluate(`(() => { const b = document.querySelector(${js(tidStart('cell-menu-'))}); if (!b) throw new Error('no more button'); b.click(); return true; })()`);
+  // The menu waits a moment for the agents of the project (1.3.0).
+  await app.until(`!!document.querySelector(${js(tid('context-menu-item'))})`, 'the menu of the cell');
   await app.click(tid('context-menu-item'), 'Eksportuj rozmowę do Markdown');
   await app.until(`document.querySelector(${js(PREVIEW)})?.textContent.includes('## Ty')`, 'export preview');
 };

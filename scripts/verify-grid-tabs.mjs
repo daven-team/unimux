@@ -160,8 +160,8 @@ try {
   await app.until(`!!document.querySelector(${js(tid('context-menu'))})`, 'all tabs menu');
   const menu = await app.evaluate(`(document.querySelector(${js(tid('context-menu'))})).innerText`);
   const lines = menu.split('\n').map((l) => l.trim()).filter(Boolean);
-  const alphaAt = lines.indexOf('ALPHA'); // headers are upper case (CSS)
-  const betaAt = lines.indexOf('BETA');
+  const alphaAt = lines.indexOf('Alpha');
+  const betaAt = lines.indexOf('Beta');
   if (alphaAt < 0 || betaAt < 0 || !lines.slice(alphaAt, alphaAt + 3).some((l) => l.startsWith('Notes')) || !lines.slice(betaAt).includes('Build') || betaAt < alphaAt) fail(`all tabs menu: ${JSON.stringify(lines)}`);
   await app.screenshot('100-tabs-all-menu.png');
   await app.press('Escape');
