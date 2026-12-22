@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use support::http::{ACCEPT, Flow, Request, Res};
 use support::{call, init};
 use tokio_util::sync::CancellationToken;
-use unimux_mcp::catalog;
+use unimux_mcp::catalog::{self, CatalogVariant, McpClientKind, RoleKind};
 use unimux_mcp::fake::FakeAutomation;
 use unimux_mcp::tools::BoxFuture;
 use unimux_mcp::{Automation, Config, McpServer, McpTools, OpError};
@@ -495,4 +495,41 @@ fn the_server_defaults_are_the_tool_layer_constants() {
     let cfg = Config::default();
     assert_eq!(cfg.elicit_timeout, Duration::from_millis(catalog::ELICIT_TIMEOUT_MS));
     assert_eq!(cfg.progress_every, Duration::from_millis(catalog::PROGRESS_EVERY_MS));
+}
+
+/// 1.3.0: the client a token was issued to picks the list, in a session too, and `unimux_more` answers for that list.
+#[tokio::test]
+async fn a_token_lists_the_catalog_variant_of_its_client() {
+    let server = McpServer::new(unimux_mcp::bench::bench_host(true), Config::default());
+    server.start().await.unwrap();
+    let addr = server.url().unwrap().trim_start_matches("http://").trim_end_matches("/mcp").to_string();
+    let post = async |token: &str, session: Option<&str>, body: Value| {
+        let mut req = Request::new(&addr, "POST", "/mcp")
+            .header("content-type", "application/json")
+            .header("accept", ACCEPT)
+            .header("authorization", &format!("Bearer {token}"));
+        if let Some(session) = session {
+            req = req.header("mcp-session-id", session).header("mcp-protocol-version", "2025-11-25");
+        }
+        req.body(body).send().await
+    };
+    let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
+    for client in [McpClientKind::Claude, McpClientKind::Codex] {
+        for (actor, role) in [("bench-member", RoleKind::Member), ("thread:t1", RoleKind::AgentSession)] {
+            let token = server.issue_token_for(actor, client);
+            let want = json!(catalog::tools_for(CatalogVariant { client, role }, true));
+            assert_eq!(post(&token, None, list.clone()).await.json()["result"]["tools"], want, "{actor} {client:?}");
+            let started = post(&token, None, init(json!({ "elicitation": { "form": {} } }))).await;
+            let session = started.session().expect("a session");
+            let listed = post(&token, Some(&session), list.clone()).await;
+            assert!(listed.text.contains("unimux_more") == (client == McpClientKind::Codex), "{actor} {client:?}");
+        }
+    }
+    let token = server.issue_token_for("bench-member", McpClientKind::Codex);
+    let direct = post(&token, None, call(1, "unimux_more", json!({ "action": "call", "name": "projects" }))).await.json();
+    assert_eq!(direct["result"]["content"][0]["text"], "Call projects directly.");
+    // A new token of the same cell for another client changes the list.
+    let token = server.issue_token("bench-member");
+    let initialized = post(&token, None, init(json!({}))).await.json();
+    assert!(!initialized["result"]["instructions"].as_str().unwrap().contains("unimux_more"));
 }

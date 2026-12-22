@@ -10,6 +10,7 @@ use unimux_core::js_json::stringify;
 use unimux_core::utf16;
 
 use crate::apptools::fake::FakeApp;
+use crate::catalog;
 use crate::fake::FakeAutomation;
 use crate::host::McpTools;
 use crate::tools::ToolHost;
@@ -21,8 +22,8 @@ pub const BENCH_CELLS: [(&str, &str); 3] =
 /// Characters per token of the estimate.
 pub const DIVISOR: f64 = 3.6;
 
-/// The clients a catalog variant is listed for (1.2.8 lists the same tools for every client).
-const CLIENTS: [&str; 3] = ["claude", "codex", "acp"];
+/// The actor whose list a role's row of the dump measures: the bench cell, a thread for `agentSession`.
+const BENCH_THREAD: &str = "thread:bench-thread";
 
 /// Project `Bench` with one grid of three Claude cells: `Lead` (coordinator), `Worker` (worker) and `Member` (no role);
 /// `settings.agentTools` is `app_tools`.
@@ -76,24 +77,25 @@ pub fn variant_size(tools: &[Value], instructions: &str) -> VariantSize {
     VariantSize { tools: tools.len(), tools_chars, instructions_chars, tokens }
 }
 
-fn size_of(host: &McpTools<FakeAutomation>, cell: &str) -> VariantSize {
-    variant_size(&host.tools(cell), &host.instructions(cell))
-}
-
 /// `{version, divisor, variants: {"<client>/<role>": size}, appToolsOff: {coordinator, worker}}`, variant keys sorted.
 pub fn catalog_dump() -> Value {
     let on = bench_host(true);
-    let mut keys: Vec<(String, &str)> = CLIENTS
-        .iter()
-        .flat_map(|client| BENCH_CELLS.iter().map(move |(role, cell)| (format!("{client}/{role}"), *cell)))
+    let mut rows: Vec<(String, Value)> = catalog::variants()
+        .map(|v| {
+            let key = v.key();
+            let role = key.split_once('/').map_or("", |(_, role)| role);
+            let actor = BENCH_CELLS.iter().find(|(r, _)| *r == role).map_or(BENCH_THREAD, |(_, cell)| cell);
+            let size = variant_size(&on.tools_for(actor, v.client), &on.instructions_for(actor, v.client));
+            (key, size.to_json())
+        })
         .collect();
-    keys.sort();
-    let variants: Map<String, Value> = keys.into_iter().map(|(key, cell)| (key, size_of(&on, cell).to_json())).collect();
+    rows.sort_by(|a, b| a.0.cmp(&b.0));
+    let variants: Map<String, Value> = rows.into_iter().collect();
     // Without the app tools a cell without a role has no MCP at all.
     let off = bench_host(false);
     let mut app_tools_off = Map::new();
     for (role, cell) in BENCH_CELLS.iter().filter(|(role, _)| *role != "member") {
-        app_tools_off.insert(role.to_string(), size_of(&off, cell).to_json());
+        app_tools_off.insert(role.to_string(), variant_size(&off.tools(cell), &off.instructions(cell)).to_json());
     }
     json!({ "version": 1, "divisor": DIVISOR, "variants": variants, "appToolsOff": app_tools_off })
 }

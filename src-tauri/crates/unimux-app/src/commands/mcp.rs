@@ -62,6 +62,7 @@ mod test_tools {
     use std::sync::Arc;
 
     use serde_json::Value;
+    use unimux_mcp::catalog::McpClientKind;
     use unimux_mcp::tools::BoxFuture;
     use unimux_mcp::{Automation, CallCtx, CallError, McpTools, ToolHost};
 
@@ -73,6 +74,12 @@ mod test_tools {
         }
         fn tools(&self, cell: &str) -> Vec<Value> {
             self.0.tools(cell)
+        }
+        fn instructions_for(&self, cell: &str, client: McpClientKind) -> String {
+            self.0.instructions_for(cell, client)
+        }
+        fn tools_for(&self, cell: &str, client: McpClientKind) -> Vec<Value> {
+            self.0.tools_for(cell, client)
         }
         fn supports_task(&self, name: &str) -> bool {
             self.0.supports_task(name)

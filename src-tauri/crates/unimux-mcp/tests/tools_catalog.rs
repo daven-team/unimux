@@ -4,8 +4,8 @@
 use serde_json::{Value, json};
 use unimux_core::js_json::stringify;
 use unimux_core::utf16;
-use unimux_mcp::catalog::{self, Delegation, Role, Who};
-use unimux_mcp::schemas;
+use unimux_mcp::catalog::{self, CatalogVariant, Delegation, McpClientKind, Role, RoleKind, Who, tools_for};
+use unimux_mcp::{apptools, schemas};
 
 /// `Math.round(JSON.stringify(value).length / 3.6)`
 fn tokens(v: &Value) -> f64 {
@@ -276,4 +276,76 @@ fn defaults_trims_and_strict_keys_of_the_automation_schemas() {
         json!({ "cellId": "c", "role": null })
     );
     assert!(schemas::operation("wait_for").unwrap().parse(&json!({ "timeoutSec": 601 })).is_err());
+}
+
+fn names(v: CatalogVariant) -> Vec<&'static str> {
+    tools_for(v, true).iter().map(|t| t["name"].as_str().unwrap()).collect()
+}
+
+#[test]
+fn claude_member_lists_every_group_but_notes() {
+    let n = names(CatalogVariant { client: McpClientKind::Claude, role: RoleKind::Member });
+    for g in
+        ["projects", "grids", "ssh", "databases", "git", "files", "library", "usage", "threads", "agents", "skills", "mcpServers"]
+    {
+        assert!(n.contains(&g), "{g}");
+    }
+    assert!(!n.contains(&"notes") && !n.contains(&"snippets"));
+    // The discovery tool is there only for groups the list leaves out.
+    assert_eq!(n.contains(&"unimux_more"), !catalog::CLAUDE_DEFERRED_GROUPS.is_empty());
+}
+
+#[test]
+fn codex_member_lists_direct_groups_and_more() {
+    let n = names(CatalogVariant { client: McpClientKind::Codex, role: RoleKind::Member });
+    assert!(n.ends_with(&["projects", "grids", "library", "usage", "unimux_more"]));
+    assert!(!n.contains(&"ssh") && !n.contains(&"agents"));
+    assert_eq!(n[..5], ["get_context", "create_grid", "close_grid", "update_grid", "help"]);
+    assert_eq!(n, names(CatalogVariant { client: McpClientKind::Acp, role: RoleKind::Member }));
+}
+
+#[test]
+fn app_tools_off_gives_the_1_2_8_rows() {
+    for client in [McpClientKind::Claude, McpClientKind::Codex, McpClientKind::Acp] {
+        for (role, was) in
+            [(RoleKind::Coordinator, Role::Coordinator), (RoleKind::Worker, Role::Worker), (RoleKind::Member, Role::Member)]
+        {
+            assert_eq!(
+                tools_for(CatalogVariant { client, role }, false),
+                catalog::tools_for_role(Some(was)),
+                "{client:?} {was:?}"
+            );
+        }
+        assert!(tools_for(CatalogVariant { client, role: RoleKind::AgentSession }, false).is_empty());
+    }
+}
+
+#[test]
+fn help_topics_cover_every_group() {
+    for v in catalog::variants() {
+        let help = tools_for(v, true).iter().find(|t| t["name"] == "help").unwrap();
+        let topics = help["inputSchema"]["properties"]["topic"]["enum"].as_array().unwrap();
+        for g in apptools::GROUPS {
+            assert!(topics.contains(&json!(g.name)), "{} {}", v.key(), g.name);
+        }
+        for topic in topics {
+            let topic = topic.as_str().unwrap();
+            let text = catalog::help(topic).or_else(|| apptools::schema::help(topic)).or_else(|| catalog::extra_help(topic));
+            assert!(text.is_some(), "{} {topic}", v.key());
+        }
+    }
+}
+
+#[test]
+fn every_variant_lists_each_tool_once_with_a_portable_schema() {
+    for v in catalog::variants() {
+        let mut seen = std::collections::HashSet::new();
+        for tool in tools_for(v, true) {
+            let name = tool["name"].as_str().unwrap();
+            assert!(seen.insert(name), "{} {name}", v.key());
+            let mut problems = Vec::new();
+            walk(&tool["inputSchema"], name, &mut problems);
+            assert!(problems.is_empty(), "{} {name}: {problems:?}", v.key());
+        }
+    }
 }

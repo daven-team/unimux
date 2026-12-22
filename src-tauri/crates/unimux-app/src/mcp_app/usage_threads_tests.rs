@@ -447,6 +447,12 @@ async fn caller_of_cell_and_thread() {
     let c = caller_of(&lab.bridge, &actor(SPAWNED)).await.unwrap();
     assert_eq!((c.depth, c.user_started), (1, false));
 
+    // What get_context tells the thread about itself.
+    let info = unimux_mcp::AppActions::thread_info(&*lab.bridge, SPAWNED).await.unwrap();
+    assert_eq!((info["projectId"].as_str(), info["provider"].as_str()), (Some("p"), Some("claude")), "{info}");
+    assert!(info["cwd"].is_string() && info["name"].is_string(), "{info}");
+    assert!(unimux_mcp::AppActions::thread_info(&*lab.bridge, "gone").await.is_none());
+
     // A thread's ID alone is no thread, and nobody is made up.
     for unknown in ["gone", "thread:gone", MINE, "thread:plain", "thread:"] {
         assert!(caller_of(&lab.bridge, unknown).await.is_none(), "{unknown}");

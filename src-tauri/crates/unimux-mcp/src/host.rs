@@ -8,9 +8,9 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use crate::apptools::{self, AppActions, AppTools};
+use crate::apptools::{self, AppActions, AppTools, THREAD_ACTOR_PREFIX, more};
 use crate::automation::{AppScope, Automation, OpError, find_cell};
-use crate::catalog::{self, Delegation, Role, Who};
+use crate::catalog::{self, CatalogVariant, Delegation, McpClientKind, Role, Who};
 use crate::js::{self, Obj, truthy};
 use crate::schemas;
 use crate::tools::{BoxFuture, CallCtx, CallError, ToolHost};
@@ -46,15 +46,23 @@ impl<A: Automation> McpTools<A> {
     pub fn automation(&self) -> &Arc<A> {
         &self.automation
     }
+    /// The catalog variant of a cell or thread; `None` while it has no app tools (the 1.2.8 list of its role then).
+    fn variant(&self, cell: &str, client: McpClientKind) -> Option<CatalogVariant> {
+        let app = self.app.as_ref()?;
+        (!app.listed(&*self.automation, cell).is_empty()).then(|| CatalogVariant::of(cell, self.automation.role_of(cell), client))
+    }
+}
+
+/// The cell and its project as the instructions name them.
+fn who<'a>(state: &'a Value, cell: &'a str) -> Who<'a> {
+    let found = find_cell(state, cell);
+    Who { cell, name: found.and_then(|(_, _, c)| c.get("name")), project: found.and_then(|(p, _, _)| p.get("name")) }
 }
 
 impl<A: Automation> ToolHost for McpTools<A> {
     fn instructions(&self, cell: &str) -> String {
         let state = self.automation.state();
-        let found = find_cell(&state, cell);
-        let who =
-            Who { cell, name: found.and_then(|(_, _, c)| c.get("name")), project: found.and_then(|(p, _, _)| p.get("name")) };
-        catalog::instructions(self.automation.role_of(cell), &who, &Delegation::of_state(&state))
+        catalog::instructions(self.automation.role_of(cell), &who(&state, cell), &Delegation::of_state(&state))
     }
     fn tools(&self, cell: &str) -> Vec<Value> {
         let role = self.automation.role_of(cell);
@@ -65,24 +73,21 @@ impl<A: Automation> ToolHost for McpTools<A> {
             out.retain(|t| t["name"] != "snippets");
         }
         if !groups.is_empty() {
-            // help also explains the groups (the team list itself stays as 1.1.4 pinned it).
-            if let Some(help) = out.iter_mut().find(|t| t["name"] == "help") {
-                with_group_topics(help);
-            }
-            // 1.2.8: create_grid, close_grid and update_grid for every cell (a coordinator's in place: projectId, SSH hosts,
-            // folders).
-            for tool in catalog::app_grid_tools() {
-                match out.iter_mut().find(|t| t["name"] == tool["name"]) {
-                    Some(t) => *t = tool.clone(),
-                    None => {
-                        let at = out.iter().position(|t| t["name"] == "help").unwrap_or(out.len());
-                        out.insert(at, tool.clone());
-                    }
-                }
-            }
-            out.extend(groups.iter().cloned());
+            // The team list itself stays as 1.1.4 pinned it.
+            out = catalog::with_app_tools(out, groups.iter().cloned());
         }
         out
+    }
+    fn tools_for(&self, cell: &str, client: McpClientKind) -> Vec<Value> {
+        match self.variant(cell, client) {
+            Some(variant) => catalog::tools_for(variant, true).to_vec(),
+            None => self.tools(cell),
+        }
+    }
+    fn instructions_for(&self, cell: &str, client: McpClientKind) -> String {
+        let Some(variant) = self.variant(cell, client) else { return self.instructions(cell) };
+        let state = self.automation.state();
+        catalog::variant_instructions(variant, &who(&state, cell), &Delegation::of_state(&state), true)
     }
     fn supports_task(&self, name: &str) -> bool {
         catalog::supports_task(name)
@@ -101,6 +106,10 @@ impl<A: Automation> ToolHost for McpTools<A> {
 }
 
 type R<T> = Result<T, OpError>;
+
+/// The grid operations belong to cells: a thread's project, its limits and its tasks' inbox are not theirs.
+const NO_THREAD_GRIDS: &str = "An Agent mode chat cannot open, close or change grids: the user does it in unimux. \
+grids list and show them; agents start starts an agent as a chat.";
 
 fn fail<T>(text: impl Into<String>) -> R<T> {
     Err(OpError::Message(text.into()))
@@ -294,14 +303,6 @@ fn team_target(state: &Value, args: &Value) -> String {
     format!("{name} ({})", team(&cells))
 }
 
-/// The listed `help` with the app groups among its topics.
-fn with_group_topics(help: &mut Value) {
-    let topics: Vec<&str> =
-        catalog::HELP_TOPICS.iter().copied().chain(apptools::GROUPS.iter().map(|g| g.name).filter(|n| *n != "grids")).collect();
-    help["description"] = json!(format!("Longer guidance on demand. topic: {} (default workflow).", topics.join(", ")));
-    help["inputSchema"]["properties"]["topic"]["enum"] = json!(topics);
-}
-
 /// One call: the service, the translation, the server's call context and the app tools.
 struct Run<'a, A: Automation> {
     a: &'a A,
@@ -348,15 +349,24 @@ impl<A: Automation> Run<'_, A> {
             if apptools::is_group(name) {
                 return app.call(self.a, name, args, self.ctx).await.map(Some);
             }
+            // The groups this caller's list leaves out.
+            if name == more::MORE_TOOL {
+                let variant = CatalogVariant::of(self.actor(), self.a.role_of(self.actor()), self.ctx.client);
+                return more::run_more(app, self.a, variant, args, self.ctx).await.map(Some);
+            }
             // 1.2.8: the grid tools of every cell while unimux tools for agents are on.
+            let thread = self.actor().starts_with(THREAD_ACTOR_PREFIX);
             if catalog::APP_GRID_TOOLS.contains(&name) && self.app_scope() {
+                if thread {
+                    return fail(NO_THREAD_GRIDS);
+                }
                 let parsed = schemas::tool(name).expect("every tool has a schema").parse(&args).map_err(OpError::Invalid)?;
                 return self.run(name, parsed).await.map(Some);
             }
             // help {topic: "<group>"} (grids: the team text, then the app actions).
             if name == "help"
                 && let Some(topic) = args.get("topic").and_then(Value::as_str)
-                && let Some(text) = apptools::schema::help(topic)
+                && let Some(text) = apptools::schema::help(topic).or_else(|| catalog::extra_help(topic))
                 && !app.listed(self.a, self.actor()).is_empty()
                 && args.as_object().is_some_and(|m| m.len() == 1)
             {
@@ -368,6 +378,14 @@ impl<A: Automation> Run<'_, A> {
                     None => text,
                 };
                 return Ok(Some(json!({ "topic": topic, "text": text })));
+            }
+            // An Agent mode thread is no cell of the state and has no role: the rest of its list runs here.
+            if thread && ["help", "get_context"].contains(&name) && self.app_scope() {
+                let parsed = schemas::tool(name).expect("every tool has a schema").parse(&args).map_err(OpError::Invalid)?;
+                return match name {
+                    "help" => self.run(name, parsed).await.map(Some),
+                    _ => self.thread_context(app, &parsed).await.map(Some),
+                };
             }
         }
         let tool = catalog::find(name);
@@ -504,6 +522,39 @@ impl<A: Automation> Run<'_, A> {
             .set("paused", js::or_undefined(c.get("paused")))
             .put("inbox", json!({ "openTasks": self.open_count(&state, actor), "unreadMessages": unread }))
             .set("profiles", if truthy(js::get(Some(a), "profiles")) { g("profiles") } else { None })
+            .compact()
+            .value())
+    }
+
+    /// get_context of an Agent mode thread: the app knows the thread, the state its project.
+    async fn thread_context(&self, app: &AppTools, a: &Value) -> R<Value> {
+        let Some(info) = app.thread_info(self.actor()).await else { return fail(apptools::DISABLED) };
+        let state = self.a.state();
+        let find = |list: &str, id: Option<&Value>| {
+            state.get(list).and_then(Value::as_array).and_then(|l| l.iter().find(|x| js::strict_eq(x.get("id"), id))).cloned()
+        };
+        let g = |k: &str| info.get(k).cloned();
+        let project = g("projectId").map(|id| {
+            let name = find("projects", Some(&id)).and_then(|p| p.get("name").cloned());
+            Obj::new().put("id", id).set("name", name).value()
+        });
+        let profiles = truthy(js::get(Some(a), "profiles")).then(|| {
+            let rows = state.get("profiles").and_then(Value::as_array).into_iter().flatten();
+            let row = |p: &Value| {
+                let f = |k: &str| p.get(k).cloned();
+                Obj::new().set("id", f("id")).set("name", f("name")).set("cli", f("cli")).value()
+            };
+            Value::Array(rows.map(row).collect())
+        });
+        Ok(Obj::new()
+            .put("threadId", json!(self.actor().strip_prefix(THREAD_ACTOR_PREFIX)))
+            .set("name", g("name"))
+            .set("project", project)
+            .set("cwd", g("cwd"))
+            .set("provider", g("provider"))
+            .set("agent", g("agent"))
+            .set("paused", crate::service::model::paused(&state).then(|| json!(true)))
+            .set("profiles", profiles)
             .compact()
             .value())
     }
@@ -1113,6 +1164,7 @@ fn same_value_zero(a: Option<&Value>, b: Option<&Value>) -> bool {
 pub fn plain_ctx(cell: &str, task: bool) -> CallCtx {
     CallCtx {
         cell: cell.to_string(),
+        client: McpClientKind::Claude,
         cancel: CancellationToken::new(),
         elicit: None,
         progress: None,

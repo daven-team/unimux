@@ -172,10 +172,12 @@ pub fn start(ctx: &Arc<ReqCtx>, id: &Value, name: &str, args: Option<Value>, ttl
     drop(inner);
     arm_expiry(shared, &ctx.token, &task_id, ttl);
     let (shared, token, cell, name) = (shared.clone(), ctx.token.clone(), ctx.cell.clone(), name.to_string());
+    let client = ctx.client;
     let tid = task_id.clone();
     tokio::spawn(async move {
         let call = CallCtx {
             cell: cell.clone(),
+            client,
             cancel: cancel.clone(),
             elicit: None,
             progress: None,

@@ -282,9 +282,9 @@ impl ChatDeps for AppChatDeps {
     }
 
     /// A fresh token for the thread (its earlier one ends). The URL is empty while the MCP server does not listen.
-    fn issue_mcp(&self, thread: &ThreadId, _client: McpClientKind) -> McpGrant {
+    fn issue_mcp(&self, thread: &ThreadId, client: McpClientKind) -> McpGrant {
         let (url, token) = match crate::commands::mcp::server() {
-            Some(server) => (server.url().unwrap_or_default(), server.issue_token(&thread_key(&thread.0))),
+            Some(server) => (server.url().unwrap_or_default(), server.issue_token_for(&thread_key(&thread.0), client)),
             None => Default::default(),
         };
         McpGrant { url, token, servers: Vec::new() }

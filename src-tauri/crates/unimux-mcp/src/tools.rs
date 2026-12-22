@@ -9,6 +9,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
+use crate::catalog::McpClientKind;
 pub use crate::elicit::ElicitAnswer;
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -23,6 +24,8 @@ pub type Progress = Arc<dyn Fn(f64, f64, String) + Send + Sync>;
 pub struct CallCtx {
     /// The cell the token belongs to (the actor).
     pub cell: String,
+    /// The client the token was issued to: which variant of the tool list the agent reads.
+    pub client: McpClientKind,
     /// Cancelled when the call must end: the client went away or sent notifications/cancelled, the task was cancelled or
     /// expired, the session closed, the token was revoked, the server stopped.
     pub cancel: CancellationToken,
@@ -75,6 +78,15 @@ pub trait ToolHost: Send + Sync + 'static {
     fn instructions(&self, cell: &str) -> String;
     /// The verbatim tool list of the cell's current role (toolsForRole).
     fn tools(&self, cell: &str) -> Vec<Value>;
+    /// 1.3.0: the tool list as the cell's or thread's client reads it (`tools/list`). A host without variants lists the
+    /// same for every client.
+    fn tools_for(&self, cell: &str, _client: McpClientKind) -> Vec<Value> {
+        self.tools(cell)
+    }
+    /// 1.3.0: the instructions that go with [`Self::tools_for`].
+    fn instructions_for(&self, cell: &str, _client: McpClientKind) -> String {
+        self.instructions(cell)
+    }
     /// The tool may run as an MCP task (`execution.taskSupport: optional`).
     fn supports_task(&self, name: &str) -> bool;
     /// Runs a tool. The value is sent as `JSON.stringify(value)` text, capped by [`cap_result`].

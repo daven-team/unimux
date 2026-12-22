@@ -956,6 +956,7 @@ mod tests {
     fn call_ctx() -> unimux_mcp::CallCtx {
         unimux_mcp::CallCtx {
             cell: "plain".into(),
+            client: unimux_mcp::catalog::McpClientKind::Claude,
             cancel: tokio_util::sync::CancellationToken::new(),
             elicit: None,
             progress: None,

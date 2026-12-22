@@ -120,6 +120,11 @@ pub fn group_tools() -> &'static [Value] {
     &GROUP_TOOLS
 }
 
+/// The tools/list entry of a group.
+pub fn group_tool(name: &str) -> Option<&'static Value> {
+    group_tools().iter().find(|t| t["name"] == name)
+}
+
 /// The `help` text of a group: one line per action with its fields, the gates and one example.
 pub fn help(group: &str) -> Option<String> {
     let g = GROUPS.iter().find(|g| g.name == group)?;

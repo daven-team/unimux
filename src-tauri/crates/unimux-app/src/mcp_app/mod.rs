@@ -313,6 +313,27 @@ impl AppActions for AppBridge {
         activity::record(&ctx.state, cell, project.as_deref(), group, action, target, outcome);
     }
 
+    fn thread_info(&self, thread: &str) -> BoxFuture<'static, Option<Value>> {
+        let (me, actor) = (self.arc(), unimux_mcp::approval::thread_key(thread));
+        Box::pin(async move {
+            let c = caller::caller_of(&me, &actor).await?;
+            let cwd = c.worktree.or(c.dir);
+            let mut info = serde_json::Map::new();
+            for (key, value) in [
+                ("name", Some(c.name)),
+                ("projectId", c.project_id),
+                ("cwd", cwd),
+                ("provider", c.provider),
+                ("agent", c.agent_ref),
+            ] {
+                if let Some(value) = value {
+                    info.insert(key.into(), json!(value));
+                }
+            }
+            Some(Value::Object(info))
+        })
+    }
+
     /// The agent's client gave up before a change finished: the outcome goes to its MCP inbox (a team cell; a cell without a
     /// role has no inbox and finds it in Activity).
     fn late(&self, cell: &str, group: &str, action: &str, target: &str, outcome: &Result<Value, OpError>) {

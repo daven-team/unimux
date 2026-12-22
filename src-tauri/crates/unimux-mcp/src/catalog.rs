@@ -6,6 +6,9 @@ use std::sync::LazyLock;
 
 use serde_json::{Map, Value, json};
 
+use crate::apptools::more::more_tool;
+use crate::apptools::{GROUPS, THREAD_ACTOR_PREFIX, schema};
+
 /// The MCP role of a cell. `Member` (1.2.8) is never stored in the state: it is an agent cell without a team role while
 /// Settings > Agents allows unimux tools for agents (app tools, no team tools, no delegation).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -683,6 +686,160 @@ pub enum RoleKind {
 pub struct CatalogVariant {
     pub client: McpClientKind,
     pub role: RoleKind,
+}
+
+impl CatalogVariant {
+    /// The variant an actor reads: an Agent mode thread's, else the one of the cell's role (a member without a team role).
+    pub fn of(actor: &str, role: Option<Role>, client: McpClientKind) -> Self {
+        let role = match role {
+            _ if actor.starts_with(THREAD_ACTOR_PREFIX) => RoleKind::AgentSession,
+            Some(Role::Coordinator) => RoleKind::Coordinator,
+            Some(Role::Worker) => RoleKind::Worker,
+            Some(Role::Member) | None => RoleKind::Member,
+        };
+        Self { client, role }
+    }
+
+    /// `<client>/<role>`, its key in test/golden/mcp-tools.json and in the catalog dump.
+    pub fn key(self) -> String {
+        let client = match self.client {
+            McpClientKind::Claude => "claude",
+            McpClientKind::Codex => "codex",
+            McpClientKind::Acp => "acp",
+        };
+        let role = match self.role {
+            RoleKind::Coordinator => Role::Coordinator.as_str(),
+            RoleKind::Worker => Role::Worker.as_str(),
+            RoleKind::Member => Role::Member.as_str(),
+            RoleKind::AgentSession => "agentSession",
+        };
+        format!("{client}/{role}")
+    }
+
+    /// The app groups the variant lists, in list order.
+    pub fn groups(self) -> Vec<&'static str> {
+        match self.client {
+            McpClientKind::Claude => GROUPS
+                .iter()
+                .map(|g| g.name)
+                .filter(|n| !ALIAS_GROUPS.contains(n) && !CLAUDE_DEFERRED_GROUPS.contains(n))
+                .collect(),
+            McpClientKind::Codex | McpClientKind::Acp => DIRECT_GROUPS_CODEX.to_vec(),
+        }
+    }
+
+    /// The groups behind `unimux_more`, in registry order: every one the variant does not list, without the 1.2.8 aliases.
+    pub fn deferred(self) -> Vec<&'static str> {
+        let listed = self.groups();
+        GROUPS.iter().map(|g| g.name).filter(|n| !ALIAS_GROUPS.contains(n) && !listed.contains(n)).collect()
+    }
+}
+
+/// The groups Codex and ACP agents list; the others are behind `unimux_more` (Claude Code defers MCP tools itself).
+pub const DIRECT_GROUPS_CODEX: &[&str] = &["projects", "grids", "library", "usage"];
+/// The groups a Claude agent finds behind `unimux_more`, as far as the token budget needs it.
+pub static CLAUDE_DEFERRED_GROUPS: &[&str] = &[];
+/// 1.2.8 groups that stay callable and are in no variant: `library` does their work.
+const ALIAS_GROUPS: &[&str] = &["notes"];
+
+pub type HelpText = fn() -> String;
+/// `help` topics that are neither a team topic nor a group: (topic, its text).
+pub static EXTRA_HELP_TOPICS: &[(&str, HelpText)] = &[];
+
+/// The text of an [`EXTRA_HELP_TOPICS`] topic.
+pub fn extra_help(topic: &str) -> Option<String> {
+    EXTRA_HELP_TOPICS.iter().find(|(name, _)| *name == topic).map(|(_, text)| text())
+}
+
+/// `list` with the app tools (1.2.8): `help` names the groups too, create_grid, close_grid and update_grid are every
+/// cell's (a coordinator's in place: projectId, SSH hosts, folders), then come the tools of `groups`.
+pub fn with_app_tools(mut list: Vec<Value>, groups: impl IntoIterator<Item = Value>) -> Vec<Value> {
+    if let Some(help) = list.iter_mut().find(|t| t["name"] == "help") {
+        let topics: Vec<&str> = HELP_TOPICS
+            .iter()
+            .copied()
+            .chain(GROUPS.iter().map(|g| g.name).filter(|n| *n != "grids"))
+            .chain(EXTRA_HELP_TOPICS.iter().map(|(name, _)| *name))
+            .collect();
+        help["description"] = json!(format!("Longer guidance on demand. topic: {} (default workflow).", topics.join(", ")));
+        help["inputSchema"]["properties"]["topic"]["enum"] = json!(topics);
+    }
+    for tool in app_grid_tools() {
+        match list.iter_mut().find(|t| t["name"] == tool["name"]) {
+            Some(t) => *t = tool.clone(),
+            None => {
+                let at = list.iter().position(|t| t["name"] == "help").unwrap_or(list.len());
+                list.insert(at, tool.clone());
+            }
+        }
+    }
+    list.extend(groups);
+    list
+}
+
+fn build_variant(variant: CatalogVariant) -> Vec<Value> {
+    let role = match variant.role {
+        RoleKind::Coordinator => Role::Coordinator,
+        RoleKind::Worker => Role::Worker,
+        RoleKind::Member | RoleKind::AgentSession => Role::Member,
+    };
+    // `library` has what `snippets` does.
+    let base = tools_for_role(Some(role)).iter().filter(|t| t["name"] != "snippets").cloned().collect();
+    let groups = variant.groups().into_iter().filter_map(schema::group_tool).cloned();
+    let mut list = with_app_tools(base, groups);
+    if !variant.deferred().is_empty() {
+        list.push(more_tool());
+    }
+    list
+}
+
+const CLIENT_KINDS: [McpClientKind; 3] = [McpClientKind::Claude, McpClientKind::Codex, McpClientKind::Acp];
+const ROLE_KINDS: [RoleKind; 4] = [RoleKind::Coordinator, RoleKind::Worker, RoleKind::Member, RoleKind::AgentSession];
+
+/// Every variant, by client, then by role.
+pub fn variants() -> impl Iterator<Item = CatalogVariant> {
+    CLIENT_KINDS.into_iter().flat_map(|client| ROLE_KINDS.into_iter().map(move |role| CatalogVariant { client, role }))
+}
+
+static VARIANTS: LazyLock<Vec<(CatalogVariant, Vec<Value>)>> =
+    LazyLock::new(|| variants().map(|v| (v, build_variant(v))).collect());
+
+/// The tools/list payload of a variant. Built once. Without the app tools it is the 1.2.8 row of the role, the same for
+/// every client; an Agent mode session has no tools then.
+pub fn tools_for(variant: CatalogVariant, app_tools: bool) -> &'static [Value] {
+    if app_tools {
+        return VARIANTS.iter().find(|(v, _)| *v == variant).map_or(&[], |(_, list)| list);
+    }
+    tools_for_role(match variant.role {
+        RoleKind::Coordinator => Some(Role::Coordinator),
+        RoleKind::Worker => Some(Role::Worker),
+        RoleKind::Member => Some(Role::Member),
+        RoleKind::AgentSession => None,
+    })
+}
+
+/// What an Agent mode session is told: like [`MEMBER_NOTE`], for a chat the user reads in unimux.
+pub const AGENT_SESSION_NOTE: &str = "The user reads this chat in unimux's Agent mode; you have no terminal cell and no team role (no tasks, inbox or team tools). You have unimux app tools: use them when the user asks you to manage unimux itself (projects, SSH, databases, git, files, library, agents, skills, MCP servers). They act like the user's own clicks; unimux asks the user before removing, pushing or writing to servers, and never passes passwords or keys through MCP. Never start agents the user did not ask for.";
+
+/// What the clients with a short list are told about the rest.
+pub const MORE_NOTE: &str = "More unimux tools (ssh, databases, git, files, threads, agents, skills, mcpServers and others) are behind unimux_more: search finds them, describe shows their fields, call runs them.";
+
+/// The instructions that go with [`tools_for`].
+pub fn variant_instructions(variant: CatalogVariant, who: &Who, delegation: &Delegation, app_tools: bool) -> String {
+    let text = match variant.role {
+        RoleKind::Coordinator => instructions(Some(Role::Coordinator), who, delegation),
+        RoleKind::Worker => instructions(Some(Role::Worker), who, delegation),
+        RoleKind::Member => instructions(Some(Role::Member), who, delegation),
+        RoleKind::AgentSession if !app_tools => instructions(None, who, delegation),
+        RoleKind::AgentSession => {
+            let thread = who.cell.strip_prefix(THREAD_ACTOR_PREFIX).unwrap_or(who.cell);
+            format!("Unimux: you are Agent mode thread {thread}. {AGENT_SESSION_NOTE} help {{topic}} explains the tools.")
+        }
+    };
+    match variant.client {
+        McpClientKind::Codex | McpClientKind::Acp if app_tools => format!("{text} {MORE_NOTE}"),
+        _ => text,
+    }
 }
 
 #[cfg(test)]

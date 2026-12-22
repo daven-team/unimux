@@ -9,7 +9,7 @@ use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use unimux_core::js_json::{self, stringify};
-use unimux_mcp::catalog::{self, Delegation, Role, Who};
+use unimux_mcp::catalog::{self, Delegation, Role, RoleKind, Who};
 use unimux_mcp::elicit::ElicitAnswer;
 use unimux_mcp::host::{McpTools, plain_ctx};
 use unimux_mcp::tools::{ABORTED, BoxFuture, Elicit};
@@ -86,6 +86,38 @@ fn tools_list_per_role_is_byte_identical_to_1_1_4() {
     assert_eq!(json!(task), g["taskCapable"]);
     assert_eq!(json!(catalog::LEGACY_OPERATIONS), g["legacy"]);
     assert_eq!(catalog::LEGACY_OPERATIONS.len(), 22);
+}
+
+/// 1.3.0: the list and the instructions of every `<client>/<role>` variant. `UNIMUX_BLESS=1` writes these keys into the
+/// file and leaves the others as they are (the 1.2.8 rows above come from the 1.1.4 reference).
+#[test]
+fn catalog_variants_match_golden() {
+    let mut g = js_json::parse(&golden("mcp-tools.json")).unwrap();
+    let bless = std::env::var("UNIMUX_BLESS").is_ok_and(|v| v == "1");
+    let (name, project) = (json!("Dev"), json!("Shop"));
+    for v in catalog::variants() {
+        let cell = if v.role == RoleKind::AgentSession { "thread:t1" } else { "c1" };
+        let who = Who { cell, name: Some(&name), project: Some(&project) };
+        let got = json!({
+            "tools": catalog::tools_for(v, true),
+            "instructions": catalog::variant_instructions(v, &who, &Delegation::default(), true),
+        });
+        if bless {
+            g[v.key()] = got;
+        } else {
+            let hint = "changed on purpose? UNIMUX_BLESS=1 cargo test -p unimux-mcp --test golden_tools catalog_variants";
+            assert_eq!(stringify(&got), stringify(&g[v.key()]), "{} ({hint})", v.key());
+        }
+    }
+    if bless {
+        // One space of indent, like JSON.stringify(value, null, 1) of the script that writes the other keys.
+        let mut out = Vec::new();
+        let format = serde_json::ser::PrettyFormatter::with_indent(b" ");
+        serde::Serialize::serialize(&g, &mut serde_json::Serializer::with_formatter(&mut out, format)).unwrap();
+        out.push(b'\n');
+        let path = format!("{}/../../../test/golden/mcp-tools.json", env!("CARGO_MANIFEST_DIR"));
+        std::fs::write(path, out).unwrap();
+    }
 }
 
 #[test]
