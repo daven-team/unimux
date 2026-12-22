@@ -1,6 +1,7 @@
 //! The `agents` group over the real catalog commands and a real chat service whose provider is a script.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory};
 use unimux_chat::{AdapterCaps, ChatService, FolderTrust, TRUST_FILE, TrustPlaces};
@@ -503,10 +504,16 @@ async fn starts_refusals_and_denials_are_in_activity() {
 async fn an_agent_starts_nothing_in_a_folder_the_user_does_not_trust() {
     let lab = lab_trusting(|data| FolderTrust::open(data.join(TRUST_FILE), TrustPlaces::default()));
     assert_eq!(error(run(&lab, start_args("unimux:reviewer")).await), FOLDER_UNTRUSTED);
+    // One that needs the user's OK is refused before the question: the answer would change nothing.
+    let refused = tokio::time::timeout(Duration::from_secs(10), run_as(&lab, &actor(CHILD), start_args("unimux:reviewer"))).await;
+    assert_eq!(error(refused.expect("no question")), FOLDER_UNTRUSTED);
+    assert!(last(&lab.sent, "mcp:confirm").is_none());
     let state = lab.ctx.state.get();
     let events = state["automation"]["events"].as_array().unwrap();
     let logged: Vec<_> = events.iter().map(|e| (e["action"].as_str().unwrap(), e["detail"].as_str().unwrap())).collect();
-    assert_eq!(logged, [("agent_spawn_refused", "Builder -> reviewer (depth 1, claude): folderUntrusted")]);
+    let refused = |who: &str| ("agent_spawn_refused", format!("{who}, claude): folderUntrusted"));
+    let wanted = [refused("Builder -> reviewer (depth 1"), refused("Child -> reviewer (depth 2")];
+    assert_eq!(logged, wanted.each_ref().map(|(action, detail)| (*action, detail.as_str())));
     assert!(lab.factory.calls().is_empty());
     assert_eq!(threads(&lab.bridge, Some("p")).await.len(), 3, "no thread was made");
 }

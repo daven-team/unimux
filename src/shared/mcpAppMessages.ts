@@ -74,6 +74,7 @@ export const mcpAppMessages = {
   // An agent creates, changes or deletes a routine.
   'zmienić harmonogram {target}': ['change the routine {target}', 'die Routine {target} ändern', 'cambiar la rutina {target}', 'modifier la routine {target}', 'alterar a rotina {target}'],
   // An agent creates a workflow, or runs one.
+  'uruchomić harmonogram {target}, w którym agent ma pełny dostęp': ['run the routine {target}, in which an agent has full access', 'die Routine {target} starten, in der ein Agent vollen Zugriff hat', 'ejecutar la rutina {target}, en la que un agente tiene acceso total', 'lancer la routine {target}, dans laquelle un agent a un accès complet', 'executar a rotina {target}, na qual um agente tem acesso total'],
   'uruchomić przepływ pracy {target}, w którym agent ma pełny dostęp': ['run the workflow {target}, in which an agent has full access', 'den Workflow {target} starten, in dem ein Agent vollen Zugriff hat', 'ejecutar el flujo de trabajo {target}, en el que un agente tiene acceso total', 'lancer le workflow {target}, dans lequel un agent a un accès complet', 'executar o fluxo de trabalho {target}, no qual um agente tem acesso total'],
   'utworzyć przepływ pracy {target}': ['create the workflow {target}', 'den Workflow {target} erstellen', 'crear el flujo de trabajo {target}', 'créer le workflow {target}', 'criar o fluxo de trabalho {target}'],
 } as const;

@@ -170,9 +170,12 @@ pub const SPAWN_OTHER_PROJECT: &str = "inny projekt niż agent proszący";
 pub const SPAWN_TARGET: &str = "{agent} (poziom {depth}, zleca {requester})";
 /// `routines create`, `update` and `delete` (asked with what changes; `{target}` is the routine).
 pub const CONFIRM_ROUTINE_CHANGE: &str = "zmienić harmonogram {target}";
+/// `routines runNow` when its agent has full access (asked with the prompt, always).
+pub const CONFIRM_ROUTINE_RUN_FULL: &str = "uruchomić harmonogram {target}, w którym agent ma pełny dostęp";
 /// `workflows create` (asked with every step; `{target}` is the name).
 pub const CONFIRM_WORKFLOW_CREATE: &str = "utworzyć przepływ pracy {target}";
-/// `workflows run` when an agent of its steps has full access (asked with the values of the inputs, always).
+/// `workflows run` when an agent of its steps has full access (asked with the values of the inputs, always); also `routines
+/// runNow` and `waits create` when such a workflow starts with them.
 pub const CONFIRM_WORKFLOW_RUN_FULL: &str = "uruchomić przepływ pracy {target}, w którym agent ma pełny dostęp";
 
 /// Every confirmation key (the static ones of [`APP_ACTIONS`] and the dynamic ones above): each needs a row in
@@ -209,6 +212,7 @@ pub fn confirm_keys() -> Vec<&'static str> {
         CONFIRM_AGENT_DELETE,
         CONFIRM_AGENT_SPAWN,
         CONFIRM_ROUTINE_CHANGE,
+        CONFIRM_ROUTINE_RUN_FULL,
         CONFIRM_WORKFLOW_CREATE,
         CONFIRM_WORKFLOW_RUN_FULL,
     ]);

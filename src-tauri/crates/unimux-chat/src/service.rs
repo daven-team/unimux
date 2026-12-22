@@ -706,6 +706,13 @@ impl ChatService {
         tokio::spawn(archive_daily(Arc::downgrade(&self.shared)));
     }
 
+    /// Whether the user has to trust the folder of the project before an agent of `provider` may start there, as
+    /// [`ChatService::start`] would say.
+    pub fn check_project(&self, provider: &ProviderId, project_id: &str) -> Result<(), ChatError> {
+        let root = self.shared.deps.project_root(project_id);
+        root.map_or(Ok(()), |root| self.shared.check_folder(provider, project_id, &root))
+    }
+
     /// Creates a thread (status `idle`, no process) unless the agent has too many open. With `initial_message` the first turn
     /// starts at once.
     pub async fn start(&self, req: StartThreadRequest) -> Result<ChatThread, ChatError> {

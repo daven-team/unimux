@@ -1,7 +1,8 @@
 use std::time::Duration;
 
+use unimux_chat::notices::FOLDER_UNTRUSTED;
 use unimux_chat::testing::{ScriptStep, ScriptedFactory, agent_message_local};
-use unimux_chat::{ThreadEvent, ThreadFilter};
+use unimux_chat::{AdapterCaps, ThreadEvent, ThreadFilter};
 use unimux_ipc::Router;
 use unimux_mcp::automation_tools::AutomationToolBridge;
 use unimux_mcp::service::Report;
@@ -13,7 +14,7 @@ use crate::dashboard::tests::{wait_for, watched};
 use crate::mcp_app::routines::AutomationTools;
 use crate::orchestration::worktrees::tests::{commit, git};
 use crate::routines::deps::follow_cell;
-use crate::routines::tests::{Lab, NoDeps, NoSession, agent_target, invoke, lab, lab_with, router, saved};
+use crate::routines::tests::{Lab, NoDeps, NoSession, agent_target, invoke, lab, lab_with, router, saved, untrusting_lab};
 
 fn prompt(id: &str, agent: &str, outputs: &str) -> Value {
     json!({ "kind": "prompt", "id": id, "title": "", "target": { "kind": "agent", "agentRef": agent },
@@ -215,6 +216,59 @@ async fn a_step_whose_thread_was_archived_before_the_reset_begins_again_in_a_new
     assert_eq!(told, 2, "{:?}", factory.calls());
     factory.release_hold(TurnStatus::Completed);
     assert_eq!(ended(&lab, &run).await.status, RunState::Completed);
+}
+
+/// The user takes the trust back while a run waits: neither the thread of the step nor a new one starts an agent there, and
+/// the run says why.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_that_goes_on_after_a_limit_or_a_pause_asks_the_trust_of_the_folder_again() {
+    for after in ["limit", "limit in a new thread", "pause"] {
+        let factory = ScriptedFactory::new(AdapterCaps::all());
+        let (lab, trust, folder) = untrusting_lab(factory.clone());
+        crate::routines::wire(&lab.ctx);
+        trust.trust(&folder).unwrap();
+        // Another agent does the second step, so it needs a thread of its own.
+        let workflow = save(&lab, json!([ask("a"), prompt("b", "builtin:codex", "")]));
+        let paused = |paused: bool| {
+            let mut state = Value::clone(&lab.ctx.state.get());
+            state["automation"]["paused"] = json!(paused);
+            state
+        };
+        let waits = |run: &str| run_of(&lab, run).waits_for;
+        let run = if after == "pause" {
+            factory.push_turn(vec![ScriptStep::Hold]);
+            let run = start(&lab, &workflow);
+            at_step(&lab, &run, "a").await;
+            set(&lab.ctx, "", paused(true));
+            factory.release_hold(TurnStatus::Completed);
+            run
+        } else {
+            factory.push_turn(limited(now_ms() / 1_000 + 3_600));
+            start(&lab, &workflow)
+        };
+        wait_for("the run to wait", || waits(&run)).await;
+        let sessions = || factory.calls().iter().filter(|call| call.starts_with("start") || call.starts_with("resume")).count();
+        let before = sessions();
+        assert_eq!(before, 1, "{:?}", factory.calls());
+
+        trust.remove(&folder).unwrap();
+        if after == "pause" {
+            set(&lab.ctx, "", paused(false));
+        } else {
+            let thread = ThreadId(at_step(&lab, &run, "a").await.thread_ids["builtin:claude"].clone());
+            match after {
+                "limit" => lab.chat.close(&thread).await.unwrap(),
+                _ => lab.chat.archive(&thread, true).await.unwrap(),
+            }
+            let deps = &lab.service.workflows.deps;
+            let turn = SentTurn { limited: None, ..deps.turns.lock()[&thread].clone() };
+            deps.wait_for_reset(&thread, turn, now_ms() - AFTER_RESET_MS - 1);
+        }
+        let run = ended(&lab, &run).await;
+        let why = run.log.last().unwrap().note.as_deref();
+        assert_eq!((run.status, why), (RunState::Failed, Some(FOLDER_UNTRUSTED)), "{after}");
+        assert_eq!(sessions(), before, "{after}: {:?}", factory.calls());
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

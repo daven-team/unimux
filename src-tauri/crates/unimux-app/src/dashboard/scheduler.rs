@@ -614,6 +614,36 @@ mod tests {
         lab.rig.ctx.saver.stop();
     }
 
+    /// What a consent covers is the same for a card, a routine and a workflow step, and each has its own.
+    #[tokio::test]
+    async fn a_file_beside_the_script_asks_again_for_every_owner() {
+        let lab = lab_with(FIVE);
+        let script = ScriptRef { argv: script().argv, project_id: "p".into() };
+        let run = |subject: &'static str| lab.service.run_script_ref(subject, "Weekly report", &script);
+        for subject in ["card:a", "routine:r", "workflow:w:s"] {
+            lab.grant(subject);
+        }
+        assert!(run("routine:r").await.ok && run("workflow:w:s").await.ok);
+
+        let helper = lab.project.path().join(SCRIPT).with_file_name("helper.js");
+        std::fs::write(&helper, "module.exports = 1").unwrap();
+        assert!(!lab.service.refresh_now("a"));
+        for subject in ["routine:r", "workflow:w:s"] {
+            assert_eq!(run(subject).await.fail, Some(RefreshFailKind::Consent), "{subject}");
+        }
+        let asked = lab.asked();
+        let about: Vec<_> = asked.iter().map(|q| (q["subject"].as_str().unwrap(), q["reason"].as_str().unwrap())).collect();
+        assert_eq!(about, [("card:a", "changed"), ("routine:r", "changed"), ("workflow:w:s", "changed")]);
+        assert!(asked.iter().all(|q| q["files"].as_array().unwrap().iter().any(|f| f["text"] == "module.exports = 1")));
+
+        // The yes for one of them is none for the others.
+        lab.answer(&asked[1], true).await;
+        assert!(run("routine:r").await.ok);
+        assert_eq!(run("workflow:w:s").await.fail, Some(RefreshFailKind::Consent));
+        assert_eq!((lab.fail_kind(), lab.runs()), (Some(RefreshFailKind::Consent), 3));
+        lab.rig.ctx.saver.stop();
+    }
+
     #[tokio::test]
     async fn nothing_starts_after_the_stop_not_even_what_waits_for_a_place() {
         let lab = lab_with("require('fs').appendFileSync('runs.txt', 'x'); setTimeout(() => console.log(5), 2000)");

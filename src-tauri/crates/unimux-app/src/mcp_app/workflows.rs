@@ -112,25 +112,51 @@ fn existing(service: &RoutineService, call: &AppCall, project: &str) -> Result<W
 
 /// Whether a step gives its prompt to an agent or a CLI that asks nobody.
 async fn has_full_access(bridge: &AppBridge, steps: &[Step]) -> bool {
-    let state = bridge.state();
     for target in targets(steps) {
-        let level = match target {
-            // One that is not there fails its step.
-            PromptTarget::Agent { agent_ref } => launch_of(bridge, agent_ref).await.ok().map(|launch| launch.permission),
-            PromptTarget::Cell { profile_id } => {
-                let profiles = state.get("profiles").and_then(Value::as_array);
-                profiles.and_then(|all| all.iter().find(|profile| profile["id"] == **profile_id)).map(|profile| {
-                    let provider = profile["cli"].as_str().and_then(|cli| descriptor_of(&state, cli));
-                    let transport = provider.and_then(|d| d.agent).map(|a| a.transport);
-                    permission_for(transport, level_of_profile(profile).unwrap_or(PermissionLevel::Ask))
-                })
-            }
+        let full = match target {
+            PromptTarget::Agent { agent_ref } => agent_asks_nobody(bridge, agent_ref).await,
+            PromptTarget::Cell { profile_id } => cli_asks_nobody(&bridge.state(), profile_id),
         };
-        if level == Some(PermissionLevel::Full) {
+        if full {
             return true;
         }
     }
     false
+}
+
+/// False for an agent that is not there: it does not start.
+pub(super) async fn agent_asks_nobody(bridge: &AppBridge, agent_ref: &str) -> bool {
+    launch_of(bridge, agent_ref).await.is_ok_and(|launch| launch.permission == PermissionLevel::Full)
+}
+
+pub(super) fn cli_asks_nobody(state: &Value, profile_id: &str) -> bool {
+    let profiles = state.get("profiles").and_then(Value::as_array);
+    profiles.and_then(|all| all.iter().find(|profile| profile["id"] == *profile_id)).is_some_and(|profile| {
+        let provider = profile["cli"].as_str().and_then(|cli| descriptor_of(state, cli));
+        let transport = provider.and_then(|d| d.agent).map(|a| a.transport);
+        permission_for(transport, level_of_profile(profile).unwrap_or(PermissionLevel::Ask)) == PermissionLevel::Full
+    })
+}
+
+/// An agent is about to set off `trigger`. The question of `run`, once for all the workflows of the project that start with it
+/// and have an agent with full access; false when the user refused.
+pub(super) async fn agreed_to_follow(
+    bridge: &AppBridge,
+    call: &AppCall,
+    service: &RoutineService,
+    project: &str,
+    trigger: &Trigger,
+) -> Result<bool, OpError> {
+    let mut names = Vec::new();
+    for workflow in service.workflows.store.triggered_by(trigger).into_iter().filter(|w| w.project_id == project) {
+        if has_full_access(bridge, &workflow.steps).await {
+            names.push(workflow.name);
+        }
+    }
+    if names.is_empty() {
+        return Ok(true);
+    }
+    bridge.ask_text(call, Gate::AlwaysConfirm, ConfirmText::new(CONFIRM_WORKFLOW_RUN_FULL, names.join(", "))).await
 }
 
 /// The variables of a `run` call: one for every input of the workflow, and no others.

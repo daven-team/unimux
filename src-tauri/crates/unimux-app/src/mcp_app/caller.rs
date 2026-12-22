@@ -94,7 +94,8 @@ fn level_of_flags(cli: &str, args: &str) -> Option<PermissionLevel> {
     const AUTO: [&str; 3] = ["--full-auto", "acceptEdits", "auto_edit"];
     // The names that mean something else in other CLIs.
     let own_full: &[&str] = match cli {
-        "gemini" | "qwen" | "kimi" => &["-y"],
+        "gemini" | "qwen" => &["-y"],
+        "kimi" => &["-y", "--yes", "--auto-approve", "--afk"],
         "cursor" => &["--force", "-f"],
         _ => &[],
     };
@@ -183,6 +184,10 @@ mod tests {
             ("gemini", "--model pro -y", Some(Full)),
             ("qwen", "-y", Some(Full)),
             ("kimi", "-y", Some(Full)),
+            ("kimi", "--yes", Some(Full)),
+            ("kimi", "--auto-approve", Some(Full)),
+            ("kimi", "--afk", Some(Full)),
+            ("qwen", "--yes", None),
             ("copilot", "--allow-all", Some(Full)),
             ("copilot", "--allow-all-urls", None),
             ("cursor", "--force", Some(Full)),

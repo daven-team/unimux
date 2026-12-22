@@ -1,6 +1,7 @@
 //! The `workflows` group through the tools of the MCP server.
 
 use unimux_core::dev_overrides::DevOverrides;
+use unimux_mcp::apptools::registry::CONFIRM_ROUTINE_RUN_FULL;
 use unimux_mcp::apptools::workflow_help::STEPS_HELP;
 use unimux_mcp::host::plain_ctx;
 use unimux_mcp::{AutomationService, CallError, McpTools, ToolHost};
@@ -40,7 +41,11 @@ fn lab() -> Lab {
 
 impl Lab {
     async fn call_as(&self, cell: &str, args: Value) -> Result<Value, String> {
-        let answer = self.tools.clone().call("workflows".into(), Some(args), plain_ctx(cell, false)).await;
+        self.call_in("workflows", cell, args).await
+    }
+
+    async fn call_in(&self, group: &str, cell: &str, args: Value) -> Result<Value, String> {
+        let answer = self.tools.clone().call(group.into(), Some(args), plain_ctx(cell, false)).await;
         answer.map_err(|error| match error {
             CallError::Tool(text) => text,
             other => panic!("{other:?}"),
@@ -53,13 +58,17 @@ impl Lab {
 
     /// The question of a call that asks, and the answer to the call.
     async fn asked(&self, args: Value, allow: bool) -> (Value, Result<Value, String>) {
+        self.asked_in("workflows", args, allow).await
+    }
+
+    async fn asked_in(&self, group: &str, args: Value, allow: bool) -> (Value, Result<Value, String>) {
         self.sent.lock().clear();
         let answer = async {
             let question = sent_event(&self.sent, "mcp:confirm").await;
             self.bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), allow);
             question
         };
-        let (result, question) = tokio::join!(self.call(args), answer);
+        let (result, question) = tokio::join!(self.call_in(group, "c1", args), answer);
         (question, result)
     }
 
@@ -222,4 +231,60 @@ async fn a_run_with_full_access_asks_with_the_values() {
         assert!(lab.asked(run.clone(), true).await.1.unwrap()["runId"].is_string());
         assert_eq!(lab.refused(run).await, "This workflow is already running.");
     }
+}
+
+/// Another way to start such a run is no way around the question: a routine it follows, or a wait with its name.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_with_full_access_asks_too_when_a_routine_or_a_wait_starts_it() {
+    let lab = lab();
+    let edit = |s: &Value| {
+        let mut s = s.clone();
+        s["settings"]["agentToolsConfirm"] = json!(false);
+        s["settings"]["routinesEnabled"] = json!(true);
+        let free = json!({ "id": "free", "name": "Free", "cli": "claude", "args": "--dangerously-skip-permissions" });
+        s["profiles"].as_array_mut().unwrap().push(free);
+        Ok(s)
+    };
+    lab.ctx.state.change(edit, None, false).unwrap();
+    let service = RoutineService::ensure(&lab.ctx);
+    let routine = |name: &str, target: Value| {
+        let routine = json!({ "id": "", "name": name, "enabled": true, "prompt": "Go.", "timezone": "UTC", "target": target,
+            "schedule": { "kind": "daily", "time": "08:00" } });
+        service.save(serde_json::from_value(routine).unwrap()).unwrap().id
+    };
+    // The profile is gone, so nothing starts here.
+    let gone = json!({ "kind": "cell", "projectId": "p", "profileId": "gone", "cellMode": "new" });
+    let (followed, alone) = (routine("Followed", gone.clone()), routine("Alone", gone));
+    let free = routine("Free", json!({ "kind": "agent", "projectId": "p", "agentRef": "unimux:root" }));
+    let follow = |name: &str, project: &str, trigger: &str, agent: &str| {
+        let step = json!({ "kind": "prompt", "id": "a", "title": "A", "template": "{{payload}}",
+            "target": { "kind": "agent", "agentRef": agent } });
+        let workflow = json!({ "id": "", "name": name, "projectId": project, "trigger": trigger, "steps": [step] });
+        lab.workflows().save(serde_json::from_value(workflow).unwrap()).unwrap();
+    };
+    follow("After", "p", &format!("routine:{followed}"), "unimux:root");
+    follow("Deploy", "p", "wait:deploy", "unimux:root");
+    follow("Calm", "p", "wait:ci", "builtin:claude");
+    follow("Other", "q", "wait:ci", "unimux:root");
+
+    let run_now = |id: &str| json!({ "action": "runNow", "routineId": id });
+    let wait = |name: &str| json!({ "action": "create", "name": name, "timeoutMinutes": 5 });
+    let denied = Ok(json!({ "denied": true }));
+    for (group, args, key, target) in [
+        ("routines", run_now(&followed), CONFIRM_WORKFLOW_RUN_FULL, "After"),
+        ("routines", run_now(&free), CONFIRM_ROUTINE_RUN_FULL, "Free"),
+        ("waits", wait(" deploy "), CONFIRM_WORKFLOW_RUN_FULL, "Deploy"),
+    ] {
+        let (question, answer) = lab.asked_in(group, args, false).await;
+        assert_eq!((&question["actionKey"], &question["target"]), (&json!(key), &json!(target)));
+        assert_eq!(answer, denied);
+    }
+    assert!(service.waits.list(None).is_empty() && [&followed, &free].iter().all(|id| service.engine.history(id).is_empty()));
+    assert!(lab.asked_in("waits", wait("deploy"), true).await.1.unwrap()["waitId"].is_string());
+
+    // Nothing of it has full access.
+    lab.sent.lock().clear();
+    lab.call_in("waits", "c1", wait("ci")).await.unwrap();
+    lab.call_in("routines", "c1", run_now(&alone)).await.unwrap_err();
+    assert!(last(&lab.sent, "mcp:confirm").is_none());
 }

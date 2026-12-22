@@ -5,7 +5,8 @@ use unimux_chat::notices::FOLDER_UNTRUSTED;
 use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory};
 use unimux_chat::{
     AdapterCaps, AdapterContext, AdapterFactory, ApprovalDecision, ChatError, ChatErrorCode, ChatService, EventSink, FolderTrust,
-    ProviderAdapter, RequestId, SendMode, SessionSpec, SessionStarted, TRUST_FILE, ThreadFilter, TrustPlaces, UserInput,
+    ProviderAdapter, RequestId, SendMode, SessionSpec, SessionStarted, TRUST_FILE, ThreadFilter, TrustPlaces, UntrustedFolder,
+    UserInput,
 };
 use unimux_core::dev_overrides::DevOverrides;
 use unimux_core::time::now_ms;
@@ -133,14 +134,15 @@ pub(super) fn lab_with(features: &str, factory: Arc<dyn AdapterFactory>) -> Lab 
     lab_over(context(features), FakeDeps::default().with_project_root("p", "C:/work/p"), factory)
 }
 
-/// A lab whose project is a folder the user was not asked about yet.
-fn untrusting_lab(factory: Arc<dyn AdapterFactory>) -> Lab {
+/// A lab whose project is a folder the user was not asked about yet, with what the user trusts and that folder.
+pub(super) fn untrusting_lab(factory: Arc<dyn AdapterFactory>) -> (Lab, Arc<FolderTrust>, String) {
     let ctx = context("agentMode=on");
     let project = ctx.data_dir.join("project");
     std::fs::create_dir(&project).unwrap();
-    let trust = FolderTrust::open(ctx.data_dir.join(TRUST_FILE), TrustPlaces::default());
-    let deps = FakeDeps::default().with_project_root("p", &project).with_folder_trust(Arc::new(trust));
-    lab_over(ctx, deps, factory)
+    let trust = Arc::new(FolderTrust::open(ctx.data_dir.join(TRUST_FILE), TrustPlaces::default()));
+    let deps = FakeDeps::default().with_project_root("p", &project).with_folder_trust(trust.clone());
+    let project = UntrustedFolder::of(&project).unwrap().path;
+    (lab_over(ctx, deps, factory), trust, project)
 }
 
 fn lab_over(ctx: TestContext, deps: FakeDeps, factory: Arc<dyn AdapterFactory>) -> Lab {
@@ -227,7 +229,7 @@ async fn no_update_only_for_its_own_run() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn nothing_runs_in_a_folder_the_user_does_not_trust_and_the_run_says_why() {
     let factory = ScriptedFactory::new(AdapterCaps::all());
-    let lab = untrusting_lab(factory.clone());
+    let (lab, ..) = untrusting_lab(factory.clone());
     let routine = saved(&lab.service, agent_target());
     let _ = lab.service.engine.run_now(&routine.id).await;
     let run = lab.run(&routine);

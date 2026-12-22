@@ -6,10 +6,11 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use unimux_mcp::{AppCall, OpError};
 use unimux_routines::model::LOCAL_ZONE;
-use unimux_routines::{Wait, WaitOwner, clock_text, notify_argv, notify_command_line, notify_powershell_line};
+use unimux_routines::{Trigger, Wait, WaitOwner, clock_text, notify_argv, notify_command_line, notify_powershell_line};
 
 use super::caller::{CallerKind, caller_of};
 use super::routines::{arg, blocking, own_project, service_of};
+use super::workflows::agreed_to_follow;
 use super::{AppBridge, not_implemented};
 use crate::routines::RoutineService;
 
@@ -28,7 +29,11 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
                 CallerKind::Thread => WaitOwner::Thread { thread_id: caller.id },
             };
             let binary = std::env::current_exe().map_err(|e| OpError::message(format!("unimux does not know its path: {e}")))?;
-            let name = arg(&call, "name").unwrap_or_default().to_string();
+            let name = arg(&call, "name").unwrap_or_default().trim().to_string();
+            // The command of the answer starts these too.
+            if !agreed_to_follow(&bridge, &call, &service, &project, &Trigger::Wait(name.clone())).await? {
+                return Ok(json!({ "denied": true }));
+            }
             // What does not fit is out of range, which the store says.
             let minutes = call.args["timeoutMinutes"].as_i64().and_then(|n| u32::try_from(n).ok()).unwrap_or(0);
             let made = blocking(move || service.waits.create(&name, minutes, owner, &project)).await?;

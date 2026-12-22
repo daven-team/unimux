@@ -14,7 +14,8 @@ use unimux_chat::adapter::PermissionLevel;
 use unimux_chat::caps::{CapDecision, ConfirmReason, LiveCounts, RefuseReason, Requester, SessionOwner, SpawnRequest, decide};
 use unimux_chat::policy::permission_for;
 use unimux_chat::{
-    AgentLaunchSpec, AgentModeSettings, ChatThread, SpawnCaps, SpawnInfo, StartThreadRequest, ThreadStatus, TurnOrigin, UserInput,
+    AgentLaunchSpec, AgentModeSettings, ChatErrorCode, ChatThread, SpawnCaps, SpawnInfo, StartThreadRequest, ThreadStatus,
+    TurnOrigin, UserInput,
 };
 use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;
@@ -614,6 +615,12 @@ async fn start(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value,
             }
             CapDecision::Confirm(reasons) if !reasons.iter().all(agreed) => {
                 drop(one);
+                // The user is not asked about a start that the folder would refuse after the answer.
+                let folder = crate::chat_wiring::ensure_chat(&bridge.ctx()?).check_project(provider, &project);
+                if folder.is_err_and(|error| error.code == ChatErrorCode::FolderUntrusted) {
+                    log(SpawnOutcome::Refused("folderUntrusted")).await;
+                    return Err(OpError::message(FOLDER_UNTRUSTED));
+                }
                 let question = spawn_question(bridge, agent, prompt, &project, &launch, &reasons).await?;
                 if !bridge.ask_text(call, Gate::AlwaysConfirm, question).await? {
                     log(SpawnOutcome::Denied).await;

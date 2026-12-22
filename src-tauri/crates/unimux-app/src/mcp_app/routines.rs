@@ -10,12 +10,15 @@ use serde_json::{Value, json};
 use unimux_catalog::CatalogStore;
 use unimux_chat::adapter::PermissionLevel;
 use unimux_core::i18n::translate;
+use unimux_mcp::apptools::Gate;
+use unimux_mcp::apptools::registry::CONFIRM_ROUTINE_RUN_FULL;
 use unimux_mcp::automation_tools::AutomationToolBridge;
 use unimux_mcp::tools::BoxFuture;
 use unimux_mcp::{AppCall, ConfirmText, OpError};
-use unimux_routines::{CellMode, Routine, RoutineTarget, Schedule, clock_text, next_due, time_at, validate};
+use unimux_routines::{CellMode, Routine, RoutineTarget, Schedule, Trigger, clock_text, next_due, time_at, validate};
 
 use super::caller::caller_of;
+use super::workflows::{agent_asks_nobody, agreed_to_follow, cli_asks_nobody};
 use super::{AppBridge, agents, not_implemented};
 use crate::context::AppContext;
 use crate::routines::{RoutineService, cli_of, routines_on, shown};
@@ -85,11 +88,18 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
             Ok(json!({ "deleted": true, "routineId": id }))
         }
         "runNow" => {
-            let id = existing(&service, &call, &project)?.id;
+            let routine = existing(&service, &call, &project)?;
             // The user may start one while they are off; an agent is not the user.
             if !on {
                 return Err(OpError::message(OFF));
             }
+            if !agreed_to_run(&bridge, &call, &service, &project, &routine).await? {
+                return Ok(json!({ "denied": true }));
+            }
+            if existing(&service, &call, &project)? != routine {
+                return Err(OpError::message(CHANGED));
+            }
+            let id = routine.id;
             let run_id = service.engine.run_now(&id).await.map_err(|reason| english(&reason))?;
             let run = service.engine.history(&id).into_iter().find(|run| run.id == run_id);
             let mut answer = json!({ "runId": run_id });
@@ -118,6 +128,27 @@ pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> 
     let pinned = before.as_ref().map_or(Value::Null, |routine| json!(routine.updated_at));
     let target = before.map_or(after.name, |routine| routine.name);
     Ok(ConfirmText { target, ..text }.with_diff(diff).pin(pinned))
+}
+
+/// The user agrees to a run in which an agent has full access: the one of the routine, or one of a workflow that follows it.
+async fn agreed_to_run(
+    bridge: &AppBridge,
+    call: &AppCall,
+    service: &RoutineService,
+    project: &str,
+    routine: &Routine,
+) -> Result<bool, OpError> {
+    let full = match &routine.target {
+        RoutineTarget::Agent { agent_ref, .. } => agent_asks_nobody(bridge, agent_ref).await,
+        RoutineTarget::Cell { profile_id, .. } => cli_asks_nobody(&bridge.state(), profile_id),
+    };
+    if full {
+        let question = ConfirmText::new(CONFIRM_ROUTINE_RUN_FULL, routine.name.clone()).with_prompt(&routine.prompt);
+        if !bridge.ask_text(call, Gate::AlwaysConfirm, question).await? {
+            return Ok(false);
+        }
+    }
+    agreed_to_follow(bridge, call, service, project, &Trigger::Routine(routine.id.clone())).await
 }
 
 pub(super) async fn own_project(bridge: &AppBridge, call: &AppCall) -> Result<String, OpError> {
