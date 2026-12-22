@@ -617,11 +617,15 @@ async fn work(
     ask: bool,
 ) -> (String, Result<Value, OpError>) {
     let (cell, group, action) = (call.cell.clone(), call.group.clone(), call.action.clone());
+    // The handler of such an action wrote its own Activity record of the pause.
+    let has_record = |e: &OpError| app.checks_pause(def) && e.describe() == crate::service::PAUSED;
     let text = match app.describe(&call, def, ConfirmText::new(def.confirm.unwrap_or_default(), target.clone())).await {
         Ok(text) => text,
         // Refused before anyone is asked: the arguments do not name one thing the action could act on.
         Err(e) => {
-            app.record(&cell, &group, &action, &target, &clip(&e.describe(), 200));
+            if !has_record(&e) {
+                app.record(&cell, &group, &action, &target, &clip(&e.describe(), 200));
+            }
             return (target, Err(e));
         }
     };
@@ -638,6 +642,8 @@ async fn work(
         Ok(_) => "ok".to_string(),
         Err(e) => clip(&e.describe(), 200),
     };
-    app.record(&cell, &group, &action, &target, &outcome);
+    if !result.as_ref().is_err_and(has_record) {
+        app.record(&cell, &group, &action, &target, &outcome);
+    }
     (target, result)
 }

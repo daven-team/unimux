@@ -479,6 +479,7 @@ async fn a_paused_start_through_the_tools_is_in_activity() {
     let refused: Vec<_> = events.iter().filter(|e| e["action"] == "agent_spawn_refused").map(|e| &e["detail"]).collect();
     assert_eq!(refused, ["Builder -> reviewer (depth 1, claude): paused"]);
     assert!(!events.iter().any(|e| e["detail"].as_str().unwrap().starts_with("agents stop")), "{events:?}");
+    assert_eq!(events.len(), 1, "one row for the refused start: {events:?}");
 }
 
 #[test]
