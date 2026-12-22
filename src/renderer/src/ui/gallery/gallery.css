@@ -26,7 +26,6 @@
 /* A row of samples (one per state), wrapping. */
 .ui-gallery-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5); margin: 0; padding: 0; list-style: none; }
 .ui-gallery-sample { display: grid; gap: var(--space-2); justify-items: start; }
-.ui-gallery-caption { font-size: var(--text-xs); color: var(--text-secondary); }
 .ui-gallery-value { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-secondary); }
 
 /* Tokens section. */

@@ -1,17 +1,6 @@
 {
   "version": 1,
   "files": {
-    "App.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 1,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
     "captionPaint.ts": {
       "color": 4,
       "fontSize": 0,
@@ -22,6 +11,17 @@
       "modalMarkup": 0,
       "roleOutsideUi": 0,
       "nativeButton": 0
+    },
+    "catalog/AgentEditor.tsx": {
+      "color": 0,
+      "fontSize": 0,
+      "radius": 0,
+      "transition": 0,
+      "shadow": 0,
+      "zIndex": 0,
+      "modalMarkup": 0,
+      "roleOutsideUi": 0,
+      "nativeButton": 2
     },
     "components/AuthModal.tsx": {
       "color": 0,
@@ -80,7 +80,7 @@
     },
     "components/InstallModal.tsx": {
       "color": 0,
-      "fontSize": 2,
+      "fontSize": 3,
       "radius": 0,
       "transition": 0,
       "shadow": 0,
@@ -90,10 +90,10 @@
       "nativeButton": 0
     },
     "components/notes.css": {
-      "color": 11,
-      "fontSize": 5,
-      "radius": 3,
-      "transition": 2,
+      "color": 0,
+      "fontSize": 1,
+      "radius": 0,
+      "transition": 0,
       "shadow": 0,
       "zIndex": 0,
       "modalMarkup": 0,
@@ -232,6 +232,28 @@
       "roleOutsideUi": 0,
       "nativeButton": 0
     },
+    "routines/WorkflowEditor.tsx": {
+      "color": 0,
+      "fontSize": 0,
+      "radius": 0,
+      "transition": 0,
+      "shadow": 0,
+      "zIndex": 0,
+      "modalMarkup": 0,
+      "roleOutsideUi": 0,
+      "nativeButton": 1
+    },
+    "routines/WorkflowsPage.tsx": {
+      "color": 0,
+      "fontSize": 0,
+      "radius": 0,
+      "transition": 0,
+      "shadow": 0,
+      "zIndex": 0,
+      "modalMarkup": 0,
+      "roleOutsideUi": 0,
+      "nativeButton": 1
+    },
     "settings/SettingsSearch.tsx": {
       "color": 0,
       "fontSize": 0,
@@ -255,12 +277,12 @@
       "nativeButton": 1
     },
     "styles.css": {
-      "color": 29,
-      "fontSize": 15,
-      "radius": 11,
-      "transition": 4,
-      "shadow": 4,
-      "zIndex": 3,
+      "color": 0,
+      "fontSize": 0,
+      "radius": 0,
+      "transition": 0,
+      "shadow": 0,
+      "zIndex": 2,
       "modalMarkup": 0,
       "roleOutsideUi": 0,
       "nativeButton": 0
@@ -456,7 +478,17 @@
     "settings/settings.css",
     "settings/SettingsSearch.tsx",
     "terminals/terminalFind.tsx",
-    "terminals/TerminalManager.ts"
+    "terminals/TerminalManager.ts",
+    "captionPaint.ts",
+    "catalog/AgentEditor.tsx",
+    "components/notes.css",
+    "components/ProviderIcons.tsx",
+    "library/LibraryEditor.tsx",
+    "providers/SignInDialog.tsx",
+    "routines/WorkflowEditor.tsx",
+    "routines/WorkflowsPage.tsx",
+    "shell/RailUsage.tsx",
+    "styles.css"
   ],
   "allow": [
     {
@@ -474,14 +506,8 @@
     {
       "file": "styles.css",
       "counter": "zIndex",
-      "max": 1,
-      "reason": ".mc-caption: the native caption strip must stay above everything, including every --z-* layer"
-    },
-    {
-      "file": "styles.css",
-      "counter": "zIndex",
-      "max": 1,
-      "reason": ".mc-caption-tip: the caption button tooltip sits just under the caption strip and above everything else"
+      "max": 2,
+      "reason": ".mc-caption and .mc-caption-tip: the native caption strip must stay above everything, including every --z-* layer, and the tooltip of its buttons just under it"
     },
     {
       "file": "components/ProviderIcons.tsx",
@@ -608,10 +634,246 @@
       "counter": "roleOutsideUi",
       "max": 1,
       "reason": "the role prop of the ui PanelList primitive (its listbox mode), not hand-made markup"
+    },
+    {
+      "file": "captionPaint.ts",
+      "counter": "color",
+      "max": 4,
+      "reason": "the paint of the native Windows caption buttons on a canvas, pixel for pixel: fills with a computed alpha and the white close cross are the system's colours, not the app's"
+    },
+    {
+      "file": "components/notes.css",
+      "counter": "fontSize",
+      "max": 1,
+      "reason": "a tag in the text of a note is .88 of the text it sits in (a paragraph or a heading); a fixed size token would break the line"
+    },
+    {
+      "file": "library/LibraryEditor.tsx",
+      "counter": "nativeButton",
+      "max": 3,
+      "reason": "the colour dots of a note (filled with a colour the user picks) and the empty preview that fills the editor and opens it for writing; no ui button primitive is a swatch or an area"
+    }
+  ],
+  "dynamicClasses": [
+    {
+      "class": "slider",
+      "reason": "an element xterm builds itself (its VS Code scrollbar), styled under .term-host"
+    },
+    {
+      "class": "scrollbar",
+      "reason": "an element xterm builds itself (its VS Code scrollbar), styled under .term-host"
+    },
+    {
+      "class": "agent-list__level-3",
+      "reason": "the depth of a row in the agent list (AgentList.tsx: agent-list__level-${level})"
+    },
+    {
+      "class": "agent-mark--*",
+      "reason": "the status of an agent (threadMarks.tsx)"
+    },
+    {
+      "class": "chat-row--*",
+      "reason": "the kind of a chat row (ChatRowView.tsx)"
+    },
+    {
+      "class": "chat-plan__step--*",
+      "reason": "the status of a plan step (PlanCard.tsx)"
+    },
+    {
+      "class": "board-section--needsYou",
+      "reason": "a section of the threads board (ThreadsBoard.tsx: board-section--${section})"
+    },
+    {
+      "class": "board-entry__reason--*",
+      "reason": "the tone of the reason of a board entry (ThreadsBoard.tsx)"
+    },
+    {
+      "class": "st-ready",
+      "reason": "the state of a target cell (AgentPromptDialog.tsx: st-${state})"
+    },
+    {
+      "class": "st-working",
+      "reason": "the state of a target cell (AgentPromptDialog.tsx: st-${state})"
+    },
+    {
+      "class": "st-permission",
+      "reason": "the state of a target cell (AgentPromptDialog.tsx: st-${state})"
+    },
+    {
+      "class": "st-question",
+      "reason": "the state of a target cell (AgentPromptDialog.tsx: st-${state})"
+    },
+    {
+      "class": "st-limit",
+      "reason": "the state of a target cell (AgentPromptDialog.tsx: st-${state})"
+    },
+    {
+      "class": "st-paste",
+      "reason": "the state of a target cell (AgentPromptDialog.tsx: st-${state})"
+    },
+    {
+      "class": "st-unreachable",
+      "reason": "the state of a target cell (AgentPromptDialog.tsx: st-${state})"
+    },
+    {
+      "class": "db-connection",
+      "reason": "the type of a row in the database tree (DbPanel.tsx: db-${row.type})"
+    },
+    {
+      "class": "db-column",
+      "reason": "the type of a row in the database tree (DbPanel.tsx: db-${row.type})"
+    },
+    {
+      "class": "db-constraint",
+      "reason": "the type of a row in the database tree (DbPanel.tsx: db-${row.type})"
+    },
+    {
+      "class": "db-index",
+      "reason": "the type of a row in the database tree (DbPanel.tsx: db-${row.type})"
+    },
+    {
+      "class": "note-editor-tab",
+      "reason": "the place of the note editor (LibraryEditor.tsx: note-editor-${variant})"
+    },
+    {
+      "class": "mode-split",
+      "reason": "the view of the note editor (LibraryEditor.tsx: mode-${mode})"
+    },
+    {
+      "class": "is-drop-*",
+      "reason": "where a dragged project would land (ProjectsPanel.tsx)"
+    },
+    {
+      "class": "t-string",
+      "reason": "the type of a Redis key (redis/common.tsx: t-${type})"
+    },
+    {
+      "class": "t-hash",
+      "reason": "the type of a Redis key (redis/common.tsx: t-${type})"
+    },
+    {
+      "class": "t-list",
+      "reason": "the type of a Redis key (redis/common.tsx: t-${type})"
+    },
+    {
+      "class": "t-set",
+      "reason": "the type of a Redis key (redis/common.tsx: t-${type})"
+    },
+    {
+      "class": "t-zset",
+      "reason": "the type of a Redis key (redis/common.tsx: t-${type})"
+    },
+    {
+      "class": "t-stream",
+      "reason": "the type of a Redis key (redis/common.tsx: t-${type})"
+    },
+    {
+      "class": "edge-sidebar",
+      "reason": "the panel whose edge is dragged (PanelResizeHandle.tsx: edge-${panel})"
+    },
+    {
+      "class": "edge-snippets",
+      "reason": "the panel whose edge is dragged (PanelResizeHandle.tsx: edge-${panel})"
+    },
+    {
+      "class": "sftp-pane-local",
+      "reason": "the side of an SFTP pane (FilePane.tsx: sftp-pane-${side})"
+    },
+    {
+      "class": "status-badge--*",
+      "reason": "the status a badge counts (StatusBadges.tsx)"
+    },
+    {
+      "class": "is-queued",
+      "reason": "the status of a team task (AutomationPanel.tsx: is-${status})"
+    },
+    {
+      "class": "is-in_progress",
+      "reason": "the status of a team task (AutomationPanel.tsx: is-${status})"
+    },
+    {
+      "class": "is-completed",
+      "reason": "the status of a team task (AutomationPanel.tsx: is-${status})"
+    },
+    {
+      "class": "brand-fx-*",
+      "reason": "the colour theme of the logo effect (Brand.tsx)"
+    },
+    {
+      "class": "uw-kept",
+      "reason": "the tone of a group in the update question (Modals.tsx: uw-${tone})"
+    },
+    {
+      "class": "is-attention",
+      "reason": "the tone of a waiting entry (WaitingPanel.tsx: is-${tone})"
+    },
+    {
+      "class": "drop-before",
+      "reason": "the edge a dragged Library card would land on (LibraryCard.tsx: drop-${edge})"
+    },
+    {
+      "class": "drop-after",
+      "reason": "the edge a dragged Library card would land on (LibraryCard.tsx: drop-${edge})"
+    },
+    {
+      "class": "ui-button--*",
+      "reason": "the variant and size of the ui primitive, from its props"
+    },
+    {
+      "class": "ui-callout--*",
+      "reason": "the tone of the ui primitive, from its props"
+    },
+    {
+      "class": "ui-chart--*",
+      "reason": "the kind of the ui primitive, from its props"
+    },
+    {
+      "class": "ui-chip--*",
+      "reason": "the tone of the ui primitive, from its props"
+    },
+    {
+      "class": "ui-dialog--*",
+      "reason": "the size of the ui primitive, from its props"
+    },
+    {
+      "class": "ui-icon-button--*",
+      "reason": "the variant and size of the ui primitive, from its props"
+    },
+    {
+      "class": "ui-input--*",
+      "reason": "the size of the ui primitive, from its props"
+    },
+    {
+      "class": "ui-meter--*",
+      "reason": "the size and tone of the ui primitive, from its props"
+    },
+    {
+      "class": "ui-ring--*",
+      "reason": "the tone of the ui primitive, from its props"
+    },
+    {
+      "class": "ui-segmented--*",
+      "reason": "the size of the ui primitive, from its props"
+    },
+    {
+      "class": "ui-skeleton--*",
+      "reason": "the radius of the ui primitive, from its props"
+    },
+    {
+      "class": "ui-sparkline--*",
+      "reason": "the tone of the ui primitive, from its props"
+    },
+    {
+      "class": "ui-spinner--*",
+      "reason": "the size of the ui primitive, from its props"
+    },
+    {
+      "class": "ui-toast--*",
+      "reason": "the tone of the ui primitive, from its props"
     }
   ],
   "release": {
-    "enforced": false,
+    "enforced": true,
     "colorTotalBelow": 40
   }
 }

@@ -5,7 +5,7 @@
    on the pixel grid. */
 .file-workspace-explorer .file-entry { gap: var(--space-3); padding-right: var(--space-5); }
 .file-workspace-explorer .tree-chevron, .file-workspace-explorer .tree-twistie { flex: none; width: 16px; height: 16px; margin-right: -2px; }
-.file-workspace-explorer .tree-chevron { color: var(--text-muted); transform: none; }
+.file-workspace-explorer .tree-chevron { display: grid; place-items: center; color: var(--text-muted); }
 .file-workspace-explorer .tree-chevron.open { transform: rotate(90deg); }
 .file-workspace-explorer .file-entry:hover .tree-chevron, .file-workspace-explorer .file-entry.selected .tree-chevron { color: var(--text-primary); }
 .file-workspace-explorer .file-rename { height: 20px; }
@@ -51,7 +51,6 @@
 /* File tabs: the icon at the 16 px it is drawn for (a smaller box would scale it and blur it). */
 .workspace-tabs .tab-type-icon:has(> .file-type-icon) { width: 16px; height: 16px; }
 .workspace-tabs .tab-type-icon .file-type-icon svg { width: 16px; height: 16px; }
-.files-panel > .side-footer { border-top: 0; }
 
 /* A file tab: the toolbar, its notices and the view under them, all on the card surface the active tab has. */
 .file-workspace-editor {
@@ -139,7 +138,6 @@
 .remote-login { display: flex; flex: none; justify-content: center; padding: var(--space-6); border-bottom: 1px solid var(--border-subtle); }
 .remote-login-card { box-sizing: border-box; width: 100%; max-width: 440px; padding: var(--space-5); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-popover); }
 .remote-login.danger .remote-login-card { border-color: var(--status-danger); }
-.remote-login-card .input { width: 100%; box-sizing: border-box; }
 
 /* The preview of a file (FilePreview.tsx): a tall dialog whose text runs to its edges and scrolls. */
 .ui-dialog.file-workspace-preview { height: 72vh; }

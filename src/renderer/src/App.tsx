@@ -315,7 +315,7 @@ const gridView = <GridView />;
 const fileDropZone = <FileDropZone />;
 const statusBar = <ErrorBoundary name="statusbar" fallback={(retry) => <PanelFallback retry={retry} className="statusbar" />}><StatusBar /></ErrorBoundary>;
 const commandPalette = <ErrorBoundary name="palette" fallback={() => null}><CommandPalette /></ErrorBoundary>;
-const modals = <ErrorBoundary name="modals" fallback={(retry) => <PanelFallback retry={() => { setUi({ modal: null }); retry(); }} className="modal-failed" />}><Modals /></ErrorBoundary>;
+const modals = <ErrorBoundary name="modals" fallback={(retry) => <PanelFallback retry={() => { setUi({ modal: null }); retry(); }} />}><Modals /></ErrorBoundary>;
 const contextMenuHost = <ContextMenuHost />;
 const agentEditorHost = <AgentEditorHost />;
 const mcpAppDialog = <ErrorBoundary name="mcp-app" fallback={() => null}><McpAppDialog /></ErrorBoundary>;

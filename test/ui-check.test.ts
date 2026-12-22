@@ -1,8 +1,9 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain ESM script without types
-import { checkBudget, countText, scanRenderer } from '../scripts/ui-check.mjs';
+import { checkBudget, countText, deadClasses, scanRenderer } from '../scripts/ui-check.mjs';
 
 const budget = JSON.parse(readFileSync(join(__dirname, '../scripts/ui-check-budget.json'), 'utf8'));
 
@@ -45,6 +46,60 @@ describe('ui-check budget', () => {
     for (const [f, text] of css) {
       if (/transition\s*:|animation\s*:/.test(text)) expect(text, f).toMatch(/prefers-reduced-motion:\s*reduce/);
       if (/animation\s*:/.test(text)) expect(text, f).toMatch(/data-window-shown=['"]?false/);
+    }
+  });
+});
+
+describe('dead classes', () => {
+  const fixture = (files: Record<string, string>, dynamic: { class: string; reason: string }[] = []): string[] => {
+    const root = mkdtempSync(join(tmpdir(), 'unimux-dead-css-'));
+    try {
+      for (const [name, body] of Object.entries(files)) {
+        mkdirSync(join(root, name, '..'), { recursive: true });
+        writeFileSync(join(root, name), body);
+      }
+      return deadClasses(root, dynamic);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  };
+  it('reports a class no script names, and only in selectors', () => {
+    expect(fixture({
+      'a.css': "/* .noted */ .used { background: url('a.shape.png'); } @media (max-width: 9em) { .gone > .kept:is(.lost) { width: .5em; } }",
+      'a.tsx': "const x = cx('used', on ? 'kept' : ''); // 'gone'",
+    })).toEqual(['a.css .gone', 'a.css .lost']);
+  });
+  it('leaves the classes of xterm, CodeMirror and the highlighter alone', () => {
+    expect(fixture({ 'a.css': '.xterm .xterm-viewport, .cm-line, .tok-keyword {}', 'a.ts': '' })).toEqual([]);
+  });
+  it('takes a listed class, and a listed prefix only while a script still builds names from it', () => {
+    const css = { 'a.css': '.lib-made, .tone--ok {}' };
+    const dynamic = [{ class: 'lib-made', reason: 'set by the library' }, { class: 'tone--*', reason: 'the tone prop' }];
+    expect(fixture({ ...css, 'a.tsx': 'const x = `tone tone--${tone}`;' }, dynamic)).toEqual([]);
+    expect(fixture({ ...css, 'a.tsx': "const x = 'tone';" }, dynamic)).toEqual(['a.css .tone--ok']);
+  });
+});
+
+describe('release targets', () => {
+  it('is enforced for 1.3.0', () => { expect(budget.release.enforced).toBe(true); });
+  it('keeps colour literals under 40, all justified', () => {
+    const total = Object.values(scanRenderer() as Record<string, { color: number }>).reduce((n, c) => n + c.color, 0);
+    expect(total).toBeLessThan(budget.release.colorTotalBelow);
+    const allowed = budget.allow.filter((a: any) => a.counter === 'color').reduce((n: number, a: any) => n + a.max, 0);
+    expect(total).toBeLessThanOrEqual(allowed);
+  });
+  it('every renderer file is migrated or clean', () => {
+    const scan = scanRenderer() as Record<string, Record<string, number>>;
+    const dirty = Object.entries(scan).filter(([f, c]) => !budget.migrated.includes(f) && Object.values(c).some((n) => n > 0)).map(([f]) => f);
+    expect(dirty).toEqual([]);
+  });
+  it('has no dead classes', () => { expect(deadClasses()).toEqual([]); });
+  it('dynamic classes carry a reason and still name a class', () => {
+    const css = readdirSync(join(__dirname, '../src/renderer/src'), { recursive: true }).map(String).filter((f) => f.endsWith('.css'))
+      .map((f) => readFileSync(join(__dirname, '../src/renderer/src', f), 'utf8')).join('\n');
+    for (const d of budget.dynamicClasses) {
+      expect(d.reason.length, d.class).toBeGreaterThan(10);
+      expect(css, d.class).toContain(`.${d.class.replace(/\*$/, '')}`);
     }
   });
 });
