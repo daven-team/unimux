@@ -56,6 +56,17 @@
       "roleOutsideUi": 1,
       "nativeButton": 0
     },
+    "components/ConversationSearch.tsx": {
+      "color": 0,
+      "fontSize": 0,
+      "radius": 0,
+      "transition": 0,
+      "shadow": 0,
+      "zIndex": 0,
+      "modalMarkup": 0,
+      "roleOutsideUi": 1,
+      "nativeButton": 0
+    },
     "components/FileIcon.tsx": {
       "color": 2,
       "fontSize": 0,
@@ -72,6 +83,17 @@
       "fontSize": 2,
       "radius": 0,
       "transition": 0,
+      "shadow": 0,
+      "zIndex": 0,
+      "modalMarkup": 0,
+      "roleOutsideUi": 0,
+      "nativeButton": 0
+    },
+    "components/notes.css": {
+      "color": 11,
+      "fontSize": 5,
+      "radius": 3,
+      "transition": 2,
       "shadow": 0,
       "zIndex": 0,
       "modalMarkup": 0,
@@ -100,6 +122,39 @@
       "roleOutsideUi": 0,
       "nativeButton": 0
     },
+    "components/redis/common.tsx": {
+      "color": 0,
+      "fontSize": 0,
+      "radius": 0,
+      "transition": 0,
+      "shadow": 0,
+      "zIndex": 0,
+      "modalMarkup": 0,
+      "roleOutsideUi": 1,
+      "nativeButton": 0
+    },
+    "components/redis/RedisConsole.tsx": {
+      "color": 0,
+      "fontSize": 0,
+      "radius": 0,
+      "transition": 0,
+      "shadow": 0,
+      "zIndex": 0,
+      "modalMarkup": 0,
+      "roleOutsideUi": 1,
+      "nativeButton": 0
+    },
+    "components/sftp/PathBar.tsx": {
+      "color": 0,
+      "fontSize": 0,
+      "radius": 0,
+      "transition": 0,
+      "shadow": 0,
+      "zIndex": 0,
+      "modalMarkup": 0,
+      "roleOutsideUi": 1,
+      "nativeButton": 0
+    },
     "components/Sidebar.tsx": {
       "color": 0,
       "fontSize": 0,
@@ -110,6 +165,28 @@
       "modalMarkup": 0,
       "roleOutsideUi": 0,
       "nativeButton": 2
+    },
+    "components/ssh/CredentialFields.tsx": {
+      "color": 0,
+      "fontSize": 0,
+      "radius": 0,
+      "transition": 0,
+      "shadow": 0,
+      "zIndex": 0,
+      "modalMarkup": 0,
+      "roleOutsideUi": 1,
+      "nativeButton": 0
+    },
+    "components/ssh/SshAutocomplete.tsx": {
+      "color": 0,
+      "fontSize": 1,
+      "radius": 0,
+      "transition": 0,
+      "shadow": 0,
+      "zIndex": 0,
+      "modalMarkup": 0,
+      "roleOutsideUi": 1,
+      "nativeButton": 0
     },
     "components/StatusMark.tsx": {
       "color": 2,
@@ -131,17 +208,6 @@
       "zIndex": 0,
       "modalMarkup": 0,
       "roleOutsideUi": 1,
-      "nativeButton": 0
-    },
-    "components/notes.css": {
-      "color": 11,
-      "fontSize": 6,
-      "radius": 3,
-      "transition": 2,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
       "nativeButton": 0
     },
     "library/LibraryEditor.tsx": {
@@ -189,10 +255,10 @@
       "nativeButton": 1
     },
     "styles.css": {
-      "color": 50,
-      "fontSize": 48,
-      "radius": 26,
-      "transition": 5,
+      "color": 29,
+      "fontSize": 15,
+      "radius": 11,
+      "transition": 4,
       "shadow": 4,
       "zIndex": 3,
       "modalMarkup": 0,
