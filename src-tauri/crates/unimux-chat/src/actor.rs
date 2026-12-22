@@ -42,6 +42,7 @@ use crate::footprint;
 use crate::handoff::{HandoffCommand, PendingBranch, TerminalHandoff, hand_over_allowed, still_ends_at, with_packet};
 use crate::ids::{ItemId, RequestId, ThreadId, TurnId};
 use crate::notices;
+use crate::orchestration::TurnEnd;
 use crate::policy::{self, CONTINUE_TEXT, CRASH_LIMIT, LiveState, VersionGate};
 use crate::service::{DIAG_NOTICES, MIN_SECRET_CHARS, SessionClaims, Shared, unknown_thread};
 use crate::store::{EventLog, FLUSH_EVERY, last_turn_seq};
@@ -66,6 +67,11 @@ pub(crate) enum Cmd {
         mode: SendMode,
         origin: TurnOrigin,
         reply: Reply<Result<(), ChatError>>,
+    },
+    /// A message of the user that went elsewhere: the thread only shows it.
+    Record {
+        input: UserInput,
+        reply: Reply<()>,
     },
     SetQueue {
         items: Vec<QueuedMessage>,
@@ -100,8 +106,8 @@ pub(crate) enum Cmd {
     /// The service has something to say in the thread.
     Notice {
         level: NoticeLevel,
-        key: &'static str,
-        params: Vec<(&'static str, String)>,
+        key: String,
+        params: BTreeMap<String, String>,
     },
     /// The broker settled a request of this thread (user, timeout or closed).
     ApprovalDone {
@@ -356,7 +362,10 @@ struct Session {
 
 struct OpenTurn {
     id: TurnId,
+    origin: TurnOrigin,
     started_ms: i64,
+    /// The newest message of the agent, for the observers.
+    last_text: Option<String>,
     next_item: u32,
     locals: HashMap<String, ItemId>,
 }
@@ -421,6 +430,8 @@ struct Actor {
     /// The last turn that reported usage and its number of `usage` events.
     usage_count: Option<(TurnId, u32)>,
     queue: VecDeque<QueuedMessage>,
+    /// Who sent the queued messages that are not the user's, by message id.
+    queued_origins: HashMap<String, TurnOrigin>,
     /// The thread is a branch and its provider has not answered yet: every start is still the start of the branch.
     branch: Option<PendingBranch>,
     /// Open approval requests (broker ids).
@@ -484,6 +495,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         turn_seq,
         usage_count: None,
         queue: VecDeque::new(),
+        queued_origins: HashMap::new(),
         branch,
         approvals: HashSet::new(),
         tool_requests: HashMap::new(),
@@ -592,7 +604,8 @@ impl Actor {
         let queue: usize = self.queue.iter().map(footprint::queued).sum();
         let adapter = self.adapter.as_ref().map_or(0, |a| a.footprint());
         let branch = self.branch.as_ref().map_or(0, |b| b.packet.capacity());
-        let held = self.open.lock().buffered_bytes() + queue + branch + self.log.buffered_bytes() + adapter;
+        let last_text = self.turn.as_ref().and_then(|t| t.last_text.as_ref()).map_or(0, String::capacity);
+        let held = self.open.lock().buffered_bytes() + queue + branch + last_text + self.log.buffered_bytes() + adapter;
         self.held.store(held, Ordering::Relaxed);
     }
 
@@ -618,9 +631,12 @@ impl Actor {
                 }
             }
             Cmd::Send { input, mode, origin, reply } => self.on_send(input, mode, origin, reply).await,
+            Cmd::Record { input, reply } => {
+                self.record(input);
+                let _ = reply.send(());
+            }
             Cmd::SetQueue { items, reply } => {
-                self.queue = items.into();
-                self.emit_queue();
+                self.set_queue(items);
                 let _ = reply.send(Ok(()));
             }
             Cmd::Interrupt { reply } => {
@@ -662,7 +678,7 @@ impl Actor {
             Cmd::Tail { reply } => {
                 let _ = reply.send(self.tail());
             }
-            Cmd::Notice { level, key, params } => self.notice_with(level, key, &params),
+            Cmd::Notice { level, key, params } => self.post_notice(level, key, params),
             Cmd::ApprovalDone { id, outcome } => self.on_approval_done(id, outcome),
             Cmd::Decided { generation, adapter_id, decision } => {
                 if generation == self.generation
@@ -690,14 +706,17 @@ impl Actor {
                     self.shared.diag(&self.thread, |d| d.dropped += 1);
                 }
             }
-            Cmd::Send { input, reply, .. } => {
+            Cmd::Send { input, origin, reply, .. } => {
                 self.shared.touch(&self.thread);
-                self.enqueue(input);
+                self.enqueue(input, origin);
                 let _ = reply.send(Ok(()));
             }
+            Cmd::Record { input, reply } => {
+                self.record(input);
+                let _ = reply.send(());
+            }
             Cmd::SetQueue { items, reply } => {
-                self.queue = items.into();
-                self.emit_queue();
+                self.set_queue(items);
                 let _ = reply.send(Ok(()));
             }
             Cmd::Rename { title, reply } => {
@@ -707,6 +726,7 @@ impl Actor {
             Cmd::Tail { reply } => {
                 let _ = reply.send(self.tail());
             }
+            Cmd::Notice { level, key, params } => self.post_notice(level, key, params),
             Cmd::ApprovalDone { id, outcome } => self.on_approval_done(id, outcome),
             other => self.deferred.push_back(other),
         }
@@ -723,7 +743,7 @@ impl Actor {
             if self.turn.is_some() {
                 let steer = mode == SendMode::Steer && self.session.as_ref().is_some_and(|s| s.caps.steer);
                 if !steer {
-                    self.enqueue(input);
+                    self.enqueue(input, origin);
                     let _ = reply.send(Ok(()));
                     return;
                 }
@@ -735,7 +755,7 @@ impl Actor {
                     self.notice(NoticeLevel::Error, &e.message);
                 }
             } else if !self.queue.is_empty() {
-                self.enqueue(input);
+                self.enqueue(input, origin);
                 let _ = reply.send(Ok(()));
             } else {
                 let _ = reply.send(Ok(()));
@@ -754,13 +774,13 @@ impl Actor {
         let first = if self.queue.is_empty() {
             Some((input, origin))
         } else {
-            self.enqueue(input);
+            self.enqueue(input, origin);
             None
         };
         let _ = reply.send(Ok(()));
         if self.run_start(prepared).await.is_err() {
-            if let Some((input, _)) = first {
-                self.requeue_front(input);
+            if let Some((input, origin)) = first {
+                self.requeue_front(input, origin);
             }
             return;
         }
@@ -805,7 +825,7 @@ impl Actor {
                 }
             };
             if !started {
-                self.requeue_front(input);
+                self.requeue_front(input, origin);
                 return;
             }
         }
@@ -831,8 +851,9 @@ impl Actor {
             return false;
         }
         let Some(next) = self.queue.pop_front() else { return false };
+        let origin = self.queued_origins.remove(&next.id).unwrap_or(TurnOrigin::Queue);
         self.emit_queue();
-        self.dispatch_turn(UserInput { text: next.text, attachments: next.attachments }, TurnOrigin::Queue).await;
+        self.dispatch_turn(UserInput { text: next.text, attachments: next.attachments }, origin).await;
         true
     }
 
@@ -920,7 +941,7 @@ impl Actor {
             return Err(self.refuse(ChatErrorCode::CapReached, message, notices::CAP_REACHED, &[("count", e.message)]));
         }
         let client = client_kind(transport);
-        let mut mcp = deps.issue_mcp(&self.thread, client);
+        let mut mcp = deps.issue_mcp_for(&self.thread, client, thread.automation.as_ref());
         let user_servers = deps.mcp_servers_for(&thread.project_id, &thread.agent_ref, client);
         let user_secrets = user_mcp::process_env(&user_mcp::from_grant_json(&user_servers));
         mcp.servers.extend(user_servers);
@@ -1319,8 +1340,7 @@ impl Actor {
         self.stop_session().await;
         self.shared.release_session(&self.thread);
         if !self.queue.is_empty() {
-            self.queue.clear();
-            self.emit_queue();
+            self.set_queue(Vec::new());
         }
         self.end_turn(TurnStatus::Interrupted);
         if had_session {
@@ -1376,14 +1396,7 @@ impl Actor {
             text: input.text.clone(),
             attachments: input.attachments.clone(),
         });
-        let title = title_from_message(&input.text);
-        if !title.is_empty() {
-            self.update_thread(|t| {
-                if t.title.is_empty() && t.title_source == TitleSource::Auto {
-                    t.title = title;
-                }
-            });
-        }
+        self.name_after(&input.text);
         let input = match &self.branch {
             Some(branch) if branch.fork_session.is_none() => {
                 UserInput { text: with_packet(&branch.packet, &input.text), ..input }
@@ -1406,10 +1419,37 @@ impl Actor {
         }
     }
 
+    /// Shows a message no turn answers: in the running turn, else under an id of its own.
+    fn record(&mut self, input: UserInput) {
+        let item_id = self.turn.as_mut().map_or_else(|| ItemId(uuid::Uuid::new_v4().to_string()), OpenTurn::next_id);
+        let UserInput { text, attachments } = input;
+        self.name_after(&text);
+        self.emit(ThreadEvent::UserMessage { item_id, text, attachments });
+    }
+
+    /// Titles a thread without a title after `message`.
+    fn name_after(&self, message: &str) {
+        let title = title_from_message(message);
+        if !title.is_empty() {
+            self.update_thread(|t| {
+                if t.title.is_empty() && t.title_source == TitleSource::Auto {
+                    t.title = title;
+                }
+            });
+        }
+    }
+
     fn begin_turn(&mut self, origin: TurnOrigin) -> TurnId {
         self.turn_seq += 1;
         let id = TurnId::of(&self.thread, self.turn_seq);
-        self.turn = Some(OpenTurn { id: id.clone(), started_ms: self.now(), next_item: 1, locals: HashMap::new() });
+        self.turn = Some(OpenTurn {
+            id: id.clone(),
+            origin,
+            started_ms: self.now(),
+            last_text: None,
+            next_item: 1,
+            locals: HashMap::new(),
+        });
         self.last_turn = Some(id.clone());
         self.emit(ThreadEvent::TurnStarted { turn_id: id.clone(), origin });
         self.refresh_status();
@@ -1420,11 +1460,11 @@ impl Actor {
     fn end_turn(&mut self, status: TurnStatus) {
         let Some(turn) = self.turn.take() else { return };
         let duration_ms = u64::try_from(self.now() - turn.started_ms).unwrap_or(0);
-        self.emit(ThreadEvent::TurnEnded { turn_id: turn.id, status: status.clone(), duration_ms });
-        self.turn_done(status);
+        self.emit(ThreadEvent::TurnEnded { turn_id: turn.id.clone(), status: status.clone(), duration_ms });
+        self.turn_done(turn, status);
     }
 
-    fn turn_done(&mut self, status: TurnStatus) {
+    fn turn_done(&mut self, turn: OpenTurn, status: TurnStatus) {
         if status != TurnStatus::Completed && !self.approvals.is_empty() {
             // Nobody waits for the answer any more. After a completed turn a subagent may still do.
             self.shared.broker.deny_all(&self.thread, "the turn ended");
@@ -1433,27 +1473,38 @@ impl Actor {
         self.pump = true;
         self.refresh_status();
         self.snapshot_diagnostics();
-        self.just_ended = Some(status);
-    }
-
-    fn queued(&self, input: UserInput) -> QueuedMessage {
-        QueuedMessage {
-            id: uuid::Uuid::new_v4().to_string(),
-            text: input.text,
-            attachments: input.attachments,
-            created_at: self.now(),
+        self.just_ended = Some(status.clone());
+        if let Some(thread) = self.shared.index.get(&self.thread) {
+            let end = TurnEnd { thread, turn_id: turn.id, origin: turn.origin, status, last_text: turn.last_text };
+            self.shared.notify(|observer| observer.turn_ended(&end));
         }
     }
 
-    fn enqueue(&mut self, input: UserInput) {
-        let message = self.queued(input);
+    /// `input` as a queued message. A message of the user starts its turn as `queue`, every other one keeps its origin.
+    fn queued(&mut self, input: UserInput, origin: TurnOrigin) -> QueuedMessage {
+        let id = uuid::Uuid::new_v4().to_string();
+        if !matches!(origin, TurnOrigin::User | TurnOrigin::Queue) {
+            self.queued_origins.insert(id.clone(), origin);
+        }
+        QueuedMessage { id, text: input.text, attachments: input.attachments, created_at: self.now() }
+    }
+
+    /// Replaces the queue.
+    fn set_queue(&mut self, items: Vec<QueuedMessage>) {
+        self.queued_origins.retain(|id, _| items.iter().any(|m| &m.id == id));
+        self.queue = items.into();
+        self.emit_queue();
+    }
+
+    fn enqueue(&mut self, input: UserInput, origin: TurnOrigin) {
+        let message = self.queued(input, origin);
         self.queue.push_back(message);
         self.emit_queue();
     }
 
     /// Puts a message that could not start its turn back at the head of the queue (the next send retries it).
-    fn requeue_front(&mut self, input: UserInput) {
-        let message = self.queued(input);
+    fn requeue_front(&mut self, input: UserInput, origin: TurnOrigin) {
+        let message = self.queued(input, origin);
         self.queue.push_front(message);
         self.pump = false;
         self.emit_queue();
@@ -1466,7 +1517,7 @@ impl Actor {
             return;
         }
         for input in unsent.into_iter().rev() {
-            let message = self.queued(input);
+            let message = self.queued(input, TurnOrigin::Queue);
             self.queue.push_front(message);
         }
         self.emit_queue();
@@ -1481,21 +1532,21 @@ impl Actor {
         self.notice_with(level, key, &[]);
     }
 
-    /// A notice (a Polish message key and its params), also kept for `diagnostics`.
     fn notice_with(&mut self, level: NoticeLevel, key: &str, params: &[(&str, String)]) {
-        let params: BTreeMap<String, String> = params.iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
-        let line = if params.is_empty() {
-            key.to_string()
-        } else {
-            format!("{key} {}", serde_json::to_string(&params).unwrap_or_default())
-        };
+        self.post_notice(level, key.to_string(), params.iter().map(|(k, v)| (k.to_string(), v.clone())).collect());
+    }
+
+    /// A notice (a Polish message key and its params), also kept for `diagnostics`.
+    fn post_notice(&mut self, level: NoticeLevel, key: String, params: BTreeMap<String, String>) {
+        let line =
+            if params.is_empty() { key.clone() } else { format!("{key} {}", serde_json::to_string(&params).unwrap_or_default()) };
         self.shared.diag(&self.thread, |d| {
             d.notices.push_back(line);
             while d.notices.len() > DIAG_NOTICES {
                 d.notices.pop_front();
             }
         });
-        self.emit(ThreadEvent::Notice { level, key: key.to_string(), params });
+        self.emit(ThreadEvent::Notice { level, key, params });
     }
 
     fn on_adapter_event(&mut self, event: ThreadEvent) {
@@ -1533,8 +1584,8 @@ impl Actor {
                 let Some(turn) = self.turn.take() else { return };
                 let duration_ms =
                     if duration_ms > 0 { duration_ms } else { u64::try_from(self.now() - turn.started_ms).unwrap_or(0) };
-                self.emit(ThreadEvent::TurnEnded { turn_id: turn.id, status: status.clone(), duration_ms });
-                self.turn_done(status);
+                self.emit(ThreadEvent::TurnEnded { turn_id: turn.id.clone(), status: status.clone(), duration_ms });
+                self.turn_done(turn, status);
             }
             ThreadEvent::Approval { request } => self.open_approval(request),
             // The broker reports settled requests; the actor owns the queue.
@@ -1683,6 +1734,9 @@ impl Actor {
             t.needs_you = needs_you;
         });
         self.shared.wire.push_status(&self.thread, status);
+        if let Some(thread) = self.shared.index.get(&self.thread) {
+            self.shared.notify(|observer| observer.status_changed(&thread));
+        }
     }
 
     /// Changes the thread in the index (with `updated_at`) and schedules a save.
@@ -1770,6 +1824,12 @@ impl Actor {
             } else if self.flush_at.is_none() {
                 self.flush_at = Some(Instant::now() + FLUSH_EVERY);
             }
+        }
+        if let ThreadEvent::ItemCompleted { item } = &event
+            && let ItemBody::AgentMessage { text } = &item.body
+            && let Some(turn) = self.turn.as_mut().filter(|t| t.id == item.turn_id)
+        {
+            turn.last_text = Some(text.clone());
         }
         match &event {
             ThreadEvent::ItemCompleted { item }

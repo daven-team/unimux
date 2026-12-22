@@ -175,6 +175,7 @@ pub(crate) mod test_support {
             branch_from_item_id: None,
             channel_id: None,
             spawn: None,
+            automation: None,
             unread: 0,
             needs_you: false,
             cost_usd: None,

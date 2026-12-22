@@ -47,7 +47,8 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 use body::{Release, Resp, empty, json_error};
 use tasks::TaskEntry;
 
-use crate::approval::APPROVAL_TOOL;
+use crate::approval::{APPROVAL_TOOL, thread_of};
+use crate::catalog::TokenPurpose;
 use crate::elicit::{ElicitAnswer, elicit_answer};
 use crate::jsonrpc::{
     cancelled_params_ok, error, form_elicitation, id_key, is_initialize, is_request, issues_message, js_number, mcp_error,
@@ -196,6 +197,8 @@ struct Inner {
     tokens: HashMap<String, String>,
     /// cell -> token, in issue order (`configuredCellIds` lists them like the JS Map).
     token_of: Vec<(String, String)>,
+    /// token -> whom it was issued to.
+    purposes: HashMap<String, TokenPurpose>,
     /// Revoking a token cancels this; every request, session and task of the token is a child of it.
     token_cancel: HashMap<String, CancellationToken>,
     in_flight: HashMap<String, usize>,
@@ -320,6 +323,7 @@ impl McpServer {
             let running = inner.running.take();
             inner.tokens.clear();
             inner.token_of.clear();
+            inner.purposes.clear();
             inner.buckets.clear();
             inner.in_flight.clear();
             inner.last_seen.clear();
@@ -344,12 +348,22 @@ impl McpServer {
     /// A new 256-bit token for the cell; its previous token is revoked first. The revoke and the new token happen under one
     /// lock, so concurrent calls for a cell (a restart racing with an exit) never leave two live tokens.
     pub fn issue_token(&self, cell: &str) -> String {
+        let purpose = match thread_of(cell) {
+            Some(thread) => TokenPurpose::Thread { thread_id: thread.to_string() },
+            None => TokenPurpose::Cell { cell_id: cell.to_string() },
+        };
+        self.issue_token_for(cell, purpose)
+    }
+
+    /// [`Self::issue_token`] for `purpose`; `cell` stays the key the token acts under.
+    pub fn issue_token_for(&self, cell: &str, purpose: TokenPurpose) -> String {
         let token = random_hex::<32>();
         let revoked = {
             let mut inner = self.shared.inner.lock();
             let revoked = revoke_locked(&mut inner, cell);
             inner.tokens.insert(token.clone(), cell.to_string());
             inner.token_of.push((cell.to_string(), token.clone()));
+            inner.purposes.insert(token.clone(), purpose);
             inner.token_cancel.insert(token.clone(), CancellationToken::new());
             revoked
         };
@@ -360,6 +374,12 @@ impl McpServer {
         }
         self.shared.changed();
         token
+    }
+
+    /// Whom the live token of the cell was issued to.
+    pub fn token_purpose(&self, cell: &str) -> Option<TokenPurpose> {
+        let inner = self.shared.inner.lock();
+        inner.purposes.get(inner.token_of(cell)?).cloned()
     }
 
     /// Revokes the cell's token: its requests, sessions and tasks end at once (a waiting wait_for returns).
@@ -1211,6 +1231,7 @@ fn revoke_locked(inner: &mut Inner, cell: &str) -> Option<Revoked> {
     let mut revoked = Revoked { cancels: Vec::new(), sessions: Vec::new() };
     for token in tokens {
         inner.tokens.remove(&token);
+        inner.purposes.remove(&token);
         inner.buckets.remove(&token);
         inner.in_flight.remove(&token);
         inner.tasks.remove(&token);
@@ -1278,6 +1299,23 @@ mod tests {
         server.revoke_cell("c");
         server.shared.seen_if_live(&new, "c");
         assert_eq!(server.info()["connectedCellIds"], json!([]));
+    }
+
+    #[test]
+    fn a_token_keeps_its_purpose_until_it_goes() {
+        let server = McpServer::new(Arc::new(crate::tools::NoTools), Config::default());
+        server.issue_token("c");
+        assert_eq!(server.token_purpose("c"), Some(TokenPurpose::Cell { cell_id: "c".into() }));
+        let routine = TokenPurpose::Routine { routine_id: "r".into(), run_id: "u".into() };
+        server.issue_token_for("thread:t", routine.clone());
+        assert_eq!(server.token_purpose("thread:t"), Some(routine));
+        server.issue_token("thread:t");
+        assert_eq!(server.token_purpose("thread:t"), Some(TokenPurpose::Thread { thread_id: "t".into() }));
+        server.revoke_cell("thread:t");
+        assert_eq!(server.token_purpose("thread:t"), None);
+        assert_eq!(server.shared.inner.lock().purposes.len(), 1);
+        server.stop();
+        assert_eq!(server.token_purpose("c"), None);
     }
 
     #[test]

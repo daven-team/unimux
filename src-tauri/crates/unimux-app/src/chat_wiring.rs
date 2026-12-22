@@ -19,12 +19,14 @@ use tokio::runtime::{Handle, RuntimeFlavor};
 use unimux_agents::launch::user_mcp::to_grant_json;
 use unimux_chat::acp::signin;
 use unimux_chat::claude::approval::not_running;
-use unimux_chat::{AgentLaunchSpec, AgentModeSettings, ChatDeps, ChatService, McpGrant, SessionClaims, ThreadId};
+use unimux_chat::{
+    AgentLaunchSpec, AgentModeSettings, AutomationOrigin, ChatDeps, ChatService, McpGrant, SessionClaims, ThreadId,
+};
 use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;
 use unimux_core::usage::{UsageObservation, UsageSink};
 use unimux_mcp::approval::{ApprovalBridge, thread_key};
-use unimux_mcp::catalog::McpClientKind;
+use unimux_mcp::catalog::{McpClientKind, TokenPurpose};
 use unimux_providers::blocklist::BlockEntry;
 use unimux_providers::{AgentTransport, ProviderDescriptor, ProviderId};
 
@@ -180,6 +182,19 @@ fn with_endpoint_blocks(mut entries: Vec<BlockEntry>, state: &Value) -> Vec<Bloc
     entries
 }
 
+/// Whom the MCP token of `thread` is issued to.
+fn token_purpose(thread: &ThreadId, automation: Option<&AutomationOrigin>) -> TokenPurpose {
+    match automation {
+        Some(AutomationOrigin::Routine { routine_id, run_id }) => {
+            TokenPurpose::Routine { routine_id: routine_id.clone(), run_id: run_id.clone() }
+        }
+        Some(AutomationOrigin::Workflow { run_id, step_id }) => {
+            TokenPurpose::WorkflowStep { run_id: run_id.clone(), step_id: step_id.clone() }
+        }
+        Some(AutomationOrigin::Conductor { .. }) | None => TokenPurpose::Thread { thread_id: thread.0.clone() },
+    }
+}
+
 fn process_env(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
@@ -282,9 +297,16 @@ impl ChatDeps for AppChatDeps {
     }
 
     /// A fresh token for the thread (its earlier one ends). The URL is empty while the MCP server does not listen.
-    fn issue_mcp(&self, thread: &ThreadId, _client: McpClientKind) -> McpGrant {
+    fn issue_mcp(&self, thread: &ThreadId, client: McpClientKind) -> McpGrant {
+        self.issue_mcp_for(thread, client, None)
+    }
+
+    fn issue_mcp_for(&self, thread: &ThreadId, _client: McpClientKind, automation: Option<&AutomationOrigin>) -> McpGrant {
         let (url, token) = match crate::commands::mcp::server() {
-            Some(server) => (server.url().unwrap_or_default(), server.issue_token(&thread_key(&thread.0))),
+            Some(server) => {
+                let token = server.issue_token_for(&thread_key(&thread.0), token_purpose(thread, automation));
+                (server.url().unwrap_or_default(), token)
+            }
             None => Default::default(),
         };
         McpGrant { url, token, servers: Vec::new() }

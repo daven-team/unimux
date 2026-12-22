@@ -28,6 +28,7 @@ use crate::event::{
 };
 use crate::factory::{AdapterContext, AdapterFactory};
 use crate::ids::{ItemId, RequestId, ThreadId, TurnId};
+use crate::orchestration::AutomationOrigin;
 use crate::service::{ChatDeps, SessionClaims};
 use crate::settings::AgentModeSettings;
 use crate::thread::AgentLaunchSpec;
@@ -98,6 +99,8 @@ pub struct FakeDeps {
     user_servers: Mutex<Vec<serde_json::Value>>,
     /// Threads whose MCP token was revoked.
     pub revoked: Mutex<Vec<String>>,
+    /// The automation behind every session that got an MCP grant, in order.
+    pub granted_for: Mutex<Vec<Option<AutomationOrigin>>>,
 }
 
 impl Default for FakeDeps {
@@ -122,6 +125,7 @@ impl Default for FakeDeps {
             agents: Mutex::new(Vec::new()),
             user_servers: Mutex::default(),
             revoked: Mutex::new(Vec::new()),
+            granted_for: Mutex::new(Vec::new()),
         }
     }
 }
@@ -242,6 +246,11 @@ impl ChatDeps for FakeDeps {
             return issue(thread);
         }
         McpGrant { url: "http://127.0.0.1:1/mcp".into(), token: format!("token-{thread}"), servers: Vec::new() }
+    }
+
+    fn issue_mcp_for(&self, thread: &ThreadId, client: McpClientKind, automation: Option<&AutomationOrigin>) -> McpGrant {
+        self.granted_for.lock().push(automation.cloned());
+        self.issue_mcp(thread, client)
     }
 
     fn mcp_servers_for(&self, _project_id: &str, _agent_ref: &str, _client: McpClientKind) -> Vec<serde_json::Value> {

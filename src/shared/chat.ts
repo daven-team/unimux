@@ -4,6 +4,7 @@
  * are always present.
  */
 import type { LimitWindow, QueuedMessage, ThreadEvent, TitleSource, TokenCounts, TurnOrigin } from './chatEvents';
+import type { AutomationOrigin } from './orchestration';
 import type { ProviderId } from './providers';
 
 export type PermissionLevel = 'ask' | 'auto' | 'full';
@@ -64,6 +65,8 @@ export interface ChatThread {
   branchFromItemId?: string;
   channelId?: string;
   spawn?: { byThreadId?: string; byCellId?: string; depth: number; at: number };
+  /** The automation that started the thread. */
+  automation?: AutomationOrigin;
   unread: number;
   needsYou: boolean;
   costUsd?: number | null;
@@ -111,6 +114,7 @@ export interface StartThreadRequest {
   channelId?: string;
   initialMessage?: UserInput;
   origin?: TurnOrigin;
+  automation?: AutomationOrigin;
   worktree?: boolean;
 }
 

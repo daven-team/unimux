@@ -38,6 +38,7 @@ use crate::handoff::{
 use crate::hosts::HostPools;
 use crate::ids::{ItemId, RequestId, ThreadId};
 use crate::notices;
+use crate::orchestration::{AutomationOrigin, SendDecision, SendInterceptor, ThreadObserver};
 use crate::policy::{self, CapPick, IDLE_SWEEP_EVERY, LiveSessions, LiveState, PolicyState};
 use crate::redact::redact;
 use crate::settings::AgentModeSettings;
@@ -70,6 +71,10 @@ pub trait ChatDeps: Send + Sync {
     /// `CLAUDE_CONFIG_DIR` / `CODEX_HOME` of the main account.
     fn account_home(&self, provider: &ProviderId) -> Option<PathBuf>;
     fn issue_mcp(&self, thread: &ThreadId, client: McpClientKind) -> McpGrant;
+    /// The grant of a session of a thread that `automation` started (`None`: the user or an agent did).
+    fn issue_mcp_for(&self, thread: &ThreadId, client: McpClientKind, _automation: Option<&AutomationOrigin>) -> McpGrant {
+        self.issue_mcp(thread, client)
+    }
     fn revoke_mcp(&self, thread: &ThreadId);
     /// The user's own MCP servers for a session of `agent_ref` in the project (`user_mcp::to_grant_json`, so with the values
     /// of their secrets); they join the servers of its grant.
@@ -131,6 +136,8 @@ pub(crate) struct Shared {
     visible: Mutex<HashMap<String, ThreadId>>,
     limits: Mutex<BTreeMap<String, Vec<LimitWindow>>>,
     limit_listeners: Mutex<Vec<LimitsListener>>,
+    interceptor: Mutex<Option<Arc<dyn SendInterceptor>>>,
+    observers: Mutex<Vec<Arc<dyn ThreadObserver>>>,
     /// The live sessions (cap, idle sweep, account swaps, `live_counts`).
     pub live: Mutex<LiveSessions>,
     /// Signalled whenever a live session changes state (`shutdown` waits on it).
@@ -335,6 +342,14 @@ impl Shared {
             listener(provider, windows);
         }
     }
+
+    /// Tells every observer, in the order they came. No lock is held: an observer may use the service.
+    pub fn notify(&self, tell: impl Fn(&dyn ThreadObserver)) {
+        let observers = self.observers.lock().clone();
+        for observer in observers {
+            tell(&*observer);
+        }
+    }
 }
 
 /// The idle sweep: every minute, while a session lives, asks the sessions idle for `idleStopMinutes` to stop.
@@ -454,6 +469,8 @@ impl ChatService {
                 visible: Mutex::new(HashMap::new()),
                 limits: Mutex::new(BTreeMap::new()),
                 limit_listeners: Mutex::new(Vec::new()),
+                interceptor: Mutex::new(None),
+                observers: Mutex::new(Vec::new()),
                 live: Mutex::new(LiveSessions::default()),
                 live_changed: Notify::new(),
                 policy: Mutex::new(PolicyState::default()),
@@ -549,6 +566,7 @@ impl ChatService {
             branch_from_item_id: None,
             channel_id: req.channel_id.clone(),
             spawn,
+            automation: req.automation.clone(),
             unread: 0,
             needs_you: false,
             cost_usd: None,
@@ -559,7 +577,10 @@ impl ChatService {
         self.shared.index.schedule_save();
         self.warn_without_approvals(&thread)?;
         if let Some(message) = req.initial_message {
-            self.send_as(&id, message, SendMode::Queue, req.origin.unwrap_or(TurnOrigin::User)).await?;
+            match req.origin.unwrap_or(TurnOrigin::User) {
+                TurnOrigin::User => self.send(&id, message, SendMode::Queue).await?,
+                origin => self.send_as(&id, message, SendMode::Queue, origin).await?,
+            }
             return self.shared.index.get(&id).ok_or_else(|| unknown_thread(&id));
         }
         Ok(thread)
@@ -614,6 +635,7 @@ impl ChatService {
             branch_from_item_id: Some(item.0),
             channel_id: None,
             spawn: None,
+            automation: None,
             unread: 0,
             needs_you: false,
             cost_usd: None,
@@ -623,7 +645,7 @@ impl ChatService {
         shared.index.upsert(thread.clone());
         drop(place);
         shared.index.schedule_save();
-        let notice = Cmd::Notice { level: NoticeLevel::Info, key: notices::BRANCH_KEEPS_FILES, params: Vec::new() };
+        let notice = Cmd::Notice { level: NoticeLevel::Info, key: notices::BRANCH_KEEPS_FILES.into(), params: BTreeMap::new() };
         shared.dispatch(&thread.id, notice)?;
         self.warn_without_approvals(&thread)?;
         Ok(thread)
@@ -693,6 +715,7 @@ impl ChatService {
             branch_from_item_id: None,
             channel_id: None,
             spawn: None,
+            automation: None,
             unread: 0,
             needs_you: false,
             cost_usd: None,
@@ -728,17 +751,25 @@ impl ChatService {
             return Ok(());
         }
         let name = descriptor.map_or_else(|| thread.provider.as_str().to_string(), |d| d.display_name);
-        let params = vec![("provider", name)];
-        self.shared.dispatch(&thread.id, Cmd::Notice { level: NoticeLevel::Warning, key: notices::NO_APPROVALS, params })
+        let params = BTreeMap::from([("provider".to_string(), name)]);
+        let notice = Cmd::Notice { level: NoticeLevel::Warning, key: notices::NO_APPROVALS.into(), params };
+        self.shared.dispatch(&thread.id, notice)
     }
 
     /// Sends a user message: starts (or resumes) the session when none lives, else queues it behind the running turn or
-    /// steers it into the turn.
+    /// steers it into the turn. The interceptor is asked first when the thread belongs to a channel.
     pub async fn send(&self, thread: &ThreadId, input: UserInput, mode: SendMode) -> Result<(), ChatError> {
+        let interceptor = self.shared.interceptor.lock().clone();
+        if let Some(interceptor) = interceptor
+            && let Some(t) = self.shared.index.get(thread).filter(|t| t.channel_id.is_some())
+            && interceptor.intercept(&t, &input).await == SendDecision::Handled
+        {
+            return self.ask(thread, |reply| Cmd::Record { input, reply }).await;
+        }
         self.send_as(thread, input, mode, TurnOrigin::User).await
     }
 
-    /// `send` with the origin of the turn it starts (routines, workflows, agents).
+    /// `send` with the origin of the turn it starts (routines, workflows, agents), past the interceptor.
     pub async fn send_as(
         &self,
         thread: &ThreadId,
@@ -1026,6 +1057,21 @@ impl ChatService {
     /// Listens to index changes (threads changed, ids removed).
     pub fn on_threads(&self, f: ThreadsListener) {
         self.shared.index.on_change(f);
+    }
+
+    /// Asks `interceptor` where the user's messages to channel threads go, instead of the one before.
+    pub fn set_interceptor(&self, interceptor: Arc<dyn SendInterceptor>) {
+        *self.shared.interceptor.lock() = Some(interceptor);
+    }
+
+    /// Adds an observer of every thread.
+    pub fn observe(&self, observer: Arc<dyn ThreadObserver>) {
+        self.shared.observers.lock().push(observer);
+    }
+
+    /// Writes a notice into `thread`: `key` is a Polish message key, `params` fill its placeholders.
+    pub fn post_notice(&self, thread: &ThreadId, level: NoticeLevel, key: &str, params: BTreeMap<String, String>) {
+        let _ = self.shared.dispatch(thread, Cmd::Notice { level, key: key.to_string(), params });
     }
 
     /// Listens to the limit windows providers report.
