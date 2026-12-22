@@ -17,6 +17,7 @@ const FILES: Record<string, string[]> = {
   providers: ['src/renderer/src/providers/ProvidersSection.tsx', 'src/renderer/src/components/AccountsSettings.tsx'],
   usage: ['src/renderer/src/settings/sections/UsageSection.tsx'],
   agentMode: ['src/renderer/src/settings/sections/AgentModeSection.tsx'],
+  mcpServers: ['src/renderer/src/catalog/McpServersPage.tsx'],
   ssh: ['src/renderer/src/components/ssh/SshSettings.tsx', 'src/renderer/src/components/ssh/SshBarSettings.tsx', 'src/renderer/src/components/ssh/SshAutocompleteSettings.tsx'],
 };
 

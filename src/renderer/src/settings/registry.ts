@@ -188,6 +188,14 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     rows: [...AGENT_MODE_ROWS],
   },
   {
+    id: 'mcpServers', titleKey: 'Serwery MCP', icon: SETTINGS_SECTION_ICONS.mcpServers, group: 'agents',
+    component: lazy(() => import('./sections/McpServersSection').then((m) => ({ default: m.McpServersSection }))),
+    rows: [
+      { id: 'list', titleKey: 'Serwery MCP', descriptionKey: 'Dodatkowe narzędzia dla agentów. Zmiany działają od następnego uruchomienia komórki albo wątku.', keywords: ['Sekrety'] },
+      { id: 'import', titleKey: 'Importuj serwery MCP', descriptionKey: 'Dodaj serwer albo zaimportuj go z Claude Code, z projektu lub z Codex.' },
+    ],
+  },
+  {
     id: 'usage', titleKey: 'Użycie', icon: SETTINGS_SECTION_ICONS.usage, group: 'app', feature: 'usageLedger',
     component: lazy(() => import('./sections/UsageSection').then((m) => ({ default: m.UsageSection }))),
     rows: [
