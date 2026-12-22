@@ -249,7 +249,7 @@ async fn a_5000_event_claude_session_stays_under_2_mb() {
     let streamed: String =
         ev.iter().filter_map(|e| if let ThreadEvent::TextDelta { text, .. } = e { Some(&**text) } else { None }).collect();
     assert_eq!(streamed, text);
-    let bytes = h.svc.session_footprint(&t);
+    let bytes = h.svc.session_footprint(&t).await;
     assert!(bytes >= 65_536, "the full stderr ring is counted: {bytes}");
     assert!(bytes < 2_097_152, "{bytes}");
 }

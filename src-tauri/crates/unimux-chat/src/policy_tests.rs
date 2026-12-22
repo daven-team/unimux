@@ -128,6 +128,31 @@ async fn a_process_that_dies_on_a_queued_message_leaves_the_rest_of_the_queue() 
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_message_sent_before_the_death_is_reported_goes_to_a_new_process() {
+    let h = harness(AdapterCaps::all());
+    h.factory.set_session_id("s1");
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    h.factory.push_turn(vec![ScriptStep::DieOnSend]);
+    let t = h.started_thread().await;
+    for text in ["one", "two", "three"] {
+        h.svc.send(&t.id, input(text), SendMode::Queue).await.unwrap();
+    }
+    h.settle().await;
+    h.factory.release_hold(TurnStatus::Completed);
+    // The fake reports its end 50 ms after the failed send.
+    h.settle_for(Duration::from_millis(10)).await;
+    assert_eq!(h.calls().last().unwrap(), "send:queue:two");
+    h.svc.send(&t.id, input("four"), SendMode::Queue).await.unwrap();
+    h.settle_for(Duration::from_secs(1)).await;
+    assert_eq!(h.calls()[3..], ["stop", "start:resume=s1", "send:queue:three", "send:queue:four"]);
+    let events = h.events(&t.id);
+    let failed = |e: &&ThreadEvent| matches!(e, ThreadEvent::TurnEnded { status: TurnStatus::Failed { .. }, .. });
+    assert_eq!(events.iter().filter(failed).count(), 1);
+    assert_eq!(notice_keys(&events).into_iter().map(|(k, _)| k).collect::<Vec<_>>(), [notices::CRASHED]);
+    assert_eq!(h.thread(&t.id).status, ThreadStatus::Idle);
+}
+
+#[tokio::test(start_paused = true)]
 async fn an_approval_outlives_a_completed_turn_but_not_a_failed_one() {
     let h = harness(AdapterCaps::all());
     let failed = TurnStatus::Failed { kind: FailKind::Provider, message: "x".into() };

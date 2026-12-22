@@ -188,7 +188,13 @@ fn chat_result(result: Result<Value, ChatError>) -> Value {
             value["ok"] = json!(true);
             value
         }
-        Err(e) => json!({ "ok": false, "code": e.code, "message": e.message }),
+        Err(e) => {
+            let mut answer = json!({ "ok": false, "code": e.code, "message": e.message });
+            if let Some(key) = e.key {
+                answer["key"] = key.into();
+            }
+            answer
+        }
     }
 }
 

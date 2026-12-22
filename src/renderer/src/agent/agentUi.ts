@@ -16,7 +16,7 @@ import { getS, getUi, toast, update, useStore } from '../store';
 import { providerColor } from '../theme/tokens';
 import { isWindowShown, onWindowShown } from '../windowShown';
 import { BUILTIN, closeThreadTab, findAgent, openThreadTab, useAgentDirectory, type AgentSummary } from './agentDirectory';
-import { ChatRequestError, chatErrorText, failureOf } from './chatErrors';
+import { ChatRequestError, failureOf, failureText } from './chatErrors';
 import { draftKey, type DraftThread } from './composerContent';
 import { getThread, noteThread } from './threadIndex';
 
@@ -93,7 +93,7 @@ export async function branchThread(threadId: string, fromItemId?: string): Promi
     if (!result.ok) throw new ChatRequestError(result);
     ({ thread } = result);
   } catch (e) {
-    toast(tr(chatErrorText(failureOf(e).code)), 'error');
+    toast(tr(failureText(failureOf(e))), 'error');
     return;
   }
   noteThread(thread);

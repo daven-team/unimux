@@ -15,7 +15,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use parking_lot::Mutex;
@@ -134,6 +134,11 @@ pub(crate) enum Cmd {
     Shutdown {
         reply: Reply<()>,
     },
+    /// The bytes the actor and its adapter hold now.
+    #[cfg_attr(not(any(test, feature = "footprint")), allow(dead_code))]
+    Footprint {
+        reply: Reply<usize>,
+    },
 }
 
 /// The answer to `Cmd::ToolApproval`.
@@ -170,9 +175,6 @@ pub(crate) struct ActorHandle {
     pub tx: mpsc::UnboundedSender<Cmd>,
     pub id: u64,
     pub open: Arc<Mutex<OpenStreams>>,
-    /// The bytes the actor and its adapter hold, as of the last command.
-    #[cfg_attr(not(any(test, feature = "footprint")), allow(dead_code))]
-    pub held: Arc<AtomicUsize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -190,6 +192,8 @@ struct OpenItem {
     text: String,
     /// The item as it started, its text moved to `text`; `None` for deltas without an `itemStarted`.
     started: Option<ChatItem>,
+    /// The cap dropped the start of `text`.
+    cut: bool,
 }
 
 impl OpenItem {
@@ -221,6 +225,21 @@ pub(crate) struct OpenStreams {
 }
 
 impl OpenStreams {
+    /// The messages and thoughts still streaming, ended at `now` with the text so far.
+    fn ended_texts(&self, turn: &TurnId, now: i64) -> Vec<ChatItem> {
+        let ended = |i: &OpenItem| {
+            let text = if i.cut { format!("[...]\n{}", i.text) } else { i.text.clone() };
+            let body = match i.kind {
+                StreamKind::Text => ItemBody::AgentMessage { text },
+                StreamKind::Reasoning => ItemBody::Reasoning { text },
+                StreamKind::Tail => return None,
+            };
+            let started_at = i.started.as_ref().map_or(now, |item| item.started_at);
+            Some(ChatItem { id: i.id.clone(), turn_id: turn.clone(), started_at, ended_at: Some(now), body })
+        };
+        self.items.iter().filter(|i| !i.text.is_empty()).filter_map(ended).collect()
+    }
+
     fn on_event(&mut self, event: &ThreadEvent) {
         match event {
             ThreadEvent::TextDelta { item_id, text } => self.append(item_id, StreamKind::Text, text),
@@ -244,7 +263,7 @@ impl OpenStreams {
     fn start(&mut self, mut item: ChatItem) {
         let Some((kind, text)) = streamed(&mut item.body) else { return };
         let text = std::mem::take(text);
-        let open = OpenItem { id: item.id.clone(), kind, text, started: Some(item) };
+        let open = OpenItem { id: item.id.clone(), kind, text, started: Some(item), cut: false };
         match self.items.iter_mut().find(|i| i.id == open.id) {
             Some(known) => *known = open,
             None => self.items.push(open),
@@ -256,7 +275,7 @@ impl OpenStreams {
     fn append(&mut self, id: &ItemId, kind: StreamKind, text: &str) {
         match self.items.iter_mut().find(|i| &i.id == id && i.kind == kind) {
             Some(item) => item.text.push_str(text),
-            None => self.items.push(OpenItem { id: id.clone(), kind, text: text.to_string(), started: None }),
+            None => self.items.push(OpenItem { id: id.clone(), kind, text: text.to_string(), started: None, cut: false }),
         }
         self.bytes += text.len();
         self.trim();
@@ -265,7 +284,10 @@ impl OpenStreams {
     fn replace(&mut self, id: &ItemId, tail: &str) {
         match self.items.iter_mut().find(|i| &i.id == id && i.kind == StreamKind::Tail) {
             Some(item) => item.text = tail.to_string(),
-            None => self.items.push(OpenItem { id: id.clone(), kind: StreamKind::Tail, text: tail.to_string(), started: None }),
+            None => {
+                let (id, kind, text) = (id.clone(), StreamKind::Tail, tail.to_string());
+                self.items.push(OpenItem { id, kind, text, started: None, cut: false });
+            }
         }
         self.recount();
         self.trim();
@@ -286,6 +308,7 @@ impl OpenStreams {
                 cut += 1;
             }
             item.text.drain(..cut);
+            item.cut |= cut > 0;
             self.bytes -= cut;
         }
         self.items.retain(|i| i.started.is_some() || !i.text.is_empty());
@@ -408,7 +431,6 @@ struct Actor {
     flush_at: Option<Instant>,
     /// The last write of the log failed: a full buffer waits for `flush_at` too.
     flush_failed: bool,
-    held: Arc<AtomicUsize>,
     adapter: Option<Box<dyn ProviderAdapter>>,
     session: Option<Session>,
     phase: Phase,
@@ -417,6 +439,8 @@ struct Actor {
     ready_sent: Option<(String, Option<String>)>,
     /// The adapter of a starting session reported its process ending.
     died_while_starting: bool,
+    /// A send found the process gone and the adapter has not reported its end yet.
+    dying: bool,
     turn: Option<OpenTurn>,
     last_turn: Option<TurnId>,
     turn_seq: u32,
@@ -460,7 +484,6 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
     let turn_seq = last_turn_seq(&shared.dirs, &thread);
     let branch = is_branch.then(|| PendingBranch::load(&shared.dirs, &thread)).flatten();
     let open = Arc::new(Mutex::new(OpenStreams::default()));
-    let held = Arc::new(AtomicUsize::new(0));
     let claims = shared.deps.session_ownership();
     let actor = Actor {
         owner: SessionOwner::Thread(thread.0.clone()),
@@ -474,13 +497,13 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         log,
         flush_at: None,
         flush_failed: false,
-        held: held.clone(),
         adapter: None,
         session: None,
         phase: Phase::Down(status),
         generation: 0,
         ready_sent: None,
         died_while_starting: false,
+        dying: false,
         turn: None,
         last_turn: None,
         turn_seq,
@@ -500,7 +523,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         last_turn_limited: false,
     };
     tokio::spawn(actor.run());
-    ActorHandle { tx, id, open, held }
+    ActorHandle { tx, id, open }
 }
 
 fn fail_kind(code: ChatErrorCode) -> FailKind {
@@ -540,7 +563,6 @@ impl Actor {
                         },
                         () = flush_due => {
                             self.flush();
-                            self.measure();
                             continue;
                         }
                     }
@@ -548,7 +570,6 @@ impl Actor {
             };
             self.handle(cmd).await;
             self.after_command().await;
-            self.measure();
             if self.dormant() && self.try_exit() {
                 return;
             }
@@ -589,13 +610,12 @@ impl Actor {
         self.flush_at = self.flush_failed.then(|| Instant::now() + FLUSH_EVERY);
     }
 
-    /// Updates `held`. Open approvals and waiting wire events belong to the service, which counts them when asked.
-    fn measure(&self) {
+    /// The bytes held now. Open approvals and waiting wire events belong to the service, which counts them itself.
+    fn footprint(&self) -> usize {
         let queue: usize = self.queue.iter().map(footprint::queued).sum();
         let adapter = self.adapter.as_ref().map_or(0, |a| a.footprint());
         let branch = self.branch.as_ref().map_or(0, |b| b.packet.capacity());
-        let held = self.open.lock().buffered_bytes() + queue + branch + self.log.buffered_bytes() + adapter;
-        self.held.store(held, Ordering::Relaxed);
+        self.open.lock().buffered_bytes() + queue + branch + self.log.buffered_bytes() + adapter
     }
 
     /// The log is written first; the stream lock is held until the wire is cut, so no catch-up lands in between.
@@ -664,6 +684,9 @@ impl Actor {
             Cmd::Tail { reply } => {
                 let _ = reply.send(self.tail());
             }
+            Cmd::Footprint { reply } => {
+                let _ = reply.send(self.footprint());
+            }
             Cmd::Notice { level, key, params } => self.notice_with(level, key, &params),
             Cmd::ApprovalDone { id, outcome } => self.on_approval_done(id, outcome),
             Cmd::Decided { generation, adapter_id, decision } => {
@@ -709,12 +732,23 @@ impl Actor {
             Cmd::Tail { reply } => {
                 let _ = reply.send(self.tail());
             }
+            Cmd::Footprint { reply } => {
+                let _ = reply.send(self.footprint());
+            }
             Cmd::ApprovalDone { id, outcome } => self.on_approval_done(id, outcome),
             other => self.deferred.push_back(other),
         }
     }
 
     async fn on_send(&mut self, input: UserInput, mode: SendMode, origin: TurnOrigin, reply: Reply<Result<(), ChatError>>) {
+        if self.dying {
+            // This message would only become one more failed turn: it goes to a new process.
+            self.requeue_unsent();
+            if let Some(adapter) = self.adapter.as_mut() {
+                adapter.stop().await;
+            }
+            self.session_died(SessionEndReason::Crashed);
+        }
         self.pump = true;
         self.shared.touch(&self.thread);
         if origin == TurnOrigin::User && self.phase == Phase::Down(ThreadStatus::Error) {
@@ -887,14 +921,13 @@ impl Actor {
             .and_then(|d| d.agent.as_ref())
             .map(|a| a.transport)
             .ok_or_else(|| ChatError::new(ChatErrorCode::Refused, format!("{} has no Agent mode", provider.as_str())))?;
-        let mut env = deps.spawn_env(&provider);
-        if let Some(name) = descriptor.as_ref().and_then(|d| d.account_home_env.clone())
-            && let Some(home) = deps.account_home(&provider)
-        {
-            env.retain(|(k, _)| *k != name);
-            env.push((name, home.to_string_lossy().into_owned()));
-        }
-        let agent = deps.agent_spec(&thread.agent_ref, &thread.project_id);
+        let mut env = self.shared.provider_env(&provider, descriptor.as_ref());
+        // Without its file the agent would lose its instructions and the limits on its MCP servers.
+        let Some(agent) = deps.agent_spec(&thread.agent_ref, &thread.project_id) else {
+            let message = format!("the definition of the agent {} cannot be read", thread.agent_ref);
+            let refused = self.refuse(ChatErrorCode::Refused, message, notices::AGENT_UNREADABLE, &[]);
+            return Err(refused.with_key(notices::AGENT_UNREADABLE));
+        };
         let fork = self.fork_source(&thread);
         // A session the branch had without an answer holds nothing.
         let resume = thread.provider_session_id.clone().filter(|_| self.branch.is_none());
@@ -951,11 +984,11 @@ impl Actor {
             permission: thread.permission,
             fork: fork.is_some(),
             resume: fork.or_else(|| resume.clone()),
-            instructions: agent.as_ref().map(|a| a.instructions.clone()).filter(|i| !i.trim().is_empty()),
+            instructions: Some(agent.instructions).filter(|i| !i.trim().is_empty()),
             mcp,
             env,
-            strict_mcp: agent.as_ref().is_some_and(|a| a.strict_mcp),
-            agents_json: agent.and_then(|a| a.agents_json),
+            strict_mcp: agent.strict_mcp,
+            agents_json: agent.agents_json,
         };
         self.pending_model = None;
         self.pending_permission = None;
@@ -1020,10 +1053,7 @@ impl Actor {
                 tokio::select! {
                     biased;
                     result = &mut start => break result,
-                    Some(cmd) = self.rx.recv() => {
-                        self.handle_while_starting(cmd);
-                        self.measure();
-                    }
+                    Some(cmd) = self.rx.recv() => self.handle_while_starting(cmd),
                 }
             }
         };
@@ -1103,7 +1133,7 @@ impl Actor {
                 | ChatErrorCode::VersionTooOld
                 | ChatErrorCode::CapReached
                 | ChatErrorCode::OwnedElsewhere
-        );
+        ) || e.key.as_deref() == Some(notices::AGENT_UNREADABLE);
         if e.code == ChatErrorCode::SignedOut {
             let provider = self.provider_name();
             self.notice_with(NoticeLevel::Error, notices::SIGN_IN, &[("provider", provider)]);
@@ -1124,14 +1154,14 @@ impl Actor {
         self.notice_with(NoticeLevel::Error, notices::VERSION_BLOCKED, &params);
     }
 
-    /// A session id another owner holds: the error, and its notice (a terminal cell has its own text).
+    /// A session id another owner holds: the error, and its notice.
     fn owned_elsewhere(&mut self, session_id: &str, holder: &SessionOwner) -> ChatError {
-        let e = owned_elsewhere(session_id, holder);
-        match holder {
-            SessionOwner::Cell(_) => self.notice(NoticeLevel::Error, notices::OWNED_IN_TERMINAL),
-            SessionOwner::Thread(_) => self.notice(NoticeLevel::Error, &e.message),
-        }
-        e
+        let key = match holder {
+            SessionOwner::Cell(_) => notices::OWNED_IN_TERMINAL,
+            SessionOwner::Thread(_) => notices::OWNED_IN_CHAT,
+        };
+        self.notice(NoticeLevel::Error, key);
+        owned_elsewhere(session_id, holder)
     }
 
     /// Keeps the adapter's own diagnostics (argv, stderr tail, parser counters) for `diagnostics`.
@@ -1160,6 +1190,7 @@ impl Actor {
             self.claims.release(&session.provider_session_id, &self.owner);
         }
         self.ready_sent = None;
+        self.dying = false;
         self.pending_model = None;
         self.pending_permission = None;
         self.account_restart = false;
@@ -1409,6 +1440,7 @@ impl Actor {
             if died {
                 // `sessionEnded` is on its way: the queue waits for the resume instead of failing on the dead process.
                 self.pump = false;
+                self.dying = self.adapter.is_some();
             }
         }
     }
@@ -1427,8 +1459,18 @@ impl Actor {
     fn end_turn(&mut self, status: TurnStatus) {
         let Some(turn) = self.turn.take() else { return };
         let duration_ms = u64::try_from(self.now() - turn.started_ms).unwrap_or(0);
+        self.end_texts(&turn.id);
         self.emit(ThreadEvent::TurnEnded { turn_id: turn.id, status: status.clone(), duration_ms });
         self.turn_done(status);
+    }
+
+    /// Ends the texts of a turn that ends without their last word (an error, a crash, a stop): deltas are not in the log,
+    /// so what the user saw would be gone with the next read.
+    fn end_texts(&mut self, turn: &TurnId) {
+        let ended = self.open.lock().ended_texts(turn, self.now());
+        for item in ended {
+            self.emit(ThreadEvent::ItemCompleted { item });
+        }
     }
 
     fn turn_done(&mut self, status: TurnStatus) {
@@ -1540,6 +1582,7 @@ impl Actor {
                 let Some(turn) = self.turn.take() else { return };
                 let duration_ms =
                     if duration_ms > 0 { duration_ms } else { u64::try_from(self.now() - turn.started_ms).unwrap_or(0) };
+                self.end_texts(&turn.id);
                 self.emit(ThreadEvent::TurnEnded { turn_id: turn.id, status: status.clone(), duration_ms });
                 self.turn_done(status);
             }
@@ -1805,7 +1848,11 @@ pub(crate) fn owned_elsewhere(session_id: &str, holder: &SessionOwner) -> ChatEr
         SessionOwner::Cell(id) => format!("terminal cell {id}"),
         SessionOwner::Thread(id) => format!("thread {id}"),
     };
-    ChatError::new(ChatErrorCode::OwnedElsewhere, format!("session {session_id} is open in {by}"))
+    let e = ChatError::new(ChatErrorCode::OwnedElsewhere, format!("session {session_id} is open in {by}"));
+    match holder {
+        SessionOwner::Cell(_) => e,
+        SessionOwner::Thread(_) => e.with_key(notices::OWNED_IN_CHAT),
+    }
 }
 
 #[cfg(test)]

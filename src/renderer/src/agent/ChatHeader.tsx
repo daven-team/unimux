@@ -14,7 +14,7 @@ import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
 import { branchThread, useAgent, useAgentUi, type DraftThread } from './agentUi';
 import { chatFailure } from './chatCall';
-import { chatErrorText } from './chatErrors';
+import { failureText } from './chatErrors';
 import { draftKey, useComposerContent } from './composerContent';
 import { composerField } from './composerField';
 import { hasMessages, lastTurn, modelChoices, PERMISSION_LABELS, permissionChoices } from './headerLogic';
@@ -199,7 +199,7 @@ function ThreadHeader({ thread, actions }: { thread: ChatThread; actions?: React
 
   async function run(call: () => Promise<ChatResult<object>>): Promise<boolean> {
     const failure = await chatFailure(call);
-    if (failure) toast(say(chatErrorText(failure.code)), 'error');
+    if (failure) toast(say(failureText(failure)), 'error');
     return failure === null;
   }
 

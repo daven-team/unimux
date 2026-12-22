@@ -343,10 +343,12 @@ pub async fn test_bridge(
         )),
         // The bytes Rust holds for each chat session, without its provider process: {threads: [{threadId, bytes}]}.
         "chatFootprint" => {
-            let threads = crate::chat_wiring::chat_if_running(&ctx).map_or_else(Vec::new, |chat| {
-                let list = chat.list(&Default::default()).into_iter();
-                list.map(|t| json!({ "threadId": t.id, "bytes": chat.session_footprint(&t.id) })).collect()
-            });
+            let mut threads = Vec::new();
+            if let Some(chat) = crate::chat_wiring::chat_if_running(&ctx) {
+                for t in chat.list(&Default::default()) {
+                    threads.push(json!({ "threadId": t.id, "bytes": chat.session_footprint(&t.id).await }));
+                }
+            }
             Ok(json!({ "threads": threads }))
         }
         // G8: the running cells the Monitor panel lists, until P3 tracks them: {cells: [{cellId, pid}]}.

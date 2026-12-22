@@ -229,11 +229,18 @@ pub enum ChatErrorCode {
 pub struct ChatError {
     pub code: ChatErrorCode,
     pub message: String,
+    /// A key of the message tables that tells the user more than the code does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
 }
 
 impl ChatError {
     pub fn new(code: ChatErrorCode, message: impl Into<String>) -> ChatError {
-        ChatError { code, message: message.into() }
+        ChatError { code, message: message.into(), key: None }
+    }
+
+    pub fn with_key(self, key: &str) -> ChatError {
+        ChatError { key: Some(key.to_string()), ..self }
     }
 }
 

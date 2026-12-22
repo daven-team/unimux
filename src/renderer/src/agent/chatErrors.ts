@@ -1,4 +1,5 @@
 /** What went wrong with a request to the chat service, in words. */
+import { agentModeChatMessages } from '../../../shared/agentModeChatMessages';
 import type { ChatErrorCode } from '../../../shared/chat';
 import type { MessageKey } from '../../../shared/i18n';
 
@@ -27,7 +28,14 @@ export interface ChatFailure {
   code: ChatErrorCode;
   /** The service's own words, not translated. */
   message?: string;
+  /** The service's message key for this very failure. */
+  key?: string;
 }
+
+const isKnown = (key: string | undefined): key is keyof typeof agentModeChatMessages => key !== undefined && Object.hasOwn(agentModeChatMessages, key);
+
+/** Why the service says it failed, else the text of the code. */
+export const failureText = ({ code, key }: ChatFailure): MessageKey => (isKnown(key) ? key : chatErrorText(code));
 
 /** A failed request as an exception, for callers that hand the result on. */
 export class ChatRequestError extends Error {

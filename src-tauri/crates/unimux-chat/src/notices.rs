@@ -23,6 +23,11 @@ pub const ACCOUNT_CHANGED: &str = "Konto {provider} zostało zmienione. Rozmowa 
 pub const AUTO_CONTINUED: &str = "Wysłano „continue” na nowym koncie, aby dokończyć odpowiedź.";
 pub const APPROVAL_EXPIRED: &str = "Prośba o zgodę wygasła bez odpowiedzi i została odrzucona.";
 pub const OWNED_IN_TERMINAL: &str = "Ta rozmowa jest otwarta w terminalu. Zamknij ją tam, aby kontynuować tutaj.";
+pub const OWNED_IN_CHAT: &str = "Tę rozmowę prowadzi już inny wątek. Pisz w nim albo go zarchiwizuj, aby kontynuować tutaj.";
+/// The 50 is `thread_rules::MAX_OPEN_PER_AGENT`.
+pub const OPEN_THREADS: &str = "Ten agent ma już 50 otwartych wątków. Zarchiwizuj nieużywany, aby otworzyć następny.";
+pub const AGENT_UNREADABLE: &str =
+    "Nie można odczytać definicji agenta tego wątku. Popraw albo przywróć jej plik i wyślij wiadomość ponownie.";
 pub const SESSION_EXPIRED: &str = "Poprzednia sesja dostawcy wygasła. Zaczęto nową sesję w tym wątku.";
 /// `{provider}`.
 pub const FOLDER_NOT_TRUSTED: &str =
@@ -62,6 +67,9 @@ pub const CHAT_KEYS: &[&str] = &[
     AUTO_CONTINUED,
     APPROVAL_EXPIRED,
     OWNED_IN_TERMINAL,
+    OWNED_IN_CHAT,
+    OPEN_THREADS,
+    AGENT_UNREADABLE,
     SESSION_EXPIRED,
     FOLDER_NOT_TRUSTED,
     NO_APPROVALS,
@@ -82,6 +90,11 @@ mod tests {
     fn table(name: &str) -> String {
         let path = format!("{}/../../../src/shared/{name}", env!("CARGO_MANIFEST_DIR"));
         std::fs::read_to_string(path).unwrap()
+    }
+
+    #[test]
+    fn the_open_limit_names_its_number() {
+        assert!(OPEN_THREADS.contains(&format!(" {} ", crate::thread_rules::MAX_OPEN_PER_AGENT)));
     }
 
     #[test]

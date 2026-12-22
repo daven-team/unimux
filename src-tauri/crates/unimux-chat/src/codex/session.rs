@@ -2,6 +2,7 @@
 //! about the thread into its events.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,12 +10,13 @@ use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use serde_json::{Map, Value, json};
 use tokio::task::JoinHandle;
+use unimux_providers::{ProviderDescriptor, ProviderId};
 
 use super::host::CodexHost;
 use super::map::{CodexMapper, decision_result, policy_for, turn_input};
 use crate::adapter::{
-    AdapterCaps, ApprovalDecision, ChatError, ChatErrorCode, EventSink, ProviderAdapter, SendMode, SessionSpec, SessionStarted,
-    UserInput,
+    AdapterCaps, ApprovalDecision, ChatError, ChatErrorCode, EventSink, McpGrant, PermissionLevel, ProviderAdapter, SendMode,
+    SessionSpec, SessionStarted, UserInput,
 };
 use crate::event::{ApprovalRequest, NoticeLevel, SessionEndReason, ThreadEvent};
 use crate::factory::AdapterContext;
@@ -36,6 +38,37 @@ pub async fn models(pools: &HostPools, provider: &str) -> Vec<ModelInfo> {
     match pools.codex.find(provider, |host: &CodexHost| host.takes(None)) {
         Some(host) => host.models().await,
         None => Vec::new(),
+    }
+}
+
+/// The models a process started only to tell them lists; it ends with the answer.
+pub(crate) async fn models_of_new(
+    descriptor: &ProviderDescriptor,
+    provider: &ProviderId,
+    binary: PathBuf,
+    env: Vec<(String, String)>,
+    cwd: &Path,
+) -> Vec<ModelInfo> {
+    let spec = SessionSpec {
+        thread: ThreadId::new(),
+        provider: provider.clone(),
+        binary,
+        cwd: cwd.to_path_buf(),
+        project_root: cwd.to_path_buf(),
+        extra_roots: Vec::new(),
+        model: None,
+        permission: PermissionLevel::Ask,
+        resume: None,
+        fork: false,
+        instructions: None,
+        mcp: McpGrant::default(),
+        env,
+        agents_json: None,
+        strict_mcp: false,
+    };
+    match CodexHost::spawn(descriptor, &spec, cwd) {
+        Ok(host) => host.models().await,
+        Err(_) => Vec::new(),
     }
 }
 
@@ -443,7 +476,6 @@ impl ProviderAdapter for CodexAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::adapter::{McpGrant, PermissionLevel};
     use crate::testing::pid;
 
     fn spec() -> SessionSpec {

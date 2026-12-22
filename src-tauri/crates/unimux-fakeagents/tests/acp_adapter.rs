@@ -291,6 +291,21 @@ async fn a_crash_fails_the_turn_and_the_next_message_loads_the_session() {
 }
 
 #[tokio::test]
+async fn after_an_account_change_a_new_session_does_not_join_the_old_process() {
+    let h = Harness::acp("opencode", "stream-text").await;
+    let (a, b) = (h.thread().await, h.thread().await);
+    h.say(&a, "/scenario slow-stream\nx").await;
+    h.until(&a, "text", |e| matches!(e, ThreadEvent::TextDelta { .. })).await;
+    h.svc.account_changed(&pid("opencode"));
+    h.say(&b, "x").await;
+    assert_eq!(status(&h.until_turn_end(&b).await), &TurnStatus::Completed);
+    // The turn that ran keeps its own process.
+    assert_eq!(h.processes(), 2);
+    h.svc.interrupt(&a).await.unwrap();
+    assert_eq!(status(&h.until_turn_end(&a).await), &TurnStatus::Interrupted);
+}
+
+#[tokio::test]
 async fn a_failed_prompt_fails_the_turn_with_the_agents_words() {
     let h = Harness::acp("opencode", "error").await;
     let t = h.thread().await;

@@ -4,7 +4,7 @@ import { errorText, useI18n } from '../i18n';
 import { openSettings } from '../settings/openSettings';
 import { Button } from '../ui/Button';
 import { Callout } from '../ui/Callout';
-import { chatErrorText, needsProviderSettings } from './chatErrors';
+import { failureText, needsProviderSettings } from './chatErrors';
 import { changeContent, useComposerContent } from './composerContent';
 
 /** `id`: the key of the composer (`composerContent.ts`). */
@@ -12,13 +12,13 @@ export function ChatFailureNote({ id, provider }: { id: string; provider: Provid
   const { tr } = useI18n();
   const { failure } = useComposerContent(id);
   if (!failure) return null;
-  const { code, message } = failure;
+  const { code, message, key } = failure;
   // The other codes say it all; these two mean nothing without the service's own words.
-  const detail = code === 'failed' || code === 'refused' ? message : undefined;
+  const detail = key === undefined && (code === 'failed' || code === 'refused') ? message : undefined;
   return (
     <Callout
       tone="danger"
-      title={tr(chatErrorText(code))}
+      title={tr(failureText(failure))}
       testId="chat-failure"
       onDismiss={() => changeContent(id, { failure: undefined })}
       actions={provider !== undefined && needsProviderSettings(code)
