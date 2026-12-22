@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
+use unimux_agents::cli::status::CliStatus;
 use unimux_chat::PermissionLevel;
 use unimux_core::dev_overrides::DevOverrides;
 use unimux_ipc::{Call, Caller, Contract, Reply, Router, RouterBuilder};
@@ -222,6 +223,7 @@ async fn mirror_sync_runs_after_save() {
 #[tokio::test]
 async fn skill_copies_follow_the_enabled_providers() {
     let ctx = context(json!({ "providers": { "claude": { "enabled": true }, "codex": { "enabled": false } } }));
+    let _router = router(&ctx);
     let folder = ctx.data_dir.join("zażółć gęślą/.claude/skills/deploy");
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("SKILL.md"), skill("deploy", "one").as_str().unwrap()).unwrap();
@@ -243,6 +245,59 @@ async fn skill_copies_follow_the_enabled_providers() {
         tokio::time::sleep(std::time::Duration::from_millis(25)).await;
     }
     assert_eq!(json!(read(&copy)), skill("deploy", "one"));
+}
+
+/// A skill on the disk that has no copy yet, and where its copy for Codex goes.
+fn skill_without_copy(ctx: &TestContext) -> PathBuf {
+    let folder = ctx.data_dir.join("zażółć gęślą/.claude/skills/deploy");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("SKILL.md"), skill("deploy", "one").as_str().unwrap()).unwrap();
+    ctx.data_dir.join("zażółć gęślą/.agents/skills/deploy/SKILL.md")
+}
+
+async fn until_there(ctx: &TestContext, copy: &Path) {
+    for _ in 0..200 {
+        if copy.is_file() && lock_file(ctx).is_file() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("no copy was made");
+}
+
+/// Review finding: the change was missed when nothing had used the catalog before it.
+#[tokio::test]
+async fn a_provider_turned_on_before_the_catalog_was_used_gets_the_skills() {
+    let ctx = context(json!({ "providers": { "claude": { "enabled": true }, "codex": { "enabled": false } } }));
+    let _router = router(&ctx);
+    let copy = skill_without_copy(&ctx);
+    set(&ctx, "notes", json!([]));
+    assert!(ctx.catalog.get().is_none(), "a change of something else reads no catalog");
+    set(&ctx, "settings", json!({ "providers": { "claude": { "enabled": true }, "codex": { "enabled": true } } }));
+    until_there(&ctx, &copy).await;
+}
+
+/// Review finding: a CLI that was installed while unimux runs got no copies.
+#[tokio::test]
+async fn a_cli_that_was_installed_gets_the_skills() {
+    let ctx = context(json!({}));
+    let copy = skill_without_copy(&ctx);
+    let clis = |state: CliState| -> CliStatusMap {
+        [("codex".to_string(), CliStatus::new(ProviderId::new("codex").unwrap(), state, None, 0))].into()
+    };
+    let mut seen = BTreeSet::new();
+    let mut installed = |state: CliState| newly_installed(&mut seen, &clis(state)).len();
+    assert_eq!(installed(CliState::Found), 0, "the first look finds what was there all along");
+    assert_eq!((installed(CliState::Missing), installed(CliState::Unknown), installed(CliState::Found)), (0, 0, 1));
+    assert_eq!(installed(CliState::Found), 0, "only once");
+
+    let missing = Mutex::default();
+    for state in [CliState::Found, CliState::Missing] {
+        clis_changed(&ctx, &missing, &clis(state));
+    }
+    assert!(ctx.catalog.get().is_none(), "nothing to copy yet");
+    clis_changed(&ctx, &missing, &clis(CliState::Found));
+    until_there(&ctx, &copy).await;
 }
 
 #[tokio::test]

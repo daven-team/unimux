@@ -3,17 +3,19 @@
 //! Agent mode session of an agent starts with.
 //!
 //! Nothing watches the folders: [`refresh`] looks for edits made outside unimux when the agents or skills are listed, when the
-//! main window gets the focus, after a launch and when something the catalog depends on changed.
+//! main window gets the focus, after a launch and when something the catalog depends on changed ([`follow_changes`]).
 //!
 //! AD-2.3: the copies of the skills for the other CLIs ([`sync_skills`]) are made after a change of a skill in unimux and
-//! when a provider is turned on or off. Once there are copies, they also follow the changes [`refresh`] finds.
+//! when a provider is turned on or off or its CLI was installed, whether or not anything used the catalog before. Once there are copies, they also follow the changes [`refresh`] finds.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 
 use parking_lot::Mutex;
 use serde_json::Value;
 use tauri::{Manager, WindowEvent};
+use unimux_agents::cli::status::{CliState, CliStatusMap};
 use unimux_catalog::{
     BuiltinAgent, CatalogContext, CatalogError, CatalogErrorCode, CatalogProblem, CatalogRoots, CatalogStore, CodexSkillsCtx,
     LaunchDefaults, ProblemCode, SkillTarget, codex_skill_dirs,
@@ -39,7 +41,7 @@ pub fn ensure_catalog(ctx: &Arc<AppContext>) -> Arc<CatalogStore> {
     });
     sync_context(ctx);
     if made {
-        follow_changes(ctx);
+        follow_focus(ctx);
     }
     store.clone()
 }
@@ -153,20 +155,50 @@ fn same_inputs(a: &Value, b: &Value) -> bool {
     ["providers", "customProviders", "endpoints", "mcpServers"].into_iter().all(same) && projects_of(a).eq(projects_of(b))
 }
 
-/// [`refresh`] whenever something the catalog depends on may have changed.
-fn follow_changes(ctx: &Arc<AppContext>) {
+/// [`refresh`] whenever something the catalog depends on may have changed; registered once, at the start of the app. While
+/// nothing has used the catalog, only a change of the CLIs that read skills makes it.
+pub fn follow_changes(ctx: &Arc<AppContext>) {
     let weak = Arc::downgrade(ctx);
     ctx.state.on_change(move |change| {
         let next = &change.snapshot.state;
         if !same_inputs(change.previous, next) {
             // Another provider reads skills now, or one no longer does.
-            let targets = |state| weak.upgrade().map(|ctx| skill_targets(&ctx, state).0);
-            refresh_later(&weak, targets(change.previous) != targets(next));
+            let Some(ctx) = weak.upgrade() else { return };
+            follow(&ctx, skill_targets(&ctx, change.previous).0 != skill_targets(&ctx, next).0);
         }
     });
-    // A CLI was found or is gone: the built-in agents follow.
     let weak = Arc::downgrade(ctx);
-    crate::commands::agents::cli_detector(ctx).on_change(move |_| refresh_later(&weak, false));
+    let missing = Mutex::default();
+    crate::commands::agents::cli_detector(ctx).on_change(move |clis| {
+        if let Some(ctx) = weak.upgrade() {
+            clis_changed(&ctx, &missing, clis);
+        }
+    });
+}
+
+/// A CLI was found or is gone: the built-in agents follow, and one that was installed gets its copies of the skills.
+fn clis_changed(ctx: &Arc<AppContext>, missing: &Mutex<BTreeSet<String>>, clis: &CliStatusMap) {
+    let installed = newly_installed(&mut missing.lock(), clis);
+    let reads_skills = |id: &String| skill_targets(ctx, &ctx.state.get()).0.iter().any(|target| target.provider == *id);
+    follow(ctx, installed.iter().any(reads_skills));
+}
+
+/// The CLIs that were not installed at an earlier look (kept in `missing`) and are now. One that the first look of a run
+/// finds is no change.
+fn newly_installed(missing: &mut BTreeSet<String>, clis: &CliStatusMap) -> Vec<String> {
+    let in_state = |state: CliState| clis.iter().filter(move |(_, status)| status.state == state).map(|(id, _)| id.clone());
+    missing.extend(in_state(CliState::Missing));
+    in_state(CliState::Found).filter(|id| missing.remove(id)).collect()
+}
+
+fn follow(ctx: &Arc<AppContext>, sync: bool) {
+    if sync || ctx.catalog.get().is_some() {
+        refresh_later(&Arc::downgrade(ctx), sync);
+    }
+}
+
+/// [`refresh`] when the main window gets the focus.
+fn follow_focus(ctx: &Arc<AppContext>) {
     if let Some(window) = ctx.app().and_then(|app| app.get_webview_window(crate::windows::MAIN)) {
         let weak = Arc::downgrade(ctx);
         window.on_window_event(move |event| {
