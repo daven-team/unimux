@@ -354,7 +354,7 @@ struct Actor {
     /// Commands that arrived while a session was starting and need the adapter.
     deferred: VecDeque<Cmd>,
     pending_model: Option<Option<String>>,
-    restart_for_permission: bool,
+    pending_permission: Option<PermissionLevel>,
     /// Start the next queued message when no turn runs.
     pump: bool,
     status: ThreadStatus,
@@ -404,7 +404,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         allowed_tools: SessionAllowList::default(),
         deferred: VecDeque::new(),
         pending_model: None,
-        restart_for_permission: false,
+        pending_permission: None,
         pump: true,
         status,
         just_ended: None,
@@ -552,9 +552,7 @@ impl Actor {
                 let _ = reply.send(Ok(()));
             }
             Cmd::SetPermission { level, reply } => {
-                if self.adapter.is_some() && self.session.as_ref().is_some_and(|s| s.permission != level) {
-                    self.restart_for_permission = true;
-                }
+                self.pending_permission = self.session.as_ref().filter(|s| s.permission != level).map(|_| level);
                 let _ = reply.send(Ok(()));
             }
             Cmd::Close { reply } => {
@@ -703,8 +701,17 @@ impl Actor {
                 _ => self.stop_session().await,
             }
         }
-        if std::mem::take(&mut self.restart_for_permission) && self.adapter.is_some() {
-            self.stop_session().await;
+        if let Some(level) = self.pending_permission.take()
+            && let Some(adapter) = self.adapter.as_mut()
+        {
+            match adapter.set_permission(level).await {
+                Ok(true) => {
+                    if let Some(session) = self.session.as_mut() {
+                        session.permission = level;
+                    }
+                }
+                _ => self.stop_session().await,
+            }
         }
         if self.adapter.is_none() {
             let started = match self.prepare_start() {
@@ -842,6 +849,7 @@ impl Actor {
             thread: self.thread.clone(),
             provider,
             binary,
+            project_root: deps.project_root(&thread.project_id).unwrap_or_else(|| PathBuf::from(&thread.cwd)),
             cwd: PathBuf::from(&thread.cwd),
             extra_roots: Vec::new(),
             model: thread.model.clone(),
@@ -855,7 +863,7 @@ impl Actor {
             strict_mcp: false,
         };
         self.pending_model = None;
-        self.restart_for_permission = false;
+        self.pending_permission = None;
         Ok(Prepared { adapter, spec, claimed: resume })
     }
 
@@ -894,6 +902,9 @@ impl Actor {
                 self.generation += 1;
                 if let Some(id) = &claimed {
                     self.claims.release(id, &self.owner);
+                }
+                if matches!(e.code, ChatErrorCode::VersionBlocked | ChatErrorCode::VersionTooOld) {
+                    self.version_refused(&e);
                 }
                 self.start_failed(&e);
                 return Err(());
@@ -954,10 +965,24 @@ impl Actor {
                 | ChatErrorCode::CapReached
                 | ChatErrorCode::OwnedElsewhere
         );
-        if !noticed {
+        if e.code == ChatErrorCode::SignedOut {
+            let provider = self.provider_name();
+            self.notice_with(NoticeLevel::Error, notices::SIGN_IN, &[("provider", provider)]);
+        } else if e.message == notices::FOLDER_NOT_TRUSTED {
+            let provider = self.provider_name();
+            self.notice_with(NoticeLevel::Error, notices::FOLDER_NOT_TRUSTED, &[("provider", provider)]);
+        } else if !noticed {
             self.notice(NoticeLevel::Error, &e.message);
         }
         self.refresh_status();
+    }
+
+    /// The provider answered with a protocol version this build does not speak (the gates only know its CLI version).
+    fn version_refused(&mut self, e: &ChatError) {
+        let provider = self.shared.index.get(&self.thread).map(|t| t.provider);
+        let version = provider.and_then(|p| self.shared.deps.provider_version(&p)).unwrap_or_default();
+        let params = [("version", version), ("provider", self.provider_name()), ("reason", e.message.clone())];
+        self.notice_with(NoticeLevel::Error, notices::VERSION_BLOCKED, &params);
     }
 
     /// A session id another owner holds: the error, and its notice (a terminal cell has its own text).
@@ -980,6 +1005,7 @@ impl Actor {
 
     /// Stops the live session (no event; callers end the turn and report the end themselves).
     async fn stop_session(&mut self) {
+        self.requeue_unsent();
         let Some(mut adapter) = self.adapter.take() else { return };
         self.generation += 1;
         adapter.stop().await;
@@ -996,7 +1022,7 @@ impl Actor {
         }
         self.ready_sent = None;
         self.pending_model = None;
-        self.restart_for_permission = false;
+        self.pending_permission = None;
         self.account_restart = false;
         self.allowed_tools.clear();
         self.tool_requests.clear();
@@ -1010,6 +1036,7 @@ impl Actor {
     /// The adapter reported its process ending. An end mid-turn (or a crash) counts towards the crash loop: the third
     /// within `CRASH_WINDOW` sets the status to `error`.
     fn session_died(&mut self, reason: SessionEndReason) {
+        self.requeue_unsent();
         let Some(adapter) = self.adapter.take() else { return };
         let text = adapter.diagnostics();
         self.shared.diag(&self.thread, |d| d.adapter = text);
@@ -1155,13 +1182,13 @@ impl Actor {
 
     async fn on_close(&mut self, reason: &str) {
         self.shared.broker.deny_all(&self.thread, reason);
+        self.deferred.clear();
+        let had_session = self.adapter.is_some();
+        self.stop_session().await;
         if !self.queue.is_empty() {
             self.queue.clear();
             self.emit_queue();
         }
-        self.deferred.clear();
-        let had_session = self.adapter.is_some();
-        self.stop_session().await;
         self.end_turn(TurnStatus::Interrupted);
         if had_session {
             self.emit(ThreadEvent::SessionEnded { reason: SessionEndReason::Closed });
@@ -1241,25 +1268,39 @@ impl Actor {
         self.just_ended = Some(status);
     }
 
-    fn enqueue(&mut self, input: UserInput) {
-        self.queue.push_back(QueuedMessage {
+    fn queued(&self, input: UserInput) -> QueuedMessage {
+        QueuedMessage {
             id: uuid::Uuid::new_v4().to_string(),
             text: input.text,
             attachments: input.attachments,
             created_at: self.now(),
-        });
+        }
+    }
+
+    fn enqueue(&mut self, input: UserInput) {
+        let message = self.queued(input);
+        self.queue.push_back(message);
         self.emit_queue();
     }
 
     /// Puts a message that could not start its turn back at the head of the queue (the next send retries it).
     fn requeue_front(&mut self, input: UserInput) {
-        self.queue.push_front(QueuedMessage {
-            id: uuid::Uuid::new_v4().to_string(),
-            text: input.text,
-            attachments: input.attachments,
-            created_at: self.now(),
-        });
+        let message = self.queued(input);
+        self.queue.push_front(message);
         self.pump = false;
+        self.emit_queue();
+    }
+
+    /// Puts what the adapter still held for the turn at the head of the queue: the agent never got it.
+    fn requeue_unsent(&mut self) {
+        let unsent = self.adapter.as_mut().map(|a| a.take_unsent()).unwrap_or_default();
+        if unsent.is_empty() {
+            return;
+        }
+        for input in unsent.into_iter().rev() {
+            let message = self.queued(input);
+            self.queue.push_front(message);
+        }
         self.emit_queue();
     }
 
@@ -1317,6 +1358,7 @@ impl Actor {
                 }
             }
             ThreadEvent::TurnEnded { status, duration_ms, .. } => {
+                self.requeue_unsent();
                 let Some(turn) = self.turn.take() else { return };
                 let duration_ms =
                     if duration_ms > 0 { duration_ms } else { u64::try_from(self.now() - turn.started_ms).unwrap_or(0) };

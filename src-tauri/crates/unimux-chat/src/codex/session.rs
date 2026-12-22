@@ -440,6 +440,7 @@ mod tests {
             provider: pid("codex"),
             binary: "codex".into(),
             cwd: "/work".into(),
+            project_root: "/work".into(),
             extra_roots: Vec::new(),
             model: None,
             permission: PermissionLevel::Auto,

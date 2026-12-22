@@ -239,7 +239,6 @@ pub fn sign_in_json(result: &Result<SignInStarted, &'static str>) -> Value {
 
 impl ProviderService {
     /// Agent mode's ACP client signs providers in from now on.
-    #[allow(dead_code, reason = "plan 05 (AG-5) registers its ACP client")]
     pub fn set_acp_sign_in(&self, hook: Arc<dyn AcpSignIn>) {
         *self.sign_ins.acp.lock() = Some(hook);
     }

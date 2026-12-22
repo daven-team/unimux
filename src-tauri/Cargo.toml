@@ -185,6 +185,8 @@ rayon-core = "1.13.0"
 # (checked with minisign-verify above, the format tauri-plugin-updater checks); minisign itself only signs test archives in the tests.
 tar = { version = "0.4.46", default-features = false }
 minisign = "0.10.0"
+# AG-5: ACP client (spike S3), exact pin because the crate pins its schema crate exactly and breaks APIs across majors.
+agent-client-protocol = "=5.9.0"
 
 # G7: regress with V8's Annex B case-insensitive classes and other fixes (vendor/regress/Cargo.toml lists the patches).
 [patch.crates-io]

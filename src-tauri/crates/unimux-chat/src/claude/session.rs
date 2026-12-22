@@ -475,6 +475,7 @@ mod tests {
             provider: ProviderId::new("claude").unwrap(),
             binary: "claude".into(),
             cwd: "/p".into(),
+            project_root: "/p".into(),
             extra_roots: vec![],
             model: None,
             permission: PermissionLevel::Ask,

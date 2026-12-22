@@ -19,8 +19,10 @@ futures.workspace = true
 parking_lot.workspace = true
 uuid.workspace = true
 thiserror.workspace = true
-base64.workspace = true
-similar.workspace = true
+similar.workspace = true # AG-3.1: unified diffs of file changes
+agent-client-protocol.workspace = true # AG-5: ACP client
+base64.workspace = true # AG-5: image blocks of a prompt
+dunce.workspace = true # AG-5: the file gate compares canonical paths
 
 [features]
 # Test doubles (adapter factory, fake deps) for the crate's own tests and for dependent crates' tests.

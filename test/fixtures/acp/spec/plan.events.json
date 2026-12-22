@@ -1,0 +1,79 @@
+[
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:plan",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": 0,
+      "kind": "plan",
+      "steps": [
+        {
+          "text": "Read the module",
+          "status": "pending"
+        },
+        {
+          "text": "Split the long function",
+          "status": "pending"
+        },
+        {
+          "text": "Run the tests",
+          "status": "pending"
+        }
+      ]
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:plan",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": 0,
+      "kind": "plan",
+      "steps": [
+        {
+          "text": "Read the module",
+          "status": "done"
+        },
+        {
+          "text": "Split the long function",
+          "status": "inProgress"
+        },
+        {
+          "text": "Run the tests",
+          "status": "pending"
+        }
+      ]
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:plan",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": 0,
+      "kind": "plan",
+      "steps": [
+        {
+          "text": "Read the module",
+          "status": "done"
+        },
+        {
+          "text": "Split the long function",
+          "status": "done"
+        },
+        {
+          "text": "Run the tests",
+          "status": "done"
+        }
+      ]
+    }
+  },
+  {
+    "type": "textDelta",
+    "itemId": "local:text:1",
+    "text": "Done: the function is split and the tests pass."
+  }
+]

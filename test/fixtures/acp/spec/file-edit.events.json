@@ -1,0 +1,44 @@
+[
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "local:call_1",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": null,
+      "kind": "toolCall",
+      "server": null,
+      "name": "Edit hello.txt",
+      "inputSummary": "<WORK>/project/hello.txt",
+      "resultSummary": null,
+      "isError": false
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:call_1",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": 0,
+      "kind": "fileChange",
+      "changes": [
+        {
+          "path": "<WORK>/project/hello.txt",
+          "kind": "edit",
+          "unifiedDiff": "--- a/<WORK>/project/hello.txt\n+++ b/<WORK>/project/hello.txt\n@@ -1 +1,2 @@\n hello\n+world\n",
+          "stats": {
+            "added": 1,
+            "removed": 0
+          },
+          "truncated": false
+        }
+      ]
+    }
+  },
+  {
+    "type": "textDelta",
+    "itemId": "local:text:1",
+    "text": "Added world on a new line."
+  }
+]

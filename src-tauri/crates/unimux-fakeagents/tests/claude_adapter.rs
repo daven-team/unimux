@@ -200,6 +200,7 @@ async fn a_fork_leaves_the_session_it_came_from_alone() {
         provider: pid("claude"),
         binary: env!("CARGO_BIN_EXE_fake-claude").into(),
         cwd: h.project(),
+        project_root: h.project(),
         extra_roots: Vec::new(),
         model: None,
         permission: PermissionLevel::Ask,

@@ -164,6 +164,9 @@ fn register_updates(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
 
 fn register_sign_in(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     let service = ProviderService::get(ctx);
+    if ctx.features.on(unimux_core::features::FeatureId::AgentMode) {
+        crate::chat_wiring::register_acp_sign_in(ctx);
+    }
     // The sign-in terminals are not cells. The terminals of the account windows (`auth:<uuid>`) are not this service's.
     let weak = Arc::downgrade(&service);
     host().on_prefix(AUTH_PTY_PREFIX, move |event| {

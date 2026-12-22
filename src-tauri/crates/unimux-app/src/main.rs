@@ -23,6 +23,7 @@ mod ledger_wiring;
 mod lifecycle;
 mod mac_chrome;
 mod mcp_app;
+mod mcp_bridge;
 mod open_files;
 mod port_message;
 mod providers;
@@ -107,6 +108,10 @@ fn main() {
     }
     if let Some(cleanup) = update_window::cleanup_arg() {
         std::process::exit(update_window::run_cleanup(&cleanup));
+    }
+    // An agent's MCP server over stdio (Agent mode): it only forwards to the running app.
+    if let Some(file) = mcp_bridge::bridge_arg() {
+        std::process::exit(mcp_bridge::run_bridge(&file));
     }
     if std::env::args().any(|a| a == "--ipc-routes") && !unimux_core::PACKAGED {
         std::process::exit(print_routes());

@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use unimux_providers::AgentTransport;
 
-use crate::adapter::{ChatError, ChatErrorCode, ProviderAdapter};
+use crate::acp::AcpAdapter;
+use crate::adapter::{ChatError, ProviderAdapter};
 use crate::claude::ClaudeAdapter;
 use crate::codex::CodexAdapter;
 use crate::hosts::HostPools;
@@ -24,7 +25,7 @@ pub trait AdapterFactory: Send + Sync {
     fn create(&self, transport: AgentTransport, ctx: &AdapterContext) -> Result<Box<dyn ProviderAdapter>, ChatError>;
 }
 
-/// The adapters of this build. A transport answers `Refused` until its adapter task adds an arm (ACP AG-5.1).
+/// The adapters of this build, one per transport.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct DefaultAdapters;
 
@@ -33,11 +34,8 @@ impl AdapterFactory for DefaultAdapters {
         match transport {
             AgentTransport::ClaudeStreamJson => Ok(Box::new(ClaudeAdapter::new(ctx))),
             AgentTransport::CodexAppServer => Ok(Box::new(CodexAdapter::new(ctx))),
+            AgentTransport::Acp => Ok(Box::new(AcpAdapter::new(ctx))),
             AgentTransport::PiRpc => Ok(Box::new(PiAdapter::new(ctx))),
-            _ => Err(ChatError::new(
-                ChatErrorCode::Refused,
-                format!("no Agent mode adapter for the {transport:?} transport in this build"),
-            )),
         }
     }
 }

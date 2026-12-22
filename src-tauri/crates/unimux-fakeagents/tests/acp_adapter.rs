@@ -1,0 +1,542 @@
+//! The ACP adapter of `unimux-chat` against fake-acp: the real service, process, pipes and file gate.
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+use unimux_chat::acp::signin;
+use unimux_chat::testing::{FakeDeps, input, pid};
+use unimux_chat::{
+    ApprovalDecision, ApprovalRequest, ChatError, ChatErrorCode, ChatService, ChatWireBatch, FailKind, FileChangeKind, ItemBody,
+    McpGrant,
+    PermissionLevel, RequestId, SendMode, StartThreadRequest, ThreadEvent, ThreadId, TurnStatus, WireSink,
+};
+use unimux_mcp::server::{Config, Connection, McpServer};
+use unimux_mcp::tools::NoTools;
+
+const PATIENCE: Duration = Duration::from_secs(30);
+
+/// Every event the window got, by thread.
+#[derive(Default)]
+struct Window(Mutex<Vec<(ThreadId, ThreadEvent)>>);
+
+impl WireSink for Window {
+    fn post(&self, batch: &ChatWireBatch) {
+        let mut events = self.0.lock().unwrap();
+        for thread in &batch.threads {
+            events.extend(thread.events.iter().map(|e| (thread.thread_id.clone(), e.clone())));
+        }
+    }
+}
+
+/// A service whose provider is fake-acp, on scratch folders.
+struct Harness {
+    svc: Arc<ChatService>,
+    window: Arc<Window>,
+    provider: &'static str,
+    dir: tempfile::TempDir,
+    /// How many events of the window earlier waits have used, by thread.
+    seen: Mutex<Vec<(ThreadId, usize)>>,
+}
+
+impl Harness {
+    async fn acp(provider: &'static str, scenario: &str) -> Harness {
+        Harness::with(provider, scenario, |deps, _| deps)
+    }
+
+    fn with(provider: &'static str, scenario: &str, change: impl FnOnce(FakeDeps, &Path) -> FakeDeps) -> Harness {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("project")).unwrap();
+        let deps = FakeDeps::default()
+            .with_binary(env!("CARGO_BIN_EXE_fake-acp"))
+            .with_project_root("p1", dir.path().join("project"))
+            .with_env("UNIMUX_FAKE_PROVIDER", provider)
+            .with_env("UNIMUX_FAKE_SCENARIO", scenario)
+            .with_env("UNIMUX_FAKE_LOG", dir.path().join("fake.log").to_str().unwrap());
+        let svc = ChatService::new(Arc::new(change(deps, dir.path())), dir.path().join("data"));
+        let window = Arc::new(Window::default());
+        svc.attach_window("main", window.clone());
+        Harness { svc, window, provider, dir, seen: Mutex::default() }
+    }
+
+    fn project(&self) -> PathBuf {
+        self.dir.path().join("project")
+    }
+
+    async fn thread_with(&self, permission: Option<PermissionLevel>, model: Option<&str>) -> ThreadId {
+        let request = StartThreadRequest {
+            project_id: "p1".into(),
+            provider: Some(pid(self.provider)),
+            permission,
+            model: model.map(str::to_string),
+            ..Default::default()
+        };
+        self.svc.start(request).await.unwrap().id
+    }
+
+    async fn thread(&self) -> ThreadId {
+        self.thread_with(None, None).await
+    }
+
+    async fn say(&self, t: &ThreadId, text: &str) {
+        self.svc.set_visible("main", Some(t.clone()));
+        self.svc.send(t, input(text), SendMode::Queue).await.unwrap();
+    }
+
+    fn events(&self, t: &ThreadId) -> Vec<ThreadEvent> {
+        self.window.0.lock().unwrap().iter().filter(|(id, _)| id == t).map(|(_, e)| e.clone()).collect()
+    }
+
+    /// The events of `t` since the last wait, up to the first that `last` accepts.
+    async fn until(&self, t: &ThreadId, what: &str, last: impl Fn(&ThreadEvent) -> bool) -> Vec<ThreadEvent> {
+        let from = self.seen.lock().unwrap().iter().rev().find(|(id, _)| id == t).map_or(0, |(_, n)| *n);
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            let events = self.events(t);
+            if let Some(end) = events[from..].iter().position(&last) {
+                self.seen.lock().unwrap().push((t.clone(), from + end + 1));
+                return events[from..=from + end].to_vec();
+            }
+            assert!(Instant::now() < deadline, "no {what}: {:#?}", &events[from..]);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    async fn until_turn_end(&self, t: &ThreadId) -> Vec<ThreadEvent> {
+        self.until(t, "turn end", |e| matches!(e, ThreadEvent::TurnEnded { .. })).await
+    }
+
+    async fn until_approval(&self, t: &ThreadId) -> ApprovalRequest {
+        let events = self.until(t, "approval", |e| matches!(e, ThreadEvent::Approval { .. })).await;
+        let Some(ThreadEvent::Approval { request }) = events.last() else { unreachable!() };
+        request.clone()
+    }
+
+    async fn answer(&self, request: &RequestId, option: &str) {
+        self.svc.respond(request, ApprovalDecision { option_id: option.into(), ..Default::default() }).await.unwrap();
+    }
+
+    async fn has_notice(&self, t: &ThreadId, key: &str) -> bool {
+        self.until(t, key, |e| matches!(e, ThreadEvent::Notice { key: k, .. } if k == key)).await;
+        true
+    }
+
+    async fn stop_and_resume(&self, t: &ThreadId) {
+        self.svc.close(t).await.unwrap();
+        self.say(t, "/scenario stream-text\nagain").await;
+        self.until_turn_end(t).await;
+    }
+
+    fn fake_log(&self) -> Vec<Value> {
+        let text = std::fs::read_to_string(self.dir.path().join("fake.log")).unwrap_or_default();
+        text.lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+    }
+
+    /// The messages the client sent with `method`.
+    fn sent(&self, method: &str) -> Vec<Value> {
+        self.fake_log().into_iter().map(|mut l| l["in"].take()).filter(|m| m["method"] == method).collect()
+    }
+
+    fn sent_methods(&self) -> Vec<String> {
+        self.fake_log().iter().filter_map(|l| l["in"]["method"].as_str().map(str::to_string)).collect()
+    }
+
+    fn processes(&self) -> usize {
+        self.fake_log().iter().filter(|l| l.get("argv").is_some()).count()
+    }
+}
+
+fn status(events: &[ThreadEvent]) -> &TurnStatus {
+    let Some(ThreadEvent::TurnEnded { status, .. }) = events.last() else { panic!("no turn end") };
+    status
+}
+
+fn completed(events: &[ThreadEvent]) -> Vec<&ItemBody> {
+    let bodies = events.iter().map(|e| match e {
+        ThreadEvent::ItemCompleted { item } => Some(&item.body),
+        _ => None,
+    });
+    bodies.flatten().collect()
+}
+
+fn same_file(a: &str, b: &Path) -> bool {
+    Path::new(a).canonicalize().unwrap() == b.canonicalize().unwrap()
+}
+
+#[tokio::test]
+async fn prompt_streams_and_file_writes_become_diffs() {
+    let h = Harness::acp("opencode", "file-edit").await;
+    let t = h.thread().await;
+    h.say(&t, "add a line").await;
+    let ev = h.until_turn_end(&t).await;
+    assert_eq!(status(&ev), &TurnStatus::Completed);
+    assert!(ev.iter().any(|e| matches!(e, ThreadEvent::TextDelta { .. })));
+    let changes: Vec<_> = completed(&ev)
+        .into_iter()
+        .filter_map(|b| match b {
+            ItemBody::FileChange { changes } => Some(changes),
+            _ => None,
+        })
+        .collect();
+    // One card, though the agent both writes the file and reports the diff.
+    assert_eq!(changes.len(), 1);
+    assert_eq!((changes[0].len(), changes[0][0].kind, changes[0][0].stats.added), (1, FileChangeKind::Add, 1));
+    let file = h.project().join("hello.txt");
+    assert!(same_file(&changes[0][0].path, &file));
+    assert!(std::fs::read_to_string(file).unwrap().contains("hello"));
+    assert!(ev.iter().any(|e| matches!(e, ThreadEvent::Usage { reported_cost_usd: Some(c), .. } if *c > 0.0)));
+}
+
+#[tokio::test]
+async fn permission_cancel_resume_and_shared_process() {
+    let h = Harness::acp("opencode", "approval").await;
+    let (a, b) = (h.thread().await, h.thread().await);
+    h.say(&a, "x").await;
+    let req = h.until_approval(&a).await;
+    assert_eq!(req.options[0].label, "Allow once");
+    h.answer(&req.request_id, &req.options[0].id).await;
+    let ev = h.until_turn_end(&a).await;
+    assert!(completed(&ev).iter().any(|b| matches!(b, ItemBody::Command { command, .. } if command == "rm -rf build")));
+
+    h.say(&b, "/scenario slow-stream\nx").await;
+    h.until(&b, "text", |e| matches!(e, ThreadEvent::TextDelta { .. })).await;
+    h.svc.interrupt(&b).await.unwrap();
+    assert_eq!(status(&h.until_turn_end(&b).await), &TurnStatus::Interrupted);
+    assert_eq!(h.processes(), 1);
+
+    h.stop_and_resume(&a).await;
+    assert!(h.sent_methods().contains(&"session/load".to_string()));
+    // The replayed past is not shown again, and the thread keeps its session.
+    assert!(!h.events(&a).iter().any(|e| format!("{e:?}").contains("An earlier answer.")));
+    assert_eq!(h.sent("session/new").len(), 2);
+}
+
+#[tokio::test]
+async fn an_interrupt_settles_the_open_permission_request() {
+    let h = Harness::acp("kimi", "approval").await;
+    let t = h.thread().await;
+    h.say(&t, "x").await;
+    let req = h.until_approval(&t).await;
+    h.svc.interrupt(&t).await.unwrap();
+    assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Interrupted);
+    h.until(&t, "approval end", |e| matches!(e, ThreadEvent::ApprovalDone { request_id, .. } if *request_id == req.request_id))
+        .await;
+    h.say(&t, "/scenario stream-text\nx").await;
+    assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
+}
+
+#[tokio::test]
+async fn auth_required_marks_the_thread_signed_out() {
+    let h = Harness::acp("opencode", "auth-required").await;
+    let t = h.thread().await;
+    let err = h.svc.send(&t, input("x"), SendMode::Queue).await;
+    assert!(
+        matches!(err, Err(ChatError { code: ChatErrorCode::SignedOut, .. }))
+            || h.has_notice(&t, "Zaloguj się do {provider}, aby kontynuować.").await
+    );
+}
+
+#[tokio::test]
+async fn permission_level_and_model_are_set_on_the_session() {
+    let h = Harness::acp("kimi", "stream-text").await;
+    let t = h.thread_with(Some(PermissionLevel::Auto), Some("fake-model-mini")).await;
+    h.say(&t, "x").await;
+    h.until_turn_end(&t).await;
+    assert_eq!(h.sent("session/set_mode")[0]["params"]["modeId"], "auto");
+    assert_eq!(h.sent("session/set_model")[0]["params"]["modelId"], "fake-model-mini");
+    // Live changes of the model and the permission level need no restart.
+    h.svc.set_model(&t, Some("fake-model".into())).await.unwrap();
+    h.say(&t, "x").await;
+    h.until_turn_end(&t).await;
+    assert_eq!((h.sent("session/set_model").len(), h.sent("session/load").len()), (2, 0));
+    h.svc.set_permission(&t, PermissionLevel::Ask).await.unwrap();
+    h.say(&t, "x").await;
+    h.until_turn_end(&t).await;
+    let modes = h.sent("session/set_mode");
+    assert_eq!((modes.len(), modes[1]["params"]["modeId"].as_str()), (2, Some("ask")));
+    assert_eq!((h.sent("session/load").len(), h.sent("session/new").len(), h.processes()), (0, 1, 1));
+}
+
+#[tokio::test]
+async fn threads_in_other_folders_of_a_project_share_its_process() {
+    let h = Harness::acp("kimi", "stream-text").await;
+    let worktree = h.dir.path().join("worktree");
+    std::fs::create_dir(&worktree).unwrap();
+    let request = StartThreadRequest {
+        project_id: "p1".into(),
+        provider: Some(pid(h.provider)),
+        cwd: Some(worktree.to_str().unwrap().into()),
+        ..Default::default()
+    };
+    let (a, b) = (h.svc.start(request).await.unwrap().id, h.thread().await);
+    for t in [&a, &b] {
+        h.say(t, "x").await;
+        h.until_turn_end(t).await;
+    }
+    let folders: Vec<_> = h.sent("session/new").iter().map(|m| PathBuf::from(m["params"]["cwd"].as_str().unwrap())).collect();
+    assert_eq!((folders, h.processes()), (vec![worktree, h.project()], 1));
+}
+
+#[tokio::test]
+async fn a_crash_fails_the_turn_and_the_next_message_loads_the_session() {
+    let h = Harness::acp("opencode", "crash-mid-turn").await;
+    let t = h.thread().await;
+    h.say(&t, "x").await;
+    let ev = h.until_turn_end(&t).await;
+    assert!(matches!(status(&ev), TurnStatus::Failed { kind: FailKind::ProcessExited, .. }));
+    h.has_notice(&t, "Proces dostawcy zakończył się w trakcie odpowiedzi. Następna wiadomość wznowi rozmowę.").await;
+    h.say(&t, "/scenario stream-text\nx").await;
+    assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
+    assert_eq!((h.processes(), h.sent("session/load").len()), (2, 1));
+}
+
+#[tokio::test]
+async fn a_failed_prompt_fails_the_turn_with_the_agents_words() {
+    let h = Harness::acp("opencode", "error").await;
+    let t = h.thread().await;
+    h.say(&t, "x").await;
+    let ev = h.until_turn_end(&t).await;
+    let TurnStatus::Failed { kind: FailKind::Provider, message } = status(&ev) else { panic!("{ev:?}") };
+    assert_eq!(message, "Internal error: model backend unavailable");
+    assert!(completed(&ev).iter().any(|b| matches!(b, ItemBody::AgentMessage { text } if text == "I will start with")));
+}
+
+const SESSION_EXPIRED: &str = "Poprzednia sesja dostawcy wygasła. Zaczęto nową sesję w tym wątku.";
+
+#[tokio::test]
+async fn a_lost_session_starts_a_new_one_with_a_notice() {
+    for provider in ["cline", "devin"] {
+        let h = Harness::acp(provider, "resume").await;
+        let t = h.thread().await;
+        h.say(&t, "x").await;
+        h.until_turn_end(&t).await;
+        h.svc.close(&t).await.unwrap();
+        h.say(&t, "x").await;
+        assert!(h.has_notice(&t, SESSION_EXPIRED).await);
+        assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
+        let sessions: Vec<_> = h.sent_methods().into_iter().filter(|m| m.starts_with("session/")).collect();
+        let [new, prompt, load] = ["session/new", "session/prompt", "session/load"];
+        assert_eq!(
+            sessions.iter().filter(|m| !m.starts_with("session/set")).collect::<Vec<_>>(),
+            [new, prompt, load, new, prompt]
+        );
+    }
+}
+
+#[tokio::test]
+async fn sessions_get_the_unimux_server_over_http_or_through_the_bridge() {
+    let (http, stdio) = (Harness::acp("opencode", "stream-text").await, Harness::acp("cline", "stream-text").await);
+    for h in [&http, &stdio] {
+        let t = h.thread().await;
+        h.say(&t, "x").await;
+        h.until_turn_end(&t).await;
+        let servers = h.sent("session/new")[0]["params"]["mcpServers"].clone();
+        assert_eq!((servers.as_array().unwrap().len(), &servers[0]["name"]), (1, &"unimux".into()));
+        let token = format!("token-{t}");
+        if h.provider == "opencode" {
+            assert_eq!(servers[0]["type"], "http");
+            assert_eq!(servers[0]["headers"][0]["value"], format!("Bearer {token}"));
+            continue;
+        }
+        assert_eq!(servers[0]["args"][0], "--mcp-stdio-bridge");
+        assert!(!servers.to_string().contains(&token));
+        let file = std::fs::read_to_string(servers[0]["args"][1].as_str().unwrap()).unwrap();
+        assert!(file.contains(&token));
+        // A loaded session gets them too.
+        h.stop_and_resume(&t).await;
+        assert_eq!(h.sent("session/load")[0]["params"]["mcpServers"], servers);
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs MC_APP_BINARY, a unimux binary with this code"]
+async fn stdio_only_agents_reach_unimux_through_the_bridge() {
+    let app = std::env::var("MC_APP_BINARY").expect("MC_APP_BINARY is not set");
+    let server = McpServer::new(Arc::new(NoTools), Config::default());
+    server.start().await.unwrap();
+    let (url, token) = (server.url().unwrap(), server.issue_token("thread:t1"));
+    let h = Harness::with("opencode", "stream-text", |deps, dir| {
+        let file = dir.join("bridge.jsonl");
+        std::fs::write(&file, r#"{"phase":"turn","n":1,"steps":[{"mcp":{"method":"tools/list"}}]}"#).unwrap();
+        deps.with_env("UNIMUX_FAKE_SCENARIO_FILE", file.to_str().unwrap())
+            .with_env("UNIMUX_FAKE_ACP_HTTP", "0")
+            .with_env("MC_APP_BINARY", &app)
+            .with_mcp(move |_| McpGrant { url: url.clone(), token: token.clone(), servers: Vec::new() })
+    });
+    let t = h.thread().await;
+    h.say(&t, "x").await;
+    assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
+    // The server saw the thread's token list the tools.
+    assert_eq!(server.connection("thread:t1"), Connection::Connected);
+    server.stop();
+}
+
+#[tokio::test]
+async fn a_message_for_the_running_turn_is_its_next_prompt() {
+    let h = Harness::acp("opencode", "approval").await;
+    let t = h.thread().await;
+    h.say(&t, "x").await;
+    let req = h.until_approval(&t).await;
+    h.svc.send(&t, input("/scenario stream-text\nand this"), SendMode::Steer).await.unwrap();
+    h.answer(&req.request_id, &req.options[0].id).await;
+    assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
+    assert_eq!(h.sent("session/prompt").len(), 2);
+    let all = h.events(&t);
+    let count = |is: fn(&ThreadEvent) -> bool| all.iter().filter(|e| is(e)).count();
+    assert_eq!(count(|e| matches!(e, ThreadEvent::TurnStarted { .. })), 1);
+    assert_eq!(count(|e| matches!(e, ThreadEvent::UserMessage { .. })), 2);
+    assert_eq!(count(|e| matches!(e, ThreadEvent::QueueChanged { .. })), 0);
+}
+
+/// A harness of OpenCode with a scenario file of `lines`.
+fn scripted(lines: &str) -> Harness {
+    Harness::with("opencode", "stream-text", |deps, dir| {
+        let file = dir.join("scripted.jsonl");
+        std::fs::write(&file, lines).unwrap();
+        deps.with_env("UNIMUX_FAKE_SCENARIO_FILE", file.to_str().unwrap())
+    })
+}
+
+#[tokio::test]
+async fn a_message_for_a_turn_that_fails_or_stops_starts_the_next_one() {
+    let error = r#"{"end":{"error":{"code":-32003,"message":"Quota exceeded"}}}"#;
+    for end in [error, r#"{"exit":3}"#, "stop"] {
+        let last = if end == "stop" { "" } else { &format!(",{end}") };
+        let call = r#"{"update":{"sessionUpdate":"tool_call","title":"ls","kind":"execute","status":"pending"}}"#;
+        let ask = r#"{"request":{"method":"session/request_permission"}}"#;
+        let h = scripted(&format!("{{\"phase\":\"turn\",\"n\":1,\"steps\":[{call},{ask}{last}]}}\n"));
+        let t = h.thread().await;
+        h.say(&t, "x").await;
+        let req = h.until_approval(&t).await;
+        for text in ["/scenario stream-text\none", "/scenario stream-text\ntwo"] {
+            h.svc.send(&t, input(text), SendMode::Steer).await.unwrap();
+        }
+        // The answer comes after both messages, a stop too: the actor takes them in order.
+        if end == "stop" {
+            h.svc.interrupt(&t).await.unwrap();
+        } else {
+            h.answer(&req.request_id, &req.options[0].id).await;
+        }
+        let ended = h.until_turn_end(&t).await;
+        match status(&ended) {
+            TurnStatus::Interrupted => assert_eq!(end, "stop"),
+            TurnStatus::Failed { kind: FailKind::Limit, .. } => assert_eq!(end, error),
+            TurnStatus::Failed { kind: FailKind::ProcessExited, .. } => {
+                // A crash waits for the user's next message, which goes behind them.
+                h.has_notice(&t, "Proces dostawcy zakończył się w trakcie odpowiedzi. Następna wiadomość wznowi rozmowę.").await;
+                assert_eq!(h.sent("session/prompt").len(), 1);
+                h.say(&t, "/scenario stream-text\nthree").await;
+            }
+            other => panic!("{end}: {other:?}"),
+        }
+        let queued = |e: &ThreadEvent| matches!(e, ThreadEvent::QueueChanged { items } if items.len() == 2 && items[0].text.ends_with("one"));
+        assert!(h.events(&t).iter().any(queued), "{end}");
+        let wanted: &[&str] = if end.contains("exit") { &["x", "one", "two", "three"] } else { &["x", "one", "two"] };
+        for _ in &wanted[1..] {
+            assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed, "{end}");
+        }
+        let text = |m: &Value| m["params"]["prompt"][0]["text"].as_str().unwrap().lines().last().unwrap().to_string();
+        assert_eq!(h.sent("session/prompt").iter().map(text).collect::<Vec<_>>(), wanted, "{end}");
+    }
+}
+
+#[tokio::test]
+async fn grok_tells_its_credits_after_a_turn() {
+    let h = Harness::acp("grok", "stream-text").await;
+    let t = h.thread().await;
+    h.say(&t, "x").await;
+    h.until_turn_end(&t).await;
+    let events = h.until(&t, "limits", |e| matches!(e, ThreadEvent::Limits { .. })).await;
+    let Some(ThreadEvent::Limits { provider, windows }) = events.last() else { unreachable!() };
+    assert_eq!((provider.as_str(), windows[0].kind.as_str(), windows[0].used_percent), ("grok", "credits", 42.5));
+}
+
+#[tokio::test]
+async fn an_untrusted_folder_is_named_as_the_reason() {
+    let exits = Harness::with("cursor", "stream-text", |deps, dir| {
+        let file = dir.join("untrusted.jsonl");
+        let init = r#"{"phase":"init","steps":[{"stderr":"Workspace Trust Required\nRun the agent here once."},{"exit":1}]}"#;
+        std::fs::write(&file, format!("{init}\n")).unwrap();
+        deps.with_env("UNIMUX_FAKE_SCENARIO_FILE", file.to_str().unwrap())
+    });
+    let refuses =
+        Harness::with("cursor", "stream-text", |deps, _| deps.with_env("UNIMUX_FAKE_ACP_REFUSE", "Workspace Trust Required"));
+    for (h, sessions) in [(exits, 0), (refuses, 1)] {
+        let t = h.thread().await;
+        h.say(&t, "x").await;
+        let untrusted = "{provider} nie ufa temu folderowi. Otwórz go raz w {provider} i zaufaj mu, potem spróbuj ponownie.";
+        let events = h.until(&t, "notice", |e| matches!(e, ThreadEvent::Notice { .. })).await;
+        let Some(ThreadEvent::Notice { key, params, .. }) = events.last() else { unreachable!() };
+        assert_eq!((key.as_str(), params["provider"].as_str()), (untrusted, "Cursor"));
+        assert_eq!(h.sent("session/new").len(), sessions);
+    }
+}
+
+/// Lets the paused clock follow the real one `factor` times as fast, so that processes get their time.
+fn pace(factor: Arc<AtomicU32>) {
+    tokio::spawn(async move {
+        loop {
+            let _ = tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(5))).await;
+            tokio::time::advance(Duration::from_millis(5) * factor.load(Ordering::Relaxed)).await;
+        }
+    });
+}
+
+#[tokio::test(start_paused = true)]
+async fn gemini_rechecks_auth_while_offline() {
+    let factor = Arc::new(AtomicU32::new(1));
+    pace(factor.clone());
+    for (scenario, tries, waited) in [("stream-text", 3, 15), ("auth-required", 4, 35)] {
+        factor.store(1, Ordering::Relaxed);
+        let h = Harness::acp("gemini", scenario).await;
+        let t = h.thread().await;
+        h.say(&t, "x").await;
+        let log = h.dir.path().join("fake.log");
+        while !std::fs::read_to_string(&log).unwrap_or_default().contains("session/new") {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        factor.store(20, Ordering::Relaxed);
+        let start = tokio::time::Instant::now();
+        if scenario == "auth-required" {
+            h.has_notice(&t, "Zaloguj się do {provider}, aby kontynuować.").await;
+        } else {
+            assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
+        }
+        assert_eq!(h.sent("session/new").len(), tries);
+        assert!(start.elapsed() > Duration::from_secs(waited - 1), "{:?}", start.elapsed());
+        h.svc.shutdown(Duration::ZERO).await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_sign_in_check_gives_up_on_an_agent_that_hangs() {
+    pace(Arc::new(AtomicU32::new(20)));
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("hang.jsonl");
+    std::fs::write(&file, "{\"phase\":\"init\",\"steps\":[{\"sleepMs\":60000}]}\n").unwrap();
+    let deps = FakeDeps::default().with_binary(env!("CARGO_BIN_EXE_fake-acp"));
+    let deps = deps.with_env("UNIMUX_FAKE_SCENARIO_FILE", file.to_str().unwrap());
+    let start = tokio::time::Instant::now();
+    assert_eq!(signin::is_signed_in(&deps, &pid("antigravity"), dir.path()).await, None);
+    let waited = start.elapsed().as_secs();
+    assert!((25..40).contains(&waited), "{waited}");
+}
+
+#[tokio::test]
+async fn an_agent_signs_in_without_a_thread() {
+    let dir = tempfile::tempdir().unwrap();
+    let deps = |scenario| {
+        let deps = FakeDeps::default().with_binary(env!("CARGO_BIN_EXE_fake-acp"));
+        deps.with_env("UNIMUX_FAKE_PROVIDER", "cline").with_env("UNIMUX_FAKE_SCENARIO", scenario)
+    };
+    let (out, cline) = (deps("auth-required"), pid("cline"));
+    assert_eq!(signin::is_signed_in(&out, &cline, dir.path()).await, Some(false));
+    assert_eq!(signin::is_signed_in(&deps("stream-text"), &cline, dir.path()).await, Some(true));
+    assert_eq!(signin::is_signed_in(&deps("no-such-scenario"), &cline, dir.path()).await, None);
+    let mut waiting = false;
+    signin::authenticate(&out, &cline, dir.path(), "cline", || waiting = true).await.unwrap();
+    assert!(waiting);
+    let refused = signin::authenticate(&out, &cline, dir.path(), "nope", || ()).await.unwrap_err();
+    assert_eq!(refused.code, ChatErrorCode::Failed);
+}

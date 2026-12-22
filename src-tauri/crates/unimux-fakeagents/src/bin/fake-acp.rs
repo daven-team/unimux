@@ -7,6 +7,7 @@
 //!   `tool_call_update` without an id belongs to the last call,
 //! - `{"request":{"method","params"?}}` asks the client; a permission request is about the last tool call and offers the four
 //!   usual options unless its params say otherwise,
+//! - `{"mcp":{"method"}}` starts the session's first MCP server, a stdio one, and calls the method there,
 //! - `{"end":{"usage"?:{"used","size","costUsd"?},"stopReason"?,"error"?}}` ends the prompt, with the context size and the
 //!   session's running cost in a `usage_update` before it.
 //!
@@ -20,7 +21,7 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 use unimux_fakeagents::acp::{self, Profile};
-use unimux_fakeagents::rpc::{self, INVALID_PARAMS, Incoming, Init, Link, RpcError, Signal, Wire};
+use unimux_fakeagents::rpc::{self, INVALID_PARAMS, INVALID_REQUEST, Incoming, Init, Link, RpcError, Signal, Wire};
 use unimux_fakeagents::{Answer, Driver, FakeLog, Flow, Outcome, PROVIDER_ENV, Script, Vars, random_uuid, stdin_messages};
 
 const BINARY: &str = "fake-acp";
@@ -40,6 +41,8 @@ struct Session {
     model: String,
     /// The call that opened it in this process: `{"flag":"session/load"}` steps ask for it.
     opened_by: &'static str,
+    /// The MCP servers the client gave it.
+    servers: Value,
     /// Its modes, models and config options.
     state: Value,
     script: Script,
@@ -66,7 +69,9 @@ fn serve(log: FakeLog) -> Result<(), String> {
         Some("1") => Some(true),
         Some(other) => return Err(format!("{} must be 0 or 1, not {other}", acp::HTTP_ENV)),
     };
-    let profile = acp::profile(&std::env::var(PROVIDER_ENV).unwrap_or_default(), http);
+    let mut profile = acp::profile(&std::env::var(PROVIDER_ENV).unwrap_or_default(), http);
+    // ASSUMED: the code; no agent's refusal was recorded.
+    profile.refusal = std::env::var(acp::REFUSE_ENV).ok().map(|text| RpcError::new(INVALID_REQUEST, &text));
     let script = Script::from_env(BINARY)?;
     let init = rpc::run_init(&script, &argv)?;
     let mut server = Server { argv, wire: Wire::new(true), script, init, profile, sessions: HashMap::new() };
@@ -122,6 +127,9 @@ impl Server {
                 json!({})
             }
             "session/new" => {
+                if let Some(refusal) = &self.profile.refusal {
+                    return Err(refusal.clone());
+                }
                 let mut session = self.open_session(params, "session/new", format!("sess_{}", random_uuid()))?;
                 if self.profile.auth_failures > 0 {
                     self.profile.auth_failures -= 1;
@@ -172,6 +180,7 @@ impl Server {
                 }
                 json!({ "configOptions": session.state["configOptions"] })
             }
+            "_x.ai/billing" if self.profile.billing.is_some() => self.profile.billing.clone().unwrap_or_default(),
             _ => return Err(RpcError::unknown_method(method)),
         };
         self.wire.answer(id, Ok(result));
@@ -207,8 +216,8 @@ impl Server {
         let options = state["configOptions"].as_array();
         let option = options.and_then(|o| o.iter().find(|o| o["id"] == "model")).map(|o| &o["currentValue"]);
         let model = option.unwrap_or(&state["models"]["currentModelId"]).as_str().unwrap_or("").to_string();
-        let script = self.script.clone();
-        Ok(Session { id, cwd, model, opened_by, state, script, turns: 0, cost_usd: 0.0, active: None })
+        let (script, servers) = (self.script.clone(), params["mcpServers"].clone());
+        Ok(Session { id, cwd, model, opened_by, servers, state, script, turns: 0, cost_usd: 0.0, active: None })
     }
 
     fn start_turn(&mut self, id: &Value, params: &Value) -> Result<(), RpcError> {
@@ -371,7 +380,11 @@ impl Driver for Turn {
     }
 
     fn call(&mut self, step: &str, value: &Value) -> Result<Option<Answer>, String> {
-        let method = value["method"].as_str().filter(|_| step == "request").ok_or("a request step needs a method")?;
+        let method = value["method"].as_str().ok_or_else(|| format!("a step \"{step}\" needs a method"))?;
+        if step == "mcp" {
+            let server = self.session.lock().unwrap().servers[0].clone();
+            return Ok(Some(Answer { value: acp::ask_stdio_server(&server, method)?, text: None }));
+        }
         let mut params = json!({ "sessionId": self.session_id });
         if method == "session/request_permission" {
             let call = self.last_call.as_ref().ok_or("a permission request needs a tool_call before it")?;

@@ -152,6 +152,7 @@ impl Harness {
         let spec = SessionSpec {
             binary: self.deps.provider_binary(&provider).unwrap(),
             cwd: self.dir.path().join("project"),
+            project_root: self.dir.path().join("project"),
             extra_roots: Vec::new(),
             model: None,
             permission: PermissionLevel::Ask,

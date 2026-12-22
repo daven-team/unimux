@@ -1,7 +1,7 @@
 //! Thread actor and service rules (AG-1.8) against the scripted adapter of `testing`.
 use std::time::Duration;
 
-use crate::adapter::{AdapterCaps, ApprovalDecision, SendMode};
+use crate::adapter::{AdapterCaps, ApprovalDecision, PermissionLevel, SendMode};
 use crate::event::{ThreadEvent, TurnOrigin, TurnStatus};
 use crate::testing::{FakeDeps, ScriptStep, agent_message_local, command_request, harness, input, pid, text_delta_local};
 use crate::thread::{StartThreadRequest, ThreadFilter, ThreadStatus};
@@ -86,6 +86,22 @@ async fn set_model_restarts_with_resume_when_the_adapter_cannot_switch() {
     h.svc.send(&t.id, input("next"), SendMode::Queue).await.unwrap();
     h.settle().await;
     assert_eq!(h.calls()[2..], ["set_model:opus", "stop", "start:resume=sess-1", "send:queue:next"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn set_permission_restarts_with_resume_when_the_adapter_cannot_switch() {
+    let h = harness(AdapterCaps::all());
+    let t = h.thread_after_one_turn("sess-1").await;
+    // A change taken back needs nothing.
+    for level in [PermissionLevel::Full, PermissionLevel::Ask] {
+        h.svc.set_permission(&t.id, level).await.unwrap();
+    }
+    h.svc.send(&t.id, input("same"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    h.svc.set_permission(&t.id, PermissionLevel::Auto).await.unwrap();
+    h.svc.send(&t.id, input("next"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.calls()[2..], ["send:queue:same", "stop", "start:resume=sess-1", "send:queue:next"]);
 }
 
 #[tokio::test(start_paused = true)]

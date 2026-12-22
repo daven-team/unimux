@@ -81,6 +81,24 @@ fn fake_providers_get_their_id_and_the_scenario_of_the_app_env() {
 }
 
 #[test]
+fn the_agent_binary_stands_next_to_the_cli() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = |name: &str| dir.path().join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+    let (cli, agent) = (file("vibe"), file("vibe-acp"));
+    std::fs::write(&cli, "").unwrap();
+    assert_eq!(agent_binary(&cli, "vibe-acp"), None);
+    std::fs::write(&agent, "").unwrap();
+    assert_eq!(agent_binary(&cli, "vibe-acp"), Some(agent.clone()));
+    assert_eq!(agent_binary(&agent, "vibe-acp"), Some(agent.clone()), "the user's own path may name it");
+    #[cfg(unix)]
+    {
+        let bin = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(&cli, bin.path().join("vibe")).unwrap();
+        assert_eq!(agent_binary(&bin.path().join("vibe"), "vibe-acp"), Some(agent));
+    }
+}
+
+#[test]
 fn the_account_home_is_the_live_login_of_the_app_env() {
     let env = |name: &str| match name {
         "CLAUDE_CONFIG_DIR" => Some(" C:/work/.claude ".to_string()),

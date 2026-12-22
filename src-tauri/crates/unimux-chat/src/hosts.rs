@@ -13,6 +13,8 @@ use std::sync::{Arc, Weak};
 
 use parking_lot::Mutex;
 
+use crate::acp::AcpPool;
+
 /// What two sessions must share to share a process.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct HostKey {
@@ -113,7 +115,7 @@ impl HostPool {
 #[derive(Debug, Default)]
 pub struct HostPools {
     pub codex: HostPool,
-    pub acp: HostPool,
+    pub acp: AcpPool,
     pub pi: HostPool,
 }
 
@@ -146,7 +148,7 @@ mod tests {
         pools.codex.insert(key("/a", &[]), &host);
         assert!(Arc::ptr_eq(&pools.codex.get::<String>(&key("/a", &[])).unwrap(), &host));
         assert!(pools.codex.get::<String>(&key("/b", &[])).is_none());
-        assert!(pools.acp.get::<String>(&key("/a", &[])).is_none());
+        assert!(pools.pi.get::<String>(&key("/a", &[])).is_none());
         drop(host);
         assert!(pools.codex.get::<String>(&key("/a", &[])).is_none());
         let next = Arc::new("next".to_string());

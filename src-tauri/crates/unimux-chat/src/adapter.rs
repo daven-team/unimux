@@ -92,6 +92,8 @@ pub struct SessionSpec {
     pub provider: ProviderId,
     pub binary: PathBuf,
     pub cwd: PathBuf,
+    /// The project's folder: `cwd`, except for a thread in a worktree. Processes shared by a project run here.
+    pub project_root: PathBuf,
     pub extra_roots: Vec<PathBuf>,
     pub model: Option<String>,
     pub permission: PermissionLevel,
@@ -116,6 +118,7 @@ impl fmt::Debug for SessionSpec {
             .field("provider", &self.provider)
             .field("binary", &self.binary)
             .field("cwd", &self.cwd)
+            .field("project_root", &self.project_root)
             .field("extra_roots", &self.extra_roots)
             .field("model", &self.model)
             .field("permission", &self.permission)
@@ -179,10 +182,19 @@ pub trait ProviderAdapter: Send {
     fn caps(&self) -> AdapterCaps;
     fn start(&mut self, spec: SessionSpec, events: Arc<dyn EventSink>) -> BoxFuture<'_, Result<SessionStarted, ChatError>>;
     fn send(&mut self, input: UserInput, mode: SendMode) -> BoxFuture<'_, Result<(), ChatError>>;
+    /// The messages of [`SendMode::Steer`] the agent never got, oldest first; the actor takes them when a turn or the
+    /// session ends and queues them for the next turn.
+    fn take_unsent(&mut self) -> Vec<UserInput> {
+        Vec::new()
+    }
     fn interrupt(&mut self) -> BoxFuture<'_, Result<(), ChatError>>;
     fn respond(&mut self, request: RequestId, decision: ApprovalDecision) -> BoxFuture<'_, Result<(), ChatError>>;
     /// `Ok(false)`: the model is applied by a restart with resume.
     fn set_model(&mut self, model: Option<String>) -> BoxFuture<'_, Result<bool, ChatError>>;
+    /// `Ok(false)`: the level is applied by a restart with resume.
+    fn set_permission(&mut self, _level: PermissionLevel) -> BoxFuture<'_, Result<bool, ChatError>> {
+        Box::pin(std::future::ready(Ok(false)))
+    }
     fn stop(&mut self) -> BoxFuture<'_, ()>;
     /// Parser counters and similar for the diagnostics view (redacted by the caller).
     fn diagnostics(&self) -> String {
@@ -265,6 +277,7 @@ mod tests {
             provider: ProviderId::new("claude").unwrap(),
             binary: PathBuf::from("claude"),
             cwd: PathBuf::from("."),
+            project_root: PathBuf::from("."),
             extra_roots: vec![],
             model: None,
             permission: PermissionLevel::Ask,

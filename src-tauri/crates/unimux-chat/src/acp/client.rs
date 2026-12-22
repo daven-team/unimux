@@ -1,0 +1,1273 @@
+//! The ACP client (spec 5.5.6). [`AcpHost`] is one agent process with its connection, shared by the threads of a provider,
+//! account home, project and environment; it routes what the agent sends by session id. [`AcpAdapter`] is one session on it.
+//!
+//! The agent's messages are handled one at a time in the order they arrive, and so are the answers to `session/new`,
+//! `session/load` and `session/prompt`: a turn ends only after its last update.
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Weak};
+use std::time::Duration;
+
+use agent_client_protocol::schema::ProtocolVersion;
+use agent_client_protocol::v1::{ConnectionTo, Responder, schema};
+use agent_client_protocol::{Agent, Client, Error, Lines, UntypedMessage};
+use base64::Engine;
+use futures::future::{BoxFuture, ready};
+use parking_lot::Mutex;
+use serde::Serialize;
+use serde_json::{Value, json};
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
+use tokio::sync::{oneshot, watch};
+use unimux_exec::{ChildHandle, LineReader, MAX_LINE, PipedOptions, spawn_piped};
+use unimux_providers::ProviderId;
+use unimux_providers::flavor::{AgentLaunch, agent_argv};
+
+use super::RpcError;
+use super::bridge::{mcp_servers_for, write_bridge_file};
+use super::flavor::{AcpFlavor, SteerSupport, UsageSource, credits_window, flavor_for, mode_for};
+use super::fs::FsGate;
+use super::map::{AcpMapper, permission_request};
+use crate::adapter::{
+    AdapterCaps, ApprovalDecision, Attachment, AttachmentKind, ChatError, ChatErrorCode, EventSink, PermissionLevel,
+    ProviderAdapter, SendMode, SessionSpec, SessionStarted, UserInput,
+};
+use crate::event::{ApprovalOption, FailKind, NoticeLevel, OptionKind, SessionEndReason, ThreadEvent, TurnOrigin, TurnStatus};
+use crate::factory::AdapterContext;
+use crate::hosts::{HostKey, env_hash};
+use crate::ids::{RequestId, ThreadId, TurnId};
+use crate::notices;
+use crate::redact::redact;
+use crate::service::ChatDeps;
+use crate::store::ChatDirs;
+
+/// A cold start through npm takes seconds; an agent that says nothing for this long is not one.
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(60);
+/// `session/new` and `session/load` (which replays the whole conversation first).
+const SESSION_TIMEOUT: Duration = Duration::from_secs(120);
+/// Mode and model changes.
+const CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long an agent that ended at its start gets to say why.
+const LAST_WORDS: Duration = Duration::from_millis(500);
+/// How long a cancelled prompt may take to end before the session is stopped instead.
+const CANCEL_GRACE: Duration = Duration::from_secs(10);
+/// A larger image goes to the agent as a link.
+const MAX_IMAGE: u64 = 5 * 1024 * 1024;
+
+const AUTH_REQUIRED: i32 = -32000;
+/// `quota_exceeded` of the ACP schema.
+const QUOTA_EXCEEDED: i32 = -32003;
+
+/// The live hosts by key. Each key has its own lock, so two threads starting together share one process.
+#[derive(Debug, Default)]
+pub struct AcpPool {
+    hosts: Mutex<HashMap<HostKey, Arc<tokio::sync::Mutex<Weak<AcpHost>>>>>,
+}
+
+impl AcpPool {
+    /// The live host of `key`, else the one `start` makes.
+    async fn get(
+        &self,
+        key: HostKey,
+        start: impl Future<Output = Result<AcpHost, ChatError>>,
+    ) -> Result<Arc<AcpHost>, ChatError> {
+        let slot = {
+            let mut hosts = self.hosts.lock();
+            // A slot someone holds is starting or being read.
+            hosts.retain(|_, slot| slot.try_lock().map_or(true, |host| host.strong_count() > 0));
+            hosts.entry(key).or_default().clone()
+        };
+        let mut held = slot.lock().await;
+        if let Some(host) = held.upgrade().filter(|h| !h.shared.closed.load(Ordering::SeqCst)) {
+            return Ok(host);
+        }
+        let host = Arc::new(start.await?);
+        *held = Arc::downgrade(&host);
+        Ok(host)
+    }
+}
+
+/// What an agent process is started from.
+#[derive(Clone, Copy)]
+pub(super) struct AgentStart<'a> {
+    pub provider: &'a ProviderId,
+    pub binary: &'a Path,
+    /// Where it runs: the project's folder (each session has its own `cwd`).
+    pub root: &'a Path,
+    pub env: &'a [(String, String)],
+    /// The account's CLI home, when it is known.
+    pub home: Option<&'a Path>,
+}
+
+/// One agent process and its connection. Dropping it ends both.
+pub struct AcpHost {
+    cx: ConnectionTo<Agent>,
+    shared: Arc<Shared>,
+    /// The answer to `initialize`: `agentCapabilities`, `authMethods`, `agentInfo`.
+    initialize: Value,
+    /// Dropped with the host: the connection's task ends.
+    _stop: oneshot::Sender<()>,
+    child: Option<Child>,
+}
+
+struct Child {
+    handle: ChildHandle,
+    command: String,
+}
+
+/// What the connection's handlers and the sessions share.
+#[derive(Default)]
+struct Shared {
+    routes: Mutex<HashMap<String, Arc<Route>>>,
+    /// What no session took, by method.
+    counts: Mutex<BTreeMap<String, u64>>,
+    /// Lines over [`MAX_LINE`].
+    long_lines: AtomicU64,
+    /// Lines that are not JSON objects (agents print banners and warnings).
+    other_lines: AtomicU64,
+    closed: AtomicBool,
+}
+
+/// One session of a thread.
+struct Route {
+    thread: ThreadId,
+    provider: ProviderId,
+    flavor: AcpFlavor,
+    sink: Arc<dyn EventSink>,
+    gate: FsGate,
+    state: Mutex<RouteState>,
+    /// A prompt runs.
+    prompting: watch::Sender<bool>,
+}
+
+struct RouteState {
+    mapper: AcpMapper,
+    /// The adapter still wants events.
+    live: bool,
+    /// `session/load` replays the past, which the thread has already.
+    replaying: bool,
+    /// The running prompt was cancelled: nothing asks the user any more.
+    cancelled: bool,
+    /// Prompts for the running turn, sent one by one as the one before ends ([`SteerSupport::Deferred`]). What is left when
+    /// the turn ends goes back to the actor's queue ([`ProviderAdapter::take_unsent`]).
+    held: VecDeque<Prompt>,
+    /// Permission requests on screen.
+    pending: HashMap<RequestId, Pending>,
+    next_request: u64,
+}
+
+/// A message and the `session/prompt` made of it.
+struct Prompt {
+    input: UserInput,
+    request: UntypedMessage,
+}
+
+struct Pending {
+    responder: Responder<Value>,
+    /// The options the agent knows.
+    options: Vec<ApprovalOption>,
+    /// The tool call it is about.
+    call: String,
+}
+
+fn acp_error(e: RpcError) -> Error {
+    Error::new(i32::try_from(e.code).unwrap_or(-32603), e.message).data(e.data)
+}
+
+/// A permission request without an answer.
+fn no_answer() -> Value {
+    json!({ "outcome": { "outcome": "cancelled" } })
+}
+
+/// The agent's words about an error, with the details agents put in `data`.
+fn describe(e: &Error) -> String {
+    let details = e.data.as_ref().and_then(|d| {
+        d.as_str().or_else(|| ["details", "message", "error"].iter().find_map(|k| d[k].as_str())).filter(|t| !t.is_empty())
+    });
+    match details {
+        Some(details) if details != e.message => format!("{}: {details}", e.message),
+        _ => e.message.clone(),
+    }
+}
+
+/// The connection ended before the answer came.
+fn is_lost(e: &Error) -> bool {
+    agent_client_protocol::is_connection_terminated(e) || agent_client_protocol::is_incoming_transport_closed(e)
+}
+
+fn exited() -> ChatError {
+    ChatError::new(ChatErrorCode::ProcessExited, "the agent process ended")
+}
+
+fn chat_error(e: &Error) -> ChatError {
+    if is_lost(e) {
+        return exited();
+    }
+    let code = if i32::from(e.code) == AUTH_REQUIRED { ChatErrorCode::SignedOut } else { ChatErrorCode::Failed };
+    ChatError::new(code, describe(e))
+}
+
+/// The start error of an agent that does not trust the folder; the actor turns it into the notice.
+fn untrusted() -> ChatError {
+    ChatError::new(ChatErrorCode::Refused, notices::FOLDER_NOT_TRUSTED)
+}
+
+/// Why a session did not open; `code` is the agent's error code (0: it did not answer).
+struct OpenError {
+    code: i64,
+    error: ChatError,
+}
+
+impl From<ChatError> for OpenError {
+    fn from(error: ChatError) -> OpenError {
+        OpenError { code: 0, error }
+    }
+}
+
+impl From<&Error> for OpenError {
+    fn from(e: &Error) -> OpenError {
+        OpenError { code: i32::from(e.code).into(), error: chat_error(e) }
+    }
+}
+
+fn message(method: &str, params: impl Serialize) -> Result<UntypedMessage, ChatError> {
+    UntypedMessage::new(method, params).map_err(|e| chat_error(&e))
+}
+
+impl Shared {
+    fn count(&self, what: &str) {
+        *self.counts.lock().entry(what.to_string()).or_default() += 1;
+    }
+
+    fn route(&self, params: &Value) -> Option<Arc<Route>> {
+        self.routes.lock().get(params["sessionId"].as_str()?).cloned()
+    }
+
+    fn on_notification(&self, method: &str, params: &Value) {
+        match self.route(params) {
+            Some(route) => route.on_notification(method, params),
+            None => self.count(method),
+        }
+    }
+
+    fn on_request(&self, m: UntypedMessage, responder: Responder<Value>) {
+        let UntypedMessage { method, params, .. } = m;
+        // Answering fails only when the connection is gone.
+        let _ = match (method.as_str(), self.route(&params)) {
+            ("session/request_permission", Some(route)) => return route.ask(&params, responder),
+            ("fs/read_text_file" | "fs/write_text_file", Some(route)) => {
+                // Off the connection's task: the agent's other sessions go on while a slow disk answers.
+                tokio::task::spawn_blocking(move || {
+                    let _ = match route.file_request(&method, &params) {
+                        Ok(result) => responder.respond(result),
+                        Err(e) => responder.respond_with_error(acp_error(e)),
+                    };
+                });
+                return;
+            }
+            ("session/request_permission" | "fs/read_text_file" | "fs/write_text_file", None) => {
+                self.count(&method);
+                responder.respond_with_error(acp_error(RpcError::invalid_params("unknown session")))
+            }
+            _ => {
+                self.count(&method);
+                responder.respond_with_error(Error::method_not_found())
+            }
+        };
+    }
+
+    /// The connection ended: every session still in use crashed.
+    fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+        let routes: Vec<_> = self.routes.lock().drain().map(|(_, route)| route).collect();
+        for route in routes {
+            route.crashed();
+        }
+    }
+}
+
+impl Route {
+    fn new(spec: &SessionSpec, sink: Arc<dyn EventSink>, replaying: bool) -> Arc<Route> {
+        let roots = std::iter::once(&spec.cwd).chain(&spec.extra_roots).cloned().collect();
+        Arc::new(Route {
+            thread: spec.thread.clone(),
+            provider: spec.provider.clone(),
+            flavor: flavor_for(spec.provider.as_str()),
+            sink,
+            gate: FsGate::new(roots),
+            state: Mutex::new(RouteState {
+                mapper: AcpMapper::with_clock(unimux_core::time::now_ms),
+                live: true,
+                replaying,
+                cancelled: false,
+                held: VecDeque::new(),
+                pending: HashMap::new(),
+                next_request: 0,
+            }),
+            prompting: watch::channel(false).0,
+        })
+    }
+
+    /// Sends events in order; call it with the state locked.
+    fn emit(&self, events: Vec<ThreadEvent>) {
+        for event in events {
+            self.sink.emit(&self.thread, event);
+        }
+    }
+
+    fn on_notification(&self, method: &str, params: &Value) {
+        let mut state = self.state.lock();
+        if state.replaying {
+            state.mapper.on_replayed(params);
+        } else if state.live {
+            let events = state.mapper.on_notification(method, params);
+            self.emit(events);
+        }
+    }
+
+    /// Puts a permission request on screen; the answer comes through [`Route::answer`].
+    fn ask(&self, params: &Value, responder: Responder<Value>) {
+        let mut state = self.state.lock();
+        if state.live {
+            // The request may be the first the agent says about the call.
+            let events = state.mapper.on_permission(params);
+            self.emit(events);
+        }
+        let mut request = permission_request(&state.mapper.describe_permission(params));
+        if !state.live || state.cancelled || request.options.is_empty() {
+            let _ = responder.respond(no_answer());
+            return;
+        }
+        state.next_request += 1;
+        request.request_id = RequestId(format!("acp-{}", state.next_request));
+        let call = params["toolCall"]["toolCallId"].as_str().unwrap_or_default().to_string();
+        let pending = Pending { responder, options: request.options.clone(), call };
+        state.pending.insert(request.request_id.clone(), pending);
+        self.emit(vec![ThreadEvent::Approval { request }]);
+    }
+
+    /// The user's answer. A request that is gone (cancelled, the turn ended) needs none.
+    fn answer(&self, request: &RequestId, option: String) {
+        let mut state = self.state.lock();
+        let Some(Pending { responder, options, call }) = state.pending.remove(request) else { return };
+        let picked = options.iter().find(|o| o.id == option);
+        if picked.is_some_and(|o| o.kind != OptionKind::Deny) {
+            state.mapper.on_allowed(&call);
+        }
+        let _ = responder.respond(match picked {
+            Some(_) => json!({ "outcome": { "outcome": "selected", "optionId": option } }),
+            None => no_answer(),
+        });
+    }
+
+    fn file_request(&self, method: &str, params: &Value) -> Result<Value, RpcError> {
+        let text = |key: &str| params[key].as_str().ok_or_else(|| RpcError::invalid_params(format!("missing `{key}`")));
+        let number = |key: &str| params[key].as_u64().map(|n| u32::try_from(n).unwrap_or(u32::MAX));
+        if method == "fs/read_text_file" {
+            return Ok(json!({ "content": self.gate.read(text("path")?, number("line"), number("limit"))? }));
+        }
+        if !self.state.lock().live {
+            return Err(RpcError::invalid_params("the session is closed"));
+        }
+        let change = self.gate.write(text("path")?, text("content")?)?;
+        let mut state = self.state.lock();
+        if state.live {
+            let events = state.mapper.on_file_written(change);
+            self.emit(events);
+        }
+        Ok(json!({}))
+    }
+
+    /// Sends `prompt`, or holds it while another runs. The lock keeps this apart from [`Route::prompt_ended`], whose
+    /// `turnEnded` may bring the next prompt before it is through.
+    fn prompt(self: &Arc<Self>, cx: &ConnectionTo<Agent>, prompt: Prompt, mode: SendMode) -> Result<(), ChatError> {
+        let mut state = self.state.lock();
+        // Held ones without a running prompt wait for the actor to take them: this one stays behind them.
+        if *self.prompting.borrow() || (mode == SendMode::Steer && !state.held.is_empty()) {
+            state.held.push_back(prompt);
+            return Ok(());
+        }
+        state.cancelled = false;
+        if mode == SendMode::Steer {
+            // The turn it was meant for just ended.
+            self.emit(vec![ThreadEvent::TurnStarted { turn_id: TurnId(String::new()), origin: TurnOrigin::User }]);
+        }
+        self.send_prompt(cx, prompt.request).map_err(|e| chat_error(&e))?;
+        self.prompting.send_replace(true);
+        Ok(())
+    }
+
+    /// Call it with the state locked.
+    fn send_prompt(self: &Arc<Self>, cx: &ConnectionTo<Agent>, prompt: UntypedMessage) -> Result<(), Error> {
+        let (route, connection) = (self.clone(), cx.clone());
+        cx.prepare_request(prompt).on_receiving_result(move |result| {
+            route.prompt_ended(&connection, result);
+            ready(Ok(()))
+        })
+    }
+
+    /// The answer to `session/prompt`: the turn is over, unless a held prompt goes on with it. A lost connection is reported
+    /// by [`Route::crashed`].
+    fn prompt_ended(self: &Arc<Self>, cx: &ConnectionTo<Agent>, result: Result<Value, Error>) {
+        let status = match &result {
+            Ok(answer) if answer["stopReason"] == "cancelled" => TurnStatus::Interrupted,
+            Ok(_) => TurnStatus::Completed,
+            Err(e) if is_lost(e) => return,
+            Err(e) => {
+                let kind = match i32::from(e.code) {
+                    AUTH_REQUIRED => FailKind::Auth,
+                    QUOTA_EXCEEDED => FailKind::Limit,
+                    _ => FailKind::Provider,
+                };
+                TurnStatus::Failed { kind, message: describe(e) }
+            }
+        };
+        let mut state = self.state.lock();
+        self.drop_requests(&mut state);
+        let mut events = state.mapper.finish_turn();
+        if status == TurnStatus::Completed
+            && state.live
+            && !state.cancelled
+            && let Some(next) = state.held.front()
+        {
+            self.emit(events);
+            // Fails only when the connection is gone, which ends the turn.
+            if self.send_prompt(cx, next.request.clone()).is_ok() {
+                state.held.pop_front();
+            }
+            return;
+        }
+        state.cancelled = false;
+        events.push(ThreadEvent::TurnEnded { turn_id: TurnId(String::new()), status, duration_ms: 0 });
+        if state.live {
+            self.emit(events);
+            self.ask_limits(cx);
+        }
+        self.prompting.send_replace(false);
+    }
+
+    /// Asks an agent that has a method for it how much of the account is used. A build without the method says nothing.
+    fn ask_limits(self: &Arc<Self>, cx: &ConnectionTo<Agent>) {
+        let Some(method) = self.flavor.ext_limits else { return };
+        let Ok(request) = UntypedMessage::new(method, json!({})) else { return };
+        let route = self.clone();
+        let _ = cx.prepare_request(request).on_receiving_result(move |result| {
+            let window = result.ok().as_ref().and_then(credits_window);
+            let mut state = route.state.lock();
+            match window {
+                Some(window) if state.live => {
+                    route.emit(vec![ThreadEvent::Limits { provider: route.provider.clone(), windows: vec![window] }]);
+                }
+                Some(_) => {}
+                None => state.mapper.count(method),
+            }
+            ready(Ok(()))
+        });
+    }
+
+    fn drop_requests(&self, state: &mut RouteState) {
+        for (_, pending) in state.pending.drain() {
+            let _ = pending.responder.respond(no_answer());
+        }
+    }
+
+    fn crashed(&self) {
+        let mut state = self.state.lock();
+        state.pending.clear();
+        if std::mem::take(&mut state.live) {
+            let mut events = state.mapper.finish_turn();
+            events.push(ThreadEvent::SessionEnded { reason: SessionEndReason::Crashed });
+            self.emit(events);
+        }
+        self.prompting.send_replace(false);
+    }
+}
+
+/// The agent's stdout as JSON lines: too long lines and whatever is not an object are skipped and counted.
+fn incoming<R: AsyncRead + Send + Unpin + 'static>(
+    stdout: R,
+    shared: Arc<Shared>,
+) -> impl futures::Stream<Item = std::io::Result<String>> + Send + 'static {
+    futures::stream::unfold((LineReader::new(stdout, MAX_LINE), shared), |(mut reader, shared)| async move {
+        loop {
+            let line = reader.next_line().await;
+            shared.long_lines.store(reader.skipped(), Ordering::Relaxed);
+            // A read error is the end of the pipe: the process is gone.
+            let line = line?.ok()?;
+            if line.trim_start().starts_with('{') && serde_json::from_str::<serde::de::IgnoredAny>(&line).is_ok() {
+                return Some((Ok(line), (reader, shared)));
+            }
+            if !line.trim().is_empty() {
+                shared.other_lines.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    })
+}
+
+fn outgoing<W: AsyncWrite + Send + Unpin + 'static>(
+    stdin: W,
+) -> impl futures::Sink<String, Error = std::io::Error> + Send + 'static {
+    futures::sink::unfold(stdin, |mut stdin, mut line: String| async move {
+        line.push('\n');
+        stdin.write_all(line.as_bytes()).await?;
+        stdin.flush().await?;
+        Ok(stdin)
+    })
+}
+
+impl AcpHost {
+    /// Starts the agent and shakes hands.
+    pub(super) async fn spawn(start: AgentStart<'_>, deps: &dyn ChatDeps) -> Result<AcpHost, ChatError> {
+        let AgentStart { provider, binary, root, env, home } = start;
+        let failed = |message: String| ChatError::new(ChatErrorCode::Failed, message);
+        let launch = AgentLaunch { cwd: root, model: None, resume: None, extra: &[] };
+        let argv = deps.descriptor(provider).and_then(|d| agent_argv(&d, &launch));
+        let argv =
+            argv.ok_or_else(|| ChatError::new(ChatErrorCode::Refused, format!("{} has no Agent mode", provider.as_str())))?;
+        // Without a known home the agent uses its own default.
+        let args: Vec<String> = argv[1..]
+            .iter()
+            .filter_map(|a| match home {
+                Some(home) => Some(a.replace("{accountHome}", &home.to_string_lossy())),
+                None => (!a.contains("{accountHome}")).then(|| a.clone()),
+            })
+            .collect();
+        let program = unimux_agents::launch::direct::piped_program(binary, &args)
+            .ok_or_else(|| failed(format!("{} cannot be started safely", binary.display())))?;
+        let options = PipedOptions {
+            cwd: Some(root.to_path_buf()),
+            extra_env: env.iter().map(|(k, v)| (k.into(), v.into())).collect(),
+            ..PipedOptions::default()
+        };
+        let (stdin, stdout, mut handle) = spawn_piped(&program, &options).map_err(|e| failed(e.to_string()))?.split();
+        let command = format!("{} {}", binary.display(), args.join(" "));
+        match AcpHost::connect(stdout, stdin).await {
+            Ok(host) => Ok(AcpHost { child: Some(Child { handle, command }), ..host }),
+            Err(mut e) => {
+                if e.code == ChatErrorCode::ProcessExited {
+                    // The end of stdout may come before the words on stderr.
+                    let words = async {
+                        let _ = handle.wait().await;
+                        while handle.stderr_tail().is_empty() {
+                            tokio::time::sleep(Duration::from_millis(10)).await;
+                        }
+                    };
+                    let _ = tokio::time::timeout(LAST_WORDS, words).await;
+                }
+                // The agent's last words say why (a missing node version, a broken config).
+                let secrets: Vec<String> = env.iter().map(|(_, v)| v.clone()).filter(|v| v.len() >= 8).collect();
+                let stderr = redact(&handle.stderr_tail(), &secrets);
+                let flavor = flavor_for(provider.as_str());
+                if flavor.is_untrusted(&stderr) || flavor.is_untrusted(&e.message) {
+                    return Err(untrusted());
+                }
+                if let Some(line) = stderr.lines().rev().map(str::trim).find(|l| !l.is_empty())
+                    && e.code == ChatErrorCode::ProcessExited
+                {
+                    e.message = format!("{}: {line}", e.message);
+                }
+                Err(e)
+            }
+        }
+    }
+
+    /// The connection over an agent's pipes, after `initialize`.
+    async fn connect(
+        stdout: impl AsyncRead + Send + Unpin + 'static,
+        stdin: impl AsyncWrite + Send + Unpin + 'static,
+    ) -> Result<AcpHost, ChatError> {
+        let shared = Arc::new(Shared::default());
+        let transport = Lines::new(outgoing(stdin), incoming(stdout, shared.clone()));
+        let (cx_tx, cx_rx) = oneshot::channel();
+        let (stop_tx, stop_rx) = oneshot::channel::<()>();
+        let (notified, requested, ended) = (shared.clone(), shared.clone(), shared.clone());
+        tokio::spawn(async move {
+            let builder = Client
+                .v1()
+                .name("unimux")
+                .on_receive_notification(
+                    async move |m: UntypedMessage, _cx| {
+                        notified.on_notification(&m.method, &m.params);
+                        Ok(())
+                    },
+                    agent_client_protocol::on_receive_notification!(),
+                )
+                .on_receive_request(
+                    async move |m: UntypedMessage, responder: Responder<Value>, _cx| {
+                        requested.on_request(m, responder);
+                        Ok(())
+                    },
+                    agent_client_protocol::on_receive_request!(),
+                );
+            // An error is a connection that ended, like the end of the agent's stdout.
+            let _ = builder
+                .connect_with(transport, async move |cx: ConnectionTo<Agent>| {
+                    let _ = cx_tx.send(cx.clone());
+                    tokio::select! {
+                        _ = stop_rx => {}
+                        () = cx.incoming_closed() => {}
+                    }
+                    Ok(())
+                })
+                .await;
+            ended.close();
+        });
+        let cx = cx_rx.await.map_err(|_| exited())?;
+        let hello = schema::InitializeRequest::new(ProtocolVersion::V1)
+            .client_capabilities(
+                schema::ClientCapabilities::new()
+                    .fs(schema::FileSystemCapabilities::new().read_text_file(true).write_text_file(true))
+                    .terminal(false),
+            )
+            .client_info(schema::Implementation::new("unimux", env!("CARGO_PKG_VERSION")).title("unimux".to_string()));
+        let answer = tokio::time::timeout(HANDSHAKE_TIMEOUT, cx.send_request(message("initialize", hello)?).block_task());
+        let initialize = match answer.await {
+            Ok(Ok(initialize)) => initialize,
+            Ok(Err(e)) => {
+                // The crate refuses every other version itself and says so in `data`.
+                let version = e.data.as_ref().and_then(Value::as_str).is_some_and(|d| d.contains("ACP protocol version"));
+                let mut error = chat_error(&e);
+                if version {
+                    error.code = ChatErrorCode::VersionBlocked;
+                }
+                return Err(error);
+            }
+            Err(_) => return Err(no_reply("initialize")),
+        };
+        Ok(AcpHost { cx, shared, initialize, _stop: stop_tx, child: None })
+    }
+
+    fn capability(&self, pointer: &str) -> bool {
+        let value = self.initialize["agentCapabilities"].pointer(pointer);
+        value.is_some_and(|v| v == true)
+    }
+
+    async fn control(&self, method: &str, params: Value) -> Result<Value, ChatError> {
+        self.call(method, params, CONTROL_TIMEOUT).await
+    }
+
+    pub(super) async fn call(&self, method: &str, params: impl Serialize, limit: Duration) -> Result<Value, ChatError> {
+        let sent = self.cx.send_request(message(method, params)?);
+        match tokio::time::timeout(limit, sent.block_task()).await {
+            Ok(result) => result.map_err(|e| chat_error(&e)),
+            Err(_) => Err(no_reply(method)),
+        }
+    }
+
+    /// Opens a session for `route` with the MCP servers `mcp`: loads `resume`, else makes a new one. Its id and state (modes,
+    /// models, options).
+    async fn open(
+        &self,
+        route: &Arc<Route>,
+        resume: Option<&str>,
+        cwd: &Path,
+        mcp: &[Value],
+    ) -> Result<(String, Value), OpenError> {
+        let mut request = match resume {
+            Some(id) => message("session/load", schema::LoadSessionRequest::new(id.to_string(), cwd))?,
+            None => message("session/new", schema::NewSessionRequest::new(cwd))?,
+        };
+        request.params["mcpServers"] = json!(mcp);
+        let method = request.method.clone();
+        // A loaded session replays its past before the answer; the updates of a new one start after it.
+        if let Some(id) = resume {
+            self.shared.routes.lock().insert(id.to_string(), route.clone());
+        }
+        let (tx, rx) = oneshot::channel();
+        let (shared, opened, resumed) = (self.shared.clone(), route.clone(), resume.map(str::to_string));
+        let sent = self.cx.prepare_request(request).on_receiving_result(move |result| {
+            let result = result.map_err(|e| OpenError::from(&e)).and_then(|state: Value| {
+                let id = resumed.or_else(|| state["sessionId"].as_str().map(str::to_string));
+                let id = id.ok_or_else(|| ChatError::new(ChatErrorCode::Failed, "the agent gave the session no id"))?;
+                Ok((id, state))
+            });
+            let mut state = opened.state.lock();
+            state.replaying = false;
+            if let Ok((id, _)) = &result
+                && state.live
+            {
+                shared.routes.lock().insert(id.clone(), opened.clone());
+            }
+            drop(state);
+            let _ = tx.send(result);
+            ready(Ok(()))
+        });
+        let result = match sent {
+            Err(e) => Err(OpenError::from(&e)),
+            Ok(()) => match tokio::time::timeout(SESSION_TIMEOUT, rx).await {
+                Ok(answer) => answer.unwrap_or_else(|_| Err(exited().into())),
+                Err(_) => Err(no_reply(&method).into()),
+            },
+        };
+        if result.is_err() {
+            self.leave(route, resume.unwrap_or_default());
+        }
+        result
+    }
+
+    /// Nobody listens to session `id` of `route` any more.
+    fn leave(&self, route: &Arc<Route>, id: &str) {
+        route.state.lock().live = false;
+        let mut routes = self.shared.routes.lock();
+        if routes.get(id).is_some_and(|r| Arc::ptr_eq(r, route)) {
+            routes.remove(id);
+        }
+    }
+
+    /// Opens the session of `spec`, following the agent's rules: a forgotten session is replaced by a new one, and a missing
+    /// sign-in is asked about again where it may only mean that the agent is offline.
+    async fn open_for(&self, spec: &SessionSpec, sink: &Arc<dyn EventSink>, mcp: &[Value]) -> Result<Opened, ChatError> {
+        let flavor = flavor_for(spec.provider.as_str());
+        let mut resume = spec.resume.as_deref().filter(|_| self.capability("/loadSession"));
+        let mut waits = flavor.auth_recheck.iter();
+        loop {
+            let route = Route::new(spec, sink.clone(), resume.is_some());
+            let e = match self.open(&route, resume, &spec.cwd, mcp).await {
+                Ok((id, state)) if no_sign_in(&flavor, &state) => {
+                    self.leave(&route, &id);
+                    ChatError::new(ChatErrorCode::SignedOut, "the agent offers no models").into()
+                }
+                Ok((id, state)) => return Ok(Opened { route, id, state, resumed: resume.is_some() }),
+                Err(e) => e,
+            };
+            if resume.is_some() && flavor.lost_session_codes.contains(&e.code) {
+                resume = None;
+            } else if e.error.code == ChatErrorCode::SignedOut
+                && let Some(wait) = waits.next()
+            {
+                tokio::time::sleep(*wait).await;
+            } else if flavor.is_untrusted(&e.error.message) {
+                return Err(untrusted());
+            } else {
+                return Err(e.error);
+            }
+        }
+    }
+}
+
+/// A session of [`AcpHost::open_for`].
+struct Opened {
+    route: Arc<Route>,
+    id: String,
+    state: Value,
+    /// It is the one that was asked for, not a new one.
+    resumed: bool,
+}
+
+/// Whether the opened session shows that nobody is signed in: it offers a list of models with nothing in it.
+pub(super) fn no_sign_in(flavor: &AcpFlavor, state: &Value) -> bool {
+    flavor.signed_out_when_no_models && choice(state, "model").is_some_and(|c| c.ids.is_empty())
+}
+
+fn no_reply(method: &str) -> ChatError {
+    ChatError::new(ChatErrorCode::Failed, format!("the agent did not answer {method} in time"))
+}
+
+/// What a session lets the client pick, and the call that picks it.
+struct Choice {
+    ids: Vec<String>,
+    current: Option<String>,
+    method: &'static str,
+    /// The params next to `sessionId`; the picked id goes under `key`.
+    params: Value,
+    key: &'static str,
+}
+
+/// The session's modes (`what` = "mode") or models ("model"): its config option of that category, else the older lists.
+fn choice(state: &Value, what: &str) -> Option<Choice> {
+    let texts = |list: Vec<&Value>, key: &str| -> Vec<String> {
+        list.into_iter().filter_map(|o| o[key].as_str().map(str::to_string)).collect()
+    };
+    let mut options = state["configOptions"].as_array().into_iter().flatten();
+    if let Some(option) = options.find(|o| o["category"] == what || o["id"] == what) {
+        // Values may come in groups that hold their own `options`.
+        let values = option["options"].as_array().into_iter().flatten();
+        let flat = values.flat_map(|v| v["options"].as_array().map_or_else(|| vec![v], |group| group.iter().collect()));
+        return Some(Choice {
+            ids: texts(flat.collect(), "value"),
+            current: option["currentValue"].as_str().map(str::to_string),
+            method: "session/set_config_option",
+            params: json!({ "configId": option["id"] }),
+            key: "value",
+        });
+    }
+    let (group, list, id, current, method, key) = match what {
+        "mode" => ("modes", "availableModes", "id", "currentModeId", "session/set_mode", "modeId"),
+        _ => ("models", "availableModels", "modelId", "currentModelId", "session/set_model", "modelId"),
+    };
+    let offered = state[group][list].as_array()?;
+    Some(Choice {
+        ids: texts(offered.iter().collect(), id),
+        current: state[group][current].as_str().map(str::to_string),
+        method,
+        params: json!({}),
+        key,
+    })
+}
+
+struct Session {
+    host: Arc<AcpHost>,
+    route: Arc<Route>,
+    id: String,
+    cwd: PathBuf,
+    /// The answer that opened the session.
+    state: Value,
+    /// The agent definition's instructions, sent with the first message: ACP has no field for them.
+    preface: Option<String>,
+}
+
+impl Session {
+    async fn pick(&self, choice: Choice, id: &str) -> Result<(), ChatError> {
+        if choice.current.as_deref() == Some(id) {
+            return Ok(());
+        }
+        let mut params = choice.params;
+        params["sessionId"] = json!(self.id);
+        params[choice.key] = json!(id);
+        self.host.control(choice.method, params).await.map(|_| ())
+    }
+
+    /// Cancels the running prompt; false when none runs. Checked under the lock [`Route::prompt_ended`] takes: a cancel
+    /// that comes too late must not silence the next turn.
+    fn cancel(&self) -> bool {
+        let mut state = self.route.state.lock();
+        if !*self.route.prompting.borrow() {
+            return false;
+        }
+        state.cancelled = true;
+        // Before the answers to the open requests: an agent that reads those first ends its turn as a completed one. Fails
+        // only when the connection is gone.
+        let _ = self.host.cx.send_notification(schema::CancelNotification::new(self.id.clone()));
+        self.route.drop_requests(&mut state);
+        true
+    }
+}
+
+/// One thread's session on an [`AcpHost`].
+pub struct AcpAdapter {
+    ctx: AdapterContext,
+    session: Option<Session>,
+    /// The diagnostics of the session that ended.
+    last_diagnostics: String,
+}
+
+impl AcpAdapter {
+    pub fn new(ctx: &AdapterContext) -> AcpAdapter {
+        AcpAdapter { ctx: ctx.clone(), session: None, last_diagnostics: String::new() }
+    }
+
+    fn session(&self) -> Result<&Session, ChatError> {
+        self.session.as_ref().ok_or_else(|| ChatError::new(ChatErrorCode::ProcessExited, "no agent session"))
+    }
+
+    async fn open(&mut self, spec: SessionSpec, sink: Arc<dyn EventSink>) -> Result<SessionStarted, ChatError> {
+        let home = self.ctx.deps.account_home(&spec.provider);
+        let key = HostKey {
+            provider: spec.provider.as_str().to_string(),
+            home: home.clone(),
+            root: Some(spec.project_root.clone()),
+            env_hash: env_hash(&spec.env),
+        };
+        let start = AgentStart {
+            provider: &spec.provider,
+            binary: &spec.binary,
+            root: &spec.project_root,
+            env: &spec.env,
+            home: home.as_deref(),
+        };
+        let host = self.ctx.pools.acp.get(key, AcpHost::spawn(start, &*self.ctx.deps)).await?;
+        let dirs = ChatDirs::in_data_dir(&self.ctx.data_dir);
+        let bridge_file = || write_bridge_file(&dirs, &spec.thread, &spec.mcp.url, &spec.mcp.token);
+        let mcp = mcp_servers_for(&host.initialize["agentCapabilities"], &spec.mcp, bridge_file)
+            .map_err(|e| ChatError::new(ChatErrorCode::Failed, format!("the MCP servers of the session: {e}")))?;
+        let Opened { route, id, state, resumed } = host.open_for(&spec, &sink, &mcp).await?;
+        if spec.resume.is_some() && !resumed {
+            let event = ThreadEvent::Notice {
+                level: NoticeLevel::Warning,
+                key: notices::SESSION_EXPIRED.into(),
+                params: BTreeMap::new(),
+            };
+            route.emit(vec![event]);
+        }
+        let preface = spec.instructions.filter(|_| !resumed);
+        let session = self.session.insert(Session { host, route, id, cwd: spec.cwd, state, preface });
+
+        if let Some(choice) = choice(&session.state, "mode")
+            && let Some(mode) = mode_for(spec.permission, &choice.ids).map(str::to_string)
+        {
+            session.pick(choice, &mode).await?;
+        }
+        let models = choice(&session.state, "model");
+        let mut model = models.as_ref().and_then(|c| c.current.clone());
+        if let (Some(choice), Some(wanted)) = (models, spec.model) {
+            session.pick(choice, &wanted).await?;
+            model = Some(wanted);
+        }
+        session.route.state.lock().mapper.set_model(model.as_deref().unwrap_or_default());
+        let provider_session_id = session.id.clone();
+        Ok(SessionStarted { provider_session_id, model, caps: self.caps() })
+    }
+
+    /// Leaves the session: no more events, open requests answered, a running prompt cancelled. The process ends with its
+    /// last session.
+    fn detach(&mut self) {
+        self.last_diagnostics = self.diagnostics();
+        let Some(session) = self.session.take() else { return };
+        session.host.leave(&session.route, &session.id);
+        session.cancel();
+    }
+}
+
+/// `path` as a `file:` URI.
+fn file_uri(path: &Path) -> String {
+    let path = path.to_string_lossy().replace('\\', "/");
+    let mut uri = String::from(match path.as_bytes() {
+        [b'/', b'/', ..] => "file:",
+        [b'/', ..] => "file://",
+        _ => "file:///",
+    });
+    for b in path.bytes() {
+        match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' | b':' => uri.push(char::from(b)),
+            _ => uri.push_str(&format!("%{b:02X}")),
+        }
+    }
+    uri
+}
+
+fn image_mime(attachment: &Attachment) -> Option<String> {
+    if let Some(mime) = attachment.mime.as_ref().filter(|m| m.starts_with("image/")) {
+        return Some(mime.clone());
+    }
+    let ext = Path::new(&attachment.path).extension()?.to_str()?.to_ascii_lowercase();
+    match ext.as_str() {
+        "png" | "gif" | "webp" => Some(format!("image/{ext}")),
+        "jpg" | "jpeg" => Some("image/jpeg".into()),
+        _ => None,
+    }
+}
+
+/// An attachment as a content block: a small image as its data when the agent takes images, else a link.
+async fn attachment_block(attachment: &Attachment, cwd: &Path, images: bool) -> schema::ContentBlock {
+    let path = cwd.join(&attachment.path);
+    if images
+        && attachment.kind == AttachmentKind::Image
+        && let Some(mime) = image_mime(attachment)
+        && tokio::fs::metadata(&path).await.is_ok_and(|m| m.len() <= MAX_IMAGE)
+        && let Ok(bytes) = tokio::fs::read(&path).await
+    {
+        let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+        return schema::ContentBlock::Image(schema::ImageContent::new(data, mime));
+    }
+    let name = path.file_name().map_or_else(|| attachment.path.clone(), |n| n.to_string_lossy().into_owned());
+    schema::ContentBlock::ResourceLink(schema::ResourceLink::new(name, file_uri(&path)))
+}
+
+impl ProviderAdapter for AcpAdapter {
+    fn caps(&self) -> AdapterCaps {
+        let offers = |what: &str| self.session.as_ref().is_some_and(|s| choice(&s.state, what).is_some());
+        let flavor = self.session.as_ref().map(|s| s.route.flavor);
+        AdapterCaps {
+            steer: flavor.is_some_and(|f| f.steer != SteerSupport::None),
+            interrupt: true,
+            resume: self.session.as_ref().is_none_or(|s| s.host.capability("/loadSession")),
+            fork: false,
+            models: offers("model"),
+            approvals: true,
+            usage: flavor.is_some_and(|f| f.usage != UsageSource::None),
+            limits: flavor.is_some_and(|f| f.ext_limits.is_some()),
+            set_mode: offers("mode"),
+        }
+    }
+
+    fn start(&mut self, spec: SessionSpec, events: Arc<dyn EventSink>) -> BoxFuture<'_, Result<SessionStarted, ChatError>> {
+        Box::pin(self.open(spec, events))
+    }
+
+    fn send(&mut self, input: UserInput, mode: SendMode) -> BoxFuture<'_, Result<(), ChatError>> {
+        Box::pin(async move {
+            let preface = self.session.as_mut().and_then(|s| s.preface.take());
+            let session = self.session()?;
+            let images = session.host.capability("/promptCapabilities/image");
+            let texts = preface.into_iter().chain(Some(input.text.clone())).filter(|t| !t.trim().is_empty());
+            let mut prompt: Vec<_> = texts.map(|t| schema::ContentBlock::Text(schema::TextContent::new(t))).collect();
+            for attachment in &input.attachments {
+                prompt.push(attachment_block(attachment, &session.cwd, images).await);
+            }
+            let request = message("session/prompt", schema::PromptRequest::new(session.id.clone(), prompt))?;
+            session.route.prompt(&session.host.cx, Prompt { input, request }, mode)
+        })
+    }
+
+    fn take_unsent(&mut self) -> Vec<UserInput> {
+        let Some(session) = &self.session else { return Vec::new() };
+        session.route.state.lock().held.drain(..).map(|p| p.input).collect()
+    }
+
+    fn interrupt(&mut self) -> BoxFuture<'_, Result<(), ChatError>> {
+        Box::pin(async move {
+            let session = self.session()?;
+            let mut prompting = session.route.prompting.subscribe();
+            if !session.cancel() {
+                return Ok(());
+            }
+            // The turn ends with the prompt's own answer; an agent that ignores the cancel loses its session.
+            match tokio::time::timeout(CANCEL_GRACE, prompting.wait_for(|on| !on)).await {
+                Ok(_) => Ok(()),
+                Err(_) => Err(no_reply("session/cancel")),
+            }
+        })
+    }
+
+    fn respond(&mut self, request: RequestId, decision: ApprovalDecision) -> BoxFuture<'_, Result<(), ChatError>> {
+        Box::pin(async move {
+            self.session()?.route.answer(&request, decision.option_id);
+            Ok(())
+        })
+    }
+
+    /// In place when the agent offers `model`; else a restart, which reports an unknown one.
+    fn set_model(&mut self, model: Option<String>) -> BoxFuture<'_, Result<bool, ChatError>> {
+        Box::pin(async move {
+            let session = self.session()?;
+            let (Some(choice), Some(model)) = (choice(&session.state, "model"), model) else { return Ok(false) };
+            if !choice.ids.contains(&model) {
+                return Ok(false);
+            }
+            // The opening state is stale after a change, so the call is always made.
+            session.pick(Choice { current: None, ..choice }, &model).await?;
+            session.route.state.lock().mapper.set_model(&model);
+            Ok(true)
+        })
+    }
+
+    /// In place when the agent has a mode for `level`; else a restart, which opens the session in the agent's own mode.
+    fn set_permission(&mut self, level: PermissionLevel) -> BoxFuture<'_, Result<bool, ChatError>> {
+        Box::pin(async move {
+            let session = self.session()?;
+            let Some(choice) = choice(&session.state, "mode") else { return Ok(false) };
+            let Some(mode) = mode_for(level, &choice.ids).map(str::to_string) else { return Ok(false) };
+            // As in `set_model`: always called.
+            session.pick(Choice { current: None, ..choice }, &mode).await?;
+            Ok(true)
+        })
+    }
+
+    fn stop(&mut self) -> BoxFuture<'_, ()> {
+        self.detach();
+        Box::pin(ready(()))
+    }
+
+    fn diagnostics(&self) -> String {
+        let Some(session) = &self.session else { return self.last_diagnostics.clone() };
+        let shared = &session.host.shared;
+        let mut lines = Vec::new();
+        if let Some(child) = &session.host.child {
+            lines.push(format!("command: {}", child.command));
+            lines.push(format!("pid: {}", child.handle.pid()));
+        }
+        lines.push(format!("agent: {}", session.host.initialize["agentInfo"]));
+        lines.push(format!("sessions in this process: {}", shared.routes.lock().len()));
+        let (long, other) = (shared.long_lines.load(Ordering::Relaxed), shared.other_lines.load(Ordering::Relaxed));
+        lines.push(format!("lines skipped: {long} too long, {other} not JSON"));
+        lines.push(format!("not shown: {:?}", session.route.state.lock().mapper.counts()));
+        lines.push(format!("without a session: {:?}", shared.counts.lock()));
+        if let Some(child) = &session.host.child {
+            lines.push(format!("stderr:\n{}", child.handle.stderr_tail()));
+        }
+        lines.join("\n")
+    }
+}
+
+impl Drop for AcpAdapter {
+    fn drop(&mut self) {
+        self.detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::io::{AsyncBufReadExt, BufReader, DuplexStream, duplex};
+
+    use super::*;
+
+    /// A connection to an agent that answers `initialize` with `lines` (`$id` is the request's id) and stays open.
+    async fn shake(lines: &'static [&'static str]) -> (Result<AcpHost, ChatError>, DuplexStream) {
+        let (ours_in, theirs_out) = duplex(1 << 16);
+        let (theirs_in, ours_out) = duplex(1 << 16);
+        let agent = tokio::spawn(async move {
+            let mut reader = BufReader::new(theirs_in);
+            let mut line = String::new();
+            reader.read_line(&mut line).await.unwrap();
+            let request: Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(request["params"]["protocolVersion"], 1);
+            assert_eq!(request["params"]["clientCapabilities"]["fs"], json!({ "readTextFile": true, "writeTextFile": true }));
+            assert_eq!(request["params"]["clientInfo"]["name"], "unimux");
+            let mut out = theirs_out;
+            for l in lines {
+                out.write_all(l.replace("$id", &request["id"].to_string()).as_bytes()).await.unwrap();
+                out.write_all(b"\n").await.unwrap();
+            }
+            // It goes on reading, or our next message would end the connection.
+            tokio::spawn(async move { tokio::io::copy(&mut reader, &mut tokio::io::sink()).await });
+            out
+        });
+        let host = AcpHost::connect(ours_in, ours_out).await;
+        (host, agent.await.unwrap())
+    }
+
+    #[tokio::test]
+    async fn another_protocol_version_is_refused() {
+        let (host, _agent) =
+            shake(&[r#"{"jsonrpc":"2.0","id":$id,"result":{"protocolVersion":2,"agentCapabilities":{}}}"#]).await;
+        assert_eq!(host.err().unwrap().code, ChatErrorCode::VersionBlocked);
+    }
+
+    #[tokio::test]
+    async fn a_banner_is_skipped_and_the_end_of_stdout_closes_the_host() {
+        let (host, agent) = shake(&[
+            "Welcome!",
+            "{broken",
+            r#"{"jsonrpc":"2.0","id":$id,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}"#,
+        ])
+        .await;
+        let host = host.unwrap();
+        assert!(host.capability("/loadSession") && !host.capability("/promptCapabilities/image"));
+        assert_eq!(host.shared.other_lines.load(Ordering::Relaxed), 2);
+        drop(agent);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !host.shared.closed.load(Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(host.control("session/set_mode", json!({})).await.unwrap_err().code, ChatErrorCode::ProcessExited);
+    }
+
+    struct Sink(tokio::sync::mpsc::UnboundedSender<ThreadEvent>);
+
+    impl EventSink for Sink {
+        fn emit(&self, _: &ThreadId, event: ThreadEvent) {
+            let _ = self.0.send(event);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_permission_request_after_a_late_interrupt_reaches_the_user() {
+        let (host, mut agent) =
+            shake(&[r#"{"jsonrpc":"2.0","id":$id,"result":{"protocolVersion":1,"agentCapabilities":{}}}"#]).await;
+        let host = Arc::new(host.unwrap());
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let route = Arc::new(Route {
+            thread: ThreadId("t".into()),
+            provider: ProviderId::new("opencode").unwrap(),
+            flavor: flavor_for("opencode"),
+            sink: Arc::new(Sink(tx)),
+            gate: FsGate::new(vec![dir.path().to_path_buf()]),
+            state: Mutex::new(RouteState {
+                mapper: AcpMapper::new(),
+                live: true,
+                replaying: false,
+                cancelled: false,
+                held: VecDeque::new(),
+                pending: HashMap::new(),
+                next_request: 0,
+            }),
+            prompting: watch::channel(false).0,
+        });
+        host.shared.routes.lock().insert("s".into(), route.clone());
+        let session = Session {
+            host,
+            route: route.clone(),
+            id: "s".into(),
+            cwd: dir.path().to_path_buf(),
+            state: Value::Null,
+            preface: None,
+        };
+        let cx = &session.host.cx;
+        let prompt = |mode| {
+            let text = schema::ContentBlock::Text(schema::TextContent::new("x"));
+            let request = message("session/prompt", schema::PromptRequest::new("s", vec![text])).unwrap();
+            let input = UserInput { text: "x".into(), attachments: Vec::new() };
+            route.prompt(cx, Prompt { input, request }, mode).unwrap();
+        };
+        let ended = || Ok(json!({ "stopReason": "end_turn" }));
+        // The prompt ends just before the cancel gets to it.
+        prompt(SendMode::Queue);
+        route.prompt_ended(cx, ended());
+        assert!(!session.cancel());
+        assert!(matches!(events.recv().await, Some(ThreadEvent::TurnEnded { status: TurnStatus::Completed, .. })));
+
+        prompt(SendMode::Queue);
+        let ask = json!({ "jsonrpc": "2.0", "id": 1, "method": "session/request_permission", "params": {
+            "sessionId": "s", "toolCall": { "toolCallId": "c", "title": "ls", "kind": "execute" },
+            "options": [{ "optionId": "o", "name": "Allow", "kind": "allow_once" }] } });
+        agent.write_all(format!("{ask}\n").as_bytes()).await.unwrap();
+        let mut next = async || tokio::time::timeout(Duration::from_secs(5), events.recv()).await.unwrap().unwrap();
+        assert!(matches!(next().await, ThreadEvent::ItemStarted { .. }));
+        assert!(matches!(next().await, ThreadEvent::Approval { .. }));
+        // One in time cancels, and the prompt after it starts afresh.
+        assert!(session.cancel() && route.state.lock().cancelled && route.state.lock().pending.is_empty());
+        prompt(SendMode::Steer);
+        route.prompt_ended(cx, ended());
+        while !matches!(next().await, ThreadEvent::TurnEnded { .. }) {}
+        // What was held for the turn waits for the actor's queue, and one that comes before it is taken stays behind it.
+        prompt(SendMode::Steer);
+        assert!(!*route.prompting.borrow());
+        assert_eq!(std::mem::take(&mut route.state.lock().held).len(), 2);
+
+        // One for the running turn goes out when the prompt before it ends; one that comes too late has its own turn.
+        prompt(SendMode::Queue);
+        assert!(!route.state.lock().cancelled);
+        prompt(SendMode::Steer);
+        route.prompt_ended(cx, ended());
+        assert!(*route.prompting.borrow() && events.try_recv().is_err());
+        route.prompt_ended(cx, ended());
+        assert!(matches!(events.recv().await, Some(ThreadEvent::TurnEnded { status: TurnStatus::Completed, .. })));
+        prompt(SendMode::Steer);
+        assert!(matches!(events.recv().await, Some(ThreadEvent::TurnStarted { .. })));
+    }
+
+    #[test]
+    fn config_options_win_over_the_older_lists() {
+        let state = json!({
+            "modes": { "currentModeId": "ask", "availableModes": [{ "id": "ask" }, { "id": "auto" }] },
+            "configOptions": [{ "id": "m", "category": "model", "currentValue": "a",
+                "options": [{ "value": "a" }, { "group": "g", "options": [{ "value": "b" }] }] }],
+        });
+        let model = choice(&state, "model").unwrap();
+        assert_eq!(
+            (model.ids.join(","), model.current.as_deref(), model.method),
+            ("a,b".into(), Some("a"), "session/set_config_option")
+        );
+        let mode = choice(&state, "mode").unwrap();
+        assert_eq!((mode.ids.join(","), mode.method, mode.key), ("ask,auto".into(), "session/set_mode", "modeId"));
+        assert!(choice(&json!({}), "model").is_none());
+
+        // No model to pick is a missing sign-in for the agents that say it that way; no list says nothing.
+        let empty = json!({ "models": { "availableModels": [] } });
+        assert!(no_sign_in(&flavor_for("gemini"), &empty) && !no_sign_in(&flavor_for("qwen"), &empty));
+        assert!(!no_sign_in(&flavor_for("gemini"), &state) && !no_sign_in(&flavor_for("gemini"), &json!({})));
+    }
+
+    #[test]
+    fn paths_become_file_uris() {
+        assert_eq!(file_uri(Path::new("C:\\a b\\ż.txt")), "file:///C:/a%20b/%C5%BC.txt");
+        assert_eq!(file_uri(Path::new("/p/x#1")), "file:///p/x%231");
+        assert_eq!(file_uri(Path::new("\\\\srv\\share\\a")), "file://srv/share/a");
+    }
+
+    #[tokio::test]
+    async fn images_are_sent_as_data_and_the_rest_as_links() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.png"), b"png").unwrap();
+        let image = Attachment { kind: AttachmentKind::Image, path: "a.png".into(), mime: None };
+        let block = |images| attachment_block(&image, dir.path(), images);
+        let sent = serde_json::to_value(block(true).await).unwrap();
+        assert_eq!(sent, json!({ "type": "image", "data": "cG5n", "mimeType": "image/png" }));
+        let link = serde_json::to_value(block(false).await).unwrap();
+        assert_eq!((&link["type"], &link["name"]), (&json!("resource_link"), &json!("a.png")));
+    }
+}

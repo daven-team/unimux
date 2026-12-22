@@ -488,8 +488,8 @@ impl ChatService {
         self.ask(thread, |reply| Cmd::SetModel { model, reply }).await?
     }
 
-    /// The permission level of the next turn (a live session restarts with resume). A provider that asks for no approvals
-    /// keeps full access.
+    /// The permission level of the next turn (a live session that cannot switch restarts with resume). A provider that asks
+    /// for no approvals keeps full access.
     pub async fn set_permission(&self, thread: &ThreadId, level: PermissionLevel) -> Result<(), ChatError> {
         let provider = self.shared.index.get(thread).ok_or_else(|| unknown_thread(thread))?.provider;
         let level = policy::permission_for(self.transport(&provider), level);
