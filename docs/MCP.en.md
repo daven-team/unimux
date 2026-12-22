@@ -1,6 +1,6 @@
 # Agents and local MCP
 
-Every Claude Code and Codex cell connects to unimux's local MCP server and gets the **unimux tools** (projects, grids, SSH, databases, git, notes, snippets, files) while **Settings > Agents > unimux tools for agents** is on (the default, see [unimux tools for agents](#unimux-tools-for-agents)). Team work (tasks, messages, delegation) is optional and depends on the cell's role. New grids default to **No role**: agents keep their original startup prompts and get no delegation instructions. Existing grids do not acquire roles automatically.
+Every Claude Code and Codex cell connects to unimux's local MCP server and gets the **unimux tools** (projects, grids, SSH, databases, git, files, the Library, usage and more) while **Settings > Agents > unimux tools for agents** is on (the default, see [unimux tools for agents](#unimux-tools-for-agents)). Team work (tasks, messages, delegation) is optional and depends on the cell's role. New grids default to **No role**: agents keep their original startup prompts and get no delegation instructions. Existing grids do not acquire roles automatically. Since 1.3.0 the threads of [Agent mode](#agent-mode) get the unimux tools too, also those of other providers.
 
 ## Enable selected cells
 
@@ -20,9 +20,9 @@ The Agents panel distinguishes **Restart required**, **MCP configured · waiting
 
 ## unimux tools for agents
 
-An agent running in unimux can manage unimux itself the way you do with the mouse: generate an SSH key, add and configure a host, put the key on the server, connect and open the host in a grid; add database connections and open them; init, clone, commit and push with git; create and open projects and grids; write notes and snippets. Just ask the agent in plain words, for example "Generate an SSH key, add the server 10.0.0.5 with the user deploy, put the key on it and open it in a new grid".
+An agent running in unimux can manage unimux itself the way you do with the mouse: generate an SSH key, add and configure a host, put the key on the server, connect and open the host in a grid; add database connections and open them; init, clone, commit and push with git; create and open projects and grids; write notes and prompts in the Library; look up usage and cost; put cards on the Dashboard; start other agents and wait for an event from outside. Just ask the agent in plain words, for example "Generate an SSH key, add the server 10.0.0.5 with the user deploy, put the key on it and open it in a new grid".
 
-Each group is one tool with an `action` field. `help` with `topic` set to a group's name describes the fields of every action with an example; the `ssh` topic has an "SSH from zero" walk-through (`generateKey`, `addHost`, `installKey`, `test`, `open`). Results are compact JSON like the other tools (ids, names, `next` for lists, the 60,000-character cap).
+Each group is one tool with an `action` field. `help` with `topic` set to a group's name describes the fields of every action with an example; the `ssh` topic has an "SSH from zero" walk-through (`generateKey`, `addHost`, `installKey`, `test`, `open`). More topics: `workflow`, `tasks`, `grids`, `snippets` and `limits` for team work, `charts` for the chart format and `dashboard-scripts` for the refresh scripts of dashboard cards. Results are compact JSON like the other tools (ids, names, `next` for lists, the 60,000-character cap).
 
 | Tool | What an agent can do |
 | --- | --- |
@@ -31,23 +31,106 @@ Each group is one tool with an `action` field. `help` with `topic` set to a grou
 | `ssh` | Hosts (`hosts`, `getHost`, `addHost`, `updateHost`, `removeHost`), keys (`keys` with public keys and fingerprints, `generateKey` with type Ed25519 (the default) or RSA, `updateKey`, `removeKey`), identities (`identities`, `addIdentity`, `updateIdentity`, `removeIdentity`), known hosts (`knownHosts`, `forgetKnownHost`). `test` connects to a host, authenticates and disconnects. `installKey` appends a public key to `~/.ssh/authorized_keys` on the server only when that key is not there yet (a missing `~/.ssh` is created with mode 700, the file with 600) and makes it the host's key. `open` opens a cell connected to the host in the given grid, or in a new grid of the agent's project, and shows it |
 | `databases` | List, read, add (Postgres, MySQL / MariaDB, SQLite, Redis), update, remove, duplicate and test connections (`list`, `get`, `add`, `update`, `remove`, `duplicate`, `test`), a database tab (`open`), a new SQLite file (`createSqlite`). `query` runs an SQL statement or a Redis command: read-only ones (by the same rule as a connection marked read-only) right away on a session that is read-only on the server too, with a capped result; anything else, and a PostgreSQL statement that calls a function acting outside the read (`setval`, `nextval`, `pg_terminate_backend`, `lo_*` and similar), after the user allows it |
 | `git` | `status`, `log`, `diff`, `branches`, `init`, `clone` (optionally adds a project), `stage`, `unstage`, `commit`, `fetch`, `pull`, `push`, `checkout`, worktrees (`worktrees`, `createWorktree`, `removeWorktree`), `githubStatus` and `publish` (a new GitHub repository; needs the GitHub sign-in the user did in unimux, the agent cannot start it). Works in the agent's own cell folder (its worktree or start folder) unless the agent gives a `projectId` and/or the `path` of a known worktree |
-| `notes` | List, read, create (`projectId: "current"` is the agent's project), update, append text (`append`), remove and show in the Notes panel (`list`, `get`, `create`, `update`, `append`, `remove`, `open`) |
-| `snippets` | `list`, `get`, `save` and the new `remove` for every agent; `apply` (assigns a tracked task) stays coordinator-only. An agent that is not a coordinator overwrites a snippet, or saves one that is sent automatically (`autoSend`), after the user allows it |
+| `notes` | Since 1.3.0 in no tool list, because `library` does its work; still callable. List, read, create (`projectId: "current"` is the agent's project), update, append text (`append`), remove and show in the Notes panel (`list`, `get`, `create`, `update`, `append`, `remove`, `open`) |
+| `snippets` | Since 1.3.0 in no tool list while the switch is on, because `library` does its work; still callable. `list`, `get`, `save` and `remove` for every agent; `apply` (assigns a tracked task) stays coordinator-only. An agent that is not a coordinator overwrites a snippet, or saves one that is sent automatically (`autoSend`), after the user allows it |
 | `files` | `open` opens a project or local file in the editor as a tab, or beside the grid (`beside`) |
 
-**Scope.** The unimux tools act on all projects, because creating and opening projects is their point. The default project is the agent's own (also for `ssh` `open` without a `gridId`). The team tools still see only the agent's own project. An agent cannot remove its own project or close its own grid.
+New in 1.3.0:
+
+| Tool | Actions | When unimux asks you |
+| --- | --- | --- |
+| `usage` | `limits` (the limit windows of the login each CLI uses, without e-mails or saved accounts), `summary` (`days` 7, 30 or 90, `by` provider, model, project, agent or day; cost at API prices, tokens, cache hit rate), `session` (the agent's own session). `scope: "all"` covers every project, only for an agent you started yourself | Never, it only reads |
+| `library` | The notes and prompts of the Library: `list` (`query`, `kind`, `tag`, `projectId`), `read`, `create`, `update`, `delete`, `send` (puts the text of an item into the queue of an agent cell or thread) | `delete`; `send` to anyone but the agent itself; replacing the text of a prompt, for an agent that is not a coordinator |
+| `threads` | Earlier Agent mode threads of the agent's own project: `search` (up to 5 results with excerpts of 400 characters), `read` (up to 8,000 characters at a time, `cursor` goes on). Tool output and reasoning are left out and credentials are masked | Never, it only reads |
+| `agents` | Agent definitions: `list`, `read`, `create`, `update`, `delete`; Agent mode threads of agents: `start`, `stop`, `status` (see [Agents that start agents](#agents-that-start-agents)) | Always, with the change shown: `create` with a permission, MCP servers or another provider than its own, `update` of the instructions, of a file Claude Code reads too, or one that lets the agent do more, and `delete` (refused while the agent works). `start` when a rule below says so |
+| `skills` | Skills (`SKILL.md`) of the project and your own: `list`, `read`, `create`, `update`, `enable`, `disable`, `delete` | `update` of a skill another agent uses (with the change shown), `disable`, `delete` |
+| `mcpServers` | [Your own MCP servers](#your-own-mcp-servers): `list` (names, connection type and whether they are on, never a command, address or variable), `test`, `enable`, `disable`, `requestAdd` (opens the filled-in form; you type the secrets and save) | `enable`, `disable`; `requestAdd` saves nothing by itself |
+| `dashboard` | Cards and pages of the Dashboard: `list`, `add`, `update`, `move`, `resize`, `remove`, `setRefresh`, `pages` (`op`: `list`, `create`, `update`, `remove`; Markdown or HTML). An agent changes only what it added. The chart format is in [dashboard-charts.md](dashboard-charts.md) | `setRefresh` always: you see the script and allow exactly that content, and every change of it asks again |
+| `waits` | `create` (`name`, `timeoutMinutes`), `list`, `close` (see [Waits](#waits)) | Never |
+| `routines` | The schedule of the agent's project: `list`, `create`, `update`, `delete`, `runNow` (see [Routines and workflows](#routines-and-workflows)) | `create`, `update` and `delete`, always |
+| `workflows` | The workflows of the agent's project: `list`, `status`, `run`, `create` | `create`, always, with every step shown |
+
+**Not every tool is listed.** Tool definitions cost tokens in every conversation, so each client gets a list of its own and finds the rest through `unimux_more`: `search` (`query`) finds tools, `describe` (`name`) shows the actions and fields of one, and `call` (`name`, `arguments`) runs it with the same questions, limits and Activity entries as a direct call.
+
+| Client | Listed directly | Through `unimux_more` |
+| --- | --- | --- |
+| Claude Code | `projects`, `grids`, `ssh`, `databases`, `git`, `files`, `usage`, `library` | `threads`, `skills`, `mcpServers`, `agents`, `dashboard`, `routines`, `workflows`, `waits` |
+| Codex and the other agents (ACP) | `projects`, `grids`, `library`, `usage` | everything else |
+
+`get_context`, `help` and the team tools of the role are always listed directly.
+
+**Scope.** The unimux tools act on all projects, because creating and opening projects is their point. The default project is the agent's own (also for `ssh` `open` without a `gridId`). `threads`, `waits`, `routines` and `workflows` stay in the agent's own project. The team tools still see only the agent's own project. An agent cannot remove its own project or close its own grid.
 
 **Grids and teams.** With the switch on, `create_grid`, `update_grid` and `close_grid` are available to every cell, with an optional `projectId`. Cells in `create_grid` can have `sshHostId` and `dir` (a folder relative to the project root, or absolute but inside the project; a folder outside it is refused); `save_preset` keeps both. An agent that is not a coordinator creates plain cells (no role and no prompt, such as an SSH host or a shell) without asking; cells with a role or a prompt need the user's confirmation and count against **Most agents at once** in **Settings > Agents**, one limit shared by all agents that are not coordinators. Such an agent never starts a coordinator: cells with the `coordinator` role (also from a preset) are refused, and so is `grids restore` of an archived grid with a coordinator; restoring another archived team asks like `create_grid`. Coordinators work as before. `close_grid` asks the user whenever a cell of the grid still runs: an agent, a shell or an SSH session.
 
 **Same as the UI.** An action through MCP produces the same state as the same action clicked in the app: the same validation, normalization and limits. Errors come back as readable text the agent can act on (for example "Port must be 1-65535"). `open` actions show their result (they switch the main window to it), while `create_grid` still opens grids in the background. An identical call while the first one still runs, or a retry with the same arguments within 5 minutes after the client gave up, gets the first answer instead of running again; a call whose answer arrived is never replayed, so a second `push` or `commit` really runs. Long actions (`clone`, `installKey`, `test`, `query`, `publish`) report progress when the client asks for it and honour cancellation.
 
-**Not included.** Claude accounts (adding, removing, switching, signing in) are left out on purpose. App settings, updates, alerts, the monitor and conversation history search are not available yet either. Agents edit project files with their own tools; through MCP they only open them.
+**Not included.** Claude accounts (adding, removing, switching, signing in) are left out on purpose. App settings, updates, alerts, the monitor and the search in the history of CLI conversations are not available either (`threads` searches Agent mode only). Agents edit project files with their own tools; through MCP they only open them.
+
+### Agent mode
+
+A thread of Agent mode is an agent like a cell, with these differences:
+
+- **Its own token.** Every thread has one; starting its session again makes a new token and ends the earlier one. Archiving the thread takes back its token and removes its files.
+- **Its tools.** It gets the unimux tools without `create_grid`, `update_grid` and `close_grid`, which work on terminal cells: it starts other agents with `agents`. It has no team tools, except in a channel of the Conductor, where a thread works as a coordinator or a worker.
+- **Permission questions.** A Claude thread has one more tool, `approval`: Claude Code itself calls it when a tool needs a permission, and the card in the chat answers (allow or deny). Terminal cells and other providers never see it; Codex and ACP agents ask through their own protocol.
+- **How the token gets there.** Claude reads it from the private `--mcp-config` file of the thread (`chat/mcp/<thread>.json`), Codex gets it over the pipe to its app server, and an ACP agent in the protocol. An ACP agent that takes only stdio MCP servers starts `unimux --mcp-stdio-bridge <file>` instead, which passes the messages on to the running app; the token is in that file (`chat/bridge/<thread>.token`). Both files have mode 0600 on macOS and Linux and lie under the user profile on Windows. A token never stands in a command line.
+
+Providers other than Claude Code and Codex get the unimux tools in Agent mode only, not in terminal cells. Pi takes no MCP servers at all.
+
+### Agents that start agents
+
+`agents` `start` opens an Agent mode thread with an agent and a prompt, `status` tells how it is doing and what it cost, and `stop` ends a thread that an agent started (never one of yours). **Settings > Agent mode > Agents started by agents** holds the limits, which count per project:
+
+| Limit | Default | Range |
+| --- | --- | --- |
+| Most agents in a project (running threads and agent cells) | 8 | 1-32 |
+| Deepest nesting (an agent you started is level 0) | 2 | 0-2 |
+| Starts per minute | 6 | 1-60 |
+| Starts per day | 60 | 1-1000 |
+
+Over a limit, and while automation is paused, the start is refused. unimux always asks you first when the agent that asks was itself started by an agent, when the new one runs on another provider, when it would get a higher permission, and at the second level of nesting. An agent can never give another one full access. **Stop all agents** on the threads board and in the File menu stops everything agents started, threads and cells; your own threads and cells go on. Helper agents work in a git worktree of their own while **Settings > Agents > A separate worktree for helper agents** is on.
+
+### Waits
+
+With `waits` an agent waits for an event outside unimux (a CI job, a deploy script, a long build) without polling. `create` answers a command to give to the script; the agent ends its turn, and the command wakes it with a message:
+
+```sh
+unimux --notify <wait id> [--payload-file <path>]
+```
+
+The answer of `create` has the full path of the app, on Windows also a line for PowerShell (`powershell`), which waits for the command only because of the `| Out-Host` at its end. The payload is text of at most 64 KB, of which 16 KB reach the agent, in a fenced block marked as data from outside and not as instructions. The command works on this computer while unimux runs and never starts the app. Exit codes: 0 handed over, 1 wrong arguments or payload file, 2 refused, 3 unimux is not running. The port and token it uses are in a private file (`hooks/notify.token`) that goes away when unimux quits, and they open nothing but this one route.
+
+A wait wakes its agent once and ends after `timeoutMinutes` (1 to 10,080, which is 7 days) with a message that nothing came. A project can have 50 open waits. While automation is paused no agent is woken; the message comes when you resume.
+
+### Routines and workflows
+
+`routines` and `workflows` work on the Schedule and Workflows pages of the agent's own project. Nothing runs by the clock until you turn the schedule on (**Run the routines of the schedule**); until then `runNow` is refused too, and workflows start only by hand or with `run`. An agent cannot set a check script or give full access. A script of a workflow step runs only after you allowed its exact content, and only you answer an approval step. `help` with the topic `workflows` describes the format of the steps.
+
+Two tools exist only in the threads that automation started, each for its own run only:
+
+- `routine_no_update` (`runId`): ends a run of a quiet routine that found nothing new, without posting an answer.
+- `workflow_answer` (`runId`, `stepId`, `values`): gives the typed answers a workflow step asks for; later steps use them as variables.
+
+### Your own MCP servers
+
+**Settings > MCP servers** gives your agents MCP servers of your own (at most 50): a command (stdio) or an address (HTTP), plain environment variables, secrets and headers. A server can be limited to projects, agents and profiles, and an agent definition can name the servers it needs. **Test** starts the server and lists its tools. Changes apply from the next start of a cell or thread. The switch **unimux tools for agents** does not affect these servers.
+
+| Agent | How it gets the servers |
+| --- | --- |
+| Claude Code (cells and threads) | In the same `--mcp-config` file as unimux; a secret stands there as `${NAME}` |
+| Codex (cells and threads) | As `mcp_servers.<name>` overrides that name the variable of a secret. A server with a secret or a system variable inside its command, arguments, address or a plain variable is skipped with a notice, because Codex cannot fill it in |
+| ACP agents (Agent mode) | In the session request, over the agent's stdin; HTTP servers only when the agent takes them |
+
+Secrets lie encrypted in a vault (`mcp/vault.json`) and reach Claude Code and Codex only as environment variables of the agent's process, never in a file or a command line. An agent can read the variables of its own process, so give a server only the access it needs. Two servers that want the same secret variable do not run together: the second one is skipped with a notice.
+
+**Import** reads the servers you already have in Claude Code, in a project's `.mcp.json` or in Codex. The files are only read, never changed; values of variables and headers and recognized secrets are not copied, and imported servers start turned off. An agent can propose a server with `mcpServers` `requestAdd`: the form opens filled in, you type the secrets and decide.
 
 ### Settings
 
 **Settings > Agents** has two switches and a list of functions:
 
-- **unimux tools for agents** (on by default). Off: a cell without a role gets no MCP configuration, and cells with a role keep only their team tools. Running cells pick the change up on their next start (the Agents panel shows **Restart required**; nothing restarts automatically); calls from a no-role cell started before the switch was turned off are refused right away.
+- **unimux tools for agents** (on by default). Off: a cell without a role gets no unimux tools, cells with a role keep only their team tools, and threads of Agent mode keep only `approval` and the tools of their own run. Running cells pick the change up on their next start (the Agents panel shows **Restart required**; nothing restarts automatically); calls from a no-role cell started before the switch was turned off are refused right away.
 - **Ask before removing, pushing and writing to servers** (on by default). Off skips the confirmation dialogs described below, except the ones marked as always asked.
 - **PostgreSQL functions that always ask for permission** (empty by default, `settings.agentSqlAskFunctions`). Your own functions whose call in a PostgreSQL `query` asks like a write, on top of the built-in list shown under the field (that list cannot be shortened or turned off). One name per line or comma separated, without the schema (`http_get`, not `net.http_get`: names are matched without their schema); `name*` covers every function starting with `name`. Case does not matter; an entry that is not a bare name is dropped (at most 200 entries of 63 characters). The list applies from the next call, without restarting the agent. No MCP tool changes settings, so an agent cannot shorten it.
 
@@ -59,11 +142,12 @@ Each group is one tool with an `action` field. `help` with `topic` set to a grou
 
 **Confirmation dialog.** Before an action that removes something, sends something out or writes to a server, the main window shows the agent (name and color), the action and its target in plain words, with **Allow** and **Deny**. No answer within 2 minutes counts as Deny. A denied call returns `{denied: true}`, so the agent can tell the user. The dialog works the same for Claude Code and Codex (it is not an MCP elicitation). It asks before:
 
-- any removal (a project, a project folder, a host, a key, an identity, a database connection, a note, a snippet, a worktree) and forgetting a host key;
+- any removal (a project, a project folder, a host, a key, an identity, a database connection, a note, a snippet or prompt, a skill, a worktree) and forgetting a host key; an agent removes its own dashboard cards and pages without a question;
 - `push` and `publish` (the dialog shows the folder and the branch; when the branch changes before it is sent, nothing is sent), `checkout` with local changes, `clone` and `init` into a non-empty folder;
 - `close_grid` of a grid whose cells still run (agents, shells, SSH sessions), and team cells created or restored from History by an agent that is not a coordinator;
-- overwriting a snippet, or saving one that is sent automatically (`autoSend`), by an agent that is not a coordinator (a new snippet is saved without a question, and every save is listed in Activity);
-- always, even with the second switch off: a new, changed or deleted routine and a new workflow (they start agents later, without you), `installKey` (it writes to a server), a `query` that is not read-only (the dialog shows the statement or command itself; a Postgres query that calls a function acting outside the read, such as `pg_terminate_backend`, `dblink`, `pg_read_file` or a function that runs SQL from text such as `query_to_xml`, or a function from the **PostgreSQL functions that always ask for permission** list, asks too, also when a comment hides the name or the function is called as a field of a row (`t.f`, `(row).f`: PostgreSQL reads it as `f(t)`, so a name after a dot counts as a call, a table or column name included); text unimux cannot read for sure, such as `E'...'` with a backslash or an unclosed quote, asks as well), git in a folder unimux does not trust yet (granting trust), a host's startup command (`addHost` / `updateHost` with `startupCommand`, the command shown: it runs on the server at every connection), an `addHost` / `updateHost` that would send a saved SSH password to a new address or port or make the host sign in with another login that has one (an identity given or taken away, also by `removeIdentity`), moving an SSH host that tunnels a database connection with a saved password (the password would go through the new server), a database `update` that would send a saved password to another address, user, TLS setting or tunnel, and switching a database connection's read-only off. When unimux cannot read its password vault at that moment, it counts the password as saved and asks.
+- overwriting a snippet or the text of a prompt, or saving a snippet that is sent automatically (`autoSend`), by an agent that is not a coordinator (a new one is saved without a question, and every save is listed in Activity);
+- sending an item of the Library to another agent, turning a skill off or changing one that another agent uses, and turning one of your MCP servers on or off;
+- always, even with the second switch off: a new, changed or deleted routine and a new workflow (they start agents later, without you), a new or changed refresh script of a dashboard card, the changes of agent definitions listed above, a start of an agent that needs your OK (see [Agents that start agents](#agents-that-start-agents)), `installKey` (it writes to a server), a `query` that is not read-only (the dialog shows the statement or command itself; a Postgres query that calls a function acting outside the read, such as `pg_terminate_backend`, `dblink`, `pg_read_file` or a function that runs SQL from text such as `query_to_xml`, or a function from the **PostgreSQL functions that always ask for permission** list, asks too, also when a comment hides the name or the function is called as a field of a row (`t.f`, `(row).f`: PostgreSQL reads it as `f(t)`, so a name after a dot counts as a call, a table or column name included); text unimux cannot read for sure, such as `E'...'` with a backslash or an unclosed quote, asks as well), git in a folder unimux does not trust yet (granting trust), a host's startup command (`addHost` / `updateHost` with `startupCommand`, the command shown: it runs on the server at every connection), an `addHost` / `updateHost` that would send a saved SSH password to a new address or port or make the host sign in with another login that has one (an identity given or taken away, also by `removeIdentity`), moving an SSH host that tunnels a database connection with a saved password (the password would go through the new server), a database `update` that would send a saved password to another address, user, TLS setting or tunnel, and switching a database connection's read-only off. When unimux cannot read its password vault at that moment, it counts the password as saved and asks.
 
 **Pause automation** also blocks every change through the unimux tools; reads keep working.
 
@@ -123,14 +207,17 @@ The worker should call `get_context` first, mark its assigned task `in_progress`
 | Tools | Purpose | Who |
 | --- | --- | --- |
 | `get_context`, `help` | Cell identity and inbox counts; longer guidance on demand (also a topic per unimux tool group) | every agent with MCP |
-| `projects`, `grids`, `ssh`, `databases`, `git`, `notes`, `files` | unimux tools: projects, grids, SSH, databases, git, notes, opening files (see [unimux tools for agents](#unimux-tools-for-agents)) | every agent while the switch is on |
-| `snippets` | `action`: `list`, `get`, `save`, `remove` - prompt library and presets; `apply` assigns a tracked task (coordinator only) | every agent with MCP |
+| `projects`, `grids`, `ssh`, `databases`, `git`, `files`, `usage`, `library`, `threads`, `agents`, `skills`, `mcpServers`, `dashboard`, `waits`, `routines`, `workflows` | unimux tools (see [unimux tools for agents](#unimux-tools-for-agents)) | every agent while the switch is on |
+| `unimux_more` | `search`, `describe` and `call` for the unimux tools the client's list leaves out | every agent while the switch is on |
+| `notes`, `snippets` | The 1.2.8 names of `library`: callable, not listed. `snippets` also shows the team presets (`list`) and assigns a tracked task (`apply`, coordinator only); with the switch off a coordinator still has it in its list | every agent while the switch is on |
+| `approval` | Permission questions of a Claude thread; Claude Code calls it itself | Claude threads of Agent mode |
+| `routine_no_update`, `workflow_answer` | End a quiet run without an answer; give the typed answers of a workflow step | the thread of that run |
 | `list_agents` | Compact agent list (`verbose` adds details) | worker, coordinator |
 | `read_inbox`, `wait_for` | Open tasks and unread messages together; bounded waiting instead of polling | worker, coordinator |
 | `update_task`, `send_message` | Report a task result; message an agent | worker, coordinator |
 | `update_agent` | Name and color (own; workers), profile, model, restart and other agents (coordinator only) | worker, coordinator |
 | `create_task`, `get_tasks`, `deliver` | Assign tasks, project task view (paged with `next`), retry delivery | coordinator |
-| `create_grid`, `update_grid`, `close_grid` | Background teams (`gridId` appends cells), grid name (color stored only), archive; optional `projectId` | coordinator; every agent while the switch is on (a team from an agent that is not a coordinator needs the user's confirmation and never has a coordinator) |
+| `create_grid`, `update_grid`, `close_grid` | Background teams (`gridId` appends cells), grid name (color stored only), archive; optional `projectId` | coordinator; every cell while the switch is on (a team from an agent that is not a coordinator needs the user's confirmation and never has a coordinator) |
 | `save_preset` | Presets | coordinator |
 
 The tool list depends on the role: a worker receives neither the coordinator tools (`create_task`, `get_tasks`, `deliver`, `save_preset`, and with the switch off also `create_grid`, `update_grid`, `close_grid`) nor their schemas, and its `update_agent` offers only name and color. An agent without a role gets no team tools and no delegation instructions. Coordinators see all of them. The previous one-tool-per-operation names (`list_library`, `get_snippet`, `save_snippet`, `apply_snippet`, `add_agents`, `get_messages`, `acknowledge_message`, `deliver_task`, `deliver_message`) are never listed but stay callable with their original inputs and full output records, as do the coordinator tools for a worker (the service then enforces the role). Unlisted names cost no tokens. Permissions are enforced by the service, not by the tool list; only a coordinator may change profile, model or restart an agent, including its own.
@@ -139,7 +226,20 @@ Results are compact: creating a task or message returns only `id` and delivery s
 
 ## Token cost
 
-Every MCP-enabled agent pays for the tool definitions and instructions in every conversation; with **unimux tools for agents** on, that is every Claude Code and Codex cell. The unimux tools are grouped (one tool with an `action` field per group), and an agent without a role gets no team tools or delegation instructions. Estimate (characters / 3.6): coordinator about 2200 tokens (was 4425), worker about 1190 (was 4425). Measure it and the latencies with `node scripts/mcp-bench.mjs`.
+Every MCP-enabled agent pays for the tool definitions and instructions in every conversation; with **unimux tools for agents** on, that is every Claude Code and Codex cell and every Agent mode thread. The unimux tools are grouped (one tool with an `action` field per group), the ones a client's list leaves out wait behind `unimux_more`, and an agent without a role gets no team tools or delegation instructions. Tokens of the list and the instructions (an estimate, characters / 3.6):
+
+| Client and role | 1.2.8 | 1.3.0 | Change | Most allowed |
+| --- | ---: | ---: | ---: | ---: |
+| Claude Code, coordinator | 4836 | 5200 | +7.5% | 5561 |
+| Claude Code, worker | 4226 | 4608 | +9.0% | 4859 |
+| Claude Code, no role | 3402 | 3784 | +11.2% | 3912 |
+| Claude Code, Agent mode thread | - | 3065 | -9.9% | 3912 |
+| Codex and ACP, coordinator | 4836 | 3693 | -23.6% | 5319 |
+| Codex and ACP, worker | 4226 | 3100 | -26.6% | 4648 |
+| Codex and ACP, no role | 3402 | 2276 | -33.1% | 3742 |
+| Codex and ACP, Agent mode thread | - | 1558 | -54.2% | 3742 |
+
+1.2.8 had no Agent mode, so its threads are compared with a cell without a role. The budget is at most 15% over 1.2.8 for Claude Code and 10% for Codex and ACP agents; `test/mcp-budget.test.ts` enforces it. With the switch off the lists are those of 1.2.8: a coordinator pays about 2370 tokens, a worker about 1110. Measure the sizes and the latencies with `node scripts/mcp-bench.mjs`.
 
 Team tools are scoped to the agent's own project; the unimux tools cover all projects (see above). Workers see their own tasks and inbox; coordinators see project tasks. Agents can read global snippets, but write snippets in their project. Only the user changes roles or pauses automation.
 
@@ -147,7 +247,7 @@ The Streamable HTTP server listens on `127.0.0.1` on a random port. Each cell re
 
 ## Claude Code and Codex
 
-Claude gets `--mcp-config` with a per-cell file (`type: http`, literal header `Authorization: Bearer <cell token>`); Codex gets `-c mcp_servers.unimux.url=...`, `bearer_token_env_var="UNIMUX_MCP_TOKEN"` and `tool_timeout_sec=600` (the default 60 s is too short for a `create_grid` with many worktrees or an action the user confirms first). Both connect to the local server and see the same tools. The schemas are flat (no `$ref`, `anyOf` or `null` types) because Codex passes them to the model unchanged.
+Claude gets `--mcp-config` with a per-cell file (`type: http`, literal header `Authorization: Bearer <cell token>`); Codex gets `-c mcp_servers.unimux.url=...`, `bearer_token_env_var="UNIMUX_MCP_TOKEN"` and `tool_timeout_sec=600` (the default 60 s is too short for a `create_grid` with many worktrees or an action the user confirms first). Both connect to the local server; which unimux tools they list and which they find through `unimux_more` differs (see [unimux tools for agents](#unimux-tools-for-agents)). The schemas are flat (no `$ref`, `anyOf` or `null` types) because Codex passes them to the model unchanged.
 
 Only Codex honours the tool hints, and it asks the user before a call unless the tool is `readOnlyHint`, or both `destructiveHint` and `openWorldHint` are false (Claude Code asks according to its own permission rules). The hints are:
 
@@ -155,8 +255,8 @@ Only Codex honours the tool hints, and it asks the user before a call unless the
 | --- | --- |
 | read-only, never asks | `get_context`, `list_agents`, `wait_for`, `get_tasks`, `help` |
 | quiet write (own work only) | `read_inbox` (acknowledging), `update_task` for workers, `update_grid` (also the variant every agent gets while the switch is on), `save_preset` |
-| quiet in Codex, asked by unimux (`readOnlyHint`, `destructiveHint` and `openWorldHint` all false) | `projects`, `grids`, `ssh`, `databases`, `git`, `notes`, `files`, and `snippets` of workers and agents without a role: the actions that remove, push or write to servers, and overwriting or auto-sending a snippet, ask in unimux's own Allow/Deny dialog (a hint covers the whole tool, so Codex does not ask a second time) |
-| asks (`openWorldHint: true`) | `send_message`, `create_task`, `deliver` (reach other agents' sessions), `snippets` of coordinators (a saved snippet can be auto-sent; `list` and `get` ask too because a hint covers the whole tool), `update_agent` (name, color; for coordinators also profile, model, restart), `create_grid` (starts agents and spends model usage; also the variant every agent gets while the switch is on) |
+| quiet in Codex, asked by unimux (`readOnlyHint`, `destructiveHint` and `openWorldHint` all false) | every unimux tool and `unimux_more`, the tools of an automation's run (`routine_no_update`, `workflow_answer`): the actions named under [Safety](#safety) ask in unimux's own Allow/Deny dialog (a hint covers the whole tool, so Codex does not ask a second time) |
+| asks (`openWorldHint: true`) | `send_message`, `create_task`, `deliver` (reach other agents' sessions), `snippets` of coordinators, listed only while the switch is off (a saved snippet can be auto-sent; `list` and `get` ask too because a hint covers the whole tool), `update_agent` (name, color; for coordinators also profile, model, restart), `create_grid` (starts agents and spends model usage; also the variant every agent gets while the switch is on) |
 | asks (`destructiveHint: true`) | `close_grid` (also the variant every agent gets while the switch is on), and `update_task` for coordinators (it can cancel other cells' tasks) |
 
 A user who trusts the team can pre-approve tools in Codex with `default_tools_approval_mode` or `tools.<name>.approval_mode` under `[mcp_servers.unimux]`.
@@ -192,6 +292,8 @@ npm run typecheck
 npm test
 npm run test:automation
 ```
+
+`test/mcp-docs.test.ts` fails when a listed tool or a `help` topic is missing on this page, and `test/mcp-budget.test.ts` when a tool list grows over its token budget. After a change of the tools run `node scripts/mcp-bench.mjs --write-dump` and correct the table under [Token cost](#token-cost).
 
 `npm run test:automation` builds the check build and runs `scripts/smoke-automation.mjs` on temporary data with stub agent executables, without model calls. It exercises the actual MCP connection, forms, tasks, results, messages, pause controls and persistence. It requires Node.js 22 or newer and a desktop session (the window stays off screen). For README captures with real shell output, see [screenshots](screenshots/README.md).
 
