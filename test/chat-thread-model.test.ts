@@ -83,6 +83,19 @@ describe('thread model', () => {
     expect(ended.entries.get('a1')).toMatchObject({ item: { text: 'final' } });
   });
 
+  it('joins a long text of one repeated letter without stalling', () => {
+    const same = 'a'.repeat(262_144);
+    const held = applyEvents(createThreadModel('t1'), [
+      { type: 'itemStarted', item: msg('a1', '') },
+      { type: 'textDelta', itemId: 'a1', text: `${same}b` },
+    ], vis);
+    const start = performance.now();
+    const m = applyEvents(held, [{ type: 'itemStarted', item: msg('a1', `${same.slice(1)}c`) }], vis);
+    // One pass takes a few ms; a comparison from every place took seconds.
+    expect(performance.now() - start).toBeLessThan(500);
+    expect((m.entries.get('a1') as { item: { text: string } }).item.text).toBe(`${same}b\n\n[...]\n\n${same.slice(1)}c`);
+  });
+
   it('drops the deltas of a background thread and marks it stale', () => {
     const m = applyEvents(createThreadModel('t1'), [
       { type: 'itemStarted', item: msg('a1', '') },

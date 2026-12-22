@@ -125,6 +125,7 @@ function turnOfItemId(threadId: string, itemId: string): string | null {
 
 /** Marks a part of a streamed text this window never got. */
 const GAP = '\n\n[...]\n\n';
+const MIN_OVERLAP = 256;
 
 /**
  * A text that still streams, from what is held and what the service sends as "the text so far". The service keeps only the
@@ -132,13 +133,22 @@ const GAP = '\n\n[...]\n\n';
  */
 function joinStreamed(held: string, soFar: string): string {
   if (soFar.startsWith(held) || held.startsWith(soFar)) return soFar;
-  const start = soFar.slice(0, 256);
-  for (let at = held.indexOf(start); at >= 0; at = held.indexOf(start, at + 1)) {
-    const rest = held.slice(at);
-    // A page may also be a little behind what is held: the parts after it are folded again.
-    if (soFar.startsWith(rest) || rest.startsWith(soFar)) return held.slice(0, at) + soFar;
+  // The first place in `held` from which it goes on like `soFar`, or the longest end of it `soFar` starts with: a page may also
+  // be a little behind what is held, the parts after it are folded again. One pass (KMP): the text is the agent's.
+  const back = new Int32Array(soFar.length);
+  for (let i = 1, n = 0; i < soFar.length; i++) {
+    while (n > 0 && soFar.charCodeAt(i) !== soFar.charCodeAt(n)) n = back[n - 1];
+    if (soFar.charCodeAt(i) === soFar.charCodeAt(n)) n++;
+    back[i] = n;
   }
-  return held + GAP + soFar;
+  let same = 0;
+  for (let i = 0; i < held.length; i++) {
+    while (same > 0 && held.charCodeAt(i) !== soFar.charCodeAt(same)) same = back[same - 1];
+    if (held.charCodeAt(i) === soFar.charCodeAt(same)) same++;
+    if (same === soFar.length) return held.slice(0, i + 1 - same) + soFar;
+  }
+  // A short overlap may be chance.
+  return same >= MIN_OVERLAP ? held.slice(0, held.length - same) + soFar : held + GAP + soFar;
 }
 
 /** `item` with the start of its text that only `before` has, while it streams. */
