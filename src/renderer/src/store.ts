@@ -12,6 +12,7 @@ import type { McpInfo } from '../../shared/automation';
 import type { LoginTarget } from '../../shared/accounts';
 import type { CliId, CliStatusMap } from '../../shared/cliStatus';
 import type { DbKind } from '../../shared/db';
+import type { ProviderId } from '../../shared/providers';
 import type { ConvExportSource } from '../../shared/convExport';
 import { toast as showToast } from './ui/Toast';
 import type { SettingsSectionId } from './settings/registry';
@@ -106,7 +107,7 @@ export interface Ui {
   /** Detected Claude Code / Codex binaries; a missing entry means "not checked yet" (never blocks a start). */
   cliStatus: CliStatusMap;
   /** The install window of a missing CLI; it sits above every modal. `locked` = an install runs (it cannot be dismissed by accident). */
-  install: { cli: CliId; locked: boolean; then?: InstallThen } | null;
+  install: { cli: ProviderId; locked: boolean; then?: InstallThen } | null;
   /** Cells whose start was skipped because their CLI is not installed (they show the install card and start by themselves once it is found). */
   heldCells: Record<string, true>;
   /** Progress of the background loader while it still has cells to start (null otherwise). */

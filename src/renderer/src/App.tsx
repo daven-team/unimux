@@ -18,7 +18,7 @@ import { initMcpApp } from './mcpApp';
 import { initMcpDialogs } from './mcpDialogs';
 import { noteAgentTurnEnd } from './turnRefresh';
 import { initBackgroundLoader } from './backgroundLoader';
-import { applyCliStatus, flushPendingSaves, ensureStarted, hasBlockedCells, recheckCli, refreshSessionTitles, resetStarted, releaseCellTerminal, setAliveAtStart } from './actions';
+import { applyCliStatus, flushPendingSaves, ensureStarted, recheckBlockedClis, refreshSessionTitles, resetStarted, releaseCellTerminal, setAliveAtStart } from './actions';
 import { CommandPalette } from './components/CommandPalette';
 import { ContextMenuHost } from './components/ContextMenu';
 import { ErrorBoundary, PanelFallback, WindowFallback } from './components/ErrorBoundary';
@@ -187,7 +187,7 @@ async function bootRest(mcpInfo: Awaited<ReturnType<typeof window.mc.getMcpInfo>
   let focusTimer: number | undefined;
   window.addEventListener('focus', () => {
     window.clearTimeout(focusTimer);
-    focusTimer = window.setTimeout(() => { if (hasBlockedCells()) void recheckCli(); }, 500);
+    focusTimer = window.setTimeout(recheckBlockedClis, 500);
   });
   // Open editor tabs follow files an agent (or anything else) changed on disk.
   bootStep(watchFilesOnDisk);

@@ -80,6 +80,22 @@ fn list_follows_the_switch_and_computes_status() {
     assert_eq!(on.len(), 15);
 }
 #[test]
+fn claude_and_codex_are_always_installable_the_others_only_while_enabled() {
+    let state = json!({ "settings": {
+        "providers": { "claude": { "enabled": false }, "gemini": { "enabled": true }, "qwen": { "enabled": false } },
+        "endpoints": [{ "id": "endpoint-lab", "name": "Lab", "baseUrl": "http://127.0.0.1:1/v1", "api": "openai", "model": "m", "runsIn": "opencode", "secretEnv": [] }],
+    } });
+    let on = |id: &str| installable(&state, id, true).is_some();
+    let off = |id: &str| installable(&state, id, false).is_some();
+    assert!(on("claude") && off("claude") && off("codex"));
+    assert!(on("gemini") && !off("gemini"));
+    assert!(!on("qwen") && !on("grok") && !on("custom-gone"));
+    // An endpoint installs the program it runs in.
+    let endpoint = installable(&state, "endpoint-lab", true).unwrap();
+    assert_eq!(endpoint.install, descriptor_of(&state, "opencode").unwrap().install);
+}
+
+#[test]
 fn customs_and_endpoints_follow_the_builtins_with_the_known_sign_in_and_sessions() {
     let state = json!({ "settings": {
         "providers": { "claude": { "enabled": false } },

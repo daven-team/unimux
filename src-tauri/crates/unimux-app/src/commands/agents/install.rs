@@ -16,7 +16,9 @@ use unimux_agents::cli::system::{kill_process_tree, process_env, run_program};
 use unimux_agents::cli::{CliDetector, ExecRequest, ExecResult, GetOptions};
 use unimux_agents::install::manager::start_result_json;
 use unimux_agents::install::{InstallDeps, InstallManager, InstallPty, InstallState, InstallTimings, PtyEvent};
+use unimux_core::features::FeatureId;
 use unimux_ipc::RouterBuilder;
+use unimux_providers::{ProviderDescriptor, ProviderId};
 use unimux_pty::manager::SpawnRequest;
 use unimux_pty::service::HostEvent;
 use unimux_pty::shell::ShellKind;
@@ -102,13 +104,17 @@ impl InstallDeps for AppInstallDeps {
     fn exec(&self, request: ExecRequest) -> BoxFuture<'static, ExecResult> {
         run_program(request).boxed()
     }
-    fn detect(&self, cli: CliId) -> BoxFuture<'static, CliStatus> {
-        let d = self.detector.clone();
-        async move { d.get(cli, GetOptions { wait_ms: 0, force: true }).await }.boxed()
+    fn provider(&self, id: &ProviderId) -> Option<ProviderDescriptor> {
+        let ctx = self.ctx.upgrade()?;
+        crate::providers::installable(&ctx.state.get(), id.as_str(), ctx.features.on(FeatureId::Providers))
     }
-    fn recheck(&self, cli: CliId) -> BoxFuture<'static, CliStatusMap> {
-        let d = self.detector.clone();
-        async move { d.recheck(Some(cli)).await }.boxed()
+    fn detect(&self, id: &ProviderId) -> BoxFuture<'static, CliStatus> {
+        let (d, id) = (self.detector.clone(), id.clone());
+        async move { d.get_provider(&id, GetOptions { wait_ms: 0, force: true }).await }.boxed()
+    }
+    fn recheck(&self, id: &ProviderId) -> BoxFuture<'static, CliStatusMap> {
+        let (d, id) = (self.detector.clone(), id.clone());
+        async move { d.recheck_provider(Some(&id)).await }.boxed()
     }
     fn apply_env(&self, env: Env) -> BoxFuture<'static, Env> {
         let d = self.detector.clone();
@@ -137,7 +143,7 @@ impl InstallDeps for AppInstallDeps {
             ctx.events.send("install:state", vec![state.to_json()]);
         }
     }
-    fn command_override(&self, _cli: CliId, _method: InstallMethod) -> Option<String> {
+    fn command_override(&self, _id: &ProviderId, _method: InstallMethod) -> Option<String> {
         self.command_override.clone()
     }
 }
@@ -213,7 +219,7 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         },
     );
 
-    // ipcMain.handle('install:options'): only a known CLI is answered.
+    // ipcMain.handle('install:options'): only a known provider is answered, `{error}` when it is turned off.
     let m = manager.clone();
     r.invoke("install:options", move |call| {
         let m = m.clone();

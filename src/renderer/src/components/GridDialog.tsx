@@ -5,10 +5,10 @@ import {
   createLayout, describeLayout, layoutForCount, layoutFromRows, MAX_COLS, MAX_ROWS, mergeRect, rowCountsOf, unmergeAll, type GridLayout,
 } from '../../../shared/layout';
 import { ensureShellProfile, getProfile, uid, upsertPreset } from '../../../shared/state';
-import { defaultProfileId } from '../../../shared/providers';
+import { defaultProfileId, providerEnabled, providerProgram } from '../../../shared/providers';
 import { normalizeTemplateCell, TEMPLATE_LIMITS, templatesFor } from '../../../shared/gridTemplates';
 import { cellSourcePatch, cellSourceValue, type SshHost } from '../../../shared/ssh';
-import { CLI_NAMES, missingCli, missingClis, type CliStatusMap } from '../../../shared/cliStatus';
+import { isCliId, missingCli, missingClis, type CliStatusMap } from '../../../shared/cliStatus';
 import { profileName, profileOptionLabel } from '../cliUi';
 import type { CliKind, PresetCell } from '../../../shared/types';
 import { offerInstall, openTab, showCliInstructions } from '../actions';
@@ -40,8 +40,10 @@ export function GridDialog({ projectId }: { projectId: string }) {
     if (project) void window.mc.isGitRepo(project.path).then(setIsRepo);
   }, [project?.path]);
   const usedProfiles = cells.slice(0, layout.areas.length).map((cell) => getProfile(s, cell.profileId));
-  const lacking = missingClis(usedProfiles, cliStatus);
-  const lackingCells = usedProfiles.filter((profile) => missingCli(profile, cliStatus)).length;
+  // A provider that was turned off after its check starts a plain shell: no install screen, so no warning.
+  const lacking = missingClis(usedProfiles, cliStatus).filter((cli) => isCliId(cli) || providerEnabled(cli, s.settings.providers?.[cli], true));
+  const lackingCells = usedProfiles.filter((profile) => lacking.includes(missingCli(profile, cliStatus) ?? '')).length;
+  const lackingPrograms = lacking.map((cli) => ({ cli, ...providerProgram(cli, s.settings) }));
   const lackingKey = lacking.join();
   useEffect(() => setArmed(false), [lackingKey]);
 
@@ -284,13 +286,13 @@ export function GridDialog({ projectId }: { projectId: string }) {
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); open(); } }} />
       {lacking.length > 0 && (
         <div role="alert">
-          <Callout tone="warning" testId="dialog-grid-missing" data-state={armed ? 'armed' : undefined} actions={lacking.map((cli) => (
+          <Callout tone="warning" testId="dialog-grid-missing" data-state={armed ? 'armed' : undefined} actions={lackingPrograms.filter(({ vendor }) => vendor).map(({ cli, name }) => (
             <span key={cli} className="grid-dialog-missing-actions">
-              <Button size="sm" variant="primary" onClick={() => offerInstall(cli)}>{tr('Zainstaluj')}{lacking.length > 1 ? ` ${CLI_NAMES[cli]}` : ''}</Button>
-              <Button size="sm" onClick={() => showCliInstructions(cli)}>{tr('Pokaż instrukcję')}{lacking.length > 1 ? ` ${CLI_NAMES[cli]}` : ''}</Button>
+              <Button size="sm" variant="primary" onClick={() => offerInstall(cli)}>{tr('Zainstaluj')}{lacking.length > 1 ? ` ${name}` : ''}</Button>
+              <Button size="sm" onClick={() => showCliInstructions(cli)}>{tr('Pokaż instrukcję')}{lacking.length > 1 ? ` ${name}` : ''}</Button>
             </span>
           ))}>
-            {tr('Brak w systemie: {names}. Komórki ({count}) pokażą ekran instalacji zamiast terminala.', { names: lacking.map((cli) => CLI_NAMES[cli]).join(', '), count: lackingCells })}
+            {tr('Brak w systemie: {names}. Komórki ({count}) pokażą ekran instalacji zamiast terminala.', { names: [...new Set(lackingPrograms.map((p) => p.name))].join(', '), count: lackingCells })}
             {armed && <> <b>{tr('Zainstaluj albo kliknij ponownie, aby mimo to utworzyć grid.')}</b></>}
           </Callout>
         </div>

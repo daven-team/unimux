@@ -2,8 +2,10 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use unimux_providers::{InstallOs, InstallStep, custom, registry};
+
 use super::*;
-use crate::cli::status::{CliReason, CliSource};
+use crate::cli::status::{CliId, CliReason, CliSource};
 
 fn found(cli: CliId, version: Option<&str>) -> CliStatus {
     CliStatus {
@@ -15,6 +17,11 @@ fn found(cli: CliId, version: Option<&str>) -> CliStatus {
         reason: None,
         checked_at: 1,
     }
+}
+
+/// [`found`] for any provider id.
+fn found_provider(id: &str, version: Option<&str>) -> CliStatus {
+    CliStatus::found(id, &format!("/usr/local/bin/{id}"), version)
 }
 
 fn missing(cli: CliId) -> CliStatus {
@@ -29,6 +36,9 @@ struct Fake {
     /// POSIX probe output; None = a failing probe.
     probe: Option<String>,
     command_override: Option<String>,
+    /// Providers the user turned off, and the descriptors of the user's own ones.
+    disabled: Vec<&'static str>,
+    custom: Vec<ProviderDescriptor>,
     start: tokio::time::Instant,
     status: Mutex<CliStatus>,
     spawned: Mutex<Vec<InstallPty>>,
@@ -52,6 +62,8 @@ impl Fake {
             node_version: "22.1.0",
             probe: Some(String::new()),
             command_override: None,
+            disabled: vec![],
+            custom: vec![],
             start: tokio::time::Instant::now(),
             status: Mutex::new(missing(CliId::Claude)),
             spawned: Mutex::new(vec![]),
@@ -114,23 +126,29 @@ impl InstallDeps for Fake {
         };
         async move { result }.boxed()
     }
-    fn detect(&self, cli: CliId) -> BoxFuture<'static, CliStatus> {
+    fn provider(&self, id: &ProviderId) -> Option<ProviderDescriptor> {
+        if self.disabled.contains(&id.as_str()) {
+            return None;
+        }
+        self.custom.iter().find(|d| d.id == id.as_str()).or_else(|| registry().get(id.as_str())).cloned()
+    }
+    fn detect(&self, id: &ProviderId) -> BoxFuture<'static, CliStatus> {
         *self.detects.lock() += 1;
         let mut s = self.status.lock().clone();
-        s.cli = cli.into();
+        s.cli = id.clone();
         async move { s }.boxed()
     }
-    fn recheck(&self, cli: CliId) -> BoxFuture<'static, CliStatusMap> {
+    fn recheck(&self, id: &ProviderId) -> BoxFuture<'static, CliStatusMap> {
         *self.rechecks.lock() += 1;
         let gate = self.recheck_gate.lock().take();
         let mut s = self.status.lock().clone();
-        s.cli = cli.into();
+        s.cli = id.clone();
         async move {
             if let Some(g) = gate {
                 let _ = g.await;
             }
             let mut m = CliStatusMap::new();
-            m.insert(cli.as_str().to_string(), s);
+            m.insert(s.cli.as_str().to_string(), s);
             m
         }
         .boxed()
@@ -158,7 +176,7 @@ impl InstallDeps for Fake {
     fn emit(&self, state: &InstallState) {
         self.states.lock().push(state.clone());
     }
-    fn command_override(&self, _: CliId, _: InstallMethod) -> Option<String> {
+    fn command_override(&self, _: &ProviderId, _: InstallMethod) -> Option<String> {
         self.command_override.clone()
     }
 }
@@ -729,4 +747,161 @@ fn start_results_serialize_like_main() {
     let id = uuid_v4();
     assert_eq!(id.len(), 36);
     assert_eq!(&id[14..15], "4");
+}
+
+// ── 1.3.0: every registry provider ───────────────────────────────────────────
+
+const NODE_PROBE: &str = "__AJZ_TOOL_npm__=/usr/local/bin/npm\n__AJZ_TOOL_node__=/usr/local/bin/node\n__AJZ_NODEV__=v22.2.0\n";
+
+fn methods(d: &ProviderDescriptor, os: Os, tools: &InstallTools) -> Vec<InstallMethod> {
+    available_methods_for(d, os, tools).into_iter().map(|(m, _)| m).collect()
+}
+
+fn row(id: &str) -> &'static ProviderDescriptor {
+    registry().get(id).unwrap()
+}
+
+#[test]
+fn new_provider_install_options_follow_the_registry_and_tools() {
+    let npm_only = InstallTools { npm: true, node: true, ..InstallTools::default() };
+    let with_brew = InstallTools { brew: true, ..npm_only.clone() };
+    assert_eq!(methods(row("gemini"), Os::Mac, &npm_only), [InstallMethod::Npm]);
+    assert_eq!(methods(row("gemini"), Os::Mac, &with_brew), [InstallMethod::Npm, InstallMethod::Brew]);
+    assert_eq!(methods(row("gemini"), Os::Linux, &with_brew), [InstallMethod::Npm], "brew only on macOS");
+    assert_eq!(methods(row("antigravity"), Os::Windows, &InstallTools::default()), [InstallMethod::Manual]);
+    assert_eq!(methods(row("grok"), Os::Windows, &InstallTools::default()), [InstallMethod::Script]);
+    assert_eq!(methods(row("grok"), Os::Mac, &InstallTools::default()), []);
+    let curl = InstallTools { curl: true, ..InstallTools::default() };
+    assert_eq!(methods(row("grok"), Os::Linux, &curl), [InstallMethod::Script]);
+    // The Windows command of this one is typed for uv, so uv must be there.
+    assert_eq!(methods(row("mistral"), Os::Windows, &curl), []);
+    assert_eq!(methods(row("mistral"), Os::Windows, &InstallTools { uv: true, ..curl }), [InstallMethod::Script]);
+}
+
+#[test]
+fn scoop_needs_windows_and_scoop_and_manual_steps_come_last() {
+    let step = |method, command: &str| InstallStep {
+        method,
+        os: InstallOs::Any,
+        command: command.into(),
+        needs: None,
+        source_url: "https://example.com".into(),
+        verified_at: "2026-12-22".into(),
+    };
+    let mut d = row("gemini").clone();
+    d.install = vec![step(InstallMethod::Manual, "https://example.com"), step(InstallMethod::Scoop, "scoop install x")];
+    let scoop = InstallTools { scoop: true, ..InstallTools::default() };
+    assert_eq!(methods(&d, Os::Windows, &scoop), [InstallMethod::Scoop, InstallMethod::Manual]);
+    assert_eq!(methods(&d, Os::Windows, &InstallTools::default()), [InstallMethod::Manual]);
+    assert_eq!(methods(&d, Os::Mac, &scoop), [InstallMethod::Manual]);
+}
+
+#[test]
+fn claude_and_codex_method_lists_are_unchanged() {
+    let all = InstallTools { npm: true, node: true, brew: true, winget: true, curl: true, ..InstallTools::default() };
+    for tools in [InstallTools::default(), InstallTools { node: false, ..all.clone() }, all] {
+        for os in [Os::Windows, Os::Mac, Os::Linux] {
+            for cli in CliId::ALL {
+                assert_eq!(methods(row(cli.as_str()), os, &tools), available_methods(cli, os, &tools), "{cli:?} {os:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn every_registry_command_ends_with_a_marker_the_shell_reaches() {
+    let tools =
+        InstallTools { winget: true, brew: true, npm: true, node: true, curl: true, scoop: true, uv: true, node_version: None };
+    for d in &registry().providers {
+        for (method, command) in available_methods_for(d, Os::Windows, &tools) {
+            let shown = shell_command(&command, method, Os::Windows, Some("powershell"));
+            assert!(!shown.starts_with("irm ") && !shown.starts_with("npm "), "{}: {shown}", d.id);
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn install_start_runs_a_new_provider_and_succeeds_when_detected() {
+    let mut f = Fake::new(Os::Mac);
+    f.probe = Some(NODE_PROBE.into());
+    let (f, m) = manager(f, InstallTimings::default());
+    let started = m.start(&req("qwen", "npm")).await.expect("started");
+    assert_eq!(started.command, "npm install -g @qwen-code/qwen-code@latest");
+    assert_eq!(m.active().map(|a| a.to_json()["cli"].clone()), Some(json!("qwen")));
+    f.set_status(found_provider("qwen", Some("0.1.0")));
+    advance(5_000).await;
+    advance(20_000).await;
+    assert_eq!(
+        f.last(),
+        InstallState::Succeeded {
+            session_id: started.session_id,
+            version: Some("0.1.0".into()),
+            path: Some("/usr/local/bin/qwen".into()),
+            dir: Some("/usr/local/bin".into()),
+        }
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_new_provider_also_succeeds_on_the_exit_marker_and_names_the_npm_folder_when_it_is_not_found() {
+    let mut f = Fake::new(Os::Windows);
+    f.found_tools = vec!["npm", "node"];
+    let (f, m) = manager(f, InstallTimings::default());
+    let r = m.start(&req("gemini", "npm")).await.expect("started");
+    assert_eq!(r.command, "npm.cmd install -g @google/gemini-cli");
+    m.on_host_event(tap(&r.pty_id, "__AJZ_DONE__0\r\n"));
+    flush().await;
+    assert_eq!(
+        f.last(),
+        InstallState::Failed {
+            session_id: r.session_id,
+            reason: InstallReason::NotOnPath,
+            exit_code: Some(0),
+            dir: Some("C:\\Users\\a\\AppData\\Roaming\\npm".into()),
+        }
+    );
+    f.set_status(found_provider("gemini", None));
+    let r = m.start(&req("gemini", "npm")).await.expect("started");
+    m.on_host_event(tap(&r.pty_id, "__AJZ_DONE__0\r\n"));
+    flush().await;
+    assert_eq!(f.last().status(), "succeeded");
+}
+
+#[tokio::test(start_paused = true)]
+async fn manual_steps_are_listed_but_never_run() {
+    let mut f = Fake::new(Os::Windows);
+    f.custom = custom::descriptor_for_custom(&json!({ "id": "custom-gw", "name": "GW", "command": "gw" })).into_iter().collect();
+    let (f, m) = manager(f, InstallTimings::default());
+    let page = "https://antigravity.google/docs/cli/install";
+    assert_eq!(
+        m.options(&json!("antigravity")).await,
+        Some(json!({ "cli": "antigravity", "options": [{ "method": "manual", "command": page }] }))
+    );
+    assert_eq!(start_result_json(&m.start(&req("antigravity", "manual")).await)["error"], "unavailable");
+    // The user's own command has no installer at all.
+    assert_eq!(m.options(&json!("custom-gw")).await.unwrap()["options"], json!([]));
+    assert_eq!(m.start(&req("custom-gw", "manual")).await, Err(StartError::Unavailable));
+    assert!(f.spawned.lock().is_empty());
+    assert!(!m.is_active());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_provider_that_is_turned_off_is_unavailable() {
+    let mut f = Fake::new(Os::Windows);
+    f.disabled = vec!["grok"];
+    let (f, m) = manager(f, InstallTimings::default());
+    assert_eq!(m.options(&json!("grok")).await, Some(json!({ "error": "unavailable" })));
+    assert_eq!(m.start(&req("grok", "script")).await, Err(StartError::Unavailable));
+    assert!(f.spawned.lock().is_empty() && f.execs.lock().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_install_and_an_update_are_told_apart() {
+    let (_f, m) = manager(Fake::new(Os::Windows), InstallTimings::default());
+    let r = begin(&m).await;
+    assert_eq!(m.active().map(|a| a.kind), Some(InstallKind::Install));
+    m.cancel(&r.session_id);
+    let update = InstallKind::Update { from: Some("2.1.0".into()) };
+    m.start_kind(&req("claude", "native"), update.clone()).await.expect("started");
+    assert_eq!(m.active().map(|a| a.kind), Some(update));
 }

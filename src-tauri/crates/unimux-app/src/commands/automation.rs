@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use parking_lot::RwLock;
 use serde_json::{Value, json};
+use unimux_agents::cli::status::CliState;
 use unimux_agents::hooks::HookSignal;
 use unimux_agents::hooks::route::find_cell;
 use unimux_ipc::{RouterBuilder, Scope};
@@ -225,8 +226,9 @@ impl AutomationDeps for AppDeps {
         let state = ctx.state.get();
         let profile = model::list(&state, "profiles").iter().find(|p| model::text(p, "id") == Some(profile_id))?;
         let snapshot = crate::commands::agents::cli_detector(&ctx).snapshot();
-        unimux_agents::cli::status::missing_cli(model::text(profile, "cli").unwrap_or_default(), Some(&snapshot))
-            .map(|cli| cli.as_str().to_string())
+        // The snapshot holds only the CLIs that are probed: a provider that is turned off is not in it.
+        let cli = model::text(profile, "cli")?;
+        snapshot.get(cli).is_some_and(|s| s.state == CliState::Missing).then(|| cli.to_string())
     }
 
     fn stop_cells(&self, ids: Vec<String>) -> Option<BoxFuture<'static, ()>> {

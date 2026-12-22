@@ -1,11 +1,11 @@
 // Pure helpers of the guided CLI install: which methods can work here, the exact command typed into the
 // terminal (per shell), the end marker that reports the exit code, and the mapping of failures to a coarse
 // reason. No I/O, so everything is unit-tested. The renderer never supplies a command, only {cli, method}.
-import { installCommand, isCliId, parseVersion, type CliId, type InstallMethod, type InstallPlatform } from './cliStatus';
+import { installCommand, installSteps, parseVersion, type InstallMethod, type InstallPlatform } from './cliStatus';
 import type { ShellKind } from './types';
 import type { ProviderId } from './providers';
 
-export const INSTALL_METHODS: readonly InstallMethod[] = ['native', 'winget', 'brew', 'npm'];
+export const INSTALL_METHODS: readonly InstallMethod[] = ['native', 'winget', 'brew', 'npm', 'scoop', 'script', 'manual'];
 export const isInstallMethod = (value: unknown): value is InstallMethod => typeof value === 'string' && (INSTALL_METHODS as readonly string[]).includes(value);
 
 /** Ptys of the install window start with this prefix; they are not cells and are never status-tracked. */
@@ -26,33 +26,44 @@ export type InstallState =
 
 export interface InstallOption {
   method: InstallMethod;
-  /** Exactly what will be typed into the terminal (without the end marker). */
+  /** Exactly what will be typed into the terminal (without the end marker); of `manual`: the vendor's page, nothing is typed. */
   command: string;
 }
 export interface InstallOptions {
-  cli: CliId;
+  cli: ProviderId;
   options: InstallOption[];
   /** Detected Node.js version (npm method), without the leading "v". */
   nodeVersion?: string;
 }
+/** The answer for a provider that is turned off. */
+export interface InstallOptionsRefused { error: 'unavailable' }
 export type InstallStartResult =
   | { ok: true; sessionId: string; ptyId: string; command: string }
-  | { ok: false; error: 'invalid' | 'busy' | 'unavailable' | 'spawn' };
+  | { ok: false; error: 'invalid' | 'busy' | 'unavailable' | 'spawn' | 'running' };
 
 // ── prerequisites ────────────────────────────────────────────────────────────
 
-export interface InstallTools { winget: boolean; brew: boolean; npm: boolean; node: boolean; curl: boolean; nodeVersion?: string }
-export const NO_TOOLS: InstallTools = { winget: false, brew: false, npm: false, node: false, curl: false };
+export interface InstallTools { winget: boolean; brew: boolean; npm: boolean; node: boolean; curl: boolean; scoop: boolean; uv: boolean; nodeVersion?: string }
+export const NO_TOOLS: InstallTools = { winget: false, brew: false, npm: false, node: false, curl: false, scoop: false, uv: false };
 
-/** Methods that can work on this machine, the recommended one first. Impossible combinations are never listed. */
-export function availableMethods(cli: CliId, platform: InstallPlatform, tools: InstallTools): InstallMethod[] {
-  return INSTALL_METHODS.filter((method) => {
-    if (installCommand(cli, platform, method) === null) return false;
-    if (method === 'native') return platform === 'win32' || tools.curl;
-    if (method === 'winget') return platform === 'win32' && tools.winget;
-    if (method === 'brew') return platform === 'darwin' && tools.brew;
-    return tools.npm && tools.node;
-  });
+const METHOD_WORKS: Record<InstallMethod, (platform: InstallPlatform, tools: InstallTools) => boolean> = {
+  native: (platform, tools) => platform === 'win32' || tools.curl,
+  script: (platform, tools) => platform === 'win32' || tools.curl,
+  winget: (platform, tools) => platform === 'win32' && tools.winget,
+  scoop: (platform, tools) => platform === 'win32' && tools.scoop,
+  brew: (platform, tools) => platform === 'darwin' && tools.brew,
+  npm: (_, tools) => tools.npm && tools.node,
+  manual: () => true,
+};
+
+/** The `needs` of a registry step; a tool the probe does not know counts as missing. */
+const needMet = (needs: string | null, tools: InstallTools): boolean =>
+  needs === null || (needs === 'npm' ? tools.npm && tools.node : (tools as unknown as Record<string, unknown>)[needs] === true);
+
+/** Methods that can work on this machine in registry order, the recommended one first and `manual` last. Impossible combinations are never listed. */
+export function availableMethods(cli: ProviderId, platform: InstallPlatform, tools: InstallTools): InstallMethod[] {
+  const methods = installSteps(cli, platform).filter((step) => METHOD_WORKS[step.method](platform, tools) && needMet(step.needs, tools)).map((step) => step.method);
+  return [...methods.filter((m) => m !== 'manual'), ...methods.filter((m) => m === 'manual')];
 }
 
 /** `22` for `v22.3.0`; undefined when unparsable. */
@@ -74,9 +85,9 @@ export function shellFamily(shell: ShellKind, platform: InstallPlatform): ShellF
 /** Runs a PowerShell command line in a child powershell.exe; its exit code is the result. */
 export const childPowerShell = (command: string): string => `powershell -NoProfile -ExecutionPolicy Bypass -Command "${command}"`;
 
-/** The command in the form the configured shell runs it. Null = impossible combination (allow-list). */
-export function installCommandFor(cli: CliId, method: InstallMethod, platform: InstallPlatform, shell: ShellKind): string | null {
-  if (!isCliId(cli) || !isInstallMethod(method)) return null;
+/** The command in the form the configured shell runs it. Null = impossible combination (allow-list) or a manual step. */
+export function installCommandFor(cli: ProviderId, method: InstallMethod, platform: InstallPlatform, shell: ShellKind): string | null {
+  if (!isInstallMethod(method) || method === 'manual') return null;
   const official = installCommand(cli, platform, method);
   if (official === null) return null;
   const family = shellFamily(shell, platform);
@@ -137,12 +148,13 @@ export function classifyInstallFailure(input: { exitCode: number | null; output:
 // ── expected location ────────────────────────────────────────────────────────
 
 /** Where the method puts the binary (for the "not on PATH" hint and the PATH note); undefined when not documented. */
-export function expectedBinDir(cli: CliId, method: InstallMethod, platform: InstallPlatform, home: string, env: Record<string, string | undefined>): string | undefined {
+export function expectedBinDir(cli: ProviderId, method: InstallMethod, platform: InstallPlatform, home: string, env: Record<string, string | undefined>): string | undefined {
   const sep = platform === 'win32' ? '\\' : '/';
   const join = (...parts: string[]) => parts.map((part, i) => (i === 0 ? part.replace(/[\\/]+$/, '') : part.replace(/^[\\/]+|[\\/]+$/g, ''))).join(sep);
   if (method === 'native') return cli === 'claude' ? join(home, '.local', 'bin') : undefined;
   if (platform === 'win32') {
     if (method === 'npm') return join(env.APPDATA || join(home, 'AppData', 'Roaming'), 'npm');
+    if (method === 'scoop') return join(home, 'scoop', 'shims');
     if (method === 'winget') return join(env.LOCALAPPDATA || join(home, 'AppData', 'Local'), 'Microsoft', 'WinGet', 'Links');
   }
   if (method === 'brew') return platform === 'darwin' ? '/opt/homebrew/bin' : undefined;
@@ -151,7 +163,7 @@ export function expectedBinDir(cli: CliId, method: InstallMethod, platform: Inst
 
 // ── POSIX tool probe (login shell, so brew / nvm paths of the user's rc files count) ─────────────
 
-const PROBE_TOOLS = ['brew', 'npm', 'node', 'curl'] as const;
+const PROBE_TOOLS = ['brew', 'npm', 'node', 'curl', 'uv'] as const;
 
 /** Script for `$SHELL -ilc`; null = unsupported shell. Prints marker lines the parser below reads. */
 export function toolProbeScript(shellPath: string): string | null {
@@ -170,7 +182,7 @@ export function parseToolProbe(output: string): InstallTools | null {
   let seen = false;
   for (const raw of stripAnsi(output).split(/\r?\n/)) {
     const line = raw.trim();
-    const tool = /^__AJZ_TOOL_(brew|npm|node|curl)__=(.*)$/.exec(line);
+    const tool = /^__AJZ_TOOL_(brew|npm|node|curl|uv)__=(.*)$/.exec(line);
     if (tool) { seen = true; if (tool[2].trim().startsWith('/')) tools[tool[1] as (typeof PROBE_TOOLS)[number]] = true; continue; }
     const version = /^__AJZ_NODEV__=(.*)$/.exec(line);
     if (version) { const parsed = parseVersion(version[1].replace(/^v/i, '')); if (parsed) tools.nodeVersion = parsed; }

@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use unimux_providers::ProviderId;
+use unimux_providers::{InstallOs, InstallStep, ProviderDescriptor, ProviderId, registry};
 
 /// The operating system the rules are evaluated for (`process.platform`: win32, darwin, anything else = linux).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -190,38 +190,25 @@ pub fn docs_url(cli: CliId) -> &'static str {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum InstallMethod {
-    Native,
-    Npm,
-    Brew,
-    Winget,
+pub use unimux_providers::InstallMethod;
+
+/// The registry step a method runs on a system (`darwin` steps are the POSIX ones); None = not offered there.
+pub fn install_step(d: &ProviderDescriptor, os: Os, method: InstallMethod) -> Option<&InstallStep> {
+    d.install.iter().find(|s| s.method == method && step_fits(s, os))
 }
 
-impl InstallMethod {
-    pub const ALL: [InstallMethod; 4] = [InstallMethod::Native, InstallMethod::Npm, InstallMethod::Brew, InstallMethod::Winget];
-}
-
-/// Exact official commands (`installCommand`); None = not offered on that platform.
-pub fn install_command(cli: CliId, os: Os, method: InstallMethod) -> Option<&'static str> {
-    let win = os.is_windows();
-    match (cli, method) {
-        (CliId::Claude, InstallMethod::Native) => {
-            Some(if win { "irm https://claude.ai/install.ps1 | iex" } else { "curl -fsSL https://claude.ai/install.sh | bash" })
-        }
-        (CliId::Claude, InstallMethod::Npm) => Some("npm install -g @anthropic-ai/claude-code"),
-        (CliId::Claude, InstallMethod::Brew) => (!win).then_some("brew install --cask claude-code"),
-        (CliId::Claude, InstallMethod::Winget) => win.then_some("winget install Anthropic.ClaudeCode"),
-        (CliId::Codex, InstallMethod::Native) => Some(if win {
-            "powershell -ExecutionPolicy ByPass -c \"irm https://chatgpt.com/codex/install.ps1 | iex\""
-        } else {
-            "curl -fsSL https://chatgpt.com/codex/install.sh | sh"
-        }),
-        (CliId::Codex, InstallMethod::Npm) => Some("npm install -g @openai/codex"),
-        (CliId::Codex, InstallMethod::Brew) => (!win).then_some("brew install --cask codex"),
-        (CliId::Codex, InstallMethod::Winget) => None,
+/// Whether a registry step is for this system.
+pub fn step_fits(step: &InstallStep, os: Os) -> bool {
+    match step.os {
+        InstallOs::Any => true,
+        InstallOs::Win32 => os.is_windows(),
+        InstallOs::Darwin => !os.is_windows(),
     }
+}
+
+/// Exact official commands (`installCommand`) of Claude and Codex, from the registry; None = not offered on that platform.
+pub fn install_command(cli: CliId, os: Os, method: InstallMethod) -> Option<&'static str> {
+    install_step(registry().get(cli.as_str())?, os, method).map(|s| s.command.as_str())
 }
 
 /// `installMethods`: the methods documented for a platform, the recommended one first.

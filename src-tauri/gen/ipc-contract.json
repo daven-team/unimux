@@ -2532,11 +2532,11 @@
    "params": [
     {
      "name": "cli",
-     "type": "CliId",
+     "type": "ProviderId",
      "optional": false
     }
    ],
-   "returns": "Promise<InstallOptions | null>",
+   "returns": "Promise<InstallOptions | InstallOptionsRefused | null>",
    "call": "t.invoke('install:options', cli)"
   },
   {
@@ -2575,7 +2575,7 @@
    "channel": "install:current",
    "domain": "agents",
    "params": [],
-   "returns": "Promise<{ sessionId: string; ptyId: string; cli: CliId; method: InstallMethod; command: string } | null>",
+   "returns": "Promise<{ sessionId: string; ptyId: string; cli: ProviderId; method: InstallMethod; command: string } | null>",
    "call": "t.invoke('install:current')"
   },
   {

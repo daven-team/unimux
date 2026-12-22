@@ -1,7 +1,7 @@
 import type { HookEvent, HookInfo } from '../../../shared/status';
 import type { CellStatus, StatusReason } from '../../../shared/status';
-import type { CliId, CliStatus, CliStatusMap, InstallMethod } from '../../../shared/cliStatus';
-import type { InstallOptions, InstallRequest, InstallStartResult, InstallState } from '../../../shared/cliInstall';
+import type { CliStatus, CliStatusMap, InstallMethod } from '../../../shared/cliStatus';
+import type { InstallOptions, InstallOptionsRefused, InstallRequest, InstallStartResult, InstallState } from '../../../shared/cliInstall';
 import type { AgentRuntimeStatus, AutomationInput, AutomationOperation, McpInfo } from '../../../shared/automation';
 import type { StateEdit, StateSnapshot } from '../../../shared/stateEdits';
 import type { StateAck, StateChange } from '../../../shared/statePatch';
@@ -83,13 +83,13 @@ export interface McApi {
   cliRecheck(id?: ProviderId): Promise<CliStatusMap>;
   /** Opens the official documentation of the CLI (address comes from an allow-list in main). */
   cliOpenDocs(id: ProviderId): void;
-  /** Install methods that can work on this machine, each with the exact command (nothing runs). Null for an unknown CLI. */
-  installOptions(cli: CliId): Promise<InstallOptions | null>;
+  /** Install methods that can work on this machine, each with the exact command (nothing runs). Null for an unknown id, `{ error }` for a provider that is turned off. */
+  installOptions(cli: ProviderId): Promise<InstallOptions | InstallOptionsRefused | null>;
   /** Starts the guided install in a visible terminal; main validates {cli, method} against its allow-list. */
   startInstall(request: InstallRequest): Promise<InstallStartResult>;
   cancelInstall(sessionId: string): void;
   /** The install that is running now (a window opened while it runs attaches to it), or null. */
-  installCurrent(): Promise<{ sessionId: string; ptyId: string; cli: CliId; method: InstallMethod; command: string } | null>;
+  installCurrent(): Promise<{ sessionId: string; ptyId: string; cli: ProviderId; method: InstallMethod; command: string } | null>;
   killCell(cellId: string): void;
   killCellAndWait(cellId: string): Promise<void>;
   /** Binds the freshest unclaimed Codex session in `cwd` to the cell (emits cell:session). */

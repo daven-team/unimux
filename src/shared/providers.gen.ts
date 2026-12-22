@@ -300,6 +300,86 @@ export const PROVIDER_REGISTRY: readonly ProviderUiDescriptor[] = [
   },
 ];
 
+/** The official install commands in the order they are offered (`darwin` = every POSIX system, `manual` = a page to read). */
+export interface ProviderInstallStep {
+  method: 'native' | 'npm' | 'brew' | 'winget' | 'scoop' | 'script' | 'manual'; os: 'win32' | 'darwin' | 'any';
+  command: string; needs: string | null;
+}
+
+export const PROVIDER_INSTALL: Readonly<Record<BuiltinProviderId, readonly ProviderInstallStep[]>> = {
+  claude: [
+    { method: 'native', os: 'win32', command: 'irm https://claude.ai/install.ps1 | iex', needs: null },
+    { method: 'native', os: 'darwin', command: 'curl -fsSL https://claude.ai/install.sh | bash', needs: null },
+    { method: 'winget', os: 'win32', command: 'winget install Anthropic.ClaudeCode', needs: 'winget' },
+    { method: 'brew', os: 'darwin', command: 'brew install --cask claude-code', needs: 'brew' },
+    { method: 'npm', os: 'any', command: 'npm install -g @anthropic-ai/claude-code', needs: 'npm' },
+  ],
+  codex: [
+    { method: 'native', os: 'win32', command: 'powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"', needs: null },
+    { method: 'native', os: 'darwin', command: 'curl -fsSL https://chatgpt.com/codex/install.sh | sh', needs: null },
+    { method: 'brew', os: 'darwin', command: 'brew install --cask codex', needs: 'brew' },
+    { method: 'npm', os: 'any', command: 'npm install -g @openai/codex', needs: 'npm' },
+  ],
+  opencode: [
+    { method: 'npm', os: 'any', command: 'npm install -g @opencode/cli', needs: 'npm' },
+    { method: 'script', os: 'darwin', command: 'curl -fsSL https://opencode.ai/v2/install | bash', needs: null },
+    { method: 'brew', os: 'darwin', command: 'brew install anomalyco/tap/opencode-v2', needs: 'brew' },
+  ],
+  cursor: [
+    { method: 'script', os: 'darwin', command: 'curl https://cursor.com/install -fsS | bash', needs: null },
+    { method: 'script', os: 'win32', command: 'irm \'https://cursor.com/install?win32=true\' | iex', needs: null },
+  ],
+  grok: [
+    { method: 'script', os: 'darwin', command: 'curl -fsSL https://x.ai/cli/unified/install.sh | bash', needs: null },
+    { method: 'script', os: 'win32', command: 'irm https://x.ai/cli/unified/install.ps1 | iex', needs: null },
+  ],
+  gemini: [
+    { method: 'npm', os: 'any', command: 'npm install -g @google/gemini-cli', needs: 'npm' },
+    { method: 'brew', os: 'darwin', command: 'brew install gemini-cli', needs: 'brew' },
+  ],
+  antigravity: [
+    { method: 'manual', os: 'any', command: 'https://antigravity.google/docs/cli/install', needs: null },
+  ],
+  copilot: [
+    { method: 'npm', os: 'any', command: 'npm install -g @github/copilot', needs: 'npm' },
+    { method: 'winget', os: 'win32', command: 'winget install GitHub.Copilot', needs: 'winget' },
+    { method: 'brew', os: 'darwin', command: 'brew install copilot-cli', needs: 'brew' },
+    { method: 'script', os: 'darwin', command: 'curl -fsSL https://gh.io/copilot-install | bash', needs: null },
+  ],
+  cline: [
+    { method: 'npm', os: 'any', command: 'npm i -g cline', needs: 'npm' },
+  ],
+  kimi: [
+    { method: 'script', os: 'darwin', command: 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash', needs: null },
+    { method: 'script', os: 'win32', command: 'irm https://code.kimi.com/kimi-code/install.ps1 | iex', needs: null },
+    { method: 'brew', os: 'darwin', command: 'brew install kimi-code', needs: 'brew' },
+    { method: 'npm', os: 'any', command: 'npm install -g @moonshot-ai/kimi-code', needs: 'npm' },
+  ],
+  mistral: [
+    { method: 'script', os: 'darwin', command: 'curl -LsSf https://mistral.ai/vibe/install.sh | bash', needs: null },
+    { method: 'script', os: 'win32', command: 'uv tool install --python 3.14 mistral-vibe', needs: 'uv' },
+  ],
+  devin: [
+    { method: 'script', os: 'darwin', command: 'curl -fsSL https://cli.devin.ai/install.sh | bash', needs: null },
+    { method: 'script', os: 'win32', command: 'irm https://static.devin.ai/cli/setup.ps1 | iex', needs: null },
+    { method: 'brew', os: 'darwin', command: 'brew install --cask devin-cli', needs: 'brew' },
+  ],
+  pi: [
+    { method: 'npm', os: 'any', command: 'npm install -g --ignore-scripts @earendil-works/pi-coding-agent', needs: 'npm' },
+  ],
+  qwen: [
+    { method: 'npm', os: 'any', command: 'npm install -g @qwen-code/qwen-code@latest', needs: 'npm' },
+    { method: 'script', os: 'darwin', command: 'curl -fsSL https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash', needs: null },
+    { method: 'script', os: 'win32', command: 'irm https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.ps1 | iex', needs: null },
+    { method: 'brew', os: 'darwin', command: 'brew install qwen-code', needs: 'brew' },
+  ],
+  goose: [
+    { method: 'script', os: 'darwin', command: 'curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | CONFIGURE=false bash', needs: null },
+    { method: 'brew', os: 'darwin', command: 'brew install block-goose-cli', needs: 'brew' },
+    { method: 'manual', os: 'win32', command: 'https://goose-docs.ai/docs/getting-started/installation', needs: null },
+  ],
+};
+
 const BUILTIN_SET: ReadonlySet<string> = new Set(BUILTIN_PROVIDER_IDS);
 
 export function isBuiltinProviderId(value: unknown): value is BuiltinProviderId {

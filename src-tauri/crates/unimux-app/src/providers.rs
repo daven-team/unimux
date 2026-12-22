@@ -68,6 +68,13 @@ pub fn descriptor_of(state: &Value, id: &str) -> Option<ProviderDescriptor> {
     }
 }
 
+/// The descriptor of a provider the user may install: Claude and Codex always, the others only while the `providers` feature
+/// is on and they are enabled.
+pub fn installable(state: &Value, id: &str, providers_on: bool) -> Option<ProviderDescriptor> {
+    let d = descriptor_of(state, id)?;
+    (is_claude_or_codex(id) || (providers_on && view::provider_enabled(&d, prefs_of(state, id), false))).then_some(d)
+}
+
 /// Whether unimux updates the provider's CLI (TS `updatesByOf`): the user's `updatesBy`, else the registry default.
 pub fn updates_by_unimux(state: &Value, d: &ProviderDescriptor) -> bool {
     match prefs_of(state, &d.id).and_then(|p| p.get("updatesBy")).and_then(Value::as_str) {

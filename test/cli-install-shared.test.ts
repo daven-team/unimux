@@ -39,6 +39,18 @@ describe('install methods per machine', () => {
     }
   });
 
+  it('offers registry methods for new providers', () => {
+    const none = { winget: false, brew: false, npm: false, node: false, curl: false, scoop: false, uv: false };
+    expect(availableMethods('qwen', 'darwin', { ...none, npm: true, node: true })).toEqual(['npm']);
+    expect(availableMethods('antigravity', 'win32', none)).toEqual(['manual']);
+    expect(availableMethods('claude', 'win32', none)).toEqual(['native']);
+    expect(availableMethods('mistral', 'win32', none)).toEqual([]);
+    expect(availableMethods('mistral', 'win32', { ...none, uv: true })).toEqual(['script']);
+    expect(availableMethods('goose', 'darwin', { ...none, curl: true, brew: true })).toEqual(['script', 'brew']);
+    expect(availableMethods('custom-gw', 'win32', none)).toEqual([]);
+    expect(availableMethods('__proto__', 'win32', none)).toEqual([]);
+  });
+
   it('parses the Node.js major', () => {
     expect(nodeMajor('22.3.0')).toBe(22);
     expect(nodeMajor('v20.11.1')).toBe(20);
@@ -61,6 +73,13 @@ describe('commands per shell', () => {
     expect(installCommandFor('claude', 'npm', 'win32', 'powershell')).toBe('npm.cmd install -g @anthropic-ai/claude-code');
     expect(installCommandFor('codex', 'npm', 'win32', 'cmd')).toBe('npm install -g @openai/codex');
     expect(installCommandFor('codex', 'npm', 'darwin', 'zsh')).toBe('npm install -g @openai/codex');
+    expect(installCommandFor('cline', 'npm', 'win32', 'powershell')).toBe('npm.cmd i -g cline');
+  });
+
+  it('runs the PowerShell scripts of the other vendors in a child PowerShell too, and never a manual step', () => {
+    expect(installCommandFor('cursor', 'script', 'win32', 'cmd')).toBe(childPowerShell("irm 'https://cursor.com/install?win32=true' | iex"));
+    expect(installCommandFor('mistral', 'script', 'win32', 'powershell')).toBe('uv tool install --python 3.14 mistral-vibe');
+    expect(installCommandFor('antigravity', 'manual', 'win32', 'powershell')).toBeNull();
   });
 
   it('returns null for impossible combinations and hostile values', () => {
@@ -195,8 +214,8 @@ describe('POSIX tool probe', () => {
   });
 
   it('parses markers, ignores rc noise and aliases', () => {
-    const out = 'Welcome!\n__AJZ_TOOL_brew__=/opt/homebrew/bin/brew\n__AJZ_TOOL_npm__=\n__AJZ_TOOL_node__=/usr/bin/node\n__AJZ_TOOL_curl__=curl: aliased\n__AJZ_NODEV__=v22.4.1\n';
-    expect(parseToolProbe(out)).toEqual({ winget: false, brew: true, npm: false, node: true, curl: false, nodeVersion: '22.4.1' });
+    const out = 'Welcome!\n__AJZ_TOOL_brew__=/opt/homebrew/bin/brew\n__AJZ_TOOL_npm__=\n__AJZ_TOOL_node__=/usr/bin/node\n__AJZ_TOOL_curl__=curl: aliased\n__AJZ_TOOL_uv__=/usr/local/bin/uv\n__AJZ_NODEV__=v22.4.1\n';
+    expect(parseToolProbe(out)).toEqual({ winget: false, brew: true, npm: false, node: true, curl: false, scoop: false, uv: true, nodeVersion: '22.4.1' });
     expect(parseToolProbe('nothing useful')).toBeNull();
   });
 });

@@ -1,4 +1,4 @@
-//! H6: the guided install of the agent CLIs (port of src/main/cliInstall.ts, the install half of src/main/cliIpc.ts and
+//! H6: the guided install of the agent CLIs, 1.3.0 of every provider of the registry (port of src/main/cliInstall.ts, the install half of src/main/cliIpc.ts and
 //! src/shared/cliInstall.ts).
 //!
 //! - [`shared`]: the allow-listed commands per shell, the end marker, the failure classes, the POSIX tool probe (pure);
@@ -8,5 +8,7 @@
 pub mod manager;
 pub mod shared;
 
-pub use manager::{ActiveInstall, InstallDeps, InstallManager, InstallPty, InstallTimings, PtyEvent, StartError, Started};
+pub use manager::{
+    ActiveInstall, InstallDeps, InstallKind, InstallManager, InstallPty, InstallTimings, PtyEvent, StartError, Started,
+};
 pub use shared::{INSTALL_PTY_PREFIX, InstallReason, InstallState};

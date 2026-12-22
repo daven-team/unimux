@@ -8,6 +8,7 @@ import {
 } from '../../../shared/providers';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
 import { removeOwnProvider, updateProviderPrefs } from '../../../shared/state';
+import { offerInstall } from '../actions';
 import { AccountsSettings } from '../components/AccountsSettings';
 import { ProviderIcon } from '../components/ProviderIcons';
 import { useI18n } from '../i18n';
@@ -192,6 +193,8 @@ export function ProviderDetail({ view, onBack, onChecked }: {
         {view.latest && view.latest !== view.version ? <span className="providers-version">{tr('Najnowsza: {version}', { version: view.latest })}</span> : null}
         {endpoint ? <span className="providers-version">{tr('Działa w: {name}', { name: providerDisplayName(endpoint.runsIn, {}) })}</span> : null}
         <div className="providers-actions providers-detail-actions">
+          {/* The user's own command has no installer. */}
+          {view.status === 'notInstalled' && !custom && <Button size="sm" variant="primary" icon="download" testId={`provider-install-${id}`} onClick={() => offerInstall(id)}>{tr('Zainstaluj')}</Button>}
           <Button size="sm" icon="refresh" loading={checking} disabled={!view.enabled} testId="provider-check" onClick={() => void check()}>{tr('Sprawdź teraz')}</Button>
           {/* The app knows the documentation of built-in providers only. */}
           {own ? ownActions : <Button size="sm" variant="ghost" icon="external" testId="provider-docs" onClick={() => window.mc.cliOpenDocs(id)}>{tr('Instrukcja')}</Button>}

@@ -110,6 +110,22 @@ export function providerDisplayName(id: ProviderId, settings: ProviderNameSource
   return own && own.name ? own.name : id;
 }
 
+/** The program a provider runs, as the install card and the install window name it. */
+export interface ProviderProgram {
+  name: string;
+  command: string;
+  /** The built-in provider whose installer and documentation apply; null for the user's own command (nothing to install). */
+  vendor: BuiltinProviderId | null;
+}
+
+/** An endpoint runs the program of `runsIn`; a custom provider the user's own command; an unknown id names itself. */
+export function providerProgram(id: ProviderId, settings: { customProviders?: readonly CustomProvider[]; endpoints?: readonly EndpointProvider[] }): ProviderProgram {
+  const d = descriptorOf(settings.endpoints?.find((e) => e.id === id)?.runsIn ?? id);
+  if (d) return { name: d.displayName, command: d.cliName, vendor: d.id };
+  const custom = settings.customProviders?.find((c) => c.id === id);
+  return { name: custom?.name || id, command: custom?.command ?? id, vendor: null };
+}
+
 /** `prefs.enabled`, else the registry default: `defaultEnabled` and detected; custom providers and endpoints are on. */
 export function providerEnabled(id: ProviderId, prefs: ProviderPrefs | undefined, detected: boolean): boolean {
   if (typeof prefs?.enabled === 'boolean') return prefs.enabled;

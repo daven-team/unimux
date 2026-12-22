@@ -12,11 +12,11 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use unimux_ipc::{IpcError, RouterBuilder};
-use unimux_providers::ProviderId;
+use unimux_providers::{ProviderId, registry};
 use unimux_state::normalize::providers::is_reserved_env;
 
 use crate::context::AppContext;
-use crate::providers::ProviderService;
+use crate::providers::{ProviderService, own_descriptors};
 use crate::vault::SecretVault;
 
 /// The provider vault of `ctx` (`<data>/providers/vault.json`), the one of its [`ProviderService`].
@@ -75,13 +75,16 @@ async fn blocking<T: Send + 'static>(command: &str, f: impl FnOnce() -> T + Send
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| IpcError::failed(command, e.to_string()))
 }
 
-/// The install methods of Claude and Codex as the install window offers them (the prerequisites are cached by the install
-/// manager). PR-4a adds the other providers.
-async fn install_options() -> BTreeMap<String, Vec<Value>> {
+/// The install methods of every provider that may be installed, as the install window offers them (the prerequisites are
+/// cached by the install manager).
+async fn install_options(state: &Value) -> BTreeMap<String, Vec<Value>> {
     let mut out = BTreeMap::new();
     let Some(manager) = crate::commands::agents::install::install_manager() else { return out };
-    for id in [ProviderId::CLAUDE, ProviderId::CODEX] {
-        if let Some(Value::Array(options)) = manager.options(&json!(id)).await.map(|mut o| o["options"].take()) {
+    let own = own_descriptors(state);
+    for id in registry().ids().chain(own.iter().map(|d| d.id.as_str())) {
+        if let Some(Value::Array(options)) =
+            manager.options(&json!(id)).await.and_then(|mut o| o.get_mut("options").map(Value::take))
+        {
             out.insert(id.to_string(), options);
         }
     }
@@ -96,12 +99,13 @@ fn os_name(ctx: &AppContext) -> String {
 
 fn register_reads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     // Open channel like cli:status: cached results only, it starts no detection.
-    let service = ProviderService::get(ctx);
+    let (c, service) = (Arc::downgrade(ctx), ProviderService::get(ctx));
     r.invoke("providers:list", move |call| {
-        let service = service.clone();
+        let (c, service) = (c.clone(), service.clone());
         async move {
+            let Some(ctx) = c.upgrade() else { return Err(call.fail("app is closing")) };
             service.refresh_blocklist();
-            let options = install_options().await;
+            let options = install_options(&ctx.state.get()).await;
             let views = service.views(&|id| options.get(id).cloned().unwrap_or_default());
             serde_json::to_value(views).map_err(|e| call.fail(e.to_string()))
         }
