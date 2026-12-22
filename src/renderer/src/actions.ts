@@ -25,6 +25,7 @@ import { askChoice, askText, getS, getUi, setUi, toast, update, type InstallThen
 import { addFolder, updateFolder } from '../../shared/projectFolders';
 import { confirmCloseWorking } from './closeGuard';
 import { namesList, workingAgents } from '../../shared/agentWork';
+import { initThreadIndex, listThreads } from './agent/threadIndex';
 import { flushDrafts, showTerminalTabs } from './files';
 import { getAppMode, setAppMode } from './shell/appModeActions';
 import { cancelReconnectAtStart, connectOnMount, reconnectCell, startSshCell } from './ssh';
@@ -479,11 +480,12 @@ async function confirmLoss(wt: Worktree, info: WorktreeInspection, title: string
 /**
  * Removes the worktree after the cell's terminal is gone; whether its folder is gone now. Main inspects again: when more
  * work appeared than the user accepted (the agent kept writing while the dialog was open), it refuses and the user is asked
- * again with the new numbers.
+ * again with the new numbers. `mustStay` is asked before every try: something may have begun to use it during a dialog.
  */
-async function deleteWorktree(projectPath: string, wt: Worktree, confirmed?: WorktreeInspection): Promise<boolean> {
+async function deleteWorktree(projectPath: string, wt: Worktree, confirmed?: WorktreeInspection, mustStay?: () => boolean): Promise<boolean> {
   const name = wt.branch || wt.path;
   for (let round = 0; round < 5; round++) {
+    if (mustStay?.()) return false;
     let result: WorktreeRemoveResult;
     try { result = await window.mc.removeWorktree(projectPath, wt, true, confirmed); }
     catch (e) { result = { ok: false, code: 'failed', error: (e as Error).message }; }
@@ -509,16 +511,22 @@ async function deleteWorktree(projectPath: string, wt: Worktree, confirmed?: Wor
 
 /**
  * Asks about the worktree a chat thread left and removes it; whether it is gone. It stays without a question while a cell
- * has its folder in it or other worktrees are in it: git may ignore their folder, so the inspection would not count them.
+ * or an open thread (a branch shares the folder of its thread) works in it, or other worktrees are in it: git may ignore
+ * their folder, so the inspection would not count them.
  */
 export async function removeThreadWorktree(projectId: string, projectPath: string, wt: Worktree): Promise<boolean> {
   const holds = (folder: string | undefined) => folder !== undefined && relativeInside(wt.path, folder, window.mc.platform) !== null;
-  const cells = getS().projects.flatMap((p) => [...p.tabs, ...p.archive]).flatMap((t) => t.cells);
-  if (cells.some((c) => holds(c.worktree?.path) || holds(c.dir))) {
-    toast(tr('Worktree zostaje: używa go inna komórka lub zamknięty grid.'));
-    return false;
-  }
-  const listed = await window.mc.git.worktrees(projectId).catch((e: Error) => ({ ok: false as const, error: e.message }));
+  const isInUse = (): boolean => {
+    const cells = getS().projects.flatMap((p) => [...p.tabs, ...p.archive]).flatMap((t) => t.cells);
+    const byCell = cells.some((c) => holds(c.worktree?.path) || holds(c.dir));
+    const byThread = !byCell && listThreads().some((t) => holds(t.worktree?.path) || holds(t.cwd));
+    if (byCell) toast(tr('Worktree zostaje: używa go inna komórka lub zamknięty grid.'));
+    if (byThread) toast(tr('Worktree zostaje: pracuje w nim otwarty wątek.'));
+    return byCell || byThread;
+  };
+  const failed = (e: Error) => ({ ok: false as const, error: e.message });
+  const listed = await initThreadIndex().then(() => window.mc.git.worktrees(projectId)).catch(failed);
+  if (isInUse()) return false;
   if (!listed.ok) {
     toast(tr('Nie udało się sprawdzić stanu worktree: {error}', { error: errorText(listed.error) }), 'error');
     return false;
@@ -529,7 +537,7 @@ export async function removeThreadWorktree(projectId: string, projectPath: strin
     return false;
   }
   const answer = await askWorktreeRemoval(projectPath, wt, tr('Usunąć worktree?'));
-  return answer ? deleteWorktree(projectPath, wt, answer.confirmed) : false;
+  return answer ? deleteWorktree(projectPath, wt, answer.confirmed, isInUse) : false;
 }
 
 function killAndDispose(cellId: string): void {

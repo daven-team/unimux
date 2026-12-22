@@ -63,7 +63,6 @@ const actionTones: Record<string, string> = {
   task_completed: 'is-ok', task_in_progress: 'is-accent', task_blocked: 'is-warning', app_denied: 'is-warning', app_failed: 'is-warning',
   agent_spawn_refused: 'is-warning', agent_spawn_denied: 'is-warning',
 };
-/** The colour role of a task's state in its detail. */
 
 /** The mark of an agent (Claude's spark, Codex's cloud) or the user. */
 function Mark({ agent }: { agent?: Pick<Agent, 'cli'> }) {

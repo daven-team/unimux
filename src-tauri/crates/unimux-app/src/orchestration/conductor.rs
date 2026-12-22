@@ -46,6 +46,17 @@ const PAUSED: &str = "automatyzacja jest wstrzymana";
 const NO_AGENT: &str = "nie ma już takiego agenta";
 const INTERRUPTED: &str = "Praca przerwana: {name}";
 const NO_SESSION: &str = "sesja agenta została zatrzymana";
+const NO_CHANNEL: &str = "nie ma już takiego kanału";
+const NO_REQUEST: &str = "nie ma już takiej prośby";
+const REQUEST_DONE: &str = "ta prośba jest już zakończona";
+const NOT_A_MEMBER: &str = "{name} nie należy już do kanału";
+const NO_MEMBERS: &str = "Wybierz co najmniej jednego członka.";
+/// Why a channel is not saved or removed (`commands/chat.rs`).
+pub(crate) const INVALID_CHANNEL: &str = "kanał musi mieć nazwę, projekt, prowadzącego i członka";
+pub(crate) const NO_PROJECT: &str = "nie ma już takiego projektu";
+pub(crate) const NO_NAMED_AGENT: &str = "nie ma już agenta {name}";
+pub(crate) const CHANNELS_READ_ONLY: &str =
+    "lista kanałów jest tylko do odczytu: plik jest nieczytelny albo zapisała go nowsza wersja unimux";
 
 /// How the team service begins its notice about a task; the id follows.
 const TASK_NOTICE: &str = "unimux: new task ";
@@ -182,6 +193,7 @@ pub struct Conductor {
     gate: tokio::sync::Mutex<()>,
 }
 
+/// `message` is shown as it is, so it is in the language of the app.
 fn refused(message: impl Into<String>) -> ChatError {
     ChatError::new(ChatErrorCode::Refused, message)
 }
@@ -265,24 +277,24 @@ impl Conductor {
     /// that has answered is not asked again.
     pub async fn reroute(&self, channel_id: &str, request_id: &str, member_refs: Vec<String>) -> Result<(), ChatError> {
         let _gate = self.gate.lock().await;
-        let channel = self.ports.channel(channel_id).ok_or_else(|| refused("unknown channel"))?;
+        let channel = self.ports.channel(channel_id).ok_or_else(|| refused(self.ports.tr(NO_CHANNEL)))?;
         let mut members: Vec<String> = Vec::new();
         for member in member_refs {
             if !channel.member_agent_refs.contains(&member) {
-                return Err(refused(format!("{member} is not a member of the channel")));
+                return Err(refused(self.ports.tr(NOT_A_MEMBER).replace("{name}", agent_name(&member))));
             }
             if !members.contains(&member) {
                 members.push(member);
             }
         }
         if members.is_empty() {
-            return Err(refused("choose a member"));
+            return Err(refused(self.ports.tr(NO_MEMBERS)));
         }
         let mine = |r: &&ConductorRequest| r.id == request_id && r.channel_id == channel_id;
         let found = self.requests.lock().iter().find(mine).cloned();
-        let mut request = found.ok_or_else(|| refused("unknown request"))?;
+        let mut request = found.ok_or_else(|| refused(self.ports.tr(NO_REQUEST)))?;
         if request.done {
-            return Err(refused("the request is finished"));
+            return Err(refused(self.ports.tr(REQUEST_DONE)));
         }
         let team = self.ports.team(&channel.project_id);
         if team.paused {

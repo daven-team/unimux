@@ -186,14 +186,17 @@ async fn a_channel_is_saved_for_a_known_project_with_known_agents() {
         router.invoke_json("chat:channels:save", vec![channel]).await.unwrap()
     };
     let codex = "builtin:codex";
-    for (project, lead, member) in [
-        ("p2", "unimux:lead", codex),
-        ("p1", "unimux:gone", codex),
-        ("p1", "unimux:lead", "user:gone"),
-        ("p1", "unimux:lead", "nonsense"),
-        ("p1", codex, codex),
+    let language = crate::lifecycle::language(&ctx);
+    let (gone, nonsense) = ([("name", "gone")], [("name", "nonsense")]);
+    for (project, lead, member, key, params) in [
+        ("p2", "unimux:lead", codex, NO_PROJECT, &[][..]),
+        ("p1", "unimux:gone", codex, NO_NAMED_AGENT, &gone[..]),
+        ("p1", "unimux:lead", "user:gone", NO_NAMED_AGENT, &gone[..]),
+        ("p1", "unimux:lead", "nonsense", NO_NAMED_AGENT, &nonsense[..]),
+        ("p1", codex, codex, INVALID_CHANNEL, &[][..]),
     ] {
-        assert_eq!(save(project, lead, member).await["code"], "refused", "{project} {lead} {member}");
+        let refused = json!({ "ok": false, "code": "refused", "message": translate(&language, key, params) });
+        assert_eq!(save(project, lead, member).await, refused, "{project} {lead} {member}");
     }
     assert_eq!(router.invoke_json("chat:channels:list", vec![]).await.unwrap(), json!([]));
 

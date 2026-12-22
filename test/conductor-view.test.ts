@@ -26,7 +26,7 @@ const mc = {
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
-let h: any; let store: any; let conductor: any; let view: any; let dialog: any; let card: any; let ui: any; let index: any; let directory: any;
+let h: any; let store: any; let conductor: any; let view: any; let dialog: any; let card: any; let ui: any; let index: any; let directory: any; let toastRows: any;
 beforeAll(async () => {
   vi.stubGlobal('mc', mc);
   Element.prototype.scrollIntoView = vi.fn();
@@ -36,6 +36,7 @@ beforeAll(async () => {
     await load('store'), await load('routines/conductorStore'), await load('routines/ConductorView'), await load('routines/ChannelDialog'),
     await load('routines/WorktreeCard'), await load('agent/agentUi'), await load('agent/threadIndex'), await load('agent/agentDirectory'),
   ];
+  ({ toastRows } = await load('ui/Toast'));
 }, 60000);
 
 const channel: ConductorChannel = {
@@ -132,12 +133,12 @@ describe('the channels of a project', () => {
   });
 
   it('keeps the dialog open and says why a channel was not saved', async () => {
-    chat.channels.save.mockResolvedValue({ ok: false, code: 'refused', message: 'channels.json was saved by a newer unimux' });
+    chat.channels.save.mockResolvedValue({ ok: false, code: 'refused', message: 'nie ma już agenta tester' });
     const onClose = vi.fn();
     await show(dialog.ChannelDialog, { projectId: 'p', channel, onClose });
     expect(q('channel-member-unimux-reviewer').getAttribute('aria-checked')).toBe('true');
     await click(q('channel-save'));
-    expect(q('dialog-channel').textContent).toContain('channels.json was saved by a newer unimux');
+    expect(q('dialog-channel').textContent).toContain('nie ma już agenta tester');
     expect(onClose).not.toHaveBeenCalled();
   });
 });
@@ -192,6 +193,36 @@ describe('the header of a channel', () => {
     await click(send);
     expect(chat.channels.reroute.mock.calls).toEqual([['c', 'r', ['unimux:tester']], ['c', 'r', ['unimux:tester']]]);
     expect(q('conductor-reroute')).toBeNull();
+  });
+
+  it('closes the correction with its request and does not open it for the next one', async () => {
+    const say = async (...requests: ConductorRequestView[]) => { chat.channels.requests.mockResolvedValue(requests); await emit('chat:conductor', 'c'); };
+    chat.channels.requests.mockResolvedValue([request()]);
+    await show(view.ConductorHeader, { thread: LEAD });
+    await click(q('conductor-correct'));
+    expect(q('conductor-reroute')).not.toBeNull();
+    await say(request({ done: true }));
+    expect(q('conductor-reroute')).toBeNull();
+    await say(request({ done: true }), request({ id: 'next' }));
+    expect([q('conductor-reroute'), q('conductor-correct').getAttribute('aria-expanded')]).toEqual([null, 'false']);
+    await click(q('conductor-correct'));
+    expect(q('conductor-reroute')).not.toBeNull();
+    // Another request while it is open: the choice was not made for that one.
+    await say(request(), request({ id: 'newest' }));
+    expect(q('conductor-reroute')).toBeNull();
+  });
+
+  it('says why something failed in the language of the app', async () => {
+    const said = () => toastRows().at(-1).text;
+    chat.channels.reroute.mockResolvedValueOnce({ ok: false, code: 'refused', message: 'ta prośba jest już zakończona' });
+    await act(() => conductor.reroute('c', 'r', []));
+    expect(said()).toBe('Nie udało się zmienić przydziału: ta prośba jest już zakończona');
+    chat.channels.reroute.mockResolvedValueOnce({ ok: false, code: 'failed', message: 'the conductor is not running' });
+    await act(() => conductor.reroute('c', 'r', []));
+    expect(said()).toBe('Nie udało się zmienić przydziału: Coś poszło nie tak');
+    chat.send.mockResolvedValueOnce({ ok: false, code: 'refused', message: 'pi has no Agent mode' });
+    await act(() => conductor.replyToMember(channel, LEAD, { ref: 'unimux:reviewer' }, 'look'));
+    expect(said()).toBe('Nie udało się wysłać: Odmówiono');
   });
 
   it('replies to a member through the lead, and straight to it when a mention would go elsewhere', async () => {
@@ -255,6 +286,23 @@ describe('the card of a worktree that stayed', () => {
     await act(async () => store.update((s: any) => ({ ...s, projects: [{ ...s.projects[0], archive: [{ id: 'g', name: 'G', cells: [{ id: 'x', profileId: 'claude', dir: 'C:\\p-wt-chat-1\\src' }] }] }] })));
     await click(remove);
     expect(mc.inspectWorktree).toHaveBeenCalledTimes(1);
+    expect(mc.removeWorktree).not.toHaveBeenCalled();
+    expect(chat.archive).not.toHaveBeenCalled();
+  });
+
+  it('keeps a worktree an open thread works in, also one opened while the user is asked', async () => {
+    mc.inspectWorktree.mockResolvedValue({ ok: true, inspection: { ...inspection, dirty: 0 } });
+    mc.removeWorktree.mockResolvedValue({ ok: true });
+    const branch = thread('rev', 'unimux:reviewer', { cwd: worktree.path, worktree });
+    await upsert(kept, branch);
+    await show(card.WorktreeCard, { thread: kept, projectPath: 'C:\\p' });
+    await click(q('worktree-remove-kept'));
+    expect(mc.inspectWorktree).not.toHaveBeenCalled();
+    await upsert({ ...branch, archived: true });
+    await click(q('worktree-remove-kept'));
+    expect(mc.inspectWorktree).toHaveBeenCalledTimes(1);
+    await upsert({ ...branch, worktree: undefined, cwd: 'C:/p-wt-chat-1/src' });
+    await choose('remove');
     expect(mc.removeWorktree).not.toHaveBeenCalled();
     expect(chat.archive).not.toHaveBeenCalled();
   });

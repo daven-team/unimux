@@ -216,9 +216,13 @@ function LeadHeader({ channel, thread }: { channel: ConductorChannel; thread: Ch
   const threads = useChannelThreads(channel);
   const requests = useRequests(channel.id);
   const [isOpen, setOpen] = useState(true);
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  /** The request being corrected, with the button that opened the popover. */
+  const [correcting, setCorrecting] = useState<{ requestId: string; anchor: HTMLElement } | null>(null);
   const threadOf = (ref: string) => threads.find((t) => t.agentRef === ref);
   const last = requests.at(-1);
+  const correctable = last && !last.done ? last : null;
+  // The popover is for one request: it does not come back for the next one, which has a button of its own.
+  if (correcting && correcting.requestId !== correctable?.id) setCorrecting(null);
   // Those still going on and the last one, the newest first.
   const shown = requests.filter((r) => !r.done || r === last).reverse();
   return (
@@ -229,8 +233,16 @@ function LeadHeader({ channel, thread }: { channel: ConductorChannel; thread: Ch
       {last && (
         <div className="conductor-head__routing">
           <span className="conductor-head__line" data-testid="conductor-routing">{routingLine(last, nameOf)}</span>
-          {!last.done && (
-            <Button size="sm" aria-haspopup="dialog" aria-expanded={anchor !== null} testId="conductor-correct" onClick={(e) => setAnchor(e.currentTarget)}>{tr('Popraw')}</Button>
+          {correctable && (
+            <Button
+              size="sm"
+              aria-haspopup="dialog"
+              aria-expanded={correcting !== null}
+              testId="conductor-correct"
+              onClick={(e) => setCorrecting({ requestId: correctable.id, anchor: e.currentTarget })}
+            >
+              {tr('Popraw')}
+            </Button>
           )}
           <IconButton
             icon={isOpen ? 'chevron-down' : 'chevron-right'}
@@ -242,7 +254,7 @@ function LeadHeader({ channel, thread }: { channel: ConductorChannel; thread: Ch
           />
         </div>
       )}
-      {last && anchor && !last.done && <ReroutePopover key={last.id} channel={channel} request={last} anchor={anchor} onClose={() => setAnchor(null)} />}
+      {correctable && correcting && <ReroutePopover channel={channel} request={correctable} anchor={correcting.anchor} onClose={() => setCorrecting(null)} />}
       {isOpen && shown.map((request) => <RequestCard key={request.id} channel={channel} request={request} lead={thread} threadOf={threadOf} />)}
     </section>
   );

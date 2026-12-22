@@ -95,11 +95,13 @@ export function canMention(ref: string, members: readonly string[], text: string
   return key !== 'all' && key !== 'wszyscy' && !text.trimStart().startsWith('@') && members.filter((m) => mentionKey(m) === key).length === 1;
 }
 
-const reason = (failure: ChatFailure): string => failure.message ?? tr(failureText(failure));
+/** Why a change of a channel or of a request failed: the conductor says in the language of the app why it refuses. */
+const reason = (failure: ChatFailure): string =>
+  (failure.code === 'refused' && !failure.key && failure.message ? failure.message : tr(failureText(failure)));
 
-async function ran(call: () => Promise<ChatResult<object>>, say: (error: string) => string): Promise<boolean> {
+async function ran(call: () => Promise<ChatResult<object>>, say: (failure: ChatFailure) => string): Promise<boolean> {
   const failure = await chatFailure(call);
-  if (failure) toast(say(reason(failure)), 'error');
+  if (failure) toast(say(failure), 'error');
   return failure === null;
 }
 
@@ -142,18 +144,18 @@ export async function saveChannel(channel: ConductorChannel): Promise<string | n
 export async function removeChannel({ id, projectId }: ConductorChannel): Promise<void> {
   const threads = listThreads({ projectId }).filter((t) => t.channelId === id);
   const failure = await chatFailure(() => window.mc.chat.channels.remove(id));
-  if (failure) return toast(tr('Nie udało się usunąć kanału: {error}', { error: tr(failureText(failure)) }), 'error');
+  if (failure) return toast(tr('Nie udało się usunąć kanału: {error}', { error: reason(failure) }), 'error');
   setChannels((all) => all.filter((c) => c.id !== id));
   for (const thread of threads) closeTab(thread.id);
 }
 
 /** Sends a request to these members instead; whether it went. */
 export const reroute = (channelId: string, requestId: string, members: string[]): Promise<boolean> =>
-  ran(() => window.mc.chat.channels.reroute(channelId, requestId, members), (error) => tr('Nie udało się zmienić przydziału: {error}', { error }));
+  ran(() => window.mc.chat.channels.reroute(channelId, requestId, members), (failure) => tr('Nie udało się zmienić przydziału: {error}', { error: reason(failure) }));
 
 /** Sends a message to one member: through the thread of the lead, so that it becomes a request, else to its own thread. */
 export function replyToMember({ memberAgentRefs }: ConductorChannel, lead: ChatThread, member: { ref: string; thread?: ChatThread }, text: string): Promise<boolean> {
   const isMention = canMention(member.ref, memberAgentRefs, text) || !member.thread;
   const [threadId, message] = isMention ? [lead.id, `@${agentName(member.ref)} ${text}`] : [member.thread!.id, text];
-  return ran(() => window.mc.chat.send(threadId, { text: message, attachments: [] }, 'queue'), (error) => tr('Nie udało się wysłać: {error}', { error }));
+  return ran(() => window.mc.chat.send(threadId, { text: message, attachments: [] }, 'queue'), (failure) => tr('Nie udało się wysłać: {error}', { error: tr(failureText(failure)) }));
 }
