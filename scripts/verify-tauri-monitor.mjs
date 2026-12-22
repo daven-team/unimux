@@ -86,7 +86,7 @@ try {
   const shot = async (name) => { await sleep(250); const { data } = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync(join(shots, `${name}.png`), Buffer.from(data, 'base64')); };
   const click = async (selector) => {
     const box = await until(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`, selector);
-    // A move first: the row's buttons take the pointer only while the row is hovered (monitorPanel.css).
+    // A move first: the row's buttons show only while the row is hovered (monitorPanel.css).
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y });
     await sleep(250);
     for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left', clickCount: 1 });
@@ -158,7 +158,7 @@ try {
   await click('button[data-value="kill"]');
   await waitFor({ evaluate: async () => !alive(pingA) }, '', 10000, 'PING.EXE of cell A ended');
   check('the confirmed kill ends exactly that process', !alive(pingA) && alive(pingB) && alive(shells[1].pid) && alive(child.pid));
-  await until(`![...document.querySelectorAll(${js(`${tidStart('monitor-row-')}, ${APP_ROW}`)})].some((r) => r.title.endsWith('PID ${pingA}'))`, 'the ended process leaves the panel', 10000);
+  await until(`![...document.querySelectorAll(${js(`${tidStart('monitor-row-')} ${tid('monitor-proc')}, ${APP_ROW} ${tid('monitor-proc')}`)})].some((r) => r.title.endsWith('PID ${pingA}'))`, 'the ended process leaves the panel', 10000);
   check('the panel drops the ended process', true);
   await shot('03-after-kill');
 } catch (error) {

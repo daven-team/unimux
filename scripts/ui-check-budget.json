@@ -56,17 +56,6 @@
       "roleOutsideUi": 0,
       "nativeButton": 6
     },
-    "components/AutomationPanel.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 41
-    },
     "components/Changelog.tsx": {
       "color": 0,
       "fontSize": 0,
@@ -505,28 +494,6 @@
       "zIndex": 0,
       "modalMarkup": 2,
       "roleOutsideUi": 1,
-      "nativeButton": 2
-    },
-    "components/monitorPanel.css": {
-      "color": 0,
-      "fontSize": 5,
-      "radius": 6,
-      "transition": 1,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/MonitorPanel.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
       "nativeButton": 2
     },
     "components/notes.css": {
@@ -1068,17 +1035,6 @@
       "roleOutsideUi": 1,
       "nativeButton": 0
     },
-    "components/teamPanel.css": {
-      "color": 7,
-      "fontSize": 33,
-      "radius": 19,
-      "transition": 3,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
     "components/TextCodeEditor.tsx": {
       "color": 0,
       "fontSize": 1,
@@ -1089,28 +1045,6 @@
       "modalMarkup": 0,
       "roleOutsideUi": 0,
       "nativeButton": 0
-    },
-    "components/waitingPanel.css": {
-      "color": 1,
-      "fontSize": 4,
-      "radius": 3,
-      "transition": 0,
-      "shadow": 1,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/WaitingPanel.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 1
     },
     "library/LibraryEditor.tsx": {
       "color": 0,
@@ -1171,6 +1105,7 @@
   "migrated": [
     "components/agentPrompt.css",
     "components/AgentPromptDialog.tsx",
+    "components/AutomationPanel.tsx",
     "components/BackgroundLoadHint.tsx",
     "components/Brand.tsx",
     "components/CellFoot.tsx",
@@ -1198,6 +1133,8 @@
     "components/MenuBar.tsx",
     "components/modals.css",
     "components/Modals.tsx",
+    "components/monitorPanel.css",
+    "components/MonitorPanel.tsx",
     "components/panelEmpty.css",
     "components/PanelEmpty.tsx",
     "components/PanelResizeHandle.tsx",
@@ -1222,12 +1159,15 @@
     "components/statusStyles.css",
     "components/tabSwitcher.css",
     "components/TabSwitcher.tsx",
+    "components/teamPanel.css",
     "components/terminalCell.css",
     "components/titleBar.css",
     "components/TitleBar.tsx",
     "components/TurnTime.tsx",
     "components/UpdateBadge.tsx",
     "components/updater.css",
+    "components/waitingPanel.css",
+    "components/WaitingPanel.tsx",
     "terminals/terminalFind.tsx",
     "terminals/TerminalManager.ts"
   ],

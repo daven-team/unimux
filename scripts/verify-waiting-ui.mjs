@@ -235,7 +235,7 @@ try {
   await main.evaluate(`${store}.setUi({ palette: false })`);
 
   // "Ukryj wyciszone": the muted cell goes from the list.
-  await main.evaluate(`document.querySelector(${js(`${tid('waiting-filter')} input`)}).click()`);
+  await main.evaluate(`document.querySelector(${js(tid('waiting-filter'))}).click()`);
   await main.until(`!document.querySelector(${js(rowOf(ids.quiet))})`, 'muted row hidden') && check(true, '"Ukryj wyciszone" hides the muted cell');
   await main.shot('06-hide-muted');
 } catch (error) {
