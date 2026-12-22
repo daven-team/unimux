@@ -225,6 +225,13 @@ function edgeStates() {
   out.push({ ...base(), settings: { sidePanels: { monitor: true }, railPins: { cli: { monitor: false } } } });
   // 1.3.0: per-account plan prices (an invalid key is dropped, the price is rounded to cents).
   out.push({ ...base(), settings: { usagePlans: { 'acct-0123456789abcdef': { planId: 'claude-pro', monthlyUsd: 20.004 }, bad: 1 } } });
+  // 1.3.0: the user's own MCP servers (the field rules are in test/fixtures/mcp-servers-normalize.json).
+  out.push({ ...base(), settings: { mcpServers: [
+    { id: 'gh', name: 'GitHub', transport: 'stdio', command: 'npx', args: ['-y', 'pkg'], env: [{ name: 'LOG', value: 'x' }, { name: 'Path', value: 'x' }], secretEnv: ['GH_TOKEN'], enabled: true, scope: { projects: ['p1'], agents: [] }, extra: 1 },
+    { id: 'gh2', name: 'github', transport: 'stdio', command: 'npx', enabled: true, scope: {} },
+    { id: 'web', name: 'web', transport: 'http', url: 'https://x/mcp', secretEnv: ['KEY'], headersFromEnv: [{ header: 'Authorization', env: 'KEY' }, { header: 'X-A', env: 'NOPE' }], enabled: 1 },
+  ] } });
+  out.push({ ...base(), settings: { mcpServers: [{ id: 'u', name: 'UNIMUX', transport: 'stdio', command: 'x' }] } });
   // Layouts on the edge of usable, repeated grid ids, damaged tabs.
   out.push({ ...base(), activeProjectId: 'none', projects: [
     proj([tab('dup', [cell('a')]), tab('dup', [cell('b')]), { id: 'bad' }, { id: 'nocells', cells: [{ id: 1, profileId: 'x' }] }], { activeTabId: 'dup' }),
