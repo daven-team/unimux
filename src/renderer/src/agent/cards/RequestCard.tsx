@@ -8,6 +8,7 @@ import { toast } from '../../store';
 import { Button, type ButtonVariant } from '../../ui/Button';
 import { Kbd } from '../../ui/Kbd';
 import { approvalKeyAction, defaultAllow, defaultDeny } from '../approvalKeys';
+import { chatError } from '../chatCall';
 import { composerField } from '../composerField';
 
 export interface RequestProps {
@@ -25,13 +26,7 @@ export function useRespond(requestId: string): { sending: boolean; respond: (dec
     // Its buttons are about to be disabled and would lose the focus.
     card?.focus();
     setSending(true);
-    let error: string | null;
-    try {
-      const result = await window.mc.chat.respond(requestId, decision);
-      error = result.ok ? null : result.message ?? result.code;
-    } catch (e) {
-      error = e instanceof Error ? e.message : String(e);
-    }
+    const error = await chatError(() => window.mc.chat.respond(requestId, decision));
     setSending(false);
     if (error !== null) {
       toast(say('Nie udało się przekazać odpowiedzi agentowi: {error}', { error: errorText(error) }), 'error');

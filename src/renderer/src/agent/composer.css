@@ -1,0 +1,18 @@
+/* The composer of a chat with the queue above it: as wide as the message list, so they stand under its rows. */
+.chat-dock { display: flex; flex: none; flex-direction: column; gap: var(--space-3); box-sizing: border-box; width: 100%; max-width: calc(860px + 2 * var(--space-7)); margin: 0 auto; padding: 0 var(--space-7) var(--space-5); }
+
+.chat-composer { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-card); }
+.chat-composer:has(.chat-composer__field:focus) { border-color: var(--accent); box-shadow: var(--focus-ring); }
+.chat-composer.is-drop-target { border-color: var(--accent); background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--surface-card); }
+/* The box around the field has its look. */
+.chat-composer .chat-composer__field.ui-textarea { padding: var(--space-2) var(--space-3); border: 0; outline: none; background: transparent; box-shadow: none; line-height: 1.5; }
+.chat-composer__bar { display: flex; align-items: flex-end; gap: var(--space-3); }
+.chat-composer__files { display: flex; flex: 1; flex-wrap: wrap; gap: var(--space-2); min-width: 0; }
+
+.chat-queue { padding: var(--space-3); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-card); font-size: var(--text-sm); }
+.chat-queue__title { padding: 0 var(--space-3) var(--space-2); color: var(--text-secondary); font-size: var(--text-xs); font-weight: var(--weight-semibold); }
+.chat-queue__list { display: flex; flex-direction: column; max-height: 30vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.chat-queue__item { display: flex; flex: none; align-items: center; gap: var(--space-1); min-height: var(--control-h-md); padding: 0 var(--space-1) 0 var(--space-3); border-radius: var(--radius-sm); }
+.chat-queue__item:hover { background: var(--surface-hover); }
+.chat-queue__text { flex: 1; min-width: 0; overflow: hidden; color: var(--text-primary); line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
+.chat-queue__item .chat-queue__field { flex: 1; min-width: 0; margin: var(--space-1) 0; }

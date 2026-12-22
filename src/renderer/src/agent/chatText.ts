@@ -26,6 +26,9 @@ export function tailLines(text: string, n: number): { text: string; cut: number 
   return { text: cut > 0 ? lines.slice(cut).join('\n') : text, cut };
 }
 
+/** The last part of a path, with either slash. */
+export const fileName = (path: string): string => path.split(/[\\/]/).pop() || path;
+
 /** "850 ms", "12 s", "3 min 4 s", past an hour "1 h 3 min": unit symbols every language of the app reads. */
 export function formatDuration(ms: number): string {
   if (ms < 1000) return `${Math.max(0, Math.round(ms))} ms`;

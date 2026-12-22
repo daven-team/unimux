@@ -1,5 +1,6 @@
 import type { Entry } from '../threadModel';
 import { Chip } from '../../ui/Chip';
+import { fileName } from '../chatText';
 
 export function UserMessageRow({ entry: { text, attachments } }: { entry: Extract<Entry, { kind: 'user' }> }) {
   return (
@@ -8,7 +9,7 @@ export function UserMessageRow({ entry: { text, attachments } }: { entry: Extrac
       {attachments.length > 0 && (
         <div className="chat-user__files">
           {attachments.map(({ kind, path }, i) => (
-            <Chip key={i} icon={kind === 'image' ? 'capture' : 'file'} title={path}>{path.split(/[\\/]/).pop() || path}</Chip>
+            <Chip key={i} icon={kind === 'image' ? 'capture' : 'file'} title={path}>{fileName(path)}</Chip>
           ))}
         </div>
       )}

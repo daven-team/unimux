@@ -10,8 +10,8 @@ export interface ThreadStore {
   subscribe(fn: () => void): () => void;
 }
 
-/** `read` picks what the component draws: it re-renders only when that value changes. */
-function useStoreValue<T>(threadId: string, read: (m: ThreadModel) => T): T {
+/** `read` picks what the component draws, as the same value while it did not change: only a new one renders again. */
+export function useThreadValue<T>(threadId: string, read: (m: ThreadModel) => T): T {
   const store = chatWire().store(threadId);
   const get = () => read(store.get());
   return useSyncExternalStore(store.subscribe, get, get);
@@ -20,21 +20,21 @@ function useStoreValue<T>(threadId: string, read: (m: ThreadModel) => T): T {
 const whole = (m: ThreadModel): ThreadModel => m;
 
 export function useThreadModel(threadId: string): ThreadModel {
-  return useStoreValue(threadId, whole);
+  return useThreadValue(threadId, whole);
 }
 
 export function useRows(threadId: string): readonly ChatRow[] {
-  return useStoreValue(threadId, rowsOf);
+  return useThreadValue(threadId, rowsOf);
 }
 
 export function useEntry(threadId: string, entryId: string): Entry | undefined {
-  return useStoreValue(threadId, (m) => m.entries.get(entryId));
+  return useThreadValue(threadId, (m) => m.entries.get(entryId));
 }
 
 /** The approvals and questions of the thread that wait for the user. */
 export function usePendingApprovals(threadId: string): readonly ApprovalRequest[] {
   // A string stays the same while other rows stream, and a request never changes.
-  const keys = useStoreValue(threadId, (m) => JSON.stringify(pendingApprovalKeys(m)));
+  const keys = useThreadValue(threadId, (m) => JSON.stringify(pendingApprovalKeys(m)));
   return useMemo(() => {
     const { entries } = chatWire().store(threadId).get();
     return (JSON.parse(keys) as string[]).flatMap((key) => {

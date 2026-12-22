@@ -1,0 +1,52 @@
+/** What is written in each composer (kept while another thread is shown) and what was sent from it; lives as long as the window. */
+import { create } from 'zustand';
+import type { Attachment, PermissionLevel } from '../../../shared/chat';
+
+/** A thread that starts with its first message. */
+export interface DraftThread {
+  agentRef: string;
+  projectId: string;
+  model: string | null;
+  permission: PermissionLevel;
+}
+
+export interface ComposerContent {
+  text: string;
+  attachments: readonly Attachment[];
+  /** The first message of a draft is on its way: a second one would start a second thread. */
+  starting?: boolean;
+}
+
+const EMPTY: ComposerContent = { text: '', attachments: [] };
+const HISTORY_MAX = 20;
+
+/** By composer: the id of its thread, or `draftKey`. */
+const useContents = create<Readonly<Record<string, ComposerContent>>>(() => ({}));
+const sent = new Map<string, readonly string[]>();
+
+export const draftKey = ({ agentRef, projectId }: DraftThread): string => `draft:${agentRef}:${projectId}`;
+
+export const contentOf = (key: string): ComposerContent => useContents.getState()[key] ?? EMPTY;
+
+export const useComposerContent = (key: string): ComposerContent => useContents((all) => all[key] ?? EMPTY);
+
+export function changeContent(key: string, change: Partial<ComposerContent>): void {
+  useContents.setState((all) => ({ ...all, [key]: { ...(all[key] ?? EMPTY), ...change } }));
+}
+
+/** Puts a message that did not go out, or a text that lost its place, above what was written meanwhile. */
+export function returnToContent(key: string, { text, attachments }: ComposerContent): void {
+  const now = contentOf(key);
+  changeContent(key, {
+    text: [text, now.text].filter((part) => part !== '').join('\n'),
+    attachments: [...attachments, ...now.attachments],
+  });
+}
+
+/** The texts sent from a thread, the newest last. */
+export const sentTexts = (threadId: string): readonly string[] => sent.get(threadId) ?? [];
+
+export function rememberSent(threadId: string, text: string): void {
+  if (!text.trim()) return;
+  sent.set(threadId, [...sentTexts(threadId).filter((t) => t !== text), text].slice(-HISTORY_MAX));
+}
