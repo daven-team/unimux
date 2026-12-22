@@ -407,11 +407,12 @@ fn register_history(r: &mut RouterBuilder, history: &Arc<DbHistoryStore>) {
         }
     });
     let h = history.clone();
-    r.send("db:history:record", move |call| {
+    // Answers once the statements are kept, so a list asked for after it has them (a send has no order with an invoke).
+    r.invoke("db:history:record", move |call| {
         let h = h.clone();
         async move {
             let (id, records) = (call.arg(0).clone(), call.arg(1).clone());
-            let _ = tauri::async_runtime::spawn_blocking(move || h.record(&id, &records)).await;
+            blocking(&call.command, move || Value::Bool(h.record(&id, &records))).await
         }
     });
     let h = history.clone();

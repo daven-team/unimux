@@ -86,7 +86,7 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "db:history:clear": "invoke",
   "db:history:enabled": "invoke",
   "db:history:list": "invoke",
-  "db:history:record": "send",
+  "db:history:record": "invoke",
   "db:history:star": "invoke",
   "db:pg": "invoke",
   "db:pickCaFile": "invoke",

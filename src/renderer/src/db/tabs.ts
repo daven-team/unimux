@@ -299,7 +299,7 @@ function migrateOldHistory(): void {
   const live = new Set((getS().dbConnections ?? []).map((c) => c.id));
   for (const [connectionId, entries] of Object.entries(old)) {
     if (!live.has(connectionId) || !entries.length) continue;
-    window.mc.db.history.record(connectionId, entries.slice(0, DB_HISTORY_LIMITS.perRun).reverse().map((e) => ({ sql: e.sql, at: e.at, timeMs: e.timeMs, rows: null, ok: e.ok })));
+    void window.mc.db.history.record(connectionId, entries.slice(0, DB_HISTORY_LIMITS.perRun).reverse().map((e) => ({ sql: e.sql, at: e.at, timeMs: e.timeMs, rows: null, ok: e.ok }))).catch(() => undefined);
   }
 }
 
@@ -311,8 +311,8 @@ export function historyChanged(connectionId: string): void { for (const fn of hi
 /** Records the statements of a run (main keeps them unless the history is off). */
 function recordHistory(connectionId: string, records: DbHistoryRecord[]): void {
   if (!records.length) return;
-  window.mc.db.history.record(connectionId, records.slice(0, DB_HISTORY_LIMITS.perRun));
-  historyChanged(connectionId);
+  // The panel reads the list again only when the statements are in it.
+  void window.mc.db.history.record(connectionId, records.slice(0, DB_HISTORY_LIMITS.perRun)).catch(() => undefined).then(() => historyChanged(connectionId));
 }
 
 const queryListeners = new Map<string, () => void>();

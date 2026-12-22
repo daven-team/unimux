@@ -7,12 +7,12 @@
  ],
  "summary": {
   "methods": 325,
-  "invokeMethods": 276,
-  "sendMethods": 46,
+  "invokeMethods": 277,
+  "sendMethods": 45,
   "syncMembers": 3,
   "channels": 292,
-  "invokeChannels": 246,
-  "sendChannels": 46,
+  "invokeChannels": 247,
+  "sendChannels": 45,
   "events": 59
  },
  "ports": [
@@ -625,7 +625,7 @@
    ]
   },
   "db:history:record": {
-   "kind": "send",
+   "kind": "invoke",
    "domain": "db",
    "methods": [
     "db.history.record"
@@ -6341,7 +6341,7 @@
   },
   {
    "path": "db.history.record",
-   "kind": "send",
+   "kind": "invoke",
    "channel": "db:history:record",
    "domain": "db",
    "params": [
@@ -6356,8 +6356,8 @@
      "optional": false
     }
    ],
-   "returns": "void",
-   "call": "t.send('db:history:record', connectionId, records)"
+   "returns": "Promise<void>",
+   "call": "t.invoke('db:history:record', connectionId, records)"
   },
   {
    "path": "db.history.star",
