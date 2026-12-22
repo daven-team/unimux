@@ -256,31 +256,45 @@ pub fn notify_argv(app_binary: &Path, wait_id: &str, payload_file: Option<&Path>
     argv
 }
 
-/// The command line for the shell of an agent. On Windows that is Git Bash, PowerShell or cmd: a path with slashes and
-/// without quotes runs in all of them, so only what needs quotes gets them.
+/// The command line for the shell of an agent. On Windows that is Git Bash or cmd: a path with slashes and without quotes runs
+/// in both, so only what needs quotes gets them. [`notify_powershell_line`] is for PowerShell.
 pub fn notify_command_line(argv: &[String], windows: bool) -> String {
     let words = argv.iter().map(|arg| if windows { windows_word(arg) } else { posix_word(arg) });
     words.collect::<Vec<_>>().join(" ")
+}
+
+/// The command line for PowerShell. The app is no console program: only for a pipe PowerShell waits until such a program has
+/// ended, and sets `$LASTEXITCODE`.
+pub fn notify_powershell_line(argv: &[String]) -> String {
+    let word = |arg: &String| {
+        let arg = with_slashes(arg);
+        if is_plain(&arg) { arg } else { format!("'{}'", arg.replace('\'', "''")) }
+    };
+    format!("& {} | Out-Host", argv.iter().map(word).collect::<Vec<_>>().join(" "))
 }
 
 fn is_plain(arg: &str) -> bool {
     !arg.is_empty() && arg.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '/' | ':'))
 }
 
-fn windows_word(arg: &str) -> String {
-    // Network paths work with slashes too; in double quotes Git Bash would make one backslash of the first two. Only a
-    // verbatim path needs its backslashes, so it is written the usual way.
+/// Network paths work with slashes too; in double quotes Git Bash would make one backslash of the first two. Only a verbatim
+/// path needs its backslashes, so it is written the usual way.
+fn with_slashes(arg: &str) -> String {
     let arg = match arg.strip_prefix(r"\\?\") {
         Some(path) if path.starts_with(r"UNC\") => format!("/{}", &path[3..]),
         Some(path) if path.as_bytes().get(1) == Some(&b':') => path.to_string(),
         _ => arg.to_string(),
     };
-    let arg = arg.replace('\\', "/");
+    arg.replace('\\', "/")
+}
+
+fn windows_word(arg: &str) -> String {
+    let arg = with_slashes(arg);
     if is_plain(&arg) {
         return arg;
     }
-    // Git Bash and PowerShell read these in double quotes, and a network share can end with `$`. cmd knows no single quotes,
-    // but no agent runs its commands there by default.
+    // Git Bash reads these in double quotes, and a network share can end with `$`. cmd knows no single quotes, but no agent
+    // runs its commands there by default.
     let quote = if arg.contains(['$', '`']) && !arg.contains('\'') { '\'' } else { '"' };
     format!("{quote}{arg}{quote}")
 }
@@ -462,5 +476,37 @@ mod tests {
             notify_command_line(&argv, false),
             format!(r"'/Applications/it'\''s unimux' --notify {ID} --payload-file /tmp/out.txt")
         );
+    }
+
+    #[test]
+    fn the_line_for_powershell_quotes_what_it_would_read() {
+        for (binary, word) in [
+            (r"C:\Users\a\unimux.exe", "C:/Users/a/unimux.exe"),
+            (r"C:\Program Files\it's $x\unimux.exe", "'C:/Program Files/it''s $x/unimux.exe'"),
+        ] {
+            let line = notify_powershell_line(&notify_argv(Path::new(binary), ID, None));
+            assert_eq!(line, format!("& {word} --notify {ID} | Out-Host"));
+        }
+    }
+
+    /// Over `wscript`, which like the app is no console program and shows no window with `//B`.
+    #[cfg(windows)]
+    #[test]
+    fn powershell_waits_for_the_command_and_gets_its_exit_code() {
+        let wscript = Path::new(&std::env::var("SystemRoot").unwrap()).join("System32").join("wscript.exe");
+        if !wscript.is_file() {
+            return;
+        }
+        let dir = tempfile::Builder::new().prefix("it's a $dir ").tempdir().unwrap();
+        let (script, done) = (dir.path().join("slow.js"), dir.path().join("done.txt"));
+        let code = "WScript.Sleep(700);\n\
+             new ActiveXObject('Scripting.FileSystemObject').CreateTextFile(WScript.Arguments(0)).Close();\nWScript.Quit(7);\n";
+        std::fs::write(&script, code).unwrap();
+        let argv = [wscript.as_path(), Path::new("//B"), &script, &done].map(|arg| arg.to_string_lossy().into_owned());
+        let line = notify_powershell_line(&argv);
+        let program = format!("{line}; if (Test-Path -LiteralPath $env:DONE) {{ exit $LASTEXITCODE }}; exit 99");
+        let mut shell = std::process::Command::new("powershell.exe");
+        let ran = shell.args(["-NoProfile", "-NonInteractive", "-Command", &program]).env("DONE", &done).output().unwrap();
+        assert_eq!(ran.status.code(), Some(7), "{line}\n{}", String::from_utf8_lossy(&ran.stderr));
     }
 }

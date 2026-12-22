@@ -1,12 +1,12 @@
 //! `waits`: what the agents of the caller's project wait for, over the waits of the [`RoutineService`]. The answer to `create`
-//! is the command that wakes the caller.
+//! is the command that wakes the caller, on Windows also the one for PowerShell.
 
 use std::sync::Arc;
 
 use serde_json::{Value, json};
 use unimux_mcp::{AppCall, OpError};
 use unimux_routines::model::LOCAL_ZONE;
-use unimux_routines::{Wait, WaitOwner, clock_text, notify_argv, notify_command_line};
+use unimux_routines::{Wait, WaitOwner, clock_text, notify_argv, notify_command_line, notify_powershell_line};
 
 use super::caller::{CallerKind, caller_of};
 use super::routines::{arg, blocking, own_project, service_of};
@@ -15,6 +15,7 @@ use crate::routines::RoutineService;
 
 const NO_CALLER: &str = "You have no project.";
 const NOTE: &str = "Add --payload-file <path> to pass data.";
+const POWERSHELL_NOTE: &str = "Add --payload-file <path> to pass data, in the line for PowerShell before the |.";
 
 pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError> {
     let project = own_project(&bridge, &call).await?;
@@ -32,8 +33,14 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
             let minutes = call.args["timeoutMinutes"].as_i64().and_then(|n| u32::try_from(n).ok()).unwrap_or(0);
             let made = blocking(move || service.waits.create(&name, minutes, owner, &project)).await?;
             let wait = made.map_err(OpError::message)?;
-            let command = notify_command_line(&notify_argv(&binary, &wait.id, None), cfg!(windows));
-            Ok(json!({ "waitId": wait.id, "command": command, "timeoutAt": clock(wait.timeout_at), "note": NOTE }))
+            let argv = notify_argv(&binary, &wait.id, None);
+            let command = notify_command_line(&argv, cfg!(windows));
+            let mut answer = json!({ "waitId": wait.id, "command": command, "timeoutAt": clock(wait.timeout_at), "note": NOTE });
+            if cfg!(windows) {
+                answer["powershell"] = json!(notify_powershell_line(&argv));
+                answer["note"] = json!(POWERSHELL_NOTE);
+            }
+            Ok(answer)
         }
         "list" => Ok(json!({ "waits": service.waits.list(Some(&project)).iter().map(view).collect::<Vec<_>>() })),
         "close" => {
@@ -131,6 +138,8 @@ mod tests {
         let id = made["waitId"].as_str().unwrap();
         assert!(made["command"].as_str().unwrap().ends_with(&format!(" --notify {id}")), "{made}");
         assert!(made["note"].as_str().unwrap().contains("--payload-file"));
+        let powershell = made["powershell"].as_str().map(|line| line.ends_with(&format!(" --notify {id} | Out-Host")));
+        assert_eq!(powershell, cfg!(windows).then_some(true), "{made}");
         let service = RoutineService::ensure(&lab.ctx);
         let wait = service.waits.list(None).remove(0);
         assert_eq!((wait.owner, wait.project_id.as_str()), (WaitOwner::Cell { cell_id: "c1".into() }, "p"));

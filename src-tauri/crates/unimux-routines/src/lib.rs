@@ -23,7 +23,8 @@ pub use schedule::{clock_text, due_between, next_due, time_at, validate};
 pub use store::RoutineStore;
 pub use timer::{RoutineDeps, RoutineEngine, run_timer, sleep_for};
 pub use waits::{
-    PAYLOAD_CAP, Wait, WaitOwner, WaitStatus, WaitStore, is_wait_id, notify_argv, notify_command_line, wrap_payload,
+    PAYLOAD_CAP, Wait, WaitOwner, WaitStatus, WaitStore, is_wait_id, notify_argv, notify_command_line, notify_powershell_line,
+    wrap_payload,
 };
 pub use workflow::{PromptTarget, Step, Trigger, Workflow, render_template, validate_workflow};
 pub use workflow_store::WorkflowStore;
