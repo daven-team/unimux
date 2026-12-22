@@ -61,7 +61,7 @@ const COMBINED: Record<AlertEventId, { inProject: MessageKey; anywhere: MessageK
 
 /**
  * One notification for a group of the same event. The title names the project and tab (never a slot number, which changes when
- * cells move); a click focuses the first cell of the group.
+ * cells move); a click focuses the first cell of the group (chat threads have none).
  */
 export function alertNotice(t: Translate, group: readonly AlertItem[]): AlertNotice {
   const first = group[0];
@@ -71,7 +71,8 @@ export function alertNotice(t: Translate, group: readonly AlertItem[]): AlertNot
   if (group.length === 1) return { title, body: alertBody(t, first.event, first.label, first.errorCode, first.took), cellId: first.cellId };
   const keys = COMBINED[first.event];
   const params = { project: first.projectName, count: group.length, names: namesList(group.map((item) => item.label)) };
-  return { title, body: t(oneProject ? keys.inProject : keys.anywhere, params), cellId: first.cellId };
+  const cellId = group.find((item) => item.cellId)?.cellId ?? '';
+  return { title, body: t(oneProject ? keys.inProject : keys.anywhere, params), cellId };
 }
 
 export interface BurstTimers { setTimer(fn: () => void, ms: number): unknown; clearTimer(timer: unknown): void }
