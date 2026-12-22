@@ -93,7 +93,7 @@ describe('RailUsage', () => {
     await press(document.activeElement!, 'Escape');
     expect([get('usage-hovercard'), document.activeElement]).toEqual([null, get('usage-ring-claude')]);
   });
-  it('opens the Usage page on a click and for a limit warning, and links to it from the card', async () => {
+  it('opens the Usage page on a click and links to it from the card, where a limit warning leads', async () => {
     usagePage = true;
     const front = () => store.getUi().railView;
     const back = () => act(async () => { store.setUi({ railView: null }); });
@@ -103,8 +103,16 @@ describe('RailUsage', () => {
       await click('usage-ring-claude');
       expect([front(), get('usage-hovercard')]).toEqual(['usage', null]);
       await back();
+      // The page has no limits, so the warning opens the card; without the rings only the page is left.
       await act(async () => { actions.showLimits(); });
-      expect([front(), get('usage-hovercard')]).toEqual(['usage', null]);
+      expect(front()).toBeNull();
+      expect(get('usage-card-claude:main')).not.toBeNull();
+      await press(get('usage-ring-claude')!, 'Escape');
+      const show = (showAiUsage: boolean) => act(async () => { store.useStore.setState((st: any) => ({ s: { ...st.s, settings: { ...st.s.settings, showAiUsage } } })); });
+      await show(false);
+      await act(async () => { actions.showLimits(); });
+      expect(front()).toBe('usage');
+      await show(true);
       await back();
       await press(get('usage-ring-claude')!, 'ArrowRight');
       expect(get('usage-card-claude:main')).not.toBeNull();

@@ -38,8 +38,8 @@ const ids = { support: '11111111-1111-4111-8111-111111111111', daniel: '22222222
 const key = (name, org = 'Rossmann') => `uuid:fake-uuid-${name}:fake-org-${org}`;
 
 let fivePercent = 12;
-// Slow enough to open the card before the first read is back.
-let delayMs = 8000;
+// Slow enough to open the card before the first read is back, but inside the 5 s the app waits (USAGE_TIMEOUT).
+let delayMs = 4000;
 const seen = [];
 const server = createServer((req, res) => {
   const entry = { path: req.url, auth: String(req.headers.authorization ?? ''), at: Date.now(), body: '' };
