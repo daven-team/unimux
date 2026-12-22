@@ -89,9 +89,9 @@ pub trait ChatDeps: Send + Sync {
     }
 }
 
-/// Who holds which provider session id: a session runs in one terminal cell or one thread, never both.
+/// Who holds which provider session id: a session runs in terminal cells or in one thread, never both.
 pub trait SessionClaims: Send + Sync {
-    /// `Err(owner)` when another owner holds `session_id`; claiming again by the same owner succeeds.
+    /// `Err(owner)` when another owner holds `session_id`; claiming again by the same owner succeeds. Cells may share one.
     fn claim(&self, session_id: &str, owner: SessionOwner) -> Result<(), SessionOwner>;
     /// Releases `session_id` when `owner` holds it.
     fn release(&self, session_id: &str, owner: &SessionOwner);
@@ -625,21 +625,30 @@ impl ChatService {
         self.ask(thread, |reply| Cmd::HandOver { reply }).await?
     }
 
-    /// A thread that goes on with the session of a terminal cell; no process starts before its first message. The thread
-    /// that holds the session already is given back as it is. `OwnedElsewhere` while a cell holds it.
+    /// A thread that goes on with the session of a terminal cell; no process starts before its first message. A thread that
+    /// had the conversation before takes it back; the thread that holds the session already is given back as it is.
+    /// `OwnedElsewhere` while a cell holds it.
     pub async fn adopt_session(&self, req: AdoptRequest) -> Result<ChatThread, ChatError> {
         let shared = &self.shared;
         let deps = &shared.deps;
         if !hand_over_allowed(req.provider.as_str()) {
             return Err(ChatError::new(ChatErrorCode::Refused, "a thread cannot resume the sessions of this provider"));
         }
-        let id = ThreadId::new();
+        let former = self.former_thread(&req);
+        let id = former.clone().unwrap_or_else(ThreadId::new);
         if let Err(holder) = deps.session_ownership().claim(&req.session_id, SessionOwner::Thread(id.0.clone())) {
             let held = match &holder {
                 SessionOwner::Thread(holder) => shared.index.get(&ThreadId(holder.clone())),
                 SessionOwner::Cell(_) => None,
             };
             return held.ok_or_else(|| actor::owned_elsewhere(&req.session_id, &holder));
+        }
+        if let Some(former) = former {
+            // Used now: an old thread must not be archived right away.
+            let now = deps.now_ms();
+            let thread = shared.index.update(&former, |t| t.updated_at = now).ok_or_else(|| unknown_thread(&former))?;
+            shared.index.schedule_save();
+            return Ok(thread);
         }
         let agent_ref = format!("builtin:{}", req.provider.as_str());
         let place = shared.take_place(&id, &agent_ref, false).inspect_err(|_| {
@@ -676,6 +685,15 @@ impl ChatService {
         drop(place);
         shared.index.schedule_save();
         Ok(thread)
+    }
+
+    /// The open thread of the project that had the session of `req` before a terminal cell did, the most recent one.
+    fn former_thread(&self, req: &AdoptRequest) -> Option<ThreadId> {
+        let shared = &self.shared;
+        let threads = shared.index.list(&ThreadFilter { project_id: Some(req.project_id.clone()), ..ThreadFilter::default() });
+        let had = |t: &ChatThread| t.provider == req.provider && t.provider_session_id.as_ref() == Some(&req.session_id);
+        // A branch without an answer would start from its parent again, not from this session.
+        threads.into_iter().find(|t| had(t) && PendingBranch::load(&shared.dirs, &t.id).is_none()).map(|t| t.id)
     }
 
     /// Whether the adapter of `provider` can copy a session.

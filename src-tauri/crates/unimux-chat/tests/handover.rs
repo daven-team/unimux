@@ -132,6 +132,37 @@ async fn an_adopted_session_resumes_with_the_first_message() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_thread_takes_its_conversation_back_from_a_cell() {
+    let h = Harness::new();
+    h.factory.set_session_id("s1");
+    let thread = h.start("claude").await;
+    h.send(&thread, "one").await;
+    h.service.release_for_terminal(&thread).await.unwrap();
+    let before = h.thread(&thread).updated_at;
+    settle().await;
+
+    let back = h.service.adopt_session(adopt("s1")).await.unwrap();
+    assert_eq!(back.id, thread, "no second thread of one conversation");
+    assert!(back.updated_at > before);
+    assert_eq!(h.deps.claims.owner_of("s1"), Some(SessionOwner::Thread(thread.0.clone())));
+    h.send(&thread, "two").await;
+    assert_eq!(h.factory.calls()[3..], ["start:resume=s1", "send:queue:two"]);
+
+    h.service.release_for_terminal(&thread).await.unwrap();
+    let mut elsewhere = adopt("s1");
+    elsewhere.project_id = "p2".into();
+    assert_ne!(h.service.adopt_session(elsewhere).await.unwrap().id, thread, "another project has its own threads");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_archived_thread_does_not_take_a_conversation_back() {
+    let h = Harness::new();
+    let thread = h.service.adopt_session(adopt("s1")).await.unwrap();
+    h.service.archive(&thread.id, true).await.unwrap();
+    assert_ne!(h.service.adopt_session(adopt("s1")).await.unwrap().id, thread.id);
+}
+
+#[tokio::test(start_paused = true)]
 async fn an_adopted_session_is_free_again_once_its_thread_closes() {
     let h = Harness::new();
     let thread = h.service.adopt_session(adopt("s1")).await.unwrap();

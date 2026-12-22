@@ -1,6 +1,7 @@
 //! Who holds which provider session (contract 4.10): one conversation runs in one terminal cell or in one chat thread, never
 //! in both. The chat service claims through [`SessionClaims`], a cell when it resumes a conversation (`cell:spawn`); a cell
-//! lets go once its agent or its terminal ended ([`wire`]).
+//! lets go once its agent or its terminal ended ([`wire`]). Several cells may resume one conversation (as in 1.2.8): they
+//! hold it together, and a thread can have it once the last of them let go.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -11,22 +12,26 @@ use unimux_chat::{SessionClaims, SessionOwner};
 use crate::commands::pty::CellEvent;
 use crate::context::AppContext;
 
-/// The owners of the provider sessions that run in this app (`AppContext::ownership`), by session id.
+/// The owners of the provider sessions that run in this app (`AppContext::ownership`), by session id: one thread, or every
+/// cell that resumed the session. No list is empty.
 #[derive(Debug, Default)]
 pub struct SessionOwnership {
-    owners: Mutex<HashMap<String, SessionOwner>>,
+    owners: Mutex<HashMap<String, Vec<SessionOwner>>>,
 }
 
 impl SessionOwnership {
-    /// The cell or thread that holds `session_id`.
+    /// The thread or the first cell that holds `session_id`.
     #[cfg(test)]
     pub fn owner_of(&self, session_id: &str) -> Option<SessionOwner> {
-        self.owners.lock().get(session_id).cloned()
+        self.owners.lock().get(session_id).and_then(|holders| holders.first().cloned())
     }
 
     /// Drops every claim of the cell.
     pub fn release_cell(&self, cell_id: &str) {
-        self.owners.lock().retain(|_, owner| !matches!(owner, SessionOwner::Cell(id) if id == cell_id));
+        self.owners.lock().retain(|_, holders| {
+            holders.retain(|holder| !matches!(holder, SessionOwner::Cell(id) if id == cell_id));
+            !holders.is_empty()
+        });
     }
 }
 
@@ -58,20 +63,26 @@ pub fn wire(ctx: &Arc<AppContext>) {
 
 impl SessionClaims for SessionOwnership {
     fn claim(&self, session_id: &str, owner: SessionOwner) -> Result<(), SessionOwner> {
+        let is_cell = |o: &SessionOwner| matches!(o, SessionOwner::Cell(_));
         let mut owners = self.owners.lock();
-        match owners.get(session_id) {
-            Some(holder) if *holder != owner => Err(holder.clone()),
-            _ => {
-                owners.insert(session_id.to_string(), owner);
-                Ok(())
-            }
+        let holders = owners.entry(session_id.to_string()).or_default();
+        if holders.contains(&owner) {
+            return Ok(());
         }
+        if let Some(other) = holders.iter().find(|holder| !(is_cell(holder) && is_cell(&owner))) {
+            return Err(other.clone());
+        }
+        holders.push(owner);
+        Ok(())
     }
 
     fn release(&self, session_id: &str, owner: &SessionOwner) {
         let mut owners = self.owners.lock();
-        if owners.get(session_id) == Some(owner) {
-            owners.remove(session_id);
+        if let Some(holders) = owners.get_mut(session_id) {
+            holders.retain(|holder| holder != owner);
+            if holders.is_empty() {
+                owners.remove(session_id);
+            }
         }
     }
 }
@@ -104,6 +115,23 @@ mod tests {
         assert!(o.claim("s1", SessionOwner::Thread("t2".into())).is_ok());
         assert!(o.claim("s2", SessionOwner::Thread("t2".into())).is_ok());
         assert!(o.claim("s3", SessionOwner::Cell("c9".into())).is_err());
+    }
+
+    #[test]
+    fn a_session_of_two_cells_is_free_once_both_let_go() {
+        let o = SessionOwnership::default();
+        let (c1, c2, thread) =
+            (SessionOwner::Cell("c1".into()), SessionOwner::Cell("c2".into()), SessionOwner::Thread("t1".into()));
+        o.claim("s1", c1.clone()).unwrap();
+        o.claim("s1", c2.clone()).unwrap();
+        o.release_cell("c1");
+        assert_eq!(o.claim("s1", thread.clone()), Err(c2.clone()));
+        o.claim("s1", c1.clone()).unwrap();
+        o.release("s1", &c2);
+        assert_eq!(o.claim("s1", thread.clone()), Err(c1.clone()));
+        o.release_cell("c1");
+        assert_eq!(o.claim("s1", thread.clone()), Ok(()));
+        assert_eq!(o.claim("s1", c2), Err(thread));
     }
 
     #[test]

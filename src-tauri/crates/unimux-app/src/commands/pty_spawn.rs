@@ -184,13 +184,10 @@ fn direct_agent(
 }
 
 /// Takes the conversation a cell resumes for the cell; the error is the chat thread that holds it. Two cells may resume one
-/// conversation (as in 1.2.8), the first one stays its owner.
+/// conversation (as in 1.2.8) and then hold it together.
 fn claim_for_spawn(claims: &dyn SessionClaims, cell: &str, resume: bool, session: Option<&str>) -> Result<(), SessionOwner> {
     let Some(session) = session.filter(|_| resume) else { return Ok(()) };
-    match claims.claim(session, SessionOwner::Cell(cell.to_string())) {
-        Err(thread @ SessionOwner::Thread(_)) => Err(thread),
-        _ => Ok(()),
-    }
+    claims.claim(session, SessionOwner::Cell(cell.to_string()))
 }
 
 fn tr(ctx: &AppContext, key: &str, params: &[(&str, &str)]) -> String {
@@ -544,6 +541,9 @@ mod tests {
         assert!(claim_for_spawn(&o, "c1", true, Some("s2")).is_ok());
         assert!(o.claim("s2", SessionOwner::Thread("t2".into())).is_err(), "the cell now holds s2");
         assert!(claim_for_spawn(&o, "c2", true, Some("s2")).is_ok(), "a second cell may resume it as well");
-        assert_eq!(o.owner_of("s2"), Some(SessionOwner::Cell("c1".into())));
+        o.release_cell("c1");
+        assert!(o.claim("s2", SessionOwner::Thread("t2".into())).is_err(), "the second cell still runs s2");
+        o.release_cell("c2");
+        assert!(o.claim("s2", SessionOwner::Thread("t2".into())).is_ok());
     }
 }
