@@ -9,7 +9,7 @@ use unimux_core::features::FeatureId;
 use unimux_core::i18n::{LANGUAGES, translate};
 use unimux_core::utf16;
 use unimux_mcp::service::{AutomationService, model};
-use unimux_routines::Routine;
+use unimux_routines::{Agreed, Routine};
 
 use crate::chat_wiring::ensure_chat;
 use crate::commands::os::language;
@@ -43,14 +43,18 @@ pub fn shown(reason: &str) -> &str {
 pub struct StartedRun {
     pub routine: Routine,
     pub run_id: String,
+    /// What the user agreed to when an agent started it.
+    pub agreed: Option<Vec<Agreed>>,
 }
 
 impl StartedRun {
     /// `origin` is `routine:<routineId>:<runId>`.
     pub fn of(ctx: &AppContext, origin: &str) -> Option<StartedRun> {
         let (routine_id, run_id) = origin.strip_prefix("routine:")?.rsplit_once(':')?;
-        let routine = ctx.routines.get()?.engine.list().into_iter().find(|routine| routine.id == routine_id)?;
-        Some(StartedRun { routine, run_id: run_id.into() })
+        let engine = &ctx.routines.get()?.engine;
+        let routine = engine.list().into_iter().find(|routine| routine.id == routine_id)?;
+        let agreed = engine.history(routine_id).into_iter().find(|run| run.id == run_id)?.agreed;
+        Some(StartedRun { routine, run_id: run_id.into(), agreed })
     }
 }
 

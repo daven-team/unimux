@@ -139,6 +139,30 @@ pub struct RoutineRun {
     pub cell_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume_at: Option<i64>,
+    /// Only of a run that an agent started: what the user agreed to for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agreed: Option<Vec<Agreed>>,
+}
+
+/// A routine or a workflow in which an agent has full access, as it was when the user agreed that an agent sets it off.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Agreed {
+    pub id: String,
+    /// The version of a workflow, `updatedAt` of a routine.
+    pub version: i64,
+    /// Who of it had full access.
+    pub full_access: Vec<String>,
+}
+
+impl Agreed {
+    /// Whether `now` may start: nobody of it has full access, or the user agreed to exactly this.
+    pub fn allows(agreed: &[Agreed], now: &Agreed) -> bool {
+        let covers = |then: &Agreed| {
+            then.id == now.id && then.version == now.version && now.full_access.iter().all(|who| then.full_access.contains(who))
+        };
+        now.full_access.is_empty() || agreed.iter().any(covers)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -122,8 +122,8 @@ impl RoutineDeps for FakeDeps {
         *self.paused.lock()
     }
 
-    fn completed(&self, _routine: &Routine, run_id: &str) {
-        self.completed.lock().push(run_id.into());
+    fn completed(&self, _routine: &Routine, run: &RoutineRun) {
+        self.completed.lock().push(run.id.clone());
     }
 
     fn closing(&self) -> bool {

@@ -19,7 +19,8 @@ use unimux_ipc::Scope;
 use unimux_mcp::automation_tools::NOT_YOURS;
 use unimux_mcp::service::model;
 use unimux_routines::{
-    Routine, RoutineEngine, RoutineRun, RoutineStore, RunStatus, Trigger, WorkflowRunner, due_between, run_timer,
+    Agreed, Routine, RoutineEngine, RoutineRun, RoutineStore, RunStatus, Trigger, Workflow, WorkflowRunner, due_between,
+    run_timer,
 };
 
 use crate::chat_wiring::chat_if_running;
@@ -32,6 +33,7 @@ pub use starts::{cli_of, shown};
 use waits::{Waits, notified_later, run_timeouts};
 use workflows::{Workflows, runs_dir};
 
+pub mod agreed;
 pub mod deps;
 pub mod scripts;
 mod starts;
@@ -160,15 +162,38 @@ impl RoutineService {
         }
     }
 
-    /// Starts the workflows that begin with `trigger`, only those of `project` when there is one. Nobody watches them, so only
-    /// while routines are on.
-    pub async fn start_triggered(&self, trigger: Trigger, project: Option<String>, vars: BTreeMap<String, Value>) {
+    /// The workflows that start with `trigger`: a wait of `project` starts only the ones of that project, a routine all that the
+    /// user put after it, also from other projects.
+    pub fn followers(&self, trigger: &Trigger, project: &str) -> Vec<Workflow> {
+        let mut found = self.workflows.store.triggered_by(trigger);
+        if matches!(trigger, Trigger::Wait(_)) {
+            found.retain(|workflow| workflow.project_id == project);
+        }
+        found
+    }
+
+    /// Starts the [`RoutineService::followers`]. Nobody watches them, so only while routines are on. When an agent set them off,
+    /// `agreed` is what the user agreed to for it: a workflow in which an agent has full access now does not start without that.
+    /// The user hears of it, and the answer names it.
+    pub async fn start_triggered(
+        &self,
+        trigger: Trigger,
+        project: &str,
+        vars: BTreeMap<String, Value>,
+        agreed: Option<Vec<Agreed>>,
+    ) -> Vec<String> {
         let runs = |ctx: &Arc<AppContext>| routines_on(&ctx.state.get()) && !ctx.lifecycle.is_quitting();
-        let Some(ctx) = self.ctx.upgrade().filter(runs) else { return };
-        let service = self.workflows.clone();
+        let Some(ctx) = self.ctx.upgrade().filter(runs) else { return Vec::new() };
+        let (service, followers) = (self.workflows.clone(), self.followers(&trigger, project));
         let start = move || {
-            let own = |id: &str| project.as_deref().is_none_or(|project| project == id);
-            for workflow in service.store.triggered_by(&trigger).into_iter().filter(|workflow| own(&workflow.project_id)) {
+            let mut refused = Vec::new();
+            for workflow in followers {
+                let allowed = |agreed: &Vec<Agreed>| Agreed::allows(agreed, &agreed::of_workflow(&ctx, &workflow));
+                if !agreed.as_ref().is_none_or(allowed) {
+                    agreed::notify_not_started(&ctx, &workflow.name);
+                    refused.push(workflow.name);
+                    continue;
+                }
                 // One run at a time: the last one may still wait for the user.
                 if let Err(why) = service.run(&workflow.id, vars.clone())
                     && why != workflows::BUSY
@@ -176,8 +201,9 @@ impl RoutineService {
                     ctx.crash.warn(&format!("workflows: a trigger did not start {}: {why}", workflow.id));
                 }
             }
+            refused
         };
-        let _ = tokio::task::spawn_blocking(start).await;
+        tokio::task::spawn_blocking(start).await.unwrap_or_default()
     }
 
     fn forget_script(&self, routine_id: &str) {

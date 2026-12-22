@@ -15,7 +15,8 @@ pub mod workflow_store;
 
 pub use condition::{CmpOp, Condition, Operand, eval_condition, parse_condition};
 pub use model::{
-    CellMode, LimitPolicy, MissedPolicy, Routine, RoutineRun, RoutineTarget, RunStatus, Schedule, ScriptOutcomeView, ScriptRef,
+    Agreed, CellMode, LimitPolicy, MissedPolicy, Routine, RoutineRun, RoutineTarget, RunStatus, Schedule, ScriptOutcomeView,
+    ScriptRef,
 };
 pub use outputs::{OutputDecl, OutputKind, answer_format, check_answer, parse_answer_text, parse_outputs};
 pub use runner::{

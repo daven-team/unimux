@@ -15,8 +15,9 @@ use unimux_core::time::now_ms;
 use unimux_dashboard::model::RefreshFailKind;
 use unimux_mcp::service::{AutomationService, model};
 use unimux_providers::{AutoSwitch, registry};
-use unimux_routines::{CellMode, Routine, RoutineDeps, RoutineTarget, ScriptOutcomeView, ScriptRef, Trigger};
+use unimux_routines::{Agreed, CellMode, Routine, RoutineDeps, RoutineRun, RoutineTarget, ScriptOutcomeView, ScriptRef, Trigger};
 
+use super::agreed;
 use super::scripts::{self, ScriptOwner};
 use super::starts::{self, CLOSING, CellPrompt, StartedRun};
 use super::workflows::{cell_turn, says_when_done};
@@ -24,6 +25,7 @@ use crate::chat_wiring::blocking;
 use crate::commands::accounts::usage;
 use crate::commands::os::language;
 use crate::context::AppContext;
+use crate::mcp_app::routines::project_of;
 
 /// The title of a notification that names no routine.
 const SCHEDULE: &str = "Harmonogram";
@@ -93,6 +95,11 @@ impl RoutineDeps for AppRoutineDeps {
         async move {
             let ctx = ctx.upgrade().filter(|ctx| !ctx.lifecycle.is_quitting()).ok_or(CLOSING)?;
             let run = StartedRun::of(&ctx, &origin).ok_or(CLOSING)?;
+            // It may have waited for the reset of a limit since the user agreed.
+            let allowed = |agreed: &Vec<Agreed>| Agreed::allows(agreed, &agreed::of_routine(&ctx, &run.routine));
+            if !run.agreed.as_ref().is_none_or(|agreed| blocking(|| allowed(agreed))) {
+                return Err(agreed::NOT_AGREED.into());
+            }
             match target {
                 RoutineTarget::Agent { agent_ref, project_id } => {
                     starts::start_thread(&ctx, agent_ref, project_id, prompt, &run, now).await
@@ -110,7 +117,7 @@ impl RoutineDeps for AppRoutineDeps {
                         prompt: &prompt,
                     };
                     let sent = starts::send_to_cell(&ctx, &team, cell_prompt).await?;
-                    follow_cell(&ctx, team, &sent, prompt, run.routine.id, &profile_id);
+                    follow_cell(&ctx, team, &sent, prompt, run, &profile_id);
                     Ok(sent)
                 }
             }
@@ -162,9 +169,10 @@ impl RoutineDeps for AppRoutineDeps {
         .boxed()
     }
 
-    fn completed(&self, routine: &Routine, _run_id: &str) {
-        let (ctx, id) = (self.ctx.clone(), routine.id.clone());
-        tauri::async_runtime::spawn(async move { start_next(&ctx, id).await });
+    fn completed(&self, routine: &Routine, run: &RoutineRun) {
+        let ctx = self.ctx.clone();
+        let run = StartedRun { routine: routine.clone(), run_id: run.id.clone(), agreed: run.agreed.clone() };
+        tauri::async_runtime::spawn(async move { start_next(&ctx, run).await });
     }
 
     fn closing(&self) -> bool {
@@ -176,11 +184,12 @@ impl RoutineDeps for AppRoutineDeps {
     }
 }
 
-/// Starts the workflows that come after a run of the routine.
-async fn start_next(ctx: &Weak<AppContext>, routine_id: String) {
+/// Starts the workflows that come after a run of a routine.
+async fn start_next(ctx: &Weak<AppContext>, run: StartedRun) {
     let service = ctx.upgrade().and_then(|ctx| ctx.routines.get().cloned());
     if let Some(service) = service {
-        service.start_triggered(Trigger::Routine(routine_id), None, BTreeMap::new()).await;
+        let project = project_of(&run.routine).to_string();
+        service.start_triggered(Trigger::Routine(run.routine.id), &project, BTreeMap::new(), run.agreed).await;
     }
 }
 
@@ -191,7 +200,7 @@ pub(super) fn follow_cell(
     team: Arc<AutomationService>,
     sent: &str,
     prompt: String,
-    routine_id: String,
+    run: StartedRun,
     profile: &str,
 ) {
     let precise = says_when_done(&ctx.state.get(), profile);
@@ -200,10 +209,10 @@ pub(super) fn follow_cell(
     tauri::async_runtime::spawn(async move {
         let exists = || {
             let service = ctx.upgrade().and_then(|ctx| ctx.routines.get().cloned());
-            service.is_some_and(|service| service.engine.list().iter().any(|routine| routine.id == routine_id))
+            service.is_some_and(|service| service.engine.list().iter().any(|routine| routine.id == run.routine.id))
         };
         if cell_turn(&ctx, &team, &cell, &prompt, precise, exists, |_| false).await == Some(true) {
-            start_next(&ctx, routine_id).await;
+            start_next(&ctx, run).await;
         }
     });
 }

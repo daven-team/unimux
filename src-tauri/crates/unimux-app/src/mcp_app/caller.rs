@@ -75,7 +75,7 @@ fn cell_caller(state: &Value, cell: &str) -> Option<Caller> {
 }
 
 /// The permission level the flags of a profile give its CLI.
-pub(super) fn level_of_profile(profile: &Value) -> Option<PermissionLevel> {
+pub(crate) fn level_of_profile(profile: &Value) -> Option<PermissionLevel> {
     level_of_flags(profile.get("cli").and_then(Value::as_str).unwrap_or_default(), profile.get("args")?.as_str()?)
 }
 

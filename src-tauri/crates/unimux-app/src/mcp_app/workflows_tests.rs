@@ -263,6 +263,8 @@ async fn a_run_with_full_access_asks_too_when_a_routine_or_a_wait_starts_it() {
         lab.workflows().save(serde_json::from_value(workflow).unwrap()).unwrap();
     };
     follow("After", "p", &format!("routine:{followed}"), "unimux:root");
+    // The user may put a workflow after a routine of another project, and it starts too.
+    follow("Elsewhere", "q", &format!("routine:{followed}"), "unimux:root");
     follow("Deploy", "p", "wait:deploy", "unimux:root");
     follow("Calm", "p", "wait:ci", "builtin:claude");
     follow("Other", "q", "wait:ci", "unimux:root");
@@ -271,7 +273,7 @@ async fn a_run_with_full_access_asks_too_when_a_routine_or_a_wait_starts_it() {
     let wait = |name: &str| json!({ "action": "create", "name": name, "timeoutMinutes": 5 });
     let denied = Ok(json!({ "denied": true }));
     for (group, args, key, target) in [
-        ("routines", run_now(&followed), CONFIRM_WORKFLOW_RUN_FULL, "After"),
+        ("routines", run_now(&followed), CONFIRM_WORKFLOW_RUN_FULL, "After, Elsewhere (Q)"),
         ("routines", run_now(&free), CONFIRM_ROUTINE_RUN_FULL, "Free"),
         ("waits", wait(" deploy "), CONFIRM_WORKFLOW_RUN_FULL, "Deploy"),
     ] {
@@ -287,4 +289,102 @@ async fn a_run_with_full_access_asks_too_when_a_routine_or_a_wait_starts_it() {
     lab.call_in("waits", "c1", wait("ci")).await.unwrap();
     lab.call_in("routines", "c1", run_now(&alone)).await.unwrap_err();
     assert!(last(&lab.sent, "mcp:confirm").is_none());
+}
+
+/// What the user agreed to at `waits create` or `runNow` may be something else when the wait wakes days later or the routine
+/// ends, also in a later run of unimux.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_workflow_with_full_access_starts_later_only_as_the_user_agreed_to_it() {
+    let lab = lab();
+    let edit = |s: &Value| {
+        let mut s = s.clone();
+        s["settings"]["routinesEnabled"] = json!(true);
+        Ok(s)
+    };
+    lab.ctx.state.change(edit, None, false).unwrap();
+    let service = RoutineService::ensure(&lab.ctx);
+    let agent = |name: &str, permission: &str| {
+        let text = ROOT.replace("name: root", &format!("name: {name}")).replace("full", permission);
+        std::fs::write(lab.ctx.data_dir.join("agents").join(format!("{name}.md")), text).unwrap();
+    };
+    agent("raised", "ask");
+    let workflow = |name: &str, trigger: &str, agent: &str| {
+        // The approval comes first, so no agent starts here.
+        let steps = json!([{ "kind": "approval", "id": "ok", "title": "OK", "text": "Go?" }, { "kind": "prompt", "id": "a",
+            "title": "A", "template": "Go.", "target": { "kind": "agent", "agentRef": agent } }]);
+        json!({ "id": "", "name": name, "projectId": "p", "trigger": trigger, "steps": steps })
+    };
+    let save = |workflow: Value| lab.workflows().save(serde_json::from_value(workflow).unwrap()).unwrap();
+    let gone = json!({ "id": "", "name": "R", "enabled": true, "prompt": "Go.", "timezone": "UTC",
+        "target": { "kind": "cell", "projectId": "p", "profileId": "gone", "cellMode": "new" },
+        "schedule": { "kind": "daily", "time": "08:00" } });
+    let routine = service.save(serde_json::from_value(gone).unwrap()).unwrap();
+    let runs = || {
+        let runs = lab.workflows().runner.runs(None).into_iter().filter(WorkflowRunState::is_open);
+        let mut names: Vec<_> = runs.map(|run| lab.workflows().store.get(&run.workflow_id).unwrap().name).collect();
+        names.sort_unstable();
+        names
+    };
+    for trigger in ["wait:ci".to_string(), format!("routine:{}", routine.id)] {
+        let saved = ["Same", "Edited", "Calm", "Raised"].map(|name| {
+            let agent = match name {
+                "Calm" => "builtin:claude",
+                "Raised" => "unimux:raised",
+                _ => "unimux:root",
+            };
+            save(workflow(name, &trigger, agent))
+        });
+        // The answer: what the call keeps for the start.
+        let agreed = if trigger == "wait:ci" {
+            let args = json!({ "action": "create", "name": "ci", "timeoutMinutes": 60 });
+            let (question, made) = lab.asked_in("waits", args, true).await;
+            assert_eq!(question["target"], "Same, Edited");
+            made.unwrap();
+            // As a later run of unimux reads it.
+            let file = lab.ctx.data_dir.join("automation/waits.json");
+            unimux_routines::WaitStore::open(file).list(None).remove(0).agreed
+        } else {
+            let args = json!({ "action": "runNow", "routineId": routine.id });
+            let (question, failed) = lab.asked_in("routines", args, true).await;
+            assert_eq!(question["target"], "Same, Edited");
+            failed.unwrap_err();
+            let file = std::fs::read(lab.ctx.data_dir.join("automation/routines.json")).unwrap();
+            let kept = serde_json::from_slice::<Value>(&file).unwrap()["runs"][0]["agreed"].clone();
+            serde_json::from_value(kept).unwrap()
+        };
+
+        save(json!(Workflow { name: "Edited".into(), ..saved[1].clone() }));
+        save(workflow("New", &trigger, "unimux:root"));
+        agent("raised", "full");
+        let set_off = Trigger::deserialize(json!(trigger)).unwrap();
+        let refused = service.start_triggered(set_off.clone(), "p", BTreeMap::new(), Some(agreed)).await;
+        assert_eq!((refused, runs()), (vec!["Edited".into(), "Raised".into(), "New".into()], vec!["Calm".into(), "Same".into()]));
+
+        // The user or the schedule set it off: everything starts, as they made it.
+        assert!(service.start_triggered(set_off, "p", BTreeMap::new(), None).await.is_empty());
+        assert_eq!(runs(), ["Calm", "Edited", "New", "Raised", "Same"]);
+        for workflow in lab.workflows().store.list(None) {
+            lab.workflows().remove(&workflow.id).await;
+        }
+        agent("raised", "ask");
+    }
+}
+
+/// What changes while the user reads the question was not agreed to.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_wait_is_not_made_when_its_workflow_changed_during_the_question() {
+    let lab = lab();
+    let step = json!({ "kind": "prompt", "id": "a", "title": "A", "template": "Go.",
+        "target": { "kind": "agent", "agentRef": "unimux:root" } });
+    let workflow = json!({ "id": "", "name": "Deploy", "projectId": "p", "trigger": "wait:ci", "steps": [step] });
+    let saved = lab.workflows().save(serde_json::from_value(workflow).unwrap()).unwrap();
+    let answer = async {
+        let question = sent_event(&lab.sent, "mcp:confirm").await;
+        lab.workflows().save(saved).unwrap();
+        lab.bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), true);
+    };
+    let create = lab.call_in("waits", "c1", json!({ "action": "create", "name": "ci", "timeoutMinutes": 5 }));
+    let (made, ()) = tokio::join!(create, answer);
+    assert_eq!(made, Err(FOLLOWERS_CHANGED.into()));
+    assert!(RoutineService::ensure(&lab.ctx).waits.list(None).is_empty());
 }

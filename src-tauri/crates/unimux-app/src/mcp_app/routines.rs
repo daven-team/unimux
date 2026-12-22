@@ -15,13 +15,13 @@ use unimux_mcp::apptools::registry::CONFIRM_ROUTINE_RUN_FULL;
 use unimux_mcp::automation_tools::AutomationToolBridge;
 use unimux_mcp::tools::BoxFuture;
 use unimux_mcp::{AppCall, ConfirmText, OpError};
-use unimux_routines::{CellMode, Routine, RoutineTarget, Schedule, Trigger, clock_text, next_due, time_at, validate};
+use unimux_routines::{Agreed, CellMode, Routine, RoutineTarget, Schedule, Trigger, clock_text, next_due, time_at, validate};
 
 use super::caller::caller_of;
-use super::workflows::{agent_asks_nobody, agreed_to_follow, cli_asks_nobody};
+use super::workflows::agreed_to_follow;
 use super::{AppBridge, agents, not_implemented};
 use crate::context::AppContext;
-use crate::routines::{RoutineService, cli_of, routines_on, shown};
+use crate::routines::{RoutineService, agreed, cli_of, routines_on, shown};
 
 const NO_PROJECT: &str = "You have no project.";
 pub(super) const OFF: &str = "Routines are turned off: the user turns them on on the Schedule page of unimux.";
@@ -93,14 +93,14 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
             if !on {
                 return Err(OpError::message(OFF));
             }
-            if !agreed_to_run(&bridge, &call, &service, &project, &routine).await? {
+            let Some(agreed) = agreed_to_run(&bridge, &call, &service, &routine).await? else {
                 return Ok(json!({ "denied": true }));
-            }
+            };
             if existing(&service, &call, &project)? != routine {
                 return Err(OpError::message(CHANGED));
             }
             let id = routine.id;
-            let run_id = service.engine.run_now(&id).await.map_err(|reason| english(&reason))?;
+            let run_id = service.engine.run_now_for_agent(&id, agreed).await.map_err(|reason| english(&reason))?;
             let run = service.engine.history(&id).into_iter().find(|run| run.id == run_id);
             let mut answer = json!({ "runId": run_id });
             if let Some(run) = run.map(|run| json!(run)) {
@@ -130,25 +130,34 @@ pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> 
     Ok(ConfirmText { target, ..text }.with_diff(diff).pin(pinned))
 }
 
-/// The user agrees to a run in which an agent has full access: the one of the routine, or one of a workflow that follows it.
+/// What the user agreed to for a run that an agent starts: the routine when its agent has full access, and the workflows that
+/// follow it. `None` when they refused.
 async fn agreed_to_run(
     bridge: &AppBridge,
     call: &AppCall,
-    service: &RoutineService,
-    project: &str,
+    service: &Arc<RoutineService>,
     routine: &Routine,
-) -> Result<bool, OpError> {
-    let full = match &routine.target {
-        RoutineTarget::Agent { agent_ref, .. } => agent_asks_nobody(bridge, agent_ref).await,
-        RoutineTarget::Cell { profile_id, .. } => cli_asks_nobody(&bridge.state(), profile_id),
+) -> Result<Option<Vec<Agreed>>, OpError> {
+    let now = async || {
+        let (ctx, routine) = (bridge.ctx()?, routine.clone());
+        blocking(move || agreed::of_routine(&ctx, &routine)).await
     };
-    if full {
+    let own = now().await?;
+    if !own.full_access.is_empty() {
         let question = ConfirmText::new(CONFIRM_ROUTINE_RUN_FULL, routine.name.clone()).with_prompt(&routine.prompt);
         if !bridge.ask_text(call, Gate::AlwaysConfirm, question).await? {
-            return Ok(false);
+            return Ok(None);
         }
     }
-    agreed_to_follow(bridge, call, service, project, &Trigger::Routine(routine.id.clone())).await
+    let trigger = Trigger::Routine(routine.id.clone());
+    let Some(mut agreed) = agreed_to_follow(bridge, call, service, project_of(routine), trigger).await? else {
+        return Ok(None);
+    };
+    if now().await? != own {
+        return Err(OpError::message(CHANGED));
+    }
+    agreed.push(own);
+    Ok(Some(agreed))
 }
 
 pub(super) async fn own_project(bridge: &AppBridge, call: &AppCall) -> Result<String, OpError> {
@@ -186,7 +195,7 @@ fn existing(service: &RoutineService, call: &AppCall, project: &str) -> Result<R
     found.ok_or_else(|| OpError::message(format!("Routine not found: {id}. Routine IDs come from routines list.")))
 }
 
-pub(super) fn project_of(routine: &Routine) -> &str {
+pub(crate) fn project_of(routine: &Routine) -> &str {
     match &routine.target {
         RoutineTarget::Agent { project_id, .. } | RoutineTarget::Cell { project_id, .. } => project_id,
     }

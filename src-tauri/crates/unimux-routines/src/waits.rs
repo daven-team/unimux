@@ -1,5 +1,6 @@
 //! Waits: an agent asks to be woken by an outside command (`--notify <wait id>`), whose output reaches it as data.
 
+use crate::model::Agreed;
 use crate::store::{read_list, read_versioned};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -32,6 +33,9 @@ pub struct Wait {
     pub status: WaitStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notified_at: Option<i64>,
+    /// The workflows that start with it and in which an agent has full access, as the user agreed to them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agreed: Vec<Agreed>,
 }
 
 /// Who is woken.
@@ -92,7 +96,15 @@ impl WaitStore {
         WaitStore { path, read_only, waits: Mutex::new(read_list(&raw["waits"])) }
     }
 
-    pub fn create(&self, name: &str, timeout_minutes: u32, owner: WaitOwner, project_id: &str, now: i64) -> Result<Wait, String> {
+    pub fn create(
+        &self,
+        name: &str,
+        timeout_minutes: u32,
+        owner: WaitOwner,
+        project_id: &str,
+        now: i64,
+        agreed: Vec<Agreed>,
+    ) -> Result<Wait, String> {
         let name = name.trim();
         // The name may be pasted into a terminal, see `plain_text`.
         if !(1..=MAX_NAME).contains(&name.chars().count()) || name.contains(char::is_control) {
@@ -114,6 +126,7 @@ impl WaitStore {
             timeout_at: now + i64::from(timeout_minutes) * 60_000,
             status: WaitStatus::Open,
             notified_at: None,
+            agreed,
         };
         waits.retain(|kept| kept.is_kept(now));
         waits.push(Stored { wait: wait.clone(), undelivered: None });
@@ -320,14 +333,14 @@ mod tests {
     fn lifecycle() {
         let dir = tempfile::tempdir().unwrap();
         let s = WaitStore::open(dir.path().join("waits.json"));
-        let w = s.create("deploy", 30, cell(), "p", 0).unwrap();
+        let w = s.create("deploy", 30, cell(), "p", 0, vec![]).unwrap();
         assert!(is_wait_id(&w.id));
         assert_eq!(s.next_timeout(), Some(30 * 60_000));
         assert!(s.notify(&w.id, "", 5).is_some());
         assert!(s.notify(&w.id, "", 6).is_none(), "a wait wakes once");
-        assert!(s.create("", 30, cell(), "p", 0).is_err());
-        assert!(s.create("x", 0, cell(), "p", 0).is_err());
-        let t = s.create("t", 1, WaitOwner::Thread { thread_id: "t".into() }, "p", 0).unwrap();
+        assert!(s.create("", 30, cell(), "p", 0, vec![]).is_err());
+        assert!(s.create("x", 0, cell(), "p", 0, vec![]).is_err());
+        let t = s.create("t", 1, WaitOwner::Thread { thread_id: "t".into() }, "p", 0, vec![]).unwrap();
         assert_eq!(s.expire(61_000).iter().map(|w| w.id.clone()).collect::<Vec<_>>(), vec![t.id]);
     }
 
@@ -335,19 +348,19 @@ mod tests {
     fn limits_of_a_wait() {
         let dir = tempfile::tempdir().unwrap();
         let s = WaitStore::open(dir.path().join("waits.json"));
-        assert!(s.create(&"ż".repeat(81), 1, cell(), "p", 0).is_err());
-        assert!(s.create("x", 10_081, cell(), "p", 0).is_err());
-        assert!(s.create("a\x1b[201~b", 1, cell(), "p", 0).is_err());
-        let first = s.create(&"ż".repeat(80), 10_080, cell(), "p", 0).unwrap();
+        assert!(s.create(&"ż".repeat(81), 1, cell(), "p", 0, vec![]).is_err());
+        assert!(s.create("x", 10_081, cell(), "p", 0, vec![]).is_err());
+        assert!(s.create("a\x1b[201~b", 1, cell(), "p", 0, vec![]).is_err());
+        let first = s.create(&"ż".repeat(80), 10_080, cell(), "p", 0, vec![]).unwrap();
         for _ in 1..50 {
-            s.create("x", 1, cell(), "p", 0).unwrap();
+            s.create("x", 1, cell(), "p", 0, vec![]).unwrap();
         }
-        assert!(s.create("x", 1, cell(), "p", 0).is_err());
-        assert!(s.create("x", 1, cell(), "other", 0).is_ok());
+        assert!(s.create("x", 1, cell(), "p", 0, vec![]).is_err());
+        assert!(s.create("x", 1, cell(), "other", 0, vec![]).is_ok());
         assert!(s.close(&first.id));
         assert!(!s.close(&first.id));
         assert!(s.notify(&first.id, "", 1).is_none(), "a closed wait does not wake");
-        assert!(s.create("x", 1, cell(), "p", 0).is_ok());
+        assert!(s.create("x", 1, cell(), "p", 0, vec![]).is_ok());
         assert_eq!((s.list(Some("p")).len(), s.list(None).len()), (51, 52));
     }
 
@@ -356,8 +369,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("automation").join("waits.json");
         let s = WaitStore::open(path.clone());
-        let done = s.create("done", 30, cell(), "p", 0).unwrap();
-        let open = s.create("open", 10_080, WaitOwner::Thread { thread_id: "t".into() }, "p", DAY).unwrap();
+        let done = s.create("done", 30, cell(), "p", 0, vec![]).unwrap();
+        let open = s.create("open", 10_080, WaitOwner::Thread { thread_id: "t".into() }, "p", DAY, vec![]).unwrap();
         s.notify(&done.id, "", 5);
         s.delivered(&done.id);
 
@@ -380,7 +393,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("waits.json");
         let s = WaitStore::open(path.clone());
-        let [ran, late, closed] = ["ran", "late", "closed"].map(|name| s.create(name, 1, cell(), "p", 0).unwrap());
+        let [ran, late, closed] = ["ran", "late", "closed"].map(|name| s.create(name, 1, cell(), "p", 0, vec![]).unwrap());
         let big = "\u{1b}[31mż".repeat(20_000);
         s.notify(&ran.id, &big, 5);
         s.close(&closed.id);
@@ -410,7 +423,7 @@ mod tests {
         std::fs::write(&path, &text).unwrap();
         let s = WaitStore::open(path.clone());
         assert_eq!(s.list(None).len(), 1);
-        assert!(s.create("x", 1, cell(), "p", 0).is_err());
+        assert!(s.create("x", 1, cell(), "p", 0, vec![]).is_err());
         assert!(s.notify(ID, "", 0).is_none() && !s.close(ID) && s.expire(5).is_empty());
         assert_eq!(s.next_timeout(), None, "nothing to wake up for");
         s.delivered(ID);

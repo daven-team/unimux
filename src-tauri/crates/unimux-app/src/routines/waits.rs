@@ -15,7 +15,7 @@ use unimux_core::i18n::translate;
 use unimux_core::time::now_ms;
 use unimux_ipc::Scope;
 use unimux_mcp::service::{AutomationService, model};
-use unimux_routines::{Trigger, Wait, WaitOwner, WaitStatus, WaitStore, sleep_for, wrap_payload};
+use unimux_routines::{Agreed, Trigger, Wait, WaitOwner, WaitStatus, WaitStore, sleep_for, wrap_payload};
 use unimux_state::normalize::js::truthy;
 
 use super::RoutineService;
@@ -64,8 +64,15 @@ impl Waits {
     }
 
     /// `Err` is for the agent.
-    pub fn create(&self, name: &str, timeout_minutes: u32, owner: WaitOwner, project_id: &str) -> Result<Wait, String> {
-        let wait = self.store.create(name, timeout_minutes, owner, project_id, self.now())?;
+    pub fn create(
+        &self,
+        name: &str,
+        timeout_minutes: u32,
+        owner: WaitOwner,
+        project_id: &str,
+        agreed: Vec<Agreed>,
+    ) -> Result<Wait, String> {
+        let wait = self.store.create(name, timeout_minutes, owner, project_id, self.now(), agreed)?;
         self.tell_windows();
         Ok(wait)
     }
@@ -178,7 +185,7 @@ pub async fn deliver(ctx: &Arc<AppContext>, wait: &Wait, payload: &str) {
     // Its templates may put it into the prompt of an agent, so it is marked as data here too.
     let payload = if payload.trim().is_empty() { String::new() } else { wrap_payload(&header, payload) };
     let vars = BTreeMap::from([("payload".to_string(), json!(payload))]);
-    service.start_triggered(Trigger::Wait(wait.name.clone()), Some(wait.project_id.clone()), vars).await;
+    service.start_triggered(Trigger::Wait(wait.name.clone()), &wait.project_id, vars, Some(wait.agreed.clone())).await;
 }
 
 pub fn delivery_text(wait: &Wait, header: &str, payload: &str) -> String {

@@ -9,21 +9,18 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use unimux_catalog::CatalogStore;
-use unimux_chat::PermissionLevel;
-use unimux_chat::policy::permission_for;
 use unimux_core::i18n::translate;
 use unimux_mcp::apptools::Gate;
 use unimux_mcp::apptools::registry::CONFIRM_WORKFLOW_RUN_FULL;
 use unimux_mcp::{AppCall, ConfirmText, OpError};
 use unimux_routines::{
-    CellMode, PromptTarget, RoutineTarget, RunState, Step, Trigger, WaitsFor, Workflow, WorkflowRunState, validate_workflow,
+    Agreed, CellMode, PromptTarget, RoutineTarget, RunState, Step, Trigger, WaitsFor, Workflow, WorkflowRunState,
+    validate_workflow,
 };
 
-use super::agents::launch_of;
-use super::caller::level_of_profile;
 use super::routines::{OFF, arg, blocking, check_target, english, own_project, project_of, service_of};
 use super::{AppBridge, not_implemented};
-use crate::providers::descriptor_of;
+use crate::routines::agreed::{self, targets};
 use crate::routines::workflows::BUSY;
 use crate::routines::{RoutineService, routines_on, shown};
 
@@ -32,6 +29,7 @@ const INPUTS_NEED_MANUAL: &str = "inputs are only for the trigger manual: nothin
 const PAUSE_END: &str = "The run waits until the user ends the pause of automation.";
 const LIMIT_RESET: &str = "The agent of this step waits for the reset of its usage limit.";
 const CHANGED: &str = "The workflow changed while the user was asked. Run it again.";
+const FOLLOWERS_CHANGED: &str = "What starts with this changed while the user was asked. Do it again.";
 const USERS_TURN: &str = "The run waits for the user, who answers the approval in unimux.";
 
 pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError> {
@@ -56,7 +54,12 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
         "run" => {
             let workflow = existing(&service, &call, &project)?;
             let vars = vars_of(&call, &workflow)?;
-            if has_full_access(&bridge, &workflow.steps).await {
+            let full = async || {
+                let (ctx, workflow) = (bridge.ctx()?, workflow.clone());
+                blocking(move || agreed::of_workflow(&ctx, &workflow)).await
+            };
+            let agreed = full().await?;
+            if !agreed.full_access.is_empty() {
                 if service.workflows.runner.runs(Some(&workflow.id)).iter().any(WorkflowRunState::is_open) {
                     return Err(english(BUSY));
                 }
@@ -69,7 +72,7 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
                 if !bridge.ask_text(&call, Gate::AlwaysConfirm, question).await? {
                     return Ok(json!({ "denied": true }));
                 }
-                if existing(&service, &call, &project)? != workflow {
+                if existing(&service, &call, &project)? != workflow || full().await? != agreed {
                     return Err(OpError::message(CHANGED));
                 }
             }
@@ -110,53 +113,44 @@ fn existing(service: &RoutineService, call: &AppCall, project: &str) -> Result<W
     found.ok_or_else(|| OpError::message(format!("Workflow not found: {id}. Workflow IDs come from workflows list.")))
 }
 
-/// Whether a step gives its prompt to an agent or a CLI that asks nobody.
-async fn has_full_access(bridge: &AppBridge, steps: &[Step]) -> bool {
-    for target in targets(steps) {
-        let full = match target {
-            PromptTarget::Agent { agent_ref } => agent_asks_nobody(bridge, agent_ref).await,
-            PromptTarget::Cell { profile_id } => cli_asks_nobody(&bridge.state(), profile_id),
-        };
-        if full {
-            return true;
-        }
-    }
-    false
-}
-
-/// False for an agent that is not there: it does not start.
-pub(super) async fn agent_asks_nobody(bridge: &AppBridge, agent_ref: &str) -> bool {
-    launch_of(bridge, agent_ref).await.is_ok_and(|launch| launch.permission == PermissionLevel::Full)
-}
-
-pub(super) fn cli_asks_nobody(state: &Value, profile_id: &str) -> bool {
-    let profiles = state.get("profiles").and_then(Value::as_array);
-    profiles.and_then(|all| all.iter().find(|profile| profile["id"] == *profile_id)).is_some_and(|profile| {
-        let provider = profile["cli"].as_str().and_then(|cli| descriptor_of(state, cli));
-        let transport = provider.and_then(|d| d.agent).map(|a| a.transport);
-        permission_for(transport, level_of_profile(profile).unwrap_or(PermissionLevel::Ask)) == PermissionLevel::Full
-    })
-}
-
-/// An agent is about to set off `trigger`. The question of `run`, once for all the workflows of the project that start with it
-/// and have an agent with full access; false when the user refused.
+/// An agent is about to set off `trigger` in `project`: the question of `run`, once for all the workflows that start with it and
+/// have an agent with full access. Answers what the user agreed to, which the start compares with what is there then; `None`
+/// when they refused.
 pub(super) async fn agreed_to_follow(
     bridge: &AppBridge,
     call: &AppCall,
-    service: &RoutineService,
+    service: &Arc<RoutineService>,
     project: &str,
-    trigger: &Trigger,
-) -> Result<bool, OpError> {
-    let mut names = Vec::new();
-    for workflow in service.workflows.store.triggered_by(trigger).into_iter().filter(|w| w.project_id == project) {
-        if has_full_access(bridge, &workflow.steps).await {
-            names.push(workflow.name);
-        }
+    trigger: Trigger,
+) -> Result<Option<Vec<Agreed>>, OpError> {
+    let now = async || {
+        let (ctx, service, trigger, project) = (bridge.ctx()?, service.clone(), trigger.clone(), project.to_string());
+        let full = move || {
+            let followers = service.followers(&trigger, &project).into_iter();
+            let all = followers.map(|workflow| (agreed::of_workflow(&ctx, &workflow), workflow));
+            all.filter(|(agreed, _)| !agreed.full_access.is_empty()).collect::<Vec<_>>()
+        };
+        blocking(full).await
+    };
+    let before = now().await?;
+    if before.is_empty() {
+        return Ok(Some(Vec::new()));
     }
-    if names.is_empty() {
-        return Ok(true);
+    let state = bridge.state();
+    let name = |workflow: &Workflow| {
+        // The user may not think of another project here.
+        let other = super::git::project_of(&state, &workflow.project_id).filter(|_| workflow.project_id != project);
+        let other = other.and_then(|other| other.get("name")?.as_str());
+        other.map_or_else(|| workflow.name.clone(), |other| format!("{} ({other})", workflow.name))
+    };
+    let names: Vec<String> = before.iter().map(|(_, workflow)| name(workflow)).collect();
+    if !bridge.ask_text(call, Gate::AlwaysConfirm, ConfirmText::new(CONFIRM_WORKFLOW_RUN_FULL, names.join(", "))).await? {
+        return Ok(None);
     }
-    bridge.ask_text(call, Gate::AlwaysConfirm, ConfirmText::new(CONFIRM_WORKFLOW_RUN_FULL, names.join(", "))).await
+    if now().await? != before {
+        return Err(OpError::message(FOLLOWERS_CHANGED));
+    }
+    Ok(Some(before.into_iter().map(|(agreed, _)| agreed).collect()))
 }
 
 /// The variables of a `run` call: one for every input of the workflow, and no others.
@@ -333,22 +327,6 @@ fn in_project(steps: &mut Value, project: &str) {
             }
         }
     }
-}
-
-/// Who gets the prompts of the steps, the ones inside branches too.
-fn targets(steps: &[Step]) -> Vec<&PromptTarget> {
-    let mut found = Vec::new();
-    for step in steps {
-        match step {
-            Step::Prompt { target, .. } => found.push(target),
-            Step::Branch { then_steps, else_steps, .. } => {
-                found.extend(targets(then_steps));
-                found.extend(targets(else_steps));
-            }
-            _ => {}
-        }
-    }
-    found
 }
 
 #[cfg(test)]

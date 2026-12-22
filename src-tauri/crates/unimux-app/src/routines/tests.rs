@@ -404,7 +404,7 @@ async fn no_thread_script_or_workflow_starts_while_unimux_quits() {
     lab.service.engine.run_now(&routine.id).await.unwrap();
     assert!(factory.calls().is_empty() && lab.chat.list(&ThreadFilter::default()).is_empty());
     assert_eq!(lab.run(&routine).status, RunStatus::Queued, "interrupted at the next start");
-    lab.service.start_triggered(Trigger::Routine(routine.id.clone()), None, BTreeMap::new()).await;
+    lab.service.start_triggered(Trigger::Routine(routine.id.clone()), "p", BTreeMap::new(), None).await;
     assert_eq!(lab.service.workflows.run(&workflow.id, BTreeMap::new()), Err("The app is closing.".into()));
     assert!(lab.service.workflows.runner.runs(None).is_empty());
 

@@ -31,12 +31,13 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
             let binary = std::env::current_exe().map_err(|e| OpError::message(format!("unimux does not know its path: {e}")))?;
             let name = arg(&call, "name").unwrap_or_default().trim().to_string();
             // The command of the answer starts these too.
-            if !agreed_to_follow(&bridge, &call, &service, &project, &Trigger::Wait(name.clone())).await? {
+            let trigger = Trigger::Wait(name.clone());
+            let Some(agreed) = agreed_to_follow(&bridge, &call, &service, &project, trigger).await? else {
                 return Ok(json!({ "denied": true }));
-            }
+            };
             // What does not fit is out of range, which the store says.
             let minutes = call.args["timeoutMinutes"].as_i64().and_then(|n| u32::try_from(n).ok()).unwrap_or(0);
-            let made = blocking(move || service.waits.create(&name, minutes, owner, &project)).await?;
+            let made = blocking(move || service.waits.create(&name, minutes, owner, &project, agreed)).await?;
             let wait = made.map_err(OpError::message)?;
             let argv = notify_argv(&binary, &wait.id, None);
             let command = notify_command_line(&argv, cfg!(windows));

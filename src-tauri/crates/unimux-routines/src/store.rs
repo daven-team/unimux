@@ -120,6 +120,7 @@ impl Data {
             thread_id: None,
             cell_id: None,
             resume_at: None,
+            agreed: None,
         });
         let mut surplus = self.runs_of(routine_id).count().saturating_sub(KEPT_RUNS);
         self.runs.retain(|run| {

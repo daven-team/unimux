@@ -13,7 +13,9 @@ use super::*;
 use crate::dashboard::tests::{wait_for, watched};
 use crate::mcp_app::routines::AutomationTools;
 use crate::orchestration::worktrees::tests::{commit, git};
+use crate::routines::agreed;
 use crate::routines::deps::follow_cell;
+use crate::routines::starts::StartedRun;
 use crate::routines::tests::{Lab, NoDeps, NoSession, agent_target, invoke, lab, lab_with, router, saved, untrusting_lab};
 
 fn prompt(id: &str, agent: &str, outputs: &str) -> Value {
@@ -302,7 +304,7 @@ async fn routine_trigger_starts_the_workflow_only_when_routines_are_on() {
     save_as(&lab, "Other", "routine:x", json!([approval("ok")]));
     let runs = || lab.service.workflows.runner.runs(None);
 
-    lab.service.start_triggered(Trigger::Routine(routine.id.clone()), None, BTreeMap::new()).await;
+    lab.service.start_triggered(Trigger::Routine(routine.id.clone()), "p", BTreeMap::new(), None).await;
     assert!(runs().is_empty());
 
     routines_on(&lab);
@@ -325,6 +327,40 @@ async fn routine_trigger_starts_the_workflow_only_when_routines_are_on() {
     assert_eq!(runs().len(), 1);
 }
 
+/// The end of a run that an agent started looks at what the user agreed to, the end of one the user started does not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_routine_an_agent_started_sets_off_only_what_the_user_agreed_to() {
+    let (lab, factory) = lab("agentMode=on");
+    routines_on(&lab);
+    let agents = lab.ctx.data_dir.join("agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    std::fs::write(agents.join("root.md"), "---\nname: root\ndescription: All.\nunimux:\n  permission: full\n---\nWork.\n")
+        .unwrap();
+    let routine = saved(&lab.service, agent_target());
+    let trigger = format!("routine:{}", routine.id);
+    let full = save_as(&lab, "Full", &trigger, json!([approval("ok"), prompt("a", "unimux:root", "")]));
+    save_as(&lab, "Calm", &trigger, json!([approval("ok")]));
+    let engine = &lab.service.engine;
+    let of_full = agreed::of_workflow(&lab.ctx, &full);
+    for (agreed, wanted) in [(Some(vec![]), 1), (Some(vec![of_full]), 2), (None, 2)] {
+        factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+        match agreed {
+            Some(agreed) => engine.run_now_for_agent(&routine.id, agreed).await.unwrap(),
+            None => engine.run_now(&routine.id).await.unwrap(),
+        };
+        let open = || lab.service.workflows.runner.runs(None).into_iter().filter(WorkflowRunState::is_open).collect::<Vec<_>>();
+        let runs = wait_for("the runs", || Some(open()).filter(|runs| runs.len() >= wanted)).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!((runs.len(), open().len()), (wanted, wanted));
+        for run in runs {
+            lab.service.workflows.cancel(&run.run_id).await;
+        }
+    }
+    // The agent of the routine itself got full access while its run waited.
+    let mine = saved(&lab.service, json!({ "kind": "agent", "agentRef": "unimux:root", "projectId": "p" }));
+    assert_eq!(engine.run_now_for_agent(&mine.id, vec![]).await, Err(agreed::NOT_AGREED.into()));
+}
+
 #[tokio::test]
 async fn a_routine_in_a_cell_starts_the_workflow_when_the_cli_is_done() {
     let lab = cell_lab().await;
@@ -337,7 +373,8 @@ async fn a_routine_in_a_cell_starts_the_workflow_when_the_cli_is_done() {
 
     let follow = || {
         let (team, sent) = (lab.team.clone(), format!("cell:{}", lab.cell));
-        follow_cell(&lab.lab.ctx, team, &sent, "Run.".into(), routine.id.clone(), "claude");
+        let run = StartedRun { routine: routine.clone(), run_id: String::new(), agreed: None };
+        follow_cell(&lab.lab.ctx, team, &sent, "Run.".into(), run, "claude");
     };
     follow();
     lab.status("working").await;

@@ -2,7 +2,7 @@
 //! it may run, is decided by the [`RoutineEngine`]. Nothing runs, and no timer is armed, until routines are turned on.
 
 use crate::model::{
-    CellMode, LimitPolicy, MissedPolicy, Routine, RoutineRun, RoutineTarget, RunStatus, ScriptOutcomeView, ScriptRef,
+    Agreed, CellMode, LimitPolicy, MissedPolicy, Routine, RoutineRun, RoutineTarget, RunStatus, ScriptOutcomeView, ScriptRef,
 };
 use crate::schedule::{last_due, next_due, validate};
 use crate::store::{Data, RoutineStore};
@@ -60,7 +60,7 @@ pub trait RoutineDeps: Send + Sync {
     }
     /// The turn of a run ended well, also when the agent had nothing to tell. Called once for a run, and never for one that an
     /// earlier process of unimux began. Not called for a prompt in a cell, whose end the engine does not hear of.
-    fn completed(&self, _routine: &Routine, _run_id: &str) {}
+    fn completed(&self, _routine: &Routine, _run: &RoutineRun) {}
     /// unimux quits: nothing starts any more, and what should have goes the way of every run that the end of unimux cut.
     fn closing(&self) -> bool {
         false
@@ -172,6 +172,15 @@ impl RoutineEngine {
     /// Runs a routine for the user and answers the id of the run, also when the routine or all routines are off. Its schedule
     /// and its check script do not matter, the limits do. `Err` is a Polish message key or the error of the start.
     pub async fn run_now(&self, id: &str) -> Result<String, String> {
+        self.run_for(id, None).await
+    }
+
+    /// [`RoutineEngine::run_now`] for an agent, with what the user agreed to.
+    pub async fn run_now_for_agent(&self, id: &str, agreed: Vec<Agreed>) -> Result<String, String> {
+        self.run_for(id, Some(agreed)).await
+    }
+
+    async fn run_for(&self, id: &str, agreed: Option<Vec<Agreed>>) -> Result<String, String> {
         let (now, paused) = (self.deps.now_ms(), self.deps.paused());
         let run_id = self.edit(|data| {
             let routine = data.routine(id).ok_or(NOT_FOUND)?;
@@ -182,7 +191,14 @@ impl RoutineEngine {
             } else {
                 data.capped(routine, now).then_some(DAILY_CAP)
             };
-            refused.map_or_else(|| Ok(data.add_run(id, now)), Err)
+            if let Some(refused) = refused {
+                return Err(refused);
+            }
+            let run_id = data.add_run(id, now);
+            if let Some(run) = data.run(&run_id) {
+                run.agreed = agreed;
+            }
+            Ok(run_id)
         })?;
         self.perform(&Job { routine_id: id.into(), run_id: run_id.clone(), check: false, manual: true }).await?;
         Ok(run_id)
@@ -199,11 +215,11 @@ impl RoutineEngine {
             let data = &mut state.store.data;
             // A quiet run said before that it has nothing to tell.
             let ended = data.run(run_id).filter(|run| matches!(run.status, RunStatus::Completed | RunStatus::NoUpdate));
-            let routine_id = ended.map(|run| run.routine_id.clone());
-            routine_id.and_then(|id| data.routine(&id).cloned())
+            let run = ended.cloned();
+            run.and_then(|run| Some((data.routine(&run.routine_id).cloned()?, run)))
         };
-        if let Some(routine) = completed {
-            self.deps.completed(&routine, run_id);
+        if let Some((routine, run)) = completed {
+            self.deps.completed(&routine, &run);
         }
     }
 
