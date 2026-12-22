@@ -3,6 +3,7 @@
  * finished ones are parsed, sanitized and drawn once.
  */
 import { Lexer } from 'marked';
+import { closeEmphasis } from './openEmphasis';
 
 export interface MdBlock {
   /** FNV-1a (32-bit hex) of `raw`. */
@@ -73,7 +74,7 @@ export function chartSource(raw: string): string {
 
 /**
  * The html of blocks, kept for the `max` used last. An open block is rendered every time, as its text differs with every
- * call.
+ * call, and with the marks of its emphasis closed.
  */
 export function createBlockRenderer(render: (raw: string, highlighted: boolean) => string, max = 2000): {
   html(block: MdBlock, highlighted: boolean): string;
@@ -83,7 +84,7 @@ export function createBlockRenderer(render: (raw: string, highlighted: boolean) 
   const kept = new Map<string, { raw: string; html: string }>();
   return {
     html(block, highlighted) {
-      if (block.open) return render(block.raw, highlighted);
+      if (block.open) return render(closeEmphasis(block.raw), highlighted);
       const key = block.hash + (highlighted ? 'h' : 'p');
       const known = kept.get(key);
       const entry = known?.raw === block.raw ? known : { raw: block.raw, html: render(block.raw, highlighted) };

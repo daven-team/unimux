@@ -1,5 +1,7 @@
+import { marked } from 'marked';
 import { describe, expect, it, vi } from 'vitest';
 import { chartSource, createBlockRenderer, createBlockSplitter, splitMarkdownBlocks } from '../src/renderer/src/agent/markdownBlocks';
+import { closeEmphasis } from '../src/renderer/src/agent/openEmphasis';
 
 describe('markdown blocks', () => {
   it('marks only the trailing block of a streaming message open', () => {
@@ -64,5 +66,45 @@ describe('the splitter of a growing text', () => {
     expect(after[0]).toBe(before[0]);
     expect(after[1]).toBe(before[1]);
     expect(split('b\n\nc\n\nd', false).map((b) => b.raw)).toEqual(['b', 'c', 'd']);
+  });
+});
+
+describe('closeEmphasis', () => {
+  it.each([
+    ['a **bold', 'a **bold**'],
+    ['a **bold wor ', 'a **bold wor** '],
+    ['a **bold*', 'a **bold**'],
+    ['a **', 'a'],
+    ['an *it', 'an *it*'],
+    ['an _it', 'an _it_'],
+    ['a **b _c', 'a **b _c_**'],
+    ['***both', '***both***'],
+    ['***both*', '***both***'],
+    ['a ~~gone', 'a ~~gone~~'],
+    ['a ~~gone~', 'a ~~gone~~'],
+    ['**one** and **two', '**one** and **two**'],
+    ['**see `a*b` and `c', '**see `a*b` and `c**'],
+    ['**[text](http://a.b/c_d) x', '**[text](http://a.b/c_d) x**'],
+    ['**http://a.b/_c', '**http://a.b/_c**'],
+    ['- **a** b\n- **c', '- **a** b\n- **c**'],
+    ['| a | **b', '| a | **b**'],
+    ['# Title\n**x', '# Title\n**x**'],
+    ['two\n**lines\nof it', 'two\n**lines\nof it**'],
+  ])('closes what is open in %j', (raw, closed) => expect(closeEmphasis(raw)).toBe(closed));
+
+  it.each([
+    'plain', '**done** text', '2 * 3 * 4', '2*3', 'a snake_case_name', 'https://a.b/_c_*', '~5 min', '* item\n* next', '***', '\\*not', 'a footnote*',
+    '```ts\nconst a = **b', '- x\n  ```\n  a **b', '    a **b', '`a **b', '- **open item\n- next',
+  ])('leaves %j as it is', (raw) => expect(closeEmphasis(raw)).toBe(raw));
+
+  it('shows no mark at any point of a streaming text, in its live tail only', () => {
+    const text = 'Some **bold words** and *slanted ones*, ~~gone~~ and ***both***.';
+    const html = createBlockRenderer((raw) => marked.parse(raw) as string);
+    for (let i = 1; i <= text.length; i++) {
+      const [block] = splitMarkdownBlocks(text.slice(0, i), false);
+      expect(html.html(block, false)).not.toMatch(/[*~]/);
+    }
+    expect(html.html(splitMarkdownBlocks('a **b', true)[0], false)).toContain('**b');
+    expect(html.html(splitMarkdownBlocks('a **b\n\nc', false)[0], false)).toContain('**b');
   });
 });
