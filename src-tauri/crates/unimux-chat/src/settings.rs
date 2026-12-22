@@ -54,7 +54,7 @@ impl Default for AgentModeSettings {
 }
 
 /// A finite number floored and clamped to `[min, max]`; anything else is `fallback`.
-fn clamp(v: Option<&Value>, min: u32, max: u32, fallback: u32) -> u32 {
+pub(crate) fn clamp(v: Option<&Value>, min: u32, max: u32, fallback: u32) -> u32 {
     match v.and_then(Value::as_f64) {
         Some(n) if n.is_finite() => n.floor().clamp(f64::from(min), f64::from(max)) as u32,
         _ => fallback,

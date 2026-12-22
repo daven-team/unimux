@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 319,
-  "invokeMethods": 270,
+  "methods": 322,
+  "invokeMethods": 273,
   "sendMethods": 46,
   "syncMembers": 3,
-  "channels": 286,
-  "invokeChannels": 240,
+  "channels": 289,
+  "invokeChannels": 243,
   "sendChannels": 46,
   "events": 58
  },
@@ -300,6 +300,27 @@
    "domain": "chat",
    "methods": [
     "chat.branch"
+   ]
+  },
+  "chat:channels:list": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.channels.list"
+   ]
+  },
+  "chat:channels:remove": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.channels.remove"
+   ]
+  },
+  "chat:channels:save": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.channels.save"
    ]
   },
   "chat:close": {
@@ -3470,6 +3491,51 @@
    ],
    "returns": "void",
    "call": "t.send('chat:visible', threadId)"
+  },
+  {
+   "path": "chat.channels.list",
+   "kind": "invoke",
+   "channel": "chat:channels:list",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "projectId",
+     "type": "string",
+     "optional": true
+    }
+   ],
+   "returns": "Promise<ConductorChannel[]>",
+   "call": "t.invoke('chat:channels:list', projectId)"
+  },
+  {
+   "path": "chat.channels.save",
+   "kind": "invoke",
+   "channel": "chat:channels:save",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "channel",
+     "type": "ConductorChannel",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{ channel: ConductorChannel }>>",
+   "call": "t.invoke('chat:channels:save', channel)"
+  },
+  {
+   "path": "chat.channels.remove",
+   "kind": "invoke",
+   "channel": "chat:channels:remove",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "id",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:channels:remove', id)"
   },
   {
    "path": "dashboard.get",

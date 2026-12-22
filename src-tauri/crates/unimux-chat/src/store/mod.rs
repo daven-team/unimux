@@ -32,6 +32,11 @@ impl ChatDirs {
         self.root.join("threads.json")
     }
 
+    /// `<data>/chat/channels.json`, the conductor channels.
+    pub fn channels_json(&self) -> PathBuf {
+        self.root.join("channels.json")
+    }
+
     /// `<data>/chat/threads`, the folder of the event logs.
     pub fn threads_dir(&self) -> PathBuf {
         self.root.join("threads")

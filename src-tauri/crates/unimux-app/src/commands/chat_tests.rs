@@ -66,7 +66,14 @@ async fn chat_start_list_and_read_round_trip() {
 #[tokio::test]
 async fn every_chat_channel_answers_while_agent_mode_is_off() {
     let (ctx, router) = router_for(&[]);
-    for (channel, value) in [("list", json!([])), ("limits", json!({})), ("models", json!([])), ("diagnostics", json!(""))] {
+    let reads = [
+        ("list", json!([])),
+        ("limits", json!({})),
+        ("models", json!([])),
+        ("diagnostics", json!("")),
+        ("channels:list", json!([])),
+    ];
+    for (channel, value) in reads {
         assert_eq!(router.invoke_json(&format!("chat:{channel}"), vec![]).await.unwrap(), value, "{channel}");
     }
     let refused = json!({ "ok": false, "code": "refused", "message": "agentMode off" });
@@ -85,6 +92,8 @@ async fn every_chat_channel_answers_while_agent_mode_is_off() {
         "read",
         "rename",
         "archive",
+        "channels:save",
+        "channels:remove",
     ] {
         assert_eq!(router.invoke_json(&format!("chat:{channel}"), vec![]).await.unwrap(), refused, "{channel}");
     }
@@ -152,6 +161,72 @@ async fn a_stopped_cell_gives_its_conversation_to_a_thread() {
     let handoff = json!({ "cellCommand": "resume", "provider": "codex", "sessionId": "s1", "cwd": "C:/work/p1/app" });
     assert_eq!(back, json!({ "ok": true, "handoff": handoff }));
     assert_eq!(ctx.ownership.owner_of("s1"), None);
+}
+
+#[tokio::test]
+async fn a_channel_is_saved_for_a_known_project_with_known_agents() {
+    let (ctx, router) = router_for(&[("MC_FEATURES", "agentMode=on")]);
+    seed_project(&ctx, "p1");
+    let agents = ctx.data_dir.join("agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    std::fs::write(agents.join("lead.md"), "---\nname: lead\ndescription: Leads\n---\nLead.\n").unwrap();
+    let save = async |project: &str, lead: &str, member: &str| {
+        let channel =
+            json!({ "id": "ch", "name": "Team", "projectId": project, "leadAgentRef": lead, "memberAgentRefs": [member] });
+        router.invoke_json("chat:channels:save", vec![channel]).await.unwrap()
+    };
+    let codex = "builtin:codex";
+    for (project, lead, member) in [
+        ("p2", "unimux:lead", codex),
+        ("p1", "unimux:gone", codex),
+        ("p1", "unimux:lead", "user:gone"),
+        ("p1", "unimux:lead", "nonsense"),
+        ("p1", codex, codex),
+    ] {
+        assert_eq!(save(project, lead, member).await["code"], "refused", "{project} {lead} {member}");
+    }
+    assert_eq!(router.invoke_json("chat:channels:list", vec![]).await.unwrap(), json!([]));
+
+    let saved = json!({
+        "id": "ch", "name": "Team", "projectId": "p1", "leadAgentRef": "unimux:lead", "memberAgentRefs": [codex],
+        "maxParallel": 2, "maxAutoAssignmentsPerRequest": 8,
+    });
+    assert_eq!(save("p1", "unimux:lead", codex).await, json!({ "ok": true, "channel": saved }));
+    assert_eq!(router.invoke_json("chat:channels:list", vec![json!("p1")]).await.unwrap(), json!([saved]));
+    assert_eq!(router.invoke_json("chat:channels:list", vec![json!("p2")]).await.unwrap(), json!([]));
+    assert!(ctx.data_dir.join("chat").join("channels.json").is_file());
+}
+
+#[tokio::test(start_paused = true)]
+async fn removing_a_channel_waits_for_its_agents_and_archives_its_threads() {
+    let (ctx, router) = router_for(&[("MC_FEATURES", "agentMode=on")]);
+    seed_project(&ctx, "p1");
+    let factory = ScriptedFactory::new(AdapterCaps::all());
+    let chat = ChatService::with_factory(Arc::new(FakeDeps::default()), ctx.data_dir.clone(), factory.clone());
+    assert!(ctx.chat.set(chat).is_ok());
+    let channel = json!({
+        "id": "ch", "name": "Team", "projectId": "p1", "leadAgentRef": "builtin:claude", "memberAgentRefs": ["builtin:codex"],
+    });
+    assert_eq!(router.invoke_json("chat:channels:save", vec![channel]).await.unwrap()["ok"], true);
+    let start = async |channel: Value| {
+        let request = json!({ "projectId": "p1", "provider": "claude", "channelId": channel });
+        router.invoke_json("chat:start", vec![request]).await.unwrap()["thread"]["id"].clone()
+    };
+    let (inside, outside) = (start(json!("ch")).await, start(Value::Null).await);
+    // A turn that does not end.
+    factory.push_turn(vec![ScriptStep::Hold]);
+    let message = vec![inside.clone(), json!({ "text": "hi", "attachments": [] }), json!("queue")];
+    router.invoke_json("chat:send", message).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    let remove = async || router.invoke_json("chat:channels:remove", vec![json!("ch")]).await.unwrap();
+    assert_eq!(remove().await["code"], "busy");
+    assert_eq!(router.invoke_json("chat:channels:list", vec![]).await.unwrap().as_array().unwrap().len(), 1);
+    router.invoke_json("chat:close", vec![inside]).await.unwrap();
+    assert_eq!(remove().await, json!({ "ok": true }));
+    assert_eq!(router.invoke_json("chat:channels:list", vec![]).await.unwrap(), json!([]));
+    let left = router.invoke_json("chat:list", vec![]).await.unwrap();
+    assert_eq!(left.as_array().unwrap().iter().map(|t| &t["id"]).collect::<Vec<_>>(), [&outside]);
 }
 
 /// The page's end of the port.
