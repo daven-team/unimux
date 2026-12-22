@@ -3,7 +3,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  formatDay, formatRate, formatTokens, formatUsd, heroFigures, PRICE_SOURCES, usageBanners, usageFilterOptions, withUsageFilter,
+  chartData, formatDay, formatRate, formatTokens, formatUsd, formatUsdTick, heroFigures, PRICE_SOURCES, tableRows, usageBanners, usageFilterOptions,
+  usageShares, withUsageFilter,
 } from '../src/shared/usageView';
 import type { LedgerStatus, UsageReport } from '../src/shared/usageLedger';
 
@@ -44,6 +45,8 @@ describe('usage view', () => {
     expect(formatDay('2026-11-02', 'pl')).toBe('2 listopada 2026');
     expect(formatDay('2026-11-02', 'en')).toBe('November 2, 2026');
     expect(formatDay('soon', 'en')).toBe('soon');
+    expect(formatDay('2026-12-15', 'pl', 'medium')).toBe('15 gru 2026');
+    expect(formatDay('2026-12-15', 'pl', 'short')).toBe('15 gru');
   });
 
   it('shows unknown figures as unknown, never as zero', () => {
@@ -96,6 +99,54 @@ describe('usage view', () => {
     const cleared = withUsageFilter({ days: 30, projectId: 'p1', providers: ['codex'] }, 'project', '');
     expect(cleared).toEqual({ days: 30, providers: ['codex'] });
     expect('projectId' in cleared).toBe(false);
+  });
+
+  it('builds one series per provider with unknown money as null', () => {
+    const d = chartData(report, 'cost', (p) => p, 'en');
+    expect(d.labels.length).toBe(report.series.length);
+    expect(new Set(d.series.map((s) => s.id))).toEqual(new Set(report.byProvider.map((b) => b.key)));
+    expect(chartData(report, 'tokens', (p) => p, 'en').series.every((s) => s.values.every((v) => v !== null))).toBe(true);
+    const unpriced = { ...report, series: [{ day: '2026-12-21', byProvider: { claude: { usd: null, tokens: 5 } } }] };
+    // Tokens without a price are unknown money; a provider without records that day cost nothing.
+    expect(chartData(unpriced, 'cost', (p) => p, 'en').series.map((s) => [s.id, s.values])).toEqual([['claude', [null]], ['codex', [0]]]);
+  });
+  it('orders the series like the provider registry, custom ones last, with their colours and names', () => {
+    const row = (key: string) => ({ key, label: key, usd: 1, share: 0.25, tokens: 1, cacheHitRate: null });
+    const d = chartData({ ...report, byProvider: ['custom-x', 'gemini', 'codex', 'claude'].map(row) }, 'cost', (p) => p.toUpperCase(), 'pl');
+    expect(d.series.map((s) => s.id)).toEqual(['claude', 'codex', 'gemini', 'custom-x']);
+    expect(d.series[0]).toMatchObject({ label: 'CLAUDE', color: '#e8916b' });
+    expect(d.labels.at(-1)).toBe('21 gru');
+  });
+  it('writes axis amounts without empty cents', () => {
+    expect(plain(formatUsdTick(80, 'pl'))).toBe('80 $');
+    expect(plain(formatUsdTick(2.5, 'pl'))).toBe('2,5 $');
+    expect(formatUsdTick(0, 'en')).toBe('$0');
+  });
+
+  it('table rows follow the metric and name the empty keys', () => {
+    const rows = tableRows({ ...report, byRole: [{ key: 'none', label: 'none', usd: null, share: 1, tokens: 10, cacheHitRate: null }] }, 'role', 'tokens', (_d, k) => (k === 'none' ? 'Bez roli' : k), 'en');
+    expect(rows).toEqual([{ key: 'none', label: 'Bez roli', cost: null, share: '100%', tokens: '10', cache: null }]);
+    expect(tableRows(report, 'day', 'cost', (_d, k) => k, 'en')[0].key).toBe(report.toDay);
+  });
+  it('gives no share of the cost to a row whose cost is not known', () => {
+    const rows = tableRows(report, 'model', 'cost', (_d, k) => k, 'en');
+    expect(rows.map((r) => [r.key, r.cost, r.share])).toEqual([['claude-opus-5-1', '$4.50', '60%'], ['gpt-6.1-sol', '$3.00', '40%'], ['mystery', null, '']]);
+    expect(usageShares(report, 'model', 'cost').get('mystery')).toBeNull();
+  });
+  it('sorts by tokens when tokens are counted', () => {
+    expect(tableRows(report, 'role', 'cost', (_d, k) => k, 'en').map((r) => r.key)).toEqual(['worker', 'none']);
+    expect(tableRows(report, 'role', 'tokens', (_d, k) => k, 'en').map((r) => r.key)).toEqual(['none', 'worker']);
+  });
+  it('keeps the share of accounts a share of everything, since not every record has an account', () => {
+    expect(tableRows(report, 'account', 'cost', (_d, k) => k, 'en')[0].share).toBe('40%');
+    expect(tableRows(report, 'account', 'tokens', (_d, k) => k, 'en')[0].share).toBe('50%');
+  });
+  it('sums the providers of a day, newest first, and leaves out days without records', () => {
+    const rows = tableRows(report, 'day', 'cost', (_d, k) => k, 'en');
+    expect(rows).toEqual([
+      { key: '2026-12-21', label: '2026-12-21', cost: '$3.50', share: '47%', tokens: '1M', cache: null },
+      { key: '2026-12-20', label: '2026-12-20', cost: '$4.00', share: '53%', tokens: '1M', cache: null },
+    ]);
   });
 
   it('names every page the price table comes from', () => {

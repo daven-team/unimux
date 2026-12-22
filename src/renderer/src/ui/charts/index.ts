@@ -11,5 +11,5 @@ export { Legend, type LegendItem } from './Legend';
 export { Line } from './Line';
 export { Sparkline, type SparklineProps } from './Sparkline';
 export { StackedBars } from './StackedBars';
-export { CHART_HEIGHT, formatValue, niceTicks, type ChartData, type ChartSeries } from './scale';
+export { CHART_HEIGHT, formatValue, niceTicks, type ChartData, type ChartSeries, type ChartTexts } from './scale';
 export { CHART_FALLBACK_WIDTH, useChartWidth } from './useChartWidth';

@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { providerDisplayName } from '../../../shared/providers';
 import type { LedgerStatus, ReportQuery, UsageReport } from '../../../shared/usageLedger';
-import { hasUsageFilter, usageFilterOptions, type UsageFilterDim, type UsageFilterOptions, type UsageMetric } from '../../../shared/usageView';
+import { hasUsageFilter, usageFilterOptions, type UsageDim, type UsageFilterDim, type UsageFilterOptions, type UsageMetric } from '../../../shared/usageView';
 import { useStore } from '../store';
 import { Button } from '../ui/Button';
 import { EmptyState } from '../ui/EmptyState';
@@ -72,6 +72,32 @@ export default function UsagePage() {
   }, [status, load]);
 
   const providerName = useCallback((id: string) => providerDisplayName(id, settings), [settings]);
+
+  // The report knows accounts only by their keys. Their names come from the signed-in accounts.
+  const [accounts, setAccounts] = useState<ReadonlyMap<string, { provider: string; email: string }>>(new Map());
+  const accountKeys = loaded?.report.byAccount.map((row) => row.key).join(' ') ?? '';
+  useEffect(() => {
+    if (!accountKeys) return;
+    let closed = false;
+    const read = async () => {
+      const [plans, usage] = await Promise.all([window.mc.ledger.plans(), window.mc.getUsage()]);
+      if (closed) return;
+      setAccounts(new Map(plans.flatMap((plan) => {
+        const email = usage.providers.find((u) => u.accountId === plan.accountId)?.email;
+        return email ? [[plan.accountKey, { provider: plan.provider, email }] as const] : [];
+      })));
+    };
+    // Without the names the table shows the keys.
+    read().catch(() => undefined);
+    return () => { closed = true; };
+  }, [accountKeys]);
+
+  const rowLabel = useCallback((dim: UsageDim, key: string): string | null => {
+    if (dim === 'project') return projects.find((p) => p.id === key)?.name ?? tr('Usunięty projekt');
+    if (dim !== 'account') return null;
+    const account = accounts.get(key);
+    return account ? `${providerName(account.provider)} \u00b7 ${account.email}` : null;
+  }, [projects, accounts, providerName, tr]);
   const filterOptions = useMemo(() => {
     if (!loaded) return NO_OPTIONS;
     const label = (dim: UsageFilterDim, key: string): string | null => {
@@ -102,6 +128,7 @@ export default function UsagePage() {
       onMetric={setMetric}
       filterOptions={filterOptions}
       providerName={providerName}
+      rowLabel={rowLabel}
       onOpenSource={openSource}
     />
   );

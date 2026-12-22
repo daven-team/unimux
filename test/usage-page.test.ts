@@ -3,8 +3,8 @@
 import { readFileSync } from 'node:fs';
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { LedgerStatus, ReportQuery, UsageReport } from '../src/shared/usageLedger';
-import { axeViolations, mount, type Mounted } from './helpers/dom';
+import type { LedgerStatus, PlanInfo, ReportQuery, UsageReport } from '../src/shared/usageLedger';
+import { axeViolations, mount, press, type Mounted } from './helpers/dom';
 
 const report: UsageReport = JSON.parse(readFileSync('test/fixtures/usage-ledger/report.json', 'utf8'));
 const status: LedgerStatus = { historyFrom: '2026-10-01', backfill: { running: false, filesDone: 9, filesTotal: 9 }, readOnly: false };
@@ -15,10 +15,13 @@ const props = {
 
 const readReport = vi.fn<(q: ReportQuery) => Promise<UsageReport>>();
 const readStatus = vi.fn<() => Promise<LedgerStatus>>();
+const readPlans = vi.fn<() => Promise<PlanInfo[]>>();
+const readUsage = vi.fn<() => Promise<{ providers: { accountId: string; email?: string }[] }>>();
 const listeners = new Set<() => void>();
 const mc: Record<string, unknown> = {
   platform: 'win32',
-  ledger: { report: readReport, status: readStatus },
+  ledger: { report: readReport, status: readStatus, plans: readPlans },
+  getUsage: readUsage,
   openExternal: vi.fn(),
   applyStateEdit: () => new Promise(() => undefined),
   loadSnapshot: () => new Promise(() => undefined),
@@ -47,6 +50,12 @@ const find = (id: string) => document.querySelector<HTMLElement>(`[data-testid="
 const click = (el: Element | null) => act(async () => (el as HTMLElement).click());
 
 describe('UsagePageView', () => {
+  let mounted: Mounted | null = null;
+  afterEach(async () => {
+    await mounted?.unmount();
+    mounted = null;
+  });
+
   it('renders the page, the hero and unknown values as words', () => {
     const html = render(UsagePageView, { ...props, report: { ...report, totals: { ...report.totals, paidUsd: null } } });
     expect(html).toContain('data-testid="usage-page"');
@@ -80,15 +89,70 @@ describe('UsagePageView', () => {
     expect(html).not.toContain('data-testid="usage-filter-project"');
     expect(html).not.toContain('data-testid="usage-filter-agent"');
   });
+  it('renders the chart, the data table switch and every table tab', () => {
+    const html = render(UsagePageView, props);
+    expect(html).toContain('data-testid="usage-chart"');
+    expect(html).toContain('Dziennie');
+    expect(html).toContain('Pokaż dane');
+    for (const dim of ['model', 'provider', 'project', 'agent', 'account', 'role', 'day']) expect(html).toContain(`data-testid="usage-table-${dim}"`);
+    expect(render(UsagePageView, { ...props, report: { ...report, bucket: 'week' } })).toContain('Tygodniowo');
+  });
+  it('swaps the chart for a table of the same numbers and back', async () => {
+    mounted = await mount(h(UsagePageView, props));
+    const chart = find('usage-chart')!;
+    expect(chart.querySelector('svg[role="img"]')!.getAttribute('aria-label')).toBe('Dziennie: Koszt');
+    // One switch and one legend: the chart primitive draws neither here.
+    expect(chart.querySelectorAll('button').length).toBe(1);
+    expect(chart.querySelectorAll('.ui-chart-legend').length).toBe(1);
+    expect([...chart.querySelectorAll('.ui-chart-tick')].map((t) => t.textContent!.replace(/\s/g, ' '))).toContain('4 $');
+    await click(find('usage-chart-toggle'));
+    expect(chart.querySelector('svg[role="img"]')).toBeNull();
+    const rows = [...chart.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((c) => c.textContent!.replace(/\s/g, ' ')));
+    expect(rows.length).toBe(report.series.length);
+    expect(rows[0]).toEqual(['21 gru 2026', '0,50 $', '3,00 $']);
+    expect(find('usage-chart-toggle')!.textContent).toBe('Pokaż wykres');
+    expect(await axeViolations(mounted.container)).toEqual([]);
+    await click(find('usage-chart-toggle'));
+    expect(chart.querySelector('svg[role="img"]')).not.toBeNull();
+  });
+  it('writes the chart tooltip in the shown language, unknown money as a word', async () => {
+    const unpriced = { ...report, series: [{ day: '2026-12-21', byProvider: { claude: { usd: null, tokens: 5 }, codex: { usd: 1.844, tokens: 5 } } }] };
+    mounted = await mount(h(UsagePageView, { ...props, report: unpriced }));
+    await press(find('usage-chart')!.querySelector('svg[role="img"]')!, 'Home');
+    expect(document.querySelector('.ui-chart-tooltip')!.textContent!.replace(/\s/g, ' ')).toBe('21 gruclaudenieznanecodex1,84 $');
+  });
+  it('shows one table at a time, with provider marks, named empty keys and the note of the accounts', async () => {
+    mounted = await mount(h(UsagePageView, { ...props, rowLabel: (dim: string, key: string) => (dim === 'project' && key === 'p1' ? 'Sklep' : null) }));
+    const text = (dim: string) => find(`usage-table-${dim}`)!.textContent!.replace(/\s/g, ' ');
+    expect(find('usage-table-model')!.hidden).toBe(false);
+    expect(find('usage-table-provider')!.hidden).toBe(true);
+    expect(text('model')).toContain('mysterynieznanenieznane500nieznane');
+    await click(find('usage-tab-provider'));
+    expect(find('usage-table-model')!.hidden).toBe(true);
+    expect([...find('usage-table-provider')!.querySelectorAll('[data-provider-icon]')].map((el) => el.getAttribute('data-provider-icon'))).toEqual(['claude', 'codex']);
+    await click(find('usage-tab-project'));
+    expect(text('project')).toContain('Sklep');
+    expect(text('project')).toContain('Bez projektu');
+    await click(find('usage-tab-role'));
+    expect(text('role')).toContain('Wykonawca');
+    expect(text('role')).toContain('Bez roli');
+    await click(find('usage-tab-account'));
+    expect(text('account')).toContain('Tylko dane na żywo');
+    await click(find('usage-tab-agent'));
+    expect(text('agent')).toBe('Brak danych o użyciu w tym okresie');
+    await click(find('usage-tab-day'));
+    expect(text('day')).toContain('20 gru 2026');
+    expect(text('day')).not.toContain('Cache');
+    expect(await axeViolations(mounted.container)).toEqual([]);
+  });
   it('explains the estimates with the day and the sources of the prices, and has no accessibility problems', async () => {
     const onOpenSource = vi.fn();
-    const mounted = await mount(h(UsagePageView, { ...props, onOpenSource }));
+    mounted = await mount(h(UsagePageView, { ...props, onOpenSource }));
     const about = find('usage-about')!;
     expect(about.textContent).toContain('Ceny sprawdzone 21 grudnia 2026. Źródła:');
     await click(find('usage-source-codex'));
     expect(onOpenSource).toHaveBeenCalledWith('https://developers.openai.com/api/docs/pricing');
     expect(await axeViolations(mounted.container)).toEqual([]);
-    await mounted.unmount();
   });
   it('has no fixed colour, size or radius in its styles', () => {
     const css = readFileSync('src/renderer/src/usage/usage.css', 'utf8');
@@ -108,6 +172,8 @@ describe('UsagePage', () => {
   beforeEach(() => {
     readReport.mockReset().mockResolvedValue(report);
     readStatus.mockReset().mockResolvedValue(status);
+    readPlans.mockReset().mockResolvedValue([]);
+    readUsage.mockReset().mockResolvedValue({ providers: [] });
   });
   afterEach(async () => {
     await mounted?.unmount();
@@ -148,6 +214,21 @@ describe('UsagePage', () => {
     expect(readReport.mock.calls.slice(1)).toEqual([[{ days: 30, providers: ['codex'] }], [{ days: 30 }]]);
     await click(find('usage-filter-provider'));
     expect([...document.querySelectorAll('[role="option"]')].map((el) => el.textContent)).toEqual(['Wszyscy dostawcy', 'Claude Code', 'Codex']);
+  });
+  it('names accounts by their sign-in and says when a project is gone', async () => {
+    readPlans.mockResolvedValue([{ accountKey: 'acct-a', accountId: 'codex:main', provider: 'codex', planId: null, name: null, monthlyUsd: null, source: 'none', counted: true }]);
+    readUsage.mockResolvedValue({ providers: [{ accountId: 'codex:main', email: 'a@example.com' }] });
+    mounted = await mount(h(UsagePage));
+    await click(find('usage-tab-account'));
+    expect(find('usage-table-account')!.textContent).toContain('Codex · a@example.com');
+    await click(find('usage-tab-project'));
+    expect(find('usage-table-project')!.textContent).toMatch(/Usunięty projekt|Removed project/);
+  });
+  it('still shows the page when the accounts cannot be read', async () => {
+    readPlans.mockRejectedValue(new Error('busy'));
+    mounted = await mount(h(UsagePage));
+    await click(find('usage-tab-account'));
+    expect(find('usage-table-account')!.textContent).toContain('acct-a');
   });
   it('says that the report could not be read and tries again', async () => {
     readReport.mockRejectedValueOnce(new Error('busy'));

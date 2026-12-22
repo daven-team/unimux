@@ -3,7 +3,7 @@ import { useI18n } from '../../i18n';
 import { Button } from '../Button';
 import { ChartTooltip, tooltipText, type TooltipRow } from './ChartTooltip';
 import { Legend, type LegendItem } from './Legend';
-import { formatValue, seriesColor, type ChartSeries } from './scale';
+import { formatValue, seriesColor, type ChartSeries, type ChartTexts } from './scale';
 import { useChartWidth } from './useChartWidth';
 import './charts.css';
 
@@ -14,7 +14,7 @@ export interface FrameGeometry {
   anchor(index: number): { x: number; y: number };
 }
 
-export interface ChartFrameProps {
+export interface ChartFrameProps extends Pick<ChartTexts, 'valueText' | 'bare'> {
   /** Modifier of the root class (`ui-chart--<kind>`). */
   kind: string;
   ariaLabel: string;
@@ -33,12 +33,10 @@ export interface ChartFrameProps {
   className?: string;
 }
 
-const cell = (value: number | null, unit?: string): string => (value === null ? '-' : formatValue(value, unit));
-
 /**
  * The shell every chart draws in: a focusable SVG with `role="img"` and the label (Left/Right/Home/End move the
  * active label, Escape clears it), the hover and keyboard tooltip, the legend for two or more entries, and the
- * "Pokaż dane" toggle that shows the same numbers as a table.
+ * "Pokaż dane" toggle that shows the same numbers as a table (both left to the owner of a `bare` chart).
  */
 export function ChartFrame(p: ChartFrameProps) {
   const { tr } = useI18n();
@@ -51,8 +49,10 @@ export function ChartFrame(p: ChartFrameProps) {
   const geo = p.geometry(width);
   const index = active !== null && active < count ? active : null;
 
+  const cell = (value: number | null): string => p.valueText?.(value) ?? (value === null ? '-' : formatValue(value, p.unit));
+
   const rowsAt = (i: number): TooltipRow[] => p.tooltipRows?.(i)
-    ?? p.series.map((s, j) => ({ id: s.id, label: s.label, color: seriesColor(s, j), value: cell(s.values[i] ?? null, p.unit) }));
+    ?? p.series.map((s, j) => ({ id: s.id, label: s.label, color: seriesColor(s, j), value: cell(s.values[i] ?? null) }));
 
   const onPointerMove = (e: PointerEvent<SVGSVGElement>) => {
     if (!geo.indexAt) return;
@@ -101,19 +101,21 @@ export function ChartFrame(p: ChartFrameProps) {
         {tooltip ? <ChartTooltip title={tooltip.title} rows={tooltip.rows} x={tooltip.at.x} y={tooltip.at.y} width={width} /> : null}
         <div className="ui-chart-sr" aria-live="polite">{tooltip && fromKeys ? tooltipText(tooltip.title, tooltip.rows) : ''}</div>
       </div>
-      <div className="ui-chart-foot">
-        {p.legend.length >= 2 ? <Legend items={p.legend} /> : null}
-        <Button
-          variant="link"
-          size="sm"
-          className="ui-chart-data-toggle"
-          aria-expanded={showData}
-          aria-controls={showData ? tableId : undefined}
-          onClick={() => setShowData((v) => !v)}
-        >
-          {showData ? tr('Ukryj dane') : tr('Pokaż dane')}
-        </Button>
-      </div>
+      {p.bare ? null : (
+        <div className="ui-chart-foot">
+          {p.legend.length >= 2 ? <Legend items={p.legend} /> : null}
+          <Button
+            variant="link"
+            size="sm"
+            className="ui-chart-data-toggle"
+            aria-expanded={showData}
+            aria-controls={showData ? tableId : undefined}
+            onClick={() => setShowData((v) => !v)}
+          >
+            {showData ? tr('Ukryj dane') : tr('Pokaż dane')}
+          </Button>
+        </div>
+      )}
       {showData ? (
         <table id={tableId} className="ui-chart-table">
           <caption>{p.ariaLabel}</caption>
@@ -127,7 +129,7 @@ export function ChartFrame(p: ChartFrameProps) {
             {p.labels.map((label, i) => (
               <tr key={i}>
                 <th scope="row">{label}</th>
-                {p.series.map((s) => <td key={s.id}>{cell(s.values[i] ?? null, p.unit)}</td>)}
+                {p.series.map((s) => <td key={s.id}>{cell(s.values[i] ?? null)}</td>)}
               </tr>
             ))}
           </tbody>

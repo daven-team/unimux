@@ -4,7 +4,7 @@ import { providerDisplayName } from '../../../shared/providers';
 import type { LedgerStatus, ReportQuery, UsageReport } from '../../../shared/usageLedger';
 import {
   formatDay, usageBanners, withUsageFilter,
-  type UsageFilterDim, type UsageFilterOption, type UsageFilterOptions, type UsageMetric,
+  type UsageDim, type UsageFilterDim, type UsageFilterOption, type UsageFilterOptions, type UsageMetric,
 } from '../../../shared/usageView';
 import type { MessageKey } from '../../../shared/i18n';
 import { Callout } from '../ui/Callout';
@@ -14,7 +14,9 @@ import { Select } from '../ui/Select';
 import { Skeleton } from '../ui/Skeleton';
 import { uiLanguage, useUiText } from '../ui/text';
 import { UsageAbout } from './UsageAbout';
+import { UsageChart } from './UsageChart';
 import { UsageHero } from './UsageHero';
+import { UsageTables } from './UsageTables';
 import './usage.css';
 
 export interface UsagePageViewProps {
@@ -29,6 +31,8 @@ export interface UsagePageViewProps {
   filterOptions: UsageFilterOptions;
   /** The name of a provider (the user's name of a custom one); built-in names when absent. */
   providerName?: (id: string) => string;
+  /** The name of a project, an agent or an account in the tables; `null` (or no function) shows its key. */
+  rowLabel?: (dim: UsageDim, key: string) => string | null;
   /** Opens a price page in the browser. */
   onOpenSource?: (url: string) => void;
 }
@@ -52,7 +56,7 @@ function UsageFilter({ dim, label, all, options, value, onChange }: { dim: Usage
   );
 }
 
-export function UsagePageView({ report, status, query, metric, onQuery, onMetric, filterOptions, providerName = builtinName, onOpenSource }: UsagePageViewProps) {
+export function UsagePageView({ report, status, query, metric, onQuery, onMetric, filterOptions, providerName = builtinName, rowLabel, onOpenSource }: UsagePageViewProps) {
   const tr = useUiText();
   const lang = uiLanguage();
   const banners = report ? usageBanners(report, status, providerName) : [];
@@ -92,6 +96,10 @@ export function UsagePageView({ report, status, query, metric, onQuery, onMetric
       {report !== null && !empty ? (
         <>
           <UsageHero report={report} />
+          <div className="usage-breakdown">
+            <UsageChart report={report} metric={metric} providerName={providerName} />
+            <UsageTables report={report} metric={metric} providerName={providerName} rowLabel={rowLabel} />
+          </div>
           <UsageAbout verifiedAt={report.pricesVerifiedAt} onOpenSource={onOpenSource} />
         </>
       ) : null}

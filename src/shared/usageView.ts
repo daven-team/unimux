@@ -1,10 +1,13 @@
 // What the Usage page and the cell cost show, without any UI (plan 07): money, token and rate texts in the shown language,
-// the hero figures, the banners and the filter lists. Money is always written by `formatUsd`; an unknown value is `null`
+// the hero figures, the banners, the filter lists, the chart data and the rows of the breakdown tables. Money is always written by `formatUsd`; an unknown value is `null`
 // here and the translated word "nieznane" on screen, never zero.
 
+import { providerColor } from '../renderer/src/theme/tokens';
+import type { ChartSeries } from './chartFormat';
 import type { MessageKey } from './i18n';
 import type { ProviderId } from './providers';
-import type { LedgerStatus, ReportQuery, UsageReport } from './usageLedger';
+import { BUILTIN_PROVIDER_IDS } from './providers.gen';
+import type { BreakdownRow, LedgerStatus, ReportQuery, UsageReport } from './usageLedger';
 
 /** What the chart and the tables count. */
 export type UsageMetric = 'cost' | 'tokens';
@@ -21,8 +24,15 @@ export type UsageFilterOption = { value: string; label: string };
 export type UsageFilterOptions = { providers: UsageFilterOption[]; projects: UsageFilterOption[]; agents: UsageFilterOption[] };
 export type UsageFilterDim = 'provider' | 'project' | 'agent';
 
+/** The breakdown tables, in the order of their tabs. */
+export const USAGE_DIMS = ['model', 'provider', 'project', 'agent', 'account', 'role', 'day'] as const;
+export type UsageDim = (typeof USAGE_DIMS)[number];
+
+/** One row of a breakdown table; `cost` and `cache` are `null`, and `share` is empty, when they are not known. */
+export type UsageTableRow = { key: string; label: string; cost: string | null; share: string; tokens: string; cache: string | null };
+
 /** The key of the breakdown row that gathers records without a project, an agent or a role. */
-const NONE = 'none';
+export const NONE = 'none';
 
 /** The vendors' public price pages behind `prices.json` (test/usage-view.test.ts keeps the list equal to the table's sources). */
 export const PRICE_SOURCES: readonly { provider: ProviderId; url: string }[] = [
@@ -42,6 +52,11 @@ export function formatUsd(n: number | null, lang: string): string | null {
   return money.format(n);
 }
 
+/** An amount on the chart axis, without cents that say nothing ("80 $", "2,5 $"). */
+export function formatUsdTick(n: number, lang: string): string {
+  return new Intl.NumberFormat(lang, { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(n);
+}
+
 /** A token count: every digit up to 10 000, compact above ("1.2M", "1,2 mln"). */
 export function formatTokens(n: number, lang: string): string {
   const compact: Intl.NumberFormatOptions = n > 10_000 ? { notation: 'compact', maximumFractionDigits: 1 } : { maximumFractionDigits: 0 };
@@ -54,11 +69,17 @@ export function formatRate(r: number | null, lang: string): string | null {
   return new Intl.NumberFormat(lang, { style: 'percent', maximumFractionDigits: 0 }).format(r);
 }
 
-/** A ledger day (`YYYY-MM-DD`, a local calendar day) written out; any other text stays as it is. */
-export function formatDay(day: string, lang: string): string {
+const DAY_FORMATS: Record<'long' | 'medium' | 'short', Intl.DateTimeFormatOptions> = {
+  long: { dateStyle: 'long' },
+  medium: { day: 'numeric', month: 'short', year: 'numeric' },
+  short: { day: 'numeric', month: 'short' },
+};
+
+/** A ledger day (`YYYY-MM-DD`, a local calendar day) written out, by default in full; any other text stays as it is. */
+export function formatDay(day: string, lang: string, form: keyof typeof DAY_FORMATS = 'long'): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
   if (!m) return day;
-  return new Intl.DateTimeFormat(lang, { dateStyle: 'long' }).format(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return new Intl.DateTimeFormat(lang, DAY_FORMATS[form]).format(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
 }
 
 /** The six figures at the top of the page, always all of them and in this order. */
@@ -142,4 +163,76 @@ export function usageFilterOptions(unfiltered: UsageReport, q: ReportQuery, labe
     projects: list('project', unfiltered.byProject, q.projectId),
     agents: list('agent', unfiltered.byAgent, q.agentRef),
   };
+}
+
+/** The place of a provider in the registry; custom ones and endpoints come after the built-in ones. */
+function registryPlace(id: string): number {
+  const at = (BUILTIN_PROVIDER_IDS as readonly string[]).indexOf(id);
+  return at < 0 ? BUILTIN_PROVIDER_IDS.length : at;
+}
+
+/**
+ * The chart of the report's buckets: one series per provider in registry order. A provider without records in a bucket used
+ * nothing (0); records without a known cost are `null`, never 0.
+ */
+export function chartData(report: UsageReport, metric: UsageMetric, label: (provider: string) => string, lang: string): { labels: string[]; series: ChartSeries[]; unit: string } {
+  const providers = report.byProvider.map((row) => row.key).sort((a, b) => registryPlace(a) - registryPlace(b));
+  return {
+    labels: report.series.map((row) => formatDay(row.day, lang, 'short')),
+    series: providers.map((id) => ({
+      id,
+      label: label(id),
+      color: providerColor(id),
+      values: report.series.map((row) => {
+        const used = row.byProvider[id];
+        if (!used) return 0;
+        return metric === 'cost' ? used.usd : used.tokens;
+      }),
+    })),
+    unit: metric === 'cost' ? 'USD' : '',
+  };
+}
+
+type DimRow = Omit<BreakdownRow, 'label' | 'share'> & { share: number | null };
+
+/** The days (or weeks) that have records, newest first: the providers summed, an unknown cost left out as in the totals. */
+function dayRows(report: UsageReport): Omit<BreakdownRow, 'label'>[] {
+  const total = report.totals.apiUsd ?? 0;
+  return report.series.flatMap(({ day, byProvider }) => {
+    const used = Object.values(byProvider);
+    if (used.length === 0) return [];
+    const known = used.flatMap((p) => (p.usd === null ? [] : [p.usd]));
+    const usd = known.length ? known.reduce((sum, v) => sum + v, 0) : null;
+    const tokens = used.reduce((sum, p) => sum + p.tokens, 0);
+    // The report's own rule for a share: of the cost, or of the tokens when nothing in the period has a cost.
+    const share = total > 0 ? (usd ?? 0) / total : tokens / Math.max(1, report.totals.tokens);
+    return [{ key: day, usd, share, tokens, cacheHitRate: null }];
+  }).reverse();
+}
+
+/** The rows of one breakdown for the counted metric; the share is `null` for a row whose cost is not known. */
+function dimRows(report: UsageReport, dim: UsageDim, metric: UsageMetric): DimRow[] {
+  const breakdowns = { model: report.byModel, provider: report.byProvider, project: report.byProject, agent: report.byAgent, account: report.byAccount, role: report.byRole };
+  const rows = dim === 'day' ? dayRows(report) : breakdowns[dim];
+  if (metric === 'cost') return rows.map((row) => ({ ...row, share: row.usd === null ? null : row.share }));
+  // Not every record has an agent or an account, so their rows are a part of the whole period; the others add up to it.
+  const whole = dim === 'agent' || dim === 'account' ? report.totals.tokens : rows.reduce((sum, row) => sum + row.tokens, 0);
+  const shared = rows.map((row) => ({ ...row, share: whole > 0 ? row.tokens / whole : 0 }));
+  return dim === 'day' ? shared : shared.sort((a, b) => b.tokens - a.tokens);
+}
+
+/** The shares (0 to 1) behind the texts of `tableRows`, by row key; `null` when not known. */
+export const usageShares = (report: UsageReport, dim: UsageDim, metric: UsageMetric): ReadonlyMap<string, number | null> =>
+  new Map(dimRows(report, dim, metric).map((row) => [row.key, row.share]));
+
+/** The texts of one breakdown table: the largest share of the counted metric first, days newest first. */
+export function tableRows(report: UsageReport, dim: UsageDim, metric: UsageMetric, label: (dim: UsageDim, key: string) => string, lang: string): UsageTableRow[] {
+  return dimRows(report, dim, metric).map((row) => ({
+    key: row.key,
+    label: label(dim, row.key),
+    cost: formatUsd(row.usd, lang),
+    share: formatRate(row.share, lang) ?? '',
+    tokens: formatTokens(row.tokens, lang),
+    cache: formatRate(row.cacheHitRate, lang),
+  }));
 }

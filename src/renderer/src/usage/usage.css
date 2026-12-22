@@ -28,6 +28,31 @@
 .usage-about-list { margin: 0; padding: 0 var(--space-6) var(--space-5) calc(var(--space-6) + var(--space-7)); color: var(--text-secondary); line-height: 1.5; }
 .usage-about-list li { margin-top: var(--space-2); break-inside: avoid; }
 
+/* The chart and the breakdown tables: under each other, side by side when there is room. */
+.usage-breakdown { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
+.usage-daily-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-6); padding: var(--space-4) var(--space-4) var(--space-3) var(--space-6); }
+.usage-daily-title { margin: 0; font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.usage-daily-toggle { margin-left: auto; }
+.usage-daily-plot { padding: 0 var(--space-6) var(--space-5); }
+.usage-breakdown-tabs { padding: var(--space-3) var(--space-4) 0; }
+
+/* A long table scrolls under its head (the height of the plot beside it). */
+.usage-scroll { max-height: 272px; overflow: auto; border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+.usage-scroll:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
+.usage-grid { width: 100%; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.usage-grid th, .usage-grid td { padding: var(--space-3) var(--space-5); text-align: right; white-space: nowrap; }
+.usage-grid thead th { position: sticky; top: 0; z-index: 1; background: var(--surface-card); color: var(--text-secondary); font-weight: var(--weight-medium); }
+.usage-grid tbody th, .usage-grid tbody td { height: var(--control-h-sm); border-top: 1px solid var(--border-subtle); }
+.usage-grid tbody th { font-weight: var(--weight-regular); white-space: normal; overflow-wrap: anywhere; }
+.usage-grid th:first-child { padding-left: var(--space-6); text-align: left; }
+.usage-grid tr > :last-child { padding-right: var(--space-6); }
+.usage-grid td.is-unknown, .usage-unknown { color: var(--text-secondary); }
+.usage-row-name { display: flex; align-items: center; gap: var(--space-4); }
+.usage-share { display: inline-flex; align-items: center; gap: var(--space-4); }
+.usage-share-bar { width: 48px; }
+.usage-share-text { min-width: 4ch; }
+.usage-remark { margin: 0; padding: var(--space-4) var(--space-6); color: var(--text-secondary); font-size: var(--text-sm); }
+
 @container (min-width: 560px) {
   .usage-hero { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
@@ -36,4 +61,7 @@
   .usage-hero { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .usage-figure + .usage-figure { border-left: 1px solid var(--border-subtle); }
   .usage-about-list { columns: 2; column-gap: var(--space-8); }
+}
+@container (min-width: 1080px) {
+  .usage-breakdown { grid-template-columns: minmax(0, 1fr) minmax(0, 520px); }
 }

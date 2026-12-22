@@ -1,7 +1,7 @@
 import { formatValue, shortLabel, type CartesianLayout } from './scale';
 
 /** Horizontal grid lines with their values on the left and the labels under the plot (thinned so they never overlap). */
-export function ChartAxis({ layout, labels, unit }: { layout: CartesianLayout; labels: readonly string[]; unit?: string }) {
+export function ChartAxis({ layout, labels, unit, tickText }: { layout: CartesianLayout; labels: readonly string[]; unit?: string; tickText?(value: number): string }) {
   const { left, right, bottom, ticks, labelEvery } = layout;
   return (
     <g className="ui-chart-axis" aria-hidden="true">
@@ -10,7 +10,7 @@ export function ChartAxis({ layout, labels, unit }: { layout: CartesianLayout; l
         return (
           <g key={t}>
             <line className="ui-chart-grid" x1={left} x2={right} y1={y} y2={y} />
-            <text className="ui-chart-tick" x={left - 6} y={y} textAnchor="end" dominantBaseline="middle">{formatValue(t, unit)}</text>
+            <text className="ui-chart-tick" x={left - 6} y={y} textAnchor="end" dominantBaseline="middle">{tickText ? tickText(t) : formatValue(t, unit)}</text>
           </g>
         );
       })}
