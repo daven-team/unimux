@@ -309,6 +309,15 @@ export const AGENT_SCREENS = [
   screen('cards', async (app) => { await openThread(app, PAYMENTS, 'builtin-codex'); await scrollTo(app, 0); await sleep(400); }),
   screen('failed', async (app) => { await openThread(app, PAYMENTS, 'builtin-codex'); }),
   screen('menu-permission', async (app) => { await openThread(app, CART); await app.click(tid('chat-permission')); await sleep(200); }, closeMenu),
+  screen('menu-model', async (app) => {
+    // Models come from the session, so a live one is in front.
+    await startLive(app);
+    await openThread(app, live.question);
+    await app.until(has(tid('chat-model')), 'the model picker');
+    await app.click(tid('chat-model'));
+    await app.until(has(tid('select-popup')), 'the list of models');
+    await sleep(200);
+  }, closeMenu),
   screen('menu-header', async (app) => { await openThread(app, CART); await app.click(tid('chat-header-menu')); await sleep(200); }, closeMenu),
   screen('details', async (app) => { await openThread(app, CART); await app.click(tid('chat-panel-toggle')); await sleep(400); }, (app) => app.click(tid('chat-panel-toggle'))),
   screen('cost', async (app) => { await openThread(app, CART); await app.hover(tid('chat-cost')); await sleep(900); }, (app) => app.parkMouse()),
@@ -318,7 +327,7 @@ export const AGENT_SCREENS = [
     const at = Date.now();
     await bridgeCall(app.evaluate, 'emit', { event: 'detach:wait', args: ['readme-claude-coordinator', { kind: 'question', since: at - 6 * MIN }] });
     await bridgeCall(app.evaluate, 'emit', { event: 'detach:wait', args: ['readme-codex-review', { kind: 'done', since: at - 25 * MIN }] });
-    await bridgeCall(app.evaluate, 'emit', { event: 'detach:wait', args: ['readme-claude-frontend', { kind: 'limit', since: at - 30 * MIN }] });
+    await bridgeCall(app.evaluate, 'emit', { event: 'detach:wait', args: ['readme-claude-frontend', { kind: 'limit', error: 'usage-limit', since: at - 30 * MIN }] });
     await openPage(app, 'threads', tid('threads-board'));
   }),
   screen('board-done', async (app) => {
