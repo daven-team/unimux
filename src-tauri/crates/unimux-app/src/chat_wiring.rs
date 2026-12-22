@@ -20,14 +20,16 @@ use unimux_chat::acp::signin;
 use unimux_chat::claude::approval::not_running;
 use unimux_chat::{AgentLaunchSpec, AgentModeSettings, ChatDeps, ChatService, McpGrant, SessionClaims, ThreadId};
 use unimux_core::features::FeatureId;
-use unimux_core::usage::UsageSink;
+use unimux_core::usage::{UsageObservation, UsageSink};
 use unimux_mcp::approval::{ApprovalBridge, thread_key};
 use unimux_mcp::catalog::McpClientKind;
 use unimux_providers::blocklist::BlockEntry;
 use unimux_providers::{AgentTransport, ProviderDescriptor, ProviderId};
 
 use crate::cells::ownership::SessionOwnership;
+use crate::chat_usage::{self, ChatUsageSink};
 use crate::context::AppContext;
+use crate::ledger_wiring::cli_homes;
 use crate::lifecycle::wind_down::phase;
 use crate::providers::signin::AcpSignIn;
 use crate::providers::{ProviderService, descriptor_of, own_descriptors, prefs_of, set_env};
@@ -311,9 +313,22 @@ impl ChatDeps for AppChatDeps {
         })
     }
 
-    /// 06 feeds the usage ledger (AG-8).
+    /// The running ledger; the service starts none (the startup does after the first paint).
     fn usage_sink(&self) -> Option<Arc<dyn UsageSink>> {
-        None
+        let ctx = self.ctx.upgrade()?;
+        let ledger = ctx.ledger.get()?.clone();
+        let chat = ctx.chat.get().map_or_else(Weak::new, Arc::downgrade);
+        let (claude, codex) = cli_homes(&ctx);
+        let homes = Arc::new(move |provider: &str| match provider {
+            "claude" => Some(claude.clone()),
+            "codex" => Some(codex.clone()),
+            _ => None,
+        });
+        Some(Arc::new(ChatUsageSink::new(ledger, chat, homes)))
+    }
+
+    fn estimate_cost(&self, o: &UsageObservation) -> Option<f64> {
+        chat_usage::estimate_cost(o)
     }
 
     fn session_ownership(&self) -> Arc<dyn SessionClaims> {

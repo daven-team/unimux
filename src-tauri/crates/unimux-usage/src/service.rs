@@ -102,7 +102,8 @@ fn millis(ms: i64) -> Duration {
     Duration::from_millis(u64::try_from(ms).unwrap_or(0))
 }
 
-fn mtime_ms(meta: &std::fs::Metadata) -> i64 {
+/// The modification time a checkpoint keeps, in Unix ms (0 when the system has none).
+pub fn mtime_ms(meta: &std::fs::Metadata) -> i64 {
     meta.modified()
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
