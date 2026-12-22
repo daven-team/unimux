@@ -50,7 +50,7 @@ pub enum Refusal {
     Refresh(String),
     #[error("{0}")]
     NotOwner(String),
-    #[error("the dashboard file was written by a newer unimux and is read-only")]
+    #[error("the dashboard is read-only")]
     ReadOnly,
 }
 

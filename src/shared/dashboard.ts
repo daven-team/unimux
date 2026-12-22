@@ -581,7 +581,7 @@ function changePages(pages: readonly Page[], change: PageChange, actor: Actor, n
 /** The only way the Dashboard changes. Never touches `snapshot`; an accepted change raises `revision` by 1. */
 export function applyChange(snapshot: Dashboard, change: Change, actor: Actor, nowMs: number): ApplyResult {
   try {
-    if (snapshot.readOnly) throw new Refused('readOnly', 'the dashboard file was written by a newer unimux and is read-only');
+    if (snapshot.readOnly) throw new Refused('readOnly', 'the dashboard is read-only');
     checkActorKind(change, actor);
     const revision = snapshot.revision + 1;
     if (change.kind === 'pageCreate' || change.kind === 'pageUpdate' || change.kind === 'pageRemove') {
