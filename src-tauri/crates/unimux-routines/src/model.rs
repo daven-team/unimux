@@ -1,7 +1,7 @@
 //! Routines: prompts that run on a schedule. The JSON shapes are mirrored in `src/shared/routines.ts`.
 
 use serde::{Deserialize, Serialize};
-pub use unimux_dashboard::scripts::ScriptRef;
+pub use unimux_dashboard::scripts::{ScriptOutcomeView, ScriptRef};
 
 pub const DEFAULT_RUNS_PER_DAY: u32 = 24;
 /// The value of [`Routine::timezone`] that follows the time zone of the system.

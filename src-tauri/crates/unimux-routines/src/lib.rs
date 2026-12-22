@@ -5,12 +5,16 @@ pub mod condition;
 pub mod cron;
 pub mod model;
 pub mod outputs;
+pub mod runner;
 pub mod schedule;
 pub mod workflow;
 
 pub use condition::{CmpOp, Condition, Operand, eval_condition, parse_condition};
-pub use model::{CellMode, LimitPolicy, MissedPolicy, Routine, RoutineRun, RoutineTarget, RunStatus, Schedule, ScriptRef};
+pub use model::{
+    CellMode, LimitPolicy, MissedPolicy, Routine, RoutineRun, RoutineTarget, RunStatus, Schedule, ScriptOutcomeView, ScriptRef,
+};
 pub use outputs::{OutputDecl, OutputKind, answer_format, check_answer, parse_answer_text, parse_outputs};
+pub use runner::{RunError, RunState, StepRecord, WorkflowDeps, WorkflowRunState, WorkflowRunner};
 pub use schedule::{due_between, next_due, validate};
 pub use workflow::{PromptTarget, Step, Trigger, Workflow, render_template, validate_workflow};
 
