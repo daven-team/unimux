@@ -102,6 +102,10 @@ fn every_action_is_unique_and_documented_by_its_group() {
     let gate = |g: &str, a: &str| super::find(g, a).unwrap().gate;
     assert_eq!(gate("ssh", "installKey"), Gate::AlwaysConfirm);
     assert_eq!(gate("agents", "delete"), Gate::AlwaysConfirm);
+    // What runs later without the user.
+    for (g, a) in [("routines", "create"), ("routines", "update"), ("routines", "delete"), ("workflows", "create")] {
+        assert_eq!(gate(g, a), Gate::AlwaysConfirm, "{g}.{a}");
+    }
     for (g, a) in [
         ("projects", "remove"),
         ("ssh", "removeHost"),
@@ -399,7 +403,7 @@ fn routines_group_is_registered_with_its_confirm_key() {
     assert_eq!(schema::action_names("routines"), ["list", "create", "update", "delete", "runNow"]);
     for action in ["create", "update", "delete"] {
         let def = find("routines", action).unwrap();
-        assert_eq!((def.gate, def.confirm), (Gate::Confirm, Some(CONFIRM_ROUTINE_CHANGE)), "{action}");
+        assert_eq!((def.gate, def.confirm), (Gate::AlwaysConfirm, Some(CONFIRM_ROUTINE_CHANGE)), "{action}");
         // The script needs the consent the user gives in the editor.
         assert!(def.fields.iter().all(|(name, _, _)| *name != "checkScript"), "{action}");
     }
@@ -415,7 +419,7 @@ fn workflows_group_has_nothing_that_answers_an_approval() {
     use super::find;
     assert_eq!(schema::action_names("workflows"), ["list", "status", "run", "create"]);
     let gates = ["list", "status", "run", "create"].map(|action| find("workflows", action).unwrap().gate);
-    assert_eq!(gates, [Gate::Read, Gate::Read, Gate::Write, Gate::Confirm]);
+    assert_eq!(gates, [Gate::Read, Gate::Read, Gate::Write, Gate::AlwaysConfirm]);
     assert_eq!(find("workflows", "create").unwrap().confirm, Some(CONFIRM_WORKFLOW_CREATE));
     assert!(confirm_keys().contains(&CONFIRM_WORKFLOW_CREATE));
     assert!(catalog::variants().all(|variant| variant.deferred().contains(&"workflows")));

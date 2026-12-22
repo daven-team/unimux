@@ -233,6 +233,11 @@ const fn ask(
     ActionDef { group, action, runs, gate: Gate::Confirm, idempotent, fields, confirm: Some(confirm), target }
 }
 
+/// Asks also when Settings > Agents turned the questions off.
+const fn always(def: ActionDef) -> ActionDef {
+    ActionDef { gate: Gate::AlwaysConfirm, ..def }
+}
+
 const W: Runs = Runs::Window;
 const C: Runs = Runs::Core;
 
@@ -290,7 +295,8 @@ const DB_FIELDS: &[Field] = &[
 ];
 
 /// Every app action. Gates follow the spec's Safety section: removals, push, publish and removing a worktree ask
-/// ([`Gate::Confirm`], skipped when Settings > Agents turns the questions off); installing a key on a server always asks
+/// ([`Gate::Confirm`], skipped when Settings > Agents turns the questions off); installing a key on a server and what runs later
+/// without the user always ask
 /// ([`Gate::AlwaysConfirm`]); what depends on the arguments or on what the action finds asks from the app (a query that
 /// writes, checkout with local changes, clone / init into a non-empty folder, git trust, a host's startup command, a saved
 /// password sent to a new address, read-only switched off, an archived team restored by a non-coordinator).
@@ -600,11 +606,8 @@ pub static APP_ACTIONS: &[ActionDef] = &[
             opt("color", Color),
         ],
     ),
-    ActionDef {
-        // Asks whatever Settings > Agents says (spec 5.5.14).
-        gate: Gate::AlwaysConfirm,
-        ..ask("agents", "delete", C, &[req("agentRef", Id)], CONFIRM_AGENT_DELETE, false, &["agentRef"])
-    },
+    // Asks whatever Settings > Agents says (spec 5.5.14).
+    always(ask("agents", "delete", C, &[req("agentRef", Id)], CONFIRM_AGENT_DELETE, false, &["agentRef"])),
     once("agents", "start", C, &[req("agentRef", Id), req("prompt", Text), opt("projectId", Short)]),
     write("agents", "stop", C, &[req("threadId", Id)]),
     read("agents", "status", C, &[opt("threadId", Id)]),
@@ -662,7 +665,8 @@ pub static APP_ACTIONS: &[ActionDef] = &[
     ),
     // ── routines (the core: RoutineService): the caller's own project; a check script is only the user's to set ──
     read("routines", "list", C, &[]),
-    ask(
+    // What runs later without anybody watching asks whatever Settings > Agents says: that switch does not speak of it.
+    always(ask(
         "routines",
         "create",
         C,
@@ -689,8 +693,8 @@ pub static APP_ACTIONS: &[ActionDef] = &[
         CONFIRM_ROUTINE_CHANGE,
         true,
         &["name"],
-    ),
-    ask(
+    )),
+    always(ask(
         "routines",
         "update",
         C,
@@ -718,14 +722,14 @@ pub static APP_ACTIONS: &[ActionDef] = &[
         CONFIRM_ROUTINE_CHANGE,
         false,
         &["routineId"],
-    ),
-    ask("routines", "delete", C, &[req("routineId", Id)], CONFIRM_ROUTINE_CHANGE, false, &["routineId"]),
+    )),
+    always(ask("routines", "delete", C, &[req("routineId", Id)], CONFIRM_ROUTINE_CHANGE, false, &["routineId"])),
     write("routines", "runNow", C, &[req("routineId", Id)]),
     // ── workflows (the core: RoutineService.workflows): the caller's own project; only the user answers an approval ──
     read("workflows", "list", C, &[]),
     read("workflows", "status", C, &[req("runId", Id)]),
     write("workflows", "run", C, &[req("workflowId", Id), opt("vars", Strings)]),
-    ask(
+    always(ask(
         "workflows",
         "create",
         C,
@@ -733,7 +737,7 @@ pub static APP_ACTIONS: &[ActionDef] = &[
         CONFIRM_WORKFLOW_CREATE,
         true,
         &["name"],
-    ),
+    )),
     // ── waits (the core: RoutineService.waits): the caller's own project; `unimux --notify` wakes one ──
     once("waits", "create", C, &[req("name", Name), req("timeoutMinutes", Int)]),
     read("waits", "list", C, &[]),

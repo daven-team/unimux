@@ -50,7 +50,7 @@ pub enum Gate {
     Write,
     /// A change the user allows first, unless Settings > Agents turned the questions off (`agentToolsConfirm`).
     Confirm,
-    /// A change the user always allows first (writes to a server, data-changing queries).
+    /// A change the user always allows first (writes to a server, data-changing queries, schedules).
     AlwaysConfirm,
 }
 

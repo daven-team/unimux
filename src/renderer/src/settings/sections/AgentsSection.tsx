@@ -83,7 +83,7 @@ export function AgentsSection() {
       <SettingRow rowId="agent-tools" title={tr('Narzędzia unimux dla agentów')} htmlFor="settings-agent-tools" hint={tr('Agenci Claude i Codex mogą zarządzać projektami, SSH, bazami, gitem, notatkami i snippetami. Zmiana działa po restarcie agenta.')}>
         <Switch id="settings-agent-tools" label={tr('Narzędzia unimux dla agentów')} checked={settings.agentTools} onChange={(agentTools) => setSetting({ agentTools })} />
       </SettingRow>
-      <SettingRow rowId="agent-tools-confirm" title={tr('Pytaj przed usuwaniem, pushem i zapisem na serwerach')} htmlFor="settings-agent-tools-confirm" hint={tr('Agent czeka, aż zezwolisz na to w unimux. Zapytania zmieniające bazę danych i dodanie klucza na serwerze pytają zawsze.')}>
+      <SettingRow rowId="agent-tools-confirm" title={tr('Pytaj przed usuwaniem, pushem i zapisem na serwerach')} htmlFor="settings-agent-tools-confirm" hint={tr('Agent czeka, aż zezwolisz na to w unimux. Zapytania zmieniające bazę danych, dodanie klucza na serwerze oraz zmiany harmonogramu i nowe przepływy pracy pytają zawsze.')}>
         <Switch id="settings-agent-tools-confirm" label={tr('Pytaj przed usuwaniem, pushem i zapisem na serwerach')} checked={settings.agentToolsConfirm} disabled={!settings.agentTools} onChange={(agentToolsConfirm) => setSetting({ agentToolsConfirm })} />
       </SettingRow>
       <SqlAskFunctionsRow value={settings.agentSqlAskFunctions ?? []} disabled={!settings.agentTools} onChange={(agentSqlAskFunctions) => setSetting({ agentSqlAskFunctions })} />
