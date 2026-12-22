@@ -75,6 +75,9 @@ async function detachedPage(debugPort, skip = [], ms = 20000) {
   return { id: new URL(target.url).searchParams.get('detached'), cdp, evaluate, until, screenshot, close: () => { try { ws.close(); } catch { /* closed */ } } };
 }
 
+/** Clicks "attach back". The window may be gone before it answers, so nothing waits for that: `noDetached` checks the result. */
+const attachBack = (win) => { win.evaluate(`setTimeout(() => document.querySelector('[data-testid="detached-attach"]').click(), 0), true`).catch(() => undefined); };
+
 const noDetached = async (debugPort) => {
   const t0 = Date.now();
   while (Date.now() - t0 < 15000) {
@@ -159,7 +162,7 @@ try {
   check(await ev(`!${docs}.some((d) => d.id === ${JSON.stringify(tableId)}) && !!document.querySelector('[data-testid="workspace-tabs"] [data-testid^="workspace-tab-detached-"]')`), 'the main window shows the dimmed chip instead of the tab');
   await win.screenshot('108-detach-sqlite-table.png');
   await app.screenshot('108-detach-main-chip.png');
-  await win.evaluate(`setTimeout(() => document.querySelector('[data-testid="detached-attach"]').click(), 0), true`);
+  attachBack(win);
   check(await noDetached(app.debugPort), 'Przypnij z powrotem closes the window');
   await app.until(`${cell(0, 1)}?.textContent === 'moved edit' && ${cell(0, 1)}?.dataset.state === 'changed'`, 'staged edit back in the main window', 20000);
   check(true, 'the staged edit came back to the main window');
@@ -188,7 +191,7 @@ try {
   win = await detachedPage(app.debugPort);
   await win.until(`/anulowan/i.test(document.querySelector('[data-testid^="db-tab-"][data-kind="sql"]')?.textContent ?? '')`, 'cancelled run shown in the detached window', 20000);
   check(true, 'the detached tab shows the stopped run');
-  await win.evaluate(`setTimeout(() => document.querySelector('[data-testid="detached-attach"]').click(), 0), true`);
+  attachBack(win);
   check(await noDetached(app.debugPort), 'attached back');
   win.close(); win = null;
   await app.until(`${docs}.some((d) => d.id === ${JSON.stringify(sqliteSql)})`, 'SQLite SQL tab back');
@@ -217,7 +220,7 @@ try {
   await win.until(`document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-grid"] [aria-rowindex="2"] [data-testid="db-gcell"][data-col="0"]')?.textContent === 'in tx'`, 'query inside the open transaction', 30000);
   check(true, 'a new query in the detached window sees the row of the still open transaction');
   await win.screenshot('108-detach-pg-tx.png');
-  await win.evaluate(`setTimeout(() => document.querySelector('[data-testid="detached-attach"]').click(), 0), true`);
+  attachBack(win);
   check(await noDetached(app.debugPort), 'the Postgres tab is attached back');
   win.close(); win = null;
   await app.until(`${mc}.dbTabs.sqlTx(${JSON.stringify(pgSql)}) !== 'idle' && document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-grid"] [aria-rowindex="2"] [data-testid="db-gcell"][data-col="0"]')?.textContent === 'in tx'`, 'transaction still open in the main window', 20000);
@@ -246,7 +249,7 @@ try {
   check(true, 'the Pub/Sub message arrives in the detached window');
   await sleep(300);
   await win.screenshot('108-detach-redis-pubsub.png');
-  await win.evaluate(`setTimeout(() => document.querySelector('[data-testid="detached-attach"]').click(), 0), true`);
+  attachBack(win);
   check(await noDetached(app.debugPort), 'the Redis tab is attached back');
   win.close(); win = null;
   await app.until(`${mc}.redis.useRedisStore.getState().tabSessions[${JSON.stringify(pubsubTab)}] === ${JSON.stringify(pubSid)}`, 'Pub/Sub session back');
@@ -280,7 +283,7 @@ try {
   await win.cdp('Input.insertText', { text: 'typed in the detached window\n' });
   await win.until(`!!document.querySelector('[data-testid="detached-titlebar"] [data-testid="tab-dirty"]')`, 'dirty again');
   await win.screenshot('108-detach-remote.png');
-  await win.evaluate(`setTimeout(() => document.querySelector('[data-testid="detached-attach"]').click(), 0), true`);
+  attachBack(win);
   check(await noDetached(app.debugPort), 'the remote tab is attached back');
   win.close(); win = null;
   await app.until(`${docs}.some((d) => d.source?.kind === 'remote' && d.text.includes('typed in the detached window') && d.text !== d.savedText)`, 'unsaved text back in the main window', 20000);
