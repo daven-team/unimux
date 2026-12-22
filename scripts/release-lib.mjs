@@ -251,3 +251,22 @@ export function readVersions(read = (file) => readFileSync(rootPath(file), 'utf8
 export function versionMismatches(versions, version) {
   return Object.entries(versions).filter(([, v]) => v !== version).map(([file, v]) => `${file} is ${v ?? '(none)'}`);
 }
+
+// ── release notes ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * What is wrong with the release notes of `version` (empty when nothing is). The in-app changelog renders headings,
+ * paragraphs, bullet lists, bold and code only, so links, images and tables would show as raw Markdown.
+ */
+export function notesProblems(text, version) {
+  const notes = text.replace(/\r\n/g, '\n');
+  const markup = notes.replace(/`[^`\n]+`/g, '');
+  const problems = [];
+  if (!notes.startsWith(`# unimux ${version}\n`)) problems.push(`must start with "# unimux ${version}"`);
+  if (!/^- \S/m.test(notes)) problems.push('needs at least one bullet point');
+  if (!/^Validated with\b/m.test(notes)) problems.push('needs a line starting with "Validated with"');
+  if (/!\[[^\]\n]*\][([]/.test(markup)) problems.push('has an image, which the in-app changelog does not render');
+  if (/(?<!!)\[[^\]\n]+\][([]/.test(markup)) problems.push('has a Markdown link, which the in-app changelog does not render');
+  if (/^\s*\|/m.test(markup)) problems.push('has a table, which the in-app changelog does not render');
+  return problems;
+}
