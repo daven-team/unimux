@@ -112,6 +112,8 @@ export interface StartThreadRequest {
   initialMessage?: UserInput;
   origin?: TurnOrigin;
   worktree?: boolean;
+  /** The agent that asks for the thread, and the depth the thread gets (`ChatThread.spawn`). */
+  spawn?: { byThreadId?: string; byCellId?: string; depth: number };
 }
 
 export type ChatResult<T> = ({ ok: true } & T) | { ok: false; code: ChatErrorCode; message?: string };

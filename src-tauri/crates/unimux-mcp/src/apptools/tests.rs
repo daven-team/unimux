@@ -14,8 +14,21 @@ use crate::fake::FakeAutomation;
 use crate::host::{McpTools, plain_ctx};
 use crate::tools::{CallError, ToolHost};
 
-const GROUP_NAMES: [&str; 12] =
-    ["projects", "grids", "ssh", "databases", "git", "notes", "files", "usage", "threads", "library", "skills", "mcpServers"];
+const GROUP_NAMES: [&str; 13] = [
+    "projects",
+    "grids",
+    "ssh",
+    "databases",
+    "git",
+    "notes",
+    "files",
+    "usage",
+    "threads",
+    "library",
+    "skills",
+    "mcpServers",
+    "agents",
+];
 
 fn state() -> Value {
     json!({ "version": 1,
@@ -83,6 +96,7 @@ fn every_action_is_unique_and_documented_by_its_group() {
     // The spec's gates.
     let gate = |g: &str, a: &str| super::find(g, a).unwrap().gate;
     assert_eq!(gate("ssh", "installKey"), Gate::AlwaysConfirm);
+    assert_eq!(gate("agents", "delete"), Gate::AlwaysConfirm);
     for (g, a) in [
         ("projects", "remove"),
         ("ssh", "removeHost"),

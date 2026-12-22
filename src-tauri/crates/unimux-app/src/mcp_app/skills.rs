@@ -130,15 +130,20 @@ async fn own_project(bridge: &AppBridge, call: &AppCall) -> Option<String> {
     caller_of(bridge, &call.cell).await?.project_id
 }
 
+/// The project of `projectId`, by default the caller's.
+pub(super) async fn project_arg(bridge: &AppBridge, call: &AppCall) -> Result<Option<String>, OpError> {
+    match arg(call, "projectId").filter(|id| !id.is_empty() && *id != "current") {
+        Some(id) if project_of(&bridge.state(), id).is_none() => {
+            Err(OpError::message(format!("Project {id} not found. Project IDs come from projects list.")))
+        }
+        Some(id) => Ok(Some(id.to_string())),
+        None => Ok(own_project(bridge, call).await),
+    }
+}
+
 /// The user's skills and those of the project named, by default the caller's.
 async fn list(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
-    let project = match arg(call, "projectId").filter(|id| !id.is_empty() && *id != "current") {
-        Some(id) if project_of(&bridge.state(), id).is_none() => {
-            return Err(OpError::message(format!("Project {id} not found. Project IDs come from projects list.")));
-        }
-        Some(id) => Some(id.to_string()),
-        None => own_project(bridge, call).await,
-    };
+    let project = project_arg(bridge, call).await?;
     let entries = bridge.core("skills:list", vec![json!(project)]).await?;
     let entries: Vec<SkillEntry> = serde_json::from_value(entries).unwrap_or_default();
     Ok(json!({ "skills": entries.iter().map(view).collect::<Vec<_>>() }))

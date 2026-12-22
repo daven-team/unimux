@@ -52,6 +52,17 @@ export const mcpAppMessages = {
   '{state} serwer MCP {target}': ['{state} the MCP server {target}', 'den MCP-Server {target} {state}', '{state} el servidor MCP {target}', '{state} le serveur MCP {target}', '{state} o servidor MCP {target}'],
   'włączyć': ['turn on', 'einschalten', 'activar', 'activer', 'ativar'],
   'wyłączyć': ['turn off', 'ausschalten', 'desactivar', 'désactiver', 'desativar'],
+  'zapisać agenta {target} ze zmianą uprawnień, dostawcy lub serwerów MCP': ['save the agent {target} with a change of its permissions, provider or MCP servers', 'den Agenten {target} mit geänderten Berechtigungen, Anbieter oder MCP-Servern speichern', 'guardar el agente {target} con un cambio de permisos, proveedor o servidores MCP', 'enregistrer l\'agent {target} avec une modification des autorisations, du fournisseur ou des serveurs MCP', 'guardar o agente {target} com uma alteração de permissões, fornecedor ou servidores MCP'],
+  'zmienić instrukcje agenta {target}': ['change the instructions of the agent {target}', 'die Anweisungen des Agenten {target} ändern', 'cambiar las instrucciones del agente {target}', 'modifier les instructions de l\'agent {target}', 'alterar as instruções do agente {target}'],
+  'usunąć agenta {target}': ['delete the agent {target}', 'den Agenten {target} löschen', 'eliminar el agente {target}', 'supprimer l\'agent {target}', 'eliminar o agente {target}'],
+  // {reasons} is one or more of the four below, with commas.
+  'uruchomić agenta {target} ({reasons})': ['start the agent {target} ({reasons})', 'den Agenten {target} starten ({reasons})', 'iniciar el agente {target} ({reasons})', 'lancer l\'agent {target} ({reasons})', 'iniciar o agente {target} ({reasons})'],
+  'prosi agent uruchomiony przez innego agenta': ['asked by an agent that another agent started', 'angefragt von einem Agenten, den ein anderer Agent gestartet hat', 'lo pide un agente iniciado por otro agente', 'demandé par un agent lancé par un autre agent', 'pedido por um agente iniciado por outro agente'],
+  'inny dostawca niż agent proszący': ['another provider than the asking agent', 'anderer Anbieter als der anfragende Agent', 'otro proveedor que el del agente que lo pide', 'autre fournisseur que l\'agent demandeur', 'fornecedor diferente do agente que pede'],
+  'wyższe uprawnienia niż agent proszący': ['higher permissions than the asking agent', 'höhere Berechtigungen als der anfragende Agent', 'permisos superiores a los del agente que lo pide', 'autorisations plus élevées que l\'agent demandeur', 'permissões superiores às do agente que pede'],
+  'drugi poziom zagnieżdżenia': ['second level of nesting', 'zweite Verschachtelungsebene', 'segundo nivel de anidamiento', 'deuxième niveau d\'imbrication', 'segundo nível de aninhamento'],
+  // An agent started by an agent, in Activity.
+  '{agent} (poziom {depth}, zleca {requester})': ['{agent} (level {depth}, asked by {requester})', '{agent} (Ebene {depth}, angefragt von {requester})', '{agent} (nivel {depth}, lo pide {requester})', '{agent} (niveau {depth}, demandé par {requester})', '{agent} (nível {depth}, pedido por {requester})'],
 } as const;
 
 /** Every action key an agent's confirmation can show (the dialog translates the key it gets from the app core). */

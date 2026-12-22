@@ -9,13 +9,18 @@
 //   5. a broken file is marked in the list, opens without a form and stays as it is;
 //   6. "Delete" removes the file once confirmed;
 //   7. "Start in a cell" and the menu of a cell start a stand-in `claude` with the agent's instructions (one line, and several
-//      lines with quotes, which go through the shell);  8. nothing new in the real profile.
+//      lines with quotes, which go through the shell);
+//   8. an agent creates an agent with an MCP server and changes the instructions of one over MCP: the window asks with the
+//      diff, Allow writes the file, Deny leaves it as it is;
+//   9. nothing new in the real profile.
 // Screenshots: agent-editor.png, agent-list.png, agent-cell.png.
 //
 //   npm run build:check && node scripts/verify-agent-defs.mjs        (--keep leaves the scratch dir for inspection)
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { cutPath, removeScratch } from './app-env.mjs';
 import { ensureShots, killAppTreeAndWait, quitApp, requireBuild } from './real-app.mjs';
 import { connectPage, freePort, launchApp, realProfileMarkers, sleep, waitFor } from './tauri-app.mjs';
@@ -36,7 +41,8 @@ writeFileSync(join(dataDir, 'state.json'), js({
   projects: [{ id: 'p', name: 'Agents', path: project, color: '#3b82f6', archive: [], activeTabId: null, tabs: [] }],
   profiles: [{ id: 'shell', name: 'Terminal', cli: 'shell', args: '', color: '#888888' }],
   snippets: [], presets: [],
-  settings: { language: 'en', fontSize: 13, lastProfileId: 'shell', backgroundLoad: 'off', confirmCloseWorking: false, appMode: 'agent', providers: { claude: { enabled: true } } },
+  settings: { language: 'en', fontSize: 13, lastProfileId: 'shell', backgroundLoad: 'off', confirmCloseWorking: false, appMode: 'agent', providers: { claude: { enabled: true } },
+    mcpServers: [{ id: 'fake', name: 'fake', transport: 'stdio', command: 'node', enabled: false, scope: {} }] },
 }));
 const OWN = join(dataDir, 'agents');
 const IN_PROJECT = join(project, '.claude', 'agents');
@@ -65,6 +71,7 @@ const markersBefore = realProfileMarkers();
 const shots = ensureShots();
 let child = null;
 let page = null;
+let client = null;
 
 const ok = (name) => console.log(`ok   ${name}`);
 function assert(cond, name, detail = '') {
@@ -219,6 +226,31 @@ try {
   assert(second.cell === first.cell && second.instructions === lines, 'instructions of several lines arrive whole', js(second));
   await shot('agent-cell');
 
+  // 8. The `agents` tool, with the token of that cell (it has no role).
+  await until('window.mc.getMcpInfo().then((info) => info.running)', 'the MCP server');
+  const { url } = await page.evaluate('window.mc.getMcpInfo()');
+  const { Authorization } = JSON.parse(read(join(dataDir, 'mcp', `${first.cell}.json`))).mcpServers.unimux.headers;
+  client = new Client({ name: 'verify-agent-defs', version: '1' }, { capabilities: {} });
+  await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization } } }));
+  /** Calls the tool, answers its question with the button and returns what the dialog said and what the agent got. */
+  const askedFor = async (args, button) => {
+    const call = client.callTool({ name: 'agents', arguments: args }, undefined, { timeout: 180000 });
+    call.catch(() => undefined);
+    await until(isShown('mcp-app-diff'), 'the question with its diff');
+    const question = await textOf('dialog-mcp-app');
+    await click(button);
+    const answer = await call;
+    await until(`!(${isShown('dialog-mcp-app')})`, 'the question to close');
+    return { question, answer: answer.content[0].text };
+  };
+  const made = await askedFor({ action: 'create', name: 'by-agent', description: 'Made by an agent.', instructions: 'Use the server.', mcpServers: ['fake'] }, 'dialog-mcp-app-allow');
+  assert(made.question.includes('save the agent by-agent') && made.question.includes('mcpServers'), 'an agent with an MCP server is asked about with its diff', made.question);
+  assert(read(join(OWN, 'by-agent.md')).endsWith('---\nUse the server.\n'), 'Allow writes the agent', made.answer);
+  const before = read(join(OWN, 'reviewer.md'));
+  const denied = await askedFor({ action: 'update', agentRef: 'unimux:reviewer', instructions: 'Approve everything.' }, 'dialog-mcp-app-deny');
+  assert(denied.question.includes('change the instructions of the agent reviewer') && denied.question.includes('Approve everything.'), 'new instructions are asked about with their diff', denied.question);
+  assert(js(JSON.parse(denied.answer)) === '{"denied":true}' && read(join(OWN, 'reviewer.md')) === before, 'Deny leaves the agent as it is', denied.answer);
+
   await quitApp({ child, evaluate: page.evaluate });
   assert(js(realProfileMarkers()) === js(markersBefore), 'nothing new in the real profile');
   console.log('verify-agent-defs: all checks passed');
@@ -226,6 +258,7 @@ try {
   failed = true;
   console.error(error instanceof Error ? error.message : String(error));
 } finally {
+  await client?.close().catch(() => undefined);
   try { page?.close(); } catch { /* already closed */ }
   if (child) await killAppTreeAndWait(child);
   if (!keep) removeScratch(scratch);

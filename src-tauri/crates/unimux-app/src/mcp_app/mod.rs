@@ -3,7 +3,8 @@
 //! - Core actions call the IPC commands the windows use, in-process ([`AppBridge::core`]: the router with the main window as
 //!   the caller), so an action through MCP and the same click in the UI run the same code. Each group has its module:
 //!   [`ssh`] (keys, known hosts), [`ssh_probe`] (test, installKey), [`db`] (connections), [`db_query`] (query), [`git`],
-//!   [`usage`] (limits and costs), [`threads`] (the project's Agent mode threads), [`skills`], [`mcp_servers`] (list, test).
+//!   [`usage`] (limits and costs), [`threads`] (the project's Agent mode threads), [`skills`], [`mcp_servers`] (list, test),
+//!   [`agents`] (definitions, starting one).
 //! - Window actions run in the main window ([`window`]): src/renderer/src/mcpApp.ts calls the same src/shared functions the
 //!   UI calls (projects, grids, SSH hosts and identities, notes, files, opening things).
 //! - Confirmations and password questions use one main-window dialog ([`confirm`]); the outcome of every change goes to the
@@ -11,6 +12,7 @@
 //! - The agent behind a call, a terminal cell or an Agent mode thread: [`caller`].
 
 pub mod activity;
+pub mod agents;
 pub mod caller;
 pub mod confirm;
 pub mod db;
@@ -19,6 +21,7 @@ pub mod git;
 pub mod guard;
 pub mod mcp_servers;
 pub mod skills;
+pub mod spawn_ledger;
 pub mod ssh;
 pub mod ssh_probe;
 pub mod threads;
@@ -66,6 +69,10 @@ pub struct AppBridge {
     automation: Option<Weak<AutomationService>>,
     pub window: window::WindowRunner,
     pub dialogs: confirm::Dialogs,
+    /// The agents that agents started.
+    pub spawns: spawn_ledger::SpawnLedger,
+    /// Held while the caps of an `agents start` are checked and the thread is made.
+    pub starts: tokio::sync::Mutex<()>,
 }
 
 impl AppBridge {
@@ -76,6 +83,8 @@ impl AppBridge {
             automation: automation.map(Arc::downgrade),
             window: window::WindowRunner::new(emit.clone()),
             dialogs: confirm::Dialogs::new(emit, focus),
+            spawns: spawn_ledger::SpawnLedger::default(),
+            starts: tokio::sync::Mutex::new(()),
         })
     }
 
@@ -228,6 +237,7 @@ impl AppActions for AppBridge {
                     ("threads", _) => threads::run(me, call).await,
                     ("skills", _) => skills::run(me, call).await,
                     ("mcpServers", _) => mcp_servers::run(me, call).await,
+                    ("agents", _) => agents::run(me, call).await,
                     _ => Err(not_implemented()),
                 },
             }
@@ -239,7 +249,7 @@ impl AppActions for AppBridge {
     }
 
     /// Names what the state cannot: a key by its label and fingerprint, a known host by its address, the server of
-    /// `installKey` by its address and user; a skill and an MCP server by their names; git's asking actions by the place they
+    /// `installKey` by its address and user; a skill, an MCP server and an agent by their names; git's asking actions by the place they
     /// act on ([`git::describe`], which refuses arguments naming two places).
     fn describe(
         &self,
@@ -276,6 +286,7 @@ impl AppActions for AppBridge {
                 }
                 ("skills", "update" | "enable" | "disable" | "delete") => Some(skills::named(&me, &arg("skillRef")).await?),
                 ("mcpServers", _) => return mcp_servers::describe(&me, &call, text),
+                ("agents", _) => return agents::describe(&me, &call, text).await,
                 ("git", _) => return git::describe(&me, &call, text).await,
                 _ => None,
             };

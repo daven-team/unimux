@@ -243,6 +243,17 @@ async fn start_refuses_more_open_threads_than_an_agent_may_have() {
     h.svc.start(request(TurnOrigin::User)).await.unwrap();
 }
 
+#[tokio::test(start_paused = true)]
+async fn start_keeps_who_asked_for_the_thread() {
+    let h = harness(AdapterCaps::all());
+    let request = serde_json::json!({ "projectId": "p1", "provider": "claude", "origin": "agent",
+        "spawn": { "byCellId": "c1", "depth": 1 } });
+    let thread = h.svc.start(serde_json::from_value(request).unwrap()).await.unwrap();
+    let spawn = thread.spawn.unwrap();
+    assert_eq!((spawn.by_cell_id.as_deref(), spawn.by_thread_id, spawn.depth), (Some("c1"), None, 1));
+    assert_eq!(h.svc.live_counts("p1").spawns_last_minute, 1);
+}
+
 /// A live thread in the middle of a turn.
 async fn working_thread(h: &crate::testing::Harness) -> crate::ids::ThreadId {
     h.factory.push_turn(vec![ScriptStep::Hold]);
