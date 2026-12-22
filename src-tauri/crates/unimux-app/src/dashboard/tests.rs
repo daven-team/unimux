@@ -244,9 +244,10 @@ async fn ask_agent_targets_the_owner_cell_with_the_users_words_only() {
 async fn ask_agent_reports_a_gone_owner() {
     // An agent can only be asked in the project of the card.
     let project_gone = Actor::agent(OwnerKind::Agent, "project:p:reporter");
-    for owner in [Actor::agent(OwnerKind::Cell, "closed"), Actor::agent(OwnerKind::Thread, "deleted"), project_gone] {
+    let deleted = Actor::agent(OwnerKind::Agent, "unimux:deleted");
+    for owner in [Actor::agent(OwnerKind::Cell, "closed"), Actor::agent(OwnerKind::Thread, "deleted"), project_gone, deleted] {
         let rig = ask_rig(&owner);
-        if owner.owner_kind == OwnerKind::Agent {
+        if owner.owner_id.starts_with("project:") {
             let forget = |state: &Value| {
                 let mut next = state.clone();
                 next["projects"] = json!([]);
@@ -263,6 +264,9 @@ async fn ask_agent_reports_a_gone_owner() {
 #[tokio::test]
 async fn ask_agent_names_the_agent_for_agent_owned_cards() {
     let rig = ask_rig(&Actor::agent(OwnerKind::Agent, "unimux:reporter"));
+    std::fs::create_dir_all(rig.ctx.data_dir.join("agents")).unwrap();
+    let definition = "---\nname: reporter\ndescription: Reports.\n---\nReport.\n";
+    std::fs::write(rig.ctx.data_dir.join("agents/reporter.md"), definition).unwrap();
     let answer = rig.invoke("dashboard:askAgent", vec![json!("a"), json!("hi")]).await.unwrap();
     assert_eq!(answer["target"], json!({ "kind": "agent", "agentRef": "unimux:reporter", "projectId": "p" }));
     rig.ctx.saver.stop();

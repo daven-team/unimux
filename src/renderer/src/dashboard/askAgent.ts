@@ -23,15 +23,27 @@ function pasteIntoCell(cellId: string, prompt: string): void {
   terminals.paste(cellId, text, false, { focus: true });
 }
 
+function sayOwnerGone(): void {
+  toast({ tone: 'warning', text: tr('Agent, który dodał tę kartę, już nie istnieje. Możesz ją usunąć.') });
+}
+
 /** Leaves the request with the agent that added the card; the user sends it there. Rejects when it could not be passed on. */
 export async function askAgent(card: Card, text: string): Promise<void> {
   const answer = await window.mc.dashboard.askAgent(card.id, text);
   if (!answer.ok) {
-    if (answer.reason === 'ownerGone') toast({ tone: 'warning', text: tr('Agent, który dodał tę kartę, już nie istnieje. Możesz ją usunąć.') });
+    if (answer.reason === 'ownerGone') sayOwnerGone();
     else if (answer.reason === 'unknownCard') toast({ tone: 'danger', text: tr('Tej karty już nie ma na pulpicie.') });
     return;
   }
   const { target, prompt } = answer;
   if (target.kind === 'cell') pasteIntoCell(target.cellId, prompt);
-  else await openAgentDraft(target.kind === 'thread' ? { threadId: target.threadId } : { agentRef: target.agentRef, projectId: target.projectId }, prompt);
+  else {
+    try {
+      await openAgentDraft(target.kind === 'thread' ? { threadId: target.threadId } : { agentRef: target.agentRef, projectId: target.projectId }, prompt);
+    } catch (e) {
+      // The thread went after the answer.
+      if (e instanceof Error && e.message === 'unknown thread') sayOwnerGone();
+      else throw e;
+    }
+  }
 }

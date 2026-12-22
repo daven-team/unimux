@@ -14,6 +14,7 @@ use unimux_dashboard::model::{Card, OwnerKind, empty_dashboard};
 use unimux_dashboard::{Actor, Change, Dashboard, ReadOnlyCause, Refusal};
 use unimux_ipc::{Call, IpcError, RouterBuilder};
 
+use crate::catalog_wiring::ensure_catalog;
 use crate::chat_wiring::ensure_chat;
 use crate::commands::os::language;
 use crate::context::AppContext;
@@ -57,6 +58,8 @@ fn ask_target(ctx: &Arc<AppContext>, state: &Value, card: &Card) -> Option<Value
     }
     let project = card.project_id.as_deref()?;
     let known = state["projects"].as_array()?.iter().any(|p| p["id"] == project);
+    // Without its definition no thread of the agent starts.
+    let known = known && ensure_catalog(ctx).read_agent(id).is_ok();
     known.then(|| json!({ "kind": "agent", "agentRef": id, "projectId": project }))
 }
 

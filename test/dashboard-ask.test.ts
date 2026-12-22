@@ -115,6 +115,14 @@ describe('the request popover', () => {
     expect(document.body.textContent).toContain(en('Agent, który dodał tę kartę, już nie istnieje. Możesz ją usunąć.'));
     expect(find('dashboard-ask')).toBeNull();
   });
+  it('says so too when the thread goes before its draft opens', async () => {
+    m.askAgent.mockResolvedValue({ ok: true, target: { kind: 'thread', threadId: 't1' }, prompt: PROMPT });
+    m.openAgentDraft.mockRejectedValueOnce(new Error('unknown thread'));
+    await typeInto(await open(), 'weekly');
+    await click(find('dashboard-ask-send'));
+    expect(document.body.textContent).toContain(en('Agent, który dodał tę kartę, już nie istnieje. Możesz ją usunąć.'));
+    expect(find('dashboard-ask')).toBeNull();
+  });
   it('keeps the text when the request could not be passed on', async () => {
     m.askAgent.mockRejectedValue(new Error('closing'));
     await typeInto(await open(), 'weekly');
