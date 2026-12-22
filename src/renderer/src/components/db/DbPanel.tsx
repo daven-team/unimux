@@ -17,7 +17,7 @@ import { disconnectAsking, initDbTabs, openDdlTab, openSqlTab, openTableTab, ope
 import { useI18n } from '../../i18n';
 import { askChoice, setUi, toast, update, useStore } from '../../store';
 import { openMenu, openMenuAt, type MenuItem } from '../ContextMenu';
-import { IChevron, IColumn, IDatabase, IFolder, IFunction, IKey, IPlus, ISequence, ITable, IView } from '../icons';
+import { Badge, Button, Callout, Icon, IconButton, SearchField, type IconName } from '../../ui';
 import { EmptyLink, fillTokens, PanelEmpty } from '../PanelEmpty';
 import { DbKindIcon } from './DbKindIcon';
 import { DbLogin } from './DbLogin';
@@ -25,9 +25,9 @@ import './db.css';
 
 const ROW = 24;
 const FOLDER_LABEL: Record<DbFolder, MessageKey> = { tables: 'Tabele', views: 'Widoki', matviews: 'Widoki zmaterializowane', sequences: 'Sekwencje', functions: 'Funkcje', indexes: 'Indeksy', triggers: 'Wyzwalacze', events: 'Zdarzenia' };
-/** A trigger (a lightning bolt) and a scheduled event (a clock), drawn like the other 16px tree icons. */
-const ITrigger = () => <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" aria-hidden="true"><path d="M9 1.5 3.5 9h4L6.5 14.5 12.5 7h-4z" /></svg>;
-const IEvent = () => <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" aria-hidden="true"><circle cx="8" cy="8" r="5.75" /><path d="M8 4.75V8l2.25 1.5" /></svg>;
+/** A trigger: a lightning bolt, drawn like the other tree icons. */
+const TriggerIcon = () => <svg className="db-trigger-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" aria-hidden="true"><path d="M9 1.5 3.5 9h4L6.5 14.5 12.5 7h-4z" /></svg>;
+const OBJECT_ICON: Record<string, IconName> = { view: 'eye', matview: 'eye', sequence: 'sequence', function: 'function', procedure: 'function', event: 'clock' };
 const PART_LABEL: Record<DbPart, MessageKey> = { columns: 'Kolumny', keys: 'Klucze', indexes: 'Indeksy' };
 const formatCount = (n: number | null | undefined): string => (n === null || n === undefined || n < 0 ? '' : n >= 10000 ? `~${Math.round(n / 1000)}k` : `~${n}`);
 
@@ -258,11 +258,11 @@ export const DbPanel = memo(function DbPanel() {
   const renderRow = (row: DbTreeRow, index: number) => {
     const style = { top: index * ROW, paddingLeft: 6 + row.depth * 14 } as CSSProperties;
     const expandable = 'expanded' in row && (row.type !== 'object' || row.expandable);
-    const chevron = <span className={`db-chev ${expandable ? '' : 'none'} ${'expanded' in row && row.expanded ? 'open' : ''}`} aria-hidden="true">{expandable && <IChevron />}</span>;
+    const chevron = <span className={`db-chev ${expandable ? '' : 'none'} ${'expanded' in row && row.expanded ? 'open' : ''}`} aria-hidden="true">{expandable && <Icon name="chevron-down" size={12} />}</span>;
     let body: React.ReactNode = null;
     let title: string | undefined;
     switch (row.type) {
-      case 'group': body = <><span className="db-group-icon" style={groupColors[row.name] ? { color: groupColors[row.name] } : undefined}><IFolder /></span><span data-testid="db-name" className="db-name">{row.name}</span><span className="db-meta">{row.count}</span></>; break;
+      case 'group': body = <><span className="db-group-icon" data-user-color={groupColors[row.name] ? '' : undefined} style={groupColors[row.name] ? { color: groupColors[row.name] } : undefined}><Icon name="folder" size={14} /></span><span data-testid="db-name" className="db-name">{row.name}</span><span className="db-meta">{row.count}</span></>; break;
       case 'connection': {
         const c = row.connection;
         const state = connectionState({ sessions }, c.id);
@@ -270,35 +270,34 @@ export const DbPanel = memo(function DbPanel() {
         body = <>
           <span title={dbKindLabel(c)}><DbKindIcon kind={c.kind} flavor={c.flavor} /></span>
           <span data-testid="db-name" className="db-name">{c.name}</span>
-          {c.readOnly && <span className="db-ro" title={tr('Tylko do odczytu')}>RO</span>}
+          {c.readOnly && <Badge tone="warning" title={tr('Tylko do odczytu')}>RO</Badge>}
           {c.ssh && <span className="db-meta">SSH</span>}
           <span className={`db-state ${state}`} aria-label={state === 'connected' ? tr('połączono') : state === 'connecting' ? tr('łączenie…') : tr('rozłączono')} />
         </>;
         break;
       }
-      case 'database': body = <><IDatabase /><span data-testid="db-name" data-state={row.info.system ? 'dim' : undefined} className={`db-name ${row.info.system ? 'dim' : ''}`}>{row.database}</span>{row.current && <span className="db-meta">{tr('domyślna')}</span>}</>; break;
-      case 'schema': body = <><IFolder /><span data-testid="db-name" data-state={row.schema.system ? 'dim' : undefined} className={`db-name ${row.schema.system ? 'dim' : ''}`}>{row.schema.name}</span></>; break;
+      case 'database': body = <><Icon name="database" size={14} /><span data-testid="db-name" data-state={row.info.system ? 'dim' : undefined} className={`db-name ${row.info.system ? 'dim' : ''}`}>{row.database}</span>{row.current && <span className="db-meta">{tr('domyślna')}</span>}</>; break;
+      case 'schema': body = <><Icon name="folder" size={14} /><span data-testid="db-name" data-state={row.schema.system ? 'dim' : undefined} className={`db-name ${row.schema.system ? 'dim' : ''}`}>{row.schema.name}</span></>; break;
       case 'folder': body = <><span className="db-folder-name">{tr(FOLDER_LABEL[row.folder])}</span><span className="db-meta">{row.count}</span></>; break;
       case 'object': {
         const o = row.object;
-        const Icon = o.kind === 'view' || o.kind === 'matview' ? IView : o.kind === 'sequence' ? ISequence : o.kind === 'function' || o.kind === 'procedure' ? IFunction
-          : o.kind === 'trigger' ? ITrigger : o.kind === 'event' ? IEvent : o.kind === 'index' ? () => <span className="db-idx">ix</span> : ITable;
+        const icon = o.kind === 'trigger' ? <TriggerIcon /> : o.kind === 'index' ? <span className="db-idx">ix</span> : <Icon name={OBJECT_ICON[o.kind] ?? 'table'} size={14} />;
         title = `${o.schema}.${o.name}${o.args !== undefined ? `(${o.args})` : ''}${o.returns ? ` → ${o.returns}` : ''}${o.detail ? `\n${o.detail}` : ''}${o.comment ? `\n${o.comment}` : ''}`;
-        body = <><Icon /><span data-testid="db-name" className="db-name">{o.name}{o.args !== undefined ? <span className="db-args">({o.args})</span> : null}</span>{o.detail ? <span className="db-detail">{o.detail}</span> : <span className="db-meta">{formatCount(o.rowEstimate)}</span>}</>;
+        body = <>{icon}<span data-testid="db-name" className="db-name">{o.name}{o.args !== undefined ? <span className="db-args">({o.args})</span> : null}</span>{o.detail ? <span className="db-detail">{o.detail}</span> : <span className="db-meta">{formatCount(o.rowEstimate)}</span>}</>;
         break;
       }
       case 'part': body = <><span className="db-folder-name">{tr(PART_LABEL[row.part])}</span><span className="db-meta">{row.count}</span></>; break;
       case 'column': {
         const c = row.column;
         title = `${c.name} ${c.typeName}${c.nullable ? '' : ' NOT NULL'}${c.default !== null ? ` DEFAULT ${c.default}` : ''}${c.comment ? `\n${c.comment}` : ''}`;
-        body = <>{row.primary ? <span data-testid="db-pk" className="db-pk"><IKey /></span> : <IColumn />}<span data-testid="db-name" className="db-name">{c.name}</span><span data-testid="db-type" className="db-type">{c.typeName}{c.nullable ? '' : '!'}</span></>;
+        body = <>{row.primary ? <span data-testid="db-pk" className="db-pk"><Icon name="key" size={14} /></span> : <Icon name="column" size={14} />}<span data-testid="db-name" className="db-name">{c.name}</span><span data-testid="db-type" className="db-type">{c.typeName}{c.nullable ? '' : '!'}</span></>;
         break;
       }
-      case 'constraint': title = row.constraint.definition; body = <><IKey /><span data-testid="db-name" className="db-name">{row.constraint.name}</span><span data-testid="db-type" className="db-type">{row.constraint.type === 'p' ? 'PK' : row.constraint.type === 'u' ? 'UNIQUE' : 'FK'}</span></>; break;
+      case 'constraint': title = row.constraint.definition; body = <><Icon name="key" size={14} /><span data-testid="db-name" className="db-name">{row.constraint.name}</span><span data-testid="db-type" className="db-type">{row.constraint.type === 'p' ? 'PK' : row.constraint.type === 'u' ? 'UNIQUE' : 'FK'}</span></>; break;
       case 'index': title = row.index.definition; body = <><span className="db-idx">ix</span><span data-testid="db-name" className="db-name">{row.index.name}</span><span data-testid="db-type" className="db-type">{row.index.unique ? 'UNIQUE' : ''}</span></>; break;
-      case 'redisDb': body = <><IDatabase /><span data-testid="db-name" data-state={row.keys ? undefined : 'dim'} className={`db-name ${row.keys ? '' : 'dim'}`}>{`db${row.db}`}</span>{row.keys > 0 && <span className="db-meta">{formatCount(row.keys)}</span>}</>; break;
-      case 'redisFolder': body = <><IFolder /><span data-testid="db-name" className="db-name">{row.name}</span><span className="db-meta">{row.count}</span></>; break;
-      case 'redisKey': title = redisDataDisplay(row.info.key); body = <><IKey /><span data-testid="db-name" className="db-name">{row.name}</span></>; break;
+      case 'redisDb': body = <><Icon name="database" size={14} /><span data-testid="db-name" data-state={row.keys ? undefined : 'dim'} className={`db-name ${row.keys ? '' : 'dim'}`}>{`db${row.db}`}</span>{row.keys > 0 && <span className="db-meta">{formatCount(row.keys)}</span>}</>; break;
+      case 'redisFolder': body = <><Icon name="folder" size={14} /><span data-testid="db-name" className="db-name">{row.name}</span><span className="db-meta">{row.count}</span></>; break;
+      case 'redisKey': title = redisDataDisplay(row.info.key); body = <><Icon name="key" size={14} /><span data-testid="db-name" className="db-name">{row.name}</span></>; break;
       case 'redisMore': body = <span className="db-status db-more">{tr('Wczytaj więcej')}</span>; break;
       case 'status':
         body = row.status === 'loading' ? <span className="db-status">{tr('Wczytywanie…')}</span>
@@ -326,16 +325,15 @@ export const DbPanel = memo(function DbPanel() {
       {/* An empty panel has no head: its text starts under the title and offers both kinds itself. */}
       {connections.length > 0 && (
         <div className="db-panel-head">
-          <input data-testid="db-filter" className="input db-filter" placeholder={tr('Filtruj obiekty…')} aria-label={tr('Filtruj obiekty…')} value={filter} spellCheck={false}
-            onChange={(e) => useDbStore.setState({ filter: e.target.value })} onKeyDown={(e) => { if (e.key === 'Escape') useDbStore.setState({ filter: '' }); }} />
-          <button className="btn ghost icon" title={tr('Nowe połączenie')} aria-label={tr('Nowe połączenie')} data-testid="db-new-connection" data-action="new-connection"
+          <SearchField data-testid="db-filter" placeholder={tr('Filtruj obiekty…')} aria-label={tr('Filtruj obiekty…')} value={filter} onChange={(v) => useDbStore.setState({ filter: v })} />
+          <IconButton icon="plus" label={tr('Nowe połączenie')} testId="db-new-connection" data-action="new-connection"
             onClick={(e) => openMenuAt(e.currentTarget, [
               { header: tr('Nowe połączenie') },
               { label: 'PostgreSQL', onClick: () => openNewConnection('postgres') },
               { label: 'MySQL / MariaDB', onClick: () => openNewConnection('mysql') },
               { label: 'Redis', onClick: () => openNewConnection('redis') },
               { label: 'SQLite', onClick: () => openNewConnection('sqlite') },
-            ])}><IPlus /></button>
+            ])} />
         </div>
       )}
       {promptSessions.map((s) => (
@@ -345,10 +343,9 @@ export const DbPanel = memo(function DbPanel() {
         </div>
       ))}
       {Object.entries(errors).filter(([id]) => connections.some((c) => c.id === id)).map(([id, message]) => (
-        <div key={id} data-testid="db-panel-error" className="db-panel-error" role="alert">
-          <span><strong>{connName(id)}</strong>: {message}</span>
-          <button className="btn ghost icon small" aria-label={tr('Zamknij')} onClick={() => setErrors((e) => { const n = { ...e }; delete n[id]; return n; })}>×</button>
-        </div>
+        <Callout key={id} testId="db-panel-error" tone="danger" className="db-panel-error" onDismiss={() => setErrors((e) => { const n = { ...e }; delete n[id]; return n; })}>
+          <strong>{connName(id)}</strong>: {message}
+        </Callout>
       ))}
       {!connections.length ? (
         <PanelEmpty data-testid="db-empty" className="db-empty">
@@ -358,7 +355,7 @@ export const DbPanel = memo(function DbPanel() {
             redis: <EmptyLink label={`${tr('Nowe połączenie')}: Redis`} onClick={() => openNewConnection('redis')}>Redis</EmptyLink>,
             sqlite: <EmptyLink label={`${tr('Nowe połączenie')}: SQLite`} onClick={() => openNewConnection('sqlite')}>SQLite</EmptyLink>,
           })}</p>
-          <button data-testid="db-empty-new" className="btn primary" onClick={() => openNewConnection('postgres')}>{tr('Nowe połączenie')}</button>
+          <Button testId="db-empty-new" className="db-empty-new" variant="primary" onClick={() => openNewConnection('postgres')}>{tr('Nowe połączenie')}</Button>
           <p>{tr('Bazy dostępne tylko na serwerze otworzysz przez tunel SSH.')}</p>
         </PanelEmpty>
       ) : (

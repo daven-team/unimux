@@ -11,7 +11,7 @@ import { useI18n } from '../../i18n';
 import { askChoice, toast } from '../../store';
 import { connectionOf, onCarryTab, onForgetTab, openRedisTab, resultText, whereText, withTab } from '../../redis/redisClient';
 import { openMenuAt } from '../ContextMenu';
-import { IMore } from '../icons';
+import { Button, IconButton } from '../../ui';
 import type { RedisViewProps } from './RedisTabView';
 
 type Entry =
@@ -141,7 +141,7 @@ export default function RedisConsole({ tabId, ref, readOnly }: RedisViewProps) {
   return (
     <div data-testid="redis-console" className="redis-console" onClick={(e) => { if (e.target === e.currentTarget) input.current?.focus(); }}>
       <div data-testid="redis-console-log" className="redis-console-log" ref={log} role="log" aria-live="polite">
-        {!output.length && <p className="muted redis-console-hint">{tr('Wpisz polecenie Redis, np. GET klucz. Tab uzupełnia nazwę, strzałki przewijają historię, Ctrl+L czyści.')}</p>}
+        {!output.length && <p className="redis-dim redis-console-hint">{tr('Wpisz polecenie Redis, np. GET klucz. Tab uzupełnia nazwę, strzałki przewijają historię, Ctrl+L czyści.')}</p>}
         {output.map((e) => <EntryView key={e.id} entry={e} />)}
       </div>
       <div className="redis-console-input">
@@ -150,14 +150,14 @@ export default function RedisConsole({ tabId, ref, readOnly }: RedisViewProps) {
             {suggestions.map((s, i) => <li key={s} role="option" aria-selected={i === pick} className={i === pick ? 'on' : ''} onMouseDown={(e) => { e.preventDefault(); setLine(`${s} `); input.current?.focus(); }}>{s}</li>)}
           </ul>
         )}
-        <span className="redis-prompt">db{ref.db}&gt;</span>
+        <span className="redis-prompt" data-user-color="">db{ref.db}&gt;</span>
         <input ref={input} data-testid="redis-console-line" className="redis-console-line" value={line} spellCheck={false} autoComplete="off" aria-label={tr('Polecenie Redis')} readOnly={busy} aria-busy={busy}
           placeholder={readOnly ? tr('Tylko do odczytu: polecenia zapisu są blokowane') : ''} onChange={(e) => { setLine(e.target.value); setAt(null); }} onKeyDown={onKey} />
-        {busy && <span className="muted">{tr('Wykonywanie…')}</span>}
-        <button className="btn ghost icon small redis-console-menu" aria-label={tr('Więcej akcji')} title={tr('Więcej akcji')} onClick={(e) => openMenuAt(e.currentTarget, [
+        {busy && <span className="redis-dim">{tr('Wykonywanie…')}</span>}
+        <IconButton size="sm" icon="more-horizontal" label={tr('Więcej akcji')} onClick={(e) => openMenuAt(e.currentTarget, [
           { label: tr('Wyczyść wyjście'), hint: 'Ctrl+L', onClick: clearOutput },
           { label: tr('Wyczyść historię poleceń'), disabled: !history.length, onClick: clearHistory },
-        ])}><IMore /></button>
+        ])} />
       </div>
     </div>
   );
@@ -166,14 +166,14 @@ export default function RedisConsole({ tabId, ref, readOnly }: RedisViewProps) {
 /** One entry of the output; memoized, so a new entry renders only itself. */
 const EntryView = memo(function EntryView({ entry: e }: { entry: Entry }) {
   const { tr } = useI18n();
-  if (e.kind === 'command') return <div data-testid="redis-console-cmd" className="redis-console-cmd"><span className="redis-prompt">db{e.db}&gt;</span> {e.line}</div>;
-  if (e.kind === 'note') return <div data-testid="redis-console-note" data-tone={e.tone} className={`redis-console-note ${e.tone}`}>{e.text}{e.action && <button className="btn small" onClick={e.action.run}>{e.action.label}</button>}</div>;
+  if (e.kind === 'command') return <div data-testid="redis-console-cmd" className="redis-console-cmd"><span className="redis-prompt" data-user-color="">db{e.db}&gt;</span> {e.line}</div>;
+  if (e.kind === 'note') return <div data-testid="redis-console-note" data-tone={e.tone} className={`redis-console-note ${e.tone}`}>{e.text}{e.action && <Button size="sm" onClick={e.action.run}>{e.action.label}</Button>}</div>;
   return (
     <div className="redis-console-reply">
       <Reply reply={e.reply} command={e.command} depth={0} />
       <span className="redis-console-meta">
-        <span className="muted">{e.timeMs < 1 ? '<1 ms' : `${Math.round(e.timeMs)} ms`}</span>
-        <button className="btn ghost small" onClick={() => { window.mc.clipboardWrite(replyText(e.reply)); toast(tr('Skopiowano')); }}>{tr('Kopiuj')}</button>
+        <span className="redis-dim">{e.timeMs < 1 ? '<1 ms' : `${Math.round(e.timeMs)} ms`}</span>
+        <Button variant="ghost" size="sm" onClick={() => { window.mc.clipboardWrite(replyText(e.reply)); toast(tr('Skopiowano')); }}>{tr('Kopiuj')}</Button>
       </span>
     </div>
   );
@@ -206,7 +206,7 @@ function ReplyArray({ reply, command, depth }: { reply: Extract<RedisReply, { t:
   const total = map ? reply.items.length / 2 : reply.items.length;
   const visible = Math.min(total, shown);
   const more = total > visible ? (
-    <button className="btn ghost small redis-show-more" onClick={() => setShown((n) => n + SHOW_STEP)}>{tr('Pokaż więcej ({count} z {total})', { count: Math.min(SHOW_STEP, total - visible), total })}</button>
+    <Button className="redis-show-more" variant="ghost" size="sm" onClick={() => setShown((n) => n + SHOW_STEP)}>{tr('Pokaż więcej ({count} z {total})', { count: Math.min(SHOW_STEP, total - visible), total })}</Button>
   ) : null;
   if (map) {
     const rows = [];
@@ -220,7 +220,7 @@ function ReplyArray({ reply, command, depth }: { reply: Extract<RedisReply, { t:
     <ol data-testid="redis-reply" data-kind="array" className="rr array">
       {reply.items.slice(0, visible).map((item, i) => <li key={i}><span className="rr-index">{i + 1})</span> <Reply reply={item} command="" depth={depth + 1} /></li>)}
       {more && <li>{more}</li>}
-      {reply.length > reply.items.length && <li className="muted">{tr('… i jeszcze {count}', { count: reply.length - reply.items.length })}</li>}
+      {reply.length > reply.items.length && <li className="redis-dim">{tr('… i jeszcze {count}', { count: reply.length - reply.items.length })}</li>}
     </ol>
   );
 }

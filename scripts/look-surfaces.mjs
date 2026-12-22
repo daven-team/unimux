@@ -11,7 +11,7 @@
 // LookContext = { dataDir, scratch, project, port }
 //
 // Never touches the real profile: the check runs on the scratch data dir and home of verify-look.mjs.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { scratchHome } from './app-env.mjs';
@@ -251,6 +251,80 @@ async function openFindBar(page) {
   await waitFor(page, inCard, 10000, 'the keyboard in the first terminal');
   await page.evaluate(`(document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'F', code: 'KeyF', shiftKey: true, ctrlKey: ${!mac}, metaKey: ${mac}, bubbles: true, cancelable: true })), true)`);
   await waitFor(page, `!!document.querySelector(${js(tid('find-widget'))})`, 10000, 'the find bar');
+}
+
+// ── databases (plan 02 DS-6.4) ──
+
+/** The sample tables of the scratch Postgres and SQLite databases. */
+const LOOK_TABLE = "CREATE TABLE products (id int PRIMARY KEY, name text NOT NULL, stock int, note text); INSERT INTO products VALUES (1, 'Desk lamp', 12, NULL), (2, 'Wall shelf', 4, 'last pieces'), (3, 'Office chair', 31, NULL);";
+
+/** Starts a local test server of scripts/ and answers its port. It never holds the check open and dies with it (only its own PID). */
+async function startServer(script, args) {
+  const child = spawn(process.execPath, [script, ...args], { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
+  process.once('exit', () => { try { child.kill(); } catch { /* it already ended */ } });
+  const info = await new Promise((resolve, reject) => {
+    let buf = '';
+    const timer = setTimeout(() => reject(new Error(`${script} did not start`)), 40000);
+    child.once('exit', (code) => { clearTimeout(timer); reject(new Error(`${script} exited (${code})`)); });
+    child.stdout.on('data', (d) => { buf += d; const nl = buf.indexOf('\n'); if (nl >= 0) { clearTimeout(timer); resolve(JSON.parse(buf.slice(0, nl))); } });
+  });
+  child.stdout.destroy();
+  child.unref();
+  return info.port;
+}
+
+/** The three saved connections of the database surfaces (made once per check run): Postgres, Redis and a SQLite file. */
+let databases = null;
+const lookDatabases = (page, ctx) => (databases ??= (async () => {
+  const [pg, redis] = await Promise.all([
+    startServer('scripts/pg-test-server.mjs', ['--sql', LOOK_TABLE]),
+    startServer('scripts/redis-test-server.mjs', ['--seed', '20']),
+  ]);
+  const file = join(ctx.scratch, 'look.sqlite');
+  const { DatabaseSync } = await import('node:sqlite');
+  const sqlite = new DatabaseSync(file);
+  sqlite.exec(LOOK_TABLE);
+  sqlite.close();
+  const save = async (input) => {
+    const saved = await page.evaluate(`window.mc.db.saveConnection(${js({ tls: 'disable', ssh: null, readOnly: false, ...input })}, { keep: true })`);
+    if (!saved.ok) throw new Error(`the ${input.name} connection was not saved (${saved.error})`);
+    return saved.connection.id;
+  };
+  return {
+    pg: await save({ kind: 'postgres', name: 'look pg', color: '#3b82f6', host: '127.0.0.1', port: pg, user: 'postgres', database: 'postgres' }),
+    sqlite: await save({ kind: 'sqlite', name: 'look sqlite', host: '', port: 0, user: '', path: file, readOnly: true }),
+    redis: await save({ kind: 'redis', name: 'look redis', color: '#e5534b', host: '127.0.0.1', port: redis, user: '', dbIndex: 0 }),
+  };
+})());
+
+const DB_ROWS = `${tid('db-tree')} [role=treeitem]`;
+/** The row of the database tree named `name` (page side). */
+const dbRow = (name) => `[...document.querySelectorAll(${js(DB_ROWS)})].find((r) => r.querySelector(${js(tid('db-name'))})?.textContent === ${js(name)})`;
+const DB_TAB = `${tidStart('db-tab-')}:not([hidden])`;
+
+/** Shows the database panel with the saved connections and unfolds `connection` until its row `child` is there. */
+async function openDbPanel(page, ctx, connection, child) {
+  await openApp(page);
+  const ids = await lookDatabases(page, ctx);
+  if (!(await page.evaluate(`!!document.querySelector(${js(tid('db-panel'))})`))) await page.evaluate(`(document.querySelector(${js(tid('rail-tile-db'))}).click(), true)`);
+  await waitFor(page, `!!${dbRow(connection)}`, 20000, `the connection ${connection}`);
+  if (!(await page.evaluate(`!!${dbRow(child)}`))) await page.evaluate(`(${dbRow(connection)}.click(), true)`);
+  await waitFor(page, `!!${dbRow(child)}`, 30000, `${child} under ${connection}`);
+  await settle(page);
+  return ids;
+}
+
+/** Opens the key browser of the Redis connection and waits for its keys. */
+async function openRedisKeys(page, ctx) {
+  await openApp(page);
+  const ids = await lookDatabases(page, ctx);
+  if (await page.evaluate(`!!document.querySelector(${js(tid('redis-dialog'))})`)) {
+    await page.evaluate(`(window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })), true)`);
+    await waitFor(page, `!document.querySelector(${js(tid('redis-dialog'))})`, 10000, 'the Redis dialog closed');
+  }
+  await page.evaluate(`(window.__mc.redis.openRedisTab(${js(ids.redis)}, 'keys', 0), true)`);
+  await waitFor(page, `!!document.querySelector(${js(`${tid('redis-browser')} ${tidStart('redis-key-')}`)})`, 30000, 'the Redis keys');
+  await settle(page);
 }
 
 /** @type {Array<{ id: string; root: string; open(page: any, ctx: any): Promise<void>; check?(page: any): Promise<string[]>; allow?: string[] }>} */
@@ -597,6 +671,82 @@ export const SURFACES = [
       await openFindBar(page);
       await settle(page);
       return out;
+    },
+  },
+  {
+    // Plan 02 DS-6.4: the database panel with the unfolded Postgres connection. A folder or connection colour is the user's.
+    id: 'db',
+    root: tid('db-panel'),
+    async open(page, ctx) {
+      await openDbPanel(page, ctx, 'look pg', 'products');
+    },
+  },
+  {
+    // Plan 02 DS-6.4: a table's data with one staged edit, one new row and the selected cell.
+    id: 'db-table',
+    root: DB_TAB,
+    async open(page, ctx) {
+      await openDbPanel(page, ctx, 'look pg', 'products');
+      await page.evaluate(`(${dbRow('products')}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })), true)`);
+      const cell = `document.querySelector(${js(`${DB_TAB} ${tid('db-grid')} [aria-rowindex="3"] ${tid('db-gcell')}[data-col="1"]`)})`;
+      await waitFor(page, `!!${cell}`, 30000, 'the rows of products');
+      if (await page.evaluate(`${cell}.dataset.state !== 'changed'`)) {
+        await page.evaluate(`(${cell}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })), true)`);
+        const editor = `document.querySelector(${js(`${tid('db-cell-editor')} input`)})`;
+        await waitFor(page, `!!${editor}`, 10000, 'the cell editor');
+        await page.evaluate(`(() => {
+          const input = ${editor};
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Corner shelf');
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          return true;
+        })()`);
+        await settle(page);
+        await page.evaluate(`(${editor}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true })), true)`);
+        await waitFor(page, `${cell}?.dataset.state === 'changed'`, 10000, 'the staged cell');
+        await page.evaluate(`(document.querySelector(${js(`${DB_TAB} [data-action=add-row]`)}).click(), true)`);
+      }
+      await waitFor(page, `!!document.querySelector(${js(`${DB_TAB} ${tidStart('db-row-')}[data-state=inserted]`)})`, 10000, 'the new row');
+      await settle(page);
+    },
+  },
+  {
+    // Plan 02 DS-6.4: the connection form of a saved connection.
+    id: 'dialog-db-connection',
+    root: tid('dialog-db-connection'),
+    async open(page, ctx) {
+      await openApp(page);
+      const ids = await lookDatabases(page, ctx);
+      await openDialog(page, `{ modal: { kind: 'dbConnection', connectionId: ${js(ids.pg)} } }`, 'dialog-db-connection');
+    },
+    check: (page) => checkDialog(page, 'dialog-db-connection', ''),
+  },
+  {
+    // Plan 02 DS-6.4: the "New key" dialog of the key browser (every Redis dialog is the same frame, redis/common.tsx).
+    id: 'dialog-redis',
+    root: tid('redis-dialog'),
+    async open(page, ctx) {
+      await openRedisKeys(page, ctx);
+      await page.evaluate(`(document.querySelector(${js(tid('redis-new-key'))}).click(), true)`);
+      await waitFor(page, `!!document.querySelector(${js(tid('redis-new-name'))})`, 10000, 'the new key dialog');
+      await settle(page);
+      await sleep(200);
+    },
+    check: (page) => checkDialog(page, 'redis-dialog', 'redis-new-name'),
+  },
+  {
+    // Plan 02 DS-6.4: the key browser with a hash in the value panel. After `dialog-redis`: it closes that dialog.
+    id: 'redis',
+    root: tid('redis-browser'),
+    async open(page, ctx) {
+      await openRedisKeys(page, ctx);
+      const key = `[...document.querySelectorAll(${js(tidStart('redis-key-'))})].find((e) => e.title === 'user:1')`;
+      if (!(await page.evaluate(`!!${key}`))) {
+        await page.evaluate(`([...document.querySelectorAll(${js(tidStart('redis-folder-'))})].find((e) => e.textContent.startsWith('user')).click(), true)`);
+      }
+      await waitFor(page, `!!${key}`, 10000, 'the key user:1');
+      await page.evaluate(`(${key}.click(), true)`);
+      await waitFor(page, `!!document.querySelector(${js(tid('redis-value-key'))})`, 10000, 'the value of user:1');
+      await settle(page);
     },
   },
 ];

@@ -7,7 +7,7 @@ import { useI18n } from '../../i18n';
 import { askChoice, toast } from '../../store';
 import { resultText, whereText, withTab } from '../../redis/redisClient';
 import { openMenuAt } from '../ContextMenu';
-import { IEdit, IMore } from '../icons';
+import { Button, Field, IconButton, Input } from '../../ui';
 import { DataText, RedisDialog, TypeBadge, useOffline } from './common';
 import { HashView, ListView, SetView, StreamView, StringView, ZsetView } from './RedisValues';
 
@@ -56,17 +56,19 @@ ${where}`, [{ label: tr('Usuń'), value: 'delete', danger: true }]);
       <header data-testid="redis-value-head" className="redis-value-head">
         <TypeBadge type={info.type} />
         <DataText data={key} testId="redis-value-key" className="redis-value-key" />
-        <span className="grow" />
+        <span className="redis-grow" />
         <span className="redis-value-actions">
-          <button className="btn small ghost" title={tr('Kopiuj nazwę klucza')} onClick={copyName}>{tr('Kopiuj nazwę')}</button>
-          {!readOnly && <button data-testid="redis-rename" className="btn small ghost redis-rename" disabled={offline} onClick={() => setDialog('rename')}><IEdit /> {tr('Zmień nazwę')}</button>}
-          <button className="btn small ghost" onClick={() => props.onReload()}>{tr('Odśwież')}</button>
-          {!readOnly && <button data-testid="redis-delete-key" className="btn small danger redis-delete-key" disabled={offline} onClick={() => void remove()}>{tr('Usuń')}</button>}
+          <Button variant="ghost" size="sm" title={tr('Kopiuj nazwę klucza')} onClick={copyName}>{tr('Kopiuj nazwę')}</Button>
+          {!readOnly && <Button testId="redis-rename" variant="ghost" size="sm" icon="edit" disabled={offline} onClick={() => setDialog('rename')}>{tr('Zmień nazwę')}</Button>}
+          <Button variant="ghost" size="sm" onClick={() => props.onReload()}>{tr('Odśwież')}</Button>
+          {!readOnly && <Button testId="redis-delete-key" variant="danger" size="sm" disabled={offline} onClick={() => void remove()}>{tr('Usuń')}</Button>}
         </span>
-        <button className="btn small ghost icon redis-value-more" aria-label={tr('Więcej akcji')} title={tr('Więcej akcji')} onClick={(e) => moreMenu(e.currentTarget)}><IMore /></button>
+        <IconButton className="redis-value-more" size="sm" icon="more-horizontal" label={tr('Więcej akcji')} onClick={(e) => moreMenu(e.currentTarget)} />
       </header>
       <div className="redis-value-meta">
-        <span className="redis-meta-item">TTL: <button data-testid="redis-ttl-btn" className={`redis-ttl-btn ${readOnly ? 'static' : ''}`} disabled={readOnly || offline} onClick={() => setDialog('ttl')}>{ttl ?? tr('bez wygaśnięcia')}</button></span>
+        <span className="redis-meta-item">TTL: {readOnly
+          ? <span data-testid="redis-ttl-btn" className="redis-strong">{ttl ?? tr('bez wygaśnięcia')}</span>
+          : <Button testId="redis-ttl-btn" size="sm" icon="clock" disabled={offline} onClick={() => setDialog('ttl')}>{ttl ?? tr('bez wygaśnięcia')}</Button>}</span>
         {info.length !== undefined && <span className="redis-meta-item">{info.type === 'string' ? tr('Rozmiar: {size}', { size: formatBytes(info.length) }) : tr('Elementów: {count}', { count: info.length.toLocaleString() })}</span>}
         {info.memory !== undefined && <span className="redis-meta-item">{tr('Pamięć: {size}', { size: formatBytes(info.memory) })}</span>}
       </div>
@@ -77,7 +79,7 @@ ${where}`, [{ label: tr('Usuń'), value: 'delete', danger: true }]);
               : info.type === 'set' ? <SetView {...props} />
                 : info.type === 'zset' ? <ZsetView {...props} />
                   : info.type === 'stream' ? <StreamView {...props} />
-                    : <div className="redis-center muted">{tr('Ten typ ({type}) nie ma podglądu. Użyj konsoli.', { type: info.type ?? '?' })}</div>}
+                    : <div className="redis-center">{tr('Ten typ ({type}) nie ma podglądu. Użyj konsoli.', { type: info.type ?? '?' })}</div>}
       </div>
       {dialog === 'ttl' && <TtlDialog tabId={tabId} keyName={key} ttlMs={info.ttlMs ?? null} onClose={() => setDialog(null)} onDone={() => { setDialog(null); onChanged(key); }} />}
       {dialog === 'rename' && <RenameDialog tabId={tabId} keyName={key} onClose={() => setDialog(null)} onDone={(to) => { setDialog(null); onGone(key, to); }} />}
@@ -98,15 +100,15 @@ function TtlDialog({ tabId, keyName, ttlMs, onClose, onDone }: { tabId: string; 
   };
   return (
     <RedisDialog title={tr('Czas wygaśnięcia')} onClose={onClose} actions={<>
-      {ttlMs !== null && <button data-testid="redis-persist" className="btn small redis-persist" onClick={() => void apply(true)}>{tr('Usuń wygaśnięcie')}</button>}
-      <span className="grow" />
-      <button className="btn small" onClick={onClose}>{tr('Anuluj')}</button>
-      <button data-testid="redis-ttl-save" className="btn small primary redis-ttl-save" onClick={() => void apply(false)}>{tr('Ustaw')}</button>
+      {ttlMs !== null && <Button testId="redis-persist" size="sm" onClick={() => void apply(true)}>{tr('Usuń wygaśnięcie')}</Button>}
+      <span className="redis-grow" />
+      <Button size="sm" onClick={onClose}>{tr('Anuluj')}</Button>
+      <Button testId="redis-ttl-save" variant="primary" size="sm" onClick={() => void apply(false)}>{tr('Ustaw')}</Button>
     </>}>
-      <p className="muted">{ttlMs === null ? tr('Klucz nie wygasa.') : tr('Wygasa za {ttl}', { ttl: formatTtl(ttlMs) ?? '' })}</p>
-      <label className="field"><span>{tr('Nowy czas (sekundy lub z jednostką)')}</span>
-        <input data-testid="redis-ttl-input" className="input redis-ttl-input" autoFocus value={text} placeholder={tr('np. 60, 5m, 2h, 1d')} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void apply(false); }} />
-      </label>
+      <p className="redis-dim">{ttlMs === null ? tr('Klucz nie wygasa.') : tr('Wygasa za {ttl}', { ttl: formatTtl(ttlMs) ?? '' })}</p>
+      <Field label={tr('Nowy czas (sekundy lub z jednostką)')}>
+        <Input testId="redis-ttl-input" autoFocus value={text} placeholder={tr('np. 60, 5m, 2h, 1d')} onChange={setText} onKeyDown={(e) => { if (e.key === 'Enter') void apply(false); }} />
+      </Field>
       {error && <p className="redis-error-text" role="alert">{error}</p>}
     </RedisDialog>
   );
@@ -132,12 +134,12 @@ function RenameDialog({ tabId, keyName, onClose, onDone }: { tabId: string; keyN
   };
   return (
     <RedisDialog title={tr('Zmień nazwę klucza')} onClose={onClose} actions={<>
-      <button className="btn small" onClick={onClose}>{tr('Anuluj')}</button>
-      <button data-testid="redis-rename-save" className="btn small primary redis-rename-save" onClick={() => void apply()}>{tr('Zmień nazwę')}</button>
+      <Button size="sm" onClick={onClose}>{tr('Anuluj')}</Button>
+      <Button testId="redis-rename-save" variant="primary" size="sm" onClick={() => void apply()}>{tr('Zmień nazwę')}</Button>
     </>}>
-      <label className="field"><span>{tr('Nowa nazwa')}</span>
-        <input data-testid="redis-rename-input" className="input redis-rename-input" autoFocus value={name} spellCheck={false} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void apply(); }} />
-      </label>
+      <Field label={tr('Nowa nazwa')}>
+        <Input testId="redis-rename-input" autoFocus value={name} onChange={setName} onKeyDown={(e) => { if (e.key === 'Enter') void apply(); }} />
+      </Field>
       {error && <p className="redis-error-text" role="alert">{error}</p>}
     </RedisDialog>
   );

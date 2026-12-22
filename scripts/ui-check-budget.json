@@ -155,94 +155,6 @@
       "roleOutsideUi": 1,
       "nativeButton": 7
     },
-    "components/db/db.css": {
-      "color": 54,
-      "fontSize": 38,
-      "radius": 9,
-      "transition": 0,
-      "shadow": 2,
-      "zIndex": 5,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/db/DbConnectionEditor.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 4,
-      "roleOutsideUi": 1,
-      "nativeButton": 11
-    },
-    "components/db/DbGrid.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 1
-    },
-    "components/db/DbKindIcon.tsx": {
-      "color": 7,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/db/DbLogin.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 1,
-      "nativeButton": 2
-    },
-    "components/db/DbPanel.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 3
-    },
-    "components/db/DbTabView.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 5,
-      "roleOutsideUi": 1,
-      "nativeButton": 38
-    },
-    "components/db/SqlHistoryPanel.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 1,
-      "nativeButton": 4
-    },
     "components/detached.css": {
       "color": 1,
       "fontSize": 2,
@@ -594,105 +506,6 @@
       "modalMarkup": 0,
       "roleOutsideUi": 0,
       "nativeButton": 0
-    },
-    "components/redis/common.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 2,
-      "nativeButton": 1
-    },
-    "components/redis/redis.css": {
-      "color": 41,
-      "fontSize": 51,
-      "radius": 17,
-      "transition": 0,
-      "shadow": 3,
-      "zIndex": 2,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/redis/RedisConsole.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 1,
-      "nativeButton": 4
-    },
-    "components/redis/RedisKeyBrowser.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 13
-    },
-    "components/redis/RedisPubSub.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 8
-    },
-    "components/redis/RedisServer.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 3
-    },
-    "components/redis/RedisTabView.tsx": {
-      "color": 1,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 2
-    },
-    "components/redis/RedisValuePanel.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 11
-    },
-    "components/redis/RedisValues.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 47
     },
     "components/RemoteLogin.tsx": {
       "color": 0,
@@ -1239,6 +1052,16 @@
     "components/ContextMeter.tsx",
     "components/convExport.css",
     "components/ConvExportDialog.tsx",
+    "components/db/db.css",
+    "components/db/DbConnectionEditor.tsx",
+    "components/db/DbGrid.tsx",
+    "components/db/DbKindIcon.tsx",
+    "components/db/dbKindIcon.css",
+    "components/db/DbLogin.tsx",
+    "components/db/DbPanel.tsx",
+    "components/db/DbTabView.tsx",
+    "components/db/SqlEditor.tsx",
+    "components/db/SqlHistoryPanel.tsx",
     "components/fileDropZone.css",
     "components/FileDropZone.tsx",
     "components/findWidget.css",
@@ -1254,6 +1077,15 @@
     "components/PanelResizeHandle.tsx",
     "components/promptQueue.css",
     "components/PromptQueueBar.tsx",
+    "components/redis/common.tsx",
+    "components/redis/redis.css",
+    "components/redis/RedisConsole.tsx",
+    "components/redis/RedisKeyBrowser.tsx",
+    "components/redis/RedisPubSub.tsx",
+    "components/redis/RedisServer.tsx",
+    "components/redis/RedisTabView.tsx",
+    "components/redis/RedisValuePanel.tsx",
+    "components/redis/RedisValues.tsx",
     "components/resizeHandles.css",
     "components/roleSelect.css",
     "components/RoleSelect.tsx",
@@ -1275,6 +1107,18 @@
     "terminals/TerminalManager.ts"
   ],
   "allow": [
+    {
+      "file": "components/redis/common.tsx",
+      "counter": "roleOutsideUi",
+      "max": 1,
+      "reason": "the windowed key and item list (100k rows with aria-activedescendant); PanelList renders every child"
+    },
+    {
+      "file": "components/redis/RedisConsole.tsx",
+      "counter": "roleOutsideUi",
+      "max": 1,
+      "reason": "the command completion under the caret line: the input keeps the focus, a ui Menu would take it"
+    },
     {
       "file": "components/CommandPalette.tsx",
       "counter": "roleOutsideUi",

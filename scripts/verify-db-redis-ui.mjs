@@ -264,7 +264,7 @@ try {
   await until(`[...document.querySelectorAll('[data-testid^="redis-key-"]')].some((e) => e.title.startsWith('bin'))`, 'binary key');
   await evaluate(`[...document.querySelectorAll('[data-testid^="redis-key-"]')].find((e) => e.title.startsWith('bin')).click(), true`);
   await until(`(document.querySelector('[data-testid="redis-string-text"]')?.value ?? '') === 'de ad be ef'`, 'hex view');
-  check(await evaluate(`!!document.querySelector('[data-testid="redis-value-head"] [data-testid="redis-bin"]') && document.querySelector('[data-testid="redis-string"] [data-testid="redis-seg"] button[aria-pressed="true"]')?.textContent === 'Hex'`), 'a binary key and value show with a binary marker in the hex view');
+  check(await evaluate(`!!document.querySelector('[data-testid="redis-value-head"] [data-testid="redis-bin"]') && document.querySelector('[data-testid="redis-string"] [data-testid="redis-seg"] button[aria-checked="true"]')?.textContent === 'Hex'`), 'a binary key and value show with a binary marker in the hex view');
   await shot('binary');
 
   // ── rename with overwrite confirmation ──
