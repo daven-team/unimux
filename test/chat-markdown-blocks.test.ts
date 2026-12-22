@@ -97,6 +97,25 @@ describe('closeEmphasis', () => {
     '```ts\nconst a = **b', '- x\n  ```\n  a **b', '    a **b', '`a **b', '- **open item\n- next',
   ])('leaves %j as it is', (raw) => expect(closeEmphasis(raw)).toBe(raw));
 
+  // Just under the limit the whole text is scanned, far over it none of it is.
+  it.each([9_000, 100_000])('is done quickly with a hostile text of %i characters', (length) => {
+    const filled = (part: string) => part.repeat(Math.ceil(length / part.length)).slice(0, length);
+    // Runs of backticks that all differ in length, so none closes another.
+    let ticks = '';
+    for (let n = 1; ticks.length < length; n++) ticks += `${'`'.repeat(n)} `;
+    const texts = [filled('h'), filled(']'), filled(']('), filled('https://'), filled('*a _b ~~c '), filled('a**b '), filled('`'), filled('` `` '), ticks, filled('* '), filled(' '), filled('*'), filled('- *a\n')];
+    for (const text of texts) {
+      const started = performance.now();
+      closeEmphasis(`**x ${text}y`);
+      expect(performance.now() - started, JSON.stringify(text.slice(0, 12))).toBeLessThan(200);
+    }
+  });
+
+  it('leaves a text that is too long as it is, but not a short one after a long block', () => {
+    expect(closeEmphasis(`**${'a '.repeat(6_000)}`)).toBe(`**${'a '.repeat(6_000)}`);
+    expect(closeEmphasis(`${'- item\n'.repeat(6_000)}- **b`)).toBe(`${'- item\n'.repeat(6_000)}- **b**`);
+  });
+
   it('shows no mark at any point of a streaming text, in its live tail only', () => {
     const text = 'Some **bold words** and *slanted ones*, ~~gone~~ and ***both***.';
     const html = createBlockRenderer((raw) => marked.parse(raw) as string);

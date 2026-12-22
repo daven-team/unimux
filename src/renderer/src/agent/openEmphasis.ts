@@ -7,6 +7,10 @@ interface Mark {
   inWord: boolean;
 }
 
+/** This runs with every piece of a text the agent chooses: beyond these the marks show for a moment instead. */
+const MAX_TEXT = 10_000;
+const MAX_OPEN = 64;
+
 const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})/;
 /** A line that starts a text of its own: a list item, a heading, a table row. */
 const STARTS_TEXT = /^\s*(?:[-*+]\s|\d{1,9}[.)]\s|#{1,6}\s|\|)/;
@@ -64,9 +68,17 @@ export function closeEmphasis(raw: string): string {
   const stack: Mark[] = [];
   let end = text.length;
   let i = tailStart(lines);
+  if (text.length - i > MAX_TEXT) return raw;
   while (i < text.length) {
     const char = text[i];
     if (char === '\\') { i += 2; continue; }
+    // The address of a link, also a bare one.
+    if (char === ']' || char === 'h') {
+      ADDRESS.lastIndex = i;
+      i = ADDRESS.test(text) ? ADDRESS.lastIndex : i + 1;
+      continue;
+    }
+    if (char !== '`' && char !== '*' && char !== '_' && char !== '~') { i++; continue; }
     let next = i + 1;
     while (text[next] === char) next++;
     const count = next - i;
@@ -83,13 +95,7 @@ export function closeEmphasis(raw: string): string {
       i = close + count;
       continue;
     }
-    // The address of a link, also a bare one.
-    if (char === ']' || char === 'h') {
-      ADDRESS.lastIndex = i;
-      i = ADDRESS.test(text) ? ADDRESS.lastIndex : i + 1;
-      continue;
-    }
-    if ((char !== '*' && char !== '_' && char !== '~') || count > 3 || (char === '~' && count !== 2)) {
+    if (count > 3 || (char === '~' && count !== 2)) {
       // A single "~" is "about", unless it is the last character: it may be the first half of a mark.
       const isHalf = char === '~' && count === 1 && next === text.length && (/^$|\s/.test(text[i - 1] ?? '') || stack.at(-1)?.char === '~');
       if (isHalf) end = i;
@@ -106,6 +112,7 @@ export function closeEmphasis(raw: string): string {
       // Nothing follows yet: the first half of a closing mark, or a mark that will open.
       if (left > 0 && (/\s/.test(before) || (left < count || stack.some((m) => m.char === char)))) { end = next - left; left = 0; }
     } else if (left > 0 && canOpen) {
+      if (stack.length === MAX_OPEN) return raw;
       stack.push({ char, count: left, inWord: !BEFORE_OPEN.test(before) });
     }
     i = next;
