@@ -4,7 +4,7 @@
 //!   the caller), so an action through MCP and the same click in the UI run the same code. Each group has its module:
 //!   [`ssh`] (keys, known hosts), [`ssh_probe`] (test, installKey), [`db`] (connections), [`db_query`] (query), [`git`],
 //!   [`usage`] (limits and costs), [`threads`] (the project's Agent mode threads), [`skills`], [`mcp_servers`] (list, test),
-//!   [`agents`] (definitions, starting one).
+//!   [`agents`] (definitions, starting one), [`dashboard`] (cards and pages).
 //! - Window actions run in the main window ([`window`]): src/renderer/src/mcpApp.ts calls the same src/shared functions the
 //!   UI calls (projects, grids, SSH hosts and identities, notes, files, opening things).
 //! - Confirmations and password questions use one main-window dialog ([`confirm`]); the outcome of every change goes to the
@@ -15,6 +15,7 @@ pub mod activity;
 pub mod agents;
 pub mod caller;
 pub mod confirm;
+pub mod dashboard;
 pub mod db;
 pub mod db_query;
 pub mod git;
@@ -238,6 +239,7 @@ impl AppActions for AppBridge {
                     ("skills", _) => skills::run(me, call).await,
                     ("mcpServers", _) => mcp_servers::run(me, call).await,
                     ("agents", _) => agents::run(me, call).await,
+                    ("dashboard", _) => dashboard::run(me, call).await,
                     _ => Err(not_implemented()),
                 },
             }
@@ -245,11 +247,15 @@ impl AppActions for AppBridge {
     }
 
     fn changes(&self, def: &'static ActionDef, args: &Value) -> bool {
-        (def.group, def.action) == ("databases", "query") && db_query::changes(&self.state(), args)
+        match (def.group, def.action) {
+            ("databases", "query") => db_query::changes(&self.state(), args),
+            ("dashboard", action) => dashboard::changes(action, args),
+            _ => false,
+        }
     }
 
     /// Names what the state cannot: a key by its label and fingerprint, a known host by its address, the server of
-    /// `installKey` by its address and user; a skill, an MCP server and an agent by their names; git's asking actions by the place they
+    /// `installKey` by its address and user; a skill, an MCP server, an agent, a dashboard card or page by their names; git's asking actions by the place they
     /// act on ([`git::describe`], which refuses arguments naming two places).
     fn describe(
         &self,
@@ -287,6 +293,7 @@ impl AppActions for AppBridge {
                 ("skills", "update" | "enable" | "disable" | "delete") => Some(skills::named(&me, &arg("skillRef")).await?),
                 ("mcpServers", _) => return mcp_servers::describe(&me, &call, text),
                 ("agents", _) => return agents::describe(&me, &call, text).await,
+                ("dashboard", _) => dashboard::named(&me, &call).await,
                 ("git", _) => return git::describe(&me, &call, text).await,
                 _ => None,
             };

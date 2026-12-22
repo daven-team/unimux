@@ -1,10 +1,11 @@
 //! 1.2.8 app tools: grouped tools (`projects`, `grids`, `ssh`, `databases`, `git`, `notes`, `files`, and since 1.3.0 `usage`,
-//! `threads`, `library`, `skills`, `mcpServers` and `agents`, each with an `action` field) that let an agent manage unimux the way the user does with the mouse. The server side is here: the registry
+//! `threads`, `library`, `skills`, `mcpServers`, `agents` and `dashboard`, each with an `action` field) that let an agent manage unimux the way the user does with the mouse. The server side is here: the registry
 //! ([`registry::APP_ACTIONS`]), the schemas ([`schema`]) and the dispatch ([`AppTools::call`]): access, the secret-field
 //! fence, the argument check, pause, the user's confirmation, the 5 minute retry memory, progress, the Activity record and
 //! the late outcome of a call whose client gave up. What an action does is the app's ([`AppActions`], implemented in
 //! `unimux-app/src/mcp_app`): core actions call the registered IPC commands, window actions run in the main window.
 
+pub mod dashboard_help;
 pub mod more;
 pub mod registry;
 pub mod schema;
@@ -64,6 +65,8 @@ pub enum FieldKind {
     Short,
     /// A long text: up to 200 000 characters (a note's text, SQL, a commit message).
     Text,
+    /// A whole document: up to 524 288 characters (a dashboard page).
+    Doc,
     /// A path: 1-4096 characters.
     Path,
     /// `#rrggbb` or "" (clears).
@@ -72,6 +75,8 @@ pub enum FieldKind {
     Bool,
     /// A list of strings.
     Strings,
+    /// A JSON object, passed on as it is: what is in it checks the action.
+    Json,
     /// One of these strings.
     Choice(&'static [&'static str]),
 }
@@ -171,9 +176,9 @@ pub trait AppActions: Send + Sync + 'static {
     }
     /// A change finished after its client gave up: tell the cell's agent (its MCP inbox) and the user.
     fn late(&self, _cell: &str, _group: &str, _action: &str, _target: &str, _outcome: &Result<Value, OpError>) {}
-    /// A [`Gate::Read`] action whose arguments make it a change (a `databases query` that is not read-only). It then runs
-    /// as one: blocked while paused, finished when its client gives up, a retry gets its outcome, recorded in Activity. Its
-    /// handler asks the user itself.
+    /// A [`Gate::Read`] action whose arguments make it a change (a `databases query` that is not read-only, `dashboard pages`
+    /// that does more than list). It then runs as one: blocked while paused, finished when its client gives up, a retry gets
+    /// its outcome, recorded in Activity. Its handler asks the user itself.
     fn changes(&self, _def: &'static ActionDef, _args: &Value) -> bool {
         false
     }

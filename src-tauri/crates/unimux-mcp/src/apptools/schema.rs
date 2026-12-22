@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 
 use serde_json::{Map, Value, json};
 
+use super::dashboard_help::CARDS_HELP;
 use super::registry::{APP_ACTIONS, GROUPS, GroupDef, field_doc};
 use super::{ActionDef, FieldKind};
 use crate::zod::{self, Pattern, Schema};
@@ -20,6 +21,9 @@ const COLOR: Pattern = Pattern { source: "^(#[0-9a-fA-F]{6})?$", test: is_color_
 /// Longest text field (a note's text: NOTE_LIMITS.text).
 pub const TEXT_MAX: f64 = 200_000.0;
 
+/// Longest document field (a dashboard page; the dashboard counts its bytes).
+pub const DOC_MAX: f64 = 524_288.0;
+
 fn zod_of(kind: FieldKind) -> Schema {
     match kind {
         FieldKind::Id => zod::string().min(1.0).max(128.0),
@@ -27,11 +31,13 @@ fn zod_of(kind: FieldKind) -> Schema {
         FieldKind::Name => zod::string().trim().min(1.0).max(140.0),
         FieldKind::Short => zod::string().max(2000.0),
         FieldKind::Text => zod::string().max(TEXT_MAX),
+        FieldKind::Doc => zod::string().max(DOC_MAX),
         FieldKind::Path => zod::string().min(1.0).max(4096.0),
         FieldKind::Color => zod::string().regex(COLOR),
         FieldKind::Int => zod::int(),
         FieldKind::Bool => zod::boolean(),
         FieldKind::Strings => zod::array(zod::string().max(4096.0)).max(1000.0),
+        FieldKind::Json => zod::unknown(),
         FieldKind::Choice(values) => zod::enumeration(values),
     }
 }
@@ -41,6 +47,7 @@ fn json_of(kind: FieldKind) -> Map<String, Value> {
         FieldKind::Int => json!({ "type": "integer" }),
         FieldKind::Bool => json!({ "type": "boolean" }),
         FieldKind::Strings => json!({ "type": "array", "items": { "type": "string" } }),
+        FieldKind::Json => json!({ "type": "object" }),
         FieldKind::Choice(values) => json!({ "type": "string", "enum": values }),
         _ => json!({ "type": "string" }),
     };
@@ -125,7 +132,8 @@ pub fn group_tool(name: &str) -> Option<&'static Value> {
     group_tools().iter().find(|t| t["name"] == name)
 }
 
-/// The `help` text of a group: one line per action with its fields, the gates and one example.
+/// The `help` text of a group: one line per action with its fields, the gates and one example (for `dashboard` the card
+/// bodies too).
 pub fn help(group: &str) -> Option<String> {
     let g = GROUPS.iter().find(|g| g.name == group)?;
     let mut lines = vec![g.intro.to_string()];
@@ -135,6 +143,9 @@ pub fn help(group: &str) -> Option<String> {
             _ => "",
         };
         lines.push(format!("{}{note}", signature(d)));
+    }
+    if group == "dashboard" {
+        lines.push(CARDS_HELP.to_string());
     }
     lines.push(format!("A denied confirmation returns {{\"denied\":true}}: tell the user, do not retry. Example: {}", g.example));
     Some(lines.join("\n"))

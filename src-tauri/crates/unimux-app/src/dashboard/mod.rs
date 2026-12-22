@@ -17,6 +17,7 @@ use unimux_ipc::{Events, Scope};
 use crate::context::AppContext;
 use crate::lifecycle::wind_down::phase;
 
+pub mod actor;
 pub mod scheme;
 
 /// The results of refresh scripts wait this long, so that they are saved together.

@@ -14,7 +14,7 @@ use crate::fake::FakeAutomation;
 use crate::host::{McpTools, plain_ctx};
 use crate::tools::{CallError, ToolHost};
 
-const GROUP_NAMES: [&str; 13] = [
+const GROUP_NAMES: [&str; 14] = [
     "projects",
     "grids",
     "ssh",
@@ -28,6 +28,7 @@ const GROUP_NAMES: [&str; 13] = [
     "skills",
     "mcpServers",
     "agents",
+    "dashboard",
 ];
 
 fn state() -> Value {
@@ -80,6 +81,7 @@ fn every_action_is_unique_and_documented_by_its_group() {
                         super::FieldKind::Int => "integer",
                         super::FieldKind::Bool => "boolean",
                         super::FieldKind::Strings => "array",
+                        super::FieldKind::Json => "object",
                         _ => "string",
                     };
                     assert_eq!(json_type(k), json_type(kind), "{}.{name}", d.group);
@@ -192,7 +194,7 @@ async fn more_search_describe_and_call() {
     // Without words: every group the list leaves out, never one it has nor the 1.2.8 aliases.
     let all = more(json!({ "action": "search" })).await.unwrap();
     let all = all["tools"].as_array().unwrap().clone();
-    assert_eq!(names(&all), ["ssh", "databases", "git", "files", "threads", "skills", "mcpServers", "agents"]);
+    assert_eq!(names(&all), ["ssh", "databases", "git", "files", "threads", "skills", "mcpServers", "agents", "dashboard"]);
     assert!(all.iter().all(|t| t["summary"].as_str().unwrap().chars().count() <= 143), "{all:?}");
     let ssh = more(json!({ "action": "describe", "name": "ssh" })).await.unwrap();
     assert_eq!(ssh["help"], json!(schema::help("ssh")));
@@ -365,6 +367,33 @@ async fn help_explains_a_group_with_its_actions() {
     let text = r["text"].as_str().unwrap();
     assert!(text.starts_with("One create_grid call") && text.contains("restore {archivedId}"), "{text}");
     assert_eq!(call(&tools, "plain", "help", json!({ "topic": "tasks" })).await.unwrap()["topic"], "tasks");
+}
+
+/// 1.3.0: the cards of an agent come as JSON, a page as one long text; `help` shows what a card can be.
+#[test]
+fn the_dashboard_group_lists_its_actions_and_takes_json_bodies() {
+    let find = super::find;
+    assert!(super::is_group("dashboard"));
+    assert_eq!(schema::action_names("dashboard"), ["list", "add", "update", "move", "resize", "remove", "pages"]);
+    let add = schema::action_schema(find("dashboard", "add").unwrap());
+    let card = json!({"action":"add","title":"T","request":"r","size":"wide","body":{"kind":"text","markdown":"x"}});
+    assert_eq!(add.parse(&card).unwrap()["body"], card["body"]);
+    assert!(add.parse(&json!({"action":"add","title":"T","request":"r","size":"huge","body":{}})).is_err());
+    assert_eq!(schema::group_tool("dashboard").unwrap()["inputSchema"]["properties"]["body"]["type"], "object");
+    let pages = schema::action_schema(find("dashboard", "pages").unwrap());
+    let page = |chars: usize| json!({"action":"pages","op":"create","title":"T","content":"x".repeat(chars)});
+    assert!(pages.parse(&page(524_288)).is_ok() && pages.parse(&page(524_289)).is_err());
+    let help = schema::help("dashboard").unwrap();
+    assert!(help.contains("pages {op") && help.contains("\"kind\":\"table\""), "{help}");
+}
+
+#[tokio::test]
+async fn help_explains_the_chart_format() {
+    let (_automation, _app, tools) = setup();
+    let r = call(&tools, "plain", "help", json!({ "topic": "charts" })).await.unwrap();
+    for kind in ["bar", "line", "area", "donut", "stackedBar"] {
+        assert!(r["text"].as_str().unwrap().contains(&format!("type: {kind}\n")), "{kind}: {r}");
+    }
 }
 
 #[tokio::test]

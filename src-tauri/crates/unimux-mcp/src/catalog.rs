@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 
 use serde_json::{Map, Value, json};
 
+use crate::apptools::dashboard_help::CHARTS_HELP;
 use crate::apptools::more::more_tool;
 use crate::apptools::{GROUPS, THREAD_ACTOR_PREFIX, schema};
 
@@ -739,13 +740,13 @@ impl CatalogVariant {
 pub const DIRECT_GROUPS_CODEX: &[&str] = &["projects", "grids", "library", "usage"];
 /// The groups a Claude agent finds behind `unimux_more`: those that do not fit the token budget (spec 3.9, at most 15 % over
 /// 1.2.8; the test `catalog_variants_fit_the_budget`). A new group belongs here unless the budget holds with it listed.
-pub static CLAUDE_DEFERRED_GROUPS: &[&str] = &["mcpServers", "skills", "threads", "agents"];
+pub static CLAUDE_DEFERRED_GROUPS: &[&str] = &["mcpServers", "skills", "threads", "agents", "dashboard"];
 /// 1.2.8 groups that stay callable and are in no variant: `library` does their work.
 const ALIAS_GROUPS: &[&str] = &["notes"];
 
 pub type HelpText = fn() -> String;
 /// `help` topics that are neither a team topic nor a group: (topic, its text).
-pub static EXTRA_HELP_TOPICS: &[(&str, HelpText)] = &[];
+pub static EXTRA_HELP_TOPICS: &[(&str, HelpText)] = &[("charts", || CHARTS_HELP.to_string())];
 
 /// The text of an [`EXTRA_HELP_TOPICS`] topic.
 pub fn extra_help(topic: &str) -> Option<String> {

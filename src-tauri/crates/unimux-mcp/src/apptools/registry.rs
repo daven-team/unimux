@@ -7,7 +7,7 @@
 
 use super::{ActionDef, Field, FieldKind, Gate, Runs};
 
-use FieldKind::{Bool, Choice, Color, Id, Int, Name, Path, Ref, Short, Strings, Text};
+use FieldKind::{Bool, Choice, Color, Doc, Id, Int, Json, Name, Path, Ref, Short, Strings, Text};
 
 /// One group tool: its name, what the agent reads in tools/list and one example for `help`.
 pub struct GroupDef {
@@ -81,6 +81,11 @@ pub static GROUPS: &[GroupDef] = &[
         name: "agents",
         intro: "The user's agents: definitions, and starting one as an Agent mode thread (limits apply; the user may be asked).",
         example: "{\"action\":\"start\",\"agentRef\":\"unimux:reviewer\",\"prompt\":\"Review the last commit.\"}",
+    },
+    GroupDef {
+        name: "dashboard",
+        intro: "Dashboard cards and pages you own; the user sees them on the Dashboard page. Cards: stat, numbers, chart, table, text. Pages: Markdown or HTML. You can change only what you added. help {topic:\"charts\"} explains the chart format.",
+        example: "{\"action\":\"add\",\"title\":\"Open PRs\",\"request\":\"show open PRs\",\"size\":\"small\",\"body\":{\"kind\":\"stat\",\"value\":7,\"caption\":\"open pull requests\"}}",
     },
 ];
 
@@ -220,6 +225,9 @@ const SKILL_SCOPES: &[&str] = &["project", "user"];
 const MCP_TRANSPORTS: &[&str] = &["stdio", "http"];
 /// Full access is the user's to give.
 const AGENT_PERMISSIONS: &[&str] = &["ask", "auto"];
+const CARD_SIZES: &[&str] = &["small", "wide", "tall", "large", "full", "fullTall"];
+const PAGE_OPS: &[&str] = &["list", "create", "update", "remove"];
+const PAGE_FORMATS: &[&str] = &["markdown", "html"];
 
 /// The folder of a git action: the caller's own unless one of these names another.
 const GIT_AT: [Field; 2] = [opt("projectId", Id), opt("path", Path)];
@@ -574,6 +582,45 @@ pub static APP_ACTIONS: &[ActionDef] = &[
     once("agents", "start", C, &[req("agentRef", Id), req("prompt", Text), opt("projectId", Short)]),
     write("agents", "stop", C, &[req("threadId", Id)]),
     read("agents", "status", C, &[opt("threadId", Id)]),
+    // ── dashboard (the core: DashboardService); an agent changes only its own cards and pages ──
+    read("dashboard", "list", C, &[opt("projectId", Id)]),
+    once(
+        "dashboard",
+        "add",
+        C,
+        &[
+            req("title", Name),
+            req("request", Short),
+            req("size", Choice(CARD_SIZES)),
+            req("body", Json),
+            opt("projectId", Id),
+            opt("position", Int),
+        ],
+    ),
+    write(
+        "dashboard",
+        "update",
+        C,
+        &[req("cardId", Id), opt("title", Name), opt("request", Short), opt("size", Choice(CARD_SIZES)), opt("body", Json)],
+    ),
+    write("dashboard", "move", C, &[req("cardId", Id), req("position", Int)]),
+    write("dashboard", "resize", C, &[req("cardId", Id), req("size", Choice(CARD_SIZES))]),
+    write("dashboard", "remove", C, &[req("cardId", Id)]),
+    // A read here; every op but `list` is a change (`AppActions::changes`).
+    read(
+        "dashboard",
+        "pages",
+        C,
+        &[
+            req("op", Choice(PAGE_OPS)),
+            opt("pageId", Id),
+            opt("title", Name),
+            opt("format", Choice(PAGE_FORMATS)),
+            opt("content", Doc),
+            opt("main", Bool),
+            opt("projectId", Id),
+        ],
+    ),
 ];
 
 /// What the agent reads about a field in the group schema: the group's own words where a shared name means something else
@@ -599,6 +646,7 @@ pub fn field_doc(group: &str, name: &str) -> Option<&'static str> {
         ("agents", "mcpServers") => "names from mcpServers list",
         ("agents", "tools") => "allowed tools (default all)",
         ("agents", "threadId") => "from start",
+        ("dashboard", "body") => "{kind:stat|numbers|chart|table|text, ...}, see help",
         _ => return name_doc(name),
     })
 }
@@ -653,6 +701,15 @@ fn name_doc(name: &str) -> Option<&'static str> {
         "serverId" => "ID from mcpServers list",
         "askEnv" => "names of secret variables the user fills in",
         "askHeaders" => "http: names of headers the user fills in",
+        "cardId" => "card ID from dashboard list",
+        "request" => "the user's words that asked for this card",
+        "size" => "small 1x1, wide 2x1, tall 1x2, large 2x2, full 4x2, fullTall 4x4",
+        "position" => "0-based place among the cards",
+        "op" => "pages operation",
+        "pageId" => "page ID from pages list",
+        "format" => "markdown or html (html shows in a sandbox, scripts off until the user runs it)",
+        "content" => "page text, up to 512 KB",
+        "main" => "open this page first",
         _ => return None,
     })
 }
