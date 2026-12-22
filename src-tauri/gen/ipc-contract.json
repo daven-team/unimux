@@ -6,19 +6,20 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 273,
-  "invokeMethods": 226,
-  "sendMethods": 44,
+  "methods": 289,
+  "invokeMethods": 241,
+  "sendMethods": 45,
   "syncMembers": 3,
-  "channels": 240,
-  "invokeChannels": 196,
-  "sendChannels": 44,
-  "events": 52
+  "channels": 256,
+  "invokeChannels": 211,
+  "sendChannels": 45,
+  "events": 54
  },
  "ports": [
   "mc:pty-port",
   "mc:sftp-port",
-  "mc:db-port"
+  "mc:db-port",
+  "mc:chat-port"
  ],
  "channels": {
   "accounts:acceptSwitch": {
@@ -236,6 +237,118 @@
    "domain": "files",
    "methods": [
     "getChangelog"
+   ]
+  },
+  "chat:archive": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.archive"
+   ]
+  },
+  "chat:close": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.close"
+   ]
+  },
+  "chat:diagnostics": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.diagnostics"
+   ]
+  },
+  "chat:interrupt": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.interrupt"
+   ]
+  },
+  "chat:limits": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.limits"
+   ]
+  },
+  "chat:list": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.list"
+   ]
+  },
+  "chat:models": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.models"
+   ]
+  },
+  "chat:queue": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.setQueue"
+   ]
+  },
+  "chat:read": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.read"
+   ]
+  },
+  "chat:rename": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.rename"
+   ]
+  },
+  "chat:respond": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.respond"
+   ]
+  },
+  "chat:send": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.send"
+   ]
+  },
+  "chat:setModel": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.setModel"
+   ]
+  },
+  "chat:setPermission": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.setPermission"
+   ]
+  },
+  "chat:start": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.start"
+   ]
+  },
+  "chat:visible": {
+   "kind": "send",
+   "domain": "chat",
+   "methods": [
+    "chat.visible"
    ]
   },
   "cli:openDocs": {
@@ -2326,6 +2439,33 @@
      "optional": false
     }
    ]
+  },
+  {
+   "name": "chat:threads",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "change",
+     "type": "ThreadsChange",
+     "optional": false
+    }
+   ]
+  },
+  {
+   "name": "chat:limits",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "provider",
+     "type": "ProviderId",
+     "optional": false
+    },
+    {
+     "name": "windows",
+     "type": "LimitWindow[]",
+     "optional": false
+    }
+   ]
   }
  ],
  "methods": [
@@ -2759,6 +2899,285 @@
    "params": [],
    "returns": "Promise<{ ok: boolean }>",
    "call": "t.invoke('ledger:reset')"
+  },
+  {
+   "path": "chat.start",
+   "kind": "invoke",
+   "channel": "chat:start",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "req",
+     "type": "StartThreadRequest",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{ thread: ChatThread }>>",
+   "call": "t.invoke('chat:start', req)"
+  },
+  {
+   "path": "chat.send",
+   "kind": "invoke",
+   "channel": "chat:send",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "input",
+     "type": "UserInput",
+     "optional": false
+    },
+    {
+     "name": "mode",
+     "type": "SendMode",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:send', threadId, input, mode)"
+  },
+  {
+   "path": "chat.setQueue",
+   "kind": "invoke",
+   "channel": "chat:queue",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "items",
+     "type": "QueuedMessage[]",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:queue', threadId, items)"
+  },
+  {
+   "path": "chat.interrupt",
+   "kind": "invoke",
+   "channel": "chat:interrupt",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:interrupt', threadId)"
+  },
+  {
+   "path": "chat.respond",
+   "kind": "invoke",
+   "channel": "chat:respond",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "requestId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "decision",
+     "type": "ApprovalDecision",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:respond', requestId, decision)"
+  },
+  {
+   "path": "chat.close",
+   "kind": "invoke",
+   "channel": "chat:close",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:close', threadId)"
+  },
+  {
+   "path": "chat.setModel",
+   "kind": "invoke",
+   "channel": "chat:setModel",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "model",
+     "type": "string | null",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:setModel', threadId, model)"
+  },
+  {
+   "path": "chat.setPermission",
+   "kind": "invoke",
+   "channel": "chat:setPermission",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "level",
+     "type": "PermissionLevel",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:setPermission', threadId, level)"
+  },
+  {
+   "path": "chat.list",
+   "kind": "invoke",
+   "channel": "chat:list",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "filter",
+     "type": "ThreadFilter",
+     "optional": true
+    }
+   ],
+   "returns": "Promise<ChatThread[]>",
+   "call": "t.invoke('chat:list', filter)"
+  },
+  {
+   "path": "chat.read",
+   "kind": "invoke",
+   "channel": "chat:read",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "cursor",
+     "type": "string | null",
+     "optional": true
+    }
+   ],
+   "returns": "Promise<ChatResult<{ page: ThreadPage }>>",
+   "call": "t.invoke('chat:read', threadId, cursor)"
+  },
+  {
+   "path": "chat.rename",
+   "kind": "invoke",
+   "channel": "chat:rename",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "title",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:rename', threadId, title)"
+  },
+  {
+   "path": "chat.archive",
+   "kind": "invoke",
+   "channel": "chat:archive",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "archived",
+     "type": "boolean",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:archive', threadId, archived)"
+  },
+  {
+   "path": "chat.models",
+   "kind": "invoke",
+   "channel": "chat:models",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "provider",
+     "type": "ProviderId",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ModelInfo[]>",
+   "call": "t.invoke('chat:models', provider)"
+  },
+  {
+   "path": "chat.limits",
+   "kind": "invoke",
+   "channel": "chat:limits",
+   "domain": "chat",
+   "params": [],
+   "returns": "Promise<Record<ProviderId, LimitWindow[]>>",
+   "call": "t.invoke('chat:limits')"
+  },
+  {
+   "path": "chat.diagnostics",
+   "kind": "invoke",
+   "channel": "chat:diagnostics",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<string>",
+   "call": "t.invoke('chat:diagnostics', threadId)"
+  },
+  {
+   "path": "chat.visible",
+   "kind": "send",
+   "channel": "chat:visible",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string | null",
+     "optional": false
+    }
+   ],
+   "returns": "void",
+   "call": "t.send('chat:visible', threadId)"
   },
   {
    "path": "providers.list",

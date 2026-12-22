@@ -7,7 +7,7 @@ use unimux_core::dev_overrides::DevOverrides;
 use unimux_core::startup_timing::{StartupLog, StartupTimer};
 
 /// An app context on a scratch data dir; dropping it stops its saver.
-struct TestContext {
+pub(crate) struct TestContext {
     ctx: Arc<AppContext>,
     _dir: tempfile::TempDir,
 }
@@ -25,7 +25,7 @@ impl Drop for TestContext {
     }
 }
 
-fn test_context_with(overrides: DevOverrides, state: Value) -> TestContext {
+pub(crate) fn test_context_with(overrides: DevOverrides, state: Value) -> TestContext {
     let dir = tempfile::tempdir().unwrap();
     let ctx = AppContext::new(
         dir.path().to_path_buf(),

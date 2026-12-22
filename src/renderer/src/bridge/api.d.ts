@@ -29,6 +29,8 @@ import type { AgentPromptOutcome, AgentPromptRequest } from '../../../shared/age
 import type { McpAppApi, McpAppRequest, McpConfirmRequest, McpSecretRequest } from '../../../shared/mcpApp';
 import type { FeatureFlags } from '../../../shared/features';
 import type { LedgerApi, LedgerChange } from '../../../shared/usageLedger';
+import type { ChatApi, ThreadsChange } from '../../../shared/chat';
+import type { LimitWindow } from '../../../shared/usage';
 import type { BlockEntry, LatestVersion, ProviderId, ProviderSignInState, ProviderView } from '../../../shared/providers';
 
 export type DetachResult = { ok: true; id: string } | { ok: false; error: string };
@@ -399,6 +401,14 @@ export interface McApi {
   ledger: LedgerApi;
   /** The ledger got records (at most once per 15 s): the sessions and threads whose cost changed. */
   on(channel: 'ledger:changed', cb: (change: LedgerChange) => void): () => void;
+
+  // ---- chat (1.3.0) ----
+  /** Agent mode: threads with provider CLIs; their events arrive on the 'mc:chat-port' MessagePort (ChatWireBatch). */
+  chat: ChatApi;
+  /** Threads changed or are gone (at most once per 100 ms). */
+  on(channel: 'chat:threads', cb: (change: ThreadsChange) => void): () => void;
+  /** A provider reported its limits. */
+  on(channel: 'chat:limits', cb: (provider: ProviderId, windows: LimitWindow[]) => void): () => void;
 }
 
 declare global {

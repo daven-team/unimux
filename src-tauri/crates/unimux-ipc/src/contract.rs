@@ -67,12 +67,12 @@ mod tests {
         // files from the OS adds app:takeOpenFiles and the app:open-files event; the menu bar adds dialog:openFile, local:saveAs,
         // window:setZoom and window:toggleFullscreen; 1.2.8's unimux tools for agents add the main window's answers
         // (mcp:app-ready, mcp:app-action:done, mcp:confirm:answer, mcp:secret:answer) and the mcp:app-action, mcp:confirm and
-        // mcp:secret events.
-        assert_eq!(c.channels.len(), 229);
-        assert_eq!(c.channels.values().filter(|x| x.kind == ChannelKind::Invoke).count(), 185);
-        assert_eq!(c.channels.values().filter(|x| x.kind == ChannelKind::Send).count(), 44);
-        assert_eq!(c.method_count(), 259);
-        assert_eq!(c.events.len(), 49);
+        // mcp:secret events. 1.3.0 adds app:features, the providers, ledger and chat domains and their events.
+        assert_eq!(c.channels.len(), 256);
+        assert_eq!(c.channels.values().filter(|x| x.kind == ChannelKind::Invoke).count(), 211);
+        assert_eq!(c.channels.values().filter(|x| x.kind == ChannelKind::Send).count(), 45);
+        assert_eq!(c.method_count(), 286);
+        assert_eq!(c.events.len(), 54);
         assert!(c.has_event("app:open-files"));
         assert!(c.has_event("state:changed"));
         assert_eq!(c.channel("db:pg").unwrap().methods.len(), 14);

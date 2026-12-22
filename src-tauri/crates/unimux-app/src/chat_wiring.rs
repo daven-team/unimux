@@ -37,13 +37,13 @@ const FAKE_ENV: [&str; 3] = ["UNIMUX_FAKE_SCENARIO", "UNIMUX_FAKE_SCENARIO_FILE"
 
 /// The chat service of this run, made on the first call. The caller checks `ctx.features.on(FeatureId::AgentMode)` first.
 /// Reads the thread index and tidies the chat folder, so not on the main thread.
-#[cfg_attr(not(test), allow(dead_code, reason = "AG-1.11: the chat channels and the chat port"))]
 pub fn ensure_chat(ctx: &Arc<AppContext>) -> Arc<ChatService> {
     ctx.chat
         .get_or_init(|| {
             let chat = ChatService::new(Arc::new(AppChatDeps::new(ctx)), ctx.data_dir.clone());
             chat.startup_sweep();
             register_shutdown(ctx, &chat);
+            crate::commands::chat::connect(ctx, &chat);
             chat
         })
         .clone()
@@ -274,4 +274,4 @@ impl ChatDeps for AppChatDeps {
 
 #[cfg(test)]
 #[path = "chat_wiring_tests.rs"]
-mod tests;
+pub(crate) mod tests;
