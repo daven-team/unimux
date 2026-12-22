@@ -1,6 +1,6 @@
 // Saved data for the scripts that open Agent mode on existing threads (verify-chat.mjs, perf-chat.mjs): a state.json and
 // threads in the formats of `src/shared/chat.ts`. The app must not run on the folder meanwhile.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const js = JSON.stringify;
@@ -20,6 +20,12 @@ export function seedState(dataDir, { projectPath, settings = {} }) {
     settings: { language: 'en', fontSize: 13, shell: process.platform === 'win32' ? 'cmd' : 'zsh', lastProfileId: 'shell', backgroundLoad: 'off', ...settings },
   }));
   return { projectId: PROJECT_ID };
+}
+
+/** The user said yes to these folders (`unimux-chat/src/trust.rs`): agents start in them without a question. */
+export function seedTrust(dataDir, ...folders) {
+  mkdirSync(dataDir, { recursive: true });
+  writeFileSync(join(dataDir, 'trusted-folders.json'), js({ version: 1, folders: folders.map((folder) => realpathSync.native(folder)) }));
 }
 
 /** The Markdown of the message at `index`; every tenth has a code block. */
