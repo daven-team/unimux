@@ -22,7 +22,7 @@
 .chat-command__cwd { overflow: hidden; color: var(--text-muted); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
 .chat-command__text { max-height: 160px; overflow-y: auto; color: var(--text-primary); white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-output { max-height: 480px; margin: 0; padding: var(--space-4) var(--space-5); overflow: auto; border-top: 1px solid var(--border-subtle); background: var(--surface-chrome); color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.65; white-space: pre; }
-.chat-output:focus-visible, .chat-subagent__text:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.chat-output:focus-visible, .chat-subagent__text:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
 
 .chat-files { margin: 0; padding: 0; list-style: none; }
 .chat-file + .chat-file { border-top: 1px solid var(--border-subtle); }
@@ -41,7 +41,7 @@ span.chat-file__path { padding-left: var(--space-4); }
 /* The lines of DiffLines (gitPanel.css, findWidget.css) in the colours of the chat. */
 .chat-diff { border-top: 1px solid var(--border-subtle); background: var(--surface-chrome); }
 .chat-diff .git-diff { max-height: 420px; padding: var(--space-2) 0; zoom: 1; font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.65; }
-.chat-diff .git-diff:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.chat-diff .git-diff:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .chat-diff .git-diff-line .ln { color: var(--text-muted); }
 .chat-diff .git-diff-line .code { color: var(--text-secondary); }
 .chat-diff .git-diff-line.add, .chat-diff .git-diff-line.add .code { color: var(--text-primary); }

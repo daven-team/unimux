@@ -12,7 +12,6 @@ import { installErrorReporting } from './errorReport';
 import './agent/chatPort';
 import './agent/chatBoot';
 import './theme/tokens.css';
-import './theme/legacy.css';
 import './styles.css';
 import './components/statusStyles.css';
 import { watchSpinners } from '../../shared/spinSync';

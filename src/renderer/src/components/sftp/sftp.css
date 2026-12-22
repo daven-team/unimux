@@ -68,11 +68,11 @@
 .sftp-list { position: relative; flex: 1; min-height: 0; overflow: auto; outline: none; }
 /* A background only for the selection, tinted while the list has the focus; the keyboard focus is a 1px line on its row,
    shown only while the keyboard is used (on the list itself while no row has it). */
-.sftp-list:focus-visible:not(:has(.sftp-row.focus)) { outline: 1px solid var(--accent); outline-offset: -1px; }
+.sftp-list:focus-visible:not(:has(.sftp-row.focus)) { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .sftp-list .sftp-row:hover, .sftp-list .sftp-uprow:hover { background: var(--surface-hover); }
 .sftp-list .sftp-row.on { background: var(--surface-active); color: var(--text-primary); }
 .sftp-list:focus .sftp-row.on { background: var(--accent-soft); }
-.sftp-list:focus-visible .sftp-row.focus { outline: 1px solid var(--accent); outline-offset: -1px; }
+.sftp-list:focus-visible .sftp-row.focus { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .sftp-list .sftp-row.unsafe { opacity: .45; }
 .sftp-list .sftp-row.drop, .sftp-list .sftp-uprow.drop, .sftp-list.drop { outline: 1px solid var(--accent); outline-offset: -1px; background: var(--accent-soft); }
 .sftp-uprow .sftp-name { color: var(--text-secondary); }
@@ -115,10 +115,9 @@
 
 /* ── the transfer queue: a flex basis only, so a short window shrinks it (down to 110px) and the panes keep 200px ── */
 .sftp-transfers { position: relative; display: flex; flex: 0 1 var(--sftp-transfers-height, 220px); flex-direction: column; min-height: 110px; border-top: 1px solid var(--border-subtle); background: var(--surface-card); }
-.sftp-splitter { position: absolute; left: 0; right: 0; top: -4px; z-index: 1; height: 7px; cursor: row-resize; touch-action: none; }
+.sftp-splitter { position: absolute; left: 0; right: 0; top: -4px; z-index: 1; height: 7px; cursor: row-resize; touch-action: none; outline: none; }
 .sftp-splitter::after { content: ''; position: absolute; left: 0; right: 0; top: 2px; height: 3px; background: transparent; transition: background-color var(--dur-fast) var(--ease-standard); }
 .sftp-splitter:hover::after, .sftp-splitter:focus-visible::after, .sftp-splitter.dragging::after { background: var(--accent); }
-.sftp-splitter:focus-visible { outline: none; }
 @media (prefers-reduced-motion: reduce) { .sftp-splitter::after { transition: none; } }
 .sftp-transfers-head { display: flex; flex: none; align-items: center; gap: var(--space-5); box-sizing: border-box; min-width: 0; min-height: var(--panel-head-h); padding: 0 var(--space-5); font-size: var(--text-sm); }
 .sftp-transfers-head > strong { color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-semibold); }

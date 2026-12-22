@@ -1,5 +1,5 @@
 /* Menu: rows --control-h-md high with --radius-sm on the popover surface (--radius-lg, --shadow-popover). A floating menu
-   is fixed at its place, above the page and legacy layers (--z-dropdown); while it is measured it is hidden. No motion.
+   is fixed at its place, above the page (--z-dropdown); while it is measured it is hidden. No motion.
    Every hover and focus rule has an .is-hover / .is-focus twin for the gallery. */
 .ui-menu {
   display: flex; flex-direction: column; box-sizing: border-box;

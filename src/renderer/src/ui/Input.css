@@ -21,7 +21,7 @@
   border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring);
 }
 
-.ui-input[aria-invalid="true"], .ui-input.is-invalid { border-color: var(--status-danger); }
+.ui-input[aria-invalid="true"] { border-color: var(--status-danger); }
 
 .ui-input:disabled, .ui-input.is-disabled { opacity: .45; cursor: default; }
 

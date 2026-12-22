@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { decodeDashboard, emptyDashboard, type ApplyResult, type Card, type Dashboard, type UserChange } from '../src/shared/dashboard';
+import { CARD_SPANS, decodeDashboard, emptyDashboard, type ApplyResult, type Card, type Dashboard, type UserChange } from '../src/shared/dashboard';
 import { translate } from '../src/shared/i18n';
 import { axeViolations, mount, type Mounted } from './helpers/dom';
 
@@ -163,9 +163,11 @@ describe('CardView', () => {
 });
 
 describe('the grid', () => {
-  it('places sizes on the 4-column grid', () => {
-    expect(view.cardGridStyle('fullTall')).toEqual({ gridColumn: 'span 4', gridRow: 'span 4' });
-    expect(view.cardGridStyle('wide')).toEqual({ gridColumn: 'span 2', gridRow: 'span 1' });
+  it('gives a card its rows inline and its columns from the style sheet', () => {
+    expect(view.cardGridStyle('fullTall')).toEqual({ gridRow: 'span 4' });
+    expect(view.cardGridStyle('wide')).toEqual({ gridRow: 'span 1' });
+    const css = readFileSync('src/renderer/src/dashboard/dashboard.css', 'utf8');
+    for (const { cols } of Object.values(CARD_SPANS)) if (cols > 1) expect(css).toContain(`\n.dash-slot[data-cols='${cols}'] { grid-column: span ${cols}; }`);
   });
   it('turns a drop next to a card into a position', () => {
     // A move takes the card out first, so what follows it shifts by one.

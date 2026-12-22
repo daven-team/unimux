@@ -5,7 +5,8 @@
 //   node scripts/ui-check.mjs            exit 1 when any file is over its budget
 //   node scripts/ui-check.mjs --write    lower the budget to the current counts (refuses when anything is over)
 //   node scripts/ui-check.mjs --init     write the first budget (only when the file does not exist)
-//   node scripts/ui-check.mjs --release  also check the release targets (colour total, justified colour literals)
+//   node scripts/ui-check.mjs --release  also check the release targets (colour total, justified colour literals, no dead
+//                                        classes); since 1.3.0 `release.enforced` makes every run do it
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -322,6 +323,46 @@ export function checkBudget(scan, budget) {
   return { over, totals };
 }
 
+/** Classes a library sets on its own elements: xterm, CodeMirror and its highlighter. */
+const LIBRARY_CLASS_RE = /^(?:xterm|cm|tok)(?:-|$)/;
+
+/** Class names used in the selectors of a stylesheet (strings, comments, preludes of at-rules and values do not count). */
+function cssClasses(css) {
+  const out = new Set();
+  const bare = stripCssComments(css).replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""');
+  for (const [, prelude] of bare.matchAll(/([^{};]*)\{/g)) {
+    if (prelude.trim().startsWith('@')) continue;
+    for (const [, name] of prelude.matchAll(/\.(-?[a-zA-Z_][\w-]*)/g)) out.add(name);
+  }
+  return out;
+}
+
+/** The `dynamicClasses` of the budget file (none without a file). */
+function budgetDynamicClasses() {
+  return existsSync(BUDGET_FILE) ? JSON.parse(readFileSync(BUDGET_FILE, 'utf8')).dynamicClasses ?? [] : [];
+}
+
+/**
+ * Classes defined in the CSS under `root` that no script there (or in the shared code beside the renderer) has as a word of a
+ * string: `file .class`, sorted. Left out: the classes of xterm and CodeMirror, and the `dynamic` ones ({ class, reason }):
+ * a name, or `prefix-*` for names built in a template, which holds only while a script still has a string with that prefix.
+ */
+export function deadClasses(root = RENDERER_ROOT, dynamic = budgetDynamicClasses()) {
+  const list = (dir, ext) => (existsSync(dir) ? readdirSync(dir, { recursive: true }) : [])
+    .map((entry) => String(entry).replace(/\\/g, '/')).filter((rel) => ext.test(rel)).sort();
+  const words = new Set();
+  for (const dir of root === RENDERER_ROOT ? [root, join(root, '..', '..', 'shared')] : [root]) {
+    for (const rel of list(dir, SCRIPT_EXT)) {
+      for (const part of lexScript(readFileSync(join(dir, rel), 'utf8')).strings) {
+        for (const word of part.split(/[^\w-]+/)) words.add(word);
+      }
+    }
+  }
+  const isDynamic = (name) => dynamic.some(({ class: d }) => (d.endsWith('*') ? words.has(d.slice(0, -1)) && name.startsWith(d.slice(0, -1)) : name === d));
+  return list(root, /\.css$/).flatMap((rel) => [...cssClasses(readFileSync(join(root, rel), 'utf8'))]
+    .filter((name) => !LIBRARY_CLASS_RE.test(name) && !words.has(name) && !isDynamic(name)).sort().map((name) => `${rel} .${name}`));
+}
+
 /** Release targets (spec 3.2): colour total under the target, every colour literal justified, migrated files clean. */
 export function checkRelease(scan, budget) {
   const problems = [];
@@ -359,7 +400,7 @@ function main(argv) {
       console.error(`ui-check: ${relative(process.cwd(), BUDGET_FILE)} exists; use --write to lower it`);
       return 1;
     }
-    writeBudget({ version: 1, files: filesSection(scan), migrated: [], allow: [], release: { enforced: false, colorTotalBelow: 40 } });
+    writeBudget({ version: 1, files: filesSection(scan), migrated: [], allow: [], dynamicClasses: [], release: { enforced: false, colorTotalBelow: 40 } });
     console.log(`ui-check: budget written for ${Object.keys(filesSection(scan)).length} files`);
     return 0;
   }
@@ -377,15 +418,15 @@ function main(argv) {
       return 1;
     }
     writeBudget({ ...budget, files: filesSection(scan) });
-    console.log('ui-check: budget lowered to the current counts');
+    console.log('ui-check: budgets lowered');
     return 0;
   }
   let failed = over.length > 0;
   if (argv.includes('--release') || budget.release?.enforced) {
-    const problems = checkRelease(scan, budget);
+    const problems = [...checkRelease(scan, budget), ...deadClasses().map((c) => `dead class: ${c}`)];
     for (const p of problems) console.error(`release target: ${p}`);
     if (problems.length) failed = true;
-    else console.log('ui-check: release targets met');
+    else console.log(`ui-check: release targets met (colour literals ${totals.color} < ${budget.release?.colorTotalBelow ?? 40})`);
   }
   if (failed) return 1;
   console.log('ui-check: within budget');

@@ -18,7 +18,7 @@
 }
 .file-entry:hover { background: var(--surface-hover); color: var(--text-primary); }
 .file-entry.selected { background: var(--accent-soft); color: var(--text-primary); }
-.file-entry:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; color: var(--text-primary); }
+.file-entry:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; color: var(--text-primary); box-shadow: var(--focus-ring); }
 .file-entry.cut { opacity: .5; }
 .file-entry.drop-target { background: var(--accent-soft); outline: 1px dashed var(--accent); outline-offset: -2px; }
 .file-entry.editing { cursor: default; }

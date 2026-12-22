@@ -19,7 +19,7 @@
   transition: border-color var(--dur-fast) var(--ease-standard);
 }
 .lib-card:hover { background-image: linear-gradient(var(--surface-hover), var(--surface-hover)); }
-.lib-card:focus-visible { border-color: var(--accent); box-shadow: var(--focus-ring); }
+.lib-card:focus-visible { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .lib-card.dragging { opacity: .45; }
 
 /* A coloured item: its colour as a 3 px left edge. */
@@ -123,7 +123,7 @@
   cursor: pointer;
 }
 .lib-swatch:hover { border-color: var(--text-secondary); }
-.lib-swatch:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.lib-swatch:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; box-shadow: var(--focus-ring); }
 .lib-swatch.is-on { border-color: var(--text-primary); box-shadow: 0 0 0 1px var(--text-primary); }
 .lib-swatch-none { background: linear-gradient(135deg, transparent 45%, var(--text-muted) 45%, var(--text-muted) 55%, transparent 55%); }
 
@@ -171,7 +171,7 @@
 .lib-filters > [role] > button:not(.is-selected, :hover, :active) { background-color: var(--surface-field); }
 .lib-tags { display: flex; flex: none; flex-wrap: wrap; gap: var(--space-1); padding: 0 var(--space-5) var(--space-3); }
 .lib-tag { cursor: pointer; }
-.lib-tag:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.lib-tag:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; box-shadow: var(--focus-ring); }
 .lib-list {
   display: flex;
   flex: 1;

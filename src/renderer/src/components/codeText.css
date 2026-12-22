@@ -1,6 +1,6 @@
 /* Notes and prompts with code (1.0.6): their CodeMirror editor, highlighting and code blocks of a note preview. */
 .text-code-editor { position: relative; min-height: 0; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); overflow: hidden; }
-.text-code-editor:focus-within { border-color: var(--accent); }
+.text-code-editor:has(.cm-content:focus-visible) { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .text-code-editor .cm-editor { height: 100%; }
 .text-code-editor.loading { background: transparent; }
 .note-editor .text-code-editor { flex: 1; margin: 0 var(--space-5); }
