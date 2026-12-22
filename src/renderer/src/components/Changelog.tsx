@@ -2,9 +2,9 @@ import { Fragment, useCallback, useEffect, useState } from 'react';
 import { compareVersions, parseNotes, type Block, type ChangelogEntry, type ChangelogResult, type Inline } from '../../../shared/changelog';
 import { useI18n } from '../i18n';
 import { closeModal } from '../store';
-import { IX } from './icons';
-import { RefreshIcon, useHoldBusy } from './Spinner';
 import { useUpdateState } from './UpdateBadge';
+import { Badge, Button, Callout, Dialog, EmptyState, Spinner, useHoldBusy } from '../ui';
+import './changelog.css';
 
 const RELEASES_PAGE = 'https://github.com/daven-team/unimux/releases';
 
@@ -17,7 +17,7 @@ function Notes({ markdown }: { markdown: string }) {
   return <>{blocks.map((block, i) => block.type === 'list'
     ? <ul key={i}>{block.items.map((item, j) => <li key={j}><Inlines items={item} /></li>)}</ul>
     : block.type === 'heading'
-      ? <h5 key={i}><Inlines items={block.inlines} /></h5>
+      ? <h4 key={i}><Inlines items={block.inlines} /></h4>
       : <p key={i}><Inlines items={block.inlines} /></p>)}</>;
 }
 
@@ -45,39 +45,41 @@ export function ChangelogModal() {
   const badge = (entry: ChangelogEntry) => {
     if (!currentVersion) return null;
     const order = compareVersions(entry.version, currentVersion);
-    return order === 0 ? <span className="cl-badge current">{tr('Zainstalowana')}</span> : order > 0 ? <span className="cl-badge new">{tr('Nowa')}</span> : null;
+    return order === 0 ? <Badge tone="ok">{tr('Zainstalowana')}</Badge> : order > 0 ? <Badge tone="accent">{tr('Nowa')}</Badge> : null;
   };
 
   return (
-    <div data-testid="dialog-changelog" className="modal changelog">
-      <div className="modal-head">
-        <h3 data-testid="dialog-changelog-title">{tr('Co nowego')}</h3>
-        <button data-testid="dialog-changelog-close" className="btn ghost icon" onClick={closeModal} aria-label={tr('Zamknij')}><IX /></button>
-      </div>
-      <div className="modal-body">
+    <Dialog
+      open
+      onClose={closeModal}
+      title={tr('Co nowego')}
+      size="lg"
+      initialFocus="dialog"
+      testId="dialog-changelog"
+      footer={<>
+        <Button testId="dialog-changelog-refresh" icon="refresh" loading={spinning} onClick={() => load(true)}>{tr('Odśwież')}</Button>
+        <Button testId="dialog-changelog-open-github" icon="external" onClick={() => window.mc.openExternal(RELEASES_PAGE)}>{tr('Otwórz na GitHubie')}</Button>
+      </>}
+    >
+      <div className="changelog">
         {result?.error && (
-          <div className="cl-note" role="alert">
+          <Callout tone={result.stale ? 'warning' : 'danger'} actions={<Button size="sm" loading={spinning} onClick={() => load(true)}>{tr('Ponów')}</Button>}>
             {result.stale ? tr('Brak połączenia z GitHubem - pokazuję zapisaną kopię.') : tr('Nie udało się pobrać listy zmian.')}
-            <button className="btn small" onClick={() => load(true)} disabled={spinning}><RefreshIcon spinning={spinning} />{tr('Ponów')}</button>
-          </div>
+          </Callout>
         )}
-        {!result && loading && <div className="muted">{tr('Ładowanie listy zmian…')}</div>}
-        {result && !result.entries.length && !result.error && <div className="muted">{tr('Brak wpisów.')}</div>}
+        {!result && loading && <div className="changelog-wait"><Spinner />{tr('Ładowanie listy zmian…')}</div>}
+        {result && !result.entries.length && !result.error && <EmptyState icon="changelog" title={tr('Brak wpisów.')} />}
         {result?.entries.map((entry) => (
-          <section key={entry.version} className="cl-entry">
+          <section key={entry.version} className="changelog-entry">
             <header>
-              <h4>v{entry.version}</h4>
+              <h3>v{entry.version}</h3>
               {badge(entry)}
-              <span className="cl-date">{date(entry.date)}</span>
+              <span className="changelog-date">{date(entry.date)}</span>
             </header>
-            {entry.notes ? <Notes markdown={entry.notes} /> : <p className="muted">{tr('Brak opisu zmian.')}</p>}
+            {entry.notes ? <Notes markdown={entry.notes} /> : <p>{tr('Brak opisu zmian.')}</p>}
           </section>
         ))}
       </div>
-      <div data-testid="dialog-changelog-foot" className="modal-foot">
-        <button data-testid="dialog-changelog-refresh" className="btn refresh-button" onClick={() => load(true)} disabled={spinning}><RefreshIcon spinning={spinning} />{tr('Odśwież')}</button>
-        <button data-testid="dialog-changelog-open-github" className="btn" onClick={() => window.mc.openExternal(RELEASES_PAGE)}>{tr('Otwórz na GitHubie')}</button>
-      </div>
-    </div>
+    </Dialog>
   );
 }

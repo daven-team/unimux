@@ -52,9 +52,9 @@
       "transition": 0,
       "shadow": 0,
       "zIndex": 0,
-      "modalMarkup": 3,
+      "modalMarkup": 0,
       "roleOutsideUi": 0,
-      "nativeButton": 6
+      "nativeButton": 0
     },
     "components/AutomationPanel.tsx": {
       "color": 0,
@@ -66,17 +66,6 @@
       "modalMarkup": 0,
       "roleOutsideUi": 0,
       "nativeButton": 41
-    },
-    "components/Changelog.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 4,
-      "roleOutsideUi": 0,
-      "nativeButton": 4
     },
     "components/CodeEditor.tsx": {
       "color": 27,
@@ -132,28 +121,6 @@
       "modalMarkup": 0,
       "roleOutsideUi": 1,
       "nativeButton": 0
-    },
-    "components/conversationSearch.css": {
-      "color": 4,
-      "fontSize": 12,
-      "radius": 4,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/ConversationSearch.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 2,
-      "roleOutsideUi": 1,
-      "nativeButton": 7
     },
     "components/db/db.css": {
       "color": 54,
@@ -264,17 +231,6 @@
       "modalMarkup": 1,
       "roleOutsideUi": 0,
       "nativeButton": 2
-    },
-    "components/ErrorBoundary.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 4
     },
     "components/file-workspace.css": {
       "color": 25,
@@ -430,28 +386,6 @@
       "roleOutsideUi": 0,
       "nativeButton": 3
     },
-    "components/helpPopover.css": {
-      "color": 9,
-      "fontSize": 3,
-      "radius": 1,
-      "transition": 2,
-      "shadow": 1,
-      "zIndex": 1,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/HelpPopover.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 1
-    },
     "components/InstallModal.tsx": {
       "color": 0,
       "fontSize": 2,
@@ -459,20 +393,9 @@
       "transition": 0,
       "shadow": 0,
       "zIndex": 0,
-      "modalMarkup": 3,
-      "roleOutsideUi": 1,
-      "nativeButton": 14
-    },
-    "components/LanguageSetup.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
       "modalMarkup": 0,
       "roleOutsideUi": 0,
-      "nativeButton": 1
+      "nativeButton": 0
     },
     "components/LazyScreen.tsx": {
       "color": 0,
@@ -495,28 +418,6 @@
       "modalMarkup": 0,
       "roleOutsideUi": 0,
       "nativeButton": 0
-    },
-    "components/mcpAppDialog.css": {
-      "color": 1,
-      "fontSize": 2,
-      "radius": 1,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/McpAppDialog.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 2,
-      "roleOutsideUi": 1,
-      "nativeButton": 2
     },
     "components/monitorPanel.css": {
       "color": 0,
@@ -1226,19 +1127,27 @@
   "migrated": [
     "components/agentPrompt.css",
     "components/AgentPromptDialog.tsx",
+    "components/authDialog.css",
+    "components/AuthModal.tsx",
     "components/BackgroundLoadHint.tsx",
     "components/Brand.tsx",
     "components/CellFoot.tsx",
     "components/cellStart.css",
     "components/CellStartCard.tsx",
     "components/CellView.tsx",
+    "components/changelog.css",
+    "components/Changelog.tsx",
     "components/CliMissingCard.tsx",
     "components/commandPalette.css",
     "components/CommandPalette.tsx",
     "components/contextMeter.css",
     "components/ContextMeter.tsx",
+    "components/conversationSearch.css",
+    "components/ConversationSearch.tsx",
     "components/convExport.css",
     "components/ConvExportDialog.tsx",
+    "components/errorBoundary.css",
+    "components/ErrorBoundary.tsx",
     "components/fileDropZone.css",
     "components/FileDropZone.tsx",
     "components/findWidget.css",
@@ -1248,6 +1157,13 @@
     "components/GridDialog.tsx",
     "components/GridDividers.tsx",
     "components/GridView.tsx",
+    "components/helpPopover.css",
+    "components/HelpPopover.tsx",
+    "components/InstallModal.tsx",
+    "components/languageSetup.css",
+    "components/LanguageSetup.tsx",
+    "components/mcpAppDialog.css",
+    "components/McpAppDialog.tsx",
     "components/MenuBar.tsx",
     "components/modals.css",
     "components/Modals.tsx",
@@ -1258,6 +1174,7 @@
     "components/roleSelect.css",
     "components/RoleSelect.tsx",
     "components/SplitDivider.tsx",
+    "components/startScreen.css",
     "components/StatusBadges.tsx",
     "components/statusBar.css",
     "components/StatusBar.tsx",
@@ -1324,6 +1241,12 @@
       "reason": "the round 34 px button around a limit ring; no ui button primitive holds a Ring"
     },
     {
+      "file": "components/AuthModal.tsx",
+      "counter": "fontSize",
+      "max": 1,
+      "reason": "the xterm fontSize option of the terminals in the dialog: a pixel number, no CSS token applies"
+    },
+    {
       "file": "components/InstallModal.tsx",
       "counter": "fontSize",
       "max": 3,
@@ -1334,6 +1257,12 @@
       "counter": "fontSize",
       "max": 1,
       "reason": "the xterm fontSize option of the terminals in the dialog: a pixel number, no CSS token applies"
+    },
+    {
+      "file": "components/ConversationSearch.tsx",
+      "counter": "roleOutsideUi",
+      "max": 1,
+      "reason": "the role prop of the ui PanelList primitive (its listbox mode), not hand-made markup"
     }
   ],
   "release": {

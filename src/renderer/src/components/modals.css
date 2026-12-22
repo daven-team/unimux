@@ -7,9 +7,6 @@
   position: fixed; inset: 0; z-index: var(--z-dropdown);
   display: flex; align-items: flex-start; justify-content: center; padding-top: 9vh; background: var(--surface-overlay);
 }
-/* The install dialog opens over the new grid dialog (a Dialog): the same layer, later in the body. It has no lists or menus. */
-.modals-scrim.is-over-dialogs { z-index: var(--z-dialog); }
-.modals-scrim.is-over-dialogs > [role='dialog'] { outline: none; }
 
 /* A dialog body as a column of fields, and a named group of controls in it. */
 .modals-form { display: flex; flex-direction: column; gap: var(--space-5); }

@@ -3,7 +3,7 @@
 // A password, passphrase or host key question uses the same cards as an SSH cell, the SFTP view and a DB tab; what the user
 // types goes to the core as the prompt's reply and never to the agent. The question pops up on its own while the user may
 // be typing elsewhere, so its cards keep the focus on Cancel (safeFocus). One dialog at a time, the oldest first.
-import type { CSSProperties, KeyboardEvent } from 'react';
+import type { CSSProperties } from 'react';
 import type { PromptReply } from './ssh/promptReply';
 import { cellLabel } from '../../../shared/agentWork';
 import type { DbPrompt } from '../../../shared/db';
@@ -17,6 +17,7 @@ import { useSshStore } from '../sshStore';
 import { AuthPrompt } from './ssh/AuthPrompt';
 import { HostKeyPrompt } from './ssh/HostKeyPrompt';
 import { DbPasswordPrompt } from './db/DbLogin';
+import { Button, Dialog } from '../ui';
 import './ssh/ssh.css';
 import './mcpAppDialog.css';
 
@@ -43,7 +44,7 @@ function useAskerName(dialog: McpDialog): string {
 
 function Asker({ dialog, name }: { dialog: McpDialog; name: string }) {
   return <div className="mcp-app-who">
-    <span className="mcp-app-dot" style={dialog.cellColor ? { '--mcp-app-color': dialog.cellColor } as CSSProperties : undefined} />
+    <span className="mcp-app-dot" data-user-color="" style={dialog.cellColor ? { '--mcp-app-color': dialog.cellColor } as CSSProperties : undefined} />
     <span className="mcp-app-name">{name}</span>
   </div>;
 }
@@ -52,21 +53,11 @@ function ConfirmBody({ dialog }: { dialog: Extract<McpDialog, { kind: 'confirm' 
   const { tr } = useI18n();
   const name = useAskerName(dialog);
   const action = tr(dialog.actionKey, { ...dialog.params, target: dialog.target });
-  const deny = () => answerConfirm(dialog.id, false);
-  const onKey = (e: KeyboardEvent) => {
-    e.stopPropagation();
-    if (e.key === 'Escape') { e.preventDefault(); deny(); }
-  };
-  return <div className="mcp-app-body" onKeyDown={onKey}>
+  return <>
     <Asker dialog={dialog} name={name} />
     <p className="mcp-app-text">{tr('Agent {name} chce: {action}', { name, action })}</p>
     <p className="mcp-app-hint">{tr('Bez odpowiedzi w ciągu 2 minut agent dostanie odmowę.')}</p>
-    <div className="mcp-app-actions">
-      {/* Deny has the focus: an Enter typed for something else never allows. */}
-      <button data-testid="dialog-mcp-app-deny" type="button" className="btn small" autoFocus onClick={deny}>{tr('Odmów')}</button>
-      <button data-testid="dialog-mcp-app-allow" type="button" className="btn small primary" onClick={() => answerConfirm(dialog.id, true)}>{tr('Zezwól')}</button>
-    </div>
-  </div>;
+  </>;
 }
 
 function SecretBody({ dialog }: { dialog: Extract<McpDialog, { kind: 'secret' }> }) {
@@ -75,7 +66,7 @@ function SecretBody({ dialog }: { dialog: Extract<McpDialog, { kind: 'secret' }>
   const name = useAskerName(dialog);
   const respond = (reply: PromptReply) => answerSecret(dialog.id, reply);
   const { prompt } = dialog;
-  return <div className="mcp-app-body">
+  return <>
     <Asker dialog={dialog} name={name} />
     <p className="mcp-app-text">{tr(secretHeading(prompt.kind), { target: dialog.target, name })}</p>
     <div className={`mcp-app-prompt${prompt.kind === 'hostKey' && prompt.reason === 'changed' ? ' danger' : ''}`}>
@@ -84,7 +75,7 @@ function SecretBody({ dialog }: { dialog: Extract<McpDialog, { kind: 'secret' }>
           : <AuthPrompt key={prompt.id} cellId={dialog.cell} prompt={prompt} storage={storage} respond={respond} safeFocus />}
     </div>
     <p className="mcp-app-hint">{tr('unimux nie przekazuje haseł agentowi.')}</p>
-  </div>;
+  </>;
 }
 
 export function McpAppDialog() {
@@ -93,10 +84,26 @@ export function McpAppDialog() {
   const dialog = queue[0];
   if (!dialog) return null;
   const close = () => (dialog.kind === 'confirm' ? answerConfirm(dialog.id, false) : answerSecret(dialog.id, null));
-  return <div data-testid="modal-overlay" className="overlay mcp-app-overlay" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-    <div data-testid="dialog-mcp-app" className="modal mcp-app-dialog" role="dialog" aria-modal="true" aria-label={tr('Pytanie agenta')}>
-      {dialog.kind === 'confirm' ? <ConfirmBody key={dialog.id} dialog={dialog} /> : <SecretBody key={dialog.id} dialog={dialog} />}
+  // One Dialog for the whole queue (only its content is keyed), so closing the last question gives the keyboard back to where
+  // the user was typing.
+  return (
+    <Dialog
+      open
+      onClose={close}
+      title={tr('Pytanie agenta')}
+      testId="dialog-mcp-app"
+      className="mcp-app-dialog"
+      onKeyDown={(e) => e.stopPropagation()}
+      footer={dialog.kind === 'confirm' && <>
+        {/* Deny has the focus: an Enter typed for something else never allows. */}
+        <Button key={dialog.id} testId="dialog-mcp-app-deny" autoFocus onClick={close}>{tr('Odmów')}</Button>
+        <Button testId="dialog-mcp-app-allow" variant="primary" onClick={() => answerConfirm(dialog.id, true)}>{tr('Zezwól')}</Button>
+      </>}
+    >
+      <div key={dialog.id} className="mcp-app-body">
+        {dialog.kind === 'confirm' ? <ConfirmBody dialog={dialog} /> : <SecretBody dialog={dialog} />}
+      </div>
       {queue.length > 1 && <div className="mcp-app-more">{tr('Jeszcze {count} w kolejce', { count: queue.length - 1 })}</div>}
-    </div>
-  </div>;
+    </Dialog>
+  );
 }

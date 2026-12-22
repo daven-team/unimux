@@ -127,10 +127,17 @@ export async function settle(page) {
   await sleep(100);
 }
 
-/** Loads `index.html` with `query` (for example `?gallery=1`, or '' for the app) unless the page is already there. */
+/**
+ * Loads `index.html` with `query` (for example `?gallery=1`, or '' for the app) unless the page is already there. A page whose store
+ * a surface replaced (`breakStore`) is loaded again.
+ */
 export async function navigate(page, query) {
   const current = await page.evaluate('location.pathname + location.search');
   const wanted = `/index.html${query}`;
+  if (await page.evaluate('window.__lookStale === true')) {
+    await page.send('Page.reload');
+    await waitFor(page, `!window.__lookStale && !!window.__mc && document.readyState === 'complete'`, 60000, 'the page loaded again');
+  }
   if (current === wanted || (query === '' && current === '/')) return;
   await page.send('Page.navigate', { url: `${appOrigin(page)}${wanted}` });
   await waitFor(page, `location.search === ${js(query)} && document.readyState === 'complete'`, 60000, `index.html${query}`);
@@ -146,6 +153,7 @@ export async function openApp(page) {
   await page.evaluate(`(() => {
     if (document.querySelector(${js(tid('dialog-tab-switcher'))})) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
     window.__mc.useStore.getState().setUi({ palette: false, modal: null, dialog: null, install: null });
+    for (const d of window.__mc.mcpDialogs.dialogQueue()) window.__mc.mcpDialogs.dropDialog(d.id);
     return true;
   })()`);
   await waitFor(page, `!document.querySelector(${js(tidStart('dialog-'))})`, 10000, 'no overlay');
@@ -195,6 +203,21 @@ async function openDialog(page, ui, testId) {
   await waitFor(page, `!!document.querySelector(${js(tid(testId))})`, 10000, testId);
   await settle(page);
   await sleep(200); // The field and button colours have a short transition.
+}
+
+/**
+ * Replaces the state in the store of the page only (`patch`: page-side source of a function from the state to the new one) for a
+ * screen the seeded state never shows, and waits for `testId`. The core keeps its state: the next surface loads the page again.
+ */
+async function breakStore(page, patch, testId) {
+  await openApp(page);
+  await page.evaluate(`(() => {
+    window.__lookStale = true;
+    try { window.__mc.useStore.setState((st) => ({ s: (${patch})(st.s) })); } catch { /* a listener met the broken state; the screen is waited for below */ }
+    return true;
+  })()`);
+  await waitFor(page, `!!document.querySelector(${js(tid(testId))})`, 20000, testId);
+  await settle(page);
 }
 
 /**
@@ -598,5 +621,106 @@ export const SURFACES = [
       await settle(page);
       return out;
     },
+  },
+  {
+    // Plan 02 DS-6.8: the sign-in window of Claude Code while the sign-in runs (the silent stand-in of lookEnv): its terminal, the
+    // line about the pasted code and the waiting state.
+    id: 'dialog-auth',
+    root: tid('dialog-auth'),
+    allow: [`${tid('auth-terminal')} .xterm`],
+    async open(page) {
+      await openDialog(page, `{ modal: { kind: 'auth', provider: 'claude', target: { type: 'new' } } }`, 'dialog-auth');
+      await waitFor(page, `!!document.querySelector(${js(tid('dialog-auth-paste'))})`, 20000, 'the running sign-in');
+      await settle(page);
+    },
+    async check(page) {
+      const out = await checkDialog(page, 'dialog-auth', '');
+      return out.concat(await page.evaluate(`(() => {
+        const dialog = document.querySelector(${js(tid('dialog-auth'))});
+        const body = document.querySelector(${js(tid('dialog-auth-body'))});
+        const out = [];
+        if (!dialog.contains(document.activeElement)) out.push('the sign-in window does not have the focus');
+        if (dialog.querySelector(${js(tid('dialog-auth-status'))}).dataset.state !== 'wait') out.push('the sign-in is not waiting');
+        if (body.scrollHeight > body.clientHeight + 1) out.push('the sign-in window scrolls');
+        return out;
+      })()`));
+    },
+  },
+  {
+    // Plan 02 DS-6.8: the install window on its list of methods. Nothing is installed.
+    id: 'dialog-install',
+    root: tid('dialog-install'),
+    async open(page) {
+      await openDialog(page, `{ install: { cli: 'claude', locked: false } }`, 'dialog-install');
+      await waitFor(page, `!document.querySelector(${js(`${tid('dialog-install')} .ui-spinner`)})`, 20000, 'the install methods');
+      await settle(page);
+    },
+    check: (page) => checkDialog(page, 'dialog-install', 'dialog-install'),
+  },
+  {
+    // Plan 02 DS-6.8: the question of an agent (unimux tools for agents), above every dialog; Deny has the focus.
+    id: 'dialog-mcp-app',
+    root: tid('dialog-mcp-app'),
+    async open(page) {
+      await openApp(page);
+      await page.evaluate(`(window.__mc.mcpDialogs.receiveDialog('confirm', { id: 'look-question', cell: ${js(SEED_CELLS[0])}, cellName: 'look-a', cellColor: '#d97757', actionKey: 'usunąć folder projektów {target} (projekty zostają)', target: 'Archive' }), true)`);
+      await waitFor(page, `!!document.querySelector(${js(tid('dialog-mcp-app'))})`, 10000, 'the question of the agent');
+      await settle(page);
+      await sleep(200); // The button colours have a short transition.
+    },
+    check: (page) => checkDialog(page, 'dialog-mcp-app', 'dialog-mcp-app-deny'),
+  },
+  {
+    // Plan 02 DS-6.8: the search across conversations (seedConversation) with a query, one hit and its transcript.
+    id: 'conversation-search',
+    root: tid('dialog-conversation-search'),
+    async open(page, ctx) {
+      seedConversation(ctx);
+      await openDialog(page, `{ modal: { kind: 'conversations' } }`, 'dialog-conversation-search');
+      await page.evaluate(`(() => {
+        const input = document.querySelector(${js(tid('conv-query'))});
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'palette');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        return true;
+      })()`);
+      await waitFor(page, `!!document.querySelector(${js(`${tid('dialog-conversation-search')} [role="option"] mark`)}) && !!document.querySelector(${js(tid('conv-msg'))})`, 30000, 'the found conversation');
+      await settle(page);
+    },
+    check: (page) => checkDialog(page, 'dialog-conversation-search', 'conv-query'),
+  },
+  {
+    // Plan 02 DS-6.8: "What's new" with the release notes, or with its message when GitHub cannot be reached.
+    id: 'changelog',
+    root: tid('dialog-changelog'),
+    async open(page) {
+      await openDialog(page, `{ modal: { kind: 'changelog' } }`, 'dialog-changelog');
+      await waitFor(page, `!!document.querySelector(${js(`${tid('dialog-changelog')} section, ${tid('dialog-changelog')} [role="alert"]`)}) && !document.querySelector(${js(`${tid('dialog-changelog')} .ui-spinner`)})`, 30000, 'the release notes');
+      await settle(page);
+    },
+    check: (page) => checkDialog(page, 'dialog-changelog', 'dialog-changelog'),
+  },
+  {
+    // Plan 02 DS-6.8: the first screen of a new installation; the language list has the focus.
+    id: 'language-setup',
+    root: tid('language-setup'),
+    open: (page) => breakStore(page, '(s) => ({ ...s, settings: { ...s.settings, language: null } })', 'language-setup'),
+    check: (page) => page.evaluate(`document.activeElement?.id === 'setup-language' ? [] : ['the focus is on ' + (document.activeElement?.id || document.activeElement?.tagName)]`),
+  },
+  {
+    // Plan 02 DS-6.8: the main area without a project.
+    id: 'start',
+    root: tid('start-screen'),
+    open: (page) => breakStore(page, '(s) => ({ ...s, projects: [], activeProjectId: null })', 'start-screen'),
+  },
+  {
+    // Plan 02 DS-6.8: the window that failed to draw: the state throws on a field that only the frame of the window reads, so its
+    // boundary (main.tsx) shows the fallback.
+    id: 'window-fallback',
+    root: tid('window-fallback'),
+    open: (page) => breakStore(page, `(s) => Object.defineProperty({ ...s }, 'sidebarCollapsed', { get() { throw new Error('look check: the window fails on purpose'); } })`, 'window-fallback'),
+    check: (page) => page.evaluate(`(() => {
+      const box = document.querySelector(${js(tid('window-fallback'))}).getBoundingClientRect();
+      return Math.abs(box.height - innerHeight) > 1 || Math.abs(box.width - innerWidth) > 1 ? ['the fallback is ' + box.width + 'x' + box.height + ', not the whole window'] : [];
+    })()`),
   },
 ];

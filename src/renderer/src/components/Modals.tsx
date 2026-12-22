@@ -1,7 +1,6 @@
 import { matchesShortcut } from '../shortcuts';
 import { tr, useI18n } from '../i18n';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
 import { describeLayout } from '../../../shared/layout';
 import { deleteArchived, getProfile, PROJECT_COLORS, updateProject } from '../../../shared/state';
 import { fuzzyFilter } from '../../../shared/fuzzy';
@@ -11,7 +10,7 @@ import type { ProjectIcon, SessionInfo } from '../../../shared/types';
 import { restoreArchived, resumeSession } from '../actions';
 import { closeDialog, closeModal, setUi, update, useStore, type Dialog } from '../store';
 import { AuthModal } from './AuthModal';
-import { closeInstall, InstallModal } from './InstallModal';
+import { InstallModal } from './InstallModal';
 import { ChangelogModal } from './Changelog';
 import { ConversationSearch } from './ConversationSearch';
 import { ConvExportDialog } from './ConvExportDialog';
@@ -33,17 +32,15 @@ import './modals.css';
 
 /**
  * The scrim of a dialog that is not on the Dialog primitive yet: the same layer stack as the primitives (Esc closes the top layer
- * only, so a question or a list opened from the dialog goes first), a press beside the dialog closes it. With `overDialogs` it is
- * on the layer of the Dialog primitive, after an already open one in the body, so it paints above the dialog it was opened from.
+ * only, so a question or a list opened from the dialog goes first), a press beside the dialog closes it.
  */
-function DialogScrim({ onEscape, onPressOutside, overDialogs = false, children }: { onEscape: () => void; onPressOutside: () => void; overDialogs?: boolean; children: ReactNode }) {
-  const layer = useLayer(true, onEscape);
-  const scrim = (
-    <div data-testid="modal-overlay" className={overDialogs ? 'modals-scrim is-over-dialogs' : 'modals-scrim'} onMouseDown={(e) => { if (e.target === e.currentTarget && layer.wasTopAtPress(e.target)) onPressOutside(); }}>
+function DialogScrim({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  const layer = useLayer(true, onClose);
+  return (
+    <div data-testid="modal-overlay" className="modals-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget && layer.wasTopAtPress(e.target)) onClose(); }}>
       {children}
     </div>
   );
-  return overDialogs ? createPortal(scrim, document.body) : scrim;
 }
 
 /** A named group of controls in a dialog (a palette, a preview); `end` sits at the right of the name. */
@@ -58,15 +55,12 @@ function Group({ label, end, children }: { label: string; end?: ReactNode; child
 }
 
 /** The dialogs on the Dialog primitive: they bring their own scrim and layer. */
-const ON_DIALOG: ReadonlySet<string> = new Set(['history', 'project', 'grid', 'convExport', 'agentPrompt', 'providerSignIn']);
+const ON_DIALOG: ReadonlySet<string> = new Set(['history', 'project', 'grid', 'convExport', 'agentPrompt', 'providerSignIn', 'changelog', 'conversations', 'auth']);
 
 export function Modals() {
   const modal = useStore((st) => st.ui.modal);
   const dialog = useStore((st) => st.ui.dialog);
   const install = useStore((st) => st.ui.install);
-
-  // A running install is never dismissed by accident (its X asks to cancel).
-  const leaveInstall = () => { if (!install?.locked) closeInstall(); };
 
   return (
     <>
@@ -76,19 +70,19 @@ export function Modals() {
       {modal?.kind === 'convExport' && <ConvExportDialog source={modal.source} back={modal.back} />}
       {modal?.kind === 'agentPrompt' && <AgentPromptDialog tabId={modal.tabId} />}
       {modal?.kind === 'providerSignIn' && <SignInDialog key={`${modal.provider} ${modal.method}`} provider={modal.provider} method={modal.method} />}
+      {modal?.kind === 'changelog' && <ChangelogModal />}
+      {modal?.kind === 'conversations' && <ConversationSearch restore={!!modal.restore} />}
+      {modal?.kind === 'auth' && <AuthModal key={`${modal.provider}:${JSON.stringify(modal.target)}`} provider={modal.provider} target={modal.target} />}
       {modal && !ON_DIALOG.has(modal.kind) && (
-        <DialogScrim onEscape={closeModal} onPressOutside={closeModal}>
-          {modal.kind === 'changelog' && <ChangelogModal />}
-          {modal.kind === 'conversations' && <ConversationSearch restore={!!modal.restore} />}
+        <DialogScrim onClose={closeModal}>
           {modal.kind === 'search' && <FindReplaceModal key={modal.projectId} projectId={modal.projectId} />}
           {modal.kind === 'file' && <FilePreview projectId={modal.projectId} relativePath={modal.relativePath} />}
           {modal.kind === 'broadcast' && <BroadcastDialog key={modal.tabId} projectId={modal.projectId} tabId={modal.tabId} />}
           {modal.kind === 'dbConnection' && <DbConnectionEditor key={modal.connectionId ?? 'new'} connectionId={modal.connectionId} kind={modal.dbKind} />}
-          {modal.kind === 'auth' && <AuthModal key={`${modal.provider}:${JSON.stringify(modal.target)}`} provider={modal.provider} target={modal.target} />}
         </DialogScrim>
       )}
       {/* The install dialog opens over the sign-in dialog and the new grid dialog. */}
-      {install && <DialogScrim overDialogs onEscape={leaveInstall} onPressOutside={leaveInstall}><InstallModal key={install.cli} cli={install.cli} /></DialogScrim>}
+      {install && <InstallModal key={install.cli} cli={install.cli} />}
       {dialog && <DialogView key={dialog.id} dialog={dialog} />}
     </>
   );

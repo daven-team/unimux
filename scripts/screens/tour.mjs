@@ -415,7 +415,7 @@ export const SCREENS = [
     name: 'conv-search', mode: 'cli',
     async open(app) {
       await setUi(app, `{ modal: { kind: 'conversations' } }`);
-      await app.until(has(tid('dialog-conv-search')), 'conversation search');
+      await app.until(has(tid('dialog-conversation-search')), 'conversation search');
       await sleep(1500);
     },
   },
