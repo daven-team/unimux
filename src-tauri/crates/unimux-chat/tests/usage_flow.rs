@@ -112,20 +112,22 @@ async fn the_usage_event_carries_the_turn_cost_and_reaches_the_sink() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_thread_total_stops_at_a_turn_without_a_price() {
+async fn the_thread_total_is_marked_partial_after_a_turn_without_a_price() {
     let h = Harness::with_usage(Some(0.5));
     let thread = h.start("opencode").await;
     h.turn(&thread, vec![usage(1, Some(0.25)), usage(2, None)]).await;
     assert_eq!(h.thread(&thread).cost_usd, Some(0.75));
     h.turn(&thread, Vec::new()).await;
-    assert_eq!(h.thread(&thread).cost_usd, Some(0.75), "a turn without usage has nothing to price");
+    let info = h.thread(&thread);
+    assert_eq!((info.cost_usd, info.cost_partial), (Some(0.75), false), "a turn without usage has nothing to price");
 
     h.deps.set_estimate(None);
     h.turn(&thread, vec![usage(4, None)]).await;
-    assert_eq!(h.thread(&thread).cost_usd, None);
+    let info = h.thread(&thread);
+    assert_eq!((info.cost_usd, info.cost_partial), (Some(0.75), true));
     h.turn(&thread, vec![usage(8, Some(1.0))]).await;
     let info = h.thread(&thread);
-    assert_eq!((info.cost_usd, info.tokens.unwrap().output), (None, Some(15)));
+    assert_eq!((info.cost_usd, info.cost_partial, info.tokens.unwrap().output), (Some(1.75), true, Some(15)));
 
     let expected = [
         (Some(0.25), Some(CostSource::Reported)),

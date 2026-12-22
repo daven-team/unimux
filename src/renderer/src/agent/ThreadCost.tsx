@@ -5,14 +5,14 @@ import { formatRate, formatUsd } from '../../../shared/usageView';
 import { useI18n } from '../i18n';
 import { Button } from '../ui/Button';
 import { HoverCard, type HoverCardHandle } from '../ui/HoverCard';
-import { COST_SOURCES } from './costText';
+import { COST_SOURCES, threadCostText } from './costText';
 import { useThreadCost } from './ledgerCosts';
 
 /**
  * `total` adds up the turns as the chat shows them. The ledger counts the calls of Claude and Codex from their transcripts, so
  * its amount can differ and stands on a line of its own.
  */
-function CostCard({ threadId, total }: { threadId: string; total: string }) {
+function CostCard({ threadId, total, isPartial }: { threadId: string; total: string; isPartial: boolean }) {
   const { tr, language } = useI18n();
   const cost = useThreadCost(threadId);
   const counted = formatUsd(cost?.usd ?? null, language);
@@ -22,27 +22,28 @@ function CostCard({ threadId, total }: { threadId: string; total: string }) {
       <div className="chat-cost-card__total"><span>{tr('Koszt wątku')}</span><span>{total}</span></div>
       {cost && counted !== null && <div><span>{COST_SOURCES[cost.source].map((key) => tr(key)).join(' + ')}</span><span>{counted}</span></div>}
       {rate !== null && <div>{tr('Trafienia w cache: {rate}', { rate })}</div>}
-      {cost && counted === null && <div>{tr('Część tur bez ceny')}</div>}
+      {isPartial && <div>{tr('Część tur bez ceny')}</div>}
     </div>
   );
 }
 
-/** Nothing while the total is not known. */
+/** Nothing while no turn has a known price. */
 export function ThreadCost({ thread }: { thread: ChatThread }) {
   const { tr, language } = useI18n();
   const card = useRef<HoverCardHandle>(null);
-  const total = formatUsd(thread.costUsd ?? null, language);
+  const total = threadCostText(thread, language);
+  const isPartial = thread.costPartial === true;
   if (total === null) return null;
   return (
     <HoverCard
       handle={card}
       placement="bottom-end"
       trigger={(
-        <Button variant="ghost" size="sm" className="chat-head__cost" aria-label={`${tr('Koszt wątku')}: ${total}`} testId="chat-cost" onClick={() => card.current?.open()}>
+        <Button variant="ghost" size="sm" className="chat-head__cost" aria-label={`${tr('Koszt wątku')}: ${total}${isPartial ? ` (${tr('Część tur bez ceny')})` : ''}`} testId="chat-cost" onClick={() => card.current?.open()}>
           {total}
         </Button>
       )}
-      content={() => <CostCard threadId={thread.id} total={total} />}
+      content={() => <CostCard threadId={thread.id} total={total} isPartial={isPartial} />}
     />
   );
 }

@@ -66,7 +66,10 @@ export interface ChatThread {
   spawn?: { byThreadId?: string; byCellId?: string; depth: number; at: number };
   unread: number;
   needsYou: boolean;
+  /** The turns with a known price added up. */
   costUsd?: number | null;
+  /** Some turns had no price, so `costUsd` is less than the thread cost. */
+  costPartial?: boolean;
   tokens?: TokenCounts;
 }
 

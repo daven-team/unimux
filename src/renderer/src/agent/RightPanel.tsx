@@ -2,7 +2,6 @@
 import { useEffect, type ReactNode } from 'react';
 import type { ChatThread } from '../../../shared/chat';
 import { providerDisplayName, type ProviderId } from '../../../shared/providers';
-import { formatUsd } from '../../../shared/usageView';
 import { FilesPanel } from '../components/FilesPanel';
 import { LazyScreen } from '../components/LazyScreen';
 import { useFeature } from '../features';
@@ -12,6 +11,7 @@ import { useStore } from '../store';
 import { Tabs, type TabDef } from '../ui/Tabs';
 import { useAgent, useAgentUi, type DraftThread, type RightPanelId } from './agentUi';
 import { formatTokens } from './chatText';
+import { threadCostText } from './costText';
 import { PERMISSION_LABELS } from './headerLogic';
 import { useThreadValue } from './threadStore';
 
@@ -48,7 +48,7 @@ function ThreadDetails({ thread }: { thread: ChatThread }) {
       model={thread.model ?? reported}
       more={[
         [tr('Tokeny'), thread.tokens && formatTokens(thread.tokens, language)],
-        [tr('Koszt'), formatUsd(thread.costUsd ?? null, language)],
+        [tr('Koszt'), threadCostText(thread, language)],
       ]}
     />
   );

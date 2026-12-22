@@ -58,6 +58,23 @@ describe('threads board', () => {
     expect(ids('working')).toEqual(['busy']);
   });
 
+  it('shows an unread cell as unread whatever waits in its queue, and no queue of an agent that is gone', () => {
+    const ids = idsOf(boardSections({
+      now: 100,
+      threads: [],
+      cells: [
+        cell('fin', { status: 'waiting', wait: { kind: 'done', since: 7 }, queued: 2 }),
+        cell('stopped', { status: 'waiting', wait: { kind: 'interrupted', since: 5 }, queued: 1, updatedAt: 9 }),
+        cell('seen', { status: 'waiting', wait: { kind: 'done', since: 7, seenAt: 8 }, queued: 1 }),
+        cell('gone', { status: 'exited', queued: 3 }),
+        cell('limit', { status: 'waiting', wait: { kind: 'limit', since: 7 }, queued: 1, updatedAt: 9 }),
+      ],
+    }));
+    expect(ids('unread')).toEqual(['fin', 'stopped']);
+    expect(ids('waiting')).toEqual(['seen', 'limit']);
+    expect(ids('done')).toEqual(['gone']);
+  });
+
   it('forgets finished cells after a day and keeps threads until they are archived', () => {
     const day = 24 * 60 * 60 * 1000;
     const now = 100 * day;
@@ -81,6 +98,7 @@ let React: any; let store: any; let ui: any; let wire: any; let Board: any;
 let mounted: Mounted;
 let threads: any[] = [];
 const list = vi.fn();
+const read = vi.fn(async (threadId: string): Promise<any> => ({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } }));
 const listeners: Record<string, Array<(change: any) => void>> = {};
 const emit = (channel: string, ...args: any[]) => act(async () => { for (const cb of listeners[channel] ?? []) (cb as any)(...args); });
 const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
@@ -96,7 +114,7 @@ describe('ThreadsBoard', () => {
         platform: 'win32',
         features: async () => ({ agentMode: true }),
         on: (channel: string, cb: (change: unknown) => void) => { (listeners[channel] ??= []).push(cb); return () => { listeners[channel] = listeners[channel].filter((l) => l !== cb); }; },
-        chat: { list, visible: vi.fn(), read: async (threadId: string) => ({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } }) },
+        chat: { list, visible: vi.fn(), read },
         detach: { revealCell: vi.fn(), focus: vi.fn() },
         applyStateEdit: () => new Promise(() => undefined),
       },
@@ -133,13 +151,13 @@ describe('ThreadsBoard', () => {
   });
 
   it('shows who needs the user from both modes, with the real provider mark, the reason and the place', async () => {
-    await upsert(thread('ask', { needsYou: true, status: 'needsYou', provider: 'codex', agentRef: 'builtin:codex', costUsd: 1.84, updatedAt: Date.now() }), thread('lost', { projectId: 'gone', needsYou: true }));
+    await upsert(thread('ask', { needsYou: true, status: 'needsYou', provider: 'codex', agentRef: 'builtin:codex', costUsd: 1.84, costPartial: true, updatedAt: Date.now() }), thread('lost', { projectId: 'gone', needsYou: true }));
     expect(entriesIn('needsYou')).toEqual(['thread-ask', 'cell-c1']);
     expect(entriesIn('working')).toEqual(['cell-c2']);
     const [asking, planner] = [q('board-entry-thread-ask'), q('board-entry-cell-c1')];
     expect([asking, planner].map((el) => el.querySelector('[data-provider-icon]')?.getAttribute('data-provider-icon'))).toEqual(['codex', 'claude']);
     expect(asking.textContent).toContain('Codex · Shop');
-    expect(asking.textContent).toContain('$1.84');
+    expect(asking.textContent).toContain('≥ $1.84');
     expect(planner.textContent).toContain('CLI cell · Backend · Shop');
     expect(planner.textContent).toContain('Bash');
     expect(planner.textContent).toContain('5 min');
@@ -181,5 +199,19 @@ describe('ThreadsBoard', () => {
     await batch(2, [{ type: 'turnEnded', turnId: 'lim:1', status: { status: 'failed', kind: 'limit', message: '' }, durationMs: 1 }]);
     expect(entriesIn('waiting')).toEqual(['thread-lim']);
     expect(q('board-entry-thread-lim').textContent).toContain('Usage limit reached');
+  });
+
+  it('counts the queue of a thread whose messages arrive after the board opened', async () => {
+    let answer = (_: any) => {};
+    read.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    const shown = wire.chatWire().setVisible('late');
+    await upsert(thread('late', { unread: 1 }));
+    expect(entriesIn('unread')).toEqual(['thread-late']);
+    const event = { type: 'queueChanged', items: [{ id: 'q', text: 'x', attachments: [], createdAt: 1 }] };
+    await act(async () => {
+      answer({ ok: true, page: { threadId: 'late', events: [{ seq: 1, at: 1, event }], cursor: null, hasOlder: false, wireSeq: 0 } });
+      await shown;
+    });
+    expect(entriesIn('waiting')).toEqual(['thread-late']);
   });
 });

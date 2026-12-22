@@ -178,6 +178,7 @@ pub(crate) mod test_support {
             unread: 0,
             needs_you: false,
             cost_usd: None,
+            cost_partial: false,
             tokens: None,
         }
     }

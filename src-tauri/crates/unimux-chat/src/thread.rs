@@ -56,6 +56,9 @@ pub struct ChatThread {
     pub needs_you: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cost_usd: Option<f64>,
+    /// Some turns had no price, so `cost_usd` is less than the thread cost.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cost_partial: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tokens: Option<TokenCounts>,
 }
@@ -239,6 +242,7 @@ mod tests {
             unread: 0,
             needs_you: true,
             cost_usd: None,
+            cost_partial: false,
             tokens: None,
         };
         let v = serde_json::to_value(&t).unwrap();

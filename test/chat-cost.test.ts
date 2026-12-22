@@ -3,7 +3,7 @@
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as costText from '../src/renderer/src/agent/costText';
-import { todayCost, turnCostText } from '../src/renderer/src/agent/costText';
+import { threadCostText, todayCost, turnCostText } from '../src/renderer/src/agent/costText';
 import type { SessionCost, UsageReport } from '../src/shared/usageLedger';
 import { formatUsd } from '../src/shared/usageView';
 import { axeViolations, hover, leave, mount, type Mounted } from './helpers/dom';
@@ -24,6 +24,12 @@ describe('chat costs', () => {
     expect(turnCostText({ ...base, costUsd: null }, 'en')).toBeNull();
     expect(turnCostText({ ...base, costUsd: 0.12, costSource: 'reported' }, 'en')).toEqual({ text: '$0.12', source: 'podane przez dostawcę' });
     expect(turnCostText({ ...base, costUsd: 0.12, costSource: 'estimate' }, 'en')?.source).toBe('szacunek wg cen API');
+  });
+  it('shows a partial total of a thread as a lower bound', () => {
+    expect(threadCostText({ costUsd: 1.84 }, 'en')).toBe('$1.84');
+    expect(threadCostText({ costUsd: 1.84, costPartial: true }, 'en')).toBe('≥ $1.84');
+    expect(threadCostText({ costUsd: 0.004, costPartial: true }, 'en')).toBe('≥ $0.00');
+    expect(threadCostText({ costUsd: null, costPartial: true }, 'en')).toBeNull();
   });
   it("takes today's row of the report", () => {
     const r = { toDay: '2026-12-21', series: [{ day: '2026-12-20', byProvider: { claude: { usd: 9, tokens: 1 } } }, { day: '2026-12-21', byProvider: { claude: { usd: 1.5, tokens: 1 }, opencode: { usd: null, tokens: 1 } } }] } as never;
@@ -119,11 +125,12 @@ describe('cost of a thread', () => {
     expect(costs).toHaveBeenCalledWith({ threadIds: ['main'] });
     expect(lines()).toEqual(['Thread cost $1.84', 'API price estimate $1.50', 'Cache hit rate: 89%']);
 
+    // A price the ledger lacks says nothing about the total.
     costs.mockResolvedValue({ main: cost({ usd: null, cacheHitRate: null }) });
     await ledgerChanged('other');
     expect(costs).toHaveBeenCalledTimes(1);
     await ledgerChanged('main');
-    expect(lines()).toEqual(['Thread cost $1.84', 'Some turns have no price']);
+    expect(lines()).toEqual(['Thread cost $1.84']);
     await leave(q('chat-cost'));
     await act(async () => { await vi.advanceTimersByTimeAsync(200); });
     expect(card()).toBeNull();
@@ -136,6 +143,14 @@ describe('cost of a thread', () => {
     await click(q('chat-cost'));
     expect(lines()).toEqual(['Thread cost $1.84', 'reported by the provider + API price estimate $1.50']);
     expect(await axeViolations(document.body)).toEqual([]);
+  });
+  it('marks a total that misses turns without a price', async () => {
+    costs.mockResolvedValue({ main: cost({ cacheHitRate: null }) });
+    await show({ costUsd: 1.84, costPartial: true });
+    expect(q('chat-cost').textContent).toBe('≥ $1.84');
+    expect(q('chat-cost').getAttribute('aria-label')).toBe('Thread cost: ≥ $1.84 (Some turns have no price)');
+    await click(q('chat-cost'));
+    expect(lines()).toEqual(['Thread cost ≥ $1.84', 'API price estimate $1.50', 'Some turns have no price']);
   });
   it('shows its total alone while the ledger has nothing, and no cost it does not know', async () => {
     await show();

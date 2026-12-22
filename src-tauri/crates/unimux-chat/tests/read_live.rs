@@ -3,10 +3,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory, agent_message_local, input, pid, text_delta_local};
+use unimux_chat::testing::{
+    FakeDeps, ScriptStep, ScriptedFactory, agent_message_local, command_request, input, pid, text_delta_local,
+};
 use unimux_chat::{
-    AdapterCaps, ChatItem, ChatService, ChatThread, ChatWireBatch, ItemBody, ItemId, SendMode, StartThreadRequest, ThreadEvent,
-    ThreadPage, TurnId, TurnStatus, WireSink,
+    AdapterCaps, ApprovalDecision, ChatItem, ChatService, ChatThread, ChatWireBatch, ItemBody, ItemId, PersistedEvent, SendMode,
+    StartThreadRequest, ThreadEvent, ThreadPage, TurnId, TurnStatus, WireSink,
 };
 
 /// Keeps every batch the window `main` got.
@@ -140,6 +142,36 @@ async fn an_item_that_started_before_the_page_is_still_on_it() {
     let older = h.service.read(&thread.id, page.cursor).await.unwrap();
     assert_eq!(older.wire_seq, None);
     assert_eq!(older.events.last().unwrap().seq + 1, page.events[1].seq);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_long_turn_does_not_push_the_session_and_the_queue_off_the_page() {
+    let h = Harness::new();
+    let mut steps = vec![ScriptStep::Approval(command_request())];
+    steps.extend((0..250).map(|i| ScriptStep::Emit(agent_message_local(&format!("n{i}"), "x"))));
+    steps.push(ScriptStep::Hold);
+    let thread = h.start_and_send(steps).await;
+    h.service.send(&thread.id, input("later"), SendMode::Queue).await.unwrap();
+    let approval = |e: &PersistedEvent| match &e.event {
+        ThreadEvent::Approval { request } => Some(request.request_id.clone()),
+        _ => None,
+    };
+    let request = h.service.read(&thread.id, None).await.unwrap().events.iter().find_map(approval).unwrap();
+    let decision = ApprovalDecision { option_id: "allow".into(), note: None, answers: None, updated_input: None };
+    h.service.respond(&request, decision).await.unwrap();
+    h.settle().await;
+
+    let page = h.service.read(&thread.id, None).await.unwrap();
+    assert!(page.has_older);
+    let count = |name: &str| page.events.iter().filter(|e| e.event.type_name() == name).count();
+    assert_eq!((count("sessionReady"), count("queueChanged")), (1, 1));
+    let queued = page.events.iter().find_map(|e| match &e.event {
+        ThreadEvent::QueueChanged { items } => Some(items.iter().map(|m| m.text.clone()).collect::<Vec<_>>()),
+        _ => None,
+    });
+    assert_eq!(queued, Some(vec!["later".to_string()]));
+    let older = h.service.read(&thread.id, page.cursor).await.unwrap();
+    assert_eq!(older.events.last().unwrap().seq + 1, page.events[0].seq, "the first event keeps the place of the page");
 }
 
 #[tokio::test(start_paused = true)]
