@@ -77,22 +77,7 @@ pub(crate) fn read_agent_text(text: &str, file_stem: &str) -> (AgentDefinition, 
         Err(problem) => return (AgentDefinition { name: file_stem.to_owned(), ..Default::default() }, vec![problem]),
     };
     let mut keys = Fields { map: file.keys, prefix: "", problems: Vec::new() };
-
-    let name = keys.text("name").unwrap_or_default();
-    if keys.problems.is_empty() {
-        if !is_kebab_name(&name) {
-            keys.problem(ProblemCode::NameFormat, "name", name.as_str());
-        }
-        if !name.is_empty() && name != file_stem {
-            keys.problem(ProblemCode::NameMismatch, "name", name.as_str());
-        }
-    }
-    let before = keys.problems.len();
-    let description = keys.text("description").unwrap_or_default();
-    let chars = description.chars().count();
-    if keys.problems.len() == before && (description.trim().is_empty() || chars > MAX_DESCRIPTION_CHARS) {
-        keys.problem(ProblemCode::DescriptionLength, "description", chars.to_string());
-    }
+    let (name, description) = keys.identity(file_stem);
     let tools = keys.list("tools");
     let model = keys.text("model");
     let color = keys.text("color");
@@ -131,13 +116,34 @@ fn parse_unimux(map: Map<String, Value>) -> (UnimuxAgentFields, Vec<CatalogProbl
 }
 
 /// Takes typed values out of a frontmatter map and collects what does not fit.
-struct Fields {
-    map: Map<String, Value>,
-    prefix: &'static str,
-    problems: Vec<CatalogProblem>,
+pub(crate) struct Fields {
+    pub(crate) map: Map<String, Value>,
+    pub(crate) prefix: &'static str,
+    pub(crate) problems: Vec<CatalogProblem>,
 }
 
 impl Fields {
+    /// The name, which has to be `expected`, and the description; agents and skills share the rules.
+    pub(crate) fn identity(&mut self, expected: &str) -> (String, String) {
+        let before = self.problems.len();
+        let name = self.text("name").unwrap_or_default();
+        if self.problems.len() == before {
+            if !is_kebab_name(&name) {
+                self.problem(ProblemCode::NameFormat, "name", name.as_str());
+            }
+            if !name.is_empty() && name != expected {
+                self.problem(ProblemCode::NameMismatch, "name", name.as_str());
+            }
+        }
+        let before = self.problems.len();
+        let description = self.text("description").unwrap_or_default();
+        let chars = description.chars().count();
+        if self.problems.len() == before && (description.trim().is_empty() || chars > MAX_DESCRIPTION_CHARS) {
+            self.problem(ProblemCode::DescriptionLength, "description", chars.to_string());
+        }
+        (name, description)
+    }
+
     fn problem(&mut self, code: ProblemCode, key: &str, detail: impl Into<String>) {
         self.problems.push(CatalogProblem::new(code, Some(&format!("{}{key}", self.prefix)), detail));
     }

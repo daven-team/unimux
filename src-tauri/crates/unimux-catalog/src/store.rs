@@ -1,5 +1,5 @@
 //! The catalog store: agent files of the unimux folder, the user's Claude folder and the projects, plus the built-in agent of
-//! every provider. Files are read again on every call, so an edit made outside unimux is never missed or overwritten.
+//! every provider. The skills are in `skills.rs`. Files are read again on every call, so an edit made outside unimux is never missed or overwritten.
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Read};
@@ -17,6 +17,7 @@ use crate::agents::{
     AgentDefinition, KnownNames, UNIMUX_FIELDS_IN_FRONTMATTER, UnimuxAgentFields, read_agent_text, render_agent, split_commas,
     validate_agent,
 };
+use crate::codex_skills::CodexSkillsCtx;
 use crate::frontmatter::{MAX_AGENT_FILE, is_kebab_name};
 use crate::problems::{CatalogProblem, ProblemCode};
 
@@ -78,6 +79,8 @@ pub struct CatalogContext {
     /// In registry order.
     pub builtin_agents: Vec<BuiltinAgent>,
     pub mcp_servers: Vec<String>,
+    /// Where the installed Codex reads skills; `None` without Codex.
+    pub codex: Option<CodexSkillsCtx>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -103,20 +106,20 @@ pub struct CatalogError {
 }
 
 impl CatalogError {
-    fn new(code: CatalogErrorCode, message: impl Into<String>) -> CatalogError {
+    pub(crate) fn new(code: CatalogErrorCode, message: impl Into<String>) -> CatalogError {
         CatalogError { code, problems: Vec::new(), message: message.into() }
     }
 
-    fn invalid(problems: Vec<CatalogProblem>) -> CatalogError {
+    pub(crate) fn invalid(problems: Vec<CatalogProblem>) -> CatalogError {
         let message = problems.iter().map(|p| format!("{:?}: {}", p.code, p.detail)).collect::<Vec<_>>().join("; ");
         CatalogError { code: CatalogErrorCode::Invalid, problems, message }
     }
 
-    fn not_found(agent_ref: &str) -> CatalogError {
-        CatalogError::new(CatalogErrorCode::NotFound, format!("no agent {agent_ref}"))
+    pub(crate) fn not_found(entry_ref: &str) -> CatalogError {
+        CatalogError::new(CatalogErrorCode::NotFound, format!("{entry_ref} not found"))
     }
 
-    fn io(path: &Path, error: &io::Error) -> CatalogError {
+    pub(crate) fn io(path: &Path, error: &io::Error) -> CatalogError {
         // ERROR_SHARING_VIOLATION 32 and ERROR_LOCK_VIOLATION 33.
         let locked = cfg!(windows) && matches!(error.raw_os_error(), Some(32 | 33));
         let code = match error.kind() {
@@ -180,7 +183,7 @@ pub struct LaunchParts {
     pub strict_mcp: bool,
 }
 
-/// Name, size and time of every agent file: the same signature means the same files.
+/// Name, size and time of every agent and skill file: the same signature means the same files.
 type Signature = Vec<(PathBuf, u64, Option<SystemTime>)>;
 
 #[derive(Default)]
@@ -195,7 +198,7 @@ struct State {
 pub struct CatalogStore {
     state: RwLock<State>,
     /// One hash check and write at a time.
-    writes: Mutex<()>,
+    pub(crate) writes: Mutex<()>,
 }
 
 impl CatalogStore {
@@ -254,7 +257,7 @@ impl CatalogStore {
             let known = view.known_names(scope, project);
             // A file that is gone again is no entry.
             list.extend(agent_files(&dir).iter().filter_map(|file| {
-                let data = read_file(&file.path).transpose()?;
+                let data = read_file(&file.path, MAX_AGENT_FILE).transpose()?;
                 Some(file_entry(scope, project, &file.stem, &file.path, data, &known))
             }));
         }
@@ -291,9 +294,7 @@ impl CatalogStore {
         let view = self.view();
         let project = project.as_deref();
         let dir = view.dir(scope, project).ok_or_else(|| CatalogError::not_found(agent_ref))?;
-        if let Some(root) = view.project_root(project).filter(|root| !root.is_dir()) {
-            return Err(CatalogError::new(CatalogErrorCode::NotFound, format!("no folder {}", root.display())));
-        }
+        view.check_project_folder(project)?;
         let path = agent_path(&dir, &name);
         let _one = self.writes.lock();
         match expected_hash {
@@ -303,7 +304,7 @@ impl CatalogStore {
             None => fs::create_dir_all(&dir).map_err(|e| CatalogError::io(&dir, &e))?,
             Some(expected) => {
                 let current = view.read(agent_ref)?;
-                check_hash(&current, expected)?;
+                check_hash(agent_ref, &current.hash, expected)?;
                 if !current.editable {
                     return Err(CatalogError { problems: current.problems, ..read_only(agent_ref) });
                 }
@@ -320,7 +321,7 @@ impl CatalogStore {
         let Some(path) = current.path.as_ref().filter(|_| !current.hash.is_empty()) else {
             return Err(read_only(agent_ref));
         };
-        check_hash(&current, expected_hash)?;
+        check_hash(agent_ref, &current.hash, expected_hash)?;
         fs::remove_file(path).map_err(|e| CatalogError::io(path, &e))
     }
 
@@ -366,7 +367,7 @@ impl CatalogStore {
             return Err(CatalogError::invalid(entry.problems));
         }
         let u = entry.def.unimux.unwrap_or_default();
-        let provider = u.provider.filter(|p| !p.is_empty()).unwrap_or_else(|| DEFAULT_PROVIDER.into());
+        let provider = provider_or_default(u.provider);
         let named = |model: Option<String>| model.filter(|m| !m.is_empty() && m != "inherit");
         // The native key holds Claude's aliases, which mean nothing to another provider.
         let native = named(entry.def.model).filter(|_| provider == DEFAULT_PROVIDER);
@@ -397,14 +398,14 @@ impl CatalogStore {
         })
     }
 
-    fn view(&self) -> View {
+    pub(crate) fn view(&self) -> View {
         View::of(&self.state.read())
     }
 }
 
 /// The roots and the context of one call.
-struct View {
-    roots: Arc<CatalogRoots>,
+pub(crate) struct View {
+    pub(crate) roots: Arc<CatalogRoots>,
     context: Arc<CatalogContext>,
 }
 
@@ -413,12 +414,20 @@ impl View {
         View { roots: state.roots.clone(), context: state.context.clone() }
     }
 
-    fn project_root(&self, project: Option<&str>) -> Option<&Path> {
+    pub(crate) fn project_root(&self, project: Option<&str>) -> Option<&Path> {
         self.roots.projects.iter().find(|(id, _)| Some(id.as_str()) == project).map(|(_, root)| root.as_path())
     }
 
+    /// The folder of a project on a drive that is not there is never made up.
+    pub(crate) fn check_project_folder(&self, project: Option<&str>) -> Result<(), CatalogError> {
+        match self.project_root(project).filter(|root| !root.is_dir()) {
+            Some(root) => Err(CatalogError::new(CatalogErrorCode::NotFound, format!("no folder {}", root.display()))),
+            None => Ok(()),
+        }
+    }
+
     /// The agents folder of a scope; `None` for built-ins, an unknown project or no Claude folder.
-    fn dir(&self, scope: AgentScope, project: Option<&str>) -> Option<PathBuf> {
+    pub(crate) fn dir(&self, scope: AgentScope, project: Option<&str>) -> Option<PathBuf> {
         match scope {
             AgentScope::Builtin => None,
             AgentScope::Unimux => Some(self.roots.unimux_dir.clone()),
@@ -430,7 +439,8 @@ impl View {
     fn signature(&self) -> Signature {
         let dirs = [AgentScope::Unimux, AgentScope::User].into_iter().filter_map(|scope| self.dir(scope, None));
         let projects = self.roots.projects.iter().map(|(_, root)| project_agents(root));
-        dirs.chain(projects).flat_map(|dir| agent_files(&dir)).map(|f| (f.path, f.len, f.modified)).collect()
+        let agents = dirs.chain(projects).flat_map(|dir| agent_files(&dir)).map(|f| (f.path, f.len, f.modified));
+        agents.chain(self.skill_signature()).collect()
     }
 
     fn read(&self, agent_ref: &str) -> Result<AgentEntry, CatalogError> {
@@ -441,7 +451,7 @@ impl View {
         }
         let project = project.as_deref();
         let path = agent_path(&self.dir(scope, project).ok_or_else(missing)?, &name);
-        let data = read_file(&path).map_err(|e| CatalogError::io(&path, &e))?.ok_or_else(missing)?;
+        let data = read_file(&path, MAX_AGENT_FILE).map_err(|e| CatalogError::io(&path, &e))?.ok_or_else(missing)?;
         Ok(file_entry(scope, project, &name, &path, Ok(data), &self.known_names(scope, project)))
     }
 
@@ -466,7 +476,7 @@ impl View {
         let dirs = Self::near(scope, project).into_iter().filter_map(|(scope, project)| self.dir(scope, project));
         KnownNames {
             providers: self.context.known_providers.clone(),
-            skills: Vec::new(),
+            skills: self.known_skills(project),
             mcp_servers: self.context.mcp_servers.clone(),
             agents: dirs.flat_map(|dir| agent_files(&dir)).map(|file| file.stem).collect(),
         }
@@ -509,19 +519,29 @@ fn agent_path(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{name}.md"))
 }
 
-fn read_only(agent_ref: &str) -> CatalogError {
-    CatalogError::new(CatalogErrorCode::ReadOnly, format!("{agent_ref} cannot be changed"))
+pub(crate) fn read_only(entry_ref: &str) -> CatalogError {
+    CatalogError::new(CatalogErrorCode::ReadOnly, format!("{entry_ref} cannot be changed"))
 }
 
-fn too_large(len: u64) -> CatalogProblem {
+pub(crate) fn too_large(len: u64) -> CatalogProblem {
     CatalogProblem::new(ProblemCode::TooLarge, None, len.to_string())
 }
 
-fn check_hash(current: &AgentEntry, expected: &str) -> Result<(), CatalogError> {
-    if current.hash == expected {
+pub(crate) fn check_hash(entry_ref: &str, current: &str, expected: &str) -> Result<(), CatalogError> {
+    if current == expected {
         return Ok(());
     }
-    Err(CatalogError::new(CatalogErrorCode::Conflict, format!("{} changed on disk", current.agent_ref)))
+    Err(CatalogError::new(CatalogErrorCode::Conflict, format!("{entry_ref} changed on disk")))
+}
+
+/// sha256 of the file bytes.
+pub(crate) fn hash_of(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// An agent that names no provider runs on Claude.
+pub(crate) fn provider_or_default(provider: Option<String>) -> String {
+    provider.filter(|p| !p.is_empty()).unwrap_or_else(|| DEFAULT_PROVIDER.into())
 }
 
 /// The definition holds what the file says.
@@ -529,15 +549,15 @@ fn is_readable(entry: &AgentEntry) -> bool {
     !entry.problems.iter().any(|p| matches!(p.code, ProblemCode::TooLarge | ProblemCode::InvalidFrontmatter))
 }
 
-struct AgentFile {
-    stem: String,
-    path: PathBuf,
+pub(crate) struct AgentFile {
+    pub(crate) stem: String,
+    pub(crate) path: PathBuf,
     len: u64,
     modified: Option<SystemTime>,
 }
 
 /// The `*.md` files of a folder by name, none when it is not there. Nothing is read.
-fn agent_files(dir: &Path) -> Vec<AgentFile> {
+pub(crate) fn agent_files(dir: &Path) -> Vec<AgentFile> {
     let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
     let mut files: Vec<AgentFile> = entries
         .filter_map(|entry| {
@@ -555,14 +575,14 @@ fn agent_files(dir: &Path) -> Vec<AgentFile> {
     files
 }
 
-enum FileData {
+pub(crate) enum FileData {
     Bytes(Vec<u8>),
     /// Its size; the content was not read.
     TooLarge(u64),
 }
 
-/// Never more than [`MAX_AGENT_FILE`]; `None` when there is no such file.
-fn read_file(path: &Path) -> io::Result<Option<FileData>> {
+/// Never more than `max` bytes; `None` when there is no such file.
+pub(crate) fn read_file(path: &Path, max: u64) -> io::Result<Option<FileData>> {
     let missing = |e: io::Error| if e.kind() == io::ErrorKind::NotFound { Ok(None) } else { Err(e) };
     let meta = match fs::metadata(path) {
         Ok(meta) => meta,
@@ -571,7 +591,7 @@ fn read_file(path: &Path) -> io::Result<Option<FileData>> {
     if !meta.is_file() {
         return Ok(None);
     }
-    if meta.len() > MAX_AGENT_FILE {
+    if meta.len() > max {
         return Ok(Some(FileData::TooLarge(meta.len())));
     }
     let file = match fs::File::open(path) {
@@ -580,9 +600,9 @@ fn read_file(path: &Path) -> io::Result<Option<FileData>> {
     };
     let mut bytes = Vec::with_capacity(meta.len() as usize);
     // It may have grown since the size was read.
-    file.take(MAX_AGENT_FILE + 1).read_to_end(&mut bytes)?;
+    file.take(max + 1).read_to_end(&mut bytes)?;
     let len = bytes.len() as u64;
-    Ok(Some(if len > MAX_AGENT_FILE { FileData::TooLarge(len) } else { FileData::Bytes(bytes) }))
+    Ok(Some(if len > max { FileData::TooLarge(len) } else { FileData::Bytes(bytes) }))
 }
 
 fn builtin_entry(builtin: &BuiltinAgent) -> AgentEntry {
@@ -616,7 +636,7 @@ fn file_entry(
     let broken = |detail: String| (empty(), vec![CatalogProblem::new(ProblemCode::InvalidFrontmatter, None, detail)]);
     let (hash, (mut def, mut problems)) = match data {
         Ok(FileData::Bytes(bytes)) => {
-            let hash = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+            let hash = hash_of(&bytes);
             let read = match std::str::from_utf8(&bytes) {
                 Ok(text) => read_agent_text(text, stem),
                 Err(e) => broken(e.to_string()),
@@ -635,8 +655,7 @@ fn file_entry(
         problems.retain(|p| !matches!(p.code, ProblemCode::NameFormat | ProblemCode::NameMismatch));
         problems.insert(0, CatalogProblem::new(ProblemCode::NameFormat, Some("name"), stem));
     }
-    // AD-2.1 knows the skills; until then none is called unknown.
-    problems.extend(validate_agent(&def, known).into_iter().filter(|p| p.code != ProblemCode::UnknownSkill));
+    problems.extend(validate_agent(&def, known));
     if scope == AgentScope::Project && def.unimux.as_ref().and_then(|u| u.permission.as_deref()) == Some("full") {
         problems.push(CatalogProblem::new(ProblemCode::FullIgnoredInProject, Some("unimux.permission"), "full"));
     }
@@ -689,7 +708,7 @@ mod tests {
         s.set_context(CatalogContext {
             known_providers: vec!["claude".into(), "codex".into()],
             builtin_agents: vec![builtin("claude", "Claude"), builtin("codex", "ChatGPT / Codex")],
-            mcp_servers: vec![],
+            ..Default::default()
         });
         (tmp, s)
     }
@@ -921,11 +940,14 @@ mod tests {
         std::fs::remove_file(tmp.path().join("proj/.claude/agents/a.md")).unwrap();
         assert!(at(&s, 12));
         assert!(!at(&s, 15));
+        write(&tmp, "claude/skills/x/SKILL.md", "x");
+        assert!(at(&s, 18), "a new skill");
+        assert!(!at(&s, 21));
         let same = s.state.read().context.as_ref().clone();
         s.set_context(same);
-        assert!(!at(&s, 18), "the same context is no change");
+        assert!(!at(&s, 24), "the same context is no change");
         s.set_context(CatalogContext::default());
-        assert!(at(&s, 18), "new roots or context show at once");
+        assert!(at(&s, 24), "new roots or context show at once");
         assert!(!s.refresh_if_changed());
     }
 

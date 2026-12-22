@@ -5885,6 +5885,7 @@ dependencies = [
 name = "unimux-catalog"
 version = "1.2.8"
 dependencies = [
+ "junction",
  "parking_lot 0.13.0",
  "serde",
  "serde_json",
