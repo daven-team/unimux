@@ -182,6 +182,11 @@ pub trait AppActions: Send + Sync + 'static {
     fn changes(&self, _def: &'static ActionDef, _args: &Value) -> bool {
         false
     }
+    /// A change whose handler refuses it itself while automation is paused, before it does anything, so that the refusal is
+    /// logged like its other ones (`agents start`: the limits for agents starting agents).
+    fn checks_pause(&self, _def: &'static ActionDef) -> bool {
+        false
+    }
     /// The project of an Agent mode thread (its token key); the state has only those of the cells.
     fn thread_project(&self, _actor: &str) -> Option<String> {
         None
@@ -466,7 +471,7 @@ impl AppTools {
         // A read whose arguments change something (a query that writes) runs the way a change does.
         let changes = def.gate == Gate::Read && self.app.changes(def, &parsed);
         let gate = if changes { Gate::Write } else { def.gate };
-        if gate != Gate::Read && crate::service::model::paused(&state) {
+        if gate != Gate::Read && crate::service::model::paused(&state) && !self.app.checks_pause(def) {
             return fail(crate::service::PAUSED);
         }
         if let Some(text) = refused(&*self.app, &state, &cell, def, &parsed) {

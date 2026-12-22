@@ -435,6 +435,52 @@ async fn starts_refusals_and_denials_are_in_activity() {
     );
 }
 
+/// The registry's view of the app: every cell is a member over the app's state.
+struct Member(Arc<crate::context::AppContext>);
+
+impl unimux_mcp::Automation for Member {
+    fn state(&self) -> Arc<Value> {
+        self.0.state.get()
+    }
+    fn role_of(&self, _cell: &str) -> Option<unimux_mcp::Role> {
+        Some(unimux_mcp::Role::Member)
+    }
+    fn prompts_shown(&self, _cell: &str) -> Arc<parking_lot::Mutex<std::collections::HashSet<String>>> {
+        Arc::default()
+    }
+    fn execute(
+        &self,
+        _op: &str,
+        _args: Value,
+        _actor: &str,
+        _cancel: Option<tokio_util::sync::CancellationToken>,
+    ) -> unimux_mcp::tools::BoxFuture<'static, Result<Value, OpError>> {
+        Box::pin(async { Err(OpError::message("no team operations here")) })
+    }
+}
+
+/// The pause refuses a start that comes through the tools of an agent too, and that refusal is in Activity; every other
+/// change is stopped before its handler.
+#[tokio::test]
+async fn a_paused_start_through_the_tools_is_in_activity() {
+    let lab = lab();
+    change(&lab.ctx, |s| s["automation"]["paused"] = json!(true));
+    let tools = unimux_mcp::apptools::AppTools::new(lab.bridge.clone());
+    let member = Member(Arc::clone(&lab.ctx));
+    let ctx = unimux_mcp::host::plain_ctx("plain", false);
+    let before = threads(&lab.bridge, Some("p")).await.len();
+    for args in [start_args("unimux:reviewer"), json!({ "action": "stop", "threadId": CHILD })] {
+        let refused = tools.call(&member, "agents", args, &ctx).await;
+        assert_eq!(error(refused), "Automation is paused by the user.");
+    }
+    assert_eq!(threads(&lab.bridge, Some("p")).await.len(), before);
+    let state = lab.ctx.state.get();
+    let events = state["automation"]["events"].as_array().unwrap();
+    let refused: Vec<_> = events.iter().filter(|e| e["action"] == "agent_spawn_refused").map(|e| &e["detail"]).collect();
+    assert_eq!(refused, ["Builder -> reviewer (depth 1, claude): paused"]);
+    assert!(!events.iter().any(|e| e["detail"].as_str().unwrap().starts_with("agents stop")), "{events:?}");
+}
+
 #[test]
 fn the_reasons_are_translated() {
     for key in [SPAWN_NON_ROOT, SPAWN_OTHER_PROVIDER, SPAWN_HIGHER_PERMISSION, SPAWN_DEPTH_TWO, SPAWN_TARGET] {

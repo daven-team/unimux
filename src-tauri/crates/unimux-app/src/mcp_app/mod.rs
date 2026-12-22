@@ -261,6 +261,11 @@ impl AppActions for AppBridge {
         }
     }
 
+    /// The limits for agents starting agents refuse a start during the pause, and Activity says so.
+    fn checks_pause(&self, def: &'static ActionDef) -> bool {
+        (def.group, def.action) == ("agents", "start")
+    }
+
     /// A thread is in no grid: its project comes from the chat service (which runs when one of its agents calls).
     fn thread_project(&self, actor: &str) -> Option<String> {
         let (id, ctx) = (thread_of(actor)?, self.ctx.upgrade()?);
