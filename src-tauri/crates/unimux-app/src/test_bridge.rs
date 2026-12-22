@@ -351,6 +351,15 @@ pub async fn test_bridge(
             }
             Ok(json!({ "threads": threads }))
         }
+        // When the host posted on the chat port: {start: true} records from now on, else {posts: {window: [µs]}} and the end.
+        "chatPosts" => {
+            use crate::commands::chat::sent;
+            if args.get("start").and_then(Value::as_bool) == Some(true) {
+                sent::start();
+                return Ok(Value::Null);
+            }
+            Ok(json!({ "posts": sent::stop() }))
+        }
         // G8: the running cells the Monitor panel lists, until P3 tracks them: {cells: [{cellId, pid}]}.
         "monitorCells" => {
             let monitor = crate::commands::files::g8::monitor().ok_or_else(|| fail("no monitor"))?;

@@ -70,12 +70,12 @@
 .ui-button.dash-consent-show { flex: none; margin-left: auto; font-size: var(--text-xs); line-height: 1.45; }
 
 /* The scripts in Settings: the buttons are always there, and the command keeps a line of its own. */
-.ui-panel-list.dash-scripts { padding: var(--space-2) 0; overflow: visible; }
-.dash-scripts .ui-item { padding-inline: 0; user-select: auto; }
-.dash-scripts .ui-item:hover { background-color: transparent; }
-.dash-scripts .ui-item-actions { opacity: 1; }
+.ui-panel-list.dash-script-list { padding: var(--space-2) 0; overflow: visible; }
+.dash-script-list .ui-item { padding-inline: 0; user-select: auto; }
+.dash-script-list .ui-item:hover { background-color: transparent; }
+.dash-script-list .ui-item-actions { opacity: 1; }
 .dash-script-line { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.5; }
-.dash-script-line.is-failed { color: var(--status-danger); }
+.dash-script-line.is-failed { color: var(--status-danger); white-space: normal; overflow-wrap: anywhere; }
 .dash-script-command { font-family: var(--font-mono); user-select: text; }
 
 /* The request to the agent that added the card. */

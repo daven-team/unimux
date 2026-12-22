@@ -168,6 +168,19 @@ describe('the header of a channel', () => {
     expect(q('conductor-correct')).toBeNull();
   });
 
+  it('shows a task as begun once its member works, in the colours of the list of agents', async () => {
+    chat.channels.requests.mockResolvedValue([request({ queued: [], tasks: { 'unimux:reviewer': 't1', 'unimux:tester': 't2' } })]);
+    await upsert(LEAD, thread('rev', 'unimux:reviewer', { status: 'needsYou' }), thread('test', 'unimux:tester', { status: 'idle' }));
+    await tasks({ id: 't1', status: 'queued' }, { id: 't2', status: 'queued' });
+    await show(view.ConductorHeader, { thread: LEAD });
+    const status = () => [q('conductor-task-unimux-reviewer').textContent, q('conductor-task-unimux-tester').textContent];
+    expect(status()).toEqual(['W trakcie', 'W kolejce']);
+    await upsert(thread('test', 'unimux:tester', { status: 'working' }));
+    expect(status()).toEqual(['W trakcie', 'W trakcie']);
+    const badges = [...q('conductor-members').querySelectorAll('[role="img"]')];
+    expect(badges.map((el) => /ui-(?:tone|badge|chip)-+(accent|warning)/.exec(el.className)?.[1])).toEqual(['accent', 'warning']);
+  });
+
   it('keeps the answer of the last read when an earlier one comes later', async () => {
     const answers: Array<(requests: ConductorRequestView[]) => void> = [];
     chat.channels.requests.mockImplementation(() => new Promise((done) => { answers.push(done); }));

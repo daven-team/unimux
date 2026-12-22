@@ -154,7 +154,11 @@ try {
     ok(`the refresh button read support at once (${Date.now() - pressed} ms with a ${delayMs} ms slow server) and spun until the read was back`);
     await sleep(500);
     let notes = await shown(main);
-    if (notes.length !== 1 || notes[0].body !== `Konto support@example.com: limit 5 h wykorzystany w 85%, reset o ${new Date(Date.now() + 2 * 3_600_000).toLocaleTimeString('pl', { hour: '2-digit', minute: '2-digit' })}` || notes[0].title !== 'Konta i limity') throw new Error(`notifications: ${JSON.stringify(notes)}`);
+    // From 22:00 on the reset is tomorrow, and the text names the day.
+    const reset = new Date(Date.now() + 2 * 3_600_000);
+    const day = reset.getDate() === new Date().getDate() ? '' : `${reset.toLocaleDateString('pl', { weekday: 'short' })}, ${reset.toLocaleDateString('pl', { day: '2-digit', month: '2-digit' })} o `;
+    const time = reset.toLocaleTimeString('pl', { hour: '2-digit', minute: '2-digit' });
+    if (notes.length !== 1 || notes[0].body !== `Konto support@example.com: limit 5 h wykorzystany w 85%, reset ${day || 'o '}${time}` || notes[0].title !== 'Konta i limity') throw new Error(`notifications: ${JSON.stringify(notes)}`);
     ok(`one notification: "${notes[0].title}: ${notes[0].body}"`);
     await shoot(app, '3-after-refresh-85.png');
 

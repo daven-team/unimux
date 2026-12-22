@@ -71,6 +71,11 @@ describe('DashboardScriptsList', () => {
     for (const part of ['Open PRs', 'Builder', 'every 15 min', 'node .unimux/dashboard/prs.js', en('Skrypt się zmienił'), en('Pokaż zgodę'),
       en('Wstrzymaj odświeżanie'), en('Odśwież teraz'), 'data-settings-row="dashboard.scripts"']) expect(m).toContain(part);
   });
+  it('has a class of its own: the button of the Dashboard that opens it moves to the right', () => {
+    const m = html(list([script()]));
+    expect(m).toContain('dash-script-list');
+    expect(m).not.toMatch(/dash-scripts[" ]/);
+  });
   it('asks for a consent only while one is missing', () => {
     expect(html(list([script()]))).not.toContain(en('Pokaż zgodę'));
     for (const [consent, label] of [['allowed', 'Zgoda udzielona'], ['pending', 'Czeka na Twoją zgodę'], ['changed', 'Skrypt się zmienił'], ['missing', 'Wymaga zgody']] as const) {

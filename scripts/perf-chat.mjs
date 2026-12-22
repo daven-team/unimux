@@ -2,9 +2,11 @@
 //   load  N threads (Claude, Codex and ACP in turn) that each stream 150 words a second, the first one on the screen
 //   open  a click on the tab of a saved thread with 5,000 messages
 // Prints two JSON lines:
-//   { threads, seconds, batchesPerSecondMax, eventsTotal, rustSessionBytes }   the load; batchesPerSecondMax: the most messages
-//                                                                              the page got on its chat port in one second
+//   { threads, seconds, batchesPerSecondMax, eventsTotal, rustSessionBytes, arrival }   the load; batchesPerSecondMax: the most
+//                                                                              messages the host sent the page in one second
 //   PerfChatReport (`perfChatReport` below)                                    the measurements with a budget (`BUDGETS`)
+// The pace of the messages is the host's, so it is taken where they are sent (`chatPosts` of the test bridge). `arrival` has
+// the same two numbers as the page saw them, for information: a busy page takes messages later and closer together.
 // With --json the first one goes to stderr, so stdout is the report alone. Exit code 1 over a budget.
 //
 //   npm run build:check
@@ -30,6 +32,9 @@ const OPEN_ITEMS = 5000;
 /** One message per 16 ms. */
 const BATCHES_PER_SECOND = 63;
 
+/** The coalescing window of the host, in the unit of its sending times (µs). */
+const WINDOW_US = 16_000;
+
 /** What each measurement must be. */
 const BUDGETS = {
   longTasksOver50: (n) => n === 0,
@@ -45,26 +50,26 @@ export function p95(values) {
   return [...values].sort((a, b) => a - b)[Math.ceil(0.95 * values.length) - 1];
 }
 
-/** The most of `times` (ms, ascending) inside any window of `windowMs`, its end not included. */
-export function maxPerWindow(times, windowMs) {
+/** The most of `times` (ascending) inside any window as long as `window` (in the unit of `times`), its end not included. */
+export function maxPerWindow(times, window) {
   let most = 0;
   let first = 0;
   times.forEach((at, i) => {
-    while (at - times[first] >= windowMs) first++;
+    while (at - times[first] >= window) first++;
     most = Math.max(most, i - first + 1);
   });
   return most;
 }
 
 /**
- * The report of what was measured: the durations of the long tasks, the time between frames, when the chat port brought
- * something (all ms), and the bytes Rust held for each session without its provider process.
+ * The report of what was measured: the durations of the long tasks and the time between frames (ms), when the host sent
+ * something on the chat port (µs, whole numbers), and the bytes Rust held for each session without its provider process.
  */
-export function perfChatReport({ longTasks, frames, postTimes, openFirstPaintMs, sessionBytes, heldItemsMax }) {
+export function perfChatReport({ longTasks, frames, sentUs, openFirstPaintMs, sessionBytes, heldItemsMax }) {
   return {
     longTasksOver50: longTasks.filter((ms) => ms > 50).length,
     p95FrameMs: p95(frames),
-    maxPostsPer16ms: maxPerWindow(postTimes, 16),
+    maxPostsPer16ms: maxPerWindow(sentUs, WINDOW_US),
     openFirstPaintMs,
     rustSessionBytes: Math.max(...sessionBytes),
     rendererItemsMax: heldItemsMax,
@@ -148,6 +153,7 @@ async function measureLoad(scratch, threads, seconds) {
 
     const mark = await chat.mark();
     await page.evaluate(START_PROBE);
+    await bridgeCall(page.evaluate, 'chatPosts', { start: true });
     await Promise.all(ids.map((id) => chat.send(id, 'go')));
 
     // The buffers are fullest while the turns run, so they are measured every second until the last one ends.
@@ -168,14 +174,17 @@ async function measureLoad(scratch, threads, seconds) {
 
     const got = await page.evaluate(`(() => {
       const batches = window.__chatBatches.slice(${mark});
-      return { postTimes: batches.map((b) => b.at), eventsTotal: batches.reduce((n, b) => n + b.threads.reduce((m, t) => m + t.events.length, 0), 0) };
+      return { arrivedMs: batches.map((b) => b.at), eventsTotal: batches.reduce((n, b) => n + b.threads.reduce((m, t) => m + t.events.length, 0), 0) };
     })()`);
+    const sentUs = (await bridgeCall(page.evaluate, 'chatPosts')).posts.main ?? [];
     const { heldItemsMax } = await page.evaluate('window.__mc.chatWire.stats()');
     // Nothing measured is no good result. A session with an adapter always holds its pipe buffers.
     if (!sessionBytes.some((bytes) => bytes > 0)) throw new Error('chatFootprint named none of the threads');
+    // The host's record is of these messages: it has at least every one the page got.
+    if (sentUs.length < got.arrivedMs.length) throw new Error(`the host noted ${sentUs.length} messages, the page got ${got.arrivedMs.length}`);
     if (frames.length === 0) throw new Error('the page drew no frames');
     if (heldItemsMax === 0) throw new Error('the thread on the screen got nothing');
-    return { frames, longTasks, sessionBytes, heldItemsMax, ...got };
+    return { frames, longTasks, sessionBytes, heldItemsMax, sentUs, ...got };
   });
 }
 
@@ -212,10 +221,11 @@ async function main() {
   requireBuild();
   const scratch = mkdtempSync(join(tmpdir(), 'unimux-perf-chat-'));
   try {
-    const { eventsTotal, ...load } = await measureLoad(scratch, threads, seconds);
+    const { eventsTotal, arrivedMs, ...load } = await measureLoad(scratch, threads, seconds);
     const report = perfChatReport({ ...load, openFirstPaintMs: await measureOpen(scratch) });
-    const batchesPerSecondMax = maxPerSecond(load.postTimes);
-    const line = js({ threads, seconds, batchesPerSecondMax, eventsTotal, rustSessionBytes: report.rustSessionBytes });
+    const batchesPerSecondMax = maxPerSecond(load.sentUs.map((us) => us / 1000));
+    const arrival = { batchesPerSecondMax: maxPerSecond(arrivedMs), maxPer16ms: maxPerWindow(arrivedMs, 16) };
+    const line = js({ threads, seconds, batchesPerSecondMax, eventsTotal, rustSessionBytes: report.rustSessionBytes, arrival });
     if (isJson) console.error(line);
     else console.log(line);
     console.log(js(report));

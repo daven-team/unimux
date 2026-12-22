@@ -36,7 +36,7 @@ function AllAccountsSettings() {
   const setAutoSwitch = (change: (current: AutoSwitchSettings) => Partial<AutoSwitchSettings>) =>
     update((st) => updateSettings(st, { accountSwitch: { ...st.settings.accountSwitch, ...change(st.settings.accountSwitch) } }));
   const autoPick = strategyOf(autoSwitch) === 'weekly-first' ? tr('Konto z najbliższym resetem tygodniowym') : tr('Konto z największym zapasem');
-  const notAvailable = showAiUsage ? undefined : tr('Działa tylko przy włączonym panelu „Konta i limity”.');
+  const notAvailable = showAiUsage ? undefined : tr('Działa tylko przy włączonych pierścieniach limitów.');
 
   /** The controls of one threshold row (`settings-<kind>-<id>`): the slider (any whole percent) and the window's own switch. */
   const thresholdControls = (kind: 'limit' | 'switch', id: Window, title: string) => {
@@ -69,8 +69,8 @@ function AllAccountsSettings() {
 
   return <>
     <SettingsGroup title={tr('Panel boczny')}>
-      <SettingRow rowId="ai-usage" title={tr('Pokazuj panel „Konta i limity”')} htmlFor="settings-ai-usage" hint={tr('Pasek zużycia limitów Claude i Codex w panelu bocznym.')}>
-        <Switch id="settings-ai-usage" label={tr('Pokazuj panel „Konta i limity”')} checked={showAiUsage} onChange={(on) => update((st) => updateSettings(st, { showAiUsage: on }))} />
+      <SettingRow rowId="ai-usage" title={tr('Pokazuj pierścienie limitów')} htmlFor="settings-ai-usage" hint={tr('Ile zostało z limitów podłączonych dostawców, na pasku po lewej stronie okna.')}>
+        <Switch id="settings-ai-usage" label={tr('Pokazuj pierścienie limitów')} checked={showAiUsage} onChange={(on) => update((st) => updateSettings(st, { showAiUsage: on }))} />
       </SettingRow>
       <SettingRow rowId="usage-interval" title={tr('Odświeżanie limitów')} htmlFor="settings-usage-interval" hint={tr('Jak często odświeżać zużycie limitów.')}>
         <Select id="settings-usage-interval" value={settings.usageIntervalMinutes}
@@ -120,7 +120,7 @@ function AllAccountsSettings() {
       </SettingRow>
     </SettingsGroup>
     {/* The warnings are notifications: the alerts master switch and quiet hours (Powiadomienia i dźwięki) still silence them. */}
-    <SettingsGroup title={tr('Ostrzeżenia o limitach')} description={tr('Powiadomienie systemowe, gdy konto Claude lub Codex wykorzysta wybraną część limitu: raz na konto, okno i okres limitu, także po ponownym uruchomieniu aplikacji. Nie dotyczy kont z wygasłym logowaniem. Kliknięcie otwiera panel „Konta i limity”. Obowiązują główny przełącznik i godziny ciszy z sekcji „Powiadomienia i dźwięki”.')}>
+    <SettingsGroup title={tr('Ostrzeżenia o limitach')} description={tr('Powiadomienie systemowe, gdy konto Claude lub Codex wykorzysta wybraną część limitu: raz na konto, okno i okres limitu, także po ponownym uruchomieniu aplikacji. Nie dotyczy kont z wygasłym logowaniem. Kliknięcie otwiera kartę limitów. Obowiązują główny przełącznik i godziny ciszy z sekcji „Powiadomienia i dźwięki”.')}>
       <SettingRow rowId="limits-enabled" title={tr('Ostrzeżenia o limitach')} htmlFor="settings-limits-enabled"
         hint={!alertsOn ? tr('Powiadomienia są wyłączone w sekcji „Powiadomienia i dźwięki”, więc ostrzeżenia się nie pokażą.') : notAvailable}>
         <Button testId="alert-test" disabled={!limits.enabled || !alertsOn} aria-label={tr('Test: {event}', { event: tr('Ostrzeżenia o limitach') })} onClick={() => window.mc.testLimitAlert()}>{tr('Test')}</Button>
@@ -175,7 +175,7 @@ function ProviderAccounts({ provider }: { provider: UsageProvider }) {
   return (
     <Card title={tr('Konta')} actions={addAccount || undefined} testId="provider-accounts">
       <div className="providers-form">
-        {!settings.showAiUsage && <p className="providers-note">{tr('Działa tylko przy włączonym panelu „Konta i limity”.')}</p>}
+        {!settings.showAiUsage && <p className="providers-note">{tr('Działa tylko przy włączonych pierścieniach limitów.')}</p>}
         {settings.showAiUsage && !accounts.length && <p className="providers-note">{tr('Brak podłączonych kont. Dodaj konto, aby zobaczyć limity.')}</p>}
         {accounts.length > 0 && (
           <PanelList ariaLabel={tr('Konta')}>

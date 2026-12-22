@@ -1,9 +1,10 @@
 // Screenshots of every screen of the app (scripts/screens/tour.mjs) on the demo workspace (scripts/demo-workspace.mjs), at
 // each scale: the before and after screenshots of 1.3.0. Never uses an installed app's data or AI models.
 //
-//   npm run build:check && node scripts/capture-screens.mjs [--label <name>] [--out <dir>] [--only a,b] [--scales 1,1.5] [--lang pl|en]
+//   npm run build:check && node scripts/capture-screens.mjs [--label <name>] [--out <dir>] [--only a,b] [--scales 1,1.5] [--lang <app language>] [--size 1600x1000]
 //
-// Defaults: label `run`, out `<SHOTS>/screens`, scales `1,1.5`, lang `pl`. Writes `<out>/<label>/<scale*100>/<name>.png` and
+// Defaults: label `run`, out `<SHOTS>/screens`, scales `1,1.5`, lang `pl`, size `1600x1000` (CSS pixels at scale 1; the window
+// itself is at least 800x500). Writes `<out>/<label>/<scale*100>/<name>.png` and
 // `<out>/<label>/manifest.json` = { label, commit, scales, screens: [{ name, mode, files, error? }] } (files relative to
 // `<out>/<label>`). A screen that needs a development feature switch runs with MC_FEATURES (its `feature`); a `fresh` screen
 // runs on a second app over an empty data dir, the Agent mode screens on one with seeded threads. Exit code 1 when any screen has an error, 2 on bad arguments.
@@ -17,15 +18,18 @@ import { SCREENS } from './screens/tour.mjs';
 
 const argv = process.argv.slice(2);
 const flag = (name, fallback) => { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : fallback; };
-const usage = (message) => { console.error(`${message}\nusage: node scripts/capture-screens.mjs [--label <name>] [--out <dir>] [--only a,b] [--scales 1,1.5] [--lang pl|en]`); process.exit(2); };
+const usage = (message) => { console.error(`${message}\nusage: node scripts/capture-screens.mjs [--label <name>] [--out <dir>] [--only a,b] [--scales 1,1.5] [--lang <app language>] [--size 1600x1000]`); process.exit(2); };
 
 const label = flag('--label', 'run');
 const out = resolve(flag('--out', join(SHOTS, 'screens')));
 const lang = flag('--lang', 'pl');
 const scales = flag('--scales', '1,1.5').split(',').map((s) => Number(s.trim()));
+const LANGUAGES = ['pl', 'en', 'de', 'es', 'fr', 'pt'];
+const size = /^(\d+)x(\d+)$/.exec(flag('--size', '1600x1000'));
 const only = flag('--only', null)?.split(',').map((s) => s.trim()).filter(Boolean) ?? null;
 if (!/^[\w.-]+$/.test(label)) usage(`Bad --label: ${label}`);
-if (lang !== 'pl' && lang !== 'en') usage(`Bad --lang: ${lang}`);
+if (!LANGUAGES.includes(lang)) usage(`Bad --lang: ${lang} (${LANGUAGES.join(', ')})`);
+if (!size) usage(`Bad --size: ${flag('--size')}`);
 if (!scales.length || scales.some((s) => !Number.isFinite(s) || s <= 0)) usage(`Bad --scales: ${flag('--scales')}`);
 const unknown = (only ?? []).filter((name) => !SCREENS.some((s) => s.name === name));
 if (unknown.length) usage(`Unknown screen in --only: ${unknown.join(', ')} (screens: ${SCREENS.map((s) => s.name).join(', ')})`);
@@ -68,7 +72,7 @@ async function runGroup(ws, group) {
         try {
           // launch() quits the app it started when it throws; the exited one needs no quit.
           if (app.exited()) { app = await launch(ws, group); }
-          await app.setScale(scale);
+          await app.setScale(scale, { width: Number(size[1]), height: Number(size[2]) });
           if (screen.mode === 'agent') await resetAgentView(app);
           else if (!screen.fresh) await resetView(app);
           const page = (await screen.open(app)) ?? app;

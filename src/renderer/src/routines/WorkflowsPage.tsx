@@ -93,7 +93,7 @@ function useTriggerText(routines: readonly RoutineView[] | null): (workflow: Wor
     if (kind === 'manual') return tr('Ręcznie');
     if (kind === 'wait') return tr('Po oczekiwaniu {name}', { name });
     // Until the routines were read the name is not known.
-    return routines === null ? tr('Po rutynie') : tr('Po rutynie {name}', { name: routines.find((routine) => routine.id === name)?.name ?? `(${tr('Usunięte zadanie')})` });
+    return routines === null ? tr('Po zadaniu harmonogramu') : tr('Po zadaniu harmonogramu: {name}', { name: routines.find((routine) => routine.id === name)?.name ?? `(${tr('Usunięte zadanie')})` });
   };
 }
 

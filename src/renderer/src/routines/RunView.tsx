@@ -7,7 +7,7 @@ import { useStore } from '../store';
 import { Badge, Button, Callout, Card, Field, Icon, IconButton, Textarea } from '../ui';
 import { showCellAnywhere } from '../waiting';
 import { showRunThread } from './routineActions';
-import { isOpenRun, outputText, runLook, runTime, STEP_LOOK } from './runText';
+import { isOpenRun, outputText, runLook, runTime, STEP_LOOK, WORKFLOW_RUN_LOOK } from './runText';
 import { answerApproval, cancelRun } from './workflowActions';
 import { STEP_KINDS } from './workflowForm';
 
@@ -70,9 +70,10 @@ function StepLine({ run, step, depth, record }: ShownStep & { run: WorkflowRunSt
   const { tr, errorText } = useI18n();
   const status = record?.status ?? (isOpenRun(run) ? 'pending' : 'skipped');
   const { icon, label } = STEP_KINDS[step.kind];
-  const look = STEP_LOOK[status];
   const output = outputText(record?.output, tr);
-  const waits = run.status === 'waitingApproval' && run.currentStep === step.id && !run.readOnly;
+  const isAsking = run.status === 'waitingApproval' && run.currentStep === step.id;
+  const look = isAsking ? WORKFLOW_RUN_LOOK.waitingApproval : STEP_LOOK[status];
+  const waits = isAsking && !run.readOnly;
   return (
     <li className="workflow-run-step" data-testid={`workflow-run-step-${run.runId}-${step.id}`} data-status={status} data-depth={depth || undefined}>
       <div className="workflow-run-step__head">

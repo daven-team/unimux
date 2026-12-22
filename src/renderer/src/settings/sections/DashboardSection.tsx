@@ -90,7 +90,7 @@ export function DashboardScriptsList({ scripts, allPaused = false, readOnly = fa
     <ScriptsRow>
       {readOnly ? <p className="settings-note">{tr('Pulpit jest teraz tylko do odczytu.')}</p> : null}
       {scripts.length === 0 ? <EmptyState icon="terminal" title={tr('Żaden agent nie dodał jeszcze skryptu odświeżania.')} /> : (
-        <PanelList ariaLabel={tr('Skrypty odświeżania')} className="dash-scripts">
+        <PanelList ariaLabel={tr('Skrypty odświeżania')} className="dash-script-list">
           {scripts.map((script) => <ScriptItem key={script.cardId} script={script} allPaused={allPaused} readOnly={readOnly} now={now} />)}
         </PanelList>
       )}

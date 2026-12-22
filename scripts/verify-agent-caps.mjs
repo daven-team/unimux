@@ -1,6 +1,7 @@
 // Real-app check of the limits for agents starting agents (1.3.0, spec 5.5.14) on the check build with the fake providers, a
 // scratch data dir and home, and one project with a Claude cell without a role (a stand-in on a PATH without the user's
 // programs). The MCP SDK client calls `agents start` with the token of that cell (its --mcp-config file). In order:
+//   0. several starts of the cell at once leave the token that works in its config file;
 //   1. Settings > Agent mode shows the saved limits;
 //   2. nesting 0: a start is refused and Activity says `depthLimit`;
 //   3. nesting 2 (set in Settings) and one start a minute: the first start goes, the second is refused with `rateMinute`;
@@ -51,9 +52,17 @@ function writeScenario(file) {
   writeFileSync(file, `${js({ phase: 'turn', n: '*', steps: [{ sleepMs: 120000 }, { text: 'Done.' }, { end: {} }] })}\n`);
 }
 
+/** Starts the cell several times at once, as a page does that is loaded again while its cells start: the last start wins. */
+async function startAtOnce(page, project) {
+  const request = { cellId: CELL, cwd: project, cols: 80, rows: 24, mode: 'new', force: true, profile: { id: 'claude', name: 'Claude', cli: 'claude', args: '', color: '#d97757' } };
+  const answers = await page.evaluate(`Promise.all(Array.from({ length: 8 }, () => window.mc.spawnCell(${js(request)})))`);
+  assert.ok(answers.every((answer) => answer.ok), js(answers));
+}
+
 /** The MCP client of the cell: the token is in the config file its CLI was started with. */
-async function connectCell(page, dataDir) {
+async function connectCell(page, { dataDir, project }) {
   const { url } = await waitFor(page, 'window.mc.getMcpInfo().then((info) => info.running && info)', 30000, 'the MCP server');
+  await startAtOnce(page, project);
   const file = join(dataDir, 'mcp', `${CELL}.json`);
   for (let tries = 0; !existsSync(file); tries++) {
     assert.ok(tries < 200, 'the cell got no MCP config');
@@ -61,7 +70,9 @@ async function connectCell(page, dataDir) {
   }
   const { Authorization } = JSON.parse(readFileSync(file, 'utf8')).mcpServers.unimux.headers;
   const client = new Client({ name: 'verify-agent-caps', version: '1' }, { capabilities: {} });
-  await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization } } }));
+  await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization } } }))
+    .catch((error) => { throw new Error(`the token in the MCP config of the cell does not work (${error.code}): ${error.message}`); });
+  ok('eight starts of the cell at once leave the live token in its MCP config');
   return client;
 }
 
@@ -152,7 +163,7 @@ async function main() {
     writeScenario(scenario);
     const env = { ...paths, MC_FEATURES: 'agentMode=on', UNIMUX_FAKE_SCENARIO_FILE: scenario };
     const app = await startChatApp(seed, { env, onChild: (c) => { child = c; } });
-    client = await connectCell(app.page, seed.dataDir);
+    client = await connectCell(app.page, seed);
     await check(app, client);
     await client.close();
     client = null;

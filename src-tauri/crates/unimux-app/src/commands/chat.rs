@@ -43,13 +43,58 @@ const THREADS_EVERY: Duration = Duration::from_millis(100);
 // ---- the chat port ----
 
 /// One window's end of the `chat` port: every batch is one JSON message.
-struct PortWire(Arc<dyn PortSink>);
+struct PortWire {
+    #[cfg_attr(not(feature = "test-bridge"), allow(dead_code))]
+    label: String,
+    sink: Arc<dyn PortSink>,
+}
+
+impl PortWire {
+    fn new(label: &str, sink: Arc<dyn PortSink>) -> Arc<PortWire> {
+        Arc::new(PortWire { label: label.to_string(), sink })
+    }
+}
 
 impl WireSink for PortWire {
     fn post(&self, batch: &ChatWireBatch) {
+        #[cfg(feature = "test-bridge")]
+        sent::note(&self.label);
         if let Ok(message) = serde_json::to_value(batch) {
-            self.0.post_json(&message);
+            self.sink.post_json(&message);
         }
+    }
+}
+
+/// When the host posted on the `chat` port, for the check build: a busy page gets messages closer together than they left.
+#[cfg(feature = "test-bridge")]
+pub mod sent {
+    use std::collections::HashMap;
+    use std::time::Instant;
+
+    use parking_lot::Mutex;
+
+    struct Record {
+        from: Instant,
+        posts: HashMap<String, Vec<u64>>,
+    }
+
+    static RECORD: Mutex<Option<Record>> = Mutex::new(None);
+
+    /// Forgets what was recorded and records from now on.
+    pub fn start() {
+        *RECORD.lock() = Some(Record { from: Instant::now(), posts: HashMap::new() });
+    }
+
+    pub(super) fn note(label: &str) {
+        if let Some(record) = RECORD.lock().as_mut() {
+            let at = u64::try_from(record.from.elapsed().as_micros()).unwrap_or(u64::MAX);
+            record.posts.entry(label.to_string()).or_default().push(at);
+        }
+    }
+
+    /// The posts of each window since `start`, in microseconds after it; records no more.
+    pub fn stop() -> HashMap<String, Vec<u64>> {
+        RECORD.lock().take().map(|record| record.posts).unwrap_or_default()
     }
 }
 
@@ -69,7 +114,7 @@ impl ChatPort {
     fn connect(&self, chat: &Arc<ChatService>) {
         let mut state = self.0.lock();
         for (label, sink) in &state.sinks {
-            chat.attach_window(label, Arc::new(PortWire(sink.clone())));
+            chat.attach_window(label, PortWire::new(label, sink.clone()));
         }
         state.chat = Some(chat.clone());
     }
@@ -80,7 +125,7 @@ impl PortOwner for ChatPort {
         let mut state = self.0.lock();
         state.sinks.insert(label.to_string(), sink.clone());
         if let Some(chat) = &state.chat {
-            chat.attach_window(label, Arc::new(PortWire(sink)));
+            chat.attach_window(label, PortWire::new(label, sink));
         }
     }
 

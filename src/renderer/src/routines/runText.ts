@@ -11,7 +11,7 @@ export const runTime = (at: number, language: string): string =>
 
 type Look = { text: MessageKey; tone: Tone };
 
-const WORKFLOW_RUN_LOOK: Readonly<Record<WorkflowRunStatus, Look>> = {
+export const WORKFLOW_RUN_LOOK: Readonly<Record<WorkflowRunStatus, Look>> = {
   running: { text: 'W toku', tone: 'accent' },
   waitingTurn: { text: 'Agent pracuje', tone: 'accent' },
   waitingApproval: { text: 'Czeka na Ciebie', tone: 'warning' },

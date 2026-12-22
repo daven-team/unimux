@@ -433,7 +433,10 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         (_, true) => user_servers(ctx, cell, McpClientKind::Codex, taken).await?,
         _ => Vec::new(),
     };
-    // The cell was closed or stopped while this start got ready.
+    // From here to the terminal without an await: the token, the files and the terminal of the cell come from one start.
+    let turn = host().start_turn(cell);
+    let _turn = turn.lock();
+    // The cell was closed or stopped while this start got ready or waited for its turn.
     let killed =
         || (host().kill_count(cell) != kills_before).then(|| if held_back() { stopped_before() } else { json!({ "ok": true }) });
     if let Some(answer) = killed() {
