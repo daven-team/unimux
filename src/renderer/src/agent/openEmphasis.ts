@@ -86,7 +86,7 @@ export function closeEmphasis(raw: string): string {
     // The address of a link, also a bare one.
     if (char === ']' || char === 'h') {
       ADDRESS.lastIndex = i;
-      i = ADDRESS.test(text) ? ADDRESS.lastIndex : next;
+      i = ADDRESS.test(text) ? ADDRESS.lastIndex : i + 1;
       continue;
     }
     if ((char !== '*' && char !== '_' && char !== '~') || count > 3 || (char === '~' && count !== 2)) {
