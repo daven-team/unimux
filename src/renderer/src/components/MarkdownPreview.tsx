@@ -86,6 +86,14 @@ function markTags(fragment: DocumentFragment): void {
 /** Dashboard pages (1.3.0): what stands in for a picture carries `data-blocked-image="1"`. */
 export interface MarkdownPageOptions { markImages?: boolean }
 
+/** The file name (else the host) in the address of a picture; empty when the address has none, like a `data:` one. */
+function pictureName(src: string): string {
+  const path = src.replace(/^[a-z][a-z\d+.-]*:\/\//i, '');
+  if (/^[a-z][a-z\d+.-]*:/i.test(path) && path === src) return '';
+  const name = path.split(/[?#]/)[0].split('/').filter(Boolean).pop() ?? '';
+  try { return decodeURIComponent(name); } catch { return name; }
+}
+
 export function renderMarkdown(text: string, codeTools?: MarkdownCodeTools, note?: MarkdownNoteOptions, page?: MarkdownPageOptions): string {
   // The language of a fenced block (class="language-ts") survives the sanitizer; any other class does not.
   DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
@@ -152,7 +160,8 @@ export function renderMarkdown(text: string, codeTools?: MarkdownCodeTools, note
       image.className = 'note-image';
       return;
     }
-    const label = image.alt || image.title || 'Image';
+    // A page names the picture in the language of the app (pageMarkdown.ts), so it gets no English word for one.
+    const label = image.alt || image.title || (page?.markImages ? pictureName(image.getAttribute('src') ?? '') : 'Image');
     const href = externalMarkdownUrl(image.getAttribute('src') ?? '');
     const replacement = document.createElement(href ? 'a' : 'em');
     replacement.textContent = label;

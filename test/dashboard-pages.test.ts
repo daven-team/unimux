@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // The pages of the Dashboard (1.3.0, plan 11): the Markdown agents write, sanitized, with charts drawn and pictures of the
 // web kept out, and the tabs that show them.
+import { readFileSync } from 'node:fs';
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyDashboard, type Dashboard, type Page } from '../src/shared/dashboard';
@@ -84,6 +85,18 @@ describe('renderPageMarkdown', () => {
     expect(local.tagName).toBe('EM');
     expect(local.textContent).toBe(en('Obraz: {alt}', { alt: 'local' }));
   });
+  it('names a blocked picture without a description by its file, in the language of the app', () => {
+    const labels = (text: string) => {
+      const root = document.createElement('div');
+      root.innerHTML = page.renderPageMarkdown(text).html;
+      return [...root.querySelectorAll('.dash-image-blocked')].map((el) => el.textContent);
+    };
+    const link = (alt: string) => en('Obraz: {alt} (kliknij, aby otworzyć w przeglądarce)', { alt });
+    expect(labels('![](https://example.com/a.png)')).toEqual([link('a.png')]);
+    expect(labels('![](https://example.com/x/module%20map.png?v=2#top) ![](https://example.com/)')).toEqual([link('module map.png'), link('example.com')]);
+    expect(labels('![](img/map.png) ![](data:image/png;base64,AAAA)')).toEqual([en('Obraz: {alt}', { alt: 'map.png' }), en('Obraz')]);
+    expect(markdown.renderMarkdown('![](https://example.com/a.png)')).toContain('>Image</a>');
+  });
   it('keeps what the page wrote from passing for a chart slot or a blocked picture', () => {
     const { html, charts } = page.renderPageMarkdown('<div class="dash-chart-slot" data-chart="0">a</div><p class="dash-image-blocked" data-blocked-image="1">b</p>');
     expect(charts).toEqual([]);
@@ -137,6 +150,35 @@ describe('PageView', () => {
     expect(mounted.container.querySelectorAll('.dash-chart-slot .ui-chart-error')).toHaveLength(1);
     await mounted.rerender(h(view.PageView, { page: pageOf('p1', { content: 'no charts', rev: 3 }) }));
     expect(mounted.container.querySelector('.dash-chart-slot, .ui-chart')).toBeNull();
+  });
+  it('gives a chart the look it has on a card, whichever stylesheet loads last', async () => {
+    const css = (path: string) => readFileSync(`src/renderer/src/${path}`, 'utf8');
+    const sheets = ['components/markdown.css', 'ui/charts/charts.css', 'dashboard/dashboard.css'].map(css);
+    const parts = ['.ui-chart-legend', '.ui-chart-legend-item', '.ui-chart-table', '.ui-chart-table thead th', '.ui-chart-table tbody th', '.ui-chart-table td',
+      '.ui-chart-table tbody tr:nth-child(even)', '.ui-chart-error code'];
+    const props = ['display', 'width', 'margin-top', 'margin-bottom', 'padding-top', 'padding-left', 'border-top-width', 'border-top-style', 'background-color',
+      'font-size', 'font-weight', 'text-align', 'color'];
+    const looks = (root: Element) => parts.map((part) => {
+      const style = getComputedStyle(root.querySelector(part)!);
+      return [part, ...props.map((prop) => `${prop}: ${style.getPropertyValue(prop)}`)];
+    });
+    const { ChartBlock } = await import(/* @vite-ignore */ `${base}ui/charts`);
+    const sources = ['type: bar\nday,a,b\nmon,1,2\ntue,3,4', 'type: none'];
+    const content = `${sources.map((source) => `\`\`\`chart\n${source}\n\`\`\``).join('\n\n')}\n\n- own item`;
+    mounted = await mount(h('div', { children: [
+      h('div', { key: 'card', id: 'on-card', children: sources.map((source) => h(ChartBlock, { key: source, source })) }),
+      h('div', { key: 'page', id: 'on-page', children: h(view.PageView, { page: pageOf('p1', { content }) }) }),
+    ] }));
+    for (const toggle of mounted.container.querySelectorAll('.ui-chart-data-toggle')) await press(toggle);
+    const style = document.head.appendChild(document.createElement('style'));
+    try {
+      for (const order of [sheets, [...sheets].reverse()]) {
+        style.textContent = order.join('\n');
+        expect(looks(document.querySelector('#on-page')!)).toEqual(looks(document.querySelector('#on-card')!));
+        // The text of the page keeps the look of a preview.
+        expect(getComputedStyle(document.querySelector('#on-page article > ul > li')!).marginTop).not.toBe('0px');
+      }
+    } finally { style.remove(); }
   });
   it('asks before links and pictures open, scrolls to anchors and follows nothing else', async () => {
     const content = '# Far away\n\n[docs](https://example.com/a) ![logo](https://example.com/a.png) [jump](#far-away) [file](notes.md) [mail](mailto:a@b.c)';

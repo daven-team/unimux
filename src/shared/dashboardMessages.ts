@@ -23,6 +23,7 @@ export const dashboardMessages = {
   'Treść z wyniku skryptu: zwykły tekst, linki nie działają': ['The output of a script: plain text, links do not work', 'Ausgabe eines Skripts: reiner Text, Links funktionieren nicht', 'Resultado de un script: texto sin formato, los enlaces no funcionan', 'Résultat d’un script : texte brut, les liens ne fonctionnent pas', 'Resultado de um script: texto simples, as ligações não funcionam'],
   // The pages agents write.
   'Strona od {owner}': ['Page by {owner}', 'Seite von {owner}', 'Página de {owner}', 'Page de {owner}', 'Página de {owner}'],
+  'Obraz': ['Image', 'Bild', 'Imagen', 'Image', 'Imagem'],
   'Obraz: {alt}': ['Image: {alt}', 'Bild: {alt}', 'Imagen: {alt}', 'Image : {alt}', 'Imagem: {alt}'],
   'Obraz: {alt} (kliknij, aby otworzyć w przeglądarce)': ['Image: {alt} (click to open in the browser)', 'Bild: {alt} (klicken, um es im Browser zu öffnen)', 'Imagen: {alt} (haz clic para abrirla en el navegador)', 'Image : {alt} (cliquez pour l’ouvrir dans le navigateur)', 'Imagem: {alt} (clique para abrir no navegador)'],
   'Ta wersja unimux nie pokazuje stron HTML.': ['This version of unimux does not show HTML pages.', 'Diese Version von unimux zeigt keine HTML-Seiten an.', 'Esta versión de unimux no muestra páginas HTML.', 'Cette version d’unimux n’affiche pas les pages HTML.', 'Esta versão do unimux não mostra páginas HTML.'],

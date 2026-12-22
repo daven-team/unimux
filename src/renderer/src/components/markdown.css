@@ -1,5 +1,7 @@
 /* The rendered Markdown (MarkdownPreview.tsx): the preview of a file tab, of a note and every other place that shows its HTML.
-   Each text level sets --md-size; its font size and the size of the code inside it follow from that one value. */
+   Each text level sets --md-size; its font size and the size of the code inside it follow from that one value.
+   A dashboard page draws its charts inside this HTML: their lists, tables and code keep the look of ui/charts. `:where` adds
+   no specificity, so nothing else changes. */
 .markdown-preview { zoom: var(--file-zoom, 1); }
 .markdown-preview-scroll { flex: 1; min-height: 0; overflow: auto; background: var(--surface-card); color: var(--text-primary); outline: none; }
 .markdown-preview {
@@ -16,9 +18,9 @@
 .markdown-preview h3 { --md-size: var(--text-xl); }
 .markdown-preview h4 { --md-size: var(--text-lg); }
 .markdown-preview :is(h5, h6) { --md-size: var(--text-md); color: var(--text-secondary); }
-.markdown-preview :is(p, ul, ol, blockquote, pre, table) { margin: 0 0 1.25em; }
-.markdown-preview :is(ul, ol) { padding-left: 1.7em; }
-.markdown-preview li { margin: .3em 0; }
+.markdown-preview :is(p, ul, ol, blockquote, pre, table):where(:not(.dash-chart-slot *)) { margin: 0 0 1.25em; }
+.markdown-preview :is(ul, ol):where(:not(.dash-chart-slot *)) { padding-left: 1.7em; }
+.markdown-preview li:where(:not(.dash-chart-slot *)) { margin: .3em 0; }
 .markdown-preview li > p { margin: .4em 0; }
 .markdown-preview li > :is(ul, ol) { margin-bottom: .3em; }
 .markdown-preview a { color: var(--accent-text); text-decoration: none; text-underline-offset: 3px; }
@@ -27,13 +29,13 @@
 .markdown-preview strong { font-weight: var(--weight-semibold); }
 .markdown-preview blockquote { margin-left: 0; padding: var(--space-5) var(--space-7); border-left: 3px solid var(--text-muted); border-radius: 0 var(--radius-xs) var(--radius-xs) 0; background: var(--surface-field); color: var(--text-secondary); }
 .markdown-preview blockquote > :last-child { margin-bottom: 0; }
-.markdown-preview :is(code, kbd) { padding: .15em .4em; border-radius: var(--radius-xs); background: var(--surface-track); color: var(--text-primary); font-family: var(--font-mono); font-size: calc(var(--md-size) * .9); }
+.markdown-preview :is(code, kbd):where(:not(.dash-chart-slot *)) { padding: .15em .4em; border-radius: var(--radius-xs); background: var(--surface-track); color: var(--text-primary); font-family: var(--font-mono); font-size: calc(var(--md-size) * .9); }
 .markdown-preview pre { padding: var(--space-6) var(--space-7); overflow-x: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-chrome); line-height: 1.65; overflow-wrap: normal; }
 .markdown-preview pre code { padding: 0; background: transparent; font-size: var(--text-sm); white-space: pre; }
-.markdown-preview table { --md-size: var(--text-md); display: block; width: max-content; max-width: 100%; overflow-x: auto; border-spacing: 0; border-collapse: collapse; font-size: var(--md-size); }
-.markdown-preview :is(th, td) { padding: var(--space-4) var(--space-5); border: 1px solid var(--border-subtle); text-align: left; }
-.markdown-preview th { background: var(--surface-field); font-weight: var(--weight-semibold); }
-.markdown-preview tr:nth-child(even) { background: var(--surface-hover); }
+.markdown-preview table:where(:not(.dash-chart-slot *)) { --md-size: var(--text-md); display: block; width: max-content; max-width: 100%; overflow-x: auto; border-spacing: 0; border-collapse: collapse; font-size: var(--md-size); }
+.markdown-preview :is(th, td):where(:not(.dash-chart-slot *)) { padding: var(--space-4) var(--space-5); border: 1px solid var(--border-subtle); text-align: left; }
+.markdown-preview th:where(:not(.dash-chart-slot *)) { background: var(--surface-field); font-weight: var(--weight-semibold); }
+.markdown-preview tr:nth-child(even):where(:not(.dash-chart-slot *)) { background: var(--surface-hover); }
 .markdown-preview :is(th, td)[align=center] { text-align: center; }
 .markdown-preview :is(th, td)[align=right] { text-align: right; }
 .markdown-preview hr { margin: var(--space-8) 0; border: 0; border-top: 1px solid var(--border-subtle); }

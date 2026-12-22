@@ -21,7 +21,7 @@ export function renderPageMarkdown(text: string): { html: string; charts: string
     const alt = image.textContent ?? '';
     const label = document.createElement('span');
     // Only a picture with an address of the web is a link.
-    label.textContent = image.hasAttribute('href') ? tr('Obraz: {alt} (kliknij, aby otworzyć w przeglądarce)', { alt }) : tr('Obraz: {alt}', { alt });
+    label.textContent = image.hasAttribute('href') ? tr('Obraz: {alt} (kliknij, aby otworzyć w przeglądarce)', { alt }) : alt ? tr('Obraz: {alt}', { alt }) : tr('Obraz');
     image.className = 'dash-image-blocked';
     // Alone in its paragraph it takes the place of a picture; among words it stays in the line.
     if (image.parentElement?.tagName === 'P' && image.parentElement.childNodes.length === 1) image.classList.add('dash-image-blocked--alone');
