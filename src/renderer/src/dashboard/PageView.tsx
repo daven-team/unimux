@@ -9,8 +9,8 @@ import { ProviderIcon } from '../components/ProviderIcons';
 import { useI18n } from '../i18n';
 import { useStore } from '../store';
 import { confirmTerminalLink } from '../terminalLinks';
-import { Callout } from '../ui/Callout';
 import { ChartBlock } from '../ui/charts';
+import { HtmlPageFrame } from './HtmlPageFrame';
 import { cardOwner, useOwnerThreads } from './owners';
 import { renderPageMarkdown } from './pageMarkdown';
 
@@ -65,7 +65,7 @@ export function PageView({ page }: { page: Page }) {
     return () => window.clearInterval(timer);
   }, []);
   return (
-    <section className="dash-page" aria-label={page.title} data-testid={`dashboard-page-${page.id}`}>
+    <section className={page.kind === 'html' ? 'dash-page dash-page--html' : 'dash-page'} aria-label={page.title} data-testid={`dashboard-page-${page.id}`}>
       <div className="dash-page-meta">
         <span className="dash-owner">
           {owner.provider ? <ProviderIcon provider={owner.provider} size={12} /> : null}
@@ -75,7 +75,7 @@ export function PageView({ page }: { page: Page }) {
           {tr('Zaktualizowano {time}', { time: formatAgo(language, page.updatedAt, now) })}
         </span>
       </div>
-      {page.kind === 'markdown' ? <MarkdownPage page={page} /> : <Callout tone="info">{tr('Ta wersja unimux nie pokazuje stron HTML.')}</Callout>}
+      {page.kind === 'markdown' ? <MarkdownPage page={page} /> : <HtmlPageFrame page={page} />}
     </section>
   );
 }

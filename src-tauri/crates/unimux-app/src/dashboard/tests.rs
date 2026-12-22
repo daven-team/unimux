@@ -167,3 +167,84 @@ async fn refresh_results_are_saved_a_little_later_and_at_the_quit() {
     assert_eq!(saved(&rig), "three");
     rig.ctx.saver.stop();
 }
+
+/// A rig whose dashboard has the card "a" of `owner` (its body is SECRET-OUTPUT), over a project "p" with the cell "plain".
+fn ask_rig(owner: &Actor) -> Rig {
+    let rig = rig("dashboard=on,agentMode=on");
+    let seed = |state: &Value| {
+        let mut next = state.clone();
+        next["settings"] = json!({ "language": "en" });
+        next["projects"] = json!([{ "id": "p", "name": "p", "path": "C:/work/p", "archive": [], "tabs": [{ "id": "t", "cells": [{ "id": "plain" }] }] }]);
+        Ok(next)
+    };
+    rig.ctx.state.change(seed, None, false).unwrap();
+    let Change::Add { id, project_id, request, size, position, .. } = add("a") else { unreachable!() };
+    let title = "Open\r\u{1b}[201~ PRs".into();
+    let card = Change::Add { id, project_id, title, request, size, body: text("SECRET-OUTPUT"), position };
+    DashboardService::get_or_start(&rig.ctx).unwrap().apply(card, owner).unwrap();
+    rig
+}
+
+#[tokio::test]
+async fn ask_agent_targets_the_owner_cell_with_the_users_words_only() {
+    let rig = ask_rig(&Actor::agent(OwnerKind::Cell, "plain"));
+    let answer = rig.invoke("dashboard:askAgent", vec![json!("a"), json!("  make it weekly\n")]).await.unwrap();
+    assert_eq!((&answer["ok"], &answer["target"]), (&json!(true), &json!({ "kind": "cell", "cellId": "plain" })));
+    // The title is an agent's text: nothing in it may act as a key press in the terminal.
+    assert_eq!(
+        answer["prompt"],
+        "Please change the dashboard card \"Open  [201~ PRs\" (id: a) with the dashboard tool. My request: make it weekly"
+    );
+
+    for (card, text, reason) in [("a", " \n", "empty"), ("a", &*"x".repeat(2001), "empty"), ("b", "hi", "unknownCard")] {
+        let answer = rig.invoke("dashboard:askAgent", vec![json!(card), json!(text)]).await.unwrap();
+        assert_eq!(answer, json!({ "ok": false, "reason": reason }));
+    }
+    let answer = rig.invoke("dashboard:askAgent", vec![json!("a"), json!("\u{17c}".repeat(2000))]).await.unwrap();
+    assert_eq!(answer["ok"], json!(true));
+    rig.ctx.saver.stop();
+}
+
+#[tokio::test]
+async fn ask_agent_reports_a_gone_owner() {
+    // An agent can only be asked in the project of the card.
+    let project_gone = Actor::agent(OwnerKind::Agent, "project:p:reporter");
+    for owner in [Actor::agent(OwnerKind::Cell, "closed"), Actor::agent(OwnerKind::Thread, "deleted"), project_gone] {
+        let rig = ask_rig(&owner);
+        if owner.owner_kind == OwnerKind::Agent {
+            let forget = |state: &Value| {
+                let mut next = state.clone();
+                next["projects"] = json!([]);
+                Ok(next)
+            };
+            rig.ctx.state.change(forget, None, false).unwrap();
+        }
+        let answer = rig.invoke("dashboard:askAgent", vec![json!("a"), json!("hi")]).await.unwrap();
+        assert_eq!(answer, json!({ "ok": false, "reason": "ownerGone" }), "{owner:?}");
+        rig.ctx.saver.stop();
+    }
+}
+
+#[tokio::test]
+async fn ask_agent_names_the_agent_for_agent_owned_cards() {
+    let rig = ask_rig(&Actor::agent(OwnerKind::Agent, "unimux:reporter"));
+    let answer = rig.invoke("dashboard:askAgent", vec![json!("a"), json!("hi")]).await.unwrap();
+    assert_eq!(answer["target"], json!({ "kind": "agent", "agentRef": "unimux:reporter", "projectId": "p" }));
+    rig.ctx.saver.stop();
+}
+
+#[tokio::test]
+async fn ask_agent_opens_the_owner_thread() {
+    let rig = ask_rig(&Actor::agent(OwnerKind::Cell, "plain"));
+    let deps = Arc::new(unimux_chat::testing::FakeDeps::default());
+    let factory = unimux_chat::testing::ScriptedFactory::new(unimux_chat::AdapterCaps::all());
+    let chat = unimux_chat::ChatService::with_factory(deps, rig.ctx.data_dir.clone(), factory);
+    assert!(rig.ctx.chat.set(chat.clone()).is_ok());
+    let request = json!({ "projectId": "p1", "provider": "claude" });
+    let thread = chat.start(serde_json::from_value(request).unwrap()).await.unwrap();
+    let service = rig.ctx.dashboard.get().unwrap();
+    service.apply(add("b"), &Actor::agent(OwnerKind::Thread, &thread.id.0)).unwrap();
+    let answer = rig.invoke("dashboard:askAgent", vec![json!("b"), json!("hi")]).await.unwrap();
+    assert_eq!(answer["target"], json!({ "kind": "thread", "threadId": thread.id.0 }));
+    rig.ctx.saver.stop();
+}

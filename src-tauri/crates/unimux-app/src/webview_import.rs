@@ -16,6 +16,7 @@ use tauri::{AppHandle, Manager, State, Webview};
 use unimux_state::webview_import::{self as import, Import, Marker, Prepared};
 
 use crate::context::AppContext;
+use crate::windows::main_frame_only;
 
 /// The pending import of this run (managed state).
 #[derive(Default)]
@@ -41,7 +42,8 @@ pub fn prepare(app: &AppHandle, ctx: &AppContext) {
 pub fn script_for_main(app: &AppHandle) -> Option<String> {
     let state = app.try_state::<WebviewImport>()?;
     let pending = state.pending.lock();
-    pending.as_ref().map(script)
+    // It holds the user's old entries: never in a frame.
+    pending.as_ref().map(|import| main_frame_only(&script(import)))
 }
 
 /// The import script: plain ES5, no dependency on the bridge (it runs before it).

@@ -6,13 +6,22 @@
 use std::sync::{Arc, Weak};
 
 use serde_json::{Value, json};
+use unimux_agents::hooks::route::find_cell;
+use unimux_chat::ThreadFilter;
 use unimux_core::features::FeatureId;
-use unimux_dashboard::model::empty_dashboard;
+use unimux_core::i18n::translate;
+use unimux_dashboard::model::{Card, OwnerKind, empty_dashboard};
 use unimux_dashboard::{Actor, Change, Dashboard, ReadOnlyCause, Refusal};
 use unimux_ipc::{Call, IpcError, RouterBuilder};
 
+use crate::chat_wiring::ensure_chat;
+use crate::commands::os::language;
 use crate::context::AppContext;
 use crate::dashboard::DashboardService;
+
+/// The longest request about a card, in characters (`ASK_AGENT_MAX` in dashboard.ts).
+const ASK_MAX: usize = 2_000;
+const ASK_PROMPT: &str = "Zmień proszę kartę pulpitu \"{title}\" (id: {cardId}) narzędziem dashboard. Moja prośba: {request}";
 
 /// Runs `f` with the dashboard service (`None` with the switch off) on the blocking pool: it reads and writes files.
 async fn run<T: Send + 'static>(
@@ -31,6 +40,43 @@ fn answer(result: Result<Dashboard, Refusal>) -> Value {
         Ok(dashboard) => json!({ "ok": true, "dashboard": dashboard }),
         Err(refusal) => json!({ "ok": false, "refusal": refusal }),
     }
+}
+
+/// The `AskTarget` of dashboard.ts: where the owner of a card reads a request; `None` when there is no such place any more.
+fn ask_target(ctx: &Arc<AppContext>, state: &Value, card: &Card) -> Option<Value> {
+    let id = &card.owner_id;
+    if card.owner_kind == OwnerKind::Cell {
+        return find_cell(state, id).map(|_| json!({ "kind": "cell", "cellId": id }));
+    }
+    if !ctx.features.on(FeatureId::AgentMode) {
+        return None;
+    }
+    if card.owner_kind == OwnerKind::Thread {
+        let threads = ensure_chat(ctx).list(&ThreadFilter { include_archived: true, ..Default::default() });
+        return threads.iter().any(|t| t.id.0 == *id).then(|| json!({ "kind": "thread", "threadId": id }));
+    }
+    let project = card.project_id.as_deref()?;
+    let known = state["projects"].as_array()?.iter().any(|p| p["id"] == project);
+    known.then(|| json!({ "kind": "agent", "agentRef": id, "projectId": project }))
+}
+
+/// The `AskAgentResult` of dashboard.ts. The prompt holds the user's words and what names the card, never its content.
+fn ask_agent(ctx: &Arc<AppContext>, card_id: &str, text: &str) -> Value {
+    let refused = |reason: &str| json!({ "ok": false, "reason": reason });
+    let request = text.trim();
+    if request.is_empty() || request.chars().count() > ASK_MAX {
+        return refused("empty");
+    }
+    let dashboard = DashboardService::get_or_start(ctx).map(|service| service.snapshot());
+    let Some(card) = dashboard.and_then(|d| d.cards.into_iter().find(|c| c.id == card_id)) else {
+        return refused("unknownCard");
+    };
+    let state = ctx.state.get();
+    let Some(target) = ask_target(ctx, &state, &card) else { return refused("ownerGone") };
+    // An agent wrote the title, and the prompt is pasted into a terminal.
+    let title = card.title.replace(char::is_control, " ");
+    let params = [("title", title.as_str()), ("cardId", card.id.as_str()), ("request", request)];
+    json!({ "ok": true, "target": target, "prompt": translate(&language(&state), ASK_PROMPT, &params) })
 }
 
 pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
@@ -56,6 +102,17 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
                 None => answer(Err(Refusal::ReadOnly(ReadOnlyCause::Off))),
             })
             .await
+        }
+    });
+
+    let weak = Arc::downgrade(ctx);
+    r.invoke("dashboard:askAgent", move |call| {
+        let weak = weak.clone();
+        async move {
+            let (card_id, text): (String, String) = (call.arg_as(0)?, call.arg_as(1)?);
+            let ctx = weak.upgrade().ok_or_else(|| call.fail("The app is closing."))?;
+            let done = tokio::task::spawn_blocking(move || ask_agent(&ctx, &card_id, &text)).await;
+            done.map_err(|_| call.fail("the dashboard stopped"))
         }
     });
 

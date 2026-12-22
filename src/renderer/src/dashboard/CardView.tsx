@@ -1,5 +1,5 @@
 // One card of the Dashboard: its title (the handle to drag it by), a menu with what the user may do, the body and who added it.
-import { memo, type DragEvent } from 'react';
+import { memo, useRef, useState, type DragEvent } from 'react';
 import { CARD_SIZES, type Card as DashboardCard, type CardSize } from '../../../shared/dashboard';
 import { formatAgo, type MessageKey } from '../../../shared/i18n';
 import type { ProviderId } from '../../../shared/providers';
@@ -9,6 +9,7 @@ import { Card } from '../ui/Card';
 import { Chip } from '../ui/Chip';
 import { useConfirm } from '../ui/ConfirmDialog';
 import type { MenuItem } from '../ui/types';
+import { AskAgentPopover } from './AskAgentPopover';
 import { CardBodyView } from './cardBodies';
 import { userChange } from './dashboardStore';
 
@@ -43,6 +44,9 @@ export const CardView = memo(function CardView({ card, ownerLabel, ownerProvider
   const confirm = useConfirm();
   const { id, position } = card;
   const fromScript = card.bodyFrom === 'script';
+  const box = useRef<HTMLDivElement>(null);
+  /** The menu button, while the user writes a request to the agent. */
+  const [askFrom, setAskFrom] = useState<HTMLElement | null>(null);
 
   const remove = async () => {
     const confirmed = await confirm({
@@ -54,6 +58,8 @@ export const CardView = memo(function CardView({ card, ownerLabel, ownerProvider
     if (confirmed) await userChange({ kind: 'remove', id });
   };
   const menu: MenuItem[] | undefined = readOnly ? undefined : [
+    { id: 'ask', label: tr('Poproś agenta o zmianę'), icon: 'chat', testId: 'dashboard-card-ask', onSelect: () => setAskFrom(box.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]') ?? null) },
+    { separator: true },
     {
       id: 'size', label: tr('Rozmiar'), icon: 'maximize', testId: 'dashboard-card-size',
       submenu: CARD_SIZES.map((size) => ({
@@ -69,6 +75,7 @@ export const CardView = memo(function CardView({ card, ownerLabel, ownerProvider
 
   return (
     <Card
+      ref={box}
       className="dash-card"
       testId={`dashboard-card-${id}`}
       role="group"
@@ -87,6 +94,7 @@ export const CardView = memo(function CardView({ card, ownerLabel, ownerProvider
           {tr('Zaktualizowano {time}', { time: formatAgo(language, card.updatedAt, now) })}
         </span>
       </div>
+      {askFrom ? <AskAgentPopover card={card} anchor={askFrom} onClose={() => setAskFrom(null)} /> : null}
     </Card>
   );
 });

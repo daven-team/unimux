@@ -131,12 +131,21 @@ export type UserChange =
 
 export type ApplyResult = { ok: true; dashboard: Dashboard } | { ok: false; refusal: Refusal };
 
+/** The longest request of the user about a card, in characters. */
+export const ASK_AGENT_MAX = 2000;
+/** Where the owner of a card reads a request about it. */
+export type AskTarget = { kind: 'cell'; cellId: string } | { kind: 'thread'; threadId: string } | { kind: 'agent'; agentRef: string; projectId: string };
+/** `prompt` is in the user's language and never holds the content of the card. `empty` is also a request that is too long. */
+export type AskAgentResult = { ok: true; target: AskTarget; prompt: string } | { ok: false; reason: 'unknownCard' | 'ownerGone' | 'empty' };
+
 /** window.mc.dashboard (contract 7.7). */
 export interface DashboardApi {
   /** The whole dashboard; with the `dashboard` switch off an empty read-only one. */
   get(): Promise<Dashboard>;
   /** What the user may do with a card; everything else is refused with `notOwner`. */
   userChange(change: UserChange): Promise<ApplyResult>;
+  /** Makes the prompt that asks the owner of a card to change it as `text` says; it sends nothing. */
+  askAgent(cardId: string, text: string): Promise<AskAgentResult>;
   /**
    * The address of an HTML page for a sandboxed frame; null for any other page or with the `htmlPages` switch off. `run`
    * (only after the user's click) gives a new address under which the page's scripts run, and ends the previous one.

@@ -67,6 +67,7 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "conv:export": "invoke",
   "conv:search": "invoke",
   "conv:transcript": "invoke",
+  "dashboard:askAgent": "invoke",
   "dashboard:change": "invoke",
   "dashboard:get": "invoke",
   "dashboard:pageUrl": "invoke",

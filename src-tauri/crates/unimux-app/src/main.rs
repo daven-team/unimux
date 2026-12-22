@@ -255,6 +255,8 @@ fn main() {
         .manage(ctx.clone())
         // The HTML pages of the Dashboard (1.3.0), served to a sandboxed frame.
         .register_asynchronous_uri_scheme_protocol(unimux_dashboard::pages_scheme::PAGE_SCHEME, dashboard::scheme::handle)
+        // The key of the commands never reaches that frame.
+        .invoke_system(windows::INVOKE_SYSTEM)
         .invoke_handler(handlers())
         .setup(move |app| {
             let ctx = setup_ctx.clone();
