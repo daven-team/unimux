@@ -65,6 +65,8 @@ impl Default for Scheduler {
 enum Blocked {
     /// Scripts or the card are paused, or the card does not have this script any more.
     Off,
+    /// unimux quits.
+    Closing,
     /// It cannot be started.
     Broken(String),
     /// The user did not allow its content.
@@ -114,7 +116,7 @@ impl DashboardService {
         }
     }
 
-    /// Nothing starts any more.
+    /// Nothing starts any more, also not what already waits for a free place ([`DashboardService::check`]).
     pub(super) fn stop_scheduler(&self) {
         self.scheduler.state.lock().stopped = true;
         self.scheduler.wake.notify_one();
@@ -219,6 +221,7 @@ impl DashboardService {
                 ScriptOutcomeView { ok, fail, stdout, message, at_ms: now_ms() }
             }
             Err(Blocked::Off) => failed(RefreshFailKind::Start, "paused"),
+            Err(Blocked::Closing) => failed(RefreshFailKind::Start, CLOSING),
             Err(Blocked::Broken(message)) => failed(RefreshFailKind::Start, &message),
             Err(Blocked::NoConsent(script)) => {
                 let changed = self.consents.consents().hash_of(subject).is_some();
@@ -229,8 +232,14 @@ impl DashboardService {
         }
     }
 
-    /// What to run for a command, if the user allowed exactly this for `subject`.
+    /// What to run for a command, if the user allowed exactly this for `subject` and unimux does not quit.
     fn check(&self, subject: &str, argv: &[String], project_id: Option<&str>) -> Result<ScriptRequest, Blocked> {
+        let checked = self.check_consent(subject, argv, project_id);
+        // Last, right before the start: reading the files of the script takes a while.
+        if self.scheduler.state.lock().stopped { Err(Blocked::Closing) } else { checked }
+    }
+
+    fn check_consent(&self, subject: &str, argv: &[String], project_id: Option<&str>) -> Result<ScriptRequest, Blocked> {
         let consents = self.consents.consents();
         if consents.read_only() {
             return Err(Blocked::Broken(NO_CONSENTS.into()));
@@ -305,7 +314,7 @@ impl DashboardService {
 
     fn blocked(&self, id: &str, spec: &RefreshSpec, blocked: Blocked) {
         match blocked {
-            Blocked::Off => {}
+            Blocked::Off | Blocked::Closing => {}
             Blocked::Broken(message) => {
                 self.record(id, spec, now_ms(), RefreshResult::Failed { fail_kind: RefreshFailKind::Start, message });
             }
@@ -601,6 +610,39 @@ mod tests {
         let paused = run().await;
         assert_eq!((paused.fail, paused.message.as_deref()), (Some(RefreshFailKind::Start), Some("paused")));
         assert_eq!((lab.runs(), lab.asked().len()), (1, 1));
+        lab.rig.ctx.saver.stop();
+    }
+
+    #[tokio::test]
+    async fn nothing_starts_after_the_stop_not_even_what_waits_for_a_place() {
+        let lab = lab_with("require('fs').appendFileSync('runs.txt', 'x'); setTimeout(() => console.log(5), 2000)");
+        lab.service.apply(add("b"), &agent()).unwrap();
+        lab.service.apply(Change::SetRefresh { id: "b".into(), refresh: Some(script()) }, &agent()).unwrap();
+        for subject in ["card:a", "card:b", "routine:r", "routine:s"] {
+            lab.grant(subject);
+        }
+        let run = |subject: &'static str| {
+            let (service, script) = (lab.service.clone(), ScriptRef { argv: script().argv, project_id: "p".into() });
+            tokio::spawn(async move { service.run_script_ref(subject, "Weekly report", &script).await })
+        };
+        // They take both places.
+        assert!(lab.service.refresh_now("a"));
+        let running = run("routine:r");
+        wait_for("both starts", || (lab.runs() == MAX_CONCURRENT).then_some(())).await;
+        assert!(lab.service.refresh_now("b"));
+        let waiting = run("routine:s");
+        tokio::task::yield_now().await;
+
+        lab.service.stop_scheduler();
+        let refused = waiting.await.unwrap();
+        assert_eq!((refused.fail, refused.message.as_deref()), (Some(RefreshFailKind::Start), Some(CLOSING)));
+        assert!(running.await.unwrap().ok);
+        wait_for("the end", || lab.idle().then_some(())).await;
+        let late = run("routine:r").await.unwrap();
+        assert_eq!((late.fail, late.message.as_deref()), (Some(RefreshFailKind::Start), Some(CLOSING)));
+        assert!(!lab.service.refresh_now("b"));
+        let b = lab.service.store.read(|d| d.cards.iter().find(|card| card.id == "b").cloned()).unwrap();
+        assert_eq!((lab.runs(), b.last_refresh, lab.asked().len()), (MAX_CONCURRENT, None, 0));
         lab.rig.ctx.saver.stop();
     }
 
