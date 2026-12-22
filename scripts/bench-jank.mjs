@@ -13,8 +13,8 @@
 //   projects  project to project (sidebar)
 //   scroll    wheel over a terminal with 20k lines of scrollback, dragging its scrollbar, wheel while it prints
 //   panels    settings (open, every section), Git panel and a commit, AI team, waiting, monitor, palette, all-tabs menu,
-//             conversation search, limits panel fold
-//   resize    window, sidebar edge, grid divider, limits panel handle
+//             conversation search, limits card
+//   resize    window, sidebar edge, grid divider
 //   window    detach a grid into its own window and back, maximize a cell and back
 // Usage: node scripts/bench-jank.mjs [--reps=5] [--profile=<scenario>] [--trace=<scenario>] [--gpu-cache=<dir>] [--only=tabs,projects,scroll,panels,resize,window] [--out=file.json]
 //        node scripts/bench-jank.mjs --compare=a.json,b.json[,c.json,d.json]   (interleaved runs: a,c = before; b,d = after)
@@ -29,6 +29,7 @@ import { isMainPage, measurementNeedsCompleteApp } from './real-app.mjs';
 measurementNeedsCompleteApp();
 import { launchApp, sleep } from './ssh-ui-lib.mjs';
 import { tid, tidStart } from './testids.mjs';
+import { closeUsageCard, openUsageCard } from './usage-rings-lib.mjs';
 
 const js = JSON.stringify;
 
@@ -392,7 +393,9 @@ try {
     await measure('command palette', async () => { for (let i = 0; i < reps; i++) { await key('k', 'KeyK', 75, 2); await sleep(500); await app.insertText('gr'); await sleep(400); await key('Escape', 'Escape', 27, 0); await sleep(500); } });
     await measure('all tabs menu', async () => { for (let i = 0; i < reps; i++) { await click(tid('workspace-tabs-all')); await sleep(500); await key('Escape', 'Escape', 27, 0); await sleep(500); } });
     await measure('conversation search', async () => { for (let i = 0; i < reps; i++) { await key('f', 'KeyF', 70, 3); await sleep(700); await key('Escape', 'Escape', 27, 0); await sleep(500); } });
-    await measure('limits fold', async () => { for (let i = 0; i < reps; i++) { await click(tid('usage-head')); await sleep(500); await click(tid('usage-head')); await sleep(500); } });
+    // The scratch home has no account: limits a session would report bring the ring up.
+    await ev(`window.__mc.setProviderLimits('claude', [{ kind: '5h', usedPercent: 40, resetsAt: Math.floor(Date.now() / 1000) + 7200 }]), true`);
+    await measure('limits card', async () => { for (let i = 0; i < reps; i++) { await openUsageCard(app, 'claude'); await sleep(400); await closeUsageCard(app); await sleep(400); } });
   }
   if (only.has('resize')) {
     await measure('resize window', async () => {
@@ -407,9 +410,6 @@ try {
     });
     await measure('resize grid divider', async () => {
       for (let i = 0; i < reps; i++) { const p = await center(`${tid('grid-divider')}[data-kind="col"], ${tid('grid-divider')}`); await drag(p, 100, 0); await sleep(300); await drag({ x: p.x + 100, y: p.y }, -100, 0); await sleep(400); }
-    });
-    await measure('resize limits handle', async () => {
-      for (let i = 0; i < reps; i++) { const p = await center(tid('usage-resize')); if (!p) throw new Error('no limits handle'); await drag(p, 0, -80); await sleep(300); await drag({ x: p.x, y: p.y - 80 }, 0, 80); await sleep(400); }
     });
   }
   if (only.has('window')) {

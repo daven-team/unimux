@@ -23,7 +23,7 @@ export { ConfirmDialog, ConfirmHost, useConfirm, type ConfirmDialogProps, type C
 export { Popover, placePopover, POPOVER_GAP, type Placement, type PopoverProps } from './Popover';
 export { Menu, normalizeMenuItems, type MenuCloseReason, type MenuProps } from './Menu';
 export { closeMenu, ContextMenuHost, menuOwner, openMenu, openMenuAt, useMenuOwner, type MenuOptions } from './ContextMenu';
-export { HoverCard, type HoverCardProps } from './HoverCard';
+export { HoverCard, type HoverCardHandle, type HoverCardProps } from './HoverCard';
 export { toast, ToastHost, ToastView, dismissToast, clearToasts, toastRows, subscribeToasts, MAX_TOASTS, TOAST_DURATION_MS, TOAST_DANGER_DURATION_MS, type ToastAction, type ToastOptions, type ToastRow, type ToastHostProps } from './Toast';
 export { Callout, type CalloutProps, type CalloutTone } from './Callout';
 export { EmptyState, type EmptyStateProps } from './EmptyState';

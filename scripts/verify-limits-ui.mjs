@@ -1,10 +1,10 @@
-// Real-app check (1.1.1) of the AI limits panel after a restart and of the limit warnings. Fake home, fake tokens, a local
+// Real-app check (1.1.1) of the AI limits (since 1.3.0 the hover card of the Claude ring) after a restart and of the limit warnings. Fake home, fake tokens, a local
 // fake usage/token endpoint (slow on purpose, so the state before the first read can be seen); never the real ~/.claude,
 // cswap data or the app data folder. The OS notification is not shown: Notification.show is replaced in the main process (the Tauri check build keeps them in the test bridge).
 // Checks: a restart with a 1.1.0 usage cache shows the expired and switched-out cards as "Sign-in expired" at once (never
 // their old numbers) and reads every account right away although the last reads were a minute ago; the refresh button reads
 // at once and spins until the reads are back; crossing the 5-hour threshold gives exactly one notification (not again on the
-// next read nor after a restart); a click on it opens the limits panel. Screenshots of the settings group (Settings > Konta i limity since 1.1.2) and the panel.
+// next read nor after a restart); a click on it opens the limits card. Screenshots of the settings group (Settings > Konta i limity since 1.1.2) and the card.
 // Run: npm run build:check && node scripts/verify-limits-ui.mjs [shots dir]   (default: <tmp>/unimux-limits-shots)
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -12,17 +12,21 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { removeScratch } from './app-env.mjs';
 import { launchApp, scratchRoot, sleep, sshState, writeState } from './ssh-ui-lib.mjs';
-import { tid, tidStart } from './testids.mjs';
+import { tid } from './testids.mjs';
+import { closeUsageCard, openUsageCard, USAGE_CARD, USAGE_HOVERCARD, USAGE_REFRESHING } from './usage-rings-lib.mjs';
 
 const js = JSON.stringify;
-const CARD = tidStart('usage-card-');
-const SPINNING = `${tid('usage-head')} ${tid('refresh-icon')}[data-state="spinning"]`;
+const CARD = USAGE_CARD;
+const SPINNING = USAGE_REFRESHING;
 
 const shots = process.argv[2] ?? join(tmpdir(), 'unimux-limits-shots');
 mkdirSync(shots, { recursive: true });
-const shoot = async (app, name, selector = tid('usage-panel')) => {
+/** A tall window (the whole card without scrolling) with the Claude card open; set before the card opens, a resize closes it. */
+const showCard = async (app) => {
   await app.cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1400, deviceScaleFactor: 1, mobile: false });
-  await app.evaluate(`(() => { if (!document.getElementById('shot-style')) { const s = document.createElement('style'); s.id = 'shot-style'; s.textContent = '.side-panel > .usage-panel, .usage-panel { max-height: none !important; }'; document.head.appendChild(s); } return true; })()`);
+  await openUsageCard(app, 'claude');
+};
+const shoot = async (app, name, selector = USAGE_HOVERCARD) => {
   await sleep(300);
   const r = selector ? await app.evaluate(`(() => { const b = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; })()`) : null;
   const { data } = await app.cdp('Page.captureScreenshot', { format: 'png', ...(r ? { clip: { ...r, scale: 1 } } : {}) });
@@ -34,7 +38,8 @@ const ids = { support: '11111111-1111-4111-8111-111111111111', daniel: '22222222
 const key = (name, org = 'Rossmann') => `uuid:fake-uuid-${name}:fake-org-${org}`;
 
 let fivePercent = 12;
-let delayMs = 3000;
+// Slow enough to open the card before the first read is back.
+let delayMs = 8000;
 const seen = [];
 const server = createServer((req, res) => {
   const entry = { path: req.url, auth: String(req.headers.authorization ?? ''), at: Date.now(), body: '' };
@@ -112,6 +117,7 @@ try {
   let main = app.main;
   await stubNotifications(main);
   try {
+    await showCard(app);
     await app.until(`!!${card('daniel')} && !!${card('app')} && !!${card('support')}`, 'cards from the cache');
     const early = await app.evaluate(`({ daniel: ${card('daniel')}.textContent, app: ${card('app')}.textContent, support: ${card('support')}.textContent })`);
     if (!early.daniel.includes('Logowanie wygasło') || !early.app.includes('Logowanie wygasło')) throw new Error(`expired cards right after the start: ${JSON.stringify(early)}`);
@@ -135,6 +141,7 @@ try {
     // 2. The refresh button reads at once (past the 30 s guard), spins until the read is back. Crossing 80 %: one warning.
     await sleep(Math.max(0, firstRead.at + 31_000 - Date.now()));
     fivePercent = 85;
+    delayMs = 3000;
     const before = usageReads();
     const pressed = Date.now();
     await app.click(tid('usage-refresh'));
@@ -163,12 +170,12 @@ try {
     if (notes.length !== 1) throw new Error(`a repeated notification: ${JSON.stringify(notes)}`);
     ok('no second notification in the same reset period');
 
-    // 4. A click on the notification brings the limits panel (the side panel was folded away, the limits collapsed).
-    await app.evaluate(`document.querySelector(${js(`${tidStart('rail-tile-')}[aria-selected="true"]`)})?.click(), true`);
-    await app.until(`!!document.querySelector(${js(`${tid('sidebar')}[data-state="collapsed"]`)})`, 'sidebar folded');
+    // 4. A click on the notification brings the limits up (the pointer is elsewhere, the card is closed).
+    await closeUsageCard(app);
     await main.toastClick(0);
-    await app.until(`!document.querySelector(${js(`${tid('sidebar')}[data-state="collapsed"]`)}) && !!document.querySelector(${js(`${tidStart('side-panel-')} ${tid('usage-panel')} ${CARD}`)})`, 'limits panel opened by the click');
-    ok('a click on the notification unfolds the side panel with the limits');
+    await app.until(`!!document.querySelector(${js(`${USAGE_HOVERCARD} ${CARD}`)})`, 'limits card opened by the click');
+    ok('a click on the notification opens the limits card');
+    await closeUsageCard(app);
 
     // 5. Settings: the group in the "Konta i limity" section (1.1.2; the thresholds are sliders), screenshot.
     await app.click(tid('titlebar-settings'));
@@ -196,6 +203,7 @@ try {
   main = app.main;
   await stubNotifications(main);
   try {
+    await showCard(app);
     await app.until(`!!${card('daniel')} && ${card('daniel')}.textContent.includes('Logowanie wygasło') && ${card('app')}.textContent.includes('Logowanie wygasło')`, 'expired after the second restart', 5000);
     await app.until(`${card('support')}.textContent.includes('92%') && !${card('support')}.textContent.includes('dane sprzed')`, 'support read at the restart', 30_000);
     await sleep(500);

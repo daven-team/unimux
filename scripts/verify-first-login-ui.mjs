@@ -1,6 +1,6 @@
 // Real-app check (1.1.2) of the first Claude login on a machine that had only Claude Desktop (Windows):
 // A) Claude Desktop left an identity in ~/.claude.json without any Claude login, and 1.1.1 had adopted it as a hidden card.
-//    "Add a Claude account" from the empty limits panel signs in with a fake `claude` CLI (it prints the paste prompt, waits
+//    "Dodaj konto" on the Claude Code page of Settings (no account, so no limit ring) signs in with a fake `claude` CLI (it prints the paste prompt, waits
 //    for the pasted code and writes fake credentials into CLAUDE_CONFIG_DIR): the account is added (no "already added"),
 //    offered as main, made main, and its limits show.
 // B) No `claude` anywhere: the login offers the install, the install (a fake command copying the fake CLI into
@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { removeScratch } from './app-env.mjs';
 import { launchApp, scratchRoot, sleep, sshState, writeState } from './ssh-ui-lib.mjs';
 import { tid, tidStart } from './testids.mjs';
+import { openUsageCard, USAGE_CARD } from './usage-rings-lib.mjs';
 
 const js = JSON.stringify;
 
@@ -93,7 +94,21 @@ async function pasteCode(app, viaKeys = false) {
   await app.click(tid('dialog-auth-paste'));
 }
 
-const card = (name) => `[...document.querySelectorAll(${js(tidStart('usage-card-'))})].find((c) => c.textContent.includes('${name}'))`;
+/** No account, no ring: the first login starts from the provider's page in Settings. */
+async function addClaudeAccount(app, shot) {
+  await app.until(`!!document.querySelector(${js(tid('rail-more'))})`, 'the rail');
+  if (await app.evaluate(`!!document.querySelector(${js(tidStart('usage-ring-'))})`)) throw new Error('a limit ring without an account');
+  await app.click(tid('titlebar-settings'));
+  await app.until(`!!document.querySelector(${js(tid('settings-section-providers'))})`, 'settings');
+  await app.click(tid('settings-section-providers'));
+  await app.until(`!!document.querySelector(${js(tid('provider-open-claude'))})`, 'the provider list');
+  await app.click(tid('provider-open-claude'));
+  await app.until(`document.querySelector(${js(tid('provider-accounts'))})?.textContent.includes('Brak podłączonych kont')`, 'the empty account list');
+  if (shot) await shoot(app, shot);
+  await app.click(tid('provider-account-add'));
+}
+
+const card = (name) => `[...document.querySelectorAll(${js(USAGE_CARD)})].find((c) => c.textContent.includes('${name}'))`;
 let failed = false;
 // ── A: the Claude Desktop leftover ──
 const rootA = scratchRoot('first-login');
@@ -111,9 +126,7 @@ try {
   writeFileSync(join(data, 'accounts', 'accounts.json'), JSON.stringify({ version: 2, claude: [{ id: adopted, addedAt: 1, email: EMAIL, org: 'Org', accountUuid: 'fake-uuid-maksy', organizationUuid: 'fake-org-1', custody: 'live', family: 'live' }], live: { email: EMAIL, org: 'Org', accountUuid: 'fake-uuid-maksy', organizationUuid: 'fake-org-1', recordId: adopted } }));
   const app = await launch(rootA, [join(rootA, 'fakebin')]);
   try {
-    await app.until(`document.querySelector(${js(tid('usage-empty'))})?.textContent.includes('Brak podłączonych kont')`, 'empty limits panel');
-    await shoot(app, 'A1-empty-panel.png');
-    await app.click(`${tid('usage-empty-buttons')} button`, 'Claude');
+    await addClaudeAccount(app, 'A1-no-accounts.png');
     await app.until(`document.querySelector(${js(tid('dialog-auth-title'))})?.textContent === 'Dodaj konto Claude'`, 'add account dialog');
     await pasteCode(app);
     await shoot(app, 'A2-code-pasted.png');
@@ -129,6 +142,7 @@ try {
     await shoot(app, 'A3-added-offer-main.png');
     await app.click(tid('dialog-auth-make-main'));
     await app.until(`document.body.textContent.includes('Konto główne: ${EMAIL}')`, 'made main', 30_000);
+    await openUsageCard(app, 'claude');
     await app.until(`!!${card(EMAIL)}?.textContent.includes('23%')`, 'limits of the new main account', 30_000);
     await shoot(app, 'A4-main-with-limits.png');
   } finally { await app.close(); }
@@ -150,8 +164,7 @@ try {
   writeFileSync(join(rootB, 'fakesrc', 'claude.cmd'), FAKE_CLAUDE);
   const app = await launch(rootB, []);
   try {
-    await app.until(`document.querySelector(${js(tid('usage-empty'))})?.textContent.includes('Brak podłączonych kont')`, 'empty limits panel');
-    await app.click(`${tid('usage-empty-buttons')} button`, 'Claude');
+    await addClaudeAccount(app);
     await app.until(`!!document.querySelector(${js(tid('dialog-auth-install'))})`, 'install offered', 30_000);
     if (await app.evaluate(`!!document.querySelector(${js(`${tid('dialog-auth')} ${tid('auth-terminal')}`)})`)) throw new Error('a login terminal was opened');
     await shoot(app, 'B1-install-offered.png');

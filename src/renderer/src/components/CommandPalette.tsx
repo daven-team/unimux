@@ -40,7 +40,7 @@ import { effectiveAppMode } from '../../../shared/appMode';
 import { toggleAppMode } from '../shell/appModeActions';
 import { isCliId } from '../../../shared/cliStatus';
 import { useUsage } from '../usage';
-import { switchToBest } from './UsagePanel';
+import { switchToBest } from '../shell/usageActions';
 import { claudeLoginActions } from '../../../shared/usage';
 import { Dialog, EmptyState, Icon, Item, Kbd, PanelList, SearchField, type IconName } from '../ui';
 import './commandPalette.css';

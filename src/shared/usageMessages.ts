@@ -2,16 +2,11 @@ import type { AccountNotice } from './accounts';
 import type { UsageErrorKind, UsageStatus } from './usage';
 export const usageMessages = {
   'Konta i limity': ['Accounts & limits', 'Konten und Limits', 'Cuentas y límites', 'Comptes et limites', 'Contas e limites'],
-  'Konta AI': ['AI accounts', 'KI-Konten', 'Cuentas de IA', 'Comptes IA', 'Contas de IA'],
   '5 godz.': ['5 h', '5 Std.', '5 h', '5 h', '5 h'],
   '7 dni': ['7 days', '7 Tage', '7 días', '7 jours', '7 dias'],
   'reset {time}': ['resets {time}', 'Reset {time}', 'reinicio {time}', 'réinit. {time}', 'reinício {time}'],
   'za {time}': ['in {time}', 'in {time}', 'en {time}', 'dans {time}', 'em {time}'],
   'Karta zniknie z panelu. Samo logowanie pozostaje bez zmian, a karta wróci, gdy zalogujesz się ponownie.': ['The card leaves the panel. The sign-in itself stays as it is, and the card comes back when you sign in again.', 'Die Karte verschwindet aus dem Bereich. Die Anmeldung selbst bleibt unverändert, und die Karte kehrt zurück, wenn du dich erneut anmeldest.', 'La tarjeta desaparece del panel. El inicio de sesión no cambia y la tarjeta vuelve cuando inicies sesión de nuevo.', 'La carte quitte le panneau. La connexion elle-même ne change pas et la carte revient lorsque vous vous reconnectez.', 'O cartão sai do painel. O início de sessão fica como está e o cartão volta quando voltar a iniciar sessão.'],
-  'Zaktualizowano {time}': ['Updated {time}', 'Aktualisiert {time}', 'Actualizado {time}', 'Mis à jour {time}', 'Atualizado {time}'],
-  'Odśwież limity': ['Refresh limits', 'Limits aktualisieren', 'Actualizar límites', 'Actualiser les limites', 'Atualizar limites'],
-  'Zwiń konta i limity': ['Collapse accounts & limits', 'Konten und Limits einklappen', 'Contraer cuentas y límites', 'Réduire comptes et limites', 'Recolher contas e limites'],
-  'Rozwiń konta i limity': ['Expand accounts & limits', 'Konten und Limits ausklappen', 'Expandir cuentas y límites', 'Développer comptes et limites', 'Expandir contas e limites'],
   '{name}: nie zalogowano. Uruchom {command} w terminalu.': ['{name}: not signed in. Run {command} in a terminal.', '{name}: nicht angemeldet. Führe {command} in einem Terminal aus.', '{name}: sin sesión iniciada. Ejecuta {command} en una terminal.', '{name} : non connecté. Exécutez {command} dans un terminal.', '{name}: sem sessão iniciada. Execute {command} num terminal.'],
   '{name}: otwórz {command}, aby odświeżyć logowanie.': ['{name}: open {command} to renew the sign-in.', '{name}: Öffne {command}, um die Anmeldung zu erneuern.', '{name}: abre {command} para renovar el inicio de sesión.', '{name} : ouvrez {command} pour renouveler la connexion.', '{name}: abra {command} para renovar o início de sessão.'],
   'Codex: logowanie kluczem API, brak limitów.': ['Codex: signed in with an API key, no limits to show.', 'Codex: Anmeldung mit API-Schlüssel, keine Limits.', 'Codex: sesión con clave de API, sin límites que mostrar.', 'Codex : connexion par clé API, pas de limites à afficher.', 'Codex: sessão com chave de API, sem limites para mostrar.'],

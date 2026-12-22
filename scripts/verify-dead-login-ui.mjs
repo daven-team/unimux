@@ -1,4 +1,4 @@
-// Real-app check (1.0.10) of the AI limits panel when Claude Code cleared the main login as dead ("Login expired"):
+// Real-app check (1.0.10) of the AI limits (since 1.3.0 the hover card of the Claude ring) when Claude Code cleared the main login as dead ("Login expired"):
 // the main card says "Sign-in expired" with "Sign in again", another saved account can still be made main, the dead
 // account then keeps "Sign-in expired" on its card, and an outside switch shows no banner. Fake home, fake tokens, a local
 // fake usage/token endpoint; never the real ~/.claude, cswap data or the app data folder.
@@ -10,21 +10,25 @@ import { join } from 'node:path';
 import { removeScratch } from './app-env.mjs';
 import { launchApp, scratchRoot, sshState, writeState } from './ssh-ui-lib.mjs';
 import { tid, tidStart } from './testids.mjs';
+import { openUsageCard, USAGE_CARD, USAGE_CARD_MENU, USAGE_HOVERCARD, USAGE_NOTICE } from './usage-rings-lib.mjs';
 
 const js = JSON.stringify;
-const CARD = tidStart('usage-card-');
+const CARD = USAGE_CARD;
 const MAIN_CHIP = `${tidStart('usage-chip-')}[data-state="main"]`;
 const DIALOG = tid('dialog-confirm');
 const FOOT_BUTTON = `${tid('dialog-confirm-foot')} button`;
 
 const shots = process.argv[2] ?? join(tmpdir(), 'unimux-dead-login-shots');
 mkdirSync(shots, { recursive: true });
-/** The whole limits panel (no scrolling inside it), from a tall viewport. */
-const shoot = async (app, name, page = false) => {
+/** Opens the Claude card in a tall window (the whole card without scrolling); set before it opens, a resize closes it. */
+const showCard = async (app) => {
   await app.cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1800, deviceScaleFactor: 1, mobile: false });
-  await app.evaluate(`(() => { if (!document.getElementById('shot-style')) { const s = document.createElement('style'); s.id = 'shot-style'; s.textContent = '.side-panel > .usage-panel, .usage-panel { max-height: none !important; }'; document.head.appendChild(s); } return true; })()`);
+  await openUsageCard(app, 'claude');
+};
+/** The card (or with `page` the whole window). */
+const shoot = async (app, name, page = false) => {
   await new Promise((resolve) => setTimeout(resolve, 300));
-  const r = await app.evaluate(`(() => { const b = document.querySelector(${js(tid('usage-panel'))}).getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; })()`);
+  const r = page ? null : await app.evaluate(`(() => { const b = document.querySelector(${js(USAGE_HOVERCARD)}).getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; })()`);
   const { data } = await app.cdp('Page.captureScreenshot', { format: 'png', ...(page ? {} : { clip: { ...r, scale: 1 } }) });
   writeFileSync(join(shots, name), Buffer.from(data, 'base64'));
 };
@@ -84,6 +88,7 @@ try {
   });
   const card = (name) => `[...document.querySelectorAll(${js(CARD)})].find((c) => c.textContent.includes('${name}@example.com'))`;
   try {
+    await showCard(app);
     // Bug 1: the dead main login is an expired sign-in with "Sign in again", like a saved account whose renewal was rejected.
     await app.until(`!!${card('daniel')} && ${card('daniel')}.textContent.includes('Logowanie wygasło') && [...${card('daniel')}.querySelectorAll('button')].some((b) => b.textContent === 'Zaloguj ponownie') && !!${card('daniel')}.querySelector(${js(MAIN_CHIP)})`, 'dead main card says sign-in expired');
     await app.until(`!!${card('app')} && ${card('app')}.textContent.includes('Logowanie wygasło') && !!${card('support')} && ${card('support')}.textContent.includes('12%')`, 'other cards');
@@ -94,13 +99,14 @@ try {
     if (await app.evaluate(`${card('daniel')}.textContent.includes('dane sprzed')`)) throw new Error('old numbers shown on an expired card');
     await shoot(app, '1-dead-main-card.png');
     // Bug 2: support can be made main although the main login is dead.
-    await app.evaluate(`${card('support')}.querySelector(${js(tid('usage-kebab'))}).click()`);
+    await app.evaluate(`${card('support')}.querySelector(${js(USAGE_CARD_MENU)}).click()`);
     await app.until(`[...document.querySelectorAll(${js(tid('context-menu-item'))})].some((b) => b.textContent.includes('Ustaw jako główne'))`, 'make main offered');
     await app.evaluate(`[...document.querySelectorAll(${js(tid('context-menu-item'))})].find((b) => b.textContent.includes('Ustaw jako główne')).click()`);
     await app.until(`document.querySelector(${js(DIALOG)})?.textContent.includes('nie ma ważnego logowania')`, 'confirmation for a dead main login');
     await shoot(app, '2-make-main-confirm.png', true);
     await app.evaluate(`[...document.querySelectorAll(${js(FOOT_BUTTON)})].find((b) => b.textContent === 'Ustaw jako główne').click()`);
     await app.until(`document.body.textContent.includes('Konto główne: support@example.com')`, 'support made main');
+    await showCard(app);
     await app.until(`!!${card('support')}?.querySelector(${js(MAIN_CHIP)}) && ${card('daniel')}.textContent.includes('Logowanie wygasło') && !${card('daniel')}.querySelector(${js(MAIN_CHIP)})`, 'roles moved, daniel stays expired');
     if (await app.evaluate(`document.body.textContent.includes('Brak głównego logowania')`)) throw new Error('noMain refusal shown');
     await shoot(app, '3-after-make-main.png');
@@ -118,8 +124,7 @@ try {
       throw error;
     }
     await app.until(`${card('daniel')}.textContent.includes('Logowanie wygasło')`, 'daniel still expired');
-    if (await app.evaluate(`document.querySelectorAll(${js(`${tid('usage-notices')} ${tid('usage-warning')}`)}).length`)) throw new Error('a banner is shown');
-    await app.evaluate(`document.querySelector(${js(tid('usage-panel'))}).scrollIntoView({ block: 'end' })`);
+    if (await app.evaluate(`document.querySelectorAll(${js(USAGE_NOTICE)}).length`)) throw new Error('a banner is shown');
     await shoot(app, '4-after-outside-switch.png');
   } finally { await app.close(); }
   const stored = readFileSync(join(data, 'accounts', 'accounts.json'), 'utf8');
@@ -180,6 +185,7 @@ try {
   });
   const card = (name) => `[...document.querySelectorAll(${js(CARD)})].find((c) => c.textContent.includes('${name}@example.com'))`;
   try {
+    await showCard(app);
     try {
       await app.until(`${card('fresh')}?.textContent.includes('20%') && ${card('cswapped')}?.textContent.includes('55%') && ${card('rejected')}?.textContent.includes('Logowanie wygasło') && ${card('outdated')}?.textContent.includes('Logowanie wygasło') && ${card('denied')}?.textContent.includes('HTTP 403') && !!${card('cswapped')}?.querySelector('[title*="cswap"], [data-mc-title*="cswap"]') && !${card('cswapped')}?.textContent.includes('trzyma kopię') && ${card('main')}?.textContent.includes('dane sprzed')`, 'all card states', 40_000);
     } catch (error) {

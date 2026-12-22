@@ -4,7 +4,7 @@
 // - the AI team panel has a splitter: keys and a mouse drag resize it, the height is saved, it is clamped so the grid keeps
 //   200px, a saved height taller than a short window shrinks instead of pushing the grid away (after a reload and when a live
 //   tall window shrinks), a drag saves only when it ends, and the separator reports the shown height and the allowed range;
-// - the docked AI usage panel is capped at min(40vh, 35%) of the side panel (a filler stands in for account cards);
+// - the limit rings stay at the bottom of the rail, inside a short window and clear of the tiles, and their card fits it;
 // - a long cell hint scrolls inside its box like a long error;
 // - a long cell error keeps its "Try again" button inside the cell (the error box is injected into a real cell with the markup
 //   of CellView, because a spawn error with a long message cannot be produced without a broken CLI);
@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { launchApp, scratchRoot, sleep, writeState } from './ssh-ui-lib.mjs';
 import { removeScratch } from './app-env.mjs';
 import { tid, tidStart } from './testids.mjs';
+import { closeUsageCard, openUsageCard, USAGE_HOVERCARD } from './usage-rings-lib.mjs';
 
 const js = JSON.stringify;
 const CELL = `${tidStart('cell-')}[data-cell-id]`;
@@ -175,19 +176,22 @@ try {
   await app.click(tid('team-toggle'));
   await sleep(300);
 
-  // V9: the docked usage panel (shown without accounts too) is capped at min(40vh, 35%) of the side panel in a short window.
-  await size(900, 560);
-  const usage = await app.evaluate(`(() => {
-    const u = document.querySelector(${js(`${tidStart('side-panel-')} > ${tid('usage-panel')}`)});
-    if (!u) return null;
-    // A tall filler stands in for many account cards (cards need connected accounts); it is removed right away.
-    const filler = document.createElement('div'); filler.style.cssText = 'height: 1000px; flex: none'; u.appendChild(filler);
-    const r = { h: Math.round(u.getBoundingClientRect().height), scrolls: u.scrollHeight > u.clientHeight, side: Math.round(u.parentElement.getBoundingClientRect().height), vh: innerHeight };
-    filler.remove();
-    return r;
-  })()`);
-  console.log('docked usage panel', JSON.stringify(usage));
-  expect(usage && Math.abs(usage.h - Math.min(0.4 * usage.vh, 0.35 * usage.side)) <= 1 && usage.scrolls, 'the docked usage panel is not capped at min(40vh, 35%) with scrolling', usage);
+  // V9: the limit rings in a short window (limits a session would report stand in for accounts) and their card, scrolling inside.
+  if (STRICT) {
+    await size(900, 560);
+    await app.evaluate(`(() => { const at = Math.floor(Date.now() / 1000) + 3600;
+      window.__mc.setProviderLimits('claude', Array.from({ length: 30 }, (_, i) => ({ kind: 'daily', label: 'Limit ' + i, usedPercent: 40, resetsAt: at }))); return true; })()`);
+    await openUsageCard(app, 'claude');
+    const usage = await app.evaluate(`(() => {
+      const box = (selector) => { const b = document.querySelector(selector)?.getBoundingClientRect(); return b && { left: Math.round(b.left), right: Math.round(b.right), top: Math.round(b.top), bottom: Math.round(b.bottom) }; };
+      return { rings: box(${js(tid('rail-usage'))}), more: box(${js(tid('rail-more'))}), card: box(${js(USAGE_HOVERCARD)}), vw: innerWidth, vh: innerHeight };
+    })()`);
+    console.log('limit rings', JSON.stringify(usage));
+    expect(usage.rings && usage.rings.bottom <= usage.vh && usage.rings.top >= usage.more.bottom, 'the limit rings leave the window or cover the tiles', usage);
+    expect(usage.card && usage.card.top >= 0 && usage.card.bottom <= usage.vh && usage.card.right <= usage.vw, 'the limits card leaves the window', usage);
+    await closeUsageCard(app);
+    await app.evaluate(`window.__mc.setProviderLimits('claude', []), true`);
+  }
 
   // V7: a long hint (same markup as CellView's mouse flood hint) scrolls and keeps its button visible.
   const hint = await app.evaluate(`(() => {
