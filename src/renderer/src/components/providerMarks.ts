@@ -1,9 +1,9 @@
-import type { ProviderTokenId } from '../theme/tokens';
+import type { BuiltinProviderId } from '../../../shared/providers.gen';
 
 /* The marks of the built-in providers other than Claude and Codex, as path data only (24x24 view box, even-odd fill), from
  * LobeHub Icons @lobehub/icons-static-svg 1.107.0 (icons/<name>.svg, MIT, https://github.com/lobehub/lobe-icons). Each mark is
  * a trademark of its owner and only names the provider it stands for. */
-export const PROVIDER_MARKS: Readonly<Record<Exclude<ProviderTokenId, 'claude' | 'codex'>, readonly string[]>> = {
+export const PROVIDER_MARKS: Readonly<Record<Exclude<BuiltinProviderId, 'claude' | 'codex'>, readonly string[]>> = {
   opencode: [
     'M16 6H8v12h8V6zm4 16H4V2h16v20z',
   ],

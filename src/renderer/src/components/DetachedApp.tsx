@@ -36,7 +36,7 @@ import { noteAgentTurnEnd } from '../turnRefresh';
 import { initWaitTracking, revealCell } from '../waiting';
 import { initTurnTracking } from '../turnTimer';
 import { detachedId, thisDetached } from '../windowRole';
-import { openMenuAt, ContextMenuHost } from './ContextMenu';
+import { openMenuAt, ContextMenuHost } from '../ui/ContextMenu';
 import { ErrorBoundary, PanelFallback, WindowFallback } from './ErrorBoundary';
 import { FileIcon } from './FileIcon';
 import { GridView } from './GridView';
@@ -288,13 +288,13 @@ function DetachedTitleBar() {
   const where = !outside ? project?.name : doc?.redis ? doc.relativePath : doc?.db ? connection?.name : hostLabel ? `${hostLabel}:${doc?.relativePath ?? ''}` : doc?.relativePath;
   const agentMenu = (el: HTMLElement) => openMenuAt(el, [
     { header: tr('Dodaj komórkę do siatki') },
-    ...profiles.map((p) => ({ label: profileOptionLabel(p, cliStatus, tr), color: p.color, onClick: () => void addAgent(p.id), hint: p.id === lastProfileId ? shortcutText('agent.add') || undefined : undefined })),
+    ...profiles.map((p) => ({ id: `profile-${p.id}`, label: profileOptionLabel(p, cliStatus, tr), swatch: p.color, onSelect: () => void addAgent(p.id), shortcut: p.id === lastProfileId ? shortcutText('agent.add') || undefined : undefined })),
     ...(profiles.some((p) => p.cli !== 'shell') ? [
-      { sep: true as const },
+      { separator: true as const },
       { header: tr('W osobnym git worktree') },
-      ...profiles.filter((p) => p.cli !== 'shell').map((p) => ({ label: `${profileOptionLabel(p, cliStatus, tr)} + worktree`, color: p.color, onClick: () => void addAgent(p.id, true) })),
+      ...profiles.filter((p) => p.cli !== 'shell').map((p) => ({ id: `worktree-${p.id}`, label: `${profileOptionLabel(p, cliStatus, tr)} + worktree`, swatch: p.color, onSelect: () => void addAgent(p.id, true) })),
     ] : []),
-    { sep: true as const },
+    { separator: true as const },
     ...sshHostMenuItems('Komórka SSH'),
   ]);
   // Dragged onto the main window (anywhere over it), the tab goes back; dropped elsewhere nothing happens.

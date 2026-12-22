@@ -20,7 +20,7 @@ import { noteAgentTurnEnd } from './turnRefresh';
 import { initBackgroundLoader } from './backgroundLoader';
 import { applyCliStatus, flushPendingSaves, ensureStarted, recheckBlockedClis, refreshSessionTitles, resetStarted, releaseCellTerminal, setAliveAtStart } from './actions';
 import { CommandPalette } from './components/CommandPalette';
-import { ContextMenuHost } from './components/ContextMenu';
+import { ContextMenuHost } from './ui/ContextMenu';
 import { ErrorBoundary, PanelFallback, WindowFallback } from './components/ErrorBoundary';
 import { reportError } from './errorReport';
 import { GridView } from './components/GridView';

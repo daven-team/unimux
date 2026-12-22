@@ -9,9 +9,7 @@ import { menuHosts, sectionChange, sectionForDetail, type SshDetail } from '../.
 import { createProject, ensureTerminal, focusCell, openTab } from './actions';
 import { gridCovered } from './splitView';
 import { getAppMode } from './shell/appModeActions';
-import type { MenuItem } from './components/ContextMenu';
-import { createElement } from 'react';
-import { IPlus, IServer } from './components/icons';
+import type { MenuItem } from './ui/types';
 import { tr } from './i18n';
 import type { MessageKey } from '../../shared/i18n';
 import { askChoice, getS, getUi, setUi, toast, update } from './store';
@@ -218,9 +216,9 @@ export function sshHostMenuItems(header: MessageKey): MenuItem[] {
   return [
     { header: tr(header) },
     ...(shown.length
-      ? shown.map((h) => ({ label: h.label, hint: h.group, color: h.color ?? (anyColor ? 'transparent' : undefined), onClick: () => void openHostInCell(h.id, 'cell') }))
-      : [{ label: tr('Dodaj host SSH…'), icon: createElement(IPlus), onClick: () => openSshView({ kind: 'host' }) }]),
-    ...(more ? [{ label: tr('Wszystkie hosty…'), icon: createElement(IServer), onClick: () => openSshView() }] : []),
+      ? shown.map((h) => ({ id: `ssh-host-${h.id}`, label: h.label, shortcut: h.group, swatch: h.color ?? (anyColor ? 'transparent' : undefined), onSelect: () => void openHostInCell(h.id, 'cell') }))
+      : [{ id: 'ssh-add-host', label: tr('Dodaj host SSH…'), icon: 'plus' as const, onSelect: () => openSshView({ kind: 'host' }) }]),
+    ...(more ? [{ id: 'ssh-all-hosts', label: tr('Wszystkie hosty…'), icon: 'server' as const, onSelect: () => openSshView() }] : []),
   ];
 }
 

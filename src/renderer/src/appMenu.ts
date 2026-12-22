@@ -4,7 +4,7 @@
 import { displayCombo, parseDefault } from '../../shared/shortcuts';
 import { tr } from './i18n';
 import { getS, getUi, setUi } from './store';
-import type { MenuItem } from './components/ContextMenu';
+import type { MenuItem } from './ui/types';
 import { runShortcut, shortcutText } from './shortcuts';
 import { createProject } from './actions';
 import { canSaveAs, isFileDirty, openExternalFile, saveFile, saveFileAs, useFileStore } from './files';
@@ -161,20 +161,20 @@ function fileMenu(): MenuItem[] {
   const doc = frontDocument();
   const textTab = !!doc && canSaveAs(doc) && !doc.saving;
   return [
-    { label: tr('Nowy plik tekstowy'), hint: hint('file.new'), onClick: () => runShortcut('file.new') },
-    { label: tr('Otwórz plik') + '…', onClick: () => void openFileFromDialog() },
-    { sep: true },
-    { label: tr('Zapisz'), hint: hint('editor.save'), disabled: !doc || !textTab || !(isFileDirty(doc) || !!doc.untitled), onClick: () => { if (doc) void saveFile(doc.id); } },
-    { label: tr('Zapisz jako…'), hint: hint('editor.saveAs'), disabled: !textTab, onClick: () => { if (doc) void saveFileAs(doc.id); } },
-    { label: tr('Zamknij kartę'), hint: hint('tab.close'), disabled: !frontKey(), onClick: () => runShortcut('tab.close') },
-    { sep: true },
-    { label: tr('Nowy projekt') + '…', onClick: () => void createProject() },
-    { label: tr('Nowy folder projektów'), hint: hint('folder.new'), onClick: () => runShortcut('folder.new') },
-    { sep: true },
-    { label: tr('Zatrzymaj wszystkich agentów') + '…', onClick: () => void stopAllAgents(requestConfirm) },
-    { label: tr('Ustawienia'), onClick: () => setUi({ settingsTabOpen: true, settingsActive: true }) },
+    { id: 'new-file', label: tr('Nowy plik tekstowy'), shortcut: hint('file.new'), onSelect: () => runShortcut('file.new') },
+    { id: 'open-file', label: tr('Otwórz plik') + '…', onSelect: () => void openFileFromDialog() },
+    { separator: true },
+    { id: 'save', label: tr('Zapisz'), shortcut: hint('editor.save'), disabled: !doc || !textTab || !(isFileDirty(doc) || !!doc.untitled), onSelect: () => { if (doc) void saveFile(doc.id); } },
+    { id: 'save-as', label: tr('Zapisz jako…'), shortcut: hint('editor.saveAs'), disabled: !textTab, onSelect: () => { if (doc) void saveFileAs(doc.id); } },
+    { id: 'close-tab', label: tr('Zamknij kartę'), shortcut: hint('tab.close'), disabled: !frontKey(), onSelect: () => runShortcut('tab.close') },
+    { separator: true },
+    { id: 'new-project', label: tr('Nowy projekt') + '…', onSelect: () => void createProject() },
+    { id: 'new-folder', label: tr('Nowy folder projektów'), shortcut: hint('folder.new'), onSelect: () => runShortcut('folder.new') },
+    { separator: true },
+    { id: 'stop-agents', label: tr('Zatrzymaj wszystkich agentów') + '…', onSelect: () => void stopAllAgents(requestConfirm) },
+    { id: 'settings', label: tr('Ustawienia'), onSelect: () => setUi({ settingsTabOpen: true, settingsActive: true }) },
     // The main window's close: the same quit as its close button (the quit question when agents work).
-    { label: tr('Zakończ'), onClick: () => window.mc.windowControls.close() },
+    { id: 'quit', label: tr('Zakończ'), onSelect: () => window.mc.windowControls.close() },
   ];
 }
 
@@ -182,18 +182,18 @@ function editMenu(): MenuItem[] {
   const target = editTargetOf(remembered);
   const mac = window.mc.platform === 'darwin';
   const item = (label: string, command: EditCommand, keys?: string): MenuItem =>
-    ({ label, hint: keys, disabled: !editEnabled(target, command), onClick: () => void runEdit(target, command) });
+    ({ id: command, label, shortcut: keys, disabled: !editEnabled(target, command), onSelect: () => void runEdit(target, command) });
   // Find: in a terminal its own find (Mod+Shift+F), elsewhere the editor's or the file's (Mod+F).
   const findHint = target.kind === 'terminal' ? hint('terminal.find') : editHint('Mod+F');
   return [
     item(tr('Cofnij'), 'undo', editHint('Mod+Z')),
     item(tr('Wykonaj ponownie'), 'redo', editHint(mac ? 'Mod+Shift+Z' : 'Mod+Y')),
-    { sep: true },
+    { separator: true },
     item(tr('Wytnij'), 'cut', editHint('Mod+X')),
     item(tr('Kopiuj'), 'copy', editHint('Mod+C')),
     item(tr('Wklej'), 'paste', editHint('Mod+V')),
     item(tr('Zaznacz wszystko'), 'selectAll', editHint('Mod+A')),
-    { sep: true },
+    { separator: true },
     item(tr('Znajdź'), 'find', findHint),
   ];
 }
@@ -202,20 +202,20 @@ function viewMenu(): MenuItem[] {
   const zoom = uiZoom();
   const project = getS().projects.some((p) => p.id === getS().activeProjectId);
   return [
-    { label: tr('Pokaż / ukryj panel boczny'), hint: hint('sidebar.toggle'), onClick: () => runShortcut('sidebar.toggle') },
+    { id: 'sidebar', label: tr('Pokaż / ukryj panel boczny'), shortcut: hint('sidebar.toggle'), onSelect: () => runShortcut('sidebar.toggle') },
     // 1.3.0: one Library column for notes and prompts.
-    { label: tr('Pokaż / ukryj bibliotekę'), hint: hint('library.toggle'), onClick: () => runShortcut('library.toggle') },
-    { label: tr('Pokaż / ukryj notatki'), hint: hint('notes.toggle'), onClick: () => runShortcut('notes.toggle') },
-    { label: tr('Pokaż / ukryj zespół AI'), onClick: () => setUi((ui) => ({ automationOpen: !ui.automationOpen })) },
-    { label: tr('Paleta poleceń'), hint: hint('palette.open'), onClick: () => setUi({ palette: true }) },
-    { sep: true },
-    { label: tr('Powiększ'), disabled: zoom >= 2, onClick: () => stepUiZoom(1) },
-    { label: tr('Pomniejsz'), disabled: zoom <= 0.67, onClick: () => stepUiZoom(-1) },
-    { label: tr('Rzeczywisty rozmiar'), hint: `${Math.round(zoom * 100)}%`, disabled: zoom === 1, onClick: () => setUiZoom(1) },
-    { label: tr('Pełny ekran'), onClick: () => window.mc.windowControls.toggleFullscreen() },
-    { sep: true },
-    { label: tr('Maksymalizuj / przywróć komórkę'), hint: hint('cell.maximize'), disabled: !project || getUi().settingsActive, onClick: () => runShortcut('cell.maximize') },
-    { label: tr('Szukaj w rozmowach Claude i Codex…'), hint: hint('conversations.search'), onClick: () => runShortcut('conversations.search') },
+    { id: 'library', label: tr('Pokaż / ukryj bibliotekę'), shortcut: hint('library.toggle'), onSelect: () => runShortcut('library.toggle') },
+    { id: 'notes', label: tr('Pokaż / ukryj notatki'), shortcut: hint('notes.toggle'), onSelect: () => runShortcut('notes.toggle') },
+    { id: 'team', label: tr('Pokaż / ukryj zespół AI'), onSelect: () => setUi((ui) => ({ automationOpen: !ui.automationOpen })) },
+    { id: 'palette', label: tr('Paleta poleceń'), shortcut: hint('palette.open'), onSelect: () => setUi({ palette: true }) },
+    { separator: true },
+    { id: 'zoom-in', label: tr('Powiększ'), disabled: zoom >= 2, onSelect: () => stepUiZoom(1) },
+    { id: 'zoom-out', label: tr('Pomniejsz'), disabled: zoom <= 0.67, onSelect: () => stepUiZoom(-1) },
+    { id: 'zoom-reset', label: tr('Rzeczywisty rozmiar'), shortcut: `${Math.round(zoom * 100)}%`, disabled: zoom === 1, onSelect: () => setUiZoom(1) },
+    { id: 'fullscreen', label: tr('Pełny ekran'), onSelect: () => window.mc.windowControls.toggleFullscreen() },
+    { separator: true },
+    { id: 'maximize-cell', label: tr('Maksymalizuj / przywróć komórkę'), shortcut: hint('cell.maximize'), disabled: !project || getUi().settingsActive, onSelect: () => runShortcut('cell.maximize') },
+    { id: 'conversations', label: tr('Szukaj w rozmowach Claude i Codex…'), shortcut: hint('conversations.search'), onSelect: () => runShortcut('conversations.search') },
   ];
 }
 

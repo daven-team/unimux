@@ -1,7 +1,6 @@
 // Every icon of the app as stroke paths: one entry per concept, drawn on a 16 px grid unless `viewBox: 24` says otherwise.
 // `<Icon>` draws them at 12, 14, 16 or 20 px with one 1.5 px stroke (non-scaling, so both grids look alike); `fill: true`
-// fills the shape as well (play, stop). Names are kebab-case; LEGACY_ICON_NAMES (legacyNames.ts) maps the old exports of
-// components/icons.tsx, menuIcons.tsx, notesIcons.tsx and detachIcons.tsx onto these names.
+// fills the shape as well (play, stop). Names are kebab-case.
 
 export type IconDef = { d: readonly string[]; viewBox?: 16 | 24; fill?: boolean };
 

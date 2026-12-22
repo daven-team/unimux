@@ -10,7 +10,7 @@ import { afterConsoleError, completeCommand, consoleRoute, historyLine, isMapRep
 import { useI18n } from '../../i18n';
 import { askChoice, toast } from '../../store';
 import { connectionOf, onCarryTab, onForgetTab, openRedisTab, resultText, whereText, withTab } from '../../redis/redisClient';
-import { openMenuAt } from '../ContextMenu';
+import { openMenuAt } from '../../ui/ContextMenu';
 import { Button, IconButton } from '../../ui';
 import type { RedisViewProps } from './RedisTabView';
 
@@ -155,8 +155,8 @@ export default function RedisConsole({ tabId, ref, readOnly }: RedisViewProps) {
           placeholder={readOnly ? tr('Tylko do odczytu: polecenia zapisu są blokowane') : ''} onChange={(e) => { setLine(e.target.value); setAt(null); }} onKeyDown={onKey} />
         {busy && <span className="redis-dim">{tr('Wykonywanie…')}</span>}
         <IconButton size="sm" icon="more-horizontal" label={tr('Więcej akcji')} onClick={(e) => openMenuAt(e.currentTarget, [
-          { label: tr('Wyczyść wyjście'), hint: 'Ctrl+L', onClick: clearOutput },
-          { label: tr('Wyczyść historię poleceń'), disabled: !history.length, onClick: clearHistory },
+          { id: 'clear-output', label: tr('Wyczyść wyjście'), shortcut: 'Ctrl+L', onSelect: clearOutput },
+          { id: 'clear-history', label: tr('Wyczyść historię poleceń'), disabled: !history.length, onSelect: clearHistory },
         ])} />
       </div>
     </div>

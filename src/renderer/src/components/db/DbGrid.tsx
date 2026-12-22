@@ -8,7 +8,8 @@ import { formatDbValue, isNumericKind, rowsToCsv, rowsToJson, rowsToTsv } from '
 import { cellCommit, clampColumnWidth, columnWindow, defaultColumnWidth, inRange, moveCell, rangeOf, type CellPos, type CellRange } from '../../../../shared/dbTabs';
 import { rowWindow } from '../../../../shared/virtualRows';
 import { useI18n } from '../../i18n';
-import { openMenu, type MenuItem } from '../ContextMenu';
+import { openMenu } from '../../ui/ContextMenu';
+import type { MenuItem } from '../../ui/types';
 import { Button } from '../../ui';
 
 export interface GridColumn { name: string; typeName: string; kind: DbValueKind; key?: boolean }
@@ -208,17 +209,17 @@ export const DbGrid = memo(function DbGrid(props: DbGridProps) {
     const single = range.r0 === range.r1 && range.c0 === range.c1;
     const extra = props.menuItems?.(rows, range) ?? [];
     openMenu(x, y, [
-      { label: single ? tr('Kopiuj wartość') : tr('Kopiuj zaznaczenie'), hint: 'Ctrl+C', onClick: () => copy(range, 'tsv') },
-      { label: tr('Kopiuj zaznaczenie jako CSV'), onClick: () => copy(range, 'csv') },
-      { label: tr('Kopiuj zaznaczenie jako JSON'), onClick: () => copy(range, 'json') },
-      { label: rows.length > 1 ? tr('Kopiuj wiersze') : tr('Kopiuj wiersz'), onClick: () => copy(full(rows), 'tsv') },
-      { label: tr('Kopiuj wiersze jako JSON'), onClick: () => copy(full(rows), 'json') },
-      ...(single && props.onOpenValue ? [{ label: tr('Pokaż wartość'), onClick: () => props.onOpenValue!(range.r0, range.c0) }] : []),
+      { id: 'copy', label: single ? tr('Kopiuj wartość') : tr('Kopiuj zaznaczenie'), shortcut: 'Ctrl+C', onSelect: () => copy(range, 'tsv') },
+      { id: 'copy-csv', label: tr('Kopiuj zaznaczenie jako CSV'), onSelect: () => copy(range, 'csv') },
+      { id: 'copy-json', label: tr('Kopiuj zaznaczenie jako JSON'), onSelect: () => copy(range, 'json') },
+      { id: 'copy-rows', label: rows.length > 1 ? tr('Kopiuj wiersze') : tr('Kopiuj wiersz'), onSelect: () => copy(full(rows), 'tsv') },
+      { id: 'copy-rows-json', label: tr('Kopiuj wiersze jako JSON'), onSelect: () => copy(full(rows), 'json') },
+      ...(single && props.onOpenValue ? [{ id: 'show-value', label: tr('Pokaż wartość'), onSelect: () => props.onOpenValue!(range.r0, range.c0) }] : []),
       ...(single && props.canEdit?.(range.r0, range.c0) ? [
-        { label: tr('Edytuj'), hint: 'Enter', onClick: () => startEdit({ row: range.r0, col: range.c0 }) },
-        { label: tr('Ustaw NULL'), onClick: () => props.onEdit!(range.r0, range.c0, null) },
+        { id: 'edit', label: tr('Edytuj'), shortcut: 'Enter', onSelect: () => startEdit({ row: range.r0, col: range.c0 }) },
+        { id: 'set-null', label: tr('Ustaw NULL'), onSelect: () => props.onEdit!(range.r0, range.c0, null) },
       ] : []),
-      ...(extra.length ? [{ sep: true } as MenuItem, ...extra] : []),
+      ...(extra.length ? [{ separator: true } as MenuItem, ...extra] : []),
     ]);
   };
 

@@ -14,8 +14,7 @@ import { openAgentPrompt } from '../agentPrompt';
 import { gridAgentActions } from '../gridActions';
 import { newGridFromTemplateItems, saveGridAsTemplate } from '../templates';
 import { profileOptionLabel } from '../cliUi';
-import { openMenu, openMenuAt } from './ContextMenu';
-import { IEdit, IGrid, IRestart, IX, TGrid } from './icons';
+import { openMenu, openMenuAt } from '../ui/ContextMenu';
 import { DbKindIcon } from './db/DbKindIcon';
 import { FileIcon } from './FileIcon';
 import { StatusBadges } from './StatusBadges';
@@ -43,7 +42,6 @@ import { useSshStore } from '../sshStore';
 import { reconnectAllSsh, reconnectAllTargetsOf, sshHostMenuItems } from '../ssh';
 import { canDetachKey, detachKey, requestAttach } from '../detach';
 import { detachedGridIds, detachedList, targetKey } from '../../../shared/detached';
-import { IPopOut } from './detachIcons';
 import { noteIdOfTab } from '../../../shared/noteTools';
 import { openNoteInPanel } from '../notesUi';
 import { Badge } from '../ui/Badge';
@@ -263,14 +261,14 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
     const gridProject = new Map<string, Project>(projects.flatMap((p) => p.tabs.map((t) => [`grid:${t.id}`, p] as [string, Project])));
     const item = (key: string) => {
       const hint = key === activeKey ? '✓' : undefined;
-      if (key === 'settings') return [{ label: tr('Ustawienia'), hint, onClick: () => setUi({ settingsActive: true }) }];
+      if (key === 'settings') return [{ id: key, label: tr('Ustawienia'), shortcut: hint, onSelect: () => setUi({ settingsActive: true }) }];
       const owner = gridProject.get(key);
       if (owner) {
         const t = owner.tabs.find((tab) => `grid:${tab.id}` === key)!;
-        return [{ label: t.name, hint, onClick: () => selectTab(owner.id, t) }];
+        return [{ id: key, label: t.name, shortcut: hint, onSelect: () => selectTab(owner.id, t) }];
       }
       const doc = documents.find((d) => `file:${d.id}` === key);
-      return doc ? [{ label: (doc.dirty ? '● ' : '') + doc.relativePath, hint, onClick: () => activateFile(doc.id) }] : [];
+      return doc ? [{ id: key, label: (doc.dirty ? '● ' : '') + doc.relativePath, shortcut: hint, onSelect: () => activateFile(doc.id) }] : [];
     };
     // Grouped by project: Settings and files outside the projects first, then each project with its grids and files.
     const projectOf = (key: string) => gridProject.get(key)?.id ?? (documents.find((d) => `file:${d.id}` === key)?.projectId || null);
@@ -281,24 +279,24 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
         ...(group.projectId ? [{ header: projects.find((p) => p.id === group.projectId)?.name ?? '' }] : []),
         ...group.keys.flatMap(item),
       ]),
-      { sep: true as const },
+      { separator: true as const },
       // 1.0.4: the same switch as in Settings > App: the tabs of every project, or only of the project on screen. 1.1.2: an
       // option at the end of the list, not its first row (it read as the selected tab).
-      { label: tr('Tylko karty aktywnego projektu'), hint: stripScope === 'project' ? '✓' : undefined, onClick: () => update((st) => updateSettings(st, { stripScope: stripScope === 'project' ? 'all' : 'project' })) },
+      { id: 'project-tabs-only', label: tr('Tylko karty aktywnego projektu'), shortcut: stripScope === 'project' ? '✓' : undefined, onSelect: () => update((st) => updateSettings(st, { stripScope: stripScope === 'project' ? 'all' : 'project' })) },
     ]);
   };
   const fileTabMenu = (x: number, y: number, doc: FileTab) => {
     const fileKeys = shown.filter((key) => key.startsWith('file:'));
     const idsFor = (mode: 'others' | 'right' | 'all') => tabsToClose(fileKeys, `file:${doc.id}`, mode).map((key) => key.slice(5));
     // 1.0.8: database, Redis and remote file tabs go to their own window too.
-    const detachItem = canDetachKey(`file:${doc.id}`) ? [{ label: tr('Przenieś do nowego okna'), onClick: () => void detachKey(`file:${doc.id}`, 'menu') }] : [];
+    const detachItem = canDetachKey(`file:${doc.id}`) ? [{ id: 'detach', label: tr('Przenieś do nowego okna'), onSelect: () => void detachKey(`file:${doc.id}`, 'menu') }] : [];
     if (doc.redis) {
       openMenu(x, y, [
         { header: doc.relativePath },
-        { label: tr('Zamknij'), onClick: () => void closeFile(doc.id) },
-        { label: tr('Zamknij pozostałe'), disabled: idsFor('others').length === 0, onClick: () => void closeFiles(idsFor('others')) },
-        { label: tr('Zamknij karty po prawej'), disabled: idsFor('right').length === 0, onClick: () => void closeFiles(idsFor('right')) },
-        { sep: true }, ...splitMenuItems(doc.id), ...detachItem,
+        { id: 'close', label: tr('Zamknij'), onSelect: () => void closeFile(doc.id) },
+        { id: 'close-others', label: tr('Zamknij pozostałe'), disabled: idsFor('others').length === 0, onSelect: () => void closeFiles(idsFor('others')) },
+        { id: 'close-right', label: tr('Zamknij karty po prawej'), disabled: idsFor('right').length === 0, onSelect: () => void closeFiles(idsFor('right')) },
+        { separator: true }, ...splitMenuItems(doc.id), ...detachItem,
       ]);
       return;
     }
@@ -307,11 +305,11 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
       const objectName = ref.kind === 'table' ? `${ref.schema}.${ref.table}` : ref.kind === 'ddl' ? `${ref.schema}.${ref.name}` : null;
       openMenu(x, y, [
         { header: doc.name },
-        { label: tr('Zamknij'), onClick: () => void closeFile(doc.id) },
-        { label: tr('Zamknij pozostałe'), disabled: idsFor('others').length === 0, onClick: () => void closeFiles(idsFor('others')) },
-        { label: tr('Zamknij karty po prawej'), disabled: idsFor('right').length === 0, onClick: () => void closeFiles(idsFor('right')) },
-        { sep: true }, ...splitMenuItems(doc.id), ...detachItem,
-        ...(objectName ? [{ sep: true } as const, { label: tr('Kopiuj nazwę'), onClick: () => window.mc.clipboardWrite(objectName) }] : []),
+        { id: 'close', label: tr('Zamknij'), onSelect: () => void closeFile(doc.id) },
+        { id: 'close-others', label: tr('Zamknij pozostałe'), disabled: idsFor('others').length === 0, onSelect: () => void closeFiles(idsFor('others')) },
+        { id: 'close-right', label: tr('Zamknij karty po prawej'), disabled: idsFor('right').length === 0, onSelect: () => void closeFiles(idsFor('right')) },
+        { separator: true }, ...splitMenuItems(doc.id), ...detachItem,
+        ...(objectName ? [{ separator: true } as const, { id: 'copy-name', label: tr('Kopiuj nazwę'), onSelect: () => window.mc.clipboardWrite(objectName) }] : []),
       ]);
       return;
     }
@@ -319,12 +317,12 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
     if (noteId) {
       openMenu(x, y, [
         { header: doc.name },
-        { label: tr('Zamknij'), onClick: () => void closeFile(doc.id) },
-        { label: tr('Zamknij pozostałe'), disabled: idsFor('others').length === 0, onClick: () => void closeFiles(idsFor('others')) },
-        { label: tr('Zamknij karty po prawej'), disabled: idsFor('right').length === 0, onClick: () => void closeFiles(idsFor('right')) },
-        { sep: true }, ...splitMenuItems(doc.id),
-        { sep: true },
-        { label: tr('Pokaż w bibliotece'), onClick: () => openNoteInPanel(noteId) },
+        { id: 'close', label: tr('Zamknij'), onSelect: () => void closeFile(doc.id) },
+        { id: 'close-others', label: tr('Zamknij pozostałe'), disabled: idsFor('others').length === 0, onSelect: () => void closeFiles(idsFor('others')) },
+        { id: 'close-right', label: tr('Zamknij karty po prawej'), disabled: idsFor('right').length === 0, onSelect: () => void closeFiles(idsFor('right')) },
+        { separator: true }, ...splitMenuItems(doc.id),
+        { separator: true },
+        { id: 'show-in-library', label: tr('Pokaż w bibliotece'), onSelect: () => openNoteInPanel(noteId) },
       ]);
       return;
     }
@@ -332,31 +330,31 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
     const full = doc.source ? doc.source.path : owner ? fullProjectPath(owner.path, doc.relativePath, window.mc.platform) : doc.relativePath;
     openMenu(x, y, [
       { header: doc.name },
-      { label: tr('Zamknij'), onClick: () => void closeFile(doc.id) },
-      { label: tr('Zamknij pozostałe'), disabled: idsFor('others').length === 0, onClick: () => void closeFiles(idsFor('others')) },
-      { label: tr('Zamknij karty po prawej'), disabled: idsFor('right').length === 0, onClick: () => void closeFiles(idsFor('right')) },
-      { label: tr('Zamknij wszystkie pliki'), onClick: () => void closeFiles(idsFor('all')) },
-      { sep: true }, ...splitMenuItems(doc.id),
+      { id: 'close', label: tr('Zamknij'), onSelect: () => void closeFile(doc.id) },
+      { id: 'close-others', label: tr('Zamknij pozostałe'), disabled: idsFor('others').length === 0, onSelect: () => void closeFiles(idsFor('others')) },
+      { id: 'close-right', label: tr('Zamknij karty po prawej'), disabled: idsFor('right').length === 0, onSelect: () => void closeFiles(idsFor('right')) },
+      { id: 'close-all', label: tr('Zamknij wszystkie pliki'), onSelect: () => void closeFiles(idsFor('all')) },
+      { separator: true }, ...splitMenuItems(doc.id),
       ...detachItem,
       // An untitled tab has no file yet: nothing to copy or show.
-      ...(doc.untitled ? [] : [{ sep: true as const }, { label: tr('Kopiuj ścieżkę'), onClick: () => window.mc.clipboardWrite(full) }]),
+      ...(doc.untitled ? [] : [{ separator: true as const }, { id: 'copy-path', label: tr('Kopiuj ścieżkę'), onSelect: () => window.mc.clipboardWrite(full) }]),
       // A remote file has no local path; a local file outside the projects has no project to be relative to.
-      ...(doc.source || doc.untitled ? [] : [{ label: tr('Kopiuj ścieżkę względną'), onClick: () => window.mc.clipboardWrite(doc.relativePath) }]),
-      ...(doc.source?.kind === 'remote' || doc.untitled ? [] : [{ label: tr('Pokaż w menedżerze plików'), onClick: () => window.mc.revealPath(full) }]),
-      ...(doc.source || doc.untitled ? [] : [{ label: tr('Pokaż w panelu plików'), onClick: () => locateInFiles(doc.projectId, doc.relativePath) }]),
+      ...(doc.source || doc.untitled ? [] : [{ id: 'copy-relative-path', label: tr('Kopiuj ścieżkę względną'), onSelect: () => window.mc.clipboardWrite(doc.relativePath) }]),
+      ...(doc.source?.kind === 'remote' || doc.untitled ? [] : [{ id: 'reveal', label: tr('Pokaż w menedżerze plików'), onSelect: () => window.mc.revealPath(full) }]),
+      ...(doc.source || doc.untitled ? [] : [{ id: 'show-in-files', label: tr('Pokaż w panelu plików'), onSelect: () => locateInFiles(doc.projectId, doc.relativePath) }]),
     ]);
   };
 
   const agentMenu = (el: HTMLElement) =>
     openMenuAt(el, [
       { header: tr("Dodaj komórkę do siatki") },
-      ...profiles.map((p) => ({ label: profileOptionLabel(p, cliStatus, tr), color: p.color, onClick: () => void addAgent(p.id), hint: p.id === lastProfileId ? shortcutText('agent.add') || undefined : undefined })),
+      ...profiles.map((p) => ({ id: `profile-${p.id}`, label: profileOptionLabel(p, cliStatus, tr), swatch: p.color, onSelect: () => void addAgent(p.id), shortcut: p.id === lastProfileId ? shortcutText('agent.add') || undefined : undefined })),
       ...(profiles.some((p) => p.cli !== 'shell') ? [
-        { sep: true as const },
+        { separator: true as const },
         { header: tr("W osobnym git worktree") },
-        ...profiles.filter((p) => p.cli !== 'shell').map((p) => ({ label: `${profileOptionLabel(p, cliStatus, tr)} + worktree`, color: p.color, onClick: () => void addAgent(p.id, true) })),
+        ...profiles.filter((p) => p.cli !== 'shell').map((p) => ({ id: `worktree-${p.id}`, label: `${profileOptionLabel(p, cliStatus, tr)} + worktree`, swatch: p.color, onSelect: () => void addAgent(p.id, true) })),
       ] : []),
-      { sep: true as const },
+      { separator: true as const },
       ...sshHostMenuItems('Komórka SSH'),
       ...(project ? newGridFromTemplateItems(project.id) : []),
     ]);
@@ -416,20 +414,20 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
                 onContextMenu={(e) => {
                   e.preventDefault();
                   openMenu(e.clientX, e.clientY, [
-                    { label: tr("Zmień nazwę"), icon: <IEdit />, onClick: () => setEditing(t.id) },
+                    { id: 'rename', label: tr("Zmień nazwę"), icon: 'edit', onSelect: () => setEditing(t.id) },
                     // The strip shows the project's colour (not the grid's own), so this is what the swatches change.
                     { header: tr('Kolor projektu') },
                     { colors: PROJECT_COLORS, onPick: (color) => update((st) => updateProject(st, project.id, { color })) },
-                    { label: tr("Nowy grid") + '…', icon: <IGrid />, onClick: () => setUi({ modal: { kind: 'grid', projectId: project.id } }) },
-                    { label: tr('Zapisz jako szablon…'), icon: <TGrid />, onClick: () => void saveGridAsTemplate(project.id, t.id) },
-                    ...(agentTargets(getS()).some((a) => a.tabId === t.id) ? [{ label: tr('Wyślij prompt do agentów tego gridu…'), hint: shortcutText('agents.prompt') || undefined, onClick: () => openAgentPrompt(t.id) }] : []),
-                    ...(t.cells.some((c) => c.ssh) ? [{ label: tr('Wysyłanie masowe'), onClick: () => setUi({ modal: { kind: 'broadcast', projectId: project.id, tabId: t.id } }) }] : []),
-                    ...(reconnectAllTargetsOf(project.id, t.id).length ? [{ label: tr('Połącz ponownie wszystkie SSH'), icon: <IRestart />, onClick: () => reconnectAllSsh(project.id, t.id) }] : []),
+                    { id: 'new-grid', label: tr("Nowy grid") + '…', icon: 'grid', onSelect: () => setUi({ modal: { kind: 'grid', projectId: project.id } }) },
+                    { id: 'save-template', label: tr('Zapisz jako szablon…'), icon: 'grid', onSelect: () => void saveGridAsTemplate(project.id, t.id) },
+                    ...(agentTargets(getS()).some((a) => a.tabId === t.id) ? [{ id: 'agents-prompt', label: tr('Wyślij prompt do agentów tego gridu…'), shortcut: shortcutText('agents.prompt') || undefined, onSelect: () => openAgentPrompt(t.id) }] : []),
+                    ...(t.cells.some((c) => c.ssh) ? [{ id: 'broadcast', label: tr('Wysyłanie masowe'), onSelect: () => setUi({ modal: { kind: 'broadcast', projectId: project.id, tabId: t.id } }) }] : []),
+                    ...(reconnectAllTargetsOf(project.id, t.id).length ? [{ id: 'reconnect-ssh', label: tr('Połącz ponownie wszystkie SSH'), icon: 'refresh' as const, onSelect: () => reconnectAllSsh(project.id, t.id) }] : []),
                     // Every agent of the grid at once: interrupt, restart and resume, mute or unmute (gridActions.ts).
-                    ...gridAgentActions(project.id, t.id).map((a) => ({ label: a.title, ...(a.id === 'restart' ? { icon: <IRestart /> } : {}), onClick: a.run })),
-                    { label: tr('Przenieś do nowego okna'), icon: <IPopOut />, onClick: () => void detachKey(`grid:${t.id}`, 'menu') },
-                    { sep: true },
-                    { label: tr("Zamknij (do historii)"), icon: <IX />, danger: true, onClick: () => void closeTab(project.id, t.id), hint: shortcutText('tab.close') || undefined },
+                    ...gridAgentActions(project.id, t.id).map((a) => ({ id: `agents-${a.id}`, label: a.title, ...(a.id === 'restart' ? { icon: 'refresh' as const } : {}), onSelect: a.run })),
+                    { id: 'detach', label: tr('Przenieś do nowego okna'), icon: 'pop-out', onSelect: () => void detachKey(`grid:${t.id}`, 'menu') },
+                    { separator: true },
+                    { id: 'close', label: tr("Zamknij (do historii)"), icon: 'close', danger: true, onSelect: () => void closeTab(project.id, t.id), shortcut: shortcutText('tab.close') || undefined },
                   ]);
                 }}
                 title={`${tr('Projekt: {name}', { name: project.name })}\n${tr("Dwuklik: zmień nazwę · prawy klik: menu · środkowy klik: zamknij")}`}
@@ -553,8 +551,8 @@ ${tr('Podgląd: następny kliknięty plik zastąpi tę kartę. Dwuklik zachowuje
                 onClick={show}
                 onContextMenu={(e) => { e.preventDefault(); openMenu(e.clientX, e.clientY, [
                   { header: name },
-                  { label: tr('Pokaż okno'), onClick: show },
-                  { label: tr('Przypnij z powrotem'), onClick: () => requestAttach(w.id) },
+                  { id: 'show', label: tr('Pokaż okno'), onSelect: show },
+                  { id: 'attach', label: tr('Przypnij z powrotem'), onSelect: () => requestAttach(w.id) },
                 ]); }}>
                 <span data-testid="tab-type-icon" className="tab-type-icon" aria-hidden="true"><Icon name="pop-out" size={14} /></span>
                 <span data-testid="tab-label" className="workspace-tab-label">{name}</span>

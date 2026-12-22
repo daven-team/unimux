@@ -13,7 +13,7 @@ import { useCellDrag, type DragContext } from './useCellDrag';
 import { CellView } from './CellView';
 import { CellFallback, ErrorBoundary } from './ErrorBoundary';
 import { areaStyle, FULL_AREA, GridDividers } from './GridDividers';
-import { Logo } from './icons';
+import { Logo } from './Brand';
 import { ProjectIconView } from './ProjectIcon';
 import { requestAttach } from '../detach';
 import { detachedId } from '../windowRole';

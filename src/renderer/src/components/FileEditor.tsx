@@ -11,7 +11,7 @@ import { getUi, useStore } from '../store';
 import { matchesShortcut } from '../shortcuts';
 import { fullProjectPath } from '../../../shared/platform';
 import { FileBreadcrumb } from './FileIcon';
-import { openMenuAt } from './ContextMenu';
+import { openMenuAt } from '../ui/ContextMenu';
 import { closeSplit, openBesideGrid, splitMenuItems, useShownFileId, useSplitStore } from '../splitView';
 import { sourceTitle } from '../../../shared/editorSource';
 import { ensureSession, liveSession, useRemoteSessions } from '../remoteSessions';

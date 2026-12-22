@@ -4,7 +4,7 @@ import { detectLanguage, isLanguage, LANGUAGES } from '../../../shared/languages
 import { updateSettings } from '../../../shared/state';
 import { update } from '../store';
 import { pickLanguage } from '../i18n';
-import { Logo } from './icons';
+import { Logo } from './Brand';
 import { Button, Card, Field, Select } from '../ui';
 import './languageSetup.css';
 

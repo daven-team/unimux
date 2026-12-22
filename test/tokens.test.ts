@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { TOKENS_CSS, contrastRatio, parseTokens, resolveToken } from '../scripts/tokens-lib.mjs';
 import { CAPTION_COLORS, CARD_BG, CHART_SERIES, FIND_COLORS, PROVIDER_COLORS, PROVIDER_TOKEN_IDS, STATUS_COLORS, WINDOW_BG, providerColor, providerVar } from '../src/renderer/src/theme/tokens';
 import { CELL_GAP, CELL_HEAD_HEIGHT } from '../src/shared/cellBox';
+import { BUILTIN_PROVIDER_IDS } from '../src/shared/providers.gen';
 import { DEFAULT_SSH_THEME, sshThemeById } from '../src/shared/sshThemes';
 
 const map: Record<string, string> = parseTokens(readFileSync(TOKENS_CSS, 'utf8'));
@@ -21,6 +22,9 @@ describe('design tokens', () => {
   it('defines every contract token', () => {
     expect(PROVIDER_TOKEN_IDS).toEqual(['claude', 'codex', 'opencode', 'cursor', 'grok', 'gemini', 'antigravity', 'copilot', 'cline', 'kimi', 'mistral', 'devin', 'pi', 'qwen', 'goose']);
     expect(CONTRACT.filter((name) => !(`--${name}` in map))).toEqual([]);
+  });
+  it('has a token for exactly the built-in providers', () => {
+    expect([...PROVIDER_TOKEN_IDS]).toEqual([...BUILTIN_PROVIDER_IDS]);
   });
   it('holds the given values of variant A', () => {
     expect([v('--surface-page'), v('--surface-chrome'), v('--surface-sidebar'), v('--surface-card'), v('--surface-field'), v('--border-subtle'), v('--surface-track')])

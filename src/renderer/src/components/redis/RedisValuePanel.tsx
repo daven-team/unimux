@@ -6,7 +6,7 @@ import { formatBytes, formatTtl, parseTtlInput } from '../../../../shared/redisV
 import { useI18n } from '../../i18n';
 import { askChoice, toast } from '../../store';
 import { resultText, whereText, withTab } from '../../redis/redisClient';
-import { openMenuAt } from '../ContextMenu';
+import { openMenuAt } from '../../ui/ContextMenu';
 import { Button, Field, IconButton, Input } from '../../ui';
 import { DataText, RedisDialog, TypeBadge, useOffline } from './common';
 import { HashView, ListView, SetView, StreamView, StringView, ZsetView } from './RedisValues';
@@ -46,10 +46,10 @@ ${where}`, [{ label: tr('Usuń'), value: 'delete', danger: true }]);
   const copyName = () => { window.mc.clipboardWrite(redisDataDisplay(key)); toast(tr('Skopiowano')); };
   // Below about 420 px the actions move into one menu (the container query in redis.css shows either the buttons or the menu).
   const moreMenu = (el: HTMLElement) => openMenuAt(el, [
-    { label: tr('Kopiuj nazwę'), onClick: copyName },
-    ...(readOnly ? [] : [{ label: tr('Zmień nazwę'), disabled: offline, onClick: () => setDialog('rename') }]),
-    { label: tr('Odśwież'), onClick: () => props.onReload() },
-    ...(readOnly ? [] : [{ sep: true as const }, { label: tr('Usuń'), danger: true, disabled: offline, onClick: () => void remove() }]),
+    { id: 'copy-name', label: tr('Kopiuj nazwę'), onSelect: copyName },
+    ...(readOnly ? [] : [{ id: 'rename', label: tr('Zmień nazwę'), disabled: offline, onSelect: () => setDialog('rename') }]),
+    { id: 'refresh', label: tr('Odśwież'), onSelect: () => props.onReload() },
+    ...(readOnly ? [] : [{ separator: true as const }, { id: 'remove', label: tr('Usuń'), danger: true, disabled: offline, onSelect: () => void remove() }]),
   ]);
   return (
     <div className="redis-value">

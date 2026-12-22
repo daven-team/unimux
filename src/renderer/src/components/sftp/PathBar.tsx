@@ -8,9 +8,9 @@ import type { Crumb, PathFlavor } from '../../../../shared/sftpView';
 import { displayCombo, parseDefault } from '../../../../shared/shortcuts';
 import { useI18n } from '../../i18n';
 import { toast } from '../../store';
-import { openMenu } from '../ContextMenu';
+import { openMenu } from '../../ui/ContextMenu';
 import { FolderIcon } from '../FileIcon';
-import { Icon, IconButton, Input } from '../../ui';
+import { IconButton, Input } from '../../ui';
 
 /** What Enter in the field did: the folder is shown (and `select` names the file to select in it), or why it is not. */
 export type PathSubmit = { ok: true; select?: string } | { ok: false; error: string };
@@ -175,8 +175,8 @@ export function PathBar(p: PathBarProps) {
 
   const copy = () => { if (copyable) { window.mc.clipboardWrite(shown); toast(tr('Skopiowano ścieżkę'), 'info'); } };
   const barMenu = (x: number, y: number) => openMenu(x, y, [
-    { label: tr('Edytuj ścieżkę'), icon: <Icon name="edit" size={14} />, hint: editKey, onClick: () => p.onEditing(true) },
-    { label: tr('Kopiuj ścieżkę'), icon: <Icon name="copy" size={14} />, disabled: !copyable, onClick: copy },
+    { id: 'edit', label: tr('Edytuj ścieżkę'), icon: 'edit', shortcut: editKey, onSelect: () => p.onEditing(true) },
+    { id: 'copy', label: tr('Kopiuj ścieżkę'), icon: 'copy', disabled: !copyable, onSelect: copy },
   ]);
 
   if (p.editing) {

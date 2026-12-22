@@ -2,7 +2,7 @@
 // enough to be seen. Every spinner turns with the one `mc-spin` animation (Spinner.css: one turn a second in 60 steps, a
 // compositor-only transform) that shared/spinSync.ts puts on one phase per window, and it exists only while shown.
 import { useEffect, useRef, useState } from 'react';
-import { IRestart } from '../components/icons';
+import { Icon } from './Icon';
 import type { CommonProps } from './types';
 import { cx } from './cx';
 import './Spinner.css';
@@ -26,7 +26,7 @@ export function useHoldBusy(busy: boolean, minMs = 700): boolean {
  * nothing). Static with reduced motion.
  */
 export function RefreshIcon({ spinning }: { spinning: boolean }) {
-  return <span data-testid="refresh-icon" data-state={spinning ? 'spinning' : undefined} className={cx('ui-refresh-icon', spinning && 'is-spinning')} aria-hidden><IRestart /></span>;
+  return <span data-testid="refresh-icon" data-state={spinning ? 'spinning' : undefined} className={cx('ui-refresh-icon', spinning && 'is-spinning')} aria-hidden><Icon name="refresh" size={12} /></span>;
 }
 
 /** A small busy ring (`className` sizes it: width, height and the border) that turns smoothly while it is shown. */

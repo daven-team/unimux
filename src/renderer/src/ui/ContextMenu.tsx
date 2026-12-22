@@ -1,15 +1,15 @@
 // The app's context menus: one menu at a time per window, opened from anywhere with `openMenu` (at a point) or `openMenuAt`
-// (under an element) and drawn by the one `<ContextMenuHost />` of the window as a floating `Menu`. Items may still be the
-// 1.2.8 shape (LegacyMenuItem); they are normalized on open. A press outside the menu, leaving the window, choosing an item
-// or Esc closes it; Esc gives the focus back to what had it before. A menu opened while a modal dialog is open renders into
-// the dialog panel, so it paints above it and stays inside the aria-modal element. A menu opened from inside a Popover or
-// HoverCard (--z-popover) is raised to their layer, so it does not paint under them.
+// (under an element) and drawn by the one `<ContextMenuHost />` of the window as a floating `Menu`. A press outside
+// the menu, leaving the window, choosing an item or Esc closes it; Esc gives the focus back to what had it before. A menu
+// opened while a modal dialog is open renders into the dialog panel, so it paints above it and stays inside the aria-modal
+// element. A menu opened from inside a Popover or HoverCard (--z-popover) is raised to their layer, so it does not paint
+// under them.
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { create } from 'zustand';
-import { Menu, normalizeMenuItems, type MenuCloseReason } from './Menu';
+import { Menu, type MenuCloseReason } from './Menu';
 import { POPOVER_GAP } from './Popover';
-import type { LegacyMenuItem, MenuItem } from './types';
+import type { MenuItem } from './types';
 
 /**
  * owner: who opened the menu (the title bar's menu bar marks its menus, useMenuOwner). onSide: Left / Right while the menu
@@ -21,7 +21,7 @@ interface OpenMenu {
   /** A new menu per open: the Menu remounts (focus, submenu and Esc layer start fresh). */
   seq: number;
   anchor: DOMRect;
-  items: MenuItem[];
+  items: readonly MenuItem[];
   returnFocus: HTMLElement | null;
   options: MenuOptions;
   /** The modal dialog panel the menu renders into, or null for the body. */
@@ -44,16 +44,16 @@ function insidePopover(opener: Element | null): boolean {
   return [opener, document.activeElement].some((el) => !!el?.closest('.ui-popover'));
 }
 
-function show(anchor: DOMRect, items: readonly (MenuItem | LegacyMenuItem)[], options: MenuOptions, opener: Element | null): void {
+function show(anchor: DOMRect, items: readonly MenuItem[], options: MenuOptions, opener: Element | null): void {
   const previous = useMenu.getState().menu;
   const focus = document.activeElement;
   // Switching from one open menu to another (the menu bar) keeps what had the focus before the first one.
   const returnFocus = focus instanceof HTMLElement && !focus.closest('.ui-menu') ? focus : previous?.returnFocus ?? null;
-  useMenu.setState({ menu: { seq: ++seq, anchor, items: normalizeMenuItems(items), returnFocus, options, host: modalHost(), overPopover: insidePopover(opener) } });
+  useMenu.setState({ menu: { seq: ++seq, anchor, items, returnFocus, options, host: modalHost(), overPopover: insidePopover(opener) } });
 }
 
 /** Opens a menu with its top-left corner at the point (x, y), flipped or moved to stay inside the window. */
-export function openMenu(x: number, y: number, items: readonly (MenuItem | LegacyMenuItem)[], options: MenuOptions = {}): void {
+export function openMenu(x: number, y: number, items: readonly MenuItem[], options: MenuOptions = {}): void {
   // A zero-size anchor just above the point: the menu opens below it at the popover gap, so its corner is the point.
   const top = y - POPOVER_GAP;
   // The element under the point is what was right-clicked (jsdom has no elementFromPoint).
@@ -62,7 +62,7 @@ export function openMenu(x: number, y: number, items: readonly (MenuItem | Legac
 }
 
 /** Opens a menu under `el` (above it when there is no room below). */
-export function openMenuAt(el: HTMLElement, items: readonly (MenuItem | LegacyMenuItem)[], options: MenuOptions = {}): void {
+export function openMenuAt(el: HTMLElement, items: readonly MenuItem[], options: MenuOptions = {}): void {
   show(el.getBoundingClientRect(), items, options, el);
 }
 

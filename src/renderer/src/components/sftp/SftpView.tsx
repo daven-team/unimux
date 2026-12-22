@@ -17,8 +17,8 @@ import { sshContext } from '../../ssh';
 import { useSshStore } from '../../sshStore';
 import { connectSftp, disconnectSftp, enqueueTransfer, openHostPicker, pathFlavor } from '../../sftp';
 import { useSftpStore } from '../../sftpStore';
-import type { MenuItem } from '../ContextMenu';
-import { openMenuAt } from '../ContextMenu';
+import type { MenuItem } from '../../ui/types';
+import { openMenuAt } from '../../ui/ContextMenu';
 import { Badge, Button, EmptyState, IconButton, Spinner } from '../../ui';
 import { AuthPrompt } from '../ssh/AuthPrompt';
 import { HostKeyPrompt } from '../ssh/HostKeyPrompt';
@@ -323,31 +323,31 @@ export function SftpView({ compactNav }: { compactNav: boolean }) {
     const first = sel[0];
     const item = (action: PaneAction): MenuItem => {
       switch (action) {
-        case 'open': return { label: tr('Otwórz'), hint: keyHint('Enter'), onClick: () => {
+        case 'open': return { id: action, label: tr('Otwórz'), shortcut: keyHint('Enter'), onSelect: () => {
           if (isFolderLike(first)) { if (isLocal) goLocal(first.path); else void remote.go(first.path); } else if (isLocal) openLocal(first); else openRemote(first);
         } };
         case 'transfer': return isLocal
-          ? { label: tr('Wyślij na serwer'), onClick: () => upload(sel.map((e) => e.path), remoteDir!) }
-          : { label: tr('Pobierz'), onClick: () => download(sel.map((e) => e.path), localDir!) };
-        case 'rename': return { label: tr('Zmień nazwę'), hint: keyHint('F2'), onClick: () => void (isLocal ? localRename(first) : remoteRename(first)) };
-        case 'copyPath': return { label: tr('Kopiuj ścieżkę'), onClick: () => window.mc.clipboardWrite(sel.map((e) => e.path).join('\n')) };
-        case 'reveal': return { label: reveal, onClick: () => void window.mc.localFs.reveal(first.path) };
-        case 'cut': return { label: tr('Wytnij'), hint: keyHint('Mod+X'), onClick: () => cutEntries(side, sel) };
-        case 'pasteInto': return { label: tr('Wklej'), onClick: () => paste(side, first.path) };
-        case 'permissions': return { label: tr('Uprawnienia…'), onClick: () => setPerms(sel) };
+          ? { id: action, label: tr('Wyślij na serwer'), onSelect: () => upload(sel.map((e) => e.path), remoteDir!) }
+          : { id: action, label: tr('Pobierz'), onSelect: () => download(sel.map((e) => e.path), localDir!) };
+        case 'rename': return { id: action, label: tr('Zmień nazwę'), shortcut: keyHint('F2'), onSelect: () => void (isLocal ? localRename(first) : remoteRename(first)) };
+        case 'copyPath': return { id: action, label: tr('Kopiuj ścieżkę'), onSelect: () => window.mc.clipboardWrite(sel.map((e) => e.path).join('\n')) };
+        case 'reveal': return { id: action, label: reveal, onSelect: () => void window.mc.localFs.reveal(first.path) };
+        case 'cut': return { id: action, label: tr('Wytnij'), shortcut: keyHint('Mod+X'), onSelect: () => cutEntries(side, sel) };
+        case 'pasteInto': return { id: action, label: tr('Wklej'), onSelect: () => paste(side, first.path) };
+        case 'permissions': return { id: action, label: tr('Uprawnienia…'), onSelect: () => setPerms(sel) };
         case 'delete': return isLocal
-          ? { label: tr('Przenieś do kosza'), danger: true, hint: keyHint('Delete'), onClick: () => void localDelete(sel) }
-          : { label: tr('Usuń'), danger: true, hint: keyHint('Delete'), onClick: () => void remoteDelete(sel) };
-        case 'newFolder': return { label: tr('Nowy folder'), onClick: () => void (isLocal ? localNewFolder() : remoteNewFolder()) };
-        case 'paste': return { label: tr('Wklej'), hint: keyHint('Mod+V'), onClick: () => paste(side, dir) };
-        case 'refresh': return { label: tr('Odśwież'), hint: keyHint('F5'), onClick: () => void (isLocal ? local.refresh() : remote.refresh()) };
-        case 'copyFolderPath': return { label: tr('Kopiuj ścieżkę'), onClick: () => { if (dir) window.mc.clipboardWrite(dir); } };
-        case 'revealFolder': return { label: reveal, onClick: () => { if (localDir) void window.mc.localFs.reveal(localDir); } };
-        case 'changeHost': return { label: tr('Zmień host'), onClick: openHostPicker };
-        case 'disconnect': return { label: tr('Rozłącz'), onClick: () => void disconnectSftp() };
+          ? { id: action, label: tr('Przenieś do kosza'), danger: true, shortcut: keyHint('Delete'), onSelect: () => void localDelete(sel) }
+          : { id: action, label: tr('Usuń'), danger: true, shortcut: keyHint('Delete'), onSelect: () => void remoteDelete(sel) };
+        case 'newFolder': return { id: action, label: tr('Nowy folder'), onSelect: () => void (isLocal ? localNewFolder() : remoteNewFolder()) };
+        case 'paste': return { id: action, label: tr('Wklej'), shortcut: keyHint('Mod+V'), onSelect: () => paste(side, dir) };
+        case 'refresh': return { id: action, label: tr('Odśwież'), shortcut: keyHint('F5'), onSelect: () => void (isLocal ? local.refresh() : remote.refresh()) };
+        case 'copyFolderPath': return { id: action, label: tr('Kopiuj ścieżkę'), onSelect: () => { if (dir) window.mc.clipboardWrite(dir); } };
+        case 'revealFolder': return { id: action, label: reveal, onSelect: () => { if (localDir) void window.mc.localFs.reveal(localDir); } };
+        case 'changeHost': return { id: action, label: tr('Zmień host'), onSelect: openHostPicker };
+        case 'disconnect': return { id: action, label: tr('Rozłącz'), onSelect: () => void disconnectSftp() };
       }
     };
-    return plan.map((a) => (a === 'sep' ? { sep: true as const } : item(a)));
+    return plan.map((a) => (a === 'sep' ? { separator: true as const } : item(a)));
   };
 
   // ── heads ──
@@ -357,9 +357,9 @@ export function SftpView({ compactNav }: { compactNav: boolean }) {
       <IconButton icon="home" size="sm" label={tr('Folder domowy')} disabled={!roots} onClick={() => roots && goLocal(roots.home)} />
       {!!roots?.drives.length && (
         <IconButton icon="drive" size="sm" label={tr('Dyski')} onClick={(e) => openMenuAt(e.currentTarget, [
-          { label: tr('Wszystkie dyski'), onClick: () => goLocal(DRIVES) },
-          { sep: true },
-          ...roots.drives.map((d) => ({ label: d.replace(/\\$/, ''), onClick: () => goLocal(d) })),
+          { id: 'all-drives', label: tr('Wszystkie dyski'), onSelect: () => goLocal(DRIVES) },
+          { separator: true },
+          ...roots.drives.map((d) => ({ id: d, label: d.replace(/\\$/, ''), onSelect: () => goLocal(d) })),
         ])} />
       )}
     </div>

@@ -17,7 +17,7 @@ import {
 } from '../../db/tabs';
 import { useI18n } from '../../i18n';
 import { askChoice, toast, useStore } from '../../store';
-import { openMenuAt } from '../ContextMenu';
+import { openMenuAt } from '../../ui/ContextMenu';
 import { Badge, Button, Callout, Checkbox, Dialog, IconButton, Input, PanelHeader, RefreshIcon, Select, Tabs, Textarea } from '../../ui';
 import { DbGrid, type GridCell, type GridColumn, type RowState } from './DbGrid';
 import { DbLogin } from './DbLogin';
@@ -284,8 +284,8 @@ function DbTableView({ id }: { id: string }) {
         {pending > 0 && <Button variant="primary" size="sm" data-action="save" disabled={st.saving || !!readOnly} onClick={() => void applyStaged(id)}>{st.saving ? tr('Zapisywanie…') : tr('Zapisz zmiany')}</Button>}
         <Button variant="ghost" size="sm" disabled={!st.rows.length} onClick={(e) => openMenuAt(e.currentTarget, [
           { header: tr('Eksportuj stronę') },
-          { label: 'CSV', onClick: () => void exportRows(ref.table, columns, st.rows, 'csv', tr) },
-          { label: 'JSON', onClick: () => void exportRows(ref.table, columns, st.rows, 'json', tr) },
+          { id: 'csv', label: 'CSV', onSelect: () => void exportRows(ref.table, columns, st.rows, 'csv', tr) },
+          { id: 'json', label: 'JSON', onSelect: () => void exportRows(ref.table, columns, st.rows, 'json', tr) },
         ])}>{tr('Eksport')}</Button>
       </div>
       {prompt && <div className="db-tab-login"><DbLogin sessionId={prompt} /></div>}
@@ -297,8 +297,8 @@ function DbTableView({ id }: { id: string }) {
           resetKey={st.loads} widths={widths} onWidths={setWidths} emptyText={st.loading ? tr('Wczytywanie…') : st.error ? ' ' : undefined}
           onSelectRows={setSelRows} reveal={reveal}
           menuItems={(rows) => locked ? [] : [
-            { label: tr('Duplikuj wiersz'), onClick: () => duplicateRows(rows) },
-            { label: rows.every((r) => rowState(r) === 'deleted') ? tr('Przywróć wiersze') : tr('Usuń wiersze'), danger: true, onClick: () => deleteRows(rows) },
+            { id: 'duplicate-rows', label: tr('Duplikuj wiersz'), onSelect: () => duplicateRows(rows) },
+            { id: 'delete-rows', label: rows.every((r) => rowState(r) === 'deleted') ? tr('Przywróć wiersze') : tr('Usuń wiersze'), danger: true, onSelect: () => deleteRows(rows) },
           ]} />
         {viewer && <ValueViewer target={viewer} onClose={() => setViewer(null)} />}
       </div>
@@ -493,8 +493,8 @@ function ResultGrid({ id, result, name }: { id: string; result: SqlResult; name:
         <span className="db-space" />
         <Button variant="ghost" size="sm" disabled={!result.rows.length} onClick={(e) => openMenuAt(e.currentTarget, [
           { header: tr('Eksportuj wynik') },
-          { label: 'CSV', onClick: () => void exportRows(name, columns, result.rows, 'csv', tr) },
-          { label: 'JSON', onClick: () => void exportRows(name, columns, result.rows, 'json', tr) },
+          { id: 'csv', label: 'CSV', onSelect: () => void exportRows(name, columns, result.rows, 'csv', tr) },
+          { id: 'json', label: 'JSON', onSelect: () => void exportRows(name, columns, result.rows, 'json', tr) },
         ])}>{tr('Eksport')}</Button>
       </div>
     </div>

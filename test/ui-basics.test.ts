@@ -4,11 +4,11 @@ import { join } from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { axeViolations, mount } from './helpers/dom';
 
-let ui: any; let reg: any; let legacy: any; let h: any;
+let ui: any; let h: any;
 beforeAll(async () => {
   vi.stubGlobal('mc', { platform: 'win32' });
   const base = '../src/renderer/src/ui/';
-  [ui, reg, legacy] = await Promise.all([import(/* @vite-ignore */ `${base}index`), import(/* @vite-ignore */ `${base}icons/registry`), import(/* @vite-ignore */ `${base}icons/legacyNames`)]);
+  ui = await import(/* @vite-ignore */ `${base}index`);
   h = (await import('react')).createElement;
 });
 
@@ -27,11 +27,10 @@ describe('Icon', () => {
     };
     expect([await icon(true), await icon(false), await icon()]).toEqual(['spinning', true, true]);
   });
-  it('maps every legacy icon export to a registry name', () => {
-    const dir = join(__dirname, '../src/renderer/src/components');
-    const names = ['icons.tsx', 'menuIcons.tsx', 'notesIcons.tsx', 'detachIcons.tsx']
-      .flatMap((f) => [...readFileSync(join(dir, f), 'utf8').matchAll(/export const ([IT][A-Za-z0-9]+)/g)].map((m) => m[1]));
-    expect(names.filter((n) => !(legacy.LEGACY_ICON_NAMES[n] in reg.ICONS))).toEqual([]);
+  it('no legacy icon module is left', () => {
+    const root = join(__dirname, '../src/renderer/src');
+    const files = (readdirSync(root, { recursive: true }) as string[]).map((f) => f.replace(/\\/g, '/'));
+    expect(files.filter((f) => /(^|\/)(icons|menuIcons|notesIcons|detachIcons|sshIcons|legacyNames)\.tsx?$/.test(f))).toEqual([]);
   });
 });
 

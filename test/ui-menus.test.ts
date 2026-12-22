@@ -19,11 +19,6 @@ afterEach(async () => {
 });
 
 describe('menus', () => {
-  it('normalizes 1.2.8 menu items', () => {
-    const onClick = () => {};
-    expect(ui.normalizeMenuItems([{ label: 'Kopiuj', onClick, hint: 'Ctrl+C', color: '#fff' }, { sep: true }, { header: 'Kolor' }]))
-      .toEqual([{ id: 'item-0', label: 'Kopiuj', onSelect: onClick, shortcut: 'Ctrl+C', swatch: '#fff' }, { separator: true }, { header: 'Kolor' }]);
-  });
   it('moves with arrows past disabled items and selects with Enter', async () => {
     const a = vi.fn(); const c = vi.fn(); const onClose = vi.fn();
     const { container } = await mount(h(ui.Menu, { onClose, items: [{ id: 'a', label: 'A', onSelect: a }, { id: 'b', label: 'B', disabled: true }, { separator: true }, { id: 'c', label: 'C', onSelect: c, checked: true }] }));
@@ -76,10 +71,10 @@ describe('menus', () => {
     await press(card()!, 'Escape');
     expect([document.activeElement, card()]).toEqual([ring, null]);
   });
-  it('opens 1.2.8 items through the context menu host with the old test ids, and closes on a choice', async () => {
+  it('opens a menu through the context menu host with its shared test ids, and closes on a choice', async () => {
     const copy = vi.fn();
     await mount(h(ui.ContextMenuHost));
-    await act(async () => { ui.openMenu(20, 30, [{ header: 'Plik' }, { label: 'Kopiuj', onClick: copy, hint: 'Ctrl+C' }, { sep: true }, { colors: ['#123456'], onPick: () => {} }]); });
+    await act(async () => { ui.openMenu(20, 30, [{ header: 'Plik' }, { id: 'copy', label: 'Kopiuj', onSelect: copy, shortcut: 'Ctrl+C' }, { separator: true }, { colors: ['#123456'], onPick: () => {} }]); });
     const menu = document.querySelector('[data-testid="context-menu"]')!;
     expect(menu.getAttribute('role')).toBe('menu');
     expect(menu.querySelector('[data-testid="context-menu-header"]')!.textContent).toBe('Plik');

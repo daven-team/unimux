@@ -1,11 +1,18 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '../ui/Button';
 import { cx } from '../ui/cx';
-import { Logo } from './icons';
+import brandIcon from '../../../../resources/icon-64.png';
 import './titleBar.css';
 
 /** The colour moments of the logo, in turn (titleBar.css maps each onto a chart colour token). */
 const THEMES = ['aurora', 'rainbow', 'ocean', 'sunset', 'violet'];
+
+/** Supplied brand artwork, shared with the installer and update splash. */
+export function Logo({ size = 18 }: { size?: number }) {
+  return (
+    <img src={brandIcon} width={size} height={size} alt="" aria-hidden="true" draggable={false} style={{ flex: 'none', display: 'block', objectFit: 'contain' }} />
+  );
+}
 
 /** The logo of the title bar (a click plays its colour moment); the children follow it (the menu bar). */
 export function Brand({ collapsed, children }: { collapsed: boolean; children?: ReactNode }) {

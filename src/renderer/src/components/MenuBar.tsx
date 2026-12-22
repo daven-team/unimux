@@ -5,7 +5,7 @@
 import { useRef } from 'react';
 import { useI18n } from '../i18n';
 import { Button } from '../ui/Button';
-import { closeMenu, menuOwner, openMenuAt, useMenuOwner } from './ContextMenu';
+import { closeMenu, menuOwner, openMenuAt, useMenuOwner } from '../ui/ContextMenu';
 import { MENU_IDS, menuItems, menuTitle, rememberFocus, type MenuId } from '../appMenu';
 
 const OWNER = 'menubar:';

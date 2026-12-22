@@ -18,7 +18,8 @@ import { useI18n } from '../../i18n';
 import { askChoice, askText, getS, setUi, update, useStore } from '../../store';
 import { useSshStore } from '../../sshStore';
 import { confirmRemoveSshHost, openHostInCell, openHostsAsGrid, showSshDetail } from '../../ssh';
-import { openMenu, openMenuAt, type MenuItem } from '../ContextMenu';
+import { openMenu, openMenuAt } from '../../ui/ContextMenu';
+import type { MenuItem } from '../../ui/types';
 import { Button, Callout, EmptyState, Icon, IconButton, SearchField } from '../../ui';
 import { HostEditor } from './HostEditor';
 import { IdentityEditor } from './IdentityEditor';
@@ -38,9 +39,9 @@ const STATE_LABEL = { connected: 'połączono', connecting: 'łączenie…', err
 /** "Nowy klucz > mode": always that mode, also when a new-key pane is already open (it is replaced by a fresh one). */
 const newKey = (mode: NewKeyMode) => showSshDetail(newKeyDetail(useSshStore.getState().detail, mode));
 const newKeyItems = (tr: (key: MessageKey) => string): MenuItem[] => [
-  { label: tr('Wygeneruj klucz'), onClick: () => newKey('generate') },
-  { label: tr('Importuj z pliku'), onClick: () => newKey('file') },
-  { label: tr('Wklej klucz'), onClick: () => newKey('paste') },
+  { id: 'generate', label: tr('Wygeneruj klucz'), onSelect: () => newKey('generate') },
+  { id: 'import', label: tr('Importuj z pliku'), onSelect: () => newKey('file') },
+  { id: 'paste', label: tr('Wklej klucz'), onSelect: () => newKey('paste') },
 ];
 
 export function SshView() {
@@ -223,8 +224,8 @@ function HostsSection({ detail, onConnect }: { detail: SshDetail | null; onConne
   const groupMenu = (e: MouseEvent, name: string | null, ids: string[]) => {
     e.preventDefault();
     openMenu(e.clientX, e.clientY, [
-      { label: tr('Otwórz jako siatkę'), onClick: () => openGrid(ids) },
-      ...(name ? [{ label: tr('Zmień nazwę grupy'), onClick: () => void renameGroup(name) }] : []),
+      { id: 'open-grid', label: tr('Otwórz jako siatkę'), onSelect: () => openGrid(ids) },
+      ...(name ? [{ id: 'rename-group', label: tr('Zmień nazwę grupy'), onSelect: () => void renameGroup(name) }] : []),
     ]);
   };
   /** A click only picks the card (Termius): the editor opens from the pencil, a double-click or Enter connects. */
@@ -256,15 +257,15 @@ function HostsSection({ detail, onConnect }: { detail: SshDetail | null; onConne
   const hostMenu = (e: MouseEvent, h: SshHost) => {
     e.preventDefault();
     openMenu(e.clientX, e.clientY, [
-      { label: tr('Połącz w aktywnej siatce'), onClick: () => onConnect(h.id, 'cell') },
-      { label: tr('Otwórz w nowym gridzie'), onClick: () => onConnect(h.id, 'tab') },
-      { label: tr('Otwórz SFTP'), onClick: () => openSftp({ hostId: h.id }) },
-      { sep: true },
-      { label: tr('Edytuj'), onClick: () => editHost(h.id) },
-      { label: tr('Duplikuj'), onClick: () => update((s) => duplicateSshHost(s, h.id)) },
-      { label: tr('Kopiuj adres'), onClick: () => window.mc.clipboardWrite(userAtEndpoint(h)) },
-      { sep: true },
-      { label: tr('Usuń'), danger: true, onClick: () => void confirmRemoveSshHost(h.id) },
+      { id: 'connect-cell', label: tr('Połącz w aktywnej siatce'), onSelect: () => onConnect(h.id, 'cell') },
+      { id: 'connect-tab', label: tr('Otwórz w nowym gridzie'), onSelect: () => onConnect(h.id, 'tab') },
+      { id: 'sftp', label: tr('Otwórz SFTP'), onSelect: () => openSftp({ hostId: h.id }) },
+      { separator: true },
+      { id: 'edit', label: tr('Edytuj'), onSelect: () => editHost(h.id) },
+      { id: 'duplicate', label: tr('Duplikuj'), onSelect: () => update((s) => duplicateSshHost(s, h.id)) },
+      { id: 'copy-address', label: tr('Kopiuj adres'), onSelect: () => window.mc.clipboardWrite(userAtEndpoint(h)) },
+      { separator: true },
+      { id: 'remove', label: tr('Usuń'), danger: true, onSelect: () => void confirmRemoveSshHost(h.id) },
     ]);
   };
   const broadcast = () => {

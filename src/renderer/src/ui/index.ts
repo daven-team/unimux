@@ -1,5 +1,5 @@
 // The design system primitives and their types. Charts and the gallery are never exported here: they stay lazy chunks.
-export type { CommonProps, IconName, LegacyMenuItem, MenuItem, ProviderId, Size, Tone } from './types';
+export type { CommonProps, IconName, MenuItem, ProviderId, Size, Tone } from './types';
 export { ICONS, type IconDef } from './icons/registry';
 export { Icon, type IconProps, type IconSize } from './Icon';
 export { Button, ICON_SIZE, type ButtonProps, type ButtonVariant } from './Button';
@@ -21,7 +21,7 @@ export { useLayer, useFocusTrap } from './layers';
 export { Dialog, type DialogProps, type DialogSize } from './Dialog';
 export { ConfirmDialog, ConfirmHost, useConfirm, type ConfirmDialogProps, type ConfirmOptions } from './ConfirmDialog';
 export { Popover, placePopover, POPOVER_GAP, type Placement, type PopoverProps } from './Popover';
-export { Menu, normalizeMenuItems, type MenuCloseReason, type MenuProps } from './Menu';
+export { Menu, type MenuCloseReason, type MenuProps } from './Menu';
 export { closeMenu, ContextMenuHost, menuOwner, openMenu, openMenuAt, useMenuOwner, type MenuOptions } from './ContextMenu';
 export { HoverCard, type HoverCardHandle, type HoverCardProps } from './HoverCard';
 export { toast, ToastHost, ToastView, dismissToast, clearToasts, toastRows, subscribeToasts, MAX_TOASTS, TOAST_DURATION_MS, TOAST_DANGER_DURATION_MS, type ToastAction, type ToastOptions, type ToastRow, type ToastHostProps } from './Toast';
