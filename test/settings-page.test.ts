@@ -43,7 +43,7 @@ afterEach(() => view.unmount());
 describe('settings page on the registry', { timeout: 60_000 }, () => {
   it('groups the sections in nav order and opens them with their rows', async () => {
     const tabs = [...view.container.querySelectorAll('[role=tab]')].map((t) => t.getAttribute('data-testid'));
-    expect(tabs).toEqual(['general', 'terminal', 'alerts', 'shortcuts', 'providers', 'agents', 'ssh'].map((id) => `settings-section-${id}`));
+    expect(tabs).toEqual(['general', 'terminal', 'alerts', 'shortcuts', 'usage', 'providers', 'agents', 'ssh'].map((id) => `settings-section-${id}`));
     expect(view.container.querySelectorAll('.settings-nav-group')).toHaveLength(3);
     await until(() => !!row('general.language'));
     expect(await axeViolations($('[data-testid="settings-nav"]')!)).toEqual([]);

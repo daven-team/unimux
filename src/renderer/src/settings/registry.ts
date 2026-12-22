@@ -54,6 +54,7 @@ export const SETTINGS_SECTION_ORDER: readonly SettingsSectionId[] = [
   'terminal',
   'alerts',
   'shortcuts',
+  'usage',
   'providers',
   'agents',
   'agentMode',
@@ -61,7 +62,6 @@ export const SETTINGS_SECTION_ORDER: readonly SettingsSectionId[] = [
   'mcpServers',
   'dashboard',
   'schedule',
-  'usage',
   'ssh',
 ];
 
