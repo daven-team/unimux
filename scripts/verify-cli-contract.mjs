@@ -100,7 +100,8 @@ async function checkOpenCodeConfig(file, env, cwd) {
 
 /** One provider beyond Claude and Codex: its version and its help. */
 async function checkProvider(d, providers, homeEnv, cwd) {
-  const isFile = (path) => statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
+  // Any error means "not a file", like the app's detector: statSync throws EACCES for the app execution aliases of Windows.
+  const isFile = (path) => { try { return statSync(path).isFile(); } catch { return false; } };
   const found = findProviderCli(d, { env: process.env, platform: process.platform, home: homedir(), isFile });
   if (!found) { report.push(`${d.id}: skipped: not installed`); return; }
   if (!found.file) { failures.push(`${d.id}: its UNIMUX_*_PATH ${found.trap ? `is not ${d.displayName}: ${found.trap}` : `names no file: ${found.missingOverride}`}`); return; }

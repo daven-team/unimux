@@ -66,6 +66,8 @@ const EXACT = {
 const PREFIXES = [
   ['git:', 'G3'], ['github:', 'A6'], ['sftp:', 'T1'], ['ssh:key:', 'S2'], ['ssh:', 'S4'], ['db:', 'D1'], ['local:', 'G6'],
   ['detach:', 'W5'], ['window:', 'W1'], ['accounts:', 'A2'],
+  // 1.3.0: the provider list, versions, updates and sign-in stand on the CLI detector
+  ['providers:', 'H3'],
 ];
 
 /** Ports of the bridge (`port:<kind>`, mc_port_attach) and the events the check build cannot emit yet. */
