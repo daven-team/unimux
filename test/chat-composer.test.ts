@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import {
   agentTransportOf, attachmentsFromDrop, composerKey, moveQueued, pasteText, recalledText, removeQueued, sendModes,
 } from '../src/renderer/src/agent/composerLogic';
+import { ChatRequestError } from '../src/renderer/src/agent/chatErrors';
 import { chatWire } from '../src/renderer/src/agent/wire';
 import type { QueuedMessage, ThreadEvent } from '../src/shared/chatEvents';
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
@@ -430,6 +431,9 @@ describe('composer of a draft', () => {
     await press(field(), 'Enter');
     expect(field().value).toBe('again');
     expect(q('chat-failure').textContent).toBe('Something went wrongno agent');
+    onFirstSend.mockRejectedValueOnce(new ChatRequestError({ code: 'capReached' }));
+    await press(field(), 'Enter');
+    expect(q('chat-failure').textContent).toContain('50 open threads');
     expect(send).not.toHaveBeenCalled();
   });
 });

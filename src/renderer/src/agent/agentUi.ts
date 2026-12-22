@@ -16,6 +16,7 @@ import { getS, getUi, toast, update, useStore } from '../store';
 import { providerColor } from '../theme/tokens';
 import { isWindowShown, onWindowShown } from '../windowShown';
 import { BUILTIN, closeThreadTab, findAgent, openThreadTab, useAgentDirectory, type AgentSummary } from './agentDirectory';
+import { chatFailure } from './chatCall';
 import { ChatRequestError, chatErrorText, failureOf } from './chatErrors';
 import { draftKey, type DraftThread } from './composerContent';
 import { getThread, noteThread } from './threadIndex';
@@ -118,6 +119,13 @@ export function closeTab(id: string): void {
   if (useAgentUi.getState().visibleThreadId !== id) return;
   useAgentUi.setState({ visibleThreadId: null });
   followProject(getS().activeProjectId);
+}
+
+/** Puts a thread away with its tab, or brings it back to the list; an archived thread keeps its messages. */
+export async function archiveThread(threadId: string, archived: boolean): Promise<void> {
+  const failure = await chatFailure(() => window.mc.chat.archive(threadId, archived));
+  if (failure) toast(tr(chatErrorText(failure.code)), 'error');
+  else if (archived) closeTab(threadId);
 }
 
 /** One agent; for one that left the directory (its provider is turned off) what its thread still tells. */

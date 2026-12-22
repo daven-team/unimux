@@ -62,6 +62,28 @@ describe('alert sound context', () => {
     expect(made[1].state).toBe('running');
   });
 
+  it('starts the audio service of Windows before the first context, once, and does not wait for ever', async () => {
+    let answer: () => void = () => {};
+    const enumerateDevices = vi.fn(() => new Promise<unknown[]>((done) => { answer = () => done([]); }));
+    vi.stubGlobal('window', { mc: { systemBeep: vi.fn(), platform: 'win32' } });
+    vi.stubGlobal('navigator', { mediaDevices: { enumerateDevices } });
+    const { playAlertSound } = await load();
+    const chime = () => playAlertSound('done' as never, { kind: 'preset', id: 'chime' } as never);
+    const first = chime();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(made).toHaveLength(0);
+    answer();
+    expect(await first).toBe(true);
+    await chime();
+    expect([made.length, enumerateDevices.mock.calls.length]).toEqual([1, 1]);
+
+    vi.resetModules();
+    const again = await load();
+    const played = again.playAlertSound('done' as never, { kind: 'preset', id: 'chime' } as never);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await played).toBe(true);
+  });
+
   it('keeps a context open while it waits to be resumed', async () => {
     let release: () => void = () => {};
     class Held extends FakeContext {

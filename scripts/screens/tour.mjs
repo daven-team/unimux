@@ -2,17 +2,19 @@
 // the renderer's test handle (window.__mc), never by our CSS classes or by translated texts, so it runs in every language.
 // scripts/capture-screens.mjs takes a screenshot of each at each scale (the before and after screenshots of 1.3.0).
 //
-// ScreenDef = { name, mode: 'cli' | 'agent', feature?, fresh?, open(app), close?(app) }
+// ScreenDef = { name, mode: 'cli' | 'agent', feature?, fresh?, prepare?(ws), open(app), close?(app) }
 //   name     kebab-case, unique (the PNG name)
 //   mode     the app mode the screen belongs to (1.2.9 has the CLI mode only)
 //   feature  the development feature switch it needs (capture-screens.mjs turns it on through MC_FEATURES)
 //   fresh    true: runs on a second app over an empty data dir (the first start)
+//   prepare  seeds more data and gives the variables of the app; screens with the same function share one launch
 //   open     brings the screen up from the main grid; may return another page of the app (a detached window) to capture
 //   close    returns to the main grid (capture-screens.mjs runs resetView of the demo module before every screen as well)
 // Later plans append their screens (append-only).
 import { CELL, CTRL, STORE, closeFileTabs, openPanel, selectGrid } from '../demo-workspace.mjs';
 import { tid, tidStart } from '../testids.mjs';
 import { closeUsageCard, openUsageCard, USAGE_CARD } from '../usage-rings-lib.mjs';
+import { AGENT_SCREENS } from './agent-demo.mjs';
 
 const js = JSON.stringify;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -567,4 +569,6 @@ export const SCREENS = [
       await app.parkMouse();
     },
   },
+  // ── Agent mode (1.3.0) ──
+  ...AGENT_SCREENS,
 ];

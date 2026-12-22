@@ -1,4 +1,4 @@
-// The app with Agent mode on and the fake provider CLIs, for the scripts that check the chat in the real app: the check build
+// The app with the fake provider CLIs, for the scripts that check the chat in the real app: the check build
 // on a scratch data dir and home with one empty project. `chat` drives `window.mc.chat` (verify-chat-backend.mjs,
 // perf-chat.mjs), `ui` what the user sees (verify-chat.mjs, perf-chat.mjs). Everything the page's `chat` port brings is kept
 // in `window.__chatBatches` as `{ at, seq, threads }` (`at` in ms of the page).
@@ -60,12 +60,14 @@ export async function startChatApp(seed, { env = {}, onChild = () => {} } = {}) 
   const port = await freePort();
   const child = launchApp({
     dataDir: seed.dataDir, scratch: seed.scratch, port,
-    extraEnv: { MC_FEATURES: 'agentMode=on,providers=on', MC_FAKE_PROVIDERS: fakes, ...env },
+    extraEnv: { MC_FAKE_PROVIDERS: fakes, ...env },
   });
   onChild(child);
   const page = await connectPage(port, { timeoutMs: 60000 });
   await page.send('Page.enable');
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: KEEP_BATCHES });
+  // A reload before the first page is there loads about:blank.
+  await waitFor(page, `document.readyState === 'complete' && !!window.mc`, 60000, 'the first page of the app');
   await page.send('Page.reload');
   await waitFor(page, 'window.__chatPort === true && window.__mc?.useStore?.getState?.().ready === true', 60000, 'the chat port of the page');
   return { child, page, chat: chatOf(page, seed.projectId), ui: uiOf(page) };

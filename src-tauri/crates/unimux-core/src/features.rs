@@ -43,7 +43,7 @@ impl FeatureId {
 }
 
 /// The default of each switch, indexed by `FeatureId as usize`.
-pub const DEFAULTS: [bool; 6] = [false, true, true, false, true, false];
+pub const DEFAULTS: [bool; 6] = [true, true, true, false, true, false];
 
 /// The resolved switches of one run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,8 +114,8 @@ mod tests {
     }
 
     #[test]
-    fn features_default_off_in_release() {
-        let o = DevOverrides::from_lookup_enabled(false, |_| Some("agentMode=on".into()));
+    fn a_release_build_ignores_the_environment() {
+        let o = DevOverrides::from_lookup_enabled(false, |_| Some("agentMode=off,htmlPages=on".into()));
         assert_eq!(Features::from_overrides(&o), Features::defaults());
     }
 
@@ -134,6 +134,11 @@ mod tests {
     #[test]
     fn library_is_on_by_default() {
         assert!(Features::defaults().on(FeatureId::Library));
+    }
+
+    #[test]
+    fn agent_mode_on_by_default() {
+        assert!(Features::defaults().on(FeatureId::AgentMode));
     }
 
     #[test]

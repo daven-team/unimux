@@ -10,7 +10,6 @@ export const skillsMessages = {
   'wyłączona': ['disabled', 'deaktiviert', 'desactivada', 'désactivée', 'desativada'],
   'zmieniona lokalnie': ['changed locally', 'lokal geändert', 'modificada localmente', 'modifiée localement', 'alterada localmente'],
   'zachowana lokalnie': ['kept as changed', 'lokal beibehalten', 'conservada localmente', 'conservée localement', 'mantida localmente'],
-  'brak kopii': ['no copy', 'keine Kopie', 'sin copia', 'aucune copie', 'sem cópia'],
   'Rozszerz': ['Extend', 'Erweitern', 'Ampliar', 'Étendre', 'Expandir'],
   'Nadpisz dla projektu': ['Override for the project', 'Für das Projekt überschreiben', 'Sobrescribir para el proyecto', 'Remplacer pour le projet', 'Substituir para o projeto'],
   'Włącz': ['Enable', 'Aktivieren', 'Activar', 'Activer', 'Ativar'],

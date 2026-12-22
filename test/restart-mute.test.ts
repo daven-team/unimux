@@ -71,6 +71,26 @@ describe('restart mute', () => {
     expect(mute.muted('c1')).toBe(false);
   });
 
+  it('arms and clears its timer as a browser wants it: only the window may own the call', () => {
+    const native = { set: globalThis.setTimeout, clear: globalThis.clearTimeout };
+    const strict = <A extends unknown[], R>(call: (...args: A) => R) => function (this: unknown, ...args: A): R {
+      if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation');
+      return call(...args);
+    };
+    vi.stubGlobal('setTimeout', strict(native.set as (...args: unknown[]) => unknown));
+    vi.stubGlobal('clearTimeout', strict(native.clear as (...args: unknown[]) => unknown));
+    try {
+      const mute = new RestartMute();
+      mute.begin('c1');
+      mute.answered('c1', true);
+      expect(mute.muted('c1')).toBe(true);
+      mute.reset('c1');
+      expect(mute.muted('c1')).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('the reset may come before or after the spawn answer', () => {
     const mute = new RestartMute();
     mute.begin('c1');

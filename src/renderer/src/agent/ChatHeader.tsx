@@ -12,7 +12,7 @@ import { openMenuAt } from '../ui/ContextMenu';
 import { IconButton } from '../ui/IconButton';
 import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
-import { branchThread, useAgent, useAgentUi, type DraftThread } from './agentUi';
+import { archiveThread, branchThread, useAgent, useAgentUi, type DraftThread } from './agentUi';
 import { chatFailure } from './chatCall';
 import { chatErrorText } from './chatErrors';
 import { draftKey, useComposerContent } from './composerContent';
@@ -255,6 +255,10 @@ function ThreadHeader({ thread, actions }: { thread: ChatThread; actions?: React
         onClick={(e) => openMenuAt(e.currentTarget, [
           { id: 'rename', label: tr('Zmień nazwę'), icon: 'edit', testId: 'chat-rename', onSelect: () => setRenaming(true) },
           { id: 'branch', label: tr('Rozgałęź'), icon: 'branch', disabled: !canBranch, testId: 'chat-branch', onSelect: () => void branchThread(thread.id) },
+          {
+            id: 'archive', label: tr(thread.archived ? 'Przywróć z archiwum' : 'Archiwizuj'), icon: 'archive', testId: 'chat-archive',
+            onSelect: () => void archiveThread(thread.id, !thread.archived),
+          },
           { id: 'diagnostics', label: tr('Kopiuj diagnostykę'), icon: 'copy', testId: 'chat-diagnostics', onSelect: () => void copyDiagnostics(thread.id) },
         ])}
       />

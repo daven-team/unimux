@@ -13,6 +13,7 @@
 .chat-row--assistant > .chat-row__menu { position: absolute; top: 0; right: 0; background: var(--surface-popover); }
 
 .chat-card { overflow: hidden; }
+.chat-card > .ui-card__header { padding-right: var(--space-6); }
 .chat-card__head { display: flex; align-items: center; gap: var(--space-4); min-height: 38px; padding: var(--space-3) var(--space-5); font-size: var(--text-sm); }
 .chat-card__note { flex: none; color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .chat-card__more { width: 100%; justify-content: flex-start; border-top-color: var(--border-subtle); border-radius: 0; color: var(--accent-text); }

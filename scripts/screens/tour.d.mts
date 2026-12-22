@@ -17,6 +17,8 @@ export type ScreenDef = {
   feature?: string;
   /** Runs on a second app over an empty data dir (the first start). */
   fresh?: boolean;
+  /** Seeds more data for the screen and gives the variables of its app; screens with the same function share one launch. */
+  prepare?(ws: object): Promise<Record<string, string>>;
   /** Brings the screen up; may return another page of the app (a detached window) to capture instead of the main one. */
   open(app: DemoApp): Promise<void | DemoPage>;
   close?(app: DemoApp): Promise<void>;

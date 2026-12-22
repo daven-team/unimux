@@ -24,7 +24,7 @@ import { Select } from '../ui/Select';
 import {
   agentRefSlug, agentStatus, searchAgents, threadGroups, useAgentDirectory, useIsDirectoryRead, useNewAgentHandler, type AgentSummary, type AgentThreads,
 } from './agentDirectory';
-import { openDraft, openThread, useAgentUi } from './agentUi';
+import { archiveThread, openDraft, openThread, useAgentUi } from './agentUi';
 import { useTodayCost } from './ledgerCosts';
 import { useThreads } from './threadIndex';
 import { StatusMark, UnreadBadge, useThreadTitle } from './threadMarks';
@@ -45,6 +45,13 @@ function ThreadRow({ thread, level, isMain = false }: { thread: ChatThread; leve
       meta={<><StatusMark status={agentStatus([thread])} /><UnreadBadge count={thread.unread} /></>}
       selected={isSelected}
       onClick={() => openThread(thread.id)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        openMenu(e.clientX, e.clientY, [{
+          id: 'archive', label: tr(thread.archived ? 'Przywróć z archiwum' : 'Archiwizuj'), icon: 'archive', testId: 'thread-menu-archive',
+          onSelect: () => void archiveThread(thread.id, !thread.archived),
+        }]);
+      }}
     />
   );
 }

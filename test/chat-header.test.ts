@@ -51,7 +51,7 @@ let mounted: Mounted;
 let count = 0;
 let id = '';
 let seq = 0;
-const models = vi.fn(); const setModel = vi.fn(); const setPermission = vi.fn(); const rename = vi.fn(); const diagnostics = vi.fn();
+const models = vi.fn(); const setModel = vi.fn(); const setPermission = vi.fn(); const rename = vi.fn(); const diagnostics = vi.fn(); const archive = vi.fn();
 const secretNames = vi.fn(); const openExternal = vi.fn(); const clipboardWrite = vi.fn();
 
 const caps = { steer: true, interrupt: true, resume: true, fork: true, models: true, approvals: true, usage: true, limits: true, setMode: false };
@@ -78,7 +78,7 @@ beforeAll(async () => {
   Object.assign(window, {
     mc: {
       platform: 'win32', on: () => () => undefined, openExternal, clipboardWrite,
-      chat: { models, setModel, setPermission, rename, diagnostics, visible: () => undefined, read: async (threadId: string) => ({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } }) },
+      chat: { models, setModel, setPermission, rename, diagnostics, archive, visible: () => undefined, read: async (threadId: string) => ({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } }) },
       providers: { secretNames },
       applyStateEdit: () => new Promise(() => undefined),
     },
@@ -97,7 +97,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   id = `h${++count}`;
-  for (const f of [setModel, setPermission, rename]) f.mockReset().mockResolvedValue({ ok: true });
+  for (const f of [setModel, setPermission, rename, archive]) f.mockReset().mockResolvedValue({ ok: true });
   for (const f of [openExternal, clipboardWrite, diagnostics]) f.mockReset();
   models.mockReset().mockResolvedValue([{ id: 'default', label: 'Default', default: true }, { id: 'big', label: 'Big' }, { id: 'small', label: 'Small' }]);
   secretNames.mockReset().mockResolvedValue([]);
@@ -198,6 +198,16 @@ describe('header of a thread', () => {
     await pick('chat-header-menu', 'chat-diagnostics');
     expect(diagnostics).toHaveBeenCalledWith(id);
     expect(clipboardWrite).toHaveBeenCalledWith('provider: claude');
+  });
+
+  it('archives the thread and brings it back', async () => {
+    await show();
+    await pick('chat-header-menu', 'chat-archive');
+    await show({ archived: true });
+    await click(q('chat-header-menu'));
+    expect(q('chat-archive').textContent).toContain('Restore');
+    await click(q('chat-archive'));
+    expect(archive.mock.calls).toEqual([[id, true], [id, false]]);
   });
 });
 

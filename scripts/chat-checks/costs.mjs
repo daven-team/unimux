@@ -1,8 +1,8 @@
 // Phase `usage` of scripts/verify-chat.mjs (1.3.0, plan 06 AG-8.3): what turns, threads and agents cost, for a provider whose
 // usage goes to the ledger live (OpenCode, the fake ACP agent) and for Claude, whose transcript the ledger reads after a turn.
 //
-// `checkCosts(page, { home })` needs the check build on a scratch data dir with one project, MC_FEATURES
-// `agentMode=on,providers=on` (the ledger is on by default) and MC_FAKE_PROVIDERS; `home` is the scratch home of the app
+// `checkCosts(page, { home })` needs the check build on a scratch data dir with one project (the ledger is on by default)
+// and MC_FAKE_PROVIDERS; `home` is the scratch home of the app
 // (`<scratch>/home`). The messages name their scenario, so UNIMUX_FAKE_SCENARIO does not matter.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
