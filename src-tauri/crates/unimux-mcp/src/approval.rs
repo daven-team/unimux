@@ -1,0 +1,199 @@
+//! The `approval` tool of Agent mode: Claude started with `--permission-prompt-tool mcp__unimux__approval` calls it before a
+//! tool that needs a permission and waits for the user's answer. Only the threads the app's [`ApprovalBridge`] names see it;
+//! terminal cells never do.
+//!
+//! The CLI takes one text block with the JSON decision and no `structuredContent`, anything else denies the call. The server
+//! answers every tool that way; it also never cuts an answer of this tool (`call_outcome`).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use tokio::time::{Instant, interval_at};
+
+use crate::tools::{BoxFuture, CallCtx, CallError, ToolHost};
+
+pub const APPROVAL_TOOL: &str = "approval";
+
+const THREAD_PREFIX: &str = "thread:";
+
+/// The MCP token key of an Agent mode thread (terminal cells use their cell id).
+pub fn thread_key(thread_id: &str) -> String {
+    format!("{THREAD_PREFIX}{thread_id}")
+}
+
+/// The thread of a token key, `None` for a cell.
+pub fn thread_of(key: &str) -> Option<&str> {
+    key.strip_prefix(THREAD_PREFIX)
+}
+
+/// The app's side of the tool: the chat service behind it.
+pub trait ApprovalBridge: Send + Sync {
+    /// The thread's provider asks for permissions through the tool.
+    fn listed_for(&self, thread_id: &str) -> bool;
+    /// Asks the user. `input` are the tool's arguments, the answer is the CLI's decision (`{"behavior": ...}`). Dropping the
+    /// future takes the question back.
+    fn request(&self, thread_id: &str, input: Value) -> BoxFuture<'static, Value>;
+}
+
+/// The definition `tools/list` sends.
+pub fn approval_tool_def() -> Value {
+    json!({
+        "name": APPROVAL_TOOL,
+        "description": "Asks the user for permission to run a tool. The permission prompt of this session calls it; never call it yourself.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "tool_name": { "type": "string", "description": "The tool that needs the permission." },
+                "input": { "type": "object", "description": "The input of that tool." },
+                "tool_use_id": { "type": "string", "description": "The ID of the tool call." }
+            },
+            "required": ["tool_name", "input"]
+        }
+    })
+}
+
+/// A tool layer with the `approval` tool on top of another one.
+pub struct WithApproval {
+    inner: Arc<dyn ToolHost>,
+    bridge: Arc<dyn ApprovalBridge>,
+}
+
+impl WithApproval {
+    pub fn new(inner: Arc<dyn ToolHost>, bridge: Arc<dyn ApprovalBridge>) -> Arc<WithApproval> {
+        Arc::new(WithApproval { inner, bridge })
+    }
+
+    /// The thread of `key` when its provider uses the tool.
+    fn thread<'a>(&self, key: &'a str) -> Option<&'a str> {
+        thread_of(key).filter(|thread| self.bridge.listed_for(thread))
+    }
+}
+
+impl ToolHost for WithApproval {
+    fn instructions(&self, cell: &str) -> String {
+        self.inner.instructions(cell)
+    }
+
+    fn tools(&self, cell: &str) -> Vec<Value> {
+        let mut tools = self.inner.tools(cell);
+        if self.thread(cell).is_some() {
+            tools.push(approval_tool_def());
+        }
+        tools
+    }
+
+    fn supports_task(&self, name: &str) -> bool {
+        name != APPROVAL_TOOL && self.inner.supports_task(name)
+    }
+
+    fn call(self: Arc<Self>, name: String, args: Option<Value>, ctx: CallCtx) -> BoxFuture<'static, Result<Value, CallError>> {
+        if name != APPROVAL_TOOL {
+            return self.inner.clone().call(name, args, ctx);
+        }
+        let Some(thread) = self.thread(&ctx.cell) else {
+            return Box::pin(async { Err(CallError::Unknown) });
+        };
+        let answer = self.bridge.request(thread, args.unwrap_or(Value::Null));
+        Box::pin(wait(answer, ctx))
+    }
+}
+
+/// Waits for the user as long as the call lives. Progress tells the client that a call without an answer is not stuck.
+async fn wait(mut answer: BoxFuture<'static, Value>, ctx: CallCtx) -> Result<Value, CallError> {
+    let started = Instant::now();
+    let every = ctx.progress_every.max(Duration::from_millis(1));
+    let mut tick = interval_at(started + every, every);
+    loop {
+        tokio::select! {
+            biased;
+            () = ctx.cancel.cancelled() => return Err(CallError::Aborted),
+            answer = &mut answer => return Ok(answer),
+            _ = tick.tick() => {
+                if let Some(progress) = &ctx.progress {
+                    // Nobody knows how long the user takes: the total is the next sign of life.
+                    let waited = started.elapsed();
+                    progress(waited.as_secs_f64().round(), (waited + every).as_secs_f64().round(), "waiting for the user".into());
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+    use crate::tools::NoTools;
+
+    struct Bridge;
+    impl ApprovalBridge for Bridge {
+        fn listed_for(&self, t: &str) -> bool {
+            t == "t1"
+        }
+        fn request(&self, _t: &str, input: Value) -> BoxFuture<'static, Value> {
+            Box::pin(async move { json!({ "behavior": "allow", "updatedInput": input["input"] }) })
+        }
+    }
+
+    #[test]
+    fn approval_is_listed_only_for_listed_thread_keys() {
+        let h = WithApproval::new(Arc::new(NoTools), Arc::new(Bridge));
+        assert!(h.tools("cell-1").is_empty());
+        assert!(h.tools("t1").is_empty(), "a cell with the id of a thread");
+        assert_eq!(h.tools(&thread_key("t1"))[0]["name"], "approval");
+        assert!(h.tools(&thread_key("t2")).is_empty());
+        assert_eq!(thread_of("thread:t1"), Some("t1"));
+        assert_eq!(thread_of("t1"), None);
+    }
+
+    #[tokio::test]
+    async fn approval_answers_threads_and_is_unknown_to_cells() {
+        let h = WithApproval::new(Arc::new(NoTools), Arc::new(Bridge));
+        let args = json!({ "tool_name": "Bash", "input": { "command": "ls" } });
+        let ctx = |key: &str| crate::host::plain_ctx(key, false);
+        let v = h.clone().call("approval".into(), Some(args.clone()), ctx(&thread_key("t1"))).await.unwrap();
+        assert_eq!(v, json!({ "behavior": "allow", "updatedInput": { "command": "ls" } }));
+        assert_eq!(h.clone().call("approval".into(), Some(args.clone()), ctx("cell-1")).await, Err(CallError::Unknown));
+        assert_eq!(h.call("approval".into(), Some(args), ctx(&thread_key("t2"))).await, Err(CallError::Unknown));
+    }
+
+    /// Never answers; counts the questions taken back.
+    struct Silent(Arc<AtomicUsize>);
+    impl ApprovalBridge for Silent {
+        fn listed_for(&self, _t: &str) -> bool {
+            true
+        }
+        fn request(&self, _t: &str, _input: Value) -> BoxFuture<'static, Value> {
+            struct TakenBack(Arc<AtomicUsize>);
+            impl Drop for TakenBack {
+                fn drop(&mut self) {
+                    self.0.fetch_add(1, Ordering::SeqCst);
+                }
+            }
+            let open = TakenBack(self.0.clone());
+            Box::pin(async move {
+                let _open = open;
+                std::future::pending().await
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_waiting_call_reports_progress_and_a_cancelled_one_takes_the_question_back() {
+        let (taken_back, reports) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let h = WithApproval::new(Arc::new(NoTools), Arc::new(Silent(taken_back.clone())));
+        let mut ctx = crate::host::plain_ctx(&thread_key("t1"), false);
+        ctx.progress_every = Duration::from_millis(5);
+        // The second report ends the call, as a client that goes away does.
+        let (cancel, count) = (ctx.cancel.clone(), reports.clone());
+        ctx.progress = Some(Arc::new(move |_, _, _| {
+            if count.fetch_add(1, Ordering::SeqCst) == 1 {
+                cancel.cancel();
+            }
+        }));
+        assert_eq!(h.call("approval".into(), None, ctx).await, Err(CallError::Aborted));
+        assert_eq!((reports.load(Ordering::SeqCst), taken_back.load(Ordering::SeqCst)), (2, 1));
+    }
+}

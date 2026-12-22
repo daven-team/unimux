@@ -197,3 +197,87 @@ async fn archive_closes_the_thread_removes_its_files_and_revokes_its_token() {
     assert!(h.svc.list(&ThreadFilter::default()).is_empty());
     assert_eq!(h.deps.claims.owner_of("sess-a"), None);
 }
+
+/// A live thread in the middle of a turn.
+async fn working_thread(h: &crate::testing::Harness) -> crate::ids::ThreadId {
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    let t = h.started_thread().await;
+    h.svc.send(&t.id, input("go"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    t.id
+}
+
+fn bash(command: &str) -> serde_json::Value {
+    serde_json::json!({ "tool_name": "Bash", "input": { "command": command }, "tool_use_id": "toolu_1" })
+}
+
+fn pick(option_id: &str) -> ApprovalDecision {
+    ApprovalDecision { option_id: option_id.into(), ..Default::default() }
+}
+
+fn cards(h: &crate::testing::Harness, t: &crate::ids::ThreadId) -> usize {
+    h.events(t).iter().filter(|e| matches!(e, ThreadEvent::Approval { .. })).count()
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_approval_tool_waits_for_the_user_and_remembers_a_tool_for_the_session() {
+    let h = harness(AdapterCaps::all());
+    let t = working_thread(&h).await;
+    assert!(h.svc.uses_approval_tool(&t));
+    let call = tokio::spawn(h.svc.approval_from_tool(&t, bash("ls")));
+    h.settle().await;
+    assert_eq!(h.thread(&t).status, ThreadStatus::NeedsYou);
+    h.svc.respond(&h.pending_request(&t), pick("allowSession")).await.unwrap();
+    let allowed = |command: &str| serde_json::json!({ "behavior": "allow", "updatedInput": { "command": command } });
+    assert_eq!(call.await.unwrap(), allowed("ls"));
+    h.settle().await;
+    assert_eq!(h.thread(&t).status, ThreadStatus::Working);
+
+    // The same tool runs without a card, another one asks.
+    assert_eq!(h.svc.approval_from_tool(&t, bash("pwd")).await, allowed("pwd"));
+    assert_eq!(cards(&h, &t), 1);
+    let edit = serde_json::json!({ "tool_name": "Write", "input": { "file_path": "a.txt", "content": "x" } });
+    let call = tokio::spawn(h.svc.approval_from_tool(&t, edit));
+    h.settle().await;
+    assert_eq!(cards(&h, &t), 2);
+    h.svc.respond(&h.pending_request(&t), pick("deny")).await.unwrap();
+    assert_eq!(call.await.unwrap(), serde_json::json!({ "behavior": "deny", "message": "The user denied this." }));
+    // The decisions went to the calls, not to the adapter.
+    assert_eq!(h.calls(), ["start", "send:queue:go"]);
+
+    // The next session asks again.
+    h.svc.close(&t).await.unwrap();
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    h.svc.send(&t, input("again"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let _call = tokio::spawn(h.svc.approval_from_tool(&t, bash("ls")));
+    h.settle().await;
+    assert_eq!(cards(&h, &t), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_approval_call_ends_with_its_session_and_its_card_with_the_call() {
+    use crate::event::ApprovedBy;
+
+    let not_running = serde_json::json!({ "behavior": "deny", "message": "Agent mode is not running." });
+    let h = harness(AdapterCaps::all());
+    let idle = h.started_thread().await.id;
+    assert!(!h.svc.uses_approval_tool(&idle));
+    assert_eq!(h.svc.approval_from_tool(&idle, bash("ls")).await, not_running);
+    assert_eq!(h.svc.approval_from_tool(&crate::ids::ThreadId("gone".into()), bash("ls")).await, not_running);
+
+    // The CLI drops the call (an interrupt): no card stays and the thread works on.
+    let t = working_thread(&h).await;
+    let call = tokio::spawn(h.svc.approval_from_tool(&t, bash("ls")));
+    h.settle().await;
+    call.abort();
+    h.settle().await;
+    let closed = |e: &ThreadEvent| matches!(e, ThreadEvent::ApprovalDone { decision, .. } if decision.by == ApprovedBy::Closed);
+    assert_eq!(h.events(&t).iter().filter(|e| closed(e)).count(), 1);
+    assert_eq!(h.thread(&t).status, ThreadStatus::Working);
+
+    let call = tokio::spawn(h.svc.approval_from_tool(&t, bash("ls")));
+    h.settle().await;
+    h.svc.close(&t).await.unwrap();
+    assert_eq!(call.await.unwrap()["behavior"], "deny");
+}

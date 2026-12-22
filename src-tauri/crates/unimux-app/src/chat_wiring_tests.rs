@@ -186,3 +186,44 @@ async fn blocking_work_runs_on_every_kind_of_runtime_thread() {
     assert_eq!(tokio::spawn(async { blocking(|| 1) }).await.unwrap(), 1);
     assert_eq!(tokio::task::spawn_blocking(|| blocking(|| 2)).await.unwrap(), 2);
 }
+
+#[tokio::test(start_paused = true)]
+async fn the_approval_bridge_reaches_a_live_claude_thread_while_agent_mode_is_on() {
+    let ask = || json!({ "tool_name": "Bash", "input": { "command": "ls" } });
+    let not_running = json!({ "behavior": "deny", "message": "Agent mode is not running." });
+    for on in [true, false] {
+        let ctx = test_context_with_features(if on { "agentMode=on" } else { "agentMode=off" });
+        let bridge = ChatApprovalBridge::new(&ctx);
+        assert!(!bridge.listed_for("t"));
+        assert_eq!(bridge.request("t", ask()).await, not_running, "no service");
+
+        let factory = ScriptedFactory::new(AdapterCaps::all());
+        let deps = Arc::new(unimux_chat::testing::FakeDeps::default());
+        let chat = ChatService::with_factory(deps, ctx.data_dir.clone(), factory.clone());
+        assert!(ctx.chat.set(chat.clone()).is_ok());
+        let mut live = Vec::new();
+        for provider in ["claude", "codex"] {
+            let req = StartThreadRequest {
+                project_id: "p1".into(),
+                provider: Some(pid(provider)),
+                cwd: Some("C:/work/p1".into()),
+                ..Default::default()
+            };
+            let t = chat.start(req).await.unwrap();
+            factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+            chat.send(&t.id, input("one"), SendMode::Queue).await.unwrap();
+            live.push(t.id);
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(bridge.listed_for(&live[0].0), on);
+        assert!(!bridge.listed_for(&live[1].0), "Codex asks over its own protocol");
+
+        let call = tokio::spawn(bridge.request(&live[0].0, ask()));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(chat.list(&ThreadFilter::default()).iter().any(|t| t.status == ThreadStatus::NeedsYou), on);
+        chat.close(&live[0]).await.unwrap();
+        let answer = call.await.unwrap();
+        assert_eq!(answer["behavior"], "deny");
+        assert_eq!(answer == not_running, !on);
+    }
+}

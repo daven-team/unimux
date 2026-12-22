@@ -442,7 +442,7 @@ fn head(text: &str, cap: usize) -> &str {
     &text[..text.floor_char_boundary(cap)]
 }
 
-fn summary(text: &str) -> String {
+pub(super) fn summary(text: &str) -> String {
     let start = head(text, SUMMARY);
     if start.len() < text.len() { format!("{start}...") } else { start.to_string() }
 }
@@ -474,7 +474,7 @@ fn read_file(cwd: &Path, path: &str) -> OnDisk {
     }
 }
 
-fn edit_entry(cwd: &Path, path: &str, edits: &[Edit]) -> FileChangeEntry {
+pub(super) fn edit_entry(cwd: &Path, path: &str, edits: &[Edit]) -> FileChangeEntry {
     let file = read_file(cwd, path);
     let whole = match &file {
         OnDisk::Text(old) => apply(old, edits).map(|new| diff::unified_diff(path, old, &new)),
@@ -503,7 +503,7 @@ fn apply(old: &str, edits: &[Edit]) -> Option<String> {
     })
 }
 
-fn write_entry(cwd: &Path, path: &str, content: &str) -> FileChangeEntry {
+pub(super) fn write_entry(cwd: &Path, path: &str, content: &str) -> FileChangeEntry {
     let file = read_file(cwd, path);
     let mut entry = diff::unified_diff(path, if let OnDisk::Text(old) = &file { old } else { "" }, content);
     if !matches!(file, OnDisk::Missing) {

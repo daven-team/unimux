@@ -29,10 +29,12 @@ use crate::adapter::{
     AdapterCaps, ApprovalDecision, ChatError, ChatErrorCode, EventSink, PermissionLevel, ProviderAdapter, SendMode, SessionSpec,
     UserInput,
 };
+use crate::approvals::WaitingRequest;
 use crate::caps::SessionOwner;
+use crate::claude::approval::SessionAllowList;
 use crate::event::{
-    ApprovalOutcome, ApprovalRequest, ApprovedBy, FailKind, ItemBody, NoticeLevel, QueuedMessage, SessionEndReason, ThreadEvent,
-    TitleSource, TurnOrigin, TurnStatus,
+    ApprovalOutcome, ApprovalRequest, ApprovedBy, FailKind, ItemBody, NoticeLevel, OptionKind, QueuedMessage, SessionEndReason,
+    ThreadEvent, TitleSource, TurnOrigin, TurnStatus,
 };
 use crate::factory::AdapterContext;
 use crate::ids::{ItemId, RequestId, ThreadId, TurnId};
@@ -98,6 +100,12 @@ pub(crate) enum Cmd {
         adapter_id: RequestId,
         decision: ApprovalDecision,
     },
+    /// The provider asks through the `approval` MCP tool to run `tool`. Dropping `reply` says that no session runs.
+    ToolApproval {
+        tool: String,
+        request: ApprovalRequest,
+        reply: Reply<ToolVerdict>,
+    },
     /// Stop an idle session (the cap or the idle sweep); a session that is busy again keeps running.
     Stop {
         why: StopWhy,
@@ -112,6 +120,14 @@ pub(crate) enum Cmd {
     Shutdown {
         reply: Reply<()>,
     },
+}
+
+/// The answer to `Cmd::ToolApproval`.
+pub(crate) enum ToolVerdict {
+    /// The user allowed the tool for this session.
+    Allowed,
+    /// The user is asked.
+    Asked(WaitingRequest),
 }
 
 /// Why an idle session is asked to stop.
@@ -325,6 +341,10 @@ struct Actor {
     queue: VecDeque<QueuedMessage>,
     /// Open approval requests (broker ids).
     approvals: HashSet<RequestId>,
+    /// The tool each open request of the `approval` MCP tool is about.
+    tool_requests: HashMap<RequestId, String>,
+    /// The tools the user allowed for the live session.
+    allowed_tools: SessionAllowList,
     /// Commands that arrived while a session was starting and need the adapter.
     deferred: VecDeque<Cmd>,
     pending_model: Option<Option<String>>,
@@ -374,6 +394,8 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         turn_seq,
         queue: VecDeque::new(),
         approvals: HashSet::new(),
+        tool_requests: HashMap::new(),
+        allowed_tools: SessionAllowList::default(),
         deferred: VecDeque::new(),
         pending_model: None,
         restart_for_permission: false,
@@ -561,6 +583,7 @@ impl Actor {
                     self.notice(NoticeLevel::Error, &e.message);
                 }
             }
+            Cmd::ToolApproval { tool, request, reply } => self.on_tool_approval(tool, request, reply),
         }
     }
 
@@ -968,6 +991,8 @@ impl Actor {
         self.pending_model = None;
         self.restart_for_permission = false;
         self.account_restart = false;
+        self.allowed_tools.clear();
+        self.tool_requests.clear();
         if !self.approvals.is_empty() {
             self.shared.broker.deny_all(&self.thread, "the session stopped");
         }
@@ -1342,23 +1367,49 @@ impl Actor {
 
     fn open_approval(&mut self, request: ApprovalRequest) {
         let adapter_id = request.request_id.clone();
-        let minutes = u64::from(self.shared.deps.settings().approval_timeout_minutes);
-        let (id, decided) = self.shared.broker.open(&self.thread, request.clone(), Duration::from_secs(minutes * 60));
-        self.approvals.insert(id.clone());
+        let (_, decided) = self.ask_user(request);
         let (tx, generation) = (self.tx.clone(), self.generation);
         tokio::spawn(async move {
             if let Ok(decision) = decided.await {
                 let _ = tx.send(Cmd::Decided { generation, adapter_id, decision });
             }
         });
-        let mut request = request;
-        request.request_id = id;
+    }
+
+    /// The provider waits in a call of the `approval` MCP tool: the answer goes there, not to the adapter.
+    fn on_tool_approval(&mut self, tool: String, request: ApprovalRequest, reply: Reply<ToolVerdict>) {
+        if self.adapter.is_none() {
+            return;
+        }
+        // Only a tool that offers it: a plan or a question always needs its own answer.
+        let for_session = request.options.iter().any(|o| o.kind == OptionKind::AllowSession);
+        if for_session && self.allowed_tools.allows(&tool) {
+            let _ = reply.send(ToolVerdict::Allowed);
+            return;
+        }
+        let (id, decided) = self.ask_user(request);
+        self.tool_requests.insert(id.clone(), tool);
+        let _ = reply.send(ToolVerdict::Asked(WaitingRequest::new(self.shared.broker.clone(), id, decided)));
+    }
+
+    /// Opens a request in the broker and shows it.
+    fn ask_user(&mut self, mut request: ApprovalRequest) -> (RequestId, oneshot::Receiver<ApprovalDecision>) {
+        let minutes = u64::from(self.shared.deps.settings().approval_timeout_minutes);
+        let (id, decided) = self.shared.broker.open(&self.thread, request.clone(), Duration::from_secs(minutes * 60));
+        self.approvals.insert(id.clone());
+        request.request_id = id.clone();
         self.emit(ThreadEvent::Approval { request });
         self.refresh_status();
+        (id, decided)
     }
 
     fn on_approval_done(&mut self, id: RequestId, outcome: ApprovalOutcome) {
         self.approvals.remove(&id);
+        if let Some(tool) = self.tool_requests.remove(&id)
+            && outcome.kind == OptionKind::AllowSession
+        {
+            self.allowed_tools.allow(&tool);
+        }
         let expired = outcome.by == ApprovedBy::Timeout;
         self.emit(ThreadEvent::ApprovalDone { request_id: id, decision: outcome });
         if expired {

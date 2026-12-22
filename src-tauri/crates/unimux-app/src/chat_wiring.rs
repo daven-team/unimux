@@ -14,8 +14,11 @@ use futures::FutureExt;
 use futures::future::BoxFuture;
 use serde_json::Value;
 use tokio::runtime::{Handle, RuntimeFlavor};
+use unimux_chat::claude::approval::not_running;
 use unimux_chat::{AgentLaunchSpec, AgentModeSettings, ChatDeps, ChatService, McpGrant, SessionClaims, ThreadId};
+use unimux_core::features::FeatureId;
 use unimux_core::usage::UsageSink;
+use unimux_mcp::approval::{ApprovalBridge, thread_key};
 use unimux_mcp::catalog::McpClientKind;
 use unimux_providers::blocklist::BlockEntry;
 use unimux_providers::{AgentTransport, ProviderDescriptor, ProviderId};
@@ -124,9 +127,34 @@ fn blocking<T>(f: impl FnOnce() -> T) -> T {
     }
 }
 
-/// The MCP token key of a thread (AG-3.2 moves it to `unimux_mcp::approval`).
-fn thread_key(thread: &ThreadId) -> String {
-    format!("thread:{}", thread.0)
+/// The `approval` MCP tool's way to the chat service. Holds the context weakly: the MCP server is a static.
+pub struct ChatApprovalBridge {
+    ctx: Weak<AppContext>,
+}
+
+impl ChatApprovalBridge {
+    pub fn new(ctx: &Arc<AppContext>) -> Arc<ChatApprovalBridge> {
+        Arc::new(ChatApprovalBridge { ctx: Arc::downgrade(ctx) })
+    }
+
+    /// The running chat service; none is made for a call.
+    fn chat(&self) -> Option<Arc<ChatService>> {
+        let ctx = self.ctx.upgrade()?;
+        ctx.features.on(FeatureId::AgentMode).then(|| chat_if_running(&ctx))?
+    }
+}
+
+impl ApprovalBridge for ChatApprovalBridge {
+    fn listed_for(&self, thread_id: &str) -> bool {
+        self.chat().is_some_and(|chat| chat.uses_approval_tool(&ThreadId(thread_id.to_string())))
+    }
+
+    fn request(&self, thread_id: &str, input: Value) -> BoxFuture<'static, Value> {
+        match self.chat() {
+            Some(chat) => chat.approval_from_tool(&ThreadId(thread_id.to_string()), input),
+            None => async { not_running() }.boxed(),
+        }
+    }
 }
 
 /// What the chat service needs from the app. Holds the context weakly: the context owns the service.
@@ -187,7 +215,7 @@ impl ChatDeps for AppChatDeps {
     /// A fresh token for the thread (its earlier one ends). The URL is empty while the MCP server does not listen.
     fn issue_mcp(&self, thread: &ThreadId, _client: McpClientKind) -> McpGrant {
         let (url, token) = match crate::commands::mcp::server() {
-            Some(server) => (server.url().unwrap_or_default(), server.issue_token(&thread_key(thread))),
+            Some(server) => (server.url().unwrap_or_default(), server.issue_token(&thread_key(&thread.0))),
             None => Default::default(),
         };
         McpGrant { url, token, servers: Vec::new() }
@@ -195,7 +223,7 @@ impl ChatDeps for AppChatDeps {
 
     fn revoke_mcp(&self, thread: &ThreadId) {
         if let Some(server) = crate::commands::mcp::server() {
-            server.revoke_cell(&thread_key(thread));
+            server.revoke_cell(&thread_key(&thread.0));
         }
     }
 
