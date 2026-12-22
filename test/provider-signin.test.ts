@@ -112,6 +112,8 @@ describe('the buttons of the detail page', () => {
     expect(shown('endpoint-lab')).toEqual([false, false]);
     await detail('custom-gw');
     expect(shown('custom-gw')).toEqual([true, false]);
+    await detail('opencode');
+    expect(shown('opencode')).toEqual([true, false]);
     await detail('cursor', { signedIn: false });
     expect(shown('cursor')).toEqual([true, false]);
     await detail('claude', { signedIn: true });

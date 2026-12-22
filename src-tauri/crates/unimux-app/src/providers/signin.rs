@@ -1,8 +1,8 @@
 //! Sign-in and sign-out of the providers beyond Claude and Codex (those two have their account windows).
 //!
 //! A sign-in runs in an `auth:<provider>:<session>` terminal, or without a window through ACP ([`AcpSignIn`], which Agent mode
-//! registers). It counts as done only when the provider's own status command says so, or, without one, when the command ended
-//! with exit code 0; files that appear say nothing. After 10 minutes it is over. An API key is no session: the page saves it
+//! registers). It counts as done only when the provider's own status command says so, or, without one (or when the user was
+//! signed in already and signs in again), when the command ended with exit code 0; files that appear say nothing. After 10 minutes it is over. An API key is no session: the page saves it
 //! in the vault. Nothing here logs what a CLI printed.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -54,13 +54,16 @@ struct SignInSession {
     id: String,
     provider: String,
     has_probe: bool,
+    /// The first answer of the status command. True: the user signs in again, so its "signed in" may mean the old account
+    /// (or a stored key) and does not end this sign-in; the exit code does.
+    before: Option<bool>,
     started_at: i64,
     phase: &'static str,
 }
 
 impl SignInSession {
     fn new(id: &str, provider: &str, has_probe: bool, now: i64) -> Self {
-        Self { id: id.to_string(), provider: provider.to_string(), has_probe, started_at: now, phase: "running" }
+        Self { id: id.to_string(), provider: provider.to_string(), has_probe, before: None, started_at: now, phase: "running" }
     }
 
     fn phase(&self) -> &'static str {
@@ -82,8 +85,11 @@ impl SignInSession {
         if self.phase != "running" {
             return None;
         }
-        let exited_well = exit == Some(0) && !(self.has_probe && probe == Some(false));
-        self.phase = if (self.has_probe && probe == Some(true)) || exited_well {
+        let probe = probe.filter(|_| self.has_probe);
+        self.before = self.before.or(probe);
+        let signed_in_now = probe == Some(true) && self.before == Some(false);
+        let exited_well = exit == Some(0) && probe != Some(false);
+        self.phase = if signed_in_now || exited_well {
             "done"
         } else if exit.is_some() {
             "failed"
@@ -278,7 +284,12 @@ impl ProviderService {
                 }
                 let pty = format!("{AUTH_PTY_PREFIX}{id}:{session}");
                 let (exited, on_exit) = oneshot::channel();
-                self.begin(SignInSession::new(&session, id, d.status_probe.is_some(), 0), Some(&pty), Some(exited));
+                let mut state = SignInSession::new(&session, id, d.status_probe.is_some(), 0);
+                if d.status_probe.is_some() {
+                    // Asked before the command starts: later nobody can tell an old sign-in from the new one.
+                    state.on_tick(0, self.check_sign_in(&provider).await, None);
+                }
+                self.begin(state, Some(&pty), Some(exited));
                 if !spawn_provider_terminal(ctx, &pty, &argv, env) {
                     self.end(&session, "failed", None);
                     return Err("spawn");
@@ -489,11 +500,34 @@ mod tests {
 
     #[test]
     fn with_a_probe_an_ended_command_needs_its_word() {
-        let end = |probe, code| SignInSession::new("s", "cursor", true, 0).on_tick(1_000, probe, Some(code));
+        let end = |probe, code| {
+            let mut session = SignInSession::new("s", "cursor", true, 0);
+            assert_eq!(session.on_tick(0, Some(false), None), None);
+            session.on_tick(1_000, probe, Some(code))
+        };
         assert_eq!(end(Some(false), 0), Some("failed"));
         assert_eq!(end(Some(true), 1), Some("done"));
         assert_eq!(end(None, 0), Some("done"), "the probe could not tell");
         assert_eq!(end(None, 1), Some("failed"));
+    }
+
+    #[test]
+    fn signing_in_again_ends_with_the_command_not_with_the_old_sign_in() {
+        let again = || {
+            let mut session = SignInSession::new("s", "cursor", true, 0);
+            assert_eq!(session.on_tick(0, Some(true), None), None, "signed in before the command started");
+            assert_eq!(session.on_tick(5_000, Some(true), None), None, "still the old account");
+            session
+        };
+        assert_eq!(again().on_tick(20_000, Some(true), Some(0)), Some("done"));
+        assert_eq!(again().on_tick(20_000, Some(true), Some(1)), Some("failed"), "the old account is no success");
+        assert_eq!(again().on_tick(20_000, Some(false), Some(0)), Some("failed"));
+        assert_eq!(again().on_tick(10 * 60_000, Some(true), None), Some("timeout"));
+        // The status command did not answer before the start: its first word later may be the old account too.
+        let mut unknown = SignInSession::new("s", "cursor", true, 0);
+        assert_eq!(unknown.on_tick(0, None, None), None);
+        assert_eq!(unknown.on_tick(5_000, Some(true), None), None);
+        assert_eq!(unknown.on_tick(10_000, None, Some(0)), Some("done"));
     }
 
     #[test]

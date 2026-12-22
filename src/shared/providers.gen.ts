@@ -59,7 +59,7 @@ export const PROVIDER_REGISTRY: readonly ProviderUiDescriptor[] = [
     agentTransport: 'acp',
     agentMinVersion: null,
     signIn: ['terminal'],
-    hasSignOut: true,
+    hasSignOut: false,
     autoSwitch: 'allowed',
     mcpInjection: 'acp-session',
     instructionFile: 'AGENTS.md',
