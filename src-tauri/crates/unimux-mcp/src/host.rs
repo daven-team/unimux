@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
+use crate::approval::thread_of;
 use crate::apptools::{self, AppActions, AppTools};
 use crate::automation::{AppScope, Automation, OpError, find_cell};
 use crate::catalog::{self, Delegation, Role, Who};
@@ -50,6 +51,11 @@ impl<A: Automation> McpTools<A> {
 
 impl<A: Automation> ToolHost for McpTools<A> {
     fn instructions(&self, cell: &str) -> String {
+        // A thread is no cell: it reads about its app tools, or nothing while it has none.
+        if thread_of(cell).is_some() {
+            let listed = self.app.as_ref().is_some_and(|app| !app.listed(&*self.automation, cell).is_empty());
+            return if listed { catalog::AGENT_SESSION_NOTE.to_string() } else { String::new() };
+        }
         let state = self.automation.state();
         let found = find_cell(&state, cell);
         let who =

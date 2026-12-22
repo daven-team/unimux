@@ -163,6 +163,10 @@ pub trait AppActions: Send + Sync + 'static {
     fn changes(&self, _def: &'static ActionDef, _args: &Value) -> bool {
         false
     }
+    /// The project of an Agent mode thread (its token key); the state has only those of the cells.
+    fn thread_project(&self, _actor: &str) -> Option<String> {
+        None
+    }
     /// The words of a change's dialog and Activity entry: `text` names the target the way the state does; the app names
     /// what only it knows (a key's label, a known host's address, the folder and branch git acts on) or what the arguments
     /// change (a public repository). An error refuses the call before the user is asked (arguments that name two
@@ -319,11 +323,14 @@ pub const OWN_PROJECT: &str = "An agent cannot remove its own project.";
 
 /// What the server refuses before the user is asked (the handler refuses it too): a dialog for something that cannot run
 /// would only make the user answer for nothing.
-fn refused(state: &Value, cell: &str, def: &ActionDef, args: &Value) -> Option<&'static str> {
+fn refused(app: &dyn AppActions, state: &Value, cell: &str, def: &ActionDef, args: &Value) -> Option<&'static str> {
     if (def.group, def.action) == ("projects", "remove") {
-        let own = find_cell(state, cell).and_then(|(p, _, _)| p.get("id")?.as_str())?;
         let id = args.get("projectId").and_then(Value::as_str)?;
-        if id == "current" || id == own {
+        let is_own = || match find_cell(state, cell) {
+            Some((p, _, _)) => crate::js::is_str(p.get("id"), id),
+            None => app.thread_project(cell).as_deref() == Some(id),
+        };
+        if id == "current" || is_own() {
             return Some(OWN_PROJECT);
         }
     }
@@ -433,7 +440,7 @@ impl AppTools {
         if gate != Gate::Read && crate::service::model::paused(&state) {
             return fail(crate::service::PAUSED);
         }
-        if let Some(text) = refused(&state, &cell, def, &parsed) {
+        if let Some(text) = refused(&*self.app, &state, &cell, def, &parsed) {
             return fail(text);
         }
         let target = target_of(&state, &cell, def, &parsed);

@@ -231,6 +231,14 @@ impl AppActions for AppBridge {
         (def.group, def.action) == ("databases", "query") && db_query::changes(&self.state(), args)
     }
 
+    /// A thread is in no grid: its project comes from the chat service (which runs when one of its agents calls).
+    fn thread_project(&self, actor: &str) -> Option<String> {
+        let (id, ctx) = (thread_of(actor)?, self.ctx.upgrade()?);
+        let all = ThreadFilter { include_archived: true, ..ThreadFilter::default() };
+        let threads = crate::chat_wiring::chat_if_running(&ctx)?.list(&all);
+        threads.into_iter().find(|t| t.id.0 == id).map(|t| t.project_id)
+    }
+
     /// Names what the state cannot: a key by its label and fingerprint, a known host by its address, the server of
     /// `installKey` by its address and user; git's asking actions by the place they act on ([`git::describe`], which
     /// refuses arguments naming two places).
@@ -284,12 +292,7 @@ impl AppActions for AppBridge {
 
     fn record(&self, cell: &str, group: &str, action: &str, target: &str, outcome: &str) {
         let Some(ctx) = self.ctx.upgrade() else { return };
-        // A thread is in no grid: its project comes from the chat service (which runs when one of its agents calls).
-        let project = thread_of(cell).and_then(|id| {
-            let all = ThreadFilter { include_archived: true, ..ThreadFilter::default() };
-            let threads = crate::chat_wiring::chat_if_running(&ctx)?.list(&all);
-            threads.into_iter().find(|t| t.id.0 == id).map(|t| t.project_id)
-        });
+        let project = self.thread_project(cell);
         activity::record(&ctx.state, cell, project.as_deref(), group, action, target, outcome);
     }
 
