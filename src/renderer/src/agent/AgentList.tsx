@@ -42,7 +42,10 @@ function ThreadRow({ thread, level, isMain = false }: { thread: ChatThread; leve
 }
 
 interface AgentRowsProps {
+  /** The agent with all its threads: what its own row says and opens. */
   row: AgentThreads;
+  /** The same agent with the threads to list; a search leaves some out. */
+  found: AgentThreads;
   isSearch: boolean;
   isOpen: boolean;
   onFold: (open: boolean) => void;
@@ -50,16 +53,20 @@ interface AgentRowsProps {
   onFoldArchive: (open: boolean) => void;
 }
 
-function AgentRows({ row: { agent, main, side, archived }, isSearch, isOpen, onFold, isArchiveOpen, onFoldArchive }: AgentRowsProps) {
+const openThreads = ({ main, side }: AgentThreads): ChatThread[] => (main ? [main, ...side] : side);
+
+function AgentRows({ row, found, isSearch, isOpen, onFold, isArchiveOpen, onFoldArchive }: AgentRowsProps) {
+  const { agent, main } = row;
+  const { archived } = found;
   const { tr } = useI18n();
   const settings = useStore((st) => st.s.settings);
   const isDraft = useAgentUi((ui) => ui.draft?.agentRef === agent.agentRef);
-  const threads = main ? [main, ...side] : side;
-  const isVisibleFolded = useAgentUi((ui) => !isOpen && threads.some((t) => t.id === ui.visibleThreadId));
+  const threads = openThreads(found);
+  const isVisibleHidden = useAgentUi((ui) => openThreads(row).some((t) => t.id === ui.visibleThreadId && !(isOpen && threads.includes(t))));
   const hasThreads = threads.length > 0 || archived.length > 0;
   // The results of a search stay open.
   const canFold = hasThreads && !isSearch;
-  const status = agentStatus(threads);
+  const status = agentStatus(openThreads(row));
   const about = agent.builtin
     ? tr('{name} (wbudowany)', { name: agent.name })
     : `${agent.name}\n${tr('Własny agent, działa na: {provider}', { provider: providerDisplayName(agent.provider, settings) })}`;
@@ -87,7 +94,7 @@ function AgentRows({ row: { agent, main, side, archived }, isSearch, isOpen, onF
         )}
         title={<span title={about}>{agent.name}</span>}
         meta={<StatusMark status={status === 'idle' && !agent.ready ? 'notReady' : status} />}
-        selected={isDraft || isVisibleFolded}
+        selected={isDraft || isVisibleHidden}
         onClick={() => {
           onFold(true);
           if (main) openThread(main.id);
@@ -125,7 +132,8 @@ function ProjectAgents({ projectId }: { projectId: string }) {
   const [openArchives, setOpenArchives] = useState<Folds>({});
 
   const isSearch = query.trim() !== '';
-  const rows = searchAgents(agents.map((agent) => ({ agent, ...threadGroups(threads, agent.agentRef, projectId) })), query);
+  const rows = agents.map((agent) => ({ agent, ...threadGroups(threads, agent.agentRef, projectId) }));
+  const results = searchAgents(rows, query);
   const target = agents.find((a) => a.agentRef === selected) ?? agents[0];
 
   return (
@@ -136,14 +144,15 @@ function ProjectAgents({ projectId }: { projectId: string }) {
         </Select>
         <SearchField className="agent-list__search" testId="agent-search" value={query} onChange={setQuery} placeholder={tr('Szukaj agentów i wątków')} aria-label={tr('Szukaj agentów i wątków')} />
       </PanelToolbar>
-      {rows.length > 0 ? (
+      {results.length > 0 ? (
         <PanelList role="tree" ariaLabel={tr('Agenci')}>
-          {rows.map((row) => {
-            const { agentRef } = row.agent;
+          {results.map((found) => {
+            const { agentRef } = found.agent;
             return (
               <AgentRows
                 key={agentRef}
-                row={row}
+                row={rows.find((row) => row.agent === found.agent) ?? found}
+                found={found}
                 isSearch={isSearch}
                 isOpen={isSearch || (open[agentRef] ?? agentRef === selected)}
                 onFold={(next) => setOpen((all) => ({ ...all, [agentRef]: next }))}

@@ -180,6 +180,19 @@ describe('agent list', () => {
     expect(q('agent-list').textContent).toContain('No results');
   });
 
+  it('opens the real main thread and keeps the status of the agent while a search hides that thread', async () => {
+    await have(t('Prices', { needsYou: true }), t('Docs', { createdAt: 2 }));
+    await typeInto(q('agent-search').querySelector('input')!, 'docs');
+    const row = q('agent-item-builtin-claude');
+    expect([!!q('thread-item-Prices'), !!q('thread-item-Docs')]).toEqual([false, true]);
+    expect(labels(row)).toEqual([['Needs you', 'Needs you']]);
+    await click(row);
+    expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: 'Prices', draft: null });
+    expect(row.getAttribute('aria-selected')).toBe('true');
+    await click(q('thread-item-Docs'));
+    expect(row.getAttribute('aria-selected')).toBe('false');
+  });
+
   it('offers a new agent only when something can make one', async () => {
     expect(q('agent-new')).toBeNull();
     const make = vi.fn();
