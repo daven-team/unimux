@@ -14,7 +14,7 @@ use crate::fake::FakeAutomation;
 use crate::host::{McpTools, plain_ctx};
 use crate::tools::{CallError, ToolHost};
 
-const GROUP_NAMES: [&str; 7] = ["projects", "grids", "ssh", "databases", "git", "notes", "files"];
+const GROUP_NAMES: [&str; 9] = ["projects", "grids", "ssh", "databases", "git", "notes", "files", "usage", "threads"];
 
 fn state() -> Value {
     json!({ "version": 1,
@@ -125,6 +125,36 @@ async fn lists_groups_for_member_and_roles_when_on() {
     }
     assert_eq!(names(&tools.tools("lead")), team);
     assert_eq!(call(&tools, "lead", "notes", json!({ "action": "list" })).await, Err(CallError::Tool(TOOLS_OFF.into())));
+}
+
+/// 1.3.0: an Agent mode thread (`thread:<id>`, no cell of the state) gets the app tools while Settings > Agents allows them.
+#[tokio::test]
+async fn thread_actor_is_admitted_while_agent_tools_are_on() {
+    let (automation, app, tools) = setup();
+    let limits = json!({ "action": "limits" });
+    assert_eq!(call(&tools, "thread:t1", "usage", limits.clone()).await.unwrap(), json!({ "ran": "usage.limits" }));
+    assert_eq!(app.runs().len(), 1);
+    let listed = names(&tools.tools("thread:t1"));
+    assert!(GROUP_NAMES.iter().all(|g| listed.contains(&g.to_string())), "{listed:?}");
+    // The gates hold: a removal asks the user, as for a cell.
+    app.allow(false);
+    let r = call(&tools, "thread:t1", "ssh", json!({ "action": "removeHost", "hostId": "h1" })).await.unwrap();
+    assert_eq!(r, json!({ "denied": true }));
+    assert_eq!(app.confirms()[0].0, "thread:t1");
+    // A cell that is gone is no thread.
+    assert_eq!(call(&tools, "gone", "usage", limits.clone()).await, Err(CallError::Tool(super::DISABLED.into())));
+    automation.change(|s| s["settings"]["agentTools"] = json!(false));
+    assert_eq!(call(&tools, "thread:t1", "usage", limits).await, Err(CallError::Tool(TOOLS_OFF.into())));
+    assert!(names(&tools.tools("thread:t1")).is_empty());
+}
+
+#[test]
+fn usage_and_threads_only_read() {
+    for d in APP_ACTIONS.iter().filter(|d| ["usage", "threads"].contains(&d.group)) {
+        assert_eq!((d.gate, d.runs), (Gate::Read, super::Runs::Core), "{}.{}", d.group, d.action);
+    }
+    assert_eq!(schema::action_names("usage"), ["limits", "summary", "session"]);
+    assert_eq!(schema::action_names("threads"), ["search", "read"]);
 }
 
 #[tokio::test]

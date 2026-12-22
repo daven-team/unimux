@@ -52,6 +52,16 @@ pub static GROUPS: &[GroupDef] = &[
         intro: "Open a project or local file in the unimux editor (as a tab, or beside the grid).",
         example: "{\"action\":\"open\",\"path\":\"src/main.ts\",\"beside\":true}",
     },
+    GroupDef {
+        name: "usage",
+        intro: "Plan limits, costs and tokens of your project and your session.",
+        example: "{\"action\":\"summary\",\"days\":7,\"by\":\"model\"}",
+    },
+    GroupDef {
+        name: "threads",
+        intro: "Earlier Agent mode threads of your project: search messages, read one.",
+        example: "{\"action\":\"search\",\"query\":\"login form\"}",
+    },
 ];
 
 /// The confirmation texts of the actions whose need to ask depends on their arguments or on what they find (Polish keys of
@@ -149,6 +159,8 @@ const C: Runs = Runs::Core;
 const DB_KINDS: &[&str] = &["postgres", "mysql", "redis", "sqlite"];
 const DB_TLS: &[&str] = &["disable", "prefer", "require", "verify-full"];
 const KEY_TYPES: &[&str] = &["ed25519", "rsa"];
+const USAGE_BY: &[&str] = &["provider", "model", "project", "agent", "day"];
+const USAGE_SCOPE: &[&str] = &["project", "all"];
 
 /// The folder of a git action: the caller's own unless one of these names another.
 const GIT_AT: [Field; 2] = [opt("projectId", Id), opt("path", Path)];
@@ -381,6 +393,13 @@ pub static APP_ACTIONS: &[ActionDef] = &[
     write("notes", "open", W, &[req("noteId", Id)]),
     // ── files (the main window: the 1.2.8 file-drop paths) ──
     write("files", "open", W, &[req("path", Path), opt("beside", Bool)]),
+    // ── usage (the core: usage:get, ledger:*): numbers only, no accounts ──
+    read("usage", "limits", C, &[]),
+    read("usage", "summary", C, &[opt("days", Int), opt("by", Choice(USAGE_BY)), opt("scope", Choice(USAGE_SCOPE))]),
+    read("usage", "session", C, &[]),
+    // ── threads (the core: chat:list, chat:read): the caller's own project ──
+    read("threads", "search", C, &[req("query", Short)]),
+    read("threads", "read", C, &[req("threadId", Id), opt("cursor", Short)]),
 ];
 
 /// What the agent reads about a field in the group schema.
@@ -418,6 +437,12 @@ pub fn field_doc(name: &str) -> Option<&'static str> {
         "text" => "note text (Markdown)",
         "language" => "code language of the text (default Markdown)",
         "beside" => "open beside the grid instead of as a tab",
+        "days" => "7, 30 or 90 (default 30)",
+        "by" => "rows by (default provider)",
+        "scope" => "all: only if the user started you",
+        "query" => "words to find, as written",
+        "threadId" => "thread ID from threads search",
+        "cursor" => "older part: cursor of the last answer",
         _ => return None,
     })
 }
