@@ -4,6 +4,7 @@ pub const CRATE_PURPOSE: &str = "dashboard";
 pub mod apply;
 pub mod chart;
 pub mod model;
+pub mod scripts;
 pub mod store;
 
 pub use apply::{Actor, Change, Refusal, apply_change};

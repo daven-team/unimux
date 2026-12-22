@@ -110,7 +110,7 @@ fn detect_delimiter(csv: &str) -> char {
 }
 
 /// `parseDelimited` of `src/shared/csv.ts` (line ends are `\n` here) with trimmed cells and without blank rows.
-fn parse_delimited(csv: &str, delimiter: char) -> Vec<Vec<String>> {
+pub(crate) fn parse_delimited(csv: &str, delimiter: char) -> Vec<Vec<String>> {
     let mut rows = Vec::new();
     let mut row = Vec::new();
     let mut field = String::new();
