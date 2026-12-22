@@ -1,5 +1,5 @@
 //! 1.2.8 app tools: grouped tools (`projects`, `grids`, `ssh`, `databases`, `git`, `notes`, `files`, and since 1.3.0 `usage`,
-//! `threads` and `library`, each with an `action` field) that let an agent manage unimux the way the user does with the mouse. The server side is here: the registry
+//! `threads`, `library`, `skills` and `mcpServers`, each with an `action` field) that let an agent manage unimux the way the user does with the mouse. The server side is here: the registry
 //! ([`registry::APP_ACTIONS`]), the schemas ([`schema`]) and the dispatch ([`AppTools::call`]): access, the secret-field
 //! fence, the argument check, pause, the user's confirmation, the 5 minute retry memory, progress, the Activity record and
 //! the late outcome of a call whose client gave up. What an action does is the app's ([`AppActions`], implemented in
@@ -123,6 +123,8 @@ pub struct ConfirmText {
     pub target: String,
     /// More parameters of the key, if it has any besides `{target}`.
     pub params: Vec<(&'static str, String)>,
+    /// The unified diff of the file the change writes, shown below the question.
+    pub diff: Option<String>,
     /// What the target names that can change before the action runs (the branch a push takes): [`AppActions::describe`]
     /// sets it, the run gets it as [`AppCall::pinned`] and refuses when it no longer finds it. Null: nothing pinned.
     pub pinned: Value,
@@ -130,7 +132,7 @@ pub struct ConfirmText {
 
 impl ConfirmText {
     pub fn new(action_key: &'static str, target: impl Into<String>) -> Self {
-        Self { action_key, target: target.into(), params: Vec::new(), pinned: Value::Null }
+        Self { action_key, target: target.into(), params: Vec::new(), diff: None, pinned: Value::Null }
     }
 
     /// What the run must still find ([`Self::pinned`]).
@@ -142,6 +144,12 @@ impl ConfirmText {
     /// One more parameter of the key (`{name}` in it).
     pub fn with(mut self, name: &'static str, value: impl Into<String>) -> Self {
         self.params.push((name, value.into()));
+        self
+    }
+
+    /// The change as a unified diff ([`Self::diff`]).
+    pub fn with_diff(mut self, diff: impl Into<String>) -> Self {
+        self.diff = Some(diff.into());
         self
     }
 }

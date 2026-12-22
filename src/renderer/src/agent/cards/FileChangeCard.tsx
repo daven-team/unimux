@@ -1,8 +1,6 @@
-import { useMemo, useState } from 'react';
 import type { FileChangeEntry, FileChangeKind } from '../../../../shared/chatEvents';
-import { parseUnifiedDiff } from '../../../../shared/git';
 import type { MessageKey } from '../../../../shared/i18n';
-import { DiffLines } from '../../components/DiffLines';
+import { DiffLines, useUnifiedDiff } from '../../components/DiffLines';
 import { openLocalFile } from '../../files';
 import { useI18n } from '../../i18n';
 import { Button } from '../../ui/Button';
@@ -19,22 +17,18 @@ const KINDS: Record<FileChangeKind, { text: MessageKey; tone: Tone }> = {
   rename: { text: 'Przeniesiony lub przemianowany', tone: 'neutral' },
 };
 
-/** Lines drawn when a diff opens; thousands at once would block the window. */
+/** Lines drawn when a diff opens. */
 const FIRST_LINES = 500;
 
 /** The lines of one file. Mounted only while open: a closed diff is never parsed. */
 function Diff({ text, index }: { text: string; index: number }) {
   const { tr } = useI18n();
-  const [all, setAll] = useState(false);
-  const { lines, cut } = useMemo(() => parseUnifiedDiff(text), [text]);
-  const width = useMemo(() => String(lines.reduce((max, l) => Math.max(max, l.oldNo ?? 0, l.newNo ?? 0), 1)).length, [lines]);
-  const shown = useMemo(() => (all ? lines : lines.slice(0, FIRST_LINES)), [lines, all]);
-  if (lines.length === 0) return <div className="chat-file__note">{tr('Brak różnic do pokazania.')}</div>;
-  const more = shown.length < lines.length;
+  const { shown, width, more, cut, showAll } = useUnifiedDiff(text, FIRST_LINES);
+  if (shown.length === 0) return <div className="chat-file__note">{tr('Brak różnic do pokazania.')}</div>;
   return (
     <div className="chat-diff">
       <DiffLines lines={shown} width={width} label={tr('Zmiany w pliku')} />
-      {more && <Button className="chat-card__more" variant="ghost" size="sm" icon="chevron-down" testId={`chat-diff-more-${index}`} onClick={() => setAll(true)}>{tr('Pokaż więcej')}</Button>}
+      {more && <Button className="chat-card__more" variant="ghost" size="sm" icon="chevron-down" testId={`chat-diff-more-${index}`} onClick={showAll}>{tr('Pokaż więcej')}</Button>}
       {!more && cut && <div className="chat-file__note">{tr('Diff przycięty')}</div>}
     </div>
   );

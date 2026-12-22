@@ -3,7 +3,7 @@
 //! - Core actions call the IPC commands the windows use, in-process ([`AppBridge::core`]: the router with the main window as
 //!   the caller), so an action through MCP and the same click in the UI run the same code. Each group has its module:
 //!   [`ssh`] (keys, known hosts), [`ssh_probe`] (test, installKey), [`db`] (connections), [`db_query`] (query), [`git`],
-//!   [`usage`] (limits and costs), [`threads`] (the project's Agent mode threads).
+//!   [`usage`] (limits and costs), [`threads`] (the project's Agent mode threads), [`skills`], [`mcp_servers`] (list, test).
 //! - Window actions run in the main window ([`window`]): src/renderer/src/mcpApp.ts calls the same src/shared functions the
 //!   UI calls (projects, grids, SSH hosts and identities, notes, files, opening things).
 //! - Confirmations and password questions use one main-window dialog ([`confirm`]); the outcome of every change goes to the
@@ -17,6 +17,8 @@ pub mod db;
 pub mod db_query;
 pub mod git;
 pub mod guard;
+pub mod mcp_servers;
+pub mod skills;
 pub mod ssh;
 pub mod ssh_probe;
 pub mod threads;
@@ -197,6 +199,9 @@ impl AppBridge {
                 text.params.into_iter().map(|(k, v)| (k.to_string(), json!(v))).collect();
             request.insert("params".into(), Value::Object(params));
         }
+        if let Some(diff) = text.diff {
+            request.insert("diff".into(), json!(diff));
+        }
         self.dialogs.confirm(Value::Object(request)).await
     }
 
@@ -221,6 +226,8 @@ impl AppActions for AppBridge {
                     ("git", _) => git::run(me, call).await,
                     ("usage", _) => usage::run(me, call).await,
                     ("threads", _) => threads::run(me, call).await,
+                    ("skills", _) => skills::run(me, call).await,
+                    ("mcpServers", _) => mcp_servers::run(me, call).await,
                     _ => Err(not_implemented()),
                 },
             }
@@ -232,8 +239,8 @@ impl AppActions for AppBridge {
     }
 
     /// Names what the state cannot: a key by its label and fingerprint, a known host by its address, the server of
-    /// `installKey` by its address and user; git's asking actions by the place they act on ([`git::describe`], which
-    /// refuses arguments naming two places).
+    /// `installKey` by its address and user; a skill and an MCP server by their names; git's asking actions by the place they
+    /// act on ([`git::describe`], which refuses arguments naming two places).
     fn describe(
         &self,
         call: &AppCall,
@@ -267,6 +274,8 @@ impl AppActions for AppBridge {
                     let state = me.state();
                     unimux_ssh::session::find_host(&state, &arg("hostId")).map(|h| ssh_probe::endpoint_name(h, &state))
                 }
+                ("skills", "update" | "enable" | "disable" | "delete") => Some(skills::named(&me, &arg("skillRef")).await?),
+                ("mcpServers", _) => return mcp_servers::describe(&me, &call, text),
                 ("git", _) => return git::describe(&me, &call, text).await,
                 _ => None,
             };

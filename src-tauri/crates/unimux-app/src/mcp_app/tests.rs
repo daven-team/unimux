@@ -7,7 +7,7 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
-use unimux_ipc::{Call, Caller, Reply};
+use unimux_ipc::{Call, Caller, Contract, Reply, RouterBuilder};
 use unimux_mcp::apptools::Gate;
 use unimux_mcp::{AppActions, AppCall};
 
@@ -33,6 +33,23 @@ pub(crate) fn bridge() -> (tempfile::TempDir, Arc<crate::context::AppContext>, u
     let focus: Focus = Arc::new(|| {});
     let bridge = AppBridge::new(&ctx, None, emit, focus);
     (dir, ctx, router, bridge, sent)
+}
+
+/// A bridge whose `core` reaches the commands of `register` over an app context of the test, with the events it sends.
+pub(crate) fn bridge_over(
+    ctx: &Arc<crate::context::AppContext>,
+    register: &[fn(&mut RouterBuilder, &Arc<crate::context::AppContext>)],
+) -> (Arc<AppBridge>, Sent) {
+    let mut builder = RouterBuilder::new(Contract::embedded());
+    for domain in register {
+        domain(&mut builder, ctx);
+    }
+    assert!(builder.errors().is_empty(), "{:?}", builder.errors());
+    let _ = ctx.router.set(Arc::new(builder.build(ctx.guard.clone())));
+    let sent: Sent = Arc::default();
+    let s = sent.clone();
+    let emit: Emit = Arc::new(move |event, payload| s.lock().push((event.to_string(), payload)));
+    (AppBridge::new(ctx, None, emit, Arc::new(|| {})), sent)
 }
 
 /// A call of the cell `plain`.
@@ -137,6 +154,26 @@ async fn confirm_times_out_as_deny() {
     assert_eq!(shown[0]["target"], "Plan");
     // The dialog is taken back when the time is up.
     assert_eq!(shown[1], json!({ "id": shown[0]["id"], "done": true }));
+}
+
+#[tokio::test]
+async fn confirm_request_carries_the_diff() {
+    let (_dir, _ctx, _router, bridge, sent) = bridge();
+    for diff in [Some("--- before\n+++ after\n@@ -1 +1 @@\n-a\n+b\n"), None] {
+        let mut text = unimux_mcp::ConfirmText::new("usunąć notatkę {target}", "Plan");
+        if let Some(diff) = diff {
+            text = text.with_diff(diff);
+        }
+        sent.lock().clear();
+        let asking = tokio::spawn({
+            let b = bridge.clone();
+            async move { b.confirm("plain", text).await }
+        });
+        let request = sent_event(&sent, "mcp:confirm").await;
+        assert_eq!(request.get("diff").and_then(Value::as_str), diff);
+        bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), true);
+        assert!(asking.await.unwrap());
+    }
 }
 
 #[tokio::test]

@@ -12,6 +12,7 @@ use serde_json::Value;
 use unimux_agents::launch::user_mcp::{self, EnvPair, McpScopeQuery, McpServerDef, ResolvedMcpServer};
 use unimux_chat::ChatDeps;
 use unimux_core::i18n::translate;
+use unimux_oscrypt::SafeStorage;
 
 use crate::chat_wiring::AppChatDeps;
 use crate::context::AppContext;
@@ -24,8 +25,12 @@ pub struct McpServersService {
 
 impl McpServersService {
     pub fn open(ctx: &AppContext) -> Arc<McpServersService> {
+        Self::with_storage(ctx, ctx.safe_storage.clone())
+    }
+
+    pub(crate) fn with_storage(ctx: &AppContext, storage: Arc<SafeStorage>) -> Arc<McpServersService> {
         let path = ctx.data_dir.join("mcp").join("vault.json");
-        Arc::new(McpServersService { vault: SecretVault::open(path, ctx.safe_storage.clone()) })
+        Arc::new(McpServersService { vault: SecretVault::open(path, storage) })
     }
 
     /// The servers with the values of their secrets, and the names of those left out because an earlier one uses the same
@@ -122,7 +127,7 @@ pub fn notice(ctx: &AppContext, key: &str, name: &str) {
 mod tests {
     use serde_json::json;
     use unimux_core::dev_overrides::DevOverrides;
-    use unimux_oscrypt::{Cipher, SafeStorage};
+    use unimux_oscrypt::Cipher;
 
     use super::*;
     use crate::chat_wiring::tests::test_context_with;
@@ -139,7 +144,7 @@ mod tests {
         // A key of the test's own: the real one of a Mac is in the user's Keychain.
         let storage = SafeStorage::with_opener("test", false, || Cipher::with_gcm_key([7; 32]));
         let path = ctx.data_dir.join("mcp").join("vault.json");
-        let service = Arc::new(McpServersService { vault: SecretVault::open(path.clone(), Arc::new(storage)) });
+        let service = McpServersService::with_storage(&ctx, Arc::new(storage));
         assert!(ctx.mcp_servers.set(service.clone()).is_ok());
         service.set_secret("s1", "GH_TOKEN", Some("s3cr3t")).unwrap();
         service.set_secret("gone", "OLD", Some("x")).unwrap();

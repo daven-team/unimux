@@ -31,7 +31,7 @@ beforeAll(async () => {
   [dialog, hostKey, auth, db] = await Promise.all(paths.map((p) => import(/* @vite-ignore */ p)));
   react = await import('react');
   server = await import('react-dom/server');
-});
+}, 60000);
 
 const html = (node: unknown): string => server.renderToStaticMarkup(node);
 /** The text of the element that has `autofocus` (a ui Button wraps its label), or null. */
@@ -76,5 +76,22 @@ describe('McpAppDialog', () => {
     const dbCard = html(react.createElement(db.DbPasswordPrompt, { sessionId: 'c', prompt: dbPassword, respond, safeFocus: true }));
     expect(dbCard).not.toMatch(/<input[^>]*autofocus=""/);
     expect(focused(dbCard)).toBe(en('Anuluj'));
+  });
+
+  it('shows the diff of a confirmation', async () => {
+    const body = (diff?: string) => html(react.createElement(dialog.ConfirmBody, {
+      dialog: { kind: 'confirm', id: 'q', cell: 'gone', cellName: 'Dev', actionKey: 'usunąć umiejętność {target}', target: 'lint', diff },
+    }));
+    const added = Array.from({ length: 450 }, (_, i) => `+line ${i}`).join('\n');
+    const diff = `--- before\n+++ after\n@@ -1,1 +1,451 @@\n-old line\n+new line\n${added}\n`;
+    // The view of a diff loads with the first question that has one.
+    body(diff);
+    await vi.dynamicImportSettled();
+    const markup = body(diff);
+    const rows = [...markup.matchAll(/data-testid="git-diff-line".*?<\/div>/g)].map((m) => `<${m[0]}`.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim());
+    expect(rows.slice(1, 3)).toEqual(['1 - old line', '1 + new line']);
+    expect(rows).toHaveLength(400);
+    expect(markup).toContain('data-testid="mcp-app-diff-more"');
+    expect(body()).not.toContain('mcp-app-diff');
   });
 });

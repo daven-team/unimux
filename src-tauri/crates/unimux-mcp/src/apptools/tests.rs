@@ -14,7 +14,8 @@ use crate::fake::FakeAutomation;
 use crate::host::{McpTools, plain_ctx};
 use crate::tools::{CallError, ToolHost};
 
-const GROUP_NAMES: [&str; 10] = ["projects", "grids", "ssh", "databases", "git", "notes", "files", "usage", "threads", "library"];
+const GROUP_NAMES: [&str; 12] =
+    ["projects", "grids", "ssh", "databases", "git", "notes", "files", "usage", "threads", "library", "skills", "mcpServers"];
 
 fn state() -> Value {
     json!({ "version": 1,
@@ -90,6 +91,10 @@ fn every_action_is_unique_and_documented_by_its_group() {
         ("git", "publish"),
         ("notes", "remove"),
         ("library", "delete"),
+        ("skills", "disable"),
+        ("skills", "delete"),
+        ("mcpServers", "enable"),
+        ("mcpServers", "disable"),
     ] {
         assert_eq!(gate(g, a), Gate::Confirm, "{g}.{a}");
     }
@@ -184,6 +189,21 @@ async fn library_actions_name_the_item() {
     };
     assert_eq!(kind("library")["enum"], json!(["note", "prompt"]));
     assert!(kind("databases").get("description").is_none());
+}
+
+/// 1.3.0: a proposed MCP server names its secrets and never carries one.
+#[tokio::test]
+async fn a_proposed_mcp_server_carries_no_values() {
+    let (_automation, app, tools) = setup();
+    let propose = |more: Value| {
+        let mut args = json!({ "action": "requestAdd", "name": "gh", "transport": "stdio", "command": "npx" });
+        args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        call(&tools, "plain", "mcpServers", args)
+    };
+    propose(json!({ "askEnv": ["GH_TOKEN"], "askHeaders": ["Authorization"] })).await.unwrap();
+    assert_eq!(propose(json!({ "secretEnv": { "GH_TOKEN": "x" } })).await, Err(CallError::Tool(SECRETS.into())));
+    assert!(propose(json!({ "env": [{ "name": "A", "value": "b" }] })).await.is_err());
+    assert_eq!(app.runs().len(), 1);
 }
 
 #[tokio::test]

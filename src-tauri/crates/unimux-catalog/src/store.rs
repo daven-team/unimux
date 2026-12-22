@@ -365,7 +365,12 @@ impl CatalogStore {
     /// The unified diff of the two files, for a confirmation.
     pub fn diff(old: &AgentDefinition, new: &AgentDefinition) -> String {
         let (old, new) = (render_agent(old), render_agent(new));
-        similar::TextDiff::from_lines(&old, &new).unified_diff().context_radius(3).header("before", "after").to_string()
+        CatalogStore::text_diff(&old, &new)
+    }
+
+    /// [`Self::diff`] of two texts, such as two versions of a `SKILL.md`.
+    pub fn text_diff(old: &str, new: &str) -> String {
+        similar::TextDiff::from_lines(old, new).unified_diff().context_radius(3).header("before", "after").to_string()
     }
 
     /// Claude's `--agents` JSON. Built-in, missing and broken agents are left out; of two equal names the first counts.

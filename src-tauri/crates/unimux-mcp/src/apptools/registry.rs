@@ -67,6 +67,16 @@ pub static GROUPS: &[GroupDef] = &[
         intro: "The user's Library: notes and reusable prompts. send queues an item's text for an agent cell or thread.",
         example: "{\"action\":\"create\",\"kind\":\"prompt\",\"name\":\"Review\",\"text\":\"Review the diff.\",\"tags\":[\"review\"]}",
     },
+    GroupDef {
+        name: "skills",
+        intro: "Agent skills (SKILL.md) of a project and of the user; your project's by default.",
+        example: "{\"action\":\"create\",\"name\":\"run-checks\",\"description\":\"Use before a commit.\",\"body\":\"1. Run the tests.\"}",
+    },
+    GroupDef {
+        name: "mcpServers",
+        intro: "The user's own MCP servers: list, test, turn on or off, propose a new one. Changes apply to agents started later.",
+        example: "{\"action\":\"requestAdd\",\"name\":\"github\",\"transport\":\"stdio\",\"command\":\"npx\",\"args\":[\"-y\",\"some-package\"],\"askEnv\":[\"API_KEY\"]}",
+    },
 ];
 
 /// The confirmation texts of the actions whose need to ask depends on their arguments or on what they find (Polish keys of
@@ -104,6 +114,14 @@ pub const CONFIRM_DB_SAVED_PASSWORD: &str = "wysyłać zapisane hasło połącze
 pub const CONFIRM_DB_READ_WRITE: &str = "wyłączyć tryb tylko do odczytu połączenia z bazą {target}";
 /// `library send` to a cell or thread that is not the caller itself (`{item}`: the note or prompt).
 pub const CONFIRM_LIBRARY_SEND_OTHER: &str = "wysłać z Biblioteki {item} do {target}";
+/// `skills update` of a skill that an agent other than the caller names in its definition (asked with the diff).
+pub const CONFIRM_SKILL_UPDATE_SHARED: &str = "zmienić umiejętność {target}, której używają też inni agenci";
+pub const CONFIRM_SKILL_DISABLE: &str = "wyłączyć umiejętność {target}";
+pub const CONFIRM_SKILL_DELETE: &str = "usunąć umiejętność {target}";
+/// `mcpServers enable` / `disable`; `{state}` is one of the two words below in the user's language.
+pub const CONFIRM_MCP_SERVER_TOGGLE: &str = "{state} serwer MCP {target}";
+pub const MCP_SERVER_ON: &str = "włączyć";
+pub const MCP_SERVER_OFF: &str = "wyłączyć";
 
 /// Every confirmation key (the static ones of [`APP_ACTIONS`] and the dynamic ones above): each needs a row in
 /// src/shared/mcpAppMessages.ts.
@@ -127,6 +145,10 @@ pub fn confirm_keys() -> Vec<&'static str> {
         CONFIRM_DB_SAVED_PASSWORD,
         CONFIRM_DB_READ_WRITE,
         CONFIRM_LIBRARY_SEND_OTHER,
+        CONFIRM_SKILL_UPDATE_SHARED,
+        CONFIRM_SKILL_DISABLE,
+        CONFIRM_SKILL_DELETE,
+        CONFIRM_MCP_SERVER_TOGGLE,
     ]);
     keys
 }
@@ -171,6 +193,8 @@ const KEY_TYPES: &[&str] = &["ed25519", "rsa"];
 const USAGE_BY: &[&str] = &["provider", "model", "project", "agent", "day"];
 const USAGE_SCOPE: &[&str] = &["project", "all"];
 const LIBRARY_KINDS: &[&str] = &["note", "prompt"];
+const SKILL_SCOPES: &[&str] = &["project", "user"];
+const MCP_TRANSPORTS: &[&str] = &["stdio", "http"];
 
 /// The folder of a git action: the caller's own unless one of these names another.
 const GIT_AT: [Field; 2] = [opt("projectId", Id), opt("path", Path)];
@@ -448,6 +472,38 @@ pub static APP_ACTIONS: &[ActionDef] = &[
     ),
     ask("library", "delete", W, &[req("itemId", Id)], "usunąć element Biblioteki {target}", false, &["itemId"]),
     write("library", "send", W, &[req("itemId", Id), opt("cellId", Id), opt("threadId", Id)]),
+    // ── skills (the core: skills:*); `update` asks when another agent uses the skill (mcp_app/skills.rs) ──
+    read("skills", "list", C, &[opt("projectId", Short)]),
+    read("skills", "read", C, &[req("skillRef", Id)]),
+    once(
+        "skills",
+        "create",
+        C,
+        &[req("name", Name), req("description", Short), req("body", Text), opt("scope", Choice(SKILL_SCOPES))],
+    ),
+    write("skills", "update", C, &[req("skillRef", Id), opt("description", Short), opt("body", Text)]),
+    ask("skills", "disable", C, &[req("skillRef", Id)], CONFIRM_SKILL_DISABLE, false, &["skillRef"]),
+    write("skills", "enable", C, &[req("skillRef", Id)]),
+    ask("skills", "delete", C, &[req("skillRef", Id)], CONFIRM_SKILL_DELETE, false, &["skillRef"]),
+    // ── mcpServers: names and the test in the core (never a command, address or variable), edits in the main window ──
+    read("mcpServers", "list", C, &[]),
+    read("mcpServers", "test", C, &[req("serverId", Id)]),
+    ask("mcpServers", "enable", W, &[req("serverId", Id)], CONFIRM_MCP_SERVER_TOGGLE, false, &["serverId"]),
+    ask("mcpServers", "disable", W, &[req("serverId", Id)], CONFIRM_MCP_SERVER_TOGGLE, false, &["serverId"]),
+    once(
+        "mcpServers",
+        "requestAdd",
+        W,
+        &[
+            req("name", Name),
+            req("transport", Choice(MCP_TRANSPORTS)),
+            opt("command", Short),
+            opt("args", Strings),
+            opt("url", Short),
+            opt("askEnv", Strings),
+            opt("askHeaders", Strings),
+        ],
+    ),
 ];
 
 /// What the agent reads about a field in the group schema: the group's own words where a shared name means something else
@@ -461,6 +517,11 @@ pub fn field_doc(group: &str, name: &str) -> Option<&'static str> {
         ("library", "text") => "full text",
         ("library", "language") => "code language of the text",
         ("library", "threadId") => "send: Agent mode thread ID",
+        ("skills", "name") => "lower-case words joined with -",
+        ("skills", "description") => "when to use it",
+        ("skills", "scope") => "default project",
+        ("mcpServers", "command") => "stdio: program",
+        ("mcpServers", "url") => "http: address",
         _ => return name_doc(name),
     })
 }
@@ -509,6 +570,11 @@ fn name_doc(name: &str) -> Option<&'static str> {
         "tag" => "one tag, without #",
         "pinned" => "pinned to the top",
         "cellId" => "send: agent cell ID from grids list",
+        "skillRef" => "from skills list",
+        "body" => "instructions (Markdown)",
+        "serverId" => "ID from mcpServers list",
+        "askEnv" => "names of secret variables the user fills in",
+        "askHeaders" => "http: names of headers the user fills in",
         _ => return None,
     })
 }
