@@ -18,6 +18,7 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use unimux_ipc::{RouterBuilder, Scope};
+use unimux_mcp::approval::WithApproval;
 use unimux_mcp::host::Tr;
 use unimux_mcp::{AutomationService, Config, McpServer, McpTools, ToolHost};
 use unimux_state::StateController;
@@ -135,6 +136,7 @@ impl McpService {
         };
         #[cfg(not(feature = "test-bridge"))]
         let host: Arc<dyn ToolHost> = McpTools::with_tr_app(automation.clone(), tr, bridge.clone());
+        let host = WithApproval::new(host, crate::chat_wiring::ChatApprovalBridge::new(ctx));
         let server = Arc::new(McpServer::new(host, cfg));
         let weak = Arc::downgrade(&server);
         automation.set_probe(Arc::new(move |cell| weak.upgrade().map_or("off", |s| s.connection(cell).as_str())));

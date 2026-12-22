@@ -1,0 +1,96 @@
+[
+  {
+    "type": "sessionReady",
+    "providerSessionId": "11111111-1111-4111-8111-111111111111",
+    "model": "claude-fake",
+    "cwd": "/p",
+    "capabilities": {
+      "steer": true,
+      "interrupt": true,
+      "resume": true,
+      "fork": true,
+      "models": true,
+      "approvals": true,
+      "usage": true,
+      "limits": true,
+      "setMode": false
+    }
+  },
+  {
+    "type": "limits",
+    "provider": "claude",
+    "windows": [
+      {
+        "kind": "5h",
+        "usedPercent": 86.0,
+        "resetsAt": 1797911193
+      }
+    ]
+  },
+  {
+    "type": "limits",
+    "provider": "claude",
+    "windows": [
+      {
+        "kind": "5h",
+        "usedPercent": 86.0,
+        "resetsAt": 1797911193
+      },
+      {
+        "kind": "7d",
+        "usedPercent": 41.0,
+        "resetsAt": 1798163193
+      }
+    ]
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "local:msg_fake_11111111-1111-4111-8111-111111111111_1:0",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": null,
+      "kind": "agentMessage",
+      "text": ""
+    }
+  },
+  {
+    "type": "textDelta",
+    "itemId": "local:msg_fake_11111111-1111-4111-8111-111111111111_1:0",
+    "text": "The five hour limit is close."
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:msg_fake_11111111-1111-4111-8111-111111111111_1:0",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": 0,
+      "kind": "agentMessage",
+      "text": "The five hour limit is close."
+    }
+  },
+  {
+    "type": "usage",
+    "turnId": "",
+    "model": "claude-fake",
+    "tokens": {
+      "inputUncached": 12,
+      "inputCached": 2400,
+      "cacheWrite5m": 300,
+      "cacheWrite1h": 0,
+      "output": 85,
+      "reasoning": null
+    },
+    "reportedCostUsd": 0.0125,
+    "source": "result"
+  },
+  {
+    "type": "turnEnded",
+    "turnId": "",
+    "status": {
+      "status": "completed"
+    },
+    "durationMs": 0
+  }
+]

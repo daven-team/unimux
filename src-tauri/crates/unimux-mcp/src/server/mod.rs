@@ -47,6 +47,7 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 use body::{Release, Resp, empty, json_error};
 use tasks::TaskEntry;
 
+use crate::approval::APPROVAL_TOOL;
 use crate::elicit::{ElicitAnswer, elicit_answer};
 use crate::jsonrpc::{
     cancelled_params_ok, error, form_elicitation, id_key, is_initialize, is_request, issues_message, js_number, mcp_error,
@@ -1030,7 +1031,9 @@ pub(crate) fn call_outcome(
         Ok(_) | Err(CallError::Unknown) if !live => Ok(error_content(EXPIRED)),
         Ok(value) => {
             shared.seen_if_live(token, cell);
-            let text = cap_result(&unimux_core::js_json::stringify(&value), MAX_RESULT_CHARS);
+            let text = unimux_core::js_json::stringify(&value);
+            // A cut permission decision is no decision: the CLI denies the call. It is as long as the request it repeats.
+            let text = if name == APPROVAL_TOOL { text } else { cap_result(&text, MAX_RESULT_CHARS) };
             Ok(json!({ "content": [{ "type": "text", "text": text }] }))
         }
         Err(CallError::Unknown) => Err(format!("Unknown tool: {name}")),

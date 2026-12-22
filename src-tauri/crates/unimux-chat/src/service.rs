@@ -13,8 +13,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
+use futures::FutureExt;
 use futures::future::BoxFuture;
 use parking_lot::Mutex;
+use serde_json::Value;
 use tokio::sync::{Notify, oneshot};
 use tokio::time::{Instant, MissedTickBehavior};
 use unimux_core::usage::UsageSink;
@@ -22,10 +24,11 @@ use unimux_mcp::catalog::McpClientKind;
 use unimux_providers::blocklist::BlockEntry;
 use unimux_providers::{AgentTransport, ProviderDescriptor, ProviderId};
 
-use crate::actor::{self, ActorHandle, Cmd, StopWhy};
+use crate::actor::{self, ActorHandle, Cmd, StopWhy, ToolVerdict};
 use crate::adapter::{ApprovalDecision, ChatError, ChatErrorCode, McpGrant, PermissionLevel, SendMode, UserInput};
 use crate::approvals::ApprovalBroker;
 use crate::caps::{LiveCounts, SessionOwner};
+use crate::claude::approval as tool_approval;
 use crate::event::{ApprovalOutcome, LimitWindow, QueuedMessage, TitleSource, TurnOrigin};
 use crate::factory::{AdapterFactory, DefaultAdapters};
 use crate::hosts::HostPools;
@@ -240,6 +243,28 @@ async fn sweep(shared: Weak<Shared>) {
     }
 }
 
+/// The decision for a call of the `approval` tool; `None` without a live session.
+async fn answer_tool(shared: Arc<Shared>, thread: ThreadId, input: Value) -> Option<Value> {
+    if !shared.live.lock().entries.contains_key(&thread) {
+        return None;
+    }
+    let cwd = PathBuf::from(shared.index.get(&thread)?.cwd);
+    // The diff of an edit reads the file.
+    let read = move || (tool_approval::request_for_tool(&input, &cwd), input);
+    let (request, input) = tokio::task::spawn_blocking(read).await.ok()?;
+    let tool = input["tool_name"].as_str().unwrap_or_default().to_string();
+    let (reply, verdict) = oneshot::channel();
+    shared.dispatch(&thread, Cmd::ToolApproval { tool, request: request.clone(), reply }).ok()?;
+    drop(shared);
+    match verdict.await.ok()? {
+        ToolVerdict::Allowed => Some(tool_approval::allow(&input["input"])),
+        ToolVerdict::Asked(waiting) => {
+            let decision = waiting.decision().await?;
+            Some(tool_approval::tool_result(&input["input"], &request, &decision))
+        }
+    }
+}
+
 pub(crate) fn unknown_thread(thread: &ThreadId) -> ChatError {
     ChatError::new(ChatErrorCode::UnknownThread, format!("unknown thread {thread}"))
 }
@@ -420,6 +445,21 @@ impl ChatService {
             return Err(ChatError::new(ChatErrorCode::UnknownThread, format!("no open approval request {request}")));
         }
         Ok(())
+    }
+
+    /// Whether `thread` has a live session whose provider asks for permissions through the `approval` MCP tool (Claude).
+    pub fn uses_approval_tool(&self, thread: &ThreadId) -> bool {
+        let provider = self.shared.live.lock().entries.get(thread).map(|entry| entry.provider.clone());
+        let transport = provider.and_then(|p| self.shared.deps.descriptor(&p)).and_then(|d| d.agent).map(|a| a.transport);
+        transport == Some(AgentTransport::ClaudeStreamJson)
+    }
+
+    /// A call of the `approval` MCP tool with the arguments `input` (`tool_name`, `input`): asks the user and resolves to the
+    /// CLI's decision. A tool allowed for the session is allowed without asking; without a live session the call is denied.
+    /// Dropping the future closes the request.
+    pub fn approval_from_tool(&self, thread: &ThreadId, input: Value) -> BoxFuture<'static, Value> {
+        let answer = answer_tool(self.shared.clone(), thread.clone(), input);
+        async move { answer.await.unwrap_or_else(tool_approval::not_running) }.boxed()
     }
 
     /// Denies the pending approvals (`closed`) and stops the session.

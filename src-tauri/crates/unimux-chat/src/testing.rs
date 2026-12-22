@@ -63,6 +63,9 @@ impl SessionClaims for MemoryClaims {
     }
 }
 
+/// Makes the MCP grant of a thread.
+pub type McpIssuer = Box<dyn Fn(&ThreadId) -> McpGrant + Send>;
+
 /// `ChatDeps` with settable answers. The clock follows tokio time (paused in tests) from a fixed base.
 pub struct FakeDeps {
     binary: Mutex<Option<PathBuf>>,
@@ -78,6 +81,7 @@ pub struct FakeDeps {
     offset_ms: AtomicI64,
     started: tokio::time::Instant,
     pub claims: Arc<MemoryClaims>,
+    mcp: Mutex<Option<McpIssuer>>,
     /// Threads whose MCP token was revoked.
     pub revoked: Mutex<Vec<String>>,
 }
@@ -98,6 +102,7 @@ impl Default for FakeDeps {
             offset_ms: AtomicI64::new(0),
             started: tokio::time::Instant::now(),
             claims: Arc::new(MemoryClaims::default()),
+            mcp: Mutex::new(None),
             revoked: Mutex::new(Vec::new()),
         }
     }
@@ -161,6 +166,12 @@ impl FakeDeps {
         self
     }
 
+    /// Grants of a real MCP server instead of the made up ones.
+    pub fn with_mcp(self, issue: impl Fn(&ThreadId) -> McpGrant + Send + 'static) -> Self {
+        *self.mcp.lock() = Some(Box::new(issue));
+        self
+    }
+
     /// Moves the clock forward without moving tokio time.
     pub fn advance_clock(&self, ms: i64) {
         self.offset_ms.fetch_add(ms, Ordering::Relaxed);
@@ -189,6 +200,9 @@ impl ChatDeps for FakeDeps {
     }
 
     fn issue_mcp(&self, thread: &ThreadId, _client: McpClientKind) -> McpGrant {
+        if let Some(issue) = self.mcp.lock().as_ref() {
+            return issue(thread);
+        }
         McpGrant { url: "http://127.0.0.1:1/mcp".into(), token: format!("token-{thread}"), servers: Vec::new() }
     }
 
@@ -712,6 +726,66 @@ mod harness {
                     _ => None,
                 })
                 .expect("an approval request")
+        }
+    }
+}
+
+#[cfg(test)]
+pub use golden::*;
+
+/// Recorded provider output and the events it must map to, shared by the adapters' mappers.
+#[cfg(test)]
+mod golden {
+    use std::path::PathBuf;
+
+    use serde_json::Value;
+
+    use crate::event::ThreadEvent;
+
+    /// A recording `test/fixtures/<folder>/<version>/<name>.jsonl` and its golden `<name>.events.json` next to it.
+    pub struct Fixture {
+        path: PathBuf,
+        text: String,
+    }
+
+    /// Every recording of `folder`, in the order of their paths.
+    pub fn fixtures(folder: &str) -> Vec<Fixture> {
+        let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../test/fixtures")).join(folder);
+        let list = |dir: PathBuf| std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path());
+        let mut paths: Vec<PathBuf> = list(root).flat_map(list).filter(|p| p.extension().is_some_and(|e| e == "jsonl")).collect();
+        paths.sort();
+        let read = |path: PathBuf| Fixture { text: std::fs::read_to_string(&path).unwrap(), path };
+        paths.into_iter().map(read).collect()
+    }
+
+    impl Fixture {
+        pub fn name(&self) -> String {
+            self.path.display().to_string()
+        }
+
+        pub fn lines(&self) -> std::str::Lines<'_> {
+            self.text.lines()
+        }
+
+        /// Compares `events` with the golden, or writes it with `UNIMUX_BLESS=1`. The times of items come from the clock, so
+        /// they read as 0.
+        pub fn assert_or_bless(&self, events: &[ThreadEvent]) {
+            let mut actual = serde_json::to_value(events).unwrap();
+            for event in actual.as_array_mut().unwrap() {
+                for key in ["startedAt", "endedAt", "durationMs"] {
+                    if let Some(time) = event.pointer_mut(&format!("/item/{key}")).filter(|t| t.is_number()) {
+                        *time = 0.into();
+                    }
+                }
+            }
+            let golden = self.path.with_extension("events.json");
+            if std::env::var("UNIMUX_BLESS").is_ok_and(|v| v == "1") {
+                std::fs::write(&golden, format!("{}\n", serde_json::to_string_pretty(&actual).unwrap())).unwrap();
+                return;
+            }
+            let text = std::fs::read_to_string(&golden).unwrap_or_else(|e| panic!("{}: {e} (UNIMUX_BLESS=1)", golden.display()));
+            let expected: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(actual, expected, "{}", self.name());
         }
     }
 }

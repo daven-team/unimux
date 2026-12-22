@@ -961,3 +961,42 @@ async fn answers_of_an_open_session_are_still_written() {
     ids.sort();
     assert_eq!(ids, [1, 2], "{}", r.text);
 }
+
+// ---------- 1.3.0: the approval tool ----------
+
+/// Allows every call with the input it came with.
+struct AllowAll;
+
+impl unimux_mcp::approval::ApprovalBridge for AllowAll {
+    fn listed_for(&self, thread_id: &str) -> bool {
+        thread_id == "t1"
+    }
+    fn request(&self, _thread_id: &str, input: Value) -> unimux_mcp::tools::BoxFuture<'static, Value> {
+        Box::pin(async move { json!({ "behavior": "allow", "updatedInput": input["input"] }) })
+    }
+}
+
+/// Claude takes one text block without `structuredContent`; anything else denies the call.
+#[tokio::test]
+async fn a_permission_decision_is_one_text_block_and_never_cut() {
+    use unimux_mcp::approval::{WithApproval, thread_key};
+    let fake = Fake::from_fixture_file();
+    let server = McpServer::new(WithApproval::new(fake.clone(), Arc::new(AllowAll)), quick());
+    server.start().await.unwrap();
+    let url = server.url().unwrap();
+    let addr = url.trim_start_matches("http://").trim_end_matches("/mcp").to_string();
+    let srv = Srv { server, fake, url, addr };
+
+    let args = json!({ "tool_name": "Write", "input": { "file_path": "a.txt", "content": "x".repeat(100_000) } });
+    let r = srv.post(&srv.issue(&thread_key("t1")), call(1, "approval", args.clone())).await;
+    let answer: Value = serde_json::from_str(&r.text).unwrap();
+    let result = answer["result"].as_object().unwrap();
+    assert_eq!(result.keys().collect::<Vec<_>>(), ["content"]);
+    let blocks = result["content"].as_array().unwrap();
+    assert_eq!((blocks.len(), &blocks[0]["type"]), (1, &json!("text")));
+    let decision: Value = serde_json::from_str(blocks[0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(decision, json!({ "behavior": "allow", "updatedInput": args["input"] }));
+
+    let r = srv.post(&srv.issue(WORKER), call(2, "approval", args)).await;
+    assert!(r.text.contains("Unknown tool: approval"), "{}", r.text);
+}

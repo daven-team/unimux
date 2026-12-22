@@ -1,0 +1,217 @@
+//! The permission prompts of Claude. The CLI calls the `approval` MCP tool with `{ tool_name, input, tool_use_id? }` and runs
+//! or refuses the tool by the answer: `{"behavior":"allow","updatedInput":{...}}` or `{"behavior":"deny","message":"..."}`.
+//! A question to the user (`AskUserQuestion`) and the end of plan mode (`ExitPlanMode`) come the same way; the answers of a
+//! question go back in its input, by the text of the question.
+use std::collections::HashSet;
+use std::path::Path;
+
+use serde_json::{Value, json};
+
+use super::map::{edit_entry, summary, write_entry};
+use super::shapes::{self, Tool};
+use crate::adapter::ApprovalDecision;
+use crate::event::{ApprovalKind, ApprovalOption, ApprovalQuestion, ApprovalRequest, OptionKind};
+use crate::ids::RequestId;
+use crate::notices;
+
+/// What the model reads after a deny without a note.
+const DENIED: &str = "The user denied this.";
+/// What the model reads when nobody can be asked.
+const NOT_RUNNING: &str = "Agent mode is not running.";
+
+/// The card for a call of the tool. `details` by kind: `command` the tool's input with `cwd`, `fileChange` `{ changes }` as in
+/// a `fileChange` item, `plan` the plan's Markdown, `question` the tool's input, `tool` `{ tool, input }`.
+pub fn request_for_tool(input: &Value, cwd: &Path) -> ApprovalRequest {
+    let name = input["tool_name"].as_str().unwrap_or_default();
+    let input = &input["input"];
+    let file = |change: crate::event::FileChangeEntry| {
+        request(ApprovalKind::FileChange, &change.path.clone(), json!({ "changes": [change] }), ask_options())
+    };
+    match (name, shapes::tool(name, input)) {
+        (_, Tool::Command { command }) => {
+            let mut details = input.clone();
+            details["cwd"] = json!(cwd.to_string_lossy());
+            request(ApprovalKind::Command, command, details, ask_options())
+        }
+        (_, Tool::Edit { path, edits }) => file(edit_entry(cwd, path, &edits)),
+        (_, Tool::Write { path, content }) => file(write_entry(cwd, path, content)),
+        ("ExitPlanMode", _) => {
+            let plan = input["plan"].as_str().unwrap_or_default();
+            let first = plan.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default();
+            let options = vec![
+                option("allowOnce", notices::APPROVE_PLAN, OptionKind::AllowOnce),
+                option("deny", notices::DENY, OptionKind::Deny),
+            ];
+            request(ApprovalKind::Plan, first, json!(plan), options)
+        }
+        ("AskUserQuestion", _) if !questions(input).is_empty() => {
+            let questions = questions(input);
+            let options = vec![
+                option("answer", notices::ANSWER, OptionKind::Answer),
+                option("cancel", notices::CANCEL, OptionKind::Cancel),
+            ];
+            let mut request = request(ApprovalKind::Question, &questions[0].text, input.clone(), options);
+            request.questions = Some(questions);
+            request
+        }
+        (_, Tool::Mcp { server, tool }) => tool_request(&format!("{server}: {tool}"), name, input),
+        _ => tool_request(name, name, input),
+    }
+}
+
+fn tool_request(title: &str, name: &str, input: &Value) -> ApprovalRequest {
+    request(ApprovalKind::Tool, title, json!({ "tool": name, "input": input }), ask_options())
+}
+
+/// The broker gives the request its id.
+fn request(kind: ApprovalKind, title: &str, details: Value, options: Vec<ApprovalOption>) -> ApprovalRequest {
+    ApprovalRequest { request_id: RequestId(String::new()), kind, summary: summary(title), details, options, questions: None }
+}
+
+fn option(id: &str, label: &str, kind: OptionKind) -> ApprovalOption {
+    ApprovalOption { id: id.into(), label: label.into(), kind }
+}
+
+fn ask_options() -> Vec<ApprovalOption> {
+    vec![
+        option("allowOnce", notices::ALLOW_ONCE, OptionKind::AllowOnce),
+        option("allowSession", notices::ALLOW_SESSION, OptionKind::AllowSession),
+        option("deny", notices::DENY, OptionKind::Deny),
+    ]
+}
+
+/// The questions of an `AskUserQuestion` input. The CLI finds an answer by the text of its question, so the text is the id.
+fn questions(input: &Value) -> Vec<ApprovalQuestion> {
+    let read = |q: &Value| {
+        let text = q["question"].as_str().filter(|t| !t.is_empty())?;
+        let labels = q["options"].as_array().into_iter().flatten().filter_map(|o| o["label"].as_str().map(str::to_string));
+        let choices = Some(labels.collect::<Vec<_>>()).filter(|c| !c.is_empty());
+        Some(ApprovalQuestion { id: text.to_string(), text: text.to_string(), choices })
+    };
+    input["questions"].as_array().into_iter().flatten().filter_map(read).collect()
+}
+
+/// The CLI's decision for the user's `decision` on `req`; `request_input` is the input of the tool that asked. An option the
+/// request does not have denies.
+pub fn tool_result(request_input: &Value, req: &ApprovalRequest, decision: &ApprovalDecision) -> Value {
+    let kind = req.options.iter().find(|o| o.id == decision.option_id).map_or(OptionKind::Deny, |o| o.kind);
+    if matches!(kind, OptionKind::Deny | OptionKind::Cancel) {
+        return deny(decision.note.as_deref().map(str::trim).filter(|n| !n.is_empty()).unwrap_or(DENIED));
+    }
+    let mut result = allow(decision.updated_input.as_ref().filter(|i| i.is_object()).unwrap_or(request_input));
+    if req.kind == ApprovalKind::Question
+        && let Some(answers) = &decision.answers
+    {
+        result["updatedInput"]["answers"] = json!(answers);
+    }
+    result
+}
+
+/// Runs the tool with `input`. The CLI takes only an object there.
+pub fn allow(input: &Value) -> Value {
+    let input = if input.is_object() { input.clone() } else { json!({}) };
+    json!({ "behavior": "allow", "updatedInput": input })
+}
+
+fn deny(message: &str) -> Value {
+    json!({ "behavior": "deny", "message": message })
+}
+
+/// The decision without a live session or with Agent mode off.
+pub fn not_running() -> Value {
+    deny(NOT_RUNNING)
+}
+
+/// The tools the user allowed until the session stops, by name.
+#[derive(Debug, Default)]
+pub struct SessionAllowList(HashSet<String>);
+
+impl SessionAllowList {
+    pub fn allow(&mut self, tool_name: &str) {
+        self.0.insert(tool_name.to_string());
+    }
+
+    pub fn allows(&self, tool_name: &str) -> bool {
+        self.0.contains(tool_name)
+    }
+
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+
+    fn decision(option_id: &str) -> ApprovalDecision {
+        ApprovalDecision { option_id: option_id.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn bash_becomes_a_command_request_with_three_options() {
+        let r = request_for_tool(&json!({ "tool_name": "Bash", "input": { "command": "rm -rf build" } }), Path::new("/p"));
+        assert_eq!(r.kind, ApprovalKind::Command);
+        assert_eq!(r.options.iter().map(|o| o.id.as_str()).collect::<Vec<_>>(), ["allowOnce", "allowSession", "deny"]);
+        assert!(r.summary.contains("rm -rf build"));
+        assert_eq!(r.details, json!({ "command": "rm -rf build", "cwd": "/p" }));
+    }
+
+    #[test]
+    fn questions_and_plans_round_trip() {
+        let input = json!({ "tool_name": "AskUserQuestion", "input": { "questions": [
+            { "question": "Which DB?", "options": [{ "label": "pg" }, { "label": "sqlite" }] }] } });
+        let r = request_for_tool(&input, Path::new("/p"));
+        assert_eq!((r.kind, r.questions.as_ref().unwrap()[0].choices.as_ref().unwrap().len()), (ApprovalKind::Question, 2));
+        let answers = BTreeMap::from([("Which DB?".to_string(), "pg".to_string())]);
+        let out = tool_result(&input["input"], &r, &ApprovalDecision { answers: Some(answers), ..decision("answer") });
+        assert_eq!(out["updatedInput"]["answers"]["Which DB?"], "pg");
+        assert_eq!(out["updatedInput"]["questions"], input["input"]["questions"]);
+        assert_eq!(tool_result(&input["input"], &r, &decision("cancel")), json!({ "behavior": "deny", "message": DENIED }));
+
+        let plan = request_for_tool(&json!({ "tool_name": "ExitPlanMode", "input": { "plan": "1. x" } }), Path::new("/p"));
+        assert_eq!((plan.kind, plan.details.clone()), (ApprovalKind::Plan, json!("1. x")));
+        let no = ApprovalDecision { note: Some("use sqlite".into()), ..decision("deny") };
+        assert_eq!(tool_result(&json!({ "plan": "1. x" }), &plan, &no), json!({ "behavior": "deny", "message": "use sqlite" }));
+        let yes = tool_result(&json!({ "plan": "1. x" }), &plan, &decision("allowOnce"));
+        assert_eq!(yes, json!({ "behavior": "allow", "updatedInput": { "plan": "1. x" } }));
+    }
+
+    #[test]
+    fn a_file_tool_shows_its_diff_and_other_tools_their_input() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.txt"), "one\ntwo\n").unwrap();
+        let edit = json!({ "tool_name": "Edit", "input": { "file_path": "a.txt", "old_string": "two", "new_string": "2" } });
+        let r = request_for_tool(&edit, dir.path());
+        assert_eq!((r.kind, r.summary.as_str()), (ApprovalKind::FileChange, "a.txt"));
+        assert!(r.details["changes"][0]["unifiedDiff"].as_str().unwrap().contains("-two\n+2\n"));
+        let write = json!({ "tool_name": "Write", "input": { "file_path": "new.txt", "content": "x\n" } });
+        assert_eq!(request_for_tool(&write, dir.path()).details["changes"][0]["kind"], "add");
+
+        let mcp = request_for_tool(&json!({ "tool_name": "mcp__db__query", "input": { "q": 1 } }), dir.path());
+        assert_eq!((mcp.kind, mcp.summary.as_str()), (ApprovalKind::Tool, "db: query"));
+        assert_eq!(mcp.details, json!({ "tool": "mcp__db__query", "input": { "q": 1 } }));
+        // A question nobody could read is still a request.
+        let odd = request_for_tool(&json!({ "tool_name": "AskUserQuestion", "input": {} }), dir.path());
+        assert_eq!((odd.kind, odd.options.len()), (ApprovalKind::Tool, 3));
+    }
+
+    #[test]
+    fn a_changed_input_replaces_the_tools_own_and_an_unknown_option_denies() {
+        let r = request_for_tool(&json!({ "tool_name": "Bash", "input": { "command": "ls" } }), Path::new("/p"));
+        let changed = ApprovalDecision { updated_input: Some(json!({ "command": "ls -a" })), ..decision("allowOnce") };
+        let input = json!({ "command": "ls" });
+        assert_eq!(tool_result(&input, &r, &changed)["updatedInput"], json!({ "command": "ls -a" }));
+        assert_eq!(tool_result(&input, &r, &decision("allowSession"))["updatedInput"], input);
+        assert_eq!(tool_result(&input, &r, &decision("nope"))["behavior"], "deny");
+    }
+
+    #[test]
+    fn allow_for_the_session_remembers_the_tool() {
+        let mut allow = SessionAllowList::default();
+        allow.allow("Bash");
+        assert!(allow.allows("Bash") && !allow.allows("Write"));
+    }
+}

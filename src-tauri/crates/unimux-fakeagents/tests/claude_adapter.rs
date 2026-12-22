@@ -1,0 +1,234 @@
+//! The Claude adapter behind the real chat service, against fake-claude: turns, approvals through the MCP server, resume after
+//! a crash and a stop, forks, interrupts and usage per turn.
+
+mod support;
+
+use std::sync::{Arc, Mutex};
+
+use support::{Harness, session_files};
+use unimux_chat::testing::{FakeDeps, input, pid};
+use unimux_chat::{
+    AdapterContext, AdapterFactory, DefaultAdapters, EventSink, FailKind, HostPools, McpGrant, PermissionLevel, SendMode,
+    SessionSpec, ThreadEvent, ThreadId, TurnStatus, notices,
+};
+use unimux_providers::AgentTransport;
+
+/// The value after `flag`.
+fn value<'a>(argv: &'a [String], flag: &str) -> Option<&'a str> {
+    argv.windows(2).find(|w| w[0] == flag).map(|w| w[1].as_str())
+}
+
+/// Why the turn that ends `events` failed.
+fn failure(events: &[ThreadEvent]) -> Option<FailKind> {
+    match events.last() {
+        Some(ThreadEvent::TurnEnded { status: TurnStatus::Failed { kind, .. }, .. }) => Some(*kind),
+        _ => None,
+    }
+}
+
+fn output_tokens(events: &[ThreadEvent]) -> u64 {
+    let tokens = |e: &ThreadEvent| match e {
+        ThreadEvent::Usage { tokens, .. } => tokens.output,
+        _ => None,
+    };
+    events.iter().filter_map(tokens).sum()
+}
+
+#[tokio::test]
+async fn stream_text_turn_completes() {
+    let h = Harness::claude("stream-text").await;
+    let t = h.thread().await;
+    h.say(&t, "hi").await;
+    let ev = h.until_turn_end(&t).await;
+    assert!(ev.iter().any(|e| matches!(e, ThreadEvent::TextDelta { .. })), "partial messages are on");
+    assert!(ev.iter().any(|e| matches!(e, ThreadEvent::ItemCompleted { item } if item.body.kind_name() == "agentMessage")));
+    assert!(matches!(ev.last(), Some(ThreadEvent::TurnEnded { status: TurnStatus::Completed, .. })));
+    let argv = h.argv(0);
+    assert!(argv.contains(&"--session-id".to_string()));
+    let config = std::fs::read_to_string(value(&argv, "--mcp-config").unwrap()).unwrap();
+    assert!(h.data_file(&format!("chat/mcp/{t}.json")).is_file());
+    let token = config.split("Bearer ").nth(1).and_then(|rest| rest.split('"').next()).unwrap();
+    assert!(token.len() > 20 && !argv.iter().any(|a| a.contains(token)));
+    assert!(!h.svc.diagnostics(&t).unwrap().contains(token));
+}
+
+#[tokio::test]
+async fn approval_allow_and_deny_round_trip_through_the_mcp_tool() {
+    for (option, expect_error) in [("allowOnce", false), ("deny", true)] {
+        let h = Harness::claude("approval").await;
+        let t = h.thread().await;
+        h.say(&t, "delete build").await;
+        let req = h.until_approval(&t).await;
+        h.answer(&req.request_id, option).await;
+        let ev = h.until_turn_end(&t).await;
+        assert!(ev.iter().any(|e| matches!(e, ThreadEvent::ApprovalDone { .. })));
+        assert_eq!(h.tool_result_was_error(&ev), expect_error, "{option}");
+    }
+}
+
+#[tokio::test]
+async fn an_interrupt_ends_a_turn_that_waits_for_an_approval() {
+    let h = Harness::claude("approval").await;
+    let t = h.thread().await;
+    h.say(&t, "delete build").await;
+    h.until_approval(&t).await;
+    h.svc.interrupt(&t).await.unwrap();
+    assert!(matches!(h.until_turn_end(&t).await.last(), Some(ThreadEvent::TurnEnded { status: TurnStatus::Interrupted, .. })));
+    h.say(&t, "/scenario stream-text\nagain").await;
+    h.until_turn_end(&t).await;
+    assert_eq!(h.fake_log().iter().filter(|l| l.get("argv").is_some()).count(), 1, "the process lives on");
+}
+
+#[tokio::test]
+async fn crash_mid_turn_fails_the_turn_and_the_next_message_resumes() {
+    let h = Harness::claude("crash-mid-turn").await;
+    let t = h.thread().await;
+    h.say(&t, "go").await;
+    let ev = h.until_turn_end(&t).await;
+    assert_eq!(failure(&ev), Some(FailKind::ProcessExited));
+    let diagnostics = h.svc.diagnostics(&t).unwrap();
+    assert!(diagnostics.contains("simulated crash") && diagnostics.contains("exit code: 3"), "{diagnostics}");
+    h.say(&t, "/scenario stream-text\nagain").await;
+    h.until_turn_end(&t).await;
+    assert_eq!(value(&h.argv(1), "--resume"), value(&h.argv(0), "--session-id"));
+}
+
+#[tokio::test]
+async fn usage_rate_limits_auth_and_interrupt() {
+    let h = Harness::claude("usage").await;
+    let t = h.thread().await;
+    h.say(&t, "x").await;
+    assert!(h.until_turn_end(&t).await.iter().any(|e| matches!(e, ThreadEvent::Usage { reported_cost_usd: Some(_), .. })));
+    h.say(&t, "/scenario rate-limits\nx").await;
+    assert!(h.until_turn_end(&t).await.iter().any(|e| matches!(e, ThreadEvent::Limits { .. })));
+    h.say(&t, "/scenario slow-stream\nx").await;
+    h.svc.interrupt(&t).await.unwrap();
+    assert!(matches!(h.until_turn_end(&t).await.last(), Some(ThreadEvent::TurnEnded { status: TurnStatus::Interrupted, .. })));
+    h.say(&t, "/scenario auth-required\nx").await;
+    assert_eq!(failure(&h.until_turn_end(&t).await), Some(FailKind::Auth));
+}
+
+#[tokio::test]
+async fn two_turns_in_one_process_report_per_turn_usage() {
+    let h = Harness::claude("usage").await;
+    let t = h.thread().await;
+    let mut per_turn = Vec::new();
+    for text in ["one", "two"] {
+        h.say(&t, text).await;
+        per_turn.push(output_tokens(&h.until_turn_end(&t).await));
+    }
+    // the fake's result reports running totals; usage.jsonl gives both turns the same usage
+    assert!(per_turn[0] > 0);
+    assert_eq!(per_turn[0], per_turn[1]);
+    assert_eq!(h.fake_log().iter().filter(|l| l.get("argv").is_some()).count(), 1, "one process for both turns");
+}
+
+#[tokio::test]
+async fn a_stopped_session_resumes_with_the_usage_of_its_new_turn_alone() {
+    let h = Harness::claude("usage").await;
+    let t = h.thread().await;
+    h.say(&t, "one").await;
+    let first = output_tokens(&h.until_turn_end(&t).await);
+    h.svc.close(&t).await.unwrap();
+    // The CLI ended by itself, so it saved the totals the next process goes on from.
+    let files = session_files(&h.home());
+    assert!(std::fs::read_to_string(&files[0]).unwrap().contains("cost-state"));
+    h.say(&t, "two").await;
+    let second = output_tokens(&h.until_turn_end(&t).await);
+    assert!(value(&h.argv(1), "--resume").is_some());
+    assert_eq!((first > 0, second), (true, first));
+}
+
+#[tokio::test]
+async fn a_session_the_cli_no_longer_has_starts_over_with_a_notice() {
+    let h = Harness::claude("stream-text").await;
+    let t = h.thread().await;
+    h.say(&t, "one").await;
+    h.until_turn_end(&t).await;
+    h.svc.close(&t).await.unwrap();
+    for file in session_files(&h.home()) {
+        std::fs::remove_file(file).unwrap();
+    }
+    h.say(&t, "two").await;
+    let ev = h.until_turn_end(&t).await;
+    assert!(ev.iter().any(|e| matches!(e, ThreadEvent::Notice { key, .. } if key == notices::SESSION_EXPIRED)));
+    assert!(matches!(ev.last(), Some(ThreadEvent::TurnEnded { status: TurnStatus::Completed, .. })));
+    let argv = h.argv(1);
+    assert!(value(&argv, "--resume").is_none());
+    assert_ne!(value(&argv, "--session-id"), value(&h.argv(0), "--session-id"));
+}
+
+#[tokio::test]
+async fn without_a_listening_mcp_server_the_session_starts_without_its_config() {
+    let h = Harness::claude_without_mcp("stream-text").await;
+    let t = h.thread().await;
+    h.say(&t, "hi").await;
+    let ev = h.until_turn_end(&t).await;
+    assert!(matches!(ev.last(), Some(ThreadEvent::TurnEnded { status: TurnStatus::Completed, .. })));
+    let argv = h.argv(0);
+    assert!(value(&argv, "--mcp-config").is_none() && value(&argv, "--permission-prompt-tool").is_none());
+    assert!(!h.data_file(&format!("chat/mcp/{t}.json")).exists());
+}
+
+#[derive(Default)]
+struct Events(Mutex<Vec<ThreadEvent>>);
+
+impl EventSink for Events {
+    fn emit(&self, _thread: &ThreadId, event: ThreadEvent) {
+        self.0.lock().unwrap().push(event);
+    }
+}
+
+#[tokio::test]
+async fn a_fork_leaves_the_session_it_came_from_alone() {
+    let h = Harness::claude("usage").await;
+    let t = h.thread().await;
+    h.say(&t, "one").await;
+    let first = output_tokens(&h.until_turn_end(&t).await);
+    h.svc.close(&t).await.unwrap();
+    let old = value(&h.argv(0), "--session-id").unwrap().to_string();
+    let log = h.dir.path().join("fork.log");
+    let env = [("CLAUDE_CONFIG_DIR", h.home()), ("UNIMUX_FAKE_SCENARIO", "usage".into()), ("UNIMUX_FAKE_LOG", log.clone())];
+    let ctx = AdapterContext {
+        data_dir: h.dir.path().join("data"),
+        deps: Arc::new(FakeDeps::default()),
+        pools: Arc::new(HostPools::new()),
+    };
+    let mut fork = DefaultAdapters.create(AgentTransport::ClaudeStreamJson, &ctx).unwrap();
+    let spec = SessionSpec {
+        thread: ThreadId("fork".into()),
+        provider: pid("claude"),
+        binary: env!("CARGO_BIN_EXE_fake-claude").into(),
+        cwd: h.project(),
+        extra_roots: Vec::new(),
+        model: None,
+        permission: PermissionLevel::Ask,
+        resume: Some(old.clone()),
+        fork: true,
+        instructions: None,
+        mcp: McpGrant::default(),
+        env: env.iter().map(|(k, v)| (k.to_string(), v.to_string_lossy().into_owned())).collect(),
+        agents_json: None,
+        strict_mcp: false,
+    };
+    let events = Arc::new(Events::default());
+    let started = fork.start(spec, events.clone()).await.unwrap();
+    assert_ne!(started.provider_session_id, old);
+    fork.send(input("two"), SendMode::Queue).await.unwrap();
+    for _ in 0..500 {
+        if events.0.lock().unwrap().iter().any(|e| matches!(e, ThreadEvent::TurnEnded { .. })) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    fork.stop().await;
+    let events = events.0.lock().unwrap();
+    let ready = events.iter().find_map(|e| match e {
+        ThreadEvent::SessionReady { provider_session_id, .. } => Some(provider_session_id.clone()),
+        _ => None,
+    });
+    assert_eq!(ready.as_deref(), Some(started.provider_session_id.as_str()), "the id is known before the first turn");
+    assert_eq!(output_tokens(&events), first, "the fork goes on from the totals of its source");
+    assert!(!events.iter().any(|e| matches!(e, ThreadEvent::SessionEnded { .. })), "a stop is no end of its own");
+    assert!(std::fs::read_to_string(log).unwrap().contains("--fork-session"));
+}

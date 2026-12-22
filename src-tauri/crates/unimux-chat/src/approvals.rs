@@ -99,6 +99,11 @@ impl ApprovalBroker {
         }
     }
 
+    /// Settles one request with `by: closed`: whoever asked no longer waits. Nothing for a settled one.
+    pub fn close(&self, id: &RequestId, reason: &str) {
+        self.settle_automatically(id, ApprovedBy::Closed, Some(reason));
+    }
+
     /// Open requests of `thread` in the order they were opened.
     pub fn pending(&self, thread: &ThreadId) -> Vec<ApprovalRequest> {
         let inner = self.inner.lock();
@@ -150,6 +155,31 @@ impl Drop for ApprovalBroker {
                 timer.abort();
             }
         }
+    }
+}
+
+/// An open request with somebody waiting for its answer. Dropped before the answer, it closes the request, so no card stays
+/// for a call that ended.
+pub struct WaitingRequest {
+    broker: Arc<ApprovalBroker>,
+    id: RequestId,
+    decided: oneshot::Receiver<ApprovalDecision>,
+}
+
+impl WaitingRequest {
+    pub fn new(broker: Arc<ApprovalBroker>, id: RequestId, decided: oneshot::Receiver<ApprovalDecision>) -> WaitingRequest {
+        WaitingRequest { broker, id, decided }
+    }
+
+    /// The decision; `None` when the broker is gone.
+    pub async fn decision(mut self) -> Option<ApprovalDecision> {
+        (&mut self.decided).await.ok()
+    }
+}
+
+impl Drop for WaitingRequest {
+    fn drop(&mut self) {
+        self.broker.close(&self.id, "the call was cancelled");
     }
 }
 

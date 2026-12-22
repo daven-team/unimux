@@ -1,0 +1,126 @@
+[
+  {
+    "type": "sessionReady",
+    "providerSessionId": "11111111-1111-4111-8111-111111111111",
+    "model": "claude-fake",
+    "cwd": "/p",
+    "capabilities": {
+      "steer": true,
+      "interrupt": true,
+      "resume": true,
+      "fork": true,
+      "models": true,
+      "approvals": true,
+      "usage": true,
+      "limits": true,
+      "setMode": false
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "local:msg_fake_11111111-1111-4111-8111-111111111111_1:0",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": null,
+      "kind": "agentMessage",
+      "text": ""
+    }
+  },
+  {
+    "type": "textDelta",
+    "itemId": "local:msg_fake_11111111-1111-4111-8111-111111111111_1:0",
+    "text": "I need to delete the build folder."
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:msg_fake_11111111-1111-4111-8111-111111111111_1:0",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": 0,
+      "kind": "agentMessage",
+      "text": "I need to delete the build folder."
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "toolu_fake_1_1",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": null,
+      "kind": "command",
+      "command": "rm -rf build",
+      "cwd": "/p",
+      "exitCode": null,
+      "outputTail": "",
+      "durationMs": null
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "toolu_fake_1_1",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": 0,
+      "kind": "command",
+      "command": "rm -rf build",
+      "cwd": "/p",
+      "exitCode": null,
+      "outputTail": "This call needs approval and no permission prompt tool is available.",
+      "durationMs": 0
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "local:msg_fake_11111111-1111-4111-8111-111111111111_1_2:0",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": null,
+      "kind": "agentMessage",
+      "text": ""
+    }
+  },
+  {
+    "type": "textDelta",
+    "itemId": "local:msg_fake_11111111-1111-4111-8111-111111111111_1_2:0",
+    "text": "I left the build folder in place."
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:msg_fake_11111111-1111-4111-8111-111111111111_1_2:0",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": 0,
+      "kind": "agentMessage",
+      "text": "I left the build folder in place."
+    }
+  },
+  {
+    "type": "usage",
+    "turnId": "",
+    "model": "claude-fake",
+    "tokens": {
+      "inputUncached": 12,
+      "inputCached": 2400,
+      "cacheWrite5m": 300,
+      "cacheWrite1h": 0,
+      "output": 85,
+      "reasoning": null
+    },
+    "reportedCostUsd": 0.0125,
+    "source": "result"
+  },
+  {
+    "type": "turnEnded",
+    "turnId": "",
+    "status": {
+      "status": "completed"
+    },
+    "durationMs": 0
+  }
+]

@@ -22,7 +22,15 @@
       },
       "agent": {
         "transport": "claude-stream-json",
-        "argv": ["-p", "--output-format", "stream-json", "--input-format", "stream-json", "--verbose"],
+        "argv": [
+          "-p",
+          "--input-format",
+          "stream-json",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--include-partial-messages"
+        ],
         "flavor": "claude",
         "minVersion": null
       },
