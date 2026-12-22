@@ -107,6 +107,20 @@
 .dash-text table { border-collapse: collapse; font-size: var(--text-sm); }
 .dash-text :is(th, td) { padding: var(--space-1) var(--space-4); border: 1px solid var(--border-subtle); text-align: left; }
 
+/* A page: the look of every Markdown preview, a little smaller and without its own scroll. */
+.dash-tabs > .ui-tabs__tab { max-width: 240px; }
+.dash-page { display: flex; flex: none; flex-direction: column; gap: var(--space-5); width: 100%; max-width: 820px; min-width: 0; }
+.dash-page-meta { display: flex; align-items: center; gap: var(--space-4); min-width: 0; color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.45; white-space: nowrap; }
+.markdown-preview.dash-page-text { --md-size: var(--text-md); width: 100%; min-width: 0; max-width: none; margin: 0; padding: 0; line-height: 1.6; user-select: text; }
+.dash-chart-slot { box-sizing: border-box; min-width: 0; margin: 0 0 var(--space-6); padding: var(--space-5) var(--space-6); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-card); }
+.dash-chart-slot:has(> .ui-chart-error) { padding: 0; border: 0; background: none; }
+.dash-image-blocked { display: inline-flex; align-items: center; gap: var(--space-3); box-sizing: border-box; max-width: 100%; padding: var(--space-1) var(--space-3); border: 1px dashed var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-card); font-size: var(--text-sm); font-style: normal; line-height: 1.5; vertical-align: middle; }
+.dash-image-blocked > svg { flex: none; width: var(--icon-md); height: var(--icon-md); }
+.dash-image-blocked > span { min-width: 0; }
+.markdown-preview .dash-image-blocked, .markdown-preview .dash-image-blocked > svg { color: var(--text-secondary); }
+.markdown-preview a.dash-image-blocked:hover { background: var(--surface-hover); color: var(--text-primary); text-decoration: none; }
+.dash-image-blocked--alone { display: flex; justify-content: center; min-height: 96px; border-radius: var(--radius-lg); }
+
 .ui-empty-state.dash-empty { max-width: 560px; margin-block: auto; }
 .dash-empty > .ui-empty-state__actions { width: 100%; }
 .dash-examples { display: flex; flex-direction: column; gap: var(--space-4); width: 100%; margin: var(--space-3) 0 0; padding: 0; list-style: none; text-align: left; }

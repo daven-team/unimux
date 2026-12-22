@@ -83,7 +83,10 @@ function markTags(fragment: DocumentFragment): void {
   }
 }
 
-export function renderMarkdown(text: string, codeTools?: MarkdownCodeTools, note?: MarkdownNoteOptions): string {
+/** Dashboard pages (1.3.0): what stands in for a picture carries `data-blocked-image="1"`. */
+export interface MarkdownPageOptions { markImages?: boolean }
+
+export function renderMarkdown(text: string, codeTools?: MarkdownCodeTools, note?: MarkdownNoteOptions, page?: MarkdownPageOptions): string {
   // The language of a fenced block (class="language-ts") survives the sanitizer; any other class does not.
   DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
     if (data.attrName === 'class' && node.nodeName === 'CODE' && CODE_CLASS.test(data.attrValue)) data.forceKeepAttr = true;
@@ -154,6 +157,7 @@ export function renderMarkdown(text: string, codeTools?: MarkdownCodeTools, note
     const replacement = document.createElement(href ? 'a' : 'em');
     replacement.textContent = label;
     if (href) replacement.setAttribute('href', href);
+    if (page?.markImages) replacement.dataset.blockedImage = '1';
     image.replaceWith(replacement);
   });
   if (note?.tags) markTags(fragment);
@@ -176,6 +180,23 @@ function projectLinkPath(href: string, path: string): string | null {
     }
     return parts.join('/') || null;
   } catch { return null; }
+}
+
+/** Copies the code block of a copy button (`.md-code-copy`) and marks the button for a moment. */
+export function copyMarkdownCode(copy: Element): void {
+  const code = copy.closest('.md-code')?.querySelector('pre > code');
+  // Marked ends the code of a block with a line break; the copy does not.
+  window.mc.clipboardWrite((code?.textContent ?? '').replace(/\r?\n$/, ''));
+  copy.classList.add('copied');
+  window.setTimeout(() => copy.classList.remove('copied'), 1200);
+}
+
+/** Scrolls to the heading a `#anchor` of the rendered Markdown in `root` names. */
+export function scrollToMarkdownAnchor(root: Element, href: string): void {
+  try {
+    const id = `markdown-${decodeURIComponent(href.slice(1))}`;
+    Array.from(root.querySelectorAll('[id]')).find((element) => element.id === id)?.scrollIntoView({ block: 'start' });
+  } catch { /* Invalid fragment. */ }
 }
 
 /** Opens the find widget of the file tab on screen (Ctrl+F outside the text, see FileEditor.tsx); set by the editor or the preview. */
@@ -225,25 +246,14 @@ export function MarkdownPreview({ text, projectId, path, finder, codeTools, note
     if (chip) { if (event.button === 0) onTag?.(chip.dataset.tag ?? ''); return; }
     const copy = (event.target as Element).closest('.md-code-copy');
     if (copy) {
-      if (event.button !== 0) return;
-      const code = copy.closest('.md-code')?.querySelector('pre > code');
-      // Marked ends the code of a block with a line break; the copy does not.
-      window.mc.clipboardWrite((code?.textContent ?? '').replace(/\r?\n$/, ''));
-      copy.classList.add('copied');
-      window.setTimeout(() => copy.classList.remove('copied'), 1200);
+      if (event.button === 0) copyMarkdownCode(copy);
       return;
     }
     const anchor = (event.target as Element).closest('a');
     if (!anchor || !event.currentTarget.contains(anchor)) return;
     event.preventDefault();
     const href = anchor.getAttribute('href') ?? '';
-    if (href.startsWith('#')) {
-      try {
-        const id = `markdown-${decodeURIComponent(href.slice(1))}`;
-        Array.from(event.currentTarget.querySelectorAll('[id]')).find((element) => element.id === id)?.scrollIntoView({ block: 'start' });
-      } catch { /* Invalid fragment. */ }
-      return;
-    }
+    if (href.startsWith('#')) { scrollToMarkdownAnchor(event.currentTarget, href); return; }
     const external = externalMarkdownUrl(href);
     if (external) { window.mc.openExternal(external); return; }
     const relative = projectLinkPath(href, path);

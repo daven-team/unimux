@@ -1,7 +1,8 @@
 // The Dashboard page (rail page `dashboard`, a lazy chunk): the cards agents add, in a grid of four columns. The user moves,
-// resizes and removes them; nothing is added by hand, so an empty dashboard shows what to ask an agent for.
+// resizes and removes them; nothing is added by hand, so an empty dashboard shows what to ask an agent for. Pages of agents
+// are further tabs, and the main one opens first.
 import { useEffect, useMemo, useState, type CSSProperties, type DragEvent } from 'react';
-import { CARD_SPANS, type Card, type CardSize, type Dashboard, type ReadOnlyCause } from '../../../shared/dashboard';
+import { CARD_SPANS, type Card, type CardSize, type Dashboard, type Page, type ReadOnlyCause } from '../../../shared/dashboard';
 import type { MessageKey } from '../../../shared/i18n';
 import { useI18n } from '../i18n';
 import { openSettings } from '../settings/openSettings';
@@ -11,20 +12,23 @@ import { Callout } from '../ui/Callout';
 import { EmptyState } from '../ui/EmptyState';
 import { IconButton } from '../ui/IconButton';
 import { Skeleton } from '../ui/Skeleton';
-import { Tabs } from '../ui/Tabs';
+import { Tabs, type TabDef } from '../ui/Tabs';
 import { toast } from '../ui/Toast';
 import { CardView } from './CardView';
 import { loadDashboard, useDashboard, useDashboardFailed, userChange } from './dashboardStore';
 import { cardOwner, useOwnerThreads } from './owners';
+import { PageView } from './PageView';
 import './dashboard.css';
 
 export { CardView } from './CardView';
+export { PageView } from './PageView';
 export { refusalText } from './dashboardStore';
 
 /** How often the ages of the cards are counted again while the page is open. */
 const CLOCK_MS = 60_000;
 const CARD_MIME = 'application/x-unimux-dashboard-card';
 const CARDS_TAB = 'cards';
+const NO_PAGES: readonly Page[] = [];
 
 const EXAMPLES: readonly MessageKey[] = [
   'Dodaj na pulpit kartę z liczbą otwartych PR-ów w tym projekcie, odświeżaną co godzinę',
@@ -156,7 +160,7 @@ function NoCards() {
   );
 }
 
-function Head({ count }: { count: number }) {
+function Head({ count = 0, pages = NO_PAGES, tab = CARDS_TAB, onTab }: { count?: number; pages?: readonly Page[]; tab?: string; onTab?: (id: string) => void }) {
   const { tr } = useI18n();
   return (
     <header className="dash-head">
@@ -164,9 +168,12 @@ function Head({ count }: { count: number }) {
       <Tabs
         className="dash-tabs"
         ariaLabel={tr('Pulpit')}
-        value={CARDS_TAB}
-        tabs={[{ id: CARDS_TAB, label: tr('Karty'), icon: 'dashboard', badge: count > 0 ? count : undefined, testId: 'dashboard-tab-cards' }]}
-        onChange={() => undefined}
+        value={tab}
+        tabs={[
+          { id: CARDS_TAB, label: tr('Karty'), icon: 'dashboard', badge: count > 0 ? count : undefined, testId: 'dashboard-tab-cards' },
+          ...pages.map((page): TabDef => ({ id: page.id, label: page.title, icon: page.kind === 'html' ? 'code-editor' : 'file', testId: `dashboard-tab-${page.id}` })),
+        ]}
+        onChange={(id) => onTab?.(id)}
       />
       <Button className="dash-scripts" variant="ghost" size="sm" icon="terminal" testId="dashboard-scripts" onClick={() => openSettings('dashboard')}>{tr('Skrypty')}</Button>
     </header>
@@ -194,14 +201,17 @@ function Notes({ dashboard }: { dashboard: Dashboard }) {
 
 /** Everything the page shows of a dashboard. */
 export function DashboardBody({ dashboard }: { dashboard: Dashboard }) {
-  const { cards } = dashboard;
+  const { cards, pages } = dashboard;
   const readOnly = dashboard.readOnly === true;
+  // Chosen once: a page that becomes the main one later does not take the user away from what they read.
+  const [tab, setTab] = useState(() => pages.find((p) => p.main)?.id ?? CARDS_TAB);
+  const page = pages.find((p) => p.id === tab);
   return (
     <>
-      <Head count={cards.length} />
+      <Head count={cards.length} pages={pages} tab={page ? page.id : CARDS_TAB} onTab={setTab} />
       <Notes dashboard={dashboard} />
       {/* While nothing can be written, agents cannot add cards either: no use telling the user to ask for one. */}
-      {cards.length > 0 ? <CardGrid cards={cards} readOnly={readOnly} /> : readOnly ? null : <NoCards />}
+      {page ? <PageView key={page.id} page={page} /> : cards.length > 0 ? <CardGrid cards={cards} readOnly={readOnly} /> : readOnly ? null : <NoCards />}
     </>
   );
 }
@@ -209,7 +219,7 @@ export function DashboardBody({ dashboard }: { dashboard: Dashboard }) {
 function Loading() {
   return (
     <>
-      <Head count={0} />
+      <Head />
       <div className="dash-grid" aria-busy="true">
         {[0, 1, 2, 3].map((i) => <Skeleton key={i} height={136} radius="lg" />)}
       </div>

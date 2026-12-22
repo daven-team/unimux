@@ -254,6 +254,10 @@ describe('dashboardStore', () => {
     await mounted.unmount();
     mounted = null;
     expect(listeners.size).toBe(0);
+    // What changed while nobody listened is unknown: the next opening starts from a new read.
+    get.mockImplementation(() => new Promise(() => undefined));
+    mounted = await mount(h(Probe, {}));
+    expect(shown()).toBe('none');
   });
   it('reads again when a change comes during a read, and never goes back', async () => {
     const answers: ((d: Dashboard) => void)[] = [];

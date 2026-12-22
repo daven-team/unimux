@@ -1,5 +1,5 @@
 // The dashboard snapshot of the window (1.3.0, plan 11). It is read when the page opens and after every `dashboard:changed`
-// with a newer revision; nothing listens or runs while the page is closed.
+// with a newer revision; nothing listens, runs or is kept while the page is closed.
 import { useSyncExternalStore } from 'react';
 import type { Dashboard, Refusal, RefusalCode, UserChange } from '../../../shared/dashboard';
 import type { MessageKey } from '../../../shared/i18n';
@@ -19,8 +19,9 @@ function publish(): void {
   for (const listener of listeners) listener();
 }
 
-/** Takes an answer, unless a newer one is here already. */
+/** Takes an answer, unless a newer one is here already or the page was closed meanwhile. */
 function take(next: Dashboard): void {
+  if (listeners.size === 0) return;
   if (!dashboard || next.revision >= dashboard.revision) dashboard = next;
   failed = false;
   publish();
@@ -61,6 +62,8 @@ function subscribe(listener: () => void): () => void {
     if (listeners.size > 0) return;
     stopListening?.();
     stopListening = null;
+    // Changes are not heard from here on, and the next opening picks its first tab from what it reads.
+    dashboard = null;
   };
 }
 

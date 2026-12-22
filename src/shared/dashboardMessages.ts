@@ -21,6 +21,11 @@ export const dashboardMessages = {
   'Postęp: {percent}%': ['Progress: {percent}%', 'Fortschritt: {percent} %', 'Progreso: {percent} %', 'Progression : {percent} %', 'Progresso: {percent}%'],
   'ze skryptu': ['from a script', 'aus einem Skript', 'de un script', 'd’un script', 'de um script'],
   'Treść z wyniku skryptu: zwykły tekst, linki nie działają': ['The output of a script: plain text, links do not work', 'Ausgabe eines Skripts: reiner Text, Links funktionieren nicht', 'Resultado de un script: texto sin formato, los enlaces no funcionan', 'Résultat d’un script : texte brut, les liens ne fonctionnent pas', 'Resultado de um script: texto simples, as ligações não funcionam'],
+  // The pages agents write.
+  'Strona od {owner}': ['Page by {owner}', 'Seite von {owner}', 'Página de {owner}', 'Page de {owner}', 'Página de {owner}'],
+  'Obraz: {alt}': ['Image: {alt}', 'Bild: {alt}', 'Imagen: {alt}', 'Image : {alt}', 'Imagem: {alt}'],
+  'Obraz: {alt} (kliknij, aby otworzyć w przeglądarce)': ['Image: {alt} (click to open in the browser)', 'Bild: {alt} (klicken, um es im Browser zu öffnen)', 'Imagen: {alt} (haz clic para abrirla en el navegador)', 'Image : {alt} (cliquez pour l’ouvrir dans le navigateur)', 'Imagem: {alt} (clique para abrir no navegador)'],
+  'Ta wersja unimux nie pokazuje stron HTML.': ['This version of unimux does not show HTML pages.', 'Diese Version von unimux zeigt keine HTML-Seiten an.', 'Esta versión de unimux no muestra páginas HTML.', 'Cette version d’unimux n’affiche pas les pages HTML.', 'Esta versão do unimux não mostra páginas HTML.'],
   // An empty dashboard and what to ask for.
   'Pulpit jest pusty': ['The dashboard is empty', 'Das Dashboard ist leer', 'El panel está vacío', 'Le tableau de bord est vide', 'O painel está vazio'],
   'Karty dodają agenci. Poproś agenta w czacie albo w komórce, na przykład:': ['Agents add the cards. Ask an agent in a chat or a cell, for example:', 'Agenten fügen die Karten hinzu. Bitte einen Agenten im Chat oder in einer Zelle, zum Beispiel:', 'Los agentes añaden las tarjetas. Pídeselo a un agente en un chat o en una celda, por ejemplo:', 'Les agents ajoutent les cartes. Demandez à un agent dans un chat ou une cellule, par exemple :', 'Os agentes adicionam os cartões. Peça a um agente num chat ou numa célula, por exemplo:'],

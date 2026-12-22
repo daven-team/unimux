@@ -1,9 +1,9 @@
-// Who added a card, as the user knows them: a cell by its label, a conversation by its title, an agent by its name, with the
+// Who added a card or a page, as the user knows them: a cell by its label, a conversation by its title, an agent by its name, with the
 // provider whose mark the card shows. Conversations are read only while a card belongs to one or to an agent.
 import { useEffect, useState } from 'react';
 import { cellLabel } from '../../../shared/agentWork';
 import type { ChatThread } from '../../../shared/chat';
-import type { Card } from '../../../shared/dashboard';
+import type { OwnerKind } from '../../../shared/dashboard';
 import type { MessageKey } from '../../../shared/i18n';
 import { cellShell, shownProfileName } from '../../../shared/profiles';
 import { providerDisplayName, type ProviderId } from '../../../shared/providers';
@@ -16,12 +16,14 @@ export interface CardOwner {
   provider: ProviderId | null;
 }
 
+/** What tells the owner of a card or a page. */
+type Owned = { ownerKind: OwnerKind; ownerId: string };
 type OwnerThread = Pick<ChatThread, 'id' | 'title' | 'agentRef' | 'provider' | 'updatedAt'>;
 
 const BUILTIN = 'builtin:';
 
 export function cardOwner(
-  card: Pick<Card, 'ownerKind' | 'ownerId'>, s: AppState, sessionTitles: Readonly<Record<string, string>>, threads: readonly OwnerThread[],
+  card: Owned, s: AppState, sessionTitles: Readonly<Record<string, string>>, threads: readonly OwnerThread[],
   tr: (key: MessageKey) => string,
 ): CardOwner {
   const { ownerKind, ownerId } = card;
@@ -50,8 +52,8 @@ export function cardOwner(
 
 const NONE: readonly ChatThread[] = [];
 
-/** The conversations that own cards need, kept up to date; none are read when every card belongs to a cell. */
-export function useOwnerThreads(cards: readonly Card[]): readonly ChatThread[] {
+/** The conversations the names of the owners need, kept up to date; none are read when cells own everything. */
+export function useOwnerThreads(cards: readonly Owned[]): readonly ChatThread[] {
   const needed = cards.some((card) => card.ownerKind !== 'cell' && !card.ownerId.startsWith(BUILTIN));
   const [threads, setThreads] = useState<readonly ChatThread[]>(NONE);
   useEffect(() => {
