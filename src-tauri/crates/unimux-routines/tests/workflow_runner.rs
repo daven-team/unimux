@@ -539,7 +539,8 @@ async fn a_run_of_a_newer_unimux_is_shown_read_only() {
     let steps = json!([{ "kind": "teleport", "id": "t" }]);
     let open = json!({ "version": 2, "runId": "open", "workflowId": "w", "projectId": "p", "steps": steps, "status": "dreaming", "startedAt": 7 });
     std::fs::write(file("open"), open.to_string()).unwrap();
-    let mut ended = json!({ "version": 2, "runId": "ended", "workflowId": "other", "status": "completed", "startedAt": 5, "endedAt": 6 });
+    let mut ended =
+        json!({ "version": 2, "runId": "ended", "workflowId": "other", "status": "completed", "startedAt": 5, "endedAt": 6 });
     std::fs::write(file("ended"), ended.to_string()).unwrap();
     let (r, d) = runner_in(dir.path());
     r.resume_all().await;
