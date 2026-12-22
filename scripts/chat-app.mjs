@@ -1,0 +1,187 @@
+// The app with Agent mode on and the fake provider CLIs, for the scripts that check the chat in the real app: the check build
+// on a scratch data dir and home with one empty project. `chat` drives `window.mc.chat` (verify-chat-backend.mjs,
+// perf-chat.mjs), `ui` what the user sees (verify-chat.mjs, perf-chat.mjs). Everything the page's `chat` port brings is kept
+// in `window.__chatBatches` as `{ at, seq, threads }` (`at` in ms of the page).
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { seedState } from './chat-seed.mjs';
+import { fakeProvidersDir } from './fake-providers.mjs';
+import { connectPage, freePort, launchApp, waitFor } from './tauri-app.mjs';
+import { tid, tidStart } from './testids.mjs';
+
+const js = JSON.stringify;
+const SCENARIOS = resolve(import.meta.dirname, '../src-tauri/crates/unimux-fakeagents/scenarios/fake-claude');
+
+/** Makes the folders and the saved state in `scratch`; `agentMode` and `settings`: what differs from the defaults. */
+export function seedChatApp(scratch, { agentMode = {}, settings = {} } = {}) {
+  const dataDir = join(scratch, 'data');
+  const project = join(scratch, 'project');
+  mkdirSync(project, { recursive: true });
+  const { projectId } = seedState(dataDir, { projectPath: project, settings: { ...settings, agentMode } });
+  return { scratch, dataDir, project, projectId };
+}
+
+/**
+ * The scenario `name` of the fake Claude at `rate` words a second, as a file for `UNIMUX_FAKE_SCENARIO_FILE`, and the text of
+ * its answer.
+ */
+export function pacedScenario(dir, name, rate) {
+  const { steps, ...turn } = JSON.parse(readFileSync(join(SCENARIOS, `${name}.jsonl`), 'utf8'));
+  const file = join(dir, `${name}-${rate}.jsonl`);
+  writeFileSync(file, `${js({ ...turn, steps: [{ rate }, ...steps.filter((step) => !step.rate)] })}\n`);
+  return { file, text: steps.flatMap((step) => step.text ?? []).join('') };
+}
+
+/**
+ * Makes Claude's session `id` one that can be resumed. The harness takes CLAUDE_CONFIG_DIR away, so fake-claude saves no
+ * transcript, and Claude is not asked to resume a session without the file of it.
+ */
+export function saveClaudeSession(scratch, id) {
+  const transcripts = join(scratch, 'home', '.claude', 'projects', 'chat-check');
+  mkdirSync(transcripts, { recursive: true });
+  writeFileSync(join(transcripts, `${id}.jsonl`), '{}\n');
+}
+
+/** Runs before the page's own scripts: the port arrives once per page load. */
+const KEEP_BATCHES = `(() => {
+  window.__chatBatches = [];
+  window.addEventListener('message', (e) => {
+    const port = e.source === window && e.data === 'mc:chat-port' && e.ports[0];
+    if (!port) return;
+    port.addEventListener('message', (m) => window.__chatBatches.push({ at: performance.now(), ...m.data }));
+    port.start();
+    window.__chatPort = true;
+  });
+})()`;
+
+/** Starts the app on `seed` and waits until its page can chat; `onChild` gets the process before anything can fail. */
+export async function startChatApp(seed, { env = {}, onChild = () => {} } = {}) {
+  const fakes = await fakeProvidersDir();
+  const port = await freePort();
+  const child = launchApp({
+    dataDir: seed.dataDir, scratch: seed.scratch, port,
+    extraEnv: { MC_FEATURES: 'agentMode=on,providers=on', MC_FAKE_PROVIDERS: fakes, ...env },
+  });
+  onChild(child);
+  const page = await connectPage(port, { timeoutMs: 60000 });
+  await page.send('Page.enable');
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: KEEP_BATCHES });
+  await page.send('Page.reload');
+  await waitFor(page, 'window.__chatPort === true && window.__mc?.useStore?.getState?.().ready === true', 60000, 'the chat port of the page');
+  return { child, page, chat: chatOf(page, seed.projectId), ui: uiOf(page) };
+}
+
+/** `window.mc.chat` from here. `call` throws the error of an answer that is not `ok`. */
+function chatOf(page, projectId) {
+  const call = async (method, ...args) => {
+    const answer = await page.evaluate(`window.mc.chat.${method}(...${js(args)})`);
+    if (answer?.ok === false) throw new Error(`chat.${method}: ${js(answer)}`);
+    return answer;
+  };
+  return {
+    call,
+    /** A new thread of `provider`, shown in this window: only the shown thread streams its text. */
+    async thread(provider, { visible = true } = {}) {
+      const { thread } = await call('start', { projectId, provider, permission: 'ask' });
+      if (visible) await call('visible', thread.id);
+      return thread.id;
+    },
+    send: (thread, text, mode = 'queue') => call('send', thread, { text, attachments: [] }, mode),
+    /** Where the batches are now: events are looked for from here on. */
+    mark: () => page.evaluate('window.__chatBatches.length'),
+    /** The events of `thread` since `mark`, once `ready(events)` (a function that runs in the page) is true. */
+    async until(thread, mark, ready, label, timeoutMs = 30000) {
+      const events = `window.__chatBatches.slice(${mark}).flatMap((b) => b.threads).filter((t) => t.threadId === ${js(thread)}).flatMap((t) => t.events)`;
+      return waitFor(page, `(() => { const events = ${events}; return (${ready})(events) ? events : null; })()`, timeoutMs, label);
+    },
+  };
+}
+
+/** The chat as the user works with it: clicks, keys and text on the page, and the model behind the messages (`threadModel.ts`). */
+function uiOf(page) {
+  const has = (selector) => `!!document.querySelector(${js(selector)})`;
+  const ui = {
+    see: (selector, label, timeoutMs = 15000) => waitFor(page, has(selector), timeoutMs, label),
+    gone: (selector, label, timeoutMs = 15000) => waitFor(page, `!${has(selector)}`, timeoutMs, `no ${label}`),
+    has: (selector) => page.evaluate(has(selector)),
+    text: (selector) => page.evaluate(`document.querySelector(${js(selector)})?.textContent ?? null`),
+    click: (selector) => page.evaluate(`(() => {
+      const el = document.querySelector(${js(selector)});
+      if (!el) throw new Error('nothing to click at ' + ${js(selector)});
+      if (el.disabled) throw new Error('disabled: ' + ${js(selector)});
+      el.click();
+      return true;
+    })()`),
+    async press(key, windowsVirtualKeyCode) {
+      const params = { key, code: key, windowsVirtualKeyCode, nativeVirtualKeyCode: windowsVirtualKeyCode };
+      await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...params });
+      await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...params });
+    },
+
+    /** Goes to Agent mode, if it is not in front, and waits for the list of agents. */
+    async openAgentMode() {
+      const toAgent = tid('mode-switch-agent');
+      await ui.see(toAgent, 'the mode switch', 60000);
+      if (!(await page.evaluate(`document.querySelector(${js(toAgent)}).getAttribute('aria-checked') === 'true'`))) await ui.click(toAgent);
+      await ui.see(tid('agent-main'), 'the Agent workspace', 30000);
+      await ui.see(tid('agent-item-builtin-claude'), 'Claude in the list of agents', 30000);
+    },
+    /** Shows a thread of Claude from the list. */
+    async openThread(thread) {
+      await ui.click(tid('agent-item-builtin-claude'));
+      await ui.see(tid(`thread-item-${thread}`), 'the thread in the list');
+      await ui.click(tid(`thread-item-${thread}`));
+      await ui.shown(thread);
+    },
+    /** Waits until the tab of `thread` (without one: of any thread) is the active one, and gives the id of the thread. */
+    shown: (thread = null, timeoutMs = 15000) => waitFor(page, `(() => {
+      const id = document.querySelector('[data-kind="thread"][aria-selected="true"]')?.dataset.testid.slice('thread-tab-'.length);
+      return id && (${js(thread)} ?? id) === id ? id : null;
+    })()`, timeoutMs, 'the tab of the thread'),
+    /** Starts a new thread of Claude with its first message, and gives its id. */
+    async newThread(text) {
+      await ui.click(tid('agent-item-builtin-claude'));
+      await ui.click(tid('thread-new'));
+      await ui.gone('[data-kind="thread"][aria-selected="true"]', 'active thread tab');
+      await ui.say(text);
+      return ui.shown();
+    },
+
+    /** Types into the composer. */
+    async write(text) {
+      const composer = js(tid('chat-composer'));
+      await ui.see(tid('chat-composer'), 'the composer');
+      await page.evaluate(`(document.querySelector(${composer}).focus(), true)`);
+      await page.send('Input.insertText', { text });
+      await waitFor(page, `document.querySelector(${composer})?.value === ${js(text)}`, 5000, 'the text in the composer');
+    },
+    async say(text) {
+      await ui.write(text);
+      await ui.click(tid('chat-send'));
+    },
+    /** What the next message does while the agent works: 'queue' or 'steer'. */
+    async chooseMode(mode) {
+      const option = `document.querySelectorAll(${js(`${tid('chat-mode-toggle')} [role="radio"]`)})[${mode === 'steer' ? 1 : 0}]`;
+      await waitFor(page, `!!${option}`, 15000, `the option to ${mode}`);
+      await page.evaluate(`(${option}.click(), true)`);
+      await waitFor(page, `${option}.getAttribute('aria-checked') === 'true'`, 5000, `the choice to ${mode}`);
+    },
+    /** Waits for a request of the agent other than `after`, and gives its id. */
+    request: (after = null) => waitFor(page, `[...document.querySelectorAll(${js(tidStart('approval-card-'))})]
+      .map((card) => card.dataset.testid.slice('approval-card-'.length)).find((id) => id !== ${js(after)})`, 30000, 'a request of the agent'),
+
+    /**
+     * What the window holds of `thread`: `{ entries, queue, working }`, once `ready(model, arg)` is true. `ready` runs in the
+     * page: it sees nothing of the script but `arg`.
+     */
+    model: (thread, label, ready, arg = null, timeoutMs = 30000) => waitFor(page, `(() => {
+      const { order, entries, queue, working } = window.__mc.chatWire.store(${js(thread)}).get();
+      const model = { entries: order.map((key) => entries.get(key)), queue, working };
+      return (${ready})(model, ${js(arg)}) ? model : null;
+    })()`, timeoutMs, label),
+    /** The model once `count` turns of the thread are over. */
+    turns: (thread, count) => ui.model(thread, `the end of turn ${count}`,
+      (m, n) => !m.working && m.entries.filter((e) => e.kind === 'turnEnd').length >= n, count),
+  };
+  return ui;
+}

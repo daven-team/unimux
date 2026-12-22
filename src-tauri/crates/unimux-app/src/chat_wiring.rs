@@ -20,6 +20,7 @@ use unimux_chat::acp::signin;
 use unimux_chat::claude::approval::not_running;
 use unimux_chat::{AgentLaunchSpec, AgentModeSettings, ChatDeps, ChatService, McpGrant, SessionClaims, ThreadId};
 use unimux_core::features::FeatureId;
+use unimux_core::i18n::translate;
 use unimux_core::usage::UsageSink;
 use unimux_mcp::approval::{ApprovalBridge, thread_key};
 use unimux_mcp::catalog::McpClientKind;
@@ -358,6 +359,11 @@ impl ChatDeps for AppChatDeps {
     /// The setting of the CLI cells' automatic "continue" (on unless turned off).
     fn auto_continue_after_login_change(&self) -> bool {
         self.read_settings(|s| s.and_then(|s| s.get("resumeAfterLoginChange")) != Some(&Value::Bool(false)))
+    }
+
+    fn tr(&self, key: &str, params: &[(&str, &str)]) -> String {
+        let language = self.ctx.upgrade().map(|ctx| crate::lifecycle::language(&ctx));
+        translate(language.as_deref().unwrap_or("en"), key, params)
     }
 }
 

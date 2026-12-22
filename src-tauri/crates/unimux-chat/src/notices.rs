@@ -30,6 +30,10 @@ pub const FOLDER_NOT_TRUSTED: &str =
 /// `{provider}`.
 pub const NO_APPROVALS: &str = "{provider} nie pyta o zgodę: ten wątek działa z pełnym dostępem.";
 
+/// The title of a branch in the parent's words. `{title}`.
+pub const BRANCH_TITLE: &str = "{title} (gałąź)";
+pub const BRANCH_KEEPS_FILES: &str = "Gałąź nie cofa zmian w plikach.";
+
 /// Approval option labels the adapters create.
 pub const ALLOW_ONCE: &str = "Zezwól raz";
 pub const ALLOW_SESSION: &str = "Zezwalaj w tej sesji";
@@ -59,6 +63,8 @@ pub const CHAT_KEYS: &[&str] = &[
     SESSION_EXPIRED,
     FOLDER_NOT_TRUSTED,
     NO_APPROVALS,
+    BRANCH_TITLE,
+    BRANCH_KEEPS_FILES,
     ALLOW_ONCE,
     ALLOW_SESSION,
     ALLOW_ALWAYS,

@@ -5,7 +5,7 @@
 //! `session/load` and `session/prompt`: a turn ends only after its last update.
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -34,6 +34,7 @@ use crate::adapter::{
 };
 use crate::event::{ApprovalOption, FailKind, NoticeLevel, OptionKind, SessionEndReason, ThreadEvent, TurnOrigin, TurnStatus};
 use crate::factory::AdapterContext;
+use crate::footprint::serialized;
 use crate::hosts::{HostKey, env_hash};
 use crate::ids::{RequestId, ThreadId, TurnId};
 use crate::notices;
@@ -125,6 +126,8 @@ struct Shared {
     long_lines: AtomicU64,
     /// Lines that are not JSON objects (agents print banners and warnings).
     other_lines: AtomicU64,
+    /// What the reader of stdout holds.
+    line_bytes: AtomicUsize,
     closed: AtomicBool,
 }
 
@@ -471,6 +474,14 @@ impl Route {
         }
     }
 
+    /// The bytes of the requests, held prompts and items that are not finished.
+    fn buffered_bytes(&self) -> usize {
+        let state = self.state.lock();
+        let pending: usize = state.pending.values().map(|p| p.call.capacity() + serialized(&p.options)).sum();
+        let held: usize = state.held.iter().map(|p| p.input.text.capacity() + serialized(&p.request.params)).sum();
+        pending + held + state.mapper.buffered_bytes()
+    }
+
     fn crashed(&self) {
         let mut state = self.state.lock();
         state.pending.clear();
@@ -492,6 +503,7 @@ fn incoming<R: AsyncRead + Send + Unpin + 'static>(
         loop {
             let line = reader.next_line().await;
             shared.long_lines.store(reader.skipped(), Ordering::Relaxed);
+            shared.line_bytes.store(reader.buffered_bytes(), Ordering::Relaxed);
             // A read error is the end of the pipe: the process is gone.
             let line = line?.ok()?;
             if line.trim_start().starts_with('{') && serde_json::from_str::<serde::de::IgnoredAny>(&line).is_ok() {
@@ -1076,6 +1088,12 @@ impl ProviderAdapter for AcpAdapter {
             lines.push(format!("stderr:\n{}", child.handle.stderr_tail()));
         }
         lines.join("\n")
+    }
+
+    fn footprint(&self) -> usize {
+        let Some(Session { host, route, .. }) = &self.session else { return 0 };
+        let stderr = host.child.as_ref().map_or(0, |c| c.handle.buffered_bytes());
+        stderr + host.shared.line_bytes.load(Ordering::Relaxed) + route.buffered_bytes()
     }
 }
 

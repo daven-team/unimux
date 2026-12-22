@@ -1,0 +1,152 @@
+//! The rules of the thread list: how many threads an agent may keep open, when an idle thread is archived and what a thread
+//! is called. Pure; `service.rs` and `actor.rs` apply them.
+use crate::adapter::ChatErrorCode;
+pub use crate::event::TitleSource;
+use crate::store::is_live;
+use crate::thread::ChatThread;
+
+/// Threads an agent may have open (not archived) at a time.
+pub const MAX_OPEN_PER_AGENT: usize = 50;
+/// Of these, the ones other agents started.
+pub const MAX_OPEN_AGENT_STARTED: usize = 8;
+/// The longest title made from a message, in characters.
+const TITLE_CHARS: usize = 60;
+const DAY_MS: i64 = 86_400_000;
+
+/// What the rules need to know about a thread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ThreadFacts<'a> {
+    pub id: &'a str,
+    pub agent_ref: &'a str,
+    pub archived: bool,
+    pub started_by_agent: bool,
+    pub updated_at_ms: i64,
+    /// A turn runs, or the session starts or waits for the user.
+    pub busy: bool,
+    pub title_source: TitleSource,
+}
+
+impl<'a> From<&'a ChatThread> for ThreadFacts<'a> {
+    fn from(t: &'a ChatThread) -> Self {
+        ThreadFacts {
+            id: &t.id.0,
+            agent_ref: &t.agent_ref,
+            archived: t.archived,
+            started_by_agent: t.spawn.is_some(),
+            updated_at_ms: t.updated_at,
+            busy: is_live(t.status),
+            title_source: t.title_source,
+        }
+    }
+}
+
+/// Whether `agent_ref` may get one more thread: `CapReached` with `MAX_OPEN_PER_AGENT` open ones, `Refused` when an agent
+/// asks and `MAX_OPEN_AGENT_STARTED` of the open ones were started by agents.
+pub fn check_open_limit(threads: &[ThreadFacts], agent_ref: &str, started_by_agent: bool) -> Result<(), ChatErrorCode> {
+    let open = threads.iter().filter(|t| !t.archived && t.agent_ref == agent_ref);
+    if open.clone().count() >= MAX_OPEN_PER_AGENT {
+        return Err(ChatErrorCode::CapReached);
+    }
+    if started_by_agent && open.filter(|t| t.started_by_agent).count() >= MAX_OPEN_AGENT_STARTED {
+        return Err(ChatErrorCode::Refused);
+    }
+    Ok(())
+}
+
+/// The ids of the open threads that are not busy and were last used more than `days` days ago (`days == 0`: none).
+pub fn archive_due<'a>(threads: &'a [ThreadFacts<'a>], now_ms: i64, days: u32) -> Vec<&'a str> {
+    if days == 0 {
+        return Vec::new();
+    }
+    let max_age = i64::from(days) * DAY_MS;
+    let due = |t: &&ThreadFacts| !t.archived && !t.busy && now_ms.saturating_sub(t.updated_at_ms) > max_age;
+    threads.iter().filter(due).map(|t| t.id).collect()
+}
+
+/// The title a first message gives its thread: its first non-empty line with single spaces, cut to `TITLE_CHARS` characters
+/// ("..." included). Empty when the message has no text.
+pub fn title_from_message(text: &str) -> String {
+    let line = text.lines().find(|l| !l.trim().is_empty()).unwrap_or_default();
+    let title = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    if title.chars().count() <= TITLE_CHARS {
+        return title;
+    }
+    let start: String = title.chars().take(TITLE_CHARS - 3).collect();
+    format!("{}...", start.trim_end())
+}
+
+/// Whether a title from `incoming` may replace one from `current`: the user's word is final, a message only names a thread
+/// that has no title yet.
+pub fn next_title(current: TitleSource, incoming: TitleSource) -> bool {
+    match incoming {
+        TitleSource::User => true,
+        TitleSource::Agent => current != TitleSource::User,
+        TitleSource::Auto => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn facts(id: &str, agent_started: bool) -> ThreadFacts<'_> {
+        ThreadFacts {
+            id,
+            agent_ref: "builtin:claude",
+            archived: false,
+            started_by_agent: agent_started,
+            updated_at_ms: 0,
+            busy: false,
+            title_source: TitleSource::Auto,
+        }
+    }
+
+    #[test]
+    fn an_agent_has_at_most_50_open_threads() {
+        let ids: Vec<String> = (0..50).map(|i| format!("t{i}")).collect();
+        let mut open: Vec<_> = ids.iter().map(|i| facts(i, false)).collect();
+        assert_eq!(check_open_limit(&open[..49], "builtin:claude", false), Ok(()));
+        assert_eq!(check_open_limit(&open, "builtin:claude", false), Err(ChatErrorCode::CapReached));
+        assert_eq!(check_open_limit(&open, "builtin:codex", false), Ok(()));
+        open[0].archived = true;
+        assert_eq!(check_open_limit(&open, "builtin:claude", false), Ok(()));
+    }
+
+    #[test]
+    fn agents_may_keep_only_8_threads_they_started_open() {
+        let ids: Vec<String> = (0..8).map(|i| format!("a{i}")).collect();
+        let open: Vec<_> = ids.iter().map(|i| facts(i, true)).collect();
+        assert_eq!(check_open_limit(&open, "builtin:claude", true), Err(ChatErrorCode::Refused));
+        assert_eq!(check_open_limit(&open[1..], "builtin:claude", true), Ok(()));
+        assert_eq!(check_open_limit(&open, "builtin:claude", false), Ok(()));
+    }
+
+    #[test]
+    fn idle_threads_archive_after_the_set_days() {
+        let day = 86_400_000;
+        let old = facts("old", false);
+        let mut busy = facts("busy", false);
+        busy.busy = true;
+        let mut archived = facts("archived", false);
+        archived.archived = true;
+        let mut fresh = facts("fresh", false);
+        fresh.updated_at_ms = 13 * day;
+        let all = [old, busy, archived, fresh];
+        assert_eq!(archive_due(&all, 14 * day + 1, 14), vec!["old"]);
+        assert!(archive_due(&all, 400 * day, 0).is_empty());
+    }
+
+    #[test]
+    fn titles_come_from_the_first_message_and_never_replace_a_user_title() {
+        assert_eq!(title_from_message("\n  Fix   the login\nmore"), "Fix the login");
+        assert_eq!(title_from_message(&"x".repeat(60)), "x".repeat(60));
+        assert_eq!(title_from_message(&"ż".repeat(80)).chars().count(), 60);
+        assert!(title_from_message(&"ż".repeat(80)).ends_with("..."));
+        assert_eq!(title_from_message(" \n\t"), "");
+        assert!(next_title(TitleSource::Auto, TitleSource::Agent));
+        assert!(next_title(TitleSource::Agent, TitleSource::Agent));
+        assert!(!next_title(TitleSource::Agent, TitleSource::Auto));
+        assert!(!next_title(TitleSource::User, TitleSource::Agent));
+        assert!(next_title(TitleSource::User, TitleSource::User));
+    }
+}

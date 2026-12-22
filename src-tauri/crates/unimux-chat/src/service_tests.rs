@@ -3,7 +3,9 @@ use std::time::Duration;
 
 use crate::adapter::{AdapterCaps, ApprovalDecision, PermissionLevel, SendMode};
 use crate::event::{ThreadEvent, TurnOrigin, TurnStatus};
-use crate::testing::{FakeDeps, ScriptStep, agent_message_local, command_request, harness, input, pid, text_delta_local};
+use crate::testing::{
+    FakeDeps, ScriptStep, agent_message_local, command_completed_local, command_request, harness, input, pid, text_delta_local,
+};
 use crate::thread::{StartThreadRequest, ThreadFilter, ThreadStatus};
 
 #[tokio::test(start_paused = true)]
@@ -214,6 +216,32 @@ async fn archive_closes_the_thread_removes_its_files_and_revokes_its_token() {
     assert_eq!(h.deps.claims.owner_of("sess-a"), None);
 }
 
+#[tokio::test(start_paused = true)]
+async fn start_refuses_more_open_threads_than_an_agent_may_have() {
+    use crate::adapter::ChatErrorCode;
+    use crate::thread_rules::{MAX_OPEN_AGENT_STARTED, MAX_OPEN_PER_AGENT};
+
+    let h = harness(AdapterCaps::all());
+    let request = |origin| StartThreadRequest {
+        project_id: "p1".into(),
+        provider: Some(pid("claude")),
+        origin: Some(origin),
+        ..Default::default()
+    };
+    // Asked for at once: each counts the others, also while git makes their worktrees.
+    let by_agent = |_| h.svc.start(StartThreadRequest { worktree: true, ..request(TurnOrigin::Agent) });
+    let by_agent = futures::future::join_all((0..=MAX_OPEN_AGENT_STARTED).map(by_agent)).await;
+    let refused: Vec<_> = by_agent.iter().filter_map(|r| r.as_ref().err()).map(|e| e.code).collect();
+    assert_eq!(refused, [ChatErrorCode::Refused]);
+    for _ in MAX_OPEN_AGENT_STARTED..MAX_OPEN_PER_AGENT {
+        h.svc.start(request(TurnOrigin::User)).await.unwrap();
+    }
+    assert_eq!(h.svc.start(request(TurnOrigin::User)).await.unwrap_err().code, ChatErrorCode::CapReached);
+    // An archived thread makes room.
+    h.svc.archive(&by_agent[0].as_ref().unwrap().id, true).await.unwrap();
+    h.svc.start(request(TurnOrigin::User)).await.unwrap();
+}
+
 /// A live thread in the middle of a turn.
 async fn working_thread(h: &crate::testing::Harness) -> crate::ids::ThreadId {
     h.factory.push_turn(vec![ScriptStep::Hold]);
@@ -296,4 +324,206 @@ async fn an_approval_call_ends_with_its_session_and_its_card_with_the_call() {
     h.settle().await;
     h.svc.close(&t).await.unwrap();
     assert_eq!(call.await.unwrap()["behavior"], "deny");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_5000_event_session_stays_under_2_mb() {
+    use crate::event::ItemBody;
+    use crate::ids::ThreadId;
+
+    let h = harness(AdapterCaps::all());
+    h.factory.set_footprint(131_072); // a full 64 KB stderr ring plus a 64 KB line buffer
+    let mut steps = Vec::new();
+    for _ in 0..2_000 {
+        steps.push(ScriptStep::Emit(text_delta_local("m1", &"w".repeat(100))));
+    }
+    steps.push(ScriptStep::Emit(agent_message_local("m1", &"w".repeat(200_000))));
+    for i in 0..1_000 {
+        steps.push(ScriptStep::Emit(command_completed_local(&format!("c{i}"), &"o".repeat(16 * 1024))));
+    }
+    for _ in 0..1_999 {
+        steps.push(ScriptStep::Emit(text_delta_local("m2", &"r".repeat(100))));
+    }
+    assert_eq!(steps.len(), 5_000);
+    steps.push(ScriptStep::Hold);
+    h.factory.push_turn(steps);
+    let t = h.started_thread().await;
+    h.svc.send(&t.id, input("go"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    // All 5000 went through the actor; the wire joined the deltas of one item, so their text is counted.
+    let (mut streamed, mut commands) = (0, 0);
+    for event in h.events(&t.id) {
+        match event {
+            ThreadEvent::TextDelta { text, .. } => streamed += text.len(),
+            ThreadEvent::ItemCompleted { item } if matches!(item.body, ItemBody::Command { .. }) => commands += 1,
+            _ => {}
+        }
+    }
+    assert_eq!((streamed, commands), (3_999 * 100, 1_000));
+    let mid = h.svc.session_footprint(&t.id);
+    assert!(mid > 131_072, "the measure includes the adapter buffers: {mid}");
+    assert!(mid < 2_097_152, "mid-turn footprint {mid} bytes (16 MB of command output passed through)");
+    h.factory.release_hold(TurnStatus::Completed);
+    h.settle().await;
+    let after = h.svc.session_footprint(&t.id);
+    assert!(after < mid, "open item text is dropped at turn end: {after} vs {mid}");
+    assert_eq!(h.svc.session_footprint(&ThreadId("unknown".into())), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_footprint_counts_the_queue_and_open_approvals() {
+    let h = harness(AdapterCaps::all());
+    let t = h.thread_waiting_for_approval().await.id;
+    let waiting = h.svc.session_footprint(&t);
+    assert!(waiting > 0, "the open request");
+    h.svc.send(&t, input(&"q".repeat(10_000)), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let queued = h.svc.session_footprint(&t);
+    assert!(queued >= waiting + 10_000, "{queued} vs {waiting}");
+    h.svc.close(&t).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.svc.session_footprint(&t), 0, "no actor, nothing held");
+}
+
+/// A thread titled `Prices` with two answered turns in session `s-1`.
+async fn thread_of_two_turns(h: &crate::testing::Harness) -> crate::ids::ThreadId {
+    let answer = |text| vec![ScriptStep::Emit(agent_message_local("m", text)), ScriptStep::EndTurn(TurnStatus::Completed)];
+    h.factory.push_turn(answer("answer one"));
+    h.factory.push_turn(answer("answer two"));
+    h.factory.set_session_id("s-1");
+    let t = h.started_thread().await.id;
+    for text in ["question one", "question two"] {
+        h.svc.send(&t, input(text), SendMode::Queue).await.unwrap();
+        h.settle().await;
+    }
+    h.svc.rename(&t, "Prices".into()).await.unwrap();
+    t
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_branch_from_the_end_forks_the_provider_session() {
+    use crate::adapter::ChatErrorCode;
+    use crate::event::TitleSource;
+    use crate::ids::{ItemId, ThreadId};
+
+    let h = harness(AdapterCaps::all());
+    let parent = thread_of_two_turns(&h).await;
+    let b = h.svc.branch(&parent, None).await.unwrap();
+    h.svc.set_visible("main", Some(b.id.clone()));
+    h.settle().await;
+    assert_eq!((b.title.as_str(), b.title_source, b.status), ("Prices (gałąź)", TitleSource::Auto, ThreadStatus::Idle));
+    assert_eq!((b.parent_thread_id.as_deref(), b.provider_session_id.as_deref()), (Some(parent.0.as_str()), None));
+    assert_eq!(b.branch_from_item_id, Some(format!("{parent}:2:1")));
+    let page = h.svc.read(&b.id, None).await.unwrap();
+    assert!(
+        matches!(&page.events[..], [e] if matches!(&e.event, ThreadEvent::Notice { key, .. } if key == "Gałąź nie cofa zmian w plikach."))
+    );
+
+    h.factory.set_session_id("s-2");
+    h.svc.send(&b.id, input("go on"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.calls()[3..], ["start:fork=s-1", "send:queue:go on"]);
+    assert!(!h.dir.path().join(format!("chat/branches/{}.json", b.id)).exists());
+    // The parent keeps its session, the branch goes on in its own.
+    assert_eq!(h.thread(&parent).provider_session_id.as_deref(), Some("s-1"));
+    assert_eq!(h.thread(&b.id).provider_session_id.as_deref(), Some("s-2"));
+    assert_eq!(h.thread(&b.id).title, "Prices (gałąź)");
+    h.svc.close(&b.id).await.unwrap();
+    h.svc.send(&b.id, input("more"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.calls().last().unwrap(), "send:queue:more");
+    assert!(h.calls().contains(&"start:resume=s-2".to_string()));
+
+    let missing = h.svc.branch(&parent, Some(ItemId("gone".into()))).await.unwrap_err();
+    assert_eq!(missing.code, ChatErrorCode::Refused);
+    assert_eq!(h.svc.branch(&ThreadId("nope".into()), None).await.unwrap_err().code, ChatErrorCode::UnknownThread);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_branch_from_an_older_message_hands_over_what_was_said_until_then() {
+    use crate::ids::ItemId;
+
+    let h = harness(AdapterCaps::all());
+    let parent = thread_of_two_turns(&h).await;
+    let b = h.svc.branch(&parent, Some(ItemId(format!("{parent}:1:1")))).await.unwrap().id;
+    h.svc.set_visible("main", Some(b.clone()));
+    // The packet stays until the provider answers: this first message never gets there.
+    h.factory.push_turn(vec![ScriptStep::DieOnSend]);
+    h.svc.send(&b, input("lost"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    h.svc.send(&b, input("another way"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    h.svc.send(&b, input("next"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let calls = h.calls();
+    assert_eq!((calls[3].as_str(), calls[5].as_str(), calls.last().unwrap().as_str()), ("start", "start", "send:queue:next"));
+    let sent = &calls[6];
+    assert!(sent.contains("question one") && sent.contains("answer one") && !sent.contains("question two"), "{sent}");
+    assert!(sent.ends_with("## New message from the user\nanother way"));
+    // The thread shows only what the user wrote.
+    let shown = |e: &ThreadEvent| matches!(e, ThreadEvent::UserMessage { text, .. } if text == "another way");
+    assert!(h.events(&b).iter().any(shown));
+
+    // A branch of the branch also knows what the branch started with.
+    let page = h.svc.read(&b, None).await.unwrap();
+    let id = |e: &crate::thread::PersistedEvent| match &e.event {
+        ThreadEvent::UserMessage { item_id, text, .. } if text == "another way" => Some(item_id.clone()),
+        _ => None,
+    };
+    let c = h.svc.branch(&b, page.events.iter().find_map(id)).await.unwrap().id;
+    h.svc.send(&c, input("third"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let sent = h.calls().pop().unwrap();
+    assert!(sent.contains("question one") && sent.contains("another way") && !sent.contains("question two"), "{sent}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_branch_never_brings_what_its_parent_said_later() {
+    let h = harness(AdapterCaps::all());
+    let parent = thread_of_two_turns(&h).await;
+    let b = h.svc.branch(&parent, None).await.unwrap().id;
+    h.svc.send(&parent, input("question three"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    h.svc.send(&b, input("go on"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let calls = h.calls();
+    assert_eq!(calls[4], "start");
+    assert!(calls[5].contains("answer two") && !calls[5].contains("question three"), "{}", calls[5]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_session_that_cannot_be_forked_is_handed_over() {
+    let h = harness(AdapterCaps::all());
+    let parent = thread_of_two_turns(&h).await;
+    let b = h.svc.branch(&parent, None).await.unwrap().id;
+    h.factory.fail_forks();
+    h.svc.send(&b, input("go on"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let calls = h.calls();
+    assert_eq!(calls[3..5], ["start:fork=s-1", "start"]);
+    assert!(calls[5].contains("answer two") && calls[5].ends_with("\ngo on"));
+    assert_eq!(h.thread(&b).status, ThreadStatus::Idle);
+
+    // A provider that cannot fork is not asked to.
+    h.factory.set_caps(AdapterCaps { fork: false, ..AdapterCaps::all() });
+    let b = h.svc.branch(&parent, None).await.unwrap().id;
+    h.svc.send(&b, input("again"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.calls()[6], "start");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_branch_during_a_turn_hands_over_what_was_said_so_far() {
+    let h = harness(AdapterCaps::all());
+    let parent = thread_of_two_turns(&h).await;
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    h.svc.send(&parent, input("question three"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    // The question is not on the disk yet.
+    let b = h.svc.branch(&parent, None).await.unwrap().id;
+    h.svc.send(&b, input("go on"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let calls = h.calls();
+    assert_eq!(calls[4], "start");
+    assert!(calls[5].contains("User: question three"), "{}", calls[5]);
 }

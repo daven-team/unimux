@@ -1,5 +1,5 @@
 //! The chat store under `<data>/chat` (contract 5.4): the thread index, the per-thread event logs, recovery after a hard
-//! stop, orphan cleanup and the archive sweep.
+//! stop and orphan cleanup.
 pub mod index;
 pub mod log;
 
@@ -14,8 +14,6 @@ pub use log::*;
 use crate::event::{SessionEndReason, ThreadEvent, TurnStatus};
 use crate::ids::ThreadId;
 use crate::thread::ThreadStatus;
-
-const DAY_MS: i64 = 86_400_000;
 
 /// The paths of the chat store; `root` is `<data>/chat`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,11 +61,17 @@ impl ChatDirs {
     pub fn bridge(&self, thread: &ThreadId) -> PathBuf {
         self.root.join(BRIDGE_DIR).join(format!("{}.token", thread.0))
     }
+
+    /// `<data>/chat/branches/<threadId>.json`, what a branch still owes its provider (`handoff.rs`).
+    pub fn branch(&self, thread: &ThreadId) -> PathBuf {
+        self.root.join(BRANCHES_DIR).join(format!("{}.json", thread.0))
+    }
 }
 
 const MCP_DIR: &str = "mcp";
 const PROMPTS_DIR: &str = "prompts";
 const BRIDGE_DIR: &str = "bridge";
+const BRANCHES_DIR: &str = "branches";
 
 pub(crate) fn log_file_name(thread: &ThreadId) -> String {
     format!("{}.jsonl", thread.0)
@@ -98,11 +102,11 @@ pub fn recover_open_turns(dirs: &ChatDirs, index: &ThreadIndex, now_ms: i64) -> 
 }
 
 /// Removes the `mcp/`, `prompts/` and `bridge/` files of threads that are not in `known` or are in `archived` (also
-/// leftover temp files of an interrupted write: the thread id is the file name up to the first dot). Returns the number
-/// of files removed.
+/// leftover temp files of an interrupted write: the thread id is the file name up to the first dot). An archived branch
+/// keeps its `branches/` file: it holds the conversation the branch starts with. Returns the number of files removed.
 pub fn cleanup_orphans(dirs: &ChatDirs, known: &HashSet<String>, archived: &HashSet<String>) -> usize {
     let mut removed = 0;
-    for sub in [MCP_DIR, PROMPTS_DIR, BRIDGE_DIR] {
+    for sub in [MCP_DIR, PROMPTS_DIR, BRIDGE_DIR, BRANCHES_DIR] {
         let Ok(entries) = std::fs::read_dir(dirs.root.join(sub)) else { continue };
         for entry in entries.flatten() {
             if !entry.file_type().map(|t| t.is_file()).unwrap_or(false) {
@@ -111,29 +115,13 @@ pub fn cleanup_orphans(dirs: &ChatDirs, known: &HashSet<String>, archived: &Hash
             let name = entry.file_name();
             let name = name.to_string_lossy();
             let id = name.split('.').next().unwrap_or_default();
-            if (!known.contains(id) || archived.contains(id)) && std::fs::remove_file(entry.path()).is_ok() {
+            let unused = !known.contains(id) || (archived.contains(id) && sub != BRANCHES_DIR);
+            if unused && std::fs::remove_file(entry.path()).is_ok() {
                 removed += 1;
             }
         }
     }
     removed
-}
-
-/// The threads not touched for `days` days that the sweep archives (`days == 0`: never). Archived threads and threads
-/// with a live status (`starting`, `resuming`, `working`, `needsYou`) are left alone. Oldest first.
-pub fn due_for_archive(index: &ThreadIndex, now_ms: i64, days: u32) -> Vec<ThreadId> {
-    if days == 0 {
-        return Vec::new();
-    }
-    let max_age = i64::from(days) * DAY_MS;
-    let mut due: Vec<_> = index
-        .all()
-        .into_iter()
-        .filter(|t| !t.archived && !is_live(t.status) && now_ms.saturating_sub(t.updated_at) >= max_age)
-        .map(|t| (t.updated_at, t.id))
-        .collect();
-    due.sort();
-    due.into_iter().map(|(_, id)| id).collect()
 }
 
 /// Runs a file operation again while it fails with an error another process causes for a moment (a sharing violation or
@@ -242,18 +230,16 @@ mod tests {
     }
 
     #[test]
-    fn orphan_files_are_removed_and_archive_is_due_after_days() {
+    fn files_of_unknown_and_archived_threads_are_removed() {
         let (dirs, t) = scratch();
-        for f in [dirs.mcp(&t), dirs.prompt(&t), dirs.bridge(&ThreadId("gone".into()))] {
+        let gone = ThreadId("gone".into());
+        for f in [dirs.mcp(&t), dirs.prompt(&t), dirs.branch(&t), dirs.bridge(&gone), dirs.branch(&gone)] {
             std::fs::create_dir_all(f.parent().unwrap()).unwrap();
             std::fs::write(f, b"x").unwrap();
         }
         let known = HashSet::from([t.0.clone()]);
-        assert_eq!(cleanup_orphans(&dirs, &known, &HashSet::new()), 1);
+        assert_eq!(cleanup_orphans(&dirs, &known, &HashSet::new()), 2);
         assert_eq!(cleanup_orphans(&dirs, &known, &known), 2);
-        let idx = ThreadIndex::load(&dirs);
-        idx.upsert(ChatThread { updated_at: 0, ..thread(&t.0) });
-        assert_eq!(due_for_archive(&idx, 15 * 86_400_000, 14), vec![t.clone()]);
-        assert!(due_for_archive(&idx, 15 * 86_400_000, 0).is_empty());
+        assert!(dirs.branch(&t).exists(), "an archived branch may still get its first message");
     }
 }

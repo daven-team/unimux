@@ -9,6 +9,8 @@ pub mod codex;
 pub mod diff;
 pub mod event;
 pub mod factory;
+mod footprint;
+pub mod handoff;
 pub mod hosts;
 pub mod ids;
 pub mod jsonrpc;
@@ -23,6 +25,7 @@ pub mod store;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod thread;
+pub mod thread_rules;
 pub mod wire;
 
 pub use adapter::*;

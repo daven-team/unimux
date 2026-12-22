@@ -55,6 +55,23 @@ describe('chat wire', () => {
     expect(d.store('t1').get().entries.get('a1')).toMatchObject({ item: { text: 'ABC' } });
   });
 
+  it('tells the most items a thread ever held', async () => {
+    frames.length = 0;
+    const d = createWireDispatcher(deps(pageOf(1, [])));
+    expect(d.stats()).toEqual({ heldItemsMax: 0 });
+    await d.setVisible('t1');
+    d.push(batch(1, ...messages('a', 20)));
+    drawFrames();
+    expect(d.stats()).toEqual({ heldItemsMax: 20 });
+    d.push(batch(2, ...messages('b', 400)));
+    drawFrames();
+    expect(d.stats()).toEqual({ heldItemsMax: 300 });
+    await d.setVisible('t2');
+    d.push({ seq: 3, threads: [{ threadId: 't2', events: messages('c', 5) }] });
+    drawFrames();
+    expect(d.stats()).toEqual({ heldItemsMax: 300 });
+  });
+
   it('tells Rust which thread is on screen', async () => {
     const dd = deps();
     const d = createWireDispatcher(dd);

@@ -13,12 +13,13 @@ import { openMenuAt } from '../ui/ContextMenu';
 import { IconButton } from '../ui/IconButton';
 import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
-import { useAgent, useAgentUi, type DraftThread } from './agentUi';
+import { branchThread, useAgent, useAgentUi, type DraftThread } from './agentUi';
 import { chatFailure } from './chatCall';
 import { chatErrorText } from './chatErrors';
 import { draftKey, useComposerContent } from './composerContent';
 import { composerField } from './composerField';
-import { lastTurn, modelChoices, PERMISSION_LABELS, permissionChoices } from './headerLogic';
+import { hasMessages, lastTurn, modelChoices, PERMISSION_LABELS, permissionChoices } from './headerLogic';
+import { canHandOver, openInTerminal } from './handover';
 import type { ThreadModel } from './threadModel';
 import { useThreadTitle } from './threadMarks';
 import { useThreadValue } from './threadStore';
@@ -187,6 +188,7 @@ function ThreadHeader({ thread, actions }: { thread: ChatThread; actions?: React
   const { tr, language } = useI18n();
   const title = useThreadTitle()(thread);
   const isReady = useThreadValue(thread.id, (m) => m.caps !== null);
+  const canBranch = useThreadValue(thread.id, hasMessages);
   const [isRenaming, setRenaming] = useState(false);
   /** The turn during which a change was made that the running session does not take. */
   const [changed, setChanged] = useState<{ in: string | null } | null>(null);
@@ -233,6 +235,15 @@ function ThreadHeader({ thread, actions }: { thread: ChatThread; actions?: React
       />
       <PermissionPicker level={thread.permission} onChange={(level) => void change(() => window.mc.chat.setPermission(thread.id, level), isLive)} />
       {actions}
+      {canHandOver(thread.provider) && (
+        <IconButton
+          icon="terminal"
+          label={tr('Otwórz w terminalu')}
+          disabled={!thread.providerSessionId}
+          testId="chat-open-terminal"
+          onClick={() => void openInTerminal(thread)}
+        />
+      )}
       <IconButton
         icon="more-horizontal"
         label={tr('Więcej')}
@@ -240,6 +251,7 @@ function ThreadHeader({ thread, actions }: { thread: ChatThread; actions?: React
         testId="chat-header-menu"
         onClick={(e) => openMenuAt(e.currentTarget, [
           { id: 'rename', label: tr('Zmień nazwę'), icon: 'edit', testId: 'chat-rename', onSelect: () => setRenaming(true) },
+          { id: 'branch', label: tr('Rozgałęź'), icon: 'branch', disabled: !canBranch, testId: 'chat-branch', onSelect: () => void branchThread(thread.id) },
           { id: 'diagnostics', label: tr('Kopiuj diagnostykę'), icon: 'copy', testId: 'chat-diagnostics', onSelect: () => void copyDiagnostics(thread.id) },
         ])}
       />

@@ -64,15 +64,22 @@ pub struct Harness {
 impl Harness {
     /// `fake-claude` running `scenario`.
     pub async fn claude(scenario: &str) -> Harness {
-        Harness::start("claude", env!("CARGO_BIN_EXE_fake-claude"), scenario, true).await
+        Harness::start("claude", env!("CARGO_BIN_EXE_fake-claude"), ("UNIMUX_FAKE_SCENARIO", scenario), true).await
     }
 
     /// `fake-claude` while the app's MCP server does not listen.
     pub async fn claude_without_mcp(scenario: &str) -> Harness {
-        Harness::start("claude", env!("CARGO_BIN_EXE_fake-claude"), scenario, false).await
+        Harness::start("claude", env!("CARGO_BIN_EXE_fake-claude"), ("UNIMUX_FAKE_SCENARIO", scenario), false).await
     }
 
-    async fn start(provider: &str, binary: &str, scenario: &str, listen: bool) -> Harness {
+    /// `fake-claude` running the scenario of `file`.
+    pub async fn claude_with_scenario_file(file: &Path) -> Harness {
+        let scenario = ("UNIMUX_FAKE_SCENARIO_FILE", &*file.to_string_lossy());
+        Harness::start("claude", env!("CARGO_BIN_EXE_fake-claude"), scenario, true).await
+    }
+
+    /// `scenario`: the variable that names it and its value.
+    async fn start(provider: &str, binary: &str, scenario: (&str, &str), listen: bool) -> Harness {
         let dir = tempfile::tempdir().unwrap();
         let project = dir.path().join("project");
         std::fs::create_dir(&project).unwrap();
@@ -87,7 +94,7 @@ impl Harness {
             .with_binary(binary)
             .with_project_root("p1", &project)
             .with_account_home(provider, dir.path().join("home"))
-            .with_env("UNIMUX_FAKE_SCENARIO", scenario)
+            .with_env(scenario.0, scenario.1)
             .with_env("UNIMUX_FAKE_LOG", &dir.path().join("fake.log").to_string_lossy())
             .with_mcp(move |thread| McpGrant {
                 url: issuer.url().unwrap_or_default(),

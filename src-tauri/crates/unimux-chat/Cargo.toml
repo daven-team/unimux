@@ -26,7 +26,9 @@ dunce.workspace = true # AG-5: the file gate compares canonical paths
 
 [features]
 # Test doubles (adapter factory, fake deps) for the crate's own tests and for dependent crates' tests.
-testing = []
+testing = ["footprint"]
+# `ChatService::session_footprint` for the tests and the check build; never in a release build.
+footprint = []
 
 [dev-dependencies]
 # The crate's own test doubles for `tests/`.

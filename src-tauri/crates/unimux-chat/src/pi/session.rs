@@ -5,6 +5,7 @@
 //! gets [`EXIT_GRACE`] for that, then what is left of its tree is killed.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -102,6 +103,8 @@ struct Process {
     /// The writer of stdin; closed with `None`.
     out: Mutex<Option<mpsc::UnboundedSender<String>>>,
     child: Mutex<ChildHandle>,
+    /// What the reader of stdout holds.
+    line_bytes: AtomicUsize,
     state: Mutex<State>,
     /// The state changed.
     changed: Notify,
@@ -146,6 +149,7 @@ impl Process {
             secrets,
             out: Mutex::new(Some(out)),
             child: Mutex::new(child),
+            line_bytes: AtomicUsize::new(0),
             state: Mutex::new(state),
             changed: Notify::new(),
             close: Notify::new(),
@@ -179,6 +183,7 @@ impl Process {
 
     async fn read(&self, lines: &mut LineReader<ChildStdout>) {
         while let Some(Ok(line)) = lines.next_line().await {
+            self.line_bytes.store(lines.buffered_bytes(), Ordering::Relaxed);
             self.receive(&line);
         }
     }
@@ -560,5 +565,11 @@ impl ProviderAdapter for PiAdapter {
 
     fn diagnostics(&self) -> String {
         self.live.as_ref().map_or_else(|| self.last.clone(), |live| live.0.diagnostics())
+    }
+
+    fn footprint(&self) -> usize {
+        let Some(Live(process)) = &self.live else { return 0 };
+        let pipes = process.child.lock().buffered_bytes() + process.line_bytes.load(Ordering::Relaxed);
+        pipes + process.state.lock().mapper.buffered_bytes()
     }
 }

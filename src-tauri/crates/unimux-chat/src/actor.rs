@@ -15,7 +15,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use parking_lot::Mutex;
@@ -37,17 +37,18 @@ use crate::event::{
     SessionEndReason, ThreadEvent, TitleSource, TurnOrigin, TurnStatus,
 };
 use crate::factory::AdapterContext;
+use crate::footprint;
+use crate::handoff::{HandoffCommand, PendingBranch, TerminalHandoff, hand_over_allowed, still_ends_at, with_packet};
 use crate::ids::{ItemId, RequestId, ThreadId, TurnId};
 use crate::notices;
 use crate::policy::{self, CONTINUE_TEXT, CRASH_LIMIT, LiveState, VersionGate};
 use crate::service::{DIAG_NOTICES, MIN_SECRET_CHARS, SessionClaims, Shared, unknown_thread};
 use crate::store::{EventLog, FLUSH_EVERY, last_turn_seq};
 use crate::thread::{ChatThread, PersistedEvent, ThreadStatus};
+use crate::thread_rules::{next_title, title_from_message};
 
 /// The open streaming text kept per thread for a window's catch-up.
 pub(crate) const STREAM_CAP: usize = 256 * 1024;
-/// The auto title: the first line of the first user message, at most this many characters.
-pub(crate) const TITLE_CHARS: usize = 60;
 
 pub(crate) type Reply<T> = oneshot::Sender<T>;
 
@@ -81,6 +82,10 @@ pub(crate) enum Cmd {
     },
     Close {
         reply: Reply<()>,
+    },
+    /// A terminal cell takes the conversation over.
+    HandOver {
+        reply: Reply<Result<TerminalHandoff, ChatError>>,
     },
     Rename {
         title: String,
@@ -163,6 +168,9 @@ pub(crate) struct ActorHandle {
     pub tx: mpsc::UnboundedSender<Cmd>,
     pub id: u64,
     pub open: Arc<Mutex<OpenStreams>>,
+    /// The bytes the actor and its adapter hold, as of the last command.
+    #[cfg_attr(not(any(test, feature = "footprint")), allow(dead_code))]
+    pub held: Arc<AtomicUsize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -301,10 +309,16 @@ impl OpenStreams {
         self.items.iter().filter_map(OpenItem::running).collect()
     }
 
-    /// Bytes of open text held.
-    #[allow(dead_code)]
+    /// Bytes of open text, at most `STREAM_CAP`.
+    #[cfg(test)]
     pub fn bytes(&self) -> usize {
         self.bytes
+    }
+
+    /// The bytes held in memory.
+    fn buffered_bytes(&self) -> usize {
+        let started = |i: &OpenItem| i.started.as_ref().map_or(0, footprint::item);
+        self.items.iter().map(|i| size_of::<OpenItem>() + i.id.0.capacity() + i.text.capacity() + started(i)).sum()
     }
 }
 
@@ -388,6 +402,9 @@ struct Actor {
     open: Arc<Mutex<OpenStreams>>,
     log: EventLog,
     flush_at: Option<Instant>,
+    /// The last write of the log failed: a full buffer waits for `flush_at` too.
+    flush_failed: bool,
+    held: Arc<AtomicUsize>,
     adapter: Option<Box<dyn ProviderAdapter>>,
     session: Option<Session>,
     phase: Phase,
@@ -400,6 +417,8 @@ struct Actor {
     last_turn: Option<TurnId>,
     turn_seq: u32,
     queue: VecDeque<QueuedMessage>,
+    /// The thread is a branch and its provider has not answered yet: every start is still the start of the branch.
+    branch: Option<PendingBranch>,
     /// Open approval requests (broker ids).
     approvals: HashSet<RequestId>,
     /// The tool each open request of the `approval` MCP tool is about.
@@ -424,14 +443,18 @@ struct Actor {
 /// Starts the actor of `thread` (status and turn numbering from the store).
 pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHandle {
     let (tx, rx) = mpsc::unbounded_channel();
-    let status = match shared.index.get(&thread).map(|t| t.status) {
+    let indexed = shared.index.get(&thread);
+    let is_branch = indexed.as_ref().is_some_and(|t| t.branch_from_item_id.is_some());
+    let status = match indexed.map(|t| t.status) {
         Some(s @ (ThreadStatus::Idle | ThreadStatus::Stopped | ThreadStatus::Error)) => s,
         Some(_) => ThreadStatus::Stopped,
         None => ThreadStatus::Idle,
     };
     let log = EventLog::open(&shared.dirs, &thread);
     let turn_seq = last_turn_seq(&shared.dirs, &thread);
+    let branch = is_branch.then(|| PendingBranch::load(&shared.dirs, &thread)).flatten();
     let open = Arc::new(Mutex::new(OpenStreams::default()));
+    let held = Arc::new(AtomicUsize::new(0));
     let claims = shared.deps.session_ownership();
     let actor = Actor {
         owner: SessionOwner::Thread(thread.0.clone()),
@@ -444,6 +467,8 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         open: open.clone(),
         log,
         flush_at: None,
+        flush_failed: false,
+        held: held.clone(),
         adapter: None,
         session: None,
         phase: Phase::Down(status),
@@ -454,6 +479,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         last_turn: None,
         turn_seq,
         queue: VecDeque::new(),
+        branch,
         approvals: HashSet::new(),
         tool_requests: HashMap::new(),
         allowed_tools: SessionAllowList::default(),
@@ -467,7 +493,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         last_turn_limited: false,
     };
     tokio::spawn(actor.run());
-    ActorHandle { tx, id, open }
+    ActorHandle { tx, id, open, held }
 }
 
 fn fail_kind(code: ChatErrorCode) -> FailKind {
@@ -506,12 +532,6 @@ fn add_tokens(total: Option<TokenCounts>, t: &TokenCounts) -> TokenCounts {
     }
 }
 
-/// The auto title of a first user message: its first non-empty line, at most `TITLE_CHARS` characters.
-pub(crate) fn auto_title(text: &str) -> String {
-    let line = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default();
-    line.chars().take(TITLE_CHARS).collect()
-}
-
 impl Actor {
     async fn run(mut self) {
         loop {
@@ -532,6 +552,7 @@ impl Actor {
                         },
                         () = flush_due => {
                             self.flush();
+                            self.measure();
                             continue;
                         }
                     }
@@ -539,6 +560,7 @@ impl Actor {
             };
             self.handle(cmd).await;
             self.after_command().await;
+            self.measure();
             if self.dormant() && self.try_exit() {
                 return;
             }
@@ -575,10 +597,17 @@ impl Actor {
     }
 
     fn flush(&mut self) {
-        self.flush_at = match self.log.flush() {
-            Ok(()) => None,
-            Err(_) => Some(Instant::now() + FLUSH_EVERY),
-        };
+        self.flush_failed = self.log.flush().is_err();
+        self.flush_at = self.flush_failed.then(|| Instant::now() + FLUSH_EVERY);
+    }
+
+    /// Updates `held`. Open approvals and waiting wire events belong to the service, which counts them when asked.
+    fn measure(&self) {
+        let queue: usize = self.queue.iter().map(footprint::queued).sum();
+        let adapter = self.adapter.as_ref().map_or(0, |a| a.footprint());
+        let branch = self.branch.as_ref().map_or(0, |b| b.packet.capacity());
+        let held = self.open.lock().buffered_bytes() + queue + branch + self.log.buffered_bytes() + adapter;
+        self.held.store(held, Ordering::Relaxed);
     }
 
     /// The log is written first; the stream lock is held until the wire is cut, so no catch-up lands in between.
@@ -625,6 +654,9 @@ impl Actor {
             Cmd::Close { reply } => {
                 self.on_close("the thread was closed").await;
                 let _ = reply.send(());
+            }
+            Cmd::HandOver { reply } => {
+                let _ = reply.send(self.on_hand_over().await);
             }
             Cmd::StopByUser { reply } => {
                 let live = self.adapter.is_some();
@@ -875,7 +907,9 @@ impl Actor {
             env.push((name, home.to_string_lossy().into_owned()));
         }
         let agent = deps.agent_spec(&thread.agent_ref, &thread.project_id);
-        let resume = thread.provider_session_id.clone();
+        let fork = self.fork_source(&thread);
+        // A session the branch had without an answer holds nothing.
+        let resume = thread.provider_session_id.clone().filter(|_| self.branch.is_none());
         if let Some(id) = &resume
             && let Err(holder) = self.claims.claim(id, self.owner.clone())
         {
@@ -919,8 +953,8 @@ impl Actor {
             extra_roots: Vec::new(),
             model: thread.model.clone(),
             permission: thread.permission,
-            resume: resume.clone(),
-            fork: false,
+            fork: fork.is_some(),
+            resume: fork.or_else(|| resume.clone()),
             instructions: agent.as_ref().map(|a| a.instructions.clone()).filter(|i| !i.trim().is_empty()),
             mcp,
             env,
@@ -932,8 +966,47 @@ impl Actor {
         Ok(Prepared { adapter, spec, claimed: resume })
     }
 
-    /// Starts the adapter while the actor keeps taking commands (messages sent meanwhile are queued in order).
+    /// The session a branch starts from. `None` for every other thread and for a branch that hands the packet over, also
+    /// because its parent went on: a fork would bring what was said there since.
+    fn fork_source(&mut self, thread: &ChatThread) -> Option<String> {
+        let branch = self.branch.as_mut()?;
+        let session = branch.fork_session.clone()?;
+        let parent = thread.parent_thread_id.clone().and_then(|id| self.shared.index.get(&ThreadId(id)));
+        let item = thread.branch_from_item_id.as_deref().unwrap_or_default();
+        if parent.is_some_and(|parent| still_ends_at(&self.shared.dirs, &parent, &session, item)) {
+            return Some(session);
+        }
+        branch.fork_session = None;
+        None
+    }
+
+    /// The provider answered in the session of the branch: from now on that session has the conversation.
+    fn branch_taken(&mut self) {
+        if self.branch.take().is_some() {
+            PendingBranch::remove(&self.shared.dirs, &self.thread);
+        }
+    }
+
+    /// Starts a session; a start that fails leaves its notice.
     async fn run_start(&mut self, prepared: Prepared) -> Result<(), ()> {
+        let forks = prepared.spec.fork;
+        let mut result = self.try_start(prepared).await;
+        if forks
+            && result.as_ref().is_err_and(|e| e.code == ChatErrorCode::Failed)
+            && let Some(branch) = self.branch.as_mut()
+        {
+            // The provider has lost the session or cannot copy it: the packet holds the conversation too.
+            branch.fork_session = None;
+            result = match self.prepare_start() {
+                Ok(prepared) => self.try_start(prepared).await,
+                Err(e) => Err(e),
+            };
+        }
+        result.map_err(|e| self.start_failed(&e))
+    }
+
+    /// Starts the adapter while the actor keeps taking commands (messages sent meanwhile are queued in order).
+    async fn try_start(&mut self, prepared: Prepared) -> Result<(), ChatError> {
         let Prepared { mut adapter, spec, claimed } = prepared;
         self.generation += 1;
         self.ready_sent = None;
@@ -950,7 +1023,10 @@ impl Actor {
                 tokio::select! {
                     biased;
                     result = &mut start => break result,
-                    Some(cmd) = self.rx.recv() => self.handle_while_starting(cmd),
+                    Some(cmd) = self.rx.recv() => {
+                        self.handle_while_starting(cmd);
+                        self.measure();
+                    }
                 }
             }
         };
@@ -971,8 +1047,7 @@ impl Actor {
                 if matches!(e.code, ChatErrorCode::VersionBlocked | ChatErrorCode::VersionTooOld) {
                     self.version_refused(&e);
                 }
-                self.start_failed(&e);
-                return Err(());
+                return Err(e);
             }
         };
         if claimed.as_deref() != Some(started.provider_session_id.as_str()) {
@@ -983,9 +1058,7 @@ impl Actor {
                 adapter.stop().await;
                 drop(adapter);
                 self.generation += 1;
-                let e = self.owned_elsewhere(&started.provider_session_id, &holder);
-                self.start_failed(&e);
-                return Err(());
+                return Err(self.owned_elsewhere(&started.provider_session_id, &holder));
             }
         }
         let model = started.model.clone().or(model);
@@ -1250,6 +1323,7 @@ impl Actor {
         self.deferred.clear();
         let had_session = self.adapter.is_some();
         self.stop_session().await;
+        self.shared.release_session(&self.thread);
         if !self.queue.is_empty() {
             self.queue.clear();
             self.emit_queue();
@@ -1260,6 +1334,35 @@ impl Actor {
         }
         self.pump = false;
         self.flush();
+    }
+
+    /// Stops the session and gives it up, so that a terminal cell can resume it. Not while the agent works or waits for an
+    /// answer, nor while another owner holds the session.
+    async fn on_hand_over(&mut self) -> Result<TerminalHandoff, ChatError> {
+        if self.turn.is_some() || !self.approvals.is_empty() {
+            return Err(ChatError::new(ChatErrorCode::Busy, "a turn is running"));
+        }
+        let thread = self.shared.index.get(&self.thread).ok_or_else(|| unknown_thread(&self.thread))?;
+        let refused = |m: &str| ChatError::new(ChatErrorCode::Refused, m);
+        if !hand_over_allowed(thread.provider.as_str()) {
+            return Err(refused("a terminal cannot resume the sessions of this provider"));
+        }
+        // The session of a branch without an answer does not hold the conversation.
+        let session = thread.provider_session_id.filter(|_| self.branch.is_none());
+        let session_id = session.ok_or_else(|| refused("the thread has no session yet"))?;
+        self.claims.claim(&session_id, self.owner.clone()).map_err(|holder| owned_elsewhere(&session_id, &holder))?;
+        // What the agent did not get stays queued; it must not start the session again.
+        self.pump = false;
+        let live = self.adapter.is_some();
+        self.stop_session().await;
+        if live {
+            self.emit(ThreadEvent::SessionEnded { reason: SessionEndReason::Closed });
+        }
+        self.claims.release(&session_id, &self.owner);
+        self.phase = Phase::Down(ThreadStatus::Stopped);
+        self.refresh_status();
+        self.flush();
+        Ok(TerminalHandoff { cell_command: HandoffCommand::Resume, provider: thread.provider, session_id, cwd: thread.cwd })
     }
 
     fn rename(&mut self, title: String) {
@@ -1279,7 +1382,7 @@ impl Actor {
             text: input.text.clone(),
             attachments: input.attachments.clone(),
         });
-        let title = auto_title(&input.text);
+        let title = title_from_message(&input.text);
         if !title.is_empty() {
             self.update_thread(|t| {
                 if t.title.is_empty() && t.title_source == TitleSource::Auto {
@@ -1287,6 +1390,12 @@ impl Actor {
                 }
             });
         }
+        let input = match &self.branch {
+            Some(branch) if branch.fork_session.is_none() => {
+                UserInput { text: with_packet(&branch.packet, &input.text), ..input }
+            }
+            _ => input,
+        };
         let result = match self.adapter.as_mut() {
             Some(adapter) => adapter.send(input, SendMode::Queue).await,
             None => Err(ChatError::new(ChatErrorCode::ProcessExited, "no provider session")),
@@ -1424,6 +1533,9 @@ impl Actor {
             }
             ThreadEvent::TurnEnded { status, duration_ms, .. } => {
                 self.requeue_unsent();
+                if !matches!(status, TurnStatus::Failed { .. }) {
+                    self.branch_taken();
+                }
                 let Some(turn) = self.turn.take() else { return };
                 let duration_ms =
                     if duration_ms > 0 { duration_ms } else { u64::try_from(self.now() - turn.started_ms).unwrap_or(0) };
@@ -1443,7 +1555,7 @@ impl Actor {
             ThreadEvent::TitleChanged { title, source } => {
                 let mut applied = false;
                 self.update_thread(|t| {
-                    if t.title_source != TitleSource::User {
+                    if next_title(t.title_source, source) {
                         t.title = title.clone();
                         t.title_source = source;
                         applied = true;
@@ -1454,6 +1566,9 @@ impl Actor {
                 }
             }
             mut other => {
+                if matches!(other, ThreadEvent::ItemCompleted { .. }) {
+                    self.branch_taken();
+                }
                 self.stamp(&mut other);
                 self.emit(other);
             }
@@ -1591,8 +1706,12 @@ impl Actor {
     /// Delivers one stamped event: catch-up text, the log, the index and the wire.
     fn emit(&mut self, event: ThreadEvent) {
         let now = self.now();
-        if self.log.append(now, &event).is_some() && self.flush_at.is_none() {
-            self.flush_at = Some(Instant::now() + FLUSH_EVERY);
+        if self.log.append(now, &event).is_some() {
+            if self.log.is_full() && !self.flush_failed {
+                self.flush();
+            } else if self.flush_at.is_none() {
+                self.flush_at = Some(Instant::now() + FLUSH_EVERY);
+            }
         }
         match &event {
             ThreadEvent::ItemCompleted { item }
@@ -1618,7 +1737,7 @@ impl Actor {
     }
 }
 
-fn owned_elsewhere(session_id: &str, holder: &SessionOwner) -> ChatError {
+pub(crate) fn owned_elsewhere(session_id: &str, holder: &SessionOwner) -> ChatError {
     let by = match holder {
         SessionOwner::Cell(id) => format!("terminal cell {id}"),
         SessionOwner::Thread(id) => format!("thread {id}"),
@@ -1629,13 +1748,6 @@ fn owned_elsewhere(session_id: &str, holder: &SessionOwner) -> ChatError {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn auto_title_takes_the_first_line_and_60_chars() {
-        assert_eq!(auto_title("\n  fix the build  \nmore"), "fix the build");
-        assert_eq!(auto_title(&"x".repeat(100)).chars().count(), TITLE_CHARS);
-        assert_eq!(auto_title(&"ż".repeat(70)), "ż".repeat(60));
-    }
 
     #[test]
     fn open_streams_keep_the_newest_text_under_the_cap() {

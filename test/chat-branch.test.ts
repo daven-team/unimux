@@ -1,0 +1,102 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { chatWire } from '../src/renderer/src/agent/wire';
+import type { ThreadEvent } from '../src/shared/chatEvents';
+import { axeViolations, mount, type Mounted } from './helpers/dom';
+
+// A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
+const src = '../src/renderer/src/';
+let React: any; let store: any; let ui: any; let Header: any; let Row: any; let Host: any; let toastRows: any;
+let mounted: Mounted;
+let seq = 0;
+const branch = vi.fn();
+const visible = vi.fn();
+
+const thread = (id: string) => ({ id, agentRef: 'builtin:claude', projectId: 'p', cwd: 'C:/p', title: 'Prices', titleSource: 'auto', provider: 'claude', model: null, permission: 'ask', status: 'idle', createdAt: 1, updatedAt: 1, archived: false, unread: 0, needsYou: false });
+const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLButtonElement;
+const click = (el: Element) => act(async () => { (el as HTMLElement).click(); });
+const feed = async (...events: ThreadEvent[]) => {
+  chatWire().push({ seq: ++seq, threads: [{ threadId: 'old', events }] });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 40)); });
+};
+
+beforeAll(async () => {
+  Element.prototype.scrollIntoView = vi.fn();
+  vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  Object.assign(window, {
+    mc: {
+      platform: 'win32', on: () => () => undefined,
+      chat: { branch, visible, models: async () => [], read: async (threadId: string) => ({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } }) },
+      applyStateEdit: () => new Promise(() => undefined),
+    },
+  });
+  React = await import('react');
+  const load = (path: string) => import(/* @vite-ignore */ src + path);
+  store = await load('store');
+  ui = await load('agent/agentUi');
+  ({ ChatHeader: Header } = await load('agent/ChatHeader'));
+  ({ ChatRowViewForTest: Row } = await load('agent/cards/ChatRowView'));
+  ({ ContextMenuHost: Host } = await load('ui/ContextMenu'));
+  ({ toastRows } = await load('ui/Toast'));
+});
+beforeEach(async () => {
+  branch.mockReset().mockResolvedValue({ ok: true, thread: thread('new') });
+  ui.useAgentUi.setState({ visibleThreadId: 'old', draft: null });
+  store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'en', agentMode: undefined } }));
+  mounted = await mount(React.createElement('div'));
+});
+afterEach(() => mounted.unmount());
+
+const row = (kind: string, entry: any) => {
+  const id = entry.id ?? entry.item.id;
+  return React.createElement(Row, { key: id, row: { key: id, kind, entryIds: [id], version: 1 }, entries: { [id]: entry }, cwd: 'C:/p', threadId: 'old' });
+};
+const item = (id: string, body: object, streaming = false) => ({ kind: 'item', streaming, item: { id, turnId: 'old:1', startedAt: 1, endedAt: streaming ? null : 2, ...body } });
+
+describe('branching', () => {
+  it('opens the new thread the service returns', async () => {
+    await ui.branchThread('old', 'i3');
+    expect(branch).toHaveBeenCalledWith('old', 'i3');
+    expect(ui.useAgentUi.getState().visibleThreadId).toBe('new');
+    expect(store.getS().settings.agentMode.openThreads).toContain('new');
+  });
+
+  it('stays in the thread and tells why when the service refuses', async () => {
+    branch.mockResolvedValue({ ok: false, code: 'capReached' });
+    await ui.branchThread('old');
+    expect(ui.useAgentUi.getState().visibleThreadId).toBe('old');
+    expect(JSON.stringify(toastRows())).toContain('Live session limit reached');
+  });
+
+  it('is offered on finished messages of the user and the agent', async () => {
+    await mounted.rerender(React.createElement('div', null,
+      row('user', { kind: 'user', id: 'u1', turnId: 'old:1', text: 'hi', attachments: [], at: 1 }),
+      row('assistant', item('a1', { kind: 'agentMessage', text: 'hello' })),
+      row('assistant', item('a2', { kind: 'agentMessage', text: 'hel' }, true)),
+      // Cut off by a stop or a crash: it streams no more, but it never completed.
+      row('assistant', item('a3', { kind: 'agentMessage', text: 'hel', endedAt: null })),
+      row('command', item('c1', { kind: 'command', command: 'ls', cwd: 'C:/p', exitCode: 0, outputTail: '', durationMs: 1 })),
+      React.createElement(Host)));
+    expect([...document.querySelectorAll('[data-testid^="chat-row-menu-"]')].map((el) => el.getAttribute('data-testid'))).toEqual(['chat-row-menu-u1', 'chat-row-menu-a1']);
+    expect(await axeViolations(mounted.container)).toEqual([]);
+    await click(q('chat-row-menu-a1'));
+    expect(q('chat-row-branch-a1').textContent).toContain('Branch from here');
+    await click(q('chat-row-branch-a1'));
+    expect(branch).toHaveBeenCalledWith('old', 'a1');
+  });
+
+  it('is in the menu of the header once something was said', async () => {
+    await chatWire().setVisible('old');
+    await mounted.rerender(React.createElement('div', null, React.createElement(Header, { thread: thread('old'), draft: null }), React.createElement(Host)));
+    await feed({ type: 'notice', level: 'info', key: 'Gałąź nie cofa zmian w plikach.', params: {} });
+    await click(q('chat-header-menu'));
+    await click(q('chat-branch'));
+    expect(branch).not.toHaveBeenCalled();
+    await feed({ type: 'turnStarted', turnId: 'old:1', origin: 'user' }, { type: 'userMessage', itemId: 'old:1:0', text: 'hi', attachments: [] });
+    await click(q('chat-header-menu'));
+    await click(q('chat-branch'));
+    expect(branch).toHaveBeenCalledWith('old', undefined);
+  });
+});

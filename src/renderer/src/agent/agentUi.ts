@@ -1,21 +1,22 @@
 /** What Agent mode shows: the thread or draft in the chat, the panel beside it and the open tabs. */
 import { useSyncExternalStore } from 'react';
 import { create } from 'zustand';
-import { agentModeSettingsOf, type UserInput } from '../../../shared/chat';
+import { agentModeSettingsOf, type ChatThread, type UserInput } from '../../../shared/chat';
 import { mainSurface } from '../../../shared/mainSurface';
 import { providerDisplayName, type ProviderId } from '../../../shared/providers';
 import { updateSettings } from '../../../shared/state';
 import { switchProject } from '../actions';
 import { showTerminalTabs } from '../files';
+import { tr } from '../i18n';
 import { useAppMode } from '../shell/appModeActions';
 import { useRailView } from '../shell/railView';
 import { useShownFileId } from '../splitView';
 import { useSshStore } from '../sshStore';
-import { getS, update, useStore } from '../store';
+import { getS, toast, update, useStore } from '../store';
 import { providerColor } from '../theme/tokens';
 import { isWindowShown, onWindowShown } from '../windowShown';
 import { BUILTIN, closeThreadTab, openThreadTab, useAgentDirectory, type AgentSummary } from './agentDirectory';
-import { ChatRequestError } from './chatErrors';
+import { ChatRequestError, chatErrorText, failureOf } from './chatErrors';
 import { draftKey, type DraftThread } from './composerContent';
 import { getThread, noteThread } from './threadIndex';
 
@@ -82,6 +83,21 @@ export async function startFromDraft(draft: DraftThread, input: UserInput): Prom
   changeTabs((open) => openThreadTab(open, thread.id, now.visibleThreadId));
   if (now.draft && draftKey(now.draft) === draftKey(draft)) show(thread.id);
   return thread.id;
+}
+
+/** Opens a new thread that goes on from `fromItemId`, or from the end of the thread. */
+export async function branchThread(threadId: string, fromItemId?: string): Promise<void> {
+  let thread: ChatThread;
+  try {
+    const result = await window.mc.chat.branch(threadId, fromItemId);
+    if (!result.ok) throw new ChatRequestError(result);
+    ({ thread } = result);
+  } catch (e) {
+    toast(tr(chatErrorText(failureOf(e).code)), 'error');
+    return;
+  }
+  noteThread(thread);
+  openThread(thread.id);
 }
 
 /** Keeps the chat in the active project: anything from another one gives way to the tab of this project that changed last. */

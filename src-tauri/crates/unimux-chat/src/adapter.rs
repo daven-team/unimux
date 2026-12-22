@@ -200,6 +200,11 @@ pub trait ProviderAdapter: Send {
     fn diagnostics(&self) -> String {
         String::new()
     }
+    /// The bytes this side holds for the session: pipe buffers and what the parser keeps of items that are not finished. The
+    /// buffers of a shared process count in full for every session on it.
+    fn footprint(&self) -> usize {
+        0
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

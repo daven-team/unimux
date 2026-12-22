@@ -28,6 +28,8 @@ export interface WireDispatcher {
   loadNewer(threadId: string): Promise<void>;
   /** The user is back at the end of the thread: drops the older messages read meanwhile. */
   trimToTail(threadId: string): void;
+  /** `heldItemsMax`: the most items a thread has held after a frame (for `scripts/perf-chat.mjs`). */
+  stats(): { heldItemsMax: number };
 }
 
 /** Threads held besides the one on screen. */
@@ -101,6 +103,7 @@ export function createWireDispatcher(deps: WireDeps): WireDispatcher {
   let visible: string | null = null;
   /** The shown threads, the newest first. */
   let recent: string[] = [];
+  let heldItemsMax = 0;
 
   const thread = (id: string): HeldThread => {
     let t = threads.get(id);
@@ -133,7 +136,10 @@ export function createWireDispatcher(deps: WireDeps): WireDispatcher {
     for (const [id, list] of parts) {
       const t = threads.get(id);
       if (t?.waiting) t.waiting.push(...list);
-      else if (t?.held) t.set(t.fold(t.model, list, id === visible));
+      else if (t?.held) {
+        t.set(t.fold(t.model, list, id === visible));
+        heldItemsMax = Math.max(heldItemsMax, t.model.order.length);
+      }
     }
   }
 
@@ -230,6 +236,7 @@ export function createWireDispatcher(deps: WireDeps): WireDispatcher {
       t.browsing = false;
       t.set(trimToTail(t.model));
     },
+    stats: () => ({ heldItemsMax }),
   };
 }
 
@@ -263,6 +270,9 @@ export function startChatWire(): Promise<WireDispatcher> {
   started ??= takeChatPort().then((port) => {
     const dispatcher = chatWire();
     port.onmessage = (e: MessageEvent<ChatWireBatch>) => dispatcher.push(e.data);
+    // The handle of the scripts that drive the real app (`main.tsx`).
+    const debug = (window as unknown as { __mc?: Record<string, unknown> }).__mc;
+    if (debug) debug.chatWire = dispatcher;
     return dispatcher;
   });
   return started;

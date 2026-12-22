@@ -20,6 +20,7 @@ use parking_lot::Mutex;
 use tokio::time::Instant;
 
 use crate::event::ThreadEvent;
+use crate::footprint::serialized;
 use crate::ids::ThreadId;
 use crate::thread::{ChatWireBatch, ThreadStatus, WireThread};
 
@@ -208,6 +209,13 @@ impl Coalescer {
             inner.last_seq = seq;
         }
         inner.last_seq
+    }
+
+    /// The serialized length of what waits for `thread`, in every window.
+    pub fn pending_bytes(&self, thread: &ThreadId) -> usize {
+        let inner = self.inner.lock();
+        let waiting = inner.windows.values().flat_map(|w| w.sealed.iter().flat_map(|b| &b.threads).chain(&w.pending));
+        waiting.filter(|w| &w.thread_id == thread).map(serialized).sum()
     }
 
     /// Whether the flush task is running (test hook).

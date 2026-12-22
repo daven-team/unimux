@@ -151,6 +151,11 @@ impl CodexHost {
         ChatError::new(ChatErrorCode::ProcessExited, message)
     }
 
+    /// The bytes of its pipe buffers.
+    pub(super) fn buffered_bytes(&self) -> usize {
+        self.peer.buffered_bytes() + self.child.lock().buffered_bytes()
+    }
+
     /// The command line, what no thread took and the end of stderr.
     pub(super) fn diagnostics(&self) -> String {
         let routes = self.routes.inner.lock();

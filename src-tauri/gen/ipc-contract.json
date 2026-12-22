@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 297,
-  "invokeMethods": 248,
+  "methods": 300,
+  "invokeMethods": 251,
   "sendMethods": 46,
   "syncMembers": 3,
-  "channels": 264,
-  "invokeChannels": 218,
+  "channels": 267,
+  "invokeChannels": 221,
   "sendChannels": 46,
   "events": 56
  },
@@ -239,11 +239,25 @@
     "getChangelog"
    ]
   },
+  "chat:adoptCell": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.adoptCell"
+   ]
+  },
   "chat:archive": {
    "kind": "invoke",
    "domain": "chat",
    "methods": [
     "chat.archive"
+   ]
+  },
+  "chat:branch": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.branch"
    ]
   },
   "chat:close": {
@@ -286,6 +300,13 @@
    "domain": "chat",
    "methods": [
     "chat.models"
+   ]
+  },
+  "chat:openInTerminal": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.openInTerminal"
    ]
   },
   "chat:queue": {
@@ -3202,6 +3223,56 @@
    ],
    "returns": "Promise<ChatResult<{}>>",
    "call": "t.invoke('chat:archive', threadId, archived)"
+  },
+  {
+   "path": "chat.branch",
+   "kind": "invoke",
+   "channel": "chat:branch",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "fromItemId",
+     "type": "string",
+     "optional": true
+    }
+   ],
+   "returns": "Promise<ChatResult<{ thread: ChatThread }>>",
+   "call": "t.invoke('chat:branch', threadId, fromItemId)"
+  },
+  {
+   "path": "chat.openInTerminal",
+   "kind": "invoke",
+   "channel": "chat:openInTerminal",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{ handoff: TerminalHandoff }>>",
+   "call": "t.invoke('chat:openInTerminal', threadId)"
+  },
+  {
+   "path": "chat.adoptCell",
+   "kind": "invoke",
+   "channel": "chat:adoptCell",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "cellId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{ thread: ChatThread }>>",
+   "call": "t.invoke('chat:adoptCell', cellId)"
   },
   {
    "path": "chat.models",

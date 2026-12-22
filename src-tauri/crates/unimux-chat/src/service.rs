@@ -5,7 +5,7 @@
 //! Limits (`policy.rs`): before a session starts the actor reserves a slot under `maxLiveSessions` (stopping the least
 //! recently used idle session, or refusing with `CapReached`); a 1 min sweep, running only while a session lives, stops
 //! sessions idle for `idleStopMinutes`. Account swaps, the stop of agent-started threads and the app exit go to the actors
-//! as commands.
+//! as commands. How many threads an agent may have open and when idle ones are archived: `thread_rules.rs`.
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -19,6 +19,7 @@ use parking_lot::Mutex;
 use serde_json::Value;
 use tokio::sync::{Notify, oneshot};
 use tokio::time::{Instant, MissedTickBehavior};
+use unimux_core::i18n::translate;
 use unimux_core::usage::UsageSink;
 use unimux_mcp::catalog::McpClientKind;
 use unimux_providers::blocklist::BlockEntry;
@@ -30,18 +31,22 @@ use crate::approvals::ApprovalBroker;
 use crate::caps::{LiveCounts, SessionOwner};
 use crate::claude::approval as tool_approval;
 use crate::event::{ApprovalOutcome, ChatItem, LimitWindow, NoticeLevel, QueuedMessage, ThreadEvent, TitleSource, TurnOrigin};
-use crate::factory::{AdapterFactory, DefaultAdapters};
+use crate::factory::{AdapterContext, AdapterFactory, DefaultAdapters};
+use crate::handoff::{
+    AdoptRequest, BranchPlan, PendingBranch, TerminalHandoff, branch_plan, branch_point, hand_over_allowed, handoff_packet,
+};
 use crate::hosts::HostPools;
-use crate::ids::{RequestId, ThreadId};
+use crate::ids::{ItemId, RequestId, ThreadId};
 use crate::notices;
 use crate::policy::{self, CapPick, IDLE_SWEEP_EVERY, LiveSessions, LiveState, PolicyState};
 use crate::redact::redact;
 use crate::settings::AgentModeSettings;
-use crate::store::{ChatDirs, ThreadIndex, cleanup_orphans, due_for_archive, read_page, read_tail, recover_open_turns};
+use crate::store::{ChatDirs, ThreadIndex, cleanup_orphans, is_live, read_page, read_tail, recover_open_turns};
 use crate::thread::{
     AgentLaunchSpec, ChatThread, ModelInfo, PersistedEvent, StartThreadRequest, ThreadFilter, ThreadPage, ThreadSpawn,
     ThreadStatus, ThreadWorktree,
 };
+use crate::thread_rules::{MAX_OPEN_AGENT_STARTED, MAX_OPEN_PER_AGENT, ThreadFacts, archive_due, check_open_limit};
 use crate::wire::{Coalescer, WireSink};
 
 /// Events per `read` page.
@@ -53,6 +58,8 @@ pub(crate) const MIN_SECRET_CHARS: usize = 6;
 /// How long `shutdown` waits for the actors to stop their sessions after the grace. Grace (2 s in the app), this wait and the
 /// last write of the index together stay inside the 3 s the app's quit gives the chat.
 const SHUTDOWN_STOP_WAIT: Duration = Duration::from_millis(800);
+/// How often the threads not used for `archiveAfterDays` are archived while the app runs.
+const ARCHIVE_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// What the chat service needs from the app (`unimux-app/src/chat_wiring.rs` implements it; `testing::FakeDeps` in tests).
 pub trait ChatDeps: Send + Sync {
@@ -76,11 +83,15 @@ pub trait ChatDeps: Send + Sync {
     /// Creates a git worktree of `root` named `name`: its path and branch.
     fn create_worktree(&self, root: &Path, name: &str) -> BoxFuture<'static, Result<(PathBuf, String), String>>;
     fn auto_continue_after_login_change(&self) -> bool;
+    /// A text of the message tables in the user's language (for titles; notices are translated where they are shown).
+    fn tr(&self, key: &str, params: &[(&str, &str)]) -> String {
+        translate("pl", key, params)
+    }
 }
 
-/// Who holds which provider session id: a session runs in one terminal cell or one thread, never both.
+/// Who holds which provider session id: a session runs in terminal cells or in one thread, never both.
 pub trait SessionClaims: Send + Sync {
-    /// `Err(owner)` when another owner holds `session_id`; claiming again by the same owner succeeds.
+    /// `Err(owner)` when another owner holds `session_id`; claiming again by the same owner succeeds. Cells may share one.
     fn claim(&self, session_id: &str, owner: SessionOwner) -> Result<(), SessionOwner>;
     /// Releases `session_id` when `owner` holds it.
     fn release(&self, session_id: &str, owner: &SessionOwner);
@@ -104,6 +115,8 @@ pub(crate) struct Shared {
     pub wire: Arc<Coalescer>,
     pub actors: Mutex<HashMap<ThreadId, ActorHandle>>,
     next_actor: AtomicU64,
+    /// The threads `start` is still making: they count as open.
+    starting: Mutex<Vec<Starting>>,
     /// Window label -> the thread it shows.
     visible: Mutex<HashMap<String, ThreadId>>,
     limits: Mutex<BTreeMap<String, Vec<LimitWindow>>>,
@@ -118,6 +131,25 @@ pub(crate) struct Shared {
     diag: Mutex<HashMap<ThreadId, DiagState>>,
     /// `shutdown` began: no session starts any more.
     pub shutting_down: AtomicBool,
+}
+
+/// A thread that `start` is making and the index does not hold yet.
+struct Starting {
+    id: ThreadId,
+    agent_ref: String,
+    by_agent: bool,
+}
+
+/// The place a thread takes in `Shared::starting`; dropping it gives the place back.
+struct StartPlace<'a> {
+    shared: &'a Shared,
+    id: ThreadId,
+}
+
+impl Drop for StartPlace<'_> {
+    fn drop(&mut self) {
+        self.shared.starting.lock().retain(|s| s.id != self.id);
+    }
 }
 
 /// The diagnostics of one thread besides what the index holds.
@@ -158,6 +190,79 @@ impl Shared {
         let _ = handle.tx.send(cmd);
         actors.insert(thread.clone(), handle);
         Ok(())
+    }
+
+    /// Takes the place of the new thread `id` under the open limits of `agent_ref`. Held until the index has the thread.
+    fn take_place(&self, id: &ThreadId, agent_ref: &str, by_agent: bool) -> Result<StartPlace<'_>, ChatError> {
+        let mut starting = self.starting.lock();
+        let threads = self.index.all();
+        let mut facts: Vec<ThreadFacts> = threads.iter().map(ThreadFacts::from).collect();
+        let indexed: HashSet<&str> = facts.iter().map(|f| f.id).collect();
+        facts.extend(starting.iter().filter(|s| !indexed.contains(s.id.0.as_str())).map(|s| ThreadFacts {
+            id: &s.id.0,
+            agent_ref: &s.agent_ref,
+            archived: false,
+            started_by_agent: s.by_agent,
+            updated_at_ms: 0,
+            busy: true,
+            title_source: TitleSource::Auto,
+        }));
+        check_open_limit(&facts, agent_ref, by_agent).map_err(|code| {
+            let message = match code {
+                ChatErrorCode::CapReached => format!("the agent already has {MAX_OPEN_PER_AGENT} open threads"),
+                _ => format!("the agent already has {MAX_OPEN_AGENT_STARTED} open threads that agents started"),
+            };
+            ChatError::new(code, message)
+        })?;
+        starting.push(Starting { id: id.clone(), agent_ref: agent_ref.to_string(), by_agent });
+        Ok(StartPlace { shared: self, id: id.clone() })
+    }
+
+    /// Archives the threads not used for `archiveAfterDays`; they keep the time of their last use.
+    fn archive_idle(&self) {
+        let threads = self.index.all();
+        let mut facts: Vec<ThreadFacts> = threads.iter().map(ThreadFacts::from).collect();
+        {
+            // A session that still winds down writes to its thread.
+            let live = self.live.lock();
+            for (fact, thread) in facts.iter_mut().zip(&threads) {
+                fact.busy |= live.entries.contains_key(&thread.id);
+            }
+        }
+        let due: HashSet<&str> =
+            archive_due(&facts, self.deps.now_ms(), self.deps.settings().archive_after_days).into_iter().collect();
+        for thread in threads.iter().filter(|t| due.contains(t.id.0.as_str())) {
+            // A message that came just now keeps its thread open.
+            let unused = |t: &ChatThread| t.updated_at == thread.updated_at && !is_live(t.status);
+            let mut archived = false;
+            self.index.update(&thread.id, |t| {
+                archived = unused(t);
+                t.archived |= archived;
+            });
+            if archived {
+                self.forget_session(&thread.id);
+                self.index.schedule_save();
+            }
+        }
+    }
+
+    /// Gives up the provider session of `thread`, also one it took from a terminal and never started.
+    pub fn release_session(&self, thread: &ThreadId) {
+        if let Some(session) = self.index.get(thread).and_then(|t| t.provider_session_id) {
+            self.deps.session_ownership().release(&session, &SessionOwner::Thread(thread.0.clone()));
+        }
+    }
+
+    /// Drops what an archived thread needs no more: its `mcp`, `prompts` and `bridge` files, its MCP token, its diagnostics,
+    /// its crash counts and its hold on the provider session.
+    fn forget_session(&self, thread: &ThreadId) {
+        for file in [self.dirs.mcp(thread), self.dirs.prompt(thread), self.dirs.bridge(thread)] {
+            let _ = std::fs::remove_file(file);
+        }
+        self.release_session(thread);
+        self.deps.revoke_mcp(thread);
+        self.diag.lock().remove(thread);
+        self.policy.lock().forget(thread);
     }
 
     /// Whether any window shows `thread`.
@@ -244,6 +349,15 @@ async fn sweep(shared: Weak<Shared>) {
     }
 }
 
+/// Archives idle threads every `ARCHIVE_EVERY` while the service lives.
+async fn archive_daily(shared: Weak<Shared>) {
+    loop {
+        tokio::time::sleep(ARCHIVE_EVERY).await;
+        let Some(shared) = shared.upgrade() else { return };
+        shared.archive_idle();
+    }
+}
+
 /// The decision for a call of the `approval` tool; `None` without a live session.
 async fn answer_tool(shared: Arc<Shared>, thread: ThreadId, input: Value) -> Option<Value> {
     if !shared.live.lock().entries.contains_key(&thread) {
@@ -326,6 +440,7 @@ impl ChatService {
                 wire: Coalescer::new(),
                 actors: Mutex::new(HashMap::new()),
                 next_actor: AtomicU64::new(1),
+                starting: Mutex::new(Vec::new()),
                 visible: Mutex::new(HashMap::new()),
                 limits: Mutex::new(BTreeMap::new()),
                 limit_listeners: Mutex::new(Vec::new()),
@@ -340,22 +455,18 @@ impl ChatService {
     }
 
     /// The housekeeping of one app run, before the service is handed out (no thread runs and none is created meanwhile):
-    /// archives the threads not used for `archiveAfterDays` (they keep the time of their last use) and removes the `mcp`,
-    /// `prompts` and `bridge` files of archived and unknown threads.
+    /// archives the threads not used for `archiveAfterDays`, now and then every day, and removes the `mcp`, `prompts` and
+    /// `bridge` files of archived and unknown threads. Needs a tokio runtime.
     pub fn startup_sweep(&self) {
         let index = &self.shared.index;
-        let due = due_for_archive(index, self.shared.deps.now_ms(), self.shared.deps.settings().archive_after_days);
-        for thread in &due {
-            index.update(thread, |t| t.archived = true);
-        }
-        if !due.is_empty() {
-            index.schedule_save();
-        }
+        self.shared.archive_idle();
         let archived = index.all().into_iter().filter(|t| t.archived).map(|t| t.id.0).collect();
         cleanup_orphans(&self.shared.dirs, &index.ids(), &archived);
+        tokio::spawn(archive_daily(Arc::downgrade(&self.shared)));
     }
 
-    /// Creates a thread (status `idle`, no process). With `initial_message` the first turn starts at once.
+    /// Creates a thread (status `idle`, no process) unless the agent has too many open. With `initial_message` the first turn
+    /// starts at once.
     pub async fn start(&self, req: StartThreadRequest) -> Result<ChatThread, ChatError> {
         let deps = &self.shared.deps;
         let refused = |m: &str| ChatError::new(ChatErrorCode::Refused, m);
@@ -369,10 +480,8 @@ impl ChatService {
             req.provider.clone().or_else(|| spec.as_ref().map(|s| s.provider.clone())).ok_or_else(|| refused("unknown agent"))?;
         let permission =
             req.permission.or(spec.as_ref().map(|s| s.permission)).unwrap_or_else(|| deps.settings().default_permission);
-        let descriptor = deps.descriptor(&provider);
-        let transport = descriptor.as_ref().and_then(|d| d.agent.as_ref()).map(|a| a.transport);
-        let asks = policy::asks_approval(transport);
-        if !asks && req.origin == Some(TurnOrigin::Agent) {
+        let transport = self.transport(&provider);
+        if !policy::asks_approval(transport) && req.origin == Some(TurnOrigin::Agent) {
             // `caps::decide` refuses the full access such a thread has; a start that went around it ends here.
             return Err(refused("an agent cannot start a thread with full access"));
         }
@@ -385,6 +494,8 @@ impl ChatService {
             .or_else(|| deps.project_root(&req.project_id))
             .ok_or_else(|| refused("unknown project"))?;
         let id = ThreadId::new();
+        let by_agent = req.origin == Some(TurnOrigin::Agent);
+        let place = self.shared.take_place(&id, &agent_ref, by_agent)?;
         let (cwd, worktree) = if req.worktree {
             let name = format!("chat-{}", &id.0[..8]);
             let (path, branch) =
@@ -395,7 +506,7 @@ impl ChatService {
             (root, None)
         };
         let now = deps.now_ms();
-        let spawn = (req.origin == Some(TurnOrigin::Agent)).then(|| {
+        let spawn = by_agent.then(|| {
             let parent_depth = req
                 .parent_thread_id
                 .as_ref()
@@ -434,18 +545,174 @@ impl ChatService {
             tokens: None,
         };
         self.shared.index.upsert(thread.clone());
+        drop(place);
         self.shared.index.schedule_save();
-        if !asks {
-            let name = descriptor.map_or_else(|| thread.provider.as_str().to_string(), |d| d.display_name);
-            let notice =
-                Cmd::Notice { level: NoticeLevel::Warning, key: notices::NO_APPROVALS, params: vec![("provider", name)] };
-            self.shared.dispatch(&id, notice)?;
-        }
+        self.warn_without_approvals(&thread)?;
         if let Some(message) = req.initial_message {
             self.send_as(&id, message, SendMode::Queue, req.origin.unwrap_or(TurnOrigin::User)).await?;
             return self.shared.index.get(&id).ok_or_else(|| unknown_thread(&id));
         }
         Ok(thread)
+    }
+
+    /// A new thread that goes on from `from_item` of `thread` (`None`: from its end) with the same agent, model, permission
+    /// and folder. No process starts before its first message; `handoff.rs` tells how the conversation gets there.
+    pub async fn branch(&self, thread: &ThreadId, from_item: Option<ItemId>) -> Result<ChatThread, ChatError> {
+        let shared = &self.shared;
+        let failed = |e: String| ChatError::new(ChatErrorCode::Failed, e);
+        if shared.index.get(thread).is_none() {
+            return Err(unknown_thread(thread));
+        }
+        // An actor writes its log before it answers.
+        self.newest_page(thread).await?;
+        let parent = shared.index.get(thread).ok_or_else(|| unknown_thread(thread))?;
+        let id = ThreadId::new();
+        let place = shared.take_place(&id, &parent.agent_ref, false)?;
+        let instructions = shared.deps.agent_spec(&parent.agent_ref, &parent.project_id).map(|s| s.instructions);
+        let can_fork = self.can_fork(&parent.provider);
+        let (dirs, index, source, branch) = (shared.dirs.clone(), shared.index.clone(), parent.clone(), id.clone());
+        let prepare = move || {
+            let Some(point) = branch_point(&dirs, &index, &source, from_item)? else { return Ok(None) };
+            // A parent that is itself a branch without an answer has a session without the conversation.
+            let session = source.provider_session_id.filter(|_| PendingBranch::load(&dirs, &source.id).is_none());
+            let fork_session = match branch_plan(can_fork, point.is_last) {
+                BranchPlan::NativeFork => session,
+                BranchPlan::Handoff => None,
+            };
+            let packet = handoff_packet(&point.events, &instructions.unwrap_or_default());
+            PendingBranch { fork_session, packet }.save(&dirs, &branch)?;
+            Ok::<_, std::io::Error>(Some(point.item))
+        };
+        let item = tokio::task::spawn_blocking(prepare).await.map_err(|e| failed(e.to_string()))?;
+        let item = item.map_err(|e| failed(e.to_string()))?;
+        let item = item.ok_or_else(|| ChatError::new(ChatErrorCode::Refused, "the thread has no such message"))?;
+        let now = shared.deps.now_ms();
+        let title = match parent.title.as_str() {
+            "" => String::new(),
+            title => shared.deps.tr(notices::BRANCH_TITLE, &[("title", title)]),
+        };
+        let thread = ChatThread {
+            id,
+            title,
+            title_source: TitleSource::Auto,
+            provider_session_id: None,
+            status: ThreadStatus::Idle,
+            created_at: now,
+            updated_at: now,
+            archived: false,
+            parent_thread_id: Some(parent.id.0),
+            branch_from_item_id: Some(item.0),
+            channel_id: None,
+            spawn: None,
+            unread: 0,
+            needs_you: false,
+            cost_usd: None,
+            tokens: None,
+            ..parent
+        };
+        shared.index.upsert(thread.clone());
+        drop(place);
+        shared.index.schedule_save();
+        let notice = Cmd::Notice { level: NoticeLevel::Info, key: notices::BRANCH_KEEPS_FILES, params: Vec::new() };
+        shared.dispatch(&thread.id, notice)?;
+        self.warn_without_approvals(&thread)?;
+        Ok(thread)
+    }
+
+    /// Stops the session of `thread` and gives it up, so that a terminal cell can resume it. `Busy` while a turn runs or an
+    /// approval waits; the thread stays and can take the conversation back once the cell has let go of it.
+    pub async fn release_for_terminal(&self, thread: &ThreadId) -> Result<TerminalHandoff, ChatError> {
+        self.ask(thread, |reply| Cmd::HandOver { reply }).await?
+    }
+
+    /// A thread that goes on with the session of a terminal cell; no process starts before its first message. A thread that
+    /// had the conversation before takes it back; the thread that holds the session already is given back as it is.
+    /// `OwnedElsewhere` while a cell holds it.
+    pub async fn adopt_session(&self, req: AdoptRequest) -> Result<ChatThread, ChatError> {
+        let shared = &self.shared;
+        let deps = &shared.deps;
+        if !hand_over_allowed(req.provider.as_str()) {
+            return Err(ChatError::new(ChatErrorCode::Refused, "a thread cannot resume the sessions of this provider"));
+        }
+        let former = self.former_thread(&req);
+        let id = former.clone().unwrap_or_else(ThreadId::new);
+        if let Err(holder) = deps.session_ownership().claim(&req.session_id, SessionOwner::Thread(id.0.clone())) {
+            let held = match &holder {
+                SessionOwner::Thread(holder) => shared.index.get(&ThreadId(holder.clone())),
+                SessionOwner::Cell(_) => None,
+            };
+            return held.ok_or_else(|| actor::owned_elsewhere(&req.session_id, &holder));
+        }
+        if let Some(former) = former {
+            // Used now: an old thread must not be archived right away.
+            let now = deps.now_ms();
+            let thread = shared.index.update(&former, |t| t.updated_at = now).ok_or_else(|| unknown_thread(&former))?;
+            shared.index.schedule_save();
+            return Ok(thread);
+        }
+        let agent_ref = format!("builtin:{}", req.provider.as_str());
+        let place = shared.take_place(&id, &agent_ref, false).inspect_err(|_| {
+            deps.session_ownership().release(&req.session_id, &SessionOwner::Thread(id.0.clone()));
+        })?;
+        let now = deps.now_ms();
+        let title = req.title.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+        let thread = ChatThread {
+            id: id.clone(),
+            model: deps.agent_spec(&agent_ref, &req.project_id).and_then(|s| s.model),
+            agent_ref,
+            project_id: req.project_id,
+            cwd: req.cwd.to_string_lossy().into_owned(),
+            worktree: None,
+            title_source: if title.is_some() { TitleSource::User } else { TitleSource::Auto },
+            title: title.unwrap_or_default(),
+            permission: policy::permission_for(self.transport(&req.provider), deps.settings().default_permission),
+            provider: req.provider,
+            provider_session_id: Some(req.session_id),
+            status: ThreadStatus::Idle,
+            created_at: now,
+            updated_at: now,
+            archived: false,
+            parent_thread_id: None,
+            branch_from_item_id: None,
+            channel_id: None,
+            spawn: None,
+            unread: 0,
+            needs_you: false,
+            cost_usd: None,
+            tokens: None,
+        };
+        shared.index.upsert(thread.clone());
+        drop(place);
+        shared.index.schedule_save();
+        Ok(thread)
+    }
+
+    /// The open thread of the project that had the session of `req` before a terminal cell did, the most recent one.
+    fn former_thread(&self, req: &AdoptRequest) -> Option<ThreadId> {
+        let shared = &self.shared;
+        let threads = shared.index.list(&ThreadFilter { project_id: Some(req.project_id.clone()), ..ThreadFilter::default() });
+        let had = |t: &ChatThread| t.provider == req.provider && t.provider_session_id.as_ref() == Some(&req.session_id);
+        // A branch without an answer would start from its parent again, not from this session.
+        threads.into_iter().find(|t| had(t) && PendingBranch::load(&shared.dirs, &t.id).is_none()).map(|t| t.id)
+    }
+
+    /// Whether the adapter of `provider` can copy a session.
+    fn can_fork(&self, provider: &ProviderId) -> bool {
+        let shared = &self.shared;
+        let ctx = AdapterContext { data_dir: shared.data_dir.clone(), deps: shared.deps.clone(), pools: shared.pools.clone() };
+        let adapter = self.transport(provider).and_then(|transport| shared.factory.create(transport, &ctx).ok());
+        adapter.is_some_and(|adapter| adapter.caps().fork)
+    }
+
+    /// Says in a new thread that its provider never asks for approval.
+    fn warn_without_approvals(&self, thread: &ChatThread) -> Result<(), ChatError> {
+        let descriptor = self.shared.deps.descriptor(&thread.provider);
+        if policy::asks_approval(descriptor.as_ref().and_then(|d| d.agent.as_ref()).map(|a| a.transport)) {
+            return Ok(());
+        }
+        let name = descriptor.map_or_else(|| thread.provider.as_str().to_string(), |d| d.display_name);
+        let params = vec![("provider", name)];
+        self.shared.dispatch(&thread.id, Cmd::Notice { level: NoticeLevel::Warning, key: notices::NO_APPROVALS, params })
     }
 
     /// Sends a user message: starts (or resumes) the session when none lives, else queues it behind the running turn or
@@ -587,13 +854,7 @@ impl ChatService {
         }
         if archived {
             self.close(thread).await?;
-            let dirs = &self.shared.dirs;
-            for file in [dirs.mcp(thread), dirs.prompt(thread), dirs.bridge(thread)] {
-                let _ = std::fs::remove_file(file);
-            }
-            self.shared.deps.revoke_mcp(thread);
-            self.shared.diag.lock().remove(thread);
-            self.shared.policy.lock().forget(thread);
+            self.shared.forget_session(thread);
         }
         self.update_index(thread, |t| t.archived = archived)
     }
@@ -728,6 +989,15 @@ impl ChatService {
         let _ = writeln!(out, "adapter:");
         out.push_str(&d.adapter);
         Some(redact(&out, &d.secrets))
+    }
+
+    /// The bytes held for the session of `thread`, without its provider process: the open item texts, the queue, the open
+    /// approvals, the log's write buffer, what waits for the wire and the adapter's own buffers. 0 without an actor.
+    #[cfg(any(test, feature = "footprint"))]
+    pub fn session_footprint(&self, thread: &ThreadId) -> usize {
+        let Some(held) = self.shared.actors.lock().get(thread).map(|a| a.held.load(Ordering::Relaxed)) else { return 0 };
+        let approvals: usize = self.shared.broker.pending(thread).iter().map(crate::footprint::serialized).sum();
+        held + approvals + self.shared.wire.pending_bytes(thread)
     }
 
     /// Whether the idle sweep runs (test hook).
