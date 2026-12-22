@@ -114,8 +114,8 @@ export function FilePane(p: PaneProps) {
   /** A typed path to a file opened its folder: this entry (by name) gets selected once it is listed. */
   const [pendingSelect, setPendingSelect] = useState<string | null>(null);
   const [view, setView] = useState({ top: 0, height: 400 });
-  // A compact date in the column, the long one in its tooltip.
-  const dates = useMemo(() => new Intl.DateTimeFormat(language, { year: '2-digit', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }), [language]);
+  // A compact 24-hour date in the column (an AM or PM would be the part that is cut off), the long one in its tooltip.
+  const dates = useMemo(() => new Intl.DateTimeFormat(language, { year: '2-digit', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }), [language]);
   const longDates = useMemo(() => new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'medium' }), [language]);
 
   // A new folder starts unfiltered, unselected and at the top.

@@ -871,7 +871,8 @@ export const SURFACES = [
         if (getComputedStyle(fill).backgroundColor !== token('--status-danger')) out.push('the meter of the busy cell is ' + getComputedStyle(fill).backgroundColor + ', not --status-danger');
         for (const name of panel.querySelectorAll(${js(`${tid('monitor-proc')}, ${tid('monitor-label')}`)})) {
           const cpu = name.closest('[role="treeitem"]').querySelector(${js(tid('monitor-cpu'))}).getBoundingClientRect(), box = name.parentElement.getBoundingClientRect();
-          if (box.right > cpu.left) out.push(name.textContent + ' runs into the numbers');
+          // The name of a cell has its own line, the numbers stand under it: only boxes on the same line can run into each other.
+          if (box.right > cpu.left && box.bottom > cpu.top + 1 && box.top < cpu.bottom - 1) out.push(name.textContent + ' runs into the numbers');
         }
         out.push(...cutOff(panel));
         return out;

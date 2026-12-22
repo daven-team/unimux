@@ -1,5 +1,5 @@
 /* Recently used tabs while Ctrl+Tab is held (1.1.1, TabSwitcher.tsx): a dialog 12 vh from the top. */
-.ui-dialog.tabsw-dialog { align-self: flex-start; max-height: 76vh; margin-top: calc(12vh - var(--space-8)); }
+.ui-dialog.tabsw-dialog { align-self: flex-start; max-height: 76vh; margin-top: max(0px, 12vh - var(--titlebar) - var(--space-3)); }
 .tabsw-dialog > .ui-dialog__body { display: flex; flex-direction: column; overflow: hidden; padding: var(--space-4); }
 .tabsw-head, .tabsw-foot { flex: none; padding: var(--space-2) var(--space-4); color: var(--text-muted); font-size: var(--text-xs); }
 .tabsw-list { padding: 0; }

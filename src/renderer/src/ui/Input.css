@@ -6,7 +6,7 @@
   box-sizing: border-box; width: 100%; min-width: 0; height: var(--control-h-md); margin: 0; padding: 0 var(--space-4);
   border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-field);
   color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); line-height: normal;
-  outline: none;
+  outline: none; text-overflow: ellipsis;
   transition: border-color var(--dur-fast) var(--ease-standard);
 }
 .ui-input::placeholder, .ui-input__native::placeholder { color: var(--text-muted); opacity: 1; }

@@ -235,7 +235,8 @@ export const SCREENS = [
     async open(app) {
       await gitMenu(app, tid('git-menu-publish'));
       await app.until(has(tid('dialog-git-publish')), 'publish dialog');
-      await sleep(800);
+      await app.until(`!${q(`${tid('dialog-git-publish')} .ui-spinner`)}`, 'the answer about the GitHub sign-in', 15000);
+      await sleep(300);
     },
     async close(app) { await app.key('Escape'); await backToProjects(app); },
   },
