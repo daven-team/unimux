@@ -11,6 +11,10 @@ export const AGENT_MODE_ROWS: readonly SettingsRowDef[] = [
   { id: 'approvalTimeoutMinutes', titleKey: 'Czas na odpowiedź na prośbę o zgodę (min)', keywords: ['uprawnienia'] },
   { id: 'archiveAfterDays', titleKey: 'Archiwizuj nieużywane wątki po (dniach, 0 = nigdy)', keywords: ['archiwum'] },
   { id: 'claudeNotice', titleKey: 'Pokaż ponownie informację o Claude', keywords: ['Claude'] },
+  { id: 'capsPerProject', titleKey: 'Najwięcej agentów w projekcie', keywords: ['Agenci uruchamiani przez agentów'] },
+  { id: 'capsMaxDepth', titleKey: 'Najgłębsze zagnieżdżenie', keywords: ['Agenci uruchamiani przez agentów'] },
+  { id: 'capsPerMinute', titleKey: 'Uruchomień na minutę', keywords: ['Agenci uruchamiani przez agentów'] },
+  { id: 'capsPerDay', titleKey: 'Uruchomień na dzień', keywords: ['Agenci uruchamiani przez agentów'] },
 ];
 
 /** What the number fields offer: the ranges `normalizeAgentModeSettings` keeps. */

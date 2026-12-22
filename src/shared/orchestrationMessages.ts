@@ -70,4 +70,17 @@ export const orchestrationMessages = {
   'Zatrzymano: {count}': ['Stopped: {count}', 'Gestoppt: {count}', 'Detenidos: {count}', 'Arrêtés : {count}', 'Parados: {count}'],
   'Nie udało się zatrzymać agentów: {error}': ['The agents could not be stopped: {error}', 'Die Agenten konnten nicht gestoppt werden: {error}', 'No se pudieron detener los agentes: {error}', 'Impossible d’arrêter les agents : {error}', 'Não foi possível parar os agentes: {error}'],
   'Zatrzymano agentów': ['Agents stopped', 'Agenten gestoppt', 'Agentes detenidos', 'Agents arrêtés', 'Agentes parados'],
+  // Settings: the limits of agents starting agents.
+  'Agenci uruchamiani przez agentów': ['Agents started by agents', 'Von Agenten gestartete Agenten', 'Agentes iniciados por agentes', 'Agents lancés par des agents', 'Agentes iniciados por agentes'],
+  'Limity dotyczą agentów uruchamianych przez agentów. Głębokość 2 zawsze wymaga Twojej zgody. Wstrzymanie automatyzacji wstrzymuje też uruchamianie.': [
+    'The limits are for agents started by agents. Depth 2 always needs your consent. Pausing automation pauses these starts too.',
+    'Die Limits gelten für Agenten, die von Agenten gestartet werden. Tiefe 2 braucht immer deine Zustimmung. Wird die Automatisierung pausiert, werden auch keine Agenten gestartet.',
+    'Los límites se aplican a los agentes iniciados por agentes. La profundidad 2 siempre requiere tu consentimiento. Al pausar la automatización también se pausan estos inicios.',
+    'Les limites concernent les agents lancés par des agents. La profondeur 2 demande toujours votre accord. Suspendre l’automatisation suspend aussi ces lancements.',
+    'Os limites valem para agentes iniciados por agentes. A profundidade 2 sempre exige o seu consentimento. Pausar a automação também pausa esses inícios.',
+  ],
+  'Najwięcej agentów w projekcie': ['Most agents in a project', 'Höchstzahl an Agenten pro Projekt', 'Máximo de agentes por proyecto', 'Nombre maximal d’agents par projet', 'Máximo de agentes por projeto'],
+  'Najgłębsze zagnieżdżenie': ['Deepest nesting', 'Tiefste Verschachtelung', 'Anidamiento máximo', 'Imbrication maximale', 'Aninhamento máximo'],
+  'Uruchomień na minutę': ['Starts per minute', 'Starts pro Minute', 'Inicios por minuto', 'Lancements par minute', 'Inícios por minuto'],
+  'Uruchomień na dzień': ['Starts per day', 'Starts pro Tag', 'Inicios por día', 'Lancements par jour', 'Inícios por dia'],
 } as const satisfies Record<string, readonly [string, string, string, string, string]>;
