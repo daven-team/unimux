@@ -7,6 +7,7 @@ import { STORE } from '../demo-workspace.mjs';
 import { fakeProvidersDir } from '../fake-providers.mjs';
 import { bridgeCall } from '../real-app.mjs';
 import { tid, tidStart } from '../testids.mjs';
+import { orchestrationScreens, writeOrchestration } from './orchestration-demo.mjs';
 
 const js = JSON.stringify;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -204,8 +205,9 @@ export async function prepareAgentDemo(ws) {
       { id: 'srv-old', name: 'browser', transport: 'stdio', command: 'npx', args: ['-y', '@example/browser-mcp'], enabled: false, scope: {} },
     ],
   });
-  writeFileSync(stateFile, js(state));
   writeThreads(dataDir, ws.project);
+  writeOrchestration(dataDir, state, thread(4));
+  writeFileSync(stateFile, js(state));
   writeDashboard(dataDir);
 
   const agents = join(dataDir, 'agents');
@@ -431,6 +433,7 @@ export const AGENT_SCREENS = [
     await app.parkMouse();
     await sleep(800);
   }),
+  ...orchestrationScreens({ screen, openPage, settingsSection, toAgent, sleep, q, has, tid, tidStart }),
 ];
 
 /** Agent mode in front again, nothing over it. */
