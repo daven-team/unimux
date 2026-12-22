@@ -94,6 +94,11 @@ export function createMcApi(t: McTransport): McApi {
       diagnostics: (threadId) => t.invoke('chat:diagnostics', threadId),
       visible: (threadId) => t.send('chat:visible', threadId),
     },
+    // ---- dashboard (1.3.0) ----
+    dashboard: {
+      get: () => t.invoke('dashboard:get'),
+      userChange: (change) => t.invoke('dashboard:change', change),
+    },
     providers: {
       list: () => t.invoke('providers:list'),
       latest: (id, force) => t.invoke('providers:latest', id, force),

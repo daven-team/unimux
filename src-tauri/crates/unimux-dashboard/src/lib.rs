@@ -4,9 +4,11 @@ pub const CRATE_PURPOSE: &str = "dashboard";
 pub mod apply;
 pub mod chart;
 pub mod model;
+pub mod store;
 
 pub use apply::{Actor, Change, Refusal, apply_change};
 pub use model::{Dashboard, decode_dashboard};
+pub use store::DashboardStore;
 
 #[cfg(test)]
 mod tests {

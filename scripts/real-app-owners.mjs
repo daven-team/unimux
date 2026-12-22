@@ -70,6 +70,8 @@ const PREFIXES = [
   ['providers:', 'H3'],
   // 1.3.0: chat threads (next to the sessions list) and the usage ledger (next to the limits)
   ['chat:', 'H4'], ['ledger:', 'A5'],
+  // 1.3.0: the Dashboard, built by agents through the app tools
+  ['dashboard:', 'M3'],
 ];
 
 /** Ports of the bridge (`port:<kind>`, mc_port_attach) and the events the check build cannot emit yet. */

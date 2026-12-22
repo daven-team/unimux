@@ -58,6 +58,8 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "conv:export": "invoke",
   "conv:search": "invoke",
   "conv:transcript": "invoke",
+  "dashboard:change": "invoke",
+  "dashboard:get": "invoke",
   "db:connect": "invoke",
   "db:connections:delete": "invoke",
   "db:connections:duplicate": "invoke",
@@ -324,5 +326,6 @@ export const EVENTS: readonly string[] = [
   "providers:signin",
   "ledger:changed",
   "chat:threads",
-  "chat:limits"
+  "chat:limits",
+  "dashboard:changed"
 ];

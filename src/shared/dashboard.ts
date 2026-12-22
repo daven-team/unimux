@@ -128,6 +128,14 @@ export type UserChange =
 
 export type ApplyResult = { ok: true; dashboard: Dashboard } | { ok: false; refusal: Refusal };
 
+/** window.mc.dashboard (contract 7.7). */
+export interface DashboardApi {
+  /** The whole dashboard; with the `dashboard` switch off an empty read-only one. */
+  get(): Promise<Dashboard>;
+  /** What the user may do with a card; everything else is refused with `notOwner`. */
+  userChange(change: UserChange): Promise<ApplyResult>;
+}
+
 export const emptyDashboard = (): Dashboard => ({ version: 1, revision: 0, cards: [], pages: [] });
 
 export function userChangeToChange(c: UserChange): Change {
