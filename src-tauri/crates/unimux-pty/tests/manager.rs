@@ -43,6 +43,18 @@ fn alive(pid: u32) -> bool {
     return unimux_pty::unix::Pty::process_alive(pid);
 }
 
+/// Waits until each of the pings that write to these files has an answer, which shows that it runs in its console: closing a
+/// console misses a process that is still starting.
+#[cfg(windows)]
+fn wait_pings(dir: &std::path::Path, files: &[&str]) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let answered = |f: &&str| std::fs::read(dir.join(f)).is_ok_and(|b| String::from_utf8_lossy(&b).contains("TTL="));
+    while !files.iter().all(answered) {
+        assert!(Instant::now() < deadline, "no answer yet: {files:?}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// `pid` and all its descendants.
 #[cfg(windows)]
 fn tree(pid: u32) -> Vec<u32> {
@@ -380,8 +392,10 @@ fn a_dev_server_tree_is_killed_with_its_terminal() {
     let (id, pid) = &ids[0];
     // A background server that ignores the hangup, and one in the foreground (what an agent's `npm run dev` looks like).
     if cfg!(windows) {
-        m.write(id, b"start /b ping -n 120 127.0.0.1 >nul\r");
-        m.write(id, b"ping -n 300 127.0.0.1 >nul\r");
+        m.write(id, b"start /b ping -n 120 127.0.0.1 >back.txt\r");
+        m.write(id, b"ping -n 300 127.0.0.1 >front.txt\r");
+        #[cfg(windows)]
+        wait_pings(dir.path(), &["back.txt", "front.txt"]);
     } else {
         m.write(id, b"nohup sleep 120 >/dev/null 2>&1 &\r");
         m.write(id, b"sleep 300\r");
@@ -846,11 +860,12 @@ fn a_kill_while_the_agent_runs_ends_its_tree_and_starts_no_shell() {
         .spawn(agent_req(
             "ak",
             dir.path(),
-            "echo agent-up& start /b ping -n 120 127.0.0.1 >nul& ping -n 300 127.0.0.1 >nul",
+            "echo agent-up& start /b ping -n 120 127.0.0.1 >back.txt& ping -n 300 127.0.0.1 >front.txt",
             None,
         ))
         .unwrap();
     assert!(sink.wait_text("ak", Duration::from_secs(10), "agent-up"));
+    wait_pings(dir.path(), &["back.txt", "front.txt"]);
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut descendants = Vec::new();
     while Instant::now() < deadline && descendants.len() < 2 {
@@ -877,9 +892,10 @@ fn kill_all_ends_an_agent_and_what_it_started_in_its_console() {
     let sink = Sink::new();
     let m = manager(&sink);
     let dir = scratch();
-    let pid = m.spawn(agent_req("aa", dir.path(), "echo agent-up& ping -n 300 127.0.0.1 >nul", None)).unwrap();
-    assert!(sink.wait_text("aa", Duration::from_secs(10), "agent-up"));
+    let pid = m.spawn(agent_req("aa", dir.path(), "ping -n 300 127.0.0.1 >front.txt", None)).unwrap();
+    wait_pings(dir.path(), &["front.txt"]);
     let children: Vec<u32> = tree(pid).into_iter().skip(1).collect();
+    assert!(!children.is_empty());
     assert!(m.kill_all(Duration::from_secs(3)));
     std::thread::sleep(Duration::from_millis(300));
     assert!(!alive(pid) && children.iter().all(|p| !alive(*p)));
