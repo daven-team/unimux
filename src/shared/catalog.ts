@@ -21,6 +21,8 @@ export interface UnimuxAgentFields {
   subagents: string[];
   /** Only the servers of `mcpServers`, none of the CLI's own. */
   strictMcp: boolean | null;
+  /** Keys of the block unimux does not know; they are kept. */
+  extra: Record<string, unknown>;
 }
 
 export interface AgentDefinition {

@@ -52,6 +52,8 @@ pub struct UnimuxAgentFields {
     pub subagents: Vec<String>,
     /// Only the servers of `mcp_servers`, none of the CLI's own.
     pub strict_mcp: Option<bool>,
+    /// Keys of the block unimux does not know (a newer unimux may write them), in the order of the file.
+    pub extra: Map<String, Value>,
 }
 
 /// The names a definition may refer to.
@@ -123,8 +125,9 @@ fn parse_unimux(map: Map<String, Value>) -> (UnimuxAgentFields, Vec<CatalogProbl
         color: keys.text("color"),
         subagents: keys.list("subagents").unwrap_or_default(),
         strict_mcp: keys.flag("strictMcp"),
+        extra: Map::new(),
     };
-    (fields, keys.problems)
+    (UnimuxAgentFields { extra: keys.map, ..fields }, keys.problems)
 }
 
 /// Takes typed values out of a frontmatter map and collects what does not fit.
@@ -262,11 +265,14 @@ fn render_tools(tools: &[String]) -> Value {
     if tools.is_empty() || split_commas(&text) != tools { tools.to_vec().into() } else { text.into() }
 }
 
-/// Only the fields that are set.
+/// Only the fields that are set, then the kept keys.
 fn render_unimux(fields: &UnimuxAgentFields) -> Value {
     let mut value = serde_json::to_value(fields).expect("plain fields serialize");
     if let Value::Object(map) = &mut value {
+        map.shift_remove("extra");
+        let kept: Vec<_> = fields.extra.iter().filter(|(key, _)| !map.contains_key(*key)).collect();
         map.retain(|_, v| !v.is_null() && v.as_array().is_none_or(|items| !items.is_empty()));
+        map.extend(kept.into_iter().map(|(key, value)| (key.clone(), value.clone())));
     }
     value
 }
@@ -336,6 +342,23 @@ You review changes ...
         let d = parse_agent(text, "a").unwrap();
         assert_eq!(d.extra["permissionMode"], "plan");
         assert_eq!(parse_agent(&render_agent(&d), "a").unwrap(), d);
+    }
+
+    #[test]
+    fn unknown_unimux_keys_round_trip() {
+        let text = "---\nname: a\ndescription: d\nunimux:\n  budget:\n    usd: 5\n  provider: codex\n  extra: [x]\n  note: null\n---\nbody\n";
+        let mut d = parse_agent(text, "a").unwrap();
+        assert_eq!(d.unimux.as_ref().unwrap().extra.keys().collect::<Vec<_>>(), ["budget", "extra", "note"]);
+        assert_eq!(parse_agent(&render_agent(&d), "a").unwrap(), d);
+        // The way over IPC to the editor and back.
+        let back: AgentDefinition = serde_json::from_value(serde_json::to_value(&d).unwrap()).unwrap();
+        assert_eq!(back, d);
+        // A kept key never stands in for a field, also not for one that is not set.
+        let extra = &mut d.unimux.as_mut().unwrap().extra;
+        extra.insert("provider".into(), "claude".into());
+        extra.insert("permission".into(), "full".into());
+        let u = parse_agent(&render_agent(&d), "a").unwrap().unimux.unwrap();
+        assert_eq!((u.provider.as_deref(), u.permission), (Some("codex"), None));
     }
 
     #[test]
@@ -432,6 +455,7 @@ You review changes ...
                 color: Some("#8fb8ff".into()),
                 subagents: vec!["helper".into()],
                 strict_mcp: Some(true),
+                extra: serde_json::Map::from_iter([("newer".into(), serde_json::json!({ "on": true }))]),
             }),
             extra,
         };
