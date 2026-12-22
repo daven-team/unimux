@@ -109,10 +109,10 @@ describe('git and terminal tiles', () => {
     expect(resolvePanelId([git], 'git', none)).toBe(DEFAULT_PANEL);
   });
 
-  it('keeps the registry order Projects, Files, Git, Databases (1.0.0), SSH, Monitor (1.0.6), Czeka na Ciebie (1.0.9), Agenci, Biblioteka and Użycie (1.3.0) and the SSH tile always available', () => {
+  it('keeps the registry order Projects, Files, Git, Databases (1.0.0), SSH, Monitor (1.0.6), Czeka na Ciebie (1.0.9), Agenci, Biblioteka, Użycie, Pulpit and Serwery MCP (1.3.0) and the SSH tile always available', () => {
     const source = readFileSync('src/renderer/src/panelRegistry.tsx', 'utf8');
     const entries = source.split(/\r?\n/).filter((line) => /^\s*\{ id: '/.test(line));
-    expect(entries.map((line) => /id: '([a-z]+)'/.exec(line)![1])).toEqual(['projects', 'files', 'git', 'db', 'ssh', 'monitor', 'waiting', 'agents', 'library', 'usage', 'dashboard']);
+    expect(entries.map((line) => /id: '([a-zA-Z]+)'/.exec(line)![1])).toEqual(['projects', 'files', 'git', 'db', 'ssh', 'monitor', 'waiting', 'agents', 'library', 'usage', 'dashboard', 'mcpServers']);
     const ssh = entries.find((line) => line.includes("id: 'ssh'"))!;
     expect(ssh).toContain("label: 'SSH'");
     expect(ssh).not.toContain('unavailableReason');

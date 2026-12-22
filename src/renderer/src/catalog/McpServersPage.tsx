@@ -320,8 +320,10 @@ function ServerForm({ start, onClose }: { start: McpServerForm; onClose: () => v
   }
 
   async function remove(): Promise<void> {
+    // The saved name: a failed secret write keeps the form open after the save.
+    const name = servers.find((d) => d.id === start.id)?.name ?? start.name;
     const isSure = await confirm({
-      title: tr('Usunąć serwer {name}?', { name: start.name }),
+      title: tr('Usunąć serwer {name}?', { name }),
       message: tr('Jego sekrety też zostaną usunięte. Działające sesje mają go do ponownego uruchomienia.'),
       confirmLabel: tr('Usuń'),
       tone: 'danger',
