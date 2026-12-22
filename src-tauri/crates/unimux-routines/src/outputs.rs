@@ -150,12 +150,18 @@ pub fn parse_answer_text(decls: &[OutputDecl], text: &str) -> Result<BTreeMap<St
     let mut values = Map::new();
     for (name, value) in text.lines().filter_map(|line| line.split_once(':')) {
         let label = name.trim_start_matches(|c: char| c.is_whitespace() || "-+>#".contains(c));
-        // `**risk:** high`
-        let bold = label.starts_with("**") && value.starts_with("**");
+        let label = label.strip_prefix("* ").unwrap_or(label).trim_start();
         let name = label.trim_start_matches('*');
+        let marks = &label[..label.len() - name.len()];
+        // `**risk:** high` or `**risk: high**`; the marks of `**risk**: high` end before the colon.
+        let value = if marks.is_empty() || name.contains('*') {
+            value
+        } else {
+            value.strip_prefix(marks).or_else(|| value.trim_end().strip_suffix(marks)).unwrap_or(value)
+        };
         let name = name.trim_matches(|c: char| c.is_whitespace() || "*`\"?".contains(c));
         if decls.iter().any(|decl| decl.name == name) {
-            values.insert(name.into(), unwrapped(if bold { &value[2..] } else { value }).into());
+            values.insert(name.into(), unwrapped(value).into());
         }
     }
     check_answer(decls, &values)
@@ -275,6 +281,19 @@ mod tests {
         assert_eq!(check("a: text\nb: list", json!({"a": ""})).unwrap_err().len(), 2);
         // An optional value of the wrong type is still a mistake.
         assert!(check("a?: int", json!({"a": "many"})).is_err());
+    }
+
+    #[test]
+    fn answers_in_lines_that_are_bold_as_a_whole() {
+        let read = |text: &str| parse_answer_text(&parse_outputs("a: text").unwrap(), text).map(|v| v["a"].clone());
+        for text in ["**a: x**", "- **a: x**", "* **a: x** ", "* **a:** x", "*a: x*", "***a: x***", "**a: `x`**", "* a: x"] {
+            assert_eq!(read(text), Ok(json!("x")), "{text}");
+        }
+        for (text, value) in
+            [("**a**: see **b**", "see **b**"), ("**a: **/*.ts**", "**/*.ts"), ("a: x**", "x**"), ("* a: b*", "b*")]
+        {
+            assert_eq!(read(text), Ok(json!(value)), "{text}");
+        }
     }
 
     #[test]
