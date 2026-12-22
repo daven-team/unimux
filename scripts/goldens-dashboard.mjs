@@ -236,6 +236,16 @@ function decodeRows({ decodeDashboard }) {
     file([card({ id: 'b', refresh }), card({ id: 'c', projectId: 'p1', refresh: { ...refresh, everySeconds: 5 } }), card({ id: 'd', projectId: 'p1', refresh: { ...refresh, parse: 'xml' } }), card({ id: 'e', projectId: 7 }), card({ id: 'f', projectId: '' }), card({ id: 'g', refreshPaused: 'yes' }), card({ id: 'h', failures: -1 }), card({ id: 'i', lastRefresh: { at: 1 } }), card({ id: 'j', lastRefresh: { at: 1, ok: true, kind: 'boom' } }), card({ id: 'k', bodyFrom: 'user' }), card({ id: 'ok' })]),
     // Bodies.
     file([{ kind: 'stat', value: null }, { kind: 'stat', value: true }, { kind: 'stat', value: 1, trend: [1, 'x'] }, { kind: 'stat', value: 1, change: { text: 'x', direction: 'left', tone: 'ok' } }, { kind: 'stat', value: 1, progress: { value: 1, max: 2 } }, { kind: 'numbers', items: [{ label: 'a', value: 1 }, 'x'] }, { kind: 'table', columns: ['a'], rows: [['x', 'y']] }, { kind: 'table', columns: ['a'], rows: ['x'] }, { kind: 'table', columns: ['a'], rows: [[true]] }, { kind: 'chart', source: 'x' }, { kind: 'chart' }, { kind: 'text', markdown: 7 }, { kind: 'text', markdown: 'ok', extra: 1 }, { kind: 'table', columns: ['a'], rows: [[null], [1.5], ['x']] }, { kind: 'stat', value: 0.1, caption: null, change: { text: '+1', direction: 'up', tone: 'danger', extra: 1 }, trend: [1, 2.5], progress: { value: 1, max: 2, shape: 'bar', extra: 1 }, extra: 1 }].map((body, i) => card({ id: `b${i}`, body }))),
+    // A list with the values of an object in the order of its fields is no object: cards, pages and everything nested.
+    file([
+      ['a', 'cell', 'c1', null, 'Card', '', 'small', 0, { kind: 'stat', value: 1 }, null, false, null, 5, null, null], card({ id: 'ok' }),
+    ], [['p', 'agent', 'reviewer', null, 'Page', 'markdown', '# hi', false, 1, 5], page({ id: 'ok' })]),
+    ...[
+      { body: ['text', 'x'] }, { body: ['stat', 1, null, null, null, null] },
+      { body: { kind: 'stat', value: 1, change: ['+1', 'up', 'ok'] } }, { body: { kind: 'stat', value: 1, progress: [1, 2, 'bar'] } },
+      { body: { kind: 'numbers', items: [['a', 1, null], ['b', 2, null]] } }, { body: { kind: 'numbers', items: [{ label: 'a', value: 1 }, ['b', 2, null]] } },
+      { projectId: 'p1', refresh: [['node'], 600, 'auto'] }, { lastRefresh: [9, true, null, null] },
+    ].map((more) => file([card(more), card({ id: 'ok' })])),
     // Order: the position in the file sorts, ties keep the file's order, positions are counted again, an id is kept once.
     file([card({ id: 'x', position: 9 }), card({ id: 'y', position: 2, title: '\u00a0Trim \ufeff' }), card({ id: 'z', position: 2 }), card({ id: 'x', position: 0 })]),
     file(Array.from({ length: 62 }, (_, i) => card({ id: `c${i}`, position: 61 - i }))),

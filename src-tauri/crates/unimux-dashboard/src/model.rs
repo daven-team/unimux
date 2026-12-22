@@ -3,9 +3,12 @@
 
 use crate::apply::Refusal;
 use crate::chart::validate_chart;
+use serde::de::value::MapAccessDeserializer;
+use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 use std::collections::HashSet;
+use std::fmt;
 use unimux_core::utf16::js_trim;
 
 /// Character limits count Unicode code points ([`code_points`]), `page_bytes` counts UTF-8 bytes.
@@ -152,7 +155,7 @@ pub enum ChangeTone {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(remote = "Self", rename_all = "camelCase")]
 pub struct StatChange {
     pub text: String,
     pub direction: Direction,
@@ -167,7 +170,7 @@ pub enum ProgressShape {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(remote = "Self", rename_all = "camelCase")]
 pub struct Progress {
     pub value: JsNum,
     pub max: JsNum,
@@ -175,7 +178,7 @@ pub struct Progress {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(remote = "Self", rename_all = "camelCase")]
 pub struct NumberItem {
     pub label: String,
     pub value: Scalar,
@@ -184,7 +187,7 @@ pub struct NumberItem {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(remote = "Self", tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum CardBody {
     Stat {
         value: Scalar,
@@ -234,7 +237,7 @@ pub enum ParseMode {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(remote = "Self", rename_all = "camelCase")]
 pub struct RefreshSpec {
     /// The program and its arguments; never a shell line.
     pub argv: Vec<String>,
@@ -254,7 +257,7 @@ pub enum RefreshFailKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(remote = "Self", rename_all = "camelCase")]
 pub struct LastRefresh {
     #[serde(deserialize_with = "whole")]
     pub at: i64,
@@ -274,7 +277,7 @@ pub enum BodyFrom {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(remote = "Self", rename_all = "camelCase")]
 pub struct Card {
     pub id: String,
     pub owner_kind: OwnerKind,
@@ -311,7 +314,7 @@ pub enum PageKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(remote = "Self", rename_all = "camelCase")]
 pub struct Page {
     pub id: String,
     pub owner_kind: OwnerKind,
@@ -333,7 +336,7 @@ pub struct Page {
 /// `read_only` and `damaged` exist on the wire only, never in the file. Read a file with [`decode_dashboard`]: the derived
 /// `Deserialize` is strict and checks no limits.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(remote = "Self", rename_all = "camelCase")]
 pub struct Dashboard {
     /// Always 1.
     pub version: u32,
@@ -376,6 +379,36 @@ impl Item for Page {
 }
 
 // ---- serde helpers ------------------------------------------------------------------------------------------------
+
+/// serde fills a struct from a JSON array too, by the order of its fields; `src/shared/dashboard.ts` takes objects only. With
+/// `remote = "Self"` the derived functions are the type's own ones, and these impls let nothing but an object reach them.
+macro_rules! only_from_objects {
+    ($($type:ident),+) => {$(
+        impl<'de> Deserialize<'de> for $type {
+            fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<$type, D::Error> {
+                struct Object;
+                impl<'de> Visitor<'de> for Object {
+                    type Value = $type;
+                    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                        f.write_str("an object")
+                    }
+                    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<$type, A::Error> {
+                        $type::deserialize(MapAccessDeserializer::new(map))
+                    }
+                }
+                deserializer.deserialize_map(Object)
+            }
+        }
+
+        impl Serialize for $type {
+            fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                $type::serialize(self, serializer)
+            }
+        }
+    )+};
+}
+
+only_from_objects!(StatChange, Progress, NumberItem, CardBody, RefreshSpec, LastRefresh, Card, Page, Dashboard);
 
 fn is_false(b: &bool) -> bool {
     !b
