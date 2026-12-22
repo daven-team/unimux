@@ -30,6 +30,7 @@ import type { McpAppApi, McpAppRequest, McpConfirmRequest, McpSecretRequest } fr
 import type { FeatureFlags } from '../../../shared/features';
 import type { ConsentRequest, DashboardApi } from '../../../shared/dashboard';
 import type { CatalogApi } from '../../../shared/catalog';
+import type { RoutinesApi } from '../../../shared/routines';
 import type { SkillsApi } from '../../../shared/skills';
 import type { McpServersApi } from '../../../shared/mcpServers';
 import type { LedgerApi, LedgerChange } from '../../../shared/usageLedger';
@@ -448,6 +449,12 @@ export interface McApi {
   on(channel: 'dashboard:changed', cb: (revision: number) => void): () => void;
   /** A script needs the user's consent, or a question about one is over (`done`). */
   on(channel: 'dashboard:consent', cb: (request: ConsentRequest) => void): () => void;
+
+  // ---- routines (1.3.0) ----
+  /** The schedule: routines, their next runs and their history. */
+  routines: RoutinesApi;
+  /** A routine or a run changed; read them again with `routines.list`. */
+  on(channel: 'routines:changed', cb: () => void): () => void;
 
   // ---- catalog (1.3.0) ----
   /** The agent definitions: files of the unimux folder, the user's Claude folder and the projects, and the built-in agents. */

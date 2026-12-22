@@ -6,14 +6,14 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 325,
-  "invokeMethods": 276,
+  "methods": 330,
+  "invokeMethods": 281,
   "sendMethods": 46,
   "syncMembers": 3,
-  "channels": 292,
-  "invokeChannels": 246,
+  "channels": 297,
+  "invokeChannels": 251,
   "sendChannels": 46,
-  "events": 59
+  "events": 60
  },
  "ports": [
   "mc:pty-port",
@@ -1494,6 +1494,41 @@
     "providers.updateAll"
    ]
   },
+  "routines:history": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "routines.history"
+   ]
+  },
+  "routines:list": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "routines.list"
+   ]
+  },
+  "routines:remove": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "routines.remove"
+   ]
+  },
+  "routines:runNow": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "routines.runNow"
+   ]
+  },
+  "routines:save": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "routines.save"
+   ]
+  },
   "sessions:list": {
    "kind": "invoke",
    "domain": "agents",
@@ -2753,6 +2788,11 @@
    ]
   },
   {
+   "name": "routines:changed",
+   "domain": "routines",
+   "params": []
+  },
+  {
    "name": "catalog:changed",
    "domain": "catalog",
    "params": []
@@ -3677,6 +3717,75 @@
    ],
    "returns": "Promise<string | null>",
    "call": "t.invoke('dashboard:pageUrl', pageId, run)"
+  },
+  {
+   "path": "routines.list",
+   "kind": "invoke",
+   "channel": "routines:list",
+   "domain": "routines",
+   "params": [],
+   "returns": "Promise<RoutineView[]>",
+   "call": "t.invoke('routines:list')"
+  },
+  {
+   "path": "routines.save",
+   "kind": "invoke",
+   "channel": "routines:save",
+   "domain": "routines",
+   "params": [
+    {
+     "name": "r",
+     "type": "Routine",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ ok: boolean; error?: string; routine?: Routine }>",
+   "call": "t.invoke('routines:save', routine)"
+  },
+  {
+   "path": "routines.remove",
+   "kind": "invoke",
+   "channel": "routines:remove",
+   "domain": "routines",
+   "params": [
+    {
+     "name": "id",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ ok: boolean }>",
+   "call": "t.invoke('routines:remove', id)"
+  },
+  {
+   "path": "routines.runNow",
+   "kind": "invoke",
+   "channel": "routines:runNow",
+   "domain": "routines",
+   "params": [
+    {
+     "name": "id",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ ok: boolean; runId?: string; error?: string }>",
+   "call": "t.invoke('routines:runNow', id)"
+  },
+  {
+   "path": "routines.history",
+   "kind": "invoke",
+   "channel": "routines:history",
+   "domain": "routines",
+   "params": [
+    {
+     "name": "id",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<RoutineRun[]>",
+   "call": "t.invoke('routines:history', id)"
   },
   {
    "path": "catalog.list",

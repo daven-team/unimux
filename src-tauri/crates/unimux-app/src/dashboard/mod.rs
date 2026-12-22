@@ -24,6 +24,7 @@ use consent_flow::{CONSENT_WAIT, ConsentAnswer, ConsentAsker, ConsentCard, Conse
 pub mod actor;
 pub mod consent_flow;
 pub mod scheme;
+mod script_ref;
 
 /// The results of refresh scripts wait this long, so that they are saved together.
 const FLUSH_AFTER: Duration = if cfg!(test) { Duration::from_millis(50) } else { Duration::from_secs(60) };
@@ -236,6 +237,11 @@ impl DashboardService {
         if let Err(refusal) = self.apply(Change::SetRefresh { id: card.id.clone(), refresh: None }, &owner) {
             self.crash.warn(&format!("dashboard: could not remove a denied refresh: {refusal}"));
         }
+    }
+
+    /// The routine or workflow of a script is gone or has another one: its question closes and its consent ends.
+    pub fn forget_subject(&self, subject: &str) -> std::io::Result<()> {
+        self.consents.forget(subject)
     }
 
     /// Writes what still waits; after a failed write the next try follows in [`FLUSH_AFTER`].

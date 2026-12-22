@@ -72,18 +72,7 @@ pub fn start_after_first_paint(ctx: &Arc<AppContext>) {
     ctx.startup_steps.on_accounts_ready("ledger", move || {
         let weak = weak.clone();
         tauri::async_runtime::spawn(async move {
-            let mut waited = Duration::ZERO;
-            loop {
-                let Some(ctx) = weak.upgrade() else { return };
-                if ctx.timer.has("renderer-boot") || waited >= BOOT_WAIT_MAX {
-                    break;
-                }
-                drop(ctx);
-                tokio::time::sleep(BOOT_POLL).await;
-                waited += BOOT_POLL;
-            }
-            tokio::time::sleep(AFTER_FIRST_PAINT).await;
-            if let Some(ctx) = weak.upgrade() {
+            if let Some(ctx) = after_first_paint(&weak).await {
                 let c = ctx.clone();
                 let _ = tokio::task::spawn_blocking(move || ensure_ledger(&c)).await;
                 // Also after a failed start: whoever waits gets an empty answer.
@@ -91,6 +80,17 @@ pub fn start_after_first_paint(ctx: &Arc<AppContext>) {
             }
         });
     });
+}
+
+/// Waits for the renderer's first paint (`renderer-boot`) plus 3 s; `None` when the app is gone.
+pub async fn after_first_paint(ctx: &Weak<AppContext>) -> Option<Arc<AppContext>> {
+    let mut waited = Duration::ZERO;
+    while !ctx.upgrade()?.timer.has("renderer-boot") && waited < BOOT_WAIT_MAX {
+        tokio::time::sleep(BOOT_POLL).await;
+        waited += BOOT_POLL;
+    }
+    tokio::time::sleep(AFTER_FIRST_PAINT).await;
+    ctx.upgrade()
 }
 
 /// The `LateSink` of `ctx` when the switch is on (the conversation index and the context tracker get `None` otherwise and

@@ -34,6 +34,7 @@ mod orchestration;
 mod port_message;
 mod providers;
 mod pty_transport;
+mod routines;
 #[cfg(feature = "test-bridge")]
 mod spike_pty;
 #[cfg(feature = "test-bridge")]

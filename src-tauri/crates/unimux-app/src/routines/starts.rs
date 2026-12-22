@@ -1,0 +1,227 @@
+//! The start of a run: a new thread of an agent, or a prompt for a CLI in a cell of the project.
+
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+use unimux_accounts::localtime::local_fields;
+use unimux_chat::{AutomationOrigin, ChatError, ChatErrorCode, StartThreadRequest, TurnOrigin, UserInput};
+use unimux_core::features::FeatureId;
+use unimux_core::i18n::{LANGUAGES, translate};
+use unimux_core::utf16;
+use unimux_mcp::service::{AutomationService, model};
+use unimux_routines::{CellMode, Routine};
+
+use crate::chat_wiring::ensure_chat;
+use crate::commands::os::language;
+use crate::context::AppContext;
+
+/// The reason in the history of a run; [`shown`] has the key of its text.
+const AGENT_MODE_OFF: &str = "Agent mode is off.";
+
+// Polish keys of `src/shared/orchestrationMessages.ts`.
+const AGENT_MODE_OFF_KEY: &str = "Tryb Agent jest wyłączony.";
+const NO_AGENT: &str = "Agent tego zadania już nie istnieje.";
+const NO_PROJECT: &str = "Projekt tego zadania już nie istnieje.";
+const NO_PROFILE: &str = "Profil tego zadania już nie istnieje.";
+const QUEUE_FULL: &str = "Kolejka poleceń tej komórki jest pełna.";
+const TOO_LONG: &str = "Polecenie jest za długie dla kolejki komórki (najwyżej 20 000 znaków).";
+/// The name of the grid for the cells of routines, in the language of the user.
+const GRID_NAME: &str = "Harmonogram";
+
+/// The limits of the team service.
+const CELLS_PER_GRID: usize = 20;
+const CELL_NAME_UNITS: usize = 140;
+
+/// The message key for why a run did not start.
+pub fn shown(reason: &str) -> &str {
+    if reason == AGENT_MODE_OFF { AGENT_MODE_OFF_KEY } else { reason }
+}
+
+/// The run a start belongs to.
+pub struct StartedRun {
+    pub routine: Routine,
+    pub run_id: String,
+}
+
+impl StartedRun {
+    /// `origin` is `routine:<routineId>:<runId>`.
+    pub fn of(ctx: &AppContext, origin: &str) -> Option<StartedRun> {
+        let (routine_id, run_id) = origin.strip_prefix("routine:")?.rsplit_once(':')?;
+        let routine = ctx.routines.get()?.engine.list().into_iter().find(|routine| routine.id == routine_id)?;
+        Some(StartedRun { routine, run_id: run_id.into() })
+    }
+}
+
+/// Answers the id of the new thread. Its session starts on its own; `RunObserver` hears how the turn ends.
+pub async fn start_thread(
+    ctx: &Arc<AppContext>,
+    agent_ref: String,
+    project_id: String,
+    prompt: String,
+    run: &StartedRun,
+    now: i64,
+) -> Result<String, String> {
+    if !ctx.features.on(FeatureId::AgentMode) {
+        return Err(AGENT_MODE_OFF.into());
+    }
+    if project(&ctx.state.get(), &project_id).is_none() {
+        return Err(NO_PROJECT.into());
+    }
+    let (c, agent, of_project) = (ctx.clone(), agent_ref.clone(), project_id.clone());
+    // Reads the definition of the agent, and the first call the index of the threads.
+    let chat =
+        tokio::task::spawn_blocking(move || crate::catalog_wiring::launch_spec(&c, &agent, &of_project).map(|_| ensure_chat(&c)));
+    let chat = chat.await.map_err(|e| e.to_string())?.ok_or(NO_AGENT)?;
+    let request = StartThreadRequest {
+        agent_ref: Some(agent_ref),
+        project_id,
+        title: Some(title_at(&run.routine.name, now)),
+        origin: Some(TurnOrigin::Routine),
+        automation: Some(AutomationOrigin::Routine { routine_id: run.routine.id.clone(), run_id: run.run_id.clone() }),
+        initial_message: Some(UserInput { text: prompt, attachments: Vec::new() }),
+        ..StartThreadRequest::default()
+    };
+    chat.start(request).await.map(|thread| thread.id.0).map_err(|error| why(&error))
+}
+
+/// "<name> <YYYY-MM-DD HH:MM>", in local time.
+fn title_at(name: &str, now: i64) -> String {
+    let t = local_fields(now as f64);
+    format!("{} {:04}-{:02}-{:02} {:02}:{:02}", name.trim(), t.year, t.month, t.day, t.hour, t.minute)
+}
+
+/// The words of the chat page for what the user can put right, else what the service said.
+fn why(error: &ChatError) -> String {
+    if let Some(key) = &error.key {
+        return key.clone();
+    }
+    match error.code {
+        ChatErrorCode::CapReached => "Osiągnięto limit aktywnych sesji",
+        ChatErrorCode::VersionBlocked => "Ta wersja dostawcy jest zablokowana",
+        ChatErrorCode::VersionTooOld => "Zaktualizuj dostawcę, żeby użyć trybu Agent",
+        ChatErrorCode::NotInstalled => "Dostawca nie jest zainstalowany",
+        ChatErrorCode::SignedOut => "Zaloguj się u dostawcy",
+        _ => &error.message,
+    }
+    .to_string()
+}
+
+/// Answers `cell:<id>`: the cell of the last run when the routine reuses it and it still works, else a new one.
+pub async fn send_to_cell(
+    ctx: &Arc<AppContext>,
+    team: &Arc<AutomationService>,
+    project_id: &str,
+    profile_id: &str,
+    mode: CellMode,
+    prompt: &str,
+    run: &StartedRun,
+) -> Result<String, String> {
+    let state = ctx.state.get();
+    let project = project(&state, project_id).ok_or(NO_PROJECT)?;
+    // The team service would take the first profile instead.
+    profile(&state, profile_id).ok_or(NO_PROFILE)?;
+
+    let last = run.routine.cell_id.as_deref().filter(|_| mode == CellMode::Reuse);
+    let working = |cell: &&str| ctx.cells.is_alive(cell) && team.statuses.get(cell).as_deref() != Some("exited");
+    if let Some(cell) = last.filter(|cell| belongs(&state, cell, project_id, profile_id)).filter(working) {
+        queue(ctx, cell, prompt)?;
+        return Ok(format!("cell:{cell}"));
+    }
+
+    let name = utf16::slice(run.routine.name.trim(), 0, CELL_NAME_UNITS);
+    let cells = json!([{ "profileId": profile_id, "name": name.trim(), "prompt": prompt }]);
+    let (op, args) = match free_grid(project) {
+        Some(grid) => ("add_agents", json!({ "projectId": project_id, "gridId": grid, "cells": cells })),
+        None => {
+            let name = translate(&language(&state), GRID_NAME, &[]);
+            ("create_grid", json!({ "projectId": project_id, "name": name, "cells": cells }))
+        }
+    };
+    // No actor: the user turned the routine on.
+    let answer = team.execute_op(op, args, None, None).await.map_err(|error| error.describe())?;
+    let cell = answer.pointer("/cellIds/0").and_then(Value::as_str).ok_or("The team service made no cell.")?;
+    Ok(format!("cell:{cell}"))
+}
+
+/// Puts the prompt in the queue of the cell, which sends it when the agent is ready for it.
+fn queue(ctx: &AppContext, cell: &str, prompt: &str) -> Result<(), String> {
+    if utf16::len(prompt) > model::QUEUE_MAX_TEXT {
+        return Err(TOO_LONG.into());
+    }
+    let add = |state: &Value| {
+        let (_, _, found) = model::find(state, cell).ok_or(QUEUE_FULL)?;
+        let current = found.get("promptQueue");
+        // `auto`: also sent to an agent that sits at its first prompt, as after a restart of unimux. Nobody is there to do it.
+        let next = model::enqueue_prompt(current, prompt, &model::uid(), true);
+        if next.as_ref() == current {
+            return Err(QUEUE_FULL.into());
+        }
+        let mut state = state.clone();
+        model::update_cell(&mut state, cell, &[("promptQueue", next)]);
+        Ok(state)
+    };
+    ctx.state.change(add, None, false).map(drop)
+}
+
+/// The CLI of a profile whose usage has limits; none for a plain shell.
+pub fn cli_of(state: &Value, profile_id: &str) -> Option<String> {
+    let cli = model::text(profile(state, profile_id)?, "cli")?;
+    (cli != "shell").then(|| cli.to_string())
+}
+
+fn project<'a>(state: &'a Value, id: &str) -> Option<&'a Value> {
+    model::list(state, "projects").iter().find(|project| model::id(project) == id)
+}
+
+fn profile<'a>(state: &'a Value, id: &str) -> Option<&'a Value> {
+    model::list(state, "profiles").iter().find(|profile| model::id(profile) == id)
+}
+
+/// The routine may have got another project or profile since, and the user may have moved the cell or closed it.
+fn belongs(state: &Value, cell: &str, project_id: &str, profile_id: &str) -> bool {
+    model::find(state, cell).is_some_and(|(project, _, cell)| {
+        model::id(&project) == project_id && model::text(&cell, "profileId") == Some(profile_id)
+    })
+}
+
+/// A grid for the cells of routines with room for one more. The user may have changed the language since it was made.
+fn free_grid(project: &Value) -> Option<&str> {
+    let names = LANGUAGES.map(|language| translate(language, GRID_NAME, &[]));
+    let grids = model::list(project, "tabs").iter();
+    let mut free = grids.filter(|grid| {
+        let name = model::text(grid, "name");
+        names.iter().any(|known| name == Some(known)) && model::list(grid, "cells").len() < CELLS_PER_GRID
+    });
+    free.next().map(model::id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn grid(id: &str, name: &str, cells: usize) -> Value {
+        json!({ "id": id, "name": name, "cells": vec![json!({ "id": "c", "profileId": "claude" }); cells] })
+    }
+
+    #[test]
+    fn the_grid_is_found_in_any_language_and_only_with_room() {
+        let free = |tabs: Value| free_grid(&json!({ "tabs": tabs })).map(str::to_string);
+        assert_eq!(free(json!([grid("a", "Work", 1)])), None);
+        assert_eq!(free(json!([grid("a", "Harmonogram", 20), grid("b", "Schedule", 3)])).as_deref(), Some("b"));
+        assert_eq!(free(json!([grid("a", "Harmonogram", 20)])), None);
+    }
+
+    #[test]
+    fn a_title_has_the_local_time() {
+        let title = title_at(" Raport ", 1_800_000_000_000);
+        assert!(title.starts_with("Raport 2027-01-1"), "{title}");
+        assert_eq!(title.len(), "Raport 2027-01-15 08:00".len());
+    }
+
+    #[test]
+    fn a_shell_has_no_usage_limit() {
+        let state = json!({ "profiles": [{ "id": "a", "cli": "codex" }, { "id": "b", "cli": "shell" }] });
+        assert_eq!(cli_of(&state, "a").as_deref(), Some("codex"));
+        assert_eq!((cli_of(&state, "b"), cli_of(&state, "gone")), (None, None));
+    }
+}

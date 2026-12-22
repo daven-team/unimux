@@ -292,6 +292,8 @@ export interface Settings {
   mcpServers?: McpServerDef[];
   /** 1.3.0: helper agents work in a git worktree of their own (shared/conductor.ts memberWorktreesOn); written only when false (absent = on). */
   memberWorktrees?: boolean;
+  /** 1.3.0: routines run on their schedule without the user (shared/routines.ts); written only when true (absent = off). */
+  routinesEnabled?: boolean;
 }
 
 export interface AppState {

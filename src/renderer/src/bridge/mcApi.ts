@@ -111,6 +111,14 @@ export function createMcApi(t: McTransport): McApi {
       answerConsent: (id, allow) => t.invoke('dashboard:consent:answer', id, allow),
       pageUrl: (pageId, run) => t.invoke('dashboard:pageUrl', pageId, run),
     },
+    // ---- routines (1.3.0) ----
+    routines: {
+      list: () => t.invoke('routines:list'),
+      save: (routine) => t.invoke('routines:save', routine),
+      remove: (id) => t.invoke('routines:remove', id),
+      runNow: (id) => t.invoke('routines:runNow', id),
+      history: (id) => t.invoke('routines:history', id),
+    },
     // ---- catalog (1.3.0) ----
     catalog: {
       list: (projectId) => t.invoke('catalog:list', projectId),

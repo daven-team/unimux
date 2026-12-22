@@ -206,6 +206,11 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "providers:signOut": "invoke",
   "providers:update": "invoke",
   "providers:updateAll": "invoke",
+  "routines:history": "invoke",
+  "routines:list": "invoke",
+  "routines:remove": "invoke",
+  "routines:runNow": "invoke",
+  "routines:save": "invoke",
   "sessions:list": "invoke",
   "sftp:answerConflict": "invoke",
   "sftp:cancel": "invoke",
@@ -357,6 +362,7 @@ export const EVENTS: readonly string[] = [
   "chat:limits",
   "dashboard:changed",
   "dashboard:consent",
+  "routines:changed",
   "catalog:changed",
   "skills:changed"
 ];
