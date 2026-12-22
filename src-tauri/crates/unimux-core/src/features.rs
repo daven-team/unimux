@@ -43,7 +43,7 @@ impl FeatureId {
 }
 
 /// The default of each switch, indexed by `FeatureId as usize`.
-pub const DEFAULTS: [bool; 6] = [true, true, true, false, true, false];
+pub const DEFAULTS: [bool; 6] = [true, true, true, true, true, false];
 
 /// The resolved switches of one run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,6 +134,11 @@ mod tests {
     #[test]
     fn library_is_on_by_default() {
         assert!(Features::defaults().on(FeatureId::Library));
+    }
+
+    #[test]
+    fn dashboard_is_on_by_default() {
+        assert!(Features::defaults().on(FeatureId::Dashboard));
     }
 
     #[test]

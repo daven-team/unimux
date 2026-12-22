@@ -252,7 +252,7 @@ mod tests {
     use super::*;
     use crate::context::AppContext;
     use crate::dashboard::tests::{wait_for, watched};
-    use crate::mcp_app::tests::{Sent, bridge, bridge_over, call, state};
+    use crate::mcp_app::tests::{Sent, bridge_over, call, state};
 
     type Lab = (TempDir, Arc<AppContext>, Router, Arc<AppBridge>, Sent);
 
@@ -539,7 +539,7 @@ mod tests {
 
     #[tokio::test]
     async fn refuses_when_the_feature_is_off() {
-        let (dir, ctx, _router, b, _sent) = bridge();
+        let (dir, ctx, _router, b, _sent) = lab("dashboard=off");
         assert_eq!(error(run(&b, stat("T")).await), "The dashboard is turned off in this build.");
         assert!(ctx.dashboard.get().is_none() && !dir.path().join("dashboard").exists());
         ctx.saver.stop();

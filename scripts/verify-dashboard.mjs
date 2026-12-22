@@ -132,7 +132,7 @@ async function run() {
   seed();
   const port = await freePort();
   const PATH = [agents, dirname(NODE), process.env.PATH ?? ''].join(delimiter);
-  child = launchApp({ dataDir, scratch, port: mac ? undefined : port, extraEnv: { MC_FEATURES: 'dashboard=on', PATH, ...(mac ? { MC_EVAL_PORT: String(port) } : {}) } });
+  child = launchApp({ dataDir, scratch, port: mac ? undefined : port, extraEnv: { PATH, ...(mac ? { MC_EVAL_PORT: String(port) } : {}) } });
   page = await (mac ? connectEval : connectPage)(port, { timeoutMs: 60000 });
   await until('window.__mc?.useStore?.getState?.().ready === true', 'renderer ready', 60000);
   await connectMcp();

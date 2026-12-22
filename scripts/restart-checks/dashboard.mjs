@@ -21,8 +21,6 @@ export function prepare({ dataDir }) {
   const state = JSON.parse(readFileSync(file, 'utf8'));
   state.settings.dashboardScriptsPaused = true;
   writeFileSync(file, js(state));
-  // The section is there only with the switch on.
-  return { MC_FEATURES: 'dashboard=on' };
 }
 
 export async function check(page, phase) {

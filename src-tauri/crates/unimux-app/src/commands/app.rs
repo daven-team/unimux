@@ -143,7 +143,10 @@ mod tests {
 
     #[tokio::test]
     async fn features_channel_answers_the_flags() {
-        let overrides = unimux_core::dev_overrides::DevOverrides { features: Some("agentMode=on".into()), ..Default::default() };
+        let overrides = unimux_core::dev_overrides::DevOverrides {
+            features: Some("agentMode=on,dashboard=off".into()),
+            ..Default::default()
+        };
         let (_dir, ctx, router) = crate::cells::test_ctx_with(overrides, json!({ "version": 1, "projects": [] }));
         let caller = Caller::new("main", "http://tauri.localhost/index.html");
         let v = match router.invoke(Call::new("app:features", caller, vec![])).await.unwrap() {

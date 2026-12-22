@@ -14,7 +14,7 @@ export const FEATURE_DEFAULTS: FeatureFlags = {
   agentMode: true,
   providers: true,
   usageLedger: true,
-  dashboard: false,
+  dashboard: true,
   library: true,
   htmlPages: false,
 };
