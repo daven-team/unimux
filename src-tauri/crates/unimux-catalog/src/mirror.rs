@@ -632,7 +632,10 @@ fn project_skill_name(skill: &str, root: &Path) -> String {
     let slug = if parts.is_empty() { "project".to_owned() } else { parts.join("-") };
     let cut = |text: &str, max: usize| text.chars().take(max).collect::<String>().trim_end_matches('-').to_owned();
     let slug = cut(&slug, MAX_NAME / 2);
-    format!("{}-{slug}", cut(skill, MAX_NAME - 1 - slug.len()))
+    let skill_part = cut(skill, MAX_NAME - 1 - slug.len());
+    let name = format!("{skill_part}-{slug}");
+    // A long name that ends with the folder itself comes back unchanged from the cut.
+    if name == skill { format!("{}-{slug}", cut(skill, skill_part.len() - 1)) } else { name }
 }
 
 #[cfg(test)]
@@ -1017,6 +1020,13 @@ mod tests {
         assert_eq!(project_skill_name(&"a".repeat(64), Path::new("/abc-def")), format!("{}-abc-def", "a".repeat(56)));
         let long = project_skill_name(&"a".repeat(64), Path::new(&format!("/{}", "b".repeat(80))));
         assert!(is_kebab_name(&long) && long.len() == MAX_NAME, "{long}");
+        // A long skill name that already ends with the folder, also with a `-` right at the cut.
+        for len in [55, 56] {
+            let skill = format!("{}-abc-def", "a".repeat(len));
+            let name = project_skill_name(&skill, Path::new("/abc-def"));
+            assert_eq!(name, format!("{}-abc-def", "a".repeat(len - 1)), "{skill}");
+            assert!(is_kebab_name(&name) && name != skill);
+        }
     }
 
     #[test]
