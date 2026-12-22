@@ -16,6 +16,7 @@ import { Chip } from '../ui/Chip';
 import { cx } from '../ui/cx';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { Textarea } from '../ui/Textarea';
+import { BUILTIN } from './agentDirectory';
 import { chatError } from './chatCall';
 import { fileName } from './chatText';
 import { changeContent, contentOf, draftKey, rememberSent, returnToContent, sentTexts, useComposerContent, type DraftThread } from './composerContent';
@@ -296,8 +297,6 @@ function ThreadComposer({ threadId }: { threadId: string }) {
     </div>
   );
 }
-
-const BUILTIN = 'builtin:';
 
 interface DraftComposerProps {
   draft: DraftThread;

@@ -1,13 +1,56 @@
-// The main area of Agent mode (1.3.0). A placeholder until plan 06 mounts the chat here; it is reached only through
-// `import()` (shell/AgentWorkspace.tsx), so a user who never switches to Agent mode loads none of it.
-import { useI18n } from '../i18n';
+/** The main area of Agent mode: the chat and the panel beside it. Reached only through `import()` (shell/AgentWorkspace.tsx). */
+import { useEffect, useState } from 'react';
+import { errorText, tr as say, useI18n } from '../i18n';
+import { useProviders } from '../providers/useProviders';
+import { toast, useStore } from '../store';
 import { EmptyState } from '../ui/EmptyState';
+import { setProviderViews } from './agentDirectory';
+import { followProject, useAgentUi, useIsChatSeen } from './agentUi';
+import { ChatView } from './ChatView';
+import { RightPanel } from './RightPanel';
+import { initThreadIndex, useThread } from './threadIndex';
+import { chatWire, startChatWire } from './wire';
+import './agentMode.css';
+
+/** Connects this window to the threads and tells the service which one the user sees. */
+function useThreadFeed(): void {
+  const isSeen = useIsChatSeen();
+  const threadId = useAgentUi((ui) => ui.visibleThreadId);
+  const projectId = useStore((st) => st.s.activeProjectId);
+  const [isIndexRead, setIndexRead] = useState(false);
+
+  useEffect(() => { void startChatWire(); }, []);
+  // One that failed is tried again when the user comes back to the chat.
+  useEffect(() => {
+    if (!isSeen || isIndexRead) return;
+    initThreadIndex().then(
+      () => setIndexRead(true),
+      (e: unknown) => toast(say('Nie udało się wczytać wątków: {error}', { error: errorText(e instanceof Error ? e.message : String(e)) }), 'error'),
+    );
+  }, [isSeen, isIndexRead]);
+  useEffect(() => { if (isIndexRead) followProject(projectId); }, [isIndexRead, projectId]);
+  useEffect(() => { void chatWire().setVisible(isSeen ? threadId : null); }, [isSeen, threadId]);
+}
+
+function useProviderFeed(): void {
+  const { views, loading, failed } = useProviders();
+  useEffect(() => { if (!loading && !(failed && views.length === 0)) setProviderViews(views); }, [views, loading, failed]);
+}
 
 export function AgentMain() {
   const { tr } = useI18n();
+  useThreadFeed();
+  useProviderFeed();
+  const thread = useThread(useAgentUi((ui) => ui.visibleThreadId)) ?? null;
+  const draft = useAgentUi((ui) => ui.draft);
   return (
-    <div className="shell-agent-main" data-testid="agent-main">
-      <EmptyState icon="chat" title={tr('Tryb Agent')} description={tr('Tu pojawią się rozmowy z agentami.')} />
+    <div className="agent-main" data-testid="agent-main">
+      {thread || draft ? (
+        <>
+          <ChatView thread={thread} draft={draft} />
+          <RightPanel thread={thread} draft={draft} />
+        </>
+      ) : <EmptyState icon="chat" title={tr('Wybierz agenta albo zacznij nowy wątek')} />}
     </div>
   );
 }

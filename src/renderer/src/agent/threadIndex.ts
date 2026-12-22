@@ -45,6 +45,11 @@ async function load(): Promise<void> {
   }
 }
 
+/** A thread this window has just started: it is known before `chat:threads` tells about it. */
+export function noteThread(thread: ChatThread): void {
+  if (!threads.has(thread.id)) change([thread], []);
+}
+
 export function getThread(threadId: string): ChatThread | undefined {
   return threads.get(threadId);
 }
@@ -74,7 +79,7 @@ export function useThreads(filter?: ThreadFilter): readonly ChatThread[] {
   return useSyncExternalStore(subscribe, get, get);
 }
 
-export function useThread(threadId: string): ChatThread | undefined {
-  const get = () => getThread(threadId);
+export function useThread(threadId: string | null): ChatThread | undefined {
+  const get = () => (threadId === null ? undefined : getThread(threadId));
   return useSyncExternalStore(subscribe, get, get);
 }
