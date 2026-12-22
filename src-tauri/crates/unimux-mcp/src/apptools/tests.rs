@@ -247,7 +247,19 @@ async fn more_refuses_listed_groups_and_hidden_groups_stay_callable() {
         // The 1.2.8 alias is in no list and still runs, either way.
         assert_eq!(more("notes").await.unwrap(), json!({ "ran": "notes.list" }));
     }
-    for (client, name) in [(McpClientKind::Codex, "databases"), (McpClientKind::Acp, "notes"), (McpClientKind::Claude, "notes")] {
+    // Claude lists ssh and finds the agents the same way.
+    let more = |name: &str| {
+        let args = json!({ "action": "call", "name": name, "arguments": { "action": "list" } });
+        call_from(McpClientKind::Claude, &tools, "plain", "unimux_more", args)
+    };
+    assert_eq!(more("databases").await, Err(CallError::Tool("Call databases directly.".into())));
+    assert_eq!(more("agents").await.unwrap(), json!({ "ran": "agents.list" }));
+    for (client, name) in [
+        (McpClientKind::Codex, "databases"),
+        (McpClientKind::Acp, "notes"),
+        (McpClientKind::Claude, "notes"),
+        (McpClientKind::Claude, "agents"),
+    ] {
         assert!(!names(&tools.tools_for("plain", client)).contains(&name.to_string()), "{client:?} {name}");
         let r = call_from(client, &tools, "plain", name, json!({ "action": "list" })).await.unwrap();
         assert_eq!(r, json!({ "ran": format!("{name}.list") }));
@@ -270,7 +282,8 @@ async fn thread_actors_get_the_agent_session_variant() {
         }
         let text = tools.instructions_for("thread:t1", client);
         assert!(text.starts_with("Unimux: you are Agent mode thread t1. "), "{text}");
-        assert_eq!(text.contains("unimux_more"), client != McpClientKind::Claude, "{text}");
+        assert!(text.contains("unimux_more"), "{text}");
+        assert_eq!(text.contains("(ssh, databases"), client != McpClientKind::Claude, "{text}");
     }
     let context = call(&tools, "thread:t1", "get_context", json!({ "profiles": true })).await.unwrap();
     assert_eq!(context["project"], json!({ "id": "p", "name": "Proj" }), "{context}");

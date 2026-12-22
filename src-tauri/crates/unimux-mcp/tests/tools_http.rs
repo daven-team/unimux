@@ -522,7 +522,9 @@ async fn a_token_lists_the_catalog_variant_of_its_client() {
             let started = post(&token, None, init(json!({ "elicitation": { "form": {} } }))).await;
             let session = started.session().expect("a session");
             let listed = post(&token, Some(&session), list.clone()).await;
-            assert!(listed.text.contains("unimux_more") == (client == McpClientKind::Codex), "{actor} {client:?}");
+            assert!(listed.text.contains("unimux_more"), "{actor} {client:?}");
+            // Claude lists ssh, Codex finds it behind unimux_more.
+            assert!(listed.text.contains("installKey") == (client == McpClientKind::Claude), "{actor} {client:?}");
         }
     }
     let token = server.issue_token_for("bench-member", McpClientKind::Codex);
@@ -531,5 +533,5 @@ async fn a_token_lists_the_catalog_variant_of_its_client() {
     // A new token of the same cell for another client changes the list.
     let token = server.issue_token("bench-member");
     let initialized = post(&token, None, init(json!({}))).await.json();
-    assert!(!initialized["result"]["instructions"].as_str().unwrap().contains("unimux_more"));
+    assert!(!initialized["result"]["instructions"].as_str().unwrap().contains("ssh, databases"));
 }

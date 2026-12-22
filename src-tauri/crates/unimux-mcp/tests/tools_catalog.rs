@@ -283,16 +283,45 @@ fn names(v: CatalogVariant) -> Vec<&'static str> {
 }
 
 #[test]
-fn claude_member_lists_every_group_but_notes() {
-    let n = names(CatalogVariant { client: McpClientKind::Claude, role: RoleKind::Member });
-    for g in
-        ["projects", "grids", "ssh", "databases", "git", "files", "library", "usage", "threads", "agents", "skills", "mcpServers"]
-    {
+fn claude_member_lists_every_group_but_notes_and_the_deferred_ones() {
+    let v = CatalogVariant { client: McpClientKind::Claude, role: RoleKind::Member };
+    let n = names(v);
+    for g in ["projects", "grids", "ssh", "databases", "git", "files", "library", "usage"] {
         assert!(n.contains(&g), "{g}");
     }
+    for g in catalog::CLAUDE_DEFERRED_GROUPS {
+        assert!(!n.contains(g) && v.deferred().contains(g), "{g}");
+    }
     assert!(!n.contains(&"notes") && !n.contains(&"snippets"));
-    // The discovery tool is there only for groups the list leaves out.
+    // The discovery tool is there only for groups the list leaves out, and the instructions name exactly those.
     assert_eq!(n.contains(&"unimux_more"), !catalog::CLAUDE_DEFERRED_GROUPS.is_empty());
+    let who = Who { cell: "c", name: None, project: None };
+    let text = catalog::variant_instructions(v, &who, &Delegation::default(), true);
+    assert!(text.contains(&format!("({}) are behind unimux_more", v.deferred().join(", "))), "{text}");
+}
+
+/// Spec 3.9: a Claude variant grows at most 15 % over the 1.2.8 row of its role, a Codex or ACP one at most 10 %. A group that
+/// does not fit goes behind `unimux_more` (`CLAUDE_DEFERRED_GROUPS`); the baseline never moves.
+#[test]
+fn catalog_variants_fit_the_budget() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../test/fixtures/mcp-budget-1.2.8.json");
+    let base: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut over = Vec::new();
+    for v in catalog::variants() {
+        let key = v.key();
+        let (client, role) = key.split_once('/').unwrap();
+        let was = if v.role == RoleKind::AgentSession { "member" } else { role };
+        let was = base["variants"][format!("{client}/{was}")]["tokens"].as_u64().unwrap();
+        let limit = was * if v.client == McpClientKind::Claude { 115 } else { 110 } / 100;
+        let cell = if v.role == RoleKind::AgentSession { "thread:t1" } else { "c1" };
+        let who = Who { cell, name: Some(&json!("Dev")), project: Some(&json!("Shop")) };
+        let text = catalog::variant_instructions(v, &who, &Delegation::default(), true);
+        let now = unimux_mcp::bench::variant_size(tools_for(v, true), &text).tokens;
+        if now > limit {
+            over.push(format!("{key}: {now} tokens, allowed {limit}"));
+        }
+    }
+    assert!(over.is_empty(), "{over:#?}");
 }
 
 #[test]

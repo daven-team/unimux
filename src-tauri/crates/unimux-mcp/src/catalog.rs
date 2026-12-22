@@ -735,10 +735,11 @@ impl CatalogVariant {
     }
 }
 
-/// The groups Codex and ACP agents list; the others are behind `unimux_more` (Claude Code defers MCP tools itself).
+/// The groups Codex and ACP agents list; the others are behind `unimux_more`.
 pub const DIRECT_GROUPS_CODEX: &[&str] = &["projects", "grids", "library", "usage"];
-/// The groups a Claude agent finds behind `unimux_more`, as far as the token budget needs it.
-pub static CLAUDE_DEFERRED_GROUPS: &[&str] = &[];
+/// The groups a Claude agent finds behind `unimux_more`: those that do not fit the token budget (spec 3.9, at most 15 % over
+/// 1.2.8; the test `catalog_variants_fit_the_budget`). A new group belongs here unless the budget holds with it listed.
+pub static CLAUDE_DEFERRED_GROUPS: &[&str] = &["mcpServers", "skills", "threads", "agents"];
 /// 1.2.8 groups that stay callable and are in no variant: `library` does their work.
 const ALIAS_GROUPS: &[&str] = &["notes"];
 
@@ -761,7 +762,8 @@ pub fn with_app_tools(mut list: Vec<Value>, groups: impl IntoIterator<Item = Val
             .chain(GROUPS.iter().map(|g| g.name).filter(|n| *n != "grids"))
             .chain(EXTRA_HELP_TOPICS.iter().map(|(name, _)| *name))
             .collect();
-        help["description"] = json!(format!("Longer guidance on demand. topic: {} (default workflow).", topics.join(", ")));
+        // The enum alone names the topics here: with the groups the list is long, and twice is a waste of the token budget.
+        help["description"] = json!("Longer guidance on demand (default topic: workflow).");
         help["inputSchema"]["properties"]["topic"]["enum"] = json!(topics);
     }
     for tool in app_grid_tools() {
@@ -824,6 +826,14 @@ pub const AGENT_SESSION_NOTE: &str = "The user reads this chat in unimux's Agent
 /// What the clients with a short list are told about the rest.
 pub const MORE_NOTE: &str = "More unimux tools (ssh, databases, git, files, threads, agents, skills, mcpServers and others) are behind unimux_more: search finds them, describe shows their fields, call runs them.";
 
+/// [`MORE_NOTE`] for Claude, which lists most groups: the few it does not are named, so nothing listed looks hidden.
+fn claude_more_note(deferred: &[&str]) -> String {
+    format!(
+        "More unimux tools ({}) are behind unimux_more: search finds them, describe shows their fields, call runs them.",
+        deferred.join(", ")
+    )
+}
+
 /// The instructions that go with [`tools_for`].
 pub fn variant_instructions(variant: CatalogVariant, who: &Who, delegation: &Delegation, app_tools: bool) -> String {
     let text = match variant.role {
@@ -837,8 +847,9 @@ pub fn variant_instructions(variant: CatalogVariant, who: &Who, delegation: &Del
         }
     };
     match variant.client {
-        McpClientKind::Codex | McpClientKind::Acp if app_tools => format!("{text} {MORE_NOTE}"),
-        _ => text,
+        _ if !app_tools || variant.deferred().is_empty() => text,
+        McpClientKind::Codex | McpClientKind::Acp => format!("{text} {MORE_NOTE}"),
+        McpClientKind::Claude => format!("{text} {}", claude_more_note(&variant.deferred())),
     }
 }
 

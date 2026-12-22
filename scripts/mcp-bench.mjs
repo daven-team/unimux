@@ -6,7 +6,9 @@
 //   node scripts/mcp-bench.mjs [--json] [--calls=200]   sizes with the budget column, then latencies (p50, p95)
 //   node scripts/mcp-bench.mjs --write-dump             rewrites test/fixtures/mcp-catalog-dump.json from `mcp_bench --dump`
 //
-// The sizes measured over the wire (initialize instructions, tools/list) must equal the `claude/<role>` rows of the dump.
+// One size row per `<client>/<role>`: chars and tokens of the list and the instructions, the 1.2.8 base, the growth in
+// percent and the limit. The sizes measured over the wire (initialize instructions, tools/list) must equal the
+// `claude/<role>` rows of the dump.
 // Exit code 1 when a size differs from the dump or a variant is over budget.
 import { execFileSync, spawn } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -136,8 +138,10 @@ async function main() {
       const w = client === 'claude' ? wire[role] : undefined;
       const wireOk = w ? JSON.stringify(w) === JSON.stringify(size) : null;
       if (wireOk === false || !row?.ok) failed = true;
-      return { variant, tools: size.tools, toolsChars: size.toolsChars, instructionsChars: size.instructionsChars, tokens: size.tokens,
-        base: row?.base ?? null, limit: row?.limit ?? null, budget: row?.ok ? 'ok' : 'OVER', wire: wireOk === null ? '-' : wireOk ? 'ok' : `DIFF ${JSON.stringify(w)}` };
+      return { variant, tools: size.tools, toolsChars: size.toolsChars, instructionsChars: size.instructionsChars,
+        chars: size.toolsChars + size.instructionsChars, tokens: size.tokens, base: row?.base ?? null,
+        growth: row?.base ? `${((size.tokens / row.base - 1) * 100).toFixed(1)} %` : null, limit: row?.limit ?? null,
+        budget: row?.ok ? 'ok' : 'OVER', wire: wireOk === null ? '-' : wireOk ? 'ok' : `DIFF ${JSON.stringify(w)}` };
     });
 
     // Latency: sequential calls on the coordinator, then the same calls from 8 clients at once.
