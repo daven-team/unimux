@@ -257,7 +257,13 @@ pub struct ConsentRecord {
 pub struct ConsentStore {
     dir: PathBuf,
     read_only: bool,
-    consents: Mutex<Vec<ConsentRecord>>,
+    state: Mutex<Consents>,
+}
+
+struct Consents {
+    list: Vec<ConsentRecord>,
+    /// The file still holds a consent that was taken back: its write failed.
+    behind: bool,
 }
 
 impl ConsentStore {
@@ -265,7 +271,7 @@ impl ConsentStore {
     /// and is never written. A damaged file allows nothing either; the next consent replaces it.
     pub fn open(dir: &Path) -> ConsentStore {
         let (consents, read_only) = load(&dir.join(FILE));
-        ConsentStore { dir: dir.to_owned(), read_only, consents: Mutex::new(consents) }
+        ConsentStore { dir: dir.to_owned(), read_only, state: Mutex::new(Consents { list: consents, behind: false }) }
     }
 
     pub fn read_only(&self) -> bool {
@@ -273,28 +279,30 @@ impl ConsentStore {
     }
 
     pub fn allowed(&self, hash: &str) -> bool {
-        self.consents.lock().iter().any(|consent| consent.hash == hash)
+        self.state.lock().list.iter().any(|consent| consent.hash == hash)
     }
 
     /// Replaces the consent the subject had: going back to an earlier script asks again. Holds only once it is written.
     pub fn grant(&self, record: ConsentRecord) -> io::Result<()> {
-        let mut consents = self.consents.lock();
-        let mut next: Vec<_> = consents.iter().filter(|consent| consent.subject != record.subject).cloned().collect();
+        let mut state = self.state.lock();
+        let mut next: Vec<_> = state.list.iter().filter(|consent| consent.subject != record.subject).cloned().collect();
         next.push(record);
         self.write(&next)?;
-        *consents = next;
+        *state = Consents { list: next, behind: false };
         Ok(())
     }
 
-    /// Takes the consent back at once, also when the file cannot be written (the next write leaves it out then).
+    /// Takes the consent back at once, also when the file cannot be written. The next call, for any subject, writes it then.
     pub fn revoke_subject(&self, subject: &str) -> io::Result<()> {
-        let mut consents = self.consents.lock();
-        let before = consents.len();
-        consents.retain(|consent| consent.subject != subject);
-        if consents.len() == before && !self.read_only {
+        let mut state = self.state.lock();
+        let before = state.list.len();
+        state.list.retain(|consent| consent.subject != subject);
+        if state.list.len() == before && !state.behind && !self.read_only {
             return Ok(());
         }
-        self.write(&consents)
+        let written = self.write(&state.list);
+        state.behind = written.is_err();
+        written
     }
 
     fn write(&self, consents: &[ConsentRecord]) -> io::Result<()> {
@@ -599,5 +607,29 @@ mod tests {
         assert!(s.allowed("ab") && !s.allowed("cd"));
         assert!(s.revoke_subject("card:a").is_err());
         assert!(!s.allowed("ab"));
+    }
+
+    #[test]
+    fn a_revoke_whose_write_failed_is_written_by_the_next_call() {
+        let d = tempfile::tempdir().unwrap();
+        let (folder, away) = (d.path().join("dashboard"), d.path().join("away"));
+        type Call = fn(&ConsentStore) -> io::Result<()>;
+        let calls: [Call; 3] =
+            [|s| s.revoke_subject("card:a"), |s| s.revoke_subject("card:other"), |s| s.grant(record("cd", "card:b"))];
+        for call in calls {
+            let s = ConsentStore::open(&folder);
+            s.grant(record("ab", "card:a")).unwrap();
+            // A file where the folder belongs, for as long as the writes have to fail.
+            std::fs::rename(&folder, &away).unwrap();
+            std::fs::write(&folder, "x").unwrap();
+            assert!(s.revoke_subject("card:a").is_err());
+            assert!(call(&s).is_err(), "still not written");
+            std::fs::remove_file(&folder).unwrap();
+            std::fs::rename(&away, &folder).unwrap();
+            assert!(ConsentStore::open(&folder).allowed("ab"), "the file is behind");
+
+            call(&s).unwrap();
+            assert!(!s.allowed("ab") && !ConsentStore::open(&folder).allowed("ab"));
+        }
     }
 }
