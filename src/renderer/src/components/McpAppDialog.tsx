@@ -15,6 +15,7 @@ import { answerConfirm, answerSecret, useMcpDialogs, type McpDialog } from '../m
 import { useI18n } from '../i18n';
 import { useStore } from '../store';
 import { visibleText } from '../dashboard/scriptText';
+import { InputFields } from './InputFields';
 import { useSshStore } from '../sshStore';
 import { AuthPrompt } from './ssh/AuthPrompt';
 import { HostKeyPrompt } from './ssh/HostKeyPrompt';
@@ -44,7 +45,7 @@ export function secretHeading(kind: DbPrompt['kind']): 'unimux pyta o klucz host
 
 function useAskerName(dialog: McpDialog): string {
   const { tr } = useI18n();
-  return useStore((st) => askerLabel(st.s, st.ui.sessionTitles, dialog, tr));
+  return visibleText(useStore((st) => askerLabel(st.s, st.ui.sessionTitles, dialog, tr)));
 }
 
 function Asker({ dialog, name }: { dialog: McpDialog; name: string }) {
@@ -75,16 +76,29 @@ function PromptText({ text }: { text: string }) {
   </section>;
 }
 
+/** What the agent called the tool with: every argument, but the action (the question names it) and the prompt shown whole. */
+function CallInput({ dialog: { input, prompt } }: { dialog: Extract<McpDialog, { kind: 'confirm' }> }) {
+  const { tr } = useI18n();
+  const fields = Object.entries(input ?? {}).filter(([name, value]) => name !== 'action' && !(value === prompt && prompt));
+  if (fields.length === 0) return null;
+  return <section className="mcp-app-input" aria-label={tr('Dane od agenta')}>
+    <h3>{tr('Dane od agenta')}</h3>
+    <InputFields fields={fields} />
+  </section>;
+}
+
 /** Exported for the test. */
 export function ConfirmBody({ dialog }: { dialog: Extract<McpDialog, { kind: 'confirm' }> }) {
   const { tr } = useI18n();
   const name = useAskerName(dialog);
-  const action = tr(dialog.actionKey, { ...dialog.params, target: dialog.target });
+  const params = Object.fromEntries(Object.entries({ ...dialog.params, target: dialog.target }).map(([key, value]) => [key, visibleText(value)]));
+  const action = tr(dialog.actionKey, params);
   return <>
     <Asker dialog={dialog} name={name} />
     <p className="mcp-app-text">{tr('Agent {name} chce: {action}', { name, action })}</p>
     {dialog.diff && <Suspense fallback={<p className="mcp-app-hint">{tr('Wczytywanie…')}</p>}><McpAppDiff text={dialog.diff} /></Suspense>}
     {dialog.prompt && <PromptText text={dialog.prompt} />}
+    <CallInput dialog={dialog} />
     <p className="mcp-app-hint">{tr('Bez odpowiedzi w ciągu 2 minut agent dostanie odmowę.')}</p>
   </>;
 }
@@ -97,7 +111,7 @@ function SecretBody({ dialog }: { dialog: Extract<McpDialog, { kind: 'secret' }>
   const { prompt } = dialog;
   return <>
     <Asker dialog={dialog} name={name} />
-    <p className="mcp-app-text">{tr(secretHeading(prompt.kind), { target: dialog.target, name })}</p>
+    <p className="mcp-app-text">{tr(secretHeading(prompt.kind), { target: visibleText(dialog.target), name })}</p>
     <div className={`mcp-app-prompt${prompt.kind === 'hostKey' && prompt.reason === 'changed' ? ' danger' : ''}`}>
       {prompt.kind === 'hostKey' ? <HostKeyPrompt key={prompt.id} cellId={dialog.cell} prompt={prompt} respond={respond} safeFocus />
         : prompt.kind === 'dbPassword' ? <DbPasswordPrompt key={prompt.id} sessionId={dialog.cell} prompt={prompt} respond={respond} safeFocus />

@@ -507,6 +507,8 @@ async fn confirm_gate_denied_returns_denied() {
     assert_eq!(confirms[0].1.action_key, "usunąć notatkę {target}");
     // The target in plain words: the note's name, not its ID.
     assert_eq!(confirms[0].1.target, "Deploy steps");
+    // The user can read every argument of the call.
+    assert_eq!((&confirms[0].1.input["action"], &confirms[0].1.input["noteId"]), (&json!("remove"), &json!("n1")));
     assert_eq!(app.records(), vec![("plain".into(), "notes".into(), "remove".into(), "Deploy steps".into(), "denied".into())]);
     // One without a name is named by its ID, like a Library item.
     automation.change(|s| s["notes"].as_array_mut().unwrap().push(json!({ "id": "n2", "name": "", "text": "x" })));

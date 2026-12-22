@@ -235,7 +235,7 @@
       "details": { "command": "npm install", "cwd": "D:\\Projects\\demo app" },
       "options": [
         { "id": "allow", "label": "Allow once", "kind": "allowOnce" },
-        { "id": "session", "label": "Allow for this session", "kind": "allowSession" },
+        { "id": "session", "label": "Allow all {tool} commands in this session", "kind": "allowSession", "labelParams": { "tool": "Bash" } },
         { "id": "always", "label": "Always allow", "kind": "allowAlways" },
         { "id": "deny", "label": "Deny", "kind": "deny" },
         { "id": "cancel", "label": "Cancel the turn", "kind": "cancel" }

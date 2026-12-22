@@ -1,25 +1,29 @@
 // The lines of a unified diff (the Git diff and the save-conflict diff) with the find widget: Ctrl+F searches every line, the
 // removed and the added side alike, marks the matches and scrolls to the current one.
 import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { parseUnifiedDiff, type DiffLine } from '../../../shared/git';
+import { GIT_DIFF_LINES, parseUnifiedDiff, type DiffLine } from '../../../shared/git';
 import type { ItemMatch } from '../../../shared/findItems';
+import { visibleText } from '../dashboard/scriptText';
 import { ItemText, useFileFinder, useItemFind } from './itemFind';
 import type { FileFinder } from './MarkdownPreview';
 import './findWidget.css';
 import './gitPanel.css';
 
-/** The lines of a unified diff, the first `first` of them until `showAll`: thousands at once would block the window. */
-export function useUnifiedDiff(text: string, first: number) {
-  const [all, setAll] = useState(false);
-  const { lines, cut } = useMemo(() => parseUnifiedDiff(text), [text]);
+/**
+ * The lines of a unified diff, the first `first` of them until `showMore`: thousands at once would block the window. With
+ * `whole` (a change that waits for the user) every line can be reached, a part at a time.
+ */
+export function useUnifiedDiff(text: string, first: number, whole = false) {
+  const [limit, setLimit] = useState(first);
+  const { lines, cut } = useMemo(() => parseUnifiedDiff(text, whole ? Infinity : GIT_DIFF_LINES), [text, whole]);
   const width = useMemo(() => String(lines.reduce((max, l) => Math.max(max, l.oldNo ?? 0, l.newNo ?? 0), 1)).length, [lines]);
-  const shown = useMemo(() => (all ? lines : lines.slice(0, first)), [lines, all, first]);
-  return { shown, width, more: shown.length < lines.length, cut, showAll: () => setAll(true) };
+  const shown = useMemo(() => lines.slice(0, limit), [lines, limit]);
+  return { shown, width, total: lines.length, more: shown.length < lines.length, cut, showMore: () => setLimit(limit + GIT_DIFF_LINES) };
 }
 
 export function DiffLines({ lines, width, label, finder, children }: { lines: readonly DiffLine[]; width: number; label: string; finder?: FileFinder; children?: ReactNode }) {
   const scroller = useRef<HTMLDivElement>(null);
-  const texts = useMemo(() => lines.map((line) => line.text), [lines]);
+  const texts = useMemo(() => lines.map((line) => visibleText(line.text)), [lines]);
   const find = useItemFind(texts, {
     scroller,
     reveal: (match: ItemMatch) => {
@@ -50,7 +54,7 @@ export function DiffLines({ lines, width, label, finder, children }: { lines: re
             <span className="ln" aria-hidden>{line.oldNo ?? ''}</span>
             <span className="ln" aria-hidden>{line.newNo ?? ''}</span>
             <span data-testid="git-diff-sign" className="sign" aria-hidden>{line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : ''}</span>
-            <span className="code">{line.text ? <ItemText text={line.text} item={i} find={find} /> : ' '}</span>
+            <span className="code">{texts[i] ? <ItemText text={texts[i]} item={i} find={find} /> : ' '}</span>
           </div>
         ))}
         {children}

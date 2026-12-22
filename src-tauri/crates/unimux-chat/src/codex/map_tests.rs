@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use super::*;
 use crate::adapter::{ApprovalDecision, Attachment};
 use crate::event::{ApprovalKind, OptionKind};
+use crate::notices;
 
 const NOW: i64 = 1_800_000_000_000;
 
@@ -346,6 +347,20 @@ fn approval_requests_offer_the_schema_decisions() {
             assert_eq!(decision_result(method, &req, &decision(option)), json!({ "decision": schema_value(name) }));
         }
     }
+    assert_eq!((req.options[1].label.as_str(), req.options[1].label_params.len()), (notices::ALLOW_THIS_COMMAND, 0));
+    // What else the server says about the command reaches the card, and an answer about a host names it.
+    let network = json!({ "itemId": "i", "startedAtMs": 1, "command": "curl x", "kind": "command", "environmentId": "box",
+        "networkApprovalContext": { "host": "example.com", "protocol": "https" }, "proposedExecpolicyAmendment": ["curl"] });
+    let req = m.approval_for(COMMAND, &network).unwrap();
+    assert_eq!(
+        (&req.details["environmentId"], &req.details["networkApprovalContext"]["protocol"]),
+        (&json!("box"), &json!("https"))
+    );
+    assert_eq!(req.details.as_object().unwrap().len(), 5);
+    assert_eq!(
+        (req.options[1].label.as_str(), req.options[1].label_params["host"].as_str()),
+        (notices::ALLOW_HOST, "example.com")
+    );
     let managed = m.approval_for(COMMAND, &json!({ "itemId": "i", "command": "x", "kind": "humanCommand" })).unwrap();
     assert!(managed.options.iter().all(|o| o.kind != OptionKind::AllowSession));
     assert!(m.approval_for("item/tool/call", &params).is_none());
@@ -360,6 +375,13 @@ fn a_file_change_approval_shows_the_changes_of_its_item() {
     let req = m.approval_for(FILE_CHANGE, &json!({ "itemId": "f", "reason": null })).unwrap();
     assert_eq!((req.kind, req.summary.as_str()), (ApprovalKind::FileChange, "/p/b"));
     assert_eq!(req.details["changes"][0]["stats"], json!({ "added": 1, "removed": 0 }));
+    assert_eq!(req.options[1].label, notices::ALLOW_THESE_FILES);
+    assert!(req.details.get("input").is_none());
+    // A diff that is cut comes with all of the change.
+    let long = json!([{ "path": "/p/c", "kind": { "type": "add" }, "diff": "x\n".repeat(200_000) }]);
+    m.on_notification("item/fileChange/patchUpdated", &json!({ "itemId": "f", "changes": long }));
+    let req = m.approval_for(FILE_CHANGE, &json!({ "itemId": "f" })).unwrap();
+    assert_eq!((&req.details["changes"][0]["truncated"], &req.details["input"]["changes"]), (&json!(true), &long));
 }
 
 #[test]

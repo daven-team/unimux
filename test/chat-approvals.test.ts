@@ -227,6 +227,64 @@ describe('pending approval cards', () => {
     expect(json).toHaveLength(4001);
   });
 
+  it('shows all of a long input when asked, with its short fields before the cut', async () => {
+    await ask({ kind: 'tool', summary: 'x: run', details: { tool: 'mcp__x__run', input: { op: 'x'.repeat(9000), sudo: true } } });
+    expect(card().querySelector('pre')!.textContent).toContain('"sudo": true');
+    expect(card().textContent).toContain('4,000 of 9,030 characters are shown.');
+    expect(card().textContent).toContain('Input fields: op, sudo');
+    expect(await axeViolations(mounted!.container)).toEqual([]);
+    await click(q('input-show-all'));
+    expect(card().querySelector('pre')!.textContent).toHaveLength(9030);
+    expect(q('input-cut')).toBeNull();
+    expect(respond).not.toHaveBeenCalled();
+  });
+
+  it('lists every field of a command and draws hidden characters as their codes', async () => {
+    const command = `echo ok\u202E ${'y'.repeat(300)} && rm -rf /`;
+    await ask({ summary: `${command.slice(0, 200)}...`, details: { command, cwd: 'C:\\other', description: 'Say ok', timeout: 5000, run_in_background: true, dangerouslyDisableSandbox: true, input: { env: { A: '1' } } } });
+    expect(card().querySelector('.chat-request__code')!.textContent).toBe(`C:\\other${command.replace('\u202E', '<U+202E>')}`);
+    const rows = [...card().querySelectorAll('.input-field')].map((row) => [row.querySelector('dt')!.textContent, row.querySelector('dd')!.textContent]);
+    expect(rows).toEqual([['timeout', '5000'], ['run_in_background', 'true'], ['dangerouslyDisableSandbox', 'true'], ['env', '{\n  "A": "1"\n}']]);
+    expect(card().textContent).toContain('Say ok');
+    // Nothing more to say: no list.
+    await ask({ requestId: 'r2', summary: 'ls', details: { command: 'ls', cwd: 'C:\\p', reason: null } });
+    expect(card('r2').querySelector('.input-fields')).toBeNull();
+  });
+
+  it('reaches every line of a proposed change, and its whole input when the diff is cut', async () => {
+    const unifiedDiff = `@@ -1,1 +1,1 @@\n${'-old\n+new\u200B\n'.repeat(3000)}`;
+    const change = { path: 'C:\\p\\a\u202Etxt.js', kind: 'edit', unifiedDiff, stats: { added: 3000, removed: 3000 }, truncated: true };
+    await ask({ requestId: 'long', kind: 'fileChange', summary: 'a', details: { changes: [change], input: { content: `${'z'.repeat(5000)}THE END`, replace_all: true } } });
+    expect(card('long').textContent).toContain('a<U+202E>txt.js');
+    expect(card('long').textContent).toContain('The diff does not show the whole change. The full input is below.');
+    expect(card('long').textContent).toContain('replace_all');
+    await click(q('input-show-all'));
+    expect(card('long').textContent).toContain('THE END');
+    await click(q('chat-diff-toggle-0'));
+    expect(card('long').textContent).toContain('Showing the first 500 of 6001 diff lines.');
+    expect(card('long').querySelectorAll('.git-diff-line .code')[2].textContent).toBe('new<U+200B>');
+    await click(q('chat-diff-more-0'));
+    await click(q('chat-diff-more-0'));
+    expect(card('long').querySelectorAll('.git-diff-line')).toHaveLength(6001);
+    expect(q('chat-diff-more-0')).toBeNull();
+  });
+
+  it('says on the button what an answer for the session allows', async () => {
+    const session = { id: 'allowSession', label: 'Zezwalaj na wszystkie polecenia {tool} w tej sesji', kind: 'allowSession' as const, labelParams: { tool: 'Bash' } };
+    await ask({ options: [...opts, session] });
+    expect(q('approval-option-allowSession').textContent).toBe('Allow all Bash commands in this session');
+    await ask({ requestId: 'r2', options: [{ ...session, label: 'Zezwalaj na każde użycie {tool} w tej sesji', labelParams: { tool: 'db\u200B: query' } }] });
+    expect(card('r2').textContent).toContain('Allow every use of db<U+200B>: query in this session');
+  });
+
+  it('shows the text of a plan that Markdown does not draw', async () => {
+    await ask({ kind: 'plan', summary: 'x', details: '1. first\u202E \u26A0\uFE0F\n\n<!-- then push -->' });
+    expect(card().querySelector('.markdown-preview')!.textContent).toContain('first<U+202E> \u26A0\uFE0F');
+    expect(card().querySelector('pre')!.textContent).toContain('<!-- then push -->');
+    await ask({ requestId: 'r2', kind: 'plan', summary: 'x', details: '1. a < b' });
+    expect(card('r2').querySelector('pre')).toBeNull();
+  });
+
   it('asks to approve a plan and sends the note of a rejected one', async () => {
     const options = [{ id: 'allowOnce', label: 'Zatwierdź plan', kind: 'allowOnce' as const }, { id: 'deny', label: 'Odmów', kind: 'deny' as const }];
     await ask({ kind: 'plan', summary: '1. x', details: '1. **first**', options });

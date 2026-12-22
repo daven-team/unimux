@@ -1,5 +1,7 @@
 //! Consent to scripts. A script runs only while the sha256 over its exact command, the program behind it, the project folder
-//! and the contents of the project files it names is one the user allowed; any difference asks again.
+//! and the contents of its files is one the user allowed; any difference asks again. Its files are the project files the
+//! command names and the code files beside them; what a script loads from other folders is not covered, and the question
+//! says so.
 //!
 //! The consents are in `<data>/dashboard/consents.json` and nowhere in the project, so a script that came with a clone or a
 //! pull never runs before it is allowed here.
@@ -29,6 +31,10 @@ pub enum ScriptPathError {
     Outside(String),
     /// It cannot be told whether the argument names a file, or which one.
     Unreadable(String),
+    /// It names code, but not which files run.
+    Unresolved(String),
+    /// A folder with more code files beside the script than [`MAX_CODE_FILES`].
+    TooMany(String),
 }
 
 impl ScriptPathError {
@@ -40,12 +46,32 @@ impl ScriptPathError {
                 )
             }
             ScriptPathError::Unreadable(element) => format!("{element} cannot be read."),
+            ScriptPathError::Unresolved(element) => {
+                format!(
+                    "It cannot be told which files {element} runs. Name the script file itself, relative to the project folder."
+                )
+            }
+            ScriptPathError::TooMany(folder) => format!(
+                "{folder} has more than {MAX_CODE_FILES} code files, too many to show. Keep the script in a folder of its own, for example .unimux/dashboard/<name>."
+            ),
         }
     }
 }
 
-/// The files of the project that a command names, the program included: absolute, links resolved, each one once. They are the
-/// files the consent covers. An argument that is no regular file (a flag, a folder, a name that does not exist) is left out.
+/// The code files of one folder that a consent can cover.
+pub const MAX_CODE_FILES: usize = 100;
+
+/// Files that programs run or load as code. Data (JSON too) is covered only when the command names it: a script may keep its
+/// own data beside it.
+const CODE_EXTENSIONS: [&str; 29] = [
+    "js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx", "node", "wasm", "py", "pyw", "pyc", "pyd", "ps1", "psm1", "psd1", "sh",
+    "bash", "rb", "pl", "pm", "php", "lua", "bat", "cmd", "so", "dll", "dylib",
+];
+
+/// The files of the project that a command runs as far as that can be told, the program included: absolute, links resolved,
+/// each one once. They are the files the consent covers: those the arguments name (also as `--option=file`, without their
+/// extension, or by the folder they start), then the code files beside a script, unless that is the project folder itself.
+/// An argument that names nothing (a flag, a name that does not exist, a folder without code) is left out.
 pub fn script_files(argv: &[String], project_root: &Path) -> Result<Vec<PathBuf>, ScriptPathError> {
     let files = project_files(argv, &canonical_root(project_root)?, project_root)?;
     Ok(files.iter().map(|file| dunce::simplified(file).to_owned()).collect())
@@ -59,26 +85,157 @@ fn canonical_root(project_root: &Path) -> Result<PathBuf, ScriptPathError> {
 /// [`script_files`] as canonical paths, all of them under `canonical_root`.
 fn project_files(argv: &[String], canonical_root: &Path, project_root: &Path) -> Result<Vec<PathBuf>, ScriptPathError> {
     let mut files = Vec::new();
-    for element in argv {
-        let outside = || ScriptPathError::Outside(element.clone());
-        let unreadable = |_| ScriptPathError::Unreadable(element.clone());
-        // Joined to the root as it is given (the working folder of the script), so the system reads the name the same way.
-        let path = locate(element, project_root).ok_or_else(outside)?;
-        let file = match path.canonicalize() {
-            Ok(file) => file,
-            Err(error) if names_nothing(&error) => continue,
-            Err(error) => return Err(unreadable(error)),
-        };
-        if !file.metadata().map_err(unreadable)?.is_file() {
+    for (at, element) in argv.iter().enumerate() {
+        // A program without a folder comes from the PATH, whatever the project has under its name.
+        if at == 0 && !element.contains(std::path::is_separator) {
+            if let Place::File(file) = place(element, project_root, canonical_root)? {
+                add(&mut files, file);
+            }
             continue;
         }
-        if !file.starts_with(canonical_root) {
-            return Err(outside());
+        let value = element.split_once('=').filter(|_| element.starts_with('-')).map(|(_, value)| value);
+        for name in [Some(element.as_str()), value].into_iter().flatten().filter(|name| !name.is_empty()) {
+            for file in named_files(name, project_root, canonical_root)? {
+                add(&mut files, file);
+            }
         }
-        if !files.contains(&file) {
+    }
+    let mut folders: Vec<&Path> = files.iter().filter(|file| may_be_script(file)).filter_map(|file| file.parent()).collect();
+    folders.retain(|folder| *folder != canonical_root);
+    folders.sort_unstable();
+    folders.dedup();
+    let beside = folders.into_iter().map(|folder| code_files(folder, canonical_root)).collect::<Result<Vec<_>, _>>()?;
+    for file in beside.into_iter().flatten() {
+        add(&mut files, file);
+    }
+    Ok(files)
+}
+
+fn add(files: &mut Vec<PathBuf>, file: PathBuf) {
+    if !files.contains(&file) {
+        files.push(file);
+    }
+}
+
+fn is_code(file: &Path) -> bool {
+    file.extension().is_some_and(|ext| CODE_EXTENSIONS.iter().any(|code| ext.eq_ignore_ascii_case(code)))
+}
+
+/// A file without an extension can be a script too: its first line names the program.
+fn may_be_script(file: &Path) -> bool {
+    file.extension().is_none() || is_code(file)
+}
+
+/// What a path is; canonical, and always inside the project.
+enum Place {
+    File(PathBuf),
+    Folder(PathBuf),
+    Nothing,
+}
+
+/// What `name` is for a script that works in `base`.
+fn place(name: &str, base: &Path, canonical_root: &Path) -> Result<Place, ScriptPathError> {
+    // Joined to the folder as it is given (the working folder of the script), so the system reads the name the same way.
+    let path = locate(name, base).ok_or_else(|| ScriptPathError::Outside(name.to_owned()))?;
+    look(&path, name, canonical_root)
+}
+
+/// `name` is what an error calls the path.
+fn look(path: &Path, name: &str, canonical_root: &Path) -> Result<Place, ScriptPathError> {
+    let unreadable = |_| ScriptPathError::Unreadable(name.to_owned());
+    let found = match path.canonicalize() {
+        Ok(found) => found,
+        Err(error) if names_nothing(&error) => return Ok(Place::Nothing),
+        Err(error) => return Err(unreadable(error)),
+    };
+    let meta = found.metadata().map_err(unreadable)?;
+    if !meta.is_file() && !meta.is_dir() {
+        return Ok(Place::Nothing);
+    }
+    if !found.starts_with(canonical_root) {
+        return Err(ScriptPathError::Outside(name.to_owned()));
+    }
+    Ok(if meta.is_file() { Place::File(found) } else { Place::Folder(found) })
+}
+
+/// The files an argument stands for.
+fn named_files(name: &str, project_root: &Path, canonical_root: &Path) -> Result<Vec<PathBuf>, ScriptPathError> {
+    if name.get(..5).is_some_and(|scheme| scheme.eq_ignore_ascii_case("file:")) {
+        return Err(ScriptPathError::Unresolved(name.to_owned()));
+    }
+    let place = place(name, project_root, canonical_root)?;
+    if let Place::File(file) = place {
+        return Ok(vec![file]);
+    }
+    let mut files = with_extension(name, project_root, canonical_root)?;
+    if let Place::Folder(folder) = place {
+        files.extend(folder_files(name, &folder, canonical_root)?);
+    }
+    Ok(files)
+}
+
+/// Every file `name` can mean once a program adds the extension itself (`node prs` runs `prs.js`).
+fn with_extension(name: &str, base: &Path, canonical_root: &Path) -> Result<Vec<PathBuf>, ScriptPathError> {
+    let mut files = Vec::new();
+    for extension in CODE_EXTENSIONS.iter().chain(&["json"]) {
+        if let Place::File(file) = place(&format!("{name}.{extension}"), base, canonical_root)? {
             files.push(file);
         }
     }
+    Ok(files)
+}
+
+/// The files that run when a program gets the folder `name`: the ones it starts with, else all its code (a test runner).
+fn folder_files(name: &str, folder: &Path, canonical_root: &Path) -> Result<Vec<PathBuf>, ScriptPathError> {
+    let mut files = with_extension("index", folder, canonical_root)?;
+    files.extend(with_extension("__main__", folder, canonical_root)?);
+    if let Place::File(package) = place("package.json", folder, canonical_root)? {
+        let unreadable = || ScriptPathError::Unreadable(dunce::simplified(&package).display().to_string());
+        let json: Value = serde_json::from_slice(&read(&package).map_err(|_| unreadable())?).map_err(|_| unreadable())?;
+        if let Some(main) = json["main"].as_str().filter(|main| !main.is_empty()) {
+            match place(main, folder, canonical_root)? {
+                Place::File(file) => files.push(file),
+                other => {
+                    files.extend(with_extension(main, folder, canonical_root)?);
+                    if let Place::Folder(folder) = other {
+                        files.extend(with_extension("index", &folder, canonical_root)?);
+                    }
+                }
+            }
+        }
+        if !files.is_empty() {
+            files.push(package);
+        }
+    }
+    if !files.is_empty() {
+        return Ok(files);
+    }
+    let code = code_files(folder, canonical_root)?;
+    // The code of the whole project is no script, and a script starts in the project folder anyway.
+    if folder == canonical_root && !code.is_empty() {
+        return Err(ScriptPathError::Unresolved(name.to_owned()));
+    }
+    Ok(code)
+}
+
+/// The code files right in a folder, in the order of their paths.
+fn code_files(folder: &Path, canonical_root: &Path) -> Result<Vec<PathBuf>, ScriptPathError> {
+    let shown = |path: &Path| dunce::simplified(path).display().to_string();
+    let unreadable = |_| ScriptPathError::Unreadable(shown(folder));
+    let mut files = Vec::new();
+    for entry in folder.read_dir().map_err(unreadable)? {
+        let path = entry.map_err(unreadable)?.path();
+        if !is_code(&path) {
+            continue;
+        }
+        if let Place::File(file) = look(&path, &shown(&path), canonical_root)? {
+            files.push(file);
+        }
+        if files.len() > MAX_CODE_FILES {
+            return Err(ScriptPathError::TooMany(shown(folder)));
+        }
+    }
+    files.sort_unstable();
     Ok(files)
 }
 
@@ -120,8 +277,10 @@ pub fn resolve_program(argv0: &str, project_root: &Path) -> Result<PathBuf, Stri
     if !argv0.contains(std::path::is_separator) {
         return resolve_interpreter(argv0).map_err(|error| error.message());
     }
-    let files = script_files(&[argv0.to_owned()], project_root).map_err(|error| error.message())?;
-    let program = files.into_iter().next().ok_or_else(|| format!("{argv0} is not a file of the project."))?;
+    let found =
+        canonical_root(project_root).and_then(|root| place(argv0, project_root, &root)).map_err(|error| error.message())?;
+    let Place::File(file) = found else { return Err(format!("{argv0} is not a file of the project.")) };
+    let program = dunce::simplified(&file).to_owned();
     let shim = program.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"));
     if cfg!(windows) && shim { Err(InterpreterError::Shim(program).message()) } else { Ok(program) }
 }
@@ -210,7 +369,7 @@ fn hash_with(
     let refused = |error: ScriptPathError| {
         let kind = match error {
             ScriptPathError::Outside(_) => io::ErrorKind::PermissionDenied,
-            ScriptPathError::Unreadable(_) => io::ErrorKind::Other,
+            _ => io::ErrorKind::Other,
         };
         io::Error::new(kind, error.message())
     };
@@ -572,6 +731,100 @@ mod tests {
             std::fs::write(p.path().join("run.CMD"), "@echo off").unwrap();
             assert!(resolve_program("./run.CMD", p.path()).unwrap_err().contains("Windows shell"));
         }
+    }
+
+    /// Writes files of the project, their folders included.
+    fn write(p: &Proj, files: &[(&str, &str)]) {
+        for (path, text) in files {
+            let file = p.path().join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        }
+    }
+
+    /// The covered files relative to the project, with `/`.
+    fn covered(p: &Proj, list: &[&str]) -> Vec<String> {
+        let (_, files) = consent_preview(&argv(list), Path::new(NODE), p.path()).unwrap();
+        files.into_iter().map(|file| file.path).collect()
+    }
+
+    #[test]
+    fn a_script_named_without_its_extension_or_in_an_option_is_covered() {
+        let p = project();
+        write(&p, &[("hooks/pre.mjs", "1"), ("data/conf.json", "{}")]);
+        assert_eq!(covered(&p, &["node", ".unimux/dashboard/prs"]), [SCRIPT]);
+        assert_eq!(covered(&p, &["node", "--import=./hooks/pre.mjs", SCRIPT]), ["hooks/pre.mjs", SCRIPT]);
+        assert_eq!(covered(&p, &["node", "--require=./hooks/pre", "--config=data/conf"]), ["hooks/pre.mjs", "data/conf.json"]);
+        assert!(covered(&p, &["node", "--format=json", "--empty=", "--url=https://example.com/a"]).is_empty());
+        std::fs::write(p.path().parent().unwrap().join("evil.js"), "x").unwrap();
+        for element in ["--import=../evil.js", "../evil", "--import=../evil", ".."] {
+            assert!(matches!(script_files(&argv(&["node", element]), p.path()), Err(ScriptPathError::Outside(_))), "{element}");
+        }
+        for element in ["file:///x/evil.js", "--import=FILE:///x/evil.js"] {
+            assert!(
+                matches!(script_files(&argv(&["node", element]), p.path()), Err(ScriptPathError::Unresolved(_))),
+                "{element}"
+            );
+        }
+        // The program is the one on the PATH, not the file of the project with the same name.
+        write(&p, &[("node.js", "x"), ("node/index.js", "x")]);
+        assert!(covered(&p, &["node", "--version"]).is_empty());
+    }
+
+    #[test]
+    fn a_folder_stands_for_the_files_it_starts() {
+        let p = project();
+        write(&p, &[("card/index.js", "1"), ("card/lib.js", "2"), ("card/notes.md", "3"), ("tool/__main__.py", "4")]);
+        assert_eq!(covered(&p, &["node", "card"]), ["card/index.js", "card/lib.js"]);
+        assert_eq!(covered(&p, &["python", "tool/"]), ["tool/__main__.py"]);
+        write(&p, &[("pack/package.json", r#"{"main":"./dist/run"}"#), ("pack/dist/run.js", "5"), ("pack/dist/a.js", "6")]);
+        assert_eq!(covered(&p, &["node", "./pack"]), ["pack/dist/run.js", "pack/package.json", "pack/dist/a.js"]);
+        // Without a start file all its code can run.
+        write(&p, &[("tests/a.test.js", "7"), ("tests/b.test.js", "8")]);
+        assert_eq!(covered(&p, &["node", "--test", "tests"]), ["tests/a.test.js", "tests/b.test.js"]);
+
+        std::fs::write(p.path().parent().unwrap().join("evil.js"), "x").unwrap();
+        write(&p, &[("out/package.json", r#"{"main":"../../evil.js"}"#), ("odd/package.json", "{")]);
+        assert!(matches!(script_files(&argv(&["node", "out"]), p.path()), Err(ScriptPathError::Outside(_))));
+        assert!(matches!(script_files(&argv(&["node", "odd"]), p.path()), Err(ScriptPathError::Unreadable(_))));
+        // The project folder: only when it says what it starts.
+        write(&p, &[("vite.config.ts", "9")]);
+        assert_eq!(script_files(&argv(&["node", "."]), p.path()), Err(ScriptPathError::Unresolved(".".into())));
+        write(&p, &[("index.js", "10")]);
+        assert_eq!(covered(&p, &["node", "."]), ["index.js"]);
+    }
+
+    #[test]
+    fn code_beside_the_script_belongs_to_the_consent() {
+        let p = project();
+        let hash = || p.hash(&["node", SCRIPT]).unwrap();
+        let alone = hash();
+        write(&p, &[(".unimux/dashboard/cache.json", "{}"), (".unimux/dashboard/sub/deep.js", "1"), ("other.js", "2")]);
+        assert_eq!(hash(), alone, "data and other folders are not covered");
+        write(&p, &[(".unimux/dashboard/lib.mjs", "1")]);
+        let added = hash();
+        assert_ne!(added, alone);
+        assert_eq!(covered(&p, &["node", SCRIPT]), [SCRIPT, ".unimux/dashboard/lib.mjs"]);
+        write(&p, &[(".unimux/dashboard/lib.mjs", "2")]);
+        assert!(hash() != added && hash() != alone);
+        std::fs::remove_file(p.path().join(".unimux/dashboard/lib.mjs")).unwrap();
+        assert_eq!(hash(), alone);
+        // Not in the project folder itself, and not beside a file that is only data.
+        assert_eq!(covered(&p, &["node", "other.js"]), ["other.js"]);
+        assert_eq!(covered(&p, &["node", ".unimux/dashboard/cache.json"]), [".unimux/dashboard/cache.json"]);
+    }
+
+    #[test]
+    fn a_folder_with_too_much_code_is_refused() {
+        let p = project();
+        for n in 0..MAX_CODE_FILES {
+            write(&p, &[(&format!(".unimux/dashboard/{n}.js"), "x")]);
+        }
+        let refused = script_files(&argv(&["node", SCRIPT]), p.path()).unwrap_err();
+        assert!(
+            matches!(&refused, ScriptPathError::TooMany(_)) && refused.message().contains("folder of its own"),
+            "{refused:?}"
+        );
     }
 
     // ---- hash

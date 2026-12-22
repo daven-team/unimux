@@ -108,7 +108,12 @@ pub async fn host_questions(bridge: &AppBridge, call: &AppCall) -> Vec<ConfirmTe
     if let Some(command) = arg("startupCommand").filter(|c| !c.trim().is_empty())
         && old_ref.is_none_or(|h| s(h, "startupCommand").trim() != command.trim())
     {
-        let shown: String = command.chars().take(COMMAND_SHOWN).collect();
+        let mut shown: String = command.chars().take(COMMAND_SHOWN).collect();
+        let total = command.chars().count();
+        if total > COMMAND_SHOWN {
+            // All of it is among the arguments below the question.
+            shown.push_str(&format!(" ... (+{})", total - COMMAND_SHOWN));
+        }
         out.push(ConfirmText::new(CONFIRM_SSH_STARTUP, label.clone()).with("command", shown));
     }
     // The login the host signs in with after the change: its identity's (when it exists) or its own.
@@ -363,6 +368,7 @@ mod tests {
         assert_eq!(request["actionKey"], CONFIRM_SSH_STARTUP);
         assert_eq!(request["target"], "web");
         assert_eq!(request["params"]["command"], command);
+        assert_eq!(request["input"]["startupCommand"], command);
         lab.bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), false);
         assert_eq!(running.await.unwrap(), Ok(json!({ "denied": true })));
         assert!(last(&lab.sent, "mcp:app-action").is_none(), "denied: the window never got the change");

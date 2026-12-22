@@ -14,8 +14,8 @@ use super::approval::{self, COMMAND, ELICITATION, FILE_CHANGE, PERMISSIONS, USER
 use super::patch;
 use crate::adapter::{AttachmentKind, PermissionLevel, UserInput};
 use crate::event::{
-    ApprovalRequest, ChatItem, FailKind, ItemBody, LimitWindow, PlanStep, PlanStepStatus, SubagentStatus, ThreadEvent,
-    TurnOrigin, TurnStatus, UsageEventSource, WebSearchResult,
+    ApprovalRequest, ChatItem, FailKind, FileChangeEntry, ItemBody, LimitWindow, PlanStep, PlanStepStatus, SubagentStatus,
+    ThreadEvent, TurnOrigin, TurnStatus, UsageEventSource, WebSearchResult,
 };
 use crate::footprint;
 use crate::ids::{ItemId, TurnId};
@@ -86,6 +86,13 @@ struct OpenItem {
     item: ChatItem,
     /// The part of a reasoning summary the last delta belonged to.
     part: u64,
+    /// The server's list of a file change whose diffs are cut in `item`, for the approval that may ask about it.
+    full: Option<Value>,
+}
+
+/// `changes` when one of `entries`, made from them, is cut.
+fn when_cut(changes: &Value, entries: &[FileChangeEntry]) -> Option<Value> {
+    entries.iter().any(|entry| entry.truncated).then(|| changes.clone())
 }
 
 /// The counts of a `TokenUsageBreakdown` that a usage event carries.
@@ -193,7 +200,8 @@ impl CodexMapper {
 
     /// The bytes of the items that are not finished.
     pub fn buffered_bytes(&self) -> usize {
-        self.open.iter().map(|o| &o.item).chain(self.agents.values()).map(footprint::item).sum()
+        let full: usize = self.open.iter().filter_map(|o| o.full.as_ref()).map(footprint::serialized).sum();
+        full + self.open.iter().map(|o| &o.item).chain(self.agents.values()).map(footprint::item).sum::<usize>()
     }
 
     pub fn on_notification(&mut self, method: &str, params: &Value) -> Vec<ThreadEvent> {
@@ -207,8 +215,11 @@ impl CodexMapper {
             "item/commandExecution/outputDelta" => self.output_delta(params),
             "item/fileChange/patchUpdated" => {
                 let id = params["itemId"].as_str().unwrap_or("");
-                if let Some(ItemBody::FileChange { changes }) = self.open_item(id).map(|o| &mut o.item.body) {
+                if let Some(open) = self.open_item(id)
+                    && let ItemBody::FileChange { changes } = &mut open.item.body
+                {
                     *changes = patch::entries(&params["changes"]);
+                    open.full = when_cut(&params["changes"], changes);
                 }
                 Vec::new()
             }
@@ -234,11 +245,12 @@ impl CodexMapper {
     /// The question a server request puts to the user, under a request id of its own; `None` for any other method.
     pub fn approval_for(&self, method: &str, params: &Value) -> Option<ApprovalRequest> {
         let id = params["itemId"].as_str().unwrap_or("");
-        let changes = match self.open.iter().find(|o| o.item.id.0 == id).map(|o| &o.item.body) {
+        let open = self.open.iter().find(|o| o.item.id.0 == id);
+        let changes = match open.map(|o| &o.item.body) {
             Some(ItemBody::FileChange { changes }) => changes.as_slice(),
             _ => &[],
         };
-        approval::request_for(method, params, changes)
+        approval::request_for(method, params, changes, open.and_then(|o| o.full.as_ref()))
     }
 
     fn count_unknown(&mut self, name: String) {
@@ -287,9 +299,13 @@ impl CodexMapper {
     fn item_started(&mut self, item: &Value, at: &Value) -> Vec<ThreadEvent> {
         let at = at.as_i64().unwrap_or_else(self.clock);
         let Some((id, body)) = self.read_item(item) else { return self.agent_events(item, at) };
+        let full = match &body {
+            ItemBody::FileChange { changes } => when_cut(&item["changes"], changes),
+            _ => None,
+        };
         let item = ChatItem { id, turn_id: no_turn(), started_at: at, ended_at: None, body };
         self.open.retain(|o| o.item.id != item.id);
-        self.open.push(OpenItem { item: item.clone(), part: 0 });
+        self.open.push(OpenItem { item: item.clone(), part: 0, full });
         vec![ThreadEvent::ItemStarted { item }]
     }
 
@@ -411,7 +427,7 @@ impl CodexMapper {
             None => {
                 let (id, started_at) = (ItemId(id.to_string()), (self.clock)());
                 let item = ChatItem { id, turn_id: no_turn(), started_at, ended_at: None, body: body() };
-                self.open.push(OpenItem { item, part: 0 });
+                self.open.push(OpenItem { item, part: 0, full: None });
                 self.open.len() - 1
             }
         };

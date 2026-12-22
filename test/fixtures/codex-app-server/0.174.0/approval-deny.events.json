@@ -65,7 +65,7 @@
         },
         {
           "id": "allowSession",
-          "label": "Zezwalaj w tej sesji",
+          "label": "Zezwalaj na to polecenie w tej sesji",
           "kind": "allowSession"
         },
         {

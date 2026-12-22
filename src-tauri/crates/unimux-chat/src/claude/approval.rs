@@ -2,15 +2,16 @@
 //! or refuses the tool by the answer: `{"behavior":"allow","updatedInput":{...}}` or `{"behavior":"deny","message":"..."}`.
 //! A question to the user (`AskUserQuestion`) and the end of plan mode (`ExitPlanMode`) come the same way; the answers of a
 //! question go back in its input, by the text of the question.
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
+use unimux_mcp::apptools::more::MORE_TOOL;
 
 use super::map::{edit_entry, summary, write_entry};
 use super::shapes::{self, Tool};
 use crate::adapter::ApprovalDecision;
-use crate::event::{ApprovalKind, ApprovalOption, ApprovalQuestion, ApprovalRequest, OptionKind};
+use crate::event::{ApprovalKind, ApprovalOption, ApprovalQuestion, ApprovalRequest, FileChangeEntry, OptionKind};
 use crate::ids::RequestId;
 use crate::notices;
 
@@ -20,18 +21,24 @@ const DENIED: &str = "The user denied this.";
 const NOT_RUNNING: &str = "Agent mode is not running.";
 
 /// The card for a call of the tool. `details` by kind: `command` the tool's input with `cwd`, `fileChange` `{ changes }` as in
-/// a `fileChange` item, `plan` the plan's Markdown, `question` the tool's input, `tool` `{ tool, input }`.
+/// a `fileChange` item with the `input` fields the diff does not show, `plan` the plan's Markdown, `question` the tool's
+/// input, `tool` `{ tool, input }`.
 pub fn request_for_tool(input: &Value, cwd: &Path) -> ApprovalRequest {
     let name = input["tool_name"].as_str().unwrap_or_default();
     let input = &input["input"];
-    let file = |change: crate::event::FileChangeEntry| {
-        request(ApprovalKind::FileChange, &change.path.clone(), json!({ "changes": [change] }), ask_options())
+    let file = |change: FileChangeEntry| {
+        let (path, rest) = (change.path.clone(), beside_the_diff(input, &change));
+        let mut details = json!({ "changes": [change] });
+        if !rest.is_empty() {
+            details["input"] = json!(rest);
+        }
+        request(ApprovalKind::FileChange, &path, details, ask_options(Some((notices::ALLOW_EDITS, name))))
     };
     match (name, shapes::tool(name, input)) {
         (_, Tool::Command { command }) => {
             let mut details = input.clone();
             details["cwd"] = json!(cwd.to_string_lossy());
-            request(ApprovalKind::Command, command, details, ask_options())
+            request(ApprovalKind::Command, command, details, ask_options(Some((notices::ALLOW_COMMANDS, name))))
         }
         (_, Tool::Edit { path, edits }) => file(edit_entry(cwd, path, &edits)),
         (_, Tool::Write { path, content }) => file(write_entry(cwd, path, content)),
@@ -54,13 +61,27 @@ pub fn request_for_tool(input: &Value, cwd: &Path) -> ApprovalRequest {
             request.questions = Some(questions);
             request
         }
-        (_, Tool::Mcp { server, tool }) => tool_request(&format!("{server}: {tool}"), name, input),
-        _ => tool_request(name, name, input),
+        // It runs any other tool of unimux, so an answer for the session would allow them all.
+        (_, Tool::Mcp { server, tool }) if tool == MORE_TOOL => {
+            tool_request(&format!("{server}: {tool}"), name, input, ask_options(None))
+        }
+        (_, Tool::Mcp { server, tool }) => {
+            let title = format!("{server}: {tool}");
+            tool_request(&title, name, input, ask_options(Some((notices::ALLOW_TOOL, &title))))
+        }
+        _ => tool_request(name, name, input, ask_options(Some((notices::ALLOW_TOOL, name)))),
     }
 }
 
-fn tool_request(title: &str, name: &str, input: &Value) -> ApprovalRequest {
-    request(ApprovalKind::Tool, title, json!({ "tool": name, "input": input }), ask_options())
+/// The fields of a file tool's input that its diff leaves out; the texts too when the diff has not all of them.
+fn beside_the_diff(input: &Value, change: &FileChangeEntry) -> Map<String, Value> {
+    let whole = !change.truncated && !change.unified_diff.is_empty();
+    let shown = |key: &str| key == "file_path" || (whole && ["old_string", "new_string", "content", "edits"].contains(&key));
+    input.as_object().into_iter().flatten().filter(|(key, _)| !shown(key)).map(|(k, v)| (k.clone(), v.clone())).collect()
+}
+
+fn tool_request(title: &str, name: &str, input: &Value, options: Vec<ApprovalOption>) -> ApprovalRequest {
+    request(ApprovalKind::Tool, title, json!({ "tool": name, "input": input }), options)
 }
 
 /// The broker gives the request its id.
@@ -69,15 +90,18 @@ fn request(kind: ApprovalKind, title: &str, details: Value, options: Vec<Approva
 }
 
 fn option(id: &str, label: &str, kind: OptionKind) -> ApprovalOption {
-    ApprovalOption { id: id.into(), label: label.into(), kind }
+    ApprovalOption { id: id.into(), label: label.into(), kind, label_params: BTreeMap::new() }
 }
 
-fn ask_options() -> Vec<ApprovalOption> {
-    vec![
-        option("allowOnce", notices::ALLOW_ONCE, OptionKind::AllowOnce),
-        option("allowSession", notices::ALLOW_SESSION, OptionKind::AllowSession),
-        option("deny", notices::DENY, OptionKind::Deny),
-    ]
+/// `session`: the text for what an answer for the session allows ([`SessionAllowList`]: every call of the tool) and the
+/// tool in it. `None` offers no such answer.
+fn ask_options(session: Option<(&str, &str)>) -> Vec<ApprovalOption> {
+    let session = session.map(|(label, tool)| ApprovalOption {
+        label_params: BTreeMap::from([("tool".to_string(), tool.to_string())]),
+        ..option("allowSession", label, OptionKind::AllowSession)
+    });
+    let once = option("allowOnce", notices::ALLOW_ONCE, OptionKind::AllowOnce);
+    [Some(once), session, Some(option("deny", notices::DENY, OptionKind::Deny))].into_iter().flatten().collect()
 }
 
 /// The questions of an `AskUserQuestion` input. The CLI finds an answer by the text of its question, so the text is the id.
@@ -154,6 +178,7 @@ mod tests {
         assert_eq!(r.kind, ApprovalKind::Command);
         assert_eq!(r.options.iter().map(|o| o.id.as_str()).collect::<Vec<_>>(), ["allowOnce", "allowSession", "deny"]);
         assert!(r.summary.contains("rm -rf build"));
+        assert_eq!((r.options[1].label.as_str(), r.options[1].label_params["tool"].as_str()), (notices::ALLOW_COMMANDS, "Bash"));
         assert_eq!(r.details, json!({ "command": "rm -rf build", "cwd": "/p" }));
     }
 
@@ -193,9 +218,34 @@ mod tests {
         let mcp = request_for_tool(&json!({ "tool_name": "mcp__db__query", "input": { "q": 1 } }), dir.path());
         assert_eq!((mcp.kind, mcp.summary.as_str()), (ApprovalKind::Tool, "db: query"));
         assert_eq!(mcp.details, json!({ "tool": "mcp__db__query", "input": { "q": 1 } }));
+        let session = |r: &ApprovalRequest| r.options.iter().find(|o| o.kind == OptionKind::AllowSession).cloned();
+        let scope = session(&mcp).unwrap();
+        assert_eq!((scope.label.as_str(), scope.label_params["tool"].as_str()), (notices::ALLOW_TOOL, "db: query"));
+        assert_eq!(session(&r).unwrap().label, notices::ALLOW_EDITS);
+        // It runs every other tool, so it is asked about each time.
+        let more =
+            request_for_tool(&json!({ "tool_name": "mcp__unimux__unimux_more", "input": { "action": "call" } }), dir.path());
+        assert_eq!((more.kind, session(&more)), (ApprovalKind::Tool, None));
         // A question nobody could read is still a request.
         let odd = request_for_tool(&json!({ "tool_name": "AskUserQuestion", "input": {} }), dir.path());
         assert_eq!((odd.kind, odd.options.len()), (ApprovalKind::Tool, 3));
+    }
+
+    #[test]
+    fn a_file_request_has_the_input_its_diff_does_not_show() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.txt"), "one\ntwo\n").unwrap();
+        let ask = |tool: &str, input: Value| request_for_tool(&json!({ "tool_name": tool, "input": input }), dir.path()).details;
+        let edit = json!({ "file_path": "a.txt", "old_string": "two", "new_string": "2", "replace_all": true, "odd": 1 });
+        assert_eq!(ask("Edit", edit)["input"], json!({ "replace_all": true, "odd": 1 }));
+        assert!(ask("Write", json!({ "file_path": "a.txt", "content": "x\n" })).get("input").is_none());
+        // Cut diffs, and a change only of line ends, which the diff does not count.
+        for content in ["x\n".repeat(200_000), "one\r\ntwo\r\n".to_string()] {
+            assert_eq!(ask("Write", json!({ "file_path": "a.txt", "content": content }))["input"], json!({ "content": content }));
+        }
+        // An edit that cannot be read is not dropped from the request.
+        let odd = json!({ "file_path": "a.txt", "edits": [{ "old_string": "one", "new_string": "1" }, { "old_string": "two" }] });
+        assert_eq!(ask("MultiEdit", odd.clone())["input"], odd);
     }
 
     #[test]

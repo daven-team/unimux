@@ -1,6 +1,7 @@
 import type { FileChangeEntry, FileChangeKind } from '../../../../shared/chatEvents';
 import type { MessageKey } from '../../../../shared/i18n';
 import { DiffLines, useUnifiedDiff } from '../../components/DiffLines';
+import { visibleText } from '../../dashboard/scriptText';
 import { openLocalFile } from '../../files';
 import { useI18n } from '../../i18n';
 import { Button } from '../../ui/Button';
@@ -21,20 +22,22 @@ const KINDS: Record<FileChangeKind, { text: MessageKey; tone: Tone }> = {
 const FIRST_LINES = 500;
 
 /** The lines of one file. Mounted only while open: a closed diff is never parsed. */
-function Diff({ text, index }: { text: string; index: number }) {
+function Diff({ text, index, proposed }: { text: string; index: number; proposed?: boolean }) {
   const { tr } = useI18n();
-  const { shown, width, more, cut, showAll } = useUnifiedDiff(text, FIRST_LINES);
+  const { shown, width, total, more, cut, showMore } = useUnifiedDiff(text, FIRST_LINES, proposed);
   if (shown.length === 0) return <div className="chat-file__note">{tr('Brak różnic do pokazania.')}</div>;
   return (
     <div className="chat-diff">
       <DiffLines lines={shown} width={width} label={tr('Zmiany w pliku')} />
-      {more && <Button className="chat-card__more" variant="ghost" size="sm" icon="chevron-down" testId={`chat-diff-more-${index}`} onClick={showAll}>{tr('Pokaż więcej')}</Button>}
+      {more && proposed && <div className="chat-file__note">{tr('Pokazano pierwsze {shown} z {total} linii różnic.', { shown: shown.length, total })}</div>}
+      {more && <Button className="chat-card__more" variant="ghost" size="sm" icon="chevron-down" testId={`chat-diff-more-${index}`} onClick={showMore}>{tr('Pokaż więcej')}</Button>}
       {!more && cut && <div className="chat-file__note">{tr('Diff przycięty')}</div>}
     </div>
   );
 }
 
-function FilePath({ path }: { path: string }) {
+function FilePath({ path: raw }: { path: string }) {
+  const path = visibleText(raw);
   const name = path.search(/[^\\/]+$/);
   return <><span className="chat-file__dir">{path.slice(0, name)}</span><span className="chat-file__name">{path.slice(name)}</span></>;
 }
@@ -54,8 +57,8 @@ function ChangedFile({ change, index, id, expanded, cwd, proposed }: Omit<FilesP
   const [open, toggle] = useExpanded(`${id}/${index}`, expanded);
   const { path, oldPath, unifiedDiff, stats, truncated } = change;
   const kind = KINDS[change.kind];
-  const from = oldPath && oldPath !== path ? `${shownPath(oldPath, cwd)} → ` : '';
-  const title = `${from}${path}`;
+  const from = oldPath && oldPath !== path ? `${visibleText(shownPath(oldPath, cwd))} → ` : '';
+  const title = `${from}${visibleText(path)}`;
   const label = <>{from && <span className="chat-file__dir">{from}</span>}<FilePath path={shownPath(path, cwd)} /></>;
   return (
     <li className="chat-file">
@@ -72,7 +75,7 @@ function ChangedFile({ change, index, id, expanded, cwd, proposed }: Omit<FilesP
           <Button variant="ghost" size="sm" icon="external" testId={`chat-open-file-${index}`} onClick={() => void openLocalFile(absolutePath(path, cwd))}>{tr('Otwórz plik')}</Button>
         )}
       </div>
-      {open && unifiedDiff && <Diff text={unifiedDiff} index={index} />}
+      {open && unifiedDiff && <Diff text={unifiedDiff} index={index} proposed={proposed} />}
     </li>
   );
 }

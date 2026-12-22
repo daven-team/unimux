@@ -50,7 +50,17 @@ pub const BRANCH_KEEPS_FILES: &str = "Gałąź nie cofa zmian w plikach.";
 
 /// Approval option labels the adapters create.
 pub const ALLOW_ONCE: &str = "Zezwól raz";
-pub const ALLOW_SESSION: &str = "Zezwalaj w tej sesji";
+/// What an answer for the session allows, one text for each scope. `{tool}`.
+pub const ALLOW_COMMANDS: &str = "Zezwalaj na wszystkie polecenia {tool} w tej sesji";
+/// `{tool}`.
+pub const ALLOW_EDITS: &str = "Zezwalaj na wszystkie zmiany plików przez {tool} w tej sesji";
+/// `{tool}`.
+pub const ALLOW_TOOL: &str = "Zezwalaj na każde użycie {tool} w tej sesji";
+pub const ALLOW_THIS_COMMAND: &str = "Zezwalaj na to polecenie w tej sesji";
+/// `{host}`.
+pub const ALLOW_HOST: &str = "Zezwalaj na połączenia z {host} w tej sesji";
+pub const ALLOW_THESE_FILES: &str = "Zezwalaj na zmiany tych plików w tej sesji";
+pub const ALLOW_THIS_ACCESS: &str = "Zezwalaj na ten dostęp w tej sesji";
 pub const ALLOW_ALWAYS: &str = "Zawsze zezwalaj";
 pub const APPROVE_PLAN: &str = "Zatwierdź plan";
 pub const ANSWER: &str = "Odpowiedz";
@@ -87,7 +97,13 @@ pub const CHAT_KEYS: &[&str] = &[
     BRANCH_TITLE,
     BRANCH_KEEPS_FILES,
     ALLOW_ONCE,
-    ALLOW_SESSION,
+    ALLOW_COMMANDS,
+    ALLOW_EDITS,
+    ALLOW_TOOL,
+    ALLOW_THIS_COMMAND,
+    ALLOW_HOST,
+    ALLOW_THESE_FILES,
+    ALLOW_THIS_ACCESS,
     ALLOW_ALWAYS,
     APPROVE_PLAN,
     ANSWER,

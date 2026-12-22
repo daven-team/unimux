@@ -66,6 +66,7 @@ export const mcpAppMessages = {
   'drugi poziom zagnieżdżenia': ['second level of nesting', 'zweite Verschachtelungsebene', 'segundo nivel de anidamiento', 'deuxième niveau d\'imbrication', 'segundo nível de aninhamento'],
   'inny projekt niż agent proszący': ['another project than the asking agent', 'anderes Projekt als der anfragende Agent', 'otro proyecto que el del agente que lo pide', 'autre projet que l\'agent demandeur', 'projeto diferente do agente que pede'],
   // The prompt of an agent that an agent starts, below the question ('Polecenie dla agenta' is in orchestrationMessages.ts).
+  'Dane od agenta': ['Input from the agent', 'Eingabe des Agenten', 'Datos del agente', 'Données de l\'agent', 'Dados do agente'],
   'Widać {shown} z {total} znaków polecenia.': ['{shown} of {total} characters of the prompt are shown.', '{shown} von {total} Zeichen des Prompts sind zu sehen.', 'Se ven {shown} de {total} caracteres del prompt.', '{shown} caractères du prompt sur {total} sont affichés.', 'São mostrados {shown} de {total} caracteres do prompt.'],
   'Pokaż całe polecenie': ['Show the whole prompt', 'Ganzen Prompt anzeigen', 'Mostrar todo el prompt', 'Afficher tout le prompt', 'Mostrar o prompt completo'],
   // An agent started by an agent, in Activity.

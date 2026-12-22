@@ -84,6 +84,8 @@ export interface ApprovalOption {
   id: string;
   label: string;
   kind: OptionKind;
+  /** The parameters of a label that is a message key. */
+  labelParams?: Record<string, string>;
 }
 export interface ApprovalQuestion {
   id: string;

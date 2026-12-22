@@ -93,6 +93,16 @@ describe('McpAppDialog', () => {
     expect(long).toContain('data-testid="mcp-app-prompt-all"');
   });
 
+  it('lists the arguments of the call and shows hidden characters', () => {
+    const markup = html(react.createElement(dialog.ConfirmBody, {
+      dialog: { kind: 'confirm', id: 'q', cell: 'gone', cellName: 'Dev\u202E', actionKey: 'usunąć umiejętność {target}', target: 'li\u200Bnt', prompt: 'Do it',
+        input: { action: 'delete', skillRef: 'lint', force: true, note: '', prompt: 'Do it' } },
+    }));
+    expect(markup).toContain('Dev&lt;U+202E&gt;');
+    expect(markup).toContain('li&lt;U+200B&gt;nt');
+    expect([...markup.matchAll(/<dt>(.*?)<\/dt><dd><pre[^>]*>(.*?)<\/pre>/g)].map((m) => [m[1], m[2]])).toEqual([['skillRef', 'lint'], ['force', 'true'], ['note', '&quot;&quot;']]);
+  });
+
   it('shows the diff of a confirmation', async () => {
     const body = (diff?: string) => html(react.createElement(dialog.ConfirmBody, {
       dialog: { kind: 'confirm', id: 'q', cell: 'gone', cellName: 'Dev', actionKey: 'usunąć umiejętność {target}', target: 'lint', diff },
