@@ -58,17 +58,25 @@ pub struct ViewInputs<'a> {
     pub install_options: &'a dyn Fn(&str) -> Vec<Value>,
 }
 
+#[cfg(test)]
 static NO_STATE: Value = Value::Null;
+#[cfg(test)]
 static NO_STATUSES: CliStatusMap = BTreeMap::new();
+#[cfg(test)]
 static NO_LATEST: BTreeMap<String, String> = BTreeMap::new();
+#[cfg(test)]
 static NO_FLAGS: BTreeMap<String, bool> = BTreeMap::new();
+#[cfg(test)]
 static NO_IDS: BTreeSet<String> = BTreeSet::new();
+#[cfg(test)]
 static NO_COUNTS: BTreeMap<String, usize> = BTreeMap::new();
 
+#[cfg(test)]
 fn no_options(_: &str) -> Vec<Value> {
     Vec::new()
 }
 
+#[cfg(test)]
 impl ViewInputs<'static> {
     /// Nothing known and the `providers` feature off (the base of a struct update).
     pub fn empty() -> Self {

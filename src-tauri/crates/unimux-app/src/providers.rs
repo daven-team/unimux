@@ -584,7 +584,6 @@ impl ProviderService {
             install_options,
             latest: &self.versions.versions(),
             signing_in: &self.sign_ins.providers(),
-            ..view::ViewInputs::empty()
         });
         for view in &mut views {
             let sessions = updates::program_sessions(&view.id, &running, &statuses);

@@ -507,11 +507,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         for url in ["http://example.com/mcp", "http://127.0.0.1@example.com/mcp", "https://127.0.0.1:1/mcp", ""] {
             let file = bridge_file(&dir, url, "t");
-            assert_eq!(run_bridge_io(&file, &b""[..], &mut Vec::new()), 2, "{url}");
+            assert_eq!(run_bridge_io(&file, &b""[..], Vec::new()), 2, "{url}");
         }
-        assert_eq!(run_bridge_io(&dir.path().join("missing"), &b""[..], &mut Vec::new()), 2);
+        assert_eq!(run_bridge_io(&dir.path().join("missing"), &b""[..], Vec::new()), 2);
         let file = bridge_file(&dir, "http://localhost:1/mcp", "t");
-        assert_eq!(run_bridge_io(&file, &b""[..], &mut Vec::new()), 0);
+        assert_eq!(run_bridge_io(&file, &b""[..], Vec::new()), 0);
     }
 
     /// A running bridge and the agent's ends of its pipes.

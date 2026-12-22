@@ -95,6 +95,7 @@ pub struct TaskbarDeps {
 
 /// Sets the main window's title (see [`Taskbar::set_title_sink`]).
 pub type TitleSink = Box<dyn Fn(&str) + Send + Sync>;
+type SharedTitleSink = Arc<dyn Fn(&str) + Send + Sync>;
 
 struct Inner {
     runtime: HashMap<String, CellRuntime>,
@@ -102,7 +103,7 @@ struct Inner {
     /// Needs-you counts of other sources by name (`"chat"`: Agent mode's threads); a source at 0 is removed.
     extra: HashMap<String, u32>,
     /// Shared so a pass calls it outside the lock.
-    title_sink: Option<Arc<dyn Fn(&str) + Send + Sync>>,
+    title_sink: Option<SharedTitleSink>,
     applied: String,
     /// The title last given to the sink; starts as the title the main window is built with.
     applied_title: String,

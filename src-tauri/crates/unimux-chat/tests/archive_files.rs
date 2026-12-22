@@ -67,7 +67,7 @@ async fn the_daily_pass_archives_threads_that_went_idle_while_the_app_ran() {
     let fresh = h.start_and_send().await;
     assert_eq!(h.open_threads().len(), 2);
     tokio::time::sleep(DAY).await;
-    assert_eq!(h.open_threads(), [fresh.clone()]);
+    assert_eq!(h.open_threads(), std::slice::from_ref(&fresh));
     assert!(!h.has_files(&old) && h.has_files(&fresh));
     let all = h.service.list(&ThreadFilter { include_archived: true, ..Default::default() });
     let archived = all.iter().find(|t| t.id == old).unwrap();

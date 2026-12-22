@@ -61,7 +61,7 @@ pub fn normalize_snippet_fields(item: &mut Map<String, Value>) {
 
 /// `fixLibraryIds(snippets, notes, newId)`: walking the snippets in order, an object whose string id a note or an earlier
 /// snippet already holds gets `uid()` in the same key position; the final id counts as taken. Anything else is untouched.
-pub fn fix_library_ids(snippets: &mut Vec<Value>, notes: &[Value], uid: &mut dyn FnMut() -> String) {
+pub fn fix_library_ids(snippets: &mut [Value], notes: &[Value], uid: &mut dyn FnMut() -> String) {
     let mut taken: HashSet<String> =
         notes.iter().filter_map(|n| n.get("id").and_then(Value::as_str)).map(str::to_string).collect();
     for item in snippets.iter_mut() {

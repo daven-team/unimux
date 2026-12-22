@@ -215,7 +215,7 @@ impl TinyMcp {
     }
 }
 
-fn with_approval<'a>(config: &'a Path) -> Vec<&'a str> {
+fn with_approval(config: &Path) -> Vec<&str> {
     let mut args = ARGS.to_vec();
     args.extend(["--mcp-config", config.to_str().unwrap(), "--permission-prompt-tool", "mcp__unimux__approval"]);
     args

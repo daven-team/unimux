@@ -20,7 +20,7 @@ pub enum ProviderLaunch {
     /// A registry provider beyond Claude and Codex, enabled, with a CLI mode.
     Provider {
         id: ProviderId,
-        descriptor: ProviderDescriptor,
+        descriptor: Box<ProviderDescriptor>,
         updates_by_unimux: bool,
     },
     /// The cell starts its shell instead (`providerUnavailable` in the answer).
@@ -46,7 +46,7 @@ pub fn launch_plan(state: &Value, profile_cli: &str, providers_on: bool) -> Prov
                 return unavailable();
             }
             let updates_by_unimux = updates_by_unimux(state, &d);
-            ProviderLaunch::Provider { id: pid, descriptor: d, updates_by_unimux }
+            ProviderLaunch::Provider { id: pid, descriptor: Box::new(d), updates_by_unimux }
         }
     }
 }

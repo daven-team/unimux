@@ -121,7 +121,7 @@ impl PlanTable {
         if hint.is_empty() {
             return None;
         }
-        self.plans.iter().find(|p| p.provider == provider && p.hints.iter().any(|h| *h == hint))
+        self.plans.iter().find(|p| p.provider == provider && p.hints.contains(&hint))
     }
 
     pub fn by_id(&self, id: &str) -> Option<&PlanDef> {

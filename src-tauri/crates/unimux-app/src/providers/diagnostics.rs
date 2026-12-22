@@ -54,7 +54,7 @@ pub fn diagnostics_text(i: &DiagInputs) -> String {
     line("enabled", if i.enabled { "true" } else { "false" });
     line("updatesBy", i.updates_by);
     line("binaryPath", i.prefs.and_then(|p| p.get("binaryPath")).and_then(Value::as_str).unwrap_or(""));
-    let env: Vec<String> = i.prefs.and_then(|p| p.get("env")).and_then(Value::as_array).map(env_lines).unwrap_or_default();
+    let env: Vec<String> = i.prefs.and_then(|p| p.get("env")).and_then(Value::as_array).map(|v| env_lines(v)).unwrap_or_default();
     line("env", &format!("{}", env.len()));
     for entry in &env {
         let _ = writeln!(out, "  {entry}");
@@ -70,7 +70,7 @@ pub fn diagnostics_text(i: &DiagInputs) -> String {
 }
 
 /// `NAME=value` of the settings' env list, a secret-looking value as `<set>`.
-fn env_lines(items: &Vec<Value>) -> Vec<String> {
+fn env_lines(items: &[Value]) -> Vec<String> {
     let text = |item: &Value, key: &str| item.get(key).and_then(Value::as_str).unwrap_or("").to_string();
     items
         .iter()

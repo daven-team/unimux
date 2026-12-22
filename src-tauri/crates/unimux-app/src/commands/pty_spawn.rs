@@ -303,7 +303,7 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     let is_claude = matches!(plan, ProviderLaunch::Claude);
     let is_codex = matches!(plan, ProviderLaunch::Codex);
     let provider = match &plan {
-        ProviderLaunch::Provider { id, descriptor, updates_by_unimux } => Some((id, descriptor, *updates_by_unimux)),
+        ProviderLaunch::Provider { id, descriptor, updates_by_unimux } => Some((id, &**descriptor, *updates_by_unimux)),
         _ => None,
     };
     // Taken before the first await: a kill while the folder or the CLI is being checked must not be undone by this spawn.

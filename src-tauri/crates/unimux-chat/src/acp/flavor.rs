@@ -118,7 +118,7 @@ const FULL: &[&str] = &["bypasspermissions", "yolo", "fullaccess", "autopilot", 
 
 /// The mode to select for `level` among the `offered` ids. A level the agent has no mode for gets the next stricter one;
 /// None leaves the agent in its own mode (it still asks through permission requests).
-pub fn mode_for<'a>(level: PermissionLevel, offered: &'a [String]) -> Option<&'a str> {
+pub fn mode_for(level: PermissionLevel, offered: &[String]) -> Option<&str> {
     // Some agents use URLs ("https://.../session-modes#agent").
     let name = |id: &str| -> String {
         let last = id.rsplit(['#', '/']).next().unwrap_or(id);

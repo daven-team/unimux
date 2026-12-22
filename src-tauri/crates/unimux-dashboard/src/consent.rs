@@ -109,7 +109,7 @@ fn locate(element: &str, project_root: &Path) -> Option<PathBuf> {
         Prefix::Disk(_) => {
             let rest: PathBuf = path.components().skip(1).collect();
             let same = prefix(project_root).is_some_and(|root| root.eq_ignore_ascii_case(own.as_os_str()));
-            Some(if same { project_root.join(rest) } else { Path::new(own.as_os_str()).join("\\").join(rest) })
+            Some(if same { project_root.join(rest) } else { Path::new(own.as_os_str()).join(Component::RootDir).join(rest) })
         }
         _ => (prefix(project_root).as_deref() == Some(own.as_os_str())).then(|| path.to_owned()),
     }
