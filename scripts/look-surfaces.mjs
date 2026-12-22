@@ -1004,7 +1004,7 @@ export const SURFACES = [
         }
         panel.querySelector(${js(tid('team-tab-agents'))}).click();
         await frames();
-        const never = panel.querySelector('[data-testid="team-run-look-api"][data-state="never-started"] .smark');
+        const never = panel.querySelector('[data-testid="team-run-look-api"][data-state="never-started"] [data-testid="state-mark"]');
         if (!never || getComputedStyle(never).color !== token('--status-danger')) out.push('the mark of the agent that never started is not --status-danger');
         const lefts = [...panel.querySelectorAll(${js(tidStart('team-mcp-'))})].map((b) => Math.round(b.getBoundingClientRect().left));
         if (lefts.length !== 2 || lefts[0] !== lefts[1]) out.push('the MCP badges are not in one column: ' + lefts.join(', '));
@@ -1014,7 +1014,7 @@ export const SURFACES = [
         if (!panel.querySelector(${js(tid('team-detail'))})) panel.querySelector(${js(tid('team-task-look-t2'))}).click();
         await frames();
         if (!panel.querySelector(${js(tid('team-detail'))})) out.push('the detail of the open task is gone after the tabs');
-        const stuck = panel.querySelector(${js(`${tid('team-task-look-t3')} .smark`)});
+        const stuck = panel.querySelector(${js(`${tid('team-task-look-t3')} ${tid('state-mark')}`)});
         if (!stuck || getComputedStyle(stuck).color !== token('--status-danger')) out.push('the mark of the task whose agent never started is not --status-danger');
         return out;
       })()`);
