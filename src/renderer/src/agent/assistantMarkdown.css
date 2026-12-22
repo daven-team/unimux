@@ -1,0 +1,23 @@
+/* The Markdown of an assistant message: the file preview's elements in the size and spacing of the chat. Each block has its own div.
+   Two classes, so these rules win over markdown.css and codeText.css in any order. */
+.markdown-preview.chat-markdown { zoom: 1; max-width: none; margin: 0; padding: 0; color: var(--text-primary); font-size: var(--text-md); line-height: 1.6; }
+.markdown-preview.chat-markdown > :first-child > :first-child { margin-top: 0; }
+.markdown-preview.chat-markdown > :last-child > :last-child { margin-bottom: 0; }
+.markdown-preview.chat-markdown > div > :is(p, ul, ol, blockquote, table, details) { margin-bottom: var(--space-4); }
+.markdown-preview.chat-markdown > div > .md-code, .markdown-preview.chat-markdown > .chat-markdown__chart { margin-bottom: var(--space-5); }
+.markdown-preview.chat-markdown > .chat-markdown__chart:last-child { margin-bottom: 0; }
+.markdown-preview.chat-markdown :is(h1, h2, h3, h4, h5, h6) { margin: var(--space-6) 0 var(--space-4); padding: 0; border: 0; color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-semibold); letter-spacing: normal; }
+.markdown-preview.chat-markdown h1 { font-size: var(--text-xl); }
+.markdown-preview.chat-markdown h2 { font-size: var(--text-lg); }
+.markdown-preview.chat-markdown a { color: var(--accent-text); }
+.markdown-preview.chat-markdown a:hover { color: var(--accent-text); }
+.markdown-preview.chat-markdown blockquote { padding: var(--space-3) var(--space-5); border-left-color: var(--border-subtle); background: var(--surface-card); color: var(--text-secondary); }
+.markdown-preview.chat-markdown :is(code, kbd) { padding: 0 var(--space-2); border-radius: var(--radius-xs); background: var(--surface-field); color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-sm); }
+.markdown-preview.chat-markdown .md-code { border-color: var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-card); }
+.markdown-preview.chat-markdown .md-code > pre { padding: var(--space-2) var(--space-5) var(--space-4); background: transparent; line-height: 1.6; }
+.markdown-preview.chat-markdown pre code { padding: 0; background: transparent; font-size: var(--text-sm); }
+.markdown-preview.chat-markdown table { font-size: var(--text-sm); }
+.markdown-preview.chat-markdown :is(th, td) { padding: var(--space-3) var(--space-5); border-color: var(--border-subtle); }
+.markdown-preview.chat-markdown th { background: var(--surface-card); color: var(--text-secondary); }
+.markdown-preview.chat-markdown tr:nth-child(even) { background: transparent; }
+.markdown-preview.chat-markdown hr { margin: var(--space-6) 0; border-top-color: var(--border-subtle); }
