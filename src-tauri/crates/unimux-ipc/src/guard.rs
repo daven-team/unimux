@@ -5,9 +5,9 @@
 //! this check is the second line and also covers windows that were closed or never registered.
 //!
 //! Frames: Electron's isFromWindow also refused subframes. A Tauri command cannot tell a same-origin iframe from the page
-//! (both send the same Origin), so that part is not claimed here; it rests on the CSP (`default-src 'self'`: no foreign
-//! frame can load) and on the renderer creating no same-origin iframes. A cross-origin frame's request carries its own
-//! Origin and is refused by the request-origin rule.
+//! (both send the same Origin), so that part is not claimed here; it rests on the CSP (`frame-src` lets in the
+//! `unimux-page` scheme only) and on the renderer creating no same-origin iframes. A cross-origin frame's request carries
+//! its own Origin (`null` from a sandboxed one) and is refused by the request-origin rule.
 
 use std::collections::HashSet;
 
@@ -188,6 +188,16 @@ mod tests {
         // A cross-origin frame inside the app page (or a page that navigated away): its own Origin.
         assert!(!guard().allowed(&Caller::new("main", page).with_request_origin(Some("https://example.com".into()))));
         assert!(!guard().allowed(&Caller::new("main", page).with_request_origin(Some("null".into()))));
+    }
+
+    #[test]
+    fn a_sandboxed_frame_request_is_refused() {
+        // An HTML page of the Dashboard: its sandbox gives it the origin `null`.
+        let g = WindowGuard::new(vec!["http://tauri.localhost".into()]);
+        for origin in ["null", "http://unimux-page.localhost"] {
+            let caller = Caller::new("main", "http://tauri.localhost/").with_request_origin(Some(origin.into()));
+            assert!(!g.allowed(&caller), "{origin}");
+        }
     }
 
     #[test]

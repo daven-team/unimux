@@ -5,6 +5,7 @@ pub mod apply;
 pub mod chart;
 pub mod consent;
 pub mod model;
+pub mod pages_scheme;
 pub mod scripts;
 pub mod store;
 

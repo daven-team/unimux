@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 297,
-  "invokeMethods": 248,
+  "methods": 298,
+  "invokeMethods": 249,
   "sendMethods": 46,
   "syncMembers": 3,
-  "channels": 264,
-  "invokeChannels": 218,
+  "channels": 265,
+  "invokeChannels": 219,
   "sendChannels": 46,
   "events": 56
  },
@@ -440,6 +440,13 @@
    "domain": "dashboard",
    "methods": [
     "dashboard.get"
+   ]
+  },
+  "dashboard:pageUrl": {
+   "kind": "invoke",
+   "domain": "dashboard",
+   "methods": [
+    "dashboard.pageUrl"
    ]
   },
   "db:connect": {
@@ -3280,6 +3287,26 @@
    ],
    "returns": "Promise<ApplyResult>",
    "call": "t.invoke('dashboard:change', change)"
+  },
+  {
+   "path": "dashboard.pageUrl",
+   "kind": "invoke",
+   "channel": "dashboard:pageUrl",
+   "domain": "dashboard",
+   "params": [
+    {
+     "name": "pageId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "run",
+     "type": "boolean",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<string | null>",
+   "call": "t.invoke('dashboard:pageUrl', pageId, run)"
   },
   {
    "path": "providers.list",

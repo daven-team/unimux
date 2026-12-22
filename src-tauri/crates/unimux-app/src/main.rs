@@ -249,6 +249,8 @@ fn main() {
     };
     let app = builder
         .manage(ctx.clone())
+        // The HTML pages of the Dashboard (1.3.0), served to a sandboxed frame.
+        .register_asynchronous_uri_scheme_protocol(unimux_dashboard::pages_scheme::PAGE_SCHEME, dashboard::scheme::handle)
         .invoke_handler(handlers())
         .setup(move |app| {
             let ctx = setup_ctx.clone();

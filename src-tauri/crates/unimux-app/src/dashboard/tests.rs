@@ -29,14 +29,14 @@ impl EventSink for Seen {
     }
 }
 
-struct Rig {
+pub(super) struct Rig {
     dir: tempfile::TempDir,
-    ctx: Arc<AppContext>,
+    pub(super) ctx: Arc<AppContext>,
     router: Router,
 }
 
 /// A context over a scratch data dir with `features` as MC_FEATURES, and a router with the dashboard channels.
-fn rig(features: &str) -> Rig {
+pub(super) fn rig(features: &str) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let ctx = AppContext::new(
         dir.path().to_path_buf(),
@@ -53,7 +53,7 @@ fn rig(features: &str) -> Rig {
 }
 
 impl Rig {
-    async fn invoke(&self, channel: &str, args: Vec<Value>) -> Result<Value, IpcError> {
+    pub(super) async fn invoke(&self, channel: &str, args: Vec<Value>) -> Result<Value, IpcError> {
         let caller = Caller::new("main", "http://tauri.localhost/index.html");
         match self.router.invoke(Call::new(channel, caller, args)).await? {
             Reply::Json(v) => Ok(v),
@@ -82,7 +82,7 @@ fn add(id: &str) -> Change {
     }
 }
 
-fn agent() -> Actor {
+pub(super) fn agent() -> Actor {
     Actor::agent(OwnerKind::Cell, "c1")
 }
 

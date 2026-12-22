@@ -90,6 +90,11 @@ pub(crate) fn allow_navigation(url: &tauri::Url) -> bool {
     if app_origins().iter().any(|o| o.eq_ignore_ascii_case(origin)) || s.starts_with("about:blank") {
         return true;
     }
+    // WKWebView asks about frames too (WebView2 only about the window): the HTML pages of the Dashboard load in one. What may
+    // load in a frame at all is decided before by `frame-src` of the app's policy.
+    if cfg!(target_os = "macos") && url.scheme() == unimux_dashboard::pages_scheme::PAGE_SCHEME {
+        return true;
+    }
     if matches!(url.scheme(), "http" | "https") {
         unimux_platform::open_url(s);
     }
@@ -407,5 +412,6 @@ mod tests {
         assert!(allow_navigation(&"http://tauri.localhost/index.html?detached=x".parse().unwrap()));
         assert!(allow_navigation(&"tauri://localhost/index.html".parse().unwrap()));
         assert!(!allow_navigation(&"file:///C:/Windows/win.ini".parse().unwrap()));
+        assert_eq!(allow_navigation(&"unimux-page://localhost/p1/7/static".parse().unwrap()), cfg!(target_os = "macos"));
     }
 }
