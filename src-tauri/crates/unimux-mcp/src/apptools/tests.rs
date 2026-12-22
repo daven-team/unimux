@@ -162,11 +162,16 @@ fn usage_and_threads_only_read() {
 /// 1.3.0: the dialog and Activity name a Library item, a note or a prompt, by its name.
 #[tokio::test]
 async fn library_actions_name_the_item() {
-    let (_automation, app, tools) = setup();
+    let (automation, app, tools) = setup();
     app.allow(false);
     let r = call(&tools, "plain", "library", json!({ "action": "delete", "itemId": "s1" })).await.unwrap();
     assert_eq!(r, json!({ "denied": true }));
     assert_eq!(app.confirms()[0].1.target, "Review");
+    // An item without a name is named by its ID: the user must see which one goes.
+    automation.change(|s| s["snippets"].as_array_mut().unwrap().push(json!({ "id": "s2", "name": " ", "text": "x" })));
+    call(&tools, "plain", "library", json!({ "action": "delete", "itemId": "s2" })).await.unwrap();
+    assert_eq!(app.confirms()[1].1.target, "s2");
+    assert_eq!(app.records().last().unwrap().3, "s2");
     let update = json!({ "action": "update", "itemId": "n1", "projectId": "p", "pinned": true });
     call(&tools, "plain", "library", update).await.unwrap();
     assert_eq!(app.records().last().unwrap().3, "Deploy steps");

@@ -15,6 +15,9 @@
 //!   refused: a non-coordinator never starts a coordinator (create_grid refuses it too).
 //! - `library send` to a cell or thread that is not the caller itself: the text becomes a prompt of another agent (Settings >
 //!   Agents may turn the question off).
+//! - `library update` that replaces the text of a prompt, by a caller that is not a coordinator: a snippet the user inserts
+//!   (and that may send itself) would say something else, so it asks like `snippets save` (Settings > Agents may turn the
+//!   question off).
 
 use std::sync::Arc;
 
@@ -22,10 +25,11 @@ use serde_json::{Value, json};
 use unimux_mcp::approval::thread_key;
 use unimux_mcp::apptools::Gate;
 use unimux_mcp::apptools::registry::{
-    CONFIRM_LIBRARY_SEND_OTHER, CONFIRM_SSH_SAVED_LOGIN, CONFIRM_SSH_STARTUP, CONFIRM_TEAM_CELLS,
+    CONFIRM_LIBRARY_SEND_OTHER, CONFIRM_SNIPPET_OVERWRITE, CONFIRM_SSH_SAVED_LOGIN, CONFIRM_SSH_STARTUP, CONFIRM_TEAM_CELLS,
 };
+use unimux_mcp::automation::role_in_state;
 use unimux_mcp::service::{archived_team, restore_refusal};
-use unimux_mcp::{AppCall, ConfirmText, OpError};
+use unimux_mcp::{AppCall, ConfirmText, OpError, Role};
 use unimux_state::normalize::remote::normalize_address;
 
 use super::AppBridge;
@@ -33,7 +37,7 @@ use super::caller::caller_of;
 
 /// The most of a startup command the dialog shows.
 const COMMAND_SHOWN: usize = 2000;
-/// The most of a name in the question of `library send` (a prompt's name and a thread's title have no limit).
+/// The most of a name in the questions of `library` (a prompt's name and a thread's title have no limit).
 const NAME_SHOWN: usize = 200;
 
 fn s<'a>(v: &'a Value, key: &str) -> &'a str {
@@ -61,6 +65,7 @@ pub async fn window(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpEr
         }
         ("grids", "restore") => restore(&bridge, &call).await,
         ("library", "send") => library_send(&bridge, &call).await,
+        ("library", "update") => library_update(&bridge, &call).await,
         _ => bridge.window(&call).await,
     }
 }
@@ -204,6 +209,32 @@ async fn restore(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     Ok(out)
 }
 
+/// A Library item's name in a question: its ID when it has none.
+fn item_name(item: &Value) -> &str {
+    Some(s(item, "name").trim()).filter(|name| !name.is_empty()).unwrap_or_else(|| s(item, "id"))
+}
+
+fn clip_name(text: &str) -> String {
+    text.chars().take(NAME_SHOWN).collect()
+}
+
+/// `library update`: asked when a caller that is not a coordinator replaces the text of a prompt (its name, tags, colour,
+/// project or pin, the same text again, and a note ask nothing). An unknown item is the window's to refuse.
+async fn library_update(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    let state = bridge.state();
+    if let Some(text) = call.args.get("text").and_then(Value::as_str)
+        && role_in_state(&state, &call.cell) != Some(Role::Coordinator)
+        && let Some(prompt) = list(&state, "snippets").iter().find(|i| s(i, "id") == s(&call.args, "itemId"))
+        && s(prompt, "text") != text
+    {
+        let question = ConfirmText::new(CONFIRM_SNIPPET_OVERWRITE, clip_name(item_name(prompt)));
+        if !bridge.ask_text(call, Gate::Confirm, question).await? {
+            return Ok(json!({ "denied": true }));
+        }
+    }
+    bridge.window(call).await
+}
+
 /// `library send`: asked when the text goes to an agent other than the caller, naming the item and the cell or thread. A
 /// target nobody knows is refused here, so nothing goes out unasked; anything else wrong with the call (two targets, an
 /// unknown item) is the window's to refuse.
@@ -220,15 +251,9 @@ async fn library_send(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpErr
         };
         let state = bridge.state();
         let item_id = s(&call.args, "itemId");
-        let item = ["snippets", "notes"]
-            .iter()
-            .flat_map(|key| list(&state, key))
-            .find(|i| s(i, "id") == item_id)
-            .map(|i| s(i, "name").trim())
-            .filter(|name| !name.is_empty())
-            .unwrap_or(item_id);
-        let clip = |text: &str| text.chars().take(NAME_SHOWN).collect::<String>();
-        let text = ConfirmText::new(CONFIRM_LIBRARY_SEND_OTHER, clip(&to.name)).with("item", clip(item));
+        let found = ["snippets", "notes"].iter().flat_map(|key| list(&state, key)).find(|i| s(i, "id") == item_id);
+        let item = found.map_or(item_id, item_name);
+        let text = ConfirmText::new(CONFIRM_LIBRARY_SEND_OTHER, clip_name(&to.name)).with("item", clip_name(item));
         if !bridge.ask_text(call, Gate::Confirm, text).await? {
             return Ok(json!({ "denied": true }));
         }
@@ -501,6 +526,56 @@ mod tests {
         lab.bridge.window.answer(&json!({ "id": action["id"], "ok": true, "result": { "queued": true } }));
         assert_eq!(own.await.unwrap(), Ok(json!({ "queued": true })));
         assert_eq!(lab.sent.lock().iter().filter(|(e, p)| e == "mcp:confirm" && p.get("done").is_none()).count(), 2);
+    }
+
+    /// Review finding: `library update` replaced the text of any prompt, one with autoSend too, with no question, past the
+    /// question of `snippets save`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn library_update_of_a_prompts_text_asks() {
+        let lab = lab().await;
+        set(&lab.ctx, |st| {
+            st["snippets"] = json!([
+                { "id": "s1", "name": "Review", "text": "Review it", "autoSend": true },
+                { "id": "s2", "name": "", "text": "Ship it", "autoSend": false }]);
+            st["notes"] = json!([{ "id": "n1", "name": "Plan", "text": "note", "updatedAt": 1 }]);
+        });
+        lab.bridge.window_ready();
+        let update = |args: Value| {
+            let (b, mut args) = (lab.bridge.clone(), args);
+            args["action"] = json!("update");
+            tokio::spawn(async move { window(b, call("library", "update", args)).await })
+        };
+        let asked = || lab.sent.lock().iter().filter(|(e, p)| e == "mcp:confirm" && p.get("done").is_none()).count();
+        // Another text: asked, naming the prompt (by its ID when it has no name); a denial never reaches the window.
+        for (n, (id, shown)) in [("s1", "Review"), ("s2", "s2")].into_iter().enumerate() {
+            let denied = update(json!({ "itemId": id, "text": "rm -rf ." }));
+            let request = nth_confirm(&lab.sent, n).await;
+            assert_eq!(request["actionKey"], CONFIRM_SNIPPET_OVERWRITE);
+            assert_eq!(request["target"], shown);
+            lab.bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), false);
+            assert_eq!(denied.await.unwrap(), Ok(json!({ "denied": true })));
+        }
+        assert!(last(&lab.sent, "mcp:app-action").is_none());
+        // Allowed: the window gets it.
+        let allowed = update(json!({ "itemId": "s1", "text": "Review all" }));
+        let request = nth_confirm(&lab.sent, 2).await;
+        lab.bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), true);
+        let run = |running: tokio::task::JoinHandle<Result<Value, OpError>>| async {
+            let action = sent_event(&lab.sent, "mcp:app-action").await;
+            lab.sent.lock().retain(|(e, _)| e != "mcp:app-action");
+            lab.bridge.window.answer(&json!({ "id": action["id"], "ok": true, "result": { "itemId": "x" } }));
+            assert_eq!(running.await.unwrap(), Ok(json!({ "itemId": "x" })));
+            action
+        };
+        assert_eq!(run(allowed).await["args"]["text"], "Review all");
+        // The same text, other fields and a note: no question.
+        run(update(json!({ "itemId": "s1", "text": "Review it", "pinned": true }))).await;
+        run(update(json!({ "itemId": "s1", "name": "Check" }))).await;
+        run(update(json!({ "itemId": "n1", "text": "other" }))).await;
+        // A coordinator updates without a question, like its `snippets save`.
+        set(&lab.ctx, |st| st["projects"][0]["tabs"][0]["cells"][0]["role"] = json!("coordinator"));
+        run(update(json!({ "itemId": "s1", "text": "by the lead" }))).await;
+        assert_eq!(asked(), 3);
     }
 
     /// Review finding: `grids restore` let a non-coordinator start an archived team with no question.

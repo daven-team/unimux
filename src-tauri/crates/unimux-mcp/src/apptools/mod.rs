@@ -285,8 +285,10 @@ fn field_text(state: &Value, args: &Value, key: &str) -> Option<String> {
     let named = match NAMED.iter().find(|(k, _, _)| *k == key) {
         Some((_, list, field)) => name_in(state, list, id, field),
         None if key == "gridId" => grid_name(state, id),
-        // A Library item is a note or a prompt; IDs are unique across both.
-        None if key == "itemId" => name_in(state, "notes", id, "name").or_else(|| name_in(state, "snippets", id, "name")),
+        // A Library item is a note or a prompt; IDs are unique across both. One without a name is named by its ID.
+        None if key == "itemId" => name_in(state, "notes", id, "name")
+            .or_else(|| name_in(state, "snippets", id, "name"))
+            .filter(|name| !name.trim().is_empty()),
         None => None,
     };
     Some(named.unwrap_or_else(|| id.to_string()))

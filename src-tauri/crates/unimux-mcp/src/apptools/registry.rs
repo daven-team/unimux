@@ -84,7 +84,8 @@ pub const CONFIRM_TEAM_CELLS: &str = "uruchomić agentów w gridzie {target}";
 /// close_grid by a non-coordinator of a grid whose cells still run: agents, shells and SSH sessions alike.
 pub const CONFIRM_CLOSE_RUNNING: &str = "zamknąć grid {target} i zatrzymać to, co w nim działa (agenci, terminale, SSH)";
 pub const CONFIRM_SNIPPET_REMOVE: &str = "usunąć snippet {target}";
-/// `snippets save` by a cell without the coordinator role over an existing snippet of its project.
+/// `snippets save` by a cell without the coordinator role over an existing snippet of its project, or
+/// `library update` of a prompt's text by one (the app's guard asks).
 pub const CONFIRM_SNIPPET_OVERWRITE: &str = "nadpisać snippet {target}";
 /// The same, turning autoSend on (the text is sent by itself when the snippet is inserted).
 pub const CONFIRM_SNIPPET_OVERWRITE_AUTO: &str = "nadpisać snippet {target} i włączyć mu automatyczne wysyłanie";
