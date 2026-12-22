@@ -1,0 +1,442 @@
+{
+  "version": 1,
+  "revision": 31,
+  "cards": [
+    {
+      "id": "open-prs",
+      "ownerKind": "cell",
+      "ownerId": "00000000-0000-4000-8000-000000000302",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "title": "Otwarte PR-y",
+      "request": "Pokaż liczbę otwartych PR-ów w tym projekcie, odświeżaną co godzinę",
+      "size": "small",
+      "position": 0,
+      "body": {
+        "kind": "stat",
+        "value": 14,
+        "caption": "w tym 4 czekają na przegląd",
+        "change": {
+          "text": "+3 od wczoraj",
+          "direction": "up",
+          "tone": "warning"
+        },
+        "trend": [
+          8,
+          9,
+          9,
+          10,
+          11,
+          10,
+          12,
+          11,
+          11,
+          12,
+          13,
+          11,
+          13,
+          14
+        ]
+      },
+      "refresh": {
+        "argv": [
+          "node",
+          ".unimux/dashboard/prs.mjs"
+        ],
+        "everySeconds": 3600,
+        "parse": "json"
+      },
+      "updatedAt": 1797847740000,
+      "lastRefresh": {
+        "at": 1797847740000,
+        "ok": true
+      },
+      "bodyFrom": "script"
+    },
+    {
+      "id": "coverage",
+      "ownerKind": "cell",
+      "ownerId": "00000000-0000-4000-8000-000000000303",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "title": "Pokrycie testami",
+      "request": "Pokazuj pokrycie testami i cel na wydanie",
+      "size": "small",
+      "position": 1,
+      "body": {
+        "kind": "stat",
+        "value": "78,4%",
+        "caption": "cel na wydanie: 85%",
+        "change": {
+          "text": "+1,2 pp.",
+          "direction": "up",
+          "tone": "ok"
+        },
+        "progress": {
+          "value": 78.4,
+          "max": 100,
+          "shape": "ring"
+        }
+      },
+      "refresh": {
+        "argv": [
+          "node",
+          ".unimux/dashboard/coverage.mjs"
+        ],
+        "everySeconds": 3600,
+        "parse": "json"
+      },
+      "updatedAt": 1797845460000,
+      "lastRefresh": {
+        "at": 1797845460000,
+        "ok": true
+      },
+      "bodyFrom": "script"
+    },
+    {
+      "id": "deploys",
+      "ownerKind": "cell",
+      "ownerId": "00000000-0000-4000-8000-000000000302",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "title": "Wdrożenia (7 dni)",
+      "request": "Podsumuj wdrożenia z ostatnich 7 dni",
+      "size": "wide",
+      "position": 2,
+      "body": {
+        "kind": "numbers",
+        "items": [
+          {
+            "label": "Udane",
+            "value": 23,
+            "caption": "o 4 więcej niż tydzień temu"
+          },
+          {
+            "label": "Wycofane",
+            "value": 1,
+            "caption": "staging, wtorek 16:20"
+          },
+          {
+            "label": "Średni czas",
+            "value": "6 min 40 s",
+            "caption": "od scalenia do produkcji"
+          }
+        ]
+      },
+      "refresh": {
+        "argv": [
+          "node",
+          ".unimux/dashboard/deploys.mjs"
+        ],
+        "everySeconds": 21600,
+        "parse": "json"
+      },
+      "refreshPaused": true,
+      "updatedAt": 1797829920000,
+      "lastRefresh": {
+        "at": 1797829920000,
+        "ok": true
+      },
+      "bodyFrom": "script"
+    },
+    {
+      "id": "api-latency",
+      "ownerKind": "cell",
+      "ownerId": "00000000-0000-4000-8000-000000000301",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "title": "Czas odpowiedzi API, p95",
+      "request": "Narysuj p95 czasu odpowiedzi API z ostatniej doby, produkcja i staging",
+      "size": "large",
+      "position": 3,
+      "body": {
+        "kind": "chart",
+        "source": "type: line\nunit: ms\nx: godzina\ngodzina,produkcja,staging\n15:00,182,120\n16:00,176,118\n17:00,170,121\n18:00,168,119\n19:00,165,117\n20:00,171,123\n21:00,190,140\n22:00,215,152\n23:00,238,160\n00:00,250,171\n01:00,264,168\n02:00,256,174\n03:00,243,180\n04:00,235,166\n05:00,229,158\n06:00,241,162\n07:00,252,170\n08:00,247,166\n09:00,231,150\n10:00,214,142\n11:00,199,133\n12:00,192,128\n13:00,186,125\n14:00,180,122"
+      },
+      "refresh": {
+        "argv": [
+          "node",
+          ".unimux/dashboard/latency.mjs"
+        ],
+        "everySeconds": 300,
+        "parse": "text"
+      },
+      "updatedAt": 1797847860000,
+      "lastRefresh": {
+        "at": 1797847860000,
+        "ok": true
+      },
+      "bodyFrom": "script"
+    },
+    {
+      "id": "commits",
+      "ownerKind": "cell",
+      "ownerId": "00000000-0000-4000-8000-000000000301",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "title": "Commity z ostatnich 14 dni",
+      "request": "Pokaż wykres moich commitów z ostatnich 14 dni",
+      "size": "wide",
+      "position": 4,
+      "body": {
+        "kind": "chart",
+        "source": "type: bar\ndzień,commity\n8 gru,6\n9 gru,9\n10 gru,4\n11 gru,0\n12 gru,2\n13 gru,12\n14 gru,15\n15 gru,9\n16 gru,13\n17 gru,7\n18 gru,1\n19 gru,0\n20 gru,8\n21 gru,11"
+      },
+      "refresh": {
+        "argv": [
+          "node",
+          ".unimux/dashboard/commits.mjs"
+        ],
+        "everySeconds": 3600,
+        "parse": "text"
+      },
+      "updatedAt": 1797844320000,
+      "lastRefresh": {
+        "at": 1797844320000,
+        "ok": true
+      },
+      "bodyFrom": "script"
+    },
+    {
+      "id": "sprint-issues",
+      "ownerKind": "cell",
+      "ownerId": "00000000-0000-4000-8000-000000000303",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "title": "Zgłoszenia w sprincie",
+      "request": "Pokaż stan zgłoszeń w sprincie",
+      "size": "small",
+      "position": 5,
+      "body": {
+        "kind": "chart",
+        "source": "type: donut\nstan,zgłoszenia\nOtwarte,12\nW toku,7\nZamknięte,31"
+      },
+      "updatedAt": 1797827520000,
+      "bodyFrom": "agent"
+    },
+    {
+      "id": "prod-errors",
+      "ownerKind": "cell",
+      "ownerId": "00000000-0000-4000-8000-000000000302",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "title": "Błędy produkcyjne (24 h)",
+      "request": "Licz błędy produkcyjne z ostatniej doby",
+      "size": "small",
+      "position": 6,
+      "body": {
+        "kind": "stat",
+        "value": 37,
+        "caption": "ostatnia dobra wartość, 2 godz. temu",
+        "change": {
+          "text": "+12",
+          "direction": "up",
+          "tone": "danger"
+        },
+        "trend": [
+          18,
+          20,
+          19,
+          21,
+          22,
+          21,
+          24,
+          23,
+          27,
+          26,
+          30,
+          33,
+          35,
+          37
+        ]
+      },
+      "refresh": {
+        "argv": [
+          "node",
+          ".unimux/dashboard/errors.mjs"
+        ],
+        "everySeconds": 900,
+        "parse": "json"
+      },
+      "failures": 1,
+      "lastRefresh": {
+        "at": 1797847020000,
+        "ok": false,
+        "kind": "timeout",
+        "message": "no answer in 20 s"
+      },
+      "updatedAt": 1797840720000,
+      "bodyFrom": "script"
+    },
+    {
+      "id": "agent-hours",
+      "ownerKind": "cell",
+      "ownerId": "00000000-0000-4000-8000-000000000302",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "title": "Czas pracy agentów dziennie (30 dni)",
+      "request": "Pokaż, ile godzin dziennie pracują agenci, z podziałem na dostawców",
+      "size": "full",
+      "position": 7,
+      "body": {
+        "kind": "chart",
+        "source": "type: stackedBar\nunit: godz.\ndzień,Claude,Codex,Gemini\n22 lis,5.4,2.1,1\n23 lis,6.9,3,0.9\n24 lis,6.6,3.6,0.1\n25 lis,7.1,1.7,0.3\n26 lis,7.1,1.4,0.6\n27 lis,1.2,0.6,0.4\n28 lis,2.4,1.3,0.3\n29 lis,3.3,2.9,0.8\n30 lis,3.9,3.6,0.1\n1 gru,6.2,1.7,0\n2 gru,6,3.1,1.4\n3 gru,6.3,3.5,1.2\n4 gru,1.2,0.8,0.1\n5 gru,2,1,0.2\n6 gru,6.2,2.1,1.4\n7 gru,5.3,1.7,0.8\n8 gru,5.4,2.4,0.4\n9 gru,6.5,2.1,0.5\n10 gru,6,2.7,0.6\n11 gru,1.9,0.7,0\n12 gru,1.9,1.1,0.3\n13 gru,4.3,2.4,0.1\n14 gru,6.1,1.8,0.2\n15 gru,6.5,2.8,1\n16 gru,6.7,1.9,0.8\n17 gru,4.7,2.8,1.1\n18 gru,1.4,0.7,0.3\n19 gru,1.2,0.8,0.4\n20 gru,6.2,2.3,0.6\n21 gru,5,2,0.5"
+      },
+      "refresh": {
+        "argv": [
+          "node",
+          ".unimux/dashboard/hours.mjs"
+        ],
+        "everySeconds": 900,
+        "parse": "text"
+      },
+      "updatedAt": 1797847560000,
+      "lastRefresh": {
+        "at": 1797847560000,
+        "ok": true
+      },
+      "bodyFrom": "script"
+    },
+    {
+      "id": "slow-tests",
+      "ownerKind": "cell",
+      "ownerId": "00000000-0000-4000-8000-000000000303",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "title": "Najwolniejsze testy",
+      "request": "Wypisz osiem najwolniejszych testów",
+      "size": "tall",
+      "position": 8,
+      "body": {
+        "kind": "table",
+        "columns": [
+          "Test",
+          "Czas",
+          "Zmiana"
+        ],
+        "rows": [
+          [
+            "checkout.e2e.ts",
+            "14,2 s",
+            "+1,8 s"
+          ],
+          [
+            "search.e2e.ts",
+            "11,7 s",
+            "+0,4 s"
+          ],
+          [
+            "cart.spec.ts",
+            "6,3 s",
+            "-0,9 s"
+          ],
+          [
+            "auth.e2e.ts",
+            "5,8 s",
+            "+0,1 s"
+          ],
+          [
+            "orders.api.test.ts",
+            "4,9 s",
+            "0,0 s"
+          ],
+          [
+            "pricing.spec.ts",
+            "3,6 s",
+            "-0,2 s"
+          ],
+          [
+            "images.spec.ts",
+            "3,1 s",
+            "+0,7 s"
+          ],
+          [
+            "locale.spec.ts",
+            "2,4 s",
+            "0,0 s"
+          ]
+        ]
+      },
+      "refresh": {
+        "argv": [
+          "node",
+          ".unimux/dashboard/slow-tests.mjs"
+        ],
+        "everySeconds": 1800,
+        "parse": "json"
+      },
+      "updatedAt": 1797847200000,
+      "lastRefresh": {
+        "at": 1797847200000,
+        "ok": true
+      },
+      "bodyFrom": "script"
+    },
+    {
+      "id": "ci-queue",
+      "ownerKind": "cell",
+      "ownerId": "00000000-0000-4000-8000-000000000301",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "title": "Kolejka CI",
+      "request": "Pokazuj kolejkę CI, odświeżaną co 5 minut",
+      "size": "tall",
+      "position": 9,
+      "body": {
+        "kind": "text",
+        "markdown": "## Kolejka CI, 21.12 14:32\n- build #4821   w toku   3 min\n- e2e #4820     czeka    runner\n- lint #4819    gotowe   41 s\n- deploy #4818  gotowe   2 min\n- build #4817   błąd     exit 1\n\n**2** zadania czekają\nSzczegóły: https://ci.atlas.example/q"
+      },
+      "refresh": {
+        "argv": [
+          "node",
+          ".unimux/dashboard/ci-queue.mjs"
+        ],
+        "everySeconds": 300,
+        "parse": "text"
+      },
+      "updatedAt": 1797847800000,
+      "lastRefresh": {
+        "at": 1797847800000,
+        "ok": true
+      },
+      "bodyFrom": "script"
+    },
+    {
+      "id": "before-release",
+      "ownerKind": "cell",
+      "ownerId": "00000000-0000-4000-8000-000000000301",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "title": "Przed wydaniem 2.4",
+      "request": "Trzymaj tu listę spraw przed wydaniem 2.4",
+      "size": "wide",
+      "position": 10,
+      "body": {
+        "kind": "text",
+        "markdown": "- Przejrzeć migrację `orders_v3`, Recenzent czeka na decyzję\n- Podbić `@atlas/ui` do 3.2.0 i sprawdzić [listę zmian](https://github.com/atlas/ui/releases)\n- Zamrożenie kodu w czwartek o 12:00"
+      },
+      "updatedAt": 1797846720000,
+      "bodyFrom": "agent"
+    },
+    {
+      "id": "bundle-size",
+      "ownerKind": "cell",
+      "ownerId": "00000000-0000-4000-8000-000000000303",
+      "projectId": "00000000-0000-4000-8000-000000000101",
+      "title": "Rozmiar paczki JS (kB)",
+      "request": "Pokaż rozmiar paczki JS w kolejnych wydaniach",
+      "size": "wide",
+      "position": 11,
+      "body": {
+        "kind": "chart",
+        "source": "type: bar\nunit: kB\nwydanie,rozmiar\n2.3.0,388\n2.3.1,391\n2.3.2,395\n2.3.3,394\n2.4.0-rc1,402\n2.4.0-rc2,405\n2.4.0-rc3,409\n2.4.0-rc4,412"
+      },
+      "refresh": {
+        "argv": [
+          "node",
+          ".unimux/dashboard/bundle.mjs"
+        ],
+        "everySeconds": 86400,
+        "parse": "text"
+      },
+      "bodyFrom": "agent",
+      "lastRefresh": {
+        "at": 1797837120000,
+        "ok": false,
+        "kind": "consent",
+        "message": "the script waits for a consent"
+      },
+      "updatedAt": 1797837120000
+    }
+  ],
+  "pages": []
+}

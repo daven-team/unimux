@@ -21,6 +21,17 @@ describe('charts', () => {
     expect(container.querySelectorAll('rect.ui-chart-bar').length).toBe(5);
     expect(container.querySelector('svg')!.getAttribute('role')).toBe('img');
   });
+  it('writes fewer axis values on a low plot, so they never overlap', async () => {
+    const source = 'type: bar\ntitle: Commits\nday,commits\nMon,87\nTue,40';
+    const { container, rerender } = await mount(h(c.ChartBlock, { source }));
+    const values = () => Array.from(container.querySelectorAll('.ui-chart-tick[text-anchor="end"]'), (t) => t.textContent);
+    expect(values()).toEqual(['0', '25', '50', '75', '100']);
+    expect(container.querySelector('.ui-chart-title')).not.toBeNull();
+    await rerender(h(c.ChartBlock, { source, height: 68, hideTitle: true }));
+    expect(values()).toEqual(['0', '100']);
+    expect(container.querySelector('.ui-chart-title')).toBeNull();
+    expect(container.querySelector('svg')!.getAttribute('aria-label')).toBe('Commits');
+  });
   it('breaks a line at null', async () => {
     const { container } = await mount(h(c.Line, { ...data, series: [data.series[0]] }));
     expect((container.querySelector('path.ui-chart-line')!.getAttribute('d')!.match(/M/g) ?? []).length).toBe(2);

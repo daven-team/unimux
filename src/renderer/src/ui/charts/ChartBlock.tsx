@@ -10,12 +10,22 @@ import type { ChartData } from './scale';
 import { StackedBars } from './StackedBars';
 import './charts.css';
 
+export interface ChartBlockProps {
+  source: string;
+  /** The height of the plot, for an owner with a box of a fixed size (a dashboard card). */
+  height?: number;
+  /** Leaves out the title above the plot (it still names the chart for assistive technology). */
+  hideTitle?: boolean;
+  testId?: string;
+  className?: string;
+}
+
 /**
  * A chart from the chart text format (docs/dashboard-charts.md), as written by agents in chat, Markdown pages and
  * dashboard cards. A source the parser refuses shows a warning with the parser's English error, which is what the
  * agent that wrote it reads through MCP too.
  */
-export function ChartBlock({ source, testId, className }: { source: string; testId?: string; className?: string }) {
+export function ChartBlock({ source, height, hideTitle = false, testId, className }: ChartBlockProps) {
   const { tr } = useI18n();
   const parsed = useMemo(() => parseChart(source), [source]);
   if (!parsed.ok) {
@@ -30,7 +40,8 @@ export function ChartBlock({ source, testId, className }: { source: string; test
   const props: ChartData = {
     ...data,
     ariaLabel: spec.title ?? data.series.map((s) => s.label).join(', '),
-    title: spec.title,
+    title: hideTitle ? undefined : spec.title,
+    height,
     xLabel: spec.x ?? spec.columns[0],
     testId,
     className,

@@ -45,7 +45,11 @@ function AgentListLazy() { return <LazyScreen load={loadAgentList} panel />; }
 // 1.3.0 (behind the `usageLedger` switch): the Usage page, a view in the main area (spec 5.6.5).
 const loadUsagePage = () => import('./usage/UsagePage');
 function UsagePageLazy() { return <LazyScreen load={loadUsagePage} />; }
+// 1.3.0 (behind the `dashboard` switch): the Dashboard, a view in the main area with the cards agents add.
+const loadDashboard = () => import('./dashboard/DashboardView');
+function DashboardLazy() { return <LazyScreen load={loadDashboard} />; }
 const TUsage = () => <Icon name="usage" size={20} />;
+const TDashboard = () => <Icon name="dashboard" size={20} />;
 const TAgents = () => <Icon name="agent" size={20} />;
 
 export interface SidebarPanel extends Omit<PanelDef, 'unavailableReason'> {
@@ -83,4 +87,5 @@ export const SIDEBAR_PANELS: readonly SidebarPanel[] = [
   // 1.3.0 (behind the `library` switch): notes and prompts in the right column, next to the terminals (spec 5.7).
   { id: 'library', label: 'Biblioteka', icon: TLibrary, available: (ctx) => ctx.features?.library === true, toggle: { onActivate: () => showLibrary(null), active: (s) => s.libraryOpen } },
   { id: 'usage', label: 'Użycie', icon: TUsage, view: UsagePageLazy, available: (ctx) => ctx.features?.usageLedger === true },
+  { id: 'dashboard', label: 'Pulpit', icon: TDashboard, view: DashboardLazy, available: (ctx) => ctx.features?.dashboard === true },
 ];

@@ -1,0 +1,294 @@
+// @vitest-environment jsdom
+// The Dashboard page (1.3.0, plan 11): the cards agents add, what the user may do with them, and the reading of the snapshot.
+import { readFileSync } from 'node:fs';
+import { act } from 'react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { decodeDashboard, emptyDashboard, type ApplyResult, type Card, type Dashboard, type UserChange } from '../src/shared/dashboard';
+import { translate } from '../src/shared/i18n';
+import { axeViolations, mount, type Mounted } from './helpers/dom';
+
+// The terminals need a real layout; nothing here draws one.
+vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({
+  terminals: new Proxy({}, { get: () => () => ({ cols: 80, rows: 24 }) }),
+}));
+
+const rich = (): Dashboard => decodeDashboard(JSON.parse(readFileSync('test/fixtures/dashboard/dashboard-v1-rich.json', 'utf8')));
+const en = (key: string, params?: Record<string, string>): string => translate('en', key as never, params);
+
+const get = vi.fn<() => Promise<Dashboard>>();
+const userChange = vi.fn<(change: UserChange) => Promise<ApplyResult>>();
+const clipboardWrite = vi.fn();
+const openExternal = vi.fn();
+const listeners = new Set<(revision: number) => void>();
+const mc: Record<string, unknown> = {
+  platform: 'win32',
+  dashboard: { get, userChange },
+  chat: { list: async () => [] },
+  clipboardWrite, openExternal,
+  applyStateEdit: () => new Promise(() => undefined),
+  loadSnapshot: () => new Promise(() => undefined),
+  on: (channel: string, cb: (revision: number) => void) => {
+    if (channel !== 'dashboard:changed') return () => undefined;
+    listeners.add(cb);
+    return () => { listeners.delete(cb); };
+  },
+};
+
+// A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
+const base = '../src/renderer/src/';
+let view: any; let bodies: any; let store: any; let owners: any; let ui: any; let menus: any; let react: any; let server: any;
+beforeAll(async () => {
+  vi.stubGlobal('mc', mc);
+  document.documentElement.lang = 'en';
+  const load = (path: string) => import(/* @vite-ignore */ base + path);
+  [view, bodies, store, owners, ui, menus] = await Promise.all([
+    load('dashboard/DashboardView'), load('dashboard/cardBodies'), load('dashboard/dashboardStore'), load('dashboard/owners'),
+    load('ui/Toast'), load('ui/ContextMenu'),
+  ]);
+  react = await import('react');
+  server = await import('react-dom/server');
+}, 60000);
+
+const html = (node: unknown): string => server.renderToStaticMarkup(node);
+const h = (type: unknown, props: object) => react.createElement(type, props);
+const cardHtml = (card: Card, props: object = {}): string => html(h(view.CardView, { card, ownerLabel: 'Builder', readOnly: false, ...props }));
+const bodyHtml = (dashboard: Dashboard): string => html(h(view.DashboardBody, { dashboard }));
+const find = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+const flush = () => act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+const click = (el: Element | null) => act(async () => { (el as HTMLElement).click(); });
+
+let mounted: Mounted | null = null;
+beforeEach(() => {
+  for (const mock of [get, userChange, clipboardWrite, openExternal]) mock.mockReset();
+  store.resetDashboard();
+  ui.clearToasts();
+});
+afterEach(async () => {
+  await mounted?.unmount();
+  mounted = null;
+  await act(async () => { menus.closeMenu(); });
+});
+
+describe('CardView', () => {
+  it('renders every body kind with its test id and never HTML from a script', () => {
+    const dashboard = rich();
+    expect(dashboard.cards).toHaveLength(12);
+    for (const card of dashboard.cards) {
+      expect(cardHtml(card)).toContain(`data-testid="dashboard-card-${card.id}"`);
+      expect(cardHtml(card)).not.toContain('ui-chart-error');
+    }
+    const scripted = { ...dashboard.cards[0], body: { kind: 'text', markdown: '[x](https://evil.example) <b>hi</b>' }, bodyFrom: 'script' } as Card;
+    const m = cardHtml(scripted);
+    expect(m).not.toContain('<a ');
+    expect(m).not.toContain('<b>');
+    expect(m).toContain('&lt;b&gt;hi&lt;/b&gt;');
+  });
+  it('shows the owner with its provider mark and when the card changed', () => {
+    const card = { ...rich().cards[0], updatedAt: Date.now() - 3 * 60_000 };
+    const m = cardHtml(card, { ownerProvider: 'claude' });
+    expect(m).toContain('data-provider-icon="claude"');
+    expect(m).toContain(en('Dodane przez {owner}', { owner: 'Builder' }));
+    expect(m).toContain('Updated 3 minutes ago');
+    expect(cardHtml(card)).not.toContain('data-testid="provider-icon"');
+  });
+  it('writes numbers in the shown language and leaves years alone', () => {
+    const body = { kind: 'table', columns: ['Year', 'Size'], rows: [[2026, 12345.5], ['x', null]] };
+    const m = html(h(bodies.CardBodyView, { body, plain: false }));
+    expect(m).toContain('>2026<');
+    expect(m).toContain('>12,345.5<');
+    expect(m).toContain('>-<');
+  });
+  it('asks before a link of an agent opens and never navigates the window', async () => {
+    const body = { kind: 'text', markdown: '[docs](https://example.com/a) [file](notes.md)' };
+    mounted = await mount(h(bodies.CardBodyView, { body, plain: false }));
+    for (const link of mounted.container.querySelectorAll('a')) {
+      for (const type of ['click', 'auxclick']) {
+        const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: type === 'click' ? 0 : 1 });
+        await act(async () => { link.dispatchEvent(event); });
+        expect(event.defaultPrevented).toBe(true);
+      }
+    }
+    expect(openExternal).not.toHaveBeenCalled();
+  });
+});
+
+describe('the grid', () => {
+  it('places sizes on the 4-column grid', () => {
+    expect(view.cardGridStyle('fullTall')).toEqual({ gridColumn: 'span 4', gridRow: 'span 4' });
+    expect(view.cardGridStyle('wide')).toEqual({ gridColumn: 'span 2', gridRow: 'span 1' });
+  });
+  it('turns a drop next to a card into a position', () => {
+    // A move takes the card out first, so what follows it shifts by one.
+    expect(view.dropPosition(0, 2, false)).toBe(1);
+    expect(view.dropPosition(0, 2, true)).toBe(2);
+    expect(view.dropPosition(3, 1, false)).toBe(1);
+    expect(view.dropPosition(3, 1, true)).toBe(2);
+    expect(view.dropPosition(1, 0, true)).toBe(1);
+  });
+  it('uses container queries and the 136 px row', () => {
+    const css = readFileSync('src/renderer/src/dashboard/dashboard.css', 'utf8');
+    expect(css).toMatch(/container-type:\s*inline-size/);
+    expect(css).toMatch(/@container[^{]*\(max-width:\s*720px\)/);
+    expect(css).toMatch(/@container[^{]*\(max-width:\s*420px\)/);
+    expect(css).toContain('grid-auto-rows: 136px');
+    expect(css).toContain('grid-auto-flow: dense');
+    expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+    // Tighter lines cut off the lower part of letters.
+    for (const [, value] of css.matchAll(/line-height:\s*([\d.]+)/g)) expect(Number(value)).toBeGreaterThanOrEqual(1.3);
+  });
+});
+
+describe('DashboardBody', () => {
+  it('shows the empty state with three example requests and no add button', async () => {
+    const m = bodyHtml(emptyDashboard());
+    expect(m).toContain(en('Pulpit jest pusty'));
+    expect(m.match(/data-testid="dashboard-example-\d"/g)).toHaveLength(3);
+    expect(m).not.toMatch(/data-testid="dashboard-add/);
+    mounted = await mount(h(view.DashboardBody, { dashboard: emptyDashboard() }));
+    await click(find('dashboard-example-2')!.querySelector('button'));
+    expect(clipboardWrite).toHaveBeenCalledWith(en('Pokaż na pulpicie wykres moich commitów z ostatnich 14 dni'));
+  });
+  it('shows a read-only callout and no card menus for a newer file', () => {
+    const newer = 'Ten pulpit zapisała nowsza wersja unimux. Pokazujemy go tylko do odczytu.';
+    const more = `aria-label="${en('Więcej akcji')}"`;
+    expect(bodyHtml(rich())).toContain(more);
+    const m = bodyHtml({ ...rich(), readOnly: true, readOnlyCause: 'newerVersion' });
+    expect(m).toContain(en(newer));
+    expect(m).not.toContain(more);
+    expect(m).not.toContain('draggable="true"');
+  });
+  it('names the real cause of a read-only dashboard, or none', () => {
+    const readOnly = (cause?: Dashboard['readOnlyCause'], damaged?: boolean) => bodyHtml({ ...emptyDashboard(), readOnly: true, readOnlyCause: cause, damaged });
+    const newer = en('Ten pulpit zapisała nowsza wersja unimux. Pokazujemy go tylko do odczytu.');
+    const all = [readOnly('newerVersion'), readOnly('unreadable'), readOnly('noBackup', true), readOnly('off'), readOnly()];
+    expect(all.map((m) => m.includes(newer))).toEqual([true, false, false, false, false]);
+    expect(all[1]).toContain(en('Nie udało się odczytać pliku pulpitu, więc niczego w nim nie zmieniamy.'));
+    expect(all[2]).toContain(en('Plik pulpitu jest uszkodzony i nie udało się zrobić jego kopii, więc niczego w nim nie zmieniamy.'));
+    expect(all[4]).toContain(en('Pulpit jest teraz tylko do odczytu.'));
+    // Agents cannot add cards either, and no copy was made.
+    for (const m of all) expect(m).not.toContain('dashboard-example');
+    expect(all[2]).not.toContain(en('Plik pulpitu był uszkodzony. Kopia jest obok, zaczynamy od pustego pulpitu.'));
+  });
+  it('says once that the file was damaged', async () => {
+    mounted = await mount(h(view.DashboardBody, { dashboard: { ...emptyDashboard(), damaged: true } }));
+    const note = find('dashboard-damaged')!;
+    expect(note.textContent).toContain(en('Plik pulpitu był uszkodzony. Kopia jest obok, zaczynamy od pustego pulpitu.'));
+    await click(note.querySelector('button'));
+    expect(find('dashboard-damaged')).toBeNull();
+  });
+  it('has no accessibility violations', async () => {
+    mounted = await mount(h(view.DashboardBody, { dashboard: rich() }));
+    expect(await axeViolations(mounted.container)).toEqual([]);
+  });
+  it('offers only what the user may do in the card menu', async () => {
+    const dashboard = rich();
+    userChange.mockResolvedValue({ ok: true, dashboard });
+    mounted = await mount(react.createElement(react.Fragment, null, h(view.DashboardBody, { dashboard }), h(menus.ContextMenuHost, {})));
+    await click(find('dashboard-card-open-prs')!.querySelector('[aria-haspopup="menu"]'));
+    expect(find('dashboard-card-earlier')!.getAttribute('aria-disabled')).toBe('true');
+    await click(find('dashboard-card-later'));
+    expect(userChange).toHaveBeenLastCalledWith({ kind: 'move', id: 'open-prs', position: 1 });
+    await click(find('dashboard-card-open-prs')!.querySelector('[aria-haspopup="menu"]'));
+    await click(find('dashboard-card-size'));
+    expect(find('dashboard-card-size-small')!.getAttribute('aria-checked')).toBe('true');
+    await click(find('dashboard-card-size-large'));
+    expect(userChange).toHaveBeenLastCalledWith({ kind: 'resize', id: 'open-prs', size: 'large' });
+  });
+  it('moves a card dropped on another one', async () => {
+    const dashboard = rich();
+    userChange.mockResolvedValue({ ok: true, dashboard });
+    mounted = await mount(h(view.DashboardBody, { dashboard }));
+    const slot = (id: string) => find(`dashboard-card-${id}`)!.closest('li')!;
+    const fire = (el: Element, type: string) => act(async () => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 0, clientY: 0 });
+      Object.defineProperty(event, 'dataTransfer', { value: { setData() {}, setDragImage() {}, effectAllowed: '', dropEffect: '' } });
+      el.dispatchEvent(event);
+    });
+    await fire(slot('deploys'), 'dragover');
+    expect(slot('deploys').dataset.drop).toBeUndefined();
+    await fire(slot('open-prs').querySelector('[draggable="true"]')!, 'dragstart');
+    await fire(slot('deploys'), 'dragover');
+    expect(slot('deploys').dataset.drop).toBeDefined();
+    await fire(slot('deploys'), 'drop');
+    // jsdom has no layout: the pointer is at the far edge of a zero-size card, so the card goes after it.
+    expect(userChange).toHaveBeenLastCalledWith({ kind: 'move', id: 'open-prs', position: 2 });
+    expect(document.querySelector('[data-drop]')).toBeNull();
+  });
+});
+
+describe('owners', () => {
+  const state = {
+    projects: [{ id: 'p', tabs: [{ id: 't', cells: [{ id: 'c1', profileId: 'codex', name: 'Builder' }] }] }],
+    profiles: [{ id: 'claude', name: 'Claude', cli: 'claude' }, { id: 'codex', name: 'Codex', cli: 'codex' }],
+    settings: { shell: 'powershell' },
+  };
+  const thread = { id: 't1', title: 'Weekly report', agentRef: 'unimux:reporter', provider: 'gemini', updatedAt: 1 };
+  const ownerOf = (ownerKind: string, ownerId: string) => owners.cardOwner({ ownerKind, ownerId }, state, {}, [thread], (key: string) => en(key));
+
+  it('names cells, conversations and agents, and says when they are gone', () => {
+    expect(ownerOf('cell', 'c1')).toEqual({ label: 'Builder', provider: 'codex' });
+    expect(ownerOf('cell', 'gone')).toEqual({ label: en('Zamknięta komórka'), provider: null });
+    expect(ownerOf('thread', 't1')).toEqual({ label: 'Weekly report', provider: 'gemini' });
+    expect(ownerOf('thread', 'gone')).toEqual({ label: en('Nieznana rozmowa'), provider: null });
+    expect(ownerOf('agent', 'unimux:reporter')).toEqual({ label: 'reporter', provider: 'gemini' });
+    expect(ownerOf('agent', 'project:p:docs')).toEqual({ label: 'docs', provider: null });
+    expect(ownerOf('agent', 'builtin:claude')).toEqual({ label: 'Claude Code', provider: 'claude' });
+  });
+});
+
+describe('dashboardStore', () => {
+  const Probe = () => react.createElement('output', null, String(store.useDashboard()?.revision ?? 'none'));
+  const shown = () => mounted!.container.textContent;
+  const at = (revision: number): Dashboard => ({ ...emptyDashboard(), revision });
+
+  it('reads on the first subscriber, follows newer revisions and lets the event go with the last one', async () => {
+    get.mockResolvedValue(at(1));
+    mounted = await mount(h(Probe, {}));
+    expect(listeners.size).toBe(1);
+    expect(shown()).toBe('1');
+    get.mockResolvedValue(at(3));
+    await act(async () => { for (const cb of listeners) cb(1); });
+    expect(get).toHaveBeenCalledTimes(1);
+    await act(async () => { for (const cb of listeners) cb(3); });
+    expect(shown()).toBe('3');
+    await mounted.unmount();
+    mounted = null;
+    expect(listeners.size).toBe(0);
+  });
+  it('reads again when a change comes during a read, and never goes back', async () => {
+    const answers: ((d: Dashboard) => void)[] = [];
+    get.mockImplementation(() => new Promise((done) => { answers.push(done); }));
+    mounted = await mount(h(Probe, {}));
+    await act(async () => { for (const cb of listeners) cb(5); });
+    await act(async () => { answers[0](at(4)); });
+    expect(answers).toHaveLength(2);
+    userChange.mockResolvedValue({ ok: true, dashboard: at(7) });
+    await act(async () => { await store.userChange({ kind: 'remove', id: 'a' }); });
+    await act(async () => { answers[1](at(5)); });
+    expect(shown()).toBe('7');
+  });
+  it('tells the user why a change was refused, in their language', async () => {
+    userChange.mockResolvedValue({ ok: false, refusal: { code: 'unknownCard', detail: 'card a not found' } });
+    await store.userChange({ kind: 'remove', id: 'a' });
+    userChange.mockRejectedValue(new Error('gone'));
+    await store.userChange({ kind: 'remove', id: 'a' });
+    expect(ui.toastRows().map((row: { text: string }) => row.text)).toEqual([en('Tej karty już nie ma na pulpicie.'), en('Nie udało się zmienić pulpitu.')]);
+    const codes = ['limit', 'unknownCard', 'size', 'chart', 'content', 'refresh', 'notOwner', 'readOnly'];
+    const texts = codes.map((code) => view.refusalText({ code, detail: 'english only' }));
+    expect(new Set(texts).size).toBe(codes.length);
+    expect(texts[0]).toBe(en('Pulpit ma już 60 kart.'));
+  });
+});
+
+describe('DashboardView', () => {
+  it('offers another try when the dashboard cannot be read', async () => {
+    get.mockRejectedValue(new Error('no'));
+    mounted = await mount(h(view.default, {}));
+    await flush();
+    expect(find('dashboard-view')).not.toBeNull();
+    get.mockResolvedValue(rich());
+    await click(find('dashboard-retry'));
+    await flush();
+    expect(document.querySelectorAll('[data-testid^="dashboard-card-"]')).toHaveLength(12);
+  });
+});
