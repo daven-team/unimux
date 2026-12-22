@@ -18,10 +18,10 @@ pub use model::{
     CellMode, LimitPolicy, MissedPolicy, Routine, RoutineRun, RoutineTarget, RunStatus, Schedule, ScriptOutcomeView, ScriptRef,
 };
 pub use outputs::{OutputDecl, OutputKind, answer_format, check_answer, parse_answer_text, parse_outputs};
-pub use runner::{NOT_RUNNING, RunError, RunState, StepRecord, WorkflowDeps, WorkflowRunState, WorkflowRunner};
+pub use runner::{NOT_RUNNING, PAUSED, RunError, RunState, StepRecord, WaitsFor, WorkflowDeps, WorkflowRunState, WorkflowRunner};
 pub use schedule::{clock_text, due_between, next_due, time_at, validate};
 pub use store::RoutineStore;
-pub use timer::{RoutineDeps, RoutineEngine, run_timer, sleep_for};
+pub use timer::{RoutineDeps, RoutineEngine, run_timer, sleep_for, sleep_until};
 pub use waits::{
     PAYLOAD_CAP, Wait, WaitOwner, WaitStatus, WaitStore, is_wait_id, notify_argv, notify_command_line, notify_powershell_line,
     wrap_payload,

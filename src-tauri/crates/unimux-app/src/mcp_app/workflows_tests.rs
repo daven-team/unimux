@@ -107,6 +107,20 @@ async fn mcp_create_asks_and_validates() {
         assert!(error.contains(wanted), "{wanted}: {error}");
     }
 
+    // Inputs are names, and only a manual run has them.
+    let with_inputs = |trigger: &str, inputs: Value| {
+        let mut args = create("W", trigger, &condition("branch == 'main'"));
+        args["inputs"] = inputs;
+        args
+    };
+    assert!(lab.refused(with_inputs("wait:deploy", json!(["branch"]))).await.contains("trigger manual"));
+    assert_ne!(lab.refused(with_inputs("manual", json!(["not a name"]))).await, "");
+    let (question, made) = lab.asked(with_inputs("manual", json!([" branch ", "tag", "tag"])), true).await;
+    assert!(question["diff"].as_str().unwrap().contains("+inputs: branch, tag"), "{question}");
+    let saved = lab.workflows().store.list(None).remove(0);
+    assert_eq!((&made.unwrap()["workflowId"], &saved.inputs), (&json!(saved.id), &vec!["branch".to_string(), "tag".into()]));
+    assert!(lab.workflows().store.remove(&saved.id));
+
     // The steps may follow later, as on the Workflows page.
     let (question, made) = lab.asked(create("W", "manual", &json!([])), true).await;
     assert_eq!((&question["actionKey"], &question["target"]), (&json!("utworzyć przepływ pracy {target}"), &json!("W")));

@@ -349,7 +349,7 @@ fn runtime_report(service: &AutomationService, report: &CellReport) {
     let current = service.statuses.get(&report.cell);
     if let Some(next) = model::automation_status_for(&report.status, report.reason.as_deref(), report.hooked, current.as_deref())
     {
-        let says = Report { reason: report.reason.clone(), hooked: report.hooked };
+        let says = Report { reason: report.reason.clone(), hooked: report.hooked, error: report.error.clone() };
         service.statuses.set_reported(&report.cell, next, says);
     }
 }
@@ -492,6 +492,7 @@ mod tests {
             hooked,
             cli_ended,
             exit_code: None,
+            error: None,
         }
     }
 

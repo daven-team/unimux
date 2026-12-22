@@ -135,7 +135,7 @@ async function boot(): Promise<void> {
     if (isAuxPtyId(cellId)) return;
     // Main relays the status to the main window too (its badges and its quit question count this grid's agents).
     const ended = terminals.detail(cellId);
-    window.mc.reportCellStatus(cellId, status, reason, hooked, ended?.kind === 'cli-exited', ended?.kind === 'cli-exited' ? ended.code : undefined);
+    window.mc.reportCellStatus(cellId, status, reason, hooked, ended?.kind === 'cli-exited', ended?.kind === 'cli-exited' ? ended.code : undefined, info?.error);
     setUi((ui) => {
       const { [cellId]: previous, ...rest } = ui.failures;
       const failures = status === 'waiting' && reason === 'error' ? { ...rest, [cellId]: info?.error ?? 'unknown' } : previous === undefined ? ui.failures : rest;

@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use tokio::sync::Semaphore;
 use unimux_dashboard::model::RefreshFailKind;
 use unimux_routines::{
-    PromptTarget, RunError, RunState, ScriptOutcomeView, ScriptRef, Step, Trigger, Workflow, WorkflowDeps, WorkflowRunState,
-    WorkflowRunner,
+    PAUSED, PromptTarget, RunError, RunState, ScriptOutcomeView, ScriptRef, Step, Trigger, WaitsFor, Workflow, WorkflowDeps,
+    WorkflowRunState, WorkflowRunner,
 };
 
 struct FakeWfDeps {
@@ -31,6 +31,7 @@ struct FakeWfDeps {
     /// Prompts and scripts take a permit before they answer.
     gate: Arc<Semaphore>,
     closing: AtomicBool,
+    paused: AtomicBool,
 }
 
 impl FakeWfDeps {
@@ -53,6 +54,10 @@ impl FakeWfDeps {
 
     fn release(&self) {
         self.gate.add_permits(1);
+    }
+
+    fn pause(&self, paused: bool) {
+        self.paused.store(paused, Ordering::Relaxed);
     }
 
     fn keep_file(&self, run: &WorkflowRunState) {
@@ -94,6 +99,10 @@ impl WorkflowDeps for FakeWfDeps {
         self.closing.load(Ordering::Relaxed)
     }
 
+    fn paused(&self) -> bool {
+        self.paused.load(Ordering::Relaxed)
+    }
+
     fn notify(&self, run: &WorkflowRunState, text: &str) {
         self.keep_file(run);
         self.notifications.lock().push(text.into());
@@ -119,6 +128,7 @@ fn fake(dir: &Path, own_dir: Option<tempfile::TempDir>) -> (Arc<WorkflowRunner>,
         prompt_error: Mutex::default(),
         gate: Arc::new(Semaphore::new(1_000)),
         closing: AtomicBool::new(false),
+        paused: AtomicBool::new(false),
     });
     (WorkflowRunner::new(dir.into(), deps.clone()), deps)
 }
@@ -306,6 +316,90 @@ async fn cancel_ends_a_waiting_run() {
     assert_eq!(r.runs(None)[0].status, RunState::Cancelled);
     assert!(!r.cancel(&id).await);
     assert!(!r.approve(&id, "a", true, None).await);
+}
+
+/// The pause of automation begins while a step runs: the next one waits for its end, also over a restart.
+#[tokio::test]
+async fn a_paused_run_waits_before_its_next_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let (r, d) = runner_in(dir.path());
+    let waits = |r: &WorkflowRunner| (r.runs(None)[0].status, r.runs(None)[0].waits_for);
+    let steps = vec![prompt("a", "one", ""), prompt("b", "two", ""), notify("n", "done")];
+    let id = r.start(&wf(steps.clone()), vars(&[])).await.unwrap();
+    d.pause(true);
+    r.turn_finished(&id, "a", None, true).await;
+    assert_eq!((d.prompts().len(), waits(&r)), (1, (RunState::Running, Some(WaitsFor::PauseEnd))));
+    // Another start of unimux, still paused.
+    let (r, d) = runner_in(dir.path());
+    d.pause(true);
+    r.resume_all().await;
+    assert_eq!((d.prompts().len(), waits(&r)), (0, (RunState::Running, Some(WaitsFor::PauseEnd))));
+    d.pause(false);
+    r.go_on().await;
+    r.go_on().await;
+    assert_eq!((d.prompts(), waits(&r)), (vec!["two".to_string()], (RunState::WaitingTurn, None)));
+    // The last step may end during a pause; one that waits can be cancelled.
+    r.turn_finished(&id, "b", None, true).await;
+    assert_eq!(waits(&r), (RunState::Completed, None));
+    let id = r.start(&wf(steps), vars(&[])).await.unwrap();
+    d.pause(true);
+    r.turn_finished(&id, "a", None, true).await;
+    assert!(r.cancel(&id).await);
+    d.pause(false);
+    r.go_on().await;
+    assert_eq!((d.prompts().len(), waits(&r)), (2, (RunState::Cancelled, None)));
+}
+
+/// The pause begins between the check of the runner and the start of the agent.
+#[tokio::test]
+async fn a_prompt_that_the_pause_refused_is_sent_after_it() {
+    let (r, d) = runner();
+    d.hold();
+    *d.prompt_error.lock() = Some(PAUSED.into());
+    let run = tokio::spawn({
+        let r = r.clone();
+        async move { r.start(&wf(vec![prompt("a", "one", "")]), vars(&[])).await }
+    });
+    until(|| d.prompts().len() == 1).await;
+    d.pause(true);
+    d.release();
+    run.await.unwrap().unwrap();
+    let state = r.runs(None)[0].clone();
+    assert_eq!((state.status, state.waits_for), (RunState::WaitingTurn, Some(WaitsFor::PauseEnd)));
+    *d.prompt_error.lock() = None;
+    d.pause(false);
+    d.release();
+    r.go_on().await;
+    let state = r.runs(None)[0].clone();
+    assert_eq!((state.status, state.waits_for, d.prompts()), (RunState::WaitingTurn, None, vec!["one".into(), "one".into()]));
+}
+
+#[tokio::test]
+async fn a_turn_at_the_usage_limit_is_told_to_go_on_after_the_reset() {
+    let dir = tempfile::tempdir().unwrap();
+    let (r, d) = runner_in(dir.path());
+    let id = r.start(&wf(vec![prompt("a", "one", "")]), vars(&[])).await.unwrap();
+    let waits = |r: &WorkflowRunner| (r.runs(None)[0].status, r.runs(None)[0].waits_for);
+    let limit = Some(WaitsFor::LimitReset { at: 50 });
+    // The turn went on by itself.
+    r.at_limit(&id, "a", Some(50));
+    assert_eq!(waits(&r), (RunState::WaitingTurn, limit));
+    r.at_limit(&id, "a", None);
+    r.limit_over(&id, "a").await;
+    assert_eq!((d.prompts().len(), waits(&r)), (1, (RunState::WaitingTurn, None)));
+    // It did not.
+    r.at_limit(&id, "a", Some(50));
+    r.limit_over(&id, "a").await;
+    assert_eq!((d.prompts().len(), waits(&r)), (2, (RunState::WaitingTurn, None)));
+    assert!(d.prompts()[1].contains("usage limit was reset"));
+    // unimux starts again after the reset: the step is not lost, even when it had been sent again before.
+    r.at_limit(&id, "a", Some(50));
+    let (r, d) = runner_in(dir.path());
+    d.clock.store(60, Ordering::Relaxed);
+    r.resume_all().await;
+    assert_eq!((d.prompts().len(), waits(&r)), (1, (RunState::WaitingTurn, None)));
+    r.turn_finished(&id, "a", None, true).await;
+    assert_eq!(waits(&r), (RunState::Completed, None));
 }
 
 /// A caller gets the id of the run at once, and the first step only follows.

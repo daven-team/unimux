@@ -11,7 +11,7 @@ export const runTime = (at: number, language: string): string =>
 
 type Look = { text: MessageKey; tone: Tone };
 
-export const WORKFLOW_RUN_LOOK: Readonly<Record<WorkflowRunStatus, Look>> = {
+const WORKFLOW_RUN_LOOK: Readonly<Record<WorkflowRunStatus, Look>> = {
   running: { text: 'W toku', tone: 'accent' },
   waitingTurn: { text: 'Agent pracuje', tone: 'accent' },
   waitingApproval: { text: 'Czeka na Ciebie', tone: 'warning' },
@@ -20,6 +20,13 @@ export const WORKFLOW_RUN_LOOK: Readonly<Record<WorkflowRunStatus, Look>> = {
   failed: { text: 'Nie powiodło się', tone: 'danger' },
   cancelled: { text: 'Anulowano', tone: 'neutral' },
 };
+
+const WAITS_LOOK: Readonly<Record<NonNullable<WorkflowRunState['waitsFor']>['kind'], Look>> = {
+  pauseEnd: { text: 'Czeka na koniec pauzy automatyzacji', tone: 'warning' },
+  limitReset: { text: 'Czeka na reset limitu', tone: 'warning' },
+};
+
+export const runLook = ({ status, waitsFor }: WorkflowRunState): Look => (waitsFor && WAITS_LOOK[waitsFor.kind]) ?? WORKFLOW_RUN_LOOK[status];
 
 /** A step the run did not come to is `pending` while the run may still come to it, then `skipped`. */
 export const STEP_LOOK: Readonly<Record<WorkflowStepRecord['status'] | 'pending' | 'skipped', Look>> = {

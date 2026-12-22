@@ -45,6 +45,8 @@ pub struct CellReport {
     pub cli_ended: bool,
     /// The CLI's exit code (an integer only).
     pub exit_code: Option<i64>,
+    /// 1.3.0: the code of a failed turn ("rate_limit", "usage-limit" of Codex, ...).
+    pub error: Option<String>,
 }
 
 #[derive(Default)]
@@ -262,7 +264,7 @@ pub fn cell_ids_of(state: &Value, tabs_only: bool, keep: impl Fn(&Value) -> bool
     ids
 }
 
-/// The `cell:runtime` arguments `(cellId, status, reason?, hooked?, cliEnded?, exitCode?)` as the 1.1.4 handler reads them:
+/// The `cell:runtime` arguments `(cellId, status, reason?, hooked?, cliEnded?, exitCode?, error?)` as the 1.1.4 handler reads them:
 /// `hooked` / `cliEnded` only when `true`, the exit code only when it is an integer. None when the cell id or the status is
 /// not a string.
 pub fn parse_runtime(args: &[Value]) -> Option<CellReport> {
@@ -277,6 +279,7 @@ pub fn parse_runtime(args: &[Value]) -> Option<CellReport> {
         hooked: arg(3) == &Value::Bool(true),
         cli_ended: arg(4) == &Value::Bool(true),
         exit_code,
+        error: arg(6).as_str().map(str::to_string),
     })
 }
 

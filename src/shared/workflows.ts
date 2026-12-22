@@ -70,6 +70,8 @@ export interface WorkflowRunState {
   /** "thread id" or "cell:<id>" by agent, or by step for steps in a cell. */
   threadIds: Record<string, string>;
   worktree?: string;
+  /** Why an open run stands still, when neither an agent works on it nor the user is asked. */
+  waitsFor?: { kind: 'pauseEnd' } | { kind: 'limitReset'; at: number };
   /** Written by a newer unimux: only what this version understands is here, and nothing can be done with the run. */
   readOnly?: true;
 }

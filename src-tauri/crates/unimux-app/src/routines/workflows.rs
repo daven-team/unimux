@@ -16,8 +16,8 @@ use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::time::Instant;
 use unimux_chat::{
-    AutomationOrigin, ChatService, ChatThread, SendMode, StartThreadRequest, ThreadId, ThreadStatus, TurnEnd, TurnOrigin,
-    TurnStatus, UserInput, Withdrawal,
+    AutomationOrigin, ChatService, ChatThread, FailKind, LimitWindow, SendMode, StartThreadRequest, ThreadId, ThreadStatus,
+    TurnEnd, TurnOrigin, TurnStatus, UserInput, Withdrawal,
 };
 use unimux_core::time::now_ms;
 use unimux_core::utf16::js_trim;
@@ -26,10 +26,11 @@ use unimux_ipc::Scope;
 use unimux_mcp::automation_tools::NOT_YOURS;
 use unimux_mcp::service::{AutomationService, model};
 use unimux_routines::{
-    NOT_RUNNING, PromptTarget, RunError, ScriptOutcomeView, ScriptRef, Step, Workflow, WorkflowDeps, WorkflowRunState,
-    WorkflowRunner, WorkflowStore, answer_format, parse_outputs,
+    NOT_RUNNING, PAUSED, PromptTarget, RunError, ScriptOutcomeView, ScriptRef, Step, Workflow, WorkflowDeps, WorkflowRunState,
+    WorkflowRunner, WorkflowStore, answer_format, parse_outputs, sleep_until,
 };
 
+use super::deps::{known_reset, read_usage_now};
 use super::scripts::{self, ScriptOwner, forget_consent, run_check_script};
 use super::starts::{self, CLOSING, CellPrompt, chat_for, cli_of, send_to_cell, shown, still_open, title_at, why};
 use crate::chat_wiring::chat_if_running;
@@ -39,7 +40,6 @@ use crate::orchestration::worktrees::{HelperKind, helper_worktree};
 // Polish keys of `src/shared/orchestrationMessages.ts`.
 const NOT_FOUND: &str = "Nie ma tego przepływu pracy.";
 pub const BUSY: &str = "Ten przepływ pracy już działa.";
-const PAUSED: &str = "Automatyzacja jest wstrzymana.";
 const NO_AGENT: &str = "Agent tego kroku już nie istnieje.";
 const NO_PROFILE: &str = "Profil tego kroku już nie istnieje.";
 const NO_PROJECT: &str = "Projekt tego przepływu pracy już nie istnieje.";
@@ -58,6 +58,15 @@ const FAILED_TURN_GRACE: Duration = Duration::from_secs(120);
 
 /// How long the terminal of a CLI that gave no signal must stay silent: it is also silent while it thinks.
 const SILENT_TURN_GRACE: Duration = Duration::from_secs(30);
+
+/// The errors of a turn in a cell that stopped at a usage limit (`LIMIT_ERRORS` of `src/shared/alerts.ts`).
+const LIMIT_ERRORS: [&str; 2] = ["rate_limit", "usage-limit"];
+
+/// How often the reset of a limit is looked for while the usage of the account does not show it yet.
+const RESET_CHECK: Duration = Duration::from_secs(5);
+
+/// An agent is told to go on this long after the reset of its limit, unless it did by itself.
+const AFTER_RESET_MS: i64 = 60_000;
 
 /// Where the runs are kept.
 pub fn runs_dir(ctx: &AppContext) -> PathBuf {
@@ -163,13 +172,18 @@ impl Workflows {
 
     /// A turn in a thread of a run ended. Does not block.
     pub fn turn_ended(&self, end: &TurnEnd) {
-        // Other turns are the user's own conversation.
-        if end.origin != TurnOrigin::Workflow {
-            return;
-        }
-        let turn = self.deps.turns.lock().remove(&end.thread.id);
-        if let Some(turn) = turn {
-            self.deps.finish(turn, end.last_text.clone(), end.status == TurnStatus::Completed);
+        let turn = {
+            let mut turns = self.deps.turns.lock();
+            // Other turns are the user's own conversation, unless the turn of the step stopped at a usage limit: whoever told
+            // the agent to go on, it goes on with the step.
+            let its = |turn: &&SentTurn| end.origin == TurnOrigin::Workflow || turn.limited.is_some();
+            turns.get(&end.thread.id).filter(its).is_some().then(|| turns.remove(&end.thread.id)).flatten()
+        };
+        let Some(turn) = turn else { return };
+        let limited = matches!(end.status, TurnStatus::Failed { kind: FailKind::Limit, .. });
+        match limited.then(|| self.deps.thread_reset(end.thread.provider.as_str())).flatten() {
+            Some(at) => self.deps.wait_for_reset(&end.thread.id, turn, at),
+            None => self.deps.finish(turn, end.last_text.clone(), end.status == TurnStatus::Completed),
         }
     }
 
@@ -177,6 +191,8 @@ impl Workflows {
     pub fn status_changed(&self, thread: &ChatThread) {
         if at_rest(thread) {
             self.deps.look_for_turn(&thread.id);
+        } else {
+            self.deps.goes_on(&thread.id);
         }
     }
 }
@@ -208,11 +224,13 @@ struct SentTurn {
     prompt: String,
     /// The thread has the prompt.
     arrived: bool,
+    /// The turn stopped at a usage limit that resets at this time.
+    limited: Option<i64>,
 }
 
 impl SentTurn {
     fn is(&self, other: &SentTurn) -> bool {
-        (&self.run_id, &self.step_id, &self.prompt) == (&other.run_id, &other.step_id, &other.prompt)
+        (&self.run_id, &self.step_id, &self.prompt, self.limited) == (&other.run_id, &other.step_id, &other.prompt, other.limited)
     }
 }
 
@@ -261,6 +279,10 @@ impl WorkflowDeps for AppWorkflowDeps {
         self.ctx.upgrade().is_none_or(|ctx| ctx.lifecycle.is_quitting())
     }
 
+    fn paused(&self) -> bool {
+        self.ctx.upgrade().is_none_or(|ctx| model::paused(&ctx.state.get()))
+    }
+
     fn notify(&self, run: &WorkflowRunState, text: &str) {
         let Some(ctx) = self.ctx.upgrade() else { return };
         if let Some(os) = ctx.os.get() {
@@ -288,10 +310,6 @@ fn of_a_step(reason: &str) -> &str {
 impl AppWorkflowDeps {
     fn runner(&self) -> Option<Arc<WorkflowRunner>> {
         self.runner.get()?.upgrade()
-    }
-
-    fn paused(&self) -> bool {
-        self.ctx.upgrade().is_none_or(|ctx| model::paused(&ctx.state.get()))
     }
 
     fn is_open(&self, run_id: &str) -> bool {
@@ -336,8 +354,8 @@ impl AppWorkflowDeps {
                     None => self.new_thread(&ctx, &chat, run, id, agent_ref).await?,
                 };
                 let prompt = with_answer_hint(prompt, &run.run_id, id, outputs);
-                self.send(&chat, &thread, SentTurn { run_id: run.run_id.clone(), step_id: id.clone(), prompt, arrived: false })
-                    .await?;
+                let (run_id, step_id) = (run.run_id.clone(), id.clone());
+                self.send(&chat, &thread, SentTurn { run_id, step_id, prompt, arrived: false, limited: None }).await?;
                 Ok(thread.0)
             }
             PromptTarget::Cell { profile_id } => {
@@ -358,11 +376,21 @@ impl AppWorkflowDeps {
                 };
                 let cell = sent.strip_prefix("cell:").unwrap_or_default().to_string();
                 let precise = says_when_done(&ctx.state.get(), profile_id);
+                let cli = cli_of(&ctx.state.get(), profile_id).unwrap_or_default();
                 let (me, run_id, step_id) = (self.clone(), run.run_id.clone(), id.clone());
                 tauri::async_runtime::spawn(async move {
                     let still = || me.is_open(&run_id);
-                    if let Some(ok) = cell_turn(&me.ctx, &team, &cell, &prompt, precise, still).await {
-                        me.finish(SentTurn { run_id, step_id, prompt, arrived: true }, None, ok);
+                    let at_limit = |stands: bool| {
+                        let reset = stands.then(|| known_reset(&cli, me.now_ms())).flatten();
+                        // After the reset the step still waits until the CLI goes on.
+                        let waits = stands && (reset.is_some() || me.runner().is_some_and(|r| r.waits_for_reset(&run_id)));
+                        if let Some(runner) = me.runner().filter(|_| !waits || reset.is_some()) {
+                            runner.at_limit(&run_id, &step_id, reset);
+                        }
+                        waits
+                    };
+                    if let Some(ok) = cell_turn(&me.ctx, &team, &cell, &prompt, precise, still, at_limit).await {
+                        me.finish(SentTurn { run_id, step_id, prompt, arrived: true, limited: None }, None, ok);
                     }
                 });
                 Ok(sent)
@@ -434,6 +462,45 @@ impl AppWorkflowDeps {
         Ok(())
     }
 
+    /// When the usage limit of the provider's account resets, as its threads or the accounts hub know it.
+    fn thread_reset(&self, provider: &str) -> Option<i64> {
+        let chat = chat_if_running(&*self.ctx.upgrade()?)?;
+        let now = self.now_ms();
+        chat.limits().get(provider).and_then(|windows| reset_of(windows, now)).or_else(|| known_reset(provider, now))
+    }
+
+    /// The turn of a step stopped at a usage limit: the step waits for the reset, and the agent is told to go on after it
+    /// unless it did before.
+    fn wait_for_reset(&self, thread: &ThreadId, turn: SentTurn, at: i64) {
+        let waits = turn.limited == Some(at);
+        let turn = SentTurn { limited: Some(at), ..turn };
+        self.turns.lock().insert(thread.clone(), turn.clone());
+        let (Some(me), Some(runner)) = (self.me.upgrade(), self.runner()) else { return };
+        let thread = thread.clone();
+        tauri::async_runtime::spawn(async move {
+            runner.at_limit(&turn.run_id, &turn.step_id, Some(at));
+            if waits {
+                return;
+            }
+            sleep_until(at + AFTER_RESET_MS, || me.now_ms()).await;
+            let chat = me.ctx.upgrade().filter(|_| !me.closing()).and_then(|ctx| chat_if_running(&ctx));
+            let rests = chat.and_then(|chat| chat.thread(&thread)).is_some_and(|thread| at_rest(&thread));
+            if rests && me.turns.lock().get(&thread).is_some_and(|sent| sent.is(&turn)) {
+                // The mark is gone when the agent only began to go on.
+                runner.at_limit(&turn.run_id, &turn.step_id, Some(at));
+                runner.limit_over(&turn.run_id, &turn.step_id).await;
+            }
+        });
+    }
+
+    /// The thread works again after its turn stopped at a usage limit.
+    fn goes_on(&self, thread: &ThreadId) {
+        let turn = self.turns.lock().get(thread).filter(|turn| turn.limited.is_some()).cloned();
+        if let (Some(turn), Some(runner)) = (turn, self.runner()) {
+            tauri::async_runtime::spawn(async move { runner.at_limit(&turn.run_id, &turn.step_id, None) });
+        }
+    }
+
     /// Takes a turn out unless somebody else did.
     fn take(&self, thread: &ThreadId, turn: &SentTurn) -> bool {
         let mut turns = self.turns.lock();
@@ -447,7 +514,7 @@ impl AppWorkflowDeps {
     /// A thread at rest may never begin the turn it was sent: its session did not start or was stopped. The step has failed
     /// then.
     fn look_for_turn(&self, thread: &ThreadId) {
-        let turn = self.turns.lock().get(thread).filter(|turn| turn.arrived).cloned();
+        let turn = self.turns.lock().get(thread).filter(|turn| turn.arrived && turn.limited.is_none()).cloned();
         let (Some(turn), Some(me)) = (turn, self.me.upgrade()) else { return };
         let thread = thread.clone();
         tauri::async_runtime::spawn(async move {
@@ -483,6 +550,12 @@ impl AppWorkflowDeps {
     }
 }
 
+/// When the used up windows of an account reset (ms).
+fn reset_of(windows: &[LimitWindow], now: i64) -> Option<i64> {
+    let used_up = windows.iter().filter(|window| window.used_percent >= 100.0);
+    used_up.map(|window| window.resets_at * 1_000).filter(|at| *at > now).max()
+}
+
 /// Tells the agent how to give the answers of the step.
 fn with_answer_hint(prompt: String, run_id: &str, step_id: &str, outputs: &str) -> String {
     let outputs = parse_outputs(outputs).unwrap_or_default();
@@ -504,6 +577,7 @@ pub(super) fn says_when_done(state: &Value, profile_id: &str) -> bool {
 
 /// Waits until the CLI in a cell has done `prompt`: true, or false when its turn failed, it ended or its cell was closed
 /// before. `None` when nobody waits for it any more (`still`) or unimux is closing. `precise`: [`says_when_done`].
+/// `at_limit` hears whether the turn stands at a usage limit, and answers whether it is waited for until it goes on.
 pub(super) async fn cell_turn(
     ctx: &Weak<AppContext>,
     team: &AutomationService,
@@ -511,10 +585,12 @@ pub(super) async fn cell_turn(
     prompt: &str,
     precise: bool,
     still: impl Fn() -> bool,
+    at_limit: impl Fn(bool) -> bool,
 ) -> Option<bool> {
     let mut changed = team.statuses.subscribe();
     let mut worked = false;
     let mut ending: Option<(bool, Instant)> = None;
+    let mut limited = false;
     loop {
         changed.borrow_and_update();
         if !still() {
@@ -526,6 +602,12 @@ pub(super) async fn cell_turn(
         let status = team.statuses.get(cell);
         let report = team.statuses.report(cell);
         let reason = report.as_ref().and_then(|report| report.reason.as_deref());
+        let error = report.as_ref().and_then(|report| report.error.as_deref());
+        let stood = std::mem::replace(&mut limited, reason == Some("error") && error.is_some_and(|e| LIMIT_ERRORS.contains(&e)));
+        if limited && !stood {
+            read_usage_now();
+        }
+        let waits = (limited || stood) && at_limit(limited);
         // How a turn ends that nothing else follows.
         let mut seems = None;
         match status.as_deref() {
@@ -535,6 +617,7 @@ pub(super) async fn cell_turn(
             Some("ready" | "needs_attention") if waits_for(&found, prompt) => worked = false,
             Some("ready") if worked => return Some(true),
             Some("needs_attention") if worked => match (reason, report.as_ref().is_some_and(|report| !report.hooked)) {
+                (Some("error"), _) if waits => {}
                 (Some("error"), _) => seems = Some((false, FAILED_TURN_GRACE)),
                 _ if !precise => return Some(true),
                 (Some("attention"), _) | (_, false) => {}
@@ -559,6 +642,7 @@ pub(super) async fn cell_turn(
         tokio::select! {
             changed = changed.changed() => changed.ok()?,
             ok = ended => return Some(ok),
+            () = tokio::time::sleep(RESET_CHECK), if limited && !waits => {}
         }
     }
 }

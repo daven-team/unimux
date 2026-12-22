@@ -7,7 +7,7 @@ import { useStore } from '../store';
 import { Badge, Button, Callout, Card, Field, Icon, IconButton, Textarea } from '../ui';
 import { showCellAnywhere } from '../waiting';
 import { showRunThread } from './routineActions';
-import { isOpenRun, outputText, runTime, STEP_LOOK, WORKFLOW_RUN_LOOK } from './runText';
+import { isOpenRun, outputText, runLook, runTime, STEP_LOOK } from './runText';
 import { answerApproval, cancelRun } from './workflowActions';
 import { STEP_KINDS } from './workflowForm';
 
@@ -15,7 +15,7 @@ const CELL = 'cell:';
 
 export function RunBadge({ run, testId }: { run: WorkflowRunState; testId?: string }) {
   const { tr } = useI18n();
-  const { text, tone } = WORKFLOW_RUN_LOOK[run.status];
+  const { text, tone } = runLook(run);
   return <Badge dot tone={tone} data-status={run.status} testId={testId}>{tr(text)}</Badge>;
 }
 
@@ -112,6 +112,7 @@ export function RunView({ run, isNewest = true }: { run: WorkflowRunState; isNew
         />
         <span className="workflow-run__time">{time}</span>
         <RunBadge run={run} testId={`workflow-run-status-${run.runId}`} />
+        {run.waitsFor?.kind === 'limitReset' && run.waitsFor.at > Date.now() && <span className="workflow-run__note">{tr('Wznowienie: {time}', { time: runTime(run.waitsFor.at, language) })}</span>}
         <span className="workflow-run__note">{tr('Wersja {version}', { version: run.workflowVersion })}</span>
         {isOpen && !run.readOnly && <Button size="sm" testId={`workflow-cancel-${run.runId}`} onClick={() => void cancelRun(run.runId)}>{tr('Anuluj')}</Button>}
       </div>

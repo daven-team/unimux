@@ -17,6 +17,7 @@ use unimux_agents::hooks::HookSignal;
 use unimux_chat::{AutomationOrigin, ChatThread, ThreadObserver, ThreadStatus, TurnEnd, TurnOrigin, TurnStatus};
 use unimux_ipc::Scope;
 use unimux_mcp::automation_tools::NOT_YOURS;
+use unimux_mcp::service::model;
 use unimux_routines::{
     Routine, RoutineEngine, RoutineRun, RoutineStore, RunStatus, Trigger, WorkflowRunner, due_between, run_timer,
 };
@@ -231,6 +232,9 @@ pub fn wire(ctx: &Arc<AppContext>) {
         if routines_on(previous) != routines_on(next) {
             follow_later(&weak);
         }
+        if model::paused(previous) && !model::paused(next) {
+            go_on_later(&weak);
+        }
     });
     let weak = Arc::downgrade(ctx);
     ctx.hooks.observe(move |signal| {
@@ -245,6 +249,17 @@ fn follow_later(ctx: &Weak<AppContext>) {
     tauri::async_runtime::spawn_blocking(move || {
         if let Some(ctx) = ctx.upgrade() {
             follow_settings(&ctx);
+        }
+    });
+}
+
+/// The user ended the pause of automation: the workflows go on.
+fn go_on_later(ctx: &Weak<AppContext>) {
+    let ctx = ctx.clone();
+    tauri::async_runtime::spawn(async move {
+        let service = ctx.upgrade().and_then(|ctx| ctx.routines.get().cloned());
+        if let Some(service) = service {
+            service.workflows.runner.go_on().await;
         }
     });
 }
