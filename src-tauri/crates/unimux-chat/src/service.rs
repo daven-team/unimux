@@ -660,7 +660,14 @@ impl ChatService {
             shared.index.schedule_save();
             return Ok(thread);
         }
-        let agent_ref = format!("builtin:{}", req.provider.as_str());
+        // An agent whose file is gone or broken stays the agent of the conversation; one that runs on another provider now cannot.
+        let own = req.agent_ref.map(|agent| (deps.agent_spec(&agent, &req.project_id), agent));
+        let own = own.filter(|(spec, _)| spec.as_ref().is_none_or(|s| s.provider == req.provider));
+        let (spec, agent_ref) = own.unwrap_or_else(|| {
+            let agent = format!("builtin:{}", req.provider.as_str());
+            (deps.agent_spec(&agent, &req.project_id), agent)
+        });
+        let permission = spec.as_ref().map_or_else(|| deps.settings().default_permission, |s| s.permission);
         let place = shared.take_place(&id, &agent_ref, false).inspect_err(|_| {
             deps.session_ownership().release(&req.session_id, &SessionOwner::Thread(id.0.clone()));
         })?;
@@ -668,14 +675,14 @@ impl ChatService {
         let title = req.title.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
         let thread = ChatThread {
             id: id.clone(),
-            model: deps.agent_spec(&agent_ref, &req.project_id).and_then(|s| s.model),
+            model: spec.and_then(|s| s.model),
             agent_ref,
             project_id: req.project_id,
             cwd: req.cwd.to_string_lossy().into_owned(),
             worktree: None,
             title_source: if title.is_some() { TitleSource::User } else { TitleSource::Auto },
             title: title.unwrap_or_default(),
-            permission: policy::permission_for(self.transport(&req.provider), deps.settings().default_permission),
+            permission: policy::permission_for(self.transport(&req.provider), permission),
             provider: req.provider,
             provider_session_id: Some(req.session_id),
             status: ThreadStatus::Idle,

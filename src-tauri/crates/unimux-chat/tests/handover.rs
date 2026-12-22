@@ -6,7 +6,7 @@ use std::time::Duration;
 use unimux_chat::handoff::{AdoptRequest, HandoffCommand, TerminalHandoff};
 use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory, input, pid};
 use unimux_chat::{
-    AdapterCaps, ChatErrorCode, ChatService, ChatThread, PermissionLevel, SendMode, SessionClaims, SessionOwner,
+    AdapterCaps, AgentLaunchSpec, ChatErrorCode, ChatService, ChatThread, PermissionLevel, SendMode, SessionClaims, SessionOwner,
     StartThreadRequest, ThreadFilter, ThreadId, ThreadStatus, TurnStatus,
 };
 
@@ -19,8 +19,12 @@ struct Harness {
 
 impl Harness {
     fn new() -> Harness {
+        Harness::with(FakeDeps::default())
+    }
+
+    fn with(deps: FakeDeps) -> Harness {
         let data_dir = tempfile::tempdir().unwrap();
-        let deps = Arc::new(FakeDeps::default().with_settings(|s| s.default_permission = PermissionLevel::Auto));
+        let deps = Arc::new(deps.with_settings(|s| s.default_permission = PermissionLevel::Auto));
         let factory = ScriptedFactory::new(AdapterCaps::all());
         let service = ChatService::with_factory(deps.clone(), data_dir.path().to_path_buf(), factory.clone());
         Harness { service, factory, deps, _data_dir: data_dir }
@@ -61,6 +65,7 @@ fn adopt(session_id: &str) -> AdoptRequest {
         cwd: PathBuf::from("C:/p"),
         project_id: "p1".into(),
         title: None,
+        agent_ref: None,
     }
 }
 
@@ -129,6 +134,32 @@ async fn an_adopted_session_resumes_with_the_first_message() {
     assert_eq!(h.service.adopt_session(adopt("s1")).await.unwrap().id, thread.id);
     h.send(&thread.id, "go on").await;
     assert_eq!(h.factory.calls(), ["start:resume=s1", "send:queue:go on"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_adopted_session_keeps_the_agent_of_its_cell() {
+    let agent = |provider: &str| AgentLaunchSpec {
+        agent_ref: format!("unimux:on-{provider}"),
+        provider: pid(provider),
+        model: Some("sonnet".into()),
+        permission: PermissionLevel::Ask,
+        instructions: "You review.".into(),
+        skills: Vec::new(),
+        mcp_servers: Vec::new(),
+        agents_json: None,
+        strict_mcp: true,
+    };
+    let h = Harness::with(FakeDeps::default().with_agent(agent("claude")).with_agent(agent("codex")));
+    let adopted = async |session: &str, agent: &str| {
+        let request = AdoptRequest { agent_ref: Some(agent.into()), ..adopt(session) };
+        let t = h.service.adopt_session(request).await.unwrap();
+        (t.agent_ref, t.model, t.permission)
+    };
+    let own = ("unimux:on-claude".to_string(), Some("sonnet".to_string()), PermissionLevel::Ask);
+    assert_eq!(adopted("s1", "unimux:on-claude").await, own);
+    // The file of the agent is gone, or names another provider by now.
+    assert_eq!(adopted("s2", "unimux:gone").await, ("unimux:gone".to_string(), None, PermissionLevel::Auto));
+    assert_eq!(adopted("s3", "unimux:on-codex").await, ("builtin:claude".to_string(), None, PermissionLevel::Auto));
 }
 
 #[tokio::test(start_paused = true)]

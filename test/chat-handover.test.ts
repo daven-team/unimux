@@ -77,6 +77,11 @@ describe('hand-over between chat and terminal', () => {
     expect(info).toEqual({ cli: 'codex', id: 's1', cwd: 'C:/p', title: 'Fix login', startedAt: 5, updatedAt: 9 });
   });
 
+  it('keeps the catalog agent of the thread; a built-in one is the profile of the cell', () => {
+    expect(handover.handoffSessionInfo(handoff(), thread({ agentRef: 'unimux:reviewer' })).agentRef).toBe('unimux:reviewer');
+    expect(handover.handoffSessionInfo(handoff(), thread())).not.toHaveProperty('agentRef');
+  });
+
   it('opens a cell in the folder of the thread and leaves Agent mode', async () => {
     openInTerminal.mockResolvedValue({ ok: true, handoff: handoff() });
     await handover.openInTerminal(thread());

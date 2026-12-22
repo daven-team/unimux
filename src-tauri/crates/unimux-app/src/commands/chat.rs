@@ -331,6 +331,7 @@ fn adopt_request(state: &Value, cell_id: &str) -> Option<AdoptRequest> {
         cwd: cell_cwd(project, cell)?.as_str()?.into(),
         project_id: project.get("id")?.as_str()?.to_string(),
         title: cell.get("name").and_then(Value::as_str).map(str::to_string),
+        agent_ref: cell.get("agentRef").and_then(Value::as_str).map(str::to_string),
     })
 }
 

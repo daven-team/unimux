@@ -11,6 +11,7 @@ import { tr } from '../i18n';
 import { setAppMode } from '../shell/appModeActions';
 import { askChoice, getS, getUi, setUi, toast } from '../store';
 import { terminals } from '../terminals/TerminalManager';
+import { BUILTIN } from './agentDirectory';
 import { openThread } from './agentUi';
 import { chatFailure } from './chatCall';
 import { chatErrorText, failureOf, type ChatFailure } from './chatErrors';
@@ -24,10 +25,12 @@ const BUSY: readonly ThreadStatus[] = ['starting', 'resuming', 'working', 'needs
 export const canHandOver = (provider: ProviderId): boolean => isCliId(provider);
 
 export function handoffSessionInfo(h: TerminalHandoff, thread: ChatThread): SessionInfo {
-  const { title, createdAt, updatedAt, worktree } = thread;
+  const { title, createdAt, updatedAt, worktree, agentRef } = thread;
   return {
     cli: h.provider, id: h.sessionId, cwd: h.cwd, title, startedAt: createdAt, updatedAt,
     ...(worktree ? { worktree: { ...worktree, label: worktree.branch, exists: true } } : {}),
+    // A built-in agent is the profile of the cell.
+    ...(agentRef && !agentRef.startsWith(BUILTIN) ? { agentRef } : {}),
   };
 }
 

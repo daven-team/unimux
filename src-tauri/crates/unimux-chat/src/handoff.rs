@@ -48,6 +48,8 @@ pub struct AdoptRequest {
     pub cwd: PathBuf,
     pub project_id: String,
     pub title: Option<String>,
+    /// The catalog agent the cell ran; `None`: the built-in one of the provider.
+    pub agent_ref: Option<String>,
 }
 
 /// Whether a terminal cell of `provider` can resume the session of a thread and the other way round.

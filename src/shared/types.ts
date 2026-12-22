@@ -366,6 +366,8 @@ export interface SessionInfo {
   updatedAt: number;
   /** Held in a worktree folder of the project (not the project folder): its branch (or folder name) and whether it still exists. */
   worktree?: { path: string; label: string; branch?: string; exists: boolean };
+  /** 1.3.0: the catalog agent a chat thread ran it with; the cell goes on with it. */
+  agentRef?: string;
 }
 
 export interface UpdateState {

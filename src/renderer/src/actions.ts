@@ -718,6 +718,8 @@ export interface TabSpecCell {
   dir?: string;
   /** 1.1.1: the cell starts with its alerts muted. */
   muted?: true;
+  /** 1.3.0: the catalog agent of a resumed `session`. */
+  agentRef?: string;
 }
 
 /** Opens a new tab and resolves to the ids of its cells (none when it could not be created). */
@@ -750,7 +752,7 @@ export async function openTab(projectId: string, layout: GridLayout, cells: TabS
   // A preset can outlive the shell profile it names; SSH cells always get a present one.
   let sshProfileId: string | undefined;
   if (cells.some((cell) => cell.sshHostId)) update((s) => { const r = ensureShellProfile(s); sshProfileId = r.profileId; return r.s; });
-  const specs: Array<{ model?: string; color?: string; profileId: string; role?: import('../../shared/automation').AgentRole; name?: string; startupPrompt?: string; worktree?: Worktree; session?: CellSession; ssh?: { hostId: string }; dir?: string; muted?: true }> = [];
+  const specs: Array<{ model?: string; color?: string; profileId: string; role?: import('../../shared/automation').AgentRole; name?: string; startupPrompt?: string; worktree?: Worktree; session?: CellSession; ssh?: { hostId: string }; dir?: string; muted?: true; agentRef?: string }> = [];
   for (let i = 0; i < layout.areas.length; i++) {
     const spec = cells[i] ?? cells[cells.length - 1] ?? { profileId: getS().settings.lastProfileId, worktree: false };
     let worktree: Worktree | undefined = spec.sshHostId ? undefined : spec.existingWorktree;
@@ -763,7 +765,7 @@ export async function openTab(projectId: string, layout: GridLayout, cells: TabS
     }
     const host = spec.sshHostId ? getS().sshHosts.find((h) => h.id === spec.sshHostId) : undefined;
     specs.push({ profileId: host && sshProfileId ? sshProfileId : spec.profileId, model: spec.model, color: spec.color, role: host ? undefined : spec.role, name: sshSpecName(spec.name, host), startupPrompt: host ? undefined : spec.prompt, worktree, session: spec.session, ...(host ? { ssh: { hostId: host.id } } : {}),
-      ...(spec.dir && !host ? { dir: spec.dir } : {}), ...(spec.muted ? { muted: true as const } : {}) });
+      ...(spec.dir && !host ? { dir: spec.dir } : {}), ...(spec.muted ? { muted: true as const } : {}), ...(spec.agentRef && !host ? { agentRef: spec.agentRef } : {}) });
   }
   update((s) => setActiveProject(addTab(s, projectId, { name: tabName, layout, cells: specs }), projectId));
   const tab = activeTab(getS().projects.find((p) => p.id === projectId) ?? null);
@@ -862,19 +864,19 @@ export function resumeSession(info: SessionInfo, target: 'cell' | 'newCell' | 'n
   const focusedCell = focused ? findCell(getS(), focused)?.cell : undefined;
   // The active cell can take it only when it works in the same folder (Claude and Codex resume a conversation per folder).
   if (target === 'cell' && focused && focusedCell && sameFolder(focusedCell.worktree?.path, worktree?.path)) {
-    update((s) => updateCell(s, focused, { profileId: profile.id, session, agentRef: undefined }));
+    update((s) => updateCell(s, focused, { profileId: profile.id, session, agentRef: info.agentRef }));
     restartCell(focused, 'resume');
     return;
   }
   const tab = activeTab(p);
   if ((target === 'newCell' || target === 'cell') && tab) {
-    update((s) => addCell(s, p.id, tab.id, profile.id, { session, ...(worktree ? { worktree } : {}), ...(dir ? { dir } : {}) }));
+    update((s) => addCell(s, p.id, tab.id, profile.id, { session, ...(worktree ? { worktree } : {}), ...(dir ? { dir } : {}), agentRef: info.agentRef }));
     const t = activeTab(activeProject(getS()));
     const cell = t?.cells[t.cells.length - 1];
     if (cell) focusCell(cell.id);
     return;
   }
-  void openTab(p.id, layoutForCount(1), [{ profileId: profile.id, worktree: false, ...(worktree ? { existingWorktree: worktree } : {}), ...(dir ? { dir } : {}), session }], info.title.slice(0, 24));
+  void openTab(p.id, layoutForCount(1), [{ profileId: profile.id, worktree: false, ...(worktree ? { existingWorktree: worktree } : {}), ...(dir ? { dir } : {}), session, agentRef: info.agentRef }], info.title.slice(0, 24));
 }
 
 const sameFolder = (a: string | undefined, b: string | undefined): boolean =>
