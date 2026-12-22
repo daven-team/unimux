@@ -31,6 +31,7 @@ use super::pty::spawn::is_plain_session_id;
 use crate::catalog_wiring::ensure_catalog;
 use crate::chat_wiring::{chat_if_running, ensure_chat};
 use crate::context::AppContext;
+use crate::orchestration::stop_all::stop_all;
 
 /// `chat:threads` leaves at most once per this long.
 const THREADS_EVERY: Duration = Duration::from_millis(100);
@@ -457,6 +458,17 @@ fn register_conductor(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
                 return Ok(Err(ChatError::new(ChatErrorCode::Failed, "the conductor is not running")));
             };
             Ok(conductor.reroute(&channel, &request, members).await.map(empty))
+        }
+    });
+    // Also with the switch off: agents start cells too.
+    let weak = Arc::downgrade(ctx);
+    r.invoke("chat:stopAll", move |_| {
+        let ctx = weak.upgrade();
+        async move {
+            Ok(json!(match ctx {
+                Some(ctx) => stop_all(&ctx).await,
+                None => 0,
+            }))
         }
     });
 }

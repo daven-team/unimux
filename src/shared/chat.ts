@@ -187,6 +187,8 @@ export interface ChatApi {
   diagnostics(threadId: string): Promise<string>;
   /** The thread this window shows (`null`: none): its text streams to this window and it counts as read. */
   visible(threadId: string | null): void;
+  /** Stops every agent another agent started, threads and cells (the cells also with the switch off); answers how many. */
+  stopAgentStarted(): Promise<number>;
   /** The conductor channels: a lead agent and its members on one conversation. */
   channels: {
     /** Of one project, or all. */

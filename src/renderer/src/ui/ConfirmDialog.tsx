@@ -83,7 +83,8 @@ function emit(): void {
   for (const listener of listeners) listener();
 }
 
-function requestConfirm(options: ConfirmOptions): Promise<boolean> {
+/** useConfirm for code outside the components (menus). */
+export function requestConfirm(options: ConfirmOptions): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
     requests = [...requests, { ...options, id: ++nextId, resolve }];
     emit();

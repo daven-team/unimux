@@ -72,6 +72,7 @@ async fn every_chat_channel_answers_while_agent_mode_is_off() {
         ("models", json!([])),
         ("diagnostics", json!("")),
         ("channels:list", json!([])),
+        ("stopAll", json!(0)),
     ];
     for (channel, value) in reads {
         assert_eq!(router.invoke_json(&format!("chat:{channel}"), vec![]).await.unwrap(), value, "{channel}");

@@ -58,5 +58,16 @@ export const orchestrationMessages = {
   'Agent uruchomił agenta': ['An agent started an agent', 'Ein Agent hat einen Agenten gestartet', 'Un agente inició un agente', 'Un agent a lancé un agent', 'Um agente iniciou um agente'],
   'Odmowa uruchomienia agenta': ['Agent start refused', 'Agentenstart verweigert', 'Inicio de agente rechazado', 'Lancement d’agent refusé', 'Início de agente recusado'],
   'Uruchomienie agenta odrzucone': ['Agent start denied by the user', 'Agentenstart vom Benutzer abgelehnt', 'Inicio de agente denegado por el usuario', 'Lancement d’agent rejeté par l’utilisateur', 'Início de agente negado pelo usuário'],
+  // Stopping them all.
+  'Zatrzymaj wszystkich agentów': ['Stop all agents', 'Alle Agenten stoppen', 'Detener todos los agentes', 'Arrêter tous les agents', 'Parar todos os agentes'],
+  'Zatrzymuje agentów uruchomionych przez innych agentów: wątki i komórki. Twoje wątki i komórki działają dalej.': [
+    'Stops the agents started by other agents: threads and cells. Your own threads and cells keep running.',
+    'Stoppt die von anderen Agenten gestarteten Agenten: Threads und Zellen. Deine eigenen Threads und Zellen laufen weiter.',
+    'Detiene los agentes iniciados por otros agentes: hilos y celdas. Tus propios hilos y celdas siguen en marcha.',
+    'Arrête les agents lancés par d’autres agents : fils et cellules. Vos propres fils et cellules continuent.',
+    'Para os agentes iniciados por outros agentes: tópicos e células. Seus próprios tópicos e células continuam em execução.',
+  ],
+  'Zatrzymano: {count}': ['Stopped: {count}', 'Gestoppt: {count}', 'Detenidos: {count}', 'Arrêtés : {count}', 'Parados: {count}'],
+  'Nie udało się zatrzymać agentów: {error}': ['The agents could not be stopped: {error}', 'Die Agenten konnten nicht gestoppt werden: {error}', 'No se pudieron detener los agentes: {error}', 'Impossible d’arrêter les agents : {error}', 'Não foi possível parar os agentes: {error}'],
   'Zatrzymano agentów': ['Agents stopped', 'Agenten gestoppt', 'Agentes detenidos', 'Agents arrêtés', 'Agentes parados'],
 } as const satisfies Record<string, readonly [string, string, string, string, string]>;

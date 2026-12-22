@@ -96,6 +96,7 @@ export function createMcApi(t: McTransport): McApi {
       limits: () => t.invoke('chat:limits'),
       diagnostics: (threadId) => t.invoke('chat:diagnostics', threadId),
       visible: (threadId) => t.send('chat:visible', threadId),
+      stopAgentStarted: () => t.invoke('chat:stopAll'),
       channels: {
         list: (projectId) => t.invoke('chat:channels:list', projectId),
         save: (channel) => t.invoke('chat:channels:save', channel),

@@ -1184,18 +1184,18 @@ impl ChatService {
         }
     }
 
+    /// The threads an agent started that have a live session.
+    pub fn agent_started(&self) -> Vec<ChatThread> {
+        let live: HashSet<ThreadId> = self.shared.live.lock().entries.keys().cloned().collect();
+        self.shared.index.all().into_iter().filter(|t| t.spawn.is_some() && live.contains(&t.id)).collect()
+    }
+
     /// Stops every live thread an agent started (pending approvals denied, turn interrupted, not archived); the count.
     pub async fn stop_agent_started(&self) -> usize {
-        let live: HashSet<ThreadId> = self.shared.live.lock().entries.keys().cloned().collect();
-        let targets: Vec<ThreadId> =
-            self.shared.index.all().into_iter().filter(|t| t.spawn.is_some() && live.contains(&t.id)).map(|t| t.id).collect();
-        let mut stopped = 0;
-        for thread in targets {
-            if let Ok(true) = self.ask(&thread, |reply| Cmd::StopByUser { reply }).await {
-                stopped += 1;
-            }
-        }
-        stopped
+        let targets = self.agent_started();
+        // Together: while one session takes its time to stop, no other goes on and starts more agents.
+        let stops = targets.iter().map(|t| self.ask(&t.id, |reply| Cmd::StopByUser { reply }));
+        futures::future::join_all(stops).await.into_iter().filter(|stopped| matches!(stopped, Ok(true))).count()
     }
 
     /// App exit: no new session starts, working turns get up to `grace` to end, then every session stops (an open turn

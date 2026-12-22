@@ -105,7 +105,6 @@ pub fn server() -> Option<Arc<McpServer>> {
 }
 
 /// The automation service of this run (None before `register`): P4 tells it about spawns (`runtime_started`, `starting`).
-#[allow(dead_code, reason = "kept for the callers outside the automation wiring")]
 pub fn automation() -> Option<Arc<AutomationService>> {
     SERVICE.get().map(|s| s.automation.clone())
 }

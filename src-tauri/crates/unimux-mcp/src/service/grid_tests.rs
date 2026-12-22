@@ -652,3 +652,34 @@ async fn create_grid_by_the_user_logs_no_spawn() {
     assert_eq!(s.tabs(PROJECT).len(), 2);
     assert!(spawns(&s).is_empty());
 }
+
+#[tokio::test]
+async fn agent_started_cells_lists_only_running_cells_agents_made() {
+    let s = setup();
+    let helpers = json!({ "name": "H", "cells": [{ "profileId": "claude", "role": "worker", "name": "A", "prompt": "x" },
+        { "profileId": "codex", "role": "worker" }, { "profileId": "claude", "role": "worker" }, { "profileId": "shell" }] });
+    let out = s.service.execute_op("create_grid", helpers, Some(LEAD), None).await.unwrap();
+    let mine = json!({ "projectId": PROJECT, "name": "U", "cells": [{ "profileId": "claude" }] });
+    s.service.execute_op("create_grid", mine, None, None).await.unwrap();
+    let made: Vec<String> = serde_json::from_value(out["cellIds"].clone()).unwrap();
+    assert_eq!(s.service.agent_started_cells(), made[..3]);
+    // One whose terminal ended, and one whose agent left its shell to the user.
+    s.deps.idle.lock().push(made[1].clone());
+    s.service.statuses.set(&made[2], "exited");
+    assert_eq!(s.service.agent_started_cells(), made[..1]);
+    assert_eq!(s.service.stop_agent_started_cells().await, 1);
+    assert_eq!(*s.deps.stopped.lock(), [made[..1].to_vec()]);
+    s.deps.idle.lock().push(made[0].clone());
+    assert_eq!(s.service.stop_agent_started_cells().await, 0);
+    assert_eq!(s.deps.stopped.lock().len(), 1, "nothing left to stop");
+}
+
+#[tokio::test]
+async fn a_closed_grid_leaves_no_agent_started_cells() {
+    let s = setup();
+    let helpers = json!({ "name": "H", "cells": [{ "profileId": "claude", "role": "worker" }] });
+    let out = s.service.execute_op("create_grid", helpers, Some(LEAD), None).await.unwrap();
+    assert_eq!(s.service.agent_started_cells().len(), 1);
+    s.ok(LEAD, "close_grid", json!({ "gridId": out["gridId"] })).await;
+    assert!(s.service.agent_started_cells().is_empty());
+}

@@ -6,14 +6,14 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 325,
-  "invokeMethods": 276,
+  "methods": 326,
+  "invokeMethods": 277,
   "sendMethods": 46,
   "syncMembers": 3,
-  "channels": 292,
-  "invokeChannels": 246,
+  "channels": 293,
+  "invokeChannels": 247,
   "sendChannels": 46,
-  "events": 59
+  "events": 60
  },
  "ports": [
   "mc:pty-port",
@@ -433,6 +433,13 @@
    "domain": "chat",
    "methods": [
     "chat.start"
+   ]
+  },
+  "chat:stopAll": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.stopAgentStarted"
    ]
   },
   "chat:visible": {
@@ -2262,6 +2269,17 @@
    ]
   },
   {
+   "name": "cell:stopped",
+   "domain": "pty",
+   "params": [
+    {
+     "name": "cellId",
+     "type": "string",
+     "optional": false
+    }
+   ]
+  },
+  {
    "name": "cell:hook",
    "domain": "pty",
    "params": [
@@ -3523,6 +3541,15 @@
    ],
    "returns": "void",
    "call": "t.send('chat:visible', threadId)"
+  },
+  {
+   "path": "chat.stopAgentStarted",
+   "kind": "invoke",
+   "channel": "chat:stopAll",
+   "domain": "chat",
+   "params": [],
+   "returns": "Promise<number>",
+   "call": "t.invoke('chat:stopAll')"
   },
   {
    "path": "chat.channels.list",

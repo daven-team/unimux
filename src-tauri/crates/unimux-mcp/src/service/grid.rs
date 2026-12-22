@@ -27,6 +27,7 @@ use super::{
 use crate::apptools::confirm_on;
 use crate::automation::{OpError, agent_tools_on};
 use crate::catalog::Delegation;
+use crate::tools::BoxFuture;
 
 /// 1.2.8: a cell that is not a coordinator starts no coordinator (whose agent would start more teams).
 pub(crate) const NO_COORDINATOR_CELLS: &str =
@@ -841,6 +842,27 @@ impl AutomationService {
     /// 1.3.0: an agent started these agent cells (create_grid, or a grid it restored).
     pub fn note_agent_started(&self, cells: Vec<String>) {
         self.book.lock().agent_started.extend(cells);
+    }
+
+    /// 1.3.0: the cells an agent started in this run of the app whose agent still runs, in the order of the grids.
+    pub fn agent_started_cells(&self) -> Vec<String> {
+        let started = self.book.lock().agent_started.clone();
+        let state = self.state.get();
+        let grids = list(&state, "projects").iter().flat_map(|p| list(p, "tabs"));
+        let cells = grids.flat_map(|t| list(t, "cells")).map(id);
+        cells.filter(|c| started.contains(*c) && self.runs(c)).map(str::to_string).collect()
+    }
+
+    /// 1.3.0: stops them; the cells stay in their grids. How many it stopped.
+    pub fn stop_agent_started_cells(&self) -> BoxFuture<'static, usize> {
+        let cells = self.agent_started_cells();
+        let count = cells.len();
+        let stop = if cells.is_empty() { None } else { self.deps.stop_cells(cells) };
+        Box::pin(async move {
+            let Some(stop) = stop else { return 0 };
+            stop.await;
+            count
+        })
     }
 
     /// 1.2.8: Settings > Agents "most agents at once" for `new` team cells of a non-coordinator, counted over every cell

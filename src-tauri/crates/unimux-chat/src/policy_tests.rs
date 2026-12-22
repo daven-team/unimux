@@ -7,7 +7,7 @@ use tokio::time::Instant;
 
 use super::*;
 use crate::adapter::{AdapterCaps, ApprovalDecision, ChatErrorCode, McpGrant, PermissionLevel, SendMode};
-use crate::event::{FailKind, SessionEndReason, ThreadEvent, TurnOrigin, TurnStatus};
+use crate::event::{ApprovedBy, FailKind, SessionEndReason, ThreadEvent, TurnOrigin, TurnStatus};
 use crate::ids::ThreadId;
 use crate::notices;
 use crate::testing::{FakeDeps, ScriptStep, command_request, harness, harness_deps, harness_with, input, pid};
@@ -282,6 +282,40 @@ async fn stop_agent_started_stops_only_spawned_live_threads() {
     assert_eq!(h.svc.live_counts("p1").live_in_project, 1);
     tokio::time::advance(Duration::from_secs(61)).await;
     assert_eq!(h.svc.live_counts("p1").spawns_last_minute, 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn stop_agent_started_denies_what_the_agents_wait_for() {
+    let h = harness(AdapterCaps::all());
+    let mine = h.thread_waiting_for_approval().await;
+    let mut children = Vec::new();
+    for _ in 0..2 {
+        h.factory.push_turn(vec![ScriptStep::Approval(command_request()), ScriptStep::EndTurn(TurnStatus::Completed)]);
+        let req = StartThreadRequest {
+            project_id: "p1".into(),
+            provider: Some(pid("claude")),
+            origin: Some(TurnOrigin::Agent),
+            initial_message: Some(input("child")),
+            ..Default::default()
+        };
+        children.push(h.svc.start(req).await.unwrap().id);
+        h.settle().await;
+    }
+    assert_eq!(h.svc.agent_started().len(), 2);
+    assert_eq!(h.svc.stop_agent_started().await, 2);
+    h.settle().await;
+    for id in &children {
+        let by = h.events(id).iter().find_map(|e| match e {
+            ThreadEvent::ApprovalDone { decision, .. } => Some(decision.by),
+            _ => None,
+        });
+        assert_eq!(by, Some(ApprovedBy::Closed));
+        let thread = h.thread(id);
+        assert_eq!((thread.status, thread.needs_you, thread.archived), (ThreadStatus::Stopped, false, false));
+    }
+    assert!(h.thread(&mine.id).needs_you);
+    assert!(h.svc.agent_started().is_empty());
+    assert_eq!(h.svc.stop_agent_started().await, 0);
 }
 
 #[tokio::test(start_paused = true)]
