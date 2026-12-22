@@ -85,6 +85,7 @@ async fn every_chat_channel_answers_while_agent_mode_is_off() {
         "adoptCell",
         "send",
         "queue",
+        "sendQueued",
         "interrupt",
         "respond",
         "close",
