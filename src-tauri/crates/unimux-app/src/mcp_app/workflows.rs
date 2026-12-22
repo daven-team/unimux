@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use unimux_catalog::CatalogStore;
 use unimux_chat::PermissionLevel;
+use unimux_chat::policy::permission_for;
 use unimux_core::i18n::translate;
 use unimux_mcp::apptools::Gate;
 use unimux_mcp::apptools::registry::CONFIRM_WORKFLOW_RUN_FULL;
@@ -22,6 +23,7 @@ use super::agents::launch_of;
 use super::caller::level_of_profile;
 use super::routines::{OFF, arg, blocking, check_target, english, own_project, project_of, service_of};
 use super::{AppBridge, not_implemented};
+use crate::providers::descriptor_of;
 use crate::routines::workflows::BUSY;
 use crate::routines::{RoutineService, routines_on, shown};
 
@@ -114,7 +116,11 @@ async fn has_full_access(bridge: &AppBridge, steps: &[Step]) -> bool {
             PromptTarget::Agent { agent_ref } => launch_of(bridge, agent_ref).await.ok().map(|launch| launch.permission),
             PromptTarget::Cell { profile_id } => {
                 let profiles = state.get("profiles").and_then(Value::as_array);
-                profiles.and_then(|all| all.iter().find(|profile| profile["id"] == **profile_id)).and_then(level_of_profile)
+                profiles.and_then(|all| all.iter().find(|profile| profile["id"] == **profile_id)).map(|profile| {
+                    let provider = profile["cli"].as_str().and_then(|cli| descriptor_of(&state, cli));
+                    let transport = provider.and_then(|d| d.agent).map(|a| a.transport);
+                    permission_for(transport, level_of_profile(profile).unwrap_or(PermissionLevel::Ask))
+                })
             }
         };
         if level == Some(PermissionLevel::Full) {

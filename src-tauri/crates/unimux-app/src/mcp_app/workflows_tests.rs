@@ -183,12 +183,15 @@ async fn a_run_with_full_access_asks_with_the_values() {
         let mut s = s.clone();
         s["settings"]["agentToolsConfirm"] = json!(false);
         let free = json!({ "id": "free", "name": "Free", "cli": "claude", "args": "--dangerously-skip-permissions" });
-        s["profiles"].as_array_mut().unwrap().push(free);
+        // Pi has no flag for it: it never asks.
+        let pi = json!({ "id": "pi", "name": "Pi", "cli": "pi", "args": "" });
+        s["profiles"].as_array_mut().unwrap().extend([free, pi]);
         Ok(s)
     };
     lab.ctx.state.change(edit, None, false).unwrap();
     let agent = json!({ "kind": "agent", "agentRef": "unimux:root" });
-    for target in [agent, json!({ "kind": "cell", "profileId": "free" })] {
+    let cell = |profile: &str| json!({ "kind": "cell", "profileId": profile });
+    for target in [agent, cell("free"), cell("pi")] {
         // The approval comes first, so nothing starts here.
         let step = json!({ "kind": "prompt", "id": "a", "title": "A", "target": target, "template": "Deploy {{branch}}." });
         let workflow = json!({ "id": "", "name": "Release", "projectId": "p", "inputs": ["branch"], "steps": [

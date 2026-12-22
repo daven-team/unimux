@@ -76,21 +76,28 @@ fn cell_caller(state: &Value, cell: &str) -> Option<Caller> {
 
 /// The permission level the flags of a profile give its CLI.
 pub(super) fn level_of_profile(profile: &Value) -> Option<PermissionLevel> {
-    level_of_flags(profile.get("args")?.as_str()?)
+    level_of_flags(profile.get("cli").and_then(Value::as_str).unwrap_or_default(), profile.get("args")?.as_str()?)
 }
 
-/// `None` when the flags do not say it. A quoted text is one word, so what a prompt in it mentions is no flag.
-fn level_of_flags(args: &str) -> Option<PermissionLevel> {
-    const FULL: [&str; 7] = [
+/// `None` when the flags of `cli` do not say it. A quoted text is one word, so what a prompt in it mentions is no flag.
+fn level_of_flags(cli: &str, args: &str) -> Option<PermissionLevel> {
+    const FULL: [&str; 8] = [
         "--dangerously-skip-permissions",
         "--yolo",
         "--dangerously-bypass-approvals-and-sandbox",
         "--allow-all-tools",
+        "--allow-all",
         "bypassPermissions",
         "danger-full-access",
         "yolo",
     ];
     const AUTO: [&str; 3] = ["--full-auto", "acceptEdits", "auto_edit"];
+    // The names that mean something else in other CLIs.
+    let own_full: &[&str] = match cli {
+        "gemini" | "qwen" | "kimi" => &["-y"],
+        "cursor" => &["--force", "-f"],
+        _ => &[],
+    };
     let mut quote = None;
     let words = args.split(|c: char| {
         match quote {
@@ -104,7 +111,7 @@ fn level_of_flags(args: &str) -> Option<PermissionLevel> {
     let words: Vec<&str> =
         words.map(|word| word.rsplit('=').next().unwrap_or(word).trim_matches(|c| matches!(c, '"' | '\''))).collect();
     let has = |names: &[&str]| words.iter().any(|word| names.contains(word));
-    if has(&FULL) {
+    if has(&FULL) || has(own_full) {
         Some(PermissionLevel::Full)
     } else if has(&AUTO) {
         Some(PermissionLevel::Auto)
@@ -157,7 +164,7 @@ mod tests {
     #[test]
     fn a_cell_asks_unless_its_flags_say_more() {
         use PermissionLevel::{Auto, Full};
-        for (args, level) in [
+        let claude = [
             ("", None),
             ("--verbose --permission-mode plan", None),
             ("--append-system-prompt \"never use --yolo here\"", None),
@@ -170,12 +177,25 @@ mod tests {
             ("-c 'sandbox_mode=\"danger-full-access\"'", Some(Full)),
             ("--approval-mode yolo", Some(Full)),
             ("--full-auto", Some(Auto)),
-        ] {
-            assert_eq!(level_of_flags(args), level, "{args}");
+            ("-y -f --force", None),
+        ];
+        let others = [
+            ("gemini", "--model pro -y", Some(Full)),
+            ("qwen", "-y", Some(Full)),
+            ("kimi", "-y", Some(Full)),
+            ("copilot", "--allow-all", Some(Full)),
+            ("copilot", "--allow-all-urls", None),
+            ("cursor", "--force", Some(Full)),
+            ("cursor", "-f", Some(Full)),
+            ("cursor", "-y", None),
+            ("gemini", "-f", None),
+        ];
+        for (cli, args, level) in claude.map(|(args, level)| ("claude", args, level)).into_iter().chain(others) {
+            assert_eq!(level_of_flags(cli, args), level, "{cli} {args}");
             let state = json!({ "projects": [{ "id": "p", "tabs": [{ "id": "g", "cells": [{ "id": "c", "profileId": "x" }] }] }],
-                "profiles": [{ "id": "x", "name": "X", "cli": "claude", "args": args }] });
+                "profiles": [{ "id": "x", "name": "X", "cli": cli, "args": args }] });
             let caller = cell_caller(&state, "c").unwrap();
-            assert_eq!(caller.permission, level.unwrap_or(PermissionLevel::Ask), "{args}");
+            assert_eq!(caller.permission, level.unwrap_or(PermissionLevel::Ask), "{cli} {args}");
         }
     }
 }
