@@ -1,0 +1,71 @@
+[
+  {
+    "type": "sessionReady",
+    "providerSessionId": "11111111-1111-4111-8111-111111111111",
+    "model": "claude-fake",
+    "cwd": "/p",
+    "capabilities": {
+      "steer": true,
+      "interrupt": true,
+      "resume": true,
+      "fork": true,
+      "models": true,
+      "approvals": true,
+      "usage": true,
+      "limits": true,
+      "setMode": false
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "local:msg_fake_11111111-1111-4111-8111-111111111111_1:0",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": null,
+      "kind": "agentMessage",
+      "text": ""
+    }
+  },
+  {
+    "type": "textDelta",
+    "itemId": "local:msg_fake_11111111-1111-4111-8111-111111111111_1:0",
+    "text": "I am "
+  },
+  {
+    "type": "textDelta",
+    "itemId": "local:msg_fake_11111111-1111-4111-8111-111111111111_1:0",
+    "text": "about to "
+  },
+  {
+    "type": "textDelta",
+    "itemId": "local:msg_fake_11111111-1111-4111-8111-111111111111_1:0",
+    "text": "stop working."
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:msg_fake_11111111-1111-4111-8111-111111111111_1:0",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": 0,
+      "kind": "agentMessage",
+      "text": "I am about to stop working."
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "toolu_fake_1_1",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": null,
+      "kind": "command",
+      "command": "npm test",
+      "cwd": "/p",
+      "exitCode": null,
+      "outputTail": "",
+      "durationMs": null
+    }
+  }
+]

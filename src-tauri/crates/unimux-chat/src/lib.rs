@@ -3,6 +3,8 @@ mod actor;
 pub mod adapter;
 pub mod approvals;
 pub mod caps;
+pub mod claude;
+pub mod diff;
 pub mod event;
 pub mod factory;
 pub mod hosts;
