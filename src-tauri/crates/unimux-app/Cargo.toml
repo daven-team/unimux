@@ -43,6 +43,8 @@ unimux-providers.workspace = true
 # 1.3.0 AG-1.10: the chat service of Agent mode.
 unimux-chat.workspace = true
 unimux-usage.workspace = true
+# 1.3.0 DB-1.3: the Dashboard.
+unimux-dashboard.workspace = true
 tauri.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true

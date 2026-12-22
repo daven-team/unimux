@@ -6,10 +6,11 @@ import { cellCostTitle, formatUsd } from '../../../shared/usageView';
 import { useFeature } from '../features';
 import { useI18n } from '../i18n';
 import { useStore } from '../store';
+import { Badge } from '../ui/Badge';
 import { useSessionCost } from './costStore';
 import './cellCost.css';
 
-/** `compact`: in a row of details that is not a cell header. */
+/** `compact`: a Badge at the end of an agent's row (the team panel) instead of a detail of the cell header. */
 export function CellCost({ cell, compact }: { cell: Cell; compact?: boolean }) {
   const { tr, language } = useI18n();
   const on = useFeature('usageLedger');
@@ -17,7 +18,8 @@ export function CellCost({ cell, compact }: { cell: Cell; compact?: boolean }) {
   const provider = useStore((st) => (cell.session ? providerDisplayName(cell.session.cli, st.s.settings) : ''));
   const usd = cost ? formatUsd(cost.usd, language) : null;
   if (!cost || usd === null) return null;
-  return (
-    <span data-testid={`cell-cost-${cell.id}`} className={compact ? 'usage-cell-cost' : 'cell-meta-item usage-cell-cost'} title={cellCostTitle(cost, tr, language, provider)}>{usd}</span>
-  );
+  const props = { title: cellCostTitle(cost, tr, language, provider), children: usd };
+  return compact
+    ? <Badge {...props} testId={`cell-cost-${cell.id}`} className="usage-cell-cost" />
+    : <span {...props} data-testid={`cell-cost-${cell.id}`} className="cell-meta-item usage-cell-cost" />;
 }

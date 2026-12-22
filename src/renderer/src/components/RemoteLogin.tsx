@@ -6,7 +6,8 @@ import { useI18n } from '../i18n';
 import { AuthPrompt } from './ssh/AuthPrompt';
 import { HostKeyPrompt } from './ssh/HostKeyPrompt';
 import { sftpPromptReply } from './ssh/promptReply';
-import { BusyRing } from './Spinner';
+import { Spinner } from '../ui';
+import './file-workspace.css';
 import './ssh/ssh.css';
 
 export function RemoteLogin({ hostId, hostLabel }: { hostId: string; hostLabel: string }) {
@@ -17,10 +18,10 @@ export function RemoteLogin({ hostId, hostLabel }: { hostId: string; hostLabel: 
   const prompt = useRemoteSessions((st) => promptOf(st, hostId)?.prompt ?? null);
   const storage = useSshStore((st) => st.vault?.storage ?? 'unavailable');
   if (!connecting) return null;
-  if (!sessionId || !prompt) return <div data-testid="remote-connecting" className="preview-notice remote-connecting" role="status"><BusyRing className="remote-connecting-ring" /> {tr('Łączenie z {host}…', { host: hostLabel })}</div>;
+  if (!sessionId || !prompt) return <div data-testid="remote-connecting" className="preview-notice remote-connecting" role="status"><Spinner size={12} /> {tr('Łączenie z {host}…', { host: hostLabel })}</div>;
   const respond = sftpPromptReply(sessionId);
   return (
-    <div data-testid="remote-login" className={`remote-login${prompt.kind === 'hostKey' && prompt.reason === 'changed' ? ' danger' : ''}`} role="dialog" aria-label={hostLabel}>
+    <div data-testid="remote-login" className={`remote-login${prompt.kind === 'hostKey' && prompt.reason === 'changed' ? ' danger' : ''}`} role="group" aria-label={hostLabel}>
       <div className="remote-login-card">
         {prompt.kind === 'hostKey'
           ? <HostKeyPrompt key={prompt.id} cellId={sessionId} prompt={prompt} respond={respond} />

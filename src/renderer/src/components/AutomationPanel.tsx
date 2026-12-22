@@ -22,11 +22,22 @@ import { terminals } from '../terminals/TerminalManager';
 import { askChoice, setUi, toast, useStore } from '../store';
 import { CellCost } from '../usage/CellCost';
 import { useWaitClock } from '../waiting';
-import { IChevron, IPlus, IPrompt, IX } from './icons';
+import { Badge } from '../ui/Badge';
+import { Button } from '../ui/Button';
+import { Callout } from '../ui/Callout';
+import { cx } from '../ui/cx';
+import { Icon } from '../ui/Icon';
+import { IconButton } from '../ui/IconButton';
+import { Input } from '../ui/Input';
+import { Item } from '../ui/Item';
+import { ITEM_FOCUS_ATTR, PanelHeader, PanelList } from '../ui/Panel';
+import { Select } from '../ui/Select';
+import { Tabs } from '../ui/Tabs';
+import { Textarea } from '../ui/Textarea';
+import type { Tone } from '../ui/types';
 import { PanelEmpty } from './PanelEmpty';
 import { ProviderIcon } from './ProviderIcons';
 import { RoleSelect } from './RoleSelect';
-import { Select } from './Select';
 import { StatusMark, type StatusKind } from './StatusMark';
 import './teamPanel.css';
 
@@ -46,14 +57,16 @@ const actionLabels: Record<string, Parameters<Tr>[0]> = {
   app_ok: 'Akcja w unimux', app_denied: 'Odmowa', app_failed: 'Nieudana akcja',
 };
 
-const PauseIcon = () => <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="3" width="3" height="10" rx="1" fill="currentColor" /><rect x="9" y="3" width="3" height="10" rx="1" fill="currentColor" /></svg>;
-const ResumeIcon = () => <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 3v10l8-5z" fill="currentColor" /></svg>;
-const CopyIcon = () => <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><rect x="5" y="5" width="8.5" height="8.5" rx="1.5" /><path d="M3 10.5V3.5A1.5 1.5 0 0 1 4.5 2h6" /></svg>;
-const OpenIcon = () => <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d="M9 3h4v4M13 3 7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" /></svg>;
+/** The colour class of an activity entry's action; the others stay neutral. */
+const actionTones: Record<string, string> = {
+  task_completed: 'is-ok', task_in_progress: 'is-accent', task_blocked: 'is-warning', app_denied: 'is-warning', app_failed: 'is-warning',
+};
+/** The colour role of a task's state in its detail. */
+const taskTones: Record<TaskStatus, Tone> = { queued: 'neutral', in_progress: 'accent', blocked: 'warning', completed: 'ok', cancelled: 'neutral' };
 
 /** The mark of an agent (Claude's spark, Codex's cloud) or the user. */
 function Mark({ agent }: { agent?: Pick<Agent, 'cli'> }) {
-  return <span className="team-mark">{agent ? <ProviderIcon provider={agent.cli} size={12} /> : <IPrompt />}</span>;
+  return <span className="team-mark">{agent ? <ProviderIcon provider={agent.cli} size={12} /> : <Icon name="terminal" size={12} />}</span>;
 }
 
 /** "12 min", "3 godz." from a time; the exact time is in the title. */
@@ -71,7 +84,7 @@ const ageText = (since: number, now: number, tr: Tr) => {
 function StateAge({ task, now, tr, language }: { task: AgentTask; now: number; tr: Tr; language: string }) {
   if (isClosedTask(task)) return <Age at={task.updatedAt} now={now} tr={tr} language={language} />;
   const since = stateSince(task);
-  return <time className="team-age team-state-age" dateTime={new Date(since).toISOString()} title={new Date(since).toLocaleString(language)}>
+  return <time className="team-age" dateTime={new Date(since).toISOString()} title={new Date(since).toLocaleString(language)}>
     {tr(stateLabels[task.status as keyof typeof stateLabels], { time: ageText(since, now, tr) })}
   </time>;
 }
@@ -88,7 +101,7 @@ function stuckWords(stuck: Stuck, task: AgentTask, now: number, tr: Tr): { label
 }
 function StuckTag({ stuck, task, now, tr }: { stuck: Stuck; task: AgentTask; now: number; tr: Tr }) {
   const { label, hint } = stuckWords(stuck, task, now, tr);
-  return <span data-testid="team-stuck-tag" data-state={stuck.kind} className={`team-tag team-stuck-tag ${stuck.kind}`} title={hint}><StatusMark kind={stuckMarks[stuck.kind]} />{label}</span>;
+  return <Badge testId="team-stuck-tag" data-state={stuck.kind} tone={stuck.kind === 'waiting' ? 'accent' : 'danger'} className="team-stuck-tag" title={hint}><StatusMark kind={stuckMarks[stuck.kind]} />{label}</Badge>;
 }
 
 const clock = (at: number, language: string) => {
@@ -223,44 +236,31 @@ export function AutomationPanel() {
   const tabs: Array<{ id: TabId; count?: number; alert?: boolean }> = [
     { id: 'tasks', count: counts.openTasks }, { id: 'messages', count: counts.unread, alert: counts.unread > 0 }, { id: 'agents', count: agents.length }, { id: 'activity' },
   ];
-  const onTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-    e.preventDefault();
-    const i = tabs.findIndex((t) => t.id === tab);
-    const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length].id;
-    setTab(next);
-    e.currentTarget.querySelector<HTMLButtonElement>(`[data-tab="${next}"]`)?.focus();
-  };
-
-  return <section ref={section} data-testid="team-panel" className="automation-panel team-panel" aria-label={tr('Zadania i wiadomości agentów')} style={height ? { '--automation-height': `${height}px` } as CSSProperties : undefined}>
+  return <section ref={section} data-testid="team-panel" className="team-panel" aria-label={tr('Zadania i wiadomości agentów')} style={height ? { '--automation-height': `${height}px` } as CSSProperties : undefined}>
     <PanelSplitter section={section} height={height} onChange={changeHeight} />
-    <header data-testid="team-head" className="team-head">
-      <strong className="team-title">{tr('Zespół AI')}</strong>
+    <PanelHeader testId="team-head" className="team-head" title={tr('Zespół AI')} actions={<>
       <McpPill info={info} tr={tr} />
-      <div className="team-tabs" role="tablist" aria-label={tr('Zespół AI')} onKeyDown={onTabKey}>
-        {tabs.map((t) => <button key={t.id} type="button" role="tab" data-testid={`team-tab-${t.id}`} data-tab={t.id} aria-selected={tab === t.id} tabIndex={tab === t.id ? 0 : -1} className={`team-tab ${tab === t.id ? 'on' : ''}`} onClick={() => setTab(t.id)}>
-          {tr(tabLabels[t.id])}{t.count !== undefined && <span className={`team-tab-count ${t.alert ? 'alert' : ''}`}>{t.count}</span>}
-        </button>)}
-      </div>
+      <Tabs className="team-tabs" ariaLabel={tr('Zespół AI')} value={tab} onChange={(id) => setTab(id as TabId)}
+        tabs={tabs.map((t) => ({ id: t.id, label: tr(tabLabels[t.id]), testId: `team-tab-${t.id}`, badge: t.count === undefined ? undefined : <Badge tone={t.alert ? 'accent' : 'neutral'}>{t.count}</Badge> }))} />
       <span className="team-grow" />
-      {agents.length > 1 && <Select className="select team-filter" title={tr('Filtruj według agenta')} aria-label={tr('Filtruj według agenta')} value={filterId ?? ''} onChange={(e) => setFilter(e.target.value)}>
+      {agents.length > 1 && <Select className="team-filter" title={tr('Filtruj według agenta')} aria-label={tr('Filtruj według agenta')} value={filterId ?? ''} onChange={(e) => setFilter(e.target.value)}>
         <option value="">{tr('Wszyscy agenci')}</option>
         {agents.map((a) => <option key={a.cell.id} value={a.cell.id}>{a.name} · {a.grid.name}</option>)}
       </Select>}
-      {tab === 'tasks' && project && <button type="button" data-testid="team-new-task" className={`btn small team-new-task ${composing ? 'on' : ''}`} disabled={!agents.some((a) => a.cell.role)} onClick={() => { setComposing((v) => !v); }}>
-        <IPlus /> {tr('Nowe zadanie')}
-      </button>}
-      <button type="button" className={`team-icon-btn ${automation.paused ? 'paused' : ''}`} disabled={busy} title={tr(automation.paused ? 'Wznów automatyzację' : 'Wstrzymaj automatyzację')} aria-label={tr(automation.paused ? 'Wznów automatyzację' : 'Wstrzymaj automatyzację')} aria-pressed={automation.paused}
-        onClick={() => void run('set_paused', { paused: !automation.paused })}>{automation.paused ? <ResumeIcon /> : <PauseIcon />}</button>
-      <button type="button" className="team-icon-btn" aria-label={tr('Zamknij')} title={tr('Zamknij')} onClick={() => setUi({ automationOpen: false })}><IX /></button>
-    </header>
-    {automation.paused && <div className="team-banner warn" role="status">
-      <span>{tr('Automatyzacja wstrzymana. Wyniki trwających zadań nadal można odebrać.')}</span>
-      <button type="button" className="btn small" disabled={busy} onClick={() => void run('set_paused', { paused: false })}>{tr('Wznów automatyzację')}</button>
+      {tab === 'tasks' && project && <Button testId="team-new-task" icon="plus" aria-expanded={composing} disabled={!agents.some((a) => a.cell.role)} onClick={() => setComposing((v) => !v)}>{tr('Nowe zadanie')}</Button>}
+      <IconButton icon={automation.paused ? 'play' : 'pause'} label={tr(automation.paused ? 'Wznów automatyzację' : 'Wstrzymaj automatyzację')} pressed={automation.paused} disabled={busy}
+        onClick={() => void run('set_paused', { paused: !automation.paused })} />
+      <IconButton icon="close" label={tr('Zamknij')} onClick={() => setUi({ automationOpen: false })} />
+    </>} />
+    {automation.paused && <div role="status" className="team-notice">
+      <Callout tone="warning" actions={<Button size="sm" disabled={busy} onClick={() => void run('set_paused', { paused: false })}>{tr('Wznów automatyzację')}</Button>}>
+        {tr('Automatyzacja wstrzymana. Wyniki trwających zadań nadal można odebrać.')}
+      </Callout>
     </div>}
-    {!info.running && !info.starting && <div className="team-banner error" role="alert">
-      <span>{tr('Serwer MCP nie działa. Agenci nie widzą zadań ani wiadomości, dopóki nie wystartuje.')}{info.error ? ` (${info.error})` : ''}</span>
-      <button type="button" className="btn small" disabled={busy} onClick={() => { setBusy(true); void window.mc.retryMcp().then((mcpInfo) => setUi({ mcpInfo })).catch(() => {}).finally(() => setBusy(false)); }}>{tr('Spróbuj ponownie')}</button>
+    {!info.running && !info.starting && <div className="team-notice">
+      <Callout tone="danger" actions={<Button size="sm" disabled={busy} onClick={() => { setBusy(true); void window.mc.retryMcp().then((mcpInfo) => setUi({ mcpInfo })).catch(() => {}).finally(() => setBusy(false)); }}>{tr('Spróbuj ponownie')}</Button>}>
+        {tr('Serwer MCP nie działa. Agenci nie widzą zadań ani wiadomości, dopóki nie wystartuje.')}{info.error ? ` (${info.error})` : ''}
+      </Callout>
     </div>}
     {project && tab === 'tasks' && stuckList.length > 0 && <StuckBanner ctx={ctx} list={stuckList} tasks={tasks} />}
     {!project ? <PanelEmpty className="team-empty"><p>{tr('Najpierw dodaj projekt')}</p></PanelEmpty>
@@ -310,10 +310,10 @@ function ReassignTo({ ctx, taskIds, except }: { ctx: Ctx; taskIds: readonly stri
   const target = targets.some((a) => a.cell.id === pick) ? pick : targets[0]?.cell.id ?? '';
   if (!targets.length) return null;
   return <span className="team-reassign">
-    <Select className="select team-reassign-agent" aria-label={tr('Przydziel komu')} title={tr('Przydziel komu')} value={target} disabled={busy} onChange={(e) => setPick(e.target.value)}>
+    <Select className="team-reassign-agent" aria-label={tr('Przydziel komu')} title={tr('Przydziel komu')} value={target} disabled={busy} onChange={(e) => setPick(e.target.value)}>
       {targets.map((a) => <option key={a.cell.id} value={a.cell.id}>{a.name} · {a.grid.name}</option>)}
     </Select>
-    <button type="button" className="btn small" disabled={busy || paused || !target} onClick={() => void ctx.reassign(taskIds, target)}>{tr('Przydziel ponownie')}</button>
+    <Button size="sm" disabled={busy || paused || !target} onClick={() => void ctx.reassign(taskIds, target)}>{tr('Przydziel ponownie')}</Button>
   </span>;
 }
 
@@ -326,12 +326,10 @@ function StuckBanner({ ctx, list, tasks }: { ctx: Ctx; list: StuckAgent[]; tasks
   const count = list.reduce((n, a) => n + a.taskIds.length, 0);
   const restartable = list.filter((a) => a.kind !== 'closed');
   const byId = new Map(tasks.map((t) => [t.id, t]));
-  return <div data-testid="team-stuck" className="team-stuck" role="alert">
+  return <div className="team-notice"><Callout testId="team-stuck" tone="danger" className="team-stuck">
     <div className="team-stuck-head">
-      <StatusMark kind="error" />
       <strong data-testid="team-stuck-title" className="team-stuck-title">{stuckTitle(count, tr)}</strong>
-      <span className="team-grow" />
-      {restartable.length > 1 && <button type="button" className="btn small" disabled={busy} onClick={() => restartable.forEach((a) => ctx.restart(a.cellId))}>{tr('Uruchom ponownie wszystkich')}</button>}
+      {restartable.length > 1 && <Button size="sm" disabled={busy} onClick={() => restartable.forEach((a) => ctx.restart(a.cellId))}>{tr('Uruchom ponownie wszystkich')}</Button>}
     </div>
     <ul className="team-stuck-list">
       {list.map((a) => {
@@ -344,27 +342,30 @@ function StuckBanner({ ctx, list, tasks }: { ctx: Ctx; list: StuckAgent[]; tasks
           <span className="team-grow" />
           {a.kind === 'closed' ? <>
             <ReassignTo ctx={ctx} taskIds={a.taskIds} except={a.cellId} />
-            <button type="button" className="btn small ghost team-danger" disabled={busy} onClick={() => void ctx.cancel(a.taskIds)}>{tr(a.taskIds.length === 1 ? 'Anuluj zadanie' : 'Anuluj zadania')}</button>
+            <Button size="sm" variant="danger" disabled={busy} onClick={() => void ctx.cancel(a.taskIds)}>{tr(a.taskIds.length === 1 ? 'Anuluj zadanie' : 'Anuluj zadania')}</Button>
           </> : <>
-            <button type="button" data-testid="team-stuck-restart" className="btn small primary" disabled={busy} onClick={() => ctx.restart(a.cellId)}>{tr(restartLabel(a.taskIds.length))}</button>
-            <button type="button" className="btn small" onClick={() => focusCell(a.cellId)}><OpenIcon /> {tr('Pokaż agenta')}</button>
+            <Button testId="team-stuck-restart" size="sm" variant="primary" disabled={busy} onClick={() => ctx.restart(a.cellId)}>{tr(restartLabel(a.taskIds.length))}</Button>
+            <Button size="sm" icon="external" onClick={() => focusCell(a.cellId)}>{tr('Pokaż agenta')}</Button>
           </>}
         </li>;
       })}
     </ul>
-  </div>;
+  </Callout></div>;
 }
 
 function McpPill({ info, tr }: { info: ReturnType<typeof useStore.getState>['ui']['mcpInfo']; tr: Tr }) {
-  const state = info.running ? 'on' : info.starting ? 'starting' : 'off';
   const label = info.running ? tr('Serwer MCP działa') : info.starting ? tr('Uruchamianie serwera MCP') : tr('MCP niedostępne');
-  return <span className={`team-mcp ${state}`} title={info.error ?? info.url ?? label} role="status"><span className="team-dot" />{label}</span>;
+  return <Badge dot tone={info.running ? 'ok' : info.starting ? 'warning' : 'danger'} title={info.error ?? info.url ?? label} role="status">{label}</Badge>;
 }
 
-/** Arrow keys move along the rows of a list (like the "Czeka na Ciebie" list). */
-function rowKeys(e: KeyboardEvent<HTMLElement>, selector: string) {
+/**
+ * The arrow keys (with Home and End) move along every row under `box`, across its lists, and choose the row they reach. Set on
+ * the lists themselves, so it runs before their own keys, and on `box` for a key pressed beside the rows.
+ */
+function rowKeys(e: KeyboardEvent<HTMLElement>, box: HTMLElement | null) {
+  if (e.defaultPrevented || !box) return;
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;
-  const rows = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(selector));
+  const rows = Array.from(box.querySelectorAll<HTMLElement>(`[${ITEM_FOCUS_ATTR}]`));
   if (!rows.length) return;
   e.preventDefault();
   const i = rows.indexOf(document.activeElement as HTMLElement);
@@ -384,6 +385,8 @@ function TasksView({ ctx, tasks, selectedId, select, composing, setComposing }: 
   const shown = groups.flatMap((g) => g.tasks);
   const selected = tasks.find((t) => t.id === selectedId) ?? null;
   const finished = tasks.filter(ctx.removable).length;
+  const list = useRef<HTMLDivElement>(null);
+  const onKeys = (e: KeyboardEvent<HTMLElement>) => rowKeys(e, list.current);
   const toggle = (id: TaskGroupId) => setCollapsed((c) => { const n = new Set(c); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   return <div className="team-body">
     <div className="team-list-col">
@@ -392,51 +395,52 @@ function TasksView({ ctx, tasks, selectedId, select, composing, setComposing }: 
         <p>{tr(filterId ? 'Ten agent nie ma zadań.' : 'Brak zadań. Przydziel pierwsze zadanie agentowi.')}</p>
         {!filterId && <p>{tr('Koordynator przydziela zadania przez MCP; możesz też zrobić to tutaj.')}</p>}
       </PanelEmpty>}
-      {!!shown.length && <div data-testid="team-list" className="team-list" role="list" aria-label={tr('Zadania')} onKeyDown={(e) => rowKeys(e, '.team-task-row')}>
-        {groups.map((group) => !group.tasks.length ? null : <div key={group.id} data-testid={`team-group-${group.id}`} className="team-group" role="group" aria-label={tr(groupLabels[group.id])}>
+      {!!shown.length && <div ref={list} data-testid="team-list" className="team-list" onKeyDown={onKeys}>
+        {groups.map((group) => !group.tasks.length ? null : <div key={group.id} data-testid={`team-group-${group.id}`} className="team-group">
           <div className="team-group-head">
-            <button type="button" data-testid={`team-group-toggle-${group.id}`} className="team-group-toggle" aria-expanded={!collapsed.has(group.id)} onClick={() => toggle(group.id)}>
-              <span className={`team-chev ${collapsed.has(group.id) ? 'closed' : ''}`}><IChevron /></span>
-              {tr(groupLabels[group.id])}<span className="team-group-count">{group.tasks.length}</span>
-            </button>
-            {group.id === 'done' && finished > 0 && !collapsed.has('done') && <button type="button" className="team-group-action" disabled={ctx.busy} onClick={() => void ctx.removeAll('task', finished)}>{tr('Usuń zakończone')}</button>}
+            <Button testId={`team-group-toggle-${group.id}`} variant="ghost" size="sm" icon="chevron-down" className={cx('team-group-toggle', collapsed.has(group.id) && 'is-folded')} aria-expanded={!collapsed.has(group.id)} onClick={() => toggle(group.id)}>
+              {tr(groupLabels[group.id])}<Badge>{group.tasks.length}</Badge>
+            </Button>
+            {group.id === 'done' && finished > 0 && !collapsed.has('done') && <Button variant="ghost" size="sm" disabled={ctx.busy} onClick={() => void ctx.removeAll('task', finished)}>{tr('Usuń zakończone')}</Button>}
           </div>
-          {!collapsed.has(group.id) && group.tasks.map((task) => <TaskRow key={task.id} ctx={ctx} task={task} tasks={tasks} selected={task.id === selectedId} onSelect={() => select(task.id === selectedId ? null : task.id)} />)}
+          {!collapsed.has(group.id) && <PanelList ariaLabel={`${tr('Zadania')}: ${tr(groupLabels[group.id])}`} className="team-rows" onKeyDown={onKeys}>
+            {group.tasks.map((task) => <TaskRow key={task.id} ctx={ctx} task={task} tasks={tasks} selected={task.id === selectedId} onSelect={() => select(task.id === selectedId ? null : task.id)} />)}
+          </PanelList>}
         </div>)}
       </div>}
     </div>
     <div className="team-detail-col">
       {selected ? <TaskDetail ctx={ctx} task={selected} tasks={tasks} select={select} />
         : <PanelEmpty className="team-empty"><p>{tr('Wybierz zadanie, aby zobaczyć treść, wynik i akcje.')}</p>
-          <p className="team-muted">{tr('Zakończone zadania i przeczytane wiadomości starsze niż 7 dni są usuwane automatycznie.')}</p></PanelEmpty>}
+          <p>{tr('Zakończone zadania i przeczytane wiadomości starsze niż 7 dni są usuwane automatycznie.')}</p></PanelEmpty>}
     </div>
   </div>;
 }
 
 function StatusDot({ status }: { status: TaskStatus }) {
-  return <span className={`team-status ${status}`} aria-hidden="true" />;
+  return <span className={`team-status is-${status}`} aria-hidden="true" />;
 }
 
 function TaskRow({ ctx, task, tasks, selected, onSelect }: { ctx: Ctx; task: AgentTask; tasks: AgentTask[]; selected: boolean; onSelect: () => void }) {
   const { tr, name } = ctx;
   const waits = task.status === 'queued' ? openPrerequisites(task, tasks).length : 0;
   const stuck = ctx.stuck.get(task.id);
-  return <div role="listitem">
-    <button type="button" data-testid={`team-task-${task.id}`} data-state={task.status} data-stuck={stuck?.kind} className={`team-task-row ${task.status} ${selected ? 'on' : ''} ${stuck ? `stuck ${stuck.kind}` : ''}`} aria-current={selected || undefined} onClick={onSelect}>
-      <StatusDot status={task.status} />
-      <span className="team-row-main">
-        <span className="team-row-line"><span className="team-row-title" title={task.title}>{task.title}</span><StateAge task={task} now={ctx.now} tr={tr} language={ctx.language} /></span>
-        <span className="team-row-meta">
-          <span className="team-who"><Mark agent={ctx.markOf(task.fromCellId)} />{name(task.fromCellId)}<span className="team-arrow">→</span><Mark agent={ctx.markOf(task.cellId)} />{name(task.cellId)}</span>
-          {stuck && <StuckTag stuck={stuck} task={task} now={ctx.now} tr={tr} />}
-          {task.status === 'blocked' && <span className="team-tag warn">{tr('Zablokowane')}</span>}
-          {waits > 0 && <span className="team-tag">{tr('czeka na zadania: {n}', { n: waits })}</span>}
-          {task.delivery === 'pending' && !isClosedTask(task) && <span className="team-tag" title={task.deliveryError}>{tr('W skrzynce agenta')}</span>}
-          {task.status === 'cancelled' && <span className="team-tag">{tr('Anulowane')}</span>}
-        </span>
-      </span>
-    </button>
-  </div>;
+  return <Item
+    testId={`team-task-${task.id}`} data-state={task.status} data-stuck={stuck?.kind}
+    className={cx('team-row', task.status === 'cancelled' && 'is-cancelled', stuck && (stuck.kind === 'waiting' ? 'is-asking' : 'is-stuck'))}
+    selected={selected} onClick={onSelect}
+    media={<StatusDot status={task.status} />}
+    title={<span title={task.title}>{task.title}</span>}
+    meta={<StateAge task={task} now={ctx.now} tr={tr} language={ctx.language} />}
+    description={<>
+      <span className="team-who"><Mark agent={ctx.markOf(task.fromCellId)} />{name(task.fromCellId)}<span className="team-arrow">→</span><Mark agent={ctx.markOf(task.cellId)} />{name(task.cellId)}</span>
+      {stuck && <StuckTag stuck={stuck} task={task} now={ctx.now} tr={tr} />}
+      {task.status === 'blocked' && <Badge tone="warning">{tr('Zablokowane')}</Badge>}
+      {waits > 0 && <Badge>{tr('czeka na zadania: {n}', { n: waits })}</Badge>}
+      {task.delivery === 'pending' && !isClosedTask(task) && <Badge title={task.deliveryError}>{tr('W skrzynce agenta')}</Badge>}
+      {task.status === 'cancelled' && <Badge>{tr('Anulowane')}</Badge>}
+    </>}
+  />;
 }
 
 function TaskDetail({ ctx, task, tasks, select }: { ctx: Ctx; task: AgentTask; tasks: AgentTask[]; select: (id: string | null) => void }) {
@@ -447,53 +451,47 @@ function TaskDetail({ ctx, task, tasks, select }: { ctx: Ctx; task: AgentTask; t
   const stuck = ctx.stuck.get(task.id);
   const words = stuck && stuckWords(stuck, task, ctx.now, tr);
   const openOfAgent = tasks.filter((t) => t.cellId === task.cellId && !isClosedTask(t)).length;
-  return <article data-testid="team-detail" data-state={task.status} className={`team-detail ${task.status}`} aria-label={task.title}>
+  return <article data-testid="team-detail" data-state={task.status} className="team-detail" aria-label={task.title}>
     <div className="team-detail-head">
-      <span className={`team-chip ${task.status}`}><StatusDot status={task.status} />{tr(taskLabels[task.status])}</span>
+      <Badge dot tone={taskTones[task.status]}>{tr(taskLabels[task.status])}</Badge>
       <h3 className="team-detail-title">{task.title}</h3>
-      <button type="button" data-testid="team-detail-close" className="team-icon-btn team-task-back" aria-label={tr('Zamknij')} title={tr('Zamknij')} onClick={() => select(null)}><IX /></button>
+      <IconButton testId="team-detail-close" icon="close" size="sm" label={tr('Zamknij')} onClick={() => select(null)} />
     </div>
     <div className="team-detail-meta">
-      <span className="team-who"><Mark agent={ctx.markOf(task.fromCellId)} />{name(task.fromCellId)}<span className="team-arrow">→</span><Mark agent={ctx.markOf(task.cellId)} />{name(task.cellId)}{agent ? <span className="team-muted"> · {agent.grid.name}</span> : null}</span>
+      <span className="team-who"><Mark agent={ctx.markOf(task.fromCellId)} />{name(task.fromCellId)}<span className="team-arrow">→</span><Mark agent={ctx.markOf(task.cellId)} />{name(task.cellId)}{agent ? <span> · {agent.grid.name}</span> : null}</span>
       {open && <StateAge task={task} now={ctx.now} tr={tr} language={language} />}
       <span>{tr('Utworzono {time}', { time: clock(task.createdAt, language) })}</span>
       {task.updatedAt !== task.createdAt && <span>{tr('Zmieniono {time}', { time: clock(task.updatedAt, language) })}</span>}
       <span>{tr(task.delivery === 'native' ? 'Przekazano do sesji' : task.delivery === 'startup' ? 'Prompt startowy' : 'W skrzynce agenta')}</span>
     </div>
-    {stuck && words && <div data-testid="team-stuck-callout" data-state={stuck.kind} className={`team-callout team-stuck-callout ${stuck.kind}`} role="status">
-      <strong><StatusMark kind={stuckMarks[stuck.kind]} />{words.label}</strong>
-      <p className="team-text">{words.hint}</p>
-      <div className="team-callout-actions">
-        {(stuck.kind === 'never-started' || stuck.kind === 'ended') && <button type="button" className="btn small primary" disabled={busy} onClick={() => ctx.restart(task.cellId)}>{tr(restartLabel(openOfAgent))}</button>}
-        {stuck.kind === 'closed' && <ReassignTo ctx={ctx} taskIds={[task.id]} except={task.cellId} />}
-        {agent && stuck.kind !== 'closed' && <button type="button" className="btn small" onClick={() => focusCell(task.cellId)}><OpenIcon /> {tr('Pokaż agenta')}</button>}
-      </div>
-    </div>}
-    {task.blockedReason && <div className="team-callout warn"><strong>{tr('Zablokowane')}</strong><p className="team-text">{task.blockedReason}</p></div>}
-    {waits.length > 0 && <div className="team-callout"><strong>{tr('Czeka na')}</strong>
-      <span className="team-deps">{waits.map((w) => <button key={w.id} type="button" className="team-dep" disabled={!w.task} onClick={() => w.task && select(w.id)}>{w.task ? <><StatusDot status={w.task.status} />{w.task.title}</> : w.id}</button>)}</span>
-    </div>}
-    {task.deliveryError && open && <p className="team-muted team-small">{tr('Oczekuje w skrzynce. Możesz skopiować prompt do terminala.')}</p>}
+    {stuck && words && <Callout testId="team-stuck-callout" data-state={stuck.kind} tone={stuck.kind === 'waiting' ? 'info' : 'danger'} title={words.label} actions={<>
+      {(stuck.kind === 'never-started' || stuck.kind === 'ended') && <Button size="sm" variant="primary" disabled={busy} onClick={() => ctx.restart(task.cellId)}>{tr(restartLabel(openOfAgent))}</Button>}
+      {stuck.kind === 'closed' && <ReassignTo ctx={ctx} taskIds={[task.id]} except={task.cellId} />}
+      {agent && stuck.kind !== 'closed' && <Button size="sm" icon="external" onClick={() => focusCell(task.cellId)}>{tr('Pokaż agenta')}</Button>}
+    </>}>{words.hint}</Callout>}
+    {task.blockedReason && <Callout tone="warning" title={tr('Zablokowane')}><span className="team-text">{task.blockedReason}</span></Callout>}
+    {waits.length > 0 && <Callout tone="info" title={tr('Czeka na')} actions={waits.map((w) => <Button key={w.id} size="sm" className="team-dep" disabled={!w.task} onClick={() => w.task && select(w.id)}>{w.task ? <><StatusDot status={w.task.status} />{w.task.title}</> : w.id}</Button>)} />}
+    {task.deliveryError && open && <p className="team-note">{tr('Oczekuje w skrzynce. Możesz skopiować prompt do terminala.')}</p>}
     {task.result && <section className="team-section">
       <h4>{tr('Wynik zadania')}</h4>
       <p className="team-text">{task.result.summary}</p>
       {(task.result.branch || task.result.commit) && <p className="team-refs">{task.result.branch && <code>{task.result.branch}</code>}{task.result.commit && <code>{task.result.commit}</code>}</p>}
-      {task.result.files.length > 0 && <><h5>{tr('Pliki')} <span className="team-group-count">{task.result.files.length}</span></h5><ul className="team-files">{task.result.files.map((f) => <li key={f}><code>{f}</code></li>)}</ul></>}
+      {task.result.files.length > 0 && <><h5>{tr('Pliki')} <Badge>{task.result.files.length}</Badge></h5><ul className="team-files">{task.result.files.map((f) => <li key={f}><code>{f}</code></li>)}</ul></>}
       {task.result.tests.length > 0 && <><h5>{tr('Testy')}</h5><ul className="team-files">{task.result.tests.map((t) => <li key={t}>{t}</li>)}</ul></>}
     </section>}
     <details className="team-section" open={!task.result}>
-      <summary><h4>{tr('Treść zadania')}</h4></summary>
+      <summary><Icon name="chevron-right" size={12} /><h4>{tr('Treść zadania')}</h4></summary>
       <p className="team-text">{task.prompt}</p>
     </details>
     <div data-testid="team-actions" className="team-actions">
-      <button type="button" className="btn small" disabled={!agent} onClick={() => focusCell(task.cellId)}><OpenIcon /> {tr('Otwórz agenta')}</button>
-      {task.result && <button type="button" className="btn small" onClick={() => ctx.copy(resultText(task.result!), 'Skopiowano wynik.')}><CopyIcon /> {tr('Kopiuj wynik')}</button>}
-      {open && <button type="button" className="btn small" onClick={() => ctx.copy(taskPrompt(task))}><CopyIcon /> {tr('Kopiuj prompt')}</button>}
-      {open && task.delivery === 'pending' && <button type="button" className="btn small" disabled={busy || paused} onClick={() => void ctx.run('deliver_task', { taskId: task.id })}>{tr('Ponów dostarczenie')}</button>}
-      {!open && agent?.cell.role && <button type="button" className="btn small" disabled={busy || paused} onClick={() => void ctx.run('create_task', reassignInput(task))}>{tr('Przydziel ponownie')}</button>}
+      <Button size="sm" icon="external" disabled={!agent} onClick={() => focusCell(task.cellId)}>{tr('Otwórz agenta')}</Button>
+      {task.result && <Button size="sm" icon="copy" onClick={() => ctx.copy(resultText(task.result!), 'Skopiowano wynik.')}>{tr('Kopiuj wynik')}</Button>}
+      {open && <Button size="sm" icon="copy" onClick={() => ctx.copy(taskPrompt(task))}>{tr('Kopiuj prompt')}</Button>}
+      {open && task.delivery === 'pending' && <Button size="sm" disabled={busy || paused} onClick={() => void ctx.run('deliver_task', { taskId: task.id })}>{tr('Ponów dostarczenie')}</Button>}
+      {!open && agent?.cell.role && <Button size="sm" disabled={busy || paused} onClick={() => void ctx.run('create_task', reassignInput(task))}>{tr('Przydziel ponownie')}</Button>}
       <span className="team-grow" />
-      {open && <button type="button" className="btn small ghost team-danger" disabled={busy} onClick={() => void ctx.run('update_task', { taskId: task.id, status: 'cancelled' })}>{tr('Anuluj zadanie')}</button>}
-      {ctx.removable(task) && <button type="button" className="btn small ghost team-danger" disabled={busy} onClick={() => ctx.remove('task', [task.id])}>{tr('Usuń')}</button>}
+      {open && <Button size="sm" variant="danger" disabled={busy} onClick={() => void ctx.run('update_task', { taskId: task.id, status: 'cancelled' })}>{tr('Anuluj zadanie')}</Button>}
+      {ctx.removable(task) && <Button size="sm" variant="danger" disabled={busy} onClick={() => ctx.remove('task', [task.id])}>{tr('Usuń')}</Button>}
     </div>
   </article>;
 }
@@ -513,17 +511,17 @@ function TaskComposer({ ctx, close, created }: { ctx: Ctx; close: () => void; cr
   return <form data-testid="team-compose" className="team-compose" aria-label={tr('Nowe zadanie')} onSubmit={(e) => { e.preventDefault(); submit(); }}
     onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); } }}>
     <div className="team-compose-row">
-      <Select className="select team-compose-agent" aria-label={tr('Odbiorca')} value={target} disabled={busy || !recipients.length} onChange={(e) => setTarget(e.target.value)}>
+      <Select className="team-compose-agent" aria-label={tr('Odbiorca')} value={target} disabled={busy || !recipients.length} onChange={(e) => setTarget(e.target.value)}>
         {!recipients.length && <option value="">{tr('Brak agentów')}</option>}
         {recipients.map((a) => <option key={a.cell.id} value={a.cell.id}>{a.name} · {a.grid.name}</option>)}
       </Select>
-      <input data-testid="team-compose-title" className="input team-compose-title" autoFocus aria-label={tr('Tytuł zadania')} placeholder={tr('Tytuł zadania')} disabled={busy} maxLength={140} value={title} onChange={(e) => setTitle(e.target.value)} />
+      <Input testId="team-compose-title" className="team-compose-title" autoFocus aria-label={tr('Tytuł zadania')} placeholder={tr('Tytuł zadania')} disabled={busy} maxLength={140} value={title} onChange={setTitle} />
     </div>
-    <textarea data-testid="team-compose-text" className="textarea team-compose-text" aria-label={tr('Treść zadania')} placeholder={tr('Treść zadania')} disabled={busy} maxLength={32000} rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
+    <Textarea testId="team-compose-text" aria-label={tr('Treść zadania')} placeholder={tr('Treść zadania')} disabled={busy} maxLength={32000} rows={3} value={prompt} onChange={setPrompt} />
     <div className="team-compose-row">
-      <span className="team-muted team-small team-grow">{tr('Ctrl+Enter przydziela, Esc zamyka.')}</span>
-      <button type="button" className="btn small ghost" onClick={close}>{tr('Anuluj')}</button>
-      <button type="submit" className="btn small primary" disabled={!valid || busy || paused}>{tr('Przydziel zadanie')}</button>
+      <span className="team-note team-grow">{tr('Ctrl+Enter przydziela, Esc zamyka.')}</span>
+      <Button size="sm" variant="ghost" onClick={close}>{tr('Anuluj')}</Button>
+      <Button size="sm" variant="primary" type="submit" disabled={!valid || busy || paused}>{tr('Przydziel zadanie')}</Button>
     </div>
   </form>;
 }
@@ -540,27 +538,23 @@ function MessagesView({ ctx, messages, thread, setThread }: { ctx: Ctx; messages
   const preview = (m: AgentMessage) => `${name(m.fromCellId)} → ${name(m.toCellId)}: ${m.text}`;
   return <div className="team-body">
     <div className="team-list-col">
-      <div className="team-list" role="list" aria-label={tr('Wiadomości')} onKeyDown={(e) => rowKeys(e, '.team-thread-row')}>
-        <div role="listitem"><button type="button" data-testid="team-thread-all" className={`team-thread-row ${thread === null ? 'on' : ''}`} onClick={() => setThread(null)}>
-          <span className="team-mark team-mark-all" aria-hidden="true">*</span>
-          <span className="team-row-main"><span className="team-row-line"><span className="team-row-title">{tr('Wszystkie wiadomości')}</span>{messages.length > 0 && <span className="team-group-count">{messages.length}</span>}</span></span>
-        </button></div>
-        {threads.map((t) => <div role="listitem" key={t.cellId}><button type="button" data-testid={`team-thread-agent-${t.cellId}`} className={`team-thread-row team-thread-agent ${thread === t.cellId ? 'on' : ''}`} onClick={() => setThread(t.cellId)}>
-          <Mark agent={agentOf.get(t.cellId)} />
-          <span className="team-row-main">
-            <span className="team-row-line"><span className="team-row-title">{name(t.cellId)}</span>{t.unread > 0 && <span className="team-tab-count alert" aria-label={tr('Nieprzeczytane: {n}', { n: t.unread })}>{t.unread}</span>}<Age at={t.last.createdAt} now={now} tr={tr} language={language} /></span>
-            <span className="team-row-preview" title={preview(t.last)}>{preview(t.last)}</span>
-          </span>
-        </button></div>)}
+      <PanelList ariaLabel={tr('Wiadomości')} onKeyDown={(e) => rowKeys(e, e.currentTarget)}>
+        <Item testId="team-thread-all" className="team-row" selected={thread === null} onClick={() => setThread(null)}
+          media={<Icon name="threads" size={12} />} title={tr('Wszystkie wiadomości')} meta={messages.length > 0 ? <Badge>{messages.length}</Badge> : undefined} />
+        {threads.map((t) => <Item key={t.cellId} testId={`team-thread-agent-${t.cellId}`} className="team-row" selected={thread === t.cellId} onClick={() => setThread(t.cellId)}
+          media={<Mark agent={agentOf.get(t.cellId)} />}
+          title={name(t.cellId)}
+          description={<span className="team-row-preview" title={preview(t.last)}>{preview(t.last)}</span>}
+          meta={<>{t.unread > 0 && <Badge tone="accent" role="img" aria-label={tr('Nieprzeczytane: {n}', { n: t.unread })}>{t.unread}</Badge>}<Age at={t.last.createdAt} now={now} tr={tr} language={language} /></>} />)}
         {!threads.length && <PanelEmpty className="team-empty"><p>{tr('Brak wiadomości')}</p></PanelEmpty>}
-      </div>
+      </PanelList>
     </div>
     <div className="team-detail-col team-thread">
       <div className="team-thread-head">
-        {thread ? <><Mark agent={agentOf.get(thread)} /><strong>{name(thread)}</strong>{agentOf.get(thread) && <span className="team-muted">{agentOf.get(thread)!.grid.name}</span>}</> : <strong>{tr('Wszystkie wiadomości')}</strong>}
+        {thread ? <><Mark agent={agentOf.get(thread)} /><strong>{name(thread)}</strong>{agentOf.get(thread) && <span className="team-note">{agentOf.get(thread)!.grid.name}</span>}</> : <strong>{tr('Wszystkie wiadomości')}</strong>}
         <span className="team-grow" />
-        {thread && agentOf.has(thread) && <button type="button" className="btn small" onClick={() => focusCell(thread)}><OpenIcon /> {tr('Otwórz agenta')}</button>}
-        {read > 0 && <button type="button" className="btn small ghost" disabled={ctx.busy} onClick={() => thread ? ctx.remove('message', shown.filter((m) => m.readAt).map((m) => m.id)) : void ctx.removeAll('message', read)}>{tr('Usuń przeczytane')}</button>}
+        {thread && agentOf.has(thread) && <Button size="sm" icon="external" onClick={() => focusCell(thread)}>{tr('Otwórz agenta')}</Button>}
+        {read > 0 && <Button size="sm" variant="ghost" disabled={ctx.busy} onClick={() => thread ? ctx.remove('message', shown.filter((m) => m.readAt).map((m) => m.id)) : void ctx.removeAll('message', read)}>{tr('Usuń przeczytane')}</Button>}
       </div>
       <div data-testid="team-messages" className="team-messages" role="log" aria-label={thread ? name(thread) : tr('Wszystkie wiadomości')}>
         {!shown.length && <PanelEmpty className="team-empty"><p>{tr(thread ? 'Brak wiadomości z tym agentem.' : 'Brak wiadomości')}</p></PanelEmpty>}
@@ -574,20 +568,20 @@ function MessagesView({ ctx, messages, thread, setThread }: { ctx: Ctx; messages
 
 function MessageItem({ ctx, message, mine }: { ctx: Ctx; message: AgentMessage; mine: boolean }) {
   const { tr, name, agentOf, busy, paused, language } = ctx;
-  return <article className={`team-msg ${mine ? 'out' : 'in'} ${message.readAt ? 'read' : 'unread'}`}>
+  return <article className={cx('team-msg', mine && 'is-out', !message.readAt && 'is-unread')}>
     <div className="team-msg-head">
       <span className="team-who"><Mark agent={message.fromCellId ? agentOf.get(message.fromCellId) : undefined} />{name(message.fromCellId)}<span className="team-arrow">→</span>{name(message.toCellId)}</span>
       <span className="team-grow" />
-      <span className={`team-msg-state ${message.readAt ? '' : 'unread'}`}>{message.readAt ? tr('Przeczytane') : tr(message.delivery === 'native' ? 'Przekazano do sesji' : 'W skrzynce agenta')}</span>
+      <span className="team-msg-state">{message.readAt ? tr('Przeczytane') : tr(message.delivery === 'native' ? 'Przekazano do sesji' : 'W skrzynce agenta')}</span>
       <time className="team-age" title={new Date(message.createdAt).toLocaleString(language)}>{clock(message.createdAt, language)}</time>
     </div>
     <p className="team-text">{message.text}</p>
     <div className="team-msg-actions">
-      <button type="button" className="team-icon-btn" title={tr('Kopiuj prompt')} aria-label={tr('Kopiuj prompt')} onClick={() => ctx.copy(`[Unimux message ${message.id}]\n${message.text}\nUse read_inbox with acknowledge:true to mark it read.`)}><CopyIcon /></button>
-      {agentOf.has(message.toCellId) && <button type="button" className="team-icon-btn" title={tr('Otwórz agenta')} aria-label={tr('Otwórz agenta')} onClick={() => focusCell(message.toCellId)}><OpenIcon /></button>}
-      {message.delivery === 'pending' && !message.readAt && <button type="button" className="btn small ghost" disabled={busy || paused} onClick={() => void ctx.run('deliver_message', { messageId: message.id })}>{tr('Ponów dostarczenie')}</button>}
-      {!message.readAt && <button type="button" className="btn small ghost" disabled={busy} onClick={() => void ctx.run('acknowledge_message', { messageId: message.id })}>{tr('Oznacz jako przeczytane')}</button>}
-      {message.readAt && <button type="button" className="btn small ghost team-danger" disabled={busy} onClick={() => ctx.remove('message', [message.id])}>{tr('Usuń')}</button>}
+      <IconButton icon="copy" size="sm" label={tr('Kopiuj prompt')} onClick={() => ctx.copy(`[Unimux message ${message.id}]\n${message.text}\nUse read_inbox with acknowledge:true to mark it read.`)} />
+      {agentOf.has(message.toCellId) && <IconButton icon="external" size="sm" label={tr('Otwórz agenta')} onClick={() => focusCell(message.toCellId)} />}
+      {message.delivery === 'pending' && !message.readAt && <Button size="sm" variant="ghost" disabled={busy || paused} onClick={() => void ctx.run('deliver_message', { messageId: message.id })}>{tr('Ponów dostarczenie')}</Button>}
+      {!message.readAt && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void ctx.run('acknowledge_message', { messageId: message.id })}>{tr('Oznacz jako przeczytane')}</Button>}
+      {message.readAt && <Button size="sm" variant="ghost" disabled={busy} onClick={() => ctx.remove('message', [message.id])}>{tr('Usuń')}</Button>}
     </div>
   </article>;
 }
@@ -605,13 +599,13 @@ function MessageComposer({ ctx, to }: { ctx: Ctx; to: string | null }) {
   };
   if (!recipients.length) return null;
   const canWrite = !to || recipients.some((a) => a.cell.id === to);
-  if (!canWrite) return <p className="team-muted team-small team-compose-note">{tr('Ten agent nie ma włączonego MCP, więc nie odbiera wiadomości.')}</p>;
+  if (!canWrite) return <p className="team-note team-compose-note">{tr('Ten agent nie ma włączonego MCP, więc nie odbiera wiadomości.')}</p>;
   return <form data-testid="team-reply" className="team-reply" onSubmit={(e) => { e.preventDefault(); send(); }} onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } }}>
-    {!to && <Select className="select team-compose-agent" aria-label={tr('Odbiorca')} value={target} disabled={busy} onChange={(e) => setPick(e.target.value)}>
+    {!to && <Select className="team-compose-agent" aria-label={tr('Odbiorca')} value={target} disabled={busy} onChange={(e) => setPick(e.target.value)}>
       {recipients.map((a) => <option key={a.cell.id} value={a.cell.id}>{a.name} · {a.grid.name}</option>)}
     </Select>}
-    <textarea data-testid="team-reply-text" className="textarea team-reply-text" rows={1} aria-label={tr('Wiadomość')} placeholder={tr('Wiadomość do {name} (Ctrl+Enter wysyła)', { name: ctx.name(target) })} disabled={busy} maxLength={32000} value={text} onChange={(e) => setText(e.target.value)} />
-    <button type="submit" className="btn small primary" disabled={!text.trim() || busy || paused}>{tr('Wyślij wiadomość')}</button>
+    <Textarea testId="team-reply-text" className="team-reply-text" rows={1} autoGrow maxRows={5} aria-label={tr('Wiadomość')} placeholder={tr('Wiadomość do {name} (Ctrl+Enter wysyła)', { name: ctx.name(target) })} disabled={busy} maxLength={32000} value={text} onChange={setText} />
+    <Button variant="primary" type="submit" disabled={!text.trim() || busy || paused}>{tr('Wyślij wiadomość')}</Button>
   </form>;
 }
 
@@ -622,8 +616,8 @@ function AgentsView({ ctx, info, runtime, tasks, projectId, exits }: { ctx: Ctx;
   const shown = filterId ? ctx.agents.filter((a) => a.cell.id === filterId) : ctx.agents;
   if (!ctx.agents.length) return <PanelEmpty className="team-empty"><p>{tr('Brak agentów')}</p><p>{tr('Koordynator może tworzyć zespoły i przydzielać zadania innym agentom.')}</p></PanelEmpty>;
   return <div className="team-scroll">
-    <p className="team-muted team-small team-hint">{tr('Koordynator może tworzyć zespoły i przydzielać zadania innym agentom.')} {tr('Po zmianie roli uruchom agenta ponownie, aby włączyć MCP.')}</p>
-    <div className="team-agents" role="list">
+    <p className="team-note team-hint">{tr('Koordynator może tworzyć zespoły i przydzielać zadania innym agentom.')} {tr('Po zmianie roli uruchom agenta ponownie, aby włączyć MCP.')}</p>
+    <PanelList className="team-agents" ariaLabel={tr('Agenci')}>
       {shown.map(({ cell, grid, name, cli }) => {
         const status = runtime?.[cell.id] ?? 'unknown';
         const connected = info.connectedCellIds?.includes(cell.id);
@@ -637,33 +631,31 @@ function AgentsView({ ctx, info, runtime, tasks, projectId, exits }: { ctx: Ctx;
         const runKind: StatusKind = ended ? 'error' : never ? 'idle' : runtimeMarks[status];
         const runText = ended ? (code ? tr('Zakończony (kod {code})', { code }) : tr('Zakończony')) : never ? tr('Nie wystartował') : tr(runtimeLabels[status]);
         const runTitle = code ? tr('CLI zakończył działanie (kod {code})', { code }) : stuck && stuck.kind !== 'waiting' ? stuckWords(stuck, tasks.find((t) => t.cellId === cell.id && ctx.stuck.get(t.id)?.kind === stuck.kind)!, ctx.now, tr).hint : undefined;
-        return <div key={cell.id} role="listitem" data-testid={`team-agent-${cell.id}`} data-state={ended ? 'ended' : never ? 'never-started' : undefined} className={`team-agent ${ended ? 'stuck ended' : never ? 'stuck never-started' : ''}`}>
-          <span className="team-mark"><ProviderIcon provider={cli} size={14} /></span>
-          <span className="team-agent-main">
-            <span className="team-row-line"><span className="team-row-title">{name}</span>{open > 0 && <span className="team-group-count" title={tr('Otwarte zadania: {n}', { n: open })}>{open}</span>}</span>
-            <span className="team-row-meta"><span>{grid.name}{cell.worktree ? ` · ${cell.worktree.branch}` : ''}</span><CellCost cell={cell} compact /></span>
-          </span>
-          {/* 1.1.3: one quiet state cluster: the status mark with its word, and an MCP chip whose dot says connected, waiting
-              for the agent or needing a restart (the full sentence in its tooltip). No chip without a role: the role menu says "Bez roli". */}
-          <span className="team-agent-state">
-            <span data-testid={`team-run-${cell.id}`} data-state={ended ? 'ended' : never ? 'never-started' : status} className={`team-agent-run ${status} ${ended ? 'ended' : never ? 'never-started' : ''}`} title={runTitle}>{runtime || ended || never ? <><StatusMark kind={runKind} />{runText}</> : '…'}</span>
-            {cell.role && (() => {
-              const mcp = connected ? 'on' : configured ? 'wait' : 'off';
-              const label = tr(connected ? 'MCP działa' : configured ? 'MCP skonfigurowane · oczekiwanie na agenta' : 'Wymaga restartu');
-              return <span className={`team-agent-mcp ${mcp}`} title={label} aria-label={label}><span className="team-agent-mcp-dot" aria-hidden="true" />MCP</span>;
-            })()}
-          </span>
-          <span className="team-agent-actions">
+        const mcp = connected ? 'ok' : configured ? 'warning' : 'danger';
+        const mcpTitle = tr(connected ? 'MCP działa' : configured ? 'MCP skonfigurowane · oczekiwanie na agenta' : 'Wymaga restartu');
+        return <Item
+          key={cell.id} testId={`team-agent-${cell.id}`} data-state={ended ? 'ended' : never ? 'never-started' : undefined} className="team-agent"
+          media={<ProviderIcon provider={cli} size={14} />}
+          title={<>{name}{open > 0 && <Badge className="team-agent-open" title={tr('Otwarte zadania: {n}', { n: open })}>{open}</Badge>}</>}
+          description={`${grid.name}${cell.worktree ? ` · ${cell.worktree.branch}` : ''}`}
+          // The cost, the state and the MCP badge line up from row to row. The badge's dot says connected, waiting for the agent
+          // or needing a restart (the full sentence in its tooltip); no badge without a role: the role menu says "Bez roli".
+          meta={<>
+            <CellCost cell={cell} compact />
+            <span data-testid={`team-run-${cell.id}`} data-state={ended ? 'ended' : never ? 'never-started' : status} className={cx('team-agent-run', ended && 'is-ended')} title={runTitle}>{runtime || ended || never ? <><StatusMark kind={runKind} />{runText}</> : '…'}</span>
+            <span className="team-agent-mcp">{cell.role && <Badge testId={`team-mcp-${cell.id}`} dot tone={mcp} role="img" title={mcpTitle} aria-label={mcpTitle}>MCP</Badge>}</span>
+          </>}
+          actions={<>
             {/* 1.1.4: the buttons only some rows have come first, so the role menus and the open icons stay in one column. */}
-            {cell.role && !configured && !(ended || never) && <button type="button" className="btn small" onClick={() => void changeAgentRole(cell.id, cell.role!)}>{tr('Uruchom ponownie')}</button>}
-            {(ended || never) && open > 0 && <button type="button" className="btn small primary" disabled={busy} onClick={() => ctx.restart(cell.id)}>{tr(restartLabel(open))}</button>}
-            {cli === 'codex' && !cell.session?.confirmed && <button type="button" className="btn small ghost" onClick={() => { focusCell(cell.id); setUi({ modal: { kind: 'history', projectId } }); }}>{tr('Wybierz sesję z historii')}</button>}
+            {cell.role && !configured && !(ended || never) && <Button size="sm" onClick={() => void changeAgentRole(cell.id, cell.role!)}>{tr('Uruchom ponownie')}</Button>}
+            {(ended || never) && open > 0 && <Button size="sm" variant="primary" disabled={busy} onClick={() => ctx.restart(cell.id)}>{tr(restartLabel(open))}</Button>}
+            {cli === 'codex' && !cell.session?.confirmed && <Button size="sm" variant="ghost" onClick={() => { focusCell(cell.id); setUi({ modal: { kind: 'history', projectId } }); }}>{tr('Wybierz sesję z historii')}</Button>}
             <RoleSelect value={cell.role} disabled={busy} onChange={(role) => void changeAgentRole(cell.id, role ?? null)} />
-            <button type="button" className="team-icon-btn" title={tr('Otwórz agenta')} aria-label={tr('Otwórz agenta')} onClick={() => focusCell(cell.id)}><OpenIcon /></button>
-          </span>
-        </div>;
+            <IconButton icon="external" label={tr('Otwórz agenta')} onClick={() => focusCell(cell.id)} />
+          </>}
+        />;
       })}
-    </div>
+    </PanelList>
   </div>;
 }
 
@@ -676,7 +668,7 @@ function ActivityView({ ctx, projectId }: { ctx: Ctx; projectId: string }) {
     {shown.map((e) => <li key={e.id} className="team-event">
       <time className="team-age">{clock(e.createdAt, language)}</time>
       <span className="team-who"><Mark agent={e.cellId ? agentOf.get(e.cellId) : undefined} />{name(e.cellId)}</span>
-      <span className={`team-event-action ${e.action}`}>{actionLabels[e.action] ? tr(actionLabels[e.action]) : ''}</span>
+      <span className={cx('team-event-action', actionTones[e.action])}>{actionLabels[e.action] ? tr(actionLabels[e.action]) : ''}</span>
       <span className="team-event-detail" title={e.detail}>{e.detail}</span>
     </li>)}
   </ol></div>;
@@ -697,7 +689,7 @@ function readPanelHeight(): number | null {
 
 /**
  * The divider on top of the AI team panel: drag it (up = taller) or use ArrowUp/ArrowDown (Shift for bigger steps), Home/End.
- * The saved height is only a flex basis (styles.css), so a smaller window shrinks the panel; here it is clamped so the grid
+ * The saved height is only a flex basis (teamPanel.css), so a smaller window shrinks the panel; here it is clamped so the grid
  * above keeps at least MIN_GRID pixels.
  */
 function PanelSplitter({ section, height, onChange }: { section: React.RefObject<HTMLElement | null>; height: number | null; onChange: (height: number, save: boolean) => void }): ReactNode {
@@ -739,7 +731,7 @@ function PanelSplitter({ section, height, onChange }: { section: React.RefObject
   };
   return <div
     data-testid="automation-splitter" data-state={dragging ? 'dragging' : undefined}
-    className={`automation-splitter ${dragging ? 'dragging' : ''}`}
+    className={cx('team-splitter', dragging && 'is-dragging')}
     role="separator"
     aria-orientation="horizontal"
     aria-label={tr('Zmień wysokość panelu zespołu AI')}

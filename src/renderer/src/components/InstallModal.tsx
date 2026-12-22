@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { nodeMajor, NPM_NODE_MIN, type InstallOptions, type InstallReason, type InstallState } from '../../../shared/cliInstall';
 import { isCliId, type InstallMethod } from '../../../shared/cliStatus';
 import { providerProgram, providerSignInMethods, type ProviderId } from '../../../shared/providers';
@@ -8,9 +8,8 @@ import { useI18n } from '../i18n';
 import { askChoice, getUi, setUi, toast, useStore } from '../store';
 import { terminals } from '../terminals/TerminalManager';
 import { useUsage } from '../usage';
-import { IX } from './icons';
-import { RefreshIcon } from './Spinner';
-import { Button, useFocusTrap } from '../ui';
+import { Badge, Button, Callout, Dialog, Spinner } from '../ui';
+import './authDialog.css';
 
 /** Closes the install window (and drops the terminal with it). */
 export const closeInstall = (): void => setUi({ install: null });
@@ -43,15 +42,9 @@ export function InstallModal({ cli }: { cli: ProviderId }) {
   const [refusal, setRefusal] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const container = useRef<HTMLDivElement>(null);
-  // The keyboard moves into the window (onto the window itself, so an Enter still held starts nothing) and stays there: the dialog
-  // under it keeps Tab inside itself.
-  const root = useRef<HTMLDivElement>(null);
-  useFocusTrap(root, true, root);
   const sessionRef = useRef<Session | null>(null);
   /** This instance is on screen; a start that resolves after it was closed is cancelled instead of adopted. */
   const mounted = useRef(false);
-  /** The user cancelled while the start request was still in flight. */
-  const cancelWhileStarting = useRef(false);
   const { providers } = useUsage();
   /** The login this window was opened for (the CLI was missing); it starts by itself once the install succeeded. */
   const then = useStore((st) => st.ui.install?.then);
@@ -138,7 +131,6 @@ export function InstallModal({ cli }: { cli: ProviderId }) {
   const begin = async (chosen: InstallMethod) => {
     if (starting) return;
     setRefusal(null);
-    cancelWhileStarting.current = false;
     setStarting(true);
     dropSession();
     let result: Awaited<ReturnType<typeof window.mc.startInstall>>;
@@ -146,23 +138,23 @@ export function InstallModal({ cli }: { cli: ProviderId }) {
     setStarting(false);
     if (!result.ok) { setRefusal(result.error); return; }
     // The window may have been closed while the request was in flight.
-    if (!mounted.current || cancelWhileStarting.current) { window.mc.cancelInstall(result.sessionId); return; }
+    if (!mounted.current) { window.mc.cancelInstall(result.sessionId); return; }
     const next = { sessionId: result.sessionId, ptyId: result.ptyId };
     terminals.ensure(next.ptyId, { fontSize: 13, agent: false });
     sessionRef.current = next;
     setSession(next);
   };
 
-  const requestClose = async () => {
-    if (!locked) { closeInstall(); return; }
+  // A running install is never dismissed by accident: Esc and a press beside the window do nothing and there is no X until it ends.
+  const dismiss = () => { if (!getUi().install?.locked) closeInstall(); };
+
+  const stop = async () => {
     const choice = await askChoice(tr('Przerwać instalację?'), tr('Instalacja {name} zostanie przerwana, a uruchomione procesy zatrzymane.', { name }), [
       { label: tr('Kontynuuj'), value: 'continue' },
       { label: tr('Przerwij instalację'), value: 'stop', danger: true },
     ]);
     if (choice !== 'stop') return;
-    const active = sessionRef.current;
-    if (active) window.mc.cancelInstall(active.sessionId);
-    else cancelWhileStarting.current = true;
+    if (sessionRef.current) window.mc.cancelInstall(sessionRef.current.sessionId);
     closeInstall();
   };
 
@@ -223,108 +215,102 @@ export function InstallModal({ cli }: { cli: ProviderId }) {
   const npmSelected = method === 'npm' && options?.options.some((option) => option.method === 'npm');
   const major = nodeMajor(options?.nodeVersion);
 
-  return (
-    <div ref={root} tabIndex={-1} data-testid="dialog-install" className="modal install" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="modal-head">
-        <h3 data-testid="dialog-install-title">{title}</h3>
-        <button data-testid="dialog-install-close" className="btn ghost icon" onClick={() => void requestClose()} aria-label={tr('Zamknij')}><IX /></button>
-      </div>
+  const pathNote = (dir: string, text: ReactNode) => (
+    <div className="auth-row">
+      {text}
+      <Button size="sm" onClick={() => copyDir(dir)}>{copied ? tr('Skopiowano') : tr('Kopiuj katalog')}</Button>
+    </div>
+  );
 
+  return (
+    <Dialog
+      open
+      onClose={dismiss}
+      dismissable={!locked}
+      title={title}
+      size="lg"
+      initialFocus="dialog"
+      testId="dialog-install"
+      className="auth-dialog"
+      footer={<>
+        {status === 'choose' && (
+          <>
+            {!manual && <Button testId="dialog-install-instructions" variant="ghost" className="auth-foot-left" onClick={() => showCliInstructions(cli)}>{tr('Pokaż instrukcję')}</Button>}
+            <Button testId="dialog-install-cancel" onClick={closeInstall}>{tr('Anuluj')}</Button>
+            {manual
+              ? <Button variant="primary" icon="external" testId="dialog-install-open-page" onClick={() => showCliInstructions(cli)}>{tr('Otwórz stronę instalacji')}</Button>
+              : <Button variant="primary" testId="dialog-install-install" disabled={!method || !options} loading={starting} onClick={() => method && void begin(method)}>{starting ? tr('Sprawdzam…') : tr('Zainstaluj')}</Button>}
+          </>
+        )}
+        {status === 'running' && <Button testId="dialog-install-stop" onClick={() => void stop()}>{tr('Przerwij instalację')}</Button>}
+        {live?.status === 'succeeded' && (
+          <>
+            <Button testId="dialog-install-cancel" onClick={closeInstall}>{tr('Zamknij')}</Button>
+            {(needsLogin || !!then) && <Button variant="primary" testId="dialog-install-login" onClick={login}>{tr('Zaloguj się do {name}', { name })}</Button>}
+            {needsSignIn && <Button variant="primary" testId="dialog-install-login" onClick={signIn}>{tr('Zaloguj się do {name}', { name })}</Button>}
+          </>
+        )}
+        {live?.status === 'failed' && (
+          <>
+            <Button testId="dialog-install-instructions" variant="ghost" className="auth-foot-left" onClick={() => showCliInstructions(cli)}>{tr('Pokaż instrukcję')}</Button>
+            {live.reason === 'notOnPath' && <Button testId="dialog-install-recheck" onClick={() => void recheck()}>{tr('Sprawdź ponownie')}</Button>}
+            {!updating && <Button testId="dialog-install-choose-another" onClick={chooseAnother}>{tr('Wybierz inny sposób')}</Button>}
+            <Button testId="dialog-install-cancel" onClick={closeInstall}>{tr('Zamknij')}</Button>
+            {method && !updating && <Button variant="primary" testId="dialog-install-retry" onClick={() => void begin(method)}>{tr('Spróbuj ponownie')}</Button>}
+          </>
+        )}
+      </>}
+    >
       {status === 'choose' && (
-        <div className="install-body">
-          <div className="install-step">{tr('Wybierz sposób')}</div>
-          {options === undefined && <div className="auth-status wait"><RefreshIcon spinning /><span>{tr('Sprawdzam, co jest dostępne…')}</span></div>}
-          {options === null && <div className="auth-note muted">{tr('Nie udało się sprawdzić, co jest dostępne. Skorzystaj z oficjalnej instrukcji.')}</div>}
-          {options && options.options.length === 0 && <div className="auth-note muted">{tr('Na tym komputerze nie ma sposobu na automatyczną instalację. Skorzystaj z oficjalnej instrukcji.')}</div>}
+        <>
+          {options === undefined && <div className="auth-wait"><Spinner />{tr('Sprawdzam, co jest dostępne…')}</div>}
+          {options === null && <p className="auth-note">{tr('Nie udało się sprawdzić, co jest dostępne. Skorzystaj z oficjalnej instrukcji.')}</p>}
+          {options && options.options.length === 0 && <p className="auth-note">{tr('Na tym komputerze nie ma sposobu na automatyczną instalację. Skorzystaj z oficjalnej instrukcji.')}</p>}
           {options && options.options.length > 0 && (
             <>
-              {options.options.some((option) => option.method !== 'manual') && <div className="auth-note muted install-lead">{tr('Wybierz sposób instalacji. Polecenie uruchomi się w widocznym terminalu, bez uprawnień administratora.')}</div>}
+              {options.options.some((option) => option.method !== 'manual') && <p className="auth-note">{tr('Wybierz sposób instalacji. Polecenie uruchomi się w widocznym terminalu, bez uprawnień administratora.')}</p>}
               <div className="install-options" role="radiogroup" aria-label={tr('Wybierz sposób')}>
                 {options.options.map((option) => (
-                  <label key={option.method} className={`install-option${option.method === method ? ' selected' : ''}`} data-method={option.method}>
+                  <label key={option.method} className="install-option" data-method={option.method}>
                     <input type="radio" name="install-method" checked={option.method === method} onChange={() => setMethod(option.method)} />
                     <span className="install-option-main">
-                      <span className="install-option-name">{methodLabel(option.method)}{option.method === 'native' && <span className="install-tag">{tr('zalecany')}</span>}</span>
-                      <span className="install-option-text muted">{methodText(option.method)}</span>
+                      <span className="install-option-name">{methodLabel(option.method)}{option.method === 'native' && <Badge tone="accent">{tr('zalecany')}</Badge>}</span>
+                      <span className="install-option-text">{methodText(option.method)}</span>
                       <code className="install-cmd">{option.command}</code>
                     </span>
                   </label>
                 ))}
               </div>
               {npmSelected && cli === 'claude' && (
-                <div className="auth-note muted">
+                <p className="auth-note">
                   {tr('Claude Code przez npm wymaga Node.js 22 lub nowszego.')}{' '}
                   {options.nodeVersion && (major !== undefined && major < NPM_NODE_MIN
                     ? <span className="install-warn">{tr('Wykryty Node.js {version} jest starszy niż 22, instalacja może się nie udać.', { version: options.nodeVersion })}</span>
                     : tr('Wykryto Node.js {version}.', { version: options.nodeVersion }))}
-                </div>
+                </p>
               )}
             </>
           )}
-          {refusal && <div className="auth-status bad"><span>{refusalText(refusal)}</span></div>}
-        </div>
+          {refusal && <Callout tone="danger">{refusalText(refusal)}</Callout>}
+        </>
       )}
 
       {status !== 'choose' && (
         <>
-          {status === 'running' && <div className="auth-note muted">{tr('Postęp widać w terminalu poniżej. Nie zamykaj okna, dopóki instalacja trwa.')}</div>}
-          {ranCommand && <div className="install-ran"><code className="install-cmd">{ranCommand}</code></div>}
+          {status === 'running' && <p className="auth-note">{tr('Postęp widać w terminalu poniżej. Nie zamykaj okna, dopóki instalacja trwa.')}</p>}
+          {ranCommand && <code className="install-cmd">{ranCommand}</code>}
           <div data-testid="auth-terminal" className="auth-terminal" ref={container} />
-          {status === 'running' && <div className="auth-status wait"><RefreshIcon spinning /><span>{updating ? tr('Aktualizuję {name}…', { name }) : tr('Instaluję {name}…', { name })}</span></div>}
-          {live?.status === 'succeeded' && (
-            <div className="install-result">
-              <div className="auth-status ok"><span>{doneText(live.version)}</span></div>
-              {then && <div className="auth-status wait"><RefreshIcon spinning /><span>{tr('Za chwilę uruchomi się logowanie…')}</span></div>}
-              {cli === 'claude' && method === 'native' && live.dir && (
-                <div className="install-pathnote muted">
-                  <span>{tr('Aby używać „{command}” także w innych terminalach, dodaj katalog {dir} do PATH.', { command, dir: live.dir })}</span>
-                  <button className="btn small" onClick={() => copyDir(live.dir as string)}>{copied ? tr('Skopiowano') : tr('Kopiuj katalog')}</button>
-                </div>
-              )}
-            </div>
-          )}
-          {live?.status === 'failed' && (
-            <div className="install-result">
-              <div className="auth-status bad"><span><strong>{updating ? tr('Aktualizacja nie powiodła się') : tr('Instalacja nie powiodła się')}.</strong> {reasonText(live.reason, live.dir)}</span></div>
-              {live.reason === 'notOnPath' && live.dir && (
-                <div className="install-pathnote muted">
-                  <code className="install-cmd inline">{live.dir}</code>
-                  <button className="btn small" onClick={() => copyDir(live.dir as string)}>{copied ? tr('Skopiowano') : tr('Kopiuj katalog')}</button>
-                </div>
-              )}
-            </div>
-          )}
+          <div className="auth-status" role="status">
+            {status === 'running' && <span className="auth-wait"><Spinner />{updating ? tr('Aktualizuję {name}…', { name }) : tr('Instaluję {name}…', { name })}</span>}
+            {live?.status === 'succeeded' && <Callout tone="ok">{doneText(live.version)}</Callout>}
+            {live?.status === 'succeeded' && then && <span className="auth-wait"><Spinner />{tr('Za chwilę uruchomi się logowanie…')}</span>}
+            {live?.status === 'failed' && <Callout tone="danger" title={updating ? tr('Aktualizacja nie powiodła się') : tr('Instalacja nie powiodła się')}>{reasonText(live.reason, live.dir)}</Callout>}
+          </div>
+          {live?.status === 'succeeded' && cli === 'claude' && method === 'native' && live.dir
+            && pathNote(live.dir, <span>{tr('Aby używać „{command}” także w innych terminalach, dodaj katalog {dir} do PATH.', { command, dir: live.dir })}</span>)}
+          {live?.status === 'failed' && live.reason === 'notOnPath' && live.dir && pathNote(live.dir, <code className="install-cmd">{live.dir}</code>)}
         </>
       )}
-
-      <div data-testid="dialog-install-foot" className="modal-foot">
-        {status === 'choose' && (
-          <>
-            {!manual && <button data-testid="dialog-install-instructions" className="btn" onClick={() => showCliInstructions(cli)}>{tr('Pokaż instrukcję')}</button>}
-            <button data-testid="dialog-install-cancel" className="btn" onClick={closeInstall}>{tr('Anuluj')}</button>
-            {manual
-              ? <Button variant="primary" icon="external" testId="dialog-install-open-page" onClick={() => showCliInstructions(cli)}>{tr('Otwórz stronę instalacji')}</Button>
-              : <button data-testid="dialog-install-install" className="btn primary install-go" disabled={!method || starting || !options} onClick={() => method && void begin(method)}>{starting ? tr('Sprawdzam…') : tr('Zainstaluj')}</button>}
-          </>
-        )}
-        {status === 'running' && <button data-testid="dialog-install-stop" className="btn install-stop" onClick={() => void requestClose()}>{tr('Przerwij instalację')}</button>}
-        {live?.status === 'succeeded' && (
-          <>
-            <button data-testid="dialog-install-cancel" className="btn" onClick={closeInstall}>{tr('Zamknij')}</button>
-            {(needsLogin || !!then) && <button data-testid="dialog-install-login" className="btn primary install-login" onClick={login}>{tr('Zaloguj się do {name}', { name })}</button>}
-            {needsSignIn && <Button variant="primary" testId="dialog-install-login" onClick={signIn}>{tr('Zaloguj się do {name}', { name })}</Button>}
-          </>
-        )}
-        {live?.status === 'failed' && (
-          <>
-            <button data-testid="dialog-install-instructions" className="btn" onClick={() => showCliInstructions(cli)}>{tr('Pokaż instrukcję')}</button>
-            {live.reason === 'notOnPath' && <button data-testid="dialog-install-recheck" className="btn" onClick={() => void recheck()}>{tr('Sprawdź ponownie')}</button>}
-            {!updating && <button data-testid="dialog-install-choose-another" className="btn" onClick={chooseAnother}>{tr('Wybierz inny sposób')}</button>}
-            <button data-testid="dialog-install-cancel" className="btn" onClick={closeInstall}>{tr('Zamknij')}</button>
-            {method && !updating && <button data-testid="dialog-install-retry" className="btn primary install-retry" onClick={() => void begin(method)}>{tr('Spróbuj ponownie')}</button>}
-          </>
-        )}
-      </div>
-    </div>
+    </Dialog>
   );
 }

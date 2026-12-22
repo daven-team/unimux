@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react';
 import { useClearWhenHidden, useReportDirty, withoutPaneGuard } from './paneVisibility';
 import { hostFormDirty, hostToDraft, READ_ONLY_VAULT_HINT, validateHostDraft, type HostDraftField, type SshHostDraft } from '../../../../shared/ssh';
 import type { SshIdentity } from '../../../../shared/sshIdentity';
-import { addSshHost, uid, updateSshHost } from '../../../../shared/state';
+import { addSshHost, PROJECT_COLORS, uid, updateSshHost } from '../../../../shared/state';
 import type { MessageKey } from '../../../../shared/i18n';
 import { showTerminalTabs } from '../../files';
 import { useI18n } from '../../i18n';
@@ -14,12 +14,12 @@ import { toast, update, useStore } from '../../store';
 import { useSshStore } from '../../sshStore';
 import { confirmRemoveSshHost, openHostInCell, showSshDetail } from '../../ssh';
 import { ColorPicker } from '../ColorPicker';
-import { IChevron, IFolder, IServer, ITag } from '../icons';
+import { Button, Checkbox, Chip, Icon, Input, Textarea } from '../../ui';
 import { IconInput, IdentityChip, KeyField, PasswordField, UsernameField } from './CredentialFields';
+import { SshThemeSelect } from './SshThemePicker';
 
 /** The colour the palette opens with while the host has none (the tile itself stays neutral then). */
-const PALETTE_START = '#60a5fa';
-import { SshThemeSelect } from './SshThemePicker';
+const PALETTE_START = PROJECT_COLORS[0];
 
 export function HostEditor({ paneId, hostId }: { paneId: string; hostId?: string }) {
   const { tr } = useI18n();
@@ -105,33 +105,33 @@ export function HostEditor({ paneId, hostId }: { paneId: string; hostId?: string
       <section className="ssh-he-card" aria-label={tr('Adres')}>
         <h3>{tr('Adres')}</h3>
         <div className="ssh-he-row">
-          <ColorPicker value={draft.color ?? PALETTE_START} label={tr('Kolor')} swatch={<IServer />}
+          <ColorPicker value={draft.color ?? PALETTE_START} label={tr('Kolor')} swatch={<Icon name="server" />}
             swatchClassName={`ssh-icon-tile${draft.color ? '' : ' uncolored'}`}
             onChange={(color) => set({ color })} onClear={draft.color ? () => set({ color: undefined }) : undefined} />
-          <input className="input" data-field="address" value={draft.address} spellCheck={false} autoFocus={!host}
-            placeholder={tr('IP lub nazwa hosta')} aria-label={tr('Adres')} onChange={(e) => set({ address: e.target.value })} />
+          <Input data-field="address" value={draft.address} autoFocus={!host}
+            placeholder={tr('IP lub nazwa hosta')} aria-label={tr('Adres')} onChange={(value) => set({ address: value })} />
         </div>
         {field('address')}
       </section>
       <section className="ssh-he-card" aria-label={tr('Ogólne')}>
         <h3>{tr('Ogólne')}</h3>
-        <input className="input" data-field="label" value={draft.label} maxLength={80} placeholder={tr('Etykieta')} aria-label={tr('Etykieta')}
-          onChange={(e) => set({ label: e.target.value })} />
-        <IconInput icon={<IFolder />}>
-          <input className="input" data-field="group" list={`${paneId}-groups`} value={draft.group} maxLength={60} placeholder={tr('Grupa')} aria-label={tr('Grupa')}
-            onChange={(e) => set({ group: e.target.value })} />
+        <Input data-field="label" value={draft.label} maxLength={80} placeholder={tr('Etykieta')} aria-label={tr('Etykieta')}
+          onChange={(value) => set({ label: value })} />
+        <IconInput icon="folder">
+          <Input data-field="group" list={`${paneId}-groups`} value={draft.group} maxLength={60} placeholder={tr('Grupa')} aria-label={tr('Grupa')}
+            onChange={(value) => set({ group: value })} />
           <datalist id={`${paneId}-groups`}>{groups.map((g) => <option key={g} value={g} />)}</datalist>
         </IconInput>
-        <IconInput icon={<ITag />} className="ssh-he-tags">
-          {draft.tags.map((t) => <span key={t} className="ssh-tag">{t}<button type="button" aria-label={tr('Usuń')} onClick={() => set({ tags: draft.tags.filter((x) => x !== t) })}>×</button></span>)}
-          <input className="input" value={tag} maxLength={24} placeholder={draft.tags.length ? '' : tr('Tagi')} aria-label={tr('Tagi')}
+        <IconInput icon="tag" className="ssh-he-tags">
+          {draft.tags.map((t) => <Chip key={t} data-tag={t} onRemove={() => set({ tags: draft.tags.filter((x) => x !== t) })}>{t}</Chip>)}
+          <input value={tag} maxLength={24} placeholder={draft.tags.length ? '' : tr('Tagi')} aria-label={tr('Tagi')}
             onChange={(e) => setTag(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTag(); } }} onBlur={addTag} />
         </IconInput>
       </section>
       <section className="ssh-he-card" aria-label={tr('Dane logowania')}>
         <label className="ssh-he-port">
           <span>{tr('SSH na porcie')}</span>
-          <input className="input" data-field="port" value={draft.port} inputMode="numeric" placeholder="22" maxLength={5} aria-label={tr('Port')} onChange={(e) => set({ port: e.target.value })} />
+          <Input data-field="port" value={draft.port} inputMode="numeric" placeholder="22" maxLength={5} aria-label={tr('Port')} onChange={(value) => set({ port: value })} />
         </label>
         {field('port')}
         <div className="ssh-he-sep" />
@@ -143,19 +143,17 @@ export function HostEditor({ paneId, hostId }: { paneId: string; hostId?: string
           <KeyField keyId={draft.keyId} onChange={(keyId) => set({ keyId })} />
         </>}
         <div className="ssh-he-sep" />
-        <button type="button" data-testid="ssh-he-more" className="ssh-he-more" aria-expanded={more} onClick={() => setMore((v) => !v)}>
-          {tr(more ? 'Pokaż mniej' : 'Pokaż więcej')}<span className={more ? 'ssh-he-chev up' : 'ssh-he-chev'}><IChevron /></span>
-        </button>
+        <Button variant="ghost" size="sm" iconRight="chevron-down" testId="ssh-he-more" className="ssh-he-more" aria-expanded={more} onClick={() => setMore((v) => !v)}>{tr(more ? 'Pokaż mniej' : 'Pokaż więcej')}</Button>
         {more && (
           <div className="ssh-he-more-body">
-            <textarea className="input mono" data-field="startupCommand" rows={3} value={draft.startupCommand} spellCheck={false}
-              placeholder={tr('Polecenie startowe')} aria-label={tr('Polecenie startowe')} onChange={(e) => set({ startupCommand: e.target.value })} />
+            <Textarea className="ssh-mono-input" data-field="startupCommand" rows={3} value={draft.startupCommand} spellCheck={false}
+              placeholder={tr('Polecenie startowe')} aria-label={tr('Polecenie startowe')} onChange={(value) => set({ startupCommand: value })} />
             {field('startupCommand')}
-            <label className="check"><input type="checkbox" data-field="reconnectOnStart" checked={draft.reconnectOnStart} onChange={(e) => set({ reconnectOnStart: e.target.checked })} />{tr('Łącz ponownie po uruchomieniu aplikacji')}</label>
-            <label className="check"><input type="checkbox" data-field="sftpSudo" checked={draft.sftpSudo === true} onChange={(e) => set({ sftpSudo: e.target.checked })} />{tr('Uruchamiaj SFTP przez sudo')}</label>
+            <Checkbox data-field="reconnectOnStart" checked={draft.reconnectOnStart} onChange={(on) => set({ reconnectOnStart: on })} label={tr('Łącz ponownie po uruchomieniu aplikacji')} />
+            <Checkbox data-field="sftpSudo" checked={draft.sftpSudo === true} onChange={(on) => set({ sftpSudo: on })} label={tr('Uruchamiaj SFTP przez sudo')} />
             {draft.sftpSudo && <>
-              <input className="input mono" data-field="sftpCommand" value={draft.sftpCommand ?? ''} spellCheck={false} maxLength={512} placeholder="sudo -n /usr/lib/openssh/sftp-server"
-                aria-label={tr('Polecenie serwera SFTP')} title={tr('Polecenie serwera SFTP')} onChange={(e) => set({ sftpCommand: e.target.value })} />
+              <Input className="ssh-mono-input" data-field="sftpCommand" value={draft.sftpCommand ?? ''} maxLength={512} placeholder="sudo -n /usr/lib/openssh/sftp-server"
+                aria-label={tr('Polecenie serwera SFTP')} title={tr('Polecenie serwera SFTP')} onChange={(value) => set({ sftpCommand: value })} />
               {field('sftpCommand')}
             </>}
             <SshThemeSelect value={draft.theme} onChange={(theme) => set({ theme })} />
@@ -163,10 +161,10 @@ export function HostEditor({ paneId, hostId }: { paneId: string; hostId?: string
         )}
       </section>
       <div className="ssh-actions">
-        <button type="submit" data-testid="ssh-editor-primary" className="btn primary">{tr('Zapisz')}</button>
-        <button type="button" className="btn" onClick={() => void save(true)}>{tr('Zapisz i połącz')}</button>
+        <Button variant="primary" type="submit" testId="ssh-editor-primary">{tr('Zapisz')}</Button>
+        <Button onClick={() => void save(true)}>{tr('Zapisz i połącz')}</Button>
         <span className="grow" />
-        <button type="button" className="btn danger" onClick={() => void remove()}>{tr('Usuń host')}</button>
+        <Button variant="danger" onClick={() => void remove()}>{tr('Usuń host')}</Button>
       </div>
     </form>
   );

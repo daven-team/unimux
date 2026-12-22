@@ -187,6 +187,7 @@ tar = { version = "0.4.46", default-features = false }
 minisign = "0.10.0"
 # AG-5: ACP client (spike S3), exact pin because the crate pins its schema crate exactly and breaks APIs across majors.
 agent-client-protocol = "=5.9.0"
+serde_yaml_ng = "0.10.0" # AD-1.1: agent frontmatter
 
 # G7: regress with V8's Annex B case-insensitive classes and other fixes (vendor/regress/Cargo.toml lists the patches).
 [patch.crates-io]

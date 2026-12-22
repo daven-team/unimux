@@ -1,76 +1,36 @@
-/* Scoped explorer and editor styling; shared shell styles remain independent. */
-/* The header reads like a pane title: the project name small and upper case, thin 16 px icon buttons. */
-.file-workspace-explorer .explorer-heading {
-  min-height: 34px;
-  gap: 6px;
-  padding: 3px 8px 3px 12px;
-  border: 0;
-}
-.file-workspace-explorer .explorer-heading .picon {
-  width: 16px;
-  height: 16px;
-  border-radius: 4px;
-  font-size: 10px;
-}
-.file-workspace-explorer .explorer-project {
-  color: #c5cbd3;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: .04em;
-  text-transform: uppercase;
-}
-.explorer-heading-actions {
-  display: flex;
-  align-items: center;
-  gap: 1px;
-  flex: none;
-}
-.file-workspace-explorer .explorer-heading-actions .btn {
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  color: #a4acb8;
-}
-.file-workspace-explorer .explorer-heading-actions .btn:hover {
-  color: var(--text);
-  background: var(--bg-hover);
-}
-.file-workspace-explorer .explorer-heading-actions svg { width: 16px; height: 16px; }
-.file-workspace-explorer .explorer-heading-actions .ui-refresh-icon svg { stroke-width: 1.25px; }
+/* The Files panel, the file tabs and the file preview dialog; the shared shell styles stay independent. */
 .file-workspace-explorer .explorer-tree { padding: 0; overflow-x: hidden; overflow-y: auto; }
 /* Rows: every row starts with a 16 px twistie slot (a chevron, or empty for a file) so files line up with folders; the
    slot overlaps the gap by 2 px, leaving 4 px before the icon. Row height and offsets are whole pixels, so the icons land
    on the pixel grid. */
-.file-workspace-explorer .file-entry { gap: 6px; padding-right: 12px; }
+.file-workspace-explorer .file-entry { gap: var(--space-3); padding-right: var(--space-5); }
 .file-workspace-explorer .tree-chevron, .file-workspace-explorer .tree-twistie { flex: none; width: 16px; height: 16px; margin-right: -2px; }
-.file-workspace-explorer .tree-chevron { color: #8b939e; transform: none; }
+.file-workspace-explorer .tree-chevron { color: var(--text-muted); transform: none; }
 .file-workspace-explorer .tree-chevron.open { transform: rotate(90deg); }
-.file-workspace-explorer .file-entry:hover .tree-chevron, .file-workspace-explorer .file-entry.selected .tree-chevron { color: var(--text); }
+.file-workspace-explorer .file-entry:hover .tree-chevron, .file-workspace-explorer .file-entry.selected .tree-chevron { color: var(--text-primary); }
 .file-workspace-explorer .file-rename { height: 20px; }
 /* Dependency and build output folders (node_modules, out, release) and what is inside them: dimmed, as in Cursor. */
-.file-workspace-explorer .file-entry.ignored { color: var(--muted); }
-.file-workspace-explorer .file-entry.ignored:is(:hover, :focus-visible, .selected) { color: var(--text-2); }
+.file-workspace-explorer .file-entry.ignored { color: var(--text-muted); }
+.file-workspace-explorer .file-entry.ignored:is(:hover, :focus-visible, .selected) { color: var(--text-secondary); }
 .file-workspace-explorer .file-entry.ignored :is(.file-type-icon, .explorer-folder-icon) { opacity: .6; }
 /* The tree is a virtual list: fixed-height rows placed absolutely, only the rows in view exist. */
-.tree-rows { position: relative; margin-bottom: 12px; }
+.tree-rows { position: relative; margin-bottom: var(--space-5); }
 .tree-rows > .file-entry, .tree-rows > .tree-row-message, .tree-sticky-rows > .file-entry { position: absolute; left: 0; right: 0; width: auto; }
-/* Sticky scroll: the parent folders of the first visible row stay pinned at the top. */
-.tree-sticky { position: sticky; top: 0; z-index: 3; height: 0; }
-.tree-sticky-rows { position: absolute; top: 0; left: 0; right: 0; overflow: hidden; background: var(--bg-1); box-shadow: 0 4px 6px -3px rgba(0, 0, 0, .7); }
-.tree-sticky-rows > .file-entry { z-index: 1; background: var(--bg-1); }
+/* Sticky scroll: the parent folders of the first visible row stay pinned at the top, opaque over the rows that scroll under them
+   (the hover and selection fills are translucent, so they lie over the panel's own colour). */
+.tree-sticky { position: sticky; top: 0; z-index: var(--z-sticky); height: 0; }
+.tree-sticky-rows { position: absolute; top: 0; left: 0; right: 0; overflow: hidden; background: var(--surface-sidebar); box-shadow: 0 1px 0 var(--border-subtle); }
+.tree-sticky-rows > .file-entry { z-index: 1; background: var(--surface-sidebar); }
 .tree-sticky-rows > .file-entry:last-child { z-index: 0; }
-.tree-sticky-rows > .file-entry:hover { background: var(--bg-hover); }
-.tree-sticky-rows > .file-entry.selected { background: color-mix(in srgb, var(--btn-primary-bg) 18%, var(--bg-1)); }
+.tree-sticky-rows > .file-entry:hover { background: linear-gradient(var(--surface-hover), var(--surface-hover)) var(--surface-sidebar); }
+.tree-sticky-rows > .file-entry.selected { background: linear-gradient(var(--accent-soft), var(--accent-soft)) var(--surface-sidebar); }
 /* Indent guides: one thin line per parent level under that level's chevron (deep levels are packed closer, see shared/treeRows.ts). */
 .tree-guides { position: absolute; top: 0; bottom: 0; left: 0; width: 0; pointer-events: none; }
-.tree-guides > span { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255, 255, 255, .1); }
-.file-entry:hover .tree-guides > span, .file-entry.selected .tree-guides > span { background: rgba(255, 255, 255, .17); }
-.tree-row-message { display: flex; align-items: center; gap: 8px; padding-top: 0; padding-bottom: 0; white-space: nowrap; overflow: hidden; }
+.tree-guides > span { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border-subtle); }
+.file-entry:hover .tree-guides > span, .file-entry.selected .tree-guides > span { background: var(--text-muted); }
+.tree-row-message { display: flex; align-items: center; gap: var(--space-4); padding-top: 0; padding-bottom: 0; white-space: nowrap; overflow: hidden; }
 .tree-row-message.error { flex-direction: row; align-items: center; }
 .tree-row-message .tree-message-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.tree-row-message .btn.small { flex: none; height: 20px; }
 .file-type-icon, .explorer-folder-icon {
   display: inline-flex;
   align-items: center;
@@ -80,19 +40,20 @@
   flex: none;
 }
 .file-type-icon svg, .explorer-folder-icon svg { display: block; flex: none; }
-.explorer-folder-icon { color: #a9b1bc; }
-.explorer-folder-icon.open { color: #c3cad3; }
-/* Git change inside a folder: a dot on the folder's corner (colours of .git-dot). */
-.folder-dot { fill: var(--muted); }
-.folder-dot.add { fill: #4ade80; }
-.folder-dot.mod { fill: #f5b942; }
-.folder-dot.del { fill: #f87171; }
-.folder-dot.ren { fill: #60a5fa; }
+.explorer-folder-icon { color: var(--text-secondary); }
+.explorer-folder-icon.open { color: var(--text-primary); }
+/* Git change inside a folder: a dot on the folder's corner. */
+.folder-dot { fill: var(--text-muted); }
+.folder-dot.add { fill: var(--status-ok); }
+.folder-dot.mod { fill: var(--status-warning); }
+.folder-dot.del { fill: var(--status-danger); }
+.folder-dot.ren { fill: var(--status-info); }
 /* File tabs: the icon at the 16 px it is drawn for (a smaller box would scale it and blur it). */
 .workspace-tabs .tab-type-icon:has(> .file-type-icon) { width: 16px; height: 16px; }
 .workspace-tabs .tab-type-icon .file-type-icon svg { width: 16px; height: 16px; }
 .files-panel > .side-footer { border-top: 0; }
 
+/* A file tab: the toolbar, its notices and the view under them, all on the card surface the active tab has. */
 .file-workspace-editor {
   display: flex;
   flex-direction: column;
@@ -101,27 +62,25 @@
   min-height: 0;
   height: 100%;
   overflow: hidden;
-  background: var(--bg);
+  background: var(--surface-card);
   container-type: inline-size;
 }
-.file-workspace-editor .file-editor-toolbar,
-.file-workspace-preview .file-editor-toolbar {
+.file-editor-toolbar {
   display: flex;
   align-items: center;
   flex: none;
   min-width: 0;
-  min-height: 34px;
-  gap: 10px;
-  padding: 3px 10px 3px 14px;
-  border: 0;
-  background: var(--bg);
-  font-size: 12px;
+  min-height: var(--panel-head-h);
+  gap: var(--space-4);
+  padding: var(--space-1) var(--space-4) var(--space-1) var(--space-6);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
 }
-.file-breadcrumb { flex: 1; min-width: 0; overflow: hidden; color: #c7ced8; }
+.file-breadcrumb { flex: 1; min-width: 0; overflow: hidden; color: var(--text-secondary); }
 .file-breadcrumb ol {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--space-2);
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -130,35 +89,37 @@
 .file-breadcrumb li {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--space-2);
   flex: 0 1 auto;
   min-width: 0;
   max-width: 160px;
-  line-height: 24px;
+  line-height: var(--control-h-sm);
 }
-.file-breadcrumb li:last-child { flex: 0 1 auto; max-width: none; color: #e0e5ec; }
+.file-breadcrumb li:last-child { flex: 0 1 auto; max-width: none; color: var(--text-primary); }
 .file-breadcrumb li:not(:last-child) { flex-shrink: 2; }
 .breadcrumb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.breadcrumb-chevron { flex: none; color: #909aaa; }
-.editor-save-status { flex: none; color: #9ba4b1; font-size: 10.5px; white-space: nowrap; }
-.editor-save-status.dirty { color: #d6ba7d; }
-.file-editor-actions { display: flex; align-items: center; gap: 3px; flex: none; }
-.file-editor-toolbar .btn {
-  height: 25px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: #a4acb8;
-}
-.file-editor-toolbar .btn.icon { width: 25px; padding: 0; }
-.file-editor-toolbar .btn:hover { color: #e0e5ec; background: var(--bg-hover); }
-.file-editor-toolbar .btn.active { color: #a5c9fa; background: var(--accent-soft); }
-.file-editor-toolbar .btn.save-dirty { color: #d6ba7d; }
-.file-editor-toolbar .btn:disabled { opacity: .4; }
-.file-editor-toolbar .markdown-view-toggle { display: flex; gap: 2px; margin-right: 5px; }
-.file-editor-toolbar .markdown-view-toggle .btn { padding: 0 7px; font-size: 11px; }
+.breadcrumb-chevron { flex: none; color: var(--text-muted); }
+.editor-save-status { flex: none; color: var(--text-secondary); font-size: var(--text-xs); white-space: nowrap; }
+.editor-save-status.dirty { color: var(--status-warning); }
+.file-editor-actions { display: flex; align-items: center; gap: var(--space-1); flex: none; }
+.file-editor-actions .markdown-view-toggle { flex: none; margin-right: var(--space-2); }
+/* The narrow menu button that belongs to the split button at its left. */
+.ui-icon-button.split-more { width: var(--space-6); margin-left: calc(-1 * var(--space-1)); }
+
+/* The notices above the text: a changed file, a lost connection, an error. */
+.file-notice { flex: none; padding: 0 var(--space-5) var(--space-4); }
+.file-notice-text { white-space: pre-wrap; }
+.file-notice-actions { display: contents; }
+/* A line that says which part of a file a view shows. */
+.preview-notice { flex: none; padding: var(--space-3) var(--space-6); border-bottom: 1px solid var(--border-subtle); color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
+.file-preview-message { flex: 1; display: flex; align-items: center; justify-content: center; gap: var(--space-4); padding: var(--space-8); color: var(--text-secondary); text-align: center; line-height: 1.6; }
+.file-preview-message.is-error { color: var(--status-danger); }
+/* A file the editor cannot show: centred in the free space of the tab. */
+.ui-empty-state.file-unshown { margin-top: auto; margin-bottom: auto; }
+.file-editor-foot { display: flex; flex: none; flex-wrap: wrap; gap: var(--space-4); padding: var(--space-5) var(--space-6); border-top: 1px solid var(--border-subtle); }
+.file-conflict-diff { flex: 1; min-height: 0; overflow: auto; }
+.code-editor { flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .file-workspace-code .cm-editor { border: 0; }
-.file-workspace-preview .file-content { background: var(--bg); }
 
 @container (max-width: 520px) {
   .file-workspace-editor .editor-save-status {
@@ -168,23 +129,26 @@
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .file-workspace-editor .file-editor-toolbar { gap: 5px; padding-left: 10px; }
-  .file-workspace-editor .markdown-view-toggle .btn { padding: 0 5px; font-size: 10px; }
+  .file-workspace-editor .file-editor-toolbar { gap: var(--space-2); padding-left: var(--space-4); }
+  .file-workspace-editor .markdown-view-toggle .ui-segmented__option { padding: 0 var(--space-3); font-size: var(--text-xs); }
   .file-workspace-editor .file-breadcrumb li:not(:last-child) { max-width: 80px; }
 }
 
-/* A file changed on disk while the tab has unsaved edits: the notice and its three choices. */
-.file-disk-conflict { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
-.file-disk-conflict-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
-.file-conflict-diff { flex: 1; min-height: 0; overflow: auto; }
 /* A remote tab connecting for a save or reload (0.9.9): the busy line, or the host's login question inside the tab. */
-.remote-connecting { display: flex; align-items: center; gap: 8px; }
-.remote-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
-.remote-notice-actions { display: flex; gap: 6px; margin-left: auto; }
-.remote-connecting-ring { width: 12px; height: 12px; flex: none; border-radius: 50%; border: 2px solid #ffffff22; border-top-color: var(--text-2); }
-.remote-login { display: flex; justify-content: center; padding: 16px; border-bottom: 1px solid var(--border); }
-.remote-login-card { width: 100%; max-width: 440px; padding: 14px; background: #181818; border: 1px solid #ffffff12; border-radius: 10px; }
-.remote-login.danger .remote-login-card { border-color: #ef4444; }
+.remote-connecting { display: flex; align-items: center; gap: var(--space-4); }
+.remote-login { display: flex; flex: none; justify-content: center; padding: var(--space-6); border-bottom: 1px solid var(--border-subtle); }
+.remote-login-card { box-sizing: border-box; width: 100%; max-width: 440px; padding: var(--space-5); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-popover); }
+.remote-login.danger .remote-login-card { border-color: var(--status-danger); }
 .remote-login-card .input { width: 100%; box-sizing: border-box; }
+
+/* The preview of a file (FilePreview.tsx): a tall dialog whose text runs to its edges and scrolls. */
+.ui-dialog.file-workspace-preview { height: 72vh; }
+.file-workspace-preview > .ui-dialog__header { padding-bottom: var(--space-3); }
+.file-workspace-preview > .ui-dialog__body { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.file-workspace-preview > .ui-dialog__footer { padding-top: var(--space-5); border-top: 1px solid var(--border-subtle); }
+.file-workspace-preview .file-preview-copy { margin-right: auto; }
+.file-content { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: var(--space-6); border-top: 1px solid var(--border-subtle); background: var(--surface-card); color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.6; tab-size: 2; white-space: pre; user-select: text; }
+.file-content.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.file-content-empty { color: var(--text-muted); }
 
 /* The preview tab in the top strip (its name in italics): titleBar.css. */

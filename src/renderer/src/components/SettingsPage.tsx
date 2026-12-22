@@ -7,10 +7,8 @@ import { useFeatureFlags } from '../features';
 import { useI18n } from '../i18n';
 import { orderedSettingsSections, type SettingsSectionDef, type SettingsSectionId } from '../settings/registry';
 import { SettingsSearch } from '../settings/SettingsSearch';
-import '../settings/settings.css';
 import { useStore } from '../store';
 import { Icon, Skeleton } from '../ui';
-import { TSettings } from './icons';
 import { SettingsSectionContext } from './SettingRow';
 
 const GROUP_TITLE: Record<SettingsSectionDef['group'], MessageKey> = { app: 'Aplikacja', agents: 'Agenci', connections: 'Połączenia' };
@@ -110,7 +108,7 @@ export function SettingsPage() {
 
   return <div data-testid="settings-page" className="settings-page">
     <nav data-testid="settings-nav" className="settings-nav" aria-label={tr('Ustawienia')}>
-      <div className="settings-nav-title"><TSettings />{tr('Ustawienia')}</div>
+      <div className="settings-nav-title"><Icon name="settings" size={14} />{tr('Ustawienia')}</div>
       <SettingsSearch sections={sections} query={query} onQuery={search} resultsIn={content} onOpen={openHit} />
       <div role="tablist" aria-label={tr('Ustawienia')} aria-orientation="vertical">
         {sections.map((section, index) => <Fragment key={section.id}>
@@ -118,7 +116,6 @@ export function SettingsPage() {
           <button type="button" role="tab" data-testid={`settings-section-${section.id}`}
             id={`${settingsId}-section-${section.id}`} aria-controls={`${settingsId}-content`} aria-selected={!searching && section === current}
             tabIndex={section === current ? 0 : -1} ref={(element) => { sectionRefs.current[index] = element; }}
-            className={!searching && section === current ? 'on' : ''}
             onClick={() => selectSection(section.id)}
             onKeyDown={(event) => {
               const next = event.key === 'ArrowDown' ? (index + 1) % sections.length

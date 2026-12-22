@@ -4,11 +4,14 @@ import type { Project, ProjectFileEntry } from '../../../shared/types';
 import { setUi, toast } from '../store';
 import { focusFileEditor, openFile, treeOpen } from '../files';
 import { openBesideGrid } from '../splitView';
-import { openMenu } from './ContextMenu';
-import { IArrowLeft, ICollapseAll, IEdit, IExpandAll, IFile, IFolder, ILink, IPrompt, ISearch, ISplit, IView } from './icons';
-import { ICodeEditor, ICopy, IDuplicate, IPaste, IRefresh, IScissors, ITrash } from './menuIcons';
+import { Button } from '../ui/Button';
+import { openMenu, openMenuAt } from '../ui/ContextMenu';
+import { cx } from '../ui/cx';
+import { IconButton } from '../ui/IconButton';
+import { PanelToolbar } from '../ui/Panel';
+import { useHoldBusy } from '../ui/Spinner';
+import type { MenuItem } from '../ui/types';
 import { FileIcon, FolderIcon, TreeChevron } from './FileIcon';
-import { RefreshIcon, useHoldBusy } from './Spinner';
 import { refreshGitBadges, useGitBadgeSync, useProjectBadges } from '../git/gitBadges';
 import { badgeFor } from '../../../shared/gitBadges';
 import { ProjectIconView } from './ProjectIcon';
@@ -26,6 +29,7 @@ import { onTurnRefresh, refreshMatches } from '../turnRefresh';
 import {
   flattenTree, inIgnoredFolder, indentFor, indentGuides, scrollToShow, scrollTopForPinned, stabilizeRows, stickyIndent, stickyRows, TWISTIE, visibleRange, type TreeRow,
 } from '../../../shared/treeRows';
+import './projectExplorer.css';
 
 export const fullProjectPath = (root: string, relative: string) =>
   projectPath(root, relative, window.mc.platform);
@@ -178,7 +182,7 @@ const TreeEntryRow = memo(function TreeEntryRow({ entry, depth, open, pos, size,
       {folder ? <span data-testid="tree-chevron" className={`tree-chevron ${open ? 'open' : ''}`}><TreeChevron /></span> : <span className="tree-twistie" />}
       {folder ? <FolderIcon open={open} dot={dot} /> : <FileIcon name={entry.name} />}
       <span data-testid="explorer-name" className="file-name">{entry.name}</span>
-      {entry.kind === 'symlink' && <span className="muted">↗</span>}
+      {entry.kind === 'symlink' && <span className="tree-link-mark">↗</span>}
       {letter && <span data-testid="explorer-git-letter" className={`file-git git-letter ${letterClass ?? ''}`} title={letterTitle}>{letter}</span>}
     </button>
   );
@@ -194,7 +198,7 @@ function TreeMessageRow({ row, top, actions }: { row: Extract<TreeRow, { type: '
     <div data-testid="explorer-message" className={`tree-message tree-row-message ${row.message === 'error' ? 'error' : ''}`} style={{ top, height: TREE_ROW_HEIGHT, paddingLeft: indentFor(row.depth) + TWISTIE + 4 }} role="none" title={text}>
       <Guides depth={row.depth} />
       <span className="tree-message-text">{text}</span>
-      {row.message === 'error' && <button className="btn small" onClick={() => actions.current.retry(row.dir)}>{tr('Spróbuj ponownie')}</button>}
+      {row.message === 'error' && <Button variant="link" size="sm" className="tree-message-retry" onClick={() => actions.current.retry(row.dir)}>{tr('Spróbuj ponownie')}</Button>}
     </div>
   );
 }
@@ -429,34 +433,42 @@ export function ProjectExplorer({ project }: { project: Project }) {
       const multi = targets.length > 1;
       const { shown, more } = summarizeNames(targets.map(baseName), 3);
       const canPaste = !!clipboard && clipboard.projectId === project.id;
-      openMenu(e.clientX, e.clientY, [
+      // Only for one item: what opens it, what is made next to it, its name and its paths.
+      const open: MenuItem[] = folder
+        ? [{ id: 'fold', label: expanded.has(entry.path) ? tr("Zwiń folder") : tr("Rozwiń folder"), icon: 'folder', onSelect: () => toggleFolder(project.id, entry.path) }]
+        : [
+          { id: 'preview', label: tr("Podgląd pliku"), icon: 'eye', onSelect: () => void openFile(project.id, entry.path, 'preview') },
+          { id: 'beside', label: tr('Otwórz obok gridu'), icon: 'split', onSelect: () => { void openFile(project.id, entry.path, 'keep'); openBesideGrid(); } },
+          { id: 'editor', label: tr("Otwórz w edytorze"), icon: 'code-editor', onSelect: () => window.mc.openInEditor(fullPath) },
+        ];
+      const single: MenuItem[] = [
+        ...open,
+        { id: 'reveal', label: tr("Pokaż w menedżerze plików"), icon: 'folder', onSelect: () => window.mc.revealPath(fullPath) },
+        { separator: true },
+        { id: 'new-file', label: tr("Nowy plik") + '…', icon: 'file', onSelect: () => void createEntry(project.id, dir, 'file') },
+        { id: 'new-folder', label: tr("Nowy folder") + '…', icon: 'folder', onSelect: () => void createEntry(project.id, dir, 'directory') },
+      ];
+      const rename: MenuItem = { id: 'rename', label: tr("Zmień nazwę"), icon: 'edit', shortcut: shortcutText('tree.rename') || undefined, onSelect: () => { showRow(entry.path, false); startRename(entry.path); } };
+      const paths: MenuItem[] = [
+        { separator: true },
+        { id: 'copy-path', label: tr("Kopiuj ścieżkę"), icon: 'link', onSelect: () => window.mc.clipboardWrite(fullPath) },
+        { id: 'copy-relative-path', label: tr("Kopiuj ścieżkę względną"), icon: 'link', onSelect: () => window.mc.clipboardWrite(entry.path) },
+      ];
+      const items: MenuItem[] = [
         { header: multi ? shown.join(', ') + (more ? ` +${more}` : '') : entry.name },
-        ...(multi ? [] : [
-          folder
-            ? { label: expanded.has(entry.path) ? tr("Zwiń folder") : tr("Rozwiń folder"), icon: <IFolder />, onClick: () => toggleFolder(project.id, entry.path) }
-            : { label: tr("Podgląd pliku"), icon: <IView />, onClick: () => void openFile(project.id, entry.path, 'preview') },
-          ...(!folder ? [{ label: tr('Otwórz obok gridu'), icon: <ISplit />, onClick: () => { void openFile(project.id, entry.path, 'keep'); openBesideGrid(); } }] : []),
-          ...(!folder ? [{ label: tr("Otwórz w edytorze"), icon: <ICodeEditor />, onClick: () => window.mc.openInEditor(fullPath) }] : []),
-          { label: tr("Pokaż w menedżerze plików"), icon: <IFolder />, onClick: () => window.mc.revealPath(fullPath) },
-          { sep: true as const },
-          { label: tr("Nowy plik") + '…', icon: <IFile />, onClick: () => void createEntry(project.id, dir, 'file') },
-          { label: tr("Nowy folder") + '…', icon: <IFolder />, onClick: () => void createEntry(project.id, dir, 'directory') },
-        ]),
-        { sep: true },
-        ...(multi ? [] : [{ label: tr("Zmień nazwę"), icon: <IEdit />, hint: shortcutText('tree.rename') || undefined, onClick: () => { showRow(entry.path, false); startRename(entry.path); } }]),
-        { label: tr("Dodaj do rozmowy"), icon: <IPrompt />, disabled: !focusedCellId(), onClick: () => addTreePathsToFocusedCell(project.id, targets) },
-        { label: tr("Duplikuj"), icon: <IDuplicate />, onClick: () => void duplicateEntries(project.id, targets) },
-        { label: tr("Wytnij"), icon: <IScissors />, hint: shortcutText('tree.cut') || undefined, onClick: () => copyToClipboard(project.id, targets, 'cut') },
-        { label: tr("Kopiuj"), icon: <ICopy />, hint: shortcutText('tree.copy') || undefined, onClick: () => copyToClipboard(project.id, targets, 'copy') },
-        { label: tr("Wklej"), icon: <IPaste />, hint: shortcutText('tree.paste') || undefined, disabled: !canPaste || multi, onClick: () => void pasteInto(project.id, dir) },
-        ...(multi ? [] : [
-          { sep: true as const },
-          { label: tr("Kopiuj ścieżkę"), icon: <ILink />, onClick: () => window.mc.clipboardWrite(fullPath) },
-          { label: tr("Kopiuj ścieżkę względną"), icon: <ILink />, onClick: () => window.mc.clipboardWrite(entry.path) },
-        ]),
-        { sep: true },
-        { label: tr("Przenieś do kosza"), icon: <ITrash />, danger: true, hint: shortcutText('tree.delete') || undefined, onClick: () => void trashEntries(project.id, targets) },
-      ]);
+        ...(multi ? [] : single),
+        { separator: true },
+        ...(multi ? [] : [rename]),
+        { id: 'to-chat', label: tr("Dodaj do rozmowy"), icon: 'terminal', disabled: !focusedCellId(), onSelect: () => addTreePathsToFocusedCell(project.id, targets) },
+        { id: 'duplicate', label: tr("Duplikuj"), icon: 'duplicate', onSelect: () => void duplicateEntries(project.id, targets) },
+        { id: 'cut', label: tr("Wytnij"), icon: 'cut', shortcut: shortcutText('tree.cut') || undefined, onSelect: () => copyToClipboard(project.id, targets, 'cut') },
+        { id: 'copy', label: tr("Kopiuj"), icon: 'copy', shortcut: shortcutText('tree.copy') || undefined, onSelect: () => copyToClipboard(project.id, targets, 'copy') },
+        { id: 'paste', label: tr("Wklej"), icon: 'paste', shortcut: shortcutText('tree.paste') || undefined, disabled: !canPaste || multi, onSelect: () => void pasteInto(project.id, dir) },
+        ...(multi ? [] : paths),
+        { separator: true },
+        { id: 'trash', label: tr("Przenieś do kosza"), icon: 'trash', danger: true, shortcut: shortcutText('tree.delete') || undefined, onSelect: () => void trashEntries(project.id, targets) },
+      ];
+      openMenu(e.clientX, e.clientY, items);
     },
     dragStart: (e, entry) => {
       const paths = topLevelPaths(selected.has(entry.path) ? [...selected] : [entry.path]);
@@ -537,30 +549,29 @@ export function ProjectExplorer({ project }: { project: Project }) {
     e.stopPropagation();
     openMenu(e.clientX, e.clientY, [
       { header: project.name },
-      { label: tr("Nowy plik") + '…', icon: <IFile />, onClick: () => void createEntry(project.id, '', 'file') },
-      { label: tr("Nowy folder") + '…', icon: <IFolder />, onClick: () => void createEntry(project.id, '', 'directory') },
-      { label: tr("Wklej"), icon: <IPaste />, hint: shortcutText('tree.paste') || undefined, disabled: !clipboard || clipboard.projectId !== project.id, onClick: () => void pasteInto(project.id, '') },
-      { sep: true },
-      { label: tr("Odśwież pliki"), icon: <IRefresh />, onClick: reload },
-      { label: tr("Znajdź i zamień w plikach…"), icon: <ISearch />, onClick: findInFiles },
-      { label: toggleAllLabel, icon: anyOpen ? <ICollapseAll /> : <IExpandAll />, onClick: toggleAll },
-      { label: tr("Otwórz folder w menedżerze plików"), icon: <IFolder />, onClick: () => window.mc.openPath(project.path) },
-      { label: tr("Otwórz projekt w edytorze"), icon: <ICodeEditor />, onClick: () => window.mc.openInEditor(project.path) },
-      { sep: true },
-      { label: tr("Kopiuj ścieżkę projektu"), icon: <ILink />, onClick: () => window.mc.clipboardWrite(project.path) },
-      { label: tr("Wróć do projektów"), icon: <IArrowLeft />, onClick: () => setUi({ sidebarView: 'projects' }) },
+      { id: 'new-file', label: tr("Nowy plik") + '…', icon: 'file', onSelect: () => void createEntry(project.id, '', 'file') },
+      { id: 'new-folder', label: tr("Nowy folder") + '…', icon: 'folder', onSelect: () => void createEntry(project.id, '', 'directory') },
+      { id: 'paste', label: tr("Wklej"), icon: 'paste', shortcut: shortcutText('tree.paste') || undefined, disabled: !clipboard || clipboard.projectId !== project.id, onSelect: () => void pasteInto(project.id, '') },
+      { separator: true },
+      { id: 'refresh', label: tr("Odśwież pliki"), icon: 'refresh', onSelect: reload },
+      { id: 'find', label: tr("Znajdź i zamień w plikach…"), icon: 'search', onSelect: findInFiles },
+      { id: 'toggle-all', label: toggleAllLabel, icon: anyOpen ? 'collapse-all' : 'expand-all', onSelect: toggleAll },
+      { id: 'open-folder', label: tr("Otwórz folder w menedżerze plików"), icon: 'folder', onSelect: () => window.mc.openPath(project.path) },
+      { id: 'open-project', label: tr("Otwórz projekt w edytorze"), icon: 'code-editor', onSelect: () => window.mc.openInEditor(project.path) },
+      { separator: true },
+      { id: 'copy-path', label: tr("Kopiuj ścieżkę projektu"), icon: 'link', onSelect: () => window.mc.clipboardWrite(project.path) },
+      { id: 'projects', label: tr("Wróć do projektów"), icon: 'arrow-left', onSelect: () => setUi({ sidebarView: 'projects' }) },
     ]);
   };
   const moreActions = (e: React.MouseEvent<HTMLButtonElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    openMenu(rect.right, rect.bottom, [
+    openMenuAt(e.currentTarget, [
       { header: project.name },
-      { label: tr('Znajdź i zamień w plikach…'), icon: <ISearch />, onClick: findInFiles },
-      { label: toggleAllLabel, icon: anyOpen ? <ICollapseAll /> : <IExpandAll />, onClick: toggleAll },
-      { sep: true },
-      { label: tr('Otwórz folder w menedżerze plików'), icon: <IFolder />, onClick: () => window.mc.openPath(project.path) },
-      { label: tr('Otwórz projekt w edytorze'), icon: <ICodeEditor />, onClick: () => window.mc.openInEditor(project.path) },
-      { label: tr('Wróć do projektów'), icon: <IArrowLeft />, onClick: () => setUi({ sidebarView: 'projects' }) },
+      { id: 'find', label: tr('Znajdź i zamień w plikach…'), icon: 'search', onSelect: findInFiles },
+      { id: 'toggle-all', label: toggleAllLabel, icon: anyOpen ? 'collapse-all' : 'expand-all', onSelect: toggleAll },
+      { separator: true },
+      { id: 'open-folder', label: tr('Otwórz folder w menedżerze plików'), icon: 'folder', onSelect: () => window.mc.openPath(project.path) },
+      { id: 'open-project', label: tr('Otwórz projekt w edytorze'), icon: 'code-editor', onSelect: () => window.mc.openInEditor(project.path) },
+      { id: 'projects', label: tr('Wróć do projektów'), icon: 'arrow-left', onSelect: () => setUi({ sidebarView: 'projects' }) },
     ]);
   };
 
@@ -581,16 +592,16 @@ export function ProjectExplorer({ project }: { project: Project }) {
   const entryCount = entryPaths.length;
   return (
     <div data-testid="project-explorer" className="project-explorer file-workspace-explorer" onContextMenu={menu} onKeyDown={onTreeKey}>
-      <div className="explorer-heading">
-        <ProjectIconView project={project} />
-        <span className="explorer-project" title={project.path}>{project.name}</span>
-        <div data-testid="explorer-actions" className="explorer-heading-actions">
-          <button data-testid="explorer-new-file" className="btn ghost icon" title={tr('Nowy plik')} aria-label={tr('Nowy plik')} onClick={() => void createEntry(project.id, targetDirectory(project.id), 'file')}><NewEntryIcon /></button>
-          <button data-testid="explorer-new-folder" className="btn ghost icon" title={tr('Nowy folder')} aria-label={tr('Nowy folder')} onClick={() => void createEntry(project.id, targetDirectory(project.id), 'directory')}><NewEntryIcon folder /></button>
-          <button data-testid="explorer-refresh" className="btn ghost icon" title={tr('Odśwież pliki')} aria-label={tr('Odśwież pliki')} onClick={reload}><RefreshIcon spinning={spinning} /></button>
-          <button data-testid="explorer-more" className="btn ghost icon" title={actionsLabel} aria-label={actionsLabel} aria-haspopup="menu" onClick={moreActions}><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="8" r="1" /><circle cx="8" cy="8" r="1" /><circle cx="13" cy="8" r="1" /></svg></button>
+      <PanelToolbar className="explorer-head">
+        <ProjectIconView project={project} size="sm" />
+        <span className="explorer-head-name" title={project.path}>{project.name}</span>
+        <div data-testid="explorer-actions" className="explorer-head-actions">
+          <IconButton testId="explorer-new-file" icon="file-plus" size="sm" label={tr('Nowy plik')} onClick={() => void createEntry(project.id, targetDirectory(project.id), 'file')} />
+          <IconButton testId="explorer-new-folder" icon="folder-plus" size="sm" label={tr('Nowy folder')} onClick={() => void createEntry(project.id, targetDirectory(project.id), 'directory')} />
+          <IconButton testId="explorer-refresh" icon="refresh" size="sm" className={cx('ui-refresh-icon', spinning && 'is-spinning')} label={tr('Odśwież pliki')} onClick={reload} />
+          <IconButton testId="explorer-more" icon="more-horizontal" size="sm" label={actionsLabel} aria-haspopup="menu" onClick={moreActions} />
         </div>
-      </div>
+      </PanelToolbar>
       <div
         ref={treeRef}
         data-testid="explorer-tree"
@@ -628,17 +639,9 @@ export function ProjectExplorer({ project }: { project: Project }) {
       {busy && (
         <div data-testid="explorer-busy" className="explorer-busy" role="status">
           <span>{tr('Kopiowanie… ({count})', { count: busy.entries })}</span>
-          <button className="btn small" onClick={cancelBusy}>{tr('Anuluj')}</button>
+          <Button size="sm" onClick={cancelBusy}>{tr('Anuluj')}</Button>
         </div>
       )}
     </div>
   );
-}
-
-/** 1 px outlines on half pixels at 16 px, so the header icons stay as thin and sharp as the tree's. */
-function NewEntryIcon({ folder = false }: { folder?: boolean }) {
-  return <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeLinejoin="round" aria-hidden="true">
-    {folder ? <path d="M8.5 13.5h-7v-10h4l2 2h7v3" /> : <path d="M8.5 14.5h-5v-13h6l3 3v4M9.5 1.5v3h3" />}
-    <path d="M12.5 10v5M10 12.5h5" />
-  </svg>;
 }

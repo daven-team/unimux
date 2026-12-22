@@ -7,7 +7,7 @@ import { clockTime, formatBytes, formatJson, hexDump, isJsonText, messageMatches
 import { useI18n } from '../../i18n';
 import { toast } from '../../store';
 import { pubsubOf, resultText, setPaused, updatePubSub, useRedisStore, withTab } from '../../redis/redisClient';
-import { IX } from '../icons';
+import { Badge, Button, Checkbox, IconButton, Input, SearchField } from '../../ui';
 import { DataText, preview, VirtualList } from './common';
 import type { RedisViewProps } from './RedisTabView';
 
@@ -55,11 +55,10 @@ export default function RedisPubSub({ tabId, sessionId, readOnly }: RedisViewPro
   return (
     <div data-testid="redis-pubsub" className="redis-pubsub">
       <div className="redis-toolbar">
-        <input data-testid="redis-sub-input" className="input redis-sub-input" value={target} placeholder={tr('Kanał lub wzorzec, np. news lub events:*')} aria-label={tr('Kanał lub wzorzec')} spellCheck={false}
-          onChange={(e) => setTarget(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void subscribe(/[*?[]/.test(target) ? 'patterns' : 'channels'); }} />
-        <button data-testid="redis-sub-channel" className="btn small redis-sub-channel" onClick={() => void subscribe('channels')}>{tr('Subskrybuj kanał')}</button>
-        <button data-testid="redis-sub-pattern" className="btn small redis-sub-pattern" onClick={() => void subscribe('patterns')}>{tr('Subskrybuj wzorzec')}</button>
-        <span data-testid="redis-chip" className={`redis-chip ${state?.state === 'ready' ? 'ok' : state?.state === 'closed' ? 'warn' : ''}`} role="status">{stateText}</span>
+        <Input testId="redis-sub-input" className="redis-sub-input" value={target} placeholder={tr('Kanał lub wzorzec, np. news lub events:*')} aria-label={tr('Kanał lub wzorzec')} onChange={setTarget} onKeyDown={(e) => { if (e.key === 'Enter') void subscribe(/[*?[]/.test(target) ? 'patterns' : 'channels'); }} />
+        <Button testId="redis-sub-channel" size="sm" onClick={() => void subscribe('channels')}>{tr('Subskrybuj kanał')}</Button>
+        <Button testId="redis-sub-pattern" size="sm" onClick={() => void subscribe('patterns')}>{tr('Subskrybuj wzorzec')}</Button>
+        <Badge testId="redis-chip" tone={state?.state === 'ready' ? 'ok' : state?.state === 'closed' ? 'warning' : 'neutral'} role="status">{stateText}</Badge>
         {state?.error && <span className="redis-error-text">{state.error}</span>}
       </div>
       {(state?.channels.length || state?.patterns.length) ? (
@@ -70,28 +69,28 @@ export default function RedisPubSub({ tabId, sessionId, readOnly }: RedisViewPro
       ) : null}
       <div className="redis-toolbar sub">
         <form className="redis-search" onSubmit={(e) => e.preventDefault()}>
-          <input data-testid="redis-messages-filter" className="input redis-msg-filter" value={filter} placeholder={tr('Filtruj wiadomości')} aria-label={tr('Filtruj wiadomości')} spellCheck={false} onChange={(e) => setFilter(e.target.value)} />
+          <SearchField data-testid="redis-messages-filter" value={filter} placeholder={tr('Filtruj wiadomości')} aria-label={tr('Filtruj wiadomości')} onChange={setFilter} />
         </form>
-        <button data-testid="redis-pause" className={`btn small redis-pause ${ps?.paused ? 'on' : ''}`} aria-pressed={!!ps?.paused} onClick={() => setPaused(sessionId, !ps?.paused)}>
+        <Button testId="redis-pause" size="sm" icon={ps?.paused ? 'play' : 'pause'} aria-pressed={!!ps?.paused} onClick={() => setPaused(sessionId, !ps?.paused)}>
           {ps?.paused ? tr('Wznów ({count} nowych)', { count: ps.held.length }) : tr('Wstrzymaj')}
-        </button>
-        <button className="btn small" onClick={() => { updatePubSub(sessionId, () => ({ messages: [], held: [] })); setSelected(null); }}>{tr('Wyczyść')}</button>
-        <span className="grow" />
-        {dropped > 0 && <span data-testid="redis-chip" className="redis-chip warn" title={tr('Wiadomości przychodziły szybciej, niż można je pokazać')}>{tr('Pominięto: {count}', { count: dropped })}</span>}
-        <span className="muted redis-msg-count">{tr('Wiadomości: {count}', { count: messages.length })}</span>
+        </Button>
+        <Button size="sm" onClick={() => { updatePubSub(sessionId, () => ({ messages: [], held: [] })); setSelected(null); }}>{tr('Wyczyść')}</Button>
+        <span className="redis-grow" />
+        {dropped > 0 && <Badge testId="redis-chip" tone="warning" title={tr('Wiadomości przychodziły szybciej, niż można je pokazać')}>{tr('Pominięto: {count}', { count: dropped })}</Badge>}
+        <span className="redis-dim redis-msg-count">{tr('Wiadomości: {count}', { count: messages.length })}</span>
       </div>
       <div className="redis-pubsub-main">
         <div className="redis-msg-head" aria-hidden="true"><span>{tr('Czas')}</span><span>{tr('Kanał')}</span><span>{tr('Wiadomość')}</span></div>
         <VirtualList className="redis-msg-list" label={tr('Wiadomości')} count={shown.length} rowHeight={26}
           row={(i) => <MessageRow index={i} m={shown[i]} current={shown[i].seq === selected} onPick={() => setSelected(shown[i].seq)} />}
-          end={!shown.length ? <div className="redis-empty muted">{state?.state === 'ready' ? tr('Czekam na wiadomości…') : tr('Zasubskrybuj kanał, aby zobaczyć wiadomości')}</div> : null} />
+          end={!shown.length ? <div className="redis-empty redis-dim">{state?.state === 'ready' ? tr('Czekam na wiadomości…') : tr('Zasubskrybuj kanał, aby zobaczyć wiadomości')}</div> : null} />
         {current && <MessageDetail m={current} onClose={() => setSelected(null)} />}
       </div>
-      {readOnly ? <div className="redis-foot muted">{tr('Połączenie tylko do odczytu: publikowanie jest wyłączone.')}</div> : (
+      {readOnly ? <div className="redis-foot redis-dim">{tr('Połączenie tylko do odczytu: publikowanie jest wyłączone.')}</div> : (
         <form className="redis-publish" onSubmit={(e) => { e.preventDefault(); void publish(); }}>
-          <input data-testid="redis-pub-channel" className="input redis-pub-channel" value={channel} placeholder={tr('Kanał')} aria-label={tr('Kanał')} spellCheck={false} onChange={(e) => setChannel(e.target.value)} />
-          <input data-testid="redis-pub-message" className="input redis-pub-message" value={message} placeholder={tr('Wiadomość')} aria-label={tr('Wiadomość')} spellCheck={false} onChange={(e) => setMessage(e.target.value)} />
-          <button type="submit" data-testid="redis-publish-btn" className="btn small primary redis-publish-btn" disabled={!channel}>{tr('Opublikuj')}</button>
+          <Input testId="redis-pub-channel" className="redis-pub-channel" value={channel} placeholder={tr('Kanał')} aria-label={tr('Kanał')} onChange={setChannel} />
+          <Input testId="redis-pub-message" className="redis-pub-message" value={message} placeholder={tr('Wiadomość')} aria-label={tr('Wiadomość')} onChange={setMessage} />
+          <Button testId="redis-publish-btn" variant="primary" type="submit" disabled={!channel}>{tr('Opublikuj')}</Button>
         </form>
       )}
     </div>
@@ -102,8 +101,8 @@ function Chip({ data, kind, onRemove }: { data: RedisData; kind: string; onRemov
   const { tr } = useI18n();
   return (
     <span data-testid="redis-sub-chip" className="redis-sub-chip" title={kind}>
-      <span className="muted">{kind}</span> <DataText data={data} />
-      <button className="btn ghost icon small" aria-label={tr('Anuluj subskrypcję {name}', { name: redisDataDisplay(data) })} onClick={onRemove}><IX /></button>
+      <span className="redis-dim">{kind}</span> <DataText data={data} />
+      <IconButton size="sm" icon="close" label={tr('Anuluj subskrypcję {name}', { name: redisDataDisplay(data) })} onClick={onRemove} />
     </span>
   );
 }
@@ -111,7 +110,7 @@ function Chip({ data, kind, onRemove }: { data: RedisData; kind: string; onRemov
 function MessageRow({ index, m, current, onPick }: { index: number; m: RedisPubSubRow; current: boolean; onPick: () => void }) {
   return (
     <div data-testid={`redis-msg-${index}`} className={`redis-msg-row ${current ? 'current' : ''}`} onClick={onPick}>
-      <span className="mono muted">{clockTime(m.time)}</span>
+      <span className="redis-mono redis-dim">{clockTime(m.time)}</span>
       <span className="redis-msg-channel"><DataText data={m.channel} />{m.pattern !== undefined && <span className="redis-msg-pattern">{redisDataDisplay(m.pattern)}</span>}</span>
       <span className="redis-msg-payload">{isBinaryData(m.payload.data) && <span data-testid="redis-bin" className="redis-bin">bin</span>}{preview(m.payload.data, 400)}</span>
     </div>
@@ -126,15 +125,15 @@ function MessageDetail({ m, onClose }: { m: RedisPubSubRow; onClose: () => void 
   const [pretty, setPretty] = useState(true);
   const body = binary ? hexDump(m.payload.data).join('\n') : json && pretty ? formatJson(text) ?? text : text;
   return (
-    <div className="redis-editor redis-msg-detail">
+    <div className="redis-editor">
       <div className="redis-editor-head">
-        <span className="mono muted">{clockTime(m.time)}</span> <DataText data={m.channel} className="strong" />
-        {m.pattern !== undefined && <span className="muted">{tr('wzorzec {pattern}', { pattern: redisDataDisplay(m.pattern) })}</span>}
-        <span className="muted">{formatBytes(m.payload.bytes)}{m.payload.truncated ? ` ${tr('(ucięto)')}` : ''}</span>
-        <span className="grow" />
-        {json && <label className="check"><input type="checkbox" checked={pretty} onChange={(e) => setPretty(e.target.checked)} /> JSON</label>}
-        <button className="btn ghost small" onClick={() => { window.mc.clipboardWrite(text); toast(tr('Skopiowano')); }}>{tr('Kopiuj')}</button>
-        <button className="btn ghost icon small" aria-label={tr('Zamknij')} onClick={onClose}><IX /></button>
+        <span className="redis-mono redis-dim">{clockTime(m.time)}</span> <DataText data={m.channel} className="redis-strong" />
+        {m.pattern !== undefined && <span className="redis-dim">{tr('wzorzec {pattern}', { pattern: redisDataDisplay(m.pattern) })}</span>}
+        <span className="redis-dim">{formatBytes(m.payload.bytes)}{m.payload.truncated ? ` ${tr('(ucięto)')}` : ''}</span>
+        <span className="redis-grow" />
+        {json && <Checkbox checked={pretty} onChange={setPretty} label="JSON" />}
+        <Button variant="ghost" size="sm" onClick={() => { window.mc.clipboardWrite(text); toast(tr('Skopiowano')); }}>{tr('Kopiuj')}</Button>
+        <IconButton size="sm" icon="close" label={tr('Zamknij')} onClick={onClose} />
       </div>
       <pre data-testid="redis-message-body" className="redis-msg-body">{body}</pre>
     </div>

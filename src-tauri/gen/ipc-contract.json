@@ -6,14 +6,14 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 295,
-  "invokeMethods": 246,
+  "methods": 297,
+  "invokeMethods": 248,
   "sendMethods": 46,
   "syncMembers": 3,
-  "channels": 262,
-  "invokeChannels": 216,
+  "channels": 264,
+  "invokeChannels": 218,
   "sendChannels": 46,
-  "events": 55
+  "events": 56
  },
  "ports": [
   "mc:pty-port",
@@ -426,6 +426,20 @@
    "domain": "agents",
    "methods": [
     "conversations.transcript"
+   ]
+  },
+  "dashboard:change": {
+   "kind": "invoke",
+   "domain": "dashboard",
+   "methods": [
+    "dashboard.userChange"
+   ]
+  },
+  "dashboard:get": {
+   "kind": "invoke",
+   "domain": "dashboard",
+   "methods": [
+    "dashboard.get"
    ]
   },
   "db:connect": {
@@ -2519,6 +2533,17 @@
      "optional": false
     }
    ]
+  },
+  {
+   "name": "dashboard:changed",
+   "domain": "dashboard",
+   "params": [
+    {
+     "name": "revision",
+     "type": "number",
+     "optional": false
+    }
+   ]
   }
  ],
  "methods": [
@@ -3231,6 +3256,30 @@
    ],
    "returns": "void",
    "call": "t.send('chat:visible', threadId)"
+  },
+  {
+   "path": "dashboard.get",
+   "kind": "invoke",
+   "channel": "dashboard:get",
+   "domain": "dashboard",
+   "params": [],
+   "returns": "Promise<Dashboard>",
+   "call": "t.invoke('dashboard:get')"
+  },
+  {
+   "path": "dashboard.userChange",
+   "kind": "invoke",
+   "channel": "dashboard:change",
+   "domain": "dashboard",
+   "params": [
+    {
+     "name": "change",
+     "type": "UserChange",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ApplyResult>",
+   "call": "t.invoke('dashboard:change', change)"
   },
   {
    "path": "providers.list",

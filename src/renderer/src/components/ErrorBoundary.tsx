@@ -1,6 +1,9 @@
 import { Component, type CSSProperties, type ReactNode } from 'react';
 import { tr, useI18n } from '../i18n';
 import { reportError } from '../errorReport';
+import { Button } from '../ui/Button';
+import { EmptyState } from '../ui/EmptyState';
+import './errorBoundary.css';
 
 interface Props {
   /** Which part failed, for the log ("cell", "sidebar", ...). */
@@ -33,7 +36,7 @@ export function CellFallback({ style, retry }: { style: CSSProperties; retry: ()
     <div className="cell cell-failed" style={style} role="alert">
       <div className="cell-failed-body">
         <div>{tr('Nie udało się narysować tej komórki.')}</div>
-        <button className="btn" onClick={retry}>{tr('Spróbuj ponownie')}</button>
+        <Button onClick={retry}>{tr('Spróbuj ponownie')}</Button>
       </div>
     </div>
   );
@@ -48,7 +51,7 @@ export function PanelFallback({ retry, className }: { retry: () => void; classNa
   return (
     <div className={`panel-failed ${className ?? ''}`} role="alert">
       <span>{tr('Nie udało się narysować tej części okna.')}</span>
-      <button className="btn" onClick={retry}>{tr('Spróbuj ponownie')}</button>
+      <Button onClick={retry}>{tr('Spróbuj ponownie')}</Button>
     </div>
   );
 }
@@ -56,14 +59,15 @@ export function PanelFallback({ retry, className }: { retry: () => void; classNa
 /** Everything failed to draw (or the start did): the window can be loaded again, the terminals survive a reload. */
 export function WindowFallback({ message, retry }: { message?: string; retry?: () => void }) {
   return (
-    <div className="app window-failed" role="alert">
-      <div className="welcome">
-        <div className="sub">{message ?? tr('Nie udało się narysować okna aplikacji.')}</div>
-        <div className="row">
-          {retry && <button className="btn" onClick={retry}>{tr('Spróbuj ponownie')}</button>}
-          <button className="btn white" onClick={() => window.location.reload()}>{tr('Wczytaj okno ponownie')}</button>
-        </div>
-      </div>
+    <div data-testid="window-fallback" className="app window-failed" role="alert">
+      <EmptyState
+        icon="warning"
+        title={message ?? tr('Nie udało się narysować okna aplikacji.')}
+        actions={<>
+          {retry && <Button onClick={retry}>{tr('Spróbuj ponownie')}</Button>}
+          <Button variant="primary" onClick={() => window.location.reload()}>{tr('Wczytaj okno ponownie')}</Button>
+        </>}
+      />
     </div>
   );
 }

@@ -1,6 +1,26 @@
-/* The 1.3.0 Settings page: the grouped section list and the search. Tokens only; the rest of the page is in styles.css. */
+/* The Settings page: the section list with its search, and the look shared by every section (titled groups, the cards of
+   rows, one setting per row). The controls are the ui primitives; the sections with a layout of their own have their own file. */
 
-.settings-nav-group { padding: var(--space-5) 9px var(--space-2); color: var(--text-muted); font-size: var(--text-xs); }
+.settings-page {
+  display: flex; flex: 1; justify-content: center; gap: calc(var(--space-7) * 2); min-width: 0; min-height: 0;
+  padding: calc(var(--space-8) * 2) clamp(32px, 4vw, 64px) calc(var(--space-6) * 2);
+  background: var(--surface-page); color: var(--text-primary); font-family: var(--font-ui);
+}
+
+/* The section list: a tab per section under its group. */
+.settings-nav { width: 180px; flex: none; overflow-y: auto; }
+.settings-nav-title { display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-4) var(--space-6); color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.settings-nav-title > .ui-icon { color: var(--text-secondary); }
+.settings-nav [role=tab] {
+  display: flex; align-items: center; gap: var(--space-3); box-sizing: border-box; width: 100%; min-height: var(--control-h-lg);
+  margin: 0 0 var(--space-1); padding: 0 var(--space-4); border: 0; border-radius: var(--radius-sm); background: transparent;
+  color: var(--text-secondary); font-size: var(--text-md); text-align: left; cursor: pointer;
+}
+.settings-nav [role=tab]:hover { background: var(--surface-hover); color: var(--text-primary); }
+.settings-nav [role=tab][aria-selected="true"] { background: var(--surface-active); color: var(--text-primary); }
+.settings-nav [role=tab]:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
+.settings-nav-label { flex: 1; min-width: 0; overflow: hidden; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
+.settings-nav-group { padding: var(--space-5) var(--space-4) var(--space-2); color: var(--text-muted); font-size: var(--text-xs); }
 .settings-nav-group:first-child { padding-top: 0; }
 
 /* The search: the field above the section list, its results in place of the section. */
@@ -11,6 +31,33 @@
 .settings-results-group { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .settings-results-title { padding: 0 var(--space-4); color: var(--text-muted); font-size: var(--text-xs); }
 
+/* The open section. */
+.settings-content { flex: 1; min-width: 0; max-width: 812px; padding: 0 var(--space-5) calc(var(--space-6) * 2) 0; overflow-y: auto; container-type: inline-size; }
+.settings-content:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.settings-content h2 { max-width: 800px; margin: 0 0 var(--space-8); color: var(--text-primary); font-size: var(--text-2xl); font-weight: var(--weight-semibold); }
+.settings-groups { display: flex; flex-direction: column; gap: var(--space-8); max-width: 800px; }
+
+/* A titled group: the title and its text above one card of rows. */
+.settings-group { min-width: 0; margin: 0; }
+.settings-group-title { margin: 0 0 var(--space-4); color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.settings-group-desc { max-width: 720px; margin: 0 0 var(--space-4); color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
+.settings-group-head > :last-child { margin-bottom: 0; }
+/* A heading over the cards that follow it. */
+.settings-group-head + .settings-group { margin-top: calc(-1 * var(--space-5)); }
+.settings-rows { display: flex; flex-direction: column; min-width: 0; padding: var(--space-2) var(--space-6); }
+.settings-rows > * { margin: 0; padding: var(--space-4) 0; }
+.settings-rows > * + * { border-top: 1px solid var(--border-subtle); }
+.settings-note { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
+
+/* One setting: the title and hint on the left, the control on the right. */
+.setting-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); box-sizing: border-box; min-height: 44px; }
+.setting-copy { flex: 1; min-width: 0; }
+.setting-copy label { display: block; color: var(--text-primary); font-size: var(--text-md); line-height: 1.5; }
+.setting-hint { margin-top: var(--space-1); color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.45; }
+.setting-control { display: flex; flex: 0 1 auto; align-items: center; justify-content: flex-end; gap: var(--space-4); min-width: 0; max-width: 42%; }
+.setting-control > .ui-select { max-width: 250px; }
+.setting-control .setting-number { flex: none; width: 88px; }
+
 /* The row a hit opened, marked for a moment; the shadow gives the fill some room around the row. */
 .settings-content [data-settings-row] { transition: background-color var(--dur-base) var(--ease-standard), box-shadow var(--dur-base) var(--ease-standard); }
 .settings-content [data-search-match] { border-radius: var(--radius-sm); background-color: var(--accent-soft); box-shadow: 0 0 0 var(--space-2) var(--accent-soft); }
@@ -18,17 +65,47 @@
   .settings-content [data-settings-row] { transition: none; }
 }
 
+/* Section "Ogólne": the hosts whose links open without a question. */
+.trusted-hosts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); max-width: 360px; }
+
+/* Section "Agenci": the PostgreSQL functions that always ask. */
+.setting-control .agent-sql-ask-input { width: 240px; max-width: 100%; font-family: var(--font-mono); font-size: var(--text-sm); }
+.agent-sql-ask-builtin { margin-top: var(--space-2); overflow-wrap: anywhere; }
+
 /* Section "Użycie": the account of a plan row, its own amount and the start of the history. */
 .usage-plan-account { display: inline-flex; align-items: center; gap: var(--space-4); max-width: 100%; vertical-align: top; }
 .usage-plan-account > span { min-width: 0; overflow-wrap: anywhere; }
 .usage-plan-account > .provider-icon { flex: none; }
-.usage-plan-amount { flex: none; width: 104px; }
+.setting-control .usage-plan-amount { flex: none; width: 104px; }
 .usage-history-from { color: var(--text-secondary); font-size: var(--text-sm); }
 
 /* Section "Tryb Agent": the number fields. */
-.agent-setting-number { flex: none; width: 84px; }
+.setting-control .agent-setting-number { flex: none; width: 84px; }
 
-/* A narrow page wraps the sections into rows: every group starts a new one under its name. */
+@media (max-width: 900px) {
+  .settings-page { gap: var(--space-8); padding: 36px var(--space-8) var(--space-8); }
+  .settings-nav { width: 150px; }
+  .settings-content { padding: 0 var(--space-4) var(--space-8) 0; }
+}
+@container (max-width: 760px) {
+  .settings-page { gap: var(--space-8); padding: 36px var(--space-8) var(--space-8); }
+  .settings-nav { width: 150px; }
+  .settings-content { padding: 0 var(--space-4) var(--space-8) 0; }
+}
+/* A narrow page (a small window, both side panels open) puts the sections above the content as wrapping rows, every group on
+   a row of its own under its name, so the settings keep their width. */
 @container (max-width: 680px) {
-  .settings-nav-group { flex: 0 0 100%; padding: var(--space-2) 2px 0; }
+  .settings-page { flex-direction: column; justify-content: flex-start; gap: var(--space-6); padding: var(--space-6) var(--space-6) 0; }
+  .settings-nav { width: auto; overflow: visible; }
+  .settings-nav-title { padding: 0 var(--space-1) var(--space-4); }
+  .settings-nav-group { flex: 0 0 100%; padding: var(--space-2) var(--space-1) 0; }
+  .settings-nav [role=tablist] { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .settings-nav [role=tab] { width: auto; min-height: var(--control-h-md); margin: 0; }
+  .settings-content { max-width: none; padding: 0 var(--space-2) var(--space-6) 0; }
+  .settings-content h2 { margin-bottom: var(--space-6); font-size: var(--text-xl); }
+}
+@container (max-width: 430px) {
+  .setting-row { flex-wrap: wrap; gap: var(--space-4); }
+  .setting-copy { flex-basis: 100%; }
+  .setting-control { max-width: 100%; margin-left: auto; }
 }

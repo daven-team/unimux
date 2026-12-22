@@ -2,7 +2,7 @@
 // both ways, the special bits, a symbolic preview, and for folders "Zastosuj do zawartości" with one value for folders and one
 // for files (with the counts from the server before anything changes). A mixed selection shows the common bits; a bit that
 // differs is indeterminate and stays as it is per entry until it is clicked.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import {
   commonMode, modeFromPermissions, octalMode, parseOctalMode, PERM_MASK, sftpErrorText,
   type ChmodCount, type ChmodResult,
@@ -12,17 +12,11 @@ import type { MessageKey } from '../../../../shared/i18n';
 import { useI18n } from '../../i18n';
 import { askChoice, toast } from '../../store';
 import { useSftpStore } from '../../sftpStore';
-import { IX } from '../icons';
+import { Button, Checkbox, Dialog, Field, Input, Meter, useLayer } from '../../ui';
 
 const WHO: Record<'owner' | 'group' | 'others', MessageKey> = { owner: 'Właściciel', group: 'Grupa', others: 'Inni' };
 const RIGHTS: MessageKey[] = ['Odczyt', 'Zapis', 'Wykonanie'];
 const SPECIAL_LABELS: MessageKey[] = ['setuid', 'setgid', 'sticky'];
-
-function Check({ checked, indeterminate, disabled, label, onChange }: { checked: boolean; indeterminate: boolean; disabled?: boolean; label: string; onChange(): void }) {
-  const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => { if (ref.current) ref.current.indeterminate = indeterminate; }, [indeterminate]);
-  return <input ref={ref} type="checkbox" aria-label={label} checked={checked && !indeterminate} disabled={disabled} onChange={onChange} />;
-}
 
 export function PermissionsDialog({ sessionId, entries, sudo, onClose }: { sessionId: string; entries: PaneEntry[]; sudo: boolean; onClose(changed: boolean): void }) {
   const { tr } = useI18n();
@@ -36,6 +30,7 @@ export function PermissionsDialog({ sessionId, entries, sudo, onClose }: { sessi
   const [octalError, setOctalError] = useState(false);
   const hasFolders = entries.some((e) => e.kind === 'dir');
   const [recursive, setRecursive] = useState(false);
+  const octalId = useId();
   const [dirText, setDirText] = useState('755');
   const [fileText, setFileText] = useState('644');
   const [count, setCount] = useState<ChmodCount | null | 'loading' | 'error'>(null);
@@ -108,98 +103,105 @@ export function PermissionsDialog({ sessionId, entries, sudo, onClose }: { sessi
     onClose(!!result);
   };
 
+  // While the change runs the dialog stays; Esc stops the change, like Anuluj.
+  useLayer(!!running, cancel);
+
   const title = entries.length === 1 ? tr('Uprawnienia: {name}', { name: entries[0].name }) : tr('Uprawnienia ({count} elementów)', { count: entries.length });
   const gridDisabled = recursive || !!running || !!result;
   return (
-    <div data-testid="modal-overlay" className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget && !running) onClose(!!result); }}>
-      <div data-testid="dialog-sftp-permissions" className="modal sftp-perms" role="dialog" aria-label={title} onMouseDown={(e) => e.stopPropagation()}
-        onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); cancel(); } if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT' && (e.target as HTMLInputElement).type !== 'checkbox') { e.preventDefault(); void apply(); } }}>
-        <div className="modal-head"><h3 data-testid="dialog-sftp-permissions-title">{title}</h3><button data-testid="dialog-sftp-permissions-close" type="button" className="btn ghost icon" aria-label={tr('Zamknij')} disabled={!!running} onClick={() => onClose(!!result)}><IX /></button></div>
-        <div className="modal-body">
-          {!recursive && <div data-testid="sftp-perms-main" className={`sftp-perms-main${gridDisabled ? ' off' : ''}`}>
-            <label className="sftp-perms-octal">
-              <span>{tr('Wartość ósemkowa')}</span>
-              <input className="input mono" data-field="octal" value={octal} maxLength={4} inputMode="numeric" spellCheck={false} disabled={gridDisabled} autoFocus
-                placeholder={symbolicPreview(state.bits, state.mask).includes('?') ? '???' : undefined} onChange={(e) => onOctal(e.target.value)} />
-              <code className="sftp-perms-symbolic" data-field="symbolic">{symbolicPreview(state.bits, state.mask)}</code>
-            </label>
-            {octalError && <div className="ssh-error" role="alert">{tr('Wpisz 3 lub 4 cyfry od 0 do 7, np. 644 lub 0755')}</div>}
-            <table className="sftp-perms-grid">
-              <thead><tr><th />{RIGHTS.map((r) => <th key={r}>{tr(r)}</th>)}</tr></thead>
-              <tbody>
-                {PERM_GRID.map((row) => (
-                  <tr key={row.who} data-who={row.who}>
-                    <th scope="row">{tr(WHO[row.who])}</th>
-                    {row.bits.map((bit, i) => (
-                      <td key={bit} title={(state.mask & bit) ? undefined : tr('Różne wartości w zaznaczeniu - pozostaną bez zmian')}>
-                        <Check checked={(state.bits & bit) !== 0} indeterminate={(state.mask & bit) === 0} disabled={gridDisabled}
-                          label={`${tr(WHO[row.who])} ${tr(RIGHTS[i])}`} onChange={() => setFromGrid(toggleModeBit(state, bit))} />
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div className="sftp-perms-special">
-              <span className="muted">{tr('Bity specjalne')}</span>
-              {SPECIAL_BITS.map((bit, i) => (
-                <label key={bit} className="check">
-                  <Check checked={(state.bits & bit) !== 0} indeterminate={(state.mask & bit) === 0} disabled={gridDisabled} label={tr(SPECIAL_LABELS[i])} onChange={() => setFromGrid(toggleModeBit(state, bit))} />
-                  <code>{tr(SPECIAL_LABELS[i])}</code>
-                </label>
+    <Dialog
+      open
+      onClose={() => onClose(!!result)}
+      title={title}
+      size="md"
+      dismissable={!running}
+      testId="dialog-sftp-permissions"
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') { e.preventDefault(); void apply(); }
+      }}
+      footer={<>
+        <Button testId="dialog-sftp-permissions-cancel" onClick={cancel}>{result ? tr('Zamknij') : tr('Anuluj')}</Button>
+        {!result && <Button testId="dialog-sftp-permissions-apply" variant="primary" disabled={!canApply} onClick={() => void apply()}>{tr('Zastosuj')}</Button>}
+      </>}
+    >
+      <div className="sftp-perms">
+        {!recursive && <div data-testid="sftp-perms-main" className={`sftp-perms-main${gridDisabled ? ' off' : ''}`}>
+          <div className="sftp-perms-octal">
+            <label htmlFor={octalId}>{tr('Wartość ósemkowa')}</label>
+            <Input id={octalId} className="sftp-perms-value" data-field="octal" value={octal} maxLength={4} inputMode="numeric" disabled={gridDisabled} autoFocus
+              placeholder={symbolicPreview(state.bits, state.mask).includes('?') ? '???' : undefined} onChange={onOctal} />
+            <code className="sftp-perms-symbolic" data-field="symbolic">{symbolicPreview(state.bits, state.mask)}</code>
+          </div>
+          {octalError && <div className="ssh-error" role="alert">{tr('Wpisz 3 lub 4 cyfry od 0 do 7, np. 644 lub 0755')}</div>}
+          <table className="sftp-perms-grid">
+            <thead><tr><th />{RIGHTS.map((r) => <th key={r}>{tr(r)}</th>)}</tr></thead>
+            <tbody>
+              {PERM_GRID.map((row) => (
+                <tr key={row.who} data-who={row.who}>
+                  <th scope="row">{tr(WHO[row.who])}</th>
+                  {row.bits.map((bit, i) => (
+                    <td key={bit} title={(state.mask & bit) ? undefined : tr('Różne wartości w zaznaczeniu - pozostaną bez zmian')}>
+                      <Checkbox checked={(state.mask & bit) === 0 ? 'mixed' : (state.bits & bit) !== 0} disabled={gridDisabled}
+                        aria-label={`${tr(WHO[row.who])} ${tr(RIGHTS[i])}`} onChange={() => setFromGrid(toggleModeBit(state, bit))} />
+                    </td>
+                  ))}
+                </tr>
               ))}
-            </div>
-            {specialAsRoot && <div className="sftp-perms-warn" role="alert">{tr('Bity specjalne przez sudo: zmiana działa jako root.')}</div>}
-          </div>}
-          {hasFolders && (
-            <div className="sftp-perms-recursive">
-              <label className="check"><input type="checkbox" data-field="recursive" checked={recursive} disabled={!!running || !!result} onChange={(e) => setRecursive(e.target.checked)} /> {tr('Zastosuj do zawartości')}</label>
-              {recursive && <>
-                <p className="ssh-card-hint">{tr('Foldery i wszystko w nich: foldery dostaną pierwszą wartość, pliki drugą. Dowiązania są pomijane.')} {tr('Zaznaczone foldery też dostaną wartość dla folderów, zaznaczone pliki wartość dla plików.')}</p>
-                <div className="sftp-perms-masks">
-                  <label><span>{tr('Foldery')}</span><input className="input mono" data-field="dirMode" value={dirText} maxLength={4} disabled={!!running || !!result} onChange={(e) => setDirText(e.target.value)} />
-                    <code>{dirMode === null ? '' : symbolicPreview(dirMode, PERM_MASK)}</code></label>
-                  <label><span>{tr('Pliki')}</span><input className="input mono" data-field="fileMode" value={fileText} maxLength={4} disabled={!!running || !!result} onChange={(e) => setFileText(e.target.value)} />
-                    <code>{fileMode === null ? '' : symbolicPreview(fileMode, PERM_MASK)}</code></label>
-                </div>
-                {(dirMode === null || fileMode === null) && <div className="ssh-error" role="alert">{tr('Wpisz 3 lub 4 cyfry od 0 do 7, np. 644 lub 0755')}</div>}
-                {lockOut && <div className="sftp-perms-warn" data-field="lockout">{tr('Wartość dla folderów odbiera właścicielowi odczyt lub wykonanie: najpierw zostanie zmieniona zawartość, a foldery na końcu.')}</div>}
-                {setidFiles && <div className="sftp-perms-warn" data-field="setid" role="alert">{tr('Wartość dla plików zawiera setuid lub setgid: każdy plik w tych folderach będzie uruchamiany z uprawnieniami właściciela lub grupy.')}</div>}
-                {specialAsRoot && <div className="sftp-perms-warn" role="alert">{tr('Bity specjalne przez sudo: zmiana działa jako root.')}</div>}
-                {unsafe && <div className="ssh-error" data-field="unsafe" role="alert">{errorText('unsafeChmod')}</div>}
-                <div className="sftp-perms-count" data-field="count" role="status">
-                  {count === 'loading' ? tr('Liczenie…') : count === 'error' ? tr('Operacja nie powiodła się') : count ? <>
-                    {tr('Zostanie zmienionych: folderów {dirs}, plików {files}', { dirs: count.dirs, files: count.files })}
-                    {count.links > 0 && <span className="muted"> · {tr('Dowiązania są pomijane')}</span>}
-                  </> : null}
-                </div>
-              </>}
-            </div>
-          )}
-          {running && (
-            <div data-testid="sftp-perms-progress" className="sftp-perms-progress" role="status">
-              {tr('Zmienianie uprawnień… {done} z {total}', { done: progress?.done ?? 0, total: progress?.total ?? 0 })}
-              <div className="sftp-progress"><span style={{ width: `${progress && progress.total ? Math.min(100, (progress.done / progress.total) * 100) : 0}%` }} /></div>
-            </div>
-          )}
-          {result && (
-            <div className="sftp-perms-result" role="alert">
-              <div>{tr('Zmieniono uprawnienia: {count}', { count: result.changed })}{result.cancelled ? ` · ${tr('Przerwano po {count} zmianach', { count: result.changed })}` : ''}</div>
-              {result.errors.length > 0 && <>
-                <div className="sftp-error">{tr('Nie udało się zmienić uprawnień ({count})', { count: result.errors.length })}</div>
-                <ul className="sftp-perms-errors">
-                  {result.errors.map((e) => <li key={e.path}><code>{e.path}</code> <span className="muted">{errorText(e.error)}</span></li>)}
-                </ul>
-              </>}
-            </div>
-          )}
-        </div>
-        <div data-testid="dialog-sftp-permissions-foot" className="modal-foot">
-          <span style={{ flex: 1 }} />
-          <button data-testid="dialog-sftp-permissions-cancel" type="button" className="btn" onClick={cancel}>{result ? tr('Zamknij') : tr('Anuluj')}</button>
-          {!result && <button data-testid="dialog-sftp-permissions-apply" type="button" className="btn primary" disabled={!canApply} onClick={() => void apply()}>{tr('Zastosuj')}</button>}
-        </div>
+            </tbody>
+          </table>
+          <div className="sftp-perms-special">
+            <span>{tr('Bity specjalne')}</span>
+            {SPECIAL_BITS.map((bit, i) => (
+              <Checkbox key={bit} checked={(state.mask & bit) === 0 ? 'mixed' : (state.bits & bit) !== 0} disabled={gridDisabled}
+                label={<code>{tr(SPECIAL_LABELS[i])}</code>} onChange={() => setFromGrid(toggleModeBit(state, bit))} />
+            ))}
+          </div>
+          {specialAsRoot && <div className="sftp-perms-warn" role="alert">{tr('Bity specjalne przez sudo: zmiana działa jako root.')}</div>}
+        </div>}
+        {hasFolders && (
+          <div className="sftp-perms-recursive">
+            <Checkbox data-field="recursive" checked={recursive} disabled={!!running || !!result} onChange={setRecursive} label={tr('Zastosuj do zawartości')} />
+            {recursive && <>
+              <p className="ssh-card-hint">{tr('Foldery i wszystko w nich: foldery dostaną pierwszą wartość, pliki drugą. Dowiązania są pomijane.')} {tr('Zaznaczone foldery też dostaną wartość dla folderów, zaznaczone pliki wartość dla plików.')}</p>
+              <div className="sftp-perms-masks">
+                <div className="sftp-perms-mask"><Field label={tr('Foldery')}><Input className="sftp-perms-value" data-field="dirMode" value={dirText} maxLength={4} disabled={!!running || !!result} onChange={setDirText} /></Field>
+                  <code>{dirMode === null ? '' : symbolicPreview(dirMode, PERM_MASK)}</code></div>
+                <div className="sftp-perms-mask"><Field label={tr('Pliki')}><Input className="sftp-perms-value" data-field="fileMode" value={fileText} maxLength={4} disabled={!!running || !!result} onChange={setFileText} /></Field>
+                  <code>{fileMode === null ? '' : symbolicPreview(fileMode, PERM_MASK)}</code></div>
+              </div>
+              {(dirMode === null || fileMode === null) && <div className="ssh-error" role="alert">{tr('Wpisz 3 lub 4 cyfry od 0 do 7, np. 644 lub 0755')}</div>}
+              {lockOut && <div className="sftp-perms-warn" data-field="lockout">{tr('Wartość dla folderów odbiera właścicielowi odczyt lub wykonanie: najpierw zostanie zmieniona zawartość, a foldery na końcu.')}</div>}
+              {setidFiles && <div className="sftp-perms-warn" data-field="setid" role="alert">{tr('Wartość dla plików zawiera setuid lub setgid: każdy plik w tych folderach będzie uruchamiany z uprawnieniami właściciela lub grupy.')}</div>}
+              {specialAsRoot && <div className="sftp-perms-warn" role="alert">{tr('Bity specjalne przez sudo: zmiana działa jako root.')}</div>}
+              {unsafe && <div className="ssh-error" data-field="unsafe" role="alert">{errorText('unsafeChmod')}</div>}
+              <div className="sftp-perms-count" data-field="count" role="status">
+                {count === 'loading' ? tr('Liczenie…') : count === 'error' ? tr('Operacja nie powiodła się') : count ? <>
+                  {tr('Zostanie zmienionych: folderów {dirs}, plików {files}', { dirs: count.dirs, files: count.files })}
+                  {count.links > 0 && <span className="ssh-dim"> · {tr('Dowiązania są pomijane')}</span>}
+                </> : null}
+              </div>
+            </>}
+          </div>
+        )}
+        {running && (
+          <div data-testid="sftp-perms-progress" className="sftp-perms-progress" role="status">
+            {tr('Zmienianie uprawnień… {done} z {total}', { done: progress?.done ?? 0, total: progress?.total ?? 0 })}
+            <Meter size="sm" tone="accent" value={progress && progress.total ? Math.min(100, (progress.done / progress.total) * 100) : 0} />
+          </div>
+        )}
+        {result && (
+          <div className="sftp-perms-result" role="alert">
+            <div>{tr('Zmieniono uprawnienia: {count}', { count: result.changed })}{result.cancelled ? ` · ${tr('Przerwano po {count} zmianach', { count: result.changed })}` : ''}</div>
+            {result.errors.length > 0 && <>
+              <div className="sftp-error">{tr('Nie udało się zmienić uprawnień ({count})', { count: result.errors.length })}</div>
+              <ul className="sftp-perms-errors">
+                {result.errors.map((e) => <li key={e.path}><code>{e.path}</code> <span className="ssh-dim">{errorText(e.error)}</span></li>)}
+              </ul>
+            </>}
+          </div>
+        )}
       </div>
-    </div>
+    </Dialog>
   );
 }

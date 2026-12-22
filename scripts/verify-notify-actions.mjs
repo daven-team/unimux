@@ -164,7 +164,7 @@ try {
   await app.until(`[...document.querySelectorAll(${js(tidStart('settings-section-'))})].some((t) => t.textContent.includes('Notifications'))`, 'settings nav');
   await app.click(tidStart('settings-section-'), 'Notifications');
   await app.until(`!!document.querySelector('#settings-alert-actions')`, 'actions switch');
-  if (!(await app.evaluate(`document.querySelector('#settings-alert-actions').checked && document.querySelector('#settings-alert-flash').checked`))) throw new Error('new switches not on by default');
+  if (!(await app.evaluate(`document.querySelector('#settings-alert-actions').getAttribute('aria-checked') === 'true' && document.querySelector('#settings-alert-flash').getAttribute('aria-checked') === 'true'`))) throw new Error('new switches not on by default');
   await app.click('#settings-alert-actions');
   await sleep(300);
   await selectTab('Main');

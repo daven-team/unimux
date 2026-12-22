@@ -1,7 +1,6 @@
 // 1.1.2: the "Konta i limity" settings section, named like the panel: the panel itself, the account switcher and the limit
 // warnings (until 1.1.2 the last two lived under "Powiadomienia i dźwięki", the panel under "Agenci").
 import { useId } from 'react';
-import { Select } from './Select';
 import { SettingRow, SettingsGroup } from './SettingRow';
 import { PercentSlider } from './PercentSlider';
 import type { LimitAlertSettings, LimitWindowAlert } from '../../../shared/alerts';
@@ -13,7 +12,7 @@ import { useUsage } from '../usage';
 import { providerSwitch, setProviderSwitch, switchAccounts } from './UsageAutoSwitch';
 import { useI18n } from '../i18n';
 import { setUi, update, useStore } from '../store';
-import { Badge, Button, Card, Field, Item, PanelList, Select as UiSelect, Switch } from '../ui';
+import { Badge, Button, Card, Field, Item, PanelList, Select, Switch } from '../ui';
 
 type Window = 'fiveHour' | 'sevenDay';
 
@@ -49,8 +48,7 @@ function AllAccountsSettings() {
     return <>
       <PercentSlider id={`settings-${kind}-${id}-percent`} label={tr('Próg: {window}', { window: title })} value={config.percent} disabled={!config.enabled}
         onCommit={(percent) => set({ percent })} />
-      <input id={`settings-${kind}-${id}`} className="setting-switch" type="checkbox" role="switch" checked={config.enabled}
-        onChange={(e) => set({ enabled: e.target.checked })} />
+      <Switch id={`settings-${kind}-${id}`} label={title} checked={config.enabled} onChange={(enabled) => set({ enabled })} />
     </>;
   };
 
@@ -62,7 +60,7 @@ function AllAccountsSettings() {
     const accounts = switchAccounts(usageCards, provider);
     const value = autoSwitch[field][provider] ?? '';
     const listed = value && !accounts.some((a) => a.key === value) ? [...accounts, { key: value, label: value }] : accounts;
-    return <Select id={`settings-switch-${field}-${provider}`} className="select" value={value}
+    return <Select id={`settings-switch-${field}-${provider}`} value={value}
       onChange={(e) => { const key = e.target.value || undefined; setAutoSwitch((current) => ({ [field]: { ...current[field], [provider]: key } })); }}>
       <option value="">{none}</option>
       {listed.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}
@@ -72,10 +70,10 @@ function AllAccountsSettings() {
   return <>
     <SettingsGroup title={tr('Panel boczny')}>
       <SettingRow rowId="ai-usage" title={tr('Pokazuj panel „Konta i limity”')} htmlFor="settings-ai-usage" hint={tr('Pasek zużycia limitów Claude i Codex w panelu bocznym.')}>
-        <input id="settings-ai-usage" className="setting-switch" type="checkbox" role="switch" checked={showAiUsage} onChange={(e) => update((st) => updateSettings(st, { showAiUsage: e.target.checked }))} />
+        <Switch id="settings-ai-usage" label={tr('Pokazuj panel „Konta i limity”')} checked={showAiUsage} onChange={(on) => update((st) => updateSettings(st, { showAiUsage: on }))} />
       </SettingRow>
       <SettingRow rowId="usage-interval" title={tr('Odświeżanie limitów')} htmlFor="settings-usage-interval" hint={tr('Jak często odświeżać zużycie limitów.')}>
-        <Select id="settings-usage-interval" className="select" value={settings.usageIntervalMinutes}
+        <Select id="settings-usage-interval" value={settings.usageIntervalMinutes}
           onChange={(e) => update((st) => updateSettings(st, { usageIntervalMinutes: Number(e.target.value) }))}>
           {USAGE_INTERVALS_MINUTES.map((minutes) => <option key={minutes} value={minutes}>{tr('co {count} min', { count: minutes })}</option>)}
         </Select>
@@ -84,19 +82,20 @@ function AllAccountsSettings() {
     {/* The switcher has its own settings key and is not silenced by the alerts master switch. */}
     <SettingsGroup title={tr('Switcher kont')} description={tr('Gdy konto główne przekroczy próg, aplikacja przełącza na wybrane konto albo na zapisane konto z największym zapasem (przy równym zapasie - z najwcześniejszym resetem): tylko z ważnym logowaniem, poniżej progów i takie, którego zasady cswap nie blokują. Nigdy w trakcie zamiany ani logowania, najwyżej raz na wybrany czas i nigdy z powrotem na konto opuszczone z powodu limitu przed jego resetem. Gdy żadne konto nie ma zapasu, konto główne zostaje, a aplikacja powie o tym raz. Otwarte sesje Claude działają dalej i przejmują nowe logowanie przy następnej wiadomości.')}>
       <SettingRow rowId="switch-enabled" title={tr('Przełączaj konto Claude automatycznie')} htmlFor="settings-switch-enabled" hint={notAvailable}>
-        <input id="settings-switch-enabled" className="setting-switch" type="checkbox" role="switch" checked={autoSwitch.enabled} onChange={(e) => { const on = e.target.checked; update((st) => updateSettings(st, { accountSwitch: on ? enableAutoSwitch(st.settings.accountSwitch, usageCards) : { ...st.settings.accountSwitch, enabled: false } })); }} />
+        <Switch id="settings-switch-enabled" label={tr('Przełączaj konto Claude automatycznie')} checked={autoSwitch.enabled}
+          onChange={(on) => update((st) => updateSettings(st, { accountSwitch: on ? enableAutoSwitch(st.settings.accountSwitch, usageCards) : { ...st.settings.accountSwitch, enabled: false } }))} />
       </SettingRow>
       <SettingRow rowId="switch-fiveHour" title={tr('Limit 5-godzinny')} htmlFor="settings-switch-fiveHour">{thresholdControls('switch', 'fiveHour', tr('Limit 5-godzinny'))}</SettingRow>
       <SettingRow rowId="switch-sevenDay" title={tr('Limit 7-dniowy')} htmlFor="settings-switch-sevenDay">{thresholdControls('switch', 'sevenDay', tr('Limit 7-dniowy'))}</SettingRow>
       <SettingRow rowId="switch-mode" title={tr('Gdy jest konto z zapasem')} htmlFor="settings-switch-mode">
-        <Select id="settings-switch-mode" className="select" value={autoSwitch.mode} onChange={(e) => { const mode = e.target.value === 'switch' ? 'switch' : 'ask'; setAutoSwitch(() => ({ mode })); }}>
+        <Select id="settings-switch-mode" value={autoSwitch.mode} onChange={(e) => { const mode = e.target.value === 'switch' ? 'switch' : 'ask'; setAutoSwitch(() => ({ mode })); }}>
           <option value="ask">{tr('Zapytaj w powiadomieniu')}</option>
           <option value="switch">{tr('Przełącz od razu')}</option>
         </Select>
       </SettingRow>
       {/* 1.2.6: one candidate choice for Claude and Codex; "most room" is the default and is not written. */}
       <SettingRow rowId="switch-strategy" title={tr('Wybór konta')} htmlFor="settings-switch-strategy" hint={tr('Dotyczy kont Claude i Codex, gdy kilka ma zapas. Najwcześniejszy reset tygodniowy najpierw zużywa limit, który i tak by przepadł (konto z co najmniej 10 punktami zapasu do progów ma pierwszeństwo). Konto wybrane w „Przełączaj na” zawsze wygrywa. Gdy konto główne wyczerpie limit, a wszystkie konta są ponad progami, aplikacja przełącza na konto z największym zapasem (co najmniej 3 punkty).')}>
-        <Select id="settings-switch-strategy" className="select" value={strategyOf(autoSwitch)} onChange={(e) => { const strategy = e.target.value === 'weekly-first' ? 'weekly-first' as const : undefined; setAutoSwitch(() => ({ strategy })); }}>
+        <Select id="settings-switch-strategy" value={strategyOf(autoSwitch)} onChange={(e) => { const strategy = e.target.value === 'weekly-first' ? 'weekly-first' as const : undefined; setAutoSwitch(() => ({ strategy })); }}>
           <option value="room">{tr('Najwięcej zapasu')}</option>
           <option value="weekly-first">{tr('Najpierw konto, którego limit tygodniowy resetuje się najwcześniej')}</option>
         </Select>
@@ -104,33 +103,33 @@ function AllAccountsSettings() {
       <SettingRow rowId="switch-target-claude" title={tr('Przełączaj na')} htmlFor="settings-switch-target-claude">{accountSelect('claude', 'target', autoPick)}</SettingRow>
       <SettingRow rowId="switch-primary-claude" title={tr('Konto podstawowe')} htmlFor="settings-switch-primary-claude">{accountSelect('claude', 'primary', tr('Brak'))}</SettingRow>
       <SettingRow rowId="switch-return" title={tr('Wracaj na konto podstawowe po resecie')} htmlFor="settings-switch-return" hint={tr('Gdy konto podstawowe opuszczone z powodu limitu znowu jest poniżej progów po swoim resecie.')}>
-        <input id="settings-switch-return" className="setting-switch" type="checkbox" role="switch" checked={autoSwitch.returnHome} onChange={(e) => { const returnHome = e.target.checked; setAutoSwitch(() => ({ returnHome })); }} />
+        <Switch id="settings-switch-return" label={tr('Wracaj na konto podstawowe po resecie')} checked={autoSwitch.returnHome} onChange={(returnHome) => setAutoSwitch(() => ({ returnHome }))} />
       </SettingRow>
       <SettingRow rowId="switch-cooldown" title={tr('Najwyżej jedno przełączenie na')} htmlFor="settings-switch-cooldown">
-        <Select id="settings-switch-cooldown" className="select" value={String(autoSwitch.cooldownMinutes)} onChange={(e) => { const cooldownMinutes = Number(e.target.value); setAutoSwitch(() => ({ cooldownMinutes })); }}>
+        <Select id="settings-switch-cooldown" value={String(autoSwitch.cooldownMinutes)} onChange={(e) => { const cooldownMinutes = Number(e.target.value); setAutoSwitch(() => ({ cooldownMinutes })); }}>
           {AUTO_SWITCH_COOLDOWNS.map((minutes) => <option key={minutes} value={String(minutes)}>{tr('{minutes} min', { minutes })}</option>)}
         </Select>
       </SettingRow>
       <SettingRow rowId="switch-codex" title={tr('Także konta Codex')} htmlFor="settings-switch-codex" hint={tr('Konta Codex zapisane w aplikacji. Otwarte sesje Codex mogą korzystać z poprzedniego konta, dopóki nie uruchomisz ich ponownie.')}>
-        <input id="settings-switch-codex" className="setting-switch" type="checkbox" role="switch" checked={autoSwitch.codex} onChange={(e) => { const codex = e.target.checked; setAutoSwitch(() => ({ codex })); }} />
+        <Switch id="settings-switch-codex" label={tr('Także konta Codex')} checked={autoSwitch.codex} onChange={(codex) => setAutoSwitch(() => ({ codex }))} />
       </SettingRow>
       {autoSwitch.codex && <SettingRow rowId="switch-target-codex" title={`Codex: ${tr('Przełączaj na')}`} htmlFor="settings-switch-target-codex">{accountSelect('codex', 'target', autoPick)}</SettingRow>}
       {autoSwitch.codex && <SettingRow rowId="switch-primary-codex" title={`Codex: ${tr('Konto podstawowe')}`} htmlFor="settings-switch-primary-codex">{accountSelect('codex', 'primary', tr('Brak'))}</SettingRow>}
       <SettingRow rowId="login-resume" title={tr('Po zmianie konta wznawiaj sesje wstrzymane przez Claude Code')} htmlFor="settings-login-resume" hint={tr('Gdy konto główne Claude zmieni się na konto z zapasem, aplikacja wyśle „continue” do sesji zatrzymanych na limicie: także gdy Claude Code pyta, czy czekać na reset limitu (aplikacja zamyka to pytanie klawiszem Esc), i gdy przerwał automatyczne wznowienie. Tylko gdy w sesji nic nie wpisano i nie czeka inne pytanie.')}>
-        <input id="settings-login-resume" className="setting-switch" type="checkbox" role="switch" checked={loginResumeOn(settings)} onChange={(e) => { const resumeAfterLoginChange = e.target.checked; update((st) => updateSettings(st, { resumeAfterLoginChange })); }} />
+        <Switch id="settings-login-resume" label={tr('Po zmianie konta wznawiaj sesje wstrzymane przez Claude Code')} checked={loginResumeOn(settings)} onChange={(resumeAfterLoginChange) => update((st) => updateSettings(st, { resumeAfterLoginChange }))} />
       </SettingRow>
     </SettingsGroup>
     {/* The warnings are notifications: the alerts master switch and quiet hours (Powiadomienia i dźwięki) still silence them. */}
     <SettingsGroup title={tr('Ostrzeżenia o limitach')} description={tr('Powiadomienie systemowe, gdy konto Claude lub Codex wykorzysta wybraną część limitu: raz na konto, okno i okres limitu, także po ponownym uruchomieniu aplikacji. Nie dotyczy kont z wygasłym logowaniem. Kliknięcie otwiera panel „Konta i limity”. Obowiązują główny przełącznik i godziny ciszy z sekcji „Powiadomienia i dźwięki”.')}>
       <SettingRow rowId="limits-enabled" title={tr('Ostrzeżenia o limitach')} htmlFor="settings-limits-enabled"
         hint={!alertsOn ? tr('Powiadomienia są wyłączone w sekcji „Powiadomienia i dźwięki”, więc ostrzeżenia się nie pokażą.') : notAvailable}>
-        <button type="button" data-testid="alert-test" className="btn alert-test" disabled={!limits.enabled || !alertsOn} aria-label={tr('Test: {event}', { event: tr('Ostrzeżenia o limitach') })} onClick={() => window.mc.testLimitAlert()}>{tr('Test')}</button>
-        <input id="settings-limits-enabled" className="setting-switch" type="checkbox" role="switch" checked={limits.enabled} onChange={(e) => { const enabled = e.target.checked; setLimits(() => ({ enabled })); }} />
+        <Button testId="alert-test" disabled={!limits.enabled || !alertsOn} aria-label={tr('Test: {event}', { event: tr('Ostrzeżenia o limitach') })} onClick={() => window.mc.testLimitAlert()}>{tr('Test')}</Button>
+        <Switch id="settings-limits-enabled" label={tr('Ostrzeżenia o limitach')} checked={limits.enabled} onChange={(enabled) => setLimits(() => ({ enabled }))} />
       </SettingRow>
       <SettingRow rowId="limit-fiveHour" title={tr('Limit 5-godzinny')} htmlFor="settings-limit-fiveHour">{thresholdControls('limit', 'fiveHour', tr('Limit 5-godzinny'))}</SettingRow>
       <SettingRow rowId="limit-sevenDay" title={tr('Limit 7-dniowy')} htmlFor="settings-limit-sevenDay">{thresholdControls('limit', 'sevenDay', tr('Limit 7-dniowy'))}</SettingRow>
       <SettingRow rowId="limits-resets" title={tr('Powiadom, gdy limit znowu jest dostępny')} htmlFor="settings-limits-resets" hint={tr('Po resecie okna, które przekroczyło próg.')}>
-        <input id="settings-limits-resets" className="setting-switch" type="checkbox" role="switch" checked={limits.resets} onChange={(e) => { const resets = e.target.checked; setLimits(() => ({ resets })); }} />
+        <Switch id="settings-limits-resets" label={tr('Powiadom, gdy limit znowu jest dostępny')} checked={limits.resets} onChange={(resets) => setLimits(() => ({ resets }))} />
       </SettingRow>
     </SettingsGroup>
   </>;
@@ -158,14 +157,14 @@ function ProviderAccounts({ provider }: { provider: UsageProvider }) {
     const value = autoSwitch[field][provider] ?? '';
     return (
       <Field label={label}>
-        <UiSelect value={value} onChange={(e) => {
+        <Select value={value} onChange={(e) => {
           const key = e.target.value || undefined;
           update((st) => updateSettings(st, { accountSwitch: { ...st.settings.accountSwitch, [field]: { ...st.settings.accountSwitch[field], [provider]: key } } }));
         }}>
           <option value="">{none}</option>
           {value && !known.some((a) => a.key === value) && <option value={value}>{value}</option>}
           {known.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}
-        </UiSelect>
+        </Select>
       </Field>
     );
   };

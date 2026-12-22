@@ -22,6 +22,7 @@ import { Kbd } from '../ui/Kbd';
 import { Button } from '../ui/Button';
 import { useCellGap } from '../appearanceHooks';
 import './grid.css';
+import './startScreen.css';
 
 /** The detached window of a grid, seen from the main window (a detached window draws its own grid). */
 const detachedOfGridIn = (s: AppState, tabId: string): string | null =>
@@ -77,13 +78,13 @@ export const GridView = memo(function GridView() {
 
   if (!project) {
     return (
-      <div className="empty">
-        <div className="welcome">
+      <div data-testid="start-screen" className="start-screen">
+        <div className="start-screen-body">
           <Logo size={56} />
           <h2>unimux</h2>
-          <div className="sub">{tr("Dodaj projekt, otwórz w nim grid terminali i odpal tyle Claude i Codexów, ile potrzebujesz.")}</div>
+          <p>{tr("Dodaj projekt, otwórz w nim grid terminali i odpal tyle Claude i Codexów, ile potrzebujesz.")}</p>
           <Button variant="primary" size="lg" icon="plus" onClick={() => void createProject()}>{tr("Nowy projekt")}</Button>
-          <div className="keys">
+          <div className="start-screen-keys">
             <span><ShortcutKbd id="palette.open" />  {tr("Szukaj")}</span>
             <span><ShortcutKbd id="grid.new" />  {tr("Nowy grid")}</span>
             <span><ShortcutKbd id="agent.add" />  {tr("Dodaj agenta")}</span>
@@ -95,23 +96,23 @@ export const GridView = memo(function GridView() {
 
   if (!tab) {
     return (
-      <div className="empty">
-        <div className="welcome">
+      <div data-testid="start-screen" className="start-screen">
+        <div className="start-screen-body">
           <ProjectIconView project={project} size="xl" />
           <h2>{project.name}</h2>
-          <div className="sub">{tr("Otwórz grid terminali albo pojedynczy terminal z wybranym agentem.")}</div>
+          <p>{tr("Otwórz grid terminali albo pojedynczy terminal z wybranym agentem.")}</p>
           <Button variant="primary" size="lg" icon="plus" onClick={() => setUi({ modal: { kind: 'grid', projectId: project.id } })}>{tr("Nowy grid")}</Button>
-          <div className="row" style={{ flexWrap: 'wrap', justifyContent: 'center', marginTop: 4 }}>
+          <div className="start-screen-actions">
             {profiles.map((p) => (
               <Button key={p.id} onClick={() => quickTab(p.id)} title={tr("Nowa zakładka z jednym terminalem")}>
-                <span className="grid-profile-swatch" style={{ background: p.color }} /> {profileOptionLabel(p, cliStatus, tr)}
+                <span className="grid-profile-swatch" data-user-color="" style={{ background: p.color }} /> {profileOptionLabel(p, cliStatus, tr)}
               </Button>
             ))}
           </div>
           <Button variant="ghost" icon="history" onClick={() => setUi({ modal: { kind: 'history', projectId: project.id } })}>
             {tr("Historia czatów i gridów")}
           </Button>
-          <div className="keys">
+          <div className="start-screen-keys">
             <span><ShortcutKbd id="palette.open" />  {tr("Szukaj")}</span>
             <span><ShortcutKbd id="terminal.new" />  {tr("Terminal")}</span>
             <span><ShortcutKbd id="grid.new" />  {tr("Grid")}</span>
@@ -124,11 +125,11 @@ export const GridView = memo(function GridView() {
   // 1.0.6: a grid in its own window is never drawn here (its terminals are that window's).
   if (away) {
     return (
-      <div className="empty detached-placeholder">
-        <div className="welcome">
+      <div data-testid="start-screen" className="start-screen">
+        <div className="start-screen-body">
           <h2>{tab.name}</h2>
-          <div className="sub">{tr('Ten grid jest w osobnym oknie.')}</div>
-          <div className="row">
+          <p>{tr('Ten grid jest w osobnym oknie.')}</p>
+          <div className="start-screen-actions">
             <Button variant="primary" onClick={() => window.mc.detach.focus(away)}>{tr('Pokaż okno')}</Button>
             <Button onClick={() => requestAttach(away)}>{tr('Przypnij z powrotem')}</Button>
           </div>

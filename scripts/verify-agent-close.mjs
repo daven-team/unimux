@@ -124,10 +124,10 @@ try {
   await app.until(`[...document.querySelectorAll(${js(SECTION)})].some((t) => t.textContent === 'General')`, 'settings page 2');
   await app.click(SECTION, 'General');
   await app.until(`!!document.querySelector('#settings-confirm-close')`, 'setting switch');
-  if (await app.evaluate(`document.querySelector('#settings-confirm-close').checked`)) throw new Error('the setting is still on');
+  if (await app.evaluate(`document.querySelector('#settings-confirm-close').getAttribute('aria-checked') === 'true'`)) throw new Error('the setting is still on');
   await app.click('#settings-confirm-close');
   await sleep(300);
-  if (!(await app.evaluate(`document.querySelector('#settings-confirm-close').checked`))) throw new Error('the setting did not turn on');
+  if (!(await app.evaluate(`document.querySelector('#settings-confirm-close').getAttribute('aria-checked') === 'true'`))) throw new Error('the setting did not turn on');
   ok('the setting is off in Settings and turns back on');
 
   // 6. Closing the window while an agent works asks in the window; Cancel keeps the app.

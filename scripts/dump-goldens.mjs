@@ -28,6 +28,9 @@
 //                                     scripts/goldens-g8.mjs)
 //   test/golden/context-scan.jsonl   the context meter's line scan of src/shared/contextUsage.ts (scripts/goldens-sessions.mjs)
 //   test/golden/ssh-history-rules.jsonl   the command history rules of src/shared/commandHistory.ts (scripts/goldens-ssh.mjs)
+//   test/golden/dashboard-apply.jsonl   {snapshot, change, actor, now} -> applyChange of src/shared/dashboard.ts
+//   test/golden/dashboard-decode.jsonl  {raw} -> decodeDashboard (both: scripts/goldens-dashboard.mjs)
+//   test/golden/dashboard-chart.jsonl   {source} -> whether parseChart of src/shared/chartFormat.ts accepts it
 //
 // - FROZEN: made until R1 by 1.1.4's main-process code (state-after-edit, git-spelling, git-trust, files-*, search-*,
 //   hook-*, conv-*, db-ipc, the account stores, sessions-*, context-backward, the SSH stores, accounts-activate, launch,
@@ -46,6 +49,7 @@ import { gitSharedRows } from './goldens-git.mjs';
 import { g8Goldens } from './goldens-g8.mjs';
 import { contextScanRows } from './goldens-sessions.mjs';
 import { historyRuleRows } from './goldens-ssh.mjs';
+import { dashboardRows } from './goldens-dashboard.mjs';
 import { fileURLToPath } from 'node:url';
 import { runnerImport } from 'vite';
 
@@ -65,6 +69,7 @@ const [detached, { normalizeWaitMark }] = await Promise.all([load('src/shared/de
 const dbModules = Object.fromEntries(await Promise.all(Object.entries(DB_MODULES).map(async ([name, file]) => [name, await load(file)])));
 const db = dbGoldens(dbModules);
 const [contextShared, historyRules] = await Promise.all([load('src/shared/contextUsage.ts'), load('src/shared/commandHistory.ts')]);
+const [dashboard, chartFormat] = await Promise.all([load('src/shared/dashboard.ts'), load('src/shared/chartFormat.ts')]);
 // ── a small seeded PRNG (mulberry32) ────────────────────────────────────────
 function rng(seed) {
   let a = seed >>> 0;
@@ -267,6 +272,8 @@ function jsSort() {
   return rows;
 }
 
+const dashboardGoldens = dashboardRows({ dashboard, chartFormat, rng });
+
 const files = {
   'default-state.json': `${JSON.stringify({ win32: defaultState('win32'), darwin: defaultState('darwin') }, null, 1)}\n`,
   'state-merge.jsonl': jsonl(stateMerge()),
@@ -287,6 +294,9 @@ const files = {
   ...Object.fromEntries(Object.entries(await g8Goldens(load)).map(([name, rows]) => [name, jsonl(rows)])),
   'context-scan.jsonl': jsonl(contextScanRows(contextShared)),
   'ssh-history-rules.jsonl': jsonl(historyRuleRows(historyRules)),
+  'dashboard-apply.jsonl': jsonl(dashboardGoldens.apply),
+  'dashboard-decode.jsonl': jsonl(dashboardGoldens.decode),
+  'dashboard-chart.jsonl': jsonl(dashboardGoldens.chart),
 };
 
 // ── the frozen files ─────────────────────────────────────────────────────────────────────────────────────────────────────

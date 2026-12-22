@@ -1,0 +1,140 @@
+// The user's own MCP servers (plan 09, contract 8): `settings.mcpServers` and the rule that says which session gets which
+// server. A definition holds names of secrets only; their values live in the vault (<data>/mcp/vault.json). The Rust twin is
+// `normalize::mcp_servers`; both run the cases of test/fixtures/mcp-servers-normalize.json.
+
+export interface McpServerDef {
+  id: string;
+  /** The name agents see in tool names; never `unimux`. */
+  name: string;
+  transport: 'stdio' | 'http';
+  /** stdio only. */
+  command?: string;
+  /** stdio only. */
+  args?: string[];
+  /** http only. */
+  url?: string;
+  /** Plain variables, saved as they are. */
+  env?: { name: string; value: string }[];
+  /** Names of the variables whose values are in the vault. */
+  secretEnv?: string[];
+  /** Request headers whose value comes from a variable of `env` or `secretEnv`. */
+  headersFromEnv?: { header: string; env: string }[];
+  enabled: boolean;
+  /** Where the server is used; a list that is absent matches everything. */
+  scope: { projects?: string[]; agents?: string[]; profiles?: string[] };
+}
+
+/** What a session asks for: its project, agent definition and profile, and the servers its agent definition names. */
+export interface McpScopeQuery {
+  projectId: string | null;
+  agentRef: string | null;
+  profileId: string | null;
+  /** Server names from the agent definition; they apply whatever the scope says. */
+  named: readonly string[];
+  /** Only the named servers. */
+  strict: boolean;
+}
+
+/** The name of the app's own MCP server; no user server may take it, in any case. */
+export const RESERVED_MCP_NAME = 'unimux';
+
+/** Variables a server definition may not set (compared upper-cased: Windows names ignore case). */
+export const RESERVED_ENV_NAMES: readonly string[] = [
+  'PATH', 'HOME', 'USERPROFILE', 'NODE_OPTIONS', 'UNIMUX_MCP_TOKEN', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT',
+];
+
+/** Server ids and names. */
+const TOKEN = /^[A-Za-z0-9_-]{1,64}$/;
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+const HEADER = /^[A-Za-z0-9-]{1,64}$/;
+const HTTP_URL = /^https?:\/\//;
+const MAX_SERVERS = 50;
+/** The most args, env variables, secret names and headers of one server. */
+const MAX_ITEMS = 64;
+const MAX_ARG = 4096;
+const MAX_URL = 2048;
+const MAX_ENV_VALUE = 8192;
+const MAX_SCOPE_ITEMS = 200;
+const MAX_SCOPE_ITEM = 200;
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const listOf = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const isText = (v: unknown, min: number, max: number): v is string => typeof v === 'string' && v.length >= min && v.length <= max;
+const isEnvName = (v: unknown): v is string => typeof v === 'string' && ENV_NAME.test(v) && !RESERVED_ENV_NAMES.includes(v.toUpperCase());
+
+/** The last value of a repeated name wins and the name keeps its first place, like the provider env lists. */
+function normalizeEnv(v: unknown): { name: string; value: string }[] {
+  const env = new Map<string, string>();
+  for (const item of listOf(v)) {
+    if (isPlainObject(item) && isEnvName(item.name) && isText(item.value, 0, MAX_ENV_VALUE)) env.set(item.name, item.value);
+  }
+  return [...env].slice(0, MAX_ITEMS).map(([name, value]) => ({ name, value }));
+}
+
+function normalizeServer(raw: unknown): McpServerDef | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const { id, name, transport, command, url } = raw;
+  if (typeof id !== 'string' || !TOKEN.test(id)) return undefined;
+  if (typeof name !== 'string' || !TOKEN.test(name) || name.toLowerCase() === RESERVED_MCP_NAME) return undefined;
+
+  let target: Pick<McpServerDef, 'transport' | 'command' | 'args' | 'url'>;
+  if (transport === 'stdio' && isText(command, 1, MAX_ARG)) {
+    const args = listOf(raw.args).filter((a): a is string => isText(a, 0, MAX_ARG)).slice(0, MAX_ITEMS);
+    target = { transport, command, ...(args.length ? { args } : {}) };
+  } else if (transport === 'http' && isText(url, 1, MAX_URL) && HTTP_URL.test(url)) {
+    target = { transport, url };
+  } else return undefined;
+
+  const env = normalizeEnv(raw.env);
+  const secretEnv = [...new Set(listOf(raw.secretEnv).filter(isEnvName))].slice(0, MAX_ITEMS);
+  const known = new Set([...env.map((e) => e.name), ...secretEnv]);
+  const headersFromEnv: { header: string; env: string }[] = [];
+  for (const item of listOf(raw.headersFromEnv)) {
+    if (headersFromEnv.length >= MAX_ITEMS) break;
+    if (!isPlainObject(item) || typeof item.header !== 'string' || !HEADER.test(item.header)) continue;
+    if (typeof item.env === 'string' && known.has(item.env)) headersFromEnv.push({ header: item.header, env: item.env });
+  }
+  const scope: McpServerDef['scope'] = {};
+  for (const key of ['projects', 'agents', 'profiles'] as const) {
+    const items = listOf(isPlainObject(raw.scope) ? raw.scope[key] : undefined).filter((s): s is string => isText(s, 1, MAX_SCOPE_ITEM));
+    if (items.length) scope[key] = items.slice(0, MAX_SCOPE_ITEMS);
+  }
+  return {
+    id,
+    name,
+    ...target,
+    ...(env.length ? { env } : {}),
+    ...(secretEnv.length ? { secretEnv } : {}),
+    ...(headersFromEnv.length ? { headersFromEnv } : {}),
+    enabled: raw.enabled === true,
+    scope,
+  };
+}
+
+/**
+ * `settings.mcpServers`: at most 50 valid servers, unknown fields dropped. A repeated id, or a repeated name in any case,
+ * keeps the first server. An empty optional list leaves no key, and no servers are `undefined` (the setting stays absent).
+ */
+export function normalizeMcpServers(v: unknown): McpServerDef[] | undefined {
+  const out: McpServerDef[] = [];
+  const ids = new Set<string>();
+  const names = new Set<string>();
+  for (const raw of listOf(v)) {
+    if (out.length >= MAX_SERVERS) break;
+    const def = normalizeServer(raw);
+    if (!def || ids.has(def.id) || names.has(def.name.toLowerCase())) continue;
+    ids.add(def.id);
+    names.add(def.name.toLowerCase());
+    out.push(def);
+  }
+  return out.length ? out : undefined;
+}
+
+/** Whether a session gets this server: never when it is off; when named; else, unless strict, when every scope list matches. */
+export function serverAppliesTo(def: McpServerDef, q: McpScopeQuery): boolean {
+  if (!def.enabled) return false;
+  if (q.named.includes(def.name)) return true;
+  if (q.strict) return false;
+  const matches = (list: string[] | undefined, value: string | null) => !list?.length || (value !== null && list.includes(value));
+  return matches(def.scope.projects, q.projectId) && matches(def.scope.agents, q.agentRef) && matches(def.scope.profiles, q.profileId);
+}

@@ -1,16 +1,6 @@
 /* The app's dialogs (Modals.tsx): the prompt, the confirm, the snippet variables, the history and the project
    editor, all built on the Dialog primitive. */
 
-/* The scrim of the dialogs that are not on the Dialog primitive yet. It stays under --z-dialog (a question asked from such a
-   dialog sits above it) and level with --z-dropdown, whose lists and menus open later in the body and so paint above it. */
-.modals-scrim {
-  position: fixed; inset: 0; z-index: var(--z-dropdown);
-  display: flex; align-items: flex-start; justify-content: center; padding-top: 9vh; background: var(--surface-overlay);
-}
-/* The install dialog opens over the new grid dialog (a Dialog): the same layer, later in the body. It has no lists or menus. */
-.modals-scrim.is-over-dialogs { z-index: var(--z-dialog); }
-.modals-scrim.is-over-dialogs > [role='dialog'] { outline: none; }
-
 /* A dialog body as a column of fields, and a named group of controls in it. */
 .modals-form { display: flex; flex-direction: column; gap: var(--space-5); }
 .modals-group { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }

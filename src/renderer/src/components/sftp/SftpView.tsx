@@ -19,8 +19,7 @@ import { connectSftp, disconnectSftp, enqueueTransfer, openHostPicker, pathFlavo
 import { useSftpStore } from '../../sftpStore';
 import type { MenuItem } from '../ContextMenu';
 import { openMenuAt } from '../ContextMenu';
-import { IDrive, IHome, IServer } from '../icons';
-import { BusyRing } from '../Spinner';
+import { Badge, Button, EmptyState, IconButton, Spinner } from '../../ui';
 import { AuthPrompt } from '../ssh/AuthPrompt';
 import { HostKeyPrompt } from '../ssh/HostKeyPrompt';
 import { sftpPromptReply } from '../ssh/promptReply';
@@ -355,13 +354,13 @@ export function SftpView({ compactNav }: { compactNav: boolean }) {
   const localHead = (
     <div className="sftp-title">
       <strong>{tr('Lokalne')}</strong>
-      <button type="button" className="btn ghost icon" aria-label={tr('Folder domowy')} title={tr('Folder domowy')} disabled={!roots} onClick={() => roots && goLocal(roots.home)}><IHome /></button>
+      <IconButton icon="home" size="sm" label={tr('Folder domowy')} disabled={!roots} onClick={() => roots && goLocal(roots.home)} />
       {!!roots?.drives.length && (
-        <button type="button" className="btn ghost icon" aria-label={tr('Dyski')} title={tr('Dyski')} onClick={(e) => openMenuAt(e.currentTarget, [
+        <IconButton icon="drive" size="sm" label={tr('Dyski')} onClick={(e) => openMenuAt(e.currentTarget, [
           { label: tr('Wszystkie dyski'), onClick: () => goLocal(DRIVES) },
           { sep: true },
           ...roots.drives.map((d) => ({ label: d.replace(/\\$/, ''), onClick: () => goLocal(d) })),
-        ])}><IDrive /></button>
+        ])} />
       )}
     </div>
   );
@@ -369,12 +368,12 @@ export function SftpView({ compactNav }: { compactNav: boolean }) {
   const remoteHead = (
     <div className="sftp-title">
       {host ? (
-        <button type="button" data-testid="sftp-host-chip" className="sftp-host-chip" title={`${host.label} · ${userAtEndpoint(host)}${status ? ` · ${status}` : ''}\n${tr('Zmień host')}`} onClick={openHostPicker}>
-          <span className={`sftp-dot ${session?.state ?? 'closed'}`} aria-label={status || undefined} />
+        <Button variant="ghost" testId="sftp-host-chip" className="sftp-host-chip" title={`${host.label} · ${userAtEndpoint(host)}${status ? ` · ${status}` : ''}\n${tr('Zmień host')}`} onClick={openHostPicker}>
+          <span className={`sftp-dot ${session?.state ?? 'closed'}`} role={status ? 'img' : undefined} aria-label={status || undefined} />
           <strong>{host.label}</strong>
-          <span className="muted sftp-host-address">{userAtEndpoint(host)}</span>
-          {connected && session?.sudo && <span data-testid="sftp-sudo-badge" className="sftp-sudo-badge" title={`${tr('SFTP działa przez sudo')}. ${tr('Karty edytora otwierają pliki z uprawnieniami użytkownika SSH (bez sudo).')}`}>sudo</span>}
-        </button>
+          <span className="sftp-host-address">{userAtEndpoint(host)}</span>
+          {connected && session?.sudo && <Badge tone="warning" testId="sftp-sudo-badge" title={`${tr('SFTP działa przez sudo')}. ${tr('Karty edytora otwierają pliki z uprawnieniami użytkownika SSH (bez sudo).')}`}>sudo</Badge>}
+        </Button>
       ) : <strong>{tr('Serwer')}</strong>}
     </div>
   );
@@ -387,7 +386,7 @@ export function SftpView({ compactNav }: { compactNav: boolean }) {
   } else if (sessionId && prompt) {
     const respond = sftpPromptReply(sessionId);
     remotePlaceholder = (
-      <div data-testid="sftp-prompt" className={`sftp-center sftp-prompt${prompt.kind === 'hostKey' && prompt.reason === 'changed' ? ' danger' : ''}`} role="dialog" aria-label={host?.label}>
+      <div data-testid="sftp-prompt" className={`sftp-center sftp-prompt${prompt.kind === 'hostKey' && prompt.reason === 'changed' ? ' danger' : ''}`} role="group" aria-label={host?.label}>
         <div className="sftp-card">
           {prompt.kind === 'hostKey'
             ? <HostKeyPrompt key={prompt.id} cellId={sessionId} prompt={prompt} respond={respond} />
@@ -397,19 +396,15 @@ export function SftpView({ compactNav }: { compactNav: boolean }) {
     );
   } else if (!session || (!sessionId && session.state !== 'error')) {
     remotePlaceholder = (
-      <div data-testid="sftp-connect" className="sftp-center sftp-connect">
-        <span className="sftp-connect-icon"><IServer /></span>
-        <h3>{tr('Połącz z hostem')}</h3>
-        <p>{tr('Zacznij od połączenia z zapisanym hostem, aby zarządzać plikami przez SFTP')}</p>
-        <button type="button" className="btn primary" onClick={openHostPicker}>{tr('Wybierz host')}</button>
-      </div>
+      <EmptyState testId="sftp-connect" className="sftp-center" icon="server" title={tr('Połącz z hostem')} description={tr('Zacznij od połączenia z zapisanym hostem, aby zarządzać plikami przez SFTP')}
+        actions={<Button variant="primary" onClick={openHostPicker}>{tr('Wybierz host')}</Button>} />
     );
   } else if (session.state === 'connecting') {
     remotePlaceholder = (
       <div className="sftp-center sftp-connecting" role="status">
-        <BusyRing className="sftp-spinner" />
+        <Spinner size={20} />
         <p>{tr('Łączenie z {host}…', { host: host?.label ?? '' })}</p>
-        <button type="button" className="btn small" onClick={() => void disconnectSftp()}>{tr('Anuluj')}</button>
+        <Button size="sm" onClick={() => void disconnectSftp()}>{tr('Anuluj')}</Button>
       </div>
     );
   } else if (session.state !== 'connected') {
@@ -418,8 +413,8 @@ export function SftpView({ compactNav }: { compactNav: boolean }) {
         <h3>{session.state === 'error' ? tr('Nie udało się połączyć') : tr('Rozłączono')}</h3>
         {sessionError && <p data-testid="sftp-error" className="sftp-error">{tr(sessionError.key, sessionError.params)}</p>}
         <div className="ssh-actions">
-          {host && <button type="button" className="btn primary" onClick={() => void connectSftp(host.id)}>{tr('Połącz ponownie')}</button>}
-          <button type="button" className="btn" onClick={openHostPicker}>{tr('Wybierz host')}</button>
+          {host && <Button variant="primary" onClick={() => void connectSftp(host.id)}>{tr('Połącz ponownie')}</Button>}
+          <Button onClick={openHostPicker}>{tr('Wybierz host')}</Button>
         </div>
       </div>
     );

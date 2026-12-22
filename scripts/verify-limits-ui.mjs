@@ -183,7 +183,7 @@ try {
     await app.click(tid('settings-section-providers'));
     await app.until(`!!document.querySelector('#settings-limits-enabled')`, 'limit settings');
     const group = `[...document.querySelectorAll(${js(tid('settings-group'))})].find((g) => g.querySelector('#settings-limits-enabled'))`;
-    const values = await app.evaluate(`({ on: document.querySelector('#settings-limits-enabled').checked, five: document.querySelector('#settings-limit-fiveHour-percent').value, seven: document.querySelector('#settings-limit-sevenDay-percent').value, kind: document.querySelector('#settings-limit-fiveHour-percent').type, resets: document.querySelector('#settings-limits-resets').checked })`);
+    const values = await app.evaluate(`({ on: document.querySelector('#settings-limits-enabled').getAttribute('aria-checked') === 'true', five: document.querySelector('#settings-limit-fiveHour-percent').value, seven: document.querySelector('#settings-limit-sevenDay-percent').value, kind: document.querySelector('#settings-limit-fiveHour-percent').type, resets: document.querySelector('#settings-limits-resets').getAttribute('aria-checked') === 'true' })`);
     if (JSON.stringify(values) !== JSON.stringify({ on: true, five: '80', seven: '90', kind: 'range', resets: false })) throw new Error(`defaults: ${JSON.stringify(values)}`);
     await app.evaluate(`(() => { const g = ${group}; g.id = 'limits-group'; g.scrollIntoView(); return true; })()`);
     await shoot(app, '4-settings-limit-warnings.png', '#limits-group');

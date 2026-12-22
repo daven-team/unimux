@@ -1,0 +1,9 @@
+/* What the main area shows without a grid on screen (GridView.tsx): no project yet, a project without grids, or a grid that
+   lives in its own window. */
+.start-screen { display: grid; flex: 1; place-items: center; min-height: 0; padding: var(--space-6); overflow: auto; background: var(--surface-page); }
+.start-screen-body { display: flex; flex-direction: column; align-items: center; gap: var(--space-5); max-width: 100%; text-align: center; }
+.start-screen-body h2 { max-width: 100%; margin: 0; overflow-wrap: anywhere; color: var(--text-primary); font-size: var(--text-2xl); font-weight: var(--weight-semibold); line-height: 1.35; }
+.start-screen-body p { max-width: var(--dialog-w-sm); margin: 0; color: var(--text-secondary); font-size: var(--text-md); line-height: 1.6; }
+.start-screen-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-4); }
+.start-screen-keys { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-6); margin-top: var(--space-4); color: var(--text-secondary); font-size: var(--text-sm); }
+.start-screen-keys > span { display: inline-flex; align-items: center; gap: var(--space-3); }

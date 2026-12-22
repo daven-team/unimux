@@ -1,0 +1,16 @@
+/* Settings > Agenci: one compact card per agent profile (its head and its start options). */
+.profile-card { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
+.profile-head { display: flex; align-items: center; gap: var(--space-4); }
+.profile-head > .profile-name { flex: 1; }
+.profile-head > .profile-cli { flex: none; width: 150px; }
+.profile-options { display: flex; flex-direction: column; gap: var(--space-5); padding-top: var(--space-5); border-top: 1px solid var(--border-subtle); }
+.profile-options-title { color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.profile-preset-list { display: flex; flex-direction: column; }
+.profile-preset { display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); padding: var(--space-4) 0; cursor: pointer; }
+.profile-preset + .profile-preset { border-top: 1px solid var(--border-subtle); }
+.profile-preset-copy { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); min-width: 0; }
+.profile-preset-hint { flex-basis: 100%; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.45; }
+.profile-preset code, .profile-command code { color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-sm); }
+.profile-options .profile-args { font-family: var(--font-mono); }
+.profile-command { display: flex; align-items: center; gap: var(--space-4); min-width: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-sm); background: var(--surface-page); color: var(--text-secondary); font-size: var(--text-xs); }
+.profile-command code { min-width: 0; overflow: hidden; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }

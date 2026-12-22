@@ -208,6 +208,6 @@ export async function connected(app, count = 1, ms = 20000) {
 export async function connectWithPassword(app, password, { save = false } = {}) {
   await app.until(`!!document.querySelector('[data-testid="ssh-card"] input[type=password]')`, 'password prompt');
   await app.setValue('[data-testid="ssh-card"] input[type=password]', password);
-  if (save) await app.click('[data-testid="ssh-card"] [data-testid="ssh-prompt-remember"] input');
+  if (save) await app.click('[data-testid="ssh-card"] [data-testid="ssh-prompt-remember"]');
   await app.click('[data-testid="ssh-card"] button[type=submit]');
 }

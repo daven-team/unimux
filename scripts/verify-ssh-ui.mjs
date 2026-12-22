@@ -110,7 +110,7 @@ const PARTS = {
           await app.press('Enter');
         };
         const D = '[data-testid="ssh-detail"]';
-        const fieldValues = () => app.evaluate(`[...document.querySelectorAll('${D} [data-field]:not([type=checkbox])')].map((e) => e.value).join('|')`);
+        const fieldValues = () => app.evaluate(`[...document.querySelectorAll('${D} input[data-field], ${D} textarea[data-field]')].map((e) => e.value).join('|')`);
         const hidden = `getComputedStyle(document.querySelector('[data-testid="ssh-workspace"]')).display === 'none'`;
         const showGrid = () => app.evaluate(`document.querySelector('[data-testid="workspace-tabs"] [data-testid^="workspace-tab-"][data-kind="grid"]').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))`);
         await palette('SSH: nowy host');
@@ -246,9 +246,9 @@ const PARTS = {
         await app.until(`document.querySelectorAll('[data-testid^="ssh-tile-"]').length === 4`, 'group filter off');
         await app.screenshot('ssh-view.png');
         // Search narrows the tiles.
-        await app.setValue('[data-testid="ssh-view-head"] [data-testid="ssh-search"]', 'pi');
+        await app.setValue('[data-testid="ssh-view-head"] [data-testid="ssh-search"] input', 'pi');
         await app.until(`document.querySelectorAll('[data-testid^="ssh-tile-"]').length === 1`, 'search narrows the tiles');
-        await app.setValue('[data-testid="ssh-view-head"] [data-testid="ssh-search"]', '');
+        await app.setValue('[data-testid="ssh-view-head"] [data-testid="ssh-search"] input', '');
         await app.until(`document.querySelectorAll('[data-testid^="ssh-tile-"]').length === 4`, 'all hosts back');
         // Folding a group hides its tiles and is remembered.
         await app.click('[data-testid="ssh-group-head"]', 'lab');
@@ -268,9 +268,9 @@ const PARTS = {
         await app.screenshot('ssh-view-selected.png');
         if (await app.evaluate(`[...document.querySelectorAll('[data-testid^="ssh-tile-"][aria-pressed=true]')].length + '|' + document.querySelector('[data-testid^="ssh-tile-"][aria-current=true]')?.textContent.includes('web-1')`) !== '2|true') throw new Error('aria-pressed / aria-current of the tiles');
         // Typing in the search keeps only the selected hosts that stay visible: the grid button counts what is shown.
-        await app.setValue('[data-testid="ssh-view-head"] [data-testid="ssh-search"]', 'pi');
+        await app.setValue('[data-testid="ssh-view-head"] [data-testid="ssh-search"] input', 'pi');
         await app.until(`document.querySelectorAll('[data-testid^="ssh-tile-"]').length === 1 && document.querySelector('[data-testid="ssh-open-grid"]')?.textContent === 'Otwórz jako siatkę (1)'`, 'search narrowed the selection');
-        await app.setValue('[data-testid="ssh-view-head"] [data-testid="ssh-search"]', '');
+        await app.setValue('[data-testid="ssh-view-head"] [data-testid="ssh-search"] input', '');
         await app.until(`document.querySelectorAll('[data-testid^="ssh-tile-"]').length === 4 && document.querySelectorAll('[data-testid^="ssh-tile-"][aria-pressed="true"]').length === 1`, 'the hidden host stays unselected');
         await app.click('[data-testid="ssh-view-selection"] button', 'Wyczyść zaznaczenie');
         await app.until(`!document.querySelector('[data-testid="ssh-open-grid"]') && !document.querySelector('[data-testid^="ssh-tile-"][aria-pressed="true"]')`, 'selection cleared');
@@ -569,7 +569,7 @@ const PARTS = {
         await app.click('[data-testid="dialog-confirm-foot"] button', 'Zastąp klucz');
         await app.until(`document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-fingerprint"]')?.textContent === ${JSON.stringify(newFingerprint)}`, 'fingerprint of the replacement');
         if (before === newFingerprint) throw new Error('the fingerprint did not change');
-        await app.until(`document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-banner-warn"][role=status]')?.textContent.includes('authorized_keys') && !document.querySelector('[data-testid="ssh-replace-form"]') && document.querySelector('[data-testid^="ssh-key-tile-"]').textContent.includes(${JSON.stringify(newFingerprint)})`, 'public key change reported, tile updated');
+        await app.until(`document.querySelector('[data-testid="ssh-detail"] [role=status] [data-testid="ssh-banner-warn"]')?.textContent.includes('authorized_keys') && !document.querySelector('[data-testid="ssh-replace-form"]') && document.querySelector('[data-testid^="ssh-key-tile-"]').textContent.includes(${JSON.stringify(newFingerprint)})`, 'public key change reported, tile updated');
         if (!(await app.evaluate(`document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-public-key"]').textContent.includes('replacement@check')`))) throw new Error('public key not updated');
         await shot('key-replaced');
         // A narrow window (1100x700): Hosty with and without the pane.
@@ -693,7 +693,7 @@ const PARTS = {
         await app.click('[data-testid="ssh-view-head"] [data-testid="ssh-broadcast-open"]', 'Wysyłanie masowe (3)');
         await app.until(`document.querySelector('[data-testid="dialog-ssh-broadcast-title"]')?.textContent.startsWith('Wysyłanie masowe: jedno polecenie do wielu sesji')`, 'bulk send dialog title');
         await app.until(`!!document.querySelector('[data-testid="dialog-ssh-broadcast"] textarea')`, 'broadcast dialog');
-        await app.until(`document.querySelectorAll('[data-testid="ssh-targets"] li').length === 3 && document.querySelectorAll('[data-testid="ssh-targets"] li[data-state="disabled"]').length === 0 && [...document.querySelectorAll('[data-testid="ssh-targets"] input')].every((i) => i.checked)`, 'three connected cells, all checked');
+        await app.until(`document.querySelectorAll('[data-testid="ssh-targets"] li').length === 3 && document.querySelectorAll('[data-testid="ssh-targets"] li[data-state="disabled"]').length === 0 && [...document.querySelectorAll('[data-testid="ssh-targets"] [role="checkbox"]')].every((i) => i.getAttribute('aria-checked') === 'true')`, 'three connected cells, all checked');
         if (await app.evaluate(`document.querySelector('[data-testid="dialog-ssh-broadcast-send"]').disabled`) !== true) throw new Error('send button is enabled for an empty command');
         await app.setValue('[data-testid="dialog-ssh-broadcast"] textarea', 'echo hi');
         await app.until(`document.querySelector('[data-testid="dialog-ssh-broadcast-send"]').textContent === 'Wyślij do 3' && !document.querySelector('[data-testid="dialog-ssh-broadcast-send"]').disabled`, 'send button counts three');
@@ -893,7 +893,7 @@ const PARTS = {
         await app.until(`!!document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-he-more"]')`, 'host form');
         await showMore(app);
         await app.until(`!!document.querySelector('[data-testid="ssh-detail"] [data-field=reconnectOnStart]')`, 'reconnect option in the host form');
-        if (await app.evaluate(`document.querySelector('[data-testid="ssh-detail"] [data-field=reconnectOnStart]').checked`)) throw new Error('the option is on by default');
+        if (await app.evaluate(`document.querySelector('[data-testid="ssh-detail"] [data-field=reconnectOnStart]').getAttribute('aria-checked') === 'true'`)) throw new Error('the option is on by default');
         await app.click('[data-testid="ssh-detail"] [data-field=reconnectOnStart]');
         await app.evaluate(`document.querySelector('[data-testid="ssh-detail"] [data-field=reconnectOnStart]').scrollIntoView({ block: 'center' }), true`);
         await app.screenshot('ssh-reconnect-option.png');

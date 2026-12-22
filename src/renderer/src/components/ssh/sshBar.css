@@ -1,60 +1,57 @@
-/* The SSH status bar (SshStatusBar): one slim row under the terminal of a connected SSH cell. */
+/* The SSH status bar (SshStatusBar): one slim row under the terminal of a connected SSH cell, left to right with even gaps;
+   fitBar (shared/sshBar.ts) shortens and drops items to fit. */
 .ssh-bar {
-  flex: none; display: flex; align-items: center; justify-content: flex-start; gap: 12px; height: 22px; min-width: 0; padding: 0 9px;
-  border-top: 1px solid var(--border); background: var(--bg-1); color: var(--text-2);
-  font-size: 11px; line-height: 1.4; white-space: nowrap; overflow: hidden; user-select: none; position: relative; z-index: 1;
+  position: relative; z-index: 1; flex: none; display: flex; align-items: center; justify-content: flex-start; gap: var(--space-5); box-sizing: border-box; height: 22px; min-width: 0; padding: 0 var(--space-4);
+  overflow: hidden; border-top: 1px solid var(--border-subtle); background: var(--surface-sidebar); color: var(--text-secondary);
+  font-size: var(--text-xs); line-height: 1.4; white-space: nowrap; user-select: none;
 }
 .ssh-bar.ssh-bar-pending { height: 0; border-top: 0; }
-/* 1.0.8: one row left to right with even gaps, no spacer; fitBar (shared/sshBar.ts) shortens and drops items to fit. */
-.ssh-bar-item { display: inline-flex; align-items: center; gap: 4px; min-width: 0; flex: none; cursor: default; }
-.ssh-bar-host { flex: 0 1 auto; color: var(--text); }
-.ssh-bar-host .ssh-bar-text { overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
-.ssh-bar-logo { width: 12px; height: 12px; flex: none; }
-.ssh-bar-icon { flex: none; color: var(--muted); }
+.ssh-bar-item { display: inline-flex; flex: none; align-items: center; gap: var(--space-2); min-width: 0; cursor: default; }
+.ssh-bar-host { flex: 0 1 auto; color: var(--text-primary); }
+.ssh-bar-host .ssh-bar-text { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.ssh-bar-logo { flex: none; width: var(--icon-sm); height: var(--icon-sm); }
+.ssh-bar-icon { flex: none; color: var(--text-secondary); }
 /* Numbers in tabular digits, right-aligned in a fixed least width, so a value that changes does not shift the row. */
 .ssh-bar-num { font-variant-numeric: tabular-nums; text-align: right; }
 .ssh-bar-pct3 { min-width: 3.4ch; }
 .ssh-bar-rate { min-width: 8ch; }
 .ssh-bar-rate-short { min-width: 3.6ch; }
-.ssh-bar-dir { display: inline-flex; align-items: center; gap: 2px; }
-.ssh-bar-dir + .ssh-bar-dir { margin-left: 10px; }
-.ssh-bar-spark { flex: none; color: var(--waiting); }
-.ssh-bar-spark-base { stroke: var(--border-2); stroke-width: 1; }
+.ssh-bar-dir { display: inline-flex; align-items: center; gap: var(--space-1); }
+.ssh-bar-dir + .ssh-bar-dir { margin-left: var(--space-4); }
+.ssh-bar-spark { flex: none; color: var(--status-ok); }
+.ssh-bar-spark-base { stroke: var(--border-subtle); stroke-width: 1; }
 .ssh-bar-spark-fill { fill: currentColor; stroke: none; opacity: .18; }
-.ssh-bar-more { color: var(--muted); font-variant-numeric: tabular-nums; }
-.ssh-bar-disk.warn { color: var(--working); }
-.ssh-bar-disk.full { color: var(--error); }
+.ssh-bar-more { font-variant-numeric: tabular-nums; }
+.ssh-bar-disk.warn { color: var(--status-warning); }
+.ssh-bar-disk.full { color: var(--status-danger); }
 .ssh-bar-disk.warn .ssh-bar-icon, .ssh-bar-disk.full .ssh-bar-icon { color: currentColor; }
 
 /* Every item in every form, out of sight and out of the row: SshStatusBar measures them here. */
 .ssh-bar-measure { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
 .ssh-bar-measure > span { display: flex; width: max-content; }
 
-/* The hover card of the CPU, the user and the disk: the dark bubble of the tooltips, as a small table. */
+/* The hover card of the CPU, the user and the disk: a small table on the popover surface. */
 .ssh-bar-card {
-  position: fixed; z-index: var(--z-tooltip); max-width: min(520px, calc(100vw - 12px)); box-sizing: border-box;
-  padding: 6px 9px; border-radius: 6px; background: #1a1a1a; border: 1px solid #343434; box-shadow: 0 6px 20px #000a;
-  color: var(--text); font-size: 11.5px; line-height: 1.45; pointer-events: none;
+  position: fixed; z-index: var(--z-tooltip); box-sizing: border-box; max-width: min(520px, calc(100vw - var(--space-5))); padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-popover); box-shadow: var(--shadow-popover);
+  color: var(--text-primary); font-size: var(--text-sm); line-height: 1.45; pointer-events: none;
 }
 .ssh-bar-table { border-collapse: collapse; }
-.ssh-bar-table th, .ssh-bar-table td { padding: 1px 0; text-align: left; white-space: nowrap; font-weight: 400; }
-.ssh-bar-table th { color: var(--text-2); padding-right: 14px; }
+.ssh-bar-table th, .ssh-bar-table td { padding: 1px 0; font-weight: var(--weight-regular); text-align: left; white-space: nowrap; }
+.ssh-bar-table th { padding-right: var(--space-6); color: var(--text-secondary); }
 .ssh-bar-table td { font-variant-numeric: tabular-nums; }
-.ssh-bar-cols th, .ssh-bar-cols td { padding-right: 14px; }
+.ssh-bar-cols th, .ssh-bar-cols td { padding-right: var(--space-6); }
 .ssh-bar-cols th:last-child, .ssh-bar-cols td:last-child { padding-right: 0; }
-.ssh-bar-cols thead th { color: var(--muted); font-size: 10.5px; padding-bottom: 3px; }
+.ssh-bar-cols thead th { padding-bottom: var(--space-1); font-size: var(--text-xs); }
 .ssh-bar-mount { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
-.ssh-bar-pct.warn { color: var(--working); }
-.ssh-bar-pct.full { color: var(--error); }
+.ssh-bar-pct.warn { color: var(--status-warning); }
+.ssh-bar-pct.full { color: var(--status-danger); }
 .ssh-bar-table tr.self td { color: var(--accent-text); }
 /* Your own session last, set off from the others above it. */
-.ssh-bar-table tbody tr.self:not(:first-child) td { border-top: 1px solid #343434; padding-top: 3px; }
-.ssh-bar-you { margin-left: 6px; color: var(--muted); }
-.ssh-bar-note { margin: 0; color: var(--text-2); }
+.ssh-bar-table tbody tr.self:not(:first-child) td { padding-top: var(--space-1); border-top: 1px solid var(--border-subtle); }
+.ssh-bar-you { margin-left: var(--space-3); color: var(--text-secondary); }
+.ssh-bar-note { margin: 0; color: var(--text-secondary); }
 
 /* Settings > SSH: the items of the bar as a row of checkboxes. */
-.ssh-bar-setting-items { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 14px; }
-.ssh-bar-setting-items label { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.ssh-bar-setting-items { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3) var(--space-6); }
 .ssh-bar-setting-off { opacity: .45; }
-.ssh-bar-setting-off input { filter: grayscale(1); }
-.ssh-bar-setting-items label:has(input:disabled) { cursor: default; }

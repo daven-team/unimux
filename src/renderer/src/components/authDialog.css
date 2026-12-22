@@ -1,0 +1,37 @@
+/* The sign-in and install dialogs (AuthModal.tsx, InstallModal.tsx): notes, a terminal with the command that runs, and the
+   state line under it. */
+.auth-dialog > .ui-dialog__body { display: flex; flex-direction: column; gap: var(--space-5); }
+.auth-dialog > .ui-dialog__body > * { flex: none; }
+.auth-note { margin: 0; color: var(--text-secondary); line-height: 1.5; }
+/* A note with its small button at the end of the row. */
+.auth-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); color: var(--text-secondary); line-height: 1.5; }
+.auth-row > :first-child { flex: 1; min-width: 0; }
+.auth-row > .ui-button { flex: none; }
+/* A flex basis, not a fixed height: in a short window the terminal shrinks, so the dialog needs no scrolling. */
+.auth-dialog > .ui-dialog__body > .auth-terminal {
+  flex: 0 1 min(300px, 45vh); min-height: 96px; box-sizing: border-box; padding: var(--space-3); overflow: hidden;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-card);
+}
+.auth-status { display: flex; flex-direction: column; gap: var(--space-4); }
+.auth-wait { display: flex; align-items: center; gap: var(--space-4); color: var(--text-secondary); }
+.auth-foot-left { margin-right: auto; }
+
+/* The install methods: one card per method, the chosen one on the accent. */
+.install-options { display: flex; flex-direction: column; gap: var(--space-4); }
+.install-option {
+  display: flex; align-items: flex-start; gap: var(--space-5); padding: var(--space-5); cursor: pointer;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-card);
+}
+.install-option:hover { border-color: var(--text-muted); }
+.install-option:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.install-option:has(input:focus-visible) { outline: 1px solid var(--accent); box-shadow: var(--focus-ring); }
+.install-option input { margin: var(--space-1) 0 0; accent-color: var(--accent); outline: none; }
+.install-option-main { display: flex; flex: 1; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.install-option-name { display: flex; align-items: center; gap: var(--space-4); font-weight: var(--weight-semibold); }
+.install-option-text { color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.4; }
+.install-cmd {
+  display: block; padding: var(--space-3) var(--space-4); border: 1px solid var(--border-subtle); border-radius: var(--radius-xs);
+  background: var(--surface-chrome); color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.45;
+  white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+}
+.install-warn { color: var(--status-warning); }

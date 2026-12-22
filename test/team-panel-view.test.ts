@@ -1,0 +1,162 @@
+// @vitest-environment jsdom
+// The "Zespół AI" panel on the design system (1.3.0, plan 02 DS-6.6): Tabs with counts, tasks, threads and agents as Items, the
+// stuck tasks in a Callout. Mounted over the real store and a stub of the bridge; the logic is in test/team-panel.test.ts.
+import { act } from 'react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
+
+const focusCell = vi.fn();
+vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: { xterm: () => null, holdFits: () => () => undefined, focus: () => undefined, detail: () => undefined, onDetail: () => () => undefined } }));
+vi.mock('../src/renderer/src/errorReport', () => ({ reportError: vi.fn(), installErrorReporting: vi.fn() }));
+vi.mock('../src/renderer/src/actions', () => ({ focusCell, restartAgentWithTasks: vi.fn() }));
+
+const base = '../src/renderer/src/';
+const load = (path: string) => import(/* @vite-ignore */ `${base}${path}`);
+let Panel: any; let store: any; let react: any;
+const automation = vi.fn(async (operation: string, _args?: unknown): Promise<unknown> => (operation === 'list_agents' ? [{ cellId: 'lead', status: 'working' }, { cellId: 'api', status: 'ready' }] : {}));
+
+beforeAll(async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  Element.prototype.scrollIntoView = () => undefined;
+  vi.stubGlobal('mc', new Proxy({
+    platform: 'win32', on: () => () => undefined, applyStateEdit: () => new Promise(() => undefined), features: async () => ({}), automation,
+  } as Record<string, unknown>, { get: (target, key: string) => target[key] ?? (() => new Promise(() => undefined)) }));
+  store = await load('store');
+  Panel = (await load('components/AutomationPanel')).AutomationPanel;
+  react = await import('react');
+}, 60000);
+
+const now = Date.now();
+const task = (id: string, status: string, cellId = 'api', extra = {}) => ({ id, projectId: 'p', cellId, fromCellId: 'lead', title: `Task ${id}`, prompt: `Do ${id}`, status, delivery: 'native', createdAt: now - 600_000, updatedAt: now - 600_000, ...extra });
+const message = (id: string, extra = {}) => ({ id, projectId: 'p', toCellId: 'api', fromCellId: 'lead', text: `Text ${id}`, delivery: 'native', createdAt: now - 60_000, ...extra });
+const get = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+const all = (prefix: string) => [...document.querySelectorAll<HTMLElement>(`[data-testid^="${prefix}"]`)];
+let mounted: Mounted | null = null;
+
+async function show({ tasks = [], messages = [], events = [], paused = false, running = true }: { tasks?: unknown[]; messages?: unknown[]; events?: unknown[]; paused?: boolean; running?: boolean } = {}) {
+  await act(async () => {
+    store.update((s: any) => ({
+      ...s, settings: { ...s.settings, language: 'pl' }, activeProjectId: 'p', automation: { paused, tasks, messages, events },
+      profiles: [{ id: 'claude', name: 'Claude', cli: 'claude', args: '', color: '#d97757' }],
+      projects: [{ id: 'p', name: 'Sklep', path: 'C:\\p', color: '#3b82f6', archive: [], activeTabId: 'g', tabs: [{ id: 'g', name: 'Zespół', layout: { cols: 2, rows: 1, areas: [] },
+        cells: [{ id: 'lead', name: 'Lead', profileId: 'claude', role: 'coordinator' }, { id: 'api', name: 'API', profileId: 'claude', role: 'worker' }] }] }],
+    }));
+    store.setUi({ mcpInfo: { running, connectedCellIds: ['lead', 'api'], configuredCellIds: ['lead', 'api'] } });
+  });
+  mounted = await mount(react.createElement(Panel));
+  await act(async () => { await Promise.resolve(); });
+  return mounted.container;
+}
+const click = async (el: HTMLElement) => { await act(async () => { el.click(); }); };
+
+beforeEach(() => { automation.mockClear(); focusCell.mockClear(); localStorage.clear(); });
+afterEach(async () => { await mounted?.unmount(); mounted = null; });
+
+describe('AutomationPanel', () => {
+  it('has the views as Tabs with their counts and keeps the arrow keys', async () => {
+    const box = await show({ tasks: [task('a', 'in_progress'), task('b', 'queued')], messages: [message('m')] });
+    const tabs = [...box.querySelectorAll<HTMLElement>('[role="tab"]')];
+    expect(tabs.map((t) => t.dataset.testid)).toEqual(['team-tab-tasks', 'team-tab-messages', 'team-tab-agents', 'team-tab-activity']);
+    expect(tabs.map((t) => t.textContent)).toEqual(['Zadania2', 'Wiadomości1', 'Agenci2', 'Aktywność']);
+    expect(tabs[1]!.querySelector('.ui-badge')!.classList.contains('ui-chip--accent')).toBe(true);
+    await press(tabs[0]!, 'ArrowRight');
+    expect(get('team-tab-messages')!.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(get('team-tab-messages'));
+  });
+
+  it('groups the tasks in lists of items, opens one and moves the choice with the arrows across the groups', async () => {
+    const box = await show({ tasks: [task('a', 'in_progress'), task('b', 'queued'), task('c', 'completed')] });
+    expect(all('team-group-toggle-').map((g) => g.textContent)).toEqual(['W trakcie1', 'Otwarte1', 'Zakończone1']);
+    expect(all('team-group-toggle-').map((g) => g.getAttribute('aria-expanded'))).toEqual(['true', 'true', 'false']);
+    const row = get('team-task-a')!;
+    expect(row.classList.contains('ui-item')).toBe(true);
+    expect(row.getAttribute('role')).toBe('listitem');
+    expect(row.textContent).toContain('W trakcie od 10 min');
+    await click(row);
+    expect(row.getAttribute('aria-current')).toBe('true');
+    expect(get('team-detail')!.textContent).toContain('Do a');
+    row.focus();
+    await press(row, 'ArrowDown');
+    expect(document.activeElement).toBe(get('team-task-b'));
+    expect(get('team-detail')!.getAttribute('aria-label')).toBe('Task b');
+    await press(get('team-task-b')!, 'ArrowDown');
+    expect(get('team-task-b')!.getAttribute('aria-current')).toBe('true');
+    expect(await axeViolations(box)).toEqual([]);
+    await click(get('team-detail-close')!);
+    expect(get('team-detail')).toBeNull();
+  });
+
+  it('names a task nobody works on in a danger Callout with the fixes', async () => {
+    const box = await show({ tasks: [task('a', 'in_progress', 'gone')] });
+    const banner = get('team-stuck')!;
+    expect(banner.classList.contains('ui-callout--danger')).toBe(true);
+    expect(banner.getAttribute('role')).toBe('alert');
+    expect(get('team-stuck-title')!.textContent).toBe('Zadanie stoi: agent nie działa');
+    expect(get('team-stuck-row-gone')!.textContent).toContain('Agent zamknięty');
+    expect([...get('team-stuck-row-gone')!.querySelectorAll('.ui-button')].map((b) => b.textContent)).toEqual(['Przydziel ponownie', 'Anuluj zadanie']);
+    await click(get('team-task-a')!);
+    expect(get('team-stuck-callout')!.classList.contains('ui-callout--danger')).toBe(true);
+    expect(await axeViolations(box)).toEqual([]);
+  });
+
+  it('assigns a task from the form with Ctrl+Enter and closes it with Escape', async () => {
+    await show();
+    await click(get('team-new-task')!);
+    expect(get('team-new-task')!.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(get('team-compose-title'));
+    await typeInto(get('team-compose-title') as HTMLInputElement, 'Check the totals');
+    await typeInto(get('team-compose-text') as HTMLTextAreaElement, 'Compare them');
+    await press(get('team-compose-text')!, 'Enter', { ctrlKey: true });
+    expect(automation).toHaveBeenCalledWith('create_task', { cellId: 'lead', title: 'Check the totals', prompt: 'Compare them' });
+    expect(get('team-compose')).toBeNull();
+    await click(get('team-new-task')!);
+    await press(get('team-compose-title')!, 'Escape');
+    expect(get('team-compose')).toBeNull();
+  });
+
+  it('lists the threads as items and answers in one', async () => {
+    const box = await show({ messages: [message('m')] });
+    await click(get('team-tab-messages')!);
+    expect(get('team-thread-all')!.getAttribute('aria-current')).toBe('true');
+    await click(get('team-thread-agent-api')!);
+    expect(get('team-thread-agent-api')!.classList.contains('ui-item')).toBe(true);
+    expect(get('team-thread-agent-api')!.getAttribute('aria-current')).toBe('true');
+    expect(get('team-messages')!.textContent).toContain('Text m');
+    await typeInto(get('team-reply-text') as HTMLTextAreaElement, 'Thanks');
+    await click(get('team-reply')!.querySelector<HTMLElement>('button[type=submit]')!);
+    expect(automation).toHaveBeenCalledWith('send_message', { toCellId: 'api', text: 'Thanks' });
+    expect(await axeViolations(box)).toEqual([]);
+  });
+
+  it('lists the agents as items with their state, their MCP badge and the role menu always in reach', async () => {
+    const box = await show();
+    await click(get('team-tab-agents')!);
+    const row = get('team-agent-lead')!;
+    expect(row.classList.contains('ui-item')).toBe(true);
+    expect(get('team-run-lead')!.textContent).toBe('pracuje');
+    expect(get('team-mcp-lead')!.classList.contains('ui-badge')).toBe(true);
+    expect(get('team-mcp-lead')!.textContent).toBe('MCP');
+    await click(row.querySelector<HTMLElement>('[aria-label="Otwórz agenta"]')!);
+    expect(focusCell).toHaveBeenCalledWith('lead');
+    expect(row.querySelector('[data-testid="role-select"]')).not.toBeNull();
+    expect(await axeViolations(box)).toEqual([]);
+  });
+
+  it('says that the automation is paused and that the MCP server is down', async () => {
+    const box = await show({ paused: true, running: false });
+    expect([...box.querySelectorAll('.ui-callout')].map((c) => [...c.classList].find((k) => k.startsWith('ui-callout--')))).toEqual(['ui-callout--warning', 'ui-callout--danger']);
+    const pause = get('team-head')!.querySelector<HTMLElement>('[aria-label="Wznów automatyzację"]')!;
+    expect(pause.getAttribute('aria-pressed')).toBe('true');
+    await click(pause);
+    expect(automation).toHaveBeenCalledWith('set_paused', { paused: false });
+  });
+
+  it('changes and saves the height with the keys of the divider', async () => {
+    await show();
+    const splitter = get('automation-splitter')!;
+    expect(splitter.getAttribute('role')).toBe('separator');
+    await press(splitter, 'Home');
+    expect(localStorage.getItem('mc-automation-height-v1')).toBe('140');
+    expect(get('team-panel')!.style.getPropertyValue('--automation-height')).toBe('140px');
+  });
+});

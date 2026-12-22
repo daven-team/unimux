@@ -28,6 +28,7 @@ import type { CaptionArea, CaptionLabels, CaptionPointer } from '../../../shared
 import type { AgentPromptOutcome, AgentPromptRequest } from '../../../shared/agentPrompt';
 import type { McpAppApi, McpAppRequest, McpConfirmRequest, McpSecretRequest } from '../../../shared/mcpApp';
 import type { FeatureFlags } from '../../../shared/features';
+import type { DashboardApi } from '../../../shared/dashboard';
 import type { LedgerApi, LedgerChange } from '../../../shared/usageLedger';
 import type { ChatApi, ThreadsChange } from '../../../shared/chat';
 import type { LimitWindow } from '../../../shared/usage';
@@ -433,6 +434,12 @@ export interface McApi {
   on(channel: 'chat:threads', cb: (change: ThreadsChange) => void): () => void;
   /** A provider reported its limits. */
   on(channel: 'chat:limits', cb: (provider: ProviderId, windows: LimitWindow[]) => void): () => void;
+
+  // ---- dashboard (1.3.0) ----
+  /** The Dashboard page: cards and pages that agents build. */
+  dashboard: DashboardApi;
+  /** The dashboard changed (to this revision); read it again with `dashboard.get`. */
+  on(channel: 'dashboard:changed', cb: (revision: number) => void): () => void;
 }
 
 declare global {

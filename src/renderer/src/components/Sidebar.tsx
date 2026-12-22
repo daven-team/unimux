@@ -19,8 +19,10 @@ import { useSshStore } from '../sshStore';
 import { setUi, update, useStore } from '../store';
 import { openMenu, openMenuAt } from '../ui/ContextMenu';
 import { Icon } from '../ui/Icon';
+import { PanelHeader } from '../ui/Panel';
 import { PanelResizeHandle, type PanelResizeProps } from './PanelResizeHandle';
 import { SshNav } from './ssh/SshNav';
+import './sidebar.css';
 
 /** A tile of the rail: its rail page and its registered entry. */
 interface RailTile { page: RailPage; entry: SidebarPanel }
@@ -189,7 +191,7 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
       {content?.kind === 'view' && (
         <div data-testid="side-panel-terminal" className="side-panel" id="sidebar-ssh">
           <PanelResizeHandle {...resize} />
-          <div className="side-panel-title">{tr('SSH')}</div>
+          <PanelHeader title={tr('SSH')} />
           <SshNav />
         </div>
       )}
@@ -199,7 +201,7 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
           aria-labelledby={tiles.some((t) => t.entry.id === active.id) ? `${active.id}-view` : undefined}
           aria-label={tiles.some((t) => t.entry.id === active.id) ? undefined : tr(active.label)}>
           <PanelResizeHandle {...resize} />
-          <div className="side-panel-title">{tr(active.label)}{active.actions && <active.actions />}</div>
+          <PanelHeader title={tr(active.label)} actions={active.actions && <active.actions />} />
           {contentElement}
         </div>
       )}

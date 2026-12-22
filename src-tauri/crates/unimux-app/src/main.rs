@@ -13,6 +13,7 @@ mod channel_bench;
 mod chat_wiring;
 mod commands;
 mod context;
+mod dashboard;
 mod detached;
 #[cfg(feature = "test-bridge")]
 mod eval_bridge;

@@ -22,7 +22,7 @@ describe('Icon', () => {
   });
   it('maps every legacy icon export to a registry name', () => {
     const dir = join(__dirname, '../src/renderer/src/components');
-    const names = ['icons.tsx', 'menuIcons.tsx', 'notesIcons.tsx', 'detachIcons.tsx', 'ssh/sshIcons.tsx']
+    const names = ['icons.tsx', 'menuIcons.tsx', 'notesIcons.tsx', 'detachIcons.tsx']
       .flatMap((f) => [...readFileSync(join(dir, f), 'utf8').matchAll(/export const ([IT][A-Za-z0-9]+)/g)].map((m) => m[1]));
     expect(names.filter((n) => !(legacy.LEGACY_ICON_NAMES[n] in reg.ICONS))).toEqual([]);
   });

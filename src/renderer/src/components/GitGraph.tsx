@@ -1,9 +1,9 @@
 import type { ReactElement } from 'react';
 import type { GraphRow } from '../../../shared/git';
-import { LANE_COLORS } from '../../../shared/gitUi';
+import { CHART_SERIES } from '../theme/tokens';
 
-/** The height of one history row (22px like Cursor's rows; .git-rows .git-commit in gitPanel.css uses the same). */
-export const GRAPH_ROW = 22;
+/** The height of one history row in pixels: --control-h-sm, which .git-rows .git-commit in gitPanel.css uses. */
+export const GRAPH_ROW = 24;
 const LANE = 11;
 const MAX_LANES = 6;
 
@@ -18,7 +18,7 @@ export function graphLanes(rows: readonly GraphRow[]): number {
 export function GitGraph({ row, lanes }: { row: GraphRow; lanes: number }) {
   const x = (lane: number): number => 6 + Math.min(lane, MAX_LANES - 1) * LANE;
   const mid = GRAPH_ROW / 2;
-  const color = (lane: number): string => LANE_COLORS[lane % LANE_COLORS.length];
+  const color = (lane: number): string => CHART_SERIES[lane % CHART_SERIES.length];
   const lines: ReactElement[] = [];
   row.top.forEach((hash, lane) => {
     if (hash === null || lane >= MAX_LANES) return;
@@ -35,8 +35,8 @@ export function GitGraph({ row, lanes }: { row: GraphRow; lanes: number }) {
   const width = 12 + (Math.max(lanes, 1) - 1) * LANE;
   return (
     <svg className="git-graph" width={width} height={GRAPH_ROW} viewBox={`0 0 ${width} ${GRAPH_ROW}`} aria-hidden>
-      <g strokeWidth="1.6" strokeLinecap="round">{lines}</g>
-      <circle cx={x(row.col)} cy={mid} r="3.2" fill={color(row.col)} stroke="var(--bg)" strokeWidth="1.5" />
+      <g strokeWidth="1.5" strokeLinecap="round">{lines}</g>
+      <circle cx={x(row.col)} cy={mid} r="3.2" fill={color(row.col)} stroke="var(--surface-sidebar)" strokeWidth="1.5" />
     </svg>
   );
 }

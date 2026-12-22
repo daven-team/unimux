@@ -10,7 +10,8 @@ type NativeDivProps = Omit<HTMLAttributes<HTMLDivElement>, 'className' | 'style'
 export type EmptyStateProps = CommonProps & NativeDivProps & {
   /** A large icon above the title. */
   icon?: IconName;
-  title: string;
+  /** Left out only when the description says it all in one sentence (PanelEmpty). */
+  title?: string;
   description?: ReactNode;
   /** Buttons under the text (the first step: add, import, sign in). */
   actions?: ReactNode;
@@ -22,7 +23,7 @@ export function EmptyState({ icon, title, description, actions, testId, classNam
   return (
     <div {...rest} ref={ref} className={cx('ui-empty-state', className)} data-testid={testId}>
       {icon ? <span className="ui-empty-state__icon"><Icon name={icon} size={20} /></span> : null}
-      <div className="ui-empty-state__title">{title}</div>
+      {title !== undefined ? <div className="ui-empty-state__title">{title}</div> : null}
       {description != null ? <div className="ui-empty-state__description">{description}</div> : null}
       {actions != null ? <div className="ui-empty-state__actions">{actions}</div> : null}
     </div>

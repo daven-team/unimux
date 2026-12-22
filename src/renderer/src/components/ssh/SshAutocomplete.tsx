@@ -6,7 +6,7 @@ import { useCallback, useLayoutEffect, useRef, useSyncExternalStore, type ReactN
 import type { Suggestion } from '../../../../shared/commandSuggest';
 import { useI18n } from '../../i18n';
 import { acceptSuggestion, autocompleteView, subscribeAutocomplete, terminalGeometry } from '../../terminals/sshAutocomplete';
-import { ISnippet } from '../icons';
+import { Icon } from '../../ui';
 import './sshAutocomplete.css';
 
 function Highlighted({ item }: { item: Suggestion }) {
@@ -87,7 +87,7 @@ export function SshAutocomplete({ cellId }: { cellId: string }) {
         <div key={item.text} data-testid="ssh-ac-item" role="option" aria-selected={i === view.selected}
           className={`ssh-ac-item${i === view.selected ? ' sel' : ''}${item.kind === 'path' && item.display?.endsWith('/') ? ' dir' : ''}`}
           title={item.label ? `${item.label}\n${item.text}` : item.text} onClick={() => acceptSuggestion(cellId, i)}>
-          {snippets && <span className="ssh-ac-kind" title={item.kind === 'snippet' ? tr('Snippet') : undefined}>{item.kind === 'snippet' && <ISnippet />}</span>}
+          {snippets && <span className="ssh-ac-kind" title={item.kind === 'snippet' ? tr('Snippet') : undefined}>{item.kind === 'snippet' && <Icon name="snippet" size={12} />}</span>}
           <span data-testid="ssh-ac-text" className="ssh-ac-text"><Highlighted item={item} /></span>
           {item.label && <span className="ssh-ac-label">{item.label}</span>}
         </div>

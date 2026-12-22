@@ -7,8 +7,8 @@ import { useI18n } from '../i18n';
 import { useUsage } from '../usage';
 import { closeModal, setUi, toast } from '../store';
 import { terminals } from '../terminals/TerminalManager';
-import { IX } from './icons';
-import { RefreshIcon } from './Spinner';
+import { Button, Callout, Dialog, Spinner } from '../ui';
+import './authDialog.css';
 
 const CLOSE_AFTER_SUCCESS_MS = 1200;
 
@@ -153,29 +153,32 @@ export function AuthModal({ provider, target }: { provider: 'claude' | 'codex'; 
   } else line = tr('Czekam na logowanie…');
 
   return (
-    <div data-testid="dialog-auth" className="modal auth">
-      <div className="modal-head">
-        <h3 data-testid="dialog-auth-title">{title}</h3>
-        <button data-testid="dialog-auth-close" className="btn ghost icon" onClick={closeModal} aria-label={tr('Zamknij')}><IX /></button>
-      </div>
-      {!refused && <div className="auth-note muted">{tr('Dokończ logowanie w przeglądarce. Okno zamknie się samo, gdy logowanie się powiedzie.')}</div>}
+    <Dialog
+      open
+      onClose={closeModal}
+      title={title}
+      size="lg"
+      initialFocus="dialog"
+      testId="dialog-auth"
+      className="auth-dialog"
+      footer={<>
+        <Button testId="dialog-auth-cancel" onClick={closeModal}>{waiting ? tr('Anuluj') : tr('Zamknij')}</Button>
+        {refusal === 'cliMissing' && <Button testId="dialog-auth-install" variant="primary" onClick={install}>{tr('Zainstaluj {name}', { name: cliName })}</Button>}
+        {offerMain && <Button testId="dialog-auth-make-main" variant="primary" loading={makingMain} onClick={() => void makeMain()}>{tr('Ustaw jako główne')}</Button>}
+        {status === 'mismatch' && !!current?.expected && <Button testId="dialog-auth-add-new" variant="primary" onClick={() => setUi({ modal: { kind: 'auth', provider, target: { type: 'new' } } })}>{tr('Dodaj jako nowe konto')}</Button>}
+      </>}
+    >
+      {!refused && <p className="auth-note">{tr('Dokończ logowanie w przeglądarce. Okno zamknie się samo, gdy logowanie się powiedzie.')}</p>}
       {!refused && provider === 'claude' && (
-        <div data-testid="dialog-auth-paste-note" className="auth-note muted auth-paste-note">
+        <div data-testid="dialog-auth-paste-note" className="auth-row">
           <span>{tr('Jeśli przeglądarka pokazała kod, wklej go tutaj ({keys}) i naciśnij Enter.', { keys: window.mc.platform === 'darwin' ? 'Cmd+V' : 'Ctrl+V' })}</span>
-          {waiting && ptyId && <button data-testid="dialog-auth-paste" className="btn small auth-paste" onClick={() => void pasteCode()}>{tr('Wklej kod')}</button>}
+          {waiting && ptyId && <Button testId="dialog-auth-paste" size="sm" onClick={() => void pasteCode()}>{tr('Wklej kod')}</Button>}
         </div>
       )}
       {!refused && <div data-testid="auth-terminal" className="auth-terminal" ref={container} />}
-      <div data-testid="dialog-auth-status" data-state={waiting ? 'wait' : status === 'success' ? 'ok' : 'bad'} className={`auth-status ${waiting ? 'wait' : status === 'success' ? 'ok' : 'bad'}`}>
-        {waiting && <RefreshIcon spinning />}
-        <span>{line}</span>
+      <div data-testid="dialog-auth-status" data-state={waiting ? 'wait' : status === 'success' ? 'ok' : 'bad'} className="auth-status" role="status">
+        {waiting ? <span className="auth-wait"><Spinner />{line}</span> : <Callout tone={status === 'success' ? 'ok' : 'danger'}>{line}</Callout>}
       </div>
-      <div data-testid="dialog-auth-foot" className="modal-foot">
-        {refusal === 'cliMissing' && <button data-testid="dialog-auth-install" className="btn primary auth-install" onClick={install}>{tr('Zainstaluj {name}', { name: cliName })}</button>}
-        {offerMain && <button data-testid="dialog-auth-make-main" className="btn primary auth-make-main" disabled={makingMain} onClick={() => void makeMain()}>{tr('Ustaw jako główne')}</button>}
-        {status === 'mismatch' && !!current?.expected && <button data-testid="dialog-auth-add-new" className="btn primary" onClick={() => setUi({ modal: { kind: 'auth', provider, target: { type: 'new' } } })}>{tr('Dodaj jako nowe konto')}</button>}
-        <button data-testid="dialog-auth-cancel" className="btn" onClick={closeModal}>{waiting ? tr('Anuluj') : tr('Zamknij')}</button>
-      </div>
-    </div>
+    </Dialog>
   );
 }

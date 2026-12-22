@@ -2,7 +2,7 @@
 // usage history starts and the reset of the usage log. The row ids are declared in settings/registry.ts.
 import { useCallback, useEffect, useState } from 'react';
 import { ProviderIcon } from '../../components/ProviderIcons';
-import { SettingRow, SettingsGroup, SettingsRowSection } from '../../components/SettingRow';
+import { SettingRow, SettingsCard, SettingsGroup, SettingsRowSection } from '../../components/SettingRow';
 import { useI18n } from '../../i18n';
 import { update, useStore } from '../../store';
 import { Button, NumberField, Select, Skeleton, toast, useConfirm } from '../../ui';
@@ -141,13 +141,13 @@ export function UsageSection() {
   return <>
     <SettingsRowSection rowId="plans" className="settings-group">
       <h3 className="settings-group-title">{tr('Plany i koszty')}</h3>
-      <div className="settings-card">
+      <SettingsCard>
         {plans === null
-          ? (plansFailed ? <p className="muted">{tr('Nie udało się wczytać tego widoku.')}</p> : <Skeleton lines={2} />)
+          ? (plansFailed ? <p className="settings-note">{tr('Nie udało się wczytać tego widoku.')}</p> : <Skeleton lines={2} />)
           : plans.length === 0
-            ? <p className="muted">{tr('Brak zalogowanych kont')}</p>
+            ? <p className="settings-note">{tr('Brak zalogowanych kont')}</p>
             : plans.map((info) => <PlanRow key={info.accountId} info={info} account={accounts.find((a) => a.accountId === info.accountId)} />)}
-      </div>
+      </SettingsCard>
     </SettingsRowSection>
     <SettingsGroup>
       <SettingRow rowId="history" title={tr('Historia użycia')} hint={status?.readOnly ? tr('Dziennik użycia zapisała nowsza wersja unimux; pokazuję go bez zmian.') : undefined}>

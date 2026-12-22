@@ -10,8 +10,7 @@ import { useI18n } from '../i18n';
 import { getUi, useStore } from '../store';
 import { matchesShortcut } from '../shortcuts';
 import { fullProjectPath } from '../../../shared/platform';
-import { FileActionIcon, FileBreadcrumb } from './FileIcon';
-import { IChevron, ISplit, IX } from './icons';
+import { FileBreadcrumb } from './FileIcon';
 import { openMenuAt } from './ContextMenu';
 import { closeSplit, openBesideGrid, splitMenuItems, useShownFileId, useSplitStore } from '../splitView';
 import { sourceTitle } from '../../../shared/editorSource';
@@ -19,12 +18,26 @@ import { ensureSession, liveSession, useRemoteSessions } from '../remoteSessions
 import { useSftpStore } from '../sftpStore';
 import { downloadRemoteFile } from '../remoteOpen';
 import { RemoteLogin } from './RemoteLogin';
+import { Button, Callout, EmptyState, IconButton, SegmentedControl, Spinner, type CalloutProps } from '../ui';
 
 const GitDiffView = lazy(() => import('./GitDiffView'));
 const TextDiffView = lazy(() => import('./TextDiffView'));
 
 const formatSize = (bytes: number, language: string): string =>
   bytes >= 1024 * 1024 ? `${new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(bytes / 1024 / 1024)} MB` : `${new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(bytes / 1024)} KB`;
+
+/**
+ * A notice above the text of a tab. A danger callout is an alert by itself; the others are announced through the box around them
+ * (`live`), except a plain hint without it.
+ */
+function Notice({ live, ...callout }: CalloutProps & { live?: 'alert' | 'status' }) {
+  return <div className="file-notice" role={callout.tone === 'danger' ? undefined : live}><Callout {...callout} /></div>;
+}
+
+/** The view is being read. */
+function Loading({ text }: { text: string }) {
+  return <div className="file-preview-message"><Spinner /><span>{text}</span></div>;
+}
 
 export function FileEditor() {
   const { tr, language, errorText } = useI18n();
@@ -109,9 +122,10 @@ export function FileEditor() {
   // While the split is on, a menu next to the button (and a right click on it) closes it or swaps the sides.
   const splitMenu = (e: React.MouseEvent<HTMLElement>) => { e.preventDefault(); openMenuAt(e.currentTarget, splitMenuItems(doc.id)); };
   const splitButton = <>
-    <button className={`btn ghost icon ${splitOn ? 'active' : ''}`} title={splitLabel} aria-label={splitLabel} aria-pressed={splitOn} data-action="split-view" onClick={() => (splitOn ? closeSplit() : openBesideGrid(doc.id))} onContextMenu={splitMenu}><ISplit /></button>
-    {splitOn && <button className="btn ghost icon split-more" title={tr('Widok obok: więcej')} aria-label={tr('Widok obok: więcej')} aria-haspopup="menu" data-action="split-view-menu" onClick={splitMenu}><IChevron /></button>}
+    <IconButton icon="split" label={splitLabel} pressed={splitOn} data-action="split-view" onClick={() => (splitOn ? closeSplit() : openBesideGrid(doc.id))} onContextMenu={splitMenu} />
+    {splitOn && <IconButton className="split-more" icon="chevron-down" label={tr('Widok obok: więcej')} aria-haspopup="menu" data-action="split-view-menu" onClick={splitMenu} />}
   </>;
+  const closeButton = <IconButton icon="close" label={tr('Zamknij podgląd pliku')} onClick={() => void closeFile(doc.id)} />;
   if (doc.diff) {
     return (
       <section ref={section} data-testid="file-editor" className="file-editor file-workspace-editor" aria-label={doc.relativePath} style={{ ['--file-zoom' as string]: zoom }} onKeyDownCapture={(e) => { handleZoomKey(e); }}>
@@ -119,10 +133,10 @@ export function FileEditor() {
           <FileBreadcrumb projectName={project?.name} relativePath={doc.relativePath} fullPath={path} />
           <div className="file-editor-actions">
             {splitButton}
-            <button className="btn ghost icon" title={tr('Zamknij podgląd pliku')} aria-label={tr('Zamknij podgląd pliku')} onClick={() => void closeFile(doc.id)}><IX /></button>
+            {closeButton}
           </div>
         </div>
-        <Suspense fallback={<div className="file-preview-message muted">{tr('Wczytywanie…')}</div>}>
+        <Suspense fallback={<Loading text={tr('Wczytywanie…')} />}>
           <GitDiffView key={doc.id} projectId={doc.projectId} {...doc.diff} finder={finder} />
         </Suspense>
       </section>
@@ -138,56 +152,59 @@ export function FileEditor() {
   const conflictText = remote
     ? { save: tr('Nie zapisano: plik zmienił się na serwerze w trakcie edycji.'), changed: tr('Plik zmienił się na serwerze. Masz tu niezapisane zmiany.'), reload: tr('Wczytaj z serwera (odrzuć moje zmiany)') }
     : { save: tr('Nie zapisano: plik zmienił się na dysku w trakcie edycji.'), changed: tr('Plik zmienił się na dysku. Masz tu niezapisane zmiany.'), reload: tr('Wczytaj z dysku (odrzuć moje zmiany)') };
+  // A file the editor cannot show: why (an error is in the notice above), and what can be done with it.
+  const unshownText = doc.status === 'error' ? undefined
+    : remote ? tr('Tego pliku nie można pokazać w edytorze (plik binarny lub za duży). Możesz go pobrać na ten komputer.')
+      : doc.status === 'binary' ? tr('Ten plik jest binarny lub ma nieobsługiwane kodowanie. Otwórz go w edytorze albo menedżerze plików.') : undefined;
+  const fileActions = <>
+    <Button onClick={() => void retryFile(doc.id)}>{tr('Spróbuj ponownie')}</Button>
+    {remote && (doc.status === 'binary' || doc.status === 'tooLarge') && <Button variant="primary" onClick={() => void downloadRemoteFile(remote.hostId, remote.path)}>{tr('Pobierz')}</Button>}
+    {canOpenExternally && <Button onClick={() => window.mc.openInEditor(path)}>{tr('Otwórz w edytorze')}</Button>}
+  </>;
   return (
     <section ref={section} data-testid="file-editor" className="file-editor file-workspace-editor" aria-label={doc.relativePath} style={{ ['--file-zoom' as string]: zoom }} onKeyDownCapture={(e) => { handleZoomKey(e); }}>
       <div data-testid="file-editor-toolbar" className="file-editor-toolbar">
         <FileBreadcrumb projectName={remote ? hostLabel : project?.name} relativePath={doc.relativePath} fullPath={crumbTitle} />
         <span role="status" data-testid="editor-save-status" data-state={dirty ? 'dirty' : undefined} className={`editor-save-status ${dirty ? 'dirty' : ''}`}>{doc.saving ? fileLabel('saving', language) : dirty ? `● ${fileLabel('dirty', language)}` : doc.status === 'ready' ? fileLabel('saved', language) : ''}</span>
         <div className="file-editor-actions">
-          {markdown && <div data-testid="markdown-view-toggle" className="markdown-view-toggle" role="group" aria-label="Markdown">
-            <button className={`btn ghost small ${preview ? 'active' : ''}`} aria-pressed={preview} onClick={() => setFileMarkdownView(doc.id, 'preview')}>{viewLabels[0]}</button>
-            <button className={`btn ghost small ${!preview ? 'active' : ''}`} aria-pressed={!preview} onClick={() => setFileMarkdownView(doc.id, 'source')}>{viewLabels[1]}</button>
-          </div>}
-          {zoom !== 1 && <button className="btn ghost small" title={tr('Przywróć rozmiar 100%')} aria-label={tr('Przywróć rozmiar 100%')} onClick={() => setFileZoom(1)}>{Math.round(zoom * 100)}%</button>}
-          {delimited && <div data-testid="markdown-view-toggle" className="markdown-view-toggle" role="group" aria-label={tableLabels[0]}>
-            <button className={`btn ghost small ${tableView ? 'active' : ''}`} aria-pressed={tableView} onClick={() => setFileDataView(doc.id, 'table')}>{tableLabels[0]}</button>
-            <button className={`btn ghost small ${!tableView ? 'active' : ''}`} aria-pressed={!tableView} onClick={() => setFileDataView(doc.id, 'source')}>{tableLabels[1]}</button>
-          </div>}
-          {!preview && !tableView && doc.status === 'ready' && <button className={`btn ghost icon ${doc.wrap ? 'active' : ''}`} title={tr('Zawijaj wiersze')} aria-label={tr('Zawijaj wiersze')} aria-pressed={doc.wrap} onClick={() => toggleFileWrap(doc.id)}><FileActionIcon kind="wrap" /></button>}
-          <button data-testid="file-save" data-state={dirty ? 'dirty' : undefined} className={`btn ghost icon ${dirty ? 'save-dirty' : ''}`} title={tr('Zapisz')} aria-label={tr('Zapisz')} disabled={!dirty || doc.saving || doc.status !== 'ready'} onClick={() => void saveFile(doc.id)}><FileActionIcon kind="save" /></button>
+          {markdown && <SegmentedControl testId="markdown-view-toggle" className="markdown-view-toggle" size="sm" ariaLabel="Markdown" value={preview ? 'preview' : 'source'}
+            options={[{ value: 'preview', label: viewLabels[0] }, { value: 'source', label: viewLabels[1] }]} onChange={(view) => setFileMarkdownView(doc.id, view)} />}
+          {zoom !== 1 && <Button size="sm" variant="ghost" title={tr('Przywróć rozmiar 100%')} aria-label={tr('Przywróć rozmiar 100%')} onClick={() => setFileZoom(1)}>{Math.round(zoom * 100)}%</Button>}
+          {delimited && <SegmentedControl testId="markdown-view-toggle" className="markdown-view-toggle" size="sm" ariaLabel={tableLabels[0]} value={tableView ? 'table' : 'source'}
+            options={[{ value: 'table', label: tableLabels[0] }, { value: 'source', label: tableLabels[1] }]} onChange={(view) => setFileDataView(doc.id, view)} />}
+          {!preview && !tableView && doc.status === 'ready' && <IconButton icon="wrap" label={tr('Zawijaj wiersze')} pressed={doc.wrap} onClick={() => toggleFileWrap(doc.id)} />}
+          <IconButton testId="file-save" icon="save" variant={dirty ? 'secondary' : 'ghost'} label={tr('Zapisz')} data-state={dirty ? 'dirty' : undefined} disabled={!dirty || doc.saving || doc.status !== 'ready'} onClick={() => void saveFile(doc.id)} />
           {splitButton}
-          <button className="btn ghost icon" title={tr('Zamknij podgląd pliku')} aria-label={tr('Zamknij podgląd pliku')} onClick={() => void closeFile(doc.id)}><IX /></button>
+          {closeButton}
         </div>
       </div>
       {remote && <RemoteLogin hostId={remote.hostId} hostLabel={hostLabel} />}
-      {sudoHost && <div data-testid="remote-notice" className="preview-notice remote-notice muted" data-field="sudo-rights" role="note">{tr('Karty edytora otwierają pliki z uprawnieniami użytkownika SSH (bez sudo).')}</div>}
-      {doc.error && <div data-testid="remote-notice" className="preview-notice error remote-notice" role="alert" style={{ whiteSpace: 'pre-wrap' }}>
-        <span>{errorText(fileErrorLabel(doc.error, language))}</span>
-        {remote && !hasSession && !connecting && <span className="remote-notice-actions">
-          <button className="btn small" onClick={() => void ensureSession(remote.hostId)}>{tr('Połącz ponownie')}</button>
-        </span>}
-      </div>}
-      {remote && !hasSession && !connecting && !doc.error && dirty && <div data-testid="remote-notice" className="preview-notice remote-notice" role="status">
-        <span>{tr('Brak połączenia z {host}. Połącz ponownie, aby wczytać lub zapisać plik.', { host: hostLabel })}</span>
-        <span className="remote-notice-actions"><button className="btn small" onClick={() => void ensureSession(remote.hostId)}>{tr('Połącz ponownie')}</button></span>
-      </div>}
+      {sudoHost && <Notice tone="info" testId="remote-notice" data-field="sudo-rights">{tr('Karty edytora otwierają pliki z uprawnieniami użytkownika SSH (bez sudo).')}</Notice>}
+      {doc.error && <Notice tone="danger" testId="remote-notice"
+        actions={remote && !hasSession && !connecting ? <Button size="sm" onClick={() => void ensureSession(remote.hostId)}>{tr('Połącz ponownie')}</Button> : undefined}>
+        <span className="file-notice-text">{errorText(fileErrorLabel(doc.error, language))}</span>
+      </Notice>}
+      {remote && !hasSession && !connecting && !doc.error && dirty && <Notice tone="warning" live="status" testId="remote-notice"
+        actions={<Button size="sm" onClick={() => void ensureSession(remote.hostId)}>{tr('Połącz ponownie')}</Button>}>
+        {tr('Brak połączenia z {host}. Połącz ponownie, aby wczytać lub zapisać plik.', { host: hostLabel })}
+      </Notice>}
       {/* A clean tab without a connection is not checked any more: it may show an old version of the server file. */}
-      {remote && !hasSession && !connecting && !doc.error && !dirty && doc.status === 'ready' && <div data-testid="remote-stale" className="preview-notice remote-notice muted remote-stale" role="status">
-        <span>{tr('Brak połączenia z {host} - zawartość może być nieaktualna.', { host: hostLabel })}</span>
-        <span className="remote-notice-actions"><button className="btn small" onClick={() => void ensureSession(remote.hostId).then((r) => { if (r.ok) void checkFileOnDisk(doc.id, true); })}>{tr('Połącz ponownie')}</button></span>
-      </div>}
-      {doc.notice && <div data-testid="remote-notice" className="preview-notice remote-notice" role="status" style={{ whiteSpace: 'pre-wrap' }}>{doc.notice}</div>}
-      {doc.diskConflict && <div data-testid="file-disk-conflict" data-state={doc.diskConflict} className={`preview-notice file-disk-conflict ${doc.diskConflict === 'save' ? 'error' : ''}`} role="alert">
+      {remote && !hasSession && !connecting && !doc.error && !dirty && doc.status === 'ready' && <Notice tone="info" live="status" testId="remote-stale"
+        actions={<Button size="sm" onClick={() => void ensureSession(remote.hostId).then((r) => { if (r.ok) void checkFileOnDisk(doc.id, true); })}>{tr('Połącz ponownie')}</Button>}>
+        {tr('Brak połączenia z {host} - zawartość może być nieaktualna.', { host: hostLabel })}
+      </Notice>}
+      {doc.notice && <Notice tone="warning" live="status" testId="remote-notice"><span className="file-notice-text">{doc.notice}</span></Notice>}
+      {doc.diskConflict && <Notice tone={doc.diskConflict === 'save' ? 'danger' : 'warning'} live="alert" testId="file-disk-conflict" data-state={doc.diskConflict}
+        actions={<span data-testid="file-disk-conflict-actions" className="file-notice-actions">
+          <Button size="sm" disabled={doc.saving} onClick={() => { setDiffFor(null); void reloadFileFromDisk(doc.id); }}>{conflictText.reload}</Button>
+          <Button size="sm" aria-pressed={showDiff} onClick={() => { if (showDiff) setDiffFor(null); else void loadDiskText(doc.id).then(() => setDiffFor(doc.id)); }}>{showDiff ? tr('Ukryj różnice') : tr('Pokaż różnice')}</Button>
+          <Button size="sm" variant="danger" disabled={doc.saving} onClick={() => { setDiffFor(null); void overwriteFileOnDisk(doc.id); }}>{tr('Nadpisz (zachowaj moje)')}</Button>
+        </span>}>
         <span data-testid="file-disk-conflict-text">{doc.diskConflict === 'save' ? conflictText.save : conflictText.changed}</span>
-        <span data-testid="file-disk-conflict-actions" className="file-disk-conflict-actions">
-          <button className="btn small" disabled={doc.saving} onClick={() => { setDiffFor(null); void reloadFileFromDisk(doc.id); }}>{conflictText.reload}</button>
-          <button className={`btn small ${showDiff ? 'active' : ''}`} aria-pressed={showDiff} onClick={() => { if (showDiff) setDiffFor(null); else void loadDiskText(doc.id).then(() => setDiffFor(doc.id)); }}>{showDiff ? tr('Ukryj różnice') : tr('Pokaż różnice')}</button>
-          <button className="btn small danger" disabled={doc.saving} onClick={() => { setDiffFor(null); void overwriteFileOnDisk(doc.id); }}>{tr('Nadpisz (zachowaj moje)')}</button>
-        </span>
-      </div>}
-      {doc.status === 'loading' && <div className="file-preview-message muted">{tr('Wczytywanie pliku…')}</div>}
+      </Notice>}
+      {doc.status === 'loading' && <Loading text={tr('Wczytywanie pliku…')} />}
       {tableView && table && <DataTable columns={table.rows[0] ?? []} rows={tableRows} finder={finder} {...(table.truncated ? { note: fileLabel('largeNotice', language).replace('{shown}', `${table.rows.length}`).replace('{total}', formatSize(doc.size ?? doc.text.length, language)) } : {})} />}
-      {showDiff && <Suspense fallback={<div className="file-preview-message muted">{tr('Wczytywanie…')}</div>}>
+      {showDiff && <Suspense fallback={<Loading text={tr('Wczytywanie…')} />}>
         <TextDiffView disk={doc.externalText ?? ''} editor={doc.text} path={doc.source ? crumbTitle : doc.relativePath} remote={!!remote} finder={finder} />
       </Suspense>}
       {!tableView && !showDiff && doc.status === 'ready' && (preview
@@ -195,14 +212,9 @@ export function FileEditor() {
         : <CodeEditor key={doc.id} id={doc.id} path={doc.relativePath} text={doc.text} wrap={doc.wrap} onChange={text => editFile(doc.id, text)} finder={finder} />)}
       {doc.status === 'image' && doc.view?.kind === 'image' && <ImageView src={doc.view.dataUrl} name={doc.name} size={doc.size} />}
       {doc.status === 'table' && doc.view?.kind === 'table' && <DataTable columns={doc.view.columns} types={doc.view.types} rows={doc.view.rows} finder={finder} note={`${doc.view.format.toUpperCase()} · ${doc.view.totalRows.toLocaleString(language)} ${{ en: 'rows', pl: 'wierszy', de: 'Zeilen', es: 'filas', fr: 'lignes', pt: 'linhas' }[language]} · ${doc.view.columns.length} ${{ en: 'columns', pl: 'kolumn', de: 'Spalten', es: 'columnas', fr: 'colonnes', pt: 'colunas' }[language]}${doc.view.rows.length < doc.view.totalRows ? ` · ${{ en: 'showing the first', pl: 'pokazano pierwsze', de: 'angezeigt: die ersten', es: 'mostrando las primeras', fr: 'affichage des premières', pt: 'a mostrar as primeiras' }[language]} ${doc.view.rows.length.toLocaleString(language)}` : ''}`} />}
-      {doc.status === 'binary' && !remote && <div className="file-preview-message muted">{tr('Ten plik jest binarny lub ma nieobsługiwane kodowanie. Otwórz go w edytorze albo menedżerze plików.')}</div>}
-      {(doc.status === 'binary' || doc.status === 'tooLarge') && remote && <div className="file-preview-message muted">{tr('Tego pliku nie można pokazać w edytorze (plik binarny lub za duży). Możesz go pobrać na ten komputer.')}</div>}
       {doc.status === 'truncated' && !tableView && <LargeTextView key={doc.id} text={doc.text} notice={largeNotice} finder={finder} />}
-      {doc.status !== 'loading' && doc.status !== 'ready' && doc.status !== 'image' && doc.status !== 'table' && <div style={{ padding: 16, display: 'flex', gap: 8 }}>
-        <button className="btn" onClick={() => void retryFile(doc.id)}>{tr('Spróbuj ponownie')}</button>
-        {remote && (doc.status === 'binary' || doc.status === 'tooLarge') && <button className="btn primary" onClick={() => void downloadRemoteFile(remote.hostId, remote.path)}>{tr('Pobierz')}</button>}
-        {canOpenExternally && <button className="btn" onClick={() => window.mc.openInEditor(path)}>{tr('Otwórz w edytorze')}</button>}
-      </div>}
+      {doc.status === 'truncated' && <div className="file-editor-foot">{fileActions}</div>}
+      {(doc.status === 'binary' || doc.status === 'tooLarge' || doc.status === 'error') && <EmptyState className="file-unshown" icon={doc.status === 'error' ? 'warning' : 'file'} title={doc.name} description={unshownText} actions={fileActions} />}
     </section>
   );
 }

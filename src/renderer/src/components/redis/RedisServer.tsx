@@ -6,7 +6,7 @@ import { parseRedisKeyspace, redisDataDisplay, type RedisClientInfo, type RedisI
 import { formatBytes, formatTtl, formatUptime, hitRatio, infoGroups, infoValue } from '../../../../shared/redisView';
 import { useI18n } from '../../i18n';
 import { onForgetTab, resultText, withTab } from '../../redis/redisClient';
-import { RefreshIcon } from '../Spinner';
+import { Button, Callout, RefreshIcon, Tabs } from '../../ui';
 import type { RedisViewProps } from './RedisTabView';
 
 type Section = 'info' | 'slowlog' | 'clients';
@@ -56,29 +56,26 @@ export default function RedisServer({ tabId }: RedisViewProps) {
   return (
     <div data-testid="redis-server" className="redis-server">
       <div className="redis-toolbar">
-        <div data-testid="redis-seg" className="redis-seg" role="tablist" aria-label={tr('Widoki serwera')}>
-          {(['info', 'slowlog', 'clients'] as Section[]).map((s) => (
-            <button key={s} role="tab" aria-selected={section === s} className={section === s ? 'on' : ''} onClick={() => setSection(s)}>
-              {s === 'info' ? tr('Informacje') : s === 'slowlog' ? tr('Wolne polecenia') : tr('Klienci')}
-              {s === 'slowlog' && data.slowlog ? ` (${data.slowlog.length})` : s === 'clients' && data.clients ? ` (${data.clients.length})` : ''}
-            </button>
-          ))}
-        </div>
-        <span className="grow" />
-        {data.at && <span className="muted">{tr('Odczytano {time}', { time: new Date(data.at).toLocaleTimeString() })}</span>}
-        <button className="btn small icon ghost redis-server-refresh" title={tr('Odśwież')} aria-label={tr('Odśwież')} onClick={() => void load(tabId)}><RefreshIcon spinning={data.loading} /></button>
+        <Tabs testId="redis-seg" ariaLabel={tr('Widoki serwera')} value={section} onChange={(id) => setSection(id as Section)} tabs={[
+          { id: 'info', label: tr('Informacje') },
+          { id: 'slowlog', label: tr('Wolne polecenia'), badge: data.slowlog?.length },
+          { id: 'clients', label: tr('Klienci'), badge: data.clients?.length },
+        ]} />
+        <span className="redis-grow" />
+        {data.at && <span className="redis-dim">{tr('Odczytano {time}', { time: new Date(data.at).toLocaleTimeString() })}</span>}
+        <Button variant="ghost" size="sm" title={tr('Odśwież')} aria-label={tr('Odśwież')} onClick={() => void load(tabId)}><RefreshIcon spinning={data.loading} /></Button>
       </div>
-      {data.error && <div className="redis-error-text pad" role="alert">{data.error}</div>}
+      {data.error && <Callout tone="danger" className="redis-notice">{data.error}</Callout>}
       <div className="redis-server-body">
         {section === 'info' && <>
           <div className="redis-stats">
-            {summary.map(([k, v]) => <div key={k} data-testid="redis-stat" className="redis-stat"><span className="muted">{k}</span><strong>{v}</strong></div>)}
+            {summary.map(([k, v]) => <div key={k} data-testid="redis-stat" className="redis-stat"><span className="redis-dim">{k}</span><strong>{v}</strong></div>)}
           </div>
           <div className="redis-info-grid">
             {groups.main.map((s) => (s.name.toLowerCase() === 'keyspace' ? <KeyspaceCard key={s.name} title={sectionName(s.name)} section={s} /> : <InfoCard key={s.name} title={sectionName(s.name)} section={s} />))}
           </div>
           {groups.other.length > 0 && <>
-            <button className="btn small ghost" onClick={() => setShowOther(!showOther)}>{showOther ? tr('Ukryj pozostałe sekcje') : tr('Pokaż pozostałe sekcje ({count})', { count: groups.other.length })}</button>
+            <Button className="redis-other-toggle" variant="ghost" size="sm" onClick={() => setShowOther(!showOther)}>{showOther ? tr('Ukryj pozostałe sekcje') : tr('Pokaż pozostałe sekcje ({count})', { count: groups.other.length })}</Button>
             {showOther && <div className="redis-info-grid">{groups.other.map((s) => <InfoCard key={s.name} title={s.name || '-'} section={s} />)}</div>}
           </>}
         </>}
@@ -88,23 +85,23 @@ export default function RedisServer({ tabId }: RedisViewProps) {
               <thead><tr><th>#</th><th>{tr('Czas')}</th><th className="num">{tr('Trwanie')}</th><th>{tr('Polecenie')}</th><th>{tr('Klient')}</th></tr></thead>
               <tbody>{data.slowlog.map((e) => (
                 <tr key={e.id}>
-                  <td className="num muted">{e.id}</td>
-                  <td className="muted">{new Date(e.time * 1000).toLocaleString()}</td>
+                  <td className="num redis-dim">{e.id}</td>
+                  <td className="redis-dim">{new Date(e.time * 1000).toLocaleString()}</td>
                   <td className="num">{e.durationUs >= 1000 ? `${(e.durationUs / 1000).toFixed(1)} ms` : `${e.durationUs} µs`}</td>
-                  <td className="mono">{e.args.map(redisDataDisplay).join(' ')}</td>
-                  <td className="muted">{[e.client, e.clientName].filter(Boolean).join(' ')}</td>
+                  <td className="redis-mono">{e.args.map(redisDataDisplay).join(' ')}</td>
+                  <td className="redis-dim">{[e.client, e.clientName].filter(Boolean).join(' ')}</td>
                 </tr>
               ))}</tbody>
             </table>
-          ) : <div className="redis-empty muted">{tr('Brak wolnych poleceń')}</div>
+          ) : <div className="redis-empty redis-dim">{tr('Brak wolnych poleceń')}</div>
         )}
         {section === 'clients' && (
           data.clients?.length ? (
             <table data-testid="redis-table" className="redis-table">
               <thead><tr>{CLIENT_COLUMNS.map((c) => <th key={c} className={c === 'age' || c === 'idle' || c === 'id' ? 'num' : ''}>{c}</th>)}</tr></thead>
-              <tbody>{data.clients.map((c, i) => <tr key={c.id ?? i}>{CLIENT_COLUMNS.map((col) => <td key={col} className={col === 'age' || col === 'idle' || col === 'id' ? 'num' : col === 'cmd' ? 'mono' : ''}>{c[col] ?? ''}</td>)}</tr>)}</tbody>
+              <tbody>{data.clients.map((c, i) => <tr key={c.id ?? i}>{CLIENT_COLUMNS.map((col) => <td key={col} className={col === 'age' || col === 'idle' || col === 'id' ? 'num' : col === 'cmd' ? 'redis-mono' : ''}>{c[col] ?? ''}</td>)}</tr>)}</tbody>
             </table>
-          ) : <div className="redis-empty muted">{tr('Brak danych')}</div>
+          ) : <div className="redis-empty redis-dim">{tr('Brak danych')}</div>
         )}
       </div>
     </div>
@@ -123,7 +120,7 @@ function KeyspaceCard({ title, section }: { title: string; section: RedisInfoSec
           <thead><tr><th>DB</th><th className="num">{tr('Klucze')}</th><th className="num">{tr('Z wygaśnięciem')}</th><th className="num">{tr('Średni TTL')}</th></tr></thead>
           <tbody>{dbs.map((d) => <tr key={d.index}><td>db{d.index}</td><td className="num">{d.keys.toLocaleString()}</td><td className="num">{d.expires.toLocaleString()}</td><td className="num">{d.avgTtlMs ? formatTtl(d.avgTtlMs) : '-'}</td></tr>)}</tbody>
         </table>
-      ) : <p className="muted">{tr('Brak kluczy')}</p>}
+      ) : <p className="redis-dim">{tr('Brak kluczy')}</p>}
     </section>
   );
 }

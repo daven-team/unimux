@@ -1,10 +1,10 @@
-// Shared pieces of the Redis views (1.0.0): a windowed list of fixed-height rows, a dialog inside the tab, type badges and
+// Shared pieces of the Redis views (1.0.0): a windowed list of fixed-height rows, the dialog of these views, type badges and
 // small formatting components.
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { rowWindow } from '../../../../shared/virtualRows';
 import { isBinaryData, redisDataDisplay, type RedisData } from '../../../../shared/dbRedis';
 import { useI18n } from '../../i18n';
-import { IX } from '../icons';
+import { Dialog } from '../../ui';
 
 /** True while the tab's session is reconnecting (or moving to another DB): views stay visible, writes are disabled. */
 export const OfflineContext = createContext(false);
@@ -73,17 +73,12 @@ export function VirtualList({ count, rowHeight, row, className = '', end, active
   );
 }
 
-/** A dialog over the tab's content (Escape closes it). */
-export function RedisDialog({ title, children, actions, onClose, wide }: { title: string; children: ReactNode; actions: ReactNode; onClose: () => void; wide?: boolean }) {
-  const { tr } = useI18n();
+/** A dialog of the Redis views; its fields stand in one column. Keys typed in it never reach the view it was opened from. */
+export function RedisDialog({ title, children, actions, onClose }: { title: string; children: ReactNode; actions: ReactNode; onClose: () => void }) {
   return (
-    <div className="redis-dialog-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div data-testid="redis-dialog" className={`redis-dialog ${wide ? 'wide' : ''}`} role="dialog" aria-label={title} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') onClose(); }}>
-        <div className="redis-dialog-head"><strong>{title}</strong><button className="btn ghost icon small" aria-label={tr('Zamknij')} onClick={onClose}><IX /></button></div>
-        <div className="redis-dialog-body">{children}</div>
-        <div className="redis-dialog-actions">{actions}</div>
-      </div>
-    </div>
+    <Dialog open onClose={onClose} title={title} footer={actions} testId="redis-dialog" onKeyDown={(e) => e.stopPropagation()}>
+      <div className="redis-form">{children}</div>
+    </Dialog>
   );
 }
 

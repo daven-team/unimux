@@ -14,7 +14,7 @@ import { cellDrawColor, getProfile, PROJECT_COLORS, updateCell } from '../../../
 import { isCliId, missingCardCli } from '../../../shared/cliStatus';
 import { cellShell, genericProfileName, shownProfileName } from '../../../shared/profiles';
 import { sshHeaderName, sshPhaseLabel, userAtEndpoint } from '../../../shared/ssh';
-import { resolveSshTheme } from '../../../shared/sshThemes';
+import { sshCellTheme } from '../terminals/sshCellTheme';
 import { useSshStore } from '../sshStore';
 import { useSshConnectStore } from '../sshConnectStore';
 import { disconnectCell, openSshView, reconnectCell, sshContext, sshHostMenuItems } from '../ssh';
@@ -101,7 +101,7 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
   const phaseLabel = ssh ? (sshCancelled && !sshPrompt ? { key: 'Anulowano' as const } : sshPhaseLabel(sshSession, sshPrompt, sshContext(ssh.hostId))) : null;
   // SSH cells draw in their colour theme: the host's own, else the one of Settings > SSH (local terminals keep the app look).
   const sshThemeSetting = useStore((st) => (ssh ? st.s.settings.sshTheme : undefined));
-  const sshTheme = ssh ? resolveSshTheme(host?.theme, sshThemeSetting) : undefined;
+  const sshTheme = ssh ? sshCellTheme(host?.theme, sshThemeSetting) : undefined;
   // 1.0.4: an SSH cell takes its host's colour (Hosty) unless the user gave the cell its own.
   const color = cellDrawColor(cell, host);
   // The card replaces the terminal only while the cell is held; a running terminal is never hidden by a late "missing".

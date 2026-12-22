@@ -154,6 +154,8 @@ pub struct AppContext {
     pub chat_port: Arc<crate::commands::chat::ChatPort>,
     /// 1.3.0 (plan 05): which terminal cell or chat thread holds which provider session.
     pub ownership: Arc<crate::cells::ownership::SessionOwnership>,
+    /// 1.3.0 (plan 11): the Dashboard, made on first use (`DashboardService::get_or_start`).
+    pub dashboard: OnceLock<Arc<crate::dashboard::DashboardService>>,
 }
 
 impl AppContext {
@@ -289,6 +291,7 @@ impl AppContext {
             chat: OnceLock::new(),
             chat_port: Arc::default(),
             ownership: Arc::default(),
+            dashboard: OnceLock::new(),
         })
     }
 

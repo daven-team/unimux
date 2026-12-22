@@ -1,7 +1,9 @@
 // The Monitor panel (1.0.6): what loads the computer. Every 2 s while the panel is mounted and the window visible, main takes one
 // process snapshot; the app's own processes and each running cell's process tree (shell, agent, their children, the console
 // host) are listed with CPU and memory, busiest first. A cell can be shown or restarted; a process of a cell's tree can be ended.
-import { useEffect, useState, type MouseEvent } from 'react';
+// 1.3.0: one tree of Items (a cell or the app at level 1, its processes under it), so a block folds with a click, Enter or the
+// left and right arrows.
+import { useEffect, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { create } from 'zustand';
 import { cellLabel } from '../../../shared/agentWork';
 import { formatBytes, formatCpu, MONITOR_INTERVAL_MS, type MonitorAppRow, type MonitorCell, type MonitorRow, type MonitorSample } from '../../../shared/monitor';
@@ -10,8 +12,13 @@ import { cellShell, shownProfileName } from '../../../shared/profiles';
 import { focusCell, restartCell } from '../actions';
 import { useI18n } from '../i18n';
 import { askChoice, toast, useStore } from '../store';
-import { openMenu } from './ContextMenu';
-import { IChevron, IRestart, IView, IX } from './icons';
+import { openMenu } from '../ui/ContextMenu';
+import { cx } from '../ui/cx';
+import { Icon } from '../ui/Icon';
+import { IconButton } from '../ui/IconButton';
+import { Item } from '../ui/Item';
+import { Meter } from '../ui/Meter';
+import { PanelList } from '../ui/Panel';
 import { PanelEmpty } from './PanelEmpty';
 import './monitorPanel.css';
 
@@ -57,13 +64,32 @@ function toggleCollapsed(id: string): void {
   useCollapsed.setState({ ids });
 }
 
+/** From this CPU share on (100 is the whole machine) a number and a meter turn to the warning and the danger colour. */
+const CPU_WARM = 5;
+const CPU_HOT = 25;
+const cpuTone = (cpu: number) => (cpu >= CPU_HOT ? 'danger' : cpu >= CPU_WARM ? 'warning' : 'neutral');
+
 function Usage({ cpu, mem }: { cpu: number; mem: number }) {
   return (
     <>
-      <span className={`monitor-cpu ${cpu >= 25 ? 'hot' : cpu >= 5 ? 'warm' : ''}`}>{formatCpu(cpu)}</span>
-      <span className="monitor-mem">{formatBytes(mem)}</span>
+      <span data-testid="monitor-cpu" className={cx('monitor-cpu', cpu >= CPU_HOT ? 'is-hot' : cpu >= CPU_WARM && 'is-warm')}>{formatCpu(cpu)}</span>
+      <span data-testid="monitor-mem" className="monitor-mem">{formatBytes(mem)}</span>
     </>
   );
+}
+
+/** What the head row of a block (a cell, the app) shares: it folds with a click or Enter, and with the arrows like any tree. */
+function foldProps(id: string, folded: boolean) {
+  return {
+    'aria-level': 1,
+    'aria-expanded': !folded,
+    onClick: () => toggleCollapsed(id),
+    onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
+      if (e.target !== e.currentTarget || e.key !== (folded ? 'ArrowRight' : 'ArrowLeft')) return;
+      e.preventDefault();
+      toggleCollapsed(id);
+    },
+  };
 }
 
 export function MonitorPanel() {
@@ -108,7 +134,7 @@ export function MonitorPanel() {
 
   if (!sample) {
     return (
-      <div className="monitor" aria-busy={!failed}>
+      <div className="monitor-panel" aria-busy={!failed}>
         <PanelEmpty><p>{failed ? tr('Nie udało się odczytać procesów.') : tr('Odczytuję procesy...')}</p></PanelEmpty>
       </div>
     );
@@ -120,67 +146,80 @@ export function MonitorPanel() {
   const allIds = [...cells.map(({ cell }) => cell.cellId), APP_SECTION];
   const onMenu = (e: MouseEvent) => {
     // Process rows and the row buttons keep the native behaviour; the menu belongs to the background and the block headers.
-    if ((e.target as HTMLElement).closest('.monitor-row, .monitor-actions')) return;
+    if ((e.target as HTMLElement).closest('.monitor-row, .ui-item-actions')) return;
     e.preventDefault();
     openMenu(e.clientX, e.clientY, [
-      { label: tr('Zwiń wszystkie'), disabled: allIds.every((id) => collapsed.has(id)), onClick: () => useCollapsed.setState({ ids: new Set([...collapsed, ...allIds]) }) },
-      { label: tr('Rozwiń wszystkie'), disabled: !allIds.some((id) => collapsed.has(id)), onClick: () => useCollapsed.setState({ ids: new Set<string>() }) },
+      { id: 'collapse-all', label: tr('Zwiń wszystkie'), disabled: allIds.every((id) => collapsed.has(id)), onSelect: () => useCollapsed.setState({ ids: new Set([...collapsed, ...allIds]) }) },
+      { id: 'expand-all', label: tr('Rozwiń wszystkie'), disabled: !allIds.some((id) => collapsed.has(id)), onSelect: () => useCollapsed.setState({ ids: new Set<string>() }) },
     ]);
   };
-  const toggleTitle = (folded: boolean) => (folded ? tr('Rozwiń') : tr('Zwiń'));
+  const chevron = (folded: boolean) => (
+    <span className={cx('monitor-chevron', folded && 'is-folded')} title={folded ? tr('Rozwiń') : tr('Zwiń')}><Icon name="chevron-down" size={12} /></span>
+  );
   return (
-    <div data-testid="monitor-panel" className="monitor" onContextMenu={onMenu}>
+    <div data-testid="monitor-panel" className="monitor-panel" onContextMenu={onMenu}>
       <div className="monitor-total" title={tr('Odświeżane co 2 s, gdy panel jest otwarty. 100% to cały procesor ({cores} rdzeni logicznych).', { cores: sample.cores })}>
-        {tr('Razem: {cpu} CPU, {mem}', { cpu: formatCpu(sample.cpu), mem: formatBytes(sample.mem) })}
-        {failed && <span className="monitor-stale"> · {tr('Nie udało się odczytać procesów.')}</span>}
+        <span>
+          {tr('Razem: {cpu} CPU, {mem}', { cpu: formatCpu(sample.cpu), mem: formatBytes(sample.mem) })}
+          {failed && <span className="monitor-stale"> · {tr('Nie udało się odczytać procesów.')}</span>}
+        </span>
+        <Meter size="sm" value={sample.cpu} tone={cpuTone(sample.cpu)} label="CPU" />
       </div>
-      <div className="monitor-scroll">
+      <PanelList role="tree" ariaLabel={tr('Monitor')} className="monitor-list">
         <div className="monitor-section">{tr('Komórki')}</div>
         {!cells.length && <PanelEmpty><p>{tr('Żadna komórka nie jest uruchomiona.')}</p></PanelEmpty>}
         {cells.map(({ cell, info }) => { const folded = collapsed.has(cell.cellId); return (
-          <div key={cell.cellId} data-testid={`monitor-cell-${cell.cellId}`} className={`monitor-cell ${folded ? 'collapsed' : ''}`} data-cell={cell.cellId}>
-            <div className="monitor-cell-head">
-              <button type="button" className="monitor-toggle" aria-expanded={!folded} title={toggleTitle(folded)} onClick={() => toggleCollapsed(cell.cellId)}>
-                <span className="monitor-chevron"><IChevron /></span>
-                <span className="monitor-name">
-                  <span data-testid="monitor-label" className="monitor-cell-label" title={info.label}>{info.label}</span>
-                  <span className="monitor-project" title={info.project}>{info.project}</span>
-                </span>
-              </button>
-              <Usage cpu={cell.cpu} mem={cell.mem} />
-              <span className="monitor-actions">
-                <button type="button" title={tr('Pokaż komórkę')} aria-label={tr('Pokaż komórkę')} onClick={() => focusCell(cell.cellId)}><IView /></button>
-                <button type="button" title={tr('Uruchom ponownie')} aria-label={tr('Uruchom ponownie')} onClick={() => { restartCell(cell.cellId, info.session ? 'resume' : 'new'); refresh(); }}><IRestart /></button>
-              </span>
-            </div>
+          <div key={cell.cellId} data-testid={`monitor-cell-${cell.cellId}`} className="monitor-cell" data-cell={cell.cellId}>
+            <Item
+              {...foldProps(cell.cellId, folded)}
+              testId={`monitor-head-${cell.cellId}`}
+              className="monitor-head"
+              media={chevron(folded)}
+              title={<span data-testid="monitor-label" className="monitor-cell-label" title={info.label}>{info.label}</span>}
+              description={<>
+                <span className="monitor-project" title={info.project}>{info.project}</span>
+                <Meter size="sm" value={cell.cpu} tone={cpuTone(cell.cpu)} label="CPU" />
+              </>}
+              meta={<Usage cpu={cell.cpu} mem={cell.mem} />}
+              actions={<>
+                <IconButton icon="eye" size="sm" label={tr('Pokaż komórkę')} onClick={() => focusCell(cell.cellId)} />
+                <IconButton icon="refresh" size="sm" label={tr('Uruchom ponownie')} onClick={() => { restartCell(cell.cellId, info.session ? 'resume' : 'new'); refresh(); }} />
+              </>}
+            />
             {!folded && cell.rows.map((row) => (
-              <div key={row.pid} data-testid={`monitor-row-${row.pid}`} className="monitor-row" title={`${row.name} · PID ${row.pid}`}>
-                <span data-testid="monitor-proc" className="monitor-proc" style={{ paddingLeft: 8 + row.depth * 10 }}>{row.name}</span>
-                <Usage cpu={row.cpu} mem={row.mem} />
-                <span className="monitor-actions">
-                  {!/^(openconsole|conhost)(\.exe)?$/i.test(row.name) && (
-                    <button type="button" title={tr('Zakończ proces')} aria-label={`${tr('Zakończ proces')} ${row.name}`} onClick={() => void kill(cell, row, info.label)}><IX /></button>
-                  )}
-                </span>
-              </div>
+              <Item
+                key={row.pid}
+                testId={`monitor-row-${row.pid}`}
+                className="monitor-row"
+                aria-level={row.depth + 2}
+                title={<span data-testid="monitor-proc" className="monitor-proc" title={`${row.name} · PID ${row.pid}`} style={{ paddingLeft: row.depth * 10 }}>{row.name}</span>}
+                meta={<Usage cpu={row.cpu} mem={row.mem} />}
+                // Ending the console host would take the cell's terminal with it.
+                actions={/^(openconsole|conhost)(\.exe)?$/i.test(row.name) ? undefined
+                  : <IconButton icon="close" size="sm" label={`${tr('Zakończ proces')} ${row.name}`} onClick={() => void kill(cell, row, info.label)} />}
+              />
             ))}
           </div>
         ); })}
-        <div className={`monitor-section-head ${appCollapsed ? 'collapsed' : ''}`}>
-          <button type="button" className="monitor-toggle monitor-section" aria-expanded={!appCollapsed} title={toggleTitle(appCollapsed)} onClick={() => toggleCollapsed(APP_SECTION)}>
-            <span className="monitor-chevron"><IChevron /></span>
-            <span className="monitor-section-label">{tr('Aplikacja')}</span>
-          </button>
-          {appCollapsed && <Usage cpu={appCpu} mem={appMem} />}
-        </div>
+        <Item
+          {...foldProps(APP_SECTION, appCollapsed)}
+          testId="monitor-head-app"
+          className="monitor-head monitor-app-head"
+          media={chevron(appCollapsed)}
+          title={tr('Aplikacja')}
+          meta={appCollapsed ? <Usage cpu={appCpu} mem={appMem} /> : undefined}
+        />
         {!appCollapsed && sample.app.map((row) => (
-          <div key={row.pid} data-testid="monitor-app-row" className="monitor-row monitor-app-row" title={`${row.name} · PID ${row.pid}`}>
-            <span data-testid="monitor-proc" className="monitor-proc">{appLabel(row)}</span>
-            <Usage cpu={row.cpu} mem={row.mem} />
-            <span className="monitor-actions" />
-          </div>
+          <Item
+            key={row.pid}
+            testId="monitor-app-row"
+            className="monitor-row"
+            aria-level={2}
+            title={<span data-testid="monitor-proc" className="monitor-proc" title={`${row.name} · PID ${row.pid}`}>{appLabel(row)}</span>}
+            meta={<Usage cpu={row.cpu} mem={row.mem} />}
+          />
         ))}
-      </div>
+      </PanelList>
     </div>
   );
 }

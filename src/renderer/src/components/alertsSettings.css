@@ -1,0 +1,34 @@
+/* Settings > Powiadomienia i dźwięki: one row per agent event (name, popup switch, sound, test) and the quiet hours. */
+
+/* Everything under the master switch; off, the whole block is dimmed once, not every control in it again. */
+.alert-fieldset { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; margin: 0; padding: 0; border: 0; }
+.alert-fieldset:disabled { opacity: .45; }
+.alert-fieldset:disabled .setting-control :disabled, .alert-fieldset:disabled .alert-event-row :disabled { opacity: 1; }
+
+.settings-rows > .alert-events { padding: 0; }
+.alert-event-head, .alert-event-row { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(90px, 150px) minmax(150px, 280px); align-items: center; column-gap: var(--space-5); }
+.alert-event-head { min-height: var(--control-h-lg); color: var(--text-secondary); font-size: var(--text-xs); font-weight: var(--weight-medium); }
+.alert-event-head span { white-space: nowrap; }
+.alert-event-head span:nth-child(2) { text-align: center; }
+.alert-event-row { padding: var(--space-4) 0; border-top: 1px solid var(--border-subtle); }
+.alert-event-row > .ui-switch { justify-self: center; }
+.alert-event-name { display: flex; align-items: center; gap: var(--space-4); color: var(--text-primary); font-size: var(--text-md); }
+.alert-dot { flex: none; width: var(--swatch-size); height: var(--swatch-size); border-radius: var(--radius-pill); background: var(--text-muted); }
+.alert-dot.done { background: var(--status-ok); }
+.alert-dot.attention { background: var(--status-waiting); }
+.alert-dot.error { background: var(--status-danger); }
+.alert-event-sound { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
+.alert-event-sound > .ui-select { flex: 1; }
+.alert-event-sound > .ui-button { flex: none; }
+.alert-file { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-width: 0; margin-top: var(--space-3); color: var(--text-secondary); font-size: var(--text-sm); }
+.alert-file > span { min-width: 0; overflow: hidden; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
+
+.alert-quiet { display: flex; align-items: center; gap: var(--space-3); color: var(--text-secondary); font-size: var(--text-sm); }
+.alert-quiet > .ui-input { width: 100px; }
+
+/* A narrow card puts the sound and its test button on a row of their own under the event. */
+@container (max-width: 460px) {
+  .alert-event-head, .alert-event-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: var(--space-4); }
+  .alert-event-head span:nth-child(3) { display: none; }
+  .alert-event-row .alert-event-sound { grid-column: 1 / -1; }
+}

@@ -32,6 +32,7 @@ import { normalizeCustomProviders, normalizeDefaultModel, normalizeDefaultProvid
 import { DEFAULT_APP_MODE, normalizeAppMode } from './appMode';
 import { normalizeAgentModeSettings } from './chat';
 import { normalizeUsagePlans } from './usageLedger';
+import { normalizeMcpServers } from './mcpServers';
 import { normalizeAppearance } from './appearance';
 import { fixLibraryIds, libraryOpenOf, normalizeSnippetLibraryFields } from './library';
 import type {
@@ -42,6 +43,10 @@ export { isUsableLayout };
 
 export const ARCHIVE_LIMIT = 50;
 export const PROJECT_COLORS = ['#3b82f6', '#22c55e', '#f59e0b', '#ef4444', '#a855f7', '#06b6d4', '#ec4899', '#84cc16'];
+/** The colour a new agent profile starts with. */
+export const NEW_PROFILE_COLOR = '#8b5cf6';
+/** The palette of the colour picker (a profile, an SSH host): the project colours and eight more. */
+export const PICKER_COLORS = [...PROJECT_COLORS, '#d97757', '#10a37f', NEW_PROFILE_COLOR, '#64748b', '#eab308', '#f43f5e', '#14b8a6', '#9ca3af'];
 
 export const uid = () => globalThis.crypto.randomUUID();
 
@@ -623,6 +628,8 @@ export function normalizeState(raw: unknown, platform: AppPlatform = 'win32'): A
       usagePlans: normalizeUsagePlans(r.settings?.usagePlans),
       // 1.3.0: cell gap and density (shared/appearance.ts); absent = the defaults.
       appearance: normalizeAppearance(r.settings?.appearance),
+      // 1.3.0: the user's own MCP servers (shared/mcpServers.ts); absent until the first one is added.
+      mcpServers: normalizeMcpServers(r.settings?.mcpServers),
     },
     // A damaged project (no id or path) or tab is dropped or repaired on its own instead of rejecting the whole file.
     projects: (r.projects as unknown[]).filter((p): p is Project => isRecord(p) && typeof p.id === 'string' && typeof p.path === 'string').map((p) => ({
@@ -636,6 +643,8 @@ export function normalizeState(raw: unknown, platform: AppPlatform = 'win32'): A
   if (normalized.settings.usagePlans === undefined) delete normalized.settings.usagePlans;
   // The same for an empty or invalid appearance (absent = the defaults).
   if (normalized.settings.appearance === undefined) delete normalized.settings.appearance;
+  // The same for an empty or invalid list of MCP servers.
+  if (normalized.settings.mcpServers === undefined) delete normalized.settings.mcpServers;
   // Grid ids are unique across all projects (the strip keys grids by id): a repeated id (open or archived, a hand-edited or merged
   // file) gets a new one; an active tab that was re-id'd follows.
   const seenTabIds = new Set<string>();

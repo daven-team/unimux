@@ -53,4 +53,4 @@ span.note-tag { cursor: default; }
 .note-editor-tab:not(.mode-split) .note-body > * { max-width: 920px; }
 .note-editor-tab:not(.mode-split) .note-body { justify-content: center; }
 .note-editor-tab .text-code-editor .cm-editor { font-size: 13.5px; }
-.note-editor-tab .note-preview .markdown-preview { font-size: 14px; padding: 18px 24px 48px; }
+.note-editor-tab .note-preview .markdown-preview { --md-size: var(--text-lg); padding: 18px 24px 48px; }

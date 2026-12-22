@@ -3,6 +3,7 @@
 // on every pointer move.
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { THRESHOLD_MAX, THRESHOLD_MIN } from '../../../shared/alerts';
+import './percentSlider.css';
 
 const SAVE_AFTER_MS = 400;
 const PAGE_STEP = 10;
