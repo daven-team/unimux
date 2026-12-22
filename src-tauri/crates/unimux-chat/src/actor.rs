@@ -391,6 +391,8 @@ struct Prepared {
     spec: SessionSpec,
     /// The resumed session id, claimed for this thread.
     claimed: Option<String>,
+    /// See [`policy::cannot_ask`].
+    cannot_ask: bool,
 }
 
 struct Actor {
@@ -957,7 +959,8 @@ impl Actor {
         };
         self.pending_model = None;
         self.pending_permission = None;
-        Ok(Prepared { adapter, spec, claimed: resume })
+        let cannot_ask = policy::cannot_ask(transport, spec.permission, &spec.mcp.url);
+        Ok(Prepared { adapter, spec, claimed: resume, cannot_ask })
     }
 
     /// The session a branch starts from. `None` for every other thread and for a branch that hands the packet over, also
@@ -1001,7 +1004,7 @@ impl Actor {
 
     /// Starts the adapter while the actor keeps taking commands (messages sent meanwhile are queued in order).
     async fn try_start(&mut self, prepared: Prepared) -> Result<(), ChatError> {
-        let Prepared { mut adapter, spec, claimed } = prepared;
+        let Prepared { mut adapter, spec, claimed, cannot_ask } = prepared;
         self.generation += 1;
         self.ready_sent = None;
         self.died_while_starting = false;
@@ -1074,6 +1077,10 @@ impl Actor {
                 cwd,
                 capabilities: started.caps,
             });
+        }
+        if cannot_ask {
+            let provider = self.provider_name();
+            self.notice_with(NoticeLevel::Warning, notices::CANNOT_ASK, &[("provider", provider)]);
         }
         self.refresh_status();
         self.snapshot_diagnostics();

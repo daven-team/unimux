@@ -31,6 +31,12 @@ pub fn asks_approval(transport: Option<AgentTransport>) -> bool {
     transport != Some(AgentTransport::PiRpc)
 }
 
+/// Whether a session of `transport` with `level` needs the user's answers but has no way to ask: Claude asks through the
+/// `approval` tool of the unimux MCP server, and refuses by itself while that server does not listen (no `mcp_url`).
+pub fn cannot_ask(transport: AgentTransport, level: PermissionLevel, mcp_url: &str) -> bool {
+    transport == AgentTransport::ClaudeStreamJson && level != PermissionLevel::Full && mcp_url.is_empty()
+}
+
 /// The permission level a thread really has when it asks for `level`; also `SpawnRequest::target_permission`, so an agent
 /// cannot get around the user with a provider that asks nobody (`caps::decide` refuses `Full`).
 pub fn permission_for(transport: Option<AgentTransport>, level: PermissionLevel) -> PermissionLevel {

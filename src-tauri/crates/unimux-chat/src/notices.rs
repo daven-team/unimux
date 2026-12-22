@@ -29,6 +29,8 @@ pub const FOLDER_NOT_TRUSTED: &str =
     "{provider} nie ufa temu folderowi. Otwórz go raz w {provider} i zaufaj mu, potem spróbuj ponownie.";
 /// `{provider}`.
 pub const NO_APPROVALS: &str = "{provider} nie pyta o zgodę: ten wątek działa z pełnym dostępem.";
+/// `{provider}`: its permission prompts go through the unimux MCP server.
+pub const CANNOT_ASK: &str = "Serwer MCP unimux nie działa, więc {provider} nie może zapytać Cię o zgodę: działania, które jej wymagają, zostaną odrzucone. Uruchom serwer w panelu Zespół AI i zacznij nowy wątek.";
 
 /// The title of a branch in the parent's words. `{title}`.
 pub const BRANCH_TITLE: &str = "{title} (gałąź)";
@@ -63,6 +65,7 @@ pub const CHAT_KEYS: &[&str] = &[
     SESSION_EXPIRED,
     FOLDER_NOT_TRUSTED,
     NO_APPROVALS,
+    CANNOT_ASK,
     BRANCH_TITLE,
     BRANCH_KEEPS_FILES,
     ALLOW_ONCE,

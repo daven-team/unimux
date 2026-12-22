@@ -6,8 +6,9 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use super::*;
-use crate::adapter::{AdapterCaps, ApprovalDecision, ChatErrorCode, PermissionLevel, SendMode};
+use crate::adapter::{AdapterCaps, ApprovalDecision, ChatErrorCode, McpGrant, PermissionLevel, SendMode};
 use crate::event::{FailKind, SessionEndReason, ThreadEvent, TurnOrigin, TurnStatus};
+use crate::ids::ThreadId;
 use crate::notices;
 use crate::testing::{FakeDeps, ScriptStep, command_request, harness, harness_deps, harness_with, input, pid};
 use crate::thread::{StartThreadRequest, ThreadFilter, ThreadStatus};
@@ -437,4 +438,32 @@ async fn a_provider_that_asks_nobody_runs_with_full_access_and_says_so() {
     let agent = StartThreadRequest { origin: Some(TurnOrigin::Agent), ..request("pi") };
     assert_eq!(h.svc.start(agent).await.unwrap_err().code, ChatErrorCode::Refused);
     assert_eq!(h.svc.list(&ThreadFilter::default()).len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn claude_says_that_it_cannot_ask_while_the_mcp_server_is_down() {
+    let grant = |url: &'static str| move |_: &ThreadId| McpGrant { url: url.into(), token: "tok".into(), servers: Vec::new() };
+    let cases = [
+        ("claude", PermissionLevel::Ask, "", true),
+        ("claude", PermissionLevel::Auto, "", true),
+        ("claude", PermissionLevel::Full, "", false),
+        ("claude", PermissionLevel::Ask, "http://127.0.0.1:1/mcp", false),
+        // Codex asks on its own connection.
+        ("codex", PermissionLevel::Ask, "", false),
+    ];
+    for (provider, level, url, warned) in cases {
+        let h = harness_deps(FakeDeps::default().with_mcp(grant(url)), AdapterCaps::all());
+        let request = StartThreadRequest {
+            project_id: "p1".into(),
+            provider: Some(pid(provider)),
+            permission: Some(level),
+            initial_message: Some(input("go")),
+            ..Default::default()
+        };
+        let t = h.svc.start(request).await.unwrap();
+        h.settle().await;
+        let keys: Vec<String> = notice_keys(&h.events(&t.id)).into_iter().map(|(key, _)| key).collect();
+        let expected: &[&str] = if warned { &[notices::CANNOT_ASK] } else { &[] };
+        assert_eq!(keys, expected, "{provider} {level:?} {url}");
+    }
 }
