@@ -6,14 +6,14 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 326,
-  "invokeMethods": 277,
+  "methods": 327,
+  "invokeMethods": 278,
   "sendMethods": 46,
   "syncMembers": 3,
-  "channels": 293,
-  "invokeChannels": 247,
+  "channels": 294,
+  "invokeChannels": 248,
   "sendChannels": 46,
-  "events": 60
+  "events": 61
  },
  "ports": [
   "mc:pty-port",
@@ -314,6 +314,13 @@
    "domain": "chat",
    "methods": [
     "chat.channels.remove"
+   ]
+  },
+  "chat:channels:requests": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.channels.requests"
    ]
   },
   "chat:channels:reroute": {
@@ -2749,6 +2756,17 @@
    ]
   },
   {
+   "name": "chat:conductor",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "channelId",
+     "type": "string",
+     "optional": false
+    }
+   ]
+  },
+  {
    "name": "dashboard:changed",
    "domain": "dashboard",
    "params": [
@@ -3620,6 +3638,21 @@
    ],
    "returns": "Promise<ChatResult<{}>>",
    "call": "t.invoke('chat:channels:reroute', channelId, requestId, memberRefs)"
+  },
+  {
+   "path": "chat.channels.requests",
+   "kind": "invoke",
+   "channel": "chat:channels:requests",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "channelId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ConductorRequestView[]>",
+   "call": "t.invoke('chat:channels:requests', channelId)"
   },
   {
    "path": "dashboard.get",

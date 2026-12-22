@@ -72,6 +72,7 @@ async fn every_chat_channel_answers_while_agent_mode_is_off() {
         ("models", json!([])),
         ("diagnostics", json!("")),
         ("channels:list", json!([])),
+        ("channels:requests", json!([])),
         ("stopAll", json!(0)),
     ];
     for (channel, value) in reads {
@@ -204,6 +205,30 @@ async fn a_channel_is_saved_for_a_known_project_with_known_agents() {
     assert_eq!(router.invoke_json("chat:channels:list", vec![json!("p1")]).await.unwrap(), json!([saved]));
     assert_eq!(router.invoke_json("chat:channels:list", vec![json!("p2")]).await.unwrap(), json!([]));
     assert!(ctx.data_dir.join("chat").join("channels.json").is_file());
+}
+
+#[test]
+fn the_window_gets_a_request_without_the_full_prompt() {
+    let request = ConductorRequest {
+        id: "r".into(),
+        channel_id: "ch".into(),
+        lead_thread_id: "t".into(),
+        text: "look".into(),
+        prompt: "look at everything".into(),
+        routed_to: vec!["unimux:a".into(), "unimux:b".into()],
+        queued: vec!["unimux:b".into()],
+        tasks: [("unimux:a".to_string(), "t1".to_string())].into(),
+        assignments: 1,
+        by_lead: true,
+        created_at: 5,
+        done: false,
+        digest_sent: false,
+    };
+    let view = json!({
+        "id": "r", "text": "look", "routedTo": ["unimux:a", "unimux:b"], "queued": ["unimux:b"], "tasks": { "unimux:a": "t1" },
+        "byLead": true, "createdAt": 5, "done": false,
+    });
+    assert_eq!(request_view(&request), view);
 }
 
 #[tokio::test(start_paused = true)]

@@ -96,6 +96,8 @@ struct FakePorts {
     broken: Mutex<Vec<String>>,
     /// Members whose thread does nothing any more, and why.
     lost: Mutex<BTreeMap<String, Option<String>>>,
+    /// How often the windows were told that the requests changed.
+    changes: Mutex<u32>,
 }
 
 impl FakePorts {
@@ -151,6 +153,10 @@ impl ConductorPorts for FakePorts {
     fn set_status(&self, actor: &str, status: &str) {
         self.service.statuses.set(actor, status);
     }
+    fn changed(&self, channel: &str) {
+        assert_eq!(channel, self.channel.id);
+        *self.changes.lock() += 1;
+    }
     fn tr(&self, key: &str) -> String {
         key.to_string()
     }
@@ -194,6 +200,7 @@ impl Harness {
             notices: Mutex::default(),
             broken: Mutex::default(),
             lost: Mutex::default(),
+            changes: Mutex::default(),
         };
         Harness::over(Arc::new(ports), Arc::new(tempfile::tempdir().unwrap()))
     }
@@ -352,6 +359,21 @@ async fn max_parallel_queues_and_delivers_on_completion() {
     assert!(t.conductor.requests("c")[0].queued.is_empty());
 }
 
+#[tokio::test]
+async fn the_windows_hear_of_every_change_of_the_requests() {
+    let t = Harness::channel(&["unimux:a", "unimux:b"], 1).await;
+    let told = |before: u32| std::mem::take(&mut *t.ports.changes.lock()) > before;
+    t.user_sends("@all go").await;
+    assert!(told(0), "a new request");
+    t.conductor.tasks_changed().await;
+    assert!(!told(0), "nothing changed");
+    t.member_completes("unimux:a", "done").await;
+    assert!(told(0), "the waiting member got its task");
+    t.member_completes("unimux:b", "done").await;
+    assert!(told(0), "the request is done");
+    t.conductor.forget_channel("c").await;
+    assert!(told(0), "the channel is gone");
+}
 #[tokio::test]
 async fn lead_routes_with_tasks_and_gets_the_routing_line() {
     let t = Harness::channel(&["unimux:a", "unimux:b"], 2).await;

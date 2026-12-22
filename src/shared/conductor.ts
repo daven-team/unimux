@@ -14,6 +14,23 @@ export interface ConductorChannel {
   maxAutoAssignmentsPerRequest: number;
 }
 
+/** A message of the user that members work on, as `chat:channels:requests` tells it. */
+export interface ConductorRequestView {
+  id: string;
+  /** The start of the message. */
+  text: string;
+  /** The members it goes to now, by their refs; the id of a terminal cell the lead gave a task. */
+  routedTo: string[];
+  /** Those of them that wait until another one is done. */
+  queued: string[];
+  /** Whoever got a task -> its id in `automation.tasks`; also members it no longer goes to that had begun. */
+  tasks: Record<string, string>;
+  /** The lead chose them, not the text of the message. */
+  byLead: boolean;
+  createdAt: number;
+  done: boolean;
+}
+
 /** `[min, max, default]`, for the members `[min, max]`. */
 export const CHANNEL_LIMITS = { maxParallel: [1, 8, 2], maxAutoAssignmentsPerRequest: [1, 16, 8], members: [1, 12] } as const;
 

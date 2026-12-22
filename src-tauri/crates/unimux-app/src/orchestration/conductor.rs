@@ -28,6 +28,7 @@ use unimux_chat::{
 use unimux_core::i18n::translate;
 use unimux_core::time::now_ms;
 use unimux_core::utf16;
+use unimux_ipc::Scope;
 use unimux_mcp::OpError;
 use unimux_mcp::automation::{as_thread, find_cell, thread_actor};
 use unimux_mcp::catalog::Role;
@@ -134,6 +135,8 @@ pub trait ConductorPorts: Send + Sync {
     fn team(&self, project_id: &str) -> Team;
     /// The status the team service shows for an agent.
     fn set_status(&self, actor: &str, status: &str);
+    /// The requests of a channel changed: the windows read them again.
+    fn changed(&self, channel_id: &str);
     fn tr(&self, key: &str) -> String;
     /// The app is quitting: turns end because of that.
     fn closing(&self) -> bool {
@@ -253,7 +256,6 @@ impl Conductor {
     }
 
     /// The requests of a channel, the oldest first.
-    #[allow(dead_code, reason = "for the conductor view, which lists them")]
     pub fn requests(&self, channel_id: &str) -> Vec<ConductorRequest> {
         self.requests.lock().iter().filter(|r| r.channel_id == channel_id).cloned().collect()
     }
@@ -326,6 +328,7 @@ impl Conductor {
             self.cancel_task(task, None).await;
         }
         self.requests.lock().retain(|r| r.channel_id != channel_id);
+        self.ports.changed(channel_id);
         self.save().await;
     }
 
@@ -750,12 +753,16 @@ impl Conductor {
     }
 
     fn put(&self, request: ConductorRequest) {
-        let mut requests = self.requests.lock();
-        match requests.iter_mut().find(|r| r.id == request.id) {
-            Some(old) => *old = request,
-            None => requests.push(request),
+        let channel = request.channel_id.clone();
+        {
+            let mut requests = self.requests.lock();
+            match requests.iter_mut().find(|r| r.id == request.id) {
+                Some(old) => *old = request,
+                None => requests.push(request),
+            }
+            prune_requests(&mut requests);
         }
-        prune_requests(&mut requests);
+        self.ports.changed(&channel);
     }
 
     /// Writes the requests off the async workers. Without a disk they live as long as the app runs.
@@ -979,6 +986,12 @@ impl ConductorPorts for AppPorts {
     fn set_status(&self, actor: &str, status: &str) {
         if let Some(service) = crate::commands::mcp::automation() {
             service.statuses.set(actor, status);
+        }
+    }
+
+    fn changed(&self, channel_id: &str) {
+        if let Some(ctx) = self.ctx.upgrade() {
+            ctx.events.emit(Scope::Broadcast, "chat:conductor", vec![json!(channel_id)]);
         }
     }
 

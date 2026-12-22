@@ -19,8 +19,8 @@ use unimux_catalog::{AgentScope, CatalogErrorCode, parse_agent_ref};
 use unimux_chat::handoff::{AdoptRequest, hand_over_allowed};
 use unimux_chat::store::ChatDirs;
 use unimux_chat::{
-    ChannelStore, ChatError, ChatErrorCode, ChatService, ChatThread, ChatWireBatch, ConductorChannel, ThreadFilter, ThreadId,
-    ThreadStatus, WireSink, normalize_channel,
+    ChannelStore, ChatError, ChatErrorCode, ChatService, ChatThread, ChatWireBatch, ConductorChannel, ConductorRequest,
+    ThreadFilter, ThreadId, ThreadStatus, WireSink, normalize_channel,
 };
 use unimux_core::features::FeatureId;
 use unimux_ipc::{Call, IpcError, PortOwner, PortSink, RouterBuilder, Scope};
@@ -460,6 +460,15 @@ fn register_conductor(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             Ok(conductor.reroute(&channel, &request, members).await.map(empty))
         }
     });
+    let weak = Arc::downgrade(ctx);
+    read(r, ctx, "chat:channels:requests", move |_, call| {
+        let conductor = weak.upgrade().and_then(|ctx| ctx.conductor.get().cloned());
+        async move {
+            let channel: String = call.arg_as(0)?;
+            let requests = conductor.map(|c| c.requests(&channel)).unwrap_or_default();
+            Ok(requests.iter().map(request_view).collect::<Vec<Value>>())
+        }
+    });
     // Also with the switch off: agents start cells too.
     let weak = Arc::downgrade(ctx);
     r.invoke("chat:stopAll", move |_| {
@@ -471,6 +480,14 @@ fn register_conductor(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             }))
         }
     });
+}
+
+/// A request as the window shows it (`ConductorRequestView` in `src/shared/conductor.ts`).
+fn request_view(r: &ConductorRequest) -> Value {
+    json!({
+        "id": r.id, "text": r.text, "routedTo": r.routed_to, "queued": r.queued, "tasks": r.tasks, "byLead": r.by_lead,
+        "createdAt": r.created_at, "done": r.done,
+    })
 }
 
 /// Runs `f` on the blocking pool: it reads and writes files.

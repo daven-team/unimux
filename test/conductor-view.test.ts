@@ -1,0 +1,261 @@
+// @vitest-environment jsdom
+// The conductor view (1.3.0, plan 10 OR-2.5): the channels in the list, the dialog of one, the header of the lead's chat with
+// the routing line, the correction and the replies, and the card of a worktree that stayed.
+import { act } from 'react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ConductorChannel, ConductorRequestView } from '../src/shared/conductor';
+import { axeViolations, mount, typeInto, type Mounted } from './helpers/dom';
+
+vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({
+  terminals: new Proxy({}, { get: () => () => ({ cols: 80, rows: 24 }) }),
+}));
+
+const listeners: Record<string, Array<(...args: any[]) => void>> = {};
+const emit = (channel: string, ...args: unknown[]) => act(async () => { for (const cb of listeners[channel] ?? []) cb(...args); });
+const ok = async (value: object = {}) => ({ ok: true, ...value });
+const chat = {
+  start: vi.fn(), send: vi.fn(), archive: vi.fn(), list: vi.fn(async () => []), visible: vi.fn(),
+  channels: { list: vi.fn(), save: vi.fn(), remove: vi.fn(), reroute: vi.fn(), requests: vi.fn() },
+};
+const mc = {
+  platform: 'win32', chat,
+  on: (channel: string, cb: () => void) => { (listeners[channel] ??= []).push(cb); return () => { listeners[channel] = listeners[channel].filter((l) => l !== cb); }; },
+  inspectWorktree: vi.fn(), removeWorktree: vi.fn(), git: { worktrees: vi.fn() },
+  applyStateEdit: () => new Promise(() => undefined), loadSnapshot: () => new Promise(() => undefined),
+};
+
+// A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
+const src = '../src/renderer/src/';
+let h: any; let store: any; let conductor: any; let view: any; let dialog: any; let card: any; let ui: any; let index: any; let directory: any;
+beforeAll(async () => {
+  vi.stubGlobal('mc', mc);
+  Element.prototype.scrollIntoView = vi.fn();
+  const load = (path: string) => import(/* @vite-ignore */ src + path);
+  h = (await import('react')).createElement;
+  [store, conductor, view, dialog, card, ui, index, directory] = [
+    await load('store'), await load('routines/conductorStore'), await load('routines/ConductorView'), await load('routines/ChannelDialog'),
+    await load('routines/WorktreeCard'), await load('agent/agentUi'), await load('agent/threadIndex'), await load('agent/agentDirectory'),
+  ];
+}, 60000);
+
+const channel: ConductorChannel = {
+  id: 'c', name: 'Team', projectId: 'p', leadAgentRef: 'unimux:lead', memberAgentRefs: ['unimux:reviewer', 'unimux:tester'],
+  maxParallel: 2, maxAutoAssignmentsPerRequest: 8,
+};
+const request = (more: Partial<ConductorRequestView> = {}): ConductorRequestView => ({
+  id: 'r', text: 'Check the diff', routedTo: ['unimux:reviewer', 'unimux:tester'], queued: ['unimux:tester'], tasks: { 'unimux:reviewer': 't1' },
+  byLead: false, createdAt: 1, done: false, ...more,
+});
+const thread = (id: string, agentRef: string, more: object = {}) => ({
+  id, agentRef, projectId: 'p', cwd: 'C:\\p', title: id, titleSource: 'user', provider: 'claude', model: null, permission: 'ask', status: 'idle',
+  createdAt: 1, updatedAt: 1, archived: false, unread: 0, needsYou: false, channelId: 'c', ...more,
+});
+const LEAD = thread('lead', 'unimux:lead');
+const agent = (name: string) => ({ agentRef: `unimux:${name.toLowerCase()}`, name, provider: 'claude', color: '#d97757', builtin: false, ready: true, scope: 'unimux' });
+
+let mounted: Mounted | null = null;
+const show = async (type: unknown, props: object) => { mounted = await mount(h(type, props)); };
+const q = (testId: string) => document.querySelector<HTMLElement>(`[data-testid="${testId}"]`)!;
+const click = (el: Element) => act(async () => { (el as HTMLElement).click(); });
+const upsert = async (...upserts: object[]) => { await act(() => index.initThreadIndex()); await emit('chat:threads', { upserts, removed: [] }); };
+
+beforeEach(async () => {
+  for (const f of [chat.start, chat.send, chat.archive, chat.channels.list, chat.channels.save, chat.channels.remove, chat.channels.reroute, chat.channels.requests]) f.mockReset();
+  for (const f of [mc.inspectWorktree, mc.removeWorktree, mc.git.worktrees]) f.mockReset();
+  for (const f of [chat.send, chat.archive, chat.channels.remove, chat.channels.reroute]) f.mockImplementation(() => ok());
+  chat.channels.save.mockImplementation((saved: ConductorChannel) => ok({ channel: saved }));
+  chat.channels.list.mockResolvedValue([channel]);
+  chat.channels.requests.mockResolvedValue([]);
+  mc.git.worktrees.mockResolvedValue({ ok: true, data: [] });
+  directory.setCatalogAgents([agent('Lead'), agent('Reviewer'), agent('Tester')]);
+  store.update((s: any) => ({
+    ...s,
+    settings: { ...s.settings, language: 'pl', appMode: 'agent' },
+    projects: [{ ...s.projects[0], id: 'p', name: 'P', path: 'C:\\p', tabs: [], activeTabId: null, archive: [] }],
+    activeProjectId: 'p',
+    automation: { paused: false, messages: [], events: [], tasks: [] },
+  }));
+});
+afterEach(async () => {
+  await mounted?.unmount();
+  mounted = null;
+  await act(async () => store.closeDialog());
+  await emit('chat:threads', { upserts: [], removed: ['lead', 'rev', 'kept', 'new'] });
+});
+
+describe('conductor view', () => {
+  it('writes the routing line with queued members marked', () => {
+    const req = { id: 'r', text: 't', routedTo: ['unimux:a', 'unimux:b'], queued: ['unimux:b'], tasks: { 'unimux:a': 't1' }, byLead: false, createdAt: 1, done: false };
+    expect(conductor.routingLine(req, (r: string) => r.split(':')[1].toUpperCase())).toBe('Przekazuję do: A, B (czeka)');
+  });
+
+  it('mentions a member only when the mention can mean nobody else', () => {
+    const { canMention } = conductor;
+    const members = ['unimux:reviewer', 'user:code-reviewer', 'project:p:codereviewer', 'unimux:all'];
+    expect(canMention('unimux:reviewer', members, 'look')).toBe(true);
+    expect(canMention('user:code-reviewer', members, 'look')).toBe(false);
+    expect(canMention('unimux:all', members, 'look')).toBe(false);
+    expect(canMention('unimux:reviewer', members, ' @src/a.ts is wrong')).toBe(false);
+  });
+});
+
+describe('the channels of a project', () => {
+  it('opens the thread of the lead and starts it only when there is none', async () => {
+    chat.channels.list.mockResolvedValue([channel, { ...channel, id: 'other', projectId: 'q' }]);
+    chat.start.mockImplementation(() => ok({ thread: thread('new', 'unimux:lead') }));
+    await show(view.ConductorChannelsSection, { projectId: 'p' });
+    expect(q('conductor-channels').querySelectorAll('[data-testid^="channel-item-"]')).toHaveLength(1);
+    expect(await axeViolations(q('conductor-channels'))).toEqual([]);
+    await act(async () => { q('channel-item-c').click(); q('channel-item-c').click(); });
+    expect(chat.start.mock.calls).toEqual([[{ agentRef: 'unimux:lead', projectId: 'p', channelId: 'c', title: 'Team' }]]);
+    expect(ui.useAgentUi.getState().visibleThreadId).toBe('new');
+    await emit('chat:threads', { upserts: [LEAD], removed: ['new'] });
+    await click(q('channel-item-c'));
+    expect(ui.useAgentUi.getState().visibleThreadId).toBe('lead');
+    expect(chat.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves a new channel without its lead among the members', async () => {
+    chat.channels.list.mockResolvedValue([]);
+    await show(view.ConductorChannelsSection, { projectId: 'p' });
+    await click(q('conductor-new'));
+    expect(await axeViolations(q('dialog-channel'))).toEqual([]);
+    expect((q('channel-save') as HTMLButtonElement).disabled).toBe(true);
+    await typeInto(q('channel-name') as HTMLInputElement, ' Reviews ');
+    expect(q('channel-member-unimux-lead')).toBeNull();
+    await click(q('channel-member-unimux-tester'));
+    await click(q('channel-save'));
+    const saved = chat.channels.save.mock.calls[0]![0];
+    expect(saved).toEqual({ ...channel, id: saved.id, name: 'Reviews', memberAgentRefs: ['unimux:tester'] });
+    expect(q('dialog-channel')).toBeNull();
+    expect(q(`channel-item-${saved.id}`).textContent).toContain('Reviews');
+  });
+
+  it('keeps the dialog open and says why a channel was not saved', async () => {
+    chat.channels.save.mockResolvedValue({ ok: false, code: 'refused', message: 'channels.json was saved by a newer unimux' });
+    const onClose = vi.fn();
+    await show(dialog.ChannelDialog, { projectId: 'p', channel, onClose });
+    expect(q('channel-member-unimux-reviewer').getAttribute('aria-checked')).toBe('true');
+    await click(q('channel-save'));
+    expect(q('dialog-channel').textContent).toContain('channels.json was saved by a newer unimux');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('the header of a channel', () => {
+  const tasks = (...all: object[]) => act(async () => store.update((s: any) => ({ ...s, automation: { ...s.automation, tasks: all } })));
+
+  it('shows the members, the routing line and what came of the request, and follows its changes', async () => {
+    chat.channels.requests.mockResolvedValue([request({ id: 'old', text: 'Before', done: true }), request()]);
+    await upsert(LEAD, thread('rev', 'unimux:reviewer', { status: 'working' }));
+    await tasks({ id: 't1', status: 'in_progress' });
+    await show(view.ConductorHeader, { thread: LEAD });
+    expect(q('conductor-routing').textContent).toBe('Przekazuję do: Reviewer, Tester (czeka)');
+    expect([...q('conductor-members').querySelectorAll('[role="img"]')].map((el) => el.getAttribute('aria-label'))).toEqual(['Reviewer: Pracuje', 'Tester: Gotowy']);
+    expect(q('conductor-request-old')).toBeNull();
+    expect([q('conductor-task-unimux-reviewer').textContent, q('conductor-task-unimux-tester').textContent]).toEqual(['W trakcie', 'W kolejce']);
+    expect(await axeViolations(q('conductor-header-c'))).toEqual([]);
+
+    chat.channels.requests.mockResolvedValue([request({ queued: [], tasks: { 'unimux:reviewer': 't1', 'unimux:tester': 't2' }, done: true })]);
+    await tasks({ id: 't1', status: 'completed', result: { summary: 'Looks fine', files: [], tests: [] } }, { id: 't2', status: 'cancelled', cancelReason: 'Not started' });
+    await emit('chat:conductor', 'other');
+    expect(chat.channels.requests).toHaveBeenCalledTimes(1);
+    await emit('chat:conductor', 'c');
+    expect(q('conductor-request-r').textContent).toContain('Looks fine');
+    expect(q('conductor-request-r').textContent).toContain('Not started');
+    // A finished request cannot go anywhere else.
+    expect(q('conductor-correct')).toBeNull();
+  });
+
+  it('keeps the answer of the last read when an earlier one comes later', async () => {
+    const answers: Array<(requests: ConductorRequestView[]) => void> = [];
+    chat.channels.requests.mockImplementation(() => new Promise((done) => { answers.push(done); }));
+    await show(view.ConductorHeader, { thread: LEAD });
+    await emit('chat:conductor', 'c');
+    await act(async () => { answers[1]([request({ id: 'new' })]); answers[0]([request({ id: 'old' })]); });
+    expect([!!q('conductor-request-new'), !!q('conductor-request-old')]).toEqual([true, false]);
+  });
+
+  it('sends a request to the members the user picks instead', async () => {
+    chat.channels.requests.mockResolvedValue([request({ routedTo: ['unimux:reviewer'], queued: [] })]);
+    await show(view.ConductorHeader, { thread: LEAD });
+    await click(q('conductor-correct'));
+    const send = q('conductor-reroute-send') as HTMLButtonElement;
+    expect([q('conductor-pick-unimux-reviewer').getAttribute('aria-checked'), q('conductor-pick-unimux-tester').getAttribute('aria-checked')]).toEqual(['true', 'false']);
+    expect(await axeViolations(q('conductor-reroute'))).toEqual([]);
+    await click(q('conductor-pick-unimux-reviewer'));
+    expect(send.disabled).toBe(true);
+    await click(q('conductor-pick-unimux-tester'));
+    chat.channels.reroute.mockResolvedValueOnce({ ok: false, code: 'refused', message: 'automatyzacja jest wstrzymana' });
+    await click(send);
+    expect(q('conductor-reroute')).not.toBeNull();
+    await click(send);
+    expect(chat.channels.reroute.mock.calls).toEqual([['c', 'r', ['unimux:tester']], ['c', 'r', ['unimux:tester']]]);
+    expect(q('conductor-reroute')).toBeNull();
+  });
+
+  it('replies to a member through the lead, and straight to it when a mention would go elsewhere', async () => {
+    chat.channels.requests.mockResolvedValue([request()]);
+    await upsert(LEAD, thread('rev', 'unimux:reviewer'));
+    await show(view.ConductorHeader, { thread: LEAD });
+    const field = q('conductor-reply-unimux-reviewer') as HTMLInputElement;
+    const reply = async (text: string) => { await typeInto(field, text); await click(q('conductor-reply-send-unimux-reviewer')); };
+    chat.send.mockResolvedValueOnce({ ok: false, code: 'busy' });
+    await reply('And the tests?');
+    expect(field.value).toBe('And the tests?');
+    await reply('And the tests?');
+    expect(field.value).toBe('');
+    await reply('@src/a.ts too');
+    expect(chat.send.mock.calls).toEqual([
+      ['lead', { text: '@reviewer And the tests?', attachments: [] }, 'queue'],
+      ['lead', { text: '@reviewer And the tests?', attachments: [] }, 'queue'],
+      ['rev', { text: '@src/a.ts too', attachments: [] }, 'queue'],
+    ]);
+  });
+
+  it('leads from the thread of a member to the channel', async () => {
+    const member = thread('rev', 'unimux:reviewer');
+    await upsert(LEAD, member);
+    await show(view.ConductorHeader, { thread: member });
+    expect(q('conductor-members')).toBeNull();
+    await click(q('conductor-open'));
+    expect(ui.useAgentUi.getState().visibleThreadId).toBe('lead');
+  });
+});
+
+describe('the card of a worktree that stayed', () => {
+  const worktree = { path: 'C:\\p-wt-chat-1', branch: 'mc/chat-1' };
+  const kept = thread('kept', 'unimux:reviewer', { archived: true, worktree });
+  const inspection = { exists: true, dirty: 1, unmerged: 0, detached: 0, base: 'main', head: 'a', tip: 'a' };
+  const choose = async (value: string) => act(async () => { store.getUi().dialog.onChoose(value, false); });
+
+  it('asks twice before work is lost, removes the worktree and lets the thread forget it', async () => {
+    mc.inspectWorktree.mockResolvedValue({ ok: true, inspection });
+    mc.removeWorktree.mockResolvedValue({ ok: true });
+    await show(card.WorktreeCard, { thread: kept, projectPath: 'C:\\p' });
+    expect(q('worktree-card-kept').textContent).toContain('mc/chat-1');
+    await click(q('worktree-remove-kept'));
+    expect(store.getUi().dialog.title).toBe('Usunąć worktree?');
+    await choose('remove');
+    expect(mc.removeWorktree).not.toHaveBeenCalled();
+    await choose('force');
+    expect(mc.removeWorktree.mock.calls).toEqual([['C:\\p', worktree, true, inspection]]);
+    expect(chat.archive.mock.calls).toEqual([['kept', true]]);
+  });
+
+  it('keeps a worktree the user keeps, a cell works in or that holds other worktrees', async () => {
+    mc.inspectWorktree.mockResolvedValue({ ok: true, inspection });
+    await show(card.WorktreeCard, { thread: kept, projectPath: 'C:\\p' });
+    const remove = q('worktree-remove-kept');
+    await click(remove);
+    await choose('keep');
+    mc.git.worktrees.mockResolvedValue({ ok: true, data: [{ path: 'C:/p-wt-chat-1' }, { path: 'C:/P-wt-chat-1/node_modules/helper' }] });
+    await click(remove);
+    mc.git.worktrees.mockResolvedValue({ ok: true, data: [] });
+    await act(async () => store.update((s: any) => ({ ...s, projects: [{ ...s.projects[0], archive: [{ id: 'g', name: 'G', cells: [{ id: 'x', profileId: 'claude', dir: 'C:\\p-wt-chat-1\\src' }] }] }] })));
+    await click(remove);
+    expect(mc.inspectWorktree).toHaveBeenCalledTimes(1);
+    expect(mc.removeWorktree).not.toHaveBeenCalled();
+    expect(chat.archive).not.toHaveBeenCalled();
+  });
+});

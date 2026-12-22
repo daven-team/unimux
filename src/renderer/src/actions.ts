@@ -1,6 +1,7 @@
 import { errorText, tr } from './i18n';
 // High-level user actions: they combine state transitions with pty/terminal side effects.
 import type { GridLayout } from '../../shared/layout';
+import { relativeInside } from '../../shared/pathDrop';
 import { normalizeProjectPath } from '../../shared/platform';
 import { layoutForCount, readingOrder } from '../../shared/layout';
 import { CELL_HEAD_HEIGHT, cellBodyBox, chooseGridSize, type Size } from '../../shared/cellBox';
@@ -398,7 +399,7 @@ export async function removeCell(cellId: string): Promise<void> {
   const use = cellWorktreeUse(getS(), cellId, sameFolder);
   if (use === 'gone') return;
   if (cell.worktree && use === 'own') {
-    const answer = await askWorktreeRemoval(project.path, cell.worktree);
+    const answer = await askWorktreeRemoval(project.path, cell.worktree, tr('Zamknąć komórkę z worktree?'));
     if (answer === null) return;
     removeWt = answer;
   }
@@ -428,10 +429,10 @@ const ownsBranch = (wt: Worktree): boolean => !wt.adopted && wt.branch.startsWit
 const lostCommits = (wt: Worktree, i: WorktreeInspection): number => i.detached + (ownsBranch(wt) ? i.unmerged : 0);
 
 /**
- * The worktree part of closing a cell: shows what removing it would lose (uncommitted files, commits the project's
- * branch does not have) and asks a second time when that is anything. null = cancelled, false = keep the worktree.
+ * What goes before the removal of a worktree (`title` asks about it): shows what removing it would lose (uncommitted files,
+ * commits the project's branch does not have) and asks a second time when that is anything. null = cancelled, false = keep it.
  */
-async function askWorktreeRemoval(projectPath: string, wt: Worktree): Promise<false | { confirmed?: WorktreeInspection } | null> {
+async function askWorktreeRemoval(projectPath: string, wt: Worktree, title: string): Promise<false | { confirmed?: WorktreeInspection } | null> {
   let checked: WorktreeInspectResult;
   try { checked = await window.mc.inspectWorktree(projectPath, wt); } catch (e) { checked = { ok: false, error: (e as Error).message }; }
   const owned = ownsBranch(wt);
@@ -439,7 +440,7 @@ async function askWorktreeRemoval(projectPath: string, wt: Worktree): Promise<fa
   if (!checked.ok) {
     // Nothing is known about what it holds: it can only stay (removing it is possible later in git or the file manager).
     lines.push(tr('Nie udało się sprawdzić stanu worktree: {error}', { error: errorText(checked.error) }), tr('Worktree zostanie na dysku.'));
-    const choice = await askChoice(tr("Zamknąć komórkę z worktree?"), lines.join('\n'), [{ label: tr("Zostaw worktree"), value: 'keep', primary: true }]);
+    const choice = await askChoice(title, lines.join('\n'), [{ label: tr("Zostaw worktree"), value: 'keep', primary: true }]);
     return choice ? false : null;
   }
   const info = checked.inspection;
@@ -454,7 +455,7 @@ async function askWorktreeRemoval(projectPath: string, wt: Worktree): Promise<fa
     // An adopted worktree (a resumed conversation) may well have an mc/ branch from an earlier cell: no claim about who made it.
     lines.push('', wt.adopted ? tr('Branch tego worktree zostaje (komórka dołączyła do istniejącego worktree).') : tr('Branch tego worktree nie zostanie usunięty (nie utworzył go unimux).'));
   }
-  const choice = await askChoice(tr("Zamknąć komórkę z worktree?"), lines.join('\n'), [
+  const choice = await askChoice(title, lines.join('\n'), [
     { label: tr("Zostaw worktree"), value: 'keep', primary: true },
     { label: owned ? tr("Usuń worktree i branch") : tr('Usuń worktree'), value: 'remove', danger: true },
   ]);
@@ -476,23 +477,59 @@ async function confirmLoss(wt: Worktree, info: WorktreeInspection, title: string
 }
 
 /**
- * Removes the worktree after the cell's terminal is gone. Main inspects again: when more work appeared than the user
- * accepted (the agent kept writing while the dialog was open), it refuses and the user is asked again with the new numbers.
+ * Removes the worktree after the cell's terminal is gone; whether its folder is gone now. Main inspects again: when more
+ * work appeared than the user accepted (the agent kept writing while the dialog was open), it refuses and the user is asked
+ * again with the new numbers.
  */
-async function deleteWorktree(projectPath: string, wt: Worktree, confirmed?: WorktreeInspection): Promise<void> {
+async function deleteWorktree(projectPath: string, wt: Worktree, confirmed?: WorktreeInspection): Promise<boolean> {
   const name = wt.branch || wt.path;
   for (let round = 0; round < 5; round++) {
     let result: WorktreeRemoveResult;
     try { result = await window.mc.removeWorktree(projectPath, wt, true, confirmed); }
     catch (e) { result = { ok: false, code: 'failed', error: (e as Error).message }; }
-    if (result.ok) return toast(tr('Usunięto worktree {branch}', { branch: name }));
-    if (result.code === 'branch') return toast(tr('Usunięto worktree, ale branch {branch} został: {error}', { branch: wt.branch, error: result.error }), 'error');
-    if (result.code !== 'unsafe' || !result.inspection) return toast(tr('Nie udało się usunąć worktree: {error}', { error: errorText(result.error) }), 'error');
+    if (result.ok) {
+      toast(tr('Usunięto worktree {branch}', { branch: name }));
+      return true;
+    }
+    if (result.code === 'branch') {
+      toast(tr('Usunięto worktree, ale branch {branch} został: {error}', { branch: wt.branch, error: result.error }), 'error');
+      return true;
+    }
+    if (result.code !== 'unsafe' || !result.inspection) {
+      toast(tr('Nie udało się usunąć worktree: {error}', { error: errorText(result.error) }), 'error');
+      return false;
+    }
     const again = await confirmLoss(wt, result.inspection, tr('W worktree pojawiła się nowa praca. Usunąć mimo to?'));
-    if (!again) return toast(tr('Worktree {branch} został na dysku.', { branch: name }));
+    if (!again) break;
     confirmed = result.inspection;
   }
   toast(tr('Worktree {branch} został na dysku.', { branch: name }));
+  return false;
+}
+
+/**
+ * Asks about the worktree a chat thread left and removes it; whether it is gone. It stays without a question while a cell
+ * has its folder in it or other worktrees are in it: git may ignore their folder, so the inspection would not count them.
+ */
+export async function removeThreadWorktree(projectId: string, projectPath: string, wt: Worktree): Promise<boolean> {
+  const holds = (folder: string | undefined) => folder !== undefined && relativeInside(wt.path, folder, window.mc.platform) !== null;
+  const cells = getS().projects.flatMap((p) => [...p.tabs, ...p.archive]).flatMap((t) => t.cells);
+  if (cells.some((c) => holds(c.worktree?.path) || holds(c.dir))) {
+    toast(tr('Worktree zostaje: używa go inna komórka lub zamknięty grid.'));
+    return false;
+  }
+  const listed = await window.mc.git.worktrees(projectId).catch((e: Error) => ({ ok: false as const, error: e.message }));
+  if (!listed.ok) {
+    toast(tr('Nie udało się sprawdzić stanu worktree: {error}', { error: errorText(listed.error) }), 'error');
+    return false;
+  }
+  const inside = listed.data.filter(({ path }) => holds(path) && relativeInside(wt.path, path, window.mc.platform) !== '.');
+  if (inside.length > 0) {
+    toast(tr('W tym worktree są inne. Najpierw usuń: {paths}', { paths: inside.map((w) => w.path).join(', ') }), 'error');
+    return false;
+  }
+  const answer = await askWorktreeRemoval(projectPath, wt, tr('Usunąć worktree?'));
+  return answer ? deleteWorktree(projectPath, wt, answer.confirmed) : false;
 }
 
 function killAndDispose(cellId: string): void {

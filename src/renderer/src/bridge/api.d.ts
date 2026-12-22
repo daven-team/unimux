@@ -442,6 +442,8 @@ export interface McApi {
   on(channel: 'chat:threads', cb: (change: ThreadsChange) => void): () => void;
   /** A provider reported its limits. */
   on(channel: 'chat:limits', cb: (provider: ProviderId, windows: LimitWindow[]) => void): () => void;
+  /** The requests of a conductor channel changed; read them again with `chat.channels.requests`. */
+  on(channel: 'chat:conductor', cb: (channelId: string) => void): () => void;
 
   // ---- dashboard (1.3.0) ----
   /** The Dashboard page: cards and pages that agents build. */

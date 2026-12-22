@@ -8,6 +8,7 @@ import { isClosedTask, taskPrompt, type AgentMessage, type AgentRuntimeStatus, t
 import { cellShell, shownProfileName } from '../../../shared/profiles';
 import { getProfile } from '../../../shared/state';
 import {
+  TASK_LABELS, TASK_TONES,
   activityOf, agentStuck, groupTasks, messageThreads, openPrerequisites, polishPlural, reassignInput, resultText, stateSince, stuckAgents, taskStuck, teamCounts, threadMessages,
   type Stuck, type StuckAgent, type TaskGroupId,
 } from '../../../shared/teamPanel';
@@ -35,7 +36,6 @@ import { ITEM_FOCUS_ATTR, PanelHeader, PanelList } from '../ui/Panel';
 import { Select } from '../ui/Select';
 import { Tabs } from '../ui/Tabs';
 import { Textarea } from '../ui/Textarea';
-import type { Tone } from '../ui/types';
 import { PanelEmpty } from './PanelEmpty';
 import { ProviderIcon } from './ProviderIcons';
 import { RoleSelect } from './RoleSelect';
@@ -46,7 +46,6 @@ type Tr = ReturnType<typeof useI18n>['tr'];
 type TabId = 'tasks' | 'messages' | 'agents' | 'activity';
 interface Agent { cell: Cell; grid: Tab; name: string; cli: 'claude' | 'codex' }
 
-const taskLabels = { queued: 'W kolejce', in_progress: 'W trakcie', blocked: 'Zablokowane', completed: 'Ukończone', cancelled: 'Anulowane' } as const;
 const runtimeLabels = { starting: 'Uruchamianie', working: 'pracuje', ready: 'Gotowy', needs_attention: 'Wymaga uwagi', unknown: 'Brak potwierdzenia', exited: 'zakończony' } as const;
 /** 1.1.3: the agent's state drawn with the app's status marks (the same as on its tab and cell). */
 const runtimeMarks: Record<AgentRuntimeStatus, StatusKind> = { starting: 'working', working: 'working', ready: 'done', needs_attention: 'ask', unknown: 'idle', exited: 'exited' };
@@ -65,7 +64,6 @@ const actionTones: Record<string, string> = {
   agent_spawn_refused: 'is-warning', agent_spawn_denied: 'is-warning',
 };
 /** The colour role of a task's state in its detail. */
-const taskTones: Record<TaskStatus, Tone> = { queued: 'neutral', in_progress: 'accent', blocked: 'warning', completed: 'ok', cancelled: 'neutral' };
 
 /** The mark of an agent (Claude's spark, Codex's cloud) or the user. */
 function Mark({ agent }: { agent?: Pick<Agent, 'cli'> }) {
@@ -456,7 +454,7 @@ function TaskDetail({ ctx, task, tasks, select }: { ctx: Ctx; task: AgentTask; t
   const openOfAgent = tasks.filter((t) => t.cellId === task.cellId && !isClosedTask(t)).length;
   return <article data-testid="team-detail" data-state={task.status} className="team-detail" aria-label={task.title}>
     <div className="team-detail-head">
-      <Badge dot tone={taskTones[task.status]}>{tr(taskLabels[task.status])}</Badge>
+      <Badge dot tone={TASK_TONES[task.status]}>{tr(TASK_LABELS[task.status])}</Badge>
       <h3 className="team-detail-title">{task.title}</h3>
       <IconButton testId="team-detail-close" icon="close" size="sm" label={tr('Zamknij')} onClick={() => select(null)} />
     </div>

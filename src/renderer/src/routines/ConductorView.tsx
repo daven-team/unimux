@@ -1,0 +1,266 @@
+/** The conductor channels: their list under the agents, and the head of the lead's chat with the members, who works on what and their answers. */
+import { useEffect, useRef, useState, type JSX } from 'react';
+import type { AgentTask } from '../../../shared/automation';
+import { agentRefSlug } from '../../../shared/catalog';
+import type { ChatThread } from '../../../shared/chat';
+import type { ConductorChannel, ConductorRequestView } from '../../../shared/conductor';
+import type { MessageKey } from '../../../shared/i18n';
+import { TASK_LABELS, TASK_TONES } from '../../../shared/teamPanel';
+import { agentStatus, type AgentStatus } from '../agent/agentDirectory';
+import { openThread, useAgentUi } from '../agent/agentUi';
+import { StatusMark } from '../agent/threadMarks';
+import { useI18n } from '../i18n';
+import { useStore } from '../store';
+import { Badge, Button, Card, Checkbox, IconButton, Input, Item, openMenu, PanelHeader, PanelList, Popover, useConfirm, type Tone } from '../ui';
+import { ChannelDialog } from './ChannelDialog';
+import {
+  openChannel, removeChannel, replyToMember, requestMembers, reroute, routingLine, useChannel, useChannels, useChannelThreads, useMemberName, useRequests,
+} from './conductorStore';
+import './routines.css';
+
+// ---- the list ----
+
+function ChannelRow({ channel, onEdit }: { channel: ConductorChannel; onEdit: () => void }) {
+  const { tr } = useI18n();
+  const confirm = useConfirm();
+  const threads = useChannelThreads(channel);
+  const isShown = useAgentUi((ui) => threads.some((t) => t.id === ui.visibleThreadId));
+
+  async function remove(): Promise<void> {
+    const isSure = await confirm({
+      title: tr('Usuń kanał'),
+      message: tr('Wątki kanału „{name}” trafią do archiwum.', { name: channel.name }),
+      confirmLabel: tr('Usuń'),
+      tone: 'danger',
+    });
+    if (isSure) await removeChannel(channel);
+  }
+
+  return (
+    <Item
+      testId={`channel-item-${channel.id}`}
+      title={<span title={channel.name}>{channel.name}</span>}
+      meta={<StatusMark status={agentStatus(threads)} />}
+      selected={isShown}
+      onClick={() => void openChannel(channel)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        openMenu(e.clientX, e.clientY, [
+          { id: 'edit', label: tr('Edytuj kanał'), icon: 'edit', testId: 'channel-menu-edit', onSelect: onEdit },
+          { id: 'remove', label: tr('Usuń kanał'), icon: 'trash', danger: true, testId: 'channel-menu-remove', onSelect: () => void remove() },
+        ]);
+      }}
+    />
+  );
+}
+
+export function ConductorChannelsSection({ projectId }: { projectId: string }): JSX.Element {
+  const { tr } = useI18n();
+  const channels = useChannels(projectId);
+  const [dialog, setDialog] = useState<{ channel?: ConductorChannel } | null>(null);
+  return (
+    <section className="conductor-channels" data-testid="conductor-channels">
+      <PanelHeader
+        title={tr('Dyrygent')}
+        actions={<Button variant="ghost" size="sm" testId="conductor-new" onClick={() => setDialog({})}>{tr('+ Nowy kanał')}</Button>}
+      />
+      {channels.length > 0 && (
+        <PanelList ariaLabel={tr('Dyrygent')} className="conductor-channels__list">
+          {channels.map((channel) => <ChannelRow key={channel.id} channel={channel} onEdit={() => setDialog({ channel })} />)}
+        </PanelList>
+      )}
+      {dialog && <ChannelDialog projectId={projectId} channel={dialog.channel} onClose={() => setDialog(null)} />}
+    </section>
+  );
+}
+
+// ---- the head of the chat ----
+
+const STATUS: Record<AgentStatus, { label: MessageKey; tone: Tone }> = {
+  needsYou: { label: 'Potrzebuje Ciebie', tone: 'warning' },
+  working: { label: 'Pracuje', tone: 'accent' },
+  error: { label: 'Błąd', tone: 'danger' },
+  idle: { label: 'Gotowy', tone: 'neutral' },
+};
+
+function MemberBadge({ name, thread }: { name: string; thread: ChatThread | undefined }) {
+  const { tr } = useI18n();
+  const { label, tone } = STATUS[agentStatus(thread ? [thread] : [])];
+  const about = `${name}: ${tr(label)}`;
+  return <Badge dot tone={tone} role="img" aria-label={about} title={about}>{name}</Badge>;
+}
+
+/** Sends the request to other members than the text or the lead chose. */
+function ReroutePopover({ channel, request, anchor, onClose }: { channel: ConductorChannel; request: ConductorRequestView; anchor: HTMLElement; onClose: () => void }) {
+  const { tr } = useI18n();
+  const nameOf = useMemberName();
+  const [members, setMembers] = useState(() => channel.memberAgentRefs.filter((ref) => request.routedTo.includes(ref)));
+  const [isSending, setSending] = useState(false);
+  const first = useRef<HTMLButtonElement>(null);
+  // A frame later: the popover is hidden while it measures its first place, and a hidden box takes no focus.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => first.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  function close(): void {
+    anchor.focus();
+    onClose();
+  }
+
+  async function send(): Promise<void> {
+    setSending(true);
+    if (await reroute(channel.id, request.id, members)) close();
+    else setSending(false);
+  }
+
+  return (
+    <Popover open anchor={anchor} onClose={close} placement="bottom-end" ariaLabel={tr('Popraw')} testId="conductor-reroute" className="conductor-reroute">
+      {channel.memberAgentRefs.map((ref, i) => (
+        <Checkbox
+          key={ref}
+          ref={i === 0 ? first : undefined}
+          testId={`conductor-pick-${agentRefSlug(ref)}`}
+          label={nameOf(ref)}
+          checked={members.includes(ref)}
+          onChange={(checked) => setMembers(channel.memberAgentRefs.filter((m) => (m === ref ? checked : members.includes(m))))}
+        />
+      ))}
+      <p className="conductor-reroute__note">{tr('Kto już zaczął, pracuje dalej.')}</p>
+      <Button variant="primary" size="sm" testId="conductor-reroute-send" loading={isSending} disabled={members.length === 0} onClick={() => void send()}>
+        {tr('Wyślij do wybranych')}
+      </Button>
+    </Popover>
+  );
+}
+
+function ReplyField({ slug, name, onSend }: { slug: string; name: string; onSend: (text: string) => Promise<boolean> }) {
+  const { tr } = useI18n();
+  const [text, setText] = useState('');
+  const [isSending, setSending] = useState(false);
+  const label = tr('Odpowiedź dla: {name}', { name });
+  const canSend = text.trim() !== '' && !isSending;
+
+  async function send(): Promise<void> {
+    if (!canSend) return;
+    setSending(true);
+    // A message that did not go stays in the field.
+    if (await onSend(text.trim())) setText('');
+    setSending(false);
+  }
+
+  return (
+    <div className="conductor-reply">
+      <Input
+        size="sm"
+        value={text}
+        onChange={setText}
+        readOnly={isSending}
+        placeholder={label}
+        aria-label={label}
+        testId={`conductor-reply-${slug}`}
+        onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void send(); }}
+      />
+      <IconButton icon="send" size="sm" label={tr('Wyślij wiadomość')} disabled={!canSend} testId={`conductor-reply-send-${slug}`} onClick={() => void send()} />
+    </div>
+  );
+}
+
+interface RequestProps {
+  channel: ConductorChannel;
+  request: ConductorRequestView;
+  lead: ChatThread;
+  threadOf: (ref: string) => ChatThread | undefined;
+}
+
+function MemberWork({ member, task, channel, request, lead, threadOf }: RequestProps & { member: string; task: AgentTask | undefined }) {
+  const { tr } = useI18n();
+  const name = useMemberName()(member);
+  const slug = agentRefSlug(member);
+  const thread = threadOf(member);
+  const status = request.queued.includes(member) ? 'queued' : task?.status;
+  const outcome = task && (task.result?.summary ?? task.blockedReason ?? task.cancelReason);
+  return (
+    <li className="conductor-work">
+      <div className="conductor-work__head">
+        {thread
+          ? <Button variant="ghost" size="sm" testId={`conductor-member-${slug}`} onClick={() => openThread(thread.id)}>{name}</Button>
+          : <span className="conductor-work__name">{name}</span>}
+        {status && <Badge dot tone={TASK_TONES[status]} testId={`conductor-task-${slug}`}>{tr(TASK_LABELS[status])}</Badge>}
+      </div>
+      {status !== 'queued' && outcome && <p className="conductor-work__outcome">{outcome}</p>}
+      {channel.memberAgentRefs.includes(member) && (
+        <ReplyField slug={slug} name={name} onSend={(text) => replyToMember(channel, lead, { ref: member, thread }, text)} />
+      )}
+    </li>
+  );
+}
+
+function RequestCard(props: RequestProps) {
+  const { request } = props;
+  const tasks = useStore((st) => st.s.automation.tasks);
+  return (
+    <Card testId={`conductor-request-${request.id}`} className="conductor-request" title={<span title={request.text}>{request.text}</span>}>
+      <ul className="conductor-request__members">
+        {requestMembers(request).map((member) => (
+          <MemberWork key={member} {...props} member={member} task={tasks.find((t) => t.id === request.tasks[member])} />
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+function LeadHeader({ channel, thread }: { channel: ConductorChannel; thread: ChatThread }) {
+  const { tr } = useI18n();
+  const nameOf = useMemberName();
+  const threads = useChannelThreads(channel);
+  const requests = useRequests(channel.id);
+  const [isOpen, setOpen] = useState(true);
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const threadOf = (ref: string) => threads.find((t) => t.agentRef === ref);
+  const last = requests.at(-1);
+  // Those still going on and the last one, the newest first.
+  const shown = requests.filter((r) => !r.done || r === last).reverse();
+  return (
+    <section className="conductor-head" aria-label={tr('Kanał: {name}', { name: channel.name })} data-testid={`conductor-header-${channel.id}`}>
+      <ul className="conductor-head__members" aria-label={tr('Członkowie')} data-testid="conductor-members">
+        {channel.memberAgentRefs.map((ref) => <li key={ref}><MemberBadge name={nameOf(ref)} thread={threadOf(ref)} /></li>)}
+      </ul>
+      {last && (
+        <div className="conductor-head__routing">
+          <span className="conductor-head__line" data-testid="conductor-routing">{routingLine(last, nameOf)}</span>
+          {!last.done && (
+            <Button size="sm" aria-haspopup="dialog" aria-expanded={anchor !== null} testId="conductor-correct" onClick={(e) => setAnchor(e.currentTarget)}>{tr('Popraw')}</Button>
+          )}
+          <IconButton
+            icon={isOpen ? 'chevron-down' : 'chevron-right'}
+            size="sm"
+            label={tr(isOpen ? 'Zwiń prośby' : 'Rozwiń prośby')}
+            aria-expanded={isOpen}
+            testId="conductor-fold"
+            onClick={() => setOpen(!isOpen)}
+          />
+        </div>
+      )}
+      {last && anchor && !last.done && <ReroutePopover key={last.id} channel={channel} request={last} anchor={anchor} onClose={() => setAnchor(null)} />}
+      {isOpen && shown.map((request) => <RequestCard key={request.id} channel={channel} request={request} lead={thread} threadOf={threadOf} />)}
+    </section>
+  );
+}
+
+function MemberHeader({ channel }: { channel: ConductorChannel }) {
+  const { tr } = useI18n();
+  return (
+    <div className="conductor-head conductor-head--member" data-testid={`conductor-header-${channel.id}`}>
+      <span className="conductor-head__line">{tr('Kanał: {name}', { name: channel.name })}</span>
+      <Button size="sm" variant="ghost" testId="conductor-open" onClick={() => void openChannel(channel)}>{tr('Pokaż kanał')}</Button>
+    </div>
+  );
+}
+
+/** For a thread with a `channelId`; nothing once the channel is gone. */
+export function ConductorHeader({ thread }: { thread: ChatThread }): JSX.Element | null {
+  const channel = useChannel(thread.channelId);
+  if (!channel) return null;
+  return thread.agentRef === channel.leadAgentRef ? <LeadHeader key={channel.id} channel={channel} thread={thread} /> : <MemberHeader channel={channel} />;
+}
