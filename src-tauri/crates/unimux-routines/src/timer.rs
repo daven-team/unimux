@@ -254,7 +254,10 @@ impl RoutineEngine {
         }
         let data = &state.store.data;
         let due = data.routines.iter().filter_map(|routine| next_due(routine, data.followed_until(routine, now)));
-        due.chain(data.runs.iter().filter_map(|run| run.resume_at)).min()
+        // Only what `claim` takes: a run whose routine is off or unreadable would wake the timer again and again.
+        let enabled = data.routines.iter().filter(|routine| routine.enabled);
+        let resumed = enabled.flat_map(|routine| data.runs_of(&routine.id)).filter_map(|run| run.resume_at);
+        due.chain(resumed).min()
     }
 
     /// Starts a claimed run, unless its script, a limit or the user says otherwise. `Err` when that should tell the user why.

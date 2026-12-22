@@ -450,6 +450,23 @@ async fn wait_for_reset_runs_after_the_reset() {
     assert_eq!(e.history("r").len(), 1);
 }
 
+/// The timer would wake for it without a pause.
+#[tokio::test]
+async fn a_waiting_run_of_a_routine_that_is_off_or_unreadable_wakes_nobody() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(file(dir.path()).parent().unwrap()).unwrap();
+    let mut off = serde_json::to_value(Routine { enabled: false, ..daily("09:00") }).unwrap();
+    let unreadable = json!({ "id": "u", "name": "New", "enabled": true, "target": { "kind": "moon" } });
+    off["id"] = json!("off");
+    let run = |routine: &str| json!({ "id": format!("run-{routine}"), "routineId": routine, "dueAt": 1, "status": "waitingForReset", "resumeAt": 2 });
+    let data = json!({ "version": 1, "routines": [off, unreadable], "runs": [run("off"), run("u")] });
+    std::fs::write(file(dir.path()), data.to_string()).unwrap();
+    let (e, _) = open(dir.path(), None);
+    assert_eq!((e.history("off").len(), e.history("u").len()), (1, 1));
+    e.set_enabled(true);
+    assert_eq!(e.tick().await, None);
+}
+
 #[tokio::test]
 async fn a_waiting_run_waits_again_and_survives_a_restart() {
     let dir = tempfile::tempdir().unwrap();
