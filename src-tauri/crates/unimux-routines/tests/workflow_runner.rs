@@ -23,6 +23,8 @@ struct FakeWfDeps {
     /// The state file at the time of each prompt, notification and script.
     files: Mutex<Vec<Value>>,
     changes: Mutex<Vec<RunState>>,
+    /// The run of each change with its error.
+    errors: Mutex<Vec<(String, Option<String>)>>,
     script: Mutex<ScriptOutcomeView>,
     prompt_error: Mutex<Option<String>>,
     /// Prompts and scripts take a permit before they answer.
@@ -89,6 +91,7 @@ impl WorkflowDeps for FakeWfDeps {
 
     fn changed(&self, run: &WorkflowRunState) {
         self.changes.lock().push(run.status);
+        self.errors.lock().push((run.run_id.clone(), run.error.clone()));
     }
 }
 
@@ -101,6 +104,7 @@ fn fake(dir: &Path, own_dir: Option<tempfile::TempDir>) -> (Arc<WorkflowRunner>,
         notifications: Mutex::default(),
         files: Mutex::default(),
         changes: Mutex::default(),
+        errors: Mutex::default(),
         script: Mutex::new(ScriptOutcomeView { ok: true, fail: None, stdout: String::new(), message: None, at_ms: 0 }),
         prompt_error: Mutex::default(),
         gate: Arc::new(Semaphore::new(1_000)),
@@ -602,6 +606,30 @@ async fn a_finished_run_that_could_not_be_saved_is_saved_later() {
         let run = &r2.runs(Some(id))[0];
         assert_eq!((run.status, run.error.is_some()), (status, false), "{id}");
     }
+}
+
+#[tokio::test]
+async fn a_failed_run_says_too_that_it_is_not_saved_and_the_app_hears_when_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let (runs, away) = (dir.path().join("runs"), dir.path().join("away"));
+    let (r, d) = runner_in(&runs);
+    let id = waiting_run(&r, "f", prompt("p", "work", "")).await;
+    std::fs::rename(&runs, &away).unwrap();
+    std::fs::write(&runs, "in the way").unwrap();
+    r.turn_finished(&id, "p", None, false).await;
+    let not_saved = Some("Nie udało się zapisać stanu przepływu pracy.".to_string());
+    assert_eq!((r.runs(None)[0].status, &r.runs(None)[0].error), (RunState::Failed, &not_saved));
+    // A change of an ended run that is not saved either.
+    r.set_worktree(&id, Some("wt".into()));
+    assert_eq!(r.runs(None)[0].error, not_saved);
+
+    std::fs::remove_file(&runs).unwrap();
+    std::fs::rename(&away, &runs).unwrap();
+    d.errors.lock().clear();
+    waiting_run(&r, "next", approval("a", "ok?")).await;
+    let own = Some("Tura agenta nie powiodła się.".to_string());
+    assert_eq!(d.errors.lock()[0], (id.clone(), own.clone()));
+    assert_eq!(runner_in(&runs).0.runs(Some("f"))[0].error, own);
 }
 
 /// A read-only file can be removed but not replaced, like any file on a full disk.

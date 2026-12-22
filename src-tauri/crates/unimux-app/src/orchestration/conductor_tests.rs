@@ -646,6 +646,21 @@ async fn reroute_during_a_pause_changes_nothing() {
 }
 
 #[tokio::test]
+async fn reroute_that_reaches_nobody_is_refused_and_changes_nothing() {
+    let t = Harness::channel(&["unimux:a", "unimux:b", "unimux:c"], 2).await;
+    t.hand_out("@a @b go").await;
+    t.member_completes("unimux:b", "B is done").await;
+    t.ports.broken.lock().push("unimux:c".into());
+    let before = t.conductor.requests("c");
+    // `b` has answered, `c` does not start.
+    for member in ["unimux:b", "unimux:c"] {
+        let error = t.conductor.reroute("c", &before[0].id, vec![member.into()]).await.unwrap_err();
+        assert_eq!(error.code, ChatErrorCode::Refused, "{member}");
+        assert_eq!((t.conductor.requests("c"), t.open_tasks_for("unimux:a").len()), (before.clone(), 1), "{member}");
+    }
+}
+
+#[tokio::test]
 async fn a_pause_starts_nobody_and_keeps_who_waits() {
     let t = Harness::channel(&["unimux:a", "unimux:b"], 1).await;
     t.user_sends("@all go").await;

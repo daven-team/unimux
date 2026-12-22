@@ -92,11 +92,12 @@ pub fn agent_name(agent_ref: &str) -> &str {
 }
 
 /// Where a message to `channel` goes; `available` are the members that are free. The first rule that applies wins: the
-/// mentions the text starts with, the only open task, the only free member, the lead. A mention nobody or more than one
-/// member answers to is no reason to guess: all mentions are ignored then.
+/// mentions the text starts with, the only open task, the only free member, the lead. With a mention nobody or more than one
+/// member answers to the message goes to the lead, never to a guessed member.
 pub fn route_message(text: &str, channel: &ConductorChannel, open_tasks: &[OpenTask], available: &[String]) -> RouteDecision {
-    if let Some(decision) = route_mentions(&leading_mentions(text), &channel.member_agent_refs) {
-        return decision;
+    let mentions = leading_mentions(text);
+    if !mentions.is_empty() {
+        return route_mentions(&mentions, &channel.member_agent_refs);
     }
     if let [task] = open_tasks {
         return RouteDecision::Members(vec![task.member_ref.clone()]);
@@ -110,12 +111,17 @@ pub fn route_message(text: &str, channel: &ConductorChannel, open_tasks: &[OpenT
 /// The names of the `@name` words `text` starts with, separated by spaces or commas.
 fn leading_mentions(text: &str) -> Vec<&str> {
     let separator = |c: char| c.is_whitespace() || c == ',';
-    let words = text.split(separator).filter(|word| !word.is_empty());
-    // "@reviewer: look" means the reviewer too; no agent name ends with punctuation.
-    words.map_while(|word| word.strip_prefix('@')).map(|name| name.trim_end_matches([':', ';', '.', '!', '?'])).collect()
+    text.split(separator).filter(|word| !word.is_empty()).map_while(mentioned).collect()
 }
 
-fn route_mentions(mentions: &[&str], members: &[String]) -> Option<RouteDecision> {
+/// The name in the word `@name`; None for any other word, also for a file (`@src/main.rs`). "@reviewer: look" means the
+/// reviewer too: no agent name ends with punctuation.
+fn mentioned(word: &str) -> Option<&str> {
+    let name = word.strip_prefix('@')?.trim_end_matches([':', ';', '.', '!', '?']);
+    (!name.contains(['/', '\\', '.'])).then_some(name)
+}
+
+fn route_mentions(mentions: &[&str], members: &[String]) -> RouteDecision {
     let (mut all, mut to) = (false, Vec::new());
     for mention in mentions {
         let name = mention_key(mention);
@@ -124,16 +130,12 @@ fn route_mentions(mentions: &[&str], members: &[String]) -> Option<RouteDecision
             continue;
         }
         let mut matching = members.iter().filter(|member| mention_key(agent_name(member)) == name);
-        let (Some(member), None) = (matching.next(), matching.next()) else { return None };
+        let (Some(member), None) = (matching.next(), matching.next()) else { return RouteDecision::Lead };
         if !to.contains(member) {
             to.push(member.clone());
         }
     }
-    match (all, to.is_empty()) {
-        (true, _) => Some(RouteDecision::All),
-        (false, false) => Some(RouteDecision::Members(to)),
-        (false, true) => None,
-    }
+    if all { RouteDecision::All } else { RouteDecision::Members(to) }
 }
 
 /// A name as mentions compare it: without case, `-`, `_` and spaces.
@@ -145,8 +147,12 @@ fn mention_key(name: &str) -> String {
 pub fn strip_mentions(text: &str) -> &str {
     let separator = |c: char| c.is_whitespace() || c == ',';
     let mut rest = text.trim_start_matches(separator);
-    while rest.starts_with('@') {
-        rest = rest.find(separator).map_or("", |end| rest[end..].trim_start_matches(separator));
+    loop {
+        let (word, after) = rest.split_at(rest.find(separator).unwrap_or(rest.len()));
+        if mentioned(word).is_none() {
+            break;
+        }
+        rest = after.trim_start_matches(separator);
     }
     rest.trim_end()
 }
@@ -394,6 +400,15 @@ mod tests {
         assert_eq!(route_message("@tester go", &twin, &[], &[]), RouteDecision::Lead);
         assert_eq!(route_message("@reviewer @tester go", &twin, &[], &[]), RouteDecision::Lead);
         assert_eq!(route_message("@all @rev go", &twin, &[], &[]), RouteDecision::Lead);
+        // Not even to the only member at work or the only free one.
+        let open = [OpenTask { task_id: "t".into(), member_ref: "builtin:codex".into() }];
+        for text in ["@rev look", "@tester go"] {
+            assert_eq!(route_message(text, &twin, &open, &["builtin:codex".into()]), RouteDecision::Lead, "{text}");
+        }
+        // The name of a file is no mention.
+        assert_eq!(route_message("@src/main.rs too", &twin, &open, &[]), members(&["builtin:codex"]));
+        assert_eq!(route_message("@reviewer @main.rs too", &twin, &[], &[]), members(&["unimux:reviewer"]));
+        assert_eq!(strip_mentions("@reviewer @main.rs too"), "@main.rs too");
     }
 
     #[test]

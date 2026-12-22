@@ -163,6 +163,11 @@ export interface ChatApi {
   send(threadId: string, input: UserInput, mode: SendMode): Promise<ChatResult<{}>>;
   /** Replaces the queued messages of a thread. */
   setQueue(threadId: string, items: QueuedMessage[]): Promise<ChatResult<{}>>;
+  /**
+   * Sends a queued message now: into the running turn, or as the next one when an automation queued it. A thread at rest
+   * starts with it. It stays in the queue when that is refused; one that is no longer there went out already.
+   */
+  sendQueued(threadId: string, messageId: string): Promise<ChatResult<{}>>;
   interrupt(threadId: string): Promise<ChatResult<{}>>;
   respond(requestId: string, decision: ApprovalDecision): Promise<ChatResult<{}>>;
   /** Stops the session of a thread; the next message resumes it. */

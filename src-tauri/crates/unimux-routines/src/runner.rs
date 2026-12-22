@@ -137,9 +137,13 @@ struct Entry {
     gate: Arc<tokio::sync::Mutex<()>>,
     /// Open since an earlier start of unimux: [`WorkflowRunner::resume_all`] has to go on with it.
     interrupted: bool,
-    /// The run ended, but its file could not be written: tried again before the next change of any run.
-    unsaved: bool,
+    /// The run ended, but its file could not be written: tried again before the next change of any run. Until then its error
+    /// says so and this has the one of its own.
+    unsaved: Option<EndError>,
 }
+
+/// `WorkflowRunState::error` of a run that ended.
+struct EndError(Option<String>);
 
 /// What a step needs from outside. The state that asks for it is on disk before it happens.
 enum Effect {
@@ -156,7 +160,7 @@ impl WorkflowRunner {
             interrupted: state.is_open() && !state.read_only,
             state,
             gate: Arc::default(),
-            unsaved: false,
+            unsaved: None,
         };
         let runs = load(&runs_dir).into_iter().map(entry).collect();
         Arc::new(WorkflowRunner { dir: runs_dir, deps, runs: Mutex::new(runs), announcing: Mutex::new(()) })
@@ -188,14 +192,14 @@ impl WorkflowRunner {
         };
         let gate = Arc::new(tokio::sync::Mutex::new(()));
         let _held = gate.lock().await;
+        self.save_unsaved();
         {
             let mut runs = self.runs.lock();
-            self.save_unsaved(&mut runs);
             if runs.iter().any(|entry| entry.state.workflow_id == wf.id && entry.state.is_open()) {
                 return Err(RunError::Busy);
             }
             self.save(&state).map_err(|_| RunError::Invalid(NOT_SAVED.into()))?;
-            runs.push(Entry { state, gate: gate.clone(), interrupted: false, unsaved: false });
+            runs.push(Entry { state, gate: gate.clone(), interrupted: false, unsaved: None });
         }
         self.announce(&run_id);
         self.drive(&run_id, Effect::None).await;
@@ -359,22 +363,24 @@ impl WorkflowRunner {
     /// be written, an open run fails and the answer is `None`, so what should have followed does not happen; a run that ended
     /// stays as it is and says so in its error.
     fn update<T>(&self, run_id: &str, change: impl FnOnce(&mut WorkflowRunState, i64) -> Option<T>) -> Option<T> {
+        self.save_unsaved();
         let now = self.deps.now_ms();
         let result = {
             let mut runs = self.runs.lock();
-            self.save_unsaved(&mut runs);
             let entry = runs.iter_mut().find(|entry| entry.state.run_id == run_id && !entry.state.read_only)?;
             let run = &mut entry.state;
             let mut result = Some(change(run, now)?);
+            if let Some(EndError(error)) = entry.unsaved.take() {
+                run.error = error;
+            }
             let saved = self.save(run);
-            entry.unsaved = saved.is_err();
             if let Err(error) = saved {
                 if run.is_open() {
                     run.fail(NOT_SAVED, Some(error.to_string()), now);
                     result = None;
-                } else {
-                    run.error.get_or_insert_with(|| NOT_SAVED.into());
                 }
+                // Also over the error of a run that failed: its step says that it did, and nothing else would say this.
+                entry.unsaved = Some(EndError(run.error.replace(NOT_SAVED.into())));
                 // The file still says that the run is open: the next start of unimux would go on with it. A full disk refuses
                 // the new text, not the removal.
                 let _ = std::fs::remove_file(self.file(run_id));
@@ -389,16 +395,19 @@ impl WorkflowRunner {
         result
     }
 
-    /// Writes the files of the finished runs that could not be written before.
-    fn save_unsaved(&self, runs: &mut [Entry]) {
-        for entry in runs.iter_mut().filter(|entry| entry.unsaved) {
-            let mut run = entry.state.clone();
-            if run.status != RunState::Failed {
-                run.error = None;
-            }
+    /// Writes the files of the finished runs that could not be written before, and tells the app about those that are saved now.
+    fn save_unsaved(&self) {
+        let mut saved = Vec::new();
+        for entry in self.runs.lock().iter_mut() {
+            let Some(EndError(error)) = &entry.unsaved else { continue };
+            let run = WorkflowRunState { error: error.clone(), ..entry.state.clone() };
             if self.save(&run).is_ok() {
-                (entry.state, entry.unsaved) = (run, false);
+                saved.push(run.run_id.clone());
+                (entry.state, entry.unsaved) = (run, None);
             }
+        }
+        for run_id in saved {
+            self.announce(&run_id);
         }
     }
 

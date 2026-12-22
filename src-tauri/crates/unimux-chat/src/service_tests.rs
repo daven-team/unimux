@@ -124,6 +124,88 @@ async fn steer_mode_falls_back_to_queue_without_the_capability() {
     assert_eq!(h.calls(), ["start", "send:queue:one"]);
 }
 
+/// The messages of the user that the thread shows.
+fn shown_messages(h: &Harness, thread: &ThreadId) -> Vec<String> {
+    let text = |e: ThreadEvent| match e {
+        ThreadEvent::UserMessage { text, .. } => Some(text),
+        _ => None,
+    };
+    h.events(thread).into_iter().filter_map(text).collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_steered_message_a_dead_process_did_not_take_waits_and_goes_out_with_the_next() {
+    // Before the thread hears that the process ended, and after.
+    for wait in [Duration::ZERO, Duration::from_secs(1)] {
+        let h = harness(AdapterCaps::all());
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        let t = h.started_thread().await.id;
+        h.svc.set_visible("main", Some(t.clone()));
+        h.svc.send(&t, input("one"), SendMode::Queue).await.unwrap();
+        h.factory.die_on_steer();
+        h.svc.send(&t, input("also this"), SendMode::Steer).await.unwrap();
+        h.settle_for(wait).await;
+        if !wait.is_zero() {
+            let waits: Vec<String> = shown_queue(&h, &t).into_iter().map(|m| m.text).collect();
+            assert_eq!((shown_messages(&h, &t), waits), (vec!["one".to_string()], vec!["also this".to_string()]));
+        }
+        h.svc.send(&t, input("two"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        assert!(h.calls().ends_with(&["send:queue:also this".to_string(), "send:queue:two".to_string()]), "{:?}", h.calls());
+        assert_eq!(shown_messages(&h, &t), ["one", "also this", "two"]);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn send_now_steers_a_message_of_the_user_and_lets_one_of_an_automation_keep_its_turn() {
+    let h = harness(AdapterCaps::all());
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    let t = h.started_thread().await.id;
+    h.svc.set_visible("main", Some(t.clone()));
+    h.svc.send(&t, input("one"), SendMode::Queue).await.unwrap();
+    for text in ["two", "three"] {
+        h.svc.send(&t, input(text), SendMode::Queue).await.unwrap();
+    }
+    h.svc.send_as(&t, input("notice"), SendMode::Queue, TurnOrigin::Conductor).await.unwrap();
+    h.settle().await;
+    let queue = shown_queue(&h, &t);
+    let id = |text: &str| queue.iter().find(|m| m.text == text).unwrap().id.clone();
+    h.svc.send_queued(&t, id("three")).await.unwrap();
+    h.svc.send_queued(&t, id("notice")).await.unwrap();
+    // Twice: it is gone already.
+    h.svc.send_queued(&t, id("three")).await.unwrap();
+    h.settle().await;
+    let texts: Vec<String> = shown_queue(&h, &t).into_iter().map(|m| m.text).collect();
+    assert_eq!(texts, ["notice", "two"]);
+    h.factory.release_hold(TurnStatus::Completed);
+    h.settle().await;
+    assert_eq!(h.calls()[1..], ["send:queue:one", "send:steer:three", "send:queue:notice", "send:queue:two"]);
+    let origin = |e: ThreadEvent| match e {
+        ThreadEvent::TurnStarted { origin, .. } => Some(origin),
+        _ => None,
+    };
+    let origins: Vec<_> = h.events(&t).into_iter().filter_map(origin).collect();
+    assert_eq!(origins, [TurnOrigin::User, TurnOrigin::Conductor, TurnOrigin::Queue]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn send_now_in_a_thread_at_rest_starts_with_the_message_or_leaves_it_in_the_queue() {
+    let h = harness(AdapterCaps::all());
+    let t = h.started_thread().await.id;
+    h.svc.set_visible("main", Some(t.clone()));
+    let message = |id: &str| QueuedMessage { id: id.into(), text: id.into(), attachments: vec![], created_at: 0 };
+    h.deps.set_binary(None);
+    h.svc.set_queue(&t, vec![message("a"), message("b")]).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.svc.send_queued(&t, "b".into()).await.unwrap_err().code, ChatErrorCode::NotInstalled);
+    h.settle().await;
+    assert_eq!(shown_queue(&h, &t).len(), 2);
+    h.deps.set_binary(Some("fake-provider"));
+    h.svc.send_queued(&t, "b".into()).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.calls(), ["start", "send:queue:b", "send:queue:a"]);
+}
+
 #[tokio::test(start_paused = true)]
 async fn interrupt_without_the_capability_stops_and_ends_the_turn_interrupted() {
     let h = harness(AdapterCaps { interrupt: false, ..AdapterCaps::all() });
@@ -327,6 +409,23 @@ async fn a_thread_is_not_brought_back_while_its_worktree_goes() {
     archiving.await.unwrap().unwrap();
     h.svc.archive(&t.id, false).await.unwrap();
     assert_eq!((h.thread(&t.id).archived, h.thread(&t.id).worktree), (false, None));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_thread_brought_back_into_a_worktree_gets_a_new_one_only_when_it_has_none() {
+    let h = harness(AdapterCaps::all());
+    let request =
+        StartThreadRequest { project_id: "p1".into(), provider: Some(pid("claude")), worktree: true, ..Default::default() };
+    let t = h.svc.start(request).await.unwrap();
+    h.svc.archive(&t.id, true).await.unwrap();
+    assert_eq!(h.thread(&t.id).worktree, None);
+    h.svc.bring_back_in_worktree(&t.id).await.unwrap();
+    let back = h.thread(&t.id);
+    assert_eq!((back.archived, &back.worktree, &back.cwd), (false, &t.worktree, &t.cwd));
+    let removals = h.deps.removals.lock().len();
+    // An open thread stays as it is, and nothing is made for it.
+    h.svc.bring_back_in_worktree(&t.id).await.unwrap();
+    assert_eq!((h.thread(&t.id).worktree, h.deps.removals.lock().len()), (t.worktree, removals));
 }
 
 #[tokio::test(start_paused = true)]

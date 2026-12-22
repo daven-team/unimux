@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 325,
-  "invokeMethods": 276,
+  "methods": 326,
+  "invokeMethods": 277,
   "sendMethods": 46,
   "syncMembers": 3,
-  "channels": 292,
-  "invokeChannels": 246,
+  "channels": 293,
+  "invokeChannels": 247,
   "sendChannels": 46,
   "events": 59
  },
@@ -412,6 +412,13 @@
    "domain": "chat",
    "methods": [
     "chat.send"
+   ]
+  },
+  "chat:sendQueued": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.sendQueued"
    ]
   },
   "chat:setModel": {
@@ -3254,6 +3261,26 @@
    ],
    "returns": "Promise<ChatResult<{}>>",
    "call": "t.invoke('chat:queue', threadId, items)"
+  },
+  {
+   "path": "chat.sendQueued",
+   "kind": "invoke",
+   "channel": "chat:sendQueued",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "messageId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:sendQueued', threadId, messageId)"
   },
   {
    "path": "chat.interrupt",

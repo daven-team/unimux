@@ -77,7 +77,7 @@ let threads = 0;
 let seq = 0;
 const frames: Array<() => void> = [];
 const listeners: Record<string, (change: unknown) => void> = {};
-const send = vi.fn(); const setQueue = vi.fn(); const interrupt = vi.fn(); const onFirstSend = vi.fn(); const branches = vi.fn();
+const send = vi.fn(); const setQueue = vi.fn(); const sendQueued = vi.fn(); const interrupt = vi.fn(); const onFirstSend = vi.fn(); const branches = vi.fn();
 const image = { kind: 'image', path: 'C:\\p\\ok.png', mime: 'image/png' };
 
 beforeAll(async () => {
@@ -86,7 +86,7 @@ beforeAll(async () => {
       platform: 'win32',
       features: async () => ({ agentMode: true }),
       on: (channel: string, cb: (change: unknown) => void) => { listeners[channel] = cb; return () => {}; },
-      chat: { send, setQueue, interrupt, visible: vi.fn(), read: vi.fn(), list: async () => [] },
+      chat: { send, setQueue, sendQueued, interrupt, visible: vi.fn(), read: vi.fn(), list: async () => [] },
       applyStateEdit: () => new Promise(() => undefined),
       git: { branches },
       pathsForFiles: async (files: File[]) => files.map((f) => `C:\\p\\${f.name}`),
@@ -130,7 +130,7 @@ async function show(id: string): Promise<void> {
   });
 }
 beforeEach(async () => {
-  for (const f of [send, setQueue, interrupt]) f.mockReset().mockResolvedValue({ ok: true });
+  for (const f of [send, setQueue, sendQueued, interrupt]) f.mockReset().mockResolvedValue({ ok: true });
   onFirstSend.mockReset().mockResolvedValue('new');
   branches.mockReset().mockResolvedValue({ ok: true, data: [{ name: 'feature', current: true, remote: false }] });
   await show(`c${++threads}`);
@@ -333,37 +333,32 @@ describe('queue', () => {
     expect(queueRows()).toEqual(['C', 'better']);
   });
 
-  it('sends one now: out of the queue first, back in when it did not go out', async () => {
+  // The service takes the message out itself (service_tests.rs): once, with its origin, and in the order of the queue.
+  it('sends one now: the service takes it out of the queue, and it stays when it did not go out', async () => {
     await work();
     await queued('a', 'b');
     await click(q('chat-queue-send-b'));
-    expect(setQueue.mock.calls).toEqual([[threadId, [message('a')]]]);
-    expect(send.mock.calls).toEqual([[threadId, input('B'), 'steer']]);
-    expect(queueRows()).toEqual(['A']);
+    expect(sendQueued.mock.calls).toEqual([[threadId, 'b']]);
     await queued('a');
-    let answer = (_: unknown) => {};
-    send.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    expect(queueRows()).toEqual(['A']);
+    sendQueued.mockResolvedValueOnce({ ok: false, code: 'notInstalled', message: 'gone' });
     await click(q('chat-queue-send-a'));
-    await queued('x');
-    await act(async () => answer({ ok: false, code: 'failed' }));
-    expect(setQueue).toHaveBeenLastCalledWith(threadId, [message('a'), message('x')]);
+    expect(q('chat-failure')).not.toBeNull();
+    expect(queueRows()).toEqual(['A']);
+    await click(q('chat-queue-send-a'));
+    expect(q('chat-failure')).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+    expect(setQueue).not.toHaveBeenCalled();
   });
 
   it('sends one now from the queue that a failed start left', async () => {
     await work();
     await push({ type: 'turnEnded', turnId: `${threadId}:1`, status: { status: 'completed' }, durationMs: 1 });
-    await queued('a');
-    await click(q('chat-queue-send-a'));
-    expect(setQueue).toHaveBeenLastCalledWith(threadId, []);
-    expect(send).toHaveBeenLastCalledWith(threadId, input('A'), 'queue');
-    // The service puts what is sent behind the others and starts with the head.
     await queued('a', 'b', 'c');
-    send.mockResolvedValueOnce({ ok: false, code: 'failed' });
     await click(q('chat-queue-send-b'));
-    expect(setQueue).toHaveBeenNthCalledWith(2, threadId, [message('b'), message('a')]);
-    expect(send).toHaveBeenLastCalledWith(threadId, input('C'), 'queue');
-    expect(setQueue).toHaveBeenCalledTimes(3);
-    expect(setQueue.mock.lastCall![1].at(-1)).toEqual(message('c'));
+    expect(sendQueued.mock.calls).toEqual([[threadId, 'b']]);
+    expect(send).not.toHaveBeenCalled();
+    expect(setQueue).not.toHaveBeenCalled();
   });
 
   it('shows the queue as it is when a change is refused', async () => {

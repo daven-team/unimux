@@ -3,10 +3,10 @@
   "divisor": 3.6,
   "variants": {
     "acp/agentSession": {
-      "tools": 10,
-      "toolsChars": 7454,
+      "tools": 7,
+      "toolsChars": 4807,
       "instructionsChars": 750,
-      "tokens": 2279
+      "tokens": 1544
     },
     "acp/coordinator": {
       "tools": 19,
@@ -27,10 +27,10 @@
       "tokens": 3086
     },
     "claude/agentSession": {
-      "tools": 14,
-      "toolsChars": 12880,
+      "tools": 11,
+      "toolsChars": 10233,
       "instructionsChars": 722,
-      "tokens": 3778
+      "tokens": 3043
     },
     "claude/coordinator": {
       "tools": 23,
@@ -51,10 +51,10 @@
       "tokens": 4586
     },
     "codex/agentSession": {
-      "tools": 10,
-      "toolsChars": 7454,
+      "tools": 7,
+      "toolsChars": 4807,
       "instructionsChars": 750,
-      "tokens": 2279
+      "tokens": 1544
     },
     "codex/coordinator": {
       "tools": 19,

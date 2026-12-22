@@ -333,6 +333,18 @@ fn codex_member_lists_direct_groups_and_more() {
     assert_eq!(n, names(CatalogVariant { client: McpClientKind::Acp, role: RoleKind::Member }));
 }
 
+/// They work on terminal cells only, so a thread would only be refused.
+#[test]
+fn an_agent_session_lists_no_grid_tools() {
+    for client in [McpClientKind::Claude, McpClientKind::Codex, McpClientKind::Acp] {
+        let listed = |role| {
+            let names = names(CatalogVariant { client, role });
+            catalog::APP_GRID_TOOLS.map(|tool| names.contains(&tool))
+        };
+        assert_eq!((listed(RoleKind::AgentSession), listed(RoleKind::Member)), ([false; 3], [true; 3]), "{client:?}");
+    }
+}
+
 #[test]
 fn app_tools_off_gives_the_1_2_8_rows() {
     for client in [McpClientKind::Claude, McpClientKind::Codex, McpClientKind::Acp] {

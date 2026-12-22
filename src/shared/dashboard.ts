@@ -136,7 +136,7 @@ export const ASK_AGENT_MAX = 2000;
 /** Where the owner of a card reads a request about it. */
 export type AskTarget = { kind: 'cell'; cellId: string } | { kind: 'thread'; threadId: string } | { kind: 'agent'; agentRef: string; projectId: string };
 /** `prompt` is in the user's language and never holds the content of the card. `empty` is also a request that is too long. */
-export type AskAgentResult = { ok: true; target: AskTarget; prompt: string } | { ok: false; reason: 'unknownCard' | 'ownerGone' | 'empty' };
+export type AskAgentResult = { ok: true; target: AskTarget; prompt: string } | { ok: false; reason: 'unknownCard' | 'ownerGone' | 'agentModeOff' | 'empty' };
 
 /** A file of a script as the consent dialog shows it: its text (only the start when `truncated`), nothing when it is no text. */
 export type ConsentFile = { path: string; text: string; bytes: number; truncated: boolean; binary: boolean };

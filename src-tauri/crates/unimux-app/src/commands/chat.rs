@@ -19,8 +19,8 @@ use unimux_catalog::{AgentScope, CatalogErrorCode, parse_agent_ref};
 use unimux_chat::handoff::{AdoptRequest, hand_over_allowed};
 use unimux_chat::store::ChatDirs;
 use unimux_chat::{
-    ChannelStore, ChatError, ChatErrorCode, ChatService, ChatThread, ChatWireBatch, ConductorChannel, ThreadFilter, ThreadId,
-    ThreadStatus, WireSink, normalize_channel,
+    AutomationOrigin, ChannelStore, ChatError, ChatErrorCode, ChatService, ChatThread, ChatWireBatch, ConductorChannel,
+    ThreadFilter, ThreadId, ThreadStatus, WireSink, normalize_channel,
 };
 use unimux_core::features::FeatureId;
 use unimux_ipc::{Call, IpcError, PortOwner, PortSink, RouterBuilder, Scope};
@@ -31,6 +31,7 @@ use super::pty::spawn::is_plain_session_id;
 use crate::catalog_wiring::ensure_catalog;
 use crate::chat_wiring::{chat_if_running, ensure_chat};
 use crate::context::AppContext;
+use crate::orchestration::worktrees::{HelperKind, helper_worktree};
 
 /// `chat:threads` leaves at most once per this long.
 const THREADS_EVERY: Duration = Duration::from_millis(100);
@@ -283,10 +284,33 @@ fn register_threads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         let (thread, title) = (call.arg_as(0)?, call.arg_as(1)?);
         Ok(chat.rename(&thread, title).await.map(empty))
     });
-    action(r, ctx, "chat:archive", |chat, call| async move {
-        let (thread, archived) = (call.arg_as(0)?, call.arg_as(1)?);
-        Ok(chat.archive(&thread, archived).await.map(empty))
+    let weak = Arc::downgrade(ctx);
+    action(r, ctx, "chat:archive", move |chat, call| {
+        let ctx = weak.upgrade();
+        async move {
+            let (thread, archived) = (call.arg_as(0)?, call.arg_as(1)?);
+            let in_worktree = match (archived, &ctx) {
+                (false, Some(ctx)) => comes_back_in_worktree(ctx, &chat, &thread).await,
+                _ => false,
+            };
+            let done =
+                if in_worktree { chat.bring_back_in_worktree(&thread).await } else { chat.archive(&thread, archived).await };
+            Ok(done.map(empty))
+        }
     });
+}
+
+/// Whether a thread that is brought back works in a worktree of its own, as when it was started: a helper of an agent or a
+/// member of a channel would else change the files of the project itself.
+async fn comes_back_in_worktree(ctx: &Arc<AppContext>, chat: &ChatService, thread: &ThreadId) -> bool {
+    let threads = chat.list(&ThreadFilter { include_archived: true, ..Default::default() });
+    let Some(thread) = threads.into_iter().find(|t| t.id == *thread) else { return false };
+    let kind = match (&thread.automation, &thread.spawn) {
+        (Some(AutomationOrigin::Conductor { .. }), _) => HelperKind::ConductorMember,
+        (_, Some(_)) => HelperKind::AgentHelper,
+        _ => return false,
+    };
+    thread.archived && helper_worktree(ctx, kind, &thread.agent_ref, &thread.project_id).await
 }
 
 /// One conversation in a thread or in a terminal cell.
@@ -366,6 +390,10 @@ fn register_turns(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     action(r, ctx, "chat:queue", |chat, call| async move {
         let (thread, items) = (call.arg_as(0)?, call.arg_as(1)?);
         Ok(chat.set_queue(&thread, items).await.map(empty))
+    });
+    action(r, ctx, "chat:sendQueued", |chat, call| async move {
+        let (thread, message) = (call.arg_as(0)?, call.arg_as(1)?);
+        Ok(chat.send_queued(&thread, message).await.map(empty))
     });
     action(r, ctx, "chat:interrupt", |chat, call| async move {
         let thread = call.arg_as(0)?;

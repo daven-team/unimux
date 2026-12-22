@@ -260,7 +260,7 @@ impl Conductor {
 
     /// Sends the request to other members: what the members it no longer goes to have not begun is cancelled, what they
     /// have begun goes on without taking a place from the new ones. A member whose task was cancelled gets a new one; one
-    /// that has answered is not asked again.
+    /// that has answered is not asked again. Refused, with everything as it was, when no member would work on it then.
     pub async fn reroute(&self, channel_id: &str, request_id: &str, member_refs: Vec<String>) -> Result<(), ChatError> {
         let _gate = self.gate.lock().await;
         let channel = self.ports.channel(channel_id).ok_or_else(|| refused("unknown channel"))?;
@@ -288,17 +288,10 @@ impl Conductor {
             return Err(refused(self.ports.tr(PAUSED)));
         }
         let left: Vec<String> = request.tasks.keys().filter(|m| !members.contains(m)).cloned().collect();
-        for member in &left {
-            let running = |id: &String| self.runs.lock().tasks.values().any(|t| t == id);
-            let waiting = |id: &&String| team.task(id).is_some_and(|t| t.status == "queued") && !running(id);
-            if let Some(task) = request.tasks.get(member).filter(waiting).cloned() {
-                self.cancel_task(&task, None).await;
-                request.tasks.remove(member);
-            }
-        }
         let cancelled = |id: &String| team.task(id).is_none_or(|t| t.status == "cancelled");
         request.tasks.retain(|member, id| !members.contains(member) || !cancelled(id));
         let new: Vec<String> = members.iter().filter(|m| !request.tasks.contains_key(*m)).cloned().collect();
+        let nobody = if new.is_empty() { "the members have already answered" } else { "no member could be started" };
         request.routed_to = members;
         self.assign(&channel, &mut request, new, &left).await;
         let team = self.ports.team(&channel.project_id);
@@ -307,6 +300,18 @@ impl Conductor {
             request.queued.contains(member) || task.is_some_and(|t| !t.closed())
         };
         let going: Vec<String> = request.routed_to.iter().filter(|m| open(m)).cloned().collect();
+        if going.is_empty() {
+            return Err(refused(nobody));
+        }
+        // Only now: until somebody has the message, nobody loses it.
+        for member in &left {
+            let running = |id: &String| self.runs.lock().tasks.values().any(|t| t == id);
+            let waiting = |id: &&String| team.task(id).is_some_and(|t| t.status == "queued") && !running(id);
+            if let Some(task) = request.tasks.get(member).filter(waiting).cloned() {
+                self.cancel_task(&task, None).await;
+                request.tasks.remove(member);
+            }
+        }
         self.tell_routing(&request.lead_thread_id, &going, &[]);
         self.put(request);
         self.save().await;

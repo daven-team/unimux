@@ -43,24 +43,28 @@ fn answer(result: Result<Dashboard, Refusal>) -> Value {
     }
 }
 
-/// The `AskTarget` of dashboard.ts: where the owner of a card reads a request; `None` when there is no such place any more.
-fn ask_target(ctx: &Arc<AppContext>, state: &Value, card: &Card) -> Option<Value> {
+const OWNER_GONE: &str = "ownerGone";
+
+/// The `AskTarget` of dashboard.ts: where the owner of a card reads a request, or why there is no such place: `ownerGone`, or
+/// `agentModeOff` for one that may still be there.
+fn ask_target(ctx: &Arc<AppContext>, state: &Value, card: &Card) -> Result<Value, &'static str> {
     let id = &card.owner_id;
     if card.owner_kind == OwnerKind::Cell {
-        return find_cell(state, id).map(|_| json!({ "kind": "cell", "cellId": id }));
+        return find_cell(state, id).map(|_| json!({ "kind": "cell", "cellId": id })).ok_or(OWNER_GONE);
     }
     if !ctx.features.on(FeatureId::AgentMode) {
-        return None;
+        return Err("agentModeOff");
     }
     if card.owner_kind == OwnerKind::Thread {
         let threads = ensure_chat(ctx).list(&ThreadFilter { include_archived: true, ..Default::default() });
-        return threads.iter().any(|t| t.id.0 == *id).then(|| json!({ "kind": "thread", "threadId": id }));
+        let known = threads.iter().any(|t| t.id.0 == *id);
+        return known.then(|| json!({ "kind": "thread", "threadId": id })).ok_or(OWNER_GONE);
     }
-    let project = card.project_id.as_deref()?;
-    let known = state["projects"].as_array()?.iter().any(|p| p["id"] == project);
+    let project = card.project_id.as_deref().ok_or(OWNER_GONE)?;
+    let known = state["projects"].as_array().is_some_and(|projects| projects.iter().any(|p| p["id"] == project));
     // Without its definition no thread of the agent starts.
     let known = known && ensure_catalog(ctx).read_agent(id).is_ok();
-    known.then(|| json!({ "kind": "agent", "agentRef": id, "projectId": project }))
+    known.then(|| json!({ "kind": "agent", "agentRef": id, "projectId": project })).ok_or(OWNER_GONE)
 }
 
 /// The `AskAgentResult` of dashboard.ts. The prompt holds the user's words and what names the card, never its content.
@@ -75,7 +79,10 @@ fn ask_agent(ctx: &Arc<AppContext>, card_id: &str, text: &str) -> Value {
         return refused("unknownCard");
     };
     let state = ctx.state.get();
-    let Some(target) = ask_target(ctx, &state, &card) else { return refused("ownerGone") };
+    let target = match ask_target(ctx, &state, &card) {
+        Ok(target) => target,
+        Err(reason) => return refused(reason),
+    };
     // An agent wrote the title, and the prompt is pasted into a terminal.
     let title = card.title.replace(char::is_control, " ");
     let params = [("title", title.as_str()), ("cardId", card.id.as_str()), ("request", request)];
