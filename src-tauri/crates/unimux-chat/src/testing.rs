@@ -73,6 +73,8 @@ pub struct FakeDeps {
     roots: Mutex<HashMap<String, PathBuf>>,
     env: Mutex<Vec<(String, String)>>,
     homes: Mutex<HashMap<String, PathBuf>>,
+    /// The url and token of the MCP server every thread gets.
+    mcp: Mutex<Option<(String, String)>>,
     auto_continue: AtomicBool,
     base_ms: i64,
     offset_ms: AtomicI64,
@@ -93,6 +95,7 @@ impl Default for FakeDeps {
             roots: Mutex::new(HashMap::from([("p1".to_string(), std::env::temp_dir())])),
             env: Mutex::new(Vec::new()),
             homes: Mutex::new(HashMap::new()),
+            mcp: Mutex::new(None),
             auto_continue: AtomicBool::new(true),
             base_ms: 1_700_000_000_000,
             offset_ms: AtomicI64::new(0),
@@ -156,6 +159,11 @@ impl FakeDeps {
         self
     }
 
+    pub fn with_mcp(self, url: &str, token: &str) -> Self {
+        *self.mcp.lock() = Some((url.into(), token.into()));
+        self
+    }
+
     pub fn with_auto_continue(self, on: bool) -> Self {
         self.auto_continue.store(on, Ordering::Relaxed);
         self
@@ -189,7 +197,9 @@ impl ChatDeps for FakeDeps {
     }
 
     fn issue_mcp(&self, thread: &ThreadId, _client: McpClientKind) -> McpGrant {
-        McpGrant { url: "http://127.0.0.1:1/mcp".into(), token: format!("token-{thread}"), servers: Vec::new() }
+        let (url, token) =
+            self.mcp.lock().clone().unwrap_or_else(|| ("http://127.0.0.1:1/mcp".into(), format!("token-{thread}")));
+        McpGrant { url, token, servers: Vec::new() }
     }
 
     fn revoke_mcp(&self, thread: &ThreadId) {

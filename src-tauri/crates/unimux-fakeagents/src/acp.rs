@@ -7,6 +7,9 @@
 //!   has been recorded.
 //! - ASSUMED: a detail neither source states. Listed at the function; the first thing to check against a recording.
 
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Command, Stdio};
+
 use serde_json::{Value, json};
 
 use crate::rpc::{INVALID_REQUEST, RpcError};
@@ -16,6 +19,9 @@ pub const HTTP_ENV: &str = "UNIMUX_FAKE_ACP_HTTP";
 
 /// The text of an error that answers every `session/new`, for agents that refuse the folder.
 pub const REFUSE_ENV: &str = "UNIMUX_FAKE_ACP_REFUSE";
+
+/// The unimux binary to start instead of the `command` of an MCP server: a service in a test names the test's own binary.
+pub const APP_ENV: &str = "MC_APP_BINARY";
 
 /// The code of `authRequired` (DOCUMENTED, and CAPTURED for four providers).
 pub const AUTH_REQUIRED: i64 = -32000;
@@ -172,6 +178,34 @@ pub fn prompt_text(prompt: &Value) -> Option<String> {
         return None;
     }
     Some(blocks.iter().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n"))
+}
+
+/// Starts the stdio MCP server `entry` of a session and returns the result of `method`, as an agent without HTTP does.
+pub fn ask_stdio_server(entry: &Value, method: &str) -> Result<Value, String> {
+    let named = entry["command"].as_str().ok_or("the session has no stdio MCP server")?;
+    let command = std::env::var(APP_ENV).ok().filter(|c| !c.is_empty()).unwrap_or_else(|| named.to_string());
+    let args = entry["args"].as_array().into_iter().flatten().filter_map(Value::as_str);
+    let mut server = Command::new(command);
+    let mut child = server.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    let (mut stdin, stdout) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
+    let client = json!({ "name": "fake-acp", "version": "1" });
+    let params = json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": client });
+    for message in [
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": params }),
+        json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+        json!({ "jsonrpc": "2.0", "id": 2, "method": method }),
+    ] {
+        stdin.write_all(format!("{message}\n").as_bytes()).map_err(|e| e.to_string())?;
+    }
+    let lines = BufReader::new(stdout).lines().map_while(Result::ok);
+    let mut answers = lines.filter_map(|l| serde_json::from_str::<Value>(&l).ok());
+    let answer = answers.find(|m| m["id"] == 2).ok_or("the MCP server ended without an answer")?;
+    drop(stdin);
+    let status = child.wait().map_err(|e| e.to_string())?;
+    match answer.get("result") {
+        Some(result) if status.success() => Ok(result.clone()),
+        _ => Err(format!("the MCP server answered {answer} and ended with {status}")),
+    }
 }
 
 /// What a scenario shows as `$answer`: the picked option or the content of the read file, nothing for a written one.

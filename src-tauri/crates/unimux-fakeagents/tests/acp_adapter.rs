@@ -11,6 +11,8 @@ use unimux_chat::{
     ApprovalDecision, ApprovalRequest, ChatError, ChatErrorCode, ChatService, ChatWireBatch, FailKind, FileChangeKind, ItemBody,
     PermissionLevel, RequestId, SendMode, StartThreadRequest, ThreadEvent, ThreadId, TurnStatus, WireSink,
 };
+use unimux_mcp::server::{Config, Connection, McpServer};
+use unimux_mcp::tools::NoTools;
 
 const PATIENCE: Duration = Duration::from_secs(30);
 
@@ -344,6 +346,29 @@ async fn sessions_get_the_unimux_server_over_http_or_through_the_bridge() {
         h.stop_and_resume(&t).await;
         assert_eq!(h.sent("session/load")[0]["params"]["mcpServers"], servers);
     }
+}
+
+#[tokio::test]
+#[ignore = "needs MC_APP_BINARY, a unimux binary with this code"]
+async fn stdio_only_agents_reach_unimux_through_the_bridge() {
+    let app = std::env::var("MC_APP_BINARY").expect("MC_APP_BINARY is not set");
+    let server = McpServer::new(Arc::new(NoTools), Config::default());
+    server.start().await.unwrap();
+    let token = server.issue_token("thread:t1");
+    let h = Harness::with("opencode", "stream-text", |deps, dir| {
+        let file = dir.join("bridge.jsonl");
+        std::fs::write(&file, r#"{"phase":"turn","n":1,"steps":[{"mcp":{"method":"tools/list"}}]}"#).unwrap();
+        deps.with_env("UNIMUX_FAKE_SCENARIO_FILE", file.to_str().unwrap())
+            .with_env("UNIMUX_FAKE_ACP_HTTP", "0")
+            .with_env("MC_APP_BINARY", &app)
+            .with_mcp(&server.url().unwrap(), &token)
+    });
+    let t = h.thread().await;
+    h.say(&t, "x").await;
+    assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
+    // The server saw the thread's token list the tools.
+    assert_eq!(server.connection("thread:t1"), Connection::Connected);
+    server.stop();
 }
 
 #[tokio::test]

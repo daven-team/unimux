@@ -7,6 +7,7 @@
 //!   `tool_call_update` without an id belongs to the last call,
 //! - `{"request":{"method","params"?}}` asks the client; a permission request is about the last tool call and offers the four
 //!   usual options unless its params say otherwise,
+//! - `{"mcp":{"method"}}` starts the session's first MCP server, a stdio one, and calls the method there,
 //! - `{"end":{"usage"?:{"used","size","costUsd"?},"stopReason"?,"error"?}}` ends the prompt, with the context size and the
 //!   session's running cost in a `usage_update` before it.
 //!
@@ -40,6 +41,8 @@ struct Session {
     model: String,
     /// The call that opened it in this process: `{"flag":"session/load"}` steps ask for it.
     opened_by: &'static str,
+    /// The MCP servers the client gave it.
+    servers: Value,
     /// Its modes, models and config options.
     state: Value,
     script: Script,
@@ -213,8 +216,8 @@ impl Server {
         let options = state["configOptions"].as_array();
         let option = options.and_then(|o| o.iter().find(|o| o["id"] == "model")).map(|o| &o["currentValue"]);
         let model = option.unwrap_or(&state["models"]["currentModelId"]).as_str().unwrap_or("").to_string();
-        let script = self.script.clone();
-        Ok(Session { id, cwd, model, opened_by, state, script, turns: 0, cost_usd: 0.0, active: None })
+        let (script, servers) = (self.script.clone(), params["mcpServers"].clone());
+        Ok(Session { id, cwd, model, opened_by, servers, state, script, turns: 0, cost_usd: 0.0, active: None })
     }
 
     fn start_turn(&mut self, id: &Value, params: &Value) -> Result<(), RpcError> {
@@ -377,7 +380,11 @@ impl Driver for Turn {
     }
 
     fn call(&mut self, step: &str, value: &Value) -> Result<Option<Answer>, String> {
-        let method = value["method"].as_str().filter(|_| step == "request").ok_or("a request step needs a method")?;
+        let method = value["method"].as_str().ok_or_else(|| format!("a step \"{step}\" needs a method"))?;
+        if step == "mcp" {
+            let server = self.session.lock().unwrap().servers[0].clone();
+            return Ok(Some(Answer { value: acp::ask_stdio_server(&server, method)?, text: None }));
+        }
         let mut params = json!({ "sessionId": self.session_id });
         if method == "session/request_permission" {
             let call = self.last_call.as_ref().ok_or("a permission request needs a tool_call before it")?;
