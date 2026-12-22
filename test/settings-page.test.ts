@@ -43,14 +43,14 @@ afterEach(() => view.unmount());
 describe('settings page on the registry', { timeout: 60_000 }, () => {
   it('groups the sections in nav order and opens them with their rows', async () => {
     const tabs = [...view.container.querySelectorAll('[role=tab]')].map((t) => t.getAttribute('data-testid'));
-    expect(tabs).toEqual(['general', 'terminal', 'alerts', 'shortcuts', 'usage', 'providers', 'agents', 'ssh'].map((id) => `settings-section-${id}`));
+    expect(tabs).toEqual(['general', 'appearance', 'terminal', 'alerts', 'shortcuts', 'usage', 'providers', 'agents', 'ssh'].map((id) => `settings-section-${id}`));
     expect(view.container.querySelectorAll('.settings-nav-group')).toHaveLength(3);
     await until(() => !!row('general.language'));
     expect(await axeViolations($('[data-testid="settings-nav"]')!)).toEqual([]);
     await press($('[data-testid="settings-section-general"]')!, 'ArrowDown');
-    await until(() => !!row('terminal.font-size'));
+    await until(() => !!row('appearance.fontSize'));
     expect(row('general.language')).toBeNull();
-    expect(document.activeElement?.getAttribute('data-testid')).toBe('settings-section-terminal');
+    expect(document.activeElement?.getAttribute('data-testid')).toBe('settings-section-appearance');
   });
 
   it('a deep link waits for the section, then scrolls to the control and focuses it', async () => {
@@ -95,11 +95,11 @@ describe('settings page on the registry', { timeout: 60_000 }, () => {
     await press(field(), 'ArrowUp');
     expect(selectedHit()).toBe(ids[1]);
     await typeInto(field(), 'rozmiar czcionki');
-    expect(selectedHit()).toBe('terminal.font-size');
+    expect(selectedHit()).toBe('appearance.fontSize');
     await press(field(), 'Enter');
-    await until(() => !!row('terminal.font-size')?.hasAttribute('data-search-match'));
+    await until(() => !!row('appearance.fontSize')?.hasAttribute('data-search-match'));
     expect(field().value).toBe('');
-    expect(scrolled).toContain(row('terminal.font-size'));
+    expect(scrolled).toContain(row('appearance.fontSize'));
     expect(document.activeElement?.id).toBe('settings-font-size');
     await until(() => !$('[data-search-match]'));
   });

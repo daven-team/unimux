@@ -1,0 +1,115 @@
+// @vitest-environment jsdom
+// The Projects panel on the design system (1.3.0, plan 02 DS-6.1): projects, grids and folders are Items of one list, reached and
+// moved between with the keyboard, and projects are still dragged into folders. Mounted over the real store and a stub of the bridge.
+import { act } from 'react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { axeViolations, mount, press, type Mounted } from './helpers/dom';
+
+vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: { xterm: () => null, holdFits: () => () => undefined, focus: () => undefined } }));
+vi.mock('../src/renderer/src/errorReport', () => ({ reportError: vi.fn(), installErrorReporting: vi.fn() }));
+
+const base = '../src/renderer/src/';
+const load = (path: string) => import(/* @vite-ignore */ `${base}${path}`);
+let panel: any; let store: any; let react: any;
+
+beforeAll(async () => {
+  vi.stubGlobal('mc', new Proxy({
+    platform: 'win32', on: () => () => undefined, applyStateEdit: () => new Promise(() => undefined), features: async () => ({}),
+  } as Record<string, unknown>, { get: (target, key: string) => target[key] ?? (() => new Promise(() => undefined)) }));
+  store = await load('store');
+  panel = await load('components/ProjectsPanel');
+  react = await import('react');
+}, 60000);
+
+const grid = (id: string, name: string) => ({ id, name, layout: { cols: 1, rows: 1, areas: [{ col: 0, row: 0, colSpan: 1, rowSpan: 1 }] }, cells: [] });
+const project = (id: string, tabs: unknown[] = []) => ({ id, name: `Project ${id}`, path: `C:\\${id}`, color: '#3b82f6', tabs, archive: [], activeTabId: (tabs[0] as { id: string } | undefined)?.id ?? null });
+const get = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+const resize = { panel: 'sidebar', width: 280, maxWidth: 400, onResize: () => undefined, onFinish: () => undefined };
+let mounted: Mounted | null = null;
+
+async function show(state: Record<string, unknown>) {
+  await act(async () => { store.update((s: any) => ({ ...s, projectFolders: [], sidebarOrder: [], activeProjectId: null, ...state, settings: { ...s.settings, language: 'pl' } })); });
+  mounted = await mount(react.createElement(panel.ProjectsPanel, { resize }));
+  return mounted;
+}
+
+/** A drag event React reads: jsdom has no DragEvent, so the transfer and the pointer are put on a plain one. */
+async function drag(el: Element, type: string, transfer: unknown, clientY = 0) {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperties(event, { dataTransfer: { value: transfer }, clientY: { value: clientY }, relatedTarget: { value: null } });
+  await act(async () => { el.dispatchEvent(event); });
+}
+
+beforeEach(() => { act(() => { store.setUi({ modal: null, missingPaths: {} }); }); });
+afterEach(async () => { await mounted?.unmount(); mounted = null; });
+
+describe('ProjectsPanel', () => {
+  it('lists projects, grids and folders as items, the active project and grid current, without accessibility problems', async () => {
+    const { container } = await show({
+      projects: [project('a', [grid('g1', 'Main'), grid('g2', 'Notes')]), project('b'), project('c')], activeProjectId: 'a',
+      projectFolders: [{ id: 'f', name: 'Klienci', collapsed: false, projectIds: ['b'] }], sidebarOrder: ['f', 'a', 'c'],
+    });
+    const list = container.querySelector('[role="list"]')!;
+    expect(list.getAttribute('aria-label')).toBe('Projekty');
+    for (const id of ['project-item-a', 'project-item-b', 'project-item-c', 'project-grid-g1', 'project-folder-f']) {
+      expect(get(id)!.classList.contains('ui-item'), id).toBe(true);
+      expect(get(id)!.getAttribute('role'), id).toBe('listitem');
+      expect(list.contains(get(id)), id).toBe(true);
+    }
+    expect([...container.querySelectorAll('[aria-current="true"]')].map((el) => (el as HTMLElement).dataset.testid)).toEqual(['project-item-a', 'project-grid-g1']);
+    // The scripts find a project's grids in the element around its row.
+    expect([...get('project-item-a')!.parentElement!.querySelectorAll('[data-testid="grid-name"]')].map((n) => n.textContent)).toEqual(['Main', 'Notes']);
+    expect(get('project-item-a')!.getAttribute('draggable')).toBe('true');
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('moves between the rows with the arrows and opens the focused one with Enter', async () => {
+    await show({ projects: [project('a'), project('b')], activeProjectId: 'a' });
+    get('project-item-b')!.focus();
+    await press(get('project-item-b')!, 'Enter');
+    expect(store.getS().activeProjectId).toBe('b');
+    get('project-item-a')!.focus();
+    await press(get('project-item-a')!, 'ArrowDown');
+    expect(document.activeElement).toBe(get('project-item-b'));
+  });
+
+  it('edits a project from its icon without switching to it', async () => {
+    await show({ projects: [project('a'), project('b')], activeProjectId: 'a' });
+    const avatar = get('project-item-b')!.querySelector('button')!;
+    expect(avatar.getAttribute('aria-label')).toBe('Edytuj ikonę projektu Project b');
+    // Enter on the icon is the icon's own key, not the row's.
+    await press(avatar, 'Enter');
+    await act(async () => { avatar.click(); });
+    expect(store.getUi().modal).toEqual({ kind: 'project', projectId: 'b' });
+    expect(store.getS().activeProjectId).toBe('a');
+  });
+
+  it('drops a project into a folder and folds the folder with a click', async () => {
+    await show({
+      projects: [project('a'), project('b'), project('c')], activeProjectId: 'a',
+      projectFolders: [{ id: 'f', name: 'Klienci', collapsed: false, projectIds: ['b'] }], sidebarOrder: ['f', 'a', 'c'],
+    });
+    const types: string[] = [];
+    const transfer = { types, setData: (type: string) => { types.push(type); }, effectAllowed: '', dropEffect: '' };
+    const folder = get('project-folder-f')!;
+    await drag(get('project-item-c')!, 'dragstart', transfer);
+    // Without a layout every box is empty at 0: 0.5 is the middle of the row, which means into the folder.
+    await drag(folder, 'dragover', transfer, 0.5);
+    expect(folder.closest('.is-drop-into')).not.toBeNull();
+    await drag(folder, 'drop', transfer, 0.5);
+    expect(store.getS().projectFolders).toEqual([{ id: 'f', name: 'Klienci', collapsed: false, projectIds: ['b', 'c'] }]);
+    expect(document.querySelector('.is-drop-into')).toBeNull();
+    await act(async () => { get('project-folder-f')!.click(); });
+    expect(store.getS().projectFolders[0].collapsed).toBe(true);
+    expect(get('project-item-b')).toBeNull();
+  });
+
+  it('shows an EmptyState with the first step when there is no project', async () => {
+    const { container } = await show({ projects: [] });
+    const empty = container.querySelector('.ui-empty-state')!;
+    expect(empty.classList.contains('panel-empty')).toBe(true);
+    expect(empty.querySelector('.ui-empty-state__title')!.textContent).toBe('Nie masz jeszcze projektów.');
+    expect(empty.querySelector('.ui-button--primary')!.textContent).toBe('Nowy projekt');
+    expect(await axeViolations(container)).toEqual([]);
+  });
+});

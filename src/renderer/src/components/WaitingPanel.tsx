@@ -2,7 +2,7 @@
 // first (shared/waiting.ts): what it waits for (the permission and its tool, a question, an error or a limit, a finished turn
 // not seen yet) and for how long. A click or Enter shows the cell (its grid, its window, the focus in its terminal); the arrows
 // move along the list. The "3 min" texts follow a 30 s clock that only runs while the panel is mounted and the window shown.
-import { useRef, type KeyboardEvent } from 'react';
+import type { KeyboardEvent } from 'react';
 import { cellLabel } from '../../../shared/agentWork';
 import { cellOwners } from '../../../shared/detached';
 import { cellShell, shownProfileName } from '../../../shared/profiles';
@@ -13,14 +13,19 @@ import type { AppState, CliKind } from '../../../shared/types';
 import { useI18n } from '../i18n';
 import { useStore } from '../store';
 import { revealWaiting, setHideMuted, useWaitClock, useWaitingCount, useWaitingEntries, useWaitingPrefs } from '../waiting';
-import { IPrompt, IServer } from './icons';
+import { Badge } from '../ui/Badge';
+import { Checkbox } from '../ui/Checkbox';
+import { cx } from '../ui/cx';
+import { Icon } from '../ui/Icon';
+import { Item } from '../ui/Item';
+import { ITEM_FOCUS_ATTR, PanelList, PanelToolbar } from '../ui/Panel';
 import { PanelEmpty } from './PanelEmpty';
 import { ProviderIcon } from './ProviderIcons';
+import { StatusMark } from './StatusMark';
 import './waitingPanel.css';
 
-const MutedIcon = () => (
-  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0M3 3l18 18" /></svg>
-);
+/** The status mark of a row's tone: a question, a failure or a finished turn (the same marks as on the cell and its tab). */
+const TONE_MARK = { attention: 'ask', error: 'error', done: 'done' } as const;
 
 interface RowInfo { label: string; place: string; agent: CliKind | 'ssh'; detached: boolean }
 
@@ -41,7 +46,7 @@ export function waitingRowInfo(s: Pick<AppState, 'projects' | 'profiles' | 'sett
 
 function AgentMark({ agent }: { agent: RowInfo['agent'] }) {
   if (agent === 'claude' || agent === 'codex') return <ProviderIcon provider={agent} size={14} />;
-  return agent === 'ssh' ? <IServer /> : <IPrompt />;
+  return <Icon name={agent === 'ssh' ? 'server' : 'terminal'} />;
 }
 
 /** The count on the rail tile: the cells that need you, muted ones left out; nothing at zero. */
@@ -49,7 +54,7 @@ export function WaitingBadge() {
   const { tr } = useI18n();
   const count = useWaitingCount();
   if (!count) return null;
-  return <span data-testid="rail-badge" className="rail-badge" aria-label={tr('Czeka na Ciebie: {n}', { n: count })}>{count > 99 ? '99+' : count}</span>;
+  return <Badge testId="rail-badge" className="rail-badge" aria-label={tr('Czeka na Ciebie: {n}', { n: count })}>{count > 99 ? '99+' : count}</Badge>;
 }
 
 export function WaitingPanel() {
@@ -63,29 +68,28 @@ export function WaitingPanel() {
   const detachedWindows = useStore((st) => st.s.detachedWindows);
   const sessionTitles = useStore((st) => st.ui.sessionTitles);
   const now = useWaitClock(entries.length > 0);
-  const list = useRef<HTMLDivElement>(null);
   const s = { projects, profiles, settings, sshHosts, detachedWindows };
   const owners = cellOwners(s);
   const anyMuted = projects.some((p) => p.tabs.some((t) => t.cells.some((c) => c.muted)));
   const rows = entries.flatMap((entry) => { const info = waitingRowInfo(s, entry, sessionTitles, tr, owners); return info ? [{ entry, info }] : []; });
 
+  /** The list goes round at its ends; the other keys (Home, End, a step inside) are the PanelList's own. */
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;
-    const buttons = Array.from(list.current?.querySelectorAll<HTMLButtonElement>('.waiting-row') ?? []);
-    if (!buttons.length) return;
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(`[${ITEM_FOCUS_ATTR}]`));
+    const [from, to] = e.key === 'ArrowDown' ? [items.at(-1), items[0]] : [items[0], items.at(-1)];
+    if (e.target !== from) return;
     e.preventDefault();
-    const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    const next = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : e.key === 'ArrowDown' ? (i + 1) % buttons.length : (i - 1 + buttons.length) % buttons.length;
-    buttons[next]?.focus();
+    to?.focus();
   };
 
   return (
     <div data-testid="waiting-panel" className="waiting-panel">
       {anyMuted && (
-        <label data-testid="waiting-filter" className="waiting-filter" title={tr('Komórki z wyciszonymi alertami nie są liczone w plakietce.')}>
-          <input type="checkbox" checked={hideMuted} onChange={(e) => setHideMuted(e.target.checked)} />
-          <span>{tr('Ukryj wyciszone')}</span>
-        </label>
+        <PanelToolbar className="waiting-toolbar">
+          <Checkbox testId="waiting-filter" className="waiting-filter" checked={hideMuted} onChange={setHideMuted}
+            label={<span title={tr('Komórki z wyciszonymi alertami nie są liczone w plakietce.')}>{tr('Ukryj wyciszone')}</span>} />
+        </PanelToolbar>
       )}
       {!rows.length && (
         <PanelEmpty>
@@ -94,36 +98,34 @@ export function WaitingPanel() {
         </PanelEmpty>
       )}
       {!!rows.length && (
-        <div ref={list} data-testid="waiting-list" className="waiting-list" role="list" onKeyDown={onKeyDown}>
+        <PanelList testId="waiting-list" className="waiting-list" ariaLabel={tr('Czeka na Ciebie')} onKeyDown={onKeyDown}>
           {rows.map(({ entry, info }) => {
             const what = waitText(entry);
             const age = waitAge(entry.since, now);
             const since = new Date(entry.since).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' });
+            const tone = waitTone(entry.kind);
             return (
-              <div key={entry.cellId} role="listitem">
-                <button
-                  type="button"
-                  data-testid={`waiting-item-${entry.cellId}`}
-                  data-state={entry.muted ? 'muted' : undefined}
-                  className={`waiting-row ${waitTone(entry.kind)} ${entry.muted ? 'muted' : ''}`}
-                  data-cell={entry.cellId}
-                  onClick={() => revealWaiting(entry.cellId)}
-                >
-                  <span className="waiting-agent"><AgentMark agent={info.agent} /></span>
-                  <span className="waiting-main">
-                    <span className="waiting-line">
-                      <span data-testid="waiting-name" className="waiting-name" title={info.label}>{info.label}</span>
-                      {entry.muted && <span className="waiting-muted" title={tr('Alerty tej komórki są wyciszone')} aria-label={tr('Alerty tej komórki są wyciszone')}><MutedIcon /></span>}
-                      <span data-testid="waiting-age" className="waiting-age" title={tr('Czeka od {time}', { time: since })}>{tr(age.key, age.params)}</span>
-                    </span>
-                    <span data-testid="waiting-what" className="waiting-what">{tr(what.key, what.params)}</span>
-                    <span data-testid="waiting-place" className="waiting-place" title={info.place}>{info.place}{info.detached ? ` · ${tr('w osobnym oknie')}` : ''}</span>
-                  </span>
-                </button>
-              </div>
+              <Item
+                key={entry.cellId}
+                testId={`waiting-item-${entry.cellId}`}
+                data-state={entry.muted ? 'muted' : undefined}
+                className={cx('waiting-row', entry.muted && 'is-muted')}
+                data-cell={entry.cellId}
+                onClick={() => revealWaiting(entry.cellId)}
+                media={<AgentMark agent={info.agent} />}
+                title={<span data-testid="waiting-name" title={info.label}>{info.label}</span>}
+                description={<>
+                  <span className={`waiting-what is-${tone}`}><StatusMark kind={TONE_MARK[tone]} /><span data-testid="waiting-what">{tr(what.key, what.params)}</span></span>
+                  <span data-testid="waiting-place" title={info.place}>{info.place}{info.detached ? ` · ${tr('w osobnym oknie')}` : ''}</span>
+                </>}
+                meta={<>
+                  {entry.muted && <span role="img" className="waiting-muted" title={tr('Alerty tej komórki są wyciszone')} aria-label={tr('Alerty tej komórki są wyciszone')}><Icon name="bell-off" size={12} /></span>}
+                  <span data-testid="waiting-age" title={tr('Czeka od {time}', { time: since })}>{tr(age.key, age.params)}</span>
+                </>}
+              />
             );
           })}
-        </div>
+        </PanelList>
       )}
     </div>
   );

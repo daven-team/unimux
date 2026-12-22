@@ -28,23 +28,32 @@ describe('PanelEmpty', () => {
     expect(html(fillTokens('keep {other}', { link: b('L') }))).toBe('keep {other}');
   });
 
-  it('draws a link as a keyboard-reachable button with its accessible name, and the main action as a full-width primary button', () => {
+  it('draws an EmptyState with its links as keyboard-reachable buttons and the main action at the panel width', () => {
     const { PanelEmpty, EmptyLink } = mod;
-    const out = html(react.createElement(PanelEmpty, { className: 'db-empty', role: 'alert' },
+    const out = html(react.createElement(PanelEmpty, { className: 'db-empty', role: 'alert', 'data-testid': 'db-empty' },
       react.createElement('p', null, react.createElement(EmptyLink, { onClick: () => {}, label: 'New connection: Redis' }, 'Redis')),
       react.createElement('button', { className: 'btn primary' }, 'New connection')));
-    expect(out).toContain('<div class="panel-empty db-empty" role="alert">');
+    expect(out).toContain('<div role="alert" class="ui-empty-state panel-empty db-empty" data-testid="db-empty">');
+    // Its whole text is one sentence with links: no empty title above it.
+    expect(out).not.toContain('ui-empty-state__title');
     // No href: nothing can open it as a page (a middle click, a drag onto a terminal).
     expect(out).toContain('<a class="panel-empty-link" role="button" tabindex="0" title="New connection: Redis" aria-label="New connection: Redis">Redis</a>');
     expect(out).toContain('<button class="btn primary">New connection</button>');
     const css = readFileSync('src/renderer/src/components/panelEmpty.css', 'utf8');
     // Full width, but never a very long bar in a widened panel (Cursor caps it at 300px too).
-    expect(css).toMatch(/\.panel-empty > \.btn \{ width: 100%; max-width: 300px; \}/);
-    expect(css).toMatch(/\.panel-empty-link:focus-visible \{ outline:/);
-    // The links take the primary button's colour (one accent in the view), steel blue until that token exists.
-    expect(css).toMatch(/\.panel-empty-link \{[^}]*color: var\(--btn-primary-bg, #81a1c1\)/);
-    expect(css).toMatch(/\.panel-empty-link:focus-visible \{ outline: 1px solid var\(--btn-primary-bg, #81a1c1\)/);
+    expect(css).toMatch(/\.ui-empty-state__description > button \{ width: 100%; max-width: 300px; \}/);
+    expect(css).toMatch(/\.panel-empty-link:focus-visible \{ outline: 1px solid var\(--accent\)/);
+    // The links take the link colour of the design system.
+    expect(css).toMatch(/\.panel-empty-link \{[^}]*color: var\(--accent-text\)/);
+    // At the top of the panel and left-aligned, not the centred block of a page.
+    expect(css).toMatch(/\.ui-empty-state\.panel-empty \{[^}]*align-items: stretch;[^}]*text-align: left/);
     expect(css).not.toMatch(/justify-content: center|text-align: center/);
+  });
+
+  it('puts a title and actions into the slots of the EmptyState', () => {
+    const out = html(react.createElement(mod.PanelEmpty, { title: 'No projects', actions: react.createElement('button', null, 'New project') }, react.createElement('p', null, 'A project is a folder.')));
+    expect(out).toBe('<div class="ui-empty-state panel-empty"><div class="ui-empty-state__title">No projects</div>'
+      + '<div class="ui-empty-state__description"><p>A project is a folder.</p></div><div class="ui-empty-state__actions"><button>New project</button></div></div>');
   });
 
   it('runs a link with a click, Enter or Space, and leaves other keys alone', () => {
@@ -91,6 +100,6 @@ describe('PanelEmpty', () => {
     // A side panel that fails to load says so at its top too, and still fills the column (the usage box stays at the bottom).
     const registry = readFileSync('src/renderer/src/panelRegistry.tsx', 'utf8');
     expect(registry).toContain('<LazyScreen load={loadDbPanel} panel />');
-    expect(read('LazyScreen.tsx')).toMatch(/<div className="sidebar-content">\s*<PanelEmpty role="alert">/);
+    expect(read('LazyScreen.tsx')).toMatch(/<div className="sidebar-content">\s*<PanelEmpty role="alert"[ >]/);
   });
 });

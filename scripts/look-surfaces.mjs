@@ -141,15 +141,15 @@ export async function navigate(page, query) {
 }
 
 /**
- * Opens the main app window (not the gallery), closes the palette, the tab switcher and the dialogs an earlier surface left open, puts
- * the grid in front of a file tab and waits for the seeded grid's cells.
+ * Opens the main app window (not the gallery), closes the palette, the tab switcher, the dialogs, the team panel and the Settings page an earlier
+ * surface left open, puts the grid in front of a file tab and waits for the seeded grid's cells.
  */
 export async function openApp(page) {
   await navigate(page, '');
   await waitFor(page, `document.querySelectorAll('[data-cell-id]').length >= ${SEED_CELLS.length}`, 60000, 'the seeded grid');
   await page.evaluate(`(() => {
     if (document.querySelector(${js(tid('dialog-tab-switcher'))})) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
-    window.__mc.useStore.getState().setUi({ palette: false, modal: null, dialog: null, install: null });
+    window.__mc.useStore.getState().setUi({ palette: false, modal: null, dialog: null, install: null, automationOpen: false, settingsActive: false });
     window.__mc.useFileStore.setState({ activeFileId: null });
     // A dialog that keeps its own state (clone, publish) is not in the store: its close button ends it.
     document.querySelector('[data-testid^="dialog-"][data-testid$="-close"]')?.click();
@@ -171,6 +171,11 @@ const TOKEN_PROBE = `const token = (name) => {
   probe.remove();
   return value;
 };`;
+
+/** Page-side source of `cutOff(root)`: a line for every one-line text under `root` (it clips its width) that loses its lower part. */
+const CUT_OFF = `const cutOff = (root) => [...root.querySelectorAll('span, strong, h2, h3')]
+  .filter((el) => el.clientHeight > 0 && getComputedStyle(el).overflowY === 'hidden' && el.scrollHeight > el.clientHeight + 1)
+  .map((el) => '"' + el.textContent + '" is cut off at the bottom');`;
 
 /**
  * Page-side checks shared by the two top-anchored dialogs: the dialog `selector` starts 12 vh from the top and stays in the window, its
@@ -486,6 +491,44 @@ async function openSftp(page, ctx) {
   await settle(page);
 }
 
+/** The Settings sections of the look check, in nav order: a surface `settings-<id>` each (settings/registry.ts). */
+const SETTINGS_SECTIONS = ['general', 'appearance', 'terminal', 'alerts', 'shortcuts', 'usage', 'providers', 'agents', 'ssh'];
+
+/** Opens the Settings page on `section` and waits for its rows. */
+async function openSettings(page, section) {
+  await openApp(page);
+  await page.evaluate(`(window.__mc.useStore.getState().setUi({ settingsTabOpen: true, settingsActive: true }), true)`);
+  const tab = tid(`settings-section-${section}`);
+  await waitFor(page, `!!document.querySelector(${js(tab)})`, 15000, 'the Settings page');
+  await page.evaluate(`(document.querySelector(${js(tab)}).click(), true)`);
+  await waitFor(page, `document.querySelector(${js(tab)}).getAttribute('aria-selected') === 'true' && !!document.querySelector('[data-settings-row^="${section}."]')`, 20000, `the ${section} settings`);
+  await settle(page);
+  await sleep(200); // The controls have a short colour transition.
+}
+
+/**
+ * Page-side checks shared by the Settings sections: the page on --surface-page, every card on --surface-card, fields and selects
+ * on --surface-field, switches on the accent or the track, no 1.2.8 control left and no setting wider than its card.
+ */
+const checkSettings = (page, section) => page.evaluate(`(() => {
+  ${TOKEN_PROBE}
+  ${CUT_OFF}
+  const root = document.querySelector(${js(tid('settings-page'))});
+  const out = cutOff(root);
+  const fill = (el) => getComputedStyle(el).backgroundColor;
+  const expectFill = (selector, tokens) => {
+    for (const el of root.querySelectorAll(selector)) if (!tokens.some((name) => fill(el) === token(name))) out.push((el.id || el.dataset.testid || selector) + ' is ' + fill(el) + ', not ' + tokens.join(' or '));
+  };
+  if (fill(root) !== token('--surface-page')) out.push('the page is ' + fill(root) + ', not --surface-page');
+  expectFill(${js(tid('settings-card'))}, ['--surface-card']);
+  expectFill('[class~="ui-input"], [class~="ui-select"]', ['--surface-field']);
+  expectFill('[role="switch"][aria-checked="true"]', ['--accent']);
+  expectFill('[role="switch"][aria-checked="false"]', ['--surface-track']);
+  for (const el of root.querySelectorAll('[class~="btn"], [class~="setting-switch"], [class~="input"], [class~="textarea"]')) out.push('a 1.2.8 control: ' + (el.id || el.textContent.trim() || el.className));
+  for (const row of root.querySelectorAll('[data-settings-row^="${section}."]')) if (row.scrollWidth > row.clientWidth + 1) out.push(row.dataset.settingsRow + ' is wider than its card');
+  return out;
+})()`);
+
 /** @type {Array<{ id: string; root: string; open(page: any, ctx: any): Promise<void>; check?(page: any): Promise<string[]>; allow?: string[] }>} */
 export const SURFACES = [
   {
@@ -649,6 +692,266 @@ export const SURFACES = [
         if (bar.getBoundingClientRect().bottom > innerHeight + 0.5) out.push('the status bar ends below the window');
         return out;
       })()`);
+    },
+  },
+  {
+    // Plan 02 DS-6.1: the Projects panel with the seeded project and, only in the window's copy of the state, a folder of two more.
+    // The project icons show the users' own colours ([data-user-color]); the masks of the status marks hold luminance, not paint.
+    id: 'projects',
+    root: tid('sidebar'),
+    allow: ['mask'],
+    async open(page) {
+      await openApp(page);
+      await page.evaluate(`(() => {
+        const store = window.__mc.useStore;
+        const extra = (id, name, color) => ({ id, name, path: 'C:/' + id, color, activeTabId: null, tabs: [], archive: [] });
+        store.setState((st) => ({ s: {
+          ...st.s, sidebarCollapsed: false,
+          projects: [...st.s.projects.filter((p) => !p.id.startsWith('look-extra-')), extra('look-extra-1', 'Website', '#22c55e'), extra('look-extra-2', 'Mobile app', '#f59e0b')],
+          projectFolders: [{ id: 'look-folder', name: 'Clients', collapsed: false, projectIds: ['look-extra-1', 'look-extra-2'] }],
+        } }));
+        store.getState().setUi({ sidebarView: 'projects' });
+        return true;
+      })()`);
+      await waitFor(page, `!!document.querySelector(${js(tid('project-folder-look-folder'))}) && !!document.querySelector(${js(tid('project-item-look-extra-1'))})`, 10000, 'the project folder');
+      await settle(page);
+      await sleep(200); // The row colours have a short transition.
+    },
+    async check(page) {
+      return page.evaluate(`(() => {
+        ${TOKEN_PROBE}
+        const out = [];
+        const sidebar = document.querySelector(${js(tid('sidebar'))});
+        const css = getComputedStyle(sidebar);
+        if (css.backgroundColor !== token('--surface-sidebar')) out.push('the side panel is ' + css.backgroundColor + ', not --surface-sidebar');
+        if (css.borderRightColor !== token('--border-subtle') || css.borderRightWidth !== '1px') out.push('the divider is ' + css.borderRightWidth + ' ' + css.borderRightColor + ', not 1px --border-subtle');
+        const row = document.querySelector(${js(tid('project-item-look'))});
+        if (row?.getAttribute('aria-current') !== 'true') out.push('the active project is not current');
+        else if (getComputedStyle(row).backgroundColor !== token('--accent-soft')) out.push('the active project is ' + getComputedStyle(row).backgroundColor + ', not --accent-soft');
+        for (const name of sidebar.querySelectorAll('[data-testid="project-name"], [data-testid="grid-name"]')) {
+          const box = name.getBoundingClientRect(), panel = sidebar.getBoundingClientRect();
+          if (!box.width || box.right > panel.right) out.push('the name ' + name.textContent + ' leaves the panel');
+        }
+        return out;
+      })()`);
+    },
+  },
+  {
+    // Plan 02 DS-6.1: the empty state of a side panel, here the database panel without connections (its links and its one action).
+    id: 'panel-empty',
+    root: tid('db-empty'),
+    async open(page) {
+      await openApp(page);
+      await page.evaluate(`(() => {
+        const store = window.__mc.useStore;
+        store.setState((st) => ({ s: { ...st.s, sidebarCollapsed: false } }));
+        store.getState().setUi({ sidebarView: 'db' });
+        return true;
+      })()`);
+      await waitFor(page, `!!document.querySelector(${js(tid('db-empty'))})`, 20000, 'the empty database panel');
+      await settle(page);
+      await sleep(200); // The button colours have a short transition.
+    },
+    async check(page) {
+      return page.evaluate(`(() => {
+        ${TOKEN_PROBE}
+        const out = [];
+        const empty = document.querySelector(${js(tid('db-empty'))});
+        const panel = document.querySelector(${js(tid('side-panel-db'))});
+        if (!empty.classList.contains('ui-empty-state')) out.push('the empty panel is not an EmptyState');
+        const box = empty.getBoundingClientRect(), side = panel.getBoundingClientRect();
+        if (box.top - side.top > 80) out.push('the empty state starts ' + (box.top - side.top) + 'px below the top of the panel');
+        if (empty.scrollWidth > empty.clientWidth + 1) out.push('the empty state is cut off');
+        const link = empty.querySelector('a[role="button"]');
+        if (!link) out.push('the sentence has no link');
+        else if (getComputedStyle(link).color !== token('--accent-text')) out.push('the link is ' + getComputedStyle(link).color + ', not --accent-text');
+        return out;
+      })()`);
+    },
+  },
+  {
+    // Plan 02 DS-6.6: the Monitor panel with a sample of its own (the real one would show whatever runs on this computer), so a busy
+    // cell, a quiet one and the app are always there.
+    id: 'monitor',
+    root: tid('sidebar'),
+    allow: ['mask'],
+    async open(page) {
+      await openApp(page);
+      await page.evaluate(`(() => {
+        const store = window.__mc.useStore;
+        const MB = 1024 * 1024;
+        const row = (pid, name, cpu, mem, depth) => ({ pid, name, cpu, mem: mem * MB, depth });
+        const sample = {
+          ok: true, cores: 16, cpu: 41, mem: 1900 * MB, queryMs: 1,
+          cells: [
+            { cellId: ${js(SEED_CELLS[0])}, pid: 101, cpu: 30, mem: 700 * MB, rows: [row(101, 'cmd.exe', 0, 5, 0), row(102, 'node.exe', 30, 680, 1), row(103, 'conhost.exe', 0, 15, 0)] },
+            { cellId: ${js(SEED_CELLS[1])}, pid: 201, cpu: 7, mem: 200 * MB, rows: [row(201, 'cmd.exe', 7, 200, 0)] },
+            { cellId: ${js(SEED_CELLS[2])}, pid: 301, cpu: 0, mem: 6 * MB, rows: [row(301, 'cmd.exe', 0, 6, 0)] },
+          ],
+          app: [{ pid: 1, kind: 'main', name: 'unimux.exe', cpu: 3, mem: 260 * MB }, { pid: 2, kind: 'gpu', name: '', cpu: 1, mem: 180 * MB }],
+        };
+        window.mc.monitorSample = async () => sample;
+        store.setState((st) => ({ s: { ...st.s, sidebarCollapsed: false } }));
+        store.getState().setUi({ sidebarView: 'monitor' });
+        return true;
+      })()`);
+      await waitFor(page, `document.querySelector(${js(tid('monitor-row-102'))})?.textContent.includes('node.exe') ?? false`, 20000, 'the monitor rows');
+      await settle(page);
+      await sleep(200); // The row colours have a short transition.
+    },
+    async check(page) {
+      return page.evaluate(`(() => {
+        ${TOKEN_PROBE}
+        ${CUT_OFF}
+        const out = [];
+        const panel = document.querySelector(${js(tid('monitor-panel'))});
+        const tree = panel.querySelector('[role="tree"]');
+        if (!tree) return ['the panel has no tree'];
+        if (tree.scrollWidth > tree.clientWidth + 1) out.push('the tree scrolls sideways');
+        const card = panel.querySelector(${js(tidStart('monitor-cell-'))});
+        if (getComputedStyle(card).backgroundColor !== token('--surface-card')) out.push('a cell block is ' + getComputedStyle(card).backgroundColor + ', not --surface-card');
+        // The numbers of every row end on the same line.
+        const ends = [...card.querySelectorAll(${js(tid('monitor-mem'))})].map((m) => Math.round(m.getBoundingClientRect().right));
+        if (new Set(ends).size !== 1) out.push('the memory column is not in line: ' + ends.join(', '));
+        const fill = panel.querySelector(${js(`${tidStart('monitor-cell-')} [role="meter"] > span`)});
+        if (getComputedStyle(fill).backgroundColor !== token('--status-danger')) out.push('the meter of the busy cell is ' + getComputedStyle(fill).backgroundColor + ', not --status-danger');
+        for (const name of panel.querySelectorAll(${js(`${tid('monitor-proc')}, ${tid('monitor-label')}`)})) {
+          const cpu = name.closest('[role="treeitem"]').querySelector(${js(tid('monitor-cpu'))}).getBoundingClientRect(), box = name.parentElement.getBoundingClientRect();
+          if (box.right > cpu.left) out.push(name.textContent + ' runs into the numbers');
+        }
+        out.push(...cutOff(panel));
+        return out;
+      })()`);
+    },
+  },
+  {
+    // Plan 02 DS-6.6: "Czeka na Ciebie" with one row per tone (a permission, a limit, a finished turn that is muted), the filter and the
+    // count on the rail tile. The waits exist only in this window's copy of the state; they go in last, after the tracking of
+    // waiting.ts has seen the change of the projects (it would drop marks of cells that do not wait).
+    id: 'waiting',
+    root: tid('sidebar'),
+    allow: ['mask'],
+    async open(page) {
+      await openApp(page);
+      await page.evaluate(`(() => {
+        const store = window.__mc.useStore;
+        store.setState((st) => ({ s: {
+          ...st.s, sidebarCollapsed: false,
+          settings: { ...st.s.settings, railPins: { ...st.s.settings.railPins, cli: { ...st.s.settings.railPins?.cli, waiting: true } } },
+          projects: st.s.projects.map((p) => ({ ...p, tabs: p.tabs.map((t) => ({ ...t, cells: t.cells.map((c) => (c.id === ${js(SEED_CELLS[2])} ? { ...c, muted: true } : c)) })) })),
+        } }));
+        store.getState().setUi({ sidebarView: 'waiting' });
+        return true;
+      })()`);
+      await settle(page);
+      await page.evaluate(`(() => {
+        const at = (minutes) => Date.now() - minutes * 60000;
+        window.__mc.useStore.getState().setUi({ waits: {
+          ${js(SEED_CELLS[0])}: { kind: 'permission', tool: 'Bash', since: at(130) },
+          ${js(SEED_CELLS[1])}: { kind: 'limit', error: 'rate_limit', since: at(12) },
+          ${js(SEED_CELLS[2])}: { kind: 'done', since: at(3) },
+        } });
+        return true;
+      })()`);
+      await waitFor(page, `document.querySelectorAll(${js(tidStart('waiting-item-'))}).length === 3 && !!document.querySelector(${js(tid('rail-badge'))})`, 10000, 'three waiting rows and the count');
+      await settle(page);
+      await sleep(200); // The row colours have a short transition.
+    },
+    async check(page) {
+      return page.evaluate(`(() => {
+        ${TOKEN_PROBE}
+        ${CUT_OFF}
+        const out = [];
+        const colours = [...document.querySelectorAll(${js(tid('waiting-what'))})].map((el) => getComputedStyle(el).color);
+        ['--status-waiting', '--status-danger', '--status-ok'].forEach((name, i) => { if (colours[i] !== token(name)) out.push('row ' + (i + 1) + ' is ' + colours[i] + ', not ' + name); });
+        for (const row of document.querySelectorAll(${js(tidStart('waiting-item-'))})) {
+          if (row.scrollWidth > row.clientWidth + 1) out.push(row.dataset.testid + ' is wider than the panel');
+        }
+        if (!document.querySelector(${js(tid('waiting-filter'))})) out.push('the filter of the muted cells is missing');
+        const badge = document.querySelector(${js(tid('rail-badge'))});
+        if (badge.textContent !== '2') out.push('the rail badge says ' + badge.textContent + ', not 2');
+        const b = badge.getBoundingClientRect(), tile = badge.parentElement.getBoundingClientRect();
+        if (b.right > tile.right + 0.5 || b.top < tile.top - 0.5) out.push('the rail badge leaves its tile');
+        out.push(...cutOff(document.querySelector(${js(tid('waiting-panel'))})));
+        return out;
+      })()`);
+    },
+  },
+  {
+    // Plan 02 DS-6.6: the team panel. Two agents with a role in a second grid (never opened, so no CLI starts) and their tasks, only in
+    // this window's copy of the state; the agent of one task is gone, so the banner of the stuck tasks shows.
+    id: 'team',
+    root: tid('team-panel'),
+    allow: ['mask'],
+    async open(page) {
+      await openApp(page);
+      await page.evaluate(`(() => {
+        const store = window.__mc.useStore;
+        const ago = (minutes) => Date.now() - minutes * 60000;
+        const cell = (id, name, role) => ({ id, name, profileId: 'look-claude', role });
+        const team = { id: 'look-team', name: 'Team', layout: { cols: 2, rows: 1, areas: [{ col: 0, row: 0, colSpan: 1, rowSpan: 1 }, { col: 1, row: 0, colSpan: 1, rowSpan: 1 }] }, cells: [cell('look-lead', 'Lead', 'coordinator'), cell('look-api', 'API', 'worker')] };
+        const task = (id, title, status, extra = {}) => ({ id, projectId: 'look', cellId: 'look-api', fromCellId: 'look-lead', title, prompt: 'Read the plan and do this part of it.', status, delivery: 'native', createdAt: ago(20), updatedAt: ago(10), ...extra });
+        const message = (id, toCellId, fromCellId, text, extra = {}) => ({ id, projectId: 'look', toCellId, fromCellId, text, delivery: 'native', createdAt: ago(8), ...extra });
+        store.setState((st) => ({ s: {
+          ...st.s,
+          projects: st.s.projects.map((p) => (p.id === 'look' ? { ...p, tabs: [...p.tabs.filter((t) => t.id !== 'look-team'), team] } : p)),
+          automation: {
+            paused: false,
+            tasks: [
+              task('look-t1', 'Orders endpoint with paging', 'in_progress'),
+              task('look-t2', 'Validate the query parameters', 'blocked', { blockedReason: 'The schema of the filter is not decided yet.' }),
+              task('look-t3', 'Tests for the orders endpoint', 'queued', { cellId: 'look-gone', dependsOn: ['look-t1'] }),
+              task('look-t4', 'Read the old client', 'completed', { result: { summary: 'The client never sent the page size.', files: ['src/client.ts'], tests: ['npm test: 12 passed'], branch: 'orders', commit: 'abc1234' } }),
+              task('look-t5', 'Port the reports page', 'cancelled'),
+            ],
+            messages: [message('look-m1', 'look-api', 'look-lead', 'Start with the paging.', { readAt: ago(7) }), message('look-m2', 'look-lead', 'look-api', 'The filter needs a decision.')],
+            events: [
+              { id: 'look-e1', projectId: 'look', cellId: 'look-lead', action: 'task_created', detail: 'Orders endpoint with paging', createdAt: ago(20) },
+              { id: 'look-e2', projectId: 'look', cellId: 'look-api', action: 'task_blocked', detail: 'Validate the query parameters', createdAt: ago(10) },
+            ],
+          },
+        } }));
+        localStorage.setItem('mc-automation-height-v1', '420');
+        store.getState().setUi({ automationOpen: true });
+        return true;
+      })()`);
+      await waitFor(page, `!!document.querySelector(${js(tid('team-task-look-t2'))}) && !!document.querySelector(${js(tid('team-stuck'))})`, 20000, 'the tasks and the stuck banner');
+      await page.evaluate(`(document.querySelector(${js(tid('team-task-look-t2'))}).click(), true)`);
+      await waitFor(page, `!!document.querySelector(${js(tid('team-detail'))})`, 10000, 'the task detail');
+      await settle(page);
+      await sleep(200); // The row and button colours have a short transition.
+    },
+    async check(page) {
+      const out = await page.evaluate(`(async () => {
+        ${TOKEN_PROBE}
+        ${CUT_OFF}
+        const out = [];
+        const panel = document.querySelector(${js(tid('team-panel'))});
+        const frames = () => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+        if (getComputedStyle(panel).backgroundColor !== token('--surface-sidebar')) out.push('the panel is ' + getComputedStyle(panel).backgroundColor + ', not --surface-sidebar');
+        const chosen = panel.querySelector(${js(tid('team-task-look-t2'))});
+        if (chosen.getAttribute('aria-current') !== 'true' || getComputedStyle(chosen).backgroundColor !== token('--accent-soft')) out.push('the open task is not on --accent-soft');
+        const head = panel.querySelector(${js(tid('team-head'))}).getBoundingClientRect();
+        if (head.height > 38) out.push('the head is ' + head.height + 'px high');
+        // Every view: nothing leaves the panel, and no text loses the lower part of its letters.
+        for (const id of ['tasks', 'messages', 'agents', 'activity']) {
+          panel.querySelector('[data-testid="team-tab-' + id + '"]').click();
+          await frames();
+          if (panel.scrollWidth > panel.clientWidth + 1) out.push('the view ' + id + ' is wider than the panel');
+          out.push(...cutOff(panel).map((line) => id + ': ' + line));
+        }
+        panel.querySelector(${js(tid('team-tab-agents'))}).click();
+        await frames();
+        const lefts = [...panel.querySelectorAll(${js(tidStart('team-mcp-'))})].map((b) => Math.round(b.getBoundingClientRect().left));
+        if (lefts.length !== 2 || lefts[0] !== lefts[1]) out.push('the MCP badges are not in one column: ' + lefts.join(', '));
+        panel.querySelector(${js(tid('team-tab-tasks'))}).click();
+        await frames();
+        panel.querySelector(${js(tid('team-task-look-t2'))}).click();
+        await frames();
+        return out;
+      })()`);
+      await settle(page);
+      return out;
     },
   },
   {
@@ -1182,4 +1485,11 @@ export const SURFACES = [
       await settle(page);
     },
   },
+  // Plan 02 DS-6.7: the Settings page, one surface per section.
+  ...SETTINGS_SECTIONS.map((section) => ({
+    id: `settings-${section}`,
+    root: tid('settings-page'),
+    open: (page) => openSettings(page, section),
+    check: (page) => checkSettings(page, section),
+  })),
 ];

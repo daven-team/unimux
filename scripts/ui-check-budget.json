@@ -23,28 +23,6 @@
       "roleOutsideUi": 0,
       "nativeButton": 0
     },
-    "components/AccountsSettings.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 1
-    },
-    "components/AlertsSettings.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 3
-    },
     "components/AuthModal.tsx": {
       "color": 0,
       "fontSize": 1,
@@ -55,17 +33,6 @@
       "modalMarkup": 3,
       "roleOutsideUi": 0,
       "nativeButton": 6
-    },
-    "components/AutomationPanel.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 41
     },
     "components/Changelog.tsx": {
       "color": 0,
@@ -79,15 +46,15 @@
       "nativeButton": 4
     },
     "components/ColorPicker.tsx": {
-      "color": 8,
+      "color": 0,
       "fontSize": 0,
       "radius": 0,
       "transition": 0,
       "shadow": 0,
       "zIndex": 0,
       "modalMarkup": 0,
-      "roleOutsideUi": 1,
-      "nativeButton": 3
+      "roleOutsideUi": 0,
+      "nativeButton": 2
     },
     "components/CommandPalette.tsx": {
       "color": 0,
@@ -177,17 +144,6 @@
       "roleOutsideUi": 0,
       "nativeButton": 1
     },
-    "components/LazyScreen.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 2
-    },
     "components/McpAppDialog.tsx": {
       "color": 0,
       "fontSize": 0,
@@ -199,17 +155,6 @@
       "roleOutsideUi": 1,
       "nativeButton": 2
     },
-    "components/MonitorPanel.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 2
-    },
     "components/ProjectExplorer.tsx": {
       "color": 0,
       "fontSize": 0,
@@ -219,18 +164,7 @@
       "zIndex": 0,
       "modalMarkup": 0,
       "roleOutsideUi": 0,
-      "nativeButton": 7
-    },
-    "components/ProjectsPanel.tsx": {
-      "color": 1,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 5
+      "nativeButton": 1
     },
     "components/ProviderIcons.tsx": {
       "color": 2,
@@ -242,28 +176,6 @@
       "modalMarkup": 0,
       "roleOutsideUi": 0,
       "nativeButton": 0
-    },
-    "components/SettingsPage.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 1
-    },
-    "components/ShortcutsSettings.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 6
     },
     "components/Sidebar.tsx": {
       "color": 0,
@@ -296,28 +208,6 @@
       "zIndex": 0,
       "modalMarkup": 0,
       "roleOutsideUi": 1,
-      "nativeButton": 0
-    },
-    "components/WaitingPanel.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 1
-    },
-    "components/colorPicker.css": {
-      "color": 7,
-      "fontSize": 2,
-      "radius": 1,
-      "transition": 1,
-      "shadow": 2,
-      "zIndex": 1,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
       "nativeButton": 0
     },
     "components/conversationSearch.css": {
@@ -364,67 +254,12 @@
       "roleOutsideUi": 0,
       "nativeButton": 0
     },
-    "components/monitorPanel.css": {
-      "color": 0,
-      "fontSize": 5,
-      "radius": 6,
-      "transition": 1,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
     "components/notes.css": {
       "color": 11,
       "fontSize": 6,
       "radius": 3,
       "transition": 2,
       "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/panelEmpty.css": {
-      "color": 3,
-      "fontSize": 1,
-      "radius": 1,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/shortcuts.css": {
-      "color": 15,
-      "fontSize": 6,
-      "radius": 4,
-      "transition": 1,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/teamPanel.css": {
-      "color": 7,
-      "fontSize": 33,
-      "radius": 19,
-      "transition": 3,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/waitingPanel.css": {
-      "color": 1,
-      "fontSize": 4,
-      "radius": 3,
-      "transition": 0,
-      "shadow": 1,
       "zIndex": 0,
       "modalMarkup": 0,
       "roleOutsideUi": 0,
@@ -441,6 +276,17 @@
       "roleOutsideUi": 0,
       "nativeButton": 3
     },
+    "providers/SignInDialog.tsx": {
+      "color": 0,
+      "fontSize": 1,
+      "radius": 0,
+      "transition": 0,
+      "shadow": 0,
+      "zIndex": 0,
+      "modalMarkup": 0,
+      "roleOutsideUi": 0,
+      "nativeButton": 0
+    },
     "settings/SettingsSearch.tsx": {
       "color": 0,
       "fontSize": 0,
@@ -452,18 +298,7 @@
       "roleOutsideUi": 1,
       "nativeButton": 0
     },
-    "settings/sections/AgentsSection.tsx": {
-      "color": 1,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 2
-    },
-    "settings/sections/GeneralSection.tsx": {
+    "shell/RailUsage.tsx": {
       "color": 0,
       "fontSize": 0,
       "radius": 0,
@@ -475,20 +310,24 @@
       "nativeButton": 1
     },
     "styles.css": {
-      "color": 115,
-      "fontSize": 90,
-      "radius": 56,
-      "transition": 12,
-      "shadow": 6,
-      "zIndex": 6,
+      "color": 50,
+      "fontSize": 48,
+      "radius": 26,
+      "transition": 5,
+      "shadow": 4,
+      "zIndex": 3,
       "modalMarkup": 0,
       "roleOutsideUi": 0,
       "nativeButton": 0
     }
   },
   "migrated": [
+    "components/AccountsSettings.tsx",
     "components/agentPrompt.css",
     "components/AgentPromptDialog.tsx",
+    "components/alertsSettings.css",
+    "components/AlertsSettings.tsx",
+    "components/AutomationPanel.tsx",
     "components/BackgroundLoadHint.tsx",
     "components/Brand.tsx",
     "components/CellFoot.tsx",
@@ -498,6 +337,8 @@
     "components/CliMissingCard.tsx",
     "components/CodeEditor.tsx",
     "components/codeText.css",
+    "components/colorPicker.css",
+    "components/ColorPicker.tsx",
     "components/commandPalette.css",
     "components/CommandPalette.tsx",
     "components/contextMeter.css",
@@ -545,14 +386,30 @@
     "components/GridDividers.tsx",
     "components/GridView.tsx",
     "components/itemFind.tsx",
+    "components/lazyScreen.css",
+    "components/LazyScreen.tsx",
     "components/LazyTextCodeEditor.tsx",
     "components/markdown.css",
     "components/MarkdownPreview.tsx",
     "components/MenuBar.tsx",
     "components/modals.css",
     "components/Modals.tsx",
+    "components/monitorPanel.css",
+    "components/MonitorPanel.tsx",
+    "components/panelEmpty.css",
+    "components/PanelEmpty.tsx",
     "components/PanelResizeHandle.tsx",
+    "components/percentSlider.css",
+    "components/PercentSlider.tsx",
     "components/previewFind.tsx",
+    "components/profileOptions.css",
+    "components/ProfileOptions.tsx",
+    "components/projectExplorer.css",
+    "components/ProjectExplorer.tsx",
+    "components/projectIcon.css",
+    "components/ProjectIcon.tsx",
+    "components/projectsPanel.css",
+    "components/ProjectsPanel.tsx",
     "components/promptQueue.css",
     "components/PromptQueueBar.tsx",
     "components/redis/common.tsx",
@@ -568,6 +425,8 @@
     "components/resizeHandles.css",
     "components/roleSelect.css",
     "components/RoleSelect.tsx",
+    "components/SettingRow.tsx",
+    "components/SettingsPage.tsx",
     "components/sftp/FilePane.tsx",
     "components/sftp/HostPicker.tsx",
     "components/sftp/PathBar.tsx",
@@ -575,6 +434,10 @@
     "components/sftp/sftp.css",
     "components/sftp/SftpView.tsx",
     "components/sftp/TransferPanel.tsx",
+    "components/shortcuts.css",
+    "components/ShortcutsSettings.tsx",
+    "components/sidebar.css",
+    "components/Sidebar.tsx",
     "components/SplitDivider.tsx",
     "components/ssh/AuthPrompt.tsx",
     "components/ssh/BroadcastDialog.tsx",
@@ -609,6 +472,7 @@
     "components/statusStyles.css",
     "components/tabSwitcher.css",
     "components/TabSwitcher.tsx",
+    "components/teamPanel.css",
     "components/terminalCell.css",
     "components/TextCodeEditor.tsx",
     "components/TextDiffView.tsx",
@@ -617,6 +481,17 @@
     "components/TurnTime.tsx",
     "components/UpdateBadge.tsx",
     "components/updater.css",
+    "components/waitingPanel.css",
+    "components/WaitingPanel.tsx",
+    "settings/registry.ts",
+    "settings/sections/AgentsSection.tsx",
+    "settings/sections/AppearanceSection.tsx",
+    "settings/sections/GeneralSection.tsx",
+    "settings/sections/ShortcutsSection.tsx",
+    "settings/sections/TerminalSection.tsx",
+    "settings/sections/UsageSection.tsx",
+    "settings/settings.css",
+    "settings/SettingsSearch.tsx",
     "terminals/terminalFind.tsx",
     "terminals/TerminalManager.ts"
   ],
@@ -722,6 +597,24 @@
       "counter": "roleOutsideUi",
       "max": 1,
       "reason": "the command completion under the caret line: the input keeps the focus, a ui Menu would take it"
+    },
+    {
+      "file": "components/Sidebar.tsx",
+      "counter": "nativeButton",
+      "max": 2,
+      "reason": "the 48 px rail tiles (a tab or a toggle with a bar at the edge and a badge) and the \"...\" tile; no ui button primitive is a tab"
+    },
+    {
+      "file": "components/ProjectExplorer.tsx",
+      "counter": "nativeButton",
+      "max": 1,
+      "reason": "a 22 px row of the virtual file tree (a treeitem with its level and position, dragged, pinned and placed by offset); ui Item has no fixed height"
+    },
+    {
+      "file": "components/ColorPicker.tsx",
+      "counter": "nativeButton",
+      "max": 2,
+      "reason": "the round swatch and the colour dots: buttons filled with a colour the user picks; no ui button primitive is a swatch"
     }
   ],
   "release": {

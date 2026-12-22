@@ -13,8 +13,9 @@ export interface Appearance {
 export const APPEARANCE_DEFAULTS: Required<Appearance> = { cellGap: 10, density: 'comfortable' };
 
 const DENSITIES: readonly Density[] = ['comfortable', 'compact'];
-const MIN_GAP = 6;
-const MAX_GAP = 16;
+/** The range of the cell gap, in px. */
+export const MIN_CELL_GAP = 6;
+export const MAX_CELL_GAP = 16;
 
 /** A saved `settings.appearance`: `cellGap` only when a finite number, rounded to the nearest even integer (halves up) and
  *  clamped to 6..16; `density` only when one of the two values; other keys dropped. Not an object, or nothing valid, is
@@ -23,7 +24,7 @@ export function normalizeAppearance(v: unknown): Appearance | undefined {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
   const r = v as Record<string, unknown>;
   const out: Appearance = {};
-  if (typeof r.cellGap === 'number' && Number.isFinite(r.cellGap)) out.cellGap = Math.min(MAX_GAP, Math.max(MIN_GAP, Math.round(r.cellGap / 2) * 2));
+  if (typeof r.cellGap === 'number' && Number.isFinite(r.cellGap)) out.cellGap = Math.min(MAX_CELL_GAP, Math.max(MIN_CELL_GAP, Math.round(r.cellGap / 2) * 2));
   if (DENSITIES.includes(r.density as Density)) out.density = r.density as Density;
   return Object.keys(out).length ? out : undefined;
 }

@@ -11,21 +11,15 @@ import {
 import type { MessageKey } from '../../../shared/i18n';
 import { setShortcutRecording } from '../shortcuts';
 import { useFeatureFlags } from '../features';
+import { Badge, Button, Callout, Icon, Kbd, SearchField } from '../ui';
 import { SettingsSectionContext, settingsRowAttrs } from './SettingRow';
 import './shortcuts.css';
 
 const platform = () => window.mc.platform;
 const editOverrides = (fn: (current: Overrides) => Overrides) => update((st) => updateSettings(st, { shortcuts: fn(st.settings.shortcuts ?? {}) }));
 
-const Warn = () => (
-  <svg className="shortcut-warn-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
-    <circle cx="8" cy="8" r="6.2" /><path d="M8 4.6v4M8 11.2v.1" strokeWidth="1.8" />
-  </svg>
-);
-
-function Keycaps({ combo }: { combo: Combo }) {
-  return <span className="keycaps">{comboParts(combo, platform()).map((part, index) => <kbd key={index} className="keycap">{part}</kbd>)}</span>;
-}
+/** The keys of a combo as Kbd takes them ("Ctrl+Shift+A", in the names of this platform). */
+const comboText = (combo: Combo) => comboParts(combo, platform()).join('+');
 
 type Pending = { combo: Combo; check: Extract<ShortcutCheck, { kind: 'conflict' }> };
 
@@ -101,17 +95,17 @@ function Recorder({ def, resolution, onCommit, onCancel }: RecorderProps) {
       {!conflict && <>
         <div className="shortcut-prompt">{backspaceDisables(def) ? tr('Naciśnij nowy skrót… Esc anuluje, Backspace wyłącza') : tr('Naciśnij nowy skrót… Esc anuluje, przycisk „Wyłącz” wyłącza skrót')}</div>
         {held && <div className="shortcut-held" aria-hidden="true">{held}+…</div>}
-        {warning && <div className="shortcut-warning" role="alert"><Warn /><span>{warning}</span></div>}
+        {warning && <div role="alert"><Callout tone="warning">{warning}</Callout></div>}
       </>}
       {conflict && <div className="shortcut-conflict">
-        <div className="shortcut-warning" role="alert">
-          <Warn /><span><Keycaps combo={conflict.combo} /> {tr('Ten skrót jest już używany przez: {name}', { name: names })}</span>
+        <div role="alert">
+          <Callout tone="warning"><Kbd combo={comboText(conflict.combo)} /> {tr('Ten skrót jest już używany przez: {name}', { name: names })}</Callout>
         </div>
         <div className="shortcut-conflict-actions">
           {conflict.check.swappable
-            ? <button type="button" className="btn small primary" ref={swapButton} onClick={() => latest.current.onCommit(conflict.combo, conflict.check.with)}>{tr('Zamień (przypisz tutaj i wyłącz tamten)')}</button>
-            : <span className="muted">{tr('Tego skrótu nie można odebrać. Wybierz inny.')}</span>}
-          <button type="button" className="btn small" ref={conflict.check.swappable ? undefined : swapButton} onClick={() => latest.current.onCancel()}>{tr('Anuluj')}</button>
+            ? <Button variant="primary" size="sm" ref={swapButton} onClick={() => latest.current.onCommit(conflict.combo, conflict.check.with)}>{tr('Zamień (przypisz tutaj i wyłącz tamten)')}</Button>
+            : <span className="shortcut-note">{tr('Tego skrótu nie można odebrać. Wybierz inny.')}</span>}
+          <Button size="sm" ref={conflict.check.swappable ? undefined : swapButton} onClick={() => latest.current.onCancel()}>{tr('Anuluj')}</Button>
         </div>
       </div>}
     </div>
@@ -141,7 +135,7 @@ export function ShortcutsSettings() {
   const labelOf = (id: string) => tr((SHORTCUT_DEFS.find((def) => def.id === id)?.label ?? id) as MessageKey);
   const keysOf = (def: ShortcutDef): string => {
     const combo = resolution.combos[def.id];
-    return combo ? comboParts(combo, platform()).join('+') : def.fixedText ? def.fixedText.replace(/\bMod\b/, platform() === 'darwin' ? 'Cmd' : 'Ctrl') : '';
+    return combo ? comboText(combo) : def.fixedText ? def.fixedText.replace(/\bMod\b/, platform() === 'darwin' ? 'Cmd' : 'Ctrl') : '';
   };
 
   const finish = (def: ShortcutDef, message: string) => {
@@ -153,7 +147,7 @@ export function ShortcutsSettings() {
   const commit = (def: ShortcutDef, combo: Combo | null, swap: readonly ShortcutDef[] = []) => {
     editOverrides((current) => swap.length && combo ? swapShortcut(current, def.id, combo, swap, platform()) : setOverride(current, def.id, combo, platform()));
     finish(def, combo
-      ? tr('Zapisano skrót: {name} - {keys}', { name: tr(def.label), keys: comboParts(combo, platform()).join('+') })
+      ? tr('Zapisano skrót: {name} - {keys}', { name: tr(def.label), keys: comboText(combo) })
       : tr('Wyłączono skrót: {name}', { name: tr(def.label) }));
   };
   const reset = (def: ShortcutDef) => {
@@ -175,46 +169,43 @@ export function ShortcutsSettings() {
 
   return (
     <div className="shortcuts-settings">
-      <div className="muted">{tr('Kliknij „Zmień”, a potem naciśnij nową kombinację klawiszy. Dwie akcje nie mogą mieć tego samego skrótu, a klawisze zarezerwowane przez system i terminal są niedostępne.')}</div>
+      <p className="settings-note">{tr('Kliknij „Zmień”, a potem naciśnij nową kombinację klawiszy. Dwie akcje nie mogą mieć tego samego skrótu, a klawisze zarezerwowane przez system i terminal są niedostępne.')}</p>
       <div className="shortcuts-toolbar">
-        <input type="search" className="input" aria-label={tr('Szukaj skrótu')} placeholder={tr('Szukaj skrótu…')} value={query} onChange={(event) => setQuery(event.target.value)} />
-        <button type="button" className="btn" disabled={!changed} onClick={() => void resetAll()}>{tr('Przywróć wszystkie domyślne')}</button>
+        <SearchField aria-label={tr('Szukaj skrótu')} placeholder={tr('Szukaj skrótu…')} value={query} onChange={setQuery} testId="shortcuts-search" />
+        <Button disabled={!changed} onClick={() => void resetAll()}>{tr('Przywróć wszystkie domyślne')}</Button>
       </div>
       <div className="sr-only" role="status" aria-live="polite">{announce}</div>
-      {!groups.length && <div className="muted">{tr('Nic nie znaleziono.')}</div>}
+      {!groups.length && <p className="settings-note">{tr('Nic nie znaleziono.')}</p>}
       {groups.map(({ group, defs }) => (
         <section key={group} className="shortcut-group" aria-label={tr(GROUP_LABEL[group])}>
-          <h3>{tr(GROUP_LABEL[group])}</h3>
+          <h3 className="shortcut-group-title">{tr(GROUP_LABEL[group])}</h3>
           {defs.map((def) => {
-            const combo = resolution.combos[def.id];
             const source = resolution.source[def.id];
             const problem = resolution.problems[def.id];
             const active = recording === def.id;
             const name = tr(def.label);
             return (
-              <div key={def.id} className={`shortcut-row ${def.rebindable ? '' : 'fixed'} ${problem ? 'problem' : ''}`} role="group" aria-label={name} data-shortcut={def.id} {...settingsRowAttrs(section, def.id)}>
+              <div key={def.id} className="shortcut-row" role="group" aria-label={name} data-shortcut={def.id} {...settingsRowAttrs(section, def.id)}>
                 <div className="shortcut-name">
                   <span>{name}</span>
-                  {problem && <span className="shortcut-badge bad" title={problemText(problem, labelOf, tr)}><Warn /><span className="sr-only">{problemText(problem, labelOf, tr)}</span></span>}
-                  {source === 'custom' && <span className="shortcut-badge">{tr('Własny')}</span>}
-                  {source === 'disabled' && <span className="shortcut-badge">{tr('Wyłączony')}</span>}
+                  {problem && <span className="shortcut-problem" title={problemText(problem, labelOf, tr)}><Icon name="warning" size={14} /></span>}
+                  {source === 'custom' && <Badge tone="accent">{tr('Własny')}</Badge>}
+                  {source === 'disabled' && <Badge>{tr('Wyłączony')}</Badge>}
                 </div>
                 <div className="shortcut-keys">
                   {active
                     ? <Recorder def={def} resolution={resolution} onCommit={(next, swap) => commit(def, next, swap)} onCancel={() => finish(def, tr('Anulowano zmianę skrótu: {name}', { name }))} />
-                    : combo ? <Keycaps combo={combo} />
-                      : def.fixedText ? <span className="keycaps"><kbd className="keycap">{keysOf(def)}</kbd></span>
-                        : <span className="muted">{tr('Brak skrótu')}</span>}
+                    : keysOf(def) ? <Kbd combo={keysOf(def)} /> : <span className="shortcut-note">{tr('Brak skrótu')}</span>}
                 </div>
                 {def.rebindable && !active && (
                   <div className="shortcut-actions">
-                    <button type="button" className="btn small" aria-label={`${tr('Zmień')}: ${name}`} onClick={() => setRecording(def.id)}>{tr('Zmień')}</button>
-                    <button type="button" className="btn small ghost hover-only" aria-label={`${tr('Wyłącz')}: ${name}`} disabled={source === 'disabled'} onClick={() => commit(def, null)}>{tr('Wyłącz')}</button>
-                    <button type="button" className="btn small ghost" aria-label={`${tr('Domyślny')}: ${name}`} disabled={source === 'default' && !problem} onClick={() => reset(def)}>{tr('Domyślny')}</button>
+                    <Button size="sm" aria-label={`${tr('Zmień')}: ${name}`} onClick={() => setRecording(def.id)}>{tr('Zmień')}</Button>
+                    <Button variant="ghost" size="sm" className="shortcut-optional shortcut-disable" aria-label={`${tr('Wyłącz')}: ${name}`} disabled={source === 'disabled'} onClick={() => commit(def, null)}>{tr('Wyłącz')}</Button>
+                    <Button variant="ghost" size="sm" className="shortcut-optional" aria-label={`${tr('Domyślny')}: ${name}`} disabled={source === 'default' && !problem} onClick={() => reset(def)}>{tr('Domyślny')}</Button>
                   </div>
                 )}
-                {problem && !active && <div className="shortcut-warning" role="note"><Warn /><span>{problemText(problem, labelOf, tr)}</span></div>}
-                {!def.rebindable && def.reason && <div className="shortcut-reason muted">{tr('Tego skrótu nie można zmienić.')} {tr(def.reason)}</div>}
+                {problem && !active && <div className="shortcut-note"><Callout tone="warning">{problemText(problem, labelOf, tr)}</Callout></div>}
+                {!def.rebindable && def.reason && <div className="shortcut-note">{tr('Tego skrótu nie można zmienić.')} {tr(def.reason)}</div>}
               </div>
             );
           })}

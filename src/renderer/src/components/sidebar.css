@@ -1,0 +1,30 @@
+/* The left side of the window (Sidebar.tsx): the rail of tiles and the frame of the open panel (its 36 px head is a PanelHeader). */
+.sidebar {
+  position: relative; display: flex; flex: none; flex-direction: row; width: var(--sidebar-width, 276px); min-height: 0;
+  border-right: 1px solid var(--border-subtle); background: var(--surface-sidebar);
+}
+.sidebar.collapsed { width: 48px; }
+/* The rail: one icon tile per panel, always visible; the panel content sits to its right. */
+.rail { display: flex; flex: none; flex-direction: column; width: 48px; min-height: 0; border-right: 1px solid var(--border-subtle); }
+.sidebar.collapsed .rail { border-right: 0; }
+/* The tile height, gap and padding are what shared/railLayout.ts counts with. No tile backgrounds: hovering only brightens the
+   icon; the open panel's tile has a bright icon and a thin bar at the rail's edge. */
+.rail-tiles { display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 6px 0; }
+.rail-tile {
+  position: relative; display: grid; place-items: center; width: 100%; height: 36px; margin: 0; padding: 0; border: 0; border-radius: 0;
+  background: transparent; color: var(--text-secondary); cursor: pointer; transition: color var(--dur-fast) var(--ease-standard);
+}
+.rail-tile svg { width: 20px; height: 20px; stroke-width: 1.5; shape-rendering: geometricPrecision; }
+.rail-tile:hover, .rail-tile.on { color: var(--text-primary); }
+.rail-tile.on::before {
+  content: ''; position: absolute; top: var(--space-4); bottom: var(--space-4); left: 0; width: var(--tab-indicator);
+  border-radius: 0 var(--space-1) var(--space-1) 0; background: var(--accent);
+}
+.rail-tile:focus-visible { border-radius: var(--radius-sm); outline: 1px solid var(--accent); outline-offset: -4px; box-shadow: var(--focus-ring); }
+.rail-tile[aria-disabled="true"], .rail-tile[aria-disabled="true"]:hover { color: var(--text-secondary); opacity: .4; cursor: default; }
+
+/* The open panel, and the box every panel fills it with (GitPanel, DbPanel, FilesPanel, ProjectsPanel, LazyScreen). */
+.side-panel { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.sidebar-content { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
+
+@media (prefers-reduced-motion: reduce) { .rail-tile { transition: none; } }
