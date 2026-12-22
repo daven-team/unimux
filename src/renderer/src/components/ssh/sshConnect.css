@@ -1,113 +1,105 @@
-/* The cards of an SSH cell (1.0.5): one unimux panel - the host chip, the phases as a checklist, the status with the attempt's
-   clock, prompts and the log, the buttons in a footer bar. Flat greys and the steel blue of the primary button; existing tokens. */
-.ssh-card.ssh-connect, .ssh-card.ssh-idle { display: block; padding: 0; }
+/* The cards of an SSH cell: one panel with the host chip, the phases as a checklist, the status with the attempt's clock,
+   questions and the log, and the buttons in a footer bar. */
 /* The frame fills the cell (the card is the size container, so the frame carries the spacing that small cells drop); margin:
-   auto on the panel centres it and still lets a tall panel (an open prompt in a short cell) scroll from its top. */
-.ssh-frame { display: flex; min-height: 100%; padding: 14px; }
+   auto on the panel centres it and still lets a tall panel (an open question in a short cell) scroll from its top. */
+.ssh-frame { display: flex; box-sizing: border-box; min-height: 100%; padding: var(--space-5); }
 .ssh-panel {
-  --ssh-mark: 16px;
-  display: flex; flex-direction: column; width: 100%; max-width: 400px; min-width: 0; margin: auto;
-  border: 1px solid var(--border-2); border-radius: 8px; background: var(--bg-2); overflow: hidden;
-  animation: ssh-panel-in .16s ease-out;
+  --ssh-mark: var(--icon-lg);
+  display: flex; flex-direction: column; box-sizing: border-box; width: 100%; max-width: var(--dialog-w-sm); min-width: 0; margin: auto; overflow: hidden;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-card);
+  animation: ssh-panel-in var(--dur-base) var(--ease-standard);
 }
 @keyframes ssh-panel-in { from { opacity: 0; transform: translateY(3px); } }
-.ssh-connect.danger .ssh-panel { border-color: #ef444499; }
-.ssh-panel > * + * { border-top: 1px solid var(--border); }
+.ssh-connect.danger .ssh-panel { border-color: var(--status-danger); }
+.ssh-panel > * + * { border-top: 1px solid var(--border-subtle); }
 
-.ssh-panel-head { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 10px 10px 12px; }
-/* The chip: the host's initials on its colour (Hosty), grey without one. */
-.ssh-chip {
-  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 6px;
-  color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .3px; text-shadow: 0 1px 1px #0005;
-}
-.ssh-chip.uncolored { background: #333; color: var(--text-2); text-shadow: none; }
-.ssh-panel-name { display: flex; flex: 1; flex-direction: column; gap: 1px; min-width: 0; }
+.ssh-panel-head { display: flex; align-items: center; gap: var(--space-4); min-width: 0; padding: var(--space-4) var(--space-4) var(--space-4) var(--space-5); }
+/* The chip: the host's initials on its colour, neutral without one. */
+.ssh-chip { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--control-h-md); height: var(--control-h-md); border-radius: var(--radius-sm); color: var(--text-primary); font-size: var(--text-xs); font-weight: var(--weight-semibold); }
+.ssh-chip.uncolored { background: var(--surface-track); color: var(--text-secondary); }
+.ssh-panel-name { display: flex; flex: 1; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .ssh-panel-name strong, .ssh-panel-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ssh-panel-name strong { color: var(--text); font-size: 13px; font-weight: 600; }
-.ssh-panel-name span { color: var(--muted); font-family: "Cascadia Mono", "Cascadia Code", Consolas, Menlo, "SFMono-Regular", monospace; font-size: 11px; }
-.ssh-connect-logs-toggle { flex: none; display: inline-flex; align-items: center; gap: 5px; }
-.ssh-connect-logs-toggle svg { flex: none; width: 13px; height: 13px; }
-.ssh-connect-logs-toggle.on { background: var(--btn-ghost-hover); color: var(--text); }
+.ssh-panel-name strong { color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.ssh-panel-name span { color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-xs); }
+.ssh-connect-logs-toggle { flex: none; }
 
 /* The phases: a checklist, one row each; the mark says done, current, failed, stopped or still to come. */
-.ssh-phases { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 8px 12px; list-style: none; }
-.ssh-phase { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 22px; color: var(--muted); font-size: 12px; }
+.ssh-phases { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: var(--space-4) var(--space-5); list-style: none; }
+.ssh-phase { display: flex; align-items: center; gap: var(--space-4); min-width: 0; min-height: var(--control-h-sm); color: var(--text-muted); font-size: var(--text-sm); }
 .ssh-phase-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ssh-phase-time { flex: none; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-.ssh-phase.done, .ssh-phase.ended { color: var(--text-2); }
-.ssh-phase.active { color: var(--text); }
-.ssh-phase.failed { color: var(--error); }
-.ssh-phase.stopped { color: var(--text-2); }
-.ssh-phase.session { margin-top: 3px; padding-top: 5px; border-top: 1px dashed var(--border-2); }
+.ssh-phase-time { flex: none; color: var(--text-secondary); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.ssh-phase.done, .ssh-phase.ended, .ssh-phase.stopped { color: var(--text-secondary); }
+.ssh-phase.active { color: var(--text-primary); }
+.ssh-phase.failed { color: var(--status-danger); }
+.ssh-phase.session { margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px dashed var(--border-subtle); }
 
-.ssh-mark { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--ssh-mark); height: var(--ssh-mark); border-radius: 50%; box-sizing: border-box; }
+.ssh-mark { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: var(--ssh-mark); height: var(--ssh-mark); border-radius: 50%; }
 .ssh-mark svg { display: block; }
 /* Still to come: a small hollow dot. */
-.ssh-mark.pending::before { content: ''; width: 6px; height: 6px; border-radius: 50%; border: 1.5px solid var(--border-2); }
-.ssh-mark.done { background: var(--btn-primary-bg); color: var(--btn-primary-fg); }
-.ssh-mark.failed { background: #ef444426; color: var(--error); box-shadow: inset 0 0 0 1px #ef444466; }
-.ssh-mark.stopped { background: #ffffff10; color: var(--text-2); box-shadow: inset 0 0 0 1px var(--border-2); }
-/* The current phase: a thin ring with a steel blue arc that turns (transform only; static with reduced motion). */
-.ssh-mark.active { border: 1.5px solid var(--border-2); }
-.ssh-mark.active::after { content: ''; position: absolute; inset: -1.5px; border-radius: 50%; border: 1.5px solid transparent; border-top-color: var(--btn-primary-bg); will-change: transform; animation: mc-spin 1s steps(60) infinite; }
+.ssh-mark.pending::before { content: ''; box-sizing: border-box; width: var(--swatch-size); height: var(--swatch-size); border: var(--spinner-stroke) solid var(--surface-track); border-radius: 50%; }
+.ssh-mark.done { background: var(--status-ok-soft); color: var(--status-ok); }
+.ssh-mark.failed { background: var(--status-danger-soft); color: var(--status-danger); }
+.ssh-mark.stopped { background: var(--surface-track); color: var(--text-secondary); }
+/* The current phase: a thin ring with an accent arc that turns (transform only; static with reduced motion, paused while the
+   window is not on screen). */
+.ssh-mark.active { border: var(--spinner-stroke) solid var(--surface-track); }
+.ssh-mark.active::after { content: ''; position: absolute; inset: calc(-1 * var(--spinner-stroke)); border-radius: 50%; border: var(--spinner-stroke) solid transparent; border-top-color: var(--accent); will-change: transform; animation: mc-spin var(--dur-spin) steps(60) infinite; }
+html[data-window-shown='false'] .ssh-mark.active::after { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) {
-  .ssh-mark.active::after { animation: none; border-right-color: var(--btn-primary-bg); }
+  .ssh-mark.active::after { animation: none; border-right-color: var(--accent); }
   .ssh-panel { animation: none; }
 }
 
-.ssh-panel-status { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 10px; min-width: 0; padding: 9px 12px; }
-.ssh-panel-status-text { display: flex; flex: 1 1 110px; flex-direction: column; gap: 3px; min-width: 0; overflow-wrap: break-word; }
-.ssh-panel-status-text strong { color: var(--text-2); font-size: 12px; font-weight: 500; }
-.ssh-connect.ended .ssh-panel-status-text strong { color: var(--text); font-weight: 600; }
-.ssh-connect-error { color: var(--text-2); font-size: 11.5px; line-height: 1.4; }
-.ssh-panel-status.failed .ssh-connect-error { color: var(--error); }
-.ssh-clock { flex: none; color: var(--muted); font-family: "Cascadia Mono", "Cascadia Code", Consolas, Menlo, "SFMono-Regular", monospace; font-size: 11px; font-variant-numeric: tabular-nums; line-height: 18px; }
+.ssh-panel-status { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-2) var(--space-4); min-width: 0; padding: var(--space-4) var(--space-5); }
+.ssh-panel-status-text { display: flex; flex: 1 1 110px; flex-direction: column; gap: var(--space-1); min-width: 0; overflow-wrap: break-word; }
+.ssh-panel-status-text strong { color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.ssh-connect.ended .ssh-panel-status-text strong { color: var(--text-primary); font-weight: var(--weight-semibold); }
+.ssh-connect-error { color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.4; }
+.ssh-panel-status.failed .ssh-connect-error { color: var(--status-danger); }
+.ssh-clock { flex: none; color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-xs); font-variant-numeric: tabular-nums; line-height: 18px; }
 
-.ssh-panel .ssh-banner { margin: 0; max-height: 96px; padding: 8px 12px; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: var(--bg-1); }
-.ssh-connect-prompt { padding: 12px; background: var(--bg-3); }
-/* The buttons of a login or host key question sit at the right end, like those of the footer bar below (1.0.7). */
+.ssh-banner { max-height: 96px; margin: 0; padding: var(--space-4) var(--space-5); overflow: auto; background: var(--surface-sidebar); color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-xs); white-space: pre-wrap; }
+.ssh-connect-prompt { padding: var(--space-5); }
+/* The buttons of a login or host key question sit at the right end, like those of the footer bar below. */
 .ssh-connect-prompt .ssh-actions { justify-content: flex-end; }
-.ssh-connect.danger .ssh-connect-prompt { background: color-mix(in srgb, #ef4444 6%, var(--bg-3)); }
-.ssh-connect-log { display: flex; flex-direction: column; gap: 2px; max-height: 140px; margin: 0; padding: 8px 12px; overflow: auto; list-style: none; background: var(--bg-1); font-family: "Cascadia Mono", "Cascadia Code", Consolas, Menlo, "SFMono-Regular", "Courier New", monospace; font-size: 11px; line-height: 1.5; user-select: text; }
-.ssh-connect-log li { display: flex; gap: 8px; min-width: 0; color: var(--text-2); }
+.ssh-connect.danger .ssh-connect-prompt { background: var(--status-danger-soft); }
+.ssh-connect-log { display: flex; flex-direction: column; gap: var(--space-1); max-height: 140px; margin: 0; padding: var(--space-4) var(--space-5); overflow: auto; background: var(--surface-sidebar); font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.5; list-style: none; user-select: text; }
+.ssh-connect-log li { display: flex; gap: var(--space-4); min-width: 0; color: var(--text-secondary); }
 .ssh-connect-log li span { min-width: 0; overflow-wrap: anywhere; }
-.ssh-connect-log time { flex: none; color: var(--muted); }
-.ssh-connect-log li.ok span { color: var(--btn-primary-bg); }
-.ssh-connect-log li.error span { color: var(--error); }
-.ssh-panel-note { margin: 0; padding: 10px 12px; color: var(--muted); font-size: 11.5px; line-height: 1.45; overflow-wrap: anywhere; }
-.ssh-panel > .ssh-panel-note:first-child { color: var(--text-2); }
+.ssh-connect-log time { flex: none; color: var(--text-muted); }
+.ssh-connect-log li.ok span { color: var(--status-ok); }
+.ssh-connect-log li.error span { color: var(--status-danger); }
+.ssh-panel-note { margin: 0; padding: var(--space-5); color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.45; overflow-wrap: anywhere; }
 /* The footer bar: the buttons at its end, the primary one last. */
-.ssh-connect-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; padding: 8px 10px; background: var(--bg-1); }
+.ssh-connect-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); padding: var(--space-4); background: var(--surface-sidebar); }
 
 /* A small grid cell: the panel fills the cell without its frame and every row gets tighter. */
 @container (max-width: 340px) or (max-height: 300px) {
   .ssh-frame { padding: 0; }
-  .ssh-panel { --ssh-mark: 14px; max-width: none; margin: 0 0 auto; border: 0; border-radius: 0; background: var(--card-bg); animation: none; }
-  .ssh-panel-head { gap: 8px; padding: 7px 8px; }
-  .ssh-chip { width: 22px; height: 22px; border-radius: 5px; font-size: 10px; }
-  .ssh-panel-name strong { font-size: 12px; }
-  .ssh-connect-logs-toggle span { display: none; }
-  .ssh-phases { padding: 6px 8px; }
-  .ssh-phase { gap: 7px; min-height: 20px; font-size: 11.5px; }
-  .ssh-panel-status { padding: 6px 8px; }
-  .ssh-panel-status-text strong { font-size: 11.5px; }
-  .ssh-connect-prompt { padding: 8px; }
-  .ssh-connect-log { max-height: 80px; padding: 6px 8px; }
+  .ssh-panel { --ssh-mark: var(--icon-md); max-width: none; margin: 0 0 auto; border: 0; border-radius: 0; animation: none; }
+  .ssh-panel-head { padding: var(--space-3) var(--space-4); }
+  .ssh-chip { width: var(--control-h-sm); height: var(--control-h-sm); border-radius: var(--radius-xs); }
+  .ssh-panel-name strong { font-size: var(--text-sm); }
+  .ssh-connect-logs-toggle > .ui-button__label { display: none; }
+  .ssh-phases, .ssh-panel-status { padding: var(--space-3) var(--space-4); }
+  .ssh-phase { gap: var(--space-3); min-height: 20px; }
+  .ssh-connect-prompt { padding: var(--space-4); }
+  .ssh-connect-log { max-height: 80px; padding: var(--space-3) var(--space-4); }
   .ssh-connect-log time { display: none; }
-  .ssh-panel .ssh-banner { max-height: 48px; padding: 6px 8px; }
-  .ssh-panel-note { padding: 6px 8px; }
-  .ssh-connect-actions { padding: 6px 8px; }
+  .ssh-banner { max-height: 48px; padding: var(--space-3) var(--space-4); }
+  .ssh-panel-note { padding: var(--space-3) var(--space-4); }
+  .ssh-connect-actions { padding: var(--space-3) var(--space-4); }
 }
 /* A short cell: the checklist becomes one row of marks (the status line below names the phase). */
 @container (max-height: 300px) {
-  .ssh-phases { flex-direction: row; align-items: center; gap: 5px; }
-  .ssh-phase { flex: none; min-height: 16px; }
+  .ssh-phases { flex-direction: row; align-items: center; gap: var(--space-2); }
+  .ssh-phase { flex: none; min-height: var(--icon-lg); }
   .ssh-phase-label, .ssh-phase-time { display: none; }
-  .ssh-phase.session { margin: 0 0 0 4px; padding: 0 0 0 9px; border-top: 0; border-left: 1px dashed var(--border-2); }
+  .ssh-phase.session { margin: 0 0 0 var(--space-2); padding: 0 0 0 var(--space-4); border-top: 0; border-left: 1px dashed var(--border-subtle); }
 }
 /* A narrow cell: the buttons share the width (one under the other when they do not fit). */
 @container (max-width: 260px) {
-  .ssh-connect-actions .btn { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ssh-connect-actions > .ui-button { flex: 1 1 auto; }
   .ssh-phase-time { display: none; }
 }
 @container (max-width: 190px) {
@@ -115,8 +107,8 @@
 }
 /* A very short cell: the header, the status and the buttons are what counts (the log toggle still opens the details). */
 @container (max-height: 220px) {
-  .ssh-phases, .ssh-clock, .ssh-panel .ssh-banner { display: none; }
-  .ssh-panel-head { padding-block: 5px; }
+  .ssh-phases, .ssh-clock, .ssh-banner { display: none; }
+  .ssh-panel-head { padding-block: var(--space-2); }
 }
 @container (max-height: 150px) {
   .ssh-panel-name span, .ssh-connect-error { display: none; }
@@ -124,15 +116,14 @@
 /* A maximized cell: a little more room around everything. */
 @container (min-width: 760px) and (min-height: 520px) {
   .ssh-panel { --ssh-mark: 18px; max-width: 460px; }
-  .ssh-panel-head { padding: 12px 12px 12px 14px; }
-  .ssh-chip { width: 30px; height: 30px; border-radius: 7px; font-size: 12px; }
-  .ssh-panel-name strong { font-size: 13.5px; }
-  .ssh-phases { gap: 4px; padding: 10px 14px; }
-  .ssh-phase { font-size: 12.5px; min-height: 24px; }
-  .ssh-panel-status { padding: 11px 14px; }
-  .ssh-panel-status-text strong { font-size: 12.5px; }
-  .ssh-connect-log { max-height: 220px; padding: 8px 14px; }
-  .ssh-connect-actions { padding: 9px 12px; }
+  .ssh-panel-head { padding: var(--space-5) var(--space-5) var(--space-5) var(--space-6); }
+  .ssh-chip { width: var(--control-h-lg); height: var(--control-h-lg); font-size: var(--text-sm); }
+  .ssh-panel-name strong { font-size: var(--text-lg); }
+  .ssh-phases { gap: var(--space-2); padding: var(--space-5) var(--space-6); }
+  .ssh-phase, .ssh-panel-status-text strong { font-size: var(--text-md); }
+  .ssh-panel-status { padding: var(--space-5) var(--space-6); }
+  .ssh-connect-log { max-height: 220px; padding: var(--space-4) var(--space-6); }
+  .ssh-connect-actions { padding: var(--space-4) var(--space-5); }
 }
 /* A host key or login question needs the room in a grid cell: the checklist steps aside while it is open (the status line stays). */
 @container (max-height: 520px) {

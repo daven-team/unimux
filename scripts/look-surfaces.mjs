@@ -258,7 +258,7 @@ async function openFindBar(page) {
 /** The sample tables of the scratch Postgres and SQLite databases. */
 const LOOK_TABLE = "CREATE TABLE products (id int PRIMARY KEY, name text NOT NULL, stock int, note text); INSERT INTO products VALUES (1, 'Desk lamp', 12, NULL), (2, 'Wall shelf', 4, 'last pieces'), (3, 'Office chair', 31, NULL);";
 
-/** Starts a local test server of scripts/ and answers its port. It never holds the check open and dies with it (only its own PID). */
+/** Starts a local test server of scripts/ and answers its JSON line (port, password). It never holds the check open and dies with it (only its own PID). */
 async function startServer(script, args) {
   const child = spawn(process.execPath, [script, ...args], { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
   process.once('exit', () => { try { child.kill(); } catch { /* it already ended */ } });
@@ -270,13 +270,13 @@ async function startServer(script, args) {
   });
   child.stdout.destroy();
   child.unref();
-  return info.port;
+  return info;
 }
 
 /** The three saved connections of the database surfaces (made once per check run): Postgres, Redis and a SQLite file. */
 let databases = null;
 const lookDatabases = (page, ctx) => (databases ??= (async () => {
-  const [pg, redis] = await Promise.all([
+  const [{ port: pg }, { port: redis }] = await Promise.all([
     startServer('scripts/pg-test-server.mjs', ['--sql', LOOK_TABLE]),
     startServer('scripts/redis-test-server.mjs', ['--seed', '20']),
   ]);
@@ -324,6 +324,67 @@ async function openRedisKeys(page, ctx) {
   }
   await page.evaluate(`(window.__mc.redis.openRedisTab(${js(ids.redis)}, 'keys', 0), true)`);
   await waitFor(page, `!!document.querySelector(${js(`${tid('redis-browser')} ${tidStart('redis-key-')}`)})`, 30000, 'the Redis keys');
+  await settle(page);
+}
+
+// ── SSH and SFTP (plan 02 DS-6.5) ──
+
+/** The two saved hosts of the SSH surfaces: `web-1` serves a folder over SFTP, the key of `db-1` is never answered (`ssh-connect`). */
+const SSH_HOSTS = Object.freeze({ web: '5f0c2a51-7d1e-4b7a-8f46-0d9a4c1b7e21', db: '9b3e6d74-2c85-4f0b-a1d3-6e57c8f20a94' });
+let sshServers = null;
+const lookSshHosts = (page, ctx) => (sshServers ??= (async () => {
+  const remote = join(ctx.scratch, 'remote');
+  mkdirSync(join(remote, 'home', 'alice', 'site'), { recursive: true });
+  writeFileSync(join(remote, 'home', 'alice', 'readme.txt'), 'A scratch file for the palette check.\n');
+  const [web, db] = await Promise.all([
+    startServer('scripts/ssh-test-server.mjs', ['--sftp-root', remote, '--sftp-home', '/home/alice']),
+    startServer('scripts/ssh-test-server.mjs', []),
+  ]);
+  const host = (id, label, port, extra) => ({ id, label, address: '127.0.0.1', port, username: 'alice', createdAt: 1, updatedAt: 1, ...extra });
+  const hosts = [host(SSH_HOSTS.web, 'web-1', web.port, { color: '#3b82f6', tags: ['prod'] }), host(SSH_HOSTS.db, 'db-1', db.port, { group: 'Servers' })];
+  await page.evaluate(`(window.__mc.useStore.getState().update((s) => ({ ...s, sshHosts: ${js(hosts)}, sftp: { ...s.sftp, localPath: ${js(ctx.project)} } })), true)`);
+  return { password: web.password };
+})());
+
+/** Shows one section of the SSH view: hosts, keys, knownHosts or sftp. */
+async function openSshSection(page, ctx, section) {
+  await openApp(page);
+  const servers = await lookSshHosts(page, ctx);
+  const nav = `document.querySelector(${js(tid(`ssh-nav-${section}`))})`;
+  if (!(await page.evaluate(`!!${nav}`))) await page.evaluate(`(document.querySelector(${js(tid('rail-tile-ssh'))}).click(), true)`);
+  await waitFor(page, `!!${nav} && !${nav}.disabled`, 30000, 'the SSH view');
+  await page.evaluate(`(${nav}.click(), true)`);
+  await waitFor(page, `${nav}?.getAttribute('aria-selected') === 'true'`, 10000, `the SSH section ${section}`);
+  await settle(page);
+  return servers;
+}
+
+const REMOTE_ROW = `${tid('sftp-pane-remote')} ${tidStart('sftp-row-remote-')}`;
+
+/** The SFTP view with `web-1` connected (the first call signs in: the key once, the password of the test server). */
+async function openSftp(page, ctx) {
+  const { password } = await openSshSection(page, ctx, 'sftp');
+  if (!(await page.evaluate(`!!document.querySelector(${js(REMOTE_ROW)})`))) {
+    const pick = `document.querySelector(${js(`${tid('sftp-host-option')}[data-host-id="${SSH_HOSTS.web}"]`)})`;
+    await waitFor(page, `!!document.querySelector(${js(`${tid('sftp-connect')} button`)})`, 20000, 'the SFTP connect state');
+    await page.evaluate(`(document.querySelector(${js(`${tid('sftp-connect')} button`)}).click(), true)`);
+    await waitFor(page, `!!${pick}`, 10000, 'the host picker');
+    await page.evaluate(`(${pick}.click(), true)`);
+    const once = `document.querySelector(${js(`${tid('sftp-prompt')} ${tid('ssh-hostkey-once')}`)})`;
+    await waitFor(page, `!!${once}`, 20000, 'the host key question');
+    await page.evaluate(`(${once}.click(), true)`);
+    const field = `document.querySelector(${js(`${tid('sftp-prompt')} input[type=password]`)})`;
+    await waitFor(page, `!!${field}`, 20000, 'the password question');
+    await page.evaluate(`(() => {
+      const input = ${field};
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${js(password)});
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()`);
+    await settle(page);
+    await page.evaluate(`(document.querySelector(${js(`${tid('sftp-prompt')} button[type=submit]`)}).click(), true)`);
+  }
+  await waitFor(page, `!!document.querySelector(${js(REMOTE_ROW)}) && !!document.querySelector(${js(tidStart('sftp-row-local-'))})`, 30000, 'both SFTP panes');
   await settle(page);
 }
 
@@ -746,6 +807,82 @@ export const SURFACES = [
       await waitFor(page, `!!${key}`, 10000, 'the key user:1');
       await page.evaluate(`(${key}.click(), true)`);
       await waitFor(page, `!!document.querySelector(${js(tid('redis-value-key'))})`, 10000, 'the value of user:1');
+      await settle(page);
+    },
+  },
+  {
+    // Plan 02 DS-6.5: the saved hosts with their groups. A host colour is the user's.
+    id: 'ssh',
+    root: tid('ssh-view'),
+    async open(page, ctx) {
+      await openSshSection(page, ctx, 'hosts');
+      await waitFor(page, `document.querySelectorAll(${js(tidStart('ssh-tile-'))}).length === 2`, 10000, 'the two host tiles');
+      await settle(page);
+    },
+  },
+  {
+    // Plan 02 DS-6.5: the host editor in the details pane. The colour swatch shows the user's colour.
+    id: 'ssh-host-editor',
+    root: tid('ssh-detail'),
+    allow: ['.color-swatch'],
+    async open(page, ctx) {
+      await openSshSection(page, ctx, 'hosts');
+      const tile = `document.querySelector(${js(tid(`ssh-tile-${SSH_HOSTS.web}`))})`;
+      await waitFor(page, `!!${tile}`, 10000, 'the tile of web-1');
+      await page.evaluate(`(${tile}.parentElement.querySelector(${js(tid('ssh-host-edit'))}).click(), true)`);
+      await waitFor(page, `document.querySelector(${js(`${tid('ssh-detail')} [data-field=label]`)})?.value === 'web-1'`, 10000, 'the host editor');
+      await settle(page);
+    },
+  },
+  {
+    // Plan 02 DS-6.5: both file panes on the test server. The file marks keep their type colours (FileIcon.tsx).
+    id: 'sftp',
+    root: tid('sftp-view'),
+    allow: ['.file-type-icon', '.explorer-folder-icon'],
+    open: openSftp,
+  },
+  {
+    // Plan 02 DS-6.5: the permissions of a remote folder with the recursive part open.
+    id: 'dialog-sftp-permissions',
+    root: tid('dialog-sftp-permissions'),
+    async open(page, ctx) {
+      await openSftp(page, ctx);
+      const dialog = tid('dialog-sftp-permissions');
+      if (!(await page.evaluate(`!!document.querySelector(${js(dialog)})`))) {
+        const row = `document.querySelector(${js(tid('sftp-row-remote-site'))})`;
+        await page.evaluate(`(() => {
+          const b = ${row}.getBoundingClientRect();
+          ${row}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20, clientY: b.top + 8 }));
+          return true;
+        })()`);
+        const item = `[...document.querySelectorAll(${js(`${tid('context-menu')} ${tid('context-menu-item')}`)})].find((e) => e.textContent.startsWith('Permissions'))`;
+        await waitFor(page, `!!${item}`, 10000, 'the Permissions item');
+        await page.evaluate(`(${item}.click(), true)`);
+      }
+      await waitFor(page, `!!document.querySelector(${js(`${dialog} [data-field=recursive]`)})`, 10000, 'the permissions dialog');
+      await settle(page);
+      await sleep(200);
+    },
+    async check(page) {
+      const out = await checkDialog(page, 'dialog-sftp-permissions', '');
+      // Close it: the next surface expects no open dialog.
+      await page.evaluate(`(document.querySelector(${js(tid('dialog-sftp-permissions-cancel'))}).click(), true)`);
+      await waitFor(page, `!document.querySelector(${js(tid('dialog-sftp-permissions'))})`, 10000, 'the permissions dialog closed');
+      return out;
+    },
+  },
+  {
+    // Plan 02 DS-6.5: the connecting card of an SSH cell with its host key question. Last: it opens a grid of its own.
+    id: 'ssh-connect',
+    root: tid('ssh-card'),
+    async open(page, ctx) {
+      await openApp(page);
+      await lookSshHosts(page, ctx);
+      const question = `!!document.querySelector(${js(`${tid('ssh-card')} ${tid('ssh-hostkey-save')}`)})`;
+      if (!(await page.evaluate(question))) {
+        await page.evaluate(`(void window.__mc.actions.openTab('look', { cols: 1, rows: 1, areas: [{ col: 0, row: 0, colSpan: 1, rowSpan: 1 }] }, [{ profileId: 'shell', worktree: false, sshHostId: ${js(SSH_HOSTS.db)} }], 'db-1'), true)`);
+      }
+      await waitFor(page, question, 30000, 'the host key question in the card');
       await settle(page);
     },
   },

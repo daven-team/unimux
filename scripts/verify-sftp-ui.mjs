@@ -153,7 +153,7 @@ try {
   await app.click('[data-testid="rail-tile-ssh"]');
   await app.until(`!!document.querySelector('[data-testid="ssh-nav-sftp"]') && !document.querySelector('[data-testid="ssh-nav-sftp"]').disabled`, 'SFTP entry enabled');
   await app.click('[data-testid="ssh-nav-sftp"]');
-  await app.until(`!!document.querySelector('[data-testid="sftp-view"] [data-testid="sftp-connect"]') && document.querySelector('[data-testid="sftp-connect"] h3').textContent === 'Połącz z hostem'`, 'empty state');
+  await app.until(`!!document.querySelector('[data-testid="sftp-view"] [data-testid="sftp-connect"]') && document.querySelector('[data-testid="sftp-connect"] .ui-empty-state__title').textContent === 'Połącz z hostem'`, 'empty state');
   await app.until(hasRow('local', 'a.txt') + ` && ${hasRow('local', 'site')}`, 'local pane in the remembered folder');
   const localOrder = await ev(rowsOf('local'));
   if (localOrder[0] !== 'site') throw new Error(`folders first: ${localOrder}`);
@@ -395,14 +395,14 @@ try {
   await menu('remote', 'Uprawnienia…');
   await app.until(`!!document.querySelector('[data-testid="dialog-sftp-permissions"]')`, 'permissions dialog');
   await app.setValue('[data-testid="dialog-sftp-permissions"] input[data-field=octal]', '600');
-  await app.until(`document.querySelector('[data-testid="dialog-sftp-permissions"] [data-field=symbolic]').textContent === 'rw-------' && !document.querySelector('[data-testid="dialog-sftp-permissions"] tr[data-who=group] input').checked`, 'grid follows the digits');
+  await app.until(`document.querySelector('[data-testid="dialog-sftp-permissions"] [data-field=symbolic]').textContent === 'rw-------' && !document.querySelector('[data-testid="dialog-sftp-permissions"] tr[data-who=group] [role="checkbox"]').matches('[aria-checked="true"]')`, 'grid follows the digits');
   await shot99('perms-digits');
   await app.click('[data-testid="dialog-sftp-permissions-apply"]');
   await app.until(`!document.querySelector('[data-testid="dialog-sftp-permissions"]') && ${permOf('remote', 'readme.txt')} === '-rw-------'`, 'chmod 600');
   await clickRow('remote', 'readme.txt');
   await menu('remote', 'Uprawnienia…');
   await app.until(`document.querySelector('[data-testid="dialog-sftp-permissions"] input[data-field=octal]')?.value === '600'`, 'dialog shows 600');
-  await app.click('[data-testid="dialog-sftp-permissions"] tr[data-who=group] td:nth-of-type(1) input');
+  await app.click('[data-testid="dialog-sftp-permissions"] tr[data-who=group] td:nth-of-type(1) [role="checkbox"]');
   await app.until(`document.querySelector('[data-testid="dialog-sftp-permissions"] input[data-field=octal]').value === '640'`, 'digits follow the grid');
   await shot99('perms-grid');
   await app.click('[data-testid="dialog-sftp-permissions-apply"]');

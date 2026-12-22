@@ -12,8 +12,8 @@ import { useI18n } from '../../i18n';
 import { askChoice, toast, update, useStore } from '../../store';
 import { useSshStore } from '../../sshStore';
 import { showSshDetail } from '../../ssh';
+import { Button, Input } from '../../ui';
 import { IconInput, KeyField, PasswordField } from './CredentialFields';
-import { IUser } from './sshIcons';
 
 export function IdentityEditor({ identityId }: { identityId?: string }) {
   const { tr } = useI18n();
@@ -69,11 +69,11 @@ export function IdentityEditor({ identityId }: { identityId?: string }) {
       <h2 data-testid="ssh-detail-title">{identity ? identity.label : tr('Nowa tożsamość')}</h2>
       <section className="ssh-he-card" aria-label={tr('Tożsamość')}>
         <h3>{tr('Tożsamość')}</h3>
-        <input className="input" data-field="identityLabel" value={draft.label} maxLength={80} placeholder={tr('Etykieta')} aria-label={tr('Etykieta')} autoFocus={!identity}
-          onChange={(e) => set({ label: e.target.value })} />
-        <IconInput icon={<IUser />}>
-          <input className="input" data-field="identityUsername" value={draft.username} maxLength={64} spellCheck={false} autoComplete="off" placeholder={tr('Użytkownik')} aria-label={tr('Użytkownik')}
-            onChange={(e) => set({ username: e.target.value })} />
+        <Input data-field="identityLabel" value={draft.label} maxLength={80} placeholder={tr('Etykieta')} aria-label={tr('Etykieta')} autoFocus={!identity}
+          onChange={(value) => set({ label: value })} />
+        <IconInput icon="user">
+          <Input data-field="identityUsername" value={draft.username} maxLength={64} autoComplete="off" placeholder={tr('Użytkownik')} aria-label={tr('Użytkownik')}
+            onChange={(value) => set({ username: value })} />
         </IconInput>
         {error && <div className="ssh-error" role="alert">{tr(error)}</div>}
         <PasswordField value={password} onChange={setPassword} saved={saved} locked={locked} cleared={clearSaved} onClear={() => setClearSaved(true)} disabled={readOnly} />
@@ -83,14 +83,14 @@ export function IdentityEditor({ identityId }: { identityId?: string }) {
         <section className="ssh-he-card" aria-label={tr('Hosty używające tożsamości')}>
           <h3>{tr('Hosty używające tożsamości')}</h3>
           <ul className="ssh-list">
-            {using.map((h) => <li key={h.id}><button type="button" className="btn small ghost" onClick={() => showSshDetail({ kind: 'host', hostId: h.id })}>{h.label}</button></li>)}
+            {using.map((h) => <li key={h.id}><Button variant="ghost" size="sm" onClick={() => showSshDetail({ kind: 'host', hostId: h.id })}>{h.label}</Button></li>)}
           </ul>
         </section>
       )}
       <div className="ssh-actions">
-        <button type="submit" data-testid="ssh-editor-primary" className="btn primary">{tr('Zapisz')}</button>
+        <Button variant="primary" type="submit" testId="ssh-editor-primary">{tr('Zapisz')}</Button>
         <span className="grow" />
-        {identity && <button type="button" className="btn danger" onClick={() => void remove()}>{tr('Usuń tożsamość')}</button>}
+        {identity && <Button variant="danger" onClick={() => void remove()}>{tr('Usuń tożsamość')}</Button>}
       </div>
     </form>
   );

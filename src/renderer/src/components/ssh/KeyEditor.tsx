@@ -11,6 +11,7 @@ import { useI18n } from '../../i18n';
 import { askChoice, toast, useStore } from '../../store';
 import { useSshStore } from '../../sshStore';
 import { showSshDetail } from '../../ssh';
+import { Button, Callout, Checkbox, Field, Input, Textarea } from '../../ui';
 
 /** How long a revealed private key stays on screen. */
 export const REVEAL_MS = 2 * 60_000;
@@ -67,15 +68,15 @@ export function KeyEditor({ keyId }: { keyId: string }) {
   return (
     <div data-testid="ssh-editor" className="ssh-editor">
       <h2 data-testid="ssh-detail-title">{key.label}</h2>
-      {readOnly && <div data-testid="ssh-banner-warn" className="ssh-banner-warn">{tr(READ_ONLY_VAULT_HINT)}</div>}
+      {readOnly && <Callout tone="warning" testId="ssh-banner-warn">{tr(READ_ONLY_VAULT_HINT)}</Callout>}
       {key.locked && <div className="ssh-error">{tr('Nie można odczytać tego sekretu na tym komputerze. Usuń go i dodaj ponownie.')}</div>}
       {key.ephemeral && <div className="ssh-card-hint">{tr('do zamknięcia aplikacji')}</div>}
       {error && <div className="ssh-error" role="alert">{error}</div>}
       <div className="ssh-section">
-        <label className="ssh-field"><span>{tr('Etykieta')}</span>
-          <input className="input" value={label} maxLength={80} disabled={readOnly} onChange={(e) => setLabel(e.target.value)} onFocus={() => { labelFocused.current = true; }} onBlur={() => { labelFocused.current = false; saveLabel(); }}
+        <Field label={tr('Etykieta')}>
+          <Input value={label} maxLength={80} disabled={readOnly} onChange={setLabel} onFocus={() => { labelFocused.current = true; }} onBlur={() => { labelFocused.current = false; saveLabel(); }}
             onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
-        </label>
+        </Field>
         <dl data-testid="ssh-facts" className="ssh-facts">
           <dt>{tr('Typ')}</dt><dd>{key.type}</dd>
           <dt>{tr('Rozmiar')}</dt><dd>{key.bits}</dd>
@@ -84,40 +85,40 @@ export function KeyEditor({ keyId }: { keyId: string }) {
         </dl>
       </div>
       <div className="ssh-section">
-        <div className="ssh-field"><span>{tr('Klucz publiczny')}</span>
+        <div className="ssh-field"><span className="ssh-field-label">{tr('Klucz publiczny')}</span>
           <pre data-testid="ssh-public-key" className="ssh-public">{key.publicKey}</pre>
-          <div className="ssh-row"><button type="button" className="btn" onClick={copyPublic}>{tr('Kopiuj klucz publiczny')}</button></div>
+          <div className="ssh-row"><Button onClick={copyPublic}>{tr('Kopiuj klucz publiczny')}</Button></div>
         </div>
       </div>
       <PrivateKeySection keyInfo={key} readOnly={readOnly} onExport={() => void exportKey()} />
       <div className="ssh-section">
-        <div className="ssh-field"><span>{tr('Certyfikat')}</span>
+        <div className="ssh-field"><span className="ssh-field-label">{tr('Certyfikat')}</span>
           {key.certificate && <span className="ssh-card-hint">{tr('Certyfikat jest zapisany, ale logowanie certyfikatem nie jest jeszcze obsługiwane')}</span>}
           {key.certificate && <pre data-testid="ssh-public-key" className="ssh-public">{key.certificate}</pre>}
           {!readOnly && <>
-            <textarea className="input mono" rows={2} value={certificate} spellCheck={false} onChange={(e) => setCertificate(e.target.value)} />
+            <Textarea className="ssh-mono-input" rows={2} aria-label={tr('Certyfikat')} value={certificate} spellCheck={false} onChange={setCertificate} />
             <div className="ssh-row">
-              <button type="button" className="btn" disabled={!certificate.trim()} onClick={() => void change(window.mc.ssh.updateKey({ id: key.id, certificate: certificate.trim() })).then((ok) => ok && setCertificate(''))}>{tr('Zastąp certyfikat')}</button>
-              {key.certificate && <button type="button" className="btn" onClick={() => void change(window.mc.ssh.updateKey({ id: key.id, certificate: null }))}>{tr('Usuń certyfikat')}</button>}
+              <Button disabled={!certificate.trim()} onClick={() => void change(window.mc.ssh.updateKey({ id: key.id, certificate: certificate.trim() })).then((ok) => ok && setCertificate(''))}>{tr('Zastąp certyfikat')}</Button>
+              {key.certificate && <Button onClick={() => void change(window.mc.ssh.updateKey({ id: key.id, certificate: null }))}>{tr('Usuń certyfikat')}</Button>}
             </div>
           </>}
         </div>
-        {key.encrypted && !readOnly && <div className="ssh-field"><span>{tr('Hasło klucza')}</span>
+        {key.encrypted && !readOnly && <div className="ssh-field"><span className="ssh-field-label">{tr('Hasło klucza')}</span>
           {key.passphraseSaved
-            ? <div className="ssh-row"><button type="button" className="btn" onClick={() => void change(window.mc.ssh.updateKey({ id: key.id, passphrase: { forget: true } }))}>{tr('Zapomnij zapisane hasło')}</button></div>
-            : <div className="ssh-row"><input className="input grow" type="password" autoComplete="off" value={passphrase} maxLength={1024} onChange={(e) => setPassphrase(e.target.value)} />
-                <button type="button" className="btn" disabled={!passphrase || key.locked} onClick={() => { const value = passphrase; setPassphrase(''); void change(window.mc.ssh.updateKey({ id: key.id, passphrase: { save: value } })); }}>{tr('Zapisz hasło klucza')}</button></div>}
+            ? <div className="ssh-row"><Button onClick={() => void change(window.mc.ssh.updateKey({ id: key.id, passphrase: { forget: true } }))}>{tr('Zapomnij zapisane hasło')}</Button></div>
+            : <div className="ssh-row"><Input className="grow" type="password" autoComplete="off" aria-label={tr('Hasło klucza')} value={passphrase} maxLength={1024} onChange={setPassphrase} />
+                <Button disabled={!passphrase || key.locked} onClick={() => { const value = passphrase; setPassphrase(''); void change(window.mc.ssh.updateKey({ id: key.id, passphrase: { save: value } })); }}>{tr('Zapisz hasło klucza')}</Button></div>}
         </div>}
-        <div className="ssh-field"><span>{tr('Hosty używające klucza')}</span>
-          {hosts.length ? <ul className="ssh-list">{hosts.map((h) => <li key={h.id}><button type="button" className="btn small ghost" onClick={() => showSshDetail({ kind: 'host', hostId: h.id })}>{h.label}</button></li>)}</ul> : <span className="ssh-card-hint">-</span>}
+        <div className="ssh-field"><span className="ssh-field-label">{tr('Hosty używające klucza')}</span>
+          {hosts.length ? <ul className="ssh-list">{hosts.map((h) => <li key={h.id}><Button variant="ghost" size="sm" onClick={() => showSshDetail({ kind: 'host', hostId: h.id })}>{h.label}</Button></li>)}</ul> : <span className="ssh-card-hint">-</span>}
         </div>
-        {keyIdentities.length > 0 && <div className="ssh-field ssh-key-identities"><span>{tr('Tożsamości używające klucza')}</span>
-          <ul className="ssh-list">{keyIdentities.map((i) => <li key={i.id}><button type="button" className="btn small ghost" onClick={() => showSshDetail({ kind: 'identity', identityId: i.id })}>{i.label}</button></li>)}</ul>
+        {keyIdentities.length > 0 && <div className="ssh-field"><span className="ssh-field-label">{tr('Tożsamości używające klucza')}</span>
+          <ul className="ssh-list">{keyIdentities.map((i) => <li key={i.id}><Button variant="ghost" size="sm" onClick={() => showSshDetail({ kind: 'identity', identityId: i.id })}>{i.label}</Button></li>)}</ul>
         </div>}
       </div>
       {!readOnly && <div className="ssh-actions">
         <span className="grow" />
-        <button type="button" className="btn danger" onClick={() => void remove()}>{tr('Usuń klucz')}</button>
+        <Button variant="danger" onClick={() => void remove()}>{tr('Usuń klucz')}</Button>
       </div>}
     </div>
   );
@@ -195,39 +196,39 @@ function PrivateKeySection({ keyInfo, readOnly, onExport }: { keyInfo: SshKeyInf
 
   return (
     <div className="ssh-section ssh-private">
-      <div className="ssh-field"><span>{tr('Klucz prywatny')}</span>
+      <div className="ssh-field"><span className="ssh-field-label">{tr('Klucz prywatny')}</span>
         {revealed === null ? (
           <div className="ssh-row ssh-row-wrap">
-            <button type="button" data-testid="ssh-reveal" className="btn ssh-reveal" disabled={keyInfo.locked} onClick={() => void reveal()}>{tr('Pokaż klucz prywatny')}</button>
-            <button type="button" className="btn" disabled={keyInfo.locked} onClick={onExport}>{tr('Zapisz klucz prywatny do pliku...')}</button>
-            {!replacing && <button type="button" data-testid="ssh-replace" className="btn ssh-replace" disabled={readOnly} title={readOnly ? tr(READ_ONLY_VAULT_HINT) : undefined} onClick={() => { setNotice(null); setReplacing(true); }}>{tr('Zastąp klucz prywatny')}</button>}
+            <Button testId="ssh-reveal" disabled={keyInfo.locked} onClick={() => void reveal()}>{tr('Pokaż klucz prywatny')}</Button>
+            <Button disabled={keyInfo.locked} onClick={onExport}>{tr('Zapisz klucz prywatny do pliku...')}</Button>
+            {!replacing && <Button testId="ssh-replace" disabled={readOnly} title={readOnly ? tr(READ_ONLY_VAULT_HINT) : undefined} onClick={() => { setNotice(null); setReplacing(true); }}>{tr('Zastąp klucz prywatny')}</Button>}
           </div>
         ) : (
           <>
-            <textarea ref={shownText} data-testid="ssh-private-text" className="input mono ssh-private-text" readOnly rows={8} wrap="off" spellCheck={false} autoComplete="off" value={revealed} aria-label={tr('Klucz prywatny')} />
+            <Textarea ref={shownText} testId="ssh-private-text" className="ssh-mono-input ssh-private-text" readOnly rows={8} wrap="off" autoComplete="off" value={revealed} onChange={() => {}} aria-label={tr('Klucz prywatny')} />
             {keyInfo.encrypted && <span className="ssh-card-hint">{tr('Klucz jest chroniony hasłem, więc pokazany tekst jest zaszyfrowany.')}</span>}
             <span className="ssh-card-hint">{tr('Klucz zniknie z ekranu po 2 minutach, a skopiowany klucz zniknie ze schowka po minucie.')}</span>
             <div className="ssh-row">
-              <button type="button" className="btn" onClick={copy}>{tr('Kopiuj')}</button>
-              <button type="button" data-testid="ssh-hide" className="btn ssh-hide" onClick={() => setRevealed(null)}>{tr('Ukryj klucz')}</button>
+              <Button onClick={copy}>{tr('Kopiuj')}</Button>
+              <Button testId="ssh-hide" onClick={() => setRevealed(null)}>{tr('Ukryj klucz')}</Button>
             </div>
           </>
         )}
       </div>
       {replacing && !readOnly && (
-        <div data-testid="ssh-replace-form" className="ssh-field ssh-replace-form"><span>{tr('Nowy klucz prywatny')}</span>
-          <textarea className="input mono" rows={6} spellCheck={false} autoComplete="off" value={text} onChange={(e) => setText(e.target.value)} />
-          <label className="ssh-field"><span>{tr('Hasło klucza (jeśli jest zaszyfrowany)')}</span>
-            <input className="input" type="password" autoComplete="off" value={passphrase} maxLength={1024} onChange={(e) => setPassphrase(e.target.value)} />
-          </label>
-          <label className="check"><input type="checkbox" checked={savePassphrase} disabled={!passphrase} onChange={(e) => setSavePassphrase(e.target.checked)} /> {tr('Zapisz hasło klucza')}</label>
+        <div data-testid="ssh-replace-form" className="ssh-field ssh-replace-form"><span className="ssh-field-label">{tr('Nowy klucz prywatny')}</span>
+          <Textarea className="ssh-mono-input" rows={6} spellCheck={false} autoComplete="off" aria-label={tr('Nowy klucz prywatny')} value={text} onChange={setText} />
+          <Field label={tr('Hasło klucza (jeśli jest zaszyfrowany)')}>
+            <Input type="password" autoComplete="off" value={passphrase} maxLength={1024} onChange={setPassphrase} />
+          </Field>
+          <Checkbox checked={savePassphrase} disabled={!passphrase} onChange={setSavePassphrase} label={tr('Zapisz hasło klucza')} />
           <div className="ssh-row">
-            <button type="button" data-testid="ssh-editor-primary" className="btn primary" disabled={!text.trim() || busy} onClick={() => void replace()}>{tr('Zastąp klucz prywatny')}</button>
-            <button type="button" className="btn" onClick={cancelReplace}>{tr('Anuluj')}</button>
+            <Button variant="primary" testId="ssh-editor-primary" disabled={!text.trim() || busy} onClick={() => void replace()}>{tr('Zastąp klucz prywatny')}</Button>
+            <Button onClick={cancelReplace}>{tr('Anuluj')}</Button>
           </div>
         </div>
       )}
-      {notice && <div data-testid={notice.warn ? 'ssh-banner-warn' : 'ssh-card-hint'} className={notice.warn ? 'ssh-banner-warn' : 'ssh-card-hint'} role="status">{notice.text}</div>}
+      {notice && <div role="status"><Callout tone={notice.warn ? 'warning' : 'ok'} testId={notice.warn ? 'ssh-banner-warn' : 'ssh-card-hint'}>{notice.text}</Callout></div>}
       {error && <div className="ssh-error" role="alert">{error}</div>}
     </div>
   );

@@ -3,6 +3,7 @@
 // and 1.0.5). Only an open shell shows the terminal. Both draw the same unimux panel (1.0.5).
 import { type SshHost, type SshPrompt, type SshSessionState } from '../../../../shared/ssh';
 import { useI18n } from '../../i18n';
+import { Button } from '../../ui';
 import { connectCell } from '../../ssh';
 import { connectCardShown } from '../../../../shared/sshConnect';
 import { SshConnectCard } from './SshConnectCard';
@@ -25,7 +26,7 @@ export function SshCellCard({ cellId, host, session, prompt }: { cellId: string;
       <div className="ssh-frame"><div className="ssh-panel">
         <p className="ssh-panel-note">{tr('Sesja SSH nie jest wznawiana po ponownym uruchomieniu aplikacji')}</p>
         <div data-testid="ssh-connect-actions" className="ssh-connect-actions">
-          <button data-testid="ssh-card-connect" className="btn small primary" autoFocus onClick={() => void connectCell(cellId)}>{tr('Połącz')}</button>
+          <Button testId="ssh-card-connect" variant="primary" size="sm" autoFocus onClick={() => void connectCell(cellId)}>{tr('Połącz')}</Button>
         </div>
       </div></div>
     </div>

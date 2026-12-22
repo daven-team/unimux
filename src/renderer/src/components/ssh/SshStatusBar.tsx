@@ -19,8 +19,7 @@ import { useSshStore } from '../../sshStore';
 import { toast, update, useStore } from '../../store';
 import { isWindowShown, onWindowShown } from '../../windowShown';
 import { openMenu, type MenuItem } from '../ContextMenu';
-import { ICheck } from '../icons';
-import { IEyeOff } from '../menuIcons';
+import { Icon } from '../../ui';
 import { OS_ICONS } from './osIcons';
 import './sshBar.css';
 
@@ -151,14 +150,14 @@ function Bar({ cell }: { cell: Cell }) {
     e.stopPropagation();
     const shownItems = shownBarItems(toggles);
     const entries: MenuItem[] = [
-      { label: tr('Ukryj pasek w tej komórce'), icon: <IEyeOff />, onClick: () => { update((st) => updateCell(st, cell.id, { sshBarHidden: true })); toast(tr('Pasek ukryty w tej komórce. Przywrócisz go w Ustawienia > SSH.')); } },
-      { label: tr('Ukryj pasek we wszystkich komórkach SSH'), icon: <IEyeOff />, onClick: () => update((st) => updateSettings(st, { sshStatusBar: false })) },
+      { label: tr('Ukryj pasek w tej komórce'), icon: <Icon name="eye-off" size={14} />, onClick: () => { update((st) => updateCell(st, cell.id, { sshBarHidden: true })); toast(tr('Pasek ukryty w tej komórce. Przywrócisz go w Ustawienia > SSH.')); } },
+      { label: tr('Ukryj pasek we wszystkich komórkach SSH'), icon: <Icon name="eye-off" size={14} />, onClick: () => update((st) => updateSettings(st, { sshStatusBar: false })) },
       { sep: true },
       { header: tr('Elementy paska') },
       ...SSH_BAR_ITEMS.map((item) => {
         const on = items.has(item);
         // The last item shown stays: hiding the whole bar has its own entries.
-        return { label: tr(BAR_ITEM_LABELS[item]), icon: on ? <ICheck /> : undefined, disabled: on && shownItems.length === 1, onClick: () => setBarItem(item, !on) };
+        return { label: tr(BAR_ITEM_LABELS[item]), icon: on ? <Icon name="check" size={14} /> : undefined, disabled: on && shownItems.length === 1, onClick: () => setBarItem(item, !on) };
       }),
     ];
     openMenu(e.clientX, e.clientY, entries);
@@ -170,7 +169,7 @@ function Bar({ cell }: { cell: Cell }) {
     switch (item) {
       case 'host': return <>
         {icon ? (
-          <svg data-testid="ssh-bar-logo" className="ssh-bar-logo" viewBox="0 0 24 24" aria-hidden="true" style={{ color: icon.color }}><path fill="currentColor" d={icon.path} /></svg>
+          <svg data-testid="ssh-bar-logo" data-brand-color="" className="ssh-bar-logo" viewBox="0 0 24 24" aria-hidden="true" style={{ color: icon.color }}><path fill="currentColor" d={icon.path} /></svg>
         ) : <IServer />}
         <span data-testid="ssh-bar-text" className="ssh-bar-text">{name}</span>
       </>;

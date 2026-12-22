@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import type { SshPrompt } from '../../../../shared/ssh';
 import { useI18n } from '../../i18n';
+import { Button, Checkbox } from '../../ui';
 import { promptReply, type PromptReply } from './promptReply';
 
 /**
@@ -22,10 +23,10 @@ export function HostKeyPrompt({ cellId, prompt, respond, safeFocus = false }: { 
         <p className="ssh-card-text">{tr('Ktoś może podszywać się pod ten serwer (atak man-in-the-middle) albo serwer został przeinstalowany.')}</p>
         <div className="ssh-kv"><span>{tr('Poprzedni odcisk')}</span>{prompt.knownFingerprints.map((f) => <code key={f} data-testid="ssh-fingerprint" className="ssh-fingerprint">{f}</code>)}</div>
         <div className="ssh-kv"><span>{tr('Nowy odcisk')}</span>{fingerprint}</div>
-        <label data-testid="ssh-prompt-confirm" className="check"><input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} /> {tr('Sprawdziłem nowy odcisk z administratorem serwera')}</label>
+        <Checkbox testId="ssh-prompt-confirm" checked={checked} onChange={setChecked} label={tr('Sprawdziłem nowy odcisk z administratorem serwera')} />
         <div className="ssh-actions">
-          <button className="btn small primary" autoFocus onClick={cancel}>{tr('Rozłącz')}</button>
-          <button data-testid="ssh-hostkey-replace" className="btn small danger" disabled={!checked} onClick={() => answer('replace')}>{tr('Zastąp zapisany klucz')}</button>
+          <Button variant="primary" size="sm" autoFocus onClick={cancel}>{tr('Rozłącz')}</Button>
+          <Button testId="ssh-hostkey-replace" variant="danger" size="sm" disabled={!checked} onClick={() => answer('replace')}>{tr('Zastąp zapisany klucz')}</Button>
         </div>
       </div>
     );
@@ -36,9 +37,9 @@ export function HostKeyPrompt({ cellId, prompt, respond, safeFocus = false }: { 
       {prompt.reason === 'newType' && <p className="ssh-card-text">{tr('Ten host ma już zapisany klucz innego typu ({types})', { types: prompt.knownTypes.join(', ') })}</p>}
       {fingerprint}
       <div className="ssh-actions">
-        <button data-testid="ssh-hostkey-save" className="btn small primary" autoFocus={!safeFocus} onClick={() => answer('save')}>{tr('Zaufaj i zapisz')}</button>
-        <button data-testid="ssh-hostkey-once" className="btn small" onClick={() => answer('once')}>{tr('Tylko tym razem')}</button>
-        <button className="btn small" autoFocus={safeFocus} onClick={cancel}>{tr('Anuluj')}</button>
+        <Button testId="ssh-hostkey-save" variant="primary" size="sm" autoFocus={!safeFocus} onClick={() => answer('save')}>{tr('Zaufaj i zapisz')}</Button>
+        <Button testId="ssh-hostkey-once" size="sm" onClick={() => answer('once')}>{tr('Tylko tym razem')}</Button>
+        <Button size="sm" autoFocus={safeFocus} onClick={cancel}>{tr('Anuluj')}</Button>
       </div>
     </div>
   );

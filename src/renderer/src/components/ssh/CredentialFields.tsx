@@ -8,17 +8,16 @@ import { useI18n } from '../../i18n';
 import { showSshDetail } from '../../ssh';
 import { useSshStore } from '../../sshStore';
 import { openMenuAt, type MenuItem } from '../ContextMenu';
-import { IKey, IPlus, IX } from '../icons';
-import { IEye, IEyeOff, IIdentity, IPassword, IUser } from './sshIcons';
+import { Button, Icon, IconButton, Input, type IconName } from '../../ui';
 
 const shortType = (type: string) => type.replace('ssh-', '').replace('ecdsa-sha2-nist', 'ecdsa-');
 const MASK = '••••••••';
 
 /** An input (or any field) with a muted icon on its left and optional buttons on its right. */
-export function IconInput({ icon, trailing, className, children }: { icon: ReactNode; trailing?: ReactNode; className?: string; children: ReactNode }) {
+export function IconInput({ icon, trailing, className, children }: { icon: IconName; trailing?: ReactNode; className?: string; children: ReactNode }) {
   return (
     <div className={`ssh-he-input${className ? ` ${className}` : ''}`}>
-      <span className="ssh-he-lead">{icon}</span>
+      <span className="ssh-he-lead"><Icon name={icon} size={14} /></span>
       {children}
       {trailing && <span className="ssh-he-trail">{trailing}</span>}
     </div>
@@ -37,17 +36,15 @@ export function PasswordField({ value, onChange, saved, locked, cleared, onClear
   const kept = saved && !cleared;
   return (
     <>
-      <IconInput icon={<IPassword />} trailing={<>
+      <IconInput icon="password" trailing={<>
         {kept && !value && !disabled && (
-          <button type="button" className="ssh-he-icon-btn" aria-label={tr('Usuń zapisane hasło')} title={tr('Usuń zapisane hasło')} onClick={onClear}><IX /></button>
+          <IconButton icon="close" size="sm" label={tr('Usuń zapisane hasło')} onClick={onClear} />
         )}
-        <button type="button" className="ssh-he-icon-btn" aria-label={tr(shown ? 'Ukryj hasło' : 'Pokaż hasło')} title={tr(shown ? 'Ukryj hasło' : 'Pokaż hasło')} aria-pressed={shown} onClick={() => setShown((v) => !v)}>
-          {shown ? <IEyeOff /> : <IEye />}
-        </button>
+        <IconButton icon={shown ? 'eye-off' : 'eye'} size="sm" label={tr(shown ? 'Ukryj hasło' : 'Pokaż hasło')} pressed={shown} onClick={() => setShown((v) => !v)} />
       </>}>
-        <input className="input" type={shown ? 'text' : 'password'} autoComplete="off" spellCheck={false} value={value} maxLength={1024} disabled={disabled}
+        <Input type={shown ? 'text' : 'password'} autoComplete="off" value={value} maxLength={1024} disabled={disabled}
           placeholder={kept ? MASK : tr('Hasło')} aria-label={kept ? `${tr('Hasło')} (${tr('Hasło zapisane')})` : tr('Hasło')} title={disabled ? tr(READ_ONLY_VAULT_HINT) : undefined}
-          onChange={(e) => onChange(e.target.value)} />
+          onChange={onChange} />
       </IconInput>
       {locked && !cleared && !value && <div className="ssh-error" role="alert">{tr('Nie można odczytać tego sekretu na tym komputerze. Usuń go i dodaj ponownie.')}</div>}
     </>
@@ -63,10 +60,10 @@ export function KeyField({ keyId, onChange }: { keyId?: string; onChange(keyId: 
   if (keyId) {
     return (
       <div className="ssh-he-chip">
-        <span className="ssh-he-lead"><IKey /></span>
+        <span className="ssh-he-lead"><Icon name="key" size={14} /></span>
         <span className="ssh-he-chip-text">{key ? key.label : tr('Klucz przypisany do hosta nie istnieje')}</span>
         {key && <span className="ssh-he-chip-meta">{shortType(key.type)}</span>}
-        <button type="button" className="ssh-he-icon-btn" aria-label={tr('Odłącz klucz')} title={tr('Odłącz klucz')} onClick={() => onChange(undefined)}><IX /></button>
+        <IconButton icon="close" size="sm" label={tr('Odłącz klucz')} onClick={() => onChange(undefined)} />
       </div>
     );
   }
@@ -76,9 +73,7 @@ export function KeyField({ keyId, onChange }: { keyId?: string; onChange(keyId: 
     ...(!readOnly ? [{ label: tr('Nowy klucz...'), onClick: () => showSshDetail({ kind: 'newKey' }) }] : []),
   ];
   return (
-    <button type="button" className="ssh-he-add" aria-haspopup="menu" onClick={(e) => { const list = items(); if (list.length) openMenuAt(e.currentTarget, list); }}>
-      <IPlus />{tr('Klucz SSH')}
-    </button>
+    <Button variant="ghost" size="sm" icon="plus" className="ssh-he-add" aria-haspopup="menu" onClick={(e) => { const list = items(); if (list.length) openMenuAt(e.currentTarget, list); }}>{tr('Klucz SSH')}</Button>
   );
 }
 
@@ -118,21 +113,21 @@ export function UsernameField({ value, onChange, onPick, identities, dataField =
   };
   return (
     <div className="ssh-he-combo">
-      <IconInput icon={<IUser />}>
-        <input className="input" data-field={dataField} value={value} spellCheck={false} autoComplete="off" maxLength={64}
+      <IconInput icon="user">
+        <Input data-field={dataField} value={value} autoComplete="off" maxLength={64}
           placeholder={tr('Użytkownik')} aria-label={tr('Użytkownik')}
           role="combobox" aria-autocomplete="list" aria-expanded={shown} aria-controls={shown ? listId : undefined}
           aria-activedescendant={shown && active >= 0 ? `${listId}-${active}` : undefined}
-          onChange={(e) => { onChange(e.target.value); setOpen(true); setActive(-1); }}
+          onChange={(value) => { onChange(value); setOpen(true); setActive(-1); }}
           onFocus={() => setOpen(true)} onBlur={() => { setOpen(false); setActive(-1); }} onKeyDown={onKeyDown} />
       </IconInput>
       {shown && (
         <ul className="ssh-he-suggest" role="listbox" id={listId} aria-label={tr('Tożsamości')}>
           {matches.map((identity, n) => (
-            <li key={identity.id} id={`${listId}-${n}`} role="option" aria-selected={n === active} className={n === active ? 'on' : undefined}
+            <li key={identity.id} id={`${listId}-${n}`} role="option" aria-selected={n === active}
               // The input keeps the focus (a blur would close the list before the click lands).
               onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setActive(n)} onClick={() => pick(identity)}>
-              <span className="ssh-he-lead"><IIdentity /></span>
+              <span className="ssh-he-lead"><Icon name="identity" size={14} /></span>
               <span className="ssh-he-suggest-text">
                 <span className="ssh-he-suggest-name">{identity.label}</span>
                 <span className="ssh-he-suggest-meta">{identity.username} · {tr(identityCredentialText(identityCredential(identity, saved ?? [], keyIds)))}</span>
@@ -150,10 +145,10 @@ export function IdentityChip({ identity, onDetach }: { identity: SshIdentity; on
   const { tr } = useI18n();
   return (
     <div className="ssh-he-chip ssh-he-identity" title={`${identity.label} · ${identity.username}`}>
-      <span className="ssh-he-lead"><IIdentity /></span>
+      <span className="ssh-he-lead"><Icon name="identity" size={14} /></span>
       <span className="ssh-he-chip-text">{identity.label}</span>
       <span className="ssh-he-chip-meta">{identity.username}</span>
-      <button type="button" className="ssh-he-icon-btn" aria-label={tr('Odłącz tożsamość')} title={tr('Odłącz tożsamość')} onClick={onDetach}><IX /></button>
+      <IconButton icon="close" size="sm" label={tr('Odłącz tożsamość')} onClick={onDetach} />
     </div>
   );
 }

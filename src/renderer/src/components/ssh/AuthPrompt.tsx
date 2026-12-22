@@ -1,7 +1,8 @@
 // Passphrase, password and keyboard-interactive prompts inside an SSH cell (spec 10.3). Fields are cleared on submit and unmount.
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { enterSubmitsPrompt, type SshPrompt, type SshVaultInfo } from '../../../../shared/ssh';
 import { useI18n } from '../../i18n';
+import { Button, Checkbox, Field, Input } from '../../ui';
 import { promptReply, type PromptReply } from './promptReply';
 
 type AuthKind = Extract<SshPrompt, { kind: 'passphrase' | 'password' | 'keyboard' | 'sudo' }>;
@@ -32,7 +33,7 @@ export function AuthPrompt({ cellId, prompt, storage, respond, safeFocus = false
     e.stopPropagation();
     const target = e.target as HTMLInputElement;
     if (e.key === 'Enter' && enterSubmitsPrompt(target)) { e.preventDefault(); submit(); }
-    // A checkbox would submit the form implicitly; a button keeps its own Enter (Anuluj cancels, Połącz submits).
+    // A button keeps its own Enter (Anuluj cancels, Połącz submits, the checkbox flips).
     else if (e.key === 'Enter' && target.tagName === 'INPUT') e.preventDefault();
     if (e.key === 'Escape') { e.preventDefault(); cancel(); }
   };
@@ -48,27 +49,27 @@ export function AuthPrompt({ cellId, prompt, storage, respond, safeFocus = false
       <div data-testid="ssh-card-title" className="ssh-card-title">{title}</div>
       {prompt.kind === 'keyboard' && prompt.instructions && <p className="ssh-card-text">{prompt.instructions}</p>}
       {prompt.kind !== 'keyboard' && prompt.retry && <div data-testid="ssh-error" className="ssh-error" role="alert">{tr(prompt.kind === 'passphrase' ? 'Nieprawidłowe hasło klucza' : prompt.kind === 'sudo' ? 'Nieprawidłowe hasło sudo' : 'Nieprawidłowe hasło')}</div>}
-      {fields.map((field, i) => (
-        <label key={i} className="ssh-field">
-          {field.text && <span>{field.text}</span>}
-          <input className="input" type={prompt.kind === 'keyboard' && field.echo ? 'text' : 'password'} autoComplete="off" spellCheck={false} autoFocus={!safeFocus && i === 0}
-            value={values[i] ?? ''} maxLength={1024} onChange={(e) => setValues((v) => v.map((x, j) => (j === i ? e.target.value : x)))} />
-        </label>
-      ))}
+      {fields.map((field, i) => {
+        const input = (
+          <Input type={prompt.kind === 'keyboard' && field.echo ? 'text' : 'password'} autoComplete="off" aria-label={field.text ? undefined : title} autoFocus={!safeFocus && i === 0}
+            value={values[i] ?? ''} maxLength={1024} onChange={(value) => setValues((v) => v.map((x, j) => (j === i ? value : x)))} />
+        );
+        return field.text ? <Field key={i} label={field.text}>{input}</Field> : <Fragment key={i}>{input}</Fragment>;
+      })}
       {prompt.kind === 'passphrase' && (
-        <label data-testid="ssh-prompt-remember" className="check"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> {tr('Pamiętaj do zamknięcia aplikacji')}</label>
+        <Checkbox testId="ssh-prompt-remember" checked={remember} onChange={setRemember} label={tr('Pamiętaj do zamknięcia aplikacji')} />
       )}
       {prompt.kind === 'password' && (
-        <label data-testid="ssh-prompt-remember" className="check" title={memoryOnly ? tr('Bezpieczne przechowywanie haseł jest niedostępne na tym komputerze - hasło zostanie zapamiętane tylko do zamknięcia aplikacji') : undefined}>
-          <input type="checkbox" disabled={!prompt.canSave} checked={remember} onChange={(e) => setRemember(e.target.checked)} /> {tr('Zapisz hasło')}
-          {memoryOnly && <span className="muted"> ({tr('do zamknięcia aplikacji')})</span>}
-        </label>
+        <span className="ssh-prompt-check" title={memoryOnly ? tr('Bezpieczne przechowywanie haseł jest niedostępne na tym komputerze - hasło zostanie zapamiętane tylko do zamknięcia aplikacji') : undefined}>
+          <Checkbox testId="ssh-prompt-remember" disabled={!prompt.canSave} checked={remember} onChange={setRemember}
+            label={<>{tr('Zapisz hasło')}{memoryOnly && <span className="ssh-dim"> ({tr('do zamknięcia aplikacji')})</span>}</>} />
+        </span>
       )}
       {prompt.kind === 'sudo' && <p className="ssh-card-hint">{tr('Hasło sudo nie jest zapisywane.')}</p>}
       <div className="ssh-actions">
-        <button type="submit" className="btn small primary">{tr('Połącz')}</button>
-        {prompt.kind === 'sudo' && prompt.canUseSaved && <button type="button" className="btn small" onClick={useSaved}>{tr('Użyj zapisanego hasła logowania')}</button>}
-        <button type="button" className="btn small" autoFocus={safeFocus} onClick={cancel}>{tr('Anuluj')}</button>
+        <Button type="submit" variant="primary" size="sm">{tr('Połącz')}</Button>
+        {prompt.kind === 'sudo' && prompt.canUseSaved && <Button size="sm" onClick={useSaved}>{tr('Użyj zapisanego hasła logowania')}</Button>}
+        <Button size="sm" autoFocus={safeFocus} onClick={cancel}>{tr('Anuluj')}</Button>
       </div>
     </form>
   );

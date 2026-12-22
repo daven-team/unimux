@@ -1,95 +1,18 @@
 /* SSH command autocomplete (SshAutocomplete.tsx): the suggestion popup and the ghost text over a terminal cell. Font family
    and size come from the terminal (set inline), so the suggestions line up with the typed command. */
-.ssh-ac {
-  position: absolute;
-  z-index: 10;
-  min-width: 220px;
-  max-width: min(640px, calc(100% - 8px));
-  overflow-x: hidden;
-  overflow-y: auto;
-  padding: 4px;
-  background: #191919;
-  border: 1px solid #343434;
-  border-radius: 7px;
-  box-shadow: 0 8px 28px #0008;
-  line-height: 1.45;
-}
-
-.ssh-ac-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 2px 8px;
-  border-radius: 4px;
-  color: #c8c8c8;
-  white-space: pre;
-  cursor: pointer;
-}
-
-.ssh-ac-item:hover { background: #262626; }
-.ssh-ac-item.sel { background: #1d2a40; color: #f0f0f0; }
-/* A folder on the server (path completion), coloured the way `ls` shows folders. */
-.ssh-ac-item.dir .ssh-ac-text { color: #7aa7f0; }
-.ssh-ac-item.dir.sel .ssh-ac-text { color: #a9c6f7; }
-
-.ssh-ac-kind {
-  flex: none;
-  width: 12px;
-  display: grid;
-  place-items: center;
-  color: var(--muted);
-}
-
-.ssh-ac-kind svg { width: 12px; height: 12px; }
+.ssh-ac { position: absolute; z-index: var(--z-sticky); box-sizing: border-box; min-width: 220px; max-width: min(640px, calc(100% - var(--space-4))); padding: var(--space-2); overflow-x: hidden; overflow-y: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-popover); box-shadow: var(--shadow-popover); line-height: 1.45; }
+.ssh-ac-item { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-1) var(--space-4); border-radius: var(--radius-xs); color: var(--text-primary); white-space: pre; cursor: pointer; }
+.ssh-ac-item:hover { background: var(--surface-hover); }
+.ssh-ac-item.sel, .ssh-ac-item.sel:hover { background: var(--accent-soft); }
+/* A folder on the server (path completion), told apart from the files like `ls` does it. */
+.ssh-ac-item.dir .ssh-ac-text { color: var(--status-waiting); }
+.ssh-ac-kind { flex: none; display: grid; place-items: center; width: var(--icon-sm); color: var(--text-secondary); }
 .ssh-ac-item.sel .ssh-ac-kind { color: var(--accent-text); }
-
-.ssh-ac-text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ssh-ac-text mark {
-  background: none;
-  color: var(--accent-text);
-  font-weight: 600;
-}
-
-.ssh-ac-label {
-  flex: 0 1 auto;
-  max-width: 40%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--muted);
-  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-  font-size: 11px;
-}
-
-.ssh-ac-foot {
-  margin-top: 3px;
-  padding: 4px 8px 1px;
-  border-top: 1px solid #ffffff0a;
-  color: var(--muted);
-  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-  font-size: 10.5px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+.ssh-ac-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ssh-ac-text mark { background: none; color: var(--accent-text); font-weight: var(--weight-semibold); }
+.ssh-ac-label { flex: 0 1 auto; max-width: 40%; overflow: hidden; color: var(--text-secondary); font-family: var(--font-ui); font-size: var(--text-xs); text-overflow: ellipsis; }
+.ssh-ac-foot { margin-top: var(--space-2); padding: var(--space-2) var(--space-4) 0; overflow: hidden; border-top: 1px solid var(--border-subtle); color: var(--text-muted); font-family: var(--font-ui); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
 
 /* Fish-style completion: the rest of the suggestion after the cursor, one character per terminal cell. */
-.ssh-ghost {
-  position: absolute;
-  z-index: 10;
-  display: flex;
-  pointer-events: none;
-  white-space: pre;
-  color: #6b6b6b;
-}
-
-.ssh-ghost > span {
-  flex: none;
-  width: var(--cell-w, 0.6em);
-  text-align: center;
-}
+.ssh-ghost { position: absolute; z-index: var(--z-sticky); display: flex; color: var(--text-muted); pointer-events: none; white-space: pre; }
+.ssh-ghost > span { flex: none; width: var(--cell-w, 0.6em); text-align: center; }

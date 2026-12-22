@@ -2,7 +2,7 @@
 // same mc.ssh calls as Settings > SSH. A read-only list (unreadable or newer file) says so and keeps every entry.
 import { knownHostsDescription, readOnlyStoreNote } from '../../../../shared/ssh';
 import { useI18n } from '../../i18n';
-import { IShield } from '../icons';
+import { Button, Callout, EmptyState } from '../../ui';
 import { useKnownHosts } from './useKnownHosts';
 
 export function KnownHostsView() {
@@ -13,13 +13,9 @@ export function KnownHostsView() {
     <>
       <div className="ssh-view-titlebar"><h2 className="ssh-view-title">{tr('Znane hosty')}</h2></div>
       <p className="ssh-view-description">{tr(knownHostsDescription(status?.knownHostsFile), { file: status?.knownHostsFile ?? '' })}</p>
-      {note && <div data-testid="ssh-banner-warn" className="ssh-banner-warn" role="alert">{tr(note, { file: status?.knownHostsFile ?? '' })}</div>}
+      {note && <div role="alert"><Callout tone="warning" testId="ssh-banner-warn">{tr(note, { file: status?.knownHostsFile ?? '' })}</Callout></div>}
       {known && !known.length && (
-        <div className="ssh-empty">
-          <span className="ssh-empty-icon"><IShield /></span>
-          <h3>{tr('Brak znanych hostów')}</h3>
-          <p>{tr('Klucz serwera trafia tutaj, gdy przy pierwszym połączeniu wybierzesz „Zaufaj i zapisz”.')}</p>
-        </div>
+        <EmptyState icon="shield" title={tr('Brak znanych hostów')} description={tr('Klucz serwera trafia tutaj, gdy przy pierwszym połączeniu wybierzesz „Zaufaj i zapisz”.')} />
       )}
       {!!known?.length && (
         <ul className="ssh-known-list" aria-label={tr('Znane hosty')}>
@@ -31,7 +27,7 @@ export function KnownHostsView() {
                 <span className="ssh-known-date">{k.addedAt ? tr('Dodano {date}', { date: new Date(k.addedAt).toLocaleDateString(language) }) : ''}</span>
               </div>
               <code data-testid="ssh-fingerprint" className="ssh-fingerprint">{k.fingerprint}</code>
-              <button className="btn small" disabled={readOnly} aria-label={tr('Usuń {host}', { host: k.display })} onClick={() => remove(k.id)}>{tr('Usuń')}</button>
+              <Button size="sm" disabled={readOnly} aria-label={tr('Usuń {host}', { host: k.display })} onClick={() => remove(k.id)}>{tr('Usuń')}</Button>
             </li>
           ))}
         </ul>

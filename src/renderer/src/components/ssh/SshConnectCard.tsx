@@ -10,9 +10,9 @@ import { removeCell } from '../../actions';
 import { connectContext, disconnectCell, reconnectCell } from '../../ssh';
 import { useSshConnectStore } from '../../sshConnectStore';
 import { useSshStore } from '../../sshStore';
+import { Button, Icon } from '../../ui';
 import { AuthPrompt } from './AuthPrompt';
 import { HostKeyPrompt } from './HostKeyPrompt';
-import { ILog, IMarkDone, IMarkFailed, IMarkStopped } from './sshIcons';
 import './sshConnect.css';
 
 const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
@@ -28,7 +28,7 @@ export function hostInitials(label: string): string {
 export function SshPanelHead({ host, children }: { host: SshHost; children?: ReactNode }) {
   return (
     <div className="ssh-panel-head">
-      <span className={`ssh-chip${host.color ? '' : ' uncolored'}`} style={host.color ? { background: host.color } : undefined} aria-hidden="true">{hostInitials(host.label)}</span>
+      <span className={`ssh-chip${host.color ? '' : ' uncolored'}`} data-user-color={host.color ? '' : undefined} style={host.color ? { background: host.color } : undefined} aria-hidden="true">{hostInitials(host.label)}</span>
       <div className="ssh-panel-name">
         <strong title={host.label}>{host.label}</strong>
         <span title={userAtEndpoint(host)}>{userAtEndpoint(host)}</span>
@@ -41,7 +41,7 @@ export function SshPanelHead({ host, children }: { host: SshHost; children?: Rea
 function Mark({ state }: { state: ConnectStepState }) {
   return (
     <span className={`ssh-mark ${state}`} aria-hidden="true">
-      {state === 'done' ? <IMarkDone /> : state === 'failed' ? <IMarkFailed /> : state === 'stopped' ? <IMarkStopped /> : null}
+      {state === 'done' ? <Icon name="check" size={12} /> : state === 'failed' ? <Icon name="close" size={12} /> : state === 'stopped' ? <Icon name="minus" size={12} /> : null}
     </span>
   );
 }
@@ -84,10 +84,10 @@ export function SshConnectCard({ cellId, host, session, prompt }: { cellId: stri
     <div data-testid="ssh-card" data-kind="connect" data-state={`${view.kind}${view.ended ? ' ended' : ''}${view.failed ? ' failed' : ''}${danger ? ' danger' : ''}`} className={`ssh-card ssh-connect is-${view.kind}${view.ended ? ' ended' : ''}${view.failed ? ' failed' : ''}${danger ? ' danger' : ''}`} role={prompt ? 'dialog' : 'group'} aria-label={host.label}>
       <div className="ssh-frame"><div className="ssh-panel">
         <SshPanelHead host={host}>
-          <button type="button" className={`btn small ghost ssh-connect-logs-toggle${logsOpen ? ' on' : ''}`} aria-expanded={logsOpen}
+          <Button variant="ghost" size="sm" icon="log" className="ssh-connect-logs-toggle" aria-expanded={logsOpen}
             title={tr(logsOpen ? 'Ukryj logi' : 'Pokaż logi')} onClick={() => useSshConnectStore.getState().toggleLogs(cellId)}>
-            <ILog /><span>{tr(logsOpen ? 'Ukryj logi' : 'Pokaż logi')}</span>
-          </button>
+            {tr(logsOpen ? 'Ukryj logi' : 'Pokaż logi')}
+          </Button>
         </SshPanelHead>
         <ol className="ssh-phases">
           {view.steps.map(({ id, state, label, ms }) => (
@@ -128,12 +128,12 @@ export function SshConnectCard({ cellId, host, session, prompt }: { cellId: stri
         )}
         {view.ended ? (
           <div data-testid="ssh-connect-actions" className="ssh-connect-actions">
-            <button type="button" className="btn small" onClick={() => void removeCell(cellId)}>{tr('Zamknij komórkę')}</button>
-            <button type="button" data-testid="ssh-card-reconnect" className="btn small primary" autoFocus onClick={() => void reconnectCell(cellId)}>{tr('Połącz ponownie')}</button>
+            <Button size="sm" onClick={() => void removeCell(cellId)}>{tr('Zamknij komórkę')}</Button>
+            <Button testId="ssh-card-reconnect" variant="primary" size="sm" autoFocus onClick={() => void reconnectCell(cellId)}>{tr('Połącz ponownie')}</Button>
           </div>
         ) : !prompt && (
           <div data-testid="ssh-connect-actions" className="ssh-connect-actions">
-            <button type="button" className="btn small" onClick={cancel}>{tr('Anuluj')}</button>
+            <Button size="sm" onClick={cancel}>{tr('Anuluj')}</Button>
           </div>
         )}
       </div></div>

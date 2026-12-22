@@ -7,22 +7,26 @@ import {
 import { updateSettings } from '../../../../shared/state';
 import { useI18n } from '../../i18n';
 import { update, useStore } from '../../store';
-import { ICheck } from '../icons';
-import { Select } from '../Select';
+import { sshCellTheme } from '../../terminals/sshCellTheme';
+import { CARD_BG } from '../../theme/tokens';
+import { Icon, Select } from '../../ui';
 import { SettingsGroup } from '../SettingRow';
 import './sshTheme.css';
 
 /** The strip under a preview: the six accent colours of the theme. */
 const PALETTE: ReadonlyArray<keyof TerminalPalette> = ['red', 'green', 'yellow', 'blue', 'magenta', 'cyan'];
 
+/** The background an SSH cell really gets for these choices: the default without a chosen theme sits on the cell surface. */
+const cellBackground = (hostTheme: unknown, globalTheme: unknown): string => sshCellTheme(hostTheme, globalTheme)?.colors.background ?? CARD_BG;
+
 /** A small picture of a terminal in the theme: a prompt with a command, some output, the cursor and the palette strip. */
-export function SshThemePreview({ theme, compact = false }: { theme: SshTheme; compact?: boolean }) {
+function SshThemePreview({ theme, background, compact = false }: { theme: SshTheme; background: string; compact?: boolean }) {
   const c = theme.colors;
   const line = (parts: Array<[string, number]>) => (
     <span className="ssh-theme-line">{parts.map(([color, width], i) => <span key={i} style={{ background: color, width: `${width}%` }} />)}</span>
   );
   return (
-    <span className={`ssh-theme-preview${compact ? ' compact' : ''}`} style={{ background: c.background }} aria-hidden="true">
+    <span className={`ssh-theme-preview${compact ? ' compact' : ''}`} style={{ background }} aria-hidden="true">
       {line([[c.green, 24], [c.blue, 14], [c.foreground, 32]])}
       {!compact && <>
         {line([[c.foreground, 64]])}
@@ -57,10 +61,10 @@ export function SshThemeSettings() {
         {SSH_THEMES.map((theme, index) => {
           const on = index === selected;
           return (
-            <button key={theme.id} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} className={`ssh-theme-tile${on ? ' on' : ''}`}
+            <button key={theme.id} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1}
               ref={(element) => { tiles.current[index] = element; }} onClick={() => choose(theme.id)} onKeyDown={(event) => onKeyDown(event, index)}>
-              <SshThemePreview theme={theme} />
-              <span className="ssh-theme-name"><span className="grow">{theme.name}</span>{on && <ICheck />}</span>
+              <SshThemePreview theme={theme} background={cellBackground(undefined, theme.id)} />
+              <span className="ssh-theme-name"><span className="grow">{theme.name}</span>{on && <Icon name="check" size={14} />}</span>
             </button>
           );
         })}
@@ -76,13 +80,13 @@ export function SshThemeSelect({ value, onChange }: { value: string | undefined;
   const setting = useStore((st) => st.s.settings.sshTheme);
   return (
     <div className="ssh-field">
-      <span id={labelId}>{tr('Motyw terminala')}</span>
+      <span id={labelId} className="ssh-field-label">{tr('Motyw terminala')}</span>
       <div className="ssh-row ssh-theme-select">
-        <Select className="select grow" aria-labelledby={labelId} value={hostThemeValue(value)} onChange={(e) => onChange(hostThemeFromValue(e.target.value))}>
+        <Select className="grow" aria-labelledby={labelId} value={hostThemeValue(value)} onChange={(e) => onChange(hostThemeFromValue(e.target.value))}>
           <option value={FOLLOW_GLOBAL_THEME} title={tr('Motyw dla wszystkich hostów zmienisz w Ustawienia > SSH.')}>{tr('Jak w ustawieniach ({name})', { name: sshThemeById(setting).name })}</option>
           {SSH_THEMES.map((theme) => <option key={theme.id} value={theme.id}>{theme.name}</option>)}
         </Select>
-        <SshThemePreview theme={resolveSshTheme(value, setting)} compact />
+        <SshThemePreview theme={resolveSshTheme(value, setting)} background={cellBackground(value, setting)} compact />
       </div>
     </div>
   );

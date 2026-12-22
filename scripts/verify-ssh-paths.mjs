@@ -54,7 +54,7 @@ try {
     await app.until(`!!document.querySelector('[data-testid="settings-nav"] [role=tab]')`, 'settings page');
     await app.click('[data-testid="settings-nav"] [role=tab]', 'SSH');
     await app.until(`!!document.querySelector('#settings-ssh-restore')`, 'restore switch');
-    check(await app.evaluate(`!document.querySelector('#settings-ssh-restore').checked`), 'the restore is off by default');
+    check(await app.evaluate(`document.querySelector('#settings-ssh-restore').getAttribute('aria-checked') === 'false'`), 'the restore is off by default');
     await app.click('#settings-ssh-restore');
     await app.until(`window.__mc.useStore.getState().s.settings.sshRestoreSessions === true`, 'restore on');
     await app.evaluate(`document.querySelector('#settings-ssh-path-complete').scrollIntoView({ block: 'center' }), true`);

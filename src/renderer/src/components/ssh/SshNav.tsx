@@ -1,16 +1,16 @@
 // The SSH mode navigation (0.9.2): Hosty, Klucze, Znane hosty and SFTP (0.9.8). In the side panel while the
 // SSH view is in front; `compact` is the segmented row at the top of the view when the side panel is folded.
-import { useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useRef, type KeyboardEvent } from 'react';
 import { railFocusTarget } from '../../../../shared/sidebarPanels';
 import { SSH_NAV, type SshNavEntry } from '../../../../shared/sshView';
 import { useI18n } from '../../i18n';
 import { selectSshSection } from '../../ssh';
 import { useSshStore } from '../../sshStore';
 import { useStore } from '../../store';
-import { IFolder, IKey, IServer, IShield } from '../icons';
+import { Icon, type IconName } from '../../ui';
 import './sshNav.css';
 
-const ICONS: Record<SshNavEntry['id'], () => ReactNode> = { hosts: IServer, keys: IKey, knownHosts: IShield, sftp: IFolder };
+const ICONS: Record<SshNavEntry['id'], IconName> = { hosts: 'server', keys: 'key', knownHosts: 'shield', sftp: 'folder' };
 const ARROWS: Record<string, string> = { ArrowRight: 'ArrowDown', ArrowLeft: 'ArrowUp' };
 
 export function SshNav({ compact = false }: { compact?: boolean }) {
@@ -33,15 +33,14 @@ export function SshNav({ compact = false }: { compact?: boolean }) {
   return (
     <div ref={list} data-testid="ssh-nav" className={`ssh-nav${compact ? ' compact' : ''}`} role="tablist" aria-orientation={compact ? 'horizontal' : 'vertical'} aria-label={tr('SSH')} onKeyDown={onKeyDown}>
       {SSH_NAV.map((entry) => {
-        const Icon = ICONS[entry.id];
         const on = entry.id === section;
         const count = counts[entry.id];
         return (
-          <button key={entry.id} type="button" role="tab" data-testid={`ssh-nav-${entry.id}`} data-section={entry.id} className={`ssh-nav-item${on ? ' on' : ''}`}
+          <button key={entry.id} type="button" role="tab" data-testid={`ssh-nav-${entry.id}`} data-section={entry.id}
             aria-selected={on} aria-controls={on ? 'ssh-section' : undefined} tabIndex={on ? 0 : -1} disabled={entry.disabled}
             title={tr(entry.label)}
             onClick={() => selectSshSection(entry.id)}>
-            <Icon />
+            <Icon name={ICONS[entry.id]} />
             <span className="ssh-nav-label">{tr(entry.label)}</span>
             {!compact && count !== undefined ? <span className="ssh-nav-count">{count}</span> : null}
           </button>

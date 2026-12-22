@@ -4,7 +4,7 @@
 // the SSH rail tile, the palette, "Edytuj host" and "Wszystkie hosty…" (Add and cell menus). It stays mounted while its tab is
 // open; the pane is "active" only while the view is on screen (D4: typed secrets go).
 // Host cards work like Termius: a click picks the card, a double-click or Enter connects, the pencil opens the editor.
-import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import { activeProject, activeTab, duplicateSshHost, updateSshHost } from '../../../../shared/state';
 import { existingSelection, filterHosts, groupHosts, parseFoldedGroups, userAtEndpoint, type SshHost } from '../../../../shared/ssh';
 import { identityCredential, identityCredentialText } from '../../../../shared/sshIdentity';
@@ -19,11 +19,10 @@ import { askChoice, askText, getS, setUi, update, useStore } from '../../store';
 import { useSshStore } from '../../sshStore';
 import { confirmRemoveSshHost, openHostInCell, openHostsAsGrid, showSshDetail } from '../../ssh';
 import { openMenu, openMenuAt, type MenuItem } from '../ContextMenu';
-import { IChevron, IEdit, IKey, IPlus, IServer, IX } from '../icons';
+import { Button, Callout, EmptyState, Icon, IconButton, SearchField } from '../../ui';
 import { HostEditor } from './HostEditor';
 import { IdentityEditor } from './IdentityEditor';
 import { KeyEditor } from './KeyEditor';
-import { IIdentity } from './sshIcons';
 import { KnownHostsView } from './KnownHostsView';
 import { NewKeyEditor } from './NewKeyEditor';
 import { PaneActive, PaneDirty, paneGuardOff, withoutPaneGuard } from './paneVisibility';
@@ -101,10 +100,10 @@ export function SshView() {
     if (useSshStore.getState().detail !== storedDetail) return;
     withoutPaneGuard(() => showSshDetail(null));
     if (!shown || shown.kind === 'newKey') return;
-    const selector = shown.kind === 'host' ? (shown.hostId ? `.ssh-tile[data-host-id="${shown.hostId}"]` : null)
-      : shown.kind === 'identity' ? (shown.identityId ? `.ssh-tile[data-identity-id="${shown.identityId}"]` : null)
-        : `.ssh-tile[data-key-id="${shown.keyId}"]`;
-    if (selector) requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());
+    const selector = shown.kind === 'host' ? (shown.hostId ? `[data-host-id="${shown.hostId}"]` : null)
+      : shown.kind === 'identity' ? (shown.identityId ? `[data-identity-id="${shown.identityId}"]` : null)
+        : `[data-key-id="${shown.keyId}"]`;
+    if (selector) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-testid="ssh-view"] ${selector}`)?.focus());
   };
   const onPaneKeyDown = (e: KeyboardEvent) => {
     if (e.key !== 'Escape' || e.defaultPrevented || !paneEscape(true, detail)) return;
@@ -132,7 +131,7 @@ export function SshView() {
       <div data-testid="ssh-view-main" className="ssh-view-main" onKeyDown={onKeyDown}>
         {/* With the side panel folded the view itself offers the sections. */}
         {collapsed && <SshNav compact />}
-        {vault?.storage === 'unavailable' && <div data-testid="ssh-banner-warn" className="ssh-banner-warn">{tr('Szyfrowanie systemowe jest niedostępne - klucze i hasła są trzymane tylko do zamknięcia aplikacji')}</div>}
+        {vault?.storage === 'unavailable' && <Callout tone="warning" testId="ssh-banner-warn" className="ssh-view-banner">{tr('Szyfrowanie systemowe jest niedostępne - klucze i hasła są trzymane tylko do zamknięcia aplikacji')}</Callout>}
         <div id="ssh-section" role="tabpanel" className="ssh-view-body" aria-label={tr(section === 'hosts' ? 'Hosty' : section === 'keys' ? 'Klucze' : section === 'sftp' ? 'SFTP' : 'Znane hosty')}>
           {section === 'hosts' && <HostsSection detail={detail} onConnect={connect} />}
           {section === 'keys' && <KeysSection detail={detail} onClosePane={closePane} />}
@@ -141,7 +140,7 @@ export function SshView() {
       </div>
       {detail && (
         <aside data-testid="ssh-detail" className="ssh-view-detail" aria-label={tr('Szczegóły')} onKeyDown={onPaneKeyDown}>
-          <button type="button" data-testid="ssh-detail-close" className="btn ghost icon ssh-detail-close" aria-label={tr('Zamknij szczegóły')} title={tr('Zamknij szczegóły')} onClick={() => void closePane()}><IX /></button>
+          <IconButton icon="close" testId="ssh-detail-close" className="ssh-detail-close" label={tr('Zamknij szczegóły')} onClick={() => void closePane()} />
           <PaneDirty.Provider value={reportDirty}>
             <PaneActive.Provider value={viewActive && !settingsActive}>
               <DetailPane key={detailKey(detail)} detail={detail} onConnect={connect} />
@@ -151,18 +150,6 @@ export function SshView() {
       )}
     </div>
     </>
-  );
-}
-
-/** An empty section: what it is for and the first step. */
-function EmptyState({ icon, title, text, children }: { icon: ReactNode; title: string; text: string; children: ReactNode }) {
-  return (
-    <div data-testid="ssh-empty" className="ssh-empty">
-      <span className="ssh-empty-icon">{icon}</span>
-      <h3>{title}</h3>
-      <p>{text}</p>
-      <div className="ssh-empty-actions">{children}</div>
-    </div>
   );
 }
 
@@ -289,37 +276,36 @@ function HostsSection({ detail, onConnect }: { detail: SshDetail | null; onConne
     <>
       <div className="ssh-view-titlebar"><h2 className="ssh-view-title">{tr('Hosty')}</h2></div>
       <div data-testid="ssh-view-head" className="ssh-view-head">
-        <input data-testid="ssh-search" className="input ssh-search" placeholder={tr('Szukaj hostów...')} aria-label={tr('Szukaj hostów...')} value={query} onChange={(e) => search(e.target.value)} />
+        <SearchField testId="ssh-search" className="ssh-search" placeholder={tr('Szukaj hostów...')} aria-label={tr('Szukaj hostów...')} value={query} onChange={search} />
         <div data-testid="ssh-view-actions" className="ssh-view-actions">
-          <button className="btn primary" onClick={() => showSshDetail({ kind: 'host' })}><IPlus />{tr('Nowy host')}</button>
-          <button className="btn" onClick={(e) => openMenuAt(e.currentTarget, newKeyItems(tr))}>{tr('Nowy klucz')} <IChevron /></button>
-          <button data-testid="ssh-broadcast-open" className="btn ssh-broadcast-open" disabled={!sshInGrid} onClick={broadcast}>{tr('Wysyłanie masowe ({count})', { count: sshInGrid })}</button>
+          <Button variant="primary" icon="plus" onClick={() => showSshDetail({ kind: 'host' })}>{tr('Nowy host')}</Button>
+          <Button iconRight="chevron-down" onClick={(e) => openMenuAt(e.currentTarget, newKeyItems(tr))}>{tr('Nowy klucz')}</Button>
+          <Button testId="ssh-broadcast-open" disabled={!sshInGrid} onClick={broadcast}>{tr('Wysyłanie masowe ({count})', { count: sshInGrid })}</Button>
         </div>
       </div>
       {selected.length > 0 && (
         <div data-testid="ssh-view-selection" className="ssh-view-selection">
           <span>{tr('Zaznaczono {count}', { count: selected.length })}</span>
-          <button data-testid="ssh-open-grid" className="btn small primary ssh-open-grid" onClick={() => openGrid(selected)}>{tr('Otwórz jako siatkę ({count})', { count: selected.length })}</button>
-          <button className="btn small ghost" onClick={clearSelection}>{tr('Wyczyść zaznaczenie')}</button>
+          <Button variant="primary" size="sm" testId="ssh-open-grid" onClick={() => openGrid(selected)}>{tr('Otwórz jako siatkę ({count})', { count: selected.length })}</Button>
+          <Button variant="ghost" size="sm" onClick={clearSelection}>{tr('Wyczyść zaznaczenie')}</Button>
         </div>
       )}
       {!hosts.length ? (
-        <EmptyState icon={<IServer />} title={tr('Nie masz jeszcze hostów')} text={tr('Zapisz adres, użytkownika i sposób logowania, a potem łącz się jednym kliknięciem w dowolnej siatce.')}>
-          <button className="btn primary" onClick={() => showSshDetail({ kind: 'host' })}><IPlus />{tr('Nowy host')}</button>
-        </EmptyState>
+        <EmptyState testId="ssh-empty" icon="server" title={tr('Nie masz jeszcze hostów')} description={tr('Zapisz adres, użytkownika i sposób logowania, a potem łącz się jednym kliknięciem w dowolnej siatce.')}
+          actions={<Button variant="primary" icon="plus" onClick={() => showSshDetail({ kind: 'host' })}>{tr('Nowy host')}</Button>} />
       ) : (
         <>
           {showGroupRow(tiles) && (
             <section className="ssh-view-section" aria-label={tr('Grupy')}>
               <div className="ssh-group-tiles">
-                <button data-testid="ssh-group-tile" className={`ssh-group-tile${group === null ? ' on' : ''}`} aria-pressed={group === null} aria-label={tr('{name}, hosty: {count}', { name: tr('Wszystkie'), count: hosts.length })} onClick={() => chooseGroup(null)}>
+                <button data-testid="ssh-group-tile" aria-pressed={group === null} aria-label={tr('{name}, hosty: {count}', { name: tr('Wszystkie'), count: hosts.length })} onClick={() => chooseGroup(null)}>
                   <span className="ssh-group-tile-name">{tr('Wszystkie')}</span>
                   <span className="ssh-group-tile-count" aria-hidden="true">{hosts.length}</span>
                 </button>
                 {tiles.map((t) => {
                   const name = t.name;
                   return (
-                    <button key={t.key} data-testid="ssh-group-tile" className={`ssh-group-tile${group === t.key ? ' on' : ''}`} data-group={t.key} aria-pressed={group === t.key}
+                    <button key={t.key} data-testid="ssh-group-tile" data-group={t.key} aria-pressed={group === t.key}
                       aria-label={tr('{name}, hosty: {count}', { name, count: t.count })}
                       title={tr('Pokaż tylko grupę {name}', { name })} onClick={() => chooseGroup(toggleGroupFilter(group, t.key))}
                       onContextMenu={(e) => groupMenu(e, t.name, hostsInGroup(hosts, t.key).map((h) => h.id))}>
@@ -339,12 +325,12 @@ function HostsSection({ detail, onConnect }: { detail: SshDetail | null; onConne
               return (
                 <div key={key} data-testid="ssh-view-group" className="ssh-view-group">
                   {headings && <div className="ssh-group-bar">
-                    <button data-testid="ssh-group-head" className="ssh-group-head" aria-expanded={open} title={tr(open ? 'Zwiń grupę' : 'Rozwiń grupę')} onClick={() => toggleFold(key)} onContextMenu={(e) => groupMenu(e, g.name, ids)}>
-                      <span className={open ? 'chev-down' : 'chev-right'}><IChevron /></span>
-                      <span data-testid="ssh-group-name" className="grow">{g.name ?? tr('Bez grupy')}</span>
-                      <span className="muted">{g.hosts.length}</span>
+                    <button data-testid="ssh-group-head" aria-expanded={open} title={tr(open ? 'Zwiń grupę' : 'Rozwiń grupę')} onClick={() => toggleFold(key)} onContextMenu={(e) => groupMenu(e, g.name, ids)}>
+                      <Icon name={open ? 'chevron-down' : 'chevron-right'} size={12} />
+                      <span data-testid="ssh-group-name">{g.name ?? tr('Bez grupy')}</span>
+                      <span>{g.hosts.length}</span>
                     </button>
-                    <button data-testid="ssh-group-open" className="btn small ghost ssh-group-open" onClick={() => openGrid(ids)}>{tr('Otwórz jako siatkę')}</button>
+                    <Button variant="ghost" size="sm" testId="ssh-group-open" className="ssh-group-open" onClick={() => openGrid(ids)}>{tr('Otwórz jako siatkę')}</Button>
                   </div>}
                   {open && (
                     <div className="ssh-tiles ssh-host-cards">
@@ -354,12 +340,12 @@ function HostsSection({ detail, onConnect }: { detail: SshDetail | null; onConne
                         const chosen = selected.includes(h.id);
                         return (
                           <div key={h.id} className="ssh-host-card" onBlur={leaveCard}>
-                            <button data-testid={`ssh-tile-${h.id}`} data-state={picked === h.id ? 'picked' : undefined} className={`ssh-tile ssh-host-tile${chosen ? ' selected' : ''}${current ? ' current' : ''}${picked === h.id ? ' picked' : ''}`} data-host-id={h.id}
+                            <button data-testid={`ssh-tile-${h.id}`} data-state={picked === h.id ? 'picked' : undefined} data-host-id={h.id}
                               aria-current={current ? 'true' : undefined} aria-pressed={chosen}
                               onClick={(e) => clickTile(e, h)} onDoubleClick={() => onConnect(h.id, 'cell')} onKeyDown={(e) => tileKeyDown(e, h)} onFocus={(e) => focusTile(e, h)} onContextMenu={(e) => hostMenu(e, h)}
                               title={`${userAtEndpoint(h)} · ${tr(STATE_LABEL[state])}\n${tr('Dwuklik lub Enter: połącz')}`}>
-                              <span className={`ssh-host-icon${h.color ? '' : ' uncolored'}`} style={h.color ? { background: h.color } : undefined} aria-hidden="true">
-                                <IServer />
+                              <span className={`ssh-host-icon${h.color ? '' : ' uncolored'}`} data-user-color={h.color ? '' : undefined} style={h.color ? { background: h.color } : undefined} aria-hidden="true">
+                                <Icon name="server" />
                                 <span data-testid="ssh-state" data-state={state} className={`ssh-state ${state}`} />
                               </span>
                               <span className="ssh-host-text">
@@ -368,7 +354,7 @@ function HostsSection({ detail, onConnect }: { detail: SshDetail | null; onConne
                               </span>
                               <span className="sr-only">{tr(STATE_LABEL[state])}</span>
                             </button>
-                            <button type="button" data-testid="ssh-host-edit" className="ssh-host-edit" aria-label={`${tr('Edytuj host')}: ${h.label}`} title={tr('Edytuj host')} onClick={() => editHost(h.id)}><IEdit /></button>
+                            <IconButton icon="edit" size="sm" testId="ssh-host-edit" className="ssh-host-edit" label={`${tr('Edytuj host')}: ${h.label}`} onClick={() => editHost(h.id)} />
                           </div>
                         );
                       })}
@@ -402,8 +388,8 @@ function KeysSection({ detail, onClosePane }: { detail: SshDetail | null; onClos
       <div className="ssh-view-titlebar">
         <h2 className="ssh-view-title">{tr('Klucze')}</h2>
         <div data-testid="ssh-view-actions" className="ssh-view-actions">
-          <button className="btn ssh-new-identity" onClick={() => showSshDetail({ kind: 'identity' })}><IPlus />{tr('Nowa tożsamość')}</button>
-          <button className="btn primary ssh-new-key" onClick={(e) => openMenuAt(e.currentTarget, newKeyItems(tr))}><IPlus />{tr('Nowy klucz')} <IChevron /></button>
+          <Button icon="plus" onClick={() => showSshDetail({ kind: 'identity' })}>{tr('Nowa tożsamość')}</Button>
+          <Button variant="primary" icon="plus" iconRight="chevron-down" onClick={(e) => openMenuAt(e.currentTarget, newKeyItems(tr))}>{tr('Nowy klucz')}</Button>
         </div>
       </div>
       <section className="ssh-view-section" aria-label={tr('Tożsamości')}>
@@ -413,9 +399,9 @@ function KeysSection({ detail, onClosePane }: { detail: SshDetail | null; onClos
             {sortedIdentities.map((i) => {
               const current = detail?.kind === 'identity' && detail.identityId === i.id;
               return (
-                <button key={i.id} data-testid={`ssh-identity-tile-${i.id}`} className={`ssh-tile ssh-identity-tile${current ? ' current' : ''}`} data-identity-id={i.id} aria-current={current ? 'true' : undefined}
+                <button key={i.id} data-testid={`ssh-identity-tile-${i.id}`} data-identity-id={i.id} aria-current={current ? 'true' : undefined}
                   onClick={(e) => toggle(e, { kind: 'identity', identityId: i.id })} title={`${i.label} · ${i.username}`}>
-                  <span className="ssh-identity-icon" aria-hidden="true"><IIdentity /></span>
+                  <span className="ssh-identity-icon" aria-hidden="true"><Icon name="identity" /></span>
                   <span className="ssh-host-text">
                     <span className="ssh-tile-name">{i.label}</span>
                     <span className="ssh-tile-detail">{i.username} · {tr(identityCredentialText(identityCredential(i, vault?.savedIdentityPasswords ?? [], keyIds)))}</span>
@@ -428,18 +414,19 @@ function KeysSection({ detail, onClosePane }: { detail: SshDetail | null; onClos
       </section>
       {keys.length > 0 && <h3 className="ssh-view-subtitle">{tr('Klucze')}</h3>}
       {!keys.length ? (
-        <EmptyState icon={<IKey />} title={tr('Nie masz jeszcze kluczy')} text={tr('Wygeneruj nowy klucz albo dodaj istniejący z pliku lub jako wklejony tekst. Klucz publiczny skopiujesz potem do authorized_keys na serwerze.')}>
-          <button className="btn primary" onClick={() => newKey('generate')}>{tr('Wygeneruj klucz')}</button>
-          <button className="btn" onClick={() => newKey('file')}>{tr('Importuj z pliku')}</button>
-          <button className="btn" onClick={() => newKey('paste')}>{tr('Wklej klucz')}</button>
-        </EmptyState>
+        <EmptyState testId="ssh-empty" icon="key" title={tr('Nie masz jeszcze kluczy')} description={tr('Wygeneruj nowy klucz albo dodaj istniejący z pliku lub jako wklejony tekst. Klucz publiczny skopiujesz potem do authorized_keys na serwerze.')}
+          actions={<>
+          <Button variant="primary" onClick={() => newKey('generate')}>{tr('Wygeneruj klucz')}</Button>
+          <Button onClick={() => newKey('file')}>{tr('Importuj z pliku')}</Button>
+          <Button onClick={() => newKey('paste')}>{tr('Wklej klucz')}</Button>
+          </>} />
       ) : (
         <section className="ssh-view-section" aria-label={tr('Klucze')}>
-          <div className="ssh-tiles">
+          <div className="ssh-tiles ssh-key-tiles">
             {keys.map((k) => {
               const current = detail?.kind === 'key' && detail.keyId === k.id;
               return (
-                <button key={k.id} data-testid={`ssh-key-tile-${k.id}`} className={`ssh-tile ssh-key-tile${current ? ' current' : ''}`} data-key-id={k.id} aria-current={current ? 'true' : undefined}
+                <button key={k.id} data-testid={`ssh-key-tile-${k.id}`} data-key-id={k.id} aria-current={current ? 'true' : undefined}
                   onClick={(e) => toggle(e, { kind: 'key', keyId: k.id })} title={k.fingerprint}>
                   <span className="ssh-tile-name">{k.label}{k.locked ? ' !' : ''}</span>
                   <span className="ssh-tile-detail"><span className="ssh-key-type">{shortType(k.type)}</span>{k.fingerprint}</span>
@@ -461,9 +448,9 @@ function DetailPane({ detail, onConnect }: { detail: SshDetail; onConnect: (host
       <>
         {hostId && (
           <div data-testid="ssh-detail-actions" className="ssh-detail-actions">
-            <button className="btn primary" onClick={() => onConnect(hostId, 'cell')}>{tr('Połącz')}</button>
-            <button className="btn" onClick={() => onConnect(hostId, 'tab')}>{tr('Otwórz w nowym gridzie')}</button>
-            <button className="btn" onClick={() => openSftp({ hostId })}>{tr('Otwórz SFTP')}</button>
+            <Button variant="primary" onClick={() => onConnect(hostId, 'cell')}>{tr('Połącz')}</Button>
+            <Button onClick={() => onConnect(hostId, 'tab')}>{tr('Otwórz w nowym gridzie')}</Button>
+            <Button onClick={() => openSftp({ hostId })}>{tr('Otwórz SFTP')}</Button>
           </div>
         )}
         <HostEditor paneId={detailKey(detail)} hostId={hostId} />
