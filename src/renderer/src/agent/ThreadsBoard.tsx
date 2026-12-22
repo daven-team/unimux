@@ -21,6 +21,7 @@ import { revealWaiting, useWaitClock } from '../waiting';
 import { agentStatus, type AgentStatus } from './agentDirectory';
 import { openThread, useAgent } from './agentUi';
 import { boardSections, heldState, type BoardCell, type BoardSection, type HeldState } from './boardSections';
+import { failText } from './chatText';
 import { threadCostText } from './costText';
 import { initThreadIndex, useThreads } from './threadIndex';
 import { StatusMark, UnreadBadge, useThreadTitle } from './threadMarks';
@@ -143,9 +144,12 @@ function ThreadRow({ thread, held, now }: { thread: ChatThread; held: HeldState 
   const title = useThreadTitle()(thread);
   const agent = useAgent(thread.agentRef, thread.provider);
   const project = useStore((st) => st.s.projects.find((p) => p.id === thread.projectId)?.name ?? '');
-  const status = agentStatus([thread]);
+  const shown = agentStatus([thread]);
+  const failed = shown === 'idle' ? held?.failed : undefined;
+  const status = failed ? 'error' : shown;
   let reason: ReactNode = null;
-  if (status === 'idle' && held?.limited) reason = <Reason tone="error">{tr('Osiągnięto limit użycia')}</Reason>;
+  if (failed) reason = <Reason tone="error">{tr(failText(failed))}</Reason>;
+  else if (status === 'idle' && held?.limited) reason = <Reason tone="error">{tr('Osiągnięto limit użycia')}</Reason>;
   else if (status === 'idle' && held && held.queued > 0) reason = <Reason>{tr('W kolejce ({count})', { count: held.queued })}</Reason>;
   return (
     <Row
@@ -172,7 +176,7 @@ function CellRow({ cell, section, now }: { cell: ShownCell; section: BoardSectio
   const { cellId, title, provider, place, wait, queued, updatedAt } = cell;
   let reason: ReactNode = null;
   // A finished turn is what the section says already.
-  if (section !== 'working' && wait && wait.kind !== 'done' && (needsYou(wait) || wait.kind === 'limit')) {
+  if (section !== 'working' && wait && wait.kind !== 'done' && (section === 'needsYou' || needsYou(wait) || wait.kind === 'limit')) {
     const { key, params } = waitText(wait);
     const tone = waitTone(wait.kind);
     reason = <Reason tone={tone === 'done' ? undefined : tone}>{tr(key, params)}</Reason>;

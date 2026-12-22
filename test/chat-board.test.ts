@@ -75,6 +75,24 @@ describe('threads board', () => {
     expect(ids('done')).toEqual(['gone']);
   });
 
+  it('puts what stopped with an error under Needs you, also with prompts left in its queue', () => {
+    const failed = { kind: 'error', error: 'server_error', since: 30 };
+    const ids = idsOf(boardSections({
+      now: 100,
+      threads: [thread('down', { status: 'error', updatedAt: 4 }), thread('failed', { updatedAt: 3 }), thread('again', { status: 'working' })],
+      cells: [
+        cell('err', { status: 'waiting', wait: failed, queued: 1, updatedAt: 9 }),
+        cell('seenErr', { status: 'waiting', wait: { ...failed, seenAt: 31 }, queued: 1, updatedAt: 8 }),
+        cell('readErr', { status: 'waiting', wait: { ...failed, seenAt: 31 } }),
+      ],
+      held: { failed: { queued: 1, limited: false, failed: 'provider' }, again: { queued: 1, limited: false, failed: 'provider' } },
+    }));
+    expect(ids('needsYou')).toEqual(['err', 'seenErr', 'down', 'failed']);
+    expect(ids('working')).toEqual(['again']);
+    expect(ids('waiting')).toEqual([]);
+    expect(ids('done')).toEqual(['readErr']);
+  });
+
   it('forgets finished cells after a day and keeps threads until they are archived', () => {
     const day = 24 * 60 * 60 * 1000;
     const now = 100 * day;
@@ -89,6 +107,7 @@ describe('threads board', () => {
     expect(heldState(createThreadModel('a'))).toEqual({ queued: 0, limited: false });
     expect(heldState(model([...turn(1, { status: 'completed' }), ...turn(2, limit), { type: 'queueChanged', items: [{ id: 'q', text: 'x', attachments: [], createdAt: 1 }] }]))).toEqual({ queued: 1, limited: true });
     expect(heldState(model([...turn(1, limit), ...turn(2, { status: 'completed' })])).limited).toBe(false);
+    expect(heldState(model(turn(1, { status: 'failed', kind: 'process-exited', message: '' })))).toEqual({ queued: 0, limited: false, failed: 'process-exited' });
   });
 });
 
@@ -199,6 +218,17 @@ describe('ThreadsBoard', () => {
     await batch(2, [{ type: 'turnEnded', turnId: 'lim:1', status: { status: 'failed', kind: 'limit', message: '' }, durationMs: 1 }]);
     expect(entriesIn('waiting')).toEqual(['thread-lim']);
     expect(q('board-entry-thread-lim').textContent).toContain('Usage limit reached');
+  });
+
+  it('says why a loaded thread stands under Needs you after its turn failed', async () => {
+    await act(async () => { await wire.chatWire().setVisible('bad'); });
+    await upsert(thread('bad'));
+    await act(async () => {
+      wire.chatWire().push({ seq: 1, threads: [{ threadId: 'bad', events: [{ type: 'turnStarted', turnId: 'bad:1', origin: 'user' }, { type: 'turnEnded', turnId: 'bad:1', status: { status: 'failed', kind: 'provider', message: '' }, durationMs: 1 }] }] });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(entriesIn('needsYou')).toContain('thread-bad');
+    expect(q('board-entry-thread-bad').textContent).toContain('Provider error');
   });
 
   it('counts the queue of a thread whose messages arrive after the board opened', async () => {

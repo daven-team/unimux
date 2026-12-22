@@ -1,5 +1,6 @@
 /** Which section of the threads board (`ThreadsBoard.tsx`) each chat thread and each CLI cell is in. */
 import type { ChatThread } from '../../../shared/chat';
+import type { FailKind } from '../../../shared/chatEvents';
 import type { CellStatus } from '../../../shared/status';
 import { ATTENTION_KINDS, needsYou, type WaitMark } from '../../../shared/waiting';
 import type { ThreadModel } from './threadModel';
@@ -30,6 +31,8 @@ export interface HeldState {
   queued: number;
   /** The last turn ended on a usage limit. */
   limited: boolean;
+  /** Why the last turn failed, other than on a usage limit. */
+  failed?: FailKind;
 }
 
 export interface BoardInput {
@@ -49,14 +52,16 @@ export function heldState({ queue, order, entries }: ThreadModel): HeldState {
   for (let i = order.length - 1; i >= 0; i--) {
     const entry = entries.get(order[i]);
     if (entry?.kind !== 'turnEnd') continue;
-    return { queued: queue.length, limited: entry.status.status === 'failed' && entry.status.kind === 'limit' };
+    const kind = entry.status.status === 'failed' ? entry.status.kind : undefined;
+    return { queued: queue.length, limited: kind === 'limit', ...(kind && kind !== 'limit' ? { failed: kind } : {}) };
   }
   return { queued: queue.length, limited: false };
 }
 
-function sectionOfThread({ needsYou: isAsking, status, unread }: ChatThread, { queued, limited }: HeldState): BoardSection {
+function sectionOfThread({ needsYou: isAsking, status, unread }: ChatThread, { queued, limited, failed }: HeldState): BoardSection {
   if (isAsking || status === 'needsYou' || status === 'error') return 'needsYou';
   if (status === 'working' || status === 'starting' || status === 'resuming') return 'working';
+  if (failed) return 'needsYou';
   if (queued > 0 || limited) return 'waiting';
   return unread > 0 ? 'unread' : 'done';
 }
@@ -64,12 +69,15 @@ function sectionOfThread({ needsYou: isAsking, status, unread }: ChatThread, { q
 function sectionOfCell({ agent, status, wait, queued, updatedAt }: BoardCell, now: number): BoardSection | null {
   if (!agent) return null;
   const isUnseen = needsYou(wait);
-  if (wait && (ATTENTION_KINDS.has(wait.kind) || (isUnseen && (wait.kind === 'error' || wait.kind === 'failed')))) return 'needsYou';
+  // The queue of an agent that exited waits for nothing.
+  const hasQueue = queued > 0 && status !== 'exited';
+  if (wait && ATTENTION_KINDS.has(wait.kind)) return 'needsYou';
+  // An error pauses the queue, so one that was seen still holds the prompts until the user resumes them.
+  if ((wait?.kind === 'error' || wait?.kind === 'failed') && (isUnseen || hasQueue)) return 'needsYou';
   if (status === 'working') return 'working';
   if (wait?.kind === 'limit') return 'waiting';
   if (isUnseen) return 'unread';
-  // The queue of an agent that exited waits for nothing.
-  if (queued > 0 && status !== 'exited') return 'waiting';
+  if (hasQueue) return 'waiting';
   return now - updatedAt < DONE_CELL_MS ? 'done' : null;
 }
 

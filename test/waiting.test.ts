@@ -161,6 +161,7 @@ describe('texts of the list', () => {
     expect(waitText({ kind: 'permission', tool: 'Bash' })).toEqual({ key: 'czeka na zgodę: {tool}', params: { tool: 'Bash' } });
     expect(waitText({ kind: 'question' }).key).toBe('pyta Cię o coś');
     expect(waitText({ kind: 'limit', error: 'usage-limit' }).key).toBe('limit osiągnięty');
+    expect(waitText({ kind: 'limit' }).key).toBe('limit osiągnięty');
     expect(waitText({ kind: 'failed', code: 3 })).toEqual({ key: 'kod wyjścia {code}', params: { code: 3 } });
     expect(translate('en', waitText({ kind: 'done' }).key)).toBe('finished, not seen yet');
   });

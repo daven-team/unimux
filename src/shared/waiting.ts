@@ -202,7 +202,9 @@ export function waitText(mark: WaitState): WaitText {
     case 'question': return { key: 'pyta Cię o coś' };
     case 'elicitation': return { key: 'serwer MCP prosi o dane' };
     case 'input': return { key: 'czeka na Twoją odpowiedź' };
-    case 'limit': case 'error': return { key: errorPhrase(mark.error) };
+    // A mark from another window may have lost its code.
+    case 'limit': return { key: errorPhrase(mark.error ?? 'usage-limit') };
+    case 'error': return { key: errorPhrase(mark.error) };
     case 'failed': return mark.code !== undefined ? { key: 'kod wyjścia {code}', params: { code: mark.code } } : { key: 'zakończony' };
     case 'interrupted': return { key: 'przerwane' };
     default: return { key: 'skończył, nieprzeczytane' };
