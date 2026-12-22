@@ -14,7 +14,9 @@
 .chat-request__files { flex: none; }
 .chat-request__options { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 .chat-request__options .ui-button { max-width: 100%; }
-.chat-request__key { margin-left: var(--space-3); }
+.chat-request__key { margin-left: var(--space-3); opacity: .75; }
+/* Plain text on the fill of the button, not a key cap. */
+.chat-request__key .ui-kbd__key { min-width: 0; height: auto; padding: 0; border: 0; background: none; color: inherit; font-family: inherit; }
 /* The keys work while the card has the focus. */
 .chat-request:not(:focus-within) .chat-request__key { opacity: .45; }
 
