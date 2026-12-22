@@ -51,6 +51,8 @@ export const ICONS = {
 
   // Status.
   ok: { d: [circle(8, 8, 5.5), 'M5.6 8.2l1.7 1.7 3.2-3.4'] },
+  circle: { d: [circle(8, 8, 5.5)] },
+  'circle-dot': { d: [circle(8, 8, 5.5), circle(8, 8, 1.5)] },
   info: { d: [circle(8, 8, 5.5), 'M8 7.4v3.6', dot(8, 5.2)] },
   warning: { d: ['M7.1 3.1a1 1 0 0 1 1.8 0l5 9.1a1 1 0 0 1-.9 1.5H3a1 1 0 0 1-.9-1.5z', 'M8 6.6v3', dot(8, 11.5)] },
   danger: { d: ['M5.7 2.5h4.6l3.2 3.2v4.6l-3.2 3.2H5.7l-3.2-3.2V5.7z', 'M8 5.3v3.3', dot(8, 10.7)] },

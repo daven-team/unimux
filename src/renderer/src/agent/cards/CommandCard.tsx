@@ -1,0 +1,38 @@
+import { useMemo } from 'react';
+import { useI18n } from '../../i18n';
+import { Badge } from '../../ui/Badge';
+import { Button } from '../../ui/Button';
+import { Card } from '../../ui/Card';
+import { Spinner } from '../../ui/Spinner';
+import { formatDuration, OUTPUT_PREVIEW_LINES, plainOutput, tailLines } from '../chatText';
+import { itemKey, useExpanded, type CardProps } from './entries';
+import { shownPath } from './paths';
+
+export function CommandCard({ entry: { item, streaming }, expanded, cwd }: CardProps<'command'>) {
+  const { tr } = useI18n();
+  const [open, toggle] = useExpanded(itemKey(item), expanded);
+  const { command, exitCode, durationMs, outputTail } = item;
+  const output = useMemo(() => plainOutput(outputTail), [outputTail]);
+  const { text, cut } = tailLines(output, OUTPUT_PREVIEW_LINES);
+  const folder = shownPath(item.cwd, cwd);
+  return (
+    <Card padding="none" className="chat-card">
+      <div className="chat-card__head">
+        <div className="chat-command" title={item.cwd || undefined}>
+          {/* The folder of the thread says nothing new. */}
+          {folder && folder !== '.' && <div className="chat-command__cwd">{folder}</div>}
+          <div className="chat-command__text">{command}</div>
+        </div>
+        {streaming && <Spinner size={14} label={tr('pracuje')} />}
+        {exitCode !== null && <Badge tone={exitCode === 0 ? 'ok' : 'danger'}>{tr('Kod wyjścia {code}', { code: exitCode })}</Badge>}
+        {durationMs !== null && <span className="chat-card__note">{formatDuration(durationMs)}</span>}
+      </div>
+      {output && <pre className="chat-output" tabIndex={0}>{open ? output : text}</pre>}
+      {cut > 0 && (
+        <Button className="chat-card__more" variant="ghost" size="sm" icon={open ? 'collapse' : 'chevron-down'} aria-expanded={open} testId="chat-output-more" onClick={toggle}>
+          {tr(open ? 'Pokaż mniej' : 'Pokaż więcej')}
+        </Button>
+      )}
+    </Card>
+  );
+}

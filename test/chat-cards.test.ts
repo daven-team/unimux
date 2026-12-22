@@ -1,0 +1,220 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as text from '../src/renderer/src/agent/chatText';
+import { chatWire } from '../src/renderer/src/agent/wire';
+import { rowsOf } from '../src/renderer/src/agent/threadModel';
+import type { ThreadEvent } from '../src/shared/chatEvents';
+import { axeViolations, mount, type Mounted } from './helpers/dom';
+
+const openLocalFile = vi.fn();
+const confirmTerminalLink = vi.fn();
+vi.mock('../src/renderer/src/files', () => ({ openLocalFile, openFile: vi.fn() }));
+vi.mock('../src/renderer/src/terminalLinks', () => ({ confirmTerminalLink }));
+
+// A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
+const src = '../src/renderer/src/';
+let React: any; let server: any; let cards: any; let toastRows: any;
+let mounted: Mounted | null = null;
+const diagnostics = vi.fn(async () => 'report');
+const clipboardWrite = vi.fn();
+
+beforeAll(async () => {
+  Object.assign(window, { mc: { platform: 'win32', chat: { diagnostics, visible: vi.fn(), read: vi.fn() }, clipboardWrite } });
+  vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  React = await import('react');
+  server = await import('react-dom/server');
+  cards = await import(/* @vite-ignore */ `${src}agent/cards/ChatRowView`);
+  ({ toastRows } = await import(/* @vite-ignore */ `${src}ui/Toast`));
+});
+beforeEach(() => { vi.clearAllMocks(); });
+afterEach(async () => { await mounted?.unmount(); mounted = null; });
+
+const html = (el: unknown) => server.renderToStaticMarkup(el);
+let nextId = 0;
+const item = (body: object, id = `i${++nextId}`) => ({ kind: 'item', streaming: false, item: { id, turnId: 't:1', startedAt: 1, endedAt: 2, ...body } });
+const streaming = (body: object) => { const entry = item(body); return { ...entry, streaming: true, item: { ...entry.item, endedAt: null } }; };
+/** One row over the given entries. */
+const row = (kind: string, ...entries: any[]) => {
+  const ids = entries.map((e, i) => e.item?.id ?? e.id ?? `e${i}`);
+  return React.createElement(cards.ChatRowViewForTest, {
+    row: { key: `${kind}:${ids[0]}`, kind, entryIds: ids, version: 1 }, entries: Object.fromEntries(entries.map((e, i) => [ids[i], e])), cwd: 'C:/p', threadId: 't',
+  });
+};
+const q = (testId: string) => mounted!.container.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
+const click = (el: Element) => act(async () => { el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); });
+const command = (more: object = {}) => ({ kind: 'command', command: 'npm test', cwd: 'C:\\p', exitCode: 0, outputTail: 'ok', durationMs: 1200, ...more });
+const change = (more: object = {}) => ({ path: 'C:/p/src/x.ts', kind: 'edit', unifiedDiff: '--- a/x.ts\n+++ b/x.ts\n@@ -7,1 +7,1 @@\n-old\n+new\n', stats: { added: 1, removed: 1 }, truncated: false, ...more });
+
+describe('chat cards', () => {
+  it('keeps the last 12 lines of a command output until expanded', async () => {
+    const out = Array.from({ length: 40 }, (_, i) => `line ${i}`).join('\n');
+    expect(text.tailLines(out, 12)).toEqual({ text: Array.from({ length: 12 }, (_, i) => `line ${28 + i}`).join('\n'), cut: 28 });
+    mounted = await mount(row('command', item(command({ outputTail: `${out}\n` }))));
+    const output = () => mounted!.container.querySelector('pre')!.textContent!.split('\n');
+    expect(output()).toHaveLength(12);
+    await click(q('chat-output-more'));
+    expect(output()).toHaveLength(40);
+    expect(q('chat-output-more').getAttribute('aria-expanded')).toBe('true');
+    await click(q('chat-output-more'));
+    expect(output()).toHaveLength(12);
+  });
+
+  it('a file change card draws no diff lines until expanded, also for a 200 KB diff', () => {
+    const diff = `--- a/x.ts\n+++ b/x.ts\n@@ -1,1 +1,1 @@\n${'-old\n+new\n'.repeat(20_000)}`;
+    const entry = { kind: 'item', streaming: false, item: { id: 'f1', turnId: 't:1', startedAt: 1, endedAt: 2, kind: 'fileChange', changes: [{ path: 'C:/p/x.ts', kind: 'edit', unifiedDiff: diff, stats: { added: 20000, removed: 20000 }, truncated: true }] } };
+    const markup = html(React.createElement(cards.FileChangeCardForTest, { entry, cwd: 'C:/p' }));
+    expect(markup).toContain('+20000');
+    expect(markup).not.toContain('git-diff-line');
+    expect(markup).toContain('data-testid="chat-diff-toggle-0"');
+  });
+
+  it('every row carries chat-row-<itemId>', () => {
+    const entry = { kind: 'item', streaming: false, item: { id: 'c1', turnId: 't:1', startedAt: 1, endedAt: 2, kind: 'command', command: 'npm test', cwd: 'C:/p', exitCode: 1, outputTail: 'boom', durationMs: 1200 } };
+    const markup = html(React.createElement(cards.ChatRowViewForTest, { row: { key: 'c1', kind: 'command', entryIds: ['c1'], version: 1 }, entries: { c1: entry }, cwd: 'C:/p' }));
+    expect(markup).toContain('data-testid="chat-row-c1"');
+    expect(markup).toContain('npm test');
+  });
+
+  it('formats durations and tokens without empty fields', () => {
+    expect(text.formatDuration(850)).toBe('850 ms');
+    expect(text.formatDuration(12_300)).toBe('12 s');
+    expect(text.formatDuration(59_700)).toBe('1 min');
+    expect(text.formatDuration(184_000)).toBe('3 min 4 s');
+    expect(text.formatDuration(3_780_000)).toBe('1 h 3 min');
+    const none = { inputUncached: null, inputCached: null, cacheWrite5m: null, cacheWrite1h: null, output: null, reasoning: null };
+    expect(text.formatTokens({ inputUncached: 1200, inputCached: null, cacheWrite5m: null, cacheWrite1h: null, output: 340, reasoning: null })).toBe('1.2k in · 340 out');
+    expect(text.formatTokens(none)).toBe('');
+    // Cache writes are new input and reasoning is output, as on the Usage page.
+    const all = { inputUncached: 1000, inputCached: 8100, cacheWrite5m: 150, cacheWrite1h: 50, output: 300, reasoning: 40 };
+    expect(text.formatTokens(all)).toBe('1.2k in · 340 out · 8.1k cached');
+    expect(text.formatTokens(all, 'pl').replace(/\u00a0/g, ' ')).toBe('1,2 tys. wejścia · 340 wyjścia · 8,1 tys. z cache');
+  });
+
+  it('reads terminal output as plain text', () => {
+    expect(text.plainOutput('\x1b[1;31mFAIL\x1b[0m a\r\n10%\r55%\r100%\r\n\x1b]0;title\x07done\r\n\n')).toBe('FAIL a\n100%\ndone');
+  });
+
+  it('shows how a command ended, and its folder only when it is another one', async () => {
+    mounted = await mount(row('command', item(command())));
+    expect(mounted.container.textContent).toContain('Exit code 0');
+    expect(mounted.container.textContent).toContain('1 s');
+    expect(q('chat-output-more')).toBeNull();
+    expect(mounted.container.textContent).not.toContain('C:\\p');
+    await mounted.unmount();
+    mounted = await mount(row('command', item(command({ cwd: 'C:\\p\\api', exitCode: null, outputTail: '' }))));
+    expect(mounted.container.textContent).toContain('api');
+    expect(mounted.container.textContent).not.toContain('Exit code');
+    expect(mounted.container.querySelector('pre, .ui-spinner')).toBeNull();
+    await mounted.unmount();
+    mounted = await mount(row('command', streaming(command({ exitCode: null, durationMs: null }))));
+    expect(mounted.container.querySelector('.ui-spinner')).not.toBeNull();
+  });
+
+  it('draws a diff once asked, keeps it open when the row is drawn again, and opens the file', async () => {
+    const entry = item({ kind: 'fileChange', changes: [change(), change({ path: 'docs\\a.md', kind: 'delete' }), change({ path: 'big.bin', kind: 'add', unifiedDiff: '', truncated: true })] });
+    mounted = await mount(row('fileChange', entry));
+    expect(mounted.container.textContent).toContain('src/x.ts');
+    expect(mounted.container.textContent).not.toContain('C:/p');
+    expect(await axeViolations(mounted.container)).toEqual([]);
+    await click(q('chat-diff-toggle-0'));
+    expect([...mounted.container.querySelectorAll('.git-diff-line')].map((l) => l.textContent)).toEqual(['@@ -7,1 +7,1 @@', '7-old', '7+new']);
+    await mounted.unmount();
+    mounted = await mount(row('fileChange', entry));
+    expect(mounted.container.querySelectorAll('.git-diff-line')).toHaveLength(3);
+    expect(q('chat-open-file-1')).toBeNull(); // deleted
+    expect(q('chat-diff-toggle-2')).toBeNull();
+    expect(mounted.container.textContent).toContain('Diff truncated');
+    await click(q('chat-open-file-0'));
+    await click(q('chat-open-file-2'));
+    expect(openLocalFile.mock.calls).toEqual([['C:/p/src/x.ts'], ['C:\\p\\big.bin']]);
+  });
+
+  it('draws a long diff in parts', async () => {
+    const diff = `@@ -1,1 +1,1 @@\n${'-old\n+new\n'.repeat(20_000)}`;
+    mounted = await mount(row('fileChange', item({ kind: 'fileChange', changes: [change({ unifiedDiff: diff })] })));
+    await click(q('chat-diff-toggle-0'));
+    expect(mounted.container.querySelectorAll('.git-diff-line')).toHaveLength(500);
+    expect(mounted.container.textContent).not.toContain('Diff truncated');
+    await click(q('chat-diff-more-0'));
+    expect(mounted.container.querySelectorAll('.git-diff-line')).toHaveLength(4000);
+    expect(q('chat-diff-more-0')).toBeNull();
+    expect(mounted.container.textContent).toContain('Diff truncated');
+  });
+
+  it('shows only the number of steps until asked', async () => {
+    mounted = await mount(row('steps',
+      item({ kind: 'reasoning', text: 'Think **hard**' }),
+      item({ kind: 'toolCall', server: 'unimux', name: 'grids', inputSummary: '{"op":"list"}', resultSummary: 'no such grid', isError: true }),
+      item({ kind: 'webSearch', query: 'vite 8', results: [{ title: 'Vite', url: 'https://vite.dev/' }, { title: 'Bad', url: 'javascript:alert(1)' }] }),
+    ));
+    expect(mounted.container.textContent).toBe('Steps: 3');
+    await click(q('chat-steps-toggle'));
+    expect(mounted.container.querySelector('strong')?.textContent).toBe('hard');
+    expect(mounted.container.textContent).toContain('unimux/grids');
+    expect(mounted.container.querySelector('.chat-step--danger')?.textContent).toContain('no such grid');
+    const [good, ...others] = mounted.container.querySelectorAll('a');
+    expect(others).toHaveLength(0);
+    await click(good);
+    expect(confirmTerminalLink).toHaveBeenCalledWith('https://vite.dev/');
+    expect(await axeViolations(mounted.container)).toEqual([]);
+  });
+
+  it('names the state of plan steps and subagents', async () => {
+    const plan = item({ kind: 'plan', steps: [{ text: 'one', status: 'done' }, { text: 'two', status: 'inProgress' }, { text: 'three', status: 'pending' }] });
+    mounted = await mount(row('plan', plan));
+    expect(mounted.container.textContent).toContain('1 of 3');
+    expect([...mounted.container.querySelectorAll('li title')].map((t) => t.textContent)).toEqual(['done', 'in progress', 'not started']);
+    expect(await axeViolations(mounted.container)).toEqual([]);
+    await mounted.unmount();
+    mounted = await mount(row('subagent', item({ kind: 'subagent', name: 'reviewer', description: 'Check it', status: 'failed' })));
+    expect(mounted.container.textContent).toBe('reviewererrorCheck it');
+  });
+
+  it('ends a turn with its facts, and a failed one with a copy of the diagnostics', async () => {
+    const usage = { model: 'm-1', tokens: { inputUncached: 1200, inputCached: null, cacheWrite5m: null, cacheWrite1h: null, output: 340, reasoning: null }, reportedCostUsd: 1.84, source: 'result' };
+    const end = { kind: 'turnEnd', turnId: 't:1', status: { status: 'interrupted' }, durationMs: 12_000, usage };
+    mounted = await mount(row('turnFooter', end));
+    expect([...mounted.container.querySelectorAll('.chat-footer > span')].map((s) => s.textContent)).toEqual(['Interrupted', '12 s', '1.2k in · 340 out', 'm-1']);
+    await mounted.unmount();
+    mounted = await mount(row('error', { ...end, status: { status: 'failed', kind: 'process-exited', message: 'exit 3' } }));
+    expect(mounted.container.textContent).toContain('The provider process ended during the turn');
+    expect(mounted.container.textContent).toContain('exit 3');
+    await click(q('chat-diagnostics-t:1'));
+    expect(diagnostics).toHaveBeenCalledWith('t');
+    expect(clipboardWrite).toHaveBeenCalledWith('report');
+    expect(toastRows().map((r: { text: string }) => r.text)).toEqual(['Diagnostics copied']);
+    diagnostics.mockRejectedValueOnce(new Error('gone'));
+    await click(q('chat-diagnostics-t:1'));
+    expect(toastRows().map((r: { tone: string }) => r.tone)).toEqual(['neutral', 'danger']);
+  });
+
+  it('shows messages and notices', async () => {
+    const user = { kind: 'user', id: 'u1', turnId: 't:1', text: 'Fix <b>it</b>\nplease', attachments: [{ kind: 'path', path: 'src/main.rs', mime: null }], at: 1 };
+    mounted = await mount(row('user', user));
+    expect(mounted.container.textContent).toBe('Fix <b>it</b>\npleasemain.rs');
+    await mounted.unmount();
+    mounted = await mount(row('notice', { kind: 'notice', id: 'notice:0', level: 'warning', key: 'Sesja zatrzymana po {minutes} min bezczynności. Następna wiadomość ją wznowi.', params: { minutes: '10' } }));
+    expect(mounted.container.textContent).toContain('Session stopped after 10 min idle.');
+  });
+
+  it('reads its entries from the store and draws again only for another version', async () => {
+    const frames: Array<() => void> = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: () => void) => frames.push(cb));
+    const message = (body: string): ThreadEvent => ({ type: 'itemCompleted', item: { id: 'a1', turnId: 't:1', startedAt: 1, endedAt: 2, kind: 'agentMessage', text: body } });
+    const push = (seq: number, body: string) => { chatWire().push({ seq, threads: [{ threadId: 'live', events: [message(body)] }] }); for (const f of frames.splice(0)) f(); };
+    vi.mocked(window.mc.chat.read).mockResolvedValue({ ok: true, page: { threadId: 'live', events: [], cursor: null, hasOlder: false, wireSeq: 0 } });
+    await chatWire().setVisible('live');
+    push(1, 'first');
+    const at = () => rowsOf(chatWire().store('live').get())[0];
+    const old = at();
+    mounted = await mount(React.createElement(cards.ChatRowView, { threadId: 'live', row: old }));
+    expect(q('chat-row-a1').textContent!.trim()).toBe('first');
+    push(2, 'second');
+    await mounted.rerender(React.createElement(cards.ChatRowView, { threadId: 'live', row: { ...old } }));
+    expect(q('chat-row-a1').textContent!.trim()).toBe('first');
+    await mounted.rerender(React.createElement(cards.ChatRowView, { threadId: 'live', row: at() }));
+    expect(q('chat-row-a1').textContent!.trim()).toBe('second');
+  });
+});

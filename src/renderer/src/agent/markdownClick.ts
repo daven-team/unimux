@@ -4,12 +4,16 @@ import { copyCodeBlock, externalMarkdownUrl, projectLinkPath } from '../componen
 import { openLocalFile } from '../files';
 import { confirmTerminalLink } from '../terminalLinks';
 
+/** `relative` under `cwd`, with the slashes of the system. */
+export function pathIn(cwd: string, relative: string): string {
+  const path = `${cwd.replace(/[\\/]+$/, '')}/${relative}`;
+  return window.mc.platform === 'win32' ? path.replace(/\//g, '\\') : path;
+}
+
 /** The file under `cwd` a relative link points at (a line number after the name is left out); null for one that leaves it. */
 function linkedFile(href: string, cwd: string): string | null {
   const relative = projectLinkPath(href.replace(/:\d+(?::\d+)?$/, ''), '');
-  if (!relative || !cwd) return null;
-  const path = `${cwd.replace(/[\\/]+$/, '')}/${relative}`;
-  return window.mc.platform === 'win32' ? path.replace(/\//g, '\\') : path;
+  return relative && cwd ? pathIn(cwd, relative) : null;
 }
 
 /** For `onClick` and `onAuxClick` (the middle button follows links too) of the element around the Markdown. */
