@@ -43,6 +43,8 @@ struct Call {
     /// What the call wrote through the client.
     written: Vec<FileChangeEntry>,
     failed: bool,
+    /// It asked for a permission that was not given (yet).
+    asked: bool,
     started_at: i64,
     ended_at: Option<i64>,
     /// The body last sent to the thread.
@@ -433,6 +435,23 @@ impl AcpMapper {
         vec![ThreadEvent::ItemCompleted { item: item(local(&id), now, Some(now), body) }]
     }
 
+    /// A permission request says more about its call, and may be the first to name it.
+    pub fn on_permission(&mut self, params: &Value) -> Vec<ThreadEvent> {
+        let Some(id) = params["toolCall"]["toolCallId"].as_str() else { return Vec::new() };
+        let events = self.on_tool(&params["toolCall"]);
+        if let Some((_, call)) = self.calls.iter_mut().find(|(known, _)| known == id) {
+            call.asked = true;
+        }
+        events
+    }
+
+    /// The user allowed what the call `id` asked for.
+    pub fn on_allowed(&mut self, id: &str) {
+        if let Some((_, call)) = self.calls.iter_mut().find(|(known, _)| known == id) {
+            call.asked = false;
+        }
+    }
+
     /// The permission request with what the call's earlier updates said about it (agents repeat only a part).
     pub fn describe_permission(&self, params: &Value) -> Value {
         let mut params = params.clone();
@@ -461,6 +480,8 @@ impl AcpMapper {
         for (id, mut call) in std::mem::take(&mut self.calls) {
             if call.ended_at.is_none() {
                 call.ended_at = Some(now);
+                // Without its permission it did nothing.
+                call.failed |= call.asked;
                 events.extend(call.show(&id));
             }
         }
@@ -646,6 +667,36 @@ mod tests {
         assert_eq!(req.details, json!({ "command": "ls -l", "cwd": "/p" }));
         let options: Vec<_> = req.options.iter().map(|o| (o.id.as_str(), o.kind)).collect();
         assert_eq!(options, [("no", OptionKind::Deny), ("new", OptionKind::AllowOnce), ("never", OptionKind::Deny)]);
+    }
+
+    #[test]
+    fn a_call_known_only_from_its_permission_request_is_shown() {
+        let command = json!({ "toolCall": { "toolCallId": "c", "title": "List", "kind": "execute",
+            "rawInput": { "command": "ls" } } });
+        let edit = json!({ "toolCall": { "toolCallId": "e", "title": "Edit", "kind": "edit", "locations": [{ "path": "/p/a.txt" }],
+            "content": [{ "type": "diff", "path": "/p/a.txt", "oldText": "x\n", "newText": "y\n" }] } });
+        let done = |id: &str| json!({ "sessionUpdate": "tool_call_update", "toolCallId": id, "status": "completed" });
+        let mut m = AcpMapper::new();
+        assert!(matches!(m.on_permission(&command)[..], [ThreadEvent::ItemStarted { .. }]));
+        m.on_allowed("c");
+        let events = update(&mut m, done("c"));
+        assert!(matches!(bodies(&events)[..], [("local:c", ItemBody::Command { command, .. })] if command == "ls"), "{events:?}");
+
+        m.on_permission(&edit);
+        m.on_allowed("e");
+        // The write belongs to the approved call.
+        let mut events = m.on_file_written(unified_diff("/p/a.txt", "x\n", "y\n"));
+        events.extend(update(&mut m, done("e")));
+        assert!(
+            matches!(bodies(&events)[..], [("local:e", ItemBody::FileChange { changes })] if changes.len() == 1),
+            "{events:?}"
+        );
+        m.finish_turn();
+
+        // Not allowed and never heard of again: nothing changed.
+        m.on_permission(&edit);
+        assert!(matches!(bodies(&m.finish_turn())[..], [("local:e", ItemBody::ToolCall { is_error: true, .. })]));
+        assert!(m.on_permission(&json!({ "toolCall": {} })).is_empty() && m.counts().is_empty());
     }
 
     #[test]

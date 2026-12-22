@@ -328,7 +328,7 @@ struct Actor {
     /// Commands that arrived while a session was starting and need the adapter.
     deferred: VecDeque<Cmd>,
     pending_model: Option<Option<String>>,
-    restart_for_permission: bool,
+    pending_permission: Option<PermissionLevel>,
     /// Start the next queued message when no turn runs.
     pump: bool,
     status: ThreadStatus,
@@ -376,7 +376,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         approvals: HashSet::new(),
         deferred: VecDeque::new(),
         pending_model: None,
-        restart_for_permission: false,
+        pending_permission: None,
         pump: true,
         status,
         just_ended: None,
@@ -524,9 +524,7 @@ impl Actor {
                 let _ = reply.send(Ok(()));
             }
             Cmd::SetPermission { level, reply } => {
-                if self.adapter.is_some() && self.session.as_ref().is_some_and(|s| s.permission != level) {
-                    self.restart_for_permission = true;
-                }
+                self.pending_permission = self.session.as_ref().filter(|s| s.permission != level).map(|_| level);
                 let _ = reply.send(Ok(()));
             }
             Cmd::Close { reply } => {
@@ -673,8 +671,17 @@ impl Actor {
                 _ => self.stop_session().await,
             }
         }
-        if std::mem::take(&mut self.restart_for_permission) && self.adapter.is_some() {
-            self.stop_session().await;
+        if let Some(level) = self.pending_permission.take()
+            && let Some(adapter) = self.adapter.as_mut()
+        {
+            match adapter.set_permission(level).await {
+                Ok(true) => {
+                    if let Some(session) = self.session.as_mut() {
+                        session.permission = level;
+                    }
+                }
+                _ => self.stop_session().await,
+            }
         }
         if self.adapter.is_none() {
             let started = match self.prepare_start() {
@@ -812,6 +819,7 @@ impl Actor {
             thread: self.thread.clone(),
             provider,
             binary,
+            project_root: deps.project_root(&thread.project_id).unwrap_or_else(|| PathBuf::from(&thread.cwd)),
             cwd: PathBuf::from(&thread.cwd),
             extra_roots: Vec::new(),
             model: thread.model.clone(),
@@ -825,7 +833,7 @@ impl Actor {
             strict_mcp: false,
         };
         self.pending_model = None;
-        self.restart_for_permission = false;
+        self.pending_permission = None;
         Ok(Prepared { adapter, spec, claimed: resume })
     }
 
@@ -980,7 +988,7 @@ impl Actor {
         }
         self.ready_sent = None;
         self.pending_model = None;
-        self.restart_for_permission = false;
+        self.pending_permission = None;
         self.account_restart = false;
         if !self.approvals.is_empty() {
             self.shared.broker.deny_all(&self.thread, "the session stopped");

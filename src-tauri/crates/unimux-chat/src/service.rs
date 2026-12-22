@@ -433,7 +433,7 @@ impl ChatService {
         self.ask(thread, |reply| Cmd::SetModel { model, reply }).await?
     }
 
-    /// The permission level of the next turn (a live session restarts with resume).
+    /// The permission level of the next turn (a live session that cannot switch restarts with resume).
     pub async fn set_permission(&self, thread: &ThreadId, level: PermissionLevel) -> Result<(), ChatError> {
         self.update_index(thread, |t| t.permission = level)?;
         self.ask(thread, |reply| Cmd::SetPermission { level, reply }).await?

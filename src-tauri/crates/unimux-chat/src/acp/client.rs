@@ -1,5 +1,5 @@
 //! The ACP client (spec 5.5.6). [`AcpHost`] is one agent process with its connection, shared by the threads of a provider,
-//! account home, folder and environment; it routes what the agent sends by session id. [`AcpAdapter`] is one session on it.
+//! account home, project and environment; it routes what the agent sends by session id. [`AcpAdapter`] is one session on it.
 //!
 //! The agent's messages are handled one at a time in the order they arrive, and so are the answers to `session/new`,
 //! `session/load` and `session/prompt`: a turn ends only after its last update.
@@ -27,10 +27,10 @@ use super::flavor::mode_for;
 use super::fs::FsGate;
 use super::map::{AcpMapper, permission_request};
 use crate::adapter::{
-    AdapterCaps, ApprovalDecision, Attachment, AttachmentKind, ChatError, ChatErrorCode, EventSink, ProviderAdapter, SendMode,
-    SessionSpec, SessionStarted, UserInput,
+    AdapterCaps, ApprovalDecision, Attachment, AttachmentKind, ChatError, ChatErrorCode, EventSink, PermissionLevel,
+    ProviderAdapter, SendMode, SessionSpec, SessionStarted, UserInput,
 };
-use crate::event::{FailKind, NoticeLevel, SessionEndReason, ThreadEvent, TurnStatus};
+use crate::event::{ApprovalOption, FailKind, NoticeLevel, OptionKind, SessionEndReason, ThreadEvent, TurnStatus};
 use crate::factory::AdapterContext;
 use crate::hosts::{HostKey, env_hash};
 use crate::ids::{RequestId, ThreadId, TurnId};
@@ -128,9 +128,17 @@ struct RouteState {
     replaying: bool,
     /// The running prompt was cancelled: nothing asks the user any more.
     cancelled: bool,
-    /// Permission requests on screen, with the option ids the agent knows.
-    pending: HashMap<RequestId, (Responder<Value>, Vec<String>)>,
+    /// Permission requests on screen.
+    pending: HashMap<RequestId, Pending>,
     next_request: u64,
+}
+
+struct Pending {
+    responder: Responder<Value>,
+    /// The options the agent knows.
+    options: Vec<ApprovalOption>,
+    /// The tool call it is about.
+    call: String,
 }
 
 fn acp_error(e: RpcError) -> Error {
@@ -265,6 +273,11 @@ impl Route {
     /// Puts a permission request on screen; the answer comes through [`Route::answer`].
     fn ask(&self, params: &Value, responder: Responder<Value>) {
         let mut state = self.state.lock();
+        if state.live {
+            // The request may be the first the agent says about the call.
+            let events = state.mapper.on_permission(params);
+            self.emit(events);
+        }
         let mut request = permission_request(&state.mapper.describe_permission(params));
         if !state.live || state.cancelled || request.options.is_empty() {
             let _ = responder.respond(no_answer());
@@ -272,18 +285,23 @@ impl Route {
         }
         state.next_request += 1;
         request.request_id = RequestId(format!("acp-{}", state.next_request));
-        let options = request.options.iter().map(|o| o.id.clone()).collect();
-        state.pending.insert(request.request_id.clone(), (responder, options));
+        let call = params["toolCall"]["toolCallId"].as_str().unwrap_or_default().to_string();
+        let pending = Pending { responder, options: request.options.clone(), call };
+        state.pending.insert(request.request_id.clone(), pending);
         self.emit(vec![ThreadEvent::Approval { request }]);
     }
 
     /// The user's answer. A request that is gone (cancelled, the turn ended) needs none.
     fn answer(&self, request: &RequestId, option: String) {
-        let Some((responder, options)) = self.state.lock().pending.remove(request) else { return };
-        let _ = responder.respond(if options.contains(&option) {
-            json!({ "outcome": { "outcome": "selected", "optionId": option } })
-        } else {
-            no_answer()
+        let mut state = self.state.lock();
+        let Some(Pending { responder, options, call }) = state.pending.remove(request) else { return };
+        let picked = options.iter().find(|o| o.id == option);
+        if picked.is_some_and(|o| o.kind != OptionKind::Deny) {
+            state.mapper.on_allowed(&call);
+        }
+        let _ = responder.respond(match picked {
+            Some(_) => json!({ "outcome": { "outcome": "selected", "optionId": option } }),
+            None => no_answer(),
         });
     }
 
@@ -303,6 +321,14 @@ impl Route {
             self.emit(events);
         }
         Ok(json!({}))
+    }
+
+    /// A prompt is about to be sent. The lock keeps it apart from the end of the one before, whose `turnEnded` may start
+    /// this one before [`Route::prompt_ended`] is through.
+    fn prompt_started(&self) {
+        let mut state = self.state.lock();
+        state.cancelled = false;
+        self.prompting.send_replace(true);
     }
 
     /// The answer to `session/prompt`: the turn is over. A lost connection is reported by [`Route::crashed`].
@@ -332,8 +358,8 @@ impl Route {
     }
 
     fn drop_requests(&self, state: &mut RouteState) {
-        for (_, (responder, _)) in state.pending.drain() {
-            let _ = responder.respond(no_answer());
+        for (_, pending) in state.pending.drain() {
+            let _ = pending.responder.respond(no_answer());
         }
     }
 
@@ -382,10 +408,10 @@ fn outgoing<W: AsyncWrite + Send + Unpin + 'static>(
 }
 
 impl AcpHost {
-    /// Starts the agent of `spec` and shakes hands.
+    /// Starts the agent of `spec` in the project folder (each session has its own `cwd`) and shakes hands.
     async fn spawn(spec: &SessionSpec, ctx: &AdapterContext, home: Option<&Path>) -> Result<AcpHost, ChatError> {
         let failed = |message: String| ChatError::new(ChatErrorCode::Failed, message);
-        let launch = AgentLaunch { cwd: &spec.cwd, model: None, resume: None, extra: &[] };
+        let launch = AgentLaunch { cwd: &spec.project_root, model: None, resume: None, extra: &[] };
         let argv = ctx.deps.descriptor(&spec.provider).and_then(|d| agent_argv(&d, &launch));
         let argv =
             argv.ok_or_else(|| ChatError::new(ChatErrorCode::Refused, format!("{} has no Agent mode", spec.provider.as_str())))?;
@@ -400,7 +426,7 @@ impl AcpHost {
         let program = unimux_agents::launch::direct::piped_program(&spec.binary, &args)
             .ok_or_else(|| failed(format!("{} cannot be started safely", spec.binary.display())))?;
         let options = PipedOptions {
-            cwd: Some(spec.cwd.clone()),
+            cwd: Some(spec.project_root.clone()),
             extra_env: spec.env.iter().map(|(k, v)| (k.into(), v.into())).collect(),
             ..PipedOptions::default()
         };
@@ -616,12 +642,19 @@ impl Session {
         self.host.control(choice.method, params).await.map(|_| ())
     }
 
-    fn cancel(&self) {
-        // Fails only when the connection is gone.
-        let _ = self.host.cx.send_notification(schema::CancelNotification::new(self.id.clone()));
+    /// Cancels the running prompt; false when none runs. Checked under the lock [`Route::prompt_ended`] takes: a cancel
+    /// that comes too late must not silence the next turn.
+    fn cancel(&self) -> bool {
         let mut state = self.route.state.lock();
+        if !*self.route.prompting.borrow() {
+            return false;
+        }
         state.cancelled = true;
+        // Before the answers to the open requests: an agent that reads those first ends its turn as a completed one. Fails
+        // only when the connection is gone.
+        let _ = self.host.cx.send_notification(schema::CancelNotification::new(self.id.clone()));
         self.route.drop_requests(&mut state);
+        true
     }
 }
 
@@ -647,7 +680,7 @@ impl AcpAdapter {
         let key = HostKey {
             provider: spec.provider.as_str().to_string(),
             home: home.clone(),
-            root: Some(spec.cwd.clone()),
+            root: Some(spec.project_root.clone()),
             env_hash: env_hash(&spec.env),
         };
         let host = self.ctx.pools.acp.get(key, AcpHost::spawn(&spec, &self.ctx, home.as_deref())).await?;
@@ -687,9 +720,7 @@ impl AcpAdapter {
         self.last_diagnostics = self.diagnostics();
         let Some(session) = self.session.take() else { return };
         session.route.state.lock().live = false;
-        if *session.route.prompting.borrow() {
-            session.cancel();
-        }
+        session.cancel();
         let mut routes = session.host.shared.routes.lock();
         if routes.get(&session.id).is_some_and(|r| Arc::ptr_eq(r, &session.route)) {
             routes.remove(&session.id);
@@ -774,7 +805,7 @@ impl ProviderAdapter for AcpAdapter {
             }
             let request = message("session/prompt", schema::PromptRequest::new(session.id.clone(), prompt))?;
             let route = session.route.clone();
-            session.route.prompting.send_replace(true);
+            session.route.prompt_started();
             let sent = session.host.cx.prepare_request(request).on_receiving_result(move |result| {
                 route.prompt_ended(result);
                 ready(Ok(()))
@@ -790,10 +821,9 @@ impl ProviderAdapter for AcpAdapter {
         Box::pin(async move {
             let session = self.session()?;
             let mut prompting = session.route.prompting.subscribe();
-            if !*prompting.borrow() {
+            if !session.cancel() {
                 return Ok(());
             }
-            session.cancel();
             // The turn ends with the prompt's own answer; an agent that ignores the cancel loses its session.
             match tokio::time::timeout(CANCEL_GRACE, prompting.wait_for(|on| !on)).await {
                 Ok(_) => Ok(()),
@@ -820,6 +850,18 @@ impl ProviderAdapter for AcpAdapter {
             // The opening state is stale after a change, so the call is always made.
             session.pick(Choice { current: None, ..choice }, &model).await?;
             session.route.state.lock().mapper.set_model(&model);
+            Ok(true)
+        })
+    }
+
+    /// In place when the agent has a mode for `level`; else a restart, which opens the session in the agent's own mode.
+    fn set_permission(&mut self, level: PermissionLevel) -> BoxFuture<'_, Result<bool, ChatError>> {
+        Box::pin(async move {
+            let session = self.session()?;
+            let Some(choice) = choice(&session.state, "mode") else { return Ok(false) };
+            let Some(mode) = mode_for(level, &choice.ids).map(str::to_string) else { return Ok(false) };
+            // As in `set_model`: always called.
+            session.pick(Choice { current: None, ..choice }, &mode).await?;
             Ok(true)
         })
     }
@@ -912,6 +954,64 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(host.control("session/set_mode", json!({})).await.unwrap_err().code, ChatErrorCode::ProcessExited);
+    }
+
+    struct Sink(tokio::sync::mpsc::UnboundedSender<ThreadEvent>);
+
+    impl EventSink for Sink {
+        fn emit(&self, _: &ThreadId, event: ThreadEvent) {
+            let _ = self.0.send(event);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_permission_request_after_a_late_interrupt_reaches_the_user() {
+        let (host, mut agent) =
+            shake(&[r#"{"jsonrpc":"2.0","id":$id,"result":{"protocolVersion":1,"agentCapabilities":{}}}"#]).await;
+        let host = Arc::new(host.unwrap());
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let route = Arc::new(Route {
+            thread: ThreadId("t".into()),
+            sink: Arc::new(Sink(tx)),
+            gate: FsGate::new(vec![dir.path().to_path_buf()]),
+            state: Mutex::new(RouteState {
+                mapper: AcpMapper::new(),
+                live: true,
+                replaying: false,
+                cancelled: false,
+                pending: HashMap::new(),
+                next_request: 0,
+            }),
+            prompting: watch::channel(false).0,
+        });
+        host.shared.routes.lock().insert("s".into(), route.clone());
+        let session = Session {
+            host,
+            route: route.clone(),
+            id: "s".into(),
+            cwd: dir.path().to_path_buf(),
+            state: Value::Null,
+            preface: None,
+        };
+        // The prompt ends just before the cancel gets to it.
+        route.prompt_started();
+        route.prompt_ended(Ok(json!({ "stopReason": "end_turn" })));
+        assert!(!session.cancel());
+        assert!(matches!(events.recv().await, Some(ThreadEvent::TurnEnded { status: TurnStatus::Completed, .. })));
+
+        route.prompt_started();
+        let ask = json!({ "jsonrpc": "2.0", "id": 1, "method": "session/request_permission", "params": {
+            "sessionId": "s", "toolCall": { "toolCallId": "c", "title": "ls", "kind": "execute" },
+            "options": [{ "optionId": "o", "name": "Allow", "kind": "allow_once" }] } });
+        agent.write_all(format!("{ask}\n").as_bytes()).await.unwrap();
+        let mut next = async || tokio::time::timeout(Duration::from_secs(5), events.recv()).await.unwrap().unwrap();
+        assert!(matches!(next().await, ThreadEvent::ItemStarted { .. }));
+        assert!(matches!(next().await, ThreadEvent::Approval { .. }));
+        // One in time cancels, and the prompt after it starts afresh.
+        assert!(session.cancel() && route.state.lock().cancelled && route.state.lock().pending.is_empty());
+        route.prompt_started();
+        assert!(!route.state.lock().cancelled);
     }
 
     #[test]

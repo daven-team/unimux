@@ -236,7 +236,7 @@ async fn permission_level_and_model_are_set_on_the_session() {
     h.until_turn_end(&t).await;
     assert_eq!(h.sent("session/set_mode")[0]["params"]["modeId"], "auto");
     assert_eq!(h.sent("session/set_model")[0]["params"]["modelId"], "fake-model-mini");
-    // A live change of the model needs no restart; one of the permission level loads the session again.
+    // Live changes of the model and the permission level need no restart.
     h.svc.set_model(&t, Some("fake-model".into())).await.unwrap();
     h.say(&t, "x").await;
     h.until_turn_end(&t).await;
@@ -244,7 +244,29 @@ async fn permission_level_and_model_are_set_on_the_session() {
     h.svc.set_permission(&t, PermissionLevel::Ask).await.unwrap();
     h.say(&t, "x").await;
     h.until_turn_end(&t).await;
-    assert_eq!(h.sent("session/load").len(), 1);
+    let modes = h.sent("session/set_mode");
+    assert_eq!((modes.len(), modes[1]["params"]["modeId"].as_str()), (2, Some("ask")));
+    assert_eq!((h.sent("session/load").len(), h.sent("session/new").len(), h.processes()), (0, 1, 1));
+}
+
+#[tokio::test]
+async fn threads_in_other_folders_of_a_project_share_its_process() {
+    let h = Harness::acp("kimi", "stream-text").await;
+    let worktree = h.dir.path().join("worktree");
+    std::fs::create_dir(&worktree).unwrap();
+    let request = StartThreadRequest {
+        project_id: "p1".into(),
+        provider: Some(pid(h.provider)),
+        cwd: Some(worktree.to_str().unwrap().into()),
+        ..Default::default()
+    };
+    let (a, b) = (h.svc.start(request).await.unwrap().id, h.thread().await);
+    for t in [&a, &b] {
+        h.say(t, "x").await;
+        h.until_turn_end(t).await;
+    }
+    let folders: Vec<_> = h.sent("session/new").iter().map(|m| PathBuf::from(m["params"]["cwd"].as_str().unwrap())).collect();
+    assert_eq!((folders, h.processes()), (vec![worktree, h.project()], 1));
 }
 
 #[tokio::test]
