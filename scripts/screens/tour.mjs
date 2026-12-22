@@ -15,6 +15,7 @@ import { CELL, CTRL, STORE, closeFileTabs, openPanel, selectGrid } from '../demo
 import { tid, tidStart } from '../testids.mjs';
 import { closeUsageCard, openUsageCard, USAGE_CARD } from '../usage-rings-lib.mjs';
 import { AGENT_SCREENS } from './agent-demo.mjs';
+import { prepareUsageDemo } from './usage-demo.mjs';
 
 const js = JSON.stringify;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -372,12 +373,13 @@ export const SCREENS = [
     async close(app) { await app.click(tid('rail-more')); await app.until(`!${has(tid('rail-more-usage'))}`, '"..." menu closed'); },
   },
   {
-    name: 'usage', mode: 'cli',
+    // An app of its own: the usage of the demo belongs to this screen only.
+    name: 'usage', mode: 'cli', feature: 'usageLedger', prepare: prepareUsageDemo,
     async open(app) {
       await app.click(tid('rail-more'));
       await app.until(has(tid('rail-more-usage')), 'the "..." menu');
       await app.click(tid('rail-more-usage'));
-      await app.until(`${has(tid('usage-figure-tokens'))} || ${has(tid('usage-page-empty'))}`, 'the Usage page', 30000);
+      await app.until(`${has(tid('usage-figure-tokens'))} && /Codex/.test(${q(tid('usage-page'))}.textContent) && /Claude/.test(${q(tid('usage-page'))}.textContent)`, 'the usage of Claude and Codex', 60000);
       await app.parkMouse();
       await sleep(2000);
     },
