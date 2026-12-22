@@ -153,7 +153,7 @@ try {
   await app.click('[data-testid="rail-tile-ssh"]');
   await app.until(`!!document.querySelector('[data-testid="ssh-nav-sftp"]') && !document.querySelector('[data-testid="ssh-nav-sftp"]').disabled`, 'SFTP entry enabled');
   await app.click('[data-testid="ssh-nav-sftp"]');
-  await app.until(`!!document.querySelector('[data-testid="sftp-view"] [data-testid="sftp-connect"]') && document.querySelector('[data-testid="sftp-connect"] .ui-empty-state__title').textContent === 'Połącz z hostem'`, 'empty state');
+  await app.until(`!!document.querySelector('[data-testid="sftp-view"] [data-testid="sftp-connect"]') && document.querySelector('[data-testid="sftp-connect"] [class~="ui-empty-state__title"]').textContent === 'Połącz z hostem'`, 'empty state');
   await app.until(hasRow('local', 'a.txt') + ` && ${hasRow('local', 'site')}`, 'local pane in the remembered folder');
   const localOrder = await ev(rowsOf('local'));
   if (localOrder[0] !== 'site') throw new Error(`folders first: ${localOrder}`);

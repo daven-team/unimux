@@ -423,7 +423,7 @@ export function App() {
             {settingsTabOpen && <div data-testid="settings-workspace" className="settings-workspace" style={{ display: surface === 'settings' ? 'flex' : 'none' }}><LazyScreen load={loadSettingsPage} /></div>}
             {sshViewOpen && <div data-testid="ssh-workspace" className="ssh-workspace" style={{ display: surface === 'ssh' ? 'flex' : 'none' }}><LazyScreen load={loadSshView} /></div>}
             <div className="shell-rail-view-host" style={{ display: surface === 'railView' ? 'flex' : 'none' }}><RailViewHost active={surface === 'railView' ? railView : null} pages={SIDEBAR_PANELS} /></div>
-            {(surface === 'file' || surface === 'split') && <div className="file-pane" onPointerDownCapture={surface === 'split' ? () => focusSplitSide('file', shownFileId) : undefined}>
+            {(surface === 'file' || surface === 'split') && <div data-testid="file-pane" className="file-pane" onPointerDownCapture={surface === 'split' ? () => focusSplitSide('file', shownFileId) : undefined}>
               <LazyScreen load={shownKind === 'redis' ? loadRedisTab : shownKind === 'db' ? loadDbTab : shownKind === 'note' ? loadNoteTab : loadFileEditor} key={shownKind} />
             </div>}
           </div>

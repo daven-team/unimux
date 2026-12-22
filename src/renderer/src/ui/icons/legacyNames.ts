@@ -1,4 +1,4 @@
-// The old icon components (components/icons.tsx, menuIcons.tsx, notesIcons.tsx, detachIcons.tsx, ssh/sshIcons.tsx) and the
+// The old icon components (components/icons.tsx, menuIcons.tsx, notesIcons.tsx, detachIcons.tsx) and the
 // registry name each one becomes. DS-8.1 swaps the old components for <Icon name> through this map, then the old files go.
 // Several old names share one entry: the 16 px and 24 px drawings of one concept, and the bold or heavier variants
 // (the one stroke width of the registry replaces them).
@@ -100,14 +100,4 @@ export const LEGACY_ICON_NAMES: Record<string, IconName> = {
   // components/detachIcons.tsx
   IPopOut: 'pop-out',
   IAttachBack: 'attach-back',
-  // components/ssh/sshIcons.tsx (IEye and IEyeOff above)
-  IUser: 'user',
-  IPassword: 'password',
-  IMarkDone: 'check',
-  IMarkFailed: 'close',
-  IMarkStopped: 'minus',
-  ILoginKey: 'key',
-  IShellPrompt: 'shell',
-  ILog: 'log',
-  IIdentity: 'identity',
 };

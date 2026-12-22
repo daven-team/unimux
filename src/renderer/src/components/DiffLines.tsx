@@ -40,7 +40,7 @@ export function DiffLines({ lines, width, label, finder, children }: { lines: re
           <div key={i} data-testid="git-diff-line" data-kind={line.kind} className={`git-diff-line ${line.kind}`} role="row" data-line={i}>
             <span className="ln" aria-hidden>{line.oldNo ?? ''}</span>
             <span className="ln" aria-hidden>{line.newNo ?? ''}</span>
-            <span className="sign" aria-hidden>{line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : ''}</span>
+            <span data-testid="git-diff-sign" className="sign" aria-hidden>{line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : ''}</span>
             <span className="code">{line.text ? <ItemText text={line.text} item={i} find={find} /> : ' '}</span>
           </div>
         ))}
