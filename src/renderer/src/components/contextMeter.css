@@ -17,8 +17,7 @@
   .terminal-cell .cell-head .cell-meta > .cell-meta-item.context-meter { display: inline-flex; }
   .terminal-cell .context-meter .context-bar { display: none; }
 }
-/* No room even for the number: it goes instead of being cut in the middle, a nearly full context keeps its room. */
-.terminal-cell .cell-meta:has(> .context-meter:is([data-state='warn'], [data-state='high'])) { min-width: 32px; }
+/* No room even for the number: it goes instead of being cut in the middle (the name of the cell needs what is left). */
 @container cell-meta (max-width: 31px) {
   .terminal-cell .cell-head .cell-meta > .cell-meta-item.context-meter { display: none; }
 }
