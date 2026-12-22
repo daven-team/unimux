@@ -7,8 +7,9 @@ describe('window.mc.chat', () => {
     const t = { invoke: (...a: unknown[]) => { calls.push(['invoke', ...a]); return Promise.resolve(null); }, send: (...a: unknown[]) => { calls.push(['send', ...a]); }, on: () => () => {} };
     const mc = createMcApi(t as never);
     await mc.chat.setQueue('t1', []);
+    await mc.chat.sendQueued('t1', 'm1');
     await mc.chat.read('t1', null);
     mc.chat.visible(null);
-    expect(calls).toEqual([['invoke', 'chat:queue', 't1', []], ['invoke', 'chat:read', 't1', null], ['send', 'chat:visible', null]]);
+    expect(calls).toEqual([['invoke', 'chat:queue', 't1', []], ['invoke', 'chat:sendQueued', 't1', 'm1'], ['invoke', 'chat:read', 't1', null], ['send', 'chat:visible', null]]);
   });
 });

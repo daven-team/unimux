@@ -410,6 +410,8 @@ struct ScriptShared {
     hold_rx: tokio::sync::Mutex<mpsc::UnboundedReceiver<TurnStatus>>,
     set_model_result: AtomicBool,
     forks_fail: AtomicBool,
+    /// The process dies while it takes the next steered message.
+    steer_kills: AtomicBool,
     start_delay: Mutex<Duration>,
     session_ids: Mutex<VecDeque<String>>,
     specs: Mutex<Vec<SessionSpec>>,
@@ -440,6 +442,7 @@ impl ScriptedFactory {
                 hold_rx: tokio::sync::Mutex::new(hold_rx),
                 set_model_result: AtomicBool::new(true),
                 forks_fail: AtomicBool::new(false),
+                steer_kills: AtomicBool::new(false),
                 start_delay: Mutex::new(Duration::ZERO),
                 session_ids: Mutex::new(VecDeque::new()),
                 specs: Mutex::new(Vec::new()),
@@ -467,6 +470,11 @@ impl ScriptedFactory {
     /// Every start that forks a session fails.
     pub fn fail_forks(&self) {
         self.shared.forks_fail.store(true, Ordering::Relaxed);
+    }
+
+    /// The process dies while it takes the next steered message; it reports that like [`ScriptStep::DieOnSend`].
+    pub fn die_on_steer(&self) {
+        self.shared.steer_kills.store(true, Ordering::Relaxed);
     }
 
     /// How long `start` takes.
@@ -622,10 +630,17 @@ impl ProviderAdapter for ScriptedAdapter {
             if self.dead {
                 return died();
             }
-            if mode == SendMode::Steer && self.task.as_ref().is_some_and(|t| !t.is_finished()) {
+            let dies = mode == SendMode::Steer && self.shared.steer_kills.swap(false, Ordering::Relaxed);
+            if !dies && mode == SendMode::Steer && self.task.as_ref().is_some_and(|t| !t.is_finished()) {
                 return Ok(());
             }
-            let steps = self.shared.turns.lock().pop_front().unwrap_or_else(|| vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+            let steps = match dies {
+                true => vec![ScriptStep::DieOnSend],
+                false => {
+                    let next = self.shared.turns.lock().pop_front();
+                    next.unwrap_or_else(|| vec![ScriptStep::EndTurn(TurnStatus::Completed)])
+                }
+            };
             let (Some(thread), Some(sink)) = (self.thread.clone(), self.sink.clone()) else {
                 return Err(ChatError::new(crate::adapter::ChatErrorCode::Failed, "not started"));
             };

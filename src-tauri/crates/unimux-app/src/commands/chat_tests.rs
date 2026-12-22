@@ -6,6 +6,7 @@ use unimux_core::dev_overrides::DevOverrides;
 use unimux_ipc::{Caller, Contract, Reply, Router};
 
 use crate::chat_wiring::tests::{TestContext, test_context_with};
+use crate::orchestration::worktrees::tests::{commit, git};
 
 struct TestRouter(Router);
 
@@ -235,6 +236,38 @@ async fn removing_a_channel_waits_for_its_agents_and_archives_its_threads() {
     assert_eq!(router.invoke_json("chat:channels:list", vec![]).await.unwrap(), json!([]));
     let left = router.invoke_json("chat:list", vec![]).await.unwrap();
     assert_eq!(left.as_array().unwrap().iter().map(|t| &t["id"]).collect::<Vec<_>>(), [&outside]);
+}
+
+/// Its worktree went with the archiving: without a new one a member would change the files of the project itself.
+#[tokio::test]
+async fn a_member_brought_back_from_the_archive_works_in_a_worktree_again() {
+    let (ctx, router) = router_for(&[("MC_FEATURES", "agentMode=on")]);
+    let root = tempfile::tempdir().unwrap();
+    git(root.path(), &["init", "-q", "."]);
+    commit(root.path());
+    let seed = |state: &Value| {
+        let mut next = state.clone();
+        next["projects"] = json!([{ "id": "p1", "name": "p1", "path": root.path(), "tabs": [], "archive": [] }]);
+        Ok(next)
+    };
+    ctx.state.change(seed, None, false).unwrap();
+    let chat =
+        ChatService::with_factory(Arc::new(FakeDeps::default()), ctx.data_dir.clone(), ScriptedFactory::new(AdapterCaps::all()));
+    assert!(ctx.chat.set(chat.clone()).is_ok());
+    for (automation, worktree) in [(json!({ "kind": "conductor", "channelId": "ch" }), true), (Value::Null, false)] {
+        let mut request: unimux_chat::StartThreadRequest =
+            serde_json::from_value(json!({ "projectId": "p1", "provider": "claude", "worktree": worktree })).unwrap();
+        request.automation = serde_json::from_value(automation).unwrap();
+        let id = json!(chat.start(request).await.unwrap().id);
+        let find =
+            || chat.list(&ThreadFilter { include_archived: true, ..Default::default() }).into_iter().find(|t| json!(t.id) == id);
+        for archived in [true, false] {
+            let answer = router.invoke_json("chat:archive", vec![id.clone(), json!(archived)]).await.unwrap();
+            assert_eq!(answer, json!({ "ok": true }));
+            let thread = find().unwrap();
+            assert_eq!((thread.archived, thread.worktree.is_some()), (archived, worktree && !archived));
+        }
+    }
 }
 
 /// The page's end of the port.

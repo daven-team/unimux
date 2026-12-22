@@ -10,7 +10,6 @@ import { fileName } from './chatText';
 import { changeContent, returnToContent } from './composerContent';
 import { editQueued, moveQueued, removeQueued } from './composerLogic';
 import { useThreadValue } from './threadStore';
-import { chatWire } from './wire';
 
 /** Tells the user when the service refused a change of the queue; whether it took it. */
 async function saveQueue(threadId: string, items: QueuedMessage[]): Promise<boolean> {
@@ -22,7 +21,6 @@ async function saveQueue(threadId: string, items: QueuedMessage[]): Promise<bool
 export function QueuePanel({ threadId }: { threadId: string }) {
   const { tr } = useI18n();
   const queue = useThreadValue(threadId, (m) => m.queue);
-  const working = useThreadValue(threadId, (m) => m.working);
   const canSteer = useThreadValue(threadId, (m) => m.caps?.steer === true);
   /** A change made here, shown until the service reports the queue it left. */
   const [changed, setChanged] = useState<{ of: typeof queue; items: QueuedMessage[] } | null>(null);
@@ -45,19 +43,9 @@ export function QueuePanel({ threadId }: { threadId: string }) {
   }
 
   async function sendNow(item: QueuedMessage): Promise<void> {
-    const others = removeQueued(items, item.id);
-    // An idle thread puts a sent message behind the queue and starts with the head (a failed start leaves such a queue):
-    // `item` becomes the head and the last message is the one sent.
-    const order = working ? [...others, item] : [item, ...others];
-    const sent = order.pop()!;
-    // Out of the queue first: it must not go out twice.
-    if (!await change(order)) return;
-    const failure = await chatFailure(() => window.mc.chat.send(threadId, { text: sent.text, attachments: sent.attachments }, working ? 'steer' : 'queue'));
+    // The service takes it out of the queue itself: it knows who queued it, and it never goes out twice.
+    const failure = await chatFailure(() => window.mc.chat.sendQueued(threadId, item.id));
     changeContent(threadId, { failure: failure ?? undefined });
-    if (failure === null) return;
-    // Others may have joined the queue meanwhile.
-    const now = removeQueued(chatWire().store(threadId).get().queue, sent.id);
-    await change(sent === item ? [sent, ...now] : [...now, sent]);
   }
 
   function saveEdit(): void {

@@ -79,6 +79,11 @@ pub(crate) enum Cmd {
         items: Vec<QueuedMessage>,
         reply: Reply<Result<(), ChatError>>,
     },
+    /// The user wants the queued message `id` to go out before the others, into the running turn when that is possible.
+    SendQueued {
+        id: String,
+        reply: Reply<Result<(), ChatError>>,
+    },
     /// Takes the queued messages that begin with `start` back when they would only wait for the next send.
     Withdraw {
         start: String,
@@ -685,6 +690,7 @@ impl Actor {
                 self.set_queue(items);
                 let _ = reply.send(Ok(()));
             }
+            Cmd::SendQueued { id, reply } => self.on_send_queued(&id, reply).await,
             Cmd::Withdraw { start, reply } => {
                 let _ = reply.send(self.withdraw(&start));
             }
@@ -771,6 +777,10 @@ impl Actor {
                 self.set_queue(items);
                 let _ = reply.send(Ok(()));
             }
+            Cmd::SendQueued { id, reply } => {
+                self.move_to_front(&id);
+                let _ = reply.send(Ok(()));
+            }
             Cmd::Withdraw { reply, .. } => {
                 let _ = reply.send(Withdrawal::Busy);
             }
@@ -791,34 +801,19 @@ impl Actor {
     }
 
     async fn on_send(&mut self, input: UserInput, mode: SendMode, origin: TurnOrigin, reply: Reply<Result<(), ChatError>>) {
-        if self.dying {
-            // This message would only become one more failed turn: it goes to a new process.
-            self.requeue_unsent();
-            if let Some(adapter) = self.adapter.as_mut() {
-                adapter.stop().await;
-            }
-            self.session_died(SessionEndReason::Crashed);
-        }
+        self.bury().await;
         self.pump = true;
         self.shared.touch(&self.thread);
-        if origin == TurnOrigin::User && self.phase == Phase::Down(ThreadStatus::Error) {
-            // The user tries again after a crash loop (or a sign-in): the crash count starts over.
-            self.shared.policy.lock().clear_crashes(&self.thread);
+        if origin == TurnOrigin::User {
+            self.forgive_crashes();
         }
         if self.adapter.is_some() {
             if self.turn.is_some() {
-                let steer = mode == SendMode::Steer && self.session.as_ref().is_some_and(|s| s.caps.steer);
-                if !steer {
-                    self.enqueue(input, origin);
-                    let _ = reply.send(Ok(()));
-                    return;
-                }
-                let item_id = self.turn.as_mut().map(OpenTurn::next_id).expect("a turn is open");
-                self.emit(ThreadEvent::UserMessage { item_id, text: input.text.clone(), attachments: input.attachments.clone() });
                 let _ = reply.send(Ok(()));
-                let result = self.adapter.as_mut().expect("a session is live").send(input, SendMode::Steer).await;
-                if let Err(e) = result {
-                    self.notice(NoticeLevel::Error, &e.message);
+                if mode == SendMode::Steer && self.can_steer() {
+                    self.steer(input, origin, None).await;
+                } else {
+                    self.enqueue(input, origin);
                 }
             } else if !self.queue.is_empty() {
                 self.enqueue(input, origin);
@@ -853,6 +848,84 @@ impl Actor {
         if let Some((input, origin)) = first {
             self.open_turn(input, origin).await;
         }
+    }
+
+    /// A process that failed a send is stopped: the next message would only become one more failed turn.
+    async fn bury(&mut self) {
+        if !self.dying {
+            return;
+        }
+        self.requeue_unsent();
+        if let Some(adapter) = self.adapter.as_mut() {
+            adapter.stop().await;
+        }
+        self.session_died(SessionEndReason::Crashed);
+    }
+
+    /// The user tries again after a crash loop (or a sign-in): the crash count starts over.
+    fn forgive_crashes(&mut self) {
+        if self.phase == Phase::Down(ThreadStatus::Error) {
+            self.shared.policy.lock().clear_crashes(&self.thread);
+        }
+    }
+
+    /// Whether a message can go into the running turn.
+    fn can_steer(&self) -> bool {
+        self.turn.is_some() && self.adapter.is_some() && self.session.as_ref().is_some_and(|s| s.caps.steer)
+    }
+
+    /// Puts a message into the running turn. One that a dead process did not take waits in the queue, as for the turn it
+    /// would have started. `id` is the one the message had in the queue.
+    async fn steer(&mut self, input: UserInput, origin: TurnOrigin, id: Option<String>) {
+        let Some(adapter) = self.adapter.as_mut() else { return self.requeue_front(input, origin, id) };
+        let result = adapter.send(input.clone(), SendMode::Steer).await;
+        if result.as_ref().is_err_and(|e| e.code == ChatErrorCode::ProcessExited) {
+            self.requeue_front(input, origin, id);
+            self.dying = true;
+            return;
+        }
+        let UserInput { text, attachments } = input;
+        if let Some(item_id) = self.turn.as_mut().map(OpenTurn::next_id) {
+            self.emit(ThreadEvent::UserMessage { item_id, text, attachments });
+        }
+        if let Err(e) = result {
+            self.notice(NoticeLevel::Error, &e.message);
+        }
+    }
+
+    /// "Send now": a message of the user goes into the running turn. One that an automation queued keeps its own turn, whose
+    /// origin and start the automation hears about, so it only goes to the head of the queue, like all of them when the
+    /// provider cannot steer or nothing runs. A message that is no longer in the queue went out already.
+    async fn on_send_queued(&mut self, id: &str, reply: Reply<Result<(), ChatError>>) {
+        self.bury().await;
+        if !self.move_to_front(id) {
+            let _ = reply.send(Ok(()));
+            return;
+        }
+        self.shared.touch(&self.thread);
+        if self.can_steer() && !self.queued_origins.contains_key(id) {
+            let _ = reply.send(Ok(()));
+            if let Some(next) = self.take_next() {
+                self.steer(UserInput { text: next.text, attachments: next.attachments }, TurnOrigin::User, Some(next.id)).await;
+            }
+            return;
+        }
+        self.forgive_crashes();
+        if self.adapter.is_none() {
+            let prepared = match self.prepare_start() {
+                Ok(p) => p,
+                Err(e) => {
+                    let _ = reply.send(Err(e));
+                    return;
+                }
+            };
+            self.pump = true;
+            let _ = reply.send(Ok(()));
+            let _ = self.run_start(prepared).await;
+            return;
+        }
+        self.pump = true;
+        let _ = reply.send(Ok(()));
     }
 
     /// Starts a turn, first applying a model or permission change (a session that cannot switch is restarted with
@@ -916,13 +989,8 @@ impl Actor {
         if !self.pump || self.turn.is_some() || matches!(self.phase, Phase::Starting { .. }) {
             return false;
         }
-        let Some(next) = self.queue.pop_front() else { return false };
+        let Some(next) = self.take_next() else { return false };
         let origin = self.queued_origins.remove(&next.id).unwrap_or(TurnOrigin::Queue);
-        self.sent_ids.push_back(next.id.clone());
-        if self.sent_ids.len() > SENT_IDS {
-            self.sent_ids.pop_front();
-        }
-        self.emit_queue();
         self.dispatch_turn(UserInput { text: next.text, attachments: next.attachments }, origin, Some(next.id)).await;
         true
     }
@@ -1619,6 +1687,29 @@ impl Actor {
             self.set_queue(rest);
         }
         Withdrawal::Gone { reason: self.halted.clone() }
+    }
+
+    /// Takes the head of the queue to send it.
+    fn take_next(&mut self) -> Option<QueuedMessage> {
+        let next = self.queue.pop_front()?;
+        self.sent_ids.push_back(next.id.clone());
+        if self.sent_ids.len() > SENT_IDS {
+            self.sent_ids.pop_front();
+        }
+        self.emit_queue();
+        Some(next)
+    }
+
+    /// Whether the message is in the queue, now at its head.
+    fn move_to_front(&mut self, id: &str) -> bool {
+        let Some(at) = self.queue.iter().position(|m| m.id == id) else { return false };
+        if at > 0
+            && let Some(message) = self.queue.remove(at)
+        {
+            self.queue.push_front(message);
+            self.emit_queue();
+        }
+        true
     }
 
     fn enqueue(&mut self, input: UserInput, origin: TurnOrigin) {
