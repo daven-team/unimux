@@ -11,6 +11,8 @@ import { canSaveAs, isFileDirty, openExternalFile, saveFile, saveFileAs, useFile
 import { frontKey } from './workspaceStrip';
 import { terminals } from './terminals/TerminalManager';
 import { openTerminalFind } from './terminals/terminalFind';
+import { stopAllAgents } from './routines/StopAllAgents';
+import { requestConfirm } from './ui/ConfirmDialog';
 import { setUiZoom, stepUiZoom, uiZoom } from './uiZoom';
 
 // ── what had the keyboard ───────────────────────────────────────────────────
@@ -169,6 +171,7 @@ function fileMenu(): MenuItem[] {
     { label: tr('Nowy projekt') + '…', onClick: () => void createProject() },
     { label: tr('Nowy folder projektów'), hint: hint('folder.new'), onClick: () => runShortcut('folder.new') },
     { sep: true },
+    { label: tr('Zatrzymaj wszystkich agentów') + '…', onClick: () => void stopAllAgents(requestConfirm) },
     { label: tr('Ustawienia'), onClick: () => setUi({ settingsTabOpen: true, settingsActive: true }) },
     // The main window's close: the same quit as its close button (the quit question when agents work).
     { label: tr('Zakończ'), onClick: () => window.mc.windowControls.close() },

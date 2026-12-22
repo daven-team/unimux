@@ -9,6 +9,7 @@ import { hasCliMode, startAgentInCell } from '../catalog/agentCells';
 import { openAgentEditor } from '../catalog/agentEditorHost';
 import { ProviderIcon } from '../components/ProviderIcons';
 import { useI18n } from '../i18n';
+import { ConductorChannelsSection } from '../routines/ConductorView';
 import { openSettings } from '../settings/openSettings';
 import { useStore } from '../store';
 import { Badge } from '../ui/Badge';
@@ -225,6 +226,7 @@ function ProjectAgents({ projectId }: { projectId: string }) {
           )}
         </div>
       )}
+      <ConductorChannelsSection projectId={projectId} />
       <div className="agent-list__foot">
         <Button variant="ghost" size="sm" testId="thread-new" disabled={!target || target.broken} title={target?.name} onClick={() => openDraft(target.agentRef)}>{tr('+ Nowy wątek')}</Button>
         {newAgent && <Button variant="ghost" size="sm" testId="agent-new" onClick={newAgent}>{tr('+ Nowy agent')}</Button>}

@@ -34,6 +34,7 @@ pub const CELL_CHANNELS: &[&str] = &[
     "cell:session",
     "cell:context",
     "cell:restarted",
+    "cell:stopped",
     "cell:spawnError",
     "focus-cell",
     "ssh:session",

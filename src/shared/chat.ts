@@ -4,7 +4,7 @@
  * are always present.
  */
 import type { LimitWindow, QueuedMessage, ThreadEvent, TitleSource, TokenCounts, TurnOrigin } from './chatEvents';
-import type { ConductorChannel } from './conductor';
+import type { ConductorChannel, ConductorRequestView } from './conductor';
 import type { AutomationOrigin } from './orchestration';
 import type { ProviderId } from './providers';
 
@@ -192,6 +192,8 @@ export interface ChatApi {
   diagnostics(threadId: string): Promise<string>;
   /** The thread this window shows (`null`: none): its text streams to this window and it counts as read. */
   visible(threadId: string | null): void;
+  /** Stops every agent another agent started, threads and cells (the cells also with the switch off); answers how many. */
+  stopAgentStarted(): Promise<number>;
   /** The conductor channels: a lead agent and its members on one conversation. */
   channels: {
     /** Of one project, or all. */
@@ -205,6 +207,8 @@ export interface ChatApi {
      * goes on; `refused` when the request is finished or somebody is not a member.
      */
     reroute(channelId: string, requestId: string, memberRefs: string[]): Promise<ChatResult<{}>>;
+    /** The requests of a channel, the oldest first; `chat:conductor` tells when they changed. */
+    requests(channelId: string): Promise<ConductorRequestView[]>;
   };
 }
 

@@ -96,6 +96,8 @@ struct FakePorts {
     broken: Mutex<Vec<String>>,
     /// Members whose thread does nothing any more, and why.
     lost: Mutex<BTreeMap<String, Option<String>>>,
+    /// How often the windows were told that the requests changed.
+    changes: Mutex<u32>,
 }
 
 impl FakePorts {
@@ -151,6 +153,10 @@ impl ConductorPorts for FakePorts {
     fn set_status(&self, actor: &str, status: &str) {
         self.service.statuses.set(actor, status);
     }
+    fn changed(&self, channel: &str) {
+        assert_eq!(channel, self.channel.id);
+        *self.changes.lock() += 1;
+    }
     fn tr(&self, key: &str) -> String {
         key.to_string()
     }
@@ -194,6 +200,7 @@ impl Harness {
             notices: Mutex::default(),
             broken: Mutex::default(),
             lost: Mutex::default(),
+            changes: Mutex::default(),
         };
         Harness::over(Arc::new(ports), Arc::new(tempfile::tempdir().unwrap()))
     }
@@ -353,6 +360,22 @@ async fn max_parallel_queues_and_delivers_on_completion() {
 }
 
 #[tokio::test]
+async fn the_windows_hear_of_every_change_of_the_requests() {
+    let t = Harness::channel(&["unimux:a", "unimux:b"], 1).await;
+    let told = |before: u32| std::mem::take(&mut *t.ports.changes.lock()) > before;
+    t.user_sends("@all go").await;
+    assert!(told(0), "a new request");
+    t.conductor.tasks_changed().await;
+    assert!(!told(0), "nothing changed");
+    t.member_completes("unimux:a", "done").await;
+    assert!(told(0), "the waiting member got its task");
+    t.member_completes("unimux:b", "done").await;
+    assert!(told(0), "the request is done");
+    t.conductor.forget_channel("c").await;
+    assert!(told(0), "the channel is gone");
+}
+
+#[tokio::test]
 async fn lead_routes_with_tasks_and_gets_the_routing_line() {
     let t = Harness::channel(&["unimux:a", "unimux:b"], 2).await;
     assert_eq!(t.user_sends("what should we do?").await, SendDecision::Continue);
@@ -473,9 +496,14 @@ async fn reroute_takes_back_what_nobody_began_and_refuses_strangers() {
     t.conductor.intercept(&t.lead(), &input).await;
     t.conductor.handled(&t.lead(), &input).await;
     let req = t.conductor.requests("c")[0].id.clone();
-    for (request, members) in [("gone", vec!["unimux:b"]), (&req, vec!["unimux:x"]), (&req, vec![])] {
+    for (request, members, why) in [
+        ("gone", vec!["unimux:b"], NO_REQUEST),
+        (&req, vec!["unimux:x"], "x nie należy już do kanału"),
+        (&req, vec![], NO_MEMBERS),
+    ] {
         let members = members.into_iter().map(str::to_string).collect();
-        assert_eq!(t.conductor.reroute("c", request, members).await.unwrap_err().code, ChatErrorCode::Refused);
+        let error = t.conductor.reroute("c", request, members).await.unwrap_err();
+        assert_eq!((error.code, error.message.as_str()), (ChatErrorCode::Refused, why));
     }
     t.conductor.reroute("c", &req, vec!["unimux:b".into(), "unimux:c".into()]).await.unwrap();
     assert_eq!(t.task_of("unimux:a")["status"], "cancelled");
@@ -484,7 +512,8 @@ async fn reroute_takes_back_what_nobody_began_and_refuses_strangers() {
     assert_eq!((request.routed_to, request.queued), (vec!["unimux:b".into(), "unimux:c".into()], vec!["unimux:c".to_string()]));
     t.member_completes("unimux:b", "ok").await;
     t.member_completes("unimux:c", "ok").await;
-    assert_eq!(t.conductor.reroute("c", &req, vec!["unimux:a".into()]).await.unwrap_err().code, ChatErrorCode::Refused);
+    let error = t.conductor.reroute("c", &req, vec!["unimux:a".into()]).await.unwrap_err();
+    assert_eq!((error.code, error.message.as_str()), (ChatErrorCode::Refused, REQUEST_DONE));
 }
 
 #[tokio::test]
@@ -803,7 +832,10 @@ async fn the_app_sees_channel_threads_as_team_members() {
 fn every_key_is_in_the_message_table() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../src/shared/orchestrationMessages.ts");
     let table = std::fs::read_to_string(path).unwrap();
-    for key in [ROUTED, NOT_STARTED, INTERRUPTED, DIGEST_HEADER, PAUSED, NO_AGENT, NO_SESSION] {
+    let notices = [ROUTED, NOT_STARTED, INTERRUPTED, DIGEST_HEADER, PAUSED, NO_AGENT, NO_SESSION];
+    let requests = [NO_CHANNEL, NO_REQUEST, REQUEST_DONE, NOT_A_MEMBER, NO_MEMBERS];
+    let channels = [INVALID_CHANNEL, NO_PROJECT, NO_NAMED_AGENT, CHANNELS_READ_ONLY];
+    for key in notices.into_iter().chain(requests).chain(channels) {
         assert!(table.contains(&format!("'{key}': [")), "{key}");
     }
 }

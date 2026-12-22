@@ -6,14 +6,14 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 328,
-  "invokeMethods": 279,
+  "methods": 330,
+  "invokeMethods": 281,
   "sendMethods": 46,
   "syncMembers": 3,
-  "channels": 295,
-  "invokeChannels": 249,
+  "channels": 297,
+  "invokeChannels": 251,
   "sendChannels": 46,
-  "events": 59
+  "events": 61
  },
  "ports": [
   "mc:pty-port",
@@ -316,6 +316,13 @@
     "chat.channels.remove"
    ]
   },
+  "chat:channels:requests": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.channels.requests"
+   ]
+  },
   "chat:channels:reroute": {
    "kind": "invoke",
    "domain": "chat",
@@ -440,6 +447,13 @@
    "domain": "chat",
    "methods": [
     "chat.start"
+   ]
+  },
+  "chat:stopAll": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.stopAgentStarted"
    ]
   },
   "chat:visible": {
@@ -2283,6 +2297,17 @@
    ]
   },
   {
+   "name": "cell:stopped",
+   "domain": "pty",
+   "params": [
+    {
+     "name": "cellId",
+     "type": "string",
+     "optional": false
+    }
+   ]
+  },
+  {
    "name": "cell:hook",
    "domain": "pty",
    "params": [
@@ -2747,6 +2772,17 @@
     {
      "name": "windows",
      "type": "LimitWindow[]",
+     "optional": false
+    }
+   ]
+  },
+  {
+   "name": "chat:conductor",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "channelId",
+     "type": "string",
      "optional": false
     }
    ]
@@ -3566,6 +3602,15 @@
    "call": "t.send('chat:visible', threadId)"
   },
   {
+   "path": "chat.stopAgentStarted",
+   "kind": "invoke",
+   "channel": "chat:stopAll",
+   "domain": "chat",
+   "params": [],
+   "returns": "Promise<number>",
+   "call": "t.invoke('chat:stopAll')"
+  },
+  {
    "path": "chat.channels.list",
    "kind": "invoke",
    "channel": "chat:channels:list",
@@ -3634,6 +3679,21 @@
    ],
    "returns": "Promise<ChatResult<{}>>",
    "call": "t.invoke('chat:channels:reroute', channelId, requestId, memberRefs)"
+  },
+  {
+   "path": "chat.channels.requests",
+   "kind": "invoke",
+   "channel": "chat:channels:requests",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "channelId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ConductorRequestView[]>",
+   "call": "t.invoke('chat:channels:requests', channelId)"
   },
   {
    "path": "dashboard.get",

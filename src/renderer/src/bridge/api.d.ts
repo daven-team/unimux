@@ -328,6 +328,8 @@ export interface McApi {
   /** 1.2.0 (W1, Windows): the pointer over the caption buttons (hovered / held button), from the native hit-test window. */
   on(channel: 'window:caption', cb: (state: CaptionPointer) => void): () => void;
   on(channel: 'cell:restarted', cb: (cellId: string) => void): () => void;
+  /** 1.3.0: unimux stopped the terminal of a cell that stays in its grid (a killed terminal sends no exit of its own). */
+  on(channel: 'cell:stopped', cb: (cellId: string) => void): () => void;
   on(channel: 'cell:hook', cb: (cellId: string, event: HookEvent, info?: HookInfo) => void): () => void;
   on(channel: 'cell:session', cb: (cellId: string, session: CellSession) => void): () => void;
   on(channel: 'cell:context', cb: (cellId: string, usage: ContextUsage | null) => void): () => void;
@@ -440,6 +442,8 @@ export interface McApi {
   on(channel: 'chat:threads', cb: (change: ThreadsChange) => void): () => void;
   /** A provider reported its limits. */
   on(channel: 'chat:limits', cb: (provider: ProviderId, windows: LimitWindow[]) => void): () => void;
+  /** The requests of a conductor channel changed; read them again with `chat.channels.requests`. */
+  on(channel: 'chat:conductor', cb: (channelId: string) => void): () => void;
 
   // ---- dashboard (1.3.0) ----
   /** The Dashboard page: cards and pages that agents build. */

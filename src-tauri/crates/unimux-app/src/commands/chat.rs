@@ -16,13 +16,15 @@ use serde_json::{Value, json};
 use unimux_agents::hooks::route::cell_cli;
 use unimux_agents::sessions::state::{cell_cwd, find_cell_in};
 use unimux_catalog::{AgentScope, CatalogErrorCode, parse_agent_ref};
+use unimux_chat::conductor::agent_name;
 use unimux_chat::handoff::{AdoptRequest, hand_over_allowed};
 use unimux_chat::store::ChatDirs;
 use unimux_chat::{
     AutomationOrigin, ChannelStore, ChatError, ChatErrorCode, ChatService, ChatThread, ChatWireBatch, ConductorChannel,
-    ThreadFilter, ThreadId, ThreadStatus, WireSink, normalize_channel,
+    ConductorRequest, ThreadFilter, ThreadId, ThreadStatus, WireSink, normalize_channel,
 };
 use unimux_core::features::FeatureId;
+use unimux_core::i18n::translate;
 use unimux_ipc::{Call, IpcError, PortOwner, PortSink, RouterBuilder, Scope};
 use unimux_providers::ProviderId;
 use unimux_state::normalize::js::truthy;
@@ -31,6 +33,8 @@ use super::pty::spawn::is_plain_session_id;
 use crate::catalog_wiring::ensure_catalog;
 use crate::chat_wiring::{chat_if_running, ensure_chat};
 use crate::context::AppContext;
+use crate::orchestration::conductor::{CHANNELS_READ_ONLY, INVALID_CHANNEL, NO_NAMED_AGENT, NO_PROJECT};
+use crate::orchestration::stop_all::stop_all;
 use crate::orchestration::worktrees::{HelperKind, helper_worktree};
 
 /// `chat:threads` leaves at most once per this long.
@@ -487,6 +491,34 @@ fn register_conductor(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             Ok(conductor.reroute(&channel, &request, members).await.map(empty))
         }
     });
+    let weak = Arc::downgrade(ctx);
+    read(r, ctx, "chat:channels:requests", move |_, call| {
+        let conductor = weak.upgrade().and_then(|ctx| ctx.conductor.get().cloned());
+        async move {
+            let channel: String = call.arg_as(0)?;
+            let requests = conductor.map(|c| c.requests(&channel)).unwrap_or_default();
+            Ok(requests.iter().map(request_view).collect::<Vec<Value>>())
+        }
+    });
+    // Also with the switch off: agents start cells too.
+    let weak = Arc::downgrade(ctx);
+    r.invoke("chat:stopAll", move |_| {
+        let ctx = weak.upgrade();
+        async move {
+            Ok(json!(match ctx {
+                Some(ctx) => stop_all(&ctx).await,
+                None => 0,
+            }))
+        }
+    });
+}
+
+/// A request as the window shows it (`ConductorRequestView` in `src/shared/conductor.ts`).
+fn request_view(r: &ConductorRequest) -> Value {
+    json!({
+        "id": r.id, "text": r.text, "routedTo": r.routed_to, "queued": r.queued, "tasks": r.tasks, "byLead": r.by_lead,
+        "createdAt": r.created_at, "done": r.done,
+    })
 }
 
 /// Runs `f` on the blocking pool: it reads and writes files.
@@ -501,13 +533,12 @@ async fn with_channels<T: Send + 'static>(
 
 /// Saves a channel whose project and agents exist.
 fn save_channel(ctx: &Arc<AppContext>, channel: &Value) -> Result<ConductorChannel, ChatError> {
-    let refused = |message: String| ChatError::new(ChatErrorCode::Refused, message);
-    let channel = normalize_channel(channel)
-        .ok_or_else(|| refused("invalid channel: it needs an id, a name, a project, a lead and a member".into()))?;
+    let refused = |key: &str, params: &[(&str, &str)]| channel_refusal(ctx, key, params);
+    let channel = normalize_channel(channel).ok_or_else(|| refused(INVALID_CHANNEL, &[]))?;
     let state = ctx.state.get();
     let mut projects = state.get("projects").and_then(Value::as_array).into_iter().flatten();
     if !projects.any(|p| p.get("id").and_then(Value::as_str) == Some(channel.project_id.as_str())) {
-        return Err(refused(format!("invalid channel: unknown project {}", channel.project_id)));
+        return Err(refused(NO_PROJECT, &[]));
     }
     let catalog = ensure_catalog(ctx);
     for agent in std::iter::once(&channel.lead_agent_ref).chain(&channel.member_agent_refs) {
@@ -516,11 +547,21 @@ fn save_channel(ctx: &Arc<AppContext>, channel: &Value) -> Result<ConductorChann
             continue;
         }
         catalog.read_agent(agent).map_err(|e| match e.code {
-            CatalogErrorCode::NotFound => refused(format!("invalid channel: unknown agent {agent}")),
+            CatalogErrorCode::NotFound => refused(NO_NAMED_AGENT, &[("name", agent_name(agent))]),
             _ => ChatError::new(ChatErrorCode::Failed, e.message),
         })?;
     }
-    channel_store(ctx).save(channel)
+    channel_store(ctx).save(channel).map_err(|e| read_only_channels(ctx, e))
+}
+
+/// Why a change of a channel is refused, in the language of the app: the window shows it as it is.
+fn channel_refusal(ctx: &AppContext, key: &str, params: &[(&str, &str)]) -> ChatError {
+    ChatError::new(ChatErrorCode::Refused, translate(&crate::lifecycle::language(ctx), key, params))
+}
+
+/// An error of the store, which refuses only when its file must stay as it is.
+fn read_only_channels(ctx: &AppContext, error: ChatError) -> ChatError {
+    if error.code == ChatErrorCode::Refused { channel_refusal(ctx, CHANNELS_READ_ONLY, &[]) } else { error }
 }
 
 /// Removes a channel and archives its threads. When a thread could not be archived, another call finishes the rest.
@@ -533,7 +574,7 @@ async fn remove_channel(ctx: &Weak<AppContext>, chat: &ChatService, id: String) 
         return Err(ChatError::new(ChatErrorCode::Busy, "an agent of the channel is working"));
     }
     let channel = id.clone();
-    with_channels(ctx, move |ctx| channel_store(ctx).remove(&id)).await?;
+    with_channels(ctx, move |ctx| channel_store(ctx).remove(&id).map_err(|e| read_only_channels(ctx, e))).await?;
     if let Some(conductor) = ctx.upgrade().and_then(|ctx| ctx.conductor.get().cloned()) {
         conductor.forget_channel(&channel).await;
     }

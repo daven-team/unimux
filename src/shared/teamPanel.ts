@@ -1,6 +1,10 @@
 // The logic of the "Zespół AI" panel (1.1.2, AutomationPanel.tsx): tasks grouped by state, message threads per agent, the
 // agent filter, and the texts the quick actions copy. Pure functions over the persisted automation state, tested in Node.
-import { isClosedTask, type AgentMessage, type AgentRuntimeStatus, type AgentTask, type AutomationEvent, type TaskResult } from './automation';
+import { isClosedTask, type AgentMessage, type AgentRuntimeStatus, type AgentTask, type AutomationEvent, type TaskResult, type TaskStatus } from './automation';
+
+/** What the state of a task is called, and the colour role of its badge. */
+export const TASK_LABELS = { queued: 'W kolejce', in_progress: 'W trakcie', blocked: 'Zablokowane', completed: 'Ukończone', cancelled: 'Anulowane' } as const satisfies Record<TaskStatus, string>;
+export const TASK_TONES = { queued: 'neutral', in_progress: 'accent', blocked: 'warning', completed: 'ok', cancelled: 'neutral' } as const satisfies Record<TaskStatus, string>;
 
 export type TaskGroupId = 'progress' | 'open' | 'done';
 export interface TaskGroup { id: TaskGroupId; tasks: AgentTask[] }

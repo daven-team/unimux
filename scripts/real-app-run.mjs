@@ -51,6 +51,10 @@ export const SCRIPTS = [
   // Agent mode against the fake providers (fake-providers.mjs builds them once): `window.mc.chat`, and the chat on the screen.
   { file: 'verify-chat-backend.mjs', timeout: 15 },
   { file: 'verify-chat.mjs', timeout: 20 },
+  // The limits for agents starting agents and "Stop all agents", with the same fake providers.
+  { file: 'verify-agent-caps.mjs', timeout: 15 },
+  // The conductor: channels, routing, member worktrees and their removal, with the same fake providers.
+  { file: 'verify-conductor.mjs', timeout: 15 },
   // W0-2.7: restart with existing 1.2.8 data (the seed and every scripts/restart-checks/<area>.mjs).
   { file: 'verify-restart-existing-data.mjs' },
   { file: 'verify-release-build.mjs', ci: 'release.yml checks the CI run of a tag (RELEASE_TAG, BUILD_RUN_ID)' },

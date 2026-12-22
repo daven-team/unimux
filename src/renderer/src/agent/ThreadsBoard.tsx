@@ -9,6 +9,7 @@ import type { AppState } from '../../../shared/types';
 import { needsYou, waitAge, waitText, waitTone, type WaitMark } from '../../../shared/waiting';
 import { ProviderIcon } from '../components/ProviderIcons';
 import { errorText, tr as say, useI18n } from '../i18n';
+import { StopAllAgentsButton } from '../routines/StopAllAgents';
 import { setAppMode } from '../shell/appModeActions';
 import { toast, useStore } from '../store';
 import { Badge } from '../ui/Badge';
@@ -229,7 +230,10 @@ export function ThreadsBoard() {
 
   return (
     <div className="board-page" data-testid="threads-board" aria-busy={!isRead}>
-      <h1 className="board-title">{tr('Wątki')}</h1>
+      <div className="board-head">
+        <h1 className="board-title">{tr('Wątki')}</h1>
+        <StopAllAgentsButton />
+      </div>
       <div className="board-columns">
         {COLUMNS.map((section) => (
           <section key={section} className={cx('board-section', `board-section--${section}`)} data-testid={`board-section-${section}`}>

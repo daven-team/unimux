@@ -28,6 +28,7 @@ use unimux_chat::{
 use unimux_core::i18n::translate;
 use unimux_core::time::now_ms;
 use unimux_core::utf16;
+use unimux_ipc::Scope;
 use unimux_mcp::OpError;
 use unimux_mcp::automation::{as_thread, find_cell, thread_actor};
 use unimux_mcp::catalog::Role;
@@ -45,6 +46,19 @@ const PAUSED: &str = "automatyzacja jest wstrzymana";
 const NO_AGENT: &str = "nie ma już takiego agenta";
 const INTERRUPTED: &str = "Praca przerwana: {name}";
 const NO_SESSION: &str = "sesja agenta została zatrzymana";
+const NO_CHANNEL: &str = "nie ma już takiego kanału";
+const NO_REQUEST: &str = "nie ma już takiej prośby";
+const REQUEST_DONE: &str = "ta prośba jest już zakończona";
+const NOT_A_MEMBER: &str = "{name} nie należy już do kanału";
+const NO_MEMBERS: &str = "Wybierz co najmniej jednego członka.";
+const ALL_ANSWERED: &str = "wybrani członkowie już odpowiedzieli";
+const NOBODY_STARTED: &str = "nie udało się uruchomić żadnego członka";
+/// Why a channel is not saved or removed (`commands/chat.rs`).
+pub(crate) const INVALID_CHANNEL: &str = "kanał musi mieć nazwę, projekt, prowadzącego i członka";
+pub(crate) const NO_PROJECT: &str = "nie ma już takiego projektu";
+pub(crate) const NO_NAMED_AGENT: &str = "nie ma już agenta {name}";
+pub(crate) const CHANNELS_READ_ONLY: &str =
+    "lista kanałów jest tylko do odczytu: plik jest nieczytelny albo zapisała go nowsza wersja unimux";
 
 /// How the team service begins its notice about a task; the id follows.
 const TASK_NOTICE: &str = "unimux: new task ";
@@ -134,6 +148,8 @@ pub trait ConductorPorts: Send + Sync {
     fn team(&self, project_id: &str) -> Team;
     /// The status the team service shows for an agent.
     fn set_status(&self, actor: &str, status: &str);
+    /// The requests of a channel changed: the windows read them again.
+    fn changed(&self, channel_id: &str);
     fn tr(&self, key: &str) -> String;
     /// The app is quitting: turns end because of that.
     fn closing(&self) -> bool {
@@ -179,6 +195,7 @@ pub struct Conductor {
     gate: tokio::sync::Mutex<()>,
 }
 
+/// `message` is shown as it is, so it is in the language of the app.
 fn refused(message: impl Into<String>) -> ChatError {
     ChatError::new(ChatErrorCode::Refused, message)
 }
@@ -253,7 +270,6 @@ impl Conductor {
     }
 
     /// The requests of a channel, the oldest first.
-    #[allow(dead_code, reason = "for the conductor view, which lists them")]
     pub fn requests(&self, channel_id: &str) -> Vec<ConductorRequest> {
         self.requests.lock().iter().filter(|r| r.channel_id == channel_id).cloned().collect()
     }
@@ -263,24 +279,24 @@ impl Conductor {
     /// that has answered is not asked again. Refused, with everything as it was, when no member would work on it then.
     pub async fn reroute(&self, channel_id: &str, request_id: &str, member_refs: Vec<String>) -> Result<(), ChatError> {
         let _gate = self.gate.lock().await;
-        let channel = self.ports.channel(channel_id).ok_or_else(|| refused("unknown channel"))?;
+        let channel = self.ports.channel(channel_id).ok_or_else(|| refused(self.ports.tr(NO_CHANNEL)))?;
         let mut members: Vec<String> = Vec::new();
         for member in member_refs {
             if !channel.member_agent_refs.contains(&member) {
-                return Err(refused(format!("{member} is not a member of the channel")));
+                return Err(refused(self.ports.tr(NOT_A_MEMBER).replace("{name}", agent_name(&member))));
             }
             if !members.contains(&member) {
                 members.push(member);
             }
         }
         if members.is_empty() {
-            return Err(refused("choose a member"));
+            return Err(refused(self.ports.tr(NO_MEMBERS)));
         }
         let mine = |r: &&ConductorRequest| r.id == request_id && r.channel_id == channel_id;
         let found = self.requests.lock().iter().find(mine).cloned();
-        let mut request = found.ok_or_else(|| refused("unknown request"))?;
+        let mut request = found.ok_or_else(|| refused(self.ports.tr(NO_REQUEST)))?;
         if request.done {
-            return Err(refused("the request is finished"));
+            return Err(refused(self.ports.tr(REQUEST_DONE)));
         }
         let team = self.ports.team(&channel.project_id);
         if team.paused {
@@ -291,7 +307,7 @@ impl Conductor {
         let cancelled = |id: &String| team.task(id).is_none_or(|t| t.status == "cancelled");
         request.tasks.retain(|member, id| !members.contains(member) || !cancelled(id));
         let new: Vec<String> = members.iter().filter(|m| !request.tasks.contains_key(*m)).cloned().collect();
-        let nobody = if new.is_empty() { "the members have already answered" } else { "no member could be started" };
+        let nobody = if new.is_empty() { ALL_ANSWERED } else { NOBODY_STARTED };
         request.routed_to = members;
         self.assign(&channel, &mut request, new, &left).await;
         let team = self.ports.team(&channel.project_id);
@@ -301,7 +317,7 @@ impl Conductor {
         };
         let going: Vec<String> = request.routed_to.iter().filter(|m| open(m)).cloned().collect();
         if going.is_empty() {
-            return Err(refused(nobody));
+            return Err(refused(self.ports.tr(nobody)));
         }
         // Only now: until somebody has the message, nobody loses it.
         for member in &left {
@@ -331,6 +347,7 @@ impl Conductor {
             self.cancel_task(task, None).await;
         }
         self.requests.lock().retain(|r| r.channel_id != channel_id);
+        self.ports.changed(channel_id);
         self.save().await;
     }
 
@@ -755,12 +772,16 @@ impl Conductor {
     }
 
     fn put(&self, request: ConductorRequest) {
-        let mut requests = self.requests.lock();
-        match requests.iter_mut().find(|r| r.id == request.id) {
-            Some(old) => *old = request,
-            None => requests.push(request),
+        let channel = request.channel_id.clone();
+        {
+            let mut requests = self.requests.lock();
+            match requests.iter_mut().find(|r| r.id == request.id) {
+                Some(old) => *old = request,
+                None => requests.push(request),
+            }
+            prune_requests(&mut requests);
         }
-        prune_requests(&mut requests);
+        self.ports.changed(&channel);
     }
 
     /// Writes the requests off the async workers. Without a disk they live as long as the app runs.
@@ -984,6 +1005,12 @@ impl ConductorPorts for AppPorts {
     fn set_status(&self, actor: &str, status: &str) {
         if let Some(service) = crate::commands::mcp::automation() {
             service.statuses.set(actor, status);
+        }
+    }
+
+    fn changed(&self, channel_id: &str) {
+        if let Some(ctx) = self.ctx.upgrade() {
+            ctx.events.emit(Scope::Broadcast, "chat:conductor", vec![json!(channel_id)]);
         }
     }
 
