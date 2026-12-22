@@ -4,5 +4,5 @@
 .input-field dt { color: var(--text-secondary); font-family: var(--font-mono); overflow-wrap: anywhere; }
 .input-field dd { min-width: 0; margin: 0; }
 .input-field__value { max-height: 160px; margin: 0; overflow: auto; color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
-.input-field__value:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+.input-field__value:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; box-shadow: var(--focus-ring); }
 .input-cut { color: var(--status-warning); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
