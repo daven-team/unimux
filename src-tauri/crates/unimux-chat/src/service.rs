@@ -36,7 +36,7 @@ use crate::factory::{AdapterContext, AdapterFactory, DefaultAdapters};
 use crate::handoff::{
     AdoptRequest, BranchPlan, PendingBranch, TerminalHandoff, branch_plan, branch_point, hand_over_allowed, handoff_packet,
 };
-use crate::hosts::HostPools;
+use crate::hosts::{HostPools, env_hash};
 use crate::ids::{ItemId, RequestId, ThreadId};
 use crate::notices;
 use crate::policy::{self, CapPick, IDLE_SWEEP_EVERY, LiveSessions, LiveState, PolicyState};
@@ -150,7 +150,8 @@ pub(crate) struct Shared {
 /// The model lists as last read, by provider.
 #[derive(Default)]
 struct ModelLists {
-    lists: HashMap<String, Vec<ModelInfo>>,
+    /// With the hash of the env they were read with: another gateway or key has its own.
+    lists: HashMap<String, (u64, Vec<ModelInfo>)>,
     /// Counts the account changes: a list asked for before one is not kept after it.
     account: u64,
 }
@@ -276,22 +277,27 @@ impl Shared {
     async fn codex_models(&self, provider: &ProviderId) -> Vec<ModelInfo> {
         let id = provider.as_str();
         let account = self.codex_models.lock().account;
+        let descriptor = self.deps.descriptor(provider);
+        let env = self.provider_env(provider, descriptor.as_ref());
+        let hash = env_hash(&env);
         let keep = |list: Vec<ModelInfo>| {
             let mut known = self.codex_models.lock();
             if !list.is_empty() && known.account == account {
-                known.lists.insert(id.to_string(), list.clone());
+                known.lists.insert(id.to_string(), (hash, list.clone()));
             }
             list
         };
-        let live = codex::models(&self.pools, id).await;
+        let (live, same_env) = codex::models(&self.pools, id, hash).await;
         if !live.is_empty() {
-            return keep(live);
+            return if same_env { keep(live) } else { live };
         }
         let _one = self.listing.lock().await;
-        if let Some(list) = self.codex_models.lock().lists.get(id) {
+        if let Some((of, list)) = self.codex_models.lock().lists.get(id)
+            && *of == hash
+        {
             return list.clone();
         }
-        let (Some(descriptor), Some(binary)) = (self.deps.descriptor(provider), self.deps.provider_binary(provider)) else {
+        let (Some(descriptor), Some(binary)) = (descriptor, self.deps.provider_binary(provider)) else {
             return Vec::new();
         };
         let version = self.deps.provider_version(provider);
@@ -299,7 +305,6 @@ impl Shared {
         if !allowed || self.shutting_down.load(Ordering::SeqCst) {
             return Vec::new();
         }
-        let env = self.provider_env(provider, Some(&descriptor));
         keep(codex::models_of_new(&descriptor, provider, binary, env, &self.data_dir).await)
     }
 

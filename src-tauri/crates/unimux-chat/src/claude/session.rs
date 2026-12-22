@@ -353,6 +353,7 @@ impl ProviderAdapter for ClaudeAdapter {
             // A minute more than the user has: the answer to a request that expired still reaches the CLI.
             let timeout_ms = (u64::from(self.deps.settings().approval_timeout_minutes) + 1) * 60_000;
             let (thread, cwd, model) = (spec.thread.clone(), spec.cwd.clone(), spec.model.clone());
+            let resumes = spec.resume.is_some();
             let dirs = self.dirs.clone();
             let spawned = tokio::task::spawn_blocking(move || spawn(&spec, &dirs, timeout_ms));
             let Spawned { child, session_id, totals, expired, command } = spawned.await.map_err(|e| failed(e.to_string()))??;
@@ -362,6 +363,9 @@ impl ProviderAdapter for ClaudeAdapter {
             }
             let mut mapper = ClaudeMapper::with_usage_mode(cwd, UsageMode::default());
             mapper.seed_usage_baseline(totals);
+            if resumes && !expired {
+                mapper.resumed();
+            }
             let (stdin, stdout, handle) = child.split();
             let shared = Arc::new(Shared {
                 mapper: Mutex::new(mapper),

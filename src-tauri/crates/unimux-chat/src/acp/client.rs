@@ -234,10 +234,12 @@ impl From<ChatError> for OpenError {
     }
 }
 
-impl From<&Error> for OpenError {
-    fn from(e: &Error) -> OpenError {
-        // Not found, but a file the error names instead of the session.
-        let other = i32::from(e.code) == NOT_FOUND && e.data.as_ref().is_some_and(|d| d["uri"].is_string());
+impl OpenError {
+    /// The error `e` of the call that opened the session, `resume` when it loads one.
+    fn of(e: &Error, resume: Option<&str>) -> OpenError {
+        // Not found, but the error names something else than the session, like a file.
+        let named = e.data.as_ref().and_then(|d| d["uri"].as_str());
+        let other = i32::from(e.code) == NOT_FOUND && named.is_some() && named != resume;
         OpenError { code: if other { 0 } else { i32::from(e.code).into() }, error: chat_error(e) }
     }
 }
@@ -697,7 +699,7 @@ impl AcpHost {
         let (tx, rx) = oneshot::channel();
         let (shared, opened, resumed) = (self.shared.clone(), route.clone(), resume.map(str::to_string));
         let sent = self.cx.prepare_request(request).on_receiving_result(move |result| {
-            let result = result.map_err(|e| OpenError::from(&e)).and_then(|state: Value| {
+            let result = result.map_err(|e| OpenError::of(&e, resumed.as_deref())).and_then(|state: Value| {
                 let id = resumed.or_else(|| state["sessionId"].as_str().map(str::to_string));
                 let id = id.ok_or_else(|| ChatError::new(ChatErrorCode::Failed, "the agent gave the session no id"))?;
                 Ok((id, state))
@@ -714,7 +716,7 @@ impl AcpHost {
             ready(Ok(()))
         });
         let result = match sent {
-            Err(e) => Err(OpenError::from(&e)),
+            Err(e) => Err(OpenError::of(&e, resume)),
             Ok(()) => match tokio::time::timeout(SESSION_TIMEOUT, rx).await {
                 Ok(answer) => answer.unwrap_or_else(|_| Err(exited().into())),
                 Err(_) => Err(no_reply(&method).into()),
@@ -1300,9 +1302,10 @@ mod tests {
 
     #[test]
     fn a_missing_file_is_not_a_lost_session() {
-        let code = |data: Value| OpenError::from(&Error::new(NOT_FOUND, "Resource not found").data(data)).code;
+        let code = |data: Value| OpenError::of(&Error::new(NOT_FOUND, "Resource not found").data(data), Some("s-1")).code;
         assert_eq!(code(json!({ "sessionId": "s-1" })), i64::from(NOT_FOUND));
         assert_eq!(code(Value::Null), i64::from(NOT_FOUND));
+        assert_eq!(code(json!({ "uri": "s-1" })), i64::from(NOT_FOUND));
         assert_eq!(code(json!({ "uri": "file:///p/a" })), 0);
     }
 }

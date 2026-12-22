@@ -95,6 +95,7 @@ pub struct FakeDeps {
     usage_sink: Option<Arc<dyn UsageSink>>,
     estimate: Mutex<Option<f64>>,
     agents: Mutex<Vec<AgentLaunchSpec>>,
+    unlisted: Mutex<Vec<String>>,
     user_servers: Mutex<Vec<serde_json::Value>>,
     /// Threads whose MCP token was revoked.
     pub revoked: Mutex<Vec<String>>,
@@ -120,6 +121,7 @@ impl Default for FakeDeps {
             usage_sink: None,
             estimate: Mutex::new(None),
             agents: Mutex::new(Vec::new()),
+            unlisted: Mutex::default(),
             user_servers: Mutex::default(),
             revoked: Mutex::new(Vec::new()),
         }
@@ -190,6 +192,12 @@ impl FakeDeps {
         self
     }
 
+    /// The catalog does not have `agent_ref`, as the built-in agent of a provider that is turned off.
+    pub fn without_agent(self, agent_ref: &str) -> Self {
+        self.unlisted.lock().push(agent_ref.into());
+        self
+    }
+
     /// Grants of a real MCP server instead of the made up ones.
     pub fn with_mcp(self, issue: impl Fn(&ThreadId) -> McpGrant + Send + 'static) -> Self {
         *self.mcp.lock() = Some(Box::new(issue));
@@ -203,6 +211,13 @@ impl FakeDeps {
     /// What `estimate_cost` answers for every usage.
     pub fn set_estimate(&self, usd: Option<f64>) {
         *self.estimate.lock() = usd;
+    }
+
+    /// Sets a variable of every process that starts from now on.
+    pub fn set_env(&self, name: &str, value: &str) {
+        let mut env = self.env.lock();
+        env.retain(|(known, _)| known != name);
+        env.push((name.into(), value.into()));
     }
 
     /// The user's own MCP servers of every session that starts from now on.
@@ -253,6 +268,9 @@ impl ChatDeps for FakeDeps {
     }
 
     fn agent_spec(&self, agent_ref: &str, _project_id: &str) -> Option<AgentLaunchSpec> {
+        if self.unlisted.lock().iter().any(|a| a == agent_ref) {
+            return None;
+        }
         if let Some(spec) = self.agents.lock().iter().find(|a| a.agent_ref == agent_ref) {
             return Some(spec.clone());
         }

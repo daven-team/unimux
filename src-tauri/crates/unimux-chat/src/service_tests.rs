@@ -642,6 +642,17 @@ async fn a_thread_whose_agent_cannot_be_read_does_not_start_without_it() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_thread_of_a_built_in_agent_goes_on_while_its_provider_is_turned_off() {
+    let h = harness_deps(FakeDeps::default().without_agent("builtin:claude"), AdapterCaps::all());
+    let t = h.started_thread().await;
+    assert_eq!(t.agent_ref, "builtin:claude");
+    h.svc.send(&t.id, input("go"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let spec = h.factory.specs().remove(0);
+    assert_eq!((spec.instructions, spec.strict_mcp, spec.agents_json), (None, false, None));
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_session_another_thread_holds_is_named_as_such() {
     use crate::adapter::ChatErrorCode;
     use crate::caps::SessionOwner;

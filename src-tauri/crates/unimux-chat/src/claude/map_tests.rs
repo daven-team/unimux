@@ -358,6 +358,30 @@ fn task_tools_update_one_plan() {
 }
 
 #[test]
+fn a_resumed_process_shows_a_plan_only_of_a_whole_list() {
+    let create = |m: &mut ClaudeMapper, id: u32| {
+        let call = format!("t{id}");
+        let started = m.on_line(&assistant_tool_use(&call, "TaskCreate", json!({ "subject": "a" })));
+        (started.len(), feed(m, tool_result(&call, json!("created"), false, json!({ "task": { "id": id.to_string() } }))))
+    };
+    // Tasks 1 to 3 are from before.
+    let mut m = mapper();
+    m.resumed();
+    for (id, announced) in [(4, 0), (5, 1)] {
+        let (started, ev) = create(&mut m, id);
+        assert_eq!(started, announced);
+        assert!(matches!(completed(&ev), ItemBody::ToolCall { .. }), "{ev:?}");
+    }
+    // There were none.
+    let mut m = mapper();
+    m.resumed();
+    for id in [1, 2] {
+        let (_, ev) = create(&mut m, id);
+        assert!(matches!(completed(&ev), ItemBody::Plan { steps } if steps.len() == id as usize), "{ev:?}");
+    }
+}
+
+#[test]
 fn a_turn_end_closes_the_calls_an_interrupt_cut() {
     let mut m = mapper();
     m.on_line(&assistant_tool_use("t", "Bash", json!({ "command": "sleep 100" })));

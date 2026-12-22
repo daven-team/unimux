@@ -922,12 +922,16 @@ impl Actor {
             .map(|a| a.transport)
             .ok_or_else(|| ChatError::new(ChatErrorCode::Refused, format!("{} has no Agent mode", provider.as_str())))?;
         let mut env = self.shared.provider_env(&provider, descriptor.as_ref());
-        // Without its file the agent would lose its instructions and the limits on its MCP servers.
-        let Some(agent) = deps.agent_spec(&thread.agent_ref, &thread.project_id) else {
+        let agent = deps.agent_spec(&thread.agent_ref, &thread.project_id);
+        // Without its file the agent would lose its instructions and the limits on its MCP servers. A built-in one has none
+        // of them: it is only not listed while its provider is turned off, and its threads go on.
+        if agent.is_none() && !thread.agent_ref.starts_with("builtin:") {
             let message = format!("the definition of the agent {} cannot be read", thread.agent_ref);
             let refused = self.refuse(ChatErrorCode::Refused, message, notices::AGENT_UNREADABLE, &[]);
             return Err(refused.with_key(notices::AGENT_UNREADABLE));
-        };
+        }
+        let (instructions, strict_mcp, agents_json) =
+            agent.map_or_else(Default::default, |a| (a.instructions, a.strict_mcp, a.agents_json));
         let fork = self.fork_source(&thread);
         // A session the branch had without an answer holds nothing.
         let resume = thread.provider_session_id.clone().filter(|_| self.branch.is_none());
@@ -984,11 +988,11 @@ impl Actor {
             permission: thread.permission,
             fork: fork.is_some(),
             resume: fork.or_else(|| resume.clone()),
-            instructions: Some(agent.instructions).filter(|i| !i.trim().is_empty()),
+            instructions: Some(instructions).filter(|i| !i.trim().is_empty()),
             mcp,
             env,
-            strict_mcp: agent.strict_mcp,
-            agents_json: agent.agents_json,
+            strict_mcp,
+            agents_json,
         };
         self.pending_model = None;
         self.pending_permission = None;

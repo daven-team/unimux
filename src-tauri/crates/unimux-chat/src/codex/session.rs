@@ -33,11 +33,13 @@ const MCP_TOOL_TIMEOUT_SEC: u64 = 600;
 /// How long a stop waits for each of its calls; the app's exit gives all sessions 800 ms.
 const STOP_WAIT: Duration = Duration::from_millis(300);
 
-/// The models a Codex thread can pick, from the process that runs now; empty without one.
-pub async fn models(pools: &HostPools, provider: &str) -> Vec<ModelInfo> {
-    match pools.codex.find(provider, |host: &CodexHost| host.takes(None)) {
-        Some(host) => host.models().await,
-        None => Vec::new(),
+/// The models a Codex thread can pick, from a process that runs now, at best one with the env of the hash `env`; empty
+/// without one. The flag tells whether it has that env.
+pub async fn models(pools: &HostPools, provider: &str, env: u64) -> (Vec<ModelInfo>, bool) {
+    let same = pools.codex.find(provider, |host: &CodexHost| host.takes(None) && host.env_hash == env);
+    match same.or_else(|| pools.codex.find(provider, |host: &CodexHost| host.takes(None))) {
+        Some(host) => (host.models().await, host.env_hash == env),
+        None => (Vec::new(), false),
     }
 }
 

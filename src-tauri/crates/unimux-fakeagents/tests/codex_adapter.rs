@@ -358,6 +358,12 @@ async fn the_models_are_listed_without_a_session() {
     h.svc.account_changed(&codex);
     assert_eq!(h.svc.models(&codex).await, first);
     assert_eq!(h.processes(), 2);
+    // So may another gateway.
+    h.deps.set_env("OPENAI_BASE_URL", "https://gw.example/v1");
+    for _ in 0..2 {
+        assert_eq!(h.svc.models(&codex).await, first);
+        assert_eq!(h.processes(), 3);
+    }
 }
 
 #[tokio::test]

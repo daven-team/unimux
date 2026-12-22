@@ -111,6 +111,8 @@ pub struct ClaudeMapper {
     calls: Vec<OpenCall>,
     /// The task list of the main session, by task id.
     tasks: Vec<(String, PlanStep)>,
+    /// Whether `tasks` is the whole list; `None` in a resumed process until its first new task tells.
+    whole_list: Option<bool>,
     /// The kind of the turn's failed API request.
     api_error: Option<String>,
     /// Set by a `result`: who starts the next turn when the actor did not.
@@ -135,11 +137,17 @@ impl ClaudeMapper {
             blocks: Vec::new(),
             calls: Vec::new(),
             tasks: Vec::new(),
+            whole_list: Some(true),
             api_error: None,
             next_origin: None,
             limits: Vec::new(),
             unknown: BTreeMap::new(),
         }
+    }
+
+    /// The process resumes a session, which may have tasks from before.
+    pub fn resumed(&mut self) {
+        self.whole_list = None;
     }
 
     /// The totals a resumed process goes on from.
@@ -370,11 +378,11 @@ impl ClaudeMapper {
         Some(self.change_tasks(&call, result).unwrap_or_else(|| finish_call(call, result)))
     }
 
-    /// Whether the list has the task of `change`: a resumed process does not know the older ones, and a plan with a part of
-    /// the list would tell a lie.
+    /// Whether `change` can show as a plan: a resumed process does not know the older tasks, and a plan with a part of the
+    /// list would tell a lie.
     fn knows(&self, change: &TaskChange) -> bool {
         match change {
-            TaskChange::Add { .. } => true,
+            TaskChange::Add { .. } => self.whole_list != Some(false),
             TaskChange::Set { id, .. } | TaskChange::Remove { id } => self.tasks.iter().any(|(known, _)| known == id),
         }
     }
@@ -384,8 +392,13 @@ impl ClaudeMapper {
         let change = call.task.as_ref().filter(|_| !result.is_error && result.output["success"] != false)?;
         match change {
             TaskChange::Add { text } => {
+                let id = shapes::created_task(result)?;
+                // The ids count from 1: a later one follows tasks this process has not seen.
+                if !*self.whole_list.get_or_insert(id == "1") {
+                    return None;
+                }
                 let step = PlanStep { text: text.clone(), status: PlanStepStatus::Pending };
-                self.tasks.push((shapes::created_task(result)?.to_string(), step));
+                self.tasks.push((id.to_string(), step));
             }
             TaskChange::Set { id, text, status } => {
                 let (_, step) = self.tasks.iter_mut().find(|(known, _)| known == id)?;
