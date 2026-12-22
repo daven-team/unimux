@@ -158,10 +158,14 @@ describe('chat wire', () => {
     const dd = deps();
     dd.read.mockRejectedValueOnce(new Error('gone'));
     const d = createWireDispatcher(dd);
+    const heard = vi.fn();
+    d.store('t1').subscribe(heard);
     await d.setVisible('t1');
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(d.store('t1').get().readFailure).toEqual({ code: 'failed', message: 'Error: gone' });
     dd.read.mockResolvedValue({ ok: true, page: pageOf(1, [done('a1')]) });
     await d.setVisible('t1');
-    expect(d.store('t1').get().order).toEqual(['a1']);
+    expect(d.store('t1').get()).toMatchObject({ order: ['a1'], readFailure: null });
     expect(dd.visible.mock.calls).toEqual([['t1']]);
   });
 

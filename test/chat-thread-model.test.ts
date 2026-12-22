@@ -199,6 +199,22 @@ describe('thread model', () => {
     expect(far.entries.get('approval:p1')).toMatchObject({ outcome: null });
   });
 
+  it('leaves no hidden hole when the first dropped entry comes with the newest page only because it still runs', () => {
+    const items = (p: string, from: number, to: number) => Array.from({ length: to - from }, (_, i) => done(`${p}${from + i}`));
+    const live: ThreadEvent = { type: 'itemStarted', item: msg('live', 'so far') };
+    let m = applyPage(createThreadModel('t1'), page(1000, [...items('h', 800, 900), live], 'f:1000'), 'tail');
+    m = applyPage(m, page(0, items('h', 0, 800), null), 'older');
+    expect([m.order.length, m.order.at(-1), m.hasNewer]).toEqual([900, 'h899', true]);
+    // 500 items later the service puts the running one, with the seq of the event after it, in front of the last 200.
+    const { events, ...rest } = page(1401, items('n', 300, 500), 'f:1401');
+    const newest = { ...rest, events: [{ ...events[0], event: live }, ...events] };
+    const far = applyPage(m, newest, 'newer');
+    expect([far.order.slice(0, 2), far.order.length, far.hasNewer, far.hasOlder, far.cursor]).toEqual([['live', 'n300'], 201, false, true, 'f:1401']);
+    // On a page that holds its real start it still joins.
+    const near = applyPage(m, page(1100, [live, ...items('n', 0, 5)], 'f:1100'), 'newer');
+    expect(near.order.slice(-7)).toEqual(['h899', 'live', 'n0', 'n1', 'n2', 'n3', 'n4']);
+  });
+
   it('keeps the same model, rows and row versions when nothing they show changed', () => {
     const m = applyEvents(createThreadModel('t1'), [{ type: 'itemStarted', item: msg('a1', '') }, done('a0')], vis);
     expect(applyEvents(m, [{ type: 'limits', provider: 'claude', windows: [] }, { type: 'later' } as unknown as ThreadEvent], vis)).toBe(m);

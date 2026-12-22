@@ -7,6 +7,7 @@ import type {
   AdapterCaps, ApprovalOutcome, ApprovalRequest, ChatItem, NoticeLevel, QueuedMessage, ThreadEvent, TokenCounts, TurnStatus,
   UsageEventSource,
 } from '../../../shared/chatEvents';
+import type { ChatFailure } from './chatErrors';
 
 /** Entries kept while the list follows the newest message. */
 export const MAX_HELD_ITEMS = 300;
@@ -52,6 +53,8 @@ export interface ThreadModel {
   cursor: string | null;
   /** The newest entries were dropped while browsing; new ones wait for `applyPage(m, newestPage, 'newer')`. */
   hasNewer: boolean;
+  /** Why the last read of the newest page failed; `null` once one succeeded. */
+  readFailure: ChatFailure | null;
   version: number;
 }
 
@@ -360,9 +363,14 @@ class Draft {
 export function createThreadModel(threadId: string): ThreadModel {
   const m: Model = {
     threadId, order: [], entries: new Map(), queue: [], caps: null, model: null, working: false, stale: false, hasOlder: false,
-    cursor: null, hasNewer: false, version: 0, memory: NO_MEMORY,
+    cursor: null, hasNewer: false, readFailure: null, version: 0, memory: NO_MEMORY,
   };
   return m;
+}
+
+/** The model after a read of the newest page that failed: what it holds stays. */
+export function withReadFailure(m: ThreadModel, { code, message }: ChatFailure): ThreadModel {
+  return { ...m, readFailure: { code, message }, version: m.version + 1 };
 }
 
 /** Folds streamed events in order. Answers `m` itself when none of them changes anything. */
@@ -439,6 +447,7 @@ function replaceWithTail(m: Model, page: ThreadPage): Model {
     hasOlder: page.hasOlder,
     cursor,
     hasNewer: false,
+    readFailure: null,
     version: draft.version,
     memory: {
       ...NO_MEMORY, usage, outcomes, byEnd, notices, openTurn, marks: withMark([], order[0], cursor), firstSeq: events[0]?.seq ?? null,
@@ -532,11 +541,25 @@ function addOlder(m: Model, page: ThreadPage): Model {
   });
 }
 
+/**
+ * The items the service puts in front of the newest page because they still run (`fold_running`): each has the `seq` of the
+ * event after it. They started anywhere before the page, so they do not tell that it goes on from the held entries.
+ */
+function carriedKeys({ events }: ThreadPage): Set<string> {
+  const keys = new Set<string>();
+  for (let i = 0; i + 1 < events.length && events[i].seq === events[i + 1].seq; i++) {
+    const { event } = events[i];
+    if (event.type === 'itemStarted') keys.add(event.item.id);
+  }
+  return keys;
+}
+
 function addNewest(m: Model, page: ThreadPage): Model {
   if (!m.hasNewer) return m;
   const { memory } = m;
   const draft = newestDraft(m, page);
-  let from = memory.nextKey === null ? -1 : draft.order.indexOf(memory.nextKey);
+  const { nextKey } = memory;
+  let from = nextKey === null || carriedKeys(page).has(nextKey) ? -1 : draft.order.indexOf(nextKey);
   if (from < 0) return replaceWithTail(m, page);
   // `dropNewest` leaves no notice at the end, so those right before the first dropped entry are missing too.
   while (from > 0 && isNotice(draft.order[from - 1])) from--;
@@ -565,6 +588,7 @@ function addNewest(m: Model, page: ThreadPage): Model {
     model: draft.model,
     working: draft.working,
     hasNewer: false,
+    readFailure: null,
     version,
     memory: { ...memory, outcomes, openTurn: draft.openTurn, byEnd: new Set([...memory.byEnd, ...added.filter((key) => draft.byEnd.has(key))]), notices: draft.notices, nextKey: null },
   }, MAX_BROWSE_ITEMS);

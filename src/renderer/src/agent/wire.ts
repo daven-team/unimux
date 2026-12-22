@@ -9,7 +9,7 @@
 import type { ChatResult, ChatWireBatch, ThreadPage } from '../../../shared/chat';
 import type { ThreadEvent } from '../../../shared/chatEvents';
 import { takeChatPort } from './chatPort';
-import { applyEvents, applyPage, createThreadModel, trimToTail, trimWhileBrowsing, type ThreadModel } from './threadModel';
+import { applyEvents, applyPage, createThreadModel, trimToTail, trimWhileBrowsing, withReadFailure, type ThreadModel } from './threadModel';
 
 /** One thread model as an external store. */
 export interface ThreadStore {
@@ -31,7 +31,7 @@ export interface WireDispatcher {
   push(batch: ChatWireBatch): void;
   /** Hears the events of every thread as they arrive, not with a frame: a hidden window draws none. Answers how to stop. */
   onEvents(fn: EventsListener): () => void;
-  /** Shows a thread (`null`: none) and settles once its model is ready; a read that failed is tried again by the next call. */
+  /** Shows a thread (`null`: none) and settles once its model is ready; a read that failed (`readFailure`) is tried again by the next call. */
   setVisible(threadId: string | null): Promise<void>;
   store(threadId: string): ThreadStore;
   loadOlder(threadId: string): Promise<void>;
@@ -79,7 +79,7 @@ class HeldThread implements ThreadStore {
     this.listeners.add(fn);
     return () => {
       this.listeners.delete(fn);
-      this.onIdle();
+      if (this.held) this.onIdle();
     };
   };
 
@@ -163,7 +163,7 @@ export function createWireDispatcher(deps: WireDeps): WireDispatcher {
       t.loading = null;
       if (!isKept(t)) return;
       if (answer.ok) apply(answer.page, parts);
-      else if (t.held) t.set(t.fold(t.model, parts, t.id === visible));
+      else t.set(withReadFailure(t.held ? t.fold(t.model, parts, t.id === visible) : t.model, answer));
     });
     return t.loading;
   }

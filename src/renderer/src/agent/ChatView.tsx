@@ -10,12 +10,14 @@ import { draftKey } from './composerContent';
 import { composerField } from './composerField';
 import { MessageList } from './MessageList';
 import { PendingApprovals } from './PendingApprovals';
+import { ReadFailureNote } from './ReadFailureNote';
 import type { ChatRow } from './threadModel';
 
 function ThreadMessages({ threadId }: { threadId: string }) {
   const renderRow = useCallback((row: ChatRow) => <ChatRowView threadId={threadId} row={row} />, [threadId]);
   return (
     <>
+      <ReadFailureNote threadId={threadId} />
       <MessageList threadId={threadId} renderRow={renderRow} />
       <PendingApprovals threadId={threadId} />
     </>
