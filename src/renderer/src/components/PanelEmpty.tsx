@@ -1,11 +1,20 @@
 // The empty state of a side panel, the way Cursor draws them: short sentences at the top of the panel (not centred, no big
 // icon), an action that fits a sentence as a link inside it, the main action as a full-width primary button.
 import { Fragment, type HTMLAttributes, type ReactNode } from 'react';
+import { EmptyState } from '../ui/EmptyState';
+import { cx } from '../ui/cx';
 import './panelEmpty.css';
 
-/** Holds the paragraphs (`<p>`) and the button (`btn primary`, stretched to the panel width) of an empty panel. */
-export function PanelEmpty({ className, children, ...rest }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={`panel-empty ${className ?? ''}`} {...rest}>{children}</div>;
+export type PanelEmptyProps = Omit<HTMLAttributes<HTMLDivElement>, 'title' | 'style'> & {
+  title?: string;
+  /** The buttons under the text, stretched to the panel width; the main one is primary. */
+  actions?: ReactNode;
+  'data-testid'?: string;
+};
+
+/** An EmptyState at the top of a side panel; the children are its text (`<p>`), with buttons between them where they belong. */
+export function PanelEmpty({ title, actions, className, children, 'data-testid': testId, ...rest }: PanelEmptyProps) {
+  return <EmptyState {...rest} title={title} description={children} actions={actions} testId={testId} className={cx('panel-empty', className)} />;
 }
 
 /**

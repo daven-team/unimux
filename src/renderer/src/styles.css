@@ -65,44 +65,6 @@ html[data-platform="darwin"] .first-run-titlebar { padding-left: calc(84px / var
 .btn:disabled { opacity: .45; cursor: default; }
 @media (prefers-reduced-motion: reduce) { .btn { transition: none; } }
 
-/* ── sidebar ───────────────────────────────────────────────────────────── */
-.sidebar { width: var(--sidebar-width, 276px); flex: none; position: relative; border-right: 1px solid var(--border); background: var(--bg-1); display: flex; flex-direction: row; min-height: 0; }
-.sidebar.collapsed { width: 48px; }
-/* the tile rail: one icon tile per panel, always visible; the panel content sits to its right */
-.rail { width: 48px; flex: none; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); background: var(--bg); }
-.sidebar.collapsed .rail { border-right: 0; }
-/* No tile backgrounds: hovering only brightens the icon; the open panel's tile has a bright icon and a thin bar at the rail's edge. */
-.rail-tiles { display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 6px 0; }
-.rail-tile { position: relative; width: 100%; height: 36px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 0; background: transparent; color: #7f7f7f; cursor: pointer; transition: color .12s; }
-.rail-tile:hover { color: var(--text); }
-.rail-tile:focus-visible { outline: 1px solid var(--accent); box-shadow: var(--focus-ring); outline-offset: -4px; border-radius: 6px; }
-.rail-tile svg { width: 20px; height: 20px; stroke-width: 1.5; shape-rendering: geometricPrecision; }
-.rail-tile.on { color: #f2f2f2; }
-.rail-tile.on::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; border-radius: 0 2px 2px 0; background: var(--btn-primary-bg); }
-.rail-tile[aria-disabled="true"] { opacity: .4; cursor: default; }
-.rail-tile[aria-disabled="true"]:hover { color: #7f7f7f; }
-@media (prefers-reduced-motion: reduce) { .rail-tile { transition: none; } }
-.side-panel { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.side-panel-title { flex: none; padding: 11px 14px 6px; font-size: 10.5px; font-weight: 600; letter-spacing: .8px; text-transform: uppercase; color: var(--muted); user-select: none; }
-.side-title { display: flex; align-items: center; justify-content: space-between; padding: 0 6px 6px; font-size: 10.5px; font-weight: 600; letter-spacing: .8px; text-transform: uppercase; color: var(--muted); }
-.side-list { flex: 1; overflow-y: auto; padding: 0 8px 8px; }
-.project {
-  display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border-radius: 6px; cursor: pointer; color: var(--text-2);
-  position: relative;
-}
-.project:hover { background: var(--bg-hover); color: var(--text); }
-.project.active { background: #272727; color: #f0f0f0; }
-.project.missing { opacity: .5; }
-.project .swatch { width: 9px; height: 9px; border-radius: 3px; flex: none; }
-.project .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sub-item { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 8px 0 25px; border-radius: 6px; cursor: pointer; color: var(--muted); font-size: 12px; }
-.sub-item:hover { background: var(--bg-hover); color: var(--text-2); }
-.side-footer { flex: none; border-top: 1px solid var(--border); padding: 8px; display: flex; flex-direction: column; gap: 6px; }
-.side-footer .btn { width: 100%; justify-content: flex-start; }
-.project-add-inline { width: 100%; justify-content: flex-start; gap: 8px; margin-top: 10px; padding-left: 8px; border: 1px dashed var(--border-2); background: transparent; color: var(--muted); }
-.project-add-inline:hover { border-color: #78716c; background: var(--bg-hover); color: var(--text); }
-.side-footer .project-add-inline { margin-top: 0; }
-
 /* The status badges of tabs and projects (a mark and a count): statusStyles.css. */
 
 .titlebar .spacer { flex: 1; align-self: stretch; }
@@ -127,7 +89,6 @@ html[data-platform="darwin"] .first-run-titlebar { padding-left: calc(84px / var
 
 /* ── right column: the Library ─────────────────────────────────────────── */
 .rpanel { width: var(--snippets-width, 280px); flex: none; position: relative; border-left: 1px solid var(--border); background: var(--bg-1); display: flex; flex-direction: column; min-height: 0; }
-.rpanel .side-title { padding: 12px 14px 8px; }
 .search { margin: 0 10px 6px; height: 26px; border-radius: 4px; background: transparent; border: 1px solid var(--border); padding: 0 8px; outline: none; font-size: 12px; }
 .search:focus { border-color: #2b5a99; }
 .tag { font-size: 10px; padding: 0 5px; border-radius: 4px; background: #1f2a3d; color: var(--accent-text); }
@@ -199,18 +160,6 @@ html[data-platform="darwin"] .first-run-titlebar { padding-left: calc(84px / var
 .legend { border-top: 1px solid var(--border); padding: 10px 12px; white-space: nowrap; display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; font-size: 11.5px; color: var(--muted); }
 .legend .kbd { justify-self: start; padding: 1px 6px; color: var(--text-2); background: var(--bg-2); }
 
-.rpanel .side-title, .side-section .side-title { align-items: center; }
-.side-section .side-title { padding: 0 2px 6px 6px; }
-/* 1.0.7: the right panels' titles sit on the same line as the left panel's title (.side-panel-title), the actions at the right edge. */
-.rpanel .side-title { min-height: 31px; padding: 5px var(--space-3) 2px 14px; }
-
-
-/* ── project icons ──────────────────────────────────────────────────────── */
-.picon { width: 18px; height: 18px; flex: none; border-radius: 5px; display: grid; place-items: center; overflow: hidden; font-size: 13px; line-height: 1; }
-.picon img { width: 100%; height: 100%; object-fit: cover; }
-.picon.swatch-only { width: 9px; height: 9px; border-radius: 3px; margin: 0 4.5px; }
-
-
 /* ── form controls ──────────────────────────────────────────────────────── */
 input[type='checkbox'] {
   appearance: none; -webkit-appearance: none; margin: 0; flex: none;
@@ -231,24 +180,6 @@ select.select {
 select.select:hover { border-color: #3a3a3a; }
 select option { background: #171717; color: var(--text); }
 
-/* sidebar: grids under projects */
-.tab-item { gap: 7px; padding-right: 6px; }
-.tab-item .tname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tab-item.on { color: #ececec; background: var(--bg-2); }
-.tab-item svg { width: 12px; height: 12px; flex: none; opacity: .8; }
-.tab-item .dot { width: 6px; height: 6px; }
-.sub-item.more { font-size: 11px; color: #4f4f4f; }
-
-/* ── bigger project rows ────────────────────────────────────────────────── */
-.project { height: 38px; gap: 10px; padding: 0 9px; font-size: 13.5px; border-radius: 8px; }
-.project.active::before { top: 9px; bottom: 9px; }
-.picon.md { width: 24px; height: 24px; border-radius: 7px; font-size: 15px; }
-.picon.letter { font-weight: 700; font-size: 12px; }
-.picon.xl { width: 64px; height: 64px; border-radius: 18px; font-size: 34px; border: 1px solid var(--border-2); }
-.picon.xl.letter { font-size: 28px; }
-.sub-item { height: 28px; padding-left: 43px; font-size: 12.5px; }
-.sub-item svg { flex: none; }
-
 /* "+ Dodaj" in the tab bar: the strip's call to action, a steel-blue pill (like Cursor's "Agents Window" pill). */
 .tb-add {
   -webkit-app-region: no-drag; height: 22px; display: inline-flex; align-items: center; gap: 5px; padding: 0 8px 0 9px; margin-left: 2px;
@@ -259,41 +190,14 @@ select option { background: #171717; color: var(--text); }
 .tb-add svg:last-child { opacity: .7; margin-left: -1px; }
 
 .panel-resizing, .panel-resizing * { cursor: col-resize !important; user-select: none !important; }
-.sidebar-content { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.side-list { min-height: 0; display: flex; flex-direction: column; }
-.sidebar .sub-item { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.project-avatar { flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 7px; background: transparent; cursor: pointer; }
-.project-avatar:hover { box-shadow: 0 0 0 2px #ffffff28; }
 button:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 
 /* Project icon editing */
 .error { color: var(--error); }
 
 /* Project files and text preview */
-.project-explorer { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.explorer-heading { display: flex; align-items: center; gap: 6px; padding: 4px 10px 10px; border-bottom: 1px solid var(--border); }
-.explorer-project { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.explorer-heading .btn { flex: none; }
-.explorer-tree { flex: 1; min-height: 0; overflow: auto; padding: 6px 0 12px; }
-.file-tree { list-style: none; margin: 0; padding: 0; }
-.file-entry { width: 100%; display: flex; align-items: center; gap: 6px; height: 29px; padding: 0 10px; border: 0; background: transparent; color: var(--text-2); text-align: left; cursor: pointer; }
-.file-entry:hover, .file-entry:focus-visible { background: var(--bg-hover); color: var(--text); outline-offset: -2px; }
-.file-entry > svg { flex: none; color: var(--muted); }
-.file-entry.folder > svg { color: #cca467; }
-.file-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-git { flex: none; margin-left: auto; }
-.file-entry .git-letter { width: 16px; height: 16px; }
-.git-dot { width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: var(--muted); }
-.git-dot.add { background: #4ade80; }
-.git-dot.mod { background: #f5b942; }
-.git-dot.del { background: #f87171; }
-.git-dot.ren { background: #60a5fa; }
 .tree-chevron { flex: none; width: 10px; height: 10px; display: grid; place-items: center; transform: rotate(-90deg); }
 .tree-chevron.open { transform: none; }
-.tree-message { padding: 8px 12px; color: var(--muted); font-size: 11.5px; line-height: 1.5; }
-.tree-message.error { color: var(--error); display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
-.explorer-foot { padding: 8px 10px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; font-size: 11px; }
-.explorer-foot .btn { justify-content: flex-start; padding: 0 4px; overflow: hidden; font-size: 11.5px; }
 .file-preview { height: 72vh; }
 .file-preview .modal-head h3 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-preview-toolbar { display: flex; align-items: center; gap: 12px; padding: 0 16px 12px; border-bottom: 1px solid var(--border); font-size: 11.5px; }
@@ -309,35 +213,6 @@ button:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 .file-preview-message { flex: 1; display: grid; place-items: center; padding: 24px; text-align: center; line-height: 1.6; }
 .preview-notice { padding: 8px 16px; font-size: 11.5px; color: #d4b77b; background: #f59e0b0a; border-bottom: 1px solid var(--border); }
 .file-preview .modal-foot { flex: none; }
-/* Ordered project lists */
-.project-group { position: relative; flex: none; margin-bottom: 4px; }
-.project-group.dragging { opacity: .4; }
-.project-group .project { cursor: grab; }
-.project-group .project:active { cursor: grabbing; }
-.list-drag-grip { width: 12px; flex: none; display: grid; place-items: center; color: var(--muted); opacity: .45; cursor: grab; }
-.project:hover .list-drag-grip { opacity: 1; }
-.project-group .sub-item { padding-left: 24px; }
-.project-group.drop-before::before, .project-group.drop-after::after {
-  content: ''; position: absolute; height: 2px; left: 0; right: 0; background: var(--accent); border-radius: 2px; pointer-events: none; z-index: 2;
-}
-.project-group.drop-before::before { top: 0; }
-.project-group.drop-after::after { bottom: 0; }
-.project-drop-space { position: relative; flex: 1; min-height: 28px; }
-.project-drop-space.drop-end::before {
-  content: ''; position: absolute; height: 2px; top: 0; left: 0; right: 0; background: var(--accent); border-radius: 2px;
-}
-
-/* File tree: selection, drag and drop, inline rename, copy progress */
-.file-entry.selected { background: var(--selection-bg); color: var(--text); }
-.file-entry.cut { opacity: .5; }
-.file-entry.drop-target { background: color-mix(in srgb, var(--accent) 28%, transparent); outline: 1px dashed var(--accent); outline-offset: -2px; }
-.explorer-tree.drop-root { box-shadow: inset 0 0 0 1px var(--accent); }
-.file-entry.editing { cursor: default; }
-.file-rename { flex: 1; min-width: 0; height: 22px; padding: 0 5px; background: var(--bg); border: 1px solid var(--accent); border-radius: 3px; color: var(--text); font: inherit; outline: none; }
-.file-rename[aria-invalid="true"] { border-color: var(--error); }
-.file-rename-error { position: absolute; z-index: 5; margin-top: 44px; padding: 3px 7px; border-radius: 4px; background: var(--bg-2); border: 1px solid var(--error); color: var(--error); font-size: 11px; max-width: 220px; }
-.explorer-busy { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--border); font-size: 11.5px; color: var(--text-2); }
-.explorer-busy span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-content, .terminal-workspace { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .file-pane { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; }
 /* Split view (1.0.4): the grid and the tab beside it side by side, a draggable edge between them. */
@@ -601,42 +476,7 @@ html[data-window-shown="false"] *, html[data-window-shown="false"] *::before, ht
 
 /* 1.0.7: the icon buttons of the panel headers (Files, Git, Snippets, Notes) draw one icon size with one stroke
    weight, the weight of the title bar icons; before they mixed 11 to 16px icons and 1 to 1.8px strokes. */
-:is(.explorer-heading-actions, .git-pane-actions) > .btn.ghost.icon > svg,
-.rpanel .side-title .sq > svg { width: var(--icon-size); height: var(--icon-size); stroke-width: 1.4px; }
-
-/* ── project folders (1.2.4): Discord-like groups in the Projects panel ─────── */
-.picon.sm { width: 11px; height: 11px; border-radius: 3px; font-size: 7px; }
-.picon.sm.letter { font-size: 7px; }
-.folder-tile { width: 24px; height: 24px; flex: none; display: grid; grid-template-columns: 11px 11px; grid-auto-rows: 11px; gap: 2px; place-content: center; border-radius: 7px; background: #2a2d3a; }
-.folder-group { position: relative; margin-bottom: 4px; }
-.folder-group.dragging { opacity: .4; }
-.folder-group.open { background: #181a21; border-radius: 9px; padding-bottom: 2px; }
-.folder-group .folder-head { margin-bottom: 0; }
-.folder-row .folder-chevron { flex: none; display: grid; place-items: center; color: var(--muted); transition: transform .12s; }
-.folder-group.collapsed .folder-row .folder-chevron { transform: rotate(-90deg); }
-.folder-row.holds-active { background: var(--bg-3); color: var(--text); }
-.folder-row.holds-active::before { content: ''; position: absolute; left: -8px; top: 12px; bottom: 12px; width: 3px; border-radius: 2px; background: var(--accent); }
-.folder-body { padding-left: 12px; }
-.folder-body .project-group { margin-bottom: 2px; }
-.folder-empty { padding: 4px 9px 6px 12px; font-size: 11.5px; color: var(--muted); }
-.project-group.drop-into > .project, .project-group.folder-head.drop-into > .project { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--accent-soft); }
-.project-add-row { display: flex; gap: 6px; }
-.project-add-row .project-add-inline { flex: 1; min-width: 0; }
-@media (prefers-reduced-motion: reduce) { .folder-row .folder-chevron { transition: none; } }
-/* The end-of-list drop line sits right after the last item, above the add buttons (not below them). */
-.project-add-row { position: relative; }
-.project-add-row.drop-end::before { content: ''; position: absolute; top: 3px; left: 0; right: 0; height: 2px; background: var(--accent); border-radius: 2px; pointer-events: none; }
-
-/* ── 1.2.5: Projects panel header icons (like Cursor's Explorer) and folders dragged in from the file manager ── */
-.side-panel-title { display: flex; align-items: center; min-height: 31px; }
-.side-panel-actions { display: flex; align-items: center; gap: 1px; margin: -5px -8px -5px auto; opacity: 0; transition: opacity .12s; }
-.side-panel:hover .side-panel-actions, .side-panel-actions:focus-within { opacity: 1; }
-.side-panel-actions > .btn.ghost.icon { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px; color: #a4acb8; text-transform: none; letter-spacing: 0; }
-.side-panel-actions > .btn.ghost.icon:hover { color: var(--text); background: var(--bg-hover); }
-.side-panel-actions > .btn.ghost.icon > svg { width: var(--icon-size); height: var(--icon-size); stroke-width: 1.4px; }
-.sidebar-content.os-dragging .side-list { outline: 2px dashed var(--accent); outline-offset: -4px; border-radius: 6px; background: var(--accent-soft); }
-.project-group.folder-head.os-drop > .project { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--accent-soft); }
-.project-os-drop { position: absolute; left: 12px; right: 12px; bottom: 12px; padding: 8px 10px; border-radius: 6px; background: #0d1a2bf0; border: 1px solid var(--accent); color: #cfe0ff; font-size: 12px; text-align: center; pointer-events: none; }
+.git-pane-actions > .btn.ghost.icon > svg { width: var(--icon-size); height: var(--icon-size); stroke-width: 1.4px; }
 
 /* ── 1.2.5: dialog buttons without a second ring, the link question's address box, trusted link hosts ── */
 .modal-foot .btn:focus-visible { outline: none; box-shadow: inset 0 0 0 1px #ffffff55; }

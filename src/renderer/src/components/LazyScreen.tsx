@@ -1,6 +1,11 @@
 import { Component, lazy, Suspense, useMemo, useState, type ComponentType, type LazyExoticComponent, type ReactNode } from 'react';
 import { tr } from '../i18n';
+import { Button } from '../ui/Button';
+import { EmptyState } from '../ui/EmptyState';
+import { Skeleton } from '../ui/Skeleton';
 import { PanelEmpty } from './PanelEmpty';
+import './sidebar.css';
+import './lazyScreen.css';
 
 /** Catches a failed chunk load (or a crash while rendering the screen) so the rest of the app stays usable, and offers a retry. */
 class Boundary extends Component<{ onRetry(): void; panel?: boolean; children: ReactNode }, { failed: boolean }> {
@@ -10,25 +15,15 @@ class Boundary extends Component<{ onRetry(): void; panel?: boolean; children: R
     if (!this.state.failed) return this.props.children;
     const retry = () => { this.setState({ failed: false }); this.props.onRetry(); };
     // A side panel says it at its top, like its empty state; a screen of the main area in its middle. The panel's
-    // fallback still fills the column (as the panel would), so the usage box under it stays at the bottom of the sidebar.
+    // fallback still fills the column, as the panel would.
     if (this.props.panel) {
       return (
         <div className="sidebar-content">
-          <PanelEmpty role="alert">
-            <p>{tr('Nie udało się wczytać tego widoku.')}</p>
-            <button className="btn primary" onClick={retry}>{tr('Spróbuj ponownie')}</button>
-          </PanelEmpty>
+          <PanelEmpty role="alert" title={tr('Nie udało się wczytać tego widoku.')} actions={<Button variant="primary" onClick={retry}>{tr('Spróbuj ponownie')}</Button>} />
         </div>
       );
     }
-    return (
-      <div className="empty" role="alert">
-        <div className="welcome">
-          <div className="sub">{tr('Nie udało się wczytać tego widoku.')}</div>
-          <button className="btn" onClick={retry}>{tr('Spróbuj ponownie')}</button>
-        </div>
-      </div>
-    );
+    return <EmptyState role="alert" className="lazy-screen-failed" title={tr('Nie udało się wczytać tego widoku.')} actions={<Button onClick={retry}>{tr('Spróbuj ponownie')}</Button>} />;
   }
 }
 
@@ -45,8 +40,7 @@ export function LazyScreen({ load, panel }: { load: Loader; panel?: boolean }) {
     if (!screen) { screen = lazy(load); screens.set(load, screen); }
     return screen;
   }, [load, attempt]);
-  // 1.1.3: while a side panel's code loads, an empty column holds its place: the usage box under it stays at the bottom of
-  // the sidebar instead of jumping up for a few frames (scripts/verify-sidebar-anchor.mjs).
-  const fallback = panel ? <div className="sidebar-content" aria-busy="true" /> : null;
+  // 1.1.3: while a side panel's code loads, a column of placeholder lines holds its place (scripts/verify-sidebar-anchor.mjs).
+  const fallback = panel ? <div className="sidebar-content"><Skeleton lines={4} className="lazy-screen-skeleton" /></div> : null;
   return <Boundary panel={panel} onRetry={() => setAttempt((n) => n + 1)}><Suspense fallback={fallback}><Screen /></Suspense></Boundary>;
 }

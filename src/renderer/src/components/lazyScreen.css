@@ -1,0 +1,3 @@
+/* Screens loaded on demand (LazyScreen.tsx): the placeholder of a side panel and the message of a screen that failed to load. */
+.lazy-screen-skeleton { padding: var(--space-3) var(--space-6); }
+.ui-empty-state.lazy-screen-failed { flex: 1; }

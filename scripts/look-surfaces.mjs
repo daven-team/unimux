@@ -419,6 +419,81 @@ export const SURFACES = [
     },
   },
   {
+    // Plan 02 DS-6.1: the Projects panel with the seeded project and, only in the window's copy of the state, a folder of two more.
+    // The project icons show the users' own colours ([data-user-color]); the masks of the status marks hold luminance, not paint.
+    id: 'projects',
+    root: tid('sidebar'),
+    allow: ['mask'],
+    async open(page) {
+      await openApp(page);
+      await page.evaluate(`(() => {
+        const store = window.__mc.useStore;
+        const extra = (id, name, color) => ({ id, name, path: 'C:/' + id, color, activeTabId: null, tabs: [], archive: [] });
+        store.setState((st) => ({ s: {
+          ...st.s, sidebarCollapsed: false,
+          projects: [...st.s.projects.filter((p) => !p.id.startsWith('look-extra-')), extra('look-extra-1', 'Website', '#22c55e'), extra('look-extra-2', 'Mobile app', '#f59e0b')],
+          projectFolders: [{ id: 'look-folder', name: 'Clients', collapsed: false, projectIds: ['look-extra-1', 'look-extra-2'] }],
+        } }));
+        store.getState().setUi({ sidebarView: 'projects' });
+        return true;
+      })()`);
+      await waitFor(page, `!!document.querySelector(${js(tid('project-folder-look-folder'))}) && !!document.querySelector(${js(tid('project-item-look-extra-1'))})`, 10000, 'the project folder');
+      await settle(page);
+      await sleep(200); // The row colours have a short transition.
+    },
+    async check(page) {
+      return page.evaluate(`(() => {
+        ${TOKEN_PROBE}
+        const out = [];
+        const sidebar = document.querySelector(${js(tid('sidebar'))});
+        const css = getComputedStyle(sidebar);
+        if (css.backgroundColor !== token('--surface-sidebar')) out.push('the side panel is ' + css.backgroundColor + ', not --surface-sidebar');
+        if (css.borderRightColor !== token('--border-subtle') || css.borderRightWidth !== '1px') out.push('the divider is ' + css.borderRightWidth + ' ' + css.borderRightColor + ', not 1px --border-subtle');
+        const row = document.querySelector(${js(tid('project-item-look'))});
+        if (row?.getAttribute('aria-current') !== 'true') out.push('the active project is not current');
+        else if (getComputedStyle(row).backgroundColor !== token('--accent-soft')) out.push('the active project is ' + getComputedStyle(row).backgroundColor + ', not --accent-soft');
+        for (const name of sidebar.querySelectorAll('[data-testid="project-name"], [data-testid="grid-name"]')) {
+          const box = name.getBoundingClientRect(), panel = sidebar.getBoundingClientRect();
+          if (!box.width || box.right > panel.right) out.push('the name ' + name.textContent + ' leaves the panel');
+        }
+        return out;
+      })()`);
+    },
+  },
+  {
+    // Plan 02 DS-6.1: the empty state of a side panel, here the database panel without connections (its links and its one action).
+    id: 'panel-empty',
+    root: tid('db-empty'),
+    async open(page) {
+      await openApp(page);
+      await page.evaluate(`(() => {
+        const store = window.__mc.useStore;
+        store.setState((st) => ({ s: { ...st.s, sidebarCollapsed: false } }));
+        store.getState().setUi({ sidebarView: 'db' });
+        return true;
+      })()`);
+      await waitFor(page, `!!document.querySelector(${js(tid('db-empty'))})`, 20000, 'the empty database panel');
+      await settle(page);
+      await sleep(200); // The button colours have a short transition.
+    },
+    async check(page) {
+      return page.evaluate(`(() => {
+        ${TOKEN_PROBE}
+        const out = [];
+        const empty = document.querySelector(${js(tid('db-empty'))});
+        const panel = document.querySelector(${js(tid('side-panel-db'))});
+        if (!empty.classList.contains('ui-empty-state')) out.push('the empty panel is not an EmptyState');
+        const box = empty.getBoundingClientRect(), side = panel.getBoundingClientRect();
+        if (box.top - side.top > 80) out.push('the empty state starts ' + (box.top - side.top) + 'px below the top of the panel');
+        if (empty.scrollWidth > empty.clientWidth + 1) out.push('the empty state is cut off');
+        const link = empty.querySelector('a[role="button"]');
+        if (!link) out.push('the sentence has no link');
+        else if (getComputedStyle(link).color !== token('--accent-text')) out.push('the link is ' + getComputedStyle(link).color + ', not --accent-text');
+        return out;
+      })()`);
+    },
+  },
+  {
     // Plan 02 CL-2.5: the command palette, a dialog 12 vh from the top; the search field keeps the focus.
     id: 'palette',
     root: tid('dialog-palette'),

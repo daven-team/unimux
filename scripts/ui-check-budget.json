@@ -474,17 +474,6 @@
       "roleOutsideUi": 0,
       "nativeButton": 1
     },
-    "components/LazyScreen.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 2
-    },
     "components/markdown.css": {
       "color": 30,
       "fontSize": 10,
@@ -550,39 +539,6 @@
       "modalMarkup": 0,
       "roleOutsideUi": 0,
       "nativeButton": 0
-    },
-    "components/panelEmpty.css": {
-      "color": 3,
-      "fontSize": 1,
-      "radius": 1,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/ProjectExplorer.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 7
-    },
-    "components/ProjectsPanel.tsx": {
-      "color": 1,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 5
     },
     "components/ProviderIcons.tsx": {
       "color": 2,
@@ -814,17 +770,6 @@
       "modalMarkup": 0,
       "roleOutsideUi": 0,
       "nativeButton": 6
-    },
-    "components/Sidebar.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 2
     },
     "components/ssh/AuthPrompt.tsx": {
       "color": 0,
@@ -1248,15 +1193,27 @@
     "components/GridDialog.tsx",
     "components/GridDividers.tsx",
     "components/GridView.tsx",
+    "components/LazyScreen.tsx",
+    "components/lazyScreen.css",
     "components/MenuBar.tsx",
     "components/modals.css",
     "components/Modals.tsx",
+    "components/panelEmpty.css",
+    "components/PanelEmpty.tsx",
     "components/PanelResizeHandle.tsx",
+    "components/projectExplorer.css",
+    "components/ProjectExplorer.tsx",
+    "components/projectIcon.css",
+    "components/ProjectIcon.tsx",
+    "components/projectsPanel.css",
+    "components/ProjectsPanel.tsx",
     "components/promptQueue.css",
     "components/PromptQueueBar.tsx",
     "components/resizeHandles.css",
     "components/roleSelect.css",
     "components/RoleSelect.tsx",
+    "components/sidebar.css",
+    "components/Sidebar.tsx",
     "components/SplitDivider.tsx",
     "components/StatusBadges.tsx",
     "components/statusBar.css",
@@ -1334,6 +1291,18 @@
       "counter": "fontSize",
       "max": 1,
       "reason": "the xterm fontSize option of the terminals in the dialog: a pixel number, no CSS token applies"
+    },
+    {
+      "file": "components/Sidebar.tsx",
+      "counter": "nativeButton",
+      "max": 2,
+      "reason": "the 48 px rail tiles (a tab or a toggle with a bar at the edge and a badge) and the \"...\" tile; no ui button primitive is a tab"
+    },
+    {
+      "file": "components/ProjectExplorer.tsx",
+      "counter": "nativeButton",
+      "max": 1,
+      "reason": "a 22 px row of the virtual file tree (a treeitem with its level and position, dragged, pinned and placed by offset); ui Item has no fixed height"
     }
   ],
   "release": {
