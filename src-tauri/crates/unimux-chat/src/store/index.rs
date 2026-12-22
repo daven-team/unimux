@@ -274,6 +274,8 @@ mod tests {
 
     use super::*;
     use crate::ids::ThreadId;
+    #[cfg(windows)]
+    use crate::store::test_support::BEFORE_RETRY;
     use crate::store::test_support::thread;
 
     thread_local! {
@@ -378,12 +380,11 @@ mod tests {
         idx.flush().unwrap();
         // No sharing at all: reads, renames and copies fail with a sharing violation while it is open.
         let lock = std::fs::OpenOptions::new().read(true).share_mode(0).open(dirs.threads_json()).unwrap();
-        let release = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(40));
-            drop(lock);
-        });
+        assert!(std::fs::read(dirs.threads_json()).is_err());
+        // The lock goes once the first read has failed on it.
+        BEFORE_RETRY.with(|f| *f.borrow_mut() = Some(lock));
         assert_eq!(ThreadIndex::load(&dirs).ids(), HashSet::from(["t1".to_string()]));
-        release.join().unwrap();
+        assert!(BEFORE_RETRY.with(|f| f.borrow().is_none()));
         assert!(aside_files(&dirs).is_empty());
     }
 
