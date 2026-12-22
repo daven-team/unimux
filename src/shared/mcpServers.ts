@@ -24,6 +24,27 @@ export interface McpServerDef {
   scope: { projects?: string[]; agents?: string[]; profiles?: string[] };
 }
 
+/** What a test of a server found: the names of its tools, or why it failed (a Polish message key, or the server's own words). */
+export type McpServerTestResult = { ok: true; tools: string[]; ms: number } | { ok: false; error: string; stderrTail?: string };
+
+/** window.mc.mcpServers (contract 7.6). The definitions themselves are saved through state edits of `settings.mcpServers`. */
+export interface McpServersApi {
+  /**
+   * Starts the server (or connects to it) and lists its tools, for at most 15 s. `secrets` are the values typed in the form:
+   * they are used for this test only and never stored; the saved ones fill in the rest.
+   */
+  test(def: McpServerDef, secrets?: { name: string; value: string }[]): Promise<McpServerTestResult>;
+  /**
+   * The servers of the user's Claude Code, of a project's `.mcp.json` or of Codex, turned off and without a single value: the
+   * names to ask for are in `secretEnv`. Only reads the files.
+   */
+  importPreview(source: 'claudeUser' | 'project' | 'codex', projectId?: string): Promise<McpServerDef[]>;
+  /** Saves a secret of a server that is in the settings; null removes it. */
+  setSecret(serverId: string, name: string, value: string | null): Promise<{ ok: boolean }>;
+  /** The names of the server's saved secrets. */
+  secretNames(serverId: string): Promise<string[]>;
+}
+
 /** What a session asks for: its project, agent definition and profile, and the servers its agent definition names. */
 export interface McpScopeQuery {
   projectId: string | null;

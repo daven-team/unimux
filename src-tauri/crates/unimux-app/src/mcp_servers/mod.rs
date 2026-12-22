@@ -1,6 +1,10 @@
 //! 1.3.0 (plan 09, AD-3): the user's own MCP servers in the app. `settings.mcpServers` holds the definitions with the names
 //! of their secrets; the values live in `<data>/mcp/vault.json` ([`SecretVault`], owner = server id) and leave it only for
-//! the sessions of [`for_session`]: terminal cells (`commands::pty_spawn`) and Agent mode threads (`chat_wiring`).
+//! the sessions of [`for_session`], terminal cells (`commands::pty_spawn`) and Agent mode threads (`chat_wiring`), and for a
+//! test of a server ([`probe`]). [`import`] reads the servers the user has in other places.
+
+pub mod import;
+pub mod probe;
 
 use std::sync::Arc;
 
@@ -39,14 +43,23 @@ impl McpServersService {
         user_mcp::dedupe_secret_names(resolved.collect())
     }
 
+    /// The server of a form for a test: a value typed there, else the saved one. Nothing is stored. Blocks like
+    /// [`Self::resolve`].
+    pub fn resolve_typed(&self, def: McpServerDef, typed: Vec<EnvPair>) -> ResolvedMcpServer {
+        let mut server = self.resolve(vec![def]).0.pop().unwrap_or_default();
+        for pair in typed.into_iter().filter(|p| !p.value.is_empty() && server.def.secret_env.contains(&p.name)) {
+            server.secret_values.retain(|p| p.name != pair.name);
+            server.secret_values.push(pair);
+        }
+        server
+    }
+
     /// Saves (`Some`) or removes (`None`) a secret of the server.
-    #[cfg_attr(not(test), allow(dead_code, reason = "AD-3.3: mcpServers:secret:set"))]
     pub fn set_secret(&self, server_id: &str, name: &str, value: Option<&str>) -> Result<(), String> {
         self.vault.set(server_id, name, value)
     }
 
     /// The names of the server's saved secrets, never the values.
-    #[cfg_attr(not(test), allow(dead_code, reason = "AD-3.3: mcpServers:secret:names"))]
     pub fn secret_names(&self, server_id: &str) -> Vec<String> {
         self.vault.names(server_id)
     }
@@ -139,6 +152,16 @@ mod tests {
         let (servers, skipped) = service.resolve(user_mcp::servers_of(&ctx.state.get()));
         assert_eq!(user_mcp::process_env(&servers), [("GH_TOKEN".to_string(), "s3cr3t".to_string())]);
         assert_eq!(skipped, ["copy"]);
+
+        // A test takes what the form has and keeps nothing of it.
+        let typed = |name: &str, value: &str| EnvPair { name: name.into(), value: value.into() };
+        let mut form = user_mcp::servers_of(&ctx.state.get()).remove(0);
+        form.secret_env.push("NEW".into());
+        let values = |typed| user_mcp::process_env(&[service.resolve_typed(form.clone(), typed)]);
+        let pair = |name: &str, value: &str| (name.to_string(), value.to_string());
+        assert_eq!(values(vec![typed("GH_TOKEN", ""), typed("OTHER", "x")]), [pair("GH_TOKEN", "s3cr3t")]);
+        assert_eq!(values(vec![typed("GH_TOKEN", "typed"), typed("NEW", "n")]), [pair("GH_TOKEN", "typed"), pair("NEW", "n")]);
+        assert_eq!(service.secret_names("s1"), ["GH_TOKEN"]);
 
         let names = |project| for_session(&ctx, Some(project), None, None).into_iter().map(|s| s.def.name).collect::<Vec<_>>();
         assert_eq!(names("p1"), ["gh"]);

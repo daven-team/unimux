@@ -99,6 +99,13 @@ export function createMcApi(t: McTransport): McApi {
       get: () => t.invoke('dashboard:get'),
       userChange: (change) => t.invoke('dashboard:change', change),
     },
+    // ---- mcpServers (1.3.0) ----
+    mcpServers: {
+      test: (def, secrets) => t.invoke('mcpServers:test', def, secrets),
+      importPreview: (source, projectId) => t.invoke('mcpServers:import', source, projectId),
+      setSecret: (serverId, name, value) => t.invoke('mcpServers:secret:set', serverId, name, value),
+      secretNames: (serverId) => t.invoke('mcpServers:secret:names', serverId),
+    },
     providers: {
       list: () => t.invoke('providers:list'),
       latest: (id, force) => t.invoke('providers:latest', id, force),

@@ -55,6 +55,8 @@ uuid.workspace = true
 zeroize.workspace = true
 futures.workspace = true
 url.workspace = true
+# 1.3.0 AD-3.3: the MCP servers of a Codex config.toml.
+toml.workspace = true
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 rfd.workspace = true
