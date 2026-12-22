@@ -72,7 +72,7 @@ async fn the_activity_names_only_the_agents_whose_cli_is_there() {
     service.state.change(edit, None, false).unwrap();
     let create = async |cells: Value| {
         let args = json!({ "projectId": "p", "name": "H", "cells": cells });
-        service.clone().execute_op("create_grid", args, Some("lead".into()), None).await.unwrap()
+        service.clone().execute_op("create_grid", args, Some("lead"), None).await.unwrap()
     };
     let spawns = || {
         let state = service.state.get();
