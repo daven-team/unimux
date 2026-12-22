@@ -54,6 +54,8 @@ impl hyper::body::Body for McpBody {
 pub struct Release {
     pub shared: Arc<Shared>,
     pub token: String,
+    /// It holds a slot of the token's limit.
+    pub slot: bool,
     pub stateless: bool,
     pub abort: CancellationToken,
 }
@@ -69,7 +71,8 @@ impl Drop for Release {
         if inner.tokens.contains_key(&self.token)
             && let Some(n) = inner.in_flight.get_mut(&self.token)
         {
-            *n = n.saturating_sub(1);
+            n.open = n.open.saturating_sub(1);
+            n.slots = n.slots.saturating_sub(usize::from(self.slot));
         }
     }
 }

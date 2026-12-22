@@ -976,16 +976,21 @@ impl unimux_mcp::approval::ApprovalBridge for AllowAll {
     }
 }
 
-/// Claude takes one text block without `structuredContent`; anything else denies the call.
-#[tokio::test]
-async fn a_permission_decision_is_one_text_block_and_never_cut() {
-    use unimux_mcp::approval::{WithApproval, thread_key};
+/// The fake tool layer with the `approval` tool over `bridge`.
+async fn with_bridge(bridge: impl unimux_mcp::approval::ApprovalBridge + 'static, cfg: Config) -> Srv {
     let fake = Fake::from_fixture_file();
-    let server = McpServer::new(WithApproval::new(fake.clone(), Arc::new(AllowAll)), quick());
+    let server = McpServer::new(unimux_mcp::approval::WithApproval::new(fake.clone(), Arc::new(bridge)), cfg);
     server.start().await.unwrap();
     let url = server.url().unwrap();
     let addr = url.trim_start_matches("http://").trim_end_matches("/mcp").to_string();
-    let srv = Srv { server, fake, url, addr };
+    Srv { server, fake, url, addr }
+}
+
+/// Claude takes one text block without `structuredContent`; anything else denies the call.
+#[tokio::test]
+async fn a_permission_decision_is_one_text_block_and_never_cut() {
+    use unimux_mcp::approval::thread_key;
+    let srv = with_bridge(AllowAll, quick()).await;
 
     let args = json!({ "tool_name": "Write", "input": { "file_path": "a.txt", "content": "x".repeat(100_000) } });
     let r = srv.post(&srv.issue(&thread_key("t1")), call(1, "approval", args.clone())).await;
@@ -999,4 +1004,87 @@ async fn a_permission_decision_is_one_text_block_and_never_cut() {
 
     let r = srv.post(&srv.issue(WORKER), call(2, "approval", args)).await;
     assert!(r.text.contains("Unknown tool: approval"), "{}", r.text);
+}
+
+/// Counts the open questions and answers all of them once `go` is cancelled.
+#[derive(Clone, Default)]
+struct Cards {
+    open: Arc<AtomicUsize>,
+    go: tokio_util::sync::CancellationToken,
+}
+
+impl unimux_mcp::approval::ApprovalBridge for Cards {
+    fn listed_for(&self, _thread_id: &str) -> bool {
+        true
+    }
+    fn request(&self, _thread_id: &str, input: Value) -> unimux_mcp::tools::BoxFuture<'static, Value> {
+        let me = self.clone();
+        Box::pin(async move {
+            me.open.fetch_add(1, Ordering::SeqCst);
+            me.go.cancelled().await;
+            json!({ "behavior": "allow", "updatedInput": input["input"] })
+        })
+    }
+}
+
+#[tokio::test]
+async fn twenty_approval_cards_of_a_thread_wait_at_once_and_hold_no_request_slot() {
+    use unimux_mcp::approval::thread_key;
+    let cards = Cards::default();
+    let srv = with_bridge(cards.clone(), Config { max_in_flight_per_token: 2, max_in_flight: 4, ..quick() }).await;
+    let (thread, cell) = (srv.issue(&thread_key("t1")), srv.issue(WORKER));
+    let approvals = futures::future::join_all((0..20).map(|i| {
+        let args = json!({ "tool_name": "WebFetch", "input": { "url": format!("https://x.test/{i}") } });
+        srv.post(&thread, call(i, "approval", args))
+    }));
+    let checks = async {
+        let started = Instant::now();
+        while cards.open.load(Ordering::SeqCst) < 20 {
+            assert!(started.elapsed() < Duration::from_secs(10), "only {:?} cards", cards.open);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        // Neither the thread's own calls nor those of a cell notice the open cards...
+        assert_eq!(srv.post(&thread, ping(100)).await.status, 200);
+        assert_eq!(srv.post(&cell, ping(101)).await.status, 200);
+        // ...and the other calls of a thread keep the limit of a token.
+        let busy = async {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            assert_eq!(srv.post(&thread, ping(102)).await.status, 429);
+        };
+        tokio::join!(srv.post(&thread, wait_for(103, 1.0)), srv.post(&thread, wait_for(104, 1.0)), busy);
+        assert_eq!(srv.post(&thread, ping(105)).await.status, 200);
+        cards.go.cancel();
+    };
+    let (answers, ()) = tokio::join!(approvals, checks);
+    assert!(answers.iter().all(|r| r.status == 200 && r.text.contains("allow")));
+}
+
+#[tokio::test]
+async fn the_approval_calls_of_a_cell_token_count_like_any_other_call() {
+    let cards = Cards::default();
+    let srv = with_bridge(cards, Config { max_in_flight_per_token: 1, ..quick() }).await;
+    let cell = srv.issue(WORKER);
+    let refused = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(srv.post(&cell, call(2, "approval", json!({}))).await.status, 429);
+    };
+    tokio::join!(srv.post(&cell, wait_for(1, 1.0)), refused);
+}
+
+#[tokio::test]
+async fn a_thread_may_ask_about_a_write_of_a_megabyte_and_a_cell_keeps_its_body_limit() {
+    use unimux_mcp::approval::thread_key;
+    let srv = with_bridge(AllowAll, quick()).await;
+    let write = |bytes: usize| {
+        let input = json!({ "file_path": "big.txt", "content": "x".repeat(bytes) });
+        call(1, "approval", json!({ "tool_name": "Write", "input": input }))
+    };
+    let thread = srv.issue(&thread_key("t1"));
+    let r = srv.post(&thread, write(1024 * 1024)).await;
+    assert_eq!(r.status, 200);
+    let answer: Value = serde_json::from_str(&r.text).unwrap();
+    let decision: Value = serde_json::from_str(answer["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(decision["updatedInput"]["content"].as_str().map(str::len), Some(1024 * 1024));
+    assert_eq!(srv.post(&thread, write(unimux_mcp::server::MAX_THREAD_BODY)).await.status, 413);
+    assert_eq!(srv.post(&srv.issue(WORKER), write(300_000)).await.status, 413);
 }
