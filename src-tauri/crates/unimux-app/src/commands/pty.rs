@@ -116,6 +116,8 @@ pub struct CellBook {
 pub struct PtyHost {
     ctx: RwLock<Weak<AppContext>>,
     book: Mutex<CellBook>,
+    /// By cell: held while a start makes the files and tokens of the cell and starts its terminal ([`PtyHost::start_turn`]).
+    starts: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     /// Errors the service reports, at most 20 a minute (`createReportLimiter`).
     log_limit: Mutex<ReportLimiter>,
     hooks: RwLock<Hooks>,
@@ -160,6 +162,15 @@ impl PtyHost {
     /// How often the cell was killed (a spawn that waited for the CLI lookup compares it before and after).
     pub fn kill_count(&self, cell: &str) -> u64 {
         self.book.lock().kills.get(cell).copied().unwrap_or(0)
+    }
+
+    /// The turn of one start of `cell`; hold its lock until the terminal is asked for. A page that is loaded again asks for
+    /// its cells while the starts of the old page still go on. Side by side, one start could revoke the token that another
+    /// one had just written for the agent that stays, so a later start takes over only what an earlier one finished.
+    pub fn start_turn(&self, cell: &str) -> Arc<Mutex<()>> {
+        let mut starts = self.starts.lock();
+        starts.retain(|_, turn| Arc::strong_count(turn) > 1);
+        starts.entry(cell.to_string()).or_default().clone()
     }
 
     /// `verifiedCodex.set`: the Codex session the user chose for the cell (P4 on a confirmed resume).
@@ -653,6 +664,20 @@ mod tests {
         assert!(resumes_conversation(&s, &ids(&["a", "c"])), "a Codex cell");
         // An unknown profile falls back to the shell profile; an archived cell is not found.
         assert!(!resumes_conversation(&s, &ids(&["d", "e", "zzz"])));
+    }
+
+    #[test]
+    fn the_starts_of_one_cell_take_turns_and_other_cells_do_not_wait() {
+        let h = PtyHost::default();
+        let first = h.start_turn("a");
+        let held = first.lock();
+        assert!(h.start_turn("a").try_lock().is_none(), "a second start of the cell waits");
+        assert!(h.start_turn("b").try_lock().is_some(), "another cell does not");
+        drop(held);
+        assert!(h.start_turn("a").try_lock().is_some());
+        drop(first);
+        drop(h.start_turn("b"));
+        assert_eq!(h.starts.lock().keys().collect::<Vec<_>>(), ["b"], "a start that is over leaves nothing behind");
     }
 
     fn handled(ctx: &Arc<AppContext>, h: &PtyHost, events: Vec<HostEvent>) {
