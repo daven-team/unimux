@@ -98,12 +98,12 @@ pub fn add_tokens(a: &TokenCounts, b: &TokenCounts) -> TokenCounts {
     }
 }
 
-/// The thread's total after one more usage, and whether every usage so far had a price. One without a price makes the total
-/// unknown for good: a sum with a part missing would read as the whole.
-pub fn add_thread_cost(total: Option<f64>, priced_so_far: bool, turn: Option<f64>) -> (Option<f64>, bool) {
+/// The thread's total after one more usage, and whether it misses a part: one usage without a price marks it for good, as
+/// the sum would read as the whole.
+pub fn add_thread_cost(total: Option<f64>, partial: bool, turn: Option<f64>) -> (Option<f64>, bool) {
     match turn {
-        Some(usd) if priced_so_far => (Some(total.unwrap_or(0.0) + usd), true),
-        _ => (None, false),
+        Some(usd) => (Some(total.unwrap_or(0.0) + usd), partial),
+        None => (total, true),
     }
 }
 
@@ -175,13 +175,14 @@ mod tests {
     }
 
     #[test]
-    fn a_thread_total_is_unknown_once_a_turn_had_no_price() {
-        let (t, ok) = add_thread_cost(None, true, Some(0.5));
-        let (t, ok) = add_thread_cost(t, ok, Some(0.25));
-        assert_eq!((t, ok), (Some(0.75), true));
-        let (t, ok) = add_thread_cost(t, ok, None);
-        assert_eq!((t, ok), (None, false));
-        assert_eq!(add_thread_cost(t, ok, Some(1.0)), (None, false));
+    fn a_thread_total_is_partial_once_a_turn_had_no_price() {
+        let (t, partial) = add_thread_cost(None, false, Some(0.5));
+        let (t, partial) = add_thread_cost(t, partial, Some(0.25));
+        assert_eq!((t, partial), (Some(0.75), false));
+        let (t, partial) = add_thread_cost(t, partial, None);
+        assert_eq!((t, partial), (Some(0.75), true));
+        assert_eq!(add_thread_cost(t, partial, Some(1.0)), (Some(1.75), true));
+        assert_eq!(add_thread_cost(None, false, None), (None, true));
     }
 
     #[test]

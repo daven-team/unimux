@@ -149,6 +149,18 @@ pub fn scan_backwards(f: &File, size: u64, cli: ContextCli) -> std::io::Result<B
     Ok(Backward { scan, offset: offset.unwrap_or(0) })
 }
 
+/// The transcript of a Claude session in `projects`: `<folder of cwd>/<session>.jsonl`.
+pub fn find_claude_transcript(projects: &Path, cwd: &str, session_id: &str) -> Option<PathBuf> {
+    let name = format!("{session_id}.jsonl");
+    let direct = projects.join(claude_project_dir_name(cwd)).join(&name);
+    if is_file(&direct) {
+        return Some(direct);
+    }
+    // Long paths are shortened (with a hash) by newer versions: look for the session in every project folder.
+    let dirs = std::fs::read_dir(projects).ok()?;
+    dirs.filter_map(Result::ok).map(|d| projects.join(d.file_name()).join(&name)).find(|c| is_file(c))
+}
+
 /// `findCodexRollout(root, id)`: the rollout file of a Codex thread, sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl,
 /// searched newest first (names in descending order; at most 5000 files looked at).
 pub fn find_codex_rollout(root: &Path, id: &str) -> Option<PathBuf> {
@@ -481,15 +493,7 @@ impl ContextTracker {
                 if let Some(reported) = self.inner.lock().transcripts.get(&id) {
                     return Some(reported.clone());
                 }
-                let projects = self.deps.claude_dir().join("projects");
-                let name = format!("{}.jsonl", target.session_id);
-                let direct = projects.join(claude_project_dir_name(&target.cwd)).join(&name);
-                if is_file(&direct) {
-                    return Some(direct);
-                }
-                // Long paths are shortened (with a hash) by newer versions: look for the session in every project folder.
-                let dirs = std::fs::read_dir(&projects).ok()?;
-                dirs.filter_map(Result::ok).map(|d| projects.join(d.file_name()).join(&name)).find(|c| is_file(c))
+                find_claude_transcript(&self.deps.claude_dir().join("projects"), &target.cwd, &target.session_id)
             }
             ContextCli::Codex => {
                 if let Some(cached) = self.inner.lock().codex_files.get(&id) {

@@ -52,6 +52,11 @@ describe('notifications of chat threads', () => {
   it('names every thread of a burst, each one once', () => {
     expect(names([item('a'), cell, item('b'), item('a', { event: 'attention' })])).toEqual([['done:Reviewer', 'done:b'], ['attention:a']]);
   });
+  it('focuses the first cell of a group that a thread leads', () => {
+    const say = (key: Parameters<typeof translate>[1], params?: Parameters<typeof translate>[2]) => translate('en', key, params);
+    expect(alertNotice(say, [item('a'), cell, { ...cell, cellId: 'c2' }]).cellId).toBe('c1');
+    expect(alertNotice(say, [item('a'), item('b')]).cellId).toBe('');
+  });
   it('has the project alone as its title and no cell to focus', () => {
     expect(alertNotice((key, params) => translate('en', key, params), [item('a')])).toEqual({ title: 'Project X', body: 'a has finished', cellId: '' });
   });

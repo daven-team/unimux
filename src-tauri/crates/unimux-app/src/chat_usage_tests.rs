@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use serde_json::json;
+use unimux_agents::sessions::claude_project_dir_name;
 use unimux_chat::testing::{FakeDeps, ScriptedFactory, input};
 use unimux_chat::{AdapterCaps, ChatDeps, SendMode, StartThreadRequest};
 use unimux_core::dev_overrides::DevOverrides;
@@ -32,6 +33,11 @@ fn write(path: &Path, lines: &[String]) {
 fn who() -> ThreadAttribution {
     let own = str::to_string;
     ThreadAttribution { thread_id: own("t1"), agent_ref: own("builtin:claude"), project_id: own("p"), cwd: own("C:\\p") }
+}
+
+/// `<home>/projects/<folder of cwd>/<session>.jsonl`.
+fn claude_transcript(home: &Path, cwd: &str, session_id: &str) -> PathBuf {
+    home.join("projects").join(claude_project_dir_name(cwd)).join(format!("{session_id}.jsonl"))
 }
 
 fn thread_cost(ledger: &Ledger, id: &str) -> Option<SessionCost> {
@@ -99,25 +105,37 @@ fn calls_from_before_the_thread_are_counted_without_it() {
 }
 
 #[test]
-fn codex_rollout_is_found_in_the_newest_day_folders() {
+fn claude_transcript_in_a_shortened_project_folder_is_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = format!("C:\\work\\{}", "deep\\".repeat(60));
+    assert_eq!(find_transcript("claude", dir.path(), &cwd, "s1"), None);
+    let path = dir.path().join("projects").join("C--work-deep-1a2b3c").join("s1.jsonl");
+    write(&path, &[claude_line("m1", "r1")]);
+    assert_eq!(find_transcript("claude", dir.path(), &cwd, "s1"), Some(path));
+    let direct = claude_transcript(dir.path(), "C:\\p", "s1");
+    write(&direct, &[claude_line("m1", "r1")]);
+    assert_eq!(find_transcript("claude", dir.path(), "C:\\p", "s1"), Some(direct), "the folder of the path comes first");
+}
+
+#[test]
+fn codex_rollout_of_a_resumed_session_is_found_in_an_old_day_folder() {
     let dir = tempfile::tempdir().unwrap();
     let day = |name: &str| {
         let day = dir.path().join("sessions").join(name);
         std::fs::create_dir_all(&day).unwrap();
         day
     };
+    let find = |home: &Path, id: &str| find_transcript("codex", home, "C:\\p", id);
     let file = day("2026/12/21").join("rollout-2026-12-21T10-00-00-abc-123.jsonl");
     std::fs::write(&file, "").unwrap();
-    day("2026/12/20");
-    assert_eq!(find_codex_rollout(dir.path(), "abc-123"), Some(file.clone()));
-    assert_eq!(find_codex_rollout(dir.path(), "zzz"), None);
-    assert_eq!(find_codex_rollout(&dir.path().join("none"), "abc-123"), None);
+    assert_eq!(find(dir.path(), "abc-123"), Some(file.clone()));
+    assert_eq!(find(dir.path(), "zzz"), None);
+    assert_eq!(find(&dir.path().join("none"), "abc-123"), None);
 
-    day("2027/01/02");
-    day("2027/01/10");
-    assert_eq!(find_codex_rollout(dir.path(), "abc-123"), Some(file), "the third newest day, in the year before");
-    day("2027/02/01");
-    assert_eq!(find_codex_rollout(dir.path(), "abc-123"), None);
+    for newer in ["2026/12/22", "2027/01/02", "2027/01/10", "2027/02/01"] {
+        day(newer);
+    }
+    assert_eq!(find(dir.path(), "abc-123"), Some(file));
 }
 
 #[test]

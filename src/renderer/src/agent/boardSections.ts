@@ -66,8 +66,10 @@ function sectionOfCell({ agent, status, wait, queued, updatedAt }: BoardCell, no
   const isUnseen = needsYou(wait);
   if (wait && (ATTENTION_KINDS.has(wait.kind) || (isUnseen && (wait.kind === 'error' || wait.kind === 'failed')))) return 'needsYou';
   if (status === 'working') return 'working';
-  if (wait?.kind === 'limit' || queued > 0) return 'waiting';
+  if (wait?.kind === 'limit') return 'waiting';
   if (isUnseen) return 'unread';
+  // The queue of an agent that exited waits for nothing.
+  if (queued > 0 && status !== 'exited') return 'waiting';
   return now - updatedAt < DONE_CELL_MS ? 'done' : null;
 }
 

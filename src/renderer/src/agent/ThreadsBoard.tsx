@@ -6,7 +6,6 @@ import type { MessageKey } from '../../../shared/i18n';
 import type { ProviderId } from '../../../shared/providers';
 import { getProfile } from '../../../shared/state';
 import type { AppState } from '../../../shared/types';
-import { formatUsd } from '../../../shared/usageView';
 import { needsYou, waitAge, waitText, waitTone, type WaitMark } from '../../../shared/waiting';
 import { ProviderIcon } from '../components/ProviderIcons';
 import { errorText, tr as say, useI18n } from '../i18n';
@@ -22,6 +21,7 @@ import { revealWaiting, useWaitClock } from '../waiting';
 import { agentStatus, type AgentStatus } from './agentDirectory';
 import { openThread, useAgent } from './agentUi';
 import { boardSections, heldState, type BoardCell, type BoardSection, type HeldState } from './boardSections';
+import { threadCostText } from './costText';
 import { initThreadIndex, useThreads } from './threadIndex';
 import { StatusMark, UnreadBadge, useThreadTitle } from './threadMarks';
 import { chatWire } from './wire';
@@ -36,16 +36,16 @@ type Held = Readonly<Record<string, HeldState>>;
 
 /** What the loaded models add to the index. A model that is not loaded says nothing, and none is loaded for this. */
 function useHeldStates(threads: readonly ChatThread[]): Held {
-  const stores = useMemo(
-    () => threads.map(({ id }) => ({ id, store: chatWire().store(id) })).filter(({ store }) => store.get().version > 0),
-    [threads],
-  );
+  // Every store, as a model may be on its way while the board opens.
+  const stores = useMemo(() => threads.map(({ id }) => ({ id, store: chatWire().store(id) })), [threads]);
   const subscribe = useCallback((listener: () => void) => {
     const offs = stores.map(({ store }) => store.subscribe(listener));
     return () => { for (const off of offs) off(); };
   }, [stores]);
   // A string stays the same while text streams, so only a real change draws the board again.
-  const states = useSyncExternalStore(subscribe, () => JSON.stringify(stores.map(({ id, store }) => [id, heldState(store.get())])));
+  const states = useSyncExternalStore(subscribe, () => JSON.stringify(
+    stores.filter(({ store }) => store.get().version > 0).map(({ id, store }) => [id, heldState(store.get())]),
+  ));
   return useMemo(() => Object.fromEntries(JSON.parse(states) as [string, HeldState][]), [states]);
 }
 
@@ -154,7 +154,7 @@ function ThreadRow({ thread, held, now }: { thread: ChatThread; held: HeldState 
       title={title}
       reason={reason}
       place={`${agent.name} · ${project}`}
-      cost={formatUsd(thread.costUsd ?? null, language)}
+      cost={threadCostText(thread, language)}
       meta={<><StatusMark status={status} /><UnreadBadge count={thread.unread} /><Age at={thread.updatedAt} now={now} /></>}
       onOpen={() => { setAppMode('agent'); openThread(thread.id); }}
     />

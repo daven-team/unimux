@@ -476,6 +476,16 @@ async fn read_store(read: impl FnOnce() -> std::io::Result<ThreadPage> + Send + 
     tokio::task::spawn_blocking(read).await.map_err(|e| failed(e.to_string()))?.map_err(|e| failed(e.to_string()))
 }
 
+/// Puts what still holds but was last said before the page in front of it.
+fn fold_standing(events: &mut Vec<PersistedEvent>, standing: Vec<ThreadEvent>) {
+    let Some((seq, at)) = events.first().map(|e| (e.seq, e.at)) else { return };
+    for event in standing {
+        if !events.iter().any(|e| e.event.type_name() == event.type_name()) {
+            events.insert(0, PersistedEvent { seq, at, event });
+        }
+    }
+}
+
 /// Puts the text so far into the `itemStarted` of every running item. An item that started before the page goes first.
 fn fold_running(events: &mut Vec<PersistedEvent>, running: Vec<ChatItem>, next_seq: u64) {
     for item in running.into_iter().rev() {
@@ -634,6 +644,7 @@ impl ChatService {
             unread: 0,
             needs_you: false,
             cost_usd: None,
+            cost_partial: false,
             tokens: None,
         };
         self.shared.index.upsert(thread.clone());
@@ -699,6 +710,7 @@ impl ChatService {
             unread: 0,
             needs_you: false,
             cost_usd: None,
+            cost_partial: false,
             tokens: None,
             ..parent
         };
@@ -778,6 +790,7 @@ impl ChatService {
             unread: 0,
             needs_you: false,
             cost_usd: None,
+            cost_partial: false,
             tokens: None,
         };
         shared.index.upsert(thread.clone());
@@ -924,7 +937,8 @@ impl ChatService {
                 }
                 // Without an actor everything is on disk, but its last events may still wait in the wire.
                 None => {
-                    TailSnapshot { next_seq: u64::MAX, unflushed: Vec::new(), running: Vec::new(), wire_seq: shared.wire.cut() }
+                    let (unflushed, standing, running) = (Vec::new(), Vec::new(), Vec::new());
+                    TailSnapshot { next_seq: u64::MAX, unflushed, standing, running, wire_seq: shared.wire.cut() }
                 }
             };
             let (dirs, id) = (shared.dirs.clone(), thread.clone());
@@ -935,6 +949,7 @@ impl ChatService {
                 continue;
             }
             page.events.extend(tail.unflushed);
+            fold_standing(&mut page.events, tail.standing);
             fold_running(&mut page.events, tail.running, tail.next_seq);
             page.wire_seq = Some(tail.wire_seq);
             return Ok(page);

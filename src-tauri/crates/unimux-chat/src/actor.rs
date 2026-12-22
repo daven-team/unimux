@@ -155,6 +155,8 @@ pub(crate) struct TailSnapshot {
     pub next_seq: u64,
     /// Events the log could not write yet (the disk is full, the file is locked).
     pub unflushed: Vec<PersistedEvent>,
+    /// The last `sessionReady`, and the queue while something waits in it: both may be older than the page.
+    pub standing: Vec<ThreadEvent>,
     /// The items still streaming, with their text so far.
     pub running: Vec<ChatItem>,
     /// The last `ChatWireBatch` that brings something from before this point.
@@ -437,6 +439,8 @@ struct Actor {
     generation: u64,
     /// The `sessionReady` already sent for this generation (id and model), so an adapter's own copy is not sent twice.
     ready_sent: Option<(String, Option<String>)>,
+    /// The last `sessionReady` in the log since this actor started.
+    ready: Option<ThreadEvent>,
     /// The adapter of a starting session reported its process ending.
     died_while_starting: bool,
     /// A send found the process gone and the adapter has not reported its end yet.
@@ -502,6 +506,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         phase: Phase::Down(status),
         generation: 0,
         ready_sent: None,
+        ready: None,
         died_while_starting: false,
         dying: false,
         turn: None,
@@ -621,10 +626,15 @@ impl Actor {
     /// The log is written first; the stream lock is held until the wire is cut, so no catch-up lands in between.
     fn tail(&mut self) -> TailSnapshot {
         self.flush();
+        let mut standing: Vec<ThreadEvent> = self.ready.iter().cloned().collect();
+        if !self.queue.is_empty() {
+            standing.push(ThreadEvent::QueueChanged { items: self.queue.iter().cloned().collect() });
+        }
         let open = self.open.lock();
         TailSnapshot {
             next_seq: self.log.next_seq(),
             unflushed: self.log.unflushed(),
+            standing,
             running: open.running(),
             wire_seq: self.shared.wire.cut(),
         }
@@ -1831,10 +1841,9 @@ impl Actor {
             {
                 self.update_thread(|t| t.unread += 1);
             }
+            ThreadEvent::SessionReady { .. } => self.ready = Some(event.clone()),
             ThreadEvent::Usage { tokens, cost_usd, .. } => self.update_thread(|t| {
-                // Tokens without a total: an earlier usage had no price.
-                let priced_so_far = t.cost_usd.is_some() || t.tokens.is_none();
-                t.cost_usd = add_thread_cost(t.cost_usd, priced_so_far, *cost_usd).0;
+                (t.cost_usd, t.cost_partial) = add_thread_cost(t.cost_usd, t.cost_partial, *cost_usd);
                 t.tokens = Some(add_tokens(&t.tokens.unwrap_or_default(), tokens));
             }),
             _ => {}

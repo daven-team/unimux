@@ -88,6 +88,7 @@ export const agentModeChatMessages = {
   'Pracuje': ['Working', 'Arbeitet', 'Trabajando', 'En cours', 'A trabalhar'],
   'Nieprzeczytane: {count}': ['Unread: {count}', 'Ungelesen: {count}', 'Sin leer: {count}', 'Non lus : {count}', 'Não lidas: {count}'],
   'Nie udało się wczytać wątków: {error}': ['The threads could not be loaded: {error}', 'Die Threads konnten nicht geladen werden: {error}', 'No se pudieron cargar los hilos: {error}', 'Impossible de charger les fils : {error}', 'Não foi possível carregar os tópicos: {error}'],
+  'Nie udało się wczytać wiadomości tego wątku': ['The messages of this thread could not be loaded', 'Die Nachrichten dieses Threads konnten nicht geladen werden', 'No se pudieron cargar los mensajes de este hilo', 'Impossible de charger les messages de ce fil', 'Não foi possível carregar as mensagens deste tópico'],
   'Pytaj': ['Ask', 'Fragen', 'Preguntar', 'Demander', 'Perguntar'],
   'Automatycznie w projekcie': ['Auto in project', 'Automatisch im Projekt', 'Automático en el proyecto', 'Automatique dans le projet', 'Automático no projeto'],
   'Pełny dostęp': ['Full access', 'Voller Zugriff', 'Acceso total', 'Accès complet', 'Acesso total'],

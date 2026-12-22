@@ -48,6 +48,14 @@ function insertAtCaret(id: string, field: Field, inserted: string): void {
   writeText(id, field, field.current?.selectionStart ?? length, field.current?.selectionEnd ?? length, inserted);
 }
 
+/** The text prepared for a composer, which gets it no more. */
+function takeSeed(id: string): string | null {
+  const { composerSeed } = useAgentUi.getState();
+  if (composerSeed?.key !== id) return null;
+  useAgentUi.setState({ composerSeed: null });
+  return composerSeed.text;
+}
+
 interface MessageBoxProps {
   /** The key of its content (`composerContent.ts`). */
   id: string;
@@ -327,10 +335,16 @@ function DraftComposer({ draft, onFirstSend }: DraftComposerProps) {
   async function start(input: UserInput): Promise<void> {
     changeContent(id, { starting: true, failure: undefined });
     try {
-      rememberSent(await onFirstSend(input), input.text);
+      const threadId = await onFirstSend(input);
+      rememberSent(threadId, input.text);
       changeContent(id, { text: '', attachments: [], starting: false });
+      // A text prepared for the draft meanwhile goes to the thread it became.
+      const seed = takeSeed(id);
+      if (seed !== null) useAgentUi.setState({ composerSeed: { key: threadId, text: seed } });
     } catch (e) {
-      changeContent(id, { starting: false, failure: failureOf(e) });
+      // Below the message that did not go out, not in its place.
+      const text = [contentOf(id).text, takeSeed(id)].filter(Boolean).join('\n');
+      changeContent(id, { text, starting: false, failure: failureOf(e) });
     }
   }
 

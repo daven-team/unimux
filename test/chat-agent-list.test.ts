@@ -308,6 +308,20 @@ describe('chat view', () => {
   });
 });
 
+describe('a thread whose messages cannot be read', () => {
+  it('says so and reads them again', async () => {
+    read.mockResolvedValueOnce({ ok: false, code: 'failed', message: 'disk error' });
+    await have(t('broken'));
+    await act(async () => { ui.openThread('broken'); });
+    expect(q('chat-read-failure').textContent).toContain('The messages of this thread could not be loaded');
+    expect(q('chat-read-failure').textContent).toContain('disk error');
+    expect(await axeViolations(q('agent-main'))).toEqual([]);
+    await click(q('chat-read-again'));
+    expect(q('chat-read-failure')).toBeNull();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('a chat opened with a prepared message', () => {
   const field = () => q('chat-composer') as HTMLTextAreaElement;
   const setMode = (appMode: string) => act(async () => { store.update((s: any) => ({ ...s, settings: { ...s.settings, appMode } })); });
@@ -342,6 +356,33 @@ describe('a chat opened with a prepared message', () => {
     expect(store.getS().activeProjectId).toBe('q');
     expect(field().value).toBe('hi');
     expect(start).not.toHaveBeenCalled();
+  });
+
+  describe('while the first message of the same draft is on its way', () => {
+    let answer = (_: object) => {};
+    beforeEach(async () => {
+      start.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+      await act(() => openAgentDraft({ agentRef: 'builtin:claude', projectId: 'p' }, 'first'));
+      await press(field(), 'Enter');
+      await act(() => openAgentDraft({ agentRef: 'builtin:claude', projectId: 'p' }, 'prepared'));
+      expect(field().value).toBe('first');
+    });
+
+    it('goes to the thread the draft becomes', async () => {
+      known.push('new');
+      await act(async () => answer({ ok: true, thread: t('new') }));
+      expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: 'new', composerSeed: null });
+      expect(field().value).toBe('prepared');
+      await act(async () => ui.openDraft('builtin:claude', 'p'));
+      expect(field().value).toBe('');
+    });
+
+    it('goes below a message that did not go out', async () => {
+      await act(async () => answer({ ok: false, code: 'capReached' }));
+      expect(q('chat-failure')).not.toBeNull();
+      expect(field().value).toBe('first\nprepared');
+      expect(ui.useAgentUi.getState().composerSeed).toBeNull();
+    });
   });
 
   it('moves nothing when the thread or the project is gone', async () => {
