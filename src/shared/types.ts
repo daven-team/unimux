@@ -279,6 +279,8 @@ export interface Settings {
   endpoints?: EndpointProvider[];
   /** 1.3.0: Agent mode limits and open threads (shared/chat.ts normalizeAgentModeSettings); absent until the first change. */
   agentMode?: AgentModeSettings;
+  /** 1.3.0: the one-time note about running Claude in Agent mode was accepted; written only when true (absent = false). */
+  agentModeNoticeSeen?: boolean;
   /** 1.3.0: what each account's plan costs a month, keyed by account key (shared/usageLedger.ts normalizeUsagePlans); absent until the first one is set. */
   usagePlans?: UsagePlans;
   /** 1.3.0: cell gap and density (shared/appearance.ts normalizeAppearance); absent = the defaults. */

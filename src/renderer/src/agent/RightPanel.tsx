@@ -1,7 +1,6 @@
 /** The panel beside a chat: what is known about its thread, and the files, repository and Library next to it. */
 import { useEffect, type ReactNode } from 'react';
-import type { ChatThread, PermissionLevel } from '../../../shared/chat';
-import type { MessageKey } from '../../../shared/i18n';
+import type { ChatThread } from '../../../shared/chat';
 import { providerDisplayName, type ProviderId } from '../../../shared/providers';
 import { formatUsd } from '../../../shared/usageView';
 import { FilesPanel } from '../components/FilesPanel';
@@ -13,11 +12,10 @@ import { useStore } from '../store';
 import { Tabs, type TabDef } from '../ui/Tabs';
 import { useAgent, useAgentUi, type DraftThread, type RightPanelId } from './agentUi';
 import { formatTokens } from './chatText';
+import { PERMISSION_LABELS } from './headerLogic';
 import { useThreadValue } from './threadStore';
 
 const loadGitPanel = () => import('../components/GitPanel').then((m) => ({ default: m.GitPanel }));
-
-const PERMISSIONS: Record<PermissionLevel, MessageKey> = { ask: 'Pytaj', auto: 'Automatycznie w projekcie', full: 'Pełny dostęp' };
 
 type Row = [name: string, value: ReactNode];
 
@@ -29,7 +27,7 @@ function AgentDetails({ of: { agentRef, permission }, provider, model, more = []
     [tr('Agent'), agent.builtin ? tr('{name} (wbudowany)', { name: agent.name }) : agent.name],
     [tr('Dostawca'), agent.builtin ? null : providerDisplayName(agent.provider, settings)],
     [tr('Model'), model],
-    [tr('Uprawnienia'), tr(PERMISSIONS[permission])],
+    [tr('Uprawnienia'), tr(PERMISSION_LABELS[permission])],
     ...more,
   ];
   return (

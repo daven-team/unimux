@@ -189,7 +189,24 @@ describe('composer of a thread', () => {
     await write('next');
     await act(async () => answer({ ok: false, code: 'failed', message: 'no way' }));
     expect(field().value).toBe('lost\nnext');
-    expect(toastRows().at(-1)).toMatchObject({ tone: 'danger', text: 'The message could not be sent: no way' });
+    expect(q('chat-failure').textContent).toBe('Something went wrongno way');
+    expect(q('chat-provider-settings')).toBeNull();
+    await press(field(), 'Enter');
+    expect(q('chat-failure')).toBeNull();
+  });
+
+  it('leads to the settings of a provider that needs something', async () => {
+    send.mockResolvedValueOnce({ ok: false, code: 'notInstalled', message: 'claude is not installed' });
+    await write('hello');
+    await press(field(), 'Enter');
+    expect(q('chat-failure').textContent).toBe('The provider is not installedOpen provider settings');
+    expect(await axeViolations(mounted.container)).toEqual([]);
+    await click(q('chat-provider-settings'));
+    expect(store.useStore.getState().ui).toMatchObject({ settingsActive: true, settingsSection: { section: 'providers', provider: 'claude' } });
+    store.setUi({ settingsActive: false });
+    await click(q('chat-failure').querySelector('.ui-callout__dismiss')!);
+    expect(q('chat-failure')).toBeNull();
+    expect(field().value).toBe('hello');
   });
 
   it('keeps a half-typed message with its thread', async () => {
@@ -412,7 +429,7 @@ describe('composer of a draft', () => {
     await write('again');
     await press(field(), 'Enter');
     expect(field().value).toBe('again');
-    expect(toastRows().at(-1).text).toBe('The message could not be sent: no agent');
+    expect(q('chat-failure').textContent).toBe('Something went wrongno agent');
     expect(send).not.toHaveBeenCalled();
   });
 });

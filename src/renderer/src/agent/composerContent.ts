@@ -1,6 +1,7 @@
 /** What is written in each composer (kept while another thread is shown) and what was sent from it; lives as long as the window. */
 import { create } from 'zustand';
 import type { Attachment, PermissionLevel } from '../../../shared/chat';
+import type { ChatFailure } from './chatErrors';
 
 /** A thread that starts with its first message. */
 export interface DraftThread {
@@ -15,6 +16,8 @@ export interface ComposerContent {
   attachments: readonly Attachment[];
   /** The first message of a draft is on its way: a second one would start a second thread. */
   starting?: boolean;
+  /** Why the last message did not go out. */
+  failure?: ChatFailure;
 }
 
 const EMPTY: ComposerContent = { text: '', attachments: [] };

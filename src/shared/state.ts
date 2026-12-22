@@ -617,6 +617,8 @@ export function normalizeState(raw: unknown, platform: AppPlatform = 'win32'): A
       endpoints,
       // 1.3.0: Agent mode settings, normalized when saved (absent stays absent).
       agentMode: r.settings?.agentMode === undefined ? undefined : normalizeAgentModeSettings(r.settings.agentMode),
+      // 1.3.0: the one-time note about Claude in Agent mode was accepted (written only when true).
+      agentModeNoticeSeen: r.settings?.agentModeNoticeSeen === true ? true : undefined,
       // 1.3.0: what each account's plan costs a month (shared/usageLedger.ts); absent until the first one is set.
       usagePlans: normalizeUsagePlans(r.settings?.usagePlans),
       // 1.3.0: cell gap and density (shared/appearance.ts); absent = the defaults.

@@ -17,7 +17,10 @@ import { cx } from '../ui/cx';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { Textarea } from '../ui/Textarea';
 import { BUILTIN } from './agentDirectory';
-import { chatError } from './chatCall';
+import { useAgent } from './agentUi';
+import { chatError, chatFailure } from './chatCall';
+import { failureOf } from './chatErrors';
+import { ChatFailureNote } from './ChatFailureNote';
 import { fileName } from './chatText';
 import { changeContent, contentOf, draftKey, rememberSent, returnToContent, sentTexts, useComposerContent, type DraftThread } from './composerContent';
 import { readDrop } from './composerDrop';
@@ -44,8 +47,6 @@ function insertAtCaret(id: string, field: Field, inserted: string): void {
   const { length } = contentOf(id).text;
   writeText(id, field, field.current?.selectionStart ?? length, field.current?.selectionEnd ?? length, inserted);
 }
-
-const sendFailed = (error: string): void => toast(say('Nie udało się wysłać wiadomości: {error}', { error: errorText(error) }), 'error');
 
 interface MessageBoxProps {
   /** The key of its content (`composerContent.ts`). */
@@ -235,10 +236,11 @@ function ThreadComposer({ threadId }: { threadId: string }) {
 
   async function send(input: UserInput): Promise<void> {
     rememberSent(threadId, input.text);
-    const error = await chatError(() => window.mc.chat.send(threadId, input, mode));
-    if (error === null) return;
+    changeContent(threadId, { failure: undefined });
+    const failure = await chatFailure(() => window.mc.chat.send(threadId, input, mode));
+    if (failure === null) return;
     returnToContent(threadId, input);
-    sendFailed(error);
+    changeContent(threadId, { failure });
   }
 
   async function stop(): Promise<void> {
@@ -269,6 +271,7 @@ function ThreadComposer({ threadId }: { threadId: string }) {
 
   return (
     <div className="chat-dock">
+      <ChatFailureNote id={threadId} provider={thread?.provider} />
       <QueuePanel threadId={threadId} />
       <MessageBox
         id={threadId}
@@ -306,22 +309,23 @@ interface DraftComposerProps {
 function DraftComposer({ draft, onFirstSend }: DraftComposerProps) {
   const id = draftKey(draft);
   const { agentRef, projectId } = draft;
+  const { provider } = useAgent(agentRef);
   const field = useRef<HTMLTextAreaElement>(null);
   const cwd = useStore((st) => st.s.projects.find((p) => p.id === projectId)?.path ?? '');
 
   async function start(input: UserInput): Promise<void> {
-    changeContent(id, { starting: true });
+    changeContent(id, { starting: true, failure: undefined });
     try {
       rememberSent(await onFirstSend(input), input.text);
       changeContent(id, { text: '', attachments: [], starting: false });
     } catch (e) {
-      changeContent(id, { starting: false });
-      sendFailed(e instanceof Error ? e.message : String(e));
+      changeContent(id, { starting: false, failure: failureOf(e) });
     }
   }
 
   return (
     <div className="chat-dock">
+      <ChatFailureNote id={id} provider={provider} />
       <MessageBox
         id={id}
         field={field}

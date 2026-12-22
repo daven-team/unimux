@@ -15,6 +15,7 @@ import { getS, update, useStore } from '../store';
 import { providerColor } from '../theme/tokens';
 import { isWindowShown, onWindowShown } from '../windowShown';
 import { BUILTIN, closeThreadTab, openThreadTab, useAgentDirectory, type AgentSummary } from './agentDirectory';
+import { ChatRequestError } from './chatErrors';
 import { draftKey, type DraftThread } from './composerContent';
 import { getThread, noteThread } from './threadIndex';
 
@@ -70,11 +71,11 @@ export function openDraft(agentRef: string): void {
   useAgentUi.setState({ visibleThreadId: null, draft, selectedAgentRef: agentRef });
 }
 
-/** Starts the thread of a draft and gives its id; the user stays where they are if they left the draft meanwhile. */
+/** Starts the thread of a draft and gives its id (a `ChatRequestError` when it was refused); the user stays where they are if they left the draft meanwhile. */
 export async function startFromDraft(draft: DraftThread, input: UserInput): Promise<string> {
   const { agentRef, projectId, model, permission } = draft;
   const result = await window.mc.chat.start({ agentRef, projectId, model: model ?? undefined, permission, initialMessage: input });
-  if (!result.ok) throw new Error(result.message ?? result.code);
+  if (!result.ok) throw new ChatRequestError(result);
   const { thread } = result;
   noteThread(thread);
   const now = useAgentUi.getState();

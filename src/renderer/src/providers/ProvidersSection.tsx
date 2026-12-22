@@ -144,6 +144,9 @@ function LoadingRows() {
 const addedView = (id: ProviderId, displayName: string): ProviderView =>
   ({ id, displayName, status: 'connecting', enabled: true, signedIn: null, agentReady: false, installMethods: [], runningSessions: 0 });
 
+/** The deep link followed last: this section mounts again on every visit, and a link counts once. */
+let followedLink = 0;
+
 export default function ProvidersSection() {
   const { tr } = useI18n();
   const { views, loading, failed, refresh } = useProviders();
@@ -160,9 +163,15 @@ export default function ProvidersSection() {
   // Back from the detail page: the focus returns to the row it was opened from. Only then, never when that row mounts again
   // (a search, or a switch that moves it to the other list).
   useEffect(() => { if (opened === null) returnRef.current?.focus(); }, [opened]);
-  // A deep link to a row of this section (the account switcher, say) leaves the detail page: the rows are on the list.
-  const linkSeq = useStore((st) => st.ui.settingsSection?.seq);
-  useEffect(() => setOpened(null), [linkSeq]);
+  // A deep link opens the page of its provider; one to a row of this section (the account switcher, say) leaves the detail
+  // page: the rows are on the list.
+  const link = useStore((st) => st.ui.settingsSection);
+  useEffect(() => {
+    if (!link || link.seq === followedLink) return;
+    followedLink = link.seq;
+    setOpened(link.provider ?? null);
+    setReturnTo(link.provider ?? null);
+  }, [link]);
   const updateAll = useUpdateAll(views);
   const [startingAll, setStartingAll] = useState(false);
   const startAll = async () => {

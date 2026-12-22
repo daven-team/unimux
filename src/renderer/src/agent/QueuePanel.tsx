@@ -5,9 +5,9 @@ import { errorText, tr as say, useI18n } from '../i18n';
 import { toast } from '../store';
 import { IconButton } from '../ui/IconButton';
 import { Textarea } from '../ui/Textarea';
-import { chatError } from './chatCall';
+import { chatError, chatFailure } from './chatCall';
 import { fileName } from './chatText';
-import { returnToContent } from './composerContent';
+import { changeContent, returnToContent } from './composerContent';
 import { editQueued, moveQueued, removeQueued } from './composerLogic';
 import { useThreadValue } from './threadStore';
 import { chatWire } from './wire';
@@ -52,9 +52,9 @@ export function QueuePanel({ threadId }: { threadId: string }) {
     const sent = order.pop()!;
     // Out of the queue first: it must not go out twice.
     if (!await change(order)) return;
-    const error = await chatError(() => window.mc.chat.send(threadId, { text: sent.text, attachments: sent.attachments }, working ? 'steer' : 'queue'));
-    if (error === null) return;
-    toast(say('Nie udało się wysłać wiadomości: {error}', { error: errorText(error) }), 'error');
+    const failure = await chatFailure(() => window.mc.chat.send(threadId, { text: sent.text, attachments: sent.attachments }, working ? 'steer' : 'queue'));
+    changeContent(threadId, { failure: failure ?? undefined });
+    if (failure === null) return;
     // Others may have joined the queue meanwhile.
     const now = removeQueued(chatWire().store(threadId).get().queue, sent.id);
     await change(sent === item ? [sent, ...now] : [...now, sent]);

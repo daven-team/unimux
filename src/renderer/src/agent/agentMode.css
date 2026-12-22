@@ -6,8 +6,14 @@
 .chat-view__blank { flex: 1; }
 .chat-head { display: flex; flex: none; align-items: center; gap: var(--space-4); min-height: var(--panel-head-h); padding: 0 var(--space-4) 0 var(--space-7); border-bottom: 1px solid var(--border-subtle); }
 .chat-head > .provider-icon { flex: none; }
-.chat-head__agent { flex: none; color: var(--text-secondary); font-size: var(--text-sm); }
+.chat-head > .ui-chip { flex: none; }
+.chat-head__agent { flex: none; color: var(--agent-color); font-size: var(--text-sm); font-weight: var(--weight-medium); line-height: 1.5; }
 .chat-head__title { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: var(--text-md); font-weight: var(--weight-semibold); line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
+.chat-head .chat-head__rename { flex: 1; min-width: 0; }
+.chat-head .chat-head__model, .chat-head .chat-head__permission { flex: 0 1 auto; min-width: 0; max-width: 200px; }
+.chat-head__note, .chat-head__cost { flex: none; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
+.chat-head__note { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-view > .chat-notice { flex: none; margin: var(--space-5) var(--space-7) 0; }
 
 /* The panel beside the chat: the views it holds bring their own padding. */
 .agent-side { display: flex; flex: 0 1 320px; flex-direction: column; min-width: 240px; min-height: 0; border-left: 1px solid var(--border-subtle); background: var(--surface-sidebar); }

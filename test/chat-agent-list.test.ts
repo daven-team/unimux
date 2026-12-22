@@ -71,8 +71,8 @@ beforeAll(async () => {
       platform: 'win32',
       features: async () => ({ agentMode: true }),
       on: (channel: string, cb: (change: unknown) => void) => { (listeners[channel] ??= []).push(cb); return () => { listeners[channel] = listeners[channel].filter((l) => l !== cb); }; },
-      chat: { start, visible, read, send, list: async () => [] },
-      providers: { list: async () => providerRows },
+      chat: { start, visible, read, send, list: async () => [], models: async () => [] },
+      providers: { list: async () => providerRows, secretNames: async () => [] },
       applyStateEdit: () => new Promise(() => undefined),
     },
   });

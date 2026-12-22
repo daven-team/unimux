@@ -74,6 +74,21 @@ beforeEach(() => {
 });
 
 describe('provider detail page', () => {
+  it('opens from a deep link, once', async () => {
+    const { openSettings } = await import(/* @vite-ignore */ `${base}settings/openSettings`);
+    await act(async () => openSettings('providers', { provider: 'gemini' }));
+    let mounted = await mount(h(page.default));
+    expect(find('provider-detail-gemini')).toBeTruthy();
+    await click('provider-back');
+    expect(document.activeElement).toBe(find('provider-open-gemini'));
+    await act(async () => openSettings('providers', { provider: 'codex' }));
+    expect(find('provider-detail-codex')).toBeTruthy();
+    await mounted.unmount();
+    mounted = await mount(h(page.default));
+    expect(find('provider-row-codex')).toBeTruthy();
+    await mounted.unmount();
+  });
+
   it('opens from the chevron, checks again, opens the docs, copies the diagnostics and goes back', async () => {
     const { container, unmount } = await openDetail('gemini');
     const detail = find('provider-detail-gemini');
