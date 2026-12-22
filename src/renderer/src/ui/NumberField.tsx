@@ -3,6 +3,7 @@ import { useFieldControl } from './Field';
 import type { NativeInputProps } from './Input';
 import type { CommonProps, Size } from './types';
 import { cx } from './cx';
+import { uiLanguage } from './text';
 import './Input.css';
 
 export type NumberFieldProps = CommonProps & Omit<NativeInputProps, 'min' | 'max' | 'step'> & {
@@ -42,6 +43,9 @@ export function parseNumber(text: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/** The number as the shown language writes it ("21,99"), every decimal kept and no grouping. */
+const numberText = (n: number): string => String(n).replace('.', (1.1).toLocaleString(uiLanguage()).charAt(1));
+
 /**
  * A number with a range: the typed text stays as typed while editing; blur and Enter clamp it to [min, max] and round it to
  * `step`; ArrowUp and ArrowDown step. Text that is not a number goes back to the value.
@@ -73,9 +77,9 @@ export function NumberField({ value, onChange, min, max, step = 1, unit, size = 
         aria-valuemin={min}
         aria-valuemax={max}
         aria-valuenow={value}
-        aria-valuetext={unit ? `${value} ${unit}` : undefined}
+        aria-valuetext={unit ? `${numberText(value)} ${unit}` : undefined}
         className="ui-input__native"
-        value={draft ?? String(value)}
+        value={draft ?? numberText(value)}
         disabled={disabled}
         spellCheck={false}
         autoComplete="off"

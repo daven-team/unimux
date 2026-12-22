@@ -174,6 +174,15 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     ],
   },
   {
+    id: 'usage', titleKey: 'Użycie', icon: SETTINGS_SECTION_ICONS.usage, group: 'app', feature: 'usageLedger',
+    component: lazy(() => import('./sections/UsageSection').then((m) => ({ default: m.UsageSection }))),
+    rows: [
+      { id: 'plans', titleKey: 'Plany i koszty', keywords: ['koszt', 'plan', 'cennik'] },
+      { id: 'history', titleKey: 'Historia użycia' },
+      { id: 'reset', titleKey: 'Wyczyść dziennik i wczytaj od nowa', descriptionKey: 'Dziennik użycia zostanie wyczyszczony i wczytany ponownie z rozmów na dysku. Dane trybu Agent sprzed tej chwili znikną.' },
+    ],
+  },
+  {
     id: 'ssh', titleKey: 'SSH', icon: SETTINGS_SECTION_ICONS.ssh, group: 'connections',
     component: lazy(() => import('../components/ssh/SshSettings').then((m) => ({ default: m.SshSettings }))),
     rows: [

@@ -7,7 +7,7 @@ import type { ChartSeries } from './chartFormat';
 import type { MessageKey, MessageParams } from './i18n';
 import type { ProviderId } from './providers';
 import { BUILTIN_PROVIDER_IDS } from './providers.gen';
-import type { BreakdownRow, LedgerStatus, ReportQuery, SessionCost, TokenCounts, UsageReport } from './usageLedger';
+import { normalizeUsagePlans, type BreakdownRow, type LedgerStatus, type PlanInfo, type ReportQuery, type SessionCost, type TokenCounts, type UsagePlans, type UsageReport } from './usageLedger';
 
 /** What the chart and the tables count. */
 export type UsageMetric = 'cost' | 'tokens';
@@ -39,6 +39,51 @@ export const PRICE_SOURCES: readonly { provider: ProviderId; url: string }[] = [
   { provider: 'claude', url: 'https://platform.claude.com/docs/en/about-claude/pricing' },
   { provider: 'codex', url: 'https://developers.openai.com/api/docs/pricing' },
 ];
+
+/** A plan of the plan table: its monthly price in USD and the account plan labels (`ProviderUsage.plan`, lower case) that mean it. */
+export type PlanOption = { provider: ProviderId; id: string; name: string; monthlyUsd: number; hints: readonly string[] };
+
+/** The plans of `plans.json`, in its order (test/usage-settings.test.ts keeps the list equal to the table). */
+export const PLAN_OPTIONS: readonly PlanOption[] = [
+  { provider: 'claude', id: 'claude-pro', name: 'Pro', monthlyUsd: 20, hints: ['pro'] },
+  { provider: 'claude', id: 'claude-max-5x', name: 'Max', monthlyUsd: 100, hints: ['max 5x'] },
+  { provider: 'claude', id: 'claude-max-20x', name: 'Ultra', monthlyUsd: 200, hints: ['max 20x'] },
+  { provider: 'codex', id: 'chatgpt-plus', name: 'ChatGPT Plus', monthlyUsd: 20, hints: ['plus'] },
+  { provider: 'codex', id: 'chatgpt-pro-100', name: 'ChatGPT Pro 100', monthlyUsd: 100, hints: [] },
+  { provider: 'codex', id: 'chatgpt-pro-200', name: 'ChatGPT Pro 200', monthlyUsd: 200, hints: [] },
+  { provider: 'codex', id: 'chatgpt-pro-500', name: 'ChatGPT Pro 500', monthlyUsd: 500, hints: [] },
+];
+
+/** What Settings can say about an account's plan: as the app reads it, a plan of the table, or an own monthly amount. */
+export type PlanChoice = { kind: 'auto' } | { kind: 'plan'; planId: string } | { kind: 'amount'; monthlyUsd: number };
+
+/** `settings.usagePlans` with the choice for one account; automatic removes its entry, and no entries are `undefined`. */
+export function applyPlanChoice(plans: UsagePlans | undefined, accountKey: string, choice: PlanChoice): UsagePlans | undefined {
+  const next: UsagePlans = { ...plans };
+  if (choice.kind === 'auto') delete next[accountKey];
+  else next[accountKey] = choice.kind === 'plan' ? { planId: choice.planId } : { monthlyUsd: choice.monthlyUsd, currency: 'USD' };
+  return normalizeUsagePlans(next);
+}
+
+/**
+ * The choice that counts for an account, as `resolve_plans` of the ledger takes it: the amount first, then the plan; a plan of
+ * another provider, or one the table no longer has, is automatic.
+ */
+export function planChoiceOf(info: PlanInfo, plans: UsagePlans | undefined): PlanChoice {
+  const entry = plans?.[info.accountKey];
+  if (entry?.monthlyUsd !== undefined) return { kind: 'amount', monthlyUsd: entry.monthlyUsd };
+  const plan = PLAN_OPTIONS.find((p) => p.id === entry?.planId && p.provider === info.provider);
+  return plan ? { kind: 'plan', planId: plan.id } : { kind: 'auto' };
+}
+
+/**
+ * The plan an account has without a choice of the user; `null` when it is not known. While a choice is on, `info` holds the
+ * chosen plan, so the plan label of the account card says it.
+ */
+export function automaticPlan(info: PlanInfo, accountPlan: string | undefined): PlanOption | null {
+  const hint = accountPlan?.trim().toLowerCase();
+  return PLAN_OPTIONS.find((p) => p.provider === info.provider && (hint ? p.hints.includes(hint) : info.source === 'auto' && p.id === info.planId)) ?? null;
+}
 
 /** The smallest amount written out; anything closer to zero reads as "under a cent", so it is not taken for nothing. */
 const CENT = 0.01;
