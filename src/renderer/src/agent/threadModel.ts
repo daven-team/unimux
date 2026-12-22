@@ -378,6 +378,11 @@ export function trimToTail(m: ThreadModel): ThreadModel {
   return m.hasNewer ? m : dropOldest(m as Model, MAX_HELD_ITEMS);
 }
 
+/** While the user reads older messages: drops the newest entries beyond `MAX_BROWSE_ITEMS`, for `newer` to read again. */
+export function trimWhileBrowsing(m: ThreadModel): ThreadModel {
+  return dropNewest(m as Model);
+}
+
 /** A draft for folding one page on its own, on top of the session state of `m`. */
 function pageDraft(m: Model): Draft {
   return new Draft({ ...m, order: [], entries: new Map(), hasNewer: false, memory: { ...NO_MEMORY, notices: m.memory.notices } });
@@ -387,9 +392,9 @@ const foldPage = (draft: Draft, events: readonly PersistedEvent[]): void => {
   for (const { event, at } of events) draft.fold(event, at, true);
 };
 
-function replaceWithTail(m: Model, page: ThreadPage): Model {
+/** The newest page folded on its own, with the session state it leaves. */
+function newestDraft(m: Model, { events }: ThreadPage): Draft {
   const draft = pageDraft(m);
-  const { events, cursor } = page;
   if (!events.some(({ event: { type } }) => type === 'turnStarted' || type === 'turnEnded' || type === 'sessionEnded')) {
     // A page without a turn boundary lies inside one turn, and the newest page inside a running one.
     draft.openTurn = m.memory.openTurn;
@@ -400,6 +405,12 @@ function replaceWithTail(m: Model, page: ThreadPage): Model {
     }
   }
   foldPage(draft, events);
+  return draft;
+}
+
+function replaceWithTail(m: Model, page: ThreadPage): Model {
+  const draft = newestDraft(m, page);
+  const { events, cursor } = page;
   const { order, entries, usage, outcomes, byEnd, notices, openTurn } = draft;
   for (const [key, entry] of m.entries) {
     if (entry.kind === 'approval' && isPending(entry) && !entries.has(key) && !outcomes.has(entry.request.requestId)) entries.set(key, entry);
@@ -452,7 +463,10 @@ function addOlder(m: Model, page: ThreadPage): Model {
   const front = new Set(added);
 
   const spanning = new Map(memory.spanning);
-  for (const key of draft.order) {
+  // The newest page may be ahead of the stream: what comes after the newest held entry is still on its way.
+  let known = draft.order.length;
+  if (!m.hasNewer) while (known > added.length && !held.has(draft.order[known - 1])) known--;
+  for (const key of draft.order.slice(0, known)) {
     const entry = held.has(key) ? m.entries.get(key) : draft.entries.get(key);
     if (held.has(key) === front.has(key) && isFinished(entry)) spanning.set(key, entry!);
   }
@@ -509,23 +523,38 @@ function addOlder(m: Model, page: ThreadPage): Model {
 function addNewest(m: Model, page: ThreadPage): Model {
   if (!m.hasNewer) return m;
   const { memory } = m;
-  const draft = pageDraft(m);
-  foldPage(draft, page.events);
+  const draft = newestDraft(m, page);
   let from = memory.nextKey === null ? -1 : draft.order.indexOf(memory.nextKey);
   if (from < 0) return replaceWithTail(m, page);
   // `dropNewest` leaves no notice at the end, so those right before the first dropped entry are missing too.
   while (from > 0 && isNotice(draft.order[from - 1])) from--;
   const held = new Set(m.order);
   const added = draft.order.slice(from).filter((key) => !held.has(key));
+  const outcomes = new Map([...memory.outcomes, ...draft.outcomes]);
+  const { version } = draft;
   const entries = new Map(m.entries);
-  for (const key of added) entries.set(key, settled(draft.entries.get(key)!, memory.usage, memory.outcomes, draft.version));
+  // The page may know more about the held entries than the stream told so far: an end, an answer.
+  for (const [key, entry] of m.entries) {
+    if (isPending(entry) && entry.kind === 'approval' && outcomes.has(entry.request.requestId)) {
+      if (held.has(key)) entries.set(key, settled(entry, memory.usage, outcomes, version));
+      else entries.delete(key);
+    } else if (entry.kind === 'item' && entry.streaming) {
+      const runs = draft.working && draft.openTurn === entry.item.turnId;
+      entries.set(key, draft.entries.get(key) ?? (runs ? entry : made({ ...entry, streaming: false }, version)));
+    }
+  }
+  for (const key of added) entries.set(key, settled(draft.entries.get(key)!, memory.usage, outcomes, version));
   return dropOldest({
     ...m,
     order: [...m.order, ...added],
     entries,
+    queue: draft.queue,
+    caps: draft.caps,
+    model: draft.model,
+    working: draft.working,
     hasNewer: false,
-    version: draft.version,
-    memory: { ...memory, byEnd: new Set([...memory.byEnd, ...added.filter((key) => draft.byEnd.has(key))]), notices: draft.notices, nextKey: null },
+    version,
+    memory: { ...memory, outcomes, openTurn: draft.openTurn, byEnd: new Set([...memory.byEnd, ...added.filter((key) => draft.byEnd.has(key))]), notices: draft.notices, nextKey: null },
   }, MAX_BROWSE_ITEMS);
 }
 

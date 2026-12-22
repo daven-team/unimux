@@ -5865,6 +5865,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "unimux-agents",
+ "unimux-chat",
  "unimux-core",
  "unimux-exec",
  "unimux-mcp",

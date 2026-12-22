@@ -22,21 +22,21 @@ use unimux_mcp::catalog::McpClientKind;
 use unimux_providers::blocklist::BlockEntry;
 use unimux_providers::{AgentTransport, ProviderDescriptor, ProviderId};
 
-use crate::actor::{self, ActorHandle, Cmd, StopWhy};
+use crate::actor::{self, ActorHandle, Cmd, StopWhy, TailSnapshot};
 use crate::adapter::{ApprovalDecision, ChatError, ChatErrorCode, McpGrant, PermissionLevel, SendMode, UserInput};
 use crate::approvals::ApprovalBroker;
 use crate::caps::{LiveCounts, SessionOwner};
-use crate::event::{ApprovalOutcome, LimitWindow, QueuedMessage, TitleSource, TurnOrigin};
+use crate::event::{ApprovalOutcome, ChatItem, LimitWindow, QueuedMessage, ThreadEvent, TitleSource, TurnOrigin};
 use crate::factory::{AdapterFactory, DefaultAdapters};
 use crate::hosts::HostPools;
 use crate::ids::{RequestId, ThreadId};
 use crate::policy::{self, CapPick, IDLE_SWEEP_EVERY, LiveSessions, LiveState, PolicyState};
 use crate::redact::redact;
 use crate::settings::AgentModeSettings;
-use crate::store::{ChatDirs, ThreadIndex, cleanup_orphans, due_for_archive, read_page, recover_open_turns};
+use crate::store::{ChatDirs, ThreadIndex, cleanup_orphans, due_for_archive, read_page, read_tail, recover_open_turns};
 use crate::thread::{
-    AgentLaunchSpec, ChatThread, ModelInfo, StartThreadRequest, ThreadFilter, ThreadPage, ThreadSpawn, ThreadStatus,
-    ThreadWorktree,
+    AgentLaunchSpec, ChatThread, ModelInfo, PersistedEvent, StartThreadRequest, ThreadFilter, ThreadPage, ThreadSpawn,
+    ThreadStatus, ThreadWorktree,
 };
 use crate::wire::{Coalescer, WireSink};
 
@@ -236,6 +236,26 @@ async fn sweep(shared: Weak<Shared>) {
         };
         for thread in due {
             let _ = shared.dispatch(&thread, Cmd::Stop { why: StopWhy::Idle { minutes } });
+        }
+    }
+}
+
+/// Runs a read of the store off the async workers.
+async fn read_store(read: impl FnOnce() -> std::io::Result<ThreadPage> + Send + 'static) -> Result<ThreadPage, ChatError> {
+    let failed = |e: String| ChatError::new(ChatErrorCode::Failed, e);
+    tokio::task::spawn_blocking(read).await.map_err(|e| failed(e.to_string()))?.map_err(|e| failed(e.to_string()))
+}
+
+/// Puts the text so far into the `itemStarted` of every running item. An item that started before the page goes first.
+fn fold_running(events: &mut Vec<PersistedEvent>, running: Vec<ChatItem>, next_seq: u64) {
+    for item in running.into_iter().rev() {
+        let started = |e: &PersistedEvent| matches!(&e.event, ThreadEvent::ItemStarted { item: i } if i.id == item.id);
+        match events.iter().rposition(started) {
+            Some(at) => events[at].event = ThreadEvent::ItemStarted { item },
+            None => {
+                let seq = events.first().map_or(next_seq, |e| e.seq);
+                events.insert(0, PersistedEvent { seq, at: item.started_at, event: ThreadEvent::ItemStarted { item } });
+            }
         }
     }
 }
@@ -443,25 +463,58 @@ impl ChatService {
         self.shared.index.list(filter)
     }
 
-    /// A page of persisted events, newest last; `cursor` reads the next older page.
+    /// A page of events, newest last; `cursor` reads the next older page. The newest page (no `cursor`) also holds the turn
+    /// that runs now, streamed text included, and says in `wire_seq` which batches of the wire it covers.
     pub async fn read(&self, thread: &ThreadId, cursor: Option<String>) -> Result<ThreadPage, ChatError> {
         if self.shared.index.get(thread).is_none() {
             return Err(unknown_thread(thread));
         }
-        // A live actor writes what it buffered first, so the page holds every event delivered so far.
-        let tx = self.shared.actors.lock().get(thread).map(|h| h.tx.clone());
-        if let Some(tx) = tx {
-            let (reply, done) = oneshot::channel();
-            if tx.send(Cmd::Flush { reply }).is_ok() {
-                let _ = done.await;
-            }
+        let (dirs, id) = (self.shared.dirs.clone(), thread.clone());
+        match cursor {
+            Some(cursor) => read_store(move || read_page(&dirs, &id, Some(&cursor), PAGE_EVENTS)).await,
+            None => self.newest_page(thread).await,
         }
-        let dirs = self.shared.dirs.clone();
-        let id = thread.clone();
-        tokio::task::spawn_blocking(move || read_page(&dirs, &id, cursor.as_deref(), PAGE_EVENTS))
-            .await
-            .map_err(|e| ChatError::new(ChatErrorCode::Failed, e.to_string()))?
-            .map_err(|e| ChatError::new(ChatErrorCode::Failed, e.to_string()))
+    }
+
+    async fn newest_page(&self, thread: &ThreadId) -> Result<ThreadPage, ChatError> {
+        let shared = &self.shared;
+        loop {
+            let (actor, spawned) = {
+                let actors = shared.actors.lock();
+                (actors.get(thread).map(|h| (h.id, h.tx.clone())), shared.next_actor.load(Ordering::Relaxed))
+            };
+            let idle = actor.is_none();
+            let tail = match actor {
+                Some((id, tx)) => {
+                    let (reply, answer) = oneshot::channel();
+                    let _ = tx.send(Cmd::Tail { reply });
+                    let Ok(tail) = answer.await else {
+                        // The actor ended before it got here; one that panicked is still registered.
+                        let mut actors = shared.actors.lock();
+                        if actors.get(thread).is_some_and(|h| h.id == id) {
+                            actors.remove(thread);
+                        }
+                        continue;
+                    };
+                    tail
+                }
+                // Without an actor everything is on disk, but its last events may still wait in the wire.
+                None => {
+                    TailSnapshot { next_seq: u64::MAX, unflushed: Vec::new(), running: Vec::new(), wire_seq: shared.wire.cut() }
+                }
+            };
+            let (dirs, id) = (shared.dirs.clone(), thread.clone());
+            let on_disk = tail.unflushed.first().map_or(tail.next_seq, |e| e.seq);
+            let mut page = read_store(move || read_tail(&dirs, &id, PAGE_EVENTS, on_disk)).await?;
+            if idle && shared.next_actor.load(Ordering::Relaxed) != spawned {
+                // An actor started meanwhile, so the page may hold events newer than `wire_seq`.
+                continue;
+            }
+            page.events.extend(tail.unflushed);
+            fold_running(&mut page.events, tail.running, tail.next_seq);
+            page.wire_seq = Some(tail.wire_seq);
+            return Ok(page);
+        }
     }
 
     pub async fn rename(&self, thread: &ThreadId, title: String) -> Result<(), ChatError> {

@@ -119,6 +119,11 @@ impl EventLog {
         Ok(())
     }
 
+    /// The events waiting for the next flush (after a `flush` that failed, the ones not on disk).
+    pub(crate) fn unflushed(&self) -> Vec<PersistedEvent> {
+        self.buf.split(|&b| b == b'\n').filter_map(parse_line).collect()
+    }
+
     /// The `seq` the next persisted event gets.
     pub fn next_seq(&self) -> u64 {
         self.next_seq
@@ -193,6 +198,21 @@ impl EventLog {
 /// before the line the cursor names. A page continues from the start of `<threadId>.jsonl` into the end of
 /// `<threadId>.1.jsonl`. Lines that fail to parse (a torn last line, a damaged line) are skipped.
 pub fn read_page(dirs: &ChatDirs, thread: &ThreadId, cursor: Option<&str>, limit: usize) -> io::Result<ThreadPage> {
+    read_before(dirs, thread, cursor, limit, u64::MAX)
+}
+
+/// The newest page of the events with a `seq` below `before_seq`.
+pub(crate) fn read_tail(dirs: &ChatDirs, thread: &ThreadId, limit: usize, before_seq: u64) -> io::Result<ThreadPage> {
+    read_before(dirs, thread, None, limit, before_seq)
+}
+
+fn read_before(
+    dirs: &ChatDirs,
+    thread: &ThreadId,
+    cursor: Option<&str>,
+    limit: usize,
+    before_seq: u64,
+) -> io::Result<ThreadPage> {
     let current_name = log_file_name(thread);
     let old_name = old_log_file_name(thread);
     let (from_current, start) = match cursor {
@@ -226,7 +246,7 @@ pub fn read_page(dirs: &ChatDirs, thread: &ThreadId, cursor: Option<&str>, limit
         let Some((mut lines, _tail)) = ReverseLines::open(&path, end)? else { continue };
         while events.len() < limit {
             let Some((offset, line)) = lines.next_line()? else { break };
-            if let Some(event) = parse_line(&line) {
+            if let Some(event) = parse_line(&line).filter(|e| e.seq < before_seq) {
                 events.push(event);
                 oldest = Some((name.clone(), is_current, offset));
             }
@@ -240,7 +260,7 @@ pub fn read_page(dirs: &ChatDirs, thread: &ThreadId, cursor: Option<&str>, limit
             (Some(format!("{name}:{offset}")), older)
         }
     };
-    Ok(ThreadPage { thread_id: thread.clone(), events, cursor, has_older })
+    Ok(ThreadPage { thread_id: thread.clone(), events, cursor, has_older, wire_seq: None })
 }
 
 /// The turn the log leaves open: its last `turnStarted` when no `turnEnded` follows it.

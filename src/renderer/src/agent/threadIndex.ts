@@ -1,0 +1,80 @@
+/** Every thread of the app (`ChatThread`: title, status, unread count), kept up to date by `chat:threads`. */
+import { useSyncExternalStore } from 'react';
+import type { ChatThread, ThreadFilter } from '../../../shared/chat';
+
+let threads: ReadonlyMap<string, ChatThread> = new Map();
+const listeners = new Set<() => void>();
+let ready: Promise<void> | null = null;
+
+/** The lists handed out, per filter, so one that did not change stays the same array. */
+const lists = new Map<string, { of: typeof threads; list: readonly ChatThread[] }>();
+
+function change(upserts: readonly ChatThread[], removed: readonly string[]): void {
+  const next = new Map(threads);
+  for (const thread of upserts) next.set(thread.id, thread);
+  for (const id of removed) next.delete(id);
+  threads = next;
+  for (const listener of [...listeners]) listener();
+}
+
+/** Reads the index once and listens to its changes; a failed read is tried again by the next call. */
+export function initThreadIndex(): Promise<void> {
+  ready ??= load().catch((error: unknown) => {
+    ready = null;
+    throw error;
+  });
+  return ready;
+}
+
+async function load(): Promise<void> {
+  // Changes that arrive during the read are at least as new as its answer.
+  let told: Set<string> | null = new Set();
+  const off = window.mc.on('chat:threads', ({ upserts, removed }) => {
+    for (const { id } of upserts) told?.add(id);
+    for (const id of removed) told?.add(id);
+    change(upserts, removed);
+  });
+  try {
+    const all = await window.mc.chat.list({ includeArchived: true });
+    const known = told;
+    change(all.filter(({ id }) => !known.has(id)), []);
+    told = null;
+  } catch (error) {
+    off();
+    throw error;
+  }
+}
+
+export function getThread(threadId: string): ChatThread | undefined {
+  return threads.get(threadId);
+}
+
+/** The threads of a filter, most recently updated first; archived ones only with `includeArchived`. */
+export function listThreads(filter: ThreadFilter = {}): readonly ChatThread[] {
+  const { projectId, agentRef, includeArchived = false } = filter;
+  const key = JSON.stringify([projectId, agentRef, includeArchived]);
+  const known = lists.get(key);
+  if (known?.of === threads) return known.list;
+  const fresh = [...threads.values()]
+    .filter((t) => (includeArchived || !t.archived) && (projectId === undefined || t.projectId === projectId) && (agentRef === undefined || t.agentRef === agentRef))
+    .sort((a, b) => b.updatedAt - a.updatedAt || (a.id < b.id ? -1 : 1));
+  const same = known?.list.length === fresh.length && fresh.every((t, i) => t === known.list[i]);
+  const list = same ? known!.list : fresh;
+  lists.set(key, { of: threads, list });
+  return list;
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+export function useThreads(filter?: ThreadFilter): readonly ChatThread[] {
+  const get = () => listThreads(filter);
+  return useSyncExternalStore(subscribe, get, get);
+}
+
+export function useThread(threadId: string): ChatThread | undefined {
+  const get = () => getThread(threadId);
+  return useSyncExternalStore(subscribe, get, get);
+}

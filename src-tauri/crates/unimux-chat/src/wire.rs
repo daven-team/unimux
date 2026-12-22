@@ -6,9 +6,13 @@
 //! batch are concatenated and the latest status of a thread wins. One flush task runs while something is queued: it
 //! posts after `WIRE_WINDOW`, sleeps a full window after every post and ends on the first tick that leaves nothing
 //! queued, so no timer runs at idle and a sink never gets two posts within `WIRE_WINDOW`. Catch-up events given to
-//! `set_visible` go first in that window's next batch.
+//! `set_visible` go into that window's next batch, before every other thread and before everything queued later.
+//!
+//! Batches of all windows take their `seq` from one count, so `cut` can name one point in the stream for every window:
+//! what was queued before it leaves with a `seq` up to the answer, what comes later with a higher one. A window's half
+//! full batch is sealed for that and leaves on the next tick, the newer events one tick later.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -30,19 +34,20 @@ pub trait WireSink: Send + Sync {
 struct Window {
     /// `None` while `set_visible` came before the window's port was attached.
     sink: Option<Arc<dyn WireSink>>,
-    next_seq: u64,
     visible: Option<ThreadId>,
+    /// Batches closed by `cut`, oldest first; one leaves per tick, before `pending`.
+    sealed: VecDeque<ChatWireBatch>,
     /// Threads in order of their first event in this batch.
     pending: Vec<WireThread>,
 }
 
 impl Window {
     fn new(sink: Option<Arc<dyn WireSink>>) -> Window {
-        Window { sink, next_seq: 1, visible: None, pending: Vec::new() }
+        Window { sink, visible: None, sealed: VecDeque::new(), pending: Vec::new() }
     }
 
     fn has_work(&self) -> bool {
-        self.sink.is_some() && !self.pending.is_empty()
+        self.sink.is_some() && !(self.sealed.is_empty() && self.pending.is_empty())
     }
 
     fn entry(&mut self, thread: &ThreadId) -> &mut WireThread {
@@ -75,15 +80,26 @@ impl Window {
         true
     }
 
-    fn take_batch(&mut self) -> Option<(Arc<dyn WireSink>, ChatWireBatch)> {
+    /// The next batch to post; `seq` is for the one still open.
+    fn take_batch(&mut self, seq: u64) -> Option<(Arc<dyn WireSink>, ChatWireBatch)> {
         let sink = self.sink.clone()?;
-        if self.pending.is_empty() {
-            return None;
-        }
-        let batch = ChatWireBatch { seq: self.next_seq, threads: std::mem::take(&mut self.pending) };
-        self.next_seq += 1;
+        let batch = match self.sealed.pop_front() {
+            Some(batch) => batch,
+            None if self.pending.is_empty() => return None,
+            None => ChatWireBatch { seq, threads: std::mem::take(&mut self.pending) },
+        };
         Some((sink, batch))
     }
+}
+
+/// Drops the queued deltas of every thread but `keep`, and the threads left with nothing to send.
+fn drop_deltas(threads: &mut Vec<WireThread>, keep: Option<&ThreadId>) {
+    threads.retain_mut(|w| {
+        if keep != Some(&w.thread_id) {
+            w.events.retain(|e| !e.is_delta());
+        }
+        !w.events.is_empty() || w.status.is_some()
+    });
 }
 
 /// Appends `event`, concatenating it onto a preceding text or reasoning delta of the same item.
@@ -101,6 +117,8 @@ fn append(events: &mut Vec<ThreadEvent>, event: ThreadEvent) {
 #[derive(Default)]
 struct Inner {
     windows: HashMap<String, Window>,
+    /// The `seq` of the newest batch of any window.
+    last_seq: u64,
     timer: bool,
 }
 
@@ -122,8 +140,8 @@ impl Coalescer {
         Arc::new_cyclic(|me| Coalescer { me: me.clone(), inner: Mutex::new(Inner::default()) })
     }
 
-    /// Attaches the port of window `label`. A window that was attached before (a reload) gets the new sink, starts
-    /// again at `seq` 1, shows no thread until its next `set_visible` and loses what was queued for the old page.
+    /// Attaches the port of window `label`. A window that was attached before (a reload) gets the new sink, shows no
+    /// thread until its next `set_visible` and loses what was queued for the old page.
     pub fn attach(&self, label: &str, sink: Arc<dyn WireSink>) {
         let mut inner = self.inner.lock();
         match inner.windows.get_mut(label) {
@@ -140,18 +158,17 @@ impl Coalescer {
         self.inner.lock().windows.remove(label);
     }
 
-    /// Sets the thread window `label` shows; `catch_up` (the open streaming text of that thread) goes first in the
-    /// window's next batch. Queued deltas of every other thread are dropped, and so are those of `thread` when a
-    /// catch-up is given, because the catch-up already holds their text.
+    /// Sets the thread window `label` shows; `catch_up` (the open streaming text of that thread) goes behind what is
+    /// queued for the thread already and before everything newer. Queued deltas of every other thread are dropped, and so
+    /// are those of `thread` when a catch-up is given, because the catch-up already holds their text.
     pub fn set_visible(&self, label: &str, thread: Option<ThreadId>, catch_up: Vec<ThreadEvent>) {
         let mut inner = self.inner.lock();
         let window = inner.windows.entry(label.to_string()).or_insert_with(|| Window::new(None));
-        let replaces = !catch_up.is_empty();
-        window.pending.retain_mut(|w| {
-            if thread.as_ref() != Some(&w.thread_id) || replaces {
-                w.events.retain(|e| !e.is_delta());
-            }
-            !w.events.is_empty() || w.status.is_some()
+        let keep = thread.as_ref().filter(|_| catch_up.is_empty());
+        drop_deltas(&mut window.pending, keep);
+        window.sealed.retain_mut(|batch| {
+            drop_deltas(&mut batch.threads, keep);
+            !batch.threads.is_empty()
         });
         window.visible = thread.clone();
         if let Some(thread) = thread.filter(|_| !catch_up.is_empty()) {
@@ -159,11 +176,9 @@ impl Coalescer {
                 Some(index) => window.pending.remove(index),
                 None => WireThread { thread_id: thread, events: Vec::new(), status: None },
             };
-            let mut events = Vec::with_capacity(catch_up.len() + first.events.len());
-            for event in catch_up.into_iter().chain(first.events) {
-                append(&mut events, event);
+            for event in catch_up {
+                append(&mut first.events, event);
             }
-            first.events = events;
             window.pending.insert(0, first);
         }
         self.ensure_timer(&mut inner);
@@ -177,6 +192,22 @@ impl Coalescer {
     /// Queues a status change of `thread` for every window.
     pub fn push_status(&self, thread: &ThreadId, status: ThreadStatus) {
         self.queue(thread, None, Some(status));
+    }
+
+    /// The point in the stream reached now: everything queued so far, in every window, leaves in batches with a `seq` up to
+    /// the answer, everything later in batches with a higher one.
+    pub fn cut(&self) -> u64 {
+        let mut inner = self.inner.lock();
+        let seq = inner.last_seq + 1;
+        let mut sealed = false;
+        for window in inner.windows.values_mut().filter(|w| !w.pending.is_empty()) {
+            window.sealed.push_back(ChatWireBatch { seq, threads: std::mem::take(&mut window.pending) });
+            sealed = true;
+        }
+        if sealed {
+            inner.last_seq = seq;
+        }
+        inner.last_seq
     }
 
     /// Whether the flush task is running (test hook).
@@ -208,7 +239,13 @@ impl Coalescer {
 
     /// Takes one batch per window with something queued.
     fn take_batches(&self) -> Vec<(Arc<dyn WireSink>, ChatWireBatch)> {
-        self.inner.lock().windows.values_mut().filter_map(Window::take_batch).collect()
+        let mut inner = self.inner.lock();
+        let seq = inner.last_seq + 1;
+        let batches: Vec<_> = inner.windows.values_mut().filter_map(|w| w.take_batch(seq)).collect();
+        if batches.iter().any(|(_, batch)| batch.seq == seq) {
+            inner.last_seq = seq;
+        }
+        batches
     }
 
     /// Ends the flush task when nothing is queued (`true`), atomically with `queue` starting a new one.
@@ -361,6 +398,35 @@ mod tests {
         assert_eq!(rec.len(), 1);
         assert_eq!(rec.batch(0).threads.len(), 1);
         assert_eq!(rec.batch(0).threads[0].events, vec![delta(&t, "so far")]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_catch_up_goes_behind_the_items_already_queued() {
+        let (c, rec, _) = setup_visible("main");
+        let t = ThreadId::new();
+        c.push(&t, completed_message(&t, "queued"), None);
+        c.set_visible("main", Some(t.clone()), vec![delta(&t, "so far")]);
+        settle().await;
+        assert_eq!(rec.batch(0).threads[0].events, vec![completed_message(&t, "queued"), delta(&t, "so far")]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_cut_separates_what_was_queued_from_what_comes_later() {
+        let (c, rec, t) = setup_visible("main");
+        let late = Rec::new();
+        assert_eq!(c.cut(), 0, "nothing was queued yet");
+        c.push(&t, delta(&t, "a"), None);
+        let cut = c.cut();
+        assert_eq!((cut, c.cut()), (1, 1), "a cut with nothing new names the same point");
+        c.attach("late", late.clone());
+        c.push(&t, completed_message(&t, "ab"), None);
+        settle().await;
+        assert_eq!((rec.len(), rec.batch(0).seq), (1, cut), "still one post per tick");
+        assert_eq!(rec.batch(0).threads[0].events, vec![delta(&t, "a")]);
+        settle().await;
+        assert_eq!(rec.batch(1).threads[0].events, vec![completed_message(&t, "ab")]);
+        assert!(rec.batch(1).seq > cut && late.batch(0).seq > cut);
+        assert!(!c.timer_running());
     }
 
     #[tokio::test(start_paused = true)]

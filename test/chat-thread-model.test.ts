@@ -221,4 +221,15 @@ describe('thread model', () => {
     expect(m.working).toBe(true);
     expect(m.entries.get('t1:4:2')).toMatchObject({ turnId: 't1:4', at: 500 });
   });
+
+  it('shows an item whose end an overlapping older page brought before the stream did', () => {
+    const at = (seq: number, id: string) => ({ seq, at: 1, event: { type: 'itemCompleted' as const, item: msg(id, id, 2) } });
+    let m = applyPage(createThreadModel('t1'), { threadId: 't1', events: [at(1, 'a0')], cursor: 'f:0', hasOlder: false }, 'tail');
+    m = trimToTail(applyEvents(m, Array.from({ length: 320 }, (_, i) => at(i + 2, `b${i}`).event), vis));
+    expect(m).toMatchObject({ hasOlder: true, cursor: null });
+    m = applyPage(m, { threadId: 't1', events: [at(320, 'b318'), at(321, 'b319'), at(322, 'late')], cursor: 'f:9', hasOlder: true }, 'older');
+    expect(m.entries.has('late')).toBe(false);
+    m = applyEvents(m, [at(322, 'late').event], vis);
+    expect(m.order.at(-1)).toBe('late');
+  });
 });
