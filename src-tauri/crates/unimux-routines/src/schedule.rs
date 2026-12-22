@@ -59,9 +59,11 @@ pub(crate) fn local_day(routine: &Routine, at_ms: i64) -> String {
     zone.to_datetime(Timestamp::from_millisecond(at_ms).unwrap_or_default()).date().to_string()
 }
 
-/// The time that a clock in the time zone of a routine shows as `text` ("2027-01-04T09:00").
+/// The time that a clock in the time zone of a routine shows as `text` ("2027-01-04T09:00"). `None` for anything else, also
+/// for a time with an offset, which would not count, and a date without a time.
 pub fn time_at(timezone: &str, text: &str) -> Option<i64> {
-    let at: civil::DateTime = js_trim(text).parse().ok()?;
+    let text = js_trim(text);
+    let at = ["%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M"].iter().find_map(|form| civil::DateTime::strptime(form, text).ok())?;
     Some(zone(timezone)?.to_timestamp(at).ok()?.as_millisecond())
 }
 
@@ -244,6 +246,9 @@ mod tests {
         assert_eq!(clock_text("Europe/Warsaw", at), "2027-01-04T09:05");
         assert_eq!(time_at("UTC", " 2027-01-04 08:05 "), Some(at));
         assert_eq!((time_at("UTC", "tomorrow"), time_at("Mars/Base", "2027-01-04T09:05")), (None, None));
+        for wrong in ["2027-01-04", "2027-01-04T09", "2027-01-04T09:05Z", "2027-01-04T09:05+02:00", "2027-01-04T09:05[UTC]"] {
+            assert_eq!(time_at("Europe/Warsaw", wrong), None, "{wrong}");
+        }
     }
 
     #[test]
