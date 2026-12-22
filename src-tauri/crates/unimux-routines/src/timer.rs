@@ -1,0 +1,474 @@
+//! Runs the routines when they are due. One timer sleeps until the earliest due time ([`run_timer`]); what is due, and whether
+//! it may run, is decided by the [`RoutineEngine`]. Nothing runs, and no timer is armed, until routines are turned on.
+
+use crate::model::{
+    CellMode, LimitPolicy, MissedPolicy, Routine, RoutineRun, RoutineTarget, RunStatus, ScriptOutcomeView, ScriptRef,
+};
+use crate::schedule::{last_due, next_due, validate};
+use crate::store::{Data, RoutineStore};
+use futures::future::{BoxFuture, join_all};
+use parking_lot::Mutex;
+use serde_json::Value;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::{Notify, watch};
+use tokio_util::sync::CancellationToken;
+use unimux_core::utf16::js_trim;
+
+/// A due time older than this was missed: unimux did not run or the computer slept.
+const GRACE_MS: i64 = 2 * 60_000;
+/// A computer that wakes up, or a clock that was changed, is noticed after this time.
+const MAX_SLEEP: Duration = Duration::from_secs(60);
+
+// Polish keys of `src/shared/orchestrationMessages.ts`.
+const NOT_FOUND: &str = "Nie ma tego zadania w harmonogramie.";
+const BUSY: &str = "Poprzednie uruchomienie jeszcze trwa.";
+const PAUSED: &str = "Automatyzacja jest wstrzymana.";
+const DAILY_CAP: &str = "Osiągnięto dzisiejszy limit uruchomień.";
+const LIMITED: &str = "Limit użycia jest wyczerpany.";
+const NOT_SAVED: &str = "Nie udało się zapisać harmonogramu.";
+const READ_ONLY: &str = "Harmonogram jest tylko do odczytu: plik jest nieczytelny albo zapisała go nowsza wersja unimux.";
+
+pub trait RoutineDeps: Send + Sync {
+    fn now_ms(&self) -> i64;
+    /// When the usage limit resets that the provider's account has reached.
+    fn limit_reset_at(&self, provider: &str) -> Option<i64>;
+    /// Starts a turn and answers the thread id, or "cell:<id>". `origin` is "routine:<routineId>:<runId>". The future must not
+    /// wait for the end of that turn: [`RoutineEngine::turn_finished`] tells it.
+    fn start_turn(&self, target: &RoutineTarget, prompt: String, origin: &str) -> BoxFuture<'static, Result<String, String>>;
+    fn run_script(&self, script: &ScriptRef) -> BoxFuture<'static, ScriptOutcomeView>;
+    /// Tells the user why a routine did not start.
+    fn notify(&self, text: &str);
+    /// Whose usage limit counts for the target.
+    fn provider_of(&self, _target: &RoutineTarget) -> Option<String> {
+        None
+    }
+    /// Changes to an account that has not reached its limit; false when there is none or the user did not allow it.
+    fn switch_account(&self, _provider: &str) -> BoxFuture<'static, bool> {
+        Box::pin(async { false })
+    }
+    /// The user paused the automation.
+    fn paused(&self) -> bool {
+        false
+    }
+    /// Called for every run that got as far as [`RoutineDeps::start_turn`], also when that failed.
+    fn fired(&self, _routine: &Routine, _run_id: &str) {}
+}
+
+/// The reason of a run that was skipped is one of `missed`, `paused`, `overlap`, `dailyCap`, `noWake`, `limit` and `disabled`
+/// (the routine, or all of them, were turned off while it waited). A failed one has `checkScript`, `interrupted` (unimux was
+/// closed), the error of the start, or none when the turn itself failed.
+pub struct RoutineEngine {
+    state: Mutex<State>,
+    deps: Arc<dyn RoutineDeps>,
+    version: watch::Sender<u64>,
+}
+
+struct State {
+    store: RoutineStore,
+    on: bool,
+}
+
+/// A run that was claimed: it is in the file, and later due times see that it is open.
+struct Job {
+    routine_id: String,
+    run_id: String,
+    /// Ask the check script first.
+    check: bool,
+    /// The user started it and is told about errors by the answer.
+    manual: bool,
+}
+
+impl RoutineEngine {
+    /// Runs that the end of the last unimux process interrupted have failed; the ones that wait for a reset go on.
+    pub fn new(mut store: RoutineStore, deps: Arc<dyn RoutineDeps>) -> Arc<RoutineEngine> {
+        let now = deps.now_ms();
+        for run in store.data.runs.iter_mut().filter(|run| run.is_open() && run.status != RunStatus::WaitingForReset) {
+            run.end(RunStatus::Failed, Some("interrupted"), now);
+        }
+        Arc::new(RoutineEngine { state: Mutex::new(State { store, on: false }), deps, version: watch::Sender::new(0) })
+    }
+
+    /// `settings.routinesEnabled`, also at the start of unimux: due times since the last start count as missed only when
+    /// routines were on then. Turning them off ends the runs that wait for a reset.
+    pub fn set_enabled(&self, on: bool) {
+        let now = self.deps.now_ms();
+        self.change(|state| {
+            let data = &mut state.store.data;
+            // A due time of this very moment counts.
+            let enabled_at = on.then(|| data.enabled_at.unwrap_or(now - 1));
+            let changed = state.on != on || data.enabled_at != enabled_at;
+            (state.on, data.enabled_at) = (on, enabled_at);
+            let dropped = !on && data.drop_waiting(None, now);
+            changed || dropped
+        });
+    }
+
+    pub fn list(&self) -> Vec<Routine> {
+        self.state.lock().store.data.routines.clone()
+    }
+
+    /// Adds a routine (an empty id gets a new one) or replaces the one with its id. The times and the remembered cell are
+    /// kept by the engine. `Err` is a Polish message key.
+    pub fn save(&self, mut routine: Routine) -> Result<Routine, String> {
+        validate(&routine)?;
+        let now = self.deps.now_ms();
+        if routine.id.is_empty() {
+            routine.id = uuid::Uuid::new_v4().to_string();
+        }
+        self.edit(|data| {
+            let old = data.routines.iter_mut().find(|old| old.id == routine.id);
+            routine.created_at = old.as_ref().map_or(now, |old| old.created_at);
+            routine.updated_at = now;
+            routine.cell_id = old.as_ref().filter(|old| old.target == routine.target).and_then(|old| old.cell_id.clone());
+            match old {
+                Some(old) => *old = routine.clone(),
+                None => data.routines.push(routine.clone()),
+            }
+            if !routine.enabled {
+                data.drop_waiting(Some(&routine.id), now);
+            }
+            Ok(routine)
+        })
+    }
+
+    /// Removes a routine and its history. A turn that runs goes on.
+    pub fn remove(&self, id: &str) -> bool {
+        let removed = self.edit(|data| {
+            data.routine(id).ok_or(NOT_FOUND)?;
+            data.routines.retain(|routine| routine.id != id);
+            data.runs.retain(|run| run.routine_id != id);
+            data.starts.remove(id);
+            Ok(())
+        });
+        removed.is_ok()
+    }
+
+    /// Runs what is due and answers when to come back; `None` when there is nothing to wait for.
+    pub async fn tick(&self) -> Option<i64> {
+        let jobs = self.claim();
+        join_all(jobs.iter().map(|job| self.perform(job))).await;
+        self.next_wake()
+    }
+
+    /// Runs a routine for the user and answers the id of the run, also when the routine or all routines are off. Its schedule
+    /// and its check script do not matter, the limits do. `Err` is a Polish message key or the error of the start.
+    pub async fn run_now(&self, id: &str) -> Result<String, String> {
+        let (now, paused) = (self.deps.now_ms(), self.deps.paused());
+        let run_id = self.edit(|data| {
+            let routine = data.routine(id).ok_or(NOT_FOUND)?;
+            let refused = if paused {
+                Some(PAUSED)
+            } else if data.busy(id) {
+                Some(BUSY)
+            } else {
+                data.capped(routine, now).then_some(DAILY_CAP)
+            };
+            refused.map_or_else(|| Ok(data.add_run(id, now)), Err)
+        })?;
+        self.perform(&Job { routine_id: id.into(), run_id: run_id.clone(), check: false, manual: true }).await?;
+        Ok(run_id)
+    }
+
+    /// The turn of a run ended; `ok` is false when it failed or was interrupted.
+    pub fn turn_finished(&self, run_id: &str, ok: bool) {
+        self.end_turn(run_id, if ok { RunStatus::Completed } else { RunStatus::Failed });
+    }
+
+    /// The agent has nothing to tell; false when the run does not go on (any more) or its routine is not quiet.
+    pub fn no_update(&self, run_id: &str) -> bool {
+        self.end_turn(run_id, RunStatus::NoUpdate)
+    }
+
+    /// The oldest first.
+    pub fn history(&self, id: &str) -> Vec<RoutineRun> {
+        self.state.lock().store.data.runs_of(id).cloned().collect()
+    }
+
+    /// Changes with every change of the routines and their runs.
+    pub fn changed(&self) -> watch::Receiver<u64> {
+        self.version.subscribe()
+    }
+
+    /// Notes everything that is due, with the runs that start now and the ones that do not.
+    fn claim(&self) -> Vec<Job> {
+        let (now, paused) = (self.deps.now_ms(), self.deps.paused());
+        let mut jobs = Vec::new();
+        self.change(|state| {
+            if !state.runs() {
+                return false;
+            }
+            let data = &mut state.store.data;
+            let mut changed = data.mend_times(now);
+            for routine in data.routines.iter().filter(|routine| routine.enabled).cloned().collect::<Vec<_>>() {
+                let id = &routine.id;
+                let job = |run_id: String, check| Job { routine_id: id.clone(), run_id, check, manual: false };
+                let stopped = paused.then_some("paused");
+                let capped = |data: &Data| data.capped(&routine, now).then_some("dailyCap");
+
+                let reset = data.runs_of(id).find(|run| run.resume_at.is_some_and(|at| at <= now)).map(|run| run.id.clone());
+                if let Some(run_id) = reset {
+                    let refused = stopped.or_else(|| capped(data));
+                    if let Some(run) = data.run(&run_id) {
+                        match refused {
+                            Some(reason) => run.end(RunStatus::Skipped, Some(reason), now),
+                            None => (run.status, run.resume_at) = (RunStatus::Queued, None),
+                        }
+                    }
+                    if refused.is_none() {
+                        jobs.push(job(run_id, false));
+                    }
+                    changed = true;
+                }
+
+                let from = data.followed_until(&routine, now);
+                let Some(due) = last_due(&routine, from, now) else { continue };
+                changed = true;
+                if routine.missed_policy == MissedPolicy::Skip
+                    && let Some(missed) = last_due(&routine, from, now - GRACE_MS - 1)
+                {
+                    let run_id = data.add_run(id, missed);
+                    data.end_run(&run_id, RunStatus::Skipped, "missed", now);
+                    if missed == due {
+                        continue;
+                    }
+                }
+                let refused = stopped.or_else(|| data.busy(id).then_some("overlap")).or_else(|| capped(data));
+                let run_id = data.add_run(id, due);
+                match refused {
+                    Some(reason) => data.end_run(&run_id, RunStatus::Skipped, reason, now),
+                    None => jobs.push(job(run_id, true)),
+                }
+            }
+            changed
+        });
+        jobs
+    }
+
+    /// The earliest time something is due, which may have passed already.
+    fn next_wake(&self) -> Option<i64> {
+        let now = self.deps.now_ms();
+        let state = self.state.lock();
+        if !state.runs() {
+            return None;
+        }
+        let data = &state.store.data;
+        let due = data.routines.iter().filter_map(|routine| next_due(routine, data.followed_until(routine, now)));
+        due.chain(data.runs.iter().filter_map(|run| run.resume_at)).min()
+    }
+
+    /// Starts a claimed run, unless its script, a limit or the user says otherwise. `Err` when that should tell the user why.
+    async fn perform(&self, job: &Job) -> Result<(), String> {
+        let routine = self.state.lock().store.data.routine(&job.routine_id).cloned();
+        let Some(routine) = routine else { return Ok(()) };
+        if let Some(script) = routine.check_script.as_ref().filter(|_| job.check) {
+            let outcome = self.deps.run_script(script).await;
+            if !outcome.ok {
+                self.fail(job, "checkScript", outcome.message.as_deref());
+                return Ok(());
+            }
+            if !wants_a_turn(&outcome.stdout) {
+                let now = self.deps.now_ms();
+                self.change(|state| state.store.data.end_pending(&job.run_id, "noWake", now));
+                return Ok(());
+            }
+        }
+        if let Some((provider, reset_at)) = self.limit(&routine) {
+            let switched = routine.limit_policy == LimitPolicy::OtherAccount && self.deps.switch_account(&provider).await;
+            if !switched {
+                return if self.wait_for(job, reset_at) { Ok(()) } else { Err(LIMITED.into()) };
+            }
+        }
+        let Some(routine) = self.begin_turn(job) else { return Ok(()) };
+        let origin = format!("routine:{}:{}", routine.id, job.run_id);
+        let started = self.deps.start_turn(&routine.target, routine.prompt.clone(), &origin).await;
+        let error = started.as_ref().err().cloned();
+        match started {
+            Ok(id) => self.turn_started(&job.run_id, id),
+            Err(error) => self.fail(job, &error, Some(&error)),
+        }
+        self.deps.fired(&routine, &job.run_id);
+        error.map_or(Ok(()), Err)
+    }
+
+    /// The provider of a routine and the reset of its limit, when that was reached.
+    fn limit(&self, routine: &Routine) -> Option<(String, i64)> {
+        let provider = self.deps.provider_of(&routine.target)?;
+        let reset_at = self.deps.limit_reset_at(&provider).filter(|at| *at > self.deps.now_ms())?;
+        Some((provider, reset_at))
+    }
+
+    /// Lets a run wait for the reset; false when it was skipped instead.
+    fn wait_for(&self, job: &Job, reset_at: i64) -> bool {
+        let now = self.deps.now_ms();
+        let mut waits = true;
+        self.change(|state| {
+            let runs = state.runs();
+            let data = &mut state.store.data;
+            // Nothing would wake it while the routine is off.
+            let may_wait = |routine: &Routine| runs && routine.enabled && routine.limit_policy != LimitPolicy::Skip;
+            waits = data.routine(&job.routine_id).is_some_and(may_wait);
+            if !waits {
+                return data.end_pending(&job.run_id, "limit", now);
+            }
+            let Some(run) = data.run(&job.run_id).filter(|run| run.is_pending()) else { return false };
+            (run.status, run.resume_at) = (RunStatus::WaitingForReset, Some(reset_at));
+            true
+        });
+        waits
+    }
+
+    /// Counts the start and answers the routine as it is now; `None` when the run was ended meanwhile.
+    fn begin_turn(&self, job: &Job) -> Option<Routine> {
+        let now = self.deps.now_ms();
+        let mut begun = None;
+        self.change(|state| {
+            let data = &mut state.store.data;
+            let Some(run) = data.run(&job.run_id).filter(|run| run.is_pending()) else { return false };
+            run.started_at = Some(now);
+            begun = data.routine(&job.routine_id).cloned();
+            if let Some(routine) = &begun {
+                data.count_start(routine, now);
+            }
+            true
+        });
+        begun
+    }
+
+    fn turn_started(&self, run_id: &str, id: String) {
+        let now = self.deps.now_ms();
+        self.change(|state| {
+            let data = &mut state.store.data;
+            let Some(run) = data.run(run_id) else { return false };
+            // The turn may have ended already.
+            let starting = run.status == RunStatus::Queued;
+            let Some(cell_id) = id.strip_prefix("cell:") else {
+                run.thread_id = Some(id);
+                if starting {
+                    run.status = RunStatus::Running;
+                }
+                return true;
+            };
+            run.cell_id = Some(cell_id.into());
+            if starting {
+                run.end(RunStatus::Sent, None, now);
+            }
+            let routine_id = run.routine_id.clone();
+            if let Some(routine) = data.routines.iter_mut().find(|routine| routine.id == routine_id)
+                && matches!(routine.target, RoutineTarget::Cell { cell_mode: CellMode::Reuse, .. })
+            {
+                routine.cell_id = Some(cell_id.into());
+            }
+            true
+        });
+    }
+
+    fn end_turn(&self, run_id: &str, status: RunStatus) -> bool {
+        let now = self.deps.now_ms();
+        self.change(|state| {
+            let data = &mut state.store.data;
+            let Some(run) = data.run(run_id).filter(|run| run.is_open() && !run.is_pending()) else { return false };
+            let routine_id = run.routine_id.clone();
+            if status == RunStatus::NoUpdate && !data.routine(&routine_id).is_some_and(|routine| routine.quiet) {
+                return false;
+            }
+            if let Some(run) = data.run(run_id) {
+                run.end(status, None, now);
+            }
+            true
+        })
+    }
+
+    /// Ends a run that could not start. The user is told, but not again and again when every run fails for the same reason.
+    fn fail(&self, job: &Job, reason: &str, message: Option<&str>) {
+        let now = self.deps.now_ms();
+        let mut name = None;
+        self.change(|state| {
+            let data = &mut state.store.data;
+            if !data.run(&job.run_id).is_some_and(|run| run.is_open()) {
+                return false;
+            }
+            let before = data.runs_of(&job.routine_id).rev().find(|run| run.id != job.run_id && run.status != RunStatus::Skipped);
+            if !job.manual && before.is_none_or(|run| run.reason.as_deref() != Some(reason)) {
+                name = data.routine(&job.routine_id).map(|routine| routine.name.clone());
+            }
+            data.end_run(&job.run_id, RunStatus::Failed, reason, now);
+            true
+        });
+        if let Some(name) = name {
+            self.deps.notify(&format!("{name}: {}", message.unwrap_or(reason)));
+        }
+    }
+
+    /// Changes the state, writes the file and tells the listeners, unless `change` answers that nothing changed. What cannot be
+    /// written holds until the end of unimux and is written with the next change.
+    fn change(&self, change: impl FnOnce(&mut State) -> bool) -> bool {
+        let mut state = self.state.lock();
+        let changed = change(&mut state);
+        if changed {
+            let _ = state.store.write();
+            self.version.send_modify(|version| *version += 1);
+        }
+        changed
+    }
+
+    /// A change that holds only when it could be written.
+    fn edit<T>(&self, change: impl FnOnce(&mut Data) -> Result<T, &'static str>) -> Result<T, String> {
+        let mut state = self.state.lock();
+        if state.store.read_only() {
+            return Err(READ_ONLY.into());
+        }
+        let before = state.store.data.clone();
+        let result = change(&mut state.store.data).and_then(|value| state.store.write().map(|()| value).map_err(|_| NOT_SAVED));
+        match result {
+            Ok(_) => self.version.send_modify(|version| *version += 1),
+            Err(_) => state.store.data = before,
+        }
+        Ok(result?)
+    }
+}
+
+impl State {
+    /// A file that cannot be written would forget what ran.
+    fn runs(&self) -> bool {
+        self.on && !self.store.read_only()
+    }
+}
+
+/// False when the last line of a check script is an object with `"wake": false`.
+fn wants_a_turn(stdout: &str) -> bool {
+    let line = stdout.lines().map(js_trim).rfind(|line| !line.is_empty()).unwrap_or_default();
+    serde_json::from_str::<Value>(line).map_or(true, |answer| answer["wake"] != Value::Bool(false))
+}
+
+/// How long the timer sleeps; `None` when it is not armed.
+pub fn sleep_for(next: Option<i64>, now: i64) -> Option<Duration> {
+    let ms = u64::try_from(next?.saturating_sub(now)).unwrap_or(0);
+    Some(Duration::from_millis(ms).min(MAX_SLEEP))
+}
+
+/// Runs the routines until `stop`. Changes of the engine wake it by themselves, anything else that matters (like the end of a
+/// pause) can do it with [`Notify::notify_one`]. A run that takes long to start does not hold up the others.
+pub async fn run_timer(engine: Arc<RoutineEngine>, wake: Arc<Notify>, stop: CancellationToken) {
+    let mut changed = engine.changed();
+    while !stop.is_cancelled() {
+        changed.borrow_and_update();
+        for job in engine.claim() {
+            let engine = engine.clone();
+            tokio::spawn(async move { engine.perform(&job).await });
+        }
+        let pause = sleep_for(engine.next_wake(), engine.deps.now_ms());
+        let slept = async {
+            match pause {
+                Some(pause) => tokio::time::sleep(pause).await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            () = stop.cancelled() => {}
+            () = slept => {}
+            () = wake.notified() => {}
+            _ = changed.changed() => {}
+        }
+    }
+}
