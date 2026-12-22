@@ -77,7 +77,7 @@ export type ConsentDialogProps = {
 
 export function ConsentDialog({ request, waiting = 0, onAnswer }: ConsentDialogProps) {
   const { tr, language } = useI18n();
-  const { everySeconds, files } = request;
+  const { everySeconds, files, uncoveredFolders } = request;
   const [owner, cardTitle] = [visibleText(request.ownerLabel), visibleText(request.cardTitle ?? '')];
   const changed = request.reason === 'changed';
   const deny = () => onAnswer(false);
@@ -117,6 +117,7 @@ export function ConsentDialog({ request, waiting = 0, onAnswer }: ConsentDialogP
           </>}
         </dl>
         {files.length === 0 && <Callout tone="danger">{tr('To polecenie nie wskazuje żadnego pliku projektu. Zgoda obejmuje samo polecenie: zmiana tego, co ono uruchamia, nie zapyta ponownie.')}</Callout>}
+        {uncoveredFolders.length > 0 && <Callout tone="danger">{tr('Polecenie wskazuje foldery: {folders}. Zgoda nie obejmuje ich zawartości poza pokazanymi plikami: jej zmiana nie zapyta ponownie.', { folders: visibleText(uncoveredFolders.join(', ')) })}</Callout>}
         <Callout tone="warning" title={tr('Skrypt działa z Twoimi pełnymi uprawnieniami. To nie jest piaskownica.')}>
           <p className="dash-consent-note">{tr('Odświeżanie nigdy nie wywołuje modelu.')}</p>
           <p className="dash-consent-note">{tr('Zgoda dotyczy dokładnie tej treści. Każda zmiana zapyta ponownie.')}</p>

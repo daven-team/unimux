@@ -11,7 +11,7 @@ use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 use unimux_core::time::now_ms;
-use unimux_dashboard::consent::{ConsentRecord, ConsentStore, ShownFile, consent_preview, resolve_program};
+use unimux_dashboard::consent::{ConsentRecord, ConsentStore, Preview, ShownFile, consent_preview, resolve_program};
 
 use crate::mcp_app::{Emit, Focus};
 
@@ -27,6 +27,7 @@ pub struct ConsentScript {
     pub interpreter: String,
     pub project_root: String,
     pub files: Vec<ShownFile>,
+    pub uncovered_folders: Vec<String>,
 }
 
 impl ConsentScript {
@@ -34,13 +35,15 @@ impl ConsentScript {
     pub fn read(argv: &[String], project_root: &Path) -> Result<ConsentScript, String> {
         let program = argv.first().ok_or("argv must start with a program")?;
         let interpreter = resolve_program(program, project_root)?;
-        let (hash, files) = consent_preview(argv, &interpreter, project_root).map_err(|e| e.to_string())?;
+        let Preview { hash, files, uncovered_folders } =
+            consent_preview(argv, &interpreter, project_root).map_err(|e| e.to_string())?;
         Ok(ConsentScript {
             hash,
             argv: argv.to_vec(),
             interpreter: interpreter.display().to_string(),
             project_root: project_root.display().to_string(),
             files,
+            uncovered_folders,
         })
     }
 }
@@ -76,6 +79,7 @@ impl ConsentSubject {
             "interpreter": script.interpreter,
             "projectRoot": script.project_root,
             "files": script.files,
+            "uncoveredFolders": script.uncovered_folders,
         });
         if let Some(card) = &self.card {
             payload["cardId"] = json!(card.id);
@@ -310,7 +314,7 @@ pub(super) mod tests {
         assert!(Path::new(&interpreter).is_absolute(), "{interpreter}");
         let want = json!({ "id": question["id"], "subject": "card:a", "reason": "new", "ownerLabel": "Builder", "cardId": "a",
             "cardTitle": "A", "everySeconds": 900, "argv": ["node", SCRIPT], "interpreter": interpreter, "projectRoot": root,
-            "files": [{ "path": SCRIPT, "text": "console.log(7)", "bytes": 14, "truncated": false, "binary": false }] });
+            "files": [{ "path": SCRIPT, "text": "console.log(7)", "bytes": 14, "truncated": false, "binary": false }], "uncoveredFolders": [] });
         assert_eq!(question, want);
         assert!(!lab.allowed() && !running.is_finished());
         // A reloaded window gets it again.

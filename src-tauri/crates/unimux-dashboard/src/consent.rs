@@ -35,6 +35,8 @@ pub enum ScriptPathError {
     Unresolved(String),
     /// A folder with more code files beside the script than [`MAX_CODE_FILES`].
     TooMany(String),
+    /// The same for a folder that an argument names.
+    TooManyNamed(String),
 }
 
 impl ScriptPathError {
@@ -54,6 +56,9 @@ impl ScriptPathError {
             ScriptPathError::TooMany(folder) => format!(
                 "{folder} has more than {MAX_CODE_FILES} code files, too many to show. Keep the script in a folder of its own, for example .unimux/dashboard/<name>."
             ),
+            ScriptPathError::TooManyNamed(folder) => format!(
+                "{folder} has more than {MAX_CODE_FILES} code files, too many to show. Name the script file itself, and let the script open a folder of data without an argument for it."
+            ),
         }
     }
 }
@@ -63,9 +68,10 @@ pub const MAX_CODE_FILES: usize = 100;
 
 /// Files that programs run or load as code. Data (JSON too) is covered only when the command names it: a script may keep its
 /// own data beside it.
-const CODE_EXTENSIONS: [&str; 29] = [
+const CODE_EXTENSIONS: [&str; 47] = [
     "js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx", "node", "wasm", "py", "pyw", "pyc", "pyd", "ps1", "psm1", "psd1", "sh",
-    "bash", "rb", "pl", "pm", "php", "lua", "bat", "cmd", "so", "dll", "dylib",
+    "bash", "rb", "pl", "pm", "php", "lua", "bat", "cmd", "so", "dll", "dylib", "zsh", "fish", "ksh", "go", "rs", "cs", "csx",
+    "fsx", "kt", "kts", "java", "swift", "dart", "ex", "exs", "r", "jl", "vbs",
 ];
 
 /// The files of the project that a command runs as far as that can be told, the program included: absolute, links resolved,
@@ -73,8 +79,8 @@ const CODE_EXTENSIONS: [&str; 29] = [
 /// extension, or by the folder they start), then the code files beside a script, unless that is the project folder itself.
 /// An argument that names nothing (a flag, a name that does not exist, a folder without code) is left out.
 pub fn script_files(argv: &[String], project_root: &Path) -> Result<Vec<PathBuf>, ScriptPathError> {
-    let files = project_files(argv, &canonical_root(project_root)?, project_root)?;
-    Ok(files.iter().map(|file| dunce::simplified(file).to_owned()).collect())
+    let covered = project_files(argv, &canonical_root(project_root)?, project_root)?;
+    Ok(covered.files.iter().map(|file| dunce::simplified(file).to_owned()).collect())
 }
 
 fn canonical_root(project_root: &Path) -> Result<PathBuf, ScriptPathError> {
@@ -82,9 +88,16 @@ fn canonical_root(project_root: &Path) -> Result<PathBuf, ScriptPathError> {
     project_root.canonicalize().map_err(|_| ScriptPathError::Unreadable(project_root.display().to_string()))
 }
 
-/// [`script_files`] as canonical paths, all of them under `canonical_root`.
-fn project_files(argv: &[String], canonical_root: &Path, project_root: &Path) -> Result<Vec<PathBuf>, ScriptPathError> {
-    let mut files = Vec::new();
+/// What a consent to a command covers.
+struct Covered {
+    /// [`script_files`] as canonical paths, all of them under the canonical root.
+    files: Vec<PathBuf>,
+    /// The folders among the arguments, as they are written, that gave no file: whatever runs from them is not covered.
+    uncovered: Vec<String>,
+}
+
+fn project_files(argv: &[String], canonical_root: &Path, project_root: &Path) -> Result<Covered, ScriptPathError> {
+    let (mut files, mut uncovered) = (Vec::new(), Vec::new());
     for (at, element) in argv.iter().enumerate() {
         // A program without a folder comes from the PATH, whatever the project has under its name.
         if at == 0 && !element.contains(std::path::is_separator) {
@@ -95,7 +108,7 @@ fn project_files(argv: &[String], canonical_root: &Path, project_root: &Path) ->
         }
         let value = element.split_once('=').filter(|_| element.starts_with('-')).map(|(_, value)| value);
         for name in [Some(element.as_str()), value].into_iter().flatten().filter(|name| !name.is_empty()) {
-            for file in named_files(name, project_root, canonical_root)? {
+            for file in named_files(name, project_root, canonical_root, &mut uncovered)? {
                 add(&mut files, file);
             }
         }
@@ -108,7 +121,7 @@ fn project_files(argv: &[String], canonical_root: &Path, project_root: &Path) ->
     for file in beside.into_iter().flatten() {
         add(&mut files, file);
     }
-    Ok(files)
+    Ok(Covered { files, uncovered })
 }
 
 fn add(files: &mut Vec<PathBuf>, file: PathBuf) {
@@ -158,8 +171,13 @@ fn look(path: &Path, name: &str, canonical_root: &Path) -> Result<Place, ScriptP
     Ok(if meta.is_file() { Place::File(found) } else { Place::Folder(found) })
 }
 
-/// The files an argument stands for.
-fn named_files(name: &str, project_root: &Path, canonical_root: &Path) -> Result<Vec<PathBuf>, ScriptPathError> {
+/// The files an argument stands for. A folder without any is added to `uncovered`.
+fn named_files(
+    name: &str,
+    project_root: &Path,
+    canonical_root: &Path,
+    uncovered: &mut Vec<String>,
+) -> Result<Vec<PathBuf>, ScriptPathError> {
     if name.get(..5).is_some_and(|scheme| scheme.eq_ignore_ascii_case("file:")) {
         return Err(ScriptPathError::Unresolved(name.to_owned()));
     }
@@ -169,7 +187,11 @@ fn named_files(name: &str, project_root: &Path, canonical_root: &Path) -> Result
     }
     let mut files = with_extension(name, project_root, canonical_root)?;
     if let Place::Folder(folder) = place {
-        files.extend(folder_files(name, &folder, canonical_root)?);
+        let inside = folder_files(name, &folder, canonical_root)?;
+        if inside.is_empty() && !uncovered.iter().any(|other| other == name) {
+            uncovered.push(name.to_owned());
+        }
+        files.extend(inside);
     }
     Ok(files)
 }
@@ -210,7 +232,10 @@ fn folder_files(name: &str, folder: &Path, canonical_root: &Path) -> Result<Vec<
     if !files.is_empty() {
         return Ok(files);
     }
-    let code = code_files(folder, canonical_root)?;
+    let code = code_files(folder, canonical_root).map_err(|error| match error {
+        ScriptPathError::TooMany(_) => ScriptPathError::TooManyNamed(name.to_owned()),
+        other => other,
+    })?;
     // The code of the whole project is no script, and a script starts in the project folder anyway.
     if folder == canonical_root && !code.is_empty() {
         return Err(ScriptPathError::Unresolved(name.to_owned()));
@@ -306,7 +331,7 @@ struct ConsentedFile {
 
 /// The hash a consent is given for. A file outside the project is an error of the kind `PermissionDenied`.
 pub fn consent_hash(argv: &[String], interpreter: &Path, project_root: &Path) -> io::Result<String> {
-    hash_with(argv, interpreter, project_root, |file, _| hash_file(&mut File::open(file)?, |_| {}))
+    Ok(hash_with(argv, interpreter, project_root, |file, _| hash_file(&mut File::open(file)?, |_| {}))?.0)
 }
 
 /// At most so much of one file, and of all files together, is shown in the question.
@@ -328,11 +353,19 @@ pub struct ShownFile {
     pub binary: bool,
 }
 
+/// What the question shows and the hash of it.
+pub struct Preview {
+    pub hash: String,
+    pub files: Vec<ShownFile>,
+    /// The folders the command names, as they are written, without any file that the consent covers.
+    pub uncovered_folders: Vec<String>,
+}
+
 /// [`consent_hash`] with the files it covers. Both come from one read, so the hash is that of what the user sees.
-pub fn consent_preview(argv: &[String], interpreter: &Path, project_root: &Path) -> io::Result<(String, Vec<ShownFile>)> {
+pub fn consent_preview(argv: &[String], interpreter: &Path, project_root: &Path) -> io::Result<Preview> {
     let mut shown = Vec::new();
     let mut left = MAX_SHOWN_TOTAL;
-    let hash = hash_with(argv, interpreter, project_root, |file, path| {
+    let (hash, uncovered_folders) = hash_with(argv, interpreter, project_root, |file, path| {
         let (mut start, mut bytes, room) = (Vec::new(), 0, left.min(MAX_SHOWN_FILE));
         let sha256 = hash_file(&mut File::open(file)?, |chunk| {
             bytes += chunk.len() as u64;
@@ -356,16 +389,16 @@ pub fn consent_preview(argv: &[String], interpreter: &Path, project_root: &Path)
         shown.push(ShownFile { path: path.to_owned(), text, bytes, truncated, binary });
         Ok(sha256)
     })?;
-    Ok((hash, shown))
+    Ok(Preview { hash, files: shown, uncovered_folders })
 }
 
-/// `file_hash` gets each file and its path relative to the root.
+/// The hash and [`Covered::uncovered`]. `file_hash` gets each file and its path relative to the root.
 fn hash_with(
     argv: &[String],
     interpreter: &Path,
     project_root: &Path,
     mut file_hash: impl FnMut(&Path, &str) -> io::Result<String>,
-) -> io::Result<String> {
+) -> io::Result<(String, Vec<String>)> {
     let refused = |error: ScriptPathError| {
         let kind = match error {
             ScriptPathError::Outside(_) => io::ErrorKind::PermissionDenied,
@@ -375,7 +408,8 @@ fn hash_with(
     };
     let root = canonical_root(project_root).map_err(refused)?;
     let mut files = Vec::new();
-    for file in project_files(argv, &root, project_root).map_err(refused)? {
+    let covered = project_files(argv, &root, project_root).map_err(refused)?;
+    for file in covered.files {
         let relative = file.strip_prefix(&root).map_err(io::Error::other)?;
         let parts = relative.iter().map(|part| text(Path::new(part))).collect::<io::Result<Vec<_>>>()?;
         let path = parts.join("/");
@@ -383,7 +417,7 @@ fn hash_with(
         files.push(ConsentedFile { path, sha256 });
     }
     let consented = Consented { v: 1, root: text(dunce::simplified(&root))?, interpreter: text(interpreter)?, argv, files };
-    Ok(hex(&Sha256::digest(serde_json::to_string(&consented)?)))
+    Ok((hex(&Sha256::digest(serde_json::to_string(&consented)?)), covered.uncovered))
 }
 
 /// Exact or nothing: a lossy text could be the same for two different paths.
@@ -431,7 +465,7 @@ impl HashCache {
     }
 
     pub fn consent_hash(&self, argv: &[String], interpreter: &Path, project_root: &Path) -> io::Result<String> {
-        hash_with(argv, interpreter, project_root, |file, _| self.file_hash(file))
+        Ok(hash_with(argv, interpreter, project_root, |file, _| self.file_hash(file))?.0)
     }
 
     fn file_hash(&self, path: &Path) -> io::Result<String> {
@@ -622,7 +656,7 @@ mod tests {
         std::fs::write(p.root.join("long.txt"), format!("x{long}")).unwrap();
         std::fs::write(p.root.join("logo.bin"), [0x89, 0x50, 0xff, 0x00]).unwrap();
         let list = ["node", SCRIPT, "long.txt", "logo.bin", "--all"];
-        let (hash, files) = consent_preview(&argv(&list), Path::new(NODE), p.path()).unwrap();
+        let Preview { hash, files, .. } = consent_preview(&argv(&list), Path::new(NODE), p.path()).unwrap();
         assert_eq!(hash, p.hash(&list).unwrap());
         let script = ShownFile { path: SCRIPT.into(), text: "console.log(7)".into(), bytes: 14, truncated: false, binary: false };
         assert_eq!(files[0], script);
@@ -633,7 +667,7 @@ mod tests {
         assert_eq!(files.len(), 3);
         std::fs::write(p.root.parent().unwrap().join("evil.js"), "x").unwrap();
         let outside = consent_preview(&argv(&["node", "../evil.js"]), Path::new(NODE), p.path());
-        assert_eq!(outside.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(outside.err().unwrap().kind(), io::ErrorKind::PermissionDenied);
     }
 
     #[test]
@@ -643,7 +677,7 @@ mod tests {
         for name in &names {
             std::fs::write(p.root.join(name), "x".repeat(MAX_SHOWN_FILE)).unwrap();
         }
-        let (_, files) = consent_preview(&names, Path::new(NODE), p.path()).unwrap();
+        let files = consent_preview(&names, Path::new(NODE), p.path()).unwrap().files;
         assert_eq!(files.iter().map(|f| f.text.len()).sum::<usize>(), MAX_SHOWN_TOTAL);
         assert_eq!(files.iter().filter(|f| f.truncated).count(), 2);
     }
@@ -744,8 +778,8 @@ mod tests {
 
     /// The covered files relative to the project, with `/`.
     fn covered(p: &Proj, list: &[&str]) -> Vec<String> {
-        let (_, files) = consent_preview(&argv(list), Path::new(NODE), p.path()).unwrap();
-        files.into_iter().map(|file| file.path).collect()
+        let preview = consent_preview(&argv(list), Path::new(NODE), p.path()).unwrap();
+        preview.files.into_iter().map(|file| file.path).collect()
     }
 
     #[test]
@@ -795,6 +829,27 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_without_a_covered_file_is_told() {
+        let p = project();
+        write(&p, &[("tests/unit/a.test.js", "1"), ("data/repos.json", "[]"), ("asm/run.asm", "2"), ("card/index.js", "3")]);
+        let told = |list: &[&str]| {
+            let preview = consent_preview(&argv(list), Path::new(NODE), p.path()).unwrap();
+            (preview.files.into_iter().map(|file| file.path).collect::<Vec<_>>(), preview.uncovered_folders)
+        };
+        let (files, folders) = told(&["node", "--test", "tests", "--dir=./asm", "tests", "data/repos.json"]);
+        assert_eq!((files, folders), (vec!["data/repos.json".to_owned()], vec!["tests".to_owned(), "./asm".to_owned()]));
+        assert_eq!(told(&["node", "card", "missing", "--all"]), (vec!["card/index.js".to_owned()], vec![]));
+    }
+
+    #[test]
+    fn the_code_of_other_languages_is_covered_too() {
+        let p = project();
+        write(&p, &[("tools/prs/main.go", "1"), ("tools/prs/util.go", "2"), ("cards/run.zsh", "3"), ("cards/lib.zsh", "4")]);
+        assert_eq!(covered(&p, &["go", "run", "./tools/prs"]), ["tools/prs/main.go", "tools/prs/util.go"]);
+        assert_eq!(covered(&p, &["zsh", "cards/run.zsh"]), ["cards/run.zsh", "cards/lib.zsh"]);
+    }
+
+    #[test]
     fn code_beside_the_script_belongs_to_the_consent() {
         let p = project();
         let hash = || p.hash(&["node", SCRIPT]).unwrap();
@@ -825,6 +880,11 @@ mod tests {
             matches!(&refused, ScriptPathError::TooMany(_)) && refused.message().contains("folder of its own"),
             "{refused:?}"
         );
+        // Named as an argument: another folder for the script would not help.
+        write(&p, &[("loc/loc.py", "x")]);
+        let refused = script_files(&argv(&["python", "loc/loc.py", ".unimux/dashboard"]), p.path()).unwrap_err();
+        assert_eq!(refused, ScriptPathError::TooManyNamed(".unimux/dashboard".into()));
+        assert!(refused.message().contains("without an argument"));
     }
 
     // ---- hash

@@ -281,8 +281,12 @@ describe('pending approval cards', () => {
     await ask({ kind: 'plan', summary: 'x', details: '1. first\u202E \u26A0\uFE0F\n\n<!-- then push -->' });
     expect(card().querySelector('.markdown-preview')!.textContent).toContain('first<U+202E> \u26A0\uFE0F');
     expect(card().querySelector('pre')!.textContent).toContain('<!-- then push -->');
-    await ask({ requestId: 'r2', kind: 'plan', summary: 'x', details: '1. a < b' });
+    await ask({ requestId: 'r2', kind: 'plan', summary: 'x', details: '1. a < b [x] (y)' });
     expect(card('r2').querySelector('pre')).toBeNull();
+    for (const [i, link] of ['[docs](https://other.example "title")', '![x](https://other.example/x.png)', '- [docs]\n- [docs]: https://other.example'].entries()) {
+      await ask({ requestId: `link${i}`, kind: 'plan', summary: 'x', details: `Read ${link}` });
+      expect(card(`link${i}`).querySelector('pre')!.textContent).toContain(link);
+    }
   });
 
   it('asks to approve a plan and sends the note of a rejected one', async () => {

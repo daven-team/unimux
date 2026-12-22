@@ -168,6 +168,8 @@ export type ConsentRequest =
       interpreter: string;
       projectRoot: string;
       files: ConsentFile[];
+      /** The folders the command names, as it writes them, without any file that the consent covers. */
+      uncoveredFolders: string[];
     };
 
 /** One refresh script in Settings > Pulpit. */

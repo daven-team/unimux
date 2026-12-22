@@ -30,7 +30,7 @@ const file = (path: string, text: string, more: object = {}) => ({ path, text, b
 const question = (more: Partial<Question> = {}): Question => ({
   id: 'q', subject: 'card:a', reason: 'new', ownerLabel: 'Builder', cardId: 'a', cardTitle: 'Open PRs', everySeconds: 900,
   argv: ['node', '.unimux/dashboard/prs.js'], interpreter: 'C:\\Program Files\\nodejs\\node.exe', projectRoot: 'C:\\code\\shop',
-  files: [file('.unimux/dashboard/prs.js', 'console.log(7)')], ...more,
+  files: [file('.unimux/dashboard/prs.js', 'console.log(7)')], uncoveredFolders: [], ...more,
 });
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
@@ -91,6 +91,14 @@ describe('the consent dialog', () => {
     await mounted!.rerender(h(dialog.ConsentDialog, { request: question({ id: 'q9', argv: ['git', 'log'], files: [] }), onAnswer: () => undefined }));
     expect([text().includes(covered), text().includes(none)]).toEqual([false, true]);
     expect(await axeViolations(find('consent-dialog')!)).toEqual([]);
+  });
+
+  it('names the folders of the command that the consent does not cover, whatever files it covers', async () => {
+    const told = (folders: string) => en('Polecenie wskazuje foldery: {folders}. Zgoda nie obejmuje ich zawartości poza pokazanymi plikami: jej zmiana nie zapyta ponownie.', { folders });
+    await show(question());
+    expect(text()).not.toContain(told('').slice(0, 20));
+    await mounted!.rerender(h(dialog.ConsentDialog, { request: question({ id: 'q9', uncoveredFolders: ['tests', 'a\u202Eb'] }), onAnswer: () => undefined }));
+    expect(text()).toContain(told('tests, a<U+202E>b'));
   });
 
   it('has a tab for each file and says what is not shown', async () => {

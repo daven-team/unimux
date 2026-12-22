@@ -97,8 +97,8 @@ function ToolInput({ request }: RequestProps) {
   );
 }
 
-/** Markdown that draws nothing: HTML, comments and the targets of links. */
-const UNDRAWN = /<[!/a-z]|^\s*\[[^\]]+\]:/im;
+/** Markdown that draws nothing: HTML, comments and the targets and titles of links and images. */
+const UNDRAWN = /<[!/a-z]|\][(:]/i;
 
 function Plan({ request, cwd }: RequestProps) {
   const { tr } = useI18n();
