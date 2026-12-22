@@ -59,7 +59,7 @@
 /* The table keeps its height (up to 230 px) in a short window: the dialog body scrolls instead. The padding leaves room for the
    focus rings at its edges. */
 .grid-dialog-cells {
-  display: grid; flex-shrink: 0; grid-template-columns: 22px minmax(96px, 120px) 124px 112px minmax(140px, 1fr) minmax(90px, 130px) 58px;
+  display: grid; flex-shrink: 0; grid-template-columns: 22px minmax(96px, 120px) 124px 132px minmax(140px, 1fr) minmax(90px, 130px) 58px;
   align-items: center; gap: var(--space-3) var(--space-4); max-height: 230px; padding: var(--space-1) var(--space-2) var(--space-2) 0; overflow-y: auto;
 }
 .grid-dialog-cells-number { color: var(--text-secondary); font-size: var(--text-sm); font-variant-numeric: tabular-nums; text-align: right; }

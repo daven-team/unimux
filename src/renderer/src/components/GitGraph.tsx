@@ -30,6 +30,8 @@ export function GitGraph({ row, lanes }: { row: GraphRow; lanes: number }) {
     const fromDot = row.fromDot.includes(lane);
     // a lane that passed by the dot continues straight; one that starts at the dot leaves it towards its own column
     const passing = !fromDot || lane === row.col;
+    // The dot's parent already waits in a lane from above: that lane runs on beside the one that joins it here.
+    if (!passing && row.top[lane] === hash) lines.push(<line key={`p${lane}`} x1={x(lane)} y1={mid} x2={x(lane)} y2={GRAPH_ROW} stroke={color(lane)} />);
     lines.push(<line key={`b${lane}`} x1={passing ? x(lane) : x(row.col)} y1={mid} x2={x(lane)} y2={GRAPH_ROW} stroke={color(lane)} />);
   });
   const width = 12 + (Math.max(lanes, 1) - 1) * LANE;

@@ -145,7 +145,8 @@ export function InstallModal({ cli }: { cli: ProviderId }) {
     setSession(next);
   };
 
-  // A running install is never dismissed by accident: Esc and a press beside the window do nothing and there is no X until it ends.
+  // A running install is never dismissed by accident: Esc and a press beside the window do nothing until it ends, and the X
+  // asks first.
   const dismiss = () => { if (!getUi().install?.locked) closeInstall(); };
 
   const stop = async () => {
@@ -227,6 +228,7 @@ export function InstallModal({ cli }: { cli: ProviderId }) {
       open
       onClose={dismiss}
       dismissable={!locked}
+      onCloseButton={locked ? () => void stop() : undefined}
       title={title}
       size="lg"
       initialFocus="dialog"

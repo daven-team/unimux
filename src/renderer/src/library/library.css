@@ -49,7 +49,7 @@
 .lib-card.drop-before::after { top: calc(-1 * var(--space-2) - 1px); }
 .lib-card.drop-after::after { bottom: calc(-1 * var(--space-2) - 1px); }
 
-.lib-card-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: var(--control-h-sm); }
+.lib-card-head { container: lib-card-head / inline-size; display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: var(--control-h-sm); }
 .lib-card-kind { flex: none; color: var(--text-muted); }
 .lib-card[data-kind="prompt"] .lib-card-kind { color: var(--accent-text); }
 .lib-card-emoji { flex: none; font-size: var(--text-md); line-height: 1; }
@@ -65,6 +65,8 @@
 .lib-card-text mark { border-radius: var(--radius-xs); background: var(--accent-soft); color: var(--accent-text); }
 .lib-card-project { flex: none; }
 .lib-card-time { flex: none; color: var(--text-muted); font-size: var(--text-xs); white-space: nowrap; }
+/* In a narrow panel the name needs the room more than the age does. */
+@container lib-card-head (max-width: 240px) { .lib-card-time { display: none; } }
 
 /* The edit and pin buttons show on hover and focus; a pinned item keeps its pin. */
 .lib-card-edit,
@@ -162,10 +164,11 @@
 .lib-filters {
   flex: none;
   padding: 0 var(--space-5) var(--space-3);
-  overflow-x: auto;
-  scrollbar-width: none;
 }
-.lib-filters::-webkit-scrollbar { display: none; }
+/* Five filters do not fit one line of the default panel: separate pills that wrap, none of them cut off. */
+.lib-filters > [role] { display: flex; flex-wrap: wrap; gap: var(--space-2); height: auto; padding: 0; border: 0; border-radius: 0; background: transparent; }
+.lib-filters > [role] > button { height: calc(var(--control-h-sm) - var(--space-1)); }
+.lib-filters > [role] > button:not(.is-selected, :hover, :active) { background-color: var(--surface-field); }
 .lib-tags { display: flex; flex: none; flex-wrap: wrap; gap: var(--space-1); padding: 0 var(--space-5) var(--space-3); }
 .lib-tag { cursor: pointer; }
 .lib-tag:focus-visible { outline: none; box-shadow: var(--focus-ring); }

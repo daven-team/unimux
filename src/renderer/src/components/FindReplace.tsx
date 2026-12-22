@@ -114,8 +114,9 @@ export function FindReplaceModal({ projectId }: { projectId: string }) {
   const toggle = (path: string) => setClosed((previous) => { const next = new Set(previous); if (!next.delete(path)) next.add(path); return next; });
 
   // Esc closes the window also with text in the find field (a SearchField alone would clear it first): this runs before the
-  // field's own handler, and data-ui-own-escape leaves the key to it (ui/layers.ts).
-  const escapeCloses = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeModal(); } };
+  // field's own handler, and data-ui-own-escape leaves the key to it (ui/layers.ts). An Esc that
+  // ends an IME composition stays with the field.
+  const escapeCloses = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.nativeEvent.isComposing) { e.preventDefault(); e.stopPropagation(); closeModal(); } };
 
   return (
     <Dialog open onClose={closeModal} size="xl" title={`${tr('Znajdź i zamień w projekcie')} - ${project.name}`} testId="dialog-find-replace" className="find-replace" initialFocus={queryInput}>

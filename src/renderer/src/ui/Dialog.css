@@ -2,7 +2,7 @@
    xl 900 px come from --dialog-w-*; the panel never outgrows the window and its body scrolls. No motion. */
 .ui-dialog-scrim {
   position: fixed; inset: 0; z-index: var(--z-dialog);
-  display: flex; align-items: center; justify-content: center; padding: var(--space-8);
+  display: flex; align-items: center; justify-content: center; padding: calc(var(--titlebar) + var(--space-3)) var(--space-8);
   background: var(--surface-overlay);
 }
 .ui-dialog {
@@ -30,9 +30,11 @@
 }
 .ui-dialog__close { margin: calc(var(--space-2) * -1) calc(var(--space-2) * -1) calc(var(--space-2) * -1) 0; }
 .ui-dialog__body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: var(--space-6); }
+/* Above a footer part of the padding stays in place, so scrolled content ends before the buttons, not at them. */
+.ui-dialog__body:where(:has(+ .ui-dialog__footer)) { padding-bottom: var(--space-2); }
 .ui-dialog__footer {
   display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-4); flex: none;
-  padding: 0 var(--space-6) var(--space-6);
+  padding: var(--space-5) var(--space-6) var(--space-6);
 }
 
 /* ConfirmDialog: the message in the body. */

@@ -36,6 +36,19 @@ async function connectSshCells(app, label) {
   await app.evaluate(`${visibleSshCells}.forEach((c) => c.querySelector(${js(tid('ssh-card-connect'))})?.click()), true`);
 }
 
+/** Tasks of the Agents grid for the team panel: the coordinator gave them to the two other agents. None is queued, so nothing is sent. */
+async function seedTeam(app) {
+  await updateState(app, `(st) => {
+    const ago = (minutes) => Date.now() - minutes * 60000;
+    const task = (id, cellId, title, status, extra) => ({ id, projectId: 'atlas', cellId, fromCellId: 'readme-claude-coordinator', title, prompt: 'Read the plan in docs/plan.md and do this part of it. Report what you changed and which tests ran.', status, delivery: 'native', createdAt: ago(24), updatedAt: ago(6), ...extra });
+    return { ...st, automation: { ...st.automation, tasks: [
+      task('tour-t1', 'readme-claude-frontend', 'Filter bar on the catalog page', 'in_progress'),
+      task('tour-t2', 'readme-codex-review', 'Review the price formatting', 'blocked', { blockedReason: 'Should a negative price be an error or a zero?' }),
+      task('tour-t3', 'readme-claude-frontend', 'Read the category helper', 'completed', { result: { summary: 'categories() returns a sorted list without duplicates.', files: ['src/catalog.mjs'], tests: ['node --test: 4 passed'] } }),
+    ] } };
+  }`);
+}
+
 /** Closes the Library column (1.3.0: notes and prompts in one panel; the 1.2.8 flags follow it as setLibraryOpen writes them). */
 const closeLibrary = (app) => updateState(app, '(st) => ({ ...st, libraryOpen: false, notesOpen: false, snippetsOpen: false })');
 
@@ -222,7 +235,8 @@ export const SCREENS = [
     async open(app) {
       await gitMenu(app, tid('git-menu-publish'));
       await app.until(has(tid('dialog-git-publish')), 'publish dialog');
-      await sleep(800);
+      await app.until(`!${q(`${tid('dialog-git-publish')} .ui-spinner`)}`, 'the answer about the GitHub sign-in', 15000);
+      await sleep(300);
     },
     async close(app) { await app.key('Escape'); await backToProjects(app); },
   },
@@ -492,6 +506,65 @@ export const SCREENS = [
       await setUi(app, `{ modal: { kind: 'changelog' } }`);
       await app.until(has(tid('dialog-changelog')), 'changelog');
       await sleep(1000);
+    },
+  },
+  // ── the other restyled screens of 1.3.0 ──
+  {
+    name: 'find-replace', mode: 'cli',
+    async open(app) {
+      await setUi(app, `{ modal: { kind: 'search', projectId: 'atlas' } }`);
+      await app.until(has(tid('dialog-find-replace')), 'find and replace');
+      await app.setValue(tid('find-query'), 'product');
+      await app.setValue(tid('find-replacement'), 'item');
+      await app.until(`${count(tid('find-match'))} > 0 && !${q(tid('find-rerun'))}.disabled`, 'the matches', 20000);
+      await sleep(300);
+    },
+  },
+  {
+    name: 'project-editor', mode: 'cli',
+    async open(app) {
+      await setUi(app, `{ modal: { kind: 'project', projectId: 'atlas' } }`);
+      await app.until(has(tid('dialog-project')), 'project editor');
+    },
+  },
+  {
+    name: 'history', mode: 'cli',
+    async open(app) {
+      await setUi(app, `{ modal: { kind: 'history', projectId: 'atlas' } }`);
+      await app.until(has(tid('dialog-history')), 'history');
+      await sleep(1500);
+    },
+  },
+  {
+    name: 'agent-prompt', mode: 'cli',
+    async open(app) {
+      await setUi(app, `{ modal: { kind: 'agentPrompt', tabId: 'agents' } }`);
+      await app.until(has(tidStart('agent-prompt-row-')), 'the agents to prompt');
+    },
+  },
+  {
+    name: 'team-task', mode: 'cli',
+    async open(app) {
+      await seedTeam(app);
+      if (!(await app.evaluate(has(tid('team-panel'))))) await app.click(tid('team-toggle'));
+      await app.until(has(tidStart('team-task-')), 'team tasks');
+      if (!(await app.evaluate(has(tid('team-detail'))))) await app.click(tidStart('team-task-'));
+      await app.until(has(tid('team-detail')), 'the open task');
+      await app.parkMouse();
+    },
+    async close(app) {
+      if (await app.evaluate(has(tid('team-panel')))) await app.click(tid('team-toggle'));
+      await updateState(app, `(st) => ({ ...st, automation: { ...st.automation, tasks: [] } })`);
+    },
+  },
+  {
+    name: 'ssh-host-editor', mode: 'cli',
+    async open(app) {
+      await openSsh(app, 'hosts');
+      await app.until(has(tid('ssh-host-edit')), 'host cards');
+      await app.evaluate(`${q(tid('ssh-host-edit'))}.click(), true`);
+      await app.until(has(`${tid('ssh-detail')} [data-field=label]`), 'host editor');
+      await app.parkMouse();
     },
   },
 ];

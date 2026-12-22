@@ -4,6 +4,7 @@
    no specificity, so nothing else changes. */
 .markdown-preview { zoom: var(--file-zoom, 1); }
 .markdown-preview-scroll { flex: 1; min-height: 0; overflow: auto; background: var(--surface-card); color: var(--text-primary); outline: none; }
+.markdown-preview-scroll:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .markdown-preview {
   --md-size: var(--text-lg);
   max-width: 920px; margin: 0 auto; padding: calc(var(--space-6) * 2) clamp(var(--space-8), 5vw, calc(var(--space-6) * 4)) calc(var(--space-7) * 4);

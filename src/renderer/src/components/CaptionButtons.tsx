@@ -129,7 +129,7 @@ function CaptionLayer() {
         hover[b] = fadeValue(f, t);
         if (t < f.start + f.duration) running = true;
       }
-      paintCaption(ctx, layout, { hover, pressed: pointer.pressed, maximized }, { originX: 0, originY: 0, width: el.width, height: el.height, windows11 });
+      paintCaption(ctx, layout, { hover, pressed: pointer.pressed, maximized }, { originX: 0, originY: 0, width: el.width, height: el.height, windows11, line: Math.max(1, Math.floor(size.cssScale)) }); // the border of the title bar: 1 CSS px, snapped down
       frame.current = running ? requestAnimationFrame(draw) : 0;
     };
     cancelAnimationFrame(frame.current);

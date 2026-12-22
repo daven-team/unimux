@@ -77,6 +77,14 @@ const HT_TOPRIGHT = 14;
 const manifest = JSON.parse(readFileSync(join(L.FIXTURES, 'manifest.json'), 'utf8'));
 const CLIENT = Object.fromEntries(Object.entries(manifest.scales).map(([p, v]) => [p, v.client[0]]));
 const CLIENT_H = Object.fromEntries(Object.entries(manifest.scales).map(([p, v]) => [p, v.client[1]]));
+/** 1.3.0: the bottom line of the title bar runs on under the buttons (1.1.4's overlay covered it). It is not part of them: both
+ * images get their background there. */
+const withoutLine = (img, scale, bg) => {
+  const data = Buffer.from(img.data);
+  const bottom = Math.round(36 * scale);
+  for (let y = bottom - Math.max(1, Math.floor(scale)); y < bottom; y++) for (let x = 0; x < img.width; x++) for (let k = 0; k < 3; k++) data[(y * img.width + x) * 4 + k] = bg[k];
+  return { ...img, data };
+};
 const cropOf = (scale) => ({ w: Math.round(160 * scale), h: Math.round(40 * scale) });
 const NAMES = {
   min: ['Minimalizuj', 'Minimize', 'Minimieren', 'Minimizar', 'Réduire', 'Minimizar'],
@@ -162,7 +170,7 @@ async function runScale(wc, percent) {
     const run = await launch(scratch);
     child = run.child;
     const { page } = run;
-    await waitFor(page, `!!(document.querySelector(${js(tid('caption-canvas'))}) && document.querySelector(${js(tid('titlebar'))}))`, 60000, 'caption canvas and title bar');
+    await waitFor(page, `!!(document.querySelector(${js(tid('caption-canvas'))}) && document.querySelector(${js(`${tid('titlebar')}, .language-titlebar`)}))`, 60000, 'caption canvas and title bar');
     const win = await L.findAppWindow(wc, child.pid);
     await assertOffscreen(wc, win.hwnd, 'the app window');
     // The native layout exists without the page's help (laid out from the client rect and the DPI at creation).
@@ -204,12 +212,13 @@ async function runScale(wc, percent) {
       await sleep(400); // the 150 ms hover fade and a frame
       const ours = await grab();
       const refImg = L.readPng(join(L.FIXTURES, String(percent), `${state}.png`));
-      const d = L.diffForeground(ours, refImg, OUR_BG, REF_BG, CHANNEL_TOLERANCE);
+      const [a0, b0] = [withoutLine(ours, scale, OUR_BG), withoutLine(refImg, scale, REF_BG)];
+      const d = L.diffForeground(a0, b0, OUR_BG, REF_BG, CHANNEL_TOLERANCE);
       let glyphOk = true;
       let glyphDetail = '';
       if (glyph) {
-        const a = L.glyphBox(container(ours), OUR_BG);
-        const b = L.glyphBox(container(refImg), REF_BG);
+        const a = L.glyphBox(container(a0), OUR_BG);
+        const b = L.glyphBox(container(b0), REF_BG);
         glyphOk = JSON.stringify(a) === JSON.stringify(b);
         glyphDetail = `, glyphs ${JSON.stringify(a)} vs ${JSON.stringify(b)}`;
       }
@@ -438,7 +447,7 @@ async function detachedCheck(wc, percent) {
     const refImg = L.readPng(join(L.FIXTURES, String(percent), 'idle.png'));
     // The detached page's own title bar differs from the first-run one left of the buttons: compare the 137 DIP container.
     const cut = (i) => L.crop(i, i.width - Math.round(137 * scale), 0, Math.round(137 * scale), i.height);
-    const d = L.diffForeground(cut(ours), cut(refImg), OUR_BG, REF_BG, CHANNEL_TOLERANCE);
+    const d = L.diffForeground(cut(withoutLine(ours, scale, OUR_BG)), cut(withoutLine(refImg, scale, REF_BG)), OUR_BG, REF_BG, CHANNEL_TOLERANCE);
     L.writePng(join(shots, `detached-${percent}-idle.png`), ours);
     check(`${tag}: no title bar, buttons match 1.1.4, page agrees with the native layout`, probe.decorated === false && probe.visible && probe.pageMatches === true && d.ratio <= MAX_RATIO, `${(d.ratio * 100).toFixed(2)} % differing, area ${JSON.stringify(probe.area)}`);
     await compareHitMap(wc, r, percent, tag);

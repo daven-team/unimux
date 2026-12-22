@@ -101,7 +101,7 @@ function stuckWords(stuck: Stuck, task: AgentTask, now: number, tr: Tr): { label
 }
 function StuckTag({ stuck, task, now, tr }: { stuck: Stuck; task: AgentTask; now: number; tr: Tr }) {
   const { label, hint } = stuckWords(stuck, task, now, tr);
-  return <Badge testId="team-stuck-tag" data-state={stuck.kind} tone={stuck.kind === 'waiting' ? 'accent' : 'danger'} className="team-stuck-tag" title={hint}><StatusMark kind={stuckMarks[stuck.kind]} />{label}</Badge>;
+  return <Badge testId="team-stuck-tag" data-state={stuck.kind} tone={stuck.kind === 'waiting' ? 'accent' : 'danger'} className={cx('team-stuck-tag', stuck.kind !== 'waiting' && 'is-down')} title={hint}><StatusMark kind={stuckMarks[stuck.kind]} />{label}</Badge>;
 }
 
 const clock = (at: number, language: string) => {
@@ -642,7 +642,7 @@ function AgentsView({ ctx, info, runtime, tasks, projectId, exits }: { ctx: Ctx;
           // or needing a restart (the full sentence in its tooltip); no badge without a role: the role menu says "Bez roli".
           meta={<>
             <CellCost cell={cell} compact />
-            <span data-testid={`team-run-${cell.id}`} data-state={ended ? 'ended' : never ? 'never-started' : status} className={cx('team-agent-run', ended && 'is-ended')} title={runTitle}>{runtime || ended || never ? <><StatusMark kind={runKind} />{runText}</> : '…'}</span>
+            <span data-testid={`team-run-${cell.id}`} data-state={ended ? 'ended' : never ? 'never-started' : status} className={cx('team-agent-run', ended && 'is-ended', !ended && never && 'is-never')} title={runTitle}>{runtime || ended || never ? <><StatusMark kind={runKind} />{runText}</> : '…'}</span>
             <span className="team-agent-mcp">{cell.role && <Badge testId={`team-mcp-${cell.id}`} dot tone={mcp} role="img" title={mcpTitle} aria-label={mcpTitle}>MCP</Badge>}</span>
           </>}
           actions={<>

@@ -146,7 +146,8 @@ export function collectColours(rootSelector, skipSelector) {
     }
     if (cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0) add('outline-color', cs.outlineColor);
     if (el instanceof SVGElement && SHAPES.has(el.tagName.toLowerCase())) {
-      if (cs.fill && cs.fill !== 'none') add('fill', cs.fill);
+      // A straight line has no inside: its fill (black unless set) never paints.
+      if (el.tagName.toLowerCase() !== 'line' && cs.fill && cs.fill !== 'none') add('fill', cs.fill);
       if (cs.stroke && cs.stroke !== 'none' && parseFloat(cs.strokeWidth) > 0) add('stroke', cs.stroke);
     }
   }

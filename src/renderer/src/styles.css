@@ -61,6 +61,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* ── grid ──────────────────────────────────────────────────────────────── */
 .term-host { width: 100%; height: 100%; }
 .term-host .xterm { height: 100%; }
+/* xterm paints its viewport black: it shows as a strip under the last whole row, also in the sign-in and install dialogs. */
+.term-host .xterm .xterm-viewport { background: var(--term-bg, var(--surface-card)); }
 /* xterm 6's scrollbar (VS Code's scrollable element) as in VS Code's terminal: a thin thumb at the right edge of the 14 px gutter
    the fit keeps free (FitAddon reserves it), so it never covers text. xterm reveals it whenever the buffer scrolls, which in an
    agent cell meant at every line of output: it shows only while the pointer is over the terminal (a wheel turn included) or
@@ -88,13 +90,14 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .rcolumn > .rpanel, .rcolumn > .panel-failed { width: auto; flex: 1 1 0; min-height: 0; border-left: 0; overflow: hidden; }
 /* ── the note editor ── */
 .note-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.note-editor-head { display: flex; align-items: center; gap: 4px; padding: 0 8px 6px 6px; }
-.note-name { flex: 1; min-width: 0; height: 26px; border: 1px solid transparent; border-radius: 4px; background: transparent; padding: 0 6px; outline: none; font-size: 13px; color: var(--text); }
-.note-name:hover { border-color: var(--border); }
-.note-name:focus { border-color: #2b5a99; }
-.note-text { flex: 1; min-height: 0; resize: none; margin: 0 10px; padding: 8px; border: 1px solid var(--border); border-radius: 4px; background: transparent; outline: none; color: var(--text); font: inherit; font-size: 12.5px; line-height: 1.5; }
-.note-text:focus { border-color: #2b5a99; }
-.note-editor-foot { min-height: 22px; padding: 4px 12px; font-size: 11px; }
+.note-editor-head { display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-4) var(--space-3); }
+.note-name {
+  flex: 1; min-width: 0; height: var(--control-h-md); padding: 0 var(--space-3); border: 1px solid transparent; border-radius: var(--radius-sm); outline: none;
+  background: transparent; color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); font-weight: var(--weight-semibold);
+}
+.note-name:hover { border-color: var(--border-subtle); }
+.note-name:focus { border-color: var(--accent); }
+.note-editor-foot { min-height: 22px; padding: var(--space-3) var(--space-5); font-size: var(--text-xs); }
 
 /* ── overlays ──────────────────────────────────────────────────────────── */
 .overlay { position: fixed; inset: 0; background: #0009; display: flex; align-items: flex-start; justify-content: center; padding-top: 9vh; z-index: 50; }
@@ -133,17 +136,20 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .legend .kbd { justify-self: start; padding: 1px 6px; color: var(--text-2); background: var(--bg-2); }
 
 /* ── form controls ──────────────────────────────────────────────────────── */
+/* The native checkbox (task lists in Markdown), drawn like ui/Checkbox. The check is a mask, so it takes a token colour. */
 input[type='checkbox'] {
-  appearance: none; -webkit-appearance: none; margin: 0; flex: none;
-  width: 16px; height: 16px; border-radius: 5px; border: 1px solid #3a3a3a; background: #0f0f10;
-  display: inline-grid; place-content: center; cursor: pointer; vertical-align: middle;
-  transition: background .12s, border-color .12s, box-shadow .12s;
+  appearance: none; -webkit-appearance: none; box-sizing: border-box; margin: 0; flex: none;
+  width: var(--checkbox-size); height: var(--checkbox-size); border: 1px solid var(--text-muted); border-radius: var(--radius-xs); background: var(--surface-field);
+  color: var(--text-primary); display: inline-grid; place-content: center; cursor: pointer; vertical-align: middle;
+  transition: background-color var(--dur-fast) var(--ease-standard), border-color var(--dur-fast) var(--ease-standard);
 }
-input[type='checkbox']:hover { border-color: #555; }
-input[type='checkbox']:focus-visible { outline: none; box-shadow: 0 0 0 3px #3b82f633; }
-input[type='checkbox']:checked {
-  background: #3b82f6 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E") center / 12px no-repeat;
-  border-color: #3b82f6;
+input[type='checkbox']:disabled { cursor: default; }
+input[type='checkbox']:hover:not(:disabled) { border-color: var(--text-secondary); }
+input[type='checkbox']:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; box-shadow: var(--focus-ring); }
+input[type='checkbox']:checked, input[type='checkbox']:checked:hover:not(:disabled) { border-color: var(--accent); background: var(--accent); }
+input[type='checkbox']:checked::before {
+  content: ""; width: var(--icon-sm); height: var(--icon-sm); background: var(--text-on-accent);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 select.select {
   appearance: none; -webkit-appearance: none; padding-right: 26px; cursor: pointer;

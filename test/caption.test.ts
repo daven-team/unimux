@@ -74,10 +74,10 @@ describe('caption painting (W1)', () => {
     };
     return ctx;
   };
-  const paint = (state: { hover?: Partial<Record<CaptionButton, number>>; pressed?: CaptionButton; maximized?: boolean }) => {
+  const paint = (state: { hover?: Partial<Record<CaptionButton, number>>; pressed?: CaptionButton; maximized?: boolean }, line?: number) => {
     const layout = captionLayout({ scale: 1, clientWidth: 1100, maximized: !!state.maximized });
     const ctx = recorder();
-    paintCaption(ctx, layout, { hover: {}, pressed: null, maximized: false, ...state }, { originX: 0, originY: 0, width: 1100, height: 40, windows11: true });
+    paintCaption(ctx, layout, { hover: {}, pressed: null, maximized: false, ...state }, { originX: 0, originY: 0, width: 1100, height: 40, windows11: true, line });
     return ctx.fills;
   };
 
@@ -86,6 +86,11 @@ describe('caption painting (W1)', () => {
     expect(fills[0]).toEqual({ style: '#131416', x: 963, y: 1, w: 137, h: 35 });
     expect(fills.some((f) => f.style === '#8a8a8a')).toBe(true);
     for (const f of fills) expect(f.x).toBeGreaterThanOrEqual(963);
+  });
+
+  it('leaves the bottom line of the title bar to the page, except under a hover fill', () => {
+    expect(paint({}, 1)[0]).toEqual({ style: '#131416', x: 963, y: 1, w: 137, h: 34 });
+    expect(paint({ hover: { close: 1 } }, 1).some((f) => f.x === 1055 && f.y === 1 && f.h === 35)).toBe(true);
   });
 
   it('paints the close hover red with a white cross, the other buttons a light fill', () => {

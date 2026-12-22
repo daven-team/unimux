@@ -29,6 +29,16 @@ describe('Dialog', () => {
     expect(await axeViolations(document.body)).toEqual([]);
     await m.unmount();
   });
+  it('keeps its X with an action of its own when not dismissable', async () => {
+    const onClose = vi.fn();
+    const onCloseButton = vi.fn();
+    const m = await mount(h(ui.Dialog, { open: true, onClose, onCloseButton, title: 'X', dismissable: false, testId: 'dialog-asks' }, h('button', null, 'b')));
+    await press(document.activeElement!, 'Escape');
+    expect(onCloseButton).not.toHaveBeenCalled();
+    (document.querySelector('[data-testid="dialog-asks-close"]') as HTMLButtonElement).click();
+    expect([onCloseButton.mock.calls.length, onClose.mock.calls.length]).toEqual([1, 0]);
+    await m.unmount();
+  });
   it('ignores Esc and the scrim when not dismissable', async () => {
     const onClose = vi.fn();
     const m = await mount(h(ui.Dialog, { open: true, onClose, title: 'X', dismissable: false, testId: 'dialog-fixed' }, h('button', null, 'b')));

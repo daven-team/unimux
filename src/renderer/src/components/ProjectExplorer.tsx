@@ -6,7 +6,6 @@ import { focusFileEditor, openFile, treeOpen } from '../files';
 import { openBesideGrid } from '../splitView';
 import { Button } from '../ui/Button';
 import { openMenu, openMenuAt } from '../ui/ContextMenu';
-import { cx } from '../ui/cx';
 import { IconButton } from '../ui/IconButton';
 import { PanelToolbar } from '../ui/Panel';
 import { useHoldBusy } from '../ui/Spinner';
@@ -598,7 +597,7 @@ export function ProjectExplorer({ project }: { project: Project }) {
         <div data-testid="explorer-actions" className="explorer-head-actions">
           <IconButton testId="explorer-new-file" icon="file-plus" size="sm" label={tr('Nowy plik')} onClick={() => void createEntry(project.id, targetDirectory(project.id), 'file')} />
           <IconButton testId="explorer-new-folder" icon="folder-plus" size="sm" label={tr('Nowy folder')} onClick={() => void createEntry(project.id, targetDirectory(project.id), 'directory')} />
-          <IconButton testId="explorer-refresh" icon="refresh" size="sm" className={cx('ui-refresh-icon', spinning && 'is-spinning')} label={tr('Odśwież pliki')} onClick={reload} />
+          <IconButton testId="explorer-refresh" icon="refresh" size="sm" spinning={spinning} label={tr('Odśwież pliki')} onClick={reload} />
           <IconButton testId="explorer-more" icon="more-horizontal" size="sm" label={actionsLabel} aria-haspopup="menu" onClick={moreActions} />
         </div>
       </PanelToolbar>

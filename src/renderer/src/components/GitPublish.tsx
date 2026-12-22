@@ -278,7 +278,7 @@ function PublishDialog({ projectId, defaultName, branch, opts, onClose, onChange
         <div className="gh-publish-visibility">
           <span className="gh-publish-label" aria-hidden="true">{tr('Widoczność')}</span>
           <SegmentedControl
-            ariaLabel={tr('Widoczność')} value={isPrivate ? 'private' : 'public'} onChange={(value) => { if (!busy) setIsPrivate(value === 'private'); }}
+            ariaLabel={tr('Widoczność')} value={isPrivate ? 'private' : 'public'} disabled={busy} onChange={(value) => setIsPrivate(value === 'private')}
             options={[{ value: 'private', label: tr('Prywatne repozytorium') }, { value: 'public', label: tr('Publiczne repozytorium') }]}
           />
           <span className="gh-publish-small" role="status">{isPrivate ? tr('Widzisz je tylko Ty i osoby, które zaprosisz.') : tr('Każdy w internecie może je zobaczyć.')}</span>

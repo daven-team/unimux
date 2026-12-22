@@ -4,6 +4,7 @@ import { ICON_SIZE } from './Button';
 import type { IconName } from './icons/registry';
 import type { CommonProps, Size } from './types';
 import { cx } from './cx';
+import './Spinner.css';
 import './IconButton.css';
 
 type NativeButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'type' | 'className' | 'style' | 'children' | 'title' | 'disabled' | 'onClick' | 'aria-label' | 'aria-pressed'>;
@@ -16,13 +17,15 @@ export type IconButtonProps = CommonProps & NativeButtonProps & {
   variant?: 'ghost' | 'secondary' | 'danger';
   /** A toggle button: renders aria-pressed and the pressed look. */
   pressed?: boolean;
+  /** For a refresh button: its arrow turns while true (the same mark as RefreshIcon). Leave it out for other buttons. */
+  spinning?: boolean;
   disabled?: boolean;
   onClick?: (e: MouseEvent<HTMLButtonElement>) => void;
   ref?: Ref<HTMLButtonElement>;
 };
 
 /** A square button with one icon; `label` names it for screen readers and shows as its tooltip. */
-export function IconButton({ icon, label, size = 'md', variant = 'ghost', pressed, disabled = false, onClick, testId, className, ref, ...rest }: IconButtonProps) {
+export function IconButton({ icon, label, size = 'md', variant = 'ghost', pressed, spinning, disabled = false, onClick, testId, className, ref, ...rest }: IconButtonProps) {
   return (
     <button
       {...rest}
@@ -36,7 +39,11 @@ export function IconButton({ icon, label, size = 'md', variant = 'ghost', presse
       data-testid={testId}
       onClick={onClick}
     >
-      <Icon name={icon} size={ICON_SIZE[size]} />
+      {spinning === undefined ? <Icon name={icon} size={ICON_SIZE[size]} /> : (
+        <span data-testid="refresh-icon" data-state={spinning ? 'spinning' : undefined} className={cx('ui-refresh-icon', spinning && 'is-spinning')} aria-hidden="true">
+          <Icon name={icon} size={ICON_SIZE[size]} />
+        </span>
+      )}
     </button>
   );
 }

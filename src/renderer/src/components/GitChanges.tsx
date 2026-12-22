@@ -190,7 +190,7 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
 
   return (
     <section data-testid="git-changes" data-state={open ? 'open' : 'collapsed'} className={`git-changes ${open ? '' : 'collapsed'}`} aria-label={tr('Zmiany')}>
-      <div data-testid="git-changes-head" className="git-pane-head with-branch" onClick={onToggle}>
+      <div data-testid="git-changes-head" className="git-pane-head with-branch is-toggle" onClick={onToggle}>
         <Button variant="ghost" size="sm" icon={open ? 'chevron-down' : 'chevron-right'} className="git-pane-toggle" aria-expanded={open}>{tr('Zmiany')}</Button>
         <span className="git-pane-actions" onClick={(e) => e.stopPropagation()}>
           {/* Only with the section open: the message it commits (or asks for) is in the box below. */}

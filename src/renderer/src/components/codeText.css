@@ -3,7 +3,7 @@
 .text-code-editor:focus-within { border-color: var(--accent); }
 .text-code-editor .cm-editor { height: 100%; }
 .text-code-editor.loading { background: transparent; }
-.note-editor .text-code-editor { flex: 1; margin: 0 var(--space-4); }
+.note-editor .text-code-editor { flex: 1; margin: 0 var(--space-5); }
 
 /* Snippet variables: {{name}} and {{name:default}}. */
 .snip-var { color: var(--syntax-literal); background: var(--surface-active); border-radius: var(--radius-xs); box-shadow: 0 0 0 1px var(--border-subtle); }
@@ -23,9 +23,9 @@
 .code-hl .tok-invalid { color: var(--syntax-invalid); }
 
 /* The toolbar of an open note: its language and the Markdown preview toggle. */
-.note-editor-tools { display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-4) var(--space-3); }
-.note-editor-tools .note-language { height: var(--control-h-sm); min-width: 0; max-width: 150px; padding: 0 var(--space-4); font-size: var(--text-sm); }
-.note-preview { flex: 1; min-height: 0; margin: 0 var(--space-4); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); overflow: hidden; display: flex; flex-direction: column; }
+.note-editor-tools { display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-5) var(--space-3); }
+.note-editor-tools .note-language { height: var(--control-h-sm); min-width: 0; min-height: 0; max-width: 150px; padding: 0 var(--space-4); font-size: var(--text-sm); }
+.note-preview { flex: 1; min-height: 0; margin: 0 var(--space-5); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); overflow: hidden; display: flex; flex-direction: column; }
 .note-preview .markdown-preview-host { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
 /* The panel is narrow: smaller headings, and long lines of code wrap instead of scrolling sideways. */
 .note-preview .markdown-preview { --md-size: var(--text-md); padding: var(--space-5) var(--space-6) calc(var(--space-7) * 2); line-height: 1.65; }

@@ -60,7 +60,7 @@ export function SearchField({ value, onChange, placeholder, onClear, autoFocus, 
         data-ui-own-escape={value !== '' ? '' : undefined}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Escape' && value !== '') {
+          if (e.key === 'Escape' && !e.nativeEvent.isComposing && value !== '') {
             e.preventDefault();
             e.stopPropagation();
             clear();

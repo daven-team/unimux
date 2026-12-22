@@ -122,8 +122,9 @@ html[data-window-shown='false'] .ssh-mark.active::after { animation-play-state: 
   .ssh-phases { gap: var(--space-2); padding: var(--space-5) var(--space-6); }
   .ssh-phase, .ssh-panel-status-text strong { font-size: var(--text-md); }
   .ssh-panel-status { padding: var(--space-5) var(--space-6); }
+  .ssh-connect-prompt { padding: var(--space-5) var(--space-6); }
   .ssh-connect-log { max-height: 220px; padding: var(--space-4) var(--space-6); }
-  .ssh-connect-actions { padding: var(--space-4) var(--space-5); }
+  .ssh-connect-actions { padding: var(--space-4) var(--space-6); }
 }
 /* A host key or login question needs the room in a grid cell: the checklist steps aside while it is open (the status line stays). */
 @container (max-height: 520px) {

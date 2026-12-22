@@ -3,7 +3,7 @@
 .ssh-dim, .ssh-card-text, .ssh-card-hint { color: var(--text-secondary); }
 .ssh-card-text, .ssh-card-hint { margin: 0; font-size: var(--text-sm); line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
 .ssh-error { color: var(--status-danger); font-size: var(--text-sm); }
-.ssh-fingerprint { color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-sm); overflow-wrap: anywhere; user-select: text; }
+.ssh-fingerprint { color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.45; overflow-wrap: anywhere; user-select: text; }
 .ssh-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 .ssh-actions > .grow { flex: 1; min-width: 0; }
 .ssh-row { display: flex; align-items: flex-start; gap: var(--space-4); }

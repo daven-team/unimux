@@ -5,8 +5,9 @@
 .providers-group { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
 .providers-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4); }
 .providers-title { margin: 0; color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-semibold); }
-.providers-tools { flex: 0 1 auto; justify-content: flex-end; }
-.providers-search { flex: 0 1 240px; }
+.providers-actions.providers-tools { flex: 1 1 0; flex-wrap: nowrap; justify-content: flex-end; min-width: 0; }
+.providers-tools > .ui-button { flex: none; }
+.providers-search { flex: 0 1 240px; min-width: 120px; }
 .providers-loading { display: flex; flex-direction: column; gap: var(--space-5); }
 
 /* The switch of a row is a state, not a shortcut: it shows without hovering the row. */

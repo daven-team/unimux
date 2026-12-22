@@ -17,6 +17,10 @@
   .terminal-cell .cell-head .cell-meta > .cell-meta-item.context-meter { display: inline-flex; }
   .terminal-cell .context-meter .context-bar { display: none; }
 }
+/* No room even for the number: it goes instead of being cut in the middle (the name of the cell needs what is left). */
+@container cell-meta (max-width: 31px) {
+  .terminal-cell .cell-head .cell-meta > .cell-meta-item.context-meter { display: none; }
+}
 
 .terminal-cell .context-meter[data-state='warn'] { color: var(--status-warning); }
 .terminal-cell .context-meter[data-state='high'] { color: var(--status-danger); }
