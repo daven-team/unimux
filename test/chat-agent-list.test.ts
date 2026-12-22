@@ -53,7 +53,7 @@ describe('agent directory', () => {
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
-let React: any; let store: any; let ui: any; let files: any; let split: any; let Main: any; let List: any; let Tabs: any;
+let React: any; let store: any; let ui: any; let files: any; let split: any; let Main: any; let List: any; let Tabs: any; let openAgentDraft: any;
 let mounted: Mounted;
 const listeners: Record<string, Array<(change: any) => void>> = {};
 const start = vi.fn(); const visible = vi.fn(); const read = vi.fn(); const send = vi.fn();
@@ -86,6 +86,7 @@ beforeAll(async () => {
   ({ AgentMain: Main } = await load('agent/AgentMain'));
   ({ AgentList: List } = await load('agent/AgentList'));
   ({ AgentStripTabs: Tabs } = await load('agent/AgentStripTabs'));
+  ({ openAgentDraft } = await load('agent/threadStore'));
   await (await load('features')).loadFeatures();
 });
 
@@ -310,5 +311,50 @@ describe('chat view', () => {
     expect(terms().map(([name]) => name)).toEqual(['Agent', 'Permissions']);
     await click(q('chat-panel-toggle'));
     expect(q('chat-right-panel')).toBeNull();
+  });
+});
+
+describe('a chat opened with a prepared message', () => {
+  const field = () => q('chat-composer') as HTMLTextAreaElement;
+  const setMode = (appMode: string) => act(async () => { store.update((s: any) => ({ ...s, settings: { ...s.settings, appMode } })); });
+
+  it('shows the thread with the text in the composer, unsent, the caret at its end', async () => {
+    await have(t('a', { projectId: 'q' }));
+    await setMode('cli');
+    await act(() => openAgentDraft({ threadId: 'a' }, 'Refresh the card'));
+    expect(store.getS()).toMatchObject({ activeProjectId: 'q', settings: { appMode: 'agent' } });
+    expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: 'a', composerSeed: null });
+    expect(field().value).toBe('Refresh the card');
+    expect(document.activeElement).toBe(field());
+    expect([field().selectionStart, field().selectionEnd]).toEqual([16, 16]);
+    expect(send).not.toHaveBeenCalled();
+    await press(field(), 'Enter');
+    expect(send).toHaveBeenCalledWith('a', { text: 'Refresh the card', attachments: [] }, 'queue');
+  });
+
+  it('gives the text to the thread on the screen, also when it is there already', async () => {
+    await have(t('a'));
+    await act(async () => { ui.openThread('a'); });
+    for (let i = 0; i < 2; i += 1) {
+      await act(() => openAgentDraft({ agentRef: 'builtin:claude', projectId: 'p' }, 'same'));
+      expect([field().value, field().selectionStart, ui.useAgentUi.getState().composerSeed]).toEqual(['same', 4, null]);
+      field().blur();
+    }
+  });
+
+  it('opens a draft in the project of the agent and starts nothing', async () => {
+    await act(() => openAgentDraft({ agentRef: 'builtin:claude', projectId: 'q' }, 'hi'));
+    expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: null, draft: { agentRef: 'builtin:claude', projectId: 'q' }, composerSeed: null });
+    expect(store.getS().activeProjectId).toBe('q');
+    expect(field().value).toBe('hi');
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('moves nothing when the thread or the project is gone', async () => {
+    await setMode('cli');
+    await expect(openAgentDraft({ threadId: 'gone' }, 'x')).rejects.toThrow('unknown thread');
+    await expect(openAgentDraft({ agentRef: 'builtin:claude', projectId: 'gone' }, 'x')).rejects.toThrow('unknown project');
+    expect(store.getS()).toMatchObject({ activeProjectId: 'p', settings: { appMode: 'cli' } });
+    expect(ui.useAgentUi.getState()).toMatchObject({ draft: null, composerSeed: null });
   });
 });

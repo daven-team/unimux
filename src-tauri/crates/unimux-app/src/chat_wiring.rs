@@ -28,6 +28,7 @@ use unimux_providers::blocklist::BlockEntry;
 use unimux_providers::{AgentTransport, ProviderDescriptor, ProviderId};
 
 use crate::cells::ownership::SessionOwnership;
+use crate::chat_attention::wire_chat_attention;
 use crate::chat_usage::{self, ChatUsageSink};
 use crate::context::AppContext;
 use crate::ledger_wiring::cli_homes;
@@ -54,6 +55,9 @@ pub fn ensure_chat(ctx: &Arc<AppContext>) -> Arc<ChatService> {
             chat.startup_sweep();
             register_shutdown(ctx, &chat);
             crate::commands::chat::connect(ctx, &chat);
+            if let Some(os) = ctx.os.get() {
+                wire_chat_attention(&chat, &os.taskbar);
+            }
             chat
         })
         .clone()

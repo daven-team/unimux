@@ -8,11 +8,11 @@ import { updateSettings } from '../../../shared/state';
 import { switchProject } from '../actions';
 import { showTerminalTabs } from '../files';
 import { tr } from '../i18n';
-import { useAppMode } from '../shell/appModeActions';
+import { getAppMode, useAppMode } from '../shell/appModeActions';
 import { useRailView } from '../shell/railView';
-import { useShownFileId } from '../splitView';
+import { getShownFileId, useShownFileId } from '../splitView';
 import { useSshStore } from '../sshStore';
-import { getS, toast, update, useStore } from '../store';
+import { getS, getUi, toast, update, useStore } from '../store';
 import { providerColor } from '../theme/tokens';
 import { isWindowShown, onWindowShown } from '../windowShown';
 import { BUILTIN, closeThreadTab, openThreadTab, useAgentDirectory, type AgentSummary } from './agentDirectory';
@@ -63,12 +63,12 @@ export function openThread(id: string): void {
   show(id);
 }
 
-/** An empty chat with an agent in the active project; nothing starts before the first message. */
-export function openDraft(agentRef: string): void {
-  const { activeProjectId, settings } = getS();
-  if (!activeProjectId) return;
+/** An empty chat with an agent in a project (the active one by default); nothing starts before the first message. */
+export function openDraft(agentRef: string, projectId: string | null = getS().activeProjectId): void {
+  const { settings } = getS();
+  if (!projectId) return;
   showTerminalTabs();
-  const draft = { agentRef, projectId: activeProjectId, model: null, permission: agentModeSettingsOf(settings).defaultPermission };
+  const draft = { agentRef, projectId, model: null, permission: agentModeSettingsOf(settings).defaultPermission };
   useAgentUi.setState({ visibleThreadId: null, draft, selectedAgentRef: agentRef });
 }
 
@@ -138,6 +138,14 @@ export function useIsChatInFront(): boolean {
   const railView = useRailView();
   const fileOpen = useShownFileId() !== null;
   return mainSurface({ mode, settingsActive, sshActive, railView, fileOpen, split: false }) === 'agent';
+}
+
+/** Whether the chat is what the main area shows, outside React. */
+export function isChatInFront(): boolean {
+  const { settingsActive, railView } = getUi();
+  return mainSurface({
+    mode: getAppMode(), settingsActive, sshActive: useSshStore.getState().viewActive, railView, fileOpen: getShownFileId() !== null, split: false,
+  }) === 'agent';
 }
 
 function subscribeWindow(listener: () => void): () => void {

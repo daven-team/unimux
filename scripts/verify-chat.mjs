@@ -9,6 +9,7 @@
 //   slow-stream      messages wait in the queue, change places and start the next turn; one steers a running turn; stop
 //   crash-mid-turn   a crash while the user reads older messages leaves the list where it is and shows the failed turn
 //   usage            what turns, threads and agents cost (chat-checks/costs.mjs)
+//   alerts           the notifications of a thread while the app shows CLI mode (chat-checks/alerts.mjs)
 //   resume           a restart brings the open thread back and its session goes on; the note about Claude shows once
 // Prints `ok <phase>` for each and `verify-chat: ok (<phases>)` at the end. Exit code 1 at the first phase that fails, or when
 // the real profile was touched.
@@ -20,6 +21,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { removeScratch } from './app-env.mjs';
+import { checkAlerts } from './chat-checks/alerts.mjs';
 import { checkCosts } from './chat-checks/costs.mjs';
 import { pacedScenario, saveClaudeSession, seedChatApp, startChatApp } from './chat-app.mjs';
 import { seedThread } from './chat-seed.mjs';
@@ -41,6 +43,7 @@ const PHASES = [
   ['slow-stream', slowStream],
   ['crash-mid-turn', crashMidTurn],
   ['usage', usage],
+  ['alerts', alerts],
   ['resume', resume],
 ];
 
@@ -292,6 +295,11 @@ async function usage(run) {
   const { page, ui } = await run.start();
   await ui.openAgentMode();
   await checkCosts(page, { home: join(run.scratch, 'home') });
+}
+
+async function alerts(run) {
+  const { page } = await run.start({ UNIMUX_FAKE_SCENARIO: 'slow-stream' });
+  await checkAlerts(page);
 }
 
 async function resume(run) {

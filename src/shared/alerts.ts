@@ -303,11 +303,17 @@ export function decideAlert(alerts: AlertSettings, ctx: AlertContext): AlertDeci
   if (ctx.duplicate) return { ...none, suppressed: 'duplicate' };
   if (!alerts.enabled) return { ...none, suppressed: 'disabled' };
   if (!shouldAlertUser(true, ctx.userLooking, alerts.notifyWhenFocused)) return { ...none, suppressed: 'focused' };
-  if (inQuietHours(alerts.quietHours, ctx.now)) return { ...none, suppressed: 'quiet-hours' };
+  return decideEvent(alerts, event, ctx.now, ctx.allowSound);
+}
+
+/** The last part of the decision, for an event that deserves an alert: quiet hours, the event's own settings, the sound throttle. */
+export function decideEvent(alerts: AlertSettings, event: AlertEventId, now: Date, allowSound?: AlertContext['allowSound']): AlertDecision {
+  const none: AlertDecision = { event, notify: false, sound: null };
+  if (inQuietHours(alerts.quietHours, now)) return { ...none, suppressed: 'quiet-hours' };
   const config = alerts.events[event];
   const wantsSound = config.sound.kind !== 'off';
   if (!config.notify && !wantsSound) return { ...none, suppressed: 'disabled' };
-  const soundAllowed = !wantsSound || (ctx.allowSound?.(ctx.now.getTime(), event) ?? true);
+  const soundAllowed = !wantsSound || (allowSound?.(now.getTime(), event) ?? true);
   return {
     event, notify: config.notify, sound: wantsSound && soundAllowed ? config.sound : null,
     ...(wantsSound && !soundAllowed ? { suppressed: 'sound-throttled' as const } : {}),

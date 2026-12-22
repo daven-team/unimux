@@ -1,0 +1,125 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AlertItem } from '../src/shared/alertBurst';
+import { alertNotice, groupAlerts } from '../src/shared/alertBurst';
+import { defaultAlerts, type AlertDecision, type AlertSettings } from '../src/shared/alerts';
+import type { ChatThread, ChatWireBatch, ThreadsChange } from '../src/shared/chat';
+import type { ThreadEvent } from '../src/shared/chatEvents';
+import { chatAlertOf, decideChatAlert } from '../src/shared/chatAlerts';
+import { translate } from '../src/shared/i18n';
+
+const now = new Date('2026-12-21T12:00:00');
+const approval = (kind: string) => ({ type: 'approval', request: { requestId: 'r', kind, summary: '', details: null, options: [] } }) as never;
+const ended = (turnId: string, status: object) => ({ type: 'turnEnded', turnId, status, durationMs: 4000 }) as never;
+
+describe('chat alerts', () => {
+  it('maps approvals, questions, finished and failed turns to the alert events', () => {
+    expect(chatAlertOf(approval('command'))).toEqual({ event: 'attention', turnId: null });
+    expect(chatAlertOf(approval('question'))?.event).toBe('attention');
+    expect(chatAlertOf(ended('t:1', { status: 'completed' }))).toEqual({ event: 'done', turnId: 't:1', tookMs: 4000 });
+    expect(chatAlertOf(ended('t:2', { status: 'failed', kind: 'limit', message: 'x' }))).toEqual({ event: 'error', turnId: 't:2', errorCode: 'rate_limit' });
+    expect(chatAlertOf(ended('t:3', { status: 'interrupted' }))).toBeNull();
+    expect(chatAlertOf({ type: 'textDelta', itemId: 'i', text: 'x' } as never)).toBeNull();
+  });
+  it("respects each kind's settings", () => {
+    const a = defaultAlerts();
+    expect(decideChatAlert(a, { event: 'done', looking: false, duplicate: false, now })).toMatchObject({ event: 'done', notify: true, sound: { kind: 'preset', id: 'ding-dong' } });
+    a.events.done = { notify: false, sound: { kind: 'off' } };
+    expect(decideChatAlert(a, { event: 'done', looking: false, duplicate: false, now })).toMatchObject({ notify: false, sound: null, suppressed: 'disabled' });
+    expect(decideChatAlert({ ...defaultAlerts(), enabled: false }, { event: 'attention', looking: false, duplicate: false, now }).suppressed).toBe('disabled');
+    const quiet = { ...defaultAlerts(), quietHours: { enabled: true, start: '11:00', end: '13:00' } };
+    expect(decideChatAlert(quiet, { event: 'error', looking: false, duplicate: false, now }).suppressed).toBe('quiet-hours');
+  });
+  it('never alerts for the thread the user is looking at', () => {
+    const a = { ...defaultAlerts(), notifyWhenFocused: true };
+    expect(decideChatAlert(a, { event: 'attention', looking: true, duplicate: false, now })).toMatchObject({ notify: false, sound: null, suppressed: 'focused' });
+  });
+  it('raises one finished alert per turn', () => {
+    expect(decideChatAlert(defaultAlerts(), { event: 'done', looking: false, duplicate: true, now }).suppressed).toBe('duplicate');
+  });
+  it('keeps the notification when only the sound is throttled', () => {
+    const decision = decideChatAlert(defaultAlerts(), { event: 'done', looking: false, duplicate: false, now, allowSound: () => false });
+    expect(decision).toEqual({ event: 'done', notify: true, sound: null, suppressed: 'sound-throttled' });
+  });
+});
+
+describe('notifications of chat threads', () => {
+  const item = (threadId: string, extra: Partial<AlertItem> = {}): AlertItem => ({
+    event: 'done', cellId: '', threadId, label: threadId, projectId: 'p1', projectName: 'Project X', tabId: '', tabName: '', ...extra,
+  });
+  const cell: AlertItem = { event: 'done', cellId: 'c1', label: 'Reviewer', projectId: 'p1', projectName: 'Project X', tabId: 't1', tabName: 'Main' };
+  const names = (items: AlertItem[]) => groupAlerts(items).map((group) => group.map(({ event, label }) => `${event}:${label}`));
+
+  it('names every thread of a burst, each one once', () => {
+    expect(names([item('a'), cell, item('b'), item('a', { event: 'attention' })])).toEqual([['done:Reviewer', 'done:b'], ['attention:a']]);
+  });
+  it('has the project alone as its title and no cell to focus', () => {
+    expect(alertNotice((key, params) => translate('en', key, params), [item('a')])).toEqual({ title: 'Project X', body: 'a has finished', cellId: '' });
+  });
+});
+
+describe('the alerts of the chat stream', () => {
+  // The renderer is not part of the node tsconfig: loaded through a variable, so tsc does not follow the imports.
+  const src = '../src/renderer/src/';
+  const load = (path: string) => import(/* @vite-ignore */ src + path);
+  const raised = vi.fn<(item: AlertItem, decision: AlertDecision) => void>();
+  const port: { onmessage?: (e: { data: ChatWireBatch }) => void } = {};
+  const app = { focused: false, chatInFront: true, visibleThreadId: 'a' as string | null, alerts: defaultAlerts() as AlertSettings };
+  const thread = (id: string, title = id) => ({ id, title, projectId: 'p1' }) as ChatThread;
+  const list = vi.fn(async () => [thread('a', 'Fix the build')]);
+  const done = (turnId: string): ThreadEvent => ({ type: 'turnEnded', turnId, status: { status: 'completed' }, durationMs: 4000 });
+  let seq = 0;
+  const stream = (threadId: string, ...events: ThreadEvent[]) => port.onmessage?.({ data: { seq: ++seq, threads: [{ threadId, events }] } });
+
+  beforeAll(async () => {
+    vi.stubGlobal('document', { hasFocus: () => app.focused });
+    vi.stubGlobal('window', { mc: { on: (_event: string, _fn: (change: ThreadsChange) => void) => () => {}, chat: { list } } });
+    // No frame is ever drawn, as in a minimized window.
+    vi.stubGlobal('requestAnimationFrame', () => 0);
+    vi.doMock('../src/renderer/src/alerts', () => ({ raiseAgentAlert: raised }));
+    vi.doMock('../src/renderer/src/agent/chatPort', () => ({ takeChatPort: async () => port }));
+    vi.doMock('../src/renderer/src/agent/agentUi', () => ({
+      isChatInFront: () => app.chatInFront, useAgentUi: { getState: () => ({ visibleThreadId: app.visibleThreadId }) },
+    }));
+    vi.doMock('../src/renderer/src/store', () => ({
+      getS: () => ({ projects: [{ id: 'p1', name: 'Project X' }], settings: { alerts: app.alerts } }),
+    }));
+    vi.doMock('../src/renderer/src/i18n', () => ({ tr: (key: string) => key }));
+    const { installChatAlerts } = await load('agent/chatAlertHook');
+    await Promise.all([installChatAlerts(), installChatAlerts()]);
+  });
+  beforeEach(() => {
+    raised.mockClear();
+    Object.assign(app, { focused: false, chatInFront: true, visibleThreadId: 'a' });
+  });
+  afterEach(() => { app.alerts = defaultAlerts(); });
+
+  it('raises a finished turn once, before any frame is drawn', () => {
+    stream('a', done('a:1'));
+    stream('a', done('a:1'));
+    expect(raised.mock.calls).toEqual([[
+      {
+        event: 'done', cellId: '', threadId: 'a', label: 'Fix the build', projectId: 'p1', projectName: 'Project X', tabId: '', tabName: '',
+        errorCode: undefined, took: 4000,
+      },
+      expect.objectContaining({ event: 'done', notify: true }),
+    ]]);
+  });
+  it('is silent only while the thread itself is in front of the user', () => {
+    const notified = () => raised.mock.calls.splice(0).length > 0;
+    app.focused = true;
+    stream('a', approval('command'));
+    expect(notified()).toBe(false);
+    app.chatInFront = false; // Settings, a file or CLI mode covers the chat
+    stream('a', approval('command'));
+    expect(notified()).toBe(true);
+    Object.assign(app, { chatInFront: true, visibleThreadId: 'b' });
+    stream('a', approval('command'));
+    expect(notified()).toBe(true);
+  });
+  it('asks for a thread the index does not know yet', async () => {
+    list.mockResolvedValueOnce([thread('new', '')]);
+    stream('new', done('new:1'));
+    await vi.waitFor(() => expect(raised).toHaveBeenCalledTimes(1));
+    expect(raised.mock.calls[0][0]).toMatchObject({ threadId: 'new', label: 'Nowy wątek' });
+  });
+});

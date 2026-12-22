@@ -42,6 +42,9 @@ function MonitorPanelLazy() { return <LazyScreen load={loadMonitorPanel} panel /
 // 1.3.0: the home panel of Agent mode. Agent mode code is reached only through import(), so CLI-only users never load it.
 const loadAgentList = () => import('./agent/AgentList').then((m) => ({ default: m.AgentList }));
 function AgentListLazy() { return <LazyScreen load={loadAgentList} panel />; }
+// The threads board: chat threads and CLI cells by what they need from the user, a view in both modes.
+const loadThreadsBoard = () => import('./agent/ThreadsBoard').then((m) => ({ default: m.ThreadsBoard }));
+function ThreadsBoardLazy() { return <LazyScreen load={loadThreadsBoard} />; }
 // 1.3.0 (behind the `usageLedger` switch): the Usage page, a view in the main area (spec 5.6.5).
 const loadUsagePage = () => import('./usage/UsagePage');
 function UsagePageLazy() { return <LazyScreen load={loadUsagePage} />; }
@@ -51,6 +54,7 @@ function DashboardLazy() { return <LazyScreen load={loadDashboard} />; }
 const TUsage = () => <Icon name="usage" size={20} />;
 const TDashboard = () => <Icon name="dashboard" size={20} />;
 const TAgents = () => <Icon name="agent" size={20} />;
+const TThreads = () => <Icon name="threads" size={20} />;
 
 export interface SidebarPanel extends Omit<PanelDef, 'unavailableReason'> {
   label: MessageKey;
@@ -88,4 +92,5 @@ export const SIDEBAR_PANELS: readonly SidebarPanel[] = [
   { id: 'library', label: 'Biblioteka', icon: TLibrary, available: (ctx) => ctx.features?.library === true, toggle: { onActivate: () => showLibrary(null), active: (s) => s.libraryOpen } },
   { id: 'usage', label: 'Użycie', icon: TUsage, view: UsagePageLazy, available: (ctx) => ctx.features?.usageLedger === true },
   { id: 'dashboard', label: 'Pulpit', icon: TDashboard, view: DashboardLazy, available: (ctx) => ctx.features?.dashboard === true },
+  { id: 'threads', label: 'Wątki', icon: TThreads, view: ThreadsBoardLazy, available: (ctx) => ctx.features?.agentMode === true },
 ];

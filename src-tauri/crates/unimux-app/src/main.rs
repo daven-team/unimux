@@ -10,6 +10,7 @@ mod caption_test;
 mod cells;
 #[cfg(feature = "test-bridge")]
 mod channel_bench;
+mod chat_attention;
 mod chat_usage;
 mod chat_wiring;
 mod commands;

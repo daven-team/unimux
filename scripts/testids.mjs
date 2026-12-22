@@ -248,7 +248,7 @@ const listMjs = (dir) => {
 
 /** The real-app scripts the guard scans, relative to the repository root. */
 export function scriptFiles() {
-  return ['scripts', 'scripts/restart-checks', 'scripts/screens']
+  return ['scripts', 'scripts/chat-checks', 'scripts/restart-checks', 'scripts/screens']
     .flatMap(listMjs)
     .filter((f) => f !== 'scripts/testids.mjs')
     .sort();
