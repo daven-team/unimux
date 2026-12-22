@@ -340,14 +340,41 @@ export const SCREENS = [
   {
     name: 'waiting', mode: 'cli',
     async open(app) {
-      await updateState(app, `(st) => ({ ...st, settings: { ...st.settings, sidePanels: { ...st.settings.sidePanels, waiting: true } } })`);
+      await updateState(app, `(st) => ({ ...st, settings: { ...st.settings, sidePanels: { ...st.settings.sidePanels, waiting: true }, railPins: { ...st.settings.railPins, cli: { ...st.settings.railPins?.cli, waiting: true } } } })`);
       await app.until(has(tid('rail-tile-waiting')), 'waiting tile');
       await openPanel(app, 'waiting');
       await app.until(has(tid('waiting-panel')), 'waiting panel');
     },
     async close(app) {
       await backToProjects(app);
-      await updateState(app, `(st) => ({ ...st, settings: { ...st.settings, sidePanels: { ...st.settings.sidePanels, waiting: false } } })`);
+      await updateState(app, `(st) => ({ ...st, settings: { ...st.settings, sidePanels: { ...st.settings.sidePanels, waiting: false }, railPins: { ...st.settings.railPins, cli: { ...st.settings.railPins?.cli, waiting: false } } } })`);
+    },
+  },
+  {
+    name: 'rail-more', mode: 'cli',
+    async open(app) { await app.click(tid('rail-more')); await app.until(has(tid('rail-more-usage')), 'the "..." menu'); await app.parkMouse(); },
+    async close(app) { await app.click(tid('rail-more')); await app.until(`!${has(tid('rail-more-usage'))}`, '"..." menu closed'); },
+  },
+  {
+    name: 'usage', mode: 'cli',
+    async open(app) {
+      await app.click(tid('rail-more'));
+      await app.until(has(tid('rail-more-usage')), 'the "..." menu');
+      await app.click(tid('rail-more-usage'));
+      await app.until(`${has(tid('usage-figure-tokens'))} || ${has(tid('usage-page-empty'))}`, 'the Usage page', 30000);
+      await app.parkMouse();
+      await sleep(2000);
+    },
+    close: backToProjects,
+  },
+  {
+    name: 'provider-detail', mode: 'cli',
+    async open(app) {
+      await openSettings(app, 'providers');
+      await app.until(has(tid('provider-row-gemini')), 'the provider list', 20000);
+      await app.click(tid('provider-row-gemini'));
+      await app.until(has(tid('provider-detail-gemini')), 'the provider page');
+      await sleep(500);
     },
   },
   {
