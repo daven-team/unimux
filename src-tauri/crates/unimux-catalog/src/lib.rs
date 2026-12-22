@@ -1,6 +1,16 @@
 //! unimux 1.3.0: the catalog of agent definitions and skills (scan, parse, store, mirror).
 pub const CRATE_PURPOSE: &str = "agent and skill catalog";
 
+pub mod agents;
+pub mod frontmatter;
+pub mod problems;
+
+pub use agents::{
+    AgentDefinition, KnownNames, UNIMUX_FIELDS_IN_FRONTMATTER, UnimuxAgentFields, parse_agent, render_agent, validate_agent,
+};
+pub use frontmatter::{Frontmatter, MAX_AGENT_FILE, is_kebab_name};
+pub use problems::{CatalogProblem, ProblemCode};
+
 #[cfg(test)]
 mod tests {
     #[test]
