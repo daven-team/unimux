@@ -41,8 +41,10 @@ const MAX_NAME: usize = 64;
 /// A skill beyond these limits (a dependency folder, a dataset) is not copied.
 const MAX_FILES: usize = 2000;
 const MAX_BYTES: u64 = 64 * 1024 * 1024;
+/// The history of a skill is not copied. One inside a copy is the user's, see [`holds_foreign`].
+const GIT: &str = ".git";
 /// What running a script or opening the folder leaves behind is no change of the skill.
-const IGNORED: [&str; 5] = [".git", ".DS_Store", "Thumbs.db", "desktop.ini", "__pycache__"];
+const LITTER: [&str; 4] = [".DS_Store", "Thumbs.db", "desktop.ini", "__pycache__"];
 
 /// Path relative to the skill folder, with `/`, and the sha256 of the file.
 type Files = BTreeMap<String, String>;
@@ -133,7 +135,9 @@ impl Lock {
 
     /// The folder holds exactly what unimux wrote. A link never does: what it leads to belongs to someone else.
     fn is_clean(&self, dir: &Path, current: Option<&Files>) -> bool {
-        is_real_dir(dir) && self.owner(dir).is_some_and(|mirror| !mirror.kept && Some(&mirror.files) == current)
+        is_real_dir(dir)
+            && self.owner(dir).is_some_and(|mirror| !mirror.kept && Some(&mirror.files) == current)
+            && !holds_foreign(dir).unwrap_or(true)
     }
 }
 
@@ -522,7 +526,7 @@ fn read_tree(root: &Path) -> io::Result<Files> {
         for entry in fs::read_dir(&dir)? {
             let entry = entry?;
             let name = entry.file_name().into_string().map_err(|_| io::Error::other("a file name is not valid Unicode"))?;
-            if IGNORED.contains(&name.as_str()) {
+            if name == GIT || LITTER.contains(&name.as_str()) {
                 continue;
             }
             let (path, relative) = (entry.path(), format!("{prefix}{name}"));
@@ -546,6 +550,24 @@ fn read_tree(root: &Path) -> io::Result<Files> {
         }
     }
     Ok(files)
+}
+
+/// Whether a copy holds something [`read_tree`] leaves out and unimux never writes: a repository, or a link.
+fn holds_foreign(root: &Path) -> io::Result<bool> {
+    let mut dirs = vec![root.to_owned()];
+    while let Some(dir) = dirs.pop() {
+        for entry in fs::read_dir(&dir)? {
+            let entry = entry?;
+            let (name, kind) = (entry.file_name(), entry.file_type()?);
+            if name == GIT || !(kind.is_dir() || kind.is_file()) {
+                return Ok(true);
+            }
+            if kind.is_dir() && !LITTER.iter().any(|litter| name == *litter) {
+                dirs.push(entry.path());
+            }
+        }
+    }
+    Ok(false)
 }
 
 fn copy_files(from: &Path, files: &Files, to: &Path) -> io::Result<()> {
@@ -602,14 +624,15 @@ fn rename(from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(from, to)
 }
 
-/// `<skill>-<project folder>` in the form of a skill name, cut to its length.
+/// `<skill>-<project folder>` in the form of a skill name. A long skill name is cut, never the whole folder: with the name of
+/// the user skill the copy would have no effect.
 fn project_skill_name(skill: &str, root: &Path) -> String {
     let folder = root.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
     let parts: Vec<&str> = folder.split(|c: char| !c.is_ascii_alphanumeric()).filter(|part| !part.is_empty()).collect();
     let slug = if parts.is_empty() { "project".to_owned() } else { parts.join("-") };
-    let mut name = format!("{skill}-{slug}");
-    name.truncate(MAX_NAME);
-    name.trim_end_matches('-').to_owned()
+    let cut = |text: &str, max: usize| text.chars().take(max).collect::<String>().trim_end_matches('-').to_owned();
+    let slug = cut(&slug, MAX_NAME / 2);
+    format!("{}-{slug}", cut(skill, MAX_NAME - 1 - slug.len()))
 }
 
 #[cfg(test)]
@@ -785,6 +808,43 @@ mod tests {
     }
 
     #[test]
+    fn a_repository_or_a_link_in_a_copy_is_a_change() {
+        let t = Setup::new();
+        let names = ["git", "link", "litter"];
+        let source = |name: &str| format!("my proj/.claude/skills/{name}/SKILL.md");
+        let copy = |name: &str, file: &str| format!("my proj/.agents/skills/{name}/{file}");
+        for name in names {
+            t.write(&source(name), &text(name, "one"));
+        }
+        t.sync();
+        t.write("docs/a.md", "a");
+        t.write(&copy("git", ".git/HEAD"), "ref");
+        link(&t.path("docs"), &t.path(&copy("link", "reference")));
+        t.write(&copy("litter", "__pycache__/a.pyc"), "x");
+        t.write(&copy("litter", ".DS_Store"), "x");
+        for name in names {
+            t.write(&source(name), &text(name, "two"));
+        }
+        let untouched = || {
+            assert_eq!(t.read(&copy("git", ".git/HEAD")), "ref");
+            assert_eq!(t.read(&copy("link", "reference/a.md")), "a");
+            assert_eq!(["git", "link"].map(|name| t.read(&copy(name, "SKILL.md"))), ["git", "link"].map(|n| text(n, "one")));
+        };
+        assert_eq!(t.sync(), [ModifiedLocally, ModifiedLocally, InSync]);
+        assert_eq!(t.read(&copy("litter", "SKILL.md")), text("litter", "two"));
+        untouched();
+
+        for name in names {
+            t.s.set_skill_enabled(&format!("project:p1:{name}"), false).unwrap();
+        }
+        assert_eq!(t.sync(), [ModifiedLocally, ModifiedLocally]);
+        untouched();
+        fs::remove_dir_all(t.path("my proj/.claude")).unwrap();
+        assert!(t.sync().is_empty());
+        untouched();
+    }
+
+    #[test]
     fn resolve_overwrite_and_keep() {
         let t = Setup::new();
         t.write(SOURCE, &text("x", "one"));
@@ -954,7 +1014,9 @@ mod tests {
 
         assert_eq!(project_skill_name("lint", Path::new("/a/Zażółć 2_x")), "lint-za-2-x");
         assert_eq!(project_skill_name("lint", Path::new("/a/ąę")), "lint-project");
-        assert!(is_kebab_name(&project_skill_name(&"a".repeat(60), Path::new("/abc-def"))));
+        assert_eq!(project_skill_name(&"a".repeat(64), Path::new("/abc-def")), format!("{}-abc-def", "a".repeat(56)));
+        let long = project_skill_name(&"a".repeat(64), Path::new(&format!("/{}", "b".repeat(80))));
+        assert!(is_kebab_name(&long) && long.len() == MAX_NAME, "{long}");
     }
 
     #[test]
