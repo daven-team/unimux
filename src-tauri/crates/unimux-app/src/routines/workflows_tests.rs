@@ -382,3 +382,14 @@ async fn a_script_step_needs_a_consent_that_ends_with_its_script() {
     assert_eq!(run().await.status, RunState::Failed);
     assert_eq!(asked().len(), 2);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_window_reads_older_versions() {
+    let (lab, _) = lab("agentMode=on");
+    let router = router(&lab.ctx);
+    let first = save(&lab, json!([approval("a")]));
+    lab.service.workflows.save(Workflow { name: "X".into(), ..first.clone() }).unwrap();
+    assert_eq!(ipc(&router, "workflows:versions", json!([first.id])).await, json!([first]));
+    assert_eq!(ipc(&router, "workflows:remove", json!([first.id])).await, json!({ "ok": true }));
+    assert_eq!(ipc(&router, "workflows:versions", json!([first.id])).await, json!([]));
+}

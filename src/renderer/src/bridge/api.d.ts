@@ -454,7 +454,7 @@ export interface McApi {
   // ---- routines (1.3.0) ----
   /** The schedule: routines, their next runs and their history. */
   routines: RoutinesApi;
-  /** A routine or a run changed; read them again with `routines.list`. */
+  /** A routine, one of its runs or a workflow changed; read them again with `routines.list` or `workflows.list`. */
   on(channel: 'routines:changed', cb: () => void): () => void;
   /** Workflows: lists of steps, and their runs. */
   workflows: WorkflowsApi;

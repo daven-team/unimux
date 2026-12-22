@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 339,
-  "invokeMethods": 290,
+  "methods": 340,
+  "invokeMethods": 291,
   "sendMethods": 46,
   "syncMembers": 3,
-  "channels": 306,
-  "invokeChannels": 260,
+  "channels": 307,
+  "invokeChannels": 261,
   "sendChannels": 46,
   "events": 62
  },
@@ -2193,6 +2193,13 @@
    "methods": [
     "workflows.save"
    ]
+  },
+  "workflows:versions": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "workflows.versions"
+   ]
   }
  },
  "events": [
@@ -3895,6 +3902,21 @@
    ],
    "returns": "Promise<{ ok: boolean; error?: string; workflow?: Workflow }>",
    "call": "t.invoke('workflows:save', workflow)"
+  },
+  {
+   "path": "workflows.versions",
+   "kind": "invoke",
+   "channel": "workflows:versions",
+   "domain": "routines",
+   "params": [
+    {
+     "name": "id",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<Workflow[]>",
+   "call": "t.invoke('workflows:versions', id)"
   },
   {
    "path": "workflows.remove",

@@ -101,6 +101,15 @@ fn register_workflows(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     });
 
     let weak = Arc::downgrade(ctx);
+    r.invoke("workflows:versions", move |call| {
+        let weak = weak.clone();
+        async move {
+            let id: String = call.arg_as(0)?;
+            with_service(&weak, move |s| json!(s.workflows.store.versions(&id))).await.map_err(|e| call.fail(e))
+        }
+    });
+
+    let weak = Arc::downgrade(ctx);
     r.invoke("workflows:remove", move |call| {
         let weak = weak.clone();
         async move {

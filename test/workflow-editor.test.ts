@@ -1,0 +1,378 @@
+// @vitest-environment jsdom
+// The Workflows page, the editor of a workflow and the view of a run (1.3.0, plan 10).
+import { act } from 'react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AgentEntry } from '../src/shared/catalog';
+import { translate } from '../src/shared/i18n';
+import type { Step, Workflow, WorkflowRunState } from '../src/shared/workflows';
+import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
+
+vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({
+  terminals: new Proxy({}, { get: () => () => ({ cols: 80, rows: 24 }) }),
+}));
+
+type Answer = { ok: boolean; error?: string };
+const workflows = {
+  list: vi.fn<(projectId?: string) => Promise<Workflow[]>>(),
+  save: vi.fn<(workflow: Workflow) => Promise<Answer & { workflow?: Workflow }>>(),
+  versions: vi.fn<(id: string) => Promise<Workflow[]>>(),
+  remove: vi.fn<(id: string) => Promise<Answer>>(),
+  run: vi.fn<(id: string, vars: Record<string, string>) => Promise<Answer & { runId?: string }>>(),
+  runs: vi.fn<(id?: string) => Promise<WorkflowRunState[]>>(),
+  cancel: vi.fn<(runId: string) => Promise<Answer>>(),
+  answerApproval: vi.fn<(runId: string, stepId: string, approve: boolean, note?: string) => Promise<Answer>>(),
+};
+const listeners = new Map<string, Set<() => void>>();
+const agents = [
+  { agentRef: 'builtin:claude', scope: 'builtin', editable: false, def: { name: 'claude' } },
+  { agentRef: 'unimux:reviewer', scope: 'unimux', editable: true, def: { name: 'reviewer' } },
+] as unknown as AgentEntry[];
+const mc: Record<string, unknown> = {
+  platform: 'win32',
+  workflows,
+  routines: { list: async () => [{ id: 'r1', name: 'Nightly' }] },
+  chat: { list: async () => [] },
+  catalog: { list: async () => agents },
+  applyStateEdit: () => new Promise(() => undefined),
+  loadSnapshot: () => new Promise(() => undefined),
+  on: (channel: string, cb: () => void) => {
+    const set = listeners.get(channel) ?? new Set();
+    listeners.set(channel, set.add(cb));
+    return () => set.delete(cb);
+  },
+};
+const announce = (channel: string) => act(async () => { for (const cb of listeners.get(channel) ?? []) cb(); });
+
+const notify = (id: string, text = ''): Step => ({ kind: 'notify', id, title: id.toUpperCase(), text });
+const branch = (id: string, thenSteps: Step[] = [], elseSteps: Step[] = []): Step => ({ kind: 'branch', id, title: id.toUpperCase(), expr: 'ok', thenSteps, elseSteps });
+const workflow = (more: Partial<Workflow> = {}): Workflow =>
+  ({ id: 'w', name: 'Release', projectId: 'p', version: 1, trigger: 'manual', inputs: [], updatedAt: 0, steps: [notify('a'), notify('b')], ...more });
+const runOf = (more: Partial<WorkflowRunState> = {}): WorkflowRunState => ({
+  runId: 'x', workflowId: 'w', workflowVersion: 1, projectId: 'p', steps: [notify('a')], vars: {}, cursor: [0], status: 'completed', log: [],
+  startedAt: 1000, retryUsed: false, resent: false, threadIds: {}, ...more,
+});
+const ids = (steps: Step[]): unknown[] => steps.map((s) => (s.kind === 'branch' ? [s.id, ids(s.thenSteps), ids(s.elseSteps)] : s.id));
+const en = (key: string, params?: Record<string, string | number>) => translate('en', key as never, params);
+
+// A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
+const base = '../src/renderer/src/';
+let form: any; let page: any; let editor: any; let ui: any; let store: any; let toasts: any; let h: any;
+beforeAll(async () => {
+  vi.stubGlobal('mc', mc);
+  Element.prototype.scrollIntoView = () => {};
+  const load = (path: string) => import(/* @vite-ignore */ base + path);
+  [form, page, editor, ui, store, toasts] = await Promise.all(['routines/workflowForm', 'routines/WorkflowsPage', 'routines/WorkflowEditor', 'ui', 'store', 'ui/Toast'].map(load));
+  h = (await import('react')).createElement;
+}, 60000);
+
+let mounted: Mounted | null = null;
+beforeEach(() => {
+  for (const call of [workflows.list, workflows.runs, workflows.versions]) call.mockReset().mockResolvedValue([]);
+  for (const call of [workflows.save, workflows.remove, workflows.run, workflows.cancel, workflows.answerApproval]) call.mockReset().mockResolvedValue({ ok: true });
+  store.useStore.setState((st: any) => ({
+    s: {
+      ...st.s,
+      activeProjectId: 'p',
+      projects: [{ id: 'p', name: 'Shop', path: 'C:/shop', color: '#888', tabs: [], activeTabId: null, archive: [] }],
+      profiles: [{ id: 'shell', name: 'Terminal', cli: 'shell', args: '', color: '#888' }, { id: 'c1', name: 'Claude CLI', cli: 'claude', args: '', color: '#888' }],
+      settings: { ...st.s.settings, language: 'en', routinesEnabled: undefined },
+    },
+  }));
+});
+afterEach(async () => { await mounted?.unmount(); mounted = null; toasts.clearToasts(); });
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.querySelector<T>(`[data-testid="${id}"]`);
+const click = (id: string) => act(async () => { $(id)!.click(); });
+const field = (id: string) => ($(id)!.matches('input, textarea') ? $(id)! : $(id)!.querySelector('input, textarea')!) as HTMLInputElement;
+const settle = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+async function choose(id: string, value: string) {
+  await click(id);
+  await click(`select-option-${value}`);
+}
+
+describe('places of a step', () => {
+  const steps = [notify('a'), branch('b', [notify('c')], []), notify('d')];
+  it('finds a step in the tree', () => {
+    expect(form.pathOf(steps, 'd')).toEqual([2]);
+    expect(form.pathOf(steps, 'c')).toEqual([1, 'thenSteps', 0]);
+    expect(form.pathOf(steps, 'x')).toBeNull();
+  });
+  it('goes through the blocks of a branch in the order they are shown', () => {
+    expect(form.nextPlace(steps, [0], 'down')).toEqual([1, 'thenSteps', 0]);
+    expect(form.nextPlace(steps, [1, 'thenSteps', 0], 'down')).toEqual([1, 'elseSteps', 0]);
+    expect(form.nextPlace(steps, [2], 'up')).toEqual([1, 'elseSteps', 0]);
+    expect(form.nextPlace(steps, [1, 'elseSteps', 0], 'down')).toEqual([2]);
+    expect(form.nextPlace(steps, [1, 'elseSteps', 0], 'up')).toEqual([1, 'thenSteps', 1]);
+    expect(form.nextPlace(steps, [1, 'thenSteps', 0], 'up')).toEqual([1]);
+    expect(form.nextPlace(steps, [0], 'up')).toBeNull();
+    expect(form.nextPlace(steps, [2], 'down')).toBeNull();
+  });
+});
+
+describe('form of a workflow', () => {
+  const made = (more: Partial<Workflow>, typed: object = {}) => {
+    const old = workflow(more);
+    return form.workflowFromForm({ ...form.formFromWorkflow(old), ...typed }, old) as { workflow: Workflow; error?: string; stepId?: string };
+  };
+  it('keeps what was not changed', () => {
+    const script: Step = { kind: 'script', id: 's', title: '', script: { argv: ['node', '-e', 'a\nb', ''], projectId: 'q' }, output: 'n' };
+    const old = { trigger: 'wait:a:b' as const, inputs: ['branch', 'env'], steps: [script, branch('b', [notify('c')])] };
+    expect(made(old).workflow).toEqual(workflow(old));
+  });
+  it('cleans what the user typed', () => {
+    const { workflow: saved } = made({}, {
+      name: ' W ', trigger: 'wait', waitName: ' deploy ', inputs: 'branch, env  branch,',
+      steps: [
+        { kind: 'script', id: 's', title: ' S ', script: { argv: ['node', '  a b.js ', ''], projectId: 'p' }, output: ' ' },
+        { kind: 'prompt', id: 'p', title: '', template: 'x', outputs: 'a: text', target: { kind: 'cell', profileId: 'c1' } },
+      ],
+    });
+    expect(saved).toMatchObject({ name: 'W', trigger: 'wait:deploy', inputs: ['branch', 'env'] });
+    expect(saved.steps[0]).toEqual({ kind: 'script', id: 's', title: 'S', script: { argv: ['node', 'a b.js'], projectId: 'p' } });
+    expect(saved.steps[1]).toMatchObject({ outputs: '' });
+  });
+  it('says what is missing and in which step', () => {
+    expect(made({ name: ' ' }).error).toBe('Nazwa jest wymagana.');
+    expect(made({}, { trigger: 'routine' }).error).toBe('Wybierz zadanie z harmonogramu.');
+    expect(made({}, { trigger: 'wait' }).error).toBe('Podaj nazwę oczekiwania.');
+    expect(made({ steps: [branch('b', [], [{ kind: 'condition', id: 'c', title: '', expr: ' ' }])] })).toEqual({ error: 'Niepoprawny warunek.', stepId: 'c' });
+  });
+});
+
+describe('workflow editor', () => {
+  const onSave = vi.fn<(w: Workflow) => Promise<Answer>>();
+  const onClose = vi.fn();
+  async function open(more: Partial<Workflow> = {}) {
+    onSave.mockReset().mockResolvedValue({ ok: true });
+    onClose.mockReset();
+    mounted = await mount(h('div', null, h(editor.WorkflowEditor, { workflow: workflow(more), onSave, onClose }), h(ui.ContextMenuHost), h(ui.ConfirmHost)));
+    await settle();
+  }
+  const saved = async () => { await click('workflow-save'); await settle(); return onSave.mock.calls.at(-1)![0]; };
+
+  it('moves the focused step with Alt+ArrowDown and saves the new order', async () => {
+    await open();
+    $('workflow-step-a')!.focus();
+    await press($('workflow-step-a')!, 'ArrowDown', { altKey: true });
+    expect(document.activeElement).toBe($('workflow-step-a'));
+    expect(await axeViolations($('workflow-editor')!)).toEqual([]);
+    expect((await saved()).steps.map((s) => s.id)).toEqual(['b', 'a']);
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('keeps the focus on a step that moves into a branch', async () => {
+    await open({ steps: [notify('a'), branch('b')] });
+    $('workflow-step-a')!.focus();
+    await press($('workflow-step-a')!, 'ArrowDown', { altKey: true });
+    expect(document.activeElement).toBe($('workflow-step-a'));
+    expect(ids((await saved()).steps)).toEqual([['b', ['a'], []]]);
+  });
+
+  it('hides outputs for CLI cell targets', async () => {
+    await open({ steps: [{ kind: 'prompt', id: 'p', title: 'P', template: '', outputs: '', target: { kind: 'cell', profileId: 'c1' } }] });
+    await click('workflow-step-p');
+    expect($('workflow-profile')!.textContent).toContain('Claude CLI');
+    expect($('workflow-outputs')).toBeNull();
+    await click('workflow-target-agent');
+    expect($('workflow-outputs')).not.toBeNull();
+    expect($('workflow-form-step')!.textContent).toContain(en('Odpowiedzi (nazwa: typ)'));
+  });
+
+  it('builds a workflow with steps inside a branch', async () => {
+    await open({ steps: [], name: '' });
+    await typeInto(field('workflow-name'), 'Review');
+    await typeInto(field('workflow-inputs'), 'branch');
+    await click('workflow-add');
+    await click('workflow-add-prompt');
+    await typeInto(field('workflow-template'), 'Review {{branch}}.');
+    await typeInto(field('workflow-outputs'), 'risk: low|high');
+    await click('workflow-add');
+    await click('workflow-add-branch');
+    await typeInto(field('workflow-expr'), 'risk == "high"');
+    const id = document.querySelector<HTMLElement>('[data-testid^="workflow-add-then-"]')!.dataset.testid!;
+    await click(id);
+    await click('workflow-add-approval');
+    await typeInto(field('workflow-text'), 'Go on?');
+    expect(await axeViolations($('workflow-editor')!)).toEqual([]);
+    const { steps, ...rest } = await saved();
+    expect(rest).toMatchObject({ name: 'Review', inputs: ['branch'], trigger: 'manual' });
+    expect(steps).toMatchObject([
+      { kind: 'prompt', target: { kind: 'agent', agentRef: 'builtin:claude' }, template: 'Review {{branch}}.', outputs: 'risk: low|high' },
+      { kind: 'branch', expr: 'risk == "high"', thenSteps: [{ kind: 'approval', text: 'Go on?' }], elseSteps: [] },
+    ]);
+  });
+
+  it('asks before it deletes a branch with steps in it', async () => {
+    await open({ steps: [notify('a'), branch('b', [notify('c')])] });
+    await click('workflow-remove-b');
+    expect($('workflow-step-b')).not.toBeNull();
+    await click('confirm-ok');
+    await settle();
+    expect($('workflow-step-b')).toBeNull();
+    await click('workflow-remove-a');
+    expect((await saved()).steps).toEqual([]);
+  });
+
+  it('shows the error of a save and the step that is not finished', async () => {
+    await open({ steps: [notify('a'), { kind: 'condition', id: 'c', title: 'C', expr: '' }] });
+    await click('workflow-save');
+    expect(onSave).not.toHaveBeenCalled();
+    expect($('workflow-step-c')!.getAttribute('aria-current')).toBe('true');
+    expect($('workflow-error')!.textContent).toContain(en('Niepoprawny warunek.'));
+    await typeInto(field('workflow-expr'), 'x >');
+    expect($('workflow-error')).toBeNull();
+    onSave.mockResolvedValue({ ok: false, error: 'Niepoprawny warunek.' });
+    await saved();
+    expect($('workflow-error')!.textContent).toContain(en('Niepoprawny warunek.'));
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('tells that a trigger needs the schedule', async () => {
+    await open();
+    expect($('workflow-opt-in')).toBeNull();
+    await choose('workflow-trigger', 'routine');
+    await choose('workflow-routine', 'r1');
+    expect($('workflow-opt-in')!.textContent).toContain('uses your subscription');
+    await click('workflow-turn-on');
+    expect($('workflow-opt-in')).toBeNull();
+    expect((await saved()).trigger).toBe('routine:r1');
+  });
+
+  it('asks before it drops changes', async () => {
+    await open();
+    await click('workflow-cancel-edit');
+    expect(onClose).toHaveBeenCalledOnce();
+    await typeInto(field('workflow-name'), 'Other');
+    await click('workflow-cancel-edit');
+    expect(onClose).toHaveBeenCalledOnce();
+    await click('confirm-ok');
+    await settle();
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(onSave).not.toHaveBeenCalled();
+  });
+});
+
+describe('Workflows page', () => {
+  async function show(list: Workflow[], runs: WorkflowRunState[] = []) {
+    workflows.list.mockResolvedValue(list);
+    workflows.runs.mockResolvedValue(runs);
+    mounted = await mount(h('div', null, h(page.WorkflowsPage), h(ui.ContextMenuHost), h(ui.ConfirmHost)));
+    await settle();
+  }
+
+  it('lists the workflows of the active project with their trigger and last run', async () => {
+    await show(
+      [workflow(), workflow({ id: 'v', name: 'Nightly check', trigger: 'routine:r1' }), workflow({ id: 'u', name: 'After CI', trigger: 'wait:ci' })],
+      [runOf({ runId: 'new', status: 'stopped' }), runOf({ runId: 'old' })],
+    );
+    expect(workflows.list).toHaveBeenCalledWith('p');
+    expect($('workflow-row-w')!.textContent).toContain('Manual');
+    expect($('workflow-row-v')!.textContent).toContain('After the routine Nightly');
+    expect($('workflow-row-u')!.textContent).toContain('After the wait ci');
+    expect($('workflow-status-w')!.textContent).toBe('Stopped');
+    expect($('workflow-status-v')).toBeNull();
+    expect($('workflows-opt-in')).not.toBeNull();
+    expect(document.querySelectorAll('[data-testid^="workflow-run-row-"]')).toHaveLength(2);
+    expect(await axeViolations(mounted!.container)).toEqual([]);
+  });
+
+  it('runs a workflow, with a question for its variables', async () => {
+    await show([workflow({ inputs: ['branch'] }), workflow({ id: 'v', name: 'Plain' })]);
+    await click('workflow-run-v');
+    expect(workflows.run).toHaveBeenCalledWith('v', {});
+    await click('workflow-run-w');
+    await typeInto(field('workflow-var-branch'), 'main');
+    workflows.run.mockResolvedValue({ ok: false, error: 'Ten przepływ pracy już działa.' });
+    await click('workflow-start');
+    await settle();
+    expect(workflows.run).toHaveBeenLastCalledWith('w', { branch: 'main' });
+    expect(toasts.toastRows().at(-1).text).toBe(en('Ten przepływ pracy już działa.'));
+    expect($('dialog-workflow-vars')).not.toBeNull();
+    workflows.run.mockResolvedValue({ ok: true, runId: 'x' });
+    await click('workflow-start');
+    await settle();
+    expect($('dialog-workflow-vars')).toBeNull();
+  });
+
+  it('shows the steps of a run and answers its approval', async () => {
+    const steps: Step[] = [
+      { kind: 'prompt', id: 'p', title: 'Look', target: { kind: 'agent', agentRef: 'builtin:claude' }, template: 'x', outputs: 'risk: low|high' },
+      branch('b', [{ kind: 'approval', id: 'q', title: 'Ask', text: 'Risk {{risk}}?' }], [notify('never')]),
+      notify('n'),
+    ];
+    const done = { status: 'completed' as const, startedAt: 1, endedAt: 2, notified: false };
+    const waiting = runOf({
+      steps, status: 'waitingApproval', currentStep: 'q', threadIds: { 'builtin:claude': 't' },
+      log: [{ ...done, stepId: 'p', output: { risk: 'high', files: ['a', 'b'] } }, { ...done, stepId: 'b', output: true }, { stepId: 'q', status: 'running', startedAt: 3, notified: true, output: 'Risk high?' }],
+    });
+    await show([workflow()], [waiting]);
+    const step = (id: string) => $(`workflow-run-step-x-${id}`);
+    expect(step('p')!.textContent).toContain('risk: high');
+    expect(step('p')!.textContent).toContain('files: a, b');
+    expect(step('q')!.textContent).toContain('Risk high?');
+    expect(step('never')).toBeNull();
+    expect(step('n')!.dataset.status).toBe('pending');
+    expect($('workflow-thread-x-p')).not.toBeNull();
+    expect(await axeViolations(mounted!.container)).toEqual([]);
+    await typeInto(field('workflow-note-x-q'), 'not today');
+    await click('workflow-reject-x-q');
+    expect(workflows.answerApproval).toHaveBeenCalledWith('x', 'q', false, 'not today');
+
+    workflows.runs.mockResolvedValue([{ ...waiting, status: 'stopped', endedAt: 9, log: [...waiting.log.slice(0, 2), { ...waiting.log[2], status: 'rejected', note: 'not today' }] }]);
+    await announce('workflows:run');
+    expect($('workflow-approve-x-q')).toBeNull();
+    expect(step('q')!.textContent).toContain('not today');
+    expect(step('n')!.dataset.status).toBe('skipped');
+  });
+
+  it('approves without a note, and tells when the run does not wait any more', async () => {
+    const steps: Step[] = [{ kind: 'approval', id: 'q', title: '', text: 'Go?' }];
+    await show([workflow()], [runOf({ steps, status: 'waitingApproval', currentStep: 'q', log: [{ stepId: 'q', status: 'running', startedAt: 3, notified: true, output: 'Go?' }] })]);
+    workflows.answerApproval.mockResolvedValue({ ok: false });
+    await click('workflow-approve-x-q');
+    expect(workflows.answerApproval).toHaveBeenCalledWith('x', 'q', true, undefined);
+    expect(toasts.toastRows().at(-1).text).toBe(en('Ten krok nie czeka już na decyzję.'));
+    await click('workflow-cancel-x');
+    expect(workflows.cancel).toHaveBeenCalledWith('x');
+  });
+
+  it('offers nothing in a run of a newer unimux', async () => {
+    await show([workflow()], [runOf({ status: 'waitingApproval', currentStep: 'a', readOnly: true })]);
+    expect($('workflow-approve-x-a')).toBeNull();
+    expect($('workflow-cancel-x')).toBeNull();
+  });
+
+  it('restores an older version, copies and deletes', async () => {
+    const old = workflow({ version: 1, name: 'Old name' });
+    workflows.versions.mockResolvedValue([old]);
+    await show([workflow({ version: 2, trigger: 'wait:ci' })]);
+    await click('workflow-menu-w');
+    await click('workflow-menu-versions');
+    await settle();
+    expect(await axeViolations($('dialog-workflow-versions')!)).toEqual([]);
+    await click('workflow-restore-1');
+    await settle();
+    expect(workflows.save).toHaveBeenLastCalledWith(old);
+    expect($('dialog-workflow-versions')).toBeNull();
+    await click('workflow-menu-w');
+    await click('workflow-menu-duplicate');
+    expect(workflows.save).toHaveBeenLastCalledWith(expect.objectContaining({ id: '', name: en('{name} (kopia)', { name: 'Release' }), trigger: 'manual' }));
+    await click('workflow-menu-w');
+    await click('workflow-menu-remove');
+    expect(workflows.remove).not.toHaveBeenCalled();
+    await click('confirm-ok');
+    await settle();
+    expect(workflows.remove).toHaveBeenCalledWith('w');
+  });
+
+  it('opens the editor and follows changes made elsewhere', async () => {
+    await show([]);
+    expect($('workflows-empty')).not.toBeNull();
+    await click('workflow-new');
+    expect($('workflow-editor')).not.toBeNull();
+    await click('workflow-cancel-edit');
+    workflows.list.mockResolvedValue([workflow()]);
+    await announce('routines:changed');
+    expect($('workflow-row-w')).not.toBeNull();
+  });
+});

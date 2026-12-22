@@ -1,15 +1,12 @@
 /** The dialog of one routine: a new one, or one of the schedule. */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { AgentEntry } from '../../../shared/catalog';
 import type { MessageKey } from '../../../shared/i18n';
-import { providerDisplayName, type ProviderNameSource } from '../../../shared/providers';
-import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
 import { ROUTINE_LIMITS, type LimitPolicy, type Routine } from '../../../shared/routines';
 import { LOCAL_ZONE, weekdayName } from '../../../shared/scheduleText';
-import { agentName } from '../catalog/agentForm';
 import { useI18n } from '../i18n';
 import { getS, useStore } from '../store';
 import { Button, Callout, Checkbox, Dialog, Field, Input, NumberField, SegmentedControl, Select, Textarea, useConfirm } from '../ui';
+import { AgentSelect, ProfileSelect, useAgents, usualAgent, usualProfile } from './agentChoice';
 import { saveRoutine } from './routineActions';
 import { accountSwitching, formFromRoutine, providerOf, routineFromForm, timeZones, type RoutineForm, type ScheduleKind } from './routineForm';
 import './routines.css';
@@ -27,39 +24,14 @@ const KINDS: readonly { value: ScheduleKind; label: MessageKey }[] = [
 /** Monday first. */
 const WEEK = [1, 2, 3, 4, 5, 6, 0];
 
-/** The agents a thread can start with in the project; `null` until they were read. */
-function useAgents(projectId: string): readonly AgentEntry[] | null {
-  const [read, setRead] = useState<{ projectId: string; entries: readonly AgentEntry[] } | null>(null);
-  useEffect(() => {
-    if (!projectId) return;
-    let lastRead = 0;
-    const refresh = () => {
-      const id = ++lastRead;
-      window.mc.catalog.list(projectId).then((entries) => { if (id === lastRead) setRead({ projectId, entries }); }, () => undefined);
-    };
-    refresh();
-    const off = window.mc.on('catalog:changed', refresh);
-    return () => { lastRead++; off(); };
-  }, [projectId]);
-  return useMemo(() => {
-    if (read?.projectId !== projectId) return null;
-    const canChat = (entry: AgentEntry) => PROVIDER_REGISTRY.some((p) => p.id === providerOf(entry) && p.agentTransport);
-    return read.entries.filter((entry) => (entry.scope === 'builtin' ? canChat(entry) : entry.editable));
-  }, [read, projectId]);
-}
-
 export function RoutineEditor({ routine, onClose }: { routine: Routine | null; onClose: () => void }) {
   const { tr, language, errorText } = useI18n();
   const confirm = useConfirm();
   const projects = useStore((st) => st.s.projects);
-  const allProfiles = useStore((st) => st.s.profiles);
+  const profiles = useStore((st) => st.s.profiles);
   const settings = useStore((st) => st.s.settings);
-  const profiles = allProfiles.filter((p) => p.cli !== 'shell');
-  const [start] = useState(() => {
-    const { activeProjectId, settings: { lastProfileId } } = getS();
-    const profileId = (profiles.find((p) => p.id === lastProfileId) ?? profiles[0])?.id ?? '';
-    return formFromRoutine(routine, { projectId: activeProjectId ?? projects[0]?.id ?? '', profileId, now: Date.now() });
-  });
+  const [start] = useState(() =>
+    formFromRoutine(routine, { projectId: getS().activeProjectId ?? projects[0]?.id ?? '', profileId: usualProfile(), now: Date.now() }));
   const [form, setForm] = useState(start);
   const [error, setError] = useState<string | null>(null);
   const [isBusy, setBusy] = useState(false);
@@ -75,8 +47,7 @@ export function RoutineEditor({ routine, onClose }: { routine: Routine | null; o
     setError(null);
   };
 
-  // A new routine starts with Claude.
-  const agentRef = form.agentRef || ((agents?.find((a) => a.agentRef === 'builtin:claude') ?? agents?.[0])?.agentRef ?? '');
+  const agentRef = form.agentRef || usualAgent(agents);
   const agent = agents?.find((a) => a.agentRef === agentRef);
   const provider = form.target === 'agent' ? agent && providerOf(agent) : profiles.find((p) => p.id === form.profileId)?.cli;
   const switching = accountSwitching(provider ?? null, settings.accountSwitch);
@@ -84,13 +55,6 @@ export function RoutineEditor({ routine, onClose }: { routine: Routine | null; o
   const isLimitKnown = form.target === 'cell' || agents !== null;
   const limitPolicy: LimitPolicy = form.limitPolicy === 'otherAccount' && isLimitKnown && switching === 'never' ? 'waitForReset' : form.limitPolicy;
 
-  const agentLabel = (entry: AgentEntry): string => {
-    const name = agentName(entry);
-    if (entry.scope === 'builtin') return providerDisplayName(name, settings as ProviderNameSource);
-    const isDouble = (agents ?? []).filter((other) => other.scope !== 'builtin' && agentName(other) === name).length > 1;
-    if (!isDouble) return name;
-    return `${name} (${entry.scope === 'unimux' ? 'unimux' : tr(entry.scope === 'user' ? 'Dla mnie' : 'Projekt')})`;
-  };
   const limitHint = () => {
     if (!isLimitKnown) return undefined;
     if (switching === 'never') return tr('Ten dostawca nie pozwala na automatyczną zmianę konta.');
@@ -173,20 +137,11 @@ export function RoutineEditor({ routine, onClose }: { routine: Routine | null; o
             </Field>
             {form.target === 'agent' ? (
               <Field label={tr('Agent')}>
-                <Select value={agentRef} testId="routine-agent" onChange={(e) => change({ agentRef: e.target.value })}>
-                  {/* Not read yet, or its file is gone: the choice stays until the user makes another one. */}
-                  {!agent && <option value={agentRef}>{agentRef ? agentRef.slice(agentRef.lastIndexOf(':') + 1) : tr('Wybierz agenta')}</option>}
-                  {agents?.map((entry) => <option key={entry.agentRef} value={entry.agentRef}>{agentLabel(entry)}</option>)}
-                </Select>
+                <AgentSelect agents={agents} value={agentRef} testId="routine-agent" onChange={(ref) => change({ agentRef: ref })} />
               </Field>
             ) : (
               <Field label={tr('Profil CLI')}>
-                <Select value={form.profileId} testId="routine-profile" onChange={(e) => change({ profileId: e.target.value })}>
-                  {!profiles.some((p) => p.id === form.profileId) && (
-                    <option value={form.profileId}>{allProfiles.find((p) => p.id === form.profileId)?.name ?? tr(form.profileId ? 'Usunięty profil' : 'Wybierz profil')}</option>
-                  )}
-                  {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </Select>
+                <ProfileSelect value={form.profileId} testId="routine-profile" onChange={(profileId) => change({ profileId })} />
               </Field>
             )}
           </div>

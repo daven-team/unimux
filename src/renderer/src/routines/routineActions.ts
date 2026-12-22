@@ -16,7 +16,7 @@ export const useRoutinesOn = (): boolean => useStore((st) => st.s.settings.routi
 export const setRoutinesOn = (on: boolean): void => update((st) => updateSettings(st, { routinesEnabled: on ? true : undefined }));
 
 /** The error of an answer, or of a call that got none: a message key or what the system said. */
-async function errorOf(call: () => Promise<{ ok: boolean; error?: string }>, fallback: MessageKey): Promise<string | null> {
+export async function errorOf(call: () => Promise<{ ok: boolean; error?: string }>, fallback: MessageKey): Promise<string | null> {
   try {
     const answer = await call();
     return answer.ok ? null : answer.error ?? fallback;
@@ -25,7 +25,8 @@ async function errorOf(call: () => Promise<{ ok: boolean; error?: string }>, fal
   }
 }
 
-async function told(failure: Promise<string | null>): Promise<boolean> {
+/** Shows the error, if there is one; whether there was none. */
+export async function told(failure: Promise<string | null>): Promise<boolean> {
   const error = await failure;
   if (error !== null) toast(errorText(error), 'error');
   return error === null;
@@ -61,8 +62,8 @@ export async function showRunThread(threadId: string): Promise<void> {
   openThread(threadId);
 }
 
-/** Reads something of the routines now, after every change of them and when `key` changes; `null` until the first answer. */
-export function useRoutineData<T>(read: () => Promise<T>, key: string): { data: T | null; failed: boolean; reload: () => void } {
+/** Reads something of the routines now, after every event of `channel` and when `key` changes; `null` until the first answer. */
+export function useRoutineData<T>(read: () => Promise<T>, key: string, channel: 'routines:changed' | 'workflows:run' = 'routines:changed'): { data: T | null; failed: boolean; reload: () => void } {
   const [data, setData] = useState<T | null>(null);
   const [failed, setFailed] = useState(false);
   const reader = useRef(read);
@@ -78,8 +79,8 @@ export function useRoutineData<T>(read: () => Promise<T>, key: string): { data: 
   }, []);
   useEffect(() => {
     reload();
-    const off = window.mc.on('routines:changed', reload);
+    const off = channel === 'workflows:run' ? window.mc.on(channel, reload) : window.mc.on(channel, reload);
     return () => { lastRead.current++; off(); };
-  }, [reload, key]);
+  }, [reload, key, channel]);
   return { data, failed, reload };
 }

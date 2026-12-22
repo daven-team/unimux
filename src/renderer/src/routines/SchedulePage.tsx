@@ -15,13 +15,12 @@ import {
   duplicateRoutine, removeRoutine, routineOf, runRoutine, setRoutineEnabled, setRoutinesOn, showRunThread, useRoutineData, useRoutinesOn,
 } from './routineActions';
 import { RoutineEditor } from './RoutineEditor';
+import { runTime } from './runText';
 import { WaitsList } from './WaitsList';
 import './routines.css';
 
 const BUILTIN = 'builtin:';
 
-const runTime = (at: number, language: string): string =>
-  new Date(at).toLocaleString(language, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const clockTime = (at: number, language: string): string => new Date(at).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' });
 
 // ---- the week ----

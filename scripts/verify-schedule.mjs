@@ -90,13 +90,7 @@ class Run {
     assert(isGone, 'the app did not quit by itself');
   }
 
-  async openPage() {
-    await this.ui.see(tid('rail-more'), 'the rail', 60000);
-    await this.ui.click(tid('rail-more'));
-    await this.ui.see(tid('rail-more-schedule'), 'the Schedule page under "..."');
-    await this.ui.click(tid('rail-more-schedule'));
-    await this.ui.see(tid('schedule-page'), 'the Schedule page');
-  }
+  openPage() { return this.ui.openPage('schedule', 'schedule-page'); }
 
   routines() { return this.page.evaluate('window.mc.routines.list()'); }
   history(id) { return this.page.evaluate(`window.mc.routines.history(${js(id)})`); }
@@ -115,26 +109,6 @@ class Run {
   }
 }
 
-/** Sets a field as typing does: React reads the value on `input`. The test id may be on the box around it. */
-async function fill(run, id, value) {
-  const found = `[...document.querySelectorAll(${js(`${tid(id)}, ${tid(id)} input`)})].find((el) => el.matches('input, textarea'))`;
-  await waitFor(run.page, `!!${found}`, 10000, `the field ${id}`);
-  await run.page.evaluate(`(() => {
-    const el = ${found};
-    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-    Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${js(value)});
-    el.dispatchEvent(new Event('input', { bubbles: true }));
-    return true;
-  })()`);
-}
-
-async function choose(run, id, value) {
-  await run.ui.click(tid(id));
-  await run.ui.see(tid(`select-option-${value}`), `the option ${value}`);
-  await run.ui.click(tid(`select-option-${value}`));
-  await run.ui.gone(tid(`select-option-${value}`), `list of ${id}`);
-}
-
 async function optIn(run) {
   await run.openPage();
   assert((await run.ui.text(tid('schedule-opt-in')))?.includes('uses your subscription'), 'the opt-in does not say what the schedule costs');
@@ -146,13 +120,13 @@ async function optIn(run) {
 async function scheduledRun(run) {
   await run.ui.click(tid('routine-new'));
   await run.ui.see(tid('dialog-routine'), 'the editor');
-  await fill(run, 'routine-name', NAME);
-  await fill(run, 'routine-prompt', PROMPT);
-  await choose(run, 'routine-agent', 'builtin:claude');
-  await choose(run, 'routine-timezone', 'UTC');
-  await choose(run, 'routine-missed', 'runOnce');
+  await run.ui.fill('routine-name', NAME);
+  await run.ui.fill('routine-prompt', PROMPT);
+  await run.ui.choose('routine-agent', 'builtin:claude');
+  await run.ui.choose('routine-timezone', 'UTC');
+  await run.ui.choose('routine-missed', 'runOnce');
   const due = Math.ceil((run.now() + EDIT_MS) / MINUTE) * MINUTE;
-  await fill(run, 'routine-time', new Date(due).toISOString().slice(11, 16));
+  await run.ui.fill('routine-time', new Date(due).toISOString().slice(11, 16));
   await run.ui.click(tid('routine-save'));
   await run.ui.gone(tid('dialog-routine'), 'editor');
   const [routine, ...others] = await run.routines();

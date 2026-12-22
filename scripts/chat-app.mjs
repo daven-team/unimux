@@ -119,6 +119,33 @@ function uiOf(page) {
       await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...params });
       await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...params });
     },
+    /** Sets a field as typing does: React reads the value on `input`. The test id may be on the box around it. */
+    async fill(id, value) {
+      const found = `[...document.querySelectorAll(${js(`${tid(id)}, ${tid(id)} input`)})].find((el) => el.matches('input, textarea'))`;
+      await waitFor(page, `!!${found}`, 10000, `the field ${id}`);
+      await page.evaluate(`(() => {
+        const el = ${found};
+        const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${js(value)});
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        return true;
+      })()`);
+    },
+    /** Chooses an option of a list. */
+    async choose(id, value) {
+      await ui.click(tid(id));
+      await ui.see(tid(`select-option-${value}`), `the option ${value}`);
+      await ui.click(tid(`select-option-${value}`));
+      await ui.gone(tid(`select-option-${value}`), `list of ${id}`);
+    },
+    /** Opens a page of the rail from its "..." menu; `testId` is on the page. */
+    async openPage(id, testId) {
+      await ui.see(tid('rail-more'), 'the rail', 60000);
+      await ui.click(tid('rail-more'));
+      await ui.see(tid(`rail-more-${id}`), `the page ${id} under "..."`);
+      await ui.click(tid(`rail-more-${id}`));
+      await ui.see(tid(testId), `the page ${id}`);
+    },
 
     /** Goes to Agent mode, if it is not in front, and waits for the list of agents. */
     async openAgentMode() {

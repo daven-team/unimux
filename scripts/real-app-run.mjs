@@ -51,6 +51,10 @@ export const SCRIPTS = [
   // Agent mode against the fake providers (fake-providers.mjs builds them once): `window.mc.chat`, and the chat on the screen.
   { file: 'verify-chat-backend.mjs', timeout: 15 },
   { file: 'verify-chat.mjs', timeout: 20 },
+  // The same fakes started by a routine, a workflow and an outside command.
+  { file: 'verify-schedule.mjs', timeout: 15 },
+  { file: 'verify-workflows.mjs' },
+  { file: 'verify-waits.mjs' },
   // W0-2.7: restart with existing 1.2.8 data (the seed and every scripts/restart-checks/<area>.mjs).
   { file: 'verify-restart-existing-data.mjs' },
   { file: 'verify-release-build.mjs', ci: 'release.yml checks the CI run of a tag (RELEASE_TAG, BUILD_RUN_ID)' },

@@ -91,6 +91,7 @@ impl Workflows {
         if let Some(before) = before {
             self.deps.forget_scripts(&before, &scripts_of(&saved.steps));
         }
+        self.deps.list_changed();
         Ok(saved)
     }
 
@@ -102,6 +103,7 @@ impl Workflows {
         }
         self.runner.forget(id);
         self.deps.forget_scripts(&workflow, &BTreeMap::new());
+        self.deps.list_changed();
         true
     }
 
@@ -273,6 +275,13 @@ impl AppWorkflowDeps {
 
     fn is_open(&self, run_id: &str) -> bool {
         self.runner().and_then(|runner| runner.run(run_id)).is_some_and(|run| run.is_open())
+    }
+
+    /// The windows read the workflows again: an agent may have made one.
+    fn list_changed(&self) {
+        if let Some(ctx) = self.ctx.upgrade() {
+            ctx.events.emit(Scope::Broadcast, "routines:changed", Vec::new());
+        }
     }
 
     fn name_of(&self, workflow_id: &str) -> String {

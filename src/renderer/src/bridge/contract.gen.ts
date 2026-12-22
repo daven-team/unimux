@@ -305,7 +305,8 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "workflows:remove": "invoke",
   "workflows:run": "invoke",
   "workflows:runs": "invoke",
-  "workflows:save": "invoke"
+  "workflows:save": "invoke",
+  "workflows:versions": "invoke"
 };
 /** Positions of the arguments an event callback declares optional: a null from Rust becomes undefined there. */
 export const EVENT_OPTIONAL_ARGS: Readonly<Record<string, readonly number[]>> = {
