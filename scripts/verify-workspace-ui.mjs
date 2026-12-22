@@ -54,7 +54,7 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
   await cdp('Input.insertText', { text: '__no_matching_snippet__' });
   await until(() => evaluate(`!!document.querySelector(${js(tid('library-no-match'))})`), 'library empty search state');
   await screenshot('snippets-empty');
-  assert.ok(await evaluate(`(() => { const search = document.querySelector(${js(tid('library-search'))}).getBoundingClientRect(); const empty = document.querySelector(${js(tid('library-no-match'))}).getBoundingClientRect(); return empty.top >= search.bottom && empty.left >= search.left - 12 && empty.right <= search.right + 12; })()`), 'the no-match line sits under the library search field');
+  assert.ok(await evaluate(`(() => { const search = document.querySelector(${js(tid('library-search'))}).parentElement.getBoundingClientRect(); const empty = document.querySelector(${js(tid('library-no-match'))}).getBoundingClientRect(); return empty.top >= search.bottom && empty.left >= search.left - 12 && empty.right <= search.right + 12; })()`), 'the no-match line sits under the library search row (the field and the sort button)');
   await evaluate(`(() => {
     const input = document.querySelector(${js(SEARCH_INPUT)});
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '');

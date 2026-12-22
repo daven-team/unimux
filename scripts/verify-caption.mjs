@@ -429,10 +429,11 @@ async function detachedCheck(wc, percent) {
     let probe = null;
     for (let i = 0; i < 100; i++) {
       probe = await caption(page, { action: 'probe', label }).catch(() => null);
-      if (probe?.child && probe.hwnd) break;
+      // Only once it is shown: the app parks an off-screen window at its first show, before that it sits hidden at the system's place.
+      if (probe?.child && probe.hwnd && probe.visible) break;
       await sleep(200);
     }
-    if (!probe?.child) throw new Error(`no caption on ${label}: ${JSON.stringify(probe)}`);
+    if (!probe?.child || !probe.visible) throw new Error(`no shown window with a caption on ${label}: ${JSON.stringify(probe)}`);
     await assertOffscreen(wc, probe.hwnd, 'the detached window');
     await caption(page, { action: 'scale', scale, label });
     await sizeLikeReference(wc, probe.hwnd, percent);
