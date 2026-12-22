@@ -7,7 +7,9 @@
 //   4. the script then writes its value on the card;
 //   5. a changed script does not run: the card needs a new consent, the question says what changed, and Deny keeps the value;
 //   6. Settings > Pulpit lists the script, and its pause of every script stops an allowed one;
-//   7. a card the user removes is gone for its agent too;  8. nothing is new in the real profile.
+//   7. a card the user removes is gone for its agent too;
+//   8. a Markdown page an agent makes gets a tab: its chart is drawn, its remote picture is only named and its link asks first;
+//   9. nothing is new in the real profile.
 //
 //   npm run build:check && node scripts/verify-dashboard.mjs        (--keep leaves the scratch folder for inspection)
 import assert from 'node:assert/strict';
@@ -65,6 +67,12 @@ function seed() {
     settings: { language: 'pl', fontSize: 13, notifications: false, shell: win ? 'cmd' : 'bash', lastProfileId: 'claude', backgroundLoad: 'off' },
   }));
 }
+
+const PAGE_LINK = 'https://example.com/raport';
+const PAGE_IMAGE = 'https://example.com/logo.png';
+const PAGE = [
+  '# Raport', `[Szczegóły](${PAGE_LINK})`, `![logo](${PAGE_IMAGE})`, '```chart\ntype: bar\nday,n\nmon,3\ntue,5\n```',
+].join('\n\n');
 
 // ── the app ──
 let child = null;
@@ -212,6 +220,22 @@ async function run() {
   const { cards } = await dashboard({ action: 'list' });
   assert.ok(!cards.some((c) => c.id === cardId), `the agent still sees the card: ${js(cards)}`);
   ok('a card the user removes is gone for its agent');
+
+  const { pageId } = await dashboard({ action: 'pages', op: 'create', title: 'Raport', format: 'markdown', content: PAGE });
+  assert.ok(pageId, 'pages create answered no pageId');
+  await press(`dashboard-tab-${pageId}`);
+  const shown = element(`dashboard-page-${pageId}`);
+  // A chart that cannot be drawn is a message without this picture.
+  await until(`!!${shown}?.querySelector('[data-chart] svg[role="img"]')`, 'the chart of the page');
+  const image = await ev(`(() => { const b = ${shown}.querySelector('[data-blocked-image]'); return b && { text: b.textContent, href: b.getAttribute('href') }; })()`);
+  assert.deepEqual(image, { text: 'Obraz: logo (kliknij, aby otworzyć w przeglądarce)', href: PAGE_IMAGE });
+  assert.equal(await ev(`${shown}.querySelectorAll('img').length`), 0, 'the page holds a picture');
+  assert.equal(await ev(`performance.getEntriesByName(${js(PAGE_IMAGE)}).length`), 0, 'the remote picture was asked for');
+  await ev(`(${shown}.querySelector(${js(`a[href="${PAGE_LINK}"]`)}).click(), true)`);
+  await until(`${element('dialog-confirm')}?.textContent.includes(${js(PAGE_LINK)})`, 'the question about the link', 5000);
+  await press('confirm-cancel');
+  await until(`!${element('dialog-confirm')}`, 'the question about the link closed', 5000);
+  ok('a Markdown page draws its chart, only names its remote picture and asks before its link opens');
 
   await closeMcp();
   const ended = await quitApp({ child, evaluate: page.evaluate });
