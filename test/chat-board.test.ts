@@ -1,0 +1,185 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { boardSections, heldState } from '../src/renderer/src/agent/boardSections';
+import { applyEvents, createThreadModel } from '../src/renderer/src/agent/threadModel';
+import { axeViolations, mount, press, type Mounted } from './helpers/dom';
+
+const thread = (id: string, o: Record<string, unknown> = {}) => ({ id, agentRef: 'builtin:claude', projectId: 'p', provider: 'claude', title: id, status: 'idle', archived: false, unread: 0, needsYou: false, updatedAt: 10, createdAt: 1, ...o }) as any;
+const cell = (cellId: string, o: Record<string, unknown> = {}) => ({ cellId, projectId: 'p', tabId: 't', title: cellId, agent: true, status: 'idle', wait: undefined, queued: 0, updatedAt: 10, ...o }) as any;
+const idsOf = (s: ReturnType<typeof boardSections>) => (k: keyof typeof s) => s[k].map((e: any) => e.threadId ?? e.cellId);
+
+describe('threads board', () => {
+  it('sorts threads and CLI cells into the five sections', () => {
+    const s = boardSections({
+      now: 100,
+      threads: [thread('ask', { needsYou: true }), thread('run', { status: 'working' }), thread('new', { unread: 2 }), thread('old'), thread('gone', { archived: true })],
+      cells: [
+        cell('q', { status: 'waiting', wait: { kind: 'question', since: 5 } }),
+        cell('w', { status: 'working' }),
+        cell('lim', { status: 'waiting', wait: { kind: 'limit', since: 5, seenAt: 6 }, updatedAt: -Infinity }),
+        cell('fin', { status: 'waiting', wait: { kind: 'done', since: 7 } }),
+        cell('sh', { agent: false, status: 'working' }),
+      ],
+    });
+    const ids = idsOf(s);
+    expect(ids('needsYou').sort()).toEqual(['ask', 'q']);
+    expect(ids('working').sort()).toEqual(['run', 'w']);
+    expect(ids('waiting')).toEqual(['lim']);
+    expect(ids('unread').sort()).toEqual(['fin', 'new']);
+    expect(ids('done')).toEqual(['old']);
+  });
+
+  it('takes the first section that fits, the newest entry first', () => {
+    const ids = idsOf(boardSections({
+      now: 100,
+      threads: [thread('both', { needsYou: true, status: 'working', unread: 3 }), thread('bad', { status: 'error', updatedAt: 20 }), thread('up', { status: 'resuming', unread: 1 })],
+      cells: [
+        cell('crash', { status: 'exited', wait: { kind: 'failed', since: 30 }, updatedAt: 30 }),
+        cell('seenCrash', { status: 'exited', wait: { kind: 'failed', since: 30, seenAt: 31 }, updatedAt: 30 }),
+        cell('stopped', { status: 'waiting', wait: { kind: 'interrupted', since: 5 } }),
+      ],
+    }));
+    expect(ids('needsYou')).toEqual(['crash', 'bad', 'both']);
+    expect(ids('working')).toEqual(['up']);
+    expect(ids('unread')).toEqual(['stopped']);
+    expect(ids('done')).toEqual(['seenCrash']);
+  });
+
+  it('holds what has a queue or hit a limit as waiting, also with unread messages', () => {
+    const ids = idsOf(boardSections({
+      now: 100,
+      threads: [thread('queue', { unread: 1 }), thread('limit', { unread: 1, updatedAt: 9 }), thread('fresh', { unread: 1 }), thread('busy', { status: 'working' })],
+      cells: [cell('next', { queued: 1, updatedAt: 1 })],
+      held: { queue: { queued: 2, limited: false }, limit: { queued: 0, limited: true }, fresh: { queued: 0, limited: false }, busy: { queued: 1, limited: false } },
+    }));
+    expect(ids('waiting')).toEqual(['queue', 'limit', 'next']);
+    expect(ids('unread')).toEqual(['fresh']);
+    expect(ids('working')).toEqual(['busy']);
+  });
+
+  it('forgets finished cells after a day and keeps threads until they are archived', () => {
+    const day = 24 * 60 * 60 * 1000;
+    const now = 100 * day;
+    const s = boardSections({ now, threads: [thread('old', { updatedAt: 1 })], cells: [cell('today', { updatedAt: now - day + 1 }), cell('before', { updatedAt: now - day }), cell('never', { updatedAt: 0 })] });
+    expect(idsOf(s)('done')).toEqual(['today', 'old']);
+  });
+
+  it('reads the queue and a limit from the last turn of the model', () => {
+    const turn = (n: number, status: object) => [{ type: 'turnStarted', turnId: `a:${n}`, origin: 'user' }, { type: 'turnEnded', turnId: `a:${n}`, status, durationMs: 1 }] as any[];
+    const limit = { status: 'failed', kind: 'limit', message: '' };
+    const model = (events: any[]) => applyEvents(createThreadModel('a'), events, { visible: true });
+    expect(heldState(createThreadModel('a'))).toEqual({ queued: 0, limited: false });
+    expect(heldState(model([...turn(1, { status: 'completed' }), ...turn(2, limit), { type: 'queueChanged', items: [{ id: 'q', text: 'x', attachments: [], createdAt: 1 }] }]))).toEqual({ queued: 1, limited: true });
+    expect(heldState(model([...turn(1, limit), ...turn(2, { status: 'completed' })])).limited).toBe(false);
+  });
+});
+
+// A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
+const src = '../src/renderer/src/';
+let React: any; let store: any; let ui: any; let wire: any; let Board: any;
+let mounted: Mounted;
+let threads: any[] = [];
+const list = vi.fn();
+const listeners: Record<string, Array<(change: any) => void>> = {};
+const emit = (channel: string, ...args: any[]) => act(async () => { for (const cb of listeners[channel] ?? []) (cb as any)(...args); });
+const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
+const click = (el: Element) => act(async () => { (el as HTMLElement).click(); });
+const entriesIn = (section: string) => [...q(`board-section-${section}`).querySelectorAll('[data-testid^="board-entry-"]')].map((el) => el.getAttribute('data-testid')!.replace('board-entry-', ''));
+const upsert = (...next: any[]) => { threads.push(...next); return emit('chat:threads', { upserts: next, removed: [] }); };
+
+describe('ThreadsBoard', () => {
+  beforeAll(async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    Object.assign(window, {
+      mc: {
+        platform: 'win32',
+        features: async () => ({ agentMode: true }),
+        on: (channel: string, cb: (change: unknown) => void) => { (listeners[channel] ??= []).push(cb); return () => { listeners[channel] = listeners[channel].filter((l) => l !== cb); }; },
+        chat: { list, visible: vi.fn(), read: async (threadId: string) => ({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } }) },
+        detach: { revealCell: vi.fn(), focus: vi.fn() },
+        applyStateEdit: () => new Promise(() => undefined),
+      },
+    });
+    list.mockResolvedValue([]);
+    React = await import('react');
+    const load = (path: string) => import(/* @vite-ignore */ src + path);
+    store = await load('store');
+    ui = await load('agent/agentUi');
+    wire = await load('agent/wire');
+    ({ ThreadsBoard: Board } = await load('agent/ThreadsBoard'));
+    await (await load('features')).loadFeatures();
+  });
+
+  beforeEach(async () => {
+    const now = Date.now();
+    ui.useAgentUi.setState({ visibleThreadId: null, draft: null, selectedAgentRef: null, rightPanel: null, composerSeed: null });
+    store.update((s: any) => ({
+      ...s,
+      settings: { ...s.settings, language: 'en', appMode: 'cli', agentMode: undefined },
+      projects: [{
+        ...s.projects[0], id: 'p', name: 'Shop', path: 'C:\\p', activeTabId: 't', archive: [],
+        tabs: [{ id: 't', name: 'Backend', layout: { areas: [[0, 1, 2]], cols: [1, 1, 1], rows: [1] }, cells: [{ id: 'c1', profileId: 'claude', name: 'Planner' }, { id: 'c2', profileId: 'codex', name: 'Tests' }, { id: 'c3', profileId: 'shell', name: 'Shell' }] }],
+      }],
+      activeProjectId: 'p',
+    }));
+    store.setUi({ railView: 'threads', settingsActive: false, statuses: { c1: 'waiting', c2: 'working', c3: 'working' }, waits: { c1: { kind: 'permission', tool: 'Bash', since: now - 5 * 60_000 } } });
+    mounted = await mount(React.createElement(Board));
+  });
+  afterEach(async () => {
+    await mounted.unmount();
+    await emit('chat:threads', { upserts: [], removed: threads.map((t) => t.id) });
+    threads = [];
+  });
+
+  it('shows who needs the user from both modes, with the real provider mark, the reason and the place', async () => {
+    await upsert(thread('ask', { needsYou: true, status: 'needsYou', provider: 'codex', agentRef: 'builtin:codex', costUsd: 1.84, updatedAt: Date.now() }), thread('lost', { projectId: 'gone', needsYou: true }));
+    expect(entriesIn('needsYou')).toEqual(['thread-ask', 'cell-c1']);
+    expect(entriesIn('working')).toEqual(['cell-c2']);
+    const [asking, planner] = [q('board-entry-thread-ask'), q('board-entry-cell-c1')];
+    expect([asking, planner].map((el) => el.querySelector('[data-provider-icon]')?.getAttribute('data-provider-icon'))).toEqual(['codex', 'claude']);
+    expect(asking.textContent).toContain('Codex · Shop');
+    expect(asking.textContent).toContain('$1.84');
+    expect(planner.textContent).toContain('CLI cell · Backend · Shop');
+    expect(planner.textContent).toContain('Bash');
+    expect(planner.textContent).toContain('5 min');
+    expect(q('board-section-needsYou').querySelector('.ui-badge')?.getAttribute('title')).toBe('Needs you: 2');
+    expect(q('board-section-unread').textContent).toBe('UnreadNothing here');
+    expect(await axeViolations(q('threads-board'))).toEqual([]);
+  });
+
+  it('keeps finished entries folded until they are asked for', async () => {
+    await upsert(thread('old'));
+    const toggle = q('board-done-toggle');
+    expect([toggle.getAttribute('aria-expanded'), entriesIn('done')]).toEqual(['false', []]);
+    await click(toggle);
+    expect([toggle.getAttribute('aria-expanded'), entriesIn('done')]).toEqual(['true', ['thread-old']]);
+    expect(await axeViolations(q('threads-board'))).toEqual([]);
+  });
+
+  it('opens a thread in Agent mode and a cell in CLI mode', async () => {
+    await upsert(thread('ask', { needsYou: true }));
+    await press(q('board-entry-thread-ask'), 'Enter');
+    expect(store.getS().settings.appMode).toBe('agent');
+    expect(ui.useAgentUi.getState().visibleThreadId).toBe('ask');
+    expect(store.getUi().railView).toBeNull();
+    store.setUi({ railView: 'threads' });
+    await click(q('board-entry-cell-c1'));
+    expect(store.getS().settings.appMode).toBe('cli');
+    expect(store.getUi()).toMatchObject({ focusedCellId: 'c1', railView: null });
+  });
+
+  it('moves a loaded thread to Waiting when its turn ends on a limit', async () => {
+    await act(async () => { await wire.chatWire().setVisible('lim'); });
+    const batch = (seq: number, events: object[]) => act(async () => {
+      wire.chatWire().push({ seq, threads: [{ threadId: 'lim', events }] });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    await batch(1, [{ type: 'turnStarted', turnId: 'lim:1', origin: 'user' }]);
+    await upsert(thread('lim', { unread: 1 }));
+    expect(entriesIn('unread')).toEqual(['thread-lim']);
+    await batch(2, [{ type: 'turnEnded', turnId: 'lim:1', status: { status: 'failed', kind: 'limit', message: '' }, durationMs: 1 }]);
+    expect(entriesIn('waiting')).toEqual(['thread-lim']);
+    expect(q('board-entry-thread-lim').textContent).toContain('Usage limit reached');
+  });
+});

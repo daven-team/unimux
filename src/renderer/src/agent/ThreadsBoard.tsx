@@ -1,0 +1,251 @@
+/** The "Wątki" page: every chat thread and CLI cell by what it needs from the user. Reached only through `import()` (panelRegistry.tsx). */
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { cellLabel } from '../../../shared/agentWork';
+import type { ChatThread } from '../../../shared/chat';
+import type { MessageKey } from '../../../shared/i18n';
+import type { ProviderId } from '../../../shared/providers';
+import { getProfile } from '../../../shared/state';
+import type { AppState } from '../../../shared/types';
+import { formatUsd } from '../../../shared/usageView';
+import { needsYou, waitAge, waitText, waitTone, type WaitMark } from '../../../shared/waiting';
+import { ProviderIcon } from '../components/ProviderIcons';
+import { errorText, tr as say, useI18n } from '../i18n';
+import { setAppMode } from '../shell/appModeActions';
+import { toast, useStore } from '../store';
+import { Badge } from '../ui/Badge';
+import { Button } from '../ui/Button';
+import { cx } from '../ui/cx';
+import { EmptyState } from '../ui/EmptyState';
+import { Item } from '../ui/Item';
+import { PanelList } from '../ui/Panel';
+import { revealWaiting, useWaitClock } from '../waiting';
+import { agentStatus, type AgentStatus } from './agentDirectory';
+import { openThread, useAgent } from './agentUi';
+import { boardSections, heldState, type BoardCell, type BoardSection, type HeldState } from './boardSections';
+import { initThreadIndex, useThreads } from './threadIndex';
+import { StatusMark, UnreadBadge, useThreadTitle } from './threadMarks';
+import { chatWire } from './wire';
+import './threadsBoard.css';
+
+const LABELS: Record<BoardSection, MessageKey> = {
+  needsYou: 'Potrzebuje Ciebie', working: 'Pracuje', waiting: 'Czeka', unread: 'Nieprzeczytane', done: 'Zakończone',
+};
+const COLUMNS: readonly BoardSection[] = ['needsYou', 'working', 'waiting', 'unread'];
+
+type Held = Readonly<Record<string, HeldState>>;
+
+/** What the loaded models add to the index. A model that is not loaded says nothing, and none is loaded for this. */
+function useHeldStates(threads: readonly ChatThread[]): Held {
+  const stores = useMemo(
+    () => threads.map(({ id }) => ({ id, store: chatWire().store(id) })).filter(({ store }) => store.get().version > 0),
+    [threads],
+  );
+  const subscribe = useCallback((listener: () => void) => {
+    const offs = stores.map(({ store }) => store.subscribe(listener));
+    return () => { for (const off of offs) off(); };
+  }, [stores]);
+  // A string stays the same while text streams, so only a real change draws the board again.
+  const states = useSyncExternalStore(subscribe, () => JSON.stringify(stores.map(({ id, store }) => [id, heldState(store.get())])));
+  return useMemo(() => Object.fromEntries(JSON.parse(states) as [string, HeldState][]), [states]);
+}
+
+/** A cell with what its row shows. */
+interface ShownCell extends BoardCell {
+  provider: ProviderId;
+  place: string;
+}
+
+function useBoardCells(): ShownCell[] {
+  const projects = useStore((st) => st.s.projects);
+  const profiles = useStore((st) => st.s.profiles);
+  const statuses = useStore((st) => st.ui.statuses);
+  const waits = useStore((st) => st.ui.waits);
+  const sessionTitles = useStore((st) => st.ui.sessionTitles);
+  return projects.flatMap((project) => project.tabs.flatMap((tab) => tab.cells.map((cell) => {
+    const profile = getProfile({ profiles } as AppState, cell.profileId);
+    const wait: WaitMark | undefined = waits[cell.id];
+    return {
+      cellId: cell.id,
+      projectId: project.id,
+      tabId: tab.id,
+      title: cellLabel(cell, sessionTitles, profile.name),
+      agent: !cell.ssh && profile.cli !== 'shell',
+      status: statuses[cell.id],
+      wait,
+      queued: cell.promptQueue?.items.length ?? 0,
+      updatedAt: wait?.since ?? 0,
+      provider: profile.cli,
+      place: `${tab.name} · ${project.name}`,
+    };
+  })));
+}
+
+/** Reads the thread index, also when Agent mode was not opened yet; true once it was read or could not be. */
+function useIsIndexRead(): boolean {
+  const [isRead, setRead] = useState(false);
+  useEffect(() => {
+    initThreadIndex()
+      .catch((e: unknown) => toast(say('Nie udało się wczytać wątków: {error}', { error: errorText(e instanceof Error ? e.message : String(e)) }), 'error'))
+      .finally(() => setRead(true));
+  }, []);
+  return isRead;
+}
+
+function Age({ at, now }: { at: number; now: number }) {
+  const { tr, language } = useI18n();
+  if (at <= 0) return null;
+  const age = waitAge(at, now);
+  return <span title={new Date(at).toLocaleString(language)}>{tr(age.key, age.params)}</span>;
+}
+
+interface RowProps {
+  testId: string;
+  provider: ProviderId;
+  title: string;
+  /** Why it is in its section, when the section alone does not say it. */
+  reason: ReactNode;
+  place: string;
+  cost?: string | null;
+  meta: ReactNode;
+  onOpen: () => void;
+}
+
+function Row({ testId, provider, title, reason, place, cost, meta, onOpen }: RowProps) {
+  return (
+    <Item
+      className="board-entry"
+      testId={testId}
+      media={<ProviderIcon provider={provider} />}
+      title={<span title={title}>{title}</span>}
+      description={(
+        <>
+          {reason}
+          <span className="board-entry__foot">
+            <span className="board-entry__place" title={place}>{place}</span>
+            {cost && <span className="board-entry__cost">{cost}</span>}
+          </span>
+        </>
+      )}
+      meta={meta}
+      onClick={onOpen}
+    />
+  );
+}
+
+const Reason = ({ tone, children }: { tone?: 'attention' | 'error'; children: ReactNode }) => (
+  <span className={cx('board-entry__reason', tone && `board-entry__reason--${tone}`)}>{children}</span>
+);
+
+function ThreadRow({ thread, held, now }: { thread: ChatThread; held: HeldState | undefined; now: number }) {
+  const { tr, language } = useI18n();
+  const title = useThreadTitle()(thread);
+  const agent = useAgent(thread.agentRef, thread.provider);
+  const project = useStore((st) => st.s.projects.find((p) => p.id === thread.projectId)?.name ?? '');
+  const status = agentStatus([thread]);
+  let reason: ReactNode = null;
+  if (status === 'idle' && held?.limited) reason = <Reason tone="error">{tr('Osiągnięto limit użycia')}</Reason>;
+  else if (status === 'idle' && held && held.queued > 0) reason = <Reason>{tr('W kolejce ({count})', { count: held.queued })}</Reason>;
+  return (
+    <Row
+      testId={`board-entry-thread-${thread.id}`}
+      provider={agent.provider}
+      title={title}
+      reason={reason}
+      place={`${agent.name} · ${project}`}
+      cost={formatUsd(thread.costUsd ?? null, language)}
+      meta={<><StatusMark status={status} /><UnreadBadge count={thread.unread} /><Age at={thread.updatedAt} now={now} /></>}
+      onOpen={() => { setAppMode('agent'); openThread(thread.id); }}
+    />
+  );
+}
+
+function cellStatus(section: BoardSection, wait: WaitMark | undefined): AgentStatus {
+  if (section === 'working') return 'working';
+  if (section !== 'needsYou' || !wait) return 'idle';
+  return waitTone(wait.kind) === 'attention' ? 'needsYou' : 'error';
+}
+
+function CellRow({ cell, section, now }: { cell: ShownCell; section: BoardSection; now: number }) {
+  const { tr } = useI18n();
+  const { cellId, title, provider, place, wait, queued, updatedAt } = cell;
+  let reason: ReactNode = null;
+  // A finished turn is what the section says already.
+  if (section !== 'working' && wait && wait.kind !== 'done' && (needsYou(wait) || wait.kind === 'limit')) {
+    const { key, params } = waitText(wait);
+    const tone = waitTone(wait.kind);
+    reason = <Reason tone={tone === 'done' ? undefined : tone}>{tr(key, params)}</Reason>;
+  } else if (section === 'waiting') {
+    reason = <Reason>{tr('W kolejce ({count})', { count: queued })}</Reason>;
+  }
+  return (
+    <Row
+      testId={`board-entry-cell-${cellId}`}
+      provider={provider}
+      title={title}
+      reason={reason}
+      place={`${tr('Komórka CLI')} · ${place}`}
+      meta={<><StatusMark status={cellStatus(section, wait)} /><Age at={updatedAt} now={now} /></>}
+      onOpen={() => { setAppMode('cli'); revealWaiting(cellId); }}
+    />
+  );
+}
+
+function Count({ label, count }: { label: string; count: number }) {
+  if (count === 0) return null;
+  const text = `${label}: ${count}`;
+  return <Badge role="img" aria-label={text} title={text}>{count}</Badge>;
+}
+
+export function ThreadsBoard() {
+  const { tr } = useI18n();
+  const isRead = useIsIndexRead();
+  const now = useWaitClock(true);
+  const projects = useStore((st) => st.s.projects);
+  const all = useThreads();
+  // A thread of a removed project cannot be opened.
+  const threads = useMemo(() => all.filter((t) => projects.some((p) => p.id === t.projectId)), [all, projects]);
+  const cells = useBoardCells();
+  const held = useHeldStates(threads);
+  const [isDoneOpen, setDoneOpen] = useState(false);
+  const sections = boardSections({ threads, cells, now, held });
+  const threadsById = new Map(threads.map((thread) => [thread.id, thread]));
+  const cellsById = new Map(cells.map((cell) => [cell.cellId, cell]));
+
+  const entriesOf = (section: BoardSection) => (sections[section].length === 0
+    ? isRead && <EmptyState description={tr('Nic tu nie ma')} />
+    : (
+      <PanelList ariaLabel={tr(LABELS[section])}>
+        {sections[section].map((entry) => (entry.kind === 'thread'
+          ? <ThreadRow key={entry.threadId} thread={threadsById.get(entry.threadId)!} held={held[entry.threadId]} now={now} />
+          : <CellRow key={entry.cellId} cell={cellsById.get(entry.cellId)!} section={section} now={now} />))}
+      </PanelList>
+    ));
+
+  return (
+    <div className="board-page" data-testid="threads-board" aria-busy={!isRead}>
+      <h1 className="board-title">{tr('Wątki')}</h1>
+      <div className="board-columns">
+        {COLUMNS.map((section) => (
+          <section key={section} className={cx('board-section', `board-section--${section}`)} data-testid={`board-section-${section}`}>
+            <div className="board-section__head">
+              <h2 className="board-section__title">{tr(LABELS[section])}</h2>
+              <Count label={tr(LABELS[section])} count={sections[section].length} />
+            </div>
+            {entriesOf(section)}
+          </section>
+        ))}
+      </div>
+      <section className="board-section board-section--done" data-testid="board-section-done">
+        <div className="board-section__head">
+          <h2 className="board-section__title">
+            <Button variant="ghost" size="sm" testId="board-done-toggle" icon={isDoneOpen ? 'chevron-down' : 'chevron-right'} aria-expanded={isDoneOpen} onClick={() => setDoneOpen(!isDoneOpen)}>
+              {tr(LABELS.done)}
+            </Button>
+          </h2>
+          <Count label={tr(LABELS.done)} count={sections.done.length} />
+        </div>
+        {isDoneOpen && entriesOf('done')}
+      </section>
+    </div>
+  );
+}

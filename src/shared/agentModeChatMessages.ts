@@ -104,4 +104,8 @@ export const agentModeChatMessages = {
   'uprawnienia': ['permissions', 'Berechtigungen', 'permisos', 'autorisations', 'permissões'],
   'archiwum': ['archive', 'Archiv', 'archivo', 'archives', 'arquivo'],
   'Claude': ['Claude', 'Claude', 'Claude', 'Claude', 'Claude'],
+  'Czeka': ['Waiting', 'Wartet', 'En espera', 'En attente', 'À espera'],
+  'Nieprzeczytane': ['Unread', 'Ungelesen', 'Sin leer', 'Non lus', 'Não lidos'],
+  'Komórka CLI': ['CLI cell', 'CLI-Zelle', 'Celda CLI', 'Cellule CLI', 'Célula CLI'],
+  'Nic tu nie ma': ['Nothing here', 'Hier ist nichts', 'No hay nada aquí', 'Rien ici', 'Nada aqui'],
 } as const satisfies Record<string, readonly [string, string, string, string, string]>;
