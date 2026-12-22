@@ -50,6 +50,11 @@ impl DashboardStore {
         self.inner.lock().dashboard.clone()
     }
 
+    /// Looks at the dashboard without a copy of it (pages can be large). `f` holds up every change, and must make none.
+    pub fn read<T>(&self, f: impl FnOnce(&Dashboard) -> T) -> T {
+        f(&self.inner.lock().dashboard)
+    }
+
     /// Why every change is refused, if it is.
     pub fn read_only(&self) -> Option<ReadOnlyCause> {
         self.read_only

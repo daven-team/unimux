@@ -5,13 +5,16 @@ import { formatAgo, type MessageKey } from '../../../shared/i18n';
 import type { ProviderId } from '../../../shared/providers';
 import { ProviderIcon } from '../components/ProviderIcons';
 import { useI18n } from '../i18n';
+import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { Chip } from '../ui/Chip';
 import { useConfirm } from '../ui/ConfirmDialog';
+import { Icon } from '../ui/Icon';
 import type { MenuItem } from '../ui/types';
 import { AskAgentPopover } from './AskAgentPopover';
 import { CardBodyView } from './cardBodies';
-import { userChange } from './dashboardStore';
+import { refreshNow, userChange } from './dashboardStore';
+import { failReason } from './scriptText';
 
 const SIZE_LABEL: Readonly<Record<CardSize, MessageKey>> = {
   small: 'Mała', wide: 'Szeroka', tall: 'Wysoka', large: 'Duża', full: 'Pełna szerokość', fullTall: 'Pełny ekran',
@@ -39,8 +42,46 @@ function dragWholeCard(e: DragEvent<HTMLElement>): void {
   e.dataTransfer.setDragImage(card, e.clientX - box.left, e.clientY - box.top);
 }
 
-export const CardView = memo(function CardView({ card, ownerLabel, ownerProvider, readOnly, last = false, now }: CardViewProps) {
+/** Who added the card, and when it changed or how its refresh goes. A problem takes the whole line: small cards have no room. */
+function CardFoot({ card, ownerLabel, ownerProvider, readOnly, now }: Omit<CardViewProps, 'last'>) {
   const { tr, language } = useI18n();
+  const { refresh, refreshPaused, lastRefresh } = card;
+  const last = refresh ? lastRefresh : undefined;
+  if (last && !last.ok && !refreshPaused) {
+    if (last.kind === 'consent') {
+      return (
+        <div className="dash-card-foot">
+          <span className="dash-refresh is-consent"><Icon name="shield" size={12} /><span className="dash-refresh-text">{tr('Wymaga zgody')}</span></span>
+          {readOnly ? null : <Button variant="link" className="dash-consent-show" testId="dashboard-show-consent" onClick={() => { void refreshNow(card.id); }}>{tr('Pokaż zgodę')}</Button>}
+        </div>
+      );
+    }
+    const text = tr('Ostatnie odświeżenie nie powiodło się: {reason}', { reason: tr(failReason(last)) });
+    const details = [text, last.message, new Date(last.at).toLocaleString(language)].filter(Boolean).join('\n');
+    return (
+      <div className="dash-card-foot">
+        <span className="dash-refresh is-failed" title={details}><Icon name="warning" size={12} /><span className="dash-refresh-text">{text}</span></span>
+      </div>
+    );
+  }
+  const refreshed = last?.ok === true && card.bodyFrom === 'script';
+  const at = refreshed ? last.at : card.updatedAt;
+  const time = formatAgo(language, at, now);
+  return (
+    <div className="dash-card-foot">
+      <span className="dash-owner" title={tr('Dodane przez {owner}', { owner: ownerLabel })}>
+        {ownerProvider ? <ProviderIcon provider={ownerProvider} size={12} /> : null}
+        <span className="dash-owner-name">{ownerLabel}</span>
+      </span>
+      {refresh && refreshPaused
+        ? <span className="dash-refresh"><Icon name="pause" size={12} /><span className="dash-refresh-text">{tr('Odświeżanie wstrzymane')}</span></span>
+        : <span className="dash-updated" title={new Date(at).toLocaleString(language)}>{refreshed ? tr('Odświeżono {time}', { time }) : tr('Zaktualizowano {time}', { time })}</span>}
+    </div>
+  );
+}
+
+export const CardView = memo(function CardView({ card, ownerLabel, ownerProvider, readOnly, last = false, now }: CardViewProps) {
+  const { tr } = useI18n();
   const confirm = useConfirm();
   const { id, position } = card;
   const fromScript = card.bodyFrom === 'script';
@@ -57,9 +98,16 @@ export const CardView = memo(function CardView({ card, ownerLabel, ownerProvider
     });
     if (confirmed) await userChange({ kind: 'remove', id });
   };
+  const paused = card.refreshPaused === true;
+  const refreshItems: MenuItem[] = card.refresh ? [
+    { id: 'refresh', label: tr('Odśwież teraz'), icon: 'refresh', disabled: paused, testId: 'dashboard-card-refresh', onSelect: () => { void refreshNow(id); } },
+    { id: 'pause', label: tr(paused ? 'Wznów odświeżanie' : 'Wstrzymaj odświeżanie'), icon: paused ? 'play' : 'pause', testId: 'dashboard-card-pause', onSelect: () => { void userChange({ kind: 'pauseRefresh', id, paused: !paused }); } },
+    { separator: true },
+  ] : [];
   const menu: MenuItem[] | undefined = readOnly ? undefined : [
     { id: 'ask', label: tr('Poproś agenta o zmianę'), icon: 'chat', testId: 'dashboard-card-ask', onSelect: () => setAskFrom(box.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]') ?? null) },
     { separator: true },
+    ...refreshItems,
     {
       id: 'size', label: tr('Rozmiar'), icon: 'maximize', testId: 'dashboard-card-size',
       submenu: CARD_SIZES.map((size) => ({
@@ -85,15 +133,7 @@ export const CardView = memo(function CardView({ card, ownerLabel, ownerProvider
       title={<div className={readOnly ? 'dash-card-title' : 'dash-card-title is-handle'} title={card.title} draggable={readOnly ? undefined : true} onDragStart={readOnly ? undefined : dragWholeCard}>{card.title}</div>}
     >
       <div className="dash-card-content"><CardBodyView body={card.body} plain={fromScript} size={card.size} label={card.title} /></div>
-      <div className="dash-card-foot">
-        <span className="dash-owner" title={tr('Dodane przez {owner}', { owner: ownerLabel })}>
-          {ownerProvider ? <ProviderIcon provider={ownerProvider} size={12} /> : null}
-          <span className="dash-owner-name">{ownerLabel}</span>
-        </span>
-        <span className="dash-updated" title={new Date(card.updatedAt).toLocaleString(language)}>
-          {tr('Zaktualizowano {time}', { time: formatAgo(language, card.updatedAt, now) })}
-        </span>
-      </div>
+      <CardFoot card={card} ownerLabel={ownerLabel} ownerProvider={ownerProvider} readOnly={readOnly} now={now} />
       {askFrom ? <AskAgentPopover card={card} anchor={askFrom} onClose={() => setAskFrom(null)} /> : null}
     </Card>
   );

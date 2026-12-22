@@ -287,4 +287,10 @@ describe('ssh hosts in state', () => {
     expect(b.profileId).toBe(a.profileId);
     expect(a.s.profiles.find((p) => p.id === 'ssh-shell')?.cli).toBe('shell');
   });
+  it('keeps settings.dashboardScriptsPaused only when it is true', () => {
+    const base = defaultState();
+    const paused = (value: unknown) => normalizeState({ ...base, settings: { ...base.settings, dashboardScriptsPaused: value } })!.settings.dashboardScriptsPaused;
+    expect(paused(true)).toBe(true);
+    for (const value of ['yes', 1, false, undefined]) expect(paused(value)).toBeUndefined();
+  });
 });

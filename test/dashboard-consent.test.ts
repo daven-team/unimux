@@ -35,13 +35,13 @@ const question = (more: Partial<Question> = {}): Question => ({
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const base = '../src/renderer/src/';
-let dialog: any; let host: any; let queue: any; let toasts: any; let h: any;
+let dialog: any; let scriptText: any; let host: any; let queue: any; let toasts: any; let h: any;
 beforeAll(async () => {
   vi.stubGlobal('mc', mc);
   document.documentElement.lang = 'en';
   const load = (path: string) => import(/* @vite-ignore */ base + path);
-  [dialog, host, queue, toasts] = await Promise.all([
-    load('dashboard/ConsentDialog'), load('dashboard/ConsentDialogHost'), load('dashboard/consentQueue'), load('ui/Toast'),
+  [dialog, scriptText, host, queue, toasts] = await Promise.all([
+    load('dashboard/ConsentDialog'), load('dashboard/scriptText'), load('dashboard/ConsentDialogHost'), load('dashboard/consentQueue'), load('ui/Toast'),
   ]);
   h = (await import('react')).createElement;
   queue.initConsentQueue();
@@ -100,11 +100,11 @@ describe('the consent dialog', () => {
   });
 
   it('makes hidden characters and the ends of arguments visible', () => {
-    expect(dialog.visibleText('a\u202Eb\u200Bc\r\nd\te\rf\u2028\u0000')).toBe('a<U+202E>b<U+200B>c\nd\te<U+000D>f<U+2028><U+0000>');
+    expect(scriptText.visibleText('a\u202Eb\u200Bc\r\nd\te\rf\u2028\u0000')).toBe('a<U+202E>b<U+200B>c\nd\te<U+000D>f<U+2028><U+0000>');
     // Invisible without being format characters; the first one is a valid name in JavaScript.
-    expect(dialog.visibleText('{\u3164}\uFFA0\u115F\u034F\uFE0F\u{E0100}\u2800')).toBe('{<U+3164>}<U+FFA0><U+115F><U+034F><U+FE0F><U+E0100><U+2800>');
-    expect(dialog.visibleText('zażółć 日本 한글 😀')).toBe('zażółć 日本 한글 😀');
-    expect(dialog.commandText(['node', '-e', 'a b', '', '"x"'])).toBe('node -e "a b" "" "\\"x\\""');
+    expect(scriptText.visibleText('{\u3164}\uFFA0\u115F\u034F\uFE0F\u{E0100}\u2800')).toBe('{<U+3164>}<U+FFA0><U+115F><U+034F><U+FE0F><U+E0100><U+2800>');
+    expect(scriptText.visibleText('zażółć 日本 한글 😀')).toBe('zażółć 日本 한글 😀');
+    expect(scriptText.commandText(['node', '-e', 'a b', '', '"x"'])).toBe('node -e "a b" "" "\\"x\\""');
   });
 
   it('writes the interval in the largest whole unit', () => {

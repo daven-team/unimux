@@ -5891,7 +5891,8 @@
         "mcpServers",
         "agents",
         "dashboard",
-        "charts"
+        "charts",
+        "dashboard-scripts"
        ]
       }
      }
@@ -6917,7 +6918,8 @@
         "mcpServers",
         "agents",
         "dashboard",
-        "charts"
+        "charts",
+        "dashboard-scripts"
        ]
       }
      }
@@ -7755,7 +7757,8 @@
         "mcpServers",
         "agents",
         "dashboard",
-        "charts"
+        "charts",
+        "dashboard-scripts"
        ]
       }
      }
@@ -8444,7 +8447,8 @@
         "mcpServers",
         "agents",
         "dashboard",
-        "charts"
+        "charts",
+        "dashboard-scripts"
        ]
       }
      }
@@ -9607,7 +9611,8 @@
         "mcpServers",
         "agents",
         "dashboard",
-        "charts"
+        "charts",
+        "dashboard-scripts"
        ]
       }
      }
@@ -10275,7 +10280,8 @@
         "mcpServers",
         "agents",
         "dashboard",
-        "charts"
+        "charts",
+        "dashboard-scripts"
        ]
       }
      }
@@ -10755,7 +10761,8 @@
         "mcpServers",
         "agents",
         "dashboard",
-        "charts"
+        "charts",
+        "dashboard-scripts"
        ]
       }
      }
@@ -11086,7 +11093,8 @@
         "mcpServers",
         "agents",
         "dashboard",
-        "charts"
+        "charts",
+        "dashboard-scripts"
        ]
       }
      }
@@ -11891,7 +11899,8 @@
         "mcpServers",
         "agents",
         "dashboard",
-        "charts"
+        "charts",
+        "dashboard-scripts"
        ]
       }
      }
@@ -12559,7 +12568,8 @@
         "mcpServers",
         "agents",
         "dashboard",
-        "charts"
+        "charts",
+        "dashboard-scripts"
        ]
       }
      }
@@ -13039,7 +13049,8 @@
         "mcpServers",
         "agents",
         "dashboard",
-        "charts"
+        "charts",
+        "dashboard-scripts"
        ]
       }
      }
@@ -13370,7 +13381,8 @@
         "mcpServers",
         "agents",
         "dashboard",
-        "charts"
+        "charts",
+        "dashboard-scripts"
        ]
       }
      }

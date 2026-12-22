@@ -389,6 +389,19 @@ fn the_dashboard_group_lists_its_actions_and_takes_json_bodies() {
 }
 
 #[tokio::test]
+async fn help_explains_the_refresh_scripts() {
+    let (_automation, _app, tools) = setup();
+    assert!(schema::help("dashboard").unwrap().contains("Refresh scripts: help {topic:\"dashboard-scripts\"}."));
+    let r = call(&tools, "plain", "help", json!({ "topic": "dashboard-scripts" })).await.unwrap();
+    let text = r.to_string();
+    for part in
+        ["<project>/.unimux/dashboard/<name>.<ext>", ".cmd or .bat", "Any change", "64 KB", "A refresh never calls a model."]
+    {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+}
+
+#[tokio::test]
 async fn help_explains_the_chart_format() {
     let (_automation, _app, tools) = setup();
     let r = call(&tools, "plain", "help", json!({ "topic": "charts" })).await.unwrap();

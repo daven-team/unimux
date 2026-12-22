@@ -246,7 +246,7 @@ mod tests {
     use unimux_dashboard::model::{CardBody, CardSize, ParseMode, RefreshSpec};
     use unimux_ipc::Router;
     use unimux_mcp::AppActions;
-    use unimux_mcp::apptools::dashboard_help::{CARDS_HELP, CHARTS_HELP};
+    use unimux_mcp::apptools::dashboard_help::{CARDS_HELP, CHARTS_HELP, DASHBOARD_SCRIPTS_HELP};
     use unimux_mcp::apptools::{APP_ACTIONS, ActionDef, THREAD_ACTOR_PREFIX};
 
     use super::*;
@@ -582,5 +582,8 @@ mod tests {
         for chart in charts {
             unimux_dashboard::chart::validate_chart(chart).unwrap();
         }
+        let output = DASHBOARD_SCRIPTS_HELP.split("e.g. ").nth(1).unwrap().split(" for stat").next().unwrap();
+        let card = serde_json::from_value(json!({ "kind": "stat", "value": 1 })).unwrap();
+        unimux_dashboard::scripts::parse_output(&card, ParseMode::Auto, output).unwrap();
     }
 }

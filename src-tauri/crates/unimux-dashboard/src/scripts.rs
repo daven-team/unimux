@@ -6,6 +6,7 @@ use crate::chart::parse_delimited;
 use crate::model::{Card, CardBody, NumberItem, ParseMode, RefreshFailKind, Scalar, check_body};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::convert::Infallible;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -197,22 +198,34 @@ impl ScriptRunner {
     }
 
     pub async fn run(&self, req: ScriptRequest) -> ScriptOutcome {
+        match self.run_checked(|| Ok::<_, Infallible>(req)).await {
+            Ok(outcome) => outcome,
+        }
+    }
+
+    /// Runs what `prepare` gives. It is called right before the start and not before the wait for a free place, which can be
+    /// long: what allows a script has to hold when it starts. It may read files.
+    pub async fn run_checked<E: Send + 'static>(
+        &self,
+        prepare: impl FnOnce() -> Result<ScriptRequest, E> + Send + 'static,
+    ) -> Result<ScriptOutcome, E> {
         let (permit, start) = self.turn().await;
-        let program = Program::Args { program: req.program, args: req.args.into_iter().map(Into::into).collect() };
-        let options = ExecOptions {
-            env: Some(scrubbed_env().into_iter().collect()),
-            cwd: Some(req.cwd),
-            timeout: req.timeout,
-            max_output: req.max_output,
-            stderr_tail: Some(STDERR_TAIL),
-            ..ExecOptions::default()
-        };
         // Not `run_async`: the permit goes with the process, so a caller that stops waiting does not free its place early.
         let result = tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            unimux_exec::run(&program, &options).map_err(|error| error.to_string())
+            let req = prepare()?;
+            let program = Program::Args { program: req.program, args: req.args.into_iter().map(Into::into).collect() };
+            let options = ExecOptions {
+                env: Some(scrubbed_env().into_iter().collect()),
+                cwd: Some(req.cwd),
+                timeout: req.timeout,
+                max_output: req.max_output,
+                stderr_tail: Some(STDERR_TAIL),
+                ..ExecOptions::default()
+            };
+            Ok(unimux_exec::run(&program, &options).map_err(|error| error.to_string()))
         });
-        let result = result.await.unwrap_or_else(|error| Err(error.to_string()));
+        let result = result.await.unwrap_or_else(|error| Ok(Err(error.to_string())))?;
 
         let (fail, stdout, stderr_tail) = match result {
             Err(error) => (Some(RefreshFailKind::Start), String::new(), error),
@@ -231,7 +244,7 @@ impl ScriptRunner {
             }
         };
         let duration_ms = start.elapsed().as_millis() as u64;
-        ScriptOutcome { ok: fail.is_none(), fail, stdout, stderr_tail, duration_ms }
+        Ok(ScriptOutcome { ok: fail.is_none(), fail, stdout, stderr_tail, duration_ms })
     }
 }
 
@@ -483,6 +496,30 @@ mod tests {
         let (_b, second) = runner.turn().await;
         let (_c, third) = runner.turn().await;
         assert!(second - first >= Duration::from_millis(100) && third - second >= Duration::from_millis(100));
+    }
+
+    #[tokio::test]
+    async fn a_refused_script_does_not_start_and_frees_its_place() {
+        let runner = ScriptRunner::new(1).with_spacing(Duration::ZERO);
+        assert_eq!(runner.run_checked(|| Err("no")).await, Err("no"));
+        // Checked only once the one before has ended.
+        let (permit, _) = runner.turn().await;
+        let checked = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let waiting = tokio::spawn({
+            let (runner, checked) = (runner.clone(), checked.clone());
+            async move {
+                runner
+                    .run_checked(move || {
+                        checked.store(true, std::sync::atomic::Ordering::SeqCst);
+                        Err::<ScriptRequest, _>("late")
+                    })
+                    .await
+            }
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(!checked.load(std::sync::atomic::Ordering::SeqCst));
+        drop(permit);
+        assert_eq!(waiting.await.unwrap(), Err("late"));
     }
 
     #[tokio::test]

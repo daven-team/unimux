@@ -141,6 +141,14 @@ export type AskAgentResult = { ok: true; target: AskTarget; prompt: string } | {
 /** A file of a script as the consent dialog shows it: its text (only the start when `truncated`), nothing when it is no text. */
 export type ConsentFile = { path: string; text: string; bytes: number; truncated: boolean; binary: boolean };
 
+/** The message of an `output` failure whose script printed too much; any other one is an output the card cannot show. */
+export const OUTPUT_TOO_LARGE = 'the script printed more than 64 KB';
+
+/** A script of a routine or a workflow step; it needs the user's consent like the ones of the cards. */
+export type ScriptRef = { argv: string[]; projectId: string };
+/** What came of a `ScriptRef`. `message` says why it failed. */
+export type ScriptOutcomeView = { ok: boolean; fail?: RefreshFailKind; stdout: string; message?: string; atMs: number };
+
 /** The question before a script may run (`dashboard:consent`), or `done` when it no longer matters (the dialog drops it). */
 export type ConsentRequest =
   | { id: string; done: true }
@@ -162,6 +170,28 @@ export type ConsentRequest =
       files: ConsentFile[];
     };
 
+/** One refresh script in Settings > Pulpit. */
+export type ScriptInfo = {
+  cardId: string;
+  cardTitle: string;
+  ownerKind: OwnerKind;
+  ownerId: string;
+  ownerLabel: string;
+  /** Empty for a card without a project. */
+  projectId: string;
+  argv: string[];
+  everySeconds: number;
+  /** The refresh of this card; the pause of all scripts is `settings.dashboardScriptsPaused`. */
+  paused: boolean;
+  /** `pending`: never allowed, the question is open. `missing`: never allowed, nobody asks. `changed`: another content was allowed. */
+  consent: 'allowed' | 'pending' | 'changed' | 'missing';
+  lastRefresh?: LastRefresh;
+  /** Null while nothing runs by itself: paused, or not allowed. */
+  nextRunAt: number | null;
+  /** The failed refreshes in a row. */
+  failures: number;
+};
+
 /** "30 min", "1 godz.", "90 s" in the UI language. */
 export function intervalText(seconds: number, language: string): string {
   const [value, unit] = seconds % 3600 === 0 ? [seconds / 3600, 'hour'] : seconds % 60 === 0 ? [seconds / 60, 'minute'] : [seconds, 'second'];
@@ -174,6 +204,13 @@ export interface DashboardApi {
   get(): Promise<Dashboard>;
   /** What the user may do with a card; everything else is refused with `notOwner`. */
   userChange(change: UserChange): Promise<ApplyResult>;
+  /**
+   * Refreshes a card now. `ok` is false when nothing was started: the card or all scripts are paused, there is no refresh, it
+   * cannot run, or the user has to allow the script first (then `dashboard:consent` asks).
+   */
+  refreshNow(cardId: string): Promise<{ ok: boolean }>;
+  /** Every card with a refresh script, in the order of the dashboard. */
+  scripts(): Promise<ScriptInfo[]>;
   /** Makes the prompt that asks the owner of a card to change it as `text` says; it sends nothing. */
   askAgent(cardId: string, text: string): Promise<AskAgentResult>;
   /** Answers a `dashboard:consent` question. Rejects when the consent could not be saved; the question is then still open. */

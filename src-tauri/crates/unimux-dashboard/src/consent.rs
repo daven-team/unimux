@@ -297,7 +297,7 @@ impl HashCache {
 
 // ---- store --------------------------------------------------------------------------------------------------------
 
-/// One consent of the user. Only `hash` decides whether a script may run; the rest tells what it was given for.
+/// One consent of the user. `hash` and `subject` decide whether a script may run; the rest tells what it was given for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConsentRecord {
@@ -334,13 +334,20 @@ impl ConsentStore {
         self.read_only
     }
 
-    pub fn allowed(&self, hash: &str) -> bool {
-        self.state.lock().list.iter().any(|consent| consent.hash == hash)
+    /// Whether the user allowed this content for this subject. A consent for one card says nothing about another card with the
+    /// same command.
+    pub fn allowed(&self, subject: &str, hash: &str) -> bool {
+        self.state.lock().list.iter().any(|consent| consent.subject == subject && consent.hash == hash)
     }
 
     /// The hash the subject has a consent for.
     pub fn hash_of(&self, subject: &str) -> Option<String> {
         self.state.lock().list.iter().find(|consent| consent.subject == subject).map(|consent| consent.hash.clone())
+    }
+
+    /// When the consent of the subject was given (ms since the epoch).
+    pub fn granted_at(&self, subject: &str) -> Option<i64> {
+        self.state.lock().list.iter().find(|consent| consent.subject == subject).map(|consent| consent.granted_at)
     }
 
     /// Replaces the consent the subject had: going back to an earlier script asks again. Holds only once it is written.
@@ -639,17 +646,20 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let s = ConsentStore::open(d.path());
         s.grant(record("ab", "card:a")).unwrap();
-        assert!(ConsentStore::open(d.path()).allowed("ab"));
+        assert!(ConsentStore::open(d.path()).allowed("card:a", "ab"));
+        assert_eq!((s.granted_at("card:a"), s.granted_at("card:b")), (Some(1), None));
+        // Only for the card it was given for.
+        assert!(!s.allowed("card:b", "ab"));
         s.revoke_subject("card:a").unwrap();
-        assert!(!ConsentStore::open(d.path()).allowed("ab"));
+        assert!(!ConsentStore::open(d.path()).allowed("card:a", "ab"));
 
         let text = "{\"version\":2,\"consents\":[{\"hash\":\"cd\"}]}";
         std::fs::write(d.path().join(FILE), text).unwrap();
         let newer = ConsentStore::open(d.path());
-        assert!(newer.read_only() && !newer.allowed("cd"));
+        assert!(newer.read_only() && !newer.allowed("card:a", "cd"));
         assert!(newer.grant(record("x", "card:b")).is_err());
         assert!(newer.revoke_subject("card:b").is_err());
-        assert!(!newer.allowed("x"));
+        assert!(!newer.allowed("card:b", "x"));
         assert_eq!(std::fs::read_to_string(d.path().join(FILE)).unwrap(), text);
     }
 
@@ -664,7 +674,8 @@ mod tests {
         s.grant(record("other", "card:b")).unwrap();
         s.grant(record("new", "card:a")).unwrap();
         for store in [&s, &ConsentStore::open(&folder)] {
-            assert_eq!(["old", "other", "new"].map(|hash| store.allowed(hash)), [false, true, true]);
+            let asked = [("card:a", "old"), ("card:b", "other"), ("card:a", "new")];
+            assert_eq!(asked.map(|(subject, hash)| store.allowed(subject, hash)), [false, true, true]);
         }
         let file: Value = serde_json::from_slice(&std::fs::read(folder.join(FILE)).unwrap()).unwrap();
         assert_eq!(file["version"], 1);
@@ -682,9 +693,9 @@ mod tests {
         for damaged in ["{\"version\":1,\"consents\":[", "", "[]", "{\"consents\":[{\"hash\":\"ab\"}, 1]}"] {
             std::fs::write(d.path().join(FILE), damaged).unwrap();
             let s = ConsentStore::open(d.path());
-            assert!(!s.read_only() && !s.allowed("ab"), "{damaged}");
+            assert!(!s.read_only() && !s.allowed("card:a", "ab"), "{damaged}");
             s.grant(record("ab", "card:a")).unwrap();
-            assert!(ConsentStore::open(d.path()).allowed("ab"));
+            assert!(ConsentStore::open(d.path()).allowed("card:a", "ab"));
         }
     }
 
@@ -698,9 +709,9 @@ mod tests {
         // A file where the folder belongs: nothing can be written into it.
         std::fs::write(&folder, "x").unwrap();
         assert!(s.grant(record("cd", "card:b")).is_err());
-        assert!(s.allowed("ab") && !s.allowed("cd"));
+        assert!(s.allowed("card:a", "ab") && !s.allowed("card:b", "cd"));
         assert!(s.revoke_subject("card:a").is_err());
-        assert!(!s.allowed("ab"));
+        assert!(!s.allowed("card:a", "ab"));
     }
 
     #[test]
@@ -720,10 +731,10 @@ mod tests {
             assert!(call(&s).is_err(), "still not written");
             std::fs::remove_file(&folder).unwrap();
             std::fs::rename(&away, &folder).unwrap();
-            assert!(ConsentStore::open(&folder).allowed("ab"), "the file is behind");
+            assert!(ConsentStore::open(&folder).allowed("card:a", "ab"), "the file is behind");
 
             call(&s).unwrap();
-            assert!(!s.allowed("ab") && !ConsentStore::open(&folder).allowed("ab"));
+            assert!(!s.allowed("card:a", "ab") && !ConsentStore::open(&folder).allowed("card:a", "ab"));
         }
     }
 }
