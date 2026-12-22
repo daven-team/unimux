@@ -52,6 +52,8 @@ use crate::usage_feed::{self, LedgerRoute, TurnUsage, add_thread_cost, add_token
 
 /// The open streaming text kept per thread for a window's catch-up.
 pub(crate) const STREAM_CAP: usize = 256 * 1024;
+/// How many sent messages of the queue a thread remembers.
+const SENT_IDS: usize = 32;
 
 pub(crate) type Reply<T> = oneshot::Sender<T>;
 
@@ -467,6 +469,9 @@ struct Actor {
     queue: VecDeque<QueuedMessage>,
     /// Who sent the queued messages that are not the user's, by message id.
     queued_origins: HashMap<String, TurnOrigin>,
+    /// The ids of the last queued messages that went out, the newest last: a change of the queue made before the window heard
+    /// of it must not bring one back.
+    sent_ids: VecDeque<String>,
     /// The thread is a branch and its provider has not answered yet: every start is still the start of the branch.
     branch: Option<PendingBranch>,
     /// Open approval requests (broker ids).
@@ -533,6 +538,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         usage_count: None,
         queue: VecDeque::new(),
         queued_origins: HashMap::new(),
+        sent_ids: VecDeque::new(),
         branch,
         approvals: HashSet::new(),
         tool_requests: HashMap::new(),
@@ -819,7 +825,7 @@ impl Actor {
                 let _ = reply.send(Ok(()));
             } else {
                 let _ = reply.send(Ok(()));
-                self.dispatch_turn(input, origin).await;
+                self.dispatch_turn(input, origin, None).await;
             }
             return;
         }
@@ -840,7 +846,7 @@ impl Actor {
         let _ = reply.send(Ok(()));
         if self.run_start(prepared).await.is_err() {
             if let Some((input, origin)) = first {
-                self.requeue_front(input, origin);
+                self.requeue_front(input, origin, None);
             }
             return;
         }
@@ -850,8 +856,8 @@ impl Actor {
     }
 
     /// Starts a turn, first applying a model or permission change (a session that cannot switch is restarted with
-    /// resume) and starting a session when none lives.
-    async fn dispatch_turn(&mut self, input: UserInput, origin: TurnOrigin) {
+    /// resume) and starting a session when none lives. `id` is the one the message had in the queue.
+    async fn dispatch_turn(&mut self, input: UserInput, origin: TurnOrigin, id: Option<String>) {
         if let Some(model) = self.pending_model.take()
             && let Some(adapter) = self.adapter.as_mut()
         {
@@ -885,7 +891,7 @@ impl Actor {
                 }
             };
             if !started {
-                self.requeue_front(input, origin);
+                self.requeue_front(input, origin, id);
                 return;
             }
         }
@@ -912,8 +918,12 @@ impl Actor {
         }
         let Some(next) = self.queue.pop_front() else { return false };
         let origin = self.queued_origins.remove(&next.id).unwrap_or(TurnOrigin::Queue);
+        self.sent_ids.push_back(next.id.clone());
+        if self.sent_ids.len() > SENT_IDS {
+            self.sent_ids.pop_front();
+        }
         self.emit_queue();
-        self.dispatch_turn(UserInput { text: next.text, attachments: next.attachments }, origin).await;
+        self.dispatch_turn(UserInput { text: next.text, attachments: next.attachments }, origin, Some(next.id)).await;
         true
     }
 
@@ -1591,8 +1601,9 @@ impl Actor {
         QueuedMessage { id, text: input.text, attachments: input.attachments, created_at: self.now() }
     }
 
-    /// Replaces the queue.
-    fn set_queue(&mut self, items: Vec<QueuedMessage>) {
+    /// Replaces the queue, without what went out meanwhile.
+    fn set_queue(&mut self, mut items: Vec<QueuedMessage>) {
+        items.retain(|m| !self.sent_ids.contains(&m.id));
         self.queued_origins.retain(|id, _| items.iter().any(|m| &m.id == id));
         self.queue = items.into();
         self.emit_queue();
@@ -1616,9 +1627,17 @@ impl Actor {
         self.emit_queue();
     }
 
-    /// Puts a message that could not start its turn back at the head of the queue (the next send retries it).
-    fn requeue_front(&mut self, input: UserInput, origin: TurnOrigin) {
-        let message = self.queued(input, origin);
+    /// Puts a message that could not start its turn back at the head of the queue (the next send retries it), as the one it
+    /// was there.
+    fn requeue_front(&mut self, input: UserInput, origin: TurnOrigin, id: Option<String>) {
+        let mut message = self.queued(input, origin);
+        if let Some(id) = id {
+            self.sent_ids.retain(|sent| *sent != id);
+            if let Some(origin) = self.queued_origins.remove(&message.id) {
+                self.queued_origins.insert(id.clone(), origin);
+            }
+            message.id = id;
+        }
         self.queue.push_front(message);
         self.pump = false;
         self.emit_queue();

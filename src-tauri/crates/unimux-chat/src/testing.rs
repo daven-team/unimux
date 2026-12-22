@@ -100,6 +100,8 @@ pub struct FakeDeps {
     user_servers: Mutex<Vec<serde_json::Value>>,
     /// What `remove_worktree` answers.
     removal: Mutex<Result<WorktreeRemoval, String>>,
+    /// How long git takes for it.
+    removal_delay: Mutex<Duration>,
     /// The worktrees it was asked to remove.
     pub removals: Mutex<Vec<String>>,
     /// Threads whose MCP token was revoked.
@@ -131,6 +133,7 @@ impl Default for FakeDeps {
             unlisted: Mutex::default(),
             user_servers: Mutex::default(),
             removal: Mutex::new(Ok(WorktreeRemoval::Removed)),
+            removal_delay: Mutex::default(),
             removals: Mutex::default(),
             revoked: Mutex::new(Vec::new()),
             granted_for: Mutex::new(Vec::new()),
@@ -235,6 +238,11 @@ impl FakeDeps {
         *self.user_servers.lock() = servers;
     }
 
+    /// The program of every session that starts from now on.
+    pub fn set_binary(&self, path: Option<&str>) {
+        *self.binary.lock() = path.map(PathBuf::from);
+    }
+
     /// Moves the clock forward without moving tokio time.
     pub fn advance_clock(&self, ms: i64) {
         self.offset_ms.fetch_add(ms, Ordering::Relaxed);
@@ -242,6 +250,10 @@ impl FakeDeps {
 
     pub fn set_removal(&self, answer: Result<WorktreeRemoval, String>) {
         *self.removal.lock() = answer;
+    }
+
+    pub fn delay_removal(&self, delay: Duration) {
+        *self.removal_delay.lock() = delay;
     }
 
     pub fn set_settings(&self, settings: AgentModeSettings) {
@@ -358,8 +370,11 @@ impl ChatDeps for FakeDeps {
 
     fn remove_worktree(&self, _project_root: &Path, wt: &WorktreeRef) -> BoxFuture<'static, Result<WorktreeRemoval, String>> {
         self.removals.lock().push(wt.path.clone());
-        let answer = self.removal.lock().clone();
-        Box::pin(async move { answer })
+        let (answer, delay) = (self.removal.lock().clone(), *self.removal_delay.lock());
+        Box::pin(async move {
+            tokio::time::sleep(delay).await;
+            answer
+        })
     }
 
     fn auto_continue_after_login_change(&self) -> bool {

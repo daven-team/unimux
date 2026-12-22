@@ -151,6 +151,8 @@ pub(crate) struct Shared {
     next_actor: AtomicU64,
     /// The threads `start` is still making: they count as open.
     starting: Mutex<Vec<Starting>>,
+    /// The folders of the worktrees git is removing: no thread is brought back into one. Taken after `starting`.
+    removing: Mutex<HashSet<String>>,
     /// Window label -> the thread it shows.
     visible: Mutex<HashMap<String, ThreadId>>,
     limits: Mutex<BTreeMap<String, Vec<LimitWindow>>>,
@@ -186,6 +188,18 @@ struct Starting {
     id: ThreadId,
     agent_ref: String,
     by_agent: bool,
+}
+
+/// A folder in `Shared::removing`; dropping it takes the folder out.
+struct Removing<'a> {
+    shared: &'a Shared,
+    path: String,
+}
+
+impl Drop for Removing<'_> {
+    fn drop(&mut self) {
+        self.shared.removing.lock().remove(&self.path);
+    }
 }
 
 /// The place a thread takes in `Shared::starting`; dropping it gives the place back.
@@ -255,6 +269,9 @@ impl Shared {
         let known = self.index.get(thread).ok_or_else(|| unknown_thread(thread))?;
         if known.archived {
             self.check_open(&starting, &known.agent_ref, false)?;
+        }
+        if known.worktree.is_some_and(|w| self.removing.lock().contains(&w.path)) {
+            return Err(ChatError::new(ChatErrorCode::Busy, "the worktree of the thread is being removed"));
         }
         let now = self.deps.now_ms();
         self.index.update(thread, |t| {
@@ -376,10 +393,14 @@ impl Shared {
         let Some(worktree) = thread.worktree else { return };
         // A branch of a thread shares its folder.
         let in_use = |t: &ChatThread| !t.archived && t.cwd == thread.cwd;
-        if self.index.all().iter().any(in_use) {
-            return;
-        }
         let Some(root) = self.deps.project_root(&thread.project_id) else { return };
+        {
+            let _starting = self.starting.lock();
+            if self.index.all().iter().any(in_use) || !self.removing.lock().insert(worktree.path.clone()) {
+                return;
+            }
+        }
+        let _removing = Removing { shared: self, path: worktree.path.clone() };
         let (key, params) = match self.deps.remove_worktree(&root, &worktree).await {
             Ok(WorktreeRemoval::Removed) => {
                 // A thread that is brought back goes on in the project's folder.
@@ -612,6 +633,7 @@ impl ChatService {
                 actors: Mutex::new(HashMap::new()),
                 next_actor: AtomicU64::new(1),
                 starting: Mutex::new(Vec::new()),
+                removing: Mutex::default(),
                 visible: Mutex::new(HashMap::new()),
                 limits: Mutex::new(BTreeMap::new()),
                 limit_listeners: Mutex::new(Vec::new()),

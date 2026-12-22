@@ -83,7 +83,7 @@ mod tests {
     use crate::adapter::{AdapterCaps, SendMode};
     use crate::event::{FailKind, NoticeLevel, ThreadEvent};
     use crate::store::item_said;
-    use crate::testing::{Harness, ScriptStep, agent_message_local, harness, input, pid};
+    use crate::testing::{Harness, ScriptStep, agent_message_local, harness, input, pid, text_delta_local};
     use crate::thread::{StartThreadRequest, ThreadStatus};
 
     /// Answers every message the same way and keeps what it was asked about.
@@ -331,6 +331,68 @@ mod tests {
         let first_turn = [ThreadStatus::Starting, ThreadStatus::Idle, ThreadStatus::Working, ThreadStatus::Idle];
         assert_eq!(statuses[..4], first_turn);
         assert_eq!(statuses.last(), Some(&ThreadStatus::Stopped));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn observers_hear_every_cut_turn_once_with_what_it_said() {
+        let cut = ["interrupt", "interrupt by a stop", "close", "archive", "shutdown", "crash"];
+        for how in cut {
+            let h = harness(AdapterCaps { interrupt: how != "interrupt by a stop", ..AdapterCaps::all() });
+            let last = if how == "crash" { ScriptStep::Crash } else { ScriptStep::Hold };
+            h.factory.push_turn(vec![ScriptStep::Emit(text_delta_local("a", "half")), last]);
+            let t = h.started_thread().await;
+            let seen = Arc::new(Recorder::default());
+            h.svc.observe(seen.clone());
+            h.svc.send_as(&t.id, input("hi"), SendMode::Queue, TurnOrigin::Conductor).await.unwrap();
+            h.settle().await;
+            match how {
+                "close" => h.svc.close(&t.id).await.unwrap(),
+                "archive" => h.svc.archive(&t.id, true).await.unwrap(),
+                "shutdown" => h.svc.shutdown(Duration::from_secs(5)).await,
+                "crash" => {}
+                _ => h.svc.interrupt(&t.id).await.unwrap(),
+            }
+            h.settle_for(Duration::from_secs(1)).await;
+            let ends = seen.ends();
+            assert_eq!(ends.len(), 1, "{how}: {ends:?}");
+            assert_eq!((ends[0].0, ends[0].2.as_deref()), (TurnOrigin::Conductor, Some("half")), "{how}");
+            let failed = matches!(ends[0].1, TurnStatus::Failed { kind: FailKind::ProcessExited, .. });
+            assert!(if how == "crash" { failed } else { ends[0].1 == TurnStatus::Interrupted }, "{how}: {ends:?}");
+        }
+    }
+
+    /// The end of the turn comes from the failed send, the end of the process later or never.
+    #[tokio::test(start_paused = true)]
+    async fn observers_hear_a_send_to_a_dead_process_once_and_the_queue_keeps_its_origins() {
+        for early in [true, false] {
+            let h = harness(AdapterCaps::all());
+            h.factory.push_turn(vec![ScriptStep::Hold]);
+            h.factory.push_turn(vec![ScriptStep::DieOnSend]);
+            let t = h.started_thread().await;
+            let seen = Arc::new(Recorder::default());
+            h.svc.observe(seen.clone());
+            let send = |text: &str, origin| h.svc.send_as(&t.id, input(text), SendMode::Queue, origin);
+            send("one", TurnOrigin::User).await.unwrap();
+            send("two", TurnOrigin::Conductor).await.unwrap();
+            send("three", TurnOrigin::Routine).await.unwrap();
+            h.settle().await;
+            h.factory.release_hold(TurnStatus::Completed);
+            h.settle_for(Duration::from_millis(if early { 10 } else { 500 })).await;
+            send("four", TurnOrigin::User).await.unwrap();
+            h.settle_for(Duration::from_secs(1)).await;
+            let starts: Vec<_> = seen.starts.lock().iter().map(|(origin, text)| (*origin, text.clone())).collect();
+            let sent = [
+                (TurnOrigin::User, "one"),
+                (TurnOrigin::Conductor, "two"),
+                (TurnOrigin::Routine, "three"),
+                (TurnOrigin::Queue, "four"),
+            ];
+            assert_eq!(starts, sent.map(|(origin, text)| (origin, text.to_string())), "early: {early}");
+            let ends = seen.ends();
+            assert_eq!(ends.iter().map(|e| e.0).collect::<Vec<_>>(), sent.map(|(origin, _)| origin), "early: {early}");
+            let failed: Vec<_> = ends.iter().map(|e| matches!(e.1, TurnStatus::Failed { .. })).collect();
+            assert_eq!(failed, [false, true, false, false], "early: {early}");
+        }
     }
 
     #[tokio::test(start_paused = true)]

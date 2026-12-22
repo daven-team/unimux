@@ -1,11 +1,12 @@
 //! Thread actor and service rules (AG-1.8) against the scripted adapter of `testing`.
 use std::time::Duration;
 
-use crate::adapter::{AdapterCaps, ApprovalDecision, PermissionLevel, SendMode};
-use crate::event::{ThreadEvent, TurnOrigin, TurnStatus};
+use crate::adapter::{AdapterCaps, ApprovalDecision, ChatErrorCode, PermissionLevel, SendMode};
+use crate::event::{QueuedMessage, ThreadEvent, TurnOrigin, TurnStatus};
+use crate::ids::ThreadId;
 use crate::testing::{
-    FakeDeps, ScriptStep, agent_message_local, command_completed_local, command_request, harness, harness_deps, input, pid,
-    text_delta_local, user_server,
+    FakeDeps, Harness, ScriptStep, agent_message_local, command_completed_local, command_request, harness, harness_deps, input,
+    pid, text_delta_local, user_server,
 };
 use crate::thread::{AgentLaunchSpec, StartThreadRequest, ThreadFilter, ThreadStatus};
 
@@ -55,6 +56,61 @@ async fn queue_mode_while_working_runs_after_turn_end() {
     h.settle().await;
     assert_eq!(h.calls(), ["start", "send:queue:one", "send:queue:two"]);
     assert!(h.events(&t.id).iter().any(|e| matches!(e, ThreadEvent::TurnStarted { origin: TurnOrigin::Queue, .. })));
+}
+
+/// The queue the window knows.
+fn shown_queue(h: &Harness, t: &ThreadId) -> Vec<QueuedMessage> {
+    let queue = |e| if let ThreadEvent::QueueChanged { items } = e { Some(items) } else { None };
+    h.events(t).into_iter().rev().find_map(queue).unwrap_or_default()
+}
+
+/// A thread at work on the first of `texts`, with the others in its queue.
+async fn queued_thread(h: &Harness, texts: &[&str]) -> ThreadId {
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    let t = h.started_thread().await.id;
+    for text in texts {
+        h.svc.send(&t, input(text), SendMode::Queue).await.unwrap();
+    }
+    h.settle().await;
+    t
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_change_of_the_queue_does_not_bring_back_what_went_out_meanwhile() {
+    let h = harness(AdapterCaps::all());
+    let t = queued_thread(&h, &["one", "two", "three", "four"]).await;
+    let mut known = shown_queue(&h, &t);
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    h.factory.release_hold(TurnStatus::Completed);
+    h.settle().await;
+    // The user moved "three" behind "four" before the window heard that "two" went out.
+    known.swap(1, 2);
+    h.svc.set_queue(&t, known).await.unwrap();
+    h.factory.release_hold(TurnStatus::Completed);
+    h.settle().await;
+    assert_eq!(h.calls(), ["start", "send:queue:one", "send:queue:two", "send:queue:four", "send:queue:three"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_change_of_the_queue_keeps_a_message_that_came_back_from_a_failed_start() {
+    let h = harness(AdapterCaps::all());
+    let t = queued_thread(&h, &["one", "two", "three"]).await;
+    let known = shown_queue(&h, &t);
+    // The next message needs a new process, and there is no program for it.
+    h.factory.set_model_result(false);
+    h.svc.set_model(&t, Some("opus".into())).await.unwrap();
+    h.deps.set_binary(None);
+    h.factory.release_hold(TurnStatus::Completed);
+    h.settle().await;
+    assert_eq!(h.calls(), ["start", "send:queue:one", "set_model:opus", "stop"]);
+    h.svc.set_queue(&t, known.clone()).await.unwrap();
+    h.settle().await;
+    let ids = |queue: &[QueuedMessage]| queue.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
+    assert_eq!(ids(&shown_queue(&h, &t)), ids(&known));
+    h.deps.set_binary(Some("fake-provider"));
+    h.svc.send(&t, input("four"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.calls()[5..], ["send:queue:two", "send:queue:three", "send:queue:four"]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -141,7 +197,6 @@ async fn respond_routes_to_the_adapter_and_read_returns_persisted_items() {
 
 #[tokio::test(start_paused = true)]
 async fn unknown_threads_and_sessions_held_by_a_cell_are_refused() {
-    use crate::adapter::ChatErrorCode;
     use crate::caps::SessionOwner;
     use crate::ids::ThreadId;
     use crate::service::SessionClaims;
@@ -256,6 +311,24 @@ async fn archiving_removes_the_worktree_once_no_open_thread_works_in_it() {
     }
 }
 
+/// Else a session could start in the folder git is deleting.
+#[tokio::test(start_paused = true)]
+async fn a_thread_is_not_brought_back_while_its_worktree_goes() {
+    let h = harness(AdapterCaps::all());
+    let request =
+        StartThreadRequest { project_id: "p1".into(), provider: Some(pid("claude")), worktree: true, ..Default::default() };
+    let t = h.svc.start(request).await.unwrap();
+    h.deps.delay_removal(Duration::from_secs(5));
+    let (svc, id) = (h.svc.clone(), t.id.clone());
+    let archiving = tokio::spawn(async move { svc.archive(&id, true).await });
+    h.settle_for(Duration::from_secs(1)).await;
+    assert_eq!(h.svc.archive(&t.id, false).await.unwrap_err().code, ChatErrorCode::Busy);
+    assert!(h.thread(&t.id).archived);
+    archiving.await.unwrap().unwrap();
+    h.svc.archive(&t.id, false).await.unwrap();
+    assert_eq!((h.thread(&t.id).archived, h.thread(&t.id).worktree), (false, None));
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_worktree_with_work_stays_with_its_thread_and_a_notice_says_so() {
     use crate::notices::{WORKTREE_FAILED, WORKTREE_IN_USE, WORKTREE_KEPT};
@@ -299,7 +372,6 @@ async fn threads_archived_for_their_age_lose_their_worktree_too() {
 
 #[tokio::test(start_paused = true)]
 async fn start_refuses_more_open_threads_than_an_agent_may_have() {
-    use crate::adapter::ChatErrorCode;
     use crate::thread_rules::{MAX_OPEN_AGENT_STARTED, MAX_OPEN_PER_AGENT};
 
     let h = harness(AdapterCaps::all());
@@ -483,7 +555,6 @@ async fn thread_of_two_turns(h: &crate::testing::Harness) -> crate::ids::ThreadI
 
 #[tokio::test(start_paused = true)]
 async fn a_branch_from_the_end_forks_the_provider_session() {
-    use crate::adapter::ChatErrorCode;
     use crate::event::TitleSource;
     use crate::ids::{ItemId, ThreadId};
 
@@ -643,7 +714,6 @@ async fn a_catalog_agent_starts_with_what_its_file_says() {
 
 #[tokio::test(start_paused = true)]
 async fn an_archived_thread_comes_back_only_when_its_agent_has_room() {
-    use crate::adapter::ChatErrorCode;
     use crate::thread_rules::MAX_OPEN_PER_AGENT;
 
     let h = harness(AdapterCaps::all());
@@ -700,7 +770,6 @@ async fn a_text_that_was_never_finished_stays_in_the_log() {
 
 #[tokio::test(start_paused = true)]
 async fn a_thread_whose_agent_cannot_be_read_does_not_start_without_it() {
-    use crate::adapter::ChatErrorCode;
     use crate::notices::AGENT_UNREADABLE;
 
     let h = harness(AdapterCaps::all());
@@ -734,7 +803,6 @@ async fn a_thread_of_a_built_in_agent_goes_on_while_its_provider_is_turned_off()
 
 #[tokio::test(start_paused = true)]
 async fn a_session_another_thread_holds_is_named_as_such() {
-    use crate::adapter::ChatErrorCode;
     use crate::caps::SessionOwner;
     use crate::notices::OWNED_IN_CHAT;
     use crate::service::SessionClaims;
