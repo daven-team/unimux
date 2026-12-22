@@ -1,0 +1,435 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  agentTransportOf, attachmentsFromDrop, composerKey, moveQueued, pasteText, recalledText, removeQueued, sendModes,
+} from '../src/renderer/src/agent/composerLogic';
+import { chatWire } from '../src/renderer/src/agent/wire';
+import type { QueuedMessage, ThreadEvent } from '../src/shared/chatEvents';
+import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
+
+const k = (key: string, shiftKey = false, isComposing = false) => ({ key, shiftKey, isComposing });
+const caps = { steer: true, interrupt: true, resume: true, fork: true, models: true, approvals: true, usage: true, limits: true, setMode: false };
+
+describe('composer', () => {
+  it('maps keys', () => {
+    expect(composerKey(k('Enter'), { text: 'x', history: [] })).toBe('send');
+    expect(composerKey(k('Enter', true), { text: 'x', history: [] })).toBe('newline');
+    expect(composerKey(k('Enter', false, true), { text: 'x', history: [] })).toBe('none');
+    expect(composerKey(k('Enter'), { text: '   ', history: [] })).toBe('none');
+    expect(composerKey(k('Enter'), { text: '', history: [], attachments: [{ kind: 'image', path: 'a.png', mime: 'image/png' }] })).toBe('send');
+    expect(composerKey(k('ArrowUp'), { text: '', history: ['last'] })).toBe('recall');
+    expect(composerKey(k('ArrowUp'), { text: '', history: [] })).toBe('none');
+    expect(composerKey(k('ArrowUp'), { text: 'typing', history: ['last'] })).toBe('none');
+    expect(composerKey(k('/'), { text: '', history: [] })).toBe('slash');
+    expect(composerKey(k('/'), { text: 'a', history: [] })).toBe('none');
+  });
+  it('recalls older texts one by one', () => {
+    expect(recalledText(['a', 'b'], '')).toBe('b');
+    expect(recalledText(['a', 'b'], 'b')).toBe('a');
+    expect(recalledText(['a', 'b'], 'a')).toBeNull();
+    expect(recalledText(['a', 'b\nc'], 'b\nc')).toBeNull();
+  });
+  it('offers steer only while working and only when the provider can', () => {
+    expect(sendModes(caps, false)).toEqual([]);
+    expect(sendModes(caps, true)).toEqual(['queue', 'steer']);
+    expect(sendModes({ ...caps, steer: false }, true)).toEqual(['queue']);
+    expect(sendModes(null, true)).toEqual(['queue']);
+  });
+  it('turns dropped files into Claude mentions and image blocks up to 5 MB', () => {
+    const r = attachmentsFromDrop([
+      { kind: 'file', abs: 'C:\\p\\src\\a b.ts', size: 10 },
+      { kind: 'file', abs: 'C:\\p\\big.png', size: 6 * 1024 * 1024 },
+      { kind: 'file', abs: 'C:\\p\\ok.png', size: 1000 },
+      { kind: 'dir', abs: 'C:\\p\\docs', size: null },
+    ], { transport: 'claude-stream-json', cwd: 'C:\\p', platform: 'win32', shell: 'powershell' });
+    expect(r.text).toBe('@"src/a b.ts" @docs/ ');
+    expect(r.attachments).toEqual([{ kind: 'image', path: 'C:\\p\\ok.png', mime: 'image/png' }]);
+    expect(r.tooLarge).toBe(1);
+  });
+  it('gives ACP providers plain paths, also for images', () => {
+    const r = attachmentsFromDrop([{ kind: 'file', abs: 'C:\\p\\ok.png', size: 1000 }], { transport: 'acp', cwd: 'C:\\p', platform: 'win32', shell: 'powershell' });
+    expect(r).toMatchObject({ text: 'ok.png ', attachments: [] });
+  });
+  it('knows how the agent of a thread is reached', () => {
+    expect(agentTransportOf('claude')).toBe('claude-stream-json');
+    expect(agentTransportOf('custom-mine')).toBe('acp');
+    expect(agentTransportOf('gone')).toBeNull();
+  });
+  it('pastes over the selection', () => {
+    expect(pasteText('one two', 4, 7, 'three')).toEqual({ text: 'one three', caret: 9 });
+  });
+  it('reorders and removes queued messages', () => {
+    const q = [{ id: 'a', text: 'A', attachments: [], createdAt: 1 }, { id: 'b', text: 'B', attachments: [], createdAt: 2 }];
+    expect(moveQueued(q, 'b', -1).map((m) => m.id)).toEqual(['b', 'a']);
+    expect(moveQueued(q, 'a', -1).map((m) => m.id)).toEqual(['a', 'b']);
+    expect(removeQueued(q, 'a').map((m) => m.id)).toEqual(['b']);
+  });
+});
+
+// A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
+const src = '../src/renderer/src/';
+let React: any; let Composer: any; let store: any; let chatTarget: any; let threadIndex: any; let toastRows: any;
+let mounted: Mounted;
+let threadId = '';
+let threads = 0;
+let seq = 0;
+const frames: Array<() => void> = [];
+const listeners: Record<string, (change: unknown) => void> = {};
+const send = vi.fn(); const setQueue = vi.fn(); const interrupt = vi.fn(); const onFirstSend = vi.fn(); const branches = vi.fn();
+const image = { kind: 'image', path: 'C:\\p\\ok.png', mime: 'image/png' };
+
+beforeAll(async () => {
+  Object.assign(window, {
+    mc: {
+      platform: 'win32',
+      features: async () => ({ agentMode: true }),
+      on: (channel: string, cb: (change: unknown) => void) => { listeners[channel] = cb; return () => {}; },
+      chat: { send, setQueue, interrupt, visible: vi.fn(), read: vi.fn(), list: async () => [] },
+      applyStateEdit: () => new Promise(() => undefined),
+      git: { branches },
+      pathsForFiles: async (files: File[]) => files.map((f) => `C:\\p\\${f.name}`),
+      pathKinds: async (paths: string[]) => paths.map((p) => (p.endsWith('gone.ts') ? null : p.endsWith('docs') ? 'dir' : 'file')),
+    },
+  });
+  vi.stubGlobal('requestAnimationFrame', (cb: () => void) => frames.push(cb));
+  React = await import('react');
+  const load = (path: string) => import(/* @vite-ignore */ src + path);
+  ({ Composer } = await load('agent/Composer'));
+  store = await load('store');
+  chatTarget = await load('library/chatTarget');
+  threadIndex = await load('agent/threadIndex');
+  ({ toastRows } = await load('ui/Toast'));
+  await (await load('features')).loadFeatures();
+  await threadIndex.initThreadIndex();
+  store.update((s: any) => ({
+    ...s,
+    settings: { ...s.settings, language: 'en', appMode: 'agent' },
+    projects: [{ ...s.projects[0], id: 'p', name: 'P', path: 'C:\\p' }],
+    activeProjectId: 'p',
+    snippets: [
+      { id: 's1', name: 'Review', text: 'review {{branch}} in {{path}} ({{project}})', autoSend: true },
+      { id: 's2', name: 'Tests', text: 'run the tests', autoSend: false },
+      { id: 's3', name: 'Elsewhere', text: 'x', autoSend: false, projectId: 'other' },
+    ],
+  }));
+});
+
+const thread = (id: string) => ({
+  id, agentRef: 'builtin:claude', projectId: 'p', cwd: 'C:\\wt', worktree: { path: 'C:\\wt', branch: 'b' }, title: `Title ${id}`, provider: 'claude',
+  model: null, permission: 'ask', status: 'idle', createdAt: 1, updatedAt: 1, archived: false, unread: 0, needsYou: false,
+});
+const element = (props: object) => React.createElement(Composer, { threadId: null, draft: null, onFirstSend, ...props });
+async function show(id: string): Promise<void> {
+  threadId = id;
+  vi.mocked(window.mc.chat.read).mockResolvedValue({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } });
+  await act(async () => {
+    listeners['chat:threads']({ upserts: [thread(id)], removed: [] });
+    await chatWire().setVisible(id);
+  });
+}
+beforeEach(async () => {
+  for (const f of [send, setQueue, interrupt]) f.mockReset().mockResolvedValue({ ok: true });
+  onFirstSend.mockReset().mockResolvedValue('new');
+  branches.mockReset().mockResolvedValue({ ok: true, data: [{ name: 'feature', current: true, remote: false }] });
+  await show(`c${++threads}`);
+  mounted = await mount(element({ threadId }));
+});
+afterEach(() => mounted.unmount());
+
+const push = (...events: ThreadEvent[]) => act(async () => {
+  chatWire().push({ seq: ++seq, threads: [{ threadId, events }] });
+  for (const f of frames.splice(0)) f();
+});
+const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
+const field = () => q('chat-composer') as HTMLTextAreaElement;
+const click = (el: Element) => act(async () => { (el as HTMLElement).click(); });
+const write = async (text: string) => { await act(async () => field().focus()); await typeInto(field(), text); };
+const input = (text: string, attachments: object[] = []) => ({ text, attachments });
+const work = (steer = true) => push(
+  { type: 'sessionReady', providerSessionId: 's', model: null, cwd: 'C:\\wt', capabilities: { ...caps, steer } },
+  { type: 'turnStarted', turnId: `${threadId}:1`, origin: 'user' },
+);
+const message = (id: string): QueuedMessage => ({ id, text: id.toUpperCase(), attachments: [], createdAt: 1 });
+const queued = (...ids: string[]) => push({ type: 'queueChanged', items: ids.map(message) });
+const queueRows = () => [...document.querySelectorAll('.chat-queue__text')].map((el) => el.textContent);
+const drop = (files: File[]) => act(async () => {
+  const e = new Event('drop', { bubbles: true, cancelable: true });
+  Object.assign(e, { dataTransfer: { types: ['Files'], files, getData: () => '' } });
+  field().dispatchEvent(e);
+});
+const file = (name: string, size = 10) => Object.defineProperty(new File([], name), 'size', { value: size });
+
+describe('composer of a thread', () => {
+  it('sends with Enter and recalls what was sent', async () => {
+    expect((q('chat-send') as HTMLButtonElement).disabled).toBe(true);
+    expect(await axeViolations(mounted.container)).toEqual([]);
+    await write('first ');
+    await press(field(), 'Enter', { shiftKey: true });
+    await press(field(), 'Enter', { isComposing: true });
+    await press(field(), 'Enter', { keyCode: 229 } as KeyboardEventInit);
+    expect(send).not.toHaveBeenCalled();
+    await press(field(), 'Enter');
+    expect(send.mock.calls).toEqual([[threadId, input('first'), 'queue']]);
+    expect(field().value).toBe('');
+    await write('second');
+    await click(q('chat-send'));
+    expect(document.activeElement).toBe(field());
+    await press(field(), 'ArrowUp');
+    expect(field().value).toBe('second');
+    await press(field(), 'ArrowUp');
+    expect(field().value).toBe('first');
+  });
+
+  it('gives a message back that could not be sent, above what was typed since', async () => {
+    let answer = (_: unknown) => {};
+    send.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    await write('lost');
+    await press(field(), 'Enter');
+    await write('next');
+    await act(async () => answer({ ok: false, code: 'failed', message: 'no way' }));
+    expect(field().value).toBe('lost\nnext');
+    expect(q('chat-failure').textContent).toBe('Something went wrongno way');
+    expect(q('chat-provider-settings')).toBeNull();
+    await press(field(), 'Enter');
+    expect(q('chat-failure')).toBeNull();
+  });
+
+  it('leads to the settings of a provider that needs something', async () => {
+    send.mockResolvedValueOnce({ ok: false, code: 'notInstalled', message: 'claude is not installed' });
+    await write('hello');
+    await press(field(), 'Enter');
+    expect(q('chat-failure').textContent).toBe('The provider is not installedOpen provider settings');
+    expect(await axeViolations(mounted.container)).toEqual([]);
+    await click(q('chat-provider-settings'));
+    expect(store.useStore.getState().ui).toMatchObject({ settingsActive: true, settingsSection: { section: 'providers', provider: 'claude' } });
+    store.setUi({ settingsActive: false });
+    await click(q('chat-failure').querySelector('.ui-callout__dismiss')!);
+    expect(q('chat-failure')).toBeNull();
+    expect(field().value).toBe('hello');
+  });
+
+  it('keeps a half-typed message with its thread', async () => {
+    const first = threadId;
+    await write('half');
+    await show(`c${++threads}`);
+    await mounted.rerender(element({ threadId }));
+    expect(field().value).toBe('');
+    await mounted.rerender(element({ threadId: first }));
+    expect(field().value).toBe('half');
+    expect(field().selectionStart).toBe(4);
+  });
+
+  it('queues or steers while the agent works, and stops it', async () => {
+    expect(q('chat-mode-toggle')).toBeNull();
+    expect(q('chat-stop')).toBeNull();
+    await work();
+    expect(q('chat-mode-toggle').textContent).toBe('QueueSteer');
+    expect(await axeViolations(mounted.container)).toEqual([]);
+    await write('a');
+    await press(field(), 'Enter');
+    await click(q('chat-mode-toggle').querySelectorAll('button')[1]);
+    await write('b');
+    await press(field(), 'Enter');
+    expect(send.mock.calls.map((c) => c[2])).toEqual(['queue', 'steer']);
+    await click(q('chat-stop'));
+    expect(interrupt).toHaveBeenCalledWith(threadId);
+    await push({ type: 'turnEnded', turnId: `${threadId}:1`, status: { status: 'interrupted' }, durationMs: 1 });
+    expect(q('chat-stop')).toBeNull();
+    await write('c');
+    await press(field(), 'Enter');
+    expect(send).toHaveBeenLastCalledWith(threadId, input('c'), 'queue');
+  });
+
+  it('hides steering from providers that cannot', async () => {
+    await work(false);
+    await queued('a');
+    expect(q('chat-mode-toggle').textContent).toBe('Queue');
+    expect(q('chat-queue-send-a')).toBeNull();
+  });
+
+  it('attaches dropped images and names other files in the text', async () => {
+    await write('look at');
+    await drop([file('ok.png')]);
+    await drop([file('ok.png'), file('big.png', 6 * 1024 * 1024), file('a.ts'), file('gone.ts')]);
+    expect(field().value).toBe('look at @C:/p/a.ts ');
+    expect(field().selectionStart).toBe(field().value.length);
+    expect(toastRows().slice(-2).map((t: any) => t.text)).toEqual(['Skipped items that could not be added: 1', 'Images over 5 MB skipped: 1']);
+    await press(field(), 'Enter');
+    expect(send).toHaveBeenCalledWith(threadId, input('look at @C:/p/a.ts', [image]), 'queue');
+  });
+
+  it('sends an image alone and lets it be removed', async () => {
+    await drop([file('ok.png')]);
+    await click(q('chat-attach-0').querySelector('button')!);
+    expect(q('chat-attach-0')).toBeNull();
+    await drop([file('ok.png')]);
+    await press(field(), 'Enter');
+    expect(send).toHaveBeenCalledWith(threadId, input('', [image]), 'queue');
+  });
+});
+
+describe('prompts behind "/"', () => {
+  const slash = async (rest = '') => { await act(async () => field().focus()); await press(field(), '/'); await typeInto(field(), `/${rest}`); };
+  const shown = () => [...document.querySelectorAll('[data-testid^="chat-prompt-"]')].map((el) => el.textContent);
+
+  it('lists the prompts of the project and fills the picked one with the place of the thread', async () => {
+    await slash();
+    expect(shown()).toEqual(['Review', 'Tests']);
+    await typeInto(field(), '/REV');
+    expect(shown()).toEqual(['Review']);
+    await press(field(), 'Enter');
+    await vi.waitFor(() => expect(field().value).toBe('review feature in C:\\wt (P)'));
+    expect(branches).toHaveBeenCalledWith('p', { worktree: 'C:\\wt' });
+    expect(send).not.toHaveBeenCalled();
+    expect(shown()).toEqual([]);
+  });
+
+  it('lets a command of the agent through', async () => {
+    await slash('compact');
+    expect(shown()).toEqual([]);
+    await press(field(), 'Enter');
+    expect(send).toHaveBeenCalledWith(threadId, input('/compact'), 'queue');
+  });
+
+  it('takes the arrows, and gives letters and Esc back to the field', async () => {
+    await slash();
+    await press(field(), 'ArrowUp');
+    expect(document.activeElement).toBe(q('chat-prompt-s2'));
+    await press(q('chat-prompt-s2'), 't');
+    expect(document.activeElement).toBe(field());
+    expect(shown()).toHaveLength(2);
+    await press(field(), 'ArrowDown');
+    await press(q('chat-prompt-s1'), 'Escape');
+    expect(shown()).toEqual([]);
+    expect(document.activeElement).toBe(field());
+    expect(field().value).toBe('/');
+    await slash();
+    await act(async () => { document.body.dispatchEvent(new Event('pointerdown', { bubbles: true })); });
+    expect(shown()).toEqual([]);
+  });
+});
+
+describe('queue', () => {
+  it('moves, removes and edits messages', async () => {
+    expect(q('chat-queue')).toBeNull();
+    await queued('a', 'b', 'c');
+    expect(q('chat-queue').textContent).toContain('Queued (3)');
+    expect(q('chat-queue-send-a')).toBeNull(); // not known to steer
+    expect(await axeViolations(mounted.container)).toEqual([]);
+    await click(q('chat-queue-up-c'));
+    await click(q('chat-queue-up-c')); // before the service reports the first move
+    expect(queueRows()).toEqual(['C', 'A', 'B']);
+    expect(setQueue).toHaveBeenLastCalledWith(threadId, ['c', 'a', 'b'].map(message));
+    await queued('c', 'a', 'b');
+    await click(q('chat-queue-remove-a'));
+    await queued('c', 'b');
+    await click(q('chat-queue-edit-b'));
+    const edit = q('chat-queue-item-b').querySelector('textarea')!;
+    await typeInto(edit, 'better');
+    await press(edit, 'Enter');
+    expect(setQueue).toHaveBeenLastCalledWith(threadId, [message('c'), { ...message('b'), text: 'better' }]);
+    expect(queueRows()).toEqual(['C', 'better']);
+  });
+
+  it('sends one now: out of the queue first, back in when it did not go out', async () => {
+    await work();
+    await queued('a', 'b');
+    await click(q('chat-queue-send-b'));
+    expect(setQueue.mock.calls).toEqual([[threadId, [message('a')]]]);
+    expect(send.mock.calls).toEqual([[threadId, input('B'), 'steer']]);
+    expect(queueRows()).toEqual(['A']);
+    await queued('a');
+    let answer = (_: unknown) => {};
+    send.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    await click(q('chat-queue-send-a'));
+    await queued('x');
+    await act(async () => answer({ ok: false, code: 'failed' }));
+    expect(setQueue).toHaveBeenLastCalledWith(threadId, [message('a'), message('x')]);
+  });
+
+  it('sends one now from the queue that a failed start left', async () => {
+    await work();
+    await push({ type: 'turnEnded', turnId: `${threadId}:1`, status: { status: 'completed' }, durationMs: 1 });
+    await queued('a');
+    await click(q('chat-queue-send-a'));
+    expect(setQueue).toHaveBeenLastCalledWith(threadId, []);
+    expect(send).toHaveBeenLastCalledWith(threadId, input('A'), 'queue');
+    // The service puts what is sent behind the others and starts with the head.
+    await queued('a', 'b', 'c');
+    send.mockResolvedValueOnce({ ok: false, code: 'failed' });
+    await click(q('chat-queue-send-b'));
+    expect(setQueue).toHaveBeenNthCalledWith(2, threadId, [message('b'), message('a')]);
+    expect(send).toHaveBeenLastCalledWith(threadId, input('C'), 'queue');
+    expect(setQueue).toHaveBeenCalledTimes(3);
+    expect(setQueue.mock.lastCall![1].at(-1)).toEqual(message('c'));
+  });
+
+  it('shows the queue as it is when a change is refused', async () => {
+    await queued('a', 'b');
+    setQueue.mockResolvedValueOnce({ ok: false, code: 'failed', message: 'gone' });
+    await click(q('chat-queue-remove-a'));
+    expect(queueRows()).toEqual(['A', 'B']);
+    expect(toastRows().at(-1).text).toBe('The queue could not be changed: gone');
+  });
+
+  it('keeps the new text of a message that was sent while it was edited', async () => {
+    await queued('a');
+    await click(q('chat-queue-edit-a'));
+    await typeInto(q('chat-queue-item-a').querySelector('textarea')!, 'new words');
+    await queued();
+    expect(q('chat-queue')).toBeNull();
+    expect(field().value).toBe('new words');
+  });
+});
+
+describe('library target', () => {
+  it('is the composer on screen in Agent mode', async () => {
+    const target = () => chatTarget.getLibraryChatTarget();
+    expect(target()).toMatchObject({ threadId, title: `Title ${threadId}` });
+    await write('see  now');
+    field().setSelectionRange(4, 4);
+    await act(async () => target().insert('note', { send: false }));
+    expect(field().value).toBe('see note now');
+    await act(async () => target().insert('go', { send: true }));
+    expect(send).toHaveBeenCalledWith(threadId, input('go'), 'queue');
+    expect(field().value).toBe('see note now');
+    const mode = (appMode: string) => act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, appMode } })));
+    await mode('cli');
+    expect(target()).toBeNull();
+    await mode('agent');
+    expect(target()).not.toBeNull();
+    await mounted.rerender(element({}));
+    expect(target()).toBeNull();
+    expect(field()).toBeNull();
+  });
+});
+
+describe('composer of a draft', () => {
+  const draft = { agentRef: 'builtin:claude', projectId: 'p', model: null, permission: 'ask' };
+
+  it('starts the thread once and keeps the message until it started', async () => {
+    let started = (_: string) => {};
+    onFirstSend.mockReturnValueOnce(new Promise<string>((resolve) => { started = resolve; }));
+    await mounted.rerender(element({ draft }));
+    await write('hello');
+    await press(field(), 'Enter');
+    await press(field(), 'Enter');
+    expect(onFirstSend.mock.calls).toEqual([[input('hello')]]);
+    expect(field().value).toBe('hello');
+    expect(field().readOnly).toBe(true);
+    await show(`c${++threads}`);
+    await act(async () => started(threadId));
+    expect(field().value).toBe('');
+    await mounted.rerender(element({ threadId }));
+    await press(field(), 'ArrowUp');
+    expect(field().value).toBe('hello');
+    await mounted.rerender(element({ draft }));
+    onFirstSend.mockRejectedValueOnce(new Error('no agent'));
+    await write('again');
+    await press(field(), 'Enter');
+    expect(field().value).toBe('again');
+    expect(q('chat-failure').textContent).toBe('Something went wrongno agent');
+    expect(send).not.toHaveBeenCalled();
+  });
+});

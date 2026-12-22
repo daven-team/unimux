@@ -214,6 +214,8 @@ fn normalize_settings(rs: Option<&Value>, d: &Map<String, Value>, platform: Plat
     put_opt(&mut s, "endpoints", endpoints);
     // 1.3.0: Agent mode settings, normalized when saved (absent stays absent).
     put_opt(&mut s, "agentMode", g("agentMode").map(|v| agent_mode::normalize_agent_mode(Some(v))));
+    // 1.3.0: the one-time note about Claude in Agent mode was accepted (written only when true).
+    put_opt(&mut s, "agentModeNoticeSeen", js::is_true(g("agentModeNoticeSeen")).then_some(Value::Bool(true)));
     // 1.3.0: what each account's plan costs a month (an empty or invalid map leaves no key).
     put_opt(&mut s, "usagePlans", usage_plans::normalize_usage_plans(g("usagePlans")));
     // 1.3.0: cell gap and density (absent = the defaults; an empty or invalid value leaves no key).
@@ -506,4 +508,19 @@ fn edited(next: Value, previous: &Value) -> Result<Value, Edit> {
     put_opt(&mut out, "workspaceOrder", order);
     put_opt(&mut out, "detachedWindows", detached);
     Ok(Value::Object(out))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn agent_mode_notice_seen_is_kept_only_when_true() {
+        for (input, expected) in [(json!(true), Some(json!(true))), (json!("yes"), None), (json!(1), None)] {
+            let raw = json!({ "version": 1, "projects": [], "settings": { "agentModeNoticeSeen": input } });
+            let mut uid = String::new;
+            let out = normalize_state(&raw, Platform::Win32, &mut Env { now_ms: 0.0, uid: &mut uid }).unwrap();
+            assert_eq!(out["settings"].get("agentModeNoticeSeen").cloned(), expected);
+        }
+    }
 }

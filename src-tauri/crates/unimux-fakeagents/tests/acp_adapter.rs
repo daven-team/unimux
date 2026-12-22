@@ -9,8 +9,7 @@ use unimux_chat::acp::signin;
 use unimux_chat::testing::{FakeDeps, input, pid};
 use unimux_chat::{
     ApprovalDecision, ApprovalRequest, ChatError, ChatErrorCode, ChatService, ChatWireBatch, FailKind, FileChangeKind, ItemBody,
-    McpGrant,
-    PermissionLevel, RequestId, SendMode, StartThreadRequest, ThreadEvent, ThreadId, TurnStatus, WireSink,
+    McpGrant, PermissionLevel, RequestId, SendMode, StartThreadRequest, ThreadEvent, ThreadId, TurnStatus, WireSink,
 };
 use unimux_mcp::server::{Config, Connection, McpServer};
 use unimux_mcp::tools::NoTools;

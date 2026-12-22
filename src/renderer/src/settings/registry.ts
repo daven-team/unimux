@@ -7,6 +7,7 @@ import type { FeatureId } from '../../../shared/features';
 import type { MessageKey } from '../../../shared/i18n';
 import type { SearchableRow } from '../../../shared/settingsSearch';
 import { SHORTCUT_DEFS } from '../../../shared/shortcuts';
+import { AGENT_MODE_ROWS } from '../agent/agentModeSettings';
 import type { IconName } from '../ui/icons/registry';
 
 export type SettingsSectionId =
@@ -172,6 +173,11 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       { id: 'delegation-mode', titleKey: 'Kiedy koordynator tworzy agentów', descriptionKey: 'Koordynator tworzy agentów tylko wtedy, gdy o to poprosisz. Działa od następnego uruchomienia koordynatora.', keywords: ['Zespół AI: koordynator'] },
       { id: 'delegation-max', titleKey: 'Najwięcej agentów naraz', keywords: ['Zespół AI: koordynator'] },
     ],
+  },
+  {
+    id: 'agentMode', titleKey: 'Tryb Agent', icon: SETTINGS_SECTION_ICONS.agentMode, group: 'agents', feature: 'agentMode',
+    component: lazy(() => import('./sections/AgentModeSection').then((m) => ({ default: m.AgentModeSection }))),
+    rows: [...AGENT_MODE_ROWS],
   },
   {
     id: 'usage', titleKey: 'Użycie', icon: SETTINGS_SECTION_ICONS.usage, group: 'app', feature: 'usageLedger',

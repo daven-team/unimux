@@ -107,18 +107,21 @@ export async function fillSnippetForCells(snippet: Snippet, cellIds: readonly st
   return out;
 }
 
+/** Where an agent chat works: its project, its folder and its worktree when it has one. */
+export interface ChatPlace { projectId: string; cwd: string; worktree?: { path: string; branch: string } }
+
 /**
  * The text of a snippet for an agent chat with every variable filled; null when the user cancelled the dialog. The built-ins
- * come from the active project: its name, its folder and the branch checked out there (none without a project).
+ * come from `place`, else from the active project: its name, its folder and the branch checked out there (none without a project).
  */
-export async function fillSnippetForChat(snippet: Snippet, entered?: Record<string, string>): Promise<string | null> {
+export async function fillSnippetForChat(snippet: Snippet, entered?: Record<string, string>, place?: ChatPlace): Promise<string | null> {
   const values = await snippetValues(snippet, entered);
   if (!values) return null;
-  const project = activeProject(getS());
+  const project = place ? getS().projects.find((p) => p.id === place.projectId) : activeProject(getS());
   const builtins = await resolveSnippetBuiltins(snippet.text, {
     project: project?.name ?? '',
-    path: project?.path ?? '',
-    branch: async () => (project ? gitBranch(project.id, undefined, '') : ''),
+    path: place?.cwd ?? project?.path ?? '',
+    branch: async () => (project ? gitBranch(project.id, place?.worktree?.path, place?.worktree?.branch ?? '') : ''),
     clipboard: async () => values.clipboard ?? '',
   });
   const usesClipboard = snippetBuiltinsUsed(snippet.text).has('clipboard');

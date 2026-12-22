@@ -29,5 +29,7 @@ dunce.workspace = true # AG-5: the file gate compares canonical paths
 testing = []
 
 [dev-dependencies]
+# The crate's own test doubles for `tests/`.
+unimux-chat = { path = ".", features = ["testing"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

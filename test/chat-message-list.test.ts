@@ -1,0 +1,316 @@
+// @vitest-environment jsdom
+// The message list over a made-up layout: jsdom has none, so sizes and positions are computed here from the rendered rows.
+import { act } from 'react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { chatWire } from '../src/renderer/src/agent/wire';
+import type { ChatRow } from '../src/renderer/src/agent/threadModel';
+import type { ThreadEvent } from '../src/shared/chatEvents';
+import { axeViolations, mount, press, type Mounted } from './helpers/dom';
+
+// A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
+const src = '../src/renderer/src/';
+let MessageList: any; let h: any;
+
+const PADDING = 24;
+let viewport = 600;
+let width = 800;
+let rowPx: (key: string) => number;
+let frames: Array<() => void> = [];
+let onResize: () => void = () => {};
+const read = vi.fn();
+
+const isScroll = (el: Element) => el.classList.contains('chat-list__scroll');
+const px = (el: Element): number => (el.classList.contains('chat-list__row') ? rowPx(el.firstElementChild!.getAttribute('data-row')!) : parseFloat((el as HTMLElement).style.height));
+const total = (rows: Element): number => [...rows.children].reduce((sum, el) => sum + px(el), 0);
+const tops = new WeakMap<Element, number>();
+const topOf = (el: Element): number => Math.max(0, Math.min(tops.get(el) ?? 0, el.scrollHeight - viewport));
+
+beforeAll(async () => {
+  Object.assign(window, { mc: { platform: 'win32', chat: { read, visible: vi.fn() } } });
+  vi.stubGlobal('requestAnimationFrame', (cb: () => void) => frames.push(cb));
+  vi.stubGlobal('cancelAnimationFrame', () => {});
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(cb: () => void) { onResize = cb; }
+    observe() {} unobserve() {} disconnect() {}
+  });
+  const define = (name: string, get: (el: Element) => number, set?: (el: Element, value: number) => void) => Object.defineProperty(HTMLElement.prototype, name, {
+    configurable: true, get(this: Element) { return get(this); }, set(this: Element, value: number) { set?.(this, value); },
+  });
+  define('clientHeight', (el) => (isScroll(el) ? viewport : 0));
+  define('clientWidth', () => width);
+  define('scrollHeight', (el) => (isScroll(el) ? Math.max(viewport, PADDING + total(el.firstElementChild!)) : 0));
+  define('scrollTop', topOf, (el, value) => tops.set(el, value));
+  HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+    if (isScroll(this)) return new DOMRect(0, 0, width, viewport);
+    if (this.classList.contains('chat-list__rows')) return new DOMRect(0, PADDING - topOf(this.parentElement!), width, total(this));
+    let top = this.parentElement!.getBoundingClientRect().top;
+    for (let el = this.previousElementSibling; el; el = el.previousElementSibling) top += px(el);
+    return new DOMRect(0, top, width, px(this));
+  };
+  ({ MessageList } = await import(/* @vite-ignore */ `${src}agent/MessageList`));
+  h = (await import('react')).createElement;
+});
+
+const message = (id: string, text = id): ThreadEvent => ({ type: 'itemCompleted', item: { id, turnId: 't:1', startedAt: 1, endedAt: 2, kind: 'agentMessage', text } });
+const step = (id: string): ThreadEvent => ({ type: 'itemCompleted', item: { id, turnId: 't:1', startedAt: 1, endedAt: 2, kind: 'reasoning', text: id } });
+const pageOf = (threadId: string, ids: string[], firstSeq: number, cursor: string | null, wireSeq?: number) => ({
+  ok: true, page: { threadId, events: ids.map((id, i) => ({ seq: firstSeq + i, at: 1, event: message(id) })), cursor, hasOlder: cursor !== null, wireSeq },
+});
+const ids = (prefix: string, count: number) => Array.from({ length: count }, (_, i) => `${prefix}${i}`);
+
+let mounted: Mounted;
+let seq = 100;
+let nextThread = 0;
+let thread = '';
+const renderRow = vi.fn((row: ChatRow) => h('p', { 'data-row': row.key }, row.key));
+
+const box = () => mounted.container.querySelector('[data-testid="chat-list"]') as HTMLElement;
+const button = () => mounted.container.querySelector('[data-testid="chat-new-messages"]') as HTMLButtonElement | null;
+const drawn = () => [...mounted.container.querySelectorAll('[data-row]')].map((el) => el.getAttribute('data-row')!);
+const at = (key: string) => mounted.container.querySelector(`[data-row="${key}"]`)!.parentElement!.getBoundingClientRect().top;
+/** The first row in view and where its top is. */
+const reading = () => {
+  const key = drawn().find((k) => at(k) + rowPx(k) > 0)!;
+  return { key, top: at(key) };
+};
+const atEnd = () => box().scrollTop === box().scrollHeight - viewport;
+const scrollTo = (top: number) => act(async () => { box().scrollTop = top; box().dispatchEvent(new Event('scroll', { bubbles: true })); });
+const stream = (...events: ThreadEvent[]) => act(async () => {
+  chatWire().push({ seq: ++seq, threads: [{ threadId: thread, events }] });
+  for (const frame of frames.splice(0)) frame();
+});
+const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+const held = () => chatWire().store(thread).get();
+const open = async (first: object) => {
+  read.mockResolvedValueOnce(first);
+  await chatWire().setVisible(thread);
+  mounted = await mount(h(MessageList, { threadId: thread, renderRow }));
+};
+
+beforeEach(() => {
+  viewport = 600; width = 800; frames = []; rowPx = () => 100;
+  thread = `t${++nextThread}`;
+  read.mockReset().mockResolvedValue({ ok: false, code: 'failed' });
+  renderRow.mockClear();
+});
+afterEach(async () => { await mounted.unmount(); });
+
+describe('MessageList', () => {
+  it('opens at the end and draws only the rows around the view', async () => {
+    await open(pageOf(thread, ids('a', 200), 1, null));
+    expect(atEnd()).toBe(true);
+    expect(drawn()).toContain('a199');
+    expect(drawn().length).toBeLessThanOrEqual(14);
+    expect(box().getAttribute('role')).toBe('log');
+    expect(box().getAttribute('aria-live')).toBe('polite');
+    expect(button()).toBeNull();
+    expect(await axeViolations(mounted.container)).toEqual([]);
+  });
+
+  it('follows the end while a long message streams and draws no other row again', async () => {
+    await open(pageOf(thread, ids('a', 50), 1, null));
+    let height = 100;
+    rowPx = (key) => (key === 'live' ? height : 100);
+    await stream(message('live', 'x'));
+    height = 5000;
+    await stream(message('live', 'xx'));
+    expect(atEnd()).toBe(true);
+    renderRow.mockClear();
+    height = 5020;
+    await stream(message('live', 'xxx'));
+    expect(atEnd()).toBe(true);
+    expect(renderRow.mock.calls.map(([row]) => row.key)).toEqual(['live']);
+  });
+
+  it('stays at the row being read and counts what arrives below it', async () => {
+    await open(pageOf(thread, ids('a', 200), 1, null));
+    await scrollTo(9030);
+    const before = reading();
+    await stream(message('b0'), message('b1'));
+    await stream(message('b2'));
+    expect(reading()).toEqual(before);
+    expect(button()?.textContent).toContain('3');
+    await act(async () => { button()!.click(); });
+    expect(atEnd()).toBe(true);
+    expect(button()).toBeNull();
+    expect(drawn()).toContain('b2');
+    await stream(message('b3'));
+    expect(atEnd()).toBe(true);
+  });
+
+  it('is not pulled back by streamed text when the user scrolls up a few pixels', async () => {
+    await open(pageOf(thread, ids('a', 50), 1, null));
+    const end = at('a49');
+    await scrollTo(box().scrollTop - 5);
+    await stream(message('b0'));
+    expect(at('a49')).toBe(end + 5);
+    expect(button()).not.toBeNull();
+    await scrollTo(box().scrollHeight);
+    expect(button()).toBeNull();
+  });
+
+  it('reads older messages near the top and keeps the reading position', async () => {
+    await open(pageOf(thread, ids('a', 100), 1000, 'c1'));
+    expect(read).toHaveBeenCalledTimes(1);
+    let answer: (page: object) => void = () => {};
+    read.mockReturnValueOnce(new Promise((done) => { answer = done; }));
+    await scrollTo(350);
+    expect(read).toHaveBeenCalledTimes(2);
+    const before = reading();
+    // The new rows are higher than estimated.
+    rowPx = (key) => (key.startsWith('o') ? 333 : 100);
+    await act(async () => { answer(pageOf(thread, ids('o', 80), 100, null)); });
+    expect(box().scrollTop).toBeGreaterThan(7000);
+    expect(reading()).toEqual(before);
+    // Rows that come into view get their real height: only the scrolled distance moves the rows.
+    const top = at(before.key);
+    await scrollTo(box().scrollTop - 200);
+    expect(at(before.key)).toBe(top + 200);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads older pages until the view is full, and does not repeat a read that failed', async () => {
+    read.mockResolvedValueOnce(pageOf(thread, ids('a', 3), 1000, 'c1'))
+      .mockResolvedValueOnce(pageOf(thread, ids('b', 3), 900, 'c2'))
+      .mockResolvedValueOnce(pageOf(thread, ids('c', 9), 800, 'c3'));
+    await chatWire().setVisible(thread);
+    mounted = await mount(h(MessageList, { threadId: thread, renderRow }));
+    await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+    expect(read.mock.calls.map(([, cursor]) => cursor)).toEqual([null, 'c1', 'c2']);
+    expect(atEnd()).toBe(true);
+    await scrollTo(300);
+    expect(read).toHaveBeenCalledTimes(4);
+    await stream(message('d0'));
+    expect(read).toHaveBeenCalledTimes(4);
+  });
+
+  it('holds at most 300 messages while it follows its end, also after an older page filled the view', async () => {
+    read.mockResolvedValueOnce(pageOf(thread, ids('a', 3), 1000, 'c1')).mockResolvedValueOnce(pageOf(thread, ids('b', 30), 900, 'c2'));
+    await chatWire().setVisible(thread);
+    mounted = await mount(h(MessageList, { threadId: thread, renderRow }));
+    await settle();
+    expect(held().order).toHaveLength(33);
+    let most = 0;
+    const stop = chatWire().store(thread).subscribe(() => { most = Math.max(most, held().order.length); });
+    for (let i = 0; i < 40; i++) await stream(...ids(`s${i}-`, 10).map((id) => message(id)));
+    stop();
+    expect(most).toBe(300);
+    expect(atEnd()).toBe(true);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('trims at its end also while an older page is still being read', async () => {
+    read.mockResolvedValueOnce(pageOf(thread, ids('a', 3), 1000, 'c1')).mockReturnValueOnce(new Promise(() => {}));
+    await chatWire().setVisible(thread);
+    mounted = await mount(h(MessageList, { threadId: thread, renderRow }));
+    await stream(...ids('s', 500).map((id) => message(id)));
+    expect(held().order).toHaveLength(300);
+    expect(atEnd()).toBe(true);
+  });
+
+  // Consecutive steps of a turn are one short row, so no number of them fills the view. A list trimmed at a notice holds
+  // a little less than 300 entries.
+  it.each([['steps', false], ['steps and notices', true]])('stops reading pages of nothing but %s until the user goes up', async (_, notices) => {
+    const PAGE = 200;
+    rowPx = () => 36;
+    read.mockImplementation(async (_id: string, cursor: string | null) => {
+      if (read.mock.calls.length > 40) return { ok: false, code: 'failed' }; // endless reads fail the test, not hang it
+      const n = cursor === null ? 20 : Number(cursor);
+      const events = ids(`p${n}-`, PAGE).map((id, i) => ({
+        seq: n * PAGE + i, at: 1,
+        event: notices && i === PAGE / 2 ? { type: 'notice', level: 'info', key: 'x', params: {} } : step(id),
+      }));
+      return { ok: true, page: { threadId: thread, events, cursor: String(n - 1), hasOlder: true } };
+    });
+    await chatWire().setVisible(thread);
+    mounted = await mount(h(MessageList, { threadId: thread, renderRow }));
+    await settle();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(held().order).toHaveLength(notices ? 299 : 300);
+    // The event of a position the list set itself, and more messages.
+    await scrollTo(box().scrollTop);
+    await stream(step('s0'));
+    await settle();
+    expect(read).toHaveBeenCalledTimes(2);
+
+    const before = held().order.length;
+    await act(async () => { box().dispatchEvent(new WheelEvent('wheel', { deltaY: 100, bubbles: true })); });
+    expect(read).toHaveBeenCalledTimes(2);
+    await act(async () => { box().dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true })); });
+    await settle();
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(held().order.length).toBeGreaterThan(before);
+    await press(box(), 'PageUp');
+    await settle();
+    expect(read).toHaveBeenCalledTimes(4);
+    expect(held().order.length).toBeGreaterThan(before + PAGE);
+    expect(held().hasNewer).toBe(false);
+  });
+
+  it('lays out again when a card changes its size or the list gets another width', async () => {
+    await open(pageOf(thread, ids('a', 200), 1, null));
+    await scrollTo(9030);
+    const before = reading();
+    const above = drawn()[0];
+    rowPx = (key) => (key === above ? 900 : 100);
+    await act(async () => { onResize(); });
+    expect(reading()).toEqual(before);
+    width = 500;
+    rowPx = () => 180;
+    await act(async () => { onResize(); });
+    expect(reading()).toEqual(before);
+    expect(drawn().length).toBeLessThanOrEqual(17);
+  });
+
+  /** Scrolls up through older pages until the newest messages (`a...`) are dropped. */
+  const browseBack = async () => {
+    await open(pageOf(thread, ids('a', 300), 1000, 'c0'));
+    for (const [i, name] of ['o', 'p', 'q'].entries()) {
+      read.mockResolvedValueOnce(pageOf(thread, ids(name, 300), 700 - i * 300, `c${i + 1}`));
+      await scrollTo(0);
+    }
+    expect(chatWire().store(thread).get()).toMatchObject({ hasNewer: true });
+    await scrollTo(5000);
+  };
+
+  it('goes on reading where the dropped newer messages come back, without calling them new', async () => {
+    await browseBack();
+    let answer: (page: object) => void = () => {};
+    read.mockReturnValueOnce(new Promise((done) => { answer = done; }));
+    await scrollTo(box().scrollHeight);
+    expect(read).toHaveBeenLastCalledWith(thread, null);
+    const before = reading();
+    expect(before.key).toMatch(/^o/);
+    await act(async () => { answer(pageOf(thread, ids('a', 300), 1000, 'c0')); });
+    expect(chatWire().store(thread).get()).toMatchObject({ hasNewer: false });
+    expect(reading()).toEqual(before);
+    expect(atEnd()).toBe(false);
+    expect(button()).toBeNull();
+    // At the real end the older messages go and the list follows again.
+    await scrollTo(box().scrollHeight);
+    expect(chatWire().store(thread).get().order).toHaveLength(300);
+    expect(atEnd()).toBe(true);
+    await stream(message('b0'));
+    expect(atEnd()).toBe(true);
+    expect(drawn()).toContain('b0');
+  });
+
+  it('starts at the top of the newest page when the messages between were not read', async () => {
+    await browseBack();
+    read.mockResolvedValueOnce(pageOf(thread, ids('z', 50), 9000, null));
+    await scrollTo(box().scrollHeight);
+    expect(reading()).toEqual({ key: 'z0', top: PADDING });
+    expect(button()).toBeNull();
+  });
+
+  it('goes to the bottom at once after a while in the background', async () => {
+    await open(pageOf(thread, ids('a', 30), 1, null));
+    viewport = 0;
+    await act(async () => { onResize(); });
+    await stream(message('b0'));
+    viewport = 600;
+    await act(async () => { onResize(); });
+    expect(atEnd()).toBe(true);
+    expect(drawn()).toContain('b0');
+  });
+});

@@ -1,0 +1,43 @@
+/** One thread, or the draft of one: its head, its messages, what waits for the user and the composer. */
+import { useCallback, useEffect } from 'react';
+import type { ChatThread } from '../../../shared/chat';
+import { AgentModeNotice } from './AgentModeNotice';
+import { startFromDraft, type DraftThread } from './agentUi';
+import { ChatRowView } from './cards/ChatRowView';
+import { ChatHeader } from './ChatHeader';
+import { Composer } from './Composer';
+import { draftKey } from './composerContent';
+import { composerField } from './composerField';
+import { MessageList } from './MessageList';
+import { PendingApprovals } from './PendingApprovals';
+import type { ChatRow } from './threadModel';
+
+function ThreadMessages({ threadId }: { threadId: string }) {
+  const renderRow = useCallback((row: ChatRow) => <ChatRowView threadId={threadId} row={row} />, [threadId]);
+  return (
+    <>
+      <MessageList threadId={threadId} renderRow={renderRow} />
+      <PendingApprovals threadId={threadId} />
+    </>
+  );
+}
+
+/** One of the two is set. */
+export function ChatView({ thread, draft }: { thread: ChatThread | null; draft: DraftThread | null }) {
+  const threadId = thread?.id ?? null;
+  const shown = threadId ?? (draft && draftKey(draft));
+
+  // Whoever opened a chat writes next, unless a request in it took the focus or the user is typing somewhere else.
+  useEffect(() => {
+    if (!document.activeElement?.closest('.chat-request, input, textarea')) composerField()?.focus();
+  }, [shown]);
+
+  return (
+    <section className="chat-view" data-testid="chat-view">
+      <ChatHeader thread={thread} draft={draft} />
+      {thread && <AgentModeNotice thread={thread} />}
+      {threadId === null ? <div className="chat-view__blank" /> : <ThreadMessages threadId={threadId} />}
+      <Composer threadId={threadId} draft={draft} onFirstSend={(input) => startFromDraft(draft!, input)} />
+    </section>
+  );
+}

@@ -15,6 +15,7 @@ const FILES: Record<string, string[]> = {
   agents: ['src/renderer/src/settings/sections/AgentsSection.tsx'], alerts: ['src/renderer/src/components/AlertsSettings.tsx'],
   providers: ['src/renderer/src/providers/ProvidersSection.tsx', 'src/renderer/src/components/AccountsSettings.tsx'],
   usage: ['src/renderer/src/settings/sections/UsageSection.tsx'],
+  agentMode: ['src/renderer/src/settings/sections/AgentModeSection.tsx'],
   ssh: ['src/renderer/src/components/ssh/SshSettings.tsx', 'src/renderer/src/components/ssh/SshBarSettings.tsx', 'src/renderer/src/components/ssh/SshAutocompleteSettings.tsx'],
 };
 

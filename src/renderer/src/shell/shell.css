@@ -11,14 +11,12 @@
    display (flex while in front, none while hidden), so the Agent workspace keeps its state in the background. */
 .shell-agent-workspace, .shell-rail-view-host { flex: 1; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
 .shell-rail-view { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: auto; background: var(--surface-page); }
-.shell-agent-main { display: flex; flex: 1; align-items: center; justify-content: center; min-width: 0; min-height: 0; background: var(--surface-page); }
 
 /* SH-2.1: the rail's "..." menu (the tile menu is the window's context menu). */
 .ui-popover.shell-rail-more { width: 240px; padding: var(--space-2); }
 .shell-rail-more .ui-item-media svg { width: 16px; height: 16px; }
 /* A pinned page keeps its pin button on screen, so the menu tells at a glance which pages have a tile. */
 .shell-rail-more .ui-item.is-pinned .ui-item-actions { opacity: 1; }
-.shell-agent-list { display: flex; flex: 1; align-items: center; justify-content: center; min-width: 0; min-height: 0; padding: var(--space-4); }
 
 /* SH-3.4: the limit rings at the bottom of the rail. A ring takes RING_SLOT_PX (shared/railLayout.ts): its 34 px and a 6 px gap. */
 .shell-rail-usage { display: flex; flex: none; flex-direction: column; align-items: center; gap: var(--space-3); margin-top: auto; padding-bottom: var(--space-3); }

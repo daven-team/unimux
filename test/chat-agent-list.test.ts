@@ -1,0 +1,313 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  agentRefSlug, agentStatus, builtinAgents, closeThreadTab, openThreadTab, searchAgents, setCatalogAgents, setNewAgentHandler, threadGroups,
+} from '../src/renderer/src/agent/agentDirectory';
+import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
+
+const t = (id: string, o: Partial<Record<string, unknown>> = {}) => ({ id, agentRef: 'builtin:claude', projectId: 'p', cwd: 'C:/p', title: id, titleSource: 'auto', provider: 'claude', model: null, permission: 'ask', status: 'idle', createdAt: 1, updatedAt: 1, archived: false, unread: 0, needsYou: false, ...o }) as any;
+const agent = (name: string, o: object = {}) => ({ agentRef: `project:p:${name.toLowerCase()}`, name, provider: 'claude', color: '#d97757', builtin: false, ready: true, ...o });
+
+describe('agent directory', () => {
+  it('lists one built-in agent per enabled provider with an agent transport', () => {
+    const views = [
+      { id: 'claude', enabled: true, agentReady: true }, { id: 'codex', enabled: false, agentReady: false },
+      { id: 'opencode', enabled: true, agentReady: false },
+    ] as any;
+    expect(builtinAgents(views).map((a) => [a.agentRef, a.ready])).toEqual([['builtin:claude', true], ['builtin:opencode', false]]);
+    expect(agentRefSlug('project:abc:reviewer')).toBe('project-abc-reviewer');
+  });
+  it('rates an agent by its most urgent thread', () => {
+    expect(agentStatus([t('a', { status: 'working' }), t('b', { needsYou: true })])).toBe('needsYou');
+    expect(agentStatus([t('a', { status: 'error' }), t('b', { status: 'resuming' })])).toBe('working');
+    expect(agentStatus([t('a', { status: 'error' })])).toBe('error');
+    expect(agentStatus([t('a', { status: 'stopped' })])).toBe('idle');
+    expect(agentStatus([])).toBe('idle');
+  });
+  it('splits the main thread, side threads and archived ones', () => {
+    const g = threadGroups([t('side', { createdAt: 5, parentThreadId: 'm' }), t('m', { createdAt: 2 }), t('old', { archived: true })], 'builtin:claude', 'p');
+    expect([g.main?.id, g.side.map((x) => x.id), g.archived.map((x) => x.id)]).toEqual(['m', ['side'], ['old']]);
+  });
+  it('keeps the threads of other agents and projects out, and side threads newest first', () => {
+    const g = threadGroups([t('m'), t('a', { createdAt: 2 }), t('b', { createdAt: 3 }), t('x', { projectId: 'q' }), t('y', { agentRef: 'builtin:codex' })], 'builtin:claude', 'p');
+    expect([g.main?.id, g.side.map((x) => x.id)]).toEqual(['m', ['b', 'a']]);
+  });
+  it('keeps at most 20 tabs and never drops the active one', () => {
+    const open = Array.from({ length: 20 }, (_, i) => `t${i}`);
+    expect(openThreadTab(open, 'new', 't0')).toEqual(['t0', ...open.slice(2), 'new']);
+    expect(openThreadTab(open, 't5', null)).toEqual(open);
+    expect(closeThreadTab(['a', 'b'], 'a')).toEqual(['b']);
+  });
+  it('finds agents by name with all their threads, and by title only the matching ones', () => {
+    const rows = [
+      { agent: agent('Źródła'), main: t('Alpha'), side: [t('Beta')], archived: [] },
+      { agent: agent('Codex'), main: t('Gamma'), side: [], archived: [t('Alpine')] },
+    ];
+    expect(searchAgents(rows, '  ')).toBe(rows);
+    expect(searchAgents(rows, 'zrodl')).toEqual([rows[0]]);
+    expect(searchAgents(rows, 'alp').map((r) => [r.main?.id, r.side.length, r.archived.length])).toEqual([['Alpha', 0, 0], [undefined, 0, 1]]);
+    expect(searchAgents(rows, 'nothing')).toEqual([]);
+  });
+});
+
+// A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
+const src = '../src/renderer/src/';
+let React: any; let store: any; let ui: any; let files: any; let split: any; let Main: any; let List: any; let Tabs: any;
+let mounted: Mounted;
+const listeners: Record<string, Array<(change: any) => void>> = {};
+const start = vi.fn(); const visible = vi.fn(); const read = vi.fn(); const send = vi.fn();
+let providerRows: object[] = [];
+
+const view = (id: string, displayName: string, o: object = {}) => ({ id, displayName, status: 'connected', enabled: true, signedIn: true, agentReady: true, installMethods: [], runningSessions: 0, updatable: true, ...o });
+const emit = (channel: string, ...args: any[]) => act(async () => { for (const cb of listeners[channel] ?? []) (cb as any)(...args); });
+const upsert = (...threads: object[]) => emit('chat:threads', { upserts: threads, removed: [] });
+
+beforeAll(async () => {
+  Element.prototype.scrollIntoView = vi.fn();
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  Object.assign(window, {
+    mc: {
+      platform: 'win32',
+      features: async () => ({ agentMode: true }),
+      on: (channel: string, cb: (change: unknown) => void) => { (listeners[channel] ??= []).push(cb); return () => { listeners[channel] = listeners[channel].filter((l) => l !== cb); }; },
+      chat: { start, visible, read, send, list: async () => [], models: async () => [] },
+      providers: { list: async () => providerRows, secretNames: async () => [] },
+      applyStateEdit: () => new Promise(() => undefined),
+    },
+  });
+  React = await import('react');
+  const load = (path: string) => import(/* @vite-ignore */ src + path);
+  store = await load('store');
+  ui = await load('agent/agentUi');
+  files = await load('files');
+  split = await load('splitView');
+  ({ AgentMain: Main } = await load('agent/AgentMain'));
+  ({ AgentList: List } = await load('agent/AgentList'));
+  ({ AgentStripTabs: Tabs } = await load('agent/AgentStripTabs'));
+  await (await load('features')).loadFeatures();
+});
+
+beforeEach(async () => {
+  for (const f of [start, visible, send]) f.mockReset();
+  send.mockResolvedValue({ ok: true });
+  read.mockReset().mockImplementation(async (threadId: string) => ({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } }));
+  providerRows = [view('claude', 'Claude'), view('codex', 'Codex', { agentReady: false, signedIn: false })];
+  ui.useAgentUi.setState({ visibleThreadId: null, draft: null, selectedAgentRef: null, rightPanel: null, composerSeed: null });
+  store.setUi({ settingsActive: false });
+  store.update((s: any) => ({
+    ...s,
+    settings: { ...s.settings, language: 'en', appMode: 'agent', stripScope: 'all', agentMode: undefined },
+    projects: ['p', 'q'].map((id) => ({ ...s.projects[0], id, name: id.toUpperCase(), path: `C:\\${id}`, tabs: [], activeTabId: null, archive: [] })),
+    activeProjectId: 'p',
+  }));
+  mounted = await mount(React.createElement('div', null, React.createElement(Tabs), React.createElement(List), React.createElement(Main)));
+});
+afterEach(async () => {
+  await mounted.unmount();
+  await emit('chat:threads', { upserts: [], removed: known.splice(0) });
+  setCatalogAgents([]);
+  setNewAgentHandler(null);
+});
+
+const known: string[] = [];
+const have = async (...threads: any[]) => { known.push(...threads.map((x) => x.id)); await upsert(...threads); };
+const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
+const click = (el: Element) => act(async () => { (el as HTMLElement).click(); });
+const labels = (el: Element) => [...el.querySelectorAll('[role="img"]')].map((x) => [x.getAttribute('aria-label'), x.getAttribute('title')]);
+const openTabs = () => store.getS().settings.agentMode?.openThreads ?? [];
+
+describe('agent list', () => {
+  it('shows one line per agent with the mark of its provider and nothing while it is idle', async () => {
+    await act(async () => setCatalogAgents([agent('Reviewer', { provider: 'codex' })]));
+    const rows = ['builtin-claude', 'builtin-codex', 'project-p-reviewer'].map((slug) => q(`agent-item-${slug}`));
+    expect(rows.map((r) => r.textContent)).toEqual(['Claude', 'Codex', 'Reviewer']);
+    expect(rows.map((r) => r.querySelector('[data-provider-icon]')?.getAttribute('data-provider-icon'))).toEqual(['claude', 'codex', 'codex']);
+    expect(rows.every((r) => !r.querySelector('.ui-item-description'))).toBe(true);
+    expect(labels(rows[0])).toEqual([]);
+    expect(labels(rows[1])).toEqual([['Provider not ready', 'Provider not ready']]);
+    expect(rows[0].querySelector('[title]')?.getAttribute('title')).toBe('Claude (built-in)');
+    expect(rows[2].querySelector('[title]')?.getAttribute('title')).toBe('Reviewer\nOwn agent, runs on Codex');
+    expect(await axeViolations(q('agent-list'))).toEqual([]);
+  });
+
+  it('explains every dot and badge, and counts unread messages on threads only', async () => {
+    await have(t('main', { needsYou: true }), t('side', { createdAt: 2, unread: 3 }), t('busy', { createdAt: 3, status: 'working' }), t('bad', { createdAt: 4, status: 'error' }));
+    await click(q('agent-item-builtin-claude'));
+    expect(labels(q('agent-item-builtin-claude'))).toEqual([['Needs you', 'Needs you']]);
+    expect(labels(q('thread-item-main'))).toEqual([['Needs you', 'Needs you']]);
+    expect(labels(q('thread-item-side'))).toEqual([['Unread: 3', 'Unread: 3']]);
+    expect(labels(q('thread-item-busy'))).toEqual([['Working', 'Working']]);
+    expect(q('thread-item-busy').querySelector('.ui-spinner')).not.toBeNull();
+    expect(labels(q('thread-item-bad'))).toEqual([['Error', 'Error']]);
+    expect(await axeViolations(q('agent-list'))).toEqual([]);
+  });
+
+  it('opens the main thread of an agent, or a draft that starts nothing', async () => {
+    await have(t('m'), t('s', { createdAt: 2 }));
+    await click(q('agent-item-builtin-claude'));
+    expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: 'm', draft: null, selectedAgentRef: 'builtin:claude' });
+    expect(visible).toHaveBeenLastCalledWith('m');
+    expect(document.activeElement).toBe(q('chat-composer'));
+    await click(q('agent-item-builtin-codex'));
+    expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: null, draft: { agentRef: 'builtin:codex', projectId: 'p', model: null, permission: 'ask' } });
+    expect(q('agent-item-builtin-codex').getAttribute('aria-selected')).toBe('true');
+    expect(visible).toHaveBeenLastCalledWith(null);
+    expect(start).not.toHaveBeenCalled();
+    await click(q('thread-item-s'));
+    await click(q('thread-new'));
+    expect(ui.useAgentUi.getState().draft.agentRef).toBe('builtin:claude');
+  });
+
+  it('folds threads with the keyboard and the archived ones apart', async () => {
+    await have(t('m'), t('old', { archived: true }));
+    const row = q('agent-item-builtin-claude');
+    expect(row.getAttribute('aria-expanded')).toBe('false');
+    await press(row, 'ArrowRight');
+    expect([row.getAttribute('aria-expanded'), !!q('thread-item-m'), !!q('thread-item-old')]).toEqual(['true', true, false]);
+    expect(q('thread-archived-toggle').textContent).toBe('Archived (1)');
+    await click(q('thread-archived-toggle'));
+    expect(q('thread-item-old')).not.toBeNull();
+    await press(row, 'ArrowLeft');
+    expect(q('thread-item-m')).toBeNull();
+  });
+
+  it('searches names and titles', async () => {
+    await have(t('Prices'), t('Docs', { createdAt: 2 }));
+    await typeInto(q('agent-search').querySelector('input')!, 'pric');
+    expect([!!q('thread-item-Prices'), !!q('thread-item-Docs'), !!q('agent-item-builtin-codex')]).toEqual([true, false, false]);
+    await typeInto(q('agent-search').querySelector('input')!, 'zzz');
+    expect(q('agent-list').textContent).toContain('No results');
+  });
+
+  it('opens the real main thread and keeps the status of the agent while a search hides that thread', async () => {
+    await have(t('Prices', { needsYou: true }), t('Docs', { createdAt: 2 }));
+    await typeInto(q('agent-search').querySelector('input')!, 'docs');
+    const row = q('agent-item-builtin-claude');
+    expect([!!q('thread-item-Prices'), !!q('thread-item-Docs')]).toEqual([false, true]);
+    expect(labels(row)).toEqual([['Needs you', 'Needs you']]);
+    await click(row);
+    expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: 'Prices', draft: null });
+    expect(row.getAttribute('aria-selected')).toBe('true');
+    await click(q('thread-item-Docs'));
+    expect(row.getAttribute('aria-selected')).toBe('false');
+  });
+
+  it('offers a new agent only when something can make one', async () => {
+    expect(q('agent-new')).toBeNull();
+    const make = vi.fn();
+    await act(async () => setNewAgentHandler(make));
+    await click(q('agent-new'));
+    expect(make).toHaveBeenCalledOnce();
+  });
+});
+
+describe('thread tabs', () => {
+  it('open with a thread, and closing one only removes the tab', async () => {
+    await have(t('a'), t('b', { createdAt: 2, updatedAt: 2, status: 'working' }));
+    await act(async () => { ui.openThread('a'); });
+    await act(async () => { ui.openThread('b'); });
+    expect(openTabs()).toEqual(['a', 'b']);
+    expect([q('thread-tab-a').getAttribute('aria-selected'), q('thread-tab-b').getAttribute('aria-selected')]).toEqual(['false', 'true']);
+    expect(labels(q('thread-tab-b'))).toEqual([['Working', 'Working']]);
+    await click(q('thread-tab-close-b'));
+    expect(openTabs()).toEqual(['a']);
+    expect(ui.useAgentUi.getState().visibleThreadId).toBe('a');
+    await click(q('thread-tab-close-a'));
+    expect(ui.useAgentUi.getState().visibleThreadId).toBeNull();
+    expect(q('agent-main').textContent).toContain('Pick an agent or start a new thread');
+  });
+
+  it('follow the project: a thread of another one switches to it, and back to the last tab', async () => {
+    await have(t('a'), t('b', { projectId: 'q' }));
+    await act(async () => { ui.openThread('a'); });
+    await act(async () => { ui.openThread('b'); });
+    expect(store.getS().activeProjectId).toBe('q');
+    expect(ui.useAgentUi.getState().visibleThreadId).toBe('b');
+    await act(async () => { store.update((s: any) => ({ ...s, activeProjectId: 'p' })); });
+    expect(ui.useAgentUi.getState().visibleThreadId).toBe('a');
+  });
+});
+
+describe('chat view', () => {
+  it('starts the thread of a draft with its first message', async () => {
+    await act(async () => { ui.openDraft('builtin:claude'); });
+    start.mockResolvedValue({ ok: true, thread: t('fresh', { title: '' }) });
+    known.push('fresh');
+    await typeInto(q('chat-composer') as HTMLTextAreaElement, 'hello');
+    await press(q('chat-composer'), 'Enter');
+    expect(start).toHaveBeenCalledWith({ agentRef: 'builtin:claude', projectId: 'p', model: undefined, permission: 'ask', initialMessage: { text: 'hello', attachments: [] } });
+    expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: 'fresh', draft: null });
+    expect(openTabs()).toEqual(['fresh']);
+    expect(q('thread-tab-fresh').textContent).toBe('New thread');
+    expect(document.activeElement).toBe(q('chat-composer'));
+  });
+
+  it('keeps the message of a draft that did not start', async () => {
+    await act(async () => { ui.openDraft('builtin:claude'); });
+    start.mockResolvedValue({ ok: false, code: 'signedOut', message: 'sign in' });
+    await typeInto(q('chat-composer') as HTMLTextAreaElement, 'hello');
+    await press(q('chat-composer'), 'Enter');
+    expect((q('chat-composer') as HTMLTextAreaElement).value).toBe('hello');
+    expect(ui.useAgentUi.getState().draft).not.toBeNull();
+  });
+
+  it('leaves the user where they went while the draft was starting', async () => {
+    await have(t('a'));
+    await act(async () => { ui.openDraft('builtin:claude'); });
+    let answer = (_: unknown) => {};
+    start.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    known.push('late');
+    await typeInto(q('chat-composer') as HTMLTextAreaElement, 'hello');
+    await press(q('chat-composer'), 'Enter');
+    await act(async () => { ui.openThread('a'); });
+    await act(async () => answer({ ok: true, thread: t('late') }));
+    expect(ui.useAgentUi.getState().visibleThreadId).toBe('a');
+    expect(openTabs()).toEqual(['a', 'late']);
+  });
+
+  it('tells the app that no thread is seen while the chat is covered', async () => {
+    await have(t('a'));
+    await act(async () => { ui.openThread('a'); });
+    expect(visible).toHaveBeenLastCalledWith('a');
+    await act(async () => { store.setUi({ settingsActive: true }); });
+    expect(visible).toHaveBeenLastCalledWith(null);
+    await act(async () => { store.setUi({ settingsActive: false }); });
+    expect(visible).toHaveBeenLastCalledWith('a');
+    await emit('window:shown', false);
+    expect(visible).toHaveBeenLastCalledWith(null);
+    await emit('window:shown', true);
+  });
+
+  it('covers the chat only with the file in front, also while CLI mode has the split view on', async () => {
+    await have(t('a'));
+    await act(async () => {
+      files.useFileStore.setState({ documents: [{ id: 'f', projectId: 'p' }], activeFileId: 'f' });
+      split.useSplitStore.setState({ on: true, recent: { p: ['f'] } });
+    });
+    await act(async () => { ui.openThread('a'); });
+    expect(q('thread-tab-a').getAttribute('aria-selected')).toBe('true');
+    expect(visible).toHaveBeenLastCalledWith('a');
+    await act(async () => { files.useFileStore.setState({ activeFileId: 'f' }); });
+    expect(q('thread-tab-a').getAttribute('aria-selected')).toBe('false');
+    await act(async () => {
+      files.useFileStore.setState({ documents: [], activeFileId: null });
+      split.useSplitStore.setState({ on: false, recent: {} });
+    });
+  });
+
+  it('shows what is known about a thread, money in the format of the language', async () => {
+    await have(t('a', { model: 'opus', permission: 'full', costUsd: 1.84, tokens: { inputUncached: 1200, inputCached: null, cacheWrite5m: null, cacheWrite1h: null, output: 340, reasoning: null } }), t('b', { createdAt: 2 }));
+    await act(async () => { ui.openThread('a'); });
+    await click(q('chat-panel-toggle'));
+    const terms = () => [...q('chat-right-panel').querySelectorAll('dt')].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]);
+    expect(terms()).toEqual([
+      ['Agent', 'Claude (built-in)'], ['Model', 'opus'], ['Permissions', 'Full access'], ['Tokens', '1.2k in · 340 out'], ['Cost', '$1.84'],
+    ]);
+    expect(await axeViolations(q('agent-main'))).toEqual([]);
+    await act(async () => { ui.openThread('b'); });
+    expect(terms().map(([name]) => name)).toEqual(['Agent', 'Permissions']);
+    await click(q('chat-panel-toggle'));
+    expect(q('chat-right-panel')).toBeNull();
+  });
+});

@@ -60,7 +60,7 @@ export type MenuProps = CommonProps & {
   onSide?: (dir: -1 | 1) => void;
   /** Gallery only: drawn in place, without the Esc layer and without taking the focus. */
   inline?: boolean;
-  /** Gallery only: items (by id) drawn in their hover or keyboard focus state. */
+  /** Items (by id) drawn in their hover or keyboard focus state: in the gallery, and the one Enter picks while a field keeps the focus. */
   demoStates?: Readonly<Record<string, 'hover' | 'focus'>>;
   /**
    * The context menu host's test ids, which the real-app scripts select by: `context-menu-item` for items without their

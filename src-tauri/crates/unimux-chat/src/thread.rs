@@ -108,9 +108,14 @@ pub struct ThreadPage {
     pub events: Vec<PersistedEvent>,
     pub cursor: Option<String>,
     pub has_older: bool,
+    /// Only on the newest page: it holds everything the `ChatWireBatch`es up to this `seq` brought for the thread and nothing
+    /// of the later ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wire_seq: Option<u64>,
 }
 
-/// What one window receives on the `chat` port per coalescing window.
+/// What one window receives on the `chat` port per coalescing window. `seq` grows from batch to batch (one count for every
+/// window, so a window may see gaps).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatWireBatch {
@@ -266,7 +271,7 @@ mod tests {
             serde_json::to_value(&h).unwrap(),
             json!({ "cellCommand": "resume", "provider": "codex", "sessionId": "s", "cwd": "/tmp" })
         );
-        let page = ThreadPage { thread_id: ThreadId("t".into()), events: vec![], cursor: None, has_older: false };
+        let page = ThreadPage { thread_id: ThreadId("t".into()), events: vec![], cursor: None, has_older: false, wire_seq: None };
         assert_eq!(
             serde_json::to_value(&page).unwrap(),
             json!({ "threadId": "t", "events": [], "cursor": null, "hasOlder": false })

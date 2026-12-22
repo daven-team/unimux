@@ -83,6 +83,8 @@ export interface ThreadPage {
   events: PersistedEvent[];
   cursor: string | null;
   hasOlder: boolean;
+  /** Only on the newest page: it holds everything the batches up to this `seq` brought for the thread, nothing of later ones. */
+  wireSeq?: number;
 }
 
 export interface WireThread {
@@ -91,7 +93,7 @@ export interface WireThread {
   status?: ThreadStatus;
 }
 
-/** What one window receives on the `chat` port, at most once per 16 ms. */
+/** What one window receives on the `chat` port, at most once per 16 ms; `seq` grows, with gaps. */
 export interface ChatWireBatch {
   seq: number;
   threads: WireThread[];

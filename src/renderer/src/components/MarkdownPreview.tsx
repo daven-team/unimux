@@ -163,7 +163,8 @@ export function renderMarkdown(text: string, codeTools?: MarkdownCodeTools, note
   return container.innerHTML;
 }
 
-function projectLinkPath(href: string, path: string): string | null {
+/** The file a relative link of the document `path` points at, in the same root; null for any other link and for one that leaves the root. */
+export function projectLinkPath(href: string, path: string): string | null {
   if (/^[a-z][a-z\d+.-]*:/i.test(href) || href.startsWith('//')) return null;
   try {
     const target = decodeURIComponent(href.split(/[?#]/)[0]).replace(/\\/g, '/');
@@ -176,6 +177,15 @@ function projectLinkPath(href: string, path: string): string | null {
     }
     return parts.join('/') || null;
   } catch { return null; }
+}
+
+/** A click on the copy button (`.md-code-copy`) of a code block. */
+export function copyCodeBlock(button: Element): void {
+  const code = button.closest('.md-code')?.querySelector('pre > code');
+  // Marked ends the code of a block with a line break; the copy does not.
+  window.mc.clipboardWrite((code?.textContent ?? '').replace(/\r?\n$/, ''));
+  button.classList.add('copied');
+  window.setTimeout(() => button.classList.remove('copied'), 1200);
 }
 
 /** Opens the find widget of the file tab on screen (Ctrl+F outside the text, see FileEditor.tsx); set by the editor or the preview. */
@@ -226,11 +236,7 @@ export function MarkdownPreview({ text, projectId, path, finder, codeTools, note
     const copy = (event.target as Element).closest('.md-code-copy');
     if (copy) {
       if (event.button !== 0) return;
-      const code = copy.closest('.md-code')?.querySelector('pre > code');
-      // Marked ends the code of a block with a line break; the copy does not.
-      window.mc.clipboardWrite((code?.textContent ?? '').replace(/\r?\n$/, ''));
-      copy.classList.add('copied');
-      window.setTimeout(() => copy.classList.remove('copied'), 1200);
+      copyCodeBlock(copy);
       return;
     }
     const anchor = (event.target as Element).closest('a');

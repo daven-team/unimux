@@ -1,0 +1,40 @@
+/* Agent mode's own layout: the chat with the panel beside it, the agent list and the marks of a thread. */
+.agent-main { display: flex; flex: 1; align-items: stretch; min-width: 0; min-height: 0; background: var(--surface-page); color: var(--text-primary); }
+.agent-main > .ui-empty-state { align-self: center; }
+
+.chat-view { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.chat-view__blank { flex: 1; }
+.chat-head { display: flex; flex: none; align-items: center; gap: var(--space-4); min-height: var(--panel-head-h); padding: 0 var(--space-4) 0 var(--space-7); border-bottom: 1px solid var(--border-subtle); }
+.chat-head > .provider-icon { flex: none; }
+.chat-head > .ui-chip { flex: none; }
+.chat-head__agent { flex: none; color: var(--agent-color); font-size: var(--text-sm); font-weight: var(--weight-medium); line-height: 1.5; }
+.chat-head__title { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: var(--text-md); font-weight: var(--weight-semibold); line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
+.chat-head .chat-head__rename { flex: 1; min-width: 0; }
+.chat-head .chat-head__model, .chat-head .chat-head__permission { flex: 0 1 auto; min-width: 0; max-width: 200px; }
+.chat-head__note, .chat-head__cost { flex: none; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
+.chat-head__note { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-view > .chat-notice { flex: none; margin: var(--space-5) var(--space-7) 0; }
+
+/* The panel beside the chat: the views it holds bring their own padding. */
+.agent-side { display: flex; flex: 0 1 320px; flex-direction: column; min-width: 240px; min-height: 0; border-left: 1px solid var(--border-subtle); background: var(--surface-sidebar); }
+.agent-side > .ui-tabs { flex: none; }
+.agent-side > .rpanel { flex: 1; width: auto; border-left: 0; }
+.chat-details { display: flex; flex-direction: column; gap: var(--space-4); margin: 0; padding: var(--space-5) var(--space-6); overflow-y: auto; font-size: var(--text-sm); }
+.chat-details dt { color: var(--text-secondary); }
+.chat-details dd { margin: 0; overflow-wrap: anywhere; line-height: 1.5; }
+
+.agent-list__tools { padding-top: var(--space-1); }
+.agent-list__tools > .agent-list__project, .agent-list__tools > .agent-list__search { flex: 1 1 100%; min-width: 0; }
+.agent-list__none { flex: 1; min-height: 0; }
+.agent-list__chevron { display: inline-flex; align-items: center; justify-content: center; align-self: stretch; width: var(--space-7); margin-left: calc(-1 * var(--space-3)); }
+/* Threads start under the name of their agent. */
+.agent-list .agent-list__level-2 { padding-left: calc(var(--space-8) + var(--space-7)); }
+.agent-list .agent-list__level-3 { padding-left: calc(var(--space-8) * 2 + var(--space-3)); }
+.agent-list .agent-list__archive .ui-item-title { color: var(--text-secondary); }
+.agent-list__foot { display: flex; flex: none; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border-subtle); }
+
+.agent-mark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: var(--icon-sm); height: var(--icon-sm); color: var(--status-working); }
+.agent-mark--needsYou, .agent-mark--error, .agent-mark--notReady { color: var(--status-waiting); }
+.agent-mark--error { color: var(--status-danger); }
+.agent-mark--notReady { color: var(--status-warning); }
+.agent-mark:not(.agent-mark--working)::before { content: ''; width: var(--space-4); height: var(--space-4); border-radius: 50%; background: currentColor; }

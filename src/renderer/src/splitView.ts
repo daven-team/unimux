@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { clampSplitRatio, rememberSplitFile, splitEndsAfterClose, splitSides, SPLIT_DEFAULT_RATIO, type SplitSides } from '../../shared/splitView';
 import { activateFile, useFileStore } from './files';
+import { useAppMode } from './shell/appModeActions';
 import { getS, useStore } from './store';
 import { tr } from './i18n';
 import type { MenuItem } from './components/ContextMenu';
@@ -86,7 +87,9 @@ export function gridCovered(settingsActive: boolean, sshViewActive: boolean): bo
 /** The tab on screen: the one in front, or in the split the one beside the grid. A string or null, so typing does not re-render. */
 export function useShownFileId(): string | null {
   const projectId = useStore((st) => st.s.activeProjectId);
-  const on = useSplitStore((st) => st.on);
+  // Agent mode has no split (shared/mainSurface.ts): there only the tab in front covers the chat.
+  const mode = useAppMode();
+  const on = useSplitStore((st) => st.on) && mode === 'cli';
   const recent = useSplitStore((st) => (projectId ? st.recent[projectId] : undefined));
   return useFileStore((st) => splitSides({ on, activeFileId: st.activeFileId, projectId, recent, documents: st.documents }).fileId);
 }

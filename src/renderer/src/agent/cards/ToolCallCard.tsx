@@ -1,0 +1,21 @@
+import { useI18n } from '../../i18n';
+import { Badge } from '../../ui/Badge';
+import { cx } from '../../ui/cx';
+import { Spinner } from '../../ui/Spinner';
+import type { CardProps } from './entries';
+
+export function ToolCallCard({ entry: { item, streaming } }: CardProps<'toolCall'>) {
+  const { tr } = useI18n();
+  const { server, name, inputSummary, resultSummary, isError } = item;
+  return (
+    <div className={cx('chat-step', isError && 'chat-step--danger')}>
+      <div className="chat-step__head">
+        <span className="chat-step__name">{server ? `${server}/${name}` : name}</span>
+        {isError && <Badge tone="danger">{tr('błąd')}</Badge>}
+        {streaming && <Spinner size={12} label={tr('pracuje')} />}
+      </div>
+      {inputSummary && <div className="chat-step__input">{inputSummary}</div>}
+      {resultSummary && <div className="chat-step__result">{resultSummary}</div>}
+    </div>
+  );
+}

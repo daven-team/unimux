@@ -33,8 +33,8 @@ use crate::approvals::WaitingRequest;
 use crate::caps::SessionOwner;
 use crate::claude::approval::SessionAllowList;
 use crate::event::{
-    ApprovalOutcome, ApprovalRequest, ApprovedBy, FailKind, ItemBody, NoticeLevel, OptionKind, QueuedMessage, SessionEndReason,
-    ThreadEvent, TitleSource, TurnOrigin, TurnStatus,
+    ApprovalOutcome, ApprovalRequest, ApprovedBy, ChatItem, FailKind, ItemBody, NoticeLevel, OptionKind, QueuedMessage,
+    SessionEndReason, ThreadEvent, TitleSource, TurnOrigin, TurnStatus,
 };
 use crate::factory::AdapterContext;
 use crate::ids::{ItemId, RequestId, ThreadId, TurnId};
@@ -42,7 +42,7 @@ use crate::notices;
 use crate::policy::{self, CONTINUE_TEXT, CRASH_LIMIT, LiveState, VersionGate};
 use crate::service::{DIAG_NOTICES, MIN_SECRET_CHARS, SessionClaims, Shared, unknown_thread};
 use crate::store::{EventLog, FLUSH_EVERY, last_turn_seq};
-use crate::thread::{ChatThread, ThreadStatus};
+use crate::thread::{ChatThread, PersistedEvent, ThreadStatus};
 
 /// The open streaming text kept per thread for a window's catch-up.
 pub(crate) const STREAM_CAP: usize = 256 * 1024;
@@ -86,8 +86,9 @@ pub(crate) enum Cmd {
         title: String,
         reply: Reply<()>,
     },
-    Flush {
-        reply: Reply<()>,
+    /// What the newest page of the thread needs besides the log on disk.
+    Tail {
+        reply: Reply<TailSnapshot>,
     },
     /// The service has something to say in the thread.
     Notice {
@@ -136,6 +137,18 @@ pub(crate) enum ToolVerdict {
     Asked(WaitingRequest),
 }
 
+/// Where a thread stands at one point of its stream, for its newest page.
+pub(crate) struct TailSnapshot {
+    /// Everything before this point has a lower `seq` in the log.
+    pub next_seq: u64,
+    /// Events the log could not write yet (the disk is full, the file is locked).
+    pub unflushed: Vec<PersistedEvent>,
+    /// The items still streaming, with their text so far.
+    pub running: Vec<ChatItem>,
+    /// The last `ChatWireBatch` that brings something from before this point.
+    pub wire_seq: u64,
+}
+
 /// Why an idle session is asked to stop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StopWhy {
@@ -165,9 +178,32 @@ struct OpenItem {
     id: ItemId,
     kind: StreamKind,
     text: String,
+    /// The item as it started, its text moved to `text`; `None` for deltas without an `itemStarted`.
+    started: Option<ChatItem>,
 }
 
-/// The text of the items still streaming, for `set_visible` catch-up.
+impl OpenItem {
+    /// The item with its text so far.
+    fn running(&self) -> Option<ChatItem> {
+        let mut item = self.started.clone()?;
+        if let Some((_, text)) = streamed(&mut item.body) {
+            text.clone_from(&self.text);
+        }
+        Some(item)
+    }
+}
+
+/// The text of an item body that deltas change.
+fn streamed(body: &mut ItemBody) -> Option<(StreamKind, &mut String)> {
+    match body {
+        ItemBody::AgentMessage { text } => Some((StreamKind::Text, text)),
+        ItemBody::Reasoning { text } => Some((StreamKind::Reasoning, text)),
+        ItemBody::Command { output_tail, .. } => Some((StreamKind::Tail, output_tail)),
+        _ => None,
+    }
+}
+
+/// The items still streaming with their text, for `set_visible` catch-up and the newest page.
 #[derive(Debug, Default)]
 pub(crate) struct OpenStreams {
     items: Vec<OpenItem>,
@@ -180,12 +216,13 @@ impl OpenStreams {
             ThreadEvent::TextDelta { item_id, text } => self.append(item_id, StreamKind::Text, text),
             ThreadEvent::ReasoningDelta { item_id, text } => self.append(item_id, StreamKind::Reasoning, text),
             ThreadEvent::ItemDelta { item_id, output_tail } => self.replace(item_id, output_tail),
+            ThreadEvent::ItemStarted { item } => self.start(item.clone()),
             ThreadEvent::ItemCompleted { item } => {
                 let id = &item.id;
                 self.items.retain(|i| &i.id != id);
                 self.recount();
             }
-            ThreadEvent::TurnEnded { .. } | ThreadEvent::SessionEnded { .. } => {
+            ThreadEvent::TurnStarted { .. } | ThreadEvent::TurnEnded { .. } | ThreadEvent::SessionEnded { .. } => {
                 self.items.clear();
                 self.bytes = 0;
             }
@@ -193,10 +230,23 @@ impl OpenStreams {
         }
     }
 
+    /// An item starts, or starts again with its newest content.
+    fn start(&mut self, mut item: ChatItem) {
+        let Some((kind, text)) = streamed(&mut item.body) else { return };
+        let text = std::mem::take(text);
+        let open = OpenItem { id: item.id.clone(), kind, text, started: Some(item) };
+        match self.items.iter_mut().find(|i| i.id == open.id) {
+            Some(known) => *known = open,
+            None => self.items.push(open),
+        }
+        self.recount();
+        self.trim();
+    }
+
     fn append(&mut self, id: &ItemId, kind: StreamKind, text: &str) {
         match self.items.iter_mut().find(|i| &i.id == id && i.kind == kind) {
             Some(item) => item.text.push_str(text),
-            None => self.items.push(OpenItem { id: id.clone(), kind, text: text.to_string() }),
+            None => self.items.push(OpenItem { id: id.clone(), kind, text: text.to_string(), started: None }),
         }
         self.bytes += text.len();
         self.trim();
@@ -205,7 +255,7 @@ impl OpenStreams {
     fn replace(&mut self, id: &ItemId, tail: &str) {
         match self.items.iter_mut().find(|i| &i.id == id && i.kind == StreamKind::Tail) {
             Some(item) => item.text = tail.to_string(),
-            None => self.items.push(OpenItem { id: id.clone(), kind: StreamKind::Tail, text: tail.to_string() }),
+            None => self.items.push(OpenItem { id: id.clone(), kind: StreamKind::Tail, text: tail.to_string(), started: None }),
         }
         self.recount();
         self.trim();
@@ -217,33 +267,38 @@ impl OpenStreams {
 
     /// Drops the oldest text until the cap holds (the newest text is what a window shows).
     fn trim(&mut self) {
-        while self.bytes > STREAM_CAP && !self.items.is_empty() {
-            let excess = self.bytes - STREAM_CAP;
-            let first = &mut self.items[0];
-            if first.text.len() <= excess {
-                self.bytes -= first.text.len();
-                self.items.remove(0);
-            } else {
-                let mut cut = excess;
-                while !first.text.is_char_boundary(cut) {
-                    cut += 1;
-                }
-                first.text.drain(..cut);
-                self.bytes -= cut;
+        for item in &mut self.items {
+            if self.bytes <= STREAM_CAP {
+                break;
             }
+            let mut cut = (self.bytes - STREAM_CAP).min(item.text.len());
+            while !item.text.is_char_boundary(cut) {
+                cut += 1;
+            }
+            item.text.drain(..cut);
+            self.bytes -= cut;
         }
+        self.items.retain(|i| i.started.is_some() || !i.text.is_empty());
     }
 
-    /// The open text as deltas, in the order the items started.
+    /// The open text, in the order the items started: each item as an `itemStarted` with its text so far, which puts a
+    /// window right whatever part of the text it already has. An item that never started comes as a delta.
     pub fn catch_up(&self) -> Vec<ThreadEvent> {
         self.items
             .iter()
-            .map(|i| match i.kind {
-                StreamKind::Text => ThreadEvent::TextDelta { item_id: i.id.clone(), text: i.text.clone() },
-                StreamKind::Reasoning => ThreadEvent::ReasoningDelta { item_id: i.id.clone(), text: i.text.clone() },
-                StreamKind::Tail => ThreadEvent::ItemDelta { item_id: i.id.clone(), output_tail: i.text.clone() },
+            .filter(|i| !i.text.is_empty())
+            .map(|i| match (i.running(), i.kind) {
+                (Some(item), _) => ThreadEvent::ItemStarted { item },
+                (None, StreamKind::Text) => ThreadEvent::TextDelta { item_id: i.id.clone(), text: i.text.clone() },
+                (None, StreamKind::Reasoning) => ThreadEvent::ReasoningDelta { item_id: i.id.clone(), text: i.text.clone() },
+                (None, StreamKind::Tail) => ThreadEvent::ItemDelta { item_id: i.id.clone(), output_tail: i.text.clone() },
             })
             .collect()
+    }
+
+    /// The items still streaming, with their text so far.
+    fn running(&self) -> Vec<ChatItem> {
+        self.items.iter().filter_map(OpenItem::running).collect()
     }
 
     /// Bytes of open text held.
@@ -526,6 +581,18 @@ impl Actor {
         };
     }
 
+    /// The log is written first; the stream lock is held until the wire is cut, so no catch-up lands in between.
+    fn tail(&mut self) -> TailSnapshot {
+        self.flush();
+        let open = self.open.lock();
+        TailSnapshot {
+            next_seq: self.log.next_seq(),
+            unflushed: self.log.unflushed(),
+            running: open.running(),
+            wire_seq: self.shared.wire.cut(),
+        }
+    }
+
     async fn handle(&mut self, cmd: Cmd) {
         match cmd {
             Cmd::Event { generation, event } => {
@@ -574,9 +641,8 @@ impl Actor {
                 self.rename(title);
                 let _ = reply.send(());
             }
-            Cmd::Flush { reply } => {
-                self.flush();
-                let _ = reply.send(());
+            Cmd::Tail { reply } => {
+                let _ = reply.send(self.tail());
             }
             Cmd::Notice { level, key, params } => self.notice_with(level, key, &params),
             Cmd::ApprovalDone { id, outcome } => self.on_approval_done(id, outcome),
@@ -620,9 +686,8 @@ impl Actor {
                 self.rename(title);
                 let _ = reply.send(());
             }
-            Cmd::Flush { reply } => {
-                self.flush();
-                let _ = reply.send(());
+            Cmd::Tail { reply } => {
+                let _ = reply.send(self.tail());
             }
             Cmd::ApprovalDone { id, outcome } => self.on_approval_done(id, outcome),
             other => self.deferred.push_back(other),
@@ -1587,5 +1652,31 @@ mod tests {
         assert_eq!(open.bytes(), STREAM_CAP);
         open.on_event(&ThreadEvent::TurnEnded { turn_id: TurnId("t:1".into()), status: TurnStatus::Completed, duration_ms: 1 });
         assert!(open.catch_up().is_empty());
+    }
+
+    #[test]
+    fn a_started_item_is_caught_up_whole() {
+        let item = |id: &str, body: ItemBody| ChatItem {
+            id: ItemId(id.into()),
+            turn_id: TurnId("t:1".into()),
+            started_at: 1,
+            ended_at: None,
+            body,
+        };
+        let message = |text: &str| item("t:1:1", ItemBody::AgentMessage { text: text.into() });
+        let mut open = OpenStreams::default();
+        open.on_event(&ThreadEvent::ItemStarted { item: message("") });
+        assert!(open.catch_up().is_empty(), "a window has the start of every item");
+        assert_eq!(open.running(), [message("")]);
+        open.on_event(&ThreadEvent::TextDelta { item_id: ItemId("t:1:1".into()), text: "so ".into() });
+        open.on_event(&ThreadEvent::TextDelta { item_id: ItemId("t:1:1".into()), text: "far".into() });
+        assert_eq!(open.catch_up(), [ThreadEvent::ItemStarted { item: message("so far") }]);
+        // The cap empties the oldest item, which is still known as running.
+        open.on_event(&ThreadEvent::ItemStarted { item: item("t:1:2", ItemBody::Reasoning { text: String::new() }) });
+        open.on_event(&ThreadEvent::ReasoningDelta { item_id: ItemId("t:1:2".into()), text: "x".repeat(STREAM_CAP) });
+        assert_eq!((open.bytes(), open.catch_up().len()), (STREAM_CAP, 1));
+        assert_eq!(open.running()[0], message(""));
+        open.on_event(&ThreadEvent::ItemCompleted { item: message("so far") });
+        assert_eq!(open.running().len(), 1);
     }
 }

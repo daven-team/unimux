@@ -1,0 +1,235 @@
+import { describe, expect, it } from 'vitest';
+import { applyEvents, applyPage, createThreadModel, MAX_HELD_ITEMS, rowsOf, trimToTail } from '../src/renderer/src/agent/threadModel';
+import type { ThreadEvent } from '../src/shared/chatEvents';
+
+const turn = 't1:1';
+const msg = (id: string, text: string, endedAt: number | null = null) => ({ id, turnId: turn, startedAt: 1, endedAt, kind: 'agentMessage' as const, text });
+const vis = { visible: true };
+
+describe('thread model', () => {
+  it('folds text deltas into the streaming message and replaces it on completion', () => {
+    let m = applyEvents(createThreadModel('t1'), [
+      { type: 'turnStarted', turnId: turn, origin: 'user' },
+      { type: 'userMessage', itemId: 'u1', text: 'hi', attachments: [] },
+      { type: 'itemStarted', item: msg('a1', '') },
+      { type: 'textDelta', itemId: 'a1', text: 'Hel' },
+      { type: 'textDelta', itemId: 'a1', text: 'lo' },
+    ], vis);
+    expect(rowsOf(m).map((r) => r.kind)).toEqual(['user', 'assistant']);
+    expect(m.entries.get('a1')).toMatchObject({ streaming: true, item: { text: 'Hello' } });
+    const user = m.entries.get('u1');
+    m = applyEvents(m, [{ type: 'itemCompleted', item: msg('a1', 'Hello!', 2) }], vis);
+    expect(m.entries.get('a1')).toMatchObject({ streaming: false, item: { text: 'Hello!' } });
+    expect(m.entries.get('u1')).toBe(user);
+  });
+
+  it('groups consecutive reasoning, tool calls and web searches of a turn into one steps row', () => {
+    const m = applyEvents(createThreadModel('t1'), [
+      { type: 'itemCompleted', item: { id: 'r1', turnId: turn, startedAt: 1, endedAt: 2, kind: 'reasoning', text: 'think' } },
+      { type: 'itemCompleted', item: { id: 'k1', turnId: turn, startedAt: 2, endedAt: 3, kind: 'toolCall', server: 'unimux', name: 'grids', inputSummary: '{}', resultSummary: 'ok', isError: false } },
+      { type: 'itemCompleted', item: { id: 'w1', turnId: turn, startedAt: 3, endedAt: 4, kind: 'webSearch', query: 'q', results: null } },
+      { type: 'itemCompleted', item: { id: 'c1', turnId: turn, startedAt: 4, endedAt: 5, kind: 'command', command: 'npm test', cwd: 'C:/p', exitCode: 1, outputTail: 'x', durationMs: 10 } },
+      { type: 'itemCompleted', item: { id: 'r2', turnId: turn, startedAt: 6, endedAt: 7, kind: 'reasoning', text: 'again' } },
+    ], vis);
+    expect(rowsOf(m).map((r) => [r.kind, r.entryIds.join(',')])).toEqual([
+      ['steps', 'r1,k1,w1'], ['command', 'c1'], ['steps', 'r2'],
+    ]);
+  });
+
+  it('turns a question approval into a question row and records the outcome', () => {
+    const request = { requestId: 'q1', kind: 'question' as const, summary: 'Which?', details: null, options: [{ id: 'ans', label: 'Answer', kind: 'answer' as const }], questions: [{ id: 'a', text: 'Which?', choices: ['x', 'y'] }] };
+    let m = applyEvents(createThreadModel('t1'), [{ type: 'approval', request }], vis);
+    expect(rowsOf(m).map((r) => r.kind)).toEqual(['question']);
+    m = applyEvents(m, [{ type: 'approvalDone', requestId: 'q1', decision: { optionId: 'ans', kind: 'answer', by: 'user' } }], vis);
+    expect(m.entries.get('approval:q1')).toMatchObject({ outcome: { by: 'user' } });
+  });
+
+  it('ends a crashed turn with a failed footer and an error row', () => {
+    const m = applyEvents(createThreadModel('t1'), [
+      { type: 'turnStarted', turnId: turn, origin: 'user' },
+      { type: 'itemStarted', item: msg('a1', 'half') },
+      { type: 'turnEnded', turnId: turn, status: { status: 'failed', kind: 'process-exited', message: 'exit 3' }, durationMs: 900 },
+      { type: 'sessionEnded', reason: 'crashed' },
+    ], vis);
+    expect(rowsOf(m).map((r) => r.kind)).toEqual(['assistant', 'turnFooter', 'error', 'notice']);
+    expect(m.entries.get('a1')).toMatchObject({ streaming: false });
+    expect(m.working).toBe(false);
+  });
+
+  it('drops the deltas of a background thread and marks it stale', () => {
+    const m = applyEvents(createThreadModel('t1'), [
+      { type: 'itemStarted', item: msg('a1', '') },
+      { type: 'textDelta', itemId: 'a1', text: 'lost' },
+      { type: 'queueChanged', items: [{ id: 'q', text: 'next', attachments: [], createdAt: 1 }] },
+    ], { visible: false });
+    expect(m.stale).toBe(true);
+    expect(m.entries.get('a1')).toMatchObject({ item: { text: '' } });
+    expect(m.queue).toHaveLength(1);
+  });
+
+  it('holds at most 300 items at the tail and says older ones exist', () => {
+    const events: ThreadEvent[] = Array.from({ length: 450 }, (_, i) => ({ type: 'itemCompleted', item: msg(`a${i}`, `m${i}`, 2) }));
+    const m = trimToTail(applyEvents(createThreadModel('t1'), events, vis));
+    expect(m.order).toHaveLength(MAX_HELD_ITEMS);
+    expect(m.order[0]).toBe('a150');
+    expect(m.hasOlder).toBe(true);
+  });
+
+  it('prepends an older page and drops the newest beyond 900 while browsing', () => {
+    let m = applyPage(createThreadModel('t1'), { threadId: 't1', events: Array.from({ length: 300 }, (_, i) => ({ seq: 1000 + i, at: 1, event: { type: 'itemCompleted', item: msg(`n${i}`, 'x', 2) } })), cursor: 'f:100', hasOlder: true }, 'tail');
+    for (let p = 0; p < 3; p++) {
+      m = applyPage(m, { threadId: 't1', events: Array.from({ length: 300 }, (_, i) => ({ seq: p * 300 + i, at: 1, event: { type: 'itemCompleted', item: msg(`o${p}-${i}`, 'x', 2) } })), cursor: `f:${p}`, hasOlder: true }, 'older');
+    }
+    expect(m.order.length).toBeLessThanOrEqual(900);
+    expect(m.hasNewer).toBe(true);
+    expect(m.order[0]).toBe('o2-0');
+  });
+
+  const done = (id: string): ThreadEvent => ({ type: 'itemCompleted', item: msg(id, id, 2) });
+  const page = (from: number, events: ThreadEvent[], cursor: string | null) => ({
+    threadId: 't1', events: events.map((event, i) => ({ seq: from + i, at: from + i, event })), cursor, hasOlder: cursor !== null,
+  });
+  const tokens = (n: number) => ({ inputUncached: n, inputCached: null, cacheWrite5m: null, cacheWrite1h: null, output: n, reasoning: null });
+  const usage = (n: number, cost: number | null): ThreadEvent => ({ type: 'usage', turnId: turn, model: 'm', tokens: tokens(n), reportedCostUsd: cost, source: 'provider-event' });
+  const ended: ThreadEvent = { type: 'turnEnded', turnId: turn, status: { status: 'completed' }, durationMs: 5 };
+  const request = { requestId: 'p1', kind: 'command' as const, summary: 'rm', details: null, options: [{ id: 'y', label: 'Yes', kind: 'allowOnce' as const }] };
+
+  it('adds up the usage of a turn, also when it arrives after the turn end or with an older page', () => {
+    let m = applyPage(createThreadModel('t1'), page(10, [usage(1, null), ended], 'f:10'), 'tail');
+    m = applyEvents(m, [usage(2, 0.5)], vis);
+    expect(m.entries.get(`turn:${turn}`)).toMatchObject({ usage: { tokens: { inputUncached: 3, inputCached: null, output: 3 }, reportedCostUsd: 0.5 } });
+    const before = rowsOf(m)[0].version;
+    m = applyPage(m, page(8, [usage(4, 0.25), done('a1')], null), 'older');
+    expect(m.entries.get(`turn:${turn}`)).toMatchObject({ usage: { tokens: { inputUncached: 7 }, reportedCostUsd: 0.75 } });
+    expect(rowsOf(m).map((r) => r.kind)).toEqual(['assistant', 'turnFooter']);
+    expect(rowsOf(m)[1].version).not.toBe(before);
+  });
+
+  it('joins an item and an approval that span two pages', () => {
+    let m = applyPage(createThreadModel('t1'), page(10, [done('n1'), { type: 'itemCompleted', item: msg('s1', 'whole', 2) }, { type: 'approvalDone', requestId: 'p1', decision: { optionId: 'y', kind: 'allowOnce', by: 'user' } }], 'f:10'), 'tail');
+    m = applyPage(m, page(7, [{ type: 'itemStarted', item: msg('s1', '') }, { type: 'approval', request }, { type: 'itemStarted', item: msg('lost', '') }], null), 'older');
+    expect(m.order).toEqual(['s1', 'approval:p1', 'lost', 'n1']);
+    expect(m.entries.get('s1')).toMatchObject({ streaming: false, item: { text: 'whole' } });
+    expect(m.entries.get('approval:p1')).toMatchObject({ outcome: { by: 'user' } });
+  });
+
+  it('reads trimmed items back without repeating what it still holds', () => {
+    const note: ThreadEvent = { type: 'notice', level: 'info', key: 'k', params: {} };
+    const live = Array.from({ length: 299 }, (_, i) => done(`b${i}`));
+    let m = applyPage(createThreadModel('t1'), page(100, [done('a0'), note, done('a1'), note, usage(1, 1)], 'f:100'), 'tail');
+    m = trimToTail(applyEvents(m, [...live, ended], vis));
+    expect([m.order[0], m.cursor, m.hasOlder]).toEqual(['b0', null, true]);
+    // No cursor points into the live part: the newest page comes again and overlaps.
+    m = applyPage(m, page(102, [done('a1'), note, usage(1, 1), ...live, ended], 'f:102'), 'older');
+    expect(m.order.slice(0, 3)).toEqual(['a1', expect.stringMatching(/^notice:/), 'b0']);
+    expect(m.order).toHaveLength(302);
+    expect(m.entries.get(`turn:${turn}`)).toMatchObject({ usage: { reportedCostUsd: 1 } });
+    m = applyPage(m, page(100, [done('a0'), note], null), 'older');
+    expect(m.order.slice(0, 3)).toEqual(['a0', expect.stringMatching(/^notice:/), 'a1']);
+  });
+
+  it('loses nothing around an item that spans two pages read again after a trim', () => {
+    const start = (id: string): ThreadEvent => ({ type: 'itemStarted', item: msg(id, '') });
+    const note: ThreadEvent = { type: 'notice', level: 'info', key: 'k', params: {} };
+    const log = [done('a0'), start('s1'), note, done('a1'), done('s1'), done('a2'), ...Array.from({ length: 298 }, (_, i) => done(`b${i}`))];
+    const read = (from: number, to: number) => page(from, log.slice(from, to), from > 0 ? `f:${from}` : null);
+    // Trimmed at the spanning item itself, then below it: the page with its end comes first, its start later.
+    for (const extra of [0, 2]) {
+      let m = applyPage(createThreadModel('t1'), read(0, 6), 'tail');
+      m = trimToTail(applyEvents(m, [...log.slice(6), ...Array.from({ length: extra }, (_, i) => done(`c${i}`))], vis));
+      for (const [from, to] of [[4, 304], [0, 4]]) m = applyPage(m, read(from, to), 'older');
+      expect(m.order.slice(0, 6)).toEqual(['a0', 's1', expect.stringMatching(/^notice:/), 'a1', 'a2', 'b0']);
+      expect(m.entries.get('s1')).toMatchObject({ streaming: false, item: { text: 's1' } });
+      expect(new Set(m.order).size).toBe(303 + extra);
+    }
+  });
+
+  it('keeps the live end of an item that started in an older page when that page is read again', () => {
+    const items = (p: string, n: number) => Array.from({ length: n }, (_, i) => done(`${p}${i}`));
+    const older = page(0, [...items('a', 10), { type: 'itemStarted', item: msg('s1', '') }, ...items('b', 189)], null);
+    for (const after of [[], [ended]]) {
+      let m = applyPage(createThreadModel('t1'), page(200, items('c', 200), 'f:200'), 'tail');
+      m = applyPage(applyEvents(m, [{ type: 'turnStarted', turnId: turn, origin: 'user' }], vis), older, 'older');
+      expect(m.entries.get('s1')).toMatchObject({ streaming: true, item: { text: '' } });
+      m = trimToTail(applyEvents(m, [{ type: 'itemCompleted', item: msg('s1', 'the full answer', 2) }, ...after], vis));
+      expect([m.entries.has('s1'), m.cursor]).toEqual([false, 'f:200']);
+      m = applyPage(m, older, 'older');
+      expect(m.order.indexOf('s1')).toBe(10);
+      expect(m.entries.get('s1')).toMatchObject({ streaming: false, item: { text: 'the full answer', endedAt: 2 } });
+    }
+  });
+
+  it('keeps such an end also when the later pages were dropped while browsing', () => {
+    const items = (p: string, n: number) => Array.from({ length: n }, (_, i) => done(`${p}${i}`));
+    const newest = page(1000, items('c', 300), 'f:1000');
+    const older = page(100, [...items('a', 10), { type: 'itemStarted', item: msg('s1', '') }, ...items('b', 889)], null);
+    let m = applyPage(applyPage(createThreadModel('t1'), newest, 'tail'), older, 'older');
+    expect([m.hasNewer, m.entries.has('c0')]).toEqual([true, false]);
+    m = applyEvents(m, [{ type: 'itemCompleted', item: msg('s1', 'the full answer', 2) }], vis);
+    m = trimToTail(applyPage(m, page(999, [done('b888'), ...items('c', 300)], 'f:999'), 'newer'));
+    expect([m.order[0], m.cursor]).toEqual(['c0', 'f:1000']);
+    m = applyPage(m, older, 'older');
+    expect(m.entries.get('s1')).toMatchObject({ streaming: false, item: { text: 'the full answer' } });
+  });
+
+  it('keeps the cursor of the page a trim cuts at', () => {
+    let m = applyPage(createThreadModel('t1'), page(1000, Array.from({ length: 200 }, (_, i) => done(`c${i}`)), 'f:1000'), 'tail');
+    m = applyPage(m, page(800, Array.from({ length: 200 }, (_, i) => done(`b${i}`)), 'f:800'), 'older');
+    expect(m.cursor).toBe('f:800');
+    m = trimToTail(m);
+    expect([m.order[0], m.cursor]).toEqual(['b100', 'f:1000']);
+  });
+
+  it('appends nothing past a gap while browsing, keeps a pending approval, and joins the newest page again', () => {
+    const items = (p: string, n: number) => Array.from({ length: n }, (_, i) => done(`${p}${i}`));
+    let m = applyPage(createThreadModel('t1'), page(1000, items('n', 300), 'f:1000'), 'tail');
+    m = applyPage(m, page(0, items('o', 700), null), 'older');
+    expect([m.order.length, m.order.at(-1), m.hasNewer]).toEqual([900, 'n199', true]);
+    m = applyEvents(m, [done('live'), { type: 'approval', request }], vis);
+    expect(m.order.at(-1)).toBe('n199');
+    expect(m.entries.get('approval:p1')).toMatchObject({ outcome: null });
+    expect(trimToTail(m)).toBe(m);
+    const newest = page(1150, [...items('n', 300).slice(150), done('live'), { type: 'approval', request }], 'f:1150');
+    const joined = applyPage(m, newest, 'newer');
+    expect([joined.order.length, joined.order.at(-3), joined.order.at(-2), joined.order.at(-1)]).toEqual([900, 'n299', 'live', 'approval:p1']);
+    expect([joined.hasNewer, joined.hasOlder]).toEqual([false, true]);
+    // A newest page that starts after the gap replaces the window: no hidden hole in the middle.
+    const far = applyPage(m, page(2000, [done('z0'), done('z1')], 'f:2000'), 'newer');
+    expect([far.order, far.hasNewer, far.hasOlder, far.cursor]).toEqual([['z0', 'z1'], false, true, 'f:2000']);
+    expect(far.entries.get('approval:p1')).toMatchObject({ outcome: null });
+  });
+
+  it('keeps the same model, rows and row versions when nothing they show changed', () => {
+    const m = applyEvents(createThreadModel('t1'), [{ type: 'itemStarted', item: msg('a1', '') }, done('a0')], vis);
+    expect(applyEvents(m, [{ type: 'limits', provider: 'claude', windows: [] }, { type: 'later' } as unknown as ThreadEvent], vis)).toBe(m);
+    const queued = applyEvents(m, [{ type: 'queueChanged', items: [] }], vis);
+    expect(queued.version).toBeGreaterThan(m.version);
+    expect(rowsOf(queued)).toBe(rowsOf(m));
+    const grown = applyEvents(m, [{ type: 'textDelta', itemId: 'a1', text: 'x' }], vis);
+    expect(rowsOf(grown)[0].version).not.toBe(rowsOf(m)[0].version);
+    expect(rowsOf(grown)[1].version).toBe(rowsOf(m)[1].version);
+  });
+
+  it('shows one notice for a crash the service also reports', () => {
+    const key = 'Proces dostawcy zakończył się w trakcie odpowiedzi. Następna wiadomość wznowi rozmowę.';
+    const m = applyEvents(createThreadModel('t1'), [{ type: 'sessionEnded', reason: 'crashed' }, { type: 'notice', level: 'warning', key, params: {} }], vis);
+    expect(m.order.map((k) => m.entries.get(k))).toEqual([{ kind: 'notice', id: m.order[0], level: 'error', key, params: {} }]);
+  });
+
+  it('knows a turn still runs when the newest page starts inside it', () => {
+    const m = applyPage(createThreadModel('t1'), page(500, [{ type: 'userMessage', itemId: 't1:4:2', text: 'also', attachments: [] }, { type: 'itemStarted', item: msg('a1', '') }], 'f:500'), 'tail');
+    expect(m.working).toBe(true);
+    expect(m.entries.get('t1:4:2')).toMatchObject({ turnId: 't1:4', at: 500 });
+  });
+
+  it('shows an item whose end an overlapping older page brought before the stream did', () => {
+    const at = (seq: number, id: string) => ({ seq, at: 1, event: { type: 'itemCompleted' as const, item: msg(id, id, 2) } });
+    let m = applyPage(createThreadModel('t1'), { threadId: 't1', events: [at(1, 'a0')], cursor: 'f:0', hasOlder: false }, 'tail');
+    m = trimToTail(applyEvents(m, Array.from({ length: 320 }, (_, i) => at(i + 2, `b${i}`).event), vis));
+    expect(m).toMatchObject({ hasOlder: true, cursor: null });
+    m = applyPage(m, { threadId: 't1', events: [at(320, 'b318'), at(321, 'b319'), at(322, 'late')], cursor: 'f:9', hasOlder: true }, 'older');
+    expect(m.entries.has('late')).toBe(false);
+    m = applyEvents(m, [at(322, 'late').event], vis);
+    expect(m.order.at(-1)).toBe('late');
+  });
+});

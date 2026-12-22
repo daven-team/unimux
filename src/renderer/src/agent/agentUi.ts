@@ -1,0 +1,140 @@
+/** What Agent mode shows: the thread or draft in the chat, the panel beside it and the open tabs. */
+import { useSyncExternalStore } from 'react';
+import { create } from 'zustand';
+import { agentModeSettingsOf, type UserInput } from '../../../shared/chat';
+import { mainSurface } from '../../../shared/mainSurface';
+import { providerDisplayName, type ProviderId } from '../../../shared/providers';
+import { updateSettings } from '../../../shared/state';
+import { switchProject } from '../actions';
+import { showTerminalTabs } from '../files';
+import { useAppMode } from '../shell/appModeActions';
+import { useRailView } from '../shell/railView';
+import { useShownFileId } from '../splitView';
+import { useSshStore } from '../sshStore';
+import { getS, update, useStore } from '../store';
+import { providerColor } from '../theme/tokens';
+import { isWindowShown, onWindowShown } from '../windowShown';
+import { BUILTIN, closeThreadTab, openThreadTab, useAgentDirectory, type AgentSummary } from './agentDirectory';
+import { ChatRequestError } from './chatErrors';
+import { draftKey, type DraftThread } from './composerContent';
+import { getThread, noteThread } from './threadIndex';
+
+export type { DraftThread } from './composerContent';
+
+export type RightPanelId = 'details' | 'files' | 'git' | 'library';
+
+export interface AgentUi {
+  visibleThreadId: string | null;
+  /** The thread that starts with the first message, while no thread is shown. */
+  draft: DraftThread | null;
+  /** The agent a new thread is for. */
+  selectedAgentRef: string | null;
+  rightPanel: RightPanelId | null;
+  /** A text prepared for the composer of `key` (a thread id or `draftKey`). */
+  composerSeed: { key: string; text: string } | null;
+}
+
+export const useAgentUi = create<AgentUi>(() => ({
+  visibleThreadId: null, draft: null, selectedAgentRef: null, rightPanel: null, composerSeed: null,
+}));
+
+function changeTabs(change: (open: readonly string[]) => string[]): void {
+  update((st) => {
+    const agentMode = agentModeSettingsOf(st.settings);
+    const openThreads = change(agentMode.openThreads);
+    if (openThreads.length === agentMode.openThreads.length && openThreads.every((id, i) => id === agentMode.openThreads[i])) return st;
+    return updateSettings(st, { agentMode: { ...agentMode, openThreads } });
+  });
+}
+
+/** Puts a thread in the chat; `AgentMain` tells the service once it is really on the screen. */
+function show(id: string): void {
+  const selectedAgentRef = getThread(id)?.agentRef ?? useAgentUi.getState().selectedAgentRef;
+  useAgentUi.setState({ visibleThreadId: id, draft: null, selectedAgentRef });
+}
+
+/** Brings a thread with its project to the front, in a tab. */
+export function openThread(id: string): void {
+  const thread = getThread(id);
+  if (thread && thread.projectId !== getS().activeProjectId && getS().projects.some((p) => p.id === thread.projectId)) switchProject(thread.projectId);
+  else showTerminalTabs();
+  changeTabs((open) => openThreadTab(open, id, useAgentUi.getState().visibleThreadId));
+  show(id);
+}
+
+/** An empty chat with an agent in the active project; nothing starts before the first message. */
+export function openDraft(agentRef: string): void {
+  const { activeProjectId, settings } = getS();
+  if (!activeProjectId) return;
+  showTerminalTabs();
+  const draft = { agentRef, projectId: activeProjectId, model: null, permission: agentModeSettingsOf(settings).defaultPermission };
+  useAgentUi.setState({ visibleThreadId: null, draft, selectedAgentRef: agentRef });
+}
+
+/** Starts the thread of a draft and gives its id (a `ChatRequestError` when it was refused); the user stays where they are if they left the draft meanwhile. */
+export async function startFromDraft(draft: DraftThread, input: UserInput): Promise<string> {
+  const { agentRef, projectId, model, permission } = draft;
+  const result = await window.mc.chat.start({ agentRef, projectId, model: model ?? undefined, permission, initialMessage: input });
+  if (!result.ok) throw new ChatRequestError(result);
+  const { thread } = result;
+  noteThread(thread);
+  const now = useAgentUi.getState();
+  changeTabs((open) => openThreadTab(open, thread.id, now.visibleThreadId));
+  if (now.draft && draftKey(now.draft) === draftKey(draft)) show(thread.id);
+  return thread.id;
+}
+
+/** Keeps the chat in the active project: anything from another one gives way to the tab of this project that changed last. */
+export function followProject(projectId: string | null): void {
+  const { visibleThreadId, draft } = useAgentUi.getState();
+  if (projectId !== null && (draft?.projectId ?? (visibleThreadId && getThread(visibleThreadId)?.projectId)) === projectId) return;
+  const [last] = agentModeSettingsOf(getS().settings).openThreads
+    .flatMap((id) => getThread(id) ?? [])
+    .filter((t) => t.projectId === projectId)
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+  if (last) show(last.id);
+  else useAgentUi.setState({ visibleThreadId: null, draft: null, selectedAgentRef: null });
+}
+
+/** Removes a tab; the thread itself goes on. */
+export function closeTab(id: string): void {
+  changeTabs((open) => closeThreadTab(open, id));
+  if (useAgentUi.getState().visibleThreadId !== id) return;
+  useAgentUi.setState({ visibleThreadId: null });
+  followProject(getS().activeProjectId);
+}
+
+/** One agent; for one that left the directory (its provider is turned off) what its thread still tells. */
+export function useAgent(agentRef: string, provider?: ProviderId): AgentSummary {
+  const known = useAgentDirectory().find((a) => a.agentRef === agentRef);
+  const settings = useStore((st) => st.s.settings);
+  if (known) return known;
+  const builtin = agentRef.startsWith(BUILTIN);
+  const id = provider ?? agentRef.slice(agentRef.indexOf(':') + 1);
+  return { agentRef, name: providerDisplayName(id, settings), provider: id, color: providerColor(id), builtin, ready: false };
+}
+
+/** Whether the chat is what the main area shows. */
+export function useIsChatInFront(): boolean {
+  const mode = useAppMode();
+  const settingsActive = useStore((st) => st.ui.settingsActive);
+  const sshActive = useSshStore((st) => st.viewActive);
+  const railView = useRailView();
+  const fileOpen = useShownFileId() !== null;
+  return mainSurface({ mode, settingsActive, sshActive, railView, fileOpen, split: false }) === 'agent';
+}
+
+function subscribeWindow(listener: () => void): () => void {
+  const off = onWindowShown(listener);
+  document.addEventListener('visibilitychange', listener);
+  return () => {
+    off();
+    document.removeEventListener('visibilitychange', listener);
+  };
+}
+
+/** Whether the user can see the chat. */
+export function useIsChatSeen(): boolean {
+  const isWindowSeen = useSyncExternalStore(subscribeWindow, isWindowShown);
+  return useIsChatInFront() && isWindowSeen;
+}

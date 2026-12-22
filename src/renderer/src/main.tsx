@@ -9,6 +9,7 @@ import { ConfirmHost } from './ui/ConfirmDialog';
 import { ToastHost, toastRows, subscribeToasts } from './ui/Toast';
 import { CaptionButtons } from './components/CaptionButtons';
 import { installErrorReporting } from './errorReport';
+import './agent/chatPort';
 import './theme/tokens.css';
 import './theme/legacy.css';
 import './styles.css';
