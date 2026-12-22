@@ -668,6 +668,11 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         host().spawn_refused(ctx, cell);
         return Ok(fatal());
     }
+    if let Some(answer) = killed() {
+        // A stop after the last look found no terminal to end.
+        service().kill(cell);
+        return Ok(answer);
+    }
     if !ctx.timer.has("first-spawn") {
         ctx.mark("first-spawn");
     }
