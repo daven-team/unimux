@@ -126,7 +126,7 @@ pub fn for_session(
     }
     let (servers, skipped) = user_mcp::split_for_codex(servers);
     for name in skipped {
-        let key = "Pominięto serwer MCP {name}: Codex nie wstawi sekretu do jego polecenia, argumentów, adresu ani zmiennej.";
+        let key = "Pominięto serwer MCP {name}: Codex nie wstawi sekretu ani zmiennej systemu do jego polecenia, argumentów, adresu ani zmiennych.";
         notice(ctx, key, &[("name", &name)]);
     }
     servers

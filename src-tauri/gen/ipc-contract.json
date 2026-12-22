@@ -3837,7 +3837,7 @@
      "optional": true
     }
    ],
-   "returns": "Promise<McpServerDef[]>",
+   "returns": "Promise<McpServerImport[]>",
    "call": "t.invoke('mcpServers:import', source, projectId)"
   },
   {

@@ -7,7 +7,8 @@
 //!
 //! `${NAME}` and `${NAME:-default}` in the command, the arguments, the address and the plain variables stand for a secret, a
 //! plain variable or a variable of the user's environment. Claude puts secrets there itself; for the others unimux does it.
-//! Codex cannot (its command line would show the value), so [`split_for_codex`] leaves such a server out.
+//! Codex cannot (its command line would show the value), so [`split_for_codex`] leaves such a server out, also when the value
+//! is that of the user's environment.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -207,29 +208,31 @@ impl ResolvedMcpServer {
         })
     }
 
-    /// `text` for the config of Codex, which looks nothing up; None when it needs a secret. Of the user's environment only
-    /// the home folder is filled in: any other variable may be a secret too.
+    /// `text` for the config of Codex, which looks nothing up; None when it needs a secret or a variable of the user's
+    /// environment. Of those only the home folder is filled in: any other may be a secret too. A default value stands for a
+    /// variable that is not set.
     fn codex_text(&self, text: &str, plain: bool) -> Option<String> {
-        let mut has_secret = false;
+        let mut is_whole = true;
         let text = replace_references(text, |name, default| {
-            if self.is_secret(name) {
-                has_secret = true;
-                return None;
-            }
-            match value_in(&self.def.env, name).filter(|_| plain) {
-                Some(value) => {
-                    let value = self.codex_text(value, false);
-                    has_secret |= value.is_none();
-                    value
+            let value = if self.is_secret(name) {
+                None
+            } else if let Some(value) = value_in(&self.def.env, name).filter(|_| plain) {
+                self.codex_text(value, false)
+            } else {
+                match std::env::var_os(name) {
+                    Some(value) if matches!(name, "HOME" | "USERPROFILE") => value.into_string().ok(),
+                    Some(_) => None,
+                    None => default.map(String::from),
                 }
-                None if matches!(name, "HOME" | "USERPROFILE") => std::env::var(name).ok().or_else(|| default.map(String::from)),
-                None => None,
-            }
+            };
+            is_whole &= value.is_some();
+            value
         });
-        (!has_secret).then_some(text)
+        is_whole.then_some(text)
     }
 
-    /// Whether Codex can start the server: a secret may only be a variable or a header of its own.
+    /// Whether Codex can start the server: a secret may only be a variable or a header of its own, and a variable of the
+    /// user's environment only a part of a header.
     pub fn fits_codex(&self) -> bool {
         let plain = self.def.env.iter().filter(|p| !self.is_secret(&p.name));
         match self.def.transport {
@@ -736,6 +739,28 @@ mod tests {
         let mut plain = resolved_stdio("plain", &[], &[("PORT", "80")]);
         plain.def.args = vec!["--port=${PORT}".into()];
         assert_eq!(codex_config(&[plain])[1].1, json!(["--port=80"]));
+    }
+
+    #[test]
+    fn codex_gets_no_server_with_a_variable_of_the_environment_in_its_arguments() {
+        // Cargo sets CARGO_PKG_NAME.
+        for (arg, expected) in [
+            ("${CARGO_PKG_NAME}/x", None),
+            ("${CARGO_PKG_NAME:-d}", None),
+            ("${UNIMUX_NOT_SET}", None),
+            ("${UNIMUX_NOT_SET:-80}", Some("80")),
+        ] {
+            let mut s = resolved_stdio("one", &[], &[]);
+            s.def.args = vec![arg.into()];
+            let args = codex_config(std::slice::from_ref(&s)).into_iter().find(|(key, _)| key.ends_with(".args"));
+            assert_eq!(args.map(|(_, args)| args), expected.map(|a| json!([a])), "{arg}");
+            assert_eq!(split_for_codex(vec![s]).1.len(), usize::from(expected.is_none()), "{arg}");
+        }
+        // Codex reads a header from a variable of its own.
+        let mut api = with_bearer();
+        api.def.env = pairs(&[("API_AUTHORIZATION", "Bearer ${CARGO_PKG_NAME}")]);
+        let sent = format!("Bearer {}", env!("CARGO_PKG_NAME"));
+        assert_eq!(codex_env(&[api]).last().unwrap().1, sent);
     }
 
     #[test]

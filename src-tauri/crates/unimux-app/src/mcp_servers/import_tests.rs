@@ -186,6 +186,38 @@ fn secrets_written_out_in_arguments_and_addresses_are_asked_for() {
 }
 
 #[test]
+fn a_secret_keeps_no_text_around_a_reference() {
+    let vars = json!({ "DB_PASSWORD": "swordfish-${SUFFIX}", "API_TOKEN": "Bearer ${T}" });
+    let d = imported("db", &json!({ "command": "run", "env": vars }));
+    assert_eq!((env(&d), d.secret_env.join(" ")), (vec![("API_TOKEN", "Bearer ${T}")], "DB_PASSWORD T".to_string()));
+    assert_eq!(notes(&d), [(WHOLE, "DB_PASSWORD"), (NOT_IN_CODEX, "")]);
+
+    let d = imported("api", &json!({ "url": "https://x.test/mcp", "headers": { "X-Api-Key": "correcthorse ${T}" } }));
+    assert_eq!((headers(&d), d.env.len()), (vec![("X-Api-Key", "API_X_API_KEY")], 0));
+    assert_eq!((d.secret_env.join(" "), notes(&d)), ("API_X_API_KEY".to_string(), vec![(WHOLE, "API_X_API_KEY")]));
+}
+
+#[test]
+fn passwords_of_login_options_are_asked_for_and_packages_stay() {
+    let args = json!(["--user", "admin:hunter2", "-p", "hunter2", "-phunter2", "-p", "8080:80"]);
+    let d = imported("db", &json!({ "command": "run", "args": args }));
+    let expected = ["--user", "admin:${DB_PASSWORD}", "-p", "${DB_PASSWORD_2}", "-p${DB_PASSWORD_3}", "-p", "8080:80"];
+    assert_eq!(d.args, expected);
+
+    let d = imported("pkg", &json!({ "command": "npx", "args": ["-y", "-p", "@a/b", "mcp-b", "-p", "hunter2"] }));
+    assert_eq!(d.args, ["-y", "-p", "@a/b", "mcp-b", "-p", "${PKG_PASSWORD}"]);
+    // One argument that is hard to read does not stop the others.
+    let d = imported("pg", &json!({ "command": "npx", "args": ["postgres://me:pass:word@db/x"] }));
+    assert_eq!(d.args, ["postgres://me:${PG_PASSWORD}@db/x"]);
+}
+
+#[test]
+fn a_variable_codex_does_not_look_up_is_told() {
+    let d = imported("a", &json!({ "command": "run", "args": ["${PATH}"] }));
+    assert_eq!((d.args.join(" "), notes(&d)), ("${PATH}".to_string(), vec![(NOT_IN_CODEX, "")]));
+}
+
+#[test]
 fn a_variable_the_agent_reads_gets_a_secret_of_another_name() {
     let vars = json!({ "OPENAI_API_KEY": "sk-1", "ANTHROPIC_API_KEY": "${ANTHROPIC_API_KEY}", "MC_CELL_ID": "x" });
     let d = imported("openai", &json!({ "command": "npx", "env": vars }));

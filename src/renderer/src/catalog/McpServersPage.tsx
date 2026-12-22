@@ -457,7 +457,7 @@ function ImportDialog({ found, onClose }: { found: McpServerImport[]; onClose: (
     >
       {found.length === 0 ? <EmptyState icon="server" title={tr('Nie znaleziono serwerów MCP')} /> : (
         <div className="catalog-mcp-form">
-          <p className="catalog-mcp-note">{tr('Dodane serwery są wyłączone. Wartości zmiennych i nagłówków oraz rozpoznane sekrety w argumentach i adresach nie są kopiowane, wpiszesz je w ustawieniach serwera.')}</p>
+          <p className="catalog-mcp-note">{tr('Dodane serwery są wyłączone. Z wartości zmiennych i nagłówków kopiowane są tylko te, które odwołują się do innej zmiennej. Pozostałe oraz rozpoznane sekrety w argumentach i adresach wpiszesz w ustawieniach serwera.')}</p>
           {isOver && <Callout tone="warning">{tr('Można mieć najwyżej {max} serwerów MCP', { max: MAX_SERVERS })}</Callout>}
           {found.map((def, at) => (
             <div key={def.id} className="catalog-mcp-found">

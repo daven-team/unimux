@@ -28,8 +28,7 @@ const LOST: &str = "Nie przeniesiono: {names}. Serwer może działać inaczej ni
 const DEFAULTS: &str = "Nie skopiowano wartości domyślnych zmiennych: {names}. Wpisz je, jeśli serwer ich potrzebuje.";
 const WHOLE: &str = "Wartość {names} wpisz w całości, tak jak w źródle, np. razem ze słowem Bearer.";
 const LOGIN: &str = "Z adresu usunięto nazwę użytkownika i hasło.";
-const NOT_IN_CODEX: &str =
-    "Codex pominie ten serwer: sekret jest w poleceniu, argumentach, adresie albo wewnątrz zmiennej środowiskowej.";
+const NOT_IN_CODEX: &str = "Codex pominie ten serwer: sekret albo zmienna systemu jest w poleceniu, argumentach, adresie lub wewnątrz zmiennej środowiskowej.";
 const NOT_SUPPORTED: &str = "Tego serwera nie można przenieść: unimux obsługuje serwery stdio oraz HTTP z pełnym adresem.";
 /// Also what the form says about the name.
 const RESERVED: &str = "Nazwa unimux jest zarezerwowana";
@@ -343,7 +342,7 @@ impl Draft {
                 self.lost.push(name.clone());
             } else if !has_reference(text) {
                 self.ask_variable(name);
-            } else if !literals::is_plain_around_references(text) || (refers_to(text, name) && !is_reference(text)) {
+            } else if !literals::is_plain_around_references(name, text) || (refers_to(text, name) && !is_reference(text)) {
                 self.ask_variable(name);
                 self.whole.push(name.clone());
             } else {
@@ -358,15 +357,18 @@ impl Draft {
 
     /// The command, the arguments and the address, without the secrets written out in them.
     fn target(&mut self) {
+        let args = std::mem::take(&mut self.def.args);
+        let line: Vec<&str> = self.def.command.iter().chain(&args).map(String::as_str).collect();
+        let packages = literals::packages(&line);
+        let packages = &packages[line.len() - args.len()..];
         if let Some(command) = self.def.command.take() {
             self.def.command = Some(self.without_literals(&command, None));
         }
         if let Some(url) = self.def.url.take() {
             self.def.url = Some(self.without_literals(&url, None));
         }
-        let args = std::mem::take(&mut self.def.args);
         let hidden = args.iter().enumerate().map(|(i, arg)| {
-            let previous = i.checked_sub(1).map(|i| args[i].as_str());
+            let previous = i.checked_sub(1).filter(|_| !packages[i]).map(|i| args[i].as_str());
             self.without_literals(arg, previous)
         });
         self.def.args = hidden.collect();
@@ -393,7 +395,7 @@ impl Draft {
         if self.def.headers_from_env.iter().any(|h| h.header.eq_ignore_ascii_case(header)) {
             return;
         }
-        let env = if has_reference(text) && literals::is_plain_around_references(text) {
+        let env = if has_reference(text) && literals::is_plain_around_references(header, text) {
             let value = self.with_secrets(text.trim());
             match value.strip_prefix("${").and_then(|v| v.strip_suffix('}')).filter(|_| is_reference(&value)) {
                 Some(name) => name.to_string(),

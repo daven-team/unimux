@@ -1,5 +1,5 @@
 //! Finds secrets written out in the arguments and the address of an imported server (`--api-key sk-...`,
-//! `Authorization: Bearer ...`, `?token=...`, `postgres://user:password@host`, a key on its own), so that the import can ask
+//! `Authorization: Bearer ...`, `?token=...`, `postgres://user:password@host`, `-u user:password`, a key on its own), so that the import can ask
 //! for them instead of keeping them. When in doubt it is a secret: the user types it once more, and nothing else is lost.
 
 use std::ops::Range;
@@ -23,6 +23,8 @@ const SECRET_PARTS: [&str; 13] = [
     "signature",
 ];
 const SECRET_NAMES: [&str; 6] = ["auth", "code", "pass", "pat", "pin", "sig"];
+/// Last words of a name that are enough: `DB_PASS`, `X-Auth`, `GITHUB_PAT`.
+const SECRET_ENDS: [&str; 3] = ["auth", "pass", "pat"];
 /// Names with such a part that say where the secret is, or how long it may be.
 const OTHER_ENDS: [&str; 17] = [
     "file", "path", "dir", "folder", "url", "uri", "endpoint", "name", "header", "type", "env", "var", "id", "tokens", "limit",
@@ -33,6 +35,53 @@ const SWITCH_STARTS: [&str; 7] = ["no", "disable", "skip", "allow", "enable", "u
 /// Values that say how, not what.
 const PLAIN_VALUES: [&str; 8] = ["true", "false", "none", "null", "oauth", "basic", "bearer", "env"];
 const SCHEMES: [&str; 4] = ["bearer ", "basic ", "token ", "apikey "];
+/// Options whose value is `name:password`.
+const LOGIN_FLAGS: [&str; 5] = ["-u", "-U", "--user", "--userpwd", "--proxy-user"];
+/// First words of the options with one dash that are no `-p<password>`: `-port`, `-project-id`.
+const P_OPTIONS: [&str; 39] = [
+    "pack",
+    "package",
+    "page",
+    "parallel",
+    "param",
+    "parent",
+    "pass",
+    "passphrase",
+    "passwd",
+    "password",
+    "pat",
+    "path",
+    "pattern",
+    "persist",
+    "pid",
+    "pin",
+    "ping",
+    "pipe",
+    "pkg",
+    "plain",
+    "platform",
+    "plugin",
+    "policy",
+    "poll",
+    "pool",
+    "port",
+    "prefix",
+    "preset",
+    "pretty",
+    "preview",
+    "print",
+    "private",
+    "profile",
+    "project",
+    "prompt",
+    "protocol",
+    "provider",
+    "proxy",
+    "public",
+];
+/// Commands that run a package, and what may stand between them and its name. Their `-p` is a package.
+const RUNNERS: [&str; 9] = ["npx", "pnpx", "bunx", "uvx", "npm", "pnpm", "yarn", "bun", "uv"];
+const RUNNER_COMMANDS: [&str; 5] = ["exec", "dlx", "x", "run", "tool"];
 /// How well-known keys begin (`eyJ`: a JWT).
 const KEY_STARTS: [&str; 24] = [
     "sk-",
@@ -79,16 +128,36 @@ pub fn hide(text: &str, previous: Option<&str>, mut ask: impl FnMut(&str) -> Str
     out
 }
 
-/// Whether the text around the references of `text` can be kept: an address or `Bearer `, but nothing like a password.
-pub fn is_plain_around_references(text: &str) -> bool {
+/// Whether the text around the references of `text`, the value of the variable or header `name`, can be kept: an address or
+/// `Bearer `, but nothing like a password. Next to a secret name only a scheme can.
+pub fn is_plain_around_references(name: &str, text: &str) -> bool {
     // A default value does not stay (`import` drops it).
-    let text = &replace_references(text, |name, _| Some(format!("${{{name}}}")));
+    let text = &replace_references(text.trim(), |name, _| Some(format!("${{{name}}}")));
+    if is_secret_name(name) && !without_references(&text[scheme_len(text)..]).trim().is_empty() {
+        return false;
+    }
     let rest = without_references(text);
     let odd = |word: &str| {
         let digits = word.bytes().filter(u8::is_ascii_digit).count();
         word.len() > 3 && digits > 0 && digits < word.len()
     };
     find(text, None).is_empty() && !rest.split(|c: char| !c.is_ascii_alphanumeric()).any(odd)
+}
+
+/// Which of `words`, a command and its arguments, are the package after the `-p` of `npx` and the like.
+pub fn packages(words: &[&str]) -> Vec<bool> {
+    let (mut is_runner, mut before) = (false, "");
+    let mut out = Vec::with_capacity(words.len());
+    for &word in words {
+        let is_package = is_runner && matches!(before, "-p" | "--package");
+        let command = word.rsplit(['/', '\\']).next().unwrap_or_default().to_ascii_lowercase();
+        let command = [".cmd", ".exe", ".ps1"].iter().find_map(|e| command.strip_suffix(e)).unwrap_or(&command);
+        let goes_on = is_package || word.starts_with('-') || RUNNER_COMMANDS.contains(&word);
+        is_runner = RUNNERS.contains(&command) || is_runner && goes_on;
+        out.push(is_package);
+        before = word;
+    }
+    out
 }
 
 /// The length of the scheme (`Bearer `) `text` begins with.
@@ -106,9 +175,14 @@ fn is_name_char(c: char) -> bool {
 }
 
 fn is_secret_name(name: &str) -> bool {
-    let name: String = name.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_lowercase();
-    let is_secret =
-        SECRET_PARTS.iter().any(|p| name.contains(p)) || name.ends_with("key") || SECRET_NAMES.contains(&name.as_str());
+    let name = name.to_ascii_lowercase();
+    let last = name.rsplit(|c: char| !c.is_ascii_alphanumeric()).next().unwrap_or_default();
+    let has_secret_end = SECRET_ENDS.contains(&last);
+    let name: String = name.chars().filter(char::is_ascii_alphanumeric).collect();
+    let is_secret = has_secret_end
+        || SECRET_PARTS.iter().any(|p| name.contains(p))
+        || name.ends_with("key")
+        || SECRET_NAMES.contains(&name.as_str());
     is_secret && !OTHER_ENDS.iter().any(|e| name.ends_with(e))
 }
 
@@ -118,7 +192,41 @@ fn is_path(text: &str) -> bool {
     drive || ["/", "./", "../", "~/", ".\\", "..\\", "\\\\"].iter().any(|start| text.starts_with(start))
 }
 
-/// The secrets of `text`, none inside another.
+/// The words of the line of `sh -c`; a quoted text is a part of its word.
+fn words(line: &str) -> Vec<Range<usize>> {
+    let (mut words, mut start, mut quote) = (Vec::new(), None, None);
+    for (at, c) in line.char_indices() {
+        let ends = quote.is_none() && (c.is_whitespace() || matches!(c, ';' | '&' | '|'));
+        if ends {
+            words.extend(start.take().map(|start| start..at));
+            continue;
+        }
+        start = start.or(Some(at));
+        match quote {
+            Some(open) if open == c => quote = None,
+            None if matches!(c, '"' | '\'') => quote = Some(c),
+            _ => {}
+        }
+    }
+    words.extend(start.map(|start| start..line.len()));
+    words
+}
+
+/// `range` of `text` without the quotes around it.
+fn unquoted(text: &str, range: Range<usize>) -> Range<usize> {
+    let word = &text[range.clone()];
+    let is_quoted = word.len() > 1 && ['"', '\''].iter().any(|q| word.starts_with(*q) && word.ends_with(*q));
+    if is_quoted { range.start + 1..range.end - 1 } else { range }
+}
+
+/// A port, an address with ports or a version: `8080:80/tcp`.
+fn is_number(text: &str) -> bool {
+    let text = without_references(text);
+    let text = text.trim().trim_end_matches("/tcp").trim_end_matches("/udp");
+    text.bytes().any(|b| b.is_ascii_digit()) && text.bytes().all(|b| b.is_ascii_digit() || b" .:-".contains(&b))
+}
+
+/// The secrets of `text`; no two overlap.
 fn find(text: &str, previous: Option<&str>) -> Vec<(Range<usize>, String)> {
     let mut found = Found { text, secrets: Vec::new() };
     if let Some(flag) = previous.filter(|p| p.starts_with('-') && !p.contains(['=', ':', ' ']) && !text.starts_with("--")) {
@@ -129,8 +237,10 @@ fn find(text: &str, previous: Option<&str>) -> Vec<(Range<usize>, String)> {
     }
     // The line of `sh -c` goes on after the value of its first variable.
     let is_script = previous.is_some_and(|p| ["-c", "/c", "-command"].iter().any(|c| p.eq_ignore_ascii_case(c)));
-    found.named_values(is_script);
+    found.login_options(previous, is_script);
+    // Before the values with a name: a password may look like one (`pass:word`).
     found.logins();
+    found.named_values(is_script);
     found.keys();
     found.secrets
 }
@@ -150,8 +260,67 @@ impl Found<'_> {
         let start = range.start + scheme_len(&self.text[range.clone()]);
         let value = &self.text[start..range.end];
         let is_known = without_references(value).trim().is_empty() || PLAIN_VALUES.contains(&value.to_ascii_lowercase().as_str());
-        if !is_known && !self.has(start) {
-            self.secrets.push((start..range.end, name.to_string()));
+        if is_known {
+            return;
+        }
+        // One secret in the place of all that overlap.
+        let mut all = start..range.end;
+        self.secrets.retain(|(range, _)| {
+            let overlaps = range.start < all.end && all.start < range.end;
+            if overlaps {
+                all = all.start.min(range.start)..all.end.max(range.end);
+            }
+            !overlaps
+        });
+        self.secrets.push((all, name.to_string()));
+    }
+
+    /// `-u name:password`, `-p password` and `-ppassword`.
+    fn login_options(&mut self, previous: Option<&str>, is_script: bool) {
+        let text = self.text;
+        if !is_script {
+            return self.login_option(0..text.len(), previous.unwrap_or_default());
+        }
+        let ranges = words(text);
+        let line: Vec<&str> = ranges.iter().map(|r| &text[r.clone()]).collect();
+        let packages = packages(&line);
+        for (i, range) in ranges.into_iter().enumerate().filter(|(i, _)| !packages[*i]) {
+            self.login_option(range, i.checked_sub(1).map_or("", |i| line[i]));
+        }
+    }
+
+    fn login_option(&mut self, range: Range<usize>, previous: &str) {
+        let word = &self.text[range.clone()];
+        let value_at = |at: usize| unquoted(self.text, range.start + at..range.end);
+        let login = if LOGIN_FLAGS.contains(&previous) {
+            Some(value_at(0))
+        } else if let Some((flag, _)) = word.split_once('=').filter(|(flag, _)| LOGIN_FLAGS.contains(flag)) {
+            Some(value_at(flag.len() + 1))
+        } else {
+            // `-url=http://x` is another option.
+            let name = word.strip_prefix("-u").and_then(|w| w.split_once(':')).map(|(name, _)| name);
+            name.filter(|n| !n.is_empty() && !n.contains('=')).map(|_| value_at(2))
+        };
+        if let Some(login) = login {
+            let value = &self.text[login.clone()];
+            // An address, a folder, or the numbers of a user and a group.
+            let is_other = value.contains("://") || is_path(value) || is_number(value);
+            if let Some(colon) = value.find(':').filter(|_| !is_other) {
+                self.value(login.start + colon + 1..login.end, "password");
+            }
+            return;
+        }
+        let password = if previous == "-p" {
+            Some(value_at(0)).filter(|r| !word.starts_with('-') && !is_path(&self.text[r.clone()]))
+        } else {
+            let first = |w: &str| w.split(|c: char| !c.is_ascii_alphabetic()).next().unwrap_or_default().to_string();
+            let is_option = |w: &str| P_OPTIONS.iter().any(|o| *o == w || w.strip_suffix('s') == Some(*o));
+            let is_attached = |w: &&str| !w[2..].is_empty() && !is_option(&first(&w[1..]));
+            let word = Some(word).filter(|w| w.starts_with("-p")).filter(is_attached);
+            word.map(|w| value_at(if w[2..].starts_with('=') { 3 } else { 2 }))
+        };
+        if let Some(password) = password.filter(|r| !is_number(&self.text[r.clone()])) {
+            self.value(password, "password");
         }
     }
 
@@ -233,7 +402,8 @@ impl Found<'_> {
             let is_version = text[..start].ends_with('@') || text[..start].ends_with("sha256:");
             let is_reference = text[..start].ends_with("${");
             let is_key = has_key_start(word) || !is_file && !is_version && is_random(word);
-            if is_key && !is_reference && !self.has(start) {
+            let is_found = self.secrets.iter().any(|(range, _)| range.start < end && start < range.end);
+            if is_key && !is_reference && !is_found {
                 let end = end + (text[end..].len() - text[end..].trim_start_matches('=').len());
                 self.secrets.push((start..end, "secret".into()));
             }
@@ -288,6 +458,26 @@ mod tests {
             (None, "postgresql://me:pw@localhost:5432/db", "postgresql://me:<password>@localhost:5432/db"),
             (None, "redis://:p/w@h:1", "redis://:<password>@h:1"),
             (None, "https://abc@github.com/a/b", "https://<password>@github.com/a/b"),
+            (Some("-u"), "admin:hunter2", "admin:<password>"),
+            (Some("--user"), "admin:12345", "admin:<password>"),
+            (Some("--userpwd"), "admin:a:b", "admin:<password>"),
+            (None, "--user=admin:hunter2", "--user=admin:<password>"),
+            (None, "-uadmin:hunter2", "-uadmin:<password>"),
+            (Some("-p"), "hunter2", "<password>"),
+            (None, "-phunter2", "-p<password>"),
+            (None, "-pswordfish", "-p<password>"),
+            (None, "-pZx81kQ02mmPq77aa", "-p<password>"),
+            (
+                Some("-c"),
+                "mysql -u root -p'a b'; curl -u \"me:x y\" h",
+                "mysql -u root -p'<password>'; curl -u \"me:<password>\" h",
+            ),
+            (Some("-c"), "npx -p a-b srv -p hunter2", "npx -p a-b srv -p <password>"),
+            // A password that looks like a named value.
+            (None, "postgres://me:pass:word@db/x", "postgres://me:<password>@db/x"),
+            (None, "https://user:token=abc@host/x?sig=z", "https://user:<password>@host/x?sig=<sig>"),
+            (None, "postgres://me:x?pwd=ab@db/x", "postgres://me:<password>@db/x"),
+            (None, "--token=https://me:pw@h/x", "--token=<token>"),
             (None, "run ghp_16C7e42F292c", "run <secret>"),
             (None, "sk-proj-Abcdef123456==", "<secret>"),
         ] {
@@ -317,6 +507,20 @@ mod tests {
             (None, "sk-learn-mcp-server"),
             (None, "postgresql://me:${PG}@localhost/db"),
             (None, "zażółć gęślą: jaźń"),
+            (Some("-u"), "1000:1000"),
+            (Some("-u"), "me:${PW}"),
+            (Some("-u"), "https://x.test:8080/a"),
+            (Some("--user"), "admin"),
+            (None, "-url=http://x.test"),
+            (Some("-p"), "8080:80/tcp"),
+            (Some("-p"), "${PORT}:80"),
+            (Some("-p"), "${PW}"),
+            (Some("-p"), "-y"),
+            (Some("-p"), "./tsconfig.json"),
+            (None, "-p"),
+            (None, "-p3000"),
+            (None, "-port=80"),
+            (None, "-project-id"),
         ] {
             assert_eq!(hidden(text, previous), text, "{previous:?}");
         }
@@ -325,10 +529,30 @@ mod tests {
     #[test]
     fn only_plain_text_stays_around_references() {
         for text in ["Bearer ${T}", "https://${HOST}:8080/api/v2", "${A}", "${API_KEY:-hunter2}"] {
-            assert!(is_plain_around_references(text), "{text}");
+            assert!(is_plain_around_references("VALUE", text), "{text}");
         }
         for text in ["hunter2 ${T}", "pg://u:pw@${HOST}/db", "key=abc ${T}"] {
-            assert!(!is_plain_around_references(text), "{text}");
+            assert!(!is_plain_around_references("VALUE", text), "{text}");
         }
+        for (name, text) in [("Authorization", "Bearer ${T}"), ("DB_PASSWORD", "${A}${B:-x}"), ("SECRET_FILE", "/run/${T}")] {
+            assert!(is_plain_around_references(name, text), "{name}");
+        }
+        for (name, text) in [
+            ("DB_PASSWORD", "swordfish-${T}"),
+            ("DB_PASS", "swordfish-${T}"),
+            ("X-Api-Key", "correcthorse ${T}"),
+            ("Authorization", "Bearer abc${T}"),
+        ] {
+            assert!(!is_plain_around_references(name, text), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_package_of_a_runner_is_told_from_a_password() {
+        let package = |line: &str| packages(&line.split(' ').collect::<Vec<_>>()).iter().position(|p| *p);
+        assert_eq!(package("C:\\x\\npx.cmd -y -p a b"), Some(3));
+        assert_eq!(package("npm exec --package a -p b"), Some(3));
+        assert_eq!(package("npx -y mysql-mcp -p hunter2"), None);
+        assert_eq!(package("mysql -p hunter2"), None);
     }
 }
