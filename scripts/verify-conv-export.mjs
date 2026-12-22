@@ -168,7 +168,7 @@ try {
   // From the conversation search: the export of a result, and Esc goes back to the search with the query kept.
   await app.evaluate(`document.activeElement?.blur?.(), true`);
   for (const type of ['rawKeyDown', 'keyUp']) await app.cdp('Input.dispatchKeyEvent', { type, key: 'f', code: 'KeyF', windowsVirtualKeyCode: 70, modifiers: 3 });
-  await app.until(`!!document.querySelector(${js(tid('dialog-conv-search'))})`, 'search opened');
+  await app.until(`!!document.querySelector(${js(tid('dialog-conversation-search'))})`, 'search opened');
   await app.setValue(tid('conv-query'), 'createPool');
   await app.until(`document.querySelectorAll(${js(HIT)}).length === 1 && !/Indeksowanie/.test(document.querySelector(${js(tid('conv-status'))})?.textContent ?? '')`, 'codex hit', 60000);
   await app.click(tid('conv-export'), 'Eksportuj do Markdown');
@@ -184,7 +184,7 @@ try {
   ok('a search result exports (Codex, shell line without the wrapper); Esc goes back to the search with the query kept');
 
   // ── K. Ctrl+Tab ─────────────────────────────────────────────────────────────
-  await app.until(`!document.querySelector(${js(tid('modal-overlay'))})`, 'no modal');
+  await app.until(`!document.querySelector(${js(tidStart('dialog-'))})`, 'no dialog');
   for (const name of ['Beta', 'Gamma', 'Delta', 'Alfa']) { await clickTab(name); await expectTab(name, 'click'); await sleep(150); }
   // Recently used now: Alfa, Delta, Gamma, Beta.
   await ctrl('rawKeyDown'); await tab(); await ctrl('keyUp');

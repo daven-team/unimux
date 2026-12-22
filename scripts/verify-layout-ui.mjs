@@ -235,22 +235,21 @@ try {
   await size(900, 500);
   const auth = await app.evaluate(`(() => {
     const host = document.createElement('div');
-    host.className = 'overlay';
-    host.dataset.testid = 'modal-overlay';
-    host.innerHTML = '<div class="modal auth" data-testid="dialog-auth"><div class="modal-head"><h3 data-testid="dialog-auth-title">Sign in</h3></div><div class="auth-note muted">Finish signing in in the browser. The window closes by itself once you are signed in.</div><div class="auth-terminal" data-testid="auth-terminal"></div><div class="auth-status wait"><span>Waiting for sign-in...</span></div><div class="modal-foot" data-testid="dialog-auth-foot"><button class="btn">Cancel</button></div></div>';
+    host.className = 'ui-dialog-scrim';
+    host.innerHTML = '<div class="ui-dialog ui-dialog--lg auth-dialog" data-testid="dialog-auth"><div class="ui-dialog__header"><h2 class="ui-dialog__title" data-testid="dialog-auth-title">Sign in</h2></div><div class="ui-dialog__body" data-testid="dialog-auth-body"><p class="auth-note">Finish signing in in the browser. The window closes by itself once you are signed in.</p><div class="auth-terminal" data-testid="auth-terminal"></div><div class="auth-status"><span class="auth-wait">Waiting for sign-in...</span></div></div><div class="ui-dialog__footer" data-testid="dialog-auth-foot"><button class="ui-button">Cancel</button></div></div>';
     document.body.appendChild(host);
-    const m = host.querySelector(${js(tid('dialog-auth'))}), t = host.querySelector(${js(tid('auth-terminal'))}).getBoundingClientRect(), f = host.querySelector(${js(tid('dialog-auth-foot'))}).getBoundingClientRect(), mb = m.getBoundingClientRect();
-    return { modal: [Math.round(mb.top), Math.round(mb.bottom)], terminal: Math.round(t.height), terminalBottom: Math.round(t.bottom), foot: [Math.round(f.top), Math.round(f.bottom)], overflow: m.scrollHeight - m.clientHeight };
+    const m = host.querySelector(${js(tid('dialog-auth'))}), t = host.querySelector(${js(tid('auth-terminal'))}).getBoundingClientRect(), f = host.querySelector(${js(tid('dialog-auth-foot'))}).getBoundingClientRect(), mb = m.getBoundingClientRect(), body = host.querySelector(${js(tid('dialog-auth-body'))});
+    return { modal: [Math.round(mb.top), Math.round(mb.bottom)], terminal: Math.round(t.height), terminalBottom: Math.round(t.bottom), foot: [Math.round(f.top), Math.round(f.bottom)], overflow: Math.max(m.scrollHeight - m.clientHeight, body.scrollHeight - body.clientHeight) };
   })()`);
   await app.screenshot(`097-auth-short-${TAG}.png`);
   console.log('auth dialog at 500px', JSON.stringify(auth));
   expect(auth.overflow <= 0 && auth.foot[1] <= auth.modal[1] + 1, 'the auth dialog overflows in a 500px window', auth);
   expect(auth.terminal >= 96, 'the sign-in terminal is too small', auth);
-  await app.evaluate(`document.querySelectorAll(${js(tid('modal-overlay'))}).forEach((e) => { if (e.querySelector(${js(tid('dialog-auth-title'))})?.textContent === 'Sign in') e.remove(); }), true`);
+  await app.evaluate(`document.querySelectorAll(${js(tid('dialog-auth'))}).forEach((e) => { if (e.querySelector(${js(tid('dialog-auth-title'))})?.textContent === 'Sign in') e.parentElement.remove(); }), true`);
   await size(900, 1000);
   const authTall = await app.evaluate(`(() => {
-    const host = document.createElement('div'); host.className = 'overlay';
-    host.innerHTML = '<div class="modal auth" data-testid="dialog-auth"><div class="modal-head"><h3 data-testid="dialog-auth-title">Sign in</h3></div><div class="auth-terminal" data-testid="auth-terminal"></div><div class="modal-foot" data-testid="dialog-auth-foot"><button class="btn">Cancel</button></div></div>';
+    const host = document.createElement('div'); host.className = 'ui-dialog-scrim';
+    host.innerHTML = '<div class="ui-dialog ui-dialog--lg auth-dialog" data-testid="dialog-auth"><div class="ui-dialog__header"><h2 class="ui-dialog__title" data-testid="dialog-auth-title">Sign in</h2></div><div class="ui-dialog__body" data-testid="dialog-auth-body"><div class="auth-terminal" data-testid="auth-terminal"></div></div><div class="ui-dialog__footer" data-testid="dialog-auth-foot"><button class="ui-button">Cancel</button></div></div>';
     document.body.appendChild(host);
     const h = Math.round(host.querySelector(${js(tid('auth-terminal'))}).getBoundingClientRect().height); host.remove(); return h; })()`);
   console.log('auth terminal at 1000px', authTall);

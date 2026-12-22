@@ -2,11 +2,13 @@
 // root whose painted colours must all be tokens, and what may paint other colours. Every restyle task appends its surfaces
 // here (ids unique, `gallery` first; test/verify-look.test.ts).
 //
-// LookSurface = { id, root, open(page, ctx), check?(page): Promise<string[]>, allow?: string[] }
+// LookSurface = { id, root, open(page, ctx), check?(page): Promise<string[]>, close?(page, ctx, shown), allow?: string[] }
 //   id     - the name used by `--only` and in the report (`<surface> <selector> <colour>`)
 //   root   - a CSS selector; every visible element under it is checked
-//   open   - brings the surface on screen (page: the connectPage client of scripts/tauri-app.mjs; ctx: LookContext)
+//   open   - brings the surface on screen (page: the connectPage client of scripts/tauri-app.mjs; ctx: LookContext); a surface
+//            in another window returns the client of that window's page, which is then read, checked and shot instead
 //   check  - optional extra checks; each returned string is reported as an offender of the surface
+//   close  - optional: puts back what the next surface would not expect (shown: the client that was read); also after a failure
 //   allow  - optional selectors whose elements (and their descendants) may paint colours outside the palette
 // LookContext = { dataDir, scratch, project, port }
 //
@@ -16,7 +18,7 @@ import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { scratchHome } from './app-env.mjs';
 import { tid, tidStart } from './testids.mjs';
-import { sleep, waitFor } from './tauri-app.mjs';
+import { connectPage, sleep, waitFor } from './tauri-app.mjs';
 
 const js = JSON.stringify;
 
@@ -131,10 +133,17 @@ export async function settle(page) {
   await sleep(100);
 }
 
-/** Loads `index.html` with `query` (for example `?gallery=1`, or '' for the app) unless the page is already there. */
+/**
+ * Loads `index.html` with `query` (for example `?gallery=1`, or '' for the app) unless the page is already there. A page whose store
+ * a surface replaced (`breakStore`) is loaded again.
+ */
 export async function navigate(page, query) {
   const current = await page.evaluate('location.pathname + location.search');
   const wanted = `/index.html${query}`;
+  if (await page.evaluate('window.__lookStale === true')) {
+    await page.send('Page.reload');
+    await waitFor(page, `!window.__lookStale && !!window.__mc && document.readyState === 'complete'`, 60000, 'the page loaded again');
+  }
   if (current === wanted || (query === '' && current === '/')) return;
   await page.send('Page.navigate', { url: `${appOrigin(page)}${wanted}` });
   await waitFor(page, `location.search === ${js(query)} && document.readyState === 'complete'`, 60000, `index.html${query}`);
@@ -153,6 +162,7 @@ export async function openApp(page) {
     window.__mc.useFileStore.setState({ activeFileId: null });
     // A dialog that keeps its own state (clone, publish) is not in the store: its close button ends it.
     document.querySelector('[data-testid^="dialog-"][data-testid$="-close"]')?.click();
+    for (const d of window.__mc.mcpDialogs.dialogQueue()) window.__mc.mcpDialogs.dropDialog(d.id);
     return true;
   })()`);
   await waitFor(page, `!document.querySelector(${js(tidStart('dialog-'))})`, 10000, 'no overlay');
@@ -207,6 +217,21 @@ async function openDialog(page, ui, testId) {
   await waitFor(page, `!!document.querySelector(${js(tid(testId))})`, 10000, testId);
   await settle(page);
   await sleep(200); // The field and button colours have a short transition.
+}
+
+/**
+ * Replaces the state in the store of the page only (`patch`: page-side source of a function from the state to the new one) for a
+ * screen the seeded state never shows, and waits for `testId`. The core keeps its state: the next surface loads the page again.
+ */
+async function breakStore(page, patch, testId) {
+  await openApp(page);
+  await page.evaluate(`(() => {
+    window.__lookStale = true;
+    try { window.__mc.useStore.setState((st) => ({ s: (${patch})(st.s) })); } catch { /* a listener met the broken state; the screen is waited for below */ }
+    return true;
+  })()`);
+  await waitFor(page, `!!document.querySelector(${js(tid(testId))})`, 20000, testId);
+  await settle(page);
 }
 
 /**
@@ -529,7 +554,28 @@ const checkSettings = (page, section) => page.evaluate(`(() => {
   return out;
 })()`);
 
-/** @type {Array<{ id: string; root: string; open(page: any, ctx: any): Promise<void>; check?(page: any): Promise<string[]>; allow?: string[] }>} */
+/** Page-side source: the windows of detached tabs in the state (shared/detached.ts). */
+const DETACHED_WINDOWS = `(window.__mc.useStore.getState().s.detachedWindows ?? [])`;
+
+/**
+ * Moves the tab `key` (`file:<id>` or `grid:<id>`) to a new window the way its menu does and connects to the page of that window by
+ * its DevTools target id (the target URL carries `?detached=<window id>`).
+ */
+async function openDetached(page, ctx, key) {
+  const moved = await page.evaluate(`window.__mc.detach.detachKey(${js(key)}, 'menu')`);
+  if (!moved) throw new Error(`${key} did not go to its own window`);
+  const id = await waitFor(page, `${DETACHED_WINDOWS}[0]?.id`, 20000, 'the detached window in the state');
+  const deadline = Date.now() + 30000;
+  for (;;) {
+    const list = await fetch(`http://127.0.0.1:${ctx.port}/json/list`).then((r) => r.json()).catch(() => []);
+    const target = list.find((t) => t.type === 'page' && URL.canParse(t.url) && new URL(t.url).searchParams.get('detached') === id);
+    if (target) return connectPage(ctx.port, { match: target.id });
+    if (Date.now() > deadline) throw new Error(`no page for the detached window ${id}`);
+    await sleep(250);
+  }
+}
+
+/** @type {Array<{ id: string; root: string; open(page: any, ctx: any): Promise<any>; check?(page: any): Promise<string[]>; close?(page: any, ctx: any, shown: any): Promise<void>; allow?: string[] }>} */
 export const SURFACES = [
   {
     id: 'gallery',
@@ -1269,7 +1315,7 @@ export const SURFACES = [
         }
         const main = panel.querySelector(${js(tid('git-submit'))}).getBoundingClientRect(), box = panel.querySelector(${js(tid('git-message'))}).getBoundingClientRect();
         if (Math.abs(main.left - box.left) > 1 || Math.abs(main.right - box.right) > 1) out.push('the Commit button is not as wide as the message box');
-        for (const el of panel.querySelectorAll('.ui-button__label, .ui-chip__label, .git-file-name, .git-subject-text')) {
+        for (const el of panel.querySelectorAll('[class~="ui-button__label"], [class~="ui-chip__label"], [class~="git-file-name"], [class~="git-subject-text"]')) {
           const height = el.getBoundingClientRect().height, text = parseFloat(getComputedStyle(el).fontSize);
           if (height && height < text * 1.3) out.push(el.textContent + ' is cut off at ' + height + 'px');
         }
@@ -1295,7 +1341,7 @@ export const SURFACES = [
         for (const [kind, status] of [['add', '--status-ok'], ['del', '--status-danger']]) {
           const line = document.querySelector('[data-testid="git-diff-view"] [data-testid="git-diff-line"][data-kind="' + kind + '"]');
           if (!line) { out.push('no ' + kind + ' line'); continue; }
-          const fill = getComputedStyle(line).backgroundColor, mark = getComputedStyle(line.querySelector('.sign')).color;
+          const fill = getComputedStyle(line).backgroundColor, mark = getComputedStyle(line.querySelector('[data-testid="git-diff-sign"]')).color;
           if (fill !== token(status + '-soft')) out.push('a line of ' + kind + ' is ' + fill + ', not ' + status + '-soft');
           if (mark !== token(status)) out.push('the mark of ' + kind + ' is ' + mark + ', not ' + status);
         }
@@ -1492,4 +1538,152 @@ export const SURFACES = [
     open: (page) => openSettings(page, section),
     check: (page) => checkSettings(page, section),
   })),
+  {
+    // Plan 02 DS-6.8: the sign-in window of Claude Code while the sign-in runs (the silent stand-in of lookEnv): its terminal, the
+    // line about the pasted code and the waiting state.
+    id: 'dialog-auth',
+    root: tid('dialog-auth'),
+    allow: [`${tid('auth-terminal')} .xterm`],
+    async open(page) {
+      await openDialog(page, `{ modal: { kind: 'auth', provider: 'claude', target: { type: 'new' } } }`, 'dialog-auth');
+      await waitFor(page, `!!document.querySelector(${js(tid('dialog-auth-paste'))})`, 20000, 'the running sign-in');
+      await settle(page);
+    },
+    async check(page) {
+      const out = await checkDialog(page, 'dialog-auth', '');
+      return out.concat(await page.evaluate(`(() => {
+        const dialog = document.querySelector(${js(tid('dialog-auth'))});
+        const body = document.querySelector(${js(tid('dialog-auth-body'))});
+        const out = [];
+        if (!dialog.contains(document.activeElement)) out.push('the sign-in window does not have the focus');
+        if (dialog.querySelector(${js(tid('dialog-auth-status'))}).dataset.state !== 'wait') out.push('the sign-in is not waiting');
+        if (body.scrollHeight > body.clientHeight + 1) out.push('the sign-in window scrolls');
+        return out;
+      })()`));
+    },
+  },
+  {
+    // Plan 02 DS-6.8: the install window on its list of methods. Nothing is installed.
+    id: 'dialog-install',
+    root: tid('dialog-install'),
+    async open(page) {
+      await openDialog(page, `{ install: { cli: 'claude', locked: false } }`, 'dialog-install');
+      await waitFor(page, `!document.querySelector(${js(`${tid('dialog-install')} .ui-spinner`)})`, 20000, 'the install methods');
+      await settle(page);
+    },
+    check: (page) => checkDialog(page, 'dialog-install', 'dialog-install'),
+  },
+  {
+    // Plan 02 DS-6.8: the question of an agent (unimux tools for agents), above every dialog; Deny has the focus.
+    id: 'dialog-mcp-app',
+    root: tid('dialog-mcp-app'),
+    async open(page) {
+      await openApp(page);
+      await page.evaluate(`(window.__mc.mcpDialogs.receiveDialog('confirm', { id: 'look-question', cell: ${js(SEED_CELLS[0])}, cellName: 'look-a', cellColor: '#d97757', actionKey: 'usunąć folder projektów {target} (projekty zostają)', target: 'Archive' }), true)`);
+      await waitFor(page, `!!document.querySelector(${js(tid('dialog-mcp-app'))})`, 10000, 'the question of the agent');
+      await settle(page);
+      await sleep(200); // The button colours have a short transition.
+    },
+    check: (page) => checkDialog(page, 'dialog-mcp-app', 'dialog-mcp-app-deny'),
+  },
+  {
+    // Plan 02 DS-6.8: the search across conversations (seedConversation) with a query, one hit and its transcript.
+    id: 'conversation-search',
+    root: tid('dialog-conversation-search'),
+    async open(page, ctx) {
+      seedConversation(ctx);
+      await openDialog(page, `{ modal: { kind: 'conversations' } }`, 'dialog-conversation-search');
+      await page.evaluate(`(() => {
+        const input = document.querySelector(${js(tid('conv-query'))});
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'palette');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        return true;
+      })()`);
+      await waitFor(page, `!!document.querySelector(${js(`${tid('dialog-conversation-search')} [role="option"] mark`)}) && !!document.querySelector(${js(tid('conv-msg'))})`, 30000, 'the found conversation');
+      await settle(page);
+    },
+    check: (page) => checkDialog(page, 'dialog-conversation-search', 'conv-query'),
+  },
+  {
+    // Plan 02 DS-6.8: "What's new" with the release notes, or with its message when GitHub cannot be reached.
+    id: 'changelog',
+    root: tid('dialog-changelog'),
+    async open(page) {
+      await openDialog(page, `{ modal: { kind: 'changelog' } }`, 'dialog-changelog');
+      await waitFor(page, `!!document.querySelector(${js(`${tid('dialog-changelog')} section, ${tid('dialog-changelog')} [role="alert"]`)}) && !document.querySelector(${js(`${tid('dialog-changelog')} .ui-spinner`)})`, 30000, 'the release notes');
+      await settle(page);
+    },
+    check: (page) => checkDialog(page, 'dialog-changelog', 'dialog-changelog'),
+  },
+  {
+    // Plan 02 DS-6.8: the first screen of a new installation; the language list has the focus.
+    id: 'language-setup',
+    root: tid('language-setup'),
+    open: (page) => breakStore(page, '(s) => ({ ...s, settings: { ...s.settings, language: null } })', 'language-setup'),
+    check: (page) => page.evaluate(`document.activeElement?.id === 'setup-language' ? [] : ['the focus is on ' + (document.activeElement?.id || document.activeElement?.tagName)]`),
+  },
+  {
+    // Plan 02 DS-6.8: the main area without a project.
+    id: 'start',
+    root: tid('start-screen'),
+    open: (page) => breakStore(page, '(s) => ({ ...s, projects: [], activeProjectId: null })', 'start-screen'),
+  },
+  {
+    // Plan 02 DS-6.8: the window that failed to draw: the state throws on a field that only the frame of the window reads, so its
+    // boundary (main.tsx) shows the fallback.
+    id: 'window-fallback',
+    root: tid('window-fallback'),
+    open: (page) => breakStore(page, `(s) => Object.defineProperty({ ...s }, 'sidebarCollapsed', { get() { throw new Error('look check: the window fails on purpose'); } })`, 'window-fallback'),
+    check: (page) => page.evaluate(`(() => {
+      const box = document.querySelector(${js(tid('window-fallback'))}).getBoundingClientRect();
+      return Math.abs(box.height - innerHeight) > 1 || Math.abs(box.width - innerWidth) > 1 ? ['the fallback is ' + box.width + 'x' + box.height + ', not the whole window'] : [];
+    })()`),
+  },
+  {
+    // Plan 02 DS-6.9: a file tab in its own window: the title bar with the tab and "attach back" as in the main window, the editor
+    // under it to the bottom of the window. What the editor paints is checked by the editor's own surface, not here.
+    id: 'detached',
+    root: tid('detached-window'),
+    allow: [tid('file-pane'), '.file-type-icon'],
+    async open(page, ctx) {
+      await openApp(page);
+      await page.evaluate(`window.__mc.files.openFile('look', 'README.md').then(() => true)`);
+      const key = await page.evaluate(`'file:' + window.__mc.useFileStore.getState().activeFileId`);
+      const shown = await openDetached(page, ctx, key);
+      await waitFor(shown, `!!document.querySelector(${js(`${tid('detached-window')} ${tid('file-editor')}`)}) && window.__mc.useFileStore.getState().documents[0]?.status === 'ready'`, 60000, 'the file in the detached window');
+      await settle(shown);
+      return shown;
+    },
+    async check(shown) {
+      return shown.evaluate(`(() => {
+        ${TOKEN_PROBE}
+        const out = [];
+        const bar = document.querySelector(${js(tid('detached-titlebar'))}), tab = document.querySelector(${js(tid('detached-tab'))}), attach = document.querySelector(${js(tid('detached-attach'))});
+        if (!bar || !tab || !attach) return ['the title bar, its tab or "attach back" is missing'];
+        const bars = getComputedStyle(bar), tabs = getComputedStyle(tab);
+        if (bars.backgroundColor !== token('--surface-chrome')) out.push('the title bar is ' + bars.backgroundColor + ', not --surface-chrome');
+        if (bars.borderBottomColor !== token('--border-subtle')) out.push('the title bar line is ' + bars.borderBottomColor + ', not --border-subtle');
+        if (tabs.backgroundColor !== token('--surface-card')) out.push('the tab is ' + tabs.backgroundColor + ', not --surface-card');
+        const height = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--control-h-sm'));
+        for (const [name, el] of [['the tab', tab], ['"attach back"', attach]]) {
+          const box = el.getBoundingClientRect(), b = bar.getBoundingClientRect();
+          if (Math.abs(box.height - height) > 0.5) out.push(name + ' is ' + box.height + 'px high, not ' + height + 'px');
+          if (box.left < b.left || box.right > b.right - parseFloat(bars.paddingRight) + 0.5) out.push(name + ' leaves the title bar or runs under the caption buttons');
+        }
+        const body = document.querySelector(${js(tid('file-pane'))})?.getBoundingClientRect();
+        if (!body || Math.abs(body.bottom - innerHeight) > 1 || Math.abs(body.top - bar.getBoundingClientRect().bottom) > 1) out.push('the file does not fill the window under the title bar');
+        return out;
+      })()`);
+    },
+    async close(page) {
+      // Back into the main window, and the file closed there: the next surface finds the grid alone.
+      await page.evaluate(`(${DETACHED_WINDOWS}.forEach((w) => window.__mc.detach.requestAttach(w.id)), true)`);
+      await waitFor(page, `${DETACHED_WINDOWS}.length === 0`, 20000, 'the tab back in the main window');
+      await waitFor(page, `(() => {
+        const files = window.__mc.useFileStore.getState().documents;
+        if (!files.length) return false;
+        return Promise.all(files.map((d) => window.__mc.files.closeFile(d.id))).then((closed) => closed.every(Boolean));
+      })()`, 20000, 'the file closed');
+    },
+  },
 ];

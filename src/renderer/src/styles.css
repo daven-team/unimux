@@ -32,7 +32,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .coordinator-mark { color: #a78bfa; font-size: 10px; }
 
-html[data-platform="darwin"] .first-run-titlebar { padding-left: calc(84px / var(--ui-zoom, 1)); }
 /* 1.2.0 (Tauri on Windows, W1): the caption buttons, drawn on a strip above everything like 1.1.4's native overlay; the
    pointer goes to the native hit-test window over them, never to the page (CaptionButtons.tsx). */
 .mc-caption { position: fixed; left: 0; right: 0; top: 0; width: 100%; height: calc(40px / var(--ui-zoom, 1)); pointer-events: none; z-index: 2147483647; }
@@ -58,8 +57,6 @@ html[data-platform="darwin"] .first-run-titlebar { padding-left: calc(84px / var
 @media (prefers-reduced-motion: reduce) { .btn { transition: none; } }
 
 /* The status badges of tabs and projects (a mark and a count): statusStyles.css. */
-
-.titlebar .spacer { flex: 1; align-self: stretch; }
 
 /* ── grid ──────────────────────────────────────────────────────────────── */
 .term-host { width: 100%; height: 100%; }
@@ -103,14 +100,6 @@ html[data-platform="darwin"] .first-run-titlebar { padding-left: calc(84px / var
 .overlay { position: fixed; inset: 0; background: #0009; display: flex; align-items: flex-start; justify-content: center; padding-top: 9vh; z-index: 50; }
 .modal { width: 560px; max-width: calc(100vw - 40px); max-height: 82vh; display: flex; flex-direction: column; background: var(--bg-2); border: 1px solid var(--border-2); border-radius: 12px; box-shadow: 0 24px 80px #000c; }
 .modal.wide { width: 860px; }
-.first-run-titlebar { padding-left: 16px; }
-.language-setup { display: grid; place-items: center; overflow-y: auto; padding: 32px 24px; }
-.language-card { display: flex; flex-direction: column; align-items: center; gap: 18px; width: 420px; max-width: 100%; text-align: center; }
-.language-card h1 { margin: 0; font-size: 24px; color: var(--text); }
-.language-card p { margin: 0; color: var(--text-2); font-size: 14px; line-height: 1.6; }
-.language-card .field { width: 100%; text-align: left; gap: 8px; margin-top: 8px; }
-.language-card .select { height: 42px; font-size: 14px; }
-.language-card .btn { width: 100%; height: auto; min-height: 38px; padding: 9px 14px; white-space: normal; }
 .language-setting { max-width: 340px; }
 .language-setting .select { min-width: 240px; }
 .modal-head { padding: 14px 16px 10px; display: flex; align-items: center; gap: 10px; }
@@ -126,11 +115,6 @@ html[data-platform="darwin"] .first-run-titlebar { padding-left: calc(84px / var
 .row { display: flex; gap: 8px; align-items: center; }
 .muted { color: var(--muted); }
 
-.cli { font-size: 10px; padding: 1px 6px; border-radius: 4px; font-weight: 600; letter-spacing: .3px; }
-.cli.claude { background: #3a2216; color: #f0a37f; }
-.cli.codex { background: #102a22; color: #5fd4ac; }
-.cli.shell { background: #222; color: #aaa; }
-
 /* ── polish: square icon buttons, white CTA, empty states, legend ───────── */
 .sq {
   width: 24px; height: 24px; flex: none; display: grid; place-items: center; padding: 0;
@@ -141,13 +125,9 @@ html[data-platform="darwin"] .first-run-titlebar { padding-left: calc(84px / var
 .sq svg { width: 13px; height: 13px; }
 
 /* .btn.white (the call to action of a screen) looks like .btn.primary, see the buttons above. */
-.btn.lg { height: 32px; padding: 0 14px; font-size: 13px; }
 
 .welcome { display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
-.welcome h2 { margin: 6px 0 0; font-size: 22px; font-weight: 600; color: #f0f0f0; letter-spacing: -.2px; }
 .welcome .sub { color: var(--muted); font-size: 13px; line-height: 1.6; max-width: 420px; }
-.welcome .keys { display: flex; gap: 14px; color: var(--muted); font-size: 11.5px; margin-top: 10px; flex-wrap: wrap; justify-content: center; }
-.welcome .keys > span { display: inline-flex; gap: 6px; align-items: center; }
 
 .legend { border-top: 1px solid var(--border); padding: 10px 12px; white-space: nowrap; display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; font-size: 11.5px; color: var(--muted); }
 .legend .kbd { justify-self: start; padding: 1px 6px; color: var(--text-2); background: var(--bg-2); }
@@ -172,15 +152,6 @@ select.select {
 select.select:hover { border-color: #3a3a3a; }
 select option { background: #171717; color: var(--text); }
 
-/* "+ Dodaj" in the tab bar: the strip's call to action, a steel-blue pill (like Cursor's "Agents Window" pill). */
-.tb-add {
-  -webkit-app-region: no-drag; height: 22px; display: inline-flex; align-items: center; gap: 5px; padding: 0 8px 0 9px; margin-left: 2px;
-  border: 0; border-radius: 11px; background: var(--btn-primary-bg); color: var(--btn-primary-fg); font-size: 12px; font-weight: 500; cursor: pointer;
-  transition: background .12s;
-}
-.tb-add:hover { background: var(--btn-primary-bg-hover); }
-.tb-add svg:last-child { opacity: .7; margin-left: -1px; }
-
 .panel-resizing, .panel-resizing * { cursor: col-resize !important; user-select: none !important; }
 button:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 
@@ -198,72 +169,17 @@ button:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 .workspace-content.split.swapped { flex-direction: row-reverse; }
 .workspace-content.split > .terminal-workspace, .workspace-content.split > .file-pane { min-width: 160px; }
 .settings-workspace { flex: 1; min-width: 0; min-height: 0; container-type: inline-size; }
-.refresh-button { gap: 8px; padding: 0 12px; }
-.refresh-button:disabled { opacity: .5; cursor: wait; }
 .link-confirm-address { padding: 12px; border: 1px solid #353535; border-radius: 6px; background: #111; word-break: break-all; white-space: pre-wrap; font-family: Consolas, monospace; }
 
 /* ── dragging a cell by its header ─────────────────────────────────────── */
 body.cell-dragging, body.cell-dragging * { cursor: grabbing !important; user-select: none !important; }
-
-/* ── changelog ─────────────────────────────────────────────────────────── */
-.modal.changelog { width: 640px; }
-.cl-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; border: 1px solid var(--border-2); border-radius: 7px; background: var(--bg-3); color: var(--text-2); }
-.cl-entry { padding-bottom: 12px; border-bottom: 1px solid var(--border); }
-.cl-entry:last-child { border-bottom: 0; padding-bottom: 0; }
-.cl-entry header { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
-.cl-entry h4 { margin: 0; font-size: 14px; font-weight: 600; color: #f0f0f0; font-variant-numeric: tabular-nums; }
-.cl-date { margin-left: auto; color: var(--muted); font-size: 11px; }
-.cl-badge { padding: 0 6px; border-radius: 9px; font-size: 10.5px; line-height: 17px; background: var(--bg-hover); color: var(--text-2); }
-.cl-badge.new { background: var(--accent-soft); color: var(--accent-text); }
-.cl-badge.current { background: #4ade8018; color: var(--waiting); }
-.cl-entry ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; color: var(--text); line-height: 1.5; }
-.cl-entry p { margin: 0 0 6px; color: var(--text-2); line-height: 1.5; }
-.cl-entry h5 { margin: 8px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); }
-.cl-entry code { padding: 0 4px; border-radius: 4px; background: var(--bg-3); font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11px; }
 
 /* ── refresh feedback (the spinners themselves are ui/Spinner.css) ────── */
 /* While nobody can see the window (minimized or hidden, see windowShown.ts) nothing turns: WebView2 keeps a minimized window
    presenting frames (no occlusion as in Electron), so a busy cell's mark kept the GPU process at about 28 percent of a core. */
 html[data-window-shown="false"] *, html[data-window-shown="false"] *::before, html[data-window-shown="false"] *::after { animation-play-state: paused !important; }
 
-.modal.auth { width: 720px; }
-.auth-note { padding: 0 16px 10px; font-size: 12px; line-height: 1.5; }
-.auth-paste-note { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-/* A flex basis, not a fixed height: in a short window the terminal shrinks so the modal (max 82vh) needs no scrolling. */
-.auth-terminal { flex: 0 1 min(300px, 45vh); min-height: 96px; margin: 0 16px; border: 1px solid var(--border-2); border-radius: 8px; background: var(--card-bg); padding: 6px; overflow: hidden; }
-.auth-status { display: flex; align-items: center; gap: 8px; padding: 10px 16px 12px; font-size: 12.5px; }
-.auth-status.ok { color: var(--waiting); }
-.auth-status.bad { color: var(--error); }
-.auth-status.wait { color: var(--muted); }
-.modal.install { width: 720px; }
-.install-body { display: flex; flex-direction: column; min-height: 0; overflow: auto; padding-bottom: 6px; }
-.install-step { padding: 2px 16px 6px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-2); }
-.install-lead { padding-top: 0; }
-.install-options { display: flex; flex-direction: column; gap: 8px; padding: 0 16px 6px; }
-.install-option { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--border-2); border-radius: 8px; background: var(--bg-1); cursor: pointer; }
-.install-option:hover { background: var(--bg-hover); }
-.install-option.selected { border-color: var(--accent); background: var(--accent-soft); }
-.install-option input { margin: 3px 0 0; accent-color: var(--accent); }
-.install-option-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
-.install-option-name { display: flex; align-items: center; gap: 8px; font-weight: 600; }
-.install-tag { padding: 0 6px; border-radius: 9px; background: var(--accent-soft); color: var(--accent-text); font-size: 10.5px; font-weight: 500; }
-.install-option-text { font-size: 11.5px; line-height: 1.4; }
-.install-cmd { display: block; padding: 6px 8px; border: 1px solid var(--border-2); border-radius: 6px; background: #0d0d0d; color: var(--text); font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-.install-cmd.inline { display: inline-block; }
-.install-ran { padding: 0 16px 8px; }
-.install-warn { color: var(--working); }
-.install-result { display: flex; flex-direction: column; }
-.install-pathnote { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 16px 12px; font-size: 11.5px; line-height: 1.45; }
-.install-pathnote .btn { flex: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-
-/* Parts of the window that failed to draw (ErrorBoundary): a small card with a retry instead of a blank window. */
-.cell-failed { border: 1px solid var(--border-2); }
-.cell-failed-body { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--muted); font-size: 12.5px; text-align: center; padding: 12px; }
-.panel-failed { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 12px; color: var(--muted); font-size: 12px; text-align: center; }
-.panel-failed.statusbar { flex-direction: row; padding: 2px 10px; }
-.window-failed { display: grid; place-items: center; height: 100vh; color: var(--muted); }
-.window-failed .row { display: flex; gap: 8px; justify-content: center; margin-top: 12px; }
 
 /* ── 1.2.5: dialog buttons without a second ring ── */
 .modal-foot .btn:focus-visible { outline: none; box-shadow: inset 0 0 0 1px #ffffff55; }

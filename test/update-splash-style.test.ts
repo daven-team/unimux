@@ -1,0 +1,33 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+// @ts-expect-error plain ESM script without types
+import { countText } from '../scripts/ui-check.mjs';
+
+const dir = join(__dirname, '../resources/update-splash');
+const css = readFileSync(join(dir, 'splash.css'), 'utf8');
+
+describe('update window style', () => {
+  it('loads the tokens before its own rules', () => {
+    const html = readFileSync(join(dir, 'index.html'), 'utf8');
+    expect(html.indexOf('href="splash-tokens.css"')).toBeGreaterThan(0);
+    expect(html.indexOf('href="splash-tokens.css"')).toBeLessThan(html.indexOf('href="splash.css"'));
+  });
+  it('has no raw style values', () => {
+    const c = countText('splash.css', css);
+    expect([c.color, c.fontSize, c.radius, c.transition, c.shadow, c.zIndex]).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(css).not.toMatch(/^\s*--[a-z0-9-]+\s*:/m);
+    expect(css).not.toContain('!important');
+  });
+  it('uses only variables the splash tokens define', () => {
+    const defined = new Set([...readFileSync(join(dir, 'splash-tokens.css'), 'utf8').matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]));
+    expect([...css.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((m) => m[1]).filter((n) => !defined.has(n))).toEqual([]);
+  });
+  it('stops the indeterminate bar and the transitions under reduced motion', () => {
+    const at = css.indexOf('@media (prefers-reduced-motion: reduce)');
+    expect(at).toBeGreaterThan(css.lastIndexOf('animation: slide'));
+    const reduced = css.slice(at);
+    expect(reduced).toMatch(/\.card\[data-stage='checking'\] \.fill \{ animation: none; \}/);
+    expect(reduced).toMatch(/transition: none/);
+  });
+});

@@ -14,7 +14,7 @@ import { removeScratch } from './app-env.mjs';
 import { tid, tidStart } from './testids.mjs';
 
 const js = JSON.stringify;
-const DIALOG = tid('dialog-conv-search');
+const DIALOG = tid('dialog-conversation-search');
 const HIT = tidStart('conv-search-result-');
 
 const argv = process.argv.slice(2);

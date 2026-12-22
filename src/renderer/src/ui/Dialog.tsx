@@ -21,8 +21,11 @@ export type DialogProps = CommonProps & {
   footer?: ReactNode;
   /** Esc, the close button and a press on the scrim close it (default true). */
   dismissable?: boolean;
-  /** Where focus goes on open; default the first focusable of the body. */
-  initialFocus?: RefObject<HTMLElement | null>;
+  /**
+   * Where focus goes on open; default the first focusable of the body. 'dialog': the dialog itself, so a key still held from
+   * the control that opened it presses nothing.
+   */
+  initialFocus?: RefObject<HTMLElement | null> | 'dialog';
   /** The id of the element that describes the dialog (aria-describedby). */
   describedBy?: string;
   /** Keys pressed inside the dialog (Esc never arrives here: the layer stack handles it). */
@@ -44,7 +47,7 @@ export function Dialog({ open, onClose, title, hideTitle = false, size = 'md', f
   const panel = useRef<HTMLDivElement | null>(null);
   const live = open && !inline;
   const layer = useLayer(live, () => { if (dismissable) onClose(); });
-  useFocusTrap(panel, live, initialFocus);
+  useFocusTrap(panel, live, initialFocus === 'dialog' ? panel : initialFocus);
   // Popovers, select lists and menus opened inside render into the panel: they paint above it (their z-index counts in the
   // scrim's stacking context, the panel makes none) and stay inside the aria-modal element.
   const [host, setHost] = useState<HTMLDivElement | null>(null);

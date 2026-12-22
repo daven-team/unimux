@@ -111,7 +111,7 @@ describe('layers', () => {
     await start();
     await act(async () => { store.setUi({ modal: { kind: 'changelog' } }); });
     await act(async () => { store.setUi({ install: { cli: 'claude', locked: false } }); });
-    expect(document.querySelectorAll('[data-testid="modal-overlay"]')).toHaveLength(2);
+    expect([!!tid('dialog-changelog'), !!tid('dialog-install')]).toEqual([true, true]);
     await ask(() => store.askChoice('Stop?', '', [{ label: 'Stop', value: 'stop', danger: true }]));
     const open = () => { const ui = store.getUi(); return [!!ui.dialog, !!ui.install, !!ui.modal]; };
     await press(document.body, 'Escape');

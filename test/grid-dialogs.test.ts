@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 // The new grid dialog, the prompt to many agents, the conversation export and the find bar on the design system (1.3.0): their
 // hooks, keyboard, focus and layers.
-import { readFileSync } from 'node:fs';
 import { act } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
@@ -144,13 +143,11 @@ describe('the install window over the new grid dialog', () => {
     const install = tid('dialog-grid-missing')!.querySelector('button')!;
     install.focus();
     await click(install);
-    const overlay = tid('dialog-install')!.closest<HTMLElement>('[data-testid="modal-overlay"]')!;
-    const scrim = tid('dialog-grid')!.parentElement!;
-    // The same layer (jsdom has no stylesheet, so the rule is read from the file) and later in the body: it paints above.
-    const css = readFileSync('src/renderer/src/components/modals.css', 'utf8');
-    expect(css).toMatch(/\.modals-scrim\.is-over-dialogs \{ z-index: var\(--z-dialog\); \}/);
-    expect([overlay.classList.contains('is-over-dialogs'), overlay.parentElement === document.body, scrim.parentElement === document.body]).toEqual([true, true, true]);
-    expect(scrim.compareDocumentPosition(overlay) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const over = tid('dialog-install')!.parentElement!;
+    const under = tid('dialog-grid')!.parentElement!;
+    // The same layer (both scrims of the Dialog primitive) and later in the body: it paints above.
+    expect([over.className, over.parentElement === document.body, under.parentElement === document.body]).toEqual([under.className, true, true]);
+    expect(under.compareDocumentPosition(over) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(document.activeElement).toBe(tid('dialog-install'));
     await press(document.activeElement!, 'Escape');
     expect([tid('dialog-install'), !!tid('dialog-grid'), document.activeElement === install]).toEqual([null, true, true]);
