@@ -62,7 +62,7 @@ export const SCRIPTS = [
   // W0-3.2: the screen tour (two screens at both scales; the full tour is a manual run with a label).
   { file: 'capture-screens.mjs', args: (scratch) => ['--out', join(scratch, 'screens'), '--label', 'x1', '--only', 'main,settings-general'], timeout: 15 },
   { file: 'measure-startup.mjs', args: () => ['1'] },
-  { file: 'perf-latency.mjs', args: () => ['20'] },
+  { file: 'perf-latency.mjs' }, // its 60 keys per pace: with 20 the p95 is the slowest key
   { file: 'bench-jank.mjs', args: () => ['--reps=1'], timeout: 20, windowsOnly: true },
   { file: 'perf-grid.mjs', args: () => ['x1', '8'], windowsOnly: true },
   { file: 'perf-hidden.mjs', args: () => ['x1'], timeout: 15, windowsOnly: true },
