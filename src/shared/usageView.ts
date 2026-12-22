@@ -4,10 +4,10 @@
 
 import { providerColor } from '../renderer/src/theme/tokens';
 import type { ChartSeries } from './chartFormat';
-import type { MessageKey } from './i18n';
+import type { MessageKey, MessageParams } from './i18n';
 import type { ProviderId } from './providers';
 import { BUILTIN_PROVIDER_IDS } from './providers.gen';
-import type { BreakdownRow, LedgerStatus, ReportQuery, UsageReport } from './usageLedger';
+import type { BreakdownRow, LedgerStatus, ReportQuery, SessionCost, TokenCounts, UsageReport } from './usageLedger';
 
 /** What the chart and the tables count. */
 export type UsageMetric = 'cost' | 'tokens';
@@ -67,6 +67,27 @@ export function formatTokens(n: number, lang: string): string {
 export function formatRate(r: number | null, lang: string): string | null {
   if (r === null || !Number.isFinite(r)) return null;
   return new Intl.NumberFormat(lang, { style: 'percent', maximumFractionDigits: 0 }).format(r);
+}
+
+/** The processed tokens, counted as in the report (cached reads are not processed); `null` when none of the counts is known. */
+function processedTokens(t: TokenCounts): number | null {
+  const known = [t.inputUncached, t.cacheWrite5m, t.cacheWrite1h, t.output, t.reasoning].filter((n) => n !== null);
+  return known.length ? known.reduce((sum, n) => sum + n, 0) : null;
+}
+
+/** The tooltip of a session's cost, one fact per line; what is not known has no line. */
+export function cellCostTitle(cost: SessionCost, tr: (key: MessageKey, params?: MessageParams) => string, lang: string, providerName: string): string {
+  const usd = formatUsd(cost.usd, lang);
+  const tokens = processedTokens(cost.tokens);
+  const rate = formatRate(cost.cacheHitRate, lang);
+  const source = cost.source === 'reported' ? tr('zgłoszony przez {provider}', { provider: providerName }) : tr(cost.source === 'mixed' ? 'mieszany' : 'szacunek');
+  return [
+    usd === null ? '' : tr('Koszt sesji: {cost}', { cost: usd }),
+    tokens === null ? '' : tr('Tokeny: {tokens}', { tokens: formatTokens(tokens, lang) }),
+    rate === null ? '' : tr('Trafienia w cache: {rate}', { rate }),
+    cost.model ? tr('Model: {model}', { model: cost.model }) : '',
+    tr('Źródło: {source}', { source }),
+  ].filter(Boolean).join('\n');
 }
 
 const DAY_FORMATS: Record<'long' | 'medium' | 'short', Intl.DateTimeFormatOptions> = {

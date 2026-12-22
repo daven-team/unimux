@@ -99,4 +99,12 @@ export const usageLedgerMessages = {
   'Usunięty projekt': ['Removed project', 'Entferntes Projekt', 'Proyecto eliminado', 'Projet supprimé', 'Projeto removido'],
   'Bez agenta': ['No agent', 'Kein Agent', 'Sin agente', 'Sans agent', 'Sem agente'],
   'Tylko dane na żywo': ['Live data only', 'Nur Live-Daten', 'Solo datos en directo', 'Données en direct uniquement', 'Apenas dados em direto'],
+  // US-3.3: the session cost in the cell header and the team panel, with its tooltip ('Model: {model}' is in contextMessages.ts).
+  'Koszt sesji: {cost}': ['Session cost: {cost}', 'Sitzungskosten: {cost}', 'Coste de la sesión: {cost}', 'Coût de la session : {cost}', 'Custo da sessão: {cost}'],
+  'Tokeny: {tokens}': ['Tokens: {tokens}', 'Tokens: {tokens}', 'Tokens: {tokens}', 'Tokens : {tokens}', 'Tokens: {tokens}'],
+  'Trafienia w cache: {rate}': ['Cache hit rate: {rate}', 'Cache-Trefferquote: {rate}', 'Aciertos de caché: {rate}', 'Taux de cache : {rate}', 'Acertos de cache: {rate}'],
+  'Źródło: {source}': ['Source: {source}', 'Quelle: {source}', 'Fuente: {source}', 'Source : {source}', 'Fonte: {source}'],
+  'szacunek': ['estimate', 'Schätzung', 'estimación', 'estimation', 'estimativa'],
+  'zgłoszony przez {provider}': ['reported by {provider}', 'gemeldet von {provider}', 'comunicado por {provider}', 'communiqué par {provider}', 'comunicado por {provider}'],
+  'mieszany': ['mixed', 'gemischt', 'mixta', 'mixte', 'mista'],
 } as const satisfies Record<string, readonly [string, string, string, string, string]>;
