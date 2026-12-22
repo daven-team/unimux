@@ -44,7 +44,7 @@ fn seed_project(ctx: &AppContext, id: &str) {
 
 #[tokio::test]
 async fn chat_channels_refuse_while_agent_mode_is_off() {
-    let (ctx, router) = router_for(&[]);
+    let (ctx, router) = router_for(&[("MC_FEATURES", "agentMode=off")]);
     assert_eq!(router.invoke_json("chat:list", vec![]).await.unwrap(), json!([]));
     let r = router.invoke_json("chat:start", vec![json!({ "projectId": "p1" })]).await.unwrap();
     assert_eq!((r["ok"].clone(), r["code"].clone()), (json!(false), json!("refused")));
@@ -65,7 +65,7 @@ async fn chat_start_list_and_read_round_trip() {
 
 #[tokio::test]
 async fn every_chat_channel_answers_while_agent_mode_is_off() {
-    let (ctx, router) = router_for(&[]);
+    let (ctx, router) = router_for(&[("MC_FEATURES", "agentMode=off")]);
     for (channel, value) in [("list", json!([])), ("limits", json!({})), ("models", json!([])), ("diagnostics", json!(""))] {
         assert_eq!(router.invoke_json(&format!("chat:{channel}"), vec![]).await.unwrap(), value, "{channel}");
     }
