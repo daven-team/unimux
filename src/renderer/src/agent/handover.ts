@@ -14,7 +14,7 @@ import { terminals } from '../terminals/TerminalManager';
 import { BUILTIN } from './agentDirectory';
 import { openThread } from './agentUi';
 import { chatFailure } from './chatCall';
-import { chatErrorText, failureOf, type ChatFailure } from './chatErrors';
+import { failureOf, failureText, type ChatFailure } from './chatErrors';
 import { noteThread, whenThread } from './threadIndex';
 
 /** The service merges thread changes for 100 ms, so right after an answer the index may still show an older status. */
@@ -34,7 +34,7 @@ export function handoffSessionInfo(h: TerminalHandoff, thread: ChatThread): Sess
   };
 }
 
-const complain = (failure: ChatFailure): void => toast(tr(chatErrorText(failure.code)), 'error');
+const complain = (failure: ChatFailure): void => toast(tr(failureText(failure)), 'error');
 
 /** The newest attempt per thread: a later click takes over from one that still waits for the turn to end. */
 const attempts = new Map<string, symbol>();

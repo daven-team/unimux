@@ -94,8 +94,8 @@ pub(super) enum StreamEvent<'a> {
 pub(super) struct Assistant<'a> {
     pub message_id: Option<&'a str>,
     pub blocks: Vec<Block<'a>>,
-    /// It comes from inside a subagent.
-    pub nested: bool,
+    /// The call of the subagent it comes from inside of.
+    pub parent: Option<&'a str>,
     /// The kind of a failed API request; the message is then the CLI's own error text.
     pub error: Option<&'a str>,
 }
@@ -130,10 +130,10 @@ fn number(v: &Value) -> Option<u64> {
 
 pub(super) fn frame<'a>(v: &'a Value) -> Frame<'a> {
     let Some(kind) = text(v, "type") else { return Frame::Unknown("no-type".into()) };
-    let nested = v["parent_tool_use_id"].is_string();
+    let parent = v["parent_tool_use_id"].as_str();
     match kind {
         "system" => system(v),
-        "stream_event" if nested => Frame::Quiet,
+        "stream_event" if parent.is_some() => Frame::Quiet,
         "stream_event" => stream(&v["event"]),
         "assistant" => {
             let message = &v["message"];
@@ -141,7 +141,7 @@ pub(super) fn frame<'a>(v: &'a Value) -> Frame<'a> {
                 Value::String(text) => vec![Block::Text { kind: TextKind::Text, text }],
                 content => items(content).iter().map(block).collect(),
             };
-            Frame::Assistant(Assistant { message_id: text(message, "id"), blocks, nested, error: text(v, "error") })
+            Frame::Assistant(Assistant { message_id: text(message, "id"), blocks, parent, error: text(v, "error") })
         }
         // A message with anything but tool results is a prompt.
         "user" => {
@@ -272,13 +272,56 @@ pub(super) fn tool<'a>(name: &'a str, input: &'a Value) -> Tool<'a> {
     read.unwrap_or(Tool::Other)
 }
 
-fn step(todo: &Value) -> Option<PlanStep> {
-    let status = match todo["status"].as_str() {
+fn step_status(status: Option<&str>) -> PlanStepStatus {
+    match status {
         Some("in_progress") => PlanStepStatus::InProgress,
         Some("completed") => PlanStepStatus::Done,
         _ => PlanStepStatus::Pending,
-    };
-    Some(PlanStep { text: text(todo, "content")?.to_string(), status })
+    }
+}
+
+fn step(todo: &Value) -> Option<PlanStep> {
+    Some(PlanStep { text: text(todo, "content")?.to_string(), status: step_status(todo["status"].as_str()) })
+}
+
+/// What a call of the task tools, which newer versions have instead of `TodoWrite`, does to the task list. ASSUMED from the
+/// public types: `TaskCreate { subject }`, `TaskUpdate { taskId, subject?, status? }` with the status `deleted`.
+pub(super) enum TaskChange {
+    /// The id of the new task comes with the result.
+    Add {
+        text: String,
+    },
+    Set {
+        id: String,
+        text: Option<String>,
+        status: Option<PlanStepStatus>,
+    },
+    Remove {
+        id: String,
+    },
+}
+
+pub(super) fn task_change(name: &str, input: &Value) -> Option<TaskChange> {
+    let subject = text(input, "subject").map(str::to_string);
+    match name {
+        "TaskCreate" => Some(TaskChange::Add { text: subject? }),
+        "TaskUpdate" => {
+            let id = text(input, "taskId")?.to_string();
+            Some(match input["status"].as_str() {
+                Some("deleted") => TaskChange::Remove { id },
+                status => TaskChange::Set { id, text: subject, status: status.map(|s| step_status(Some(s))) },
+            })
+        }
+        _ => None,
+    }
+}
+
+/// The id of the task a `TaskCreate` made.
+pub(super) fn created_task<'a>(result: &'a ToolResult) -> Option<&'a str> {
+    text(&result.output["task"], "id").or_else(|| {
+        let id = result.content.split_once("Task #")?.1.split(|c: char| !c.is_ascii_alphanumeric()).next()?;
+        Some(id).filter(|id| !id.is_empty())
+    })
 }
 
 /// How a command ended: its exit code when the CLI names one, and its output.

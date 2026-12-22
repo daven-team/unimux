@@ -292,6 +292,95 @@ fn a_background_subagent_runs_until_its_notification() {
     assert!(matches!(completed(&ev), ItemBody::Subagent { status: SubagentStatus::Failed, .. }));
 }
 
+/// A tool call made inside the subagent of `parent`.
+fn nested_tool_use(parent: &str, id: &str) -> Value {
+    let mut call: Value = serde_json::from_str(&assistant_tool_use(id, "Read", json!({ "file_path": "/p/a" }))).unwrap();
+    call["parent_tool_use_id"] = parent.into();
+    call
+}
+
+#[test]
+fn a_background_subagent_keeps_its_open_calls_past_the_turn_end() {
+    let end = json!({ "type": "result", "subtype": "success", "is_error": false });
+    let ids = |events: &[ThreadEvent]| -> Vec<String> {
+        let id = |e: &ThreadEvent| if let ThreadEvent::ItemCompleted { item } = e { Some(item.id.0.clone()) } else { None };
+        events.iter().filter_map(id).collect()
+    };
+    let mut m = mapper();
+    for (id, output) in [("bg", json!({ "status": "async_launched" })), ("fg", Value::Null)] {
+        m.on_line(&assistant_tool_use(id, "Agent", json!({ "description": "d" })));
+        feed(&mut m, nested_tool_use(id, &format!("in-{id}")));
+        if !output.is_null() {
+            feed(&mut m, tool_result(id, json!("started"), false, output));
+        }
+    }
+    feed(&mut m, nested_tool_use("bg", "late"));
+    // Only what the turn itself waited for is cut.
+    assert_eq!(ids(&feed(&mut m, end)), ["fg", "in-fg"]);
+    let ev = feed(&mut m, tool_result("in-bg", json!("text"), false, Value::Null));
+    assert!(matches!(completed(&ev), ItemBody::ToolCall { is_error: false, .. }), "{ev:?}");
+    // What the subagent never finished ends with it.
+    let done = json!({ "type": "system", "subtype": "task_notification", "tool_use_id": "bg", "status": "completed" });
+    assert_eq!(ids(&feed(&mut m, done)), ["late", "bg"]);
+}
+
+#[test]
+fn task_tools_update_one_plan() {
+    let mut m = mapper();
+    let mut call = |n: u32, name: &str, input: Value, output: Value| {
+        let id = format!("t{n}");
+        let started = m.on_line(&assistant_tool_use(&id, name, input));
+        let content = json!(format!("Task #{n} created successfully"));
+        (started, feed(&mut m, tool_result(&id, content, false, output)))
+    };
+    let steps = |events: &[ThreadEvent]| -> Vec<(String, PlanStepStatus)> {
+        let ItemBody::Plan { steps } = completed(events) else { panic!("{events:?}") };
+        steps.iter().map(|s| (s.text.clone(), s.status)).collect()
+    };
+    let (started, ev) = call(1, "TaskCreate", json!({ "subject": "a", "description": "d" }), json!({ "task": { "id": "1" } }));
+    assert!(started.is_empty(), "{started:?}");
+    assert_eq!(steps(&ev), [("a".to_string(), PlanStepStatus::Pending)]);
+    // The id only in the text.
+    let (_, ev) = call(2, "TaskCreate", json!({ "subject": "b" }), Value::Null);
+    assert_eq!(steps(&ev).len(), 2);
+    let ThreadEvent::ItemCompleted { item } = &ev[0] else { unreachable!() };
+    assert_eq!(item.id.0, "local:plan");
+    let (_, ev) = call(3, "TaskUpdate", json!({ "taskId": "2", "status": "in_progress" }), json!({ "success": true }));
+    assert_eq!(steps(&ev)[1], ("b".to_string(), PlanStepStatus::InProgress));
+    let (_, ev) = call(4, "TaskUpdate", json!({ "taskId": "1", "status": "deleted" }), json!({ "success": true }));
+    assert_eq!(steps(&ev), [("b".to_string(), PlanStepStatus::InProgress)]);
+    // A task from before the process started, and a change that did not happen, show as calls.
+    let (started, ev) = call(5, "TaskUpdate", json!({ "taskId": "9", "status": "completed" }), json!({ "success": true }));
+    assert_eq!(started.len(), 1);
+    assert!(matches!(completed(&ev), ItemBody::ToolCall { .. }));
+    let (_, ev) = call(6, "TaskUpdate", json!({ "taskId": "2", "status": "completed" }), json!({ "success": false }));
+    assert!(matches!(completed(&ev), ItemBody::ToolCall { .. }));
+}
+
+#[test]
+fn a_resumed_process_shows_a_plan_only_of_a_whole_list() {
+    let create = |m: &mut ClaudeMapper, id: u32| {
+        let call = format!("t{id}");
+        let started = m.on_line(&assistant_tool_use(&call, "TaskCreate", json!({ "subject": "a" })));
+        (started.len(), feed(m, tool_result(&call, json!("created"), false, json!({ "task": { "id": id.to_string() } }))))
+    };
+    // Tasks 1 to 3 are from before.
+    let mut m = mapper();
+    m.resumed();
+    for (id, announced) in [(4, 0), (5, 1)] {
+        let (started, ev) = create(&mut m, id);
+        assert_eq!(started, announced);
+        assert!(matches!(completed(&ev), ItemBody::ToolCall { .. }), "{ev:?}");
+    }
+    // There were none.
+    let mut m = mapper();
+    m.resumed();
+    for id in [1, 2] {
+        let (_, ev) = create(&mut m, id);
+        assert!(matches!(completed(&ev), ItemBody::Plan { steps } if steps.len() == id as usize), "{ev:?}");
+    }
+}
+
 #[test]
 fn a_turn_end_closes_the_calls_an_interrupt_cut() {
     let mut m = mapper();

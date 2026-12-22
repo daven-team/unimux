@@ -114,7 +114,8 @@ export interface StartThreadRequest {
   worktree?: boolean;
 }
 
-export type ChatResult<T> = ({ ok: true } & T) | { ok: false; code: ChatErrorCode; message?: string };
+/** `key`: a message key that tells the user more than the code does. */
+export type ChatResult<T> = ({ ok: true } & T) | { ok: false; code: ChatErrorCode; message?: string; key?: string };
 
 export interface ThreadFilter {
   projectId?: string;

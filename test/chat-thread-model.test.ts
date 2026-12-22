@@ -56,6 +56,33 @@ describe('thread model', () => {
     expect(m.working).toBe(false);
   });
 
+  it('keeps the start of a long streaming message when only its end is sent again', () => {
+    const line = (n: number): string => `line ${n} of a long answer\n`;
+    const text = (from: number, to: number): string => Array.from({ length: to - from }, (_, i) => line(from + i)).join('');
+    const held = applyEvents(createThreadModel('t1'), [
+      { type: 'turnStarted', turnId: turn, origin: 'user' },
+      { type: 'itemStarted', item: msg('a1', '') },
+      { type: 'textDelta', itemId: 'a1', text: text(0, 100) },
+    ], vis);
+    const shown = (soFar: string): string[] => {
+      const item = msg('a1', soFar);
+      const live = applyEvents(held, [{ type: 'itemStarted', item }], vis);
+      const page = { threadId: 't1', events: [{ seq: 0, at: 1, event: { type: 'turnStarted' as const, turnId: turn, origin: 'user' as const } }, { seq: 1, at: 1, event: { type: 'itemStarted' as const, item } }], cursor: null, hasOlder: false };
+      const read = applyPage(held, page, 'tail');
+      return [live, read].map((m) => (m.entries.get('a1') as { item: { text: string } }).item.text);
+    };
+    // The service held only the end, with news and without; a page may be behind the stream.
+    expect(shown(text(60, 130))).toEqual([text(0, 130), text(0, 130)]);
+    expect(shown(text(60, 90))).toEqual([text(0, 90), text(0, 90)]);
+    // What lies between was never seen here, which shows.
+    const gap = `${text(0, 100)}\n\n[...]\n\n${text(120, 160)}`;
+    expect(shown(text(120, 160))).toEqual([gap, gap]);
+    // The whole text and the end replace what is held.
+    expect(shown(text(0, 120))).toEqual([text(0, 120), text(0, 120)]);
+    const ended = applyEvents(held, [{ type: 'itemCompleted', item: msg('a1', 'final', 2) }], vis);
+    expect(ended.entries.get('a1')).toMatchObject({ item: { text: 'final' } });
+  });
+
   it('drops the deltas of a background thread and marks it stale', () => {
     const m = applyEvents(createThreadModel('t1'), [
       { type: 'itemStarted', item: msg('a1', '') },

@@ -88,7 +88,7 @@ struct Shared {
     /// Lines over the length cap.
     skipped: AtomicU64,
     /// What the reader holds.
-    line_bytes: AtomicUsize,
+    line_bytes: Arc<AtomicUsize>,
 }
 
 impl Shared {
@@ -173,7 +173,7 @@ impl RpcPeer {
             next_id: AtomicU64::new(1),
             invalid: AtomicU64::new(0),
             skipped: AtomicU64::new(0),
-            line_bytes: AtomicUsize::new(0),
+            line_bytes: Arc::default(),
         });
         let (out, lines) = mpsc::unbounded_channel();
         let (events, incoming) = mpsc::unbounded_channel();
@@ -260,10 +260,9 @@ async fn write_lines<W: AsyncWrite + Unpin>(mut writer: W, mut lines: mpsc::Unbo
 }
 
 async fn read_lines<R: AsyncRead + Unpin>(reader: R, events: mpsc::UnboundedSender<Incoming>, shared: Arc<Shared>) {
-    let mut lines = LineReader::new(reader, MAX_LINE);
+    let mut lines = LineReader::with_gauge(reader, MAX_LINE, shared.line_bytes.clone());
     while let Some(Ok(line)) = lines.next_line().await {
         shared.skipped.store(lines.skipped(), Ordering::Relaxed);
-        shared.line_bytes.store(lines.buffered_bytes(), Ordering::Relaxed);
         if let Some(incoming) = shared.receive(&line) {
             let _ = events.send(incoming);
         }
@@ -295,6 +294,19 @@ mod tests {
         let (reader, writer) = split(ours);
         let (server_reader, server_writer) = split(theirs);
         (Client { writer, reader }, Server { lines: BufReader::new(server_reader).lines(), writer: server_writer })
+    }
+
+    #[tokio::test]
+    async fn a_line_that_is_still_coming_is_counted() {
+        let (client, mut server) = duplex_pair();
+        let (peer, _incoming) = RpcPeer::start(client.writer, client.reader);
+        server.writer.write_all(&[b'x'; 50_000]).await.unwrap();
+        let counted = async {
+            while peer.buffered_bytes() < 50_000 {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), counted).await.expect("the half line is counted");
     }
 
     impl Server {

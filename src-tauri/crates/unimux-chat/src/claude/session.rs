@@ -255,7 +255,7 @@ struct Shared {
     exit: Mutex<Option<Option<i32>>>,
     skipped: AtomicU64,
     /// What the reader of stdout holds.
-    line_bytes: AtomicUsize,
+    line_bytes: Arc<AtomicUsize>,
     /// The adapter ends the process: that is no event.
     stopping: AtomicBool,
 }
@@ -279,7 +279,7 @@ async fn write_lines(mut stdin: ChildStdin, mut lines: mpsc::UnboundedReceiver<S
 }
 
 async fn read_lines(stdout: ChildStdout, shared: Arc<Shared>, thread: ThreadId, events: Arc<dyn EventSink>) {
-    let mut lines = LineReader::new(stdout, MAX_LINE);
+    let mut lines = LineReader::with_gauge(stdout, MAX_LINE, shared.line_bytes.clone());
     while let Some(Ok(line)) = lines.next_line().await {
         let mapped = shared.mapper.lock().on_line(&line);
         for event in mapped {
@@ -297,7 +297,6 @@ async fn read_lines(stdout: ChildStdout, shared: Arc<Shared>, thread: ThreadId, 
             }
         }
         shared.skipped.store(lines.skipped(), Ordering::Relaxed);
-        shared.line_bytes.store(lines.buffered_bytes(), Ordering::Relaxed);
     }
     let code = {
         let mut process = shared.process.lock().await;
@@ -354,6 +353,7 @@ impl ProviderAdapter for ClaudeAdapter {
             // A minute more than the user has: the answer to a request that expired still reaches the CLI.
             let timeout_ms = (u64::from(self.deps.settings().approval_timeout_minutes) + 1) * 60_000;
             let (thread, cwd, model) = (spec.thread.clone(), spec.cwd.clone(), spec.model.clone());
+            let resumes = spec.resume.is_some();
             let dirs = self.dirs.clone();
             let spawned = tokio::task::spawn_blocking(move || spawn(&spec, &dirs, timeout_ms));
             let Spawned { child, session_id, totals, expired, command } = spawned.await.map_err(|e| failed(e.to_string()))??;
@@ -363,6 +363,9 @@ impl ProviderAdapter for ClaudeAdapter {
             }
             let mut mapper = ClaudeMapper::with_usage_mode(cwd, UsageMode::default());
             mapper.seed_usage_baseline(totals);
+            if resumes && !expired {
+                mapper.resumed();
+            }
             let (stdin, stdout, handle) = child.split();
             let shared = Arc::new(Shared {
                 mapper: Mutex::new(mapper),
@@ -370,7 +373,7 @@ impl ProviderAdapter for ClaudeAdapter {
                 turns: watch::Sender::new(Turns::default()),
                 exit: Mutex::new(None),
                 skipped: AtomicU64::new(0),
-                line_bytes: AtomicUsize::new(0),
+                line_bytes: Arc::default(),
                 stopping: AtomicBool::new(false),
             });
             let (lines, queued) = mpsc::unbounded_channel();

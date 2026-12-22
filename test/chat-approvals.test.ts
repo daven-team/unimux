@@ -207,6 +207,18 @@ describe('pending approval cards', () => {
     expect(card('r2').textContent).toContain('C:\\p\\b.ts');
   });
 
+  it('names the permissions the agent asks for in the language of the app', async () => {
+    const details = { access: { network: true, read: ['/etc/hosts'], write: ['/data', '/tmp'] }, reason: 'Save the report' };
+    await ask({ kind: 'permissions', summary: '/etc/hosts, /data, /tmp', details });
+    expect(card().querySelector('.chat-request__code')!.textContent).toBe('Network access\nRead: /etc/hosts\nWrite: /data, /tmp');
+    expect(card().textContent).toContain('Save the report');
+    await ask({ requestId: 'r2', kind: 'permissions', summary: '', details: { access: { network: true, read: [], write: [] }, reason: null } });
+    await done('r2', 'deny');
+    const row = rowsOf(chatWire().store(threadId).get()).at(-1)!;
+    await mounted!.rerender(React.createElement(ChatRowView, { threadId, row }));
+    expect(mounted!.container.querySelector('.chat-outcome')!.textContent).toBe('DeniedNetwork access');
+  });
+
   it('shows the input of a tool, at most 4,000 characters of it', async () => {
     await ask({ kind: 'tool', summary: 'unimux: grids', details: { tool: 'mcp__unimux__grids', input: { op: 'x'.repeat(9000) } } });
     expect(card().textContent).toContain('unimux: grids');

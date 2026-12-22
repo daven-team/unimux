@@ -234,6 +234,16 @@ async fn summary_scope_all_needs_a_user_started_caller() {
 }
 
 #[tokio::test]
+async fn a_running_thread_names_its_project() {
+    let lab = lab();
+    // The first call of a thread makes the chat service, as its session does in the app.
+    run_as(&lab, &actor(MINE), "usage", json!({ "action": "summary" })).await.unwrap();
+    assert_eq!(lab.bridge.thread_project(&actor(MINE)).as_deref(), Some("p"));
+    assert_eq!(lab.bridge.thread_project("thread:gone"), None);
+    assert_eq!(lab.bridge.thread_project("plain"), None);
+}
+
+#[tokio::test]
 async fn summary_rows_are_short_and_never_name_an_account() {
     let lab = lab();
     let summary = |by: &str| json!({ "action": "summary", "days": 7, "by": by });

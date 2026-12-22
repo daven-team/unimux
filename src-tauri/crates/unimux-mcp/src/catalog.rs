@@ -620,6 +620,9 @@ const WORKER_NOTE: &str = "You are a worker: you see your own tasks and inbox. L
 /// What a cell without a team role is told (1.2.8): the app tools, never the coordinator's delegation rules.
 pub const MEMBER_NOTE: &str = "You have no team role (no tasks, inbox or team tools). You have unimux app tools: use them when the user asks you to manage unimux itself (projects, grids, SSH, databases, git, notes, snippets, files). They act like the user's own clicks; unimux asks the user before removing, pushing or writing to servers, and never passes passwords or keys through MCP. Never start agents the user did not ask for.";
 
+/// What an Agent mode thread is told (1.3.0): it is no cell, so nothing here speaks of cells, roles or a disabled MCP.
+pub const AGENT_SESSION_NOTE: &str = "Unimux: you are an agent session in unimux Agent mode, not a terminal cell. You have no team role (no tasks, inbox or team tools). You have unimux app tools: use them when the user asks you to manage unimux itself (projects, grids, SSH, databases, git, notes, snippets, files). They act like the user's own clicks; unimux asks the user before removing, pushing or writing to servers, and never passes passwords or keys through MCP. Never start agents the user did not ask for.";
+
 /// Who the instructions are for: the cell, its name and its project's name as the state holds them (any JSON value).
 pub struct Who<'a> {
     pub cell: &'a str,

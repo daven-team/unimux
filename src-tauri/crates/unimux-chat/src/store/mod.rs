@@ -131,6 +131,8 @@ pub(crate) fn retry_transient<T>(mut op: impl FnMut() -> io::Result<T>) -> io::R
     for _ in 0..5 {
         match op() {
             Err(e) if unimux_core::atomic_write::is_transient(&e) => {
+                #[cfg(test)]
+                test_support::BEFORE_RETRY.with(|f| drop(f.borrow_mut().take()));
                 std::thread::sleep(Duration::from_millis(wait));
                 wait *= 2;
             }
@@ -147,6 +149,11 @@ pub(crate) fn is_live(status: ThreadStatus) -> bool {
 
 #[cfg(test)]
 pub(crate) mod test_support {
+    thread_local! {
+        /// Dropped on this thread by the first failed try of `retry_transient`, for example the lock that made it fail.
+        pub(crate) static BEFORE_RETRY: std::cell::RefCell<Option<std::fs::File>> = const { std::cell::RefCell::new(None) };
+    }
+
     use super::ChatDirs;
     use crate::adapter::PermissionLevel;
     use crate::event::{ChatItem, ItemBody, ThreadEvent, TitleSource};

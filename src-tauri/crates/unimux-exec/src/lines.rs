@@ -3,6 +3,8 @@
 //! counted instead of growing without bound.
 
 use std::io;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 
@@ -22,11 +24,20 @@ pub struct LineReader<R> {
     /// The current line went over `max_line`: its bytes are dropped up to the next `\n`.
     discarding: bool,
     skipped: u64,
+    /// What [`LineReader::buffered_bytes`] says, for others to read while a line is still coming.
+    gauge: Arc<AtomicUsize>,
 }
 
 impl<R: AsyncRead + Unpin> LineReader<R> {
     pub fn new(r: R, max_line: usize) -> Self {
-        Self { inner: BufReader::with_capacity(READ_BUFFER, r), max_line, buf: Vec::new(), discarding: false, skipped: 0 }
+        Self::with_gauge(r, max_line, Arc::default())
+    }
+
+    /// A reader that keeps `gauge` at its [`LineReader::buffered_bytes`].
+    pub fn with_gauge(r: R, max_line: usize, gauge: Arc<AtomicUsize>) -> Self {
+        gauge.store(READ_BUFFER, Ordering::Relaxed);
+        let inner = BufReader::with_capacity(READ_BUFFER, r);
+        Self { inner, max_line, buf: Vec::new(), discarding: false, skipped: 0, gauge }
     }
 
     /// Lines skipped because they were longer than the cap.
@@ -54,7 +65,7 @@ impl<R: AsyncRead + Unpin> LineReader<R> {
                 if self.buf.is_empty() {
                     return None;
                 }
-                return Some(Ok(decode(std::mem::take(&mut self.buf))));
+                return Some(Ok(self.take_line()));
             }
             let (chunk, end) = match available.iter().position(|&b| b == b'\n') {
                 Some(i) => (i, Some(i + 1)),
@@ -67,6 +78,7 @@ impl<R: AsyncRead + Unpin> LineReader<R> {
                 } else {
                     self.buf.extend_from_slice(&available[..chunk]);
                 }
+                self.gauge.store(READ_BUFFER + self.buf.capacity(), Ordering::Relaxed);
             }
             self.inner.consume(end.unwrap_or(chunk));
             if end.is_some() {
@@ -76,9 +88,14 @@ impl<R: AsyncRead + Unpin> LineReader<R> {
                     continue;
                 }
                 // The caller owns the line: no buffer of a long line stays behind in the reader.
-                return Some(Ok(decode(std::mem::take(&mut self.buf))));
+                return Some(Ok(self.take_line()));
             }
         }
+    }
+
+    fn take_line(&mut self) -> String {
+        self.gauge.store(READ_BUFFER, Ordering::Relaxed);
+        decode(std::mem::take(&mut self.buf))
     }
 }
 
@@ -116,6 +133,22 @@ mod tests {
         assert_eq!(r.skipped(), 1);
         assert!(r.buf.capacity() <= 1_024, "{}", r.buf.capacity());
         assert_eq!(r.buffered_bytes(), READ_BUFFER + r.buf.capacity());
+    }
+
+    #[tokio::test]
+    async fn the_gauge_counts_a_line_that_is_still_coming() {
+        use tokio::io::AsyncWriteExt;
+
+        let gauge = Arc::new(AtomicUsize::new(0));
+        let (mut w, r) = tokio::io::duplex(64 * 1024);
+        let mut r = LineReader::with_gauge(r, MAX_LINE, gauge.clone());
+        w.write_all(&[b'x'; 50_000]).await.unwrap();
+        assert!(tokio::time::timeout(std::time::Duration::from_millis(50), r.next_line()).await.is_err());
+        assert_eq!(gauge.load(Ordering::Relaxed), r.buffered_bytes());
+        assert!(r.buffered_bytes() >= 50_000);
+        w.write_all(b"\n").await.unwrap();
+        assert_eq!(r.next_line().await.unwrap().unwrap().len(), 50_000);
+        assert_eq!(gauge.load(Ordering::Relaxed), READ_BUFFER);
     }
 
     #[tokio::test]

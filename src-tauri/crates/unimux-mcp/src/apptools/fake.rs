@@ -32,6 +32,7 @@ pub struct FakeApp {
     runner: Arc<Mutex<Runner>>,
     changes: Arc<Mutex<Option<Changes>>>,
     describe: Arc<Mutex<Option<Describe>>>,
+    thread_project: Arc<Mutex<Option<String>>>,
 }
 
 impl Default for FakeApp {
@@ -51,6 +52,7 @@ impl FakeApp {
             runner: Arc::new(Mutex::new(runner)),
             changes: Arc::default(),
             describe: Arc::default(),
+            thread_project: Arc::default(),
         }
     }
     /// Which reads change something (`AppActions::changes`).
@@ -60,6 +62,10 @@ impl FakeApp {
     /// How the app names a change's target, or refuses it (`AppActions::describe`).
     pub fn describe_as(&self, f: impl Fn(&AppCall, ConfirmText) -> Result<ConfirmText, OpError> + Send + Sync + 'static) {
         *self.describe.lock() = Some(Arc::new(f));
+    }
+    /// The project of every Agent mode thread (`AppActions::thread_project`).
+    pub fn threads_in(&self, project: &str) {
+        *self.thread_project.lock() = Some(project.to_string());
     }
     /// What the user answers to every confirmation.
     pub fn allow(&self, yes: bool) {
@@ -112,6 +118,9 @@ impl AppActions for FakeApp {
     }
     fn changes(&self, def: &'static ActionDef, args: &Value) -> bool {
         self.changes.lock().as_ref().is_some_and(|f| f(&format!("{}.{}", def.group, def.action), args))
+    }
+    fn thread_project(&self, _actor: &str) -> Option<String> {
+        self.thread_project.lock().clone()
     }
     fn describe(
         &self,

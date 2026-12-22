@@ -120,6 +120,39 @@ function turnOfItemId(threadId: string, itemId: string): string | null {
   return itemId.startsWith(`${threadId}:`) && end > threadId.length ? itemId.slice(0, end) : null;
 }
 
+/** Marks a part of a streamed text this window never got. */
+const GAP = '\n\n[...]\n\n';
+
+/**
+ * A text that still streams, from what is held and what the service sends as "the text so far". The service keeps only the
+ * end of a long one, so what it sends may miss the start that is held.
+ */
+function joinStreamed(held: string, soFar: string): string {
+  if (soFar.startsWith(held) || held.startsWith(soFar)) return soFar;
+  const start = soFar.slice(0, 256);
+  for (let at = held.indexOf(start); at >= 0; at = held.indexOf(start, at + 1)) {
+    const rest = held.slice(at);
+    // A page may also be a little behind what is held: the parts after it are folded again.
+    if (soFar.startsWith(rest) || rest.startsWith(soFar)) return held.slice(0, at) + soFar;
+  }
+  return held + GAP + soFar;
+}
+
+/** `item` with the start of its text that only `before` has, while it streams. */
+function joinedItem(before: Entry | undefined, item: ChatItem): ChatItem {
+  if (item.endedAt !== null || before?.kind !== 'item' || !before.streaming) return item;
+  if (item.kind !== 'agentMessage' && item.kind !== 'reasoning') return item;
+  const held = before.item;
+  return held.kind === item.kind ? { ...item, text: joinStreamed(held.text, item.text) } : item;
+}
+
+/** The same for an entry of a page. */
+function joinedEntry(before: Entry | undefined, entry: Entry, version: number): Entry {
+  if (entry.kind !== 'item' || !entry.streaming) return entry;
+  const item = joinedItem(before, entry.item);
+  return item === entry.item ? entry : made({ ...entry, item }, version);
+}
+
 const plus = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : a + b);
 
 /** Two usage reports of one turn as one; `last` names the model. One unpriced part leaves the price unknown. */
@@ -222,7 +255,7 @@ class Draft {
         this.foldDelta(e, visible);
         return;
       case 'itemStarted':
-        this.put(e.item.id, { kind: 'item', item: e.item, streaming: !this.entries.has(turnKey(e.item.turnId)) });
+        this.put(e.item.id, { kind: 'item', item: joinedItem(this.entries.get(e.item.id), e.item), streaming: !this.entries.has(turnKey(e.item.turnId)) });
         break;
       case 'itemCompleted':
         this.foldEnd(e.item);
@@ -424,6 +457,7 @@ function replaceWithTail(m: Model, page: ThreadPage): Model {
   const draft = newestDraft(m, page);
   const { events, cursor } = page;
   const { order, entries, usage, outcomes, byEnd, notices, openTurn } = draft;
+  for (const [key, entry] of entries) entries.set(key, joinedEntry(m.entries.get(key), entry, draft.version));
   for (const [key, entry] of m.entries) {
     if (entry.kind === 'approval' && isPending(entry) && !entries.has(key) && !outcomes.has(entry.request.requestId)) entries.set(key, entry);
   }
@@ -552,7 +586,8 @@ function addNewest(m: Model, page: ThreadPage): Model {
       else entries.delete(key);
     } else if (entry.kind === 'item' && entry.streaming) {
       const runs = draft.working && draft.openTurn === entry.item.turnId;
-      entries.set(key, draft.entries.get(key) ?? (runs ? entry : made({ ...entry, streaming: false }, version)));
+      const newer = draft.entries.get(key);
+      entries.set(key, newer ? joinedEntry(entry, newer, version) : runs ? entry : made({ ...entry, streaming: false }, version));
     }
   }
   for (const key of added) entries.set(key, settled(draft.entries.get(key)!, memory.usage, outcomes, version));

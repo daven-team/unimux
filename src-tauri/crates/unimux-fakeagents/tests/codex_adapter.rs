@@ -345,6 +345,28 @@ async fn account_change_restarts_the_shared_host_once_idle() {
 }
 
 #[tokio::test]
+async fn the_models_are_listed_without_a_session() {
+    let h = Harness::codex("stream-text");
+    let codex = pid("codex");
+    // Asked for at once: one process tells both.
+    let (first, second) = tokio::join!(h.svc.models(&codex), h.svc.models(&codex));
+    assert_eq!(first.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["gpt-fake", "gpt-fake-mini"]);
+    assert_eq!(first, second);
+    assert_eq!(h.processes(), 1);
+    assert!(h.params("thread/start").is_empty());
+    // Another account may have others.
+    h.svc.account_changed(&codex);
+    assert_eq!(h.svc.models(&codex).await, first);
+    assert_eq!(h.processes(), 2);
+    // So may another gateway.
+    h.deps.set_env("OPENAI_BASE_URL", "https://gw.example/v1");
+    for _ in 0..2 {
+        assert_eq!(h.svc.models(&codex).await, first);
+        assert_eq!(h.processes(), 3);
+    }
+}
+
+#[tokio::test]
 async fn a_process_that_still_runs_is_found_after_the_one_of_a_resumed_thread_ended() {
     let h = Harness::codex("slow-stream");
     let (a, b, c) = (h.thread().await, h.thread().await, h.thread().await);

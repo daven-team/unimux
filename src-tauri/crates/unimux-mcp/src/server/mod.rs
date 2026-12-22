@@ -47,7 +47,7 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 use body::{Release, Resp, empty, json_error};
 use tasks::TaskEntry;
 
-use crate::approval::APPROVAL_TOOL;
+use crate::approval::{APPROVAL_TOOL, thread_of};
 use crate::elicit::{ElicitAnswer, elicit_answer};
 use crate::jsonrpc::{
     cancelled_params_ok, error, form_elicitation, id_key, is_initialize, is_request, issues_message, js_number, mcp_error,
@@ -57,6 +57,12 @@ use crate::surrogate_ids;
 use crate::tools::{CallCtx, CallError, EXPIRED, Elicit, MAX_RESULT_CHARS, Progress, ToolHost, cap_result, error_content};
 
 pub const MAX_BODY: usize = 256 * 1024;
+/// The body limit of an Agent mode thread: an approval call carries the whole input of the tool it asks about (a file to
+/// write).
+pub const MAX_THREAD_BODY: usize = 4 * 1024 * 1024;
+/// Open requests of one Agent mode thread, its waiting approval calls included. They hold no request slot, so only this
+/// stops a client that runs wild.
+pub const MAX_OPEN_PER_THREAD: usize = 128;
 /// Sessions (clients that can answer elicitations) per token and in total; the oldest of a token is closed for a new one.
 pub const MAX_SESSIONS_PER_TOKEN: usize = 4;
 pub const MAX_SESSIONS: usize = 256;
@@ -89,7 +95,7 @@ pub struct Config {
     pub progress_every: Duration,
     /// Per-token request budget: burst, refill per second. None disables it (benchmarks, the wire driver).
     pub rate: Option<(f64, f64)>,
-    /// Simultaneous requests per token (a waiting agent holds one).
+    /// Simultaneous requests per token (a waiting agent holds one; an approval call of an Agent mode thread holds none).
     pub max_in_flight_per_token: usize,
     /// Simultaneous stateless requests in total.
     pub max_in_flight: usize,
@@ -188,6 +194,15 @@ struct Running {
     shutdown: CancellationToken,
 }
 
+/// The running requests of a token.
+#[derive(Default)]
+struct InFlight {
+    /// All of them.
+    open: usize,
+    /// Those that hold a slot of `Config::max_in_flight_per_token`.
+    slots: usize,
+}
+
 #[derive(Default)]
 struct Inner {
     running: Option<Running>,
@@ -198,7 +213,7 @@ struct Inner {
     token_of: Vec<(String, String)>,
     /// Revoking a token cancels this; every request, session and task of the token is a child of it.
     token_cancel: HashMap<String, CancellationToken>,
-    in_flight: HashMap<String, usize>,
+    in_flight: HashMap<String, InFlight>,
     stateless_in_flight: usize,
     /// token -> (tokens left, last refill time in ms).
     buckets: HashMap<String, (f64, f64)>,
@@ -667,23 +682,32 @@ async fn handle(shared: Arc<Shared>, port: u16, req: Request<Incoming>) -> Resp 
     if req.method() != Method::POST {
         return body::method_not_allowed();
     }
+    // Whether a thread's request is an approval call, which needs no slot, is known once its body is read.
+    let is_thread = thread_of(&cell).is_some();
     // Cheap concurrency checks first, so a rejected request does not also spend rate budget.
     {
         let mut inner = shared.inner.lock();
-        let in_flight = inner.in_flight.get(&token).copied().unwrap_or(0);
-        let busy = in_flight >= shared.cfg.max_in_flight_per_token || inner.stateless_in_flight >= shared.cfg.max_in_flight;
+        let busy = if is_thread {
+            inner.in_flight.get(&token).is_some_and(|n| n.open >= MAX_OPEN_PER_THREAD)
+        } else {
+            no_slot(&inner, &shared.cfg, &token)
+        };
         if busy || !allow(&mut inner, &shared.cfg, &token) {
             return body::too_many();
         }
-        inner.in_flight.insert(token.clone(), in_flight + 1);
+        let running = inner.in_flight.entry(token.clone()).or_default();
+        running.open += 1;
+        running.slots += usize::from(!is_thread);
     }
     let abort = token_cancel.child_token();
-    let mut release = Release { shared: shared.clone(), token: token.clone(), stateless: false, abort: abort.clone() };
+    let mut release =
+        Release { shared: shared.clone(), token: token.clone(), slot: !is_thread, stateless: false, abort: abort.clone() };
     // Hyper drops this future when the client goes away before the answer: the guard aborts the running call. An SSE answer
     // disarms it (the Release guard in the body takes over).
     let guard = abort.clone().drop_guard();
 
-    let raw = match read_body(req.into_body(), started + shared.cfg.request_timeout).await {
+    let max_body = if is_thread { MAX_THREAD_BODY } else { MAX_BODY };
+    let raw = match read_body(req.into_body(), max_body, started + shared.cfg.request_timeout).await {
         BodyRead::Ok(raw) => raw,
         BodyRead::TooLarge => return json_error(StatusCode::PAYLOAD_TOO_LARGE, -32000, "Request body too large."),
         BodyRead::Timeout => return body::request_timeout(),
@@ -699,6 +723,20 @@ async fn handle(shared: Arc<Shared>, port: u16, req: Request<Incoming>) -> Resp 
         match &mut body {
             Value::Array(items) => items.iter_mut().for_each(surrogate_ids::restore_message),
             other => surrogate_ids::restore_message(other),
+        }
+    }
+
+    // The user answers approval calls whenever they like: a slot held that long would refuse the next card, and the CLI would
+    // deny its tool without a question.
+    let waits_for_user = is_thread && only_approvals(&body);
+    if is_thread && !waits_for_user {
+        let mut inner = shared.inner.lock();
+        if no_slot(&inner, &shared.cfg, &token) {
+            return body::too_many();
+        }
+        if let Some(running) = inner.in_flight.get_mut(&token) {
+            running.slots += 1;
+            release.slot = true;
         }
     }
 
@@ -718,10 +756,25 @@ async fn handle(shared: Arc<Shared>, port: u16, req: Request<Incoming>) -> Resp 
         }
         return transport(&shared, &headers, body, Mode::NewSession { token, cell, token_cancel }, release, guard).await;
     }
-    shared.inner.lock().stateless_in_flight += 1;
-    release.stateless = true;
+    if !waits_for_user {
+        shared.inner.lock().stateless_in_flight += 1;
+        release.stateless = true;
+    }
     let json_mode = !wants_progress(&body, header_str(&headers, "accept"));
     transport(&shared, &headers, body, Mode::Stateless { token, cell, json: json_mode }, release, guard).await
+}
+
+/// The limits of requests that run at once leave no room for one more of the token.
+fn no_slot(inner: &Inner, cfg: &Config, token: &str) -> bool {
+    let slots = inner.in_flight.get(token).map_or(0, |n| n.slots);
+    slots >= cfg.max_in_flight_per_token || inner.stateless_in_flight >= cfg.max_in_flight
+}
+
+/// A body with nothing but calls of the `approval` tool.
+fn only_approvals(body: &Value) -> bool {
+    let messages = messages_of(body);
+    let approval = |m: &&Value| m["method"] == "tools/call" && m["params"]["name"] == APPROVAL_TOOL;
+    !messages.is_empty() && messages.iter().all(approval)
 }
 
 enum BodyRead {
@@ -731,7 +784,7 @@ enum BodyRead {
 }
 
 /// The body as bytes; a larger one is still read to the end, so the 413 reaches the client (as 1.1.4).
-async fn read_body(mut body: Incoming, deadline: tokio::time::Instant) -> BodyRead {
+async fn read_body(mut body: Incoming, max: usize, deadline: tokio::time::Instant) -> BodyRead {
     let mut out = Vec::new();
     let mut size = 0usize;
     loop {
@@ -743,12 +796,12 @@ async fn read_body(mut body: Incoming, deadline: tokio::time::Instant) -> BodyRe
         };
         if let Ok(data) = frame.into_data() {
             size += data.len();
-            if size <= MAX_BODY {
+            if size <= max {
                 out.extend_from_slice(&data);
             }
         }
     }
-    if size > MAX_BODY { BodyRead::TooLarge } else { BodyRead::Ok(out) }
+    if size > max { BodyRead::TooLarge } else { BodyRead::Ok(out) }
 }
 
 enum Mode {

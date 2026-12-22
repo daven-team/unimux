@@ -6,8 +6,9 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use super::*;
-use crate::adapter::{AdapterCaps, ApprovalDecision, ChatErrorCode, PermissionLevel, SendMode};
+use crate::adapter::{AdapterCaps, ApprovalDecision, ChatErrorCode, McpGrant, PermissionLevel, SendMode};
 use crate::event::{FailKind, SessionEndReason, ThreadEvent, TurnOrigin, TurnStatus};
+use crate::ids::ThreadId;
 use crate::notices;
 use crate::testing::{FakeDeps, ScriptStep, command_request, harness, harness_deps, harness_with, input, pid};
 use crate::thread::{StartThreadRequest, ThreadFilter, ThreadStatus};
@@ -124,6 +125,31 @@ async fn a_process_that_dies_on_a_queued_message_leaves_the_rest_of_the_queue() 
     h.svc.send(&t.id, input("five"), SendMode::Queue).await.unwrap();
     h.settle().await;
     assert_eq!(h.calls()[3..], ["start:resume=s1", "send:queue:three", "send:queue:four", "send:queue:five"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_message_sent_before_the_death_is_reported_goes_to_a_new_process() {
+    let h = harness(AdapterCaps::all());
+    h.factory.set_session_id("s1");
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    h.factory.push_turn(vec![ScriptStep::DieOnSend]);
+    let t = h.started_thread().await;
+    for text in ["one", "two", "three"] {
+        h.svc.send(&t.id, input(text), SendMode::Queue).await.unwrap();
+    }
+    h.settle().await;
+    h.factory.release_hold(TurnStatus::Completed);
+    // The fake reports its end 50 ms after the failed send.
+    h.settle_for(Duration::from_millis(10)).await;
+    assert_eq!(h.calls().last().unwrap(), "send:queue:two");
+    h.svc.send(&t.id, input("four"), SendMode::Queue).await.unwrap();
+    h.settle_for(Duration::from_secs(1)).await;
+    assert_eq!(h.calls()[3..], ["stop", "start:resume=s1", "send:queue:three", "send:queue:four"]);
+    let events = h.events(&t.id);
+    let failed = |e: &&ThreadEvent| matches!(e, ThreadEvent::TurnEnded { status: TurnStatus::Failed { .. }, .. });
+    assert_eq!(events.iter().filter(failed).count(), 1);
+    assert_eq!(notice_keys(&events).into_iter().map(|(k, _)| k).collect::<Vec<_>>(), [notices::CRASHED]);
+    assert_eq!(h.thread(&t.id).status, ThreadStatus::Idle);
 }
 
 #[tokio::test(start_paused = true)]
@@ -437,4 +463,32 @@ async fn a_provider_that_asks_nobody_runs_with_full_access_and_says_so() {
     let agent = StartThreadRequest { origin: Some(TurnOrigin::Agent), ..request("pi") };
     assert_eq!(h.svc.start(agent).await.unwrap_err().code, ChatErrorCode::Refused);
     assert_eq!(h.svc.list(&ThreadFilter::default()).len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn claude_says_that_it_cannot_ask_while_the_mcp_server_is_down() {
+    let grant = |url: &'static str| move |_: &ThreadId| McpGrant { url: url.into(), token: "tok".into(), servers: Vec::new() };
+    let cases = [
+        ("claude", PermissionLevel::Ask, "", true),
+        ("claude", PermissionLevel::Auto, "", true),
+        ("claude", PermissionLevel::Full, "", false),
+        ("claude", PermissionLevel::Ask, "http://127.0.0.1:1/mcp", false),
+        // Codex asks on its own connection.
+        ("codex", PermissionLevel::Ask, "", false),
+    ];
+    for (provider, level, url, warned) in cases {
+        let h = harness_deps(FakeDeps::default().with_mcp(grant(url)), AdapterCaps::all());
+        let request = StartThreadRequest {
+            project_id: "p1".into(),
+            provider: Some(pid(provider)),
+            permission: Some(level),
+            initial_message: Some(input("go")),
+            ..Default::default()
+        };
+        let t = h.svc.start(request).await.unwrap();
+        h.settle().await;
+        let keys: Vec<String> = notice_keys(&h.events(&t.id)).into_iter().map(|(key, _)| key).collect();
+        let expected: &[&str] = if warned { &[notices::CANNOT_ASK] } else { &[] };
+        assert_eq!(keys, expected, "{provider} {level:?} {url}");
+    }
 }

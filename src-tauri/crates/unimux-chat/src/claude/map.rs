@@ -13,7 +13,7 @@ use unimux_core::time::now_ms;
 use unimux_core::usage::TokenCounts;
 use unimux_providers::ProviderId;
 
-use super::shapes::{self, Assistant, Block, Edit, FileOutput, Frame, StreamEvent, TextKind, Tool, ToolResult};
+use super::shapes::{self, Assistant, Block, Edit, FileOutput, Frame, StreamEvent, TaskChange, TextKind, Tool, ToolResult};
 use crate::adapter::{AdapterCaps, AttachmentKind, ChatError, ChatErrorCode, UserInput};
 use crate::diff;
 use crate::event::*;
@@ -78,6 +78,24 @@ struct OpenCall {
     item: ChatItem,
     /// A subagent that goes on after its call returned.
     background: bool,
+    /// The call of the subagent that made this one.
+    parent: Option<String>,
+    /// What it does to the task list; such a call shows only as the plan.
+    task: Option<TaskChange>,
+}
+
+/// Whether `call` was made inside a subagent, at any depth, that `is` accepts.
+fn is_inside(calls: &[OpenCall], call: &OpenCall, is: impl Fn(&OpenCall) -> bool) -> bool {
+    let mut parent = call.parent.as_deref();
+    // A chain cannot be longer than the calls it goes through.
+    for _ in calls {
+        let Some(of) = parent.and_then(|id| calls.iter().find(|c| c.item.id.0 == id)) else { return false };
+        if is(of) {
+            return true;
+        }
+        parent = of.parent.as_deref();
+    }
+    false
 }
 
 /// Turns the stdout of one Claude process into events.
@@ -91,6 +109,10 @@ pub struct ClaudeMapper {
     message: String,
     blocks: Vec<TextBlock>,
     calls: Vec<OpenCall>,
+    /// The task list of the main session, by task id.
+    tasks: Vec<(String, PlanStep)>,
+    /// Whether `tasks` is the whole list; `None` in a resumed process until its first new task tells.
+    whole_list: Option<bool>,
     /// The kind of the turn's failed API request.
     api_error: Option<String>,
     /// Set by a `result`: who starts the next turn when the actor did not.
@@ -114,11 +136,18 @@ impl ClaudeMapper {
             message: String::new(),
             blocks: Vec::new(),
             calls: Vec::new(),
+            tasks: Vec::new(),
+            whole_list: Some(true),
             api_error: None,
             next_origin: None,
             limits: Vec::new(),
             unknown: BTreeMap::new(),
         }
+    }
+
+    /// The process resumes a session, which may have tasks from before.
+    pub fn resumed(&mut self) {
+        self.whole_list = None;
     }
 
     /// The totals a resumed process goes on from.
@@ -135,9 +164,10 @@ impl ClaudeMapper {
         &self.unknown
     }
 
-    /// The bytes of the tool calls that wait for their result.
+    /// The bytes of the tool calls that wait for their result and of the task list.
     pub fn buffered_bytes(&self) -> usize {
-        self.calls.iter().map(|c| c.tool.capacity() + footprint::item(&c.item)).sum()
+        let calls: usize = self.calls.iter().map(|c| c.tool.capacity() + footprint::item(&c.item)).sum();
+        calls + self.tasks.iter().map(|(id, step)| id.capacity() + step.text.capacity()).sum::<usize>()
     }
 
     fn count(&mut self, name: &str) {
@@ -241,7 +271,8 @@ impl ClaudeMapper {
     }
 
     fn on_assistant(&mut self, message: Assistant) -> Vec<ThreadEvent> {
-        if !message.nested {
+        let nested = message.parent.is_some();
+        if !nested {
             if let Some(kind) = message.error {
                 // The CLI's own text for a failed request: the turn ends with it.
                 self.api_error = Some(kind.to_string());
@@ -253,16 +284,20 @@ impl ClaudeMapper {
         for block in &message.blocks {
             match *block {
                 // What a subagent says stays inside it: its card shows the task, the main session the outcome.
-                Block::Text { .. } if message.nested => {}
+                Block::Text { .. } if nested => {}
                 Block::Text { kind, text } => out.extend(self.finish_text(kind, text)),
                 Block::ToolUse { id, name, input } => {
-                    if !message.nested {
+                    if !nested {
                         self.take_block(None);
                     }
                     if !self.calls.iter().any(|c| c.item.id.0 == id) {
                         let item = item(ItemId(id.to_string()), now_ms(), self.call_body(name, input));
-                        self.calls.push(OpenCall { tool: name.to_string(), item: item.clone(), background: false });
-                        out.push(ThreadEvent::ItemStarted { item });
+                        let task = shapes::task_change(name, input).filter(|change| !nested && self.knows(change));
+                        if task.is_none() {
+                            out.push(ThreadEvent::ItemStarted { item: item.clone() });
+                        }
+                        let parent = message.parent.map(str::to_string);
+                        self.calls.push(OpenCall { tool: name.to_string(), item, background: false, parent, task });
                     }
                 }
                 Block::Quiet => {
@@ -339,13 +374,70 @@ impl ClaudeMapper {
             self.calls[at].background = true;
             return None;
         }
-        Some(finish_call(self.calls.remove(at), result))
+        let call = self.calls.remove(at);
+        Some(self.change_tasks(&call, result).unwrap_or_else(|| finish_call(call, result)))
+    }
+
+    /// Whether `change` can show as a plan: a resumed process does not know the older tasks, and a plan with a part of the
+    /// list would tell a lie.
+    fn knows(&self, change: &TaskChange) -> bool {
+        match change {
+            TaskChange::Add { .. } => self.whole_list != Some(false),
+            TaskChange::Set { id, .. } | TaskChange::Remove { id } => self.tasks.iter().any(|(known, _)| known == id),
+        }
+    }
+
+    /// The plan after a call of the task tools that worked: one card per turn, which every change updates.
+    fn change_tasks(&mut self, call: &OpenCall, result: &ToolResult) -> Option<ThreadEvent> {
+        let change = call.task.as_ref().filter(|_| !result.is_error && result.output["success"] != false)?;
+        match change {
+            TaskChange::Add { text } => {
+                let id = shapes::created_task(result)?;
+                // The ids count from 1: a later one follows tasks this process has not seen.
+                if !*self.whole_list.get_or_insert(id == "1") {
+                    return None;
+                }
+                let step = PlanStep { text: text.clone(), status: PlanStepStatus::Pending };
+                self.tasks.push((id.to_string(), step));
+            }
+            TaskChange::Set { id, text, status } => {
+                let (_, step) = self.tasks.iter_mut().find(|(known, _)| known == id)?;
+                step.text = text.clone().unwrap_or_else(|| std::mem::take(&mut step.text));
+                step.status = status.unwrap_or(step.status);
+            }
+            TaskChange::Remove { id } => self.tasks.retain(|(known, _)| known != id),
+        }
+        let steps = self.tasks.iter().map(|(_, step)| step.clone()).collect();
+        let mut plan = item(ItemId("local:plan".into()), call.item.started_at, ItemBody::Plan { steps });
+        plan.ended_at = Some(now_ms());
+        Some(ThreadEvent::ItemCompleted { item: plan })
     }
 
     fn on_task_ended(&mut self, tool_use_id: &str, failed: bool) -> Vec<ThreadEvent> {
-        let Some(at) = self.calls.iter().position(|c| c.background && c.item.id.0 == tool_use_id) else { return Vec::new() };
+        let is_ended = |c: &OpenCall| c.item.id.0 == tool_use_id;
+        if !self.calls.iter().any(|c| c.background && is_ended(c)) {
+            return Vec::new();
+        }
+        // Its open calls end with it, unless a subagent it started goes on.
+        let left = |c: &OpenCall| {
+            is_inside(&self.calls, c, is_ended)
+                && !c.background
+                && !is_inside(&self.calls, c, |of| of.background && !is_ended(of))
+        };
+        let cut: Vec<bool> = self.calls.iter().map(left).collect();
+        let mut out = self.cut_calls(&cut);
         let result = ToolResult { id: tool_use_id, content: String::new(), is_error: failed, output: &Value::Null };
-        vec![finish_call(self.calls.remove(at), &result)]
+        let ended = self.calls.iter().position(is_ended).map(|at| self.calls.remove(at));
+        out.extend(ended.map(|call| finish_call(call, &result)));
+        out
+    }
+
+    /// Fails the calls marked in `cut`: they never get a result.
+    fn cut_calls(&mut self, cut: &[bool]) -> Vec<ThreadEvent> {
+        let no_result = ToolResult { id: "", content: String::new(), is_error: true, output: &Value::Null };
+        let (gone, open): (Vec<_>, Vec<_>) = std::mem::take(&mut self.calls).into_iter().zip(cut).partition(|(_, cut)| **cut);
+        self.calls = open.into_iter().map(|(call, _)| call).collect();
+        gone.into_iter().map(|(call, _)| finish_call(call, &no_result)).collect()
     }
 
     fn on_limit(&mut self, info: &Value) -> Vec<ThreadEvent> {
@@ -360,11 +452,10 @@ impl ClaudeMapper {
     }
 
     fn on_result(&mut self, result: &Value) -> Vec<ThreadEvent> {
-        // Calls an interrupt or an error cut never get a result.
-        let (running, cut): (Vec<_>, Vec<_>) = std::mem::take(&mut self.calls).into_iter().partition(|c| c.background);
-        self.calls = running;
-        let no_result = ToolResult { id: "", content: String::new(), is_error: true, output: &Value::Null };
-        let mut out: Vec<ThreadEvent> = cut.into_iter().map(|c| finish_call(c, &no_result)).collect();
+        // What an interrupt or an error cut; a background subagent and its calls go on.
+        let cut = |c: &OpenCall| !c.background && !is_inside(&self.calls, c, |of| of.background);
+        let cut: Vec<bool> = self.calls.iter().map(cut).collect();
+        let mut out = self.cut_calls(&cut);
 
         let (usage, reset) = usage_events(result, &mut self.totals, self.mode);
         if reset {

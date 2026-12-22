@@ -37,7 +37,8 @@ pub enum UsageSource {
 /// The rules of one agent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AcpFlavor {
-    /// `session/load` errors that mean the agent forgot the session: the thread goes on in a new one.
+    /// `session/load` errors that mean the agent forgot the session: the thread goes on in a new one. By default the code ACP
+    /// has for it (-32002).
     pub lost_session_codes: &'static [i64],
     /// A session that offers an empty model list belongs to nobody who is signed in.
     pub signed_out_when_no_models: bool,
@@ -52,7 +53,7 @@ pub struct AcpFlavor {
 }
 
 const DEFAULT: AcpFlavor = AcpFlavor {
-    lost_session_codes: &[],
+    lost_session_codes: &[-32002],
     signed_out_when_no_models: false,
     auth_recheck: &[],
     steer: SteerSupport::None,
@@ -73,7 +74,6 @@ pub fn flavor_for(provider: &str) -> AcpFlavor {
         "cursor" => AcpFlavor { trust_error: Some("workspace trust"), ..DEFAULT },
         "grok" => AcpFlavor { usage: UsageSource::XaiBilling, ext_limits: Some("_x.ai/billing"), ..DEFAULT },
         "gemini" | "antigravity" => AcpFlavor { signed_out_when_no_models: true, auth_recheck: OFFLINE_RECHECK, ..DEFAULT },
-        "cline" => AcpFlavor { lost_session_codes: &[-32002], ..DEFAULT },
         // It says more in `data.errorKind`, whose values are not documented: the code decides.
         "devin" => AcpFlavor { lost_session_codes: &[-32016], ..DEFAULT },
         _ => DEFAULT,
@@ -141,6 +141,7 @@ mod tests {
     #[test]
     fn flavors_follow_the_provider_table() {
         assert_eq!(flavor_for("cline").lost_session_codes, &[-32002]);
+        assert_eq!(flavor_for("custom-foo").lost_session_codes, &[-32002]);
         assert_eq!(flavor_for("devin").lost_session_codes, &[-32016]);
         assert_eq!(flavor_for("grok").ext_limits, Some("_x.ai/billing"));
         assert!(flavor_for("gemini").signed_out_when_no_models);

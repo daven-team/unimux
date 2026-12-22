@@ -102,6 +102,13 @@ async fn service_errors_are_results_and_wrong_arguments_are_rejected() {
     assert_eq!(router.invoke_json("chat:send", vec![json!("gone")]).await.unwrap_err().code(), "MC_BAD_ARGS");
 }
 
+#[test]
+fn a_failure_with_a_message_key_passes_it_on() {
+    let error = ChatError::new(unimux_chat::ChatErrorCode::CapReached, "full");
+    assert_eq!(chat_result(Err(error.clone())), json!({ "ok": false, "code": "capReached", "message": "full" }));
+    assert_eq!(chat_result(Err(error.with_key("k")))["key"], "k");
+}
+
 /// Grids of the project `p1` with `cells`.
 fn seed_cells(ctx: &AppContext, cells: Value) {
     let seed = |state: &Value| {

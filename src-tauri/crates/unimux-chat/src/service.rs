@@ -30,12 +30,13 @@ use crate::adapter::{ApprovalDecision, ChatError, ChatErrorCode, McpGrant, Permi
 use crate::approvals::ApprovalBroker;
 use crate::caps::{LiveCounts, SessionOwner};
 use crate::claude::approval as tool_approval;
+use crate::codex::session as codex;
 use crate::event::{ApprovalOutcome, ChatItem, LimitWindow, NoticeLevel, QueuedMessage, ThreadEvent, TitleSource, TurnOrigin};
 use crate::factory::{AdapterContext, AdapterFactory, DefaultAdapters};
 use crate::handoff::{
     AdoptRequest, BranchPlan, PendingBranch, TerminalHandoff, branch_plan, branch_point, hand_over_allowed, handoff_packet,
 };
-use crate::hosts::HostPools;
+use crate::hosts::{HostPools, env_hash};
 use crate::ids::{ItemId, RequestId, ThreadId};
 use crate::notices;
 use crate::policy::{self, CapPick, IDLE_SWEEP_EVERY, LiveSessions, LiveState, PolicyState};
@@ -141,6 +142,18 @@ pub(crate) struct Shared {
     diag: Mutex<HashMap<ThreadId, DiagState>>,
     /// `shutdown` began: no session starts any more.
     pub shutting_down: AtomicBool,
+    codex_models: Mutex<ModelLists>,
+    /// Held while a process starts only to list its models.
+    listing: tokio::sync::Mutex<()>,
+}
+
+/// The model lists as last read, by provider.
+#[derive(Default)]
+struct ModelLists {
+    /// With the hash of the env they were read with: another gateway or key has its own.
+    lists: HashMap<String, (u64, Vec<ModelInfo>)>,
+    /// Counts the account changes: a list asked for before one is not kept after it.
+    account: u64,
 }
 
 /// A thread that `start` is making and the index does not hold yet.
@@ -205,6 +218,30 @@ impl Shared {
     /// Takes the place of the new thread `id` under the open limits of `agent_ref`. Held until the index has the thread.
     fn take_place(&self, id: &ThreadId, agent_ref: &str, by_agent: bool) -> Result<StartPlace<'_>, ChatError> {
         let mut starting = self.starting.lock();
+        self.check_open(&starting, agent_ref, by_agent)?;
+        starting.push(Starting { id: id.clone(), agent_ref: agent_ref.to_string(), by_agent });
+        Ok(StartPlace { shared: self, id: id.clone() })
+    }
+
+    /// Brings an archived thread back when its agent may have one more open.
+    fn reopen(&self, thread: &ThreadId) -> Result<(), ChatError> {
+        // Held over the change: threads brought back at the same time count each other.
+        let starting = self.starting.lock();
+        let known = self.index.get(thread).ok_or_else(|| unknown_thread(thread))?;
+        if known.archived {
+            self.check_open(&starting, &known.agent_ref, false)?;
+        }
+        let now = self.deps.now_ms();
+        self.index.update(thread, |t| {
+            t.archived = false;
+            t.updated_at = now;
+        });
+        self.index.schedule_save();
+        Ok(())
+    }
+
+    /// Whether `agent_ref` may have one more open thread besides the ones of the index and `starting`.
+    fn check_open(&self, starting: &[Starting], agent_ref: &str, by_agent: bool) -> Result<(), ChatError> {
         let threads = self.index.all();
         let mut facts: Vec<ThreadFacts> = threads.iter().map(ThreadFacts::from).collect();
         let indexed: HashSet<&str> = facts.iter().map(|f| f.id).collect();
@@ -217,15 +254,58 @@ impl Shared {
             busy: true,
             title_source: TitleSource::Auto,
         }));
-        check_open_limit(&facts, agent_ref, by_agent).map_err(|code| {
-            let message = match code {
-                ChatErrorCode::CapReached => format!("the agent already has {MAX_OPEN_PER_AGENT} open threads"),
-                _ => format!("the agent already has {MAX_OPEN_AGENT_STARTED} open threads that agents started"),
-            };
-            ChatError::new(code, message)
-        })?;
-        starting.push(Starting { id: id.clone(), agent_ref: agent_ref.to_string(), by_agent });
-        Ok(StartPlace { shared: self, id: id.clone() })
+        check_open_limit(&facts, agent_ref, by_agent).map_err(|code| match code {
+            ChatErrorCode::CapReached => ChatError::new(code, format!("the agent already has {MAX_OPEN_PER_AGENT} open threads"))
+                .with_key(notices::OPEN_THREADS),
+            _ => ChatError::new(code, format!("the agent already has {MAX_OPEN_AGENT_STARTED} open threads that agents started")),
+        })
+    }
+
+    /// The env of a process of `provider`, with the home of its main account.
+    pub fn provider_env(&self, provider: &ProviderId, descriptor: Option<&ProviderDescriptor>) -> Vec<(String, String)> {
+        let mut env = self.deps.spawn_env(provider);
+        if let Some(name) = descriptor.and_then(|d| d.account_home_env.clone())
+            && let Some(home) = self.deps.account_home(provider)
+        {
+            env.retain(|(k, _)| *k != name);
+            env.push((name, home.to_string_lossy().into_owned()));
+        }
+        env
+    }
+
+    /// The models Codex offers: from a live process, else as last read, else from a process started for the list.
+    async fn codex_models(&self, provider: &ProviderId) -> Vec<ModelInfo> {
+        let id = provider.as_str();
+        let account = self.codex_models.lock().account;
+        let descriptor = self.deps.descriptor(provider);
+        let env = self.provider_env(provider, descriptor.as_ref());
+        let hash = env_hash(&env);
+        let keep = |list: Vec<ModelInfo>| {
+            let mut known = self.codex_models.lock();
+            if !list.is_empty() && known.account == account {
+                known.lists.insert(id.to_string(), (hash, list.clone()));
+            }
+            list
+        };
+        let (live, same_env) = codex::models(&self.pools, id, hash).await;
+        if !live.is_empty() {
+            return if same_env { keep(live) } else { live };
+        }
+        let _one = self.listing.lock().await;
+        if let Some((of, list)) = self.codex_models.lock().lists.get(id)
+            && *of == hash
+        {
+            return list.clone();
+        }
+        let (Some(descriptor), Some(binary)) = (descriptor, self.deps.provider_binary(provider)) else {
+            return Vec::new();
+        };
+        let version = self.deps.provider_version(provider);
+        let allowed = policy::version_gate(Some(&descriptor), version.as_deref(), &self.deps.blocklist()).is_ok();
+        if !allowed || self.shutting_down.load(Ordering::SeqCst) {
+            return Vec::new();
+        }
+        keep(codex::models_of_new(&descriptor, provider, binary, env, &self.data_dir).await)
     }
 
     /// Archives the threads not used for `archiveAfterDays`; they keep the time of their last use.
@@ -459,6 +539,8 @@ impl ChatService {
                 policy: Mutex::new(PolicyState::default()),
                 diag: Mutex::new(HashMap::new()),
                 shutting_down: AtomicBool::new(false),
+                codex_models: Mutex::default(),
+                listing: tokio::sync::Mutex::default(),
             }
         });
         Arc::new(ChatService { shared })
@@ -864,16 +946,17 @@ impl ChatService {
     }
 
     /// Archives a thread (closing it, deleting its `mcp`, `prompts` and `bridge` files and revoking its MCP token) or
-    /// brings it back.
+    /// brings it back, unless its agent has too many open.
     pub async fn archive(&self, thread: &ThreadId, archived: bool) -> Result<(), ChatError> {
         if self.shared.index.get(thread).is_none() {
             return Err(unknown_thread(thread));
         }
-        if archived {
-            self.close(thread).await?;
-            self.shared.forget_session(thread);
+        if !archived {
+            return self.shared.reopen(thread);
         }
-        self.update_index(thread, |t| t.archived = archived)
+        self.close(thread).await?;
+        self.shared.forget_session(thread);
+        self.update_index(thread, |t| t.archived = true)
     }
 
     /// Attaches the `chat` port of window `label` (a reload replaces the old sink and shows no thread until `set_visible`).
@@ -919,12 +1002,12 @@ impl ChatService {
         self.shared.limits.lock().clone()
     }
 
-    /// The models a thread of `provider` can pick: the list of a live process (Codex, Pi, and ACP with its adapter) or, for
-    /// Claude, the aliases its CLI takes.
+    /// The models a thread of `provider` can pick: the list of a live process (Pi, and ACP with its adapter), for Codex also
+    /// the last known one or that of a process started for it, and for Claude the aliases its CLI takes.
     pub async fn models(&self, provider: &ProviderId) -> Vec<ModelInfo> {
         match self.transport(provider) {
             Some(AgentTransport::ClaudeStreamJson) => policy::claude_models(),
-            Some(AgentTransport::CodexAppServer) => crate::codex::session::models(&self.shared.pools, provider.as_str()).await,
+            Some(AgentTransport::CodexAppServer) => self.shared.codex_models(provider).await,
             Some(AgentTransport::PiRpc) => crate::pi::session::models(&self.shared.pools, provider.as_str()).await,
             _ => Vec::new(),
         }
@@ -943,6 +1026,12 @@ impl ChatService {
     pub fn account_changed(&self, provider: &ProviderId) {
         // A session that starts from now on must not join a process that still runs with the old account.
         self.shared.pools.codex.forget(provider.as_str());
+        self.shared.pools.acp.forget(provider.as_str());
+        {
+            let mut models = self.shared.codex_models.lock();
+            models.account += 1;
+            models.lists.remove(provider.as_str());
+        }
         let threads = self.shared.live.lock().of_provider(provider);
         for thread in threads {
             let _ = self.shared.dispatch(&thread, Cmd::AccountChanged);
@@ -1011,8 +1100,11 @@ impl ChatService {
     /// The bytes held for the session of `thread`, without its provider process: the open item texts, the queue, the open
     /// approvals, the log's write buffer, what waits for the wire and the adapter's own buffers. 0 without an actor.
     #[cfg(any(test, feature = "footprint"))]
-    pub fn session_footprint(&self, thread: &ThreadId) -> usize {
-        let Some(held) = self.shared.actors.lock().get(thread).map(|a| a.held.load(Ordering::Relaxed)) else { return 0 };
+    pub async fn session_footprint(&self, thread: &ThreadId) -> usize {
+        let (reply, held) = oneshot::channel();
+        // Asked when it is wanted: a line the provider is still writing makes no event that would measure it.
+        let asked = self.shared.actors.lock().get(thread).is_some_and(|a| a.tx.send(Cmd::Footprint { reply }).is_ok());
+        let Some(held) = (if asked { held.await.ok() } else { None }) else { return 0 };
         let approvals: usize = self.shared.broker.pending(thread).iter().map(crate::footprint::serialized).sum();
         held + approvals + self.shared.wire.pending_bytes(thread)
     }

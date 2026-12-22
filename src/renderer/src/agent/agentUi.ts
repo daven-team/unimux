@@ -17,7 +17,7 @@ import { providerColor } from '../theme/tokens';
 import { isWindowShown, onWindowShown } from '../windowShown';
 import { BUILTIN, closeThreadTab, findAgent, openThreadTab, useAgentDirectory, type AgentSummary } from './agentDirectory';
 import { chatFailure } from './chatCall';
-import { ChatRequestError, chatErrorText, failureOf } from './chatErrors';
+import { ChatRequestError, failureOf, failureText } from './chatErrors';
 import { draftKey, type DraftThread } from './composerContent';
 import { getThread, noteThread } from './threadIndex';
 
@@ -94,7 +94,7 @@ export async function branchThread(threadId: string, fromItemId?: string): Promi
     if (!result.ok) throw new ChatRequestError(result);
     ({ thread } = result);
   } catch (e) {
-    toast(tr(chatErrorText(failureOf(e).code)), 'error');
+    toast(tr(failureText(failureOf(e))), 'error');
     return;
   }
   noteThread(thread);
@@ -124,7 +124,7 @@ export function closeTab(id: string): void {
 /** Puts a thread away with its tab, or brings it back to the list; an archived thread keeps its messages. */
 export async function archiveThread(threadId: string, archived: boolean): Promise<void> {
   const failure = await chatFailure(() => window.mc.chat.archive(threadId, archived));
-  if (failure) toast(tr(chatErrorText(failure.code)), 'error');
+  if (failure) toast(tr(failureText(failure)), 'error');
   else if (archived) closeTab(threadId);
 }
 

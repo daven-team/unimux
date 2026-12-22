@@ -265,6 +265,29 @@ async fn removing_its_own_project_is_refused_before_the_user_is_asked() {
 }
 
 #[tokio::test]
+async fn a_thread_removing_its_own_project_is_refused_before_the_user_is_asked() {
+    let (_automation, app, tools) = setup();
+    app.threads_in("p");
+    for id in ["p", "current"] {
+        let r = call(&tools, "thread:t1", "projects", json!({ "action": "remove", "projectId": id })).await;
+        assert_eq!(r, Err(CallError::Tool(super::OWN_PROJECT.into())), "{id}");
+    }
+    assert!(app.confirms().is_empty() && app.runs().is_empty());
+    call(&tools, "thread:t1", "projects", json!({ "action": "remove", "projectId": "other" })).await.unwrap();
+    assert_eq!(app.confirms().len(), 1);
+}
+
+#[test]
+fn a_thread_reads_nothing_meant_for_cells() {
+    let (automation, _app, tools) = setup();
+    assert_eq!(tools.instructions("thread:t1"), catalog::AGENT_SESSION_NOTE);
+    // Without app tools it has nothing to read about.
+    automation.change(|s| s["settings"]["agentTools"] = json!(false));
+    assert_eq!(tools.instructions("thread:t1"), "");
+    assert_eq!(tools.instructions("gone"), "Unimux MCP is disabled for this cell.");
+}
+
+#[tokio::test]
 async fn confirm_skipped_when_setting_off_except_always() {
     let (automation, app, tools) = setup();
     automation.change(|s| s["settings"]["agentToolsConfirm"] = json!(false));

@@ -2,6 +2,7 @@
 //! about the thread into its events.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,12 +10,13 @@ use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use serde_json::{Map, Value, json};
 use tokio::task::JoinHandle;
+use unimux_providers::{ProviderDescriptor, ProviderId};
 
 use super::host::CodexHost;
 use super::map::{CodexMapper, decision_result, policy_for, turn_input};
 use crate::adapter::{
-    AdapterCaps, ApprovalDecision, ChatError, ChatErrorCode, EventSink, ProviderAdapter, SendMode, SessionSpec, SessionStarted,
-    UserInput,
+    AdapterCaps, ApprovalDecision, ChatError, ChatErrorCode, EventSink, McpGrant, PermissionLevel, ProviderAdapter, SendMode,
+    SessionSpec, SessionStarted, UserInput,
 };
 use crate::event::{ApprovalRequest, NoticeLevel, SessionEndReason, ThreadEvent};
 use crate::factory::AdapterContext;
@@ -31,11 +33,44 @@ const MCP_TOOL_TIMEOUT_SEC: u64 = 600;
 /// How long a stop waits for each of its calls; the app's exit gives all sessions 800 ms.
 const STOP_WAIT: Duration = Duration::from_millis(300);
 
-/// The models a Codex thread can pick, from the process that runs now; empty without one.
-pub async fn models(pools: &HostPools, provider: &str) -> Vec<ModelInfo> {
-    match pools.codex.find(provider, |host: &CodexHost| host.takes(None)) {
-        Some(host) => host.models().await,
-        None => Vec::new(),
+/// The models a Codex thread can pick, from a process that runs now, at best one with the env of the hash `env`; empty
+/// without one. The flag tells whether it has that env.
+pub async fn models(pools: &HostPools, provider: &str, env: u64) -> (Vec<ModelInfo>, bool) {
+    let same = pools.codex.find(provider, |host: &CodexHost| host.takes(None) && host.env_hash == env);
+    match same.or_else(|| pools.codex.find(provider, |host: &CodexHost| host.takes(None))) {
+        Some(host) => (host.models().await, host.env_hash == env),
+        None => (Vec::new(), false),
+    }
+}
+
+/// The models a process started only to tell them lists; it ends with the answer.
+pub(crate) async fn models_of_new(
+    descriptor: &ProviderDescriptor,
+    provider: &ProviderId,
+    binary: PathBuf,
+    env: Vec<(String, String)>,
+    cwd: &Path,
+) -> Vec<ModelInfo> {
+    let spec = SessionSpec {
+        thread: ThreadId::new(),
+        provider: provider.clone(),
+        binary,
+        cwd: cwd.to_path_buf(),
+        project_root: cwd.to_path_buf(),
+        extra_roots: Vec::new(),
+        model: None,
+        permission: PermissionLevel::Ask,
+        resume: None,
+        fork: false,
+        instructions: None,
+        mcp: McpGrant::default(),
+        env,
+        agents_json: None,
+        strict_mcp: false,
+    };
+    match CodexHost::spawn(descriptor, &spec, cwd) {
+        Ok(host) => host.models().await,
+        Err(_) => Vec::new(),
     }
 }
 
@@ -443,7 +478,6 @@ impl ProviderAdapter for CodexAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::adapter::{McpGrant, PermissionLevel};
     use crate::testing::pid;
 
     fn spec() -> SessionSpec {

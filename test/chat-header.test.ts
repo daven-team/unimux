@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { chatErrorText, needsProviderSettings } from '../src/renderer/src/agent/chatErrors';
+import { chatErrorText, failureText, needsProviderSettings } from '../src/renderer/src/agent/chatErrors';
 import { claudeUsesApiKey, lastTurn, modelChoices, permissionChoices, shouldShowClaudeNotice, visibleModels } from '../src/renderer/src/agent/headerLogic';
 import { chatWire } from '../src/renderer/src/agent/wire';
 import { translate } from '../src/shared/i18n';
@@ -37,6 +37,10 @@ describe('chat header', () => {
   });
   it('has a text for every error of the service', () => {
     expect(translate('en', chatErrorText('capReached'))).toBe('Live session limit reached');
+    // The service's own key says more than the code; one this version does not know falls back to it.
+    const key = 'Ten agent ma już 50 otwartych wątków. Zarchiwizuj nieużywany, aby otworzyć następny.';
+    expect(translate('en', failureText({ code: 'capReached', key }))).toBe('This agent already has 50 open threads. Archive an unused one to open another.');
+    expect(translate('en', failureText({ code: 'capReached', key: 'nowy klucz' }))).toBe('Live session limit reached');
     expect(translate('en', chatErrorText('ownedElsewhere'))).toBe('This conversation is open in a terminal');
     expect(chatErrorText('a newer one' as never)).toBe('Coś poszło nie tak');
     expect((['signedOut', 'notInstalled', 'versionBlocked', 'versionTooOld'] as const).every(needsProviderSettings)).toBe(true);

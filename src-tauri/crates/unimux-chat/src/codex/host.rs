@@ -20,6 +20,7 @@ use unimux_providers::flavor::{AgentLaunch, agent_argv, codex_env_overrides};
 use super::map::{CodexMapper, decision_result};
 use super::session::Session;
 use crate::adapter::{ApprovalDecision, ChatError, ChatErrorCode, SessionSpec};
+use crate::hosts::env_hash;
 use crate::jsonrpc::{Incoming, RpcError, RpcPeer};
 use crate::redact::redact;
 use crate::service::MIN_SECRET_CHARS;
@@ -37,6 +38,8 @@ const ERROR_TAIL_CHARS: usize = 400;
 
 pub struct CodexHost {
     argv: Vec<String>,
+    /// [`env_hash`] of the env it runs with.
+    pub(super) env_hash: u64,
     peer: Arc<RpcPeer>,
     routes: Arc<Routes>,
     child: Arc<Mutex<ChildHandle>>,
@@ -68,7 +71,16 @@ impl CodexHost {
         let (routes, child) = (Arc::new(Routes::default()), Arc::new(Mutex::new(child)));
         let task = HostTask { peer: Arc::downgrade(&peer), routes: routes.clone(), child: child.clone() };
         tokio::spawn(task.run(incoming, gone));
-        Ok(Arc::new(CodexHost { argv, peer, routes, child, ready: OnceCell::new(), models: OnceCell::new(), _alive: alive }))
+        Ok(Arc::new(CodexHost {
+            argv,
+            env_hash: env_hash(&spec.env),
+            peer,
+            routes,
+            child,
+            ready: OnceCell::new(),
+            models: OnceCell::new(),
+            _alive: alive,
+        }))
     }
 
     /// Waits for the handshake, which the first caller does.

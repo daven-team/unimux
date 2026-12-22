@@ -27,11 +27,7 @@ const HISTORY_MAX = 20;
 const useContents = create<Readonly<Record<string, ComposerContent>>>(() => ({}));
 const sent = new Map<string, readonly string[]>();
 
-const DRAFT = 'draft:';
-
-export const draftKey = ({ agentRef, projectId }: Pick<DraftThread, 'agentRef' | 'projectId'>): string => `${DRAFT}${agentRef}:${projectId}`;
-
-export const isDraftKey = (key: string): boolean => key.startsWith(DRAFT);
+export const draftKey = ({ agentRef, projectId }: Pick<DraftThread, 'agentRef' | 'projectId'>): string => `draft:${agentRef}:${projectId}`;
 
 export const contentOf = (key: string): ComposerContent => useContents.getState()[key] ?? EMPTY;
 

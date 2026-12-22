@@ -361,29 +361,29 @@ async fn a_5000_event_session_stays_under_2_mb() {
         }
     }
     assert_eq!((streamed, commands), (3_999 * 100, 1_000));
-    let mid = h.svc.session_footprint(&t.id);
+    let mid = h.svc.session_footprint(&t.id).await;
     assert!(mid > 131_072, "the measure includes the adapter buffers: {mid}");
     assert!(mid < 2_097_152, "mid-turn footprint {mid} bytes (16 MB of command output passed through)");
     h.factory.release_hold(TurnStatus::Completed);
     h.settle().await;
-    let after = h.svc.session_footprint(&t.id);
+    let after = h.svc.session_footprint(&t.id).await;
     assert!(after < mid, "open item text is dropped at turn end: {after} vs {mid}");
-    assert_eq!(h.svc.session_footprint(&ThreadId("unknown".into())), 0);
+    assert_eq!(h.svc.session_footprint(&ThreadId("unknown".into())).await, 0);
 }
 
 #[tokio::test(start_paused = true)]
 async fn the_footprint_counts_the_queue_and_open_approvals() {
     let h = harness(AdapterCaps::all());
     let t = h.thread_waiting_for_approval().await.id;
-    let waiting = h.svc.session_footprint(&t);
+    let waiting = h.svc.session_footprint(&t).await;
     assert!(waiting > 0, "the open request");
     h.svc.send(&t, input(&"q".repeat(10_000)), SendMode::Queue).await.unwrap();
     h.settle().await;
-    let queued = h.svc.session_footprint(&t);
+    let queued = h.svc.session_footprint(&t).await;
     assert!(queued >= waiting + 10_000, "{queued} vs {waiting}");
     h.svc.close(&t).await.unwrap();
     h.settle().await;
-    assert_eq!(h.svc.session_footprint(&t), 0, "no actor, nothing held");
+    assert_eq!(h.svc.session_footprint(&t).await, 0, "no actor, nothing held");
 }
 
 /// A thread titled `Prices` with two answered turns in session `s-1`.
@@ -559,4 +559,112 @@ async fn a_catalog_agent_starts_with_what_its_file_says() {
     h.svc.start(request("builtin:claude")).await.unwrap();
     h.settle().await;
     assert!(!h.factory.specs()[1].strict_mcp);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_archived_thread_comes_back_only_when_its_agent_has_room() {
+    use crate::adapter::ChatErrorCode;
+    use crate::thread_rules::MAX_OPEN_PER_AGENT;
+
+    let h = harness(AdapterCaps::all());
+    let archived = h.started_thread().await.id;
+    h.svc.archive(&archived, true).await.unwrap();
+    let mut open = Vec::new();
+    for _ in 0..MAX_OPEN_PER_AGENT {
+        open.push(h.started_thread().await.id);
+    }
+    let refused = h.svc.archive(&archived, false).await.unwrap_err();
+    assert_eq!((refused.code, refused.key.as_deref()), (ChatErrorCode::CapReached, Some(crate::notices::OPEN_THREADS)));
+    assert!(h.thread(&archived).archived);
+    // One that is open already stays so.
+    h.svc.archive(&open[0], false).await.unwrap();
+    h.svc.archive(&open[0], true).await.unwrap();
+    h.svc.archive(&archived, false).await.unwrap();
+    assert!(!h.thread(&archived).archived);
+    assert_eq!(h.svc.archive(&open[0], false).await.unwrap_err().code, ChatErrorCode::CapReached);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_text_that_was_never_finished_stays_in_the_log() {
+    use crate::event::{FailKind, ItemBody};
+
+    let broken = TurnStatus::Failed { kind: FailKind::Provider, message: "api".into() };
+    for end in [ScriptStep::EndTurn(broken), ScriptStep::Crash, ScriptStep::Hold] {
+        let h = harness(AdapterCaps { interrupt: false, ..AdapterCaps::all() });
+        h.factory.push_turn(vec![
+            ScriptStep::Emit(agent_message_local("whole", "done")),
+            ScriptStep::Emit(text_delta_local("m", "half ")),
+            ScriptStep::Emit(text_delta_local("m", "an answer")),
+            end,
+        ]);
+        let t = h.started_thread().await.id;
+        h.svc.send(&t, input("go"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        h.svc.interrupt(&t).await.unwrap();
+        h.settle().await;
+        let page = h.svc.read(&t, None).await.unwrap();
+        let events: Vec<_> = page.events.iter().map(|e| &e.event).collect();
+        let text = |e: &&ThreadEvent| match e {
+            ThreadEvent::ItemCompleted { item } => match &item.body {
+                ItemBody::AgentMessage { text } if item.ended_at.is_some() => Some((item.id.0.clone(), text.clone())),
+                _ => None,
+            },
+            _ => None,
+        };
+        let expected = [(format!("{t}:1:1"), "done".to_string()), (format!("{t}:1:2"), "half an answer".to_string())];
+        assert_eq!(events.iter().filter_map(text).collect::<Vec<_>>(), expected);
+        let last = events.iter().rposition(|e| matches!(e, ThreadEvent::ItemCompleted { .. })).unwrap();
+        assert!(matches!(events[last + 1], ThreadEvent::TurnEnded { .. }), "{:?}", events[last + 1]);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_thread_whose_agent_cannot_be_read_does_not_start_without_it() {
+    use crate::adapter::ChatErrorCode;
+    use crate::notices::AGENT_UNREADABLE;
+
+    let h = harness(AdapterCaps::all());
+    // The file of the agent was there when the thread was made.
+    let request = StartThreadRequest {
+        project_id: "p1".into(),
+        provider: Some(pid("claude")),
+        agent_ref: Some("unimux:broken".into()),
+        ..Default::default()
+    };
+    let t = h.svc.start(request).await.unwrap().id;
+    h.svc.set_visible("main", Some(t.clone()));
+    let refused = h.svc.send(&t, input("go"), SendMode::Queue).await.unwrap_err();
+    assert_eq!((refused.code, refused.key.as_deref()), (ChatErrorCode::Refused, Some(AGENT_UNREADABLE)));
+    h.settle().await;
+    assert!(h.calls().is_empty());
+    let notices = h.events(&t).into_iter().filter(|e| matches!(e, ThreadEvent::Notice { key, .. } if key == AGENT_UNREADABLE));
+    assert_eq!(notices.count(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_thread_of_a_built_in_agent_goes_on_while_its_provider_is_turned_off() {
+    let h = harness_deps(FakeDeps::default().without_agent("builtin:claude"), AdapterCaps::all());
+    let t = h.started_thread().await;
+    assert_eq!(t.agent_ref, "builtin:claude");
+    h.svc.send(&t.id, input("go"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let spec = h.factory.specs().remove(0);
+    assert_eq!((spec.instructions, spec.strict_mcp, spec.agents_json), (None, false, None));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_session_another_thread_holds_is_named_as_such() {
+    use crate::adapter::ChatErrorCode;
+    use crate::caps::SessionOwner;
+    use crate::notices::OWNED_IN_CHAT;
+    use crate::service::SessionClaims;
+
+    let h = harness(AdapterCaps::all());
+    let t = h.thread_after_one_turn("s-1").await.id;
+    h.svc.close(&t).await.unwrap();
+    h.deps.claims.claim("s-1", SessionOwner::Thread("other".into())).unwrap();
+    let refused = h.svc.send(&t, input("go"), SendMode::Queue).await.unwrap_err();
+    assert_eq!((refused.code, refused.key.as_deref()), (ChatErrorCode::OwnedElsewhere, Some(OWNED_IN_CHAT)));
+    h.settle().await;
+    assert!(h.events(&t).iter().any(|e| matches!(e, ThreadEvent::Notice { key, .. } if key == OWNED_IN_CHAT)));
 }
