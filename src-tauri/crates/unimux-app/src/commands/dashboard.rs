@@ -7,7 +7,7 @@ use std::sync::{Arc, Weak};
 
 use serde_json::{Value, json};
 use unimux_dashboard::model::empty_dashboard;
-use unimux_dashboard::{Actor, Change, Dashboard, Refusal};
+use unimux_dashboard::{Actor, Change, Dashboard, ReadOnlyCause, Refusal};
 use unimux_ipc::{Call, IpcError, RouterBuilder};
 
 use crate::context::AppContext;
@@ -52,7 +52,7 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             let change: Change = call.arg_as(0)?;
             run(&weak, &call, |service| match service {
                 Some(service) => answer(service.apply(change, &Actor::user())),
-                None => answer(Err(Refusal::ReadOnly)),
+                None => answer(Err(Refusal::ReadOnly(ReadOnlyCause::Off))),
             })
             .await
         }

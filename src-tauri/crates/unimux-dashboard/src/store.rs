@@ -13,7 +13,7 @@ use serde_json::Value;
 use unimux_core::atomic_write::is_transient;
 use unimux_core::json_file::{backup_path, ensure_private_dir, write_private_file};
 
-use crate::apply::{Actor, Change, Refusal, apply_change};
+use crate::apply::{Actor, Change, ReadOnlyCause, Refusal, apply_change};
 use crate::model::{Dashboard, decode_dashboard, empty_dashboard};
 
 pub const FILE: &str = "dashboard-v1.json";
@@ -27,6 +27,8 @@ struct Inner {
 
 pub struct DashboardStore {
     dir: PathBuf,
+    /// Set when the dashboard is read-only.
+    read_only: Option<ReadOnlyCause>,
     inner: Mutex<Inner>,
 }
 
@@ -35,12 +37,22 @@ impl DashboardStore {
     /// and gives an empty, `damaged` dashboard. The file of a newer version, and one that can be neither read nor backed up,
     /// gives a read-only dashboard, so nothing ever overwrites it.
     pub fn open(dir: &Path) -> DashboardStore {
-        let dashboard = load(&dir.join(FILE));
-        DashboardStore { dir: dir.to_owned(), inner: Mutex::new(Inner { dashboard, dirty: false }) }
+        Self::open_with(dir, keep_backup)
+    }
+
+    fn open_with(dir: &Path, backup: fn(&Path, &[u8]) -> io::Result<()>) -> DashboardStore {
+        let (dashboard, read_only) = load(&dir.join(FILE), backup);
+        let dashboard = Dashboard { read_only: read_only.is_some(), ..dashboard };
+        DashboardStore { dir: dir.to_owned(), read_only, inner: Mutex::new(Inner { dashboard, dirty: false }) }
     }
 
     pub fn snapshot(&self) -> Dashboard {
         self.inner.lock().dashboard.clone()
+    }
+
+    /// Why every change is refused, if it is.
+    pub fn read_only(&self) -> Option<ReadOnlyCause> {
+        self.read_only
     }
 
     /// The file was damaged and nothing was written since.
@@ -56,6 +68,9 @@ impl DashboardStore {
     /// Applies a change and writes the file. A failed write does not undo the change: the store stays dirty and the next
     /// flush tries again.
     pub fn apply(&self, change: &Change, actor: &Actor, now_ms: i64) -> Result<Dashboard, Refusal> {
+        if let Some(cause) = self.read_only {
+            return Err(Refusal::ReadOnly(cause));
+        }
         let mut inner = self.inner.lock();
         inner.dashboard = apply_change(&inner.dashboard, change, actor, now_ms)?;
         inner.dirty = true;
@@ -90,20 +105,27 @@ impl DashboardStore {
     }
 }
 
-fn load(file: &Path) -> Dashboard {
+/// The dashboard of the file and why it is read-only, if it is.
+fn load(file: &Path, backup: fn(&Path, &[u8]) -> io::Result<()>) -> (Dashboard, Option<ReadOnlyCause>) {
     let bytes = match read(file) {
         Ok(bytes) => bytes,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return empty_dashboard(),
-        Err(_) => return Dashboard { read_only: true, ..empty_dashboard() },
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return (empty_dashboard(), None),
+        Err(_) => return (empty_dashboard(), Some(ReadOnlyCause::Unreadable)),
     };
     match serde_json::from_slice(&bytes) {
         Ok(Value::Object(mut raw)) => {
             // Marks of the wire: in a file they mean nothing.
             raw.remove("readOnly");
             raw.remove("damaged");
-            decode_dashboard(&Value::Object(raw))
+            let dashboard = decode_dashboard(&Value::Object(raw));
+            // Without the marks only a newer version makes it read-only.
+            let cause = dashboard.read_only.then_some(ReadOnlyCause::NewerVersion);
+            (dashboard, cause)
         }
-        _ => Dashboard { damaged: true, read_only: keep_backup(file, &bytes).is_err(), ..empty_dashboard() },
+        _ => {
+            let cause = backup(file, &bytes).err().map(|_| ReadOnlyCause::NoBackup);
+            (Dashboard { damaged: true, ..empty_dashboard() }, cause)
+        }
     }
 }
 
@@ -215,7 +237,7 @@ mod tests {
         std::fs::write(dir.path().join(FILE), text).unwrap();
         let store = DashboardStore::open(dir.path());
         assert!(store.snapshot().read_only);
-        assert!(matches!(store.apply(&add("a"), &agent(), 1), Err(Refusal::ReadOnly)));
+        assert!(matches!(store.apply(&add("a"), &agent(), 1), Err(Refusal::ReadOnly(ReadOnlyCause::NewerVersion))));
         assert!(!store.flush_if_dirty().unwrap());
         assert_eq!(std::fs::read_to_string(dir.path().join(FILE)).unwrap(), text);
         assert!(other_files(dir.path()).is_empty());
@@ -228,7 +250,20 @@ mod tests {
         std::fs::create_dir(dir.path().join(FILE)).unwrap();
         let store = DashboardStore::open(dir.path());
         assert!(store.snapshot().read_only);
-        assert!(matches!(store.apply(&add("a"), &agent(), 1), Err(Refusal::ReadOnly)));
+        assert!(matches!(store.apply(&add("a"), &agent(), 1), Err(Refusal::ReadOnly(ReadOnlyCause::Unreadable))));
+    }
+
+    #[test]
+    fn a_damaged_file_without_a_backup_is_read_only_and_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(FILE);
+        std::fs::write(&file, "{").unwrap();
+        let store = DashboardStore::open_with(dir.path(), |_, _| Err(io::Error::other("the disk is full")));
+        assert!(store.snapshot().read_only && store.damaged());
+        let refusal = store.apply(&add("a"), &agent(), 1).unwrap_err();
+        assert_eq!(refusal, Refusal::ReadOnly(ReadOnlyCause::NoBackup));
+        assert!(refusal.detail().contains("damaged") && !refusal.detail().contains("newer"), "{}", refusal.detail());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{");
     }
 
     #[test]

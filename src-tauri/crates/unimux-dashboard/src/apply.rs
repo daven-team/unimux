@@ -50,8 +50,24 @@ pub enum Refusal {
     Refresh(String),
     #[error("{0}")]
     NotOwner(String),
+    #[error("{0}")]
+    ReadOnly(ReadOnlyCause),
+}
+
+/// Why nothing can be changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ReadOnlyCause {
+    #[error("the dashboard is switched off in the settings")]
+    Off,
+    #[error("the dashboard file was written by a newer unimux, so it is read-only")]
+    NewerVersion,
+    #[error("the dashboard file cannot be read, so nothing is written over it")]
+    Unreadable,
+    #[error("the dashboard file is damaged and could not be backed up, so nothing is written over it")]
+    NoBackup,
+    /// Only the mark of the snapshot is known.
     #[error("the dashboard is read-only")]
-    ReadOnly,
+    Marked,
 }
 
 impl Refusal {
@@ -64,7 +80,7 @@ impl Refusal {
             Refusal::Content(_) => "content",
             Refusal::Refresh(_) => "refresh",
             Refusal::NotOwner(_) => "notOwner",
-            Refusal::ReadOnly => "readOnly",
+            Refusal::ReadOnly(_) => "readOnly",
         }
     }
 
@@ -243,7 +259,7 @@ fn insert_card(cards: &mut Vec<Card>, card: Card, position: i64) {
 /// Never touches `snapshot`; an accepted change raises `revision` by 1.
 pub fn apply_change(snapshot: &Dashboard, change: &Change, actor: &Actor, now_ms: i64) -> Result<Dashboard, Refusal> {
     if snapshot.read_only {
-        return Err(Refusal::ReadOnly);
+        return Err(Refusal::ReadOnly(ReadOnlyCause::Marked));
     }
     check_actor_kind(change, actor)?;
     let mut next = snapshot.clone();
@@ -455,6 +471,6 @@ mod tests {
     fn a_refusal_is_written_as_code_and_detail() {
         let refusal = apply_change(&empty_dashboard(), &Change::Remove { id: "x".into() }, &Actor::user(), 1).unwrap_err();
         assert_eq!(serde_json::to_value(refusal).unwrap(), json!({ "code": "unknownCard", "detail": "card x not found" }));
-        assert_eq!(Refusal::ReadOnly.code(), "readOnly");
+        assert_eq!(Refusal::ReadOnly(ReadOnlyCause::Off).code(), "readOnly");
     }
 }

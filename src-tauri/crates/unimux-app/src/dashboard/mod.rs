@@ -51,12 +51,10 @@ impl DashboardService {
 
     fn new(dir: &Path, events: Arc<Events>, crash: Arc<RollingLog>) -> Arc<DashboardService> {
         let store = DashboardStore::open(dir);
-        let opened = store.snapshot();
-        if opened.damaged {
+        if let Some(cause) = store.read_only() {
+            crash.warn(&format!("dashboard: {cause}"));
+        } else if store.damaged() {
             crash.warn("dashboard: the file is damaged, an empty dashboard is shown (the file is kept as a backup)");
-        }
-        if opened.read_only {
-            crash.warn("dashboard: the file is from a newer unimux or cannot be read, the dashboard is read-only");
         }
         Arc::new_cyclic(|me| DashboardService { me: me.clone(), store, events, crash, flush_waits: AtomicBool::new(false) })
     }

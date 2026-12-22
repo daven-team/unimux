@@ -8,7 +8,7 @@ pub mod model;
 pub mod scripts;
 pub mod store;
 
-pub use apply::{Actor, Change, Refusal, apply_change};
+pub use apply::{Actor, Change, ReadOnlyCause, Refusal, apply_change};
 pub use model::{Dashboard, decode_dashboard};
 pub use store::DashboardStore;
 
