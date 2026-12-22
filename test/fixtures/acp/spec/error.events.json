@@ -1,0 +1,12 @@
+[
+  {
+    "type": "textDelta",
+    "itemId": "local:text:1",
+    "text": "I cannot help with that."
+  },
+  {
+    "type": "textDelta",
+    "itemId": "local:text:1",
+    "text": "Chapter one..."
+  }
+]

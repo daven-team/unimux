@@ -1,0 +1,43 @@
+[
+  {
+    "type": "reasoningDelta",
+    "itemId": "local:text:1",
+    "text": "A short greeting is enough."
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:text:1",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": 0,
+      "kind": "reasoning",
+      "text": "A short greeting is enough."
+    }
+  },
+  {
+    "type": "textDelta",
+    "itemId": "local:text:2",
+    "text": "Hello"
+  },
+  {
+    "type": "textDelta",
+    "itemId": "local:text:2",
+    "text": ", nice to meet you."
+  },
+  {
+    "type": "usage",
+    "turnId": "",
+    "model": "",
+    "tokens": {
+      "inputUncached": null,
+      "inputCached": null,
+      "cacheWrite5m": null,
+      "cacheWrite1h": null,
+      "output": null,
+      "reasoning": null
+    },
+    "reportedCostUsd": 0.0021,
+    "source": "provider-event"
+  }
+]

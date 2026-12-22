@@ -1,0 +1,48 @@
+[
+  {
+    "type": "textDelta",
+    "itemId": "local:text:1",
+    "text": "Once upon a time"
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:text:1",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": 0,
+      "kind": "agentMessage",
+      "text": "Once upon a time"
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "local:call_1",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": null,
+      "kind": "toolCall",
+      "server": null,
+      "name": "Write story.md",
+      "inputSummary": "<WORK>/project/story.md",
+      "resultSummary": null,
+      "isError": false
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:call_1",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": 0,
+      "kind": "toolCall",
+      "server": null,
+      "name": "Write story.md",
+      "inputSummary": "<WORK>/project/story.md",
+      "resultSummary": null,
+      "isError": true
+    }
+  }
+]

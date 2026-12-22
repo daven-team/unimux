@@ -1,0 +1,657 @@
+//! `session/update` notifications and permission requests of ACP agents -> thread events (spec 5.5.6). Pure: no I/O, and
+//! tolerant of missing and unknown fields. One mapper lives as long as one session of a thread.
+use std::collections::BTreeMap;
+
+use serde_json::{Value, json};
+use unimux_core::usage::TokenCounts;
+
+use crate::diff::unified_diff;
+use crate::event::{
+    ApprovalKind, ApprovalOption, ApprovalRequest, ChatItem, FileChangeEntry, FileChangeKind, ItemBody, OptionKind, PlanStep,
+    PlanStepStatus, ThreadEvent, UsageEventSource,
+};
+use crate::ids::{ItemId, RequestId, TurnId};
+
+/// The end of a command's output that is kept.
+const OUTPUT_TAIL_CAP: usize = 16 * 1024;
+/// The start of a tool call's result that is kept.
+const RESULT_CAP: usize = 2 * 1024;
+/// The start of a tool call's input that is kept.
+const INPUT_CAP: usize = 512;
+
+/// The message or the reasoning being streamed.
+struct OpenText {
+    id: String,
+    reasoning: bool,
+    /// The agent's `messageId`, when it sends one.
+    message: Option<String>,
+    text: String,
+    started_at: i64,
+}
+
+/// A tool call of this turn, merged from its `tool_call` and `tool_call_update`s.
+#[derive(Default)]
+struct Call {
+    title: String,
+    kind: String,
+    input: Value,
+    raw_output: Value,
+    output: String,
+    paths: Vec<String>,
+    /// The diffs the agent shows in the call's content.
+    diffs: Vec<FileChangeEntry>,
+    /// What the call wrote through the client.
+    written: Vec<FileChangeEntry>,
+    failed: bool,
+    started_at: i64,
+    ended_at: Option<i64>,
+    /// The body last sent to the thread.
+    shown: Option<ItemBody>,
+}
+
+/// Turns an agent's session updates into thread events.
+pub struct AcpMapper {
+    now: fn() -> i64,
+    model: String,
+    text: Option<OpenText>,
+    /// The tool calls of this turn by id, in order.
+    calls: Vec<(String, Call)>,
+    next_id: u64,
+    plan_started_at: Option<i64>,
+    /// The session's cost so far, as the agent last reported it.
+    cost_usd: f64,
+    counts: BTreeMap<String, u64>,
+}
+
+impl Default for AcpMapper {
+    fn default() -> Self {
+        AcpMapper::new()
+    }
+}
+
+fn text_of(v: &Value) -> String {
+    v.as_str().unwrap_or_default().to_string()
+}
+
+/// The first of `keys` in `v` that holds a non-empty string.
+fn first_text<'a>(v: &'a Value, keys: &[&str]) -> Option<&'a str> {
+    keys.iter().find_map(|k| v[k].as_str().filter(|s| !s.trim().is_empty()))
+}
+
+fn head(text: &str, cap: usize) -> String {
+    let end = (0..=cap.min(text.len())).rev().find(|&i| text.is_char_boundary(i)).unwrap_or(0);
+    text[..end].to_string()
+}
+
+fn tail(text: &str, cap: usize) -> String {
+    let from = text.len().saturating_sub(cap);
+    let start = (from..=text.len()).find(|&i| text.is_char_boundary(i)).unwrap_or(text.len());
+    text[start..].to_string()
+}
+
+/// Whether two spellings name the same file (separators; case on Windows).
+fn same_path(a: &str, b: &str) -> bool {
+    let norm = |p: &str| p.replace('\\', "/");
+    if cfg!(windows) { norm(a).eq_ignore_ascii_case(&norm(b)) } else { a == b }
+}
+
+fn is_file_kind(kind: &str) -> bool {
+    matches!(kind, "edit" | "delete" | "move")
+}
+
+/// The command line of an `execute` call.
+fn command_of(input: &Value, title: &str) -> String {
+    let command = &input["command"];
+    if let Some(parts) = command.as_array() {
+        return parts.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" ");
+    }
+    command.as_str().or(input["cmd"].as_str()).filter(|c| !c.is_empty()).unwrap_or(title).to_string()
+}
+
+fn cwd_of(input: &Value) -> String {
+    first_text(input, &["cwd", "workdir", "directory"]).unwrap_or_default().to_string()
+}
+
+/// The file changes in a call's content blocks.
+fn diffs_of(content: &Value, kind: &str) -> Vec<FileChangeEntry> {
+    let blocks = content.as_array().into_iter().flatten().filter(|b| b["type"] == "diff");
+    blocks
+        .filter_map(|b| {
+            let mut entry = unified_diff(b["path"].as_str()?, b["oldText"].as_str().unwrap_or(""), b["newText"].as_str()?);
+            entry.kind = match b["oldText"].as_str() {
+                _ if kind == "delete" => FileChangeKind::Delete,
+                None => FileChangeKind::Add,
+                Some(_) => FileChangeKind::Edit,
+            };
+            Some(entry)
+        })
+        .collect()
+}
+
+/// The text in a call's content blocks.
+fn output_of(content: &Value) -> String {
+    let blocks = content.as_array().into_iter().flatten().filter(|b| b["type"] == "content");
+    blocks.filter_map(|b| b["content"]["text"].as_str()).collect::<Vec<_>>().join("\n")
+}
+
+impl Call {
+    /// Applies a `tool_call` or `tool_call_update` (the fields it names replace the old ones).
+    fn merge(&mut self, update: &Value, now: i64) {
+        if let Some(title) = update["title"].as_str() {
+            self.title = title.to_string();
+        }
+        if let Some(kind) = update["kind"].as_str() {
+            self.kind = kind.to_string();
+        }
+        if !update["rawInput"].is_null() {
+            self.input = update["rawInput"].clone();
+        }
+        if !update["rawOutput"].is_null() {
+            self.raw_output = update["rawOutput"].clone();
+        }
+        if let Some(locations) = update["locations"].as_array() {
+            self.paths = locations.iter().filter_map(|l| l["path"].as_str().map(str::to_string)).collect();
+        }
+        if update["content"].is_array() {
+            self.diffs = diffs_of(&update["content"], &self.kind);
+            self.output = output_of(&update["content"]);
+        }
+        if let Some(status @ ("completed" | "failed")) = update["status"].as_str() {
+            self.failed = status == "failed";
+            self.ended_at = Some(now);
+        }
+    }
+
+    /// What the call changed: the writes the client made, then the agent's own diffs of other files. The diff of a failed
+    /// call was only a proposal.
+    fn changes(&self) -> Vec<FileChangeEntry> {
+        let mut changes = self.written.clone();
+        if !self.failed {
+            changes.extend(self.diffs.iter().filter(|d| !self.written.iter().any(|w| same_path(&w.path, &d.path))).cloned());
+        }
+        changes
+    }
+
+    fn output(&self) -> &str {
+        if !self.output.is_empty() {
+            return &self.output;
+        }
+        self.raw_output.as_str().or_else(|| first_text(&self.raw_output, &["output", "stdout", "text"])).unwrap_or_default()
+    }
+
+    fn body(&self) -> ItemBody {
+        match self.kind.as_str() {
+            "execute" => {
+                let code = self.raw_output["exitCode"].as_i64().or_else(|| self.raw_output["exit_code"].as_i64());
+                ItemBody::Command {
+                    command: command_of(&self.input, &self.title),
+                    cwd: cwd_of(&self.input),
+                    exit_code: code.and_then(|c| i32::try_from(c).ok()),
+                    output_tail: tail(self.output(), OUTPUT_TAIL_CAP),
+                    duration_ms: self.ended_at.map(|end| u64::try_from(end - self.started_at).unwrap_or(0)),
+                }
+            }
+            "fetch" => ItemBody::WebSearch {
+                query: first_text(&self.input, &["query", "url"]).unwrap_or(&self.title).to_string(),
+                results: None,
+            },
+            kind => {
+                let changes = if is_file_kind(kind) { self.changes() } else { Vec::new() };
+                if !changes.is_empty() {
+                    return ItemBody::FileChange { changes };
+                }
+                let input = match &self.input {
+                    Value::Null => self.paths.join(", "),
+                    Value::String(s) => s.clone(),
+                    input => input.to_string(),
+                };
+                let output = self.output();
+                ItemBody::ToolCall {
+                    server: None,
+                    name: if self.title.is_empty() { kind.to_string() } else { self.title.clone() },
+                    input_summary: head(&input, INPUT_CAP),
+                    result_summary: (!output.is_empty()).then(|| head(output, RESULT_CAP)),
+                    is_error: self.failed,
+                }
+            }
+        }
+    }
+
+    /// The event that shows the call as it is now, if anything changed.
+    fn show(&mut self, id: &str) -> Option<ThreadEvent> {
+        let body = self.body();
+        if self.shown.as_ref() == Some(&body) && self.ended_at.is_none() {
+            return None;
+        }
+        let only_output = match (&self.shown, &body) {
+            (Some(ItemBody::Command { command: a, cwd: b, .. }), ItemBody::Command { command, cwd, .. }) => {
+                a == command && b == cwd
+            }
+            _ => false,
+        };
+        self.shown = Some(body.clone());
+        let item_id = local(id);
+        if let ItemBody::Command { output_tail, .. } = &body
+            && only_output
+            && self.ended_at.is_none()
+        {
+            return Some(ThreadEvent::ItemDelta { item_id, output_tail: output_tail.clone() });
+        }
+        let item = item(item_id, self.started_at, self.ended_at, body);
+        Some(if self.ended_at.is_some() { ThreadEvent::ItemCompleted { item } } else { ThreadEvent::ItemStarted { item } })
+    }
+}
+
+fn local(key: &str) -> ItemId {
+    ItemId(format!("local:{key}"))
+}
+
+fn item(id: ItemId, started_at: i64, ended_at: Option<i64>, body: ItemBody) -> ChatItem {
+    ChatItem { id, turn_id: TurnId(String::new()), started_at, ended_at, body }
+}
+
+impl AcpMapper {
+    /// A mapper whose items carry no times (they are 0).
+    pub fn new() -> AcpMapper {
+        AcpMapper::with_clock(|| 0)
+    }
+
+    /// A mapper that stamps its items with `now` (ms).
+    pub fn with_clock(now: fn() -> i64) -> AcpMapper {
+        AcpMapper {
+            now,
+            model: String::new(),
+            text: None,
+            calls: Vec::new(),
+            next_id: 0,
+            plan_started_at: None,
+            cost_usd: 0.0,
+            counts: BTreeMap::new(),
+        }
+    }
+
+    /// The model named in `usage` events.
+    pub fn set_model(&mut self, model: &str) {
+        self.model = model.to_string();
+    }
+
+    /// What was received without becoming an event, by method or update kind.
+    pub fn counts(&self) -> &BTreeMap<String, u64> {
+        &self.counts
+    }
+
+    pub fn count(&mut self, what: &str) {
+        *self.counts.entry(what.to_string()).or_default() += 1;
+    }
+
+    /// The events of one agent message.
+    pub fn on_notification(&mut self, method: &str, params: &Value) -> Vec<ThreadEvent> {
+        if method != "session/update" {
+            self.count(method);
+            return Vec::new();
+        }
+        let update = &params["update"];
+        match update["sessionUpdate"].as_str().unwrap_or("no-kind") {
+            "agent_message_chunk" => self.on_text(update, false),
+            "agent_thought_chunk" => self.on_text(update, true),
+            "tool_call" | "tool_call_update" => self.on_tool(update),
+            "plan" => self.on_plan(update),
+            "usage_update" => self.on_usage(update),
+            // `available_commands_update`, `current_mode_update`, the user's own message and whatever comes next.
+            other => {
+                self.count(other);
+                Vec::new()
+            }
+        }
+    }
+
+    /// One message of the history `session/load` replays: the thread has it already, only the session's cost so far counts.
+    pub fn on_replayed(&mut self, params: &Value) {
+        if params["update"]["sessionUpdate"] == "usage_update" {
+            self.on_usage(&params["update"]);
+        }
+    }
+
+    fn new_id(&mut self, prefix: &str) -> String {
+        self.next_id += 1;
+        format!("{prefix}:{}", self.next_id)
+    }
+
+    fn on_text(&mut self, update: &Value, reasoning: bool) -> Vec<ThreadEvent> {
+        let Some(text) = update["content"]["text"].as_str() else {
+            self.count("content-without-text");
+            return Vec::new();
+        };
+        if text.is_empty() {
+            return Vec::new();
+        }
+        let message = update["messageId"].as_str().map(str::to_string);
+        let mut events = Vec::new();
+        let continues = |open: &OpenText| {
+            open.reasoning == reasoning && (open.message == message || open.message.is_none() || message.is_none())
+        };
+        if !self.text.as_ref().is_some_and(continues) {
+            events.extend(self.close_text());
+        }
+        if self.text.is_none() {
+            let id = self.new_id("text");
+            self.text = Some(OpenText { id, reasoning, message, text: String::new(), started_at: (self.now)() });
+        }
+        let open = self.text.as_mut().expect("opened above");
+        open.text.push_str(text);
+        let (item_id, text) = (local(&open.id), text.to_string());
+        events.push(match reasoning {
+            true => ThreadEvent::ReasoningDelta { item_id, text },
+            false => ThreadEvent::TextDelta { item_id, text },
+        });
+        events
+    }
+
+    fn close_text(&mut self) -> Option<ThreadEvent> {
+        let open = self.text.take()?;
+        let body = match open.reasoning {
+            true => ItemBody::Reasoning { text: open.text },
+            false => ItemBody::AgentMessage { text: open.text },
+        };
+        Some(ThreadEvent::ItemCompleted { item: item(local(&open.id), open.started_at, Some((self.now)()), body) })
+    }
+
+    fn on_tool(&mut self, update: &Value) -> Vec<ThreadEvent> {
+        let Some(id) = update["toolCallId"].as_str() else {
+            self.count("tool-call-without-id");
+            return Vec::new();
+        };
+        let now = (self.now)();
+        let mut events = Vec::new();
+        let index = match self.calls.iter().position(|(known, _)| known == id) {
+            Some(index) => index,
+            None => {
+                events.extend(self.close_text());
+                self.calls.push((id.to_string(), Call { started_at: now, ..Call::default() }));
+                self.calls.len() - 1
+            }
+        };
+        let (id, call) = &mut self.calls[index];
+        call.merge(update, now);
+        events.extend(call.show(id));
+        events
+    }
+
+    fn on_plan(&mut self, update: &Value) -> Vec<ThreadEvent> {
+        let entries = update["entries"].as_array().into_iter().flatten();
+        let steps = entries
+            .map(|e| PlanStep {
+                text: text_of(&e["content"]),
+                status: match e["status"].as_str() {
+                    Some("in_progress") => PlanStepStatus::InProgress,
+                    Some("completed") => PlanStepStatus::Done,
+                    _ => PlanStepStatus::Pending,
+                },
+            })
+            .collect();
+        let now = (self.now)();
+        let started_at = *self.plan_started_at.get_or_insert(now);
+        vec![ThreadEvent::ItemCompleted { item: item(local("plan"), started_at, Some(now), ItemBody::Plan { steps }) }]
+    }
+
+    /// `cost.amount` is the session's running total, so an event carries the difference; a lower total means the agent
+    /// started counting again. `used` and `size` describe the context window, not tokens spent.
+    fn on_usage(&mut self, update: &Value) -> Vec<ThreadEvent> {
+        let cost = &update["cost"];
+        let Some(total) = cost["amount"].as_f64().filter(|a| a.is_finite() && cost["currency"] == "USD") else {
+            self.count("usage_update-without-usd");
+            return Vec::new();
+        };
+        let spent = if total < self.cost_usd { total } else { total - self.cost_usd };
+        self.cost_usd = total;
+        if spent <= 0.0 {
+            return Vec::new();
+        }
+        vec![ThreadEvent::Usage {
+            turn_id: TurnId(String::new()),
+            model: self.model.clone(),
+            tokens: TokenCounts::default(),
+            reported_cost_usd: Some(spent),
+            source: UsageEventSource::ProviderEvent,
+        }]
+    }
+
+    /// The agent wrote a file through the client. Inside an open edit call the change belongs to that call's item (the
+    /// agent repeats it there as a diff); else it is an item of its own.
+    pub fn on_file_written(&mut self, change: FileChangeEntry) -> Vec<ThreadEvent> {
+        let open = |c: &Call| c.ended_at.is_none() && is_file_kind(&c.kind);
+        let names = |c: &Call| c.paths.iter().chain(c.diffs.iter().map(|d| &d.path)).any(|p| same_path(p, &change.path));
+        let call = self.calls.iter().position(|(_, c)| open(c) && names(c));
+        if let Some(index) = call {
+            let (id, call) = &mut self.calls[index];
+            call.written.push(change);
+            return call.show(id).into_iter().collect();
+        }
+        let now = (self.now)();
+        let id = self.new_id("write");
+        let body = ItemBody::FileChange { changes: vec![change] };
+        vec![ThreadEvent::ItemCompleted { item: item(local(&id), now, Some(now), body) }]
+    }
+
+    /// The permission request with what the call's earlier updates said about it (agents repeat only a part).
+    pub fn describe_permission(&self, params: &Value) -> Value {
+        let mut params = params.clone();
+        let known = params["toolCall"]["toolCallId"].as_str().and_then(|id| self.calls.iter().find(|(known, _)| known == id));
+        if let (Some((_, call)), Some(asked)) = (known, params["toolCall"].as_object_mut()) {
+            let mut fill = |key: &str, value: Value| {
+                if !value.is_null() && asked.get(key).is_none_or(Value::is_null) {
+                    asked.insert(key.to_string(), value);
+                }
+            };
+            fill("title", json!(call.title));
+            fill("kind", json!(call.kind));
+            fill("rawInput", call.input.clone());
+            if !call.diffs.is_empty() {
+                fill("changes", json!(call.diffs));
+            }
+            fill("locations", call.paths.iter().map(|p| json!({ "path": p })).collect());
+        }
+        params
+    }
+
+    /// The end of a prompt: the open message, and the calls the agent never ended.
+    pub fn finish_turn(&mut self) -> Vec<ThreadEvent> {
+        let now = (self.now)();
+        let mut events: Vec<ThreadEvent> = self.close_text().into_iter().collect();
+        for (id, mut call) in std::mem::take(&mut self.calls) {
+            if call.ended_at.is_none() {
+                call.ended_at = Some(now);
+                events.extend(call.show(&id));
+            }
+        }
+        self.plan_started_at = None;
+        events
+    }
+}
+
+/// A `session/request_permission` as an approval card. The options keep the agent's names; the caller sets the request id.
+pub fn permission_request(params: &Value) -> ApprovalRequest {
+    let call = &params["toolCall"];
+    let (title, kind, input) = (text_of(&call["title"]), call["kind"].as_str().unwrap_or("other"), &call["rawInput"]);
+    let (approval, summary, details) = if kind == "execute" {
+        let command = command_of(input, &title);
+        (ApprovalKind::Command, command.clone(), json!({ "command": command, "cwd": cwd_of(input) }))
+    } else if is_file_kind(kind) {
+        let own = diffs_of(&call["content"], kind);
+        let changes = if own.is_empty() { call["changes"].clone() } else { json!(own) };
+        let changes = if changes.is_array() { changes } else { json!([]) };
+        let paths: Vec<&Value> = call["locations"].as_array().into_iter().flatten().map(|l| &l["path"]).collect();
+        (ApprovalKind::FileChange, title, json!({ "changes": changes, "paths": paths }))
+    } else {
+        (ApprovalKind::Tool, title, json!({ "input": input, "text": output_of(&call["content"]) }))
+    };
+    let mut offered: Vec<&Value> = params["options"].as_array().into_iter().flatten().collect();
+    // An unanswered card is denied with its first deny option: never the permanent one while there is another.
+    offered.sort_by_key(|o| o["kind"] == "reject_always");
+    let options = offered
+        .into_iter()
+        .filter_map(|o| {
+            let id = o["optionId"].as_str()?.to_string();
+            let kind = match o["kind"].as_str() {
+                Some("allow_always") => OptionKind::AllowAlways,
+                Some("reject_once" | "reject_always") => OptionKind::Deny,
+                // An unknown kind is never picked automatically, so it must not count as a deny.
+                _ => OptionKind::AllowOnce,
+            };
+            Some(ApprovalOption { label: o["name"].as_str().unwrap_or(&id).to_string(), id, kind })
+        })
+        .collect();
+    ApprovalRequest { request_id: RequestId(String::new()), kind: approval, summary, details, options, questions: None }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::testing::fixtures;
+
+    #[test]
+    fn permission_options_keep_the_agent_labels() {
+        let req = permission_request(&json!({
+            "sessionId": "s", "toolCall": { "toolCallId": "c", "title": "Run ls", "kind": "execute" },
+            "options": [
+                { "optionId": "o1", "name": "Allow", "kind": "allow_once" },
+                { "optionId": "o2", "name": "Always", "kind": "allow_always" },
+                { "optionId": "o3", "name": "No", "kind": "reject_once" },
+            ],
+        }));
+        let got: Vec<_> = req.options.iter().map(|o| (o.id.as_str(), o.label.as_str(), o.kind)).collect();
+        assert_eq!(
+            got,
+            [("o1", "Allow", OptionKind::AllowOnce), ("o2", "Always", OptionKind::AllowAlways), ("o3", "No", OptionKind::Deny)]
+        );
+    }
+
+    #[test]
+    fn acp_fixtures_match_expected_events() {
+        for fixture in fixtures("acp") {
+            let mut m = AcpMapper::new();
+            let events: Vec<ThreadEvent> =
+                fixture.server_messages().flat_map(|(method, params)| m.on_notification(&method, &params)).collect();
+            fixture.assert_or_bless(&events);
+        }
+    }
+
+    fn update(m: &mut AcpMapper, update: Value) -> Vec<ThreadEvent> {
+        m.on_notification("session/update", &json!({ "sessionId": "s", "update": update }))
+    }
+
+    fn chunk(id: &str, text: &str) -> Value {
+        json!({ "sessionUpdate": "agent_message_chunk", "messageId": id, "content": { "type": "text", "text": text } })
+    }
+
+    fn bodies(events: &[ThreadEvent]) -> Vec<(&str, &ItemBody)> {
+        let completed = |e: &'_ ThreadEvent| matches!(e, ThreadEvent::ItemCompleted { .. });
+        let items = events.iter().filter(|e| completed(e));
+        items
+            .map(|e| match e {
+                ThreadEvent::ItemCompleted { item } => (item.id.as_str(), &item.body),
+                _ => unreachable!(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn messages_end_at_the_next_message_a_tool_and_the_turn_end() {
+        let mut m = AcpMapper::new();
+        let mut events = update(&mut m, chunk("a", "one"));
+        events.extend(update(&mut m, chunk("a", " two")));
+        events.extend(update(&mut m, chunk("b", "three")));
+        events.extend(update(
+            &mut m,
+            json!({ "sessionUpdate": "tool_call", "toolCallId": "c", "title": "Think", "kind": "think" }),
+        ));
+        events.extend(update(&mut m, chunk("b", "four")));
+        events.extend(m.finish_turn());
+        let texts: Vec<_> = bodies(&events)
+            .into_iter()
+            .map(|(_, b)| match b {
+                ItemBody::AgentMessage { text } => text.clone(),
+                other => other.kind_name().to_string(),
+            })
+            .collect();
+        assert_eq!(texts, ["one two", "three", "four", "toolCall"]);
+        assert!(m.finish_turn().is_empty());
+    }
+
+    #[test]
+    fn a_write_inside_an_edit_call_is_one_item() {
+        let mut m = AcpMapper::new();
+        let call = json!({ "sessionUpdate": "tool_call", "toolCallId": "c", "title": "Edit", "kind": "edit", "status": "pending",
+            "locations": [{ "path": "/p/a.txt" }] });
+        update(&mut m, call.clone());
+        let mut events = m.on_file_written(unified_diff("/p/a.txt", "x\n", "y\n"));
+        events.extend(update(
+            &mut m,
+            json!({ "sessionUpdate": "tool_call_update", "toolCallId": "c", "status": "completed",
+            "content": [{ "type": "diff", "path": "/p/a.txt", "oldText": "x\n", "newText": "y\n" }] }),
+        ));
+        let done = bodies(&events);
+        assert!(matches!(done[..], [("local:c", ItemBody::FileChange { changes })] if changes.len() == 1), "{done:?}");
+        let alone = m.on_file_written(unified_diff("/p/b.txt", "", "y\n"));
+        assert!(matches!(bodies(&alone)[..], [(_, ItemBody::FileChange { .. })]));
+    }
+
+    #[test]
+    fn a_rejected_edit_changed_nothing() {
+        let mut m = AcpMapper::new();
+        let content = json!([{ "type": "diff", "path": "/p/a.txt", "oldText": "x\n", "newText": "y\n" }]);
+        update(
+            &mut m,
+            json!({ "sessionUpdate": "tool_call", "toolCallId": "c", "title": "Edit", "kind": "edit", "content": content }),
+        );
+        let events = update(&mut m, json!({ "sessionUpdate": "tool_call_update", "toolCallId": "c", "status": "failed" }));
+        assert!(matches!(bodies(&events)[..], [(_, ItemBody::ToolCall { is_error: true, .. })]));
+    }
+
+    #[test]
+    fn a_running_cost_becomes_differences() {
+        let mut m = AcpMapper::new();
+        m.set_model("m1");
+        let usage = |amount: f64, currency: &str| json!({ "sessionUpdate": "usage_update", "used": 1, "size": 2, "cost": { "amount": amount, "currency": currency } });
+        m.on_replayed(&json!({ "update": usage(1.0, "USD") }));
+        let mut spent = Vec::new();
+        for (amount, currency) in [(1.5, "USD"), (1.5, "USD"), (9.0, "EUR"), (0.25, "USD")] {
+            for e in update(&mut m, usage(amount, currency)) {
+                let ThreadEvent::Usage { model, reported_cost_usd, tokens, .. } = e else { panic!("{e:?}") };
+                assert_eq!((model.as_str(), tokens), ("m1", TokenCounts::default()));
+                spent.push(reported_cost_usd.unwrap());
+            }
+        }
+        assert_eq!(spent, [0.5, 0.25]);
+        assert_eq!(m.counts()["usage_update-without-usd"], 1);
+    }
+
+    #[test]
+    fn a_permission_request_is_completed_from_its_call() {
+        let mut m = AcpMapper::new();
+        update(
+            &mut m,
+            json!({ "sessionUpdate": "tool_call", "toolCallId": "c", "title": "List", "kind": "execute",
+            "rawInput": { "command": ["ls", "-l"], "cwd": "/p" } }),
+        );
+        let params = json!({ "toolCall": { "toolCallId": "c" }, "options": [
+            { "optionId": "never", "name": "Never", "kind": "reject_always" },
+            { "optionId": "no", "name": "No", "kind": "reject_once" },
+            { "optionId": "new", "name": "New", "kind": "allow_for_a_while" },
+        ] });
+        let req = permission_request(&m.describe_permission(&params));
+        assert_eq!((req.kind, req.summary.as_str()), (ApprovalKind::Command, "ls -l"));
+        assert_eq!(req.details, json!({ "command": "ls -l", "cwd": "/p" }));
+        let options: Vec<_> = req.options.iter().map(|o| (o.id.as_str(), o.kind)).collect();
+        assert_eq!(options, [("no", OptionKind::Deny), ("new", OptionKind::AllowOnce), ("never", OptionKind::Deny)]);
+    }
+
+    #[test]
+    fn long_outputs_are_cut_at_characters() {
+        assert_eq!(tail("ażb", 2), "b");
+        assert_eq!(head("ażb", 2), "a");
+        assert_eq!((tail("ab", 9), head("ab", 9)), ("ab".into(), "ab".into()));
+    }
+}

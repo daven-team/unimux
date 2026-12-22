@@ -1,0 +1,91 @@
+[
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "local:call_1",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": null,
+      "kind": "command",
+      "command": "ls",
+      "cwd": "",
+      "exitCode": null,
+      "outputTail": "",
+      "durationMs": null
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:call_1",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": 0,
+      "kind": "command",
+      "command": "ls",
+      "cwd": "",
+      "exitCode": 0,
+      "outputTail": "README.md\nhello.txt\n",
+      "durationMs": 0
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "local:call_2",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": null,
+      "kind": "toolCall",
+      "server": null,
+      "name": "Read README.md",
+      "inputSummary": "<WORK>/project/README.md",
+      "resultSummary": null,
+      "isError": false
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:call_2",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": 0,
+      "kind": "toolCall",
+      "server": null,
+      "name": "Read README.md",
+      "inputSummary": "<WORK>/project/README.md",
+      "resultSummary": "# Demo",
+      "isError": false
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "local:call_3",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": null,
+      "kind": "webSearch",
+      "query": "demo project",
+      "results": null
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:call_3",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": 0,
+      "kind": "webSearch",
+      "query": "demo project",
+      "results": null
+    }
+  },
+  {
+    "type": "textDelta",
+    "itemId": "local:text:1",
+    "text": "There are two files: README.md and hello.txt."
+  }
+]

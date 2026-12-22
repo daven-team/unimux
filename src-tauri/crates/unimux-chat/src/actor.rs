@@ -865,6 +865,9 @@ impl Actor {
                 if let Some(id) = &claimed {
                     self.claims.release(id, &self.owner);
                 }
+                if matches!(e.code, ChatErrorCode::VersionBlocked | ChatErrorCode::VersionTooOld) {
+                    self.version_refused(&e);
+                }
                 self.start_failed(&e);
                 return Err(());
             }
@@ -924,10 +927,21 @@ impl Actor {
                 | ChatErrorCode::CapReached
                 | ChatErrorCode::OwnedElsewhere
         );
-        if !noticed {
+        if e.code == ChatErrorCode::SignedOut {
+            let provider = self.provider_name();
+            self.notice_with(NoticeLevel::Error, notices::SIGN_IN, &[("provider", provider)]);
+        } else if !noticed {
             self.notice(NoticeLevel::Error, &e.message);
         }
         self.refresh_status();
+    }
+
+    /// The provider answered with a protocol version this build does not speak (the gates only know its CLI version).
+    fn version_refused(&mut self, e: &ChatError) {
+        let provider = self.shared.index.get(&self.thread).map(|t| t.provider);
+        let version = provider.and_then(|p| self.shared.deps.provider_version(&p)).unwrap_or_default();
+        let params = [("version", version), ("provider", self.provider_name()), ("reason", e.message.clone())];
+        self.notice_with(NoticeLevel::Error, notices::VERSION_BLOCKED, &params);
     }
 
     /// A session id another owner holds: the error, and its notice (a terminal cell has its own text).
@@ -1193,6 +1207,10 @@ impl Actor {
     }
 
     fn turn_done(&mut self, status: TurnStatus) {
+        if !self.approvals.is_empty() {
+            // Nobody waits for the answer any more (an interrupted turn).
+            self.shared.broker.deny_all(&self.thread, "the turn ended");
+        }
         self.flush();
         self.pump = true;
         self.refresh_status();

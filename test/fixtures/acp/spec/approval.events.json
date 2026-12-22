@@ -1,0 +1,97 @@
+[
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "local:call_1",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": null,
+      "kind": "command",
+      "command": "npm test",
+      "cwd": "",
+      "exitCode": null,
+      "outputTail": "",
+      "durationMs": null
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:call_1",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": 0,
+      "kind": "command",
+      "command": "npm test",
+      "cwd": "",
+      "exitCode": null,
+      "outputTail": "3 passed",
+      "durationMs": 0
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "local:call_2",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": null,
+      "kind": "command",
+      "command": "npm run lint",
+      "cwd": "",
+      "exitCode": null,
+      "outputTail": "",
+      "durationMs": null
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:call_2",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": 0,
+      "kind": "command",
+      "command": "npm run lint",
+      "cwd": "",
+      "exitCode": null,
+      "outputTail": "no problems",
+      "durationMs": 0
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "local:call_3",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": null,
+      "kind": "command",
+      "command": "npm run build",
+      "cwd": "",
+      "exitCode": null,
+      "outputTail": "",
+      "durationMs": null
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:call_3",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": 0,
+      "kind": "command",
+      "command": "npm run build",
+      "cwd": "",
+      "exitCode": null,
+      "outputTail": "The user rejected this command.",
+      "durationMs": 0
+    }
+  },
+  {
+    "type": "textDelta",
+    "itemId": "local:text:1",
+    "text": "Tests and lint pass; the build was not run."
+  }
+]

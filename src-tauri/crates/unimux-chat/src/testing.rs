@@ -561,6 +561,55 @@ pub fn command_request() -> ApprovalRequest {
     }
 }
 
+/// A recorded provider exchange (`test/fixtures/<folder>/<version or provider>/<name>.jsonl`): a header line, then
+/// `{ "dir": "send" | "recv" | "note", "ms", "msg" }` lines.
+pub struct Fixture {
+    pub path: PathBuf,
+    lines: Vec<serde_json::Value>,
+}
+
+/// Every fixture of `folder`, sorted by path.
+pub fn fixtures(folder: &str) -> Vec<Fixture> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../test/fixtures").join(folder);
+    let entries = |dir: &Path| -> Vec<PathBuf> { std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect() };
+    let mut files: Vec<PathBuf> = entries(&root).iter().filter(|p| p.is_dir()).flat_map(|p| entries(p)).collect();
+    files.retain(|p| p.extension().is_some_and(|e| e == "jsonl"));
+    files.sort();
+    assert!(!files.is_empty(), "no fixtures in {}", root.display());
+    files
+        .into_iter()
+        .map(|path| {
+            let text = std::fs::read_to_string(&path).unwrap();
+            let lines = text.lines().filter(|l| !l.trim().is_empty()).map(|l| serde_json::from_str(l).unwrap()).collect();
+            Fixture { path, lines }
+        })
+        .collect()
+}
+
+impl Fixture {
+    /// The provider's messages, in order.
+    pub fn received(&self) -> impl Iterator<Item = &serde_json::Value> {
+        self.lines.iter().filter(|l| l["dir"] == "recv").map(|l| &l["msg"])
+    }
+
+    /// The method and params of the provider's notifications and requests.
+    pub fn server_messages(&self) -> impl Iterator<Item = (String, serde_json::Value)> + '_ {
+        self.received().filter_map(|m| Some((m["method"].as_str()?.to_string(), m["params"].clone())))
+    }
+
+    /// Compares `events` with `<name>.events.json` next to the fixture; `UNIMUX_BLESS=1` writes that file instead.
+    pub fn assert_or_bless(&self, events: &[ThreadEvent]) {
+        let golden = self.path.with_extension("events.json");
+        let actual = serde_json::to_string_pretty(events).unwrap() + "\n";
+        if std::env::var_os("UNIMUX_BLESS").is_some_and(|v| v == "1") {
+            std::fs::write(&golden, actual).unwrap();
+            return;
+        }
+        let expected = std::fs::read_to_string(&golden).unwrap_or_default().replace("\r\n", "\n");
+        assert_eq!(actual, expected, "{} (UNIMUX_BLESS=1 rewrites it)", golden.display());
+    }
+}
+
 #[cfg(test)]
 pub use harness::*;
 

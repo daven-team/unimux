@@ -1,0 +1,23 @@
+[
+  {
+    "type": "textDelta",
+    "itemId": "local:text:1",
+    "text": "Hello, nice to meet you."
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:text:1",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": 0,
+      "kind": "agentMessage",
+      "text": "Hello, nice to meet you."
+    }
+  },
+  {
+    "type": "textDelta",
+    "itemId": "local:text:2",
+    "text": "Cześć, miło cię poznać."
+  }
+]
