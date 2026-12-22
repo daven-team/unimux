@@ -495,7 +495,7 @@ INSERT INTO orders (customer_id, product_id, quantity, status, ordered_at) SELEC
     profiles: [{ id: 'claude', name: 'Claude Code', cli: 'claude', args: '', color: '#d97757' }, { id: 'codex', name: 'Codex', cli: 'codex', args: '', color: '#10a37f' }, { id: 'shell', name: 'Terminal', cli: 'shell', args: '', color: '#7a7a7a' }],
     snippets,
     presets: [{ id: 'review-team', name: 'Review team', layout: layout2x2, cells: ['Coordinator', 'Frontend', 'Backend', 'Tests'].map((name, i) => ({ name, profileId: i % 2 ? 'codex' : 'claude', role: i ? 'worker' : 'coordinator', worktree: false, prompt: ['Plan and coordinate the review.', 'Review the storefront accessibility.', 'Review catalog validation.', 'Check edge cases and tests.'][i] })) }],
-    settings: { language, fontSize: 13, notifications: false, showAiUsage: false, usageCollapsed: false, usageIntervalMinutes: 15,
+    settings: { language, agentModeIntroDismissed: true, fontSize: 13, notifications: false, showAiUsage: false, usageCollapsed: false, usageIntervalMinutes: 15,
       accountSwitch: { enabled: true, codex: false, fiveHour: { enabled: true, percent: 95 }, sevenDay: { enabled: true, percent: 98 }, mode: 'switch', cooldownMinutes: 15, target: {}, primary: { claude: 'alex@example.com' }, returnHome: true },
       shell: process.platform === 'win32' ? 'cmd' : 'bash', lastProfileId: 'claude', sidePanels: { monitor: true } },
     sidebarCollapsed: false, snippetsOpen: false, notesOpen: false, sidebarWidth: 230, snippetsWidth: 260,

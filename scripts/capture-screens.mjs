@@ -6,12 +6,13 @@
 // Defaults: label `run`, out `<SHOTS>/screens`, scales `1,1.5`, lang `pl`. Writes `<out>/<label>/<scale*100>/<name>.png` and
 // `<out>/<label>/manifest.json` = { label, commit, scales, screens: [{ name, mode, files, error? }] } (files relative to
 // `<out>/<label>`). A screen that needs a development feature switch runs with MC_FEATURES (its `feature`); a `fresh` screen
-// runs on a second app over an empty data dir. Exit code 1 when any screen has an error, 2 on bad arguments.
+// runs on a second app over an empty data dir, the Agent mode screens on one with seeded threads. Exit code 1 when any screen has an error, 2 on bad arguments.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { CELL, createDemoWorkspace, launchDemoApp, resetView } from './demo-workspace.mjs';
+import { CELL, createDemoWorkspace, launchDemoApp, resetView, STORE } from './demo-workspace.mjs';
 import { ROOT, SHOTS, requireBuild } from './real-app.mjs';
+import { resetAgentView } from './screens/agent-demo.mjs';
 import { SCREENS } from './screens/tour.mjs';
 
 const argv = process.argv.slice(2);
@@ -43,10 +44,12 @@ async function launch(ws, group) {
   const features = [...new Set(group.map((s) => s.feature).filter(Boolean))];
   const extraEnv = {};
   if (features.length) extraEnv.MC_FEATURES = features.map((f) => `${f}=on`).join(',');
+  if (group[0].prepare) Object.assign(extraEnv, await group[0].prepare(ws));
   if (group[0].fresh) extraEnv.MC_DATA_DIR = mkdtempSync(join(ws.root, 'fresh-'));
   const app = await launchDemoApp(ws, { extraEnv });
   try {
-    if (!group[0].fresh) await app.until(`!!window.mc && !!window.__mc && document.querySelectorAll(${JSON.stringify(CELL)}).length === 5`, 'the Agents grid', 60000);
+    if (group[0].mode === 'agent') await app.until(`!!window.__mc && ${STORE}.ready === true`, 'the app', 60000);
+    else if (!group[0].fresh) await app.until(`!!window.mc && !!window.__mc && document.querySelectorAll(${JSON.stringify(CELL)}).length === 5`, 'the Agents grid', 60000);
   } catch (error) {
     // A slow start must not leave the off-screen app (and its WebView2 tree) running after the script.
     await app.quit().catch(() => undefined);
@@ -66,7 +69,8 @@ async function runGroup(ws, group) {
           // launch() quits the app it started when it throws; the exited one needs no quit.
           if (app.exited()) { app = await launch(ws, group); }
           await app.setScale(scale);
-          if (!screen.fresh) await resetView(app);
+          if (screen.mode === 'agent') await resetAgentView(app);
+          else if (!screen.fresh) await resetView(app);
           const page = (await screen.open(app)) ?? app;
           await page.screenshot(join(labelDir, shotFile(scale, screen.name)));
           result.files.push(shotFile(scale, screen.name));
@@ -91,7 +95,7 @@ try {
   // One launch per kind of screen: the demo workspace (by feature switches) and the fresh first start.
   const groups = new Map();
   for (const screen of screens) {
-    const key = `${screen.fresh ? 'fresh' : 'demo'}:${screen.feature ?? ''}`;
+    const key = `${screen.fresh ? 'fresh' : screen.mode}:${screen.feature ?? ''}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(screen);
   }
