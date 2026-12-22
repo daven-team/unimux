@@ -11,17 +11,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 
 use serde::{Deserialize, Serialize};
+use unimux_agents::context::tracker::{find_claude_transcript, find_codex_rollout};
 use unimux_agents::context::usage::TranscriptUsageState;
-use unimux_agents::sessions::claude_project_dir_name;
 use unimux_chat::usage_feed::{LedgerRoute, ledger_route, utc_day};
 use unimux_chat::{ChatService, ThreadFilter};
 use unimux_core::usage::{TurnActivity, UsageObservation, UsageSink};
 use unimux_usage::pricing::PriceTable;
 use unimux_usage::scan::{scan_claude, scan_codex};
 use unimux_usage::{Checkpoint, Ledger, LedgerService, mtime_ms, record_id};
-
-/// How many of the newest day folders of Codex are searched for a rollout.
-const CODEX_DAYS: usize = 3;
 
 /// The CLI home (the folder of `projects` or `sessions`) of a provider id.
 pub type CliHomes = Arc<dyn Fn(&str) -> Option<PathBuf> + Send + Sync>;
@@ -70,11 +67,7 @@ fn scan_thread(ledger: &Ledger, chat: &ChatService, homes: &CliHomes, activity: 
     let (Some(session), Some(home)) = (thread.provider_session_id.filter(|s| !s.is_empty()), homes(provider)) else {
         return Ok(0);
     };
-    let path = match provider {
-        "codex" => find_codex_rollout(&home, &session),
-        _ => Some(claude_transcript(&home, &thread.cwd, &session)),
-    };
-    let Some(path) = path else { return Ok(0) };
+    let Some(path) = find_transcript(provider, &home, &thread.cwd, &session) else { return Ok(0) };
     let who = ThreadAttribution {
         thread_id: activity.thread_id.clone(),
         agent_ref: thread.agent_ref,
@@ -84,49 +77,13 @@ fn scan_thread(ledger: &Ledger, chat: &ChatService, homes: &CliHomes, activity: 
     scan_thread_transcript(ledger, provider, &path, &who, thread.created_at)
 }
 
-/// `<home>/projects/<folder of cwd>/<session>.jsonl`.
-pub fn claude_transcript(home: &Path, cwd: &str, session_id: &str) -> PathBuf {
-    home.join("projects").join(claude_project_dir_name(cwd)).join(format!("{session_id}.jsonl"))
-}
-
-/// The rollout of a session in the newest day folders (`sessions/YYYY/MM/DD`).
-pub fn find_codex_rollout(codex_home: &Path, session_id: &str) -> Option<PathBuf> {
-    let end = format!("-{session_id}.jsonl");
-    newest_days(&codex_home.join("sessions")).iter().find_map(|day| {
-        std::fs::read_dir(day).ok()?.flatten().map(|e| e.path()).find(|file| {
-            file.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("rollout-") && n.ends_with(&end))
-        })
-    })
-}
-
-/// The newest `CODEX_DAYS` day folders, newest first.
-fn newest_days(sessions: &Path) -> Vec<PathBuf> {
-    let mut days = Vec::new();
-    for year in numbered_dirs(sessions) {
-        for month in numbered_dirs(&year) {
-            days.extend(numbered_dirs(&month));
-            if days.len() >= CODEX_DAYS {
-                days.truncate(CODEX_DAYS);
-                return days;
-            }
-        }
+/// The transcript of a session in the CLI home of its provider, found the way the context meter finds it: a long project path
+/// has a shortened folder, and a resumed Codex session goes on in the rollout of the day it started.
+fn find_transcript(provider: &str, home: &Path, cwd: &str, session_id: &str) -> Option<PathBuf> {
+    match provider {
+        "codex" => find_codex_rollout(&home.join("sessions"), session_id),
+        _ => find_claude_transcript(&home.join("projects"), cwd, session_id),
     }
-    days
-}
-
-/// The subfolders with a number as their name, largest first.
-fn numbered_dirs(dir: &Path) -> Vec<PathBuf> {
-    let number = |path: &Path| path.file_name()?.to_str()?.parse::<u32>().ok();
-    let mut dirs: Vec<(u32, PathBuf)> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.is_dir())
-        .filter_map(|p| Some((number(&p)?, p)))
-        .collect();
-    dirs.sort_by(|a, b| b.cmp(a));
-    dirs.into_iter().map(|(_, p)| p).collect()
 }
 
 /// Whose calls a transcript holds.
