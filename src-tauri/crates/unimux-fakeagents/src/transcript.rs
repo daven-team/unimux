@@ -25,6 +25,20 @@ pub fn codex_rollout_path(codex_home: &Path, thread_id: &str, now: SystemTime) -
     day.join(format!("rollout-{date}T{time}-{thread_id}.jsonl"))
 }
 
+/// The rollout file an earlier process wrote for the thread.
+pub fn find_codex_rollout(codex_home: &Path, thread_id: &str) -> Option<PathBuf> {
+    fn find(dir: &Path, end: &str) -> Option<PathBuf> {
+        std::fs::read_dir(dir).ok()?.filter_map(|entry| Some(entry.ok()?.path())).find_map(|path| {
+            if path.is_dir() {
+                return find(&path, end);
+            }
+            let name = path.file_name()?.to_str()?;
+            (name.starts_with("rollout-") && name.ends_with(end)).then_some(path)
+        })
+    }
+    find(&codex_home.join("sessions"), &format!("-{thread_id}.jsonl"))
+}
+
 /// Appends `lines` in one write; creates the parent folders.
 pub fn append_jsonl(path: &Path, lines: &[Value]) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {

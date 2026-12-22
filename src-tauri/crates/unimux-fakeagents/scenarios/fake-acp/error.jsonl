@@ -1,0 +1,1 @@
+{"phase":"turn","n":"*","steps":[{"text":"I will start with"},{"end":{"error":{"code":-32603,"message":"Internal error","data":{"details":"model backend unavailable"}}}}]}

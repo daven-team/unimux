@@ -13,12 +13,17 @@
 //! - `{"flag":"--resume","cases":{"present":[...],"absent":[...]}}` branches on a command line flag,
 //! - `{"end":{...}}` the protocol's turn end, with its usage fields. A turn without one ends with an empty `end`.
 //!
+//! The steps only one fake knows are described where it runs them: in its binary, and for `signedOut` in [`rpc`].
+//!
 //! A step with `"branch":"<json pointer>"` and `cases` (`mcp`, `request`) runs the case named by the answer's value there, else
 //! the case `*`. Strings may hold the placeholders the fake defines (`$session`, `$thread`, `$cwd`, `$prompt`, `$model`,
 //! `$n`; `${n}` before a letter), and `$answer` inside the cases of such a step.
 
+pub mod acp;
 pub mod claude;
+pub mod codex;
 pub mod http;
+pub mod rpc;
 pub mod scenarios;
 pub mod transcript;
 
@@ -60,7 +65,23 @@ pub fn known_steps(binary: &str) -> &'static [&'static str] {
             "rateLimit",
             "apiError",
         ],
-        "fake-codex-app-server" | "fake-acp" => &["emit", "text", "rate", "sleepMs", "stderr", "exit", "flag", "end", "request"],
+        "fake-codex-app-server" => &[
+            "emit",
+            "text",
+            "rate",
+            "sleepMs",
+            "stderr",
+            "exit",
+            "flag",
+            "end",
+            "request",
+            "signedOut",
+            "itemStart",
+            "itemDelta",
+            "itemDone",
+            "rateLimits",
+        ],
+        "fake-acp" => &["emit", "text", "rate", "sleepMs", "stderr", "exit", "flag", "end", "request", "signedOut", "update"],
         _ => &[],
     }
 }
@@ -242,8 +263,8 @@ pub enum Flow {
 pub struct Answer {
     /// What `branch` points into.
     pub value: Value,
-    /// `$answer` inside the cases.
-    pub text: String,
+    /// `$answer` inside the cases; without one they keep the `$answer` of the step around them.
+    pub text: Option<String>,
 }
 
 /// How a script ended.
@@ -320,7 +341,9 @@ pub fn run(steps: &[Step], vars: &Vars, rate: &mut Option<f64>, driver: &mut dyn
                 let case = |key: &str| step.cases.iter().find(|(k, _)| k == key).map(|(_, s)| s);
                 let case = case(&key).or_else(|| case("*")).ok_or_else(|| format!("no case for \"{key}\" at {pointer}"))?;
                 let mut vars = vars.clone();
-                vars.set("answer", answer.text);
+                if let Some(text) = answer.text {
+                    vars.set("answer", text);
+                }
                 match run(case, &vars, rate, driver)? {
                     Outcome::Done { ended: e } => ended |= e,
                     other => return Ok(other),
@@ -364,6 +387,7 @@ pub struct Turn {
 }
 
 /// The scenarios of one session: the main one and those its prompts ask for.
+#[derive(Clone)]
 pub struct Script {
     binary: &'static str,
     main: Scenario,
@@ -514,7 +538,7 @@ mod tests {
         }
         fn call(&mut self, step: &str, value: &Value) -> Result<Option<Answer>, String> {
             self.seen.push(format!("{step} {value}"));
-            Ok(Some(Answer { value: self.answer.clone(), text: "because".into() }))
+            Ok(Some(Answer { value: self.answer.clone(), text: Some("because".into()) }))
         }
         fn custom(&mut self, step: &str, _: &Value) -> Result<(), String> {
             Err(format!("unknown step {step}"))
@@ -538,8 +562,14 @@ mod tests {
     #[test]
     fn every_embedded_scenario_parses() {
         for name in SCENARIO_NAMES {
-            let s = load("fake-claude", name).unwrap();
-            assert!(s.uses_only(known_steps("fake-claude")), "{name}");
+            for binary in ["fake-claude", "fake-codex-app-server", "fake-acp"] {
+                if binary == "fake-acp" && ["rate-limits", "subagent"].contains(name) {
+                    assert!(load(binary, name).is_err(), "ACP has no messages for {name}");
+                    continue;
+                }
+                let s = load(binary, name).unwrap();
+                assert!(s.uses_only(known_steps(binary)), "{binary} {name}");
+            }
         }
         assert!(load("fake-claude", "nope").is_err());
     }

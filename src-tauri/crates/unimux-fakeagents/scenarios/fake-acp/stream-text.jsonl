@@ -1,0 +1,1 @@
+{"phase":"turn","n":"*","steps":[{"text":"Here is a short answer. It arrives in a few parts, so the message grows while it is written.","chunks":6},{"end":{"usage":{"used":2785,"size":200000,"costUsd":0.0125}}}]}

@@ -1,0 +1,1 @@
+{"phase":"turn","n":"*","steps":[{"rateLimits":{"primary":{"usedPercent":86,"windowDurationMins":300,"resetsInSeconds":7200},"secondary":{"usedPercent":41,"windowDurationMins":10080,"resetsInSeconds":259200}}},{"text":"The five hour limit is close."},{"end":{"usage":{"input_tokens":2700,"cached_input_tokens":2400,"output_tokens":85,"reasoning_output_tokens":20}}}]}

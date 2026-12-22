@@ -293,7 +293,7 @@ impl Claude {
         let usage = turn.shown_usage.clone();
         if let Some(open) = turn.open.take() {
             let reason = if open.has_tool { "tool_use" } else { "end_turn" };
-            self.stream(event::message_delta(Some(reason).filter(|_| !interrupted), &usage));
+            self.stream(event::message_delta((!interrupted).then_some(reason), &usage));
             self.stream(event::message_stop());
         }
     }
@@ -498,7 +498,7 @@ impl Driver for Claude {
         if let (true, Some((id, name, input))) = (decision["behavior"] == "deny", &turn.tool) {
             turn.denials.push(json!({ "tool_name": name, "tool_use_id": id, "tool_input": input }));
         }
-        Ok(Some(Answer { text: claude::approval_text(&decision), value: decision }))
+        Ok(Some(Answer { text: Some(claude::approval_text(&decision)), value: decision }))
     }
 
     fn custom(&mut self, step: &str, value: &Value) -> Result<(), String> {

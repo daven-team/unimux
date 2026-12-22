@@ -1,0 +1,1 @@
+{"phase":"turn","n":"*","steps":[{"text":"Here is a short answer. It arrives in a few parts, so the message grows while it is written.","chunks":6},{"end":{"usage":{"input_tokens":2700,"cached_input_tokens":2400,"output_tokens":85,"reasoning_output_tokens":20}}}]}
