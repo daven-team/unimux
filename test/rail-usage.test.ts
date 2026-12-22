@@ -10,20 +10,24 @@ vi.mock('../src/renderer/src/errorReport', () => ({ reportError: vi.fn(), instal
 
 const base = '../src/renderer/src/';
 const load = (path: string) => import(/* @vite-ignore */ `${base}${path}`);
-let RailUsage: any; let store: any; let limits: any; let menus: any; let actions: any; let react: any;
+let RailUsage: any; let store: any; let limits: any; let menus: any; let actions: any; let react: any; let features: any;
+/** Whether the Usage page is there: a click on a ring then opens it instead of the card. */
+let usagePage = false;
 let usage: UsageState = { providers: [] };
 const refreshUsage = vi.fn(() => Promise.resolve());
 
 beforeAll(async () => {
   vi.stubGlobal('mc', new Proxy({
     platform: 'win32', getUsage: () => Promise.resolve(usage), swapPending: () => Promise.resolve(false), on: () => () => undefined, refreshUsage,
-    applyStateEdit: () => new Promise(() => undefined),
+    applyStateEdit: () => new Promise(() => undefined), features: async () => ({ usageLedger: usagePage }),
   } as Record<string, unknown>, { get: (target, key: string) => target[key] ?? (() => new Promise(() => undefined)) }));
   ({ RailUsage } = await load('shell/RailUsage'));
   store = await load('store');
   limits = await load('shell/extraLimits');
   menus = await load('ui/ContextMenu');
   actions = await load('shell/usageActions');
+  features = await load('features');
+  await features.loadFeatures();
   react = await import('react');
 }, 60000);
 
@@ -82,12 +86,35 @@ describe('RailUsage', () => {
     // One account: nothing to tell apart. The tick is the share of the window that has passed (2 of 5 hours are left).
     expect(text).not.toContain('główne');
     expect(parseFloat(document.querySelector<HTMLElement>('.ui-meter__pace')!.style.left)).toBeCloseTo(60, 0);
-    // No Usage page yet: no link to it.
+    // No Usage page: no link to it.
     expect(get('usage-open')).toBeNull();
     expect(get('usage-hovercard')!.contains(document.activeElement)).toBe(true);
     expect(await axeViolations(get('usage-hovercard')!)).toEqual([]);
     await press(document.activeElement!, 'Escape');
     expect([get('usage-hovercard'), document.activeElement]).toEqual([null, get('usage-ring-claude')]);
+  });
+  it('opens the Usage page on a click and for a limit warning, and links to it from the card', async () => {
+    usagePage = true;
+    const front = () => store.getUi().railView;
+    const back = () => act(async () => { store.setUi({ railView: null }); });
+    try {
+      await act(async () => { await features.loadFeatures(); });
+      await rail({ providers: [claude()] });
+      await click('usage-ring-claude');
+      expect([front(), get('usage-hovercard')]).toEqual(['usage', null]);
+      await back();
+      await act(async () => { actions.showLimits(); });
+      expect([front(), get('usage-hovercard')]).toEqual(['usage', null]);
+      await back();
+      await press(get('usage-ring-claude')!, 'ArrowRight');
+      expect(get('usage-card-claude:main')).not.toBeNull();
+      await click('usage-open');
+      expect([front(), get('usage-hovercard')]).toEqual(['usage', null]);
+    } finally {
+      usagePage = false;
+      await back();
+      await act(async () => { await features.loadFeatures(); });
+    }
   });
   it('shows "?" for an unknown window and never 0%', async () => {
     await rail({ providers: [card({ status: 'error', source: 'cache', error: 'http-500', windows: [{ id: '5h', usedPercent: 80, resetsAt: sec(-60e3) }] })] });
