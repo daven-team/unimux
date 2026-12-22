@@ -73,7 +73,7 @@
 .dash-script-list .ui-item:hover { background-color: transparent; }
 .dash-script-list .ui-item-actions { opacity: 1; }
 .dash-script-line { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.5; }
-.dash-script-line.is-failed { color: var(--status-danger); }
+.dash-script-line.is-failed { color: var(--status-danger); white-space: normal; overflow-wrap: anywhere; }
 .dash-script-command { font-family: var(--font-mono); user-select: text; }
 
 /* The request to the agent that added the card. */

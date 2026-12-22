@@ -225,7 +225,7 @@ export function RoutineEditor({ routine, onClose }: { routine: Routine | null; o
           </div>
         </section>
 
-        <div className="routine-form__row">
+        <div className="routine-form__row routine-form__row--limits">
           <Field label={tr('Gdy termin minie, a unimux nie działa')}>
             <Select value={form.missedPolicy} testId="routine-missed" onChange={(e) => change({ missedPolicy: e.target.value === 'runOnce' ? 'runOnce' : 'skip' })}>
               <option value="skip">{tr('Pomiń')}</option>

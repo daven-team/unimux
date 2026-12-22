@@ -3187,7 +3187,7 @@
 "Bez harmonogramu przepływy pracy nie uruchomią się same.":["Without the schedule, workflows do not start on their own.","Ohne den Zeitplan starten Workflows nicht von selbst.","Sin la programación, los flujos de trabajo no se inician solos.","Sans la planification, les workflows ne démarrent pas seuls.","Sem o agendamento, os fluxos de trabalho não arrancam sozinhos."],
 "Bez harmonogramu ten przepływ pracy nie uruchomi się sam.":["Without the schedule, this workflow does not start on its own.","Ohne den Zeitplan startet dieser Workflow nicht von selbst.","Sin la programación, este flujo de trabajo no se inicia solo.","Sans la planification, ce workflow ne démarre pas seul.","Sem o agendamento, este fluxo de trabalho não arranca sozinho."],
 "Po zadaniu harmonogramu":["After a routine","Nach einer Routine","Tras una rutina","Après une routine","Após uma rotina"],
-"Po zadaniu harmonogramu {name}":["After the routine {name}","Nach der Routine {name}","Tras la rutina {name}","Après la routine {name}","Após a rotina {name}"],
+"Po zadaniu harmonogramu: {name}":["After the routine {name}","Nach der Routine {name}","Tras la rutina {name}","Après la routine {name}","Após a rotina {name}"],
 "Po oczekiwaniu":["After a wait","Nach einem Warten","Tras una espera","Après une attente","Após uma espera"],
 "Po oczekiwaniu {name}":["After the wait {name}","Nach dem Warten {name}","Tras la espera {name}","Après l’attente {name}","Após a espera {name}"],
 "Usunięte zadanie":["Deleted routine","Gelöschte Routine","Rutina eliminada","Routine supprimée","Rotina eliminada"],
