@@ -57,7 +57,7 @@ export function RailMore({ open, anchor, mode, ctx, current = null, onClose }: R
           return (
             <Item
               key={page.id}
-              testId={'rail-more-' + page.id}
+              testId={`rail-more-${page.id}`}
               className={pinned ? 'is-pinned' : undefined}
               selected={page.id === current}
               media={<PageIcon />}
@@ -69,7 +69,7 @@ export function RailMore({ open, anchor, mode, ctx, current = null, onClose }: R
                   size="sm"
                   pressed={pinned}
                   label={tr(pinned ? 'Odepnij: {page}' : 'Przypnij: {page}', { page: label })}
-                  testId={'rail-more-' + page.id + '-pin'}
+                  testId={`rail-more-${page.id}-pin`}
                   onClick={() => setRailPinned(mode, page.id, !pinned)}
                 />
               )}
