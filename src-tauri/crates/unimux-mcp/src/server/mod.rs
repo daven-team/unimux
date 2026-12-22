@@ -3,7 +3,7 @@
 //!
 //! - the mcp.ts check order: Host / Origin 403, path 404, Bearer 401 (constant-time compare over every token), DELETE of a
 //!   session, 405 `Allow: POST`, in-flight 8 per token / 256 stateless + a 120 / 60 per s bucket per token -> 429
-//!   `Retry-After: 1`, body over 256 KB -> 413 -32000, invalid JSON -> 400 -32700, unknown session -> 404 -32001;
+//!   `Retry-After: 1`, body over 2 MB (1.1.4: 256 KB) -> 413 -32000, invalid JSON -> 400 -32700, unknown session -> 404 -32001;
 //! - then the SDK transport checks (406 Accept, 415 Content-Type, batch over 100, the strict JSONRPCMessageSchema, already
 //!   initialized / only one initialization, the protocol-version header, which refuses Claude Code's 2026-07-28
 //!   `server/discover` probe);
@@ -57,7 +57,9 @@ use crate::jsonrpc::{
 use crate::surrogate_ids;
 use crate::tools::{CallCtx, CallError, EXPIRED, Elicit, MAX_RESULT_CHARS, Progress, ToolHost, cap_result, error_content};
 
-pub const MAX_BODY: usize = 256 * 1024;
+/// The longest request body in bytes (1.1.4: 256 KB). The longest argument is a dashboard page of 512 KB, whose JSON text
+/// is up to three times as long (a letter of two bytes sent as `\u0105`).
+pub const MAX_BODY: usize = 2 * 1024 * 1024;
 /// Sessions (clients that can answer elicitations) per token and in total; the oldest of a token is closed for a new one.
 pub const MAX_SESSIONS_PER_TOKEN: usize = 4;
 pub const MAX_SESSIONS: usize = 256;

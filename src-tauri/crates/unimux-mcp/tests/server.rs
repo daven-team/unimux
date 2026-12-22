@@ -16,6 +16,7 @@ use support::http::{ACCEPT, Flow};
 use support::{LEAD, Srv, WORKER, call, init, wait_for};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use unimux_mcp::server::MAX_BODY;
 use unimux_mcp::{Config, Connection, McpServer};
 
 fn quick() -> Config {
@@ -57,7 +58,7 @@ async fn rejects_missing_credentials_foreign_origins_and_invalid_hosts_before_ha
 #[tokio::test]
 async fn limits_request_bodies_without_modifying_application_state() {
     let srv = Srv::start(quick()).await;
-    let body = call(1, "save_snippet", json!({ "name": "Too large", "text": "x".repeat(300_000) }));
+    let body = call(1, "save_snippet", json!({ "name": "Too large", "text": "x".repeat(MAX_BODY) }));
     let r = srv.post(&srv.issue(LEAD), body).await;
     assert_eq!(r.status, 413);
     assert_eq!(r.text, r#"{"jsonrpc":"2.0","error":{"code":-32000,"message":"Request body too large."},"id":null}"#);
@@ -211,14 +212,14 @@ async fn handles_concurrent_calls_and_a_body_up_to_the_limit() {
     let calls = (0..50).map(|i| srv.post(&token, call(i, if i % 2 == 1 { "get_context" } else { "list_agents" }, json!({}))));
     let results = futures::future::join_all(calls).await;
     assert!(results.iter().all(|r| r.status == 200 && r.json()["result"].get("isError").is_none()));
-    // Exactly 256 KB is accepted (the limit is inclusive), one byte more is 413.
+    // Exactly 2 MB is accepted (the limit is inclusive), one byte more is 413.
     let pad = |n: usize| {
         let head = r#"{"jsonrpc":"2.0","id":1,"method":"ping","params":{"pad":""#;
         let tail = r#""}}"#;
         format!("{head}{}{tail}", "x".repeat(n - head.len() - tail.len()))
     };
-    assert_eq!(srv.post(&token, pad(256 * 1024).as_str()).await.status, 200);
-    assert_eq!(srv.post(&token, pad(256 * 1024 + 1).as_str()).await.status, 413);
+    assert_eq!(srv.post(&token, pad(2 * 1024 * 1024).as_str()).await.status, 200);
+    assert_eq!(srv.post(&token, pad(2 * 1024 * 1024 + 1).as_str()).await.status, 413);
 }
 
 #[tokio::test]
@@ -420,7 +421,7 @@ async fn rejects_foreign_host_and_origin_headers_other_paths_and_methods_and_ove
     assert_ne!(status(None, Some(""), "/mcp", "POST").await, 403);
     assert_ne!(status(Some(&format!("localhost:{port}")), Some(&format!("http://localhost:{port}")), "/mcp", "POST").await, 403);
     assert_eq!(srv.req("POST", "/mcp").header("authorization", "Basic abc").send().await.status, 401);
-    let big = call(1, "snippets", json!({ "action": "save", "name": "x", "text": "x".repeat(300_000) }));
+    let big = call(1, "snippets", json!({ "action": "save", "name": "x", "text": "x".repeat(MAX_BODY) }));
     assert_eq!(srv.post(&token, big).await.status, 413);
     // An absolute-form request target is not `/mcp` for Node either.
     let raw = format!(

@@ -121,7 +121,7 @@ export function cases(srv) {
     },
     'DELETE unknown session -> 404': async () => outcome(await http(srv.url, { method: 'DELETE', headers: { ...auth(await lead()), 'mcp-session-id': 'nope' } })),
     'PUT -> 405': async () => outcome(await http(srv.url, { method: 'PUT', headers: auth(await lead()) }), { keepHeaders: ['allow'] }),
-    'body over 256 KB -> 413 -32000': async () => outcome(await post(srv.url, await lead(), JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping', params: { pad: 'x'.repeat(300 * 1024) } }))),
+    'body over 256 KB -> 413 -32000': async () => outcome(await post(srv.url, await lead(), JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping', params: { pad: 'x'.repeat(2 * 1024 * 1024) } }))),
     'invalid JSON -> 400 -32700': async () => outcome(await post(srv.url, await lead(), '{"jsonrpc":')),
     'Accept without SSE -> 406': async () => outcome(await http(srv.url, { headers: { 'content-type': 'application/json', accept: 'application/json', ...auth(await lead()) }, body: init() })),
     'Content-Type text/plain -> 415': async () => outcome(await http(srv.url, { headers: { 'content-type': 'text/plain', accept: ACCEPT, ...auth(await lead()) }, body: init() })),

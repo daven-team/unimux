@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use support::http::{ACCEPT, Flow, Request, Res};
 use support::{call, init};
 use tokio_util::sync::CancellationToken;
+use unimux_mcp::apptools::fake::FakeApp;
 use unimux_mcp::catalog::{self, CatalogVariant, McpClientKind, RoleKind};
 use unimux_mcp::fake::FakeAutomation;
 use unimux_mcp::tools::BoxFuture;
@@ -534,4 +535,49 @@ async fn a_token_lists_the_catalog_variant_of_its_client() {
     let token = server.issue_token("bench-member");
     let initialized = post(&token, None, init(json!({}))).await.json();
     assert!(!initialized["result"]["instructions"].as_str().unwrap().contains("ssh, databases"));
+}
+
+/// 1.3.0: the largest dashboard page (512 KB) reaches the app whole, also when JSON escapes make its body much longer; a
+/// longer page is refused by the tool with its limit, not by the server with a 413.
+#[tokio::test]
+async fn a_dashboard_page_of_the_largest_size_passes_the_server() {
+    const PAGE_MAX: usize = 524_288;
+    let app = FakeApp::new();
+    let service = FakeAutomation::with_state(unimux_mcp::bench::bench_state(true));
+    let server = McpServer::new(McpTools::with_app(Arc::new(service), Arc::new(app.clone())), Config::default());
+    server.start().await.unwrap();
+    let addr = server.url().unwrap().trim_start_matches("http://").trim_end_matches("/mcp").to_string();
+    let token = server.issue_token_for("bench-member", McpClientKind::Claude);
+    let create = async |content: &str, ascii: bool| {
+        let args = json!({ "action": "pages", "op": "create", "title": "Report", "format": "html", "content": content });
+        let mut body = call(1, "dashboard", args).to_string();
+        if ascii {
+            // Clients that write JSON in ASCII only send this letter as six bytes.
+            body = body.replace('\u{105}', "\\u0105");
+        }
+        let request = Request::new(&addr, "POST", "/mcp")
+            .header("content-type", "application/json")
+            .header("accept", ACCEPT)
+            .header("authorization", &format!("Bearer {token}"));
+        (body.len(), request.body(body.as_str()).send().await)
+    };
+    let html = "<p class=\"a\">x</p>\n".repeat(500_000 / 19);
+    let quotes = "\"".repeat(PAGE_MAX);
+    let letters = "\u{105}".repeat(PAGE_MAX / 2);
+    for (content, ascii, escaped) in [(&html, false, 500_000), (&quotes, false, 2 * PAGE_MAX), (&letters, true, 3 * PAGE_MAX)] {
+        let (sent, answer) = create(content, ascii).await;
+        assert!(sent >= escaped, "{sent} bytes");
+        assert_eq!(answer.status, 200, "{sent} bytes: {}", answer.text);
+        assert_ne!(answer.json()["result"]["isError"], json!(true), "{}", answer.text);
+        let (group, action, args) = app.runs().pop().expect("the page reached the app");
+        assert_eq!((group.as_str(), action.as_str()), ("dashboard", "pages"));
+        assert!(args["content"].as_str() == Some(content.as_str()), "the page came whole");
+    }
+    let runs = app.runs().len();
+    let (_, answer) = create(&"x".repeat(PAGE_MAX + 1), false).await;
+    assert_eq!(answer.status, 200);
+    let result = &answer.json()["result"];
+    assert_eq!(result["isError"], json!(true));
+    assert!(result["content"][0]["text"].as_str().unwrap().contains("content"), "{result}");
+    assert_eq!(app.runs().len(), runs, "a page that is too long never reaches the app");
 }
