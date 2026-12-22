@@ -179,6 +179,8 @@ describe('the header of a channel', () => {
     expect(status()).toEqual(['W trakcie', 'W trakcie']);
     const badges = [...q('conductor-members').querySelectorAll('[role="img"]')];
     expect(badges.map((el) => /ui-(?:tone|badge|chip)-+(accent|warning)/.exec(el.className)?.[1])).toEqual(['accent', 'warning']);
+    const tone = () => /ui-chip--(\w+)/.exec(q('conductor-task-unimux-tester').className)?.[1];
+    expect(tone(), 'the task has the colour of the member that works on it').toBe('warning');
   });
 
   it('keeps the answer of the last read when an earlier one comes later', async () => {

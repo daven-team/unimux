@@ -340,6 +340,10 @@ describe('Workflows page', () => {
     expect(step('q')!.textContent).toContain('Risk high?');
     // The step says what the run says: it waits for the user, it does not work.
     expect(step('q')!.querySelector('.ui-badge')!.textContent).toBe(en('Czeka na Ciebie'));
+    // The accent needs the user, the warning tone works: as for threads.
+    expect(step('q')!.querySelector('.ui-badge')!.classList.contains('ui-chip--accent')).toBe(true);
+    const { runLook } = await import(/* @vite-ignore */ `${base}routines/runText`);
+    expect(runLook(runOf({ status: 'waitingTurn' })).tone).toBe('warning');
     expect(step('never')).toBeNull();
     expect(step('n')!.dataset.status).toBe('pending');
     expect($('workflow-thread-x-p')).not.toBeNull();

@@ -42,7 +42,7 @@ describe('schedule text', () => {
 
   it('gives a state its tone and a reason its words', () => {
     expect((['queued', 'waitingForReset', 'running', 'sent', 'completed', 'noUpdate', 'skipped', 'failed'] as const).map(runStatusTone))
-      .toEqual(['neutral', 'warning', 'accent', 'ok', 'ok', 'neutral', 'neutral', 'danger']);
+      .toEqual(['neutral', 'neutral', 'warning', 'ok', 'ok', 'neutral', 'neutral', 'danger']);
     expect(runReason({ status: 'skipped', reason: 'overlap' })).toBe('Poprzednie uruchomienie jeszcze trwało.');
     expect(runReason({ status: 'failed', reason: 'Agent mode is off.' })).toBe('Tryb Agent jest wyłączony.');
     expect(runReason({ status: 'failed', reason: 'spawn EIO' })).toBe('spawn EIO');

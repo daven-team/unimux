@@ -9,12 +9,13 @@ type Tr = typeof translator;
 export const runTime = (at: number, language: string): string =>
   new Date(at).toLocaleString(language, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
+/** As for threads and cells: the warning tone works, the accent needs the user; what waits by itself has none. */
 type Look = { text: MessageKey; tone: Tone };
 
 export const WORKFLOW_RUN_LOOK: Readonly<Record<WorkflowRunStatus, Look>> = {
-  running: { text: 'W toku', tone: 'accent' },
-  waitingTurn: { text: 'Agent pracuje', tone: 'accent' },
-  waitingApproval: { text: 'Czeka na Ciebie', tone: 'warning' },
+  running: { text: 'W toku', tone: 'warning' },
+  waitingTurn: { text: 'Agent pracuje', tone: 'warning' },
+  waitingApproval: { text: 'Czeka na Ciebie', tone: 'accent' },
   completed: { text: 'Zakończono', tone: 'ok' },
   stopped: { text: 'Zatrzymano', tone: 'neutral' },
   failed: { text: 'Nie powiodło się', tone: 'danger' },
@@ -22,15 +23,15 @@ export const WORKFLOW_RUN_LOOK: Readonly<Record<WorkflowRunStatus, Look>> = {
 };
 
 const WAITS_LOOK: Readonly<Record<NonNullable<WorkflowRunState['waitsFor']>['kind'], Look>> = {
-  pauseEnd: { text: 'Czeka na koniec pauzy automatyzacji', tone: 'warning' },
-  limitReset: { text: 'Czeka na reset limitu', tone: 'warning' },
+  pauseEnd: { text: 'Czeka na koniec pauzy automatyzacji', tone: 'neutral' },
+  limitReset: { text: 'Czeka na reset limitu', tone: 'neutral' },
 };
 
 export const runLook = ({ status, waitsFor }: WorkflowRunState): Look => (waitsFor && WAITS_LOOK[waitsFor.kind]) ?? WORKFLOW_RUN_LOOK[status];
 
 /** A step the run did not come to is `pending` while the run may still come to it, then `skipped`. */
 export const STEP_LOOK: Readonly<Record<WorkflowStepRecord['status'] | 'pending' | 'skipped', Look>> = {
-  running: { text: 'W toku', tone: 'accent' },
+  running: { text: 'W toku', tone: 'warning' },
   completed: { text: 'Zakończono', tone: 'ok' },
   failed: { text: 'Nie powiodło się', tone: 'danger' },
   rejected: { text: 'Odrzucono', tone: 'neutral' },

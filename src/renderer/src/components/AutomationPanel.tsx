@@ -60,7 +60,7 @@ const actionLabels: Record<string, Parameters<Tr>[0]> = {
 
 /** The colour class of an activity entry's action; the others stay neutral. */
 const actionTones: Record<string, string> = {
-  task_completed: 'is-ok', task_in_progress: 'is-accent', task_blocked: 'is-warning', app_denied: 'is-warning', app_failed: 'is-warning',
+  task_completed: 'is-ok', task_in_progress: 'is-warning', task_blocked: 'is-accent', app_denied: 'is-warning', app_failed: 'is-warning',
   agent_spawn_refused: 'is-warning', agent_spawn_denied: 'is-warning',
 };
 
@@ -435,7 +435,7 @@ function TaskRow({ ctx, task, tasks, selected, onSelect }: { ctx: Ctx; task: Age
     description={<>
       <span className="team-who"><Mark agent={ctx.markOf(task.fromCellId)} />{name(task.fromCellId)}<span className="team-arrow">→</span><Mark agent={ctx.markOf(task.cellId)} />{name(task.cellId)}</span>
       {stuck && <StuckTag stuck={stuck} task={task} now={ctx.now} tr={tr} />}
-      {task.status === 'blocked' && <Badge tone="warning">{tr('Zablokowane')}</Badge>}
+      {task.status === 'blocked' && <Badge tone={TASK_TONES.blocked}>{tr('Zablokowane')}</Badge>}
       {waits > 0 && <Badge>{tr('czeka na zadania: {n}', { n: waits })}</Badge>}
       {task.delivery === 'pending' && !isClosedTask(task) && <Badge title={task.deliveryError}>{tr('W skrzynce agenta')}</Badge>}
       {task.status === 'cancelled' && <Badge>{tr('Anulowane')}</Badge>}

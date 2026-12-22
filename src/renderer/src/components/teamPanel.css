@@ -1,5 +1,5 @@
 /* "Zespół AI" (AutomationPanel.tsx): the dock under the grid. One compact head, then a list and its detail side by side.
-   Status colours: in progress the accent, blocked the warning (needs someone), done ok, queued a hollow ring, cancelled muted. */
+   Status colours: in progress the warning tone (works), blocked the accent (needs someone), done ok, queued a hollow ring, cancelled muted. */
 .team-panel {
   position: relative; display: flex; flex: 0 1 var(--automation-height, 310px); flex-direction: column; min-height: 140px;
   container-type: inline-size; border-top: 1px solid var(--border-subtle); background: var(--surface-sidebar);
@@ -73,8 +73,8 @@
 
 .team-status { flex: none; width: var(--swatch-size); height: var(--swatch-size); border-radius: 50%; background: var(--text-muted); }
 .team-status.is-queued { background: transparent; box-shadow: inset 0 0 0 1.5px var(--text-muted); }
-.team-status.is-in_progress { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.team-status.is-blocked { background: var(--status-warning); }
+.team-status.is-in_progress { background: var(--status-warning); box-shadow: 0 0 0 3px var(--status-warning-soft); }
+.team-status.is-blocked { background: var(--accent); }
 .team-status.is-completed { background: var(--status-ok); }
 
 /* ── task detail ────────────────────────────────────────────────────────── */

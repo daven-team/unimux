@@ -107,11 +107,10 @@ export const RUN_STATUS_TEXT: Record<RunStatus, MessageKey> = {
   failed: 'Nie powiodło się',
 };
 
-/** One of the tones of the design system. */
-export function runStatusTone(status: RunStatus): 'neutral' | 'accent' | 'ok' | 'warning' | 'danger' {
+/** One of the tones of the design system: the warning tone works, as for threads and cells. */
+export function runStatusTone(status: RunStatus): 'neutral' | 'ok' | 'warning' | 'danger' {
   switch (status) {
-    case 'waitingForReset': return 'warning';
-    case 'running': return 'accent';
+    case 'running': return 'warning';
     case 'sent': case 'completed': return 'ok';
     case 'failed': return 'danger';
     default: return 'neutral';

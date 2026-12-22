@@ -4,7 +4,8 @@ import { isClosedTask, type AgentMessage, type AgentRuntimeStatus, type AgentTas
 
 /** What the state of a task is called, and the colour role of its badge. */
 export const TASK_LABELS = { queued: 'W kolejce', in_progress: 'W trakcie', blocked: 'Zablokowane', completed: 'Ukończone', cancelled: 'Anulowane' } as const satisfies Record<TaskStatus, string>;
-export const TASK_TONES = { queued: 'neutral', in_progress: 'accent', blocked: 'warning', completed: 'ok', cancelled: 'neutral' } as const satisfies Record<TaskStatus, string>;
+/** As for threads and cells: the warning tone works, the accent needs someone. */
+export const TASK_TONES = { queued: 'neutral', in_progress: 'warning', blocked: 'accent', completed: 'ok', cancelled: 'neutral' } as const satisfies Record<TaskStatus, string>;
 
 export type TaskGroupId = 'progress' | 'open' | 'done';
 export interface TaskGroup { id: TaskGroupId; tasks: AgentTask[] }
