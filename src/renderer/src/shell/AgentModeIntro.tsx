@@ -1,7 +1,7 @@
 // The one-time card that introduces Agent mode, under the title bar's mode switch (1.3.0, plan 03 SH-1). It shows while
 // Agent mode is switched on, the window is in CLI mode and the user has not closed it yet; every way of closing it
 // (the buttons, Esc, a press outside) writes `settings.agentModeIntroDismissed: true`. It never moves the focus, so a
-// terminal keeps the keyboard.
+// terminal keeps the keyboard, Esc included (it interrupts Claude).
 import { useI18n } from '../i18n';
 import { useFeature } from '../features';
 import { useStore } from '../store';
@@ -22,7 +22,7 @@ export function AgentModeIntro({ anchor }: { anchor: HTMLElement | null }) {
     dismissAgentModeIntro();
   };
   return (
-    <Popover open={open} anchor={anchor} placement="bottom-start" onClose={dismissAgentModeIntro} ariaLabel={tr('Nowość: tryb Agent')} className="shell-mode-intro" testId="mode-intro">
+    <Popover open={open} anchor={anchor} placement="bottom-start" onClose={dismissAgentModeIntro} passive ariaLabel={tr('Nowość: tryb Agent')} className="shell-mode-intro" testId="mode-intro">
       <Callout
         tone="info"
         title={tr('Nowość: tryb Agent')}

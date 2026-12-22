@@ -87,6 +87,24 @@ describe('layers', () => {
     document.removeEventListener('keydown', doc);
     await m.unmount();
   });
+  it('a passive popover leaves Esc to the field the user types in, and closes on it otherwise', async () => {
+    const onClose = vi.fn(); const typed = vi.fn(); const dialogClose = vi.fn();
+    const tree = (dialog: boolean) => h('div', null,
+      h('input', { 'data-testid': 'typing', onKeyDown: (e: any) => { if (e.key === 'Escape') typed(); } }),
+      h(ui.Popover, { open: true, anchor: document.body.getBoundingClientRect(), onClose, passive: true, ariaLabel: 'Nowość' }, h('button', { 'data-testid': 'inside' }, 'a')),
+      dialog ? h(ui.Dialog, { open: true, onClose: dialogClose, title: 'X' }, h('button', { 'data-testid': 'in-dialog' }, 'b')) : null);
+    const m = await mount(tree(false));
+    await press(document.querySelector('[data-testid="typing"]')!, 'Escape');
+    expect([typed.mock.calls.length, onClose.mock.calls.length]).toEqual([1, 0]);
+    await press(document.querySelector('[data-testid="inside"]')!, 'Escape');
+    await press(document.body, 'Escape');
+    expect(onClose).toHaveBeenCalledTimes(2);
+    await m.unmount();
+    const both = await mount(tree(true));
+    await press(document.querySelector('[data-testid="in-dialog"]')!, 'Escape');
+    expect([dialogClose.mock.calls.length, onClose.mock.calls.length]).toEqual([1, 2]);
+    await both.unmount();
+  });
   it('a search field with text keeps Esc inside a dialog', async () => {
     const onClose = vi.fn(); const onChange = vi.fn();
     const m = await mount(h(ui.Dialog, { open: true, onClose, title: 'S', testId: 'dialog-search' }, h(ui.SearchField, { value: 'abc', onChange })));
