@@ -65,7 +65,17 @@ pub struct KnownNames {
 
 /// Reads an agent file. The error lists the structural problems only; references are checked by [`validate_agent`].
 pub fn parse_agent(text: &str, file_stem: &str) -> Result<AgentDefinition, Vec<CatalogProblem>> {
-    let file = frontmatter::split(text).map_err(|p| vec![p])?;
+    let (def, problems) = read_agent_text(text, file_stem);
+    if problems.is_empty() { Ok(def) } else { Err(problems) }
+}
+
+/// [`parse_agent`] that keeps what it could read next to the problems. Without an `InvalidFrontmatter` problem the definition
+/// holds everything the file says.
+pub(crate) fn read_agent_text(text: &str, file_stem: &str) -> (AgentDefinition, Vec<CatalogProblem>) {
+    let file = match frontmatter::split(text) {
+        Ok(file) => file,
+        Err(problem) => return (AgentDefinition { name: file_stem.to_owned(), ..Default::default() }, vec![problem]),
+    };
     let mut keys = Fields { map: file.keys, prefix: "", problems: Vec::new() };
 
     let name = keys.text("name").unwrap_or_default();
@@ -99,10 +109,8 @@ pub fn parse_agent(text: &str, file_stem: &str) -> Result<AgentDefinition, Vec<C
         }
     };
 
-    if !keys.problems.is_empty() {
-        return Err(keys.problems);
-    }
-    Ok(AgentDefinition { name, description, tools, model, color, instructions: file.body, unimux, extra: keys.map })
+    let def = AgentDefinition { name, description, tools, model, color, instructions: file.body, unimux, extra: keys.map };
+    (def, keys.problems)
 }
 
 fn parse_unimux(map: Map<String, Value>) -> (UnimuxAgentFields, Vec<CatalogProblem>) {
@@ -190,7 +198,7 @@ impl Fields {
 }
 
 /// Splits at the commas outside parentheses: `Read, Bash(git log:*, git diff:*)` is two tools.
-fn split_commas(text: &str) -> Vec<String> {
+pub(crate) fn split_commas(text: &str) -> Vec<String> {
     let mut depth = 0usize;
     text.split(|c| {
         match c {
