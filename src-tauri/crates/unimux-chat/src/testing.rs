@@ -63,6 +63,9 @@ impl SessionClaims for MemoryClaims {
     }
 }
 
+/// Makes the MCP grant of a thread.
+pub type McpIssuer = Box<dyn Fn(&ThreadId) -> McpGrant + Send>;
+
 /// `ChatDeps` with settable answers. The clock follows tokio time (paused in tests) from a fixed base.
 pub struct FakeDeps {
     binary: Mutex<Option<PathBuf>>,
@@ -78,6 +81,7 @@ pub struct FakeDeps {
     offset_ms: AtomicI64,
     started: tokio::time::Instant,
     pub claims: Arc<MemoryClaims>,
+    mcp: Mutex<Option<McpIssuer>>,
     /// Threads whose MCP token was revoked.
     pub revoked: Mutex<Vec<String>>,
 }
@@ -98,6 +102,7 @@ impl Default for FakeDeps {
             offset_ms: AtomicI64::new(0),
             started: tokio::time::Instant::now(),
             claims: Arc::new(MemoryClaims::default()),
+            mcp: Mutex::new(None),
             revoked: Mutex::new(Vec::new()),
         }
     }
@@ -161,6 +166,12 @@ impl FakeDeps {
         self
     }
 
+    /// Grants of a real MCP server instead of the made up ones.
+    pub fn with_mcp(self, issue: impl Fn(&ThreadId) -> McpGrant + Send + 'static) -> Self {
+        *self.mcp.lock() = Some(Box::new(issue));
+        self
+    }
+
     /// Moves the clock forward without moving tokio time.
     pub fn advance_clock(&self, ms: i64) {
         self.offset_ms.fetch_add(ms, Ordering::Relaxed);
@@ -189,6 +200,9 @@ impl ChatDeps for FakeDeps {
     }
 
     fn issue_mcp(&self, thread: &ThreadId, _client: McpClientKind) -> McpGrant {
+        if let Some(issue) = self.mcp.lock().as_ref() {
+            return issue(thread);
+        }
         McpGrant { url: "http://127.0.0.1:1/mcp".into(), token: format!("token-{thread}"), servers: Vec::new() }
     }
 

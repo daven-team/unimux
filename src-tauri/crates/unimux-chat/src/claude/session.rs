@@ -1,0 +1,571 @@
+//! The Claude adapter: one `claude -p` process per live thread, the user's own CLI. Messages go in as stream-json lines, what
+//! comes out goes through [`ClaudeMapper`], permissions come back through the `approval` MCP tool (`claude/approval.rs`).
+//!
+//! The CLI says nothing before the first message, so a start only spawns it under a session id chosen here. Closing its stdin
+//! ends an idle process; it then saves the totals its `result` lines go on from when the session is resumed. A killed one
+//! does not, so the totals to subtract are read from the session file.
+use std::fs::File;
+use std::io::{self, BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Duration;
+
+use futures::FutureExt;
+use futures::future::BoxFuture;
+use parking_lot::Mutex;
+use serde_json::{Value, json};
+use tokio::io::AsyncWriteExt;
+use tokio::process::{ChildStdin, ChildStdout};
+use tokio::sync::{mpsc, watch};
+use tokio::task::JoinHandle;
+use tokio::time::timeout;
+use unimux_agents::launch::direct::piped_program;
+use unimux_core::json_file::{ensure_private_dir, write_private_file};
+use unimux_exec::{ChildHandle, LineReader, MAX_LINE, PipedChild, PipedOptions, spawn_piped};
+use unimux_providers::flavor::{AgentLaunch, agent_argv};
+use unimux_providers::{ProviderId, registry};
+use uuid::Uuid;
+
+use super::map::{CAPS, ClaudeMapper, UsageMode, UsageTotals, encode_user, model_totals};
+use crate::adapter::{
+    AdapterCaps, ApprovalDecision, ChatError, ChatErrorCode, EventSink, McpGrant, PermissionLevel, ProviderAdapter, SendMode,
+    SessionSpec, SessionStarted, UserInput,
+};
+use crate::event::{NoticeLevel, SessionEndReason, ThreadEvent};
+use crate::factory::AdapterContext;
+use crate::ids::{RequestId, ThreadId};
+use crate::mcp_inject;
+use crate::notices;
+use crate::service::ChatDeps;
+use crate::store::ChatDirs;
+
+/// The approval tool as the CLI names it.
+const PROMPT_TOOL: &str = "mcp__unimux__approval";
+/// How long an interrupted turn may take to end before the process is killed.
+const INTERRUPT_WAIT: Duration = Duration::from_secs(5);
+/// How long an idle process may take to end by itself. The quit gives every session 800 ms.
+const STOP_WAIT: Duration = Duration::from_millis(600);
+/// How long a process may run on after it closed its stdout.
+const EXIT_WAIT: Duration = Duration::from_secs(2);
+/// The last lines of stderr may arrive after the exit.
+const STDERR_WAIT: Duration = Duration::from_millis(50);
+
+/// The session a process runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClaudeSession {
+    New(String),
+    Resume(String),
+}
+
+/// The files a thread's process is started with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThreadFiles {
+    pub mcp_config: PathBuf,
+    pub prompt: PathBuf,
+}
+
+impl ThreadFiles {
+    fn of(dirs: &ChatDirs, thread: &ThreadId) -> ThreadFiles {
+        ThreadFiles { mcp_config: dirs.mcp(thread), prompt: dirs.prompt(thread) }
+    }
+}
+
+/// The unimux MCP server listens (its URL is empty while it does not).
+fn has_unimux(grant: &McpGrant) -> bool {
+    !grant.url.is_empty()
+}
+
+fn has_servers(grant: &McpGrant) -> bool {
+    has_unimux(grant) || !mcp_inject::claude_entries(&grant.servers).is_empty()
+}
+
+/// The arguments of the CLI, without the binary. Without the unimux MCP server there is no approval tool to name: the CLI
+/// refuses what it would have asked for.
+pub fn claude_argv(spec: &SessionSpec, files: &ThreadFiles, session: &ClaudeSession) -> Vec<String> {
+    let known = registry();
+    let descriptor = known.get(spec.provider.as_str()).or_else(|| known.get(ProviderId::CLAUDE));
+    let launch = AgentLaunch { cwd: &spec.cwd, model: None, resume: None, extra: &[] };
+    let base = descriptor.and_then(|d| agent_argv(d, &launch)).expect("the registry has an Agent mode argv for Claude");
+    let mut argv: Vec<String> = base.into_iter().skip(1).collect();
+    let mut add = |args: &[&str]| argv.extend(args.iter().map(|a| a.to_string()));
+    match session {
+        ClaudeSession::New(id) => add(&["--session-id", id]),
+        ClaudeSession::Resume(id) if spec.fork => add(&["--resume", id, "--fork-session"]),
+        ClaudeSession::Resume(id) => add(&["--resume", id]),
+    }
+    if let Some(model) = &spec.model {
+        add(&["--model", model]);
+    }
+    let mode = match spec.permission {
+        PermissionLevel::Ask => "default",
+        PermissionLevel::Auto => "acceptEdits",
+        PermissionLevel::Full => "bypassPermissions",
+    };
+    add(&["--permission-mode", mode]);
+    if has_unimux(&spec.mcp) {
+        add(&["--permission-prompt-tool", PROMPT_TOOL]);
+    }
+    if has_servers(&spec.mcp) {
+        add(&["--mcp-config", &files.mcp_config.to_string_lossy()]);
+    }
+    if spec.strict_mcp {
+        add(&["--strict-mcp-config"]);
+    }
+    if spec.instructions.is_some() {
+        add(&["--append-system-prompt-file", &files.prompt.to_string_lossy()]);
+    }
+    for root in &spec.extra_roots {
+        add(&["--add-dir", &root.to_string_lossy()]);
+    }
+    if let Some(agents) = &spec.agents_json {
+        add(&["--agents", &agents.to_string()]);
+    }
+    argv
+}
+
+/// The `--mcp-config` file: the user's servers and, while it listens, unimux with the token of the thread. `timeout_ms` is how
+/// long the CLI waits for a tool, so for the user's answer.
+pub fn claude_mcp_config(grant: &McpGrant, timeout_ms: u64) -> String {
+    let mut servers = mcp_inject::claude_entries(&grant.servers);
+    if has_unimux(grant) {
+        let headers = json!({ "Authorization": format!("Bearer {}", grant.token) });
+        servers.insert("unimux".into(), json!({ "type": "http", "url": grant.url, "headers": headers, "timeout": timeout_ms }));
+    }
+    json!({ "mcpServers": servers }).to_string()
+}
+
+/// The CLI's config folder as the process sees it.
+fn config_home(env: &[(String, String)]) -> PathBuf {
+    let own = env.iter().rev().find(|(k, v)| k == "CLAUDE_CONFIG_DIR" && !v.is_empty());
+    own.map_or_else(unimux_core::home::claude_dir, |(_, dir)| PathBuf::from(dir))
+}
+
+/// The file of session `id`, `None` when the CLI has no such session. The CLI names the folder after the project.
+fn session_file(home: &Path, id: &str) -> io::Result<Option<PathBuf>> {
+    let name = format!("{id}.jsonl");
+    match std::fs::read_dir(home.join("projects")) {
+        Ok(projects) => Ok(projects.flatten().map(|dir| dir.path().join(&name)).find(|file| file.is_file())),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// The totals a process that resumes the session of `file` goes on from: those of its last `cost-state` line.
+fn saved_totals(file: &Path) -> io::Result<UsageTotals> {
+    let mut reader = BufReader::new(File::open(file)?);
+    let (mut line, mut totals) = (Vec::new(), UsageTotals::new());
+    while reader.read_until(b'\n', &mut line)? > 0 {
+        // Few lines hold the name: the others are not parsed.
+        if String::from_utf8_lossy(&line).contains("\"cost-state\"")
+            && let Ok(state) = serde_json::from_slice::<Value>(&line)
+            && state["type"] == "cost-state"
+        {
+            totals = model_totals(&state["modelUsage"]);
+        }
+        line.clear();
+    }
+    Ok(totals)
+}
+
+/// A process that just started.
+struct Spawned {
+    child: PipedChild,
+    session_id: String,
+    totals: UsageTotals,
+    /// The session to resume was gone.
+    expired: bool,
+    command: String,
+}
+
+fn failed(message: impl Into<String>) -> ChatError {
+    ChatError::new(ChatErrorCode::Failed, message)
+}
+
+/// Writes the files of the thread and starts the CLI. Blocking; needs the runtime's context for the pipes.
+fn spawn(spec: &SessionSpec, dirs: &ChatDirs, timeout_ms: u64) -> Result<Spawned, ChatError> {
+    let files = ThreadFiles::of(dirs, &spec.thread);
+    let write = |file: &Path, text: &str| {
+        let done = ensure_private_dir(file.parent().unwrap_or(file)).and_then(|()| write_private_file(file, text));
+        done.map_err(|e| failed(format!("{}: {e}", file.display())))
+    };
+    if has_servers(&spec.mcp) {
+        write(&files.mcp_config, &claude_mcp_config(&spec.mcp, timeout_ms))?;
+    }
+    if let Some(instructions) = &spec.instructions {
+        write(&files.prompt, instructions)?;
+    }
+
+    let own_id = Uuid::new_v4().to_string();
+    let (mut totals, mut expired) = (UsageTotals::new(), false);
+    let session = match &spec.resume {
+        None => ClaudeSession::New(own_id.clone()),
+        Some(old) => match session_file(&config_home(&spec.env), old) {
+            // The CLI deletes old sessions and saves none that ended before its first message: it would refuse this one.
+            Ok(None) => {
+                expired = true;
+                ClaudeSession::New(own_id.clone())
+            }
+            Ok(Some(file)) => {
+                totals = saved_totals(&file).unwrap_or_default();
+                ClaudeSession::Resume(old.clone())
+            }
+            Err(_) => ClaudeSession::Resume(old.clone()),
+        },
+    };
+    let mut argv = claude_argv(spec, &files, &session);
+    let session_id = match session {
+        ClaudeSession::Resume(old) if !spec.fork => old,
+        ClaudeSession::Resume(_) => {
+            // The fork gets its id here too: the CLI would tell its own only after the first message.
+            argv.extend(["--session-id".into(), own_id.clone()]);
+            own_id
+        }
+        ClaudeSession::New(id) => id,
+    };
+
+    let refused = || {
+        let message = format!("{} cannot take the arguments of this thread", spec.binary.display());
+        ChatError::new(ChatErrorCode::Refused, message)
+    };
+    let program = piped_program(&spec.binary, &argv).ok_or_else(refused)?;
+    let mut extra_env: Vec<_> = spec.env.iter().map(|(k, v)| (k.into(), v.into())).collect();
+    extra_env.push(("MCP_TOOL_TIMEOUT".into(), timeout_ms.to_string().into()));
+    let options = PipedOptions { cwd: Some(spec.cwd.clone()), extra_env, ..PipedOptions::default() };
+    let child = spawn_piped(&program, &options).map_err(|e| failed(e.to_string()))?;
+    let command = format!("{} {}", spec.binary.display(), argv.join(" "));
+    Ok(Spawned { child, session_id, totals, expired, command })
+}
+
+/// The turns of a process.
+#[derive(Debug, Clone, Copy, Default)]
+struct Turns {
+    running: bool,
+    ended: u64,
+}
+
+/// What the adapter and the task reading stdout share.
+struct Shared {
+    mapper: Mutex<ClaudeMapper>,
+    process: tokio::sync::Mutex<ChildHandle>,
+    turns: watch::Sender<Turns>,
+    /// The process ended (`None` inside: by a signal).
+    exit: Mutex<Option<Option<i32>>>,
+    skipped: AtomicU64,
+    /// The adapter ends the process: that is no event.
+    stopping: AtomicBool,
+}
+
+struct Process {
+    shared: Arc<Shared>,
+    /// Lines for stdin, which closes with the sender.
+    lines: Option<mpsc::UnboundedSender<String>>,
+    reader: JoinHandle<()>,
+    command: String,
+}
+
+/// A task of its own, so a process that does not read never holds up the thread.
+async fn write_lines(mut stdin: ChildStdin, mut lines: mpsc::UnboundedReceiver<String>) {
+    while let Some(mut line) = lines.recv().await {
+        line.push('\n');
+        if stdin.write_all(line.as_bytes()).await.is_err() || stdin.flush().await.is_err() {
+            return;
+        }
+    }
+}
+
+async fn read_lines(stdout: ChildStdout, shared: Arc<Shared>, thread: ThreadId, events: Arc<dyn EventSink>) {
+    let mut lines = LineReader::new(stdout, MAX_LINE);
+    while let Some(Ok(line)) = lines.next_line().await {
+        let mapped = shared.mapper.lock().on_line(&line);
+        for event in mapped {
+            let running = match event {
+                ThreadEvent::TurnStarted { .. } => Some(true),
+                ThreadEvent::TurnEnded { .. } => Some(false),
+                _ => None,
+            };
+            events.emit(&thread, event);
+            if let Some(running) = running {
+                shared.turns.send_modify(|t| {
+                    t.running = running;
+                    t.ended += u64::from(!running);
+                });
+            }
+        }
+        shared.skipped.store(lines.skipped(), Ordering::Relaxed);
+    }
+    let code = {
+        let mut process = shared.process.lock().await;
+        let code = match timeout(EXIT_WAIT, process.wait()).await {
+            Ok(code) => code.ok().flatten(),
+            Err(_) => {
+                process.kill_tree();
+                None
+            }
+        };
+        tokio::time::sleep(STDERR_WAIT).await;
+        code
+    };
+    *shared.exit.lock() = Some(code);
+    if !shared.stopping.load(Ordering::SeqCst) {
+        let reason = if code == Some(0) { SessionEndReason::Exit } else { SessionEndReason::Crashed };
+        events.emit(&thread, ThreadEvent::SessionEnded { reason });
+    }
+    shared.turns.send_modify(|t| t.running = false);
+}
+
+/// The Claude session of one thread.
+pub struct ClaudeAdapter {
+    dirs: ChatDirs,
+    deps: Arc<dyn ChatDeps>,
+    /// Kept after its end for the diagnostics.
+    process: Option<Process>,
+}
+
+impl ClaudeAdapter {
+    pub fn new(ctx: &AdapterContext) -> ClaudeAdapter {
+        ClaudeAdapter { dirs: ChatDirs::in_data_dir(&ctx.data_dir), deps: ctx.deps.clone(), process: None }
+    }
+
+    /// The process that takes messages.
+    fn live(&self) -> Result<(&Process, &mpsc::UnboundedSender<String>), ChatError> {
+        let live = self.process.as_ref().and_then(|p| Some((p, p.lines.as_ref()?)));
+        live.ok_or_else(|| ChatError::new(ChatErrorCode::ProcessExited, "no Claude process runs"))
+    }
+
+    fn write(&self, line: String) -> Result<(), ChatError> {
+        let gone = |_| ChatError::new(ChatErrorCode::ProcessExited, "the Claude process ended");
+        self.live()?.1.send(line).map_err(gone)
+    }
+}
+
+impl ProviderAdapter for ClaudeAdapter {
+    fn caps(&self) -> AdapterCaps {
+        CAPS
+    }
+
+    fn start(&mut self, spec: SessionSpec, events: Arc<dyn EventSink>) -> BoxFuture<'_, Result<SessionStarted, ChatError>> {
+        async move {
+            // A minute more than the user has: the answer to a request that expired still reaches the CLI.
+            let timeout_ms = (u64::from(self.deps.settings().approval_timeout_minutes) + 1) * 60_000;
+            let (thread, cwd, model) = (spec.thread.clone(), spec.cwd.clone(), spec.model.clone());
+            let dirs = self.dirs.clone();
+            let spawned = tokio::task::spawn_blocking(move || spawn(&spec, &dirs, timeout_ms));
+            let Spawned { child, session_id, totals, expired, command } = spawned.await.map_err(|e| failed(e.to_string()))??;
+            if expired {
+                let key = notices::SESSION_EXPIRED.to_string();
+                events.emit(&thread, ThreadEvent::Notice { level: NoticeLevel::Warning, key, params: Default::default() });
+            }
+            let mut mapper = ClaudeMapper::with_usage_mode(cwd, UsageMode::default());
+            mapper.seed_usage_baseline(totals);
+            let (stdin, stdout, handle) = child.split();
+            let shared = Arc::new(Shared {
+                mapper: Mutex::new(mapper),
+                process: tokio::sync::Mutex::new(handle),
+                turns: watch::Sender::new(Turns::default()),
+                exit: Mutex::new(None),
+                skipped: AtomicU64::new(0),
+                stopping: AtomicBool::new(false),
+            });
+            let (lines, queued) = mpsc::unbounded_channel();
+            tokio::spawn(write_lines(stdin, queued));
+            let reader = tokio::spawn(read_lines(stdout, shared.clone(), thread, events));
+            self.process = Some(Process { shared, lines: Some(lines), reader, command });
+            Ok(SessionStarted { provider_session_id: session_id, model, caps: CAPS })
+        }
+        .boxed()
+    }
+
+    /// A message sent into a turn is taken by the CLI at its next opportunity, so both modes write the same line.
+    fn send(&mut self, input: UserInput, mode: SendMode) -> BoxFuture<'_, Result<(), ChatError>> {
+        async move {
+            // Reads the attached images.
+            let encoded = tokio::task::spawn_blocking(move || encode_user(&input));
+            let line = encoded.await.map_err(|e| failed(e.to_string()))??;
+            if mode == SendMode::Queue {
+                self.live()?.0.shared.turns.send_modify(|t| t.running = true);
+            }
+            self.write(line)
+        }
+        .boxed()
+    }
+
+    /// Asks the CLI to end the turn and waits until it did. An error (a version that does not know the request, a turn that
+    /// hangs) makes the caller stop the session; the next message resumes it.
+    fn interrupt(&mut self) -> BoxFuture<'_, Result<(), ChatError>> {
+        async move {
+            let mut turns = self.live()?.0.shared.turns.subscribe();
+            let before = *turns.borrow_and_update();
+            if !before.running {
+                return Ok(());
+            }
+            let id = Uuid::new_v4().to_string();
+            let request = json!({ "type": "control_request", "request_id": id, "request": { "subtype": "interrupt" } });
+            self.write(request.to_string())?;
+            match timeout(INTERRUPT_WAIT, turns.wait_for(|t| !t.running || t.ended != before.ended)).await {
+                Ok(_) => Ok(()),
+                Err(_) => Err(failed("Claude did not stop the turn")),
+            }
+        }
+        .boxed()
+    }
+
+    /// Claude's requests come through the MCP tool and are answered there.
+    fn respond(&mut self, _request: RequestId, _decision: ApprovalDecision) -> BoxFuture<'_, Result<(), ChatError>> {
+        async { Ok(()) }.boxed()
+    }
+
+    fn set_model(&mut self, _model: Option<String>) -> BoxFuture<'_, Result<bool, ChatError>> {
+        async { Ok(false) }.boxed()
+    }
+
+    fn stop(&mut self) -> BoxFuture<'_, ()> {
+        async move {
+            let Some(process) = self.process.as_mut() else { return };
+            // Closes stdin. A running turn would go on without it.
+            if process.lines.take().is_none() {
+                return;
+            }
+            let shared = &process.shared;
+            shared.stopping.store(true, Ordering::SeqCst);
+            let idle = !shared.turns.borrow().running;
+            if !idle || timeout(STOP_WAIT, &mut process.reader).await.is_err() {
+                process.reader.abort();
+                let _ = (&mut process.reader).await;
+            }
+            // Also what the CLI left running.
+            let mut child = shared.process.lock().await;
+            child.kill_tree();
+            let _ = timeout(EXIT_WAIT, child.wait()).await;
+        }
+        .boxed()
+    }
+
+    fn diagnostics(&self) -> String {
+        let Some(Process { shared, command, .. }) = &self.process else { return String::new() };
+        let exit = match *shared.exit.lock() {
+            None => String::new(),
+            Some(code) => format!("exit code: {}\n", code.map_or("none".into(), |c| c.to_string())),
+        };
+        let skipped = shared.skipped.load(Ordering::Relaxed);
+        let unknown = json!(shared.mapper.lock().unknown_counts());
+        // Held only while the process ends.
+        let stderr = shared.process.try_lock().map(|p| p.stderr_tail()).unwrap_or_default();
+        format!("command: {command}\n{exit}skipped lines: {skipped}\nunknown frames: {unknown}\nstderr:\n{stderr}")
+    }
+}
+
+impl Drop for ClaudeAdapter {
+    fn drop(&mut self) {
+        let Some(process) = &self.process else { return };
+        process.reader.abort();
+        if let Ok(mut child) = process.shared.process.try_lock() {
+            child.kill_tree();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spec(thread: &str) -> SessionSpec {
+        SessionSpec {
+            thread: ThreadId(thread.into()),
+            provider: ProviderId::new("claude").unwrap(),
+            binary: "claude".into(),
+            cwd: "/p".into(),
+            extra_roots: vec![],
+            model: None,
+            permission: PermissionLevel::Ask,
+            resume: None,
+            fork: false,
+            instructions: None,
+            mcp: McpGrant { url: "http://127.0.0.1:5000/mcp".into(), token: "tok-123".into(), servers: vec![] },
+            env: vec![],
+            agents_json: None,
+            strict_mcp: false,
+        }
+    }
+
+    fn files_for(thread: &str) -> ThreadFiles {
+        ThreadFiles {
+            mcp_config: format!("/d/chat/mcp/{thread}.json").into(),
+            prompt: format!("/d/chat/prompts/{thread}.md").into(),
+        }
+    }
+
+    #[test]
+    fn argv_for_a_new_and_a_resumed_thread() {
+        let mut spec = spec("t1");
+        spec.model = Some("sonnet".into());
+        spec.permission = PermissionLevel::Auto;
+        spec.extra_roots = vec!["/extra".into()];
+        spec.instructions = Some("be brief".into());
+        let files = files_for("t1");
+        #[rustfmt::skip]
+        assert_eq!(claude_argv(&spec, &files, &ClaudeSession::New("s-1".into())), [
+            "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+            "--session-id", "s-1", "--model", "sonnet", "--permission-mode", "acceptEdits",
+            "--permission-prompt-tool", "mcp__unimux__approval", "--mcp-config", "/d/chat/mcp/t1.json",
+            "--append-system-prompt-file", "/d/chat/prompts/t1.md", "--add-dir", "/extra",
+        ]);
+        spec.fork = true;
+        let argv = claude_argv(&spec, &files, &ClaudeSession::Resume("s-1".into()));
+        assert!(argv.windows(3).any(|w| w == ["--resume", "s-1", "--fork-session"]));
+        for (level, mode) in [(PermissionLevel::Ask, "default"), (PermissionLevel::Full, "bypassPermissions")] {
+            spec.permission = level;
+            let argv = claude_argv(&spec, &files, &ClaudeSession::New("x".into()));
+            assert!(argv.windows(2).any(|w| w == ["--permission-mode", mode]));
+        }
+    }
+
+    #[test]
+    fn strict_servers_and_subagents_are_passed_when_the_agent_has_them() {
+        let mut spec = spec("t1");
+        let new = ClaudeSession::New("s".into());
+        let has = |spec: &SessionSpec, flag: &str| claude_argv(spec, &files_for("t1"), &new).iter().any(|a| a == flag);
+        assert!(!has(&spec, "--strict-mcp-config") && !has(&spec, "--agents"));
+        spec.strict_mcp = true;
+        spec.agents_json = Some(json!({ "reviewer": { "description": "d", "prompt": "p" } }));
+        assert!(has(&spec, "--strict-mcp-config"));
+        let argv = claude_argv(&spec, &files_for("t1"), &new);
+        let agents = argv.iter().position(|a| a == "--agents").unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&argv[agents + 1]).unwrap(), spec.agents_json.unwrap());
+    }
+
+    #[test]
+    fn the_token_is_in_the_config_file_not_the_argv() {
+        let grant = McpGrant { url: "http://127.0.0.1:5000/mcp".into(), token: "tok-123".into(), servers: vec![] };
+        let cfg: Value = serde_json::from_str(&claude_mcp_config(&grant, 1_860_000)).unwrap();
+        assert_eq!(cfg["mcpServers"]["unimux"]["headers"]["Authorization"], "Bearer tok-123");
+        assert_eq!(cfg["mcpServers"]["unimux"]["timeout"], 1_860_000);
+        assert_eq!(cfg["mcpServers"]["unimux"]["type"], "http");
+        let argv = claude_argv(&spec("t1"), &files_for("t1"), &ClaudeSession::New("s".into()));
+        assert!(!argv.iter().any(|a| a.contains("tok-123")));
+    }
+
+    #[test]
+    fn a_server_that_does_not_listen_is_left_out() {
+        let mut spec = spec("t1");
+        spec.mcp.url.clear();
+        let argv = claude_argv(&spec, &files_for("t1"), &ClaudeSession::New("s".into()));
+        assert!(!argv.iter().any(|a| a == "--mcp-config" || a == "--permission-prompt-tool"));
+        assert_eq!(claude_mcp_config(&spec.mcp, 1), r#"{"mcpServers":{}}"#);
+    }
+
+    #[test]
+    fn a_session_is_found_with_the_last_totals_it_saved() {
+        let home = tempfile::tempdir().unwrap();
+        assert!(session_file(home.path(), "s1").unwrap().is_none());
+        let project = home.path().join("projects").join("D--work");
+        std::fs::create_dir_all(&project).unwrap();
+        let state = |n: u64| json!({ "type": "cost-state", "modelUsage": { "m": { "outputTokens": n, "costUSD": 0.5 } } });
+        let quote = json!({ "type": "user", "message": { "content": "\"cost-state\"" } });
+        let text = format!("{}\n{}\n{quote}\n{{\"torn", state(5), state(9));
+        std::fs::write(project.join("s1.jsonl"), text).unwrap();
+        let file = session_file(home.path(), "s1").unwrap().unwrap();
+        assert_eq!(saved_totals(&file).unwrap()["m"].tokens.output, Some(9));
+        assert!(session_file(home.path(), "s2").unwrap().is_none());
+    }
+}
