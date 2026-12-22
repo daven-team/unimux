@@ -110,7 +110,6 @@ async function run() {
   child = launchApp({
     dataDir, scratch, port, offscreen: true,
     extraEnv: {
-      MC_FEATURES: 'providers=on',
       UNIMUX_GEMINI_PATH: fakeGemini(),
       UNIMUX_QWEN_PATH: qwenFile,
       MC_INSTALL_COMMAND_OVERRIDE: fakeQwenInstall(),

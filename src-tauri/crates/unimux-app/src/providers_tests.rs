@@ -237,7 +237,7 @@ fn the_service_answers_env_arguments_views_and_diagnostics_from_the_state() {
     assert_eq!(service.extra_args(&id("codex")).len(), 8);
     assert!(service.extra_args(&id("claude")).is_empty() && service.spawn_env(&id("claude")).is_empty());
     assert_eq!(service.agent_gate(&id("custom-none")), AgentGate::NoAgentMode);
-    assert_eq!(service.views(&|_| Vec::new()).len(), 2);
+    assert_eq!(service.views(&|_| Vec::new()).len(), registry().providers.len(), "the providers feature is on by default");
     assert!(service.diagnostics("codex", "test").unwrap().contains("OPENAI_BASE_URL=https://gw.example/v1"));
     assert!(service.diagnostics("nope", "test").is_none());
     assert!(!dir.path().join("providers").exists(), "nothing is written by reading");

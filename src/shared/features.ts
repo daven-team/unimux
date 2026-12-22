@@ -12,7 +12,7 @@ export type FeatureFlags = Record<FeatureId, boolean>;
 /** The default of each switch (the Rust `DEFAULTS`). */
 export const FEATURE_DEFAULTS: FeatureFlags = {
   agentMode: false,
-  providers: false,
+  providers: true,
   usageLedger: false,
   dashboard: false,
   library: true,

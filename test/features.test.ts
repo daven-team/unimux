@@ -11,4 +11,7 @@ describe('feature switches', () => {
   it('turns the library on by default', () => {
     expect(FEATURE_DEFAULTS.library).toBe(true);
   });
+  it('providers is on by default', () => {
+    expect(FEATURE_DEFAULTS.providers).toBe(true);
+  });
 });
