@@ -631,6 +631,8 @@ export function normalizeState(raw: unknown, platform: AppPlatform = 'win32'): A
       appearance: normalizeAppearance(r.settings?.appearance),
       // 1.3.0: the user's own MCP servers (shared/mcpServers.ts); absent until the first one is added.
       mcpServers: normalizeMcpServers(r.settings?.mcpServers),
+      // 1.3.0: a git worktree of their own for helper agents (written only when false).
+      memberWorktrees: r.settings?.memberWorktrees === false ? false : undefined,
     },
     // A damaged project (no id or path) or tab is dropped or repaired on its own instead of rejecting the whole file.
     projects: (r.projects as unknown[]).filter((p): p is Project => isRecord(p) && typeof p.id === 'string' && typeof p.path === 'string').map((p) => ({

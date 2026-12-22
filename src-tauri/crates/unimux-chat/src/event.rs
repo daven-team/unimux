@@ -234,6 +234,8 @@ pub enum TurnOrigin {
     Workflow,
     Agent,
     Conductor,
+    /// The answer to something an agent waited for.
+    Wait,
 }
 
 /// How a turn ended: `{ "status": "completed" }`, `{ "status": "interrupted" }` or

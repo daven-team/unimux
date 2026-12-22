@@ -19,12 +19,15 @@ use tokio::runtime::{Handle, RuntimeFlavor};
 use unimux_agents::launch::user_mcp::to_grant_json;
 use unimux_chat::acp::signin;
 use unimux_chat::claude::approval::not_running;
-use unimux_chat::{AgentLaunchSpec, AgentModeSettings, ChatDeps, ChatService, McpGrant, SessionClaims, ThreadId};
+use unimux_chat::{
+    AgentLaunchSpec, AgentModeSettings, AutomationOrigin, ChatDeps, ChatService, McpGrant, SessionClaims, ThreadId, WorktreeRef,
+    WorktreeRemoval,
+};
 use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;
 use unimux_core::usage::{UsageObservation, UsageSink};
 use unimux_mcp::approval::{ApprovalBridge, thread_key};
-use unimux_mcp::catalog::McpClientKind;
+use unimux_mcp::catalog::{McpClientKind, TokenPurpose};
 use unimux_providers::blocklist::BlockEntry;
 use unimux_providers::{AgentTransport, ProviderDescriptor, ProviderId};
 
@@ -53,6 +56,7 @@ pub fn ensure_chat(ctx: &Arc<AppContext>) -> Arc<ChatService> {
     ctx.chat
         .get_or_init(|| {
             let chat = ChatService::new(Arc::new(AppChatDeps::new(ctx)), ctx.data_dir.clone());
+            crate::orchestration::conductor::Conductor::install(ctx, &chat);
             chat.startup_sweep();
             register_shutdown(ctx, &chat);
             crate::commands::chat::connect(ctx, &chat);
@@ -180,6 +184,19 @@ fn with_endpoint_blocks(mut entries: Vec<BlockEntry>, state: &Value) -> Vec<Bloc
     entries
 }
 
+/// Whom the MCP token of `thread` is issued to.
+fn token_purpose(thread: &ThreadId, automation: Option<&AutomationOrigin>) -> TokenPurpose {
+    match automation {
+        Some(AutomationOrigin::Routine { routine_id, run_id }) => {
+            TokenPurpose::Routine { routine_id: routine_id.clone(), run_id: run_id.clone() }
+        }
+        Some(AutomationOrigin::Workflow { run_id, step_id }) => {
+            TokenPurpose::WorkflowStep { run_id: run_id.clone(), step_id: step_id.clone() }
+        }
+        Some(AutomationOrigin::Conductor { .. }) | None => TokenPurpose::Thread { thread_id: thread.0.clone() },
+    }
+}
+
 fn process_env(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
@@ -282,9 +299,16 @@ impl ChatDeps for AppChatDeps {
     }
 
     /// A fresh token for the thread (its earlier one ends). The URL is empty while the MCP server does not listen.
-    fn issue_mcp(&self, thread: &ThreadId, _client: McpClientKind) -> McpGrant {
+    fn issue_mcp(&self, thread: &ThreadId, client: McpClientKind) -> McpGrant {
+        self.issue_mcp_for(thread, client, None)
+    }
+
+    fn issue_mcp_for(&self, thread: &ThreadId, _client: McpClientKind, automation: Option<&AutomationOrigin>) -> McpGrant {
         let (url, token) = match crate::commands::mcp::server() {
-            Some(server) => (server.url().unwrap_or_default(), server.issue_token(&thread_key(&thread.0))),
+            Some(server) => {
+                let token = server.issue_token_for(&thread_key(&thread.0), token_purpose(thread, automation));
+                (server.url().unwrap_or_default(), token)
+            }
             None => Default::default(),
         };
         McpGrant { url, token, servers: Vec::new() }
@@ -355,12 +379,21 @@ impl ChatDeps for AppChatDeps {
         })
     }
 
-    fn create_worktree(&self, root: &Path, name: &str) -> BoxFuture<'static, Result<(PathBuf, String), String>> {
+    fn create_worktree(&self, root: &Path, name: &str) -> BoxFuture<'static, Result<WorktreeRef, String>> {
         let (ctx, root, name) = (self.ctx.clone(), root.to_string_lossy().into_owned(), name.to_string());
         async move {
             let ctx = ctx.upgrade().ok_or("the app is closing")?;
             let worktree = crate::commands::git::create_worktree(&ctx, &root, &name).await?;
-            Ok((PathBuf::from(worktree.path), worktree.branch))
+            Ok(WorktreeRef { path: worktree.path, branch: worktree.branch })
+        }
+        .boxed()
+    }
+
+    fn remove_worktree(&self, root: &Path, wt: &WorktreeRef) -> BoxFuture<'static, Result<WorktreeRemoval, String>> {
+        let (ctx, root, wt) = (self.ctx.clone(), root.to_string_lossy().into_owned(), wt.clone());
+        async move {
+            let ctx = ctx.upgrade().ok_or("the app is closing")?;
+            crate::orchestration::worktrees::remove(&ctx, &root, wt).await
         }
         .boxed()
     }

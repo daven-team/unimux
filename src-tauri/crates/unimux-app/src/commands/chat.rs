@@ -15,14 +15,20 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use unimux_agents::hooks::route::cell_cli;
 use unimux_agents::sessions::state::{cell_cwd, find_cell_in};
+use unimux_catalog::{AgentScope, CatalogErrorCode, parse_agent_ref};
 use unimux_chat::handoff::{AdoptRequest, hand_over_allowed};
-use unimux_chat::{ChatError, ChatErrorCode, ChatService, ChatThread, ChatWireBatch, ThreadFilter, ThreadId, WireSink};
+use unimux_chat::store::ChatDirs;
+use unimux_chat::{
+    ChannelStore, ChatError, ChatErrorCode, ChatService, ChatThread, ChatWireBatch, ConductorChannel, ThreadFilter, ThreadId,
+    ThreadStatus, WireSink, normalize_channel,
+};
 use unimux_core::features::FeatureId;
 use unimux_ipc::{Call, IpcError, PortOwner, PortSink, RouterBuilder, Scope};
 use unimux_providers::ProviderId;
 use unimux_state::normalize::js::truthy;
 
 use super::pty::spawn::is_plain_session_id;
+use crate::catalog_wiring::ensure_catalog;
 use crate::chat_wiring::{chat_if_running, ensure_chat};
 use crate::context::AppContext;
 
@@ -248,6 +254,7 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     register_handover(r, ctx);
     register_turns(r, ctx);
     register_reads(r, ctx);
+    register_conductor(r, ctx);
 }
 
 /// The threads themselves: start, branch, close, model, permission, title, archive.
@@ -407,6 +414,105 @@ fn register_reads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             }
         }
     });
+}
+
+// ---- conductor and stop-all (10) ----
+
+/// The conductor channels of this run; the first call reads the file.
+pub fn channel_store(ctx: &AppContext) -> &ChannelStore {
+    ctx.channels.get_or_init(|| ChannelStore::open(ChatDirs::in_data_dir(&ctx.data_dir).channels_json()))
+}
+
+fn register_conductor(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
+    let weak = Arc::downgrade(ctx);
+    read(r, ctx, "chat:channels:list", move |_, call| {
+        let ctx = weak.clone();
+        async move {
+            let project: Option<String> = call.arg_as(0)?;
+            Ok(with_channels(&ctx, move |ctx| Ok(channel_store(ctx).list(project.as_deref()))).await.unwrap_or_default())
+        }
+    });
+    let weak = Arc::downgrade(ctx);
+    action(r, ctx, "chat:channels:save", move |_, call| {
+        let ctx = weak.clone();
+        async move {
+            let saved = with_channels(&ctx, move |ctx| save_channel(ctx, call.arg(0))).await;
+            Ok(saved.map(|channel| json!({ "channel": channel })))
+        }
+    });
+    let weak = Arc::downgrade(ctx);
+    action(r, ctx, "chat:channels:remove", move |chat, call| {
+        let ctx = weak.clone();
+        async move {
+            let id: String = call.arg_as(0)?;
+            Ok(remove_channel(&ctx, &chat, id).await.map(empty))
+        }
+    });
+    let weak = Arc::downgrade(ctx);
+    action(r, ctx, "chat:channels:reroute", move |_, call| {
+        let conductor = weak.upgrade().and_then(|ctx| ctx.conductor.get().cloned());
+        async move {
+            let (channel, request, members): (String, String, _) = (call.arg_as(0)?, call.arg_as(1)?, call.arg_as(2)?);
+            let Some(conductor) = conductor else {
+                return Ok(Err(ChatError::new(ChatErrorCode::Failed, "the conductor is not running")));
+            };
+            Ok(conductor.reroute(&channel, &request, members).await.map(empty))
+        }
+    });
+}
+
+/// Runs `f` on the blocking pool: it reads and writes files.
+async fn with_channels<T: Send + 'static>(
+    ctx: &Weak<AppContext>,
+    f: impl FnOnce(&Arc<AppContext>) -> Result<T, ChatError> + Send + 'static,
+) -> Result<T, ChatError> {
+    let failed = |message: &str| ChatError::new(ChatErrorCode::Failed, message);
+    let ctx = ctx.upgrade().ok_or_else(|| failed("the app is closing"))?;
+    tokio::task::spawn_blocking(move || f(&ctx)).await.map_err(|_| failed("the channel store stopped"))?
+}
+
+/// Saves a channel whose project and agents exist.
+fn save_channel(ctx: &Arc<AppContext>, channel: &Value) -> Result<ConductorChannel, ChatError> {
+    let refused = |message: String| ChatError::new(ChatErrorCode::Refused, message);
+    let channel = normalize_channel(channel)
+        .ok_or_else(|| refused("invalid channel: it needs an id, a name, a project, a lead and a member".into()))?;
+    let state = ctx.state.get();
+    let mut projects = state.get("projects").and_then(Value::as_array).into_iter().flatten();
+    if !projects.any(|p| p.get("id").and_then(Value::as_str) == Some(channel.project_id.as_str())) {
+        return Err(refused(format!("invalid channel: unknown project {}", channel.project_id)));
+    }
+    let catalog = ensure_catalog(ctx);
+    for agent in std::iter::once(&channel.lead_agent_ref).chain(&channel.member_agent_refs) {
+        // The catalog lists the built-in agents of the enabled providers only; a channel may keep the others.
+        if parse_agent_ref(agent).is_some_and(|(scope, ..)| scope == AgentScope::Builtin) {
+            continue;
+        }
+        catalog.read_agent(agent).map_err(|e| match e.code {
+            CatalogErrorCode::NotFound => refused(format!("invalid channel: unknown agent {agent}")),
+            _ => ChatError::new(ChatErrorCode::Failed, e.message),
+        })?;
+    }
+    channel_store(ctx).save(channel)
+}
+
+/// Removes a channel and archives its threads. When a thread could not be archived, another call finishes the rest.
+async fn remove_channel(ctx: &Weak<AppContext>, chat: &ChatService, id: String) -> Result<(), ChatError> {
+    let threads = chat.list(&ThreadFilter::default()).into_iter().filter(|t| t.channel_id.as_deref() == Some(id.as_str()));
+    let threads: Vec<ChatThread> = threads.collect();
+    // An agent that starts or waits for an answer is in the middle of its work too.
+    let works = |t: &ChatThread| !matches!(t.status, ThreadStatus::Idle | ThreadStatus::Stopped | ThreadStatus::Error);
+    if threads.iter().any(works) {
+        return Err(ChatError::new(ChatErrorCode::Busy, "an agent of the channel is working"));
+    }
+    let channel = id.clone();
+    with_channels(ctx, move |ctx| channel_store(ctx).remove(&id)).await?;
+    if let Some(conductor) = ctx.upgrade().and_then(|ctx| ctx.conductor.get().cloned()) {
+        conductor.forget_channel(&channel).await;
+    }
+    for thread in threads {
+        chat.archive(&thread.id, true).await?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

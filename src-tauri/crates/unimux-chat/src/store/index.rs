@@ -242,9 +242,9 @@ fn read_index(path: &Path) -> Loaded {
     Loaded { threads, partial, aside_kept }
 }
 
-/// Moves (or copies) an unreadable index to `threads.json.unreadable-<ms>`, retrying a file another process holds for a
+/// Moves (or copies) a file that cannot be read to `<file>.unreadable-<ms>`, retrying a file another process holds for a
 /// moment. A file that is gone counts as kept aside: there is nothing left to overwrite.
-fn keep_aside(path: &Path, copy: bool) -> io::Result<()> {
+pub(crate) fn keep_aside(path: &Path, copy: bool) -> io::Result<()> {
     #[cfg(test)]
     if tests::KEEP_ASIDE_FAILS.with(|f| f.get()) {
         return Err(io::Error::new(io::ErrorKind::PermissionDenied, "keep aside failed (test)"));

@@ -22,6 +22,8 @@ mod missing_cli_tests;
 mod snippets_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod thread_members_tests;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
@@ -34,7 +36,7 @@ use unimux_core::utf16;
 use unimux_state::StateController;
 use unimux_state::normalize::js::{self, truthy};
 
-use crate::automation::{AppScope, Automation, OpError};
+use crate::automation::{ActorCard, AppScope, Automation, OpError, as_thread, card_in_state, thread_actor};
 use crate::catalog::Role;
 use crate::js::Obj;
 use crate::schemas;
@@ -64,6 +66,20 @@ pub const IDEMPOTENT_MS: i64 = 5 * 60_000;
 pub struct Restart {
     pub done: bool,
     pub reason: Option<String>,
+}
+
+/// 1.3.0: a headless Agent mode thread that belongs to the AI team (a thread of a conductor channel).
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgentThreadInfo {
+    pub thread_id: String,
+    pub project_id: String,
+    pub name: String,
+    /// [`Role::Coordinator`] for a channel's lead, [`Role::Worker`] for a member.
+    pub role: Role,
+    pub provider: String,
+    pub color: Option<String>,
+    /// Its session is live now. A thread without one still takes tasks: a notice starts it.
+    pub running: bool,
 }
 
 /// What the service needs from the app (automation.ts `AutomationDependencies`). Optional parts answer None while the app
@@ -101,7 +117,28 @@ pub trait AutomationDeps: Send + Sync + 'static {
     }
     /// Tells a running agent that something waits in its MCP inbox (a short notice).
     fn deliver(&self, cell: &str, notice: &str) -> BoxFuture<'static, Result<(), String>>;
+    /// 1.3.0: the team thread of this ID; None for one that is gone or in no channel.
+    fn agent_thread(&self, _thread_id: &str) -> Option<AgentThreadInfo> {
+        None
+    }
+    /// 1.3.0: the project's team threads.
+    fn agent_threads(&self, _project_id: &str) -> Vec<AgentThreadInfo> {
+        Vec::new()
+    }
+    /// 1.3.0: [`Self::deliver`] for a team thread.
+    fn deliver_thread(&self, _thread_id: &str, _notice: &str) -> BoxFuture<'static, Result<(), String>> {
+        Box::pin(async { Err(NOT_A_THREAD.to_string()) })
+    }
+    /// 1.3.0: whether a thread may create one more task for the request it works on. Asked last, right before the task is
+    /// stored; the error is what the agent reads.
+    fn thread_task_allowed(&self, _lead_thread_id: &str) -> Result<(), String> {
+        Ok(())
+    }
 }
+
+/// 1.3.0: the answer to a thread that calls a grid operation (grids hold terminal cells).
+pub const THREADS_NO_GRID: &str = "Agent-mode threads start helpers with the agents tool (action start), not create_grid.";
+const NOT_A_THREAD: &str = "This agent is not an Agent-mode thread that can take messages.";
 
 const DISABLED: &str = "Agent MCP integration is disabled or the cell is no longer available.";
 const TARGET: &str = "Target must be an active agent cell with MCP enabled: see list_agents for cell IDs.";
@@ -127,6 +164,8 @@ const PAUSE_FREE: [&str; 5] = ["set_paused", "set_role", "update_task", "acknowl
 const MEMBER_OPS: [&str; 5] = ["get_context", "list_library", "get_snippet", "save_snippet", "remove_snippet"];
 /// 1.2.8: the grid operations every agent cell may run with the app tools' scope (`app`, set by the MCP host).
 const GRID_OPS: [&str; 4] = ["create_grid", "add_agents", "update_grid", "close_grid"];
+/// 1.3.0: what works on terminal cells only (see [`grid`]); a thread gets [`THREADS_NO_GRID`].
+const CELL_OPS: [&str; 5] = ["create_grid", "add_agents", "update_grid", "close_grid", "update_agent"];
 /// What the service answers a non-coordinator's team cells (role or prompt) the user has not allowed yet: the MCP host asks
 /// the user and calls again (see [`grid`]).
 pub(crate) const TEAM_NEEDS_CONFIRM: &str =
@@ -143,18 +182,66 @@ pub(crate) fn fail<T>(text: impl Into<String>) -> Result<T, OpError> {
     Err(OpError::Message(text.into()))
 }
 
-/// A cell as findCell answers it, owned.
+/// An agent as findCell answers it, owned. For a thread `tab` is null and `cell` is made up of what the checks read.
 #[derive(Clone)]
 pub(crate) struct Found {
     pub project: Value,
     pub tab: Value,
     pub cell: Value,
+    pub thread: Option<AgentThreadInfo>,
 }
 
 impl Found {
     fn project_id(&self) -> &str {
         id(&self.project)
     }
+    /// A thread always is one; a cell without a shell profile or SSH.
+    fn is_agent(&self, state: &Value) -> bool {
+        self.thread.is_some() || model::is_agent_cell(state, &self.cell)
+    }
+}
+
+/// 1.3.0: where the checks look an agent ID up.
+#[derive(Clone, Copy)]
+pub(crate) enum Members<'a> {
+    /// The cells of the grids only (the grid operations).
+    Cells,
+    /// The cells and the app's team threads (`thread:<id>`).
+    Team(&'a dyn AutomationDeps),
+}
+
+impl Members<'_> {
+    pub(crate) fn find(self, state: &Value, agent: &str) -> Option<Found> {
+        let Some(thread) = as_thread(agent) else {
+            let (project, tab, cell) = model::find(state, agent)?;
+            return Some(Found { project, tab, cell, thread: None });
+        };
+        let Members::Team(deps) = self else { return None };
+        let info = deps.agent_thread(thread)?;
+        let project = list(state, "projects").iter().find(|p| id(p) == info.project_id)?.clone();
+        Some(Found { project, tab: Value::Null, cell: thread_cell(&info), thread: Some(info) })
+    }
+
+    /// Whether the agent is still there, without copying its project (wait_for asks on every change of the state).
+    pub(crate) fn has(self, state: &Value, agent: &str) -> bool {
+        match (as_thread(agent), self) {
+            (None, _) => model::locate(state, agent).is_some(),
+            (Some(thread), Members::Team(deps)) => deps.agent_thread(thread).is_some(),
+            (Some(_), Members::Cells) => false,
+        }
+    }
+}
+
+/// The cell a team thread stands for in the checks and listings.
+fn thread_cell(info: &AgentThreadInfo) -> Value {
+    let mut o = Map::new();
+    o.insert("id".into(), json!(thread_actor(&info.thread_id)));
+    o.insert("name".into(), json!(info.name));
+    // As in the grids, "member" is only ever derived: a stored role is a team role.
+    put(&mut o, "role", (info.role != Role::Member).then(|| json!(info.role.as_str())));
+    put(&mut o, "color", info.color.clone().map(Value::String));
+    o.insert("thread".into(), json!(true));
+    Value::Object(o)
 }
 
 // ── the checks, over one state ───────────────────────────────────────────────
@@ -162,32 +249,32 @@ impl Found {
 /// AutomationService.actor: an agent cell (no SSH cell, no shell profile) with a role, or 1.2.8 without one while
 /// Settings > Agents allows unimux tools for agents (a member). A member started before the switch went off keeps its
 /// token, so this is checked on every call.
-pub(crate) fn actor_in(state: &Value, actor: &str) -> Result<Found, OpError> {
-    let Some((project, tab, cell)) = model::find(state, actor) else { return fail(DISABLED) };
-    if !crate::automation::mcp_cell(state, &cell) || !model::is_agent_cell(state, &cell) {
+pub(crate) fn actor_in(state: &Value, members: Members, actor: &str) -> Result<Found, OpError> {
+    let Some(found) = members.find(state, actor) else { return fail(DISABLED) };
+    if !crate::automation::mcp_cell(state, &found.cell) || !found.is_agent(state) {
         return fail(DISABLED);
     }
-    Ok(Found { project, tab, cell })
+    Ok(found)
 }
 
 /// AutomationService.role: the cell's role, `"member"` without one.
-pub(crate) fn role_in(state: &Value, actor: &str) -> Result<Value, OpError> {
-    let cell = actor_in(state, actor)?.cell;
+pub(crate) fn role_in(state: &Value, members: Members, actor: &str) -> Result<Value, OpError> {
+    let cell = actor_in(state, members, actor)?.cell;
     Ok(cell.get("role").filter(|r| truthy(Some(r))).cloned().unwrap_or_else(|| json!(Role::Member.as_str())))
 }
 
 /// AutomationService.coordinator: an agent caller must be a coordinator (the user always may).
-pub(crate) fn coordinator_in(state: &Value, actor: Option<&str>) -> Result<(), OpError> {
+pub(crate) fn coordinator_in(state: &Value, members: Members, actor: Option<&str>) -> Result<(), OpError> {
     match actor {
-        Some(a) if !js::strict_eq(Some(&role_in(state, a)?), Some(&json!("coordinator"))) => fail(COORDINATOR_ONLY),
+        Some(a) if !js::strict_eq(Some(&role_in(state, members, a)?), Some(&json!("coordinator"))) => fail(COORDINATOR_ONLY),
         _ => Ok(()),
     }
 }
 
 /// AutomationService.project: the given project (an agent only its own), else the agent's own.
-pub(crate) fn project_in(state: &Value, project: Option<&str>, actor: Option<&str>) -> Result<Value, OpError> {
+pub(crate) fn project_in(state: &Value, members: Members, project: Option<&str>, actor: Option<&str>) -> Result<Value, OpError> {
     let own = match actor {
-        Some(a) => Some(actor_in(state, a)?.project),
+        Some(a) => Some(actor_in(state, members, a)?.project),
         None => None,
     };
     let wanted = project.map(str::to_string).or_else(|| own.as_ref().and_then(|p| text(p, "id")).map(str::to_string));
@@ -201,23 +288,23 @@ pub(crate) fn project_in(state: &Value, project: Option<&str>, actor: Option<&st
     }
 }
 
-/// AutomationService.target: an agent cell with MCP in the actor's project.
-pub(crate) fn target_in(state: &Value, cell: &str, actor: Option<&str>) -> Result<Found, OpError> {
-    let Some((project, tab, c)) = model::find(state, cell) else { return fail(TARGET) };
-    if !truthy(c.get("role")) || !model::is_agent_cell(state, &c) {
+/// AutomationService.target: an agent cell with MCP (or a team thread) in the actor's project.
+pub(crate) fn target_in(state: &Value, members: Members, cell: &str, actor: Option<&str>) -> Result<Found, OpError> {
+    let Some(found) = members.find(state, cell) else { return fail(TARGET) };
+    if !truthy(found.cell.get("role")) || !found.is_agent(state) {
         return fail(TARGET);
     }
-    project_in(state, Some(id(&project)), actor)?;
-    Ok(Found { project, tab, cell: c })
+    project_in(state, members, Some(found.project_id()), actor)?;
+    Ok(found)
 }
 
 /// AutomationService.grid: the grid and its project, within the actor's project.
-pub(crate) fn grid_in(state: &Value, grid: &str, actor: Option<&str>) -> Result<(Value, Value), OpError> {
+pub(crate) fn grid_in(state: &Value, members: Members, grid: &str, actor: Option<&str>) -> Result<(Value, Value), OpError> {
     let Some(project) = list(state, "projects").iter().find(|p| list(p, "tabs").iter().any(|t| text(t, "id") == Some(grid)))
     else {
         return fail("Grid not found.");
     };
-    project_in(state, Some(id(project)), actor)?;
+    project_in(state, members, Some(id(project)), actor)?;
     let tab = list(project, "tabs").iter().find(|t| text(t, "id") == Some(grid)).cloned().unwrap_or(Value::Null);
     Ok((project.clone(), tab))
 }
@@ -297,6 +384,11 @@ impl AutomationService {
         self.me.upgrade().expect("the service is alive while it is used")
     }
 
+    /// Where the team operations look agents up: the cells and the app's team threads.
+    pub(crate) fn members(&self) -> Members<'_> {
+        Members::Team(&*self.deps)
+    }
+
     pub(crate) fn now(&self) -> i64 {
         (self.clock)()
     }
@@ -358,7 +450,8 @@ impl AutomationService {
     }
 
     /// Cancels open tasks whose cell is in no grid of its project any more ("agent closed"), so nobody waits for them
-    /// forever. Answers how many it cancelled.
+    /// forever. Answers how many it cancelled. A thread's tasks stay: threads are in no grid, and the app may not know them
+    /// yet (this also runs at the start, before the chat service).
     pub fn cancel_orphans(&self) -> usize {
         let state = self.state.get();
         let mut in_tabs = HashSet::new();
@@ -370,8 +463,11 @@ impl AutomationService {
             }
         }
         let key = |t: &Value| format!("{}/{}", js::to_string(t.get("projectId")), js::to_string(t.get("cellId")));
-        let orphans: Vec<Value> =
-            model::tasks(&state).iter().filter(|t| !is_closed(t) && !in_tabs.contains(&key(t))).cloned().collect();
+        let orphans: Vec<Value> = model::tasks(&state)
+            .iter()
+            .filter(|t| !is_closed(t) && text(t, "cellId").and_then(as_thread).is_none() && !in_tabs.contains(&key(t)))
+            .cloned()
+            .collect();
         if orphans.is_empty() {
             return 0;
         }
@@ -396,7 +492,7 @@ impl AutomationService {
 
     /// AutomationService.roleOf: the MCP role of a cell (`"member"` without a team role), None while MCP is disabled for it.
     pub fn role(&self, cell: &str) -> Option<String> {
-        role_in(&self.state.get(), cell).ok().and_then(|r| r.as_str().map(str::to_string))
+        role_in(&self.state.get(), self.members(), cell).ok().and_then(|r| r.as_str().map(str::to_string))
     }
 
     /// `state.change(fn, undefined, batch)` over an editable copy.
@@ -467,7 +563,10 @@ impl AutomationService {
         let actor = actor.as_deref();
         let state = self.state.get();
         if let Some(act) = actor {
-            let found = actor_in(&state, act)?;
+            if as_thread(act).is_some() && CELL_OPS.contains(&op.as_str()) {
+                return fail(THREADS_NO_GRID);
+            }
+            let found = actor_in(&state, self.members(), act)?;
             if UI_ONLY.contains(&op.as_str()) {
                 return fail("This operation is controlled by the user.");
             }
@@ -490,7 +589,7 @@ impl AutomationService {
         match op.as_str() {
             "get_context" => {
                 let Some(act) = actor else { return Ok(json!({ "paused": model::paused(&state) })) };
-                let f = actor_in(&state, act)?;
+                let f = actor_in(&state, self.members(), act)?;
                 let profiles: Vec<Value> = list(&state, "profiles")
                     .iter()
                     .map(|p| {
@@ -505,7 +604,7 @@ impl AutomationService {
                     .collect();
                 let mut o = Map::new();
                 o.insert("cellId".into(), f.cell["id"].clone());
-                o.insert("role".into(), role_in(&state, act)?);
+                o.insert("role".into(), role_in(&state, self.members(), act)?);
                 o.insert("projectId".into(), f.project["id"].clone());
                 put(&mut o, "projectName", f.project.get("name").cloned());
                 put(&mut o, "cwd", model::cell_cwd(&f.project, &f.cell));
@@ -518,7 +617,7 @@ impl AutomationService {
             }
             "read_inbox" => {
                 let Some(act) = actor else { return fail("Inbox requires an authenticated agent.") };
-                let project = actor_in(&state, act)?.project;
+                let project = actor_in(&state, self.members(), act)?.project;
                 let pid = id(&project);
                 let (offset, limit) = (num_arg("offset", 0), num_arg("limit", 50));
                 let open_only = a["openOnly"] == json!(true);
@@ -577,11 +676,11 @@ impl AutomationService {
                     "hasMoreTasks": own.len() > offset + limit, "hasMoreMessages": unread.len() > offset + limit }))
             }
             "list_agents" => {
-                let project = project_in(&state, str_arg("projectId").as_deref(), actor)?;
+                let project = project_in(&state, self.members(), str_arg("projectId").as_deref(), actor)?;
                 Ok(Value::Array(self.list_agents(&state, &project, now)))
             }
             "list_library" => {
-                let project = project_in(&state, str_arg("projectId").as_deref(), actor)?;
+                let project = project_in(&state, self.members(), str_arg("projectId").as_deref(), actor)?;
                 let pid = id(&project);
                 let scoped = |x: &Value| !truthy(x.get("projectId")) || text(x, "projectId") == Some(pid);
                 let snippets: Vec<Value> = list(&state, "snippets")
@@ -617,13 +716,13 @@ impl AutomationService {
                     return fail("Snippet not found.");
                 };
                 if actor.is_some() && truthy(snippet.get("projectId")) {
-                    project_in(&state, text(snippet, "projectId"), actor)?;
+                    project_in(&state, self.members(), text(snippet, "projectId"), actor)?;
                 }
                 Ok(snippet.clone())
             }
             "apply_snippet" => {
                 let (snippet_id, cell) = (str_arg("snippetId").unwrap_or_default(), str_arg("cellId").unwrap_or_default());
-                let found = target_in(&state, &cell, actor)?;
+                let found = target_in(&state, self.members(), &cell, actor)?;
                 let snippet = list(&state, "snippets").iter().find(|s| id(s) == snippet_id);
                 let Some(snippet) =
                     snippet.filter(|s| !truthy(s.get("projectId")) || text(s, "projectId") == Some(found.project_id()))
@@ -701,7 +800,7 @@ impl AutomationService {
             }
             "update_agent" => self.update_agent(a, actor).await,
             "save_snippet" => {
-                let project = project_in(&state, str_arg("projectId").as_deref(), actor)?;
+                let project = project_in(&state, self.members(), str_arg("projectId").as_deref(), actor)?;
                 let pid = id(&project).to_string();
                 let existing =
                     a.get("id").and_then(|wanted| list(&state, "snippets").iter().find(|s| s.get("id") == Some(wanted)));
@@ -732,7 +831,7 @@ impl AutomationService {
                     if !truthy(snippet.get("projectId")) {
                         return fail(GLOBAL_SNIPPET);
                     }
-                    project_in(&state, text(&snippet, "projectId"), actor)?;
+                    project_in(&state, self.members(), text(&snippet, "projectId"), actor)?;
                 }
                 self.edit(false, |s| {
                     if let Some(items) = s.get_mut("snippets").and_then(Value::as_array_mut) {
@@ -743,8 +842,8 @@ impl AutomationService {
                 Ok(json!({ "id": wanted, "name": snippet.get("name").cloned().unwrap_or(Value::Null) }))
             }
             "save_preset" => {
-                coordinator_in(&state, actor)?;
-                let project = project_in(&state, str_arg("projectId").as_deref(), actor)?;
+                coordinator_in(&state, self.members(), actor)?;
+                let project = project_in(&state, self.members(), str_arg("projectId").as_deref(), actor)?;
                 let pid = id(&project).to_string();
                 let existing =
                     a.get("id").and_then(|wanted| list(&state, "presets").iter().find(|p| p.get("id") == Some(wanted)));
@@ -771,9 +870,9 @@ impl AutomationService {
             }
             "create_task" => {
                 let cell = str_arg("cellId").unwrap_or_default();
-                let found = target_in(&state, &cell, actor)?;
+                let found = target_in(&state, self.members(), &cell, actor)?;
                 if actor.is_some_and(|act| act != cell) {
-                    coordinator_in(&state, actor)?;
+                    coordinator_in(&state, self.members(), actor)?;
                 }
                 let pid = found.project_id().to_string();
                 for dependency in list(&a, "dependsOn") {
@@ -803,6 +902,9 @@ impl AutomationService {
                     }
                     task.insert("dependsOn".into(), Value::Array(unique));
                 }
+                if let Some(thread) = actor.and_then(as_thread) {
+                    self.deps.thread_task_allowed(thread).map_err(OpError::Message)?;
+                }
                 let task_id = model::uid();
                 task.insert("id".into(), json!(task_id));
                 task.insert("projectId".into(), json!(pid));
@@ -826,10 +928,10 @@ impl AutomationService {
                 Ok(model::tasks(&self.state.get()).iter().find(|t| id(t) == task_id).cloned().unwrap_or(Value::Null))
             }
             "get_tasks" => {
-                let project = project_in(&state, str_arg("projectId").as_deref(), actor)?;
+                let project = project_in(&state, self.members(), str_arg("projectId").as_deref(), actor)?;
                 let pid = id(&project);
                 let coordinator = match actor {
-                    Some(act) => js::strict_eq(Some(&role_in(&state, act)?), Some(&json!("coordinator"))),
+                    Some(act) => js::strict_eq(Some(&role_in(&state, self.members(), act)?), Some(&json!("coordinator"))),
                     None => true,
                 };
                 let all = model::tasks(&state);
@@ -854,7 +956,7 @@ impl AutomationService {
             "update_task" => self.update_task(a, actor).await,
             "send_message" => {
                 let to = str_arg("toCellId").unwrap_or_default();
-                let found = target_in(&state, &to, actor)?;
+                let found = target_in(&state, self.members(), &to, actor)?;
                 let pid = found.project_id().to_string();
                 let mut message = a.as_object().cloned().unwrap_or_default();
                 let message_id = model::uid();
@@ -878,7 +980,7 @@ impl AutomationService {
                 Ok(model::messages(&self.state.get()).iter().find(|m| id(m) == message_id).cloned().unwrap_or(Value::Null))
             }
             "get_messages" => {
-                let project = project_in(&state, str_arg("projectId").as_deref(), actor)?;
+                let project = project_in(&state, self.members(), str_arg("projectId").as_deref(), actor)?;
                 let pid = id(&project);
                 let unread_only = a["unreadOnly"] != json!(false);
                 Ok(Value::Array(
@@ -901,7 +1003,7 @@ impl AutomationService {
                 let Some(message) = model::messages(&state).iter().find(|m| id(m) == wanted) else {
                     return fail("Message not found.");
                 };
-                project_in(&state, text(message, "projectId"), actor)?;
+                project_in(&state, self.members(), text(message, "projectId"), actor)?;
                 if actor.is_some_and(|act| text(message, "toCellId") != Some(act)) {
                     return fail("Only the recipient can acknowledge a message.");
                 }
@@ -941,7 +1043,7 @@ impl AutomationService {
             "deliver_task" => self.deliver(Kind::Task, &str_arg("taskId").unwrap_or_default(), actor).await,
             "deliver_message" => self.deliver(Kind::Message, &str_arg("messageId").unwrap_or_default(), actor).await,
             "remove_items" => {
-                let project = project_in(&state, str_arg("projectId").as_deref(), actor)?;
+                let project = project_in(&state, self.members(), str_arg("projectId").as_deref(), actor)?;
                 let pid = id(&project).to_string();
                 let ids: Option<HashSet<String>> =
                     a.get("ids").and_then(Value::as_array).map(|l| l.iter().map(|v| js::to_string(Some(v))).collect());
@@ -1012,6 +1114,7 @@ impl AutomationService {
                 o.insert("role".into(), cell.get("role").cloned().unwrap_or(Value::Null));
                 o.insert("status".into(), json!(self.statuses.get(cid).unwrap_or_else(|| "unknown".into())));
                 put(&mut o, "cwd", model::cell_cwd(project, cell));
+                o.insert("kind".into(), json!("cell"));
                 let mcp = if truthy(cell.get("role")) { self.connection(cid).unwrap_or("off") } else { "off" };
                 o.insert("mcp".into(), json!(mcp));
                 if let Some(since) = self.statuses.since(cid) {
@@ -1027,22 +1130,33 @@ impl AutomationService {
                     }
                     o.insert("context".into(), Value::Object(c));
                 }
-                let open: Vec<Value> = model::tasks(state)
-                    .iter()
-                    .filter(|t| text(t, "cellId") == Some(cid) && !is_closed(t))
-                    .map(|t| {
-                        let mut r = Map::new();
-                        for k in ["id", "title", "status"] {
-                            put(&mut r, k, t.get(k).cloned());
-                        }
-                        Value::Object(r)
-                    })
-                    .collect();
-                o.insert("tasks".into(), Value::Array(open));
+                o.insert("tasks".into(), open_tasks(state, cid));
                 rows.push(Value::Object(o));
             }
         }
+        rows.extend(self.deps.agent_threads(id(project)).iter().map(|info| self.thread_row(state, project, info, now)));
         rows
+    }
+
+    /// A team thread in list_agents: a cell's row without a grid, a profile and a terminal.
+    fn thread_row(&self, state: &Value, project: &Value, info: &AgentThreadInfo, now: i64) -> Value {
+        let cid = thread_actor(&info.thread_id);
+        let mut o = Map::new();
+        o.insert("cellId".into(), json!(cid));
+        o.insert("name".into(), json!(info.name));
+        o.insert("provider".into(), json!(info.provider));
+        put(&mut o, "color", info.color.clone().map(Value::String));
+        o.insert("role".into(), json!(info.role.as_str()));
+        o.insert("status".into(), json!(self.statuses.get(&cid).unwrap_or_else(|| "unknown".into())));
+        put(&mut o, "cwd", project.get("path").cloned());
+        o.insert("kind".into(), json!("thread"));
+        o.insert("running".into(), json!(info.running));
+        o.insert("mcp".into(), json!(self.connection(&cid).unwrap_or("off")));
+        if let Some(since) = self.statuses.since(&cid) {
+            o.insert("since".into(), js::num(js::round(((now - since) as f64 / 1000.0).max(0.0))));
+        }
+        o.insert("tasks".into(), open_tasks(state, &cid));
+        Value::Object(o)
     }
 
     async fn update_task(self: &Arc<Self>, a: Value, actor: Option<&str>) -> Result<Value, OpError> {
@@ -1051,10 +1165,10 @@ impl AutomationService {
         let Some(task) = model::tasks(&state).iter().find(|t| id(t) == task_id).cloned() else {
             return fail("Task not found.");
         };
-        project_in(&state, text(&task, "projectId"), actor)?;
+        project_in(&state, self.members(), text(&task, "projectId"), actor)?;
         let task_cell = text(&task, "cellId").unwrap_or_default().to_string();
         if actor.is_some_and(|act| act != task_cell) {
-            coordinator_in(&state, actor)?;
+            coordinator_in(&state, self.members(), actor)?;
         }
         if let Some(cell) = a.get("cellId").and_then(Value::as_str) {
             return self.reassign(&task, cell, actor).await;
@@ -1097,8 +1211,9 @@ impl AutomationService {
             Ok(())
         })?;
         // Only the agent's own report says what it does now; a coordinator closing a dead worker's task must not hide "exited".
-        let alive =
-            self.deps.is_cell_running(&task_cell).unwrap_or(true) && self.statuses.get(&task_cell).as_deref() != Some("exited");
+        // A thread has no terminal; its own call shows that it runs.
+        let alive = (as_thread(&task_cell).is_some() || self.deps.is_cell_running(&task_cell).unwrap_or(true))
+            && self.statuses.get(&task_cell).as_deref() != Some("exited");
         if status != "cancelled" && actor == Some(task_cell.as_str()) && alive {
             let s = match status.as_str() {
                 "in_progress" => "working",
@@ -1117,8 +1232,8 @@ impl AutomationService {
     /// one becomes a new task for that agent (teamPanel.reassignInput). Others cannot move.
     async fn reassign(self: &Arc<Self>, task: &Value, cell: &str, actor: Option<&str>) -> Result<Value, OpError> {
         let state = self.state.get();
-        coordinator_in(&state, actor)?;
-        let found = target_in(&state, cell, actor)?;
+        coordinator_in(&state, self.members(), actor)?;
+        let found = target_in(&state, self.members(), cell, actor)?;
         if task.get("projectId").and_then(Value::as_str) != Some(found.project_id()) {
             return fail("Target must be an agent of the task's project: see list_agents.");
         }
@@ -1174,10 +1289,10 @@ impl AutomationService {
         else {
             return fail("Inbox item not found.");
         };
-        project_in(&state, text(&item, "projectId"), actor)?;
+        project_in(&state, self.members(), text(&item, "projectId"), actor)?;
         let cell = text(&item, if kind == Kind::Task { "cellId" } else { "toCellId" }).unwrap_or_default().to_string();
         if actor.is_some_and(|act| kind == Kind::Task && act != cell) {
-            coordinator_in(&state, actor)?;
+            coordinator_in(&state, self.members(), actor)?;
         }
         if actor.is_some_and(|act| kind == Kind::Message && text(&item, "fromCellId") != Some(act)) {
             return fail("Only the sender can retry delivery.");
@@ -1204,13 +1319,14 @@ impl AutomationService {
             if model::paused(&state) {
                 return Err(PAUSED.to_string());
             }
-            target_in(&state, &cell, actor).map_err(|e| e.describe())?;
+            target_in(&state, self.members(), &cell, actor).map_err(|e| e.describe())?;
             // A short notice, not the text: the agent reads the item itself (read_inbox), so nothing long is typed.
             let from = match item.get("fromCellId").filter(|f| truthy(Some(f))) {
                 Some(f) => {
                     let f = js::to_string(Some(f));
-                    model::find(&state, &f)
-                        .and_then(|(_, _, c)| c.get("name").filter(|n| !n.is_null()).map(|n| js::to_string(Some(n))))
+                    self.members()
+                        .find(&state, &f)
+                        .and_then(|a| a.cell.get("name").filter(|n| !n.is_null()).map(|n| js::to_string(Some(n))))
                         .unwrap_or(f)
                 }
                 None => "the user".to_string(),
@@ -1221,7 +1337,10 @@ impl AutomationService {
             } else {
                 format!("unimux: new message {item_id} from {from}: read_inbox")
             };
-            self.deps.deliver(&cell, &notice).await
+            match as_thread(&cell) {
+                Some(thread) => self.deps.deliver_thread(thread, &notice).await,
+                None => self.deps.deliver(&cell, &notice).await,
+            }
         }
         .await;
         self.book.lock().delivering.remove(item_id);
@@ -1295,6 +1414,18 @@ impl AutomationService {
     }
 }
 
+/// The agent's open tasks in a list_agents row.
+fn open_tasks(state: &Value, agent: &str) -> Value {
+    let open = model::tasks(state).iter().filter(|t| text(t, "cellId") == Some(agent) && !is_closed(t)).map(|t| {
+        let mut r = Map::new();
+        for k in ["id", "title", "status"] {
+            put(&mut r, k, t.get(k).cloned());
+        }
+        Value::Object(r)
+    });
+    Value::Array(open.collect())
+}
+
 /// `key: value` of an object literal: `undefined` (None) leaves the key out.
 pub(crate) fn put(o: &mut Map<String, Value>, key: &str, value: Option<Value>) {
     if let Some(v) = value {
@@ -1325,6 +1456,18 @@ impl Automation for AutomationService {
     }
     fn role_of(&self, cell: &str) -> Option<Role> {
         self.role(cell).as_deref().and_then(Role::parse)
+    }
+    fn card(&self, actor: &str) -> Option<ActorCard> {
+        if as_thread(actor).is_none() {
+            return card_in_state(&self.state.get(), actor);
+        }
+        let found = self.members().find(&self.state.get(), actor)?;
+        let field = |v: &Value, key: &str| v.get(key).cloned();
+        Some(ActorCard {
+            name: field(&found.cell, "name"),
+            project_id: field(&found.project, "id"),
+            project_name: field(&found.project, "name"),
+        })
     }
     fn prompts_shown(&self, cell: &str) -> Arc<Mutex<HashSet<String>>> {
         self.book.lock().shown.entry(cell.to_string()).or_default().clone()

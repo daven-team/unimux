@@ -7,6 +7,7 @@ use unimux_providers::ProviderId;
 use crate::adapter::{PermissionLevel, UserInput};
 use crate::event::{ThreadEvent, TitleSource, TurnOrigin};
 use crate::ids::ThreadId;
+use crate::orchestration::AutomationOrigin;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,6 +51,9 @@ pub struct ChatThread {
     pub channel_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spawn: Option<ThreadSpawn>,
+    /// The automation that started the thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub automation: Option<AutomationOrigin>,
     #[serde(default)]
     pub unread: u32,
     #[serde(default)]
@@ -70,6 +74,9 @@ pub struct ThreadWorktree {
     pub path: String,
     pub branch: String,
 }
+
+/// The same worktree as `ChatDeps` makes and removes it.
+pub type WorktreeRef = ThreadWorktree;
 
 /// Who started a thread that an agent asked for, and at which depth (0 = started by the user).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,6 +166,8 @@ pub struct StartThreadRequest {
     pub initial_message: Option<UserInput>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<TurnOrigin>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub automation: Option<AutomationOrigin>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub worktree: bool,
 }
@@ -239,6 +248,7 @@ mod tests {
             branch_from_item_id: None,
             channel_id: None,
             spawn: Some(ThreadSpawn { by_thread_id: None, by_cell_id: Some("c1".into()), depth: 1, at: 3 }),
+            automation: None,
             unread: 0,
             needs_you: true,
             cost_usd: None,

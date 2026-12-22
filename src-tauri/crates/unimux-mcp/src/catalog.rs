@@ -688,6 +688,16 @@ pub struct CatalogVariant {
     pub role: RoleKind,
 }
 
+/// Whom an MCP token was issued to (1.3.0). A thread that a routine or a workflow step runs in keeps its thread's token key;
+/// the purpose says which run it belongs to.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum TokenPurpose {
+    Cell { cell_id: String },
+    Thread { thread_id: String },
+    WorkflowStep { run_id: String, step_id: String },
+    Routine { routine_id: String, run_id: String },
+}
+
 #[cfg(test)]
 mod kind_tests {
     use super::*;

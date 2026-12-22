@@ -5,7 +5,8 @@
 //!   HEAD lacks, commits on a detached HEAD) plus the HEAD and branch tip a confirmed removal checks again;
 //! - [`Git::remove_worktree`]: inspects first and refuses (`unsafe`) when work would be lost that the user did not confirm,
 //!   or when more appeared since the confirmation; forced (`--force`, `-D`) only for exactly the confirmed loss. Only
-//!   branches unimux created (`mc/*`, not adopted) are ever deleted;
+//!   branches unimux created (`mc/*`, not adopted) are ever deleted. Links to folders go first ([`unlink_junctions`]): git
+//!   for Windows takes a junction for a folder and would delete what it points to;
 //! - [`Git::current_branch`], [`Git::is_git_repo`].
 //!
 //! These are also the internal API of the automation (M3: create_grid / add_agents with rollback through an unforced removal).
@@ -14,7 +15,9 @@
 //! 120 s writes) and error text (git's stderr, its first three lines). The runner's global safety arguments and scrubbed,
 //! quiet environment apply (worktree.ts passed `-c core.fsmonitor=false` and the same scrubbing).
 
-use std::path::Path;
+use std::collections::HashSet;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -58,7 +61,7 @@ impl Worktree {
 pub struct WorktreeInspection {
     /// The folder is still on disk.
     pub exists: bool,
-    /// Files with uncommitted changes, untracked ones included (ignored ones not).
+    /// Files with uncommitted changes, untracked ones included (ignored ones and untracked links to folders not).
     pub dirty: u64,
     /// Commits of the worktree branch that the project's current HEAD cannot reach.
     pub unmerged: u64,
@@ -183,6 +186,71 @@ pub fn count_dirty(stdout: &str) -> u64 {
         i += 1;
     }
     dirty
+}
+
+/// The untracked entries of the same listing that are links to folders: a linked `node_modules`, not work.
+fn untracked_links(stdout: &str, root: &Path) -> u64 {
+    let links = stdout.split('\0').filter_map(|f| f.strip_prefix("?? ")).filter(|path| is_dir_link(&root.join(path)));
+    links.count() as u64
+}
+
+/// A junction or a symlink to a folder, also one whose target is gone.
+fn is_dir_link(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| links_dir(path, m.file_type()))
+}
+
+#[cfg(windows)]
+fn links_dir(_: &Path, kind: std::fs::FileType) -> bool {
+    use std::os::windows::fs::FileTypeExt;
+    // Junctions count as symlinks to a folder here.
+    kind.is_symlink_dir()
+}
+
+#[cfg(not(windows))]
+fn links_dir(path: &Path, kind: std::fs::FileType) -> bool {
+    kind.is_symlink() && !path.is_file()
+}
+
+/// Removes the junctions and the symlinks to folders in `dir`, down to `max_depth` folders deep (1: only its own entries):
+/// the link only, never what it points to, and never looking behind one. The number removed. An error when `dir` is a link
+/// itself or a folder cannot be read: there may be a link in it.
+pub fn unlink_junctions(dir: &Path, max_depth: usize) -> std::io::Result<usize> {
+    unlink_links(dir, max_depth, &HashSet::new())
+}
+
+/// [`unlink_junctions`] that leaves the links of `keep` alone.
+fn unlink_links(dir: &Path, max_depth: usize, keep: &HashSet<PathBuf>) -> std::io::Result<usize> {
+    if is_dir_link(dir) {
+        return Err(std::io::Error::new(ErrorKind::InvalidInput, format!("{} is a link", dir.display())));
+    }
+    let mut removed = 0;
+    let mut folders = vec![(dir.to_path_buf(), 1)];
+    while let Some((folder, depth)) = folders.pop() {
+        if depth > max_depth {
+            continue;
+        }
+        let entries = match std::fs::read_dir(&folder) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            Err(e) => return Err(e),
+        };
+        for entry in entries {
+            let entry = entry?;
+            let (path, kind) = (entry.path(), entry.file_type()?);
+            if links_dir(&path, kind) {
+                if !keep.contains(&path) {
+                    #[cfg(windows)]
+                    std::fs::remove_dir(&path)?;
+                    #[cfg(not(windows))]
+                    std::fs::remove_file(&path)?;
+                    removed += 1;
+                }
+            } else if kind.is_dir() {
+                folders.push((path, depth + 1));
+            }
+        }
+    }
+    Ok(removed)
 }
 
 /// `Number(stdout.trim()) || 0` for a count.
@@ -310,6 +378,11 @@ impl Git {
         matches!(self.wt_read(path, &["rev-parse", "--is-inside-work-tree"]).await, Ok(out) if js_trim(&out) == "true")
     }
 
+    /// Whether the repository at `path` has a commit: a worktree starts from its HEAD.
+    pub async fn has_commits(&self, path: &str) -> bool {
+        self.wt_read(path, &["rev-parse", "--verify", "--quiet", "HEAD"]).await.is_ok()
+    }
+
     /// `branchTip(repo, branch)`: the commit of `refs/heads/<branch>`, '' when there is none.
     async fn branch_tip(&self, repo: &str, branch: &str) -> String {
         if branch.is_empty() {
@@ -356,7 +429,7 @@ impl Git {
         let mut head = String::new();
         if exists {
             let status = self.wt_read(&wt.path, &["status", "--porcelain=v1", "-z", "--untracked-files=all"]).await?;
-            dirty = count_dirty(&status);
+            dirty = count_dirty(&status).saturating_sub(untracked_links(&status, Path::new(&wt.path)));
             if let Ok(out) = self.wt_read(&wt.path, &["rev-parse", "--verify", "--quiet", "HEAD"]).await {
                 head = js_trim(&out).to_string();
             }
@@ -394,6 +467,8 @@ impl Git {
     ///   inspection, nothing removed;
     /// - otherwise (the user accepted exactly this loss): --force and -D.
     ///
+    /// Links to folders are unlinked before git deletes the folder; when that fails, nothing is removed.
+    ///
     /// The worktree goes first: git cannot delete a branch that is checked out in a worktree.
     pub async fn remove_worktree(
         &self,
@@ -410,6 +485,11 @@ impl Git {
         let force = loses_work(&inspection, drop_branch);
         if force && confirmed.is_none_or(|c| grew_since(&inspection, c)) {
             return WorktreeRemoveResult::Unsafe(inspection);
+        }
+        if inspection.exists
+            && let Err(e) = self.unlink_worktree_links(&wt.path, force).await
+        {
+            return WorktreeRemoveResult::Failed(e);
         }
         let removed = if inspection.exists {
             let mut args = vec!["worktree", "remove"];
@@ -437,6 +517,23 @@ impl Git {
             }
         }
         WorktreeRemoveResult::Ok
+    }
+
+    /// Unlinks the links to folders of a worktree git is about to delete, however deep they are. An unforced removal leaves
+    /// the committed ones to git, which knows them as links: without them the worktree would count as changed.
+    async fn unlink_worktree_links(&self, path: &str, force: bool) -> Result<(), String> {
+        let root = PathBuf::from(path);
+        let keep = if force {
+            HashSet::new()
+        } else {
+            let listed = self.wt_read(path, &["ls-files", "--stage", "-z"]).await.map_err(|e| e.text())?;
+            let links = listed.split('\0').filter(|entry| entry.starts_with("120000 "));
+            let paths = links.filter_map(|entry| entry.split_once('\t'));
+            // Joined part by part: the walk names the entries with the separators of the system.
+            paths.map(|(_, file)| file.split('/').fold(root.clone(), |path, part| path.join(part))).collect()
+        };
+        let done = tokio::task::spawn_blocking(move || unlink_links(&root, usize::MAX, &keep)).await;
+        done.map_err(|e| e.to_string())?.map(|_| ()).map_err(|e| e.to_string())
     }
 
     /// `currentBranch(path)` of worktree.ts: the branch checked out in a folder (None when detached or not a repository).
@@ -558,5 +655,46 @@ mod tests {
         assert_eq!(e.text(), "Command failed: git x");
         let e = WtError { stderr: "x".into(), message: String::new(), timed_out: true };
         assert_eq!(e.text(), TIMEOUT_MESSAGE);
+    }
+
+    fn link(target: &Path, at: &Path) {
+        #[cfg(windows)]
+        junction::create(target, at).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, at).unwrap();
+    }
+
+    #[test]
+    fn unlink_junctions_removes_links_not_targets() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("shared-node-modules");
+        std::fs::create_dir_all(target.join("pkg")).unwrap();
+        let wt = root.path().join("wt");
+        std::fs::create_dir_all(wt.join("app")).unwrap();
+        link(&target, &wt.join("app").join("node_modules"));
+        assert_eq!(unlink_junctions(&wt, 3).unwrap(), 1);
+        assert!(!wt.join("app").join("node_modules").exists());
+        assert!(target.join("pkg").is_dir(), "the target must survive");
+    }
+
+    #[test]
+    fn unlink_junctions_stops_at_the_depth_at_links_and_at_a_linked_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let (wt, target, gone) = (root.path().join("wt"), root.path().join("target"), root.path().join("gone"));
+        for dir in [&wt.join("a/b"), &target, &gone] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        link(&gone, &target.join("inner"));
+        link(&target, &wt.join("top"));
+        link(&gone, &wt.join("a/b/deep"));
+        std::fs::remove_dir(&gone).unwrap();
+
+        assert!(unlink_junctions(&wt.join("top"), 3).is_err(), "the folder is a link itself");
+        assert_eq!(unlink_junctions(&wt, 2).unwrap(), 1);
+        assert!(is_dir_link(&target.join("inner")), "a link behind a link stays");
+        assert!(is_dir_link(&wt.join("a/b/deep")));
+        assert_eq!(unlink_junctions(&wt, 3).unwrap(), 1, "a link whose target is gone goes too");
+        assert!(!is_dir_link(&wt.join("a/b/deep")));
+        assert_eq!(unlink_junctions(&root.path().join("missing"), 3).unwrap(), 0);
     }
 }

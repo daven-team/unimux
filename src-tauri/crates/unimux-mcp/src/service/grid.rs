@@ -7,6 +7,9 @@
 //! [`TEAM_NEEDS_CONFIRM`], the host asks and calls again with "confirmed"); they never have the coordinator role. Closing a
 //! grid whose cells still run asks the same way. Cells may name an SSH host (`sshHostId`) and
 //! a folder inside the project (`dir`).
+//!
+//! 1.3.0: everything here is about terminal cells, so its checks look agents up in the grids only ([`Members::Cells`]); the
+//! service refuses a thread before it comes here ([`super::THREADS_NO_GRID`]).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
@@ -17,8 +20,8 @@ use unimux_state::normalize::js::{self, truthy};
 
 use super::model::{self, id, list, text};
 use super::{
-    AutomationService, CLOSE_NEEDS_CONFIRM, COORDINATOR_ONLY, OUTSIDE_DIR, Restart, TEAM_NEEDS_CONFIRM, actor_in, coordinator_in,
-    fail, grid_in, project_in, put, role_in,
+    AutomationService, CLOSE_NEEDS_CONFIRM, COORDINATOR_ONLY, Members, OUTSIDE_DIR, Restart, TEAM_NEEDS_CONFIRM, actor_in,
+    coordinator_in, fail, grid_in, project_in, put, role_in,
 };
 use crate::apptools::confirm_on;
 use crate::automation::{OpError, agent_tools_on};
@@ -151,7 +154,7 @@ fn confirmed(a: &Value) -> bool {
 /// the user and a coordinator (they lead: no confirmation, the coordinator's own delegation limit).
 pub(super) fn grid_caller_in(state: &Value, actor: Option<&str>, scope: bool) -> Result<bool, OpError> {
     let Some(act) = actor else { return Ok(true) };
-    let lead = js::strict_eq(Some(&role_in(state, act)?), Some(&json!("coordinator")));
+    let lead = js::strict_eq(Some(&role_in(state, Members::Cells, act)?), Some(&json!("coordinator")));
     if !lead && !scope {
         return fail(COORDINATOR_ONLY);
     }
@@ -160,8 +163,8 @@ pub(super) fn grid_caller_in(state: &Value, actor: Option<&str>, scope: bool) ->
 
 /// The project of a grid call: with the app scope any project (the caller's own by default), else project_in's rule.
 pub(super) fn scope_project_in(state: &Value, project: Option<&str>, actor: Option<&str>, scope: bool) -> Result<Value, OpError> {
-    let Some(act) = actor.filter(|_| scope) else { return project_in(state, project, actor) };
-    let own = actor_in(state, act)?.project;
+    let Some(act) = actor.filter(|_| scope) else { return project_in(state, Members::Cells, project, actor) };
+    let own = actor_in(state, Members::Cells, act)?.project;
     let wanted = project.filter(|p| !p.is_empty()).unwrap_or_else(|| id(&own));
     match list(state, "projects").iter().find(|p| id(p) == wanted) {
         Some(p) => Ok(p.clone()),
@@ -179,7 +182,7 @@ pub(super) fn scope_grid_in(
 ) -> Result<(Value, Value), OpError> {
     let found = match actor.filter(|_| scope) {
         Some(act) => {
-            actor_in(state, act)?;
+            actor_in(state, Members::Cells, act)?;
             let Some(p) = list(state, "projects").iter().find(|p| list(p, "tabs").iter().any(|t| text(t, "id") == Some(grid)))
             else {
                 return fail("Grid not found.");
@@ -187,7 +190,7 @@ pub(super) fn scope_grid_in(
             let tab = list(p, "tabs").iter().find(|t| text(t, "id") == Some(grid)).cloned().unwrap_or(Value::Null);
             (p.clone(), tab)
         }
-        None => grid_in(state, grid, actor)?,
+        None => grid_in(state, Members::Cells, grid, actor)?,
     };
     if project.is_some_and(|p| p != id(&found.0)) {
         return fail("Grid not found in this project.");
@@ -475,7 +478,7 @@ impl AutomationService {
             }
             // The caller follows its tasks with get_tasks / wait_for, which see only its own project.
             if let Some(act) = actor
-                && id(&actor_in(&state, act)?.project) != pid
+                && id(&actor_in(&state, Members::Cells, act)?.project) != pid
             {
                 return fail(
                     "Tracked tasks (cells with a role and a prompt) start only in your own project; leave out role or prompt in another project.",
@@ -845,18 +848,18 @@ impl AutomationService {
         let state = self.state.get();
         let cell = js::to_string(a.get("cellId"));
         if actor.is_some_and(|act| act != cell) {
-            coordinator_in(&state, actor)?;
+            coordinator_in(&state, Members::Cells, actor)?;
         }
         let restart = a["restart"] == json!(true);
         // Launch settings decide what an agent may run: a worker must not change its own profile or model, or restart itself.
         if actor.is_some() && (a.get("profileId").is_some() || a.get("model").is_some() || restart) {
-            coordinator_in(&state, actor)?;
+            coordinator_in(&state, Members::Cells, actor)?;
         }
         let Some((project, _, found)) = model::find(&state, &cell) else { return fail(super::AGENT_NOT_FOUND) };
         if !model::is_agent_cell(&state, &found) {
             return fail(super::AGENT_NOT_FOUND);
         }
-        project_in(&state, Some(id(&project)), actor)?;
+        project_in(&state, Members::Cells, Some(id(&project)), actor)?;
         if let Some(profile) = a.get("profileId") {
             let ok = list(&state, "profiles")
                 .iter()

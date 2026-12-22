@@ -20,7 +20,7 @@ use unimux_agents::cli::status::CliState;
 use unimux_agents::hooks::HookSignal;
 use unimux_agents::hooks::route::find_cell;
 use unimux_ipc::{RouterBuilder, Scope};
-use unimux_mcp::service::{AutomationDeps, Restart, model};
+use unimux_mcp::service::{AgentThreadInfo, AutomationDeps, Restart, model};
 use unimux_mcp::tools::BoxFuture;
 use unimux_mcp::{AutomationService, OpError};
 use unimux_state::normalize::js::truthy;
@@ -28,6 +28,7 @@ use unimux_state::normalize::js::truthy;
 use crate::cells::CellReport;
 use crate::commands::pty::CellEvent;
 use crate::context::AppContext;
+use crate::orchestration::conductor;
 
 const NOT_RUNNING: &str = "Agent is not running. The item is available in its MCP inbox.";
 const QUEUE_FULL: &str = "The prompt queue of this agent is full. The item is available in its MCP inbox.";
@@ -303,6 +304,23 @@ impl AutomationDeps for AppDeps {
             }
             queue_notice(&ctx, &cell, &notice)
         })
+    }
+
+    fn agent_thread(&self, thread_id: &str) -> Option<AgentThreadInfo> {
+        conductor::agent_thread(&*self.ctx().ok()?, thread_id)
+    }
+
+    fn agent_threads(&self, project_id: &str) -> Vec<AgentThreadInfo> {
+        self.ctx().map(|ctx| conductor::agent_threads(&ctx, project_id)).unwrap_or_default()
+    }
+
+    fn deliver_thread(&self, thread_id: &str, notice: &str) -> BoxFuture<'static, Result<(), String>> {
+        let (ctx, thread, notice) = (self.ctx(), thread_id.to_string(), notice.to_string());
+        Box::pin(async move { conductor::deliver_thread(ctx?, thread, notice).await })
+    }
+
+    fn thread_task_allowed(&self, lead_thread_id: &str) -> Result<(), String> {
+        self.ctx()?.conductor.get().map_or(Ok(()), |c| c.task_allowed(lead_thread_id))
     }
 }
 

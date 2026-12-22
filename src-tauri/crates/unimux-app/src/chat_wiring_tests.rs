@@ -111,6 +111,23 @@ fn the_account_home_is_the_live_login_of_the_app_env() {
 }
 
 #[test]
+fn the_token_of_a_thread_names_the_run_it_belongs_to() {
+    let purpose = |origin: Option<AutomationOrigin>| token_purpose(&ThreadId("t".into()), origin.as_ref());
+    let thread = TokenPurpose::Thread { thread_id: "t".into() };
+    assert_eq!(purpose(None), thread);
+    assert_eq!(purpose(Some(AutomationOrigin::Conductor { channel_id: "c".into() })), thread);
+    let (routine_id, run_id, step_id) = ("r".to_string(), "u".to_string(), "s".to_string());
+    assert_eq!(
+        purpose(Some(AutomationOrigin::Routine { routine_id: routine_id.clone(), run_id: run_id.clone() })),
+        TokenPurpose::Routine { routine_id, run_id: run_id.clone() }
+    );
+    assert_eq!(
+        purpose(Some(AutomationOrigin::Workflow { run_id: run_id.clone(), step_id: step_id.clone() })),
+        TokenPurpose::WorkflowStep { run_id, step_id }
+    );
+}
+
+#[test]
 fn a_blocked_opencode_version_blocks_the_endpoints_that_run_it() {
     let state = json!({ "settings": { "endpoints": [{ "id": "endpoint-lab", "name": "Lab", "baseUrl": "http://127.0.0.1:1/v1",
         "api": "openai", "model": "m", "runsIn": "opencode", "secretEnv": [] }] } });

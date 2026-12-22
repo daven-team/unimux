@@ -31,7 +31,7 @@ export interface AdapterCaps {
   setMode: boolean;
 }
 
-export type TurnOrigin = 'user' | 'queue' | 'routine' | 'workflow' | 'agent' | 'conductor';
+export type TurnOrigin = 'user' | 'queue' | 'routine' | 'workflow' | 'agent' | 'conductor' | 'wait';
 export type FailKind = 'process-exited' | 'limit' | 'auth' | 'version' | 'protocol' | 'provider';
 export type TurnStatus = { status: 'completed' } | { status: 'interrupted' } | { status: 'failed'; kind: FailKind; message: string };
 export type UsageEventSource = 'provider-event' | 'result' | 'estimate';

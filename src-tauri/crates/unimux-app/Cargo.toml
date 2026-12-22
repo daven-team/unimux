@@ -79,3 +79,7 @@ tempfile.workspace = true
 unimux-chat = { workspace = true, features = ["testing"] }
 # W6: the wind-down and quit-wait tests run on tokio's paused clock.
 tokio = { workspace = true, features = ["test-util"] }
+
+# OR-2.4: a linked node_modules in the worktree tests.
+[target.'cfg(windows)'.dev-dependencies]
+junction.workspace = true

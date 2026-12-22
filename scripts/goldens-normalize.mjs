@@ -232,6 +232,7 @@ function edgeStates() {
     { id: 'web', name: 'web', transport: 'http', url: 'https://x/mcp', secretEnv: ['KEY'], headersFromEnv: [{ header: 'Authorization', env: 'KEY' }, { header: 'X-A', env: 'NOPE' }], enabled: 1 },
   ] } });
   out.push({ ...base(), settings: { mcpServers: [{ id: 'u', name: 'UNIMUX', transport: 'stdio', command: 'x' }] } });
+  for (const memberWorktrees of [false, true, 'yes']) out.push({ ...base(), settings: { memberWorktrees } });
   // Layouts on the edge of usable, repeated grid ids, damaged tabs.
   out.push({ ...base(), activeProjectId: 'none', projects: [
     proj([tab('dup', [cell('a')]), tab('dup', [cell('b')]), { id: 'bad' }, { id: 'nocells', cells: [{ id: 1, profileId: 'x' }] }], { activeTabId: 'dup' }),

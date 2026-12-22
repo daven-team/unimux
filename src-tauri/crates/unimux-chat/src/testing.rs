@@ -28,9 +28,10 @@ use crate::event::{
 };
 use crate::factory::{AdapterContext, AdapterFactory};
 use crate::ids::{ItemId, RequestId, ThreadId, TurnId};
-use crate::service::{ChatDeps, SessionClaims};
+use crate::orchestration::AutomationOrigin;
+use crate::service::{ChatDeps, SessionClaims, WorktreeRemoval};
 use crate::settings::AgentModeSettings;
-use crate::thread::AgentLaunchSpec;
+use crate::thread::{AgentLaunchSpec, WorktreeRef};
 
 /// Session claims in memory.
 #[derive(Debug, Default)]
@@ -97,8 +98,14 @@ pub struct FakeDeps {
     agents: Mutex<Vec<AgentLaunchSpec>>,
     unlisted: Mutex<Vec<String>>,
     user_servers: Mutex<Vec<serde_json::Value>>,
+    /// What `remove_worktree` answers.
+    removal: Mutex<Result<WorktreeRemoval, String>>,
+    /// The worktrees it was asked to remove.
+    pub removals: Mutex<Vec<String>>,
     /// Threads whose MCP token was revoked.
     pub revoked: Mutex<Vec<String>>,
+    /// The automation behind every session that got an MCP grant, in order.
+    pub granted_for: Mutex<Vec<Option<AutomationOrigin>>>,
 }
 
 impl Default for FakeDeps {
@@ -123,7 +130,10 @@ impl Default for FakeDeps {
             agents: Mutex::new(Vec::new()),
             unlisted: Mutex::default(),
             user_servers: Mutex::default(),
+            removal: Mutex::new(Ok(WorktreeRemoval::Removed)),
+            removals: Mutex::default(),
             revoked: Mutex::new(Vec::new()),
+            granted_for: Mutex::new(Vec::new()),
         }
     }
 }
@@ -230,6 +240,10 @@ impl FakeDeps {
         self.offset_ms.fetch_add(ms, Ordering::Relaxed);
     }
 
+    pub fn set_removal(&self, answer: Result<WorktreeRemoval, String>) {
+        *self.removal.lock() = answer;
+    }
+
     pub fn set_settings(&self, settings: AgentModeSettings) {
         *self.settings.lock() = settings;
     }
@@ -257,6 +271,11 @@ impl ChatDeps for FakeDeps {
             return issue(thread);
         }
         McpGrant { url: "http://127.0.0.1:1/mcp".into(), token: format!("token-{thread}"), servers: Vec::new() }
+    }
+
+    fn issue_mcp_for(&self, thread: &ThreadId, client: McpClientKind, automation: Option<&AutomationOrigin>) -> McpGrant {
+        self.granted_for.lock().push(automation.cloned());
+        self.issue_mcp(thread, client)
     }
 
     fn mcp_servers_for(&self, _project_id: &str, _agent_ref: &str, _client: McpClientKind) -> Vec<serde_json::Value> {
@@ -327,14 +346,20 @@ impl ChatDeps for FakeDeps {
         self.roots.lock().get(project_id).cloned()
     }
 
-    fn create_worktree(&self, root: &Path, name: &str) -> BoxFuture<'static, Result<(PathBuf, String), String>> {
-        let path = root.join(".worktrees").join(name);
+    fn create_worktree(&self, root: &Path, name: &str) -> BoxFuture<'static, Result<WorktreeRef, String>> {
+        let path = root.join(".worktrees").join(name).to_string_lossy().into_owned();
         let branch = format!("unimux/{name}");
         Box::pin(async move {
             // Git takes a while: other work goes on.
             tokio::task::yield_now().await;
-            Ok((path, branch))
+            Ok(WorktreeRef { path, branch })
         })
+    }
+
+    fn remove_worktree(&self, _project_root: &Path, wt: &WorktreeRef) -> BoxFuture<'static, Result<WorktreeRemoval, String>> {
+        self.removals.lock().push(wt.path.clone());
+        let answer = self.removal.lock().clone();
+        Box::pin(async move { answer })
     }
 
     fn auto_continue_after_login_change(&self) -> bool {

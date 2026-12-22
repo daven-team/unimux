@@ -1,0 +1,427 @@
+//! The seams automation works through: who started a thread on its own ([`AutomationOrigin`]), a say in where the user's
+//! messages to a channel go ([`SendInterceptor`]) and what happens in the threads ([`ThreadObserver`]).
+use futures::future::BoxFuture;
+use serde::{Deserialize, Serialize};
+
+use crate::adapter::UserInput;
+use crate::event::{TurnOrigin, TurnStatus};
+use crate::ids::{ThreadId, TurnId};
+use crate::thread::ChatThread;
+
+/// The automation that started a thread; the TS mirror is in `src/shared/orchestration.ts`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum AutomationOrigin {
+    Routine { routine_id: String, run_id: String },
+    Workflow { run_id: String, step_id: String },
+    Conductor { channel_id: String },
+}
+
+/// What becomes of a message of the user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SendDecision {
+    /// It goes to the agent of the thread.
+    Continue,
+    /// It went elsewhere: the thread only shows it, no turn starts.
+    Handled,
+}
+
+/// What became of a message `ChatService::withdraw` asked about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Withdrawal {
+    /// A turn runs or starts, of this message or before it: the queue is as it was.
+    Busy,
+    /// No turn answers it: the thread does nothing on its own and the message is no longer queued.
+    Gone {
+        /// Why the session of the thread did not start or stopped, when the user has to do something about it.
+        reason: Option<String>,
+    },
+}
+
+/// Asked about every message the user sends to a thread of a channel, before the thread gets it.
+pub trait SendInterceptor: Send + Sync {
+    fn intercept(&self, thread: &ChatThread, input: &UserInput) -> BoxFuture<'static, SendDecision>;
+    /// The thread shows a message that was [`SendDecision::Handled`]; the send is done when this is. What comes of the message
+    /// happens here, so that it shows after the message.
+    fn handled(&self, _thread: &ChatThread, _input: &UserInput) -> BoxFuture<'static, ()> {
+        Box::pin(async {})
+    }
+}
+
+/// A turn that ended.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TurnEnd {
+    /// The thread as the index has it after the turn.
+    pub thread: ChatThread,
+    pub turn_id: TurnId,
+    pub origin: TurnOrigin,
+    pub status: TurnStatus,
+    /// The last message of the agent in the turn.
+    pub last_text: Option<String>,
+}
+
+/// Hears what happens in every thread. Called on the task of the thread, so an implementation must not block.
+pub trait ThreadObserver: Send + Sync {
+    /// A turn begins with the message `text`, which is empty when the provider began the turn on its own.
+    fn turn_started(&self, _thread: &ThreadId, _origin: TurnOrigin, _text: &str) {}
+    /// The log of the thread holds everything of the turn.
+    fn turn_ended(&self, end: &TurnEnd);
+    /// The status or `needs_you` of the thread changed.
+    fn status_changed(&self, _thread: &ChatThread) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeMap, HashSet};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use futures::FutureExt;
+    use parking_lot::Mutex;
+
+    use super::*;
+    use crate::adapter::{AdapterCaps, SendMode};
+    use crate::event::{FailKind, NoticeLevel, ThreadEvent};
+    use crate::store::item_said;
+    use crate::testing::{Harness, ScriptStep, agent_message_local, harness, input, pid};
+    use crate::thread::{StartThreadRequest, ThreadStatus};
+
+    /// Answers every message the same way and keeps what it was asked about.
+    struct Always(SendDecision, Mutex<Vec<String>>);
+
+    /// Takes every message and writes a notice about it.
+    struct Forwards(std::sync::Weak<crate::service::ChatService>);
+
+    impl SendInterceptor for Forwards {
+        fn intercept(&self, _thread: &ChatThread, _input: &UserInput) -> BoxFuture<'static, SendDecision> {
+            async { SendDecision::Handled }.boxed()
+        }
+
+        fn handled(&self, thread: &ChatThread, input: &UserInput) -> BoxFuture<'static, ()> {
+            let params = BTreeMap::from([("text".to_string(), input.text.clone())]);
+            self.0.upgrade().unwrap().post_notice(&thread.id, NoticeLevel::Info, "forwarded", params);
+            async {}.boxed()
+        }
+    }
+
+    impl Always {
+        fn new(decision: SendDecision) -> Arc<Always> {
+            Arc::new(Always(decision, Mutex::default()))
+        }
+
+        fn asked(&self) -> Vec<String> {
+            self.1.lock().clone()
+        }
+    }
+
+    impl SendInterceptor for Always {
+        fn intercept(&self, _thread: &ChatThread, input: &UserInput) -> BoxFuture<'static, SendDecision> {
+            self.1.lock().push(input.text.clone());
+            let decision = self.0;
+            async move { decision }.boxed()
+        }
+    }
+
+    #[derive(Default)]
+    struct Recorder {
+        starts: Mutex<Vec<(TurnOrigin, String)>>,
+        ends: Mutex<Vec<TurnEnd>>,
+        statuses: Mutex<Vec<ThreadStatus>>,
+    }
+
+    impl ThreadObserver for Recorder {
+        fn turn_started(&self, _thread: &ThreadId, origin: TurnOrigin, text: &str) {
+            self.starts.lock().push((origin, text.to_string()));
+        }
+
+        fn turn_ended(&self, end: &TurnEnd) {
+            self.ends.lock().push(end.clone());
+        }
+
+        fn status_changed(&self, thread: &ChatThread) {
+            self.statuses.lock().push(thread.status);
+        }
+    }
+
+    impl Recorder {
+        /// The origin, the status and the last text of every turn that ended.
+        fn ends(&self) -> Vec<(TurnOrigin, TurnStatus, Option<String>)> {
+            self.ends.lock().iter().map(|e| (e.origin, e.status.clone(), e.last_text.clone())).collect()
+        }
+    }
+
+    fn channel_request() -> StartThreadRequest {
+        StartThreadRequest {
+            project_id: "p1".into(),
+            provider: Some(pid("claude")),
+            channel_id: Some("c1".into()),
+            ..Default::default()
+        }
+    }
+
+    async fn channel_thread(h: &Harness) -> ChatThread {
+        h.svc.start(channel_request()).await.unwrap()
+    }
+
+    async fn log_of(h: &Harness, thread: &ThreadId) -> Vec<ThreadEvent> {
+        h.svc.read(thread, None).await.unwrap().events.into_iter().map(|e| e.event).collect()
+    }
+
+    fn user_texts(events: &[ThreadEvent]) -> Vec<&str> {
+        fn text(e: &ThreadEvent) -> Option<&str> {
+            match e {
+                ThreadEvent::UserMessage { text, .. } => Some(text.as_str()),
+                _ => None,
+            }
+        }
+        events.iter().filter_map(text).collect()
+    }
+
+    fn origins(events: &[ThreadEvent]) -> Vec<TurnOrigin> {
+        let origin = |e: &ThreadEvent| match e {
+            ThreadEvent::TurnStarted { origin, .. } => Some(*origin),
+            _ => None,
+        };
+        events.iter().filter_map(origin).collect()
+    }
+
+    #[test]
+    fn automation_origin_json_names() {
+        let o = AutomationOrigin::Routine { routine_id: "r".into(), run_id: "u".into() };
+        assert_eq!(serde_json::to_value(&o).unwrap(), serde_json::json!({"kind":"routine","routineId":"r","runId":"u"}));
+        let w: AutomationOrigin =
+            serde_json::from_value(serde_json::json!({"kind":"workflow","runId":"a","stepId":"b"})).unwrap();
+        assert_eq!(w, AutomationOrigin::Workflow { run_id: "a".into(), step_id: "b".into() });
+        let c = AutomationOrigin::Conductor { channel_id: "c".into() };
+        assert_eq!(serde_json::to_value(&c).unwrap(), serde_json::json!({"kind":"conductor","channelId":"c"}));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn interceptor_handled_records_the_message_without_a_turn() {
+        let h = harness(AdapterCaps::all());
+        let t = channel_thread(&h).await;
+        h.svc.set_interceptor(Always::new(SendDecision::Handled));
+        h.svc.send(&t.id, input("@Reviewer look"), SendMode::Queue).await.unwrap();
+        h.svc.send(&t.id, input("@Reviewer again"), SendMode::Queue).await.unwrap();
+        let events = log_of(&h, &t.id).await;
+        assert_eq!(user_texts(&events), ["@Reviewer look", "@Reviewer again"]);
+        assert!(origins(&events).is_empty());
+        let ids: HashSet<_> = events.iter().filter_map(item_said).collect();
+        assert_eq!(ids.len(), 2, "every message has an id of its own");
+        assert!(h.calls().is_empty(), "no session starts");
+        assert_eq!(h.thread(&t.id).title, "@Reviewer look");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_message_handled_during_a_start_or_a_turn_does_not_wait_for_it() {
+        let h = harness(AdapterCaps::all());
+        h.factory.delay_start(Duration::from_secs(60));
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        let t = channel_thread(&h).await;
+        h.svc.send(&t.id, input("lead"), SendMode::Queue).await.unwrap();
+        h.svc.set_interceptor(Always::new(SendDecision::Handled));
+        let before = tokio::time::Instant::now();
+        h.svc.send(&t.id, input("@a one"), SendMode::Queue).await.unwrap();
+        h.svc.post_notice(&t.id, NoticeLevel::Info, "k", BTreeMap::new());
+        let events = log_of(&h, &t.id).await;
+        assert_eq!(user_texts(&events), ["@a one"]);
+        assert!(events.iter().any(|e| matches!(e, ThreadEvent::Notice { key, .. } if key == "k")));
+        assert_eq!(before.elapsed(), Duration::ZERO);
+
+        h.settle_for(Duration::from_secs(61)).await;
+        h.svc.send(&t.id, input("@a two"), SendMode::Queue).await.unwrap();
+        let events = log_of(&h, &t.id).await;
+        assert_eq!(user_texts(&events), ["@a one", "lead", "@a two"]);
+        assert_eq!(origins(&events), [TurnOrigin::User]);
+        assert_eq!(h.calls(), ["start", "send:queue:lead"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn only_messages_of_the_user_to_a_channel_are_intercepted() {
+        let h = harness(AdapterCaps::all());
+        let always = Always::new(SendDecision::Continue);
+        h.svc.set_interceptor(Always::new(SendDecision::Handled));
+        h.svc.set_interceptor(always.clone());
+        let plain = h.started_thread().await;
+        h.svc.send(&plain.id, input("no channel"), SendMode::Queue).await.unwrap();
+        let first = StartThreadRequest { initial_message: Some(input("first")), ..channel_request() };
+        let t = h.svc.start(first).await.unwrap();
+        h.settle().await;
+        h.svc.send(&t.id, input("second"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        let by_conductor =
+            StartThreadRequest { initial_message: Some(input("task")), origin: Some(TurnOrigin::Conductor), ..channel_request() };
+        h.svc.start(by_conductor).await.unwrap();
+        h.settle().await;
+        assert_eq!(always.asked(), ["first", "second"]);
+        assert_eq!(user_texts(&log_of(&h, &t.id).await), ["first", "second"]);
+        assert_eq!(origins(&log_of(&h, &t.id).await), [TurnOrigin::User, TurnOrigin::User]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn what_comes_of_a_handled_message_shows_after_it() {
+        let h = harness(AdapterCaps::all());
+        let t = channel_thread(&h).await;
+        h.svc.set_interceptor(Arc::new(Forwards(Arc::downgrade(&h.svc))));
+        h.svc.send(&t.id, input("look"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        let log = log_of(&h, &t.id).await;
+        assert!(matches!(&log[..], [ThreadEvent::UserMessage { .. }, ThreadEvent::Notice { .. }]), "{log:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn send_as_skips_the_interceptor_and_tags_the_origin() {
+        let h = harness(AdapterCaps::all());
+        let t = channel_thread(&h).await;
+        h.svc.set_interceptor(Always::new(SendDecision::Handled));
+        h.svc.send_as(&t.id, input("go"), SendMode::Queue, TurnOrigin::Routine).await.unwrap();
+        h.settle().await;
+        assert_eq!(origins(&log_of(&h, &t.id).await), [TurnOrigin::Routine]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_queued_message_of_automation_keeps_its_origin() {
+        let h = harness(AdapterCaps::all());
+        h.factory.delay_start(Duration::from_secs(1));
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        let t = h.started_thread().await;
+        let send = |text: &str, origin| h.svc.send_as(&t.id, input(text), SendMode::Queue, origin);
+        send("one", TurnOrigin::User).await.unwrap();
+        send("while starting", TurnOrigin::Wait).await.unwrap();
+        h.settle_for(Duration::from_secs(2)).await;
+        send("while working", TurnOrigin::Conductor).await.unwrap();
+        send("typed", TurnOrigin::User).await.unwrap();
+        h.factory.release_hold(TurnStatus::Completed);
+        h.settle().await;
+        let expected = [TurnOrigin::User, TurnOrigin::Wait, TurnOrigin::Conductor, TurnOrigin::Queue];
+        assert_eq!(origins(&log_of(&h, &t.id).await), expected);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn observers_hear_turn_end_with_the_last_text() {
+        let h = harness(AdapterCaps::all());
+        let failed = TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into() };
+        h.factory.push_turn(vec![
+            ScriptStep::Emit(agent_message_local("a", "first")),
+            ScriptStep::Emit(agent_message_local("b", "done")),
+            ScriptStep::EndTurn(TurnStatus::Completed),
+        ]);
+        h.factory.push_turn(vec![ScriptStep::EndTurn(failed.clone())]);
+        h.factory.push_turn(vec![ScriptStep::Emit(agent_message_local("a", "half")), ScriptStep::Crash]);
+        let t = h.started_thread().await;
+        let (seen, second) = (Arc::new(Recorder::default()), Arc::new(Recorder::default()));
+        h.svc.observe(seen.clone());
+        h.svc.observe(second.clone());
+        for origin in [TurnOrigin::User, TurnOrigin::Routine, TurnOrigin::Workflow] {
+            h.svc.send_as(&t.id, input("hi"), SendMode::Queue, origin).await.unwrap();
+            h.settle().await;
+        }
+        let starts = [TurnOrigin::User, TurnOrigin::Routine, TurnOrigin::Workflow].map(|origin| (origin, "hi".to_string()));
+        assert_eq!(*seen.starts.lock(), starts);
+        let ends = seen.ends();
+        assert_eq!(ends[0], (TurnOrigin::User, TurnStatus::Completed, Some("done".into())));
+        assert_eq!(ends[1], (TurnOrigin::Routine, failed, None));
+        assert_eq!((ends[2].0, ends[2].2.as_deref()), (TurnOrigin::Workflow, Some("half")));
+        assert!(matches!(ends[2].1, TurnStatus::Failed { kind: FailKind::ProcessExited, .. }));
+        assert_eq!((ends.len(), second.ends().len()), (3, 3));
+        let ends = seen.ends.lock();
+        assert_eq!((ends[0].thread.id.clone(), ends[0].turn_id.0.clone()), (t.id.clone(), format!("{}:1", t.id)));
+        assert_eq!(ends[0].thread.status, ThreadStatus::Idle);
+        let statuses = seen.statuses.lock();
+        let first_turn = [ThreadStatus::Starting, ThreadStatus::Idle, ThreadStatus::Working, ThreadStatus::Idle];
+        assert_eq!(statuses[..4], first_turn);
+        assert_eq!(statuses.last(), Some(&ThreadStatus::Stopped));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn observers_hear_a_turn_the_provider_begins() {
+        let h = harness(AdapterCaps::all());
+        let own = ThreadEvent::TurnStarted { turn_id: TurnId(String::new()), origin: TurnOrigin::Agent };
+        let end = ThreadEvent::TurnEnded { turn_id: TurnId(String::new()), status: TurnStatus::Completed, duration_ms: 0 };
+        h.factory.push_turn(vec![ScriptStep::Emit(end), ScriptStep::Emit(own), ScriptStep::EndTurn(TurnStatus::Completed)]);
+        let t = h.started_thread().await;
+        let seen = Arc::new(Recorder::default());
+        h.svc.observe(seen.clone());
+        h.svc.send(&t.id, input("hi"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        assert_eq!(*seen.starts.lock(), [(TurnOrigin::User, "hi".to_string()), (TurnOrigin::Agent, String::new())]);
+        assert_eq!(seen.ends().len(), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_message_is_withdrawn_only_from_a_thread_at_rest() {
+        let h = harness(AdapterCaps::all());
+        let gone = |reason: Option<&str>| Withdrawal::Gone { reason: reason.map(str::to_string) };
+        let withdraw = async |t: &ChatThread| h.svc.withdraw(&t.id, "task".into()).await.unwrap();
+        let send = async |t: &ChatThread, text: &str| {
+            h.svc.send_as(&t.id, input(text), SendMode::Queue, TurnOrigin::Conductor).await.unwrap();
+        };
+        let queue = async |t: &ChatThread| {
+            let queued = |e: ThreadEvent| if let ThreadEvent::QueueChanged { items } = e { Some(items) } else { None };
+            let items = log_of(&h, &t.id).await.into_iter().filter_map(queued).last().unwrap_or_default();
+            items.into_iter().map(|m| m.text).collect::<Vec<_>>()
+        };
+        // The session starts, then the turn runs, with one more task behind it.
+        h.factory.delay_start(Duration::from_secs(1));
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        let t = channel_thread(&h).await;
+        send(&t, "task 1").await;
+        assert_eq!(withdraw(&t).await, Withdrawal::Busy);
+        h.settle_for(Duration::from_secs(2)).await;
+        send(&t, "task 2").await;
+        assert_eq!(withdraw(&t).await, Withdrawal::Busy);
+        h.factory.release_hold(TurnStatus::Completed);
+        h.settle().await;
+        assert_eq!(withdraw(&t).await, Withdrawal::Busy, "the queue went on");
+        h.factory.release_hold(TurnStatus::Completed);
+        h.settle().await;
+        assert_eq!(withdraw(&t).await, gone(None));
+
+        // A start that fails leaves its message queued.
+        let holder = crate::caps::SessionOwner::Cell("w1".into());
+        crate::service::SessionClaims::claim(&*h.deps.claims, "held", holder).unwrap();
+        h.factory.set_session_id("held");
+        let t = channel_thread(&h).await;
+        send(&t, "task 3").await;
+        send(&t, "mine").await;
+        h.settle_for(Duration::from_secs(2)).await;
+        assert_eq!(h.thread(&t.id).status, ThreadStatus::Error);
+        assert_eq!(queue(&t).await, ["task 3", "mine"]);
+        assert_eq!(withdraw(&t).await, gone(Some("session held is open in terminal cell w1")));
+        assert_eq!(queue(&t).await, ["mine"]);
+        // The next send starts what is left.
+        send(&t, "again").await;
+        h.settle_for(Duration::from_secs(2)).await;
+        assert_eq!(user_texts(&log_of(&h, &t.id).await), ["mine", "again"]);
+        assert_eq!(withdraw(&t).await, gone(None));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn post_notice_is_persisted() {
+        let h = harness(AdapterCaps::all());
+        let t = h.started_thread().await;
+        let params: BTreeMap<String, String> = [("names".into(), "Reviewer".into())].into();
+        h.svc.post_notice(&t.id, NoticeLevel::Info, "Przekazuję do: {names}", params.clone());
+        h.svc.post_notice(&ThreadId("gone".into()), NoticeLevel::Info, "nobody", BTreeMap::new());
+        let notice = ThreadEvent::Notice { level: NoticeLevel::Info, key: "Przekazuję do: {names}".into(), params };
+        assert_eq!(log_of(&h, &t.id).await, [notice]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_origin_of_a_thread_reaches_its_mcp_grant_but_not_its_branches() {
+        let h = harness(AdapterCaps::all());
+        let origin = AutomationOrigin::Routine { routine_id: "r".into(), run_id: "u".into() };
+        let request = StartThreadRequest {
+            automation: Some(origin.clone()),
+            origin: Some(TurnOrigin::Routine),
+            initial_message: Some(input("go")),
+            ..channel_request()
+        };
+        let t = h.svc.start(request).await.unwrap();
+        h.settle().await;
+        assert_eq!(h.thread(&t.id).automation, Some(origin.clone()));
+        assert_eq!(h.deps.granted_for.lock()[..], [Some(origin)]);
+        assert_eq!(h.svc.branch(&t.id, None).await.unwrap().automation, None);
+    }
+}

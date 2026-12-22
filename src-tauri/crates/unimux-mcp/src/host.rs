@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::approval::thread_of;
 use crate::apptools::{self, AppActions, AppTools};
-use crate::automation::{AppScope, Automation, OpError, find_cell};
+use crate::automation::{AppScope, Automation, OpError, as_thread, find_cell};
 use crate::catalog::{self, Delegation, Role, Who};
 use crate::js::{self, Obj, truthy};
 use crate::schemas;
@@ -57,9 +57,8 @@ impl<A: Automation> ToolHost for McpTools<A> {
             return if listed { catalog::AGENT_SESSION_NOTE.to_string() } else { String::new() };
         }
         let state = self.automation.state();
-        let found = find_cell(&state, cell);
-        let who =
-            Who { cell, name: found.and_then(|(_, _, c)| c.get("name")), project: found.and_then(|(p, _, _)| p.get("name")) };
+        let card = self.automation.card(cell).unwrap_or_default();
+        let who = Who { cell, name: card.name.as_ref(), project: card.project_name.as_ref() };
         catalog::instructions(self.automation.role_of(cell), &who, &Delegation::of_state(&state))
     }
     fn tools(&self, cell: &str) -> Vec<Value> {
@@ -494,13 +493,12 @@ impl<A: Automation> Run<'_, A> {
         let c = self.exec("get_context", json!({}), false).await?;
         let state = self.a.state();
         let actor = self.actor();
-        let found = find_cell(&state, actor);
         let g = |k: &str| c.get(k).cloned();
         let unread =
             messages_of(&state).iter().filter(|m| js::is_str(m.get("toCellId"), actor) && !truthy(m.get("readAt"))).count();
         Ok(Obj::new()
             .set("cellId", g("cellId"))
-            .set("name", found.and_then(|(_, _, cell)| cell.get("name")).cloned())
+            .set("name", self.a.card(actor).and_then(|card| card.name))
             .set("role", g("role"))
             .put("project", Obj::new().set("id", g("projectId")).set("name", g("projectName")).value())
             .set("gridId", g("gridId"))
@@ -522,7 +520,8 @@ impl<A: Automation> Run<'_, A> {
         let rows = rows.as_array().cloned().unwrap_or_default();
         // A Map keyed by gridId: first appearance keeps its place, the last name wins.
         let mut grids: Vec<(Option<Value>, Option<Value>)> = Vec::new();
-        for r in &rows {
+        // Agent mode threads are in no grid.
+        for r in rows.iter().filter(|r| !js::is_str(r.get("kind"), "thread")) {
             let id = r.get("gridId").cloned();
             let name = r.get("gridName").cloned();
             match grids.iter_mut().find(|(k, _)| same_value_zero(k.as_ref(), id.as_ref())) {
@@ -822,7 +821,7 @@ impl<A: Automation> Run<'_, A> {
         }
         let parsed = schemas::operation("save_snippet").expect("an operation schema").parse(&args).map_err(OpError::Invalid)?;
         let state = self.a.state();
-        let own = find_cell(&state, self.actor()).and_then(|(p, _, _)| p.get("id")).cloned();
+        let own = self.a.card(self.actor()).and_then(|card| card.project_id);
         let project = parsed.get("projectId").cloned().or(own);
         // Only a snippet the service lets it overwrite (one of the same project) asks; another scope's is refused there.
         let existing = parsed.get("id").and_then(|wanted| {
@@ -964,6 +963,10 @@ impl<A: Automation> Run<'_, A> {
     }
 
     async fn close_grid(&self, a: &Value) -> R<Value> {
+        // Refused before the user is asked about its unfinished tasks.
+        if as_thread(self.actor()).is_some() {
+            return fail(crate::service::THREADS_NO_GRID);
+        }
         let mut args = a.clone();
         // The user agreed to close it in the elicitation below.
         let mut agreed = false;
@@ -1068,18 +1071,18 @@ impl<A: Automation> Run<'_, A> {
         if matches.len() < 2 {
             return Ok(value.cloned());
         }
+        // Where it is: the grid's name; an Agent mode thread has none.
+        let labelled = |m: &Value, key: &str| {
+            let text = js::to_string_opt(m.get(key));
+            if js::is_str(m.get("kind"), "thread") {
+                return text;
+            }
+            format!("{text} ({})", js::to_string_opt(m.get("gridName")))
+        };
         if let Some(elicit) = &self.ctx.elicit {
             let options: Vec<Value> = matches
                 .iter()
-                .map(|m| {
-                    Obj::new()
-                        .set("const", m.get("cellId").cloned())
-                        .put(
-                            "title",
-                            json!(format!("{} ({})", js::to_string_opt(m.get("name")), js::to_string_opt(m.get("gridName")))),
-                        )
-                        .value()
-                })
+                .map(|m| Obj::new().set("const", m.get("cellId").cloned()).put("title", json!(labelled(m, "name"))).value())
                 .collect();
             let message =
                 self.say("Kilku agentów nazywa się „{name}”. Którego wybrać?", &[("name", utf16::js_trim(text).to_string())]);
@@ -1093,11 +1096,7 @@ impl<A: Automation> Run<'_, A> {
                 return Ok(Some(Value::String(picked.clone())));
             }
         }
-        let list = matches
-            .iter()
-            .map(|m| format!("{} ({})", js::to_string_opt(m.get("cellId")), js::to_string_opt(m.get("gridName"))))
-            .collect::<Vec<_>>()
-            .join(", ");
+        let list = matches.iter().map(|m| labelled(m, "cellId")).collect::<Vec<_>>().join(", ");
         fail(format!("Ambiguous agent name \"{text}\": {list}. Pass the cell ID from list_agents."))
     }
 }

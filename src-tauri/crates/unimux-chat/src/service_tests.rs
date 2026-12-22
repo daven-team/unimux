@@ -217,6 +217,86 @@ async fn archive_closes_the_thread_removes_its_files_and_revokes_its_token() {
     assert_eq!(h.deps.claims.owner_of("sess-a"), None);
 }
 
+fn notice_keys(h: &crate::testing::Harness, id: &crate::ids::ThreadId) -> Vec<String> {
+    let notices = h.events(id).into_iter().filter_map(|e| match e {
+        ThreadEvent::Notice { key, .. } => Some(key),
+        _ => None,
+    });
+    notices.collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn archiving_removes_the_worktree_once_no_open_thread_works_in_it() {
+    use crate::service::ChatDeps;
+
+    let h = harness(AdapterCaps::all());
+    let request = |worktree| StartThreadRequest {
+        project_id: "p1".into(),
+        provider: Some(pid("claude")),
+        worktree,
+        initial_message: Some(input("go")),
+        ..Default::default()
+    };
+    let plain = h.svc.start(request(false)).await.unwrap();
+    let t = h.svc.start(request(true)).await.unwrap();
+    let worktree = t.worktree.clone().unwrap();
+    assert_eq!(t.cwd, worktree.path);
+    h.settle().await;
+    let branch = h.svc.branch(&t.id, None).await.unwrap();
+    assert_eq!(branch.worktree, t.worktree);
+
+    h.svc.archive(&plain.id, true).await.unwrap();
+    h.svc.archive(&t.id, true).await.unwrap();
+    assert!(h.deps.removals.lock().is_empty(), "the branch still works there");
+    h.svc.archive(&branch.id, true).await.unwrap();
+    assert_eq!(*h.deps.removals.lock(), [worktree.path]);
+    let root = h.deps.project_root("p1").unwrap().to_string_lossy().into_owned();
+    for id in [&t.id, &branch.id] {
+        assert_eq!((h.thread(id).worktree, h.thread(id).cwd), (None, root.clone()));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_worktree_with_work_stays_with_its_thread_and_a_notice_says_so() {
+    use crate::notices::{WORKTREE_FAILED, WORKTREE_IN_USE, WORKTREE_KEPT};
+    use crate::service::WorktreeRemoval;
+
+    let h = harness(AdapterCaps::all());
+    let request =
+        StartThreadRequest { project_id: "p1".into(), provider: Some(pid("claude")), worktree: true, ..Default::default() };
+    let t = h.svc.start(request).await.unwrap();
+    let answers = [Ok(WorktreeRemoval::KeptUnsafe), Ok(WorktreeRemoval::KeptInUse), Err("locked".to_string())];
+    for answer in answers {
+        h.deps.set_removal(answer);
+        h.svc.archive(&t.id, true).await.unwrap();
+        h.settle().await;
+        assert_eq!((h.thread(&t.id).worktree, h.thread(&t.id).archived), (t.worktree.clone(), true));
+    }
+    assert_eq!(notice_keys(&h, &t.id), [WORKTREE_KEPT, WORKTREE_IN_USE, WORKTREE_FAILED]);
+    let path = t.worktree.unwrap().path;
+    let named = |e: &ThreadEvent| matches!(e, ThreadEvent::Notice { params, .. } if params.get("path") == Some(&path));
+    assert!(h.events(&t.id).iter().any(named));
+
+    // The next archiving tries again.
+    h.deps.set_removal(Ok(WorktreeRemoval::Removed));
+    h.svc.archive(&t.id, false).await.unwrap();
+    h.svc.archive(&t.id, true).await.unwrap();
+    assert_eq!(h.thread(&t.id).worktree, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn threads_archived_for_their_age_lose_their_worktree_too() {
+    let h = harness_deps(FakeDeps::default().with_settings(|s| s.archive_after_days = 1), AdapterCaps::all());
+    let request =
+        StartThreadRequest { project_id: "p1".into(), provider: Some(pid("claude")), worktree: true, ..Default::default() };
+    let t = h.svc.start(request).await.unwrap();
+    h.deps.advance_clock(2 * 86_400_000);
+    h.svc.startup_sweep();
+    h.settle().await;
+    let archived = h.thread(&t.id);
+    assert_eq!((archived.archived, archived.worktree, archived.updated_at), (true, None, t.updated_at));
+}
+
 #[tokio::test(start_paused = true)]
 async fn start_refuses_more_open_threads_than_an_agent_may_have() {
     use crate::adapter::ChatErrorCode;

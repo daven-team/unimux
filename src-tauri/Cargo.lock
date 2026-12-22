@@ -6054,6 +6054,7 @@ name = "unimux-app"
 version = "1.2.8"
 dependencies = [
  "futures",
+ "junction",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",

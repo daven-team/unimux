@@ -4,6 +4,8 @@
  * are always present.
  */
 import type { LimitWindow, QueuedMessage, ThreadEvent, TitleSource, TokenCounts, TurnOrigin } from './chatEvents';
+import type { ConductorChannel } from './conductor';
+import type { AutomationOrigin } from './orchestration';
 import type { ProviderId } from './providers';
 
 export type PermissionLevel = 'ask' | 'auto' | 'full';
@@ -64,6 +66,8 @@ export interface ChatThread {
   branchFromItemId?: string;
   channelId?: string;
   spawn?: { byThreadId?: string; byCellId?: string; depth: number; at: number };
+  /** The automation that started the thread. */
+  automation?: AutomationOrigin;
   unread: number;
   needsYou: boolean;
   /** The turns with a known price added up. */
@@ -114,6 +118,7 @@ export interface StartThreadRequest {
   channelId?: string;
   initialMessage?: UserInput;
   origin?: TurnOrigin;
+  automation?: AutomationOrigin;
   worktree?: boolean;
 }
 
@@ -180,6 +185,20 @@ export interface ChatApi {
   diagnostics(threadId: string): Promise<string>;
   /** The thread this window shows (`null`: none): its text streams to this window and it counts as read. */
   visible(threadId: string | null): void;
+  /** The conductor channels: a lead agent and its members on one conversation. */
+  channels: {
+    /** Of one project, or all. */
+    list(projectId?: string): Promise<ConductorChannel[]>;
+    /** Adds or replaces a channel and answers it as saved; `refused` when the project or an agent does not exist. */
+    save(channel: ConductorChannel): Promise<ChatResult<{ channel: ConductorChannel }>>;
+    /** Removes a channel and archives its threads; `busy` while one of them works. */
+    remove(id: string): Promise<ChatResult<{}>>;
+    /**
+     * Sends a request of the channel to these members instead. Work a member has not begun is cancelled, work it has begun
+     * goes on; `refused` when the request is finished or somebody is not a member.
+     */
+    reroute(channelId: string, requestId: string, memberRefs: string[]): Promise<ChatResult<{}>>;
+  };
 }
 
 /** Spawn limits for agent requests (spec 5.5.14), checked by `unimux_chat::caps::decide`. */
@@ -213,10 +232,10 @@ export const AGENT_MODE_DEFAULTS: AgentModeSettings = {
 
 const MAX_OPEN_THREADS = 20;
 
-const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+export const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** A finite number floored and clamped to `[min, max]`; anything else is `fallback`. */
-const clampInt = (v: unknown, min: number, max: number, fallback: number): number =>
+export const clampInt = (v: unknown, min: number, max: number, fallback: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.floor(v))) : fallback;
 
 /**

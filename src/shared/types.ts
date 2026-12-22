@@ -290,6 +290,8 @@ export interface Settings {
   appearance?: Appearance;
   /** 1.3.0: the user's own MCP servers, secrets by name only (shared/mcpServers.ts normalizeMcpServers); absent until the first one is added. */
   mcpServers?: McpServerDef[];
+  /** 1.3.0: helper agents work in a git worktree of their own (shared/conductor.ts memberWorktreesOn); written only when false (absent = on). */
+  memberWorktrees?: boolean;
 }
 
 export interface AppState {

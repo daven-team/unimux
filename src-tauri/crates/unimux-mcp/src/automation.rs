@@ -8,6 +8,7 @@ use parking_lot::Mutex;
 use serde_json::Value;
 pub use tokio_util::sync::CancellationToken;
 
+use crate::approval::{thread_key, thread_of};
 use crate::catalog::Role;
 use crate::tools::BoxFuture;
 use crate::zod::{self, Issue};
@@ -43,6 +44,10 @@ pub trait Automation: Send + Sync + 'static {
     fn state(&self) -> Arc<Value>;
     /// AutomationService.roleOf: the cell's MCP role, None while MCP is disabled for it (see [`role_in_state`]).
     fn role_of(&self, cell: &str) -> Option<Role>;
+    /// 1.3.0: how the agent and its project are called: a cell of the state, or a team thread the service knows.
+    fn card(&self, actor: &str) -> Option<ActorCard> {
+        card_in_state(&self.state(), actor)
+    }
     /// AutomationService.promptsShown: the task prompts read_inbox has shown the cell's agent in full during this run of
     /// its CLI (the service clears it when the agent starts again).
     fn prompts_shown(&self, cell: &str) -> Arc<Mutex<HashSet<String>>>;
@@ -63,6 +68,24 @@ pub trait Automation: Send + Sync + 'static {
         let _ = scope;
         self.execute(op, args, actor, None)
     }
+}
+
+/// An agent's name and project, as its state or thread holds them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ActorCard {
+    pub name: Option<Value>,
+    pub project_id: Option<Value>,
+    pub project_name: Option<Value>,
+}
+
+/// [`Automation::card`] of a cell.
+pub fn card_in_state(state: &Value, cell: &str) -> Option<ActorCard> {
+    let (project, _, cell) = find_cell(state, cell)?;
+    Some(ActorCard {
+        name: cell.get("name").cloned(),
+        project_id: project.get("id").cloned(),
+        project_name: project.get("name").cloned(),
+    })
 }
 
 /// 1.2.8: how a grid operation of an agent runs with the app tools' scope (every agent cell, every project).
@@ -86,6 +109,19 @@ pub fn find_cell<'a>(state: &'a Value, cell: &str) -> Option<(&'a Value, &'a Val
         }
     }
     None
+}
+
+/// What the actor id of an Agent mode thread starts with; a cell's is its bare ID.
+pub const THREAD_PREFIX: &str = crate::apptools::THREAD_ACTOR_PREFIX;
+
+/// The actor id of a thread.
+pub fn thread_actor(thread_id: &str) -> String {
+    thread_key(thread_id)
+}
+
+/// The thread of an actor id; `None` for a cell.
+pub fn as_thread(actor: &str) -> Option<&str> {
+    thread_of(actor).filter(|id| !id.is_empty())
 }
 
 /// shared/state.ts getProfile: the profile of the ID, else the shell profile, else the first.
@@ -127,4 +163,17 @@ pub fn role_in_state(state: &Value, cell: &str) -> Option<Role> {
     }
     // A stored role is a team role; "member" is only ever derived.
     role.and_then(Value::as_str).and_then(Role::parse).filter(|r| *r != Role::Member)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn thread_actor_round_trip() {
+        assert_eq!(thread_actor("0f8e"), "thread:0f8e");
+        assert_eq!(as_thread("thread:0f8e"), Some("0f8e"));
+        assert_eq!(as_thread("0f8e"), None);
+        assert_eq!(as_thread("thread:"), None);
+    }
 }

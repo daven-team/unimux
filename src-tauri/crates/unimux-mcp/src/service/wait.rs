@@ -82,7 +82,7 @@ impl AutomationService {
     ) -> Result<Value, OpError> {
         let Some(actor) = actor else { return fail("Waiting requires an authenticated agent.") };
         let state = self.state.get();
-        let own = actor_in(&state, actor)?;
+        let own = actor_in(&state, self.members(), actor)?;
         let mut ids: Option<Vec<String>> = None;
         if let Some(list) = a.get("taskIds").and_then(Value::as_array) {
             let mut unique: Vec<String> = Vec::new();
@@ -102,13 +102,16 @@ impl AutomationService {
             if is_closed(task) {
                 closed_at_start.insert(task_id.clone());
             }
-            project_in(&state, text(task, "projectId"), Some(actor))?;
+            project_in(&state, self.members(), text(task, "projectId"), Some(actor))?;
             // Same visibility as get_tasks: workers only see their own tasks, coordinators the project's.
-            if text(task, "cellId") != Some(actor) && role_in(&state, actor)? != json!("coordinator") {
+            if text(task, "cellId") != Some(actor) && role_in(&state, self.members(), actor)? != json!("coordinator") {
                 return fail("Task not found.");
             }
         }
-        let cli = model::profile_cli(&state, own.cell.get("profileId"));
+        let cli = match &own.thread {
+            Some(thread) => Some(thread.provider.clone()),
+            None => model::profile_cli(&state, own.cell.get("profileId")),
+        };
         let cap = model::wait_max_for(cli.as_deref());
         let timeout = a.get("timeoutSec").and_then(Value::as_u64).unwrap_or(cap.min(60));
         if timeout > cap {
@@ -163,7 +166,7 @@ impl AutomationService {
         next_check: &mut Option<i64>,
     ) -> Result<Option<Value>, OpError> {
         let snapshot = self.state.get();
-        actor_in(&snapshot, actor)?;
+        actor_in(&snapshot, self.members(), actor)?;
         let tasks = model::tasks(&snapshot);
         let Some(ids) = ids else {
             let index = TaskIndex::new(tasks);
@@ -213,8 +216,9 @@ impl AutomationService {
                 open_cells.push(cell);
             }
         }
+        let gone = |agent: &String| !self.members().has(&snapshot, agent);
         // An agent that left the grids has its tasks cancelled ("agent closed"): that change ends the wait with "tasks".
-        if open_cells.iter().any(|c| model::locate(&snapshot, c).is_none()) && self.cancel_orphans() > 0 {
+        if open_cells.iter().any(gone) && self.cancel_orphans() > 0 {
             return Ok(None);
         }
         let now = self.now();
@@ -226,7 +230,7 @@ impl AutomationService {
             if noticed.contains(cell) {
                 continue;
             }
-            if model::locate(&snapshot, cell).is_none() {
+            if gone(cell) {
                 exited.push(cell.clone());
                 continue;
             }

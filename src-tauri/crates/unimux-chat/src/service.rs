@@ -39,13 +39,14 @@ use crate::handoff::{
 use crate::hosts::{HostPools, env_hash};
 use crate::ids::{ItemId, RequestId, ThreadId};
 use crate::notices;
+use crate::orchestration::{AutomationOrigin, SendDecision, SendInterceptor, ThreadObserver, Withdrawal};
 use crate::policy::{self, CapPick, IDLE_SWEEP_EVERY, LiveSessions, LiveState, PolicyState};
 use crate::redact::redact;
 use crate::settings::AgentModeSettings;
 use crate::store::{ChatDirs, ThreadIndex, cleanup_orphans, is_live, read_page, read_tail, recover_open_turns};
 use crate::thread::{
     AgentLaunchSpec, ChatThread, ModelInfo, PersistedEvent, StartThreadRequest, ThreadFilter, ThreadPage, ThreadSpawn,
-    ThreadStatus, ThreadWorktree,
+    ThreadStatus, WorktreeRef,
 };
 use crate::thread_rules::{MAX_OPEN_AGENT_STARTED, MAX_OPEN_PER_AGENT, ThreadFacts, archive_due, check_open_limit};
 use crate::wire::{Coalescer, WireSink};
@@ -62,6 +63,18 @@ const SHUTDOWN_STOP_WAIT: Duration = Duration::from_millis(800);
 /// How often the threads not used for `archiveAfterDays` are archived while the app runs.
 const ARCHIVE_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
+const NO_WORKTREES: &str = "worktrees are not available";
+
+/// What became of a worktree that nobody needs any more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorktreeRemoval {
+    Removed,
+    /// It has uncommitted files or commits the project lacks.
+    KeptUnsafe,
+    /// A terminal cell works in it.
+    KeptInUse,
+}
+
 /// What the chat service needs from the app (`unimux-app/src/chat_wiring.rs` implements it; `testing::FakeDeps` in tests).
 pub trait ChatDeps: Send + Sync {
     fn provider_binary(&self, provider: &ProviderId) -> Option<PathBuf>;
@@ -71,6 +84,10 @@ pub trait ChatDeps: Send + Sync {
     /// `CLAUDE_CONFIG_DIR` / `CODEX_HOME` of the main account.
     fn account_home(&self, provider: &ProviderId) -> Option<PathBuf>;
     fn issue_mcp(&self, thread: &ThreadId, client: McpClientKind) -> McpGrant;
+    /// The grant of a session of a thread that `automation` started (`None`: the user or an agent did).
+    fn issue_mcp_for(&self, thread: &ThreadId, client: McpClientKind, _automation: Option<&AutomationOrigin>) -> McpGrant {
+        self.issue_mcp(thread, client)
+    }
     fn revoke_mcp(&self, thread: &ThreadId);
     /// The user's own MCP servers for a session of `agent_ref` in the project (`user_mcp::to_grant_json`, so with the values
     /// of their secrets); they join the servers of its grant.
@@ -91,8 +108,14 @@ pub trait ChatDeps: Send + Sync {
     fn descriptor(&self, provider: &ProviderId) -> Option<ProviderDescriptor>;
     fn blocklist(&self) -> Vec<BlockEntry>;
     fn project_root(&self, project_id: &str) -> Option<PathBuf>;
-    /// Creates a git worktree of `root` named `name`: its path and branch.
-    fn create_worktree(&self, root: &Path, name: &str) -> BoxFuture<'static, Result<(PathBuf, String), String>>;
+    /// Creates a git worktree of `project_root` named `name`.
+    fn create_worktree(&self, _project_root: &Path, _name: &str) -> BoxFuture<'static, Result<WorktreeRef, String>> {
+        async { Err(NO_WORKTREES.to_string()) }.boxed()
+    }
+    /// Removes a worktree and its branch, never through a link in it and only when no work is lost.
+    fn remove_worktree(&self, _project_root: &Path, _wt: &WorktreeRef) -> BoxFuture<'static, Result<WorktreeRemoval, String>> {
+        async { Err(NO_WORKTREES.to_string()) }.boxed()
+    }
     fn auto_continue_after_login_change(&self) -> bool;
     /// A text of the message tables in the user's language (for titles; notices are translated where they are shown).
     fn tr(&self, key: &str, params: &[(&str, &str)]) -> String {
@@ -132,6 +155,8 @@ pub(crate) struct Shared {
     visible: Mutex<HashMap<String, ThreadId>>,
     limits: Mutex<BTreeMap<String, Vec<LimitWindow>>>,
     limit_listeners: Mutex<Vec<LimitsListener>>,
+    interceptor: Mutex<Option<Arc<dyn SendInterceptor>>>,
+    observers: Mutex<Vec<Arc<dyn ThreadObserver>>>,
     /// The live sessions (cap, idle sweep, account swaps, `live_counts`).
     pub live: Mutex<LiveSessions>,
     /// Signalled whenever a live session changes state (`shutdown` waits on it).
@@ -321,6 +346,7 @@ impl Shared {
         }
         let due: HashSet<&str> =
             archive_due(&facts, self.deps.now_ms(), self.deps.settings().archive_after_days).into_iter().collect();
+        let mut worktrees = Vec::new();
         for thread in threads.iter().filter(|t| due.contains(t.id.0.as_str())) {
             // A message that came just now keeps its thread open.
             let unused = |t: &ChatThread| t.updated_at == thread.updated_at && !is_live(t.status);
@@ -332,8 +358,45 @@ impl Shared {
             if archived {
                 self.forget_session(&thread.id);
                 self.index.schedule_save();
+                worktrees.extend(thread.worktree.is_some().then(|| thread.id.clone()));
             }
         }
+        if let Some(shared) = self.me.upgrade().filter(|_| !worktrees.is_empty()) {
+            tokio::spawn(async move {
+                for thread in worktrees {
+                    shared.remove_worktree(&thread).await;
+                }
+            });
+        }
+    }
+
+    /// Removes the worktree of an archived thread, unless an open thread works in it too. One that stays is named in a notice.
+    async fn remove_worktree(&self, id: &ThreadId) {
+        let Some(thread) = self.index.get(id).filter(|t| t.archived) else { return };
+        let Some(worktree) = thread.worktree else { return };
+        // A branch of a thread shares its folder.
+        let in_use = |t: &ChatThread| !t.archived && t.cwd == thread.cwd;
+        if self.index.all().iter().any(in_use) {
+            return;
+        }
+        let Some(root) = self.deps.project_root(&thread.project_id) else { return };
+        let (key, params) = match self.deps.remove_worktree(&root, &worktree).await {
+            Ok(WorktreeRemoval::Removed) => {
+                // A thread that is brought back goes on in the project's folder.
+                for t in self.index.all().iter().filter(|t| t.worktree.as_ref() == Some(&worktree)) {
+                    self.index.update(&t.id, |t| {
+                        t.worktree = None;
+                        t.cwd = root.to_string_lossy().into_owned();
+                    });
+                }
+                self.index.schedule_save();
+                return;
+            }
+            Ok(WorktreeRemoval::KeptUnsafe) => (notices::WORKTREE_KEPT, BTreeMap::from([("path".to_string(), worktree.path)])),
+            Ok(WorktreeRemoval::KeptInUse) => (notices::WORKTREE_IN_USE, BTreeMap::new()),
+            Err(error) => (notices::WORKTREE_FAILED, BTreeMap::from([("error".to_string(), error)])),
+        };
+        let _ = self.dispatch(id, Cmd::Notice { level: NoticeLevel::Warning, key: key.into(), params });
     }
 
     /// Gives up the provider session of `thread`, also one it took from a terminal and never started.
@@ -413,6 +476,14 @@ impl Shared {
         let listeners = self.limit_listeners.lock().clone();
         for listener in listeners {
             listener(provider, windows);
+        }
+    }
+
+    /// Tells every observer, in the order they came. No lock is held: an observer may use the service.
+    pub fn notify(&self, tell: impl Fn(&dyn ThreadObserver)) {
+        let observers = self.observers.lock().clone();
+        for observer in observers {
+            tell(&*observer);
         }
     }
 }
@@ -544,6 +615,8 @@ impl ChatService {
                 visible: Mutex::new(HashMap::new()),
                 limits: Mutex::new(BTreeMap::new()),
                 limit_listeners: Mutex::new(Vec::new()),
+                interceptor: Mutex::new(None),
+                observers: Mutex::new(Vec::new()),
                 live: Mutex::new(LiveSessions::default()),
                 live_changed: Notify::new(),
                 policy: Mutex::new(PolicyState::default()),
@@ -600,10 +673,8 @@ impl ChatService {
         let place = self.shared.take_place(&id, &agent_ref, by_agent)?;
         let (cwd, worktree) = if req.worktree {
             let name = format!("chat-{}", &id.0[..8]);
-            let (path, branch) =
-                deps.create_worktree(&root, &name).await.map_err(|e| ChatError::new(ChatErrorCode::Failed, e))?;
-            let worktree = ThreadWorktree { path: path.to_string_lossy().into_owned(), branch };
-            (path, Some(worktree))
+            let worktree = deps.create_worktree(&root, &name).await.map_err(|e| ChatError::new(ChatErrorCode::Failed, e))?;
+            (PathBuf::from(&worktree.path), Some(worktree))
         } else {
             (root, None)
         };
@@ -641,6 +712,7 @@ impl ChatService {
             branch_from_item_id: None,
             channel_id: req.channel_id.clone(),
             spawn,
+            automation: req.automation.clone(),
             unread: 0,
             needs_you: false,
             cost_usd: None,
@@ -652,7 +724,10 @@ impl ChatService {
         self.shared.index.schedule_save();
         self.warn_without_approvals(&thread)?;
         if let Some(message) = req.initial_message {
-            self.send_as(&id, message, SendMode::Queue, req.origin.unwrap_or(TurnOrigin::User)).await?;
+            match req.origin.unwrap_or(TurnOrigin::User) {
+                TurnOrigin::User => self.send(&id, message, SendMode::Queue).await?,
+                origin => self.send_as(&id, message, SendMode::Queue, origin).await?,
+            }
             return self.shared.index.get(&id).ok_or_else(|| unknown_thread(&id));
         }
         Ok(thread)
@@ -707,6 +782,7 @@ impl ChatService {
             branch_from_item_id: Some(item.0),
             channel_id: None,
             spawn: None,
+            automation: None,
             unread: 0,
             needs_you: false,
             cost_usd: None,
@@ -717,7 +793,7 @@ impl ChatService {
         shared.index.upsert(thread.clone());
         drop(place);
         shared.index.schedule_save();
-        let notice = Cmd::Notice { level: NoticeLevel::Info, key: notices::BRANCH_KEEPS_FILES, params: Vec::new() };
+        let notice = Cmd::Notice { level: NoticeLevel::Info, key: notices::BRANCH_KEEPS_FILES.into(), params: BTreeMap::new() };
         shared.dispatch(&thread.id, notice)?;
         self.warn_without_approvals(&thread)?;
         Ok(thread)
@@ -787,6 +863,7 @@ impl ChatService {
             branch_from_item_id: None,
             channel_id: None,
             spawn: None,
+            automation: None,
             unread: 0,
             needs_you: false,
             cost_usd: None,
@@ -823,17 +900,27 @@ impl ChatService {
             return Ok(());
         }
         let name = descriptor.map_or_else(|| thread.provider.as_str().to_string(), |d| d.display_name);
-        let params = vec![("provider", name)];
-        self.shared.dispatch(&thread.id, Cmd::Notice { level: NoticeLevel::Warning, key: notices::NO_APPROVALS, params })
+        let params = BTreeMap::from([("provider".to_string(), name)]);
+        let notice = Cmd::Notice { level: NoticeLevel::Warning, key: notices::NO_APPROVALS.into(), params };
+        self.shared.dispatch(&thread.id, notice)
     }
 
     /// Sends a user message: starts (or resumes) the session when none lives, else queues it behind the running turn or
-    /// steers it into the turn.
+    /// steers it into the turn. The interceptor is asked first when the thread belongs to a channel.
     pub async fn send(&self, thread: &ThreadId, input: UserInput, mode: SendMode) -> Result<(), ChatError> {
+        let interceptor = self.shared.interceptor.lock().clone();
+        if let Some(interceptor) = interceptor
+            && let Some(t) = self.shared.index.get(thread).filter(|t| t.channel_id.is_some())
+            && interceptor.intercept(&t, &input).await == SendDecision::Handled
+        {
+            let shown = self.ask(thread, |reply| Cmd::Record { input: input.clone(), reply }).await;
+            interceptor.handled(&t, &input).await;
+            return shown;
+        }
         self.send_as(thread, input, mode, TurnOrigin::User).await
     }
 
-    /// `send` with the origin of the turn it starts (routines, workflows, agents).
+    /// `send` with the origin of the turn it starts (routines, workflows, agents), past the interceptor.
     pub async fn send_as(
         &self,
         thread: &ThreadId,
@@ -847,6 +934,12 @@ impl ChatService {
     /// Replaces the queue of `thread`.
     pub async fn set_queue(&self, thread: &ThreadId, items: Vec<QueuedMessage>) -> Result<(), ChatError> {
         self.ask(thread, |reply| Cmd::SetQueue { items, reply }).await?
+    }
+
+    /// Takes back the queued messages of `thread` that begin with `start` when the thread is at rest: the next send would
+    /// start them, nothing else does. A running or starting turn keeps them.
+    pub async fn withdraw(&self, thread: &ThreadId, start: String) -> Result<Withdrawal, ChatError> {
+        self.ask(thread, |reply| Cmd::Withdraw { start, reply }).await
     }
 
     pub async fn interrupt(&self, thread: &ThreadId) -> Result<(), ChatError> {
@@ -894,6 +987,11 @@ impl ChatService {
         let level = policy::permission_for(self.transport(&provider), level);
         self.update_index(thread, |t| t.permission = level)?;
         self.ask(thread, |reply| Cmd::SetPermission { level, reply }).await?
+    }
+
+    /// `thread` as the index has it, archived ones too.
+    pub fn thread(&self, thread: &ThreadId) -> Option<ChatThread> {
+        self.shared.index.get(thread)
     }
 
     pub fn list(&self, filter: &ThreadFilter) -> Vec<ChatThread> {
@@ -960,8 +1058,8 @@ impl ChatService {
         self.ask(thread, |reply| Cmd::Rename { title, reply }).await
     }
 
-    /// Archives a thread (closing it, deleting its `mcp`, `prompts` and `bridge` files and revoking its MCP token) or
-    /// brings it back, unless its agent has too many open.
+    /// Archives a thread (closing it, deleting its `mcp`, `prompts` and `bridge` files, revoking its MCP token and removing
+    /// its worktree when no work is lost) or brings it back, unless its agent has too many open.
     pub async fn archive(&self, thread: &ThreadId, archived: bool) -> Result<(), ChatError> {
         if self.shared.index.get(thread).is_none() {
             return Err(unknown_thread(thread));
@@ -971,7 +1069,9 @@ impl ChatService {
         }
         self.close(thread).await?;
         self.shared.forget_session(thread);
-        self.update_index(thread, |t| t.archived = true)
+        self.update_index(thread, |t| t.archived = true)?;
+        self.shared.remove_worktree(thread).await;
+        Ok(())
     }
 
     /// Attaches the `chat` port of window `label` (a reload replaces the old sink and shows no thread until `set_visible`).
@@ -1133,6 +1233,21 @@ impl ChatService {
     /// Listens to index changes (threads changed, ids removed).
     pub fn on_threads(&self, f: ThreadsListener) {
         self.shared.index.on_change(f);
+    }
+
+    /// Asks `interceptor` where the user's messages to channel threads go, instead of the one before.
+    pub fn set_interceptor(&self, interceptor: Arc<dyn SendInterceptor>) {
+        *self.shared.interceptor.lock() = Some(interceptor);
+    }
+
+    /// Adds an observer of every thread.
+    pub fn observe(&self, observer: Arc<dyn ThreadObserver>) {
+        self.shared.observers.lock().push(observer);
+    }
+
+    /// Writes a notice into `thread`: `key` is a Polish message key, `params` fill its placeholders.
+    pub fn post_notice(&self, thread: &ThreadId, level: NoticeLevel, key: &str, params: BTreeMap<String, String>) {
+        let _ = self.shared.dispatch(thread, Cmd::Notice { level, key: key.to_string(), params });
     }
 
     /// Listens to the limit windows providers report.

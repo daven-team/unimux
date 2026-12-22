@@ -22,6 +22,11 @@
     "origin": "user"
   },
   {
+    "type": "turnStarted",
+    "turnId": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:2",
+    "origin": "wait"
+  },
+  {
     "type": "userMessage",
     "itemId": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1:0",
     "text": "Fix the failing test and explain why it failed.",
