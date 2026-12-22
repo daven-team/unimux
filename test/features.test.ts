@@ -14,4 +14,7 @@ describe('feature switches', () => {
   it('providers is on by default', () => {
     expect(FEATURE_DEFAULTS.providers).toBe(true);
   });
+  it('turns the usage ledger on by default', () => {
+    expect(FEATURE_DEFAULTS.usageLedger).toBe(true);
+  });
 });

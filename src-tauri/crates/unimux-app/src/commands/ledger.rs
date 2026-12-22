@@ -2,11 +2,13 @@
 //!
 //! `ledger:report`, `ledger:costs`, `ledger:status`, `ledger:plans` and `ledger:reset` (contract 7.4) and the `ledger:changed`
 //! broadcast ([`crate::ledger_wiring::AppLedgerDeps`]). With the `usageLedger` switch off every channel answers an empty
-//! value and nothing is started; with it on the first call starts the ledger if the startup did not yet.
+//! value and nothing is started; with it on the first call starts the ledger if the startup did not yet, except
+//! `ledger:costs`: the cell headers ask it during the boot, so it waits for the startup's ledger ([`started_ledger`]).
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use serde_json::{Value, json};
+use unimux_core::features::FeatureId;
 use unimux_ipc::{Call, IpcError, RouterBuilder};
 use unimux_usage::days::add_days;
 use unimux_usage::pricing::PriceTable;
@@ -64,6 +66,20 @@ async fn ledger_of(ctx: &Arc<AppContext>) -> Option<Arc<LedgerService>> {
     tokio::task::spawn_blocking(move || ensure_ledger(&ctx)).await.ok().flatten()
 }
 
+/// The ledger once it runs, without starting it: waits for the startup step (or for a call of the Usage page) to start it.
+/// `None` with the switch off. The app is not kept alive by the wait.
+async fn started_ledger(ctx: &Weak<AppContext>) -> Option<Arc<LedgerService>> {
+    let started = {
+        let ctx = ctx.upgrade()?;
+        if !ctx.features.on(FeatureId::UsageLedger) {
+            return None;
+        }
+        ctx.ledger_started.wait()
+    };
+    started.await;
+    ctx.upgrade()?.ledger.get().cloned()
+}
+
 /// Runs a ledger call on the blocking pool (SQLite) and turns its answer into JSON.
 async fn run<T: serde::Serialize + Send + 'static>(
     call: &Call,
@@ -97,9 +113,8 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     r.invoke("ledger:costs", move |call| {
         let weak = weak.clone();
         async move {
-            let ctx = weak.upgrade().ok_or_else(|| call.fail("The app is closing."))?;
             let q: CostQuery = call.arg_as(0)?;
-            let Some(ledger) = ledger_of(&ctx).await else { return Ok(json!({})) };
+            let Some(ledger) = started_ledger(&weak).await else { return Ok(json!({})) };
             run(&call, move || ledger.costs(&q)).await
         }
     });
@@ -139,7 +154,7 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
     use unimux_core::crash_log::RollingLog;
     use unimux_core::dev_overrides::DevOverrides;
     use unimux_core::startup_timing::{StartupLog, StartupTimer};
@@ -181,7 +196,7 @@ mod tests {
 
     #[tokio::test]
     async fn ledger_channels_are_empty_and_start_nothing_when_off() {
-        let (_dir, ctx, router) = router_with(None);
+        let (_dir, ctx, router) = router_with(Some("usageLedger=off"));
         let v = invoke(&router, "ledger:report", vec![json!({ "days": 30 })]).await;
         assert_eq!(v["totals"]["apiUsd"], Value::Null);
         assert_eq!((v["bucket"].clone(), v["series"].clone(), v["unpriced"].clone()), (json!("day"), json!([]), json!([])));
@@ -204,6 +219,25 @@ mod tests {
         assert_eq!((report["bucket"].clone(), report["totals"]["tokens"].clone()), (json!("week"), json!(0)));
         assert_eq!(invoke(&router, "ledger:costs", vec![json!({ "sessionIds": ["s1"] })]).await, json!({}));
         assert_eq!(invoke(&router, "ledger:plans", vec![]).await, json!([]));
+        ctx.ledger.get().unwrap().stop();
+        ctx.saver.stop();
+    }
+
+    /// The cell headers ask for costs during the boot: that must not start the ledger before the startup step does, and the
+    /// answer comes once it runs.
+    #[tokio::test]
+    async fn costs_wait_for_the_startup_to_start_the_ledger() {
+        let (_dir, ctx, router) = router_with(Some("usageLedger=on"));
+        let query = vec![json!({ "sessionIds": ["s1"] })];
+        let mut costs = std::pin::pin!(invoke(&router, "ledger:costs", query));
+        let wait = Duration::from_millis(400);
+        assert!(tokio::time::timeout(wait, costs.as_mut()).await.is_err(), "nothing started the ledger yet");
+        crate::cells::startup::accounts(&ctx).await;
+        assert!(tokio::time::timeout(wait, costs.as_mut()).await.is_err(), "the renderer has not painted yet");
+        assert!(ctx.ledger.get().is_none());
+        assert!(!ctx.data_dir.join("usage").exists());
+        ctx.mark("renderer-boot");
+        assert_eq!(tokio::time::timeout(Duration::from_secs(10), costs).await.unwrap(), json!({}));
         ctx.ledger.get().unwrap().stop();
         ctx.saver.stop();
     }

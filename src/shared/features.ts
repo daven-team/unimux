@@ -13,7 +13,7 @@ export type FeatureFlags = Record<FeatureId, boolean>;
 export const FEATURE_DEFAULTS: FeatureFlags = {
   agentMode: false,
   providers: true,
-  usageLedger: false,
+  usageLedger: true,
   dashboard: false,
   library: true,
   htmlPages: false,

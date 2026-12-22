@@ -4,7 +4,9 @@
 // edit (`edit(page)`); the app quits, starts again on the same data folder, and every module checks that its data and its
 // edit survived (`check(page, 'afterEdit')`). Nothing may appear in the real profile. Each migration of 1.3.0 adds its own
 // `restart-checks/<area>.mjs` exporting `check(page, phase)` and `edit(page)`; `page` is connectPage's object plus `seed` (the
-// filled seed object), `dataDir` and `paths` (the scratch folders of the placeholders).
+// filled seed object), `dataDir` and `paths` (the scratch folders of the placeholders). A module that needs more than the
+// state (a CLI login, transcripts) may also export `prepare({ home, dataDir, paths })`: it runs before the first start, writes
+// into the scratch home and may return variables for the app's environment.
 //
 //   npm run build:check && node scripts/verify-restart-existing-data.mjs [--keep]      (--keep leaves the scratch folder)
 //
@@ -13,7 +15,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { removeScratch } from './app-env.mjs';
+import { cutPath, removeScratch } from './app-env.mjs';
 import { killAppTreeAndWait, quitApp, requireBuild, ROOT } from './real-app.mjs';
 import { fillPlaceholders } from './restart-lib.mjs';
 import { connectPage, freePort, launchApp, readText, realProfileMarkers, sleep, waitFor } from './tauri-app.mjs';
@@ -21,25 +23,15 @@ import { tidStart } from './testids.mjs';
 
 const DEFAULT_SEED = join(ROOT, 'test', 'fixtures', 'state-1.2.8-rich.json');
 const DEFAULT_CHECKS = join(ROOT, 'scripts', 'restart-checks');
-const W = process.platform === 'win32';
 
-/** PATH without the user's folders (no claude, codex or node of the person running the check), under every spelling. */
-function cutPath() {
-  const system = W
-    ? [join(process.env.SystemRoot ?? 'C:\\Windows', 'System32'), process.env.SystemRoot ?? 'C:\\Windows', join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0')].join(';')
-    : '/usr/bin:/bin:/usr/sbin:/sbin';
-  const keys = new Set(['PATH', ...Object.keys(process.env).filter((k) => k.toUpperCase() === 'PATH')]);
-  return Object.fromEntries([...keys].map((k) => [k, system]));
-}
-
-/** The check modules of `dir` in name order: [{ area, check, edit }]. A `<area>-seed.mjs` writes a part of the seed, no check. */
+/** The check modules of `dir` in name order: [{ area, check, edit, prepare? }]. A `<area>-seed.mjs` writes a part of the seed, no check. */
 async function loadChecks(dir) {
   const files = readdirSync(dir).filter((f) => f.endsWith('.mjs') && !f.endsWith('-seed.mjs')).sort();
   const checks = [];
   for (const file of files) {
     const mod = await import(pathToFileURL(join(dir, file)).href);
     if (typeof mod.check !== 'function' || typeof mod.edit !== 'function') throw new Error(`${file}: a restart check exports check(page, phase) and edit(page)`);
-    checks.push({ area: basename(file, '.mjs'), check: mod.check, edit: mod.edit });
+    checks.push({ area: basename(file, '.mjs'), check: mod.check, edit: mod.edit, prepare: mod.prepare });
   }
   if (!checks.length) throw new Error(`no restart checks in ${dir}`);
   return checks;
@@ -69,14 +61,17 @@ export async function runRestartChecks({ seed = DEFAULT_SEED, checksDir = DEFAUL
   const root = mkdtempSync(join(tmpdir(), 'unimux-restart-'));
   const dataDir = join(root, 'data');
   const paths = { PROJECT_A: join(root, 'project-a'), PROJECT_B: join(root, 'project-b'), DATA: dataDir };
-  for (const dir of [dataDir, paths.PROJECT_A, join(paths.PROJECT_A, 'src'), paths.PROJECT_B, join(root, 'home')]) mkdirSync(dir, { recursive: true });
+  const home = join(root, 'home');
+  for (const dir of [dataDir, paths.PROJECT_A, join(paths.PROJECT_A, 'src'), paths.PROJECT_B, home]) mkdirSync(dir, { recursive: true });
   const filled = fillPlaceholders(readFileSync(resolve(seed), 'utf8'), paths);
   const seedState = JSON.parse(filled);
   const stateFile = join(dataDir, 'state.json');
   writeFileSync(stateFile, filled);
   console.log(`scratch: ${root}`);
 
-  const env = { ...cutPath(), ...extraEnv };
+  const env = cutPath();
+  for (const c of checks) Object.assign(env, await c.prepare?.({ home, dataDir, paths }));
+  Object.assign(env, extraEnv);
   const failures = [];
   const step = async (area, phase, fn) => {
     try {

@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { axeViolations, mount } from './helpers/dom';
+import { axeViolations, mount, press } from './helpers/dom';
 
 let c: any; let h: any;
 // A variable path keeps tsc (tsconfig.node.json) from pulling the renderer's .tsx files into the node project.
@@ -30,6 +30,15 @@ describe('charts', () => {
     (container.querySelector('button.ui-chart-data-toggle') as HTMLButtonElement).click();
     await vi.waitFor(() => expect(container.querySelectorAll('table tbody tr').length).toBe(3));
     expect(await axeViolations(container)).toEqual([]);
+  });
+  it('leaves the legend and the data switch to its owner when bare, and writes values with the given texts', async () => {
+    const { container } = await mount(h(c.StackedBars, { ...data, unit: 'USD', bare: true, valueText: (v: number | null) => (v === null ? 'brak' : `${v} zł`), tickText: (v: number) => `${v} zł` }));
+    expect(container.querySelector('.ui-chart-foot')).toBeNull();
+    expect([...container.querySelectorAll('.ui-chart-axis text')].map((t) => t.textContent)).toContain('0 zł');
+    expect(container.textContent).not.toContain('$');
+    await press(container.querySelector('svg')!, 'ArrowRight');
+    await press(container.querySelector('svg')!, 'ArrowRight');
+    expect(container.querySelector('.ui-chart-tooltip')!.textContent).toBe('bClaudebrakCodex2 zł');
   });
   it('shows the parser error for a bad block', async () => {
     const { container } = await mount(h(c.ChartBlock, { source: 'type: pie\na,b\n1,2' }));

@@ -20,6 +20,7 @@ import { useI18n } from '../i18n';
 import { agentStartedAt, HEALTH_BASELINE, noteStatuses, restartAgentWithTasks, useCliExits } from '../teamHealth';
 import { terminals } from '../terminals/TerminalManager';
 import { askChoice, setUi, toast, useStore } from '../store';
+import { CellCost } from '../usage/CellCost';
 import { useWaitClock } from '../waiting';
 import { IChevron, IPlus, IPrompt, IX } from './icons';
 import { PanelEmpty } from './PanelEmpty';
@@ -640,7 +641,7 @@ function AgentsView({ ctx, info, runtime, tasks, projectId, exits }: { ctx: Ctx;
           <span className="team-mark"><ProviderIcon provider={cli} size={14} /></span>
           <span className="team-agent-main">
             <span className="team-row-line"><span className="team-row-title">{name}</span>{open > 0 && <span className="team-group-count" title={tr('Otwarte zadania: {n}', { n: open })}>{open}</span>}</span>
-            <span className="team-row-meta"><span>{grid.name}{cell.worktree ? ` · ${cell.worktree.branch}` : ''}</span></span>
+            <span className="team-row-meta"><span>{grid.name}{cell.worktree ? ` · ${cell.worktree.branch}` : ''}</span><CellCost cell={cell} compact /></span>
           </span>
           {/* 1.1.3: one quiet state cluster: the status mark with its word, and an MCP chip whose dot says connected, waiting
               for the agent or needing a restart (the full sentence in its tooltip). No chip without a role: the role menu says "Bez roli". */}

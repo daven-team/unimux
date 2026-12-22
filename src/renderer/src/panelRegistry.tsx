@@ -42,6 +42,10 @@ function MonitorPanelLazy() { return <LazyScreen load={loadMonitorPanel} panel /
 // 1.3.0: the home panel of Agent mode. Agent mode code is reached only through import(), so CLI-only users never load it.
 const loadAgentList = () => import('./agent/AgentList').then((m) => ({ default: m.AgentList }));
 function AgentListLazy() { return <LazyScreen load={loadAgentList} panel />; }
+// 1.3.0 (behind the `usageLedger` switch): the Usage page, a view in the main area (spec 5.6.5).
+const loadUsagePage = () => import('./usage/UsagePage');
+function UsagePageLazy() { return <LazyScreen load={loadUsagePage} />; }
+const TUsage = () => <Icon name="usage" size={20} />;
 const TAgents = () => <Icon name="agent" size={20} />;
 
 export interface SidebarPanel extends Omit<PanelDef, 'unavailableReason'> {
@@ -78,4 +82,5 @@ export const SIDEBAR_PANELS: readonly SidebarPanel[] = [
   { id: 'agents', label: 'Agenci', icon: TAgents, component: AgentListLazy },
   // 1.3.0 (behind the `library` switch): notes and prompts in the right column, next to the terminals (spec 5.7).
   { id: 'library', label: 'Biblioteka', icon: TLibrary, available: (ctx) => ctx.features?.library === true, toggle: { onActivate: () => showLibrary(null), active: (s) => s.libraryOpen } },
+  { id: 'usage', label: 'Użycie', icon: TUsage, view: UsagePageLazy, available: (ctx) => ctx.features?.usageLedger === true },
 ];

@@ -47,6 +47,7 @@ import { hostInitials } from './ssh/SshConnectCard';
 import { CellFoot } from './CellFoot';
 import { openQueue } from '../promptQueue';
 import { exportCellConversation } from '../convExport';
+import { CellCost } from '../usage/CellCost';
 import { ContextMeter } from './ContextMeter';
 import './terminalCell.css';
 
@@ -350,6 +351,7 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
               worktree branch, user@host of an SSH cell. */}
           {!editing && (metaProfile || cell.model || cell.worktree || (ssh && host) || (!ssh && cell.session)) && <div data-testid="cell-meta" className="cell-meta">
             {!ssh && cell.session && <ContextMeter cell={cell} />}
+            {!ssh && cell.session && <CellCost cell={cell} />}
             {metaProfile && <span data-testid="cell-meta-item" className="cell-meta-item">{profileName}</span>}
             {cell.model && <span data-testid="cell-meta-item" className="cell-meta-item is-model" title={cell.model}>{cell.model}</span>}
             {cell.worktree && (

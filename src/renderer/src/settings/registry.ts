@@ -54,6 +54,7 @@ export const SETTINGS_SECTION_ORDER: readonly SettingsSectionId[] = [
   'terminal',
   'alerts',
   'shortcuts',
+  'usage',
   'providers',
   'agents',
   'agentMode',
@@ -61,7 +62,6 @@ export const SETTINGS_SECTION_ORDER: readonly SettingsSectionId[] = [
   'mcpServers',
   'dashboard',
   'schedule',
-  'usage',
   'ssh',
 ];
 
@@ -171,6 +171,15 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       { id: 'agent-sql-ask', titleKey: 'Funkcje PostgreSQL, które zawsze pytają o zgodę', descriptionKey: 'Zapytanie agenta, które wywołuje taką funkcję, czeka na Twoją zgodę. Jedna nazwa w wierszu albo po przecinku; nazwa* obejmuje każdą funkcję zaczynającą się od nazwa. Podawaj nazwy bez schematu (http_get, nie net.http_get).', keywords: ['Agenci i unimux'] },
       { id: 'delegation-mode', titleKey: 'Kiedy koordynator tworzy agentów', descriptionKey: 'Koordynator tworzy agentów tylko wtedy, gdy o to poprosisz. Działa od następnego uruchomienia koordynatora.', keywords: ['Zespół AI: koordynator'] },
       { id: 'delegation-max', titleKey: 'Najwięcej agentów naraz', keywords: ['Zespół AI: koordynator'] },
+    ],
+  },
+  {
+    id: 'usage', titleKey: 'Użycie', icon: SETTINGS_SECTION_ICONS.usage, group: 'app', feature: 'usageLedger',
+    component: lazy(() => import('./sections/UsageSection').then((m) => ({ default: m.UsageSection }))),
+    rows: [
+      { id: 'plans', titleKey: 'Plany i koszty', keywords: ['koszt', 'plan', 'cennik'] },
+      { id: 'history', titleKey: 'Historia użycia' },
+      { id: 'reset', titleKey: 'Wyczyść dziennik i wczytaj od nowa', descriptionKey: 'Dziennik użycia zostanie wyczyszczony i wczytany ponownie z rozmów na dysku. Dane trybu Agent sprzed tej chwili znikną.' },
     ],
   },
   {

@@ -1,7 +1,8 @@
 //! 1.3.0 (plan 07, US-1.7): the usage ledger in the app. [`ensure_ledger`] starts `unimux_usage::LedgerService` once (only
 //! when the `usageLedger` switch is on) with [`AppLedgerDeps`]: the CLI homes of every account, the accounts hub's cards as
 //! [`AccountBilling`], `settings.usagePlans`, the projects of the state and the local day. The startup starts it after the
-//! first paint ([`start_after_first_paint`]: `renderer-boot` plus 3 s); a `ledger:*` call before that starts it at once.
+//! first paint ([`start_after_first_paint`]: `renderer-boot` plus 3 s); a call of the
+//! Usage page before that starts it at once, while `ledger:costs` (asked by every shown cell) waits for it.
 //!
 //! [`LateSink`] is what the conversation index and the context tracker feed: it forwards to `AppContext.ledger` once it is
 //! set (until then the ledger's own transcript scan covers the lines) and remembers each cell's team role for the by-role
@@ -25,7 +26,7 @@ use unimux_usage::{LedgerChange, LedgerDeps, LedgerService};
 use crate::context::AppContext;
 
 /// After `renderer-boot` the ledger waits this long before it starts (the first paint and the first state come first).
-const AFTER_FIRST_PAINT: Duration = Duration::from_secs(3);
+const AFTER_FIRST_PAINT: Duration = if cfg!(test) { Duration::from_millis(50) } else { Duration::from_secs(3) };
 /// How often the startup looks for the `renderer-boot` mark.
 const BOOT_POLL: Duration = Duration::from_millis(250);
 /// A renderer that never reports `renderer-boot` (a crashed page) does not keep the ledger off for the whole run.
@@ -45,6 +46,7 @@ pub fn ensure_ledger(ctx: &Arc<AppContext>) -> Option<Arc<LedgerService>> {
             LedgerService::start(&ctx.data_dir, Arc::new(AppLedgerDeps { ctx: Arc::downgrade(ctx) }))
         })
         .clone();
+    ctx.ledger_started.open();
     if started {
         // The quit lets the files in flight be written (the next start goes on from the checkpoints).
         let l = ledger.clone();
@@ -82,7 +84,10 @@ pub fn start_after_first_paint(ctx: &Arc<AppContext>) {
             }
             tokio::time::sleep(AFTER_FIRST_PAINT).await;
             if let Some(ctx) = weak.upgrade() {
-                let _ = tokio::task::spawn_blocking(move || ensure_ledger(&ctx)).await;
+                let c = ctx.clone();
+                let _ = tokio::task::spawn_blocking(move || ensure_ledger(&c)).await;
+                // Also after a failed start: whoever waits gets an empty answer.
+                ctx.ledger_started.open();
             }
         });
     });

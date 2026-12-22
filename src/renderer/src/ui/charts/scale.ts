@@ -18,6 +18,16 @@ export interface ChartData {
   className?: string;
 }
 
+/** For an owner that writes the numbers in the user's language and draws the legend and the data table itself. */
+export interface ChartTexts {
+  /** A value in the tooltip and the table (`null`: a gap); `formatValue` and "-" when absent. */
+  valueText?(value: number | null): string;
+  /** A value on the axis; `formatValue` when absent. */
+  tickText?(value: number): string;
+  /** Leaves out the legend and the "Pokaż dane" switch under the plot. */
+  bare?: boolean;
+}
+
 export const CHART_HEIGHT = 160;
 const TICK_STEPS = [1, 2, 2.5, 5, 10];
 /** Rough width of one character of the 11 px axis text, used to size the value gutter and thin the labels. */
@@ -153,9 +163,9 @@ export interface CartesianLayout {
 }
 
 /** The plot box, value scale and label bands of a chart with a value axis on the left and labels below. */
-export function cartesianLayout(o: { width: number; height: number; count: number; min: number; max: number; unit?: string; labels?: readonly string[] }): CartesianLayout {
+export function cartesianLayout(o: { width: number; height: number; count: number; min: number; max: number; unit?: string; labels?: readonly string[]; tickText?(value: number): string }): CartesianLayout {
   const ticks = niceTicks(o.min, o.max);
-  const gutter = Math.max(...ticks.map((t) => formatValue(t, o.unit).length)) * CHAR_W + 10;
+  const gutter = Math.max(...ticks.map((t) => (o.tickText ? o.tickText(t) : formatValue(t, o.unit)).length)) * CHAR_W + 10;
   const left = Math.round(gutter);
   const right = Math.max(left + 1, o.width - 6);
   const top = 8;
