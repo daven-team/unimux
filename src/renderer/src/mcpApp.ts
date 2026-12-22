@@ -7,6 +7,7 @@ import { reportError } from './errorReport';
 import { dbActions } from './mcpApp/db';
 import { filesActions } from './mcpApp/files';
 import { gridsActions } from './mcpApp/grids';
+import { libraryActions } from './mcpApp/library';
 import { notesActions } from './mcpApp/notes';
 import { projectsActions } from './mcpApp/projects';
 import { sshActions } from './mcpApp/ssh';
@@ -22,6 +23,7 @@ const GROUPS: Readonly<Record<string, GroupHandlers>> = {
   databases: dbActions,
   notes: notesActions,
   files: filesActions,
+  library: libraryActions,
 };
 
 /** Every window action, keyed "<group>.<action>". */

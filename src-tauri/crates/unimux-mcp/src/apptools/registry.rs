@@ -62,6 +62,11 @@ pub static GROUPS: &[GroupDef] = &[
         intro: "Earlier Agent mode threads of your project: search messages, read one.",
         example: "{\"action\":\"search\",\"query\":\"login form\"}",
     },
+    GroupDef {
+        name: "library",
+        intro: "The user's Library: notes and reusable prompts. send queues an item's text for an agent cell or thread.",
+        example: "{\"action\":\"create\",\"kind\":\"prompt\",\"name\":\"Review\",\"text\":\"Review the diff.\",\"tags\":[\"review\"]}",
+    },
 ];
 
 /// The confirmation texts of the actions whose need to ask depends on their arguments or on what they find (Polish keys of
@@ -96,6 +101,8 @@ pub const CONFIRM_SSH_SAVED_LOGIN: &str = "wysyłać zapisane hasło logowania h
 pub const CONFIRM_DB_SAVED_PASSWORD: &str = "wysyłać zapisane hasło połączenia z bazą {target} do {address}";
 /// `databases update` that turns off the read-only protection the user set.
 pub const CONFIRM_DB_READ_WRITE: &str = "wyłączyć tryb tylko do odczytu połączenia z bazą {target}";
+/// `library send` to a cell or thread that is not the caller itself (`{item}`: the note or prompt).
+pub const CONFIRM_LIBRARY_SEND_OTHER: &str = "wysłać z Biblioteki {item} do {target}";
 
 /// Every confirmation key (the static ones of [`APP_ACTIONS`] and the dynamic ones above): each needs a row in
 /// src/shared/mcpAppMessages.ts.
@@ -118,6 +125,7 @@ pub fn confirm_keys() -> Vec<&'static str> {
         CONFIRM_SSH_SAVED_LOGIN,
         CONFIRM_DB_SAVED_PASSWORD,
         CONFIRM_DB_READ_WRITE,
+        CONFIRM_LIBRARY_SEND_OTHER,
     ]);
     keys
 }
@@ -161,6 +169,7 @@ const DB_TLS: &[&str] = &["disable", "prefer", "require", "verify-full"];
 const KEY_TYPES: &[&str] = &["ed25519", "rsa"];
 const USAGE_BY: &[&str] = &["provider", "model", "project", "agent", "day"];
 const USAGE_SCOPE: &[&str] = &["project", "all"];
+const LIBRARY_KINDS: &[&str] = &["note", "prompt"];
 
 /// The folder of a git action: the caller's own unless one of these names another.
 const GIT_AT: [Field; 2] = [opt("projectId", Id), opt("path", Path)];
@@ -400,10 +409,62 @@ pub static APP_ACTIONS: &[ActionDef] = &[
     // ── threads (the core: chat:list, chat:read): the caller's own project ──
     read("threads", "search", C, &[req("query", Short)]),
     read("threads", "read", C, &[req("threadId", Id), opt("cursor", Short)]),
+    // ── library (the main window: shared/library.ts); `send` asks for another cell or thread (mcp_app/guard.rs) ──
+    read(
+        "library",
+        "list",
+        W,
+        &[opt("query", Short), opt("kind", Choice(LIBRARY_KINDS)), opt("tag", Short), opt("projectId", Short)],
+    ),
+    read("library", "read", W, &[req("itemId", Id)]),
+    once(
+        "library",
+        "create",
+        W,
+        &[
+            req("kind", Choice(LIBRARY_KINDS)),
+            req("name", Name),
+            req("text", Text),
+            opt("tags", Strings),
+            opt("projectId", Short),
+            opt("color", Color),
+            opt("language", Short),
+        ],
+    ),
+    write(
+        "library",
+        "update",
+        W,
+        &[
+            req("itemId", Id),
+            opt("name", Name),
+            opt("text", Text),
+            opt("tags", Strings),
+            opt("projectId", Short),
+            opt("color", Color),
+            opt("pinned", Bool),
+        ],
+    ),
+    ask("library", "delete", W, &[req("itemId", Id)], "usunąć element Biblioteki {target}", false, &["itemId"]),
+    write("library", "send", W, &[req("itemId", Id), opt("cellId", Id), opt("threadId", Id)]),
 ];
 
-/// What the agent reads about a field in the group schema.
-pub fn field_doc(name: &str) -> Option<&'static str> {
+/// What the agent reads about a field in the group schema: the group's own words where a shared name means something else
+/// there, else those of the name.
+pub fn field_doc(group: &str, name: &str) -> Option<&'static str> {
+    Some(match (group, name) {
+        ("library", "kind") => "prompt: text to send to agents",
+        ("library", "projectId") => "project ID or \"current\" (\"\" = all projects)",
+        ("library", "query") => "words of the name or text",
+        ("library", "tags") => "replace all tags",
+        ("library", "text") => "full text",
+        ("library", "language") => "code language of the text",
+        ("library", "threadId") => "send: Agent mode thread ID",
+        _ => return name_doc(name),
+    })
+}
+
+fn name_doc(name: &str) -> Option<&'static str> {
     Some(match name {
         "projectId" => "project ID (default: your own project)",
         "path" => "absolute path, or relative to the project root",
@@ -443,6 +504,10 @@ pub fn field_doc(name: &str) -> Option<&'static str> {
         "query" => "words to find, as written",
         "threadId" => "thread ID from threads search",
         "cursor" => "older part: cursor of the last answer",
+        "itemId" => "ID from library list",
+        "tag" => "one tag, without #",
+        "pinned" => "pinned to the top",
+        "cellId" => "send: agent cell ID from grids list",
         _ => return None,
     })
 }

@@ -3,58 +3,58 @@
   "divisor": 3.6,
   "variants": {
     "acp/coordinator": {
-      "tools": 24,
-      "toolsChars": 17952,
+      "tools": 25,
+      "toolsChars": 19260,
       "instructionsChars": 624,
-      "tokens": 5160
+      "tokens": 5523
     },
     "acp/member": {
-      "tools": 15,
-      "toolsChars": 12907,
+      "tools": 16,
+      "toolsChars": 14215,
       "instructionsChars": 507,
-      "tokens": 3726
+      "tokens": 4089
     },
     "acp/worker": {
-      "tools": 21,
-      "toolsChars": 15930,
+      "tools": 22,
+      "toolsChars": 17238,
       "instructionsChars": 450,
-      "tokens": 4550
+      "tokens": 4913
     },
     "claude/coordinator": {
-      "tools": 24,
-      "toolsChars": 17952,
+      "tools": 25,
+      "toolsChars": 19260,
       "instructionsChars": 624,
-      "tokens": 5160
+      "tokens": 5523
     },
     "claude/member": {
-      "tools": 15,
-      "toolsChars": 12907,
+      "tools": 16,
+      "toolsChars": 14215,
       "instructionsChars": 507,
-      "tokens": 3726
+      "tokens": 4089
     },
     "claude/worker": {
-      "tools": 21,
-      "toolsChars": 15930,
+      "tools": 22,
+      "toolsChars": 17238,
       "instructionsChars": 450,
-      "tokens": 4550
+      "tokens": 4913
     },
     "codex/coordinator": {
-      "tools": 24,
-      "toolsChars": 17952,
+      "tools": 25,
+      "toolsChars": 19260,
       "instructionsChars": 624,
-      "tokens": 5160
+      "tokens": 5523
     },
     "codex/member": {
-      "tools": 15,
-      "toolsChars": 12907,
+      "tools": 16,
+      "toolsChars": 14215,
       "instructionsChars": 507,
-      "tokens": 3726
+      "tokens": 4089
     },
     "codex/worker": {
-      "tools": 21,
-      "toolsChars": 15930,
+      "tools": 22,
+      "toolsChars": 17238,
       "instructionsChars": 450,
-      "tokens": 4550
+      "tokens": 4913
     }
   },
   "appToolsOff": {

@@ -1,5 +1,5 @@
-//! 1.2.8 app tools: grouped tools (`projects`, `grids`, `ssh`, `databases`, `git`, `notes`, `files`, and since 1.3.0 `usage`
-//! and `threads`, each with an `action` field) that let an agent manage unimux the way the user does with the mouse. The server side is here: the registry
+//! 1.2.8 app tools: grouped tools (`projects`, `grids`, `ssh`, `databases`, `git`, `notes`, `files`, and since 1.3.0 `usage`,
+//! `threads` and `library`, each with an `action` field) that let an agent manage unimux the way the user does with the mouse. The server side is here: the registry
 //! ([`registry::APP_ACTIONS`]), the schemas ([`schema`]) and the dispatch ([`AppTools::call`]): access, the secret-field
 //! fence, the argument check, pause, the user's confirmation, the 5 minute retry memory, progress, the Activity record and
 //! the late outcome of a call whose client gave up. What an action does is the app's ([`AppActions`], implemented in
@@ -257,7 +257,8 @@ const NAMED: [(&str, &str, &str); 7] = [
 ];
 
 /// The fields an action without its own [`ActionDef::target`] is named by, in this order.
-const ANY_TARGET: [&str; 18] = [
+const ANY_TARGET: [&str; 19] = [
+    "itemId",
     "projectId",
     "hostId",
     "connectionId",
@@ -284,6 +285,8 @@ fn field_text(state: &Value, args: &Value, key: &str) -> Option<String> {
     let named = match NAMED.iter().find(|(k, _, _)| *k == key) {
         Some((_, list, field)) => name_in(state, list, id, field),
         None if key == "gridId" => grid_name(state, id),
+        // A Library item is a note or a prompt; IDs are unique across both.
+        None if key == "itemId" => name_in(state, "notes", id, "name").or_else(|| name_in(state, "snippets", id, "name")),
         None => None,
     };
     Some(named.unwrap_or_else(|| id.to_string()))

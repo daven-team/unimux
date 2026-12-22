@@ -95,7 +95,7 @@ fn tool_of(g: &GroupDef) -> Value {
                 continue;
             }
             let mut p = json_of(*kind);
-            if let Some(doc) = field_doc(name) {
+            if let Some(doc) = field_doc(g.name, name) {
                 p.insert("description".into(), json!(doc));
             }
             properties.insert((*name).into(), Value::Object(p));

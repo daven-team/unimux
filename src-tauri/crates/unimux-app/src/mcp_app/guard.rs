@@ -13,20 +13,28 @@
 //!   create_grid asks about (Settings > Agents may turn the question off) and counts against "most agents at once": their
 //!   slots are held from the check through the question until they count as started. A grid with a coordinator cell is
 //!   refused: a non-coordinator never starts a coordinator (create_grid refuses it too).
+//! - `library send` to a cell or thread that is not the caller itself: the text becomes a prompt of another agent (Settings >
+//!   Agents may turn the question off).
 
 use std::sync::Arc;
 
 use serde_json::{Value, json};
+use unimux_mcp::approval::thread_key;
 use unimux_mcp::apptools::Gate;
-use unimux_mcp::apptools::registry::{CONFIRM_SSH_SAVED_LOGIN, CONFIRM_SSH_STARTUP, CONFIRM_TEAM_CELLS};
+use unimux_mcp::apptools::registry::{
+    CONFIRM_LIBRARY_SEND_OTHER, CONFIRM_SSH_SAVED_LOGIN, CONFIRM_SSH_STARTUP, CONFIRM_TEAM_CELLS,
+};
 use unimux_mcp::service::{archived_team, restore_refusal};
 use unimux_mcp::{AppCall, ConfirmText, OpError};
 use unimux_state::normalize::remote::normalize_address;
 
 use super::AppBridge;
+use super::caller::caller_of;
 
 /// The most of a startup command the dialog shows.
 const COMMAND_SHOWN: usize = 2000;
+/// The most of a name in the question of `library send` (a prompt's name and a thread's title have no limit).
+const NAME_SHOWN: usize = 200;
 
 fn s<'a>(v: &'a Value, key: &str) -> &'a str {
     v.get(key).and_then(Value::as_str).unwrap_or("")
@@ -52,6 +60,7 @@ pub async fn window(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpEr
             bridge.window(&call).await
         }
         ("grids", "restore") => restore(&bridge, &call).await,
+        ("library", "send") => library_send(&bridge, &call).await,
         _ => bridge.window(&call).await,
     }
 }
@@ -193,6 +202,38 @@ async fn restore(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
         slots.commit(team);
     }
     Ok(out)
+}
+
+/// `library send`: asked when the text goes to an agent other than the caller, naming the item and the cell or thread. A
+/// target nobody knows is refused here, so nothing goes out unasked; anything else wrong with the call (two targets, an
+/// unknown item) is the window's to refuse.
+async fn library_send(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    let target = |key: &str| call.args.get(key).and_then(Value::as_str);
+    let (kind, id, actor) = match (target("cellId"), target("threadId")) {
+        (Some(cell), None) => ("Cell", cell, cell.to_string()),
+        (None, Some(thread)) => ("Thread", thread, thread_key(thread)),
+        _ => return bridge.window(call).await,
+    };
+    if actor != call.cell {
+        let Some(to) = caller_of(bridge, &actor).await else {
+            return Err(OpError::message(format!("{kind} not found: {id}.")));
+        };
+        let state = bridge.state();
+        let item_id = s(&call.args, "itemId");
+        let item = ["snippets", "notes"]
+            .iter()
+            .flat_map(|key| list(&state, key))
+            .find(|i| s(i, "id") == item_id)
+            .map(|i| s(i, "name").trim())
+            .filter(|name| !name.is_empty())
+            .unwrap_or(item_id);
+        let clip = |text: &str| text.chars().take(NAME_SHOWN).collect::<String>();
+        let text = ConfirmText::new(CONFIRM_LIBRARY_SEND_OTHER, clip(&to.name)).with("item", clip(item));
+        if !bridge.ask_text(call, Gate::Confirm, text).await? {
+            return Ok(json!({ "denied": true }));
+        }
+    }
+    bridge.window(call).await
 }
 
 #[cfg(test)]
@@ -413,6 +454,53 @@ mod tests {
         let q = host_questions(&bridge, &host_call("updateHost", json!({ "hostId": H2, "address": "127.0.0.1" }))).await;
         assert_eq!(keys(&q), [CONFIRM_SSH_SAVED_LOGIN]);
         assert_eq!(q[0].params, vec![("address", "127.0.0.1:22".to_string())]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn library_send_to_another_cell_asks_and_to_itself_does_not() {
+        let lab = lab().await;
+        set(&lab.ctx, |st| {
+            let cells = st["projects"][0]["tabs"][0]["cells"].as_array_mut().unwrap();
+            cells.push(json!({ "id": "other", "name": "Reviewer", "profileId": "claude" }));
+            st["snippets"] = json!([{ "id": "s1", "name": "Review", "text": "Review it", "autoSend": false }]);
+            st["notes"] = json!([{ "id": "n1", "name": "", "text": "note", "updatedAt": 1 }]);
+        });
+        lab.bridge.window_ready();
+        let send = |args: Value| {
+            let (b, mut args) = (lab.bridge.clone(), args);
+            args["action"] = json!("send");
+            tokio::spawn(async move { window(b, call("library", "send", args)).await })
+        };
+        // Another cell: asked, naming the item and the cell; a denial never reaches the window.
+        let denied = send(json!({ "itemId": "s1", "cellId": "other" }));
+        let request = nth_confirm(&lab.sent, 0).await;
+        assert_eq!(request["actionKey"], CONFIRM_LIBRARY_SEND_OTHER);
+        assert_eq!((request["target"].as_str(), request["params"]["item"].as_str()), (Some("Reviewer"), Some("Review")));
+        lab.bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), false);
+        assert_eq!(denied.await.unwrap(), Ok(json!({ "denied": true })));
+        // An item without a name is named by its ID.
+        let denied = send(json!({ "itemId": "n1", "cellId": "other" }));
+        let request = nth_confirm(&lab.sent, 1).await;
+        assert_eq!(request["params"]["item"], "n1");
+        lab.bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), false);
+        denied.await.unwrap().unwrap();
+        // A target nobody knows is refused, never sent unasked (Agent mode is off here, so no thread is known).
+        for (args, error) in [
+            (json!({ "itemId": "s1", "cellId": "gone" }), "Cell not found: gone."),
+            (json!({ "itemId": "s1", "threadId": "t1" }), "Thread not found: t1."),
+            // A cell ID is not made the caller's own by naming it as a thread.
+            (json!({ "itemId": "s1", "threadId": "plain" }), "Thread not found: plain."),
+        ] {
+            assert_eq!(send(args).await.unwrap(), Err(OpError::message(error)));
+        }
+        assert!(last(&lab.sent, "mcp:app-action").is_none());
+        // The caller itself: no question.
+        let own = send(json!({ "itemId": "s1", "cellId": "plain" }));
+        let action = sent_event(&lab.sent, "mcp:app-action").await;
+        assert_eq!((action["group"].as_str(), action["args"]["cellId"].as_str()), (Some("library"), Some("plain")));
+        lab.bridge.window.answer(&json!({ "id": action["id"], "ok": true, "result": { "queued": true } }));
+        assert_eq!(own.await.unwrap(), Ok(json!({ "queued": true })));
+        assert_eq!(lab.sent.lock().iter().filter(|(e, p)| e == "mcp:confirm" && p.get("done").is_none()).count(), 2);
     }
 
     /// Review finding: `grids restore` let a non-coordinator start an archived team with no question.

@@ -480,6 +480,30 @@ async fn a_thread_is_named_in_dialogs_the_window_and_activity() {
     assert_eq!((events[0]["projectId"].as_str(), events[0]["cellId"].as_str()), (Some("p"), Some(me.as_str())));
 }
 
+/// `library send` of a thread: to itself without a question, to another thread the user is asked by its title.
+#[tokio::test]
+async fn library_send_to_another_thread_asks_and_to_itself_does_not() {
+    let lab = lab();
+    lab.bridge.window_ready();
+    let send = |target: Value| {
+        let mut args = json!({ "action": "send", "itemId": "s1" });
+        args.as_object_mut().unwrap().extend(target.as_object().unwrap().clone());
+        let (b, call) = (lab.bridge.clone(), call_of(&actor(MINE), "library", args));
+        tokio::spawn(async move { b.run(call, find("library", "send").unwrap()).await })
+    };
+    let own = send(json!({ "threadId": MINE }));
+    let request = sent_event(&lab.sent, "mcp:app-action").await;
+    assert_eq!(request["args"]["threadId"], MINE);
+    lab.bridge.window.answer(&json!({ "id": request["id"], "ok": true, "result": {} }));
+    assert_eq!(own.await.unwrap(), Ok(json!({})));
+    assert!(lab.sent.lock().iter().all(|(e, _)| e != "mcp:confirm"));
+    let other = send(json!({ "threadId": SPAWNED }));
+    let question = sent_event(&lab.sent, "mcp:confirm").await;
+    assert_eq!(question["target"], format!("Thread {SPAWNED}"));
+    lab.bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), false);
+    assert_eq!(other.await.unwrap(), Ok(json!({ "denied": true })));
+}
+
 #[tokio::test]
 async fn groups_say_when_their_feature_is_off() {
     let lab = lab_with("agentMode=off,usageLedger=off", &lab_threads(), &[]);

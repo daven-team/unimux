@@ -14,7 +14,7 @@ use crate::fake::FakeAutomation;
 use crate::host::{McpTools, plain_ctx};
 use crate::tools::{CallError, ToolHost};
 
-const GROUP_NAMES: [&str; 9] = ["projects", "grids", "ssh", "databases", "git", "notes", "files", "usage", "threads"];
+const GROUP_NAMES: [&str; 10] = ["projects", "grids", "ssh", "databases", "git", "notes", "files", "usage", "threads", "library"];
 
 fn state() -> Value {
     json!({ "version": 1,
@@ -25,6 +25,7 @@ fn state() -> Value {
             { "id": "sh", "profileId": "shell" }] }] }],
         "profiles": [{ "id": "claude", "name": "Claude", "cli": "claude" }, { "id": "shell", "name": "Shell", "cli": "shell" }],
         "notes": [{ "id": "n1", "name": "Deploy steps", "text": "", "updatedAt": 0 }],
+        "snippets": [{ "id": "s1", "name": "Review", "text": "Review it", "autoSend": false }],
         "sshHosts": [{ "id": "h1", "label": "web", "address": "10.0.0.5", "port": 22, "username": "root" }],
         "automation": { "paused": false, "tasks": [], "messages": [], "events": [] },
         "settings": {} })
@@ -88,6 +89,7 @@ fn every_action_is_unique_and_documented_by_its_group() {
         ("git", "push"),
         ("git", "publish"),
         ("notes", "remove"),
+        ("library", "delete"),
     ] {
         assert_eq!(gate(g, a), Gate::Confirm, "{g}.{a}");
     }
@@ -155,6 +157,28 @@ fn usage_and_threads_only_read() {
     }
     assert_eq!(schema::action_names("usage"), ["limits", "summary", "session"]);
     assert_eq!(schema::action_names("threads"), ["search", "read"]);
+}
+
+/// 1.3.0: the dialog and Activity name a Library item, a note or a prompt, by its name.
+#[tokio::test]
+async fn library_actions_name_the_item() {
+    let (_automation, app, tools) = setup();
+    app.allow(false);
+    let r = call(&tools, "plain", "library", json!({ "action": "delete", "itemId": "s1" })).await.unwrap();
+    assert_eq!(r, json!({ "denied": true }));
+    assert_eq!(app.confirms()[0].1.target, "Review");
+    let update = json!({ "action": "update", "itemId": "n1", "projectId": "p", "pinned": true });
+    call(&tools, "plain", "library", update).await.unwrap();
+    assert_eq!(app.records().last().unwrap().3, "Deploy steps");
+    assert_eq!(schema::action_names("library"), ["list", "read", "create", "update", "delete", "send"]);
+    assert!(super::find("library", "create").unwrap().idempotent);
+    // A field name shared with another group reads as this group means it.
+    let kind = |g: &str| {
+        let tool = schema::group_tools().iter().find(|t| t["name"] == g).unwrap().clone();
+        tool["inputSchema"]["properties"]["kind"].clone()
+    };
+    assert_eq!(kind("library")["enum"], json!(["note", "prompt"]));
+    assert!(kind("databases").get("description").is_none());
 }
 
 #[tokio::test]
