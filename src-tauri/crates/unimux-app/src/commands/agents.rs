@@ -115,12 +115,17 @@ fn register_cli(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     });
 
     // Starts processes: guarded by the router (only app windows reach it). Repeated clicks share one recheck.
-    let h = handlers.clone();
+    let (h, providers) = (handlers.clone(), crate::providers::ProviderService::get(ctx));
     r.invoke("cli:recheck", move |call| {
-        let h = h.clone();
+        let (h, providers) = (h.clone(), providers.clone());
         async move {
             let run = h.recheck(call.arg(0)).map_err(|m| call.fail(m))?;
-            Ok(serde_json::to_value(run.await).unwrap_or(Value::Null))
+            let statuses = run.await;
+            // The user may have signed in or out in a terminal since the last look.
+            if let Some(id) = call.arg(0).as_str().and_then(unimux_providers::ProviderId::new) {
+                providers.check_sign_in(&id).await;
+            }
+            Ok(serde_json::to_value(statuses).unwrap_or(Value::Null))
         }
     });
 

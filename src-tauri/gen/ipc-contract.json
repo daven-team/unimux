@@ -6,13 +6,13 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 276,
-  "invokeMethods": 229,
-  "sendMethods": 44,
+  "methods": 279,
+  "invokeMethods": 231,
+  "sendMethods": 45,
   "syncMembers": 3,
-  "channels": 243,
-  "invokeChannels": 199,
-  "sendChannels": 44,
+  "channels": 246,
+  "invokeChannels": 201,
+  "sendChannels": 45,
   "events": 53
  },
  "ports": [
@@ -1190,6 +1190,27 @@
    "domain": "providers",
    "methods": [
     "providers.setSecret"
+   ]
+  },
+  "providers:signIn": {
+   "kind": "invoke",
+   "domain": "providers",
+   "methods": [
+    "providers.signIn"
+   ]
+  },
+  "providers:signIn:cancel": {
+   "kind": "send",
+   "domain": "providers",
+   "methods": [
+    "providers.cancelSignIn"
+   ]
+  },
+  "providers:signOut": {
+   "kind": "invoke",
+   "domain": "providers",
+   "methods": [
+    "providers.signOut"
    ]
   },
   "providers:update": {
@@ -2844,6 +2865,56 @@
    "params": [],
    "returns": "Promise<{ queued: ProviderId[]; skipped: ProviderId[] }>",
    "call": "t.invoke('providers:updateAll')"
+  },
+  {
+   "path": "providers.signIn",
+   "kind": "invoke",
+   "channel": "providers:signIn",
+   "domain": "providers",
+   "params": [
+    {
+     "name": "id",
+     "type": "ProviderId",
+     "optional": false
+    },
+    {
+     "name": "methodIndex",
+     "type": "number",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ProviderSignInStart>",
+   "call": "t.invoke('providers:signIn', id, methodIndex)"
+  },
+  {
+   "path": "providers.cancelSignIn",
+   "kind": "send",
+   "channel": "providers:signIn:cancel",
+   "domain": "providers",
+   "params": [
+    {
+     "name": "sessionId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "void",
+   "call": "t.send('providers:signIn:cancel', sessionId)"
+  },
+  {
+   "path": "providers.signOut",
+   "kind": "invoke",
+   "channel": "providers:signOut",
+   "domain": "providers",
+   "params": [
+    {
+     "name": "id",
+     "type": "ProviderId",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ ok: boolean; error?: string }>",
+   "call": "t.invoke('providers:signOut', id)"
   },
   {
    "path": "providers.diagnostics",

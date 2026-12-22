@@ -92,7 +92,7 @@ mod tests {
         assert!(builder.errors().is_empty(), "{:?}", builder.errors());
         let router = builder.build(ctx.guard.clone());
         let report = router.report();
-        assert_eq!(report.len(), 243);
+        assert_eq!(report.len(), 246);
         for channel in [
             "state:load",
             "state:snapshot",

@@ -1,9 +1,9 @@
 // The detail page of one provider in Settings > Dostawcy (1.3.0, plan 04): its status, accounts, models, environment, who
 // updates it, its program path and diagnostics; the user's own commands and endpoints can also be edited and removed.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ModelInfo } from '../../../shared/chat';
 import {
-  hasUpdate, isAbsoluteProgramPath, normalizeDefaultModel, providerDisplayName, providerProgram, statusTone, STATUS_LABEL_KEYS, updatesByOf,
+  hasUpdate, isAbsoluteProgramPath, normalizeDefaultModel, providerDisplayName, providerProgram, providerSignInMethods, statusTone, STATUS_LABEL_KEYS, updatesByOf,
   type ProviderId, type ProviderView,
 } from '../../../shared/providers';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
@@ -18,6 +18,7 @@ import { CustomProviderForm } from './CustomProviderForm';
 import { DraftField } from './DraftField';
 import { EndpointForm } from './EndpointForm';
 import { EnvEditor } from './EnvEditor';
+import { startProviderSignIn } from './signIn';
 import { startProviderUpdate } from './updates';
 
 const NO_SECRETS: readonly string[] = [];
@@ -126,6 +127,44 @@ function UpdatesCard({ id }: { id: ProviderId }) {
   );
 }
 
+/** The sign-in and sign-out buttons; `keys`: the names of the secrets the vault has for the provider. */
+function SignInButtons({ view, keys, onSignedOut }: { view: ProviderView; keys: readonly string[]; onSignedOut: () => Promise<void> }) {
+  const { tr } = useI18n();
+  const confirm = useConfirm();
+  const { id, displayName: name } = view;
+  const methods = providerSignInMethods(id, useStore((st) => st.s.settings.customProviders));
+  const [leaving, setLeaving] = useState(false);
+  if (!view.enabled || view.status === 'notInstalled' || view.status === 'error') return null;
+  // Claude and Codex: the accounts below sign in and out.
+  const accounts = methods.some((m) => m.kind === 'external');
+  const command = !!PROVIDER_REGISTRY.find((d) => d.id === id)?.hasSignOut;
+  const canLeave = command ? view.signedIn !== false : methods.some((m) => m.keyEnv !== null && keys.includes(m.keyEnv));
+
+  const signOut = async () => {
+    const confirmed = await confirm({
+      title: tr('Wylogować z {name}?', { name }),
+      message: command ? tr('To samo logowanie działa w terminalu, więc {name} wyloguje się także tam.', { name }) : tr('Zapisany klucz API zostanie usunięty.'),
+      confirmLabel: tr('Wyloguj'),
+      tone: 'danger',
+    });
+    if (!confirmed) return;
+    setLeaving(true);
+    const ok = await window.mc.providers.signOut(id).then((answer) => answer.ok, () => false);
+    toast(ok ? { tone: 'ok', text: tr('Wylogowano z {name}', { name }) } : { tone: 'danger', text: tr('Nie udało się wylogować z {name}', { name }) });
+    await onSignedOut();
+    setLeaving(false);
+  };
+
+  return <>
+    {methods.length > 0 && !(accounts && view.signedIn !== false) && (
+      <Button size="sm" variant={view.signedIn === false ? 'primary' : undefined} testId={`provider-signin-${id}`} onClick={(e) => startProviderSignIn(e.currentTarget, id, methods)}>
+        {tr(view.signedIn ? 'Zaloguj ponownie' : 'Zaloguj')}
+      </Button>
+    )}
+    {canLeave && <Button size="sm" loading={leaving} testId={`provider-signout-${id}`} onClick={() => void signOut()}>{tr('Wyloguj')}</Button>}
+  </>;
+}
+
 export function ProviderDetail({ view, onBack, onChecked }: {
   view: ProviderView;
   onBack: () => void;
@@ -144,6 +183,20 @@ export function ProviderDetail({ view, onBack, onChecked }: {
   const [updating, setUpdating] = useState(false);
   const [updated, setUpdated] = useState<'started' | 'running' | null>(null);
   const own = !!custom || !!endpoint;
+  const [keys, setKeys] = useState<readonly string[]>(NO_SECRETS);
+  /** The environment editor reads the secrets once: another number makes it read them again. */
+  const [secretsRead, setSecretsRead] = useState(0);
+  const readKeys = useCallback(() => window.mc.providers.secretNames(id).then(setKeys, () => undefined), [id]);
+  useEffect(() => { void readKeys(); }, [readKeys]);
+  /** The sign-in or the secrets changed: the buttons and the row follow. */
+  const refresh = async () => { await Promise.all([readKeys(), onChecked()]); };
+  const refreshAll = async () => { await refresh(); setSecretsRead((n) => n + 1); };
+  const signingIn = useStore((st) => st.ui.modal?.kind === 'providerSignIn');
+  const wasSigningIn = useRef(false);
+  useEffect(() => {
+    if (wasSigningIn.current && !signingIn) void refreshAll();
+    wasSigningIn.current = signingIn;
+  }, [signingIn]); // eslint-disable-line react-hooks/exhaustive-deps
   const installed = view.enabled && !!view.updatable && view.status !== 'notInstalled' && view.status !== 'connecting' && view.status !== 'error';
 
   const check = async () => {
@@ -222,6 +275,7 @@ export function ProviderDetail({ view, onBack, onChecked }: {
         <div className="providers-actions providers-detail-actions">
           {/* The user's own command has no installer. */}
           {view.status === 'notInstalled' && !custom && <Button size="sm" variant="primary" icon="download" testId={`provider-install-${id}`} onClick={() => offerInstall(id)}>{tr('Zainstaluj')}</Button>}
+          {!endpoint && <SignInButtons view={view} keys={keys} onSignedOut={refreshAll} />}
           {installed && <Button size="sm" variant={hasUpdate(view) ? 'primary' : undefined} icon="download" loading={updating} testId={`provider-update-${id}`} onClick={() => void startUpdate()}>{tr('Aktualizuj')}</Button>}
           <Button size="sm" icon="refresh" loading={checking} disabled={!view.enabled} testId="provider-check" onClick={() => void check()}>{tr('Sprawdź teraz')}</Button>
           {/* The app knows the documentation of built-in providers only. */}
@@ -234,7 +288,7 @@ export function ProviderDetail({ view, onBack, onChecked }: {
       {/* An endpoint has one model, a part of its own settings ("Edytuj"). */}
       {!endpoint && <ModelsCard view={view} />}
       <Card title={tr('Środowisko')}>
-        <EnvEditor key={`${id} ${endpoint?.secretEnv.join(' ')}`} id={id} secretNames={endpoint?.secretEnv ?? NO_SECRETS} />
+        <EnvEditor key={`${id} ${endpoint?.secretEnv.join(' ')} ${secretsRead}`} id={id} secretNames={endpoint?.secretEnv ?? NO_SECRETS} onSecretsChanged={() => void refresh()} />
       </Card>
       {/* A custom command names its program itself and unimux never updates it. */}
       {!custom && <>

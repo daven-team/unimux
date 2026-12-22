@@ -29,7 +29,7 @@ import type { AgentPromptOutcome, AgentPromptRequest } from '../../../shared/age
 import type { McpAppApi, McpAppRequest, McpConfirmRequest, McpSecretRequest } from '../../../shared/mcpApp';
 import type { FeatureFlags } from '../../../shared/features';
 import type { LedgerApi, LedgerChange } from '../../../shared/usageLedger';
-import type { BlockEntry, LatestVersion, ProviderId, ProviderSignInState, ProviderUpdateSkip, ProviderView } from '../../../shared/providers';
+import type { BlockEntry, LatestVersion, ProviderId, ProviderSignInStart, ProviderSignInState, ProviderUpdateSkip, ProviderView } from '../../../shared/providers';
 
 export type DetachResult = { ok: true; id: string } | { ok: false; error: string };
 import type { AppState, CellSession, Profile, ProjectDirectory, ProjectFilePreview, SessionInfo, UpdateState, Worktree, WorktreeInspection, WorktreeInspectResult, WorktreeRemoveResult } from '../../../shared/types';
@@ -392,6 +392,16 @@ export interface McApi {
      * endpoints) count once. `skipped`: left out because sessions hold their program.
      */
     updateAll(): Promise<{ queued: ProviderId[]; skipped: ProviderId[] }>;
+    /**
+     * Starts sign-in method `methodIndex` (the order of `providerSignInMethods`): a terminal (`ptyId`) or without one
+     * (`headless`); `providers:signin` tells how it goes on. Errors: `accounts` (the account windows of Claude and Codex),
+     * `apiKey` (save the key with `setSecret`), `notInstalled`, `unavailable`, `unsupported`, `spawn`, `invalid`.
+     */
+    signIn(id: ProviderId, methodIndex: number): Promise<ProviderSignInStart>;
+    /** Ends a sign-in that still runs (its terminal too). */
+    cancelSignIn(sessionId: string): void;
+    /** Signs the provider's CLI out; one without a sign-out command forgets its stored API key. */
+    signOut(id: ProviderId): Promise<{ ok: boolean; error?: string }>;
     /** The text of "Copy diagnostics": no secret values, the home folder as `~`. */
     diagnostics(id: ProviderId): Promise<string>;
     /** The CLI versions known to be broken. */

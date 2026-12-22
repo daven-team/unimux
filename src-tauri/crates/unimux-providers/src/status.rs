@@ -3,9 +3,10 @@
 use std::cmp::Ordering;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::blocklist::{BlockEntry, blocked};
-use crate::types::ProviderDescriptor;
+use crate::types::{ProbeParse, ProviderDescriptor};
 use crate::version::{compare, meets_min};
 
 /// The page status of one provider (contract 7.3 `ProviderStatusKind`).
@@ -93,4 +94,30 @@ pub fn agent_gate(d: &ProviderDescriptor, version: Option<&str>, entries: &[Bloc
         return AgentGate::TooOld { min: min.clone() };
     }
     AgentGate::Ready
+}
+
+/// Whether a `statusProbe` run says the user is signed in; None when its output does not tell.
+pub fn parse_probe(parse: ProbeParse, exit_ok: bool, stdout: &str) -> Option<bool> {
+    match parse {
+        ProbeParse::ExitCode => Some(exit_ok),
+        ProbeParse::JsonLoggedIn => {
+            let json = serde_json::from_str(stdout.trim()).ok()?;
+            ["loggedIn", "logged_in", "authenticated"].into_iter().find_map(|name| find_bool(&json, name))
+        }
+        ProbeParse::TextNotLogged => {
+            let text = stdout.to_lowercase();
+            Some(exit_ok && !text.contains("not logged in") && !text.contains("not authenticated"))
+        }
+    }
+}
+
+/// The first boolean named `name`, in the object itself before its nested values.
+fn find_bool(value: &Value, name: &str) -> Option<bool> {
+    match value {
+        Value::Object(map) => {
+            map.get(name).and_then(Value::as_bool).or_else(|| map.values().find_map(|nested| find_bool(nested, name)))
+        }
+        Value::Array(items) => items.iter().find_map(|item| find_bool(item, name)),
+        _ => None,
+    }
 }

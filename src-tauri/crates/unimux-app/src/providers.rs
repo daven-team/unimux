@@ -7,12 +7,14 @@
 //! - [`models`]: the last model lists the CLIs reported (`<data>/providers/models.json`);
 //! - [`blocklist_store`], [`fetch`]: the online copy of the version blocklist;
 //! - [`versions`]: the newest published versions (`<data>/providers/versions.json`);
+//! - [`signin`]: sign-in and sign-out of a provider, and who is known to be signed in;
 //! - [`updates`]: how a provider is updated, and the queue of "update all".
 
 pub mod blocklist_store;
 pub mod diagnostics;
 pub mod fetch;
 pub mod models;
+pub mod signin;
 pub mod updates;
 pub mod versions;
 pub mod view;
@@ -43,6 +45,7 @@ use crate::vault::SecretVault;
 
 use blocklist_store::BlocklistStore;
 use models::ModelStore;
+use signin::SignIns;
 use updates::Updates;
 use versions::{LatestVersion, VersionStore};
 use view::ProviderView;
@@ -245,6 +248,7 @@ pub struct ProviderService {
     models: ModelStore,
     versions: VersionStore,
     updates: Mutex<Updates>,
+    sign_ins: SignIns,
     events: Arc<unimux_ipc::Events>,
     /// Resolves once the main window was shown: no version lookup before that.
     first_paint: Arc<dyn Fn() -> BoxFuture<'static, ()> + Send + Sync>,
@@ -270,6 +274,7 @@ impl ProviderService {
             models: ModelStore::new(dir.clone()),
             versions: VersionStore::new(dir, fetch, ctx.overrides.provider_versions_file.clone()),
             updates: Mutex::default(),
+            sign_ins: SignIns::default(),
             events: ctx.events.clone(),
             first_paint: crate::commands::agents::first_paint(ctx),
             providers_on: ctx.features.on(FeatureId::Providers),
@@ -507,18 +512,18 @@ impl ProviderService {
         running
     }
 
-    /// Who is known to be signed in (or out): Claude and Codex from the account limits, the others when a secret one of
-    /// their API key methods reads (an endpoint: its key) is stored. An absent id is not known.
+    /// Who is known to be signed in (or out): Claude and Codex from the account limits, the others from their last sign-in,
+    /// sign-out or status check, or because a secret one of their API key methods reads (an endpoint: its key) is stored. An
+    /// absent id is not known.
     fn signed_in(&self, state: &Value) -> BTreeMap<String, bool> {
-        let mut out = BTreeMap::new();
+        let mut out = self.sign_ins.known();
         if let Some(hub) = crate::commands::accounts::usage::existing() {
             let usage = hub.usage.state();
             let entries = usage.providers.iter().map(|p| (p.provider.as_str(), p.status.as_str() == "signedOut"));
             view::merge_account_status(&mut out, entries);
         }
         for d in registry().providers.iter().filter(|d| !is_claude_or_codex(&d.id)) {
-            let names = self.vault.names(&d.id);
-            if d.sign_in.iter().any(|m| matches!(m, SignInMethod::ApiKey { env } if names.contains(env))) {
+            if !self.stored_keys(d).is_empty() {
                 out.insert(d.id.clone(), true);
             }
         }
@@ -534,6 +539,16 @@ impl ProviderService {
         out
     }
 
+    /// The secrets in the vault that the provider's API key methods read.
+    fn stored_keys(&self, d: &ProviderDescriptor) -> Vec<String> {
+        let names = self.vault.names(&d.id);
+        let keys = d.sign_in.iter().filter_map(|m| match m {
+            SignInMethod::ApiKey { env } if names.contains(env) => Some(env.clone()),
+            _ => None,
+        });
+        keys.collect()
+    }
+
     /// The rows of `providers:list`; `install_options` answers the install methods of a provider.
     pub fn views(&self, install_options: &dyn Fn(&str) -> Vec<Value>) -> Vec<ProviderView> {
         let state = self.state.get();
@@ -547,7 +562,7 @@ impl ProviderService {
             providers_on: self.providers_on,
             install_options,
             latest: &self.versions.versions(),
-            // PR-4c fills `signing_in`.
+            signing_in: &self.sign_ins.providers(),
             ..view::ViewInputs::empty()
         });
         for view in &mut views {
@@ -580,7 +595,7 @@ impl ProviderService {
             updates_by: if updates_by_unimux(&state, &d) { "unimux" } else { "cli" },
             prefs,
             vault_names: &self.vault.names(id),
-            // PR-4a and PR-4c keep the last output of an install or a sign-in.
+            // Nothing keeps the last output of an install or a sign-in yet.
             log_tail: &[],
         }))
     }

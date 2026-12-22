@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { nodeMajor, NPM_NODE_MIN, type InstallOptions, type InstallReason, type InstallState } from '../../../shared/cliInstall';
 import { isCliId, type InstallMethod } from '../../../shared/cliStatus';
-import { providerProgram, type ProviderId } from '../../../shared/providers';
+import { providerProgram, providerSignInMethods, type ProviderId } from '../../../shared/providers';
 import { recheckCli, showCliInstructions } from '../actions';
+import { openProviderSignIn } from '../providers/signIn';
 import { useI18n } from '../i18n';
 import { askChoice, getUi, setUi, toast, useStore } from '../store';
 import { terminals } from '../terminals/TerminalManager';
@@ -105,6 +106,18 @@ export function InstallModal({ cli }: { cli: ProviderId }) {
     const timer = setTimeout(() => setUi({ install: null, modal: { kind: 'auth', provider: then.provider, target: then.target } }), CONTINUE_AFTER_MS);
     return () => clearTimeout(timer);
   }, [succeeded, then]);
+
+  /** Another provider than Claude and Codex: whether its sign-in comes next (not after an update, nor when a key is stored). */
+  const signInMethods = isCliId(cli) || updating ? 0 : providerSignInMethods(cli, settings.customProviders).length;
+  const [needsSignIn, setNeedsSignIn] = useState(false);
+  useEffect(() => {
+    if (!succeeded || !signInMethods) return;
+    let alive = true;
+    const signedIn = async () => (await window.mc.providers.list()).some((view) => view.id === cli && view.signedIn);
+    void signedIn().catch(() => false).then((yes) => { if (alive) setNeedsSignIn(!yes); });
+    return () => { alive = false; };
+  }, [succeeded, signInMethods, cli]);
+  const signIn = () => { closeInstall(); openProviderSignIn(cli); };
 
   useEffect(() => {
     const el = container.current;
@@ -299,6 +312,7 @@ export function InstallModal({ cli }: { cli: ProviderId }) {
           <>
             <button data-testid="dialog-install-cancel" className="btn" onClick={closeInstall}>{tr('Zamknij')}</button>
             {(needsLogin || !!then) && <button data-testid="dialog-install-login" className="btn primary install-login" onClick={login}>{tr('Zaloguj się do {name}', { name })}</button>}
+            {needsSignIn && <Button variant="primary" testId="dialog-install-login" onClick={signIn}>{tr('Zaloguj się do {name}', { name })}</Button>}
           </>
         )}
         {live?.status === 'failed' && (

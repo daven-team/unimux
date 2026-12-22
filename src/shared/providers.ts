@@ -1,7 +1,7 @@
 // Provider ids and the per-provider settings (1.3.0, plan 04): which ids exist, their display names, the normalizer of
 // `settings.providers` (its Rust twin is unimux-state `normalize::providers`; the normalize goldens keep both byte-equal),
 // the env names a provider's env list may never set, and the shared types of the `providers:` IPC domain. Pure, no I/O.
-import { PROVIDER_REGISTRY, isBuiltinProviderId, type BuiltinProviderId, type ProviderUiDescriptor } from './providers.gen';
+import { PROVIDER_REGISTRY, PROVIDER_SIGN_IN, isBuiltinProviderId, type BuiltinProviderId, type ProviderSignInMethod, type ProviderUiDescriptor } from './providers.gen';
 import type { InstallOption, InstallStartResult } from './cliInstall';
 import type { MessageKey } from './i18n';
 
@@ -131,6 +131,16 @@ export function providerProgram(id: ProviderId, settings: { customProviders?: re
   if (d) return { name: d.displayName, command: d.cliName, vendor: d.id };
   const custom = settings.customProviders?.find((c) => c.id === id);
   return { name: custom?.name || id, command: custom?.command ?? id, vendor: null };
+}
+
+/**
+ * The ways to sign in to a provider, by the index `providers.signIn` takes: the registry's, or the login command of a custom
+ * provider. Empty for an endpoint (its key is a part of its environment) and for a command without a login.
+ */
+export function providerSignInMethods(id: ProviderId, customs?: readonly CustomProvider[]): readonly ProviderSignInMethod[] {
+  if (isBuiltinProviderId(id)) return PROVIDER_SIGN_IN[id];
+  const login = customs?.find((c) => c.id === id)?.loginCommand;
+  return login ? [{ kind: 'terminal', command: login, hint: null, keyEnv: null }] : [];
 }
 
 /** `prefs.enabled`, else the registry default: `defaultEnabled` and detected; custom providers and endpoints are on. */

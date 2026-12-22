@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUILTIN_PROVIDER_IDS, PROVIDER_REGISTRY, isBuiltinProviderId } from '../src/shared/providers.gen';
+import { BUILTIN_PROVIDER_IDS, PROVIDER_REGISTRY, PROVIDER_SIGN_IN, isBuiltinProviderId } from '../src/shared/providers.gen';
 
 describe('generated provider registry', () => {
   it('lists every builtin in registry order', () => {
@@ -14,6 +14,14 @@ describe('generated provider registry', () => {
     expect(cursor.defaultEnabled).toBe(false);
     expect(JSON.stringify(PROVIDER_REGISTRY)).not.toContain('"notes"');
     expect(PROVIDER_REGISTRY.find((p) => p.id === 'claude')!.signIn).toEqual(['external']);
+  });
+  it('lists the sign-in methods in registry order', () => {
+    for (const p of PROVIDER_REGISTRY) expect(PROVIDER_SIGN_IN[p.id].map((m) => m.kind)).toEqual(p.signIn);
+    expect(PROVIDER_SIGN_IN.gemini).toEqual([
+      { kind: 'terminal', command: 'gemini', hint: '/auth', keyEnv: null },
+      { kind: 'apiKey', command: null, hint: null, keyEnv: 'GEMINI_API_KEY' },
+    ]);
+    expect(PROVIDER_SIGN_IN.claude).toEqual([{ kind: 'external', command: null, hint: 'accounts', keyEnv: null }]);
   });
   it('recognises builtin ids only', () => {
     expect(isBuiltinProviderId('goose')).toBe(true);

@@ -380,6 +380,66 @@ export const PROVIDER_INSTALL: Readonly<Record<BuiltinProviderId, readonly Provi
   ],
 };
 
+/** The sign-in methods in registry order (the index `providers:signIn` takes). `hint`: what to type once the command runs. */
+export interface ProviderSignInMethod { kind: SignInKind; command: string | null; hint: string | null; keyEnv: string | null }
+
+export const PROVIDER_SIGN_IN: Readonly<Record<BuiltinProviderId, readonly ProviderSignInMethod[]>> = {
+  claude: [
+    { kind: 'external', command: null, hint: 'accounts', keyEnv: null },
+  ],
+  codex: [
+    { kind: 'external', command: null, hint: 'accounts', keyEnv: null },
+  ],
+  opencode: [
+    { kind: 'terminal', command: 'opencode auth login', hint: null, keyEnv: null },
+  ],
+  cursor: [
+    { kind: 'cliCommand', command: 'cursor-agent login', hint: null, keyEnv: null },
+    { kind: 'apiKey', command: null, hint: null, keyEnv: 'CURSOR_API_KEY' },
+  ],
+  grok: [
+    { kind: 'terminal', command: 'grok login', hint: null, keyEnv: null },
+    { kind: 'terminal', command: 'grok login --device-auth', hint: null, keyEnv: null },
+    { kind: 'apiKey', command: null, hint: null, keyEnv: 'XAI_API_KEY' },
+  ],
+  gemini: [
+    { kind: 'terminal', command: 'gemini', hint: '/auth', keyEnv: null },
+    { kind: 'apiKey', command: null, hint: null, keyEnv: 'GEMINI_API_KEY' },
+  ],
+  antigravity: [
+    { kind: 'acpAuthenticate', command: null, hint: null, keyEnv: null },
+  ],
+  copilot: [
+    { kind: 'terminal', command: 'copilot login', hint: null, keyEnv: null },
+    { kind: 'terminal', command: 'copilot login --device-code', hint: null, keyEnv: null },
+    { kind: 'apiKey', command: null, hint: null, keyEnv: 'COPILOT_GITHUB_TOKEN' },
+  ],
+  cline: [
+    { kind: 'terminal', command: 'cline auth -p cline', hint: null, keyEnv: null },
+    { kind: 'apiKey', command: null, hint: null, keyEnv: 'CLINE_API_KEY' },
+  ],
+  kimi: [
+    { kind: 'terminal', command: 'kimi', hint: '/login', keyEnv: null },
+  ],
+  mistral: [
+    { kind: 'acpAuthenticate', command: null, hint: null, keyEnv: null },
+    { kind: 'cliCommand', command: 'vibe --setup', hint: null, keyEnv: null },
+  ],
+  devin: [
+    { kind: 'acpAuthenticate', command: null, hint: null, keyEnv: null },
+    { kind: 'terminal', command: 'devin auth login', hint: null, keyEnv: null },
+  ],
+  pi: [
+    { kind: 'terminal', command: 'pi', hint: '/login', keyEnv: null },
+  ],
+  qwen: [
+    { kind: 'terminal', command: 'qwen', hint: '/auth', keyEnv: null },
+  ],
+  goose: [
+    { kind: 'terminal', command: 'goose configure', hint: null, keyEnv: null },
+  ],
+};
+
 const BUILTIN_SET: ReadonlySet<string> = new Set(BUILTIN_PROVIDER_IDS);
 
 export function isBuiltinProviderId(value: unknown): value is BuiltinProviderId {

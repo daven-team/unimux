@@ -32,6 +32,8 @@ export type Modal =
   | { kind: 'project'; projectId: string }
   | { kind: 'file'; projectId: string; relativePath: string }
   | { kind: 'auth'; provider: 'claude' | 'codex'; target: LoginTarget }
+  /** Sign-in of another provider; `method`: its index in `providerSignInMethods`, absent = the window asks. */
+  | { kind: 'providerSignIn'; provider: ProviderId; method?: number }
   | { kind: 'broadcast'; projectId: string; tabId: string }
   /** 1.1.1: one prompt to several agent cells; `tabId` = the grid whose agents are checked first. */
   | { kind: 'agentPrompt'; tabId?: string }

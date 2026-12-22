@@ -5,6 +5,7 @@
 //! The renderer names a CLI and a method; nothing else (no command text, no paths, no environment) is ever forwarded. The typed
 //! command comes from the allow-list of `unimux_agents::install::shared`.
 
+use std::path::Path;
 use std::sync::{Arc, Weak};
 
 use futures::FutureExt;
@@ -16,12 +17,13 @@ use unimux_agents::cli::system::{kill_process_tree, process_env, run_program};
 use unimux_agents::cli::{CliDetector, ExecRequest, ExecResult, GetOptions};
 use unimux_agents::install::manager::start_result_json;
 use unimux_agents::install::{InstallDeps, InstallManager, InstallPty, InstallState, InstallTimings, PtyEvent};
+use unimux_agents::launch::{Shell, command_line};
 use unimux_core::features::FeatureId;
 use unimux_ipc::RouterBuilder;
 use unimux_providers::{ProviderDescriptor, ProviderId};
 use unimux_pty::manager::SpawnRequest;
 use unimux_pty::service::HostEvent;
-use unimux_pty::shell::ShellKind;
+use unimux_pty::shell::{Launch, Platform, ShellKind, resolve_shell};
 
 use crate::commands::pty::{AUTH_PTY_PREFIX, INSTALL_PTY_PREFIX, host, service};
 use crate::context::AppContext;
@@ -70,8 +72,44 @@ pub async fn spawn_login_terminal(ctx: &Arc<AppContext>, id: &str, command: &str
     service().spawn(aux_request(id, command.to_string(), env, shell.as_deref()), false)
 }
 
+/// The program of a provider sign-in terminal: `argv` in a shell that ends with it, so the terminal's exit code is the
+/// command's. The user's PowerShell profile is read only for a bare name (it may be an alias of the profile); a POSIX login
+/// shell always brings the PATH a CLI needs.
+fn command_launch(argv: &[String], kind: ShellKind, env: &Env) -> Launch {
+    let windows = cfg!(windows);
+    let kind = if windows && kind != ShellKind::Pwsh { ShellKind::Powershell } else { kind };
+    let mut launch = resolve_shell(kind, env, Platform::current());
+    let line = command_line(argv, Shell::parse(kind.as_str()).unwrap_or_default());
+    if windows {
+        if argv.first().is_some_and(|program| Path::new(program).is_absolute()) {
+            launch.args.push("-NoProfile".into());
+        }
+        // A program that never ran leaves no exit code: `$?` tells then.
+        launch.args.push("-Command".into());
+        launch.args.push(format!(
+            "$global:LASTEXITCODE = $null; {line}; $ok = $?; if ($LASTEXITCODE -is [int]) {{ exit $LASTEXITCODE }}; exit [int](-not $ok)"
+        ));
+    } else {
+        launch.args = vec!["-ilc".into(), line];
+    }
+    launch
+}
+
+/// The terminal of a provider's sign-in: `argv` with `env` (complete) in the home folder. Only `auth:` ids. The terminal ends
+/// with the command; its exit goes to the `auth:` handlers of the pty host.
+pub fn spawn_provider_terminal(ctx: &Arc<AppContext>, id: &str, argv: &[String], env: Env) -> bool {
+    if !id.starts_with(AUTH_PTY_PREFIX) || argv.is_empty() || service().is_fatal() {
+        return false;
+    }
+    let shell = settings_shell(ctx);
+    let launch = command_launch(argv, shell_kind(shell.as_deref()), &env);
+    let mut req = aux_request(id, String::new(), env, shell.as_deref());
+    req.command = None;
+    req.launch = Some(launch);
+    service().spawn(req, false)
+}
+
 /// Kills a login terminal (`login.killPty`).
-#[allow(dead_code, reason = "the login managers (A4) kill their terminals here")]
 pub fn kill_login_terminal(id: &str) {
     if id.starts_with(AUTH_PTY_PREFIX) {
         service().kill(id);
@@ -267,4 +305,33 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         let m = m.clone();
         async move { Ok(m.active().map_or(Value::Null, |a| a.to_json())) }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The exit code of the command is the one of its terminal (run here without a terminal).
+    #[test]
+    fn a_sign_in_terminal_ends_with_the_exit_code_of_its_command() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("a (b)");
+        std::fs::create_dir(&folder).unwrap();
+        let script = folder.join(if cfg!(windows) { "cli.cmd" } else { "cli" });
+        std::fs::write(&script, if cfg!(windows) { "@exit /b %1\r\n" } else { "#!/bin/sh\nexit $1\n" }).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let run = |program: &str, code: &str| {
+            let launch = command_launch(&[program.to_string(), code.to_string()], ShellKind::Cmd, &process_env());
+            let args = launch.args.iter().map(Into::into).collect();
+            let options = unimux_exec::ExecOptions { timeout: std::time::Duration::from_secs(60), ..Default::default() };
+            unimux_exec::run(&unimux_exec::Program::Args { program: launch.file.into(), args }, &options).unwrap().code
+        };
+        let script = script.to_string_lossy();
+        assert_eq!([run(&script, "0"), run(&script, "7")], [Some(0), Some(7)]);
+        assert_ne!(run("unimux-no-such-program", "0"), Some(0));
+    }
 }
