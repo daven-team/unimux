@@ -75,6 +75,28 @@ function CopyNote({ skill, copy }: { skill: SkillEntry; copy: SkillCopy }) {
   );
 }
 
+/** Providers that have no copy yet, in one line: nothing is wrong, the copies can be made. */
+function MissingCopies({ skill, copies }: { skill: SkillEntry; copies: readonly SkillCopy[] }) {
+  const { tr } = useI18n();
+  const settings = useStore((st) => st.s.settings);
+  const [isBusy, setBusy] = useState(false);
+  if (copies.length === 0) return null;
+  const providers = copies.flatMap((copy) => copy.providers).map((id) => providerDisplayName(id, settings)).join(', ');
+
+  async function makeAll(): Promise<void> {
+    setBusy(true);
+    for (const copy of copies) if (!await apply(() => window.mc.skills.resolveMirror(skill.skillRef, copy.providers[0], 'overwrite'))) break;
+    setBusy(false);
+  }
+
+  return (
+    <div className="catalog-skill__missing" title={copies.map((copy) => copy.dir).join('\n')}>
+      {tr('Nie ma aktualnej kopii dla {providers}.', { providers })}
+      <Button size="sm" disabled={isBusy} onClick={() => void makeAll()} testId={`skill-copy-make-${skillRefSlug(skill.skillRef)}`}>{tr('Utwórz kopię')}</Button>
+    </div>
+  );
+}
+
 interface RowProps {
   skill: SkillEntry;
   projectId: string | null;
@@ -88,6 +110,8 @@ function SkillRow({ skill, projectId, onOpen, onExtend }: RowProps) {
   const { skillRef, name } = skill;
   const slug = skillRefSlug(skillRef);
   const canEdit = editableSkill(skill);
+  const copies = copiesOf(skill);
+  const isMissing = (copy: SkillCopy) => skill.enabled && copy.status === 'missing';
 
   function menu(): MenuItem[] {
     const isKnown = isReachable(skill);
@@ -128,6 +152,7 @@ function SkillRow({ skill, projectId, onOpen, onExtend }: RowProps) {
           <SkillName skill={skill} />
           {skill.description && <p className="catalog-skill__description">{skill.description}</p>}
           <SkillReaders skill={skill} />
+          <MissingCopies skill={skill} copies={copies.filter(isMissing)} />
         </div>
         <div className="catalog-skill__actions">
           {canEdit && <IconButton icon="edit" label={`${tr('Edytuj')}: ${name}`} onClick={() => onOpen({ kind: 'edit', skillRef })} testId={`skill-edit-${slug}`} />}
@@ -139,7 +164,7 @@ function SkillRow({ skill, projectId, onOpen, onExtend }: RowProps) {
           <ul className="catalog-skill__problems">{skill.problems.map((problem, i) => <li key={i}>{skillProblemText(problem)}</li>)}</ul>
         </Callout>
       )}
-      {copiesOf(skill).map((copy) => <CopyNote key={copy.dir} skill={skill} copy={copy} />)}
+      {copies.filter((copy) => !isMissing(copy)).map((copy) => <CopyNote key={copy.dir} skill={skill} copy={copy} />)}
     </li>
   );
 }

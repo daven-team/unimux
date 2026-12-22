@@ -89,6 +89,15 @@ describe('the skills page', () => {
     expect(q('skill-row-user-lint')).toBeNull();
   });
 
+  it('makes every missing copy with one button', async () => {
+    skills = [skill('user:lint', { readBy: ['claude'], mirrors: [{ provider: 'codex', dir: 'C:\\c\\lint', status: 'missing' }, { provider: 'cursor', dir: 'C:\\a\\lint', status: 'missing' }, { provider: 'gemini', dir: 'C:\\a\\lint', status: 'missing' }] })];
+    await changed();
+    expect(q('skill-row-user-lint').textContent).toContain('read byClaude');
+    expect(q('skill-row-user-lint').querySelector('.ui-callout')).toBeNull();
+    await click('skill-copy-make-user-lint');
+    expect(api.resolveMirror.mock.calls).toEqual([['user:lint', 'codex', 'overwrite'], ['user:lint', 'cursor', 'overwrite']]);
+  });
+
   it('asks once about a copy two providers read', async () => {
     expect(document.querySelectorAll('[data-testid^="skill-copy-keep-"]')).toHaveLength(1);
     await click('skill-copy-keep-user-lint-codex');

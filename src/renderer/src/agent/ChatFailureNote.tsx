@@ -5,7 +5,7 @@ import { openSettings } from '../settings/openSettings';
 import { Button } from '../ui/Button';
 import { Callout } from '../ui/Callout';
 import { chatErrorText, needsProviderSettings } from './chatErrors';
-import { changeContent, useComposerContent } from './composerContent';
+import { changeContent, isDraftKey, useComposerContent } from './composerContent';
 
 /** `id`: the key of the composer (`composerContent.ts`). */
 export function ChatFailureNote({ id, provider }: { id: string; provider: ProviderId | undefined }) {
@@ -13,12 +13,14 @@ export function ChatFailureNote({ id, provider }: { id: string; provider: Provid
   const { failure } = useComposerContent(id);
   if (!failure) return null;
   const { code, message } = failure;
+  // A thread that cannot be made ran into the limit of open threads, one that exists into the limit of sessions.
+  const title = code === 'capReached' && isDraftKey(id) ? 'Ten agent ma już 50 otwartych wątków. Zarchiwizuj niepotrzebne, żeby zacząć nowy.' : chatErrorText(code);
   // The other codes say it all; these two mean nothing without the service's own words.
   const detail = code === 'failed' || code === 'refused' ? message : undefined;
   return (
     <Callout
       tone="danger"
-      title={tr(chatErrorText(code))}
+      title={tr(title)}
       testId="chat-failure"
       onDismiss={() => changeContent(id, { failure: undefined })}
       actions={provider !== undefined && needsProviderSettings(code)

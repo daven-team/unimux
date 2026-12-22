@@ -120,13 +120,15 @@ function Row({ testId, provider, title, reason, place, cost, meta, onOpen }: Row
       description={(
         <>
           {reason}
-          <span className="board-entry__foot">
-            <span className="board-entry__place" title={place}>{place}</span>
-            {cost && <span className="board-entry__cost">{cost}</span>}
-          </span>
+          <span className="board-entry__place" title={place}>{place}</span>
         </>
       )}
-      meta={meta}
+      meta={(
+        <span className="board-entry__side">
+          <span className="board-entry__marks">{meta}</span>
+          {cost && <span className="board-entry__cost">{cost}</span>}
+        </span>
+      )}
       onClick={onOpen}
     />
   );
