@@ -550,6 +550,8 @@ fn usage(message: &Value) -> Option<ThreadEvent> {
         // 0 is a model without a price.
         reported_cost_usd: usage["cost"]["total"].as_f64().filter(|cost| *cost > 0.0),
         source: UsageEventSource::ProviderEvent,
+        cost_usd: None,
+        cost_source: None,
     })
 }
 

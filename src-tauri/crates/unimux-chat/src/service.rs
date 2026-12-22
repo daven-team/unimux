@@ -19,7 +19,7 @@ use parking_lot::Mutex;
 use serde_json::Value;
 use tokio::sync::{Notify, oneshot};
 use tokio::time::{Instant, MissedTickBehavior};
-use unimux_core::usage::UsageSink;
+use unimux_core::usage::{UsageObservation, UsageSink};
 use unimux_mcp::catalog::McpClientKind;
 use unimux_providers::blocklist::BlockEntry;
 use unimux_providers::{AgentTransport, ProviderDescriptor, ProviderId};
@@ -66,7 +66,12 @@ pub trait ChatDeps: Send + Sync {
     fn revoke_mcp(&self, thread: &ThreadId);
     /// 09 fills it; 05 ships `builtin:<providerId>` only.
     fn agent_spec(&self, agent_ref: &str, project_id: &str) -> Option<AgentLaunchSpec>;
+    /// The usage ledger, `None` while it is off. Called from the thread actors, so the sink must not block.
     fn usage_sink(&self) -> Option<Arc<dyn UsageSink>>;
+    /// The price of `o` in USD from the price table, for usage without a reported cost.
+    fn estimate_cost(&self, _o: &UsageObservation) -> Option<f64> {
+        None
+    }
     fn session_ownership(&self) -> Arc<dyn SessionClaims>;
     fn settings(&self) -> AgentModeSettings;
     fn now_ms(&self) -> i64;

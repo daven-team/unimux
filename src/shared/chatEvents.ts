@@ -35,6 +35,8 @@ export type TurnOrigin = 'user' | 'queue' | 'routine' | 'workflow' | 'agent' | '
 export type FailKind = 'process-exited' | 'limit' | 'auth' | 'version' | 'protocol' | 'provider';
 export type TurnStatus = { status: 'completed' } | { status: 'interrupted' } | { status: 'failed'; kind: FailKind; message: string };
 export type UsageEventSource = 'provider-event' | 'result' | 'estimate';
+/** Who priced a turn: the provider, or unimux from its price table. */
+export type CostSource = 'reported' | 'estimate';
 export type NoticeLevel = 'info' | 'warning' | 'error';
 export type TitleSource = 'auto' | 'agent' | 'user';
 export type SessionEndReason = 'idle-stop' | 'cap' | 'exit' | 'closed' | 'crashed';
@@ -121,7 +123,12 @@ export type ThreadEvent =
   | { type: 'itemCompleted'; item: ChatItem }
   | { type: 'approval'; request: ApprovalRequest }
   | { type: 'approvalDone'; requestId: string; decision: ApprovalOutcome }
-  | { type: 'usage'; turnId: string; model: string; tokens: TokenCounts; reportedCostUsd: number | null; source: UsageEventSource }
+  | {
+      type: 'usage'; turnId: string; model: string; tokens: TokenCounts; reportedCostUsd: number | null; source: UsageEventSource;
+      /** What the service makes the turn cost: the reported cost, else its estimate. Absent when nobody knows a price. */
+      costUsd?: number | null;
+      costSource?: CostSource;
+    }
   | { type: 'limits'; provider: ProviderId; windows: LimitWindow[] }
   | { type: 'turnEnded'; turnId: string; status: TurnStatus; durationMs: number }
   | { type: 'queueChanged'; items: QueuedMessage[] }

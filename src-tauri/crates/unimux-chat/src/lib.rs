@@ -23,6 +23,7 @@ pub mod store;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod thread;
+pub mod usage_feed;
 pub mod wire;
 
 pub use adapter::*;
@@ -35,4 +36,5 @@ pub use ids::*;
 pub use service::{ChatDeps, ChatService, LimitsListener, SessionClaims, ThreadsListener};
 pub use settings::{AgentModeSettings, SpawnCaps};
 pub use thread::*;
+pub use usage_feed::CostSource;
 pub use wire::{Coalescer, WIRE_WINDOW, WireSink};

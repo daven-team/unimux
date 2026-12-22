@@ -496,8 +496,15 @@ impl CodexMapper {
             reasoning: Some(own.reasoning),
             ..Default::default()
         };
-        let source = UsageEventSource::ProviderEvent;
-        vec![ThreadEvent::Usage { turn_id: no_turn(), model: self.model.clone(), tokens, reported_cost_usd: None, source }]
+        vec![ThreadEvent::Usage {
+            turn_id: no_turn(),
+            model: self.model.clone(),
+            tokens,
+            reported_cost_usd: None,
+            source: UsageEventSource::ProviderEvent,
+            cost_usd: None,
+            cost_source: None,
+        }]
     }
 
     /// A snapshot of `account/rateLimits/updated` or `account/rateLimits/read`. An update may leave a window out, which then

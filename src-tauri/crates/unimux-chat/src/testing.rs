@@ -12,7 +12,7 @@ use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
-use unimux_core::usage::UsageSink;
+use unimux_core::usage::{UsageObservation, UsageSink};
 use unimux_mcp::catalog::McpClientKind;
 use unimux_providers::blocklist::BlockEntry;
 use unimux_providers::{AgentTransport, ProviderDescriptor, ProviderId};
@@ -82,6 +82,8 @@ pub struct FakeDeps {
     started: tokio::time::Instant,
     pub claims: Arc<MemoryClaims>,
     mcp: Mutex<Option<McpIssuer>>,
+    usage_sink: Option<Arc<dyn UsageSink>>,
+    estimate: Mutex<Option<f64>>,
     /// Threads whose MCP token was revoked.
     pub revoked: Mutex<Vec<String>>,
 }
@@ -103,6 +105,8 @@ impl Default for FakeDeps {
             started: tokio::time::Instant::now(),
             claims: Arc::new(MemoryClaims::default()),
             mcp: Mutex::new(None),
+            usage_sink: None,
+            estimate: Mutex::new(None),
             revoked: Mutex::new(Vec::new()),
         }
     }
@@ -172,6 +176,15 @@ impl FakeDeps {
         self
     }
 
+    pub fn with_usage_sink(self, sink: Arc<dyn UsageSink>) -> Self {
+        FakeDeps { usage_sink: Some(sink), ..self }
+    }
+
+    /// What `estimate_cost` answers for every usage.
+    pub fn set_estimate(&self, usd: Option<f64>) {
+        *self.estimate.lock() = usd;
+    }
+
     /// Moves the clock forward without moving tokio time.
     pub fn advance_clock(&self, ms: i64) {
         self.offset_ms.fetch_add(ms, Ordering::Relaxed);
@@ -225,7 +238,11 @@ impl ChatDeps for FakeDeps {
     }
 
     fn usage_sink(&self) -> Option<Arc<dyn UsageSink>> {
-        None
+        self.usage_sink.clone()
+    }
+
+    fn estimate_cost(&self, _o: &UsageObservation) -> Option<f64> {
+        *self.estimate.lock()
     }
 
     fn session_ownership(&self) -> Arc<dyn SessionClaims> {
