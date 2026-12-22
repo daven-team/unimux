@@ -9,6 +9,7 @@ pub mod factory;
 pub mod hosts;
 pub mod ids;
 pub mod jsonrpc;
+pub mod mcp_inject;
 pub mod notices;
 pub mod policy;
 pub mod redact;

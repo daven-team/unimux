@@ -1193,6 +1193,10 @@ impl Actor {
     }
 
     fn turn_done(&mut self, status: TurnStatus) {
+        if !self.approvals.is_empty() {
+            // Nobody waits for the answer any more (an interrupted turn).
+            self.shared.broker.deny_all(&self.thread, "the turn ended");
+        }
         self.flush();
         self.pump = true;
         self.refresh_status();

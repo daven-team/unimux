@@ -530,12 +530,13 @@ impl ChatService {
         self.shared.limits.lock().clone()
     }
 
-    /// The models a thread of `provider` can pick: the live host's list (filled by the Codex and ACP adapters) or, for
-    /// Claude, the aliases its CLI takes.
+    /// The models a thread of `provider` can pick: the live host's list (Codex, and ACP with its adapter) or, for Claude, the
+    /// aliases its CLI takes.
     pub async fn models(&self, provider: &ProviderId) -> Vec<ModelInfo> {
         let transport = self.shared.deps.descriptor(provider).and_then(|d| d.agent).map(|a| a.transport);
         match transport {
             Some(AgentTransport::ClaudeStreamJson) => policy::claude_models(),
+            Some(AgentTransport::CodexAppServer) => crate::codex::session::models(&self.shared.pools, provider.as_str()).await,
             _ => Vec::new(),
         }
     }
@@ -551,6 +552,8 @@ impl ChatService {
     /// The main account of `provider` changed: idle sessions stop now, working ones after their turn (a turn that ended
     /// on a limit gets an automatic `continue` when the setting allows); the next turn resumes on the new account.
     pub fn account_changed(&self, provider: &ProviderId) {
+        // A session that starts from now on must not join a process that still runs with the old account.
+        self.shared.pools.codex.forget(provider.as_str());
         let threads = self.shared.live.lock().of_provider(provider);
         for thread in threads {
             let _ = self.shared.dispatch(&thread, Cmd::AccountChanged);

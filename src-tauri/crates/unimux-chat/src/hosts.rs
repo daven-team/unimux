@@ -44,6 +44,39 @@ impl HostPool {
         host.downcast().ok()
     }
 
+    /// The live host of `key` if it is `usable`, else a new one from `make`, which takes its place: the sessions of the old
+    /// one keep it. The flag tells whether the host is new.
+    pub fn get_or_insert<T: Any + Send + Sync, E>(
+        &self,
+        key: &HostKey,
+        usable: impl FnOnce(&T) -> bool,
+        make: impl FnOnce() -> Result<Arc<T>, E>,
+    ) -> Result<(Arc<T>, bool), E> {
+        // Held over `make`: two sessions that start at the same time share one process.
+        let mut hosts = self.hosts.lock();
+        let live = hosts.get(key).and_then(Weak::upgrade).and_then(|host| host.downcast::<T>().ok());
+        if let Some(host) = live.filter(|host| usable(host)) {
+            return Ok((host, false));
+        }
+        let host = make()?;
+        let any: Arc<dyn Any + Send + Sync> = host.clone();
+        hosts.retain(|_, h| h.strong_count() > 0);
+        hosts.insert(key.clone(), Arc::downgrade(&any));
+        Ok((host, true))
+    }
+
+    /// A live host of `provider` that is `usable`.
+    pub fn find<T: Any + Send + Sync>(&self, provider: &str, usable: impl Fn(&T) -> bool) -> Option<Arc<T>> {
+        let hosts = self.hosts.lock();
+        let of_provider = hosts.iter().filter(|(key, _)| key.provider == provider);
+        of_provider.filter_map(|(_, host)| host.upgrade()?.downcast::<T>().ok()).find(|host| usable(host))
+    }
+
+    /// Forgets every host of `provider`: the next sessions start new ones, the sessions of the old ones keep them.
+    pub fn forget(&self, provider: &str) {
+        self.hosts.lock().retain(|key, _| key.provider != provider);
+    }
+
     /// Keeps `host` for the sessions of `key` (replacing another one) and forgets the hosts that are gone.
     pub fn insert<T: Any + Send + Sync>(&self, key: HostKey, host: &Arc<T>) {
         let host: Arc<dyn Any + Send + Sync> = host.clone();
@@ -102,5 +135,25 @@ mod tests {
         assert_eq!(pools.codex.hosts.lock().len(), 1);
         pools.codex.remove(&key("/b", &[]));
         assert!(pools.codex.get::<String>(&key("/b", &[])).is_none());
+    }
+
+    #[test]
+    fn a_host_that_is_not_usable_is_replaced() {
+        let pool = HostPool::default();
+        let take = |usable: bool, name: &str| {
+            let make = || Ok::<_, ()>(Arc::new(name.to_string()));
+            pool.get_or_insert(&key("/a", &[]), |_: &String| usable, make).unwrap()
+        };
+        let (first, new) = take(true, "first");
+        assert!(new);
+        assert!(!take(true, "second").1);
+        let (third, new) = take(false, "third");
+        assert_eq!((third.as_str(), first.as_str(), new), ("third", "first", true));
+        assert_eq!(pool.find("codex", |_: &String| true), Some(third.clone()));
+        assert_eq!(pool.find("codex", |_: &String| false), None);
+        pool.forget("other");
+        assert!(pool.get::<String>(&key("/a", &[])).is_some());
+        pool.forget("codex");
+        assert!(pool.get::<String>(&key("/a", &[])).is_none());
     }
 }
