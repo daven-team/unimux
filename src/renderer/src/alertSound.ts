@@ -37,7 +37,24 @@ function closeIdle(): void {
   void ctx?.close().catch(() => { /* already closed */ });
 }
 
+/** A sound does not wait longer than this for the service. */
+const SERVICE_START_MS = 1000;
+let service: Promise<void> | null = null;
+/**
+ * The first AudioContext of a run starts the audio service of WebView2 and holds the page for some 40 ms meanwhile. Asking
+ * for the devices starts it without that, so the first sound comes a moment later and nothing on the screen stops.
+ */
+function startService(): Promise<void> {
+  if (window.mc.platform !== 'win32') return Promise.resolve();
+  service ??= Promise.race([
+    navigator.mediaDevices.enumerateDevices().then(() => undefined),
+    new Promise<void>((resolve) => { setTimeout(resolve, SERVICE_START_MS); }),
+  ]).catch(() => undefined);
+  return service;
+}
+
 async function audio(): Promise<AudioContext> {
+  await startService();
   keepOpen(0);
   context ??= new AudioContext();
   const ctx = context;
