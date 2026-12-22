@@ -1322,6 +1322,18 @@
       "counter": "nativeButton",
       "max": 1,
       "reason": "the round 34 px button around a limit ring; no ui button primitive holds a Ring"
+    },
+    {
+      "file": "components/InstallModal.tsx",
+      "counter": "fontSize",
+      "max": 3,
+      "reason": "the xterm fontSize option of the terminals in the dialog: a pixel number, no CSS token applies"
+    },
+    {
+      "file": "providers/SignInDialog.tsx",
+      "counter": "fontSize",
+      "max": 1,
+      "reason": "the xterm fontSize option of the terminals in the dialog: a pixel number, no CSS token applies"
     }
   ],
   "release": {

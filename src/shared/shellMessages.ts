@@ -42,7 +42,7 @@ export const shellMessages = {
   // SH-3.4: the limit rings in the rail and their hover card (the rest of its texts are in usageMessages).
   '7 dni (Opus)': ['7 days (Opus)', '7 Tage (Opus)', '7 días (Opus)', '7 jours (Opus)', '7 dias (Opus)'],
   '7 dni (Sonnet)': ['7 days (Sonnet)', '7 Tage (Sonnet)', '7 días (Sonnet)', '7 jours (Sonnet)', '7 dias (Sonnet)'],
-  'Dziennie': ['Daily', 'Täglich', 'Diario', 'Quotidien', 'Diário'],
+  'Dziennie': ['Daily', 'Täglich', 'Por día', 'Par jour', 'Por dia'],
   'Miesięcznie': ['Monthly', 'Monatlich', 'Mensual', 'Mensuel', 'Mensal'],
   'Kredyty': ['Credits', 'Guthaben', 'Créditos', 'Crédits', 'Créditos'],
   'Dodatkowe użycie': ['Extra usage', 'Zusätzliche Nutzung', 'Uso adicional', 'Utilisation supplémentaire', 'Uso adicional'],
