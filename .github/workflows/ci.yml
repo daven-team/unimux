@@ -250,3 +250,27 @@ jobs:
           path: release-assets/publish/*
           if-no-files-found: error
           retention-days: 14
+
+  # The path every 1.2.8 user takes: the published 1.2.8, then this run's installer as 1.2.8's update window runs it.
+  update-from-1-2-8:
+    name: Update 1.2.8 -> this build
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unimux-windows-x64
+          path: built
+      - name: The published 1.2.8 installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v1.2.8 -R ${{ github.repository }} -p "unimux-Setup-1.2.8.exe" -D old
+      - name: Update and start
+        shell: bash
+        run: node scripts/ci-update-win.mjs old/unimux-Setup-1.2.8.exe "$(ls built/unimux-Setup-*.exe | head -1)"
