@@ -5,6 +5,12 @@ describe('feature switches', () => {
   it('lists the six pillars in the Rust order', () => {
     expect(FEATURE_IDS).toEqual(['agentMode', 'providers', 'usageLedger', 'dashboard', 'library', 'htmlPages']);
   });
+  it('all features are on for release', () => {
+    // Off until the isolation of its pages is proven in the real app on Windows (scripts/verify-dashboard-html.mjs).
+    // The release needs this list to be empty.
+    const waiting = ['htmlPages'];
+    expect(FEATURE_IDS.filter((id) => !FEATURE_DEFAULTS[id])).toEqual(waiting);
+  });
   it('has a default for every id and nothing else', () => {
     expect(Object.keys(FEATURE_DEFAULTS).sort()).toEqual([...FEATURE_IDS].sort());
   });

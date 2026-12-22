@@ -132,6 +132,15 @@ mod tests {
     }
 
     #[test]
+    fn all_on_for_release() {
+        let f = Features::defaults();
+        let off: Vec<&str> = FeatureId::ALL.iter().filter(|id| !f.on(**id)).map(|id| id.as_str()).collect();
+        // Off until the isolation of its pages is proven in the real app on Windows (scripts/verify-dashboard-html.mjs). The
+        // release needs this list to be empty.
+        assert_eq!(off, ["htmlPages"], "switched off at release");
+    }
+
+    #[test]
     fn library_is_on_by_default() {
         assert!(Features::defaults().on(FeatureId::Library));
     }
