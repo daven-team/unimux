@@ -62,8 +62,12 @@ pub async fn remove(ctx: &AppContext, project_root: &str, wt: WorktreeRef) -> Re
     if cell_works_in(&ctx.state.get(), &wt.path) {
         return Ok(WorktreeRemoval::KeptInUse);
     }
+    let git = engine(ctx);
+    if git.holds_worktrees(project_root, &wt.path).await? {
+        return Ok(WorktreeRemoval::KeptUnsafe);
+    }
     let wt = Worktree { path: wt.path, branch: wt.branch, adopted: None };
-    match engine(ctx).remove_worktree(project_root, &wt, true, None).await {
+    match git.remove_worktree(project_root, &wt, true, None).await {
         // Only the branch stayed: the folder is gone.
         WorktreeRemoveResult::Ok | WorktreeRemoveResult::Branch(_) => Ok(WorktreeRemoval::Removed),
         WorktreeRemoveResult::Unsafe(_) => Ok(WorktreeRemoval::KeptUnsafe),

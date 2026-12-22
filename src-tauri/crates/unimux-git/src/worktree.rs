@@ -417,6 +417,16 @@ impl Git {
         Ok(find_listed(&out, |folder| canonical_path(folder) == want))
     }
 
+    /// Whether another worktree of the project has its folder in `path`. The status of `path` does not tell when the folder
+    /// is ignored, like the ones agents make for their helpers, and removing `path` would delete what is in it.
+    pub async fn holds_worktrees(&self, project_path: &str, path: &str) -> Result<bool, String> {
+        let out = self.wt_read(project_path, &["worktree", "list", "--porcelain"]).await.map_err(|e| e.text())?;
+        let own = canonical_path(path);
+        let inside =
+            |folder: &str| canonical_path(folder) != own && paths::is_inside_path(path, folder) && Path::new(folder).exists();
+        Ok(out.lines().filter_map(|l| l.strip_prefix("worktree ")).any(inside))
+    }
+
     /// `inspectWorktree(projectPath, wt)`: what removing it would lose (see [`WorktreeInspection`]). HEAD of the project is
     /// the base of `unmerged` on purpose: it is what `git branch -d` checks for a branch without an upstream.
     pub async fn inspect_worktree(&self, project_path: &str, wt: &Worktree) -> Result<WorktreeInspection, String> {

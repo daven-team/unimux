@@ -100,3 +100,22 @@ async fn a_worktree_goes_without_what_it_links_to_and_stays_with_work_or_a_cell_
     assert!(!folder.exists());
     assert!(modules.join("pkg").is_dir(), "the linked folder survives");
 }
+
+/// An agent may give its helpers worktrees of their own in a folder git ignores: the status of the member's does not name them.
+#[tokio::test]
+async fn a_worktree_with_another_one_in_an_ignored_folder_stays() {
+    let lab = tempfile::tempdir().unwrap();
+    let (ctx, root) = project(lab.path(), json!({}), json!([]));
+    commit(&root);
+    let deps = AppChatDeps::new(&ctx);
+    let wt = deps.create_worktree(&root, "member").await.unwrap();
+    let folder = PathBuf::from(&wt.path);
+    let helper = folder.join("node_modules").join("helper");
+    git(&folder, &["worktree", "add", "-q", "--detach", &helper.to_string_lossy()]);
+    std::fs::write(helper.join("new.txt"), "work").unwrap();
+    assert_eq!(deps.remove_worktree(&root, &wt).await, Ok(WorktreeRemoval::KeptUnsafe));
+    assert!(helper.join("new.txt").is_file());
+    git(&folder, &["worktree", "remove", "--force", &helper.to_string_lossy()]);
+    assert_eq!(deps.remove_worktree(&root, &wt).await, Ok(WorktreeRemoval::Removed));
+    assert!(!folder.exists());
+}
