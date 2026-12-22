@@ -39,7 +39,7 @@ pub(crate) fn routine_no_update_of(run_id: &str) -> Value {
     def
 }
 
-/// The definition `tools/list` sends.
+/// The definition `tools/list` sends. A step that wants answers says so in its prompt, with its ID.
 pub fn workflow_answer_def() -> Value {
     json!({
         "name": WORKFLOW_ANSWER_TOOL,
@@ -57,8 +57,15 @@ pub fn workflow_answer_def() -> Value {
     })
 }
 
+/// [`workflow_answer_def`] for an agent of `run_id`. The step is not named: a thread does several steps of a run.
+pub(crate) fn workflow_answer_of(run_id: &str) -> Value {
+    let mut def = workflow_answer_def();
+    def["inputSchema"]["properties"]["runId"]["enum"] = json!([run_id]);
+    def
+}
+
 /// Whether a permission prompt names a tool that needs none: it changes nothing but the run of its own thread.
 pub(crate) fn needs_no_permission(prompt_input: &Value) -> bool {
     let tool = prompt_input["tool_name"].as_str().and_then(|name| name.strip_prefix("mcp__unimux__"));
-    tool == Some(ROUTINE_NO_UPDATE_TOOL)
+    matches!(tool, Some(ROUTINE_NO_UPDATE_TOOL | WORKFLOW_ANSWER_TOOL))
 }

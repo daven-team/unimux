@@ -92,6 +92,11 @@ pub static GROUPS: &[GroupDef] = &[
         intro: "Routines of your project: list, create, update, delete (the user confirms) and runNow. They run only while unimux runs and only when the user turned routines on.",
         example: "{\"action\":\"create\",\"name\":\"Daily report\",\"agentRef\":\"builtin:claude\",\"prompt\":\"Summarize the commits of today.\",\"scheduleKind\":\"weekdays\",\"time\":\"17:30\"}",
     },
+    GroupDef {
+        name: "workflows",
+        intro: "Workflows of your project: steps that prompt agents, check conditions, run scripts, notify and wait for the user's approval. list, status, run and create (the user confirms).",
+        example: "{\"action\":\"run\",\"workflowId\":\"...\",\"vars\":[\"branch=main\"]}",
+    },
 ];
 
 /// The confirmation texts of the actions whose need to ask depends on their arguments or on what they find (Polish keys of
@@ -153,6 +158,8 @@ pub const SPAWN_DEPTH_TWO: &str = "drugi poziom zagnieżdżenia";
 pub const SPAWN_TARGET: &str = "{agent} (poziom {depth}, zleca {requester})";
 /// `routines create`, `update` and `delete` (asked with what changes; `{target}` is the routine).
 pub const CONFIRM_ROUTINE_CHANGE: &str = "zmienić harmonogram {target}";
+/// `workflows create` (asked with every step; `{target}` is the name).
+pub const CONFIRM_WORKFLOW_CREATE: &str = "utworzyć przepływ pracy {target}";
 
 /// Every confirmation key (the static ones of [`APP_ACTIONS`] and the dynamic ones above): each needs a row in
 /// src/shared/mcpAppMessages.ts.
@@ -185,6 +192,7 @@ pub fn confirm_keys() -> Vec<&'static str> {
         CONFIRM_AGENT_DELETE,
         CONFIRM_AGENT_SPAWN,
         CONFIRM_ROUTINE_CHANGE,
+        CONFIRM_WORKFLOW_CREATE,
     ]);
     keys
 }
@@ -708,6 +716,19 @@ pub static APP_ACTIONS: &[ActionDef] = &[
     ),
     ask("routines", "delete", C, &[req("routineId", Id)], CONFIRM_ROUTINE_CHANGE, false, &["routineId"]),
     write("routines", "runNow", C, &[req("routineId", Id)]),
+    // ── workflows (the core: RoutineService.workflows): the caller's own project; only the user answers an approval ──
+    read("workflows", "list", C, &[]),
+    read("workflows", "status", C, &[req("runId", Id)]),
+    write("workflows", "run", C, &[req("workflowId", Id), opt("vars", Strings)]),
+    ask(
+        "workflows",
+        "create",
+        C,
+        &[req("name", Name), req("trigger", Short), req("steps", Text)],
+        CONFIRM_WORKFLOW_CREATE,
+        true,
+        &["name"],
+    ),
 ];
 
 /// What the agent reads about a field in the group schema: the group's own words where a shared name means something else
@@ -752,6 +773,11 @@ pub fn field_doc(group: &str, name: &str) -> Option<&'static str> {
         ("routines", "quiet") => "agentRef only: a run with no news posts nothing",
         ("routines", "maxRunsPerDay") => "1-96 (default 24)",
         ("routines", "enabled") => "default true",
+        ("workflows", "runId") => "from run or list",
+        ("workflows", "workflowId") => "from list",
+        ("workflows", "vars") => "the values of its inputs as name=value",
+        ("workflows", "trigger") => "manual, routine:<routineId> or wait:<name>",
+        ("workflows", "steps") => "JSON array of steps, see help",
         _ => return name_doc(name),
     })
 }

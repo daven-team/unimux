@@ -1,15 +1,15 @@
-//! The start of a run: a new thread of an agent, or a prompt for a CLI in a cell of the project.
+//! What routines and workflows start: a thread of an agent, or a prompt for a CLI in a cell of the project.
 
 use std::sync::Arc;
 
 use serde_json::{Value, json};
 use unimux_accounts::localtime::local_fields;
-use unimux_chat::{AutomationOrigin, ChatError, ChatErrorCode, StartThreadRequest, TurnOrigin, UserInput};
+use unimux_chat::{AutomationOrigin, ChatError, ChatErrorCode, ChatService, StartThreadRequest, TurnOrigin, UserInput};
 use unimux_core::features::FeatureId;
 use unimux_core::i18n::{LANGUAGES, translate};
 use unimux_core::utf16;
 use unimux_mcp::service::{AutomationService, model};
-use unimux_routines::{CellMode, Routine};
+use unimux_routines::Routine;
 
 use crate::chat_wiring::ensure_chat;
 use crate::commands::os::language;
@@ -20,13 +20,13 @@ const AGENT_MODE_OFF: &str = "Agent mode is off.";
 
 // Polish keys of `src/shared/orchestrationMessages.ts`.
 const AGENT_MODE_OFF_KEY: &str = "Tryb Agent jest wyłączony.";
-const NO_AGENT: &str = "Agent tego zadania już nie istnieje.";
-const NO_PROJECT: &str = "Projekt tego zadania już nie istnieje.";
-const NO_PROFILE: &str = "Profil tego zadania już nie istnieje.";
+pub(super) const NO_AGENT: &str = "Agent tego zadania już nie istnieje.";
+pub(super) const NO_PROJECT: &str = "Projekt tego zadania już nie istnieje.";
+pub(super) const NO_PROFILE: &str = "Profil tego zadania już nie istnieje.";
 const QUEUE_FULL: &str = "Kolejka poleceń tej komórki jest pełna.";
 const TOO_LONG: &str = "Polecenie jest za długie dla kolejki komórki (najwyżej 20 000 znaków).";
 /// The name of the grid for the cells of routines, in the language of the user.
-const GRID_NAME: &str = "Harmonogram";
+pub(super) const GRID_NAME: &str = "Harmonogram";
 
 /// The limits of the team service.
 const CELLS_PER_GRID: usize = 20;
@@ -61,17 +61,7 @@ pub async fn start_thread(
     run: &StartedRun,
     now: i64,
 ) -> Result<String, String> {
-    if !ctx.features.on(FeatureId::AgentMode) {
-        return Err(AGENT_MODE_OFF.into());
-    }
-    if project(&ctx.state.get(), &project_id).is_none() {
-        return Err(NO_PROJECT.into());
-    }
-    let (c, agent, of_project) = (ctx.clone(), agent_ref.clone(), project_id.clone());
-    // Reads the definition of the agent, and the first call the index of the threads.
-    let chat =
-        tokio::task::spawn_blocking(move || crate::catalog_wiring::launch_spec(&c, &agent, &of_project).map(|_| ensure_chat(&c)));
-    let chat = chat.await.map_err(|e| e.to_string())?.ok_or(NO_AGENT)?;
+    let chat = chat_for(ctx, &agent_ref, &project_id).await?;
     let request = StartThreadRequest {
         agent_ref: Some(agent_ref),
         project_id,
@@ -84,14 +74,29 @@ pub async fn start_thread(
     chat.start(request).await.map(|thread| thread.id.0).map_err(|error| why(&error))
 }
 
+/// The chat service, when a thread of the agent can start in the project.
+pub async fn chat_for(ctx: &Arc<AppContext>, agent_ref: &str, project_id: &str) -> Result<Arc<ChatService>, String> {
+    if !ctx.features.on(FeatureId::AgentMode) {
+        return Err(AGENT_MODE_OFF.into());
+    }
+    if project(&ctx.state.get(), project_id).is_none() {
+        return Err(NO_PROJECT.into());
+    }
+    let (c, agent, project) = (ctx.clone(), agent_ref.to_string(), project_id.to_string());
+    // Reads the definition of the agent, and the first call the index of the threads.
+    let chat =
+        tokio::task::spawn_blocking(move || crate::catalog_wiring::launch_spec(&c, &agent, &project).map(|_| ensure_chat(&c)));
+    Ok(chat.await.map_err(|e| e.to_string())?.ok_or(NO_AGENT)?)
+}
+
 /// "<name> <YYYY-MM-DD HH:MM>", in local time.
-fn title_at(name: &str, now: i64) -> String {
+pub(super) fn title_at(name: &str, now: i64) -> String {
     let t = local_fields(now as f64);
     format!("{} {:04}-{:02}-{:02} {:02}:{:02}", name.trim(), t.year, t.month, t.day, t.hour, t.minute)
 }
 
 /// The words of the chat page for what the user can put right, else what the service said.
-fn why(error: &ChatError) -> String {
+pub(super) fn why(error: &ChatError) -> String {
     if let Some(key) = &error.key {
         return key.clone();
     }
@@ -106,38 +111,46 @@ fn why(error: &ChatError) -> String {
     .to_string()
 }
 
-/// Answers `cell:<id>`: the cell of the last run when the routine reuses it and it still works, else a new one.
+/// A prompt for a CLI in a cell.
+pub struct CellPrompt<'a> {
+    pub project_id: &'a str,
+    pub profile_id: &'a str,
+    /// The cell to use when it is still there and works.
+    pub last: Option<&'a str>,
+    /// The name of a new cell.
+    pub name: &'a str,
+    /// The grid of a new cell: a Polish key.
+    pub grid: &'static str,
+    pub prompt: &'a str,
+}
+
+/// Answers `cell:<id>`.
 pub async fn send_to_cell(
     ctx: &Arc<AppContext>,
     team: &Arc<AutomationService>,
-    project_id: &str,
-    profile_id: &str,
-    mode: CellMode,
-    prompt: &str,
-    run: &StartedRun,
+    CellPrompt { project_id, profile_id, last, name, grid, prompt }: CellPrompt<'_>,
 ) -> Result<String, String> {
     let state = ctx.state.get();
     let project = project(&state, project_id).ok_or(NO_PROJECT)?;
     // The team service would take the first profile instead.
     profile(&state, profile_id).ok_or(NO_PROFILE)?;
 
-    let last = run.routine.cell_id.as_deref().filter(|_| mode == CellMode::Reuse);
     let working = |cell: &&str| ctx.cells.is_alive(cell) && team.statuses.get(cell).as_deref() != Some("exited");
     if let Some(cell) = last.filter(|cell| belongs(&state, cell, project_id, profile_id)).filter(working) {
         queue(ctx, cell, prompt)?;
         return Ok(format!("cell:{cell}"));
     }
 
-    let name = utf16::slice(run.routine.name.trim(), 0, CELL_NAME_UNITS);
+    let name = utf16::slice(name.trim(), 0, CELL_NAME_UNITS);
     let cells = json!([{ "profileId": profile_id, "name": name.trim(), "prompt": prompt }]);
-    let (op, args) = match free_grid(project) {
+    let (op, args) = match free_grid(project, grid) {
         Some(grid) => ("add_agents", json!({ "projectId": project_id, "gridId": grid, "cells": cells })),
         None => {
-            let name = translate(&language(&state), GRID_NAME, &[]);
+            let name = translate(&language(&state), grid, &[]);
             ("create_grid", json!({ "projectId": project_id, "name": name, "cells": cells }))
         }
     };
-    // No actor: the user turned the routine on.
+    // No actor: the user turned the routine on or started the workflow.
     let answer = team.execute_op(op, args, None, None).await.map_err(|error| error.describe())?;
     let cell = answer.pointer("/cellIds/0").and_then(Value::as_str).ok_or("The team service made no cell.")?;
     Ok(format!("cell:{cell}"))
@@ -184,9 +197,9 @@ fn belongs(state: &Value, cell: &str, project_id: &str, profile_id: &str) -> boo
     })
 }
 
-/// A grid for the cells of routines with room for one more. The user may have changed the language since it was made.
-fn free_grid(project: &Value) -> Option<&str> {
-    let names = LANGUAGES.map(|language| translate(language, GRID_NAME, &[]));
+/// A grid named `key` with room for one more cell. The user may have changed the language since it was made.
+fn free_grid<'a>(project: &'a Value, key: &str) -> Option<&'a str> {
+    let names = LANGUAGES.map(|language| translate(language, key, &[]));
     let grids = model::list(project, "tabs").iter();
     let mut free = grids.filter(|grid| {
         let name = model::text(grid, "name");
@@ -205,7 +218,7 @@ mod tests {
 
     #[test]
     fn the_grid_is_found_in_any_language_and_only_with_room() {
-        let free = |tabs: Value| free_grid(&json!({ "tabs": tabs })).map(str::to_string);
+        let free = |tabs: Value| free_grid(&json!({ "tabs": tabs }), GRID_NAME).map(str::to_string);
         assert_eq!(free(json!([grid("a", "Work", 1)])), None);
         assert_eq!(free(json!([grid("a", "Harmonogram", 20), grid("b", "Schedule", 3)])).as_deref(), Some("b"));
         assert_eq!(free(json!([grid("a", "Harmonogram", 20)])), None);

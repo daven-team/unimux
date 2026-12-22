@@ -5,7 +5,7 @@
 //!   [`ssh`] (keys, known hosts), [`ssh_probe`] (test, installKey), [`db`] (connections), [`db_query`] (query), [`git`],
 //!   [`usage`] (limits and costs), [`threads`] (the project's Agent mode threads), [`skills`], [`mcp_servers`] (list, test),
 //!   [`agents`] (definitions, starting one), [`dashboard`] (cards and pages),
-//!   [`routines`] (the schedule of the project).
+//!   [`routines`] (the schedule of the project), [`workflows`] (its workflows and their runs).
 //! - Window actions run in the main window ([`window`]): src/renderer/src/mcpApp.ts calls the same src/shared functions the
 //!   UI calls (projects, grids, SSH hosts and identities, notes, files, opening things).
 //! - Confirmations and password questions use one main-window dialog ([`confirm`]); the outcome of every change goes to the
@@ -30,6 +30,7 @@ pub mod ssh_probe;
 pub mod threads;
 pub mod usage;
 pub mod window;
+pub mod workflows;
 
 #[cfg(test)]
 pub(crate) mod tests;
@@ -250,6 +251,7 @@ impl AppActions for AppBridge {
                     ("agents", _) => agents::run(me, call).await,
                     ("dashboard", _) => dashboard::run(me, call).await,
                     ("routines", _) => routines::run(me, call).await,
+                    ("workflows", _) => workflows::run(me, call).await,
                     _ => Err(not_implemented()),
                 },
             }
@@ -273,7 +275,7 @@ impl AppActions for AppBridge {
     }
 
     /// Names what the state cannot: a key by its label and fingerprint, a known host by its address, the server of
-    /// `installKey` by its address and user; a skill, an MCP server, an agent, a dashboard card or page, a routine by their names; git's asking actions by the place they
+    /// `installKey` by its address and user; a skill, an MCP server, an agent, a dashboard card or page, a routine, a workflow by their names; git's asking actions by the place they
     /// act on ([`git::describe`], which refuses arguments naming two places).
     fn describe(
         &self,
@@ -313,6 +315,7 @@ impl AppActions for AppBridge {
                 ("agents", _) => return agents::describe(&me, &call, text).await,
                 ("dashboard", _) => dashboard::named(&me, &call).await,
                 ("routines", _) => return routines::describe(&me, &call, text).await,
+                ("workflows", _) => return workflows::describe(&me, &call, text).await,
                 ("git", _) => return git::describe(&me, &call, text).await,
                 _ => None,
             };

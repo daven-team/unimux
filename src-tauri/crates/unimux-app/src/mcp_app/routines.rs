@@ -1,6 +1,6 @@
 //! `routines`: the schedule of the caller's project, over the [`RoutineService`] of the Schedule page. The user agrees to
 //! every change with the change in front of them. A check script and full access are only the user's to give. Also the app's
-//! side of the tool that ends a quiet run ([`AutomationTools`]).
+//! side of the tools that end a quiet run and answer a workflow step ([`AutomationTools`]).
 
 use std::fmt::Write;
 use std::sync::{Arc, Weak};
@@ -16,12 +16,12 @@ use unimux_mcp::{AppCall, ConfirmText, OpError};
 use unimux_routines::{CellMode, Routine, RoutineTarget, Schedule, clock_text, next_due, time_at, validate};
 
 use super::caller::caller_of;
-use super::{AppBridge, NOT_IMPLEMENTED, agents, not_implemented};
+use super::{AppBridge, agents, not_implemented};
 use crate::context::AppContext;
 use crate::routines::{RoutineService, cli_of, routines_on, shown};
 
 const NO_PROJECT: &str = "You have no project.";
-const OFF: &str = "Routines are turned off: the user turns them on on the Schedule page of unimux.";
+pub(super) const OFF: &str = "Routines are turned off: the user turns them on on the Schedule page of unimux.";
 const NOTHING: &str = "Give at least one field to change.";
 const CHANGED: &str = "The routine changed meanwhile. List the routines again.";
 const NOT_REMOVED: &str = "The schedule could not be saved.";
@@ -30,6 +30,7 @@ const TWO_TARGETS: &str = "agentRef goes without profileId and cellMode.";
 const NO_PROFILE: &str = "cellMode goes with profileId.";
 const QUIET_CELL: &str = "quiet goes with agentRef: a run in a cell always shows.";
 const NEVER: &str = "This schedule never comes due.";
+const CLOSING: &str = "unimux is closing.";
 const BAD_AT: &str = "at must be like 2027-01-04T09:00, in the time zone of the routine.";
 
 /// The kinds of a schedule with the fields each one needs.
@@ -119,26 +120,26 @@ pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> 
     Ok(ConfirmText { target, ..text }.with_diff(diff).pin(pinned))
 }
 
-async fn own_project(bridge: &AppBridge, call: &AppCall) -> Result<String, OpError> {
+pub(super) async fn own_project(bridge: &AppBridge, call: &AppCall) -> Result<String, OpError> {
     caller_of(bridge, &call.cell).await.and_then(|caller| caller.project_id).ok_or_else(|| OpError::message(NO_PROJECT))
 }
 
 /// The routines read and write their file, so not on an async worker.
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, OpError> {
+pub(super) async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, OpError> {
     tokio::task::spawn_blocking(f).await.map_err(|_| OpError::message("The routines stopped."))
 }
 
-async fn service_of(bridge: &AppBridge) -> Result<Arc<RoutineService>, OpError> {
+pub(super) async fn service_of(bridge: &AppBridge) -> Result<Arc<RoutineService>, OpError> {
     let ctx = bridge.ctx()?;
     blocking(move || RoutineService::ensure(&ctx)).await
 }
 
 /// The words of the user's messages, for an agent.
-fn english(key: &str) -> OpError {
+pub(super) fn english(key: &str) -> OpError {
     OpError::message(translate("en", shown(key), &[]))
 }
 
-fn arg<'a>(call: &'a AppCall, key: &str) -> Option<&'a str> {
+pub(super) fn arg<'a>(call: &'a AppCall, key: &str) -> Option<&'a str> {
     call.args.get(key).and_then(Value::as_str)
 }
 
@@ -154,7 +155,7 @@ fn existing(service: &RoutineService, call: &AppCall, project: &str) -> Result<R
     found.ok_or_else(|| OpError::message(format!("Routine not found: {id}. Routine IDs come from routines list.")))
 }
 
-fn project_of(routine: &Routine) -> &str {
+pub(super) fn project_of(routine: &Routine) -> &str {
     match &routine.target {
         RoutineTarget::Agent { project_id, .. } | RoutineTarget::Cell { project_id, .. } => project_id,
     }
@@ -323,7 +324,7 @@ fn schedule_for(call: &AppCall, before: Option<&Schedule>, timezone: &str, now: 
 
 /// What an agent may set to work on its own: an agent that exists and asks for permissions, or a CLI that is no shell (a
 /// prompt would be a command there).
-async fn check_target(bridge: &AppBridge, target: &RoutineTarget) -> Result<(), OpError> {
+pub(super) async fn check_target(bridge: &AppBridge, target: &RoutineTarget) -> Result<(), OpError> {
     match target {
         RoutineTarget::Agent { agent_ref, .. } => {
             let (_, permission) = agents::launch_of(bridge, agent_ref).await?;
@@ -358,7 +359,7 @@ impl AutomationToolBridge for AutomationTools {
     fn routine_no_update(&self, run_id: &str) -> BoxFuture<'static, Value> {
         let (ctx, run_id) = (self.ctx.clone(), run_id.to_string());
         Box::pin(async move {
-            let Some(ctx) = ctx.upgrade() else { return json!({ "error": "unimux is closing." }) };
+            let Some(ctx) = ctx.upgrade() else { return json!({ "error": CLOSING }) };
             match blocking(move || RoutineService::ensure(&ctx).no_update(&run_id)).await {
                 Ok(Ok(())) => json!({ "ok": true }),
                 Ok(Err(why)) => json!({ "error": why }),
@@ -367,9 +368,13 @@ impl AutomationToolBridge for AutomationTools {
         })
     }
 
-    /// No thread is started for a workflow step yet.
-    fn workflow_answer(&self, _run_id: &str, _step_id: &str, _values: Value) -> BoxFuture<'static, Value> {
-        Box::pin(async { json!({ "error": NOT_IMPLEMENTED }) })
+    fn workflow_answer(&self, run_id: &str, step_id: &str, values: Value) -> BoxFuture<'static, Value> {
+        let (ctx, run_id, step_id) = (self.ctx.clone(), run_id.to_string(), step_id.to_string());
+        Box::pin(async move {
+            let Some(ctx) = ctx.upgrade() else { return json!({ "error": CLOSING }) };
+            let answer = blocking(move || RoutineService::ensure(&ctx).workflows.answer(&run_id, &step_id, values)).await;
+            answer.unwrap_or_else(|error| json!({ "error": error.describe() }))
+        })
     }
 }
 

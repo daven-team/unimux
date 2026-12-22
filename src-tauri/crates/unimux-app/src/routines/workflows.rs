@@ -1,0 +1,508 @@
+//! The workflows ("Przepływy pracy") in the app: [`Workflows`] keeps them and runs them with the `WorkflowRunner` of
+//! `unimux-routines` over [`AppWorkflowDeps`].
+//!
+//! An agent does its steps of a run in one Agent mode thread, in the project's folder or, while an older run works there, in a
+//! worktree of the run. A step for a CLI is a new cell of the grid "Przepływy". The scripts need the user's consent
+//! ([`super::scripts`]), and only the window answers an approval.
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock, Weak};
+
+use futures::FutureExt;
+use futures::future::BoxFuture;
+use parking_lot::Mutex;
+use serde_json::{Value, json};
+use unimux_chat::{
+    AutomationOrigin, ChatService, ChatThread, SendMode, StartThreadRequest, ThreadId, ThreadStatus, TurnEnd, TurnOrigin,
+    TurnStatus, UserInput, Withdrawal,
+};
+use unimux_core::time::now_ms;
+use unimux_core::utf16::js_trim;
+use unimux_dashboard::model::RefreshFailKind;
+use unimux_ipc::Scope;
+use unimux_mcp::automation_tools::NOT_YOURS;
+use unimux_mcp::service::{AutomationService, model};
+use unimux_routines::{
+    NOT_RUNNING, PromptTarget, RunError, ScriptOutcomeView, ScriptRef, Step, Workflow, WorkflowDeps, WorkflowRunState,
+    WorkflowRunner, WorkflowStore, answer_format, parse_outputs,
+};
+
+use super::scripts::{self, ScriptOwner, forget_consent, run_check_script};
+use super::starts::{self, CellPrompt, chat_for, cli_of, send_to_cell, shown, title_at, why};
+use crate::chat_wiring::chat_if_running;
+use crate::context::AppContext;
+use crate::orchestration::worktrees::{HelperKind, helper_worktree};
+
+// Polish keys of `src/shared/orchestrationMessages.ts`.
+const NOT_FOUND: &str = "Nie ma tego przepływu pracy.";
+pub const BUSY: &str = "Ten przepływ pracy już działa.";
+const PAUSED: &str = "Automatyzacja jest wstrzymana.";
+const NO_AGENT: &str = "Agent tego kroku już nie istnieje.";
+const NO_PROFILE: &str = "Profil tego kroku już nie istnieje.";
+const NO_PROJECT: &str = "Projekt tego przepływu pracy już nie istnieje.";
+/// The name of the grid for the cells of workflows, in the language of the user.
+const GRID_NAME: &str = "Przepływy";
+
+const CLOSING: &str = "The app is closing.";
+const NO_TEAM: &str = "The team service is not running.";
+const NOT_VALUES: &str = "values must be an object with the answers by name.";
+const INCOMPLETE: &str = "The answers are not complete. Correct them and call workflow_answer again.";
+
+/// The CLIs whose own signals say that a turn is over. For the others "needs attention" is all there is to see of it.
+const SIGNALLING_CLIS: [&str; 2] = ["claude", "codex"];
+
+/// Where the runs are kept.
+pub fn runs_dir(ctx: &AppContext) -> PathBuf {
+    ctx.data_dir.join("automation").join("runs")
+}
+
+pub struct Workflows {
+    pub store: Arc<WorkflowStore>,
+    pub runner: Arc<WorkflowRunner>,
+    deps: Arc<AppWorkflowDeps>,
+}
+
+impl Workflows {
+    /// Reads the workflows and their runs.
+    pub fn new(ctx: &Arc<AppContext>) -> Workflows {
+        let store = Arc::new(WorkflowStore::open(ctx.data_dir.join("automation").join("workflows.json")));
+        if store.read_only() {
+            ctx.crash.warn("workflows: the file was written by a newer version or cannot be read");
+        }
+        let deps = Arc::new_cyclic(|me| AppWorkflowDeps {
+            me: me.clone(),
+            ctx: Arc::downgrade(ctx),
+            store: store.clone(),
+            runner: OnceLock::new(),
+            clock_offset_ms: ctx.overrides.clock_offset_ms.unwrap_or(0),
+            grids: tokio::sync::Mutex::default(),
+            turns: Mutex::default(),
+        });
+        let runner = WorkflowRunner::new(runs_dir(ctx), deps.clone());
+        let _ = deps.runner.set(Arc::downgrade(&runner));
+        Workflows { store, runner, deps }
+    }
+
+    /// [`WorkflowStore::save`]. A consent holds for the script of one step, so it ends with it.
+    pub fn save(&self, workflow: Workflow) -> Result<Workflow, String> {
+        let before = self.store.get(&workflow.id);
+        let saved = self.store.save(workflow)?;
+        if let Some(before) = before {
+            self.deps.forget_scripts(&before, &scripts_of(&saved.steps));
+        }
+        Ok(saved)
+    }
+
+    /// Removes a workflow with its runs. An open one is cancelled: nobody could answer its approval any more.
+    pub async fn remove(&self, id: &str) -> bool {
+        let Some(workflow) = self.store.get(id).filter(|_| self.store.remove(id)) else { return false };
+        for run in self.runner.runs(Some(id)).iter().filter(|run| run.is_open()) {
+            self.cancel(&run.run_id).await;
+        }
+        self.runner.forget(id);
+        self.deps.forget_scripts(&workflow, &BTreeMap::new());
+        true
+    }
+
+    /// Starts a run and answers its id at once; `workflows:run` tells how it goes on. `Err` is a Polish message key.
+    pub fn run(&self, id: &str, vars: BTreeMap<String, Value>) -> Result<String, String> {
+        let workflow = self.store.get(id).ok_or(NOT_FOUND)?;
+        if self.deps.paused() {
+            return Err(PAUSED.into());
+        }
+        let run_id = self.runner.begin(&workflow, vars).map_err(|error| match error {
+            RunError::Busy => BUSY.to_string(),
+            RunError::NotFound => NOT_FOUND.to_string(),
+            RunError::Invalid(key) => key,
+        })?;
+        let (runner, begun) = (self.runner.clone(), run_id.clone());
+        tauri::async_runtime::spawn(async move { runner.proceed(&begun).await });
+        Ok(run_id)
+    }
+
+    /// The decision of the user about an approval; false when the run does not wait for it.
+    pub async fn approve(&self, run_id: &str, step_id: &str, approve: bool, note: Option<String>) -> bool {
+        let note = note.filter(|note| !js_trim(note).is_empty());
+        self.runner.approve(run_id, step_id, approve, note).await
+    }
+
+    /// Ends an open run, and the turn an agent does for it.
+    pub async fn cancel(&self, run_id: &str) -> bool {
+        let cancelled = self.runner.cancel(run_id).await;
+        if cancelled {
+            self.deps.stop_turn(run_id).await;
+        }
+        cancelled
+    }
+
+    /// What the agent of a run is told about its answers.
+    pub fn answer(&self, run_id: &str, step_id: &str, values: Value) -> Value {
+        if self.runner.run(run_id).is_none() {
+            return json!({ "error": NOT_YOURS });
+        }
+        let Value::Object(values) = values else { return json!({ "error": NOT_VALUES }) };
+        match self.runner.answer(run_id, step_id, values) {
+            Ok(()) => json!({ "ok": true }),
+            Err(problems) if problems == [NOT_RUNNING] => json!({ "error": NOT_RUNNING }),
+            Err(problems) => json!({ "error": INCOMPLETE, "problems": problems }),
+        }
+    }
+
+    /// A turn in a thread of a run ended. Does not block.
+    pub fn turn_ended(&self, end: &TurnEnd) {
+        // Other turns are the user's own conversation.
+        if end.origin != TurnOrigin::Workflow {
+            return;
+        }
+        let turn = self.deps.turns.lock().remove(&end.thread.id);
+        if let Some(turn) = turn {
+            self.deps.finish(turn, end.last_text.clone(), end.status == TurnStatus::Completed);
+        }
+    }
+
+    /// Does not block.
+    pub fn status_changed(&self, thread: &ChatThread) {
+        if at_rest(thread) {
+            self.deps.look_for_turn(&thread.id);
+        }
+    }
+}
+
+/// The scripts of the steps by step id, the ones inside branches too.
+fn scripts_of(steps: &[Step]) -> BTreeMap<String, ScriptRef> {
+    let of = |step: &Step| match step {
+        Step::Script { id, script, .. } => BTreeMap::from([(id.clone(), script.clone())]),
+        Step::Branch { then_steps, else_steps, .. } => {
+            let mut both = scripts_of(then_steps);
+            both.extend(scripts_of(else_steps));
+            both
+        }
+        _ => BTreeMap::new(),
+    };
+    steps.iter().flat_map(of).collect()
+}
+
+/// No turn runs or starts, as far as the status tells.
+fn at_rest(thread: &ChatThread) -> bool {
+    matches!(thread.status, ThreadStatus::Idle | ThreadStatus::Stopped | ThreadStatus::Error)
+}
+
+/// The turn of a step that an agent has to do.
+#[derive(Debug, Clone)]
+struct SentTurn {
+    run_id: String,
+    step_id: String,
+    prompt: String,
+    /// The thread has the prompt.
+    arrived: bool,
+}
+
+impl SentTurn {
+    fn is(&self, other: &SentTurn) -> bool {
+        (&self.run_id, &self.step_id, &self.prompt) == (&other.run_id, &other.step_id, &other.prompt)
+    }
+}
+
+/// Holds the context weakly: the context owns the service.
+struct AppWorkflowDeps {
+    me: Weak<AppWorkflowDeps>,
+    ctx: Weak<AppContext>,
+    store: Arc<WorkflowStore>,
+    runner: OnceLock<Weak<WorkflowRunner>>,
+    clock_offset_ms: i64,
+    /// Held while a cell is added, so that runs of the same moment share a grid.
+    grids: tokio::sync::Mutex<()>,
+    /// The turns that did not end yet, by thread.
+    turns: Mutex<HashMap<ThreadId, SentTurn>>,
+}
+
+impl WorkflowDeps for AppWorkflowDeps {
+    fn now_ms(&self) -> i64 {
+        now_ms() + self.clock_offset_ms
+    }
+
+    fn start_prompt(&self, run: &WorkflowRunState, step: &Step, prompt: String) -> BoxFuture<'static, Result<String, String>> {
+        let (me, run, step) = (self.me.upgrade(), run.clone(), step.clone());
+        async move {
+            let started = me.ok_or(CLOSING)?.prompt(&run, &step, prompt).await;
+            started.map_err(|reason| of_a_step(&reason).to_string())
+        }
+        .boxed()
+    }
+
+    fn run_script(&self, run: &WorkflowRunState, script: &ScriptRef) -> BoxFuture<'static, ScriptOutcomeView> {
+        match (self.ctx.upgrade(), &run.current_step) {
+            (Some(ctx), Some(step_id)) => run_check_script(&ctx, self.script_owner(&run.workflow_id, step_id), script),
+            _ => async { scripts::failed(RefreshFailKind::Start, None) }.boxed(),
+        }
+    }
+
+    fn notify(&self, run: &WorkflowRunState, text: &str) {
+        let Some(ctx) = self.ctx.upgrade() else { return };
+        if let Some(os) = ctx.os.get() {
+            os.notice(&self.name_of(&run.workflow_id), text, Vec::new(), None, None);
+        }
+    }
+
+    fn changed(&self, run: &WorkflowRunState) {
+        if let Some(ctx) = self.ctx.upgrade() {
+            ctx.events.emit(Scope::Broadcast, "workflows:run", vec![json!(run)]);
+        }
+    }
+}
+
+/// The start of a routine speaks of the routine.
+fn of_a_step(reason: &str) -> &str {
+    match reason {
+        starts::NO_AGENT => NO_AGENT,
+        starts::NO_PROFILE => NO_PROFILE,
+        starts::NO_PROJECT => NO_PROJECT,
+        reason => shown(reason),
+    }
+}
+
+impl AppWorkflowDeps {
+    fn runner(&self) -> Option<Arc<WorkflowRunner>> {
+        self.runner.get()?.upgrade()
+    }
+
+    fn paused(&self) -> bool {
+        self.ctx.upgrade().is_none_or(|ctx| model::paused(&ctx.state.get()))
+    }
+
+    fn is_open(&self, run_id: &str) -> bool {
+        self.runner().and_then(|runner| runner.run(run_id)).is_some_and(|run| run.is_open())
+    }
+
+    fn name_of(&self, workflow_id: &str) -> String {
+        self.store.get(workflow_id).map(|workflow| workflow.name).unwrap_or_default()
+    }
+
+    fn script_owner(&self, workflow_id: &str, step_id: &str) -> ScriptOwner {
+        ScriptOwner::Workflow { id: format!("{workflow_id}:{step_id}"), name: self.name_of(workflow_id) }
+    }
+
+    /// Ends the consents of the scripts of `before` that are not in `now`.
+    fn forget_scripts(&self, before: &Workflow, now: &BTreeMap<String, ScriptRef>) {
+        let Some(ctx) = self.ctx.upgrade() else { return };
+        for (step_id, _) in scripts_of(&before.steps).iter().filter(|(id, script)| now.get(*id) != Some(script)) {
+            forget_consent(&ctx, &self.script_owner(&before.id, step_id));
+        }
+    }
+
+    async fn prompt(self: &Arc<Self>, run: &WorkflowRunState, step: &Step, prompt: String) -> Result<String, String> {
+        let ctx = self.ctx.upgrade().filter(|ctx| !ctx.lifecycle.is_quitting()).ok_or(CLOSING)?;
+        if self.paused() {
+            return Err(PAUSED.into());
+        }
+        let Step::Prompt { id, title, target, outputs, .. } = step else { return Err("This step has no prompt.".into()) };
+        match target {
+            PromptTarget::Agent { agent_ref } => {
+                let chat = chat_for(&ctx, agent_ref, &run.project_id).await?;
+                let earlier = run.thread_ids.get(agent_ref).map(|id| ThreadId(id.clone()));
+                let thread = match earlier.filter(|id| chat.thread(id).is_some_and(|thread| !thread.archived)) {
+                    Some(thread) => thread,
+                    None => self.new_thread(&ctx, &chat, run, id, agent_ref).await?,
+                };
+                let prompt = with_answer_hint(prompt, &run.run_id, id, outputs);
+                self.send(&chat, &thread, SentTurn { run_id: run.run_id.clone(), step_id: id.clone(), prompt, arrived: false })
+                    .await?;
+                Ok(thread.0)
+            }
+            PromptTarget::Cell { profile_id } => {
+                let team = crate::commands::mcp::automation().ok_or(NO_TEAM)?;
+                let name = if js_trim(title).is_empty() { self.name_of(&run.workflow_id) } else { title.clone() };
+                let cell_prompt = CellPrompt {
+                    project_id: &run.project_id,
+                    profile_id,
+                    // The step was sent before unimux was closed.
+                    last: run.thread_ids.get(id).and_then(|cell| cell.strip_prefix("cell:")),
+                    name: &name,
+                    grid: GRID_NAME,
+                    prompt: &prompt,
+                };
+                let sent = {
+                    let _one = self.grids.lock().await;
+                    send_to_cell(&ctx, &team, cell_prompt).await?
+                };
+                let cell = sent.strip_prefix("cell:").unwrap_or_default().to_string();
+                let precise = cli_of(&ctx.state.get(), profile_id).is_some_and(|cli| SIGNALLING_CLIS.contains(&cli.as_str()));
+                let (me, run_id, step_id) = (self.clone(), run.run_id.clone(), id.clone());
+                tauri::async_runtime::spawn(async move {
+                    let still = || me.is_open(&run_id);
+                    if let Some(ok) = cell_turn(&me.ctx, &team, &cell, &prompt, precise, still).await {
+                        me.finish(SentTurn { run_id, step_id, prompt, arrived: true }, None, ok);
+                    }
+                });
+                Ok(sent)
+            }
+        }
+    }
+
+    /// The thread in which `agent_ref` does its steps of the run.
+    async fn new_thread(
+        &self,
+        ctx: &Arc<AppContext>,
+        chat: &ChatService,
+        run: &WorkflowRunState,
+        step_id: &str,
+        agent_ref: &str,
+    ) -> Result<ThreadId, String> {
+        let cwd = run.worktree.clone().filter(|path| Path::new(path).is_dir());
+        let worktree = cwd.is_none()
+            && self.folder_is_taken(run)
+            && helper_worktree(ctx, HelperKind::ParallelWorkflowStep, agent_ref, &run.project_id).await;
+        let request = StartThreadRequest {
+            agent_ref: Some(agent_ref.into()),
+            project_id: run.project_id.clone(),
+            title: Some(title_at(&self.name_of(&run.workflow_id), self.now_ms())),
+            automation: Some(AutomationOrigin::Workflow { run_id: run.run_id.clone(), step_id: step_id.into() }),
+            cwd,
+            worktree,
+            ..StartThreadRequest::default()
+        };
+        let thread = chat.start(request).await.map_err(|error| why(&error))?;
+        if let (true, Some(made), Some(runner)) = (worktree, thread.worktree, self.runner()) {
+            runner.set_worktree(&run.run_id, Some(made.path));
+        }
+        Ok(thread.id)
+    }
+
+    /// Whether an older open run works in the folder of the project. The oldest one stays there, so a run never changes its
+    /// folder because another one begins.
+    fn folder_is_taken(&self, run: &WorkflowRunState) -> bool {
+        // The newest first.
+        let runs = self.runner().map(|runner| runner.runs(None)).unwrap_or_default();
+        let mut older = runs.iter().skip_while(|other| other.run_id != run.run_id).skip(1);
+        older.any(|other| other.project_id == run.project_id && other.is_open() && other.worktree.is_none())
+    }
+
+    // ---- the turns of the threads ----
+
+    async fn send(self: &Arc<Self>, chat: &ChatService, thread: &ThreadId, turn: SentTurn) -> Result<(), String> {
+        self.turns.lock().insert(thread.clone(), turn.clone());
+        let input = UserInput { text: turn.prompt.clone(), attachments: Vec::new() };
+        if let Err(error) = chat.send_as(thread, input, SendMode::Queue, TurnOrigin::Workflow).await {
+            self.take(thread, &turn);
+            return Err(why(&error));
+        }
+        if let Some(sent) = self.turns.lock().get_mut(thread).filter(|sent| sent.is(&turn)) {
+            sent.arrived = true;
+        }
+        if chat.thread(thread).is_none_or(|thread| at_rest(&thread)) {
+            // The session may have ended before the turn was marked.
+            self.look_for_turn(thread);
+        }
+        if !self.is_open(&turn.run_id) {
+            self.stop_turn(&turn.run_id).await;
+        }
+        Ok(())
+    }
+
+    /// Takes a turn out unless somebody else did.
+    fn take(&self, thread: &ThreadId, turn: &SentTurn) -> bool {
+        let mut turns = self.turns.lock();
+        let there = turns.get(thread).is_some_and(|sent| sent.is(turn));
+        if there {
+            turns.remove(thread);
+        }
+        there
+    }
+
+    /// A thread at rest may never begin the turn it was sent: its session did not start or was stopped. The step has failed
+    /// then.
+    fn look_for_turn(&self, thread: &ThreadId) {
+        let turn = self.turns.lock().get(thread).filter(|turn| turn.arrived).cloned();
+        let (Some(turn), Some(me)) = (turn, self.me.upgrade()) else { return };
+        let thread = thread.clone();
+        tauri::async_runtime::spawn(async move {
+            let ctx = me.ctx.upgrade().filter(|ctx| !ctx.lifecycle.is_quitting());
+            let Some(chat) = ctx.and_then(|ctx| chat_if_running(&ctx)) else { return };
+            let reason = match chat.withdraw(&thread, turn.prompt.clone()).await {
+                Ok(Withdrawal::Busy) => return,
+                Ok(Withdrawal::Gone { reason }) => reason,
+                Err(error) => Some(why(&error)),
+            };
+            // A turn that has just ended was taken out by its end.
+            if me.take(&thread, &turn) {
+                me.finish(turn, reason, false);
+            }
+        });
+    }
+
+    /// Stops the turn an agent does for a run that ended.
+    async fn stop_turn(&self, run_id: &str) {
+        let found = self.turns.lock().iter().find(|(_, turn)| turn.run_id == run_id).map(|(id, turn)| (id.clone(), turn.clone()));
+        let chat = self.ctx.upgrade().and_then(|ctx| chat_if_running(&ctx));
+        let (Some((thread, turn)), Some(chat)) = (found, chat) else { return };
+        if self.take(&thread, &turn) && matches!(chat.withdraw(&thread, turn.prompt).await, Ok(Withdrawal::Busy)) {
+            let _ = chat.interrupt(&thread).await;
+        }
+    }
+
+    /// Tells the runner, which writes files and starts the next step.
+    fn finish(&self, turn: SentTurn, last_text: Option<String>, ok: bool) {
+        if let Some(runner) = self.runner() {
+            tauri::async_runtime::spawn(async move { runner.turn_finished(&turn.run_id, &turn.step_id, last_text, ok).await });
+        }
+    }
+}
+
+/// Tells the agent how to give the answers of the step.
+fn with_answer_hint(prompt: String, run_id: &str, step_id: &str, outputs: &str) -> String {
+    let outputs = parse_outputs(outputs).unwrap_or_default();
+    if outputs.is_empty() {
+        return prompt;
+    }
+    format!(
+        "{prompt}\n\nThis is a step of a workflow. When its work is done, give these answers with the unimux tool \
+         workflow_answer (runId \"{run_id}\", stepId \"{step_id}\", values by name):\n{}\nWithout that tool, end your reply with \
+         these lines, each with its value after the colon.",
+        answer_format(&outputs)
+    )
+}
+
+/// Waits until the CLI in a cell has done `prompt`: true, or false when it ended or its cell was closed before. `None` when
+/// nobody waits for it any more (`still`) or unimux is closing. `precise`: the CLI says itself when a turn is over.
+async fn cell_turn(
+    ctx: &Weak<AppContext>,
+    team: &AutomationService,
+    cell: &str,
+    prompt: &str,
+    precise: bool,
+    still: impl Fn() -> bool,
+) -> Option<bool> {
+    let mut changed = team.statuses.subscribe();
+    let mut worked = false;
+    loop {
+        changed.borrow_and_update();
+        if !still() {
+            return None;
+        }
+        let ctx = ctx.upgrade().filter(|ctx| !ctx.lifecycle.is_quitting())?;
+        let Some((_, _, found)) = model::find(&ctx.state.get(), cell) else { return Some(false) };
+        drop(ctx);
+        match team.statuses.get(cell).as_deref() {
+            Some("exited") => return Some(false),
+            Some("working") => worked = true,
+            // The end of something before the prompt.
+            Some("ready" | "needs_attention") if waits_for(&found, prompt) => worked = false,
+            Some("ready") if worked => return Some(true),
+            Some("needs_attention") if worked && !precise => return Some(true),
+            _ => {}
+        }
+        changed.changed().await.ok()?;
+    }
+}
+
+/// Whether the prompt is still to be given to the CLI of the cell.
+fn waits_for(cell: &Value, prompt: &str) -> bool {
+    let queued = cell.pointer("/promptQueue/items").and_then(Value::as_array).into_iter().flatten();
+    let mut texts = queued.filter_map(|item| model::text(item, "text")).chain(model::text(cell, "startupPrompt"));
+    texts.any(|text| text.contains(prompt))
+}
+
+#[cfg(test)]
+#[path = "workflows_tests.rs"]
+mod tests;

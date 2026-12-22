@@ -12,9 +12,8 @@ use unimux_ipc::{Call, Caller, Contract, Guard, Reply, Router, RouterBuilder};
 use unimux_mcp::automation_tools::AutomationToolBridge;
 use unimux_mcp::service::{AutomationDeps, AutomationService, model};
 use unimux_providers::AgentTransport;
-use unimux_routines::CellMode;
 
-use super::starts::{StartedRun, send_to_cell};
+use super::starts::{CellPrompt, GRID_NAME, send_to_cell};
 use super::*;
 use crate::chat_wiring::tests::{TestContext, test_context_with};
 use crate::dashboard::tests::wait_for;
@@ -30,7 +29,7 @@ fn context(features: &str) -> TestContext {
     test_context_with(DevOverrides { features: Some(features.into()), ..DevOverrides::default() }, state())
 }
 
-fn agent_target() -> Value {
+pub(super) fn agent_target() -> Value {
     json!({ "kind": "agent", "agentRef": "builtin:claude", "projectId": "p" })
 }
 
@@ -40,7 +39,7 @@ fn routine(target: Value) -> Value {
         "schedule": { "kind": "daily", "time": "08:00" } })
 }
 
-fn saved(service: &RoutineService, target: Value) -> Routine {
+pub(super) fn saved(service: &RoutineService, target: Value) -> Routine {
     service.save(serde_json::from_value(routine(target)).unwrap()).unwrap()
 }
 
@@ -51,14 +50,14 @@ impl Guard for Open {
     }
 }
 
-fn router(ctx: &Arc<AppContext>) -> Router {
+pub(super) fn router(ctx: &Arc<AppContext>) -> Router {
     let mut builder = RouterBuilder::new(Contract::embedded());
     crate::commands::routines::register(&mut builder, ctx);
     assert!(builder.errors().is_empty(), "{:?}", builder.errors());
     builder.build(Arc::new(Open))
 }
 
-async fn invoke(router: &Router, channel: &str, args: Vec<Value>) -> Value {
+pub(super) async fn invoke(router: &Router, channel: &str, args: Vec<Value>) -> Value {
     let caller = Caller::new("main", "http://tauri.localhost/index.html");
     match router.invoke(Call::new(channel, caller, args)).await.unwrap() {
         Reply::Json(v) => v,
@@ -117,19 +116,19 @@ async fn the_service_follows_the_switch_of_the_settings() {
     assert!(service.engine.history(&answer.id).is_empty());
 }
 
-struct Lab {
-    ctx: TestContext,
-    chat: Arc<ChatService>,
-    service: Arc<RoutineService>,
+pub(super) struct Lab {
+    pub(super) ctx: TestContext,
+    pub(super) chat: Arc<ChatService>,
+    pub(super) service: Arc<RoutineService>,
 }
 
 /// A routine service over scripted providers.
-fn lab(features: &str) -> (Lab, Arc<ScriptedFactory>) {
+pub(super) fn lab(features: &str) -> (Lab, Arc<ScriptedFactory>) {
     let factory = ScriptedFactory::new(AdapterCaps::all());
     (lab_with(features, factory.clone()), factory)
 }
 
-fn lab_with(features: &str, factory: Arc<dyn AdapterFactory>) -> Lab {
+pub(super) fn lab_with(features: &str, factory: Arc<dyn AdapterFactory>) -> Lab {
     let ctx = context(features);
     let deps = Arc::new(FakeDeps::default().with_project_root("p", "C:/work/p"));
     let chat = ChatService::with_factory(deps, ctx.data_dir.clone(), factory);
@@ -213,7 +212,7 @@ async fn no_update_only_for_its_own_run() {
 }
 
 /// A provider whose sessions never start.
-struct NoSession;
+pub(super) struct NoSession;
 
 impl AdapterFactory for NoSession {
     fn create(&self, _: AgentTransport, _: &AdapterContext) -> Result<Box<dyn ProviderAdapter>, ChatError> {
@@ -270,7 +269,7 @@ async fn an_agent_needs_agent_mode_and_its_definition() {
     assert_eq!(on.service.engine.run_now(&routine.id).await, Err("Projekt tego zadania już nie istnieje.".into()));
 }
 
-struct NoDeps;
+pub(super) struct NoDeps;
 impl AutomationDeps for NoDeps {
     fn create_worktree(&self, _: &str, _: &str) -> BoxFuture<'static, Result<Value, String>> {
         async { Err("no".into()) }.boxed()
@@ -289,15 +288,15 @@ async fn a_cell_is_used_again_only_while_it_works() {
     let (lab, _) = lab("agentMode=off");
     let team =
         AutomationService::new(lab.ctx.state.clone(), Arc::new(NoDeps), Arc::new(now_ms), Arc::new(|f| drop(tokio::spawn(f))));
-    let target = json!({ "kind": "cell", "projectId": "p", "profileId": "claude", "cellMode": "reuse" });
-    let routine = saved(&lab.service, target);
-    let send = async |mode: CellMode, last: Option<&str>, prompt: &str| {
-        let run = StartedRun { routine: Routine { cell_id: last.map(Into::into), ..routine.clone() }, run_id: "r".into() };
-        send_to_cell(&lab.ctx, &team, "p", "claude", mode, prompt, &run).await.map(|id| id.replace("cell:", ""))
+    let to_claude =
+        CellPrompt { project_id: "p", profile_id: "claude", last: None, name: "Report", grid: GRID_NAME, prompt: "x" };
+    let send = async |last: Option<&str>, prompt: &str| {
+        let prompt = CellPrompt { last, prompt, ..to_claude };
+        send_to_cell(&lab.ctx, &team, prompt).await.map(|id| id.replace("cell:", ""))
     };
     let cell = |id: &str| model::find(&lab.ctx.state.get(), id).unwrap();
 
-    let first = send(CellMode::Reuse, None, "One").await.unwrap();
+    let first = send(None, "One").await.unwrap();
     let (project, grid, made) = cell(&first);
     assert_eq!((&grid["name"], &made["name"], &made["profileId"]), (&json!("Schedule"), &json!("Report"), &json!("claude")));
     assert_eq!(made["startupPrompt"], json!("One"));
@@ -305,19 +304,18 @@ async fn a_cell_is_used_again_only_while_it_works() {
 
     // It works: the prompt waits in its queue.
     lab.ctx.cells.set_alive(&first, true);
-    assert_eq!(send(CellMode::Reuse, Some(&first), "Two").await.unwrap(), first);
+    assert_eq!(send(Some(&first), "Two").await.unwrap(), first);
     assert_eq!(cell(&first).2["promptQueue"]["items"][0]["text"], json!("Two"));
-    let long = send(CellMode::Reuse, Some(&first), &"x".repeat(20_001)).await;
+    let long = send(Some(&first), &"x".repeat(20_001)).await;
     assert!(long.unwrap_err().starts_with("Polecenie jest za długie"));
 
-    // A new cell on request, and when the last one ended; all in one grid.
-    let second = send(CellMode::New, Some(&first), "Three").await.unwrap();
+    // A new cell without a last one, and when that ended; all in one grid.
+    let second = send(None, "Three").await.unwrap();
     lab.ctx.cells.set_alive(&first, false);
-    let third = send(CellMode::Reuse, Some(&first), "Four").await.unwrap();
+    let third = send(Some(&first), "Four").await.unwrap();
     assert!(first != second && second != third && first != third);
     assert_eq!(cell(&third).1["cells"].as_array().unwrap().len(), 3);
 
-    let run = StartedRun { routine: routine.clone(), run_id: "r".into() };
-    let gone = send_to_cell(&lab.ctx, &team, "p", "gone", CellMode::New, "x", &run).await;
+    let gone = send_to_cell(&lab.ctx, &team, CellPrompt { profile_id: "gone", ..to_claude }).await;
     assert_eq!(gone, Err("Profil tego zadania już nie istnieje.".into()));
 }

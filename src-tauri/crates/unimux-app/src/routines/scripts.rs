@@ -27,8 +27,7 @@ pub enum ScriptOwner {
         id: String,
         name: String,
     },
-    /// `id` is `<runId>:<stepId>`.
-    #[allow(dead_code, reason = "the script steps of the workflows (OR-4.3)")]
+    /// `id` is `<workflowId>:<stepId>`: the user allows a script for every run of the workflow, not for one.
     Workflow {
         id: String,
         name: String,
@@ -65,6 +64,15 @@ pub fn run_check_script(ctx: &Arc<AppContext>, owner: ScriptOwner, script: &Scri
         }
     }
     .boxed()
+}
+
+/// The consent of an owner whose script is gone or another one ends.
+pub fn forget_consent(ctx: &Arc<AppContext>, owner: &ScriptOwner) {
+    if let Some(dashboard) = DashboardService::get_or_start(ctx)
+        && let Err(error) = dashboard.forget_subject(&owner.subject())
+    {
+        ctx.crash.warn(&format!("routines: could not save that a consent ended: {error}"));
+    }
 }
 
 pub fn failed(kind: RefreshFailKind, message: Option<String>) -> ScriptOutcomeView {

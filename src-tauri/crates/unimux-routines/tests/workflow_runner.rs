@@ -293,6 +293,26 @@ async fn cancel_ends_a_waiting_run() {
     assert!(!r.approve(&id, "a", true, None).await);
 }
 
+/// A caller gets the id of the run at once, and the first step only follows.
+#[tokio::test]
+async fn a_run_begins_before_its_first_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let (r, d) = runner_in(dir.path());
+    assert!(!WorkflowRunner::left_open(dir.path()));
+    let id = r.begin(&wf(vec![notify("n", "x")]), vars(&[])).unwrap();
+    assert!(d.notifications().is_empty() && WorkflowRunner::left_open(dir.path()));
+    r.proceed(&id).await;
+    assert_eq!((d.notifications().len(), r.runs(None)[0].status), (1, RunState::Completed));
+    assert!(!WorkflowRunner::left_open(dir.path()));
+    // Cancelled in between.
+    let id = r.begin(&wf(vec![notify("n", "x")]), vars(&[])).unwrap();
+    assert!(r.cancel(&id).await);
+    r.proceed(&id).await;
+    assert_eq!((d.notifications().len(), r.runs(None)[0].status), (1, RunState::Cancelled));
+    r.forget("w");
+    assert!(r.runs(None).is_empty() && dir.path().read_dir().unwrap().next().is_none());
+}
+
 #[tokio::test]
 async fn the_state_is_on_disk_before_every_side_effect() {
     let (r, d) = runner();

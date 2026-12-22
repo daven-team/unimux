@@ -1090,9 +1090,9 @@ async fn a_thread_may_ask_about_a_write_of_a_megabyte_and_a_cell_keeps_its_body_
     assert_eq!(srv.post(&srv.issue(WORKER), write(MAX_BODY)).await.status, 413);
 }
 
-// ---------- 1.3.0: the tools of a routine's run ----------
+// ---------- 1.3.0: the tools of the runs of routines and workflows ----------
 
-/// Notes the runs it was told about.
+/// Notes the runs it was told about, with the answers of a workflow step.
 #[derive(Clone, Default)]
 struct Runs(Arc<Mutex<Vec<String>>>);
 
@@ -1101,9 +1101,14 @@ impl unimux_mcp::automation_tools::AutomationToolBridge for Runs {
         self.0.lock().push(run_id.to_string());
         Box::pin(async { json!({ "ok": true }) })
     }
-    fn workflow_answer(&self, _: &str, _: &str, _: Value) -> unimux_mcp::tools::BoxFuture<'static, Value> {
-        unreachable!()
+    fn workflow_answer(&self, run_id: &str, step_id: &str, values: Value) -> unimux_mcp::tools::BoxFuture<'static, Value> {
+        self.0.lock().push(format!("{run_id} {step_id} {values}"));
+        Box::pin(async { json!({ "ok": true }) })
     }
+}
+
+fn answer(r: &support::http::Res) -> Value {
+    serde_json::from_str(r.json()["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
 }
 
 fn listed(r: &support::http::Res) -> Vec<Value> {
@@ -1136,13 +1141,40 @@ async fn only_the_token_of_a_run_ends_that_run_without_news() {
         assert!(r.text.contains("Unknown tool: routine_no_update"), "{}", r.text);
     }
 
-    let answer = |r: &support::http::Res| -> Value {
-        serde_json::from_str(r.json()["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
-    };
     for args in [json!({ "runId": "run-2" }), json!({})] {
         assert_eq!(answer(&srv.post(&run, end(5, args)).await), json!({ "error": "This run is not yours." }));
     }
     assert!(runs.0.lock().is_empty());
     assert_eq!(answer(&srv.post(&run, end(6, json!({ "runId": "run-1" }))).await), json!({ "ok": true }));
     assert_eq!(*runs.0.lock(), ["run-1"]);
+}
+
+#[tokio::test]
+async fn only_the_token_of_a_workflow_run_answers_its_steps() {
+    use unimux_mcp::approval::thread_key;
+    use unimux_mcp::catalog::{McpClientKind, TokenPurpose};
+    let srv = Srv::start(quick()).await;
+    let runs = Runs::default();
+    srv.server.set_automation_tools(Arc::new(runs.clone()));
+    let step = TokenPurpose::WorkflowStep { run_id: "run-1".into(), step_id: "a".into() };
+    let step = srv.server.issue_token_to(&thread_key("t1"), McpClientKind::Claude, step);
+    let routine = TokenPurpose::Routine { routine_id: "r".into(), run_id: "run-1".into() };
+    let routine = srv.server.issue_token_to(&thread_key("t2"), McpClientKind::Claude, routine);
+
+    let names = |tools: &[Value]| tools.iter().map(|t| t["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let tools = listed(&srv.post(&step, tools_list(1)).await);
+    let tool = tools.iter().find(|t| t["name"] == "workflow_answer").unwrap();
+    assert_eq!(tool["inputSchema"]["properties"]["runId"]["enum"], json!(["run-1"]));
+    assert!(!names(&tools).contains(&"routine_no_update".into()));
+    assert!(!names(&listed(&srv.post(&routine, tools_list(2)).await)).contains(&"workflow_answer".into()));
+
+    let give =
+        |id: u64, run: &str| call(id, "workflow_answer", json!({ "runId": run, "stepId": "b", "values": { "risk": "low" } }));
+    let r = srv.post(&routine, give(3, "run-1")).await;
+    assert!(r.text.contains("Unknown tool: workflow_answer"), "{}", r.text);
+    assert_eq!(answer(&srv.post(&step, give(4, "run-2")).await), json!({ "error": "This run is not yours." }));
+    assert!(runs.0.lock().is_empty());
+    // A later step of the run in the same thread: the app knows which one runs.
+    assert_eq!(answer(&srv.post(&step, give(5, "run-1")).await), json!({ "ok": true }));
+    assert_eq!(*runs.0.lock(), [r#"run-1 b {"risk":"low"}"#]);
 }

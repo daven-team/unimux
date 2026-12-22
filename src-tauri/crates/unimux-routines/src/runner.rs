@@ -32,7 +32,8 @@ const NOT_SAVED: &str = "Nie udało się zapisać stanu przepływu pracy.";
 
 // What agents read stays English.
 const RESTARTED: &str = "unimux was restarted; finish this step.";
-const NOT_RUNNING: &str = "This step is not running.";
+/// What [`WorkflowRunner::answer`] says when the run does not wait for the step.
+pub const NOT_RUNNING: &str = "This step is not running.";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -162,8 +163,20 @@ impl WorkflowRunner {
         Arc::new(WorkflowRunner { dir: runs_dir, deps, runs: Mutex::new(runs), announcing: Mutex::new(()) })
     }
 
+    /// Whether the folder has runs that [`WorkflowRunner::resume_all`] would go on with.
+    pub fn left_open(runs_dir: &Path) -> bool {
+        load(runs_dir).iter().any(|run| run.is_open() && !run.read_only)
+    }
+
     /// Runs the workflow up to the first step that waits, and answers the id of the run.
     pub async fn start(&self, wf: &Workflow, vars: BTreeMap<String, Value>) -> Result<String, RunError> {
+        let run_id = self.begin(wf, vars)?;
+        self.proceed(&run_id).await;
+        Ok(run_id)
+    }
+
+    /// Notes a new run and answers its id. Nothing of it is done before [`WorkflowRunner::proceed`].
+    pub fn begin(&self, wf: &Workflow, vars: BTreeMap<String, Value>) -> Result<String, RunError> {
         validate_workflow(wf).map_err(RunError::Invalid)?;
         let run_id = uuid::Uuid::new_v4().to_string();
         let state = WorkflowRunState {
@@ -186,8 +199,6 @@ impl WorkflowRunner {
             worktree: None,
             read_only: false,
         };
-        let gate = Arc::new(tokio::sync::Mutex::new(()));
-        let _held = gate.lock().await;
         {
             let mut runs = self.runs.lock();
             self.save_unsaved(&mut runs);
@@ -195,11 +206,17 @@ impl WorkflowRunner {
                 return Err(RunError::Busy);
             }
             self.save(&state).map_err(|_| RunError::Invalid(NOT_SAVED.into()))?;
-            runs.push(Entry { state, gate: gate.clone(), interrupted: false, unsaved: false });
+            runs.push(Entry { state, gate: Arc::default(), interrupted: false, unsaved: false });
         }
         self.announce(&run_id);
-        self.drive(&run_id, Effect::None).await;
         Ok(run_id)
+    }
+
+    /// Goes with a run that [`WorkflowRunner::begin`] noted up to the first step that waits.
+    pub async fn proceed(&self, run_id: &str) {
+        let Some(gate) = self.gate(run_id) else { return };
+        let _held = gate.lock().await;
+        self.drive(run_id, Effect::None).await;
     }
 
     /// Goes on with the runs that the end of the last unimux process interrupted. A lost turn is sent again once; an approval
@@ -236,7 +253,8 @@ impl WorkflowRunner {
         }
     }
 
-    /// The turn of a prompt step ended; `ok` is false when it failed or was interrupted.
+    /// The turn of a prompt step ended with the last message of the agent; `ok` is false when it failed or was interrupted,
+    /// and then the text says why.
     pub async fn turn_finished(&self, run_id: &str, step_id: &str, last_text: Option<String>, ok: bool) {
         let Some(gate) = self.gate(run_id) else { return };
         let _held = gate.lock().await;
@@ -302,6 +320,11 @@ impl WorkflowRunner {
             })
         });
         cancelled.is_some()
+    }
+
+    /// Drops the finished runs of a workflow that was removed.
+    pub fn forget(&self, workflow_id: &str) {
+        self.forget_old(&mut self.runs.lock(), workflow_id, 0);
     }
 
     /// Notes the folder a run works in instead of the project's; [`WorkflowDeps::start_prompt`] may call it.
@@ -381,7 +404,7 @@ impl WorkflowRunner {
             }
             if !run.is_open() {
                 let workflow_id = run.workflow_id.clone();
-                self.forget_old(&mut runs, &workflow_id);
+                self.forget_old(&mut runs, &workflow_id, KEPT_RUNS);
             }
             result
         };
@@ -417,12 +440,12 @@ impl WorkflowRunner {
         self.dir.join(format!("{run_id}.json"))
     }
 
-    fn forget_old(&self, runs: &mut Vec<Entry>, workflow_id: &str) {
+    fn forget_old(&self, runs: &mut Vec<Entry>, workflow_id: &str, kept: usize) {
         let finished = |entry: &Entry| {
             let run = &entry.state;
             run.workflow_id == workflow_id && !run.is_open() && !run.read_only
         };
-        let mut surplus = runs.iter().filter(|entry| finished(entry)).count().saturating_sub(KEPT_RUNS);
+        let mut surplus = runs.iter().filter(|entry| finished(entry)).count().saturating_sub(kept);
         runs.retain(|entry| {
             let old = surplus > 0 && finished(entry);
             if old {
@@ -442,7 +465,7 @@ impl WorkflowRunner {
         }
     }
 
-    fn run(&self, run_id: &str) -> Option<WorkflowRunState> {
+    pub fn run(&self, run_id: &str) -> Option<WorkflowRunState> {
         self.runs.lock().iter().map(|entry| &entry.state).find(|run| run.run_id == run_id).cloned()
     }
 
@@ -553,7 +576,7 @@ impl WorkflowRunState {
 
     fn end_turn(&mut self, last_text: &str, ok: bool, now: i64) -> Effect {
         if !ok {
-            self.fail(TURN_FAILED, None, now);
+            self.fail(TURN_FAILED, Some(last_text.to_string()).filter(|text| !js_trim(text).is_empty()), now);
             return Effect::None;
         }
         let outputs = self.outputs();

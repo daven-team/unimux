@@ -751,7 +751,7 @@ impl CatalogVariant {
 pub const DIRECT_GROUPS_CODEX: &[&str] = &["projects", "grids", "library", "usage"];
 /// The groups a Claude agent finds behind `unimux_more`: those that do not fit the token budget (spec 3.9, at most 15 % over
 /// 1.2.8; the test `catalog_variants_fit_the_budget`). A new group belongs here unless the budget holds with it listed.
-pub static CLAUDE_DEFERRED_GROUPS: &[&str] = &["mcpServers", "skills", "threads", "agents", "dashboard", "routines"];
+pub static CLAUDE_DEFERRED_GROUPS: &[&str] = &["mcpServers", "skills", "threads", "agents", "dashboard", "routines", "workflows"];
 /// 1.2.8 groups that stay callable and are in no variant: `library` does their work.
 const ALIAS_GROUPS: &[&str] = &["notes"];
 

@@ -48,7 +48,9 @@ use body::{Release, Resp, empty, json_error};
 use tasks::TaskEntry;
 
 use crate::approval::{APPROVAL_TOOL, thread_of};
-use crate::automation_tools::{AutomationToolBridge, NOT_YOURS, ROUTINE_NO_UPDATE_TOOL, routine_no_update_of};
+use crate::automation_tools::{
+    AutomationToolBridge, NOT_YOURS, ROUTINE_NO_UPDATE_TOOL, WORKFLOW_ANSWER_TOOL, routine_no_update_of, workflow_answer_of,
+};
 use crate::catalog::{McpClientKind, TokenPurpose};
 use crate::elicit::{ElicitAnswer, elicit_answer};
 use crate::jsonrpc::{
@@ -1062,11 +1064,39 @@ pub(crate) struct ReqCtx {
     purpose: TokenPurpose,
 }
 
+/// The one tool that only the threads of an automation's run have.
+struct RunTool<'a> {
+    name: &'static str,
+    run_id: &'a str,
+    bridge: &'a dyn AutomationToolBridge,
+}
+
+impl RunTool<'_> {
+    fn def(&self) -> Value {
+        if self.name == WORKFLOW_ANSWER_TOOL { workflow_answer_of(self.run_id) } else { routine_no_update_of(self.run_id) }
+    }
+
+    async fn call(&self, args: &Value) -> Value {
+        if args["runId"] != self.run_id {
+            return json!({ "error": NOT_YOURS });
+        }
+        if self.name == ROUTINE_NO_UPDATE_TOOL {
+            return self.bridge.routine_no_update(self.run_id).await;
+        }
+        let step = args["stepId"].as_str().unwrap_or_default();
+        self.bridge.workflow_answer(self.run_id, step, args["values"].clone()).await
+    }
+}
+
 impl ReqCtx {
-    /// The routine's run the token was issued for, with the app's side of its tool.
-    fn routine_run(&self) -> Option<(&dyn AutomationToolBridge, &str)> {
-        let TokenPurpose::Routine { run_id, .. } = &self.purpose else { return None };
-        Some((&**self.shared.automation.get()?, run_id))
+    /// The tool of the run the token was issued for, by its name.
+    fn run_tool(&self) -> Option<RunTool<'_>> {
+        let (name, run_id) = match &self.purpose {
+            TokenPurpose::Routine { run_id, .. } => (ROUTINE_NO_UPDATE_TOOL, run_id),
+            TokenPurpose::WorkflowStep { run_id, .. } => (WORKFLOW_ANSWER_TOOL, run_id),
+            TokenPurpose::Cell { .. } | TokenPurpose::Thread { .. } => return None,
+        };
+        Some(RunTool { name, run_id, bridge: &**self.shared.automation.get()? })
     }
     fn live(&self) -> bool {
         self.shared.inner.lock().live(&self.token, &self.cell)
@@ -1110,7 +1140,7 @@ async fn dispatch(ctx: &Arc<ReqCtx>, m: Value, out: Option<mpsc::UnboundedSender
         "ping" => result(&id, json!({})),
         "tools/list" => {
             let mut tools = host.tools_for(&ctx.cell, ctx.client);
-            tools.extend(ctx.routine_run().map(|(_, run_id)| routine_no_update_of(run_id)));
+            tools.extend(ctx.run_tool().map(|tool| tool.def()));
             ctx.shared.seen_if_live(&ctx.token, &ctx.cell);
             result(&id, json!({ "tools": tools }))
         }
@@ -1208,9 +1238,8 @@ async fn tools_call(
         progress_every: ctx.shared.cfg.progress_every,
         task: false,
     };
-    let outcome = match ctx.routine_run().filter(|_| name == ROUTINE_NO_UPDATE_TOOL) {
-        Some((bridge, run_id)) if params["arguments"]["runId"] == run_id => Ok(bridge.routine_no_update(run_id).await),
-        Some(_) => Ok(json!({ "error": NOT_YOURS })),
+    let outcome = match ctx.run_tool().filter(|tool| tool.name == name) {
+        Some(tool) => Ok(tool.call(&params["arguments"]).await),
         None => ctx.shared.host.clone().call(name.clone(), args, call).await,
     };
     match call_outcome(&ctx.shared, &ctx.token, &ctx.cell, &name, outcome, true) {

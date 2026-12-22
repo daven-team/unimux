@@ -1,0 +1,254 @@
+//! `workflows`: the workflows of the caller's project and their runs, over [`RoutineService`] like the Workflows page. The user
+//! agrees to a new workflow with every step of it in front of them. An approval is only the user's to answer, so nothing here
+//! does; the scripts of the steps ask the user themselves when they run.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use serde::Deserialize;
+use serde_json::{Value, json};
+use unimux_catalog::CatalogStore;
+use unimux_core::i18n::translate;
+use unimux_mcp::{AppCall, ConfirmText, OpError};
+use unimux_routines::{
+    CellMode, PromptTarget, RoutineTarget, RunState, Step, Trigger, Workflow, WorkflowRunState, validate_workflow,
+};
+
+use super::routines::{OFF, arg, blocking, check_target, english, own_project, project_of, service_of};
+use super::{AppBridge, not_implemented};
+use crate::routines::{RoutineService, routines_on, shown};
+
+const BAD_TRIGGER: &str = "trigger must be manual, routine:<routineId> or wait:<name>.";
+const NO_STEPS: &str = "Give at least one step.";
+const USERS_TURN: &str = "The run waits for the user, who answers the approval in unimux.";
+
+pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError> {
+    let project = own_project(&bridge, &call).await?;
+    let service = service_of(&bridge).await?;
+    let on = routines_on(&bridge.state());
+    match call.action.as_str() {
+        "list" => {
+            let own = service.workflows.store.list(Some(&project));
+            let mut answer = json!({ "workflows": own.iter().map(|w| view(&service, w)).collect::<Vec<_>>() });
+            if !on && own.iter().any(|w| w.trigger != Trigger::Manual) {
+                answer["note"] = json!(OFF);
+            }
+            Ok(answer)
+        }
+        "status" => {
+            let id = arg(&call, "runId").unwrap_or_default();
+            let run = service.workflows.runner.run(id).filter(|run| run.project_id == project);
+            let run = run.ok_or_else(|| OpError::message(format!("Run not found: {id}. Run IDs come from run and list.")))?;
+            Ok(status_of(&run))
+        }
+        "run" => {
+            let workflow = existing(&service, &call, &project)?;
+            let vars = vars_of(&call, &workflow)?;
+            let started = blocking(move || service.workflows.run(&workflow.id, vars)).await?;
+            let run_id = started.map_err(|key| english(&key))?;
+            Ok(json!({ "runId": run_id, "note": "It goes on by itself; status {runId} tells how far it is." }))
+        }
+        "create" => {
+            let draft = drafted(&bridge, &service, &call, &project).await?;
+            let saved = blocking(move || service.workflows.save(draft)).await?.map_err(|key| english(&key))?;
+            let mut answer = json!({ "workflowId": saved.id });
+            if !on && saved.trigger != Trigger::Manual {
+                answer["note"] = json!(OFF);
+            }
+            Ok(answer)
+        }
+        _ => Err(not_implemented()),
+    }
+}
+
+/// The question shows the whole workflow. What cannot be saved is refused before the user is asked; the Activity entry of a run
+/// names the workflow.
+pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> Result<ConfirmText, OpError> {
+    let project = own_project(bridge, call).await?;
+    let service = service_of(bridge).await?;
+    if call.action != "create" {
+        return Ok(ConfirmText { target: existing(&service, call, &project)?.name, ..text });
+    }
+    let draft = drafted(bridge, &service, call, &project).await?;
+    let diff = CatalogStore::text_diff("", &whole_text(&draft));
+    Ok(ConfirmText { target: draft.name, ..text }.with_diff(diff))
+}
+
+/// A workflow of another project counts as not there.
+fn existing(service: &RoutineService, call: &AppCall, project: &str) -> Result<Workflow, OpError> {
+    let id = arg(call, "workflowId").unwrap_or_default();
+    let found = service.workflows.store.get(id).filter(|workflow| workflow.project_id == project);
+    found.ok_or_else(|| OpError::message(format!("Workflow not found: {id}. Workflow IDs come from workflows list.")))
+}
+
+/// The variables of a `run` call: every input of the workflow needs one.
+fn vars_of(call: &AppCall, workflow: &Workflow) -> Result<BTreeMap<String, Value>, OpError> {
+    let mut vars = BTreeMap::new();
+    for pair in call.args.get("vars").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+        let Some((name, value)) = pair.split_once('=').filter(|(name, _)| !name.trim().is_empty()) else {
+            return Err(OpError::message(format!("vars must be like name=value, not \"{pair}\".")));
+        };
+        vars.insert(name.trim().to_string(), json!(value));
+    }
+    let missing: Vec<&str> = workflow.inputs.iter().map(String::as_str).filter(|name| !vars.contains_key(*name)).collect();
+    if !missing.is_empty() {
+        return Err(OpError::message(format!("Give vars for the inputs: {}.", missing.join(", "))));
+    }
+    Ok(vars)
+}
+
+// ---- what agents and the user read ----
+
+fn view(service: &RoutineService, workflow: &Workflow) -> Value {
+    let mut view =
+        json!({ "workflowId": workflow.id, "name": workflow.name, "trigger": workflow.trigger, "inputs": workflow.inputs });
+    if let Some(run) = service.workflows.runner.runs(Some(&workflow.id)).first() {
+        view["lastRun"] = json!({ "runId": run.run_id, "status": run.status });
+    }
+    view
+}
+
+fn status_of(run: &WorkflowRunState) -> Value {
+    let told = |text: &str| json!(translate("en", shown(text), &[]));
+    let steps = run.log.iter().map(|record| {
+        let mut step = json!({ "stepId": record.step_id, "status": record.status });
+        if let Some(output) = &record.output {
+            step["output"] = output.clone();
+        }
+        if let Some(note) = &record.note {
+            step["note"] = told(note);
+        }
+        step
+    });
+    let mut status = json!({ "runId": run.run_id, "workflowId": run.workflow_id, "status": run.status,
+        "steps": steps.collect::<Vec<_>>(), "vars": run.vars });
+    if let Some(error) = &run.error {
+        status["error"] = told(error);
+    }
+    if run.status == RunState::WaitingApproval {
+        status["note"] = json!(USERS_TURN);
+    }
+    status
+}
+
+/// A workflow as the question shows it.
+fn whole_text(workflow: &Workflow) -> String {
+    let mut lines = vec![
+        format!("name: {}", workflow.name.split_whitespace().collect::<Vec<_>>().join(" ")),
+        format!("trigger: {}", String::from(workflow.trigger.clone())),
+    ];
+    lines.extend(step_lines(&workflow.steps, 0));
+    lines.join("\n") + "\n"
+}
+
+fn step_lines(steps: &[Step], depth: usize) -> Vec<String> {
+    steps.iter().flat_map(|step| step_text(step, depth)).collect()
+}
+
+/// A step with every field that decides what it does, indented by its depth.
+fn step_text(step: &Step, depth: usize) -> Vec<String> {
+    let (kind, title, fields): (_, _, Vec<(&str, String)>) = match step {
+        Step::Prompt { title, target, template, outputs, .. } => {
+            let target = match target {
+                PromptTarget::Agent { agent_ref } => ("agentRef", agent_ref.clone()),
+                PromptTarget::Cell { profile_id } => ("profileId", profile_id.clone()),
+            };
+            ("prompt", title, vec![target, ("template", template.clone()), ("outputs", outputs.clone())])
+        }
+        Step::Condition { title, expr, .. } => ("condition", title, vec![("expr", expr.clone())]),
+        Step::Approval { title, text, .. } => ("approval", title, vec![("text", text.clone())]),
+        Step::Notify { title, text, .. } => ("notify", title, vec![("text", text.clone())]),
+        Step::Script { title, script, output, .. } => {
+            ("script", title, vec![("script", json!(script).to_string()), ("output", output.clone().unwrap_or_default())])
+        }
+        Step::Branch { title, expr, .. } => ("branch", title, vec![("expr", expr.clone())]),
+    };
+    let indent = "  ".repeat(depth);
+    // One line for the title and an indent for every line of a value, so that none can pass for another step.
+    let one_line = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut lines = vec![format!("{indent}- {kind} {}: {}", one_line(step.id()), one_line(title))];
+    for (name, value) in fields.iter().filter(|(_, value)| !value.trim().is_empty()) {
+        let value = value.trim().lines().collect::<Vec<_>>().join(&format!("\n{indent}      "));
+        lines.extend(format!("{indent}    {name}: {value}").lines().map(str::to_string));
+    }
+    if let Step::Branch { then_steps, else_steps, .. } = step {
+        for (name, steps) in [("then", then_steps), ("else", else_steps)].into_iter().filter(|(_, steps)| !steps.is_empty()) {
+            lines.push(format!("{indent}  {name}:"));
+            lines.extend(step_lines(steps, depth + 2));
+        }
+    }
+    lines
+}
+
+// ---- the workflow a call asks for ----
+
+/// The new workflow of a `create` call, checked.
+async fn drafted(bridge: &AppBridge, service: &RoutineService, call: &AppCall, project: &str) -> Result<Workflow, OpError> {
+    let trigger = Trigger::deserialize(json!(arg(call, "trigger").unwrap_or_default().trim()));
+    let trigger = trigger.map_err(|_| OpError::message(BAD_TRIGGER))?;
+    if let Trigger::Routine(id) = &trigger
+        && !service.engine.list().iter().any(|routine| routine.id == *id && project_of(routine) == project)
+    {
+        return Err(OpError::message(format!("Routine not found: {id}. Routine IDs come from routines list.")));
+    }
+    let bad = |error: serde_json::Error| OpError::message(format!("steps are not valid: {error}. See help workflows."));
+    let mut steps: Value = serde_json::from_str(arg(call, "steps").unwrap_or_default()).map_err(bad)?;
+    in_project(&mut steps, project);
+    let draft = Workflow {
+        id: String::new(),
+        name: arg(call, "name").unwrap_or_default().trim().into(),
+        project_id: project.into(),
+        version: 0,
+        steps: Vec::<Step>::deserialize(steps).map_err(bad)?,
+        trigger,
+        inputs: Vec::new(),
+        updated_at: 0,
+    };
+    if draft.steps.is_empty() {
+        return Err(OpError::message(NO_STEPS));
+    }
+    validate_workflow(&draft).map_err(|key| english(&key))?;
+    for target in targets(&draft.steps) {
+        let project_id = project.to_string();
+        let target = match target.clone() {
+            PromptTarget::Agent { agent_ref } => RoutineTarget::Agent { agent_ref, project_id },
+            PromptTarget::Cell { profile_id } => RoutineTarget::Cell { project_id, profile_id, cell_mode: CellMode::New },
+        };
+        check_target(bridge, &target).await?;
+    }
+    Ok(draft)
+}
+
+/// Every script runs in the project of the caller, whatever the steps say.
+fn in_project(steps: &mut Value, project: &str) {
+    for step in steps.as_array_mut().into_iter().flatten() {
+        if let Some(script) = step.get_mut("script").and_then(Value::as_object_mut) {
+            script.insert("projectId".into(), json!(project));
+        }
+        for block in ["thenSteps", "elseSteps"] {
+            if let Some(block) = step.get_mut(block) {
+                in_project(block, project);
+            }
+        }
+    }
+}
+
+/// Who gets the prompts of the steps, the ones inside branches too.
+fn targets(steps: &[Step]) -> Vec<&PromptTarget> {
+    let mut found = Vec::new();
+    for step in steps {
+        match step {
+            Step::Prompt { target, .. } => found.push(target),
+            Step::Branch { then_steps, else_steps, .. } => {
+                found.extend(targets(then_steps));
+                found.extend(targets(else_steps));
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
+#[cfg(test)]
+#[path = "workflows_tests.rs"]
+mod tests;

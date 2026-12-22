@@ -1,6 +1,7 @@
 //! What the routine engine needs from the app: the clock, the usage limits of the accounts hub, the switch to another account
 //! (only when the user turned automatic switching on), the starts of threads and cells, scripts and notifications.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
 
 use futures::FutureExt;
@@ -14,10 +15,10 @@ use unimux_core::time::now_ms;
 use unimux_dashboard::model::RefreshFailKind;
 use unimux_mcp::service::model;
 use unimux_providers::{AutoSwitch, registry};
-use unimux_routines::{Routine, RoutineDeps, RoutineTarget, ScriptOutcomeView, ScriptRef};
+use unimux_routines::{CellMode, Routine, RoutineDeps, RoutineTarget, ScriptOutcomeView, ScriptRef, Trigger};
 
 use super::scripts::{self, ScriptOwner};
-use super::starts::{self, StartedRun};
+use super::starts::{self, CellPrompt, StartedRun};
 use crate::chat_wiring::blocking;
 use crate::commands::accounts::usage;
 use crate::commands::os::language;
@@ -87,7 +88,16 @@ impl RoutineDeps for AppRoutineDeps {
                 RoutineTarget::Cell { project_id, profile_id, cell_mode } => {
                     let team = crate::commands::mcp::automation().ok_or("The team service is not running.")?;
                     let _one = grids.lock().await;
-                    starts::send_to_cell(&ctx, &team, &project_id, &profile_id, cell_mode, &prompt, &run).await
+                    let routine = &run.routine;
+                    let prompt = CellPrompt {
+                        project_id: &project_id,
+                        profile_id: &profile_id,
+                        last: routine.cell_id.as_deref().filter(|_| cell_mode == CellMode::Reuse),
+                        name: &routine.name,
+                        grid: starts::GRID_NAME,
+                        prompt: &prompt,
+                    };
+                    starts::send_to_cell(&ctx, &team, prompt).await
                 }
             }
         }
@@ -136,6 +146,12 @@ impl RoutineDeps for AppRoutineDeps {
             }
         }
         .boxed()
+    }
+
+    fn fired(&self, routine: &Routine, _run_id: &str) {
+        let Some(service) = self.ctx.upgrade().and_then(|ctx| ctx.routines.get().cloned()) else { return };
+        let trigger = Trigger::Routine(routine.id.clone());
+        tauri::async_runtime::spawn(async move { service.start_triggered(trigger, BTreeMap::new()).await });
     }
 
     fn paused(&self) -> bool {

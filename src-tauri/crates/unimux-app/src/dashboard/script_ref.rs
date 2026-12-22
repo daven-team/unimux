@@ -23,7 +23,7 @@ enum Held {
 }
 
 impl DashboardService {
-    /// Runs the script when the user allowed its present content for `subject` (`routine:<id>` or `workflow:<runId>:<stepId>`).
+    /// Runs the script when the user allowed its present content for `subject` (`routine:<id>` or `workflow:<workflowId>:<stepId>`).
     /// Without a consent the main window asks for it and the script does not run this time.
     pub async fn run_script_ref(&self, subject: &str, owner_label: &str, script: &ScriptRef) -> ScriptOutcomeView {
         // Hashing reads the files of the script.

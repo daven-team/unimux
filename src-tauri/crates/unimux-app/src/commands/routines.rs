@@ -1,16 +1,18 @@
 //! Commands of the `routines` domain (routines:*, workflows:* and waits:*): owned by plan 10 (orchestration).
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
 
 use serde_json::{Value, json};
 use unimux_ipc::RouterBuilder;
-use unimux_routines::Routine;
+use unimux_routines::{Routine, Workflow};
 
 use crate::context::AppContext;
 use crate::routines::{RoutineService, shown, wire};
 
-/// Polish key of `src/shared/orchestrationMessages.ts`.
+// Polish keys of `src/shared/orchestrationMessages.ts`.
 const NOT_SAVED: &str = "Nie udało się zapisać harmonogramu.";
+const WORKFLOW_NOT_SAVED: &str = "Nie udało się zapisać przepływu pracy.";
 
 pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     let weak = Arc::downgrade(ctx);
@@ -66,7 +68,92 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         }
     });
 
+    register_workflows(r, ctx);
     wire(ctx);
+}
+
+fn register_workflows(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
+    let weak = Arc::downgrade(ctx);
+    r.invoke("workflows:list", move |call| {
+        let weak = weak.clone();
+        async move {
+            let project: Option<String> = call.arg_as(0)?;
+            let list = move |s: &RoutineService| json!(s.workflows.store.list(project.as_deref()));
+            with_service(&weak, list).await.map_err(|e| call.fail(e))
+        }
+    });
+
+    let weak = Arc::downgrade(ctx);
+    r.invoke("workflows:save", move |call| {
+        let weak = weak.clone();
+        async move {
+            let workflow: Value = call.arg_as(0)?;
+            let save = move |s: &RoutineService| {
+                let parsed = serde_json::from_value::<Workflow>(workflow).map_err(|_| WORKFLOW_NOT_SAVED.to_string());
+                match parsed.and_then(|workflow| s.workflows.save(workflow)) {
+                    Ok(workflow) => json!({ "ok": true, "workflow": workflow }),
+                    Err(error) => json!({ "ok": false, "error": error }),
+                }
+            };
+            with_service(&weak, save).await.map_err(|e| call.fail(e))
+        }
+    });
+
+    let weak = Arc::downgrade(ctx);
+    r.invoke("workflows:remove", move |call| {
+        let weak = weak.clone();
+        async move {
+            let id: String = call.arg_as(0)?;
+            let workflows = with_service(&weak, |s| s.workflows.clone()).await.map_err(|e| call.fail(e))?;
+            Ok(json!({ "ok": workflows.remove(&id).await }))
+        }
+    });
+
+    let weak = Arc::downgrade(ctx);
+    r.invoke("workflows:run", move |call| {
+        let weak = weak.clone();
+        async move {
+            let id: String = call.arg_as(0)?;
+            let vars: Option<BTreeMap<String, Value>> = call.arg_as(1)?;
+            let run = move |s: &RoutineService| match s.workflows.run(&id, vars.unwrap_or_default()) {
+                Ok(run_id) => json!({ "ok": true, "runId": run_id }),
+                Err(error) => json!({ "ok": false, "error": error }),
+            };
+            with_service(&weak, run).await.map_err(|e| call.fail(e))
+        }
+    });
+
+    let weak = Arc::downgrade(ctx);
+    r.invoke("workflows:runs", move |call| {
+        let weak = weak.clone();
+        async move {
+            let id: Option<String> = call.arg_as(0)?;
+            let runs = move |s: &RoutineService| json!(s.workflows.runner.runs(id.as_deref()));
+            with_service(&weak, runs).await.map_err(|e| call.fail(e))
+        }
+    });
+
+    let weak = Arc::downgrade(ctx);
+    r.invoke("workflows:cancel", move |call| {
+        let weak = weak.clone();
+        async move {
+            let run_id: String = call.arg_as(0)?;
+            let workflows = with_service(&weak, |s| s.workflows.clone()).await.map_err(|e| call.fail(e))?;
+            Ok(json!({ "ok": workflows.cancel(&run_id).await }))
+        }
+    });
+
+    // The only way to answer an approval: the page of the user.
+    let weak = Arc::downgrade(ctx);
+    r.invoke("workflows:approval", move |call| {
+        let weak = weak.clone();
+        async move {
+            let (run_id, step_id): (String, String) = (call.arg_as(0)?, call.arg_as(1)?);
+            let (approve, note): (bool, Option<String>) = (call.arg_as(2)?, call.arg_as(3)?);
+            let workflows = with_service(&weak, |s| s.workflows.clone()).await.map_err(|e| call.fail(e))?;
+            Ok(json!({ "ok": workflows.approve(&run_id, &step_id, approve, note).await }))
+        }
+    });
 }
 
 /// Runs `f` over the service off the async workers: it reads and writes the file of the routines.

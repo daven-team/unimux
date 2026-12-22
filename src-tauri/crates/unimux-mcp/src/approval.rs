@@ -177,13 +177,16 @@ mod tests {
         assert_eq!(h.call("approval".into(), Some(args), ctx(&thread_key("t2"))).await, Err(CallError::Unknown));
     }
 
-    /// Nobody may be there to answer while a routine runs, and the tool does nothing but end that run.
+    /// Nobody may be there to answer while a routine or a workflow runs, and the tools do nothing but end or answer that run.
     #[tokio::test]
-    async fn the_end_of_an_own_run_asks_nobody() {
+    async fn the_tools_of_an_own_run_ask_nobody() {
         let h = WithApproval::new(Arc::new(NoTools), Arc::new(Silent(Arc::default())));
-        let args = json!({ "tool_name": "mcp__unimux__routine_no_update", "input": { "runId": "r" } });
-        let v = h.call("approval".into(), Some(args), crate::host::plain_ctx(&thread_key("t1"), false)).await.unwrap();
-        assert_eq!(v, json!({ "behavior": "allow", "updatedInput": { "runId": "r" } }));
+        for tool in ["routine_no_update", "workflow_answer"] {
+            let args = json!({ "tool_name": format!("mcp__unimux__{tool}"), "input": { "runId": "r" } });
+            let ctx = crate::host::plain_ctx(&thread_key("t1"), false);
+            let v = h.clone().call("approval".into(), Some(args), ctx).await.unwrap();
+            assert_eq!(v, json!({ "behavior": "allow", "updatedInput": { "runId": "r" } }));
+        }
     }
 
     /// Never answers; counts the questions taken back.

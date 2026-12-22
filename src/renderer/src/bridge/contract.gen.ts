@@ -296,7 +296,14 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "window:minimize": "send",
   "window:setZoom": "send",
   "window:toggleFullscreen": "send",
-  "window:toggleMaximize": "send"
+  "window:toggleMaximize": "send",
+  "workflows:approval": "invoke",
+  "workflows:cancel": "invoke",
+  "workflows:list": "invoke",
+  "workflows:remove": "invoke",
+  "workflows:run": "invoke",
+  "workflows:runs": "invoke",
+  "workflows:save": "invoke"
 };
 /** Positions of the arguments an event callback declares optional: a null from Rust becomes undefined there. */
 export const EVENT_OPTIONAL_ARGS: Readonly<Record<string, readonly number[]>> = {
@@ -363,6 +370,7 @@ export const EVENTS: readonly string[] = [
   "dashboard:changed",
   "dashboard:consent",
   "routines:changed",
+  "workflows:run",
   "catalog:changed",
   "skills:changed"
 ];

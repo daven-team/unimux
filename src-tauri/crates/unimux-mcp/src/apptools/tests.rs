@@ -7,14 +7,14 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::fake::FakeApp;
-use super::registry::{APP_ACTIONS, CONFIRM_ROUTINE_CHANGE, GROUPS, confirm_keys};
+use super::registry::{APP_ACTIONS, CONFIRM_ROUTINE_CHANGE, CONFIRM_WORKFLOW_CREATE, GROUPS, confirm_keys};
 use super::{Gate, SECRETS, TOOLS_OFF, schema};
 use crate::catalog::{self, CatalogVariant, McpClientKind, Role, RoleKind};
 use crate::fake::FakeAutomation;
 use crate::host::{McpTools, plain_ctx};
 use crate::tools::{CallError, ToolHost};
 
-const GROUP_NAMES: [&str; 15] = [
+const GROUP_NAMES: [&str; 16] = [
     "projects",
     "grids",
     "ssh",
@@ -30,6 +30,7 @@ const GROUP_NAMES: [&str; 15] = [
     "agents",
     "dashboard",
     "routines",
+    "workflows",
 ];
 
 fn state() -> Value {
@@ -195,8 +196,8 @@ async fn more_search_describe_and_call() {
     // Without words: every group the list leaves out, never one it has nor the 1.2.8 aliases.
     let all = more(json!({ "action": "search" })).await.unwrap();
     let all = all["tools"].as_array().unwrap().clone();
-    let hidden = ["ssh", "databases", "git", "files", "threads", "skills", "mcpServers", "agents", "dashboard", "routines"];
-    assert_eq!(names(&all), hidden);
+    let hidden = "ssh databases git files threads skills mcpServers agents dashboard routines workflows";
+    assert_eq!(names(&all).join(" "), hidden);
     assert!(all.iter().all(|t| t["summary"].as_str().unwrap().chars().count() <= 143), "{all:?}");
     let ssh = more(json!({ "action": "describe", "name": "ssh" })).await.unwrap();
     assert_eq!(ssh["help"], json!(schema::help("ssh")));
@@ -406,6 +407,19 @@ fn routines_group_is_registered_with_its_confirm_key() {
     assert!(confirm_keys().contains(&CONFIRM_ROUTINE_CHANGE));
     // Every variant finds it behind the discovery tool: listed, it would not fit the token budget.
     assert!(catalog::variants().all(|variant| variant.deferred().contains(&"routines")));
+}
+
+#[test]
+fn workflows_group_has_nothing_that_answers_an_approval() {
+    use super::find;
+    assert_eq!(schema::action_names("workflows"), ["list", "status", "run", "create"]);
+    let gates = ["list", "status", "run", "create"].map(|action| find("workflows", action).unwrap().gate);
+    assert_eq!(gates, [Gate::Read, Gate::Read, Gate::Write, Gate::Confirm]);
+    assert_eq!(find("workflows", "create").unwrap().confirm, Some(CONFIRM_WORKFLOW_CREATE));
+    assert!(confirm_keys().contains(&CONFIRM_WORKFLOW_CREATE));
+    assert!(catalog::variants().all(|variant| variant.deferred().contains(&"workflows")));
+    let help = schema::help("workflows").unwrap();
+    assert!(help.contains("run {workflowId, vars?}") && help.contains("\"kind\":\"branch\""), "{help}");
 }
 
 #[tokio::test]

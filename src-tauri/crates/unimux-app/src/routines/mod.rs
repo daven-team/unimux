@@ -1,8 +1,10 @@
 //! 1.3.0 (plan 10): the routines ("Harmonogram") in the app. [`RoutineService`] is made by the first call that needs it, and
 //! at the start of unimux only when the user turned routines on. It runs the engine of `unimux-routines` over
 //! [`deps::AppRoutineDeps`], tells the windows about changes (`routines:changed`) and tells the engine how the threads that
-//! its runs started ended ([`RunObserver`], which the chat service gets when it is made).
+//! its runs started ended ([`RunObserver`], which the chat service gets when it is made). The workflows of the same service
+//! are in [`workflows`].
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -14,20 +16,23 @@ use tokio_util::sync::CancellationToken;
 use unimux_chat::{AutomationOrigin, ChatThread, ThreadObserver, ThreadStatus, TurnEnd, TurnOrigin, TurnStatus};
 use unimux_ipc::Scope;
 use unimux_mcp::automation_tools::NOT_YOURS;
-use unimux_routines::{Routine, RoutineEngine, RoutineRun, RoutineStore, RunStatus, due_between, run_timer};
+use unimux_routines::{
+    Routine, RoutineEngine, RoutineRun, RoutineStore, RunStatus, Trigger, WorkflowRunner, due_between, run_timer,
+};
 
 use crate::chat_wiring::chat_if_running;
 use crate::context::AppContext;
-use crate::dashboard::DashboardService;
 use crate::ledger_wiring::after_first_paint;
 use crate::lifecycle::wind_down::phase;
 use deps::AppRoutineDeps;
-use scripts::ScriptOwner;
+use scripts::{ScriptOwner, forget_consent};
 pub use starts::{cli_of, shown};
+use workflows::{Workflows, runs_dir};
 
 pub mod deps;
 pub mod scripts;
 mod starts;
+pub mod workflows;
 
 /// How far ahead `routines:list` looks, and how many runs it answers for each routine.
 const AHEAD_MS: i64 = 7 * 24 * 3_600_000;
@@ -49,6 +54,7 @@ pub struct RoutineView {
 
 pub struct RoutineService {
     pub engine: Arc<RoutineEngine>,
+    pub workflows: Arc<Workflows>,
     deps: Arc<AppRoutineDeps>,
     ctx: Weak<AppContext>,
     /// The threads of runs whose turn or session ended, in order.
@@ -81,12 +87,13 @@ impl RoutineService {
         let (ends, ended) = mpsc::unbounded_channel();
         tauri::async_runtime::spawn(follow_ends(Arc::downgrade(ctx), Arc::downgrade(&engine), ended));
 
+        let workflows = Arc::new(Workflows::new(ctx));
         let stop = CancellationToken::new();
-        tauri::async_runtime::spawn(run_when_ready(Arc::downgrade(ctx), engine.clone(), stop.clone()));
+        tauri::async_runtime::spawn(run_when_ready(Arc::downgrade(ctx), engine.clone(), workflows.clone(), stop.clone()));
         ctx.lifecycle
             .wind_down
             .register(phase::STOP_SERVICES, "routines stop", Duration::from_secs(1), move || async move { stop.cancel() });
-        Arc::new(RoutineService { engine, deps, ctx: Arc::downgrade(ctx), ends, following: Mutex::default() })
+        Arc::new(RoutineService { engine, workflows, deps, ctx: Arc::downgrade(ctx), ends, following: Mutex::default() })
     }
 
     /// `settings.routinesEnabled` as it is now.
@@ -146,13 +153,26 @@ impl RoutineService {
         }
     }
 
+    /// Starts the workflows that begin with `trigger`. Nobody watches them, so only while routines are on.
+    pub async fn start_triggered(&self, trigger: Trigger, vars: BTreeMap<String, Value>) {
+        let Some(ctx) = self.ctx.upgrade().filter(|ctx| routines_on(&ctx.state.get())) else { return };
+        let service = self.workflows.clone();
+        let start = move || {
+            for workflow in service.store.triggered_by(&trigger) {
+                // One run at a time: the last one may still wait for the user.
+                if let Err(why) = service.run(&workflow.id, vars.clone())
+                    && why != workflows::BUSY
+                {
+                    ctx.crash.warn(&format!("workflows: a trigger did not start {}: {why}", workflow.id));
+                }
+            }
+        };
+        let _ = tokio::task::spawn_blocking(start).await;
+    }
+
     fn forget_script(&self, routine_id: &str) {
-        let Some(ctx) = self.ctx.upgrade() else { return };
-        let owner = ScriptOwner::Routine { id: routine_id.into(), name: String::new() };
-        if let Some(dashboard) = DashboardService::get_or_start(&ctx)
-            && let Err(error) = dashboard.forget_subject(&owner.subject())
-        {
-            ctx.crash.warn(&format!("routines: could not save that a consent ended: {error}"));
+        if let Some(ctx) = self.ctx.upgrade() {
+            forget_consent(&ctx, &ScriptOwner::Routine { id: routine_id.into(), name: String::new() });
         }
     }
 }
@@ -162,8 +182,9 @@ pub fn routines_on(state: &Value) -> bool {
     state.pointer("/settings/routinesEnabled") == Some(&Value::Bool(true))
 }
 
-/// The timer. It waits until the agents can start and somebody hears that they should: the cells are started by the window.
-async fn run_when_ready(ctx: Weak<AppContext>, engine: Arc<RoutineEngine>, stop: CancellationToken) {
+/// The timer, and the workflows that the end of the last unimux process interrupted. They wait until the agents can start and
+/// somebody hears that they should: the cells are started by the window.
+async fn run_when_ready(ctx: Weak<AppContext>, engine: Arc<RoutineEngine>, workflows: Arc<Workflows>, stop: CancellationToken) {
     let ready = async {
         let gates = ctx.upgrade().map(|ctx| (ctx.cells.gates.cell_services.wait(), ctx.cells.gates.accounts_ready.wait()));
         if let Some((services, accounts)) = gates {
@@ -176,14 +197,19 @@ async fn run_when_ready(ctx: Weak<AppContext>, engine: Arc<RoutineEngine>, stop:
         ready = ready => ready,
     };
     if ready {
+        tauri::async_runtime::spawn(async move { workflows.runner.resume_all().await });
         run_timer(engine, Arc::new(Notify::new()), stop).await;
     }
 }
 
-/// Hooks of the app: the service starts with unimux when routines are on, and follows the switch in the settings.
+/// Hooks of the app: the service starts with unimux when routines are on or a workflow was interrupted, and follows the switch
+/// in the settings.
 pub fn wire(ctx: &Arc<AppContext>) {
     let weak = Arc::downgrade(ctx);
-    ctx.startup_steps.on_accounts_ready("routines", move || follow_later(&weak));
+    ctx.startup_steps.on_accounts_ready("routines", move || {
+        follow_later(&weak);
+        resume_later(&weak);
+    });
     let weak = Arc::downgrade(ctx);
     ctx.cells.on_state_changed("routines", move |previous, next| {
         if routines_on(previous) != routines_on(next) {
@@ -197,6 +223,15 @@ fn follow_later(ctx: &Weak<AppContext>) {
     tauri::async_runtime::spawn_blocking(move || {
         if let Some(ctx) = ctx.upgrade() {
             follow_settings(&ctx);
+        }
+    });
+}
+
+fn resume_later(ctx: &Weak<AppContext>) {
+    let ctx = ctx.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(ctx) = ctx.upgrade().filter(|ctx| WorkflowRunner::left_open(&runs_dir(ctx))) {
+            RoutineService::ensure(&ctx);
         }
     });
 }
@@ -219,7 +254,7 @@ struct ThreadEnd {
     turn: Option<TurnStatus>,
 }
 
-/// Hears from the chat service how the turns that routines started ended.
+/// Hears from the chat service how the turns that routines and workflows started ended.
 pub struct RunObserver {
     ctx: Weak<AppContext>,
 }
@@ -239,10 +274,20 @@ impl RunObserver {
             let _ = service.ends.send(ThreadEnd { thread: thread.clone(), turn });
         }
     }
+
+    fn workflows_of(&self, thread: &ChatThread) -> Option<Arc<Workflows>> {
+        matches!(thread.automation, Some(AutomationOrigin::Workflow { .. })).then_some(())?;
+        // The turns the quit cuts are sent again at the next start.
+        let ctx = self.ctx.upgrade().filter(|ctx| !ctx.lifecycle.is_quitting())?;
+        Some(ctx.routines.get()?.workflows.clone())
+    }
 }
 
 impl ThreadObserver for RunObserver {
     fn turn_ended(&self, end: &TurnEnd) {
+        if let Some(workflows) = self.workflows_of(&end.thread) {
+            workflows.turn_ended(end);
+        }
         // Later turns are the user's own conversation.
         if end.origin == TurnOrigin::Routine {
             self.ended(&end.thread, Some(end.status.clone()));
@@ -251,6 +296,9 @@ impl ThreadObserver for RunObserver {
 
     /// A session that did not start has no turn that could end.
     fn status_changed(&self, thread: &ChatThread) {
+        if let Some(workflows) = self.workflows_of(thread) {
+            workflows.status_changed(thread);
+        }
         if matches!(thread.status, ThreadStatus::Stopped | ThreadStatus::Error) {
             self.ended(thread, None);
         }
