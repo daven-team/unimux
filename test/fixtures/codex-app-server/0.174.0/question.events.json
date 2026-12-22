@@ -30,7 +30,11 @@
           "choices": [
             "PostgreSQL",
             "SQLite"
-          ]
+          ],
+          "choiceDescriptions": {
+            "PostgreSQL": "A server database",
+            "SQLite": "One local file"
+          }
         }
       ]
     }
