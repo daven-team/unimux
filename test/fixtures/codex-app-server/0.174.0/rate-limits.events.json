@@ -1,0 +1,73 @@
+[
+  {
+    "type": "turnStarted",
+    "turnId": "",
+    "origin": "agent"
+  },
+  {
+    "type": "limits",
+    "provider": "codex",
+    "windows": [
+      {
+        "kind": "5h",
+        "usedPercent": 86.0,
+        "resetsAt": 1797911200
+      },
+      {
+        "kind": "7d",
+        "usedPercent": 41.0,
+        "resetsAt": 1798163200
+      }
+    ]
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "item_729f8e1a-f3b5-42a7-88b5-7a0d15a32dd4_2",
+      "turnId": "",
+      "startedAt": 1797904000898,
+      "endedAt": null,
+      "kind": "agentMessage",
+      "text": ""
+    }
+  },
+  {
+    "type": "textDelta",
+    "itemId": "item_729f8e1a-f3b5-42a7-88b5-7a0d15a32dd4_2",
+    "text": "The five hour limit is close."
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "item_729f8e1a-f3b5-42a7-88b5-7a0d15a32dd4_2",
+      "turnId": "",
+      "startedAt": 1797904000898,
+      "endedAt": 1797904000898,
+      "kind": "agentMessage",
+      "text": "The five hour limit is close."
+    }
+  },
+  {
+    "type": "usage",
+    "turnId": "",
+    "model": "gpt-fake",
+    "tokens": {
+      "inputUncached": 300,
+      "inputCached": 2400,
+      "cacheWrite5m": null,
+      "cacheWrite1h": null,
+      "output": 85,
+      "reasoning": 20
+    },
+    "reportedCostUsd": null,
+    "source": "provider-event"
+  },
+  {
+    "type": "turnEnded",
+    "turnId": "",
+    "status": {
+      "status": "completed"
+    },
+    "durationMs": 1
+  }
+]

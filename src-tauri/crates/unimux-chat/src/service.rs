@@ -29,10 +29,11 @@ use crate::adapter::{ApprovalDecision, ChatError, ChatErrorCode, McpGrant, Permi
 use crate::approvals::ApprovalBroker;
 use crate::caps::{LiveCounts, SessionOwner};
 use crate::claude::approval as tool_approval;
-use crate::event::{ApprovalOutcome, LimitWindow, QueuedMessage, TitleSource, TurnOrigin};
+use crate::event::{ApprovalOutcome, LimitWindow, NoticeLevel, QueuedMessage, TitleSource, TurnOrigin};
 use crate::factory::{AdapterFactory, DefaultAdapters};
 use crate::hosts::HostPools;
 use crate::ids::{RequestId, ThreadId};
+use crate::notices;
 use crate::policy::{self, CapPick, IDLE_SWEEP_EVERY, LiveSessions, LiveState, PolicyState};
 use crate::redact::redact;
 use crate::settings::AgentModeSettings;
@@ -348,6 +349,14 @@ impl ChatService {
             req.provider.clone().or_else(|| spec.as_ref().map(|s| s.provider.clone())).ok_or_else(|| refused("unknown agent"))?;
         let permission =
             req.permission.or(spec.as_ref().map(|s| s.permission)).unwrap_or_else(|| deps.settings().default_permission);
+        let descriptor = deps.descriptor(&provider);
+        let transport = descriptor.as_ref().and_then(|d| d.agent.as_ref()).map(|a| a.transport);
+        let asks = policy::asks_approval(transport);
+        if !asks && req.origin == Some(TurnOrigin::Agent) {
+            // `caps::decide` refuses the full access such a thread has; a start that went around it ends here.
+            return Err(refused("an agent cannot start a thread with full access"));
+        }
+        let permission = policy::permission_for(transport, permission);
         let model = req.model.clone().or_else(|| spec.as_ref().and_then(|s| s.model.clone()));
         let root = req
             .cwd
@@ -406,6 +415,12 @@ impl ChatService {
         };
         self.shared.index.upsert(thread.clone());
         self.shared.index.schedule_save();
+        if !asks {
+            let name = descriptor.map_or_else(|| thread.provider.as_str().to_string(), |d| d.display_name);
+            let notice =
+                Cmd::Notice { level: NoticeLevel::Warning, key: notices::NO_APPROVALS, params: vec![("provider", name)] };
+            self.shared.dispatch(&id, notice)?;
+        }
         if let Some(message) = req.initial_message {
             self.send_as(&id, message, SendMode::Queue, req.origin.unwrap_or(TurnOrigin::User)).await?;
             return self.shared.index.get(&id).ok_or_else(|| unknown_thread(&id));
@@ -473,8 +488,11 @@ impl ChatService {
         self.ask(thread, |reply| Cmd::SetModel { model, reply }).await?
     }
 
-    /// The permission level of the next turn (a live session restarts with resume).
+    /// The permission level of the next turn (a live session restarts with resume). A provider that asks for no approvals
+    /// keeps full access.
     pub async fn set_permission(&self, thread: &ThreadId, level: PermissionLevel) -> Result<(), ChatError> {
+        let provider = self.shared.index.get(thread).ok_or_else(|| unknown_thread(thread))?.provider;
+        let level = policy::permission_for(self.transport(&provider), level);
         self.update_index(thread, |t| t.permission = level)?;
         self.ask(thread, |reply| Cmd::SetPermission { level, reply }).await?
     }
@@ -570,12 +588,13 @@ impl ChatService {
         self.shared.limits.lock().clone()
     }
 
-    /// The models a thread of `provider` can pick: the live host's list (filled by the Codex and ACP adapters) or, for
+    /// The models a thread of `provider` can pick: the list of a live process (Codex, Pi, and ACP with its adapter) or, for
     /// Claude, the aliases its CLI takes.
     pub async fn models(&self, provider: &ProviderId) -> Vec<ModelInfo> {
-        let transport = self.shared.deps.descriptor(provider).and_then(|d| d.agent).map(|a| a.transport);
-        match transport {
+        match self.transport(provider) {
             Some(AgentTransport::ClaudeStreamJson) => policy::claude_models(),
+            Some(AgentTransport::CodexAppServer) => crate::codex::session::models(&self.shared.pools, provider.as_str()).await,
+            Some(AgentTransport::PiRpc) => crate::pi::session::models(&self.shared.pools, provider.as_str()).await,
             _ => Vec::new(),
         }
     }
@@ -591,6 +610,8 @@ impl ChatService {
     /// The main account of `provider` changed: idle sessions stop now, working ones after their turn (a turn that ended
     /// on a limit gets an automatic `continue` when the setting allows); the next turn resumes on the new account.
     pub fn account_changed(&self, provider: &ProviderId) {
+        // A session that starts from now on must not join a process that still runs with the old account.
+        self.shared.pools.codex.forget(provider.as_str());
         let threads = self.shared.live.lock().of_provider(provider);
         for thread in threads {
             let _ = self.shared.dispatch(&thread, Cmd::AccountChanged);
@@ -670,6 +691,10 @@ impl ChatService {
     /// Listens to the limit windows providers report.
     pub fn on_limits(&self, f: LimitsListener) {
         self.shared.limit_listeners.lock().push(f);
+    }
+
+    fn transport(&self, provider: &ProviderId) -> Option<AgentTransport> {
+        self.shared.deps.descriptor(provider).and_then(|d| d.agent).map(|a| a.transport)
     }
 
     fn update_index(&self, thread: &ThreadId, change: impl FnOnce(&mut ChatThread)) -> Result<(), ChatError> {

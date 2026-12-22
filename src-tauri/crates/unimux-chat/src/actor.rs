@@ -89,6 +89,12 @@ pub(crate) enum Cmd {
     Flush {
         reply: Reply<()>,
     },
+    /// The service has something to say in the thread.
+    Notice {
+        level: NoticeLevel,
+        key: &'static str,
+        params: Vec<(&'static str, String)>,
+    },
     /// The broker settled a request of this thread (user, timeout or closed).
     ApprovalDone {
         id: RequestId,
@@ -574,6 +580,7 @@ impl Actor {
                 self.flush();
                 let _ = reply.send(());
             }
+            Cmd::Notice { level, key, params } => self.notice_with(level, key, &params),
             Cmd::ApprovalDone { id, outcome } => self.on_approval_done(id, outcome),
             Cmd::Decided { generation, adapter_id, decision } => {
                 if generation == self.generation
@@ -1195,7 +1202,12 @@ impl Actor {
         if let Err(e) = result
             && self.turn.as_ref().is_some_and(|t| t.id == turn_id)
         {
+            let died = e.code == ChatErrorCode::ProcessExited;
             self.end_turn(TurnStatus::Failed { kind: fail_kind(e.code), message: e.message });
+            if died {
+                // `sessionEnded` is on its way: the queue waits for the resume instead of failing on the dead process.
+                self.pump = false;
+            }
         }
     }
 
@@ -1218,6 +1230,10 @@ impl Actor {
     }
 
     fn turn_done(&mut self, status: TurnStatus) {
+        if status != TurnStatus::Completed && !self.approvals.is_empty() {
+            // Nobody waits for the answer any more. After a completed turn a subagent may still do.
+            self.shared.broker.deny_all(&self.thread, "the turn ended");
+        }
         self.flush();
         self.pump = true;
         self.refresh_status();

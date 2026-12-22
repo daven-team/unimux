@@ -1,0 +1,1 @@
+{"phase":"turn","n":"*","steps":[{"text":"I am about to stop working.","chunks":3},{"toolStart":{"name":"bash","args":{"command":"npm test"}}},{"sleepMs":200},{"stderr":"fake-pi: simulated crash"},{"exit":3}]}

@@ -1,0 +1,505 @@
+//! One Codex thread on the shared app-server: the adapter the actor drives, and the session that turns what the server says
+//! about the thread into its events.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures::future::BoxFuture;
+use parking_lot::Mutex;
+use serde_json::{Map, Value, json};
+use tokio::task::JoinHandle;
+
+use super::host::CodexHost;
+use super::map::{CodexMapper, decision_result, policy_for, turn_input};
+use crate::adapter::{
+    AdapterCaps, ApprovalDecision, ChatError, ChatErrorCode, EventSink, ProviderAdapter, SendMode, SessionSpec, SessionStarted,
+    UserInput,
+};
+use crate::event::{ApprovalRequest, NoticeLevel, SessionEndReason, ThreadEvent};
+use crate::factory::AdapterContext;
+use crate::hosts::{HostKey, HostPools, env_hash};
+use crate::ids::{RequestId, ThreadId};
+use crate::jsonrpc::RpcError;
+use crate::mcp_inject;
+use crate::notices;
+use crate::thread::ModelInfo;
+
+/// How long one tool call of the unimux MCP server may take.
+const MCP_TOOL_TIMEOUT_SEC: u64 = 600;
+/// How long a stop waits for each of its calls; the app's exit gives all sessions 800 ms.
+const STOP_WAIT: Duration = Duration::from_millis(300);
+
+/// The models a Codex thread can pick, from the process that runs now; empty without one.
+pub async fn models(pools: &HostPools, provider: &str) -> Vec<ModelInfo> {
+    match pools.codex.find(provider, |host: &CodexHost| host.takes(None)) {
+        Some(host) => host.models().await,
+        None => Vec::new(),
+    }
+}
+
+/// A request of the server that waits for the user.
+struct Pending {
+    id: Value,
+    method: String,
+    request: ApprovalRequest,
+}
+
+struct State {
+    mapper: CodexMapper,
+    /// `turn/start` was sent and its turn has not ended.
+    busy: bool,
+    /// The server's id of the turn that started last, and of the one that ended last. The answer to `turn/start` and
+    /// `turn/started` come in either order, the end of a short turn may even come before the answer is read.
+    started: Option<String>,
+    ended: Option<String>,
+    pending: HashMap<RequestId, Pending>,
+}
+
+/// The thread's end of the connection.
+pub(super) struct Session {
+    thread: ThreadId,
+    sink: Arc<dyn EventSink>,
+    state: Mutex<State>,
+}
+
+impl Session {
+    pub(super) fn new(thread: ThreadId, sink: Arc<dyn EventSink>, mapper: CodexMapper) -> Session {
+        let state = State { mapper, busy: false, started: None, ended: None, pending: HashMap::new() };
+        Session { thread, sink, state: Mutex::new(state) }
+    }
+
+    pub(super) fn notification(&self, method: &str, params: &Value) {
+        // Held while emitting: the events of two messages must not mix.
+        let mut state = self.state.lock();
+        let turn = || params["turn"]["id"].as_str().map(str::to_string);
+        match method {
+            "turn/started" => {
+                state.started = turn();
+                state.busy = true;
+            }
+            "turn/completed" => {
+                state.ended = turn();
+                state.busy = false;
+            }
+            // Answered, or no longer of interest to the server.
+            "serverRequest/resolved" => state.pending.retain(|_, p| p.id != params["requestId"]),
+            _ => {}
+        }
+        for event in state.mapper.on_notification(method, params) {
+            self.sink.emit(&self.thread, event);
+        }
+    }
+
+    /// Asks the user; `false` when `method` is no question.
+    pub(super) fn ask(&self, id: &Value, method: &str, params: &Value) -> bool {
+        let mut state = self.state.lock();
+        let Some(request) = state.mapper.approval_for(method, params) else { return false };
+        let pending = Pending { id: id.clone(), method: method.to_string(), request: request.clone() };
+        state.pending.insert(request.request_id.clone(), pending);
+        self.sink.emit(&self.thread, ThreadEvent::Approval { request });
+        true
+    }
+
+    pub(super) fn process_ended(&self) {
+        let reason = if self.state.lock().busy { SessionEndReason::Crashed } else { SessionEndReason::Exit };
+        self.sink.emit(&self.thread, ThreadEvent::SessionEnded { reason });
+    }
+
+    fn active_turn(&self) -> Option<String> {
+        let state = self.state.lock();
+        state.started.clone().filter(|turn| state.ended.as_ref() != Some(turn))
+    }
+}
+
+/// A session attached to its host.
+struct Live {
+    host: Arc<CodexHost>,
+    /// The server's id of the thread.
+    id: String,
+    session: Arc<Session>,
+}
+
+impl Live {
+    fn attach(host: &Arc<CodexHost>, id: &str, session: &Arc<Session>) -> Result<Live, RpcError> {
+        host.attach(id, session)?;
+        Ok(Live { host: host.clone(), id: id.to_string(), session: session.clone() })
+    }
+
+    async fn start_turn(&self, input: &Value, model: Option<&str>) -> Result<(), RpcError> {
+        self.session.state.lock().busy = true;
+        let mut params = json!({ "threadId": self.id, "input": input });
+        if let Some(model) = model {
+            params["model"] = model.into();
+        }
+        let answer = self.host.call("turn/start", params).await;
+        let mut state = self.session.state.lock();
+        match answer {
+            Ok(answer) => {
+                state.started = answer["turn"]["id"].as_str().map(str::to_string).or(state.started.take());
+                if let Some(model) = model {
+                    state.mapper.set_model(model);
+                }
+                Ok(())
+            }
+            Err(e) => {
+                // Without an answer the turn may run all the same; an ended process ends it as a crash.
+                state.busy = matches!(e.code, RpcError::TIMEOUT | RpcError::CLOSED);
+                Err(e)
+            }
+        }
+    }
+
+    fn diagnostics(&self) -> String {
+        let state = self.session.state.lock();
+        format!("{}unknown messages: {:?}\n", self.host.diagnostics(), state.mapper.unknown_counts())
+    }
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        self.host.detach(&self.id);
+    }
+}
+
+/// The adapter of one Codex thread.
+pub struct CodexAdapter {
+    ctx: AdapterContext,
+    live: Option<Live>,
+    /// The model the next turn switches to.
+    next_model: Option<String>,
+    /// Reads the limits of the account.
+    limits: Option<JoinHandle<()>>,
+    /// The diagnostics of the session that ended.
+    last: String,
+}
+
+impl CodexAdapter {
+    pub fn new(ctx: &AdapterContext) -> CodexAdapter {
+        CodexAdapter { ctx: ctx.clone(), live: None, next_model: None, limits: None, last: String::new() }
+    }
+
+    fn live(&self) -> Result<&Live, ChatError> {
+        self.live.as_ref().ok_or_else(|| ChatError::new(ChatErrorCode::ProcessExited, "no Codex session"))
+    }
+
+    async fn open(&mut self, spec: &SessionSpec, sink: &Arc<dyn EventSink>) -> Result<SessionStarted, ChatError> {
+        let descriptor = self.ctx.deps.descriptor(&spec.provider);
+        let descriptor = descriptor.ok_or_else(|| ChatError::new(ChatErrorCode::NotInstalled, "unknown provider"))?;
+        let home = descriptor.account_home_env.as_ref().and_then(|name| spec.env.iter().rev().find(|(k, _)| k == name));
+        let key = HostKey {
+            provider: spec.provider.as_str().to_string(),
+            home: home.map(|(_, dir)| dir.into()),
+            root: None,
+            env_hash: env_hash(&spec.env),
+        };
+        let resume = spec.resume.as_deref().filter(|_| !spec.fork);
+        loop {
+            let takes = |host: &CodexHost| host.takes(resume);
+            let spawn = || CodexHost::spawn(&descriptor, spec, &self.ctx.data_dir);
+            let (host, new) = self.ctx.pools.codex.get_or_insert(&key, takes, spawn)?;
+            match open_thread(&host, spec, sink).await {
+                Ok((live, started)) => {
+                    self.live = Some(live);
+                    return Ok(started);
+                }
+                // The shared process ended under another thread just now: a new one takes this thread.
+                Err(e) if e.code == RpcError::CLOSED && !new => {}
+                Err(e) => return Err(host.error(e, spec).await),
+            }
+        }
+    }
+
+    /// The limits of the account, before the server reports them on its own.
+    fn read_limits(&mut self) {
+        let Some(live) = &self.live else { return };
+        let (peer, session) = (live.host.peer().clone(), live.session.clone());
+        self.limits = Some(tokio::spawn(async move {
+            // Refused without a sign-in to ChatGPT.
+            if let Ok(answer) = peer.call("account/rateLimits/read", Value::Null, Some(Duration::from_secs(30))).await {
+                session.notification("account/rateLimits/updated", &json!({ "rateLimits": answer["rateLimits"] }));
+            }
+        }));
+    }
+
+    async fn deliver(&mut self, input: UserInput, mode: SendMode) -> Result<(), ChatError> {
+        let input = turn_input(&input);
+        let live = self.live()?;
+        let turn = live.session.active_turn().filter(|_| mode == SendMode::Steer);
+        if let Some(turn) = turn {
+            let params = json!({ "threadId": live.id, "input": input, "expectedTurnId": turn });
+            match live.host.call("turn/steer", params).await {
+                Ok(_) => return Ok(()),
+                Err(e) if matches!(e.code, RpcError::TIMEOUT | RpcError::CLOSED) => return Err(chat_error(e)),
+                // The turn has just ended: the message starts the next one.
+                Err(_) => {}
+            }
+        }
+        live.start_turn(&input, self.next_model.as_deref()).await.map_err(chat_error)?;
+        self.next_model = None;
+        Ok(())
+    }
+
+    /// Ends the running turn; nothing to do when it has just ended by itself.
+    async fn interrupt_turn(&self) -> Result<(), ChatError> {
+        let live = self.live()?;
+        let Some(turn) = live.session.active_turn() else { return Ok(()) };
+        match live.host.call("turn/interrupt", json!({ "threadId": live.id, "turnId": turn })).await {
+            Err(e) if live.session.active_turn().as_ref() == Some(&turn) => Err(chat_error(e)),
+            _ => Ok(()),
+        }
+    }
+
+    async fn leave(&mut self) {
+        if let Some(limits) = self.limits.take() {
+            limits.abort();
+        }
+        let _ = tokio::time::timeout(STOP_WAIT, self.interrupt_turn()).await;
+        let Some(live) = self.live.take() else { return };
+        let pending = std::mem::take(&mut live.session.state.lock().pending);
+        for Pending { id, method, request } in pending.into_values() {
+            let denied = ApprovalDecision { option_id: "deny".into(), ..Default::default() };
+            live.host.peer().respond(id, Ok(decision_result(&method, &request, &denied)));
+        }
+        // With its last session the process ends anyway.
+        if Arc::strong_count(&live.host) > 1 {
+            let unsubscribe = live.host.call("thread/unsubscribe", json!({ "threadId": live.id }));
+            let _ = tokio::time::timeout(STOP_WAIT, unsubscribe).await;
+        }
+        self.last = live.diagnostics();
+    }
+}
+
+impl Drop for CodexAdapter {
+    fn drop(&mut self) {
+        if let Some(limits) = self.limits.take() {
+            limits.abort();
+        }
+    }
+}
+
+fn chat_error(error: RpcError) -> ChatError {
+    let code = if error.code == RpcError::CLOSED { ChatErrorCode::ProcessExited } else { ChatErrorCode::Failed };
+    ChatError::new(code, error.message)
+}
+
+/// Starts, resumes or forks the thread of `spec` on `host`.
+async fn open_thread(
+    host: &Arc<CodexHost>,
+    spec: &SessionSpec,
+    sink: &Arc<dyn EventSink>,
+) -> Result<(Live, SessionStarted), RpcError> {
+    host.ready().await?;
+    let params = open_params(spec);
+    let session = |mapper| Arc::new(Session::new(spec.thread.clone(), sink.clone(), mapper));
+    let new_thread = async || {
+        let answer = host.call("thread/start", params.clone()).await?;
+        attach_opened(host, session(CodexMapper::new()), &answer)
+    };
+    let Some(known) = &spec.resume else { return new_thread().await };
+    let mut params = params.clone();
+    params["threadId"] = known.as_str().into();
+    // The history of a long thread would not fit in a line, and we have our own.
+    params["excludeTurns"] = true.into();
+    if spec.fork {
+        let answer = host.call("thread/fork", params).await?;
+        return attach_opened(host, session(CodexMapper::resumed()), &answer);
+    }
+    let session = session(CodexMapper::resumed());
+    // Before the call: the server may repeat the usage of the thread right after its answer.
+    let live = Live::attach(host, known, &session)?;
+    match host.call("thread/resume", params).await {
+        Ok(answer) => Ok((live, started(known, &session, &answer))),
+        Err(e) if lost_thread(&e) => {
+            drop(live);
+            let opened = new_thread().await?;
+            let key = notices::SESSION_EXPIRED.to_string();
+            sink.emit(&spec.thread, ThreadEvent::Notice { level: NoticeLevel::Warning, key, params: Default::default() });
+            Ok(opened)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// A thread whose id came with the answer to the call that opened it.
+fn attach_opened(host: &Arc<CodexHost>, session: Arc<Session>, answer: &Value) -> Result<(Live, SessionStarted), RpcError> {
+    let id = answer["thread"]["id"].as_str().ok_or_else(|| RpcError::new(RpcError::INTERNAL, "Codex returned no thread id"))?;
+    let live = Live::attach(host, id, &session)?;
+    Ok((live, started(id, &session, answer)))
+}
+
+fn started(id: &str, session: &Session, answer: &Value) -> SessionStarted {
+    let model = answer["model"].as_str().map(str::to_string);
+    if let Some(model) = &model {
+        session.state.lock().mapper.set_model(model);
+    }
+    SessionStarted { provider_session_id: id.to_string(), model, caps: caps() }
+}
+
+/// The server has no saved history of the thread (deleted, or of another account).
+fn lost_thread(error: &RpcError) -> bool {
+    let message = error.message.to_ascii_lowercase();
+    message.contains("no rollout found") || message.contains("thread not found")
+}
+
+/// `set_mode` is off: a permission change restarts the session.
+fn caps() -> AdapterCaps {
+    AdapterCaps { set_mode: false, ..AdapterCaps::all() }
+}
+
+/// The params `thread/start`, `thread/resume` and `thread/fork` share.
+fn open_params(spec: &SessionSpec) -> Value {
+    let (approval_policy, sandbox) = policy_for(spec.permission);
+    let mut params = json!({ "cwd": spec.cwd.to_string_lossy(), "approvalPolicy": approval_policy, "sandbox": sandbox });
+    for (key, value) in [("model", &spec.model), ("developerInstructions", &spec.instructions)] {
+        if let Some(value) = value {
+            params[key] = value.as_str().into();
+        }
+    }
+    let config = thread_config(spec);
+    if !config.is_empty() {
+        params["config"] = config.into();
+    }
+    params
+}
+
+/// The thread's own config, by dotted path. Without a URL (the MCP server does not listen) unimux's server is left out.
+fn thread_config(spec: &SessionSpec) -> Map<String, Value> {
+    let mut config = Map::new();
+    if !spec.mcp.url.is_empty() {
+        let bearer = format!("Bearer {}", spec.mcp.token);
+        config.insert("mcp_servers.unimux.url".into(), spec.mcp.url.as_str().into());
+        config.insert("mcp_servers.unimux.http_headers.Authorization".into(), bearer.into());
+        config.insert("mcp_servers.unimux.tool_timeout_sec".into(), MCP_TOOL_TIMEOUT_SEC.into());
+    }
+    if !spec.extra_roots.is_empty() {
+        let roots: Value = spec.extra_roots.iter().map(|root| root.to_string_lossy().into_owned()).collect();
+        config.insert("sandbox_workspace_write.writable_roots".into(), roots);
+    }
+    config.extend(mcp_inject::codex_overrides(&spec.mcp.servers));
+    config
+}
+
+impl ProviderAdapter for CodexAdapter {
+    fn caps(&self) -> AdapterCaps {
+        caps()
+    }
+
+    fn start(&mut self, spec: SessionSpec, events: Arc<dyn EventSink>) -> BoxFuture<'_, Result<SessionStarted, ChatError>> {
+        Box::pin(async move {
+            let started = self.open(&spec, &events).await?;
+            self.read_limits();
+            Ok(started)
+        })
+    }
+
+    fn send(&mut self, input: UserInput, mode: SendMode) -> BoxFuture<'_, Result<(), ChatError>> {
+        Box::pin(self.deliver(input, mode))
+    }
+
+    fn interrupt(&mut self) -> BoxFuture<'_, Result<(), ChatError>> {
+        Box::pin(async move { self.interrupt_turn().await })
+    }
+
+    fn respond(&mut self, request: RequestId, decision: ApprovalDecision) -> BoxFuture<'_, Result<(), ChatError>> {
+        Box::pin(async move {
+            let live = self.live()?;
+            // Gone: the turn ended before the user answered.
+            let pending = live.session.state.lock().pending.remove(&request);
+            if let Some(Pending { id, method, request }) = pending {
+                live.host.peer().respond(id, Ok(decision_result(&method, &request, &decision)));
+            }
+            Ok(())
+        })
+    }
+
+    fn set_model(&mut self, model: Option<String>) -> BoxFuture<'_, Result<bool, ChatError>> {
+        // The server takes no "default" for a turn.
+        self.next_model = model;
+        Box::pin(std::future::ready(Ok(self.next_model.is_some())))
+    }
+
+    fn stop(&mut self) -> BoxFuture<'_, ()> {
+        Box::pin(self.leave())
+    }
+
+    fn diagnostics(&self) -> String {
+        self.live.as_ref().map_or_else(|| self.last.clone(), Live::diagnostics)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::adapter::{McpGrant, PermissionLevel};
+    use crate::testing::pid;
+
+    fn spec() -> SessionSpec {
+        SessionSpec {
+            thread: ThreadId("t".into()),
+            provider: pid("codex"),
+            binary: "codex".into(),
+            cwd: "/work".into(),
+            extra_roots: Vec::new(),
+            model: None,
+            permission: PermissionLevel::Auto,
+            resume: None,
+            fork: false,
+            instructions: None,
+            mcp: McpGrant::default(),
+            env: Vec::new(),
+            agents_json: None,
+            strict_mcp: false,
+        }
+    }
+
+    #[test]
+    fn a_thread_without_an_mcp_url_gets_no_config() {
+        let mut spec = spec();
+        spec.mcp.token = "tok".into();
+        assert_eq!(open_params(&spec), json!({ "cwd": "/work", "approvalPolicy": "never", "sandbox": "workspace-write" }));
+    }
+
+    #[test]
+    fn a_thread_gets_its_model_instructions_grant_and_folders() {
+        let mut spec = spec();
+        spec.model = Some("m".into());
+        spec.instructions = Some("be brief".into());
+        spec.mcp = McpGrant { url: "http://127.0.0.1:5/mcp".into(), token: "tok".into(), servers: Vec::new() };
+        spec.extra_roots = vec!["/extra".into()];
+        let params = open_params(&spec);
+        assert_eq!((&params["model"], &params["developerInstructions"]), (&json!("m"), &json!("be brief")));
+        let config = json!({
+            "mcp_servers.unimux.url": "http://127.0.0.1:5/mcp",
+            "mcp_servers.unimux.http_headers.Authorization": "Bearer tok",
+            "mcp_servers.unimux.tool_timeout_sec": 600,
+            "sandbox_workspace_write.writable_roots": ["/extra"],
+        });
+        assert_eq!(params["config"], config);
+    }
+
+    struct NoSink;
+
+    impl EventSink for NoSink {
+        fn emit(&self, _: &ThreadId, _: ThreadEvent) {}
+    }
+
+    #[test]
+    fn a_turn_that_ended_before_its_start_was_answered_is_not_active() {
+        let session = Session::new(ThreadId("t".into()), Arc::new(NoSink), CodexMapper::new());
+        assert_eq!(session.active_turn(), None);
+        session.state.lock().started = Some("1".into());
+        assert_eq!(session.active_turn().as_deref(), Some("1"));
+        session.notification("turn/completed", &json!({ "turn": { "id": "1", "status": "completed" } }));
+        // The answer to `turn/start`, read last.
+        session.state.lock().started = Some("1".into());
+        assert_eq!(session.active_turn(), None);
+    }
+
+    #[test]
+    fn only_a_thread_the_server_does_not_know_is_lost() {
+        let error = |message: &str| RpcError::new(-32600, message);
+        assert!(lost_thread(&error("no rollout found for thread id 1")));
+        assert!(!lost_thread(&error("invalid config")));
+    }
+}

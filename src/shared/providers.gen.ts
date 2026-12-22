@@ -247,7 +247,7 @@ export const PROVIDER_REGISTRY: readonly ProviderUiDescriptor[] = [
     cliName: 'pi',
     hasCliMode: true,
     agentTransport: 'pi-rpc',
-    agentMinVersion: null,
+    agentMinVersion: '0.84.4',
     signIn: ['terminal'],
     hasSignOut: false,
     autoSwitch: 'allowed',

@@ -270,6 +270,9 @@ impl ChatDeps for FakeDeps {
     }
 }
 
+/// How long after a failed send [`ScriptStep::DieOnSend`] reports the end of the process.
+const DEATH_REPORT_DELAY: Duration = Duration::from_millis(50);
+
 /// One step of a scripted turn.
 #[derive(Debug, Clone)]
 pub enum ScriptStep {
@@ -281,6 +284,9 @@ pub enum ScriptStep {
     Hold,
     /// The provider process exits (`sessionEnded { crashed }`).
     Crash,
+    /// As the first step: the process dies while it takes the message. The send fails, so does every later one, and
+    /// `sessionEnded { crashed }` follows [`DEATH_REPORT_DELAY`] later.
+    DieOnSend,
     EndTurn(TurnStatus),
 }
 
@@ -379,6 +385,7 @@ impl AdapterFactory for ScriptedFactory {
             thread: None,
             sink: None,
             task: None,
+            dead: false,
             respond_tx,
             respond_rx: Arc::new(tokio::sync::Mutex::new(respond_rx)),
         }))
@@ -391,6 +398,8 @@ pub struct ScriptedAdapter {
     thread: Option<ThreadId>,
     sink: Option<Arc<dyn EventSink>>,
     task: Option<JoinHandle<()>>,
+    /// The process died on a send.
+    dead: bool,
     respond_tx: mpsc::UnboundedSender<(RequestId, ApprovalDecision)>,
     respond_rx: Arc<tokio::sync::Mutex<mpsc::UnboundedReceiver<(RequestId, ApprovalDecision)>>>,
 }
@@ -432,7 +441,7 @@ async fn play(
                 sink.emit(&thread, turn_ended(status));
                 return;
             }
-            ScriptStep::Crash => {
+            ScriptStep::Crash | ScriptStep::DieOnSend => {
                 sink.emit(&thread, ThreadEvent::SessionEnded { reason: SessionEndReason::Crashed });
                 return;
             }
@@ -479,6 +488,10 @@ impl ProviderAdapter for ScriptedAdapter {
                 SendMode::Steer => "steer",
             };
             self.shared.log(format!("send:{mode_name}:{}", input.text));
+            let died = || Err(ChatError::new(crate::adapter::ChatErrorCode::ProcessExited, "the process has ended"));
+            if self.dead {
+                return died();
+            }
             if mode == SendMode::Steer && self.task.as_ref().is_some_and(|t| !t.is_finished()) {
                 return Ok(());
             }
@@ -487,6 +500,14 @@ impl ProviderAdapter for ScriptedAdapter {
                 return Err(ChatError::new(crate::adapter::ChatErrorCode::Failed, "not started"));
             };
             self.abort();
+            if matches!(steps.first(), Some(ScriptStep::DieOnSend)) {
+                self.dead = true;
+                self.task = Some(tokio::spawn(async move {
+                    tokio::time::sleep(DEATH_REPORT_DELAY).await;
+                    sink.emit(&thread, ThreadEvent::SessionEnded { reason: SessionEndReason::Crashed });
+                }));
+                return died();
+            }
             self.task = Some(tokio::spawn(play(steps, thread, sink, self.shared.clone(), self.respond_rx.clone())));
             Ok(())
         })

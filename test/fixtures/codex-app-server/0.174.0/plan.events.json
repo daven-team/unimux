@@ -1,0 +1,156 @@
+[
+  {
+    "type": "turnStarted",
+    "turnId": "",
+    "origin": "agent"
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "item_e734a5eb-a67e-4b73-834b-792b8fbb68ef_2",
+      "turnId": "",
+      "startedAt": 1797904000778,
+      "endedAt": null,
+      "kind": "agentMessage",
+      "text": ""
+    }
+  },
+  {
+    "type": "textDelta",
+    "itemId": "item_e734a5eb-a67e-4b73-834b-792b8fbb68ef_2",
+    "text": "I have a plan."
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "item_e734a5eb-a67e-4b73-834b-792b8fbb68ef_2",
+      "turnId": "",
+      "startedAt": 1797904000778,
+      "endedAt": 1797904000778,
+      "kind": "agentMessage",
+      "text": "I have a plan."
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:plan",
+      "turnId": "",
+      "startedAt": 1800000000000,
+      "endedAt": 1800000000000,
+      "kind": "plan",
+      "steps": [
+        {
+          "text": "Add the setting",
+          "status": "inProgress"
+        },
+        {
+          "text": "Read it at the start",
+          "status": "pending"
+        },
+        {
+          "text": "Test both",
+          "status": "pending"
+        }
+      ]
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:plan",
+      "turnId": "",
+      "startedAt": 1800000000000,
+      "endedAt": 1800000000000,
+      "kind": "plan",
+      "steps": [
+        {
+          "text": "Add the setting",
+          "status": "done"
+        },
+        {
+          "text": "Read it at the start",
+          "status": "inProgress"
+        },
+        {
+          "text": "Test both",
+          "status": "pending"
+        }
+      ]
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:plan",
+      "turnId": "",
+      "startedAt": 1800000000000,
+      "endedAt": 1800000000000,
+      "kind": "plan",
+      "steps": [
+        {
+          "text": "Add the setting",
+          "status": "done"
+        },
+        {
+          "text": "Read it at the start",
+          "status": "done"
+        },
+        {
+          "text": "Test both",
+          "status": "done"
+        }
+      ]
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "item_e734a5eb-a67e-4b73-834b-792b8fbb68ef_3",
+      "turnId": "",
+      "startedAt": 1797904000778,
+      "endedAt": null,
+      "kind": "agentMessage",
+      "text": ""
+    }
+  },
+  {
+    "type": "textDelta",
+    "itemId": "item_e734a5eb-a67e-4b73-834b-792b8fbb68ef_3",
+    "text": "All three steps are done."
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "item_e734a5eb-a67e-4b73-834b-792b8fbb68ef_3",
+      "turnId": "",
+      "startedAt": 1797904000778,
+      "endedAt": 1797904000778,
+      "kind": "agentMessage",
+      "text": "All three steps are done."
+    }
+  },
+  {
+    "type": "usage",
+    "turnId": "",
+    "model": "gpt-fake",
+    "tokens": {
+      "inputUncached": 300,
+      "inputCached": 2400,
+      "cacheWrite5m": null,
+      "cacheWrite1h": null,
+      "output": 85,
+      "reasoning": 20
+    },
+    "reportedCostUsd": null,
+    "source": "provider-event"
+  },
+  {
+    "type": "turnEnded",
+    "turnId": "",
+    "status": {
+      "status": "completed"
+    },
+    "durationMs": 1
+  }
+]

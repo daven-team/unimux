@@ -1,0 +1,193 @@
+[
+  {
+    "type": "turnStarted",
+    "turnId": "",
+    "origin": "agent"
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "item_1c47f45e-c52e-43d4-9a7a-2dae963afae9_2",
+      "turnId": "",
+      "startedAt": 1797904000609,
+      "endedAt": null,
+      "kind": "reasoning",
+      "text": ""
+    }
+  },
+  {
+    "type": "reasoningDelta",
+    "itemId": "item_1c47f45e-c52e-43d4-9a7a-2dae963afae9_2",
+    "text": "I will look "
+  },
+  {
+    "type": "reasoningDelta",
+    "itemId": "item_1c47f45e-c52e-43d4-9a7a-2dae963afae9_2",
+    "text": "at the files first."
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "item_1c47f45e-c52e-43d4-9a7a-2dae963afae9_2",
+      "turnId": "",
+      "startedAt": 1797904000609,
+      "endedAt": 1797904000609,
+      "kind": "reasoning",
+      "text": "I will look at the files first."
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "item_1c47f45e-c52e-43d4-9a7a-2dae963afae9_3",
+      "turnId": "",
+      "startedAt": 1797904000609,
+      "endedAt": null,
+      "kind": "command",
+      "command": "ls",
+      "cwd": "<WORK>\\project",
+      "exitCode": null,
+      "outputTail": "",
+      "durationMs": null
+    }
+  },
+  {
+    "type": "itemDelta",
+    "itemId": "item_1c47f45e-c52e-43d4-9a7a-2dae963afae9_3",
+    "outputTail": "README.md\n"
+  },
+  {
+    "type": "itemDelta",
+    "itemId": "item_1c47f45e-c52e-43d4-9a7a-2dae963afae9_3",
+    "outputTail": "README.md\nsrc\n"
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "item_1c47f45e-c52e-43d4-9a7a-2dae963afae9_3",
+      "turnId": "",
+      "startedAt": 1797904000609,
+      "endedAt": 1797904000609,
+      "kind": "command",
+      "command": "ls",
+      "cwd": "<WORK>\\project",
+      "exitCode": 0,
+      "outputTail": "README.md\nsrc\n",
+      "durationMs": 0
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "item_1c47f45e-c52e-43d4-9a7a-2dae963afae9_4",
+      "turnId": "",
+      "startedAt": 1797904000610,
+      "endedAt": null,
+      "kind": "toolCall",
+      "server": "docs",
+      "name": "search",
+      "inputSummary": "{\"query\":\"demo\"}",
+      "resultSummary": null,
+      "isError": false
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "item_1c47f45e-c52e-43d4-9a7a-2dae963afae9_4",
+      "turnId": "",
+      "startedAt": 1797904000610,
+      "endedAt": 1797904000610,
+      "kind": "toolCall",
+      "server": "docs",
+      "name": "search",
+      "inputSummary": "{\"query\":\"demo\"}",
+      "resultSummary": "One page found",
+      "isError": false
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "item_1c47f45e-c52e-43d4-9a7a-2dae963afae9_5",
+      "turnId": "",
+      "startedAt": 1797904000610,
+      "endedAt": null,
+      "kind": "webSearch",
+      "query": "demo project",
+      "results": null
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "item_1c47f45e-c52e-43d4-9a7a-2dae963afae9_5",
+      "turnId": "",
+      "startedAt": 1797904000610,
+      "endedAt": 1797904000610,
+      "kind": "webSearch",
+      "query": "demo project",
+      "results": null
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "item_1c47f45e-c52e-43d4-9a7a-2dae963afae9_6",
+      "turnId": "",
+      "startedAt": 1797904000610,
+      "endedAt": null,
+      "kind": "agentMessage",
+      "text": ""
+    }
+  },
+  {
+    "type": "textDelta",
+    "itemId": "item_1c47f45e-c52e-43d4-9a7a-2dae963afae9_6",
+    "text": "The project has "
+  },
+  {
+    "type": "textDelta",
+    "itemId": "item_1c47f45e-c52e-43d4-9a7a-2dae963afae9_6",
+    "text": "a README and "
+  },
+  {
+    "type": "textDelta",
+    "itemId": "item_1c47f45e-c52e-43d4-9a7a-2dae963afae9_6",
+    "text": "a src folder."
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "item_1c47f45e-c52e-43d4-9a7a-2dae963afae9_6",
+      "turnId": "",
+      "startedAt": 1797904000610,
+      "endedAt": 1797904000610,
+      "kind": "agentMessage",
+      "text": "The project has a README and a src folder."
+    }
+  },
+  {
+    "type": "usage",
+    "turnId": "",
+    "model": "gpt-fake",
+    "tokens": {
+      "inputUncached": 300,
+      "inputCached": 2400,
+      "cacheWrite5m": null,
+      "cacheWrite1h": null,
+      "output": 85,
+      "reasoning": 20
+    },
+    "reportedCostUsd": null,
+    "source": "provider-event"
+  },
+  {
+    "type": "turnEnded",
+    "turnId": "",
+    "status": {
+      "status": "completed"
+    },
+    "durationMs": 1
+  }
+]

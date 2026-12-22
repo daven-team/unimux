@@ -1,0 +1,17 @@
+[
+  {
+    "type": "turnStarted",
+    "turnId": "",
+    "origin": "agent"
+  },
+  {
+    "type": "turnEnded",
+    "turnId": "",
+    "status": {
+      "status": "failed",
+      "kind": "auth",
+      "message": "unexpected status 401 Unauthorized: sign in again to continue"
+    },
+    "durationMs": 0
+  }
+]

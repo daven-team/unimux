@@ -1,0 +1,46 @@
+[
+  {
+    "type": "turnStarted",
+    "turnId": "",
+    "origin": "agent"
+  },
+  {
+    "type": "textDelta",
+    "itemId": "local:2:0",
+    "text": "It worked the second time."
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:2:0",
+      "turnId": "",
+      "startedAt": 1800000000000,
+      "endedAt": 1800000000000,
+      "kind": "agentMessage",
+      "text": "It worked the second time."
+    }
+  },
+  {
+    "type": "usage",
+    "turnId": "",
+    "model": "local/demo-large",
+    "tokens": {
+      "inputUncached": 200,
+      "inputCached": 1000,
+      "cacheWrite5m": 0,
+      "cacheWrite1h": 0,
+      "output": 80,
+      "reasoning": 20
+    },
+    "reportedCostUsd": 0.0021,
+    "source": "provider-event"
+  },
+  {
+    "type": "turnEnded",
+    "turnId": "",
+    "status": {
+      "status": "completed"
+    },
+    "durationMs": 0
+  }
+]

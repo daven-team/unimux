@@ -1,0 +1,44 @@
+[
+  {
+    "type": "turnStarted",
+    "turnId": "",
+    "origin": "agent"
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "item_abe8739d-ed28-4f9c-b6f4-0b40da15e8f4_2",
+      "turnId": "",
+      "startedAt": 1797904000999,
+      "endedAt": null,
+      "kind": "agentMessage",
+      "text": ""
+    }
+  },
+  {
+    "type": "textDelta",
+    "itemId": "item_abe8739d-ed28-4f9c-b6f4-0b40da15e8f4_2",
+    "text": "I will start with"
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "item_abe8739d-ed28-4f9c-b6f4-0b40da15e8f4_2",
+      "turnId": "",
+      "startedAt": 1797904000999,
+      "endedAt": 1797904000999,
+      "kind": "agentMessage",
+      "text": "I will start with"
+    }
+  },
+  {
+    "type": "turnEnded",
+    "turnId": "",
+    "status": {
+      "status": "failed",
+      "kind": "provider",
+      "message": "The server is overloaded, try again later."
+    },
+    "durationMs": 0
+  }
+]

@@ -781,7 +781,7 @@
       "versionArgs": ["--version"],
       "versionParse": "semver-first",
       "tui": { "args": [], "resume": null, "sessionIdFlag": null, "modelFlag": "--model", "appendPromptFlag": null, "idleMs": 2500 },
-      "agent": { "transport": "pi-rpc", "argv": ["--mode", "rpc"], "flavor": "pi", "minVersion": null },
+      "agent": { "transport": "pi-rpc", "argv": ["--mode", "rpc"], "flavor": "pi", "minVersion": "0.84.4" },
       "signIn": [{ "kind": "terminal", "argv": ["pi"], "hint": "/login" }],
       "signOut": null,
       "statusProbe": null,
@@ -810,7 +810,7 @@
       "updatesByDefault": "unimux",
       "quirks": { "env": [], "windowsShell": null },
       "docsUrl": "https://github.com/badlogic/pi-mono/tree/main/packages/coding-agent",
-      "notes": "Agent mode over the Pi RPC protocol (stretch; else CLI mode only). No ACP, so no MCP injection."
+      "notes": "Agent mode over the Pi RPC protocol, which needs `clear_queue` (0.84.4) and `agent_settled` (0.80.4). It asks for no approvals and has no MCP injection."
     },
     {
       "id": "qwen",

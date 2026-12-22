@@ -11,6 +11,7 @@ use serde::Serialize;
 use super::{ChatDirs, log_file_name, old_log_file_name, retry_transient};
 use crate::event::ThreadEvent;
 use crate::ids::{ThreadId, TurnId};
+use crate::notices::SESSION_EXPIRED;
 use crate::thread::{PersistedEvent, ThreadPage};
 
 /// The size at which the current log is rolled to `<threadId>.1.jsonl`.
@@ -272,6 +273,22 @@ pub(crate) fn last_turn_seq(dirs: &ChatDirs, thread: &ThreadId) -> u32 {
         }
     }
     0
+}
+
+/// Whether the provider session of the thread has answered anything: the logs have an item or a usage, and no notice after
+/// it that the session was lost.
+pub(crate) fn has_output(dirs: &ChatDirs, thread: &ThreadId) -> bool {
+    for path in [dirs.log(thread), dirs.old_log(thread)] {
+        let Ok(Some((mut lines, _))) = ReverseLines::open(&path, None) else { continue };
+        while let Ok(Some((_, line))) = lines.next_line() {
+            match parse_line(&line).map(|e| e.event) {
+                Some(ThreadEvent::ItemCompleted { .. } | ThreadEvent::Usage { .. }) => return true,
+                Some(ThreadEvent::Notice { key, .. }) if key == SESSION_EXPIRED => return false,
+                _ => {}
+            }
+        }
+    }
+    false
 }
 
 fn parse_line(line: &[u8]) -> Option<PersistedEvent> {

@@ -1,0 +1,9 @@
+{"fixture":1,"provider":"pi","version":"1.11.0","scenario":"auth-required","argv":["--mode","rpc"],"recordedAt":"2026-12-22T02:28:53.764Z","notes":"Recorded from the real CLI without a sign-in; the model is a local stand-in with scripted answers, texts are ours."}
+{"dir":"send","ms":15,"msg":{"id":"1","type":"get_state"}}
+{"dir":"recv","ms":2867,"msg":{"id":"1","type":"response","command":"get_state","success":true,"data":{"model":{"id":"unknown","name":"unknown","api":"unknown","provider":"unknown","baseUrl":"","reasoning":false,"input":[],"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"contextWindow":0,"maxTokens":0},"thinkingLevel":"off","isStreaming":false,"isCompacting":false,"steeringMode":"one-at-a-time","followUpMode":"one-at-a-time","sessionFile":"<WORK>\\pi-home\\sessions\\--D--tmp-unimux-pi-w3a-pi-spike-project--\\2026-12-22T02-28-56-197Z_01a29b94-9702-755a-b4d7-7f3d2edef434.jsonl","sessionId":"01a29b94-9702-755a-b4d7-7f3d2edef434","autoCompactionEnabled":true,"messageCount":0,"pendingMessageCount":0}}}
+{"dir":"send","ms":2868,"msg":{"id":"2","type":"get_available_models"}}
+{"dir":"recv","ms":2879,"msg":{"id":"2","type":"response","command":"get_available_models","success":true,"data":{"models":[]}}}
+{"dir":"send","ms":2879,"msg":{"id":"3","type":"prompt","message":"Go on."}}
+{"dir":"recv","ms":2909,"msg":{"id":"3","type":"response","command":"prompt","success":false,"error":"No API key found for the selected model.\n\nUse /login to log into a provider via OAuth or API key. See:\n  <HOME>\\AppData\\Local\\Temp\\pi-prefix-w3a\\node_modules\\@earendil-works\\pi-coding-agent\\docs\\providers.md\n  <HOME>\\AppData\\Local\\Temp\\pi-prefix-w3a\\node_modules\\@earendil-works\\pi-coding-agent\\docs\\models.md"}}
+{"dir":"note","ms":3123,"text":"closed stdin"}
+{"dir":"note","ms":3243,"text":"exited with code 0"}

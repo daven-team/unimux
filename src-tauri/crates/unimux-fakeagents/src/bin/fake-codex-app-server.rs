@@ -117,6 +117,11 @@ impl Server {
                 let _ = turn.send(Signal::Interrupt);
                 return Ok(());
             }
+            // The thread stays loaded: the server unloads one without a client only after a while.
+            "thread/unsubscribe" => {
+                let known = self.threads.contains_key(text_param(params, "threadId")?);
+                json!({ "status": if known { "unsubscribed" } else { "notLoaded" } })
+            }
             "model/list" => codex::models(),
             "account/read" => codex::read_account(self.init.signed_out),
             "account/rateLimits/read" if self.init.signed_out => {

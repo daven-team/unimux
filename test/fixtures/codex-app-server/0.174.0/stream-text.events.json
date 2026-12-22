@@ -1,0 +1,82 @@
+[
+  {
+    "type": "turnStarted",
+    "turnId": "",
+    "origin": "agent"
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "item_ca12010d-d140-4cdd-adec-5c81685035aa_2",
+      "turnId": "",
+      "startedAt": 1797904000573,
+      "endedAt": null,
+      "kind": "agentMessage",
+      "text": ""
+    }
+  },
+  {
+    "type": "textDelta",
+    "itemId": "item_ca12010d-d140-4cdd-adec-5c81685035aa_2",
+    "text": "Here is a "
+  },
+  {
+    "type": "textDelta",
+    "itemId": "item_ca12010d-d140-4cdd-adec-5c81685035aa_2",
+    "text": "short answer. It "
+  },
+  {
+    "type": "textDelta",
+    "itemId": "item_ca12010d-d140-4cdd-adec-5c81685035aa_2",
+    "text": "arrives in a "
+  },
+  {
+    "type": "textDelta",
+    "itemId": "item_ca12010d-d140-4cdd-adec-5c81685035aa_2",
+    "text": "few parts, so "
+  },
+  {
+    "type": "textDelta",
+    "itemId": "item_ca12010d-d140-4cdd-adec-5c81685035aa_2",
+    "text": "the message grows "
+  },
+  {
+    "type": "textDelta",
+    "itemId": "item_ca12010d-d140-4cdd-adec-5c81685035aa_2",
+    "text": "while it is written."
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "item_ca12010d-d140-4cdd-adec-5c81685035aa_2",
+      "turnId": "",
+      "startedAt": 1797904000573,
+      "endedAt": 1797904000573,
+      "kind": "agentMessage",
+      "text": "Here is a short answer. It arrives in a few parts, so the message grows while it is written."
+    }
+  },
+  {
+    "type": "usage",
+    "turnId": "",
+    "model": "gpt-fake",
+    "tokens": {
+      "inputUncached": 300,
+      "inputCached": 2400,
+      "cacheWrite5m": null,
+      "cacheWrite1h": null,
+      "output": 85,
+      "reasoning": 20
+    },
+    "reportedCostUsd": null,
+    "source": "provider-event"
+  },
+  {
+    "type": "turnEnded",
+    "turnId": "",
+    "status": {
+      "status": "completed"
+    },
+    "durationMs": 2
+  }
+]

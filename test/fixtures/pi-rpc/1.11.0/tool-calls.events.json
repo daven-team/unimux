@@ -1,0 +1,177 @@
+[
+  {
+    "type": "turnStarted",
+    "turnId": "",
+    "origin": "agent"
+  },
+  {
+    "type": "reasoningDelta",
+    "itemId": "local:1:0",
+    "text": "I will look "
+  },
+  {
+    "type": "reasoningDelta",
+    "itemId": "local:1:0",
+    "text": "at the files."
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:1:0",
+      "turnId": "",
+      "startedAt": 1800000000000,
+      "endedAt": 1800000000000,
+      "kind": "reasoning",
+      "text": "I will look at the files."
+    }
+  },
+  {
+    "type": "usage",
+    "turnId": "",
+    "model": "local/demo-large",
+    "tokens": {
+      "inputUncached": 200,
+      "inputCached": 1000,
+      "cacheWrite5m": 0,
+      "cacheWrite1h": 0,
+      "output": 80,
+      "reasoning": 20
+    },
+    "reportedCostUsd": 0.0021,
+    "source": "provider-event"
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "local:1:call_bash_0",
+      "turnId": "",
+      "startedAt": 1800000000000,
+      "endedAt": null,
+      "kind": "command",
+      "command": "echo one",
+      "cwd": "/p",
+      "exitCode": null,
+      "outputTail": "",
+      "durationMs": null
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "local:1:call_read_1",
+      "turnId": "",
+      "startedAt": 1800000000000,
+      "endedAt": null,
+      "kind": "toolCall",
+      "server": null,
+      "name": "read",
+      "inputSummary": "{\"path\":\"hello.txt\"}",
+      "resultSummary": null,
+      "isError": false
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "local:1:call_bash_2",
+      "turnId": "",
+      "startedAt": 1800000000000,
+      "endedAt": null,
+      "kind": "command",
+      "command": "exit 3",
+      "cwd": "/p",
+      "exitCode": null,
+      "outputTail": "",
+      "durationMs": null
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:1:call_read_1",
+      "turnId": "",
+      "startedAt": 1800000000000,
+      "endedAt": 1800000000000,
+      "kind": "toolCall",
+      "server": null,
+      "name": "read",
+      "inputSummary": "{\"path\":\"hello.txt\"}",
+      "resultSummary": "Helo\nworld\n",
+      "isError": false
+    }
+  },
+  {
+    "type": "itemDelta",
+    "itemId": "local:1:call_bash_0",
+    "outputTail": "one\n"
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:1:call_bash_2",
+      "turnId": "",
+      "startedAt": 1800000000000,
+      "endedAt": 1800000000000,
+      "kind": "command",
+      "command": "exit 3",
+      "cwd": "/p",
+      "exitCode": 3,
+      "outputTail": "",
+      "durationMs": 284
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:1:call_bash_0",
+      "turnId": "",
+      "startedAt": 1800000000000,
+      "endedAt": 1800000000000,
+      "kind": "command",
+      "command": "echo one",
+      "cwd": "/p",
+      "exitCode": 0,
+      "outputTail": "one\n",
+      "durationMs": 296
+    }
+  },
+  {
+    "type": "textDelta",
+    "itemId": "local:2:0",
+    "text": "Both were read."
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:2:0",
+      "turnId": "",
+      "startedAt": 1800000000000,
+      "endedAt": 1800000000000,
+      "kind": "agentMessage",
+      "text": "Both were read."
+    }
+  },
+  {
+    "type": "usage",
+    "turnId": "",
+    "model": "local/demo-large",
+    "tokens": {
+      "inputUncached": 200,
+      "inputCached": 1000,
+      "cacheWrite5m": 0,
+      "cacheWrite1h": 0,
+      "output": 80,
+      "reasoning": 20
+    },
+    "reportedCostUsd": 0.0021,
+    "source": "provider-event"
+  },
+  {
+    "type": "turnEnded",
+    "turnId": "",
+    "status": {
+      "status": "completed"
+    },
+    "durationMs": 0
+  }
+]

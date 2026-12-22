@@ -1,0 +1,88 @@
+[
+  {
+    "type": "turnStarted",
+    "turnId": "",
+    "origin": "agent"
+  },
+  {
+    "type": "approval",
+    "request": {
+      "requestId": "request",
+      "kind": "question",
+      "summary": "Which database should I use?",
+      "details": null,
+      "options": [
+        {
+          "id": "answer",
+          "label": "Odpowiedz",
+          "kind": "answer"
+        },
+        {
+          "id": "cancel",
+          "label": "Anuluj",
+          "kind": "cancel"
+        }
+      ],
+      "questions": [
+        {
+          "id": "database",
+          "text": "Which database should I use?",
+          "choices": [
+            "PostgreSQL",
+            "SQLite"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "item_70a319e6-1d36-4d0b-9b87-df1d7f0be503_3",
+      "turnId": "",
+      "startedAt": 1797904000744,
+      "endedAt": null,
+      "kind": "agentMessage",
+      "text": ""
+    }
+  },
+  {
+    "type": "textDelta",
+    "itemId": "item_70a319e6-1d36-4d0b-9b87-df1d7f0be503_3",
+    "text": "You answered: SQLite. I will go on with that."
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "item_70a319e6-1d36-4d0b-9b87-df1d7f0be503_3",
+      "turnId": "",
+      "startedAt": 1797904000744,
+      "endedAt": 1797904000744,
+      "kind": "agentMessage",
+      "text": "You answered: SQLite. I will go on with that."
+    }
+  },
+  {
+    "type": "usage",
+    "turnId": "",
+    "model": "gpt-fake",
+    "tokens": {
+      "inputUncached": 300,
+      "inputCached": 2400,
+      "cacheWrite5m": null,
+      "cacheWrite1h": null,
+      "output": 85,
+      "reasoning": 20
+    },
+    "reportedCostUsd": null,
+    "source": "provider-event"
+  },
+  {
+    "type": "turnEnded",
+    "turnId": "",
+    "status": {
+      "status": "completed"
+    },
+    "durationMs": 1
+  }
+]

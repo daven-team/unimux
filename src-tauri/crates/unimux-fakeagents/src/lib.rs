@@ -82,6 +82,22 @@ pub fn known_steps(binary: &str) -> &'static [&'static str] {
             "rateLimits",
         ],
         "fake-acp" => &["emit", "text", "rate", "sleepMs", "stderr", "exit", "flag", "end", "request", "signedOut", "update"],
+        "fake-pi" => &[
+            "emit",
+            "text",
+            "rate",
+            "sleepMs",
+            "stderr",
+            "exit",
+            "flag",
+            "end",
+            "signedOut",
+            "thinking",
+            "toolStart",
+            "toolOutput",
+            "toolEnd",
+            "lateSteer",
+        ],
         _ => &[],
     }
 }
@@ -562,7 +578,12 @@ mod tests {
     #[test]
     fn every_embedded_scenario_parses() {
         for name in SCENARIO_NAMES {
-            for binary in ["fake-claude", "fake-codex-app-server", "fake-acp"] {
+            for binary in ["fake-claude", "fake-codex-app-server", "fake-acp", "fake-pi"] {
+                let not_in_pi = ["approval", "question", "plan", "rate-limits", "auth-required", "subagent"];
+                if binary == "fake-pi" && not_in_pi.contains(name) {
+                    assert!(load(binary, name).is_err(), "Pi has no messages for {name}");
+                    continue;
+                }
                 if binary == "fake-acp" && ["rate-limits", "subagent"].contains(name) {
                     assert!(load(binary, name).is_err(), "ACP has no messages for {name}");
                     continue;

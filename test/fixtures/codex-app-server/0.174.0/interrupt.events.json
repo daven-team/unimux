@@ -1,0 +1,47 @@
+[
+  {
+    "type": "turnStarted",
+    "turnId": "",
+    "origin": "agent"
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "item_9226e095-73d8-422c-ac24-5fbd5ede6ec3_2",
+      "turnId": "",
+      "startedAt": 1797904000848,
+      "endedAt": null,
+      "kind": "agentMessage",
+      "text": ""
+    }
+  },
+  {
+    "type": "textDelta",
+    "itemId": "item_9226e095-73d8-422c-ac24-5fbd5ede6ec3_2",
+    "text": "The "
+  },
+  {
+    "type": "textDelta",
+    "itemId": "item_9226e095-73d8-422c-ac24-5fbd5ede6ec3_2",
+    "text": "report "
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "item_9226e095-73d8-422c-ac24-5fbd5ede6ec3_2",
+      "turnId": "",
+      "startedAt": 1797904000848,
+      "endedAt": 1800000000000,
+      "kind": "agentMessage",
+      "text": "The report "
+    }
+  },
+  {
+    "type": "turnEnded",
+    "turnId": "",
+    "status": {
+      "status": "interrupted"
+    },
+    "durationMs": 15
+  }
+]

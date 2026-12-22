@@ -1,0 +1,186 @@
+[
+  {
+    "type": "turnStarted",
+    "turnId": "",
+    "origin": "agent"
+  },
+  {
+    "type": "usage",
+    "turnId": "",
+    "model": "local/demo-large",
+    "tokens": {
+      "inputUncached": 200,
+      "inputCached": 1000,
+      "cacheWrite5m": 0,
+      "cacheWrite1h": 0,
+      "output": 80,
+      "reasoning": 20
+    },
+    "reportedCostUsd": 0.0021,
+    "source": "provider-event"
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "local:1:call_edit_0",
+      "turnId": "",
+      "startedAt": 1800000000000,
+      "endedAt": null,
+      "kind": "fileChange",
+      "changes": [
+        {
+          "path": "hello.txt",
+          "kind": "edit",
+          "unifiedDiff": "",
+          "stats": {
+            "added": 0,
+            "removed": 0
+          },
+          "truncated": false
+        }
+      ]
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "local:1:call_write_1",
+      "turnId": "",
+      "startedAt": 1800000000000,
+      "endedAt": null,
+      "kind": "fileChange",
+      "changes": [
+        {
+          "path": "notes.txt",
+          "kind": "add",
+          "unifiedDiff": "--- a/notes.txt\n+++ b/notes.txt\n@@ -0,0 +1,2 @@\n+first line\n+second line\n",
+          "stats": {
+            "added": 2,
+            "removed": 0
+          },
+          "truncated": false
+        }
+      ]
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "local:1:call_edit_2",
+      "turnId": "",
+      "startedAt": 1800000000000,
+      "endedAt": null,
+      "kind": "fileChange",
+      "changes": [
+        {
+          "path": "missing.txt",
+          "kind": "edit",
+          "unifiedDiff": "",
+          "stats": {
+            "added": 0,
+            "removed": 0
+          },
+          "truncated": false
+        }
+      ]
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:1:call_edit_2",
+      "turnId": "",
+      "startedAt": 1800000000000,
+      "endedAt": 1800000000000,
+      "kind": "toolCall",
+      "server": null,
+      "name": "edit",
+      "inputSummary": "missing.txt",
+      "resultSummary": "Could not edit file: missing.txt. Error code: ENOENT.",
+      "isError": true
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:1:call_write_1",
+      "turnId": "",
+      "startedAt": 1800000000000,
+      "endedAt": 1800000000000,
+      "kind": "fileChange",
+      "changes": [
+        {
+          "path": "notes.txt",
+          "kind": "add",
+          "unifiedDiff": "--- a/notes.txt\n+++ b/notes.txt\n@@ -0,0 +1,2 @@\n+first line\n+second line\n",
+          "stats": {
+            "added": 2,
+            "removed": 0
+          },
+          "truncated": false
+        }
+      ]
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:1:call_edit_0",
+      "turnId": "",
+      "startedAt": 1800000000000,
+      "endedAt": 1800000000000,
+      "kind": "fileChange",
+      "changes": [
+        {
+          "path": "hello.txt",
+          "kind": "edit",
+          "unifiedDiff": "--- a/hello.txt\n+++ b/hello.txt\n@@ -1,2 +1,2 @@\n-Helo\n+Hello\n world\n",
+          "stats": {
+            "added": 1,
+            "removed": 1
+          },
+          "truncated": false
+        }
+      ]
+    }
+  },
+  {
+    "type": "textDelta",
+    "itemId": "local:2:0",
+    "text": "Both files are done."
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "local:2:0",
+      "turnId": "",
+      "startedAt": 1800000000000,
+      "endedAt": 1800000000000,
+      "kind": "agentMessage",
+      "text": "Both files are done."
+    }
+  },
+  {
+    "type": "usage",
+    "turnId": "",
+    "model": "local/demo-large",
+    "tokens": {
+      "inputUncached": 200,
+      "inputCached": 1000,
+      "cacheWrite5m": 0,
+      "cacheWrite1h": 0,
+      "output": 80,
+      "reasoning": 20
+    },
+    "reportedCostUsd": 0.0021,
+    "source": "provider-event"
+  },
+  {
+    "type": "turnEnded",
+    "turnId": "",
+    "status": {
+      "status": "completed"
+    },
+    "durationMs": 0
+  }
+]

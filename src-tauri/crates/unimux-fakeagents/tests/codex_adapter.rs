@@ -1,0 +1,363 @@
+//! The Codex adapter of `unimux-chat` against fake-codex-app-server: the real service, process and pipes.
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use unimux_chat::testing::{FakeDeps, input, pid};
+use unimux_chat::{
+    AdapterContext, AdapterFactory, ApprovalDecision, ApprovalRequest, ChatDeps, ChatService, ChatWireBatch, DefaultAdapters,
+    EventSink, FailKind, HostPools, PermissionLevel, RequestId, SendMode, SessionSpec, SessionStarted, StartThreadRequest,
+    ThreadEvent, ThreadFilter, ThreadId, TurnStatus, WireSink,
+};
+use unimux_mcp::catalog::McpClientKind;
+use unimux_providers::AgentTransport;
+
+const PATIENCE: Duration = Duration::from_secs(30);
+
+/// Every event the windows got; each thread has a window of its own, which shows it.
+#[derive(Default)]
+struct Window(Mutex<Vec<ThreadEvent>>);
+
+struct ThreadWindow {
+    thread: ThreadId,
+    events: Arc<Window>,
+}
+
+impl WireSink for ThreadWindow {
+    fn post(&self, batch: &ChatWireBatch) {
+        let own = batch.threads.iter().filter(|w| w.thread_id == self.thread);
+        self.events.0.lock().unwrap().extend(own.flat_map(|w| w.events.iter().cloned()));
+    }
+}
+
+struct NoSink;
+
+impl EventSink for NoSink {
+    fn emit(&self, _: &ThreadId, _: ThreadEvent) {}
+}
+
+/// A service whose Codex is the fake, on scratch folders.
+struct Harness {
+    svc: Arc<ChatService>,
+    deps: Arc<FakeDeps>,
+    dir: tempfile::TempDir,
+    /// The window of each thread and how many of its events earlier waits have used.
+    windows: Mutex<Vec<(ThreadId, Arc<Window>, usize)>>,
+}
+
+impl Harness {
+    fn codex(scenario: &str) -> Harness {
+        let dir = tempfile::tempdir().unwrap();
+        for folder in ["project", "codex-home"] {
+            std::fs::create_dir(dir.path().join(folder)).unwrap();
+        }
+        let deps = FakeDeps::default()
+            .with_binary(env!("CARGO_BIN_EXE_fake-codex-app-server"))
+            .with_project_root("p1", dir.path().join("project"))
+            .with_account_home("codex", dir.path().join("codex-home"))
+            .with_env("UNIMUX_FAKE_SCENARIO", scenario)
+            .with_env("UNIMUX_FAKE_LOG", dir.path().join("fake.log").to_str().unwrap());
+        let deps = Arc::new(deps);
+        let svc = ChatService::new(deps.clone(), dir.path().join("data"));
+        Harness { svc, deps, dir, windows: Mutex::default() }
+    }
+
+    async fn thread(&self) -> ThreadId {
+        let request = StartThreadRequest { project_id: "p1".into(), provider: Some(pid("codex")), ..Default::default() };
+        let id = self.svc.start(request).await.unwrap().id;
+        let events = Arc::new(Window::default());
+        self.svc.attach_window(&id.0, Arc::new(ThreadWindow { thread: id.clone(), events: events.clone() }));
+        self.svc.set_visible(&id.0, Some(id.clone()));
+        self.windows.lock().unwrap().push((id.clone(), events, 0));
+        id
+    }
+
+    /// Sends a message that starts a turn and waits until the turn is open.
+    async fn say(&self, t: &ThreadId, text: &str) {
+        let turns = |h: &Harness| h.events(t).iter().filter(|e| matches!(e, ThreadEvent::TurnStarted { .. })).count();
+        let before = turns(self);
+        self.svc.send(t, input(text), SendMode::Queue).await.unwrap();
+        self.wait(&format!("turn of {text:?}"), || turns(self) > before).await;
+    }
+
+    fn events(&self, t: &ThreadId) -> Vec<ThreadEvent> {
+        let windows = self.windows.lock().unwrap();
+        windows.iter().find(|(id, ..)| id == t).unwrap().1.0.lock().unwrap().clone()
+    }
+
+    async fn wait(&self, what: &str, done: impl Fn() -> bool) {
+        let deadline = tokio::time::Instant::now() + PATIENCE;
+        while !done() {
+            assert!(tokio::time::Instant::now() < deadline, "no {what}; the fake got {:#?}", self.sent());
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    /// The events of `t` since the last wait, up to the first that `last` accepts.
+    async fn until(&self, t: &ThreadId, what: &str, last: impl Fn(&ThreadEvent) -> bool) -> Vec<ThreadEvent> {
+        let from = self.windows.lock().unwrap().iter().find(|(id, ..)| id == t).unwrap().2;
+        self.wait(what, || self.events(t)[from..].iter().any(&last)).await;
+        let events = self.events(t);
+        let end = from + events[from..].iter().position(&last).unwrap() + 1;
+        self.windows.lock().unwrap().iter_mut().find(|(id, ..)| id == t).unwrap().2 = end;
+        events[from..end].to_vec()
+    }
+
+    async fn until_turn_end(&self, t: &ThreadId) -> Vec<ThreadEvent> {
+        self.until(t, "turn end", |e| matches!(e, ThreadEvent::TurnEnded { .. })).await
+    }
+
+    async fn until_approval(&self, t: &ThreadId) -> ApprovalRequest {
+        let events = self.until(t, "approval", |e| matches!(e, ThreadEvent::Approval { .. })).await;
+        let Some(ThreadEvent::Approval { request }) = events.last() else { unreachable!() };
+        request.clone()
+    }
+
+    async fn answer(&self, request: &RequestId, option: &str) {
+        self.svc.respond(request, ApprovalDecision { option_id: option.into(), ..Default::default() }).await.unwrap();
+    }
+
+    fn fake_log(&self) -> Vec<Value> {
+        let text = std::fs::read_to_string(self.dir.path().join("fake.log")).unwrap_or_default();
+        text.lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+    }
+
+    fn processes(&self) -> usize {
+        self.fake_log().iter().filter(|l| l.get("argv").is_some()).count()
+    }
+
+    /// Every message the client sent.
+    fn sent(&self) -> Vec<Value> {
+        self.fake_log().iter_mut().filter_map(|l| l.get_mut("in").map(Value::take)).collect()
+    }
+
+    /// The params of the client's `method` calls.
+    fn params(&self, method: &str) -> Vec<Value> {
+        self.sent().iter_mut().filter(|m| m["method"] == method).map(|m| m["params"].take()).collect()
+    }
+
+    fn provider_session(&self, t: &ThreadId) -> String {
+        let threads = self.svc.list(&ThreadFilter::default());
+        threads.into_iter().find(|x| &x.id == t).unwrap().provider_session_id.unwrap()
+    }
+
+    /// Branches the session of `t` through an adapter of its own (the service has no branch yet).
+    async fn fork_from(&self, t: &ThreadId) -> SessionStarted {
+        let deps: Arc<dyn ChatDeps> = self.deps.clone();
+        let ctx = AdapterContext { data_dir: self.dir.path().into(), deps, pools: Arc::new(HostPools::new()) };
+        let mut adapter = DefaultAdapters.create(AgentTransport::CodexAppServer, &ctx).unwrap();
+        let provider = pid("codex");
+        let thread = ThreadId::new();
+        let spec = SessionSpec {
+            binary: self.deps.provider_binary(&provider).unwrap(),
+            cwd: self.dir.path().join("project"),
+            extra_roots: Vec::new(),
+            model: None,
+            permission: PermissionLevel::Ask,
+            resume: Some(self.provider_session(t)),
+            fork: true,
+            instructions: None,
+            mcp: self.deps.issue_mcp(&thread, McpClientKind::Codex),
+            env: self.deps.spawn_env(&provider),
+            agents_json: None,
+            strict_mcp: false,
+            provider,
+            thread,
+        };
+        let started = adapter.start(spec, Arc::new(NoSink)).await.unwrap();
+        adapter.stop().await;
+        started
+    }
+}
+
+fn status(events: &[ThreadEvent]) -> &TurnStatus {
+    let Some(ThreadEvent::TurnEnded { status, .. }) = events.last() else { panic!("no turn end") };
+    status
+}
+
+/// `value`, which the answer to a command approval may carry.
+fn schema_value(value: &str) -> &str {
+    let file = "../../../test/fixtures/codex-app-server-schema/0.174.0/CommandExecutionRequestApprovalResponse.json";
+    let schema = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap();
+    assert!(schema.contains(&format!("\"{value}\"")), "{value} is not in the schema");
+    value
+}
+
+#[tokio::test]
+async fn two_threads_share_one_app_server() {
+    let h = Harness::codex("stream-text");
+    let (a, b) = (h.thread().await, h.thread().await);
+    // Both sessions start at the same time.
+    tokio::join!(h.say(&a, "one"), h.say(&b, "two"));
+    for t in [&a, &b] {
+        let events = h.until_turn_end(t).await;
+        assert_eq!(status(&events), &TurnStatus::Completed);
+        assert!(events.iter().any(|e| matches!(e, ThreadEvent::TextDelta { .. })));
+        assert!(events.iter().any(|e| matches!(e, ThreadEvent::Usage { model, .. } if model == "gpt-fake")));
+    }
+    assert_eq!(h.processes(), 1);
+    assert_ne!(h.provider_session(&a), h.provider_session(&b));
+
+    // Each thread has its own grant, in the config of its own thread and nowhere else.
+    let starts = h.params("thread/start");
+    assert_eq!(starts.len(), 2);
+    for t in [&a, &b] {
+        let token = format!("token-{t}");
+        let config = json!({
+            "mcp_servers.unimux.url": "http://127.0.0.1:1/mcp",
+            "mcp_servers.unimux.http_headers.Authorization": format!("Bearer {token}"),
+            "mcp_servers.unimux.tool_timeout_sec": 600,
+        });
+        assert_eq!(starts.iter().filter(|p| p["config"] == config).count(), 1);
+        assert_eq!(h.fake_log().iter().filter(|l| l.to_string().contains(&token)).count(), 1);
+    }
+    assert_eq!((&starts[0]["approvalPolicy"], &starts[0]["sandbox"]), (&json!("on-request"), &json!("workspace-write")));
+    assert_eq!(h.params("initialize")[0]["clientInfo"]["name"], "unimux");
+}
+
+#[tokio::test]
+async fn approvals_use_the_schema_decisions() {
+    let h = Harness::codex("approval");
+    let t = h.thread().await;
+    for (option, decision) in [("allowSession", "acceptForSession"), ("deny", "decline")] {
+        h.say(&t, "rm").await;
+        let req = h.until_approval(&t).await;
+        assert_eq!(req.summary, "rm -rf build");
+        h.answer(&req.request_id, option).await;
+        assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
+        let answers: Vec<Value> = h.sent().into_iter().filter(|m| m.get("method").is_none()).collect();
+        assert_eq!(answers.last().unwrap()["result"]["decision"], schema_value(decision));
+    }
+}
+
+#[tokio::test]
+async fn an_interrupt_settles_the_open_approval() {
+    let h = Harness::codex("approval");
+    let t = h.thread().await;
+    h.say(&t, "rm").await;
+    let req = h.until_approval(&t).await;
+    h.svc.interrupt(&t).await.unwrap();
+    assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Interrupted);
+    h.until(&t, "approval end", |e| matches!(e, ThreadEvent::ApprovalDone { request_id, .. } if *request_id == req.request_id))
+        .await;
+    h.say(&t, "/scenario stream-text\nx").await;
+    assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
+}
+
+#[tokio::test]
+async fn steer_interrupt_limits_models_and_fork() {
+    let h = Harness::codex("slow-stream");
+    let t = h.thread().await;
+    h.say(&t, "start").await;
+    h.svc.send(&t, input("go left"), SendMode::Steer).await.unwrap();
+    h.svc.interrupt(&t).await.unwrap();
+    assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Interrupted);
+    assert_eq!(h.params("turn/steer")[0]["input"][0]["text"], "go left");
+    assert_eq!(h.params("turn/start").len(), 1);
+    h.wait("limits", || h.events(&t).iter().any(|e| matches!(e, ThreadEvent::Limits { .. }))).await;
+
+    let models = h.svc.models(&pid("codex")).await;
+    assert_eq!(
+        models.iter().map(|m| (m.id.as_str(), m.default)).collect::<Vec<_>>(),
+        [("gpt-fake", true), ("gpt-fake-mini", false)]
+    );
+
+    let session = h.provider_session(&t);
+    let fork = h.fork_from(&t).await;
+    assert_ne!(fork.provider_session_id, session);
+    assert_eq!(h.params("thread/fork")[0]["threadId"], session.as_str());
+}
+
+#[tokio::test]
+async fn a_model_change_needs_no_restart() {
+    let h = Harness::codex("stream-text");
+    let t = h.thread().await;
+    h.say(&t, "x").await;
+    h.until_turn_end(&t).await;
+    h.svc.set_model(&t, Some("gpt-fake-mini".into())).await.unwrap();
+    h.say(&t, "y").await;
+    let events = h.until_turn_end(&t).await;
+    assert!(events.iter().any(|e| matches!(e, ThreadEvent::Usage { model, .. } if model == "gpt-fake-mini")));
+    assert_eq!(h.params("turn/start").iter().map(|p| p["model"].as_str()).collect::<Vec<_>>(), [None, Some("gpt-fake-mini")]);
+    assert_eq!(h.processes(), 1);
+}
+
+#[tokio::test]
+async fn a_host_crash_fails_every_live_turn_and_threads_resume() {
+    let h = Harness::codex("crash-mid-turn");
+    let (a, b) = (h.thread().await, h.thread().await);
+    h.say(&a, "x").await;
+    h.say(&b, "x").await;
+    for t in [&a, &b] {
+        let events = h.until_turn_end(t).await;
+        assert!(matches!(status(&events), TurnStatus::Failed { kind: FailKind::ProcessExited, .. }));
+    }
+    assert!(h.svc.diagnostics(&a).unwrap().contains("simulated crash"));
+    let session = h.provider_session(&a);
+    h.say(&a, "/scenario stream-text\nagain").await;
+    assert_eq!(status(&h.until_turn_end(&a).await), &TurnStatus::Completed);
+    assert_eq!(h.params("thread/resume")[0]["threadId"], session.as_str());
+}
+
+#[tokio::test]
+async fn account_change_restarts_the_shared_host_once_idle() {
+    let h = Harness::codex("stream-text");
+    let (a, b) = (h.thread().await, h.thread().await);
+    h.say(&a, "x").await;
+    h.until_turn_end(&a).await;
+    h.say(&b, "/scenario slow-stream\nx").await;
+    assert_eq!(h.processes(), 1);
+    h.svc.account_changed(&pid("codex"));
+    // The idle thread goes on with the new account while the other one still works on the old process.
+    h.say(&a, "y").await;
+    assert_eq!(status(&h.until_turn_end(&a).await), &TurnStatus::Completed);
+    assert_eq!(h.processes(), 2);
+    h.svc.interrupt(&b).await.unwrap();
+    h.until_turn_end(&b).await;
+    h.say(&b, "/scenario stream-text\ny").await;
+    assert_eq!(status(&h.until_turn_end(&b).await), &TurnStatus::Completed);
+    assert_eq!(h.processes(), 2);
+}
+
+#[tokio::test]
+async fn a_process_that_still_runs_is_found_after_the_one_of_a_resumed_thread_ended() {
+    let h = Harness::codex("slow-stream");
+    let (a, b, c) = (h.thread().await, h.thread().await, h.thread().await);
+    h.say(&a, "x").await;
+    h.say(&b, "x").await;
+    h.svc.close(&a).await.unwrap();
+    h.until_turn_end(&a).await;
+    // Resumed on a process of its own, which ends with it; `b` still works on the first one.
+    h.say(&a, "/scenario stream-text\nx").await;
+    h.until_turn_end(&a).await;
+    assert_eq!(h.processes(), 2);
+    h.svc.close(&a).await.unwrap();
+    assert!(!h.svc.models(&pid("codex")).await.is_empty());
+    h.say(&c, "/scenario stream-text\nx").await;
+    assert_eq!(status(&h.until_turn_end(&c).await), &TurnStatus::Completed);
+    assert_eq!(h.processes(), 2);
+    h.svc.interrupt(&b).await.unwrap();
+    assert_eq!(status(&h.until_turn_end(&b).await), &TurnStatus::Interrupted);
+}
+
+#[tokio::test]
+async fn a_closed_thread_ends_its_turn_and_comes_back_with_its_new_grant() {
+    let h = Harness::codex("slow-stream");
+    let (a, b) = (h.thread().await, h.thread().await);
+    h.say(&a, "x").await;
+    h.say(&b, "x").await;
+    let session = h.provider_session(&a);
+    h.svc.close(&a).await.unwrap();
+    assert_eq!(status(&h.until_turn_end(&a).await), &TurnStatus::Interrupted);
+    // The process goes on for the other thread, so the turn is stopped by a call.
+    assert_eq!(h.params("turn/interrupt")[0]["threadId"], session.as_str());
+    assert_eq!(h.params("thread/unsubscribe"), [json!({ "threadId": session })]);
+    // The old process still has the thread loaded with its old grant: a new one resumes it.
+    h.say(&a, "/scenario stream-text\nx").await;
+    assert_eq!(status(&h.until_turn_end(&a).await), &TurnStatus::Completed);
+    assert_eq!(h.processes(), 2);
+    assert_eq!(h.params("thread/resume")[0]["config"]["mcp_servers.unimux.tool_timeout_sec"], 600);
+    h.svc.interrupt(&b).await.unwrap();
+    assert_eq!(status(&h.until_turn_end(&b).await), &TurnStatus::Interrupted);
+}
