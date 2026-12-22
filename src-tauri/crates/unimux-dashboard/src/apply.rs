@@ -55,7 +55,8 @@ pub enum Refusal {
 }
 
 /// Why nothing can be changed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+#[serde(rename_all = "camelCase")]
 pub enum ReadOnlyCause {
     #[error("the dashboard is switched off in the settings")]
     Off,
