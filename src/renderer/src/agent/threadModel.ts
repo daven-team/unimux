@@ -1,0 +1,614 @@
+/**
+ * What the chat shows of one thread, folded from its events (streamed or read back in pages). Models are immutable: every
+ * change answers a new one that shares each untouched `Entry` object, so a row redraws only when its own entries changed.
+ */
+import type { Attachment, PersistedEvent, ThreadPage } from '../../../shared/chat';
+import type {
+  AdapterCaps, ApprovalOutcome, ApprovalRequest, ChatItem, NoticeLevel, QueuedMessage, ThreadEvent, TokenCounts, TurnStatus,
+  UsageEventSource,
+} from '../../../shared/chatEvents';
+
+/** Entries kept while the list follows the newest message. */
+export const MAX_HELD_ITEMS = 300;
+/** Entries kept while the user browses older messages. */
+export const MAX_BROWSE_ITEMS = 900;
+
+/** The service sends this notice after a crash in the middle of a turn (`CRASHED` in `unimux_chat::notices`). */
+const CRASHED_KEY = 'Proces dostawcy zakończył się w trakcie odpowiedzi. Następna wiadomość wznowi rozmowę.';
+
+export interface UsageInfo {
+  model: string;
+  tokens: TokenCounts;
+  reportedCostUsd: number | null;
+  costUsd?: number | null;
+  costSource?: 'reported' | 'estimate';
+  source: UsageEventSource;
+}
+
+export type Entry =
+  | { kind: 'user'; id: string; turnId: string | null; text: string; attachments: Attachment[]; at: number }
+  | { kind: 'item'; item: ChatItem; streaming: boolean }
+  | { kind: 'approval'; request: ApprovalRequest; outcome: ApprovalOutcome | null }
+  | { kind: 'turnEnd'; turnId: string; status: TurnStatus; durationMs: number; usage: UsageInfo | null }
+  | { kind: 'notice'; id: string; level: NoticeLevel; key: string; params: Record<string, string> };
+
+export interface ThreadModel {
+  threadId: string;
+  /** The keys of the shown entries, oldest first. */
+  order: readonly string[];
+  /** Every entry of `order`, and any unanswered approval outside the held part (it must still reach the user). */
+  entries: ReadonlyMap<string, Entry>;
+  queue: readonly QueuedMessage[];
+  caps: AdapterCaps | null;
+  model: string | null;
+  working: boolean;
+  /** Streamed text was dropped while the thread was in the background: read the newest page before showing it. */
+  stale: boolean;
+  hasOlder: boolean;
+  /**
+   * Reads the next older page. `null` with `hasOlder` means "start from the newest page": such pages overlap what is held,
+   * so one may add nothing. Keep reading until `order[0]` changes.
+   */
+  cursor: string | null;
+  /** The newest entries were dropped while browsing; new ones wait for `applyPage(m, newestPage, 'newer')`. */
+  hasNewer: boolean;
+  version: number;
+}
+
+export type RowKind =
+  | 'user' | 'assistant' | 'steps' | 'command' | 'fileChange' | 'toolCall' | 'webSearch' | 'plan' | 'subagent' | 'approval'
+  | 'question' | 'turnFooter' | 'error' | 'notice';
+
+/** One row of the list; `version` differs whenever the entries behind the same `key` do. */
+export interface ChatRow {
+  key: string;
+  kind: RowKind;
+  entryIds: readonly string[];
+  version: number;
+}
+
+/** What the model remembers beyond the entries it holds, so events that belong together may arrive in different pages. */
+interface Memory {
+  openTurn: string | null;
+  /** Per turn, added up over every `usage` event counted so far. */
+  usage: ReadonlyMap<string, UsageInfo>;
+  outcomes: ReadonlyMap<string, ApprovalOutcome>;
+  /** Notices numbered so far (their keys). */
+  notices: number;
+  /** Page starts, oldest first: `cursor` reads what came before the entry `key`. */
+  marks: readonly { key: string; cursor: string }[];
+  /** The oldest event read from a page; the usage of everything after it is counted, even if trimmed since. */
+  firstSeq: number | null;
+  /** The next older page ends right before the oldest held entry; after a trim it may overlap what is held. */
+  joined: boolean;
+  /**
+   * Items whose end lies in a later page than their start, so reading the start again does not lose the end; `null` for
+   * one that was trimmed while it ran.
+   */
+  spanning: ReadonlyMap<string, Entry | null>;
+  /** Items first seen by their end, so they stand where they ended (until a page brings their start, if there is one). */
+  byEnd: ReadonlySet<string>;
+  /** While `hasNewer`: the first dropped entry. */
+  nextKey: string | null;
+}
+
+type Model = ThreadModel & { readonly memory: Memory };
+type Where = 'tail' | 'older' | 'newer';
+
+const NO_MEMORY: Memory = {
+  openTurn: null, usage: new Map(), outcomes: new Map(), notices: 0, marks: [], firstSeq: null, joined: false, spanning: new Map(),
+  byEnd: new Set(), nextKey: null,
+};
+
+/** The model version that produced an entry object (entries never change in place). */
+const madeIn = new WeakMap<Entry, number>();
+
+function made<E extends Entry>(entry: E, version: number): E {
+  madeIn.set(entry, version);
+  return entry;
+}
+
+const approvalKey = (requestId: string): string => `approval:${requestId}`;
+const turnKey = (turnId: string): string => `turn:${turnId}`;
+const isNotice = (key: string): boolean => key.startsWith('notice:');
+const isFinished = (e: Entry | undefined): boolean => e?.kind === 'item' && e.item.endedAt !== null;
+const isPending = (e: Entry | undefined): boolean => e?.kind === 'approval' && e.outcome === null;
+
+/** The turn in an item id the service made (`<threadId>:<seq>:<n>`); `null` for a provider's own id. */
+function turnOfItemId(threadId: string, itemId: string): string | null {
+  const end = itemId.lastIndexOf(':');
+  return itemId.startsWith(`${threadId}:`) && end > threadId.length ? itemId.slice(0, end) : null;
+}
+
+const plus = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : a + b);
+
+/** Two usage reports of one turn as one; `last` names the model. One unpriced part leaves the price unknown. */
+function addUsage(first: UsageInfo | undefined, last: UsageInfo): UsageInfo {
+  if (!first) return last;
+  const a = first.tokens;
+  const b = last.tokens;
+  const sum: UsageInfo = {
+    ...last,
+    tokens: {
+      inputUncached: plus(a.inputUncached, b.inputUncached),
+      inputCached: plus(a.inputCached, b.inputCached),
+      cacheWrite5m: plus(a.cacheWrite5m, b.cacheWrite5m),
+      cacheWrite1h: plus(a.cacheWrite1h, b.cacheWrite1h),
+      output: plus(a.output, b.output),
+      reasoning: plus(a.reasoning, b.reasoning),
+    },
+    reportedCostUsd: plus(first.reportedCostUsd, last.reportedCostUsd),
+  };
+  if (first.costUsd !== undefined || last.costUsd !== undefined) {
+    sum.costUsd = first.costUsd == null || last.costUsd == null ? null : first.costUsd + last.costUsd;
+    if (first.costSource === 'estimate') sum.costSource = 'estimate';
+  }
+  return sum;
+}
+
+/** A mutable copy of a model that events are folded into. */
+class Draft {
+  readonly version: number;
+  order: string[];
+  entries: Map<string, Entry>;
+  usage: Map<string, UsageInfo>;
+  outcomes: Map<string, ApprovalOutcome>;
+  spanning: Map<string, Entry | null>;
+  byEnd: Set<string>;
+  notices: number;
+  openTurn: string | null;
+  queue: readonly QueuedMessage[];
+  caps: AdapterCaps | null;
+  model: string | null;
+  working: boolean;
+  stale: boolean;
+  changed = false;
+  private rowsChanged = false;
+
+  constructor(private readonly base: Model) {
+    this.version = base.version + 1;
+    this.order = [...base.order];
+    this.entries = new Map(base.entries);
+    this.usage = new Map(base.memory.usage);
+    this.outcomes = new Map(base.memory.outcomes);
+    this.spanning = new Map(base.memory.spanning);
+    this.byEnd = new Set(base.memory.byEnd);
+    this.notices = base.memory.notices;
+    this.openTurn = base.memory.openTurn;
+    this.queue = base.queue;
+    this.caps = base.caps;
+    this.model = base.model;
+    this.working = base.working;
+    this.stale = base.stale;
+  }
+
+  done(): Model {
+    if (!this.changed) return this.base;
+    const { usage, outcomes, spanning, byEnd, notices, openTurn } = this;
+    return {
+      ...this.base,
+      order: this.rowsChanged ? this.order : this.base.order,
+      entries: this.rowsChanged ? this.entries : this.base.entries,
+      queue: this.queue,
+      caps: this.caps,
+      model: this.model,
+      working: this.working,
+      stale: this.stale,
+      version: this.version,
+      memory: { ...this.base.memory, usage, outcomes, spanning, byEnd, notices, openTurn },
+    };
+  }
+
+  /** `at` is the time of the event; `visible`: this window gets the streaming deltas of the thread. */
+  fold(e: ThreadEvent, at: number, visible: boolean): void {
+    switch (e.type) {
+      case 'sessionReady':
+        this.caps = e.capabilities;
+        this.model = e.model;
+        break;
+      case 'turnStarted':
+        this.closeStreaming(null);
+        this.working = true;
+        this.openTurn = e.turnId;
+        break;
+      case 'userMessage': {
+        const turnId = turnOfItemId(this.base.threadId, e.itemId) ?? this.openTurn;
+        this.put(e.itemId, { kind: 'user', id: e.itemId, turnId, text: e.text, attachments: e.attachments, at });
+        break;
+      }
+      case 'textDelta':
+      case 'reasoningDelta':
+      case 'itemDelta':
+        this.foldDelta(e, visible);
+        return;
+      case 'itemStarted':
+        this.put(e.item.id, { kind: 'item', item: e.item, streaming: !this.entries.has(turnKey(e.item.turnId)) });
+        break;
+      case 'itemCompleted':
+        if (!this.entries.has(e.item.id)) this.byEnd.add(e.item.id);
+        this.put(e.item.id, { kind: 'item', item: e.item, streaming: false });
+        break;
+      case 'approval': {
+        const outcome = this.outcomes.get(e.request.requestId) ?? null;
+        this.put(approvalKey(e.request.requestId), { kind: 'approval', request: e.request, outcome });
+        break;
+      }
+      case 'approvalDone': {
+        this.outcomes.set(e.requestId, e.decision);
+        const key = approvalKey(e.requestId);
+        const entry = this.entries.get(key);
+        if (entry?.kind !== 'approval') break;
+        this.put(key, { ...entry, outcome: e.decision });
+        if (!this.order.includes(key)) this.entries.delete(key);
+        break;
+      }
+      case 'usage': {
+        const { type: _type, turnId, ...info } = e;
+        const usage = addUsage(this.usage.get(turnId), info);
+        this.usage.set(turnId, usage);
+        const entry = this.entries.get(turnKey(turnId));
+        if (entry?.kind === 'turnEnd') this.put(turnKey(turnId), { ...entry, usage });
+        break;
+      }
+      case 'turnEnded': {
+        const { turnId, status, durationMs } = e;
+        this.closeStreaming(turnId);
+        this.working = false;
+        this.openTurn = null;
+        this.put(turnKey(turnId), { kind: 'turnEnd', turnId, status, durationMs, usage: this.usage.get(turnId) ?? null });
+        break;
+      }
+      case 'queueChanged':
+        this.queue = e.items;
+        break;
+      case 'notice': {
+        const last = this.entries.get(this.order[this.order.length - 1]);
+        // The service explains a crash right after the `sessionEnded` that already drew this notice.
+        if (e.key === CRASHED_KEY && last?.kind === 'notice' && last.key === CRASHED_KEY) return;
+        this.addNotice(e.level, e.key, e.params);
+        break;
+      }
+      case 'sessionEnded':
+        // The service sends its own notice for the planned ends (idle, session limit, account change).
+        this.closeStreaming(null);
+        this.working = false;
+        this.openTurn = null;
+        if (e.reason === 'crashed') this.addNotice('error', CRASHED_KEY, {});
+        break;
+      default:
+        // `limits` and `titleChanged` live in the thread index; types of a newer version are skipped.
+        return;
+    }
+    this.changed = true;
+  }
+
+  private foldDelta(e: Extract<ThreadEvent, { type: 'textDelta' | 'reasoningDelta' | 'itemDelta' }>, visible: boolean): void {
+    if (!visible) {
+      if (!this.stale) this.changed = true;
+      this.stale = true;
+      return;
+    }
+    const entry = this.entries.get(e.itemId);
+    if (entry?.kind !== 'item' || !entry.streaming) return;
+    const { item } = entry;
+    if (e.type === 'itemDelta') {
+      if (item.kind !== 'command') return;
+      this.put(e.itemId, { ...entry, item: { ...item, outputTail: e.outputTail } });
+    } else {
+      if (item.kind !== 'agentMessage' && item.kind !== 'reasoning') return;
+      this.put(e.itemId, { ...entry, item: { ...item, text: item.text + e.text } });
+    }
+    this.changed = true;
+  }
+
+  private addNotice(level: NoticeLevel, key: string, params: Record<string, string>): void {
+    const id = `notice:${this.notices++}`;
+    this.put(id, { kind: 'notice', id, level, key, params });
+  }
+
+  /** Replaces an entry in place or adds it at the end; past a gap (`hasNewer`) only an unanswered approval is kept. */
+  private put(key: string, entry: Entry): void {
+    if (!this.entries.has(key)) {
+      if (this.spanning.has(key)) {
+        // Trimmed while it ran: it stays where it started, for when that page is read again.
+        if (isFinished(entry)) this.spanning.set(key, entry);
+        return;
+      }
+      if (!this.base.hasNewer) this.order.push(key);
+      else if (!isPending(entry)) return;
+    }
+    this.entries.set(key, made(entry, this.version));
+    this.rowsChanged = true;
+  }
+
+  /** Ends the streaming items of a turn (`null`: of every turn). */
+  private closeStreaming(turnId: string | null): void {
+    for (const [key, entry] of this.entries) {
+      if (entry.kind === 'item' && entry.streaming && (turnId === null || entry.item.turnId === turnId)) {
+        this.put(key, { ...entry, streaming: false });
+      }
+    }
+  }
+}
+
+export function createThreadModel(threadId: string): ThreadModel {
+  const m: Model = {
+    threadId, order: [], entries: new Map(), queue: [], caps: null, model: null, working: false, stale: false, hasOlder: false,
+    cursor: null, hasNewer: false, version: 0, memory: NO_MEMORY,
+  };
+  return m;
+}
+
+/** Folds streamed events in order. Answers `m` itself when none of them changes anything. */
+export function applyEvents(m: ThreadModel, events: readonly ThreadEvent[], opts: { visible: boolean }): ThreadModel {
+  const draft = new Draft(m as Model);
+  const now = Date.now();
+  for (const e of events) draft.fold(e, now, opts.visible);
+  return draft.done();
+}
+
+/**
+ * Folds a page read from the log. `tail` (the newest page) replaces what is held; `older` goes in front, dropping the newest
+ * entries beyond `MAX_BROWSE_ITEMS`; `newer` takes the newest page while `hasNewer` and joins it to the held entries, or
+ * replaces them when the page starts after a gap.
+ */
+export function applyPage(m: ThreadModel, page: ThreadPage, where: Where): ThreadModel {
+  const model = m as Model;
+  if (where === 'older') return addOlder(model, page);
+  if (where === 'newer') return addNewest(model, page);
+  return replaceWithTail(model, page);
+}
+
+/** Drops the oldest entries beyond `MAX_HELD_ITEMS`. A model with `hasNewer` is not at the tail and stays as it is. */
+export function trimToTail(m: ThreadModel): ThreadModel {
+  return m.hasNewer ? m : dropOldest(m as Model, MAX_HELD_ITEMS);
+}
+
+/** A draft for folding one page on its own, on top of the session state of `m`. */
+function pageDraft(m: Model): Draft {
+  return new Draft({ ...m, order: [], entries: new Map(), hasNewer: false, memory: { ...NO_MEMORY, notices: m.memory.notices } });
+}
+
+const foldPage = (draft: Draft, events: readonly PersistedEvent[]): void => {
+  for (const { event, at } of events) draft.fold(event, at, true);
+};
+
+function replaceWithTail(m: Model, page: ThreadPage): Model {
+  const draft = pageDraft(m);
+  const { events, cursor } = page;
+  if (!events.some(({ event: { type } }) => type === 'turnStarted' || type === 'turnEnded' || type === 'sessionEnded')) {
+    // A page without a turn boundary lies inside one turn, and the newest page inside a running one.
+    draft.openTurn = m.memory.openTurn;
+    for (const { event } of events) {
+      if (event.type !== 'itemStarted' && event.type !== 'itemCompleted') continue;
+      draft.working = true;
+      draft.openTurn = event.item.turnId;
+    }
+  }
+  foldPage(draft, events);
+  const { order, entries, usage, outcomes, byEnd, notices, openTurn } = draft;
+  for (const [key, entry] of m.entries) {
+    if (entry.kind === 'approval' && isPending(entry) && !entries.has(key) && !outcomes.has(entry.request.requestId)) entries.set(key, entry);
+  }
+  return {
+    ...m,
+    order,
+    entries,
+    queue: draft.queue,
+    caps: draft.caps,
+    model: draft.model,
+    working: draft.working,
+    stale: false,
+    hasOlder: page.hasOlder,
+    cursor,
+    hasNewer: false,
+    version: draft.version,
+    memory: {
+      ...NO_MEMORY, usage, outcomes, byEnd, notices, openTurn, marks: withMark([], order[0], cursor), firstSeq: events[0]?.seq ?? null,
+      joined: true,
+    },
+  };
+}
+
+function withMark(marks: Memory['marks'], key: string | undefined, cursor: string | null): Memory['marks'] {
+  return key === undefined || cursor === null ? marks : [{ key, cursor }, ...marks];
+}
+
+function addOlder(m: Model, page: ThreadPage): Model {
+  if (page.cursor !== null && page.cursor === m.cursor) return m; // the same page twice
+  const { memory } = m;
+  const { events } = page;
+  const draft = pageDraft(m);
+  const { version } = draft;
+
+  const counted = events.findIndex((e) => memory.firstSeq === null || e.seq >= memory.firstSeq);
+  const split = counted < 0 ? events.length : counted;
+  foldPage(draft, events.slice(0, split));
+  const olderUsage = new Map(draft.usage);
+  foldPage(draft, events.slice(split));
+
+  // An overlapping page adds what comes before the oldest held entry, or nothing when it lies inside the held part.
+  // The position decides, not the keys: a notice has no id of its own.
+  const held = new Set(m.order);
+  const [oldest] = m.order;
+  // An oldest entry that stands at its start is not found by its end: the page with the start still overlaps.
+  const at = memory.joined || draft.byEnd.has(oldest) !== memory.byEnd.has(oldest) ? -1 : draft.order.indexOf(oldest);
+  const inside = !memory.joined && at < 0 && draft.order.some((key) => held.has(key));
+  const added = inside ? [] : at < 0 ? draft.order : draft.order.slice(0, at);
+  const front = new Set(added);
+
+  const spanning = new Map(memory.spanning);
+  for (const key of draft.order) {
+    const entry = held.has(key) ? m.entries.get(key) : draft.entries.get(key);
+    if (held.has(key) === front.has(key) && isFinished(entry)) spanning.set(key, entry!);
+  }
+  const byEnd = new Set(memory.byEnd);
+  for (const key of added) {
+    if (draft.byEnd.has(key)) byEnd.add(key);
+    else byEnd.delete(key);
+  }
+
+  const usage = new Map(memory.usage);
+  for (const [turnId, info] of olderUsage) {
+    const later = usage.get(turnId);
+    usage.set(turnId, later ? addUsage(info, later) : info);
+  }
+  const outcomes = new Map([...draft.outcomes, ...memory.outcomes]);
+
+  // What is held is newer than the page, so it wins; an item without an end runs only if its turn still does.
+  const entries = new Map(m.entries);
+  for (const key of added) {
+    if (entries.has(key)) continue;
+    const entry = settled(memory.spanning.get(key) ?? draft.entries.get(key)!, usage, outcomes, version);
+    const runs = entry.kind === 'item' && entry.streaming && m.working && entry.item.turnId === memory.openTurn;
+    entries.set(key, entry.kind === 'item' && entry.streaming && !runs ? made({ ...entry, streaming: false }, version) : entry);
+  }
+  for (const turnId of olderUsage.keys()) {
+    const entry = entries.get(turnKey(turnId));
+    if (entry) entries.set(turnKey(turnId), settled(entry, usage, outcomes, version));
+  }
+
+  const rest = m.order.filter((key) => !front.has(key));
+  // A page start that moved to the front no longer marks its page: the entry after it does.
+  const marks = memory.marks.flatMap((mark) => {
+    if (!front.has(mark.key)) return [mark];
+    const key = m.order.slice(m.order.indexOf(mark.key)).find((k) => !front.has(k));
+    return held.has(mark.key) && key !== undefined ? [{ ...mark, key }] : [];
+  });
+  const firstSeq = events.length === 0 ? memory.firstSeq : Math.min(events[0].seq, memory.firstSeq ?? Infinity);
+  return dropNewest({
+    ...m,
+    order: [...added, ...rest],
+    entries,
+    caps: m.caps ?? draft.caps,
+    model: m.model ?? draft.model,
+    hasOlder: page.hasOlder,
+    cursor: page.cursor,
+    version,
+    memory: {
+      ...memory, usage, outcomes, spanning, byEnd, notices: draft.notices, marks: withMark(marks, added[0], page.cursor), firstSeq,
+      joined: !inside,
+    },
+  });
+}
+
+function addNewest(m: Model, page: ThreadPage): Model {
+  if (!m.hasNewer) return m;
+  const { memory } = m;
+  const draft = pageDraft(m);
+  foldPage(draft, page.events);
+  let from = memory.nextKey === null ? -1 : draft.order.indexOf(memory.nextKey);
+  if (from < 0) return replaceWithTail(m, page);
+  // `dropNewest` leaves no notice at the end, so those right before the first dropped entry are missing too.
+  while (from > 0 && isNotice(draft.order[from - 1])) from--;
+  const held = new Set(m.order);
+  const added = draft.order.slice(from).filter((key) => !held.has(key));
+  const entries = new Map(m.entries);
+  for (const key of added) entries.set(key, settled(draft.entries.get(key)!, memory.usage, memory.outcomes, draft.version));
+  return dropOldest({
+    ...m,
+    order: [...m.order, ...added],
+    entries,
+    hasNewer: false,
+    version: draft.version,
+    memory: { ...memory, byEnd: new Set([...memory.byEnd, ...added.filter((key) => draft.byEnd.has(key))]), notices: draft.notices, nextKey: null },
+  }, MAX_BROWSE_ITEMS);
+}
+
+/** An entry of a page with what the rest of the thread knows about it: the usage of its turn, the answer it got. */
+function settled(entry: Entry, usage: Memory['usage'], outcomes: Memory['outcomes'], version: number): Entry {
+  if (entry.kind === 'turnEnd') return made({ ...entry, usage: usage.get(entry.turnId) ?? entry.usage }, version);
+  if (entry.kind === 'approval') return made({ ...entry, outcome: outcomes.get(entry.request.requestId) ?? entry.outcome }, version);
+  return entry;
+}
+
+/** The entries without `dropped`, except approvals that still wait for an answer. */
+function without(entries: Model['entries'], dropped: readonly string[]): Map<string, Entry> {
+  const kept = new Map(entries);
+  for (const key of dropped) if (!isPending(kept.get(key))) kept.delete(key);
+  return kept;
+}
+
+function dropOldest(m: Model, max: number): Model {
+  let cut = m.order.length - max;
+  if (cut <= 0) return m;
+  // The oldest held entry must be recognizable when its page is read again.
+  while (cut < m.order.length - 1 && isNotice(m.order[cut])) cut++;
+  const dropped = m.order.slice(0, cut);
+  const gone = new Set(dropped);
+  let marks = m.memory.marks;
+  while (marks.some((mark) => gone.has(mark.key))) marks = marks.slice(1);
+  const spanning = new Map(m.memory.spanning);
+  for (const key of dropped) {
+    const entry = m.entries.get(key);
+    if (entry?.kind !== 'item') continue;
+    if (entry.streaming) spanning.set(key, null);
+    else if (spanning.has(key)) spanning.set(key, isFinished(entry) ? entry : null);
+  }
+  return {
+    ...m,
+    order: m.order.slice(cut),
+    entries: without(m.entries, dropped),
+    hasOlder: true,
+    cursor: marks[0]?.cursor ?? null,
+    version: m.version + 1,
+    memory: { ...m.memory, marks, spanning, joined: marks[0]?.key === m.order[cut] },
+  };
+}
+
+function dropNewest(m: Model): Model {
+  if (m.order.length <= MAX_BROWSE_ITEMS) return m;
+  let cut = MAX_BROWSE_ITEMS;
+  while (cut > 1 && isNotice(m.order[cut - 1])) cut--;
+  const dropped = m.order.slice(cut);
+  const nextKey = dropped.find((key) => !isNotice(key)) ?? m.memory.nextKey;
+  return { ...m, order: m.order.slice(0, cut), entries: without(m.entries, dropped), hasNewer: true, memory: { ...m.memory, nextKey } };
+}
+
+const ITEM_ROWS: Record<ChatItem['kind'], RowKind> = {
+  agentMessage: 'assistant', reasoning: 'steps', toolCall: 'steps', webSearch: 'steps', command: 'command',
+  fileChange: 'fileChange', plan: 'plan', subagent: 'subagent',
+};
+
+/** The rows of an entries map; every change of what is shown makes a new map, a change of the queue does not. */
+const rowsCache = new WeakMap<Model['entries'], readonly ChatRow[]>();
+
+/** The rows of a model: reasoning, tool calls and web searches in a row of one turn share one `steps` row. */
+export function rowsOf(m: ThreadModel): readonly ChatRow[] {
+  const cached = rowsCache.get(m.entries);
+  if (cached) return cached;
+  const rows: ChatRow[] = [];
+  let group: { turnId: string; newest: number; row: ChatRow & { entryIds: string[] } } | null = null;
+  for (const key of m.order) {
+    const entry = m.entries.get(key);
+    if (!entry) continue;
+    const version = madeIn.get(entry) ?? 0;
+    if (entry.kind === 'item' && ITEM_ROWS[entry.item.kind] === 'steps') {
+      if (group === null || group.turnId !== entry.item.turnId) {
+        group = { turnId: entry.item.turnId, newest: 0, row: { key: `steps:${key}`, kind: 'steps', entryIds: [], version: 0 } };
+        rows.push(group.row);
+      }
+      group.row.entryIds.push(key);
+      group.newest = Math.max(group.newest, version);
+      // The count is part of the version: a group also changes when it only loses an entry.
+      group.row.version = group.newest * 1000 + group.row.entryIds.length;
+      continue;
+    }
+    group = null;
+    rows.push({ key, kind: rowKind(entry), entryIds: [key], version });
+    if (entry.kind === 'turnEnd' && entry.status.status === 'failed') {
+      rows.push({ key: `error:${entry.turnId}`, kind: 'error', entryIds: [key], version });
+    }
+  }
+  rowsCache.set(m.entries, rows);
+  return rows;
+}
+
+function rowKind(entry: Entry): RowKind {
+  switch (entry.kind) {
+    case 'item': return ITEM_ROWS[entry.item.kind];
+    case 'approval': return entry.request.kind === 'question' ? 'question' : 'approval';
+    case 'turnEnd': return 'turnFooter';
+    default: return entry.kind;
+  }
+}
