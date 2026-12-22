@@ -581,8 +581,8 @@ const PARTS = {
         await editHost(app, 'web-1');
         await app.until(`document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-detail-title"]')?.textContent === 'web-1'`, 'host details in the narrow window');
         if (await app.evaluate(`(() => { const m = document.querySelector('[data-testid="ssh-view-main"]'); return m.scrollWidth > m.clientWidth + 1; })()`)) throw new Error('the host column overflows in a narrow window');
-        // Narrow: the search has its own line, the buttons sit under it; the Snippets panel is open next to the pane.
-        const layout = await app.evaluate(`(() => { const s = document.querySelector('[data-testid="ssh-view-head"] [data-testid="ssh-search"]').getBoundingClientRect(); const b = document.querySelector('[data-testid="ssh-view-head"] [data-testid="ssh-view-actions"] button').getBoundingClientRect(); return [b.top >= s.bottom, /snippety/i.test(document.body.innerText), Math.round(document.querySelector('[data-testid="ssh-detail"]').getBoundingClientRect().width)]; })()`);
+        // Narrow: the search has its own line, the buttons sit under it; the Library column is open next to the pane.
+        const layout = await app.evaluate(`(() => { const s = document.querySelector('[data-testid="ssh-view-head"] [data-testid="ssh-search"]').getBoundingClientRect(); const b = document.querySelector('[data-testid="ssh-view-head"] [data-testid="ssh-view-actions"] button').getBoundingClientRect(); return [b.top >= s.bottom, document.querySelector('[data-testid="library-panel"]')?.getBoundingClientRect().width > 0, Math.round(document.querySelector('[data-testid="ssh-detail"]').getBoundingClientRect().width)]; })()`);
         if (!layout[0] || !layout[1] || layout[2] < 260) throw new Error(`narrow layout: ${JSON.stringify(layout)}`);
         await shot('narrow');
         await app.screenshot('092-final-narrow.png');
