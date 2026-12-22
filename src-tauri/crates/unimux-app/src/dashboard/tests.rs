@@ -1,0 +1,169 @@
+use std::time::Instant;
+
+use parking_lot::Mutex;
+use serde_json::Value;
+use unimux_core::dev_overrides::DevOverrides;
+use unimux_core::startup_timing::{StartupLog, StartupTimer};
+use unimux_dashboard::apply::RefreshResult;
+use unimux_dashboard::model::{CardBody, CardSize, OwnerKind, ParseMode, RefreshSpec};
+use unimux_ipc::{Call, Caller, Contract, EventSink, Guard, IpcError, Reply, Router, RouterBuilder};
+
+use super::*;
+
+struct Open;
+impl Guard for Open {
+    fn allowed(&self, _: &Caller) -> bool {
+        true
+    }
+}
+
+/// Records every event as `(label, name, arguments)`.
+#[derive(Default)]
+struct Seen(Mutex<Vec<(String, String, Value)>>);
+impl EventSink for Seen {
+    fn app_windows(&self) -> Vec<String> {
+        vec!["main".into(), "detached-1".into()]
+    }
+    fn emit_to(&self, label: &str, event: &str, payload: &Value) {
+        self.0.lock().push((label.into(), event.into(), payload.clone()));
+    }
+}
+
+struct Rig {
+    dir: tempfile::TempDir,
+    ctx: Arc<AppContext>,
+    router: Router,
+}
+
+/// A context over a scratch data dir with `features` as MC_FEATURES, and a router with the dashboard channels.
+fn rig(features: &str) -> Rig {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = AppContext::new(
+        dir.path().to_path_buf(),
+        DevOverrides { features: Some(features.to_string()), ..DevOverrides::default() },
+        Arc::new(RollingLog::crash_log(dir.path())),
+        Arc::new(StartupTimer::new(Instant::now())),
+        Arc::new(StartupLog::new(dir.path().join("startup.log"), "")),
+        json!({"version": 1, "projects": []}),
+    );
+    let mut builder = RouterBuilder::new(Contract::embedded());
+    crate::commands::dashboard::register(&mut builder, &ctx);
+    assert!(builder.errors().is_empty(), "{:?}", builder.errors());
+    Rig { dir, ctx, router: builder.build(Arc::new(Open)) }
+}
+
+impl Rig {
+    async fn invoke(&self, channel: &str, args: Vec<Value>) -> Result<Value, IpcError> {
+        let caller = Caller::new("main", "http://tauri.localhost/index.html");
+        match self.router.invoke(Call::new(channel, caller, args)).await? {
+            Reply::Json(v) => Ok(v),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn file(&self) -> Value {
+        serde_json::from_slice(&std::fs::read(self.dir.path().join("dashboard/dashboard-v1.json")).unwrap()).unwrap()
+    }
+}
+
+fn text(markdown: &str) -> CardBody {
+    CardBody::Text { markdown: markdown.into() }
+}
+
+fn add(id: &str) -> Change {
+    Change::Add {
+        id: id.into(),
+        project_id: Some("p".into()),
+        title: id.to_uppercase(),
+        request: String::new(),
+        size: CardSize::Small,
+        body: text("x"),
+        position: None,
+    }
+}
+
+fn agent() -> Actor {
+    Actor::agent(OwnerKind::Cell, "c1")
+}
+
+fn ids(dashboard: &Value) -> Vec<&str> {
+    dashboard["cards"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect()
+}
+
+#[tokio::test]
+async fn user_changes_go_through_apply_and_emit_the_revision() {
+    let rig = rig("dashboard=on");
+    let seen = Arc::new(Seen::default());
+    let events = Arc::new(Events::new(seen.clone()));
+    let service = DashboardService::new(&rig.dir.path().join("dashboard"), events, rig.ctx.crash.clone());
+    assert!(rig.ctx.dashboard.set(service.clone()).is_ok());
+    service.apply(add("a"), &agent()).unwrap();
+    service.apply(add("b"), &agent()).unwrap();
+    seen.0.lock().clear();
+
+    let answer = rig.invoke("dashboard:change", vec![json!({ "kind": "move", "id": "b", "position": 0 })]).await.unwrap();
+    assert_eq!(answer["ok"], json!(true));
+    assert_eq!(ids(&answer["dashboard"]), ["b", "a"]);
+    assert_eq!(*seen.0.lock(), [("main".to_string(), "dashboard:changed".to_string(), json!([3]))]);
+    assert_eq!(rig.invoke("dashboard:get", vec![]).await.unwrap(), answer["dashboard"]);
+    assert_eq!(ids(&rig.file()), ["b", "a"]);
+
+    // A refused change is an answer, not an error, and nothing is told.
+    let answer = rig.invoke("dashboard:change", vec![json!({ "kind": "remove", "id": "x" })]).await.unwrap();
+    assert_eq!(answer, json!({ "ok": false, "refusal": { "code": "unknownCard", "detail": "card x not found" } }));
+    assert_eq!(seen.0.lock().len(), 1);
+    rig.ctx.saver.stop();
+}
+
+#[tokio::test]
+async fn the_user_cannot_add_cards() {
+    let rig = rig("dashboard=on");
+    let add = json!({ "kind": "add", "id": "a", "title": "A", "request": "", "size": "small", "body": { "kind": "text", "markdown": "x" } });
+    let answer = rig.invoke("dashboard:change", vec![add]).await.unwrap();
+    assert_eq!((answer["ok"].clone(), answer["refusal"]["code"].clone()), (json!(false), json!("notOwner")));
+    assert!(rig.invoke("dashboard:change", vec![json!({ "kind": "explode" })]).await.is_err());
+    assert_eq!(rig.ctx.dashboard.get().unwrap().snapshot().revision, 0);
+    rig.ctx.saver.stop();
+}
+
+#[tokio::test]
+async fn feature_off_answers_an_empty_read_only_dashboard_and_starts_nothing() {
+    let rig = rig("dashboard=off");
+    let empty = json!({ "version": 1, "revision": 0, "cards": [], "pages": [], "readOnly": true });
+    assert_eq!(rig.invoke("dashboard:get", vec![]).await.unwrap(), empty);
+    let answer = rig.invoke("dashboard:change", vec![json!({ "kind": "remove", "id": "a" })]).await.unwrap();
+    assert_eq!(answer["refusal"]["code"], json!("readOnly"));
+    assert!(rig.ctx.dashboard.get().is_none());
+    assert!(!rig.dir.path().join("dashboard").exists());
+    rig.ctx.saver.stop();
+}
+
+#[tokio::test]
+async fn refresh_results_are_saved_a_little_later_and_at_the_quit() {
+    let rig = rig("dashboard=on");
+    let service = DashboardService::get_or_start(&rig.ctx).unwrap();
+    assert!(Arc::ptr_eq(&service, &DashboardService::get_or_start(&rig.ctx).unwrap()));
+    service.apply(add("a"), &agent()).unwrap();
+    let refresh = RefreshSpec { argv: vec!["node".into()], every_seconds: 60, parse: ParseMode::Auto };
+    service.apply(Change::SetRefresh { id: "a".into(), refresh: Some(refresh) }, &agent()).unwrap();
+    let result =
+        |markdown: &str| Change::RefreshResult { id: "a".into(), at: 1, result: RefreshResult::Ok { body: text(markdown) } };
+    let saved = |rig: &Rig| rig.file()["cards"][0]["body"]["markdown"].as_str().unwrap().to_string();
+
+    // Twice: the task ends and the next result starts a new one.
+    for markdown in ["one", "two"] {
+        service.apply(result(markdown), &Actor::runner()).unwrap();
+        let started = Instant::now();
+        while saved(&rig) != markdown {
+            assert!(started.elapsed() < Duration::from_secs(10), "{markdown} was not saved");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    let quit = rig.ctx.lifecycle.wind_down.plan();
+    assert!(quit.contains(&(phase::STOP_SERVICES, "dashboard flush".to_string())), "{quit:?}");
+    service.apply(result("three"), &Actor::runner()).unwrap();
+    service.flush();
+    assert_eq!(saved(&rig), "three");
+    rig.ctx.saver.stop();
+}

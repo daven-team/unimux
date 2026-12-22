@@ -5858,6 +5858,7 @@ dependencies = [
  "unimux-agents",
  "unimux-chat",
  "unimux-core",
+ "unimux-dashboard",
  "unimux-db",
  "unimux-exec",
  "unimux-files",
@@ -5935,6 +5936,19 @@ dependencies = [
 [[package]]
 name = "unimux-dashboard"
 version = "1.2.8"
+dependencies = [
+ "dunce",
+ "junction",
+ "parking_lot 0.13.0",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "unimux-core",
+ "unimux-exec",
+]
 
 [[package]]
 name = "unimux-db"

@@ -1,0 +1,603 @@
+//! Consent to scripts. A script runs only while the sha256 over its exact command, the program behind it, the project folder
+//! and the contents of the project files it names is one the user allowed; any difference asks again.
+//!
+//! The consents are in `<data>/dashboard/consents.json` and nowhere in the project, so a script that came with a clone or a
+//! pull never runs before it is allowed here.
+
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::{self, Read as _};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime};
+
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest as _, Sha256};
+use unimux_core::json_file::{ensure_private_dir, write_private_file};
+
+use crate::scripts::{InterpreterError, resolve_interpreter};
+use crate::store::read;
+
+pub const FILE: &str = "consents.json";
+
+// ---- script files -------------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScriptPathError {
+    /// An argument that names a file outside the project: a later change of it would go unseen.
+    Outside(String),
+    /// It cannot be told whether the argument names a file, or which one.
+    Unreadable(String),
+}
+
+impl ScriptPathError {
+    pub fn message(&self) -> String {
+        match self {
+            ScriptPathError::Outside(element) => {
+                format!(
+                    "{element} is outside the project. Keep the script and its files in the project, for example in .unimux/dashboard."
+                )
+            }
+            ScriptPathError::Unreadable(element) => format!("{element} cannot be read."),
+        }
+    }
+}
+
+/// The files of the project that a command names, the program included: absolute, links resolved, each one once. They are the
+/// files the consent covers. An argument that is no regular file (a flag, a folder, a name that does not exist) is left out.
+pub fn script_files(argv: &[String], project_root: &Path) -> Result<Vec<PathBuf>, ScriptPathError> {
+    let files = project_files(argv, &canonical_root(project_root)?, project_root)?;
+    Ok(files.iter().map(|file| dunce::simplified(file).to_owned()).collect())
+}
+
+fn canonical_root(project_root: &Path) -> Result<PathBuf, ScriptPathError> {
+    // Not `dunce`: it keeps the long form of some paths only, and then a file would not start with its own root.
+    project_root.canonicalize().map_err(|_| ScriptPathError::Unreadable(project_root.display().to_string()))
+}
+
+/// [`script_files`] as canonical paths, all of them under `canonical_root`.
+fn project_files(argv: &[String], canonical_root: &Path, project_root: &Path) -> Result<Vec<PathBuf>, ScriptPathError> {
+    let mut files = Vec::new();
+    for element in argv {
+        let outside = || ScriptPathError::Outside(element.clone());
+        let unreadable = |_| ScriptPathError::Unreadable(element.clone());
+        // Joined to the root as it is given (the working folder of the script), so the system reads the name the same way.
+        let path = locate(element, project_root).ok_or_else(outside)?;
+        let file = match path.canonicalize() {
+            Ok(file) => file,
+            Err(error) if names_nothing(&error) => continue,
+            Err(error) => return Err(unreadable(error)),
+        };
+        if !file.metadata().map_err(unreadable)?.is_file() {
+            continue;
+        }
+        if !file.starts_with(canonical_root) {
+            return Err(outside());
+        }
+        if !files.contains(&file) {
+            files.push(file);
+        }
+    }
+    Ok(files)
+}
+
+fn names_nothing(error: &io::Error) -> bool {
+    use io::ErrorKind::{InvalidFilename, InvalidInput, NotADirectory, NotFound};
+    matches!(error.kind(), NotFound | NotADirectory | InvalidFilename | InvalidInput)
+}
+
+#[cfg(unix)]
+fn locate(element: &str, project_root: &Path) -> Option<PathBuf> {
+    Some(project_root.join(element))
+}
+
+/// Where the script would find `element`; `None` for a network or device path away from the project. Those are refused without
+/// a look: opening one would already send the user's sign-in to a server somebody else named.
+#[cfg(windows)]
+fn locate(element: &str, project_root: &Path) -> Option<PathBuf> {
+    use std::path::{Component, Prefix};
+    let path = Path::new(element);
+    let prefix = |path: &Path| match path.components().next() {
+        Some(Component::Prefix(prefix)) => Some(prefix.as_os_str().to_owned()),
+        _ => None,
+    };
+    let Some(Component::Prefix(own)) = path.components().next() else { return Some(project_root.join(path)) };
+    match own.kind() {
+        Prefix::Disk(_) if path.has_root() => Some(path.to_owned()),
+        // `D:file` is relative to the current folder of that drive: the project on its own drive, the top folder on another.
+        Prefix::Disk(_) => {
+            let rest: PathBuf = path.components().skip(1).collect();
+            let same = prefix(project_root).is_some_and(|root| root.eq_ignore_ascii_case(own.as_os_str()));
+            Some(if same { project_root.join(rest) } else { Path::new(own.as_os_str()).join("\\").join(rest) })
+        }
+        _ => (prefix(project_root).as_deref() == Some(own.as_os_str())).then(|| path.to_owned()),
+    }
+}
+
+/// The program of a command: a file of the project when it is written as a path, else a program on the PATH.
+pub fn resolve_program(argv0: &str, project_root: &Path) -> Result<PathBuf, String> {
+    if !argv0.contains(std::path::is_separator) {
+        return resolve_interpreter(argv0).map_err(|error| error.message());
+    }
+    let files = script_files(&[argv0.to_owned()], project_root).map_err(|error| error.message())?;
+    let program = files.into_iter().next().ok_or_else(|| format!("{argv0} is not a file of the project."))?;
+    let shim = program.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"));
+    if cfg!(windows) && shim { Err(InterpreterError::Shim(program).message()) } else { Ok(program) }
+}
+
+// ---- hash ---------------------------------------------------------------------------------------------------------
+
+/// What the hash is taken over. Its JSON is a format: another field order or spelling withdraws every consent given so far.
+#[derive(Serialize)]
+struct Consented<'a> {
+    v: u32,
+    root: &'a str,
+    interpreter: &'a str,
+    argv: &'a [String],
+    files: Vec<ConsentedFile>,
+}
+
+#[derive(Serialize)]
+struct ConsentedFile {
+    /// Relative to the root, with `/`.
+    path: String,
+    sha256: String,
+}
+
+/// The hash a consent is given for. A file outside the project is an error of the kind `PermissionDenied`.
+pub fn consent_hash(argv: &[String], interpreter: &Path, project_root: &Path) -> io::Result<String> {
+    hash_with(argv, interpreter, project_root, |file| hash_file(&mut File::open(file)?))
+}
+
+fn hash_with(
+    argv: &[String],
+    interpreter: &Path,
+    project_root: &Path,
+    file_hash: impl Fn(&Path) -> io::Result<String>,
+) -> io::Result<String> {
+    let refused = |error: ScriptPathError| {
+        let kind = match error {
+            ScriptPathError::Outside(_) => io::ErrorKind::PermissionDenied,
+            ScriptPathError::Unreadable(_) => io::ErrorKind::Other,
+        };
+        io::Error::new(kind, error.message())
+    };
+    let root = canonical_root(project_root).map_err(refused)?;
+    let mut files = Vec::new();
+    for file in project_files(argv, &root, project_root).map_err(refused)? {
+        let relative = file.strip_prefix(&root).map_err(io::Error::other)?;
+        let parts = relative.iter().map(|part| text(Path::new(part))).collect::<io::Result<Vec<_>>>()?;
+        files.push(ConsentedFile { path: parts.join("/"), sha256: file_hash(&file)? });
+    }
+    let consented = Consented { v: 1, root: text(dunce::simplified(&root))?, interpreter: text(interpreter)?, argv, files };
+    Ok(hex(&Sha256::digest(serde_json::to_string(&consented)?)))
+}
+
+/// Exact or nothing: a lossy text could be the same for two different paths.
+fn text(path: &Path) -> io::Result<&str> {
+    path.to_str().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, format!("{} is not valid Unicode", path.display())))
+}
+
+fn hash_file(file: &mut File) -> io::Result<String> {
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0; 65_536];
+    loop {
+        match file.read(&mut buffer) {
+            Ok(0) => return Ok(hex(&hasher.finalize())),
+            Ok(n) => hasher.update(&buffer[..n]),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// [`consent_hash`] for the check before every run: a file is read again only when its size or time changed, or when its hash
+/// is `max_age` old. The age catches a change that kept the size and put the time back.
+pub struct HashCache {
+    max_age: Duration,
+    files: Mutex<HashMap<PathBuf, CachedHash>>,
+}
+
+struct CachedHash {
+    len: u64,
+    modified: SystemTime,
+    hashed_at: Instant,
+    sha256: String,
+}
+
+impl HashCache {
+    pub fn new(max_age: Duration) -> HashCache {
+        HashCache { max_age, files: Mutex::default() }
+    }
+
+    pub fn consent_hash(&self, argv: &[String], interpreter: &Path, project_root: &Path) -> io::Result<String> {
+        hash_with(argv, interpreter, project_root, |file| self.file_hash(file))
+    }
+
+    fn file_hash(&self, path: &Path) -> io::Result<String> {
+        let mut file = File::open(path)?;
+        // Both taken before the read, so a change during it is seen the next time.
+        let (meta, hashed_at) = (file.metadata()?, Instant::now());
+        let (len, modified) = (meta.len(), meta.modified()?);
+        let fresh = |cached: &CachedHash| cached.hashed_at.elapsed() < self.max_age;
+        if let Some(cached) = self.files.lock().get(path)
+            && fresh(cached)
+            && (cached.len, cached.modified) == (len, modified)
+        {
+            return Ok(cached.sha256.clone());
+        }
+        let sha256 = hash_file(&mut file)?;
+        let mut files = self.files.lock();
+        files.retain(|_, cached| fresh(cached));
+        files.insert(path.to_owned(), CachedHash { len, modified, hashed_at, sha256: sha256.clone() });
+        Ok(sha256)
+    }
+}
+
+// ---- store --------------------------------------------------------------------------------------------------------
+
+/// One consent of the user. Only `hash` decides whether a script may run; the rest tells what it was given for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConsentRecord {
+    pub hash: String,
+    /// `card:<id>`, `routine:<id>` or `workflow:<runId>:<stepId>`.
+    pub subject: String,
+    pub argv: Vec<String>,
+    pub interpreter: String,
+    pub project_root: String,
+    pub granted_at: i64,
+}
+
+pub struct ConsentStore {
+    dir: PathBuf,
+    read_only: bool,
+    consents: Mutex<Vec<ConsentRecord>>,
+}
+
+impl ConsentStore {
+    /// Reads `dir/consents.json` (nothing is created). The file of a newer version, and one that cannot be read, allows nothing
+    /// and is never written. A damaged file allows nothing either; the next consent replaces it.
+    pub fn open(dir: &Path) -> ConsentStore {
+        let (consents, read_only) = load(&dir.join(FILE));
+        ConsentStore { dir: dir.to_owned(), read_only, consents: Mutex::new(consents) }
+    }
+
+    pub fn read_only(&self) -> bool {
+        self.read_only
+    }
+
+    pub fn allowed(&self, hash: &str) -> bool {
+        self.consents.lock().iter().any(|consent| consent.hash == hash)
+    }
+
+    /// Replaces the consent the subject had: going back to an earlier script asks again. Holds only once it is written.
+    pub fn grant(&self, record: ConsentRecord) -> io::Result<()> {
+        let mut consents = self.consents.lock();
+        let mut next: Vec<_> = consents.iter().filter(|consent| consent.subject != record.subject).cloned().collect();
+        next.push(record);
+        self.write(&next)?;
+        *consents = next;
+        Ok(())
+    }
+
+    /// Takes the consent back at once, also when the file cannot be written (the next write leaves it out then).
+    pub fn revoke_subject(&self, subject: &str) -> io::Result<()> {
+        let mut consents = self.consents.lock();
+        let before = consents.len();
+        consents.retain(|consent| consent.subject != subject);
+        if consents.len() == before && !self.read_only {
+            return Ok(());
+        }
+        self.write(&consents)
+    }
+
+    fn write(&self, consents: &[ConsentRecord]) -> io::Result<()> {
+        if self.read_only {
+            let reason = format!("{FILE} was written by a newer unimux or cannot be read");
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, reason));
+        }
+        ensure_private_dir(&self.dir)?;
+        let file = serde_json::json!({ "version": 1, "consents": consents });
+        write_private_file(&self.dir.join(FILE), &file.to_string())
+    }
+}
+
+/// The consents of the file and whether it is read-only.
+fn load(file: &Path) -> (Vec<ConsentRecord>, bool) {
+    let bytes = match read(file) {
+        Ok(bytes) => bytes,
+        Err(error) => return (Vec::new(), error.kind() != io::ErrorKind::NotFound),
+    };
+    let Ok(raw) = serde_json::from_slice::<Value>(&bytes) else { return (Vec::new(), false) };
+    let version = raw["version"].as_f64().unwrap_or(0.0);
+    let consents = match raw["consents"].as_array() {
+        Some(list) if version == 1.0 => list.iter().filter_map(|item| ConsentRecord::deserialize(item).ok()).collect(),
+        _ => Vec::new(),
+    };
+    (consents, version > 1.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NODE: &str = "/usr/bin/node";
+    const SCRIPT: &str = ".unimux/dashboard/prs.js";
+
+    /// A temp folder holding the project root `proj` (so `../evil.js` stays inside the temp folder).
+    struct Proj {
+        _tmp: tempfile::TempDir,
+        root: PathBuf,
+    }
+
+    impl Proj {
+        fn path(&self) -> &Path {
+            &self.root
+        }
+
+        fn script(&self) -> PathBuf {
+            self.root.join(SCRIPT)
+        }
+
+        fn hash(&self, list: &[&str]) -> io::Result<String> {
+            consent_hash(&argv(list), Path::new(NODE), &self.root)
+        }
+    }
+
+    fn project() -> Proj {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("proj");
+        std::fs::create_dir_all(root.join(".unimux/dashboard")).unwrap();
+        std::fs::write(root.join(SCRIPT), "console.log(7)").unwrap();
+        Proj { _tmp: tmp, root }
+    }
+
+    fn argv(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn link_dir(target: &Path, link: &Path) {
+        #[cfg(windows)]
+        junction::create(target, link).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).unwrap();
+    }
+
+    fn record(hash: &str, subject: &str) -> ConsentRecord {
+        ConsentRecord {
+            hash: hash.into(),
+            subject: subject.into(),
+            argv: argv(&["node", SCRIPT]),
+            interpreter: NODE.into(),
+            project_root: "/p".into(),
+            granted_at: 1,
+        }
+    }
+
+    // ---- files
+
+    #[test]
+    fn script_files_are_the_regular_files_among_the_arguments() {
+        let p = project();
+        std::fs::write(p.path().join("data.csv"), "a,b").unwrap();
+        let absolute = p.script().to_string_lossy().into_owned();
+        let code = "console.log('a b?*|<>')".repeat(500);
+        let list =
+            ["node", "-e", &code, "", ".", ".unimux", "no/such.js", "data.csv", "https://example.com/x?y=1", SCRIPT, &absolute];
+        let files = script_files(&argv(&list), p.path()).unwrap();
+        let names: Vec<_> = files.iter().map(|file| file.file_name().unwrap().to_str().unwrap()).collect();
+        assert_eq!(names, ["data.csv", "prs.js"]);
+        assert!(files.iter().all(|file| file.is_absolute() && file.is_file()));
+    }
+
+    #[test]
+    fn files_outside_the_project_are_refused() {
+        let p = project();
+        let outside = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(p.path().parent().unwrap().join("evil.js"), "x").unwrap();
+        // A folder next to the project whose name only starts the same.
+        let sibling = p.path().parent().unwrap().join("proj-evil");
+        std::fs::create_dir(&sibling).unwrap();
+        std::fs::write(sibling.join("evil.js"), "x").unwrap();
+        link_dir(&sibling, &p.path().join(".unimux/dashboard/link"));
+
+        for element in [outside.path().to_str().unwrap(), "../evil.js", "../proj-evil/evil.js", ".unimux/dashboard/link/evil.js"]
+        {
+            let list = argv(&["node", element]);
+            assert_eq!(script_files(&list, p.path()), Err(ScriptPathError::Outside(element.into())));
+            assert_eq!(p.hash(&["node", element]).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+            assert!(resolve_program(element, p.path()).is_err());
+        }
+    }
+
+    #[test]
+    fn a_link_that_stays_in_the_project_counts_as_its_target() {
+        let p = project();
+        link_dir(&p.path().join(".unimux/dashboard"), &p.path().join("cards"));
+        let files = script_files(&argv(&["node", "cards/prs.js", SCRIPT]), p.path()).unwrap();
+        assert_eq!(files.len(), 1);
+        assert!(files[0].ends_with(SCRIPT));
+    }
+
+    /// Ways to name a file that Windows understands and a plain join would miss or resolve elsewhere.
+    #[cfg(windows)]
+    #[test]
+    fn windows_spellings_of_a_path_do_not_hide_the_file() {
+        let p = project();
+        let root = p.path().to_str().unwrap();
+        let (drive, rest) = root.split_at(2);
+        for element in [
+            ".unimux\\dashboard\\PRS.JS".to_owned(),
+            format!("{SCRIPT}. "),
+            // Relative to the current folder of the drive, which is the project for the script.
+            format!("{drive}{SCRIPT}"),
+            format!("{rest}\\{SCRIPT}"),
+        ] {
+            let files = script_files(&argv(&["node", &element]), p.path()).unwrap();
+            assert!(files.len() == 1 && files[0].ends_with(SCRIPT), "{element}");
+        }
+        // Network and device paths are refused without a look at them.
+        for element in ["\\\\host.invalid\\share\\evil.js", "//host.invalid/share/evil.js", "\\\\.\\pipe\\x", "\\\\?\\C:\\x.js"] {
+            assert_eq!(script_files(&argv(&["node", element]), p.path()), Err(ScriptPathError::Outside(element.into())));
+        }
+    }
+
+    #[test]
+    fn programs_are_bare_names_or_files_of_the_project() {
+        let p = project();
+        assert_eq!(resolve_program("node", p.path()), resolve_interpreter("node").map_err(|error| error.message()));
+        assert!(resolve_program(SCRIPT, p.path()).unwrap().ends_with(SCRIPT));
+        assert!(resolve_program("./missing", p.path()).unwrap_err().contains("./missing"));
+        assert!(resolve_program("./.unimux", p.path()).is_err());
+        // A file of the project is never taken for a bare name.
+        std::fs::write(p.path().join("only-in-the-project"), "x").unwrap();
+        assert!(resolve_program("only-in-the-project", p.path()).is_err());
+        #[cfg(windows)]
+        {
+            std::fs::write(p.path().join("run.CMD"), "@echo off").unwrap();
+            assert!(resolve_program("./run.CMD", p.path()).unwrap_err().contains("Windows shell"));
+        }
+    }
+
+    // ---- hash
+
+    #[test]
+    fn hash_changes_with_argv_interpreter_root_and_file_contents() {
+        let p = project();
+        let list = argv(&["node", SCRIPT]);
+        let h1 = p.hash(&["node", SCRIPT]).unwrap();
+        assert_eq!(h1, p.hash(&["node", SCRIPT]).unwrap());
+        assert_ne!(h1, p.hash(&["node", SCRIPT, "--all"]).unwrap());
+        assert_ne!(h1, consent_hash(&list, Path::new("/opt/node"), p.path()).unwrap());
+        std::fs::write(p.script(), "console.log(8)").unwrap();
+        assert_ne!(h1, p.hash(&["node", SCRIPT]).unwrap());
+        // The same file in another clone.
+        assert_ne!(h1, project().hash(&["node", SCRIPT]).unwrap());
+    }
+
+    /// The format of version 1: a change here would silently withdraw every consent given so far.
+    #[test]
+    fn hash_is_over_the_documented_json() {
+        let p = project();
+        let root = dunce::canonicalize(p.path()).unwrap();
+        let json = format!(
+            r#"{{"v":1,"root":{},"interpreter":"/usr/bin/node","argv":["node",".unimux/dashboard/prs.js"],"files":[{{"path":".unimux/dashboard/prs.js","sha256":"{}"}}]}}"#,
+            serde_json::to_string(root.to_str().unwrap()).unwrap(),
+            hex(&Sha256::digest("console.log(7)")),
+        );
+        assert_eq!(p.hash(&["node", SCRIPT]).unwrap(), hex(&Sha256::digest(json)));
+    }
+
+    #[test]
+    fn hash_cache_gives_the_same_hash_and_sees_a_changed_file() {
+        let p = project();
+        let cache = HashCache::new(Duration::from_secs(3_600));
+        let list = argv(&["node", SCRIPT]);
+        let cached = || cache.consent_hash(&list, Path::new(NODE), p.path()).unwrap();
+        assert_eq!(cached(), p.hash(&["node", SCRIPT]).unwrap());
+
+        // Within the age, a file with the same size and time is not read again.
+        let old = cached();
+        let modified = std::fs::metadata(p.script()).unwrap().modified().unwrap();
+        let set_modified = |time| std::fs::File::options().write(true).open(p.script()).unwrap().set_modified(time).unwrap();
+        std::fs::write(p.script(), "console.log(9)").unwrap();
+        set_modified(modified);
+        assert_eq!(cached(), old);
+
+        set_modified(modified + Duration::from_secs(2));
+        assert_eq!(cached(), p.hash(&["node", SCRIPT]).unwrap());
+        std::fs::write(p.script(), "console.log(10)").unwrap();
+        set_modified(modified + Duration::from_secs(2));
+        assert_eq!(cached(), p.hash(&["node", SCRIPT]).unwrap());
+    }
+
+    #[test]
+    fn hash_cache_rehashes_after_max_age_even_when_mtime_is_restored() {
+        let p = project();
+        let file = p.script();
+        let cache = HashCache::new(Duration::ZERO);
+        let a = argv(&["node", SCRIPT]);
+        let h1 = cache.consent_hash(&a, Path::new(NODE), p.path()).unwrap();
+        let mtime = std::fs::metadata(&file).unwrap().modified().unwrap();
+        std::fs::write(&file, "console.log(9)").unwrap();
+        std::fs::File::options().write(true).open(&file).unwrap().set_modified(mtime).unwrap();
+        assert_ne!(h1, cache.consent_hash(&a, Path::new(NODE), p.path()).unwrap());
+    }
+
+    // ---- store
+
+    #[test]
+    fn consent_store_round_trips_and_keeps_newer_versions_untouched() {
+        let d = tempfile::tempdir().unwrap();
+        let s = ConsentStore::open(d.path());
+        s.grant(record("ab", "card:a")).unwrap();
+        assert!(ConsentStore::open(d.path()).allowed("ab"));
+        s.revoke_subject("card:a").unwrap();
+        assert!(!ConsentStore::open(d.path()).allowed("ab"));
+
+        let text = "{\"version\":2,\"consents\":[{\"hash\":\"cd\"}]}";
+        std::fs::write(d.path().join(FILE), text).unwrap();
+        let newer = ConsentStore::open(d.path());
+        assert!(newer.read_only() && !newer.allowed("cd"));
+        assert!(newer.grant(record("x", "card:b")).is_err());
+        assert!(newer.revoke_subject("card:b").is_err());
+        assert!(!newer.allowed("x"));
+        assert_eq!(std::fs::read_to_string(d.path().join(FILE)).unwrap(), text);
+    }
+
+    #[test]
+    fn a_new_consent_replaces_the_one_of_the_same_subject() {
+        let d = tempfile::tempdir().unwrap();
+        // The folder is made by the first write, not by the read.
+        let folder = d.path().join("dashboard");
+        let s = ConsentStore::open(&folder);
+        assert!(!folder.exists());
+        s.grant(record("old", "card:a")).unwrap();
+        s.grant(record("other", "card:b")).unwrap();
+        s.grant(record("new", "card:a")).unwrap();
+        for store in [&s, &ConsentStore::open(&folder)] {
+            assert_eq!(["old", "other", "new"].map(|hash| store.allowed(hash)), [false, true, true]);
+        }
+        let file: Value = serde_json::from_slice(&std::fs::read(folder.join(FILE)).unwrap()).unwrap();
+        assert_eq!(file["version"], 1);
+        assert_eq!((&file["consents"][0]["projectRoot"], &file["consents"][0]["grantedAt"]), (&"/p".into(), &1.into()));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            assert_eq!(std::fs::metadata(folder.join(FILE)).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+    }
+
+    #[test]
+    fn a_damaged_file_allows_nothing_and_a_new_consent_can_be_given() {
+        let d = tempfile::tempdir().unwrap();
+        for damaged in ["{\"version\":1,\"consents\":[", "", "[]", "{\"consents\":[{\"hash\":\"ab\"}, 1]}"] {
+            std::fs::write(d.path().join(FILE), damaged).unwrap();
+            let s = ConsentStore::open(d.path());
+            assert!(!s.read_only() && !s.allowed("ab"), "{damaged}");
+            s.grant(record("ab", "card:a")).unwrap();
+            assert!(ConsentStore::open(d.path()).allowed("ab"));
+        }
+    }
+
+    #[test]
+    fn a_failed_write_grants_nothing_but_still_revokes() {
+        let d = tempfile::tempdir().unwrap();
+        let folder = d.path().join("dashboard");
+        let s = ConsentStore::open(&folder);
+        s.grant(record("ab", "card:a")).unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        // A file where the folder belongs: nothing can be written into it.
+        std::fs::write(&folder, "x").unwrap();
+        assert!(s.grant(record("cd", "card:b")).is_err());
+        assert!(s.allowed("ab") && !s.allowed("cd"));
+        assert!(s.revoke_subject("card:a").is_err());
+        assert!(!s.allowed("ab"));
+    }
+}

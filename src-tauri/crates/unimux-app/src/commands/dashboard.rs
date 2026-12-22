@@ -1,9 +1,60 @@
 //! Commands of the `dashboard` domain (dashboard:*): owned by plan 11 (dashboard).
+//!
+//! With the `dashboard` switch off `dashboard:get` answers an empty read-only dashboard, every change is refused and nothing
+//! is started. What the user may change is decided by `apply_change`, not here.
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
-use unimux_ipc::RouterBuilder;
+use serde_json::{Value, json};
+use unimux_dashboard::model::empty_dashboard;
+use unimux_dashboard::{Actor, Change, Dashboard, Refusal};
+use unimux_ipc::{Call, IpcError, RouterBuilder};
 
 use crate::context::AppContext;
+use crate::dashboard::DashboardService;
 
-pub fn register(_r: &mut RouterBuilder, _ctx: &Arc<AppContext>) {}
+/// Runs `f` with the dashboard service (`None` with the switch off) on the blocking pool: it reads and writes files.
+async fn run<T: Send + 'static>(
+    ctx: &Weak<AppContext>,
+    call: &Call,
+    f: impl FnOnce(Option<Arc<DashboardService>>) -> T + Send + 'static,
+) -> Result<T, IpcError> {
+    let ctx = ctx.upgrade().ok_or_else(|| call.fail("The app is closing."))?;
+    let done = tokio::task::spawn_blocking(move || f(DashboardService::get_or_start(&ctx))).await;
+    done.map_err(|_| call.fail("the dashboard stopped"))
+}
+
+/// The `ApplyResult` of dashboard.ts.
+fn answer(result: Result<Dashboard, Refusal>) -> Value {
+    match result {
+        Ok(dashboard) => json!({ "ok": true, "dashboard": dashboard }),
+        Err(refusal) => json!({ "ok": false, "refusal": refusal }),
+    }
+}
+
+pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
+    let weak = Arc::downgrade(ctx);
+    r.invoke("dashboard:get", move |call| {
+        let weak = weak.clone();
+        async move {
+            run(&weak, &call, |service| match service {
+                Some(service) => json!(service.snapshot()),
+                None => json!(Dashboard { read_only: true, ..empty_dashboard() }),
+            })
+            .await
+        }
+    });
+
+    let weak = Arc::downgrade(ctx);
+    r.invoke("dashboard:change", move |call| {
+        let weak = weak.clone();
+        async move {
+            let change: Change = call.arg_as(0)?;
+            run(&weak, &call, |service| match service {
+                Some(service) => answer(service.apply(change, &Actor::user())),
+                None => answer(Err(Refusal::ReadOnly)),
+            })
+            .await
+        }
+    });
+}
