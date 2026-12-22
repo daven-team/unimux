@@ -17,6 +17,7 @@ use crate::event::{
     ApprovalRequest, ChatItem, FailKind, ItemBody, LimitWindow, PlanStep, PlanStepStatus, SubagentStatus, ThreadEvent,
     TurnOrigin, TurnStatus, UsageEventSource, WebSearchResult,
 };
+use crate::footprint;
 use crate::ids::{ItemId, TurnId};
 
 pub use super::approval::decision_result;
@@ -188,6 +189,11 @@ impl CodexMapper {
     /// How often each unknown method (`item:<type>` for an item) arrived.
     pub fn unknown_counts(&self) -> &BTreeMap<String, u64> {
         &self.unknown
+    }
+
+    /// The bytes of the items that are not finished.
+    pub fn buffered_bytes(&self) -> usize {
+        self.open.iter().map(|o| &o.item).chain(self.agents.values()).map(footprint::item).sum()
     }
 
     pub fn on_notification(&mut self, method: &str, params: &Value) -> Vec<ThreadEvent> {

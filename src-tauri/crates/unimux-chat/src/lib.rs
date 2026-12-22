@@ -9,6 +9,7 @@ pub mod codex;
 pub mod diff;
 pub mod event;
 pub mod factory;
+mod footprint;
 pub mod hosts;
 pub mod ids;
 pub mod jsonrpc;

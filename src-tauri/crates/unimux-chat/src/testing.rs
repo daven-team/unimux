@@ -5,7 +5,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use futures::future::BoxFuture;
@@ -301,6 +301,7 @@ struct ScriptShared {
     session_ids: Mutex<VecDeque<String>>,
     specs: Mutex<Vec<SessionSpec>>,
     diagnostics: Mutex<String>,
+    footprint: AtomicUsize,
 }
 
 impl ScriptShared {
@@ -329,6 +330,7 @@ impl ScriptedFactory {
                 session_ids: Mutex::new(VecDeque::new()),
                 specs: Mutex::new(Vec::new()),
                 diagnostics: Mutex::new(String::new()),
+                footprint: AtomicUsize::new(0),
             }),
         })
     }
@@ -361,6 +363,11 @@ impl ScriptedFactory {
     /// What every adapter's `diagnostics()` answers.
     pub fn set_diagnostics(&self, text: &str) {
         *self.shared.diagnostics.lock() = text.to_string();
+    }
+
+    /// What every adapter's `footprint()` answers.
+    pub fn set_footprint(&self, bytes: usize) {
+        self.shared.footprint.store(bytes, Ordering::Relaxed);
     }
 
     pub fn set_caps(&self, caps: AdapterCaps) {
@@ -547,6 +554,10 @@ impl ProviderAdapter for ScriptedAdapter {
     fn diagnostics(&self) -> String {
         self.shared.diagnostics.lock().clone()
     }
+
+    fn footprint(&self) -> usize {
+        self.shared.footprint.load(Ordering::Relaxed)
+    }
 }
 
 impl Drop for ScriptedAdapter {
@@ -570,15 +581,24 @@ pub fn text_delta_local(key: &str, text: &str) -> ThreadEvent {
 
 /// A completed agent message of the adapter-local item `local:<key>` (turn id left for the actor).
 pub fn agent_message_local(key: &str, text: &str) -> ThreadEvent {
-    ThreadEvent::ItemCompleted {
-        item: ChatItem {
-            id: ItemId(format!("local:{key}")),
-            turn_id: TurnId(String::new()),
-            started_at: 0,
-            ended_at: Some(0),
-            body: ItemBody::AgentMessage { text: text.to_string() },
-        },
-    }
+    completed_local(key, ItemBody::AgentMessage { text: text.to_string() })
+}
+
+/// A completed command of the adapter-local item `local:<key>` that wrote `output_tail`.
+pub fn command_completed_local(key: &str, output_tail: &str) -> ThreadEvent {
+    let body = ItemBody::Command {
+        command: "ls".into(),
+        cwd: "/work".into(),
+        exit_code: Some(0),
+        output_tail: output_tail.to_string(),
+        duration_ms: Some(1),
+    };
+    completed_local(key, body)
+}
+
+fn completed_local(key: &str, body: ItemBody) -> ThreadEvent {
+    let id = ItemId(format!("local:{key}"));
+    ThreadEvent::ItemCompleted { item: ChatItem { id, turn_id: TurnId(String::new()), started_at: 0, ended_at: Some(0), body } }
 }
 
 /// A command approval with `allow` (once) and `deny` options, under the adapter's own id `adapter-1`.

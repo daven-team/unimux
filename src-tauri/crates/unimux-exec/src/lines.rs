@@ -8,6 +8,8 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 
 /// The longest line kept (16 MiB); a longer one is skipped and counted in [`LineReader::skipped`].
 pub const MAX_LINE: usize = 16 * 1024 * 1024;
+/// The read buffer of a reader.
+const READ_BUFFER: usize = 8 * 1024;
 
 /// Reads `\n`-terminated lines from `R`. One trailing `\r` is trimmed, invalid UTF-8 is replaced with U+FFFD, a last line
 /// without `\n` is returned at the end of the stream. [`LineReader::next_line`] is cancel safe: a partial line stays in the
@@ -24,12 +26,17 @@ pub struct LineReader<R> {
 
 impl<R: AsyncRead + Unpin> LineReader<R> {
     pub fn new(r: R, max_line: usize) -> Self {
-        Self { inner: BufReader::new(r), max_line, buf: Vec::new(), discarding: false, skipped: 0 }
+        Self { inner: BufReader::with_capacity(READ_BUFFER, r), max_line, buf: Vec::new(), discarding: false, skipped: 0 }
     }
 
     /// Lines skipped because they were longer than the cap.
     pub fn skipped(&self) -> u64 {
         self.skipped
+    }
+
+    /// The bytes the read buffer and the current line hold in memory.
+    pub fn buffered_bytes(&self) -> usize {
+        READ_BUFFER + self.buf.capacity()
     }
 
     /// The next line, None at the end of the stream.
@@ -108,6 +115,7 @@ mod tests {
         assert!(r.next_line().await.is_none());
         assert_eq!(r.skipped(), 1);
         assert!(r.buf.capacity() <= 1_024, "{}", r.buf.capacity());
+        assert_eq!(r.buffered_bytes(), READ_BUFFER + r.buf.capacity());
     }
 
     #[tokio::test]

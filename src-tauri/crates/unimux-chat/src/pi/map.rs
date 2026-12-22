@@ -20,6 +20,7 @@ use crate::event::{
     ChatItem, FailKind, FileChangeEntry, FileChangeKind, FileStats, ItemBody, ThreadEvent, TurnOrigin, TurnStatus,
     UsageEventSource,
 };
+use crate::footprint;
 use crate::ids::{ItemId, TurnId};
 
 /// Events that say nothing a chat event could show.
@@ -226,6 +227,13 @@ impl PiMapper {
     /// How often each unknown event, and a line that is no event, arrived.
     pub fn unknown_counts(&self) -> &BTreeMap<String, u64> {
         &self.unknown
+    }
+
+    /// The bytes of the texts, tools and writes that are not finished.
+    pub fn buffered_bytes(&self) -> usize {
+        let texts: usize = self.texts.iter().map(|t| t.text.capacity()).sum();
+        let tools: usize = self.tools.iter().map(|t| t.call.capacity() + t.name.capacity() + footprint::item(&t.item)).sum();
+        texts + tools + self.writes.iter().map(|(id, change)| id.capacity() + footprint::change(change)).sum::<usize>()
     }
 
     pub fn on_line(&mut self, line: &str) -> Vec<ThreadEvent> {

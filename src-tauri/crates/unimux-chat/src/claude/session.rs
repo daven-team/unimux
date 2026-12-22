@@ -8,7 +8,7 @@ use std::fs::File;
 use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use futures::FutureExt;
@@ -252,6 +252,8 @@ struct Shared {
     /// The process ended (`None` inside: by a signal).
     exit: Mutex<Option<Option<i32>>>,
     skipped: AtomicU64,
+    /// What the reader of stdout holds.
+    line_bytes: AtomicUsize,
     /// The adapter ends the process: that is no event.
     stopping: AtomicBool,
 }
@@ -293,6 +295,7 @@ async fn read_lines(stdout: ChildStdout, shared: Arc<Shared>, thread: ThreadId, 
             }
         }
         shared.skipped.store(lines.skipped(), Ordering::Relaxed);
+        shared.line_bytes.store(lines.buffered_bytes(), Ordering::Relaxed);
     }
     let code = {
         let mut process = shared.process.lock().await;
@@ -365,6 +368,7 @@ impl ProviderAdapter for ClaudeAdapter {
                 turns: watch::Sender::new(Turns::default()),
                 exit: Mutex::new(None),
                 skipped: AtomicU64::new(0),
+                line_bytes: AtomicUsize::new(0),
                 stopping: AtomicBool::new(false),
             });
             let (lines, queued) = mpsc::unbounded_channel();
@@ -452,6 +456,13 @@ impl ProviderAdapter for ClaudeAdapter {
         // Held only while the process ends.
         let stderr = shared.process.try_lock().map(|p| p.stderr_tail()).unwrap_or_default();
         format!("command: {command}\n{exit}skipped lines: {skipped}\nunknown frames: {unknown}\nstderr:\n{stderr}")
+    }
+
+    fn footprint(&self) -> usize {
+        let Some(Process { shared, .. }) = &self.process else { return 0 };
+        // Held only while the process ends.
+        let stderr = shared.process.try_lock().map(|p| p.buffered_bytes()).unwrap_or_default();
+        stderr + shared.line_bytes.load(Ordering::Relaxed) + shared.mapper.lock().buffered_bytes()
     }
 }
 

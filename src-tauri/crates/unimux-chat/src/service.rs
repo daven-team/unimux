@@ -730,6 +730,15 @@ impl ChatService {
         Some(redact(&out, &d.secrets))
     }
 
+    /// The bytes held for the session of `thread`, without its provider process: the open item texts, the queue, the open
+    /// approvals, the log's write buffer, what waits for the wire and the adapter's own buffers. 0 without an actor.
+    #[cfg(any(test, feature = "footprint"))]
+    pub fn session_footprint(&self, thread: &ThreadId) -> usize {
+        let Some(held) = self.shared.actors.lock().get(thread).map(|a| a.held.load(Ordering::Relaxed)) else { return 0 };
+        let approvals: usize = self.shared.broker.pending(thread).iter().map(crate::footprint::serialized).sum();
+        held + approvals + self.shared.wire.pending_bytes(thread)
+    }
+
     /// Whether the idle sweep runs (test hook).
     #[cfg(any(test, feature = "testing"))]
     pub fn sweeping(&self) -> bool {

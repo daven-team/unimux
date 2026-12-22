@@ -20,6 +20,8 @@ pub const ROLL_BYTES: u64 = 20 * 1024 * 1024;
 pub const READ_CHUNK: usize = 64 * 1024;
 /// How often a running turn flushes its log (the thread actor drives it; a turn end flushes at once).
 pub const FLUSH_EVERY: Duration = Duration::from_secs(5);
+/// A buffer of this size is written without waiting for `FLUSH_EVERY`: a busy turn never sits in memory.
+const FLUSH_BYTES: usize = 256 * 1024;
 
 /// The writer of one thread's log. Appends are buffered until `flush`.
 #[derive(Debug)]
@@ -118,6 +120,16 @@ impl EventLog {
             return Err(e);
         }
         Ok(())
+    }
+
+    /// Whether the buffer should be written now.
+    pub(crate) fn is_full(&self) -> bool {
+        self.buf.len() >= FLUSH_BYTES
+    }
+
+    /// The bytes the write buffer holds in memory.
+    pub fn buffered_bytes(&self) -> usize {
+        self.buf.capacity()
     }
 
     /// The events waiting for the next flush (after a `flush` that failed, the ones not on disk).

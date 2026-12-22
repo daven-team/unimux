@@ -137,6 +137,11 @@ impl ChildHandle {
         String::from_utf8_lossy(&bytes[start..]).into_owned()
     }
 
+    /// The bytes the stderr ring holds in memory.
+    pub fn buffered_bytes(&self) -> usize {
+        self.ring.lock().capacity()
+    }
+
     /// The exit code; None when the program was ended by a signal.
     pub async fn wait(&mut self) -> io::Result<Option<i32>> {
         let status = self.child.wait().await?;

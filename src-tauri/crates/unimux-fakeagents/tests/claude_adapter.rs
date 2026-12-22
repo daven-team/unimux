@@ -233,3 +233,23 @@ async fn a_fork_leaves_the_session_it_came_from_alone() {
     assert!(!events.iter().any(|e| matches!(e, ThreadEvent::SessionEnded { .. })), "a stop is no end of its own");
     assert!(std::fs::read_to_string(log).unwrap().contains("--fork-session"));
 }
+
+#[tokio::test]
+async fn a_5000_event_claude_session_stays_under_2_mb() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("many.jsonl");
+    let text = vec!["word"; 5_000].join(" ");
+    let steps = serde_json::json!([{ "stderr": "e".repeat(70_000) }, { "text": text, "chunks": 5_000 }, { "end": {} }]);
+    std::fs::write(&file, serde_json::json!({ "phase": "turn", "n": "*", "steps": steps }).to_string()).unwrap();
+    let h = Harness::claude_with_scenario_file(&file).await;
+    let t = h.thread().await;
+    h.say(&t, "go").await;
+    let ev = h.until_turn_end(&t).await;
+    // One delta per word; the wire joins those of one tick, so the words are counted, not the events.
+    let streamed: String =
+        ev.iter().filter_map(|e| if let ThreadEvent::TextDelta { text, .. } = e { Some(&**text) } else { None }).collect();
+    assert_eq!(streamed, text);
+    let bytes = h.svc.session_footprint(&t);
+    assert!(bytes >= 65_536, "the full stderr ring is counted: {bytes}");
+    assert!(bytes < 2_097_152, "{bytes}");
+}

@@ -18,6 +18,7 @@ use crate::adapter::{
 };
 use crate::event::{ApprovalRequest, NoticeLevel, SessionEndReason, ThreadEvent};
 use crate::factory::AdapterContext;
+use crate::footprint::serialized;
 use crate::hosts::{HostKey, HostPools, env_hash};
 use crate::ids::{RequestId, ThreadId};
 use crate::jsonrpc::RpcError;
@@ -104,6 +105,13 @@ impl Session {
     pub(super) fn process_ended(&self) {
         let reason = if self.state.lock().busy { SessionEndReason::Crashed } else { SessionEndReason::Exit };
         self.sink.emit(&self.thread, ThreadEvent::SessionEnded { reason });
+    }
+
+    /// The bytes of the requests and items that are not finished.
+    fn buffered_bytes(&self) -> usize {
+        let state = self.state.lock();
+        let pending: usize = state.pending.values().map(|p| p.method.capacity() + serialized(&p.request)).sum();
+        pending + state.mapper.buffered_bytes()
     }
 
     fn active_turn(&self) -> Option<String> {
@@ -425,6 +433,10 @@ impl ProviderAdapter for CodexAdapter {
 
     fn diagnostics(&self) -> String {
         self.live.as_ref().map_or_else(|| self.last.clone(), Live::diagnostics)
+    }
+
+    fn footprint(&self) -> usize {
+        self.live.as_ref().map_or(0, |live| live.host.buffered_bytes() + live.session.buffered_bytes())
     }
 }
 

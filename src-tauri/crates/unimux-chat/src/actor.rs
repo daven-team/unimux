@@ -15,7 +15,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use parking_lot::Mutex;
@@ -37,6 +37,7 @@ use crate::event::{
     SessionEndReason, ThreadEvent, TitleSource, TurnOrigin, TurnStatus,
 };
 use crate::factory::AdapterContext;
+use crate::footprint;
 use crate::ids::{ItemId, RequestId, ThreadId, TurnId};
 use crate::notices;
 use crate::policy::{self, CONTINUE_TEXT, CRASH_LIMIT, LiveState, VersionGate};
@@ -163,6 +164,9 @@ pub(crate) struct ActorHandle {
     pub tx: mpsc::UnboundedSender<Cmd>,
     pub id: u64,
     pub open: Arc<Mutex<OpenStreams>>,
+    /// The bytes the actor and its adapter hold, as of the last command.
+    #[cfg_attr(not(any(test, feature = "footprint")), allow(dead_code))]
+    pub held: Arc<AtomicUsize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -301,10 +305,16 @@ impl OpenStreams {
         self.items.iter().filter_map(OpenItem::running).collect()
     }
 
-    /// Bytes of open text held.
-    #[allow(dead_code)]
+    /// Bytes of open text, at most `STREAM_CAP`.
+    #[cfg(test)]
     pub fn bytes(&self) -> usize {
         self.bytes
+    }
+
+    /// The bytes held in memory.
+    fn buffered_bytes(&self) -> usize {
+        let started = |i: &OpenItem| i.started.as_ref().map_or(0, footprint::item);
+        self.items.iter().map(|i| size_of::<OpenItem>() + i.id.0.capacity() + i.text.capacity() + started(i)).sum()
     }
 }
 
@@ -388,6 +398,9 @@ struct Actor {
     open: Arc<Mutex<OpenStreams>>,
     log: EventLog,
     flush_at: Option<Instant>,
+    /// The last write of the log failed: a full buffer waits for `flush_at` too.
+    flush_failed: bool,
+    held: Arc<AtomicUsize>,
     adapter: Option<Box<dyn ProviderAdapter>>,
     session: Option<Session>,
     phase: Phase,
@@ -432,6 +445,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
     let log = EventLog::open(&shared.dirs, &thread);
     let turn_seq = last_turn_seq(&shared.dirs, &thread);
     let open = Arc::new(Mutex::new(OpenStreams::default()));
+    let held = Arc::new(AtomicUsize::new(0));
     let claims = shared.deps.session_ownership();
     let actor = Actor {
         owner: SessionOwner::Thread(thread.0.clone()),
@@ -444,6 +458,8 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         open: open.clone(),
         log,
         flush_at: None,
+        flush_failed: false,
+        held: held.clone(),
         adapter: None,
         session: None,
         phase: Phase::Down(status),
@@ -467,7 +483,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         last_turn_limited: false,
     };
     tokio::spawn(actor.run());
-    ActorHandle { tx, id, open }
+    ActorHandle { tx, id, open, held }
 }
 
 fn fail_kind(code: ChatErrorCode) -> FailKind {
@@ -532,6 +548,7 @@ impl Actor {
                         },
                         () = flush_due => {
                             self.flush();
+                            self.measure();
                             continue;
                         }
                     }
@@ -539,6 +556,7 @@ impl Actor {
             };
             self.handle(cmd).await;
             self.after_command().await;
+            self.measure();
             if self.dormant() && self.try_exit() {
                 return;
             }
@@ -575,10 +593,16 @@ impl Actor {
     }
 
     fn flush(&mut self) {
-        self.flush_at = match self.log.flush() {
-            Ok(()) => None,
-            Err(_) => Some(Instant::now() + FLUSH_EVERY),
-        };
+        self.flush_failed = self.log.flush().is_err();
+        self.flush_at = self.flush_failed.then(|| Instant::now() + FLUSH_EVERY);
+    }
+
+    /// Updates `held`. Open approvals and waiting wire events belong to the service, which counts them when asked.
+    fn measure(&self) {
+        let queue: usize = self.queue.iter().map(footprint::queued).sum();
+        let adapter = self.adapter.as_ref().map_or(0, |a| a.footprint());
+        let held = self.open.lock().buffered_bytes() + queue + self.log.buffered_bytes() + adapter;
+        self.held.store(held, Ordering::Relaxed);
     }
 
     /// The log is written first; the stream lock is held until the wire is cut, so no catch-up lands in between.
@@ -950,7 +974,10 @@ impl Actor {
                 tokio::select! {
                     biased;
                     result = &mut start => break result,
-                    Some(cmd) = self.rx.recv() => self.handle_while_starting(cmd),
+                    Some(cmd) = self.rx.recv() => {
+                        self.handle_while_starting(cmd);
+                        self.measure();
+                    }
                 }
             }
         };
@@ -1591,8 +1618,12 @@ impl Actor {
     /// Delivers one stamped event: catch-up text, the log, the index and the wire.
     fn emit(&mut self, event: ThreadEvent) {
         let now = self.now();
-        if self.log.append(now, &event).is_some() && self.flush_at.is_none() {
-            self.flush_at = Some(Instant::now() + FLUSH_EVERY);
+        if self.log.append(now, &event).is_some() {
+            if self.log.is_full() && !self.flush_failed {
+                self.flush();
+            } else if self.flush_at.is_none() {
+                self.flush_at = Some(Instant::now() + FLUSH_EVERY);
+            }
         }
         match &event {
             ThreadEvent::ItemCompleted { item }

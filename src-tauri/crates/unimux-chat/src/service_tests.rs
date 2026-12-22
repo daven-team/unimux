@@ -3,7 +3,9 @@ use std::time::Duration;
 
 use crate::adapter::{AdapterCaps, ApprovalDecision, PermissionLevel, SendMode};
 use crate::event::{ThreadEvent, TurnOrigin, TurnStatus};
-use crate::testing::{FakeDeps, ScriptStep, agent_message_local, command_request, harness, input, pid, text_delta_local};
+use crate::testing::{
+    FakeDeps, ScriptStep, agent_message_local, command_completed_local, command_request, harness, input, pid, text_delta_local,
+};
 use crate::thread::{StartThreadRequest, ThreadFilter, ThreadStatus};
 
 #[tokio::test(start_paused = true)]
@@ -296,4 +298,63 @@ async fn an_approval_call_ends_with_its_session_and_its_card_with_the_call() {
     h.settle().await;
     h.svc.close(&t).await.unwrap();
     assert_eq!(call.await.unwrap()["behavior"], "deny");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_5000_event_session_stays_under_2_mb() {
+    use crate::event::ItemBody;
+    use crate::ids::ThreadId;
+
+    let h = harness(AdapterCaps::all());
+    h.factory.set_footprint(131_072); // a full 64 KB stderr ring plus a 64 KB line buffer
+    let mut steps = Vec::new();
+    for _ in 0..2_000 {
+        steps.push(ScriptStep::Emit(text_delta_local("m1", &"w".repeat(100))));
+    }
+    steps.push(ScriptStep::Emit(agent_message_local("m1", &"w".repeat(200_000))));
+    for i in 0..1_000 {
+        steps.push(ScriptStep::Emit(command_completed_local(&format!("c{i}"), &"o".repeat(16 * 1024))));
+    }
+    for _ in 0..1_999 {
+        steps.push(ScriptStep::Emit(text_delta_local("m2", &"r".repeat(100))));
+    }
+    assert_eq!(steps.len(), 5_000);
+    steps.push(ScriptStep::Hold);
+    h.factory.push_turn(steps);
+    let t = h.started_thread().await;
+    h.svc.send(&t.id, input("go"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    // All 5000 went through the actor; the wire joined the deltas of one item, so their text is counted.
+    let (mut streamed, mut commands) = (0, 0);
+    for event in h.events(&t.id) {
+        match event {
+            ThreadEvent::TextDelta { text, .. } => streamed += text.len(),
+            ThreadEvent::ItemCompleted { item } if matches!(item.body, ItemBody::Command { .. }) => commands += 1,
+            _ => {}
+        }
+    }
+    assert_eq!((streamed, commands), (3_999 * 100, 1_000));
+    let mid = h.svc.session_footprint(&t.id);
+    assert!(mid > 131_072, "the measure includes the adapter buffers: {mid}");
+    assert!(mid < 2_097_152, "mid-turn footprint {mid} bytes (16 MB of command output passed through)");
+    h.factory.release_hold(TurnStatus::Completed);
+    h.settle().await;
+    let after = h.svc.session_footprint(&t.id);
+    assert!(after < mid, "open item text is dropped at turn end: {after} vs {mid}");
+    assert_eq!(h.svc.session_footprint(&ThreadId("unknown".into())), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_footprint_counts_the_queue_and_open_approvals() {
+    let h = harness(AdapterCaps::all());
+    let t = h.thread_waiting_for_approval().await.id;
+    let waiting = h.svc.session_footprint(&t);
+    assert!(waiting > 0, "the open request");
+    h.svc.send(&t, input(&"q".repeat(10_000)), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let queued = h.svc.session_footprint(&t);
+    assert!(queued >= waiting + 10_000, "{queued} vs {waiting}");
+    h.svc.close(&t).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.svc.session_footprint(&t), 0, "no actor, nothing held");
 }

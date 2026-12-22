@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use parking_lot::Mutex;
@@ -87,6 +87,8 @@ struct Shared {
     invalid: AtomicU64,
     /// Lines over the length cap.
     skipped: AtomicU64,
+    /// What the reader holds.
+    line_bytes: AtomicUsize,
 }
 
 impl Shared {
@@ -171,6 +173,7 @@ impl RpcPeer {
             next_id: AtomicU64::new(1),
             invalid: AtomicU64::new(0),
             skipped: AtomicU64::new(0),
+            line_bytes: AtomicUsize::new(0),
         });
         let (out, lines) = mpsc::unbounded_channel();
         let (events, incoming) = mpsc::unbounded_channel();
@@ -220,6 +223,11 @@ impl RpcPeer {
         self.shared.invalid.load(Ordering::Relaxed) + self.shared.skipped.load(Ordering::Relaxed)
     }
 
+    /// The bytes the reader holds in memory.
+    pub fn buffered_bytes(&self) -> usize {
+        self.shared.line_bytes.load(Ordering::Relaxed)
+    }
+
     fn write(&self, message: Value) {
         // The writer task is gone only when the peer is closed.
         let _ = self.out.send(message.to_string());
@@ -255,6 +263,7 @@ async fn read_lines<R: AsyncRead + Unpin>(reader: R, events: mpsc::UnboundedSend
     let mut lines = LineReader::new(reader, MAX_LINE);
     while let Some(Ok(line)) = lines.next_line().await {
         shared.skipped.store(lines.skipped(), Ordering::Relaxed);
+        shared.line_bytes.store(lines.buffered_bytes(), Ordering::Relaxed);
         if let Some(incoming) = shared.receive(&line) {
             let _ = events.send(incoming);
         }

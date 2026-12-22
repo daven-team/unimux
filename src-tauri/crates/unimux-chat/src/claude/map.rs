@@ -17,6 +17,7 @@ use super::shapes::{self, Assistant, Block, Edit, FileOutput, Frame, StreamEvent
 use crate::adapter::{AdapterCaps, AttachmentKind, ChatError, ChatErrorCode, UserInput};
 use crate::diff;
 use crate::event::*;
+use crate::footprint;
 use crate::ids::{ItemId, TurnId};
 
 /// What the Claude adapter can do; a permission change restarts the process.
@@ -132,6 +133,11 @@ impl ClaudeMapper {
     /// How often each unknown frame came, plus `invalid-json` and `usage-reset`.
     pub fn unknown_counts(&self) -> &BTreeMap<String, u64> {
         &self.unknown
+    }
+
+    /// The bytes of the tool calls that wait for their result.
+    pub fn buffered_bytes(&self) -> usize {
+        self.calls.iter().map(|c| c.tool.capacity() + footprint::item(&c.item)).sum()
     }
 
     fn count(&mut self, name: &str) {

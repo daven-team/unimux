@@ -10,6 +10,7 @@ use crate::event::{
     ApprovalKind, ApprovalOption, ApprovalRequest, ChatItem, FileChangeEntry, FileChangeKind, ItemBody, OptionKind, PlanStep,
     PlanStepStatus, ThreadEvent, UsageEventSource,
 };
+use crate::footprint;
 use crate::ids::{ItemId, RequestId, TurnId};
 
 /// The end of a command's output that is kept.
@@ -49,6 +50,8 @@ struct Call {
     ended_at: Option<i64>,
     /// The body last sent to the thread.
     shown: Option<ItemBody>,
+    /// The bytes of all this, counted when it changes: the calls stay until the turn ends.
+    bytes: usize,
 }
 
 /// Turns an agent's session updates into thread events.
@@ -219,6 +222,13 @@ impl Call {
         }
     }
 
+    fn count_bytes(&self) -> usize {
+        let texts = [&self.title, &self.kind, &self.output].into_iter().chain(&self.paths).map(String::capacity);
+        let json = footprint::serialized(&self.input) + footprint::serialized(&self.raw_output);
+        let changes = self.diffs.iter().chain(&self.written).map(footprint::change);
+        size_of::<Call>() + texts.sum::<usize>() + json + changes.sum::<usize>() + self.shown.as_ref().map_or(0, footprint::body)
+    }
+
     /// The event that shows the call as it is now, if anything changed.
     fn show(&mut self, id: &str) -> Option<ThreadEvent> {
         let body = self.body();
@@ -284,6 +294,11 @@ impl AcpMapper {
 
     pub fn count(&mut self, what: &str) {
         *self.counts.entry(what.to_string()).or_default() += 1;
+    }
+
+    /// The bytes of the open text and of this turn's tool calls.
+    pub fn buffered_bytes(&self) -> usize {
+        self.text.as_ref().map_or(0, |t| t.text.capacity()) + self.calls.iter().map(|(_, c)| c.bytes).sum::<usize>()
     }
 
     /// The events of one agent message.
@@ -376,6 +391,7 @@ impl AcpMapper {
         let (id, call) = &mut self.calls[index];
         call.merge(update, now);
         events.extend(call.show(id));
+        call.bytes = call.count_bytes();
         events
     }
 
@@ -427,7 +443,9 @@ impl AcpMapper {
         if let Some(index) = call {
             let (id, call) = &mut self.calls[index];
             call.written.push(change);
-            return call.show(id).into_iter().collect();
+            let events = call.show(id).into_iter().collect();
+            call.bytes = call.count_bytes();
+            return events;
         }
         let now = (self.now)();
         let id = self.new_id("write");
