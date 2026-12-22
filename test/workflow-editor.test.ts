@@ -338,6 +338,8 @@ describe('Workflows page', () => {
     expect(step('p')!.textContent).toContain('risk: high');
     expect(step('p')!.textContent).toContain('files: a, b');
     expect(step('q')!.textContent).toContain('Risk high?');
+    // The step says what the run says: it waits for the user, it does not work.
+    expect(step('q')!.querySelector('.ui-badge')!.textContent).toBe(en('Czeka na Ciebie'));
     expect(step('never')).toBeNull();
     expect(step('n')!.dataset.status).toBe('pending');
     expect($('workflow-thread-x-p')).not.toBeNull();

@@ -76,9 +76,10 @@ export function ConductorChannelsSection({ projectId }: { projectId: string }): 
 
 // ---- the head of the chat ----
 
+/** In the colours of the marks in the list of agents. */
 const STATUS: Record<AgentStatus, { label: MessageKey; tone: Tone }> = {
-  needsYou: { label: 'Potrzebuje Ciebie', tone: 'warning' },
-  working: { label: 'Pracuje', tone: 'accent' },
+  needsYou: { label: 'Potrzebuje Ciebie', tone: 'accent' },
+  working: { label: 'Pracuje', tone: 'warning' },
   error: { label: 'Błąd', tone: 'danger' },
   idle: { label: 'Gotowy', tone: 'neutral' },
 };
@@ -173,12 +174,19 @@ interface RequestProps {
   threadOf: (ref: string) => ChatThread | undefined;
 }
 
+/** How the task goes. A member has one open task at a time, and not every agent reports that it began: its thread shows it. */
+function workStatus(request: ConductorRequestView, member: string, task: AgentTask | undefined, thread: ChatThread | undefined): AgentTask['status'] | undefined {
+  if (request.queued.includes(member)) return 'queued';
+  const isAtWork = thread !== undefined && ['working', 'needsYou'].includes(agentStatus([thread]));
+  return task?.status === 'queued' && isAtWork ? 'in_progress' : task?.status;
+}
+
 function MemberWork({ member, task, channel, request, lead, threadOf }: RequestProps & { member: string; task: AgentTask | undefined }) {
   const { tr } = useI18n();
   const name = useMemberName()(member);
   const slug = agentRefSlug(member);
   const thread = threadOf(member);
-  const status = request.queued.includes(member) ? 'queued' : task?.status;
+  const status = workStatus(request, member, task, thread);
   const outcome = task && (task.result?.summary ?? task.blockedReason ?? task.cancelReason);
   return (
     <li className="conductor-work">

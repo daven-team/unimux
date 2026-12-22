@@ -17,7 +17,7 @@ const STEP_MIME = 'application/x-unimux-workflow-step';
 const NOT_SAVED: MessageKey = 'Nie udało się zapisać przepływu pracy.';
 const TRIGGERS: readonly { value: TriggerKind; label: MessageKey }[] = [
   { value: 'manual', label: 'Ręcznie' },
-  { value: 'routine', label: 'Po rutynie' },
+  { value: 'routine', label: 'Po zadaniu harmonogramu' },
   { value: 'wait', label: 'Po oczekiwaniu' },
 ];
 
