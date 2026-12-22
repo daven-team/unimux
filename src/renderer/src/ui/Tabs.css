@@ -11,7 +11,7 @@
   height: var(--control-h-lg); margin: 0; padding: 0 var(--space-4);
   border: 0; border-radius: var(--radius-xs) var(--radius-xs) 0 0; background: transparent;
   color: var(--text-secondary); font-family: var(--font-ui); font-size: var(--text-md); font-weight: var(--weight-medium);
-  line-height: 1; white-space: nowrap; cursor: pointer; user-select: none;
+  line-height: 1.4; white-space: nowrap; cursor: pointer; user-select: none;
   transition: background-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
 .ui-tabs__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

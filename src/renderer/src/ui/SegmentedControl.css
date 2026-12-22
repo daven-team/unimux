@@ -11,7 +11,7 @@
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-width: 0; margin: 0;
   padding: 0 var(--space-5); border: 0; border-radius: var(--radius-pill); background: transparent;
   color: var(--text-secondary); font-family: var(--font-ui); font-size: var(--text-md); font-weight: var(--weight-medium);
-  line-height: 1; white-space: nowrap; cursor: pointer; user-select: none;
+  line-height: 1.4; white-space: nowrap; cursor: pointer; user-select: none;
   transition: background-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
 .ui-segmented--sm .ui-segmented__option { padding: 0 var(--space-4); font-size: var(--text-sm); }

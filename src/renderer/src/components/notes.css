@@ -3,7 +3,7 @@
 /* ── tags in the editor head ───────────────────────────────────────────── */
 .note-tag {
   display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 9px; border: 1px solid transparent;
-  background: #ffffff0c; color: #9fb0c3; font-size: 10.5px; line-height: 1; cursor: pointer; white-space: nowrap; max-width: 140px;
+  background: #ffffff0c; color: #9fb0c3; font-size: 10.5px; line-height: 1.4; cursor: pointer; white-space: nowrap; max-width: 140px;
   overflow: hidden; text-overflow: ellipsis; transition: background .12s, color .12s, border-color .12s;
 }
 .note-tag:hover { background: #ffffff16; color: #cfdcea; }

@@ -6,3 +6,6 @@ Versions up to and including 1.2.8 were released under the MIT License and remai
 
 Third-party components keep their own licenses: see the license files that ship with them
 (for example src-tauri/vendor/regress) and the package metadata of each dependency.
+
+The provider marks in src/renderer/src/components come from simple-icons (CC0-1.0) and LobeHub Icons (MIT, Copyright (c)
+2023 LobeHub). They are trademarks of their owners and are used only to name the provider they stand for.
