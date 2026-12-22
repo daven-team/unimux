@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 319,
-  "invokeMethods": 270,
+  "methods": 320,
+  "invokeMethods": 271,
   "sendMethods": 46,
   "syncMembers": 3,
-  "channels": 286,
-  "invokeChannels": 240,
+  "channels": 287,
+  "invokeChannels": 241,
   "sendChannels": 46,
   "events": 58
  },
@@ -489,6 +489,13 @@
    "domain": "agents",
    "methods": [
     "conversations.transcript"
+   ]
+  },
+  "dashboard:askAgent": {
+   "kind": "invoke",
+   "domain": "dashboard",
+   "methods": [
+    "dashboard.askAgent"
    ]
   },
   "dashboard:change": {
@@ -3494,6 +3501,26 @@
    ],
    "returns": "Promise<ApplyResult>",
    "call": "t.invoke('dashboard:change', change)"
+  },
+  {
+   "path": "dashboard.askAgent",
+   "kind": "invoke",
+   "channel": "dashboard:askAgent",
+   "domain": "dashboard",
+   "params": [
+    {
+     "name": "cardId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "text",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<AskAgentResult>",
+   "call": "t.invoke('dashboard:askAgent', cardId, text)"
   },
   {
    "path": "dashboard.pageUrl",

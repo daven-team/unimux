@@ -50,6 +50,10 @@
 .dash-owner-name, .dash-updated { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dash-updated { flex: 0 1 auto; color: var(--text-muted); }
 
+/* The request to the agent that added the card. */
+.dash-ask { width: 340px; }
+.dash-ask-foot { display: flex; justify-content: flex-end; margin-top: var(--space-4); }
+
 .dash-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-2xl); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; line-height: 1.35; }
 .dash-caption { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.45; }
 .dash-caption--muted { color: var(--text-muted); }

@@ -101,6 +101,7 @@ export function createMcApi(t: McTransport): McApi {
     dashboard: {
       get: () => t.invoke('dashboard:get'),
       userChange: (change) => t.invoke('dashboard:change', change),
+      askAgent: (cardId, text) => t.invoke('dashboard:askAgent', cardId, text),
       pageUrl: (pageId, run) => t.invoke('dashboard:pageUrl', pageId, run),
     },
     // ---- catalog (1.3.0) ----

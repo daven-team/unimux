@@ -175,9 +175,14 @@ export function useWaitClock(active: boolean): number {
 // ── navigation ───────────────────────────────────────────────────────────────
 
 
-/** Shows a cell wherever it is: its grid comes to the front (its window, if detached) and its terminal gets the focus. */
+/** Shows a cell of the list; "next / previous waiting cell" goes on from it. */
 export function revealWaiting(cellId: string): void {
   setCursor(cellId, getUi().waits);
+  showCellAnywhere(cellId);
+}
+
+/** Shows a cell wherever it is: its grid comes to the front (its window, if detached) and its terminal gets the focus. */
+export function showCellAnywhere(cellId: string): void {
   if (!ownsCell(cellOwners(getS()), detachedId, cellId)) {
     // Main brings up the window that has the cell and has it focus the cell.
     if (detachedId === null) window.mc.detach.revealCell(cellId);
