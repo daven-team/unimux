@@ -17,8 +17,10 @@ export type ChipProps = CommonProps & NativeSpanProps & {
   provider?: ProviderId;
   /** An icon before the text (in place of the provider dot). */
   icon?: IconName;
-  /** Renders a small remove button (labelled "Usuń") after the text. */
+  /** Renders a small remove button after the text. */
   onRemove?: () => void;
+  /** The name of the remove button ("Usuń" by default); chips in a row name what each one removes. */
+  removeLabel?: string;
   children?: ReactNode;
   ref?: Ref<HTMLSpanElement>;
 };
@@ -34,14 +36,14 @@ export function toneStyle(tone: Tone, provider: ProviderId | undefined): CSSProp
 }
 
 /** A small label in a tone (a filter, a tag, a provider); with `onRemove` it gets a remove button. */
-export function Chip({ tone, provider, icon, onRemove, children, testId, className, ref, ...rest }: ChipProps) {
+export function Chip({ tone, provider, icon, onRemove, removeLabel, children, testId, className, ref, ...rest }: ChipProps) {
   const tr = useUiText();
   const shown = chipTone(tone, provider);
   return (
     <span {...rest} ref={ref} className={cx('ui-chip', `ui-chip--${shown}`, onRemove && 'ui-chip--removable', className)} style={toneStyle(shown, provider)} data-testid={testId}>
       {icon ? <Icon name={icon} size={12} /> : shown === 'provider' ? <span className="ui-chip-dot" aria-hidden="true" /> : null}
       <span className="ui-chip__label">{children}</span>
-      {onRemove ? <IconButton className="ui-chip__remove" icon="close" label={tr('Usuń')} size="sm" onClick={(e) => { e.stopPropagation(); onRemove(); }} /> : null}
+      {onRemove ? <IconButton className="ui-chip__remove" icon="close" label={removeLabel ?? tr('Usuń')} size="sm" onClick={(e) => { e.stopPropagation(); onRemove(); }} /> : null}
     </span>
   );
 }

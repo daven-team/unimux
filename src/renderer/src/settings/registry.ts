@@ -103,10 +103,18 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     ],
   },
   {
+    id: 'appearance', titleKey: 'Wygląd', icon: SETTINGS_SECTION_ICONS.appearance, group: 'app',
+    component: lazy(() => import('./sections/AppearanceSection')),
+    rows: [
+      { id: 'cellGap', titleKey: 'Odstęp między komórkami' },
+      { id: 'density', titleKey: 'Gęstość interfejsu' },
+      { id: 'fontSize', titleKey: 'Rozmiar czcionki terminala (nowe komórki)', descriptionKey: 'Dotyczy nowo otwieranych komórek terminala.' },
+    ],
+  },
+  {
     id: 'terminal', titleKey: 'Terminal', icon: SETTINGS_SECTION_ICONS.terminal, group: 'app',
     component: lazy(() => import('./sections/TerminalSection').then((m) => ({ default: m.TerminalSection }))),
     rows: [
-      { id: 'font-size', titleKey: 'Rozmiar czcionki terminala (nowe komórki)', descriptionKey: 'Dotyczy nowo otwieranych komórek terminala.' },
       { id: 'shell', titleKey: 'Shell', descriptionKey: 'Powłoka uruchamiana w nowych komórkach shell.' },
       { id: 'scrollback', titleKey: 'Historia przewijania terminala', descriptionKey: 'Ile wierszy historii trzyma każdy terminal. Więcej wierszy to więcej pamięci. Zmiana działa od razu we wszystkich terminalach; zmniejszenie usuwa najstarsze wiersze.' },
       { id: 'background-load', titleKey: 'Wczytywanie sesji w tle po uruchomieniu', descriptionKey: 'Sesje startują dopiero po otwarciu zakładki. Zakładki bez uruchomionych sesji nie pokazują statusu ani alertów.' },

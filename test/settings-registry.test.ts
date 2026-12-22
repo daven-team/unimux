@@ -12,6 +12,7 @@ const { SETTINGS_SECTIONS, SETTINGS_SECTION_ORDER } = (await import(/* @vite-ign
 // The files that render a section's rows (the SSH section renders the status bar and command hint rows from their own files).
 const FILES: Record<string, string[]> = {
   general: ['src/renderer/src/settings/sections/GeneralSection.tsx'], terminal: ['src/renderer/src/settings/sections/TerminalSection.tsx'],
+  appearance: ['src/renderer/src/settings/sections/AppearanceSection.tsx'],
   agents: ['src/renderer/src/settings/sections/AgentsSection.tsx'], alerts: ['src/renderer/src/components/AlertsSettings.tsx'],
   providers: ['src/renderer/src/providers/ProvidersSection.tsx', 'src/renderer/src/components/AccountsSettings.tsx'],
   usage: ['src/renderer/src/settings/sections/UsageSection.tsx'],
@@ -27,7 +28,7 @@ describe('settings registry', () => {
       expect(s.rows.length, s.id).toBeGreaterThan(0);
       expect(new Set(s.rows.map((r) => r.id)).size, s.id).toBe(s.rows.length);
     }
-    expect(ids).toEqual(expect.arrayContaining(['general', 'terminal', 'alerts', 'providers', 'agents', 'shortcuts', 'ssh']));
+    expect(ids).toEqual(expect.arrayContaining(['general', 'appearance', 'terminal', 'alerts', 'providers', 'agents', 'shortcuts', 'ssh']));
   });
   it('every row in a section file is declared and every declared row is rendered', () => {
     for (const [id, files] of Object.entries(FILES)) {

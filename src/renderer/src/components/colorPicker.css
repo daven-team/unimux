@@ -1,17 +1,13 @@
-/* The colour picker of the settings: a swatch and a small palette */
-.color-picker { position: relative; flex: none; }
-.color-swatch { width: 24px; height: 24px; padding: 0; border: 2px solid #ffffff1f; border-radius: 50%; cursor: pointer; transition: transform .1s, border-color .1s; }
-.color-swatch:hover { border-color: #ffffff55; transform: scale(1.06); }
-.color-swatch:focus-visible { outline: 1px solid var(--accent); box-shadow: var(--focus-ring); outline-offset: 2px; }
+/* The colour picker of the settings: a round swatch and a small palette in a popover. */
+.color-swatch { box-sizing: border-box; flex: none; width: var(--control-h-sm); height: var(--control-h-sm); margin: 0; padding: 0; border: 2px solid var(--border-subtle); border-radius: var(--radius-pill); cursor: pointer; }
+.color-swatch:hover { border-color: var(--text-muted); }
+.color-swatch:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; box-shadow: var(--focus-ring); }
 /* Sized by its content (8 dots of 18px), so no column is cut off wherever the picker is used. */
-.color-pop { position: absolute; z-index: 30; top: calc(100% + 8px); left: 0; width: max-content; padding: 10px; border: 1px solid #343434; border-radius: 12px; background: #181818; box-shadow: 0 8px 24px #0008; }
-/* Opened leftwards from a swatch near the right edge (ColorPicker measures it). */
-.color-pop.end { left: auto; right: 0; }
-.color-grid { display: grid; grid-template-columns: repeat(8, 18px); gap: 6px; }
-.color-dot { width: 18px; height: 18px; padding: 0; border: 2px solid transparent; border-radius: 50%; cursor: pointer; }
-.color-dot:hover { transform: scale(1.12); }
-.color-dot.on { border-color: #fff; box-shadow: 0 0 0 1px #000 inset; }
-.color-custom { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; font-size: 11.5px; color: var(--text-2); white-space: nowrap; }
-.color-custom .input { width: 84px; height: 26px; padding: 0 8px; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11.5px; }
-/* The optional "Usuń kolor" row (onClear), under the hex field. */
-.color-clear { width: 100%; margin-top: 8px; justify-content: center; }
+.color-pop { display: flex; flex-direction: column; gap: var(--space-4); width: max-content; padding: var(--space-1); }
+.color-grid { display: grid; grid-template-columns: repeat(8, 18px); gap: var(--space-3); }
+.color-dot { box-sizing: border-box; width: 18px; height: 18px; margin: 0; padding: 0; border: 2px solid transparent; border-radius: var(--radius-pill); cursor: pointer; }
+.color-dot:hover { border-color: var(--text-secondary); }
+.color-dot[aria-pressed="true"] { border-color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--surface-popover); }
+.color-dot:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; box-shadow: var(--focus-ring); }
+.color-custom { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); color: var(--text-secondary); font-size: var(--text-sm); white-space: nowrap; }
+.color-custom > .ui-input { width: 88px; font-family: var(--font-mono); }

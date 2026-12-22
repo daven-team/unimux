@@ -214,84 +214,15 @@ button:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 .file-editor .btn.icon.split-more { width: 16px; min-width: 16px; margin-left: -4px; padding: 0; }
 .workspace-content.split > .terminal-workspace, .workspace-content.split > .file-pane { min-width: 160px; }
 .settings-workspace { flex: 1; min-width: 0; min-height: 0; container-type: inline-size; }
-.settings-page { display: flex; justify-content: center; flex: 1; min-width: 0; min-height: 0; gap: 40px; padding: 48px clamp(32px, 4vw, 64px) 32px; background: #181818; }
-.settings-nav { width: 180px; flex: none; padding: 0; border: 0; overflow-y: auto; }
-.settings-nav-title { display: flex; align-items: center; gap: 7px; padding: 0 9px 16px; color: var(--text); font-weight: 600; font-size: 12px; }
-.settings-nav-title svg { width: 14px; height: 14px; color: var(--muted); }
-.settings-nav [role=tab] { display: flex; align-items: center; gap: 6px; width: 100%; margin: 2px 0; padding: 7px 9px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-2); text-align: left; font-size: 12px; cursor: pointer; }
-.settings-nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.settings-group-head + .settings-group { margin-top: -14px; }
-.settings-nav [role=tab]:hover { background: #ffffff06; color: var(--text); }
-.settings-nav [role=tab].on { background: #ffffff0b; }
-.settings-nav [role=tab]:focus-visible { outline: 1px solid var(--accent); box-shadow: var(--focus-ring); outline-offset: 2px; }
-.settings-content { flex: 1; min-width: 0; max-width: 812px; padding: 0 12px 32px 0; overflow-y: auto; container-type: inline-size; }
-.settings-content h2 { margin: 0 0 24px; max-width: 800px; color: var(--text); font-size: 18px; font-weight: 600; }
-.settings-groups { display: flex; flex-direction: column; gap: 22px; max-width: 800px; }
-.settings-group { margin: 0; }
-.settings-group-title { margin: 0 0 4px 4px; color: #bdbdbd; font-size: 12px; font-weight: 600; }
-.settings-group-desc { max-width: 720px; margin: 0 0 8px 4px; color: #8f8f8f; font-size: 11.5px; line-height: 1.55; }
-.settings-group-desc code { color: #b8b8b8; }
-.settings-card { max-width: 800px; margin: 0; padding: 4px 12px; background: #202020; border: 0; border-radius: 12px; }
-.settings-card > .field, .settings-card > .row, .settings-card > .check, .settings-card > .muted, .settings-card > div { padding: 8px 0; margin: 0; }
-.settings-card > :not(:last-child) { border-bottom: 1px solid #ffffff08; }
-.settings-card .field { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.settings-card label { color: #dedede; font-size: 12px; }
-.settings-card .muted { font-size: 11.5px; line-height: 1.6; }
-.settings-card .select, .settings-card .input { max-width: 100%; background: #171717; border: 1px solid #ffffff0d; border-radius: 6px; }
-.settings-card .styled-select { width: auto; min-width: 0; max-width: 250px; min-height: 28px; padding: 4px 8px; }
-.settings-card .styled-select:hover:not(:disabled) { background-color: #1d1d1d; border-color: #ffffff22; }
-.setting-row { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 40px; }
-.setting-copy { flex: 1; min-width: 0; }
-.setting-copy label { display: block; line-height: 1.5; }
-.setting-hint { margin-top: 1px; color: #b4b4b4; font-size: 12px; line-height: 1.45; }
-.setting-control { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: 0 1 auto; min-width: 0; max-width: 42%; }
-.setting-control .input { height: 28px; padding: 4px 8px; }
-.settings-card input.setting-switch { appearance: none; position: relative; width: 28px; height: 16px; flex: none; margin: 0; border: 0; border-radius: 9px; background: #484848; cursor: pointer; }
-.setting-switch::before { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; transition: transform .12s; }
-.settings-card input.setting-switch:checked { background: #3a9d67; }
-.setting-switch:checked::before { transform: translateX(12px); }
-.settings-card input.setting-switch:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; box-shadow: none; }
+/* The 1.2.8 switches of the SSH settings, until they take ui/Switch with the SSH restyle; every other section uses it already. */
+.settings-rows input.setting-switch { appearance: none; position: relative; width: var(--switch-w); height: var(--switch-h); flex: none; margin: 0; border: 0; border-radius: var(--radius-pill); background: var(--surface-track); cursor: pointer; }
+.setting-switch::before { content: ''; position: absolute; top: 2px; left: 2px; width: var(--switch-knob); height: var(--switch-knob); border-radius: 50%; background: var(--text-secondary); }
+.settings-rows input.setting-switch:checked { background: var(--accent); }
+.setting-switch:checked::before { left: auto; right: 2px; background: var(--text-on-accent); }
+.settings-rows input.setting-switch:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; box-shadow: none; }
 .setting-switch:disabled { opacity: .45; cursor: default; }
-/* 1.2.8: Settings > Agents, PostgreSQL functions that always ask (SettingsPage SqlAskFunctionsRow). */
-.setting-control .agent-sql-ask-input { width: 240px; max-width: 100%; min-height: 76px; padding: 6px 8px; background: #171717; border: 1px solid #ffffff0d; }
-.setting-control .agent-sql-ask-input:disabled { opacity: .45; cursor: default; }
-.setting-hint .agent-sql-ask-builtin { margin-top: 4px; color: #8f8f8f; font-size: 11.5px; overflow-wrap: anywhere; }
-.settings-profile-heading { display: flex; align-items: center; justify-content: space-between; color: #b4b4b4; font-size: 12px; }
-.setting-control .row.alert-quiet { flex-wrap: nowrap; gap: 6px; }
-.setting-control .alert-quiet .input { width: 84px; }
-.settings-card .row { flex-wrap: wrap; gap: 12px; }
-.settings-card .check { line-height: 1.6; }
-.settings-card input[type=checkbox], .settings-card input[type=range] { accent-color: var(--btn-primary-bg); }
 .refresh-button { gap: 8px; padding: 0 12px; }
 .refresh-button:disabled { opacity: .5; cursor: wait; }
-@media (max-width: 900px) {
-  .settings-page { gap: 24px; padding: 36px 24px 24px; }
-  .settings-nav { width: 150px; padding: 0; }
-  .settings-content { padding: 0 8px 24px 0; }
-  .settings-card { padding: 4px 12px; }
-}
-@container (max-width: 760px) {
-  .settings-page { gap: 24px; padding: 36px 24px 24px; }
-  .settings-nav { width: 150px; }
-  .settings-content { padding: 0 8px 24px 0; }
-}
-/* 1.0.7: a narrow page (a small window, both side panels open) puts the sections above the content as a wrapping row, so the
-   rows keep their width instead of a 380px column beside the list. */
-@container (max-width: 680px) {
-  .settings-page { flex-direction: column; justify-content: flex-start; gap: var(--space-6); padding: var(--space-6) var(--space-6) 0; }
-  .settings-nav { width: auto; overflow: visible; }
-  .settings-nav-title { padding: 0 2px var(--space-4); }
-  .settings-nav [role=tablist] { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-  .settings-nav [role=tab] { width: auto; margin: 0; padding: 5px 9px; }
-  .settings-content { flex: 1; max-width: none; padding: 0 var(--space-2) var(--space-6) 0; }
-  .settings-content h2 { margin-bottom: var(--space-6); font-size: 16px; }
-}
-@container (max-width: 430px) {
-  .setting-row { flex-wrap: wrap; gap: 8px; }
-  .setting-copy { flex-basis: 100%; }
-  .setting-control { max-width: 100%; margin-left: auto; }
-  .alert-event-settings .setting-control { max-width: 100%; }
-}
 .link-confirm-address { padding: 12px; border: 1px solid #353535; border-radius: 6px; background: #111; word-break: break-all; white-space: pre-wrap; font-family: Consolas, monospace; }
 
 /* ── dragging a cell by its header ─────────────────────────────────────── */
@@ -384,79 +315,7 @@ html[data-window-shown="false"] *, html[data-window-shown="false"] *::before, ht
 .install-result { display: flex; flex-direction: column; }
 .install-pathnote { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 16px 12px; font-size: 11.5px; line-height: 1.45; }
 .install-pathnote .btn { flex: none; }
-.settings-card .alert-events { display: flex; flex-direction: column; gap: 0; padding: 0; }
-.alert-test { flex: none; }
-.alert-file { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
-.alert-file .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.setting-control input[type=range] { width: 140px; max-width: 100%; min-width: 80px; }
-.alert-quiet { gap: 10px; }
-.alert-quiet .input { width: 110px; }
-.settings-card .alert-quiet .input:disabled { opacity: .5; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-
-.alert-fieldset { min-width: 0; margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 22px; transition: opacity .15s; }
-.alert-fieldset:disabled { opacity: .45; }
-/* Notifications: one row per event (name, switch, sound, test) */
-.settings-card .alert-events { padding: 0 !important; }
-.alert-event-head, .alert-event-row { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(90px, 150px) minmax(150px, 280px); align-items: center; column-gap: 12px; padding: 0 2px; }
-/* 1.0.7: a narrow card puts the sound and its test button on a row of their own under the event, instead of squeezing the select to nothing. */
-@container (max-width: 460px) {
-  .alert-event-head, .alert-event-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 8px; }
-  .alert-event-head span:nth-child(3) { display: none; }
-  .alert-event-row .alert-event-sound { grid-column: 1 / -1; }
-}
-.alert-event-head { min-height: 30px; color: #8f8f8f; font-size: 11px; font-weight: 600; }
-.alert-event-head span { white-space: nowrap; }
-.alert-event-head span:nth-child(2) { text-align: center; }
-.settings-card > .alert-events > .alert-event-row { padding: 9px 2px; }
-.alert-event-row + .alert-event-row, .alert-event-head + .alert-event-row { border-top: 1px solid #ffffff08; }
-.alert-event-name { display: flex; align-items: center; gap: 9px; font-size: 13px; color: #e6e6e6; }
-.alert-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #9ca3af; }
-.alert-dot.done { background: #4ade80; }
-.alert-dot.attention { background: #f5b942; }
-.alert-dot.error { background: #f87171; }
-.alert-event-row .setting-switch { justify-self: center; }
-.alert-event-sound { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.alert-event-sound .styled-select { flex: 1; max-width: none; }
-.settings-card .alert-event-sound .styled-select { max-width: none; width: 100%; }
-.alert-file { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 11.5px; }
-.alert-volume-value { width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
-/* 1.1.2: threshold sliders (Konta i limity): a thin track filled with the accent up to the value, a round thumb, the value
-   as a tabular number. --fill is the value's share of the range (0..1); the fill ends under the thumb's centre. */
-.threshold-slider { display: inline-flex; align-items: center; gap: 10px; }
-.threshold-slider input[type=range] { -webkit-appearance: none; appearance: none; width: 160px; min-width: 80px; height: 18px; margin: 0; padding: 0; background: transparent; cursor: pointer; }
-.threshold-slider input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px;
-  background: linear-gradient(to right, var(--btn-primary-bg) 0 calc(7px + (100% - 14px) * var(--fill, 0)), #ffffff1f calc(7px + (100% - 14px) * var(--fill, 0)) 100%); }
-.threshold-slider input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; margin-top: -5px; border: 0; border-radius: 50%; background: #e6e6e6; box-shadow: 0 0 0 1px #00000059, 0 1px 2px #00000066; transition: transform .1s; }
-.threshold-slider input[type=range]:hover::-webkit-slider-thumb { transform: scale(1.1); }
-.threshold-slider input[type=range]:focus { outline: none; }
-.threshold-slider input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 1px #00000059, 0 0 0 4px var(--accent-soft), 0 0 0 5px var(--accent); }
-.threshold-slider.disabled { opacity: .45; }
-.threshold-slider input[type=range]:disabled { cursor: default; }
-.threshold-slider input[type=range]:disabled::-webkit-slider-thumb { transform: none; }
-.threshold-slider-value { width: 34px; text-align: right; color: #d4d4d4; font-size: 12px; font-variant-numeric: tabular-nums; }
-@media (prefers-reduced-motion: reduce) { .threshold-slider input[type=range]::-webkit-slider-thumb { transition: none; } }
-
-/* Agent profiles: one compact card per profile */
-.profile-card { display: flex; flex-direction: column; gap: 8px; padding: 10px 2px; }
-.profile-head { display: flex; align-items: center; gap: 10px; }
-.settings-card .profile-name { flex: 1; min-width: 0; height: 28px; padding: 0 8px; font-weight: 600; }
-.settings-card .profile-cli { flex: none; width: 110px; }
-.profile-note { margin: 2px 0 4px; color: #8f8f8f; font-size: 11.5px; line-height: 1.5; }
-.profile-options { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; border-top: 1px solid #ffffff08; }
-.profile-options-title { color: #bdbdbd; font-size: 11.5px; font-weight: 600; }
-.profile-preset-list { display: flex; flex-direction: column; }
-.profile-preset { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 7px 0; cursor: pointer; }
-.profile-preset + .profile-preset { border-top: 1px solid #ffffff08; }
-.profile-preset-copy { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; }
-.profile-preset code, .profile-command code { font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11.5px; color: #e2e2e2; }
-.profile-preset-hint { flex-basis: 100%; color: #8f8f8f; font-size: 11.5px; line-height: 1.5; }
-.profile-risk { padding: 0 6px; border-radius: 4px; background: #f8717120; color: #f98c8c; font-size: 10px; font-weight: 600; line-height: 16px; }
-.profile-preset.risky code { color: #f6b0b0; }
-.profile-args-field { display: flex; flex-direction: column; gap: 4px; }
-.settings-card .profile-args { width: 100%; height: 28px; margin-top: 2px; padding: 0 8px; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11.5px; }
-.profile-command { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 6px; background: #151515; font-size: 11px; color: #8f8f8f; min-width: 0; }
-.profile-command code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Parts of the window that failed to draw (ErrorBoundary): a small card with a retry instead of a blank window. */
 .cell-failed { border: 1px solid var(--border-2); }
@@ -470,9 +329,6 @@ html[data-window-shown="false"] *, html[data-window-shown="false"] *::before, ht
    weight, the weight of the title bar icons; before they mixed 11 to 16px icons and 1 to 1.8px strokes. */
 .git-pane-actions > .btn.ghost.icon > svg { width: var(--icon-size); height: var(--icon-size); stroke-width: 1.4px; }
 
-/* ── 1.2.5: dialog buttons without a second ring, the link question's address box, trusted link hosts ── */
+/* ── 1.2.5: dialog buttons without a second ring ── */
 .modal-foot .btn:focus-visible { outline: none; box-shadow: inset 0 0 0 1px #ffffff55; }
 .modal-foot .btn.primary:focus-visible { background: var(--btn-primary-bg-hover); box-shadow: inset 0 0 0 1px #ffffff70; }
-.trusted-hosts { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; max-width: 360px; }
-.trusted-host { display: inline-flex; align-items: center; gap: 2px; padding: 1px 2px 1px 8px; border: 1px solid var(--border-2); border-radius: 999px; background: #1e1e1e; font: 11.5px Consolas, monospace; color: var(--text); }
-.trusted-host .btn.icon { width: 18px; height: 18px; padding: 0; }

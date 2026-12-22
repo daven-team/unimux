@@ -1,37 +1,31 @@
-/* Settings > Keyboard shortcuts. */
-.settings-card .shortcuts-settings { display: flex; flex-direction: column; gap: 16px; padding: 14px 0 18px; }
-.shortcuts-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-.shortcuts-toolbar .input { flex: 1 1 220px; min-width: 0; }
+/* Settings > Skróty klawiszowe: the filter, the shortcuts by group and the recorder of a new combination. */
+.shortcuts-settings { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; }
+.shortcuts-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
+.shortcuts-toolbar > .ui-search-field { flex: 1 1 220px; width: auto; }
 .shortcut-group { display: flex; flex-direction: column; }
-.shortcut-group h3 { margin: 6px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
-.shortcut-row { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(130px, auto) auto; align-items: center; column-gap: 14px; row-gap: 6px; padding: 8px 0; border-bottom: 1px solid #ffffff08; }
-.shortcut-row:last-child { border-bottom: 0; }
-.shortcut-row > .shortcut-warning, .shortcut-row > .shortcut-reason { grid-column: 1 / -1; }
-.shortcut-name { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; color: #dedede; font-size: 12px; }
+.shortcut-group-title { margin: 0 0 var(--space-2); color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-semibold); }
+.shortcut-row { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(130px, auto) auto; align-items: center; gap: var(--space-3) var(--space-5); padding: var(--space-3) 0; }
+.shortcut-row + .shortcut-row { border-top: 1px solid var(--border-subtle); }
+.shortcut-row > .shortcut-note { grid-column: 1 / -1; }
+.shortcut-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); min-width: 0; color: var(--text-primary); font-size: var(--text-md); }
+.shortcut-problem { display: inline-flex; color: var(--status-warning); }
 .shortcut-keys { display: flex; align-items: center; justify-content: flex-end; min-width: 0; }
-.shortcut-actions { display: flex; gap: 4px; justify-content: flex-end; }
+.shortcut-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 /* 1.0.7: one visible action per row. "Wyłącz" shows while the row is hovered or holds the focus, "Domyślny" only when the
    shortcut differs from its default; neither moves the row. */
-.shortcut-actions .btn.ghost { transition: opacity .1s; }
-.shortcut-actions .btn.ghost:disabled { visibility: hidden; }
-.shortcut-row:not(:hover, :focus-within) .shortcut-actions .btn.ghost.hover-only { opacity: 0; }
-@media (prefers-reduced-motion: reduce) { .shortcut-actions .btn.ghost { transition: none; } }
-.keycaps { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; }
-.keycap { display: inline-block; min-width: 22px; padding: 2px 7px; text-align: center; font: 600 10.5px 'Cascadia Mono', Consolas, monospace; color: var(--text); background: #181818; border: 1px solid #383838; border-bottom-width: 2px; border-radius: 5px; }
-.shortcut-row.fixed .keycap { color: var(--text-2); background: transparent; border-style: dashed; }
-.shortcut-badge { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; font-size: 10px; line-height: 16px; color: var(--text-2); background: #ffffff0a; border: 1px solid #ffffff10; border-radius: 8px; }
-.shortcut-badge.bad { padding: 0 4px; color: #f5b942; background: #f5b9421a; border-color: #f5b94240; }
-.shortcut-warn-icon { flex: none; color: #f5b942; }
-.shortcut-warning { display: flex; align-items: flex-start; gap: 7px; padding: 7px 10px; font-size: 11.5px; line-height: 1.5; color: #f3d9a4; background: #f5b9421a; border: 1px solid #f5b94238; border-radius: 6px; }
-.shortcut-warning .keycap { margin-right: 4px; }
-.shortcut-row.problem .shortcut-name > span:first-child { color: #f3d9a4; }
-.shortcut-reason { font-size: 11px; line-height: 1.5; }
-.shortcut-recorder { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; width: 100%; padding: 8px 10px; background: #181818; border: 1px solid var(--accent); border-radius: 6px; outline: none; }
-.shortcut-recorder:focus-visible { box-shadow: var(--focus-ring); }
-.shortcut-prompt { color: var(--text); font-size: 11.5px; }
-.shortcut-held { font: 600 11px 'Cascadia Mono', Consolas, monospace; color: var(--text-2); }
-.shortcut-conflict { display: flex; flex-direction: column; gap: 8px; width: 100%; }
-.shortcut-conflict-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.shortcut-optional:disabled { visibility: hidden; }
+.shortcut-row:not(:hover, :focus-within) .shortcut-disable { opacity: 0; }
+.shortcut-note { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
+.shortcut-recorder {
+  display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-3); box-sizing: border-box; width: 100%; padding: var(--space-4);
+  border: 1px solid var(--accent); border-radius: var(--radius-sm); outline: none; background: var(--surface-field);
+}
+.shortcut-recorder:focus-visible { outline: 1px solid var(--accent); box-shadow: var(--focus-ring); }
+.shortcut-prompt { color: var(--text-primary); font-size: var(--text-sm); }
+.shortcut-held { color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-sm); }
+.shortcut-conflict { display: flex; flex-direction: column; gap: var(--space-4); width: 100%; }
+.shortcut-conflict .ui-kbd { margin-right: var(--space-2); }
+.shortcut-conflict-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-4); }
 @container (max-width: 520px) {
   .shortcut-row { grid-template-columns: 1fr; }
   .shortcut-keys, .shortcut-actions { justify-content: flex-start; }

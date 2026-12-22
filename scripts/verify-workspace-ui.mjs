@@ -131,30 +131,30 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
   await screenshot('settings-general');
   await click(SECTION, 'Terminal');
   await until(() => evaluate('!!document.querySelector("#settings-shell")'), 'terminal settings layout');
-  assert.ok(await evaluate(`(() => { const rows = [...document.querySelectorAll(${js(`${tid('settings-card')} > [data-settings-row]`)})]; return rows.length >= 3 && rows.every((row, index) => index === 0 || row.getBoundingClientRect().top >= rows[index - 1].getBoundingClientRect().bottom); })()`), 'terminal settings are separate rows');
+  assert.ok(await evaluate(`(() => { const rows = [...document.querySelectorAll(${js(`${tid('settings-card')} [data-settings-row]`)})]; return rows.length >= 3 && rows.every((row, index) => index === 0 || row.getBoundingClientRect().top >= rows[index - 1].getBoundingClientRect().bottom); })()`), 'terminal settings are separate rows');
   await screenshot('settings-terminal');
   await click('#settings-shell');
   await until(() => evaluate(`!!document.querySelector(${js(tid('select-popup'))})`), 'shell menu');
   assert.ok(await evaluate(`[...document.querySelectorAll(${js(tid('select-label'))})].every(label => label.scrollWidth <= label.clientWidth)`), 'shell options fit without wrapping');
   await screenshot('settings-shell-menu');
   await key('Escape', 'Escape');
-  assert.ok(await evaluate(`(() => { const page = document.querySelector(${js(tid('settings-page'))}).getBoundingClientRect(); const nav = document.querySelector(${js(tid('settings-nav'))}).getBoundingClientRect(); const content = document.querySelector(${js(tid('settings-content'))}).getBoundingClientRect(); return nav.left - page.left >= 24 && nav.top - page.top >= 36 && content.left - nav.right >= 24 && page.right - content.right >= 24 && getComputedStyle(document.querySelector(${js(tid('settings-card'))})).borderTopWidth === "0px"; })()`), 'settings have outer margins, top space and a borderless card');
+  assert.ok(await evaluate(`(() => { const page = document.querySelector(${js(tid('settings-page'))}).getBoundingClientRect(); const nav = document.querySelector(${js(tid('settings-nav'))}).getBoundingClientRect(); const content = document.querySelector(${js(tid('settings-content'))}).getBoundingClientRect(); return nav.left - page.left >= 24 && nav.top - page.top >= 36 && content.left - nav.right >= 24 && page.right - content.right >= 24 && getComputedStyle(document.querySelector(${js(tid('settings-card'))})).borderTopWidth === "1px"; })()`), 'settings have outer margins, top space and a card with a thin border');
   const sectionLabels = await evaluate(`[...document.querySelectorAll(${js(SECTION)})].map(button => button.textContent.trim())`);
-  assert.equal(sectionLabels.length, 7); // SSH joined in 0.9.0; 1.0.7 folded Updates into General; 1.1.2 added Accounts & limits
+  assert.ok(sectionLabels.length >= 8, `settings sections: ${sectionLabels.join(', ')}`); // General, Appearance, Terminal, Notifications, Shortcuts, Providers, Agents, SSH; a feature can add more
   for (const label of sectionLabels) {
     await click(SECTION, label);
     await until(() => evaluate(`document.querySelector(${js(tid('settings-content-title'))})?.textContent === ${JSON.stringify(label)}`), `settings section ${label}`);
     assert.equal(await evaluate(`document.querySelectorAll(${js(`${SECTION}[role=tab][aria-selected=true]`)}).length`), 1);
-    await until(() => evaluate(`!!document.querySelector(${js(`${tid('settings-content')} input, ${tid('settings-content')} ${tid('select-trigger')}, ${tid('settings-content')} button`)})`), 'settings section provides controls'); // the section's code loads on its first visit
+    await until(() => evaluate(`!!document.querySelector(${js(`${tid('settings-content')} input, ${tid('settings-content')} [role=switch], ${tid('settings-content')} ${tid('select-trigger')}, ${tid('settings-content')} button`)})`), 'settings section provides controls'); // the section's code loads on its first visit
     if (label === 'Notifications and sounds') {
-      assert.ok(await evaluate(`document.querySelectorAll(${js(`${tidStart('alert-event-row-')} input[role=switch]`)}).length === 3 && [...document.querySelectorAll(${js(tidStart('alert-event-row-'))})].every(row => row.querySelector(${js(tid('select-trigger'))}) && row.querySelector(${js(tid('alert-test'))}))`), 'event rows keep the notification switch, the sound select and the test button');
-      assert.ok(await evaluate(`[...document.querySelectorAll(${js(`${tid('settings-card')} input[role=switch]`)})].every(input => { const r = input.getBoundingClientRect(); return r.width === 28 && r.height === 16; })`), 'switch tracks retain their dimensions');
+      assert.ok(await evaluate(`document.querySelectorAll(${js(`${tidStart('alert-event-row-')} [role=switch]`)}).length === 3 && [...document.querySelectorAll(${js(tidStart('alert-event-row-'))})].every(row => row.querySelector(${js(tid('select-trigger'))}) && row.querySelector(${js(tid('alert-test'))}))`), 'event rows keep the notification switch, the sound select and the test button');
+      assert.ok(await evaluate(`[...document.querySelectorAll(${js(`${tid('settings-card')} [role=switch]`)})].every(input => { const r = input.getBoundingClientRect(); return r.width === 28 && r.height === 16; })`), 'switch tracks retain their dimensions');
       await screenshot('settings-notifications');
     }
-    if (label === 'Accounts & limits') {
-      const before = await evaluate('document.querySelector("#settings-ai-usage").checked');
+    if (label === 'Providers') {
+      const before = await evaluate(`document.querySelector('#settings-ai-usage').getAttribute('aria-checked') === 'true'`);
       await click('#settings-ai-usage');
-      await until(() => evaluate(`document.querySelector('#settings-ai-usage').checked === ${!before}`), 'AI usage toggle');
+      await until(() => evaluate(`document.querySelector('#settings-ai-usage').getAttribute('aria-checked') === '${!before}'`), 'AI usage toggle');
       await click('#settings-ai-usage');
     }
     if (label === 'Agents') await screenshot('settings-profiles');

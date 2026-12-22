@@ -42,6 +42,10 @@ export { isUsableLayout };
 
 export const ARCHIVE_LIMIT = 50;
 export const PROJECT_COLORS = ['#3b82f6', '#22c55e', '#f59e0b', '#ef4444', '#a855f7', '#06b6d4', '#ec4899', '#84cc16'];
+/** The colour a new agent profile starts with. */
+export const NEW_PROFILE_COLOR = '#8b5cf6';
+/** The palette of the colour picker (a profile, an SSH host): the project colours and eight more. */
+export const PICKER_COLORS = [...PROJECT_COLORS, '#d97757', '#10a37f', NEW_PROFILE_COLOR, '#64748b', '#eab308', '#f43f5e', '#14b8a6', '#9ca3af'];
 
 export const uid = () => globalThis.crypto.randomUUID();
 

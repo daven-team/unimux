@@ -137,15 +137,15 @@ export async function navigate(page, query) {
 }
 
 /**
- * Opens the main app window (not the gallery), closes the palette, the tab switcher, the dialogs and the team panel an earlier surface
- * left open, and waits for the seeded grid's cells.
+ * Opens the main app window (not the gallery), closes the palette, the tab switcher, the dialogs, the team panel and the Settings page an earlier
+ * surface left open, and waits for the seeded grid's cells.
  */
 export async function openApp(page) {
   await navigate(page, '');
   await waitFor(page, `document.querySelectorAll('[data-cell-id]').length >= ${SEED_CELLS.length}`, 60000, 'the seeded grid');
   await page.evaluate(`(() => {
     if (document.querySelector(${js(tid('dialog-tab-switcher'))})) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
-    window.__mc.useStore.getState().setUi({ palette: false, modal: null, dialog: null, install: null, automationOpen: false });
+    window.__mc.useStore.getState().setUi({ palette: false, modal: null, dialog: null, install: null, automationOpen: false, settingsActive: false });
     return true;
   })()`);
   await waitFor(page, `!document.querySelector(${js(tidStart('dialog-'))})`, 10000, 'no overlay');
@@ -257,6 +257,44 @@ async function openFindBar(page) {
   await page.evaluate(`(document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'F', code: 'KeyF', shiftKey: true, ctrlKey: ${!mac}, metaKey: ${mac}, bubbles: true, cancelable: true })), true)`);
   await waitFor(page, `!!document.querySelector(${js(tid('find-widget'))})`, 10000, 'the find bar');
 }
+
+/** The Settings sections of the look check, in nav order: a surface `settings-<id>` each (settings/registry.ts). */
+const SETTINGS_SECTIONS = ['general', 'appearance', 'terminal', 'alerts', 'shortcuts', 'usage', 'providers', 'agents', 'ssh'];
+
+/** Opens the Settings page on `section` and waits for its rows. */
+async function openSettings(page, section) {
+  await openApp(page);
+  await page.evaluate(`(window.__mc.useStore.getState().setUi({ settingsTabOpen: true, settingsActive: true }), true)`);
+  const tab = tid(`settings-section-${section}`);
+  await waitFor(page, `!!document.querySelector(${js(tab)})`, 15000, 'the Settings page');
+  await page.evaluate(`(document.querySelector(${js(tab)}).click(), true)`);
+  await waitFor(page, `document.querySelector(${js(tab)}).getAttribute('aria-selected') === 'true' && !!document.querySelector('[data-settings-row^="${section}."]')`, 20000, `the ${section} settings`);
+  await settle(page);
+  await sleep(200); // The controls have a short colour transition.
+}
+
+/**
+ * Page-side checks shared by the Settings sections: the page on --surface-page, every card on --surface-card, fields and selects
+ * on --surface-field, switches on the accent or the track, no 1.2.8 control left and no setting wider than its card.
+ */
+const checkSettings = (page, section) => page.evaluate(`(() => {
+  ${TOKEN_PROBE}
+  ${CUT_OFF}
+  const root = document.querySelector(${js(tid('settings-page'))});
+  const out = cutOff(root);
+  const fill = (el) => getComputedStyle(el).backgroundColor;
+  const expectFill = (selector, tokens) => {
+    for (const el of root.querySelectorAll(selector)) if (!tokens.some((name) => fill(el) === token(name))) out.push((el.id || el.dataset.testid || selector) + ' is ' + fill(el) + ', not ' + tokens.join(' or '));
+  };
+  if (fill(root) !== token('--surface-page')) out.push('the page is ' + fill(root) + ', not --surface-page');
+  expectFill(${js(tid('settings-card'))}, ['--surface-card']);
+  expectFill('[class~="ui-input"], [class~="ui-select"]', ['--surface-field']);
+  expectFill('[role="switch"][aria-checked="true"]', ['--accent']);
+  expectFill('[role="switch"][aria-checked="false"]', ['--surface-track']);
+  for (const el of root.querySelectorAll('[class~="btn"], [class~="setting-switch"], [class~="input"], [class~="textarea"]')) out.push('a 1.2.8 control: ' + (el.id || el.textContent.trim() || el.className));
+  for (const row of root.querySelectorAll('[data-settings-row^="${section}."]')) if (row.scrollWidth > row.clientWidth + 1) out.push(row.dataset.settingsRow + ' is wider than its card');
+  return out;
+})()`);
 
 /** @type {Array<{ id: string; root: string; open(page: any, ctx: any): Promise<void>; check?(page: any): Promise<string[]>; allow?: string[] }>} */
 export const SURFACES = [
@@ -864,4 +902,11 @@ export const SURFACES = [
       return out;
     },
   },
+  // Plan 02 DS-6.7: the Settings page, one surface per section.
+  ...SETTINGS_SECTIONS.map((section) => ({
+    id: `settings-${section}`,
+    root: tid('settings-page'),
+    open: (page) => openSettings(page, section),
+    check: (page) => checkSettings(page, section),
+  })),
 ];
