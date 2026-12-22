@@ -12,6 +12,9 @@
 .chat-head .chat-head__rename { flex: 1; min-width: 0; }
 .chat-head .chat-head__model, .chat-head .chat-head__permission { flex: 0 1 auto; min-width: 0; max-width: 200px; }
 .chat-head__note, .chat-head__cost { flex: none; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
+.chat-cost-card { display: flex; flex-direction: column; gap: var(--space-2); color: var(--text-secondary); font-size: var(--text-sm); font-variant-numeric: tabular-nums; line-height: 1.5; }
+.chat-cost-card > div { display: flex; justify-content: space-between; gap: var(--space-7); }
+.chat-cost-card > .chat-cost-card__total { color: var(--text-primary); font-weight: var(--weight-medium); }
 .chat-head__note { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-view > .chat-notice { flex: none; margin: var(--space-5) var(--space-7) 0; }
 

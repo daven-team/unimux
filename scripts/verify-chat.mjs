@@ -8,6 +8,7 @@
 //   question         a choice and "Send answer" go to the agent and the turn goes on
 //   slow-stream      messages wait in the queue, change places and start the next turn; one steers a running turn; stop
 //   crash-mid-turn   a crash while the user reads older messages leaves the list where it is and shows the failed turn
+//   usage            what turns, threads and agents cost (chat-checks/costs.mjs)
 //   resume           a restart brings the open thread back and its session goes on; the note about Claude shows once
 // Prints `ok <phase>` for each and `verify-chat: ok (<phases>)` at the end. Exit code 1 at the first phase that fails, or when
 // the real profile was touched.
@@ -19,6 +20,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { removeScratch } from './app-env.mjs';
+import { checkCosts } from './chat-checks/costs.mjs';
 import { pacedScenario, saveClaudeSession, seedChatApp, startChatApp } from './chat-app.mjs';
 import { seedThread } from './chat-seed.mjs';
 import { killAppTreeAndWait, quitApp, requireBuild } from './real-app.mjs';
@@ -38,6 +40,7 @@ const PHASES = [
   ['question', question],
   ['slow-stream', slowStream],
   ['crash-mid-turn', crashMidTurn],
+  ['usage', usage],
   ['resume', resume],
 ];
 
@@ -283,6 +286,12 @@ async function crashMidTurn(run) {
   await ui.see(`${ended}${rowOf('turnFooter')}`, 'the footer of the failed turn');
   await ui.see(`${ended}${rowOf('error')}`, 'the error of the failed turn');
   await ui.gone(tid('chat-new-messages'), 'button to the new messages');
+}
+
+async function usage(run) {
+  const { page, ui } = await run.start();
+  await ui.openAgentMode();
+  await checkCosts(page, { home: join(run.scratch, 'home') });
 }
 
 async function resume(run) {

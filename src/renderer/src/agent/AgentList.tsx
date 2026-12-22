@@ -2,6 +2,7 @@
 import { useState, type KeyboardEvent } from 'react';
 import type { ChatThread } from '../../../shared/chat';
 import { providerDisplayName } from '../../../shared/providers';
+import { formatUsd } from '../../../shared/usageView';
 import { switchProject } from '../actions';
 import { ProviderIcon } from '../components/ProviderIcons';
 import { useI18n } from '../i18n';
@@ -18,6 +19,7 @@ import {
   agentRefSlug, agentStatus, searchAgents, threadGroups, useAgentDirectory, useIsDirectoryRead, useNewAgentHandler, type AgentThreads,
 } from './agentDirectory';
 import { openDraft, openThread, useAgentUi } from './agentUi';
+import { useTodayCost } from './ledgerCosts';
 import { useThreads } from './threadIndex';
 import { StatusMark, UnreadBadge, useThreadTitle } from './threadMarks';
 import './agentMode.css';
@@ -58,7 +60,7 @@ const openThreads = ({ main, side }: AgentThreads): ChatThread[] => (main ? [mai
 function AgentRows({ row, found, isSearch, isOpen, onFold, isArchiveOpen, onFoldArchive }: AgentRowsProps) {
   const { agent, main } = row;
   const { archived } = found;
-  const { tr } = useI18n();
+  const { tr, language } = useI18n();
   const settings = useStore((st) => st.s.settings);
   const isDraft = useAgentUi((ui) => ui.draft?.agentRef === agent.agentRef);
   const threads = openThreads(found);
@@ -70,6 +72,7 @@ function AgentRows({ row, found, isSearch, isOpen, onFold, isArchiveOpen, onFold
   const about = agent.builtin
     ? tr('{name} (wbudowany)', { name: agent.name })
     : `${agent.name}\n${tr('Własny agent, działa na: {provider}', { provider: providerDisplayName(agent.provider, settings) })}`;
+  const today = formatUsd(useTodayCost(agent.agentRef), language);
 
   function onKeyDown(e: KeyboardEvent<HTMLElement>): void {
     if (!canFold || e.target !== e.currentTarget || (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft')) return;
@@ -92,7 +95,9 @@ function AgentRows({ row, found, isSearch, isOpen, onFold, isArchiveOpen, onFold
             <ProviderIcon provider={agent.provider} />
           </>
         )}
-        title={<span title={about}>{agent.name}</span>}
+        title={today === null
+          ? <span title={about}>{agent.name}</span>
+          : <span title={`${about}\n${tr('Dzisiaj: {cost}', { cost: today })}`} data-testid={`agent-today-${agentRefSlug(agent.agentRef)}`}>{agent.name}</span>}
         meta={<StatusMark status={status === 'idle' && !agent.ready ? 'notReady' : status} />}
         selected={isDraft || isVisibleHidden}
         onClick={() => {

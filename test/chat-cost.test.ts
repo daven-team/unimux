@@ -1,0 +1,192 @@
+// @vitest-environment jsdom
+// test/chat-cost.test.ts
+import { act } from 'react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as costText from '../src/renderer/src/agent/costText';
+import { todayCost, turnCostText } from '../src/renderer/src/agent/costText';
+import type { SessionCost, UsageReport } from '../src/shared/usageLedger';
+import { formatUsd } from '../src/shared/usageView';
+import { axeViolations, hover, leave, mount, type Mounted } from './helpers/dom';
+
+const tokens = { inputUncached: 1, inputCached: null, cacheWrite5m: null, cacheWrite1h: null, output: 1, reasoning: null };
+const base = { model: 'm', tokens, reportedCostUsd: null, source: 'result' as const };
+
+describe('chat costs', () => {
+  it('prints costs exactly like the Usage page', () => {
+    expect('formatUsd' in costText).toBe(false);
+    expect(turnCostText({ ...base, costUsd: 1234.5, costSource: 'reported' }, 'en')?.text).toBe(formatUsd(1234.5, 'en'));
+    expect(turnCostText({ ...base, costUsd: 1.84, costSource: 'reported' }, 'pl')?.text).toBe(formatUsd(1.84, 'pl'));
+    expect(turnCostText({ ...base, costUsd: 0.004, costSource: 'estimate' }, 'en')?.text).toBe('<$0.01');
+  });
+  it('never shows a cost it does not know', () => {
+    expect(turnCostText(null, 'en')).toBeNull();
+    expect(turnCostText(base, 'en')).toBeNull();
+    expect(turnCostText({ ...base, costUsd: null }, 'en')).toBeNull();
+    expect(turnCostText({ ...base, costUsd: 0.12, costSource: 'reported' }, 'en')).toEqual({ text: '$0.12', source: 'podane przez dostawcę' });
+    expect(turnCostText({ ...base, costUsd: 0.12, costSource: 'estimate' }, 'en')?.source).toBe('szacunek wg cen API');
+  });
+  it("takes today's row of the report", () => {
+    const r = { toDay: '2026-12-21', series: [{ day: '2026-12-20', byProvider: { claude: { usd: 9, tokens: 1 } } }, { day: '2026-12-21', byProvider: { claude: { usd: 1.5, tokens: 1 }, opencode: { usd: null, tokens: 1 } } }] } as never;
+    expect(todayCost(r)).toBe(1.5);
+  });
+  it('knows no cost for a day without a price or without records', () => {
+    const report = (byProvider: object) => ({ toDay: '2026-12-21', series: [{ day: '2026-12-21', byProvider }] }) as never;
+    expect(todayCost(report({ opencode: { usd: null, tokens: 1 } }))).toBeNull();
+    expect(todayCost(report({}))).toBeNull();
+    expect(todayCost({ toDay: '2026-12-21', series: [] } as never)).toBeNull();
+    expect(todayCost(report({ claude: { usd: 0, tokens: 1 } }))).toBe(0);
+  });
+});
+
+// A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
+const src = '../src/renderer/src/';
+let React: any; let store: any; let index: any; let Header: any; let Footer: any; let List: any;
+let mounted: Mounted | null = null;
+const listeners: Record<string, ((change: any) => void)[]> = {};
+const costs = vi.fn<(q: object) => Promise<Record<string, SessionCost>>>();
+const report = vi.fn<(q: { agentRef?: string }) => Promise<UsageReport>>();
+
+const thread = (id: string, o: object = {}) => ({ id, agentRef: 'builtin:claude', projectId: 'p', cwd: 'C:/p', title: id, titleSource: 'auto', provider: 'claude', model: null, permission: 'ask', status: 'idle', createdAt: 1, updatedAt: 1, archived: false, unread: 0, needsYou: false, ...o });
+const cost = (o: Partial<SessionCost> = {}): SessionCost => ({ usd: 1.5, source: 'estimate', tokens, cacheHitRate: 0.885, model: 'm', ...o });
+const today = (usd: number | null) => ({ toDay: '2026-12-22', series: [{ day: '2026-12-22', byProvider: { claude: { usd, tokens: 1 } } }] }) as unknown as UsageReport;
+const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
+const emit = (channel: string, change: object) => act(async () => { for (const cb of [...listeners[channel] ?? []]) cb(change); });
+const ledgerChanged = (...threadIds: string[]) => emit('ledger:changed', { at: 1, sessionIds: threadIds.length > 0 ? ['s'] : [], threadIds });
+
+beforeAll(async () => {
+  Element.prototype.scrollIntoView = vi.fn();
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  Object.assign(window, {
+    mc: {
+      platform: 'win32',
+      on: (channel: string, cb: (change: unknown) => void) => { (listeners[channel] ??= []).push(cb); return () => { listeners[channel] = listeners[channel].filter((l) => l !== cb); }; },
+      chat: { list: async () => [], models: async () => [], visible: () => undefined, read: async (threadId: string) => ({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } }) },
+      ledger: { costs, report },
+      applyStateEdit: () => new Promise(() => undefined),
+    },
+  });
+  React = await import('react');
+  const load = (path: string) => import(/* @vite-ignore */ src + path);
+  store = await load('store');
+  index = await load('agent/threadIndex');
+  ({ ChatHeader: Header } = await load('agent/ChatHeader'));
+  ({ TurnFooter: Footer } = await load('agent/cards/TurnFooter'));
+  ({ AgentList: List } = await load('agent/AgentList'));
+  const { setProviderViews } = await load('agent/agentDirectory');
+  setProviderViews(['claude', 'codex'].map((id) => ({ id, displayName: id, enabled: true, agentReady: true })));
+  await index.initThreadIndex();
+});
+beforeEach(() => {
+  costs.mockReset().mockResolvedValue({});
+  report.mockReset().mockResolvedValue(today(null));
+  store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'en' }, projects: [{ ...s.projects[0], id: 'p', name: 'P', path: 'C:\\p', tabs: [], activeTabId: null, archive: [] }], activeProjectId: 'p' }));
+});
+afterEach(async () => {
+  vi.useRealTimers();
+  await mounted?.unmount();
+  mounted = null;
+  await emit('chat:threads', { upserts: [], removed: ['main', 'side', 'other'] });
+});
+
+describe('cost of a turn', () => {
+  const footer = (usage: object) => mount(React.createElement(Footer, { entry: { kind: 'turnEnd', turnId: 't:1', status: { status: 'completed' }, durationMs: 12_000, usage } }));
+
+  it('ends the footer, with who priced it in the tooltip', async () => {
+    mounted = await footer({ ...base, costUsd: 0.12, costSource: 'estimate' });
+    expect(q('chat-turn-cost-t:1').textContent).toBe('$0.12');
+    expect(q('chat-turn-cost-t:1').title).toBe('API price estimate');
+  });
+  it('is left out while it is not known', async () => {
+    mounted = await footer({ ...base, costUsd: null });
+    expect(q('chat-turn-cost-t:1')).toBeNull();
+  });
+});
+
+describe('cost of a thread', () => {
+  const show = async (o: object = { costUsd: 1.84 }) => { mounted = await mount(React.createElement(Header, { thread: thread('main', o), draft: null })); };
+  const card = () => q('chat-cost-card');
+  const lines = () => [...card().children].map((el) => [...el.children].map((c) => c.textContent).join(' ') || el.textContent);
+  const click = (el: HTMLElement) => act(async () => { el.click(); });
+
+  it('explains itself on hover with what the ledger knows, and follows its changes', async () => {
+    costs.mockResolvedValue({ main: cost() });
+    vi.useFakeTimers();
+    await show();
+    expect(q('chat-cost').textContent).toBe('$1.84');
+    expect(costs).not.toHaveBeenCalled();
+    await hover(q('chat-cost'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    expect(costs).toHaveBeenCalledWith({ threadIds: ['main'] });
+    expect(lines()).toEqual(['Thread cost $1.84', 'API price estimate $1.50', 'Cache hit rate: 89%']);
+
+    costs.mockResolvedValue({ main: cost({ usd: null, cacheHitRate: null }) });
+    await ledgerChanged('other');
+    expect(costs).toHaveBeenCalledTimes(1);
+    await ledgerChanged('main');
+    expect(lines()).toEqual(['Thread cost $1.84', 'Some turns have no price']);
+    await leave(q('chat-cost'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(card()).toBeNull();
+    await ledgerChanged('main');
+    expect(costs).toHaveBeenCalledTimes(2);
+  });
+  it('names both sources of a mixed cost, and opens on a click', async () => {
+    costs.mockResolvedValue({ main: cost({ source: 'mixed', cacheHitRate: null }) });
+    await show();
+    await click(q('chat-cost'));
+    expect(lines()).toEqual(['Thread cost $1.84', 'reported by the provider + API price estimate $1.50']);
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+  it('shows its total alone while the ledger has nothing, and no cost it does not know', async () => {
+    await show();
+    await click(q('chat-cost'));
+    expect(lines()).toEqual(['Thread cost $1.84']);
+    await mounted!.unmount();
+    await show({ costUsd: null, tokens });
+    expect(q('chat-cost')).toBeNull();
+  });
+});
+
+describe('cost of an agent today', () => {
+  const tip = () => q('agent-today-builtin-claude')?.title;
+  const show = async () => { mounted = await mount(React.createElement(List)); };
+
+  it('is in the tooltip of the agent, and follows its threads in every project', async () => {
+    report.mockResolvedValue(today(1.5));
+    await emit('chat:threads', { upserts: [thread('main', { projectId: 'q' }), thread('other', { agentRef: 'builtin:gone' })], removed: [] });
+    await show();
+    expect(tip()).toBe('claude (built-in)\nToday: $1.50');
+    // An agent without threads has spent nothing: nobody asks.
+    expect(report.mock.calls).toEqual([[{ days: 7, agentRef: 'builtin:claude' }]]);
+
+    report.mockResolvedValue(today(2));
+    await ledgerChanged('other');
+    expect(tip()).toContain('$1.50');
+    await ledgerChanged('main');
+    expect(tip()).toContain('$2.00');
+    report.mockResolvedValue(today(null));
+    await ledgerChanged(); // a reset
+    expect(tip()).toBeUndefined();
+  });
+  it('is read with the first thread of the agent, and keeps the newest answer', async () => {
+    await show();
+    expect(report).not.toHaveBeenCalled();
+    let answerFirst = (_: UsageReport) => {};
+    report.mockReturnValueOnce(new Promise((resolve) => { answerFirst = resolve; }));
+    await emit('chat:threads', { upserts: [thread('main')], removed: [] });
+    report.mockResolvedValue(today(3));
+    await ledgerChanged('main');
+    await act(async () => answerFirst(today(1)));
+    expect(tip()).toContain('$3.00');
+  });
+  it('starts again at midnight', async () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 22, 23, 59) });
+    report.mockResolvedValue(today(1.5));
+    await emit('chat:threads', { upserts: [thread('main')], removed: [] });
+    await show();
+    expect(tip()).toContain('$1.50');
+    report.mockResolvedValue(today(null));
+    await act(async () => { await vi.advanceTimersByTimeAsync(62_000); });
+    expect(tip()).toBeUndefined();
+  });
+});

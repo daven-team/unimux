@@ -21,7 +21,7 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
-use unimux_core::usage::TokenCounts;
+use unimux_core::usage::{TurnActivity, UsageObservation};
 use unimux_mcp::catalog::McpClientKind;
 use unimux_providers::AgentTransport;
 
@@ -46,6 +46,7 @@ use crate::service::{DIAG_NOTICES, MIN_SECRET_CHARS, SessionClaims, Shared, unkn
 use crate::store::{EventLog, FLUSH_EVERY, last_turn_seq};
 use crate::thread::{ChatThread, PersistedEvent, ThreadStatus};
 use crate::thread_rules::{next_title, title_from_message};
+use crate::usage_feed::{self, LedgerRoute, TurnUsage, add_thread_cost, add_tokens, ledger_route, turn_cost};
 
 /// The open streaming text kept per thread for a window's catch-up.
 pub(crate) const STREAM_CAP: usize = 256 * 1024;
@@ -416,6 +417,8 @@ struct Actor {
     turn: Option<OpenTurn>,
     last_turn: Option<TurnId>,
     turn_seq: u32,
+    /// The last turn that reported usage and its number of `usage` events.
+    usage_count: Option<(TurnId, u32)>,
     queue: VecDeque<QueuedMessage>,
     /// The thread is a branch and its provider has not answered yet: every start is still the start of the branch.
     branch: Option<PendingBranch>,
@@ -478,6 +481,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         turn: None,
         last_turn: None,
         turn_seq,
+        usage_count: None,
         queue: VecDeque::new(),
         branch,
         approvals: HashSet::new(),
@@ -510,25 +514,6 @@ fn client_kind(transport: AgentTransport) -> McpClientKind {
         AgentTransport::ClaudeStreamJson => McpClientKind::Claude,
         AgentTransport::CodexAppServer => McpClientKind::Codex,
         AgentTransport::Acp | AgentTransport::PiRpc => McpClientKind::Acp,
-    }
-}
-
-fn add(a: Option<u64>, b: Option<u64>) -> Option<u64> {
-    match (a, b) {
-        (None, None) => None,
-        (a, b) => Some(a.unwrap_or(0) + b.unwrap_or(0)),
-    }
-}
-
-fn add_tokens(total: Option<TokenCounts>, t: &TokenCounts) -> TokenCounts {
-    let s = total.unwrap_or_default();
-    TokenCounts {
-        input_uncached: add(s.input_uncached, t.input_uncached),
-        input_cached: add(s.input_cached, t.input_cached),
-        cache_write_5m: add(s.cache_write_5m, t.cache_write_5m),
-        cache_write_1h: add(s.cache_write_1h, t.cache_write_1h),
-        output: add(s.output, t.output),
-        reasoning: add(s.reasoning, t.reasoning),
     }
 }
 
@@ -1703,9 +1688,73 @@ impl Actor {
         }
     }
 
-    /// Delivers one stamped event: catch-up text, the log, the index and the wire.
-    fn emit(&mut self, event: ThreadEvent) {
+    /// Counts a `usage` event, writes the turn's cost into it and makes its ledger observation.
+    fn price_usage(&mut self, event: &mut ThreadEvent, now: i64) -> Option<UsageObservation> {
+        let ThreadEvent::Usage { turn_id, model, tokens, reported_cost_usd, cost_usd, cost_source, .. } = event else {
+            return None;
+        };
+        let index = match &mut self.usage_count {
+            Some((turn, count)) if turn == turn_id => {
+                *count += 1;
+                *count
+            }
+            count => {
+                *count = Some((turn_id.clone(), 1));
+                1
+            }
+        };
+        let thread = self.shared.index.get(&self.thread)?;
+        let observation = usage_feed::observation(&TurnUsage {
+            thread_id: &thread.id.0,
+            turn_id: &turn_id.0,
+            index,
+            provider: thread.provider.as_str(),
+            model,
+            project_id: &thread.project_id,
+            cwd: &thread.cwd,
+            agent_ref: &thread.agent_ref,
+            provider_session_id: thread.provider_session_id.as_deref(),
+            tokens,
+            reported_cost_usd: *reported_cost_usd,
+            at_ms: now,
+        });
+        (*cost_usd, *cost_source) = turn_cost(*reported_cost_usd, self.shared.deps.estimate_cost(&observation));
+        Some(observation)
+    }
+
+    /// Hands the usage of an event and the end of a turn to the ledger.
+    fn feed_ledger(&self, event: &ThreadEvent, observation: Option<UsageObservation>, now: i64) {
+        // Usage that comes after its turn corrects what the end of the turn said.
+        let (turn_id, has_usage) = match event {
+            ThreadEvent::Usage { turn_id, .. } if self.turn.is_none() && !turn_id.0.is_empty() => (Some(turn_id), true),
+            ThreadEvent::Usage { .. } => (None, true),
+            ThreadEvent::TurnEnded { turn_id, .. } => {
+                (Some(turn_id), self.usage_count.as_ref().is_some_and(|(turn, _)| turn == turn_id))
+            }
+            _ => return,
+        };
+        let Some(sink) = self.shared.deps.usage_sink() else { return };
+        let Some(provider) = self.shared.index.get(&self.thread).map(|t| t.provider) else { return };
+        if let Some(observation) = observation
+            && ledger_route(provider.as_str()) == LedgerRoute::Live
+        {
+            sink.observe(vec![observation]);
+        }
+        if let Some(turn_id) = turn_id {
+            sink.activity(TurnActivity {
+                turn_id: turn_id.0.clone(),
+                thread_id: self.thread.0.clone(),
+                provider: provider.as_str().to_string(),
+                at_ms: now,
+                has_usage,
+            });
+        }
+    }
+
+    /// Delivers one stamped event: catch-up text, the cost of a usage, the log, the index, the ledger and the wire.
+    fn emit(&mut self, mut event: ThreadEvent) {
         let now = self.now();
+        let observation = self.price_usage(&mut event, now);
         if self.log.append(now, &event).is_some() {
             if self.log.is_full() && !self.flush_failed {
                 self.flush();
@@ -1719,17 +1768,15 @@ impl Actor {
             {
                 self.update_thread(|t| t.unread += 1);
             }
-            ThreadEvent::Usage { tokens, reported_cost_usd, .. } => {
-                let (tokens, cost) = (*tokens, *reported_cost_usd);
-                self.update_thread(|t| {
-                    t.tokens = Some(add_tokens(t.tokens, &tokens));
-                    if let Some(cost) = cost {
-                        t.cost_usd = Some(t.cost_usd.unwrap_or(0.0) + cost);
-                    }
-                });
-            }
+            ThreadEvent::Usage { tokens, cost_usd, .. } => self.update_thread(|t| {
+                // Tokens without a total: an earlier usage had no price.
+                let priced_so_far = t.cost_usd.is_some() || t.tokens.is_none();
+                t.cost_usd = add_thread_cost(t.cost_usd, priced_so_far, *cost_usd).0;
+                t.tokens = Some(add_tokens(&t.tokens.unwrap_or_default(), tokens));
+            }),
             _ => {}
         }
+        self.feed_ledger(&event, observation, now);
         // Under the stream lock, so `set_visible` sees either the catch-up with this text or this delta on the wire.
         let mut open = self.open.lock();
         open.on_event(&event);

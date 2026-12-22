@@ -73,6 +73,7 @@ beforeAll(async () => {
       on: (channel: string, cb: (change: unknown) => void) => { (listeners[channel] ??= []).push(cb); return () => { listeners[channel] = listeners[channel].filter((l) => l !== cb); }; },
       chat: { start, visible, read, send, list: async () => [], models: async () => [] },
       providers: { list: async () => providerRows, secretNames: async () => [] },
+      ledger: { costs: async () => ({}), report: async () => ({ toDay: '', series: [] }) },
       applyStateEdit: () => new Promise(() => undefined),
     },
   });

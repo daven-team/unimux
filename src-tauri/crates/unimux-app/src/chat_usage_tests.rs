@@ -1,0 +1,194 @@
+use std::time::Duration;
+
+use serde_json::json;
+use unimux_chat::testing::{FakeDeps, ScriptedFactory, input};
+use unimux_chat::{AdapterCaps, ChatDeps, SendMode, StartThreadRequest};
+use unimux_core::dev_overrides::DevOverrides;
+use unimux_core::usage::{ObservationSource, TokenCounts};
+use unimux_providers::ProviderId;
+use unimux_usage::{CostQuery, SessionCost};
+
+use super::*;
+use crate::chat_wiring::AppChatDeps;
+use crate::chat_wiring::tests::test_context_with;
+use crate::ledger_wiring::{cli_homes, ensure_ledger};
+
+fn claude_line_at(message_id: &str, request_id: &str, timestamp: &str) -> String {
+    json!({ "type": "assistant", "sessionId": "s1", "requestId": request_id, "timestamp": timestamp,
+        "message": { "id": message_id, "model": "claude-sonnet-4-5", "usage": { "input_tokens": 10,
+            "cache_read_input_tokens": 90, "cache_creation_input_tokens": 0, "output_tokens": 5 } } })
+    .to_string()
+}
+
+fn claude_line(message_id: &str, request_id: &str) -> String {
+    claude_line_at(message_id, request_id, "2026-12-21T10:00:00.000Z")
+}
+
+fn write(path: &Path, lines: &[String]) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, lines.join("\n") + "\n").unwrap();
+}
+
+fn who() -> ThreadAttribution {
+    let own = str::to_string;
+    ThreadAttribution { thread_id: own("t1"), agent_ref: own("builtin:claude"), project_id: own("p"), cwd: own("C:\\p") }
+}
+
+fn thread_cost(ledger: &Ledger, id: &str) -> Option<SessionCost> {
+    let query = CostQuery { thread_ids: Some(vec![id.to_string()]), ..Default::default() };
+    ledger.costs(&query).unwrap().remove(id)
+}
+
+fn output(ledger: &Ledger, id: &str) -> Option<u64> {
+    thread_cost(ledger, id)?.tokens.output
+}
+
+#[test]
+fn claude_transcript_of_a_thread_is_scanned_with_its_attribution() {
+    let dir = tempfile::tempdir().unwrap();
+    let ledger = Ledger::open(&dir.path().join("ledger.sqlite")).unwrap();
+    let path = claude_transcript(dir.path(), "C:\\p", "s1");
+    assert_eq!(path, dir.path().join("projects").join("C--p").join("s1.jsonl"));
+    assert_eq!(scan_thread_transcript(&ledger, "claude", &path, &who(), 0), Ok(0), "no transcript yet");
+    write(&path, &[claude_line("m1", "r1"), claude_line("m2", "r2")]);
+    assert_eq!(scan_thread_transcript(&ledger, "claude", &path, &who(), 0).unwrap(), 2);
+    assert_eq!(scan_thread_transcript(&ledger, "claude", &path, &who(), 0).unwrap(), 0, "a rescan does not count twice");
+    assert_eq!(output(&ledger, "t1"), Some(10));
+    let size = std::fs::metadata(&path).unwrap().len();
+    let checkpoint = ledger.checkpoint(&path).unwrap();
+    assert_eq!((checkpoint.size, checkpoint.offset), (size, size), "the ledger's pass has nothing left to read");
+}
+
+#[test]
+fn a_codex_scan_goes_on_with_the_session_and_model_of_the_earlier_lines() {
+    let dir = tempfile::tempdir().unwrap();
+    let ledger = Ledger::open(&dir.path().join("ledger.sqlite")).unwrap();
+    let path = dir.path().join("rollout-2026-12-21T10-00-00-s1.jsonl");
+    let line = |kind: &str, payload: serde_json::Value| {
+        json!({ "timestamp": "2026-12-21T10:00:00.000Z", "type": kind, "payload": payload }).to_string()
+    };
+    let call = |total: u64| {
+        let usage = |n: u64| json!({ "input_tokens": 0, "output_tokens": n, "total_tokens": n });
+        line(
+            "event_msg",
+            json!({ "type": "token_count", "info": { "last_token_usage": usage(5), "total_token_usage": usage(total) } }),
+        )
+    };
+    let mut lines =
+        vec![line("session_meta", json!({ "id": "s1" })), line("turn_context", json!({ "model": "gpt-5-codex" })), call(5)];
+    write(&path, &lines);
+    assert_eq!(scan_thread_transcript(&ledger, "codex", &path, &who(), 0), Ok(1));
+    lines.push(call(10));
+    write(&path, &lines);
+    assert_eq!(scan_thread_transcript(&ledger, "codex", &path, &who(), 0), Ok(1));
+    assert_eq!(output(&ledger, "t1"), Some(10));
+}
+
+#[test]
+fn calls_from_before_the_thread_are_counted_without_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let ledger = Ledger::open(&dir.path().join("ledger.sqlite")).unwrap();
+    let path = claude_transcript(dir.path(), "C:\\p", "s1");
+    write(&path, &[claude_line_at("m0", "r0", "2026-12-20T10:00:00.000Z"), claude_line("m1", "r1")]);
+    // 2026-12-21T00:00:00Z.
+    let since = unimux_usage::days::parse_day("2026-12-21").unwrap() * 86_400_000;
+    assert_eq!(scan_thread_transcript(&ledger, "claude", &path, &who(), since), Ok(2));
+    assert_eq!(output(&ledger, "t1"), Some(5));
+    let session = CostQuery { session_ids: Some(vec!["s1".into()]), ..Default::default() };
+    assert_eq!(ledger.costs(&session).unwrap()["s1"].tokens.output, Some(10));
+}
+
+#[test]
+fn codex_rollout_is_found_in_the_newest_day_folders() {
+    let dir = tempfile::tempdir().unwrap();
+    let day = |name: &str| {
+        let day = dir.path().join("sessions").join(name);
+        std::fs::create_dir_all(&day).unwrap();
+        day
+    };
+    let file = day("2026/12/21").join("rollout-2026-12-21T10-00-00-abc-123.jsonl");
+    std::fs::write(&file, "").unwrap();
+    day("2026/12/20");
+    assert_eq!(find_codex_rollout(dir.path(), "abc-123"), Some(file.clone()));
+    assert_eq!(find_codex_rollout(dir.path(), "zzz"), None);
+    assert_eq!(find_codex_rollout(&dir.path().join("none"), "abc-123"), None);
+
+    day("2027/01/02");
+    day("2027/01/10");
+    assert_eq!(find_codex_rollout(dir.path(), "abc-123"), Some(file), "the third newest day, in the year before");
+    day("2027/02/01");
+    assert_eq!(find_codex_rollout(dir.path(), "abc-123"), None);
+}
+
+#[test]
+fn a_usage_without_a_known_price_has_no_estimate() {
+    let usage = |model: &str| UsageObservation {
+        occurred_at_ms: 1_797_847_200_000,
+        provider: "claude".into(),
+        model: model.into(),
+        project_id: None,
+        cwd: None,
+        session_id: None,
+        thread_id: None,
+        cell_id: None,
+        agent_id: None,
+        account_key: None,
+        source: ObservationSource::AgentEvent,
+        dedupe_key: "k".into(),
+        tokens: TokenCounts { output: Some(1_000_000), ..Default::default() },
+        reported_cost_usd: None,
+        long_context: false,
+        request_input_tokens: None,
+    };
+    let priced = PriceTable::embedded().entries().iter().find(|e| e.provider == "claude").unwrap();
+    assert!(estimate_cost(&usage(&priced.model)).unwrap() > 0.0);
+    assert_eq!(estimate_cost(&usage("no-such-model")), None);
+}
+
+/// Waits until `done` holds (the ledger and the scans have threads of their own).
+async fn wait(what: &str, done: impl Fn() -> bool) {
+    for _ in 0..500 {
+        if done() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("{what}");
+}
+
+#[tokio::test]
+async fn the_end_of_a_turn_attributes_calls_that_the_ledger_already_read() {
+    let features = DevOverrides { features: Some("agentMode=on,usageLedger=on".into()), ..DevOverrides::default() };
+    let ctx = test_context_with(features, json!({ "version": 1, "projects": [] }));
+    let deps = AppChatDeps::new(&ctx);
+    assert!(deps.usage_sink().is_none(), "the chat does not start the ledger");
+    let service = ensure_ledger(&ctx).unwrap();
+    let ledger = service.ledger();
+
+    let chat =
+        ChatService::with_factory(Arc::new(FakeDeps::default()), ctx.data_dir.clone(), ScriptedFactory::new(AdapterCaps::all()));
+    assert!(ctx.chat.set(chat.clone()).is_ok());
+    let request = StartThreadRequest {
+        project_id: "p1".into(),
+        provider: ProviderId::new("claude"),
+        cwd: Some("C:/work/p1".into()),
+        ..Default::default()
+    };
+    let id = chat.start(request).await.unwrap().id;
+    chat.send(&id, input("hi"), SendMode::Queue).await.unwrap();
+    let session = || chat.list(&ThreadFilter::default())[0].provider_session_id.clone();
+    wait("the session starts", || session().is_some()).await;
+
+    let path = claude_transcript(&cli_homes(&ctx).0, "C:/work/p1", &session().unwrap());
+    write(&path, &[claude_line("m1", "r1"), claude_line("m2", "r2")]);
+    service.catch_up();
+    wait("the pass reads the transcript", || ledger.checkpoint(&path).is_some()).await;
+    assert!(thread_cost(ledger, &id.0).is_none());
+
+    let provider = "claude".to_string();
+    let turn = TurnActivity { turn_id: "1".into(), thread_id: id.0.clone(), provider, at_ms: 1, has_usage: true };
+    deps.usage_sink().unwrap().activity(turn);
+    wait("the scan finds the thread", || thread_cost(ledger, &id.0).is_some()).await;
+    assert_eq!(output(ledger, &id.0), Some(10));
+    service.stop();
+}

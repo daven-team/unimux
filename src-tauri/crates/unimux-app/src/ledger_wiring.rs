@@ -207,7 +207,7 @@ fn env_dir(var: &str, fallback: impl FnOnce() -> PathBuf) -> PathBuf {
 
 /// Claude's config folder and Codex's home of the user (CLAUDE_CONFIG_DIR / CODEX_HOME or the home folders). Tests read
 /// scratch folders under the data dir instead, never the user's.
-fn cli_homes(ctx: &AppContext) -> (PathBuf, PathBuf) {
+pub fn cli_homes(ctx: &AppContext) -> (PathBuf, PathBuf) {
     if cfg!(test) {
         let home = ctx.data_dir.join("test-home");
         return (home.join(".claude"), home.join(".codex"));

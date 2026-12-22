@@ -246,6 +246,8 @@ fn usage_carries_the_tokens_and_the_cost_of_each_message() {
         tokens,
         reported_cost_usd: Some(0.25),
         source: UsageEventSource::ProviderEvent,
+        cost_usd: None,
+        cost_source: None,
     };
     assert_eq!(events, [expected]);
     // A model without a known price costs 0 in Pi's own table.

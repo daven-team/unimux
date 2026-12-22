@@ -10,28 +10,88 @@ use unimux_providers::ProviderId;
 
 use crate::adapter::{AdapterCaps, Attachment};
 use crate::ids::{ItemId, RequestId, TurnId};
+use crate::usage_feed::CostSource;
 
 /// One event of a thread.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum ThreadEvent {
-    SessionReady { provider_session_id: String, model: Option<String>, cwd: String, capabilities: AdapterCaps },
-    TurnStarted { turn_id: TurnId, origin: TurnOrigin },
-    UserMessage { item_id: ItemId, text: String, attachments: Vec<Attachment> },
-    TextDelta { item_id: ItemId, text: String },
-    ReasoningDelta { item_id: ItemId, text: String },
-    ItemStarted { item: ChatItem },
-    ItemDelta { item_id: ItemId, output_tail: String },
-    ItemCompleted { item: ChatItem },
-    Approval { request: ApprovalRequest },
-    ApprovalDone { request_id: RequestId, decision: ApprovalOutcome },
-    Usage { turn_id: TurnId, model: String, tokens: TokenCounts, reported_cost_usd: Option<f64>, source: UsageEventSource },
-    Limits { provider: ProviderId, windows: Vec<LimitWindow> },
-    TurnEnded { turn_id: TurnId, status: TurnStatus, duration_ms: u64 },
-    QueueChanged { items: Vec<QueuedMessage> },
-    TitleChanged { title: String, source: TitleSource },
-    Notice { level: NoticeLevel, key: String, params: BTreeMap<String, String> },
-    SessionEnded { reason: SessionEndReason },
+    SessionReady {
+        provider_session_id: String,
+        model: Option<String>,
+        cwd: String,
+        capabilities: AdapterCaps,
+    },
+    TurnStarted {
+        turn_id: TurnId,
+        origin: TurnOrigin,
+    },
+    UserMessage {
+        item_id: ItemId,
+        text: String,
+        attachments: Vec<Attachment>,
+    },
+    TextDelta {
+        item_id: ItemId,
+        text: String,
+    },
+    ReasoningDelta {
+        item_id: ItemId,
+        text: String,
+    },
+    ItemStarted {
+        item: ChatItem,
+    },
+    ItemDelta {
+        item_id: ItemId,
+        output_tail: String,
+    },
+    ItemCompleted {
+        item: ChatItem,
+    },
+    Approval {
+        request: ApprovalRequest,
+    },
+    ApprovalDone {
+        request_id: RequestId,
+        decision: ApprovalOutcome,
+    },
+    Usage {
+        turn_id: TurnId,
+        model: String,
+        tokens: TokenCounts,
+        reported_cost_usd: Option<f64>,
+        source: UsageEventSource,
+        /// What the turn cost and who says so; the thread actor fills both, adapters leave them `None`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cost_usd: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cost_source: Option<CostSource>,
+    },
+    Limits {
+        provider: ProviderId,
+        windows: Vec<LimitWindow>,
+    },
+    TurnEnded {
+        turn_id: TurnId,
+        status: TurnStatus,
+        duration_ms: u64,
+    },
+    QueueChanged {
+        items: Vec<QueuedMessage>,
+    },
+    TitleChanged {
+        title: String,
+        source: TitleSource,
+    },
+    Notice {
+        level: NoticeLevel,
+        key: String,
+        params: BTreeMap<String, String>,
+    },
+    SessionEnded {
+        reason: SessionEndReason,
+    },
 }
 
 impl ThreadEvent {

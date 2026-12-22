@@ -617,6 +617,8 @@ fn usage_event(model: &str, mut turn: ModelTotals) -> Option<ThreadEvent> {
         tokens: turn.tokens,
         reported_cost_usd: turn.cost_usd,
         source: UsageEventSource::Result,
+        cost_usd: None,
+        cost_source: None,
     })
 }
 

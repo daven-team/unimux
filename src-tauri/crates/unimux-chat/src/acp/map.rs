@@ -431,6 +431,8 @@ impl AcpMapper {
             tokens: TokenCounts::default(),
             reported_cost_usd: Some(spent),
             source: UsageEventSource::ProviderEvent,
+            cost_usd: None,
+            cost_source: None,
         }]
     }
 

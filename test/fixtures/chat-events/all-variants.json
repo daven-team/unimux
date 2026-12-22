@@ -269,7 +269,9 @@
       "reasoning": null
     },
     "reportedCostUsd": 0.0421,
-    "source": "result"
+    "source": "result",
+    "costUsd": 0.0421,
+    "costSource": "reported"
   },
   {
     "type": "usage",
