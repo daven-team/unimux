@@ -368,7 +368,7 @@ try {
   await menu('PostgreSQL');
   await app.until(`!!document.querySelector('[data-testid="dialog-db-connection"]')`, 'form for the tunnel');
   await app.setValue('[data-testid="dialog-db-connection"] [data-field=name]', 'pg via ssh');
-  await ev(`document.querySelector('[data-testid="dialog-db-connection"] button[aria-label="Połącz przez SSH"]').click()`);
+  await ev(`document.querySelector('[data-testid="dialog-db-connection"] [data-testid="db-field-sshHost"]').click()`);
   await app.until(`!!document.querySelector('[data-testid="select-popup"] [role=option], [role=listbox] [role=option]')`, 'host options');
   await ev(`[...document.querySelectorAll('[role=option]')].find((o) => o.textContent.includes('test-server')).click()`);
   await app.until(`!!document.querySelector('[data-testid="dialog-db-connection"] [data-field=sshDbHost]')`, 'tunnel fields');

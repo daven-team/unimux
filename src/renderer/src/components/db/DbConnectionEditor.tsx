@@ -95,7 +95,6 @@ export function DbConnectionEditor({ connectionId, kind: initialKind }: { connec
     if (!r.existed) toast(tr('Utworzono pusty plik bazy: {path}', { path: r.path }));
   };
 
-  const hostError = tunnel ? error('sshDbHost') ?? error('sshDbPort') : error('host') ?? error('port');
   const readOnlyBox = (
     <div className="db-form-block">
       <Checkbox testId="db-field-readOnly" data-field="readOnly" checked={draft.readOnly} onChange={(readOnly) => set({ readOnly })} label={tr('Tylko do odczytu')} />
@@ -150,18 +149,18 @@ export function DbConnectionEditor({ connectionId, kind: initialKind }: { connec
             <div className="db-form-page" hidden={page !== 'general'}>
               <div className="db-form-line">
                 {tunnel ? (<>
-                  <Field label={tr('Host')} error={hostError} hint={tr('Zwykle 127.0.0.1: baza słucha tylko na serwerze, a połączenie idzie tunelem SSH.')}>
+                  <Field label={tr('Host')} error={error('sshDbHost')} hint={tr('Zwykle 127.0.0.1: baza słucha tylko na serwerze, a połączenie idzie tunelem SSH.')}>
                     <Input testId="db-field-sshDbHost" data-field="sshDbHost" value={draft.sshDbHost} onChange={(sshDbHost) => set({ sshDbHost })} />
                   </Field>
-                  <Field label={tr('Port')} className="db-port">
-                    <Input testId="db-field-sshDbPort" data-field="sshDbPort" value={draft.sshDbPort} inputMode="numeric" invalid={!!errors.sshDbPort} onChange={(sshDbPort) => set({ sshDbPort })} />
+                  <Field label={tr('Port')} className="db-port" error={error('sshDbPort')}>
+                    <Input testId="db-field-sshDbPort" data-field="sshDbPort" value={draft.sshDbPort} inputMode="numeric" onChange={(sshDbPort) => set({ sshDbPort })} />
                   </Field>
                 </>) : (<>
-                  <Field label={tr('Host')} error={hostError}>
-                    <Input testId="db-field-host" data-field="host" value={draft.host} invalid={!!errors.host} onChange={(host) => set({ host })} />
+                  <Field label={tr('Host')} error={error('host')}>
+                    <Input testId="db-field-host" data-field="host" value={draft.host} onChange={(host) => set({ host })} />
                   </Field>
-                  <Field label={tr('Port')} className="db-port">
-                    <Input testId="db-field-port" data-field="port" value={draft.port} inputMode="numeric" invalid={!!errors.port} placeholder={String(DB_DEFAULT_PORT[draft.kind])} onChange={(port) => set({ port })} />
+                  <Field label={tr('Port')} className="db-port" error={error('port')}>
+                    <Input testId="db-field-port" data-field="port" value={draft.port} inputMode="numeric" placeholder={String(DB_DEFAULT_PORT[draft.kind])} onChange={(port) => set({ port })} />
                   </Field>
                 </>)}
               </div>
@@ -200,7 +199,7 @@ export function DbConnectionEditor({ connectionId, kind: initialKind }: { connec
 
             <div className="db-form-page" hidden={page !== 'ssh'}>
               <Field label={tr('Połącz przez SSH')} hint={hosts.length ? undefined : tr('Najpierw dodaj host w widoku SSH')}>
-                <Select value={draft.sshHostId ?? ''} onChange={(e) => set({ sshHostId: e.target.value || null })}>
+                <Select testId="db-field-sshHost" value={draft.sshHostId ?? ''} onChange={(e) => set({ sshHostId: e.target.value || null })}>
                   <option value="">{tr('Bez tunelu SSH (połączenie bezpośrednie)')}</option>
                   {hosts.map((h) => <option key={h.id} value={h.id}>{`${h.label} (${h.username}@${h.address})`}</option>)}
                 </Select>
