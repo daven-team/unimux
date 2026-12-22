@@ -2,7 +2,7 @@
 // user allowed. Agents add the scripts; here the user can only pause, run and allow them.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { SettingRow, SettingsCard, SettingsGroup, settingsRowAttrs } from '../../components/SettingRow';
-import { refreshNow, userChange } from '../../dashboard/dashboardStore';
+import { refreshNow, useDashboard, userChange } from '../../dashboard/dashboardStore';
 import { cardOwner, useOwnerThreads } from '../../dashboard/owners';
 import { commandText, failReason } from '../../dashboard/scriptText';
 import { useI18n } from '../../i18n';
@@ -47,7 +47,7 @@ function LastRun({ script, now }: { script: ScriptInfo; now: number }) {
   return <span className="dash-script-line is-failed" title={[text, last.message, at].filter(Boolean).join('\n')}>{text}</span>;
 }
 
-function ScriptItem({ script, allPaused, now }: { script: ScriptInfo; allPaused: boolean; now: number }) {
+function ScriptItem({ script, allPaused, readOnly, now }: { script: ScriptInfo; allPaused: boolean; readOnly: boolean; now: number }) {
   const { tr, language } = useI18n();
   const { cardId, paused } = script;
   const command = commandText(script.argv);
@@ -67,7 +67,7 @@ function ScriptItem({ script, allPaused, now }: { script: ScriptInfo; allPaused:
         <LastRun script={script} now={now} />
       </>}
       meta={<Badge tone={consent.tone}>{tr(consent.label)}</Badge>}
-      actions={<>
+      actions={readOnly ? undefined : <>
         {allowed ? null : <Button size="sm" disabled={stopped} testId="dashboard-script-consent" onClick={() => { void refreshNow(cardId); }}>{tr('Pokaż zgodę')}</Button>}
         <IconButton size="sm" icon={paused ? 'play' : 'pause'} label={tr(paused ? 'Wznów odświeżanie' : 'Wstrzymaj odświeżanie')} testId="dashboard-script-pause"
           onClick={() => { void userChange({ kind: 'pauseRefresh', id: cardId, paused: !paused }); }} />
@@ -77,8 +77,8 @@ function ScriptItem({ script, allPaused, now }: { script: ScriptInfo; allPaused:
   );
 }
 
-/** The scripts of the cards; `allPaused` is the pause of every script. */
-export function DashboardScriptsList({ scripts, allPaused = false }: { scripts: readonly ScriptInfo[]; allPaused?: boolean }) {
+/** The scripts of the cards; `allPaused` is the pause of every script. A `readOnly` dashboard runs and changes nothing. */
+export function DashboardScriptsList({ scripts, allPaused = false, readOnly = false }: { scripts: readonly ScriptInfo[]; allPaused?: boolean; readOnly?: boolean }) {
   const { tr } = useI18n();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -88,9 +88,10 @@ export function DashboardScriptsList({ scripts, allPaused = false }: { scripts: 
   }, [scripts]);
   return (
     <ScriptsRow>
+      {readOnly ? <p className="settings-note">{tr('Pulpit jest teraz tylko do odczytu.')}</p> : null}
       {scripts.length === 0 ? <EmptyState icon="terminal" title={tr('Żaden agent nie dodał jeszcze skryptu odświeżania.')} /> : (
         <PanelList ariaLabel={tr('Skrypty odświeżania')} className="dash-scripts">
-          {scripts.map((script) => <ScriptItem key={script.cardId} script={script} allPaused={allPaused} now={now} />)}
+          {scripts.map((script) => <ScriptItem key={script.cardId} script={script} allPaused={allPaused} readOnly={readOnly} now={now} />)}
         </PanelList>
       )}
     </ScriptsRow>
@@ -124,6 +125,7 @@ export function DashboardSection() {
   const sessionTitles = useStore((st) => st.ui.sessionTitles);
   const allPaused = s.settings.dashboardScriptsPaused === true;
   const { scripts, failed } = useScripts();
+  const readOnly = useDashboard()?.readOnly === true;
   const threads = useOwnerThreads(scripts ?? NONE);
   // The owners are called what the cards of the Dashboard call them.
   const shown = useMemo(
@@ -139,7 +141,7 @@ export function DashboardSection() {
           onChange={(paused) => update((st) => updateSettings(st, { dashboardScriptsPaused: paused || undefined }))} />
       </SettingRow>
     </SettingsGroup>
-    {shown ? <DashboardScriptsList scripts={shown} allPaused={allPaused} /> : (
+    {shown ? <DashboardScriptsList scripts={shown} allPaused={allPaused} readOnly={readOnly} /> : (
       <ScriptsRow>{failed ? <p className="settings-note">{tr('Nie udało się wczytać tego widoku.')}</p> : <Skeleton lines={2} />}</ScriptsRow>
     )}
   </>;

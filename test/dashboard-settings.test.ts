@@ -13,11 +13,12 @@ vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({
 const en = (key: string, params?: Record<string, string>): string => translate('en', key as never, params);
 const scripts = vi.fn<() => Promise<ScriptInfo[]>>();
 const refreshNow = vi.fn<(cardId: string) => Promise<{ ok: boolean }>>();
+const get = vi.fn<() => Promise<unknown>>();
 const userChange = vi.fn<(change: UserChange) => Promise<unknown>>();
 const listeners = new Map<string, Set<(arg: unknown) => void>>();
 const mc: Record<string, unknown> = {
   platform: 'win32',
-  dashboard: { scripts, refreshNow, userChange },
+  dashboard: { get, scripts, refreshNow, userChange },
   chat: { list: async () => [] },
   applyStateEdit: () => new Promise(() => undefined),
   loadSnapshot: () => new Promise(() => undefined),
@@ -57,6 +58,7 @@ const paused = () => store.getS().settings.dashboardScriptsPaused;
 let mounted: Mounted | null = null;
 beforeEach(() => {
   scripts.mockReset().mockResolvedValue([]);
+  get.mockReset().mockResolvedValue({ version: 1, revision: 1, cards: [], pages: [] });
   refreshNow.mockReset().mockResolvedValue({ ok: true });
   userChange.mockReset().mockResolvedValue({ ok: true, dashboard: { version: 1, revision: 1, cards: [], pages: [] } });
   store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'en', dashboardScriptsPaused: undefined } }));
@@ -115,6 +117,15 @@ describe('the section', () => {
     await click(button('b', 'pause'));
     expect(userChange.mock.calls).toEqual([[{ kind: 'pauseRefresh', id: 'a', paused: true }], [{ kind: 'pauseRefresh', id: 'b', paused: false }]]);
     expect(button('b', 'pause')!.getAttribute('aria-label')).toBe(en('Wznów odświeżanie'));
+  });
+  it('offers nothing for a read-only dashboard, where nothing would happen', async () => {
+    get.mockResolvedValue({ version: 1, revision: 1, cards: [], pages: [], readOnly: true, readOnlyCause: 'newerVersion' });
+    scripts.mockResolvedValue([script(), script({ cardId: 'b', consent: 'missing' })]);
+    mounted = await mount(inSettings());
+    for (const id of ['a', 'b']) expect(row(id).querySelectorAll('button')).toHaveLength(0);
+    expect(mounted.container.textContent).toContain(en('Pulpit jest teraz tylko do odczytu.'));
+    // It is a setting, not a part of the dashboard.
+    expect(document.querySelector('[data-settings-row="dashboard.scriptsPaused"] [role="switch"]')).not.toBeNull();
   });
   it('reads the list again after a change and after a question, and the newest answer counts', async () => {
     mounted = await mount(inSettings());
