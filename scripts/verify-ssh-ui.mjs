@@ -569,7 +569,7 @@ const PARTS = {
         await app.click('[data-testid="dialog-confirm-foot"] button', 'Zastąp klucz');
         await app.until(`document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-fingerprint"]')?.textContent === ${JSON.stringify(newFingerprint)}`, 'fingerprint of the replacement');
         if (before === newFingerprint) throw new Error('the fingerprint did not change');
-        await app.until(`document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-banner-warn"][role=status]')?.textContent.includes('authorized_keys') && !document.querySelector('[data-testid="ssh-replace-form"]') && document.querySelector('[data-testid^="ssh-key-tile-"]').textContent.includes(${JSON.stringify(newFingerprint)})`, 'public key change reported, tile updated');
+        await app.until(`document.querySelector('[data-testid="ssh-detail"] [role=status] [data-testid="ssh-banner-warn"]')?.textContent.includes('authorized_keys') && !document.querySelector('[data-testid="ssh-replace-form"]') && document.querySelector('[data-testid^="ssh-key-tile-"]').textContent.includes(${JSON.stringify(newFingerprint)})`, 'public key change reported, tile updated');
         if (!(await app.evaluate(`document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-public-key"]').textContent.includes('replacement@check')`))) throw new Error('public key not updated');
         await shot('key-replaced');
         // A narrow window (1100x700): Hosty with and without the pane.
