@@ -222,7 +222,7 @@
       "update": { "command": "opencode upgrade", "reinstall": false, "versionSource": "npm:@opencode/cli" },
       "mcpInjection": "acp-session",
       "instructionFile": "AGENTS.md",
-      "skillFolders": [],
+      "skillFolders": [".claude/skills", "~/.claude/skills"],
       "hooks": "none",
       "limits": "none",
       "reportsCost": false,
@@ -231,7 +231,7 @@
       "updatesByDefault": "unimux",
       "quirks": { "env": [], "windowsShell": "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" },
       "docsUrl": "https://opencode.ai/docs/",
-      "notes": "Vendor page (2026-12-21) differs from the spec table: npm package is @opencode/cli (not opencode-ai), the script is opencode.ai/v2/install, the brew tap is anomalyco/tap/opencode-v2, and Windows package managers (scoop) are not supported, so no scoop row. acp, auth login/logout, upgrade and OPENCODE_DISABLE_AUTOUPDATE are not on the current CLI page: recheck in the CLI contract check. signOut is null on purpose: opencode auth logout without an integration and a credential asks in a prompt (source of 1.0.0) or needs a terminal (source of 2.x), and it removes one credential, not all: recheck in the CLI contract check. modelFlag is null on purpose: in 2.x (source of 2.6.6) only the mini and run subcommands take --model, the root command that opens the TUI does not; the model is chosen in the TUI or its config. windowsShell is exported as SHELL (the PowerShell 7 Store alias can fail with error 5)."
+      "notes": "Vendor page (2026-12-21) differs from the spec table: npm package is @opencode/cli (not opencode-ai), the script is opencode.ai/v2/install, the brew tap is anomalyco/tap/opencode-v2, and Windows package managers (scoop) are not supported, so no scoop row. acp, auth login/logout, upgrade and OPENCODE_DISABLE_AUTOUPDATE are not on the current CLI page: recheck in the CLI contract check. signOut is null on purpose: opencode auth logout without an integration and a credential asks in a prompt (source of 1.0.0) or needs a terminal (source of 2.x), and it removes one credential, not all: recheck in the CLI contract check. modelFlag is null on purpose: in 2.x (source of 2.6.6) only the mini and run subcommands take --model, the root command that opens the TUI does not; the model is chosen in the TUI or its config. windowsShell is exported as SHELL (the PowerShell 7 Store alias can fail with error 5). Skill folders: https://opencode.ai/docs/skills/ (2026-12-22) (also .opencode/skills, ~/.config/opencode/skills and .agents/skills)."
     },
     {
       "id": "cursor",
@@ -283,7 +283,7 @@
       "update": { "command": "cursor-agent update", "reinstall": false, "versionSource": "none" },
       "mcpInjection": "acp-session",
       "instructionFile": "AGENTS.md",
-      "skillFolders": [],
+      "skillFolders": [".agents/skills", "~/.agents/skills"],
       "hooks": "none",
       "limits": "none",
       "reportsCost": false,
@@ -292,7 +292,7 @@
       "updatesByDefault": "unimux",
       "quirks": { "env": [], "windowsShell": null },
       "docsUrl": "https://cursor.com/cli",
-      "notes": "Never run cursor (it opens the editor). Never bundle. The install scripts at cursor.com/install (checked 2026-12-21) put cursor-agent into ~/.local/bin (with an agent alias, now the primary name) and %LOCALAPPDATA%\\cursor-agent on Windows; cursor.com/docs/cli now redirects to another vendor's docs, so sourceUrl points at the script itself. Newer versions refuse untrusted folders over ACP."
+      "notes": "Never run cursor (it opens the editor). Never bundle. The install scripts at cursor.com/install (checked 2026-12-21) put cursor-agent into ~/.local/bin (with an agent alias, now the primary name) and %LOCALAPPDATA%\\cursor-agent on Windows; cursor.com/docs/cli now redirects to another vendor's docs, so sourceUrl points at the script itself. Newer versions refuse untrusted folders over ACP. Skill folders: https://docs.grok.com/build/agents-window/skills (2026-12-22) (where cursor.com/docs/skills redirects; also .cursor/skills, and the Claude folders for compatibility)."
     },
     {
       "id": "grok",
@@ -338,7 +338,7 @@
       "update": { "command": "grok update", "reinstall": false, "versionSource": "none" },
       "mcpInjection": "acp-session",
       "instructionFile": null,
-      "skillFolders": [],
+      "skillFolders": [".grok/skills", "~/.agents/skills"],
       "hooks": "none",
       "limits": "acp-ext:_x.ai/billing",
       "reportsCost": false,
@@ -347,7 +347,7 @@
       "updatesByDefault": "unimux",
       "quirks": { "env": [], "windowsShell": null },
       "docsUrl": "https://docs.grok.com/build/overview",
-      "notes": "--no-auto-update is part of the CLI and Agent argv (spec), so autoUpdateOff stays empty. Limits through the ACP extension method _x.ai/billing (Agent mode only, spec 5.3.2). Ignores XAI_API_KEY while signed in. The vendor page documents grok update; --no-auto-update, agent stdio and GROK_HOME are not on it: recheck in the CLI contract check."
+      "notes": "--no-auto-update is part of the CLI and Agent argv (spec), so autoUpdateOff stays empty. Limits through the ACP extension method _x.ai/billing (Agent mode only, spec 5.3.2). Ignores XAI_API_KEY while signed in. The vendor page documents grok update; --no-auto-update, agent stdio and GROK_HOME are not on it: recheck in the CLI contract check. Skill folders: https://docs.grok.com/build/features/skills-plugins-marketplaces (2026-12-22) (also ~/.grok/skills; the page says that Claude Code skills are read too but names no folder)."
     },
     {
       "id": "gemini",
@@ -396,7 +396,7 @@
       "update": { "command": null, "reinstall": true, "versionSource": "npm:@google/gemini-cli" },
       "mcpInjection": "acp-session",
       "instructionFile": null,
-      "skillFolders": [],
+      "skillFolders": [".agents/skills", "~/.agents/skills"],
       "hooks": "none",
       "limits": "none",
       "reportsCost": false,
@@ -405,7 +405,7 @@
       "updatesByDefault": "unimux",
       "quirks": { "env": [], "windowsShell": null },
       "docsUrl": "https://github.com/google-gemini/gemini-cli",
-      "notes": "The newer --acp flag is chosen at runtime from the probed version (plan 05); the registry keeps --experimental-acp. Never call Google internal APIs. ACP answers authRequired while offline (recheck at 5/10/20 s). Reads GEMINI.md, not AGENTS.md."
+      "notes": "The newer --acp flag is chosen at runtime from the probed version (plan 05); the registry keeps --experimental-acp. Never call Google internal APIs. ACP answers authRequired while offline (recheck at 5/10/20 s). Reads GEMINI.md, not AGENTS.md. Skill folders: https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/skills.md (2026-12-22) (alias of .gemini/skills, wins over it)."
     },
     {
       "id": "antigravity",
@@ -444,7 +444,7 @@
       "update": { "command": null, "reinstall": false, "versionSource": "none" },
       "mcpInjection": "acp-session",
       "instructionFile": null,
-      "skillFolders": [],
+      "skillFolders": [".agents/skills", "~/.agents/skills"],
       "hooks": "none",
       "limits": "cli-command:usage --json",
       "reportsCost": false,
@@ -453,7 +453,7 @@
       "updatesByDefault": "unimux",
       "quirks": { "env": [], "windowsShell": null },
       "docsUrl": "https://antigravity.google/docs/cli/install",
-      "notes": "Only the launcher inside the fixed install folder is used, never one on PATH. The vendor page (2026-12-21) now ships a standalone CLI named agy (agy acp, agy login) through its own installer; this row keeps the app-bundled antigravity launcher of the spec and a manual install that opens the vendor page. GEMINI_HOME is passed as --gemini-dir. Shown under other providers."
+      "notes": "Only the launcher inside the fixed install folder is used, never one on PATH. The vendor page (2026-12-21) now ships a standalone CLI named agy (agy acp, agy login) through its own installer; this row keeps the app-bundled antigravity launcher of the spec and a manual install that opens the vendor page. GEMINI_HOME is passed as --gemini-dir. Shown under other providers. Skill folders: https://antigravity.google/docs/skills (2026-12-22) (also ~/.gemini/config/skills)."
     },
     {
       "id": "copilot",
@@ -522,7 +522,7 @@
       "update": { "command": null, "reinstall": true, "versionSource": "npm:@github/copilot" },
       "mcpInjection": "acp-session",
       "instructionFile": "AGENTS.md",
-      "skillFolders": [],
+      "skillFolders": [".claude/skills", "~/.agents/skills"],
       "hooks": "none",
       "limits": "none",
       "reportsCost": false,
@@ -531,7 +531,7 @@
       "updatesByDefault": "unimux",
       "quirks": { "env": [], "windowsShell": null },
       "docsUrl": "https://github.com/github/copilot-cli",
-      "notes": "No logout command (ACP logout only). Reports a cached version unless its auto-update is off."
+      "notes": "No logout command (ACP logout only). Reports a cached version unless its auto-update is off. Skill folders: https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills (2026-12-22) (also .github/skills, .agents/skills and ~/.copilot/skills; ~/.claude/skills is not listed)."
     },
     {
       "id": "cline",
@@ -565,7 +565,7 @@
       "update": { "command": null, "reinstall": true, "versionSource": "npm:cline" },
       "mcpInjection": "acp-session",
       "instructionFile": null,
-      "skillFolders": [],
+      "skillFolders": [".claude/skills", "~/.cline/skills"],
       "hooks": "none",
       "limits": "none",
       "reportsCost": false,
@@ -574,7 +574,7 @@
       "updatesByDefault": "unimux",
       "quirks": { "env": [{ "name": "CLINE_SESSION_BACKEND_MODE", "value": "local" }], "windowsShell": null },
       "docsUrl": "https://docs.cline.bot/cline-cli/overview",
-      "notes": "CLINE_SESSION_BACKEND_MODE=local keeps a hub process from outliving the app."
+      "notes": "CLINE_SESSION_BACKEND_MODE=local keeps a hub process from outliving the app. Skill folders: https://docs.cline.bot/customization/skills (2026-12-22) (also .cline/skills)."
     },
     {
       "id": "kimi",
@@ -632,7 +632,7 @@
       "update": { "command": null, "reinstall": true, "versionSource": "npm:@moonshot-ai/kimi-code" },
       "mcpInjection": "acp-session",
       "instructionFile": "AGENTS.md",
-      "skillFolders": [],
+      "skillFolders": [".agents/skills", "~/.agents/skills"],
       "hooks": "none",
       "limits": "none",
       "reportsCost": false,
@@ -641,7 +641,7 @@
       "updatesByDefault": "unimux",
       "quirks": { "env": [], "windowsShell": null },
       "docsUrl": "https://github.com/MoonshotAI/kimi-cli",
-      "notes": "Vendor page (2026-12-21) differs from the spec: the legacy uv-installed kimi-cli is replaced by Kimi Code CLI (scripts, brew, npm @moonshot-ai/kimi-code), and sign-in is /login inside a running kimi session instead of kimi login --region global. 1.x to 2.x migration."
+      "notes": "Vendor page (2026-12-21) differs from the spec: the legacy uv-installed kimi-cli is replaced by Kimi Code CLI (scripts, brew, npm @moonshot-ai/kimi-code), and sign-in is /login inside a running kimi session instead of kimi login --region global. 1.x to 2.x migration. Skill folders: https://moonshotai.github.io/kimi-cli/en/customization/skills.html (2026-12-22) (the Claude folders depend on merge_all_available_skills)."
     },
     {
       "id": "mistral",
@@ -691,7 +691,7 @@
       "update": { "command": null, "reinstall": true, "versionSource": "github:mistralai/mistral-vibe" },
       "mcpInjection": "acp-session",
       "instructionFile": null,
-      "skillFolders": [],
+      "skillFolders": [".agents/skills", "~/.agents/skills"],
       "hooks": "none",
       "limits": "none",
       "reportsCost": false,
@@ -700,7 +700,7 @@
       "updatesByDefault": "unimux",
       "quirks": { "env": [], "windowsShell": null },
       "docsUrl": "https://github.com/mistralai/mistral-vibe",
-      "notes": "Two binaries: vibe (CLI mode) and vibe-acp (Agent mode). Windows installs through uv (the vendor says to install uv first). The vendor page names no auto-update switch; browser-auth, vibe --setup and VIBE_CLI_OIDC_FLOW are not on it: recheck in the CLI contract check."
+      "notes": "Two binaries: vibe (CLI mode) and vibe-acp (Agent mode). Windows installs through uv (the vendor says to install uv first). The vendor page names no auto-update switch; browser-auth, vibe --setup and VIBE_CLI_OIDC_FLOW are not on it: recheck in the CLI contract check. Skill folders: https://docs.mistral.ai/vibe/code/cli/skills (2026-12-22) (also .vibe/skills; the project folder only when it is trusted)."
     },
     {
       "id": "devin",
@@ -750,7 +750,7 @@
       "update": { "command": "devin update", "reinstall": false, "versionSource": "none" },
       "mcpInjection": "acp-session",
       "instructionFile": null,
-      "skillFolders": [],
+      "skillFolders": [".agents/skills", "~/.agents/skills"],
       "hooks": "none",
       "limits": "none",
       "reportsCost": false,
@@ -759,7 +759,7 @@
       "updatesByDefault": "unimux",
       "quirks": { "env": [], "windowsShell": null },
       "docsUrl": "https://docs.devin.ai/cli",
-      "notes": "A lost session comes back as an error code with errorKind. The vendor page names no auto-update switch."
+      "notes": "A lost session comes back as an error code with errorKind. The vendor page names no auto-update switch. Skill folders: https://docs.devin.ai/cli/extensibility/skills/overview (2026-12-22) (also .devin/skills; the Claude folders depend on read_config_from)."
     },
     {
       "id": "pi",
@@ -793,7 +793,7 @@
       "update": { "command": null, "reinstall": true, "versionSource": "npm:@earendil-works/pi-coding-agent" },
       "mcpInjection": "none",
       "instructionFile": "AGENTS.md",
-      "skillFolders": [],
+      "skillFolders": [".agents/skills", "~/.agents/skills"],
       "hooks": "none",
       "limits": "none",
       "reportsCost": false,
@@ -802,7 +802,7 @@
       "updatesByDefault": "unimux",
       "quirks": { "env": [], "windowsShell": null },
       "docsUrl": "https://github.com/badlogic/pi-mono/tree/main/packages/coding-agent",
-      "notes": "Agent mode over the Pi RPC protocol (stretch; else CLI mode only). No ACP, so no MCP injection."
+      "notes": "Agent mode over the Pi RPC protocol (stretch; else CLI mode only). No ACP, so no MCP injection. Skill folders: https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/docs/skills.md (2026-12-22)."
     },
     {
       "id": "qwen",
@@ -860,7 +860,7 @@
       "update": { "command": null, "reinstall": true, "versionSource": "npm:@qwen-code/qwen-code" },
       "mcpInjection": "acp-session",
       "instructionFile": null,
-      "skillFolders": [],
+      "skillFolders": [".agents/skills", "~/.agents/skills"],
       "hooks": "none",
       "limits": "none",
       "reportsCost": false,
@@ -869,7 +869,7 @@
       "updatesByDefault": "unimux",
       "quirks": { "env": [], "windowsShell": null },
       "docsUrl": "https://github.com/QwenLM/qwen-code",
-      "notes": "npm needs Node.js 22 or newer. Reads QWEN.md, not AGENTS.md. The vendor page does not name the ACP flag: recheck in the CLI contract check."
+      "notes": "npm needs Node.js 22 or newer. Reads QWEN.md, not AGENTS.md. The vendor page does not name the ACP flag: recheck in the CLI contract check. Skill folders: https://github.com/QwenLM/qwen-code/blob/main/docs/users/features/skills.md (2026-12-22) (also .qwen/skills, which wins)."
     },
     {
       "id": "goose",
@@ -919,7 +919,7 @@
       "update": { "command": "goose update", "reinstall": false, "versionSource": "github:aaif-goose/goose" },
       "mcpInjection": "acp-session",
       "instructionFile": "AGENTS.md",
-      "skillFolders": [],
+      "skillFolders": [".claude/skills", "~/.claude/skills"],
       "hooks": "none",
       "limits": "none",
       "reportsCost": false,
@@ -928,7 +928,7 @@
       "updatesByDefault": "unimux",
       "quirks": { "env": [], "windowsShell": null },
       "docsUrl": "https://goose-docs.ai/docs/getting-started/installation",
-      "notes": "The project moved from block/goose to aaif-goose/goose (vendor page 2026-12-21), so versionSource follows the new repo. The script runs with CONFIGURE=false; sign-in is goose configure in a terminal. Windows needs a two-step PowerShell download, so it is a manual install that opens the vendor page."
+      "notes": "The project moved from block/goose to aaif-goose/goose (vendor page 2026-12-21), so versionSource follows the new repo. The script runs with CONFIGURE=false; sign-in is goose configure in a terminal. Windows needs a two-step PowerShell download, so it is a manual install that opens the vendor page. Skill folders: https://goose-docs.ai/docs/guides/context-engineering/using-skills (2026-12-22) (also .agents/skills)."
     }
   ]
 }

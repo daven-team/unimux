@@ -23,7 +23,7 @@ pub const MAX_SKILL_FILE: u64 = 1_048_576;
 pub const DISABLED_DIR: &str = ".unimux-disabled-skills";
 
 const SKILLS_DIR: &str = "skills";
-const SKILL_FILE: &str = "SKILL.md";
+pub(crate) const SKILL_FILE: &str = "SKILL.md";
 /// Claude Code keeps the skills of the claude.ai account in a folder of this name and skips a skill called so
 /// (https://code.claude.com/docs/en/skills).
 const RESERVED_NAME: &str = "synced";
@@ -39,6 +39,7 @@ pub enum SkillScope {
 #[serde(rename_all = "camelCase")]
 pub enum MirrorStatus {
     InSync,
+    /// Not there, or an unchanged copy of an older version: the next sync writes it.
     Missing,
     ModifiedLocally,
     /// Modified locally, and the user wants it so.
@@ -50,6 +51,7 @@ pub enum MirrorStatus {
 #[serde(rename_all = "camelCase")]
 pub struct MirrorState {
     pub provider: String,
+    /// The folder of the skill in the folder the CLI reads.
     pub dir: PathBuf,
     pub status: MirrorStatus,
 }
@@ -69,7 +71,7 @@ pub struct SkillEntry {
     /// sha256 of `SKILL.md`; empty for a file that is too large to read.
     pub hash: String,
     pub enabled: bool,
-    /// The providers whose CLI loads it.
+    /// The providers whose CLI loads it, from the Claude folder or from a copy.
     pub read_by: Vec<String>,
     pub mirrors: Vec<MirrorState>,
     /// The agents that name it in `unimux.skills`.
@@ -102,16 +104,19 @@ impl CatalogStore {
     pub fn list_skills(&self, project_id: Option<&str>) -> Vec<SkillEntry> {
         let view = self.view();
         let users = view.skill_users();
+        let lock = view.mirror_lock();
         let mut list = Vec::new();
         for project in [None].into_iter().chain(project_id.map(Some)) {
             let Some(claude) = view.claude_dir(project) else { continue };
             let mut files = skill_files(&claude);
             // The enabled one comes first and stands for both.
             files.dedup_by(|b, a| a.name == b.name);
+            let targets = view.mirror_targets(project, &claude);
             // A file that is gone again is no entry.
             list.extend(files.iter().filter_map(|file| {
                 let data = read_file(&file.path, MAX_SKILL_FILE).transpose()?;
-                Some(skill_entry(project, &claude, file, data, &users).0)
+                let copies = view.mirrors_of(project, &claude, file, &targets, &lock);
+                Some(skill_entry(project, &claude, file, data, &users, copies).0)
             }));
         }
         list
@@ -223,14 +228,14 @@ struct SkillUser {
 
 impl View {
     /// The Claude folder of the user (`None`) or of a project.
-    fn claude_dir(&self, project: Option<&str>) -> Option<PathBuf> {
+    pub(crate) fn claude_dir(&self, project: Option<&str>) -> Option<PathBuf> {
         match project {
             None => self.roots.user_claude_dir.clone(),
             Some(_) => Some(self.project_root(project)?.join(".claude")),
         }
     }
 
-    fn project_claude_dirs(&self) -> impl Iterator<Item = PathBuf> {
+    pub(crate) fn project_claude_dirs(&self) -> impl Iterator<Item = PathBuf> {
         self.roots.projects.iter().map(|(_, root)| root.join(".claude"))
     }
 
@@ -272,18 +277,20 @@ impl View {
     }
 
     /// The entry and the text, `None` when it cannot be read.
-    fn skill(&self, skill_ref: &str) -> Result<(SkillEntry, Option<String>), CatalogError> {
+    pub(crate) fn skill(&self, skill_ref: &str) -> Result<(SkillEntry, Option<String>), CatalogError> {
         let missing = || CatalogError::not_found(skill_ref);
         let (_, project, name) = parse_skill_ref(skill_ref).ok_or_else(missing)?;
         let claude = self.claude_dir(project.as_deref()).ok_or_else(missing)?;
         let file = [true, false].into_iter().find_map(|enabled| skill_file(&claude, enabled, &name)).ok_or_else(missing)?;
         let data = read_file(&file.path, MAX_SKILL_FILE).map_err(|e| CatalogError::io(&file.path, &e))?.ok_or_else(missing)?;
-        Ok(skill_entry(project.as_deref(), &claude, &file, Ok(data), &self.skill_users()))
+        let targets = self.mirror_targets(project.as_deref(), &claude);
+        let copies = self.mirrors_of(project.as_deref(), &claude, &file, &targets, &self.mirror_lock());
+        Ok(skill_entry(project.as_deref(), &claude, &file, Ok(data), &self.skill_users(), copies))
     }
 
     /// Refuses a path that links lead out of its scope. The files of a project may come from someone else's commit, so there
     /// they end at the project folder; the user may well keep the whole skills folder somewhere else.
-    fn check_inside(&self, project: Option<&str>, claude: &Path, path: &Path) -> Result<(), CatalogError> {
+    pub(crate) fn check_inside(&self, project: Option<&str>, claude: &Path, path: &Path) -> Result<(), CatalogError> {
         let real = |path: &Path| fs::canonicalize(path).map_err(|e| CatalogError::io(path, &e));
         let root = match self.project_root(project) {
             Some(root) => root.to_owned(),
@@ -304,34 +311,34 @@ impl View {
     }
 }
 
-fn exists(skill_ref: &str) -> CatalogError {
+pub(crate) fn exists(skill_ref: &str) -> CatalogError {
     CatalogError::new(CatalogErrorCode::Exists, format!("{skill_ref} exists"))
 }
 
-fn skills_dir(claude: &Path, enabled: bool) -> PathBuf {
+pub(crate) fn skills_dir(claude: &Path, enabled: bool) -> PathBuf {
     claude.join(if enabled { SKILLS_DIR } else { DISABLED_DIR })
 }
 
-fn skill_folder(claude: &Path, enabled: bool, name: &str) -> PathBuf {
+pub(crate) fn skill_folder(claude: &Path, enabled: bool, name: &str) -> PathBuf {
     skills_dir(claude, enabled).join(name)
 }
 
-struct SkillFile {
-    name: String,
-    enabled: bool,
+pub(crate) struct SkillFile {
+    pub(crate) name: String,
+    pub(crate) enabled: bool,
     path: PathBuf,
     len: u64,
     modified: Option<SystemTime>,
 }
 
-fn skill_file(claude: &Path, enabled: bool, name: &str) -> Option<SkillFile> {
+pub(crate) fn skill_file(claude: &Path, enabled: bool, name: &str) -> Option<SkillFile> {
     let path = skill_folder(claude, enabled, name).join(SKILL_FILE);
     let meta = fs::metadata(&path).ok().filter(fs::Metadata::is_file)?;
     Some(SkillFile { name: name.to_owned(), enabled, path, len: meta.len(), modified: meta.modified().ok() })
 }
 
 /// The folders with a `SKILL.md`, one level deep, by name, of two equal names the enabled one first. Nothing is read.
-fn skill_files(claude: &Path) -> Vec<SkillFile> {
+pub(crate) fn skill_files(claude: &Path) -> Vec<SkillFile> {
     let mut files: Vec<SkillFile> = [true, false]
         .into_iter()
         .flat_map(|enabled| {
@@ -352,7 +359,7 @@ fn normalized(text: &str) -> String {
 }
 
 /// The description and what is wrong with the file.
-fn read_skill_text(text: &str, folder: &str) -> (String, Vec<CatalogProblem>) {
+pub(crate) fn read_skill_text(text: &str, folder: &str) -> (String, Vec<CatalogProblem>) {
     let file = match frontmatter::split(text) {
         Ok(file) => file,
         Err(problem) => return (String::new(), vec![problem]),
@@ -371,6 +378,7 @@ fn skill_entry(
     file: &SkillFile,
     data: io::Result<FileData>,
     users: &[SkillUser],
+    (readers, mirrors): (Vec<String>, Vec<MirrorState>),
 ) -> (SkillEntry, Option<String>) {
     let broken = |detail: String| (None, String::new(), vec![CatalogProblem::new(ProblemCode::InvalidFrontmatter, None, detail)]);
     let (hash, (text, description, mut problems)) = match data {
@@ -401,7 +409,7 @@ fn skill_entry(
         user.skills.contains(&file.name) && (project.is_none() || user.project.is_none() || user.project.as_deref() == project)
     };
     let users: Vec<&SkillUser> = users.iter().filter(used).collect();
-    let read_by: Vec<String> = file.enabled.then(|| "claude".to_owned()).into_iter().collect();
+    let read_by: Vec<String> = file.enabled.then(|| "claude".to_owned()).into_iter().chain(readers).collect();
     let mut not_read: Vec<&str> = users.iter().map(|user| user.provider.as_str()).collect();
     not_read.retain(|provider| !read_by.iter().any(|reader| reader == provider));
     not_read.sort_unstable();
@@ -419,7 +427,7 @@ fn skill_entry(
         hash,
         enabled: file.enabled,
         read_by,
-        mirrors: Vec::new(),
+        mirrors,
         used_by: users.iter().map(|user| user.agent_ref.clone()).collect(),
         problems,
     };

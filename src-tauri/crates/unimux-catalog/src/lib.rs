@@ -4,6 +4,7 @@ pub const CRATE_PURPOSE: &str = "agent and skill catalog";
 pub mod agents;
 pub mod codex_skills;
 pub mod frontmatter;
+pub mod mirror;
 pub mod problems;
 pub mod skills;
 pub mod store;
@@ -13,6 +14,7 @@ pub use agents::{
 };
 pub use codex_skills::{CODEX_SKILL_LAYOUTS, CodexSkillLayout, CodexSkillsCtx, codex_skill_dirs};
 pub use frontmatter::{Frontmatter, MAX_AGENT_FILE, is_kebab_name};
+pub use mirror::{PROJECT_SKILL_WINS, SkillTarget};
 pub use problems::{CatalogProblem, ProblemCode};
 pub use skills::{DISABLED_DIR, MAX_SKILL_FILE, MirrorState, MirrorStatus, SkillEntry, SkillScope, parse_skill_ref, skill_ref};
 pub use store::{

@@ -1,5 +1,6 @@
 //! The catalog store: agent files of the unimux folder, the user's Claude folder and the projects, plus the built-in agent of
-//! every provider. The skills are in `skills.rs`. Files are read again on every call, so an edit made outside unimux is never missed or overwritten.
+//! every provider. The skills are in `skills.rs`, their
+//! copies for other CLIs in `mirror.rs`. Files are read again on every call, so an edit made outside unimux is never missed or overwritten.
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Read};
@@ -19,6 +20,7 @@ use crate::agents::{
 };
 use crate::codex_skills::CodexSkillsCtx;
 use crate::frontmatter::{MAX_AGENT_FILE, is_kebab_name};
+use crate::mirror::SkillTarget;
 use crate::problems::{CatalogProblem, ProblemCode};
 
 // The sidecar file is not written: turning this off needs it here first, or the unimux fields would be lost on a save.
@@ -81,6 +83,9 @@ pub struct CatalogContext {
     pub mcp_servers: Vec<String>,
     /// Where the installed Codex reads skills; `None` without Codex.
     pub codex: Option<CodexSkillsCtx>,
+    /// Where the other CLIs read skills, one per provider in registry order. A folder that is the Claude one means the CLI
+    /// needs no copy.
+    pub skill_targets: Vec<SkillTarget>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -192,6 +197,8 @@ struct State {
     context: Arc<CatalogContext>,
     /// When the folders were last looked at and what was there; `None` after new roots or a new context.
     seen: Option<(Instant, Signature)>,
+    /// The lock file of the last mirror sync.
+    mirror_lock: Option<Arc<Path>>,
 }
 
 /// No lock is held while files are read: a slow network folder never blocks the other callers.
@@ -398,6 +405,10 @@ impl CatalogStore {
         })
     }
 
+    pub(crate) fn set_mirror_lock(&self, lock_file: &Path) {
+        self.state.write().mirror_lock = Some(lock_file.into());
+    }
+
     pub(crate) fn view(&self) -> View {
         View::of(&self.state.read())
     }
@@ -406,12 +417,13 @@ impl CatalogStore {
 /// The roots and the context of one call.
 pub(crate) struct View {
     pub(crate) roots: Arc<CatalogRoots>,
-    context: Arc<CatalogContext>,
+    pub(crate) context: Arc<CatalogContext>,
+    pub(crate) mirror_lock: Option<Arc<Path>>,
 }
 
 impl View {
     fn of(state: &State) -> View {
-        View { roots: state.roots.clone(), context: state.context.clone() }
+        View { roots: state.roots.clone(), context: state.context.clone(), mirror_lock: state.mirror_lock.clone() }
     }
 
     pub(crate) fn project_root(&self, project: Option<&str>) -> Option<&Path> {
@@ -440,7 +452,7 @@ impl View {
         let dirs = [AgentScope::Unimux, AgentScope::User].into_iter().filter_map(|scope| self.dir(scope, None));
         let projects = self.roots.projects.iter().map(|(_, root)| project_agents(root));
         let agents = dirs.chain(projects).flat_map(|dir| agent_files(&dir)).map(|f| (f.path, f.len, f.modified));
-        agents.chain(self.skill_signature()).collect()
+        agents.chain(self.skill_signature()).chain(self.mirror_signature()).collect()
     }
 
     fn read(&self, agent_ref: &str) -> Result<AgentEntry, CatalogError> {
