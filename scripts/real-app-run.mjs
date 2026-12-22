@@ -55,6 +55,10 @@ export const SCRIPTS = [
   { file: 'verify-agent-caps.mjs', timeout: 15 },
   // The conductor: channels, routing, member worktrees and their removal, with the same fake providers.
   { file: 'verify-conductor.mjs', timeout: 15 },
+  // The same fakes started by a routine, a workflow and an outside command.
+  { file: 'verify-schedule.mjs', timeout: 15 },
+  { file: 'verify-workflows.mjs' },
+  { file: 'verify-waits.mjs' },
   // W0-2.7: restart with existing 1.2.8 data (the seed and every scripts/restart-checks/<area>.mjs).
   { file: 'verify-restart-existing-data.mjs' },
   { file: 'verify-release-build.mjs', ci: 'release.yml checks the CI run of a tag (RELEASE_TAG, BUILD_RUN_ID)' },

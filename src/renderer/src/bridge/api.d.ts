@@ -30,6 +30,8 @@ import type { McpAppApi, McpAppRequest, McpConfirmRequest, McpSecretRequest } fr
 import type { FeatureFlags } from '../../../shared/features';
 import type { ConsentRequest, DashboardApi } from '../../../shared/dashboard';
 import type { CatalogApi } from '../../../shared/catalog';
+import type { RoutinesApi, WaitsApi } from '../../../shared/routines';
+import type { WorkflowRunState, WorkflowsApi } from '../../../shared/workflows';
 import type { SkillsApi } from '../../../shared/skills';
 import type { McpServersApi } from '../../../shared/mcpServers';
 import type { LedgerApi, LedgerChange } from '../../../shared/usageLedger';
@@ -452,6 +454,20 @@ export interface McApi {
   on(channel: 'dashboard:changed', cb: (revision: number) => void): () => void;
   /** A script needs the user's consent, or a question about one is over (`done`). */
   on(channel: 'dashboard:consent', cb: (request: ConsentRequest) => void): () => void;
+
+  // ---- routines (1.3.0) ----
+  /** The schedule: routines, their next runs and their history. */
+  routines: RoutinesApi;
+  /** A routine, one of its runs or a workflow changed; read them again with `routines.list` or `workflows.list`. */
+  on(channel: 'routines:changed', cb: () => void): () => void;
+  /** Workflows: lists of steps, and their runs. */
+  workflows: WorkflowsApi;
+  /** A run began or changed. */
+  on(channel: 'workflows:run', cb: (run: WorkflowRunState) => void): () => void;
+  /** Waits: agents that a command from outside wakes. */
+  waits: WaitsApi;
+  /** A wait was made or ended; read them again with `waits.list`. */
+  on(channel: 'waits:changed', cb: () => void): () => void;
 
   // ---- catalog (1.3.0) ----
   /** The agent definitions: files of the unimux folder, the user's Claude folder and the projects, and the built-in agents. */

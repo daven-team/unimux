@@ -30,8 +30,8 @@ use std::collections::HashMap;
 use std::convert::Infallible;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::panic::AssertUnwindSafe;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use futures::FutureExt;
@@ -48,6 +48,9 @@ use body::{Release, Resp, empty, json_error};
 use tasks::TaskEntry;
 
 use crate::approval::{APPROVAL_TOOL, thread_of};
+use crate::automation_tools::{
+    AutomationToolBridge, NOT_YOURS, ROUTINE_NO_UPDATE_TOOL, WORKFLOW_ANSWER_TOOL, routine_no_update_of, workflow_answer_of,
+};
 use crate::catalog::{McpClientKind, TokenPurpose};
 use crate::elicit::{ElicitAnswer, elicit_answer};
 use crate::jsonrpc::{
@@ -254,6 +257,7 @@ pub(crate) struct Shared {
     inner: Mutex<Inner>,
     listeners: Mutex<Vec<(u64, Listener)>>,
     next_listener: AtomicU64,
+    automation: OnceLock<Arc<dyn AutomationToolBridge>>,
 }
 
 impl Shared {
@@ -312,8 +316,14 @@ impl McpServer {
             inner: Mutex::new(Inner::default()),
             listeners: Mutex::new(Vec::new()),
             next_listener: AtomicU64::new(0),
+            automation: OnceLock::new(),
         });
         Self { shared, start_lock: tokio::sync::Mutex::new(()) }
+    }
+
+    /// The app's side of the tools that only the threads of automation have; set once.
+    pub fn set_automation_tools(&self, bridge: Arc<dyn AutomationToolBridge>) {
+        let _ = self.shared.automation.set(bridge);
     }
 
     /// Starts listening on 127.0.0.1 (a free port); a call while a start runs joins it (one server, never two). Needs a
@@ -956,8 +966,14 @@ async fn transport(
         }
         return empty(StatusCode::ACCEPTED);
     }
-    let ctx =
-        Arc::new(ReqCtx { shared: shared.clone(), session: session.clone(), token, cell: grant.cell, client: grant.client });
+    let ctx = Arc::new(ReqCtx {
+        shared: shared.clone(),
+        session: session.clone(),
+        token,
+        cell: grant.cell,
+        client: grant.client,
+        purpose: grant.purpose,
+    });
     if json_mode {
         // The SDK hands every message to the server at once: requests of a batch run side by side.
         let mut calls = Vec::new();
@@ -1045,9 +1061,43 @@ pub(crate) struct ReqCtx {
     token: String,
     cell: String,
     client: McpClientKind,
+    purpose: TokenPurpose,
+}
+
+/// The one tool that only the threads of an automation's run have.
+struct RunTool<'a> {
+    name: &'static str,
+    run_id: &'a str,
+    bridge: &'a dyn AutomationToolBridge,
+}
+
+impl RunTool<'_> {
+    fn def(&self) -> Value {
+        if self.name == WORKFLOW_ANSWER_TOOL { workflow_answer_of(self.run_id) } else { routine_no_update_of(self.run_id) }
+    }
+
+    async fn call(&self, args: &Value) -> Value {
+        if args["runId"] != self.run_id {
+            return json!({ "error": NOT_YOURS });
+        }
+        if self.name == ROUTINE_NO_UPDATE_TOOL {
+            return self.bridge.routine_no_update(self.run_id).await;
+        }
+        let step = args["stepId"].as_str().unwrap_or_default();
+        self.bridge.workflow_answer(self.run_id, step, args["values"].clone()).await
+    }
 }
 
 impl ReqCtx {
+    /// The tool of the run the token was issued for, by its name.
+    fn run_tool(&self) -> Option<RunTool<'_>> {
+        let (name, run_id) = match &self.purpose {
+            TokenPurpose::Routine { run_id, .. } => (ROUTINE_NO_UPDATE_TOOL, run_id),
+            TokenPurpose::WorkflowStep { run_id, .. } => (WORKFLOW_ANSWER_TOOL, run_id),
+            TokenPurpose::Cell { .. } | TokenPurpose::Thread { .. } => return None,
+        };
+        Some(RunTool { name, run_id, bridge: &**self.shared.automation.get()? })
+    }
     fn live(&self) -> bool {
         self.shared.inner.lock().live(&self.token, &self.cell)
     }
@@ -1089,7 +1139,8 @@ async fn dispatch(ctx: &Arc<ReqCtx>, m: Value, out: Option<mpsc::UnboundedSender
         }
         "ping" => result(&id, json!({})),
         "tools/list" => {
-            let tools = host.tools_for(&ctx.cell, ctx.client);
+            let mut tools = host.tools_for(&ctx.cell, ctx.client);
+            tools.extend(ctx.run_tool().map(|tool| tool.def()));
             ctx.shared.seen_if_live(&ctx.token, &ctx.cell);
             result(&id, json!({ "tools": tools }))
         }
@@ -1187,7 +1238,10 @@ async fn tools_call(
         progress_every: ctx.shared.cfg.progress_every,
         task: false,
     };
-    let outcome = ctx.shared.host.clone().call(name.clone(), args, call).await;
+    let outcome = match ctx.run_tool().filter(|tool| tool.name == name) {
+        Some(tool) => Ok(tool.call(&params["arguments"]).await),
+        None => ctx.shared.host.clone().call(name.clone(), args, call).await,
+    };
     match call_outcome(&ctx.shared, &ctx.token, &ctx.cell, &name, outcome, true) {
         Ok(answer) => result(id, answer),
         Err(text) => mcp_error(id, -32602, &text),

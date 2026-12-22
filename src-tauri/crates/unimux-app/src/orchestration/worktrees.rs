@@ -20,7 +20,6 @@ pub enum HelperKind {
     UserThread,
     AgentHelper,
     ConductorMember,
-    #[cfg_attr(not(test), allow(dead_code, reason = "the workflows (OR-4.3) ask with it"))]
     ParallelWorkflowStep,
 }
 

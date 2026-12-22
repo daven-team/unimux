@@ -586,6 +586,18 @@
       "reason": "the colour dots of an agent and the one without a colour: buttons filled with a colour the user picks; no ui button primitive is a swatch"
     },
     {
+      "file": "routines/WorkflowEditor.tsx",
+      "counter": "nativeButton",
+      "max": 1,
+      "reason": "the two-line row of a step between its drag handle and its remove button, in lists inside branches; ui Item is a clickable div and ui Button has one line"
+    },
+    {
+      "file": "routines/WorkflowsPage.tsx",
+      "counter": "nativeButton",
+      "max": 1,
+      "reason": "the text of a workflow row that chooses it (name, trigger and last run in lines, a toggle with aria-pressed); ui Button has one line"
+    },
+    {
       "file": "components/AuthModal.tsx",
       "counter": "fontSize",
       "max": 1,

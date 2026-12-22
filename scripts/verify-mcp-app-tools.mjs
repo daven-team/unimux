@@ -51,7 +51,7 @@ const freePort = () => new Promise((resolvePort, reject) => {
 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ok = (line) => console.log(`ok   ${line}`);
-const GROUPS = ['projects', 'grids', 'ssh', 'databases', 'git', 'files', 'library', 'usage', 'threads', 'agents', 'skills', 'mcpServers', 'dashboard'];
+const GROUPS = ['projects', 'grids', 'ssh', 'databases', 'git', 'files', 'library', 'usage', 'threads', 'agents', 'skills', 'mcpServers', 'dashboard', 'routines', 'workflows', 'waits'];
 /** The 1.2.8 tools no 1.3.0 variant lists; they stay callable by name. */
 const UNLISTED = ['notes', 'snippets'];
 

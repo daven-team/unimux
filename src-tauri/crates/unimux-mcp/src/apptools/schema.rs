@@ -8,6 +8,8 @@ use serde_json::{Map, Value, json};
 
 use super::dashboard_help::CARDS_HELP;
 use super::registry::{APP_ACTIONS, GROUPS, GroupDef, field_doc};
+use super::wait_help::WAITS_HELP;
+use super::workflow_help::STEPS_HELP;
 use super::{ActionDef, FieldKind};
 use crate::zod::{self, Pattern, Schema};
 
@@ -146,6 +148,12 @@ pub fn help(group: &str) -> Option<String> {
     }
     if group == "dashboard" {
         lines.push(CARDS_HELP.to_string());
+    }
+    if group == "workflows" {
+        lines.push(STEPS_HELP.to_string());
+    }
+    if group == "waits" {
+        lines.push(WAITS_HELP.to_string());
     }
     lines.push(format!("A denied confirmation returns {{\"denied\":true}}: tell the user, do not retry. Example: {}", g.example));
     Some(lines.join("\n"))

@@ -76,6 +76,8 @@ export interface WorkflowsApi {
   list(projectId?: string): Promise<Workflow[]>;
   /** `error` is a message key. */
   save(workflow: Workflow): Promise<{ ok: boolean; error?: string; workflow?: Workflow }>;
+  /** The older versions, the newest first. */
+  versions(id: string): Promise<Workflow[]>;
   remove(id: string): Promise<{ ok: boolean }>;
   run(id: string, vars: Record<string, string>): Promise<{ ok: boolean; runId?: string; error?: string }>;
   runs(workflowId?: string): Promise<WorkflowRunState[]>;

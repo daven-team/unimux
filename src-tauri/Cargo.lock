@@ -6085,6 +6085,7 @@ dependencies = [
  "unimux-platform",
  "unimux-providers",
  "unimux-pty",
+ "unimux-routines",
  "unimux-sftp",
  "unimux-ssh",
  "unimux-state",

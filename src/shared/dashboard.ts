@@ -155,7 +155,7 @@ export type ConsentRequest =
   | {
       id: string;
       done?: undefined;
-      /** `card:<id>`, `routine:<id>` or `workflow:<runId>:<stepId>`. */
+      /** `card:<id>`, `routine:<id>` or `workflow:<workflowId>:<stepId>`. */
       subject: string;
       /** `changed`: the user allowed another content before. */
       reason: 'new' | 'changed';

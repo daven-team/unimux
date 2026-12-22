@@ -212,6 +212,11 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "providers:signOut": "invoke",
   "providers:update": "invoke",
   "providers:updateAll": "invoke",
+  "routines:history": "invoke",
+  "routines:list": "invoke",
+  "routines:remove": "invoke",
+  "routines:runNow": "invoke",
+  "routines:save": "invoke",
   "sessions:list": "invoke",
   "sftp:answerConflict": "invoke",
   "sftp:cancel": "invoke",
@@ -291,13 +296,23 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "update:open": "send",
   "usage:get": "invoke",
   "usage:refresh": "invoke",
+  "waits:close": "invoke",
+  "waits:list": "invoke",
   "window:captionArea": "send",
   "window:close": "send",
   "window:isMaximized": "invoke",
   "window:minimize": "send",
   "window:setZoom": "send",
   "window:toggleFullscreen": "send",
-  "window:toggleMaximize": "send"
+  "window:toggleMaximize": "send",
+  "workflows:approval": "invoke",
+  "workflows:cancel": "invoke",
+  "workflows:list": "invoke",
+  "workflows:remove": "invoke",
+  "workflows:run": "invoke",
+  "workflows:runs": "invoke",
+  "workflows:save": "invoke",
+  "workflows:versions": "invoke"
 };
 /** Positions of the arguments an event callback declares optional: a null from Rust becomes undefined there. */
 export const EVENT_OPTIONAL_ARGS: Readonly<Record<string, readonly number[]>> = {
@@ -365,6 +380,9 @@ export const EVENTS: readonly string[] = [
   "chat:conductor",
   "dashboard:changed",
   "dashboard:consent",
+  "routines:changed",
+  "workflows:run",
+  "waits:changed",
   "catalog:changed",
   "skills:changed"
 ];

@@ -11,11 +11,13 @@
 //! M3: the automation service of 1.1.4's automation.ts ([`service::AutomationService`]): the 27 operations over the
 //! StateController, the runtime statuses and wait_for; the app supplies the runtime through [`service::AutomationDeps`].
 //!
-//! 1.3.0: the `approval` tool of Agent mode's Claude threads ([`approval::WithApproval`]) over a bridge the app supplies.
+//! 1.3.0: the `approval` tool of Agent mode's Claude threads ([`approval::WithApproval`]) over a bridge the app supplies, and
+//! the tools of the threads that automation started ([`automation_tools`]).
 
 pub mod approval;
 pub mod apptools;
 pub mod automation;
+pub mod automation_tools;
 #[cfg(feature = "fake-automation")]
 pub mod bench;
 pub mod catalog;

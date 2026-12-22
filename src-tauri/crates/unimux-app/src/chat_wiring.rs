@@ -57,6 +57,7 @@ pub fn ensure_chat(ctx: &Arc<AppContext>) -> Arc<ChatService> {
         .get_or_init(|| {
             let chat = ChatService::new(Arc::new(AppChatDeps::new(ctx)), ctx.data_dir.clone());
             crate::orchestration::conductor::Conductor::install(ctx, &chat);
+            chat.observe(crate::routines::RunObserver::new(ctx));
             chat.startup_sweep();
             register_shutdown(ctx, &chat);
             crate::commands::chat::connect(ctx, &chat);
@@ -202,7 +203,7 @@ fn process_env(name: &str) -> Option<String> {
 }
 
 /// Runs work that may block (the OS key store behind the provider secrets, agent files) without holding up the async runtime.
-fn blocking<T>(f: impl FnOnce() -> T) -> T {
+pub(crate) fn blocking<T>(f: impl FnOnce() -> T) -> T {
     match Handle::try_current() {
         Ok(rt) if rt.runtime_flavor() == RuntimeFlavor::MultiThread => tokio::task::block_in_place(f),
         _ => f(),

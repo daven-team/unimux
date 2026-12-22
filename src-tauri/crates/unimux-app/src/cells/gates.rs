@@ -34,7 +34,7 @@ impl StartupGate {
     }
 
     /// Resolves once the gate is open (at once when it already is).
-    pub fn wait(&self) -> impl std::future::Future<Output = ()> + Send + 'static {
+    pub fn wait(&self) -> impl std::future::Future<Output = ()> + Send + use<> {
         let mut rx = self.tx.subscribe();
         async move {
             // The sender lives in the gate, which lives as long as the app; a dropped sender ends the wait too.

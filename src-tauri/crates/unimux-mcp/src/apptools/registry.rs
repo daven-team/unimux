@@ -87,6 +87,21 @@ pub static GROUPS: &[GroupDef] = &[
         intro: "Dashboard cards and pages you own; the user sees them on the Dashboard page. Cards: stat, numbers, chart, table, text. Pages: Markdown or HTML. You can change only what you added. help {topic:\"charts\"} explains the chart format. Refresh scripts: help {topic:\"dashboard-scripts\"}.",
         example: "{\"action\":\"add\",\"title\":\"Open PRs\",\"request\":\"show open PRs\",\"size\":\"small\",\"body\":{\"kind\":\"stat\",\"value\":7,\"caption\":\"open pull requests\"}}",
     },
+    GroupDef {
+        name: "routines",
+        intro: "Routines of your project: list, create, update, delete (the user confirms) and runNow. They run only while unimux runs and only when the user turned routines on.",
+        example: "{\"action\":\"create\",\"name\":\"Daily report\",\"agentRef\":\"builtin:claude\",\"prompt\":\"Summarize the commits of today.\",\"scheduleKind\":\"weekdays\",\"time\":\"17:30\"}",
+    },
+    GroupDef {
+        name: "workflows",
+        intro: "Workflows of your project: steps that prompt agents, check conditions, run scripts, notify and wait for the user's approval. list, status, run and create (the user confirms).",
+        example: "{\"action\":\"run\",\"workflowId\":\"...\",\"vars\":[\"branch=main\"]}",
+    },
+    GroupDef {
+        name: "waits",
+        intro: "Waits: a command from outside (a CI job, a deploy script, a long build) wakes you and may pass data. create answers the command.",
+        example: "{\"action\":\"create\",\"name\":\"deploy\",\"timeoutMinutes\":60}",
+    },
 ];
 
 /// The confirmation texts of the actions whose need to ask depends on their arguments or on what they find (Polish keys of
@@ -146,6 +161,10 @@ pub const SPAWN_HIGHER_PERMISSION: &str = "wyższe uprawnienia niż agent prosz�
 pub const SPAWN_DEPTH_TWO: &str = "drugi poziom zagnieżdżenia";
 /// What Activity calls the start of an agent.
 pub const SPAWN_TARGET: &str = "{agent} (poziom {depth}, zleca {requester})";
+/// `routines create`, `update` and `delete` (asked with what changes; `{target}` is the routine).
+pub const CONFIRM_ROUTINE_CHANGE: &str = "zmienić harmonogram {target}";
+/// `workflows create` (asked with every step; `{target}` is the name).
+pub const CONFIRM_WORKFLOW_CREATE: &str = "utworzyć przepływ pracy {target}";
 
 /// Every confirmation key (the static ones of [`APP_ACTIONS`] and the dynamic ones above): each needs a row in
 /// src/shared/mcpAppMessages.ts.
@@ -177,6 +196,8 @@ pub fn confirm_keys() -> Vec<&'static str> {
         CONFIRM_AGENT_INSTRUCTIONS,
         CONFIRM_AGENT_DELETE,
         CONFIRM_AGENT_SPAWN,
+        CONFIRM_ROUTINE_CHANGE,
+        CONFIRM_WORKFLOW_CREATE,
     ]);
     keys
 }
@@ -229,6 +250,10 @@ const CARD_SIZES: &[&str] = &["small", "wide", "tall", "large", "full", "fullTal
 const PARSE_MODES: &[&str] = &["auto", "json", "text"];
 const PAGE_OPS: &[&str] = &["list", "create", "update", "remove"];
 const PAGE_FORMATS: &[&str] = &["markdown", "html"];
+const CELL_MODES: &[&str] = &["reuse", "new"];
+const SCHEDULE_KINDS: &[&str] = &["hourly", "daily", "weekdays", "weekly", "monthly", "interval", "once", "cron"];
+const MISSED_POLICIES: &[&str] = &["skip", "runOnce"];
+const LIMIT_POLICIES: &[&str] = &["waitForReset", "skip", "otherAccount"];
 
 /// The folder of a git action: the caller's own unless one of these names another.
 const GIT_AT: [Field; 2] = [opt("projectId", Id), opt("path", Path)];
@@ -635,6 +660,84 @@ pub static APP_ACTIONS: &[ActionDef] = &[
             opt("projectId", Id),
         ],
     ),
+    // ── routines (the core: RoutineService): the caller's own project; a check script is only the user's to set ──
+    read("routines", "list", C, &[]),
+    ask(
+        "routines",
+        "create",
+        C,
+        &[
+            req("name", Name),
+            req("prompt", Text),
+            opt("agentRef", Id),
+            opt("profileId", Id),
+            opt("cellMode", Choice(CELL_MODES)),
+            req("scheduleKind", Choice(SCHEDULE_KINDS)),
+            opt("minute", Int),
+            opt("time", Short),
+            opt("day", Int),
+            opt("minutes", Int),
+            opt("at", Short),
+            opt("cron", Short),
+            opt("timezone", Short),
+            opt("missedPolicy", Choice(MISSED_POLICIES)),
+            opt("limitPolicy", Choice(LIMIT_POLICIES)),
+            opt("quiet", Bool),
+            opt("maxRunsPerDay", Int),
+            opt("enabled", Bool),
+        ],
+        CONFIRM_ROUTINE_CHANGE,
+        true,
+        &["name"],
+    ),
+    ask(
+        "routines",
+        "update",
+        C,
+        &[
+            req("routineId", Id),
+            opt("name", Name),
+            opt("prompt", Text),
+            opt("agentRef", Id),
+            opt("profileId", Id),
+            opt("cellMode", Choice(CELL_MODES)),
+            opt("scheduleKind", Choice(SCHEDULE_KINDS)),
+            opt("minute", Int),
+            opt("time", Short),
+            opt("day", Int),
+            opt("minutes", Int),
+            opt("at", Short),
+            opt("cron", Short),
+            opt("timezone", Short),
+            opt("missedPolicy", Choice(MISSED_POLICIES)),
+            opt("limitPolicy", Choice(LIMIT_POLICIES)),
+            opt("quiet", Bool),
+            opt("maxRunsPerDay", Int),
+            opt("enabled", Bool),
+        ],
+        CONFIRM_ROUTINE_CHANGE,
+        false,
+        &["routineId"],
+    ),
+    ask("routines", "delete", C, &[req("routineId", Id)], CONFIRM_ROUTINE_CHANGE, false, &["routineId"]),
+    write("routines", "runNow", C, &[req("routineId", Id)]),
+    // ── workflows (the core: RoutineService.workflows): the caller's own project; only the user answers an approval ──
+    read("workflows", "list", C, &[]),
+    read("workflows", "status", C, &[req("runId", Id)]),
+    write("workflows", "run", C, &[req("workflowId", Id), opt("vars", Strings)]),
+    ask(
+        "workflows",
+        "create",
+        C,
+        &[req("name", Name), req("trigger", Short), req("steps", Text)],
+        CONFIRM_WORKFLOW_CREATE,
+        true,
+        &["name"],
+    ),
+    // ── waits (the core: RoutineService.waits): the caller's own project; `unimux --notify` wakes one ──
+    once("waits", "create", C, &[req("name", Name), req("timeoutMinutes", Int)]),
+    read("waits", "list", C, &[]),
+    write("waits", "close", C, &[req("waitId", Id)]),
 ];
 
 /// What the agent reads about a field in the group schema: the group's own words where a shared name means something else
@@ -661,6 +764,32 @@ pub fn field_doc(group: &str, name: &str) -> Option<&'static str> {
         ("agents", "tools") => "allowed tools (default all)",
         ("agents", "threadId") => "from start",
         ("dashboard", "body") => "{kind:stat|numbers|chart|table|text, ...}, see help",
+        ("routines", "agentRef") => "from agents list: every run is a new thread of this agent",
+        ("routines", "profileId") => "instead of agentRef, a profile from get_context: every run goes to a cell",
+        ("routines", "cellMode") => "with profileId: the cell of the last run (default) or a new one",
+        ("routines", "scheduleKind") => {
+            "needs: hourly minute; daily, weekdays time; weekly, monthly day and time; interval minutes; once at; cron cron"
+        }
+        ("routines", "minute") => "0-59",
+        ("routines", "time") => "HH:MM",
+        ("routines", "day") => "weekly 0 (Sunday) to 6, monthly 1-31",
+        ("routines", "minutes") => "10-10080",
+        ("routines", "at") => "YYYY-MM-DDTHH:MM in timezone",
+        ("routines", "cron") => "minute hour day month weekday",
+        ("routines", "timezone") => "IANA name or local (default)",
+        ("routines", "missedPolicy") => "a time that passed while unimux was closed (default skip)",
+        ("routines", "limitPolicy") => "at the usage limit (default waitForReset)",
+        ("routines", "quiet") => "agentRef only: a run with no news posts nothing",
+        ("routines", "maxRunsPerDay") => "1-96 (default 24)",
+        ("routines", "enabled") => "default true",
+        ("workflows", "runId") => "from run or list",
+        ("workflows", "workflowId") => "from list",
+        ("workflows", "vars") => "the values of its inputs as name=value",
+        ("workflows", "trigger") => "manual, routine:<routineId> or wait:<name>",
+        ("workflows", "steps") => "JSON array of steps, see help",
+        ("waits", "name") => "what you wait for, up to 80 characters",
+        ("waits", "timeoutMinutes") => "1-10080: then you are told that nothing came",
+        ("waits", "waitId") => "from create or list",
         _ => return name_doc(name),
     })
 }
@@ -715,6 +844,7 @@ fn name_doc(name: &str) -> Option<&'static str> {
         "serverId" => "ID from mcpServers list",
         "askEnv" => "names of secret variables the user fills in",
         "askHeaders" => "http: names of headers the user fills in",
+        "routineId" => "ID from routines list",
         "cardId" => "card ID from dashboard list",
         "request" => "the user's words that asked for this card",
         "size" => "small 1x1, wide 2x1, tall 1x2, large 2x2, full 4x2, fullTall 4x4",

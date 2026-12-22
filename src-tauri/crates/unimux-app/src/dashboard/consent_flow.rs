@@ -54,7 +54,7 @@ pub struct ConsentCard {
 
 /// What the user is asked.
 pub struct ConsentSubject {
-    /// `card:<id>`, `routine:<id>` or `workflow:<runId>:<stepId>`.
+    /// `card:<id>`, `routine:<id>` or `workflow:<workflowId>:<stepId>`.
     pub subject: String,
     /// The user allowed another content for the same subject before.
     pub changed: bool,

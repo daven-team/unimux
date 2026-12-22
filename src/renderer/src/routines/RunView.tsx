@@ -1,0 +1,128 @@
+/** One run of a workflow: how it goes, step by step, with the question of the approval it waits for. */
+import { useState } from 'react';
+import type { Step, WorkflowRunState, WorkflowStepRecord } from '../../../shared/workflows';
+import { findCell } from '../../../shared/state';
+import { useI18n } from '../i18n';
+import { useStore } from '../store';
+import { Badge, Button, Callout, Card, Field, Icon, IconButton, Textarea } from '../ui';
+import { showCellAnywhere } from '../waiting';
+import { showRunThread } from './routineActions';
+import { isOpenRun, outputText, runTime, STEP_LOOK, WORKFLOW_RUN_LOOK } from './runText';
+import { answerApproval, cancelRun } from './workflowActions';
+import { STEP_KINDS } from './workflowForm';
+
+const CELL = 'cell:';
+
+export function RunBadge({ run, testId }: { run: WorkflowRunState; testId?: string }) {
+  const { tr } = useI18n();
+  const { text, tone } = WORKFLOW_RUN_LOOK[run.status];
+  return <Badge dot tone={tone} data-status={run.status} testId={testId}>{tr(text)}</Badge>;
+}
+
+interface ShownStep { step: Step; depth: number; record: WorkflowStepRecord | undefined }
+
+/** The steps in their order. Of a branch only the block it took: before it decides nobody knows which one. */
+function shownSteps(steps: readonly Step[], run: WorkflowRunState, depth = 0): ShownStep[] {
+  return steps.flatMap((step) => {
+    const record = run.log.find((entry) => entry.stepId === step.id);
+    const inside = step.kind === 'branch' && typeof record?.output === 'boolean' ? (record.output ? step.thenSteps : step.elseSteps) : [];
+    return [{ step, depth, record }, ...shownSteps(inside, run, depth + 1)];
+  });
+}
+
+/** The thread or the cell that did a prompt. */
+function WorkerButton({ run, step }: { run: WorkflowRunState; step: Step }) {
+  const { tr } = useI18n();
+  const state = useStore((st) => st.s);
+  const worker = step.kind === 'prompt' ? run.threadIds[step.target.kind === 'agent' ? step.target.agentRef : step.id] : undefined;
+  if (!worker) return null;
+  const testId = `workflow-thread-${run.runId}-${step.id}`;
+  if (!worker.startsWith(CELL)) return <Button size="sm" variant="ghost" testId={testId} onClick={() => void showRunThread(worker)}>{tr('Pokaż wątek')}</Button>;
+  const cellId = worker.slice(CELL.length);
+  return findCell(state, cellId) && <Button size="sm" variant="ghost" testId={testId} onClick={() => showCellAnywhere(cellId)}>{tr('Pokaż komórkę')}</Button>;
+}
+
+function Approval({ run, step, text }: { run: WorkflowRunState; step: Step; text: string }) {
+  const { tr } = useI18n();
+  const [note, setNote] = useState('');
+  const [isBusy, setBusy] = useState(false);
+  const id = `${run.runId}-${step.id}`;
+  async function answer(approve: boolean): Promise<void> {
+    setBusy(true);
+    await answerApproval(run.runId, step.id, approve, note);
+    setBusy(false);
+  }
+  return (
+    <Card className="workflow-approval" testId={`workflow-approval-${id}`}>
+      <p className="workflow-approval__text">{text}</p>
+      <Field label={tr('Komentarz (opcjonalny)')}>
+        <Textarea value={note} rows={1} autoGrow testId={`workflow-note-${id}`} onChange={setNote} />
+      </Field>
+      <div className="workflow-approval__actions">
+        <Button disabled={isBusy} testId={`workflow-reject-${id}`} onClick={() => void answer(false)}>{tr('Odrzuć')}</Button>
+        <Button variant="primary" disabled={isBusy} testId={`workflow-approve-${id}`} onClick={() => void answer(true)}>{tr('Zatwierdź')}</Button>
+      </div>
+    </Card>
+  );
+}
+
+function StepLine({ run, step, depth, record }: ShownStep & { run: WorkflowRunState }) {
+  const { tr, errorText } = useI18n();
+  const status = record?.status ?? (isOpenRun(run) ? 'pending' : 'skipped');
+  const { icon, label } = STEP_KINDS[step.kind];
+  const look = STEP_LOOK[status];
+  const output = outputText(record?.output, tr);
+  const waits = run.status === 'waitingApproval' && run.currentStep === step.id && !run.readOnly;
+  return (
+    <li className="workflow-run-step" data-testid={`workflow-run-step-${run.runId}-${step.id}`} data-status={status} data-depth={depth || undefined}>
+      <div className="workflow-run-step__head">
+        <Icon name={icon} size={14} />
+        <span className="workflow-run-step__title">{step.title.trim() || tr(label)}</span>
+        <Badge tone={look.tone}>{tr(look.text)}</Badge>
+        {record && <WorkerButton run={run} step={step} />}
+      </div>
+      {output && !waits && <div className="workflow-run-step__text">{output}</div>}
+      {/* A message key, what the user wrote, or what the system said. */}
+      {record?.note && <div className="workflow-run-step__text">{errorText(record.note)}</div>}
+      {waits && <Approval run={run} step={step} text={output || (step.kind === 'approval' ? step.text : '')} />}
+    </li>
+  );
+}
+
+/** `isNewest`: its steps are shown at first. Those of a run that goes on are always shown at first. */
+export function RunView({ run, isNewest = true }: { run: WorkflowRunState; isNewest?: boolean }) {
+  const { tr, language, errorText } = useI18n();
+  const [choice, setChoice] = useState<boolean | null>(null);
+  const isOpen = isOpenRun(run);
+  const isShown = choice ?? (isOpen || isNewest);
+  const time = runTime(run.startedAt, language);
+  const stepsId = `workflow-run-steps-${run.runId}`;
+  return (
+    <li className="workflow-run" data-testid={`workflow-run-row-${run.runId}`}>
+      <div className="workflow-run__head">
+        <IconButton
+          icon={isShown ? 'chevron-down' : 'chevron-right'}
+          size="sm"
+          label={tr('Kroki uruchomienia: {time}', { time })}
+          aria-expanded={isShown}
+          aria-controls={isShown ? stepsId : undefined}
+          testId={`workflow-run-toggle-${run.runId}`}
+          onClick={() => setChoice(!isShown)}
+        />
+        <span className="workflow-run__time">{time}</span>
+        <RunBadge run={run} testId={`workflow-run-status-${run.runId}`} />
+        <span className="workflow-run__note">{tr('Wersja {version}', { version: run.workflowVersion })}</span>
+        {isOpen && !run.readOnly && <Button size="sm" testId={`workflow-cancel-${run.runId}`} onClick={() => void cancelRun(run.runId)}>{tr('Anuluj')}</Button>}
+      </div>
+      {isShown && (
+        <div id={stepsId} className="workflow-run__body">
+          {run.readOnly && <p className="schedule-note">{tr('To uruchomienie zapisała nowsza wersja unimux.')}</p>}
+          {run.error && <Callout tone="danger" testId={`workflow-run-error-${run.runId}`}>{errorText(run.error)}</Callout>}
+          <ol className="workflow-run__steps">
+            {shownSteps(run.steps, run).map((shown) => <StepLine key={shown.step.id} run={run} {...shown} />)}
+          </ol>
+        </div>
+      )}
+    </li>
+  );
+}

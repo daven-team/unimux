@@ -227,6 +227,8 @@ fn normalize_settings(rs: Option<&Value>, d: &Map<String, Value>, platform: Plat
     put_opt(&mut s, "memberWorktrees", (g("memberWorktrees") == Some(&Value::Bool(false))).then_some(Value::Bool(false)));
     // 1.3.0: every refresh script of the Dashboard is paused (written only when true).
     put_opt(&mut s, "dashboardScriptsPaused", js::is_true(g("dashboardScriptsPaused")).then_some(Value::Bool(true)));
+    // 1.3.0: the user turned routines on (written only when true).
+    put_opt(&mut s, "routinesEnabled", js::is_true(g("routinesEnabled")).then_some(Value::Bool(true)));
     for k in settings::LEGACY_ALERT_KEYS {
         s.shift_remove(k);
     }

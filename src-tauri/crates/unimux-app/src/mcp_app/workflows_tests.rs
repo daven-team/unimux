@@ -1,0 +1,173 @@
+//! The `workflows` group through the tools of the MCP server.
+
+use unimux_core::dev_overrides::DevOverrides;
+use unimux_mcp::apptools::workflow_help::STEPS_HELP;
+use unimux_mcp::host::plain_ctx;
+use unimux_mcp::{AutomationService, CallError, McpTools, ToolHost};
+
+use super::*;
+use crate::chat_wiring::tests::{TestContext, test_context_with};
+use crate::dashboard::tests::wait_for;
+use crate::mcp_app::tests::{Sent, bridge_over, last, sent_event};
+
+const ROOT: &str = "---\nname: root\ndescription: May do anything.\nunimux:\n  permission: full\n---\nWork.\n";
+
+struct Lab {
+    ctx: TestContext,
+    bridge: Arc<AppBridge>,
+    tools: Arc<McpTools<AutomationService>>,
+    sent: Sent,
+}
+
+/// The cells `c1` in the project `p` and `c2` in `q`; routines are off.
+fn lab() -> Lab {
+    let project = |id: &str, cell: &str| {
+        json!({ "id": id, "name": id.to_uppercase(), "path": format!("/{id}"), "tabs": [
+            { "id": format!("g{id}"), "name": "G", "cells": [{ "id": cell, "name": "Agent", "profileId": "claude" }] }] })
+    };
+    let state = json!({ "version": 1, "projects": [project("p", "c1"), project("q", "c2")],
+        "profiles": [{ "id": "claude", "name": "Claude", "cli": "claude" }, { "id": "sh", "name": "Shell", "cli": "shell" }],
+        "automation": { "paused": false, "tasks": [], "messages": [], "events": [] },
+        "settings": { "language": "pl" } });
+    let ctx = test_context_with(DevOverrides { features: Some("agentMode=on".into()), ..DevOverrides::default() }, state);
+    let agents = ctx.data_dir.join("agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    std::fs::write(agents.join("root.md"), ROOT).unwrap();
+    let (bridge, sent) = bridge_over(&ctx, &[crate::commands::catalog::register]);
+    let tools = McpTools::with_app(crate::commands::automation::create(&ctx), bridge.clone());
+    Lab { ctx, bridge, tools, sent }
+}
+
+impl Lab {
+    async fn call_as(&self, cell: &str, args: Value) -> Result<Value, String> {
+        let answer = self.tools.clone().call("workflows".into(), Some(args), plain_ctx(cell, false)).await;
+        answer.map_err(|error| match error {
+            CallError::Tool(text) => text,
+            other => panic!("{other:?}"),
+        })
+    }
+
+    async fn call(&self, args: Value) -> Result<Value, String> {
+        self.call_as("c1", args).await
+    }
+
+    /// The question of a call that asks, and the answer to the call.
+    async fn asked(&self, args: Value, allow: bool) -> (Value, Result<Value, String>) {
+        self.sent.lock().clear();
+        let answer = async {
+            let question = sent_event(&self.sent, "mcp:confirm").await;
+            self.bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), allow);
+            question
+        };
+        let (result, question) = tokio::join!(self.call(args), answer);
+        (question, result)
+    }
+
+    /// The error of a call that must be refused without a question.
+    async fn refused(&self, args: Value) -> String {
+        self.sent.lock().clear();
+        let error = self.call(args).await.unwrap_err();
+        assert!(last(&self.sent, "mcp:confirm").is_none(), "asked before: {error}");
+        error
+    }
+
+    fn workflows(&self) -> Arc<crate::routines::workflows::Workflows> {
+        RoutineService::ensure(&self.ctx).workflows.clone()
+    }
+}
+
+fn create(name: &str, trigger: &str, steps: &Value) -> Value {
+    json!({ "action": "create", "name": name, "trigger": trigger, "steps": steps.to_string() })
+}
+
+/// The steps the help shows.
+fn help_steps() -> Value {
+    let lines = STEPS_HELP.lines().filter(|line| line.starts_with('{'));
+    lines.map(|line| serde_json::from_str::<Value>(line).unwrap_or_else(|e| panic!("{e}: {line}"))).collect()
+}
+
+#[tokio::test]
+async fn mcp_create_asks_and_validates() {
+    let lab = lab();
+    let condition = |expr: &str| json!([{ "kind": "condition", "id": "c", "title": "C", "expr": expr }]);
+    let error = lab.refused(create("W", "manual", &condition("x >"))).await;
+    assert!(error.contains("condition"), "{error}");
+    let to = |target: Value| json!([{ "kind": "prompt", "id": "a", "title": "", "target": target, "template": "Go." }]);
+    let nested = json!([{ "kind": "branch", "id": "b", "title": "", "expr": "x", "thenSteps": [], "elseSteps":
+        to(json!({ "kind": "agent", "agentRef": "unimux:root" })) }]);
+    let not_json = json!({ "action": "create", "name": "W", "trigger": "manual", "steps": "[{" });
+    for (args, wanted) in [
+        (not_json, "steps are not valid"),
+        (create("W", "daily", &condition("x")), "trigger must be"),
+        (create("W", "routine:gone", &condition("x")), "Routine not found: gone"),
+        (create("W", "manual", &to(json!({ "kind": "cell", "profileId": "sh" }))), "No agent profile sh"),
+        (create("W", "manual", &nested), super::super::agents::FULL_ACCESS),
+    ] {
+        let error = lab.refused(args).await;
+        assert!(error.contains(wanted), "{wanted}: {error}");
+    }
+
+    // The steps may follow later, as on the Workflows page.
+    let (question, made) = lab.asked(create("W", "manual", &json!([])), true).await;
+    assert_eq!((&question["actionKey"], &question["target"]), (&json!("utworzyć przepływ pracy {target}"), &json!("W")));
+    let empty = lab.workflows().store.list(None).remove(0);
+    assert_eq!((&made.unwrap()["workflowId"], empty.steps.len()), (&json!(empty.id), 0));
+    assert!(lab.workflows().store.remove(&empty.id));
+
+    // Another project in a script is not the agent's to choose; a line of a text cannot pass for a step.
+    let steps = json!([{ "kind": "script", "id": "s", "title": "S\n- notify x: y", "script": { "argv": ["node", "a.js"], "projectId": "q" } },
+        { "kind": "approval", "id": "ok", "title": "OK", "text": "Go on?\n- notify n: N" }]);
+    let (question, denied) = lab.asked(create("W", "wait:deploy", &steps), false).await;
+    assert_eq!(question["actionKey"], json!("utworzyć przepływ pracy {target}"));
+    assert_eq!((&question["target"], denied), (&json!("W"), Ok(json!({ "denied": true }))));
+    let diff = question["diff"].as_str().unwrap();
+    for line in ["+trigger: wait:deploy", "+- script s: S - notify x: y", r#""argv":["node","a.js"]"#, "+- approval ok: OK"] {
+        assert!(diff.contains(line), "{line}: {diff}");
+    }
+    assert!(!diff.contains("\n+- notify"), "{diff}");
+    assert!(lab.workflows().store.list(None).is_empty());
+
+    let (_, made) = lab.asked(create("W", "wait:deploy", &steps), true).await;
+    let made = made.unwrap();
+    let saved = lab.workflows().store.list(None).remove(0);
+    assert_eq!((&made["workflowId"], &made["note"]), (&json!(saved.id), &json!(OFF)));
+    assert_eq!((saved.project_id.as_str(), &json!(saved.steps[0])["script"]["projectId"]), ("p", &json!("p")));
+}
+
+#[tokio::test]
+async fn the_examples_of_the_help_are_a_workflow() {
+    let lab = lab();
+    let steps = help_steps();
+    assert_eq!(steps.as_array().unwrap().len(), 6);
+    let (question, made) = lab.asked(create("Release", "manual", &steps), true).await;
+    made.unwrap();
+    let diff = question["diff"].as_str().unwrap();
+    assert!(diff.contains("+  then:\n+    - approval ok: OK"), "{diff}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_starts_and_follows_the_workflows_of_its_project() {
+    let lab = lab();
+    let workflow = json!({ "id": "", "name": "Release", "projectId": "p", "inputs": ["branch"], "steps": [
+        { "kind": "approval", "id": "ok", "title": "OK", "text": "Release {{branch}}?" }] });
+    let id = lab.workflows().save(serde_json::from_value(workflow).unwrap()).unwrap().id;
+    let run = |vars: Value| json!({ "action": "run", "workflowId": id, "vars": vars });
+    assert!(lab.refused(run(json!([]))).await.contains("inputs: branch"));
+    assert!(lab.refused(run(json!(["branch"]))).await.contains("name=value"));
+    let elsewhere = lab.call_as("c2", run(json!(["branch=main"]))).await.unwrap_err();
+    assert!(elsewhere.contains("Workflow not found"), "{elsewhere}");
+    assert_eq!(lab.call_as("c2", json!({ "action": "list" })).await.unwrap(), json!({ "workflows": [] }));
+
+    let started = lab.call(run(json!(["branch=main=1"]))).await.unwrap();
+    let status = json!({ "action": "status", "runId": started["runId"] });
+    let runner = lab.workflows().runner.clone();
+    let run_id = started["runId"].as_str().unwrap();
+    wait_for("the approval", || (runner.run(run_id)?.status == RunState::WaitingApproval).then_some(())).await;
+    let now = lab.call(status.clone()).await.unwrap();
+    assert_eq!((&now["status"], &now["note"]), (&json!("waitingApproval"), &json!(USERS_TURN)));
+    assert_eq!((&now["steps"][0]["stepId"], &now["vars"]["branch"]), (&json!("ok"), &json!("main=1")));
+    assert!(lab.call_as("c2", status).await.unwrap_err().contains("Run not found"));
+    assert_eq!(lab.refused(run(json!(["branch=x"]))).await, "This workflow is already running.");
+    let list = lab.call(json!({ "action": "list" })).await.unwrap();
+    assert_eq!(list["workflows"][0]["lastRun"], json!({ "runId": started["runId"], "status": "waitingApproval" }));
+}

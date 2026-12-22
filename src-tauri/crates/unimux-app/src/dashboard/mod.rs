@@ -275,6 +275,11 @@ impl DashboardService {
         }
     }
 
+    /// The routine or workflow of a script is gone or has another one: its question closes and its consent ends.
+    pub fn forget_subject(&self, subject: &str) -> std::io::Result<()> {
+        self.consents.forget(subject)
+    }
+
     /// Writes what still waits; after a failed write the next try follows in [`FLUSH_AFTER`].
     pub fn flush(&self) {
         if let Err(e) = self.store.flush_if_dirty() {

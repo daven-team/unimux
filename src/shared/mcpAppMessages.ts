@@ -63,6 +63,10 @@ export const mcpAppMessages = {
   'drugi poziom zagnieżdżenia': ['second level of nesting', 'zweite Verschachtelungsebene', 'segundo nivel de anidamiento', 'deuxième niveau d\'imbrication', 'segundo nível de aninhamento'],
   // An agent started by an agent, in Activity.
   '{agent} (poziom {depth}, zleca {requester})': ['{agent} (level {depth}, asked by {requester})', '{agent} (Ebene {depth}, angefragt von {requester})', '{agent} (nivel {depth}, lo pide {requester})', '{agent} (niveau {depth}, demandé par {requester})', '{agent} (nível {depth}, pedido por {requester})'],
+  // An agent creates, changes or deletes a routine.
+  'zmienić harmonogram {target}': ['change the routine {target}', 'die Routine {target} ändern', 'cambiar la rutina {target}', 'modifier la routine {target}', 'alterar a rotina {target}'],
+  // An agent creates a workflow.
+  'utworzyć przepływ pracy {target}': ['create the workflow {target}', 'den Workflow {target} erstellen', 'crear el flujo de trabajo {target}', 'créer le workflow {target}', 'criar o fluxo de trabalho {target}'],
 } as const;
 
 /** Every action key an agent's confirmation can show (the dialog translates the key it gets from the app core). */

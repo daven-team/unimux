@@ -302,7 +302,7 @@ impl HashCache {
 #[serde(rename_all = "camelCase")]
 pub struct ConsentRecord {
     pub hash: String,
-    /// `card:<id>`, `routine:<id>` or `workflow:<runId>:<stepId>`.
+    /// `card:<id>`, `routine:<id>` or `workflow:<workflowId>:<stepId>`.
     pub subject: String,
     pub argv: Vec<String>,
     pub interpreter: String,

@@ -294,6 +294,8 @@ export interface Settings {
   memberWorktrees?: boolean;
   /** 1.3.0: no refresh script of the Dashboard runs (Settings > Pulpit); written only when true (absent = false). */
   dashboardScriptsPaused?: boolean;
+  /** 1.3.0: routines run on their schedule without the user (shared/routines.ts); written only when true (absent = off). */
+  routinesEnabled?: boolean;
 }
 
 export interface AppState {

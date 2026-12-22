@@ -637,6 +637,8 @@ export function normalizeState(raw: unknown, platform: AppPlatform = 'win32'): A
       memberWorktrees: r.settings?.memberWorktrees === false ? false : undefined,
       // 1.3.0: every refresh script of the Dashboard is paused (written only when true).
       dashboardScriptsPaused: r.settings?.dashboardScriptsPaused === true ? true : undefined,
+      // 1.3.0: the user turned routines on (written only when true).
+      routinesEnabled: r.settings?.routinesEnabled === true ? true : undefined,
     },
     // A damaged project (no id or path) or tab is dropped or repaired on its own instead of rejecting the whole file.
     projects: (r.projects as unknown[]).filter((p): p is Project => isRecord(p) && typeof p.id === 'string' && typeof p.path === 'string').map((p) => ({

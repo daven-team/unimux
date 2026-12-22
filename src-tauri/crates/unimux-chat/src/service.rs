@@ -707,7 +707,10 @@ impl ChatService {
                 deps.create_worktree(&root, &worktree_name(&id)).await.map_err(|e| ChatError::new(ChatErrorCode::Failed, e))?;
             (PathBuf::from(&worktree.path), Some(worktree))
         } else {
-            (root, None)
+            // A thread started in the worktree of another one shares it, like a branch does.
+            let shared = |t: ChatThread| t.worktree.filter(|w| Path::new(&w.path) == root);
+            let worktree = req.cwd.as_ref().and_then(|_| self.shared.index.all().into_iter().find_map(shared));
+            (root, worktree)
         };
         let now = deps.now_ms();
         let asked_by = req.spawn.clone().map(|s| ThreadSpawn {

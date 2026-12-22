@@ -20,6 +20,7 @@ const FILES: Record<string, string[]> = {
   skills: ['src/renderer/src/settings/sections/SkillsSection.tsx'],
   mcpServers: ['src/renderer/src/catalog/McpServersPage.tsx'],
   dashboard: ['src/renderer/src/settings/sections/DashboardSection.tsx'],
+  schedule: ['src/renderer/src/settings/sections/ScheduleSection.tsx'],
   ssh: ['src/renderer/src/components/ssh/SshSettings.tsx', 'src/renderer/src/components/ssh/SshBarSettings.tsx', 'src/renderer/src/components/ssh/SshAutocompleteSettings.tsx'],
 };
 

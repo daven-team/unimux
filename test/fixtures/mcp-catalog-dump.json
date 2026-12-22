@@ -4,75 +4,75 @@
   "variants": {
     "acp/agentSession": {
       "tools": 7,
-      "toolsChars": 4827,
+      "toolsChars": 4858,
       "instructionsChars": 750,
-      "tokens": 1549
+      "tokens": 1558
     },
     "acp/coordinator": {
       "tools": 19,
-      "toolsChars": 12455,
+      "toolsChars": 12486,
       "instructionsChars": 807,
-      "tokens": 3684
+      "tokens": 3693
     },
     "acp/member": {
       "tools": 10,
-      "toolsChars": 7474,
+      "toolsChars": 7505,
       "instructionsChars": 690,
-      "tokens": 2268
+      "tokens": 2276
     },
     "acp/worker": {
       "tools": 16,
-      "toolsChars": 10497,
+      "toolsChars": 10528,
       "instructionsChars": 633,
-      "tokens": 3092
+      "tokens": 3100
     },
     "claude/agentSession": {
       "tools": 11,
-      "toolsChars": 10253,
-      "instructionsChars": 722,
-      "tokens": 3049
+      "toolsChars": 10284,
+      "instructionsChars": 750,
+      "tokens": 3065
     },
     "claude/coordinator": {
       "tools": 23,
-      "toolsChars": 17881,
-      "instructionsChars": 779,
-      "tokens": 5183
+      "toolsChars": 17912,
+      "instructionsChars": 807,
+      "tokens": 5200
     },
     "claude/member": {
       "tools": 14,
-      "toolsChars": 12900,
-      "instructionsChars": 662,
-      "tokens": 3767
+      "toolsChars": 12931,
+      "instructionsChars": 690,
+      "tokens": 3784
     },
     "claude/worker": {
       "tools": 20,
-      "toolsChars": 15923,
-      "instructionsChars": 605,
-      "tokens": 4591
+      "toolsChars": 15954,
+      "instructionsChars": 633,
+      "tokens": 4608
     },
     "codex/agentSession": {
       "tools": 7,
-      "toolsChars": 4827,
+      "toolsChars": 4858,
       "instructionsChars": 750,
-      "tokens": 1549
+      "tokens": 1558
     },
     "codex/coordinator": {
       "tools": 19,
-      "toolsChars": 12455,
+      "toolsChars": 12486,
       "instructionsChars": 807,
-      "tokens": 3684
+      "tokens": 3693
     },
     "codex/member": {
       "tools": 10,
-      "toolsChars": 7474,
+      "toolsChars": 7505,
       "instructionsChars": 690,
-      "tokens": 2268
+      "tokens": 2276
     },
     "codex/worker": {
       "tools": 16,
-      "toolsChars": 10497,
+      "toolsChars": 10528,
       "instructionsChars": 633,
-      "tokens": 3092
+      "tokens": 3100
     }
   },
   "appToolsOff": {

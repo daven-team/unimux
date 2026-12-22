@@ -117,6 +117,28 @@ export function createMcApi(t: McTransport): McApi {
       answerConsent: (id, allow) => t.invoke('dashboard:consent:answer', id, allow),
       pageUrl: (pageId, run) => t.invoke('dashboard:pageUrl', pageId, run),
     },
+    // ---- routines (1.3.0) ----
+    routines: {
+      list: () => t.invoke('routines:list'),
+      save: (routine) => t.invoke('routines:save', routine),
+      remove: (id) => t.invoke('routines:remove', id),
+      runNow: (id) => t.invoke('routines:runNow', id),
+      history: (id) => t.invoke('routines:history', id),
+    },
+    workflows: {
+      list: (projectId) => t.invoke('workflows:list', projectId),
+      save: (workflow) => t.invoke('workflows:save', workflow),
+      versions: (id) => t.invoke('workflows:versions', id),
+      remove: (id) => t.invoke('workflows:remove', id),
+      run: (id, vars) => t.invoke('workflows:run', id, vars),
+      runs: (workflowId) => t.invoke('workflows:runs', workflowId),
+      cancel: (runId) => t.invoke('workflows:cancel', runId),
+      answerApproval: (runId, stepId, approve, note) => t.invoke('workflows:approval', runId, stepId, approve, note),
+    },
+    waits: {
+      list: () => t.invoke('waits:list'),
+      close: (id) => t.invoke('waits:close', id),
+    },
     // ---- catalog (1.3.0) ----
     catalog: {
       list: (projectId) => t.invoke('catalog:list', projectId),

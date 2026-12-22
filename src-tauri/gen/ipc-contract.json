@@ -6,14 +6,14 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 331,
-  "invokeMethods": 282,
+  "methods": 346,
+  "invokeMethods": 297,
   "sendMethods": 46,
   "syncMembers": 3,
-  "channels": 298,
-  "invokeChannels": 252,
+  "channels": 313,
+  "invokeChannels": 267,
   "sendChannels": 46,
-  "events": 61
+  "events": 64
  },
  "ports": [
   "mc:pty-port",
@@ -1536,6 +1536,41 @@
     "providers.updateAll"
    ]
   },
+  "routines:history": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "routines.history"
+   ]
+  },
+  "routines:list": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "routines.list"
+   ]
+  },
+  "routines:remove": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "routines.remove"
+   ]
+  },
+  "routines:runNow": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "routines.runNow"
+   ]
+  },
+  "routines:save": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "routines.save"
+   ]
+  },
   "sessions:list": {
    "kind": "invoke",
    "domain": "agents",
@@ -2089,6 +2124,20 @@
     "refreshUsage"
    ]
   },
+  "waits:close": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "waits.close"
+   ]
+  },
+  "waits:list": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "waits.list"
+   ]
+  },
   "window:captionArea": {
    "kind": "send",
    "domain": "window",
@@ -2136,6 +2185,62 @@
    "domain": "window",
    "methods": [
     "windowControls.toggleMaximize"
+   ]
+  },
+  "workflows:approval": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "workflows.answerApproval"
+   ]
+  },
+  "workflows:cancel": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "workflows.cancel"
+   ]
+  },
+  "workflows:list": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "workflows.list"
+   ]
+  },
+  "workflows:remove": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "workflows.remove"
+   ]
+  },
+  "workflows:run": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "workflows.run"
+   ]
+  },
+  "workflows:runs": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "workflows.runs"
+   ]
+  },
+  "workflows:save": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "workflows.save"
+   ]
+  },
+  "workflows:versions": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "workflows.versions"
    ]
   }
  },
@@ -2815,6 +2920,27 @@
      "optional": false
     }
    ]
+  },
+  {
+   "name": "routines:changed",
+   "domain": "routines",
+   "params": []
+  },
+  {
+   "name": "workflows:run",
+   "domain": "routines",
+   "params": [
+    {
+     "name": "run",
+     "type": "WorkflowRunState",
+     "optional": false
+    }
+   ]
+  },
+  {
+   "name": "waits:changed",
+   "domain": "routines",
+   "params": []
   },
   {
    "name": "catalog:changed",
@@ -3818,6 +3944,239 @@
    ],
    "returns": "Promise<string | null>",
    "call": "t.invoke('dashboard:pageUrl', pageId, run)"
+  },
+  {
+   "path": "routines.list",
+   "kind": "invoke",
+   "channel": "routines:list",
+   "domain": "routines",
+   "params": [],
+   "returns": "Promise<RoutineView[]>",
+   "call": "t.invoke('routines:list')"
+  },
+  {
+   "path": "routines.save",
+   "kind": "invoke",
+   "channel": "routines:save",
+   "domain": "routines",
+   "params": [
+    {
+     "name": "r",
+     "type": "Routine",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ ok: boolean; error?: string; routine?: Routine }>",
+   "call": "t.invoke('routines:save', routine)"
+  },
+  {
+   "path": "routines.remove",
+   "kind": "invoke",
+   "channel": "routines:remove",
+   "domain": "routines",
+   "params": [
+    {
+     "name": "id",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ ok: boolean }>",
+   "call": "t.invoke('routines:remove', id)"
+  },
+  {
+   "path": "routines.runNow",
+   "kind": "invoke",
+   "channel": "routines:runNow",
+   "domain": "routines",
+   "params": [
+    {
+     "name": "id",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ ok: boolean; runId?: string; error?: string }>",
+   "call": "t.invoke('routines:runNow', id)"
+  },
+  {
+   "path": "routines.history",
+   "kind": "invoke",
+   "channel": "routines:history",
+   "domain": "routines",
+   "params": [
+    {
+     "name": "id",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<RoutineRun[]>",
+   "call": "t.invoke('routines:history', id)"
+  },
+  {
+   "path": "workflows.list",
+   "kind": "invoke",
+   "channel": "workflows:list",
+   "domain": "routines",
+   "params": [
+    {
+     "name": "projectId",
+     "type": "string",
+     "optional": true
+    }
+   ],
+   "returns": "Promise<Workflow[]>",
+   "call": "t.invoke('workflows:list', projectId)"
+  },
+  {
+   "path": "workflows.save",
+   "kind": "invoke",
+   "channel": "workflows:save",
+   "domain": "routines",
+   "params": [
+    {
+     "name": "workflow",
+     "type": "Workflow",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ ok: boolean; error?: string; workflow?: Workflow }>",
+   "call": "t.invoke('workflows:save', workflow)"
+  },
+  {
+   "path": "workflows.versions",
+   "kind": "invoke",
+   "channel": "workflows:versions",
+   "domain": "routines",
+   "params": [
+    {
+     "name": "id",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<Workflow[]>",
+   "call": "t.invoke('workflows:versions', id)"
+  },
+  {
+   "path": "workflows.remove",
+   "kind": "invoke",
+   "channel": "workflows:remove",
+   "domain": "routines",
+   "params": [
+    {
+     "name": "id",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ ok: boolean }>",
+   "call": "t.invoke('workflows:remove', id)"
+  },
+  {
+   "path": "workflows.run",
+   "kind": "invoke",
+   "channel": "workflows:run",
+   "domain": "routines",
+   "params": [
+    {
+     "name": "id",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "vars",
+     "type": "Record<string, string>",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ ok: boolean; runId?: string; error?: string }>",
+   "call": "t.invoke('workflows:run', id, vars)"
+  },
+  {
+   "path": "workflows.runs",
+   "kind": "invoke",
+   "channel": "workflows:runs",
+   "domain": "routines",
+   "params": [
+    {
+     "name": "workflowId",
+     "type": "string",
+     "optional": true
+    }
+   ],
+   "returns": "Promise<WorkflowRunState[]>",
+   "call": "t.invoke('workflows:runs', workflowId)"
+  },
+  {
+   "path": "workflows.cancel",
+   "kind": "invoke",
+   "channel": "workflows:cancel",
+   "domain": "routines",
+   "params": [
+    {
+     "name": "runId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ ok: boolean }>",
+   "call": "t.invoke('workflows:cancel', runId)"
+  },
+  {
+   "path": "workflows.answerApproval",
+   "kind": "invoke",
+   "channel": "workflows:approval",
+   "domain": "routines",
+   "params": [
+    {
+     "name": "runId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "stepId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "approve",
+     "type": "boolean",
+     "optional": false
+    },
+    {
+     "name": "note",
+     "type": "string",
+     "optional": true
+    }
+   ],
+   "returns": "Promise<{ ok: boolean }>",
+   "call": "t.invoke('workflows:approval', runId, stepId, approve, note)"
+  },
+  {
+   "path": "waits.list",
+   "kind": "invoke",
+   "channel": "waits:list",
+   "domain": "routines",
+   "params": [],
+   "returns": "Promise<Wait[]>",
+   "call": "t.invoke('waits:list')"
+  },
+  {
+   "path": "waits.close",
+   "kind": "invoke",
+   "channel": "waits:close",
+   "domain": "routines",
+   "params": [
+    {
+     "name": "id",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ ok: boolean }>",
+   "call": "t.invoke('waits:close', id)"
   },
   {
    "path": "catalog.list",

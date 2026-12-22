@@ -1,0 +1,395 @@
+use std::time::Duration;
+
+use unimux_chat::ThreadFilter;
+use unimux_chat::testing::{ScriptStep, ScriptedFactory, agent_message_local};
+use unimux_ipc::Router;
+use unimux_mcp::automation_tools::AutomationToolBridge;
+use unimux_routines::{RunState, Trigger};
+
+use super::*;
+use crate::dashboard::tests::{wait_for, watched};
+use crate::mcp_app::routines::AutomationTools;
+use crate::orchestration::worktrees::tests::{commit, git};
+use crate::routines::tests::{Lab, NoDeps, NoSession, agent_target, invoke, lab, lab_with, router, saved};
+
+fn prompt(id: &str, agent: &str, outputs: &str) -> Value {
+    json!({ "kind": "prompt", "id": id, "title": "", "target": { "kind": "agent", "agentRef": agent },
+        "template": format!("Do {id}."), "outputs": outputs })
+}
+
+fn ask(id: &str) -> Value {
+    prompt(id, "builtin:claude", "")
+}
+
+fn approval(id: &str) -> Value {
+    json!({ "kind": "approval", "id": id, "title": "Go on", "text": "Go on?" })
+}
+
+fn save_as(lab: &Lab, name: &str, trigger: &str, steps: Value) -> Workflow {
+    let workflow = json!({ "id": "", "name": name, "projectId": "p", "trigger": trigger, "steps": steps });
+    lab.service.workflows.save(serde_json::from_value(workflow).unwrap()).unwrap()
+}
+
+fn save(lab: &Lab, steps: Value) -> Workflow {
+    save_as(lab, "W", "manual", steps)
+}
+
+fn run_of(lab: &Lab, id: &str) -> WorkflowRunState {
+    lab.service.workflows.runner.run(id).unwrap()
+}
+
+/// Waits until the run waits for a turn at `step`, which an agent or a cell already has.
+async fn at_step(lab: &Lab, run: &str, step: &str) -> WorkflowRunState {
+    let there = |run: &WorkflowRunState| {
+        let sent = run.log.last().is_some_and(|record| record.step_id == step) && !run.thread_ids.is_empty();
+        run.status == RunState::WaitingTurn && sent
+    };
+    wait_for("the turn of the step", || Some(run_of(lab, run)).filter(there)).await
+}
+
+async fn ended(lab: &Lab, run: &str) -> WorkflowRunState {
+    wait_for("the end of the run", || Some(run_of(lab, run)).filter(|run| !run.is_open())).await
+}
+
+fn start(lab: &Lab, workflow: &Workflow) -> String {
+    lab.service.workflows.run(&workflow.id, BTreeMap::new()).unwrap()
+}
+
+fn set(ctx: &AppContext, pointer: &str, value: Value) {
+    let edit = |state: &Value| {
+        let mut state = state.clone();
+        *state.pointer_mut(pointer).unwrap() = value.clone();
+        Ok(state)
+    };
+    ctx.state.change(edit, None, false).unwrap();
+}
+
+fn routines_on(lab: &Lab) {
+    set(&lab.ctx, "/settings", json!({ "language": "en", "routinesEnabled": true }));
+}
+
+async fn ipc(router: &Router, channel: &str, args: Value) -> Value {
+    invoke(router, channel, args.as_array().unwrap().clone()).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_does_its_steps_of_a_run_in_one_thread() {
+    let (lab, factory) = lab("agentMode=on");
+    let router = router(&lab.ctx);
+    let steps = json!([ask("a"), prompt("b", "builtin:claude", "risk: low|high"), prompt("c", "builtin:codex", "")]);
+    let draft = json!({ "id": "", "name": "W", "projectId": "p", "steps": steps });
+    let saved = ipc(&router, "workflows:save", json!([draft])).await;
+    let id = saved["workflow"]["id"].clone();
+    assert_eq!((&saved["ok"], &saved["workflow"]["version"]), (&json!(true), &json!(1)));
+    assert_eq!(ipc(&router, "workflows:list", json!(["p"])).await[0]["id"], id);
+    assert_eq!(ipc(&router, "workflows:list", json!(["q"])).await, json!([]));
+
+    factory.push_turn(vec![ScriptStep::Hold]);
+    factory.push_turn(vec![ScriptStep::Emit(agent_message_local("m", "risk: low")), ScriptStep::EndTurn(TurnStatus::Completed)]);
+    factory.push_turn(vec![ScriptStep::Hold]);
+    let started = ipc(&router, "workflows:run", json!([id, { "branch": "main" }])).await;
+    let run_id = started["runId"].as_str().unwrap();
+    let busy = json!({ "ok": false, "error": "Ten przepływ pracy już działa." });
+    assert_eq!(ipc(&router, "workflows:run", json!([id, {}])).await, busy);
+
+    let run = at_step(&lab, run_id, "a").await;
+    let first = ThreadId(run.thread_ids["builtin:claude"].clone());
+    let thread = lab.chat.thread(&first).unwrap();
+    assert_eq!(thread.automation, Some(AutomationOrigin::Workflow { run_id: run_id.into(), step_id: "a".into() }));
+    assert!(thread.title.starts_with("W 20"), "{}", thread.title);
+    assert!(thread.worktree.is_none());
+
+    factory.release_hold(TurnStatus::Completed);
+    let run = at_step(&lab, run_id, "c").await;
+    assert_eq!((&run.vars["risk"], &run.vars["branch"]), (&json!("low"), &json!("main")));
+    wait_for("the thread of the other agent", || run_of(&lab, run_id).thread_ids.contains_key("builtin:codex").then_some(()))
+        .await;
+    factory.release_hold(TurnStatus::Completed);
+    assert_eq!(ended(&lab, run_id).await.status, RunState::Completed);
+    assert_eq!(lab.chat.list(&ThreadFilter::default()).len(), 2);
+    let told = factory.calls().join("\n");
+    assert!(told.contains("workflow_answer") && told.contains(run_id) && told.contains("risk: low|high"), "{told}");
+    assert_eq!(ipc(&router, "workflows:runs", json!([id])).await[0]["runId"], json!(run_id));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_turn_and_a_session_that_never_starts_fail_the_run() {
+    let (lab, factory) = lab("agentMode=on");
+    let workflow = save(&lab, json!([ask("a"), ask("b")]));
+    factory.push_turn(vec![ScriptStep::Hold]);
+    let run = start(&lab, &workflow);
+    at_step(&lab, &run, "a").await;
+    factory.release_hold(TurnStatus::Interrupted);
+    assert_eq!(ended(&lab, &run).await.error.as_deref(), Some("Tura agenta nie powiodła się."));
+
+    let dead = lab_with("agentMode=on", Arc::new(NoSession));
+    let workflow = save(&dead, json!([ask("a")]));
+    assert_eq!(ended(&dead, &start(&dead, &workflow)).await.status, RunState::Failed);
+
+    let (off, _) = crate::routines::tests::lab("agentMode=off");
+    let workflow = save(&off, json!([ask("a")]));
+    let run = ended(&off, &start(&off, &workflow)).await;
+    assert_eq!(run.log[0].note.as_deref(), Some("Tryb Agent jest wyłączony."));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancel_and_remove_stop_the_turn_of_the_agent() {
+    let (lab, factory) = lab("agentMode=on");
+    let workflow = save(&lab, json!([ask("a")]));
+    let router = router(&lab.ctx);
+    let interrupts = |factory: &ScriptedFactory| factory.calls().iter().filter(|call| call.starts_with("interrupt")).count();
+    factory.push_turn(vec![ScriptStep::Hold]);
+    let run = start(&lab, &workflow);
+    at_step(&lab, &run, "a").await;
+    assert_eq!(ipc(&router, "workflows:cancel", json!([run])).await, json!({ "ok": true }));
+    assert_eq!(run_of(&lab, &run).status, RunState::Cancelled);
+    wait_for("the interrupt", || (interrupts(&factory) == 1).then_some(())).await;
+    assert_eq!(ipc(&router, "workflows:cancel", json!([run])).await, json!({ "ok": false }));
+
+    factory.push_turn(vec![ScriptStep::Hold]);
+    let run = start(&lab, &workflow);
+    at_step(&lab, &run, "a").await;
+    assert_eq!(ipc(&router, "workflows:remove", json!([workflow.id])).await, json!({ "ok": true }));
+    wait_for("the interrupt", || (interrupts(&factory) == 2).then_some(())).await;
+    assert_eq!(ipc(&router, "workflows:runs", json!([])).await, json!([]));
+    assert_eq!(ipc(&router, "workflows:remove", json!([workflow.id])).await, json!({ "ok": false }));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn routine_trigger_starts_the_workflow_only_when_routines_are_on() {
+    let (lab, factory) = lab("agentMode=on");
+    let routine = saved(&lab.service, agent_target());
+    let workflow = save_as(&lab, "W", &format!("routine:{}", routine.id), json!([approval("ok")]));
+    save_as(&lab, "Other", "routine:x", json!([approval("ok")]));
+    let runs = || lab.service.workflows.runner.runs(None);
+
+    lab.service.start_triggered(Trigger::Routine(routine.id.clone()), None, BTreeMap::new()).await;
+    assert!(runs().is_empty());
+
+    routines_on(&lab);
+    factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+    lab.service.engine.run_now(&routine.id).await.unwrap();
+    let run = wait_for("the run", || runs().pop()).await;
+    assert_eq!(run.workflow_id, workflow.id);
+    assert_eq!(runs().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn approval_is_only_answered_through_the_window_channel() {
+    let (lab, _) = lab("agentMode=on");
+    let router = router(&lab.ctx);
+    let workflow = save(&lab, json!([approval("a"), approval("b")]));
+    let run = start(&lab, &workflow);
+    let waits = |step: &'static str| {
+        let (lab, run) = (&lab, &run);
+        wait_for("the approval", move || {
+            let now = run_of(lab, run);
+            (now.status == RunState::WaitingApproval && now.current_step.as_deref() == Some(step)).then_some(())
+        })
+    };
+    waits("a").await;
+    // The tool of the agents does nothing to it.
+    let tools = AutomationTools::new(&lab.ctx);
+    let answer = tools.workflow_answer(&run, "a", json!({ "approve": true })).await;
+    assert_eq!(answer, json!({ "error": "This step is not running." }));
+    let actions = unimux_mcp::apptools::schema::action_names("workflows");
+    assert!(actions.iter().all(|action| !action.contains("appro") && !action.contains("answer")), "{actions:?}");
+
+    assert_eq!(ipc(&router, "workflows:approval", json!([run, "b", true])).await, json!({ "ok": false }));
+    assert_eq!(ipc(&router, "workflows:approval", json!([run, "a", true])).await, json!({ "ok": true }));
+    waits("b").await;
+    assert_eq!(ipc(&router, "workflows:approval", json!([run, "b", false, "Later"])).await, json!({ "ok": true }));
+    let run = ended(&lab, &run).await;
+    assert_eq!((run.status, run.log[1].note.as_deref()), (RunState::Stopped, Some("Later")));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn workflow_answer_checks_run_and_step() {
+    let (lab, factory) = lab("agentMode=on");
+    let workflow = save(&lab, json!([prompt("a", "builtin:claude", "risk: low|high")]));
+    factory.push_turn(vec![ScriptStep::Hold]);
+    let run = start(&lab, &workflow);
+    at_step(&lab, &run, "a").await;
+    let tools = AutomationTools::new(&lab.ctx);
+    let answer = async |run: &str, step: &str, values: Value| tools.workflow_answer(run, step, values).await;
+    assert_eq!(answer("other", "a", json!({ "risk": "low" })).await, json!({ "error": "This run is not yours." }));
+    assert_eq!(answer(&run, "q", json!({ "risk": "low" })).await, json!({ "error": "This step is not running." }));
+    assert_eq!(answer(&run, "a", json!("low")).await, json!({ "error": NOT_VALUES }));
+    let bad = answer(&run, "a", json!({ "risk": "huge" })).await;
+    assert_eq!(bad["problems"].as_array().unwrap().len(), 1, "{bad}");
+    assert_eq!(answer(&run, "a", json!({ "risk": "low" })).await, json!({ "ok": true }));
+    factory.release_hold(TurnStatus::Completed);
+    let run = ended(&lab, &run).await;
+    assert_eq!((run.status, &run.vars["risk"]), (RunState::Completed, &json!("low")));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn second_parallel_run_in_a_project_gets_a_worktree() {
+    let (lab, factory) = lab("agentMode=on");
+    let repo = tempfile::tempdir().unwrap();
+    git(repo.path(), &["init", "-q", "."]);
+    commit(repo.path());
+    set(&lab.ctx, "/projects/0/path", json!(repo.path()));
+    let steps = json!([ask("one"), prompt("two", "builtin:codex", "")]);
+    let (a, b) = (save_as(&lab, "A", "manual", steps.clone()), save_as(&lab, "B", "manual", steps));
+    for _ in 0..4 {
+        factory.push_turn(vec![ScriptStep::Hold]);
+    }
+    let first = start(&lab, &a);
+    at_step(&lab, &first, "one").await;
+    let second = start(&lab, &b);
+    let run = at_step(&lab, &second, "one").await;
+    assert!(run_of(&lab, &first).worktree.is_none());
+    let folder = run.worktree.expect("a worktree");
+    let thread = |id: &str| lab.chat.thread(&ThreadId(id.into())).unwrap();
+    assert_eq!(thread(&run.thread_ids["builtin:claude"]).cwd, folder);
+
+    // The other agent of the run works in the same folder, and the thread says so for the cleanup.
+    std::fs::create_dir_all(&folder).unwrap();
+    factory.release_hold(TurnStatus::Completed);
+    factory.release_hold(TurnStatus::Completed);
+    let codex = |run: &str| {
+        let (lab, run) = (&lab, run.to_string());
+        wait_for("the thread of the other agent", move || run_of(lab, &run).thread_ids.get("builtin:codex").cloned())
+    };
+    let (in_project, in_worktree) = (codex(&first).await, codex(&second).await);
+    assert!(thread(&in_project).worktree.is_none());
+    let shared = thread(&in_worktree);
+    assert_eq!((shared.cwd, shared.worktree.map(|w| w.path)), (folder.clone(), Some(folder.clone())));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// A cell of the project `p` with a status that the test sets.
+struct CellLab {
+    lab: Lab,
+    team: Arc<AutomationService>,
+    cell: String,
+}
+
+async fn cell_lab() -> CellLab {
+    let (lab, _) = lab("agentMode=off");
+    let team =
+        AutomationService::new(lab.ctx.state.clone(), Arc::new(NoDeps), Arc::new(now_ms), Arc::new(|f| drop(tokio::spawn(f))));
+    let prompt = CellPrompt { project_id: "p", profile_id: "claude", last: None, name: "Tests", grid: GRID_NAME, prompt: "Run." };
+    let cell = send_to_cell(&lab.ctx, &team, prompt).await.unwrap().replace("cell:", "");
+    CellLab { lab, team, cell }
+}
+
+impl CellLab {
+    fn turn(&self, precise: bool) -> tokio::task::JoinHandle<Option<bool>> {
+        let (ctx, team, cell) = (Arc::downgrade(&self.lab.ctx), self.team.clone(), self.cell.clone());
+        tokio::spawn(async move { cell_turn(&ctx, &team, &cell, "Run.", precise, || true).await })
+    }
+
+    async fn status(&self, status: &str) {
+        self.team.statuses.set(&self.cell, status);
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+
+    /// The CLI got the prompt it was started with.
+    fn prompt_given(&self) {
+        let edit = |state: &Value| {
+            let mut state = state.clone();
+            for grid in state["projects"][0]["tabs"].as_array_mut().unwrap() {
+                for cell in grid["cells"].as_array_mut().unwrap() {
+                    cell.as_object_mut().unwrap().remove("startupPrompt");
+                }
+            }
+            Ok(state)
+        };
+        self.lab.ctx.state.change(edit, None, false).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_cell_has_done_its_step_when_it_worked_and_is_ready() {
+    let lab = cell_lab().await;
+    let (_, grid, made) = model::find(&lab.lab.ctx.state.get(), &lab.cell).unwrap();
+    assert_eq!((&grid["name"], &made["name"]), (&json!("Workflows"), &json!("Tests")));
+    let turn = lab.turn(true);
+    // The start of the CLI, before it has the prompt.
+    lab.status("working").await;
+    lab.status("ready").await;
+    lab.prompt_given();
+    lab.status("needs_attention").await;
+    assert!(!turn.is_finished());
+    lab.status("working").await;
+    lab.status("needs_attention").await;
+    assert!(!turn.is_finished(), "a question of the CLI is not the end of its turn");
+    lab.status("working").await;
+    lab.status("ready").await;
+    assert_eq!(turn.await.unwrap(), Some(true));
+
+    // A CLI without signals of its own.
+    lab.status("starting").await;
+    let turn = lab.turn(false);
+    lab.status("working").await;
+    lab.status("needs_attention").await;
+    assert_eq!(turn.await.unwrap(), Some(true));
+}
+
+#[tokio::test]
+async fn a_cell_that_ends_or_is_closed_fails_its_step() {
+    let lab = cell_lab().await;
+    let turn = lab.turn(true);
+    lab.status("exited").await;
+    assert_eq!(turn.await.unwrap(), Some(false));
+
+    lab.status("working").await;
+    let turn = lab.turn(true);
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    set(&lab.lab.ctx, "/projects/0/tabs", json!([]));
+    lab.status("starting").await;
+    assert_eq!(turn.await.unwrap(), Some(false));
+}
+
+/// The consent is for the script of a step, for every run, and ends when the step gets another script.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_script_step_needs_a_consent_that_ends_with_its_script() {
+    let (lab, _) = lab("dashboard=on");
+    let folder = tempfile::tempdir().unwrap();
+    for name in ["a.js", "b.js"] {
+        std::fs::write(folder.path().join(name), "console.log('4')").unwrap();
+    }
+    set(&lab.ctx, "/projects/0/path", json!(folder.path()));
+    let seen = watched(&lab.ctx);
+    let asked = || {
+        let questions = seen.of("dashboard:consent").into_iter().map(|args| args[0].clone());
+        questions.filter(|question| question.get("done").is_none()).collect::<Vec<_>>()
+    };
+    let steps = |file: &str| {
+        let script = json!({ "argv": ["node", file], "projectId": "p" });
+        json!([{ "kind": "script", "id": "s", "title": "", "script": script, "output": "count" }])
+    };
+    let workflow = save(&lab, steps("a.js"));
+    let run = async || ended(&lab, &start(&lab, &workflow)).await;
+    assert_eq!(run().await.log[0].note.as_deref(), Some("Skrypt wymaga Twojej zgody."));
+    let question = asked().remove(0);
+    let subject = json!(format!("workflow:{}:s", workflow.id));
+    assert_eq!((&question["subject"], &question["ownerLabel"]), (&subject, &json!("W")));
+    let dashboard = lab.ctx.dashboard.get().unwrap();
+    assert!(dashboard.answer_consent(question["id"].as_str().unwrap(), true).unwrap());
+    for _ in 0..2 {
+        let run = run().await;
+        assert_eq!((run.status, run.vars["count"].to_string().trim_matches('"')), (RunState::Completed, "4"), "{:?}", run.log);
+    }
+
+    let renamed = lab.service.workflows.save(Workflow { name: "X".into(), ..workflow.clone() }).unwrap();
+    assert_eq!(run().await.status, RunState::Completed);
+    let other = serde_json::from_value(steps("b.js")).unwrap();
+    lab.service.workflows.save(Workflow { steps: other, ..renamed.clone() }).unwrap();
+    lab.service.workflows.save(renamed).unwrap();
+    assert_eq!(run().await.status, RunState::Failed);
+    assert_eq!(asked().len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_window_reads_older_versions() {
+    let (lab, _) = lab("agentMode=on");
+    let router = router(&lab.ctx);
+    let first = save(&lab, json!([approval("a")]));
+    lab.service.workflows.save(Workflow { name: "X".into(), ..first.clone() }).unwrap();
+    assert_eq!(ipc(&router, "workflows:versions", json!([first.id])).await, json!([first]));
+    assert_eq!(ipc(&router, "workflows:remove", json!([first.id])).await, json!({ "ok": true }));
+    assert_eq!(ipc(&router, "workflows:versions", json!([first.id])).await, json!([]));
+}

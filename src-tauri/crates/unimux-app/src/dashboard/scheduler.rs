@@ -196,9 +196,8 @@ impl DashboardService {
         }
     }
 
-    /// Runs a script of a routine or a workflow step (`subject` is `routine:<id>` or `workflow:<runId>:<stepId>`). Without the
+    /// Runs a script of a routine or a workflow step (`subject` is `routine:<id>` or `workflow:<workflowId>:<stepId>`). Without the
     /// user's consent it fails at once and the user is asked; `owner_label` tells them who wants to run it.
-    #[cfg_attr(not(test), allow(dead_code, reason = "the routines and workflows (plan 10) run their scripts with it"))]
     pub async fn run_script_ref(&self, subject: &str, owner_label: &str, script: &ScriptRef) -> ScriptOutcomeView {
         let failed = |fail, message: &str| ScriptOutcomeView {
             ok: false,
