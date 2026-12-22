@@ -51,6 +51,48 @@ async fn existing_cwd(project: &Value, cell: &Value) -> Option<String> {
     unimux_git::path_exists(&cwd, EXISTS_TIMEOUT).await.then_some(cwd)
 }
 
+/// The `cell:spawn` request of a start made here, with the cell's catalog agent: the spawn takes it only from the request.
+fn spawn_request(cell: &Value, cwd: &str, profile: &Value, mode: &str, session_id: Value, confirmed: bool) -> Value {
+    json!({
+        "cellId": model::id(cell), "cwd": cwd, "profile": profile, "mode": mode, "sessionId": session_id,
+        "sessionConfirmed": confirmed, "cols": 100, "rows": 30, "agentRef": cell.get("agentRef"),
+    })
+}
+
+/// The state after a start, as the renderer's `spawnCell` leaves it: a prompt the CLI did not take on its line waits in the
+/// cell's prompt queue (a copy the last start left is not doubled), and a startup prompt that was handed over is gone. None
+/// when nothing changes.
+fn after_start(state: &Value, cell: &str, answer: &Value) -> Option<Value> {
+    let (_, _, found) = model::find(state, cell)?;
+    let is = |key: &str| answer.get(key) == Some(&Value::Bool(true));
+    let startup = found.get("startupPrompt");
+    let mut patch = Vec::new();
+    let mut handed_over = is("startedWithPrompt");
+    if is("promptViaQueue")
+        && let Some(text) = answer.get("queuedPrompt").or(startup).and_then(Value::as_str)
+    {
+        let current = found.get("promptQueue");
+        let waits = |queue: Option<&Value>| queue.is_some_and(|q| model::list(q, "items").iter().any(|i| i["text"] == text));
+        handed_over = waits(current);
+        if !handed_over {
+            let next = model::enqueue_prompt(current, text, &model::uid(), false);
+            handed_over = waits(next.as_ref());
+            if handed_over {
+                patch.push(("promptQueue", next));
+            }
+        }
+    }
+    if handed_over && startup.is_some() {
+        patch.push(("startupPrompt", None));
+    }
+    if patch.is_empty() {
+        return None;
+    }
+    let mut next = state.clone();
+    model::update_cell(&mut next, cell, &patch);
+    Some(next)
+}
+
 /// index.ts `restartAgent`: a running agent restarts on the conversation the user confirmed (never a new one, never a typed
 /// shell command); the renderer is told (`cell:restarted`) so its terminal follows the new process.
 async fn restart_running(ctx: Arc<AppContext>, cell: String) -> Result<Restart, String> {
@@ -70,10 +112,8 @@ async fn restart_running(ctx: Arc<AppContext>, cell: String) -> Result<Restart, 
     }
     // endCellMcp, verifiedCodex, alive and the status go with the kill (before_kill), then the old process is gone.
     crate::commands::pty::kill_cells_and_wait(&ctx, std::slice::from_ref(&cell)).await;
-    let request = json!({
-        "cellId": cell, "cwd": cwd, "profile": profile, "mode": "resume", "sessionId": session.get("id").cloned().unwrap_or(Value::Null),
-        "sessionConfirmed": true, "cols": 100, "rows": 30,
-    });
+    let session_id = session.get("id").cloned().unwrap_or(Value::Null);
+    let request = spawn_request(&found, &cwd, &profile, "resume", session_id, true);
     let answer = crate::commands::pty::spawn::spawn_cell(&ctx, &request).await;
     let outcome = spawn_outcome(&answer);
     if outcome.done {
@@ -121,32 +161,17 @@ async fn start_exited(ctx: Arc<AppContext>, cell: String) -> Result<Restart, Str
     let confirmed = session.as_ref().is_some_and(|s| s.get("confirmed") == Some(&Value::Bool(true)));
     let startup_prompt = model::find(&ctx.state.get(), &cell)
         .and_then(|(_, _, c)| c.get("startupPrompt").and_then(Value::as_str).filter(|p| !p.is_empty()).map(str::to_string));
-    let mut request = json!({
-        "cellId": cell, "cwd": cwd, "profile": profile, "mode": if session.is_some() { "resume" } else { "new" },
-        "sessionId": session_id.unwrap_or(Value::Null), "sessionConfirmed": confirmed, "cols": 100, "rows": 30,
-    });
+    let mode = if session.is_some() { "resume" } else { "new" };
+    let mut request = spawn_request(&found, &cwd, &profile, mode, session_id.unwrap_or(Value::Null), confirmed);
     if let Some(prompt) = startup_prompt.filter(|_| session.is_none() || !confirmed) {
         request["startupPrompt"] = json!(prompt);
     }
     let answer = crate::commands::pty::spawn::spawn_cell(&ctx, &request).await;
     let outcome = spawn_outcome(&answer);
     if outcome.done {
-        if answer.get("startedWithPrompt") == Some(&Value::Bool(true)) {
-            let c = cell.clone();
-            let _ = ctx.state.change(
-                move |s| {
-                    if model::find(s, &c).is_none_or(|(_, _, cell)| cell.get("startupPrompt").is_none()) {
-                        return Err("unchanged".into());
-                    }
-                    let mut s = s.clone();
-                    model::update_cell(&mut s, &c, &[("startupPrompt", None)]);
-                    Ok(s)
-                },
-                None,
-                false,
-            );
-        }
         ctx.events.emit(Scope::Cell(cell.clone()), "cell:restarted", vec![json!(cell)]);
+        // After the event: a queue that gets its prompt while the terminal still shows the ended agent pauses itself.
+        let _ = ctx.state.change(|s| after_start(s, &cell, &answer).ok_or_else(|| "unchanged".to_string()), None, false);
     }
     Ok(outcome)
 }
@@ -542,6 +567,45 @@ mod tests {
         let r = run(deps.start_agent("gone").unwrap());
         assert_eq!((r.done, r.reason.as_deref()), (false, Some("Agent cell not found.")));
         ctx.saver.stop();
+    }
+
+    /// Both starts made here (a running agent, an exited one) carry the cell's catalog agent like the renderer's do.
+    #[test]
+    fn a_start_request_carries_the_agent_of_the_cell() {
+        let profile = json!({ "id": "claude", "cli": "claude", "args": "" });
+        let cell = json!({ "id": "w1", "profileId": "claude", "role": "worker", "agentRef": "unimux:reviewer" });
+        let request = spawn_request(&cell, "C:\\p", &profile, "resume", json!("s1"), true);
+        assert_eq!(
+            request,
+            json!({ "cellId": "w1", "cwd": "C:\\p", "profile": profile, "mode": "resume", "sessionId": "s1",
+                "sessionConfirmed": true, "cols": 100, "rows": 30, "agentRef": "unimux:reviewer" })
+        );
+        let plain = spawn_request(&json!({ "id": "w1" }), "C:\\p", &profile, "new", Value::Null, false);
+        assert!(plain["agentRef"].is_null());
+    }
+
+    #[test]
+    fn a_prompt_the_cli_did_not_take_waits_in_the_queue() {
+        let mut state = team_state("C:\\p");
+        model::update_cell(&mut state, "w1", &[("startupPrompt", Some(json!("Start with src.")))]);
+        let cell = |s: &Value| model::find(s, "w1").unwrap().2;
+        let via_queue = json!({ "ok": true, "startedWithPrompt": false, "promptViaQueue": true, "queuedPrompt": "Review.\n\nStart with src." });
+        let next = after_start(&state, "w1", &via_queue).unwrap();
+        assert_eq!(cell(&next)["promptQueue"]["items"][0]["text"], "Review.\n\nStart with src.");
+        assert!(cell(&next).get("startupPrompt").is_none());
+        // The same start again adds no second copy.
+        assert!(after_start(&next, "w1", &via_queue).is_none());
+        // Without an agent the startup prompt itself waits there.
+        let next = after_start(&state, "w1", &json!({ "ok": true, "promptViaQueue": true })).unwrap();
+        assert_eq!(cell(&next)["promptQueue"]["items"][0]["text"], "Start with src.");
+        // On the line: only the startup prompt goes.
+        let next = after_start(&state, "w1", &json!({ "ok": true, "startedWithPrompt": true })).unwrap();
+        assert!(cell(&next).get("startupPrompt").is_none() && cell(&next).get("promptQueue").is_none());
+        assert!(after_start(&state, "w1", &json!({ "ok": true, "startedWithPrompt": false })).is_none());
+        // A full queue takes nothing: the startup prompt stays for the next start.
+        let items: Vec<Value> = (0..model::QUEUE_MAX_ITEMS).map(|i| json!({ "id": format!("u{i}"), "text": "x" })).collect();
+        model::update_cell(&mut state, "w1", &[("promptQueue", Some(json!({ "items": items })))]);
+        assert!(after_start(&state, "w1", &via_queue).is_none());
     }
 
     #[test]

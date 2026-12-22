@@ -431,17 +431,6 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         None
     };
     let has_prompt = prompt_text.as_deref().is_some_and(|t| !js_trim(t).is_empty());
-    // The tasks handed over in the startup prompt count as delivered there (no second notice through the prompt queue).
-    if !resume && role.is_some() && has_prompt {
-        let handed = team::handed_over_ids(tasks, cell);
-        if !handed.is_empty() {
-            let _ = ctx.state.change(
-                |st| team::mark_startup_delivery(st, &handed).ok_or_else(|| "unchanged".to_string()),
-                None,
-                false,
-            );
-        }
-    }
     let mut files: Vec<PathBuf> = Vec::new();
     let mut initial_prompt: Option<PromptFile> = None;
     if let (true, Some(text)) = (has_prompt, &prompt_text) {
@@ -539,6 +528,19 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
             files.iter().for_each(|file| drop(std::fs::remove_file(file)));
             end_cell_mcp(ctx, cell);
             return Ok(refused(too_long_here(ctx, "8 000")));
+        }
+    }
+
+    // The tasks handed over in the startup prompt count as delivered there (no second notice through the prompt queue).
+    // Marked after the last check that can refuse this start: a refused one hands over nothing.
+    if !resume && role.is_some() && has_prompt {
+        let handed = team::handed_over_ids(tasks, cell);
+        if !handed.is_empty() {
+            let _ = ctx.state.change(
+                |st| team::mark_startup_delivery(st, &handed).ok_or_else(|| "unchanged".to_string()),
+                None,
+                false,
+            );
         }
     }
 
