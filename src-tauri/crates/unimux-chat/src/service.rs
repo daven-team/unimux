@@ -71,6 +71,11 @@ pub trait ChatDeps: Send + Sync {
     fn account_home(&self, provider: &ProviderId) -> Option<PathBuf>;
     fn issue_mcp(&self, thread: &ThreadId, client: McpClientKind) -> McpGrant;
     fn revoke_mcp(&self, thread: &ThreadId);
+    /// The user's own MCP servers for a session of `agent_ref` in the project (`user_mcp::to_grant_json`, so with the values
+    /// of their secrets); they join the servers of its grant.
+    fn mcp_servers_for(&self, _project_id: &str, _agent_ref: &str, _client: McpClientKind) -> Vec<serde_json::Value> {
+        Vec::new()
+    }
     /// How the agent starts; `None` for one that does not exist or is broken.
     fn agent_spec(&self, agent_ref: &str, project_id: &str) -> Option<AgentLaunchSpec>;
     /// The usage ledger, `None` while it is off. Called from the thread actors, so the sink must not block.

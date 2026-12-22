@@ -1,0 +1,33 @@
+/* The MCP servers page and its dialogs: layout only, the looks come from the primitives in ui/. */
+.catalog-mcp-page { display: flex; flex: none; flex-direction: column; gap: var(--space-6); box-sizing: border-box; width: 100%; max-width: 860px; margin: 0 auto; padding: var(--space-7) var(--space-8); color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); }
+.catalog-mcp-title { margin: 0; font-size: var(--text-2xl); font-weight: var(--weight-semibold); line-height: 1.3; }
+.catalog-mcp { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; max-width: 800px; font-family: var(--font-ui); }
+.catalog-mcp-page > .catalog-mcp { max-width: none; }
+.catalog-mcp-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4) var(--space-6); }
+.catalog-mcp-head > .catalog-mcp-note { flex: 1 1 260px; }
+.catalog-mcp-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+
+/* The switch of a row is a state, not a shortcut: it shows without hovering the row. */
+.catalog-mcp-server > .ui-item-actions { gap: var(--space-4); opacity: 1; }
+
+.catalog-mcp-note { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
+.catalog-mcp-label { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.catalog-mcp-mono { font-family: var(--font-mono); overflow-wrap: anywhere; }
+.catalog-mcp-row-error { margin-top: var(--space-1); color: var(--status-danger); font-size: var(--text-xs); }
+.catalog-mcp-remove { margin-right: auto; }
+
+.catalog-mcp-form { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; }
+.catalog-mcp-form > .ui-segmented { align-self: flex-start; }
+.catalog-mcp-part { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.catalog-mcp-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; align-items: center; gap: var(--space-3); }
+.catalog-mcp-output { max-height: 160px; margin: 0; overflow: auto; font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+
+.catalog-mcp-scopes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: var(--space-5); }
+.catalog-mcp-scope { min-width: 0; margin: 0; padding: 0; border: 0; }
+.catalog-mcp-scope > legend { padding: 0 0 var(--space-3); color: var(--text-secondary); font-size: var(--text-xs); }
+/* Room for the focus ring of the boxes at the edge of the scroller. */
+.catalog-mcp-scope-list { display: flex; flex-direction: column; gap: var(--space-3); max-height: 168px; padding: var(--space-1); overflow-y: auto; overflow-wrap: anywhere; }
+
+.catalog-mcp-found { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.catalog-mcp-found-text { display: flex; flex-direction: column; gap: var(--space-1); padding-left: var(--space-8); color: var(--text-secondary); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.catalog-mcp-found-text > code { font-family: var(--font-mono); font-size: var(--text-xs); user-select: text; }

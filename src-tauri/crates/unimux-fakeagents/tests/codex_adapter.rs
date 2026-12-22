@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use unimux_chat::testing::{FakeDeps, input, pid};
+use unimux_chat::testing::{FakeDeps, input, pid, user_server};
 use unimux_chat::{
     AdapterContext, AdapterFactory, ApprovalDecision, ApprovalRequest, ChatDeps, ChatService, ChatWireBatch, DefaultAdapters,
     EventSink, FailKind, HostPools, PermissionLevel, RequestId, SendMode, SessionSpec, SessionStarted, StartThreadRequest,
@@ -215,6 +215,29 @@ async fn two_threads_share_one_app_server() {
     }
     assert_eq!((&starts[0]["approvalPolicy"], &starts[0]["sandbox"]), (&json!("on-request"), &json!("workspace-write")));
     assert_eq!(h.params("initialize")[0]["clientInfo"]["name"], "unimux");
+}
+
+#[tokio::test]
+async fn codex_process_key_changes_with_user_servers() {
+    let h = Harness::codex("stream-text");
+    let mut threads = Vec::new();
+    // The last two share the process whose environment has their secret.
+    for (value, processes) in [(None, 1), (Some("one"), 2), (Some("two"), 3), (Some("two"), 3)] {
+        let server = value.map(|value| {
+            let mut server = user_server();
+            server["secretValues"][0]["value"] = value.into();
+            server
+        });
+        h.deps.set_user_servers(server.into_iter().collect());
+        let t = h.thread().await;
+        h.say(&t, "x").await;
+        assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
+        assert_eq!(h.processes(), processes, "{value:?}");
+        threads.push(t);
+    }
+    let starts = h.params("thread/start");
+    assert_eq!(starts[0]["config"]["mcp_servers.gh.command"], json!(null));
+    assert_eq!(starts[1]["config"]["mcp_servers.gh.env_vars"], json!(["GH_TOKEN"]));
 }
 
 #[tokio::test]

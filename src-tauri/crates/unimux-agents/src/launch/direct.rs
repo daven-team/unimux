@@ -20,7 +20,7 @@ use unimux_core::utf16::{is_js_space_char, js_trim};
 
 use super::{
     LaunchOptions, MCP_TOOL_TIMEOUT_SEC, Profile, PromptFile, Shell, agent_too_long, codex_instructions, provider_descriptor,
-    provider_tui_argv, squeeze_js_space, strip_model_flags, system_text, truthy, valid_model,
+    provider_tui_argv, squeeze_js_space, strip_model_flags, system_text, truthy, user_mcp, valid_model,
 };
 use crate::hooks::codex::codex_hook_overrides;
 
@@ -131,6 +131,15 @@ pub fn cli_args(profile: &Profile, opts: &LaunchOptions) -> Option<Vec<String>> 
                 }
                 push("-c");
                 push(&format!("mcp_servers.unimux.tool_timeout_sec={MCP_TOOL_TIMEOUT_SEC}"));
+            }
+            if let Some(mcp) = &opts.mcp {
+                // cmd: as typed, unless a server cannot be typed there (then only a native program can take them all).
+                let typed = user_mcp::typed_codex_overrides(&mcp.codex_user_overrides, shell);
+                let list = if shell == Shell::Cmd && typed.1.is_empty() { &typed.0 } else { &mcp.codex_user_overrides };
+                for o in list {
+                    push("-c");
+                    push(o);
+                }
             }
             if !system.is_empty() {
                 push("-c");

@@ -14,7 +14,7 @@ use std::time::Duration;
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use parking_lot::Mutex;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::process::{ChildStdin, ChildStdout};
 use tokio::sync::{mpsc, watch};
@@ -124,14 +124,15 @@ pub fn claude_argv(spec: &SessionSpec, files: &ThreadFiles, session: &ClaudeSess
     argv
 }
 
-/// The `--mcp-config` file: the user's servers and, while it listens, unimux with the token of the thread. `timeout_ms` is how
-/// long the CLI waits for a tool, so for the user's answer.
+/// The `--mcp-config` file: unimux with the token of the thread (while it listens), then the user's servers. `timeout_ms` is
+/// how long the CLI waits for a tool, so for the user's answer.
 pub fn claude_mcp_config(grant: &McpGrant, timeout_ms: u64) -> String {
-    let mut servers = mcp_inject::claude_entries(&grant.servers);
+    let mut servers = Map::new();
     if has_unimux(grant) {
         let headers = json!({ "Authorization": format!("Bearer {}", grant.token) });
         servers.insert("unimux".into(), json!({ "type": "http", "url": grant.url, "headers": headers, "timeout": timeout_ms }));
     }
+    servers.extend(mcp_inject::claude_entries(&grant.servers));
     json!({ "mcpServers": servers }).to_string()
 }
 
@@ -556,6 +557,21 @@ mod tests {
         assert_eq!(cfg["mcpServers"]["unimux"]["type"], "http");
         let argv = claude_argv(&spec("t1"), &files_for("t1"), &ClaudeSession::New("s".into()));
         assert!(!argv.iter().any(|a| a.contains("tok-123")));
+    }
+
+    #[test]
+    fn claude_mcp_config_includes_user_servers() {
+        let mut spec = spec("t1");
+        spec.mcp.servers = vec![crate::testing::user_server()];
+        let text = claude_mcp_config(&spec.mcp, 1);
+        let servers = serde_json::from_str::<Value>(&text).unwrap()["mcpServers"].take();
+        assert_eq!(servers.as_object().unwrap().keys().collect::<Vec<_>>(), ["unimux", "gh"]);
+        assert_eq!(servers["gh"]["env"], json!({ "LOG": "1", "GH_TOKEN": "${GH_TOKEN}" }));
+        assert!(!text.contains("s3cr3t"));
+        // Also while unimux's own server does not listen.
+        spec.mcp.url.clear();
+        let argv = claude_argv(&spec, &files_for("t1"), &ClaudeSession::New("s".into()));
+        assert!(argv.iter().any(|a| a == "--mcp-config"));
     }
 
     #[test]

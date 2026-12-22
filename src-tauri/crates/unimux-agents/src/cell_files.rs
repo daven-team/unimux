@@ -54,11 +54,12 @@ impl Kind {
 }
 
 /// The cell a file in one of the folders belongs to, or None for anything else (never touched) (`cellOfFile`):
-/// `claude-<cell>.json`, `<cell>.json`, `<cell>.txt` with a `[\w-]{1,64}` cell id.
+/// `claude-<cell>.json`, `<cell>.json`, `<cell>.txt` with a `[\w-]{1,64}` cell id. 1.3.0: `mcp/vault.json` holds the secrets
+/// of the user's MCP servers and belongs to no cell.
 pub fn cell_of_file(kind: Kind, name: &str) -> Option<&str> {
     let id = match kind {
         Kind::Hooks => name.strip_prefix("claude-")?.strip_suffix(".json")?,
-        Kind::Mcp => name.strip_suffix(".json")?,
+        Kind::Mcp => name.strip_suffix(".json").filter(|id| *id != "vault")?,
         Kind::Prompts => name.strip_suffix(".txt")?,
     };
     is_cell_id(id).then_some(id)
@@ -219,6 +220,7 @@ mod tests {
         assert_eq!(cell_of_file(Kind::Hooks, "claude-abc_1.json"), Some("abc_1"));
         assert_eq!(cell_of_file(Kind::Hooks, "hook-debug.log"), None);
         assert_eq!(cell_of_file(Kind::Mcp, "abc.json"), Some("abc"));
+        assert_eq!(cell_of_file(Kind::Mcp, "vault.json"), None);
         assert_eq!(cell_of_file(Kind::Prompts, "abc.txt"), Some("abc"));
         assert_eq!(cell_of_file(Kind::Prompts, "..\\evil.txt"), None);
     }

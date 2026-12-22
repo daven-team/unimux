@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 314,
-  "invokeMethods": 265,
+  "methods": 318,
+  "invokeMethods": 269,
   "sendMethods": 46,
   "syncMembers": 3,
-  "channels": 281,
-  "invokeChannels": 235,
+  "channels": 285,
+  "invokeChannels": 239,
   "sendChannels": 46,
   "events": 58
  },
@@ -1289,6 +1289,34 @@
    "domain": "mcp",
    "methods": [
     "mcpApp.answerSecret"
+   ]
+  },
+  "mcpServers:import": {
+   "kind": "invoke",
+   "domain": "mcp_servers",
+   "methods": [
+    "mcpServers.importPreview"
+   ]
+  },
+  "mcpServers:secret:names": {
+   "kind": "invoke",
+   "domain": "mcp_servers",
+   "methods": [
+    "mcpServers.secretNames"
+   ]
+  },
+  "mcpServers:secret:set": {
+   "kind": "invoke",
+   "domain": "mcp_servers",
+   "methods": [
+    "mcpServers.setSecret"
+   ]
+  },
+  "mcpServers:test": {
+   "kind": "invoke",
+   "domain": "mcp_servers",
+   "methods": [
+    "mcpServers.test"
    ]
   },
   "monitor:kill": {
@@ -3744,6 +3772,86 @@
    ],
    "returns": "Promise<CatalogResult<{}>>",
    "call": "t.invoke('skills:mirror', skillRef, provider, choice)"
+  },
+  {
+   "path": "mcpServers.test",
+   "kind": "invoke",
+   "channel": "mcpServers:test",
+   "domain": "mcp_servers",
+   "params": [
+    {
+     "name": "def",
+     "type": "McpServerDef",
+     "optional": false
+    },
+    {
+     "name": "secrets",
+     "type": "{ name: string; value: string }[]",
+     "optional": true
+    }
+   ],
+   "returns": "Promise<McpServerTestResult>",
+   "call": "t.invoke('mcpServers:test', def, secrets)"
+  },
+  {
+   "path": "mcpServers.importPreview",
+   "kind": "invoke",
+   "channel": "mcpServers:import",
+   "domain": "mcp_servers",
+   "params": [
+    {
+     "name": "source",
+     "type": "'claudeUser' | 'project' | 'codex'",
+     "optional": false
+    },
+    {
+     "name": "projectId",
+     "type": "string",
+     "optional": true
+    }
+   ],
+   "returns": "Promise<McpServerDef[]>",
+   "call": "t.invoke('mcpServers:import', source, projectId)"
+  },
+  {
+   "path": "mcpServers.setSecret",
+   "kind": "invoke",
+   "channel": "mcpServers:secret:set",
+   "domain": "mcp_servers",
+   "params": [
+    {
+     "name": "serverId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "name",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "value",
+     "type": "string | null",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ ok: boolean }>",
+   "call": "t.invoke('mcpServers:secret:set', serverId, name, value)"
+  },
+  {
+   "path": "mcpServers.secretNames",
+   "kind": "invoke",
+   "channel": "mcpServers:secret:names",
+   "domain": "mcp_servers",
+   "params": [
+    {
+     "name": "serverId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<string[]>",
+   "call": "t.invoke('mcpServers:secret:names', serverId)"
   },
   {
    "path": "providers.list",

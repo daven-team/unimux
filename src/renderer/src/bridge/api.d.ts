@@ -31,6 +31,7 @@ import type { FeatureFlags } from '../../../shared/features';
 import type { DashboardApi } from '../../../shared/dashboard';
 import type { CatalogApi } from '../../../shared/catalog';
 import type { SkillsApi } from '../../../shared/skills';
+import type { McpServersApi } from '../../../shared/mcpServers';
 import type { LedgerApi, LedgerChange } from '../../../shared/usageLedger';
 import type { ChatApi, ThreadsChange } from '../../../shared/chat';
 import type { LimitWindow } from '../../../shared/usage';
@@ -455,6 +456,10 @@ export interface McApi {
   skills: SkillsApi;
   /** Skills may have changed (also outside unimux); read them again with `skills.list`. */
   on(channel: 'skills:changed', cb: () => void): () => void;
+
+  // ---- mcpServers (1.3.0) ----
+  /** The user's own MCP servers: test, import and secrets. */
+  mcpServers: McpServersApi;
 }
 
 declare global {

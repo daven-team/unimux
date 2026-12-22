@@ -189,6 +189,7 @@ minisign = "0.10.0"
 agent-client-protocol = "=5.9.0"
 serde_yaml_ng = "0.10.0" # AD-1.1: agent frontmatter
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] } # OR-3.1: time zones of schedules (the bundled database, the same on every system)
+toml = "0.9" # AD-3.3: Codex config.toml import
 
 # G7: regress with V8's Annex B case-insensitive classes and other fixes (vendor/regress/Cargo.toml lists the patches).
 [patch.crates-io]

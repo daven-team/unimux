@@ -154,7 +154,12 @@ fn claude_gets_its_prompt_first_and_the_paths_unquoted() {
     let opts = LaunchOptions {
         session_id: Some("6f1c2b8e-1d2a".into()),
         claude_settings_path: Some("C:\\Users\\Jan Kowalski\\hooks\\claude-c1.json".into()),
-        mcp: Some(McpLaunch { url: "u".into(), token_env: None, claude_config_path: Some("C:\\d\\mcp\\c1.json".into()) }),
+        mcp: Some(McpLaunch {
+            url: "u".into(),
+            token_env: None,
+            claude_config_path: Some("C:\\d\\mcp\\c1.json".into()),
+            ..Default::default()
+        }),
         initial_prompt: Some(prompt("Fix the \"bug\"\nin main.ts  now")),
         system_prompt: Some("rules: don't wait".into()),
         model: Some("opus".into()),
@@ -195,7 +200,7 @@ fn codex_gets_its_overrides_and_the_prompt_last() {
         mcp: Some(McpLaunch {
             url: "http://127.0.0.1:43210/mcp".into(),
             token_env: Some("UNIMUX_MCP_TOKEN".into()),
-            claude_config_path: None,
+            ..Default::default()
         }),
         resume_prompt: Some(prompt("next task")),
         ..Default::default()

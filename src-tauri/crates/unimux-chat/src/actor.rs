@@ -21,6 +21,7 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
+use unimux_agents::launch::user_mcp;
 use unimux_core::usage::{TurnActivity, UsageObservation};
 use unimux_mcp::catalog::McpClientKind;
 use unimux_providers::AgentTransport;
@@ -918,9 +919,17 @@ impl Actor {
             let message = format!("{} live sessions are running", e.message);
             return Err(self.refuse(ChatErrorCode::CapReached, message, notices::CAP_REACHED, &[("count", e.message)]));
         }
-        let mcp = deps.issue_mcp(&self.thread, client_kind(transport));
+        let client = client_kind(transport);
+        let mut mcp = deps.issue_mcp(&self.thread, client);
+        let user_servers = deps.mcp_servers_for(&thread.project_id, &thread.agent_ref, client);
+        let user_secrets = user_mcp::process_env(&user_mcp::from_grant_json(&user_servers));
+        mcp.servers.extend(user_servers);
         let mut secrets: Vec<String> =
-            env.iter().map(|(_, v)| v.clone()).filter(|v| v.chars().count() >= MIN_SECRET_CHARS).collect();
+            env.iter().chain(&user_secrets).map(|(_, v)| v.clone()).filter(|v| v.chars().count() >= MIN_SECRET_CHARS).collect();
+        // An ACP agent gets the values inside `session/new`: its process does not need them.
+        if client != McpClientKind::Acp {
+            env.extend(user_secrets);
+        }
         secrets.push(mcp.token.clone());
         let diag_binary = binary.clone();
         self.shared.diag(&self.thread, |d| {

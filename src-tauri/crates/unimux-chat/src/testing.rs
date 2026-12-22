@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 use parking_lot::Mutex;
+use serde_json::json;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use unimux_core::usage::{UsageObservation, UsageSink};
@@ -63,6 +64,15 @@ impl SessionClaims for MemoryClaims {
     }
 }
 
+/// A stdio server `gh` of the user's own with the secret `GH_TOKEN` = `s3cr3t` (an item of `McpGrant::servers`).
+pub fn user_server() -> serde_json::Value {
+    let def = json!({
+        "id": "s1", "name": "gh", "transport": "stdio", "command": "npx", "args": ["-y", "gh-mcp"],
+        "env": [{ "name": "LOG", "value": "1" }], "secretEnv": ["GH_TOKEN"], "enabled": true, "scope": {},
+    });
+    json!({ "def": def, "secretValues": [{ "name": "GH_TOKEN", "value": "s3cr3t" }] })
+}
+
 /// Makes the MCP grant of a thread.
 pub type McpIssuer = Box<dyn Fn(&ThreadId) -> McpGrant + Send>;
 
@@ -85,6 +95,7 @@ pub struct FakeDeps {
     usage_sink: Option<Arc<dyn UsageSink>>,
     estimate: Mutex<Option<f64>>,
     agents: Mutex<Vec<AgentLaunchSpec>>,
+    user_servers: Mutex<Vec<serde_json::Value>>,
     /// Threads whose MCP token was revoked.
     pub revoked: Mutex<Vec<String>>,
 }
@@ -109,6 +120,7 @@ impl Default for FakeDeps {
             usage_sink: None,
             estimate: Mutex::new(None),
             agents: Mutex::new(Vec::new()),
+            user_servers: Mutex::default(),
             revoked: Mutex::new(Vec::new()),
         }
     }
@@ -193,6 +205,11 @@ impl FakeDeps {
         *self.estimate.lock() = usd;
     }
 
+    /// The user's own MCP servers of every session that starts from now on.
+    pub fn set_user_servers(&self, servers: Vec<serde_json::Value>) {
+        *self.user_servers.lock() = servers;
+    }
+
     /// Moves the clock forward without moving tokio time.
     pub fn advance_clock(&self, ms: i64) {
         self.offset_ms.fetch_add(ms, Ordering::Relaxed);
@@ -225,6 +242,10 @@ impl ChatDeps for FakeDeps {
             return issue(thread);
         }
         McpGrant { url: "http://127.0.0.1:1/mcp".into(), token: format!("token-{thread}"), servers: Vec::new() }
+    }
+
+    fn mcp_servers_for(&self, _project_id: &str, _agent_ref: &str, _client: McpClientKind) -> Vec<serde_json::Value> {
+        self.user_servers.lock().clone()
     }
 
     fn revoke_mcp(&self, thread: &ThreadId) {

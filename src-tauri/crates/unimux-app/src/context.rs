@@ -158,6 +158,8 @@ pub struct AppContext {
     pub dashboard: OnceLock<Arc<crate::dashboard::DashboardService>>,
     /// 1.3.0 (plan 09): the agent definitions and skills, made on first use (`catalog_wiring::ensure_catalog`).
     pub catalog: OnceLock<Arc<unimux_catalog::CatalogStore>>,
+    /// 1.3.0 (plan 09): the secrets of the user's own MCP servers, made on first use (`mcp_servers::ensure`).
+    pub mcp_servers: OnceLock<Arc<crate::mcp_servers::McpServersService>>,
 }
 
 impl AppContext {
@@ -295,6 +297,7 @@ impl AppContext {
             ownership: Arc::default(),
             dashboard: OnceLock::new(),
             catalog: OnceLock::new(),
+            mcp_servers: OnceLock::new(),
         })
     }
 

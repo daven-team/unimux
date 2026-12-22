@@ -165,6 +165,11 @@ impl SecretVault {
         Ok(())
     }
 
+    /// Everyone who has a secret, sorted.
+    pub fn owners(&self) -> Vec<String> {
+        self.file.lock().owners.keys().cloned().collect()
+    }
+
     /// The names `owner` has, sorted; never the values.
     pub fn names(&self, owner: &str) -> Vec<String> {
         self.file.lock().owners.get(owner).map(|names| names.keys().cloned().collect()).unwrap_or_default()

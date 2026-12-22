@@ -24,6 +24,27 @@ export interface McpServerDef {
   scope: { projects?: string[]; agents?: string[]; profiles?: string[] };
 }
 
+/** What a test of a server found: the names of its tools, or why it failed (a Polish message key, or the server's own words). */
+export type McpServerTestResult = { ok: true; tools: string[]; ms: number } | { ok: false; error: string; stderrTail?: string };
+
+/** window.mc.mcpServers (contract 7.6). The definitions themselves are saved through state edits of `settings.mcpServers`. */
+export interface McpServersApi {
+  /**
+   * Starts the server (or connects to it) and lists its tools, for at most 15 s. `secrets` are the values typed in the form:
+   * they are used for this test only and never stored; the saved ones fill in the rest.
+   */
+  test(def: McpServerDef, secrets?: { name: string; value: string }[]): Promise<McpServerTestResult>;
+  /**
+   * The servers of the user's Claude Code, of a project's `.mcp.json` or of Codex, turned off and without a single value: the
+   * names to ask for are in `secretEnv`. Only reads the files.
+   */
+  importPreview(source: 'claudeUser' | 'project' | 'codex', projectId?: string): Promise<McpServerDef[]>;
+  /** Saves a secret of a server that is in the settings; null removes it. */
+  setSecret(serverId: string, name: string, value: string | null): Promise<{ ok: boolean }>;
+  /** The names of the server's saved secrets. */
+  secretNames(serverId: string): Promise<string[]>;
+}
+
 /** What a session asks for: its project, agent definition and profile, and the servers its agent definition names. */
 export interface McpScopeQuery {
   projectId: string | null;
@@ -43,12 +64,12 @@ export const RESERVED_ENV_NAMES: readonly string[] = [
   'PATH', 'HOME', 'USERPROFILE', 'NODE_OPTIONS', 'UNIMUX_MCP_TOKEN', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT',
 ];
 
-/** Server ids and names. */
-const TOKEN = /^[A-Za-z0-9_-]{1,64}$/;
+/** Server names, and ids. */
+export const MCP_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
-const HEADER = /^[A-Za-z0-9-]{1,64}$/;
-const HTTP_URL = /^https?:\/\//;
-const MAX_SERVERS = 50;
+export const MCP_HEADER = /^[A-Za-z0-9-]{1,64}$/;
+export const MCP_URL = /^https?:\/\//;
+export const MAX_SERVERS = 50;
 /** The most args, env variables, secret names and headers of one server. */
 const MAX_ITEMS = 64;
 const MAX_ARG = 4096;
@@ -60,13 +81,14 @@ const MAX_SCOPE_ITEM = 200;
 const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const listOf = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const isText = (v: unknown, min: number, max: number): v is string => typeof v === 'string' && v.length >= min && v.length <= max;
-const isEnvName = (v: unknown): v is string => typeof v === 'string' && ENV_NAME.test(v) && !RESERVED_ENV_NAMES.includes(v.toUpperCase());
+/** A variable a server definition may set. */
+export const isMcpEnvName = (v: unknown): v is string => typeof v === 'string' && ENV_NAME.test(v) && !RESERVED_ENV_NAMES.includes(v.toUpperCase());
 
 /** The last value of a repeated name wins and the name keeps its first place, like the provider env lists. */
 function normalizeEnv(v: unknown): { name: string; value: string }[] {
   const env = new Map<string, string>();
   for (const item of listOf(v)) {
-    if (isPlainObject(item) && isEnvName(item.name) && isText(item.value, 0, MAX_ENV_VALUE)) env.set(item.name, item.value);
+    if (isPlainObject(item) && isMcpEnvName(item.name) && isText(item.value, 0, MAX_ENV_VALUE)) env.set(item.name, item.value);
   }
   return [...env].slice(0, MAX_ITEMS).map(([name, value]) => ({ name, value }));
 }
@@ -74,24 +96,24 @@ function normalizeEnv(v: unknown): { name: string; value: string }[] {
 function normalizeServer(raw: unknown): McpServerDef | undefined {
   if (!isPlainObject(raw)) return undefined;
   const { id, name, transport, command, url } = raw;
-  if (typeof id !== 'string' || !TOKEN.test(id)) return undefined;
-  if (typeof name !== 'string' || !TOKEN.test(name) || name.toLowerCase() === RESERVED_MCP_NAME) return undefined;
+  if (typeof id !== 'string' || !MCP_NAME.test(id)) return undefined;
+  if (typeof name !== 'string' || !MCP_NAME.test(name) || name.toLowerCase() === RESERVED_MCP_NAME) return undefined;
 
   let target: Pick<McpServerDef, 'transport' | 'command' | 'args' | 'url'>;
   if (transport === 'stdio' && isText(command, 1, MAX_ARG)) {
     const args = listOf(raw.args).filter((a): a is string => isText(a, 0, MAX_ARG)).slice(0, MAX_ITEMS);
     target = { transport, command, ...(args.length ? { args } : {}) };
-  } else if (transport === 'http' && isText(url, 1, MAX_URL) && HTTP_URL.test(url)) {
+  } else if (transport === 'http' && isText(url, 1, MAX_URL) && MCP_URL.test(url)) {
     target = { transport, url };
   } else return undefined;
 
   const env = normalizeEnv(raw.env);
-  const secretEnv = [...new Set(listOf(raw.secretEnv).filter(isEnvName))].slice(0, MAX_ITEMS);
+  const secretEnv = [...new Set(listOf(raw.secretEnv).filter(isMcpEnvName))].slice(0, MAX_ITEMS);
   const known = new Set([...env.map((e) => e.name), ...secretEnv]);
   const headersFromEnv: { header: string; env: string }[] = [];
   for (const item of listOf(raw.headersFromEnv)) {
     if (headersFromEnv.length >= MAX_ITEMS) break;
-    if (!isPlainObject(item) || typeof item.header !== 'string' || !HEADER.test(item.header)) continue;
+    if (!isPlainObject(item) || typeof item.header !== 'string' || !MCP_HEADER.test(item.header)) continue;
     if (typeof item.env === 'string' && known.has(item.env)) headersFromEnv.push({ header: item.header, env: item.env });
   }
   const scope: McpServerDef['scope'] = {};

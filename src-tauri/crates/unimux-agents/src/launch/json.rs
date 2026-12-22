@@ -32,6 +32,7 @@ pub fn options(v: &Value) -> LaunchOptions {
             url: s(m, "url").unwrap_or_default(),
             token_env: s(m, "tokenEnv"),
             claude_config_path: s(m, "claudeConfigPath"),
+            codex_user_overrides: Vec::new(),
         }),
         initial_prompt: prompt(v, "initialPrompt"),
         resume_prompt: prompt(v, "resumePrompt"),

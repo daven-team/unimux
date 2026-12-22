@@ -16,6 +16,7 @@ use futures::FutureExt;
 use futures::future::BoxFuture;
 use serde_json::Value;
 use tokio::runtime::{Handle, RuntimeFlavor};
+use unimux_agents::launch::user_mcp::to_grant_json;
 use unimux_chat::acp::signin;
 use unimux_chat::claude::approval::not_running;
 use unimux_chat::{AgentLaunchSpec, AgentModeSettings, ChatDeps, ChatService, McpGrant, SessionClaims, ThreadId};
@@ -293,6 +294,11 @@ impl ChatDeps for AppChatDeps {
         if let Some(server) = crate::commands::mcp::server() {
             server.revoke_cell(&thread_key(&thread.0));
         }
+    }
+
+    fn mcp_servers_for(&self, project_id: &str, agent_ref: &str, _client: McpClientKind) -> Vec<Value> {
+        let Some(ctx) = self.ctx.upgrade() else { return Vec::new() };
+        to_grant_json(&blocking(|| crate::mcp_servers::for_session(&ctx, Some(project_id), Some(agent_ref), None)))
     }
 
     /// The agent as the catalog has it, built-in ones included.

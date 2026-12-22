@@ -28,6 +28,7 @@ mod lifecycle;
 mod mac_chrome;
 mod mcp_app;
 mod mcp_bridge;
+mod mcp_servers;
 mod open_files;
 mod port_message;
 mod providers;
