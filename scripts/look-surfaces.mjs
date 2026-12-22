@@ -137,8 +137,8 @@ export async function navigate(page, query) {
 }
 
 /**
- * Opens the main app window (not the gallery), closes the palette, the tab switcher and the dialogs an earlier surface left open, and
- * waits for the seeded grid's cells.
+ * Opens the main app window (not the gallery), closes the palette, the tab switcher and the dialogs an earlier surface left open, puts
+ * the grid in front of a file tab and waits for the seeded grid's cells.
  */
 export async function openApp(page) {
   await navigate(page, '');
@@ -146,6 +146,7 @@ export async function openApp(page) {
   await page.evaluate(`(() => {
     if (document.querySelector(${js(tid('dialog-tab-switcher'))})) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
     window.__mc.useStore.getState().setUi({ palette: false, modal: null, dialog: null, install: null });
+    window.__mc.useFileStore.setState({ activeFileId: null });
     return true;
   })()`);
   await waitFor(page, `!document.querySelector(${js(tidStart('dialog-'))})`, 10000, 'no overlay');
@@ -252,6 +253,53 @@ async function openFindBar(page) {
   await page.evaluate(`(document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'F', code: 'KeyF', shiftKey: true, ctrlKey: ${!mac}, metaKey: ${mac}, bubbles: true, cancelable: true })), true)`);
   await waitFor(page, `!!document.querySelector(${js(tid('find-widget'))})`, 10000, 'the find bar');
 }
+
+/** The files of the Files, editor, preview and find surfaces, in a folder of the scratch repo that Git leaves out (no change marks). */
+const LOOK_FILES = Object.freeze({
+  'catalog.ts': [
+    '// A small catalog for the palette check.',
+    'export interface Product { id: number; name: string; tags?: string[] }',
+    '',
+    'const LIMIT = 20;',
+    '',
+    'export function findProducts(items: Product[], query: string): Product[] {',
+    "  const pattern = new RegExp(query, 'i');",
+    '  return items.filter((item) => pattern.test(item.name) && item.id !== null).slice(0, LIMIT);',
+    '}',
+    '',
+  ].join('\n'),
+  'guide.md': [
+    '# Guide', '', 'A page with every **Markdown** element, some `inline code` and a [link](https://example.com).', '',
+    '## Steps', '', '- [x] Read the guide', '- [ ] Change the *catalog*', '', '1. First', '2. Second', '',
+    '### Notes', '', '> A quote with [another link](catalog.ts).', '',
+    '```ts', 'const LIMIT = 20; // products', '```', '',
+    '| Name | Count |', '| :--- | ---: |', '| One | 1 |', '| Two | 2 |', '', '---', '',
+    '<details open><summary>More</summary>The rest of the page.</details>', '',
+  ].join('\n'),
+});
+
+/** Writes LOOK_FILES into `look-files/` of the scratch project and keeps the folder out of its Git status. */
+function seedFiles(ctx) {
+  const dir = join(ctx.project, 'look-files');
+  mkdirSync(dir, { recursive: true });
+  for (const [name, text] of Object.entries(LOOK_FILES)) writeFileSync(join(dir, name), text);
+  const info = join(ctx.project, '.git', 'info');
+  mkdirSync(info, { recursive: true });
+  writeFileSync(join(info, 'exclude'), 'look-files/\n');
+}
+
+/** Opens one of LOOK_FILES in a file tab and waits for `selector` inside it. */
+async function openLookFile(page, ctx, name, selector) {
+  seedFiles(ctx);
+  await openApp(page);
+  await page.evaluate(`window.__mc.files.openFile('look', ${js(`look-files/${name}`)}).then(() => true)`);
+  await waitFor(page, `!!document.querySelector(${js(`${tid('file-editor')} ${selector}`)})`, 20000, `the tab of ${name}`);
+  await settle(page);
+  await sleep(200); // The chosen segment's colours have a short transition.
+}
+
+/** What may paint other colours in the file surfaces: the file-type marks (theme/brandColors.ts) and the luminance of SVG masks. */
+const FILE_MARKS = ['.file-type-icon', 'mask'];
 
 /** @type {Array<{ id: string; root: string; open(page: any, ctx: any): Promise<void>; check?(page: any): Promise<string[]>; allow?: string[] }>} */
 export const SURFACES = [
@@ -598,5 +646,120 @@ export const SURFACES = [
       await settle(page);
       return out;
     },
+  },
+  {
+    // Plan 02 DS-6.2: the Files panel on the sidebar surface with an open folder. The project icon shows the user's own colour.
+    id: 'files',
+    root: tid('files-view'),
+    allow: ['.picon', ...FILE_MARKS],
+    async open(page, ctx) {
+      seedFiles(ctx);
+      await openApp(page);
+      const tile = tid('rail-tile-files');
+      if (!await page.evaluate(`document.querySelector(${js(tile)})?.getAttribute('aria-selected') === 'true' && !window.__mc.useStore.getState().s.sidebarCollapsed`)) {
+        await page.evaluate(`(document.querySelector(${js(tile)}).click(), true)`);
+      }
+      const folder = tid('explorer-row-look-files');
+      await waitFor(page, `!!document.querySelector(${js(folder)})`, 20000, 'the folder in the Files panel');
+      if (!await page.evaluate(`document.querySelector(${js(folder)}).getAttribute('aria-expanded') === 'true'`)) await page.evaluate(`(document.querySelector(${js(folder)}).click(), true)`);
+      await waitFor(page, `!!document.querySelector(${js(tid('explorer-row-look-files/catalog.ts'))})`, 20000, 'the files of the folder');
+      await settle(page);
+    },
+    async check(page) {
+      return page.evaluate(`(() => {
+        ${TOKEN_PROBE}
+        const out = [];
+        const row = document.querySelector(${js(tid('explorer-row-look-files'))});
+        const fill = getComputedStyle(row).backgroundColor;
+        if (fill !== token('--accent-soft')) out.push('the selected folder is ' + fill + ', not --accent-soft');
+        for (const name of document.querySelectorAll(${js(`${tid('files-view')} ${tid('explorer-name')}`)})) {
+          const height = name.getBoundingClientRect().height, text = parseFloat(getComputedStyle(name).fontSize);
+          if (height < text * 1.3) out.push(name.textContent + ' is cut off at ' + height + 'px');
+        }
+        return out;
+      })()`);
+    },
+  },
+  {
+    // Plan 02 DS-6.2: a code file in its tab: toolbar and editor on the card surface, the highlighting in the syntax colours.
+    id: 'file-editor',
+    root: tid('file-editor'),
+    allow: FILE_MARKS,
+    async open(page, ctx) {
+      await openLookFile(page, ctx, 'catalog.ts', '.cm-line span');
+    },
+    async check(page) {
+      return page.evaluate(`(() => {
+        ${TOKEN_PROBE}
+        const out = [];
+        const tab = document.querySelector(${js(tid('file-editor'))});
+        const editor = tab.querySelector('.cm-editor');
+        if (getComputedStyle(editor).backgroundColor !== token('--surface-card')) out.push('the editor is ' + getComputedStyle(editor).backgroundColor + ', not --surface-card');
+        const colours = new Set([...tab.querySelectorAll('.cm-line span')].map((el) => getComputedStyle(el).color));
+        for (const name of ['--syntax-keyword', '--syntax-string', '--syntax-literal', '--syntax-comment', '--syntax-type']) if (!colours.has(token(name))) out.push('no text in ' + name);
+        const bar = tab.querySelector(${js(tid('file-editor-toolbar'))});
+        const middles = [...bar.children].map((el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; });
+        if (Math.max(...middles) - Math.min(...middles) >= 1) out.push('the toolbar is not in one line');
+        return out;
+      })()`);
+    },
+  },
+  {
+    // Plan 02 DS-6.2: a file in the preview dialog.
+    id: 'file-preview',
+    root: tid('dialog-file-preview'),
+    allow: FILE_MARKS,
+    async open(page, ctx) {
+      seedFiles(ctx);
+      await openDialog(page, `{ modal: { kind: 'file', projectId: 'look', relativePath: 'look-files/catalog.ts' } }`, 'dialog-file-preview');
+      await waitFor(page, `!!document.querySelector(${js(tid('file-preview'))})`, 20000, 'the text of the file');
+      await settle(page);
+    },
+    check: (page) => checkDialog(page, 'dialog-file-preview', ''),
+  },
+  {
+    // Plan 02 DS-6.2: a Markdown file, which opens as its rendered preview.
+    id: 'markdown',
+    root: tid('file-editor'),
+    allow: FILE_MARKS,
+    async open(page, ctx) {
+      await openLookFile(page, ctx, 'guide.md', `${tid('markdown-preview')} table`);
+    },
+    async check(page) {
+      return page.evaluate(`(() => {
+        const out = [];
+        const article = document.querySelector(${js(tid('markdown-preview'))});
+        const size = (selector) => parseFloat(getComputedStyle(article.querySelector(selector)).fontSize);
+        const sizes = ['h1', 'h2', 'h3', 'p'].map(size);
+        if (!sizes.every((v, i) => i === 0 || v < sizes[i - 1])) out.push('the text levels are ' + sizes.join(', ') + 'px');
+        if (size('p code') >= size('p')) out.push('inline code is ' + size('p code') + 'px in text of ' + size('p') + 'px');
+        const chosen = document.querySelector(${js(`${tid('markdown-view-toggle')} [aria-checked="true"]`)});
+        if (chosen?.textContent !== 'Preview') out.push('the chosen view is ' + chosen?.textContent);
+        return out;
+      })()`);
+    },
+  },
+  {
+    // Plan 02 DS-6.2: find and replace across the project, with matches, a replacement and one toggle on.
+    id: 'find-replace',
+    root: tid('dialog-find-replace'),
+    async open(page, ctx) {
+      seedFiles(ctx);
+      await openDialog(page, `{ modal: { kind: 'search', projectId: 'look' } }`, 'dialog-find-replace');
+      const type = (selector, text) => page.evaluate(`(() => {
+        const input = document.querySelector(${js(selector)});
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${js(text)});
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        return true;
+      })()`);
+      await type(tid('find-query'), 'LIMIT');
+      await type(tid('find-replacement'), 'MAX');
+      const toggle = tid('find-toggle-case');
+      if (!await page.evaluate(`document.querySelector(${js(toggle)}).getAttribute('aria-pressed') === 'true'`)) await page.evaluate(`(document.querySelector(${js(toggle)}).click(), true)`);
+      await waitFor(page, `document.querySelectorAll(${js(tid('find-match'))}).length >= 3 && !document.querySelector(${js(tid('find-rerun'))}).disabled`, 20000, 'the matches');
+      await settle(page);
+      await sleep(200); // The toggle's fill has a short transition.
+    },
+    check: (page) => checkDialog(page, 'dialog-find-replace', 'find-query'),
   },
 ];

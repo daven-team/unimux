@@ -1,51 +1,54 @@
 /* Notes and prompts with code (1.0.6): their CodeMirror editor, highlighting and code blocks of a note preview. */
-.text-code-editor { position: relative; min-height: 0; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
-.text-code-editor:focus-within { border-color: #2b5a99; }
+.text-code-editor { position: relative; min-height: 0; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); overflow: hidden; }
+.text-code-editor:focus-within { border-color: var(--accent); }
 .text-code-editor .cm-editor { height: 100%; }
 .text-code-editor.loading { background: transparent; }
-.note-editor .text-code-editor { flex: 1; margin: 0 10px; }
+.note-editor .text-code-editor { flex: 1; margin: 0 var(--space-4); }
 
 /* Snippet variables: {{name}} and {{name:default}}. */
-.snip-var { color: #e5b77e; background: #e5b77e1c; border-radius: 3px; box-shadow: 0 0 0 1px #e5b77e2e; }
+.snip-var { color: var(--syntax-literal); background: var(--surface-active); border-radius: var(--radius-xs); box-shadow: 0 0 0 1px var(--border-subtle); }
 
 /* Static highlighting (codeHighlight.ts, the classes of @lezer/highlight's classHighlighter), the colours of the file editor. */
-.code-hl .tok-keyword { color: #c4a1ef; }
-.code-hl .tok-string { color: #a6c993; }
-.code-hl .tok-string2, .code-hl .tok-number, .code-hl .tok-bool, .code-hl .tok-atom, .code-hl .tok-literal { color: #e5b77e; }
-.code-hl .tok-comment { color: #777d72; font-style: italic; }
-.code-hl .tok-typeName, .code-hl .tok-className, .code-hl .tok-namespace { color: #80c9bb; }
-.code-hl .tok-propertyName, .code-hl .tok-variableName2, .code-hl .tok-meta { color: #a1c5e7; }
-.code-hl .tok-operator, .code-hl .tok-punctuation { color: #b9b9b9; }
-.code-hl .tok-heading { color: #d9c58f; font-weight: bold; }
-.code-hl .tok-link, .code-hl .tok-url { color: #80c9bb; text-decoration: underline; }
+.code-hl .tok-keyword { color: var(--syntax-keyword); }
+.code-hl .tok-string { color: var(--syntax-string); }
+.code-hl .tok-string2, .code-hl .tok-number, .code-hl .tok-bool, .code-hl .tok-atom, .code-hl .tok-literal { color: var(--syntax-literal); }
+.code-hl .tok-comment { color: var(--syntax-comment); font-style: italic; }
+.code-hl .tok-typeName, .code-hl .tok-className, .code-hl .tok-namespace { color: var(--syntax-type); }
+.code-hl .tok-propertyName, .code-hl .tok-variableName2, .code-hl .tok-meta { color: var(--syntax-property); }
+.code-hl .tok-operator, .code-hl .tok-punctuation { color: var(--syntax-punctuation); }
+.code-hl .tok-heading { color: var(--syntax-function); font-weight: var(--weight-semibold); }
+.code-hl .tok-link, .code-hl .tok-url { color: var(--syntax-type); text-decoration: underline; }
 .code-hl .tok-emphasis { font-style: italic; }
-.code-hl .tok-strong { font-weight: bold; }
-.code-hl .tok-invalid { color: #ef8e8e; }
+.code-hl .tok-strong { font-weight: var(--weight-semibold); }
+.code-hl .tok-invalid { color: var(--syntax-invalid); }
 
 /* The toolbar of an open note: its language and the Markdown preview toggle. */
-.note-editor-tools { display: flex; align-items: center; gap: 6px; padding: 0 10px 6px; }
-.note-editor-tools .note-language { height: 24px; min-width: 0; max-width: 150px; padding: 0 8px; font-size: 11.5px; }
-.note-editor-tools .btn.on { background: #303740; border-color: #465260; color: #eef3f9; }
-.note-preview { flex: 1; min-height: 0; margin: 0 10px; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; display: flex; flex-direction: column; }
+.note-editor-tools { display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-4) var(--space-3); }
+.note-editor-tools .note-language { height: var(--control-h-sm); min-width: 0; max-width: 150px; padding: 0 var(--space-4); font-size: var(--text-sm); }
+.note-preview { flex: 1; min-height: 0; margin: 0 var(--space-4); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); overflow: hidden; display: flex; flex-direction: column; }
 .note-preview .markdown-preview-host { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
-.note-preview .markdown-preview { padding: 14px 16px 40px; font-size: 13px; line-height: 1.65; }
-.note-preview .markdown-preview h1 { font-size: 1.6em; }
-.note-preview .markdown-preview h2 { font-size: 1.35em; }
-.note-preview .markdown-preview pre { padding: 12px 14px; }
-/* The panel is narrow: long lines of code wrap instead of scrolling sideways. */
+/* The panel is narrow: smaller headings, and long lines of code wrap instead of scrolling sideways. */
+.note-preview .markdown-preview { --md-size: var(--text-md); padding: var(--space-5) var(--space-6) calc(var(--space-7) * 2); line-height: 1.65; }
+.note-preview .markdown-preview h1 { --md-size: var(--text-2xl); }
+.note-preview .markdown-preview h2 { --md-size: var(--text-xl); }
+.note-preview .markdown-preview h3 { --md-size: var(--text-lg); }
+.note-preview .markdown-preview h4 { --md-size: var(--text-md); }
+.note-preview .markdown-preview pre { padding: var(--space-5); }
 .note-preview .markdown-preview pre code { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Code blocks of a Markdown preview with code tools: a bar with the language and a copy button above the code. */
-.markdown-preview .md-code { margin: 0 0 1.25em; border: 1px solid #343b45; border-radius: 8px; background: #121519; overflow: hidden; }
-.markdown-preview .md-code > pre { margin: 0; border: 0; border-radius: 0; padding-top: 2px; }
-.markdown-preview .md-code-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 28px; padding: 3px 5px 0 14px; }
-.markdown-preview .md-code-copy { opacity: .6; transition: opacity .12s; }
-.markdown-preview .md-code:hover .md-code-copy, .markdown-preview .md-code-copy:focus-visible { opacity: 1; }
-.markdown-preview .md-code-lang { font-size: 10.5px; color: #8b95a3; font-family: 'Cascadia Mono', Consolas, monospace; user-select: none; }
+.markdown-preview .md-code { margin: 0 0 1.25em; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-chrome); overflow: hidden; }
+.markdown-preview .md-code > pre { margin: 0; border: 0; border-radius: 0; padding-top: var(--space-1); }
+.markdown-preview .md-code-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: var(--control-h-md); padding: var(--space-2) var(--space-2) 0 var(--space-5); }
+.markdown-preview .md-code-lang { color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-xs); user-select: none; }
 .markdown-preview .md-code-copy {
-  display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 22px; padding: 0; border: 1px solid #3a424d; border-radius: 4px;
-  background: #1b1f25; color: #b9c3cf; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; width: var(--control-h-sm); height: var(--control-h-sm); padding: 0;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-xs); background: var(--surface-field); color: var(--text-secondary); cursor: pointer;
+  opacity: .6; transition: opacity var(--dur-fast) var(--ease-standard);
 }
-.markdown-preview .md-code-copy:hover { background: #262c34; color: #eef3f9; }
-.markdown-preview .md-code-copy.copied { color: #86efac; border-color: #2f6b45; }
-.markdown-preview .md-code-copy svg { width: 13px; height: 13px; pointer-events: none; }
+.markdown-preview .md-code:hover .md-code-copy, .markdown-preview .md-code-copy:focus-visible { opacity: 1; }
+.markdown-preview .md-code-copy:hover { background: var(--surface-track); color: var(--text-primary); }
+.markdown-preview .md-code-copy:focus-visible { outline: 1px solid var(--accent); outline-offset: 0; box-shadow: var(--focus-ring); }
+.markdown-preview .md-code-copy.copied { border-color: var(--status-ok); color: var(--status-ok); }
+.markdown-preview .md-code-copy svg { width: var(--icon-md); height: var(--icon-md); pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .markdown-preview .md-code-copy { transition: none; } }
