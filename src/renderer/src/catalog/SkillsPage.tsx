@@ -60,7 +60,6 @@ function CopyNote({ skill, copy }: { skill: SkillEntry; copy: SkillCopy }) {
   return (
     <Callout
       tone={isModified ? 'warning' : 'info'}
-      title={isModified ? tr('zmieniona lokalnie') : undefined}
       testId={`skill-copy-${id}`}
       actions={(
         <>
