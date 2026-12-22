@@ -77,10 +77,18 @@ pub fn webview_dir(ctx: &AppContext) -> std::path::PathBuf {
     WEBVIEW_DIR.get().cloned().unwrap_or_else(|| ctx.data_dir.join("webview2"))
 }
 
+/// The script that sends the commands of a page, for the windows that can show HTML pages of the Dashboard in a frame.
+pub const INVOKE_SYSTEM: &str = include_str!("invoke_system.js");
+
+/// An initialization script that does nothing in a frame. WebView2 runs them there too, whatever the builder was told.
+pub fn main_frame_only(script: &str) -> String {
+    format!("if (window === window.top) {{\n{script}\n}}")
+}
+
 /// `window.__MC_BOOT__`: the synchronous values of window.mc (platform, windowsBuild, label).
 pub fn boot_script(ctx: &AppContext, label: &str) -> String {
     let boot = json!({ "platform": ctx.platform.as_str(), "windowsBuild": ctx.windows_build, "label": label });
-    format!("window.__MC_BOOT__ = Object.freeze({boot});")
+    main_frame_only(&format!("window.__MC_BOOT__ = Object.freeze({boot});"))
 }
 
 /// Navigation stays inside the app; an http(s) link opens in the browser and the app stays where it is.
@@ -405,6 +413,23 @@ mod tests {
                 assert!(!text.contains(&["0x0d, 0x0d, 0x0d", ", 0xff)"].concat()), "old window black in {}", path.display());
             }
         }
+    }
+
+    #[test]
+    fn a_frame_gets_nothing_from_an_initialization_script() {
+        assert_eq!(main_frame_only("a(); // b"), "if (window === window.top) {\na(); // b\n}");
+        assert!(INVOKE_SYSTEM.contains("if (window !== window.top) {"));
+        // Every script of an app window; the update windows show no pages of agents.
+        for source in [include_str!("windows.rs"), include_str!("detached/host.rs")] {
+            let calls = source.split(".initialization_script(").skip(1);
+            for call in calls.filter(|call| !call.starts_with('"')) {
+                assert!(
+                    ["boot_script(", "windows::boot_script(", "script)"].iter().any(|own| call.starts_with(own)),
+                    "{call:.60}"
+                );
+            }
+        }
+        assert!(include_str!("webview_import.rs").contains("map(|import| main_frame_only(&script(import)))"));
     }
 
     #[test]
