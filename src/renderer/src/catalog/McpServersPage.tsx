@@ -4,7 +4,7 @@ import { MAX_SERVERS, normalizeMcpServers, type McpServerDef, type McpServerTest
 import type { MessageKey } from '../../../shared/i18n';
 import { MAX_ENV_VALUE, providerDisplayName, providerEnabled, type ProviderNameSource } from '../../../shared/providers';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
-import { BUILTIN, useAgentDirectory } from '../agent/agentDirectory';
+import { BUILTIN } from '../agent/agentDirectory';
 import { SettingsRowSection } from '../components/SettingRow';
 import { useFeature } from '../features';
 import { useI18n } from '../i18n';
@@ -69,21 +69,45 @@ function useScopeNames(): (key: ScopeKey, id: string) => string {
   };
 }
 
+/** The agents with a file: the user's and those of the active project. Read here, as Agent mode may not have been opened yet. */
+function useOwnAgents(isOn: boolean): readonly string[] {
+  const projectId = useStore((st) => st.s.activeProjectId);
+  const [agents, setAgents] = useState<readonly string[]>([]);
+  useEffect(() => {
+    if (!isOn) return;
+    /** An older answer that comes late is dropped. */
+    let lastRead = 0;
+    const refresh = () => {
+      const read = ++lastRead;
+      window.mc.catalog.list(projectId ?? undefined).then((entries) => {
+        if (read === lastRead) setAgents(entries.filter((entry) => entry.scope !== 'builtin').map((entry) => entry.agentRef));
+      }, () => undefined);
+    };
+    refresh();
+    const off = window.mc.on('catalog:changed', refresh);
+    return () => {
+      lastRead++;
+      off();
+    };
+  }, [isOn, projectId]);
+  return agents;
+}
+
 /** What each scope offers. Agents exist only in Agent mode. */
 function useScopeOptions(): Record<ScopeKey, string[]> {
   const projects = useStore((st) => st.s.projects);
   const profiles = useStore((st) => st.s.profiles);
   const providers = useStore((st) => st.s.settings.providers);
   const hasAgents = useFeature('agentMode');
-  const directory = useAgentDirectory();
+  const own = useOwnAgents(hasAgents);
   return useMemo(() => {
     const builtin = PROVIDER_REGISTRY.filter((p) => p.agentTransport && providerEnabled(p.id, providers?.[p.id], true)).map((p) => BUILTIN + p.id);
     return {
       projects: projects.map((p) => p.id),
-      agents: hasAgents ? [...builtin, ...directory.filter((a) => !a.builtin).map((a) => a.agentRef)] : [],
+      agents: hasAgents ? [...builtin, ...own] : [],
       profiles: profiles.filter((p) => p.cli !== 'shell').map((p) => p.id),
     };
-  }, [projects, profiles, providers, hasAgents, directory]);
+  }, [projects, profiles, providers, hasAgents, own]);
 }
 
 function ScopePicker({ scope, onChange }: { scope: McpServerForm['scope']; onChange: (scope: McpServerForm['scope']) => void }) {

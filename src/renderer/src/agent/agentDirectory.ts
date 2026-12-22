@@ -25,7 +25,7 @@ export interface AgentSummary {
 
 export const BUILTIN = 'builtin:';
 
-export const agentRefSlug = (agentRef: string): string => agentRef.replaceAll(':', '-');
+export { agentRefSlug } from '../../../shared/catalog';
 
 export function builtinAgents(views: readonly ProviderView[]): AgentSummary[] {
   return PROVIDER_REGISTRY.flatMap(({ id, agentTransport }) => {

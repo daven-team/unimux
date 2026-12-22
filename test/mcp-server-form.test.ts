@@ -73,6 +73,8 @@ describe('the page', () => {
     vi.stubGlobal('mc', {
       platform: 'win32',
       mcpServers: api,
+      features: async () => ({ agentMode: true }),
+      catalog: { list: async () => [{ agentRef: 'builtin:claude', scope: 'builtin' }, { agentRef: 'unimux:reviewer', scope: 'unimux' }] },
       applyStateEdit: () => { calls.push(['edit']); return new Promise(() => undefined); },
       loadState: async () => store.getS(),
       loadSnapshot: () => new Promise(() => undefined),
@@ -190,5 +192,15 @@ describe('the page', () => {
     await click('mcp-import-pick-i2');
     await click('mcp-import-add');
     expect(servers()!.map((d) => [d.name, d.enabled])).toEqual([['gh', true], ['one', false]]);
+  });
+
+  it('offers the agents of the user as a scope before Agent mode was opened', async () => {
+    const { loadFeatures } = await import(/* @vite-ignore */ `${base}features`);
+    await act(loadFeatures);
+    await open([GH]);
+    await click('mcp-server-open-s1');
+    const offered = [...document.querySelectorAll<HTMLElement>('[data-testid^="mcp-scope-agents-"]')].map((el) => el.dataset.testid);
+    expect(offered).toContain('mcp-scope-agents-unimux:reviewer');
+    expect(offered.filter((id) => id === 'mcp-scope-agents-builtin:claude')).toHaveLength(1);
   });
 });
