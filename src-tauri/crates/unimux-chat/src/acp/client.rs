@@ -56,6 +56,8 @@ const CANCEL_GRACE: Duration = Duration::from_secs(10);
 const MAX_IMAGE: u64 = 5 * 1024 * 1024;
 
 const AUTH_REQUIRED: i32 = -32000;
+/// `resource_not_found` and `session_not_found` of the ACP schema.
+const NOT_FOUND: i32 = -32002;
 /// `quota_exceeded` of the ACP schema.
 const QUOTA_EXCEEDED: i32 = -32003;
 
@@ -66,6 +68,11 @@ pub struct AcpPool {
 }
 
 impl AcpPool {
+    /// Forgets every host of `provider`: the next sessions start new ones, the sessions of the old ones keep them.
+    pub fn forget(&self, provider: &str) {
+        self.hosts.lock().retain(|key, _| key.provider != provider);
+    }
+
     /// The live host of `key`, else the one `start` makes.
     async fn get(
         &self,
@@ -127,7 +134,7 @@ struct Shared {
     /// Lines that are not JSON objects (agents print banners and warnings).
     other_lines: AtomicU64,
     /// What the reader of stdout holds.
-    line_bytes: AtomicUsize,
+    line_bytes: Arc<AtomicUsize>,
     closed: AtomicBool,
 }
 
@@ -229,7 +236,9 @@ impl From<ChatError> for OpenError {
 
 impl From<&Error> for OpenError {
     fn from(e: &Error) -> OpenError {
-        OpenError { code: i32::from(e.code).into(), error: chat_error(e) }
+        // Not found, but a file the error names instead of the session.
+        let other = i32::from(e.code) == NOT_FOUND && e.data.as_ref().is_some_and(|d| d["uri"].is_string());
+        OpenError { code: if other { 0 } else { i32::from(e.code).into() }, error: chat_error(e) }
     }
 }
 
@@ -499,11 +508,11 @@ fn incoming<R: AsyncRead + Send + Unpin + 'static>(
     stdout: R,
     shared: Arc<Shared>,
 ) -> impl futures::Stream<Item = std::io::Result<String>> + Send + 'static {
-    futures::stream::unfold((LineReader::new(stdout, MAX_LINE), shared), |(mut reader, shared)| async move {
+    let lines = LineReader::with_gauge(stdout, MAX_LINE, shared.line_bytes.clone());
+    futures::stream::unfold((lines, shared), |(mut reader, shared)| async move {
         loop {
             let line = reader.next_line().await;
             shared.long_lines.store(reader.skipped(), Ordering::Relaxed);
-            shared.line_bytes.store(reader.buffered_bytes(), Ordering::Relaxed);
             // A read error is the end of the pipe: the process is gone.
             let line = line?.ok()?;
             if line.trim_start().starts_with('{') && serde_json::from_str::<serde::de::IgnoredAny>(&line).is_ok() {
@@ -1287,5 +1296,13 @@ mod tests {
         assert_eq!(sent, json!({ "type": "image", "data": "cG5n", "mimeType": "image/png" }));
         let link = serde_json::to_value(block(false).await).unwrap();
         assert_eq!((&link["type"], &link["name"]), (&json!("resource_link"), &json!("a.png")));
+    }
+
+    #[test]
+    fn a_missing_file_is_not_a_lost_session() {
+        let code = |data: Value| OpenError::from(&Error::new(NOT_FOUND, "Resource not found").data(data)).code;
+        assert_eq!(code(json!({ "sessionId": "s-1" })), i64::from(NOT_FOUND));
+        assert_eq!(code(Value::Null), i64::from(NOT_FOUND));
+        assert_eq!(code(json!({ "uri": "file:///p/a" })), 0);
     }
 }

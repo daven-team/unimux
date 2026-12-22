@@ -104,7 +104,7 @@ struct Process {
     out: Mutex<Option<mpsc::UnboundedSender<String>>>,
     child: Mutex<ChildHandle>,
     /// What the reader of stdout holds.
-    line_bytes: AtomicUsize,
+    line_bytes: Arc<AtomicUsize>,
     state: Mutex<State>,
     /// The state changed.
     changed: Notify,
@@ -149,7 +149,7 @@ impl Process {
             secrets,
             out: Mutex::new(Some(out)),
             child: Mutex::new(child),
-            line_bytes: AtomicUsize::new(0),
+            line_bytes: Arc::default(),
             state: Mutex::new(state),
             changed: Notify::new(),
             close: Notify::new(),
@@ -162,7 +162,7 @@ impl Process {
 
     /// Reads the process until it ends, by itself or because we closed our end.
     async fn run(self: Arc<Process>, stdout: ChildStdout) {
-        let mut lines = LineReader::new(stdout, MAX_LINE);
+        let mut lines = LineReader::with_gauge(stdout, MAX_LINE, self.line_bytes.clone());
         tokio::select! {
             () = self.read(&mut lines) => tokio::time::sleep(STDERR_WAIT).await,
             () = self.close.notified() => {
@@ -183,7 +183,6 @@ impl Process {
 
     async fn read(&self, lines: &mut LineReader<ChildStdout>) {
         while let Some(Ok(line)) = lines.next_line().await {
-            self.line_bytes.store(lines.buffered_bytes(), Ordering::Relaxed);
             self.receive(&line);
         }
     }
