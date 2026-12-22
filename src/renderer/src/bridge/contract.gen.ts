@@ -32,6 +32,7 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "cell:spawn": "invoke",
   "changelog:get": "invoke",
   "chat:archive": "invoke",
+  "chat:branch": "invoke",
   "chat:close": "invoke",
   "chat:diagnostics": "invoke",
   "chat:interrupt": "invoke",

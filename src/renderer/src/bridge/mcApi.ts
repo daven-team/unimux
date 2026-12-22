@@ -89,6 +89,7 @@ export function createMcApi(t: McTransport): McApi {
       read: (threadId, cursor) => t.invoke('chat:read', threadId, cursor),
       rename: (threadId, title) => t.invoke('chat:rename', threadId, title),
       archive: (threadId, archived) => t.invoke('chat:archive', threadId, archived),
+      branch: (threadId, fromItemId) => t.invoke('chat:branch', threadId, fromItemId),
       models: (provider) => t.invoke('chat:models', provider),
       limits: () => t.invoke('chat:limits'),
       diagnostics: (threadId) => t.invoke('chat:diagnostics', threadId),

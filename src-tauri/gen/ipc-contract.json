@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 297,
-  "invokeMethods": 248,
+  "methods": 298,
+  "invokeMethods": 249,
   "sendMethods": 46,
   "syncMembers": 3,
-  "channels": 264,
-  "invokeChannels": 218,
+  "channels": 265,
+  "invokeChannels": 219,
   "sendChannels": 46,
   "events": 56
  },
@@ -244,6 +244,13 @@
    "domain": "chat",
    "methods": [
     "chat.archive"
+   ]
+  },
+  "chat:branch": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.branch"
    ]
   },
   "chat:close": {
@@ -3202,6 +3209,26 @@
    ],
    "returns": "Promise<ChatResult<{}>>",
    "call": "t.invoke('chat:archive', threadId, archived)"
+  },
+  {
+   "path": "chat.branch",
+   "kind": "invoke",
+   "channel": "chat:branch",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "fromItemId",
+     "type": "string",
+     "optional": true
+    }
+   ],
+   "returns": "Promise<ChatResult<{ thread: ChatThread }>>",
+   "call": "t.invoke('chat:branch', threadId, fromItemId)"
   },
   {
    "path": "chat.models",

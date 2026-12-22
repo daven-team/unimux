@@ -202,6 +202,7 @@ fn spawn(spec: &SessionSpec, dirs: &ChatDirs, timeout_ms: u64) -> Result<Spawned
         None => ClaudeSession::New(own_id.clone()),
         Some(old) => match session_file(&config_home(&spec.env), old) {
             // The CLI deletes old sessions and saves none that ended before its first message: it would refuse this one.
+            Ok(None) if spec.fork => return Err(failed("the session to branch from is gone")),
             Ok(None) => {
                 expired = true;
                 ClaudeSession::New(own_id.clone())

@@ -384,3 +384,146 @@ async fn the_footprint_counts_the_queue_and_open_approvals() {
     h.settle().await;
     assert_eq!(h.svc.session_footprint(&t), 0, "no actor, nothing held");
 }
+
+/// A thread titled `Prices` with two answered turns in session `s-1`.
+async fn thread_of_two_turns(h: &crate::testing::Harness) -> crate::ids::ThreadId {
+    let answer = |text| vec![ScriptStep::Emit(agent_message_local("m", text)), ScriptStep::EndTurn(TurnStatus::Completed)];
+    h.factory.push_turn(answer("answer one"));
+    h.factory.push_turn(answer("answer two"));
+    h.factory.set_session_id("s-1");
+    let t = h.started_thread().await.id;
+    for text in ["question one", "question two"] {
+        h.svc.send(&t, input(text), SendMode::Queue).await.unwrap();
+        h.settle().await;
+    }
+    h.svc.rename(&t, "Prices".into()).await.unwrap();
+    t
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_branch_from_the_end_forks_the_provider_session() {
+    use crate::adapter::ChatErrorCode;
+    use crate::event::TitleSource;
+    use crate::ids::{ItemId, ThreadId};
+
+    let h = harness(AdapterCaps::all());
+    let parent = thread_of_two_turns(&h).await;
+    let b = h.svc.branch(&parent, None).await.unwrap();
+    h.svc.set_visible("main", Some(b.id.clone()));
+    h.settle().await;
+    assert_eq!((b.title.as_str(), b.title_source, b.status), ("Prices (gałąź)", TitleSource::Auto, ThreadStatus::Idle));
+    assert_eq!((b.parent_thread_id.as_deref(), b.provider_session_id.as_deref()), (Some(parent.0.as_str()), None));
+    assert_eq!(b.branch_from_item_id, Some(format!("{parent}:2:1")));
+    let page = h.svc.read(&b.id, None).await.unwrap();
+    assert!(
+        matches!(&page.events[..], [e] if matches!(&e.event, ThreadEvent::Notice { key, .. } if key == "Gałąź nie cofa zmian w plikach."))
+    );
+
+    h.factory.set_session_id("s-2");
+    h.svc.send(&b.id, input("go on"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.calls()[3..], ["start:fork=s-1", "send:queue:go on"]);
+    assert!(!h.dir.path().join(format!("chat/branches/{}.json", b.id)).exists());
+    // The parent keeps its session, the branch goes on in its own.
+    assert_eq!(h.thread(&parent).provider_session_id.as_deref(), Some("s-1"));
+    assert_eq!(h.thread(&b.id).provider_session_id.as_deref(), Some("s-2"));
+    assert_eq!(h.thread(&b.id).title, "Prices (gałąź)");
+    h.svc.close(&b.id).await.unwrap();
+    h.svc.send(&b.id, input("more"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.calls().last().unwrap(), "send:queue:more");
+    assert!(h.calls().contains(&"start:resume=s-2".to_string()));
+
+    let missing = h.svc.branch(&parent, Some(ItemId("gone".into()))).await.unwrap_err();
+    assert_eq!(missing.code, ChatErrorCode::Refused);
+    assert_eq!(h.svc.branch(&ThreadId("nope".into()), None).await.unwrap_err().code, ChatErrorCode::UnknownThread);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_branch_from_an_older_message_hands_over_what_was_said_until_then() {
+    use crate::ids::ItemId;
+
+    let h = harness(AdapterCaps::all());
+    let parent = thread_of_two_turns(&h).await;
+    let b = h.svc.branch(&parent, Some(ItemId(format!("{parent}:1:1")))).await.unwrap().id;
+    h.svc.set_visible("main", Some(b.clone()));
+    // The packet stays until the provider answers: this first message never gets there.
+    h.factory.push_turn(vec![ScriptStep::DieOnSend]);
+    h.svc.send(&b, input("lost"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    h.svc.send(&b, input("another way"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    h.svc.send(&b, input("next"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let calls = h.calls();
+    assert_eq!((calls[3].as_str(), calls[5].as_str(), calls.last().unwrap().as_str()), ("start", "start", "send:queue:next"));
+    let sent = &calls[6];
+    assert!(sent.contains("question one") && sent.contains("answer one") && !sent.contains("question two"), "{sent}");
+    assert!(sent.ends_with("## New message from the user\nanother way"));
+    // The thread shows only what the user wrote.
+    let shown = |e: &ThreadEvent| matches!(e, ThreadEvent::UserMessage { text, .. } if text == "another way");
+    assert!(h.events(&b).iter().any(shown));
+
+    // A branch of the branch also knows what the branch started with.
+    let page = h.svc.read(&b, None).await.unwrap();
+    let id = |e: &crate::thread::PersistedEvent| match &e.event {
+        ThreadEvent::UserMessage { item_id, text, .. } if text == "another way" => Some(item_id.clone()),
+        _ => None,
+    };
+    let c = h.svc.branch(&b, page.events.iter().find_map(id)).await.unwrap().id;
+    h.svc.send(&c, input("third"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let sent = h.calls().pop().unwrap();
+    assert!(sent.contains("question one") && sent.contains("another way") && !sent.contains("question two"), "{sent}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_branch_never_brings_what_its_parent_said_later() {
+    let h = harness(AdapterCaps::all());
+    let parent = thread_of_two_turns(&h).await;
+    let b = h.svc.branch(&parent, None).await.unwrap().id;
+    h.svc.send(&parent, input("question three"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    h.svc.send(&b, input("go on"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let calls = h.calls();
+    assert_eq!(calls[4], "start");
+    assert!(calls[5].contains("answer two") && !calls[5].contains("question three"), "{}", calls[5]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_session_that_cannot_be_forked_is_handed_over() {
+    let h = harness(AdapterCaps::all());
+    let parent = thread_of_two_turns(&h).await;
+    let b = h.svc.branch(&parent, None).await.unwrap().id;
+    h.factory.fail_forks();
+    h.svc.send(&b, input("go on"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let calls = h.calls();
+    assert_eq!(calls[3..5], ["start:fork=s-1", "start"]);
+    assert!(calls[5].contains("answer two") && calls[5].ends_with("\ngo on"));
+    assert_eq!(h.thread(&b).status, ThreadStatus::Idle);
+
+    // A provider that cannot fork is not asked to.
+    h.factory.set_caps(AdapterCaps { fork: false, ..AdapterCaps::all() });
+    let b = h.svc.branch(&parent, None).await.unwrap().id;
+    h.svc.send(&b, input("again"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.calls()[6], "start");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_branch_during_a_turn_hands_over_what_was_said_so_far() {
+    let h = harness(AdapterCaps::all());
+    let parent = thread_of_two_turns(&h).await;
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    h.svc.send(&parent, input("question three"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    // The question is not on the disk yet.
+    let b = h.svc.branch(&parent, None).await.unwrap().id;
+    h.svc.send(&b, input("go on"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let calls = h.calls();
+    assert_eq!(calls[4], "start");
+    assert!(calls[5].contains("User: question three"), "{}", calls[5]);
+}

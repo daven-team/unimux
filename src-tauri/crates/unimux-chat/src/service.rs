@@ -19,6 +19,7 @@ use parking_lot::Mutex;
 use serde_json::Value;
 use tokio::sync::{Notify, oneshot};
 use tokio::time::{Instant, MissedTickBehavior};
+use unimux_core::i18n::translate;
 use unimux_core::usage::UsageSink;
 use unimux_mcp::catalog::McpClientKind;
 use unimux_providers::blocklist::BlockEntry;
@@ -30,9 +31,10 @@ use crate::approvals::ApprovalBroker;
 use crate::caps::{LiveCounts, SessionOwner};
 use crate::claude::approval as tool_approval;
 use crate::event::{ApprovalOutcome, ChatItem, LimitWindow, NoticeLevel, QueuedMessage, ThreadEvent, TitleSource, TurnOrigin};
-use crate::factory::{AdapterFactory, DefaultAdapters};
+use crate::factory::{AdapterContext, AdapterFactory, DefaultAdapters};
+use crate::handoff::{BranchPlan, PendingBranch, branch_plan, branch_point, handoff_packet};
 use crate::hosts::HostPools;
-use crate::ids::{RequestId, ThreadId};
+use crate::ids::{ItemId, RequestId, ThreadId};
 use crate::notices;
 use crate::policy::{self, CapPick, IDLE_SWEEP_EVERY, LiveSessions, LiveState, PolicyState};
 use crate::redact::redact;
@@ -79,6 +81,10 @@ pub trait ChatDeps: Send + Sync {
     /// Creates a git worktree of `root` named `name`: its path and branch.
     fn create_worktree(&self, root: &Path, name: &str) -> BoxFuture<'static, Result<(PathBuf, String), String>>;
     fn auto_continue_after_login_change(&self) -> bool;
+    /// A text of the message tables in the user's language (for titles; notices are translated where they are shown).
+    fn tr(&self, key: &str, params: &[(&str, &str)]) -> String {
+        translate("pl", key, params)
+    }
 }
 
 /// Who holds which provider session id: a session runs in one terminal cell or one thread, never both.
@@ -464,10 +470,8 @@ impl ChatService {
             req.provider.clone().or_else(|| spec.as_ref().map(|s| s.provider.clone())).ok_or_else(|| refused("unknown agent"))?;
         let permission =
             req.permission.or(spec.as_ref().map(|s| s.permission)).unwrap_or_else(|| deps.settings().default_permission);
-        let descriptor = deps.descriptor(&provider);
-        let transport = descriptor.as_ref().and_then(|d| d.agent.as_ref()).map(|a| a.transport);
-        let asks = policy::asks_approval(transport);
-        if !asks && req.origin == Some(TurnOrigin::Agent) {
+        let transport = self.transport(&provider);
+        if !policy::asks_approval(transport) && req.origin == Some(TurnOrigin::Agent) {
             // `caps::decide` refuses the full access such a thread has; a start that went around it ends here.
             return Err(refused("an agent cannot start a thread with full access"));
         }
@@ -533,17 +537,95 @@ impl ChatService {
         self.shared.index.upsert(thread.clone());
         drop(place);
         self.shared.index.schedule_save();
-        if !asks {
-            let name = descriptor.map_or_else(|| thread.provider.as_str().to_string(), |d| d.display_name);
-            let notice =
-                Cmd::Notice { level: NoticeLevel::Warning, key: notices::NO_APPROVALS, params: vec![("provider", name)] };
-            self.shared.dispatch(&id, notice)?;
-        }
+        self.warn_without_approvals(&thread)?;
         if let Some(message) = req.initial_message {
             self.send_as(&id, message, SendMode::Queue, req.origin.unwrap_or(TurnOrigin::User)).await?;
             return self.shared.index.get(&id).ok_or_else(|| unknown_thread(&id));
         }
         Ok(thread)
+    }
+
+    /// A new thread that goes on from `from_item` of `thread` (`None`: from its end) with the same agent, model, permission
+    /// and folder. No process starts before its first message; `handoff.rs` tells how the conversation gets there.
+    pub async fn branch(&self, thread: &ThreadId, from_item: Option<ItemId>) -> Result<ChatThread, ChatError> {
+        let shared = &self.shared;
+        let failed = |e: String| ChatError::new(ChatErrorCode::Failed, e);
+        if shared.index.get(thread).is_none() {
+            return Err(unknown_thread(thread));
+        }
+        // An actor writes its log before it answers.
+        self.newest_page(thread).await?;
+        let parent = shared.index.get(thread).ok_or_else(|| unknown_thread(thread))?;
+        let id = ThreadId::new();
+        let place = shared.take_place(&id, &parent.agent_ref, false)?;
+        let instructions = shared.deps.agent_spec(&parent.agent_ref, &parent.project_id).map(|s| s.instructions);
+        let can_fork = self.can_fork(&parent.provider);
+        let (dirs, index, source, branch) = (shared.dirs.clone(), shared.index.clone(), parent.clone(), id.clone());
+        let prepare = move || {
+            let Some(point) = branch_point(&dirs, &index, &source, from_item)? else { return Ok(None) };
+            // A parent that is itself a branch without an answer has a session without the conversation.
+            let session = source.provider_session_id.filter(|_| PendingBranch::load(&dirs, &source.id).is_none());
+            let fork_session = match branch_plan(can_fork, point.is_last) {
+                BranchPlan::NativeFork => session,
+                BranchPlan::Handoff => None,
+            };
+            let packet = handoff_packet(&point.events, &instructions.unwrap_or_default());
+            PendingBranch { fork_session, packet }.save(&dirs, &branch)?;
+            Ok::<_, std::io::Error>(Some(point.item))
+        };
+        let item = tokio::task::spawn_blocking(prepare).await.map_err(|e| failed(e.to_string()))?;
+        let item = item.map_err(|e| failed(e.to_string()))?;
+        let item = item.ok_or_else(|| ChatError::new(ChatErrorCode::Refused, "the thread has no such message"))?;
+        let now = shared.deps.now_ms();
+        let title = match parent.title.as_str() {
+            "" => String::new(),
+            title => shared.deps.tr(notices::BRANCH_TITLE, &[("title", title)]),
+        };
+        let thread = ChatThread {
+            id,
+            title,
+            title_source: TitleSource::Auto,
+            provider_session_id: None,
+            status: ThreadStatus::Idle,
+            created_at: now,
+            updated_at: now,
+            archived: false,
+            parent_thread_id: Some(parent.id.0),
+            branch_from_item_id: Some(item.0),
+            channel_id: None,
+            spawn: None,
+            unread: 0,
+            needs_you: false,
+            cost_usd: None,
+            tokens: None,
+            ..parent
+        };
+        shared.index.upsert(thread.clone());
+        drop(place);
+        shared.index.schedule_save();
+        let notice = Cmd::Notice { level: NoticeLevel::Info, key: notices::BRANCH_KEEPS_FILES, params: Vec::new() };
+        shared.dispatch(&thread.id, notice)?;
+        self.warn_without_approvals(&thread)?;
+        Ok(thread)
+    }
+
+    /// Whether the adapter of `provider` can copy a session.
+    fn can_fork(&self, provider: &ProviderId) -> bool {
+        let shared = &self.shared;
+        let ctx = AdapterContext { data_dir: shared.data_dir.clone(), deps: shared.deps.clone(), pools: shared.pools.clone() };
+        let adapter = self.transport(provider).and_then(|transport| shared.factory.create(transport, &ctx).ok());
+        adapter.is_some_and(|adapter| adapter.caps().fork)
+    }
+
+    /// Says in a new thread that its provider never asks for approval.
+    fn warn_without_approvals(&self, thread: &ChatThread) -> Result<(), ChatError> {
+        let descriptor = self.shared.deps.descriptor(&thread.provider);
+        if policy::asks_approval(descriptor.as_ref().and_then(|d| d.agent.as_ref()).map(|a| a.transport)) {
+            return Ok(());
+        }
+        let name = descriptor.map_or_else(|| thread.provider.as_str().to_string(), |d| d.display_name);
+        let params = vec![("provider", name)];
+        self.shared.dispatch(&thread.id, Cmd::Notice { level: NoticeLevel::Warning, key: notices::NO_APPROVALS, params })
     }
 
     /// Sends a user message: starts (or resumes) the session when none lives, else queues it behind the running turn or

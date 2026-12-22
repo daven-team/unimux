@@ -1,0 +1,412 @@
+//! Branching a thread. At the end of a thread whose provider can fork, the new thread forks the provider session. Anywhere
+//! else, and with any other provider, it starts a new session whose first message carries a packet: a bounded summary of the
+//! conversation, cut from the event log without a model call.
+//!
+//! What a branch still owes its provider waits in `<data>/chat/branches/<threadId>.json` until the provider answers, so a
+//! branch may get its first message days later. It holds the packet also for a fork: the parent may go on in the meantime,
+//! and a fork would then bring what was said after the branch.
+use std::io;
+
+use serde::{Deserialize, Serialize};
+use unimux_core::json_file::{ensure_private_dir, write_private_file};
+
+use crate::event::{FileChangeKind, ItemBody, PlanStepStatus, ThreadEvent};
+use crate::ids::{ItemId, ThreadId};
+use crate::store::{ChatDirs, ThreadIndex, is_live, item_said, last_item, read_page};
+use crate::thread::{ChatThread, PersistedEvent};
+use crate::thread_rules::title_from_message;
+
+/// The budgets of the packet's sections, in characters.
+pub const RECENT_CHARS: usize = 24_000;
+pub const OLDER_CHARS: usize = 4_000;
+pub const STEP_CHARS: usize = 2_000;
+pub const INSTRUCTION_CHARS: usize = 2_000;
+
+/// One step takes at most this much of `STEP_CHARS`.
+const STEP_LINE_CHARS: usize = 200;
+/// A message is not cut to fill less room than this.
+const MIN_PART_CHARS: usize = 200;
+/// Where a text was cut.
+const CUT: &str = "...";
+/// Between two messages.
+const GAP: &str = "\n\n";
+/// Branches of branches followed back for the packet.
+const MAX_ANCESTORS: usize = 16;
+
+/// How a branch gets the conversation of its parent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BranchPlan {
+    /// The provider copies its session.
+    NativeFork,
+    /// A new session gets the packet.
+    Handoff,
+}
+
+/// A provider forks a session only as a whole.
+pub fn branch_plan(caps_fork: bool, from_item_is_last: bool) -> BranchPlan {
+    if caps_fork && from_item_is_last { BranchPlan::NativeFork } else { BranchPlan::Handoff }
+}
+
+/// What an agent gets to know about the conversation in `events`. For the agent only, so in English.
+pub fn handoff_packet(events: &[PersistedEvent], instructions: &str) -> String {
+    let title = title_of(events);
+    let source = if title.is_empty() { "another thread".to_string() } else { format!("the thread \"{title}\"") };
+    let mut messages = messages(events);
+    let recent = take_recent(&mut messages);
+    let older = messages.iter().map(Message::text).collect::<Vec<_>>().join(GAP);
+    let sections = [
+        ("Instructions", head(instructions.trim(), INSTRUCTION_CHARS)),
+        ("Steps so far", last_steps(events)),
+        ("Earlier excerpts", head(&older, OLDER_CHARS)),
+        ("Recent messages", recent),
+    ];
+    let mut packet = format!("This conversation branches from {source}; the files were not rolled back.\n");
+    for (name, body) in sections {
+        let body = if body.is_empty() { "(none)" } else { &body };
+        packet.push_str(&format!("## {name}\n{body}\n"));
+    }
+    packet
+}
+
+/// The first message of a branch, behind its packet.
+pub(crate) fn with_packet(packet: &str, message: &str) -> String {
+    format!("{packet}## New message from the user\n{message}")
+}
+
+struct Message<'a> {
+    role: &'static str,
+    body: &'a str,
+    /// The start of the body went to another section.
+    is_rest: bool,
+}
+
+impl Message<'_> {
+    fn text(&self) -> String {
+        format!("{}: {}{}", self.role, if self.is_rest { CUT } else { "" }, self.body)
+    }
+}
+
+fn messages(events: &[PersistedEvent]) -> Vec<Message<'_>> {
+    let said = events.iter().filter_map(|e| match &e.event {
+        ThreadEvent::UserMessage { text, .. } => Some(("User", text)),
+        ThreadEvent::ItemCompleted { item } => match &item.body {
+            ItemBody::AgentMessage { text } => Some(("Assistant", text)),
+            _ => None,
+        },
+        _ => None,
+    });
+    let said = said.map(|(role, text)| Message { role, body: text.trim(), is_rest: false });
+    said.filter(|m| !m.body.is_empty()).collect()
+}
+
+/// Takes the newest messages off `history`, as many as fit. The oldest of them may be only the end of a message, whose start
+/// stays in `history`.
+fn take_recent(history: &mut Vec<Message>) -> String {
+    let mut left = RECENT_CHARS;
+    let mut kept = Vec::new();
+    while let Some(message) = history.pop() {
+        let text = message.text();
+        let chars = text.chars().count() + GAP.len();
+        if chars <= left {
+            left -= chars;
+            kept.push(text);
+            continue;
+        }
+        if left < MIN_PART_CHARS {
+            history.push(message);
+            break;
+        }
+        let part = left - GAP.len() - CUT.len() - message.role.len() - ": ".len();
+        let (start, end) = message.body.split_at(from_end(message.body, part));
+        kept.push(Message { body: end, is_rest: true, ..message }.text());
+        history.push(Message { body: start, ..message });
+        break;
+    }
+    kept.reverse();
+    kept.join(GAP)
+}
+
+/// The byte offset of the last `chars` characters of `text`.
+fn from_end(text: &str, chars: usize) -> usize {
+    text.char_indices().rev().take(chars).last().map_or(text.len(), |(at, _)| at)
+}
+
+/// `text`, or as much of its start as fits in `max` characters.
+fn head(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let start: String = text.chars().take(max - CUT.len()).collect();
+    start + CUT
+}
+
+/// The newest steps that fit, oldest first.
+fn last_steps(events: &[PersistedEvent]) -> String {
+    let mut left = STEP_CHARS;
+    let mut steps = Vec::new();
+    for event in events.iter().rev() {
+        let ThreadEvent::ItemCompleted { item } = &event.event else { continue };
+        let Some(step) = step_text(&item.body) else { continue };
+        let line = head(&format!("- {}", step.split_whitespace().collect::<Vec<_>>().join(" ")), STEP_LINE_CHARS);
+        let chars = line.chars().count() + 1;
+        if chars > left {
+            break;
+        }
+        left -= chars;
+        steps.push(line);
+    }
+    steps.reverse();
+    steps.join("\n")
+}
+
+fn step_text(body: &ItemBody) -> Option<String> {
+    Some(match body {
+        ItemBody::AgentMessage { .. } | ItemBody::Reasoning { .. } => return None,
+        ItemBody::Command { command, exit_code, .. } => match exit_code {
+            Some(code) => format!("ran {command} (exit code {code})"),
+            None => format!("ran {command}"),
+        },
+        ItemBody::FileChange { changes } => {
+            let changes = changes.iter().map(|change| {
+                let verb = match change.kind {
+                    FileChangeKind::Add => "added",
+                    FileChangeKind::Edit => "edited",
+                    FileChangeKind::Delete => "deleted",
+                    FileChangeKind::Rename => "renamed to",
+                };
+                format!("{verb} {} (+{} -{})", change.path, change.stats.added, change.stats.removed)
+            });
+            changes.collect::<Vec<_>>().join(", ")
+        }
+        ItemBody::ToolCall { name, input_summary, is_error, .. } => {
+            format!("used {name} {input_summary}{}", if *is_error { " (failed)" } else { "" })
+        }
+        ItemBody::WebSearch { query, .. } => format!("searched the web for {query}"),
+        ItemBody::Plan { steps } => {
+            let steps = steps.iter().map(|step| {
+                let mark = match step.status {
+                    PlanStepStatus::Pending => "to do",
+                    PlanStepStatus::InProgress => "in progress",
+                    PlanStepStatus::Done => "done",
+                };
+                format!("{} [{mark}]", step.text)
+            });
+            format!("plan: {}", steps.collect::<Vec<_>>().join("; "))
+        }
+        ItemBody::Subagent { name, description, .. } => format!("started the subagent {name}: {description}"),
+    })
+}
+
+/// The title as last changed, else the one the first message gave the thread.
+fn title_of(events: &[PersistedEvent]) -> String {
+    let changed = events.iter().rev().find_map(|e| match &e.event {
+        ThreadEvent::TitleChanged { title, .. } if !title.is_empty() => Some(title_from_message(title)),
+        _ => None,
+    });
+    let first = || {
+        events.iter().find_map(|e| match &e.event {
+            ThreadEvent::UserMessage { text, .. } => Some(title_from_message(text)).filter(|t| !t.is_empty()),
+            _ => None,
+        })
+    };
+    changed.or_else(first).unwrap_or_default()
+}
+
+/// Where a branch leaves its parent.
+pub(crate) struct BranchPoint {
+    pub item: ItemId,
+    /// Nothing follows `item`, and no turn runs.
+    pub is_last: bool,
+    /// Everything up to `item`, with what the parent itself was branched from.
+    pub events: Vec<PersistedEvent>,
+}
+
+/// Finds `from` (`None`: the newest item) in the log of `parent`; `None` when the thread has no such item.
+pub(crate) fn branch_point(
+    dirs: &ChatDirs,
+    index: &ThreadIndex,
+    parent: &ChatThread,
+    from: Option<ItemId>,
+) -> io::Result<Option<BranchPoint>> {
+    let whole = |thread: &ThreadId| Ok::<_, io::Error>(read_page(dirs, thread, None, usize::MAX)?.events);
+    let mut events = whole(&parent.id)?;
+    let last = events.iter().rev().find_map(|e| item_said(&e.event)).cloned();
+    let Some(item) = from.or_else(|| last.clone()) else { return Ok(None) };
+    let turn_runs = events.iter().rev().find_map(|e| match e.event {
+        ThreadEvent::TurnStarted { .. } => Some(true),
+        ThreadEvent::TurnEnded { .. } => Some(false),
+        _ => None,
+    });
+    let is_last = last.as_ref() == Some(&item) && turn_runs != Some(true);
+    if !cut_after(&mut events, &item.0) {
+        return Ok(None);
+    }
+    let mut parts = vec![events];
+    let mut child = parent.clone();
+    while parts.len() <= MAX_ANCESTORS
+        && let (Some(id), Some(at)) = (child.parent_thread_id.take().map(ThreadId), child.branch_from_item_id.take())
+    {
+        let mut older = whole(&id)?;
+        if !cut_after(&mut older, &at) {
+            break;
+        }
+        parts.push(older);
+        let Some(next) = index.get(&id) else { break };
+        child = next;
+    }
+    let events = parts.into_iter().rev().flatten().collect();
+    Ok(Some(BranchPoint { item, is_last, events }))
+}
+
+/// Drops what follows `item`; false when `item` is not there.
+fn cut_after(events: &mut Vec<PersistedEvent>, item: &str) -> bool {
+    let Some(at) = events.iter().rposition(|e| item_said(&e.event).is_some_and(|i| i.0 == item)) else { return false };
+    events.truncate(at + 1);
+    true
+}
+
+/// A branch whose provider has not answered yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PendingBranch {
+    /// The provider session to fork; `None`: the first message carries the packet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fork_session: Option<String>,
+    pub packet: String,
+}
+
+impl PendingBranch {
+    pub fn load(dirs: &ChatDirs, thread: &ThreadId) -> Option<PendingBranch> {
+        serde_json::from_slice(&std::fs::read(dirs.branch(thread)).ok()?).ok()
+    }
+
+    pub fn save(&self, dirs: &ChatDirs, thread: &ThreadId) -> io::Result<()> {
+        let file = dirs.branch(thread);
+        ensure_private_dir(file.parent().unwrap_or(&file))?;
+        write_private_file(&file, &serde_json::to_string(self)?)
+    }
+
+    pub fn remove(dirs: &ChatDirs, thread: &ThreadId) {
+        let _ = std::fs::remove_file(dirs.branch(thread));
+    }
+}
+
+/// Whether the provider session `session` of `parent` still ends where a branch left it, at `item`.
+pub(crate) fn still_ends_at(dirs: &ChatDirs, parent: &ChatThread, session: &str, item: &str) -> bool {
+    parent.provider_session_id.as_deref() == Some(session)
+        && !is_live(parent.status)
+        && last_item(dirs, &parent.id).is_some_and(|last| last.0 == item)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::event::{ChatItem, FileChangeEntry, FileStats, TitleSource};
+    use crate::ids::TurnId;
+
+    fn user(seq: u64, text: &str) -> PersistedEvent {
+        let event = ThreadEvent::UserMessage { item_id: ItemId(format!("u{seq}")), text: text.into(), attachments: vec![] };
+        PersistedEvent { seq, at: 0, event }
+    }
+
+    fn done(seq: u64, body: ItemBody) -> PersistedEvent {
+        let item =
+            ChatItem { id: ItemId(format!("i{seq}")), turn_id: TurnId("t:1".into()), started_at: 0, ended_at: Some(0), body };
+        PersistedEvent { seq, at: 0, event: ThreadEvent::ItemCompleted { item } }
+    }
+
+    fn agent(seq: u64, text: &str) -> PersistedEvent {
+        done(seq, ItemBody::AgentMessage { text: text.into() })
+    }
+
+    fn command(seq: u64, command: &str) -> PersistedEvent {
+        let output_tail = "secret output".into();
+        done(
+            seq,
+            ItemBody::Command { command: command.into(), cwd: "/p".into(), exit_code: Some(1), output_tail, duration_ms: None },
+        )
+    }
+
+    fn section(packet: &str, name: &str) -> String {
+        let rest = packet.split(&format!("## {name}\n")).nth(1).unwrap();
+        rest.split("\n## ").next().unwrap().to_string()
+    }
+
+    #[test]
+    fn the_packet_keeps_the_budgets_and_the_newest_messages() {
+        let pair = |i: u64| {
+            [
+                user(i * 2, &format!("question {i} {}", "q".repeat(200))),
+                agent(i * 2 + 1, &format!("answer {i} {}", "a".repeat(200))),
+            ]
+        };
+        let events: Vec<_> = (0..400).flat_map(pair).collect();
+        let p = handoff_packet(&events, &"i".repeat(5_000));
+        assert!(section(&p, "Instructions").chars().count() <= INSTRUCTION_CHARS);
+        assert!(section(&p, "Recent messages").chars().count() <= RECENT_CHARS);
+        assert!(section(&p, "Earlier excerpts").chars().count() <= OLDER_CHARS);
+        assert!(section(&p, "Recent messages").contains("answer 399"));
+        assert!(section(&p, "Earlier excerpts").starts_with("User: question 0 "));
+        assert!(p.lines().next().unwrap().contains("not rolled back"));
+        assert!(p.lines().next().unwrap().contains("\"question 0 "));
+        let order: Vec<_> = p.lines().filter(|l| l.starts_with("## ")).collect();
+        assert_eq!(order, ["## Instructions", "## Steps so far", "## Earlier excerpts", "## Recent messages"]);
+    }
+
+    #[test]
+    fn the_packet_never_cuts_inside_a_char() {
+        let events = vec![user(1, &"ż".repeat(30_000))];
+        let p = handoff_packet(&events, "");
+        assert!(std::str::from_utf8(p.as_bytes()).is_ok());
+        // The end of a message too long for its section is recent, its start is an excerpt; no character is lost or doubled.
+        let recent = section(&p, "Recent messages");
+        assert!(recent.starts_with("User: ...ż") && (RECENT_CHARS - 10..=RECENT_CHARS).contains(&recent.trim().chars().count()));
+        assert!(section(&p, "Earlier excerpts").starts_with("User: żż"));
+        assert_eq!(section(&p, "Instructions").trim(), "(none)");
+    }
+
+    #[test]
+    fn a_long_answer_before_a_short_message_still_fills_the_recent_messages() {
+        let answer = format!("{}THE END", "a".repeat(40_000));
+        let p = handoff_packet(&[user(1, "go"), agent(2, &answer), user(3, "thanks")], "");
+        let recent = section(&p, "Recent messages");
+        assert!(recent.starts_with("Assistant: ...a") && recent.trim_end().ends_with("THE END\n\nUser: thanks"));
+        assert!(recent.chars().count() <= RECENT_CHARS);
+        assert!(section(&p, "Earlier excerpts").starts_with("User: go\n\nAssistant: aaa"));
+    }
+
+    #[test]
+    fn steps_are_one_line_each_and_the_newest_are_kept() {
+        let change = FileChangeEntry {
+            path: "src/a.rs".into(),
+            kind: FileChangeKind::Edit,
+            old_path: None,
+            unified_diff: "+x".into(),
+            stats: FileStats { added: 3, removed: 1 },
+            truncated: false,
+        };
+        let mut events: Vec<_> = (0..100).map(|i| command(i, &format!("step {i}\n{}", "x".repeat(500)))).collect();
+        events.push(done(100, ItemBody::FileChange { changes: vec![change] }));
+        events.push(command(101, "npm test"));
+        let steps = section(&handoff_packet(&events, ""), "Steps so far");
+        assert!(steps.chars().count() <= STEP_CHARS);
+        assert!(steps.trim_end().ends_with("- edited src/a.rs (+3 -1)\n- ran npm test (exit code 1)"), "{steps}");
+        assert!(steps.contains("step 99 ") && !steps.contains("step 1 ") && !steps.contains("secret output"));
+        assert!(steps.lines().all(|l| l.is_empty() || l.starts_with("- ")));
+    }
+
+    #[test]
+    fn the_header_names_the_newest_title() {
+        let title = ThreadEvent::TitleChanged { title: "Prices\nof models".into(), source: TitleSource::User };
+        let p = handoff_packet(&[user(1, "hi"), PersistedEvent { seq: 2, at: 0, event: title }], "");
+        assert!(p.starts_with("This conversation branches from the thread \"Prices\"; the files were not rolled back.\n"));
+        assert!(handoff_packet(&[], "").starts_with("This conversation branches from another thread;"));
+    }
+
+    #[test]
+    fn native_fork_only_at_the_end_of_a_thread_that_can_fork() {
+        assert!(matches!(branch_plan(true, true), BranchPlan::NativeFork));
+        assert!(matches!(branch_plan(true, false), BranchPlan::Handoff));
+        assert!(matches!(branch_plan(false, true), BranchPlan::Handoff));
+    }
+}

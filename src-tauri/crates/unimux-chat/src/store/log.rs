@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use super::{ChatDirs, log_file_name, old_log_file_name, retry_transient};
 use crate::event::ThreadEvent;
-use crate::ids::{ThreadId, TurnId};
+use crate::ids::{ItemId, ThreadId, TurnId};
 use crate::notices::SESSION_EXPIRED;
 use crate::thread::{PersistedEvent, ThreadPage};
 
@@ -321,6 +321,30 @@ pub(crate) fn has_output(dirs: &ChatDirs, thread: &ThreadId) -> bool {
         }
     }
     false
+}
+
+/// The item an event brings whole: a message of the user or a finished item.
+pub(crate) fn item_said(event: &ThreadEvent) -> Option<&ItemId> {
+    match event {
+        ThreadEvent::UserMessage { item_id, .. } => Some(item_id),
+        ThreadEvent::ItemCompleted { item } => Some(&item.id),
+        _ => None,
+    }
+}
+
+/// The newest item in the logs of the thread.
+pub(crate) fn last_item(dirs: &ChatDirs, thread: &ThreadId) -> Option<ItemId> {
+    for path in [dirs.log(thread), dirs.old_log(thread)] {
+        let Ok(Some((mut lines, _))) = ReverseLines::open(&path, None) else { continue };
+        while let Ok(Some((_, line))) = lines.next_line() {
+            if let Some(event) = parse_line(&line)
+                && let Some(item) = item_said(&event.event)
+            {
+                return Some(item.clone());
+            }
+        }
+    }
+    None
 }
 
 fn parse_line(line: &[u8]) -> Option<PersistedEvent> {

@@ -1,6 +1,6 @@
 //! Test doubles for the chat service: `FakeDeps` (settable binary, version, blocklist, settings, project roots, spawn env,
 //! clock and in-memory session claims) and `ScriptedFactory` / `ScriptedAdapter`, which play turn scripts and keep a
-//! shared call log (`start`, `start:resume=<id>`, `send:<mode>:<text>`, `interrupt`, `respond:<option>`,
+//! shared call log (`start`, `start:resume=<id>`, `start:fork=<id>`, `send:<mode>:<text>`, `interrupt`, `respond:<option>`,
 //! `set_model:<m>`, `stop`). Built for this crate's tests and, with the `testing` feature, for dependent crates.
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -301,6 +301,7 @@ struct ScriptShared {
     hold_tx: mpsc::UnboundedSender<TurnStatus>,
     hold_rx: tokio::sync::Mutex<mpsc::UnboundedReceiver<TurnStatus>>,
     set_model_result: AtomicBool,
+    forks_fail: AtomicBool,
     start_delay: Mutex<Duration>,
     session_ids: Mutex<VecDeque<String>>,
     specs: Mutex<Vec<SessionSpec>>,
@@ -330,6 +331,7 @@ impl ScriptedFactory {
                 hold_tx,
                 hold_rx: tokio::sync::Mutex::new(hold_rx),
                 set_model_result: AtomicBool::new(true),
+                forks_fail: AtomicBool::new(false),
                 start_delay: Mutex::new(Duration::ZERO),
                 session_ids: Mutex::new(VecDeque::new()),
                 specs: Mutex::new(Vec::new()),
@@ -354,12 +356,17 @@ impl ScriptedFactory {
         self.shared.set_model_result.store(ok, Ordering::Relaxed);
     }
 
+    /// Every start that forks a session fails.
+    pub fn fail_forks(&self) {
+        self.shared.forks_fail.store(true, Ordering::Relaxed);
+    }
+
     /// How long `start` takes.
     pub fn delay_start(&self, delay: Duration) {
         *self.shared.start_delay.lock() = delay;
     }
 
-    /// The provider session id of the next new (not resumed) session; a random uuid otherwise.
+    /// The provider session id of the next new or forked (not resumed) session; a random uuid otherwise.
     pub fn set_session_id(&self, id: &str) {
         self.shared.session_ids.lock().push_back(id.to_string());
     }
@@ -473,6 +480,7 @@ impl ProviderAdapter for ScriptedAdapter {
     fn start(&mut self, spec: SessionSpec, events: Arc<dyn EventSink>) -> BoxFuture<'_, Result<SessionStarted, ChatError>> {
         Box::pin(async move {
             match &spec.resume {
+                Some(id) if spec.fork => self.shared.log(format!("start:fork={id}")),
                 Some(id) => self.shared.log(format!("start:resume={id}")),
                 None => self.shared.log("start".into()),
             }
@@ -480,9 +488,12 @@ impl ProviderAdapter for ScriptedAdapter {
             if !delay.is_zero() {
                 tokio::time::sleep(delay).await;
             }
+            if spec.fork && self.shared.forks_fail.load(Ordering::Relaxed) {
+                return Err(ChatError::new(crate::adapter::ChatErrorCode::Failed, "no such session"));
+            }
             let provider_session_id = match &spec.resume {
-                Some(id) => id.clone(),
-                None => self.shared.session_ids.lock().pop_front().unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
+                Some(id) if !spec.fork => id.clone(),
+                _ => self.shared.session_ids.lock().pop_front().unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
             };
             self.thread = Some(spec.thread.clone());
             self.sink = Some(events);

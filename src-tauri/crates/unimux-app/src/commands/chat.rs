@@ -1,6 +1,6 @@
 //! Commands of the `chat` domain (chat:*): owned by plan 05 (agent backend); plans 06 and 10 implement the channels marked for them.
 //!
-//! AG-1.11: the 16 channels of the backend over [`ChatService`], the `chat:threads` and `chat:limits` events and the owner of
+//! AG-1.11: the channels of the backend over [`ChatService`], the `chat:threads` and `chat:limits` events and the owner of
 //! the `chat` port (`mc:chat-port`). The service is made by the first call that needs it and only with the `agentMode`
 //! switch on; with it off the reads answer an empty value, everything else a `refused` result, and nothing is started. The
 //! streaming goes over the port, never over events.
@@ -237,11 +237,15 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     register_reads(r, ctx);
 }
 
-/// The threads themselves: start, close, model, permission, title, archive.
+/// The threads themselves: start, branch, close, model, permission, title, archive.
 fn register_threads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     action(r, ctx, "chat:start", |chat, call| async move {
         let request = call.arg_as(0)?;
         Ok(chat.start(request).await.map(|thread| json!({ "thread": thread })))
+    });
+    action(r, ctx, "chat:branch", |chat, call| async move {
+        let (thread, from_item) = (call.arg_as(0)?, call.arg_as(1)?);
+        Ok(chat.branch(&thread, from_item).await.map(|thread| json!({ "thread": thread })))
     });
     action(r, ctx, "chat:close", |chat, call| async move {
         let thread = call.arg_as(0)?;

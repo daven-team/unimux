@@ -70,9 +70,20 @@ async fn every_chat_channel_answers_while_agent_mode_is_off() {
         assert_eq!(router.invoke_json(&format!("chat:{channel}"), vec![]).await.unwrap(), value, "{channel}");
     }
     let refused = json!({ "ok": false, "code": "refused", "message": "agentMode off" });
-    for channel in
-        ["start", "send", "queue", "interrupt", "respond", "close", "setModel", "setPermission", "read", "rename", "archive"]
-    {
+    for channel in [
+        "start",
+        "branch",
+        "send",
+        "queue",
+        "interrupt",
+        "respond",
+        "close",
+        "setModel",
+        "setPermission",
+        "read",
+        "rename",
+        "archive",
+    ] {
         assert_eq!(router.invoke_json(&format!("chat:{channel}"), vec![]).await.unwrap(), refused, "{channel}");
     }
     router.0.run_send(call("chat:visible", vec![json!("t1")])).await;

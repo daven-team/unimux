@@ -1,5 +1,9 @@
 /** One row of the chat: picks the card for what the row holds. */
 import { memo, type JSX } from 'react';
+import { useI18n } from '../../i18n';
+import { openMenuAt } from '../../ui/ContextMenu';
+import { IconButton } from '../../ui/IconButton';
+import { branchThread } from '../agentUi';
 import type { ChatRow, Entry } from '../threadModel';
 import { useThread } from '../threadIndex';
 import { chatWire } from '../wire';
@@ -53,8 +57,35 @@ function Content({ threadId, row, entries, expanded, cwd }: ContentProps) {
   }
 }
 
+/** Whether a thread can branch at the row: at a message of the user or a finished one of the agent. */
+const isBranchable = (entry: Entry | undefined): boolean =>
+  entry?.kind === 'user' || entry?.kind === 'item' && entry.item.kind === 'agentMessage' && !entry.streaming;
+
+function RowMenu({ threadId, itemId }: { threadId: string; itemId: string }) {
+  const { tr } = useI18n();
+  return (
+    <IconButton
+      className="chat-row__menu"
+      icon="more-horizontal"
+      label={tr('Więcej')}
+      aria-haspopup="menu"
+      testId={`chat-row-menu-${itemId}`}
+      onClick={(e) => openMenuAt(e.currentTarget, [
+        { id: 'branch', label: tr('Rozgałęź od tego miejsca'), icon: 'branch', testId: `chat-row-branch-${itemId}`, onSelect: () => void branchThread(threadId, itemId) },
+      ])}
+    />
+  );
+}
+
 function RowFrame(props: ContentProps) {
-  return <div data-testid={`chat-row-${props.row.entryIds[0]}`} data-row-kind={props.row.kind}><Content {...props} /></div>;
+  const { threadId, row, entries } = props;
+  const [itemId] = row.entryIds;
+  return (
+    <div className={`chat-row chat-row--${row.kind}`} data-testid={`chat-row-${itemId}`} data-row-kind={row.kind}>
+      <Content {...props} />
+      {isBranchable(entries[0]) && <RowMenu threadId={threadId} itemId={itemId} />}
+    </div>
+  );
 }
 
 interface StoredRowProps {

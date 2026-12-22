@@ -36,6 +36,14 @@ export function lastTurn({ order, entries }: ThreadModel): string | null {
   return null;
 }
 
+/** Whether anything was said in the thread; its notices do not count. */
+export function hasMessages({ order, entries }: ThreadModel): boolean {
+  return order.some((id) => {
+    const kind = entries.get(id)?.kind;
+    return kind === 'user' || kind === 'item';
+  });
+}
+
 const API_KEYS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'];
 
 /** Whether Claude runs on an API key instead of a subscription; `secretNames` are the names in the vault. */

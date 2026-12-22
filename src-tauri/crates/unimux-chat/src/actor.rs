@@ -38,6 +38,7 @@ use crate::event::{
 };
 use crate::factory::AdapterContext;
 use crate::footprint;
+use crate::handoff::{PendingBranch, still_ends_at, with_packet};
 use crate::ids::{ItemId, RequestId, ThreadId, TurnId};
 use crate::notices;
 use crate::policy::{self, CONTINUE_TEXT, CRASH_LIMIT, LiveState, VersionGate};
@@ -412,6 +413,8 @@ struct Actor {
     last_turn: Option<TurnId>,
     turn_seq: u32,
     queue: VecDeque<QueuedMessage>,
+    /// The thread is a branch and its provider has not answered yet: every start is still the start of the branch.
+    branch: Option<PendingBranch>,
     /// Open approval requests (broker ids).
     approvals: HashSet<RequestId>,
     /// The tool each open request of the `approval` MCP tool is about.
@@ -436,13 +439,16 @@ struct Actor {
 /// Starts the actor of `thread` (status and turn numbering from the store).
 pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHandle {
     let (tx, rx) = mpsc::unbounded_channel();
-    let status = match shared.index.get(&thread).map(|t| t.status) {
+    let indexed = shared.index.get(&thread);
+    let is_branch = indexed.as_ref().is_some_and(|t| t.branch_from_item_id.is_some());
+    let status = match indexed.map(|t| t.status) {
         Some(s @ (ThreadStatus::Idle | ThreadStatus::Stopped | ThreadStatus::Error)) => s,
         Some(_) => ThreadStatus::Stopped,
         None => ThreadStatus::Idle,
     };
     let log = EventLog::open(&shared.dirs, &thread);
     let turn_seq = last_turn_seq(&shared.dirs, &thread);
+    let branch = is_branch.then(|| PendingBranch::load(&shared.dirs, &thread)).flatten();
     let open = Arc::new(Mutex::new(OpenStreams::default()));
     let held = Arc::new(AtomicUsize::new(0));
     let claims = shared.deps.session_ownership();
@@ -469,6 +475,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         last_turn: None,
         turn_seq,
         queue: VecDeque::new(),
+        branch,
         approvals: HashSet::new(),
         tool_requests: HashMap::new(),
         allowed_tools: SessionAllowList::default(),
@@ -594,7 +601,8 @@ impl Actor {
     fn measure(&self) {
         let queue: usize = self.queue.iter().map(footprint::queued).sum();
         let adapter = self.adapter.as_ref().map_or(0, |a| a.footprint());
-        let held = self.open.lock().buffered_bytes() + queue + self.log.buffered_bytes() + adapter;
+        let branch = self.branch.as_ref().map_or(0, |b| b.packet.capacity());
+        let held = self.open.lock().buffered_bytes() + queue + branch + self.log.buffered_bytes() + adapter;
         self.held.store(held, Ordering::Relaxed);
     }
 
@@ -892,7 +900,9 @@ impl Actor {
             env.push((name, home.to_string_lossy().into_owned()));
         }
         let agent = deps.agent_spec(&thread.agent_ref, &thread.project_id);
-        let resume = thread.provider_session_id.clone();
+        let fork = self.fork_source(&thread);
+        // A session the branch had without an answer holds nothing.
+        let resume = thread.provider_session_id.clone().filter(|_| self.branch.is_none());
         if let Some(id) = &resume
             && let Err(holder) = self.claims.claim(id, self.owner.clone())
         {
@@ -936,8 +946,8 @@ impl Actor {
             extra_roots: Vec::new(),
             model: thread.model.clone(),
             permission: thread.permission,
-            resume: resume.clone(),
-            fork: false,
+            fork: fork.is_some(),
+            resume: fork.or_else(|| resume.clone()),
             instructions: agent.as_ref().map(|a| a.instructions.clone()).filter(|i| !i.trim().is_empty()),
             mcp,
             env,
@@ -949,8 +959,47 @@ impl Actor {
         Ok(Prepared { adapter, spec, claimed: resume })
     }
 
-    /// Starts the adapter while the actor keeps taking commands (messages sent meanwhile are queued in order).
+    /// The session a branch starts from. `None` for every other thread and for a branch that hands the packet over, also
+    /// because its parent went on: a fork would bring what was said there since.
+    fn fork_source(&mut self, thread: &ChatThread) -> Option<String> {
+        let branch = self.branch.as_mut()?;
+        let session = branch.fork_session.clone()?;
+        let parent = thread.parent_thread_id.clone().and_then(|id| self.shared.index.get(&ThreadId(id)));
+        let item = thread.branch_from_item_id.as_deref().unwrap_or_default();
+        if parent.is_some_and(|parent| still_ends_at(&self.shared.dirs, &parent, &session, item)) {
+            return Some(session);
+        }
+        branch.fork_session = None;
+        None
+    }
+
+    /// The provider answered in the session of the branch: from now on that session has the conversation.
+    fn branch_taken(&mut self) {
+        if self.branch.take().is_some() {
+            PendingBranch::remove(&self.shared.dirs, &self.thread);
+        }
+    }
+
+    /// Starts a session; a start that fails leaves its notice.
     async fn run_start(&mut self, prepared: Prepared) -> Result<(), ()> {
+        let forks = prepared.spec.fork;
+        let mut result = self.try_start(prepared).await;
+        if forks
+            && result.as_ref().is_err_and(|e| e.code == ChatErrorCode::Failed)
+            && let Some(branch) = self.branch.as_mut()
+        {
+            // The provider has lost the session or cannot copy it: the packet holds the conversation too.
+            branch.fork_session = None;
+            result = match self.prepare_start() {
+                Ok(prepared) => self.try_start(prepared).await,
+                Err(e) => Err(e),
+            };
+        }
+        result.map_err(|e| self.start_failed(&e))
+    }
+
+    /// Starts the adapter while the actor keeps taking commands (messages sent meanwhile are queued in order).
+    async fn try_start(&mut self, prepared: Prepared) -> Result<(), ChatError> {
         let Prepared { mut adapter, spec, claimed } = prepared;
         self.generation += 1;
         self.ready_sent = None;
@@ -991,8 +1040,7 @@ impl Actor {
                 if matches!(e.code, ChatErrorCode::VersionBlocked | ChatErrorCode::VersionTooOld) {
                     self.version_refused(&e);
                 }
-                self.start_failed(&e);
-                return Err(());
+                return Err(e);
             }
         };
         if claimed.as_deref() != Some(started.provider_session_id.as_str()) {
@@ -1003,9 +1051,7 @@ impl Actor {
                 adapter.stop().await;
                 drop(adapter);
                 self.generation += 1;
-                let e = self.owned_elsewhere(&started.provider_session_id, &holder);
-                self.start_failed(&e);
-                return Err(());
+                return Err(self.owned_elsewhere(&started.provider_session_id, &holder));
             }
         }
         let model = started.model.clone().or(model);
@@ -1307,6 +1353,12 @@ impl Actor {
                 }
             });
         }
+        let input = match &self.branch {
+            Some(branch) if branch.fork_session.is_none() => {
+                UserInput { text: with_packet(&branch.packet, &input.text), ..input }
+            }
+            _ => input,
+        };
         let result = match self.adapter.as_mut() {
             Some(adapter) => adapter.send(input, SendMode::Queue).await,
             None => Err(ChatError::new(ChatErrorCode::ProcessExited, "no provider session")),
@@ -1444,6 +1496,9 @@ impl Actor {
             }
             ThreadEvent::TurnEnded { status, duration_ms, .. } => {
                 self.requeue_unsent();
+                if !matches!(status, TurnStatus::Failed { .. }) {
+                    self.branch_taken();
+                }
                 let Some(turn) = self.turn.take() else { return };
                 let duration_ms =
                     if duration_ms > 0 { duration_ms } else { u64::try_from(self.now() - turn.started_ms).unwrap_or(0) };
@@ -1474,6 +1529,9 @@ impl Actor {
                 }
             }
             mut other => {
+                if matches!(other, ThreadEvent::ItemCompleted { .. }) {
+                    self.branch_taken();
+                }
                 self.stamp(&mut other);
                 self.emit(other);
             }
