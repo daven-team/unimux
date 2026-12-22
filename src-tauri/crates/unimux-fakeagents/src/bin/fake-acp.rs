@@ -20,7 +20,7 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 use unimux_fakeagents::acp::{self, Profile};
-use unimux_fakeagents::rpc::{self, INVALID_PARAMS, Incoming, Init, Link, RpcError, Signal, Wire};
+use unimux_fakeagents::rpc::{self, INVALID_PARAMS, INVALID_REQUEST, Incoming, Init, Link, RpcError, Signal, Wire};
 use unimux_fakeagents::{Answer, Driver, FakeLog, Flow, Outcome, PROVIDER_ENV, Script, Vars, random_uuid, stdin_messages};
 
 const BINARY: &str = "fake-acp";
@@ -66,7 +66,9 @@ fn serve(log: FakeLog) -> Result<(), String> {
         Some("1") => Some(true),
         Some(other) => return Err(format!("{} must be 0 or 1, not {other}", acp::HTTP_ENV)),
     };
-    let profile = acp::profile(&std::env::var(PROVIDER_ENV).unwrap_or_default(), http);
+    let mut profile = acp::profile(&std::env::var(PROVIDER_ENV).unwrap_or_default(), http);
+    // ASSUMED: the code; no agent's refusal was recorded.
+    profile.refusal = std::env::var(acp::REFUSE_ENV).ok().map(|text| RpcError::new(INVALID_REQUEST, &text));
     let script = Script::from_env(BINARY)?;
     let init = rpc::run_init(&script, &argv)?;
     let mut server = Server { argv, wire: Wire::new(true), script, init, profile, sessions: HashMap::new() };
@@ -122,6 +124,9 @@ impl Server {
                 json!({})
             }
             "session/new" => {
+                if let Some(refusal) = &self.profile.refusal {
+                    return Err(refusal.clone());
+                }
                 let mut session = self.open_session(params, "session/new", format!("sess_{}", random_uuid()))?;
                 if self.profile.auth_failures > 0 {
                     self.profile.auth_failures -= 1;

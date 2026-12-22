@@ -44,7 +44,7 @@ use crate::store::ChatDirs;
 /// A cold start through npm takes seconds; an agent that says nothing for this long is not one.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(60);
 /// `session/new` and `session/load` (which replays the whole conversation first).
-pub(super) const SESSION_TIMEOUT: Duration = Duration::from_secs(120);
+const SESSION_TIMEOUT: Duration = Duration::from_secs(120);
 /// Mode and model changes.
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long an agent that ended at its start gets to say why.
@@ -148,11 +148,18 @@ struct RouteState {
     replaying: bool,
     /// The running prompt was cancelled: nothing asks the user any more.
     cancelled: bool,
-    /// Prompts for the running turn, sent one by one as the one before ends ([`SteerSupport::Deferred`]).
-    held: VecDeque<UntypedMessage>,
+    /// Prompts for the running turn, sent one by one as the one before ends ([`SteerSupport::Deferred`]). What is left when
+    /// the turn ends goes back to the actor's queue ([`ProviderAdapter::take_unsent`]).
+    held: VecDeque<Prompt>,
     /// Permission requests on screen.
     pending: HashMap<RequestId, Pending>,
     next_request: u64,
+}
+
+/// A message and the `session/prompt` made of it.
+struct Prompt {
+    input: UserInput,
+    request: UntypedMessage,
 }
 
 struct Pending {
@@ -373,9 +380,10 @@ impl Route {
 
     /// Sends `prompt`, or holds it while another runs. The lock keeps this apart from [`Route::prompt_ended`], whose
     /// `turnEnded` may bring the next prompt before it is through.
-    fn prompt(self: &Arc<Self>, cx: &ConnectionTo<Agent>, prompt: UntypedMessage, mode: SendMode) -> Result<(), ChatError> {
+    fn prompt(self: &Arc<Self>, cx: &ConnectionTo<Agent>, prompt: Prompt, mode: SendMode) -> Result<(), ChatError> {
         let mut state = self.state.lock();
-        if *self.prompting.borrow() {
+        // Held ones without a running prompt wait for the actor to take them: this one stays behind them.
+        if *self.prompting.borrow() || (mode == SendMode::Steer && !state.held.is_empty()) {
             state.held.push_back(prompt);
             return Ok(());
         }
@@ -384,7 +392,7 @@ impl Route {
             // The turn it was meant for just ended.
             self.emit(vec![ThreadEvent::TurnStarted { turn_id: TurnId(String::new()), origin: TurnOrigin::User }]);
         }
-        self.send_prompt(cx, prompt).map_err(|e| chat_error(&e))?;
+        self.send_prompt(cx, prompt.request).map_err(|e| chat_error(&e))?;
         self.prompting.send_replace(true);
         Ok(())
     }
@@ -420,14 +428,15 @@ impl Route {
         if status == TurnStatus::Completed
             && state.live
             && !state.cancelled
-            && let Some(next) = state.held.pop_front()
+            && let Some(next) = state.held.front()
         {
             self.emit(events);
             // Fails only when the connection is gone, which ends the turn.
-            let _ = self.send_prompt(cx, next);
+            if self.send_prompt(cx, next.request.clone()).is_ok() {
+                state.held.pop_front();
+            }
             return;
         }
-        state.held.clear();
         state.cancelled = false;
         events.push(ThreadEvent::TurnEnded { turn_id: TurnId(String::new()), status, duration_ms: 0 });
         if state.live {
@@ -980,14 +989,19 @@ impl ProviderAdapter for AcpAdapter {
             let preface = self.session.as_mut().and_then(|s| s.preface.take());
             let session = self.session()?;
             let images = session.host.capability("/promptCapabilities/image");
-            let texts = preface.into_iter().chain(Some(input.text)).filter(|t| !t.trim().is_empty());
+            let texts = preface.into_iter().chain(Some(input.text.clone())).filter(|t| !t.trim().is_empty());
             let mut prompt: Vec<_> = texts.map(|t| schema::ContentBlock::Text(schema::TextContent::new(t))).collect();
             for attachment in &input.attachments {
                 prompt.push(attachment_block(attachment, &session.cwd, images).await);
             }
             let request = message("session/prompt", schema::PromptRequest::new(session.id.clone(), prompt))?;
-            session.route.prompt(&session.host.cx, request, mode)
+            session.route.prompt(&session.host.cx, Prompt { input, request }, mode)
         })
+    }
+
+    fn take_unsent(&mut self) -> Vec<UserInput> {
+        let Some(session) = &self.session else { return Vec::new() };
+        session.route.state.lock().held.drain(..).map(|p| p.input).collect()
     }
 
     fn interrupt(&mut self) -> BoxFuture<'_, Result<(), ChatError>> {
@@ -1176,7 +1190,8 @@ mod tests {
         let prompt = |mode| {
             let text = schema::ContentBlock::Text(schema::TextContent::new("x"));
             let request = message("session/prompt", schema::PromptRequest::new("s", vec![text])).unwrap();
-            route.prompt(cx, request, mode).unwrap();
+            let input = UserInput { text: "x".into(), attachments: Vec::new() };
+            route.prompt(cx, Prompt { input, request }, mode).unwrap();
         };
         let ended = || Ok(json!({ "stopReason": "end_turn" }));
         // The prompt ends just before the cancel gets to it.
@@ -1197,8 +1212,11 @@ mod tests {
         assert!(session.cancel() && route.state.lock().cancelled && route.state.lock().pending.is_empty());
         prompt(SendMode::Steer);
         route.prompt_ended(cx, ended());
-        assert!(route.state.lock().held.is_empty(), "a cancel also drops what was held for the turn");
         while !matches!(next().await, ThreadEvent::TurnEnded { .. }) {}
+        // What was held for the turn waits for the actor's queue, and one that comes before it is taken stays behind it.
+        prompt(SendMode::Steer);
+        assert!(!*route.prompting.borrow());
+        assert_eq!(std::mem::take(&mut route.state.lock().held).len(), 2);
 
         // One for the running turn goes out when the prompt before it ends; one that comes too late has its own turn.
         prompt(SendMode::Queue);

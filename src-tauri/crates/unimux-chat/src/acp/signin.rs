@@ -6,13 +6,15 @@ use agent_client_protocol::v1::schema;
 use unimux_providers::ProviderId;
 
 use super::AcpHost;
-use super::client::{AgentStart, SESSION_TIMEOUT, no_sign_in};
+use super::client::{AgentStart, no_sign_in};
 use super::flavor::flavor_for;
 use crate::adapter::{ChatError, ChatErrorCode};
 use crate::service::ChatDeps;
 
 /// The caller ends a sign-in the user gave up on; this only bounds one that nobody watches.
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+/// The providers page waits for the whole check: enough for a cold start, short for an agent that hangs.
+const CHECK_TIMEOUT: Duration = Duration::from_secs(25);
 
 async fn host(deps: &dyn ChatDeps, provider: &ProviderId, cwd: &Path) -> Result<AcpHost, ChatError> {
     let binary = deps
@@ -36,12 +38,15 @@ pub async fn authenticate(
     host.call("authenticate", request, SIGN_IN_TIMEOUT).await.map(|_| ())
 }
 
-/// Whether a session starts without signing in; None when the agent fails for another reason. One try only: an agent that
-/// is offline may count as signed out until the next look.
+/// Whether a session starts without signing in; None when the agent fails for another reason or takes too long. One try
+/// only: an agent that is offline may count as signed out until the next look.
 pub async fn is_signed_in(deps: &dyn ChatDeps, provider: &ProviderId, cwd: &Path) -> Option<bool> {
-    let host = host(deps, provider, cwd).await.ok()?;
-    match host.call("session/new", schema::NewSessionRequest::new(cwd), SESSION_TIMEOUT).await {
-        Ok(state) => Some(!no_sign_in(&flavor_for(provider.as_str()), &state)),
-        Err(e) => (e.code == ChatErrorCode::SignedOut).then_some(false),
-    }
+    let check = async {
+        let host = host(deps, provider, cwd).await.ok()?;
+        match host.call("session/new", schema::NewSessionRequest::new(cwd), CHECK_TIMEOUT).await {
+            Ok(state) => Some(!no_sign_in(&flavor_for(provider.as_str()), &state)),
+            Err(e) => (e.code == ChatErrorCode::SignedOut).then_some(false),
+        }
+    };
+    tokio::time::timeout(CHECK_TIMEOUT, check).await.ok().flatten()
 }

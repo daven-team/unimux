@@ -975,6 +975,7 @@ impl Actor {
 
     /// Stops the live session (no event; callers end the turn and report the end themselves).
     async fn stop_session(&mut self) {
+        self.requeue_unsent();
         let Some(mut adapter) = self.adapter.take() else { return };
         self.generation += 1;
         adapter.stop().await;
@@ -1003,6 +1004,7 @@ impl Actor {
     /// The adapter reported its process ending. An end mid-turn (or a crash) counts towards the crash loop: the third
     /// within `CRASH_WINDOW` sets the status to `error`.
     fn session_died(&mut self, reason: SessionEndReason) {
+        self.requeue_unsent();
         let Some(adapter) = self.adapter.take() else { return };
         let text = adapter.diagnostics();
         self.shared.diag(&self.thread, |d| d.adapter = text);
@@ -1148,13 +1150,13 @@ impl Actor {
 
     async fn on_close(&mut self, reason: &str) {
         self.shared.broker.deny_all(&self.thread, reason);
+        self.deferred.clear();
+        let had_session = self.adapter.is_some();
+        self.stop_session().await;
         if !self.queue.is_empty() {
             self.queue.clear();
             self.emit_queue();
         }
-        self.deferred.clear();
-        let had_session = self.adapter.is_some();
-        self.stop_session().await;
         self.end_turn(TurnStatus::Interrupted);
         if had_session {
             self.emit(ThreadEvent::SessionEnded { reason: SessionEndReason::Closed });
@@ -1229,25 +1231,39 @@ impl Actor {
         self.just_ended = Some(status);
     }
 
-    fn enqueue(&mut self, input: UserInput) {
-        self.queue.push_back(QueuedMessage {
+    fn queued(&self, input: UserInput) -> QueuedMessage {
+        QueuedMessage {
             id: uuid::Uuid::new_v4().to_string(),
             text: input.text,
             attachments: input.attachments,
             created_at: self.now(),
-        });
+        }
+    }
+
+    fn enqueue(&mut self, input: UserInput) {
+        let message = self.queued(input);
+        self.queue.push_back(message);
         self.emit_queue();
     }
 
     /// Puts a message that could not start its turn back at the head of the queue (the next send retries it).
     fn requeue_front(&mut self, input: UserInput) {
-        self.queue.push_front(QueuedMessage {
-            id: uuid::Uuid::new_v4().to_string(),
-            text: input.text,
-            attachments: input.attachments,
-            created_at: self.now(),
-        });
+        let message = self.queued(input);
+        self.queue.push_front(message);
         self.pump = false;
+        self.emit_queue();
+    }
+
+    /// Puts what the adapter still held for the turn at the head of the queue: the agent never got it.
+    fn requeue_unsent(&mut self) {
+        let unsent = self.adapter.as_mut().map(|a| a.take_unsent()).unwrap_or_default();
+        if unsent.is_empty() {
+            return;
+        }
+        for input in unsent.into_iter().rev() {
+            let message = self.queued(input);
+            self.queue.push_front(message);
+        }
         self.emit_queue();
     }
 
@@ -1305,6 +1321,7 @@ impl Actor {
                 }
             }
             ThreadEvent::TurnEnded { status, duration_ms, .. } => {
+                self.requeue_unsent();
                 let Some(turn) = self.turn.take() else { return };
                 let duration_ms =
                     if duration_ms > 0 { duration_ms } else { u64::try_from(self.now() - turn.started_ms).unwrap_or(0) };

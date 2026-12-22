@@ -363,6 +363,58 @@ async fn a_message_for_the_running_turn_is_its_next_prompt() {
     assert_eq!(count(|e| matches!(e, ThreadEvent::QueueChanged { .. })), 0);
 }
 
+/// A harness of OpenCode with a scenario file of `lines`.
+fn scripted(lines: &str) -> Harness {
+    Harness::with("opencode", "stream-text", |deps, dir| {
+        let file = dir.join("scripted.jsonl");
+        std::fs::write(&file, lines).unwrap();
+        deps.with_env("UNIMUX_FAKE_SCENARIO_FILE", file.to_str().unwrap())
+    })
+}
+
+#[tokio::test]
+async fn a_message_for_a_turn_that_fails_or_stops_starts_the_next_one() {
+    let error = r#"{"end":{"error":{"code":-32003,"message":"Quota exceeded"}}}"#;
+    for end in [error, r#"{"exit":3}"#, "stop"] {
+        let last = if end == "stop" { "" } else { &format!(",{end}") };
+        let call = r#"{"update":{"sessionUpdate":"tool_call","title":"ls","kind":"execute","status":"pending"}}"#;
+        let ask = r#"{"request":{"method":"session/request_permission"}}"#;
+        let h = scripted(&format!("{{\"phase\":\"turn\",\"n\":1,\"steps\":[{call},{ask}{last}]}}\n"));
+        let t = h.thread().await;
+        h.say(&t, "x").await;
+        let req = h.until_approval(&t).await;
+        for text in ["/scenario stream-text\none", "/scenario stream-text\ntwo"] {
+            h.svc.send(&t, input(text), SendMode::Steer).await.unwrap();
+        }
+        // The answer comes after both messages, a stop too: the actor takes them in order.
+        if end == "stop" {
+            h.svc.interrupt(&t).await.unwrap();
+        } else {
+            h.answer(&req.request_id, &req.options[0].id).await;
+        }
+        let ended = h.until_turn_end(&t).await;
+        match status(&ended) {
+            TurnStatus::Interrupted => assert_eq!(end, "stop"),
+            TurnStatus::Failed { kind: FailKind::Limit, .. } => assert_eq!(end, error),
+            TurnStatus::Failed { kind: FailKind::ProcessExited, .. } => {
+                // A crash waits for the user's next message, which goes behind them.
+                h.has_notice(&t, "Proces dostawcy zakończył się w trakcie odpowiedzi. Następna wiadomość wznowi rozmowę.").await;
+                assert_eq!(h.sent("session/prompt").len(), 1);
+                h.say(&t, "/scenario stream-text\nthree").await;
+            }
+            other => panic!("{end}: {other:?}"),
+        }
+        let queued = |e: &ThreadEvent| matches!(e, ThreadEvent::QueueChanged { items } if items.len() == 2 && items[0].text.ends_with("one"));
+        assert!(h.events(&t).iter().any(queued), "{end}");
+        let wanted: &[&str] = if end.contains("exit") { &["x", "one", "two", "three"] } else { &["x", "one", "two"] };
+        for _ in &wanted[1..] {
+            assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed, "{end}");
+        }
+        let text = |m: &Value| m["params"]["prompt"][0]["text"].as_str().unwrap().lines().last().unwrap().to_string();
+        assert_eq!(h.sent("session/prompt").iter().map(text).collect::<Vec<_>>(), wanted, "{end}");
+    }
+}
+
 #[tokio::test]
 async fn grok_tells_its_credits_after_a_turn() {
     let h = Harness::acp("grok", "stream-text").await;
@@ -376,18 +428,23 @@ async fn grok_tells_its_credits_after_a_turn() {
 
 #[tokio::test]
 async fn an_untrusted_folder_is_named_as_the_reason() {
-    let h = Harness::with("cursor", "stream-text", |deps, dir| {
+    let exits = Harness::with("cursor", "stream-text", |deps, dir| {
         let file = dir.join("untrusted.jsonl");
         let init = r#"{"phase":"init","steps":[{"stderr":"Workspace Trust Required\nRun the agent here once."},{"exit":1}]}"#;
         std::fs::write(&file, format!("{init}\n")).unwrap();
         deps.with_env("UNIMUX_FAKE_SCENARIO_FILE", file.to_str().unwrap())
     });
-    let t = h.thread().await;
-    h.say(&t, "x").await;
-    let untrusted = "{provider} nie ufa temu folderowi. Otwórz go raz w {provider} i zaufaj mu, potem spróbuj ponownie.";
-    let events = h.until(&t, "notice", |e| matches!(e, ThreadEvent::Notice { .. })).await;
-    let Some(ThreadEvent::Notice { key, params, .. }) = events.last() else { unreachable!() };
-    assert_eq!((key.as_str(), params["provider"].as_str()), (untrusted, "Cursor"));
+    let refuses =
+        Harness::with("cursor", "stream-text", |deps, _| deps.with_env("UNIMUX_FAKE_ACP_REFUSE", "Workspace Trust Required"));
+    for (h, sessions) in [(exits, 0), (refuses, 1)] {
+        let t = h.thread().await;
+        h.say(&t, "x").await;
+        let untrusted = "{provider} nie ufa temu folderowi. Otwórz go raz w {provider} i zaufaj mu, potem spróbuj ponownie.";
+        let events = h.until(&t, "notice", |e| matches!(e, ThreadEvent::Notice { .. })).await;
+        let Some(ThreadEvent::Notice { key, params, .. }) = events.last() else { unreachable!() };
+        assert_eq!((key.as_str(), params["provider"].as_str()), (untrusted, "Cursor"));
+        assert_eq!(h.sent("session/new").len(), sessions);
+    }
 }
 
 /// Lets the paused clock follow the real one `factor` times as fast, so that processes get their time.
@@ -424,6 +481,20 @@ async fn gemini_rechecks_auth_while_offline() {
         assert!(start.elapsed() > Duration::from_secs(waited - 1), "{:?}", start.elapsed());
         h.svc.shutdown(Duration::ZERO).await;
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_sign_in_check_gives_up_on_an_agent_that_hangs() {
+    pace(Arc::new(AtomicU32::new(20)));
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("hang.jsonl");
+    std::fs::write(&file, "{\"phase\":\"init\",\"steps\":[{\"sleepMs\":60000}]}\n").unwrap();
+    let deps = FakeDeps::default().with_binary(env!("CARGO_BIN_EXE_fake-acp"));
+    let deps = deps.with_env("UNIMUX_FAKE_SCENARIO_FILE", file.to_str().unwrap());
+    let start = tokio::time::Instant::now();
+    assert_eq!(signin::is_signed_in(&deps, &pid("antigravity"), dir.path()).await, None);
+    let waited = start.elapsed().as_secs();
+    assert!((25..40).contains(&waited), "{waited}");
 }
 
 #[tokio::test]

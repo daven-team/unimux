@@ -14,6 +14,9 @@ use crate::rpc::{INVALID_REQUEST, RpcError};
 /// `0` or `1`: whether the agent takes MCP servers over HTTP. Without it the provider's recording decides, else yes.
 pub const HTTP_ENV: &str = "UNIMUX_FAKE_ACP_HTTP";
 
+/// The text of an error that answers every `session/new`, for agents that refuse the folder.
+pub const REFUSE_ENV: &str = "UNIMUX_FAKE_ACP_REFUSE";
+
 /// The code of `authRequired` (DOCUMENTED, and CAPTURED for four providers).
 pub const AUTH_REQUIRED: i64 = -32000;
 /// The code of an unknown resource, for example a session (DOCUMENTED).
@@ -45,6 +48,8 @@ pub struct Profile {
     pub lost_session: Option<RpcError>,
     /// How many times `session/new` fails although the user is signed in.
     pub auth_failures: u32,
+    /// The error of every `session/new`, whoever is signed in.
+    pub refusal: Option<RpcError>,
     /// The result of the `_x.ai/billing` extension method, for a provider that has it.
     pub billing: Option<Value>,
 }
@@ -123,6 +128,7 @@ fn generic() -> Profile {
         auth_error: RpcError::new(AUTH_REQUIRED, "Authentication required"),
         lost_session: None,
         auth_failures: 0,
+        refusal: None,
         billing: None,
     }
 }

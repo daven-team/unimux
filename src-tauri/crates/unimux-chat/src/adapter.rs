@@ -182,6 +182,11 @@ pub trait ProviderAdapter: Send {
     fn caps(&self) -> AdapterCaps;
     fn start(&mut self, spec: SessionSpec, events: Arc<dyn EventSink>) -> BoxFuture<'_, Result<SessionStarted, ChatError>>;
     fn send(&mut self, input: UserInput, mode: SendMode) -> BoxFuture<'_, Result<(), ChatError>>;
+    /// The messages of [`SendMode::Steer`] the agent never got, oldest first; the actor takes them when a turn or the
+    /// session ends and queues them for the next turn.
+    fn take_unsent(&mut self) -> Vec<UserInput> {
+        Vec::new()
+    }
     fn interrupt(&mut self) -> BoxFuture<'_, Result<(), ChatError>>;
     fn respond(&mut self, request: RequestId, decision: ApprovalDecision) -> BoxFuture<'_, Result<(), ChatError>>;
     /// `Ok(false)`: the model is applied by a restart with resume.
