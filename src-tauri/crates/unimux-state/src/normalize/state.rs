@@ -7,6 +7,7 @@ use super::appearance;
 use super::grid::{self, MAX_CELLS};
 use super::js::{self, Js, Throw};
 use super::library;
+use super::mcp_servers;
 use super::providers;
 use super::remote;
 use super::settings;
@@ -218,6 +219,8 @@ fn normalize_settings(rs: Option<&Value>, d: &Map<String, Value>, platform: Plat
     put_opt(&mut s, "usagePlans", usage_plans::normalize_usage_plans(g("usagePlans")));
     // 1.3.0: cell gap and density (absent = the defaults; an empty or invalid value leaves no key).
     put_opt(&mut s, "appearance", appearance::normalize_appearance(g("appearance")));
+    // 1.3.0: the user's own MCP servers (an empty or invalid list leaves no key).
+    put_opt(&mut s, "mcpServers", mcp_servers::normalize_mcp_servers(g("mcpServers")));
     for k in settings::LEGACY_ALERT_KEYS {
         s.shift_remove(k);
     }

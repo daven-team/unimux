@@ -22,6 +22,7 @@ import type { RailPins } from './sidebarPanels';
 import type { AgentModeSettings } from './chat';
 import type { UsagePlans } from './usageLedger';
 import type { Appearance } from './appearance';
+import type { McpServerDef } from './mcpServers';
 
 /** 1.3.0: any provider id (an id this build does not know is kept verbatim and starts a shell) or a plain shell. */
 export type CliKind = ProviderId | 'shell';
@@ -283,6 +284,8 @@ export interface Settings {
   usagePlans?: UsagePlans;
   /** 1.3.0: cell gap and density (shared/appearance.ts normalizeAppearance); absent = the defaults. */
   appearance?: Appearance;
+  /** 1.3.0: the user's own MCP servers, secrets by name only (shared/mcpServers.ts normalizeMcpServers); absent until the first one is added. */
+  mcpServers?: McpServerDef[];
 }
 
 export interface AppState {
