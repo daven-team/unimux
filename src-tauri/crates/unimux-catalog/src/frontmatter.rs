@@ -81,7 +81,9 @@ fn plain_entry(line: &str) -> Option<(&str, &str)> {
     let is_key = !key.is_empty() && key.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'));
     let value = value.strip_prefix([' ', '\t'])?.trim();
     let other_form = value.starts_with([',', '[', ']', '{', '}', '#', '&', '*', '!', '|', '>', '\'', '"', '%', '@', '`'])
-        || ["-", "?", ":"].iter().any(|mark| value.strip_prefix(mark).is_some_and(|rest| rest.is_empty() || rest.starts_with(' ')));
+        || ["-", "?", ":"]
+            .iter()
+            .any(|mark| value.strip_prefix(mark).is_some_and(|rest| rest.is_empty() || rest.starts_with(' ')));
     (is_key && !value.is_empty() && !other_form).then_some((key, value))
 }
 
@@ -150,7 +152,8 @@ mod tests {
     #[test]
     fn one_line_texts_with_a_colon_are_read_like_claude_code_does() {
         let description = r"Use this agent when it's late. Examples:\n<example>Context: a #1 bug. user: 'Fix it'</example>";
-        let text = format!("---\nname: a\ndescription: {description}  \nmaxTurns: 5\nbackground: true\nhooks:\n  x: 1\n---\nb: c: d\n");
+        let text =
+            format!("---\nname: a\ndescription: {description}  \nmaxTurns: 5\nbackground: true\nhooks:\n  x: 1\n---\nb: c: d\n");
         let f = split(&text).unwrap();
         assert_eq!(
             Value::Object(f.keys.clone()),

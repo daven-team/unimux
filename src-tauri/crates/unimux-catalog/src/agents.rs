@@ -63,10 +63,22 @@ pub struct KnownNames {
     pub agents: Vec<String>,
 }
 
+/// What is wrong with an agent file, and what it says nevertheless.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgentParseError {
+    /// Everything the file says; `None` when a part of it could not be read, so nobody saves the rest over the file.
+    pub def: Option<Box<AgentDefinition>>,
+    pub problems: Vec<CatalogProblem>,
+}
+
 /// Reads an agent file. The error lists the structural problems only; references are checked by [`validate_agent`].
-pub fn parse_agent(text: &str, file_stem: &str) -> Result<AgentDefinition, Vec<CatalogProblem>> {
+pub fn parse_agent(text: &str, file_stem: &str) -> Result<AgentDefinition, AgentParseError> {
     let (def, problems) = read_agent_text(text, file_stem);
-    if problems.is_empty() { Ok(def) } else { Err(problems) }
+    if problems.is_empty() {
+        return Ok(def);
+    }
+    let whole = problems.iter().all(|p| p.code != ProblemCode::InvalidFrontmatter);
+    Err(AgentParseError { def: whole.then(|| def.into()), problems })
 }
 
 /// [`parse_agent`] that keeps what it could read next to the problems. Without an `InvalidFrontmatter` problem the definition
@@ -348,13 +360,30 @@ You review changes ...
 
     #[test]
     fn structural_problems() {
-        let codes = |t: &str, stem: &str| parse_agent(t, stem).unwrap_err().iter().map(|p| p.code).collect::<Vec<_>>();
+        let codes = |t: &str, stem: &str| parse_agent(t, stem).unwrap_err().problems.iter().map(|p| p.code).collect::<Vec<_>>();
         assert_eq!(codes("no frontmatter", "a"), [ProblemCode::InvalidFrontmatter]);
         assert_eq!(codes("---\nname: b\ndescription: d\n---\n", "a"), [ProblemCode::NameMismatch]);
         assert_eq!(codes("---\nname: Rev_1\ndescription: d\n---\n", "Rev_1"), [ProblemCode::NameFormat]);
         assert_eq!(codes("---\nname: a\ndescription: \"\"\n---\n", "a"), [ProblemCode::DescriptionLength]);
         let long = format!("---\nname: a\ndescription: {}\n---\n", "x".repeat(1025));
         assert_eq!(codes(&long, "a"), [ProblemCode::DescriptionLength]);
+    }
+
+    #[test]
+    fn a_readable_file_keeps_its_definition_next_to_the_problems() {
+        let long = "x".repeat(1025);
+        for (name, description) in [("b", "d"), ("Rev_1", "d"), ("a", ""), ("a", long.as_str())] {
+            let text = format!("---\nname: {name}\ndescription: '{description}'\ntools: Read\nmaxTurns: 5\n---\nbody\n");
+            let def = parse_agent(&text, "a").unwrap_err().def.unwrap();
+            assert_eq!((def.name.as_str(), def.description.as_str()), (name, description));
+            assert_eq!(
+                (def.tools.unwrap(), &def.extra["maxTurns"], def.instructions.as_str()),
+                (vec!["Read".into()], &5.into(), "body\n")
+            );
+        }
+        for unread in ["no frontmatter", "---\nname: a\ndescription: d\nmodel: [x]\n---\nbody"] {
+            assert_eq!(parse_agent(unread, "a").unwrap_err().def, None, "{unread}");
+        }
     }
 
     #[test]
@@ -428,7 +457,7 @@ You review changes ...
     fn wrong_field_types_name_the_field() {
         let fields = |t: &str| {
             let e = parse_agent(t, "a").unwrap_err();
-            e.into_iter().map(|p| (p.code, p.field.unwrap_or_default())).collect::<Vec<_>>()
+            e.problems.into_iter().map(|p| (p.code, p.field.unwrap_or_default())).collect::<Vec<_>>()
         };
         let bad = |f: &str| (ProblemCode::InvalidFrontmatter, f.to_owned());
         assert_eq!(fields("---\nname: a\ndescription: d\nmodel: [x]\n---\n"), [bad("model")]);

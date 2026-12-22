@@ -304,6 +304,10 @@ impl CatalogStore {
         view.check_project_folder(project)?;
         let path = agent_path(&dir, &name);
         let _one = self.writes.lock();
+        // The links of a project may come from someone else's commit, so they end at its folder; the user's lead anywhere.
+        if project.is_some() {
+            view.check_inside(project, &dir, &path)?;
+        }
         match expected_hash {
             None if fs::symlink_metadata(&path).is_ok() => {
                 return Err(CatalogError::new(CatalogErrorCode::Exists, format!("{agent_ref} exists")));
@@ -317,7 +321,10 @@ impl CatalogStore {
                 }
             }
         }
-        atomic_write(&path, text.as_bytes(), &AtomicWriteOptions::default()).map_err(|e| CatalogError::io(&path, &e))?;
+        // The write replaces what it is given, so a linked file is written where the link leads.
+        let linked = fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_symlink());
+        let target = if linked { fs::canonicalize(&path).map_err(|e| CatalogError::io(&path, &e))? } else { path.clone() };
+        atomic_write(&target, text.as_bytes(), &AtomicWriteOptions::default()).map_err(|e| CatalogError::io(&target, &e))?;
         let known = view.known_names(scope, project);
         Ok(file_entry(scope, project, &name, &path, Ok(FileData::Bytes(text.into_bytes())), &known))
     }
@@ -816,6 +823,107 @@ mod tests {
         write(&tmp, "data/agents/a.md", &outside);
         assert_eq!(s.save_agent("unimux:a", &def("a"), Some(&e.hash)).unwrap_err().code, CatalogErrorCode::Conflict);
         assert_eq!(std::fs::read_to_string(tmp.path().join("data/agents/a.md")).unwrap(), outside);
+    }
+
+    /// Claude Code reads such a file, YAML does not.
+    #[test]
+    fn a_file_with_a_colon_in_its_description_is_saved_whole() {
+        let (tmp, s) = store();
+        let file = "---\nname: a\ndescription: Use this agent when it breaks. Examples: x. Context: y\ntools: Read, Bash\nmaxTurns: 5\nbackground: true\n---\n\nBody: of a\n";
+        write(&tmp, "claude/agents/a.md", file);
+        let e = s.read_agent("user:a").unwrap();
+        assert!(e.editable && e.problems.is_empty(), "{e:?}");
+        let changed = AgentDefinition { model: Some("sonnet".into()), ..e.def.clone() };
+        let saved = s.save_agent("user:a", &changed, Some(&e.hash)).unwrap();
+        assert_eq!(saved.def, changed);
+        let text = std::fs::read_to_string(tmp.path().join("claude/agents/a.md")).unwrap();
+        assert!(text.contains("\nmaxTurns: 5\nbackground: true\n") && text.ends_with("---\n\nBody: of a\n"), "{text}");
+    }
+
+    /// An editor opens such a file, so the entry has to hold all of it.
+    #[test]
+    fn an_editable_entry_with_problems_holds_the_file() {
+        let (tmp, s) = store();
+        write(&tmp, "data/agents/a.md", text("other").replace("Agent other.", &"x".repeat(1025)));
+        let e = s.read_agent("unimux:a").unwrap();
+        assert_eq!((codes(&e), e.editable), (vec![ProblemCode::NameMismatch, ProblemCode::DescriptionLength], true));
+        assert_eq!((e.def.description.len(), e.def.instructions.as_str()), (1025, "Body of other\n"));
+        // A part that cannot be read makes the file read-only.
+        write(&tmp, "data/agents/b.md", text("b").replace("\n---\nBody", "\nmodel: [x]\n---\nBody"));
+        let e = s.read_agent("unimux:b").unwrap();
+        assert_eq!((codes(&e), e.editable), (vec![ProblemCode::InvalidFrontmatter], false));
+        assert_eq!(s.save_agent("unimux:b", &def("b"), Some(&e.hash)).unwrap_err().code, CatalogErrorCode::ReadOnly);
+    }
+
+    /// False when Windows does not let this user make links to files.
+    fn link_file(target: &Path, link: &Path) -> bool {
+        #[cfg(windows)]
+        let made = std::os::windows::fs::symlink_file(target, link);
+        #[cfg(unix)]
+        let made = std::os::unix::fs::symlink(target, link);
+        match made {
+            Err(e) if cfg!(windows) && e.raw_os_error() == Some(1314) => {
+                eprintln!("skipped: no right to create symbolic links");
+                false
+            }
+            made => made.map(|()| true).unwrap(),
+        }
+    }
+
+    #[test]
+    fn saving_a_linked_file_writes_its_target_and_keeps_the_link() {
+        let (tmp, s) = store();
+        for (target, link, r) in [
+            // The user's own link may lead anywhere, one of a project only within it.
+            ("dotfiles/a.md", "claude/agents/a.md", "user:a"),
+            ("proj/shared/a.md", "proj/.claude/agents/a.md", "project:p1:a"),
+        ] {
+            write(&tmp, target, text("a"));
+            write(&tmp, &link.replace("a.md", "notes.txt"), "x");
+            let (target, link) = (tmp.path().join(target), tmp.path().join(link));
+            if !link_file(&target, &link) {
+                return;
+            }
+            let e = s.read_agent(r).unwrap();
+            let changed = AgentDefinition { instructions: "New\n".into(), ..def("a") };
+            let saved = s.save_agent(r, &changed, Some(&e.hash)).unwrap();
+            assert_eq!(saved.path.as_deref(), Some(link.as_path()));
+            assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+            assert!(std::fs::read_to_string(&target).unwrap().ends_with("---\nNew\n"));
+            assert_eq!(s.read_agent(r).unwrap(), saved);
+
+            std::fs::write(&target, text("a")).unwrap();
+            assert_eq!(s.save_agent(r, &changed, Some(&saved.hash)).unwrap_err().code, CatalogErrorCode::Conflict);
+            assert_eq!(std::fs::read_to_string(&target).unwrap(), text("a"));
+        }
+    }
+
+    #[test]
+    fn links_of_a_project_do_not_lead_out_of_it() {
+        let (tmp, s) = store();
+        let refused = |r: &str, d: &str, hash: Option<&str>| {
+            let e = s.save_agent(r, &def(d), hash).unwrap_err();
+            assert!(e.code == CatalogErrorCode::Io && e.message.contains("leads out of"), "{e:?}");
+        };
+        write(&tmp, "outside/a.md", text("a"));
+        std::fs::create_dir_all(tmp.path().join("proj/.claude")).unwrap();
+        let agents = tmp.path().join("proj/.claude/agents");
+        #[cfg(windows)]
+        junction::create(tmp.path().join("outside"), &agents).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(tmp.path().join("outside"), &agents).unwrap();
+        let hash = s.read_agent("project:p1:a").unwrap().hash;
+        refused("project:p1:a", "a", Some(&hash));
+        refused("project:p1:new", "new", None);
+        assert_eq!(std::fs::read_dir(tmp.path().join("outside")).unwrap().count(), 1);
+
+        // Removes the link only.
+        std::fs::remove_dir(&agents).or_else(|_| std::fs::remove_file(&agents)).unwrap();
+        std::fs::create_dir(&agents).unwrap();
+        if link_file(&tmp.path().join("outside/a.md"), &agents.join("a.md")) {
+            refused("project:p1:a", "a", Some(&hash));
+        }
+        assert_eq!(std::fs::read_to_string(tmp.path().join("outside/a.md")).unwrap(), text("a"));
     }
 
     #[test]
