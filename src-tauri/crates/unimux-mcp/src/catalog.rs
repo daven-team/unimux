@@ -6,6 +6,10 @@ use std::sync::LazyLock;
 
 use serde_json::{Map, Value, json};
 
+use crate::apptools::dashboard_help::CHARTS_HELP;
+use crate::apptools::more::more_tool;
+use crate::apptools::{GROUPS, THREAD_ACTOR_PREFIX, schema};
+
 /// The MCP role of a cell. `Member` (1.2.8) is never stored in the state: it is an agent cell without a team role while
 /// Settings > Agents allows unimux tools for agents (app tools, no team tools, no delegation).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,7 +66,7 @@ pub fn help(topic: &str) -> Option<String> {
         "tasks" => "create_task {cellId,title,prompt,dependsOn?:[taskId]} (coordinator for other cells). A task with unfinished dependsOn stays in the assignee inbox with blockedBy and cannot be claimed in_progress; cancelled or blocked prerequisites do not count as completed. Statuses: queued, in_progress, blocked, completed, cancelled; closed tasks cannot be reopened. get_tasks (coordinator): cellId/status/readyOnly/ids filters, limit and offset paging (next offset in the result), verbose:true adds prompts and full results. wait_for {taskIds:[open ids],all?,timeoutSec?} returns when any (or all) finished; pass only still-open ids (closed ones answer alreadyClosed). Events: tasks, exited (the agent stopped: update_agent restart:true starts it again), stalled (the agent never connected or waits for the user: tell the user), timeout. update_task {taskId,cellId} moves a queued task to another agent, or makes a new task of a cancelled one (cancelled with reason \"agent closed\" when the user closed its agent). A completed prerequisite delivers its waiting dependents by itself.".to_string(),
         "grids" => "One create_grid call is the whole setup: no get_context, create_task or get_tasks needed. Default profileIds: claude, codex. Example: cells:[{profileId:\"codex\",role:\"worker\",name:\"Dev\",count:3,prompt:\"...\"},{profileId:\"claude\",role:\"worker\",name:\"Review\",prompt:\"...\",after:[0,1,2]}] makes 3 devs and a reviewer whose agent starts with a short \"wait\" prompt and gets its task by itself when all three complete (no polling); the result {gridId,cellIds,tasks:{cellId:taskId}} feeds wait_for {taskIds,all:true} directly. after lists earlier cell positions (0-based, after count expansion) and needs role+prompt on both cells. Reuse a team with save_preset/presetId. create_grid {name,cells:[{profileId,name?,role?,color?,model?,prompt?,worktree?,count?,after?}],rows?:[cells per row],presetId?}; with gridId it appends cells to that grid instead (rows then describes the whole grid, existing cells first). Max 20 cells per grid, 100 per project. role coordinator|worker enables MCP and turns prompt into a tracked startup task; without a role the agent is ordinary (prompt text, no MCP). worktree:true gives the cell an isolated git worktree. Profile ids come from get_context {profiles:true}. Advanced: layout {cols,rows,areas:[{col,row,colSpan,rowSpan}]} (areas must tile the grid exactly) replaces rows. Results list unavailable cells whose CLI is not installed. close_grid stops agents and archives the grid (worktrees and files stay); cancelTasks:true is needed when tasks are unfinished; you cannot close your own grid. update_agent changes apply at next launch (needsRestart); restart:true asks for a safe restart, which can be refused for unconfirmed sessions, and starts an exited team agent again. save_preset stores cells like create_grid; use presetId later.".to_string(),
         "snippets" => "snippets {action:\"list\"|\"get\"|\"save\"|\"remove\"|\"apply\"}: list shows snippet ids/names and team presets; get returns the text of snippetId; save {name,text,snippetId?,autoSend?} creates or updates a project snippet; remove {snippetId} deletes a snippet of your project once the user allows it (global snippets are the user's); apply {snippetId,cellId} (coordinator) assigns it as a tracked task.".to_string(),
-        "limits" => format!("Bodies up to 256 KB; up to 500 tasks and 500 messages per project: completed or cancelled tasks and read messages older than 7 days are dropped, and the oldest of them make room when a project is full (open tasks, unread messages and prerequisites of open tasks always stay); wait_for {} ({WAIT_MAX_SECONDS} s for other clients); text fields up to 32000 chars. Results are compact: long texts end with a truncation marker, lists page with next/more; a result over 60000 chars comes back as {{truncated,hint,partial}}. A retry of a create_grid, add_agents or close_grid call that is still running, or whose client gave up before the answer (within 5 minutes), gets that first answer (no second team); a call whose answer arrived is never replayed. Pausing automation (by the user) blocks mutations and delivery; reads, update_task and wait_for still work.", wait_caps()),
+        "limits" => format!("Bodies up to 2 MB; up to 500 tasks and 500 messages per project: completed or cancelled tasks and read messages older than 7 days are dropped, and the oldest of them make room when a project is full (open tasks, unread messages and prerequisites of open tasks always stay); wait_for {} ({WAIT_MAX_SECONDS} s for other clients); text fields up to 32000 chars. Results are compact: long texts end with a truncation marker, lists page with next/more; a result over 60000 chars comes back as {{truncated,hint,partial}}. A retry of a create_grid, add_agents or close_grid call that is still running, or whose client gave up before the answer (within 5 minutes), gets that first answer (no second team); a call whose answer arrived is never replayed. Pausing automation (by the user) blocks mutations and delivery; reads, update_task and wait_for still work.", wait_caps()),
         _ => return None,
     })
 }
@@ -620,9 +624,6 @@ const WORKER_NOTE: &str = "You are a worker: you see your own tasks and inbox. L
 /// What a cell without a team role is told (1.2.8): the app tools, never the coordinator's delegation rules.
 pub const MEMBER_NOTE: &str = "You have no team role (no tasks, inbox or team tools). You have unimux app tools: use them when the user asks you to manage unimux itself (projects, grids, SSH, databases, git, notes, snippets, files). They act like the user's own clicks; unimux asks the user before removing, pushing or writing to servers, and never passes passwords or keys through MCP. Never start agents the user did not ask for.";
 
-/// What an Agent mode thread is told (1.3.0): it is no cell, so nothing here speaks of cells, roles or a disabled MCP.
-pub const AGENT_SESSION_NOTE: &str = "Unimux: you are an agent session in unimux Agent mode, not a terminal cell. You have no team role (no tasks, inbox or team tools). You have unimux app tools: use them when the user asks you to manage unimux itself (projects, grids, SSH, databases, git, notes, snippets, files). They act like the user's own clicks; unimux asks the user before removing, pushing or writing to servers, and never passes passwords or keys through MCP. Never start agents the user did not ask for.";
-
 /// Who the instructions are for: the cell, its name and its project's name as the state holds them (any JSON value).
 pub struct Who<'a> {
     pub cell: &'a str,
@@ -696,6 +697,172 @@ pub enum TokenPurpose {
     Thread { thread_id: String },
     WorkflowStep { run_id: String, step_id: String },
     Routine { routine_id: String, run_id: String },
+}
+
+impl CatalogVariant {
+    /// The variant an actor reads: the one of its role in the team, also for a thread of a channel, which hands out or does
+    /// tasks. Without one, an Agent mode thread's or a member's.
+    pub fn of(actor: &str, role: Option<Role>, client: McpClientKind) -> Self {
+        let role = match role {
+            Some(Role::Coordinator) => RoleKind::Coordinator,
+            Some(Role::Worker) => RoleKind::Worker,
+            _ if actor.starts_with(THREAD_ACTOR_PREFIX) => RoleKind::AgentSession,
+            Some(Role::Member) | None => RoleKind::Member,
+        };
+        Self { client, role }
+    }
+
+    /// `<client>/<role>`, its key in test/golden/mcp-tools.json and in the catalog dump.
+    pub fn key(self) -> String {
+        let client = match self.client {
+            McpClientKind::Claude => "claude",
+            McpClientKind::Codex => "codex",
+            McpClientKind::Acp => "acp",
+        };
+        let role = match self.role {
+            RoleKind::Coordinator => Role::Coordinator.as_str(),
+            RoleKind::Worker => Role::Worker.as_str(),
+            RoleKind::Member => Role::Member.as_str(),
+            RoleKind::AgentSession => "agentSession",
+        };
+        format!("{client}/{role}")
+    }
+
+    /// The app groups the variant lists, in list order.
+    pub fn groups(self) -> Vec<&'static str> {
+        match self.client {
+            McpClientKind::Claude => GROUPS
+                .iter()
+                .map(|g| g.name)
+                .filter(|n| !ALIAS_GROUPS.contains(n) && !CLAUDE_DEFERRED_GROUPS.contains(n))
+                .collect(),
+            McpClientKind::Codex | McpClientKind::Acp => DIRECT_GROUPS_CODEX.to_vec(),
+        }
+    }
+
+    /// The groups behind `unimux_more`, in registry order: every one the variant does not list, without the 1.2.8 aliases.
+    pub fn deferred(self) -> Vec<&'static str> {
+        let listed = self.groups();
+        GROUPS.iter().map(|g| g.name).filter(|n| !ALIAS_GROUPS.contains(n) && !listed.contains(n)).collect()
+    }
+}
+
+/// The groups Codex and ACP agents list; the others are behind `unimux_more`.
+pub const DIRECT_GROUPS_CODEX: &[&str] = &["projects", "grids", "library", "usage"];
+/// The groups a Claude agent finds behind `unimux_more`: those that do not fit the token budget (spec 3.9, at most 15 % over
+/// 1.2.8; the test `catalog_variants_fit_the_budget`). A new group belongs here unless the budget holds with it listed.
+pub static CLAUDE_DEFERRED_GROUPS: &[&str] = &["mcpServers", "skills", "threads", "agents", "dashboard"];
+/// 1.2.8 groups that stay callable and are in no variant: `library` does their work.
+const ALIAS_GROUPS: &[&str] = &["notes"];
+
+pub type HelpText = fn() -> String;
+/// `help` topics that are neither a team topic nor a group: (topic, its text).
+pub static EXTRA_HELP_TOPICS: &[(&str, HelpText)] = &[("charts", || CHARTS_HELP.to_string())];
+
+/// The text of an [`EXTRA_HELP_TOPICS`] topic.
+pub fn extra_help(topic: &str) -> Option<String> {
+    EXTRA_HELP_TOPICS.iter().find(|(name, _)| *name == topic).map(|(_, text)| text())
+}
+
+/// `list` with the app tools (1.2.8): `help` names the groups too, create_grid, close_grid and update_grid are every
+/// cell's (a coordinator's in place: projectId, SSH hosts, folders), then come the tools of `groups`.
+pub fn with_app_tools(mut list: Vec<Value>, groups: impl IntoIterator<Item = Value>) -> Vec<Value> {
+    if let Some(help) = list.iter_mut().find(|t| t["name"] == "help") {
+        let topics: Vec<&str> = HELP_TOPICS
+            .iter()
+            .copied()
+            .chain(GROUPS.iter().map(|g| g.name).filter(|n| *n != "grids"))
+            .chain(EXTRA_HELP_TOPICS.iter().map(|(name, _)| *name))
+            .collect();
+        // The enum alone names the topics here: with the groups the list is long, and twice is a waste of the token budget.
+        help["description"] = json!("Longer guidance on demand (default topic: workflow).");
+        help["inputSchema"]["properties"]["topic"]["enum"] = json!(topics);
+    }
+    for tool in app_grid_tools() {
+        match list.iter_mut().find(|t| t["name"] == tool["name"]) {
+            Some(t) => *t = tool.clone(),
+            None => {
+                let at = list.iter().position(|t| t["name"] == "help").unwrap_or(list.len());
+                list.insert(at, tool.clone());
+            }
+        }
+    }
+    list.extend(groups);
+    list
+}
+
+fn build_variant(variant: CatalogVariant) -> Vec<Value> {
+    let role = match variant.role {
+        RoleKind::Coordinator => Role::Coordinator,
+        RoleKind::Worker => Role::Worker,
+        RoleKind::Member | RoleKind::AgentSession => Role::Member,
+    };
+    // `library` has what `snippets` does.
+    let base = tools_for_role(Some(role)).iter().filter(|t| t["name"] != "snippets").cloned().collect();
+    let groups = variant.groups().into_iter().filter_map(schema::group_tool).cloned();
+    let mut list = with_app_tools(base, groups);
+    if !variant.deferred().is_empty() {
+        list.push(more_tool());
+    }
+    list
+}
+
+const CLIENT_KINDS: [McpClientKind; 3] = [McpClientKind::Claude, McpClientKind::Codex, McpClientKind::Acp];
+const ROLE_KINDS: [RoleKind; 4] = [RoleKind::Coordinator, RoleKind::Worker, RoleKind::Member, RoleKind::AgentSession];
+
+/// Every variant, by client, then by role.
+pub fn variants() -> impl Iterator<Item = CatalogVariant> {
+    CLIENT_KINDS.into_iter().flat_map(|client| ROLE_KINDS.into_iter().map(move |role| CatalogVariant { client, role }))
+}
+
+static VARIANTS: LazyLock<Vec<(CatalogVariant, Vec<Value>)>> =
+    LazyLock::new(|| variants().map(|v| (v, build_variant(v))).collect());
+
+/// The tools/list payload of a variant. Built once. Without the app tools it is the 1.2.8 row of the role, the same for
+/// every client; an Agent mode session has no tools then.
+pub fn tools_for(variant: CatalogVariant, app_tools: bool) -> &'static [Value] {
+    if app_tools {
+        return VARIANTS.iter().find(|(v, _)| *v == variant).map_or(&[], |(_, list)| list);
+    }
+    tools_for_role(match variant.role {
+        RoleKind::Coordinator => Some(Role::Coordinator),
+        RoleKind::Worker => Some(Role::Worker),
+        RoleKind::Member => Some(Role::Member),
+        RoleKind::AgentSession => None,
+    })
+}
+
+/// What an Agent mode session is told: like [`MEMBER_NOTE`], for a chat the user reads in unimux.
+pub const AGENT_SESSION_NOTE: &str = "The user reads this chat in unimux's Agent mode; you have no terminal cell and no team role (no tasks, inbox or team tools). You have unimux app tools: use them when the user asks you to manage unimux itself (projects, SSH, databases, git, files, library, agents, skills, MCP servers). They act like the user's own clicks; unimux asks the user before removing, pushing or writing to servers, and never passes passwords or keys through MCP. Never start agents the user did not ask for.";
+
+/// What the clients with a short list are told about the rest.
+pub const MORE_NOTE: &str = "More unimux tools (ssh, databases, git, files, threads, agents, skills, mcpServers and others) are behind unimux_more: search finds them, describe shows their fields, call runs them.";
+
+/// [`MORE_NOTE`] for Claude, which lists most groups: the few it does not are named, so nothing listed looks hidden.
+fn claude_more_note(deferred: &[&str]) -> String {
+    format!(
+        "More unimux tools ({}) are behind unimux_more: search finds them, describe shows their fields, call runs them.",
+        deferred.join(", ")
+    )
+}
+
+/// The instructions that go with [`tools_for`].
+pub fn variant_instructions(variant: CatalogVariant, who: &Who, delegation: &Delegation, app_tools: bool) -> String {
+    let text = match variant.role {
+        RoleKind::Coordinator => instructions(Some(Role::Coordinator), who, delegation),
+        RoleKind::Worker => instructions(Some(Role::Worker), who, delegation),
+        RoleKind::Member => instructions(Some(Role::Member), who, delegation),
+        RoleKind::AgentSession if !app_tools => instructions(None, who, delegation),
+        RoleKind::AgentSession => {
+            let thread = who.cell.strip_prefix(THREAD_ACTOR_PREFIX).unwrap_or(who.cell);
+            format!("Unimux: you are Agent mode thread {thread}. {AGENT_SESSION_NOTE} help {{topic}} explains the tools.")
+        }
+    };
+    match variant.client {
+        _ if !app_tools || variant.deferred().is_empty() => text,
+        McpClientKind::Codex | McpClientKind::Acp => format!("{text} {MORE_NOTE}"),
+        McpClientKind::Claude => format!("{text} {}", claude_more_note(&variant.deferred())),
+    }
 }
 
 #[cfg(test)]

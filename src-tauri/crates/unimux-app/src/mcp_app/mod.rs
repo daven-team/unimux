@@ -3,7 +3,8 @@
 //! - Core actions call the IPC commands the windows use, in-process ([`AppBridge::core`]: the router with the main window as
 //!   the caller), so an action through MCP and the same click in the UI run the same code. Each group has its module:
 //!   [`ssh`] (keys, known hosts), [`ssh_probe`] (test, installKey), [`db`] (connections), [`db_query`] (query), [`git`],
-//!   [`usage`] (limits and costs), [`threads`] (the project's Agent mode threads).
+//!   [`usage`] (limits and costs), [`threads`] (the project's Agent mode threads), [`skills`], [`mcp_servers`] (list, test),
+//!   [`agents`] (definitions, starting one), [`dashboard`] (cards and pages).
 //! - Window actions run in the main window ([`window`]): src/renderer/src/mcpApp.ts calls the same src/shared functions the
 //!   UI calls (projects, grids, SSH hosts and identities, notes, files, opening things).
 //! - Confirmations and password questions use one main-window dialog ([`confirm`]); the outcome of every change goes to the
@@ -11,12 +12,17 @@
 //! - The agent behind a call, a terminal cell or an Agent mode thread: [`caller`].
 
 pub mod activity;
+pub mod agents;
 pub mod caller;
 pub mod confirm;
+pub mod dashboard;
 pub mod db;
 pub mod db_query;
 pub mod git;
 pub mod guard;
+pub mod mcp_servers;
+pub mod skills;
+pub mod spawn_ledger;
 pub mod ssh;
 pub mod ssh_probe;
 pub mod threads;
@@ -50,6 +56,24 @@ pub const NOT_IMPLEMENTED: &str = "This action is not available in this version 
 /// The caller a core action runs as: the main window (the guard admits it like the UI's own calls).
 const MAIN_URL: &str = "http://tauri.localhost/";
 
+/// The main window comes up (or shows offscreen) for a question an agent waits on.
+pub fn focus_main(ctx: &Arc<AppContext>) -> Focus {
+    let c = Arc::downgrade(ctx);
+    Arc::new(move || {
+        let Some(ctx) = c.upgrade() else { return };
+        let Some(window) = ctx.app().and_then(|app| tauri::Manager::get_webview_window(app, crate::windows::MAIN)) else {
+            return;
+        };
+        if ctx.overrides.offscreen {
+            crate::windows::show_offscreen(&window);
+        } else {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    })
+}
+
 /// What a group handler answers for an action of the registry it has no handler for (every_core_ssh_action_has_a_handler
 /// and the TS registry test keep that from happening).
 pub fn not_implemented() -> OpError {
@@ -64,6 +88,10 @@ pub struct AppBridge {
     automation: Option<Weak<AutomationService>>,
     pub window: window::WindowRunner,
     pub dialogs: confirm::Dialogs,
+    /// The agents that agents started.
+    pub spawns: spawn_ledger::SpawnLedger,
+    /// Held while the caps of an `agents start` are checked and the thread is made.
+    pub starts: tokio::sync::Mutex<()>,
 }
 
 impl AppBridge {
@@ -74,6 +102,8 @@ impl AppBridge {
             automation: automation.map(Arc::downgrade),
             window: window::WindowRunner::new(emit.clone()),
             dialogs: confirm::Dialogs::new(emit, focus),
+            spawns: spawn_ledger::SpawnLedger::default(),
+            starts: tokio::sync::Mutex::new(()),
         })
     }
 
@@ -81,21 +111,7 @@ impl AppBridge {
     pub fn for_app(ctx: &Arc<AppContext>, automation: &Arc<AutomationService>) -> Arc<Self> {
         let events = ctx.events.clone();
         let emit: Emit = Arc::new(move |event, payload| events.emit(Scope::Main, event, vec![payload]));
-        let c = Arc::downgrade(ctx);
-        let focus: Focus = Arc::new(move || {
-            let Some(ctx) = c.upgrade() else { return };
-            let Some(window) = ctx.app().and_then(|app| tauri::Manager::get_webview_window(app, crate::windows::MAIN)) else {
-                return;
-            };
-            if ctx.overrides.offscreen {
-                crate::windows::show_offscreen(&window);
-            } else {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
-        });
-        Self::new(ctx, Some(automation), emit, focus)
+        Self::new(ctx, Some(automation), emit, focus_main(ctx))
     }
 
     /// The automation service (None in tests without one).
@@ -197,6 +213,9 @@ impl AppBridge {
                 text.params.into_iter().map(|(k, v)| (k.to_string(), json!(v))).collect();
             request.insert("params".into(), Value::Object(params));
         }
+        if let Some(diff) = text.diff {
+            request.insert("diff".into(), json!(diff));
+        }
         self.dialogs.confirm(Value::Object(request)).await
     }
 
@@ -204,6 +223,9 @@ impl AppBridge {
     pub fn window_ready(&self) {
         self.window.set_ready(true);
         self.dialogs.replay();
+        if let Some(dashboard) = self.ctx.upgrade().and_then(|ctx| ctx.dashboard.get().cloned()) {
+            dashboard.replay_consents();
+        }
     }
 }
 
@@ -221,6 +243,10 @@ impl AppActions for AppBridge {
                     ("git", _) => git::run(me, call).await,
                     ("usage", _) => usage::run(me, call).await,
                     ("threads", _) => threads::run(me, call).await,
+                    ("skills", _) => skills::run(me, call).await,
+                    ("mcpServers", _) => mcp_servers::run(me, call).await,
+                    ("agents", _) => agents::run(me, call).await,
+                    ("dashboard", _) => dashboard::run(me, call).await,
                     _ => Err(not_implemented()),
                 },
             }
@@ -228,7 +254,11 @@ impl AppActions for AppBridge {
     }
 
     fn changes(&self, def: &'static ActionDef, args: &Value) -> bool {
-        (def.group, def.action) == ("databases", "query") && db_query::changes(&self.state(), args)
+        match (def.group, def.action) {
+            ("databases", "query") => db_query::changes(&self.state(), args),
+            ("dashboard", action) => dashboard::changes(action, args),
+            _ => false,
+        }
     }
 
     /// A thread is in no grid: its project comes from the chat service (which runs when one of its agents calls).
@@ -240,8 +270,8 @@ impl AppActions for AppBridge {
     }
 
     /// Names what the state cannot: a key by its label and fingerprint, a known host by its address, the server of
-    /// `installKey` by its address and user; git's asking actions by the place they act on ([`git::describe`], which
-    /// refuses arguments naming two places).
+    /// `installKey` by its address and user; a skill, an MCP server, an agent, a dashboard card or page by their names; git's asking actions by the place they
+    /// act on ([`git::describe`], which refuses arguments naming two places).
     fn describe(
         &self,
         call: &AppCall,
@@ -275,6 +305,10 @@ impl AppActions for AppBridge {
                     let state = me.state();
                     unimux_ssh::session::find_host(&state, &arg("hostId")).map(|h| ssh_probe::endpoint_name(h, &state))
                 }
+                ("skills", "update" | "enable" | "disable" | "delete") => Some(skills::named(&me, &arg("skillRef")).await?),
+                ("mcpServers", _) => return mcp_servers::describe(&me, &call, text),
+                ("agents", _) => return agents::describe(&me, &call, text).await,
+                ("dashboard", _) => dashboard::named(&me, &call).await,
                 ("git", _) => return git::describe(&me, &call, text).await,
                 _ => None,
             };
@@ -294,6 +328,27 @@ impl AppActions for AppBridge {
         let Some(ctx) = self.ctx.upgrade() else { return };
         let project = self.thread_project(cell);
         activity::record(&ctx.state, cell, project.as_deref(), group, action, target, outcome);
+    }
+
+    fn thread_info(&self, thread: &str) -> BoxFuture<'static, Option<Value>> {
+        let (me, actor) = (self.arc(), unimux_mcp::approval::thread_key(thread));
+        Box::pin(async move {
+            let c = caller::caller_of(&me, &actor).await?;
+            let cwd = c.worktree.or(c.dir);
+            let mut info = serde_json::Map::new();
+            for (key, value) in [
+                ("name", Some(c.name)),
+                ("projectId", c.project_id),
+                ("cwd", cwd),
+                ("provider", c.provider),
+                ("agent", c.agent_ref),
+            ] {
+                if let Some(value) = value {
+                    info.insert(key.into(), json!(value));
+                }
+            }
+            Some(Value::Object(info))
+        })
     }
 
     /// The agent's client gave up before a change finished: the outcome goes to its MCP inbox (a team cell; a cell without a

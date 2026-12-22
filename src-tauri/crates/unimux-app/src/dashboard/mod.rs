@@ -2,7 +2,7 @@
 //! the `dashboard` switch on. Every change, of an agent or of the user, goes through [`DashboardService::apply`], which
 //! tells the main window the new revision.
 
-use std::path::Path;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -11,22 +11,56 @@ use serde_json::json;
 use unimux_core::crash_log::RollingLog;
 use unimux_core::features::FeatureId;
 use unimux_core::time::now_ms;
-use unimux_dashboard::{Actor, Change, Dashboard, DashboardStore, Refusal};
+use unimux_dashboard::consent::{ConsentRecord, ConsentStore};
+use unimux_dashboard::model::RefreshSpec;
+use unimux_dashboard::{Actor, Change, Dashboard, DashboardStore, Refusal, apply_change};
 use unimux_ipc::{Events, Scope};
 
 use crate::context::AppContext;
 use crate::lifecycle::wind_down::phase;
+use crate::mcp_app::Emit;
+use consent_flow::{CONSENT_WAIT, ConsentAnswer, ConsentAsker, ConsentCard, ConsentScript, ConsentSubject};
 
+pub mod actor;
+pub mod consent_flow;
 pub mod scheme;
 
 /// The results of refresh scripts wait this long, so that they are saved together.
 const FLUSH_AFTER: Duration = if cfg!(test) { Duration::from_millis(50) } else { Duration::from_secs(60) };
 /// The budget of the quit's last write.
 const FLUSH_BUDGET: Duration = Duration::from_secs(2);
+const NO_CONSENTS: &str =
+    "The consents file of unimux was written by a newer version or cannot be read, so no script can be allowed.";
+const CLOSING: &str = "unimux is closing.";
+
+/// What became of a `setRefresh`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetRefreshOutcome {
+    Cleared,
+    Allowed,
+    /// The card has no refresh any more.
+    Denied,
+    /// The card has the refresh, but nothing runs before the user allows it.
+    Pending,
+}
+
+/// What a refresh put on a card needs next.
+enum PutRefresh {
+    Ask(ConsentSubject),
+    Settled(SetRefreshOutcome),
+}
+
+/// The subject of a card's consent.
+fn card_subject(id: &str) -> String {
+    format!("card:{id}")
+}
 
 pub struct DashboardService {
     me: Weak<DashboardService>,
+    ctx: Weak<AppContext>,
     store: DashboardStore,
+    /// The questions about scripts and the consents given.
+    consents: ConsentAsker,
     events: Arc<Events>,
     crash: Arc<RollingLog>,
     /// A task that will flush the store is waiting.
@@ -43,7 +77,7 @@ impl DashboardService {
             return None;
         }
         let service = ctx.dashboard.get_or_init(|| {
-            let service = Self::new(&ctx.data_dir.join("dashboard"), ctx.events.clone(), ctx.crash.clone());
+            let service = Self::new(ctx, ctx.events.clone());
             let flushed = service.clone();
             ctx.lifecycle.wind_down.register(phase::STOP_SERVICES, "dashboard flush", FLUSH_BUDGET, move || async move {
                 let _ = tokio::task::spawn_blocking(move || flushed.flush()).await;
@@ -53,20 +87,34 @@ impl DashboardService {
         Some(service.clone())
     }
 
-    fn new(dir: &Path, events: Arc<Events>, crash: Arc<RollingLog>) -> Arc<DashboardService> {
-        let store = DashboardStore::open(dir);
+    fn new(ctx: &Arc<AppContext>, events: Arc<Events>) -> Arc<DashboardService> {
+        let (dir, crash) = (ctx.data_dir.join("dashboard"), ctx.crash.clone());
+        let store = DashboardStore::open(&dir);
         if let Some(cause) = store.read_only() {
             crash.warn(&format!("dashboard: {cause}"));
         } else if store.damaged() {
             crash.warn("dashboard: the file is damaged, an empty dashboard is shown (the file is kept as a backup)");
         }
-        Arc::new_cyclic(|me| DashboardService {
-            me: me.clone(),
-            store,
-            events,
-            crash,
-            flush_waits: AtomicBool::new(false),
-            run_nonces: scheme::RunNonces::default(),
+        let to_window = events.clone();
+        let emit: Emit = Arc::new(move |event, payload| to_window.emit(Scope::Main, event, vec![payload]));
+        let focus = crate::mcp_app::focus_main(ctx);
+        Arc::new_cyclic(|me: &Weak<DashboardService>| {
+            let service = me.clone();
+            let on_deny = Box::new(move |denied: &ConsentRecord| {
+                if let Some(service) = service.upgrade() {
+                    service.script_denied(denied);
+                }
+            });
+            DashboardService {
+                me: me.clone(),
+                ctx: Arc::downgrade(ctx),
+                store,
+                consents: ConsentAsker::new(emit, focus, ConsentStore::open(&dir), on_deny),
+                events,
+                crash,
+                flush_waits: AtomicBool::new(false),
+                run_nonces: scheme::RunNonces::default(),
+            }
         })
     }
 
@@ -76,10 +124,118 @@ impl DashboardService {
 
     /// Makes a change and tells the main window its revision. Writes the file, so not on an async worker.
     pub fn apply(&self, change: Change, actor: &Actor) -> Result<Dashboard, Refusal> {
+        let command = match &change {
+            Change::SetRefresh { id, .. } | Change::Remove { id } => {
+                command_of(&self.store.snapshot(), id).map(|c| (id.clone(), c))
+            }
+            _ => None,
+        };
         let dashboard = self.store.apply(&change, actor, now_ms())?;
+        // A consent is for one command and interval of one card.
+        if let Some((id, before)) = command
+            && command_of(&dashboard, &id).as_ref() != Some(&before)
+            && let Err(e) = self.consents.forget(&card_subject(&id))
+        {
+            self.crash.warn(&format!("dashboard: could not save that a consent ended: {e}"));
+        }
         self.flush_later();
         self.events.emit(Scope::Main, "dashboard:changed", vec![json!(dashboard.revision)]);
         Ok(dashboard)
+    }
+
+    /// Gives a card a refresh script, or takes it away (`None`). The user is asked about a script they have not allowed for this
+    /// card yet; every refusal comes before that question.
+    pub async fn set_refresh(
+        &self,
+        card_id: &str,
+        spec: Option<RefreshSpec>,
+        actor: &Actor,
+    ) -> Result<SetRefreshOutcome, Refusal> {
+        self.set_refresh_within(card_id, spec, actor, CONSENT_WAIT).await
+    }
+
+    async fn set_refresh_within(
+        &self,
+        card_id: &str,
+        spec: Option<RefreshSpec>,
+        actor: &Actor,
+        wait: Duration,
+    ) -> Result<SetRefreshOutcome, Refusal> {
+        let closing = || Refusal::Refresh(CLOSING.into());
+        let service = self.me.upgrade().ok_or_else(closing)?;
+        let (id, actor) = (card_id.to_owned(), actor.clone());
+        let question = match spec {
+            Some(spec) => tokio::task::spawn_blocking(move || service.put_refresh(&id, spec, &actor)),
+            None => tokio::task::spawn_blocking(move || {
+                let cleared = service.apply(Change::SetRefresh { id, refresh: None }, &actor);
+                cleared.map(|_| PutRefresh::Settled(SetRefreshOutcome::Cleared))
+            }),
+        };
+        let question = match question.await.map_err(|_| closing())?? {
+            PutRefresh::Ask(question) => question,
+            PutRefresh::Settled(outcome) => return Ok(outcome),
+        };
+        Ok(match self.consents.ask(question, Some(wait)).await {
+            ConsentAnswer::Allowed => SetRefreshOutcome::Allowed,
+            ConsentAnswer::Denied => SetRefreshOutcome::Denied,
+            ConsentAnswer::Pending => SetRefreshOutcome::Pending,
+        })
+    }
+
+    /// Checks the spec and its script and puts it on the card. The user is not asked again about a script they allowed.
+    fn put_refresh(&self, id: &str, spec: RefreshSpec, actor: &Actor) -> Result<PutRefresh, Refusal> {
+        if let Some(cause) = self.store.read_only() {
+            return Err(Refusal::ReadOnly(cause));
+        }
+        let change = Change::SetRefresh { id: id.to_owned(), refresh: Some(spec.clone()) };
+        let next = apply_change(&self.store.snapshot(), &change, actor, now_ms())?;
+        let card = next.cards.into_iter().find(|card| card.id == id);
+        let card = card.ok_or_else(|| Refusal::UnknownCard(format!("card {id} not found")))?;
+        if self.consents.consents().read_only() {
+            return Err(Refusal::Refresh(NO_CONSENTS.into()));
+        }
+        let ctx = self.ctx.upgrade().ok_or_else(|| Refusal::Refresh(CLOSING.into()))?;
+        let root = project_root(&ctx, card.project_id.as_deref())
+            .ok_or_else(|| Refusal::Refresh("the project of the card is not in unimux any more".into()))?;
+        let script = ConsentScript::read(&spec.argv, &root).map_err(Refusal::Refresh)?;
+
+        let subject = card_subject(id);
+        let before = self.consents.consents().hash_of(&subject);
+        self.apply(change, actor)?;
+        if self.consents.consents().hash_of(&subject).as_ref() == Some(&script.hash) {
+            return Ok(PutRefresh::Settled(SetRefreshOutcome::Allowed));
+        }
+        Ok(PutRefresh::Ask(ConsentSubject {
+            subject,
+            changed: before.is_some_and(|hash| hash != script.hash),
+            owner_label: actor::owner_label(&ctx, card.owner_kind, &card.owner_id),
+            card: Some(ConsentCard { id: card.id, title: card.title, every_seconds: spec.every_seconds }),
+            script,
+        }))
+    }
+
+    /// The user's answer to a question; see [`ConsentAsker::answer`].
+    pub fn answer_consent(&self, id: &str, allow: bool) -> std::io::Result<bool> {
+        self.consents.answer(id, allow)
+    }
+
+    /// The main window (re)loaded.
+    pub fn replay_consents(&self) {
+        self.consents.replay();
+    }
+
+    /// Takes the refresh off a card whose script the user denied, unless the card has another command by now.
+    fn script_denied(&self, denied: &ConsentRecord) {
+        let cards = self.store.snapshot().cards;
+        let same = |card: &&unimux_dashboard::model::Card| {
+            card_subject(&card.id) == denied.subject && card.refresh.as_ref().is_some_and(|refresh| refresh.argv == denied.argv)
+        };
+        let Some(card) = cards.iter().find(same) else { return };
+        // Only its agent may change a refresh, so this is done in its name.
+        let owner = Actor::agent(card.owner_kind, &card.owner_id);
+        if let Err(refusal) = self.apply(Change::SetRefresh { id: card.id.clone(), refresh: None }, &owner) {
+            self.crash.warn(&format!("dashboard: could not remove a denied refresh: {refusal}"));
+        }
     }
 
     /// Writes what still waits; after a failed write the next try follows in [`FLUSH_AFTER`].
@@ -106,5 +262,15 @@ impl DashboardService {
     }
 }
 
+/// The command and the interval of a card's refresh.
+fn command_of(dashboard: &Dashboard, id: &str) -> Option<(Vec<String>, u32)> {
+    let refresh = dashboard.cards.iter().find(|card| card.id == id)?.refresh.as_ref()?;
+    Some((refresh.argv.clone(), refresh.every_seconds))
+}
+
+fn project_root(ctx: &AppContext, project_id: Option<&str>) -> Option<PathBuf> {
+    crate::commands::git::project_path(ctx, &json!(project_id)).map(PathBuf::from)
+}
+
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

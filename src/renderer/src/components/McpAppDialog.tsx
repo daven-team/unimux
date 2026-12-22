@@ -1,9 +1,10 @@
 // 1.2.8: the main window's dialog for the unimux tools for agents. A confirmation names the asking agent (its name and
-// colour), the action and its target, with Zezwól / Odmów (Escape and closing deny; no answer in 2 minutes denies in the core).
+// colour), the action and its target (and the diff of a file it changes), with Zezwól / Odmów (Escape and closing deny; no
+// answer in 2 minutes denies in the core).
 // A password, passphrase or host key question uses the same cards as an SSH cell, the SFTP view and a DB tab; what the user
 // types goes to the core as the prompt's reply and never to the agent. The question pops up on its own while the user may
 // be typing elsewhere, so its cards keep the focus on Cancel (safeFocus). One dialog at a time, the oldest first.
-import type { CSSProperties } from 'react';
+import { lazy, Suspense, type CSSProperties } from 'react';
 import type { PromptReply } from './ssh/promptReply';
 import { cellLabel } from '../../../shared/agentWork';
 import type { DbPrompt } from '../../../shared/db';
@@ -20,6 +21,9 @@ import { DbPasswordPrompt } from './db/DbLogin';
 import { Button, Dialog } from '../ui';
 import './ssh/ssh.css';
 import './mcpAppDialog.css';
+
+// Few questions have a diff: its view is not in the main bundle.
+const McpAppDiff = lazy(() => import('./McpAppDiff'));
 
 /**
  * The asking cell as its header and the Agents panel name it (its name, its conversation's title, its profile); what the
@@ -49,13 +53,15 @@ function Asker({ dialog, name }: { dialog: McpDialog; name: string }) {
   </div>;
 }
 
-function ConfirmBody({ dialog }: { dialog: Extract<McpDialog, { kind: 'confirm' }> }) {
+/** Exported for the test. */
+export function ConfirmBody({ dialog }: { dialog: Extract<McpDialog, { kind: 'confirm' }> }) {
   const { tr } = useI18n();
   const name = useAskerName(dialog);
   const action = tr(dialog.actionKey, { ...dialog.params, target: dialog.target });
   return <>
     <Asker dialog={dialog} name={name} />
     <p className="mcp-app-text">{tr('Agent {name} chce: {action}', { name, action })}</p>
+    {dialog.diff && <Suspense fallback={<p className="mcp-app-hint">{tr('Wczytywanie…')}</p>}><McpAppDiff text={dialog.diff} /></Suspense>}
     <p className="mcp-app-hint">{tr('Bez odpowiedzi w ciągu 2 minut agent dostanie odmowę.')}</p>
   </>;
 }
@@ -92,6 +98,7 @@ export function McpAppDialog() {
       onClose={close}
       title={tr('Pytanie agenta')}
       testId="dialog-mcp-app"
+      size={dialog.kind === 'confirm' && dialog.diff ? 'lg' : 'md'}
       className="mcp-app-dialog"
       onKeyDown={(e) => e.stopPropagation()}
       footer={dialog.kind === 'confirm' && <>

@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use tokio::time::{Instant, interval_at};
 
 use crate::apptools::THREAD_ACTOR_PREFIX;
+use crate::catalog::McpClientKind;
 use crate::tools::{BoxFuture, CallCtx, CallError, ToolHost};
 
 pub const APPROVAL_TOOL: &str = "approval";
@@ -67,6 +68,13 @@ impl WithApproval {
     fn thread<'a>(&self, key: &'a str) -> Option<&'a str> {
         thread_of(key).filter(|thread| self.bridge.listed_for(thread))
     }
+
+    fn with_approval(&self, key: &str, mut tools: Vec<Value>) -> Vec<Value> {
+        if self.thread(key).is_some() {
+            tools.push(approval_tool_def());
+        }
+        tools
+    }
 }
 
 impl ToolHost for WithApproval {
@@ -75,11 +83,15 @@ impl ToolHost for WithApproval {
     }
 
     fn tools(&self, cell: &str) -> Vec<Value> {
-        let mut tools = self.inner.tools(cell);
-        if self.thread(cell).is_some() {
-            tools.push(approval_tool_def());
-        }
-        tools
+        self.with_approval(cell, self.inner.tools(cell))
+    }
+
+    fn tools_for(&self, cell: &str, client: McpClientKind) -> Vec<Value> {
+        self.with_approval(cell, self.inner.tools_for(cell, client))
+    }
+
+    fn instructions_for(&self, cell: &str, client: McpClientKind) -> String {
+        self.inner.instructions_for(cell, client)
     }
 
     fn supports_task(&self, name: &str) -> bool {
@@ -143,6 +155,8 @@ mod tests {
         assert!(h.tools("t1").is_empty(), "a cell with the id of a thread");
         assert_eq!(h.tools(&thread_key("t1"))[0]["name"], "approval");
         assert!(h.tools(&thread_key("t2")).is_empty());
+        assert_eq!(h.tools_for(&thread_key("t1"), McpClientKind::Claude)[0]["name"], "approval");
+        assert!(h.tools_for("cell-1", McpClientKind::Claude).is_empty());
         assert_eq!(thread_of("thread:t1"), Some("t1"));
         assert_eq!(thread_of("t1"), None);
     }

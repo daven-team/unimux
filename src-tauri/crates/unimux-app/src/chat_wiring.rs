@@ -303,10 +303,10 @@ impl ChatDeps for AppChatDeps {
         self.issue_mcp_for(thread, client, None)
     }
 
-    fn issue_mcp_for(&self, thread: &ThreadId, _client: McpClientKind, automation: Option<&AutomationOrigin>) -> McpGrant {
+    fn issue_mcp_for(&self, thread: &ThreadId, client: McpClientKind, automation: Option<&AutomationOrigin>) -> McpGrant {
         let (url, token) = match crate::commands::mcp::server() {
             Some(server) => {
-                let token = server.issue_token_for(&thread_key(&thread.0), token_purpose(thread, automation));
+                let token = server.issue_token_to(&thread_key(&thread.0), client, token_purpose(thread, automation));
                 (server.url().unwrap_or_default(), token)
             }
             None => Default::default(),

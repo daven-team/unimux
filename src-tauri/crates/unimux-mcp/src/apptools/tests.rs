@@ -9,12 +9,27 @@ use serde_json::{Value, json};
 use super::fake::FakeApp;
 use super::registry::{APP_ACTIONS, GROUPS, confirm_keys};
 use super::{Gate, SECRETS, TOOLS_OFF, schema};
-use crate::catalog::{self, Role};
+use crate::catalog::{self, CatalogVariant, McpClientKind, Role, RoleKind};
 use crate::fake::FakeAutomation;
 use crate::host::{McpTools, plain_ctx};
 use crate::tools::{CallError, ToolHost};
 
-const GROUP_NAMES: [&str; 10] = ["projects", "grids", "ssh", "databases", "git", "notes", "files", "usage", "threads", "library"];
+const GROUP_NAMES: [&str; 14] = [
+    "projects",
+    "grids",
+    "ssh",
+    "databases",
+    "git",
+    "notes",
+    "files",
+    "usage",
+    "threads",
+    "library",
+    "skills",
+    "mcpServers",
+    "agents",
+    "dashboard",
+];
 
 fn state() -> Value {
     json!({ "version": 1,
@@ -66,6 +81,7 @@ fn every_action_is_unique_and_documented_by_its_group() {
                         super::FieldKind::Int => "integer",
                         super::FieldKind::Bool => "boolean",
                         super::FieldKind::Strings => "array",
+                        super::FieldKind::Json => "object",
                         _ => "string",
                     };
                     assert_eq!(json_type(k), json_type(kind), "{}.{name}", d.group);
@@ -82,6 +98,7 @@ fn every_action_is_unique_and_documented_by_its_group() {
     // The spec's gates.
     let gate = |g: &str, a: &str| super::find(g, a).unwrap().gate;
     assert_eq!(gate("ssh", "installKey"), Gate::AlwaysConfirm);
+    assert_eq!(gate("agents", "delete"), Gate::AlwaysConfirm);
     for (g, a) in [
         ("projects", "remove"),
         ("ssh", "removeHost"),
@@ -90,6 +107,10 @@ fn every_action_is_unique_and_documented_by_its_group() {
         ("git", "publish"),
         ("notes", "remove"),
         ("library", "delete"),
+        ("skills", "disable"),
+        ("skills", "delete"),
+        ("mcpServers", "enable"),
+        ("mcpServers", "disable"),
     ] {
         assert_eq!(gate(g, a), Gate::Confirm, "{g}.{a}");
     }
@@ -150,6 +171,139 @@ async fn thread_actor_is_admitted_while_agent_tools_are_on() {
     assert!(names(&tools.tools("thread:t1")).is_empty());
 }
 
+/// A call of an agent whose token was issued to `client`.
+async fn call_from(
+    client: McpClientKind,
+    tools: &Arc<McpTools<FakeAutomation>>,
+    actor: &str,
+    name: &str,
+    args: Value,
+) -> Result<Value, CallError> {
+    let ctx = crate::tools::CallCtx { client, ..plain_ctx(actor, false) };
+    tools.clone().call(name.into(), Some(args), ctx).await
+}
+
+#[tokio::test]
+async fn more_search_describe_and_call() {
+    let (_automation, app, tools) = setup();
+    let more = |args: Value| call_from(McpClientKind::Codex, &tools, "plain", "unimux_more", args);
+    let found = more(json!({ "action": "search", "query": "SSH key" })).await.unwrap();
+    assert_eq!(found["tools"][0]["name"], "ssh", "{found}");
+    assert!(found["tools"][0]["actions"].as_array().unwrap().contains(&json!("installKey")), "{found}");
+    assert_eq!(more(json!({ "action": "search", "query": "zzz" })).await.unwrap(), json!({ "tools": [] }));
+    // Without words: every group the list leaves out, never one it has nor the 1.2.8 aliases.
+    let all = more(json!({ "action": "search" })).await.unwrap();
+    let all = all["tools"].as_array().unwrap().clone();
+    assert_eq!(names(&all), ["ssh", "databases", "git", "files", "threads", "skills", "mcpServers", "agents", "dashboard"]);
+    assert!(all.iter().all(|t| t["summary"].as_str().unwrap().chars().count() <= 143), "{all:?}");
+    let ssh = more(json!({ "action": "describe", "name": "ssh" })).await.unwrap();
+    assert_eq!(ssh["help"], json!(schema::help("ssh")));
+    assert_eq!(ssh["inputSchema"], schema::group_tool("ssh").unwrap()["inputSchema"]);
+    let keys = json!({ "action": "keys" });
+    let direct = call(&tools, "plain", "ssh", keys.clone()).await.unwrap();
+    assert_eq!(more(json!({ "action": "call", "name": "ssh", "arguments": keys })).await.unwrap(), direct);
+    assert_eq!(app.runs()[0], app.runs()[1]);
+    let Err(CallError::Tool(text)) = more(json!({})).await else { panic!() };
+    assert_eq!(text, "unimux_more needs an action: search, describe, call.");
+    let Err(CallError::Tool(text)) = more(json!({ "action": "call", "name": "ssh" })).await else { panic!() };
+    assert!(text.starts_with("ssh needs an action: "), "{text}");
+}
+
+#[tokio::test]
+async fn more_call_keeps_gates() {
+    let (automation, app, tools) = setup();
+    let more = |name: &str, arguments: Value| {
+        let args = json!({ "action": "call", "name": name, "arguments": arguments });
+        call_from(McpClientKind::Codex, &tools, "dev", "unimux_more", args)
+    };
+    app.allow(false);
+    let remove = json!({ "action": "removeKey", "keyId": "k1" });
+    assert_eq!(more("ssh", remove.clone()).await.unwrap(), json!({ "denied": true }));
+    assert_eq!((app.confirms().len(), app.runs().len()), (1, 0));
+    assert_eq!(app.records()[0].4, "denied");
+    // The secret fence, the pause and the switch of Settings > Agents hold too.
+    let secret = json!({ "action": "addHost", "label": "x", "address": "a", "password": "p" });
+    assert_eq!(more("ssh", secret).await, Err(CallError::Tool(SECRETS.into())));
+    automation.change(|s| s["automation"]["paused"] = json!(true));
+    assert_eq!(more("ssh", remove.clone()).await, Err(CallError::Tool("Automation is paused by the user.".into())));
+    automation.change(|s| s["settings"]["agentTools"] = json!(false));
+    assert_eq!(more("ssh", remove).await, Err(CallError::Tool(TOOLS_OFF.into())));
+    let search = json!({ "action": "search" });
+    let r = call_from(McpClientKind::Codex, &tools, "dev", "unimux_more", search.clone()).await;
+    assert_eq!(r, Err(CallError::Tool(TOOLS_OFF.into())));
+    let r = call_from(McpClientKind::Codex, &tools, "gone", "unimux_more", search).await;
+    assert_eq!(r, Err(CallError::Tool(super::DISABLED.into())));
+}
+
+#[tokio::test]
+async fn more_refuses_listed_groups_and_hidden_groups_stay_callable() {
+    let (_automation, _app, tools) = setup();
+    for client in [McpClientKind::Codex, McpClientKind::Acp] {
+        let more = |name: &str| {
+            let args = json!({ "action": "call", "name": name, "arguments": { "action": "list" } });
+            call_from(client, &tools, "plain", "unimux_more", args)
+        };
+        assert_eq!(more("projects").await, Err(CallError::Tool("Call projects directly.".into())));
+        assert_eq!(more("nope").await, Err(CallError::Tool("Unknown tool nope. Use unimux_more search.".into())));
+        assert_eq!(more("get_context").await, Err(CallError::Tool("Unknown tool get_context. Use unimux_more search.".into())));
+        // The 1.2.8 alias is in no list and still runs, either way.
+        assert_eq!(more("notes").await.unwrap(), json!({ "ran": "notes.list" }));
+    }
+    // Claude lists ssh and finds the agents the same way.
+    let more = |name: &str| {
+        let args = json!({ "action": "call", "name": name, "arguments": { "action": "list" } });
+        call_from(McpClientKind::Claude, &tools, "plain", "unimux_more", args)
+    };
+    assert_eq!(more("databases").await, Err(CallError::Tool("Call databases directly.".into())));
+    assert_eq!(more("agents").await.unwrap(), json!({ "ran": "agents.list" }));
+    for (client, name) in [
+        (McpClientKind::Codex, "databases"),
+        (McpClientKind::Acp, "notes"),
+        (McpClientKind::Claude, "notes"),
+        (McpClientKind::Claude, "agents"),
+    ] {
+        assert!(!names(&tools.tools_for("plain", client)).contains(&name.to_string()), "{client:?} {name}");
+        let r = call_from(client, &tools, "plain", name, json!({ "action": "list" })).await.unwrap();
+        assert_eq!(r, json!({ "ran": format!("{name}.list") }));
+    }
+}
+
+/// The token's client and the caller pick the list; what the list has, the caller may call.
+#[tokio::test]
+async fn thread_actors_get_the_agent_session_variant() {
+    let (automation, _app, tools) = setup();
+    for client in [McpClientKind::Claude, McpClientKind::Codex, McpClientKind::Acp] {
+        for (actor, role) in [
+            ("thread:t1", RoleKind::AgentSession),
+            ("lead", RoleKind::Coordinator),
+            ("dev", RoleKind::Worker),
+            ("plain", RoleKind::Member),
+        ] {
+            let variant = CatalogVariant { client, role };
+            assert_eq!(tools.tools_for(actor, client), catalog::tools_for(variant, true), "{actor} {client:?}");
+        }
+        let text = tools.instructions_for("thread:t1", client);
+        assert!(text.starts_with("Unimux: you are Agent mode thread t1. "), "{text}");
+        assert!(text.contains("unimux_more"), "{text}");
+        assert_eq!(text.contains("(ssh, databases"), client != McpClientKind::Claude, "{text}");
+    }
+    let context = call(&tools, "thread:t1", "get_context", json!({ "profiles": true })).await.unwrap();
+    assert_eq!(context["project"], json!({ "id": "p", "name": "Proj" }), "{context}");
+    assert_eq!((&context["threadId"], &context["cwd"]), (&json!("t1"), &json!("/p")));
+    assert_eq!(context["profiles"][0]["id"], "claude");
+    assert_eq!(call(&tools, "thread:gone", "get_context", json!({})).await, Err(CallError::Tool(super::DISABLED.into())));
+    assert_eq!(call(&tools, "thread:t1", "help", json!({})).await.unwrap()["topic"], "workflow");
+    let Err(CallError::Tool(text)) = call(&tools, "thread:t1", "create_grid", json!({ "name": "G" })).await else { panic!() };
+    assert!(text.contains("agents start"), "{text}");
+    // Without the app tools: the 1.2.8 lists, nothing for a thread.
+    automation.change(|s| s["settings"]["agentTools"] = json!(false));
+    for actor in ["thread:t1", "lead", "dev", "plain"] {
+        assert_eq!(tools.tools_for(actor, McpClientKind::Codex), tools.tools(actor), "{actor}");
+        assert_eq!(tools.instructions_for(actor, McpClientKind::Codex), tools.instructions(actor), "{actor}");
+    }
+    assert!(tools.tools("thread:t1").is_empty());
+}
+
 #[test]
 fn usage_and_threads_only_read() {
     for d in APP_ACTIONS.iter().filter(|d| ["usage", "threads"].contains(&d.group)) {
@@ -186,6 +340,21 @@ async fn library_actions_name_the_item() {
     assert!(kind("databases").get("description").is_none());
 }
 
+/// 1.3.0: a proposed MCP server names its secrets and never carries one.
+#[tokio::test]
+async fn a_proposed_mcp_server_carries_no_values() {
+    let (_automation, app, tools) = setup();
+    let propose = |more: Value| {
+        let mut args = json!({ "action": "requestAdd", "name": "gh", "transport": "stdio", "command": "npx" });
+        args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        call(&tools, "plain", "mcpServers", args)
+    };
+    propose(json!({ "askEnv": ["GH_TOKEN"], "askHeaders": ["Authorization"] })).await.unwrap();
+    assert_eq!(propose(json!({ "secretEnv": { "GH_TOKEN": "x" } })).await, Err(CallError::Tool(SECRETS.into())));
+    assert!(propose(json!({ "env": [{ "name": "A", "value": "b" }] })).await.is_err());
+    assert_eq!(app.runs().len(), 1);
+}
+
 #[tokio::test]
 async fn help_explains_a_group_with_its_actions() {
     let (_automation, _app, tools) = setup();
@@ -198,6 +367,34 @@ async fn help_explains_a_group_with_its_actions() {
     let text = r["text"].as_str().unwrap();
     assert!(text.starts_with("One create_grid call") && text.contains("restore {archivedId}"), "{text}");
     assert_eq!(call(&tools, "plain", "help", json!({ "topic": "tasks" })).await.unwrap()["topic"], "tasks");
+}
+
+/// 1.3.0: the cards of an agent come as JSON, a page as one long text; `help` shows what a card can be.
+#[test]
+fn the_dashboard_group_lists_its_actions_and_takes_json_bodies() {
+    let find = super::find;
+    assert!(super::is_group("dashboard"));
+    assert_eq!(schema::action_names("dashboard"), ["list", "add", "update", "move", "resize", "remove", "setRefresh", "pages"]);
+    let add = schema::action_schema(find("dashboard", "add").unwrap());
+    let card = json!({"action":"add","title":"T","request":"r","size":"wide","body":{"kind":"text","markdown":"x"}});
+    assert_eq!(add.parse(&card).unwrap()["body"], card["body"]);
+    assert!(add.parse(&json!({"action":"add","title":"T","request":"r","size":"huge","body":{}})).is_err());
+    assert_eq!(schema::group_tool("dashboard").unwrap()["inputSchema"]["properties"]["body"]["type"], "object");
+    let pages = schema::action_schema(find("dashboard", "pages").unwrap());
+    let page = |chars: usize| json!({"action":"pages","op":"create","title":"T","content":"x".repeat(chars)});
+    assert!(pages.parse(&page(524_288)).is_ok() && pages.parse(&page(524_289)).is_err());
+    let help = schema::help("dashboard").unwrap();
+    assert!(help.contains("pages {op") && help.contains("\"kind\":\"table\""), "{help}");
+    assert!(help.contains("setRefresh {cardId") && help.contains("A refresh never calls a model."), "{help}");
+}
+
+#[tokio::test]
+async fn help_explains_the_chart_format() {
+    let (_automation, _app, tools) = setup();
+    let r = call(&tools, "plain", "help", json!({ "topic": "charts" })).await.unwrap();
+    for kind in ["bar", "line", "area", "donut", "stackedBar"] {
+        assert!(r["text"].as_str().unwrap().contains(&format!("type: {kind}\n")), "{kind}: {r}");
+    }
 }
 
 #[tokio::test]

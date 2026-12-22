@@ -62,6 +62,7 @@ use unimux_core::utf16::js_trim;
 use unimux_ipc::RouterBuilder;
 use unimux_mcp::catalog::McpClientKind;
 use unimux_providers::ProviderId;
+use unimux_providers::types::McpInjection;
 use unimux_pty::manager::{AgentLaunch, SpawnRequest};
 use unimux_pty::shell::{Platform, ShellKind, resolve_shell};
 use unimux_state::normalize::js::truthy;
@@ -271,6 +272,20 @@ pub async fn spawn_cell(ctx: &Arc<AppContext>, request: &Value) -> Value {
             host().spawn_refused(ctx, &req.cell);
             json!({ "ok": false, "error": tr(ctx, "Nie udało się uruchomić terminala: {error}", &[("error", &message)]) })
         }
+    }
+}
+
+/// Which variant of the unimux tool list the cell's agent reads: another provider's follows how its CLI takes MCP servers.
+fn mcp_client(plan: &ProviderLaunch) -> McpClientKind {
+    match plan {
+        ProviderLaunch::Claude => McpClientKind::Claude,
+        ProviderLaunch::Codex => McpClientKind::Codex,
+        ProviderLaunch::Provider { descriptor, .. } => match descriptor.mcp_injection {
+            McpInjection::ClaudeMcpConfig => McpClientKind::Claude,
+            McpInjection::CodexC => McpClientKind::Codex,
+            McpInjection::AcpSession | McpInjection::Unsupported => McpClientKind::Acp,
+        },
+        ProviderLaunch::Shell | ProviderLaunch::Unavailable { .. } => McpClientKind::Acp,
     }
 }
 
@@ -509,7 +524,7 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         && find_cell(&state, cell).is_some_and(|c| unimux_mcp::automation::mcp_cell(&state, c));
     let server = crate::commands::mcp::server();
     let unimux = match (has_mcp, server.as_ref().and_then(|s| s.url().map(|u| (s, u)))) {
-        (true, Some((server, url))) => Some((url, server.issue_token(cell))),
+        (true, Some((server, url))) => Some((url, server.issue_token_for(cell, mcp_client(&plan)))),
         _ => {
             end_cell_mcp(ctx, cell);
             None
@@ -650,6 +665,24 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cells_token_names_the_client_that_reads_the_tools() {
+        assert_eq!(mcp_client(&ProviderLaunch::Claude), McpClientKind::Claude);
+        assert_eq!(mcp_client(&ProviderLaunch::Codex), McpClientKind::Codex);
+        let descriptor = unimux_providers::registry().get("opencode").unwrap();
+        let of = |mcp_injection| {
+            let descriptor = Box::new(unimux_providers::ProviderDescriptor { mcp_injection, ..descriptor.clone() });
+            mcp_client(&ProviderLaunch::Provider {
+                id: ProviderId::new("opencode").unwrap(),
+                descriptor,
+                updates_by_unimux: false,
+            })
+        };
+        assert_eq!(of(McpInjection::ClaudeMcpConfig), McpClientKind::Claude);
+        assert_eq!(of(McpInjection::CodexC), McpClientKind::Codex);
+        assert_eq!(of(McpInjection::AcpSession), McpClientKind::Acp);
+    }
 
     #[test]
     fn only_file_safe_cell_ids_and_plain_session_ids_are_taken() {

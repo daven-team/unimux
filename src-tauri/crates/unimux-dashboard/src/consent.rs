@@ -147,14 +147,65 @@ struct ConsentedFile {
 
 /// The hash a consent is given for. A file outside the project is an error of the kind `PermissionDenied`.
 pub fn consent_hash(argv: &[String], interpreter: &Path, project_root: &Path) -> io::Result<String> {
-    hash_with(argv, interpreter, project_root, |file| hash_file(&mut File::open(file)?))
+    hash_with(argv, interpreter, project_root, |file, _| hash_file(&mut File::open(file)?, |_| {}))
 }
 
+/// At most so much of one file, and of all files together, is shown in the question.
+pub const MAX_SHOWN_FILE: usize = 262_144;
+pub const MAX_SHOWN_TOTAL: usize = 1_048_576;
+
+/// A script file as the question shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShownFile {
+    /// Relative to the project, with `/`.
+    pub path: String,
+    /// Its start when `truncated`, nothing when `binary`.
+    pub text: String,
+    /// The size of the whole file.
+    pub bytes: u64,
+    pub truncated: bool,
+    /// The bytes are no UTF-8 text.
+    pub binary: bool,
+}
+
+/// [`consent_hash`] with the files it covers. Both come from one read, so the hash is that of what the user sees.
+pub fn consent_preview(argv: &[String], interpreter: &Path, project_root: &Path) -> io::Result<(String, Vec<ShownFile>)> {
+    let mut shown = Vec::new();
+    let mut left = MAX_SHOWN_TOTAL;
+    let hash = hash_with(argv, interpreter, project_root, |file, path| {
+        let (mut start, mut bytes, room) = (Vec::new(), 0, left.min(MAX_SHOWN_FILE));
+        let sha256 = hash_file(&mut File::open(file)?, |chunk| {
+            bytes += chunk.len() as u64;
+            start.extend_from_slice(&chunk[..chunk.len().min(room - start.len())]);
+        })?;
+        let truncated = bytes > start.len() as u64;
+        let text = match String::from_utf8(start) {
+            Ok(text) => Some(text),
+            // The cut may go through a character.
+            Err(e) if truncated && e.utf8_error().error_len().is_none() => {
+                let valid = e.utf8_error().valid_up_to();
+                let mut start = e.into_bytes();
+                start.truncate(valid);
+                String::from_utf8(start).ok()
+            }
+            Err(_) => None,
+        };
+        let binary = text.is_none();
+        let text = text.unwrap_or_default();
+        left -= text.len();
+        shown.push(ShownFile { path: path.to_owned(), text, bytes, truncated, binary });
+        Ok(sha256)
+    })?;
+    Ok((hash, shown))
+}
+
+/// `file_hash` gets each file and its path relative to the root.
 fn hash_with(
     argv: &[String],
     interpreter: &Path,
     project_root: &Path,
-    file_hash: impl Fn(&Path) -> io::Result<String>,
+    mut file_hash: impl FnMut(&Path, &str) -> io::Result<String>,
 ) -> io::Result<String> {
     let refused = |error: ScriptPathError| {
         let kind = match error {
@@ -168,7 +219,9 @@ fn hash_with(
     for file in project_files(argv, &root, project_root).map_err(refused)? {
         let relative = file.strip_prefix(&root).map_err(io::Error::other)?;
         let parts = relative.iter().map(|part| text(Path::new(part))).collect::<io::Result<Vec<_>>>()?;
-        files.push(ConsentedFile { path: parts.join("/"), sha256: file_hash(&file)? });
+        let path = parts.join("/");
+        let sha256 = file_hash(&file, &path)?;
+        files.push(ConsentedFile { path, sha256 });
     }
     let consented = Consented { v: 1, root: text(dunce::simplified(&root))?, interpreter: text(interpreter)?, argv, files };
     Ok(hex(&Sha256::digest(serde_json::to_string(&consented)?)))
@@ -179,13 +232,16 @@ fn text(path: &Path) -> io::Result<&str> {
     path.to_str().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, format!("{} is not valid Unicode", path.display())))
 }
 
-fn hash_file(file: &mut File) -> io::Result<String> {
+fn hash_file(file: &mut File, mut seen: impl FnMut(&[u8])) -> io::Result<String> {
     let mut hasher = Sha256::new();
     let mut buffer = vec![0; 65_536];
     loop {
         match file.read(&mut buffer) {
             Ok(0) => return Ok(hex(&hasher.finalize())),
-            Ok(n) => hasher.update(&buffer[..n]),
+            Ok(n) => {
+                hasher.update(&buffer[..n]);
+                seen(&buffer[..n]);
+            }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) => return Err(error),
         }
@@ -216,7 +272,7 @@ impl HashCache {
     }
 
     pub fn consent_hash(&self, argv: &[String], interpreter: &Path, project_root: &Path) -> io::Result<String> {
-        hash_with(argv, interpreter, project_root, |file| self.file_hash(file))
+        hash_with(argv, interpreter, project_root, |file, _| self.file_hash(file))
     }
 
     fn file_hash(&self, path: &Path) -> io::Result<String> {
@@ -231,7 +287,7 @@ impl HashCache {
         {
             return Ok(cached.sha256.clone());
         }
-        let sha256 = hash_file(&mut file)?;
+        let sha256 = hash_file(&mut file, |_| {})?;
         let mut files = self.files.lock();
         files.retain(|_, cached| fresh(cached));
         files.insert(path.to_owned(), CachedHash { len, modified, hashed_at, sha256: sha256.clone() });
@@ -280,6 +336,11 @@ impl ConsentStore {
 
     pub fn allowed(&self, hash: &str) -> bool {
         self.state.lock().list.iter().any(|consent| consent.hash == hash)
+    }
+
+    /// The hash the subject has a consent for.
+    pub fn hash_of(&self, subject: &str) -> Option<String> {
+        self.state.lock().list.iter().find(|consent| consent.subject == subject).map(|consent| consent.hash.clone())
     }
 
     /// Replaces the consent the subject had: going back to an earlier script asks again. Holds only once it is written.
@@ -386,6 +447,39 @@ mod tests {
             project_root: "/p".into(),
             granted_at: 1,
         }
+    }
+
+    #[test]
+    fn preview_shows_what_the_hash_covers() {
+        let p = project();
+        let long = "\u{105}".repeat(MAX_SHOWN_FILE / 2) + "x";
+        std::fs::write(p.root.join("long.txt"), format!("x{long}")).unwrap();
+        std::fs::write(p.root.join("logo.bin"), [0x89, 0x50, 0xff, 0x00]).unwrap();
+        let list = ["node", SCRIPT, "long.txt", "logo.bin", "--all"];
+        let (hash, files) = consent_preview(&argv(&list), Path::new(NODE), p.path()).unwrap();
+        assert_eq!(hash, p.hash(&list).unwrap());
+        let script = ShownFile { path: SCRIPT.into(), text: "console.log(7)".into(), bytes: 14, truncated: false, binary: false };
+        assert_eq!(files[0], script);
+        // The cut never splits a character.
+        assert_eq!((files[1].text.len(), files[1].bytes), (MAX_SHOWN_FILE - 1, MAX_SHOWN_FILE as u64 + 2));
+        assert!(files[1].truncated && !files[1].binary);
+        assert!(files[2].binary && files[2].text.is_empty() && files[2].bytes == 4);
+        assert_eq!(files.len(), 3);
+        std::fs::write(p.root.parent().unwrap().join("evil.js"), "x").unwrap();
+        let outside = consent_preview(&argv(&["node", "../evil.js"]), Path::new(NODE), p.path());
+        assert_eq!(outside.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+    }
+
+    #[test]
+    fn preview_stops_at_the_total() {
+        let p = project();
+        let names: Vec<String> = (0..6).map(|n| format!("{n}.txt")).collect();
+        for name in &names {
+            std::fs::write(p.root.join(name), "x".repeat(MAX_SHOWN_FILE)).unwrap();
+        }
+        let (_, files) = consent_preview(&names, Path::new(NODE), p.path()).unwrap();
+        assert_eq!(files.iter().map(|f| f.text.len()).sum::<usize>(), MAX_SHOWN_TOTAL);
+        assert_eq!(files.iter().filter(|f| f.truncated).count(), 2);
     }
 
     // ---- files

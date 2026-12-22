@@ -113,6 +113,11 @@ impl AppActions for FakeApp {
     fn record(&self, cell: &str, group: &str, action: &str, target: &str, outcome: &str) {
         self.book.lock().records.push((cell.into(), group.into(), action.into(), target.into(), outcome.into()));
     }
+    /// Knows the thread `t1`, of the project `p`.
+    fn thread_info(&self, thread: &str) -> BoxFuture<'static, Option<Value>> {
+        let info = (thread == "t1").then(|| json!({ "name": "Plan", "projectId": "p", "cwd": "/p", "provider": "codex" }));
+        Box::pin(async move { info })
+    }
     fn late(&self, cell: &str, group: &str, action: &str, _target: &str, outcome: &Result<Value, OpError>) {
         self.book.lock().lates.push((cell.into(), group.into(), action.into(), outcome.clone()));
     }

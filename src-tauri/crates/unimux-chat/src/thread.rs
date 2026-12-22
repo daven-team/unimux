@@ -170,6 +170,20 @@ pub struct StartThreadRequest {
     pub automation: Option<AutomationOrigin>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub worktree: bool,
+    /// The agent that asks for the thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spawn: Option<SpawnInfo>,
+}
+
+/// Which agent asks for a thread, and the depth the thread gets; the service keeps it as `ChatThread::spawn`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpawnInfo {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_thread_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_cell_id: Option<String>,
+    pub depth: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

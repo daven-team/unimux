@@ -675,10 +675,11 @@ impl ChatService {
         let spec = deps.agent_spec(&agent_ref, &req.project_id);
         let provider =
             req.provider.clone().or_else(|| spec.as_ref().map(|s| s.provider.clone())).ok_or_else(|| refused("unknown agent"))?;
+        let by_agent = req.origin == Some(TurnOrigin::Agent) || req.spawn.is_some();
         let permission =
             req.permission.or(spec.as_ref().map(|s| s.permission)).unwrap_or_else(|| deps.settings().default_permission);
         let transport = self.transport(&provider);
-        if !policy::asks_approval(transport) && req.origin == Some(TurnOrigin::Agent) {
+        if !policy::asks_approval(transport) && by_agent {
             // `caps::decide` refuses the full access such a thread has; a start that went around it ends here.
             return Err(refused("an agent cannot start a thread with full access"));
         }
@@ -691,7 +692,6 @@ impl ChatService {
             .or_else(|| deps.project_root(&req.project_id))
             .ok_or_else(|| refused("unknown project"))?;
         let id = ThreadId::new();
-        let by_agent = req.origin == Some(TurnOrigin::Agent);
         let place = self.shared.take_place(&id, &agent_ref, by_agent)?;
         let (cwd, worktree) = if req.worktree {
             let name = format!("chat-{}", &id.0[..8]);
@@ -701,14 +701,23 @@ impl ChatService {
             (root, None)
         };
         let now = deps.now_ms();
-        let spawn = by_agent.then(|| {
+        let asked_by = req.spawn.clone().map(|s| ThreadSpawn {
+            by_thread_id: s.by_thread_id,
+            by_cell_id: s.by_cell_id,
+            depth: s.depth,
+            at: now,
+        });
+        let spawn = asked_by.or_else(|| {
+            if !by_agent {
+                return None;
+            }
             let parent_depth = req
                 .parent_thread_id
                 .as_ref()
                 .and_then(|p| self.shared.index.get(&ThreadId(p.clone())))
                 .and_then(|p| p.spawn.map(|s| s.depth))
                 .unwrap_or(0);
-            ThreadSpawn { by_thread_id: req.parent_thread_id.clone(), by_cell_id: None, depth: parent_depth + 1, at: now }
+            Some(ThreadSpawn { by_thread_id: req.parent_thread_id.clone(), by_cell_id: None, depth: parent_depth + 1, at: now })
         });
         let (title, title_source) = match req.title.as_ref().map(|t| t.trim()).filter(|t| !t.is_empty()) {
             Some(title) => (title.to_string(), TitleSource::User),

@@ -3,7 +3,7 @@
 //!
 //! - the mcp.ts check order: Host / Origin 403, path 404, Bearer 401 (constant-time compare over every token), DELETE of a
 //!   session, 405 `Allow: POST`, in-flight 8 per token / 256 stateless + a 120 / 60 per s bucket per token -> 429
-//!   `Retry-After: 1`, body over 256 KB -> 413 -32000, invalid JSON -> 400 -32700, unknown session -> 404 -32001;
+//!   `Retry-After: 1`, body over 2 MB (1.1.4: 256 KB) -> 413 -32000, invalid JSON -> 400 -32700, unknown session -> 404 -32001;
 //! - then the SDK transport checks (406 Accept, 415 Content-Type, batch over 100, the strict JSONRPCMessageSchema, already
 //!   initialized / only one initialization, the protocol-version header, which refuses Claude Code's 2026-07-28
 //!   `server/discover` probe);
@@ -48,7 +48,7 @@ use body::{Release, Resp, empty, json_error};
 use tasks::TaskEntry;
 
 use crate::approval::{APPROVAL_TOOL, thread_of};
-use crate::catalog::TokenPurpose;
+use crate::catalog::{McpClientKind, TokenPurpose};
 use crate::elicit::{ElicitAnswer, elicit_answer};
 use crate::jsonrpc::{
     cancelled_params_ok, error, form_elicitation, id_key, is_initialize, is_request, issues_message, js_number, mcp_error,
@@ -57,7 +57,9 @@ use crate::jsonrpc::{
 use crate::surrogate_ids;
 use crate::tools::{CallCtx, CallError, EXPIRED, Elicit, MAX_RESULT_CHARS, Progress, ToolHost, cap_result, error_content};
 
-pub const MAX_BODY: usize = 256 * 1024;
+/// The longest request body in bytes (1.1.4: 256 KB). The longest argument is a dashboard page of 512 KB, whose JSON text
+/// is up to three times as long (a letter of two bytes sent as `\u0105`).
+pub const MAX_BODY: usize = 2 * 1024 * 1024;
 /// The body limit of an Agent mode thread: an approval call carries the whole input of the tool it asks about (a file to
 /// write).
 pub const MAX_THREAD_BODY: usize = 4 * 1024 * 1024;
@@ -158,7 +160,7 @@ impl Connection {
 struct Session {
     id: String,
     token: String,
-    cell: String,
+    grant: Grant,
     /// Cancelled when the session closes (DELETE, trim, revoke, stop).
     cancel: CancellationToken,
     /// Server-to-client requests waiting for their answer (elicitation/create), by JSON-RPC id.
@@ -190,6 +192,14 @@ impl RequestState {
     }
 }
 
+/// What a token stands for: the cell (or `thread:<id>`) that calls with it, the MCP client it was issued to and for what.
+#[derive(Clone)]
+struct Grant {
+    cell: String,
+    client: McpClientKind,
+    purpose: TokenPurpose,
+}
+
 struct Running {
     url: String,
     shutdown: CancellationToken,
@@ -209,11 +219,9 @@ struct Inner {
     running: Option<Running>,
     /// Test hook: the next start fails with this message (1.1.4's listen error test).
     fail_next_listen: Option<String>,
-    tokens: HashMap<String, String>,
+    tokens: HashMap<String, Grant>,
     /// cell -> token, in issue order (`configuredCellIds` lists them like the JS Map).
     token_of: Vec<(String, String)>,
-    /// token -> whom it was issued to.
-    purposes: HashMap<String, TokenPurpose>,
     /// Revoking a token cancels this; every request, session and task of the token is a child of it.
     token_cancel: HashMap<String, CancellationToken>,
     in_flight: HashMap<String, InFlight>,
@@ -234,7 +242,7 @@ impl Inner {
         self.token_of.iter().find(|(c, _)| c == cell).map(|(_, t)| t)
     }
     fn live(&self, token: &str, cell: &str) -> bool {
-        self.tokens.get(token).is_some_and(|c| c == cell)
+        self.tokens.get(token).is_some_and(|g| g.cell == cell)
     }
 }
 
@@ -338,7 +346,6 @@ impl McpServer {
             let running = inner.running.take();
             inner.tokens.clear();
             inner.token_of.clear();
-            inner.purposes.clear();
             inner.buckets.clear();
             inner.in_flight.clear();
             inner.last_seen.clear();
@@ -362,23 +369,24 @@ impl McpServer {
 
     /// A new 256-bit token for the cell; its previous token is revoked first. The revoke and the new token happen under one
     /// lock, so concurrent calls for a cell (a restart racing with an exit) never leave two live tokens.
-    pub fn issue_token(&self, cell: &str) -> String {
+    ///
+    /// `client` decides which variant of the tool list the token's agent reads ([`ToolHost::tools_for`]).
+    pub fn issue_token_for(&self, cell: &str, client: McpClientKind) -> String {
         let purpose = match thread_of(cell) {
             Some(thread) => TokenPurpose::Thread { thread_id: thread.to_string() },
             None => TokenPurpose::Cell { cell_id: cell.to_string() },
         };
-        self.issue_token_for(cell, purpose)
+        self.issue_token_to(cell, client, purpose)
     }
 
-    /// [`Self::issue_token`] for `purpose`; `cell` stays the key the token acts under.
-    pub fn issue_token_for(&self, cell: &str, purpose: TokenPurpose) -> String {
+    /// [`Self::issue_token_for`] for `purpose`; `cell` stays the key the token acts under.
+    pub fn issue_token_to(&self, cell: &str, client: McpClientKind, purpose: TokenPurpose) -> String {
         let token = random_hex::<32>();
         let revoked = {
             let mut inner = self.shared.inner.lock();
             let revoked = revoke_locked(&mut inner, cell);
-            inner.tokens.insert(token.clone(), cell.to_string());
+            inner.tokens.insert(token.clone(), Grant { cell: cell.to_string(), client, purpose });
             inner.token_of.push((cell.to_string(), token.clone()));
-            inner.purposes.insert(token.clone(), purpose);
             inner.token_cancel.insert(token.clone(), CancellationToken::new());
             revoked
         };
@@ -394,7 +402,12 @@ impl McpServer {
     /// Whom the live token of the cell was issued to.
     pub fn token_purpose(&self, cell: &str) -> Option<TokenPurpose> {
         let inner = self.shared.inner.lock();
-        inner.purposes.get(inner.token_of(cell)?).cloned()
+        inner.tokens.get(inner.token_of(cell)?).map(|grant| grant.purpose.clone())
+    }
+
+    /// [`Self::issue_token_for`] a Claude agent.
+    pub fn issue_token(&self, cell: &str) -> String {
+        self.issue_token_for(cell, McpClientKind::Claude)
     }
 
     /// Revokes the cell's token: its requests, sessions and tasks end at once (a waiting wait_for returns).
@@ -634,12 +647,12 @@ fn bearer(headers: &HeaderMap) -> Option<String> {
     (!token.is_empty() && !token.contains(|c: char| c.is_ascii_whitespace() || c == '\x0b')).then(|| token.to_string())
 }
 
-/// The token's cell and its cancel token, compared in constant time against every issued token.
-fn find_token(inner: &Inner, token: &str) -> Option<(String, CancellationToken)> {
+/// The token's grant and its cancel token, compared in constant time against every issued token.
+fn find_token(inner: &Inner, token: &str) -> Option<(Grant, CancellationToken)> {
     let mut found = None;
-    for (t, cell) in &inner.tokens {
+    for (t, grant) in &inner.tokens {
         if ct_eq(t.as_bytes(), token.as_bytes()) {
-            found = Some((cell.clone(), inner.token_cancel.get(t).cloned().unwrap_or_default()));
+            found = Some((grant.clone(), inner.token_cancel.get(t).cloned().unwrap_or_default()));
         }
     }
     found
@@ -679,7 +692,7 @@ async fn handle(shared: Arc<Shared>, port: u16, req: Request<Incoming>) -> Resp 
         return empty(StatusCode::NOT_FOUND);
     }
     let Some(token) = bearer(&headers) else { return empty(StatusCode::UNAUTHORIZED) };
-    let Some((cell, token_cancel)) = find_token(&shared.inner.lock(), &token) else {
+    let Some((grant, token_cancel)) = find_token(&shared.inner.lock(), &token) else {
         return empty(StatusCode::UNAUTHORIZED);
     };
     let session_id = header_str(&headers, "mcp-session-id").map(str::to_string);
@@ -703,7 +716,7 @@ async fn handle(shared: Arc<Shared>, port: u16, req: Request<Incoming>) -> Resp 
         return body::method_not_allowed();
     }
     // Whether a thread's request is an approval call, which needs no slot, is known once its body is read.
-    let is_thread = thread_of(&cell).is_some();
+    let is_thread = thread_of(&grant.cell).is_some();
     // Cheap concurrency checks first, so a rejected request does not also spend rate budget.
     {
         let mut inner = shared.inner.lock();
@@ -771,17 +784,17 @@ async fn handle(shared: Arc<Shared>, port: u16, req: Request<Incoming>) -> Resp 
     if wants_session(&body) && shared.inner.lock().sessions.len() < MAX_SESSIONS {
         // Revoked while the body was read: the session must not outlive its token (mcp.ts answers 401 before the transport
         // checks). transport() checks again under the lock that inserts the session.
-        if token_cancel.is_cancelled() || !shared.inner.lock().live(&token, &cell) {
+        if token_cancel.is_cancelled() || !shared.inner.lock().live(&token, &grant.cell) {
             return empty(StatusCode::UNAUTHORIZED);
         }
-        return transport(&shared, &headers, body, Mode::NewSession { token, cell, token_cancel }, release, guard).await;
+        return transport(&shared, &headers, body, Mode::NewSession { token, grant, token_cancel }, release, guard).await;
     }
     if !waits_for_user {
         shared.inner.lock().stateless_in_flight += 1;
         release.stateless = true;
     }
     let json_mode = !wants_progress(&body, header_str(&headers, "accept"));
-    transport(&shared, &headers, body, Mode::Stateless { token, cell, json: json_mode }, release, guard).await
+    transport(&shared, &headers, body, Mode::Stateless { token, grant, json: json_mode }, release, guard).await
 }
 
 /// The limits of requests that run at once leave no room for one more of the token.
@@ -825,8 +838,8 @@ async fn read_body(mut body: Incoming, max: usize, deadline: tokio::time::Instan
 }
 
 enum Mode {
-    Stateless { token: String, cell: String, json: bool },
-    NewSession { token: String, cell: String, token_cancel: CancellationToken },
+    Stateless { token: String, grant: Grant, json: bool },
+    NewSession { token: String, grant: Grant, token_cancel: CancellationToken },
     Session(Arc<Session>),
 }
 
@@ -903,17 +916,17 @@ async fn transport(
         }
     }
 
-    let (session, token, cell, json_mode) = match mode {
-        Mode::Stateless { token, cell, json } => (None, token, cell, json),
+    let (session, token, grant, json_mode) = match mode {
+        Mode::Stateless { token, grant, json } => (None, token, grant, json),
         Mode::Session(s) => {
-            let (t, c) = (s.token.clone(), s.cell.clone());
-            (Some(s), t, c, false)
+            let (t, g) = (s.token.clone(), s.grant.clone());
+            (Some(s), t, g, false)
         }
-        Mode::NewSession { token, cell, token_cancel } => {
+        Mode::NewSession { token, grant, token_cancel } => {
             let session = Arc::new(Session {
                 id: uuid::Uuid::new_v4().to_string(),
                 token: token.clone(),
-                cell: cell.clone(),
+                grant: grant.clone(),
                 cancel: token_cancel.child_token(),
                 pending: Mutex::default(),
                 next_id: AtomicU64::new(0),
@@ -923,7 +936,7 @@ async fn transport(
             let trimmed = {
                 let mut inner = shared.inner.lock();
                 // Checked under the lock revoke_cell takes, so a revoke either sees this session (and closes it) or wins here.
-                if token_cancel.is_cancelled() || !inner.live(&token, &cell) {
+                if token_cancel.is_cancelled() || !inner.live(&token, &grant.cell) {
                     return empty(StatusCode::UNAUTHORIZED);
                 }
                 inner.sessions.insert(session.id.clone(), session.clone());
@@ -933,7 +946,7 @@ async fn transport(
             for old in trimmed {
                 end_session(&old);
             }
-            (Some(session), token, cell, false)
+            (Some(session), token, grant, false)
         }
     };
 
@@ -943,7 +956,8 @@ async fn transport(
         }
         return empty(StatusCode::ACCEPTED);
     }
-    let ctx = Arc::new(ReqCtx { shared: shared.clone(), session: session.clone(), token, cell });
+    let ctx =
+        Arc::new(ReqCtx { shared: shared.clone(), session: session.clone(), token, cell: grant.cell, client: grant.client });
     if json_mode {
         // The SDK hands every message to the server at once: requests of a batch run side by side.
         let mut calls = Vec::new();
@@ -1030,6 +1044,7 @@ pub(crate) struct ReqCtx {
     session: Option<Arc<Session>>,
     token: String,
     cell: String,
+    client: McpClientKind,
 }
 
 impl ReqCtx {
@@ -1066,7 +1081,7 @@ async fn dispatch(ctx: &Arc<ReqCtx>, m: Value, out: Option<mpsc::UnboundedSender
                 json!({ "tools": {}, "tasks": { "list": {}, "cancel": {}, "requests": { "tools": { "call": {} } } } }),
             );
             answer.insert("serverInfo".into(), json!({ "name": "unimux", "version": ctx.shared.cfg.version }));
-            let instructions = host.instructions(&ctx.cell);
+            let instructions = host.instructions_for(&ctx.cell, ctx.client);
             if !instructions.is_empty() {
                 answer.insert("instructions".into(), json!(instructions));
             }
@@ -1074,7 +1089,7 @@ async fn dispatch(ctx: &Arc<ReqCtx>, m: Value, out: Option<mpsc::UnboundedSender
         }
         "ping" => result(&id, json!({})),
         "tools/list" => {
-            let tools = host.tools(&ctx.cell);
+            let tools = host.tools_for(&ctx.cell, ctx.client);
             ctx.shared.seen_if_live(&ctx.token, &ctx.cell);
             result(&id, json!({ "tools": tools }))
         }
@@ -1165,6 +1180,7 @@ async fn tools_call(
     }
     let call = CallCtx {
         cell: ctx.cell.clone(),
+        client: ctx.client,
         cancel: state.cancel.clone(),
         elicit,
         progress,
@@ -1284,7 +1300,6 @@ fn revoke_locked(inner: &mut Inner, cell: &str) -> Option<Revoked> {
     let mut revoked = Revoked { cancels: Vec::new(), sessions: Vec::new() };
     for token in tokens {
         inner.tokens.remove(&token);
-        inner.purposes.remove(&token);
         inner.buckets.remove(&token);
         inner.in_flight.remove(&token);
         inner.tasks.remove(&token);
@@ -1360,13 +1375,13 @@ mod tests {
         server.issue_token("c");
         assert_eq!(server.token_purpose("c"), Some(TokenPurpose::Cell { cell_id: "c".into() }));
         let routine = TokenPurpose::Routine { routine_id: "r".into(), run_id: "u".into() };
-        server.issue_token_for("thread:t", routine.clone());
+        server.issue_token_to("thread:t", McpClientKind::Codex, routine.clone());
         assert_eq!(server.token_purpose("thread:t"), Some(routine));
         server.issue_token("thread:t");
         assert_eq!(server.token_purpose("thread:t"), Some(TokenPurpose::Thread { thread_id: "t".into() }));
         server.revoke_cell("thread:t");
         assert_eq!(server.token_purpose("thread:t"), None);
-        assert_eq!(server.shared.inner.lock().purposes.len(), 1);
+        assert_eq!(server.shared.inner.lock().tokens.len(), 1);
         server.stop();
         assert_eq!(server.token_purpose("c"), None);
     }

@@ -117,6 +117,21 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     });
 
     let weak = Arc::downgrade(ctx);
+    r.invoke("dashboard:consent:answer", move |call| {
+        let weak = weak.clone();
+        async move {
+            let id: String = call.arg_as(0)?;
+            // The questions are shown in the main window only.
+            if !call.caller.is_main() {
+                return Ok(Value::Null);
+            }
+            let allow = call.arg(1) == &Value::Bool(true);
+            let answered = run(&weak, &call, move |service| service.map(|s| s.answer_consent(&id, allow)).transpose()).await?;
+            answered.map(|_| Value::Null).map_err(|e| call.fail(format!("the consent could not be saved: {e}")))
+        }
+    });
+
+    let weak = Arc::downgrade(ctx);
     r.invoke("dashboard:pageUrl", move |call| {
         let weak = weak.clone();
         async move {

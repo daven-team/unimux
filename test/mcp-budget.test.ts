@@ -37,3 +37,17 @@ describe('MCP token budget', () => {
     expect(checkBudget(base, dump).filter((r: any) => !r.ok)).toEqual([]);
   });
 });
+
+describe('MCP token budget of the golden catalogs', () => {
+  const golden = json('test/golden/mcp-tools.json');
+  const baseline = json('test/fixtures/mcp-budget-1.2.8.json');
+  const VARIANTS = ['claude', 'codex', 'acp'].flatMap((c) => ['coordinator', 'worker', 'member', 'agentSession'].map((r) => `${c}/${r}`));
+  it('covers every variant of the golden file', () => {
+    expect(Object.keys(golden).filter((k) => k.includes('/')).sort()).toEqual([...VARIANTS].sort());
+  });
+  it.each(VARIANTS)('%s stays within its budget', (key) => {
+    const base = baselineFor(key, baseline)!.tokens;
+    const limit = Math.floor(base * (key.startsWith('claude/') ? 1.15 : 1.1));
+    expect(variantSize(golden[key].tools, golden[key].instructions).tokens).toBeLessThanOrEqual(limit);
+  });
+});

@@ -1,0 +1,420 @@
+//! The `agents` group over the real catalog commands and a real chat service whose provider is a script.
+
+use std::path::PathBuf;
+
+use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory};
+use unimux_chat::{AdapterCaps, ChatService};
+use unimux_core::dev_overrides::DevOverrides;
+use unimux_mcp::AppActions;
+use unimux_mcp::apptools::registry::CONFIRM_AGENT_DELETE;
+use unimux_mcp::apptools::{APP_ACTIONS, find, schema};
+
+use super::*;
+use crate::chat_wiring::tests::{TestContext, test_context_with};
+use crate::mcp_app::tests::{Sent, bridge_over, last, sent_event};
+
+/// Threads of the lab: the user's, one its agent started (depth 1), one that one started (depth 2).
+const MINE: &str = "11111111-1111-4111-8111-111111111111";
+const CHILD: &str = "22222222-2222-4222-8222-222222222222";
+const GRANDCHILD: &str = "33333333-3333-4333-8333-333333333333";
+
+const REVIEWER: &str = "---\nname: reviewer\ndescription: Reviews diffs.\nunimux:\n  permission: ask\n---\nRead the diff.\n";
+
+struct Lab {
+    ctx: TestContext,
+    bridge: Arc<AppBridge>,
+    sent: Sent,
+    factory: Arc<ScriptedFactory>,
+}
+
+fn thread(id: &str, title: &str, spawn: Value) -> Value {
+    let mut thread = json!({ "id": id, "agentRef": "builtin:claude", "projectId": "p", "cwd": "/p", "title": title,
+        "titleSource": "user", "provider": "claude", "model": null, "permission": "ask", "status": "idle", "createdAt": 1,
+        "updatedAt": 1, "archived": false, "unread": 0, "needsYou": false, "costUsd": 0.25 });
+    if !spawn.is_null() {
+        thread["spawn"] = spawn;
+    }
+    thread
+}
+
+/// The agent `unimux:<name>` for the chat service, which starts no thread of an agent it cannot read.
+fn spec(name: &str) -> AgentLaunchSpec {
+    AgentLaunchSpec {
+        agent_ref: format!("unimux:{name}"),
+        provider: ProviderId::new(ProviderId::CLAUDE).unwrap(),
+        model: None,
+        permission: PermissionLevel::Ask,
+        instructions: "Work.".into(),
+        skills: Vec::new(),
+        mcp_servers: Vec::new(),
+        agents_json: None,
+        strict_mcp: false,
+    }
+}
+
+/// The cells `plain` (Claude) and `codex` in the project `p`, the agent `unimux:reviewer`, one MCP server, Polish.
+fn lab() -> Lab {
+    let state = json!({ "version": 1,
+        "projects": [{ "id": "p", "name": "Proj", "path": "/p", "tabs": [{ "id": "g", "name": "Team", "cells": [
+            { "id": "plain", "name": "Builder", "profileId": "claude" }, { "id": "codex", "name": "Coder", "profileId": "codex" }] }] }],
+        "profiles": [{ "id": "claude", "name": "Claude", "cli": "claude" }, { "id": "codex", "name": "Codex", "cli": "codex" }],
+        "automation": { "paused": false, "tasks": [], "messages": [], "events": [] },
+        "settings": { "language": "pl", "agentToolsConfirm": false, "mcpServers": [
+            { "id": "s1", "name": "files", "transport": "stdio", "command": "run-me", "enabled": true, "scope": {} }] } });
+    let ctx = test_context_with(DevOverrides { features: Some("agentMode=on".into()), ..DevOverrides::default() }, state);
+    let root = ctx.data_dir.join("project");
+    std::fs::create_dir_all(&root).unwrap();
+    change(&ctx, |s| s["projects"][0]["path"] = json!(root));
+    let threads = [
+        thread(MINE, "Main", Value::Null),
+        thread(CHILD, "Child", json!({ "byThreadId": MINE, "depth": 1, "at": 1 })),
+        thread(GRANDCHILD, "Grandchild", json!({ "byThreadId": CHILD, "depth": 2, "at": 1 })),
+    ];
+    std::fs::create_dir_all(ctx.data_dir.join("chat/threads")).unwrap();
+    std::fs::write(ctx.data_dir.join("chat/threads.json"), json!({ "version": 1, "threads": threads }).to_string()).unwrap();
+    let factory = ScriptedFactory::new(AdapterCaps::all());
+    let deps = FakeDeps::default().with_project_root("p", &root).with_agent(spec("reviewer")).with_agent(spec("reader"));
+    let chat = ChatService::with_factory(Arc::new(deps), ctx.data_dir.clone(), factory.clone());
+    assert!(ctx.chat.set(chat).is_ok());
+    let (bridge, sent) = bridge_over(&ctx, &[crate::commands::catalog::register, crate::commands::chat::register]);
+    let lab = Lab { ctx, bridge, sent, factory };
+    write(&lab, "reviewer", REVIEWER);
+    lab
+}
+
+fn change(ctx: &TestContext, f: impl Fn(&mut Value)) {
+    let next = |s: &Value| {
+        let mut s = s.clone();
+        f(&mut s);
+        Ok(s)
+    };
+    ctx.state.change(next, None, false).unwrap();
+}
+
+fn file(lab: &Lab, name: &str) -> PathBuf {
+    lab.ctx.data_dir.join("agents").join(format!("{name}.md"))
+}
+
+fn write(lab: &Lab, name: &str, text: &str) {
+    std::fs::create_dir_all(lab.ctx.data_dir.join("agents")).unwrap();
+    std::fs::write(file(lab, name), text).unwrap();
+}
+
+fn text(lab: &Lab, name: &str) -> String {
+    std::fs::read_to_string(file(lab, name)).unwrap()
+}
+
+fn call_of(actor: &str, args: &Value) -> AppCall {
+    AppCall { cell: actor.into(), ..crate::mcp_app::tests::call("agents", args["action"].as_str().unwrap(), args.clone()) }
+}
+
+async fn run_as(lab: &Lab, actor: &str, args: Value) -> Result<Value, OpError> {
+    let call = call_of(actor, &args);
+    let def = find("agents", &call.action).expect("the action is registered");
+    lab.bridge.run(call, def).await
+}
+
+async fn run(lab: &Lab, args: Value) -> Result<Value, OpError> {
+    run_as(lab, "plain", args).await
+}
+
+/// Runs an action that asks: the question and the outcome after `allow`.
+async fn asked(lab: &Lab, actor: &str, args: Value, allow: bool) -> (Value, Result<Value, OpError>) {
+    lab.sent.lock().clear();
+    let (bridge, call) = (lab.bridge.clone(), call_of(actor, &args));
+    let def = find("agents", &call.action).unwrap();
+    let running = tokio::spawn(async move { bridge.run(call, def).await });
+    let question = sent_event(&lab.sent, "mcp:confirm").await;
+    lab.bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), allow);
+    (question, running.await.unwrap())
+}
+
+fn error(result: Result<Value, OpError>) -> String {
+    result.unwrap_err().describe()
+}
+
+fn actor(thread: &str) -> String {
+    format!("thread:{thread}")
+}
+
+fn start_args(agent: &str) -> Value {
+    json!({ "action": "start", "agentRef": agent, "prompt": "Review it." })
+}
+
+async fn started(lab: &Lab, id: &Value) -> ChatThread {
+    threads(&lab.bridge, Some("p")).await.into_iter().find(|t| json!(t.id) == *id).expect("the thread is there")
+}
+
+#[tokio::test]
+async fn create_with_mcp_servers_asks_with_a_diff() {
+    let lab = lab();
+    let create = |more: Value| {
+        let mut args = json!({ "action": "create", "name": "tester", "description": "Runs tests.", "instructions": "Run them." });
+        args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        args
+    };
+    let (question, answer) = asked(&lab, "plain", create(json!({ "mcpServers": ["files"] })), false).await;
+    assert_eq!((question["actionKey"].as_str(), question["target"].as_str()), (Some(CONFIRM_AGENT_PRIVILEGED), Some("tester")));
+    assert!(question["diff"].as_str().unwrap().contains("\n+  - files\n"), "{question}");
+    assert_eq!(answer, Ok(json!({ "denied": true })));
+    assert!(!file(&lab, "tester").exists());
+    let (_, answer) = asked(&lab, "plain", create(json!({ "mcpServers": ["files"] })), true).await;
+    assert_eq!(answer.unwrap()["agentRef"], "unimux:tester");
+    assert!(text(&lab, "tester").ends_with("---\nRun them.\n"));
+
+    // Refused before anyone is asked: a taken name, names nobody knows, a bad name.
+    lab.sent.lock().clear();
+    assert!(error(run(&lab, create(json!({ "mcpServers": ["files"] }))).await).contains("exists already"));
+    for (more, words) in [
+        (json!({ "name": "other", "mcpServers": ["gone"] }), "Unknown MCP server: gone."),
+        (json!({ "name": "other", "skills": ["gone"] }), "Unknown skill: gone."),
+        (json!({ "name": "other", "provider": "gone" }), "Unknown provider: gone."),
+        (json!({ "name": "No Such" }), "no agent name"),
+    ] {
+        let error = error(run(&lab, create(more)).await);
+        assert!(error.contains(words), "{error}");
+    }
+    // Nothing the caller has not itself: no question.
+    run(&lab, create(json!({ "name": "plain-one", "model": "sonnet" }))).await.unwrap();
+    assert!(text(&lab, "plain-one").contains("\nmodel: sonnet\n"));
+    // Without a provider the agent gets the caller's.
+    run_as(&lab, "codex", create(json!({ "name": "coder", "model": "gpt-x" }))).await.unwrap();
+    assert!(text(&lab, "coder").contains("\nunimux:\n  provider: codex\n  model: gpt-x\n"), "{}", text(&lab, "coder"));
+    assert!(last(&lab.sent, "mcp:confirm").is_none());
+    for more in [json!({ "permission": "ask" }), json!({ "provider": "codex" })] {
+        let mut args = create(more);
+        args["name"] = json!("asked");
+        assert_eq!(asked(&lab, "plain", args, false).await.1, Ok(json!({ "denied": true })));
+    }
+}
+
+#[tokio::test]
+async fn full_permission_is_refused_by_the_schema() {
+    for action in ["create", "update"] {
+        let args = json!({ "action": action, "agentRef": "unimux:a", "permission": "full" });
+        let issues = schema::action_schema(find("agents", action).unwrap()).parse(&args).unwrap_err();
+        let error = OpError::Invalid(issues).describe();
+        assert!(error.contains("ask") && error.contains("auto"), "{error}");
+    }
+}
+
+#[tokio::test]
+async fn update_of_instructions_asks_even_with_questions_off() {
+    let lab = lab();
+    let update = |fields: Value| {
+        let mut args = json!({ "action": "update", "agentRef": "unimux:reviewer" });
+        args.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+        args
+    };
+    let (question, answer) = asked(&lab, "plain", update(json!({ "instructions": "Be brief." })), false).await;
+    assert_eq!(question["actionKey"], CONFIRM_AGENT_INSTRUCTIONS);
+    let diff = question["diff"].as_str().unwrap();
+    assert!(diff.contains("\n-Read the diff.\n") && diff.contains("\n+Be brief.\n"), "{diff}");
+    assert_eq!((answer, text(&lab, "reviewer").as_str()), (Ok(json!({ "denied": true })), REVIEWER));
+    asked(&lab, "plain", update(json!({ "instructions": "Be brief." })), true).await.1.unwrap();
+    assert_eq!(text(&lab, "reviewer"), REVIEWER.replace("Read the diff.", "Be brief."));
+
+    // More rights ask too, also together with the instructions.
+    for fields in [
+        json!({ "permission": "auto" }),
+        json!({ "mcpServers": ["files"] }),
+        json!({ "provider": "codex" }),
+        json!({ "instructions": "x", "description": "y" }),
+    ] {
+        let (question, _) = asked(&lab, "plain", update(fields), false).await;
+        assert_eq!(question["actionKey"], CONFIRM_AGENT_PRIVILEGED);
+    }
+    // The rest does not, nor does what changes nothing.
+    lab.sent.lock().clear();
+    run(&lab, update(json!({ "description": "Reviews.", "instructions": "\nBe brief.\r\n", "permission": "ask" })))
+        .await
+        .unwrap();
+    assert!(text(&lab, "reviewer").contains("description: Reviews.\n"));
+    assert!(error(run(&lab, update(json!({}))).await).contains("at least one field"));
+    assert_eq!(
+        run(&lab, json!({ "action": "update", "agentRef": "builtin:claude", "model": "x" })).await,
+        Err(OpError::message(BUILTIN))
+    );
+    assert!(last(&lab.sent, "mcp:confirm").is_none());
+
+    // A file Claude Code reads too: any change.
+    let own = lab.ctx.data_dir.join("project/.claude/agents");
+    std::fs::create_dir_all(&own).unwrap();
+    std::fs::write(own.join("reviewer.md"), REVIEWER).unwrap();
+    let args = json!({ "action": "update", "agentRef": "project:p:reviewer", "description": "Mine." });
+    let (question, answer) = asked(&lab, "plain", args, true).await;
+    assert_eq!(question["target"], "reviewer (Proj)");
+    assert_eq!(answer.unwrap()["description"], "Mine.");
+}
+
+#[tokio::test]
+async fn list_and_read_show_no_paths() {
+    let lab = lab();
+    let list = run(&lab, json!({ "action": "list" })).await.unwrap();
+    let agents = list["agents"].as_array().unwrap();
+    let reviewer = json!({ "agentRef": "unimux:reviewer", "name": "reviewer", "scope": "unimux", "description": "Reviews diffs.",
+        "provider": "claude", "permission": "ask" });
+    assert!(agents.contains(&reviewer), "{list}");
+    assert!(agents.iter().any(|a| a["agentRef"] == "builtin:claude"));
+    let read = run(&lab, json!({ "action": "read", "agentRef": "unimux:reviewer" })).await.unwrap();
+    assert_eq!(read["instructions"], "Read the diff.\n");
+    assert!(read.get("path").is_none() && read.get("hash").is_none());
+    assert!(error(run(&lab, json!({ "action": "read", "agentRef": "unimux:gone" })).await).starts_with("Agent not found"));
+}
+
+#[tokio::test]
+async fn delete_is_refused_while_the_agent_works() {
+    let lab = lab();
+    lab.factory.push_turn(vec![ScriptStep::Hold]);
+    let thread = run(&lab, start_args("unimux:reviewer")).await.unwrap();
+    let delete = json!({ "action": "delete", "agentRef": "unimux:reviewer" });
+    let def = find("agents", "delete").unwrap();
+    let text = || ConfirmText::new(CONFIRM_AGENT_DELETE, "x");
+    assert_eq!(run(&lab, delete.clone()).await, Err(OpError::message(WORKING)));
+    // Before the user is asked.
+    assert_eq!(lab.bridge.describe(&call_of("plain", &delete), def, text()).await, Err(OpError::message(WORKING)));
+    run(&lab, json!({ "action": "stop", "threadId": thread["threadId"] })).await.unwrap();
+    assert_eq!(lab.bridge.describe(&call_of("plain", &delete), def, text()).await.unwrap().target, "reviewer");
+    assert_eq!(run(&lab, delete).await.unwrap()["deleted"], true);
+    assert!(!file(&lab, "reviewer").exists());
+}
+
+#[tokio::test]
+async fn start_from_a_user_cell_runs_without_a_question() {
+    let lab = lab();
+    let answer = run(&lab, start_args("unimux:reviewer")).await.unwrap();
+    assert_eq!((answer["agentRef"].as_str(), answer["title"].as_str()), (Some("unimux:reviewer"), Some("Review it.")));
+    let thread = started(&lab, &answer["threadId"]).await;
+    let spawn = thread.spawn.unwrap();
+    assert_eq!((spawn.depth, spawn.by_cell_id.as_deref(), spawn.by_thread_id), (1, Some("plain"), None));
+    assert_eq!((thread.permission, thread.parent_thread_id), (PermissionLevel::Ask, None));
+    assert_eq!(lab.bridge.spawns.counts("p", now_ms()), (1, 1));
+    assert!(last(&lab.sent, "mcp:confirm").is_none());
+    assert!(error(run(&lab, start_args("unimux:gone")).await).starts_with("Agent not found"));
+}
+
+/// Two agents that write in one folder would undo each other's work.
+#[tokio::test]
+async fn a_started_agent_that_writes_works_in_a_worktree_of_its_own() {
+    use crate::orchestration::worktrees::tests::{commit, git};
+
+    let lab = lab();
+    let root = lab.ctx.data_dir.join("project");
+    git(&root, &["init", "-q", "."]);
+    commit(&root);
+    write(&lab, "reader", "---\nname: reader\ndescription: Reads.\ntools: Read, Grep\n---\nRead.\n");
+    let writer = run(&lab, start_args("unimux:reviewer")).await.unwrap();
+    let reader = run(&lab, start_args("unimux:reader")).await.unwrap();
+    let writer = started(&lab, &writer["threadId"]).await;
+    assert_eq!(writer.worktree.map(|w| w.path), Some(writer.cwd));
+    assert_eq!(started(&lab, &reader["threadId"]).await.worktree, None);
+}
+
+#[tokio::test]
+async fn start_from_a_depth_one_thread_asks() {
+    let lab = lab();
+    let (question, answer) = asked(&lab, &actor(CHILD), start_args("unimux:reviewer"), false).await;
+    assert_eq!((question["actionKey"].as_str(), question["target"].as_str()), (Some(CONFIRM_AGENT_SPAWN), Some("reviewer")));
+    assert_eq!(question["params"]["reasons"], format!("{SPAWN_NON_ROOT}, {SPAWN_DEPTH_TWO}"));
+    assert_eq!(answer, Ok(json!({ "denied": true })));
+    assert_eq!(lab.bridge.spawns.counts("p", now_ms()), (0, 0));
+    let (_, answer) = asked(&lab, &actor(CHILD), start_args("unimux:reviewer"), true).await;
+    let thread = started(&lab, &answer.unwrap()["threadId"]).await;
+    let spawn = thread.spawn.unwrap();
+    assert_eq!((spawn.depth, spawn.by_thread_id.as_deref(), thread.parent_thread_id.as_deref()), (2, Some(CHILD), Some(CHILD)));
+}
+
+#[tokio::test]
+async fn start_from_a_depth_two_thread_is_refused() {
+    let lab = lab();
+    let refused = error(run_as(&lab, &actor(GRANDCHILD), start_args("unimux:reviewer")).await);
+    assert_eq!(refused, "Agents started by agents cannot start agents at this depth.");
+}
+
+#[tokio::test]
+async fn seventh_spawn_in_a_minute_is_refused() {
+    let lab = lab();
+    for _ in 0..6 {
+        run(&lab, start_args("unimux:reviewer")).await.unwrap();
+    }
+    assert_eq!(error(run(&lab, start_args("unimux:reviewer")).await), "Spawn limit reached: 6 per minute.");
+}
+
+#[tokio::test]
+async fn running_agent_cells_count_against_the_project_limit() {
+    let lab = lab();
+    change(&lab.ctx, |s| s["settings"]["agentMode"] = json!({ "caps": { "perProject": 2 } }));
+    lab.ctx.cells.set_alive("plain", true);
+    lab.ctx.cells.set_alive("codex", true);
+    let refused = error(run(&lab, start_args("unimux:reviewer")).await);
+    assert_eq!(refused, "Too many agents run in this project (limit 2).");
+    lab.ctx.cells.set_alive("codex", false);
+    run(&lab, start_args("unimux:reviewer")).await.unwrap();
+}
+
+#[tokio::test]
+async fn other_provider_asks_and_paused_refuses() {
+    let lab = lab();
+    let (question, answer) = asked(&lab, "codex", start_args("unimux:reviewer"), false).await;
+    assert_eq!(question["params"]["reasons"], SPAWN_OTHER_PROVIDER);
+    assert_eq!(answer, Ok(json!({ "denied": true })));
+    // The user's own full access is not an agent's to use, nor a provider that asks nobody.
+    write(&lab, "root", &REVIEWER.replace("reviewer", "root").replace("ask", "full"));
+    write(&lab, "pi-one", &REVIEWER.replace("reviewer", "pi-one").replace("permission: ask", "provider: pi"));
+    for agent in ["unimux:root", "unimux:pi-one"] {
+        assert_eq!(error(run(&lab, start_args(agent)).await), "Full access can only be given by the user.", "{agent}");
+    }
+    change(&lab.ctx, |s| s["automation"]["paused"] = json!(true));
+    assert_eq!(error(run(&lab, start_args("unimux:reviewer")).await), "Automation is paused by the user.");
+}
+
+#[tokio::test]
+async fn stop_refuses_user_threads() {
+    let lab = lab();
+    let stop = |id: &str| json!({ "action": "stop", "threadId": id });
+    assert_eq!(run(&lab, stop(MINE)).await, Err(OpError::message(USER_ONLY)));
+    assert_eq!(run(&lab, stop("gone")).await, Err(OpError::message(NOT_FOUND)));
+    assert_eq!(run(&lab, stop(CHILD)).await, Ok(json!({ "stopped": true, "threadId": CHILD })));
+}
+
+#[tokio::test]
+async fn status_lists_own_children() {
+    let lab = lab();
+    let status = json!({ "action": "status" });
+    let child = json!({ "threadId": CHILD, "agentRef": "builtin:claude", "status": "idle", "title": "Child", "costUsd": 0.25 });
+    assert_eq!(run_as(&lab, &actor(MINE), status.clone()).await, Ok(json!({ "threads": [child] })));
+    assert_eq!(run(&lab, status).await, Ok(json!({ "threads": [] })));
+    assert_eq!(run(&lab, json!({ "action": "status", "threadId": CHILD })).await, Ok(child));
+    assert!(run(&lab, json!({ "action": "status", "threadId": "gone" })).await.is_err());
+}
+
+#[tokio::test]
+async fn spawn_activity_names_depth_and_requester() {
+    let lab = lab();
+    let def = find("agents", "start").unwrap();
+    for (caller, target) in [("plain", "reviewer (poziom 1, zleca Builder)"), (&actor(CHILD), "reviewer (poziom 2, zleca Child)")]
+    {
+        let call = call_of(caller, &start_args("unimux:reviewer"));
+        let text = lab.bridge.describe(&call, def, ConfirmText::new("", "x")).await.unwrap();
+        assert_eq!(text.target, target);
+        lab.bridge.record(caller, "agents", "start", &text.target, "ok");
+        let state = lab.ctx.state.get();
+        let events = state["automation"]["events"].as_array().unwrap();
+        assert!(events.iter().any(|e| e["detail"] == format!("agents start: {target}")), "{events:?}");
+    }
+}
+
+#[test]
+fn the_reasons_are_translated() {
+    for key in [SPAWN_NON_ROOT, SPAWN_OTHER_PROVIDER, SPAWN_HIGHER_PERMISSION, SPAWN_DEPTH_TWO, SPAWN_TARGET] {
+        assert_ne!(translate("en", key, &[]), key);
+    }
+}
+
+#[tokio::test]
+async fn every_action_has_a_handler() {
+    let lab = lab();
+    for d in APP_ACTIONS.iter().filter(|d| d.group == "agents") {
+        assert_ne!(run(&lab, json!({ "action": d.action })).await, Err(not_implemented()), "{}", d.action);
+    }
+}

@@ -6,6 +6,10 @@
 .mcp-app-dot { flex: none; width: var(--swatch-size); height: var(--swatch-size); border-radius: 50%; background: var(--mcp-app-color, var(--accent)); }
 .mcp-app-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mcp-app-text { max-height: 50vh; margin: 0; overflow-y: auto; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
+.mcp-app-diff { overflow: hidden; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-card); }
+.mcp-app-diff .git-diff { max-height: 45vh; zoom: 1; }
+.mcp-app-diff .git-diff:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.mcp-app-diff-note { padding: var(--space-3) var(--space-5); border-top: 1px solid var(--border-subtle); color: var(--text-secondary); font-size: var(--text-sm); }
 .mcp-app-hint { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); }
 .mcp-app-prompt { padding: var(--space-5); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-card); }
 .mcp-app-prompt.danger { border-color: var(--status-danger); }

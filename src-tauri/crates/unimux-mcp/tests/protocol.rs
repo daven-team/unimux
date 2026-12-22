@@ -211,9 +211,10 @@ async fn run_case(srv: &Srv, id: &str) -> Value {
         "PUT -> 405" => {
             keep_headers(&srv.req("PUT", "/mcp").header("authorization", &bearer(&srv.lead())).send().await, &["allow"])
         }
+        // The limit of 1.1.4, which recorded the answer; 1.3.0 takes up to MAX_BODY.
         "body over 256 KB -> 413 -32000" => {
             let raw = unimux_core::js_json::stringify(
-                &json!({ "jsonrpc": "2.0", "id": 1, "method": "ping", "params": { "pad": "x".repeat(300 * 1024) } }),
+                &json!({ "jsonrpc": "2.0", "id": 1, "method": "ping", "params": { "pad": "x".repeat(unimux_mcp::server::MAX_BODY) } }),
             );
             outcome(&srv.post(&srv.lead(), raw.as_str()).await)
         }

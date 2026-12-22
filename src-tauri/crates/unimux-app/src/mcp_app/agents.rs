@@ -1,0 +1,589 @@
+//! `agents`: the agent definitions over the commands of the agent list (`catalog:*`) and Agent mode threads that agents start
+//! (`chat:*`). What gives an agent more than its author has, and what another agent will be told, is written only when the
+//! user agrees with the change in front of them. Starts follow the caps of `unimux_chat::caps::decide`; the user is asked
+//! about the ones it wants confirmed, whatever Settings > Agents says about questions.
+
+use std::sync::Arc;
+
+use serde::Deserialize;
+use serde_json::{Value, json};
+use unimux_catalog::{
+    AgentDefinition, AgentEntry, AgentScope, CatalogProblem, CatalogStore, ProblemCode, agent_ref, render_agent,
+};
+use unimux_chat::adapter::PermissionLevel;
+use unimux_chat::caps::{CapDecision, ConfirmReason, LiveCounts, RefuseReason, Requester, SessionOwner, SpawnRequest, decide};
+use unimux_chat::policy::permission_for;
+use unimux_chat::{
+    AgentLaunchSpec, AgentModeSettings, ChatThread, SpawnCaps, SpawnInfo, StartThreadRequest, ThreadStatus, TurnOrigin, UserInput,
+};
+use unimux_core::features::FeatureId;
+use unimux_core::i18n::translate;
+use unimux_core::time::now_ms;
+use unimux_mcp::apptools::Gate;
+use unimux_mcp::apptools::registry::{
+    CONFIRM_AGENT_INSTRUCTIONS, CONFIRM_AGENT_PRIVILEGED, CONFIRM_AGENT_SPAWN, SPAWN_DEPTH_TWO, SPAWN_HIGHER_PERMISSION,
+    SPAWN_NON_ROOT, SPAWN_OTHER_PROVIDER, SPAWN_TARGET,
+};
+use unimux_mcp::service::model;
+use unimux_mcp::{AppCall, ConfirmText, OpError};
+use unimux_providers::ProviderId;
+
+use super::caller::{Caller, CallerKind, caller_of, threads};
+use super::git::project_of;
+use super::skills::project_arg;
+use super::threads::{NOT_FOUND, OFF};
+use super::{AppBridge, not_implemented};
+use crate::orchestration::worktrees::{HelperKind, helper_worktree};
+use crate::providers::descriptor_of;
+
+const DEFAULT_PROVIDER: &str = "claude";
+const NOTHING: &str = "Give at least one field to change.";
+const NO_PROJECT: &str = "You have no project. Pass projectId.";
+const BUILTIN: &str = "A built-in agent cannot be changed. Create an agent of your own instead.";
+const BROKEN: &str = "The file of this agent is broken; the user can repair it in unimux.";
+const WORKING: &str = "The agent is working; stop it first.";
+const USER_ONLY: &str = "Only the user can stop this thread.";
+const GONE: &str = "unimux does not know the agent that asks.";
+
+pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError> {
+    let agent = arg(&call, "agentRef").unwrap_or_default();
+    match call.action.as_str() {
+        "list" => {
+            let project = project_arg(&bridge, &call).await?;
+            let entries = bridge.core("catalog:list", vec![json!(project)]).await?;
+            let entries: Vec<AgentEntry> = serde_json::from_value(entries).unwrap_or_default();
+            Ok(json!({ "agents": entries.iter().map(view).collect::<Vec<_>>() }))
+        }
+        "read" => Ok(whole(&read(&bridge, agent).await?)),
+        "create" => create(&bridge, &call).await,
+        "update" => update(&bridge, &call, agent).await,
+        "delete" => {
+            let entry = deletable(&bridge, agent).await?;
+            checked(bridge.core("catalog:remove", vec![json!(agent), json!(entry.hash)]).await?, agent)?;
+            Ok(json!({ "deleted": true, "agentRef": agent }))
+        }
+        "start" | "stop" | "status" if !bridge.ctx()?.features.on(FeatureId::AgentMode) => Err(OpError::message(OFF)),
+        "start" => start(&bridge, &call, agent).await,
+        "stop" => stop(&bridge, &call).await,
+        "status" => status(&bridge, &call).await,
+        _ => Err(not_implemented()),
+    }
+}
+
+/// The words of an action's dialog and Activity entry: the agent by its name; a start with the depth of the new thread and
+/// who asks for it; a thread by its title. An agent that is not there, or may not be deleted now, is refused before the user
+/// is asked.
+pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> Result<ConfirmText, OpError> {
+    let agent = arg(call, "agentRef").unwrap_or_default();
+    let target = match call.action.as_str() {
+        "update" => named(bridge, &read(bridge, agent).await?),
+        "delete" => named(bridge, &deletable(bridge, agent).await?),
+        "start" => {
+            let entry = read(bridge, agent).await?;
+            let caller = caller_of(bridge, &call.cell).await.ok_or_else(|| OpError::message(GONE))?;
+            let depth = (caller.depth + 1).to_string();
+            let params = [("agent", named(bridge, &entry)), ("depth", depth), ("requester", caller.name)];
+            translate(&language(bridge)?, SPAWN_TARGET, &params.each_ref().map(|(k, v)| (*k, v.as_str())))
+        }
+        "stop" => {
+            let thread = arg(call, "threadId").unwrap_or_default();
+            let found = threads(bridge, None).await.into_iter().find(|t| t.id.0 == thread);
+            found.map_or_else(|| thread.to_string(), |t| if t.title.is_empty() { t.agent_ref } else { t.title })
+        }
+        _ => return Ok(text),
+    };
+    Ok(ConfirmText { target, ..text })
+}
+
+fn arg<'a>(call: &'a AppCall, key: &str) -> Option<&'a str> {
+    call.args.get(key).and_then(Value::as_str)
+}
+
+/// A short field: `Some(None)` clears it.
+fn field(call: &AppCall, key: &str) -> Option<Option<String>> {
+    arg(call, key).map(|v| Some(v.trim()).filter(|v| !v.is_empty()).map(str::to_string))
+}
+
+/// A list of names, each once.
+fn names(call: &AppCall, key: &str) -> Option<Vec<String>> {
+    let mut names: Vec<String> = Vec::new();
+    for name in call.args.get(key)?.as_array()?.iter().filter_map(Value::as_str).map(str::trim) {
+        if !name.is_empty() && !names.iter().any(|n| n == name) {
+            names.push(name.to_string());
+        }
+    }
+    Some(names)
+}
+
+fn language(bridge: &AppBridge) -> Result<String, OpError> {
+    Ok(crate::lifecycle::language(&*bridge.ctx()?))
+}
+
+// ---- definitions ----
+
+fn not_found(agent: &str) -> OpError {
+    OpError::message(format!("Agent not found: {agent}. Agent refs come from agents list."))
+}
+
+/// The fields of a `CatalogResult`; its refusal in words the agent can act on.
+fn checked(answer: Value, agent: &str) -> Result<Value, OpError> {
+    if answer["ok"] == true {
+        return Ok(answer);
+    }
+    Err(match answer["code"].as_str().unwrap_or_default() {
+        "notFound" => not_found(agent),
+        "exists" => exists(agent),
+        "conflict" => OpError::message("The agent changed meanwhile. Read it again."),
+        "invalid" => {
+            let problems = Vec::<CatalogProblem>::deserialize(&answer["problems"]).unwrap_or_default();
+            OpError::message(problems.first().map_or(BROKEN.to_string(), problem))
+        }
+        "readOnly" => OpError::message(BROKEN),
+        _ => OpError::message("The file of the agent could not be changed."),
+    })
+}
+
+fn exists(agent: &str) -> OpError {
+    OpError::message(format!("{agent} exists already."))
+}
+
+fn problem(problem: &CatalogProblem) -> String {
+    let detail = &problem.detail;
+    match problem.code {
+        ProblemCode::NameFormat => {
+            format!("{detail} is no agent name: use lower-case letters, digits and single hyphens, at most 64.")
+        }
+        ProblemCode::DescriptionLength => "description must have 1 to 1024 characters.".into(),
+        ProblemCode::TooLarge => "The agent is too large (at most 256 KB).".into(),
+        ProblemCode::UnknownProvider => format!("Unknown provider: {detail}."),
+        ProblemCode::UnknownSkill => {
+            format!("Unknown skill: {detail}. Agents outside a project know the user's skills only (skills list).")
+        }
+        ProblemCode::UnknownMcpServer => format!("Unknown MCP server: {detail}. Names come from mcpServers list."),
+        _ => BROKEN.into(),
+    }
+}
+
+async fn read(bridge: &AppBridge, agent: &str) -> Result<AgentEntry, OpError> {
+    let mut answer = checked(bridge.core("catalog:read", vec![json!(agent)]).await?, agent)?;
+    entry_of(answer["entry"].take())
+}
+
+fn entry_of(entry: Value) -> Result<AgentEntry, OpError> {
+    serde_json::from_value(entry).map_err(|_| OpError::message("The agent could not be read."))
+}
+
+/// The agent's name, with the project of a project's agent (the user may have one of the same name).
+fn named(bridge: &AppBridge, entry: &AgentEntry) -> String {
+    let state = bridge.state();
+    let project = entry.project_id.as_deref().and_then(|id| project_of(&state, id)?.get("name")?.as_str());
+    project.map_or_else(|| entry.def.name.clone(), |project| format!("{} ({project})", entry.def.name))
+}
+
+fn provider_of(def: &AgentDefinition) -> &str {
+    def.unimux.as_ref().and_then(|u| u.provider.as_deref()).filter(|p| !p.is_empty()).unwrap_or(DEFAULT_PROVIDER)
+}
+
+fn permission_of(def: &AgentDefinition) -> Option<&str> {
+    def.unimux.as_ref()?.permission.as_deref()
+}
+
+fn servers_of(def: &AgentDefinition) -> &[String] {
+    def.unimux.as_ref().map_or(&[], |u| &u.mcp_servers)
+}
+
+/// An agent in the list: no file path.
+fn view(entry: &AgentEntry) -> Value {
+    let (def, provider) = (&entry.def, provider_of(&entry.def));
+    let mut view = json!({
+        "agentRef": entry.agent_ref,
+        "name": def.name,
+        "scope": entry.scope,
+        "description": def.description,
+        "provider": provider,
+    });
+    let native = def.model.as_ref().filter(|m| provider == DEFAULT_PROVIDER && *m != "inherit");
+    if let Some(model) = native.or_else(|| def.unimux.as_ref()?.model.as_ref()) {
+        view["model"] = json!(model);
+    }
+    if let Some(permission) = permission_of(def) {
+        view["permission"] = json!(permission);
+    }
+    if !entry.problems.is_empty() {
+        view["problems"] = entry.problems.iter().map(|p| json!(p.code)).collect();
+    }
+    view
+}
+
+/// [`view`] with what the agent is told and may use.
+fn whole(entry: &AgentEntry) -> Value {
+    let mut view = view(entry);
+    view["instructions"] = json!(entry.def.instructions);
+    if let Some(tools) = &entry.def.tools {
+        view["tools"] = json!(tools);
+    }
+    if let Some(u) = &entry.def.unimux {
+        view["skills"] = json!(u.skills);
+        view["mcpServers"] = json!(u.mcp_servers);
+        if let Some(color) = &u.color {
+            view["color"] = json!(color);
+        }
+    }
+    view
+}
+
+/// Instructions without the empty lines around them.
+fn tidy(body: &str) -> String {
+    body.replace("\r\n", "\n").trim_start_matches('\n').trim_end().to_string()
+}
+
+/// `def` with the fields of the call, laid out as the agent editor does it.
+fn with_fields(mut def: AgentDefinition, call: &AppCall) -> AgentDefinition {
+    if let Some(description) = arg(call, "description") {
+        def.description = description.trim().to_string();
+    }
+    if let Some(instructions) = arg(call, "instructions").map(tidy).filter(|text| *text != tidy(&def.instructions)) {
+        def.instructions = format!("{instructions}\n");
+    }
+    if let Some(tools) = names(call, "tools") {
+        def.tools = Some(tools);
+    }
+    let before = provider_of(&def).to_string();
+    let mut u = def.unimux.take().unwrap_or_default();
+    if let Some(provider) = field(call, "provider") {
+        u.provider = provider;
+    }
+    if let Some(permission) = field(call, "permission") {
+        u.permission = permission;
+    }
+    if let Some(skills) = names(call, "skills") {
+        u.skills = skills;
+    }
+    if let Some(servers) = names(call, "mcpServers") {
+        u.mcp_servers = servers;
+    }
+    if let Some(color) = field(call, "color") {
+        u.color = color;
+    }
+    let provider = u.provider.clone().unwrap_or_else(|| DEFAULT_PROVIDER.into());
+    if provider != before {
+        // A model of one provider means nothing to another.
+        u.model = None;
+    }
+    if let Some(model) = field(call, "model") {
+        // Claude Code reads the file's own key, which is Claude's.
+        if provider == DEFAULT_PROVIDER {
+            (def.model, u.model) = (model, None);
+        } else {
+            u.model = model;
+        }
+    }
+    def.unimux = Some(u).filter(|u| *u != Default::default());
+    def
+}
+
+/// Refuses what a save would refuse and names that nothing here has, before the user is asked. Names nobody knew `before`
+/// may stay.
+async fn check(bridge: &AppBridge, agent: &str, def: &AgentDefinition, before: &[CatalogProblem]) -> Result<(), OpError> {
+    let (ctx, name, def) = (bridge.ctx()?, agent.to_string(), def.clone());
+    let problems =
+        tokio::task::spawn_blocking(move || crate::catalog_wiring::ensure_catalog(&ctx).check_agent(&name, &def)).await;
+    let problems = problems.map_err(|_| OpError::message("The agent could not be checked."))?;
+    use ProblemCode::{BadPermission, UnknownMcpServer, UnknownProvider, UnknownSkill, UnknownSubagent};
+    let name = |p: &CatalogProblem| {
+        matches!(p.code, UnknownProvider | UnknownSkill | UnknownMcpServer | UnknownSubagent | BadPermission)
+    };
+    problems.iter().find(|p| !(name(p) && before.contains(p))).map_or(Ok(()), |p| Err(OpError::message(problem(p))))
+}
+
+async fn save(bridge: &AppBridge, agent: &str, def: &AgentDefinition, hash: Option<&str>) -> Result<Value, OpError> {
+    let answer = bridge.core("catalog:save", vec![json!(agent), json!(def), json!(hash)]).await?;
+    Ok(view(&entry_of(checked(answer, agent)?["entry"].take())?))
+}
+
+/// A new agent in the unimux folder, by default of the caller's own provider.
+async fn create(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    let own = caller_of(bridge, &call.cell).await.and_then(|c| c.provider);
+    let name = arg(call, "name").unwrap_or_default();
+    let agent = agent_ref(AgentScope::Unimux, None, name);
+    let mut def = with_fields(AgentDefinition { name: name.into(), ..Default::default() }, call);
+    if field(call, "provider").flatten().is_none()
+        && let Some(own) = own.as_deref().filter(|own| *own != DEFAULT_PROVIDER)
+        && descriptor_of(&bridge.state(), own).is_some()
+    {
+        // The model given is one of the caller's provider then.
+        let u = def.unimux.get_or_insert_default();
+        (u.provider, u.model) = (Some(own.into()), def.model.take());
+    }
+    check(bridge, &agent, &def, &[]).await?;
+    if bridge.core("catalog:read", vec![json!(agent)]).await?["code"] != "notFound" {
+        return Err(exists(&agent));
+    }
+    let privileged = permission_of(&def).is_some() || !servers_of(&def).is_empty() || own.as_deref() != Some(provider_of(&def));
+    if privileged {
+        let diff = CatalogStore::text_diff("", &render_agent(&def));
+        let question = ConfirmText::new(CONFIRM_AGENT_PRIVILEGED, name).with_diff(diff);
+        if !bridge.ask_text(call, Gate::AlwaysConfirm, question).await? {
+            return Ok(json!({ "denied": true }));
+        }
+    }
+    save(bridge, &agent, &def, None).await
+}
+
+/// Whether `new` lets the agent do more than `old`: a permission set or raised, a server added, another provider.
+fn raises(old: &AgentDefinition, new: &AgentDefinition) -> bool {
+    // A level nobody knows counts as `ask`.
+    let level = |p: &str| ["auto", "full"].iter().position(|l| *l == p).map_or(0, |i| i + 1);
+    let permission = match (permission_of(old), permission_of(new)) {
+        (None, new) => new.is_some(),
+        (Some(old), Some(new)) => level(new) > level(old),
+        (Some(_), None) => false,
+    };
+    permission || servers_of(new).iter().any(|s| !servers_of(old).contains(s)) || provider_of(old) != provider_of(new)
+}
+
+/// Writes the fields given. Asked with the diff: every change of the instructions, whatever lets the agent do more, and any
+/// change of a file Claude Code reads too. The hash makes sure that nothing else was changed meanwhile.
+async fn update(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value, OpError> {
+    if call.args.as_object().is_none_or(|args| args.keys().all(|key| key == "action" || key == "agentRef")) {
+        return Err(OpError::message(NOTHING));
+    }
+    let entry = read(bridge, agent).await?;
+    if entry.scope == AgentScope::Builtin {
+        return Err(OpError::message(BUILTIN));
+    }
+    if !entry.editable {
+        return Err(OpError::message(BROKEN));
+    }
+    let def = with_fields(entry.def.clone(), call);
+    if def == entry.def {
+        return Ok(view(&entry));
+    }
+    check(bridge, agent, &def, &entry.problems).await?;
+    let instructions = def.instructions != entry.def.instructions;
+    let only = instructions && AgentDefinition { instructions: entry.def.instructions.clone(), ..def.clone() } == entry.def;
+    if instructions || raises(&entry.def, &def) || entry.scope != AgentScope::Unimux {
+        let key = if only { CONFIRM_AGENT_INSTRUCTIONS } else { CONFIRM_AGENT_PRIVILEGED };
+        let question = ConfirmText::new(key, named(bridge, &entry)).with_diff(CatalogStore::diff(&entry.def, &def));
+        if !bridge.ask_text(call, Gate::AlwaysConfirm, question).await? {
+            return Ok(json!({ "denied": true }));
+        }
+    }
+    save(bridge, agent, &def, Some(&entry.hash)).await
+}
+
+fn is_working(thread: &ChatThread) -> bool {
+    use ThreadStatus::{NeedsYou, Resuming, Starting, Working};
+    matches!(thread.status, Starting | Resuming | Working | NeedsYou)
+}
+
+/// The agent when it may be deleted: a file, and no thread of it is busy.
+async fn deletable(bridge: &AppBridge, agent: &str) -> Result<AgentEntry, OpError> {
+    let entry = read(bridge, agent).await?;
+    if entry.scope == AgentScope::Builtin {
+        return Err(OpError::message(BUILTIN));
+    }
+    if threads(bridge, None).await.iter().any(|t| t.agent_ref == entry.agent_ref && is_working(t)) {
+        return Err(OpError::message(WORKING));
+    }
+    Ok(entry)
+}
+
+// ---- threads ----
+
+/// A `ChatResult`'s fields, or why the chat refused.
+fn chat_answer(answer: Value) -> Result<Value, OpError> {
+    if answer["ok"] == true {
+        return Ok(answer);
+    }
+    let message = answer["message"].as_str().unwrap_or_default();
+    Err(OpError::message(match answer["code"].as_str().unwrap_or_default() {
+        // The session limit of Agent mode comes as its number.
+        "capReached" if message.parse::<u32>().is_ok() => {
+            format!("Every one of the {message} Agent mode sessions unimux may run is busy. Try again later.")
+        }
+        _ if message.is_empty() => "Agent mode could not do this.".into(),
+        _ => format!("Agent mode refused: {message}."),
+    }))
+}
+
+fn started_by(thread: &ChatThread, caller: &Caller) -> bool {
+    let Some(spawn) = &thread.spawn else { return false };
+    let by = match caller.kind {
+        CallerKind::Cell => &spawn.by_cell_id,
+        CallerKind::Thread => &spawn.by_thread_id,
+    };
+    by.as_ref() == Some(&caller.id)
+}
+
+fn thread_view(thread: &ChatThread) -> Value {
+    json!({
+        "threadId": thread.id,
+        "agentRef": thread.agent_ref,
+        "status": thread.status,
+        "title": thread.title,
+        "costUsd": thread.cost_usd,
+    })
+}
+
+/// The open threads the caller started, or the thread named, of its project or its own.
+async fn status(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    let caller = caller_of(bridge, &call.cell).await.ok_or_else(|| OpError::message(GONE))?;
+    let all = threads(bridge, None).await;
+    if let Some(id) = arg(call, "threadId") {
+        let may = |t: &&ChatThread| t.id.0 == id && (Some(&t.project_id) == caller.project_id.as_ref() || started_by(t, &caller));
+        return all.iter().find(may).map(thread_view).ok_or_else(|| OpError::message(NOT_FOUND));
+    }
+    let own = all.iter().filter(|t| !t.archived && started_by(t, &caller));
+    Ok(json!({ "threads": own.map(thread_view).collect::<Vec<_>>() }))
+}
+
+async fn stop(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    let caller = caller_of(bridge, &call.cell).await.ok_or_else(|| OpError::message(GONE))?;
+    let id = arg(call, "threadId").unwrap_or_default();
+    let thread = threads(bridge, None).await.into_iter().find(|t| t.id.0 == id).ok_or_else(|| OpError::message(NOT_FOUND))?;
+    let own_project = Some(&thread.project_id) == caller.project_id.as_ref();
+    if thread.spawn.is_none() || !(own_project || started_by(&thread, &caller)) {
+        return Err(OpError::message(USER_ONLY));
+    }
+    chat_answer(bridge.core("chat:close", vec![json!(id)]).await?)?;
+    Ok(json!({ "stopped": true, "threadId": id }))
+}
+
+/// Live threads and running agent cells of the project, and the agents that agents started there.
+async fn live_counts(bridge: &AppBridge, project: &str) -> Result<LiveCounts, OpError> {
+    let ctx = bridge.ctx()?;
+    let state = ctx.state.get();
+    let list = |v: &Value, key: &str| v.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+    let tabs = project_of(&state, project).map(|p| list(p, "tabs")).unwrap_or_default();
+    let cells = tabs.iter().flat_map(|tab| list(tab, "cells")).filter(|cell| {
+        let running = cell.get("id").and_then(Value::as_str).is_some_and(|id| ctx.cells.is_alive(id));
+        running && model::is_agent_cell(&state, cell)
+    });
+    let cells = u32::try_from(cells.count()).unwrap_or(u32::MAX);
+    let chat = crate::chat_wiring::chat_if_running(&ctx).map(|chat| chat.live_counts(project)).unwrap_or_default();
+    let (minute, day) = bridge.spawns.counts(project, now_ms());
+    Ok(LiveCounts {
+        live_in_project: chat.live_in_project.saturating_add(cells),
+        spawns_last_minute: chat.spawns_last_minute.max(minute),
+        spawns_today: chat.spawns_today.max(day),
+    })
+}
+
+fn refusal(reason: RefuseReason, caps: &SpawnCaps) -> OpError {
+    OpError::message(match reason {
+        RefuseReason::ProjectCap => format!("Too many agents run in this project (limit {}).", caps.per_project),
+        RefuseReason::DepthLimit => "Agents started by agents cannot start agents at this depth.".into(),
+        RefuseReason::RateMinute => format!("Spawn limit reached: {} per minute.", caps.per_minute),
+        RefuseReason::RateDay => format!("Spawn limit reached: {} per day.", caps.per_day),
+        RefuseReason::Paused => "Automation is paused by the user.".into(),
+        RefuseReason::FullFromAgent => "Full access can only be given by the user.".into(),
+    })
+}
+
+fn reason_key(reason: ConfirmReason) -> &'static str {
+    match reason {
+        ConfirmReason::NonRootRequester => SPAWN_NON_ROOT,
+        ConfirmReason::OtherProvider => SPAWN_OTHER_PROVIDER,
+        ConfirmReason::HigherPermission => SPAWN_HIGHER_PERMISSION,
+        ConfirmReason::DepthTwo => SPAWN_DEPTH_TWO,
+    }
+}
+
+/// What the new thread runs on, with the permission it really gets.
+async fn launch_of(bridge: &AppBridge, agent: &str) -> Result<(ProviderId, PermissionLevel), OpError> {
+    let mut answer = checked(bridge.core("catalog:launchSpec", vec![json!(agent)]).await?, agent)?;
+    let spec: AgentLaunchSpec = serde_json::from_value(answer["spec"].take()).map_err(|_| OpError::message(BROKEN))?;
+    let transport = descriptor_of(&bridge.state(), spec.provider.as_str()).and_then(|d| d.agent).map(|a| a.transport);
+    Ok((spec.provider, permission_for(transport, spec.permission)))
+}
+
+fn requester(caller: &Caller, target: &ProviderId) -> Requester {
+    let provider = caller.provider.as_deref().and_then(ProviderId::new).unwrap_or_else(|| {
+        // A CLI nobody knows is another provider than any.
+        let other = if target.as_str() == ProviderId::CLAUDE { ProviderId::CODEX } else { ProviderId::CLAUDE };
+        ProviderId::new(other).expect("a provider of the registry")
+    });
+    let owner = match caller.kind {
+        CallerKind::Cell => SessionOwner::Cell(caller.id.clone()),
+        CallerKind::Thread => SessionOwner::Thread(caller.id.clone()),
+    };
+    Requester { owner, depth: caller.depth, provider, permission: caller.permission }
+}
+
+async fn start(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value, OpError> {
+    let prompt = arg(call, "prompt").unwrap_or_default();
+    if prompt.trim().is_empty() {
+        return Err(OpError::message("prompt must not be empty."));
+    }
+    let caller = caller_of(bridge, &call.cell).await.ok_or_else(|| OpError::message(GONE))?;
+    let project = project_arg(bridge, call).await?.ok_or_else(|| OpError::message(NO_PROJECT))?;
+    let mut allowed: Vec<ConfirmReason> = Vec::new();
+    loop {
+        // One start at a time, so two of them never both take the last place. No lock while the user is asked; the agent,
+        // the limits and the pause are looked at again after the answer.
+        let one = bridge.starts.lock().await;
+        let (provider, permission) = launch_of(bridge, agent).await?;
+        let request = SpawnRequest {
+            project_id: project.clone(),
+            requester: Some(requester(&caller, &provider)),
+            target_provider: provider.clone(),
+            target_permission: permission,
+        };
+        let state = bridge.state();
+        let caps = AgentModeSettings::from_json(state.pointer("/settings/agentMode")).caps;
+        match decide(&request, &live_counts(bridge, &project).await?, &caps, model::paused(&state)) {
+            CapDecision::Refuse(reason) => return Err(refusal(reason, &caps)),
+            CapDecision::Confirm(reasons) if reasons.iter().any(|r| !allowed.contains(r)) => {
+                drop(one);
+                let (language, entry) = (language(bridge)?, read(bridge, agent).await?);
+                let words: Vec<String> = reasons.iter().map(|r| translate(&language, reason_key(*r), &[])).collect();
+                let question = ConfirmText::new(CONFIRM_AGENT_SPAWN, named(bridge, &entry)).with("reasons", words.join(", "));
+                if !bridge.ask_text(call, Gate::AlwaysConfirm, question).await? {
+                    return Ok(json!({ "denied": true }));
+                }
+                allowed = reasons;
+            }
+            CapDecision::Allow | CapDecision::Confirm(_) => {
+                return start_now(bridge, &caller, agent, prompt, project, (provider, permission)).await;
+            }
+        }
+    }
+}
+
+/// Starts the thread with the provider and permission that were decided about.
+async fn start_now(
+    bridge: &AppBridge,
+    caller: &Caller,
+    agent: &str,
+    prompt: &str,
+    project: String,
+    (provider, permission): (ProviderId, PermissionLevel),
+) -> Result<Value, OpError> {
+    let id = Some(caller.id.clone());
+    let (by_thread_id, by_cell_id) = match caller.kind {
+        CallerKind::Thread => (id, None),
+        CallerKind::Cell => (None, id),
+    };
+    let request = StartThreadRequest {
+        worktree: helper_worktree(&bridge.ctx()?, HelperKind::AgentHelper, agent, &project).await,
+        agent_ref: Some(agent.to_string()),
+        provider: Some(provider),
+        permission: Some(permission),
+        project_id: project.clone(),
+        parent_thread_id: by_thread_id.clone(),
+        initial_message: Some(UserInput { text: prompt.to_string(), attachments: Vec::new() }),
+        origin: Some(TurnOrigin::Agent),
+        spawn: Some(SpawnInfo { by_thread_id, by_cell_id, depth: caller.depth + 1 }),
+        ..Default::default()
+    };
+    let mut answer = chat_answer(bridge.core("chat:start", vec![json!(request)]).await?)?;
+    bridge.spawns.record(&project, now_ms());
+    let thread: ChatThread =
+        serde_json::from_value(answer["thread"].take()).map_err(|_| OpError::message("The agent was started."))?;
+    Ok(thread_view(&thread))
+}
+
+#[cfg(test)]
+#[path = "agents_tests.rs"]
+mod tests;

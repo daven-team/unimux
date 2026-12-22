@@ -1,10 +1,12 @@
 //! 1.2.8 app tools: grouped tools (`projects`, `grids`, `ssh`, `databases`, `git`, `notes`, `files`, and since 1.3.0 `usage`,
-//! `threads` and `library`, each with an `action` field) that let an agent manage unimux the way the user does with the mouse. The server side is here: the registry
+//! `threads`, `library`, `skills`, `mcpServers`, `agents` and `dashboard`, each with an `action` field) that let an agent manage unimux the way the user does with the mouse. The server side is here: the registry
 //! ([`registry::APP_ACTIONS`]), the schemas ([`schema`]) and the dispatch ([`AppTools::call`]): access, the secret-field
 //! fence, the argument check, pause, the user's confirmation, the 5 minute retry memory, progress, the Activity record and
 //! the late outcome of a call whose client gave up. What an action does is the app's ([`AppActions`], implemented in
 //! `unimux-app/src/mcp_app`): core actions call the registered IPC commands, window actions run in the main window.
 
+pub mod dashboard_help;
+pub mod more;
 pub mod registry;
 pub mod schema;
 
@@ -63,6 +65,8 @@ pub enum FieldKind {
     Short,
     /// A long text: up to 200 000 characters (a note's text, SQL, a commit message).
     Text,
+    /// A whole document: up to 524 288 characters (a dashboard page).
+    Doc,
     /// A path: 1-4096 characters.
     Path,
     /// `#rrggbb` or "" (clears).
@@ -71,6 +75,8 @@ pub enum FieldKind {
     Bool,
     /// A list of strings.
     Strings,
+    /// A JSON object, passed on as it is: what is in it checks the action.
+    Json,
     /// One of these strings.
     Choice(&'static [&'static str]),
 }
@@ -123,6 +129,8 @@ pub struct ConfirmText {
     pub target: String,
     /// More parameters of the key, if it has any besides `{target}`.
     pub params: Vec<(&'static str, String)>,
+    /// The unified diff of the file the change writes, shown below the question.
+    pub diff: Option<String>,
     /// What the target names that can change before the action runs (the branch a push takes): [`AppActions::describe`]
     /// sets it, the run gets it as [`AppCall::pinned`] and refuses when it no longer finds it. Null: nothing pinned.
     pub pinned: Value,
@@ -130,7 +138,7 @@ pub struct ConfirmText {
 
 impl ConfirmText {
     pub fn new(action_key: &'static str, target: impl Into<String>) -> Self {
-        Self { action_key, target: target.into(), params: Vec::new(), pinned: Value::Null }
+        Self { action_key, target: target.into(), params: Vec::new(), diff: None, pinned: Value::Null }
     }
 
     /// What the run must still find ([`Self::pinned`]).
@@ -144,6 +152,12 @@ impl ConfirmText {
         self.params.push((name, value.into()));
         self
     }
+
+    /// The change as a unified diff ([`Self::diff`]).
+    pub fn with_diff(mut self, diff: impl Into<String>) -> Self {
+        self.diff = Some(diff.into());
+        self
+    }
 }
 
 /// What the app provides to the app tools (implemented by `unimux-app/src/mcp_app::AppBridge`; tests use [`fake::FakeApp`]).
@@ -155,11 +169,16 @@ pub trait AppActions: Send + Sync + 'static {
     fn confirm(&self, cell: &str, text: ConfirmText) -> BoxFuture<'static, bool>;
     /// One entry of the AI panel's Activity list: outcome `ok`, `denied` or the error text (clipped).
     fn record(&self, cell: &str, group: &str, action: &str, target: &str, outcome: &str);
+    /// Who an Agent mode thread is, for its get_context: `{name, projectId, cwd, provider, agent}`, each when known (a cell's
+    /// answer comes from the state). `None`: the thread is gone.
+    fn thread_info(&self, _thread: &str) -> BoxFuture<'static, Option<Value>> {
+        Box::pin(async { None })
+    }
     /// A change finished after its client gave up: tell the cell's agent (its MCP inbox) and the user.
     fn late(&self, _cell: &str, _group: &str, _action: &str, _target: &str, _outcome: &Result<Value, OpError>) {}
-    /// A [`Gate::Read`] action whose arguments make it a change (a `databases query` that is not read-only). It then runs
-    /// as one: blocked while paused, finished when its client gives up, a retry gets its outcome, recorded in Activity. Its
-    /// handler asks the user itself.
+    /// A [`Gate::Read`] action whose arguments make it a change (a `databases query` that is not read-only, `dashboard pages`
+    /// that does more than list). It then runs as one: blocked while paused, finished when its client gives up, a retry gets
+    /// its outcome, recorded in Activity. Its handler asks the user itself.
     fn changes(&self, _def: &'static ActionDef, _args: &Value) -> bool {
         false
     }
@@ -405,6 +424,22 @@ impl AppTools {
         self
     }
 
+    /// Refuses a caller without MCP, and every caller while Settings > Agents turned unimux tools for agents off.
+    fn access<A: Automation>(&self, a: &A, actor: &str, state: &Value) -> Result<(), OpError> {
+        if !admitted(a, actor) {
+            return fail(DISABLED);
+        }
+        if !agent_tools_on(state) {
+            return fail(TOOLS_OFF);
+        }
+        Ok(())
+    }
+
+    /// Who an Agent mode thread is ([`AppActions::thread_info`]).
+    pub async fn thread_info(&self, actor: &str) -> Option<Value> {
+        self.app.thread_info(actor.strip_prefix(THREAD_ACTOR_PREFIX)?).await
+    }
+
     /// The group tools a cell or thread may see: every one with MCP while Settings > Agents allows unimux tools for agents.
     pub fn listed<A: Automation>(&self, a: &A, cell: &str) -> &'static [Value] {
         if admitted(a, cell) && agent_tools_on(&a.state()) { schema::group_tools() } else { &[] }
@@ -414,12 +449,7 @@ impl AppTools {
     pub async fn call<A: Automation>(&self, a: &A, group: &str, args: Value, ctx: &CallCtx) -> Result<Value, OpError> {
         let state = a.state();
         let cell = ctx.cell.clone();
-        if !admitted(a, &cell) {
-            return fail(DISABLED);
-        }
-        if !agent_tools_on(&state) {
-            return fail(TOOLS_OFF);
-        }
+        self.access(a, &cell, &state)?;
         let names = schema::action_names(group).join(", ");
         let def = match args.get("action") {
             Some(Value::String(action)) => match find(group, action) {

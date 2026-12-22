@@ -6,14 +6,14 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 324,
-  "invokeMethods": 275,
+  "methods": 325,
+  "invokeMethods": 276,
   "sendMethods": 46,
   "syncMembers": 3,
-  "channels": 291,
-  "invokeChannels": 245,
+  "channels": 292,
+  "invokeChannels": 246,
   "sendChannels": 46,
-  "events": 58
+  "events": 59
  },
  "ports": [
   "mc:pty-port",
@@ -531,6 +531,13 @@
    "domain": "dashboard",
    "methods": [
     "dashboard.userChange"
+   ]
+  },
+  "dashboard:consent:answer": {
+   "kind": "invoke",
+   "domain": "dashboard",
+   "methods": [
+    "dashboard.answerConsent"
    ]
   },
   "dashboard:get": {
@@ -2735,6 +2742,17 @@
    ]
   },
   {
+   "name": "dashboard:consent",
+   "domain": "dashboard",
+   "params": [
+    {
+     "name": "request",
+     "type": "ConsentRequest",
+     "optional": false
+    }
+   ]
+  },
+  {
    "name": "catalog:changed",
    "domain": "catalog",
    "params": []
@@ -3619,6 +3637,26 @@
    ],
    "returns": "Promise<AskAgentResult>",
    "call": "t.invoke('dashboard:askAgent', cardId, text)"
+  },
+  {
+   "path": "dashboard.answerConsent",
+   "kind": "invoke",
+   "channel": "dashboard:consent:answer",
+   "domain": "dashboard",
+   "params": [
+    {
+     "name": "id",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "allow",
+     "type": "boolean",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<void>",
+   "call": "t.invoke('dashboard:consent:answer', id, allow)"
   },
   {
    "path": "dashboard.pageUrl",

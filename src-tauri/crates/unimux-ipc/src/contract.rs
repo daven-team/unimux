@@ -69,11 +69,11 @@ mod tests {
         // (mcp:app-ready, mcp:app-action:done, mcp:confirm:answer, mcp:secret:answer) and the mcp:app-action, mcp:confirm and
         // mcp:secret events. 1.3.0 adds app:features, the providers, ledger, chat, dashboard, catalog, skills and
         // mcpServers domains and their events.
-        assert_eq!(c.channels.len(), 291);
-        assert_eq!(c.channels.values().filter(|x| x.kind == ChannelKind::Invoke).count(), 245);
+        assert_eq!(c.channels.len(), 292);
+        assert_eq!(c.channels.values().filter(|x| x.kind == ChannelKind::Invoke).count(), 246);
         assert_eq!(c.channels.values().filter(|x| x.kind == ChannelKind::Send).count(), 46);
-        assert_eq!(c.method_count(), 321);
-        assert_eq!(c.events.len(), 58);
+        assert_eq!(c.method_count(), 322);
+        assert_eq!(c.events.len(), 59);
         assert!(c.has_event("app:open-files"));
         assert!(c.has_event("state:changed"));
         assert_eq!(c.channel("db:pg").unwrap().methods.len(), 14);

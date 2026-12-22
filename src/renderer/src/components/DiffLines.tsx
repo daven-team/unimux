@@ -1,12 +1,21 @@
 // The lines of a unified diff (the Git diff and the save-conflict diff) with the find widget: Ctrl+F searches every line, the
 // removed and the added side alike, marks the matches and scrolls to the current one.
-import { useMemo, useRef, type ReactNode } from 'react';
-import type { DiffLine } from '../../../shared/git';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { parseUnifiedDiff, type DiffLine } from '../../../shared/git';
 import type { ItemMatch } from '../../../shared/findItems';
 import { ItemText, useFileFinder, useItemFind } from './itemFind';
 import type { FileFinder } from './MarkdownPreview';
 import './findWidget.css';
 import './gitPanel.css';
+
+/** The lines of a unified diff, the first `first` of them until `showAll`: thousands at once would block the window. */
+export function useUnifiedDiff(text: string, first: number) {
+  const [all, setAll] = useState(false);
+  const { lines, cut } = useMemo(() => parseUnifiedDiff(text), [text]);
+  const width = useMemo(() => String(lines.reduce((max, l) => Math.max(max, l.oldNo ?? 0, l.newNo ?? 0), 1)).length, [lines]);
+  const shown = useMemo(() => (all ? lines : lines.slice(0, first)), [lines, all, first]);
+  return { shown, width, more: shown.length < lines.length, cut, showAll: () => setAll(true) };
+}
 
 export function DiffLines({ lines, width, label, finder, children }: { lines: readonly DiffLine[]; width: number; label: string; finder?: FileFinder; children?: ReactNode }) {
   const scroller = useRef<HTMLDivElement>(null);

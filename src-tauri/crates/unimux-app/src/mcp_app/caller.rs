@@ -33,6 +33,10 @@ pub struct Caller {
     /// The CLI's own session, when one started.
     pub session_id: Option<String>,
     pub user_started: bool,
+    /// The worktree unimux made for it.
+    pub worktree: Option<String>,
+    /// The folder it was started in.
+    pub dir: Option<String>,
 }
 
 fn text(v: Option<&Value>) -> Option<String> {
@@ -65,16 +69,27 @@ fn cell_caller(state: &Value, cell: &str) -> Option<Caller> {
         agent_ref: text(c.get("agentRef")),
         session_id: text(c.pointer("/session/id")),
         user_started: true,
+        worktree: text(c.pointer("/worktree/path")),
+        dir: text(c.get("dir")),
     })
+}
+
+/// What the dialogs call a cell; `None` for one that is gone.
+pub fn cell_name(state: &Value, cell: &str) -> Option<String> {
+    cell_caller(state, cell).map(|c| c.name)
+}
+
+/// What the dialogs call a thread: its title, else its agent.
+pub fn thread_name(t: &ChatThread) -> String {
+    if t.title.trim().is_empty() { t.agent_ref.clone() } else { t.title.trim().to_string() }
 }
 
 async fn thread_caller(bridge: &AppBridge, id: &str) -> Option<Caller> {
     let t = threads(bridge, None).await.into_iter().find(|t| t.id.0 == id)?;
-    let name = if t.title.trim().is_empty() { t.agent_ref.clone() } else { t.title.trim().to_string() };
     Some(Caller {
         kind: CallerKind::Thread,
+        name: thread_name(&t),
         id: t.id.0,
-        name,
         color: None,
         project_id: Some(t.project_id).filter(|p| !p.is_empty()),
         depth: t.spawn.as_ref().map_or(0, |s| s.depth),
@@ -83,6 +98,8 @@ async fn thread_caller(bridge: &AppBridge, id: &str) -> Option<Caller> {
         agent_ref: Some(t.agent_ref),
         session_id: t.provider_session_id,
         user_started: t.spawn.is_none(),
+        worktree: t.worktree.map(|w| w.path).filter(|p| !p.is_empty()),
+        dir: Some(t.cwd).filter(|d| !d.is_empty()),
     })
 }
 

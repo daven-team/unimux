@@ -1,6 +1,6 @@
 /** The user's own MCP servers: the list, the import from other apps and the form with a test. The rail page and Settings show it. */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { MAX_SERVERS, normalizeMcpServers, type McpServerDef, type McpServerImport, type McpServerTestResult } from '../../../shared/mcpServers';
+import { MAX_SERVERS, type McpServerDef, type McpServerImport, type McpServerTestResult } from '../../../shared/mcpServers';
 import type { MessageKey } from '../../../shared/i18n';
 import { MAX_ENV_VALUE, providerDisplayName, providerEnabled, type ProviderNameSource } from '../../../shared/providers';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
@@ -8,7 +8,7 @@ import { BUILTIN } from '../agent/agentDirectory';
 import { SettingsRowSection } from '../components/SettingRow';
 import { useFeature } from '../features';
 import { useI18n } from '../i18n';
-import { getS, update, useStore } from '../store';
+import { getS, useStore } from '../store';
 import {
   Badge, Button, Callout, Card, Checkbox, Dialog, EmptyState, Field, Icon, IconButton, Input, Item, openMenuAt, PanelList, SegmentedControl, Select, Switch,
   Textarea, toast, useConfirm,
@@ -17,19 +17,12 @@ import {
   defFromForm, findProblems, formFromDef, formProblems, sameVariable, SCOPE_KEYS, secretsToWrite,
   type FormProblem, type McpServerForm, type ScopeKey, type Variable,
 } from './mcpServerForm';
+import { editServers, setServerEnabled } from './mcpServerActions';
 import { clearMcpServerDraft, useMcpServerDraft } from './views';
 import './McpServersPage.css';
 
 const NO_SERVERS: readonly McpServerDef[] = [];
 const useServers = (): readonly McpServerDef[] => useStore((st) => st.s.settings.mcpServers) ?? NO_SERVERS;
-
-function editServers(edit: (servers: readonly McpServerDef[]) => McpServerDef[]): void {
-  update((s) => {
-    const { mcpServers, ...settings } = s.settings;
-    const next = normalizeMcpServers(edit(mcpServers ?? NO_SERVERS));
-    return { ...s, settings: next ? { ...settings, mcpServers: next } : settings };
-  });
-}
 
 /** Saves or removes (`null`) a secret. Never throws: an error could quote its arguments. */
 async function storeSecret(serverId: string, name: string, value: string | null): Promise<boolean> {
@@ -505,7 +498,7 @@ function ServerRow({ def, onOpen }: { def: McpServerDef; onOpen: () => void }) {
             checked={def.enabled}
             label={tr('Włącz {name}', { name: def.name })}
             testId={`mcp-server-enable-${def.id}`}
-            onChange={(enabled) => editServers((list) => list.map((d) => (d.id === def.id ? { ...d, enabled } : d)))}
+            onChange={(enabled) => setServerEnabled(def.id, enabled)}
           />
           <IconButton icon="chevron-right" size="sm" label={tr('Edytuj {name}', { name: def.name })} testId={`mcp-server-open-${def.id}`} onClick={onOpen} />
         </>

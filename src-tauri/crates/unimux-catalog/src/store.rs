@@ -362,10 +362,29 @@ impl CatalogStore {
         self.save_agent(&self::agent_ref(scope, project_id, new_name), &def, None)
     }
 
+    /// What a list would say about the agent if `def` was saved: the problems a save refuses and the names nobody knows.
+    pub fn check_agent(&self, agent_ref: &str, def: &AgentDefinition) -> Vec<CatalogProblem> {
+        let Some((scope, project, name)) = parse_agent_ref(agent_ref) else {
+            return vec![CatalogProblem::new(ProblemCode::NameFormat, Some("name"), &def.name)];
+        };
+        let text = render_agent(def);
+        let (_, mut problems) = read_agent_text(&text, &name);
+        if text.len() as u64 > MAX_AGENT_FILE {
+            problems.push(too_large(text.len() as u64));
+        }
+        problems.extend(validate_agent(def, &self.view().known_names(scope, project.as_deref())));
+        problems
+    }
+
     /// The unified diff of the two files, for a confirmation.
     pub fn diff(old: &AgentDefinition, new: &AgentDefinition) -> String {
         let (old, new) = (render_agent(old), render_agent(new));
-        similar::TextDiff::from_lines(&old, &new).unified_diff().context_radius(3).header("before", "after").to_string()
+        CatalogStore::text_diff(&old, &new)
+    }
+
+    /// [`Self::diff`] of two texts, such as two versions of a `SKILL.md`.
+    pub fn text_diff(old: &str, new: &str) -> String {
+        similar::TextDiff::from_lines(old, new).unified_diff().context_radius(3).header("before", "after").to_string()
     }
 
     /// Claude's `--agents` JSON. Built-in, missing and broken agents are left out; of two equal names the first counts.
@@ -749,6 +768,19 @@ mod tests {
 
     fn refs(entries: &[AgentEntry]) -> Vec<&str> {
         entries.iter().map(|e| e.agent_ref.as_str()).collect()
+    }
+
+    #[test]
+    fn check_agent_finds_what_a_save_refuses_and_unknown_names() {
+        let (_tmp, s) = store();
+        let codes = |r: &str, def: &AgentDefinition| s.check_agent(r, def).into_iter().map(|p| p.code).collect::<Vec<_>>();
+        assert_eq!(codes("unimux:a", &def("a")), []);
+        assert_eq!(codes("unimux:A b", &def("A b")), [ProblemCode::NameFormat]);
+        let mut bad = AgentDefinition { description: String::new(), ..def("a") };
+        bad.unimux =
+            Some(UnimuxAgentFields { skills: vec!["gone".into()], mcp_servers: vec!["gone".into()], ..Default::default() });
+        let found = [ProblemCode::DescriptionLength, ProblemCode::UnknownSkill, ProblemCode::UnknownMcpServer];
+        assert_eq!(codes("unimux:a", &bad), found);
     }
 
     #[test]

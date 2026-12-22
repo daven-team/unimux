@@ -16,7 +16,6 @@ use crate::context::AppContext;
 pub enum HelperKind {
     #[cfg_attr(not(test), allow(dead_code, reason = "the user's own threads do not ask"))]
     UserThread,
-    #[cfg_attr(not(test), allow(dead_code, reason = "the MCP action that starts agents (AD-4) asks with it"))]
     AgentHelper,
     ConductorMember,
     #[cfg_attr(not(test), allow(dead_code, reason = "the workflows (OR-4.3) ask with it"))]
@@ -89,4 +88,4 @@ fn cell_works_in(state: &Value, path: &str) -> bool {
 
 #[cfg(test)]
 #[path = "worktrees_tests.rs"]
-mod tests;
+pub(crate) mod tests;

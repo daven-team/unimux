@@ -2,9 +2,11 @@
 // and a fake Claude (no model calls), driven over CDP, and the official MCP SDK client connecting with the token of a Claude
 // cell WITHOUT a role (the per-cell --mcp-config file), the way Codex does (no elicitation: every question is the app's own
 // dialog).
-// Checks: the no-role cell gets the app tools (and no team tools); projects create -> listed; ssh generateKey -> a public key
-// only; ssh addHost -> listed without secrets, a password field refused; databases createSqlite + add -> test ok; notes
-// create + append; notes remove -> the dialog appears in the main window, Deny over CDP -> {denied: true}, the note stays;
+// Checks: the no-role cell gets the app tools of its 1.3.0 catalog variant, claude/member (a group the variant defers is
+// behind unimux_more; no team tools, no notes and snippets: library does their work); projects create -> listed; ssh
+// generateKey -> a public key only; ssh addHost -> listed without secrets, a password field refused; databases createSqlite
+// + add -> test ok; notes (unlisted, still callable) create + append; notes remove -> the dialog appears in the main window,
+// Deny over CDP -> {denied: true}, the note stays;
 // Settings > Agents "unimux tools for agents" off -> after a restart the no-role cell has no MCP config, the coordinator keeps
 // its team tools without the app groups.
 // Usage: npm run build:check && node scripts/verify-mcp-app-tools.mjs
@@ -49,7 +51,9 @@ const freePort = () => new Promise((resolvePort, reject) => {
 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ok = (line) => console.log(`ok   ${line}`);
-const GROUPS = ['projects', 'grids', 'ssh', 'databases', 'git', 'notes', 'files'];
+const GROUPS = ['projects', 'grids', 'ssh', 'databases', 'git', 'files', 'library', 'usage', 'threads', 'agents', 'skills', 'mcpServers', 'dashboard'];
+/** The 1.2.8 tools no 1.3.0 variant lists; they stay callable by name. */
+const UNLISTED = ['notes', 'snippets'];
 
 /** One run of the app: launch, CDP, helpers; `close` ends it. */
 async function launch() {
@@ -111,10 +115,17 @@ try {
     return JSON.parse(r.content[0].text);
   };
   const tools = (await plain.listTools()).tools.map((t) => t.name);
-  for (const g of GROUPS) assert.ok(tools.includes(g), `${g} in ${tools}`);
+  // A group the variant does not list must be the one unimux_more finds; with none deferred the tool is not there.
+  const deferred = GROUPS.filter((g) => !tools.includes(g));
+  assert.equal(tools.includes('unimux_more'), deferred.length > 0, `not listed: ${deferred}; tools: ${tools}`);
+  if (deferred.length) {
+    const found = (await call('unimux_more', { action: 'search' })).tools.map((t) => t.name);
+    assert.deepEqual(found.sort(), [...deferred].sort());
+  }
+  for (const name of UNLISTED) assert.ok(!tools.includes(name), `${name} in ${tools}`);
   for (const team of ['create_task', 'read_inbox', 'wait_for']) assert.ok(!tools.includes(team), team);
-  assert.ok(tools.includes('create_grid') && tools.includes('snippets'));
-  ok(`a Claude cell without a role got an MCP config: ${tools.length} tools, the app groups and no team tools`);
+  assert.ok(tools.includes('create_grid'));
+  ok(`a Claude cell without a role got an MCP config: ${tools.length} tools, the app groups (${deferred.length} behind unimux_more), no team tools, no ${UNLISTED.join(' or ')}`);
 
   // projects
   const made = await call('projects', { action: 'create', name: 'Second', path: other, createFolder: true });
@@ -145,7 +156,7 @@ try {
   assert.equal(tested.ok, true, JSON.stringify(tested));
   ok(`databases createSqlite + add "local" (${conn.connectionId}); test answered ok`);
 
-  // notes, then a denied removal through the app's own dialog
+  // notes (not listed since 1.3.0, still run by name), then a denied removal through the app's own dialog
   const note = await call('notes', { action: 'create', name: 'Deploy steps', text: '1. build', projectId: 'current' });
   await call('notes', { action: 'append', noteId: note.noteId, text: '2. ship' });
   const stored = (await snapshot(app)).notes.find((n) => n.id === note.noteId);
@@ -175,7 +186,7 @@ try {
   const lead = await connect(app, info2.url, tokenOf(LEAD));
   const leadTools = (await lead.listTools()).tools.map((t) => t.name);
   assert.ok(leadTools.includes('create_task'));
-  for (const g of GROUPS) assert.ok(!leadTools.includes(g), g);
+  for (const g of [...GROUPS, 'notes', 'unimux_more']) assert.ok(!leadTools.includes(g), g);
   ok(`unimux tools for agents off: the no-role cell started without an MCP config; the coordinator has ${leadTools.length} team tools and no app groups`);
   console.log('MCP app tools real-app check passed.');
 } catch (error) {

@@ -14,11 +14,12 @@ use serde_json::{Map, Value, json};
 use unimux_db::sqlite_files::valid_db_file_path;
 use unimux_mcp::apptools::Gate;
 use unimux_mcp::apptools::registry::{CONFIRM_DB_READ_WRITE, CONFIRM_DB_SAVED_PASSWORD};
-use unimux_mcp::service::model;
 use unimux_mcp::{AppCall, ConfirmText, OpError};
 use unimux_state::normalize::remote::{address_ok, normalize_address};
 
+use super::caller::caller_of;
 use super::db_query::{ask_prompt, connection, error_text, new_prompts};
+use super::git::project_of;
 use super::{AppBridge, not_implemented};
 
 /// `DB_LIMITS` of src/shared/db.ts that the form checks.
@@ -86,7 +87,7 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
         }
         "test" => test(&bridge, &call).await,
         "createSqlite" => {
-            let path = file_path(&bridge, &call)?;
+            let path = file_path(&bridge, &call).await?;
             let r = bridge.core("db:sqlite:create", vec![json!(path)]).await?;
             if r.get("ok") == Some(&Value::Bool(true)) {
                 return Ok(json!({ "created": true, "path": r.get("path").cloned().unwrap_or(json!(path)) }));
@@ -219,23 +220,24 @@ fn default_port(kind: &str) -> u64 {
 }
 
 /// An absolute path as given, a relative one inside the caller's project.
-fn resolve(bridge: &AppBridge, cell: &str, path: &str) -> Result<String, OpError> {
+async fn resolve(bridge: &AppBridge, cell: &str, path: &str) -> Result<String, OpError> {
     if valid_db_file_path(path) {
         return Ok(path.to_string());
     }
+    let project = caller_of(bridge, cell).await.and_then(|c| c.project_id);
     let state = bridge.state();
-    let root = model::find(&state, cell).and_then(|(p, _, _)| p.get("path").and_then(Value::as_str).map(str::to_string));
+    let root = project.and_then(|id| project_of(&state, &id)?.get("path")?.as_str());
     let joined = root
         .filter(|r| !r.is_empty() && !path.is_empty())
-        .map(|r| std::path::Path::new(&r).join(path).to_string_lossy().into_owned());
+        .map(|r| std::path::Path::new(r).join(path).to_string_lossy().into_owned());
     match joined.filter(|p| valid_db_file_path(p)) {
         Some(p) => Ok(p),
         None => Err(OpError::message("path must be the absolute path of the database file, or one relative to your project.")),
     }
 }
 
-fn file_path(bridge: &AppBridge, call: &AppCall) -> Result<String, OpError> {
-    resolve(bridge, &call.cell, s(&call.args, "path").trim())
+async fn file_path(bridge: &AppBridge, call: &AppCall) -> Result<String, OpError> {
+    resolve(bridge, &call.cell, s(&call.args, "path").trim()).await
 }
 
 fn bad(text: &str) -> OpError {
@@ -248,7 +250,7 @@ fn arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
 }
 
 /// The connection input of the form (`validateDbDraft`) from the arguments over the saved connection.
-fn input_of(bridge: &AppBridge, call: &AppCall, existing: Option<&Value>) -> Result<Value, OpError> {
+async fn input_of(bridge: &AppBridge, call: &AppCall, existing: Option<&Value>) -> Result<Value, OpError> {
     let args = &call.args;
     let old = existing.cloned().unwrap_or(Value::Null);
     let kind = existing.map_or_else(|| s(args, "kind").to_string(), |e| s(e, "kind").to_string());
@@ -279,7 +281,7 @@ fn input_of(bridge: &AppBridge, call: &AppCall, existing: Option<&Value>) -> Res
     let name = typed_name.or_else(|| old.get("name").and_then(Value::as_str).map(str::to_string));
     if kind == "sqlite" {
         let path = match arg(args, "path") {
-            Some(p) => resolve(bridge, &call.cell, p)?,
+            Some(p) => resolve(bridge, &call.cell, p).await?,
             None if existing.is_some() => s(&old, "path").to_string(),
             None => return Err(bad("path is required for a SQLite connection: the absolute path of the database file.")),
         };
@@ -429,7 +431,7 @@ async fn save(bridge: &AppBridge, call: &AppCall, existing: Option<Value>) -> Re
             return Err(bad("unimux keeps at most 500 database connections."));
         }
     }
-    let input = input_of(bridge, call, existing.as_ref())?;
+    let input = input_of(bridge, call, existing.as_ref()).await?;
     if let Some(old) = &existing
         && !allowed_change(bridge, call, old, &input).await?
     {
@@ -954,6 +956,7 @@ mod tests {
     fn call_ctx() -> unimux_mcp::CallCtx {
         unimux_mcp::CallCtx {
             cell: "plain".into(),
+            client: unimux_mcp::catalog::McpClientKind::Claude,
             cancel: tokio_util::sync::CancellationToken::new(),
             elicit: None,
             progress: None,

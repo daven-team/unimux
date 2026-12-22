@@ -136,3 +136,25 @@
 .dash-examples { display: flex; flex-direction: column; gap: var(--space-4); width: 100%; margin: var(--space-3) 0 0; padding: 0; list-style: none; text-align: left; }
 .dash-example { display: flex; align-items: center; gap: var(--space-5); padding: var(--space-4) var(--space-4) var(--space-4) var(--space-6); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-card); color: var(--text-primary); }
 .dash-example-text { flex: 1; min-width: 0; overflow-wrap: anywhere; user-select: text; }
+
+/* The consent to a script. Above every dialog: an agent waits for it. */
+.ui-dialog-scrim:has(> .dash-consent-dialog) { z-index: var(--z-toast); }
+.dash-consent { display: flex; flex-direction: column; gap: var(--space-5); }
+.dash-consent-lead, .dash-consent-note, .dash-consent-more { margin: 0; overflow-wrap: anywhere; }
+.dash-consent-more { color: var(--text-secondary); font-size: var(--text-sm); }
+.dash-consent-facts { display: grid; grid-template-columns: minmax(80px, 118px) minmax(0, 1fr); align-items: start; gap: var(--space-4) var(--space-5); margin: 0; }
+.dash-consent-facts dt { padding-top: var(--space-2); color: var(--text-secondary); font-size: var(--text-sm); }
+.dash-consent-facts dd { min-width: 0; margin: 0; }
+/* Wrapped, never cut: what the user does not see they cannot allow. */
+.dash-consent-value { display: block; box-sizing: border-box; max-height: 132px; padding: var(--space-2) var(--space-4); overflow: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-field); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
+.dash-file { overflow: hidden; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-card); }
+.dash-file-tabs { overflow-x: auto; }
+.dash-file-head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border-subtle); font-size: var(--text-xs); line-height: 1.45; }
+.dash-file-path { flex: 1; min-width: 0; font-family: var(--font-mono); overflow-wrap: anywhere; user-select: text; }
+.dash-file-size { flex: none; color: var(--text-secondary); }
+.dash-file-note { margin: 0; padding: var(--space-3) var(--space-4); color: var(--status-warning); font-size: var(--text-sm); }
+.dash-code { display: flex; max-height: 32vh; overflow: auto; }
+.dash-code:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.dash-code > pre { margin: 0; padding: var(--space-3) var(--space-4); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.5; tab-size: 4; }
+.dash-code > .dash-code-lines { position: sticky; left: 0; flex: none; height: fit-content; background: var(--surface-card); color: var(--text-muted); text-align: right; user-select: none; }
+.dash-code > .dash-code-text { flex: 1 0 auto; user-select: text; }

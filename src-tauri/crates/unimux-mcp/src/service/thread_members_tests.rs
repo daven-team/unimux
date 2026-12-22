@@ -11,6 +11,7 @@ use unimux_state::{PassThrough, StateController};
 use super::*;
 use crate::apptools::fake::FakeApp;
 use crate::apptools::registry::CONFIRM_SNIPPET_OVERWRITE;
+use crate::catalog::{self, CatalogVariant, McpClientKind, RoleKind};
 use crate::host::{McpTools, plain_ctx};
 use crate::tools::ToolHost;
 
@@ -290,7 +291,20 @@ async fn the_tools_know_a_thread_by_name_and_project() {
     assert_eq!((ctx["name"].clone(), ctx["project"]["name"].clone()), (json!("Reviewer"), json!("P")));
     let listed = call("thread:L", "list_agents", json!({})).await.unwrap();
     assert_eq!(listed["grids"], json!([{ "id": "g", "name": "Team" }]));
-    assert!(listed["agents"].as_array().unwrap().iter().any(|a| a["id"] == "thread:M"));
+    let row = |id: &str| listed["agents"].as_array().unwrap().iter().find(|a| a["id"] == id).cloned().unwrap();
+    let member = row("thread:M");
+    assert_eq!((&member["kind"], &member["provider"]), (&json!("thread"), &json!("claude")), "{member}");
+    assert!(member["running"].is_boolean(), "{member}");
+
+    // The list of its role, with the tools the lead hands tasks out with.
+    for (actor, role) in
+        [("thread:L", RoleKind::Coordinator), ("thread:M", RoleKind::Worker), ("thread:x", RoleKind::AgentSession)]
+    {
+        let variant = CatalogVariant { client: McpClientKind::Codex, role };
+        assert_eq!(tools.tools_for(actor, McpClientKind::Codex), catalog::tools_for(variant, true), "{actor}");
+    }
+    let text = tools.instructions_for("thread:L", McpClientKind::Claude);
+    assert!(text.starts_with("Unimux: you are cell thread:L \"Lead\" (coordinator) in project P."), "{text}");
     call("thread:L", "create_task", json!({ "cellId": "reviewer", "title": "t", "prompt": "p" })).await.unwrap();
     assert_eq!(deps.delivered()[0].0, "M");
 

@@ -7,7 +7,7 @@
 
 use super::{ActionDef, Field, FieldKind, Gate, Runs};
 
-use FieldKind::{Bool, Choice, Color, Id, Int, Name, Path, Ref, Short, Strings, Text};
+use FieldKind::{Bool, Choice, Color, Doc, Id, Int, Json, Name, Path, Ref, Short, Strings, Text};
 
 /// One group tool: its name, what the agent reads in tools/list and one example for `help`.
 pub struct GroupDef {
@@ -67,6 +67,26 @@ pub static GROUPS: &[GroupDef] = &[
         intro: "The user's Library: notes and reusable prompts. send queues an item's text for an agent cell or thread.",
         example: "{\"action\":\"create\",\"kind\":\"prompt\",\"name\":\"Review\",\"text\":\"Review the diff.\",\"tags\":[\"review\"]}",
     },
+    GroupDef {
+        name: "skills",
+        intro: "Agent skills (SKILL.md) of a project and of the user; your project's by default.",
+        example: "{\"action\":\"create\",\"name\":\"run-checks\",\"description\":\"Use before a commit.\",\"body\":\"1. Run the tests.\"}",
+    },
+    GroupDef {
+        name: "mcpServers",
+        intro: "The user's own MCP servers: list, test, turn on or off, propose a new one. Changes apply to agents started later.",
+        example: "{\"action\":\"requestAdd\",\"name\":\"github\",\"transport\":\"stdio\",\"command\":\"npx\",\"args\":[\"-y\",\"some-package\"],\"askEnv\":[\"API_KEY\"]}",
+    },
+    GroupDef {
+        name: "agents",
+        intro: "The user's agents: definitions, and starting one as an Agent mode thread (limits apply; the user may be asked).",
+        example: "{\"action\":\"start\",\"agentRef\":\"unimux:reviewer\",\"prompt\":\"Review the last commit.\"}",
+    },
+    GroupDef {
+        name: "dashboard",
+        intro: "Dashboard cards and pages you own; the user sees them on the Dashboard page. Cards: stat, numbers, chart, table, text. Pages: Markdown or HTML. You can change only what you added. help {topic:\"charts\"} explains the chart format.",
+        example: "{\"action\":\"add\",\"title\":\"Open PRs\",\"request\":\"show open PRs\",\"size\":\"small\",\"body\":{\"kind\":\"stat\",\"value\":7,\"caption\":\"open pull requests\"}}",
+    },
 ];
 
 /// The confirmation texts of the actions whose need to ask depends on their arguments or on what they find (Polish keys of
@@ -104,6 +124,28 @@ pub const CONFIRM_DB_SAVED_PASSWORD: &str = "wysyłać zapisane hasło połącze
 pub const CONFIRM_DB_READ_WRITE: &str = "wyłączyć tryb tylko do odczytu połączenia z bazą {target}";
 /// `library send` to a cell or thread that is not the caller itself (`{item}`: the note or prompt).
 pub const CONFIRM_LIBRARY_SEND_OTHER: &str = "wysłać z Biblioteki {item} do {target}";
+/// `skills update` of a skill that an agent other than the caller names in its definition (asked with the diff).
+pub const CONFIRM_SKILL_UPDATE_SHARED: &str = "zmienić umiejętność {target}, której używają też inni agenci";
+pub const CONFIRM_SKILL_DISABLE: &str = "wyłączyć umiejętność {target}";
+pub const CONFIRM_SKILL_DELETE: &str = "usunąć umiejętność {target}";
+/// `mcpServers enable` / `disable`; `{state}` is one of the two words below in the user's language.
+pub const CONFIRM_MCP_SERVER_TOGGLE: &str = "{state} serwer MCP {target}";
+pub const MCP_SERVER_ON: &str = "włączyć";
+pub const MCP_SERVER_OFF: &str = "wyłączyć";
+/// `agents create` / `update` that sets or raises the permission, adds MCP servers or changes the provider, and every change
+/// of an agent Claude Code reads too (asked with the diff, always).
+pub const CONFIRM_AGENT_PRIVILEGED: &str = "zapisać agenta {target} ze zmianą uprawnień, dostawcy lub serwerów MCP";
+/// `agents update` of the instructions only (asked with the diff, always).
+pub const CONFIRM_AGENT_INSTRUCTIONS: &str = "zmienić instrukcje agenta {target}";
+pub const CONFIRM_AGENT_DELETE: &str = "usunąć agenta {target}";
+/// `agents start` that needs the user (always asked); `{reasons}` are some of the four below in the user's language.
+pub const CONFIRM_AGENT_SPAWN: &str = "uruchomić agenta {target} ({reasons})";
+pub const SPAWN_NON_ROOT: &str = "prosi agent uruchomiony przez innego agenta";
+pub const SPAWN_OTHER_PROVIDER: &str = "inny dostawca niż agent proszący";
+pub const SPAWN_HIGHER_PERMISSION: &str = "wyższe uprawnienia niż agent proszący";
+pub const SPAWN_DEPTH_TWO: &str = "drugi poziom zagnieżdżenia";
+/// What Activity calls the start of an agent.
+pub const SPAWN_TARGET: &str = "{agent} (poziom {depth}, zleca {requester})";
 
 /// Every confirmation key (the static ones of [`APP_ACTIONS`] and the dynamic ones above): each needs a row in
 /// src/shared/mcpAppMessages.ts.
@@ -127,6 +169,14 @@ pub fn confirm_keys() -> Vec<&'static str> {
         CONFIRM_DB_SAVED_PASSWORD,
         CONFIRM_DB_READ_WRITE,
         CONFIRM_LIBRARY_SEND_OTHER,
+        CONFIRM_SKILL_UPDATE_SHARED,
+        CONFIRM_SKILL_DISABLE,
+        CONFIRM_SKILL_DELETE,
+        CONFIRM_MCP_SERVER_TOGGLE,
+        CONFIRM_AGENT_PRIVILEGED,
+        CONFIRM_AGENT_INSTRUCTIONS,
+        CONFIRM_AGENT_DELETE,
+        CONFIRM_AGENT_SPAWN,
     ]);
     keys
 }
@@ -171,6 +221,14 @@ const KEY_TYPES: &[&str] = &["ed25519", "rsa"];
 const USAGE_BY: &[&str] = &["provider", "model", "project", "agent", "day"];
 const USAGE_SCOPE: &[&str] = &["project", "all"];
 const LIBRARY_KINDS: &[&str] = &["note", "prompt"];
+const SKILL_SCOPES: &[&str] = &["project", "user"];
+const MCP_TRANSPORTS: &[&str] = &["stdio", "http"];
+/// Full access is the user's to give.
+const AGENT_PERMISSIONS: &[&str] = &["ask", "auto"];
+const CARD_SIZES: &[&str] = &["small", "wide", "tall", "large", "full", "fullTall"];
+const PARSE_MODES: &[&str] = &["auto", "json", "text"];
+const PAGE_OPS: &[&str] = &["list", "create", "update", "remove"];
+const PAGE_FORMATS: &[&str] = &["markdown", "html"];
 
 /// The folder of a git action: the caller's own unless one of these names another.
 const GIT_AT: [Field; 2] = [opt("projectId", Id), opt("path", Path)];
@@ -448,6 +506,135 @@ pub static APP_ACTIONS: &[ActionDef] = &[
     ),
     ask("library", "delete", W, &[req("itemId", Id)], "usunąć element Biblioteki {target}", false, &["itemId"]),
     write("library", "send", W, &[req("itemId", Id), opt("cellId", Id), opt("threadId", Id)]),
+    // ── skills (the core: skills:*); `update` asks when another agent uses the skill (mcp_app/skills.rs) ──
+    read("skills", "list", C, &[opt("projectId", Short)]),
+    read("skills", "read", C, &[req("skillRef", Id)]),
+    once(
+        "skills",
+        "create",
+        C,
+        &[req("name", Name), req("description", Short), req("body", Text), opt("scope", Choice(SKILL_SCOPES))],
+    ),
+    write("skills", "update", C, &[req("skillRef", Id), opt("description", Short), opt("body", Text)]),
+    ask("skills", "disable", C, &[req("skillRef", Id)], CONFIRM_SKILL_DISABLE, false, &["skillRef"]),
+    write("skills", "enable", C, &[req("skillRef", Id)]),
+    ask("skills", "delete", C, &[req("skillRef", Id)], CONFIRM_SKILL_DELETE, false, &["skillRef"]),
+    // ── mcpServers: names and the test in the core (never a command, address or variable), edits in the main window ──
+    read("mcpServers", "list", C, &[]),
+    read("mcpServers", "test", C, &[req("serverId", Id)]),
+    ask("mcpServers", "enable", W, &[req("serverId", Id)], CONFIRM_MCP_SERVER_TOGGLE, false, &["serverId"]),
+    ask("mcpServers", "disable", W, &[req("serverId", Id)], CONFIRM_MCP_SERVER_TOGGLE, false, &["serverId"]),
+    once(
+        "mcpServers",
+        "requestAdd",
+        W,
+        &[
+            req("name", Name),
+            req("transport", Choice(MCP_TRANSPORTS)),
+            opt("command", Short),
+            opt("args", Strings),
+            opt("url", Short),
+            opt("askEnv", Strings),
+            opt("askHeaders", Strings),
+        ],
+    ),
+    // ── agents (the core: catalog:*, chat:*); create, update and start ask from the app (mcp_app/agents.rs) ──
+    read("agents", "list", C, &[opt("projectId", Short)]),
+    read("agents", "read", C, &[req("agentRef", Id)]),
+    once(
+        "agents",
+        "create",
+        C,
+        &[
+            req("name", Name),
+            req("description", Short),
+            req("instructions", Text),
+            opt("provider", Short),
+            opt("model", Short),
+            opt("permission", Choice(AGENT_PERMISSIONS)),
+            opt("skills", Strings),
+            opt("mcpServers", Strings),
+            opt("tools", Strings),
+            opt("color", Color),
+        ],
+    ),
+    write(
+        "agents",
+        "update",
+        C,
+        &[
+            req("agentRef", Id),
+            opt("description", Short),
+            opt("instructions", Text),
+            opt("provider", Short),
+            opt("model", Short),
+            opt("permission", Choice(AGENT_PERMISSIONS)),
+            opt("skills", Strings),
+            opt("mcpServers", Strings),
+            opt("tools", Strings),
+            opt("color", Color),
+        ],
+    ),
+    ActionDef {
+        // Asks whatever Settings > Agents says (spec 5.5.14).
+        gate: Gate::AlwaysConfirm,
+        ..ask("agents", "delete", C, &[req("agentRef", Id)], CONFIRM_AGENT_DELETE, false, &["agentRef"])
+    },
+    once("agents", "start", C, &[req("agentRef", Id), req("prompt", Text), opt("projectId", Short)]),
+    write("agents", "stop", C, &[req("threadId", Id)]),
+    read("agents", "status", C, &[opt("threadId", Id)]),
+    // ── dashboard (the core: DashboardService); an agent changes only its own cards and pages ──
+    read("dashboard", "list", C, &[opt("projectId", Id)]),
+    once(
+        "dashboard",
+        "add",
+        C,
+        &[
+            req("title", Name),
+            req("request", Short),
+            req("size", Choice(CARD_SIZES)),
+            req("body", Json),
+            opt("projectId", Id),
+            opt("position", Int),
+        ],
+    ),
+    write(
+        "dashboard",
+        "update",
+        C,
+        &[req("cardId", Id), opt("title", Name), opt("request", Short), opt("size", Choice(CARD_SIZES)), opt("body", Json)],
+    ),
+    write("dashboard", "move", C, &[req("cardId", Id), req("position", Int)]),
+    write("dashboard", "resize", C, &[req("cardId", Id), req("size", Choice(CARD_SIZES))]),
+    write("dashboard", "remove", C, &[req("cardId", Id)]),
+    // The handler asks: the consent dialog shows the script itself.
+    once(
+        "dashboard",
+        "setRefresh",
+        C,
+        &[
+            req("cardId", Id),
+            opt("argv", Strings),
+            opt("everySeconds", Int),
+            opt("parse", Choice(PARSE_MODES)),
+            opt("clear", Bool),
+        ],
+    ),
+    // A read here; every op but `list` is a change (`AppActions::changes`).
+    read(
+        "dashboard",
+        "pages",
+        C,
+        &[
+            req("op", Choice(PAGE_OPS)),
+            opt("pageId", Id),
+            opt("title", Name),
+            opt("format", Choice(PAGE_FORMATS)),
+            opt("content", Doc),
+            opt("main", Bool),
+            opt("projectId", Id),
+        ],
+    ),
 ];
 
 /// What the agent reads about a field in the group schema: the group's own words where a shared name means something else
@@ -461,6 +648,19 @@ pub fn field_doc(group: &str, name: &str) -> Option<&'static str> {
         ("library", "text") => "full text",
         ("library", "language") => "code language of the text",
         ("library", "threadId") => "send: Agent mode thread ID",
+        ("skills", "name") => "lower-case words joined with -",
+        ("skills", "description") => "when to use it",
+        ("skills", "scope") => "default project",
+        ("mcpServers", "command") => "stdio: program",
+        ("mcpServers", "url") => "http: address",
+        ("agents", "name") => "lower-case words joined with -",
+        ("agents", "description") => "when to use it",
+        ("agents", "provider") => "default: yours",
+        ("agents", "skills") => "names from skills list",
+        ("agents", "mcpServers") => "names from mcpServers list",
+        ("agents", "tools") => "allowed tools (default all)",
+        ("agents", "threadId") => "from start",
+        ("dashboard", "body") => "{kind:stat|numbers|chart|table|text, ...}, see help",
         _ => return name_doc(name),
     })
 }
@@ -509,6 +709,25 @@ fn name_doc(name: &str) -> Option<&'static str> {
         "tag" => "one tag, without #",
         "pinned" => "pinned to the top",
         "cellId" => "send: agent cell ID from grids list",
+        "skillRef" => "from skills list",
+        "agentRef" => "from agents list",
+        "body" => "instructions (Markdown)",
+        "serverId" => "ID from mcpServers list",
+        "askEnv" => "names of secret variables the user fills in",
+        "askHeaders" => "http: names of headers the user fills in",
+        "cardId" => "card ID from dashboard list",
+        "request" => "the user's words that asked for this card",
+        "size" => "small 1x1, wide 2x1, tall 1x2, large 2x2, full 4x2, fullTall 4x4",
+        "position" => "0-based place among the cards",
+        "argv" => "program and arguments, no shell; keep scripts in .unimux/dashboard",
+        "everySeconds" => "at least 60",
+        "parse" => "script output (default auto)",
+        "clear" => "remove the refresh",
+        "op" => "pages operation",
+        "pageId" => "page ID from pages list",
+        "format" => "markdown or html (html shows in a sandbox, scripts off until the user runs it)",
+        "content" => "page text, up to 512 KB",
+        "main" => "open this page first",
         _ => return None,
     })
 }

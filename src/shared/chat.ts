@@ -120,6 +120,8 @@ export interface StartThreadRequest {
   origin?: TurnOrigin;
   automation?: AutomationOrigin;
   worktree?: boolean;
+  /** The agent that asks for the thread, and the depth the thread gets (`ChatThread.spawn`). */
+  spawn?: { byThreadId?: string; byCellId?: string; depth: number };
 }
 
 /** `key`: a message key that tells the user more than the code does. */

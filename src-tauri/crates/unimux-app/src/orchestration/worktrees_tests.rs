@@ -9,7 +9,7 @@ use super::*;
 use crate::chat_wiring::AppChatDeps;
 use crate::chat_wiring::tests::{TestContext, test_context_with};
 
-fn git(cwd: &Path, args: &[&str]) {
+pub(crate) fn git(cwd: &Path, args: &[&str]) {
     let config = ["user.name=Test", "user.email=test@example.com", "commit.gpgsign=false"].map(|c| ["-c", c]);
     let out = Command::new("git").args(config.as_flattened()).args(args).current_dir(cwd).output().unwrap();
     assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
@@ -26,7 +26,7 @@ fn project(lab: &Path, settings: Value, cells: Value) -> (TestContext, PathBuf) 
     (test_context_with(DevOverrides::default(), state), root)
 }
 
-fn commit(root: &Path) {
+pub(crate) fn commit(root: &Path) {
     std::fs::write(root.join(".gitignore"), "node_modules\n").unwrap();
     git(root, &["add", "."]);
     git(root, &["commit", "-q", "-m", "first"]);
