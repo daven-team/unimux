@@ -3,6 +3,7 @@ import { memo, type JSX } from 'react';
 import type { ChatRow, Entry } from '../threadModel';
 import { useThread } from '../threadIndex';
 import { chatWire } from '../wire';
+import { OutcomeRow } from './ApprovalCard';
 import { AssistantRow } from './AssistantRow';
 import { CommandCard } from './CommandCard';
 import { ErrorRow } from './ErrorRow';
@@ -46,6 +47,7 @@ function Content({ threadId, row, entries, expanded, cwd }: ContentProps) {
         ? <StepsRow entries={entries.filter((e) => e.kind === 'item')} expanded={expanded} cwd={cwd} />
         : <ItemCard entry={entry} expanded={expanded} cwd={cwd} />;
     case 'turnEnd': return row.kind === 'error' ? <ErrorRow entry={entry} threadId={threadId} /> : <TurnFooter entry={entry} />;
+    case 'approval': return <OutcomeRow entry={entry} />;
     case 'notice': return <NoticeRow entry={entry} />;
     default: return null;
   }

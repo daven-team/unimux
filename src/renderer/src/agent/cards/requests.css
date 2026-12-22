@@ -1,0 +1,26 @@
+/* The requests that wait for the user, between the message list and the composer. */
+/* The same width and gutter as the list, so the cards stand under its rows. */
+.chat-pending { display: flex; flex: none; flex-direction: column; align-items: center; gap: var(--space-4); box-sizing: border-box; max-height: 60%; padding: 0 var(--space-7) var(--space-4); overflow-y: auto; scrollbar-gutter: stable; }
+.chat-pending:empty { display: none; }
+
+.chat-request { display: flex; flex: none; flex-direction: column; gap: var(--space-4); box-sizing: border-box; width: 100%; max-width: 860px; padding: var(--space-5) var(--space-6); border: 1px solid color-mix(in srgb, var(--status-waiting) 45%, transparent); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--status-waiting) 7%, var(--surface-card)); font-size: var(--text-sm); }
+.chat-request:focus { outline: 1px solid var(--status-waiting); outline-offset: -1px; }
+.chat-request__title { color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.chat-request__text { max-height: 160px; overflow-y: auto; color: var(--text-secondary); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-request__name { color: var(--text-primary); font-family: var(--font-mono); overflow-wrap: anywhere; }
+.chat-request__code { max-height: 240px; margin: 0; padding: var(--space-3) var(--space-5); overflow: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-chrome); color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-request__plan { max-height: 320px; overflow-y: auto; }
+.chat-request__code:focus-visible, .chat-request__plan:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.chat-request__files { flex: none; }
+.chat-request__options { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.chat-request__options .ui-button { max-width: 100%; }
+.chat-request__key { margin-left: var(--space-3); }
+/* The keys work while the card has the focus. */
+.chat-request:not(:focus-within) .chat-request__key { opacity: .45; }
+
+.chat-question__form { display: flex; flex-direction: column; gap: var(--space-5); }
+.chat-question { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; margin: 0; padding: 0; border: 0; }
+.chat-question__text { margin-bottom: var(--space-3); padding: 0; color: var(--text-primary); line-height: 1.5; overflow-wrap: anywhere; }
+.chat-question__form .ui-field__label { color: var(--text-primary); font-weight: var(--weight-regular); line-height: 1.5; overflow-wrap: anywhere; }
+.chat-question__choice { display: flex; align-items: flex-start; gap: var(--space-4); color: var(--text-primary); line-height: 1.5; overflow-wrap: anywhere; cursor: pointer; }
+.chat-question__choice input { flex: none; margin: var(--space-1) 0 0; accent-color: var(--accent); }

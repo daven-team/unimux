@@ -45,9 +45,19 @@ function FilePath({ path }: { path: string }) {
   return <><span className="chat-file__dir">{path.slice(0, name)}</span><span className="chat-file__name">{path.slice(name)}</span></>;
 }
 
-function ChangedFile({ change, index, id, expanded, cwd }: { change: FileChangeEntry; index: number; id: string; expanded?: boolean; cwd: string }) {
+interface FilesProps {
+  changes: readonly FileChangeEntry[];
+  /** Names the change in the whole app. */
+  id: string;
+  expanded?: boolean;
+  cwd: string;
+  /** The change waits for permission: a new file is not there yet. */
+  proposed?: boolean;
+}
+
+function ChangedFile({ change, index, id, expanded, cwd, proposed }: Omit<FilesProps, 'changes'> & { change: FileChangeEntry; index: number }) {
   const { tr } = useI18n();
-  const [open, toggle] = useExpanded(id, expanded);
+  const [open, toggle] = useExpanded(`${id}/${index}`, expanded);
   const { path, oldPath, unifiedDiff, stats, truncated } = change;
   const kind = KINDS[change.kind];
   const from = oldPath && oldPath !== path ? `${shownPath(oldPath, cwd)} → ` : '';
@@ -64,7 +74,7 @@ function ChangedFile({ change, index, id, expanded, cwd }: { change: FileChangeE
           <span className="chat-file__added">{`+${stats.added}`}</span> <span className="chat-file__removed">{`-${stats.removed}`}</span>
         </span>
         {truncated && <span className="chat-card__note">{tr('Diff przycięty')}</span>}
-        {change.kind !== 'delete' && (
+        {change.kind !== 'delete' && !(proposed && change.kind === 'add') && (
           <Button variant="ghost" size="sm" icon="external" testId={`chat-open-file-${index}`} onClick={() => void openLocalFile(absolutePath(path, cwd))}>{tr('Otwórz plik')}</Button>
         )}
       </div>
@@ -73,14 +83,16 @@ function ChangedFile({ change, index, id, expanded, cwd }: { change: FileChangeE
   );
 }
 
+export function ChangedFiles({ changes, ...rest }: FilesProps) {
+  return <ul className="chat-files">{changes.map((change, i) => <ChangedFile key={i} change={change} index={i} {...rest} />)}</ul>;
+}
+
 export function FileChangeCard({ entry: { item }, expanded, cwd }: CardProps<'fileChange'>) {
   // A change that was declined or failed changed no file.
   if (item.changes.length === 0) return null;
   return (
     <Card padding="none" className="chat-card">
-      <ul className="chat-files">
-        {item.changes.map((change, i) => <ChangedFile key={i} change={change} index={i} id={`${itemKey(item)}/${i}`} expanded={expanded} cwd={cwd} />)}
-      </ul>
+      <ChangedFiles changes={item.changes} id={itemKey(item)} expanded={expanded} cwd={cwd} />
     </Card>
   );
 }

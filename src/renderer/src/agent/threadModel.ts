@@ -270,6 +270,7 @@ class Draft {
       case 'sessionEnded':
         // The service sends its own notice for the planned ends (idle, session limit, account change).
         this.closeStreaming(null);
+        this.closeApprovals();
         this.working = false;
         this.openTurn = null;
         if (e.reason === 'crashed') this.addNotice('error', CRASHED_KEY, {});
@@ -313,6 +314,17 @@ class Draft {
       this.put(e.itemId, { ...entry, item: { ...item, text: item.text + e.text } });
     }
     this.changed = true;
+  }
+
+  /** Nobody waits for the answers any more. A hard stop leaves its requests without an `approvalDone` in the log. */
+  private closeApprovals(): void {
+    for (const [key, entry] of [...this.entries]) {
+      if (entry.kind !== 'approval' || entry.outcome) continue;
+      const outcome: ApprovalOutcome = { optionId: 'deny', kind: 'deny', by: 'closed' };
+      this.outcomes.set(entry.request.requestId, outcome);
+      if (this.order.includes(key)) this.put(key, { ...entry, outcome });
+      else this.entries.delete(key);
+    }
   }
 
   private addNotice(level: NoticeLevel, key: string, params: Record<string, string>): void {
@@ -612,6 +624,11 @@ const ITEM_ROWS: Record<ChatItem['kind'], RowKind> = {
   agentMessage: 'assistant', reasoning: 'steps', toolCall: 'steps', webSearch: 'steps', command: 'command',
   fileChange: 'fileChange', plan: 'plan', subagent: 'subagent',
 };
+
+/** The keys of the approvals that wait for an answer, also of those outside the held part. */
+export function pendingApprovalKeys(m: ThreadModel): string[] {
+  return [...m.entries].flatMap(([key, entry]) => (isPending(entry) ? [key] : []));
+}
 
 /** The rows of an entries map; every change of what is shown makes a new map, a change of the queue does not. */
 const rowsCache = new WeakMap<Model['entries'], readonly ChatRow[]>();
