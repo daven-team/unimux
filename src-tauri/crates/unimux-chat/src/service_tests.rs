@@ -216,6 +216,32 @@ async fn archive_closes_the_thread_removes_its_files_and_revokes_its_token() {
     assert_eq!(h.deps.claims.owner_of("sess-a"), None);
 }
 
+#[tokio::test(start_paused = true)]
+async fn start_refuses_more_open_threads_than_an_agent_may_have() {
+    use crate::adapter::ChatErrorCode;
+    use crate::thread_rules::{MAX_OPEN_AGENT_STARTED, MAX_OPEN_PER_AGENT};
+
+    let h = harness(AdapterCaps::all());
+    let request = |origin| StartThreadRequest {
+        project_id: "p1".into(),
+        provider: Some(pid("claude")),
+        origin: Some(origin),
+        ..Default::default()
+    };
+    // Asked for at once: each counts the others, also while git makes their worktrees.
+    let by_agent = |_| h.svc.start(StartThreadRequest { worktree: true, ..request(TurnOrigin::Agent) });
+    let by_agent = futures::future::join_all((0..=MAX_OPEN_AGENT_STARTED).map(by_agent)).await;
+    let refused: Vec<_> = by_agent.iter().filter_map(|r| r.as_ref().err()).map(|e| e.code).collect();
+    assert_eq!(refused, [ChatErrorCode::Refused]);
+    for _ in MAX_OPEN_AGENT_STARTED..MAX_OPEN_PER_AGENT {
+        h.svc.start(request(TurnOrigin::User)).await.unwrap();
+    }
+    assert_eq!(h.svc.start(request(TurnOrigin::User)).await.unwrap_err().code, ChatErrorCode::CapReached);
+    // An archived thread makes room.
+    h.svc.archive(&by_agent[0].as_ref().unwrap().id, true).await.unwrap();
+    h.svc.start(request(TurnOrigin::User)).await.unwrap();
+}
+
 /// A live thread in the middle of a turn.
 async fn working_thread(h: &crate::testing::Harness) -> crate::ids::ThreadId {
     h.factory.push_turn(vec![ScriptStep::Hold]);

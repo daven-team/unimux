@@ -44,11 +44,10 @@ use crate::policy::{self, CONTINUE_TEXT, CRASH_LIMIT, LiveState, VersionGate};
 use crate::service::{DIAG_NOTICES, MIN_SECRET_CHARS, SessionClaims, Shared, unknown_thread};
 use crate::store::{EventLog, FLUSH_EVERY, last_turn_seq};
 use crate::thread::{ChatThread, PersistedEvent, ThreadStatus};
+use crate::thread_rules::{next_title, title_from_message};
 
 /// The open streaming text kept per thread for a window's catch-up.
 pub(crate) const STREAM_CAP: usize = 256 * 1024;
-/// The auto title: the first line of the first user message, at most this many characters.
-pub(crate) const TITLE_CHARS: usize = 60;
 
 pub(crate) type Reply<T> = oneshot::Sender<T>;
 
@@ -520,12 +519,6 @@ fn add_tokens(total: Option<TokenCounts>, t: &TokenCounts) -> TokenCounts {
         output: add(s.output, t.output),
         reasoning: add(s.reasoning, t.reasoning),
     }
-}
-
-/// The auto title of a first user message: its first non-empty line, at most `TITLE_CHARS` characters.
-pub(crate) fn auto_title(text: &str) -> String {
-    let line = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default();
-    line.chars().take(TITLE_CHARS).collect()
 }
 
 impl Actor {
@@ -1306,7 +1299,7 @@ impl Actor {
             text: input.text.clone(),
             attachments: input.attachments.clone(),
         });
-        let title = auto_title(&input.text);
+        let title = title_from_message(&input.text);
         if !title.is_empty() {
             self.update_thread(|t| {
                 if t.title.is_empty() && t.title_source == TitleSource::Auto {
@@ -1470,7 +1463,7 @@ impl Actor {
             ThreadEvent::TitleChanged { title, source } => {
                 let mut applied = false;
                 self.update_thread(|t| {
-                    if t.title_source != TitleSource::User {
+                    if next_title(t.title_source, source) {
                         t.title = title.clone();
                         t.title_source = source;
                         applied = true;
@@ -1660,13 +1653,6 @@ fn owned_elsewhere(session_id: &str, holder: &SessionOwner) -> ChatError {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn auto_title_takes_the_first_line_and_60_chars() {
-        assert_eq!(auto_title("\n  fix the build  \nmore"), "fix the build");
-        assert_eq!(auto_title(&"x".repeat(100)).chars().count(), TITLE_CHARS);
-        assert_eq!(auto_title(&"ż".repeat(70)), "ż".repeat(60));
-    }
 
     #[test]
     fn open_streams_keep_the_newest_text_under_the_cap() {

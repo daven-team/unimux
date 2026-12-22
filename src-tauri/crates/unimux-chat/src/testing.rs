@@ -262,7 +262,11 @@ impl ChatDeps for FakeDeps {
     fn create_worktree(&self, root: &Path, name: &str) -> BoxFuture<'static, Result<(PathBuf, String), String>> {
         let path = root.join(".worktrees").join(name);
         let branch = format!("unimux/{name}");
-        Box::pin(async move { Ok((path, branch)) })
+        Box::pin(async move {
+            // Git takes a while: other work goes on.
+            tokio::task::yield_now().await;
+            Ok((path, branch))
+        })
     }
 
     fn auto_continue_after_login_change(&self) -> bool {

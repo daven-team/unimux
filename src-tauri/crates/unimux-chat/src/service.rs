@@ -5,7 +5,7 @@
 //! Limits (`policy.rs`): before a session starts the actor reserves a slot under `maxLiveSessions` (stopping the least
 //! recently used idle session, or refusing with `CapReached`); a 1 min sweep, running only while a session lives, stops
 //! sessions idle for `idleStopMinutes`. Account swaps, the stop of agent-started threads and the app exit go to the actors
-//! as commands.
+//! as commands. How many threads an agent may have open and when idle ones are archived: `thread_rules.rs`.
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -37,11 +37,12 @@ use crate::notices;
 use crate::policy::{self, CapPick, IDLE_SWEEP_EVERY, LiveSessions, LiveState, PolicyState};
 use crate::redact::redact;
 use crate::settings::AgentModeSettings;
-use crate::store::{ChatDirs, ThreadIndex, cleanup_orphans, due_for_archive, read_page, read_tail, recover_open_turns};
+use crate::store::{ChatDirs, ThreadIndex, cleanup_orphans, is_live, read_page, read_tail, recover_open_turns};
 use crate::thread::{
     AgentLaunchSpec, ChatThread, ModelInfo, PersistedEvent, StartThreadRequest, ThreadFilter, ThreadPage, ThreadSpawn,
     ThreadStatus, ThreadWorktree,
 };
+use crate::thread_rules::{MAX_OPEN_AGENT_STARTED, MAX_OPEN_PER_AGENT, ThreadFacts, archive_due, check_open_limit};
 use crate::wire::{Coalescer, WireSink};
 
 /// Events per `read` page.
@@ -53,6 +54,8 @@ pub(crate) const MIN_SECRET_CHARS: usize = 6;
 /// How long `shutdown` waits for the actors to stop their sessions after the grace. Grace (2 s in the app), this wait and the
 /// last write of the index together stay inside the 3 s the app's quit gives the chat.
 const SHUTDOWN_STOP_WAIT: Duration = Duration::from_millis(800);
+/// How often the threads not used for `archiveAfterDays` are archived while the app runs.
+const ARCHIVE_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// What the chat service needs from the app (`unimux-app/src/chat_wiring.rs` implements it; `testing::FakeDeps` in tests).
 pub trait ChatDeps: Send + Sync {
@@ -104,6 +107,8 @@ pub(crate) struct Shared {
     pub wire: Arc<Coalescer>,
     pub actors: Mutex<HashMap<ThreadId, ActorHandle>>,
     next_actor: AtomicU64,
+    /// The threads `start` is still making: they count as open.
+    starting: Mutex<Vec<Starting>>,
     /// Window label -> the thread it shows.
     visible: Mutex<HashMap<String, ThreadId>>,
     limits: Mutex<BTreeMap<String, Vec<LimitWindow>>>,
@@ -118,6 +123,25 @@ pub(crate) struct Shared {
     diag: Mutex<HashMap<ThreadId, DiagState>>,
     /// `shutdown` began: no session starts any more.
     pub shutting_down: AtomicBool,
+}
+
+/// A thread that `start` is making and the index does not hold yet.
+struct Starting {
+    id: ThreadId,
+    agent_ref: String,
+    by_agent: bool,
+}
+
+/// The place a thread takes in `Shared::starting`; dropping it gives the place back.
+struct StartPlace<'a> {
+    shared: &'a Shared,
+    id: ThreadId,
+}
+
+impl Drop for StartPlace<'_> {
+    fn drop(&mut self) {
+        self.shared.starting.lock().retain(|s| s.id != self.id);
+    }
 }
 
 /// The diagnostics of one thread besides what the index holds.
@@ -158,6 +182,71 @@ impl Shared {
         let _ = handle.tx.send(cmd);
         actors.insert(thread.clone(), handle);
         Ok(())
+    }
+
+    /// Takes the place of the new thread `id` under the open limits of `agent_ref`. Held until the index has the thread.
+    fn take_place(&self, id: &ThreadId, agent_ref: &str, by_agent: bool) -> Result<StartPlace<'_>, ChatError> {
+        let mut starting = self.starting.lock();
+        let threads = self.index.all();
+        let mut facts: Vec<ThreadFacts> = threads.iter().map(ThreadFacts::from).collect();
+        let indexed: HashSet<&str> = facts.iter().map(|f| f.id).collect();
+        facts.extend(starting.iter().filter(|s| !indexed.contains(s.id.0.as_str())).map(|s| ThreadFacts {
+            id: &s.id.0,
+            agent_ref: &s.agent_ref,
+            archived: false,
+            started_by_agent: s.by_agent,
+            updated_at_ms: 0,
+            busy: true,
+            title_source: TitleSource::Auto,
+        }));
+        check_open_limit(&facts, agent_ref, by_agent).map_err(|code| {
+            let message = match code {
+                ChatErrorCode::CapReached => format!("the agent already has {MAX_OPEN_PER_AGENT} open threads"),
+                _ => format!("the agent already has {MAX_OPEN_AGENT_STARTED} open threads that agents started"),
+            };
+            ChatError::new(code, message)
+        })?;
+        starting.push(Starting { id: id.clone(), agent_ref: agent_ref.to_string(), by_agent });
+        Ok(StartPlace { shared: self, id: id.clone() })
+    }
+
+    /// Archives the threads not used for `archiveAfterDays`; they keep the time of their last use.
+    fn archive_idle(&self) {
+        let threads = self.index.all();
+        let mut facts: Vec<ThreadFacts> = threads.iter().map(ThreadFacts::from).collect();
+        {
+            // A session that still winds down writes to its thread.
+            let live = self.live.lock();
+            for (fact, thread) in facts.iter_mut().zip(&threads) {
+                fact.busy |= live.entries.contains_key(&thread.id);
+            }
+        }
+        let due: HashSet<&str> =
+            archive_due(&facts, self.deps.now_ms(), self.deps.settings().archive_after_days).into_iter().collect();
+        for thread in threads.iter().filter(|t| due.contains(t.id.0.as_str())) {
+            // A message that came just now keeps its thread open.
+            let unused = |t: &ChatThread| t.updated_at == thread.updated_at && !is_live(t.status);
+            let mut archived = false;
+            self.index.update(&thread.id, |t| {
+                archived = unused(t);
+                t.archived |= archived;
+            });
+            if archived {
+                self.forget_session(&thread.id);
+                self.index.schedule_save();
+            }
+        }
+    }
+
+    /// Drops what an archived thread needs no more: its `mcp`, `prompts` and `bridge` files, its MCP token, its diagnostics
+    /// and its crash counts.
+    fn forget_session(&self, thread: &ThreadId) {
+        for file in [self.dirs.mcp(thread), self.dirs.prompt(thread), self.dirs.bridge(thread)] {
+            let _ = std::fs::remove_file(file);
+        }
+        self.deps.revoke_mcp(thread);
+        self.diag.lock().remove(thread);
+        self.policy.lock().forget(thread);
     }
 
     /// Whether any window shows `thread`.
@@ -244,6 +333,15 @@ async fn sweep(shared: Weak<Shared>) {
     }
 }
 
+/// Archives idle threads every `ARCHIVE_EVERY` while the service lives.
+async fn archive_daily(shared: Weak<Shared>) {
+    loop {
+        tokio::time::sleep(ARCHIVE_EVERY).await;
+        let Some(shared) = shared.upgrade() else { return };
+        shared.archive_idle();
+    }
+}
+
 /// The decision for a call of the `approval` tool; `None` without a live session.
 async fn answer_tool(shared: Arc<Shared>, thread: ThreadId, input: Value) -> Option<Value> {
     if !shared.live.lock().entries.contains_key(&thread) {
@@ -326,6 +424,7 @@ impl ChatService {
                 wire: Coalescer::new(),
                 actors: Mutex::new(HashMap::new()),
                 next_actor: AtomicU64::new(1),
+                starting: Mutex::new(Vec::new()),
                 visible: Mutex::new(HashMap::new()),
                 limits: Mutex::new(BTreeMap::new()),
                 limit_listeners: Mutex::new(Vec::new()),
@@ -340,22 +439,18 @@ impl ChatService {
     }
 
     /// The housekeeping of one app run, before the service is handed out (no thread runs and none is created meanwhile):
-    /// archives the threads not used for `archiveAfterDays` (they keep the time of their last use) and removes the `mcp`,
-    /// `prompts` and `bridge` files of archived and unknown threads.
+    /// archives the threads not used for `archiveAfterDays`, now and then every day, and removes the `mcp`, `prompts` and
+    /// `bridge` files of archived and unknown threads. Needs a tokio runtime.
     pub fn startup_sweep(&self) {
         let index = &self.shared.index;
-        let due = due_for_archive(index, self.shared.deps.now_ms(), self.shared.deps.settings().archive_after_days);
-        for thread in &due {
-            index.update(thread, |t| t.archived = true);
-        }
-        if !due.is_empty() {
-            index.schedule_save();
-        }
+        self.shared.archive_idle();
         let archived = index.all().into_iter().filter(|t| t.archived).map(|t| t.id.0).collect();
         cleanup_orphans(&self.shared.dirs, &index.ids(), &archived);
+        tokio::spawn(archive_daily(Arc::downgrade(&self.shared)));
     }
 
-    /// Creates a thread (status `idle`, no process). With `initial_message` the first turn starts at once.
+    /// Creates a thread (status `idle`, no process) unless the agent has too many open. With `initial_message` the first turn
+    /// starts at once.
     pub async fn start(&self, req: StartThreadRequest) -> Result<ChatThread, ChatError> {
         let deps = &self.shared.deps;
         let refused = |m: &str| ChatError::new(ChatErrorCode::Refused, m);
@@ -385,6 +480,8 @@ impl ChatService {
             .or_else(|| deps.project_root(&req.project_id))
             .ok_or_else(|| refused("unknown project"))?;
         let id = ThreadId::new();
+        let by_agent = req.origin == Some(TurnOrigin::Agent);
+        let place = self.shared.take_place(&id, &agent_ref, by_agent)?;
         let (cwd, worktree) = if req.worktree {
             let name = format!("chat-{}", &id.0[..8]);
             let (path, branch) =
@@ -395,7 +492,7 @@ impl ChatService {
             (root, None)
         };
         let now = deps.now_ms();
-        let spawn = (req.origin == Some(TurnOrigin::Agent)).then(|| {
+        let spawn = by_agent.then(|| {
             let parent_depth = req
                 .parent_thread_id
                 .as_ref()
@@ -434,6 +531,7 @@ impl ChatService {
             tokens: None,
         };
         self.shared.index.upsert(thread.clone());
+        drop(place);
         self.shared.index.schedule_save();
         if !asks {
             let name = descriptor.map_or_else(|| thread.provider.as_str().to_string(), |d| d.display_name);
@@ -587,13 +685,7 @@ impl ChatService {
         }
         if archived {
             self.close(thread).await?;
-            let dirs = &self.shared.dirs;
-            for file in [dirs.mcp(thread), dirs.prompt(thread), dirs.bridge(thread)] {
-                let _ = std::fs::remove_file(file);
-            }
-            self.shared.deps.revoke_mcp(thread);
-            self.shared.diag.lock().remove(thread);
-            self.shared.policy.lock().forget(thread);
+            self.shared.forget_session(thread);
         }
         self.update_index(thread, |t| t.archived = archived)
     }

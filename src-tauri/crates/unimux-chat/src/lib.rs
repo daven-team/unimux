@@ -24,6 +24,7 @@ pub mod store;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod thread;
+pub mod thread_rules;
 pub mod wire;
 
 pub use adapter::*;

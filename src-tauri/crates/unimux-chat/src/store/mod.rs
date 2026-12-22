@@ -1,5 +1,5 @@
 //! The chat store under `<data>/chat` (contract 5.4): the thread index, the per-thread event logs, recovery after a hard
-//! stop, orphan cleanup and the archive sweep.
+//! stop and orphan cleanup.
 pub mod index;
 pub mod log;
 
@@ -14,8 +14,6 @@ pub use log::*;
 use crate::event::{SessionEndReason, ThreadEvent, TurnStatus};
 use crate::ids::ThreadId;
 use crate::thread::ThreadStatus;
-
-const DAY_MS: i64 = 86_400_000;
 
 /// The paths of the chat store; `root` is `<data>/chat`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,23 +115,6 @@ pub fn cleanup_orphans(dirs: &ChatDirs, known: &HashSet<String>, archived: &Hash
         }
     }
     removed
-}
-
-/// The threads not touched for `days` days that the sweep archives (`days == 0`: never). Archived threads and threads
-/// with a live status (`starting`, `resuming`, `working`, `needsYou`) are left alone. Oldest first.
-pub fn due_for_archive(index: &ThreadIndex, now_ms: i64, days: u32) -> Vec<ThreadId> {
-    if days == 0 {
-        return Vec::new();
-    }
-    let max_age = i64::from(days) * DAY_MS;
-    let mut due: Vec<_> = index
-        .all()
-        .into_iter()
-        .filter(|t| !t.archived && !is_live(t.status) && now_ms.saturating_sub(t.updated_at) >= max_age)
-        .map(|t| (t.updated_at, t.id))
-        .collect();
-    due.sort();
-    due.into_iter().map(|(_, id)| id).collect()
 }
 
 /// Runs a file operation again while it fails with an error another process causes for a moment (a sharing violation or
@@ -242,7 +223,7 @@ mod tests {
     }
 
     #[test]
-    fn orphan_files_are_removed_and_archive_is_due_after_days() {
+    fn files_of_unknown_and_archived_threads_are_removed() {
         let (dirs, t) = scratch();
         for f in [dirs.mcp(&t), dirs.prompt(&t), dirs.bridge(&ThreadId("gone".into()))] {
             std::fs::create_dir_all(f.parent().unwrap()).unwrap();
@@ -251,9 +232,5 @@ mod tests {
         let known = HashSet::from([t.0.clone()]);
         assert_eq!(cleanup_orphans(&dirs, &known, &HashSet::new()), 1);
         assert_eq!(cleanup_orphans(&dirs, &known, &known), 2);
-        let idx = ThreadIndex::load(&dirs);
-        idx.upsert(ChatThread { updated_at: 0, ..thread(&t.0) });
-        assert_eq!(due_for_archive(&idx, 15 * 86_400_000, 14), vec![t.clone()]);
-        assert!(due_for_archive(&idx, 15 * 86_400_000, 0).is_empty());
     }
 }
