@@ -279,19 +279,18 @@ const ANY_TARGET: [&str; 19] = [
     "label",
 ];
 
-/// One field of the arguments in plain words: an ID by its name in the state, else the text.
+/// One field of the arguments in plain words: an ID by its name in the state, else the text. An item without a name is named
+/// by its ID.
 fn field_text(state: &Value, args: &Value, key: &str) -> Option<String> {
     let id = args.get(key).and_then(Value::as_str).filter(|v| !v.is_empty())?;
     let named = match NAMED.iter().find(|(k, _, _)| *k == key) {
         Some((_, list, field)) => name_in(state, list, id, field),
         None if key == "gridId" => grid_name(state, id),
-        // A Library item is a note or a prompt; IDs are unique across both. One without a name is named by its ID.
-        None if key == "itemId" => name_in(state, "notes", id, "name")
-            .or_else(|| name_in(state, "snippets", id, "name"))
-            .filter(|name| !name.trim().is_empty()),
+        // A Library item is a note or a prompt; IDs are unique across both.
+        None if key == "itemId" => name_in(state, "notes", id, "name").or_else(|| name_in(state, "snippets", id, "name")),
         None => None,
     };
-    Some(named.unwrap_or_else(|| id.to_string()))
+    Some(named.filter(|name| !name.trim().is_empty()).unwrap_or_else(|| id.to_string()))
 }
 
 /// The caller's own folder (git's default): its worktree, else its start folder, else its project's.
