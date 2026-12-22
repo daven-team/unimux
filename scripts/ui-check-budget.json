@@ -580,6 +580,12 @@
       "reason": "the round swatch and the colour dots: buttons filled with a colour the user picks; no ui button primitive is a swatch"
     },
     {
+      "file": "catalog/AgentEditor.tsx",
+      "counter": "nativeButton",
+      "max": 2,
+      "reason": "the colour dots of an agent and the one without a colour: buttons filled with a colour the user picks; no ui button primitive is a swatch"
+    },
+    {
       "file": "components/AuthModal.tsx",
       "counter": "fontSize",
       "max": 1,

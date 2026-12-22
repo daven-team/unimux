@@ -72,6 +72,8 @@ const PREFIXES = [
   ['chat:', 'H4'], ['ledger:', 'A5'],
   // 1.3.0: the Dashboard, built by agents through the app tools
   ['dashboard:', 'M3'],
+  // 1.3.0: the agent definitions and skills that chat threads start with, and the user's MCP servers (the cell MCP config files)
+  ['catalog:', 'H4'], ['skills:', 'H4'], ['mcpServers:', 'M4'],
 ];
 
 /** Ports of the bridge (`port:<kind>`, mc_port_attach) and the events the check build cannot emit yet. */
