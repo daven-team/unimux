@@ -938,6 +938,9 @@ impl Actor {
         if e.code == ChatErrorCode::SignedOut {
             let provider = self.provider_name();
             self.notice_with(NoticeLevel::Error, notices::SIGN_IN, &[("provider", provider)]);
+        } else if e.message == notices::FOLDER_NOT_TRUSTED {
+            let provider = self.provider_name();
+            self.notice_with(NoticeLevel::Error, notices::FOLDER_NOT_TRUSTED, &[("provider", provider)]);
         } else if !noticed {
             self.notice(NoticeLevel::Error, &e.message);
         }

@@ -3,7 +3,7 @@
 //!
 //! The agent's messages are handled one at a time in the order they arrive, and so are the answers to `session/new`,
 //! `session/load` and `session/prompt`: a turn ends only after its last update.
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
@@ -20,29 +20,35 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{oneshot, watch};
 use unimux_exec::{ChildHandle, LineReader, MAX_LINE, PipedOptions, spawn_piped};
+use unimux_providers::ProviderId;
 use unimux_providers::flavor::{AgentLaunch, agent_argv};
 
 use super::RpcError;
-use super::flavor::mode_for;
+use super::bridge::{mcp_servers_for, write_bridge_file};
+use super::flavor::{AcpFlavor, SteerSupport, UsageSource, credits_window, flavor_for, mode_for};
 use super::fs::FsGate;
 use super::map::{AcpMapper, permission_request};
 use crate::adapter::{
     AdapterCaps, ApprovalDecision, Attachment, AttachmentKind, ChatError, ChatErrorCode, EventSink, PermissionLevel,
     ProviderAdapter, SendMode, SessionSpec, SessionStarted, UserInput,
 };
-use crate::event::{ApprovalOption, FailKind, NoticeLevel, OptionKind, SessionEndReason, ThreadEvent, TurnStatus};
+use crate::event::{ApprovalOption, FailKind, NoticeLevel, OptionKind, SessionEndReason, ThreadEvent, TurnOrigin, TurnStatus};
 use crate::factory::AdapterContext;
 use crate::hosts::{HostKey, env_hash};
 use crate::ids::{RequestId, ThreadId, TurnId};
 use crate::notices;
 use crate::redact::redact;
+use crate::service::ChatDeps;
+use crate::store::ChatDirs;
 
 /// A cold start through npm takes seconds; an agent that says nothing for this long is not one.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(60);
 /// `session/new` and `session/load` (which replays the whole conversation first).
-const SESSION_TIMEOUT: Duration = Duration::from_secs(120);
+pub(super) const SESSION_TIMEOUT: Duration = Duration::from_secs(120);
 /// Mode and model changes.
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long an agent that ended at its start gets to say why.
+const LAST_WORDS: Duration = Duration::from_millis(500);
 /// How long a cancelled prompt may take to end before the session is stopped instead.
 const CANCEL_GRACE: Duration = Duration::from_secs(10);
 /// A larger image goes to the agent as a link.
@@ -81,6 +87,18 @@ impl AcpPool {
     }
 }
 
+/// What an agent process is started from.
+#[derive(Clone, Copy)]
+pub(super) struct AgentStart<'a> {
+    pub provider: &'a ProviderId,
+    pub binary: &'a Path,
+    /// Where it runs: the project's folder (each session has its own `cwd`).
+    pub root: &'a Path,
+    pub env: &'a [(String, String)],
+    /// The account's CLI home, when it is known.
+    pub home: Option<&'a Path>,
+}
+
 /// One agent process and its connection. Dropping it ends both.
 pub struct AcpHost {
     cx: ConnectionTo<Agent>,
@@ -113,6 +131,8 @@ struct Shared {
 /// One session of a thread.
 struct Route {
     thread: ThreadId,
+    provider: ProviderId,
+    flavor: AcpFlavor,
     sink: Arc<dyn EventSink>,
     gate: FsGate,
     state: Mutex<RouteState>,
@@ -128,6 +148,8 @@ struct RouteState {
     replaying: bool,
     /// The running prompt was cancelled: nothing asks the user any more.
     cancelled: bool,
+    /// Prompts for the running turn, sent one by one as the one before ends ([`SteerSupport::Deferred`]).
+    held: VecDeque<UntypedMessage>,
     /// Permission requests on screen.
     pending: HashMap<RequestId, Pending>,
     next_request: u64,
@@ -176,6 +198,29 @@ fn chat_error(e: &Error) -> ChatError {
     }
     let code = if i32::from(e.code) == AUTH_REQUIRED { ChatErrorCode::SignedOut } else { ChatErrorCode::Failed };
     ChatError::new(code, describe(e))
+}
+
+/// The start error of an agent that does not trust the folder; the actor turns it into the notice.
+fn untrusted() -> ChatError {
+    ChatError::new(ChatErrorCode::Refused, notices::FOLDER_NOT_TRUSTED)
+}
+
+/// Why a session did not open; `code` is the agent's error code (0: it did not answer).
+struct OpenError {
+    code: i64,
+    error: ChatError,
+}
+
+impl From<ChatError> for OpenError {
+    fn from(error: ChatError) -> OpenError {
+        OpenError { code: 0, error }
+    }
+}
+
+impl From<&Error> for OpenError {
+    fn from(e: &Error) -> OpenError {
+        OpenError { code: i32::from(e.code).into(), error: chat_error(e) }
+    }
 }
 
 fn message(method: &str, params: impl Serialize) -> Result<UntypedMessage, ChatError> {
@@ -239,6 +284,8 @@ impl Route {
         let roots = std::iter::once(&spec.cwd).chain(&spec.extra_roots).cloned().collect();
         Arc::new(Route {
             thread: spec.thread.clone(),
+            provider: spec.provider.clone(),
+            flavor: flavor_for(spec.provider.as_str()),
             sink,
             gate: FsGate::new(roots),
             state: Mutex::new(RouteState {
@@ -246,6 +293,7 @@ impl Route {
                 live: true,
                 replaying,
                 cancelled: false,
+                held: VecDeque::new(),
                 pending: HashMap::new(),
                 next_request: 0,
             }),
@@ -323,16 +371,36 @@ impl Route {
         Ok(json!({}))
     }
 
-    /// A prompt is about to be sent. The lock keeps it apart from the end of the one before, whose `turnEnded` may start
-    /// this one before [`Route::prompt_ended`] is through.
-    fn prompt_started(&self) {
+    /// Sends `prompt`, or holds it while another runs. The lock keeps this apart from [`Route::prompt_ended`], whose
+    /// `turnEnded` may bring the next prompt before it is through.
+    fn prompt(self: &Arc<Self>, cx: &ConnectionTo<Agent>, prompt: UntypedMessage, mode: SendMode) -> Result<(), ChatError> {
         let mut state = self.state.lock();
+        if *self.prompting.borrow() {
+            state.held.push_back(prompt);
+            return Ok(());
+        }
         state.cancelled = false;
+        if mode == SendMode::Steer {
+            // The turn it was meant for just ended.
+            self.emit(vec![ThreadEvent::TurnStarted { turn_id: TurnId(String::new()), origin: TurnOrigin::User }]);
+        }
+        self.send_prompt(cx, prompt).map_err(|e| chat_error(&e))?;
         self.prompting.send_replace(true);
+        Ok(())
     }
 
-    /// The answer to `session/prompt`: the turn is over. A lost connection is reported by [`Route::crashed`].
-    fn prompt_ended(&self, result: Result<Value, Error>) {
+    /// Call it with the state locked.
+    fn send_prompt(self: &Arc<Self>, cx: &ConnectionTo<Agent>, prompt: UntypedMessage) -> Result<(), Error> {
+        let (route, connection) = (self.clone(), cx.clone());
+        cx.prepare_request(prompt).on_receiving_result(move |result| {
+            route.prompt_ended(&connection, result);
+            ready(Ok(()))
+        })
+    }
+
+    /// The answer to `session/prompt`: the turn is over, unless a held prompt goes on with it. A lost connection is reported
+    /// by [`Route::crashed`].
+    fn prompt_ended(self: &Arc<Self>, cx: &ConnectionTo<Agent>, result: Result<Value, Error>) {
         let status = match &result {
             Ok(answer) if answer["stopReason"] == "cancelled" => TurnStatus::Interrupted,
             Ok(_) => TurnStatus::Completed,
@@ -348,13 +416,44 @@ impl Route {
         };
         let mut state = self.state.lock();
         self.drop_requests(&mut state);
-        state.cancelled = false;
         let mut events = state.mapper.finish_turn();
+        if status == TurnStatus::Completed
+            && state.live
+            && !state.cancelled
+            && let Some(next) = state.held.pop_front()
+        {
+            self.emit(events);
+            // Fails only when the connection is gone, which ends the turn.
+            let _ = self.send_prompt(cx, next);
+            return;
+        }
+        state.held.clear();
+        state.cancelled = false;
         events.push(ThreadEvent::TurnEnded { turn_id: TurnId(String::new()), status, duration_ms: 0 });
         if state.live {
             self.emit(events);
+            self.ask_limits(cx);
         }
         self.prompting.send_replace(false);
+    }
+
+    /// Asks an agent that has a method for it how much of the account is used. A build without the method says nothing.
+    fn ask_limits(self: &Arc<Self>, cx: &ConnectionTo<Agent>) {
+        let Some(method) = self.flavor.ext_limits else { return };
+        let Ok(request) = UntypedMessage::new(method, json!({})) else { return };
+        let route = self.clone();
+        let _ = cx.prepare_request(request).on_receiving_result(move |result| {
+            let window = result.ok().as_ref().and_then(credits_window);
+            let mut state = route.state.lock();
+            match window {
+                Some(window) if state.live => {
+                    route.emit(vec![ThreadEvent::Limits { provider: route.provider.clone(), windows: vec![window] }]);
+                }
+                Some(_) => {}
+                None => state.mapper.count(method),
+            }
+            ready(Ok(()))
+        });
     }
 
     fn drop_requests(&self, state: &mut RouteState) {
@@ -408,13 +507,14 @@ fn outgoing<W: AsyncWrite + Send + Unpin + 'static>(
 }
 
 impl AcpHost {
-    /// Starts the agent of `spec` in the project folder (each session has its own `cwd`) and shakes hands.
-    async fn spawn(spec: &SessionSpec, ctx: &AdapterContext, home: Option<&Path>) -> Result<AcpHost, ChatError> {
+    /// Starts the agent and shakes hands.
+    pub(super) async fn spawn(start: AgentStart<'_>, deps: &dyn ChatDeps) -> Result<AcpHost, ChatError> {
+        let AgentStart { provider, binary, root, env, home } = start;
         let failed = |message: String| ChatError::new(ChatErrorCode::Failed, message);
-        let launch = AgentLaunch { cwd: &spec.project_root, model: None, resume: None, extra: &[] };
-        let argv = ctx.deps.descriptor(&spec.provider).and_then(|d| agent_argv(&d, &launch));
+        let launch = AgentLaunch { cwd: root, model: None, resume: None, extra: &[] };
+        let argv = deps.descriptor(provider).and_then(|d| agent_argv(&d, &launch));
         let argv =
-            argv.ok_or_else(|| ChatError::new(ChatErrorCode::Refused, format!("{} has no Agent mode", spec.provider.as_str())))?;
+            argv.ok_or_else(|| ChatError::new(ChatErrorCode::Refused, format!("{} has no Agent mode", provider.as_str())))?;
         // Without a known home the agent uses its own default.
         let args: Vec<String> = argv[1..]
             .iter()
@@ -423,21 +523,35 @@ impl AcpHost {
                 None => (!a.contains("{accountHome}")).then(|| a.clone()),
             })
             .collect();
-        let program = unimux_agents::launch::direct::piped_program(&spec.binary, &args)
-            .ok_or_else(|| failed(format!("{} cannot be started safely", spec.binary.display())))?;
+        let program = unimux_agents::launch::direct::piped_program(binary, &args)
+            .ok_or_else(|| failed(format!("{} cannot be started safely", binary.display())))?;
         let options = PipedOptions {
-            cwd: Some(spec.project_root.clone()),
-            extra_env: spec.env.iter().map(|(k, v)| (k.into(), v.into())).collect(),
+            cwd: Some(root.to_path_buf()),
+            extra_env: env.iter().map(|(k, v)| (k.into(), v.into())).collect(),
             ..PipedOptions::default()
         };
-        let (stdin, stdout, handle) = spawn_piped(&program, &options).map_err(|e| failed(e.to_string()))?.split();
-        let command = format!("{} {}", spec.binary.display(), args.join(" "));
+        let (stdin, stdout, mut handle) = spawn_piped(&program, &options).map_err(|e| failed(e.to_string()))?.split();
+        let command = format!("{} {}", binary.display(), args.join(" "));
         match AcpHost::connect(stdout, stdin).await {
             Ok(host) => Ok(AcpHost { child: Some(Child { handle, command }), ..host }),
             Err(mut e) => {
+                if e.code == ChatErrorCode::ProcessExited {
+                    // The end of stdout may come before the words on stderr.
+                    let words = async {
+                        let _ = handle.wait().await;
+                        while handle.stderr_tail().is_empty() {
+                            tokio::time::sleep(Duration::from_millis(10)).await;
+                        }
+                    };
+                    let _ = tokio::time::timeout(LAST_WORDS, words).await;
+                }
                 // The agent's last words say why (a missing node version, a broken config).
-                let secrets: Vec<String> = spec.env.iter().map(|(_, v)| v.clone()).filter(|v| v.len() >= 8).collect();
+                let secrets: Vec<String> = env.iter().map(|(_, v)| v.clone()).filter(|v| v.len() >= 8).collect();
                 let stderr = redact(&handle.stderr_tail(), &secrets);
+                let flavor = flavor_for(provider.as_str());
+                if flavor.is_untrusted(&stderr) || flavor.is_untrusted(&e.message) {
+                    return Err(untrusted());
+                }
                 if let Some(line) = stderr.lines().rev().map(str::trim).find(|l| !l.is_empty())
                     && e.code == ChatErrorCode::ProcessExited
                 {
@@ -520,19 +634,31 @@ impl AcpHost {
     }
 
     async fn control(&self, method: &str, params: Value) -> Result<Value, ChatError> {
+        self.call(method, params, CONTROL_TIMEOUT).await
+    }
+
+    pub(super) async fn call(&self, method: &str, params: impl Serialize, limit: Duration) -> Result<Value, ChatError> {
         let sent = self.cx.send_request(message(method, params)?);
-        match tokio::time::timeout(CONTROL_TIMEOUT, sent.block_task()).await {
+        match tokio::time::timeout(limit, sent.block_task()).await {
             Ok(result) => result.map_err(|e| chat_error(&e)),
             Err(_) => Err(no_reply(method)),
         }
     }
 
-    /// Opens a session for `route`: loads `resume`, else makes a new one. Its id and state (modes, models, options).
-    async fn open(&self, route: &Arc<Route>, resume: Option<&str>, cwd: &Path) -> Result<(String, Value), ChatError> {
-        let request = match resume {
+    /// Opens a session for `route` with the MCP servers `mcp`: loads `resume`, else makes a new one. Its id and state (modes,
+    /// models, options).
+    async fn open(
+        &self,
+        route: &Arc<Route>,
+        resume: Option<&str>,
+        cwd: &Path,
+        mcp: &[Value],
+    ) -> Result<(String, Value), OpenError> {
+        let mut request = match resume {
             Some(id) => message("session/load", schema::LoadSessionRequest::new(id.to_string(), cwd))?,
             None => message("session/new", schema::NewSessionRequest::new(cwd))?,
         };
+        request.params["mcpServers"] = json!(mcp);
         let method = request.method.clone();
         // A loaded session replays its past before the answer; the updates of a new one start after it.
         if let Some(id) = resume {
@@ -541,7 +667,7 @@ impl AcpHost {
         let (tx, rx) = oneshot::channel();
         let (shared, opened, resumed) = (self.shared.clone(), route.clone(), resume.map(str::to_string));
         let sent = self.cx.prepare_request(request).on_receiving_result(move |result| {
-            let result = result.map_err(|e| chat_error(&e)).and_then(|state| {
+            let result = result.map_err(|e| OpenError::from(&e)).and_then(|state: Value| {
                 let id = resumed.or_else(|| state["sessionId"].as_str().map(str::to_string));
                 let id = id.ok_or_else(|| ChatError::new(ChatErrorCode::Failed, "the agent gave the session no id"))?;
                 Ok((id, state))
@@ -558,20 +684,70 @@ impl AcpHost {
             ready(Ok(()))
         });
         let result = match sent {
-            Err(e) => Err(chat_error(&e)),
+            Err(e) => Err(OpenError::from(&e)),
             Ok(()) => match tokio::time::timeout(SESSION_TIMEOUT, rx).await {
-                Ok(answer) => answer.unwrap_or_else(|_| Err(exited())),
-                Err(_) => Err(no_reply(&method)),
+                Ok(answer) => answer.unwrap_or_else(|_| Err(exited().into())),
+                Err(_) => Err(no_reply(&method).into()),
             },
         };
         if result.is_err() {
-            route.state.lock().live = false;
-            if let Some(id) = resume {
-                self.shared.routes.lock().remove(id);
-            }
+            self.leave(route, resume.unwrap_or_default());
         }
         result
     }
+
+    /// Nobody listens to session `id` of `route` any more.
+    fn leave(&self, route: &Arc<Route>, id: &str) {
+        route.state.lock().live = false;
+        let mut routes = self.shared.routes.lock();
+        if routes.get(id).is_some_and(|r| Arc::ptr_eq(r, route)) {
+            routes.remove(id);
+        }
+    }
+
+    /// Opens the session of `spec`, following the agent's rules: a forgotten session is replaced by a new one, and a missing
+    /// sign-in is asked about again where it may only mean that the agent is offline.
+    async fn open_for(&self, spec: &SessionSpec, sink: &Arc<dyn EventSink>, mcp: &[Value]) -> Result<Opened, ChatError> {
+        let flavor = flavor_for(spec.provider.as_str());
+        let mut resume = spec.resume.as_deref().filter(|_| self.capability("/loadSession"));
+        let mut waits = flavor.auth_recheck.iter();
+        loop {
+            let route = Route::new(spec, sink.clone(), resume.is_some());
+            let e = match self.open(&route, resume, &spec.cwd, mcp).await {
+                Ok((id, state)) if no_sign_in(&flavor, &state) => {
+                    self.leave(&route, &id);
+                    ChatError::new(ChatErrorCode::SignedOut, "the agent offers no models").into()
+                }
+                Ok((id, state)) => return Ok(Opened { route, id, state, resumed: resume.is_some() }),
+                Err(e) => e,
+            };
+            if resume.is_some() && flavor.lost_session_codes.contains(&e.code) {
+                resume = None;
+            } else if e.error.code == ChatErrorCode::SignedOut
+                && let Some(wait) = waits.next()
+            {
+                tokio::time::sleep(*wait).await;
+            } else if flavor.is_untrusted(&e.error.message) {
+                return Err(untrusted());
+            } else {
+                return Err(e.error);
+            }
+        }
+    }
+}
+
+/// A session of [`AcpHost::open_for`].
+struct Opened {
+    route: Arc<Route>,
+    id: String,
+    state: Value,
+    /// It is the one that was asked for, not a new one.
+    resumed: bool,
+}
+
+/// Whether the opened session shows that nobody is signed in: it offers a list of models with nothing in it.
+pub(super) fn no_sign_in(flavor: &AcpFlavor, state: &Value) -> bool {
+    flavor.signed_out_when_no_models && choice(state, "model").is_some_and(|c| c.ids.is_empty())
 }
 
 fn no_reply(method: &str) -> ChatError {
@@ -683,11 +859,20 @@ impl AcpAdapter {
             root: Some(spec.project_root.clone()),
             env_hash: env_hash(&spec.env),
         };
-        let host = self.ctx.pools.acp.get(key, AcpHost::spawn(&spec, &self.ctx, home.as_deref())).await?;
-        let resume = spec.resume.as_deref().filter(|_| host.capability("/loadSession"));
-        let route = Route::new(&spec, sink, resume.is_some());
-        let (id, state) = host.open(&route, resume, &spec.cwd).await?;
-        if spec.resume.is_some() && resume.is_none() {
+        let start = AgentStart {
+            provider: &spec.provider,
+            binary: &spec.binary,
+            root: &spec.project_root,
+            env: &spec.env,
+            home: home.as_deref(),
+        };
+        let host = self.ctx.pools.acp.get(key, AcpHost::spawn(start, &*self.ctx.deps)).await?;
+        let dirs = ChatDirs::in_data_dir(&self.ctx.data_dir);
+        let bridge_file = || write_bridge_file(&dirs, &spec.thread, &spec.mcp.url, &spec.mcp.token);
+        let mcp = mcp_servers_for(&host.initialize["agentCapabilities"], &spec.mcp, bridge_file)
+            .map_err(|e| ChatError::new(ChatErrorCode::Failed, format!("the MCP servers of the session: {e}")))?;
+        let Opened { route, id, state, resumed } = host.open_for(&spec, &sink, &mcp).await?;
+        if spec.resume.is_some() && !resumed {
             let event = ThreadEvent::Notice {
                 level: NoticeLevel::Warning,
                 key: notices::SESSION_EXPIRED.into(),
@@ -695,7 +880,7 @@ impl AcpAdapter {
             };
             route.emit(vec![event]);
         }
-        let preface = spec.instructions.filter(|_| resume.is_none());
+        let preface = spec.instructions.filter(|_| !resumed);
         let session = self.session.insert(Session { host, route, id, cwd: spec.cwd, state, preface });
 
         if let Some(choice) = choice(&session.state, "mode")
@@ -719,12 +904,8 @@ impl AcpAdapter {
     fn detach(&mut self) {
         self.last_diagnostics = self.diagnostics();
         let Some(session) = self.session.take() else { return };
-        session.route.state.lock().live = false;
+        session.host.leave(&session.route, &session.id);
         session.cancel();
-        let mut routes = session.host.shared.routes.lock();
-        if routes.get(&session.id).is_some_and(|r| Arc::ptr_eq(r, &session.route)) {
-            routes.remove(&session.id);
-        }
     }
 }
 
@@ -776,15 +957,16 @@ async fn attachment_block(attachment: &Attachment, cwd: &Path, images: bool) -> 
 impl ProviderAdapter for AcpAdapter {
     fn caps(&self) -> AdapterCaps {
         let offers = |what: &str| self.session.as_ref().is_some_and(|s| choice(&s.state, what).is_some());
+        let flavor = self.session.as_ref().map(|s| s.route.flavor);
         AdapterCaps {
-            steer: false,
+            steer: flavor.is_some_and(|f| f.steer != SteerSupport::None),
             interrupt: true,
             resume: self.session.as_ref().is_none_or(|s| s.host.capability("/loadSession")),
             fork: false,
             models: offers("model"),
             approvals: true,
-            usage: true,
-            limits: false,
+            usage: flavor.is_some_and(|f| f.usage != UsageSource::None),
+            limits: flavor.is_some_and(|f| f.ext_limits.is_some()),
             set_mode: offers("mode"),
         }
     }
@@ -793,7 +975,7 @@ impl ProviderAdapter for AcpAdapter {
         Box::pin(self.open(spec, events))
     }
 
-    fn send(&mut self, input: UserInput, _mode: SendMode) -> BoxFuture<'_, Result<(), ChatError>> {
+    fn send(&mut self, input: UserInput, mode: SendMode) -> BoxFuture<'_, Result<(), ChatError>> {
         Box::pin(async move {
             let preface = self.session.as_mut().and_then(|s| s.preface.take());
             let session = self.session()?;
@@ -804,16 +986,7 @@ impl ProviderAdapter for AcpAdapter {
                 prompt.push(attachment_block(attachment, &session.cwd, images).await);
             }
             let request = message("session/prompt", schema::PromptRequest::new(session.id.clone(), prompt))?;
-            let route = session.route.clone();
-            session.route.prompt_started();
-            let sent = session.host.cx.prepare_request(request).on_receiving_result(move |result| {
-                route.prompt_ended(result);
-                ready(Ok(()))
-            });
-            sent.map_err(|e| {
-                session.route.prompting.send_replace(false);
-                chat_error(&e)
-            })
+            session.route.prompt(&session.host.cx, request, mode)
         })
     }
 
@@ -921,6 +1094,8 @@ mod tests {
                 out.write_all(l.replace("$id", &request["id"].to_string()).as_bytes()).await.unwrap();
                 out.write_all(b"\n").await.unwrap();
             }
+            // It goes on reading, or our next message would end the connection.
+            tokio::spawn(async move { tokio::io::copy(&mut reader, &mut tokio::io::sink()).await });
             out
         });
         let host = AcpHost::connect(ours_in, ours_out).await;
@@ -973,6 +1148,8 @@ mod tests {
         let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
         let route = Arc::new(Route {
             thread: ThreadId("t".into()),
+            provider: ProviderId::new("opencode").unwrap(),
+            flavor: flavor_for("opencode"),
             sink: Arc::new(Sink(tx)),
             gate: FsGate::new(vec![dir.path().to_path_buf()]),
             state: Mutex::new(RouteState {
@@ -980,6 +1157,7 @@ mod tests {
                 live: true,
                 replaying: false,
                 cancelled: false,
+                held: VecDeque::new(),
                 pending: HashMap::new(),
                 next_request: 0,
             }),
@@ -994,13 +1172,20 @@ mod tests {
             state: Value::Null,
             preface: None,
         };
+        let cx = &session.host.cx;
+        let prompt = |mode| {
+            let text = schema::ContentBlock::Text(schema::TextContent::new("x"));
+            let request = message("session/prompt", schema::PromptRequest::new("s", vec![text])).unwrap();
+            route.prompt(cx, request, mode).unwrap();
+        };
+        let ended = || Ok(json!({ "stopReason": "end_turn" }));
         // The prompt ends just before the cancel gets to it.
-        route.prompt_started();
-        route.prompt_ended(Ok(json!({ "stopReason": "end_turn" })));
+        prompt(SendMode::Queue);
+        route.prompt_ended(cx, ended());
         assert!(!session.cancel());
         assert!(matches!(events.recv().await, Some(ThreadEvent::TurnEnded { status: TurnStatus::Completed, .. })));
 
-        route.prompt_started();
+        prompt(SendMode::Queue);
         let ask = json!({ "jsonrpc": "2.0", "id": 1, "method": "session/request_permission", "params": {
             "sessionId": "s", "toolCall": { "toolCallId": "c", "title": "ls", "kind": "execute" },
             "options": [{ "optionId": "o", "name": "Allow", "kind": "allow_once" }] } });
@@ -1010,8 +1195,21 @@ mod tests {
         assert!(matches!(next().await, ThreadEvent::Approval { .. }));
         // One in time cancels, and the prompt after it starts afresh.
         assert!(session.cancel() && route.state.lock().cancelled && route.state.lock().pending.is_empty());
-        route.prompt_started();
+        prompt(SendMode::Steer);
+        route.prompt_ended(cx, ended());
+        assert!(route.state.lock().held.is_empty(), "a cancel also drops what was held for the turn");
+        while !matches!(next().await, ThreadEvent::TurnEnded { .. }) {}
+
+        // One for the running turn goes out when the prompt before it ends; one that comes too late has its own turn.
+        prompt(SendMode::Queue);
         assert!(!route.state.lock().cancelled);
+        prompt(SendMode::Steer);
+        route.prompt_ended(cx, ended());
+        assert!(*route.prompting.borrow() && events.try_recv().is_err());
+        route.prompt_ended(cx, ended());
+        assert!(matches!(events.recv().await, Some(ThreadEvent::TurnEnded { status: TurnStatus::Completed, .. })));
+        prompt(SendMode::Steer);
+        assert!(matches!(events.recv().await, Some(ThreadEvent::TurnStarted { .. })));
     }
 
     #[test]
@@ -1029,6 +1227,11 @@ mod tests {
         let mode = choice(&state, "mode").unwrap();
         assert_eq!((mode.ids.join(","), mode.method, mode.key), ("ask,auto".into(), "session/set_mode", "modeId"));
         assert!(choice(&json!({}), "model").is_none());
+
+        // No model to pick is a missing sign-in for the agents that say it that way; no list says nothing.
+        let empty = json!({ "models": { "availableModels": [] } });
+        assert!(no_sign_in(&flavor_for("gemini"), &empty) && !no_sign_in(&flavor_for("qwen"), &empty));
+        assert!(!no_sign_in(&flavor_for("gemini"), &state) && !no_sign_in(&flavor_for("gemini"), &json!({})));
     }
 
     #[test]

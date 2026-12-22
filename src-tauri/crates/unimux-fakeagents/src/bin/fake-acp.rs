@@ -172,6 +172,7 @@ impl Server {
                 }
                 json!({ "configOptions": session.state["configOptions"] })
             }
+            "_x.ai/billing" if self.profile.billing.is_some() => self.profile.billing.clone().unwrap_or_default(),
             _ => return Err(RpcError::unknown_method(method)),
         };
         self.wire.answer(id, Ok(result));

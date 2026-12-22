@@ -45,6 +45,8 @@ pub struct Profile {
     pub lost_session: Option<RpcError>,
     /// How many times `session/new` fails although the user is signed in.
     pub auth_failures: u32,
+    /// The result of the `_x.ai/billing` extension method, for a provider that has it.
+    pub billing: Option<Value>,
 }
 
 /// The answer to request `id` in a recording.
@@ -78,6 +80,11 @@ pub fn profile(provider: &str, http: Option<bool>) -> Profile {
             out.lost_session = Some(RpcError::with_data(-32016, "Session not found", data));
         }
         "gemini" => out.auth_failures = 2,
+        // ASSUMED: xAI documents neither the method nor its answer; the fields are those other clients read.
+        "grok" => {
+            let period = json!({ "end": "2027-01-01T00:00:00Z" });
+            out.billing = Some(json!({ "config": { "creditUsagePercent": 42.5, "currentPeriod": period } }));
+        }
         _ => {}
     }
     out
@@ -116,6 +123,7 @@ fn generic() -> Profile {
         auth_error: RpcError::new(AUTH_REQUIRED, "Authentication required"),
         lost_session: None,
         auth_failures: 0,
+        billing: None,
     }
 }
 
