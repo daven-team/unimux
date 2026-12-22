@@ -210,7 +210,9 @@ async function toAgent(app) {
   if (!(await app.evaluate(`${q(button)}.getAttribute('aria-checked') === 'true'`))) await app.click(button);
   const tile = tid('rail-tile-agents');
   await app.until(has(tile), 'the rail of Agent mode');
-  if (!(await app.evaluate(has(tid('agent-list'))))) await app.click(tile);
+  await app.until(has(tid('agent-main')), 'the workspace of Agent mode');
+  // The tile, not the list: the list is loaded later, and a click on the open panel's tile closes it.
+  if (!(await app.evaluate(`${q(tile)}.getAttribute('aria-selected') === 'true'`))) await app.click(tile);
   await app.until(`${has(tid('agent-main'))} && ${has(tid('agent-item-builtin-claude'))}`, 'Agent mode');
 }
 
