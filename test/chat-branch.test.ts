@@ -53,7 +53,7 @@ const row = (kind: string, entry: any) => {
   const id = entry.id ?? entry.item.id;
   return React.createElement(Row, { key: id, row: { key: id, kind, entryIds: [id], version: 1 }, entries: { [id]: entry }, cwd: 'C:/p', threadId: 'old' });
 };
-const item = (id: string, body: object, streaming = false) => ({ kind: 'item', streaming, item: { id, turnId: 'old:1', startedAt: 1, endedAt: 2, ...body } });
+const item = (id: string, body: object, streaming = false) => ({ kind: 'item', streaming, item: { id, turnId: 'old:1', startedAt: 1, endedAt: streaming ? null : 2, ...body } });
 
 describe('branching', () => {
   it('opens the new thread the service returns', async () => {
@@ -75,6 +75,8 @@ describe('branching', () => {
       row('user', { kind: 'user', id: 'u1', turnId: 'old:1', text: 'hi', attachments: [], at: 1 }),
       row('assistant', item('a1', { kind: 'agentMessage', text: 'hello' })),
       row('assistant', item('a2', { kind: 'agentMessage', text: 'hel' }, true)),
+      // Cut off by a stop or a crash: it streams no more, but it never completed.
+      row('assistant', item('a3', { kind: 'agentMessage', text: 'hel', endedAt: null })),
       row('command', item('c1', { kind: 'command', command: 'ls', cwd: 'C:/p', exitCode: 0, outputTail: '', durationMs: 1 })),
       React.createElement(Host)));
     expect([...document.querySelectorAll('[data-testid^="chat-row-menu-"]')].map((el) => el.getAttribute('data-testid'))).toEqual(['chat-row-menu-u1', 'chat-row-menu-a1']);

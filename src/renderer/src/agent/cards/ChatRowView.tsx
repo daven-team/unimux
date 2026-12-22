@@ -57,9 +57,12 @@ function Content({ threadId, row, entries, expanded, cwd }: ContentProps) {
   }
 }
 
-/** Whether a thread can branch at the row: at a message of the user or a finished one of the agent. */
+/**
+ * Whether a thread can branch at the row: at a message of the user or a completed one of the agent.
+ * An answer cut off by a stop or a crash streams no more, but the service knows only completed ones.
+ */
 const isBranchable = (entry: Entry | undefined): boolean =>
-  entry?.kind === 'user' || entry?.kind === 'item' && entry.item.kind === 'agentMessage' && !entry.streaming;
+  entry?.kind === 'user' || entry?.kind === 'item' && entry.item.kind === 'agentMessage' && entry.item.endedAt !== null;
 
 function RowMenu({ threadId, itemId }: { threadId: string; itemId: string }) {
   const { tr } = useI18n();
