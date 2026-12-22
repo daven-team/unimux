@@ -5,33 +5,45 @@
 //! - [`view`]: the rows of `providers:list`;
 //! - [`diagnostics`]: the redacted text of `providers:diagnostics`;
 //! - [`models`]: the last model lists the CLIs reported (`<data>/providers/models.json`);
-//! - [`blocklist_store`], [`fetch`]: the online copy of the version blocklist.
+//! - [`blocklist_store`], [`fetch`]: the online copy of the version blocklist;
+//! - [`versions`]: the newest published versions (`<data>/providers/versions.json`);
+//! - [`updates`]: how a provider is updated, and the queue of "update all".
 
 pub mod blocklist_store;
 pub mod diagnostics;
 pub mod fetch;
 pub mod models;
+pub mod updates;
+pub mod versions;
 pub mod view;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use serde_json::Value;
-use unimux_agents::cli::status::{CliState, CliStatus};
+use futures::FutureExt;
+use futures::future::BoxFuture;
+use parking_lot::Mutex;
+use serde_json::{Value, json};
+use unimux_agents::cli::status::{CliState, CliStatus, CliStatusMap, InstallMethod, Os};
 use unimux_agents::cli::{CliDetector, GetOptions};
+use unimux_agents::install::manager::StartError;
+use unimux_agents::install::{InstallKind, InstallManager, Started};
 use unimux_core::features::FeatureId;
 use unimux_providers::blocklist::{self, BlockEntry};
-use unimux_providers::status::AgentGate;
+use unimux_providers::status::{AgentGate, ProviderStatusKind};
 use unimux_providers::{ProviderDescriptor, ProviderId, SignInMethod, UpdatesBy, custom, flavor, registry};
 use unimux_state::StateController;
 
 use crate::cells::Cells;
+use crate::commands::agents::install::install_manager;
 use crate::context::AppContext;
 use crate::vault::SecretVault;
 
 use blocklist_store::BlocklistStore;
 use models::ModelStore;
+use updates::Updates;
+use versions::{LatestVersion, VersionStore};
 use view::ProviderView;
 
 // ── the settings of one provider ─────────────────────────────────────────────
@@ -84,8 +96,19 @@ pub fn updates_by_unimux(state: &Value, d: &ProviderDescriptor) -> bool {
     }
 }
 
-/// The provider whose blocklist entries hold for `id`: an endpoint runs OpenCode.
-fn blocklist_id(id: &str) -> &str {
+/// The providers whose newest version is looked up: Claude and Codex when they were found, the others while the `providers`
+/// feature is on, all of them only while enabled.
+fn looked_up(state: &Value, statuses: &CliStatusMap, providers_on: bool) -> Vec<String> {
+    let own = own_descriptors(state);
+    let wanted = |d: &&ProviderDescriptor| {
+        let found = statuses.get(&d.id).is_some_and(|s| s.state == CliState::Found);
+        (if is_claude_or_codex(&d.id) { found } else { providers_on }) && view::provider_enabled(d, prefs_of(state, &d.id), found)
+    };
+    registry().providers.iter().chain(&own).filter(wanted).map(|d| d.id.clone()).collect()
+}
+
+/// The registry row of the program `id` runs (its blocklist entries and versions hold): an endpoint runs OpenCode.
+fn program_id(id: &str) -> &str {
     if id.starts_with("endpoint-") { "opencode" } else { id }
 }
 
@@ -133,7 +156,7 @@ fn expand_from_process(raw: &str) -> String {
 
 /// CLI mode still starts a blocked version, with a warning: the entry that blocks it. None for an unknown version.
 pub fn cli_block_warning(provider: &str, version: Option<&str>, entries: &[BlockEntry]) -> Option<BlockEntry> {
-    blocklist::blocked(entries, blocklist_id(provider), version?).cloned()
+    blocklist::blocked(entries, program_id(provider), version?).cloned()
 }
 
 // ── the settings of the detector ─────────────────────────────────────────────
@@ -212,6 +235,11 @@ pub struct ProviderService {
     vault: Arc<SecretVault>,
     blocklist: Arc<BlocklistStore>,
     models: ModelStore,
+    versions: VersionStore,
+    updates: Mutex<Updates>,
+    events: Arc<unimux_ipc::Events>,
+    /// Resolves once the main window was shown: no version lookup before that.
+    first_paint: Arc<dyn Fn() -> BoxFuture<'static, ()> + Send + Sync>,
     /// The `providers` feature: Claude and Codex never depend on it.
     providers_on: bool,
 }
@@ -224,17 +252,18 @@ impl ProviderService {
 
     fn new(ctx: &Arc<AppContext>) -> Arc<Self> {
         let dir = ctx.data_dir.join("providers");
+        let fetch: Arc<dyn fetch::JsonFetch> = Arc::new(fetch::NetFetch::default());
         let service = Arc::new(Self {
             state: ctx.state.clone(),
             cells: ctx.cells.clone(),
             detector: crate::commands::agents::cli_detector(ctx),
             vault: Arc::new(SecretVault::open(dir.join("vault.json"), ctx.safe_storage.clone())),
-            blocklist: Arc::new(BlocklistStore::new(
-                dir.clone(),
-                Arc::new(fetch::NetFetch::default()),
-                blocklist_store::blocklist_url(&ctx.overrides),
-            )),
-            models: ModelStore::new(dir),
+            blocklist: Arc::new(BlocklistStore::new(dir.clone(), fetch.clone(), blocklist_store::blocklist_url(&ctx.overrides))),
+            models: ModelStore::new(dir.clone()),
+            versions: VersionStore::new(dir, fetch, ctx.overrides.provider_versions_file.clone()),
+            updates: Mutex::default(),
+            events: ctx.events.clone(),
+            first_paint: crate::commands::agents::first_paint(ctx),
             providers_on: ctx.features.on(FeatureId::Providers),
         });
         service.apply(Detection::of(&ctx.state.get(), service.providers_on));
@@ -348,6 +377,87 @@ impl ProviderService {
         tauri::async_runtime::spawn(async move { store.refresh(unimux_core::time::now_ms()).await });
     }
 
+    /// The newest published versions known now, of one provider or of all that are looked up. The versions older than 6
+    /// hours (`force`: all asked for) are looked up in the background; `providers:versions` tells when one changed.
+    pub fn latest(self: &Arc<Self>, id: Option<&str>, force: bool) -> BTreeMap<String, LatestVersion> {
+        let all = looked_up(&self.state.get(), &self.detector.snapshot(), self.providers_on);
+        let ids: Vec<String> = all.iter().filter(|i| id.is_none_or(|id| id == i.as_str())).cloned().collect();
+        let known = self.versions.cached(&ids);
+        if !ids.is_empty() {
+            let me = self.clone();
+            tauri::async_runtime::spawn(async move {
+                (me.first_paint)().await;
+                let before = me.versions.versions();
+                me.versions.latest(&ids, force, unimux_core::time::now_ms()).await;
+                if me.versions.versions() != before {
+                    me.events.send("providers:versions", vec![json!(me.versions.cached(&all))]);
+                }
+            });
+        }
+        known
+    }
+
+    /// Updates the provider in the install terminal, only ever on the user's click: with the vendor's own update command,
+    /// else by installing again.
+    pub async fn update(&self, id: &str) -> Result<Started, StartError> {
+        let manager = install_manager().ok_or(StartError::Unavailable)?;
+        let (method, kind) = self.update_step(&manager, id).await?;
+        manager.start_kind(&json!({ "cli": id, "method": method.as_str() }), kind).await
+    }
+
+    /// How the provider would be updated now; `Running` while its sessions hold the file the update replaces.
+    async fn update_step(&self, manager: &Arc<InstallManager>, id: &str) -> Result<(InstallMethod, InstallKind), StartError> {
+        let state = self.state.get();
+        let d = installable(&state, id, self.providers_on).ok_or(StartError::Unavailable)?;
+        let found = self.status(id).ok_or(StartError::Unavailable)?;
+        let binary = found.path.unwrap_or_default();
+        let method = if d.update.command.is_some() {
+            InstallMethod::Script
+        } else if d.update.reinstall {
+            updates::update_method(&manager.runnable_methods(&d).await, &binary).ok_or(StartError::Unavailable)?
+        } else {
+            return Err(StartError::Unavailable);
+        };
+        let running = self.running(&state).get(id).copied().unwrap_or(0);
+        if updates::must_stop_sessions(Os::current(), &binary, method, running) {
+            return Err(StartError::Running);
+        }
+        Ok((method, InstallKind::Update { from: found.version }))
+    }
+
+    /// Queues the update of every enabled provider that has one, in the order of the page, and answers which ones. They run
+    /// one at a time; a provider that cannot be updated now (its sessions run) is left out.
+    pub async fn update_all(self: &Arc<Self>) -> Vec<String> {
+        let Some(manager) = install_manager() else { return Vec::new() };
+        let mut queued = Vec::new();
+        for view in self.views(&|_| Vec::new()) {
+            let outdated = matches!(view.status, ProviderStatusKind::UpdateAvailable | ProviderStatusKind::UpdateRequired);
+            if outdated && self.update_step(&manager, &view.id).await.is_ok() {
+                queued.push(view.id);
+            }
+        }
+        if self.updates.lock().add(&queued) {
+            let me = self.clone();
+            tauri::async_runtime::spawn(async move {
+                let start = |id: String| {
+                    let me = me.clone();
+                    async move { me.update(&id).await.map(|_| ()) }.boxed()
+                };
+                let idle = || {
+                    let manager = manager.clone();
+                    async move { manager.wait_idle().await }.boxed()
+                };
+                updates::run_queue(&me.updates, start, idle).await;
+            });
+        }
+        queued
+    }
+
+    /// Nothing of "update all" starts any more (the page that shows it is gone, or the app quits).
+    pub fn stop_updates(&self) {
+        self.updates.lock().clear();
+    }
+
     /// Whether Agent mode may start the installed version of the provider.
     #[allow(dead_code, reason = "plan 05: chat:start")]
     pub fn agent_gate(&self, id: &ProviderId) -> AgentGate {
@@ -410,7 +520,8 @@ impl ProviderService {
             running: &self.running(&state),
             providers_on: self.providers_on,
             install_options,
-            // PR-4b fills `latest`, PR-4c `signing_in`.
+            latest: &self.versions.versions(),
+            // PR-4c fills `signing_in`.
             ..view::ViewInputs::empty()
         })
     }
@@ -432,7 +543,7 @@ impl ProviderService {
             binary: status.as_ref().and_then(|s| s.path.as_deref()),
             status: status.as_ref(),
             version,
-            latest: None,
+            latest: self.versions.versions().get(id).map(String::as_str),
             blocked: blocked.as_ref(),
             enabled: view::provider_enabled(&d, prefs, view::counts_as_detected(status.as_ref())),
             updates_by: if updates_by_unimux(&state, &d) { "unimux" } else { "cli" },

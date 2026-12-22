@@ -380,6 +380,15 @@ export interface McApi {
   providers: {
     /** Every provider the page shows, with its cached status: built-ins in registry order, custom providers, endpoints. */
     list(): Promise<ProviderView[]>;
+    /**
+     * The newest published versions known now (of `id`, else of every enabled provider). Versions older than 6 hours, or all
+     * asked for with `force`, are looked up in the background; `providers:versions` follows when one changed.
+     */
+    latest(id?: ProviderId, force?: boolean): Promise<Record<ProviderId, LatestVersion>>;
+    /** Updates the CLI in the install terminal; `running`: its sessions must be stopped first. */
+    update(id: ProviderId): Promise<InstallStartResult>;
+    /** Updates every enabled provider that has an update, one at a time; answers which ones (one with sessions in the way is left out). */
+    updateAll(): Promise<{ queued: ProviderId[] }>;
     /** The text of "Copy diagnostics": no secret values, the home folder as `~`. */
     diagnostics(id: ProviderId): Promise<string>;
     /** The CLI versions known to be broken. */

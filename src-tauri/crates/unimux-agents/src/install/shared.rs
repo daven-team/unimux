@@ -232,6 +232,13 @@ pub fn shell_command(official: &str, method: InstallMethod, os: Os, shell: Optio
     official.to_string()
 }
 
+/// A vendor's own update command (`update.command` of the registry) in the form the configured shell runs it. PowerShell would
+/// pick the `.ps1` shim of the CLI first, which a default execution policy blocks; cmd.exe runs the same program by its
+/// `.cmd` or `.exe` and hands the exit code back.
+pub fn update_command(official: &str, os: Os, shell: Option<&str>) -> String {
+    if shell_family(shell, os) == ShellFamily::Powershell { format!("cmd /c {official}") } else { official.to_string() }
+}
+
 /// Output prefix of the end marker; the typed command spells it in pieces so the echo of the command never matches.
 pub const INSTALL_MARKER: &str = "__AJZ_DONE__";
 

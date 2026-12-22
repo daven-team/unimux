@@ -2,7 +2,7 @@
 // status, version and on/off switch.
 import { useEffect, useId, useRef, useState, type Ref } from 'react';
 import {
-  groupProviders, normalizeDefaultModel, providerDisplayName, statusTone, STATUS_LABEL_KEYS,
+  groupProviders, hasUpdate, normalizeDefaultModel, providerDisplayName, statusTone, STATUS_LABEL_KEYS,
   type ProviderId, type ProviderNameSource, type ProviderView,
 } from '../../../shared/providers';
 import { ensureProviderProfile } from '../../../shared/profiles';
@@ -17,6 +17,7 @@ import { CustomProviderForm } from './CustomProviderForm';
 import { DraftField } from './DraftField';
 import { EndpointForm } from './EndpointForm';
 import { ProviderDetail } from './ProviderDetail';
+import { useUpdateAll } from './updates';
 import { useProviders } from './useProviders';
 import './providers.css';
 
@@ -162,6 +163,13 @@ export default function ProvidersSection() {
   // A deep link to a row of this section (the account switcher, say) leaves the detail page: the rows are on the list.
   const linkSeq = useStore((st) => st.ui.settingsSection?.seq);
   useEffect(() => setOpened(null), [linkSeq]);
+  const updateAll = useUpdateAll(views);
+  const [startingAll, setStartingAll] = useState(false);
+  const startAll = async () => {
+    setStartingAll(true);
+    await updateAll();
+    setStartingAll(false);
+  };
   const headingId = useId();
   const searched = query.trim();
   const { connected, others } = groupProviders(views, query);
@@ -189,7 +197,10 @@ export default function ProvidersSection() {
       <section className="providers-group" aria-labelledby={`${headingId}-connected`} {...settingsRow('connected')}>
         <div className="providers-head">
           <h3 id={`${headingId}-connected`} className="providers-title">{tr('Połączeni')}</h3>
-          <SearchField className="providers-search" value={query} placeholder={tr('Szukaj dostawcy')} aria-label={tr('Szukaj dostawcy')} testId="provider-search" onChange={setQuery} />
+          <div className="providers-actions providers-tools">
+            {views.some((view) => view.enabled && hasUpdate(view)) && <Button icon="download" loading={startingAll} testId="provider-update-all" onClick={() => void startAll()}>{tr('Aktualizuj wszystkie')}</Button>}
+            <SearchField className="providers-search" value={query} placeholder={tr('Szukaj dostawcy')} aria-label={tr('Szukaj dostawcy')} testId="provider-search" onChange={setQuery} />
+          </div>
         </div>
         {connectedBody()}
       </section>

@@ -106,8 +106,11 @@ export interface Ui {
   mcpInfo: McpInfo;
   /** Detected Claude Code / Codex binaries; a missing entry means "not checked yet" (never blocks a start). */
   cliStatus: CliStatusMap;
-  /** The install window of a missing CLI; it sits above every modal. `locked` = an install runs (it cannot be dismissed by accident). */
-  install: { cli: ProviderId; locked: boolean; then?: InstallThen } | null;
+  /**
+   * The install window of a missing CLI; it sits above every modal. `locked` = an install runs (it cannot be dismissed by
+   * accident). `update`: it shows this running update of an installed CLI instead of the choice of methods.
+   */
+  install: { cli: ProviderId; locked: boolean; then?: InstallThen; update?: { sessionId: string; ptyId: string; command: string } } | null;
   /** Cells whose start was skipped because their CLI is not installed (they show the install card and start by themselves once it is found). */
   heldCells: Record<string, true>;
   /** Progress of the background loader while it still has cells to start (null otherwise). */

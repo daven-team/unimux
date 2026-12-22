@@ -60,6 +60,8 @@ export interface ProviderView {
   installMethods: InstallOption[];
   /** Cells and Agent mode sessions of this provider that run now. */
   runningSessions: number;
+  /** unimux can update the program; absent when it cannot. */
+  updatable?: boolean;
 }
 
 export type ProviderSignInStart = { ok: true; sessionId: string; ptyId?: string; headless?: boolean } | { ok: false; error: string };
@@ -390,6 +392,9 @@ export const STATUS_LABEL_KEYS: Readonly<Record<ProviderStatusKind, MessageKey>>
 
 /** The statuses of the upper list: working providers and those that need the user's attention. */
 const CONNECTED_KINDS: ReadonlySet<ProviderStatusKind> = new Set<ProviderStatusKind>(['connected', 'connecting', 'updateAvailable', 'updateRequired', 'signInNeeded']);
+
+/** An update waits: a newer version, or one the app needs (the installed one is blocked). */
+export const hasUpdate = (view: ProviderView): boolean => view.status === 'updateAvailable' || view.status === 'updateRequired';
 
 /** The two lists of the page, each in the order of `views`; `query` keeps the rows whose name or id contains it. */
 export function groupProviders(views: readonly ProviderView[], query: string): { connected: ProviderView[]; others: ProviderView[] } {

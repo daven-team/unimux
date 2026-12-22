@@ -65,6 +65,45 @@ impl JsonFetch for NetFetch {
     }
 }
 
+/// A [`JsonFetch`] with scripted answers, for the tests of the stores.
+#[cfg(test)]
+pub(super) mod fake {
+    use std::collections::VecDeque;
+
+    use parking_lot::Mutex;
+
+    use super::*;
+
+    pub struct FakeFetch {
+        answers: Mutex<VecDeque<Result<FetchOutcome, String>>>,
+        calls: Mutex<usize>,
+        last_etag: Mutex<Option<String>>,
+    }
+
+    impl FakeFetch {
+        pub fn new(answers: Vec<Result<FetchOutcome, String>>) -> Self {
+            Self { answers: Mutex::new(answers.into()), calls: Mutex::new(0), last_etag: Mutex::new(None) }
+        }
+
+        pub fn calls(&self) -> usize {
+            *self.calls.lock()
+        }
+
+        pub fn last_etag(&self) -> Option<String> {
+            self.last_etag.lock().clone()
+        }
+    }
+
+    impl JsonFetch for FakeFetch {
+        fn get(&self, _url: &str, etag: Option<&str>) -> BoxFuture<'static, Result<FetchOutcome, String>> {
+            *self.calls.lock() += 1;
+            *self.last_etag.lock() = etag.map(str::to_string);
+            let answer = self.answers.lock().pop_front().unwrap_or_else(|| Err("no answer".into()));
+            Box::pin(async move { answer })
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

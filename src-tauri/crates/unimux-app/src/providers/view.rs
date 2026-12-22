@@ -10,7 +10,7 @@ use unimux_providers::blocklist::BlockEntry;
 use unimux_providers::status::{AgentGate, ProviderStatusKind, StatusInputs, agent_gate, status_kind};
 use unimux_providers::{ProviderDescriptor, registry};
 
-use super::{blocklist_id, cli_block_warning, is_claude_or_codex, own_descriptors, prefs_of};
+use super::{cli_block_warning, is_claude_or_codex, own_descriptors, prefs_of, program_id};
 
 /// One provider as the page shows it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -31,6 +31,9 @@ pub struct ProviderView {
     pub agent_ready: bool,
     pub install_methods: Vec<Value>,
     pub running_sessions: usize,
+    /// unimux can update the program (left out when it cannot).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub updatable: bool,
 }
 
 /// What [`build_views`] reads.
@@ -96,7 +99,7 @@ pub fn counts_as_detected(status: Option<&CliStatus>) -> bool {
 
 /// [`agent_gate`] with the entries that hold for the provider (an endpoint runs OpenCode).
 pub fn gate_of(d: &ProviderDescriptor, version: Option<&str>, entries: &[BlockEntry]) -> AgentGate {
-    let owner = blocklist_id(&d.id);
+    let owner = program_id(&d.id);
     if owner == d.id {
         return agent_gate(d, version, entries);
     }
@@ -157,5 +160,6 @@ fn view_of(i: &ViewInputs, d: &ProviderDescriptor) -> ProviderView {
         agent_ready: gate == AgentGate::Ready,
         install_methods: (i.install_options)(id),
         running_sessions: i.running.get(id).copied().unwrap_or(0),
+        updatable: d.update.command.is_some() || d.update.reinstall,
     }
 }

@@ -116,9 +116,9 @@ impl InstallDeps for AppInstallDeps {
         let (d, id) = (self.detector.clone(), id.clone());
         async move { d.recheck_provider(Some(&id)).await }.boxed()
     }
-    fn apply_env(&self, env: Env) -> BoxFuture<'static, Env> {
-        let d = self.detector.clone();
-        async move { d.apply_env(env, None).await }.boxed()
+    fn apply_env(&self, env: Env, id: Option<&ProviderId>) -> BoxFuture<'static, Env> {
+        let (d, id) = (self.detector.clone(), id.cloned());
+        async move { d.apply_env_for(env, id.as_ref()).await }.boxed()
     }
     fn spawn_pty(&self, spec: InstallPty) -> Result<(), String> {
         let ctx = self.ctx.upgrade().ok_or("the app is closing")?;
@@ -155,6 +155,13 @@ static INSTALL: Mutex<Option<Arc<InstallManager>>> = Mutex::new(None);
 #[allow(dead_code, reason = "update:busy (U1) and the quit question ask whether an install runs")]
 pub fn install_manager() -> Option<Arc<InstallManager>> {
     INSTALL.lock().clone()
+}
+
+/// Before the running install is disposed: the queue of "update all" must not start the next one.
+fn stop_updates(ctx: &Weak<AppContext>) {
+    if let Some(service) = ctx.upgrade().as_ref().and_then(|c| c.providers.get()) {
+        service.stop_updates();
+    }
 }
 
 /// A pty service event as the manager reads it.
@@ -199,20 +206,22 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     });
     // The install window lives in the main window's page: a reload, a crash or a closed window must not leave an invisible
     // install running.
-    let weak = Arc::downgrade(&manager);
+    let (weak, c) = (Arc::downgrade(&manager), Arc::downgrade(ctx));
     ctx.lifecycle.on_page_gone(move |label| {
         if label == crate::windows::MAIN
             && let Some(m) = weak.upgrade()
         {
+            stop_updates(&c);
             m.dispose();
         }
     });
-    let weak = Arc::downgrade(&manager);
+    let (weak, c) = (Arc::downgrade(&manager), Arc::downgrade(ctx));
     ctx.lifecycle.wind_down.register(
         crate::lifecycle::wind_down::phase::STOP_SERVICES,
         "install dispose",
         std::time::Duration::from_secs(1),
         move || async move {
+            stop_updates(&c);
             if let Some(m) = weak.upgrade() {
                 m.dispose();
             }

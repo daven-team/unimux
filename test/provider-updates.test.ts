@@ -1,0 +1,159 @@
+// @vitest-environment jsdom
+// Updates of the provider programs: the button and notes of the detail page, "Aktualizuj wszystkie" and the install window
+// while it shows an update (PR-4b).
+import { act } from 'react';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { InstallStartResult } from '../src/shared/cliInstall';
+import type { ProviderView } from '../src/shared/providers';
+import { defaultState, updateSettings } from '../src/shared/state';
+import { mount } from './helpers/dom';
+
+const v = (id: string, displayName: string, patch: Partial<ProviderView> = {}): ProviderView =>
+  ({ id, displayName, status: 'connected', version: '1.0.0', enabled: true, signedIn: null, agentReady: false, installMethods: [], runningSessions: 0, updatable: true, ...patch });
+
+const list = vi.fn<() => Promise<ProviderView[]>>();
+const latest = vi.fn<(id?: string, force?: boolean) => Promise<object>>();
+const updateOne = vi.fn<(id: string) => Promise<InstallStartResult>>();
+const updateAll = vi.fn<() => Promise<{ queued: string[] }>>();
+const installCurrent = vi.fn<() => Promise<object | null>>();
+const installOptions = vi.fn<(id: string) => Promise<object | null>>();
+const cancelInstall = vi.fn<(id: string) => void>();
+const handlers = new Map<string, Set<(...args: any[]) => void>>();
+const emit = (channel: string, arg: unknown) => act(async () => { for (const cb of [...(handlers.get(channel) ?? [])]) cb(arg); });
+
+// A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
+const base = '../src/renderer/src/';
+let h: any; let page: any; let store: any; let ui: any; let InstallModal: any;
+beforeAll(async () => {
+  const mc: Record<string, unknown> = {
+    platform: 'win32',
+    providers: { list, latest, update: updateOne, updateAll, secretNames: async () => [] },
+    installCurrent, installOptions, cancelInstall,
+    getUsage: () => new Promise(() => undefined),
+    applyStateEdit: () => new Promise(() => undefined),
+    on: (channel: string, cb: (...args: unknown[]) => void) => {
+      if (!handlers.has(channel)) handlers.set(channel, new Set());
+      handlers.get(channel)!.add(cb);
+      return () => handlers.get(channel)!.delete(cb);
+    },
+  };
+  vi.stubGlobal('mc', new Proxy(mc, { get: (t, key) => (key in t ? t[key as string] : async () => undefined) }));
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  Element.prototype.scrollIntoView ??= () => undefined;
+  h = (await import('react')).createElement;
+  page = await import(/* @vite-ignore */ `${base}providers/ProvidersSection`);
+  store = await import(/* @vite-ignore */ `${base}store`);
+  ui = await import(/* @vite-ignore */ `${base}ui`);
+  ({ InstallModal } = await import(/* @vite-ignore */ `${base}components/InstallModal`));
+}, 60000);
+
+const tid = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+const click = (id: string) => act(async () => tid(id)!.click());
+const toasts = () => ui.toastRows().map((t: { text: string }) => t.text);
+const STARTED: InstallStartResult = { ok: true, sessionId: 's1', ptyId: 'install:s1', command: 'npm.cmd install -g x' };
+
+beforeEach(() => {
+  handlers.clear();
+  list.mockReset().mockResolvedValue([]);
+  latest.mockReset().mockResolvedValue({});
+  updateOne.mockReset().mockResolvedValue(STARTED);
+  updateAll.mockReset().mockResolvedValue({ queued: [] });
+  installCurrent.mockReset().mockResolvedValue(null);
+  installOptions.mockReset().mockResolvedValue(null);
+  cancelInstall.mockReset();
+  ui.clearToasts();
+  store.useStore.setState({ s: updateSettings(defaultState('win32'), { language: 'pl' }) });
+  store.setUi({ install: null });
+});
+
+describe('the update of one provider', () => {
+  const openDetail = async (view: ProviderView) => {
+    list.mockResolvedValue([view]);
+    const mounted = await mount(h(page.default));
+    await click(`provider-open-${view.id}`);
+    return mounted;
+  };
+
+  it('starts from the detail page, opens the install window and tells about the running sessions', async () => {
+    const { unmount } = await openDetail(v('gemini', 'Gemini CLI', { status: 'updateAvailable', latest: '1.1.0', runningSessions: 2 }));
+    await click('provider-update-gemini');
+    expect(updateOne).toHaveBeenCalledWith('gemini');
+    expect(store.getUi().install).toEqual({ cli: 'gemini', locked: true, update: { sessionId: 's1', ptyId: 'install:s1', command: 'npm.cmd install -g x' } });
+    expect(tid('provider-detail-gemini')!.textContent).toContain('Działające sesje użyją nowej wersji po ponownym uruchomieniu.');
+    await click('provider-check');
+    expect(latest).toHaveBeenCalledWith('gemini', true);
+    await unmount();
+  });
+
+  it('asks to stop the sessions that hold the program and reports other refusals', async () => {
+    updateOne.mockResolvedValue({ ok: false, error: 'running' });
+    const { unmount } = await openDetail(v('claude', 'Claude Code', { runningSessions: 3 }));
+    await click('provider-update-claude');
+    expect(tid('provider-detail-claude')!.textContent).toContain('Zatrzymaj 3 sesji Claude Code, aby zaktualizować.');
+    expect([store.getUi().install, toasts()]).toEqual([null, []]);
+    updateOne.mockResolvedValue({ ok: false, error: 'busy' });
+    await click('provider-update-claude');
+    expect(tid('provider-detail-claude')!.textContent).not.toContain('Zatrzymaj 3 sesji');
+    expect(toasts()).toEqual(['Inna instalacja jest w toku. Poczekaj, aż się zakończy.']);
+    await unmount();
+  });
+
+  it('is offered only for an installed program that unimux can update', async () => {
+    for (const patch of [{ updatable: undefined }, { status: 'notInstalled' }, { status: 'disabled', enabled: false }] as Partial<ProviderView>[]) {
+      const { unmount } = await openDetail(v('gemini', 'Gemini CLI', patch));
+      expect(tid('provider-update-gemini')).toBeNull();
+      await unmount();
+    }
+  });
+});
+
+describe('update all', () => {
+  it('shows only while an update waits, names what was skipped and reports how each update ended', async () => {
+    list.mockResolvedValue([v('claude', 'Claude Code')]);
+    let mounted = await mount(h(page.default));
+    expect(tid('provider-update-all')).toBeNull();
+    await mounted.unmount();
+    list.mockResolvedValue([
+      v('claude', 'Claude Code', { status: 'updateAvailable', runningSessions: 1 }), v('gemini', 'Gemini CLI', { status: 'updateAvailable' }),
+      v('qwen', 'Qwen Code', { status: 'updateRequired' }), v('codex', 'Codex'),
+    ]);
+    updateAll.mockResolvedValue({ queued: ['gemini', 'qwen'] });
+    mounted = await mount(h(page.default));
+    await click('provider-update-all');
+    expect(toasts()).toEqual(['Pominięto: Claude Code (działające sesje)']);
+    installCurrent.mockResolvedValue({ sessionId: 'a', cli: 'gemini' });
+    await emit('install:state', { sessionId: 'a', status: 'running' });
+    await emit('install:state', { sessionId: 'a', status: 'succeeded', version: '1.1.0' });
+    installCurrent.mockResolvedValue({ sessionId: 'b', cli: 'qwen' });
+    await emit('install:state', { sessionId: 'b', status: 'running' });
+    await emit('install:state', { sessionId: 'b', status: 'failed', reason: 'network' });
+    expect(toasts().slice(1)).toEqual(['Zaktualizowano Gemini CLI do 1.1.0', 'Nie udało się zaktualizować: Qwen Code']);
+    // A later update of the same provider has its own window.
+    installCurrent.mockResolvedValue({ sessionId: 'c', cli: 'gemini' });
+    await emit('install:state', { sessionId: 'c', status: 'running' });
+    await emit('install:state', { sessionId: 'c', status: 'succeeded', version: '1.2.0' });
+    expect(toasts()).toHaveLength(3);
+    await mounted.unmount();
+    expect(handlers.get('install:state')!.size).toBe(0);
+  });
+});
+
+describe('the install window of an update', () => {
+  it('follows the running session and has nothing to choose', async () => {
+    store.setUi({ install: { cli: 'gemini', locked: true, update: { sessionId: 's1', ptyId: 'install:s1', command: 'npm.cmd install -g x' } } });
+    const { unmount } = await mount(h(InstallModal, { cli: 'gemini' }));
+    expect(tid('dialog-install-title')!.textContent).toBe('Aktualizacja: Gemini');
+    expect(tid('dialog-install')!.textContent).toContain('npm.cmd install -g x');
+    expect(tid('dialog-install')!.textContent).toContain('Aktualizuję Gemini…');
+    expect(installOptions).not.toHaveBeenCalled();
+    expect(store.getUi().install.update.sessionId).toBe('s1');
+    await emit('install:state', { sessionId: 's1', status: 'failed', reason: 'network' });
+    expect(tid('dialog-install')!.textContent).toContain('Aktualizacja nie powiodła się');
+    expect([tid('dialog-install-retry'), tid('dialog-install-choose-another')]).toEqual([null, null]);
+    await emit('install:state', { sessionId: 's1', status: 'succeeded', version: '1.1.0' });
+    expect(tid('dialog-install')!.textContent).toContain('Zaktualizowano Gemini do 1.1.0');
+    await unmount();
+    expect(cancelInstall).toHaveBeenCalledWith('s1');
+  });
+});

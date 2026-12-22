@@ -49,6 +49,8 @@ struct Fake {
     execs: Mutex<Vec<ExecRequest>>,
     detects: Mutex<usize>,
     rechecks: Mutex<usize>,
+    /// The provider each `apply_env` was asked for.
+    env_of: Mutex<Vec<Option<String>>>,
     /// The next recheck waits for this.
     recheck_gate: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
 }
@@ -74,6 +76,7 @@ impl Fake {
             execs: Mutex::new(vec![]),
             detects: Mutex::new(0),
             rechecks: Mutex::new(0),
+            env_of: Mutex::new(vec![]),
             recheck_gate: Mutex::new(None),
         }
     }
@@ -153,7 +156,8 @@ impl InstallDeps for Fake {
         }
         .boxed()
     }
-    fn apply_env(&self, env: Env) -> BoxFuture<'static, Env> {
+    fn apply_env(&self, env: Env, id: Option<&ProviderId>) -> BoxFuture<'static, Env> {
+        self.env_of.lock().push(id.map(|id| id.as_str().to_string()));
         let mut env = env;
         if let Some(slot) = env.iter_mut().find(|(k, _)| k == "PATH") {
             slot.1 = format!("{};C:\\fresh", slot.1);
@@ -904,4 +908,71 @@ async fn an_install_and_an_update_are_told_apart() {
     let update = InstallKind::Update { from: Some("2.1.0".into()) };
     m.start_kind(&req("claude", "native"), update.clone()).await.expect("started");
     assert_eq!(m.active().map(|a| a.kind), Some(update));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_update_succeeds_when_the_version_changes() {
+    let mut f = Fake::new(Os::Mac);
+    f.probe = Some(NODE_PROBE.into());
+    let (f, m) = manager(f, InstallTimings::default());
+    f.set_status(found_provider("qwen", Some("0.1.0")));
+    m.start_kind(&req("qwen", "npm"), InstallKind::Update { from: Some("0.1.0".into()) }).await.expect("started");
+    advance(5_000).await;
+    advance(20_000).await;
+    assert_eq!(f.last().status(), "running", "same version and no exit yet");
+    f.set_status(found_provider("qwen", Some("0.2.0")));
+    advance(5_000).await;
+    advance(20_000).await;
+    assert_eq!(f.last().status(), "succeeded");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_update_that_ends_follows_the_exit_code_unless_the_version_changed() {
+    let (f, m) = manager(Fake::new(Os::Windows), InstallTimings::default());
+    let run = async |from: Option<&str>, now: Option<&str>, code: i64| {
+        f.set_status(found(CliId::Claude, now));
+        let kind = InstallKind::Update { from: from.map(str::to_string) };
+        let r = m.start_kind(&req("claude", "native"), kind).await.expect("started");
+        m.on_host_event(tap(&r.pty_id, &format!("__AJZ_DONE__{code}\r\n")));
+        flush().await;
+        f.last().status()
+    };
+    assert_eq!(run(Some("2.1.0"), Some("2.1.0"), 0).await, "succeeded", "already the newest one");
+    assert_eq!(run(Some("2.1.0"), Some("2.1.0"), 1).await, "failed", "the old binary is still there");
+    assert_eq!(run(Some("2.1.0"), Some("2.2.0"), 1).await, "succeeded");
+    assert_eq!(run(None, Some("2.1.0"), 1).await, "failed", "without the old version nothing shows a change");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_update_runs_the_command_of_the_vendor_with_the_program_on_the_path() {
+    let (f, m) = manager(Fake::new(Os::Windows), InstallTimings::default());
+    // Goose has no installer for Windows, only its own update command.
+    let kind = InstallKind::Update { from: Some("1.9.0".into()) };
+    let r = m.start_kind(&req("goose", "script"), kind.clone()).await.expect("started");
+    assert_eq!(r.command, "cmd /c goose update", "PowerShell would pick a blocked .ps1 shim");
+    assert!(f.spawned.lock()[0].command.starts_with("cmd /c goose update; Write-Host"));
+    assert_eq!(f.env_of.lock().last(), Some(&Some("goose".to_string())));
+    m.cancel(&r.session_id);
+    assert_eq!(m.start(&req("goose", "script")).await, Err(StartError::Invalid), "an install never runs it");
+
+    let mut f = Fake::new(Os::Windows);
+    f.shell = "cmd".into();
+    let (_f, m) = manager(f, InstallTimings::default());
+    assert_eq!(m.start_kind(&req("goose", "script"), kind).await.expect("started").command, "goose update");
+}
+
+#[tokio::test(start_paused = true)]
+async fn waits_until_no_install_runs() {
+    let (_f, m) = manager(Fake::new(Os::Windows), InstallTimings::default());
+    m.wait_idle().await;
+    let r = begin(&m).await;
+    let waiting = tokio::spawn({
+        let m = m.clone();
+        async move { m.wait_idle().await }
+    });
+    advance(1_000).await;
+    assert!(!waiting.is_finished());
+    m.cancel(&r.session_id);
+    flush().await;
+    assert!(waiting.is_finished());
 }

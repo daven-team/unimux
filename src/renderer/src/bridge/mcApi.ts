@@ -78,6 +78,9 @@ export function createMcApi(t: McTransport): McApi {
     },
     providers: {
       list: () => t.invoke('providers:list'),
+      latest: (id, force) => t.invoke('providers:latest', id, force),
+      update: (id) => t.invoke('providers:update', id),
+      updateAll: () => t.invoke('providers:updateAll'),
       diagnostics: (id) => t.invoke('providers:diagnostics', id),
       blocklist: () => t.invoke('providers:blocklist'),
       setSecret: (id, name, value) => t.invoke('providers:secret:set', id, name, value),

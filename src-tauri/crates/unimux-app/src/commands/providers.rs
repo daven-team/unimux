@@ -6,11 +6,14 @@
 //!
 //! PR-3c: `providers:list` (the rows of the Providers page), `providers:diagnostics(id)` (the redacted text for an issue) and
 //! `providers:blocklist` (the blocked versions), all answered by [`ProviderService`].
+//!
+//! PR-4b: `providers:latest(id?, force?)` (the newest published versions), `providers:update(id)` and `providers:updateAll`.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
+use unimux_agents::install::manager::start_result_json;
 use unimux_ipc::{IpcError, RouterBuilder};
 use unimux_providers::{ProviderId, registry};
 use unimux_state::normalize::providers::is_reserved_env;
@@ -105,6 +108,7 @@ fn register_reads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         async move {
             let Some(ctx) = c.upgrade() else { return Err(call.fail("app is closing")) };
             service.refresh_blocklist();
+            service.latest(None, false);
             let options = install_options(&ctx.state.get()).await;
             let views = service.views(&|id| options.get(id).cloned().unwrap_or_default());
             serde_json::to_value(views).map_err(|e| call.fail(e.to_string()))
@@ -129,8 +133,30 @@ fn register_reads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     });
 }
 
+fn register_updates(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
+    let service = ProviderService::get(ctx);
+    r.invoke("providers:latest", move |call| {
+        let service = service.clone();
+        async move { Ok(json!(service.latest(call.arg(0).as_str(), call.arg(1) == &Value::Bool(true)))) }
+    });
+    let service = ProviderService::get(ctx);
+    r.invoke("providers:update", move |call| {
+        let service = service.clone();
+        async move {
+            let id: String = call.arg_as(0)?;
+            Ok(start_result_json(&service.update(&id).await))
+        }
+    });
+    let service = ProviderService::get(ctx);
+    r.invoke("providers:updateAll", move |_| {
+        let service = service.clone();
+        async move { Ok(json!({ "queued": service.update_all().await })) }
+    });
+}
+
 pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     register_reads(r, ctx);
+    register_updates(r, ctx);
     let (c, vault) = (Arc::downgrade(ctx), vault_for(ctx));
     r.invoke("providers:secret:set", move |call| {
         let (c, vault) = (c.clone(), vault.clone());

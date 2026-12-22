@@ -73,7 +73,7 @@ pub fn cli_detector(ctx: &Arc<AppContext>) -> Arc<CliDetector> {
 const FIRST_PAINT_WAIT: Duration = Duration::from_secs(5);
 
 /// Resolves once the main window was shown (`ctx.main_shown`, polled every 100 ms like the update gate), at most 5 s later.
-fn first_paint(ctx: &Arc<AppContext>) -> Arc<dyn Fn() -> futures::future::BoxFuture<'static, ()> + Send + Sync> {
+pub(crate) fn first_paint(ctx: &Arc<AppContext>) -> Arc<dyn Fn() -> futures::future::BoxFuture<'static, ()> + Send + Sync> {
     let ctx = Arc::downgrade(ctx);
     Arc::new(move || {
         let ctx = ctx.clone();

@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { ModelInfo } from '../../../shared/chat';
 import {
-  isAbsoluteProgramPath, normalizeDefaultModel, providerDisplayName, statusTone, STATUS_LABEL_KEYS, updatesByOf,
+  hasUpdate, isAbsoluteProgramPath, normalizeDefaultModel, providerDisplayName, statusTone, STATUS_LABEL_KEYS, updatesByOf,
   type ProviderId, type ProviderView,
 } from '../../../shared/providers';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
@@ -18,6 +18,7 @@ import { CustomProviderForm } from './CustomProviderForm';
 import { DraftField } from './DraftField';
 import { EndpointForm } from './EndpointForm';
 import { EnvEditor } from './EnvEditor';
+import { startProviderUpdate } from './updates';
 
 const NO_SECRETS: readonly string[] = [];
 
@@ -94,6 +95,14 @@ function UpdateRequired({ view }: { view: ProviderView }) {
   return minVersion ? <Callout tone="danger">{tr('Tryb agenta wymaga wersji {version} lub nowszej. Tryb terminala działa.', { version: minVersion })}</Callout> : null;
 }
 
+/** What the last "Aktualizuj" of this page means for the sessions that run. */
+function UpdateNote({ view, update }: { view: ProviderView; update: 'started' | 'running' | null }) {
+  const { tr } = useI18n();
+  if (!update || view.runningSessions === 0) return null;
+  if (update === 'started') return <Callout tone="info">{tr('Działające sesje użyją nowej wersji po ponownym uruchomieniu.')}</Callout>;
+  return <Callout tone="warning">{tr('Zatrzymaj {count} sesji {name}, aby zaktualizować.', { count: view.runningSessions, name: view.displayName })}</Callout>;
+}
+
 function UpdatesCard({ id }: { id: ProviderId }) {
   const { tr } = useI18n();
   const prefs = useStore((st) => st.s.settings.providers?.[id]);
@@ -128,17 +137,31 @@ export function ProviderDetail({ view, onBack, onChecked }: {
   const [checking, setChecking] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  const [updated, setUpdated] = useState<'started' | 'running' | null>(null);
   const own = !!custom || !!endpoint;
+  const installed = view.enabled && !!view.updatable && view.status !== 'notInstalled' && view.status !== 'connecting' && view.status !== 'error';
 
   const check = async () => {
     setChecking(true);
     try {
       await window.mc.cliRecheck(id);
+      // Looks the newest version up in the background; the list is read again when it changed.
+      void window.mc.providers.latest(id, true).catch(() => undefined);
       await onChecked();
     } catch {
       toast({ tone: 'danger', text: tr('Nie udało się sprawdzić dostawcy.') });
     }
     setChecking(false);
+  };
+
+  const startUpdate = async () => {
+    setUpdating(true);
+    const result = await startProviderUpdate(id);
+    // The note counts the sessions that run now.
+    await onChecked();
+    setUpdated(result === 'failed' ? null : result);
+    setUpdating(false);
   };
 
   const copyDiagnostics = async () => {
@@ -195,12 +218,14 @@ export function ProviderDetail({ view, onBack, onChecked }: {
         <div className="providers-actions providers-detail-actions">
           {/* The user's own command has no installer. */}
           {view.status === 'notInstalled' && !custom && <Button size="sm" variant="primary" icon="download" testId={`provider-install-${id}`} onClick={() => offerInstall(id)}>{tr('Zainstaluj')}</Button>}
+          {installed && <Button size="sm" variant={hasUpdate(view) ? 'primary' : undefined} icon="download" loading={updating} testId={`provider-update-${id}`} onClick={() => void startUpdate()}>{tr('Aktualizuj')}</Button>}
           <Button size="sm" icon="refresh" loading={checking} disabled={!view.enabled} testId="provider-check" onClick={() => void check()}>{tr('Sprawdź teraz')}</Button>
           {/* The app knows the documentation of built-in providers only. */}
           {own ? ownActions : <Button size="sm" variant="ghost" icon="external" testId="provider-docs" onClick={() => window.mc.cliOpenDocs(id)}>{tr('Instrukcja')}</Button>}
         </div>
       </header>
       <UpdateRequired view={view} />
+      <UpdateNote view={view} update={updated} />
       {(id === 'claude' || id === 'codex') && <AccountsSettings provider={id} />}
       {/* An endpoint has one model, a part of its own settings ("Edytuj"). */}
       {!endpoint && <ModelsCard view={view} />}

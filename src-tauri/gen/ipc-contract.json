@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 273,
-  "invokeMethods": 226,
+  "methods": 276,
+  "invokeMethods": 229,
   "sendMethods": 44,
   "syncMembers": 3,
-  "channels": 240,
-  "invokeChannels": 196,
+  "channels": 243,
+  "invokeChannels": 199,
   "sendChannels": 44,
   "events": 52
  },
@@ -1164,6 +1164,13 @@
     "providers.diagnostics"
    ]
   },
+  "providers:latest": {
+   "kind": "invoke",
+   "domain": "providers",
+   "methods": [
+    "providers.latest"
+   ]
+  },
   "providers:list": {
    "kind": "invoke",
    "domain": "providers",
@@ -1183,6 +1190,20 @@
    "domain": "providers",
    "methods": [
     "providers.setSecret"
+   ]
+  },
+  "providers:update": {
+   "kind": "invoke",
+   "domain": "providers",
+   "methods": [
+    "providers.update"
+   ]
+  },
+  "providers:updateAll": {
+   "kind": "invoke",
+   "domain": "providers",
+   "methods": [
+    "providers.updateAll"
    ]
   },
   "sessions:list": {
@@ -2768,6 +2789,50 @@
    "params": [],
    "returns": "Promise<ProviderView[]>",
    "call": "t.invoke('providers:list')"
+  },
+  {
+   "path": "providers.latest",
+   "kind": "invoke",
+   "channel": "providers:latest",
+   "domain": "providers",
+   "params": [
+    {
+     "name": "id",
+     "type": "ProviderId",
+     "optional": true
+    },
+    {
+     "name": "force",
+     "type": "boolean",
+     "optional": true
+    }
+   ],
+   "returns": "Promise<Record<ProviderId, LatestVersion>>",
+   "call": "t.invoke('providers:latest', id, force)"
+  },
+  {
+   "path": "providers.update",
+   "kind": "invoke",
+   "channel": "providers:update",
+   "domain": "providers",
+   "params": [
+    {
+     "name": "id",
+     "type": "ProviderId",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<InstallStartResult>",
+   "call": "t.invoke('providers:update', id)"
+  },
+  {
+   "path": "providers.updateAll",
+   "kind": "invoke",
+   "channel": "providers:updateAll",
+   "domain": "providers",
+   "params": [],
+   "returns": "Promise<{ queued: ProviderId[] }>",
+   "call": "t.invoke('providers:updateAll')"
   },
   {
    "path": "providers.diagnostics",

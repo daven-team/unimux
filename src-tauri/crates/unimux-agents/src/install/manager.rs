@@ -12,6 +12,7 @@ use futures::future::{BoxFuture, Shared};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::runtime::Handle;
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use unimux_providers::{ProviderDescriptor, ProviderId};
 
@@ -57,8 +58,8 @@ pub trait InstallDeps: Send + Sync + 'static {
     fn detect(&self, id: &ProviderId) -> BoxFuture<'static, CliStatus>;
     /// `detector.recheck(cli)`.
     fn recheck(&self, id: &ProviderId) -> BoxFuture<'static, CliStatusMap>;
-    /// `detector.applyEnv(env)`: the registry-refreshed PATH.
-    fn apply_env(&self, env: Env) -> BoxFuture<'static, Env>;
+    /// `detector.applyEnv(env)`: the registry-refreshed PATH; with a provider also the folder of its found binary.
+    fn apply_env(&self, env: Env, id: Option<&ProviderId>) -> BoxFuture<'static, Env>;
     /// Starts the typed command in a tapped pty (its events come back through [`InstallManager::on_host_event`]).
     fn spawn_pty(&self, spec: InstallPty) -> Result<(), String>;
     fn kill_pty(&self, id: &str);
@@ -114,6 +115,8 @@ pub enum StartError {
     Busy,
     Unavailable,
     Spawn,
+    /// An update that would replace the program running sessions use (Windows): they must be stopped first.
+    Running,
 }
 
 impl StartError {
@@ -123,6 +126,7 @@ impl StartError {
             Self::Busy => "busy",
             Self::Unavailable => "unavailable",
             Self::Spawn => "spawn",
+            Self::Running => "running",
         }
     }
 }
@@ -148,6 +152,18 @@ pub fn start_result_json(result: &Result<Started, StartError>) -> Value {
 pub enum InstallKind {
     Install,
     Update { from: Option<String> },
+}
+
+impl InstallKind {
+    /// The found version ends the session before its command returned: any version for an install (the binary runs), another
+    /// one than before for an update.
+    fn reached(&self, version: Option<&str>) -> bool {
+        match (self, version) {
+            (_, None) => false,
+            (Self::Install, Some(_)) => true,
+            (Self::Update { from }, Some(version)) => from.as_deref().is_some_and(|from| from != version),
+        }
+    }
 }
 
 /// The running install (`active()`).
@@ -237,6 +253,8 @@ pub struct InstallManager {
     rt: Handle,
     timings: InstallTimings,
     inner: Mutex<Inner>,
+    /// No install runs ([`Self::wait_idle`]).
+    idle: watch::Sender<bool>,
 }
 
 /// `slice(-keep)` in UTF-16 units (a cut inside a pair drops the half).
@@ -249,11 +267,24 @@ fn keep_tail(text: &mut String, keep: usize) {
 
 impl InstallManager {
     pub fn new(deps: Arc<dyn InstallDeps>, timings: InstallTimings, rt: Handle) -> Arc<Self> {
-        Arc::new(Self { deps, rt, timings, inner: Mutex::new(Inner::default()) })
+        Arc::new(Self { deps, rt, timings, inner: Mutex::new(Inner::default()), idle: watch::Sender::new(true) })
     }
 
     pub fn is_active(&self) -> bool {
         self.inner.lock().current.is_some()
+    }
+
+    /// Resolves once no install runs, however the running one ended (success, failure, cancel, dispose).
+    pub async fn wait_idle(&self) {
+        // The sender lives in `self`, so this only ends with an idle manager.
+        let _ = self.idle.subscribe().wait_for(|idle| *idle).await;
+    }
+
+    /// The methods that can install the provider here, the recommended one first (no manual ones).
+    pub async fn runnable_methods(self: &Arc<Self>, d: &ProviderDescriptor) -> Vec<InstallMethod> {
+        let tools = self.tools().await;
+        let methods = available_methods_for(d, self.deps.os(), &tools).into_iter().map(|(m, _)| m);
+        methods.filter(|m| *m != InstallMethod::Manual).collect()
     }
 
     /// The running install (a window opened later attaches to it instead of being refused).
@@ -301,7 +332,8 @@ impl InstallManager {
         self.start_kind(request, InstallKind::Install).await
     }
 
-    /// [`Self::start`] for an install or an update.
+    /// [`Self::start`] for an install or an update. An update of a provider with its own update command runs that one,
+    /// whatever `method` is and whichever install methods work here.
     pub async fn start_kind(self: &Arc<Self>, request: &Value, kind: InstallKind) -> Result<Started, StartError> {
         let raw = request.as_object().ok_or(StartError::Invalid)?;
         let cli = raw.get("cli").and_then(Value::as_str).and_then(ProviderId::new).ok_or(StartError::Invalid)?;
@@ -309,11 +341,18 @@ impl InstallManager {
         let d = self.deps.provider(&cli).ok_or(StartError::Unavailable)?;
         let os = self.deps.os();
         let shell = self.deps.shell();
-        let step = install_step(&d, os, method).ok_or(StartError::Invalid)?;
-        if method == InstallMethod::Manual {
-            return Err(StartError::Unavailable); // a page to read, not a command
-        }
-        let official = shell_command(&step.command, method, os, shell.as_deref());
+        let updating = matches!(kind, InstallKind::Update { .. });
+        let own_update = d.update.command.as_deref().filter(|_| updating);
+        let official = match own_update {
+            Some(command) => update_command(command, os, shell.as_deref()),
+            None => {
+                let step = install_step(&d, os, method).ok_or(StartError::Invalid)?;
+                if method == InstallMethod::Manual {
+                    return Err(StartError::Unavailable); // a page to read, not a command
+                }
+                shell_command(&step.command, method, os, shell.as_deref())
+            }
+        };
 
         let session = {
             let mut inner = self.inner.lock();
@@ -332,20 +371,23 @@ impl InstallManager {
             });
             // Claimed before the first await, so a second request is refused.
             inner.current = Some(session.clone());
+            self.idle.send_replace(false);
             session
         };
 
-        let tools = self.tools().await;
-        if session.ended() {
-            return Err(StartError::Unavailable);
-        }
-        if !available_methods_for(&d, os, &tools).iter().any(|(m, _)| *m == method) {
-            self.end(&session);
-            return Err(StartError::Unavailable);
+        if own_update.is_none() {
+            let runnable = self.runnable_methods(&d).await;
+            if session.ended() {
+                return Err(StartError::Unavailable);
+            }
+            if !runnable.contains(&method) {
+                self.end(&session);
+                return Err(StartError::Unavailable);
+            }
         }
         let text = self.deps.command_override(&cli, method).filter(|t| !t.is_empty()).unwrap_or_else(|| official.clone());
         let typed = typed_install_command(&text, shell_family(shell.as_deref(), os));
-        let env = self.deps.apply_env(clean_env(&self.deps.env())).await;
+        let env = self.deps.apply_env(clean_env(&self.deps.env()), updating.then_some(&cli)).await;
         if session.ended() {
             return Err(StartError::Unavailable);
         }
@@ -480,7 +522,7 @@ impl InstallManager {
             return;
         }
         // A verified version means the binary runs; a half-written file is not announced as success.
-        if status.state == CliState::Found && status.version.is_some() {
+        if status.state == CliState::Found && session.kind.reached(status.version.as_deref()) {
             let (me, s) = (Arc::downgrade(self), session.clone());
             let grace = self.timings.grace;
             st.timers.grace = Some(self.rt.spawn(async move {
@@ -512,7 +554,12 @@ impl InstallManager {
         if session.ended() {
             return;
         }
-        if let Some(status) = status.filter(|s| s.state == CliState::Found) {
+        // The old binary is still there after a failed update: only a clean exit or another version counts.
+        let succeeded = |s: &CliStatus| match session.kind {
+            InstallKind::Install => true,
+            InstallKind::Update { .. } => exit_code == Some(0) || session.kind.reached(s.version.as_deref()),
+        };
+        if let Some(status) = status.filter(|s| s.state == CliState::Found && succeeded(s)) {
             let os = self.deps.os();
             let dir = status.path.as_deref().map(|p| dirname(os, p));
             self.finish(
@@ -561,6 +608,7 @@ impl InstallManager {
         let mut inner = self.inner.lock();
         if inner.current.as_ref().is_some_and(|c| Arc::ptr_eq(c, session)) {
             inner.current = None;
+            self.idle.send_replace(true);
         }
     }
 
@@ -603,7 +651,7 @@ async fn probe_tools(deps: Arc<dyn InstallDeps>) -> InstallTools {
         verbatim: false,
     };
     if os.is_windows() {
-        let run_env = deps.apply_env(env).await;
+        let run_env = deps.apply_env(env, None).await;
         let (winget, npm, node, scoop, uv) = futures::join!(
             deps.exec(request("where.exe", &["winget"], &run_env)),
             deps.exec(request("where.exe", &["npm"], &run_env)),
