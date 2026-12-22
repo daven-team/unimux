@@ -82,8 +82,8 @@ interface Memory {
   /** The next older page ends right before the oldest held entry; after a trim it may overlap what is held. */
   joined: boolean;
   /**
-   * Items whose end lies in a later page than their start, so reading the start again does not lose the end; `null` for
-   * one that was trimmed while it ran.
+   * Items whose end lies in a later page than their start (or came live after it), so reading the start again does not
+   * lose the end; `null` for one that was trimmed while it ran.
    */
   spanning: ReadonlyMap<string, Entry | null>;
   /** Items first seen by their end, so they stand where they ended (until a page brings their start, if there is one). */
@@ -225,8 +225,7 @@ class Draft {
         this.put(e.item.id, { kind: 'item', item: e.item, streaming: !this.entries.has(turnKey(e.item.turnId)) });
         break;
       case 'itemCompleted':
-        if (!this.entries.has(e.item.id)) this.byEnd.add(e.item.id);
-        this.put(e.item.id, { kind: 'item', item: e.item, streaming: false });
+        this.foldEnd(e.item);
         break;
       case 'approval': {
         const outcome = this.outcomes.get(e.request.requestId) ?? null;
@@ -280,6 +279,21 @@ class Draft {
         return;
     }
     this.changed = true;
+  }
+
+  private foldEnd(item: ChatItem): void {
+    const key = item.id;
+    const before = this.entries.get(key);
+    if (!before) this.byEnd.add(key);
+    const entry: Entry = { kind: 'item', item, streaming: false };
+    this.put(key, entry);
+    if (before?.kind !== 'item' || isFinished(before) || !isFinished(entry)) return;
+    // A page that starts after this item can be cut at, and the next older page then brings only the start of the item.
+    // Without such a page a trim reads from the newest page again, so the end needs no keeping.
+    const lastMark = this.base.memory.marks.at(-1);
+    if (!lastMark) return;
+    const at = this.order.indexOf(lastMark.key); // -1: dropped from the newest end while browsing
+    if (at < 0 || this.order.indexOf(key) < at) this.spanning.set(key, entry);
   }
 
   private foldDelta(e: Extract<ThreadEvent, { type: 'textDelta' | 'reasoningDelta' | 'itemDelta' }>, visible: boolean): void {

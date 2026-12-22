@@ -144,6 +144,34 @@ describe('thread model', () => {
     }
   });
 
+  it('keeps the live end of an item that started in an older page when that page is read again', () => {
+    const items = (p: string, n: number) => Array.from({ length: n }, (_, i) => done(`${p}${i}`));
+    const older = page(0, [...items('a', 10), { type: 'itemStarted', item: msg('s1', '') }, ...items('b', 189)], null);
+    for (const after of [[], [ended]]) {
+      let m = applyPage(createThreadModel('t1'), page(200, items('c', 200), 'f:200'), 'tail');
+      m = applyPage(applyEvents(m, [{ type: 'turnStarted', turnId: turn, origin: 'user' }], vis), older, 'older');
+      expect(m.entries.get('s1')).toMatchObject({ streaming: true, item: { text: '' } });
+      m = trimToTail(applyEvents(m, [{ type: 'itemCompleted', item: msg('s1', 'the full answer', 2) }, ...after], vis));
+      expect([m.entries.has('s1'), m.cursor]).toEqual([false, 'f:200']);
+      m = applyPage(m, older, 'older');
+      expect(m.order.indexOf('s1')).toBe(10);
+      expect(m.entries.get('s1')).toMatchObject({ streaming: false, item: { text: 'the full answer', endedAt: 2 } });
+    }
+  });
+
+  it('keeps such an end also when the later pages were dropped while browsing', () => {
+    const items = (p: string, n: number) => Array.from({ length: n }, (_, i) => done(`${p}${i}`));
+    const newest = page(1000, items('c', 300), 'f:1000');
+    const older = page(100, [...items('a', 10), { type: 'itemStarted', item: msg('s1', '') }, ...items('b', 889)], null);
+    let m = applyPage(applyPage(createThreadModel('t1'), newest, 'tail'), older, 'older');
+    expect([m.hasNewer, m.entries.has('c0')]).toEqual([true, false]);
+    m = applyEvents(m, [{ type: 'itemCompleted', item: msg('s1', 'the full answer', 2) }], vis);
+    m = trimToTail(applyPage(m, page(999, [done('b888'), ...items('c', 300)], 'f:999'), 'newer'));
+    expect([m.order[0], m.cursor]).toEqual(['c0', 'f:1000']);
+    m = applyPage(m, older, 'older');
+    expect(m.entries.get('s1')).toMatchObject({ streaming: false, item: { text: 'the full answer' } });
+  });
+
   it('keeps the cursor of the page a trim cuts at', () => {
     let m = applyPage(createThreadModel('t1'), page(1000, Array.from({ length: 200 }, (_, i) => done(`c${i}`)), 'f:1000'), 'tail');
     m = applyPage(m, page(800, Array.from({ length: 200 }, (_, i) => done(`b${i}`)), 'f:800'), 'older');
