@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 325,
-  "invokeMethods": 276,
+  "methods": 326,
+  "invokeMethods": 277,
   "sendMethods": 46,
   "syncMembers": 3,
-  "channels": 292,
-  "invokeChannels": 246,
+  "channels": 293,
+  "invokeChannels": 247,
   "sendChannels": 46,
   "events": 59
  },
@@ -552,6 +552,13 @@
    "domain": "dashboard",
    "methods": [
     "dashboard.pageUrl"
+   ]
+  },
+  "dashboard:refresh": {
+   "kind": "invoke",
+   "domain": "dashboard",
+   "methods": [
+    "dashboard.refreshNow"
    ]
   },
   "db:connect": {
@@ -3617,6 +3624,21 @@
    ],
    "returns": "Promise<ApplyResult>",
    "call": "t.invoke('dashboard:change', change)"
+  },
+  {
+   "path": "dashboard.refreshNow",
+   "kind": "invoke",
+   "channel": "dashboard:refresh",
+   "domain": "dashboard",
+   "params": [
+    {
+     "name": "cardId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ ok: boolean }>",
+   "call": "t.invoke('dashboard:refresh', cardId)"
   },
   {
    "path": "dashboard.askAgent",

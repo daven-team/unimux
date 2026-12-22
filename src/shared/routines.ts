@@ -1,5 +1,6 @@
 // Routines ("Harmonogram", 1.3.0): prompts that run on a schedule. The types mirror the Rust crate `unimux-routines`, which
 // computes the due times and validates what the user saves.
+import type { ScriptRef } from './dashboard';
 
 /** Day 0 is Sunday, `time` is "HH:MM" in the routine's time zone, `anchor` and `at` are ms since the epoch. */
 export type Schedule =
@@ -20,8 +21,7 @@ export type RoutineTarget =
 export type MissedPolicy = 'skip' | 'runOnce';
 /** What happens when the provider's usage limit is reached at the due time. */
 export type LimitPolicy = 'waitForReset' | 'skip' | 'otherAccount';
-/** A script of a project; it needs the user's consent like the ones of the dashboard. */
-export interface ScriptRef { argv: string[]; projectId: string }
+export type { ScriptRef };
 
 export interface Routine {
   id: string;

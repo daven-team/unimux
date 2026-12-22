@@ -49,6 +49,12 @@
 .dash-owner > .provider-icon { flex: none; }
 .dash-owner-name, .dash-updated { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dash-updated { flex: 0 1 auto; color: var(--text-muted); }
+.dash-refresh { display: inline-flex; flex: 0 1 auto; align-items: center; gap: var(--space-2); min-width: 0; color: var(--text-muted); }
+.dash-refresh > svg { flex: none; }
+.dash-refresh-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dash-refresh.is-failed { color: var(--status-danger); }
+.dash-refresh.is-consent { color: var(--status-warning); }
+.ui-button.dash-consent-show { flex: none; margin-left: auto; font-size: var(--text-xs); line-height: 1.45; }
 
 /* The request to the agent that added the card. */
 .dash-ask { width: 340px; }

@@ -104,6 +104,15 @@ export async function userChange(change: UserChange): Promise<void> {
   }
 }
 
+/** Refreshes a card now, or lets the question about its script come up. Never rejects. */
+export async function refreshNow(cardId: string): Promise<void> {
+  try {
+    await window.mc.dashboard.refreshNow(cardId);
+  } catch {
+    toast({ tone: 'danger', text: tr('Nie udało się zmienić pulpitu.') });
+  }
+}
+
 /** Forgets everything (tests). */
 export function resetDashboard(): void {
   dashboard = null;

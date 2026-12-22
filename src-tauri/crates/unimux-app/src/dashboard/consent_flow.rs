@@ -114,6 +114,7 @@ pub struct ConsentAsker {
 
 struct Question {
     id: String,
+    asked_at: i64,
     payload: Value,
     record: ConsentRecord,
     waiting: Vec<oneshot::Sender<bool>>,
@@ -128,17 +129,20 @@ impl ConsentAsker {
         &self.consents
     }
 
-    /// Asks the user and waits for the answer. Without `wait` nobody does (a script that changed before its next run): then
-    /// the window does not come to the front either.
-    pub async fn ask(&self, request: ConsentSubject, wait: Option<Duration>) -> ConsentAnswer {
+    /// Asks the user and waits for the answer.
+    pub async fn ask(&self, request: ConsentSubject, wait: Duration) -> ConsentAnswer {
         let answer = self.question(request);
-        let Some(wait) = wait else { return ConsentAnswer::Pending };
         (self.focus)();
         match tokio::time::timeout(wait, answer).await {
             Ok(Ok(true)) => ConsentAnswer::Allowed,
             Ok(Ok(false)) => ConsentAnswer::Denied,
             _ => ConsentAnswer::Pending,
         }
+    }
+
+    /// Asks the user while nobody waits (a script that changed before its next run): the window does not come to the front.
+    pub fn post(&self, request: ConsentSubject) {
+        drop(self.question(request));
     }
 
     /// Joins the open question about the same content, or takes the place of the one about an older content.
@@ -156,7 +160,7 @@ impl ConsentAsker {
         let id = uuid::Uuid::new_v4().to_string();
         let payload = request.payload(&id);
         (self.emit)(EVENT, payload.clone());
-        open.push(Question { id, payload, record: request.into_record(), waiting: vec![sender] });
+        open.push(Question { id, asked_at: now_ms(), payload, record: request.into_record(), waiting: vec![sender] });
         answer
     }
 
@@ -167,7 +171,11 @@ impl ConsentAsker {
             let mut open = self.open.lock();
             let Some(at) = open.iter().position(|q| q.id == id) else { return Ok(false) };
             if allow {
-                self.consents.grant(ConsentRecord { granted_at: now_ms(), ..open[at].record.clone() })?;
+                let record = open[at].record.clone();
+                // Always later than the question and the consent before, whatever the clock does: the scheduler tells by it that a
+                // card which waited for the user may go on.
+                let before = self.consents.granted_at(&record.subject).unwrap_or(0).max(open[at].asked_at);
+                self.consents.grant(ConsentRecord { granted_at: now_ms().max(before + 1), ..record })?;
             }
             open.remove(at)
         };
@@ -201,7 +209,7 @@ impl ConsentAsker {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::sync::Arc;
 
     use unimux_dashboard::model::{Card, OwnerKind, ParseMode, RefreshSpec};
@@ -211,22 +219,27 @@ mod tests {
     use super::super::{DashboardService, SetRefreshOutcome};
     use super::*;
 
-    const SCRIPT: &str = ".unimux/dashboard/prs.js";
+    pub(in crate::dashboard) const SCRIPT: &str = ".unimux/dashboard/prs.js";
 
     /// Card `a` of the cell `c1` in the project `p`, whose folder has a script.
-    struct Lab {
-        rig: Rig,
+    pub(in crate::dashboard) struct Lab {
+        pub(in crate::dashboard) rig: Rig,
         seen: Arc<Seen>,
-        service: Arc<DashboardService>,
-        project: tempfile::TempDir,
+        pub(in crate::dashboard) service: Arc<DashboardService>,
+        pub(in crate::dashboard) project: tempfile::TempDir,
     }
 
     fn lab() -> Lab {
+        // The questions of the scheduler would come between the ones of the tests.
+        lab_with_scripts(false)
+    }
+
+    pub(in crate::dashboard) fn lab_with_scripts(run: bool) -> Lab {
         let project = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(project.path().join(".unimux/dashboard")).unwrap();
         std::fs::write(project.path().join(SCRIPT), "console.log(7)").unwrap();
         let cell = json!({ "id": "c1", "name": "Builder", "profileId": "claude" });
-        let state = json!({ "version": 1, "projects": [{ "id": "p", "name": "Shop", "path": project.path(),
+        let state = json!({ "version": 1, "settings": { "dashboardScriptsPaused": !run }, "projects": [{ "id": "p", "name": "Shop", "path": project.path(),
             "tabs": [{ "id": "g", "name": "Team", "cells": [cell] }] }] });
         let (rig, seen) = rig_with("dashboard=on", state);
         let service = rig.ctx.dashboard.get().unwrap().clone();
@@ -238,7 +251,7 @@ mod tests {
         RefreshSpec { argv: argv.iter().map(|s| s.to_string()).collect(), every_seconds, parse: ParseMode::Auto }
     }
 
-    fn script() -> RefreshSpec {
+    pub(in crate::dashboard) fn script() -> RefreshSpec {
         spec(&["node", SCRIPT], 900)
     }
 
@@ -250,7 +263,7 @@ mod tests {
         }
 
         /// The questions sent so far, without the closed ones.
-        fn asked(&self) -> Vec<Value> {
+        pub(in crate::dashboard) fn asked(&self) -> Vec<Value> {
             self.seen.of(EVENT).into_iter().map(|args| args[0].clone()).filter(|q| q.get("done").is_none()).collect()
         }
 
@@ -258,16 +271,16 @@ mod tests {
             self.seen.of(EVENT).into_iter().map(|args| args[0].clone()).filter(|q| q.get("done").is_some()).collect()
         }
 
-        async fn question(&self, nth: usize) -> Value {
+        pub(in crate::dashboard) async fn question(&self, nth: usize) -> Value {
             wait_for("the question", || self.asked().get(nth).cloned()).await
         }
 
         /// The user's answer, as the window gives it.
-        async fn answer(&self, question: &Value, allow: bool) {
+        pub(in crate::dashboard) async fn answer(&self, question: &Value, allow: bool) {
             self.rig.invoke("dashboard:consent:answer", vec![question["id"].clone(), json!(allow)]).await.unwrap();
         }
 
-        fn card(&self) -> Card {
+        pub(in crate::dashboard) fn card(&self) -> Card {
             self.service.snapshot().cards[0].clone()
         }
 
@@ -276,7 +289,7 @@ mod tests {
         }
 
         fn allowed(&self) -> bool {
-            self.service.consents.consents().allowed(&self.hash())
+            self.service.consents.consents().allowed("card:a", &self.hash())
         }
     }
 

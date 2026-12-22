@@ -17,12 +17,13 @@ const en = (key: string, params?: Record<string, string>): string => translate('
 
 const get = vi.fn<() => Promise<Dashboard>>();
 const userChange = vi.fn<(change: UserChange) => Promise<ApplyResult>>();
+const refreshNow = vi.fn<(cardId: string) => Promise<{ ok: boolean }>>();
 const clipboardWrite = vi.fn();
 const openExternal = vi.fn();
 const listeners = new Set<(revision: number) => void>();
 const mc: Record<string, unknown> = {
   platform: 'win32',
-  dashboard: { get, userChange },
+  dashboard: { get, userChange, refreshNow },
   chat: { list: async () => [] },
   clipboardWrite, openExternal,
   applyStateEdit: () => new Promise(() => undefined),
@@ -59,7 +60,7 @@ const click = (el: Element | null) => act(async () => { (el as HTMLElement).clic
 
 let mounted: Mounted | null = null;
 beforeEach(() => {
-  for (const mock of [get, userChange, clipboardWrite, openExternal]) mock.mockReset();
+  for (const mock of [get, userChange, refreshNow, clipboardWrite, openExternal]) mock.mockReset();
   store.resetDashboard();
   ui.clearToasts();
 });
@@ -84,12 +85,40 @@ describe('CardView', () => {
     expect(m).toContain('&lt;b&gt;hi&lt;/b&gt;');
   });
   it('shows the owner with its provider mark and when the card changed', () => {
-    const card = { ...rich().cards[0], updatedAt: Date.now() - 3 * 60_000 };
+    const card = { ...rich().cards[0], refresh: undefined, updatedAt: Date.now() - 3 * 60_000 };
     const m = cardHtml(card, { ownerProvider: 'claude' });
     expect(m).toContain('data-provider-icon="claude"');
     expect(m).toContain(en('Dodane przez {owner}', { owner: 'Builder' }));
     expect(m).toContain('Updated 3 minutes ago');
     expect(cardHtml(card)).not.toContain('data-testid="provider-icon"');
+  });
+  it('says how the refresh of the card goes', () => {
+    const at = Date.now() - 5 * 60_000;
+    const refresh = { argv: ['node', 'a.js'], everySeconds: 900, parse: 'auto' };
+    const base = { ...rich().cards[0], refreshPaused: undefined, lastRefresh: undefined, bodyFrom: 'script' };
+    const foot = (card: object, props?: object) => cardHtml({ ...base, updatedAt: at, refresh, ...card } as Card, props);
+    const failed = (kind: string, message?: string) => foot({ lastRefresh: { at, ok: false, kind, message } });
+    const lastFailed = (reason: string) => en('Ostatnie odświeżenie nie powiodło się: {reason}', { reason: en(reason) });
+
+    expect(foot({})).toContain('Updated 5 minutes ago');
+    expect(foot({ lastRefresh: { at, ok: true } })).toContain('Refreshed 5 minutes ago');
+    expect(foot({ lastRefresh: { at: 1, ok: true }, bodyFrom: 'agent' })).toContain('Updated 5 minutes ago');
+    // A result of a refresh that was taken away says nothing any more.
+    expect(foot({ refresh: undefined, lastRefresh: { at, ok: false, kind: 'exit' } })).toContain('Updated 5 minutes ago');
+    expect(failed('exit')).toContain(lastFailed('skrypt zakończył się błędem'));
+    expect(failed('timeout')).toContain(lastFailed('limit czasu'));
+    expect(failed('start', 'node was not found')).toContain(lastFailed('nie udało się uruchomić'));
+    expect(failed('start', 'node was not found')).toContain('node was not found');
+    expect(failed('output', 'the script printed more than 64 KB')).toContain(lastFailed('za dużo danych'));
+    expect(failed('output', 'the output is not valid JSON')).toContain(lastFailed('nieprawidłowy wynik skryptu'));
+
+    const waits = { lastRefresh: { at, ok: false, kind: 'consent' } };
+    expect(foot(waits)).toContain(en('Wymaga zgody'));
+    expect(foot(waits)).toContain(en('Pokaż zgodę'));
+    expect(foot(waits, { readOnly: true })).not.toContain(en('Pokaż zgodę'));
+    const paused = foot({ ...waits, refreshPaused: true });
+    expect(paused).toContain(en('Odświeżanie wstrzymane'));
+    expect(paused).not.toContain(en('Wymaga zgody'));
   });
   it('writes numbers in the shown language and leaves years alone', () => {
     const body = { kind: 'table', columns: ['Year', 'Size'], rows: [[2026, 12345.5], ['x', null]] };
@@ -193,6 +222,37 @@ describe('DashboardBody', () => {
     expect(find('dashboard-card-size-small')!.getAttribute('aria-checked')).toBe('true');
     await click(find('dashboard-card-size-large'));
     expect(userChange).toHaveBeenLastCalledWith({ kind: 'resize', id: 'open-prs', size: 'large' });
+  });
+  it('refreshes, pauses and resumes a card, and shows its consent', async () => {
+    const dashboard = rich();
+    const card = (id: string, more: Partial<Card>): Card => ({ ...dashboard.cards[0], refreshPaused: undefined, id, ...more });
+    const cards = [card('on', {}), card('paused', { refreshPaused: true }), card('plain', { refresh: undefined, lastRefresh: undefined }), card('waits', { lastRefresh: { at: 1, ok: false, kind: 'consent' } })];
+    userChange.mockResolvedValue({ ok: true, dashboard });
+    refreshNow.mockResolvedValue({ ok: false });
+    mounted = await mount(react.createElement(react.Fragment, null, h(view.DashboardBody, { dashboard: { ...dashboard, cards } }), h(menus.ContextMenuHost, {})));
+    const open = (id: string) => click(find(`dashboard-card-${id}`)!.querySelector('[aria-haspopup="menu"]'));
+
+    await open('on');
+    expect(find('dashboard-card-pause')!.textContent).toBe(en('Wstrzymaj odświeżanie'));
+    await click(find('dashboard-card-refresh'));
+    expect(refreshNow).toHaveBeenLastCalledWith('on');
+    await open('on');
+    await click(find('dashboard-card-pause'));
+    expect(userChange).toHaveBeenLastCalledWith({ kind: 'pauseRefresh', id: 'on', paused: true });
+
+    await open('paused');
+    expect(find('dashboard-card-refresh')!.getAttribute('aria-disabled')).toBe('true');
+    await click(find('dashboard-card-pause'));
+    expect(userChange).toHaveBeenLastCalledWith({ kind: 'pauseRefresh', id: 'paused', paused: false });
+
+    await open('plain');
+    expect(find('dashboard-card-refresh')).toBeNull();
+    expect(find('dashboard-card-pause')).toBeNull();
+
+    refreshNow.mockRejectedValue(new Error('gone'));
+    await click(find('dashboard-show-consent'));
+    expect(refreshNow).toHaveBeenLastCalledWith('waits');
+    expect(ui.toastRows().map((row: { text: string }) => row.text)).toEqual([en('Nie udało się zmienić pulpitu.')]);
   });
   it('moves a card dropped on another one', async () => {
     const dashboard = rich();

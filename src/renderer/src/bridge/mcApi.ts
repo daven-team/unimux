@@ -107,6 +107,7 @@ export function createMcApi(t: McTransport): McApi {
     dashboard: {
       get: () => t.invoke('dashboard:get'),
       userChange: (change) => t.invoke('dashboard:change', change),
+      refreshNow: (cardId) => t.invoke('dashboard:refresh', cardId),
       askAgent: (cardId, text) => t.invoke('dashboard:askAgent', cardId, text),
       answerConsent: (id, allow) => t.invoke('dashboard:consent:answer', id, allow),
       pageUrl: (pageId, run) => t.invoke('dashboard:pageUrl', pageId, run),

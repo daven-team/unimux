@@ -12,7 +12,7 @@ use unimux_core::crash_log::RollingLog;
 use unimux_core::features::FeatureId;
 use unimux_core::time::now_ms;
 use unimux_dashboard::consent::{ConsentRecord, ConsentStore};
-use unimux_dashboard::model::RefreshSpec;
+use unimux_dashboard::model::{Card, RefreshSpec};
 use unimux_dashboard::{Actor, Change, Dashboard, DashboardStore, Refusal, apply_change};
 use unimux_ipc::{Events, Scope};
 
@@ -23,15 +23,17 @@ use consent_flow::{CONSENT_WAIT, ConsentAnswer, ConsentAsker, ConsentCard, Conse
 
 pub mod actor;
 pub mod consent_flow;
+pub mod scheduler;
 pub mod scheme;
 
 /// The results of refresh scripts wait this long, so that they are saved together.
-const FLUSH_AFTER: Duration = if cfg!(test) { Duration::from_millis(50) } else { Duration::from_secs(60) };
+const FLUSH_AFTER: Duration = Duration::from_secs(60);
 /// The budget of the quit's last write.
 const FLUSH_BUDGET: Duration = Duration::from_secs(2);
 const NO_CONSENTS: &str =
     "The consents file of unimux was written by a newer version or cannot be read, so no script can be allowed.";
 const CLOSING: &str = "unimux is closing.";
+const NO_PROJECT: &str = "the project of the script is not in unimux any more";
 
 /// What became of a `setRefresh`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,12 +57,31 @@ fn card_subject(id: &str) -> String {
     format!("card:{id}")
 }
 
+fn card_question(ctx: &AppContext, card: Card, spec: &RefreshSpec, script: ConsentScript, changed: bool) -> ConsentSubject {
+    ConsentSubject {
+        subject: card_subject(&card.id),
+        changed,
+        owner_label: actor::owner_label(ctx, card.owner_kind, &card.owner_id),
+        card: Some(ConsentCard { id: card.id, title: card.title, every_seconds: spec.every_seconds }),
+        script,
+    }
+}
+
+/// Also from a thread outside the runtime (a change of the state).
+fn spawn(task: impl Future<Output = ()> + Send + 'static) {
+    match tokio::runtime::Handle::try_current() {
+        Ok(runtime) => drop(runtime.spawn(task)),
+        Err(_) => drop(tauri::async_runtime::spawn(task)),
+    }
+}
+
 pub struct DashboardService {
     me: Weak<DashboardService>,
     ctx: Weak<AppContext>,
     store: DashboardStore,
     /// The questions about scripts and the consents given.
     consents: ConsentAsker,
+    scheduler: scheduler::Scheduler,
     events: Arc<Events>,
     crash: Arc<RollingLog>,
     /// A task that will flush the store is waiting.
@@ -80,6 +101,7 @@ impl DashboardService {
             let service = Self::new(ctx, ctx.events.clone());
             let flushed = service.clone();
             ctx.lifecycle.wind_down.register(phase::STOP_SERVICES, "dashboard flush", FLUSH_BUDGET, move || async move {
+                flushed.stop_scheduler();
                 let _ = tokio::task::spawn_blocking(move || flushed.flush()).await;
             });
             service
@@ -98,7 +120,7 @@ impl DashboardService {
         let to_window = events.clone();
         let emit: Emit = Arc::new(move |event, payload| to_window.emit(Scope::Main, event, vec![payload]));
         let focus = crate::mcp_app::focus_main(ctx);
-        Arc::new_cyclic(|me: &Weak<DashboardService>| {
+        let service = Arc::new_cyclic(|me: &Weak<DashboardService>| {
             let service = me.clone();
             let on_deny = Box::new(move |denied: &ConsentRecord| {
                 if let Some(service) = service.upgrade() {
@@ -110,12 +132,24 @@ impl DashboardService {
                 ctx: Arc::downgrade(ctx),
                 store,
                 consents: ConsentAsker::new(emit, focus, ConsentStore::open(&dir), on_deny),
+                scheduler: scheduler::Scheduler::default(),
                 events,
                 crash,
                 flush_waits: AtomicBool::new(false),
                 run_nonces: scheme::RunNonces::default(),
             }
-        })
+        });
+        let me = Arc::downgrade(&service);
+        ctx.state.on_change(move |change| {
+            if scheduler::scripts_paused(change.previous) != scheduler::scripts_paused(&change.snapshot.state)
+                && let Some(service) = me.upgrade()
+            {
+                service.wake_scheduler();
+            }
+        });
+        // The cards of the last run of unimux.
+        service.wake_scheduler();
+        service
     }
 
     pub fn snapshot(&self) -> Dashboard {
@@ -140,6 +174,7 @@ impl DashboardService {
         }
         self.flush_later();
         self.events.emit(Scope::Main, "dashboard:changed", vec![json!(dashboard.revision)]);
+        self.wake_scheduler();
         Ok(dashboard)
     }
 
@@ -175,7 +210,7 @@ impl DashboardService {
             PutRefresh::Ask(question) => *question,
             PutRefresh::Settled(outcome) => return Ok(outcome),
         };
-        Ok(match self.consents.ask(question, Some(wait)).await {
+        Ok(match self.consents.ask(question, wait).await {
             ConsentAnswer::Allowed => SetRefreshOutcome::Allowed,
             ConsentAnswer::Denied => SetRefreshOutcome::Denied,
             ConsentAnswer::Pending => SetRefreshOutcome::Pending,
@@ -195,8 +230,7 @@ impl DashboardService {
             return Err(Refusal::Refresh(NO_CONSENTS.into()));
         }
         let ctx = self.ctx.upgrade().ok_or_else(|| Refusal::Refresh(CLOSING.into()))?;
-        let root = project_root(&ctx, card.project_id.as_deref())
-            .ok_or_else(|| Refusal::Refresh("the project of the card is not in unimux any more".into()))?;
+        let root = project_root(&ctx, card.project_id.as_deref()).ok_or_else(|| Refusal::Refresh(NO_PROJECT.into()))?;
         let script = ConsentScript::read(&spec.argv, &root).map_err(Refusal::Refresh)?;
 
         let subject = card_subject(id);
@@ -205,18 +239,16 @@ impl DashboardService {
         if self.consents.consents().hash_of(&subject).as_ref() == Some(&script.hash) {
             return Ok(PutRefresh::Settled(SetRefreshOutcome::Allowed));
         }
-        Ok(PutRefresh::Ask(Box::new(ConsentSubject {
-            subject,
-            changed: before.is_some_and(|hash| hash != script.hash),
-            owner_label: actor::owner_label(&ctx, card.owner_kind, &card.owner_id),
-            card: Some(ConsentCard { id: card.id, title: card.title, every_seconds: spec.every_seconds }),
-            script,
-        })))
+        self.needs_consent(&card, &spec, "the user has not allowed this script yet");
+        let changed = before.is_some_and(|hash| hash != script.hash);
+        Ok(PutRefresh::Ask(Box::new(card_question(&ctx, card, &spec, script, changed))))
     }
 
     /// The user's answer to a question; see [`ConsentAsker::answer`].
     pub fn answer_consent(&self, id: &str, allow: bool) -> std::io::Result<bool> {
-        self.consents.answer(id, allow)
+        let answered = self.consents.answer(id, allow)?;
+        self.wake_scheduler();
+        Ok(answered)
     }
 
     /// The main window (re)loaded.
@@ -227,7 +259,7 @@ impl DashboardService {
     /// Takes the refresh off a card whose script the user denied, unless the card has another command by now.
     fn script_denied(&self, denied: &ConsentRecord) {
         let cards = self.store.snapshot().cards;
-        let same = |card: &&unimux_dashboard::model::Card| {
+        let same = |card: &&Card| {
             card_subject(&card.id) == denied.subject && card.refresh.as_ref().is_some_and(|refresh| refresh.argv == denied.argv)
         };
         let Some(card) = cards.iter().find(same) else { return };
@@ -252,7 +284,7 @@ impl DashboardService {
             return;
         }
         let me = self.me.clone();
-        tauri::async_runtime::spawn(async move {
+        spawn(async move {
             tokio::time::sleep(FLUSH_AFTER).await;
             let Some(service) = me.upgrade() else { return };
             // Before the flush: a result that comes while it runs starts the next task.

@@ -109,6 +109,15 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     });
 
     let weak = Arc::downgrade(ctx);
+    r.invoke("dashboard:refresh", move |call| {
+        let weak = weak.clone();
+        async move {
+            let id: String = call.arg_as(0)?;
+            run(&weak, &call, move |service| json!({ "ok": service.is_some_and(|s| s.refresh_now(&id)) })).await
+        }
+    });
+
+    let weak = Arc::downgrade(ctx);
     r.invoke("dashboard:askAgent", move |call| {
         let weak = weak.clone();
         async move {

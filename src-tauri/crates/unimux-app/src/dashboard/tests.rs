@@ -173,8 +173,9 @@ async fn feature_off_answers_an_empty_read_only_dashboard_and_starts_nothing() {
     rig.ctx.saver.stop();
 }
 
-#[tokio::test]
-async fn refresh_results_are_saved_a_little_later_and_at_the_quit() {
+/// On tokio's clock: the time passes while nothing runs.
+#[tokio::test(start_paused = true)]
+async fn refresh_results_reach_the_file_at_most_every_60_seconds() {
     let rig = rig("dashboard=on");
     let service = DashboardService::get_or_start(&rig.ctx).unwrap();
     assert!(Arc::ptr_eq(&service, &DashboardService::get_or_start(&rig.ctx).unwrap()));
@@ -183,23 +184,31 @@ async fn refresh_results_are_saved_a_little_later_and_at_the_quit() {
     service.apply(Change::SetRefresh { id: "a".into(), refresh: Some(refresh) }, &agent()).unwrap();
     let result =
         |markdown: &str| Change::RefreshResult { id: "a".into(), at: 1, result: RefreshResult::Ok { body: text(markdown) } };
-    let saved = |rig: &Rig| rig.file()["cards"][0]["body"]["markdown"].as_str().unwrap().to_string();
+    let saved = |rig: &Rig| {
+        let file = rig.file();
+        (file["revision"].as_u64().unwrap(), file["cards"][0]["body"]["markdown"].as_str().unwrap().to_string())
+    };
+    let seconds = |s| tokio::time::sleep(Duration::from_secs(s));
 
-    // Twice: the task ends and the next result starts a new one.
-    for markdown in ["one", "two"] {
-        service.apply(result(markdown), &Actor::runner()).unwrap();
-        let started = Instant::now();
-        while saved(&rig) != markdown {
-            assert!(started.elapsed() < Duration::from_secs(10), "{markdown} was not saved");
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    }
+    service.apply(result("one"), &Actor::runner()).unwrap();
+    seconds(10).await;
+    service.apply(result("two"), &Actor::runner()).unwrap();
+    seconds(49).await;
+    assert_eq!(saved(&rig), (2, "x".into()));
+    seconds(2).await;
+    assert_eq!(wait_for("the write", || Some(saved(&rig)).filter(|(revision, _)| *revision > 2)).await, (4, "two".into()));
+    // The task ended; the next result starts another one.
+    service.apply(result("three"), &Actor::runner()).unwrap();
+    seconds(59).await;
+    assert_eq!(saved(&rig).0, 4);
+    seconds(2).await;
+    assert_eq!(wait_for("the write", || Some(saved(&rig)).filter(|(revision, _)| *revision > 4)).await, (5, "three".into()));
 
     let quit = rig.ctx.lifecycle.wind_down.plan();
     assert!(quit.contains(&(phase::STOP_SERVICES, "dashboard flush".to_string())), "{quit:?}");
-    service.apply(result("three"), &Actor::runner()).unwrap();
+    service.apply(result("four"), &Actor::runner()).unwrap();
     service.flush();
-    assert_eq!(saved(&rig), "three");
+    assert_eq!(saved(&rig).1, "four");
     rig.ctx.saver.stop();
 }
 

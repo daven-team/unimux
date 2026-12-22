@@ -141,6 +141,14 @@ export type AskAgentResult = { ok: true; target: AskTarget; prompt: string } | {
 /** A file of a script as the consent dialog shows it: its text (only the start when `truncated`), nothing when it is no text. */
 export type ConsentFile = { path: string; text: string; bytes: number; truncated: boolean; binary: boolean };
 
+/** The message of an `output` failure whose script printed too much; any other one is an output the card cannot show. */
+export const OUTPUT_TOO_LARGE = 'the script printed more than 64 KB';
+
+/** A script of a routine or a workflow step; it needs the user's consent like the ones of the cards. */
+export type ScriptRef = { argv: string[]; projectId: string };
+/** What came of a `ScriptRef`. `message` says why it failed. */
+export type ScriptOutcomeView = { ok: boolean; fail?: RefreshFailKind; stdout: string; message?: string; atMs: number };
+
 /** The question before a script may run (`dashboard:consent`), or `done` when it no longer matters (the dialog drops it). */
 export type ConsentRequest =
   | { id: string; done: true }
@@ -174,6 +182,11 @@ export interface DashboardApi {
   get(): Promise<Dashboard>;
   /** What the user may do with a card; everything else is refused with `notOwner`. */
   userChange(change: UserChange): Promise<ApplyResult>;
+  /**
+   * Refreshes a card now. `ok` is false when nothing was started: the card or all scripts are paused, there is no refresh, it
+   * cannot run, or the user has to allow the script first (then `dashboard:consent` asks).
+   */
+  refreshNow(cardId: string): Promise<{ ok: boolean }>;
   /** Makes the prompt that asks the owner of a card to change it as `text` says; it sends nothing. */
   askAgent(cardId: string, text: string): Promise<AskAgentResult>;
   /** Answers a `dashboard:consent` question. Rejects when the consent could not be saved; the question is then still open. */
