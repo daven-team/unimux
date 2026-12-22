@@ -38,12 +38,9 @@ pub trait RoutineDeps: Send + Sync {
     /// wait for the end of that turn: [`RoutineEngine::turn_finished`] tells it.
     fn start_turn(&self, target: &RoutineTarget, prompt: String, origin: &str) -> BoxFuture<'static, Result<String, String>>;
     fn run_script(&self, script: &ScriptRef) -> BoxFuture<'static, ScriptOutcomeView>;
-    /// Tells the user why a routine did not start.
+    /// Tells the user why a routine did not start: "<name>: <reason>". A reason of the engine is a Polish message key, which
+    /// the app translates.
     fn notify(&self, text: &str);
-    /// A text of the message tables in the user's language, for [`RoutineDeps::notify`].
-    fn tr(&self, key: &str) -> String {
-        key.into()
-    }
     /// Whose usage limit counts for the target.
     fn provider_of(&self, _target: &RoutineTarget) -> Option<String> {
         None
@@ -273,7 +270,7 @@ impl RoutineEngine {
             let outcome = self.deps.run_script(script).await;
             if !outcome.ok {
                 let message = outcome.message.filter(|message| !message.trim().is_empty());
-                self.fail(job, "checkScript", &message.unwrap_or_else(|| self.deps.tr(SCRIPT_FAILED)));
+                self.fail(job, "checkScript", message.as_deref().unwrap_or(SCRIPT_FAILED));
                 return Ok(());
             }
             if !wants_a_turn(&outcome.stdout) {
