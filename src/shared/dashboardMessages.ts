@@ -27,6 +27,9 @@ export const dashboardMessages = {
   'Obraz: {alt}': ['Image: {alt}', 'Bild: {alt}', 'Imagen: {alt}', 'Image : {alt}', 'Imagem: {alt}'],
   'Obraz: {alt} (kliknij, aby otworzyć w przeglądarce)': ['Image: {alt} (click to open in the browser)', 'Bild: {alt} (klicken, um es im Browser zu öffnen)', 'Imagen: {alt} (haz clic para abrirla en el navegador)', 'Image : {alt} (cliquez pour l’ouvrir dans le navigateur)', 'Imagem: {alt} (clique para abrir no navegador)'],
   'Ta wersja unimux nie pokazuje stron HTML.': ['This version of unimux does not show HTML pages.', 'Diese Version von unimux zeigt keine HTML-Seiten an.', 'Esta versión de unimux no muestra páginas HTML.', 'Cette version d’unimux n’affiche pas les pages HTML.', 'Esta versão do unimux não mostra páginas HTML.'],
+  'Ta strona jest statyczna. Skrypty są wyłączone.': ['This page is static. Scripts are off.', 'Diese Seite ist statisch. Skripte sind aus.', 'Esta página es estática. Los scripts están desactivados.', 'Cette page est statique. Les scripts sont désactivés.', 'Esta página é estática. Os scripts estão desativados.'],
+  'Uruchom stronę': ['Run page', 'Seite ausführen', 'Ejecutar página', 'Exécuter la page', 'Executar página'],
+  'Strona działa w piaskownicy bez dostępu do unimux.': ['The page runs in a sandbox without access to unimux.', 'Die Seite läuft in einer Sandbox ohne Zugriff auf unimux.', 'La página se ejecuta en un entorno aislado sin acceso a unimux.', 'La page s’exécute dans un bac à sable sans accès à unimux.', 'A página é executada numa sandbox sem acesso ao unimux.'],
   // Asking the agent that added a card to change it.
   'Poproś agenta o zmianę': ['Ask the agent to change it', 'Den Agenten um eine Änderung bitten', 'Pedir al agente que la cambie', 'Demander à l’agent de la modifier', 'Pedir ao agente para o alterar'],
   'Co zmienić?': ['What should change?', 'Was soll sich ändern?', '¿Qué hay que cambiar?', 'Que faut-il changer ?', 'O que deve mudar?'],

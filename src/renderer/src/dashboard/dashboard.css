@@ -114,6 +114,12 @@
 /* A page: the look of every Markdown preview, a little smaller and without its own scroll. */
 .dash-tabs > .ui-tabs__tab { max-width: 240px; }
 .dash-page { display: flex; flex: none; flex-direction: column; gap: var(--space-5); width: 100%; max-width: 820px; min-width: 0; }
+.dash-page--html { flex: 1 0 auto; max-width: none; }
+.dash-html { display: flex; flex: 1 0 auto; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.dash-html-bar { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--space-4); min-width: 0; }
+.dash-html-state { min-width: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.45; }
+/* A page without colours of its own is black on white: its scheme is not the app's, so the frame is opaque. */
+.dash-html-frame { flex: 1 0 auto; box-sizing: border-box; width: 100%; min-height: 480px; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); }
 .dash-page-meta { display: flex; align-items: center; gap: var(--space-4); min-width: 0; color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.45; white-space: nowrap; }
 .markdown-preview.dash-page-text { --md-size: var(--text-md); width: 100%; min-width: 0; max-width: none; margin: 0; padding: 0; line-height: 1.6; user-select: text; }
 .dash-chart-slot { box-sizing: border-box; min-width: 0; margin: 0 0 var(--space-6); padding: var(--space-5) var(--space-6); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-card); }

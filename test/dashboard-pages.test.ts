@@ -20,6 +20,8 @@ const mc: Record<string, unknown> = {
   platform: 'win32',
   chat: { list: async () => [] },
   clipboardWrite,
+  // The `htmlPages` switch is off: no HTML page has an address.
+  dashboard: { pageUrl: async () => null },
   applyStateEdit: () => new Promise(() => undefined),
   loadSnapshot: () => new Promise(() => undefined),
   on: () => () => undefined,
@@ -27,14 +29,13 @@ const mc: Record<string, unknown> = {
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const base = '../src/renderer/src/';
-let view: any; let page: any; let markdown: any; let react: any; let server: any;
+let view: any; let page: any; let markdown: any; let react: any;
 beforeAll(async () => {
   vi.stubGlobal('mc', mc);
   document.documentElement.lang = 'en';
   const load = (path: string) => import(/* @vite-ignore */ base + path);
   [view, page, markdown] = await Promise.all([load('dashboard/DashboardView'), load('dashboard/pageMarkdown'), load('components/MarkdownPreview')]);
   react = await import('react');
-  server = await import('react-dom/server');
 }, 60000);
 
 const h = (type: unknown, props: object) => react.createElement(type, props);
@@ -135,7 +136,8 @@ describe('page tabs', () => {
 
 describe('PageView', () => {
   it('names the owner and says that an HTML page is not shown', async () => {
-    const m: string = server.renderToStaticMarkup(h(view.PageView, { page: pageOf('p1', { kind: 'html', content: '<b>raw</b>' }) }));
+    mounted = await mount(h(view.PageView, { page: pageOf('p1', { kind: 'html', content: '<b>raw</b>' }) }));
+    const m = mounted.container.innerHTML;
     expect(m).toContain('data-testid="dashboard-page-p1"');
     expect(m).toContain(en('Strona od {owner}', { owner: 'Claude Code' }));
     expect(m).toContain(en('Ta wersja unimux nie pokazuje stron HTML.'));
