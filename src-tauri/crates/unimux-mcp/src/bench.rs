@@ -15,7 +15,8 @@ use crate::host::McpTools;
 use crate::tools::ToolHost;
 
 /// The bench cells: (role, cell ID).
-pub const BENCH_CELLS: [(&str, &str); 3] = [("coordinator", "bench-lead"), ("worker", "bench-worker"), ("member", "bench-member")];
+pub const BENCH_CELLS: [(&str, &str); 3] =
+    [("coordinator", "bench-lead"), ("worker", "bench-worker"), ("member", "bench-member")];
 
 /// Characters per token of the estimate.
 pub const DIVISOR: f64 = 3.6;

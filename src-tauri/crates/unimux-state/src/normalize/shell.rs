@@ -85,7 +85,10 @@ mod tests {
     fn rail_pins_follow_the_ts_rules() {
         use serde_json::json;
         let pins = json!({"agent": {"git": false, "files": true, "projects": true, "monitor": true}, "cli": {"db": "yes", "git": false}});
-        assert_eq!(normalize_rail_pins(Some(&pins), None), Some(json!({"cli": {"git": false}, "agent": {"files": true, "git": false}})));
+        assert_eq!(
+            normalize_rail_pins(Some(&pins), None),
+            Some(json!({"cli": {"git": false}, "agent": {"files": true, "git": false}}))
+        );
         assert_eq!(normalize_rail_pins(None, Some(&json!({"monitor": true}))), Some(json!({"cli": {"monitor": true}})));
         let stale = json!({"cli": {"monitor": true, "waiting": true}});
         assert_eq!(normalize_rail_pins(Some(&stale), Some(&json!({"waiting": true}))), Some(json!({"cli": {"waiting": true}})));

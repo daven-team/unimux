@@ -464,10 +464,22 @@ mod tests {
     #[test]
     fn the_1_2_8_snippets_key_becomes_the_library_key_and_is_mirrored() {
         let p = Platform::Win32;
-        assert_eq!(normalize_overrides(Some(&json!({"snippets.toggle": "ctrl+shift+j"})), p), json!({"library.toggle": "Ctrl+Shift+J", "snippets.toggle": "Ctrl+Shift+J"}));
-        assert_eq!(normalize_overrides(Some(&json!({"snippets.toggle": "Ctrl+Shift+J", "library.toggle": "Ctrl+Shift+Y"})), p), json!({"library.toggle": "Ctrl+Shift+Y", "snippets.toggle": "Ctrl+Shift+Y"}));
-        assert_eq!(normalize_overrides(Some(&json!({"snippets.toggle": null})), p), json!({"library.toggle": null, "snippets.toggle": null}));
-        assert_eq!(normalize_overrides(Some(&json!({"library.toggle": "Ctrl+Shift+B", "snippets.toggle": "Ctrl+Shift+J"})), p), json!({}));
+        assert_eq!(
+            normalize_overrides(Some(&json!({"snippets.toggle": "ctrl+shift+j"})), p),
+            json!({"library.toggle": "Ctrl+Shift+J", "snippets.toggle": "Ctrl+Shift+J"})
+        );
+        assert_eq!(
+            normalize_overrides(Some(&json!({"snippets.toggle": "Ctrl+Shift+J", "library.toggle": "Ctrl+Shift+Y"})), p),
+            json!({"library.toggle": "Ctrl+Shift+Y", "snippets.toggle": "Ctrl+Shift+Y"})
+        );
+        assert_eq!(
+            normalize_overrides(Some(&json!({"snippets.toggle": null})), p),
+            json!({"library.toggle": null, "snippets.toggle": null})
+        );
+        assert_eq!(
+            normalize_overrides(Some(&json!({"library.toggle": "Ctrl+Shift+B", "snippets.toggle": "Ctrl+Shift+J"})), p),
+            json!({})
+        );
     }
 
     #[test]

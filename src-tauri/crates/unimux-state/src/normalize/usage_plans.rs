@@ -58,7 +58,10 @@ mod tests {
     fn usage_plans_match_the_ts_rules() {
         let v = json!({ "acct-0123456789abcdef": { "planId": "claude-max-20x", "monthlyUsd": 200.004, "currency": "USD" },
                         "acct-zz": { "monthlyUsd": 5 }, "acct-1111111111111111": {} });
-        assert_eq!(normalize_usage_plans(Some(&v)), Some(json!({ "acct-0123456789abcdef": { "planId": "claude-max-20x", "monthlyUsd": 200, "currency": "USD" } })));
+        assert_eq!(
+            normalize_usage_plans(Some(&v)),
+            Some(json!({ "acct-0123456789abcdef": { "planId": "claude-max-20x", "monthlyUsd": 200, "currency": "USD" } }))
+        );
         assert_eq!(normalize_usage_plans(Some(&json!("x"))), None);
     }
 
@@ -67,7 +70,10 @@ mod tests {
         let v = json!({ "acct-fedcba9876543210": { "monthlyUsd": -1, "planId": "Bad Id!" },
                         "acct-1111111111111111": { "monthlyUsd": 10001, "currency": "EUR" },
                         "acct-2222222222222222": { "monthlyUsd": 20.004, "planId": "claude-pro" } });
-        assert_eq!(normalize_usage_plans(Some(&v)), Some(json!({ "acct-2222222222222222": { "monthlyUsd": 20, "planId": "claude-pro" } })));
+        assert_eq!(
+            normalize_usage_plans(Some(&v)),
+            Some(json!({ "acct-2222222222222222": { "monthlyUsd": 20, "planId": "claude-pro" } }))
+        );
         for v in [json!(null), json!([]), json!({}), json!({ "acct-0123456789abcdef": {} })] {
             assert_eq!(normalize_usage_plans(Some(&v)), None);
         }

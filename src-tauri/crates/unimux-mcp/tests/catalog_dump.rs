@@ -20,7 +20,9 @@ fn catalog_dump_fixture_is_current() {
 
 #[test]
 fn variant_size_uses_the_model_facing_definition() {
-    let tools = vec![json!({ "name": "a", "description": "b", "inputSchema": { "type": "object" }, "annotations": { "readOnlyHint": true } })];
+    let tools = vec![
+        json!({ "name": "a", "description": "b", "inputSchema": { "type": "object" }, "annotations": { "readOnlyHint": true } }),
+    ];
     let s = bench::variant_size(&tools, "hi");
     assert_eq!(
         (s.tools, s.tools_chars, s.instructions_chars),
