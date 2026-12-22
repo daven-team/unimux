@@ -93,6 +93,9 @@ pub struct ExecOptions {
     /// End the tree when a stream goes over `max_output` (execFile's maxBuffer). False: the excess is drained and dropped and
     /// the program runs to its end (a git write must never be stopped half way, PLAN G1).
     pub stop_at_cap: bool,
+    /// Keep the last bytes of stderr, at most this many, and let it neither stop the program nor count as `truncated`. None:
+    /// stderr has the same cap as stdout.
+    pub stderr_tail: Option<usize>,
     pub stdin: Option<Vec<u8>>,
 }
 
@@ -104,6 +107,7 @@ impl Default for ExecOptions {
             timeout: Duration::from_secs(10),
             max_output: DEFAULT_MAX_OUTPUT,
             stop_at_cap: true,
+            stderr_tail: None,
             stdin: None,
         }
     }
@@ -265,6 +269,18 @@ fn read_capped(mut r: impl Read + Send + 'static, cap: usize, over: Arc<AtomicBo
     })
 }
 
+fn read_tail(mut r: impl Read + Send + 'static, keep: usize) -> thread::JoinHandle<Vec<u8>> {
+    thread::spawn(move || {
+        let mut out = Vec::new();
+        let mut buf = [0u8; 16 * 1024];
+        while let Ok(n @ 1..) = r.read(&mut buf) {
+            out.extend_from_slice(&buf[..n]);
+            out.drain(..out.len().saturating_sub(keep));
+        }
+        out
+    })
+}
+
 /// Runs a program to its end (or its timeout, or its output cap with `stop_at_cap`, which kill the whole tree). Blocking.
 pub fn run(program: &Program, options: &ExecOptions) -> Result<ExecOutput, ExecError> {
     let mut tree = spawn_tree(program, options)?;
@@ -278,7 +294,11 @@ pub fn run(program: &Program, options: &ExecOptions) -> Result<ExecOutput, ExecE
     }
     let over = Arc::new(AtomicBool::new(false));
     let out = read_capped(tree.child.stdout.take().expect("piped stdout"), options.max_output, over.clone());
-    let err = read_capped(tree.child.stderr.take().expect("piped stderr"), options.max_output, over.clone());
+    let stderr = tree.child.stderr.take().expect("piped stderr");
+    let err = match options.stderr_tail {
+        Some(keep) => read_tail(stderr, keep),
+        None => read_capped(stderr, options.max_output, over.clone()),
+    };
     let start = Instant::now();
     let mut timed_out = false;
     let status = loop {

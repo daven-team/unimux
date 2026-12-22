@@ -136,6 +136,7 @@ pub async fn run_call(call: ExecCall) -> bool {
         timeout: Duration::from_millis(call.timeout_ms),
         max_output: EXEC_MAX_BUFFER,
         stop_at_cap: true,
+        stderr_tail: None,
         stdin: None,
     };
     unimux_exec::run_async(program, options).await.is_ok_and(|out| out.ok())

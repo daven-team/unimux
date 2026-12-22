@@ -312,6 +312,7 @@ impl Runner {
             max_output: cap,
             // A read is stopped when it prints more than it may; a write is never stopped for its output.
             stop_at_cap: read,
+            stderr_tail: None,
             stdin: Some(options.input.clone().unwrap_or_default().into_bytes()),
         };
         let started = SystemTime::now();

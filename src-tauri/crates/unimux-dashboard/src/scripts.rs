@@ -16,7 +16,7 @@ use unimux_core::utf16::js_trim;
 use unimux_exec::{ExecOptions, Program};
 
 pub const RUN_TIMEOUT: Duration = Duration::from_secs(20);
-/// The bytes a script may write (to stdout, and to stderr) before it is stopped.
+/// The bytes a script may write to stdout before it is stopped. It may write any amount to stderr; only the end is kept.
 pub const MAX_STDOUT: usize = 65_536;
 pub const MAX_CONCURRENT: usize = 2;
 pub const START_SPACING: Duration = Duration::from_millis(500);
@@ -204,6 +204,7 @@ impl ScriptRunner {
             cwd: Some(req.cwd),
             timeout: req.timeout,
             max_output: req.max_output,
+            stderr_tail: Some(STDERR_TAIL),
             ..ExecOptions::default()
         };
         // Not `run_async`: the permit goes with the process, so a caller that stops waiting does not free its place early.
@@ -225,8 +226,8 @@ impl ScriptRunner {
                 } else {
                     None
                 };
-                let tail = &out.stderr[out.stderr.len().saturating_sub(STDERR_TAIL)..];
-                (fail, String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(tail).into_owned())
+                let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+                (fail, text(&out.stdout), text(&out.stderr))
             }
         };
         let duration_ms = start.elapsed().as_millis() as u64;
@@ -505,6 +506,14 @@ mod tests {
         let out = ScriptRunner::new(1).run(node("process.stdout.write('x'.repeat(70000))", RUN_TIMEOUT)).await;
         assert_eq!((out.ok, out.fail), (false, Some(RefreshFailKind::Output)));
         assert_eq!(out.stdout.len(), MAX_STDOUT);
+    }
+
+    #[tokio::test]
+    async fn a_script_may_write_any_amount_to_stderr() {
+        let script = "process.stderr.write('x'.repeat(300000) + 'end', () => process.stdout.write('7'))";
+        let out = ScriptRunner::new(1).run(node(script, RUN_TIMEOUT)).await;
+        assert_eq!((out.ok, out.fail, out.stdout.as_str()), (true, None, "7"));
+        assert!(out.stderr_tail.len() == STDERR_TAIL && out.stderr_tail.ends_with("xend"));
     }
 
     #[tokio::test]

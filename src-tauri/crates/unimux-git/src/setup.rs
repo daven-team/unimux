@@ -85,8 +85,15 @@ pub async fn run_plain(
         env.retain(|k, _| !k.to_string_lossy().eq_ignore_ascii_case("GIT_TERMINAL_PROMPT"));
     }
     env.insert("GIT_TERMINAL_PROMPT".into(), "0".into());
-    let options =
-        ExecOptions { env: Some(env), cwd, timeout, max_output: 1024 * 1024, stop_at_cap: false, stdin: Some(Vec::new()) };
+    let options = ExecOptions {
+        env: Some(env),
+        cwd,
+        timeout,
+        max_output: 1024 * 1024,
+        stop_at_cap: false,
+        stderr_tail: None,
+        stdin: Some(Vec::new()),
+    };
     let out = match unimux_exec::run_async(Program::Args { program, args }, options).await {
         Ok(out) => out,
         Err(error) => {

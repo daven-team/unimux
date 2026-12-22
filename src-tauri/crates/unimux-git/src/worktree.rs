@@ -261,6 +261,7 @@ impl Git {
             timeout,
             max_output: MAX_BUFFER,
             stop_at_cap: true,
+            stderr_tail: None,
             stdin: Some(Vec::new()),
         };
         let command = format!("git {}", args.join(" "));
