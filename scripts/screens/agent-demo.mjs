@@ -158,6 +158,33 @@ function writeScenario(file) {
   ] })}\n`);
 }
 
+const PAGE = 'strona-sprzedaz';
+/** A page as an agent would write it: static it shows the table, running it also draws the bars with the colours of the theme. */
+const HTML_PAGE = `<!doctype html><meta charset="utf-8"><style>
+body { margin: 0; padding: 20px; background: var(--surface-page, #14161a); color: var(--text-primary, #e8eaed); font: 13px/1.5 var(--font-ui, sans-serif); }
+table { border-collapse: collapse; } td, th { padding: 6px 14px 6px 0; border-bottom: 1px solid var(--border-subtle, #333); text-align: left; }
+.bar { height: 10px; border-radius: 3px; background: var(--chart-1, #888); }
+</style><h2>Sprzedaż według kategorii</h2><table><tr><th>Kategoria</th><th>Zamówienia</th><th>Udział</th></tr>
+<tr><td>Kuchnia</td><td>184</td><td data-share="46"></td></tr><tr><td>Biuro</td><td>121</td><td data-share="30"></td></tr><tr><td>Ogród</td><td>96</td><td data-share="24"></td></tr></table>
+<script>
+addEventListener('message', (e) => { for (const [name, value] of Object.entries(e.data?.vars ?? {})) document.documentElement.style.setProperty(name, value); });
+for (const td of document.querySelectorAll('[data-share]')) { const bar = document.createElement('div'); bar.className = 'bar'; bar.style.width = td.dataset.share * 5 + 'px'; td.append(bar); }
+</script>`;
+
+/** The dashboard of the demo: a card of every kind that shows data, one with a script that failed, and an HTML page. */
+function writeDashboard(dataDir) {
+  const own = { ownerKind: 'agent', ownerId: 'builtin:claude', projectId: 'atlas', updatedAt: Date.now() - 4 * MIN };
+  const cards = [
+    { id: 'zamowienia', title: 'Zamówienia dzisiaj', request: 'Pokaż liczbę zamówień.', size: 'small', body: { kind: 'stat', value: 128, caption: 'od północy', change: { text: '+12%', direction: 'up', tone: 'ok' }, trend: [82, 91, 88, 104, 99, 117, 128] } },
+    { id: 'testy', title: 'Testy', request: 'Pokaż stan testów.', size: 'small', body: { kind: 'stat', value: '46 z 48', progress: { value: 46, max: 48, shape: 'bar' } } },
+    { id: 'sklep', title: 'Sklep', request: 'Najważniejsze liczby sklepu.', size: 'wide', body: { kind: 'numbers', items: [{ label: 'Przychód', value: '12 480 zł', caption: 'dzisiaj' }, { label: 'Zwroty', value: 3 }, { label: 'Koszyki', value: 41 }] } },
+    { id: 'zwroty', title: 'Zwroty do sprawdzenia', request: 'Lista zwrotów.', size: 'large', refresh: { argv: ['node', 'scripts/returns.mjs'], everySeconds: 1800, parse: 'json' }, failures: 1, lastRefresh: { at: Date.now() - 6 * MIN, ok: false, kind: 'exit', message: 'exit 1' }, body: { kind: 'table', columns: ['Numer', 'Klient', 'Kwota'], rows: [['R-1041', 'Biuro Nowak', '249,00 zł'], ['R-1042', 'Sklep Zielony', '79,00 zł'], ['R-1043', 'Pracownia 12', '1 120,00 zł']] } },
+    { id: 'notatka', title: 'Na dziś', request: 'Plan dnia.', size: 'large', body: { kind: 'text', markdown: '1. Sprawdzić **zwroty**\n2. Wydać wersję 2.4\n3. Opisać zmiany w `CHANGELOG.md`' } },
+  ].map((card, position) => ({ ...own, position, ...card }));
+  mkdirSync(join(dataDir, 'dashboard'), { recursive: true });
+  writeFileSync(join(dataDir, 'dashboard', 'dashboard-v1.json'), js({ version: 1, revision: 1, cards, pages: [{ ...own, id: PAGE, title: 'Sprzedaż', kind: 'html', content: HTML_PAGE, rev: 1 }] }));
+}
+
 const AGENT = (name, description, provider, extra = '') => `---\nname: ${name}\ndescription: ${description}\n${extra}unimux:\n  provider: ${provider}\n---\n`;
 const SKILL = (name, description, body) => `---\nname: ${name}\ndescription: ${description}\n---\n\n${body}\n`;
 
@@ -179,6 +206,7 @@ export async function prepareAgentDemo(ws) {
   });
   writeFileSync(stateFile, js(state));
   writeThreads(dataDir, ws.project);
+  writeDashboard(dataDir);
 
   const agents = join(dataDir, 'agents');
   mkdirSync(agents, { recursive: true });
@@ -269,6 +297,26 @@ async function openPage(app, id, ready) {
   await sleep(800);
 }
 
+const emit = (app, event, payload) => bridgeCall(app.evaluate, 'emit', { event, args: [payload], label: 'main' });
+
+const SKILL_DIFF = `--- a/SKILL.md
++++ b/SKILL.md
+@@ -3,4 +3,5 @@
+ description: Przygotowuje wydanie: wersja, opis zmian i znacznik.
+ ---
+ 
+-1. Przeczytaj historię od ostatniego znacznika.
++1. Przeczytaj historię od ostatniego znacznika i pomiń zmiany, które dotyczą tylko testów, bo użytkownik ich nie zobaczy.
++2. Zapytaj o numer wersji.
+`;
+const RETURNS_SCRIPT = `import { open } from './lib/db.mjs';
+
+const db = open();
+const rows = await db.query('select id, client, amount from returns where checked = false order by created_at desc limit 50');
+console.log(JSON.stringify({ kind: 'table', columns: ['Numer', 'Klient', 'Kwota'], rows: rows.map((r) => [r.id, r.client, r.amount]) }));
+`;
+
+const dashboardScreen = (name, open, close) => ({ ...screen(name, open, close), name, feature: 'dashboard' });
 const screen = (name, open, close) => ({ name: `agent-${name}`, mode: 'agent', feature: 'agentMode', prepare: prepareAgentDemo, open, ...(close ? { close } : {}) });
 
 /** @type {import('./tour.d.mts').ScreenDef[]} */
@@ -295,7 +343,7 @@ export const AGENT_SCREENS = [
     await sleep(500);
   }),
   screen('chat-top', async (app) => { await startLive(app); await openThread(app, CART); await scrollTo(app, 0); await sleep(400); }),
-  screen('chat', async (app) => { await startLive(app); await openThread(app, CART); }),
+  screen('chat', async (app) => { await startLive(app); await openThread(app, CART); await scrollTo(app, 1e6); await sleep(400); }), // `chat-top` left it at its top
   screen('chat-diff', async (app) => {
     await startLive(app);
     await openThread(app, CART);
@@ -352,6 +400,37 @@ export const AGENT_SCREENS = [
   screen('mcp-servers', (app) => openPage(app, 'mcpServers', tid('mcp-servers-page'))),
   screen('settings', async (app) => { await toAgent(app); await settingsSection(app, 'agentMode'); await sleep(500); }),
   screen('settings-skills', async (app) => { await toAgent(app); await settingsSection(app, 'skills'); await sleep(500); }),
+  // The change an agent asks for, as the core sends it.
+  screen('confirm-diff', async (app) => {
+    await toAgent(app);
+    await emit(app, 'mcp:confirm', { id: 'tour-confirm', cell: 'readme-claude-coordinator', cellName: 'Claude Code', cellColor: '#d97757', actionKey: 'zmienić umiejętność {target}, której używają też inni agenci', target: 'wydanie', diff: SKILL_DIFF });
+    await app.until(`${has(tid('mcp-app-diff'))} && ${has(tid('git-diff-line'))}`, 'the diff in the question');
+    await sleep(300);
+  }, (app) => emit(app, 'mcp:confirm', { id: 'tour-confirm', done: true })),
+  dashboardScreen('consent', async (app) => {
+    await toAgent(app);
+    const files = [
+      { path: 'scripts/returns.mjs', text: RETURNS_SCRIPT, truncated: false, binary: false },
+      { path: 'scripts/lib/db.mjs', text: "export const open = () => new URL(process.env.SHOP_DB);\n", truncated: false, binary: false },
+    ].map((file) => ({ ...file, bytes: Buffer.byteLength(file.text) }));
+    await emit(app, 'dashboard:consent', { id: 'tour-consent', subject: 'card:zwroty', reason: 'changed', ownerLabel: 'Claude Code', cardId: 'zwroty', cardTitle: 'Zwroty do sprawdzenia', everySeconds: 1800, argv: ['node', 'scripts/returns.mjs', '--od', 'ostatni tydzień'], interpreter: 'C:/Program Files/nodejs/node.exe', projectRoot: 'C:/Projekty/atlas', files });
+    await app.until(`${has(tid('consent-allow'))} && !${q(tid('consent-allow'))}.disabled`, 'the question about the script');
+    await sleep(300);
+  }, (app) => emit(app, 'dashboard:consent', { id: 'tour-consent', done: true })),
+  dashboardScreen('dashboard', async (app) => {
+    await openPage(app, 'dashboard', tid('dashboard-tab-cards'));
+    await app.click(tid('dashboard-tab-cards'));
+    await sleep(500);
+  }),
+  dashboardScreen('dashboard-html', async (app) => {
+    await openPage(app, 'dashboard', tid(`dashboard-tab-${PAGE}`));
+    await app.click(tid(`dashboard-tab-${PAGE}`));
+    await app.until(`${has(tid('dashboard-page-run'))} || ${has(tid('dashboard-page-stop'))}`, 'the page');
+    if (await app.evaluate(has(tid('dashboard-page-run')))) await app.click(tid('dashboard-page-run'));
+    await app.until(`${q(tid('dashboard-page-frame'))}?.getAttribute('sandbox') === 'allow-scripts'`, 'the running page');
+    await app.parkMouse();
+    await sleep(800);
+  }),
 ];
 
 /** Agent mode in front again, nothing over it. */

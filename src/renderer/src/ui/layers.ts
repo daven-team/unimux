@@ -13,6 +13,8 @@ interface Layer {
   /** Open order: a layer opened later (or rendered inside another in the same commit) sits above. */
   order: number;
   onEscape(): void;
+  /** Whether Esc pressed in this element may close the layer (every one when absent). */
+  takesEscape?(target: EventTarget | null): boolean;
 }
 
 const layers = new Set<Layer>();
@@ -21,17 +23,17 @@ let installed = false;
 /** The press in progress: where the last `pointerdown` landed and which layer was on top at that moment. */
 let press: { target: EventTarget | null; top: Layer | null } | null = null;
 
-/** The layer Esc goes to: the one opened last. */
-function topLayer(): Layer | null {
+/** The layer opened last (of those `among` takes). */
+function topLayer(among: (layer: Layer) => boolean = () => true): Layer | null {
   let top: Layer | null = null;
-  for (const layer of layers) if (!top || layer.order > top.order) top = layer;
+  for (const layer of layers) if (among(layer) && (!top || layer.order > top.order)) top = layer;
   return top;
 }
 
 function onKeyDown(e: KeyboardEvent): void {
   if (e.key !== 'Escape' || e.isComposing || layers.size === 0) return;
   if (e.target instanceof Element && e.target.closest('[data-ui-own-escape]')) return;
-  const top = topLayer();
+  const top = topLayer((layer) => layer.takesEscape?.(e.target) !== false);
   if (!top) return;
   e.preventDefault();
   e.stopPropagation();
@@ -66,11 +68,14 @@ export interface LayerHandle {
 /**
  * Registers an overlay layer while `open`: Esc anywhere in the window then calls `onEscape` of the top layer only (a layer
  * that should not close on Esc passes a no-op, and still keeps Esc from the layers under it). `isTop()` tells whether this
- * layer is the top one right now.
+ * layer is the top one right now. `takesEscape`: which keys count, for a layer that shows up on its own while the user
+ * types elsewhere; the others go on to the layer under it, or to the element with the focus.
  */
-export function useLayer(open: boolean, onEscape: () => void): LayerHandle {
+export function useLayer(open: boolean, onEscape: () => void, takesEscape?: (target: EventTarget | null) => boolean): LayerHandle {
   const callback = useRef(onEscape);
   callback.current = onEscape;
+  const takes = useRef(takesEscape);
+  takes.current = takesEscape;
   // The order is taken while rendering, which runs parents before children: a layer rendered inside another one that opens
   // in the same commit still sits above it, although its effects run first.
   const order = useRef(0);
@@ -80,7 +85,7 @@ export function useLayer(open: boolean, onEscape: () => void): LayerHandle {
   useLayoutEffect(() => {
     if (!open) return;
     install();
-    const entry: Layer = { order: order.current || ++nextOrder, onEscape: () => callback.current() };
+    const entry: Layer = { order: order.current || ++nextOrder, onEscape: () => callback.current(), takesEscape: (target) => takes.current?.(target) !== false };
     layers.add(entry);
     layer.current = entry;
     return () => {

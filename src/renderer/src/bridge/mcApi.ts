@@ -315,7 +315,7 @@ export function createMcApi(t: McTransport): McApi {
       pin: (sessionIds) => t.send('db:pin', sessionIds),
       history: {
         list: (connectionId) => t.invoke('db:history:list', connectionId),
-        record: (connectionId, records) => t.send('db:history:record', connectionId, records),
+        record: (connectionId, records) => t.invoke('db:history:record', connectionId, records),
         star: (connectionId, id, star) => t.invoke('db:history:star', connectionId, id, star),
         clear: (connectionId, stars) => t.invoke('db:history:clear', connectionId, stars === true),
         setEnabled: (enabled) => t.invoke('db:history:enabled', enabled),

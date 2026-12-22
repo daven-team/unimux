@@ -7,7 +7,7 @@ import type { LoginTarget } from '../../../shared/accounts';
 import { swapErrorKey, swapErrorText } from '../../../shared/swapMessages';
 import { effectivePercent, removedCardKey, withoutRemovedCards, type ProviderUsage, type UsageProvider, type UsageState } from '../../../shared/usage';
 import { useI18n } from '../i18n';
-import { askChoice, setUi, toast } from '../store';
+import { askChoice, getS, setUi, toast } from '../store';
 import { useHoldBusy } from '../ui/Spinner';
 import { useUsage } from '../usage';
 import { openRailPage } from './railPins';
@@ -77,9 +77,12 @@ function setRemovedCards(removed: string[]): void {
 /** Counts the requests to show the limits (showLimits); the rail opens the card of its most critical ring on each. */
 export const useCardRequest = create<{ seq: number }>(() => ({ seq: 0 }));
 
-/** Shows the limits from outside the rail (a clicked limit warning): the Usage page, else the hover card of a ring. */
+/**
+ * Shows the limits from outside the rail (a clicked limit warning): the hover card of a ring, as the Usage page has costs
+ * but no limits. That page only when the rings are off.
+ */
 export function showLimits(): void {
-  if (!openRailPage('usage')) useCardRequest.setState(({ seq }) => ({ seq: seq + 1 }));
+  if (getS().settings.showAiUsage || !openRailPage('usage')) useCardRequest.setState(({ seq }) => ({ seq: seq + 1 }));
 }
 
 export interface AccountActions {

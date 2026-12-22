@@ -97,6 +97,14 @@ try {
     await app.evaluate(`(() => { const e = window.__mc.terminals.entries.get(${JSON.stringify(cell)}); e.term.focus(); return document.activeElement === e.term.textarea; })()`);
     await sleep(300);
     await enter(cell);
+    if (pace === 'burst') {
+      // One run that does not count: it matches a line of the spaced pace, so the suggestions of the SSH cell show for the
+      // first time, and the GPU process compiles their shaders for about 100 ms. A real profile has them in its cache, a
+      // scratch one never does.
+      for (const ch of letters.slice(0, 6)) { await typeKey(ch); await sleep(25); }
+      await sleep(1000);
+      await enter(cell);
+    }
     await app.evaluate(`window.__latency.done = [], true`);
     let typed = 0;
     let count = 0;

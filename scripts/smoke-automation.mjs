@@ -162,7 +162,10 @@ try {
   await call(coordinator, 'save_preset', { name: 'Review team', cells: [{ profileId: 'codex', role: 'worker', prompt: 'Review changes' }] });
   assert.equal((await call(coordinator, 'snippets')).snippets[0].name, 'Review checklist');
   assert.equal((await call(backend, 'wait_for', { timeoutSec: 1 })).event, 'timeout');
-  assert.equal((await backend.listTools()).tools.some((tool) => tool.name === 'create_grid'), false);
+  // A worker lists the grid tools of the app like every cell, but none that lead the team.
+  const workerTools = (await backend.listTools()).tools.map((tool) => tool.name);
+  assert.ok(workerTools.includes('update_task'));
+  assert.deepEqual(workerTools.filter((name) => ['create_task', 'get_tasks', 'save_preset'].includes(name)), []);
   // The done group may start collapsed while tasks are open.
   await evaluate(`document.querySelectorAll(${js(`${tidStart('team-group-toggle-')}[aria-expanded="false"]`)}).forEach((b) => b.click())`);
   await until(() => evaluate(`!!Array.from(document.querySelectorAll(${js(tidStart('team-task-'))})).find(b => b.textContent.includes("Backend"))`), 'task rows');
@@ -210,7 +213,12 @@ try {
   }, 'durable state save');
   await call(coordinator, 'update_grid', { gridId: created.gridId, name: 'Finished review', color: '#a78bfa' });
   assert.equal((await snapshot()).state.projects[0].tabs.find(t => t.id === created.gridId).color, '#a78bfa');
-  await call(coordinator, 'close_grid', { gridId: created.gridId, cancelTasks: true });
+  // Agents run in it, so the user is asked first (1.2.8).
+  const closed = call(coordinator, 'close_grid', { gridId: created.gridId, cancelTasks: true });
+  await until(() => evaluate(`document.querySelector(${js(tid('dialog-mcp-app'))})?.textContent.includes('Finished review')`), 'question about the running grid');
+  assert.ok((await snapshot()).state.projects[0].tabs.some((t) => t.id === created.gridId));
+  await evaluate(`document.querySelector(${js(tid('dialog-mcp-app-allow'))}).click()`);
+  await closed;
   assert.ok((await snapshot()).state.projects[0].archive.some(t => t.id === created.gridId));
   // The common dropdown opens as a styled listbox, supports keyboard selection and restores focus.
   await evaluate('window.__mc.useStore.setState(st => ({ ui: { ...st.ui, automationOpen: false, settingsTabOpen: true, settingsActive: true } }))');

@@ -286,7 +286,8 @@ export const SCREENS = [
     name: 'db-connection', mode: 'cli',
     async open(app) {
       await openPanel(app, 'db');
-      await app.until(`!!${dbRow('atlas (production)')}`, 'production connection');
+      // By its id: the row may be below the drawn part of the tree when the Redis keys above it are open.
+      await app.until(`!!${connectionId('atlas (production)')}`, 'production connection');
       await setUi(app, `{ modal: { kind: 'dbConnection', connectionId: ${connectionId('atlas (production)')} } }`);
       await app.until(has(tid('dialog-db-connection')), 'connection form');
     },

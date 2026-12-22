@@ -307,7 +307,7 @@ describe('Tauri transport', () => {
 describe('generated IPC contract', () => {
   it('has the size of the 1.1.4 api.d.ts and matches the committed files (drift check)', () => {
     const contract = buildContract();
-    expect(contract.summary).toMatchObject({ methods: 346, invokeMethods: 297, sendMethods: 46, syncMembers: 3, channels: 313, invokeChannels: 267, sendChannels: 46, events: 64 });
+    expect(contract.summary).toMatchObject({ methods: 346, invokeMethods: 298, sendMethods: 45, syncMembers: 3, channels: 313, invokeChannels: 268, sendChannels: 45, events: 64 });
     expect(readFileSync('src-tauri/gen/ipc-contract.json', 'utf8')).toBe(contractText(contract));
     expect(readFileSync('src/renderer/src/bridge/contract.gen.ts', 'utf8')).toBe(contractTs(contract));
   });

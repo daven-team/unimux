@@ -62,6 +62,8 @@ export type PopoverProps = CommonProps & {
   placement?: Placement;
   /** Names the popover for screen readers; it is then a non-modal `role="dialog"`. */
   ariaLabel?: string;
+  /** It came up on its own: Esc closes it only with the focus in it or nowhere, else the key is for what the user types in. */
+  passive?: boolean;
   /** Gallery only: drawn in place, without the portal, positioning, outside press or Esc layer. */
   inline?: boolean;
   /** The panel's id (a hover card's trigger points at it with aria-describedby). */
@@ -78,12 +80,12 @@ type Position = { x: number; y: number; placement: Placement };
  * A floating panel next to an anchor, on the popover surface. It flips and stays inside the window, follows the anchor on
  * resize and scroll, and a press outside it (when nothing is open above it) or Esc calls `onClose`. Focus is not moved.
  */
-export function Popover({ open, anchor, onClose, placement = 'bottom-start', ariaLabel, inline = false, id, onPointerEnter, onPointerLeave, children, testId, className }: PopoverProps) {
+export function Popover({ open, anchor, onClose, placement = 'bottom-start', ariaLabel, passive = false, inline = false, id, onPointerEnter, onPointerLeave, children, testId, className }: PopoverProps) {
   const panel = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
   const live = open && !inline;
-  const layer = useLayer(live, onClose);
+  const layer = useLayer(live, onClose, passive ? (target) => target === document.body || (target instanceof Node && !!panel.current?.contains(target)) : undefined);
   // Inside a dialog the popover renders into the dialog panel (see usePortalHost), else into the body.
   const host = usePortalHost();
   const [position, setPosition] = useState<Position | null>(null);

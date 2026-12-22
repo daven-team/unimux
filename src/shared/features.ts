@@ -16,5 +16,5 @@ export const FEATURE_DEFAULTS: FeatureFlags = {
   usageLedger: true,
   dashboard: true,
   library: true,
-  htmlPages: false,
+  htmlPages: true,
 };

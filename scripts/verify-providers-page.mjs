@@ -118,6 +118,8 @@ async function run() {
     },
   });
   page = await connectPage(port, { timeoutMs: 60000 });
+  // An off-screen window never has the focus, and without it leaving a field sends no blur, which is what saves it.
+  await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
 
   step = 'provider list';
   await present('titlebar-settings');

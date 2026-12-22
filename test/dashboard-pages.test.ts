@@ -20,7 +20,7 @@ const mc: Record<string, unknown> = {
   platform: 'win32',
   chat: { list: async () => [] },
   clipboardWrite,
-  // The `htmlPages` switch is off: no HTML page has an address.
+  // As with the `htmlPages` switch off: no HTML page has an address.
   dashboard: { pageUrl: async () => null },
   applyStateEdit: () => new Promise(() => undefined),
   loadSnapshot: () => new Promise(() => undefined),

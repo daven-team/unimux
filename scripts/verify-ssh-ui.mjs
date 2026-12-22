@@ -8,6 +8,7 @@ import ssh2 from 'ssh2';
 import { join } from 'node:path';
 import { connected, connectWithPassword, LANGUAGE, launchApp, sleep, scratchRoot, sshState, startTestServer, testHost, writeKnownHost, writeState } from './ssh-ui-lib.mjs';
 import { removeScratch } from './app-env.mjs';
+import { tid } from './testids.mjs';
 
 /** Expression: the xterm buffer text of every cell of the active tab, in cell order (what the terminal really shows, not a screenshot). */
 const CELL_BUFFERS = `(() => { const s = window.__mc.useStore.getState().s; const p = s.projects.find((x) => x.id === s.activeProjectId); const t = p.tabs.find((x) => x.id === p.activeTabId);
@@ -103,7 +104,7 @@ const PARTS = {
       const app = await launchApp(root);
       try {
         const palette = async (title) => {
-          await app.click('button[aria-label="Szukaj wszędzie"]'); // the title bar button that opens the palette
+          await app.click(tid('titlebar-search')); // the title bar button that opens the palette
           await app.until(`!!document.querySelector('[data-testid="palette-input"]')`, 'palette');
           await app.setValue('[data-testid="palette-input"]', title);
           await app.until(`document.querySelector('[data-testid="palette-item"] [role="option"][aria-selected="true"] [data-testid="palette-item-title"]')?.textContent === ${JSON.stringify(title)}`, `palette entry ${title}`);
@@ -194,7 +195,7 @@ const PARTS = {
       try {
         const A = '[data-testid="ssh-detail"]';
         for (const title of ['SSH: nowy klucz', 'SSH: nowy host']) {
-          await app.click('button[aria-label="Szukaj wszędzie"]');
+          await app.click(tid('titlebar-search'));
           await app.until(`!!document.querySelector('[data-testid="palette-input"]')`, 'palette');
           await app.setValue('[data-testid="palette-input"]', title);
           await app.until(`document.querySelector('[data-testid="palette-item"] [role="option"][aria-selected="true"] [data-testid="palette-item-title"]')?.textContent === ${JSON.stringify(title)}`, `palette entry ${title}`);
@@ -580,8 +581,8 @@ const PARTS = {
         await editHost(app, 'web-1');
         await app.until(`document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-detail-title"]')?.textContent === 'web-1'`, 'host details in the narrow window');
         if (await app.evaluate(`(() => { const m = document.querySelector('[data-testid="ssh-view-main"]'); return m.scrollWidth > m.clientWidth + 1; })()`)) throw new Error('the host column overflows in a narrow window');
-        // Narrow: the search has its own line, the buttons sit under it; the Snippets panel is open next to the pane.
-        const layout = await app.evaluate(`(() => { const s = document.querySelector('[data-testid="ssh-view-head"] [data-testid="ssh-search"]').getBoundingClientRect(); const b = document.querySelector('[data-testid="ssh-view-head"] [data-testid="ssh-view-actions"] button').getBoundingClientRect(); return [b.top >= s.bottom, /snippety/i.test(document.body.innerText), Math.round(document.querySelector('[data-testid="ssh-detail"]').getBoundingClientRect().width)]; })()`);
+        // Narrow: the search has its own line, the buttons sit under it; the Library column is open next to the pane.
+        const layout = await app.evaluate(`(() => { const s = document.querySelector('[data-testid="ssh-view-head"] [data-testid="ssh-search"]').getBoundingClientRect(); const b = document.querySelector('[data-testid="ssh-view-head"] [data-testid="ssh-view-actions"] button').getBoundingClientRect(); return [b.top >= s.bottom, document.querySelector('[data-testid="library-panel"]')?.getBoundingClientRect().width > 0, Math.round(document.querySelector('[data-testid="ssh-detail"]').getBoundingClientRect().width)]; })()`);
         if (!layout[0] || !layout[1] || layout[2] < 260) throw new Error(`narrow layout: ${JSON.stringify(layout)}`);
         await shot('narrow');
         await app.screenshot('092-final-narrow.png');
@@ -605,7 +606,7 @@ const PARTS = {
       writeState(root, state);
       const app = await launchApp(root);
       try {
-        await app.click('button[aria-label="Szukaj wszędzie"]');
+        await app.click(tid('titlebar-search'));
         await app.setValue('[data-testid="palette-input"]', 'SSH lab x3');
         await app.press('Enter');
         await app.until(`document.querySelectorAll('[data-testid^="cell-"][data-cell-id] [data-testid="ssh-fingerprint"]').length === 3`, 'one shared host key card in three cells');
@@ -878,7 +879,7 @@ const PARTS = {
         await app.until(`${CELL_BUFFERS}[0].includes('keep-auto')`, 'marker in the connected cell');
         await app.evaluate(`window.mc.killCell(${JSON.stringify(manualCell)}), true`);
         await app.until(cellIs(manualCell, 'ended'), 'manual cell ended');
-        await app.click('button[aria-label="Szukaj wszędzie"]');
+        await app.click(tid('titlebar-search'));
         await app.until(`!!document.querySelector('[data-testid="palette-input"]')`, 'palette');
         await app.setValue('[data-testid="palette-input"]', 'SSH: połącz ponownie wszystkie');
         await app.until(`document.querySelector('[data-testid="palette-item"] [role="option"][aria-selected="true"] [data-testid="palette-item-title"]')?.textContent === 'SSH: połącz ponownie wszystkie'`, 'palette entry');

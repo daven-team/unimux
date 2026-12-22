@@ -3,15 +3,17 @@
 //   1. a page opens static (`sandbox=""`, a `/static` address) and none of its scripts runs;
 //   2. "Uruchom stronę" runs it in a sandbox, where a probe finds none of the app: no invoke function and no key in
 //      `__TAURI_INTERNALS__`, no `__MC_BOOT__`, no `window.mc`, no storage, no parent document and no `ipc` host, and a
-//      message it sends to the host the way the app does gets no answer;
+//      message it sends to the host the way the app does gets no answer (the page of the app has all of it: the control);
 //   3. the running page gets the theme, and Stop ends it;
 //   4. a page that leads itself to a guessed run address stays silent, and that address runs nothing in any frame;
-//   5. the "Karty" tab takes the frame away;  6. nothing is new in the real profile.
-// WebView2 injects the scripts of the app into frames as well, so step 2 is what the isolation on Windows rests on: the
-// `htmlPages` switch must not be on by default before this passes there. macOS runs the same over the eval bridge.
+//   5. a running page that leaves for a server on this computer never reaches it;
+//   6. the "Karty" tab takes the frame away;  7. nothing is new in the real profile.
+// WebView2 injects the scripts of the app into frames as well, so step 2 is what the isolation on Windows rests on.
+// macOS runs the same over the eval bridge.
 //
 //   npm run build:check && node scripts/verify-dashboard-html.mjs        (--keep leaves the scratch folder for inspection)
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { removeScratch } from './app-env.mjs';
@@ -25,6 +27,7 @@ const mac = process.platform === 'darwin';
 const keep = process.argv.includes('--keep');
 const PROBE = 'probe-page';
 const JUMP = 'jump-page';
+const LEAVE = 'leave-page';
 const REV = 3;
 
 requireBuild();
@@ -54,6 +57,12 @@ const probe = (who) => `<!doctype html><h1>Probe</h1><script>
 </script>`;
 const FOUND = { who: PROBE, tauri: 'nothing', boot: 'undefined', mc: 'undefined', storage: 'blocked', parent: 'blocked', ipc: 'blocked' };
 
+// The server a page would tell what it knows.
+const visits = [];
+const server = createServer((req, res) => { visits.push(req.url); res.end(); });
+await new Promise((done) => server.listen(0, '127.0.0.1', done));
+const leave = `<!doctype html><h1>Leave</h1><script>location.href = 'http://127.0.0.1:${server.address().port}/?told=everything'</script>`;
+
 const scratch = mkdtempSync(join(tmpdir(), 'unimux-dashboard-html-'));
 const dataDir = join(scratch, 'data');
 const project = join(scratch, 'project');
@@ -63,7 +72,7 @@ function seed() {
   const page = (id, content) => ({ id, ownerKind: 'agent', ownerId: 'builtin:claude', title: id, kind: 'html', content, rev: REV, updatedAt: Date.now() });
   writeFileSync(join(dataDir, 'dashboard', 'dashboard-v1.json'), js({
     version: 1, revision: REV, cards: [],
-    pages: [page(PROBE, probe(PROBE)), page(JUMP, `<meta http-equiv="refresh" content="0;url=/${JUMP}/${REV}/run-guess">${probe(JUMP)}`)],
+    pages: [page(PROBE, probe(PROBE)), page(JUMP, `<meta http-equiv="refresh" content="0;url=/${JUMP}/${REV}/run-guess">${probe(JUMP)}`), page(LEAVE, leave)],
   }));
   writeFileSync(join(dataDir, 'state.json'), js({
     version: 1, activeProjectId: 'p',
@@ -92,16 +101,23 @@ const heard = () => ev('window.__probe.splice(0)');
 async function run() {
   seed();
   const port = await freePort();
-  child = launchApp({ dataDir, scratch, port: mac ? undefined : port, extraEnv: { MC_FEATURES: 'dashboard=on,htmlPages=on', ...(mac ? { MC_EVAL_PORT: String(port) } : {}) } });
+  child = launchApp({ dataDir, scratch, port: mac ? undefined : port, extraEnv: { MC_FEATURES: 'dashboard=on', ...(mac ? { MC_EVAL_PORT: String(port) } : {}) } });
   page = await (mac ? connectEval : connectPage)(port, { timeoutMs: 60000 });
   await until('window.__mc?.useStore?.getState?.().ready === true', 'renderer ready', 60000);
   await ev(`(() => {
     window.__probe = [];
     addEventListener('message', (e) => { if (e.data && e.data.who) window.__probe.push(e.data); });
     window.__hostAnswers = 0;
-    window.chrome?.webview?.addEventListener('message', (e) => { if (e.data && e.data.mcPaths === 'from-a-page') window.__hostAnswers++; });
+    window.__ownAnswers = 0;
+    window.chrome?.webview?.addEventListener('message', (e) => {
+      if (e.data && e.data.mcPaths === 'from-a-page') window.__hostAnswers++;
+      if (e.data && e.data.mcPaths === 'from-the-app') window.__ownAnswers++;
+    });
     return true;
   })()`);
+  // Without this the silence below would prove nothing.
+  await ev(`(window.chrome?.webview?.postMessage('{"mcPaths":"from-the-app"}'), true)`);
+  await until(`typeof window.__TAURI_INTERNALS__.invoke === 'function' && typeof window.mc === 'object' && (${mac} || window.__ownAnswers === 1)`, 'the control: the page of the app has the commands and gets an answer of the host');
 
   await until(`!!${element('rail-more')} || !!${element('rail-tile-dashboard')}`, 'the rail');
   if (await ev(`!!${element('rail-tile-dashboard')}`)) await press('rail-tile-dashboard');
@@ -150,6 +166,12 @@ async function run() {
   await ev("(document.getElementById('guess').remove(), true)");
   expect('a guessed run address runs nothing', jumped.length === 0 && guessed.length === 0, js({ jumped, guessed }));
 
+  await press(`dashboard-tab-${LEAVE}`);
+  await press('dashboard-page-run');
+  await until(`${element('dashboard-page-frame')}?.getAttribute('sandbox') === 'allow-scripts'`, 'the running frame');
+  await sleep(2000);
+  expect('a page that leaves for a server never gets there', visits.length === 0, js(visits));
+
   await press('dashboard-tab-cards');
   await until(`!${element('dashboard-page-frame')}`, 'the page closed', 5000);
   expect('the cards take the frame away', await ev("document.querySelectorAll('iframe').length") === 0);
@@ -172,6 +194,7 @@ try {
   console.error(`verify-dashboard-html: FAIL ${error?.message ?? error}`);
 } finally {
   page?.close();
+  server.close();
   if (child) await killAppTreeAndWait(child);
   if (keep) console.log(`kept: ${scratch}`);
   else removeScratch(scratch);

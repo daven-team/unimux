@@ -43,7 +43,7 @@ impl FeatureId {
 }
 
 /// The default of each switch, indexed by `FeatureId as usize`.
-pub const DEFAULTS: [bool; 6] = [true, true, true, true, true, false];
+pub const DEFAULTS: [bool; 6] = [true; 6];
 
 /// The resolved switches of one run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,14 +135,18 @@ mod tests {
     fn all_on_for_release() {
         let f = Features::defaults();
         let off: Vec<&str> = FeatureId::ALL.iter().filter(|id| !f.on(**id)).map(|id| id.as_str()).collect();
-        // Off until the isolation of its pages is proven in the real app on Windows (scripts/verify-dashboard-html.mjs). The
-        // release needs this list to be empty.
-        assert_eq!(off, ["htmlPages"], "switched off at release");
+        assert!(off.is_empty(), "switched off at release: {off:?}");
     }
 
     #[test]
     fn library_is_on_by_default() {
         assert!(Features::defaults().on(FeatureId::Library));
+    }
+
+    /// Their isolation is checked in the real app by scripts/verify-dashboard-html.mjs.
+    #[test]
+    fn html_pages_are_on_by_default() {
+        assert!(Features::defaults().on(FeatureId::HtmlPages));
     }
 
     #[test]

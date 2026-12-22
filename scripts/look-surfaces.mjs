@@ -1719,7 +1719,7 @@ export const SURFACES = [
       await page.evaluate(`(${DETACHED_WINDOWS}.forEach((w) => window.__mc.detach.requestAttach(w.id)), true)`);
       await waitFor(page, `${DETACHED_WINDOWS}.length === 0`, 20000, 'the tab back in the main window');
       await waitFor(page, `(() => {
-        const files = window.__mc.useFileStore.getState().documents;
+        const files = window.__mc.useFileStore.getState().documents.filter((d) => !d.db); // a table tab of an earlier surface has unsaved edits and would ask
         if (!files.length) return false;
         return Promise.all(files.map((d) => window.__mc.files.closeFile(d.id))).then((closed) => closed.every(Boolean));
       })()`, 20000, 'the file closed');

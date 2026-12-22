@@ -9,8 +9,10 @@ import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { removeScratch } from './app-env.mjs';
+import { appVersion } from './real-app.mjs';
 import { connectPage, freePort, killTree, launchApp, readText, realProfileMarkers, sleep, waitExit, waitFor } from './tauri-app.mjs';
 
+const VERSION = appVersion();
 const keep = process.argv.includes('--keep');
 const results = [];
 const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? `: ${detail}` : ''}`); };
@@ -64,8 +66,8 @@ try {
 
   const init = await post(url, token, { jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'm1', version: '1' } } });
   const initBody = JSON.parse(init.text);
-  check('stateless initialize: JSON, no session, serverInfo unimux 1.2.0', init.status === 200 && init.type === 'application/json' && !init.session
-    && initBody.result?.serverInfo?.name === 'unimux' && initBody.result?.serverInfo?.version === '1.2.0', init.text.slice(0, 200));
+  check(`stateless initialize: JSON, no session, serverInfo unimux ${VERSION}`, init.status === 200 && init.type === 'application/json' && !init.session
+    && initBody.result?.serverInfo?.name === 'unimux' && initBody.result?.serverInfo?.version === VERSION, init.text.slice(0, 200));
   const list = await post(url, token, { jsonrpc: '2.0', id: 1, method: 'tools/list' });
   check('tools/list answers (a cell without a role in the state: empty list, as 1.1.4)', list.status === 200 && list.text === '{"result":{"tools":[]},"jsonrpc":"2.0","id":1}', list.text);
   const seen = await waitFor(page, `window.__mcpPushes.find((i) => i.connectedCellIds?.includes('cell-m1'))`, 3000, 'connected push').catch(() => null);

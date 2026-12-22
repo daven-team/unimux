@@ -120,7 +120,7 @@ export function searchHistory(entries: readonly DbHistoryItem[], query: string, 
 export interface DbHistoryApi {
   list(connectionId: string): Promise<DbHistoryState>;
   /** Records the statements of a run (ignored while the history is off). */
-  record(connectionId: string, records: DbHistoryRecord[]): void;
+  record(connectionId: string, records: DbHistoryRecord[]): Promise<void>;
   star(connectionId: string, id: string, star: boolean): Promise<{ ok: boolean }>;
   /** Clears a connection's history (favourites stay unless `stars`). */
   clear(connectionId: string, stars?: boolean): Promise<{ ok: boolean }>;

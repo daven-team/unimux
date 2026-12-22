@@ -23,6 +23,8 @@ async function startRedis() {
 let passed = 0;
 const check = (cond, label) => { if (!cond) throw new Error(`FAILED: ${label}`); passed++; console.log(`ok - ${label}`); };
 const j = JSON.stringify;
+/** A row of the key tree: the first page of the seed may have only the folder of `item:*`. */
+const KEY_ROW = ':is([data-testid^="redis-key-"], [data-testid^="redis-folder-"])';
 
 const root = scratchRoot('redis-ui');
 const redis = await startRedis();
@@ -83,7 +85,7 @@ try {
 
   // ── key browser ──
   await openPalette('Redis', 'Otwórz przeglądarkę Redis: local redis');
-  await until(`!!document.querySelector('[data-testid="redis-browser"] [data-testid^="redis-key-"]')`, 'key browser connected with keys', 30000);
+  await until(`!!document.querySelector('[data-testid="redis-browser"] ${KEY_ROW}')`, 'key browser connected with keys', 30000);
   check((await textOf('[data-testid="workspace-tabs"] [data-testid^="workspace-tab-"][data-db-kind="redis"]')).includes('local redis'), 'the key browser opens as a tab of the top strip with the connection name');
   await until(`(document.querySelector('[data-testid="redis-db-select"]')?.textContent ?? '').includes('DB 0')`, 'db switcher');
   check((await textOf('[data-testid="redis-db-select"]')).includes('DB 0'), 'the DB switcher shows DB 0');
@@ -256,7 +258,7 @@ try {
   await until(`!(${browserTab})`, 'tab closed after save');
   check(true, 'Save on the close question writes the value and closes the tab');
   await openPalette('Redis', 'Otwórz przeglądarkę Redis: local redis');
-  await until(`!!document.querySelector('[data-testid="redis-browser"] [data-testid^="redis-key-"]')`, 'key browser again', 30000);
+  await until(`!!document.querySelector('[data-testid="redis-browser"] ${KEY_ROW}')`, 'key browser again', 30000);
   await click('[data-testid="redis-keys-pane"] [data-testid="redis-seg"] button', 'Lista');
 
   // ── binary string ──
@@ -435,7 +437,7 @@ try {
   await shot('login');
   await setValue('[data-testid="redis-card"] input[type=password]', ssh.password);
   await submit('[data-testid="redis-card"] form');
-  await until(`!!document.querySelector('[data-testid="redis-browser"] [data-testid^="redis-key-"]')`, 'tunnel connected', 30000);
+  await until(`!!document.querySelector('[data-testid="redis-browser"] ${KEY_ROW}')`, 'tunnel connected', 30000);
   check(await evaluate(`[...document.querySelectorAll('[data-testid="redis-chip"]')].some((e) => e.textContent.includes('tylko do odczytu'))`), 'the tunnel connection shows read-only');
   check(await count('[data-testid="redis-new-key"]') === 0 && await count('[data-testid="redis-delete-selected"]') === 0 && await count('[data-testid="redis-row-check"]') === 0, 'no "new key", selection or delete controls on a read-only connection');
   await openKey('user:1');
