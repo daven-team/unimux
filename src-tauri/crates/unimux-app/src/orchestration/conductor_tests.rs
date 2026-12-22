@@ -83,12 +83,15 @@ impl AutomationDeps for TeamDeps {
     }
 }
 
+/// The thread, the key and its params.
+type Notice = (ThreadId, String, BTreeMap<String, String>);
+
 struct FakePorts {
     channel: ConductorChannel,
     threads: Arc<Threads>,
     service: Arc<AutomationService>,
     lead_turns: Mutex<Vec<String>>,
-    notices: Mutex<Vec<(ThreadId, String, BTreeMap<String, String>)>>,
+    notices: Mutex<Vec<Notice>>,
     /// Members that cannot start.
     broken: Mutex<Vec<String>>,
     /// Members whose thread does nothing any more, and why.

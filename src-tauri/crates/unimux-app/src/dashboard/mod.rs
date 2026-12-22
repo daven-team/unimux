@@ -46,7 +46,7 @@ pub enum SetRefreshOutcome {
 
 /// What a refresh put on a card needs next.
 enum PutRefresh {
-    Ask(ConsentSubject),
+    Ask(Box<ConsentSubject>),
     Settled(SetRefreshOutcome),
 }
 
@@ -172,7 +172,7 @@ impl DashboardService {
             }),
         };
         let question = match question.await.map_err(|_| closing())?? {
-            PutRefresh::Ask(question) => question,
+            PutRefresh::Ask(question) => *question,
             PutRefresh::Settled(outcome) => return Ok(outcome),
         };
         Ok(match self.consents.ask(question, Some(wait)).await {
@@ -205,13 +205,13 @@ impl DashboardService {
         if self.consents.consents().hash_of(&subject).as_ref() == Some(&script.hash) {
             return Ok(PutRefresh::Settled(SetRefreshOutcome::Allowed));
         }
-        Ok(PutRefresh::Ask(ConsentSubject {
+        Ok(PutRefresh::Ask(Box::new(ConsentSubject {
             subject,
             changed: before.is_some_and(|hash| hash != script.hash),
             owner_label: actor::owner_label(&ctx, card.owner_kind, &card.owner_id),
             card: Some(ConsentCard { id: card.id, title: card.title, every_seconds: spec.every_seconds }),
             script,
-        }))
+        })))
     }
 
     /// The user's answer to a question; see [`ConsentAsker::answer`].

@@ -420,7 +420,7 @@ mod tests {
         };
         let queue = async |t: &ChatThread| {
             let queued = |e: ThreadEvent| if let ThreadEvent::QueueChanged { items } = e { Some(items) } else { None };
-            let items = log_of(&h, &t.id).await.into_iter().filter_map(queued).last().unwrap_or_default();
+            let items = log_of(&h, &t.id).await.into_iter().rev().find_map(queued).unwrap_or_default();
             items.into_iter().map(|m| m.text).collect::<Vec<_>>()
         };
         // The session starts, then the turn runs, with one more task behind it.
