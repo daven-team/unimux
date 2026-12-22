@@ -9,10 +9,10 @@ import { usePendingApprovals } from './threadStore';
 import './cards/cards.css';
 import './cards/requests.css';
 
-/** Whether the user works in a field or a dialog that is not the composer. */
-function isBusyElsewhere(): boolean {
+/** Whether a menu, a list, a button, another card or any other element but the composer holds the focus: its next Enter must stay its own. */
+function isFocusElsewhere(): boolean {
   const active = document.activeElement;
-  return active !== composerField() && !!active?.closest('input, textarea, select, [contenteditable], [aria-modal="true"]');
+  return active !== null && active !== document.body && active !== composerField();
 }
 
 export function PendingApprovals({ threadId }: { threadId: string }): JSX.Element {
@@ -23,7 +23,7 @@ export function PendingApprovals({ threadId }: { threadId: string }): JSX.Elemen
 
   useEffect(() => {
     const card = box.current?.querySelector<HTMLElement>('.chat-request');
-    if (!card || isBusyElsewhere()) return;
+    if (!card || isFocusElsewhere()) return;
     // Agent mode stays mounted while it is hidden.
     if (shouldFocusApproval({ visible: card.clientHeight > 0, composerText: composerField()?.value ?? '' })) card.focus();
   }, [first]);

@@ -144,6 +144,32 @@ describe('pending approval cards', () => {
     search.remove();
   });
 
+  it('leaves the focus with an open menu and with a focused button', async () => {
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    menu.tabIndex = -1;
+    for (const [i, el] of [menu, document.createElement('button')].entries()) {
+      document.body.appendChild(el);
+      el.focus();
+      await ask({ requestId: `r${i}` });
+      expect(document.activeElement).toBe(el);
+      await done(`r${i}`, 'deny');
+      el.remove();
+    }
+  });
+
+  it('leaves the focus on a button of the second card when the first one is settled', async () => {
+    await ask();
+    await ask({ requestId: 'r2' });
+    const deny = card('r2').querySelector<HTMLElement>('[data-testid="approval-option-no"]')!;
+    deny.focus();
+    await done('r1', 'deny', 'timeout');
+    expect(card()).toBeNull();
+    expect(document.activeElement).toBe(deny);
+    await press(deny, 'Enter');
+    expect(respond).not.toHaveBeenCalled();
+  });
+
   it('gives keys pressed on a button to that button, and typed text to the composer', async () => {
     await ask();
     q('approval-option-no').focus();
