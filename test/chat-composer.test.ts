@@ -130,7 +130,7 @@ async function show(id: string): Promise<void> {
 }
 beforeEach(async () => {
   for (const f of [send, setQueue, interrupt]) f.mockReset().mockResolvedValue({ ok: true });
-  onFirstSend.mockReset().mockResolvedValue(undefined);
+  onFirstSend.mockReset().mockResolvedValue('new');
   branches.mockReset().mockResolvedValue({ ok: true, data: [{ name: 'feature', current: true, remote: false }] });
   await show(`c${++threads}`);
   mounted = await mount(element({ threadId }));
@@ -298,7 +298,7 @@ describe('queue', () => {
     expect(q('chat-queue')).toBeNull();
     await queued('a', 'b', 'c');
     expect(q('chat-queue').textContent).toContain('Queued (3)');
-    expect(q('chat-queue-send-a')).toBeNull(); // nothing to steer
+    expect(q('chat-queue-send-a')).toBeNull(); // not known to steer
     expect(await axeViolations(mounted.container)).toEqual([]);
     await click(q('chat-queue-up-c'));
     await click(q('chat-queue-up-c')); // before the service reports the first move
@@ -329,6 +329,23 @@ describe('queue', () => {
     await queued('x');
     await act(async () => answer({ ok: false, code: 'failed' }));
     expect(setQueue).toHaveBeenLastCalledWith(threadId, [message('a'), message('x')]);
+  });
+
+  it('sends one now from the queue that a failed start left', async () => {
+    await work();
+    await push({ type: 'turnEnded', turnId: `${threadId}:1`, status: { status: 'completed' }, durationMs: 1 });
+    await queued('a');
+    await click(q('chat-queue-send-a'));
+    expect(setQueue).toHaveBeenLastCalledWith(threadId, []);
+    expect(send).toHaveBeenLastCalledWith(threadId, input('A'), 'queue');
+    // The service puts what is sent behind the others and starts with the head.
+    await queued('a', 'b', 'c');
+    send.mockResolvedValueOnce({ ok: false, code: 'failed' });
+    await click(q('chat-queue-send-b'));
+    expect(setQueue).toHaveBeenNthCalledWith(2, threadId, [message('b'), message('a')]);
+    expect(send).toHaveBeenLastCalledWith(threadId, input('C'), 'queue');
+    expect(setQueue).toHaveBeenCalledTimes(3);
+    expect(setQueue.mock.lastCall![1].at(-1)).toEqual(message('c'));
   });
 
   it('shows the queue as it is when a change is refused', async () => {
@@ -375,8 +392,8 @@ describe('composer of a draft', () => {
   const draft = { agentRef: 'builtin:claude', projectId: 'p', model: null, permission: 'ask' };
 
   it('starts the thread once and keeps the message until it started', async () => {
-    let started = () => {};
-    onFirstSend.mockReturnValueOnce(new Promise<void>((resolve) => { started = resolve; }));
+    let started = (_: string) => {};
+    onFirstSend.mockReturnValueOnce(new Promise<string>((resolve) => { started = resolve; }));
     await mounted.rerender(element({ draft }));
     await write('hello');
     await press(field(), 'Enter');
@@ -384,8 +401,13 @@ describe('composer of a draft', () => {
     expect(onFirstSend.mock.calls).toEqual([[input('hello')]]);
     expect(field().value).toBe('hello');
     expect(field().readOnly).toBe(true);
-    await act(async () => started());
+    await show(`c${++threads}`);
+    await act(async () => started(threadId));
     expect(field().value).toBe('');
+    await mounted.rerender(element({ threadId }));
+    await press(field(), 'ArrowUp');
+    expect(field().value).toBe('hello');
+    await mounted.rerender(element({ draft }));
     onFirstSend.mockRejectedValueOnce(new Error('no agent'));
     await write('again');
     await press(field(), 'Enter');

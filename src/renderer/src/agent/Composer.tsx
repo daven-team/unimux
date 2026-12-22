@@ -301,7 +301,7 @@ const BUILTIN = 'builtin:';
 
 interface DraftComposerProps {
   draft: DraftThread;
-  onFirstSend: (input: UserInput) => Promise<void>;
+  onFirstSend: ComposerProps['onFirstSend'];
 }
 
 function DraftComposer({ draft, onFirstSend }: DraftComposerProps) {
@@ -313,7 +313,7 @@ function DraftComposer({ draft, onFirstSend }: DraftComposerProps) {
   async function start(input: UserInput): Promise<void> {
     changeContent(id, { starting: true });
     try {
-      await onFirstSend(input);
+      rememberSent(await onFirstSend(input), input.text);
       changeContent(id, { text: '', attachments: [], starting: false });
     } catch (e) {
       changeContent(id, { starting: false });
@@ -338,8 +338,8 @@ export interface ComposerProps {
   threadId: string | null;
   /** The thread to start while there is no `threadId`. */
   draft: DraftThread | null;
-  /** Starts the thread of `draft` with its first message; a rejection keeps the message in the composer. */
-  onFirstSend: (input: UserInput) => Promise<void>;
+  /** Starts the thread of `draft` with its first message and gives its id; a rejection keeps the message in the composer. */
+  onFirstSend: (input: UserInput) => Promise<string>;
 }
 
 export function Composer({ threadId, draft, onFirstSend }: ComposerProps) {
