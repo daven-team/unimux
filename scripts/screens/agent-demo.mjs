@@ -343,7 +343,7 @@ export const AGENT_SCREENS = [
     await sleep(500);
   }),
   screen('chat-top', async (app) => { await startLive(app); await openThread(app, CART); await scrollTo(app, 0); await sleep(400); }),
-  screen('chat', async (app) => { await startLive(app); await openThread(app, CART); }),
+  screen('chat', async (app) => { await startLive(app); await openThread(app, CART); await scrollTo(app, 1e6); await sleep(400); }), // `chat-top` left it at its top
   screen('chat-diff', async (app) => {
     await startLive(app);
     await openThread(app, CART);
