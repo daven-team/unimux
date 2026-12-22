@@ -321,6 +321,27 @@ async fn account_change_restarts_the_shared_host_once_idle() {
 }
 
 #[tokio::test]
+async fn a_process_that_still_runs_is_found_after_the_one_of_a_resumed_thread_ended() {
+    let h = Harness::codex("slow-stream");
+    let (a, b, c) = (h.thread().await, h.thread().await, h.thread().await);
+    h.say(&a, "x").await;
+    h.say(&b, "x").await;
+    h.svc.close(&a).await.unwrap();
+    h.until_turn_end(&a).await;
+    // Resumed on a process of its own, which ends with it; `b` still works on the first one.
+    h.say(&a, "/scenario stream-text\nx").await;
+    h.until_turn_end(&a).await;
+    assert_eq!(h.processes(), 2);
+    h.svc.close(&a).await.unwrap();
+    assert!(!h.svc.models(&pid("codex")).await.is_empty());
+    h.say(&c, "/scenario stream-text\nx").await;
+    assert_eq!(status(&h.until_turn_end(&c).await), &TurnStatus::Completed);
+    assert_eq!(h.processes(), 2);
+    h.svc.interrupt(&b).await.unwrap();
+    assert_eq!(status(&h.until_turn_end(&b).await), &TurnStatus::Interrupted);
+}
+
+#[tokio::test]
 async fn a_closed_thread_ends_its_turn_and_comes_back_with_its_new_grant() {
     let h = Harness::codex("slow-stream");
     let (a, b) = (h.thread().await, h.thread().await);

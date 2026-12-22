@@ -6,10 +6,10 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use super::*;
-use crate::adapter::{AdapterCaps, ChatErrorCode, SendMode};
+use crate::adapter::{AdapterCaps, ApprovalDecision, ChatErrorCode, SendMode};
 use crate::event::{FailKind, SessionEndReason, ThreadEvent, TurnStatus};
 use crate::notices;
-use crate::testing::{FakeDeps, ScriptStep, harness, harness_deps, harness_with, input, pid};
+use crate::testing::{FakeDeps, ScriptStep, command_request, harness, harness_deps, harness_with, input, pid};
 use crate::thread::{StartThreadRequest, ThreadFilter, ThreadStatus};
 
 fn notice_keys(events: &[ThreadEvent]) -> Vec<(String, BTreeMap<String, String>)> {
@@ -103,6 +103,48 @@ async fn three_crashes_in_a_minute_mark_the_thread_errored() {
     h.svc.send(&t.id, input("retry"), SendMode::Queue).await.unwrap();
     h.settle().await;
     assert_eq!(h.thread(&t.id).status, ThreadStatus::Stopped);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_process_that_dies_on_a_queued_message_leaves_the_rest_of_the_queue() {
+    let h = harness(AdapterCaps::all());
+    h.factory.set_session_id("s1");
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    h.factory.push_turn(vec![ScriptStep::DieOnSend]);
+    let t = h.started_thread().await;
+    for text in ["one", "two", "three", "four"] {
+        h.svc.send(&t.id, input(text), SendMode::Queue).await.unwrap();
+    }
+    h.settle().await;
+    h.factory.release_hold(TurnStatus::Completed);
+    h.settle().await;
+    // Only the message the process died on is a failed turn.
+    assert_eq!(h.calls(), ["start", "send:queue:one", "send:queue:two"]);
+    assert_eq!(h.thread(&t.id).status, ThreadStatus::Stopped);
+    h.svc.send(&t.id, input("five"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.calls()[3..], ["start:resume=s1", "send:queue:three", "send:queue:four", "send:queue:five"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_approval_outlives_a_completed_turn_but_not_a_failed_one() {
+    let h = harness(AdapterCaps::all());
+    let failed = TurnStatus::Failed { kind: FailKind::Provider, message: "x".into() };
+    for (status, waits) in [(TurnStatus::Completed, true), (failed, false)] {
+        // A subagent asks and goes on working after the turn of the thread.
+        let request = command_request();
+        h.factory.push_turn(vec![ScriptStep::Emit(ThreadEvent::Approval { request }), ScriptStep::EndTurn(status)]);
+        let t = h.started_thread().await;
+        h.svc.send(&t.id, input("x"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        let done = h.events(&t.id).iter().any(|e| matches!(e, ThreadEvent::ApprovalDone { .. }));
+        assert_eq!((done, h.thread(&t.id).needs_you), (!waits, waits));
+        let answer = ApprovalDecision { option_id: "allow".into(), ..Default::default() };
+        assert_eq!(h.svc.respond(&h.pending_request(&t.id), answer).await.is_ok(), waits);
+        h.settle().await;
+        assert!(!h.thread(&t.id).needs_you);
+    }
+    assert_eq!(h.calls().iter().filter(|c| *c == "respond:allow").count(), 1);
 }
 
 #[tokio::test(start_paused = true)]

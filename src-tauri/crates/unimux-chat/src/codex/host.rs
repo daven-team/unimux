@@ -92,6 +92,10 @@ impl CodexHost {
 
     /// Whether a session can start here. A thread this process has loaded once cannot be resumed on it: the server keeps it
     /// loaded for a while after its client left and would go on with its old config, so with the revoked MCP token.
+    ///
+    /// ASSUMED, no recording yet: that a resume of a loaded thread ignores its new `config`. It costs a second process for
+    /// the same `(CODEX_HOME, env hash)` while other threads keep the first one alive; if the real server applies the
+    /// config, drop the `resume` check and there is always one.
     pub(super) fn takes(&self, resume: Option<&str>) -> bool {
         !self.peer.closed() && !resume.is_some_and(|id| self.routes.inner.lock().loaded.contains(id))
     }

@@ -1170,7 +1170,12 @@ impl Actor {
         if let Err(e) = result
             && self.turn.as_ref().is_some_and(|t| t.id == turn_id)
         {
+            let died = e.code == ChatErrorCode::ProcessExited;
             self.end_turn(TurnStatus::Failed { kind: fail_kind(e.code), message: e.message });
+            if died {
+                // `sessionEnded` is on its way: the queue waits for the resume instead of failing on the dead process.
+                self.pump = false;
+            }
         }
     }
 
@@ -1193,8 +1198,8 @@ impl Actor {
     }
 
     fn turn_done(&mut self, status: TurnStatus) {
-        if !self.approvals.is_empty() {
-            // Nobody waits for the answer any more (an interrupted turn).
+        if status != TurnStatus::Completed && !self.approvals.is_empty() {
+            // Nobody waits for the answer any more. After a completed turn a subagent may still do.
             self.shared.broker.deny_all(&self.thread, "the turn ended");
         }
         self.flush();

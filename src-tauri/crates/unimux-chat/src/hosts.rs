@@ -1,6 +1,9 @@
 //! Shared provider hosts: processes that serve many threads (one `codex app-server` per `(CODEX_HOME, env hash)`, one ACP
 //! agent per `(provider, account home, project root, env hash)`). A pool holds its hosts weakly: a host lives as long as a
 //! session of it does.
+//!
+//! One process per key is the rule, but a key can have more of them for a while: when none of the running ones can take a
+//! session (see `CodexHost::takes`), it gets another. The pool keeps them all, so new sessions still join the oldest.
 
 use std::any::Any;
 use std::collections::HashMap;
@@ -34,34 +37,48 @@ pub fn env_hash(env: &[(String, String)]) -> u64 {
 /// The live hosts of one transport.
 #[derive(Debug, Default)]
 pub struct HostPool {
-    hosts: Mutex<HashMap<HostKey, Weak<dyn Any + Send + Sync>>>,
+    /// The hosts of each key, oldest first.
+    hosts: Mutex<HashMap<HostKey, Vec<WeakHost>>>,
+}
+
+type WeakHost = Weak<dyn Any + Send + Sync>;
+
+/// The hosts that still run.
+fn live<T: Any + Send + Sync>(hosts: &[WeakHost]) -> impl Iterator<Item = Arc<T>> {
+    hosts.iter().filter_map(|host| host.upgrade()?.downcast().ok())
+}
+
+/// Drops the hosts that are gone.
+fn prune(hosts: &mut HashMap<HostKey, Vec<WeakHost>>) {
+    hosts.retain(|_, of_key| {
+        of_key.retain(|host| host.strong_count() > 0);
+        !of_key.is_empty()
+    });
 }
 
 impl HostPool {
-    /// The live host of `key`.
+    /// The oldest live host of `key`.
     pub fn get<T: Any + Send + Sync>(&self, key: &HostKey) -> Option<Arc<T>> {
-        let host = self.hosts.lock().get(key)?.upgrade()?;
-        host.downcast().ok()
+        live(self.hosts.lock().get(key)?).next()
     }
 
-    /// The live host of `key` if it is `usable`, else a new one from `make`, which takes its place: the sessions of the old
-    /// one keep it. The flag tells whether the host is new.
+    /// The oldest live host of `key` that is `usable`, else a new one from `make`, kept next to the others. The flag tells
+    /// whether the host is new.
     pub fn get_or_insert<T: Any + Send + Sync, E>(
         &self,
         key: &HostKey,
-        usable: impl FnOnce(&T) -> bool,
+        usable: impl Fn(&T) -> bool,
         make: impl FnOnce() -> Result<Arc<T>, E>,
     ) -> Result<(Arc<T>, bool), E> {
         // Held over `make`: two sessions that start at the same time share one process.
         let mut hosts = self.hosts.lock();
-        let live = hosts.get(key).and_then(Weak::upgrade).and_then(|host| host.downcast::<T>().ok());
-        if let Some(host) = live.filter(|host| usable(host)) {
+        if let Some(host) = hosts.get(key).and_then(|of_key| live::<T>(of_key).find(|host| usable(host))) {
             return Ok((host, false));
         }
         let host = make()?;
         let any: Arc<dyn Any + Send + Sync> = host.clone();
-        hosts.retain(|_, h| h.strong_count() > 0);
-        hosts.insert(key.clone(), Arc::downgrade(&any));
+        prune(&mut hosts);
+        hosts.entry(key.clone()).or_default().push(Arc::downgrade(&any));
         Ok((host, true))
     }
 
@@ -69,7 +86,7 @@ impl HostPool {
     pub fn find<T: Any + Send + Sync>(&self, provider: &str, usable: impl Fn(&T) -> bool) -> Option<Arc<T>> {
         let hosts = self.hosts.lock();
         let of_provider = hosts.iter().filter(|(key, _)| key.provider == provider);
-        of_provider.filter_map(|(_, host)| host.upgrade()?.downcast::<T>().ok()).find(|host| usable(host))
+        of_provider.flat_map(|(_, of_key)| live::<T>(of_key)).find(|host| usable(host))
     }
 
     /// Forgets every host of `provider`: the next sessions start new ones, the sessions of the old ones keep them.
@@ -77,15 +94,15 @@ impl HostPool {
         self.hosts.lock().retain(|key, _| key.provider != provider);
     }
 
-    /// Keeps `host` for the sessions of `key` (replacing another one) and forgets the hosts that are gone.
+    /// Keeps `host` for the sessions of `key` (replacing the others) and forgets the hosts that are gone.
     pub fn insert<T: Any + Send + Sync>(&self, key: HostKey, host: &Arc<T>) {
         let host: Arc<dyn Any + Send + Sync> = host.clone();
         let mut hosts = self.hosts.lock();
-        hosts.retain(|_, h| h.strong_count() > 0);
-        hosts.insert(key, Arc::downgrade(&host));
+        prune(&mut hosts);
+        hosts.insert(key, vec![Arc::downgrade(&host)]);
     }
 
-    /// Forgets the host of `key`: the next session starts a new one, the sessions of the old one keep it.
+    /// Forgets the hosts of `key`: the next session starts a new one, the sessions of the old ones keep them.
     pub fn remove(&self, key: &HostKey) {
         self.hosts.lock().remove(key);
     }
@@ -138,19 +155,24 @@ mod tests {
     }
 
     #[test]
-    fn a_host_that_is_not_usable_is_replaced() {
+    fn a_host_that_is_not_usable_gets_another_next_to_it() {
         let pool = HostPool::default();
-        let take = |usable: bool, name: &str| {
+        let take = |busy: &[&str], name: &str| {
             let make = || Ok::<_, ()>(Arc::new(name.to_string()));
-            pool.get_or_insert(&key("/a", &[]), |_: &String| usable, make).unwrap()
+            pool.get_or_insert(&key("/a", &[]), |host: &String| !busy.contains(&host.as_str()), make).unwrap()
         };
-        let (first, new) = take(true, "first");
+        let (first, new) = take(&[], "first");
         assert!(new);
-        assert!(!take(true, "second").1);
-        let (third, new) = take(false, "third");
-        assert_eq!((third.as_str(), first.as_str(), new), ("third", "first", true));
-        assert_eq!(pool.find("codex", |_: &String| true), Some(third.clone()));
+        assert!(!take(&[], "second").1);
+        let (third, new) = take(&["first"], "third");
+        assert_eq!((third.as_str(), new), ("third", true));
+        // Both stay known: the oldest one that is usable takes the next session.
+        assert_eq!(take(&[], "fourth"), (first.clone(), false));
+        assert_eq!(take(&["first"], "fourth"), (third.clone(), false));
+        assert_eq!(pool.find("codex", |host: &String| host == "third"), Some(third.clone()));
         assert_eq!(pool.find("codex", |_: &String| false), None);
+        drop(third);
+        assert_eq!(pool.find("codex", |_: &String| true), Some(first.clone()));
         pool.forget("other");
         assert!(pool.get::<String>(&key("/a", &[])).is_some());
         pool.forget("codex");
