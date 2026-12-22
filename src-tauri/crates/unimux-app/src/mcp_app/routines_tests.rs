@@ -197,6 +197,32 @@ async fn an_update_keeps_what_it_does_not_name() {
     assert_eq!(lab.refused(update(json!({ "enabled": true }))).await, NOTHING);
 }
 
+/// The routine will start them from now on, so the question says so.
+#[tokio::test]
+async fn a_change_names_the_workflows_with_full_access_that_follow() {
+    let lab = lab();
+    let mine = lab.saved(json!({}));
+    let update = |time: &str| json!({ "action": "update", "routineId": mine.id, "time": time });
+    let follow = |name: &str, project: &str, agent: &str| {
+        let step = json!({ "kind": "prompt", "id": "a", "title": "A", "template": "Go.", "target": { "kind": "agent", "agentRef": agent } });
+        let trigger = format!("routine:{}", mine.id);
+        let workflow = json!({ "id": "", "name": name, "projectId": project, "trigger": trigger, "steps": [step] });
+        lab.service().workflows.save(serde_json::from_value(workflow).unwrap()).unwrap();
+    };
+    follow("Calm", "p", "unimux:report");
+    let question = lab.asked(update("09:00"), true).await.0;
+    assert_eq!(
+        (&question["actionKey"], &question["params"]["workflows"]),
+        (&json!("zmienić harmonogram {target}"), &Value::Null)
+    );
+    follow("Deploy", "p", "unimux:root");
+    follow("Elsewhere", "q", "unimux:root");
+    let (question, saved) = lab.asked(update("10:00"), true).await;
+    assert_eq!((&question["actionKey"], &question["target"]), (&json!(CONFIRM_ROUTINE_CHANGE_FULL), &json!("Mine")));
+    assert_eq!(question["params"]["workflows"], "Deploy, Elsewhere (Q)");
+    saved.unwrap();
+}
+
 /// The user agreed to the change they saw, not to one of a routine they changed since.
 #[tokio::test]
 async fn a_routine_that_changed_during_the_question_is_not_written() {

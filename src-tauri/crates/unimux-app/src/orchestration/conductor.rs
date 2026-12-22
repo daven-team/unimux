@@ -1065,4 +1065,4 @@ pub async fn deliver_thread(ctx: Arc<AppContext>, thread_id: String, notice: Str
 
 #[cfg(test)]
 #[path = "conductor_tests.rs"]
-mod tests;
+pub(crate) mod tests;

@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use serde_json::Value;
-use unimux_chat::PermissionLevel;
 use unimux_chat::policy::permission_for;
+use unimux_chat::{AgentLaunchSpec, PermissionLevel};
 use unimux_core::i18n::translate;
 use unimux_routines::{Agreed, PromptTarget, Routine, RoutineTarget, Step, Workflow};
 
@@ -17,9 +17,30 @@ use crate::context::AppContext;
 use crate::mcp_app::caller::level_of_profile;
 use crate::providers::descriptor_of;
 
+use super::starts::NO_AGENT;
+
 /// Polish key of `src/shared/orchestrationMessages.ts`: why something that an agent set off did not start.
 pub const NOT_AGREED: &str =
-    "Nic nie wystartowało: agent ma tu pełny dostęp, a Twoja zgoda tego nie obejmuje. Możesz uruchomić to ręcznie.";
+    "Agent nie wystartował: ma tu pełny dostęp, a Twoja zgoda tego nie obejmuje. Możesz uruchomić to ręcznie.";
+
+/// Whether an agent or a CLI of the routine or workflow `id` may start: `full` names it when it asks nobody. `agreed` is `None`
+/// when no agent set it off.
+pub fn check(agreed: Option<&[Agreed]>, id: &str, version: i64, full: Option<String>) -> Result<(), String> {
+    let now = Agreed { id: id.into(), version, full_access: full.into_iter().collect() };
+    if agreed.is_none_or(|agreed| Agreed::allows(agreed, &now)) { Ok(()) } else { Err(NOT_AGREED.into()) }
+}
+
+/// How a session of the agent starts now, and its name when it asks nobody. A start passes the provider and the level on: read
+/// again they could be others than the consent was checked for.
+pub async fn launch(ctx: &Arc<AppContext>, agent_ref: &str) -> Result<(AgentLaunchSpec, Option<String>), String> {
+    let (c, agent) = (ctx.clone(), agent_ref.to_string());
+    let read = move || {
+        let spec = resolve_launch(&c, &agent).ok()?;
+        let full = full_name(&c, &spec, &agent);
+        Some((spec, full))
+    };
+    tokio::task::spawn_blocking(read).await.map_err(|e| e.to_string())?.ok_or_else(|| NO_AGENT.to_string())
+}
 
 pub fn of_routine(ctx: &Arc<AppContext>, routine: &Routine) -> Agreed {
     let target = match &routine.target {
@@ -49,12 +70,20 @@ pub(super) fn notify_not_started(ctx: &AppContext, name: &str) {
 
 /// The agent when it asks nobody. One that is not there does not start.
 fn full_agent(ctx: &Arc<AppContext>, agent_ref: &str) -> Option<String> {
-    let spec = resolve_launch(ctx, agent_ref).ok()?;
-    is_full(&ctx.state.get(), spec.provider.as_str(), spec.permission).then(|| format!("agent:{agent_ref}"))
+    full_name(ctx, &resolve_launch(ctx, agent_ref).ok()?, agent_ref)
+}
+
+fn full_name(ctx: &AppContext, spec: &AgentLaunchSpec, agent_ref: &str) -> Option<String> {
+    is_full(&ctx.state.get(), spec.provider.as_str(), spec.permission).then(|| agent_name(agent_ref))
+}
+
+/// An agent in [`Agreed::full_access`].
+pub fn agent_name(agent_ref: &str) -> String {
+    format!("agent:{agent_ref}")
 }
 
 /// The CLI of the profile when it asks nobody.
-fn full_cli(ctx: &AppContext, profile_id: &str) -> Option<String> {
+pub fn full_cli(ctx: &AppContext, profile_id: &str) -> Option<String> {
     let state = ctx.state.get();
     let profile = state.get("profiles")?.as_array()?.iter().find(|profile| profile["id"] == *profile_id)?;
     let level = level_of_profile(profile).unwrap_or(PermissionLevel::Ask);

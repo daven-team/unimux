@@ -1,8 +1,8 @@
 use std::time::Duration;
 
-use unimux_chat::notices::FOLDER_UNTRUSTED;
-use unimux_chat::testing::{ScriptStep, ScriptedFactory, agent_message_local};
-use unimux_chat::{AdapterCaps, ThreadEvent, ThreadFilter};
+use unimux_chat::notices::{FOLDER_UNTRUSTED, PROJECT_AGENT_ASKS_NOBODY};
+use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory, agent_message_local};
+use unimux_chat::{AdapterCaps, AgentLaunchSpec, PermissionLevel, ThreadEvent, ThreadFilter};
 use unimux_ipc::Router;
 use unimux_mcp::automation_tools::AutomationToolBridge;
 use unimux_mcp::service::Report;
@@ -16,7 +16,9 @@ use crate::orchestration::worktrees::tests::{commit, git};
 use crate::routines::agreed;
 use crate::routines::deps::follow_cell;
 use crate::routines::starts::StartedRun;
-use crate::routines::tests::{Lab, NoDeps, NoSession, agent_target, invoke, lab, lab_with, router, saved, untrusting_lab};
+use crate::routines::tests::{
+    Lab, NoDeps, NoSession, agent_target, context, invoke, lab, lab_over, lab_with, router, saved, untrusting_lab,
+};
 
 fn prompt(id: &str, agent: &str, outputs: &str) -> Value {
     json!({ "kind": "prompt", "id": id, "title": "", "target": { "kind": "agent", "agentRef": agent },
@@ -359,6 +361,115 @@ async fn a_routine_an_agent_started_sets_off_only_what_the_user_agreed_to() {
     // The agent of the routine itself got full access while its run waited.
     let mine = saved(&lab.service, json!({ "kind": "agent", "agentRef": "unimux:root", "projectId": "p" }));
     assert_eq!(engine.run_now_for_agent(&mine.id, vec![]).await, Err(agreed::NOT_AGREED.into()));
+}
+
+/// A lab whose chat service knows the agents `refs`, each with the level "ask": what a start gives them comes from their files.
+fn lab_knowing(ctx: crate::chat_wiring::tests::TestContext, refs: &[&str]) -> (Lab, Arc<ScriptedFactory>) {
+    let spec = |agent_ref: &&str| AgentLaunchSpec {
+        agent_ref: agent_ref.to_string(),
+        provider: ProviderId::new(ProviderId::CLAUDE).unwrap(),
+        model: None,
+        permission: PermissionLevel::Ask,
+        instructions: "Work.".into(),
+        skills: Vec::new(),
+        mcp_servers: Vec::new(),
+        agents_json: None,
+        strict_mcp: false,
+    };
+    let deps = FakeDeps::default().with_project_root("p", "C:/work/p");
+    let deps = refs.iter().map(spec).fold(deps, FakeDeps::with_agent);
+    let factory = ScriptedFactory::new(AdapterCaps::all());
+    (lab_over(ctx, deps, factory.clone()), factory)
+}
+
+/// A run may wait for days before a step: what counts is who starts then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_step_does_not_start_an_agent_that_got_full_access_since_the_user_agreed() {
+    let (lab, factory) = lab_knowing(context("agentMode=on"), &["unimux:worker"]);
+    let agents = lab.ctx.data_dir.join("agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    let level = |level: &str| {
+        let text = format!("---\nname: worker\ndescription: Works.\nunimux:\n  permission: {level}\n---\nWork.\n");
+        std::fs::write(agents.join("worker.md"), text).unwrap();
+    };
+    level("ask");
+    let workflow = save(&lab, json!([approval("ok"), prompt("a", "unimux:worker", "")]));
+    let workflows = &lab.service.workflows;
+    let calm = agreed::of_workflow(&lab.ctx, &workflow);
+    level("full");
+    let full = agreed::of_workflow(&lab.ctx, &workflow);
+    // `None`: the user started it.
+    for (agreed, starts) in [(Some(calm.clone()), false), (Some(full), true), (None, true)] {
+        level("ask");
+        let run = match agreed.clone() {
+            Some(agreed) => workflows.run_for_agent(&workflow.id, BTreeMap::new(), vec![agreed]).unwrap(),
+            None => start(&lab, &workflow),
+        };
+        wait_for("the approval", || (run_of(&lab, &run).status == RunState::WaitingApproval).then_some(())).await;
+        // A later run of unimux reads it from the file.
+        let file = lab.ctx.data_dir.join(format!("automation/runs/{run}.json"));
+        let kept: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+        assert_eq!(kept["agreed"], agreed.map_or(Value::Null, |agreed| json!([agreed])));
+        level("full");
+        if starts {
+            factory.push_turn(vec![ScriptStep::Hold]);
+        }
+        assert!(workflows.approve(&run, "ok", true, None).await);
+        if starts {
+            let thread = at_step(&lab, &run, "a").await.thread_ids["unimux:worker"].clone();
+            assert_eq!(lab.chat.thread(&ThreadId(thread)).unwrap().permission, PermissionLevel::Full);
+            workflows.cancel(&run).await;
+        } else {
+            let run = ended(&lab, &run).await;
+            assert_eq!((run.status, run.log[1].note.as_deref()), (RunState::Failed, Some(agreed::NOT_AGREED)));
+            assert!(lab.chat.list(&ThreadFilter::default()).is_empty());
+        }
+    }
+
+    // The thread of the run counts as it is now, and so does the CLI of a cell.
+    level("ask");
+    let workflow = save(&lab, json!([prompt("a", "unimux:worker", ""), approval("ok"), prompt("b", "unimux:worker", "")]));
+    let agreed = agreed::of_workflow(&lab.ctx, &workflow);
+    factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+    let run = workflows.run_for_agent(&workflow.id, BTreeMap::new(), vec![agreed]).unwrap();
+    wait_for("the approval", || (run_of(&lab, &run).status == RunState::WaitingApproval).then_some(())).await;
+    let thread = ThreadId(run_of(&lab, &run).thread_ids["unimux:worker"].clone());
+    assert_eq!(lab.chat.thread(&thread).unwrap().permission, PermissionLevel::Ask);
+    lab.chat.set_permission(&thread, PermissionLevel::Full).await.unwrap();
+    assert!(workflows.approve(&run, "ok", true, None).await);
+    assert_eq!(ended(&lab, &run).await.log[2].note.as_deref(), Some(agreed::NOT_AGREED));
+
+    let cell = || agreed::check(Some(std::slice::from_ref(&calm)), &calm.id, calm.version, agreed::full_cli(&lab.ctx, "claude"));
+    assert_eq!(cell(), Ok(()));
+    set(&lab.ctx, "/profiles/0/args", json!("--dangerously-skip-permissions"));
+    assert_eq!(cell(), Err(agreed::NOT_AGREED.into()));
+}
+
+/// Anyone who can change a file of the project can write it: it never gives an agent full access, whatever starts the agent.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_of_the_project_gives_no_full_access_to_a_routine_or_a_workflow() {
+    let ctx = context("agentMode=on");
+    crate::orchestration::conductor::tests::project_agents(&ctx, "p");
+    let (lab, factory) = lab_knowing(ctx, &["project:p:free", "project:p:pi"]);
+    let of = |agent: &str| json!({ "kind": "agent", "agentRef": agent, "projectId": "p" });
+    for (agent, allowed) in [("project:p:free", true), ("project:p:pi", false)] {
+        // One for the routine and one for the workflow.
+        factory.push_turn(vec![ScriptStep::Hold]);
+        factory.push_turn(vec![ScriptStep::Hold]);
+        let routine = saved(&lab.service, of(agent));
+        let started = lab.service.engine.run_now(&routine.id).await;
+        let run = start(&lab, &save_as(&lab, agent, "manual", json!([prompt("a", agent, "")])));
+        if allowed {
+            started.unwrap();
+            at_step(&lab, &run, "a").await;
+            let levels: Vec<_> = lab.chat.list(&ThreadFilter::default()).into_iter().map(|thread| thread.permission).collect();
+            assert_eq!(levels, [PermissionLevel::Auto; 2]);
+        } else {
+            assert_eq!(started.unwrap_err(), PROJECT_AGENT_ASKS_NOBODY);
+            assert_eq!(ended(&lab, &run).await.log[0].note.as_deref(), Some(PROJECT_AGENT_ASKS_NOBODY));
+        }
+    }
+    assert_eq!(lab.chat.list(&ThreadFilter::default()).len(), 2);
 }
 
 #[tokio::test]

@@ -58,6 +58,8 @@ export interface WorkflowRunState {
   vars: Record<string, unknown>;
   /** The variables that an agent gave with the start: a prompt has their values as data. */
   dataVars?: string[];
+  /** Only of a run that an agent set off: the workflows and who of them had full access, as the user agreed to it. */
+  agreed?: { id: string; version: number; fullAccess: string[] }[];
   /** The path to the current step; at a branch 0 is `thenSteps` and 1 is `elseSteps`. */
   cursor: number[];
   status: WorkflowRunStatus;

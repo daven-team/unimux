@@ -11,6 +11,7 @@ use unimux_core::utf16;
 use unimux_mcp::service::{AutomationService, model};
 use unimux_routines::{Agreed, Routine};
 
+use super::agreed;
 use crate::chat_wiring::ensure_chat;
 use crate::commands::os::language;
 use crate::context::AppContext;
@@ -48,6 +49,11 @@ pub struct StartedRun {
 }
 
 impl StartedRun {
+    /// It may have waited for the reset of a limit since the user agreed: whether that covers who starts now.
+    pub fn check(&self, full: Option<String>) -> Result<(), String> {
+        agreed::check(self.agreed.as_deref(), &self.routine.id, self.routine.updated_at, full)
+    }
+
     /// `origin` is `routine:<routineId>:<runId>`.
     pub fn of(ctx: &AppContext, origin: &str) -> Option<StartedRun> {
         let (routine_id, run_id) = origin.strip_prefix("routine:")?.rsplit_once(':')?;
@@ -68,9 +74,14 @@ pub async fn start_thread(
     now: i64,
 ) -> Result<String, String> {
     let chat = chat_for(ctx, &agent_ref, &project_id).await?;
+    let (spec, full) = agreed::launch(ctx, &agent_ref).await?;
+    run.check(full)?;
     still_open(ctx)?;
     let request = StartThreadRequest {
         agent_ref: Some(agent_ref),
+        provider: Some(spec.provider),
+        model: spec.model,
+        permission: Some(spec.permission),
         project_id,
         title: Some(title_at(&run.routine.name, now)),
         origin: Some(TurnOrigin::Routine),

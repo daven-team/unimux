@@ -15,7 +15,7 @@ use unimux_core::time::now_ms;
 use unimux_dashboard::model::RefreshFailKind;
 use unimux_mcp::service::{AutomationService, model};
 use unimux_providers::{AutoSwitch, registry};
-use unimux_routines::{Agreed, CellMode, Routine, RoutineDeps, RoutineRun, RoutineTarget, ScriptOutcomeView, ScriptRef, Trigger};
+use unimux_routines::{CellMode, Routine, RoutineDeps, RoutineRun, RoutineTarget, ScriptOutcomeView, ScriptRef, Trigger};
 
 use super::agreed;
 use super::scripts::{self, ScriptOwner};
@@ -95,11 +95,6 @@ impl RoutineDeps for AppRoutineDeps {
         async move {
             let ctx = ctx.upgrade().filter(|ctx| !ctx.lifecycle.is_quitting()).ok_or(CLOSING)?;
             let run = StartedRun::of(&ctx, &origin).ok_or(CLOSING)?;
-            // It may have waited for the reset of a limit since the user agreed.
-            let allowed = |agreed: &Vec<Agreed>| Agreed::allows(agreed, &agreed::of_routine(&ctx, &run.routine));
-            if !run.agreed.as_ref().is_none_or(|agreed| blocking(|| allowed(agreed))) {
-                return Err(agreed::NOT_AGREED.into());
-            }
             match target {
                 RoutineTarget::Agent { agent_ref, project_id } => {
                     starts::start_thread(&ctx, agent_ref, project_id, prompt, &run, now).await
@@ -107,6 +102,7 @@ impl RoutineDeps for AppRoutineDeps {
                 RoutineTarget::Cell { project_id, profile_id, cell_mode } => {
                     let team = crate::commands::mcp::automation().ok_or("The team service is not running.")?;
                     let _one = grids.lock().await;
+                    run.check(agreed::full_cli(&ctx, &profile_id))?;
                     let routine = &run.routine;
                     let cell_prompt = CellPrompt {
                         project_id: &project_id,

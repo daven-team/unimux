@@ -16,8 +16,8 @@ use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::time::Instant;
 use unimux_chat::{
-    AutomationOrigin, ChatService, ChatThread, FailKind, LimitWindow, SendMode, StartThreadRequest, ThreadId, ThreadStatus,
-    TurnEnd, TurnOrigin, TurnStatus, UserInput, Withdrawal,
+    AutomationOrigin, ChatService, ChatThread, FailKind, LimitWindow, PermissionLevel, SendMode, StartThreadRequest, ThreadId,
+    ThreadStatus, TurnEnd, TurnOrigin, TurnStatus, UserInput, Withdrawal,
 };
 use unimux_core::time::now_ms;
 use unimux_core::utf16::js_trim;
@@ -26,10 +26,11 @@ use unimux_ipc::Scope;
 use unimux_mcp::automation_tools::NOT_YOURS;
 use unimux_mcp::service::{self, AutomationService, model};
 use unimux_routines::{
-    AFTER_RESET_MS, NOT_RUNNING, PAUSED, PromptTarget, RunError, ScriptOutcomeView, ScriptRef, Step, Workflow, WorkflowDeps,
-    WorkflowRunState, WorkflowRunner, WorkflowStore, answer_format, parse_outputs, sleep_until,
+    AFTER_RESET_MS, Agreed, NOT_RUNNING, PAUSED, PromptTarget, RunError, ScriptOutcomeView, ScriptRef, Step, Workflow,
+    WorkflowDeps, WorkflowRunState, WorkflowRunner, WorkflowStore, answer_format, parse_outputs, sleep_until,
 };
 
+use super::agreed;
 use super::deps::{known_reset, read_usage_now};
 use super::scripts::{self, ScriptOwner, forget_consent, run_check_script};
 use super::starts::{self, CLOSING, CellPrompt, chat_for, cli_of, send_to_cell, shown, still_open, title_at, why};
@@ -122,16 +123,24 @@ impl Workflows {
 
     /// Starts a run and answers its id at once; `workflows:run` tells how it goes on. `Err` is a Polish message key.
     pub fn run(&self, id: &str, vars: BTreeMap<String, Value>) -> Result<String, String> {
-        self.run_with(id, vars, Vec::new())
+        self.run_with(id, vars, Vec::new(), None)
     }
 
-    /// [`Workflows::run`] for an agent: what it gives is data for the agents of the steps.
-    pub fn run_for_agent(&self, id: &str, vars: BTreeMap<String, Value>) -> Result<String, String> {
+    /// [`Workflows::run`] for an agent: what it gives is data for the agents of the steps, and `agreed` is what the user agreed
+    /// to for it.
+    pub fn run_for_agent(&self, id: &str, vars: BTreeMap<String, Value>, agreed: Vec<Agreed>) -> Result<String, String> {
         let data_vars = vars.keys().cloned().collect();
-        self.run_with(id, vars, data_vars)
+        self.run_with(id, vars, data_vars, Some(agreed))
     }
 
-    fn run_with(&self, id: &str, vars: BTreeMap<String, Value>, data_vars: Vec<String>) -> Result<String, String> {
+    /// See [`WorkflowRunner::begin_with`].
+    pub(super) fn run_with(
+        &self,
+        id: &str,
+        vars: BTreeMap<String, Value>,
+        data_vars: Vec<String>,
+        agreed: Option<Vec<Agreed>>,
+    ) -> Result<String, String> {
         let workflow = self.store.get(id).ok_or(NOT_FOUND)?;
         if self.deps.closing() {
             return Err(CLOSING.into());
@@ -139,7 +148,7 @@ impl Workflows {
         if self.deps.paused() {
             return Err(PAUSED.into());
         }
-        let run_id = self.runner.begin_with(&workflow, vars, data_vars).map_err(|error| match error {
+        let run_id = self.runner.begin_with(&workflow, vars, data_vars, agreed).map_err(|error| match error {
             RunError::Busy => BUSY.to_string(),
             RunError::NotFound => NOT_FOUND.to_string(),
             RunError::Invalid(key) => key,
@@ -361,8 +370,13 @@ impl AppWorkflowDeps {
             PromptTarget::Agent { agent_ref } => {
                 let chat = chat_for(&ctx, agent_ref, &run.project_id).await?;
                 let earlier = run.thread_ids.get(agent_ref).map(|id| ThreadId(id.clone()));
-                let thread = match earlier.filter(|id| chat.thread(id).is_some_and(|thread| !thread.archived)) {
-                    Some(thread) => thread,
+                let thread = match earlier.and_then(|id| chat.thread(&id)).filter(|thread| !thread.archived) {
+                    // The user may have given it another level since.
+                    Some(thread) => {
+                        let full = thread.permission == PermissionLevel::Full;
+                        self.check(&ctx, run, full.then(|| agreed::agent_name(agent_ref)))?;
+                        thread.id
+                    }
                     None => self.new_thread(&ctx, &chat, run, id, agent_ref).await?,
                 };
                 let prompt = with_answer_hint(prompt, &run.run_id, id, outputs);
@@ -387,6 +401,7 @@ impl AppWorkflowDeps {
                     if self.paused() {
                         return Err(PAUSED.into());
                     }
+                    self.check(&ctx, run, agreed::full_cli(&ctx, profile_id))?;
                     send_to_cell(&ctx, &team, cell_prompt).await.map_err(of_the_runner)?
                 };
                 let cell = sent.strip_prefix("cell:").unwrap_or_default().to_string();
@@ -413,6 +428,12 @@ impl AppWorkflowDeps {
         }
     }
 
+    /// A run may wait for days before a step: whether what the user agreed to for it covers who starts now. Tells them when not.
+    fn check(&self, ctx: &AppContext, run: &WorkflowRunState, full: Option<String>) -> Result<(), String> {
+        let checked = agreed::check(run.agreed.as_deref(), &run.workflow_id, run.workflow_version.into(), full);
+        checked.inspect_err(|_| agreed::notify_not_started(ctx, &self.name_of(&run.workflow_id)))
+    }
+
     /// The thread in which `agent_ref` does its steps of the run.
     async fn new_thread(
         &self,
@@ -426,8 +447,13 @@ impl AppWorkflowDeps {
         let worktree = cwd.is_none()
             && self.folder_is_taken(run)
             && helper_worktree(ctx, HelperKind::ParallelWorkflowStep, agent_ref, &run.project_id).await;
+        let (spec, full) = agreed::launch(ctx, agent_ref).await?;
+        self.check(ctx, run, full)?;
         let request = StartThreadRequest {
             agent_ref: Some(agent_ref.into()),
+            provider: Some(spec.provider),
+            model: spec.model,
+            permission: Some(spec.permission),
             project_id: run.project_id.clone(),
             title: Some(title_at(&self.name_of(&run.workflow_id), self.now_ms())),
             automation: Some(AutomationOrigin::Workflow { run_id: run.run_id.clone(), step_id: step_id.into() }),

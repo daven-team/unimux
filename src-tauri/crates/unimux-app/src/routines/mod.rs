@@ -174,7 +174,7 @@ impl RoutineService {
 
     /// Starts the [`RoutineService::followers`]. Nobody watches them, so only while routines are on. When an agent set them off,
     /// `agreed` is what the user agreed to for it: a workflow in which an agent has full access now does not start without that.
-    /// The user hears of it, and the answer names it.
+    /// The user hears of it, and the answer names it. The run keeps `agreed` for its steps.
     pub async fn start_triggered(
         &self,
         trigger: Trigger,
@@ -195,7 +195,7 @@ impl RoutineService {
                     continue;
                 }
                 // One run at a time: the last one may still wait for the user.
-                if let Err(why) = service.run(&workflow.id, vars.clone())
+                if let Err(why) = service.run_with(&workflow.id, vars.clone(), Vec::new(), agreed.clone())
                     && why != workflows::BUSY
                 {
                     ctx.crash.warn(&format!("workflows: a trigger did not start {}: {why}", workflow.id));

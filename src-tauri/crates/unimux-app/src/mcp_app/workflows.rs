@@ -76,7 +76,7 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
                     return Err(OpError::message(CHANGED));
                 }
             }
-            let started = blocking(move || service.workflows.run_for_agent(&workflow.id, vars)).await?;
+            let started = blocking(move || service.workflows.run_for_agent(&workflow.id, vars, vec![agreed])).await?;
             let run_id = started.map_err(|key| english(&key))?;
             Ok(json!({ "runId": run_id, "note": "It goes on by itself; status {runId} tells how far it is." }))
         }
@@ -123,19 +123,39 @@ pub(super) async fn agreed_to_follow(
     project: &str,
     trigger: Trigger,
 ) -> Result<Option<Vec<Agreed>>, OpError> {
-    let now = async || {
-        let (ctx, service, trigger, project) = (bridge.ctx()?, service.clone(), trigger.clone(), project.to_string());
-        let full = move || {
-            let followers = service.followers(&trigger, &project).into_iter();
-            let all = followers.map(|workflow| (agreed::of_workflow(&ctx, &workflow), workflow));
-            all.filter(|(agreed, _)| !agreed.full_access.is_empty()).collect::<Vec<_>>()
-        };
-        blocking(full).await
-    };
+    let now = async || full_followers(bridge, service, project, &trigger).await;
     let before = now().await?;
     if before.is_empty() {
         return Ok(Some(Vec::new()));
     }
+    let question = ConfirmText::new(CONFIRM_WORKFLOW_RUN_FULL, names_of(bridge, &before, project));
+    if !bridge.ask_text(call, Gate::AlwaysConfirm, question).await? {
+        return Ok(None);
+    }
+    if now().await? != before {
+        return Err(OpError::message(FOLLOWERS_CHANGED));
+    }
+    Ok(Some(before.into_iter().map(|(agreed, _)| agreed).collect()))
+}
+
+/// The workflows that start with `trigger` in `project` and have an agent with full access.
+pub(super) async fn full_followers(
+    bridge: &AppBridge,
+    service: &Arc<RoutineService>,
+    project: &str,
+    trigger: &Trigger,
+) -> Result<Vec<(Agreed, Workflow)>, OpError> {
+    let (ctx, service, trigger, project) = (bridge.ctx()?, service.clone(), trigger.clone(), project.to_string());
+    let full = move || {
+        let followers = service.followers(&trigger, &project).into_iter();
+        let all = followers.map(|workflow| (agreed::of_workflow(&ctx, &workflow), workflow));
+        all.filter(|(agreed, _)| !agreed.full_access.is_empty()).collect::<Vec<_>>()
+    };
+    blocking(full).await
+}
+
+/// The names of the [`full_followers`] for a question.
+pub(super) fn names_of(bridge: &AppBridge, followers: &[(Agreed, Workflow)], project: &str) -> String {
     let state = bridge.state();
     let name = |workflow: &Workflow| {
         // The user may not think of another project here.
@@ -143,14 +163,7 @@ pub(super) async fn agreed_to_follow(
         let other = other.and_then(|other| other.get("name")?.as_str());
         other.map_or_else(|| workflow.name.clone(), |other| format!("{} ({other})", workflow.name))
     };
-    let names: Vec<String> = before.iter().map(|(_, workflow)| name(workflow)).collect();
-    if !bridge.ask_text(call, Gate::AlwaysConfirm, ConfirmText::new(CONFIRM_WORKFLOW_RUN_FULL, names.join(", "))).await? {
-        return Ok(None);
-    }
-    if now().await? != before {
-        return Err(OpError::message(FOLLOWERS_CHANGED));
-    }
-    Ok(Some(before.into_iter().map(|(agreed, _)| agreed).collect()))
+    followers.iter().map(|(_, workflow)| name(workflow)).collect::<Vec<_>>().join(", ")
 }
 
 /// The variables of a `run` call: one for every input of the workflow, and no others.

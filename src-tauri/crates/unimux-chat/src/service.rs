@@ -734,6 +734,10 @@ impl ChatService {
             // `caps::decide` refuses the full access such a thread has; a start that went around it ends here.
             return Err(refused("an agent cannot start a thread with full access"));
         }
+        if !policy::asks_approval(transport) && agent_ref.starts_with("project:") {
+            // The file may come from someone else's commit, so it does not choose a provider that asks nobody.
+            return Err(refused("the file of a project cannot give full access").with_key(notices::PROJECT_AGENT_ASKS_NOBODY));
+        }
         let permission = policy::permission_for(transport, permission);
         let model = req.model.clone().or_else(|| spec.as_ref().and_then(|s| s.model.clone()));
         let root = req

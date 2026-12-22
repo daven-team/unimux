@@ -1,5 +1,8 @@
 use super::*;
 
+use unimux_chat::PermissionLevel;
+use unimux_chat::notices::PROJECT_AGENT_ASKS_NOBODY;
+use unimux_core::dev_overrides::DevOverrides;
 use unimux_mcp::service::AutomationDeps;
 use unimux_mcp::{AutomationService, tools};
 use unimux_state::{PassThrough, StateController};
@@ -837,5 +840,47 @@ fn every_key_is_in_the_message_table() {
     let channels = [INVALID_CHANNEL, NO_PROJECT, NO_NAMED_AGENT, CHANNELS_READ_ONLY];
     for key in notices.into_iter().chain(requests).chain(channels) {
         assert!(table.contains(&format!("'{key}': [")), "{key}");
+    }
+}
+
+/// Two agents in the files of `project`: `free` wants full access, `pi` runs on a provider that asks nobody. The user gives
+/// agents "auto" by default.
+pub(crate) fn project_agents(ctx: &AppContext, project: &str) {
+    let root = ctx.data_dir.join("project");
+    let agents = root.join(".claude/agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    for (name, own) in [("free", "permission: full"), ("pi", "provider: pi")] {
+        let text = format!("---\nname: {name}\ndescription: Works.\nunimux:\n  {own}\n---\nWork.\n");
+        std::fs::write(agents.join(format!("{name}.md")), text).unwrap();
+    }
+    let edit = |state: &Value| {
+        let mut state = state.clone();
+        let projects = state["projects"].as_array_mut().unwrap();
+        projects.iter_mut().find(|p| p["id"] == *project).unwrap()["path"] = json!(root);
+        state["settings"]["agentMode"] = json!({ "defaultPermission": "auto" });
+        Ok(state)
+    };
+    ctx.state.change(edit, None, false).unwrap();
+}
+
+/// The agent of a project's file in a thread of the user and as a member of a channel, over the service of the app.
+#[tokio::test]
+async fn a_file_of_the_project_gives_no_full_access_to_a_thread_or_a_member() {
+    let state = json!({ "version": 1, "settings": {}, "projects": [{ "id": "p", "name": "P", "path": "", "tabs": [] }] });
+    let ctx = crate::chat_wiring::tests::test_context_with(DevOverrides::default(), state);
+    project_agents(&ctx, "p");
+    let chat = crate::chat_wiring::ensure_chat(&ctx);
+    let channel: ConductorChannel = serde_json::from_value(json!({ "id": "c", "name": "C", "projectId": "p",
+        "leadAgentRef": "builtin:claude", "memberAgentRefs": ["project:p:free", "project:p:pi"], "maxParallel": 2,
+        "maxAutoAssignmentsPerRequest": 8 }))
+    .unwrap();
+    for (agent, wanted) in [("project:p:free", Ok(PermissionLevel::Auto)), ("project:p:pi", Err(PROJECT_AGENT_ASKS_NOBODY))] {
+        let request = StartThreadRequest { agent_ref: Some(agent.into()), project_id: "p".into(), ..Default::default() };
+        let mine = chat.start(request).await.map(|thread| thread.permission);
+        let member = start_member(Arc::clone(&ctx), chat.clone(), channel.clone(), agent.into()).await;
+        let member = member.map(|id| chat.thread(&id).unwrap().permission);
+        for got in [mine, member] {
+            assert_eq!(got.map_err(|e| e.key.unwrap()), wanted.map_err(str::to_string), "{agent}");
+        }
     }
 }

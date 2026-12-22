@@ -518,6 +518,15 @@ async fn an_agent_starts_nothing_in_a_folder_the_user_does_not_trust() {
     assert_eq!(threads(&lab.bridge, Some("p")).await.len(), 3, "no thread was made");
 }
 
+/// The file of a project never gives full access, and on a provider that asks nobody its agent is not started at all.
+#[tokio::test]
+async fn an_agent_of_a_project_file_has_no_full_access() {
+    let lab = lab();
+    crate::orchestration::conductor::tests::project_agents(&lab.ctx, "p");
+    assert_eq!(launch_of(&lab.bridge, "project:p:free").await.unwrap().permission, PermissionLevel::Auto);
+    assert_eq!(error(run(&lab, start_args("project:p:pi")).await), FULL_ACCESS);
+}
+
 /// The registry's view of the app: every cell is a member over the app's state.
 struct Member(Arc<crate::context::AppContext>);
 

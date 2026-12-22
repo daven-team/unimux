@@ -37,6 +37,8 @@ pub const FOLDER_UNTRUSTED: &str = "Nic się nie uruchomiło: ten folder nie jes
 pub const FOLDER_UNREADABLE: &str = "Nic się nie uruchomiło: nie można otworzyć folderu tej rozmowy. Sprawdź, czy istnieje.";
 /// `{provider}`.
 pub const NO_APPROVALS: &str = "{provider} nie pyta o zgodę: ten wątek działa z pełnym dostępem.";
+/// A project's file never gives full access; the copy is the user's own choice.
+pub const PROJECT_AGENT_ASKS_NOBODY: &str = "Ten agent pochodzi z plików projektu, a jego dostawca nie pyta o zgodę, więc miałby pełny dostęp. Jeśli mu ufasz, zduplikuj go do swoich agentów i uruchom kopię.";
 /// `{provider}`: its permission prompts go through the unimux MCP server.
 pub const CANNOT_ASK: &str = "Serwer MCP unimux nie działa, więc {provider} nie może zapytać Cię o zgodę: działania, które jej wymagają, zostaną odrzucone. Uruchom serwer w panelu Zespół AI i zacznij nowy wątek.";
 
@@ -98,6 +100,7 @@ pub const CHAT_KEYS: &[&str] = &[
     FOLDER_UNTRUSTED,
     FOLDER_UNREADABLE,
     NO_APPROVALS,
+    PROJECT_AGENT_ASKS_NOBODY,
     CANNOT_ASK,
     BRANCH_TITLE,
     BRANCH_KEEPS_FILES,

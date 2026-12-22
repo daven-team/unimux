@@ -170,6 +170,9 @@ pub const SPAWN_OTHER_PROJECT: &str = "inny projekt niż agent proszący";
 pub const SPAWN_TARGET: &str = "{agent} (poziom {depth}, zleca {requester})";
 /// `routines create`, `update` and `delete` (asked with what changes; `{target}` is the routine).
 pub const CONFIRM_ROUTINE_CHANGE: &str = "zmienić harmonogram {target}";
+/// `routines update` when a workflow in which an agent has full access starts after the routine (`{workflows}` names them).
+pub const CONFIRM_ROUTINE_CHANGE_FULL: &str =
+    "zmienić harmonogram {target}, po którym rusza przepływ pracy z pełnym dostępem agenta ({workflows})";
 /// `routines runNow` when its agent has full access (asked with the prompt, always).
 pub const CONFIRM_ROUTINE_RUN_FULL: &str = "uruchomić harmonogram {target}, w którym agent ma pełny dostęp";
 /// `workflows create` (asked with every step; `{target}` is the name).
@@ -212,6 +215,7 @@ pub fn confirm_keys() -> Vec<&'static str> {
         CONFIRM_AGENT_DELETE,
         CONFIRM_AGENT_SPAWN,
         CONFIRM_ROUTINE_CHANGE,
+        CONFIRM_ROUTINE_CHANGE_FULL,
         CONFIRM_ROUTINE_RUN_FULL,
         CONFIRM_WORKFLOW_CREATE,
         CONFIRM_WORKFLOW_RUN_FULL,

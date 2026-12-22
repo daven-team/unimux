@@ -2,7 +2,7 @@
 //! from. The JSON shapes are mirrored in `src/shared/workflows.ts`.
 
 use crate::condition::{eval_condition, parse_condition};
-use crate::model::{ScriptOutcomeView, ScriptRef};
+use crate::model::{Agreed, ScriptOutcomeView, ScriptRef};
 use crate::outputs::{OutputDecl, answer_format, check_answer, parse_answer_text, parse_outputs, value_text};
 use crate::timer::sleep_until;
 use crate::waits::wrap_payload;
@@ -58,6 +58,10 @@ pub struct WorkflowRunState {
     /// The variables that an agent gave with the start: a prompt has their values as data, never in its text.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub data_vars: Vec<String>,
+    /// Only of a run that an agent set off: what the user agreed to for it. A step whose agent has full access that this does
+    /// not cover does not start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agreed: Option<Vec<Agreed>>,
     /// The path to the current step; at a branch 0 is `then_steps` and 1 is `else_steps`.
     pub cursor: Vec<usize>,
     pub status: RunState,
@@ -223,12 +227,18 @@ impl WorkflowRunner {
 
     /// Notes a new run and answers its id. Nothing of it is done before [`WorkflowRunner::proceed`].
     pub fn begin(&self, wf: &Workflow, vars: BTreeMap<String, Value>) -> Result<String, RunError> {
-        self.begin_with(wf, vars, Vec::new())
+        self.begin_with(wf, vars, Vec::new(), None)
     }
 
     /// [`WorkflowRunner::begin`] with the names of the `vars` whose values are data for the agents
-    /// ([`WorkflowRunState::data_vars`]).
-    pub fn begin_with(&self, wf: &Workflow, vars: BTreeMap<String, Value>, data_vars: Vec<String>) -> Result<String, RunError> {
+    /// ([`WorkflowRunState::data_vars`]), and with what the user agreed to for an agent ([`WorkflowRunState::agreed`]).
+    pub fn begin_with(
+        &self,
+        wf: &Workflow,
+        vars: BTreeMap<String, Value>,
+        data_vars: Vec<String>,
+        agreed: Option<Vec<Agreed>>,
+    ) -> Result<String, RunError> {
         validate_workflow(wf).map_err(RunError::Invalid)?;
         let run_id = uuid::Uuid::new_v4().to_string();
         let state = WorkflowRunState {
@@ -239,6 +249,7 @@ impl WorkflowRunner {
             steps: wf.steps.clone(),
             vars,
             data_vars,
+            agreed,
             cursor: vec![0],
             status: RunState::Running,
             current_step: None,

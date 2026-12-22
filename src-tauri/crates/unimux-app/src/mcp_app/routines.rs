@@ -11,14 +11,14 @@ use unimux_catalog::CatalogStore;
 use unimux_chat::adapter::PermissionLevel;
 use unimux_core::i18n::translate;
 use unimux_mcp::apptools::Gate;
-use unimux_mcp::apptools::registry::CONFIRM_ROUTINE_RUN_FULL;
+use unimux_mcp::apptools::registry::{CONFIRM_ROUTINE_CHANGE_FULL, CONFIRM_ROUTINE_RUN_FULL};
 use unimux_mcp::automation_tools::AutomationToolBridge;
 use unimux_mcp::tools::BoxFuture;
 use unimux_mcp::{AppCall, ConfirmText, OpError};
 use unimux_routines::{Agreed, CellMode, Routine, RoutineTarget, Schedule, Trigger, clock_text, next_due, time_at, validate};
 
 use super::caller::caller_of;
-use super::workflows::agreed_to_follow;
+use super::workflows::{agreed_to_follow, full_followers, names_of};
 use super::{AppBridge, agents, not_implemented};
 use crate::context::AppContext;
 use crate::routines::{RoutineService, agreed, cli_of, routines_on, shown};
@@ -126,8 +126,18 @@ pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> 
     let after = drafted(bridge, &service, call, &project, before.as_ref()).await?;
     let diff = CatalogStore::text_diff(&before.as_ref().map(whole_text).unwrap_or_default(), &whole_text(&after));
     let pinned = before.as_ref().map_or(Value::Null, |routine| json!(routine.updated_at));
+    // A new routine has none yet.
+    let followers = match &before {
+        Some(routine) => full_followers(bridge, &service, &project, &Trigger::Routine(routine.id.clone())).await?,
+        None => Vec::new(),
+    };
     let target = before.map_or(after.name, |routine| routine.name);
-    Ok(ConfirmText { target, ..text }.with_diff(diff).pin(pinned))
+    let mut question = ConfirmText { target, ..text }.with_diff(diff).pin(pinned);
+    if !followers.is_empty() {
+        question.action_key = CONFIRM_ROUTINE_CHANGE_FULL;
+        question = question.with("workflows", names_of(bridge, &followers, &project));
+    }
+    Ok(question)
 }
 
 /// What the user agreed to for a run that an agent starts: the routine when its agent has full access, and the workflows that
