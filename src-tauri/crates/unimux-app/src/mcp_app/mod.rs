@@ -2,13 +2,16 @@
 //!
 //! - Core actions call the IPC commands the windows use, in-process ([`AppBridge::core`]: the router with the main window as
 //!   the caller), so an action through MCP and the same click in the UI run the same code. Each group has its module:
-//!   [`ssh`] (keys, known hosts), [`ssh_probe`] (test, installKey), [`db`] (connections), [`db_query`] (query), [`git`].
+//!   [`ssh`] (keys, known hosts), [`ssh_probe`] (test, installKey), [`db`] (connections), [`db_query`] (query), [`git`],
+//!   [`usage`] (limits and costs), [`threads`] (the project's Agent mode threads).
 //! - Window actions run in the main window ([`window`]): src/renderer/src/mcpApp.ts calls the same src/shared functions the
 //!   UI calls (projects, grids, SSH hosts and identities, notes, files, opening things).
 //! - Confirmations and password questions use one main-window dialog ([`confirm`]); the outcome of every change goes to the
 //!   AI panel's Activity list ([`activity`]). Window actions whose arguments need a question ask it first ([`guard`]).
+//! - The agent behind a call, a terminal cell or an Agent mode thread: [`caller`].
 
 pub mod activity;
+pub mod caller;
 pub mod confirm;
 pub mod db;
 pub mod db_query;
@@ -16,15 +19,21 @@ pub mod git;
 pub mod guard;
 pub mod ssh;
 pub mod ssh_probe;
+pub mod threads;
+pub mod usage;
 pub mod window;
 
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod usage_threads_tests;
 
 use std::sync::{Arc, Weak};
 
 use serde_json::{Value, json};
+use unimux_chat::ThreadFilter;
 use unimux_ipc::{Call, Caller, Reply, Scope};
+use unimux_mcp::approval::thread_of;
 use unimux_mcp::apptools::{ActionDef, Gate, Runs, asks};
 use unimux_mcp::service::model;
 use unimux_mcp::tools::BoxFuture;
@@ -119,11 +128,9 @@ impl AppBridge {
         }
     }
 
-    /// Runs a window action in the main window (with the calling cell's project as its default).
+    /// Runs a window action in the main window (with the caller's project as its default).
     pub async fn window(&self, call: &AppCall) -> Result<Value, OpError> {
-        let state = self.state();
-        let project =
-            model::find(&state, &call.cell).and_then(|(p, _, _)| p.get("id").and_then(Value::as_str).map(str::to_string));
+        let project = caller::caller_of(self, &call.cell).await.and_then(|c| c.project_id);
         self.window.run(call, project).await
     }
 
@@ -160,35 +167,29 @@ impl AppBridge {
     /// `ssh:prompt` / `db:prompt` payloads, `target` names the host or connection. The answer (the prompt reply) goes to the
     /// caller only: never logged, never returned through MCP. None: cancelled or no answer in 5 minutes.
     pub async fn secret(&self, cell: &str, target: &str, prompt: Value) -> Option<Value> {
-        let mut request = self.asker(cell);
+        let mut request = self.asker(cell).await;
         request.insert("target".into(), json!(target));
         request.insert("prompt".into(), prompt);
         self.dialogs.secret(Value::Object(request)).await
     }
 
-    /// `{cell, cellName, cellColor?}` of the asking cell. The name is the cell's own, else its profile's (the window shows
-    /// the cell header's label, conversation title included); the ID only for a cell that is gone.
-    fn asker(&self, cell: &str) -> serde_json::Map<String, Value> {
-        let state = self.state();
-        let found = model::find(&state, cell).map(|(_, _, c)| c);
-        let text = |v: Option<&Value>| v.and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty()).map(str::to_string);
-        let profile = found.as_ref().and_then(|c| {
-            let id = c.get("profileId")?;
-            let p = state.get("profiles")?.as_array()?.iter().find(|p| p.get("id") == Some(id))?;
-            text(p.get("name"))
-        });
-        let name = found.as_ref().and_then(|c| text(c.get("name"))).or(profile).unwrap_or_else(|| cell.to_string());
+    /// `{cell, cellName, cellColor?}` of the asking cell or thread. The name is the cell's own, else its profile's (the
+    /// window shows the cell header's label, conversation title included), or the thread's title; the ID only for one that
+    /// is gone.
+    async fn asker(&self, cell: &str) -> serde_json::Map<String, Value> {
+        let found = caller::caller_of(self, cell).await;
+        let (name, color) = found.map_or_else(|| (cell.to_string(), None), |c| (c.name, c.color));
         let mut m = serde_json::Map::new();
         m.insert("cell".into(), json!(cell));
         m.insert("cellName".into(), json!(name));
-        if let Some(color) = found.as_ref().and_then(|c| c.get("color")).and_then(Value::as_str) {
+        if let Some(color) = color {
             m.insert("cellColor".into(), json!(color));
         }
         m
     }
 
     async fn confirm_text(&self, cell: &str, text: ConfirmText) -> bool {
-        let mut request = self.asker(cell);
+        let mut request = self.asker(cell).await;
         request.insert("actionKey".into(), json!(text.action_key));
         request.insert("target".into(), json!(text.target));
         if !text.params.is_empty() {
@@ -218,6 +219,8 @@ impl AppActions for AppBridge {
                     ("databases", "query") => db_query::run(me, call).await,
                     ("databases", _) => db::run(me, call).await,
                     ("git", _) => git::run(me, call).await,
+                    ("usage", _) => usage::run(me, call).await,
+                    ("threads", _) => threads::run(me, call).await,
                     _ => Err(not_implemented()),
                 },
             }
@@ -280,9 +283,14 @@ impl AppActions for AppBridge {
     }
 
     fn record(&self, cell: &str, group: &str, action: &str, target: &str, outcome: &str) {
-        if let Some(ctx) = self.ctx.upgrade() {
-            activity::record(&ctx.state, cell, group, action, target, outcome);
-        }
+        let Some(ctx) = self.ctx.upgrade() else { return };
+        // A thread is in no grid: its project comes from the chat service (which runs when one of its agents calls).
+        let project = thread_of(cell).and_then(|id| {
+            let all = ThreadFilter { include_archived: true, ..ThreadFilter::default() };
+            let threads = crate::chat_wiring::chat_if_running(&ctx)?.list(&all);
+            threads.into_iter().find(|t| t.id.0 == id).map(|t| t.project_id)
+        });
+        activity::record(&ctx.state, cell, project.as_deref(), group, action, target, outcome);
     }
 
     /// The agent's client gave up before a change finished: the outcome goes to its MCP inbox (a team cell; a cell without a

@@ -11,20 +11,19 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::time::{Instant, interval_at};
 
+use crate::apptools::THREAD_ACTOR_PREFIX;
 use crate::tools::{BoxFuture, CallCtx, CallError, ToolHost};
 
 pub const APPROVAL_TOOL: &str = "approval";
 
-const THREAD_PREFIX: &str = "thread:";
-
 /// The MCP token key of an Agent mode thread (terminal cells use their cell id).
 pub fn thread_key(thread_id: &str) -> String {
-    format!("{THREAD_PREFIX}{thread_id}")
+    format!("{THREAD_ACTOR_PREFIX}{thread_id}")
 }
 
 /// The thread of a token key, `None` for a cell.
 pub fn thread_of(key: &str) -> Option<&str> {
-    key.strip_prefix(THREAD_PREFIX)
+    key.strip_prefix(THREAD_ACTOR_PREFIX)
 }
 
 /// The app's side of the tool: the chat service behind it.

@@ -26,8 +26,16 @@ pub fn detail(group: &str, action: &str, target: &str, outcome: &str) -> String 
     text
 }
 
-/// Adds the entry to the calling cell's project (nothing when the cell is gone).
-pub fn record(state: &StateController, cell: &str, group: &str, action: &str, target: &str, outcome: &str) {
+/// Adds the entry to `project` (an Agent mode thread's), else to the calling cell's (nothing when the cell is gone).
+pub fn record(
+    state: &StateController,
+    cell: &str,
+    project: Option<&str>,
+    group: &str,
+    action: &str,
+    target: &str,
+    outcome: &str,
+) {
     let kind = match outcome {
         "ok" => OK,
         "denied" => DENIED,
@@ -36,8 +44,13 @@ pub fn record(state: &StateController, cell: &str, group: &str, action: &str, ta
     let text = detail(group, action, target, outcome);
     let _ = state.change(
         |s| {
-            let Some((project, _, _)) = model::find(s, cell) else { return Err("cell not found".into()) };
-            let pid = project.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+            let pid = match project {
+                Some(id) => id.to_string(),
+                None => {
+                    let Some((project, _, _)) = model::find(s, cell) else { return Err("cell not found".into()) };
+                    project.get("id").and_then(Value::as_str).unwrap_or_default().to_string()
+                }
+            };
             let mut next = s.clone();
             model::log(&mut next, &pid, kind, &text, Some(cell), now());
             Ok(next)

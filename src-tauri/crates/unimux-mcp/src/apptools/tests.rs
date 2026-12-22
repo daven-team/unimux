@@ -14,7 +14,7 @@ use crate::fake::FakeAutomation;
 use crate::host::{McpTools, plain_ctx};
 use crate::tools::{CallError, ToolHost};
 
-const GROUP_NAMES: [&str; 7] = ["projects", "grids", "ssh", "databases", "git", "notes", "files"];
+const GROUP_NAMES: [&str; 10] = ["projects", "grids", "ssh", "databases", "git", "notes", "files", "usage", "threads", "library"];
 
 fn state() -> Value {
     json!({ "version": 1,
@@ -25,6 +25,7 @@ fn state() -> Value {
             { "id": "sh", "profileId": "shell" }] }] }],
         "profiles": [{ "id": "claude", "name": "Claude", "cli": "claude" }, { "id": "shell", "name": "Shell", "cli": "shell" }],
         "notes": [{ "id": "n1", "name": "Deploy steps", "text": "", "updatedAt": 0 }],
+        "snippets": [{ "id": "s1", "name": "Review", "text": "Review it", "autoSend": false }],
         "sshHosts": [{ "id": "h1", "label": "web", "address": "10.0.0.5", "port": 22, "username": "root" }],
         "automation": { "paused": false, "tasks": [], "messages": [], "events": [] },
         "settings": {} })
@@ -88,6 +89,7 @@ fn every_action_is_unique_and_documented_by_its_group() {
         ("git", "push"),
         ("git", "publish"),
         ("notes", "remove"),
+        ("library", "delete"),
     ] {
         assert_eq!(gate(g, a), Gate::Confirm, "{g}.{a}");
     }
@@ -125,6 +127,63 @@ async fn lists_groups_for_member_and_roles_when_on() {
     }
     assert_eq!(names(&tools.tools("lead")), team);
     assert_eq!(call(&tools, "lead", "notes", json!({ "action": "list" })).await, Err(CallError::Tool(TOOLS_OFF.into())));
+}
+
+/// 1.3.0: an Agent mode thread (`thread:<id>`, no cell of the state) gets the app tools while Settings > Agents allows them.
+#[tokio::test]
+async fn thread_actor_is_admitted_while_agent_tools_are_on() {
+    let (automation, app, tools) = setup();
+    let limits = json!({ "action": "limits" });
+    assert_eq!(call(&tools, "thread:t1", "usage", limits.clone()).await.unwrap(), json!({ "ran": "usage.limits" }));
+    assert_eq!(app.runs().len(), 1);
+    let listed = names(&tools.tools("thread:t1"));
+    assert!(GROUP_NAMES.iter().all(|g| listed.contains(&g.to_string())), "{listed:?}");
+    // The gates hold: a removal asks the user, as for a cell.
+    app.allow(false);
+    let r = call(&tools, "thread:t1", "ssh", json!({ "action": "removeHost", "hostId": "h1" })).await.unwrap();
+    assert_eq!(r, json!({ "denied": true }));
+    assert_eq!(app.confirms()[0].0, "thread:t1");
+    // A cell that is gone is no thread.
+    assert_eq!(call(&tools, "gone", "usage", limits.clone()).await, Err(CallError::Tool(super::DISABLED.into())));
+    automation.change(|s| s["settings"]["agentTools"] = json!(false));
+    assert_eq!(call(&tools, "thread:t1", "usage", limits).await, Err(CallError::Tool(TOOLS_OFF.into())));
+    assert!(names(&tools.tools("thread:t1")).is_empty());
+}
+
+#[test]
+fn usage_and_threads_only_read() {
+    for d in APP_ACTIONS.iter().filter(|d| ["usage", "threads"].contains(&d.group)) {
+        assert_eq!((d.gate, d.runs), (Gate::Read, super::Runs::Core), "{}.{}", d.group, d.action);
+    }
+    assert_eq!(schema::action_names("usage"), ["limits", "summary", "session"]);
+    assert_eq!(schema::action_names("threads"), ["search", "read"]);
+}
+
+/// 1.3.0: the dialog and Activity name a Library item, a note or a prompt, by its name.
+#[tokio::test]
+async fn library_actions_name_the_item() {
+    let (automation, app, tools) = setup();
+    app.allow(false);
+    let r = call(&tools, "plain", "library", json!({ "action": "delete", "itemId": "s1" })).await.unwrap();
+    assert_eq!(r, json!({ "denied": true }));
+    assert_eq!(app.confirms()[0].1.target, "Review");
+    // An item without a name is named by its ID: the user must see which one goes.
+    automation.change(|s| s["snippets"].as_array_mut().unwrap().push(json!({ "id": "s2", "name": " ", "text": "x" })));
+    call(&tools, "plain", "library", json!({ "action": "delete", "itemId": "s2" })).await.unwrap();
+    assert_eq!(app.confirms()[1].1.target, "s2");
+    assert_eq!(app.records().last().unwrap().3, "s2");
+    let update = json!({ "action": "update", "itemId": "n1", "projectId": "p", "pinned": true });
+    call(&tools, "plain", "library", update).await.unwrap();
+    assert_eq!(app.records().last().unwrap().3, "Deploy steps");
+    assert_eq!(schema::action_names("library"), ["list", "read", "create", "update", "delete", "send"]);
+    assert!(super::find("library", "create").unwrap().idempotent);
+    // A field name shared with another group reads as this group means it.
+    let kind = |g: &str| {
+        let tool = schema::group_tools().iter().find(|t| t["name"] == g).unwrap().clone();
+        tool["inputSchema"]["properties"]["kind"].clone()
+    };
+    assert_eq!(kind("library")["enum"], json!(["note", "prompt"]));
+    assert!(kind("databases").get("description").is_none());
 }
 
 #[tokio::test]

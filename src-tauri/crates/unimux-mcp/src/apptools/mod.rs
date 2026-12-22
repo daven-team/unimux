@@ -1,5 +1,5 @@
-//! 1.2.8 app tools: grouped tools (`projects`, `grids`, `ssh`, `databases`, `git`, `notes`, `files`, each with an `action`
-//! field) that let an agent manage unimux the way the user does with the mouse. The server side is here: the registry
+//! 1.2.8 app tools: grouped tools (`projects`, `grids`, `ssh`, `databases`, `git`, `notes`, `files`, and since 1.3.0 `usage`,
+//! `threads` and `library`, each with an `action` field) that let an agent manage unimux the way the user does with the mouse. The server side is here: the registry
 //! ([`registry::APP_ACTIONS`]), the schemas ([`schema`]) and the dispatch ([`AppTools::call`]): access, the secret-field
 //! fence, the argument check, pause, the user's confirmation, the 5 minute retry memory, progress, the Activity record and
 //! the late outcome of a call whose client gave up. What an action does is the app's ([`AppActions`], implemented in
@@ -101,7 +101,7 @@ pub struct ActionDef {
 /// One call of an app action, as the app runs it.
 #[derive(Clone)]
 pub struct AppCall {
-    /// The calling cell.
+    /// The calling cell, or an Agent mode thread ([`THREAD_ACTOR_PREFIX`]).
     pub cell: String,
     pub group: String,
     pub action: String,
@@ -177,6 +177,8 @@ pub trait AppActions: Send + Sync + 'static {
     }
 }
 
+/// The token key of an Agent mode thread is this and the thread's ID; a terminal cell's is its bare ID.
+pub const THREAD_ACTOR_PREFIX: &str = "thread:";
 pub const DISABLED: &str = "Agent MCP integration is disabled or the cell is no longer available.";
 pub const TOOLS_OFF: &str = "unimux tools for agents are turned off in Settings > Agents.";
 pub const SECRETS: &str = "Secrets cannot be passed through MCP. unimux asks the user for them.";
@@ -255,7 +257,8 @@ const NAMED: [(&str, &str, &str); 7] = [
 ];
 
 /// The fields an action without its own [`ActionDef::target`] is named by, in this order.
-const ANY_TARGET: [&str; 18] = [
+const ANY_TARGET: [&str; 19] = [
+    "itemId",
     "projectId",
     "hostId",
     "connectionId",
@@ -282,6 +285,10 @@ fn field_text(state: &Value, args: &Value, key: &str) -> Option<String> {
     let named = match NAMED.iter().find(|(k, _, _)| *k == key) {
         Some((_, list, field)) => name_in(state, list, id, field),
         None if key == "gridId" => grid_name(state, id),
+        // A Library item is a note or a prompt; IDs are unique across both. One without a name is named by its ID.
+        None if key == "itemId" => name_in(state, "notes", id, "name")
+            .or_else(|| name_in(state, "snippets", id, "name"))
+            .filter(|name| !name.trim().is_empty()),
         None => None,
     };
     Some(named.unwrap_or_else(|| id.to_string()))
@@ -337,6 +344,11 @@ struct Entry {
     answer: Answer,
 }
 
+/// Who may use the app tools at all: a cell with MCP, or an Agent mode thread (its token ends with the thread).
+fn admitted<A: Automation>(a: &A, actor: &str) -> bool {
+    actor.starts_with(THREAD_ACTOR_PREFIX) || a.role_of(actor).is_some()
+}
+
 /// The app tools of the server: the app's actions and the retry memory.
 pub struct AppTools {
     app: Arc<dyn AppActions>,
@@ -387,16 +399,16 @@ impl AppTools {
         self
     }
 
-    /// The group tools a cell may see: every cell with MCP while Settings > Agents allows unimux tools for agents.
+    /// The group tools a cell or thread may see: every one with MCP while Settings > Agents allows unimux tools for agents.
     pub fn listed<A: Automation>(&self, a: &A, cell: &str) -> &'static [Value] {
-        if a.role_of(cell).is_some() && agent_tools_on(&a.state()) { schema::group_tools() } else { &[] }
+        if admitted(a, cell) && agent_tools_on(&a.state()) { schema::group_tools() } else { &[] }
     }
 
     /// Runs a group tool for the cell of `ctx`.
     pub async fn call<A: Automation>(&self, a: &A, group: &str, args: Value, ctx: &CallCtx) -> Result<Value, OpError> {
         let state = a.state();
         let cell = ctx.cell.clone();
-        if a.role_of(&cell).is_none() {
+        if !admitted(a, &cell) {
             return fail(DISABLED);
         }
         if !agent_tools_on(&state) {
