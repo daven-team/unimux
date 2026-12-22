@@ -90,7 +90,12 @@ fn codex() -> Profile {
 fn claude_puts_the_prompt_first_because_mcp_config_is_variadic() {
     let o = LaunchOptions {
         initial_prompt: Some(PromptFile { file: "/p/c1-1.txt".into(), text: "task".into() }),
-        mcp: Some(McpLaunch { url: "u".into(), token_env: None, claude_config_path: Some("/d/mcp/c1.json".into()) }),
+        mcp: Some(McpLaunch {
+            url: "u".into(),
+            token_env: None,
+            claude_config_path: Some("/d/mcp/c1.json".into()),
+            ..Default::default()
+        }),
         session_id: Some("s1".into()),
         ..opts(Shell::Bash)
     };
@@ -117,7 +122,7 @@ fn codex_gets_notify_overrides_quoted_per_shell_and_the_mcp_server_with_its_toke
         mcp: Some(McpLaunch {
             url: "http://127.0.0.1:1/mcp".into(),
             token_env: Some("UNIMUX_MCP_TOKEN".into()),
-            claude_config_path: None,
+            ..Default::default()
         }),
         ..opts(Shell::Cmd)
     };
@@ -130,6 +135,36 @@ fn codex_gets_notify_overrides_quoted_per_shell_and_the_mcp_server_with_its_toke
     // A URL that is not ours never reaches the line.
     let bad = LaunchOptions { codex_notify_url: Some("http://evil/'; x".into()), ..opts(Shell::Bash) };
     assert!(build_cli_command(&codex(), &bad).is_err());
+}
+
+#[test]
+fn codex_line_lists_user_server_overrides_after_unimux() {
+    let overrides: Vec<String> =
+        ["command=\"npx\"", "args=[\"-y\",\"a b\"]"].iter().map(|o| format!("mcp_servers.gh.{o}")).collect();
+    let mcp = |token_env: Option<&str>| McpLaunch {
+        url: "http://127.0.0.1:1/mcp".into(),
+        token_env: token_env.map(str::to_string),
+        codex_user_overrides: overrides.clone(),
+        ..Default::default()
+    };
+    let line = |shell: Shell, token_env: Option<&str>| {
+        build_cli_command(&codex(), &LaunchOptions { mcp: Some(mcp(token_env)), ..opts(shell) }).unwrap().unwrap()
+    };
+    assert!(line(Shell::Bash, Some("UNIMUX_MCP_TOKEN")).ends_with(
+        "-c mcp_servers.unimux.tool_timeout_sec=600 -c 'mcp_servers.gh.command=\"npx\"' -c 'mcp_servers.gh.args=[\"-y\",\"a b\"]'"
+    ));
+    // Windows PowerShell and cmd would drop the double quotes.
+    assert_eq!(
+        line(Shell::Pwsh, None),
+        "codex -c tui.notifications=true -c 'mcp_servers.gh.command=''npx''' -c 'mcp_servers.gh.args=[''-y'',''a b'']'"
+    );
+    assert_eq!(
+        line(Shell::Cmd, None),
+        "codex -c tui.notifications=true -c \"mcp_servers.gh.command='npx'\" -c \"mcp_servers.gh.args=['-y','a b']\""
+    );
+    // A CLI started without a shell gets them as they are.
+    let args = direct::cli_args(&codex(), &LaunchOptions { mcp: Some(mcp(None)), ..opts(Shell::Pwsh) }).unwrap();
+    assert_eq!(args[2..], ["-c", overrides[0].as_str(), "-c", overrides[1].as_str()]);
 }
 
 // codex-hooks "quotes the overrides for PowerShell, bash/zsh and cmd", "resumes the saved conversation of the cell with its

@@ -479,6 +479,20 @@ mod tests {
         assert_eq!(params["config"], config);
     }
 
+    #[test]
+    fn a_thread_gets_the_servers_of_the_user_without_their_secrets() {
+        let mut spec = spec();
+        spec.mcp.servers = vec![crate::testing::user_server()];
+        let config = json!({
+            "mcp_servers.gh.command": "npx",
+            "mcp_servers.gh.args": ["-y", "gh-mcp"],
+            "mcp_servers.gh.env": { "LOG": "1" },
+            "mcp_servers.gh.env_vars": ["GH_TOKEN"],
+            "mcp_servers.gh.enabled": true,
+        });
+        assert_eq!(open_params(&spec)["config"], config);
+    }
+
     struct NoSink;
 
     impl EventSink for NoSink {

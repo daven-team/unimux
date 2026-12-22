@@ -4,6 +4,7 @@
 //!
 //! - [`team`]: the startup / resume prompts of an AI team agent (src/shared/teamPrompts.ts);
 //! - [`mcp_config`]: how a cell's MCP token reaches its agent (src/main/mcpCellConfig.ts);
+//! - [`user_mcp`]: the user's own MCP servers for each agent (1.3.0);
 //! - [`direct`]: Windows: the same CLI started as the terminal's own process, without the shell (falls back to the line);
 //! - [`json`]: `{profile, opts}` as the TS builder takes them (the check build's `--launch-line`, the goldens).
 
@@ -11,6 +12,7 @@ pub mod direct;
 pub mod json;
 pub mod mcp_config;
 pub mod team;
+pub mod user_mcp;
 
 use std::fmt::Write as _;
 
@@ -159,6 +161,8 @@ pub struct McpLaunch {
     pub token_env: Option<String>,
     /// Claude: the per-cell `--mcp-config` file.
     pub claude_config_path: Option<String>,
+    /// 1.3.0: Codex: the user's own MCP servers (`user_mcp::codex_overrides`), unquoted. Never a secret.
+    pub codex_user_overrides: Vec<String>,
 }
 
 /// `LaunchOptions` of src/shared/profiles.ts. Empty strings count as absent where the TS code tests truthiness.
@@ -385,6 +389,12 @@ pub fn build_cli_command(profile: &Profile, opts: &LaunchOptions) -> Result<Opti
                 }
                 parts.push("-c".into());
                 parts.push(format!("mcp_servers.unimux.tool_timeout_sec={MCP_TOOL_TIMEOUT_SEC}"));
+            }
+            if let Some(mcp) = &opts.mcp {
+                for o in user_mcp::typed_codex_overrides(&mcp.codex_user_overrides, shell).0 {
+                    parts.push("-c".into());
+                    parts.push(provider_word(&o, shell));
+                }
             }
             if !system.is_empty() {
                 parts.push("-c".into());

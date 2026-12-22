@@ -1,3 +1,7 @@
 // MCP servers: the server list, the server editor, scopes and secrets.
 // Each row: English, German, Spanish, French, Portuguese. Polish is the key.
-export const mcpServersMessages = {} as const satisfies Record<string, readonly [string, string, string, string, string]>;
+export const mcpServersMessages = {
+  // A session starts without one of the user's servers (Task AD-3.2, shown by the Rust side).
+  'Pominięto serwer MCP {name}: ta sama zmienna sekretna jest już używana.': ['Skipped the MCP server {name}: the same secret variable is already in use.', 'MCP-Server {name} übersprungen: Dieselbe geheime Variable wird bereits verwendet.', 'Se omitió el servidor MCP {name}: la misma variable secreta ya está en uso.', 'Serveur MCP {name} ignoré : la même variable secrète est déjà utilisée.', 'O servidor MCP {name} foi ignorado: a mesma variável secreta já está a ser usada.'],
+  'Pominięto serwer MCP {name}: powłoka komórki nie przekaże jego ustawień do Codexa.': ["Skipped the MCP server {name}: the cell's shell cannot pass its settings to Codex.", 'MCP-Server {name} übersprungen: Die Shell der Zelle kann seine Einstellungen nicht an Codex übergeben.', 'Se omitió el servidor MCP {name}: el shell de la celda no puede pasar su configuración a Codex.', "Serveur MCP {name} ignoré : le shell de la cellule ne peut pas transmettre ses réglages à Codex.", 'O servidor MCP {name} foi ignorado: a shell da célula não consegue passar as suas definições ao Codex.'],
+} as const satisfies Record<string, readonly [string, string, string, string, string]>;

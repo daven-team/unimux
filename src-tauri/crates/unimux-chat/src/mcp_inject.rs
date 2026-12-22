@@ -1,18 +1,21 @@
-//! The user's own MCP servers (`McpGrant::servers`, `McpServerDef` JSON) in the form each provider takes them. Nothing is
-//! passed on yet: plan 09 (AD-3) fills these in.
+//! The user's own MCP servers (`McpGrant::servers`, the JSON of `user_mcp::to_grant_json`) in the form each provider takes
+//! them.
 use serde_json::{Map, Value};
+use unimux_agents::launch::user_mcp::{self, McpTransport, from_grant_json};
 
-/// Entries of `mcpServers` in Claude's `--mcp-config`.
-pub fn claude_entries(_servers: &[Value]) -> Map<String, Value> {
-    Map::new()
+/// Entries of `mcpServers` in Claude's `--mcp-config`. A secret is named, never written out: its value is in the env.
+pub fn claude_entries(servers: &[Value]) -> Map<String, Value> {
+    user_mcp::claude_entries(&from_grant_json(servers))
 }
 
-/// Config overrides of Codex: dotted key and value.
-pub fn codex_overrides(_servers: &[Value]) -> Vec<(String, Value)> {
-    Vec::new()
+/// Config overrides of Codex: dotted key and value. A secret is named, never written out: its value is in the env.
+pub fn codex_overrides(servers: &[Value]) -> Vec<(String, Value)> {
+    user_mcp::codex_config(&from_grant_json(servers))
 }
 
-/// Entries of `mcpServers` in ACP's `session/new`; `http` says that the agent takes HTTP servers.
-pub fn acp_servers(_servers: &[Value], _http: bool) -> Vec<Value> {
-    Vec::new()
+/// Entries of `mcpServers` in ACP's `session/new`, secret values included; `http` says that the agent takes HTTP servers.
+pub fn acp_servers(servers: &[Value], http: bool) -> Vec<Value> {
+    let mut servers = from_grant_json(servers);
+    servers.retain(|s| http || s.def.transport == McpTransport::Stdio);
+    user_mcp::acp_servers(&servers)
 }

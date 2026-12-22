@@ -1,0 +1,151 @@
+//! 1.3.0 (plan 09, AD-3): the user's own MCP servers in the app. `settings.mcpServers` holds the definitions with the names
+//! of their secrets; the values live in `<data>/mcp/vault.json` ([`SecretVault`], owner = server id) and leave it only for
+//! the sessions of [`for_session`]: terminal cells (`commands::pty_spawn`) and Agent mode threads (`chat_wiring`).
+
+use std::sync::Arc;
+
+use serde_json::Value;
+use unimux_agents::launch::user_mcp::{self, EnvPair, McpScopeQuery, McpServerDef, ResolvedMcpServer};
+use unimux_chat::ChatDeps;
+use unimux_core::i18n::translate;
+
+use crate::chat_wiring::AppChatDeps;
+use crate::context::AppContext;
+use crate::vault::SecretVault;
+
+/// The secrets of the user's MCP servers.
+pub struct McpServersService {
+    vault: SecretVault,
+}
+
+impl McpServersService {
+    pub fn open(ctx: &AppContext) -> Arc<McpServersService> {
+        let path = ctx.data_dir.join("mcp").join("vault.json");
+        Arc::new(McpServersService { vault: SecretVault::open(path, ctx.safe_storage.clone()) })
+    }
+
+    /// The servers with the values of their secrets, and the names of those left out because an earlier one uses the same
+    /// secret variable. May open the OS key store: not on the main thread.
+    pub fn resolve(&self, defs: Vec<McpServerDef>) -> (Vec<ResolvedMcpServer>, Vec<String>) {
+        let resolved = defs.into_iter().map(|def| {
+            let saved = if def.secret_env.is_empty() { Vec::new() } else { self.vault.env_for(&def.id) };
+            // The vault compares names without case; the server gets the name it declares.
+            let value = |name: &String| {
+                let (_, value) = saved.iter().find(|(n, _)| n.eq_ignore_ascii_case(name))?;
+                Some(EnvPair { name: name.clone(), value: value.clone() })
+            };
+            ResolvedMcpServer { secret_values: def.secret_env.iter().filter_map(value).collect(), def }
+        });
+        user_mcp::dedupe_secret_names(resolved.collect())
+    }
+
+    /// Saves (`Some`) or removes (`None`) a secret of the server.
+    #[cfg_attr(not(test), allow(dead_code, reason = "AD-3.3: mcpServers:secret:set"))]
+    pub fn set_secret(&self, server_id: &str, name: &str, value: Option<&str>) -> Result<(), String> {
+        self.vault.set(server_id, name, value)
+    }
+
+    /// The names of the server's saved secrets, never the values.
+    #[cfg_attr(not(test), allow(dead_code, reason = "AD-3.3: mcpServers:secret:names"))]
+    pub fn secret_names(&self, server_id: &str) -> Vec<String> {
+        self.vault.names(server_id)
+    }
+
+    /// Removes the secrets of the servers that are no longer in `settings.mcpServers`.
+    pub fn prune(&self, state: &Value) {
+        let known: Vec<String> = user_mcp::servers_of(state).into_iter().map(|s| s.id).collect();
+        for owner in self.vault.owners().into_iter().filter(|o| !known.contains(o)) {
+            for name in self.vault.names(&owner) {
+                // A vault of a newer version stays as it is.
+                let _ = self.vault.set(&owner, &name, None);
+            }
+        }
+    }
+}
+
+/// The service of this app context, made on the first call; the secrets of removed servers go then.
+pub fn ensure(ctx: &Arc<AppContext>) -> Arc<McpServersService> {
+    ctx.mcp_servers
+        .get_or_init(|| {
+            let service = McpServersService::open(ctx);
+            service.prune(&ctx.state.get());
+            service
+        })
+        .clone()
+}
+
+/// The user's servers for a session in the project, with their secrets; a server that is left out is told in a notice.
+/// Without servers in the settings nothing is read or opened. Blocks like [`McpServersService::resolve`].
+pub fn for_session(
+    ctx: &Arc<AppContext>,
+    project_id: Option<&str>,
+    agent_ref: Option<&str>,
+    profile_id: Option<&str>,
+) -> Vec<ResolvedMcpServer> {
+    let defs = user_mcp::servers_of(&ctx.state.get());
+    if defs.is_empty() {
+        return Vec::new();
+    }
+    let agent = agent_ref.and_then(|agent| AppChatDeps::new(ctx).agent_spec(agent, project_id.unwrap_or_default()));
+    let named = agent.map(|a| a.mcp_servers).unwrap_or_default();
+    // AD-1.3 gives the agent's launch spec its `strict_mcp`; until then no agent is strict.
+    let query = McpScopeQuery { project_id, agent_ref, profile_id, named: &named, strict: false };
+    let defs = user_mcp::select(&defs, &query);
+    if defs.is_empty() {
+        return Vec::new();
+    }
+    let (servers, skipped) = ensure(ctx).resolve(defs);
+    for name in skipped {
+        notice(ctx, "Pominięto serwer MCP {name}: ta sama zmienna sekretna jest już używana.", &name);
+    }
+    servers
+}
+
+/// Tells the user in a toast that the session starts without the server `name`.
+pub fn notice(ctx: &AppContext, key: &str, name: &str) {
+    ctx.app_notice(&translate(&crate::lifecycle::language(ctx), key, &[("name", name)]));
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use unimux_core::dev_overrides::DevOverrides;
+    use unimux_oscrypt::{Cipher, SafeStorage};
+
+    use super::*;
+    use crate::chat_wiring::tests::test_context_with;
+
+    fn server(id: &str, name: &str, scope: Value) -> Value {
+        json!({ "id": id, "name": name, "transport": "stdio", "command": "npx", "secretEnv": ["GH_TOKEN"], "enabled": true, "scope": scope })
+    }
+
+    #[test]
+    fn resolve_reads_secrets_from_the_mcp_vault() {
+        let servers = json!([server("s1", "gh", json!({ "projects": ["p1"] })), server("s2", "copy", json!({}))]);
+        let state = json!({ "version": 1, "projects": [], "settings": { "mcpServers": servers } });
+        let ctx = test_context_with(DevOverrides::default(), state);
+        // A key of the test's own: the real one of a Mac is in the user's Keychain.
+        let storage = SafeStorage::with_opener("test", false, || Cipher::with_gcm_key([7; 32]));
+        let path = ctx.data_dir.join("mcp").join("vault.json");
+        let service = Arc::new(McpServersService { vault: SecretVault::open(path.clone(), Arc::new(storage)) });
+        assert!(ctx.mcp_servers.set(service.clone()).is_ok());
+        service.set_secret("s1", "GH_TOKEN", Some("s3cr3t")).unwrap();
+        service.set_secret("gone", "OLD", Some("x")).unwrap();
+        assert_eq!(service.secret_names("s1"), ["GH_TOKEN"]);
+        let file = std::fs::read_to_string(path).unwrap();
+        assert!(file.contains("GH_TOKEN") && !file.contains("s3cr3t"));
+
+        // Both servers want the same variable: the first one gets it.
+        let (servers, skipped) = service.resolve(user_mcp::servers_of(&ctx.state.get()));
+        assert_eq!(user_mcp::process_env(&servers), [("GH_TOKEN".to_string(), "s3cr3t".to_string())]);
+        assert_eq!(skipped, ["copy"]);
+
+        let names = |project| for_session(&ctx, Some(project), None, None).into_iter().map(|s| s.def.name).collect::<Vec<_>>();
+        assert_eq!(names("p1"), ["gh"]);
+        assert_eq!(names("p2"), ["copy"]);
+
+        service.prune(&ctx.state.get());
+        assert!(service.secret_names("gone").is_empty());
+        assert_eq!(service.secret_names("s1"), ["GH_TOKEN"]);
+    }
+}

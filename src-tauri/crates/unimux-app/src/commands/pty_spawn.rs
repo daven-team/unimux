@@ -14,8 +14,9 @@
 //!    `prompts/<cell>-<seq36>.txt`;
 //! 5. Claude cells bypass the proxy for 127.0.0.1; role cells, and 1.2.8 cells without a role while Settings > Agents
 //!    allows unimux tools for agents, get their MCP access (a 0600 config file for Claude, the token variable for Codex;
-//!    otherwise the cell's MCP access ends), Codex its notify hook, a coordinator its delegation rules (unless the user's
-//!    Codex config sets its own developer_instructions), cells with MCP the exit URL of the reset tail;
+//!    otherwise the cell's MCP access ends), 1.3.0: Claude and Codex cells the user's own MCP servers with or without it
+//!    (their secrets as variables only), Codex its notify hook, a coordinator its delegation rules (unless the user's
+//!    Codex config sets its own developer_instructions), cells with unimux's MCP the exit URL of the reset tail;
 //! 6. the bookkeeping (verifiedCodex, automation status `starting`, alive, the prompt file queue) and the spawn through
 //!    the pty service; mark `first-spawn`. 1.2.0, Windows: the agent CLI starts as the terminal's own process with the
 //!    arguments of the launch line and the shell follows it in the same terminal (no shell idles under every agent); the
@@ -45,8 +46,8 @@ use unimux_agents::cli::status::{CliSource, CliState, CliStatus, cli_for_profile
 use unimux_agents::cli::{CliId, GetOptions};
 use unimux_agents::hooks::claude::bypass_proxy_for_hooks;
 use unimux_agents::hooks::route::find_cell;
-use unimux_agents::launch::mcp_config::prepare_cell_mcp;
-use unimux_agents::launch::{self, LaunchOptions, Profile, PromptFile, Shell, team};
+use unimux_agents::launch::mcp_config::prepare_cell_mcp_full;
+use unimux_agents::launch::{self, LaunchOptions, Profile, PromptFile, Shell, team, user_mcp};
 use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;
 use unimux_core::utf16::js_trim;
@@ -208,6 +209,22 @@ pub async fn spawn_cell(ctx: &Arc<AppContext>, request: &Value) -> Value {
     }
 }
 
+/// The user's MCP servers whose scope matches the project, agent definition and profile of the cell.
+async fn user_servers(ctx: &Arc<AppContext>, cell: &str) -> Result<Vec<user_mcp::ResolvedMcpServer>, String> {
+    let (ctx, cell) = (ctx.clone(), cell.to_string());
+    let read = move || {
+        let state = ctx.state.get();
+        let Some((project, _, cell)) = unimux_mcp::automation::find_cell(&state, &cell) else { return Vec::new() };
+        if truthy(cell.get("ssh")) {
+            return Vec::new();
+        }
+        let id = |of: &Value, key: &str| of.get(key).and_then(Value::as_str).map(str::to_string);
+        let (project, agent, profile) = (id(project, "id"), id(cell, "agentRef"), id(cell, "profileId"));
+        crate::mcp_servers::for_session(&ctx, project.as_deref(), agent.as_deref(), profile.as_deref())
+    };
+    tauri::async_runtime::spawn_blocking(read).await.map_err(|e| e.to_string())
+}
+
 async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, String> {
     let fatal = || json!({ "ok": false, "error": tr(ctx, "Proces terminali nie działa. Uruchom aplikację ponownie.", &[]) });
     if service().is_fatal() {
@@ -297,6 +314,8 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
             }
         }
     }
+    // The user's own MCP servers for the cell; their secrets are decrypted off the async threads too.
+    let user_servers = if is_claude || is_codex { user_servers(ctx, cell).await? } else { Vec::new() };
     if host().kill_count(cell) != kills_before {
         return Ok(json!({ "ok": true })); // the cell was closed while the CLI was being looked up
     }
@@ -386,32 +405,29 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         && provider.is_none()
         && find_cell(&state, cell).is_some_and(|c| unimux_mcp::automation::mcp_cell(&state, c));
     let server = crate::commands::mcp::server();
-    let mcp = match (has_mcp, server.as_ref().and_then(|s| s.url().map(|u| (s, u)))) {
-        (true, Some((server, url))) => {
-            let token = server.issue_token(cell);
-            Some(
-                prepare_cell_mcp(is_claude, &ctx.hooks.cell_files.mcp, cell, &url, &token, &mut env)
-                    .map_err(|e| e.to_string())?,
-            )
-        }
+    let unimux = match (has_mcp, server.as_ref().and_then(|s| s.url().map(|u| (s, u)))) {
+        (true, Some((server, url))) => Some((url, server.issue_token(cell))),
         _ => {
             end_cell_mcp(ctx, cell);
             None
         }
     };
+    let has_unimux = unimux.is_some();
+    let unimux = unimux.as_ref().map(|(url, token)| (url.as_str(), token.as_str()));
+    let mcp = prepare_cell_mcp_full(is_claude, &ctx.hooks.cell_files.mcp, cell, unimux, &user_servers, &mut env)
+        .map_err(|e| e.to_string())?;
     // Codex reports every finished turn (and its conversation id) to the hook server through a per-process `notify`.
     let codex_notify_url = if is_codex { Some(ctx.hooks.prepare_codex(cell)) } else { None };
     // A coordinator gets its delegation rules as system instructions (none in "ask" mode); the user's own Codex
     // developer_instructions are never replaced.
-    let system_prompt = if mcp.is_some() && role.as_deref() == Some("coordinator") && !(is_codex && user_codex_instructions(&env))
-    {
+    let system_prompt = if has_unimux && role.as_deref() == Some("coordinator") && !(is_codex && user_codex_instructions(&env)) {
         launch::coordinator_system_rules(state.pointer("/settings/delegation"))
     } else {
         None
     };
     let shell_name = settings_shell(&state);
     let model = find_cell(&state, cell).and_then(|c| c.get("model")).and_then(Value::as_str).map(str::to_string);
-    let exit_url = mcp.as_ref().map(|_| ctx.hooks.server.exit_url(cell));
+    let exit_url = has_unimux.then(|| ctx.hooks.server.exit_url(cell));
     let opts = LaunchOptions {
         model,
         resume,
@@ -440,6 +456,16 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     } else {
         None
     };
+
+    // A CLI started without a shell takes every server; the typed line cannot carry them all.
+    if agent.is_none()
+        && let Some(mcp) = &opts.mcp
+    {
+        for name in user_mcp::typed_codex_overrides(&mcp.codex_user_overrides, opts.shell).1 {
+            let key = "Pominięto serwer MCP {name}: powłoka komórki nie przekaże jego ustawień do Codexa.";
+            crate::mcp_servers::notice(ctx, key, &name);
+        }
+    }
 
     host().set_verified_codex(cell, None);
     if is_codex

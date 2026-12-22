@@ -73,6 +73,17 @@ mod tests {
             assert_eq!(std::fs::metadata(dirs.bridge(&t)).unwrap().permissions().mode() & 0o777, 0o600);
         }
 
+        // The servers of the user follow; an agent that takes no HTTP server gets only those it can start.
+        let mut api = crate::testing::user_server();
+        api["def"] = json!({ "id": "s2", "name": "api", "transport": "http", "url": "https://x.example/mcp", "enabled": true, "scope": {} });
+        let own = McpGrant { servers: vec![crate::testing::user_server(), api], ..McpGrant::default() };
+        let names = |caps: &Value| -> Vec<String> {
+            let servers = mcp_servers_for(caps, &own, || unreachable!()).unwrap();
+            servers.iter().map(|s| s["name"].as_str().unwrap().to_string()).collect()
+        };
+        assert_eq!(names(&http_caps), ["gh", "api"]);
+        assert_eq!(names(&json!({})), ["gh"]);
+
         // The MCP server does not listen.
         for caps in [http_caps, json!({})] {
             assert!(mcp_servers_for(&caps, &McpGrant::default(), || unreachable!()).unwrap().is_empty());

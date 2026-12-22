@@ -4,9 +4,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use unimux_chat::acp::signin;
-use unimux_chat::testing::{FakeDeps, input, pid};
+use unimux_chat::testing::{FakeDeps, input, pid, user_server};
 use unimux_chat::{
     ApprovalDecision, ApprovalRequest, ChatError, ChatErrorCode, ChatService, ChatWireBatch, FailKind, FileChangeKind, ItemBody,
     McpGrant, PermissionLevel, RequestId, SendMode, StartThreadRequest, ThreadEvent, ThreadId, TurnStatus, WireSink,
@@ -346,6 +346,21 @@ async fn sessions_get_the_unimux_server_over_http_or_through_the_bridge() {
         h.stop_and_resume(&t).await;
         assert_eq!(h.sent("session/load")[0]["params"]["mcpServers"], servers);
     }
+}
+
+#[tokio::test]
+async fn acp_session_new_lists_user_servers() {
+    let h = Harness::with("opencode", "stream-text", |deps, _| {
+        deps.set_user_servers(vec![user_server()]);
+        deps
+    });
+    let t = h.thread().await;
+    h.say(&t, "x").await;
+    h.until_turn_end(&t).await;
+    let servers = h.sent("session/new")[0]["params"]["mcpServers"].clone();
+    let env = json!([{ "name": "LOG", "value": "1" }, { "name": "GH_TOKEN", "value": "s3cr3t" }]);
+    assert_eq!(servers[0]["name"], "unimux");
+    assert_eq!(servers[1], json!({ "name": "gh", "command": "npx", "args": ["-y", "gh-mcp"], "env": env }));
 }
 
 #[tokio::test]
