@@ -11,4 +11,7 @@ describe('feature switches', () => {
   it('turns the library on by default', () => {
     expect(FEATURE_DEFAULTS.library).toBe(true);
   });
+  it('turns the usage ledger on by default', () => {
+    expect(FEATURE_DEFAULTS.usageLedger).toBe(true);
+  });
 });

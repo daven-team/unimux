@@ -43,7 +43,7 @@ impl FeatureId {
 }
 
 /// The default of each switch, indexed by `FeatureId as usize`.
-pub const DEFAULTS: [bool; 6] = [false, false, false, false, true, false];
+pub const DEFAULTS: [bool; 6] = [false, false, true, false, true, false];
 
 /// The resolved switches of one run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,5 +134,10 @@ mod tests {
     #[test]
     fn library_is_on_by_default() {
         assert!(Features::defaults().on(FeatureId::Library));
+    }
+
+    #[test]
+    fn usage_ledger_is_on_by_default() {
+        assert!(Features::defaults().on(FeatureId::UsageLedger));
     }
 }

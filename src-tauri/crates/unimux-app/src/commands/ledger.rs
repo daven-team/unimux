@@ -196,7 +196,7 @@ mod tests {
 
     #[tokio::test]
     async fn ledger_channels_are_empty_and_start_nothing_when_off() {
-        let (_dir, ctx, router) = router_with(None);
+        let (_dir, ctx, router) = router_with(Some("usageLedger=off"));
         let v = invoke(&router, "ledger:report", vec![json!({ "days": 30 })]).await;
         assert_eq!(v["totals"]["apiUsd"], Value::Null);
         assert_eq!((v["bucket"].clone(), v["series"].clone(), v["unpriced"].clone()), (json!("day"), json!([]), json!([])));
