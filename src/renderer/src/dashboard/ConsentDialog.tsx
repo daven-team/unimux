@@ -1,7 +1,7 @@
 // The consent to a script an agent wrote (1.3.0, plan 11): the exact command, the program behind it and the contents of its
 // files, in full after a change too (only the hash of what was allowed before is kept). It pops up on its own while the user
 // may be typing elsewhere, so Deny has the focus and only the buttons answer.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { intervalText, type ConsentFile } from '../../../shared/dashboard';
 import { formatBytes } from '../../../shared/sftpView';
 import { useI18n } from '../i18n';
@@ -11,12 +11,13 @@ import './dashboard.css';
 
 /**
  * Characters that show nothing or reorder the text around them, as their code: a script must not look different from what
- * runs. Line ends and tabs stay (a carriage return alone ends a line for JavaScript, but not on the screen).
+ * runs. The ignorable ones are not only format characters: U+3164 is a valid name in JavaScript, and the Braille blank
+ * (U+2800) is in no such class. Line ends and tabs stay (a carriage return alone ends a line for JavaScript, but not on the screen).
  */
 export function visibleText(text: string): string {
   return text
     .replace(/\r\n/g, '\n')
-    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (c) => (c === '\n' || c === '\t' ? c : `<U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}>`));
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/gu, (c) => (c === '\n' || c === '\t' ? c : `<U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}>`));
 }
 
 /** The command on one line; an argument with a space, a quote or nothing in it is quoted, so each one can be told apart. */
@@ -64,6 +65,23 @@ function ScriptFiles({ files }: { files: readonly ConsentFile[] }) {
   );
 }
 
+/** How long a question is on the screen before it can be allowed. */
+export const ALLOW_DELAY_MS = 700;
+
+/**
+ * Allow waits a moment after its question shows up: the next question, or a new version of the same script, takes the place
+ * of the one before under the pointer, and a click meant for that one must not allow what nobody has seen.
+ */
+function AllowButton({ onAllow }: { onAllow: () => void }) {
+  const { tr } = useI18n();
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setReady(true), ALLOW_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return <Button testId="consent-allow" variant="primary" disabled={!ready} onClick={onAllow}>{tr('Zezwól')}</Button>;
+}
+
 export type ConsentDialogProps = {
   request: ConsentQuestion;
   /** How many more questions wait behind this one. */
@@ -88,9 +106,9 @@ export function ConsentDialog({ request, waiting = 0, onAnswer }: ConsentDialogP
       className="dash-consent-dialog"
       onKeyDown={(e) => e.stopPropagation()}
       footer={<>
-        {/* Keyed: the next question gets the focus on Deny again. */}
-        <Button key={request.id} testId="consent-deny" autoFocus onClick={deny}>{tr('Odmów')}</Button>
-        <Button testId="consent-allow" variant="primary" onClick={() => onAnswer(true)}>{tr('Zezwól')}</Button>
+        {/* Keyed: the next question gets the focus on Deny and the wait before Allow again. */}
+        <Button key={`deny-${request.id}`} testId="consent-deny" autoFocus onClick={deny}>{tr('Odmów')}</Button>
+        <AllowButton key={`allow-${request.id}`} onAllow={() => onAnswer(true)} />
       </>}
     >
       <div key={request.id} className="dash-consent">

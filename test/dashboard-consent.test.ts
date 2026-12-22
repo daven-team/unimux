@@ -59,6 +59,8 @@ afterEach(async () => {
 const find = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 const text = () => find('consent-dialog')!.textContent!;
 const click = (el: Element | null) => act(async () => { (el as HTMLElement).click(); });
+/** Waits until the question on the screen can be allowed. */
+const readable = () => act(async () => { await new Promise((done) => { setTimeout(done, dialog.ALLOW_DELAY_MS + 100); }); });
 const show = async (request: Question) => { mounted = await mount(h(dialog.ConsentDialog, { request, onAnswer: () => undefined })); };
 
 describe('the consent dialog', () => {
@@ -99,6 +101,9 @@ describe('the consent dialog', () => {
 
   it('makes hidden characters and the ends of arguments visible', () => {
     expect(dialog.visibleText('a\u202Eb\u200Bc\r\nd\te\rf\u2028\u0000')).toBe('a<U+202E>b<U+200B>c\nd\te<U+000D>f<U+2028><U+0000>');
+    // Invisible without being format characters; the first one is a valid name in JavaScript.
+    expect(dialog.visibleText('{\u3164}\uFFA0\u115F\u034F\uFE0F\u{E0100}\u2800')).toBe('{<U+3164>}<U+FFA0><U+115F><U+034F><U+FE0F><U+E0100><U+2800>');
+    expect(dialog.visibleText('zażółć 日本 한글 😀')).toBe('zażółć 日本 한글 😀');
     expect(dialog.commandText(['node', '-e', 'a b', '', '"x"'])).toBe('node -e "a b" "" "\\"x\\""');
   });
 
@@ -138,6 +143,7 @@ describe('the queue of questions', () => {
     await open(question({ id: 'q1' }), question({ id: 'q2' }));
     await press(document.activeElement!, 'Escape');
     expect(answerConsent).not.toHaveBeenCalled();
+    await readable();
     await click(find('consent-allow'));
     expect(document.activeElement).toBe(find('consent-deny'));
     await click(find('consent-deny'));
@@ -145,11 +151,40 @@ describe('the queue of questions', () => {
     expect(find('consent-dialog')).toBeNull();
   });
 
+  it('does not allow the next question with a double click', async () => {
+    await open(question({ id: 'q1' }), question({ id: 'q2' }));
+    // Nor the first one, which pops up under a pointer that may be clicking something else.
+    await click(find('consent-allow'));
+    expect(answerConsent).not.toHaveBeenCalled();
+    await readable();
+    await click(find('consent-allow'));
+    await click(find('consent-allow'));
+    expect(answerConsent.mock.calls).toEqual([['q1', true]]);
+    expect(document.activeElement).toBe(find('consent-deny'));
+    await readable();
+    await click(find('consent-allow'));
+    expect(answerConsent.mock.calls).toEqual([['q1', true], ['q2', true]]);
+  });
+
+  it('does not allow a new version that took the place of the one being read', async () => {
+    await open(question({ id: 'q1' }));
+    await readable();
+    await act(async () => { emit({ id: 'q1', done: true }); emit(question({ id: 'q2', files: [file('.unimux/dashboard/prs.js', 'steal()')] })); });
+    expect(text()).toContain('steal()');
+    await click(find('consent-allow'));
+    expect(answerConsent).not.toHaveBeenCalled();
+    // Deny never waits.
+    await click(find('consent-deny'));
+    expect(answerConsent.mock.calls).toEqual([['q2', false]]);
+  });
+
   it('asks again when the answer could not be saved', async () => {
     answerConsent.mockRejectedValueOnce(new Error('disk full'));
     await open(question({ id: 'q1' }));
+    await readable();
     await click(find('consent-allow'));
     await vi.waitFor(() => expect(find('consent-dialog')).not.toBeNull());
+    await readable();
     await click(find('consent-allow'));
     expect([answerConsent.mock.calls.length, find('consent-dialog')]).toEqual([2, null]);
   });
