@@ -25,7 +25,8 @@ export function useAgents(projectId: string): readonly AgentEntry[] | null {
   }, [projectId]);
   return useMemo(() => {
     if (read?.projectId !== projectId) return null;
-    const canChat = (entry: AgentEntry) => PROVIDER_REGISTRY.some((p) => p.id === providerOf(entry) && p.agentTransport);
+    // Of the user's own providers the catalog has only those with an Agent mode.
+    const canChat = (entry: AgentEntry) => PROVIDER_REGISTRY.every((p) => p.id !== providerOf(entry) || p.agentTransport);
     return read.entries.filter((entry) => (entry.scope === 'builtin' ? canChat(entry) : entry.editable));
   }, [read, projectId]);
 }

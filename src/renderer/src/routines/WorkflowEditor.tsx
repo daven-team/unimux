@@ -130,7 +130,7 @@ function StepList({ steps, path, label, addId, board }: { steps: readonly Step[]
           </li>
         );
       })}
-      <li className="workflow-steps__end" data-drop={samePlace(board.drop, end) || undefined} onDragOver={() => { if (board.draggedId !== null) board.onOver(end); }}>
+      <li className="workflow-steps__end" data-end-of={path.join('.')} data-drop={samePlace(board.drop, end) || undefined} onDragOver={() => { if (board.draggedId !== null) board.onOver(end); }}>
         <Button size="sm" variant="ghost" icon="plus" aria-haspopup="menu" testId={addId} onClick={(e) => board.onAdd(e.currentTarget, end)}>{tr('Krok')}</Button>
       </li>
     </ol>
@@ -159,17 +159,22 @@ export function WorkflowEditor({ workflow, onSave, onClose }: WorkflowEditorProp
   const [drop, setDrop] = useState<StepPath | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const alert = useRef<HTMLDivElement>(null);
-  /** A step that moves to another block is a new element. */
-  const focusAfterMove = useRef<string | null>(null);
+  /** What the next change of the steps gives the focus to, as the element that had it may be gone or a new one then. */
+  const nextFocus = useRef<{ stepId: string } | { endOf: StepPath } | null>(null);
 
   const { steps } = form;
   const selectedPath = selectedId === null ? null : pathOf(steps, selectedId);
   const selected = selectedPath && stepAt(steps, selectedPath);
 
   useLayoutEffect(() => {
-    const id = focusAfterMove.current;
-    focusAfterMove.current = null;
-    if (id !== null) [...list.current?.querySelectorAll<HTMLElement>('[data-step]') ?? []].find((el) => el.dataset.step === id)?.focus();
+    const next = nextFocus.current;
+    nextFocus.current = null;
+    if (next === null) return;
+    const all = (selector: string) => [...list.current?.querySelectorAll<HTMLElement>(selector) ?? []];
+    const found = 'stepId' in next
+      ? all('[data-step]').find((el) => el.dataset.step === next.stepId)
+      : all('[data-end-of]').find((el) => el.dataset.endOf === next.endOf.join('.'))?.querySelector('button');
+    found?.focus();
   }, [steps]);
   useEffect(() => { if (error !== null) alert.current?.scrollIntoView({ block: 'nearest' }); }, [error]);
 
@@ -182,6 +187,7 @@ export function WorkflowEditor({ workflow, onSave, onClose }: WorkflowEditorProp
   function add(path: StepPath, kind: StepKind): void {
     const empty = newStep(kind, workflow.projectId);
     const step = empty.kind === 'prompt' ? { ...empty, target: usualTarget('agent', agents) } : empty;
+    nextFocus.current = { stepId: step.id };
     change({ steps: insertStep(steps, path, step) });
     setSelectedId(step.id);
   }
@@ -193,6 +199,10 @@ export function WorkflowEditor({ workflow, onSave, onClose }: WorkflowEditorProp
       confirmLabel: tr('Usuń'),
       tone: 'danger',
     })) return;
+    const block = path.slice(0, -1);
+    const index = path[path.length - 1] as number;
+    const neighbour = stepAt(steps, [...block, index + 1]) ?? stepAt(steps, [...block, index - 1]);
+    nextFocus.current = neighbour ? { stepId: neighbour.id } : { endOf: block };
     change({ steps: removeStep(steps, path) });
   }
 
@@ -204,7 +214,8 @@ export function WorkflowEditor({ workflow, onSave, onClose }: WorkflowEditorProp
     onMove: (path, direction) => {
       const to = nextPlace(steps, path, direction);
       if (!to) return;
-      focusAfterMove.current = stepAt(steps, path)?.id ?? null;
+      const moved = stepAt(steps, path);
+      nextFocus.current = moved ? { stepId: moved.id } : null;
       change({ steps: moveStep(steps, path, to) });
     },
     onRemove: (step, path) => void remove(step, path),
@@ -288,7 +299,7 @@ export function WorkflowEditor({ workflow, onSave, onClose }: WorkflowEditorProp
             </Field>
           )}
           {form.trigger === 'routine' && (
-            <Field label={tr('Zadanie z harmonogramu')} hint={tr('Przepływ rusza razem z każdym uruchomieniem tego zadania.')}>
+            <Field label={tr('Zadanie z harmonogramu')}>
               <Select value={form.routineId} testId="workflow-routine" onChange={(e) => change({ routineId: e.target.value })}>
                 {!routines?.some((routine) => routine.id === form.routineId) && <option value={form.routineId}>{tr(form.routineId ? 'Usunięte zadanie' : 'Wybierz zadanie')}</option>}
                 {routines?.map((routine) => <option key={routine.id} value={routine.id}>{routine.name}</option>)}

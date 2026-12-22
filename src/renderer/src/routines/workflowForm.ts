@@ -22,7 +22,7 @@ export interface WorkflowForm {
   trigger: TriggerKind;
   routineId: string;
   waitName: string;
-  /** The names of the variables, separated by commas. */
+  /** The names of the variables, separated by commas. Only a start by hand asks for them, so only then they are saved. */
   inputs: string;
   steps: Step[];
 }
@@ -151,6 +151,6 @@ export function workflowFromForm(form: WorkflowForm, old: Workflow): { workflow:
     const error = missingIn(step);
     if (error) return { error, stepId: step.id };
   }
-  const inputs = [...new Set(form.inputs.split(/[\s,]+/).filter(Boolean))];
+  const inputs = form.trigger === 'manual' ? [...new Set(form.inputs.split(/[\s,]+/).filter(Boolean))] : [];
   return { workflow: { ...old, name, trigger, inputs, steps } };
 }

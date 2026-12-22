@@ -116,20 +116,24 @@ describe('form of a workflow', () => {
   };
   it('keeps what was not changed', () => {
     const script: Step = { kind: 'script', id: 's', title: '', script: { argv: ['node', '-e', 'a\nb', ''], projectId: 'q' }, output: 'n' };
-    const old = { trigger: 'wait:a:b' as const, inputs: ['branch', 'env'], steps: [script, branch('b', [notify('c')])] };
+    const old = { trigger: 'wait:a:b' as const, steps: [script, branch('b', [notify('c')])] };
     expect(made(old).workflow).toEqual(workflow(old));
   });
   it('cleans what the user typed', () => {
     const { workflow: saved } = made({}, {
-      name: ' W ', trigger: 'wait', waitName: ' deploy ', inputs: 'branch, env  branch,',
+      name: ' W ', inputs: 'branch, env  branch,',
       steps: [
         { kind: 'script', id: 's', title: ' S ', script: { argv: ['node', '  a b.js ', ''], projectId: 'p' }, output: ' ' },
         { kind: 'prompt', id: 'p', title: '', template: 'x', outputs: 'a: text', target: { kind: 'cell', profileId: 'c1' } },
       ],
     });
-    expect(saved).toMatchObject({ name: 'W', trigger: 'wait:deploy', inputs: ['branch', 'env'] });
+    expect(saved).toMatchObject({ name: 'W', trigger: 'manual', inputs: ['branch', 'env'] });
     expect(saved.steps[0]).toEqual({ kind: 'script', id: 's', title: 'S', script: { argv: ['node', 'a b.js'], projectId: 'p' } });
     expect(saved.steps[1]).toMatchObject({ outputs: '' });
+  });
+  it('saves no variables that the form does not show for its trigger', () => {
+    const { workflow: saved } = made({ inputs: ['branch'] }, { trigger: 'wait', waitName: ' deploy ', inputs: 'not-a name!' });
+    expect(saved).toMatchObject({ trigger: 'wait:deploy', inputs: [] });
   });
   it('says what is missing and in which step', () => {
     expect(made({ name: ' ' }).error).toBe('Nazwa jest wymagana.');
@@ -211,6 +215,30 @@ describe('workflow editor', () => {
     expect($('workflow-step-b')).toBeNull();
     await click('workflow-remove-a');
     expect((await saved()).steps).toEqual([]);
+  });
+
+  it('keeps the focus in the list after a step was added or removed', async () => {
+    await open({ steps: [notify('a'), branch('b', [notify('c')]), notify('d')] });
+    const isFocused = (id: string) => { expect(document.activeElement).toBe($(id)); };
+    const remove = async (id: string) => { $(`workflow-remove-${id}`)!.focus(); await click(`workflow-remove-${id}`); };
+    await click('workflow-add');
+    await click('workflow-add-notify');
+    const added = $('workflow-form-step') && document.querySelector<HTMLElement>('[data-step][aria-current="true"]')!;
+    expect(document.activeElement).toBe(added);
+    await remove(added!.dataset.step!);
+    isFocused('workflow-step-d');
+    await remove('a');
+    isFocused('workflow-step-b');
+    await remove('c');
+    isFocused('workflow-add-then-b');
+    await click('workflow-add-then-b');
+    await click('workflow-add-notify');
+    await remove('b');
+    await click('confirm-ok');
+    await settle();
+    isFocused('workflow-step-d');
+    await remove('d');
+    isFocused('workflow-add');
   });
 
   it('shows the error of a save and the step that is not finished', async () => {
@@ -314,6 +342,7 @@ describe('Workflows page', () => {
     expect(step('n')!.dataset.status).toBe('pending');
     expect($('workflow-thread-x-p')).not.toBeNull();
     expect(await axeViolations(mounted!.container)).toEqual([]);
+    expect($('workflow-reject-x-q')!.textContent).toBe('Reject');
     await typeInto(field('workflow-note-x-q'), 'not today');
     await click('workflow-reject-x-q');
     expect(workflows.answerApproval).toHaveBeenCalledWith('x', 'q', false, 'not today');

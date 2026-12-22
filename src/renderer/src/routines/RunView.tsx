@@ -59,7 +59,7 @@ function Approval({ run, step, text }: { run: WorkflowRunState; step: Step; text
         <Textarea value={note} rows={1} autoGrow testId={`workflow-note-${id}`} onChange={setNote} />
       </Field>
       <div className="workflow-approval__actions">
-        <Button disabled={isBusy} testId={`workflow-reject-${id}`} onClick={() => void answer(false)}>{tr('Odrzuć')}</Button>
+        <Button disabled={isBusy} testId={`workflow-reject-${id}`} onClick={() => void answer(false)}>{tr('Odrzuć krok')}</Button>
         <Button variant="primary" disabled={isBusy} testId={`workflow-approve-${id}`} onClick={() => void answer(true)}>{tr('Zatwierdź')}</Button>
       </div>
     </Card>

@@ -179,6 +179,7 @@ export const orchestrationMessages = {
   'Nie udało się uruchomić przepływu pracy.': ['The workflow could not be started.', 'Der Workflow konnte nicht gestartet werden.', 'No se pudo iniciar el flujo de trabajo.', 'Impossible de démarrer le workflow.', 'Não foi possível iniciar o fluxo de trabalho.'],
   'To uruchomienie już się zakończyło.': ['This run is already over.', 'Diese Ausführung ist bereits beendet.', 'Esta ejecución ya ha terminado.', 'Cette exécution est déjà terminée.', 'Esta execução já terminou.'],
   'To uruchomienie zapisała nowsza wersja unimux.': ['This run was saved by a newer version of unimux.', 'Diese Ausführung wurde von einer neueren Version von unimux gespeichert.', 'Una versión más reciente de unimux guardó esta ejecución.', 'Cette exécution a été enregistrée par une version plus récente de unimux.', 'Esta execução foi guardada por uma versão mais recente do unimux.'],
+  'Odrzuć krok': ['Reject', 'Ablehnen', 'Rechazar', 'Rejeter', 'Rejeitar'],
   'Ten krok nie czeka już na decyzję.': ['This step no longer waits for a decision.', 'Dieser Schritt wartet nicht mehr auf eine Entscheidung.', 'Este paso ya no espera una decisión.', 'Cette étape n’attend plus de décision.', 'Este passo já não espera uma decisão.'],
   'Komentarz (opcjonalny)': ['Comment (optional)', 'Kommentar (optional)', 'Comentario (opcional)', 'Commentaire (facultatif)', 'Comentário (opcional)'],
   'Zatrzymano': ['Stopped', 'Angehalten', 'Detenido', 'Arrêté', 'Parado'],
@@ -190,7 +191,6 @@ export const orchestrationMessages = {
   'Zmienne na start (opcjonalne)': ['Start variables (optional)', 'Startvariablen (optional)', 'Variables de inicio (opcionales)', 'Variables de départ (facultatif)', 'Variáveis iniciais (opcionais)'],
   'Nazwy po przecinku. O wartości zapytamy przy uruchomieniu.': ['Names separated by commas. You are asked for the values at the start of a run.', 'Namen durch Kommas getrennt. Nach den Werten wird beim Start gefragt.', 'Nombres separados por comas. Los valores se piden al iniciar.', 'Noms séparés par des virgules. Les valeurs sont demandées au démarrage.', 'Nomes separados por vírgulas. Os valores são pedidos ao iniciar.'],
   'Zadanie z harmonogramu': ['Routine', 'Routine', 'Rutina', 'Routine', 'Rotina'],
-  'Przepływ rusza razem z każdym uruchomieniem tego zadania.': ['The workflow starts together with every run of this routine.', 'Der Workflow startet mit jeder Ausführung dieser Routine.', 'El flujo se inicia junto con cada ejecución de esta rutina.', 'Le workflow démarre avec chaque exécution de cette routine.', 'O fluxo arranca com cada execução desta rotina.'],
   'Nazwa oczekiwania': ['Name of the wait', 'Name des Wartens', 'Nombre de la espera', 'Nom de l’attente', 'Nome da espera'],
   'Ta, którą agent podaje, gdy zaczyna czekać na zdarzenie. Treść zdarzenia jest w zmiennej {example}.': [
     'The one an agent gives when it starts to wait for an event. What the event says is in the variable {example}.',

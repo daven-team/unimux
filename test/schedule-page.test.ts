@@ -199,6 +199,27 @@ describe('dialog of a routine', () => {
     expect($('dialog-routine')).toBeNull();
   });
 
+  it("offers the user's own providers", async () => {
+    const own = ['custom-lab', 'endpoint-local'].map((id) => entry(`builtin:${id}`, { def: { name: id, unimux: { provider: id } } }));
+    agents.push(...own);
+    try {
+      await show([]);
+      await click('routine-new');
+      await settle();
+      await choose('routine-agent', 'builtin:custom-lab');
+      await click('routine-agent');
+      expect($('select-option-builtin:endpoint-local')).not.toBeNull();
+      await click('select-option-builtin:custom-lab');
+      await typeInto(field('routine-name'), 'Build');
+      await typeInto(field('routine-prompt'), 'x');
+      await click('routine-save');
+      await settle();
+      expect(routines.save).toHaveBeenCalledWith(expect.objectContaining({ target: { kind: 'agent', agentRef: 'builtin:custom-lab', projectId: 'p' } }));
+    } finally {
+      agents.splice(-own.length);
+    }
+  });
+
   it('keeps the dialog open with the error of a save', async () => {
     await show([]);
     routines.save.mockResolvedValue({ ok: false, error: 'Interwał musi mieć od 10 minut do 7 dni.' });
