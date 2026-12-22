@@ -1,6 +1,6 @@
 // test/usage-rings.test.ts
 import { describe, expect, it } from 'vitest';
-import { buildRings, fitRings, paceRemaining, ringAccount, ringTone } from '../src/shared/usageRings';
+import { attentionCount, buildRings, fitRings, paceRemaining, ringAccount, ringTone, withAttentionRing } from '../src/shared/usageRings';
 import type { ProviderUsage } from '../src/shared/usage';
 
 const NOW = 1_800_000_000_000;
@@ -46,5 +46,14 @@ describe('usage rings', () => {
     expect(fitRings(rings, 2).shown.map((r) => r.provider)).toEqual(['claude', 'gemini']);
     const three = [...rings, { ...rings[0], provider: 'codex', critical: 50 }];
     expect(fitRings(three, 2)).toMatchObject({ shown: [{ provider: 'gemini' }], overflow: [{ provider: 'claude' }, { provider: 'codex' }] });
+  });
+  it('keeps a Claude ring while the accounts have something to say, also without an account', () => {
+    const quiet = { providers: [] };
+    const loud = { providers: [], accountsReadOnly: 'C:/data/accounts.json', setAside: [{ recordId: 'a', restoring: false }] };
+    expect([attentionCount(quiet, 'claude', false), attentionCount(quiet, 'claude', true), attentionCount(loud, 'claude', false), attentionCount(loud, 'codex', true)]).toEqual([0, 1, 2, 0]);
+    expect(withAttentionRing([], 0)).toEqual([]);
+    expect(withAttentionRing([], 2)).toMatchObject([{ provider: 'claude', outer: null, tone: 'provider', critical: null }]);
+    const rings = buildRings({ usage: { providers: [card({ active: true, windows: [w('5h', 10, 3600e3)] })] }, extra: {}, nowMs: NOW });
+    expect(withAttentionRing(rings, 1)).toEqual(rings);
   });
 });

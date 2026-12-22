@@ -12,6 +12,7 @@ import { useFeatureFlags } from '../features';
 import { SIDEBAR_PANELS, type SidebarPanel } from '../panelRegistry';
 import { useAppMode } from '../shell/appModeActions';
 import { RailMore } from '../shell/RailMore';
+import { RailUsage } from '../shell/RailUsage';
 import { setRailPinned } from '../shell/railPins';
 import { leaveMainViews, openRailView, useRailView } from '../shell/railView';
 import { useSshStore } from '../sshStore';
@@ -20,7 +21,6 @@ import { openMenu, openMenuAt } from '../ui/ContextMenu';
 import { Icon } from '../ui/Icon';
 import { PanelResizeHandle, type PanelResizeProps } from './PanelResizeHandle';
 import { SshNav } from './ssh/SshNav';
-import { UsagePanel } from './UsagePanel';
 
 /** A tile of the rail: its rail page and its registered entry. */
 interface RailTile { page: RailPage; entry: SidebarPanel }
@@ -34,6 +34,7 @@ interface RailTile { page: RailPage; entry: SidebarPanel }
  * `aria-current` while the open panel or view has no tile on screen.
  * SSH mode: while the SSH view is in front, the side panel shows the SSH navigation (Hosty, Klucze, Znane hosty, SFTP) instead;
  * a panel tile, a grid or a file tab ends it.
+ * The limit rings (RailUsage) are at the bottom of the rail; railLayout keeps room for them.
  */
 export function Sidebar({ resize }: { resize: PanelResizeProps }) {
   const { tr } = useI18n();
@@ -61,11 +62,12 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
     pages.flatMap((page) => { const entry = registered.find((e) => e.id === page.id); return entry ? [{ page, entry }] : []; });
   const pinnedTiles = withEntry(pinnedPages(mode, pins, ctx));
   const pinnedCount = pinnedTiles.filter((t) => t.entry.id !== home).length;
-  const fit = useRailFit(railBox, pinnedCount);
+  const [ringCount, setRingCount] = useState(0);
+  const fit = useRailFit(railBox, pinnedCount, ringCount);
   // The home first, then as many pinned tiles as fit (null: not measured yet, all of them).
   const tiles = fit === null ? pinnedTiles : [
     ...pinnedTiles.filter((t) => t.entry.id === home),
-    ...pinnedTiles.filter((t) => t.entry.id !== home).slice(0, fit),
+    ...pinnedTiles.filter((t) => t.entry.id !== home).slice(0, fit.tiles),
   ];
   // The toggle tiles that are pressed now, as one string (the rail re-renders only when it changes).
   const toggledOn = useStore((st) => toggledTileIds(SIDEBAR_PANELS, st.s)).split(' ');
@@ -78,8 +80,8 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
   const activeView = sshActive ? 'ssh' : railView;
   const sshMode = sshModeActive({ viewActive: sshActive, settingsActive });
   const content = active ? sidePanelContent({ collapsed, viewMode: sshMode, panelId: active.id }) : null;
-  // While the edge is dragged the app re-renders with a new width on every move; the panel content and the usage box
-  // keep the same elements (the content reads the latest resize props through this stable object), so they are skipped.
+  // While the edge is dragged the app re-renders with a new width on every move; the panel content and the limit
+  // rings keep the same elements (the content reads the latest resize props through this stable object), so they are skipped.
   const latest = useRef(resize);
   latest.current = resize;
   const contentResize = useMemo<PanelResizeProps>(() => ({
@@ -90,7 +92,8 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
     onFinish: (width) => latest.current.onFinish(width),
   }), []);
   const contentElement = useMemo(() => <Content resize={contentResize} />, [Content, contentResize]);
-  const usage = useMemo(() => <UsagePanel />, []);
+  const ringSlots = fit?.ringSlots ?? null;
+  const usage = useMemo(() => <RailUsage slots={ringSlots} onCount={setRingCount} />, [ringSlots]);
 
   const tileDef = ({ page, entry }: RailTile) => ({ id: entry.id, opensView: page.kind === 'view' });
   const choose = (tile: RailTile) => {
@@ -181,14 +184,13 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
           ><Icon name="more-horizontal" size={20} /></button>
         </div>
         <RailMore open={moreOpen} anchor={more.current} mode={mode} ctx={ctx} current={currentPage} onClose={() => setMoreOpen(false)} />
-        {collapsed && <div className="rail-foot">{usage}</div>}
+        {usage}
       </div>
       {content?.kind === 'view' && (
         <div data-testid="side-panel-terminal" className="side-panel" id="sidebar-ssh">
           <PanelResizeHandle {...resize} />
           <div className="side-panel-title">{tr('SSH')}</div>
           <SshNav />
-          {usage}
         </div>
       )}
       {content?.kind === 'panel' && active && (
@@ -199,27 +201,27 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
           <PanelResizeHandle {...resize} />
           <div className="side-panel-title">{tr(active.label)}{active.actions && <active.actions />}</div>
           {contentElement}
-          {usage}
         </div>
       )}
     </aside>
   );
 }
 
+interface RailFit { tiles: number; ringSlots: number }
+
 /**
- * How many pinned tiles (other than the home) fit the rail's height, by railLayout; null until the rail is measured. One
- * ResizeObserver watches the rail; the state changes only when the number of tiles does (React skips an equal value).
- * The limit rings (SH-3.4) are not in the rail yet, so no ring slot is kept.
+ * How many pinned tiles (other than the home) and limit rings fit the rail's height, by railLayout; null until the rail is
+ * measured. One ResizeObserver watches the rail; the state changes only when one of the two numbers does.
  */
-function useRailFit(box: React.RefObject<HTMLDivElement | null>, pinned: number): number | null {
-  const [fit, setFit] = useState<number | null>(null);
+function useRailFit(box: React.RefObject<HTMLDivElement | null>, pinned: number, rings: number): RailFit | null {
+  const [fit, setFit] = useState<RailFit | null>(null);
   const height = useRef<number | null>(null);
-  const count = useRef(pinned);
-  count.current = pinned;
+  const count = useRef({ pinned, rings });
+  count.current = { pinned, rings };
   const measure = () => {
     if (height.current === null) return;
-    const next = railLayout({ height: height.current, pinned: count.current, rings: 0 }).tiles;
-    setFit((prev) => (prev === next ? prev : next));
+    const next = railLayout({ height: height.current, ...count.current });
+    setFit((prev) => (prev && prev.tiles === next.tiles && prev.ringSlots === next.ringSlots ? prev : next));
   };
   useLayoutEffect(() => {
     const el = box.current;
@@ -234,7 +236,7 @@ function useRailFit(box: React.RefObject<HTMLDivElement | null>, pinned: number)
     observer.observe(el);
     return () => observer.disconnect();
   }, [box]); // eslint-disable-line react-hooks/exhaustive-deps
-  // A pin or an unpin changes how many tiles there are to place.
-  useLayoutEffect(measure, [pinned]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A pin, an unpin or another provider changes what there is to place.
+  useLayoutEffect(measure, [pinned, rings]); // eslint-disable-line react-hooks/exhaustive-deps
   return fit;
 }

@@ -1,4 +1,4 @@
-// Real-app check of the AI limits panel with a fake home: a fake live Claude login, a local fake usage endpoint and a
+// Real-app check of the AI accounts in the hover card of the Claude limit ring, with a fake home: a fake live Claude login, a local fake usage endpoint and a
 // 0.9.0 accounts.json with two records of the live account. Never the real ~/.claude, cswap data or the app data folder.
 // Run: npm run build:check && node scripts/verify-accounts-ui.mjs   Screenshot: D:\Projekty\_shots\091-accounts-panel.png
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -7,10 +7,11 @@ import { join } from 'node:path';
 import { removeScratch } from './app-env.mjs';
 import { launchApp, SCRATCH, scratchRoot, sshState, writeState } from './ssh-ui-lib.mjs';
 import { tid, tidStart } from './testids.mjs';
+import { openUsageCard, USAGE_CARD, USAGE_CARD_MENU, USAGE_NOTICE } from './usage-rings-lib.mjs';
 
 const js = JSON.stringify;
-const CARD = tidStart('usage-card-');
-const NOTICE = `${tid('usage-notices')} ${tid('usage-warning')}`;
+const CARD = USAGE_CARD;
+const NOTICE = USAGE_NOTICE;
 const MENU_ITEM = tid('context-menu-item');
 const DIALOG = tid('dialog-confirm');
 const FOOT_BUTTON = `${tid('dialog-confirm-foot')} button`;
@@ -49,16 +50,17 @@ try {
     CLAUDE_CONFIG_DIR: null, CLAUDE_CODE_OAUTH_TOKEN: null, ANTHROPIC_API_KEY: null, CODEX_HOME: null,
   });
   try {
+    await openUsageCard(app, 'claude');
     // One card for the account (the duplicate record is set aside), with the numbers from the fake endpoint.
     await app.until(`[...document.querySelectorAll(${js(CARD)})].filter((c) => c.textContent.includes('main@example.com')).length === 1 && document.body.textContent.includes('42%')`, 'one card with limits');
-    await app.until(`[...document.querySelectorAll(${js(`${tid('usage-warning')} button`)})].some((b) => b.textContent === 'Usuń kopię')`, 'set-aside copy notice');
+    await app.until(`[...document.querySelectorAll(${js(`${NOTICE} button`)})].some((b) => b.textContent === 'Usuń kopię')`, 'set-aside copy notice');
     await app.screenshot('091-accounts-panel.png');
     // "Ukryj" hides a notice for good: the migration notice goes, the set-aside notice stays.
     const notices = () => app.evaluate(`document.querySelectorAll(${js(NOTICE)}).length`);
     const before = await notices();
     await app.evaluate(`(() => { const box = [...document.querySelectorAll(${js(NOTICE)})].find((w) => !w.textContent.includes('Usuń kopię')); [...box.querySelectorAll('button')].find((b) => b.textContent === 'Ukryj').click(); return true; })()`);
     await app.until(`document.querySelectorAll(${js(NOTICE)}).length === ${before - 1}`, 'notice dismissed');
-    await app.until(`[...document.querySelectorAll(${js(`${tid('usage-warning')} button`)})].some((b) => b.textContent === 'Usuń kopię')`, 'set-aside notice kept');
+    await app.until(`[...document.querySelectorAll(${js(`${NOTICE} button`)})].some((b) => b.textContent === 'Usuń kopię')`, 'set-aside notice kept');
     if (!seen.length || !seen.every((r) => r.ua.startsWith('unimux/'))) throw new Error(`usage User-Agent: ${seen.map((r) => r.ua).join(', ')}`);
     if (seen.some((r) => r.path !== '/usage')) throw new Error(`unexpected request: ${seen.map((r) => r.path).join(', ')}`);
   } finally { await app.close(); }
@@ -110,14 +112,18 @@ try {
     CLAUDE_CONFIG_DIR: null, CLAUDE_CODE_OAUTH_TOKEN: null, ANTHROPIC_API_KEY: null, CODEX_HOME: null,
   });
   const card = (name) => `[...document.querySelectorAll(${js(CARD)})].find((c) => c.textContent.includes('${name}@example.com'))`;
+  // The confirmation takes the place of the hover card, so every step opens it again.
   const makeMain = async (name) => {
-    await app.evaluate(`${card(name)}.querySelector(${js(tid('usage-kebab'))}).click()`);
+    await openUsageCard(app, 'claude');
+    await app.until(`!!${card(name)}`, `${name} card`);
+    await app.evaluate(`${card(name)}.querySelector(${js(USAGE_CARD_MENU)}).click()`);
     await app.until(`[...document.querySelectorAll(${js(MENU_ITEM)})].some((b) => b.textContent.includes('Ustaw jako główne'))`, `make main offered for ${name}`);
     await app.evaluate(`[...document.querySelectorAll(${js(MENU_ITEM)})].find((b) => b.textContent.includes('Ustaw jako główne')).click()`);
     await app.until(`[...document.querySelectorAll(${js(FOOT_BUTTON)})].some((b) => b.textContent === 'Ustaw jako główne')`, 'confirmation');
     await app.evaluate(`[...document.querySelectorAll(${js(FOOT_BUTTON)})].find((b) => b.textContent === 'Ustaw jako główne').click()`);
   };
   try {
+    await openUsageCard(app, 'claude');
     await app.until(`!!${card('fresh')} && !!${card('stale')} && !!${card('fresh')}.querySelector('[title*="cswap"], [data-mc-title*="cswap"]') && !${card('fresh')}.textContent.includes('ma też cswap')`, 'cswap cards with the short hint');
     await app.screenshot('091-accounts-cswap-hint.png');
     await makeMain('stale');
@@ -126,6 +132,7 @@ try {
     if (JSON.parse(readFileSync(join(home, '.claude', '.credentials.json'), 'utf8')).claudeAiOauth.accessToken !== 'fake-access-live') throw new Error('a refused swap changed the live login');
     await makeMain('fresh');
     await app.until(`document.body.textContent.includes('Konto główne: fresh@example.com')`, 'fresh copy swapped in');
+    await openUsageCard(app, 'claude');
     await app.until(`${card('fresh')}?.querySelector(${js(`${tidStart('usage-chip-')}[data-state="main"]`)}) !== null`, 'fresh card is main');
     await app.screenshot('091-accounts-cswap-fresh.png');
   } finally { await app.close(); }
@@ -181,23 +188,25 @@ try {
   const card = `[...document.querySelectorAll(${js(CARD)})].find((c) => c.textContent.includes('kept@example.com'))`;
   const label = 'Odświeżaj tę kopię w unimuxie';
   try {
+    await openUsageCard(app, 'claude');
     // Held by cswap with an access token that already ran out (1.0.10): the same "Sign-in expired" row as every expired
     // sign-in, the explanation as a tooltip, "Renew this copy" in the card's menu; no renewal happens on its own.
     await app.until(`!!${card} && ${card}.textContent.includes('Logowanie wygasło') && ${card}.querySelector(${js(tid('usage-expired'))})?.title.includes('token dostępu tej kopii wygasł') && ${card}.querySelector(${js(`${tid('usage-expired')} button`)})?.textContent === 'Zaloguj ponownie'`, 'expired held card');
     // The notices are hidden and the card is scrolled into view for the screenshots.
     for (let i = 0; i < 5 && await app.evaluate(`document.querySelectorAll(${js(NOTICE)}).length`); i++) {
-      await app.evaluate(`[...document.querySelectorAll(${js(`${tid('usage-notices')} button`)})].find((b) => b.textContent === 'Ukryj')?.click() ?? true`);
+      await app.evaluate(`[...document.querySelectorAll(${js(`${NOTICE} button`)})].find((b) => b.textContent === 'Ukryj')?.click() ?? true`);
       await new Promise((resolve) => setTimeout(resolve, 400));
     }
     await app.evaluate(`${card}.scrollIntoView({ block: 'end' })`);
     await app.screenshot('092-adopt-copy-before.png');
     if (adoptSeen.some((r) => r.path === '/token')) throw new Error('a held copy was renewed before the user asked');
-    await app.evaluate(`${card}.querySelector(${js(tid('usage-kebab'))}).click()`);
+    await app.evaluate(`${card}.querySelector(${js(USAGE_CARD_MENU)}).click()`);
     await app.until(`[...document.querySelectorAll(${js(MENU_ITEM)})].some((b) => b.textContent.includes('${label}'))`, 'adopt action in the card menu');
     await app.evaluate(`[...document.querySelectorAll(${js(MENU_ITEM)})].find((b) => b.textContent.includes('${label}')).click()`);
     await app.until(`[...document.querySelectorAll(${js(FOOT_BUTTON)})].some((b) => b.textContent === '${label}') && document.querySelector(${js(DIALOG)}).textContent.includes('cswap może stracić swój token')`, 'confirmation');
     await app.screenshot('092-adopt-copy-confirm.png');
     await app.evaluate(`[...document.querySelectorAll(${js(FOOT_BUTTON)})].find((b) => b.textContent === '${label}').click()`);
+    await openUsageCard(app, 'claude');
     // Renewed by the app: one /token request, then the limits read with the renewed token; the card is no longer held.
     await app.until(`!!${card} && ${card}.textContent.includes('23%') && ![...${card}.querySelectorAll('button')].some((b) => b.textContent === '${label}') && !${card}.textContent.includes('cswap')`, 'card renewed');
     await app.evaluate(`${card}.scrollIntoView({ block: 'end' })`);
@@ -218,7 +227,7 @@ try {
   removeScratch(adoptRoot);
 }
 
-// An accounts.json of the wrong shape: read-only, explained in the panel, never written over.
+// An accounts.json of the wrong shape: read-only, explained in the card (Claude's ring shows for it), never written over.
 const roRoot = scratchRoot('accounts-ro');
 try {
   mkdirSync(join(roRoot, 'data', 'accounts'), { recursive: true });
@@ -230,9 +239,10 @@ try {
   writeState(roRoot, state);
   const app = await launchApp(roRoot, { MC_USAGE_CLAUDE_URL: 'http://127.0.0.1:9/usage', MC_USAGE_CLAUDE_TOKEN_URL: 'http://127.0.0.1:9/token' });
   try {
+    await openUsageCard(app, 'claude');
     await app.until(`[...document.querySelectorAll(${js(tid('usage-warning'))})].some((w) => w.textContent.includes('nie da się bezpiecznie odczytać') && w.textContent.includes('accounts.json'))`, 'read-only explanation');
-    // No Claude login can be saved meanwhile: the empty-state button and the "+" entry are disabled, with the reason.
-    if (!(await app.evaluate(`[...document.querySelectorAll(${js(`${tid('usage-empty-buttons')} button`)})].find((b) => b.textContent.includes('Claude'))?.disabled === true`))) throw new Error('Claude button not disabled');
+    // No Claude login can be saved meanwhile: a sign-in button and the "+" entry are disabled, the entry with the reason.
+    if (await app.evaluate(`document.querySelector(${js(tid('usage-sign-in'))})?.disabled === false`)) throw new Error('Claude sign-in not disabled');
     await app.click(tid('usage-add'));
     await app.until(`[...document.querySelectorAll(${js(MENU_ITEM)})].some((b) => b.textContent.includes('Dodaj konto Claude') && b.getAttribute('aria-disabled') === 'true') && document.querySelector(${js(tid('context-menu'))}).textContent.includes('Niedostępne')`, 'add menu disabled with the reason');
     await app.screenshot('091-accounts-readonly.png');

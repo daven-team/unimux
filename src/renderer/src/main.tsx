@@ -51,9 +51,10 @@ import * as detach from './detach';
 import * as dbTabs from './db/tabs';
 import * as dbClient from './db/dbClient';
 import * as redis from './redis/redisClient';
+import { setProviderLimits } from './shell/extraLimits';
 // `toasts`: the toasts on screen and their changes (a repeat of a shown toast is no new element, so scripts that count asks watch this).
 const toasts = { rows: toastRows, subscribe: subscribeToasts };
-(window as unknown as { __mc: unknown }).__mc = { actions, useStore, terminals, useSftpStore, useFileStore, files, detach, dbTabs, dbClient, redis, toasts };
+(window as unknown as { __mc: unknown }).__mc = { actions, useStore, terminals, useSftpStore, useFileStore, files, detach, dbTabs, dbClient, redis, toasts, setProviderLimits };
 
 // A file dropped anywhere the app does not handle must never make the window navigate to it.
 for (const type of ['dragover', 'drop'] as const) {

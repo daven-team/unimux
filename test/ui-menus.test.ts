@@ -54,6 +54,28 @@ describe('menus', () => {
     await vi.advanceTimersByTimeAsync(80);
     expect(document.querySelector('[data-testid="card"]')).toBeNull();
   });
+  it('HoverCard opens from its handle, stays while held and gives the focus back without opening again', async () => {
+    vi.useFakeTimers();
+    const handle: { current: any } = { current: null };
+    const card = () => document.querySelector('[data-testid="card"]');
+    const node = (hold: boolean) => h(ui.HoverCard, { handle, hold, trigger: h('button', null, 'ring'), content: h('button', { 'data-testid': 'card' }, 'limits') });
+    const { container, rerender } = await mount(node(false));
+    const ring = container.querySelector('button')!;
+    await act(async () => { handle.current.open(); });
+    expect(card()).not.toBeNull();
+    // A menu opened from the card holds it; when the menu is gone, the card goes too unless the pointer is back on it.
+    await rerender(node(true));
+    await leave(document.querySelector('.ui-hovercard')!);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(card()).not.toBeNull();
+    await rerender(node(false));
+    await vi.advanceTimersByTimeAsync(80);
+    expect(card()).toBeNull();
+    await act(async () => { handle.current.open(); });
+    (card() as HTMLElement).focus();
+    await press(card()!, 'Escape');
+    expect([document.activeElement, card()]).toEqual([ring, null]);
+  });
   it('opens 1.2.8 items through the context menu host with the old test ids, and closes on a choice', async () => {
     const copy = vi.fn();
     await mount(h(ui.ContextMenuHost));

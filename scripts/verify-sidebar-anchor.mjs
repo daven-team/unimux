@@ -1,6 +1,6 @@
-// Real-app check (npm run build:check first): the Accounts & limits panel at the bottom of the sidebar stays where it is, frame by
-// frame, when a side panel that loads on demand (Git, Databases) is opened for the first time. It used to jump up for a few
-// frames while the panel's code loaded, because nothing filled the column above it. Runs on a scratch repo and data dir.
+// Real-app check (npm run build:check first): the limit rings at the bottom of the rail stay where they are, frame by
+// frame, when a side panel that loads on demand (Git, Databases) is opened for the first time. Until 1.2.9 the limits
+// panel jumped up for a few frames while the panel's code loaded. Runs on a scratch repo and data dir.
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -24,19 +24,22 @@ let failed = false;
 try {
   writeState(root, sshState({ projectPath: project }));
   app = await launchApp(root);
-  await app.until(`!!document.querySelector(${js(tid('usage-head'))}) && !!document.querySelector('#git-view')`, 'sidebar with the limits panel');
+  await app.until(`!!window.__mc?.setProviderLimits && !!document.querySelector('#git-view')`, 'sidebar');
+  // No account in the scratch home: limits a session would report bring the ring up.
+  await app.evaluate(`window.__mc.setProviderLimits('claude', [{ kind: '5h', usedPercent: 40, resetsAt: Math.floor(Date.now() / 1000) + 7200 }]), true`);
+  await app.until(`!!document.querySelector(${js(tid('rail-usage'))})`, 'the limit rings');
   await sleep(1500);
   for (const tile of ['#git-view', '#db-view']) {
-    // Every frame from the click on: the top of the limits panel's header.
+    // Every frame from the click on: the top of the rings.
     await app.evaluate(`(() => { const tops = window.__anchorTops = []; let n = 0;
-      const step = () => { const h = document.querySelector(${js(tid('usage-head'))}); tops.push(h ? Math.round(h.getBoundingClientRect().top) : -1); if (++n < 90) requestAnimationFrame(step); };
+      const step = () => { const h = document.querySelector(${js(tid('rail-usage'))}); tops.push(h ? Math.round(h.getBoundingClientRect().top) : -1); if (++n < 90) requestAnimationFrame(step); };
       requestAnimationFrame(step); document.querySelector('${tile}').click(); return true; })()`);
     await sleep(2500);
     const tops = await app.evaluate('window.__anchorTops');
     const moved = new Set(tops.slice(1)).size > 1 || tops.slice(1).some((t) => t !== tops[0]);
     const summary = `${tile}: ${tops.length} frames, top ${Math.min(...tops)}..${Math.max(...tops)} px`;
-    if (moved) { failed = true; console.log(`FAIL ${summary}: the limits panel moved (${[...new Set(tops)].join(' -> ')})`); }
-    else console.log(`OK ${summary}: the limits panel stayed in place`);
+    if (moved) { failed = true; console.log(`FAIL ${summary}: the limit rings moved (${[...new Set(tops)].join(' -> ')})`); }
+    else console.log(`OK ${summary}: the limit rings stayed in place`);
   }
 } finally {
   await app?.close?.();

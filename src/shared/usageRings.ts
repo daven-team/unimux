@@ -153,3 +153,19 @@ export function fitRings(rings: readonly RingModel[], slots: number): { shown: R
   );
   return { shown: rings.filter((_, index) => keep.has(index)), overflow: rings.filter((_, index) => !keep.has(index)) };
 }
+
+/**
+ * How much the accounts of a provider have to say to the user besides their limits: Claude's account notices, set-aside
+ * cards, an unreadable accounts.json, an interrupted swap, and an offered switch of either provider.
+ */
+export function attentionCount(usage: UsageState, provider: ProviderId, swapPending: boolean): number {
+  const offer = usage.switchOffer?.provider === provider ? 1 : 0;
+  if (provider !== 'claude') return offer;
+  return offer + (usage.notices?.length ?? 0) + (usage.setAside?.length ?? 0) + (usage.accountsReadOnly ? 1 : 0) + (swapPending ? 1 : 0);
+}
+
+/** The rings with an unknown one for Claude when no Claude account has a ring but its accounts have something to say. */
+export function withAttentionRing(rings: readonly RingModel[], attention: number): RingModel[] {
+  if (attention === 0 || rings.some((r) => r.provider === 'claude')) return [...rings];
+  return [{ provider: 'claude', accountId: null, outer: null, inner: null, outerKind: null, innerKind: null, tone: 'provider', pace: null, critical: null, notices: 0 }, ...rings];
+}

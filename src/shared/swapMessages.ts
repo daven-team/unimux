@@ -63,7 +63,6 @@ export const swapMessages = {
     'Aplica-se às contas Claude e Codex quando várias têm margem. A reposição semanal mais próxima gasta primeiro a quota que se perderia de qualquer forma (uma conta com pelo menos 10 pontos de margem até aos limiares tem prioridade). Uma conta escolhida em «Mudar para» ganha sempre. Quando a conta principal esgota o limite e todas as contas estão acima dos limiares, a aplicação muda para a conta com mais margem (pelo menos 3 pontos).',
   ],
   'Konto z najbliższym resetem tygodniowym': ['Account with the soonest weekly reset', 'Konto mit dem frühesten Wochen-Reset', 'Cuenta con el reinicio semanal más próximo', 'Compte à la réinitialisation hebdomadaire la plus proche', 'Conta com a reposição semanal mais próxima'],
-  'Najbliższy reset tygodniowy': ['Soonest weekly reset', 'Frühester Wochen-Reset', 'Reinicio semanal más próximo', 'Réinitialisation hebdomadaire la plus proche', 'Reposição semanal mais próxima'],
   'najbliższy reset tygodniowy': ['soonest weekly reset', 'frühester Wochen-Reset', 'reinicio semanal más próximo', 'réinitialisation hebdomadaire la plus proche', 'reposição semanal mais próxima'],
 } as const;
 

@@ -19,3 +19,38 @@
 /* A pinned page keeps its pin button on screen, so the menu tells at a glance which pages have a tile. */
 .shell-rail-more .ui-item.is-pinned .ui-item-actions { opacity: 1; }
 .shell-agent-list { display: flex; flex: 1; align-items: center; justify-content: center; min-width: 0; min-height: 0; padding: var(--space-4); }
+
+/* SH-3.4: the limit rings at the bottom of the rail. A ring takes RING_SLOT_PX (shared/railLayout.ts): its 34 px and a 6 px gap. */
+.shell-rail-usage { display: flex; flex: none; flex-direction: column; align-items: center; gap: var(--space-3); margin-top: auto; padding-bottom: var(--space-3); }
+.shell-usage-ring { position: relative; display: block; flex: none; width: 34px; height: 34px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: none; line-height: 0; cursor: pointer; }
+.shell-usage-ring:hover { background: var(--surface-hover); }
+.shell-usage-ring:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+.shell-usage-attention { position: absolute; top: calc(-1 * var(--space-1)); right: calc(-1 * var(--space-2)); background: var(--surface-popover); }
+
+/* The hover card: one block per account, a meter row per limit window. */
+.ui-popover.shell-usage-hovercard { width: 320px; }
+.shell-usage-card, .shell-usage-provider, .shell-usage-account, .shell-usage-windows, .shell-usage-switcher { display: flex; flex-direction: column; min-width: 0; }
+.shell-usage-card { gap: var(--space-5); }
+.shell-usage-provider { gap: var(--space-5); }
+.shell-usage-account { gap: var(--space-3); }
+.shell-usage-windows { gap: var(--space-3); }
+.shell-usage-account[data-state="dormant"] .shell-usage-windows { opacity: .7; }
+.shell-usage-head { display: flex; align-items: center; gap: var(--space-3); min-width: 0; min-height: var(--control-h-sm); }
+.shell-usage-head > .provider-icon { flex: none; }
+.shell-usage-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-semibold); }
+.shell-usage-org { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: var(--text-sm); }
+.ui-chip.shell-usage-chip { height: var(--badge-h); padding: 0 var(--space-3); font-size: var(--text-xs); }
+.shell-usage-menu, .shell-usage-swapping { flex: none; margin-left: auto; }
+.shell-usage-swapping { display: inline-flex; }
+.shell-usage-spinner { width: var(--icon-sm); height: var(--icon-sm); border: var(--spinner-stroke) solid currentColor; border-top-color: transparent; border-radius: 50%; }
+.shell-usage-row { display: grid; grid-template-columns: 84px minmax(0, 1fr) 36px; align-items: center; column-gap: var(--space-4); row-gap: var(--space-1); }
+.shell-usage-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: var(--text-sm); }
+.shell-usage-percent { text-align: right; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.shell-usage-detail { grid-column: 2 / -1; color: var(--text-secondary); font-size: var(--text-xs); }
+.shell-usage-line, .shell-usage-state { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-width: 0; font-size: var(--text-sm); }
+.shell-usage-note { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); }
+.shell-usage-note.is-warning { color: var(--status-warning); }
+.shell-usage-signin, .shell-usage-switcher > .ui-button { align-self: flex-start; }
+.shell-usage-switcher { gap: var(--space-2); padding-top: var(--space-4); border-top: 1px solid var(--border-subtle); }
+.shell-usage-foot { display: flex; align-items: center; gap: var(--space-2); padding-top: var(--space-4); border-top: 1px solid var(--border-subtle); }
+.shell-usage-open { margin-left: auto; }

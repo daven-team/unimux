@@ -12,6 +12,7 @@ import { verifyWorkspaceUI } from './verify-workspace-ui.mjs';
 import { CELL, CTRL, STORE, closeFileTabs, createDemoWorkspace, isMac, launchDemoApp, openPanel, resetView, selectGrid } from './demo-workspace.mjs';
 import { appVersion, requireBuild, sleep } from './real-app.mjs';
 import { tid, tidStart } from './testids.mjs';
+import { closeUsageCard, openUsageCard, USAGE_CARD } from './usage-rings-lib.mjs';
 
 requireBuild();
 const argv = process.argv.slice(2);
@@ -393,22 +394,22 @@ step('file-drop', async () => {
   await until(`!document.querySelector(${js(tid('file-drop-zone'))})`, 'the drop zone gone', 5000).catch(() => undefined);
 });
 
-// Accounts & limits: demo Claude and Codex accounts (fake logins, limits from the local usage stand-in) and the Switcher on.
+// Accounts & limits: demo Claude and Codex accounts (fake logins, limits from the local usage stand-in) and the Switcher on. The
+// picture shows the hover card of the Claude ring; the Codex ring sits next to it in the rail.
 step('accounts', async () => {
-  await evaluate(`${store}.update((st) => ({ ...st, sidebarWidth: 330, settings: { ...st.settings, showAiUsage: true, usageCollapsed: false } }))`);
+  await evaluate(`${store}.update((st) => ({ ...st, settings: { ...st.settings, showAiUsage: true } }))`);
   try {
-    const cards = js(tidStart('usage-card-'));
-    await until(`document.querySelectorAll(${cards}).length >= 4 && ['alex', 'sam', 'robin', 'jordan'].every((n) => [...document.querySelectorAll(${cards})].some((c) => c.textContent.includes(n + '@example.com') && /\\d+%/.test(c.textContent)))`, 'account cards with limits', 30000);
-    // A taller panel shows every card: its top edge is a separator that Shift+Arrow Up grows by 60 px.
-    await evaluate(`document.querySelector(${js(tid('usage-resize'))}).focus()`);
-    for (let i = 0; i < 4; i++) await key('ArrowUp', 'ArrowUp', { shiftKey: true });
-    await evaluate('document.activeElement?.blur()');
+    const cards = js(USAGE_CARD);
+    const shown = (names) => `${js(names)}.every((n) => [...document.querySelectorAll(${cards})].some((c) => c.textContent.includes(n + '@example.com') && /\\d+%/.test(c.textContent)))`;
+    await openUsageCard(app, 'codex');
+    await until(shown(['jordan']), 'the Codex account with limits', 30000);
+    await openUsageCard(app, 'claude');
+    await until(shown(['alex', 'sam', 'robin']), 'the Claude accounts with limits', 30000);
     await sleep(1500);
-    await parkMouse();
     await screenshot('accounts');
   } finally {
-    await evaluate(`document.querySelector(${js(tid('usage-resize'))})?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`); // the default height again
-    await evaluate(`${store}.update((st) => ({ ...st, sidebarWidth: 230, settings: { ...st.settings, showAiUsage: false } }))`);
+    await closeUsageCard(app).catch(() => undefined);
+    await evaluate(`${store}.update((st) => ({ ...st, settings: { ...st.settings, showAiUsage: false } }))`);
   }
 });
 

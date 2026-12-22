@@ -12,6 +12,7 @@
 // Later plans append their screens (append-only).
 import { CELL, CTRL, STORE, closeFileTabs, openPanel, selectGrid } from '../demo-workspace.mjs';
 import { tid, tidStart } from '../testids.mjs';
+import { closeUsageCard, openUsageCard, USAGE_CARD } from '../usage-rings-lib.mjs';
 
 const js = JSON.stringify;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -360,22 +361,28 @@ export const SCREENS = [
   {
     name: 'limits', mode: 'cli',
     async open(app) {
-      await updateState(app, `(st) => ({ ...st, settings: { ...st.settings, showAiUsage: true, usageCollapsed: false } })`);
-      await app.until(`${count(tidStart('usage-card-'))} >= 4`, 'account cards', 30000);
+      await updateState(app, `(st) => ({ ...st, settings: { ...st.settings, showAiUsage: true } })`);
+      await app.until(has(tid('usage-ring-codex')), 'limit rings', 30000);
+      await openUsageCard(app, 'claude');
+      await app.until(`${count(USAGE_CARD)} >= 3`, 'account cards', 30000);
       await sleep(1000);
-      await app.parkMouse();
     },
-    async close(app) { await updateState(app, `(st) => ({ ...st, settings: { ...st.settings, showAiUsage: false } })`); },
+    async close(app) {
+      await closeUsageCard(app);
+      await updateState(app, `(st) => ({ ...st, settings: { ...st.settings, showAiUsage: false } })`);
+    },
   },
   {
     name: 'accounts-switcher', mode: 'cli',
     async open(app) {
-      await updateState(app, `(st) => ({ ...st, settings: { ...st.settings, showAiUsage: true, usageCollapsed: false } })`);
-      await app.until(has(tid('usage-auto-open')), 'switcher button', 30000);
-      await app.click(tid('usage-auto-open'));
-      await app.until(`${q(tid('switcher-popover'))}?.dataset.state === 'open'`, 'switcher popover');
+      await updateState(app, `(st) => ({ ...st, settings: { ...st.settings, showAiUsage: true } })`);
+      await openUsageCard(app, 'codex');
+      await app.until(has(tid('usage-switcher-codex')), 'the switcher row', 30000);
     },
-    async close(app) { await app.key('Escape'); await updateState(app, `(st) => ({ ...st, settings: { ...st.settings, showAiUsage: false } })`); },
+    async close(app) {
+      await closeUsageCard(app);
+      await updateState(app, `(st) => ({ ...st, settings: { ...st.settings, showAiUsage: false } })`);
+    },
   },
   {
     name: 'conv-search', mode: 'cli',

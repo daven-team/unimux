@@ -1112,28 +1112,6 @@
       "roleOutsideUi": 0,
       "nativeButton": 0
     },
-    "components/switcherPopover.css": {
-      "color": 14,
-      "fontSize": 10,
-      "radius": 4,
-      "transition": 2,
-      "shadow": 3,
-      "zIndex": 1,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/SwitcherPopover.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 1,
-      "nativeButton": 2
-    },
     "components/TabSwitcher.tsx": {
       "color": 0,
       "fontSize": 0,
@@ -1166,17 +1144,6 @@
       "modalMarkup": 0,
       "roleOutsideUi": 0,
       "nativeButton": 0
-    },
-    "components/UsagePanel.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 18
     },
     "components/waitingPanel.css": {
       "color": 1,
@@ -1245,12 +1212,12 @@
       "nativeButton": 0
     },
     "styles.css": {
-      "color": 124,
-      "fontSize": 100,
-      "radius": 63,
-      "transition": 17,
-      "shadow": 7,
-      "zIndex": 8,
+      "color": 115,
+      "fontSize": 90,
+      "radius": 56,
+      "transition": 12,
+      "shadow": 6,
+      "zIndex": 6,
       "modalMarkup": 0,
       "roleOutsideUi": 0,
       "nativeButton": 0
@@ -1349,6 +1316,12 @@
       "counter": "roleOutsideUi",
       "max": 1,
       "reason": "the role prop of the ui PanelList primitive (its listbox mode), not hand-made markup"
+    },
+    {
+      "file": "shell/RailUsage.tsx",
+      "counter": "nativeButton",
+      "max": 1,
+      "reason": "the round 34 px button around a limit ring; no ui button primitive holds a Ring"
     }
   ],
   "release": {
