@@ -68,6 +68,8 @@ export interface WorkflowRunState {
   /** "thread id" or "cell:<id>" by agent, or by step for steps in a cell. */
   threadIds: Record<string, string>;
   worktree?: string;
+  /** Written by a newer unimux: only what this version understands is here, and nothing can be done with the run. */
+  readOnly?: true;
 }
 
 export interface WorkflowsApi {

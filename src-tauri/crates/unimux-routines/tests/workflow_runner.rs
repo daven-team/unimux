@@ -525,7 +525,98 @@ async fn files_it_does_not_understand_stay_as_they_are() {
     std::fs::write(dir.path().join("broken.json"), "{").unwrap();
     let (r2, _) = runner_in(dir.path());
     r2.resume_all().await;
-    assert!(r2.runs(None).is_empty());
+    // The renamed and the broken one are no runs; the newer one is shown.
+    assert_eq!(r2.runs(None).iter().map(|run| run.run_id.as_str()).collect::<Vec<_>>(), [id.as_str()]);
     assert_eq!(std::fs::read_to_string(&file).unwrap(), newer.to_string());
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 3);
+}
+
+#[tokio::test]
+async fn a_run_of_a_newer_unimux_is_shown_read_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = |id: &str| dir.path().join(format!("{id}.json"));
+    // One step kind and one status this version does not know.
+    let steps = json!([{ "kind": "teleport", "id": "t" }]);
+    let open = json!({ "version": 2, "runId": "open", "workflowId": "w", "projectId": "p", "steps": steps, "status": "dreaming", "startedAt": 7 });
+    std::fs::write(file("open"), open.to_string()).unwrap();
+    let mut ended = json!({ "version": 2, "runId": "ended", "workflowId": "other", "status": "completed", "startedAt": 5, "endedAt": 6 });
+    std::fs::write(file("ended"), ended.to_string()).unwrap();
+    let (r, d) = runner_in(dir.path());
+    r.resume_all().await;
+    let seen = r.runs(None).iter().map(|run| (run.run_id.clone(), run.status, run.started_at, run.read_only)).collect::<Vec<_>>();
+    assert_eq!(seen, [("open".into(), RunState::Running, 7, true), ("ended".into(), RunState::Completed, 5, true)]);
+    assert_eq!(json!(r.runs(None)[0])["readOnly"], true);
+
+    // It is the open run of its workflow, and nothing here changes it.
+    let w = wf(vec![notify("n", "x")]);
+    assert!(matches!(r.start(&w, vars(&[])).await, Err(RunError::Busy)));
+    assert!(!r.cancel("open").await && !r.set_worktree("open", None));
+    // Nor is one of its files removed to keep the last twenty.
+    for _ in 0..21 {
+        r.start(&Workflow { id: "other".into(), ..w.clone() }, vars(&[])).await.unwrap();
+    }
+    assert_eq!(r.runs(Some("other")).len(), 21);
+    assert!(!r.runs(Some("other"))[0].read_only && d.prompts().is_empty());
+    assert_eq!(std::fs::read_to_string(file("open")).unwrap(), open.to_string());
+    assert_eq!(std::fs::read_to_string(file("ended")).unwrap(), ended.to_string());
+
+    // The mark is never taken from a file of this version.
+    std::fs::remove_file(file("open")).unwrap();
+    ended = json!(r.runs(Some("other"))[0]);
+    (ended["version"], ended["readOnly"], ended["runId"]) = (json!(1), json!(true), json!("mine"));
+    std::fs::write(file("mine"), ended.to_string()).unwrap();
+    let (r2, _) = runner_in(dir.path());
+    assert!(!r2.runs(None).iter().find(|run| run.run_id == "mine").unwrap().read_only);
+}
+
+/// Starts a run of the workflow `id` with one step that waits.
+async fn waiting_run(r: &WorkflowRunner, id: &str, step: Step) -> String {
+    r.start(&Workflow { id: id.into(), ..wf(vec![step]) }, vars(&[])).await.unwrap()
+}
+
+#[tokio::test]
+async fn a_finished_run_that_could_not_be_saved_is_saved_later() {
+    let dir = tempfile::tempdir().unwrap();
+    let (runs, away) = (dir.path().join("runs"), dir.path().join("away"));
+    let (r, _) = runner_in(&runs);
+    let cancelled = waiting_run(&r, "c", prompt("p", "work", "")).await;
+    let rejected = waiting_run(&r, "r", approval("a", "ok?")).await;
+    std::fs::rename(&runs, &away).unwrap();
+    std::fs::write(&runs, "in the way").unwrap();
+    assert!(r.cancel(&cancelled).await);
+    assert!(r.approve(&rejected, "a", false, None).await);
+    let ends = [("c", RunState::Cancelled), ("r", RunState::Stopped)];
+    // The user sees that it was not saved.
+    for (id, status) in ends {
+        let run = &r.runs(Some(id))[0];
+        assert_eq!((run.status, run.error.is_some()), (status, true), "{id}");
+    }
+    std::fs::remove_file(&runs).unwrap();
+    std::fs::rename(&away, &runs).unwrap();
+    waiting_run(&r, "next", approval("a", "ok?")).await;
+    let (r2, d2) = runner_in(&runs);
+    r2.resume_all().await;
+    assert!(d2.prompts().is_empty());
+    for (id, status) in ends {
+        let run = &r2.runs(Some(id))[0];
+        assert_eq!((run.status, run.error.is_some()), (status, false), "{id}");
+    }
+}
+
+/// A read-only file can be removed but not replaced, like any file on a full disk.
+#[cfg(windows)]
+#[tokio::test]
+async fn a_finished_run_that_cannot_be_saved_does_not_go_on_after_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let (r, _) = runner_in(dir.path());
+    let id = waiting_run(&r, "c", prompt("p", "work", "")).await;
+    let file = dir.path().join(format!("{id}.json"));
+    let mut permissions = std::fs::metadata(&file).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&file, permissions).unwrap();
+    assert!(r.cancel(&id).await);
+    assert!(r.runs(None)[0].error.is_some());
+    let (r2, d2) = runner_in(dir.path());
+    r2.resume_all().await;
+    assert_eq!((d2.prompts().len(), r2.runs(None).len()), (0, 0));
 }
