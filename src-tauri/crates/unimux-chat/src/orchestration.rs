@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::adapter::UserInput;
 use crate::event::{TurnOrigin, TurnStatus};
-use crate::ids::TurnId;
+use crate::ids::{ThreadId, TurnId};
 use crate::thread::ChatThread;
 
 /// The automation that started a thread; the TS mirror is in `src/shared/orchestration.ts`.
@@ -29,6 +29,11 @@ pub enum SendDecision {
 /// Asked about every message the user sends to a thread of a channel, before the thread gets it.
 pub trait SendInterceptor: Send + Sync {
     fn intercept(&self, thread: &ChatThread, input: &UserInput) -> BoxFuture<'static, SendDecision>;
+    /// The thread shows a message that was [`SendDecision::Handled`]; the send is done when this is. What comes of the message
+    /// happens here, so that it shows after the message.
+    fn handled(&self, _thread: &ChatThread, _input: &UserInput) -> BoxFuture<'static, ()> {
+        Box::pin(async {})
+    }
 }
 
 /// A turn that ended.
@@ -45,6 +50,8 @@ pub struct TurnEnd {
 
 /// Hears what happens in every thread. Called on the task of the thread, so an implementation must not block.
 pub trait ThreadObserver: Send + Sync {
+    /// A turn begins with the message `text`.
+    fn turn_started(&self, _thread: &ThreadId, _origin: TurnOrigin, _text: &str) {}
     /// The log of the thread holds everything of the turn.
     fn turn_ended(&self, end: &TurnEnd);
     /// The status or `needs_you` of the thread changed.
@@ -63,13 +70,27 @@ mod tests {
     use super::*;
     use crate::adapter::{AdapterCaps, SendMode};
     use crate::event::{FailKind, NoticeLevel, ThreadEvent};
-    use crate::ids::ThreadId;
     use crate::store::item_said;
     use crate::testing::{Harness, ScriptStep, agent_message_local, harness, input, pid};
     use crate::thread::{StartThreadRequest, ThreadStatus};
 
     /// Answers every message the same way and keeps what it was asked about.
     struct Always(SendDecision, Mutex<Vec<String>>);
+
+    /// Takes every message and writes a notice about it.
+    struct Forwards(std::sync::Weak<crate::service::ChatService>);
+
+    impl SendInterceptor for Forwards {
+        fn intercept(&self, _thread: &ChatThread, _input: &UserInput) -> BoxFuture<'static, SendDecision> {
+            async { SendDecision::Handled }.boxed()
+        }
+
+        fn handled(&self, thread: &ChatThread, input: &UserInput) -> BoxFuture<'static, ()> {
+            let params = BTreeMap::from([("text".to_string(), input.text.clone())]);
+            self.0.upgrade().unwrap().post_notice(&thread.id, NoticeLevel::Info, "forwarded", params);
+            async {}.boxed()
+        }
+    }
 
     impl Always {
         fn new(decision: SendDecision) -> Arc<Always> {
@@ -91,11 +112,16 @@ mod tests {
 
     #[derive(Default)]
     struct Recorder {
+        starts: Mutex<Vec<(TurnOrigin, String)>>,
         ends: Mutex<Vec<TurnEnd>>,
         statuses: Mutex<Vec<ThreadStatus>>,
     }
 
     impl ThreadObserver for Recorder {
+        fn turn_started(&self, _thread: &ThreadId, origin: TurnOrigin, text: &str) {
+            self.starts.lock().push((origin, text.to_string()));
+        }
+
         fn turn_ended(&self, end: &TurnEnd) {
             self.ends.lock().push(end.clone());
         }
@@ -221,6 +247,17 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn what_comes_of_a_handled_message_shows_after_it() {
+        let h = harness(AdapterCaps::all());
+        let t = channel_thread(&h).await;
+        h.svc.set_interceptor(Arc::new(Forwards(Arc::downgrade(&h.svc))));
+        h.svc.send(&t.id, input("look"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        let log = log_of(&h, &t.id).await;
+        assert!(matches!(&log[..], [ThreadEvent::UserMessage { .. }, ThreadEvent::Notice { .. }]), "{log:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn send_as_skips_the_interceptor_and_tags_the_origin() {
         let h = harness(AdapterCaps::all());
         let t = channel_thread(&h).await;
@@ -267,6 +304,8 @@ mod tests {
             h.svc.send_as(&t.id, input("hi"), SendMode::Queue, origin).await.unwrap();
             h.settle().await;
         }
+        let starts = [TurnOrigin::User, TurnOrigin::Routine, TurnOrigin::Workflow].map(|origin| (origin, "hi".to_string()));
+        assert_eq!(*seen.starts.lock(), starts);
         let ends = seen.ends();
         assert_eq!(ends[0], (TurnOrigin::User, TurnStatus::Completed, Some("done".into())));
         assert_eq!(ends[1], (TurnOrigin::Routine, failed, None));

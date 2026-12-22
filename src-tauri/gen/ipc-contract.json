@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 322,
-  "invokeMethods": 273,
+  "methods": 323,
+  "invokeMethods": 274,
   "sendMethods": 46,
   "syncMembers": 3,
-  "channels": 289,
-  "invokeChannels": 243,
+  "channels": 290,
+  "invokeChannels": 244,
   "sendChannels": 46,
   "events": 58
  },
@@ -314,6 +314,13 @@
    "domain": "chat",
    "methods": [
     "chat.channels.remove"
+   ]
+  },
+  "chat:channels:reroute": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.channels.reroute"
    ]
   },
   "chat:channels:save": {
@@ -3536,6 +3543,31 @@
    ],
    "returns": "Promise<ChatResult<{}>>",
    "call": "t.invoke('chat:channels:remove', id)"
+  },
+  {
+   "path": "chat.channels.reroute",
+   "kind": "invoke",
+   "channel": "chat:channels:reroute",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "channelId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "requestId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "memberRefs",
+     "type": "string[]",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:channels:reroute', channelId, requestId, memberRefs)"
   },
   {
    "path": "dashboard.get",

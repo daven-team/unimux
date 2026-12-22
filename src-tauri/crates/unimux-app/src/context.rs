@@ -162,6 +162,8 @@ pub struct AppContext {
     pub mcp_servers: OnceLock<Arc<crate::mcp_servers::McpServersService>>,
     /// 1.3.0 (plan 10): the conductor channels, read on first use (`commands::chat::channel_store`).
     pub channels: OnceLock<unimux_chat::ChannelStore>,
+    /// 1.3.0 (plan 10): the conductor over the chat service, made with it.
+    pub conductor: OnceLock<Arc<crate::orchestration::conductor::Conductor>>,
 }
 
 impl AppContext {
@@ -301,6 +303,7 @@ impl AppContext {
             catalog: OnceLock::new(),
             mcp_servers: OnceLock::new(),
             channels: OnceLock::new(),
+            conductor: OnceLock::new(),
         })
     }
 

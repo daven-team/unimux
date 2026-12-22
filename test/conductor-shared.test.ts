@@ -26,6 +26,10 @@ describe('conductor channel', () => {
     await mc.chat.channels.list('p');
     await mc.chat.channels.save(channel);
     await mc.chat.channels.remove('c');
-    expect(calls).toEqual([['chat:channels:list', 'p'], ['chat:channels:save', channel], ['chat:channels:remove', 'c']]);
+    await mc.chat.channels.reroute('c', 'r', ['unimux:b']);
+    expect(calls).toEqual([
+      ['chat:channels:list', 'p'], ['chat:channels:save', channel], ['chat:channels:remove', 'c'],
+      ['chat:channels:reroute', 'c', 'r', ['unimux:b']],
+    ]);
   });
 });

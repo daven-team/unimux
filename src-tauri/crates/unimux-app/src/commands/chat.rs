@@ -442,6 +442,17 @@ fn register_conductor(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             Ok(remove_channel(&ctx, &chat, id).await.map(empty))
         }
     });
+    let weak = Arc::downgrade(ctx);
+    action(r, ctx, "chat:channels:reroute", move |_, call| {
+        let conductor = weak.upgrade().and_then(|ctx| ctx.conductor.get().cloned());
+        async move {
+            let (channel, request, members): (String, String, _) = (call.arg_as(0)?, call.arg_as(1)?, call.arg_as(2)?);
+            let Some(conductor) = conductor else {
+                return Ok(Err(ChatError::new(ChatErrorCode::Failed, "the conductor is not running")));
+            };
+            Ok(conductor.reroute(&channel, &request, members).await.map(empty))
+        }
+    });
 }
 
 /// Runs `f` on the blocking pool: it reads and writes files.
@@ -487,7 +498,11 @@ async fn remove_channel(ctx: &Weak<AppContext>, chat: &ChatService, id: String) 
     if threads.iter().any(works) {
         return Err(ChatError::new(ChatErrorCode::Busy, "an agent of the channel is working"));
     }
+    let channel = id.clone();
     with_channels(ctx, move |ctx| channel_store(ctx).remove(&id)).await?;
+    if let Some(conductor) = ctx.upgrade().and_then(|ctx| ctx.conductor.get().cloned()) {
+        conductor.forget_channel(&channel).await;
+    }
     for thread in threads {
         chat.archive(&thread.id, true).await?;
     }

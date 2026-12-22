@@ -189,6 +189,11 @@ export interface ChatApi {
     save(channel: ConductorChannel): Promise<ChatResult<{ channel: ConductorChannel }>>;
     /** Removes a channel and archives its threads; `busy` while one of them works. */
     remove(id: string): Promise<ChatResult<{}>>;
+    /**
+     * Sends a request of the channel to these members instead. Work a member has not begun is cancelled, work it has begun
+     * goes on; `refused` when the request is finished or somebody is not a member.
+     */
+    reroute(channelId: string, requestId: string, memberRefs: string[]): Promise<ChatResult<{}>>;
   };
 }
 

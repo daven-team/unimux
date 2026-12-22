@@ -100,6 +100,7 @@ export function createMcApi(t: McTransport): McApi {
         list: (projectId) => t.invoke('chat:channels:list', projectId),
         save: (channel) => t.invoke('chat:channels:save', channel),
         remove: (id) => t.invoke('chat:channels:remove', id),
+        reroute: (channelId, requestId, memberRefs) => t.invoke('chat:channels:reroute', channelId, requestId, memberRefs),
       },
     },
     // ---- dashboard (1.3.0) ----

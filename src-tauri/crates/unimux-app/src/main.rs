@@ -30,6 +30,7 @@ mod mcp_app;
 mod mcp_bridge;
 mod mcp_servers;
 mod open_files;
+mod orchestration;
 mod port_message;
 mod providers;
 mod pty_transport;

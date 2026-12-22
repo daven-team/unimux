@@ -764,7 +764,9 @@ impl ChatService {
             && let Some(t) = self.shared.index.get(thread).filter(|t| t.channel_id.is_some())
             && interceptor.intercept(&t, &input).await == SendDecision::Handled
         {
-            return self.ask(thread, |reply| Cmd::Record { input, reply }).await;
+            let shown = self.ask(thread, |reply| Cmd::Record { input: input.clone(), reply }).await;
+            interceptor.handled(&t, &input).await;
+            return shown;
         }
         self.send_as(thread, input, mode, TurnOrigin::User).await
     }
@@ -830,6 +832,11 @@ impl ChatService {
         let level = policy::permission_for(self.transport(&provider), level);
         self.update_index(thread, |t| t.permission = level)?;
         self.ask(thread, |reply| Cmd::SetPermission { level, reply }).await?
+    }
+
+    /// `thread` as the index has it, archived ones too.
+    pub fn thread(&self, thread: &ThreadId) -> Option<ChatThread> {
+        self.shared.index.get(thread)
     }
 
     pub fn list(&self, filter: &ThreadFilter) -> Vec<ChatThread> {

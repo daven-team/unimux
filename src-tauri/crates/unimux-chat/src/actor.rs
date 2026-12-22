@@ -1391,6 +1391,7 @@ impl Actor {
     /// Opens a turn and sends its first message.
     async fn open_turn(&mut self, input: UserInput, origin: TurnOrigin) {
         let turn_id = self.begin_turn(origin);
+        self.shared.notify(|observer| observer.turn_started(&self.thread, origin, &input.text));
         self.emit(ThreadEvent::UserMessage {
             item_id: ItemId::of(&turn_id, 0),
             text: input.text.clone(),

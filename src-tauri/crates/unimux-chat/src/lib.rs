@@ -34,7 +34,9 @@ pub mod wire;
 pub use adapter::*;
 pub use approvals::{ApprovalBroker, ApprovalDone};
 pub use caps::{CapDecision, ConfirmReason, LiveCounts, RefuseReason, Requester, SessionOwner, SpawnRequest, decide};
-pub use conductor::{ChannelStore, ConductorChannel, OpenTask, RouteDecision, normalize_channel, route_message};
+pub use conductor::{
+    ChannelStore, ConductorChannel, ConductorRequest, OpenTask, RequestStore, RouteDecision, normalize_channel, route_message,
+};
 pub use event::*;
 pub use factory::{AdapterContext, AdapterFactory, DefaultAdapters};
 pub use hosts::{HostKey, HostPool, HostPools};

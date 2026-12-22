@@ -42,6 +42,7 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "chat:branch": "invoke",
   "chat:channels:list": "invoke",
   "chat:channels:remove": "invoke",
+  "chat:channels:reroute": "invoke",
   "chat:channels:save": "invoke",
   "chat:close": "invoke",
   "chat:diagnostics": "invoke",
