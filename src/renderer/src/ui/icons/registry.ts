@@ -118,6 +118,9 @@ export const ICONS = {
   branch: { viewBox: 24, d: [circle(6, 4, 2), circle(6, 20, 2), circle(18, 8, 2), 'M6 6v12M18 10c0 6-12 3-12 8'] },
   commit: { d: [circle(8, 8, 2.5), 'M1.5 8h4M10.5 8h4'] },
   diff: { d: ['M5 2.5v6M2 5.5h6M2.5 12h5.5', rect(9.5, 2.5, 4, 11, 1)] },
+  // Fetch changes only the remote branches: the arrow of `download` onto a dashed line instead of into the tray.
+  fetch: { d: ['M8 2.5v8M4.5 7 8 10.5 11.5 7', 'M2.5 13.5h1.6M7.2 13.5h1.6M11.9 13.5h1.6'] },
+  'cloud-upload': { d: ['M4.5 12.5H4a3 3 0 0 1-.4-5.97 4.5 4.5 0 0 1 8.7-.93 3.5 3.5 0 0 1-.3 6.9h-.5', 'M8 14V8.5M5.8 10.5 8 8.3l2.2 2.2'] },
 
   // Databases.
   database: { viewBox: 24, d: [ellipse(12, 5, 8, 3), 'M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5', 'M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3'] },

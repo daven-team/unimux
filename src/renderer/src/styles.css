@@ -282,12 +282,6 @@ button:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 .file-entry.folder > svg { color: #cca467; }
 .file-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-git { flex: none; margin-left: auto; }
-.file-entry .git-letter { width: 16px; height: 16px; }
-.git-dot { width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: var(--muted); }
-.git-dot.add { background: #4ade80; }
-.git-dot.mod { background: #f5b942; }
-.git-dot.del { background: #f87171; }
-.git-dot.ren { background: #60a5fa; }
 .tree-chevron { flex: none; width: 10px; height: 10px; display: grid; place-items: center; transform: rotate(-90deg); }
 .tree-chevron.open { transform: none; }
 .tree-message { padding: 8px 12px; color: var(--muted); font-size: 11.5px; line-height: 1.5; }
@@ -546,9 +540,9 @@ html[data-window-shown="false"] *, html[data-window-shown="false"] *::before, ht
 .window-failed { display: grid; place-items: center; height: 100vh; color: var(--muted); }
 .window-failed .row { display: flex; gap: 8px; justify-content: center; margin-top: 12px; }
 
-/* 1.0.7: the icon buttons of the panel headers (Files, Git, Snippets, Notes) draw one icon size with one stroke
+/* 1.0.7: the icon buttons of the panel headers (Files, Snippets, Notes) draw one icon size with one stroke
    weight, the weight of the title bar icons; before they mixed 11 to 16px icons and 1 to 1.8px strokes. */
-:is(.explorer-heading-actions, .git-pane-actions) > .btn.ghost.icon > svg,
+.explorer-heading-actions > .btn.ghost.icon > svg,
 .rpanel .side-title .sq > svg { width: var(--icon-size); height: var(--icon-size); stroke-width: 1.4px; }
 
 /* ── project folders (1.2.4): Discord-like groups in the Projects panel ─────── */

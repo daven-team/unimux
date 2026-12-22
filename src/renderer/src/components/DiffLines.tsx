@@ -6,6 +6,7 @@ import type { ItemMatch } from '../../../shared/findItems';
 import { ItemText, useFileFinder, useItemFind } from './itemFind';
 import type { FileFinder } from './MarkdownPreview';
 import './findWidget.css';
+import './gitPanel.css';
 
 export function DiffLines({ lines, width, label, finder, children }: { lines: readonly DiffLine[]; width: number; label: string; finder?: FileFinder; children?: ReactNode }) {
   const scroller = useRef<HTMLDivElement>(null);

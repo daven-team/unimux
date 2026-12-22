@@ -51,20 +51,24 @@ export function seedState(ctx) {
   };
 }
 
-/** Makes `ctx.project` a git repository with one commit (its own empty global config, a scratch author). */
-export function initProjectRepo(ctx) {
-  mkdirSync(ctx.project, { recursive: true });
+/** Runs git in the scratch project (its own empty global config, a scratch author) and returns what it prints. */
+function projectGit(ctx, ...args) {
   const gitConfig = join(ctx.scratch, 'gitconfig');
   writeFileSync(gitConfig, '');
   const env = {
     ...process.env, GIT_CONFIG_GLOBAL: gitConfig, GIT_CONFIG_NOSYSTEM: '1',
     GIT_AUTHOR_NAME: 'Look Check', GIT_AUTHOR_EMAIL: 'look@example.com', GIT_COMMITTER_NAME: 'Look Check', GIT_COMMITTER_EMAIL: 'look@example.com',
   };
-  const git = (...args) => execFileSync('git', args, { cwd: ctx.project, env, windowsHide: true, stdio: 'ignore' });
+  return execFileSync('git', ['-c', 'core.hooksPath=', '-c', 'commit.gpgsign=false', ...args], { cwd: ctx.project, env, windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+}
+
+/** Makes `ctx.project` a git repository with one commit. */
+export function initProjectRepo(ctx) {
+  mkdirSync(ctx.project, { recursive: true });
   writeFileSync(join(ctx.project, 'README.md'), '# Look check\n\nA scratch project for the palette check.\n');
-  git('init', '-q', '-b', 'main');
-  git('add', 'README.md');
-  git('-c', 'core.hooksPath=', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'Add the readme');
+  projectGit(ctx, 'init', '-q', '-b', 'main');
+  projectGit(ctx, 'add', 'README.md');
+  projectGit(ctx, 'commit', '-q', '-m', 'Add the readme');
 }
 
 /**
@@ -147,6 +151,8 @@ export async function openApp(page) {
     if (document.querySelector(${js(tid('dialog-tab-switcher'))})) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
     window.__mc.useStore.getState().setUi({ palette: false, modal: null, dialog: null, install: null });
     window.__mc.useFileStore.setState({ activeFileId: null });
+    // A dialog that keeps its own state (clone, publish) is not in the store: its close button ends it.
+    document.querySelector('[data-testid^="dialog-"][data-testid$="-close"]')?.click();
     return true;
   })()`);
   await waitFor(page, `!document.querySelector(${js(tidStart('dialog-'))})`, 10000, 'no overlay');
@@ -296,6 +302,50 @@ async function openLookFile(page, ctx, name, selector) {
   await waitFor(page, `!!document.querySelector(${js(`${tid('file-editor')} ${selector}`)})`, 20000, `the tab of ${name}`);
   await settle(page);
   await sleep(200); // The chosen segment's colours have a short transition.
+}
+
+/** Brings the scratch repo to three commits (the last one tagged) and one change with added and removed lines. */
+function seedGit(ctx) {
+  const readme = join(ctx.project, 'README.md');
+  const steps = [['Describe the palette', 'Every colour is a token.\n'], ['Describe the surfaces', 'Every surface is checked.\n']];
+  const text = ['# Look check\n\nA scratch project for the palette check.\n'];
+  const commits = Number(projectGit(ctx, 'rev-list', '--count', 'HEAD'));
+  steps.forEach(([subject, line], i) => {
+    text.push(line);
+    if (commits > i + 1) return;
+    writeFileSync(readme, text.join('\n'));
+    projectGit(ctx, 'add', 'README.md');
+    projectGit(ctx, 'commit', '-q', '-m', subject);
+    if (i === steps.length - 1) projectGit(ctx, 'tag', 'v1.0');
+  });
+  writeFileSync(readme, text.join('\n').replace(steps[1][1], 'Every surface is checked over CDP.\nA new line.\n'));
+}
+
+/** Opens the Git panel on the seeded repository (seedGit): the list of commits, not the details of one. */
+async function openGit(page, ctx) {
+  seedGit(ctx);
+  await openApp(page);
+  const tile = tid('rail-tile-git');
+  await waitFor(page, `!!document.querySelector(${js(tile)})`, 20000, 'the Git tile');
+  if (!await page.evaluate(`document.querySelector(${js(tile)}).getAttribute('aria-selected') === 'true' && !window.__mc.useStore.getState().s.sidebarCollapsed`)) {
+    await page.evaluate(`(document.querySelector(${js(tile)}).click(), true)`);
+  }
+  await waitFor(page, `!!document.querySelector(${js(tid('git-changes'))})`, 20000, 'the Git panel');
+  await page.evaluate(`(document.querySelector(${js(`${tid('git-details')} button`)})?.click(), true)`);
+  await waitFor(page, `document.querySelectorAll(${js(tidStart('git-commit-'))}).length === 3 && !!document.querySelector(${js(tid('git-change-README.md'))})`, 20000, 'three commits and one change');
+  await settle(page);
+  await sleep(200); // The colours of the buttons have a short transition.
+}
+
+/** Opens a dialog of the Git panel from its "..." menu. */
+async function openGitDialog(page, ctx, item, testId) {
+  await openGit(page, ctx);
+  await page.evaluate(`(document.querySelector(${js(tid('git-more'))}).click(), true)`);
+  await waitFor(page, `!!document.querySelector(${js(tid(item))})`, 10000, item);
+  await page.evaluate(`(document.querySelector(${js(tid(item))}).click(), true)`);
+  await waitFor(page, `!!document.querySelector(${js(tid(testId))})`, 10000, testId);
+  await settle(page);
+  await sleep(200);
 }
 
 /** What may paint other colours in the file surfaces: the file-type marks (theme/brandColors.ts) and the luminance of SVG masks. */
@@ -761,5 +811,88 @@ export const SURFACES = [
       await sleep(200); // The toggle's fill has a short transition.
     },
     check: (page) => checkDialog(page, 'dialog-find-replace', 'find-query'),
+  },
+  {
+    // Plan 02 DS-6.3: the Git panel with one change and three commits. The graph lanes are chart colours; the rows are as high as
+    // the graph draws them (GRAPH_ROW) and no text is cut off.
+    id: 'git',
+    root: tid('git-panel'),
+    allow: FILE_MARKS,
+    async open(page, ctx) {
+      await openGit(page, ctx);
+    },
+    async check(page) {
+      return page.evaluate(`(() => {
+        const out = [];
+        const panel = document.querySelector(${js(tid('git-panel'))});
+        for (const row of panel.querySelectorAll(${js(tidStart('git-commit-'))})) {
+          const graph = row.querySelector('svg').getBoundingClientRect().height, height = row.getBoundingClientRect().height;
+          if (Math.abs(graph - height) > 0.5) out.push('a commit row is ' + height + 'px high, its graph ' + graph + 'px');
+        }
+        const main = panel.querySelector(${js(tid('git-submit'))}).getBoundingClientRect(), box = panel.querySelector(${js(tid('git-message'))}).getBoundingClientRect();
+        if (Math.abs(main.left - box.left) > 1 || Math.abs(main.right - box.right) > 1) out.push('the Commit button is not as wide as the message box');
+        for (const el of panel.querySelectorAll('.ui-button__label, .ui-chip__label, .git-file-name, .git-subject-text')) {
+          const height = el.getBoundingClientRect().height, text = parseFloat(getComputedStyle(el).fontSize);
+          if (height && height < text * 1.3) out.push(el.textContent + ' is cut off at ' + height + 'px');
+        }
+        if (panel.scrollWidth > panel.clientWidth + 1) out.push('the panel is wider than its column');
+        return out;
+      })()`);
+    },
+  },
+  {
+    // Plan 02 DS-6.3: the diff of the change in its tab: added and removed lines on the soft status fills.
+    id: 'git-diff',
+    root: tid('git-diff-view'),
+    async open(page, ctx) {
+      await openGit(page, ctx);
+      await page.evaluate(`(document.querySelector(${js(tid('git-change-README.md'))}).click(), true)`);
+      await waitFor(page, `!!document.querySelector(${js(`${tid('git-diff-view')} ${tid('git-diff-line')}[data-kind="add"]`)})`, 20000, 'the diff');
+      await settle(page);
+    },
+    async check(page) {
+      return page.evaluate(`(() => {
+        ${TOKEN_PROBE}
+        const out = [];
+        for (const [kind, status] of [['add', '--status-ok'], ['del', '--status-danger']]) {
+          const line = document.querySelector('[data-testid="git-diff-view"] [data-testid="git-diff-line"][data-kind="' + kind + '"]');
+          if (!line) { out.push('no ' + kind + ' line'); continue; }
+          const fill = getComputedStyle(line).backgroundColor, mark = getComputedStyle(line.querySelector('.sign')).color;
+          if (fill !== token(status + '-soft')) out.push('a line of ' + kind + ' is ' + fill + ', not ' + status + '-soft');
+          if (mark !== token(status)) out.push('the mark of ' + kind + ' is ' + mark + ', not ' + status);
+        }
+        return out;
+      })()`);
+    },
+  },
+  {
+    // Plan 02 DS-6.3: the details of the last commit in the History section.
+    id: 'git-history',
+    root: tid('git-details'),
+    allow: FILE_MARKS,
+    async open(page, ctx) {
+      await openGit(page, ctx);
+      await page.evaluate(`(document.querySelector(${js(tidStart('git-commit-'))}).click(), true)`);
+      await waitFor(page, `!!document.querySelector(${js(`${tid('git-details')} ${tid('git-details-file')}`)})`, 20000, 'the files of the commit');
+      await settle(page);
+    },
+  },
+  {
+    // Plan 02 DS-6.3: "Publish to GitHub" (the scratch repository has no remote). Nothing is published.
+    id: 'dialog-git-publish',
+    root: tid('dialog-git-publish'),
+    async open(page, ctx) {
+      await openGitDialog(page, ctx, 'git-menu-publish', 'dialog-git-publish');
+    },
+    check: (page) => checkDialog(page, 'dialog-git-publish', 'gh-publish-name'),
+  },
+  {
+    // Plan 02 DS-6.3: "Clone a repository" into a new folder. Nothing is cloned.
+    id: 'dialog-git-clone',
+    root: tid('dialog-git-clone'),
+    async open(page, ctx) {
+      await openGitDialog(page, ctx, 'git-menu-clone', 'dialog-git-clone');
+    },
+    check: (page) => checkDialog(page, 'dialog-git-clone', 'git-clone-url'),
   },
 ];

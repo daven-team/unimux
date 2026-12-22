@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import type { GitFileChange, GitOpResult, GitResult, GitStatus } from '../../../shared/git';
 import { useI18n } from '../i18n';
 import { askChoice, toast } from '../store';
@@ -7,11 +7,10 @@ import {
   baseName, buildChangeTree, commitPlan, CONFLICT_LETTER, dirName, groupChanges, hasCommittable, letterOf, newRequestId, sortChanges,
   type ChangeGroup, type ChangeNode, type ChangesSort, type ChangesView, type Letter,
 } from '../../../shared/gitUi';
-import { openMenuAt } from './ContextMenu';
+import { Badge, Button, Icon, IconButton, openMenuAt, Textarea } from '../ui';
 import { FileIcon } from './FileIcon';
-import { ICheck, IChevron, IFolder, IUpload } from './icons';
-import { ICommit } from './menuIcons';
 import { matchesShortcut, titleWithShortcut, useShortcutText } from '../shortcuts';
+import './gitPanel.css';
 
 type Source = 'working' | 'staged' | 'untracked';
 
@@ -46,16 +45,8 @@ interface Props {
   onToggle(): void;
 }
 
-/** The message box grows with the text up to this height (six lines), then scrolls. */
-const MESSAGE_MAX = 106;
-
-/** Thin row icons in the weight of the panel's other row actions. */
-const RowIcon = ({ children }: { children: ReactNode }) => (
-  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
-);
-const IStage = () => <RowIcon><path d="M8 3v10M3 8h10" /></RowIcon>;
-const IUnstage = () => <RowIcon><path d="M3 8h10" /></RowIcon>;
-const IOpenFile = () => <RowIcon><path d="M9 1.8H4.2a1 1 0 0 0-1 1v10.4a1 1 0 0 0 1 1h3.3M9 1.8V5.5h3.8M9 1.8l3.8 3.7v2.3" /><path d="M9.5 12h5M12.5 10l2 2-2 2" /></RowIcon>;
+/** The message box grows with the text up to this many lines, then scrolls. */
+const MESSAGE_ROWS = 6;
 
 /** The Changes section: a Cursor-like pane with the commit box and the files grouped as conflicts, staged, changed and untracked. */
 export function GitChanges({ projectId, status, busy, writable, programsNote, opts, run, onOpen, onMenu, editPath, view, sort, branch, commitSlot, onPush, open, onToggle }: Props) {
@@ -69,14 +60,6 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
   const toggleGroup = (id: ChangeGroup) => setFolded((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
   const groups = useMemo(() => groupChanges(status.files), [status.files]);
   const committable = hasCommittable(groups);
-
-  // The message box is one line high and grows with what is typed (like Cursor's), up to MESSAGE_MAX.
-  useLayoutEffect(() => {
-    const box = messageBox.current;
-    if (!box) return;
-    box.style.height = '';
-    box.style.height = `${Math.min(box.scrollHeight + box.offsetHeight - box.clientHeight, MESSAGE_MAX)}px`;
-  }, [message, open]);
 
   const stage = (paths: string[], all = false) => void run('Stage', () => window.mc.git.stage(projectId, { requestId: newRequestId(), paths, ...(all ? { all: true } : {}), ...opts }), true);
   const unstage = (paths: string[], all = false) => void run('Unstage', () => window.mc.git.unstage(projectId, { requestId: newRequestId(), paths, ...(all ? { all: true } : {}), ...opts }), true);
@@ -104,8 +87,8 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
   };
 
   const openCommitMenu = (button: HTMLElement) => openMenuAt(button, [
-    { label: tr('Commit'), icon: <ICommit />, onClick: () => void commitNow() },
-    { label: tr('Commit i push'), icon: <IUpload />, onClick: () => void commitNow(true) },
+    { id: 'commit', label: tr('Commit'), icon: 'commit', onSelect: () => void commitNow() },
+    { id: 'commit-push', label: tr('Commit i push'), icon: 'upload', onSelect: () => void commitNow(true) },
   ]);
 
   const letterOfGroup = (id: ChangeGroup, file: GitFileChange): Letter => (id === 'conflict' ? CONFLICT_LETTER : id === 'staged' ? letterOf(file.x) : letterOf(file.untracked ? '?' : file.y));
@@ -115,6 +98,7 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
     const source: Source = id === 'staged' ? 'staged' : id === 'untracked' ? 'untracked' : 'working';
     const letterFor = (file: GitFileChange): string => letterOfGroup(id, file).letter;
     const stageLabel = id === 'staged' ? tr('Usuń z commita') : tr('Dodaj do commita');
+    const stageIcon = id === 'staged' ? 'minus' as const : 'plus' as const;
     const fileRow = (file: GitFileChange, depth: number, tree: boolean) => {
       const letter = letterOfGroup(id, file);
       const folder = file.path.endsWith('/');
@@ -127,24 +111,21 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
           className={`git-file git-row ${letter.letter === 'D' ? 'deleted' : ''}`}
           role="button"
           tabIndex={0}
-          style={tree ? { paddingLeft: 28 + depth * 12 } : undefined}
+          style={tree ? { paddingLeft: 24 + depth * 12 } : undefined}
           title={file.origPath ? `${file.origPath} → ${file.path}` : file.path}
           onClick={(e) => onOpen(file, source, e.detail >= 2)}
           onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(file, source); }}
           onContextMenu={(e) => onMenu(e, file, source)}
         >
-          {folder ? <span className="explorer-folder-icon"><IFolder /></span> : <FileIcon name={file.path} />}
+          {folder ? <Icon name="folder" size={16} /> : <FileIcon name={file.path} />}
           <span className="git-file-name"><span className="git-file-base">{baseName(file.path)}</span>{!tree && <span className="git-file-dir">{dirName(file.path)}</span>}</span>
           {(editable || writable) && (
             <span className="git-row-actions">
-              {editable && <button className="btn ghost icon small" aria-label={tr('Otwórz w edytorze')} title={tr('Otwórz w edytorze')} onClick={(e) => { e.stopPropagation(); void openFile(projectId, editable); }}><IOpenFile /></button>}
-              {writable && <button
-                className="btn ghost icon small"
-                disabled={busy}
-                aria-label={stageLabel}
-                title={stageLabel}
+              {editable && <IconButton size="sm" icon="code-editor" label={tr('Otwórz w edytorze')} onClick={(e) => { e.stopPropagation(); void openFile(projectId, editable); }} />}
+              {writable && <IconButton
+                size="sm" icon={stageIcon} label={stageLabel} disabled={busy}
                 onClick={(e) => { e.stopPropagation(); if (id === 'staged') unstage(pathsOf([file])); else stage(pathsOf([file])); }}
-              >{id === 'staged' ? <IUnstage /> : <IStage />}</button>}
+              />}
             </span>
           )}
           <span className={`git-letter ${letter.cls}`} title={tr(letter.title)}>{letter.letter}</span>
@@ -157,8 +138,8 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
       const open = !closed.has(key);
       return (
         <div key={key}>
-          <div data-testid="git-dir" className="git-file git-row git-dir" role="button" tabIndex={0} style={{ paddingLeft: 12 + depth * 12 }} aria-expanded={open} onClick={() => toggleDir(key)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleDir(key); } }}>
-            <span className={`tree-chevron ${open ? 'open' : ''}`}><IChevron /></span>
+          <div data-testid="git-dir" className="git-file git-row git-dir" role="button" tabIndex={0} style={{ paddingLeft: 8 + depth * 12 }} aria-expanded={open} onClick={() => toggleDir(key)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleDir(key); } }}>
+            <Icon name={open ? 'chevron-down' : 'chevron-right'} size={12} />
             <span className="git-file-name">{node.name}</span>
           </div>
           {open && renderNodes(node.children, depth + 1)}
@@ -172,17 +153,14 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
     // The whole row toggles the group (the button inside is its keyboard and screen reader handle); the actions stop the click.
     return (
       <div className="git-group" key={id}>
-        <div className="git-group-head git-row" onClick={() => toggleGroup(id)}>
-          <button className="git-row-toggle" aria-expanded={!shut}>
-            <span className={`tree-chevron ${shut ? '' : 'open'}`}><IChevron /></span>
-            <span className="git-group-title">{title}</span>
-          </button>
+        <div className="git-group-head" onClick={() => toggleGroup(id)}>
+          <Button variant="ghost" size="sm" icon={shut ? 'chevron-right' : 'chevron-down'} className="git-row-toggle" aria-expanded={!shut}>{title}</Button>
           {writable && id !== 'conflict' && (
             <span className="git-row-actions">
-              <button className="btn ghost icon small" disabled={busy} onClick={(e) => { e.stopPropagation(); bulk.onClick(); }} title={bulk.label} aria-label={bulk.label}>{id === 'staged' ? <IUnstage /> : <IStage />}</button>
+              <IconButton size="sm" icon={stageIcon} label={bulk.label} disabled={busy} onClick={(e) => { e.stopPropagation(); bulk.onClick(); }} />
             </span>
           )}
-          <span className={`git-count ${id === 'conflict' ? 'conflict' : ''}`}>{files.length}</span>
+          <Badge tone={id === 'conflict' ? 'danger' : 'neutral'} className="git-count">{files.length}</Badge>
         </div>
         {!shut && (view === 'tree' ? renderNodes(buildChangeTree(files), 0) : sortChanges(files, sort, letterFor).map((file) => fileRow(file, 0, false)))}
       </div>
@@ -197,19 +175,15 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
       {group('staged', tr('Do zatwierdzenia'), groups.staged)}
       {group('unstaged', tr('Niedodane'), groups.unstaged)}
       {group('untracked', tr('Nieśledzone'), groups.untracked)}
-      {status.truncated && <p className="git-note muted">{tr('Pokazano pierwsze {count} zmian.', { count: status.files.length })}</p>}
+      {status.truncated && <p className="git-note">{tr('Pokazano pierwsze {count} zmian.', { count: status.files.length })}</p>}
     </div>
   ), [groups, status.truncated, status.files.length, view, sort, closed, folded, busy, writable, tr, onOpen, onMenu, editPath, run, projectId, opts]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const commitButton = (
     <div className="git-split">
-      <button data-testid="git-submit" className="git-action-btn" disabled={busy || !committable} onClick={() => void commitNow()} title={titleWithShortcut(tr('Zatwierdź dodane pliki'), 'git.commit')}>
-        <ICheck />{tr('Commit')}
-      </button>
+      <Button variant="primary" icon="check" testId="git-submit" disabled={busy || !committable} onClick={() => void commitNow()} title={titleWithShortcut(tr('Zatwierdź dodane pliki'), 'git.commit')}>{tr('Commit')}</Button>
       {onPush && (
-        <button className="git-action-btn git-split-more" disabled={busy || !committable} onClick={(e) => openCommitMenu(e.currentTarget)} title={tr('Więcej opcji commita')} aria-label={tr('Więcej opcji commita')} aria-haspopup="menu">
-          <IChevron />
-        </button>
+        <Button variant="primary" icon="chevron-down" className="git-split-more" disabled={busy || !committable} onClick={(e) => openCommitMenu(e.currentTarget)} title={tr('Więcej opcji commita')} aria-label={tr('Więcej opcji commita')} aria-haspopup="menu" />
       )}
     </div>
   );
@@ -217,34 +191,32 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
   return (
     <section data-testid="git-changes" data-state={open ? 'open' : 'collapsed'} className={`git-changes ${open ? '' : 'collapsed'}`} aria-label={tr('Zmiany')}>
       <div data-testid="git-changes-head" className="git-pane-head with-branch" onClick={onToggle}>
-        <button className="git-pane-toggle" aria-expanded={open}>
-          <span className={`tree-chevron ${open ? 'open' : ''}`}><IChevron /></span>
-          <span className="git-pane-title">{tr('Zmiany')}</span>
-        </button>
+        <Button variant="ghost" size="sm" icon={open ? 'chevron-down' : 'chevron-right'} className="git-pane-toggle" aria-expanded={open}>{tr('Zmiany')}</Button>
         <span className="git-pane-actions" onClick={(e) => e.stopPropagation()}>
           {/* Only with the section open: the message it commits (or asks for) is in the box below. */}
           {open && writable && committable && (
-            <button className="btn ghost icon small git-hover-action" disabled={busy} onClick={() => void commitNow()} title={titleWithShortcut(tr('Zatwierdź zmiany (commit)'), 'git.commit')} aria-label={tr('Zatwierdź zmiany (commit)')}><ICheck /></button>
+            <IconButton size="sm" icon="check" className="git-hover-action" disabled={busy} onClick={() => void commitNow()} label={titleWithShortcut(tr('Zatwierdź zmiany (commit)'), 'git.commit')} />
           )}
           {branch}
         </span>
       </div>
       {open && writable && (
         <div data-testid="git-message-box" className="git-commit-box">
-          <textarea
+          <Textarea
             ref={messageBox}
-            data-testid="git-message"
-            className="git-message-input"
+            testId="git-message"
             rows={1}
+            autoGrow
+            maxRows={MESSAGE_ROWS}
             value={message}
             placeholder={titleWithShortcut(tr('Opis commita'), 'git.commit')}
             aria-label={tr('Opis commita')}
-            onChange={(e) => setMessage(e.target.value)}
+            onChange={setMessage}
             onKeyDown={(e) => { if (matchesShortcut('git.commit', e)) { e.preventDefault(); void commitNow(); } }}
           />
           {/* The commit slot: the Commit button, or what the panel shows in its place (commitSlot). */}
           <div className="git-commit-slot">{commitSlot ?? commitButton}</div>
-          {programsNote && <span className="git-note muted">{programsNote}</span>}
+          {programsNote && <span className="git-note">{programsNote}</span>}
         </div>
       )}
       {open && list}

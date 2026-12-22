@@ -1,0 +1,197 @@
+// @vitest-environment jsdom
+// The Git surfaces on the design system (1.3.0): the panel (changes, history, the details of a commit, the read-only bar), the
+// diff and the clone and publish dialogs.
+import { readFileSync } from 'node:fs';
+import { act } from 'react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
+// @ts-expect-error plain ESM script without types
+import { TOKENS_CSS, parseTokens } from '../scripts/tokens-lib.mjs';
+
+// Computed paths keep tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
+const base = '../src/renderer/src/';
+let h: any; let store: any; let git: any; let GitPanel: any; let GitCloneDialog: any; let GitDiffView: any; let ContextMenuHost: any;
+let mounted: Mounted | null = null;
+const calls: unknown[][] = [];
+const ok = (data: unknown) => ({ ok: true, data });
+const change = (path: string, extra: object = {}) => ({ path, x: ' ', y: 'M', staged: false, unstaged: true, untracked: false, conflict: false, ...extra });
+const commit = (hash: string, parents: string[], refs: object[] = []) => ({ hash, short: hash.slice(0, 7), parents, author: 'Ada', at: 1700000000, subject: `Change ${hash}`, refs });
+const DIFF = '--- a/a.ts\n+++ b/a.ts\n@@ -1,2 +1,2 @@\n same\n-old\n+new\n';
+let status: any; let trust: any; let diff: any; let cloneResult: Promise<unknown>;
+
+beforeAll(async () => {
+  const gitApi: Record<string, unknown> = {
+    probe: async () => 'repo',
+    trust: async () => ok(trust),
+    status: async () => ok(status),
+    worktrees: async () => ok([]),
+    branches: async () => ok([{ name: 'main', hash: 'a', current: true, remote: false, track: '' }]),
+    log: async () => ok({ commits: [commit('c3', ['c2'], [{ name: 'main', kind: 'branch', current: true }, { name: 'origin/main', kind: 'remote' }, { name: 'v1', kind: 'tag' }]), commit('c2', ['c1']), commit('c1', [])], hasMore: false }),
+    show: async () => ok({ message: 'Change c3\n\nMore', added: 2, deleted: 1, filesTruncated: false, files: [{ path: 'src/a.ts', status: 'M', added: 2, deleted: 1 }] }),
+    diff: async () => ok(diff),
+    clone: (...args: unknown[]) => { calls.push(['clone', ...args]); return cloneResult; },
+    commit: async (...args: unknown[]) => { calls.push(['commit', ...args]); return ok({ message: 'done' }); },
+  };
+  const github = { status: async () => ({ signedIn: true, source: 'stored', login: 'ada', deviceFlow: true, storage: 'encrypted' }), publish: async (...args: unknown[]) => { calls.push(['publish', ...args]); return { ok: false, code: 'exists', error: 'Taken' }; } };
+  const answers: Record<string, unknown> = {
+    platform: 'win32', on: () => () => undefined, git: gitApi, github, pickFolder: async () => 'C:\\work',
+    applyStateEdit: async (edit: { id: string }) => ({ revision: 1, editId: edit.id }),
+    loadSnapshot: () => new Promise(() => undefined),
+  };
+  vi.stubGlobal('mc', new Proxy(answers, { get: (t, key) => (key in t ? t[key as string] : async () => undefined) }));
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  Element.prototype.scrollIntoView = () => undefined;
+  h = (await import('react')).createElement;
+  store = await import(/* @vite-ignore */ `${base}store`);
+  git = await import(/* @vite-ignore */ `${base}git/gitProbe`);
+  ({ GitPanel } = await import(/* @vite-ignore */ `${base}components/GitPanel`));
+  ({ GitCloneDialog } = await import(/* @vite-ignore */ `${base}components/GitClone`));
+  ({ default: GitDiffView } = await import(/* @vite-ignore */ `${base}components/GitDiffView`));
+  ({ ContextMenuHost } = await import(/* @vite-ignore */ `${base}ui/ContextMenu`));
+}, 60000);
+
+beforeEach(() => act(async () => {
+  calls.length = 0;
+  localStorage.clear();
+  trust = { state: 'safe', keys: [] };
+  status = {
+    root: 'C:/p', parent: false, projectRelation: '', branch: 'main', head: 'c3', upstream: null, ahead: 0, behind: 0, initial: false, hasRemote: false, push: null, truncated: false,
+    files: [change('src/a.ts'), change('b.ts', { x: 'M', y: ' ', staged: true, unstaged: false })],
+  };
+  diff = { text: DIFF, truncated: false, binary: false };
+  cloneResult = Promise.resolve(ok({ path: 'C:\\work\\repo' }));
+  store.useStore.setState((st: any) => ({ s: { ...st.s, activeProjectId: 'p', projects: [{ id: 'p', name: 'Alpha', path: 'C:/alpha', color: '#3b82f6', tabs: [], archive: [] }] } }));
+  await git.refreshGitProbe('p');
+}));
+afterEach(async () => {
+  await mounted?.unmount();
+  mounted = null;
+  document.body.innerHTML = '';
+});
+
+const tid = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+const click = (el: Element) => act(async () => { (el as HTMLElement).click(); });
+/** Waits in short acts: React applies the updates of an act when it ends. */
+const until = async (check: () => unknown) => {
+  for (let i = 0; i < 100 && !check(); i++) await act(() => new Promise<void>((done) => { setTimeout(done, 25); }));
+  expect(check()).toBeTruthy();
+};
+const openPanel = async () => { mounted = await mount(h('div', null, h(GitPanel), h(ContextMenuHost))); };
+const openFromMenu = async (item: string) => {
+  await openPanel();
+  await until(() => tid('git-more'));
+  await click(tid('git-more')!);
+  await until(() => tid(item));
+  await click(tid(item)!);
+};
+
+describe('the Git panel', () => {
+  it('commits the staged file with the typed message', async () => {
+    await openPanel();
+    await until(() => tid('git-message') && tid('git-commit-c3'));
+    await typeInto(tid('git-message') as HTMLTextAreaElement, 'Fix it');
+    await click(tid('git-submit')!);
+    await until(() => calls.some((c) => c[0] === 'commit'));
+    expect(calls).toMatchObject([['commit', 'p', { message: 'Fix it' }]]);
+  });
+
+  it('folds each section and each group with a named, focusable button', async () => {
+    await openPanel();
+    await until(() => tid('git-change-src/a.ts') && tid('git-commit-c3'));
+    const group = tid('git-change-src/a.ts')!.parentElement!.querySelector('button[aria-expanded]')!;
+    await click(group);
+    expect([group.getAttribute('aria-expanded'), !!tid('git-change-src/a.ts')]).toEqual(['false', false]);
+    for (const [head, section] of [['git-changes-head', 'git-changes'], ['git-history-head', 'git-history']]) {
+      const toggle = tid(head)!.querySelector('button[aria-expanded]')!;
+      expect(toggle.textContent, head).not.toBe('');
+      await click(toggle);
+      expect([toggle.getAttribute('aria-expanded'), tid(section)!.dataset.state], head).toEqual(['false', 'collapsed']);
+    }
+  });
+
+  it('shows the refs of a commit and opens its details and back', async () => {
+    await openPanel();
+    await until(() => tid('git-commit-c3'));
+    const row = tid('git-commit-c3')!;
+    expect(row.textContent).toContain('main');
+    expect(row.querySelector('[role="img"]')!.textContent).toBe('origin/main');
+    expect(await axeViolations(tid('git-log')!)).toEqual([]);
+    await press(row, 'Enter');
+    await until(() => tid('git-details-file'));
+    expect(await axeViolations(tid('git-details')!)).toEqual([]);
+    await click(tid('git-details')!.querySelector('button')!);
+    await until(() => tid('git-log'));
+  });
+
+  it('draws the graph as high as a row', async () => {
+    const { GRAPH_ROW } = await import(/* @vite-ignore */ `${base}components/GitGraph`);
+    expect(`${GRAPH_ROW}px`).toBe(parseTokens(readFileSync(TOKENS_CSS, 'utf8'))['--control-h-sm']);
+  });
+
+  it('announces a repository that can start programs and folds the note', async () => {
+    trust = { state: 'untrusted', keys: ['core.fsmonitor'] };
+    await openPanel();
+    await until(() => document.querySelector('[role="alert"]'));
+    const alert = document.querySelector('[role="alert"]')!;
+    expect(alert.textContent).toContain('core.fsmonitor');
+    expect(tid('git-changes')).toBeNull();
+    await click(alert.querySelectorAll('button')[1]);
+    expect([document.querySelector('[role="alert"]'), document.querySelectorAll('[role="note"] button').length]).toEqual([null, 1]);
+  });
+});
+
+describe('the diff of a file', () => {
+  it('marks added and removed lines, and says when only the start is shown', async () => {
+    diff = { text: DIFF, truncated: true, binary: false };
+    mounted = await mount(h(GitDiffView, { projectId: 'p', source: 'working', path: 'a.ts' }));
+    await until(() => tid('git-diff'));
+    expect([...document.querySelectorAll('[data-testid="git-diff-line"]')].map((l) => (l as HTMLElement).dataset.kind)).toEqual(['hunk', 'ctx', 'del', 'add']);
+    expect(document.querySelectorAll('[role="note"]')).toHaveLength(1);
+  });
+});
+
+describe('cloning a repository', () => {
+  it('suggests the folder from the address, clones into the picked one and stays open while it runs', async () => {
+    let finish = (_: unknown) => undefined as void;
+    cloneResult = new Promise((done) => { finish = done; });
+    const onClose = vi.fn();
+    mounted = await mount(h(GitCloneDialog, { target: { kind: 'new' }, onClose }));
+    const dialog = tid('dialog-git-clone')!;
+    const url = tid('git-clone-url') as HTMLInputElement;
+    expect(document.activeElement).toBe(url);
+    expect(await axeViolations(dialog)).toEqual([]);
+    await typeInto(url, 'nope');
+    expect(url.getAttribute('aria-invalid')).toBe('true');
+    await typeInto(url, 'https://github.com/owner/repo.git');
+    expect([url.getAttribute('aria-invalid'), (tid('dialog-git-clone-ok') as HTMLButtonElement).disabled]).toEqual([null, true]);
+    await click(dialog.querySelector('.git-clone-parent button')!);
+    expect(dialog.textContent).toContain('C:\\work\\repo');
+    await click(tid('dialog-git-clone-ok')!);
+    expect(calls).toEqual([['clone', { url: 'https://github.com/owner/repo.git', parent: 'C:\\work', name: 'repo' }]]);
+    await press(url, 'Escape');
+    expect([onClose.mock.calls.length, tid('dialog-git-clone-close')]).toEqual([0, null]);
+    await act(async () => { finish({ ok: false, code: 'failed', error: 'No such repository' }); });
+    expect(dialog.querySelector('[role="alert"]')!.textContent).toContain('No such repository');
+    await press(url, 'Escape');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('publishing on GitHub', () => {
+  it('publishes as private unless public is chosen, and marks a taken name', async () => {
+    await openFromMenu('git-menu-publish');
+    const dialog = tid('dialog-git-publish')!;
+    const name = document.getElementById('gh-publish-name') as HTMLInputElement;
+    await until(() => !(tid('dialog-git-publish-publish') as HTMLButtonElement).disabled);
+    expect([document.activeElement === name, name.value, dialog.querySelector('[aria-checked="true"]')]).toEqual([true, 'alpha', dialog.querySelectorAll('[role="radio"]')[0]]);
+    expect(await axeViolations(dialog)).toEqual([]);
+    await click(tid('dialog-git-publish-publish')!);
+    await click(dialog.querySelectorAll('[role="radio"]')[1]);
+    await click(tid('dialog-git-publish-publish')!);
+    expect(calls.map((c) => (c[2] as { private: boolean }).private)).toEqual([true, false]);
+    expect([name.getAttribute('aria-invalid'), dialog.querySelector('[role="alert"]')!.textContent]).toEqual(['true', 'Taken']);
+    await press(name, 'Escape');
+    expect(tid('dialog-git-publish')).toBeNull();
+  });
+});
