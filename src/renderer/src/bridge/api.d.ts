@@ -43,12 +43,13 @@ export type { SessionInfo };
 // ---- providers (1.3.0) ----
 /**
  * The answer of `spawnCell`. `cliMissing` = the profile's CLI (Claude, Codex or another provider) is not installed: nothing
- * was spawned. `promptViaQueue` = the CLI started without the startup prompt, which goes to the cell's prompt queue.
+ * was spawned. `promptViaQueue` = the CLI started without the startup prompt, which goes to the cell's prompt queue;
+ * `queuedPrompt` = the text to queue instead: the instructions of the cell's agent, then the startup prompt.
  * `providerUnavailable` = the profile's provider is unknown, turned off or behind the feature switch: a plain shell started.
  * `versionBlocked` = the installed version is on the blocklist: the CLI started, the cell warns.
  */
 export type SpawnResult =
-  | { ok: true; startedWithPrompt?: boolean; promptViaQueue?: boolean; providerUnavailable?: ProviderId; versionBlocked?: { version: string; reason: string } }
+  | { ok: true; startedWithPrompt?: boolean; promptViaQueue?: boolean; queuedPrompt?: string; providerUnavailable?: ProviderId; versionBlocked?: { version: string; reason: string } }
   | { ok: false; error: string; cliMissing?: ProviderId; cliStatus?: CliStatus };
 
 export interface SpawnCellRequest {
@@ -66,6 +67,8 @@ export interface SpawnCellRequest {
   startupPrompt?: string;
   /** 1.1.4: the user restarted an agent with an MCP role: a resumed conversation gets a note about its open tasks (restartAgentWithTasks). */
   resumeWithTasks?: boolean;
+  /** 1.3.0: the catalog agent whose instructions the CLI starts with. */
+  agentRef?: string;
 }
 
 export interface McApi {

@@ -1,4 +1,4 @@
-// Real-app check of the agent definitions (1.3.0, AD-1.4) on the `check` build with Agent mode switched on: a scratch data
+// Real-app check of the agent definitions (1.3.0, AD-1.4, AD-1.5) on the `check` build with Agent mode switched on: a scratch data
 // dir and home, and one project in a folder with a space and Polish letters; the window stays off screen, no model runs.
 // Checks, in order (the first failure ends the run and names itself):
 //   1. "+ New agent" writes <data>/agents/reviewer.md and the agent shows in the list;
@@ -7,14 +7,16 @@
 //   4. a file changed on disk while the editor holds changes is not overwritten: the conflict note, "Reload" shows the file,
 //      and the next save keeps the keys unimux does not know, inside the unimux block too;
 //   5. a broken file is marked in the list, opens without a form and stays as it is;
-//   6. "Delete" removes the file once confirmed;  7. nothing new in the real profile.
-// Screenshots: agent-editor.png, agent-list.png.
+//   6. "Delete" removes the file once confirmed;
+//   7. "Start in a cell" and the menu of a cell start a stand-in `claude` with the agent's instructions (one line, and several
+//      lines with quotes, which go through the shell);  8. nothing new in the real profile.
+// Screenshots: agent-editor.png, agent-list.png, agent-cell.png.
 //
 //   npm run build:check && node scripts/verify-agent-defs.mjs        (--keep leaves the scratch dir for inspection)
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { removeScratch } from './app-env.mjs';
+import { delimiter, join } from 'node:path';
+import { cutPath, removeScratch } from './app-env.mjs';
 import { ensureShots, killAppTreeAndWait, quitApp, requireBuild } from './real-app.mjs';
 import { connectPage, freePort, launchApp, realProfileMarkers, sleep, waitFor } from './tauri-app.mjs';
 import { tid } from './testids.mjs';
@@ -27,17 +29,37 @@ requireBuild();
 const scratch = mkdtempSync(join(tmpdir(), 'unimux-agent-defs-'));
 const dataDir = join(scratch, 'data');
 const project = join(scratch, 'zażółć projekt');
-for (const dir of [dataDir, project]) mkdirSync(dir, { recursive: true });
+const bin = join(scratch, 'bin');
+for (const dir of [dataDir, project, bin]) mkdirSync(dir, { recursive: true });
 writeFileSync(join(dataDir, 'state.json'), js({
   version: 1, activeProjectId: 'p',
   projects: [{ id: 'p', name: 'Agents', path: project, color: '#3b82f6', archive: [], activeTabId: null, tabs: [] }],
   profiles: [{ id: 'shell', name: 'Terminal', cli: 'shell', args: '', color: '#888888' }],
   snippets: [], presets: [],
-  settings: { language: 'en', fontSize: 13, lastProfileId: 'shell', backgroundLoad: 'off', appMode: 'agent', providers: { claude: { enabled: true } } },
+  settings: { language: 'en', fontSize: 13, lastProfileId: 'shell', backgroundLoad: 'off', confirmCloseWorking: false, appMode: 'agent', providers: { claude: { enabled: true } } },
 }));
 const OWN = join(dataDir, 'agents');
 const IN_PROJECT = join(project, '.claude', 'agents');
 const FOR_ME = join(scratch, 'home', '.claude', 'agents');
+
+// A stand-in `claude` that records its arguments and stays; on Windows behind the two files npm makes for a CLI.
+const STARTS = join(bin, 'starts.jsonl');
+writeFileSync(join(bin, 'fake-claude.mjs'), [
+  "import { appendFileSync } from 'node:fs';",
+  'const args = process.argv.slice(2);',
+  "if (args.includes('--version')) { console.log('2.1.318 (Claude Code)'); process.exit(0); }",
+  `appendFileSync(${js(STARTS)}, JSON.stringify({ cell: process.env.MC_CELL_ID, args }) + '\\n');`,
+  "console.log('unimux-fake-claude-ready');",
+  'setInterval(() => {}, 1000);',
+].join('\n'));
+if (process.platform === 'win32') {
+  writeFileSync(join(bin, 'claude.cmd'), `@echo off\r\nSET dp0=%~dp0\r\n"${process.execPath}" "%dp0%\\fake-claude.mjs" %*\r\n`);
+  writeFileSync(join(bin, 'claude.ps1'), `& "${process.execPath}" "$PSScriptRoot/fake-claude.mjs" $args\r\nexit $LASTEXITCODE\r\n`);
+} else {
+  writeFileSync(join(bin, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${join(bin, 'fake-claude.mjs')}" "$@"\n`);
+  chmodSync(join(bin, 'claude'), 0o755);
+}
+const PATHS = Object.fromEntries(Object.entries(cutPath()).map(([key, value]) => [key, `${bin}${delimiter}${value}`]));
 
 const markersBefore = realProfileMarkers();
 const shots = ensureShots();
@@ -79,6 +101,16 @@ const fill = async (testId, value) => {
 };
 const valueOf = (testId) => `document.querySelector(${js(tid(testId))})?.value`;
 const textOf = (testId) => page.evaluate(`document.querySelector(${js(tid(testId))})?.textContent ?? ''`);
+/** The instructions the stand-in `claude` was started with, start by start. */
+const starts = () => read(STARTS).split('\n').filter(Boolean).map((line) => JSON.parse(line))
+  .map(({ cell, args }) => ({ cell, instructions: args[args.indexOf('--append-system-prompt') + 1] ?? null }));
+const nextStart = async (count) => {
+  for (const t0 = Date.now(); starts().length < count;) {
+    if (Date.now() - t0 > 30000) throw new Error(`FAIL claude was started ${starts().length} times, expected ${count}`);
+    await sleep(100);
+  }
+  return starts()[count - 1];
+};
 const closed = () => until(`!(${isShown('agent-editor')})`, 'the editor to close');
 const shot = async (name) => {
   await sleep(300);
@@ -89,7 +121,7 @@ const shot = async (name) => {
 let failed = false;
 try {
   const port = await freePort();
-  child = launchApp({ dataDir, scratch, port, extraEnv: { MC_FEATURES: 'agentMode=on' } });
+  child = launchApp({ dataDir, scratch, port, extraEnv: { ...PATHS, PSExecutionPolicyPreference: 'Bypass', MC_FEATURES: 'agentMode=on' } });
   page = await connectPage(port, { timeoutMs: 60000 });
   await page.send('Page.enable').catch(() => undefined);
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -168,6 +200,24 @@ try {
   await click('confirm-ok');
   await until(`!(${isShown('agent-item-unimux-my-claude')})`, 'the removed agent to leave the list');
   assert(!existsSync(join(OWN, 'my-claude.md')), 'a removed agent has no file');
+
+  // 7. An agent in a CLI cell.
+  await menuOf('agent-item-unimux-reviewer');
+  await click('agent-menu-cell');
+  const first = await nextStart(1);
+  assert(first.instructions === 'You review changes.', 'the cell started with --append-system-prompt', js(first));
+  await until(isShown(`cell-menu-${first.cell}`), 'the cell in CLI mode');
+  ok('the window shows the new cell');
+  const lines = 'Line one.\n\n\tSay "hi there" to $HOME, 100% of the time; don\u2019t stop\\';
+  writeFileSync(join(OWN, 'lines.md'), `---\r\nname: lines\r\ndescription: Several lines.\r\n---\r\n${lines.replaceAll('\n', '\r\n')}\r\n`);
+  await click(`cell-menu-${first.cell}`);
+  await click('cell-agent');
+  const item = `[...document.querySelectorAll(${js(tid('cell-agent-item'))})].find((el) => el.textContent.includes('lines'))`;
+  await until(`!!${item}`, 'the agent in the menu of the cell');
+  await page.evaluate(`(${item}.click(), true)`);
+  const second = await nextStart(2);
+  assert(second.cell === first.cell && second.instructions === lines, 'instructions of several lines arrive whole', js(second));
+  await shot('agent-cell');
 
   await quitApp({ child, evaluate: page.evaluate });
   assert(js(realProfileMarkers()) === js(markersBefore), 'nothing new in the real profile');

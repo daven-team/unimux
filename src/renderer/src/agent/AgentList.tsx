@@ -4,6 +4,7 @@ import type { ChatThread } from '../../../shared/chat';
 import { providerDisplayName } from '../../../shared/providers';
 import { switchProject } from '../actions';
 import { agentMenu, copyAgent, KEPT_IN, removeAgent } from '../catalog/agentActions';
+import { hasCliMode, startAgentInCell } from '../catalog/agentCells';
 import { openAgentEditor } from '../catalog/agentEditorHost';
 import { ProviderIcon } from '../components/ProviderIcons';
 import { useI18n } from '../i18n';
@@ -102,6 +103,7 @@ function AgentRows({ projectId, isNamesake, row, found, isSearch, isOpen, onFold
     e.preventDefault();
     openMenu(e.clientX, e.clientY, agentMenu({ scope: scope ?? 'builtin', broken }, {
       open: () => openAgentEditor({ agentRef, projectId }),
+      startInCell: hasCliMode(agent.provider) ? () => void startAgentInCell(agentRef, projectId) : undefined,
       duplicate: () => openAgentEditor({ duplicateOf: agentRef, projectId }),
       copyTo: (to) => void copyAgent(agentRef, to, projectId, confirm),
       remove: () => void removeAgent(agentRef, confirm),

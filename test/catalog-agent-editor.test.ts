@@ -139,9 +139,9 @@ describe('agents with files in the list', () => {
     files.push(entry('project:p:deploy'), entry('user:bad', { editable: false }));
     await changed();
     const of = async (slug: string) => { await menu(`agent-item-${slug}`); return menuItems(); };
-    expect(await of('builtin-claude')).toEqual(['open', 'duplicate']);
-    expect(await of('unimux-reviewer')).toEqual(['open', 'duplicate', 'save-project', 'save-user', 'remove']);
-    expect(await of('project-p-deploy')).toEqual(['open', 'duplicate', 'save-user', 'remove']);
+    expect(await of('builtin-claude')).toEqual(['open', 'cell', 'duplicate']);
+    expect(await of('unimux-reviewer')).toEqual(['open', 'cell', 'duplicate', 'save-project', 'save-user', 'remove']);
+    expect(await of('project-p-deploy')).toEqual(['open', 'cell', 'duplicate', 'save-user', 'remove']);
     expect(await of('user-bad')).toEqual(['open']);
   });
 

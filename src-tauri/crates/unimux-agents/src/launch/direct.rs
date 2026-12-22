@@ -19,15 +19,15 @@ use std::path::{Path, PathBuf};
 use unimux_core::utf16::{is_js_space_char, js_trim};
 
 use super::{
-    LaunchOptions, MCP_TOOL_TIMEOUT_SEC, Profile, PromptFile, Shell, provider_descriptor, provider_tui_argv, shell_safe_text,
-    squeeze_js_space, strip_model_flags, truthy, valid_model,
+    LaunchOptions, MCP_TOOL_TIMEOUT_SEC, Profile, PromptFile, Shell, agent_too_long, codex_instructions, provider_descriptor,
+    provider_tui_argv, squeeze_js_space, strip_model_flags, system_text, truthy, valid_model,
 };
 use crate::hooks::codex::codex_hook_overrides;
 
 /// The longest command line CreateProcess takes (32767 with the terminating NUL), with room to spare.
 const MAX_LINE: usize = 32_000;
 /// The longest line cmd.exe takes (8191).
-const MAX_CMD_LINE: usize = 8_000;
+pub const MAX_CMD_LINE: usize = 8_000;
 
 /// Characters a profile argument may consist of to mean the same in every shell (no quoting, no variables, no operators, no
 /// splatting, no globbing): the profile's own arguments are typed verbatim in the shell's syntax.
@@ -48,10 +48,10 @@ fn prompt_value(p: &PromptFile, shell: Shell) -> String {
 
 /// The arguments after the CLI's name that the launch line gives it, unquoted (the values each shell's quoting stands for),
 /// or None when the launch line must stay: a plain shell profile, a POSIX shell, profile arguments in shell syntax, an
-/// invalid model or notify URL.
+/// invalid model or notify URL, instructions of an agent that are too long.
 pub fn cli_args(profile: &Profile, opts: &LaunchOptions) -> Option<Vec<String>> {
     let shell = opts.shell;
-    if !matches!(shell, Shell::Pwsh | Shell::Powershell | Shell::Cmd) {
+    if !matches!(shell, Shell::Pwsh | Shell::Powershell | Shell::Cmd) || agent_too_long(opts) {
         return None;
     }
     let model = truthy(&opts.model);
@@ -72,7 +72,7 @@ pub fn cli_args(profile: &Profile, opts: &LaunchOptions) -> Option<Vec<String>> 
         None
     };
     let prompt = prompt.filter(|p| !js_trim(&p.text).is_empty());
-    let system = truthy(&opts.system_prompt).map(shell_safe_text).unwrap_or_default();
+    let system = system_text(opts);
     let mut out: Vec<String> = Vec::new();
     let mut push = |a: &str| out.push(a.to_string());
     match profile.cli.as_str() {
@@ -134,7 +134,7 @@ pub fn cli_args(profile: &Profile, opts: &LaunchOptions) -> Option<Vec<String>> 
             }
             if !system.is_empty() {
                 push("-c");
-                push(&format!("developer_instructions='{system}'"));
+                push(&codex_instructions(&system, opts));
             }
         }
         _ => {
