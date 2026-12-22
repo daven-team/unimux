@@ -804,6 +804,10 @@ fn build_variant(variant: CatalogVariant) -> Vec<Value> {
     if !variant.deferred().is_empty() {
         list.push(more_tool());
     }
+    if variant.role == RoleKind::AgentSession {
+        // They work on terminal cells: a thread that knows them anyway is told to use `agents`.
+        list.retain(|t| !APP_GRID_TOOLS.iter().any(|name| t["name"] == *name));
+    }
     list
 }
 
