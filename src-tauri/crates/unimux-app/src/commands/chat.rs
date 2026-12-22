@@ -35,7 +35,7 @@ use crate::chat_wiring::{chat_if_running, ensure_chat};
 use crate::context::AppContext;
 use crate::orchestration::conductor::{CHANNELS_READ_ONLY, INVALID_CHANNEL, NO_NAMED_AGENT, NO_PROJECT};
 use crate::orchestration::stop_all::stop_all;
-use crate::orchestration::worktrees::{HelperKind, helper_worktree};
+use crate::orchestration::worktrees::{HelperKind, helper_worktree, open_threads};
 
 /// `chat:threads` leaves at most once per this long.
 const THREADS_EVERY: Duration = Duration::from_millis(100);
@@ -414,6 +414,16 @@ fn register_reads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     read(r, ctx, "chat:list", |chat, call| async move {
         let filter: Option<ThreadFilter> = call.arg_as(0)?;
         Ok(chat.list(&filter.unwrap_or_default()))
+    });
+    // Not `read`: also with the switch off.
+    let weak = Arc::downgrade(ctx);
+    r.invoke("chat:saved", move |call| {
+        let ctx = weak.upgrade();
+        async move {
+            let ctx = ctx.ok_or_else(|| call.fail("the app is closing"))?;
+            let threads = open_threads(&ctx).await.map_err(|e| call.fail(e))?;
+            serde_json::to_value(threads).map_err(|e| call.fail(e.to_string()))
+        }
     });
     action(r, ctx, "chat:read", |chat, call| async move {
         let (thread, cursor) = (call.arg_as(0)?, call.arg_as(1)?);

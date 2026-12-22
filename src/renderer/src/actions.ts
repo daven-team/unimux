@@ -20,6 +20,7 @@ import { sessionSearchPaths } from '../../shared/sessionTrack';
 import { sshSpecName, sshStartEffects } from '../../shared/ssh';
 import { providerDisplayName, providerProgram, type ProviderId, type ProviderNameSource } from '../../shared/providers';
 import { addToQueue } from './promptQueue';
+import type { ChatThread } from '../../shared/chat';
 import type { CellSession, Profile, SessionInfo, Snippet, Tab, Worktree, WorktreeInspection, WorktreeInspectResult, WorktreeRemoveResult } from '../../shared/types';
 import { askChoice, askText, getS, getUi, setUi, toast, update, type InstallThen } from './store';
 import { addFolder, updateFolder } from '../../shared/projectFolders';
@@ -27,6 +28,7 @@ import { confirmCloseWorking } from './closeGuard';
 import { namesList, workingAgents } from '../../shared/agentWork';
 import { initThreadIndex, listThreads } from './agent/threadIndex';
 import { worktreeUser } from '../../shared/worktreeUse';
+import { featureOn } from './features';
 import { flushDrafts, showTerminalTabs } from './files';
 import { getAppMode, setAppMode } from './shell/appModeActions';
 import { cancelReconnectAtStart, connectOnMount, reconnectCell, startSshCell } from './ssh';
@@ -389,6 +391,17 @@ export function changeCellProfile(cellId: string, profileId: string, agentRef?: 
   restartCell(cellId, 'new');
 }
 
+/** The open threads of a run without Agent mode: its thread index lists none, and nothing changes them. */
+let savedThreads: readonly ChatThread[] = [];
+
+/** Reads the chat threads, for `openThreads`. */
+async function readThreads(): Promise<void> {
+  if (featureOn('agentMode')) await initThreadIndex();
+  else savedThreads = await window.mc.chat.saved();
+}
+
+const openThreads = (): readonly ChatThread[] => (featureOn('agentMode') ? listThreads() : savedThreads);
+
 export async function removeCell(cellId: string): Promise<void> {
   const found = findCell(getS(), cellId);
   if (!found) return;
@@ -397,10 +410,10 @@ export async function removeCell(cellId: string): Promise<void> {
   // A working agent asks first (before the worktree question, which stays separate).
   if (!(await confirmCloseWorking([cellId], 'cell'))) return;
   let removeWt: false | { confirmed?: WorktreeInspection } = false;
-  const unread = cell.worktree ? await initThreadIndex().then(() => null, (e: Error) => e.message) : null;
+  const unread = cell.worktree ? await readThreads().then(() => null, (e: Error) => e.message) : null;
   // A worktree another cell (open or in a closed grid, e.g. after a resumed conversation) or an open thread still works in
   // stays without asking, and so does one of which that is not known.
-  const use = cellWorktreeUse(getS(), cellId, listThreads(), window.mc.platform);
+  const use = cellWorktreeUse(getS(), cellId, openThreads(), window.mc.platform);
   if (use === 'gone') return;
   if (cell.worktree && use === 'own' && unread !== null) {
     toast(tr('Nie udało się sprawdzić stanu worktree: {error}', { error: errorText(unread) }), 'error');
@@ -515,9 +528,9 @@ async function deleteWorktree(projectPath: string, wt: Worktree, confirmed?: Wor
   return false;
 }
 
-/** Whether a worktree stays because a cell or an open thread works in it; the user is told which. The thread index is read. */
+/** Whether a worktree stays because a cell or an open thread works in it; the user is told which. After `readThreads`. */
 function worktreeStays(wt: Worktree): boolean {
-  const user = worktreeUser(getS(), listThreads(), wt.path, window.mc.platform);
+  const user = worktreeUser(getS(), openThreads(), wt.path, window.mc.platform);
   if (user) tellWorktreeUser(user);
   return user !== null;
 }
@@ -533,7 +546,7 @@ function tellWorktreeUser(user: 'cell' | 'thread'): void {
  */
 export async function removeThreadWorktree(projectId: string, projectPath: string, wt: Worktree): Promise<boolean> {
   const failed = (e: Error) => ({ ok: false as const, error: e.message });
-  const listed = await initThreadIndex().then(() => window.mc.git.worktrees(projectId)).catch(failed);
+  const listed = await readThreads().then(() => window.mc.git.worktrees(projectId)).catch(failed);
   if (worktreeStays(wt)) return false;
   if (!listed.ok) {
     toast(tr('Nie udało się sprawdzić stanu worktree: {error}', { error: errorText(listed.error) }), 'error');

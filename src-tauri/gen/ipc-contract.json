@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 330,
-  "invokeMethods": 281,
+  "methods": 331,
+  "invokeMethods": 282,
   "sendMethods": 46,
   "syncMembers": 3,
-  "channels": 297,
-  "invokeChannels": 251,
+  "channels": 298,
+  "invokeChannels": 252,
   "sendChannels": 46,
   "events": 61
  },
@@ -412,6 +412,13 @@
    "domain": "chat",
    "methods": [
     "chat.respond"
+   ]
+  },
+  "chat:saved": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.saved"
    ]
   },
   "chat:send": {
@@ -3436,6 +3443,15 @@
    ],
    "returns": "Promise<ChatThread[]>",
    "call": "t.invoke('chat:list', filter)"
+  },
+  {
+   "path": "chat.saved",
+   "kind": "invoke",
+   "channel": "chat:saved",
+   "domain": "chat",
+   "params": [],
+   "returns": "Promise<ChatThread[]>",
+   "call": "t.invoke('chat:saved')"
   },
   {
    "path": "chat.read",

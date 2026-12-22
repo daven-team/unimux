@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use unimux_core::atomic_write::{AtomicWriteOptions, atomic_write};
 
@@ -49,6 +49,12 @@ struct Inner {
 struct IndexFileOut<'a> {
     version: u64,
     threads: Vec<&'a ChatThread>,
+}
+
+#[derive(Deserialize)]
+struct IndexFileIn {
+    version: u64,
+    threads: Vec<ChatThread>,
 }
 
 impl ThreadIndex {
@@ -194,6 +200,20 @@ impl Inner {
     }
 }
 
+/// The threads of the file as it is, for a run without the chat service: nothing is loaded, repaired or written. Fails when
+/// the file, or a thread in it, cannot be read: what it holds is not known then.
+pub fn read_saved(dirs: &ChatDirs) -> io::Result<Vec<ChatThread>> {
+    let raw = match retry_transient(|| std::fs::read(dirs.threads_json())) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        raw => raw?,
+    };
+    let file: IndexFileIn = serde_json::from_slice(&raw)?;
+    if !(1..=INDEX_VERSION).contains(&file.version) {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "threads.json is of a newer version"));
+    }
+    Ok(file.threads)
+}
+
 fn sort_recent_first(threads: &mut [ChatThread]) {
     threads.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then_with(|| a.id.cmp(&b.id)));
 }
@@ -302,6 +322,24 @@ mod tests {
         let raw: Value = serde_json::from_str(&std::fs::read_to_string(dirs.threads_json()).unwrap()).unwrap();
         assert_eq!(raw["version"], 1);
         assert_eq!(ThreadIndex::load(&dirs).get(&ThreadId("t1".into())).unwrap().title, "t1");
+    }
+
+    #[test]
+    fn the_saved_threads_are_read_without_touching_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = ChatDirs { root: dir.path().join("chat") };
+        assert!(read_saved(&dirs).unwrap().is_empty());
+        assert!(!dirs.root.exists());
+        let idx = ThreadIndex::load(&dirs);
+        idx.upsert(thread("t1"));
+        idx.flush().unwrap();
+        assert_eq!(read_saved(&dirs).unwrap()[0].id.0, "t1");
+        for body in [r#"{"version":2,"threads":[]}"#, "{ not json", r#"{"version":1,"threads":[{"id":"x"}]}"#] {
+            std::fs::write(dirs.threads_json(), body).unwrap();
+            assert!(read_saved(&dirs).is_err(), "{body}");
+            assert_eq!(std::fs::read_to_string(dirs.threads_json()).unwrap(), body);
+        }
+        assert!(aside_files(&dirs).is_empty());
     }
 
     #[test]

@@ -87,6 +87,7 @@ export function createMcApi(t: McTransport): McApi {
       setModel: (threadId, model) => t.invoke('chat:setModel', threadId, model),
       setPermission: (threadId, level) => t.invoke('chat:setPermission', threadId, level),
       list: (filter) => t.invoke('chat:list', filter),
+      saved: () => t.invoke('chat:saved'),
       read: (threadId, cursor) => t.invoke('chat:read', threadId, cursor),
       rename: (threadId, title) => t.invoke('chat:rename', threadId, title),
       archive: (threadId, archived) => t.invoke('chat:archive', threadId, archived),

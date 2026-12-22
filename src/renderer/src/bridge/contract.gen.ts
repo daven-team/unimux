@@ -56,6 +56,7 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "chat:read": "invoke",
   "chat:rename": "invoke",
   "chat:respond": "invoke",
+  "chat:saved": "invoke",
   "chat:send": "invoke",
   "chat:sendQueued": "invoke",
   "chat:setModel": "invoke",

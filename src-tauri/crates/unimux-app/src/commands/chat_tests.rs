@@ -103,6 +103,21 @@ async fn every_chat_channel_answers_while_agent_mode_is_off() {
         assert_eq!(router.invoke_json(&format!("chat:{channel}"), vec![]).await.unwrap(), refused, "{channel}");
     }
     router.0.run_send(call("chat:visible", vec![json!("t1")])).await;
+    // The threads of the file are told anyway: the worktrees they work in must stay.
+    assert_eq!(router.invoke_json("chat:saved", vec![]).await.unwrap(), json!([]));
+    let file = ChatDirs::in_data_dir(&ctx.data_dir).threads_json();
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let thread = |id: &str, archived: bool| {
+        json!({ "id": id, "agentRef": "builtin:claude", "projectId": "p", "cwd": "/p", "title": id, "titleSource": "user",
+            "provider": "claude", "model": null, "permission": "ask", "status": "idle", "createdAt": 1, "updatedAt": 1,
+            "archived": archived, "unread": 0, "needsYou": false })
+    };
+    let saved = json!({ "version": 1, "threads": [thread("open", false), thread("old", true)] });
+    std::fs::write(&file, saved.to_string()).unwrap();
+    let told = router.invoke_json("chat:saved", vec![]).await.unwrap();
+    assert_eq!(told.as_array().unwrap().iter().map(|t| &t["id"]).collect::<Vec<_>>(), ["open"]);
+    std::fs::write(&file, "{ not json").unwrap();
+    assert!(router.invoke_json("chat:saved", vec![]).await.is_err());
     assert!(chat_if_running(&ctx).is_none());
 }
 

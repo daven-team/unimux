@@ -21,6 +21,8 @@ use unimux_mcp::{AppCall, ConfirmText, OpError};
 
 use super::AppBridge;
 use super::caller::{Caller, caller_of};
+use crate::commands::git::engine;
+use crate::orchestration::worktrees::{FolderUser, user_of};
 
 /// Most files a status lists, most files a diff without `file` covers, and the most text it returns.
 const STATUS_FILES: usize = 300;
@@ -862,32 +864,40 @@ async fn create_worktree(bridge: &AppBridge, call: &AppCall) -> Result<Value, Op
     Ok(json!({ "path": wt["path"], "branch": wt["branch"], "project": at.project_path }))
 }
 
-/// `removeWorktree {worktreePath, force?}`: never the project's folder or a worktree a cell uses; its `mc/` branch (made by
-/// unimux) goes with it. Work that would be lost stops it unless `force` (the user allowed the removal first).
+/// `removeWorktree {worktreePath, force?}`: never the project's folder, nor a worktree that a cell (also of a closed grid) or
+/// an open chat thread uses or that holds other worktrees; its `mc/` branch (made by unimux) goes with it. Work that would be lost stops it unless `force` (the user allowed the removal first).
 async fn remove_worktree(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     let (at, _) = project_place(bridge, call).await?;
     let path = resolve_path(&at.project_path, str_arg(&call.args, "worktreePath").unwrap_or_default());
     if same_path(&path, &at.project_path) {
         return fail("That is the project's own folder, not a worktree.");
     }
-    let state = bridge.state();
-    let user = state.get("projects").and_then(Value::as_array).into_iter().flatten().find_map(|p| {
-        p.get("tabs")?.as_array()?.iter().find_map(|t| {
-            t.get("cells")?
-                .as_array()?
-                .iter()
-                .find(|c| c.pointer("/worktree/path").and_then(Value::as_str).is_some_and(|w| same_path(w, &path)))
-        })
-    });
-    if let Some(cell) = user {
-        let name = cell.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()).unwrap_or("a cell");
-        return fail(format!("{name} works in this worktree. Close that cell first."));
+    let ctx = bridge.ctx()?;
+    match user_of(&ctx, &path).await {
+        Ok(None) => {}
+        Ok(Some(FolderUser::Cell(name))) => {
+            let name = name.unwrap_or_else(|| "a cell".into());
+            return fail(format!("{name} works in this worktree. Close that cell first."));
+        }
+        Ok(Some(FolderUser::ClosedGrid(name))) => {
+            return fail(format!(
+                "The closed grid \"{name}\" has a cell in this worktree and can be opened again. The worktree stays."
+            ));
+        }
+        Ok(Some(FolderUser::Thread(title))) => {
+            return fail(format!("The chat thread \"{title}\" works in this worktree. The user has to archive it first."));
+        }
+        Err(e) => return fail(format!("Could not check which chat threads use this worktree, so it stays: {e}")),
     }
     let Some(found) = listed(bridge, &at).await.into_iter().find(|w| same_path(&w.path, &path)) else {
         return fail("That path is not a worktree of this project. List them with git worktrees.");
     };
     if found.main {
         return fail("That is the repository's main worktree.");
+    }
+    // Git may ignore their folder, so the inspection would not count them.
+    if engine(&ctx).holds_worktrees(&at.project_path, &found.path).await.map_err(OpError::message)? {
+        return fail("Other worktrees are inside this one. Remove those first.");
     }
     let branch = found.branch.unwrap_or_default();
     let wt = json!({ "path": found.path, "branch": branch });
@@ -1276,6 +1286,55 @@ mod tests {
         assert_eq!(sh(&proj, &["branch", "--list", "mc/try"]), "");
         let e = run(&lab, "removeWorktree", json!({ "worktreePath": s(&proj) })).await.unwrap_err();
         assert_eq!(e.describe(), "That is the project's own folder, not a worktree.");
+    }
+
+    /// The rule of the window for closing a cell: whoever works in the worktree or in a folder of it keeps it. Agent mode is off
+    /// or not used yet here (no chat service runs), so the threads are read from their file.
+    #[tokio::test]
+    async fn remove_worktree_keeps_what_a_cell_a_closed_grid_or_a_thread_uses() {
+        let lab = lab();
+        let proj = lab.root.join("proj");
+        let w = run(&lab, "createWorktree", json!({ "name": "kept" })).await.unwrap();
+        let path = w["path"].as_str().unwrap().to_string();
+        let inside = s(&Path::new(&path).join("src"));
+        let refusal =
+            async || run(&lab, "removeWorktree", json!({ "worktreePath": path, "force": true })).await.unwrap_err().describe();
+
+        set(&lab.ctx, |st| {
+            let cell = json!({ "id": "helper", "name": "Helper", "profileId": "claude", "dir": inside });
+            st["projects"][0]["tabs"].as_array_mut().unwrap().push(json!({ "id": "open", "cells": [cell] }));
+        });
+        assert_eq!(refusal().await, "Helper works in this worktree. Close that cell first.");
+        set(&lab.ctx, |st| {
+            let mut grid = st["projects"][0]["tabs"].as_array_mut().unwrap().pop().unwrap();
+            grid["name"] = json!("Old");
+            st["projects"][0]["archive"] = json!([grid]);
+        });
+        assert!(refusal().await.starts_with("The closed grid \"Old\" has a cell in this worktree"));
+        set(&lab.ctx, |st| st["projects"][0]["archive"] = json!([]));
+
+        let file = unimux_chat::store::ChatDirs::in_data_dir(&lab.ctx.data_dir).threads_json();
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "{ not json").unwrap();
+        assert!(refusal().await.starts_with("Could not check which chat threads use this worktree"));
+        let save = |archived: bool| {
+            let thread = json!({ "id": "t", "agentRef": "builtin:claude", "projectId": "p", "cwd": inside, "title": "Fix login",
+                "titleSource": "user", "provider": "claude", "model": null, "permission": "ask", "status": "idle", "createdAt": 1,
+                "updatedAt": 1, "archived": archived, "unread": 0, "needsYou": false });
+            std::fs::write(&file, json!({ "version": 1, "threads": [thread] }).to_string()).unwrap();
+        };
+        save(false);
+        assert!(refusal().await.starts_with("The chat thread \"Fix login\" works in this worktree."));
+        assert!(lab.ctx.chat.get().is_none(), "asking started the chat service");
+        save(true);
+
+        let nested = Path::new(&path).join("node_modules").join("helper");
+        sh(Path::new(&path), &["worktree", "add", "-q", "--detach", &s(&nested)]);
+        assert_eq!(refusal().await, "Other worktrees are inside this one. Remove those first.");
+        assert!(Path::new(&path).is_dir());
+        sh(&proj, &["worktree", "remove", "--force", &s(&nested)]);
+        let r = run(&lab, "removeWorktree", json!({ "worktreePath": path })).await.unwrap();
+        assert_eq!((r["removed"].clone(), Path::new(&path).exists()), (json!(true), false));
     }
 
     /// Runs an asking action through the registry (its question, then the handler) as the cell `plain`.

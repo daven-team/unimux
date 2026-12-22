@@ -175,6 +175,10 @@ export interface ChatApi {
   setModel(threadId: string, model: string | null): Promise<ChatResult<{}>>;
   setPermission(threadId: string, level: PermissionLevel): Promise<ChatResult<{}>>;
   list(filter?: ThreadFilter): Promise<ChatThread[]>;
+  /**
+   * The threads that are not archived, also while Agent mode is off, when `list` answers none. Rejects when they cannot be read.
+   */
+  saved(): Promise<ChatThread[]>;
   /** The newest page, or the next older one of a `cursor`. */
   read(threadId: string, cursor?: string | null): Promise<ChatResult<{ page: ThreadPage }>>;
   rename(threadId: string, title: string): Promise<ChatResult<{}>>;
