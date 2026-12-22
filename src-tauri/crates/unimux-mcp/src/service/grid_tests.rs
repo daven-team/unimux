@@ -675,6 +675,29 @@ async fn agent_started_cells_lists_only_running_cells_agents_made() {
 }
 
 #[tokio::test]
+async fn a_cell_stopped_before_its_terminal_started_is_held_back_until_the_user_starts_it() {
+    let s = setup();
+    let helpers = json!({ "name": "H", "cells": [{ "profileId": "claude", "role": "worker" }, { "profileId": "claude", "role": "worker" }] });
+    let out = s.service.execute_op("create_grid", helpers, Some(LEAD), None).await.unwrap();
+    let made: Vec<String> = serde_json::from_value(out["cellIds"].clone()).unwrap();
+    // The first one runs, the window did not start the other one yet.
+    s.service.runtime_started(&made[0]);
+    s.deps.idle.lock().push(made[1].clone());
+    assert_eq!((s.service.agent_started_cells(), s.service.agent_unstarted_cells()), (made[..1].to_vec(), made[1..].to_vec()));
+    assert_eq!(s.service.hold_back_unstarted_cells().await, 1);
+    assert_eq!(*s.deps.stopped.lock(), [made[1..].to_vec()], "a start on its way ends");
+    assert_eq!((s.service.is_held_back(&made[0]), s.service.is_held_back(&made[1])), (false, true));
+    assert_eq!(s.service.hold_back_unstarted_cells().await, 0);
+    s.service.runtime_started(&made[1]);
+    assert!(!s.service.is_held_back(&made[1]));
+    // Noted only after its terminal started, like the cells of a restored grid.
+    s.deps.idle.lock().clear();
+    s.service.note_agent_started(made[1..].to_vec());
+    s.deps.idle.lock().push(made[1].clone());
+    assert!(s.service.agent_unstarted_cells().is_empty());
+}
+
+#[tokio::test]
 async fn a_closed_grid_leaves_no_agent_started_cells() {
     let s = setup();
     let helpers = json!({ "name": "H", "cells": [{ "profileId": "claude", "role": "worker" }] });

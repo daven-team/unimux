@@ -1,4 +1,5 @@
-//! Stopping every agent another agent started, threads and cells (`chat:stopAll`). What the user started goes on.
+//! Stopping every agent another agent started, threads and cells (`chat:stopAll`), also one that is only about to start. What
+//! the user started goes on.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -32,15 +33,19 @@ async fn stop(
 ) -> usize {
     let threads = async {
         let Some(chat) = chat else { return (0, Vec::new()) };
-        let projects: Vec<String> = chat.agent_started().into_iter().map(|t| t.project_id).collect();
+        let starting = chat.agent_starting();
+        let projects: Vec<String> = chat.agent_started().into_iter().map(|t| t.project_id).chain(starting).collect();
         (chat.stop_agent_started().await, projects)
     };
     let cells = async {
         let Some(automation) = automation else { return (0, Vec::new()) };
-        let cells = automation.agent_started_cells();
+        let mut cells = automation.agent_unstarted_cells();
+        let held_back = automation.hold_back_unstarted_cells();
+        cells.extend(automation.agent_started_cells());
         let state = ctx.state.get();
         let projects = cells.iter().filter_map(|c| model::find(&state, c)).map(|(p, ..)| model::id(&p).to_string()).collect();
-        let stopped = automation.stop_agent_started_cells().await;
+        let (held_back, stopped) = futures::join!(held_back, automation.stop_agent_started_cells());
+        let stopped = held_back + stopped;
         if stopped > 0 {
             cells.iter().for_each(|c| ended(c));
         }
@@ -142,6 +147,23 @@ mod tests {
         assert_eq!(logged(&ctx), [("p1".into(), "1".into()), ("p2".into(), "2".into())]);
         assert_eq!(stop(&ctx, None, Some(service), note).await, 0);
         assert_eq!(logged(&ctx).len(), 2);
+    }
+
+    #[tokio::test]
+    async fn stop_all_covers_a_cell_that_did_not_start_yet() {
+        let ctx = test_context_with(DevOverrides::default(), state());
+        let cells = Arc::new(Cells::default());
+        // The window did not start it yet.
+        cells.0.lock().push("b".into());
+        let service = AutomationService::with_defaults(ctx.state.clone(), cells);
+        service.note_agent_started(vec!["a".into(), "b".into()]);
+        let ended = Mutex::new(Vec::new());
+        let note = |cell: &str| ended.lock().push(cell.to_string());
+        assert_eq!(stop(&ctx, None, Some(service.clone()), note).await, 2);
+        assert_eq!(*ended.lock(), ["b", "a"]);
+        assert_eq!(logged(&ctx), [("p1".into(), "1".into()), ("p2".into(), "1".into())]);
+        assert!(service.is_held_back("b") && !service.is_held_back("a"));
+        assert_eq!(stop(&ctx, None, Some(service), note).await, 0);
     }
 
     #[tokio::test]

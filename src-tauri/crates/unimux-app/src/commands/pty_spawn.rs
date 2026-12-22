@@ -98,6 +98,8 @@ struct SpawnCell {
     startup_prompt: Option<String>,
     resume_with_tasks: bool,
     agent_ref: Option<String>,
+    /// unimux starts the cell, not the user.
+    by_itself: bool,
 }
 
 /// A cell id that can name a file: `[A-Za-z0-9_-]{1,64}` (the cell file cleanup knows only these).
@@ -139,6 +141,7 @@ fn parse_request(v: &Value) -> Option<SpawnCell> {
         startup_prompt: s("startupPrompt").map(str::to_string),
         resume_with_tasks: v.get("resumeWithTasks") == Some(&Value::Bool(true)),
         agent_ref: s("agentRef").map(str::to_string),
+        by_itself: v.get("byItself") == Some(&Value::Bool(true)),
     })
 }
 
@@ -311,6 +314,11 @@ async fn user_servers(
     tauri::async_runtime::spawn_blocking(read).await.map_err(|e| e.to_string())
 }
 
+/// Nothing started, and the cell keeps its first prompt for the user's start.
+fn stopped_before() -> Value {
+    json!({ "ok": true, "stopped": true })
+}
+
 async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, String> {
     let fatal = || json!({ "ok": false, "error": tr(ctx, "Proces terminali nie działa. Uruchom aplikację ponownie.", &[]) });
     if service().is_fatal() {
@@ -330,6 +338,11 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     };
     // Taken before the first await: a kill while the folder or the CLI is being checked must not be undone by this spawn.
     let kills_before = host().kill_count(cell);
+    // "Stop all agents" came before the terminal of a cell that an agent made: only the user starts it now.
+    let held_back = || crate::commands::mcp::automation().is_some_and(|team| team.is_held_back(cell));
+    if req.by_itself && held_back() {
+        return Ok(stopped_before());
+    }
     // No agent starts before the hook and MCP servers have their ports, nor a Claude cell before the account recovery.
     let startup_prompt = if req.resume { None } else { req.startup_prompt.as_deref() };
     ctx.cells.gates.before_spawn(profile_cli, startup_prompt).await;
@@ -420,8 +433,11 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         (_, true) => user_servers(ctx, cell, McpClientKind::Codex, taken).await?,
         _ => Vec::new(),
     };
-    if host().kill_count(cell) != kills_before {
-        return Ok(json!({ "ok": true })); // the cell was closed while the CLI was being looked up
+    // The cell was closed or stopped while this start got ready.
+    let killed =
+        || (host().kill_count(cell) != kills_before).then(|| if held_back() { stopped_before() } else { json!({ "ok": true }) });
+    if let Some(answer) = killed() {
+        return Ok(answer);
     }
     let settings_path = if is_claude {
         let path = ctx.hooks.claude_spawn(cell, claude_version.as_deref(), &base, &req.cwd).map_err(|e| e.to_string())?;
@@ -596,6 +612,12 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         }
     }
 
+    if let Some(answer) = killed() {
+        files.iter().for_each(|file| drop(std::fs::remove_file(file)));
+        end_cell_mcp(ctx, cell);
+        return Ok(answer);
+    }
+
     // The tasks handed over in the startup prompt count as delivered there (no second notice through the prompt queue).
     // Marked after the last check that can refuse this start: a refused one hands over nothing.
     if !resume && role.is_some() && has_prompt {
@@ -700,11 +722,11 @@ mod tests {
         let req = parse_request(&json!({
             "cellId": "c1", "cwd": "C:\\p", "cols": 1.5, "rows": "x", "mode": "resume", "sessionId": "s 1",
             "profile": {"id": "claude", "name": "Claude", "cli": "claude", "args": "--verbose", "color": "#fff"},
-            "force": "true", "sessionConfirmed": true, "startupPrompt": "hi", "agentRef": "unimux:reviewer",
+            "force": "true", "sessionConfirmed": true, "startupPrompt": "hi", "agentRef": "unimux:reviewer", "byItself": true,
         }))
         .unwrap();
         assert_eq!((req.cols, req.rows), (2, 24));
-        assert!(req.resume && req.session_confirmed && !req.force && !req.resume_with_tasks);
+        assert!(req.resume && req.session_confirmed && !req.force && !req.resume_with_tasks && req.by_itself);
         assert_eq!(req.session_id, None);
         assert_eq!(req.agent_ref.as_deref(), Some("unimux:reviewer"));
         assert_eq!(req.profile, Profile { cli: "claude".into(), args: "--verbose".into() });

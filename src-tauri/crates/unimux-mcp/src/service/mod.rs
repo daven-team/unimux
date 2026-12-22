@@ -332,6 +332,10 @@ struct Book {
     /// 1.3.0: the agent cells any agent started in this run of the app, a coordinator's too (what they start is a level
     /// deeper).
     agent_started: HashSet<String>,
+    /// 1.3.0: those of them whose terminal did not start yet.
+    unstarted: HashSet<String>,
+    /// 1.3.0: those the user stopped before their terminal started: only the user starts them.
+    held_back: HashSet<String>,
     /// 1.2.8: the agent slots calls hold for team cells not started yet ([`grid::TeamSlots`]), by slot id.
     team_slots: HashMap<u64, usize>,
     next_team_slots: u64,
@@ -418,6 +422,8 @@ impl AutomationService {
             book.exit_noticed.remove(cell);
             book.shown.remove(cell);
             book.started_at.insert(cell.to_string(), self.now());
+            book.unstarted.remove(cell);
+            book.held_back.remove(cell);
             book.exit_codes.remove(cell);
             // It runs again: a later exit is news to the agents waiting on its tasks.
             for noticed in book.exit_noticed.values_mut() {
@@ -449,6 +455,8 @@ impl AutomationService {
             book.shown.remove(cell);
             book.started_at.remove(cell);
             book.exit_codes.remove(cell);
+            book.unstarted.remove(cell);
+            book.held_back.remove(cell);
         }
         self.statuses.delete(cell);
     }
