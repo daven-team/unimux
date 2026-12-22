@@ -10,7 +10,7 @@ import { activeProject, activeTab, cellCwd, findCell, getProfile, updateCell } f
 import { describeLayout } from '../../../shared/layout';
 import { isAuxPtyId } from '../../../shared/cliInstall';
 import { ptyHostRestartToast } from '../../../shared/ssh';
-import { addAgent, applyCliStatus, ensureStarted, flushPendingSaves, releaseCellTerminal, resetStarted, setAliveAtStart } from '../actions';
+import { addAgent, applyCliStatus, cellStopped, ensureStarted, flushPendingSaves, releaseCellTerminal, resetStarted, setAliveAtStart } from '../actions';
 import { alertForStatus } from '../alerts';
 import { adoptDocuments, portableDoc, reopenTarget, tabHandoff } from '../detach';
 import { activateFile, draftStorageKey, isFileDirty, useFileStore, watchFilesOnDisk } from '../files';
@@ -119,7 +119,7 @@ async function boot(): Promise<void> {
   initAgentPrompt();
   window.mc.on('mcp:info', (info) => setUi({ mcpInfo: info }));
   window.mc.on('cell:restarted', (cellId) => { terminals.prepareSpawn(cellId); terminals.syncSize(cellId); });
-  window.mc.on('cell:stopped', (cellId) => terminals.ended(cellId, 0));
+  window.mc.on('cell:stopped', cellStopped);
   window.mc.on('cell:hook', (cellId, event, info) => handleCellHook(cellId, event, info));
   // 1.2.8: cells stopped at the usage limit get `continue` when the live Claude login moves to another account.
   initLoginResume();
@@ -135,7 +135,7 @@ async function boot(): Promise<void> {
     if (isAuxPtyId(cellId)) return;
     // Main relays the status to the main window too (its badges and its quit question count this grid's agents).
     const ended = terminals.detail(cellId);
-    window.mc.reportCellStatus(cellId, status, reason, hooked, ended?.kind === 'cli-exited', ended?.kind === 'cli-exited' ? ended.code : undefined);
+    window.mc.reportCellStatus(cellId, status, reason, hooked, ended?.kind === 'cli-exited', ended?.kind === 'cli-exited' ? ended.code : undefined, info?.error);
     setUi((ui) => {
       const { [cellId]: previous, ...rest } = ui.failures;
       const failures = status === 'waiting' && reason === 'error' ? { ...rest, [cellId]: info?.error ?? 'unknown' } : previous === undefined ? ui.failures : rest;

@@ -4,6 +4,7 @@
 use crate::condition::{eval_condition, parse_condition};
 use crate::model::{ScriptOutcomeView, ScriptRef};
 use crate::outputs::{OutputDecl, answer_format, check_answer, parse_answer_text, parse_outputs};
+use crate::timer::sleep_until;
 use crate::workflow::{PromptTarget, Step, Workflow, render_template, validate_workflow};
 use futures::future::{BoxFuture, join_all};
 use parking_lot::Mutex;
@@ -26,6 +27,8 @@ const KEPT_RUNS: usize = 20;
 const NOT_SENT: &str = "Nie udało się wysłać polecenia do agenta.";
 const TURN_FAILED: &str = "Tura agenta nie powiodła się.";
 const TURN_LOST: &str = "Praca agenta została dwa razy przerwana zamknięciem unimux.";
+/// [`WorkflowDeps::start_prompt`] answers this when automation was paused before the prompt was sent.
+pub const PAUSED: &str = "Automatyzacja jest wstrzymana.";
 const BAD_ANSWER: &str = "Agent nie podał odpowiedzi w oczekiwanym formacie.";
 const SCRIPT_FAILED: &str = "Skrypt nie powiódł się.";
 const CONDITION_FAILED: &str = "Nie udało się sprawdzić warunku.";
@@ -33,6 +36,11 @@ const NOT_SAVED: &str = "Nie udało się zapisać stanu przepływu pracy.";
 
 // What agents read stays English.
 const RESTARTED: &str = "unimux was restarted; finish this step.";
+const LIMIT_OVER: &str = "The usage limit was reset; go on and finish this step.";
+
+/// A step goes on this long after the reset of its limit: at that very moment the provider may still refuse.
+pub const AFTER_RESET_MS: i64 = 60_000;
+
 /// What [`WorkflowRunner::answer`] says when the run does not wait for the step.
 pub const NOT_RUNNING: &str = "This step is not running.";
 
@@ -67,9 +75,21 @@ pub struct WorkflowRunState {
     pub thread_ids: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<String>,
+    /// Why an open run stands still, when neither an agent works on it nor the user is asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits_for: Option<WaitsFor>,
     /// Written by a newer unimux: shown with what this version understands of it, never changed. Not taken from the file.
     #[serde(skip_deserializing, skip_serializing_if = "std::ops::Not::not")]
     pub read_only: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum WaitsFor {
+    /// The user paused automation.
+    PauseEnd,
+    /// The turn of the step stopped at the usage limit of its account, which resets at `at`.
+    LimitReset { at: i64 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,6 +142,10 @@ pub trait WorkflowDeps: Send + Sync {
     fn closing(&self) -> bool {
         false
     }
+    /// The user paused automation: a run waits before its next step, until [`WorkflowRunner::go_on`].
+    fn paused(&self) -> bool {
+        false
+    }
     /// Called one at a time, in the order of the changes; it must not change a run itself.
     fn changed(&self, run: &WorkflowRunState);
 }
@@ -150,6 +174,8 @@ struct Entry {
     gate: Arc<tokio::sync::Mutex<()>>,
     /// Open since an earlier start of unimux: [`WorkflowRunner::resume_all`] has to go on with it.
     interrupted: bool,
+    /// What the run does next once automation is not paused any more.
+    parked: Option<Effect>,
     /// The run ended, but its file could not be written: tried again before the next change of any run. Until then its error
     /// says so and this has the one of its own.
     unsaved: Option<EndError>,
@@ -169,11 +195,11 @@ enum Effect {
 impl WorkflowRunner {
     /// Reads the runs of `runs_dir`; the open ones wait for [`WorkflowRunner::resume_all`].
     pub fn new(runs_dir: PathBuf, deps: Arc<dyn WorkflowDeps>) -> Arc<WorkflowRunner> {
-        let entry = |state: WorkflowRunState| Entry {
-            interrupted: state.is_open() && !state.read_only,
-            state,
-            gate: Arc::default(),
-            unsaved: None,
+        let entry = |mut state: WorkflowRunState| {
+            let interrupted = state.is_open() && !state.read_only;
+            // Automation may not be paused any more.
+            state.waits_for = state.waits_for.filter(|waits| *waits != WaitsFor::PauseEnd);
+            Entry { interrupted, state, gate: Arc::default(), parked: None, unsaved: None }
         };
         let runs = load(&runs_dir).into_iter().map(entry).collect();
         Arc::new(WorkflowRunner { dir: runs_dir, deps, runs: Mutex::new(runs), announcing: Mutex::new(()) })
@@ -213,6 +239,7 @@ impl WorkflowRunner {
             resent: false,
             thread_ids: BTreeMap::new(),
             worktree: None,
+            waits_for: None,
             read_only: false,
         };
         self.save_unsaved();
@@ -222,7 +249,7 @@ impl WorkflowRunner {
                 return Err(RunError::Busy);
             }
             self.save(&state).map_err(|_| RunError::Invalid(NOT_SAVED.into()))?;
-            runs.push(Entry { state, gate: Arc::default(), interrupted: false, unsaved: None });
+            runs.push(Entry { state, gate: Arc::default(), interrupted: false, parked: None, unsaved: None });
         }
         self.announce(&run_id);
         Ok(run_id)
@@ -236,16 +263,20 @@ impl WorkflowRunner {
     }
 
     /// Goes on with the runs that the end of the last unimux process interrupted. A lost turn is sent again once; an approval
-    /// keeps waiting without a new notification.
+    /// keeps waiting without a new notification. A turn that stopped at the usage limit is only sent after the reset.
     pub async fn resume_all(&self) {
-        let runs = self.runs.lock().iter().filter(|entry| entry.interrupted).map(|e| e.state.run_id.clone()).collect::<Vec<_>>();
+        let runs = self.ids(|entry| entry.interrupted);
         join_all(runs.iter().map(|run_id| self.resume(run_id))).await;
     }
 
     async fn resume(&self, run_id: &str) {
+        if let Some(at) = self.run(run_id).filter(WorkflowRunState::is_open).and_then(|run| run.limit_reset()) {
+            // Before the reset the turn would only stop again.
+            sleep_until(at + AFTER_RESET_MS, || self.deps.now_ms()).await;
+        }
         let Some(gate) = self.gate(run_id) else { return };
         let _held = gate.lock().await;
-        if self.deps.closing() || !self.take_interrupted(run_id) {
+        if self.deps.closing() || self.stays_interrupted(run_id) || !self.take_interrupted(run_id) {
             return;
         }
         let effect = self.update(run_id, |run, now| match run.status {
@@ -256,16 +287,77 @@ impl WorkflowRunner {
             }
             RunState::WaitingTurn => {
                 run.resent = true;
-                let mut prompt = format!("{}\n\n{RESTARTED}", run.prompt());
-                if run.retry_used {
-                    prompt = format!("{prompt}\n\n{}", how_to_answer(&run.outputs()));
-                }
-                Some(Effect::Prompt(prompt))
+                run.waits_for = None;
+                Some(Effect::Prompt(run.prompt_again(Some(RESTARTED))))
             }
             _ => None,
         });
         if let Some(effect) = effect {
             self.drive(run_id, effect).await;
+        }
+    }
+
+    /// Automation is paused: nothing of a run is sent again, and the run says why. [`WorkflowRunner::go_on`] resumes it.
+    fn stays_interrupted(&self, run_id: &str) -> bool {
+        let waits = |entry: &Entry| entry.interrupted && matches!(entry.state.status, RunState::Running | RunState::WaitingTurn);
+        if !self.deps.paused() || !self.ids(waits).iter().any(|id| id == run_id) {
+            return false;
+        }
+        self.update(run_id, |run, _| {
+            run.waits_for = Some(WaitsFor::PauseEnd);
+            Some(())
+        });
+        // The pause may have ended before `go_on` could see that the run waits for that.
+        self.deps.paused()
+    }
+
+    /// The pause of automation ended: the runs that waited for it go on.
+    pub async fn go_on(&self) {
+        let parked = self.ids(|entry| entry.parked.is_some());
+        let interrupted = self.ids(|entry| entry.interrupted && entry.state.waits_for == Some(WaitsFor::PauseEnd));
+        let parked = join_all(parked.iter().map(|run_id| self.unpark(run_id)));
+        futures::join!(parked, join_all(interrupted.iter().map(|run_id| self.resume(run_id))));
+    }
+
+    async fn unpark(&self, run_id: &str) {
+        let Some(gate) = self.gate(run_id) else { return };
+        let _held = gate.lock().await;
+        let Some(effect) = self.take_parked(run_id) else { return };
+        self.drive(run_id, effect).await;
+    }
+
+    /// The turn of the running prompt step stopped at the usage limit, which resets at `reset_at`; `None`: it goes on.
+    pub fn at_limit(&self, run_id: &str, step_id: &str, reset_at: Option<i64>) {
+        let waits_for = reset_at.map(|at| WaitsFor::LimitReset { at });
+        self.update(run_id, |run, _| {
+            if !run.waits_at(RunState::WaitingTurn, step_id) || run.waits_for == waits_for {
+                return None;
+            }
+            // That turn was not lost: after a restart the step is sent again.
+            run.resent &= waits_for.is_none();
+            run.waits_for = waits_for;
+            Some(())
+        });
+        if reset_at.is_none() {
+            // The turn went on before the prompt that `limit_over` keeps for the end of a pause.
+            self.take_parked(run_id);
+        }
+    }
+
+    /// Whether the turn of the running step stopped at a usage limit and did not go on.
+    pub fn waits_for_reset(&self, run_id: &str) -> bool {
+        self.run(run_id).is_some_and(|run| run.is_open() && run.limit_reset().is_some())
+    }
+
+    /// The usage limit was reset and the turn of the step did not go on by itself: its agent is told to. When its thread is
+    /// `gone`, a new one gets the whole prompt.
+    pub async fn limit_over(&self, run_id: &str, step_id: &str, gone: bool) {
+        let Some(gate) = self.gate(run_id) else { return };
+        let _held = gate.lock().await;
+        let stopped = |run: &WorkflowRunState| run.waits_at(RunState::WaitingTurn, step_id) && run.limit_reset().is_some();
+        if let Some(run) = self.run(run_id).filter(stopped) {
+            let prompt = if gone { run.prompt_again(None) } else { LIMIT_OVER.into() };
+            self.drive(run_id, Effect::Prompt(prompt)).await;
         }
     }
 
@@ -362,30 +454,71 @@ impl WorkflowRunner {
     /// Goes from step to step until the run waits or ends. The caller holds the gate.
     async fn drive(&self, run_id: &str, first: Effect) {
         self.take_interrupted(run_id);
+        self.take_parked(run_id);
         let mut next = Some(first);
         while let Some(effect) = next {
             if self.deps.closing() {
                 return;
             }
-            self.perform(run_id, effect).await;
-            if self.deps.closing() {
+            let Some(effect) = self.unless_paused(run_id, effect) else { return };
+            if let Some(refused) = self.perform(run_id, effect).await {
+                next = Some(refused);
+                continue;
+            }
+            if self.deps.closing() || self.unless_paused(run_id, Effect::None).is_none() {
                 return;
             }
             next = self.update(run_id, |run, now| (run.status == RunState::Running).then(|| run.begin_step(now)));
         }
     }
 
-    async fn perform(&self, run_id: &str, effect: Effect) {
+    /// Answers `effect` when the run may go on with it. `None`: automation is paused, and [`WorkflowRunner::go_on`] does it.
+    fn unless_paused(&self, run_id: &str, effect: Effect) -> Option<Effect> {
+        let nothing = matches!(effect, Effect::None);
+        let is_prompt = matches!(effect, Effect::Prompt(_));
+        // A notice belongs to a step that began before the pause. Behind the last step a run only ends.
+        let waits = |run: &WorkflowRunState| match effect {
+            Effect::None => run.status == RunState::Running && run.step().is_some(),
+            Effect::Notify(_) => false,
+            Effect::Prompt(_) | Effect::Script(_) => run.is_open(),
+        };
+        let waits = self.deps.paused() && self.run(run_id).is_some_and(|run| waits(&run));
+        let mut effect = Some(effect);
+        if waits {
+            self.with_entry(run_id, |entry| entry.parked = effect.take());
+            self.update(run_id, |run, _| {
+                run.waits_for = Some(WaitsFor::PauseEnd);
+                // Not sent, so a restart does not lose a turn.
+                run.resent &= !is_prompt;
+                Some(())
+            });
+            if self.deps.paused() {
+                return None;
+            }
+            // The pause may have ended before `go_on` could see that the run waits for that.
+            effect = self.take_parked(run_id);
+        }
+        if waits || !nothing {
+            self.update(run_id, |run, _| run.waits_for.take().map(drop));
+        }
+        effect
+    }
+
+    /// Answers the prompt that a pause of automation refused.
+    async fn perform(&self, run_id: &str, effect: Effect) -> Option<Effect> {
         // Cancelled a moment ago?
-        let Some(run) = self.run(run_id).filter(WorkflowRunState::is_open) else { return };
+        let run = self.run(run_id).filter(WorkflowRunState::is_open)?;
         match effect {
             Effect::None => {}
             Effect::Notify(text) => self.deps.notify(&run, &text),
             Effect::Prompt(prompt) => {
-                let Some(step) = run.step() else { return };
-                let started = self.deps.start_prompt(&run, step, prompt).await;
+                let step = run.step()?;
+                let started = self.deps.start_prompt(&run, step, prompt.clone()).await;
                 if started.is_err() && self.deps.closing() {
-                    return;
+                    return None;
+                }
+                if started.as_ref().is_err_and(|error| error == PAUSED) {
+                    return Some(Effect::Prompt(prompt));
                 }
                 self.update(run_id, |run, now| {
                     match started {
@@ -400,7 +533,7 @@ impl WorkflowRunner {
                 let folder = self.deps.script_folder(&script);
                 let outcome = self.deps.run_script(&run, &script).await;
                 if !outcome.ok && self.deps.closing() {
-                    return;
+                    return None;
                 }
                 let ran = !matches!(outcome.fail, Some(RefreshFailKind::Consent | RefreshFailKind::Start));
                 self.update(run_id, |run, now| {
@@ -413,6 +546,7 @@ impl WorkflowRunner {
                 });
             }
         }
+        None
     }
 
     /// Changes a run, writes its file and tells the app. `change` answers `None` when it changed nothing. When the file cannot
@@ -516,8 +650,19 @@ impl WorkflowRunner {
     }
 
     fn take_interrupted(&self, run_id: &str) -> bool {
-        let mut runs = self.runs.lock();
-        runs.iter_mut().find(|entry| entry.state.run_id == run_id).is_some_and(|entry| std::mem::take(&mut entry.interrupted))
+        self.with_entry(run_id, |entry| std::mem::take(&mut entry.interrupted)).unwrap_or(false)
+    }
+
+    fn take_parked(&self, run_id: &str) -> Option<Effect> {
+        self.with_entry(run_id, |entry| entry.parked.take())?
+    }
+
+    fn with_entry<T>(&self, run_id: &str, change: impl FnOnce(&mut Entry) -> T) -> Option<T> {
+        self.runs.lock().iter_mut().find(|entry| entry.state.run_id == run_id).map(change)
+    }
+
+    fn ids(&self, wanted: impl Fn(&Entry) -> bool) -> Vec<String> {
+        self.runs.lock().iter().filter(|entry| wanted(entry)).map(|entry| entry.state.run_id.clone()).collect()
     }
 }
 
@@ -528,6 +673,13 @@ impl WorkflowRunState {
 
     fn waits_at(&self, status: RunState, step_id: &str) -> bool {
         self.status == status && self.current_step.as_deref() == Some(step_id)
+    }
+
+    fn limit_reset(&self) -> Option<i64> {
+        match self.waits_for {
+            Some(WaitsFor::LimitReset { at }) => Some(at),
+            _ => None,
+        }
     }
 
     /// The step of the cursor; `None` behind the last one.
@@ -543,6 +695,13 @@ impl WorkflowRunState {
         }
     }
 
+    /// The prompt for an agent that does not know (any more) what it was told in the current step.
+    fn prompt_again(&self, note: Option<&str>) -> String {
+        let how = self.retry_used.then(|| how_to_answer(&self.outputs()));
+        let parts = [Some(self.prompt()), note.map(Into::into), how];
+        parts.into_iter().flatten().collect::<Vec<_>>().join("\n\n")
+    }
+
     fn outputs(&self) -> Vec<OutputDecl> {
         match self.step() {
             Some(Step::Prompt { outputs, .. }) => parse_outputs(outputs).unwrap_or_default(),
@@ -552,6 +711,7 @@ impl WorkflowRunState {
 
     /// Begins the step of the cursor, or ends the run behind the last one. Steps that need nothing from outside are done here.
     fn begin_step(&mut self, now: i64) -> Effect {
+        self.waits_for = None;
         let Some(step) = self.step().cloned() else {
             self.current_step = None;
             self.end(RunState::Completed, now);
@@ -700,6 +860,7 @@ impl WorkflowRunState {
     fn end(&mut self, status: RunState, now: i64) {
         self.status = status;
         self.ended_at = Some(now);
+        self.waits_for = None;
     }
 
     /// `error` is a message key, `note` says more.

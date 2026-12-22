@@ -372,6 +372,19 @@ describe('Workflows page', () => {
     expect($('workflow-run-folder-x-s')!.textContent).toBe('The script ran in the folder C:/shop.');
   });
 
+  it('says that a run waits for the end of the pause or for the reset of a limit', async () => {
+    const at = Date.now() + 3_600_000;
+    await show([workflow()], [
+      runOf({ runId: 'limited', status: 'waitingTurn', waitsFor: { kind: 'limitReset', at } }),
+      runOf({ runId: 'paused', status: 'running', waitsFor: { kind: 'pauseEnd' } }),
+    ]);
+    expect($('workflow-run-status-limited')!.textContent).toBe('Waiting for the limit reset');
+    expect($('workflow-run-row-limited')!.textContent).toContain('Resumes:');
+    expect($('workflow-run-status-paused')!.textContent).toBe('Waiting for the automation pause to end');
+    await click('workflow-cancel-paused');
+    expect(workflows.cancel).toHaveBeenCalledWith('paused');
+  });
+
   it('offers nothing in a run of a newer unimux', async () => {
     await show([workflow()], [runOf({ status: 'waitingApproval', currentStep: 'a', readOnly: true })]);
     expect($('workflow-approve-x-a')).toBeNull();

@@ -119,6 +119,24 @@ describe('starting an agent', () => {
     expect(spawnCell).not.toHaveBeenCalled();
   });
 
+  it('leaves a cell "Stop all agents" stopped before its start to the user, with its prompt', async () => {
+    const early = (id: string) => seed({ id, startupPrompt: 'Start.' });
+    // The stop comes while the start is on its way.
+    early('late');
+    spawnCell.mockResolvedValue({ ok: true, stopped: true });
+    await act(async () => { actions.ensureStarted('late'); });
+    expect(spawnCell.mock.calls[0][0]).toMatchObject({ cellId: 'late', byItself: true });
+    expect(grid()[0].startupPrompt).toBe('Start.');
+    // It comes before the window asks for the start.
+    early('early');
+    spawnCell.mockClear().mockResolvedValue({ ok: true });
+    await act(async () => { actions.cellStopped('early'); actions.ensureStarted('early'); });
+    expect(spawnCell).not.toHaveBeenCalled();
+    await act(async () => { await actions.spawnCell('early', 'new'); });
+    expect(spawnCell.mock.calls[0][0]).toMatchObject({ cellId: 'early', startupPrompt: 'Start.' });
+    expect(spawnCell.mock.calls[0][0].byItself).toBeUndefined();
+  });
+
   it('queues the instructions a CLI cannot take, once', async () => {
     seed({ profileId: 'gemini-profile', agentRef: 'unimux:reviewer', startupPrompt: 'Start.' });
     spawnCell.mockResolvedValue({ ok: true, promptViaQueue: true, queuedPrompt: 'Review.\n\nStart.' });

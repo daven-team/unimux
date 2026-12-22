@@ -51,9 +51,10 @@ export type { SessionInfo };
  * `queuedPrompt` = the text to queue instead: the instructions of the cell's agent, then the startup prompt.
  * `providerUnavailable` = the profile's provider is unknown, turned off or behind the feature switch: a plain shell started.
  * `versionBlocked` = the installed version is on the blocklist: the CLI started, the cell warns.
+ * `stopped` = the user stopped all agents before this one started: nothing was spawned.
  */
 export type SpawnResult =
-  | { ok: true; startedWithPrompt?: boolean; promptViaQueue?: boolean; queuedPrompt?: string; providerUnavailable?: ProviderId; versionBlocked?: { version: string; reason: string } }
+  | { ok: true; startedWithPrompt?: boolean; promptViaQueue?: boolean; queuedPrompt?: string; providerUnavailable?: ProviderId; versionBlocked?: { version: string; reason: string }; stopped?: boolean }
   | { ok: false; error: string; cliMissing?: ProviderId; cliStatus?: CliStatus };
 
 export interface SpawnCellRequest {
@@ -73,6 +74,8 @@ export interface SpawnCellRequest {
   resumeWithTasks?: boolean;
   /** 1.3.0: the catalog agent whose instructions the CLI starts with. */
   agentRef?: string;
+  /** 1.3.0: unimux starts the cell, not the user: refused for a cell that "Stop all agents" stopped before it started. */
+  byItself?: boolean;
 }
 
 export interface McApi {
@@ -117,7 +120,7 @@ export interface McApi {
   /** Files the OS asked to open (Explorer's "Open with", Finder), each returned once; only the main window gets them. */
   takeOpenFiles(): Promise<string[]>;
   /** `cliEnded`: the agent CLI ended and its shell is back at the prompt (the terminal process still runs). */
-  reportCellStatus(cellId: string, status: CellStatus, reason?: StatusReason, hooked?: boolean, cliEnded?: boolean, exitCode?: number): void;
+  reportCellStatus(cellId: string, status: CellStatus, reason?: StatusReason, hooked?: boolean, cliEnded?: boolean, exitCode?: number, error?: string): void;
   /** True while quitting must ask first (an agent is working and the confirmation is on): main then sends 'app:confirm-quit'. */
   setQuitGuard(ask: boolean): void;
   /** The answer to 'app:confirm-quit': 'asking' at once (the dialog is open), then 'quit' or 'cancel'. */

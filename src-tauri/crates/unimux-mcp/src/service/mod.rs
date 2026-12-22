@@ -146,7 +146,7 @@ const TARGET: &str = "Target must be an active agent cell with MCP enabled: see 
 const COORDINATOR_ONLY: &str = "This operation requires the coordinator role: ask your coordinator (send_message) instead.";
 pub(crate) const TEAM_ROLE_ONLY: &str =
     "This needs a team role (worker or coordinator); this cell has none. The user can give it one in the cell's role menu.";
-pub(crate) const PAUSED: &str = "Automation is paused by the user.";
+pub const PAUSED: &str = "Automation is paused by the user.";
 const ACCESS_DENIED: &str = "Project access denied.";
 const AGENT_NOT_FOUND: &str = "Agent cell not found.";
 
@@ -332,6 +332,8 @@ struct Book {
     /// 1.3.0: the agent cells any agent started in this run of the app, a coordinator's too (what they start is a level
     /// deeper).
     agent_started: HashSet<String>,
+    /// 1.3.0: those of them whose terminal did not start yet.
+    unstarted: HashSet<String>,
     /// 1.2.8: the agent slots calls hold for team cells not started yet ([`grid::TeamSlots`]), by slot id.
     team_slots: HashMap<u64, usize>,
     next_team_slots: u64,
@@ -418,12 +420,14 @@ impl AutomationService {
             book.exit_noticed.remove(cell);
             book.shown.remove(cell);
             book.started_at.insert(cell.to_string(), self.now());
+            book.unstarted.remove(cell);
             book.exit_codes.remove(cell);
             // It runs again: a later exit is news to the agents waiting on its tasks.
             for noticed in book.exit_noticed.values_mut() {
                 noticed.remove(cell);
             }
         }
+        self.set_held_back(&[cell.to_string()], false);
         let me = self.arc();
         let cell = cell.to_string();
         (self.spawn)(Box::pin(async move {
@@ -449,6 +453,7 @@ impl AutomationService {
             book.shown.remove(cell);
             book.started_at.remove(cell);
             book.exit_codes.remove(cell);
+            book.unstarted.remove(cell);
         }
         self.statuses.delete(cell);
     }

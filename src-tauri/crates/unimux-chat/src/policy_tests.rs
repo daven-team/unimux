@@ -285,6 +285,33 @@ async fn stop_agent_started_stops_only_spawned_live_threads() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_thread_that_is_only_being_started_does_not_start_after_the_stop() {
+    let h = harness(AdapterCaps::all());
+    let request = |origin| StartThreadRequest {
+        project_id: "p1".into(),
+        provider: Some(pid("claude")),
+        origin,
+        worktree: true,
+        initial_message: Some(input("work")),
+        ..Default::default()
+    };
+    // Stopped while Git makes the worktree of the child.
+    let (child, mine, stopped) = tokio::join!(h.svc.start(request(Some(TurnOrigin::Agent))), h.svc.start(request(None)), async {
+        assert_eq!(h.svc.agent_starting(), ["p1"]);
+        h.svc.stop_agent_started().await
+    });
+    h.settle().await;
+    assert_eq!((child.unwrap_err().code, stopped), (ChatErrorCode::Refused, 1));
+    let mine = mine.unwrap().id;
+    assert_eq!(h.svc.list(&ThreadFilter::default()).into_iter().map(|t| t.id).collect::<Vec<_>>(), [mine]);
+    assert_eq!(h.calls().iter().filter(|c| c.starts_with("send")).count(), 1);
+    assert_eq!(h.deps.removals.lock().len(), 1);
+    assert!(h.svc.agent_starting().is_empty());
+    // The next one starts again.
+    h.svc.start(request(Some(TurnOrigin::Agent))).await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
 async fn stop_agent_started_denies_what_the_agents_wait_for() {
     let h = harness(AdapterCaps::all());
     let mine = h.thread_waiting_for_approval().await;

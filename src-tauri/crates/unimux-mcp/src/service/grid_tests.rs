@@ -7,7 +7,7 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
-use unimux_state::{PassThrough, StateController};
+use unimux_state::{Normalizer, PassThrough, Platform, StateController, StateNormalizer};
 
 use super::grid::{NO_COORDINATOR_CELLS, NO_COORDINATOR_RESTORE, dir_below};
 use super::*;
@@ -672,6 +672,36 @@ async fn agent_started_cells_lists_only_running_cells_agents_made() {
     s.deps.idle.lock().push(made[0].clone());
     assert_eq!(s.service.stop_agent_started_cells().await, 0);
     assert_eq!(s.deps.stopped.lock().len(), 1, "nothing left to stop");
+}
+
+#[tokio::test]
+async fn a_cell_stopped_before_its_terminal_started_is_held_back_until_the_user_starts_it() {
+    let s = setup();
+    let helpers = json!({ "name": "H", "cells": [{ "profileId": "claude", "role": "worker" }, { "profileId": "claude", "role": "worker" }] });
+    let out = s.service.execute_op("create_grid", helpers, Some(LEAD), None).await.unwrap();
+    let made: Vec<String> = serde_json::from_value(out["cellIds"].clone()).unwrap();
+    // The first one runs, the window did not start the other one yet.
+    s.service.runtime_started(&made[0]);
+    s.deps.idle.lock().push(made[1].clone());
+    assert_eq!((s.service.agent_started_cells(), s.service.agent_unstarted_cells()), (made[..1].to_vec(), made[1..].to_vec()));
+    assert_eq!(s.service.hold_back_unstarted_cells().await, 1);
+    assert_eq!(*s.deps.stopped.lock(), [made[1..].to_vec()], "a start on its way ends");
+    assert_eq!((s.service.is_held_back(&made[0]), s.service.is_held_back(&made[1])), (false, true));
+    assert_eq!(s.service.hold_back_unstarted_cells().await, 0);
+    // The next start of unimux knows it from the saved state.
+    let saved = StateNormalizer.normalize(Value::clone(&s.get()), Platform::Win32).unwrap();
+    let state = Arc::new(StateController::new(saved, Arc::new(PassThrough)));
+    let next = AutomationService::with_defaults(state, Arc::new(Deps::default()));
+    assert_eq!((next.is_held_back(&made[0]), next.is_held_back(&made[1])), (false, true));
+    s.service.runtime_started(&made[1]);
+    assert!(!s.service.is_held_back(&made[1]));
+    let state = s.get();
+    assert!(model::find(&state, &made[1]).unwrap().2.get(model::HELD_BACK).is_none());
+    // Noted only after its terminal started, like the cells of a restored grid.
+    s.deps.idle.lock().clear();
+    s.service.note_agent_started(made[1..].to_vec());
+    s.deps.idle.lock().push(made[1].clone());
+    assert!(s.service.agent_unstarted_cells().is_empty());
 }
 
 #[tokio::test]

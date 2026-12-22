@@ -11,7 +11,7 @@ use unimux_catalog::CatalogStore;
 use unimux_core::i18n::translate;
 use unimux_mcp::{AppCall, ConfirmText, OpError};
 use unimux_routines::{
-    CellMode, PromptTarget, RoutineTarget, RunState, Step, Trigger, Workflow, WorkflowRunState, validate_workflow,
+    CellMode, PromptTarget, RoutineTarget, RunState, Step, Trigger, WaitsFor, Workflow, WorkflowRunState, validate_workflow,
 };
 
 use super::routines::{OFF, arg, blocking, check_target, english, own_project, project_of, service_of};
@@ -19,6 +19,9 @@ use super::{AppBridge, not_implemented};
 use crate::routines::{RoutineService, routines_on, shown};
 
 const BAD_TRIGGER: &str = "trigger must be manual, routine:<routineId> or wait:<name>.";
+const INPUTS_NEED_MANUAL: &str = "inputs are only for the trigger manual: nothing gives them to the other runs.";
+const PAUSE_END: &str = "The run waits until the user ends the pause of automation.";
+const LIMIT_RESET: &str = "The agent of this step waits for the reset of its usage limit.";
 const USERS_TURN: &str = "The run waits for the user, who answers the approval in unimux.";
 
 pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError> {
@@ -124,8 +127,11 @@ fn status_of(run: &WorkflowRunState) -> Value {
     if let Some(error) = &run.error {
         status["error"] = told(error);
     }
-    if run.status == RunState::WaitingApproval {
-        status["note"] = json!(USERS_TURN);
+    match run.waits_for {
+        Some(WaitsFor::PauseEnd) => status["note"] = json!(PAUSE_END),
+        Some(WaitsFor::LimitReset { .. }) => status["note"] = json!(LIMIT_RESET),
+        None if run.status == RunState::WaitingApproval => status["note"] = json!(USERS_TURN),
+        None => {}
     }
     status
 }
@@ -136,6 +142,9 @@ fn whole_text(workflow: &Workflow) -> String {
         format!("name: {}", workflow.name.split_whitespace().collect::<Vec<_>>().join(" ")),
         format!("trigger: {}", String::from(workflow.trigger.clone())),
     ];
+    if !workflow.inputs.is_empty() {
+        lines.push(format!("inputs: {}", workflow.inputs.join(", ")));
+    }
     lines.extend(step_lines(&workflow.steps, 0));
     lines.join("\n") + "\n"
 }
@@ -193,6 +202,17 @@ async fn drafted(bridge: &AppBridge, service: &RoutineService, call: &AppCall, p
     let bad = |error: serde_json::Error| OpError::message(format!("steps are not valid: {error}. See help workflows."));
     let mut steps: Value = serde_json::from_str(arg(call, "steps").unwrap_or_default()).map_err(bad)?;
     in_project(&mut steps, project);
+    let given = call.args.get("inputs").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+    let mut inputs: Vec<String> = Vec::new();
+    for name in given.map(str::trim) {
+        if !name.is_empty() && !inputs.iter().any(|known| known == name) {
+            inputs.push(name.into());
+        }
+    }
+    // Only a manual run is asked for them.
+    if !inputs.is_empty() && trigger != Trigger::Manual {
+        return Err(OpError::message(INPUTS_NEED_MANUAL));
+    }
     let draft = Workflow {
         id: String::new(),
         name: arg(call, "name").unwrap_or_default().trim().into(),
@@ -200,7 +220,7 @@ async fn drafted(bridge: &AppBridge, service: &RoutineService, call: &AppCall, p
         version: 0,
         steps: Vec::<Step>::deserialize(steps).map_err(bad)?,
         trigger,
-        inputs: Vec::new(),
+        inputs,
         updated_at: 0,
     };
     validate_workflow(&draft).map_err(|key| english(&key))?;

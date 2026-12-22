@@ -180,7 +180,7 @@ export function createMcApi(t: McTransport): McApi {
     },
     setQuitGuard: (ask) => t.send('app:quitGuard', ask),
     answerQuit: (answer) => t.send('app:quitAnswer', answer),
-    reportCellStatus: (cellId, status, reason, hooked, cliEnded, exitCode) => t.send('cell:runtime', cellId, status, reason, hooked, cliEnded, exitCode),
+    reportCellStatus: (cellId, status, reason, hooked, cliEnded, exitCode, error) => t.send('cell:runtime', cellId, status, reason, hooked, cliEnded, exitCode, error),
     pickFolder: () => t.invoke('dialog:pickFolder'),
     openFileDialog: () => t.invoke('dialog:openFile'),
     pickSoundFile: () => t.invoke('sound:pick'),

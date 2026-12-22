@@ -36,6 +36,18 @@ pub fn reset_from_usage(state: &UsageState, provider: &str, now_ms: i64) -> Opti
     used_up.map(|window| (window.resets_at * 1000.0) as i64).filter(|at| *at > now_ms).max()
 }
 
+/// [`reset_from_usage`] of the accounts hub; `None` also when the usage is not read.
+pub fn known_reset(provider: &str, now_ms: i64) -> Option<i64> {
+    reset_from_usage(&usage::existing()?.usage.state(), provider, now_ms)
+}
+
+/// Reads the usage of the accounts now: a limit was hit that the last reading does not show yet.
+pub fn read_usage_now() {
+    if let Some(hub) = usage::existing() {
+        tauri::async_runtime::spawn(hub.usage.refresh(true, true, None));
+    }
+}
+
 /// Whether a routine may change the main account of the provider: the user turned automatic switching on for it, and its
 /// provider allows that.
 pub fn may_switch(settings: &Value, provider: &str) -> bool {
@@ -72,7 +84,7 @@ impl RoutineDeps for AppRoutineDeps {
     }
 
     fn limit_reset_at(&self, provider: &str) -> Option<i64> {
-        reset_from_usage(&usage::existing()?.usage.state(), provider, self.now())
+        known_reset(provider, self.now())
     }
 
     fn start_turn(&self, target: &RoutineTarget, prompt: String, origin: &str) -> BoxFuture<'static, Result<String, String>> {
@@ -190,7 +202,7 @@ pub(super) fn follow_cell(
             let service = ctx.upgrade().and_then(|ctx| ctx.routines.get().cloned());
             service.is_some_and(|service| service.engine.list().iter().any(|routine| routine.id == routine_id))
         };
-        if cell_turn(&ctx, &team, &cell, &prompt, precise, exists).await == Some(true) {
+        if cell_turn(&ctx, &team, &cell, &prompt, precise, exists, |_| false).await == Some(true) {
             start_next(&ctx, routine_id).await;
         }
     });

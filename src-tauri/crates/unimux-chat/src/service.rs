@@ -193,6 +193,9 @@ struct Starting {
     id: ThreadId,
     agent_ref: String,
     by_agent: bool,
+    project_id: String,
+    /// The user stopped all agents meanwhile: it must not start.
+    stopped: bool,
 }
 
 /// A folder in `Shared::removing`; dropping it takes the folder out.
@@ -211,6 +214,15 @@ impl Drop for Removing<'_> {
 struct StartPlace<'a> {
     shared: &'a Shared,
     id: ThreadId,
+}
+
+impl StartPlace<'_> {
+    /// `Err` once the user stopped all agents.
+    fn check(&self) -> Result<(), ChatError> {
+        let stopped = self.shared.starting.lock().iter().any(|s| s.id == self.id && s.stopped);
+        let refused = || ChatError::new(ChatErrorCode::Refused, "the user stopped all agents before this one started");
+        if stopped { Err(refused()) } else { Ok(()) }
+    }
 }
 
 impl Drop for StartPlace<'_> {
@@ -259,11 +271,13 @@ impl Shared {
         Ok(())
     }
 
-    /// Takes the place of the new thread `id` under the open limits of `agent_ref`. Held until the index has the thread.
-    fn take_place(&self, id: &ThreadId, agent_ref: &str, by_agent: bool) -> Result<StartPlace<'_>, ChatError> {
+    /// Takes the place of the new thread `id` under the open limits of `agent_ref`. Held at least until the index has the
+    /// thread.
+    fn take_place(&self, id: &ThreadId, agent_ref: &str, by_agent: bool, project: &str) -> Result<StartPlace<'_>, ChatError> {
         let mut starting = self.starting.lock();
         self.check_open(&starting, agent_ref, by_agent)?;
-        starting.push(Starting { id: id.clone(), agent_ref: agent_ref.to_string(), by_agent });
+        let (agent_ref, project_id) = (agent_ref.to_string(), project.to_string());
+        starting.push(Starting { id: id.clone(), agent_ref, by_agent, project_id, stopped: false });
         Ok(StartPlace { shared: self, id: id.clone() })
     }
 
@@ -701,10 +715,15 @@ impl ChatService {
             .or_else(|| deps.project_root(&req.project_id))
             .ok_or_else(|| refused("unknown project"))?;
         let id = ThreadId::new();
-        let place = self.shared.take_place(&id, &agent_ref, by_agent)?;
+        let place = self.shared.take_place(&id, &agent_ref, by_agent, &req.project_id)?;
         let (cwd, worktree) = if req.worktree {
             let worktree =
                 deps.create_worktree(&root, &worktree_name(&id)).await.map_err(|e| ChatError::new(ChatErrorCode::Failed, e))?;
+            if let Err(stopped) = place.check() {
+                // Nobody worked in it. One that cannot be removed is still in the list of the project's worktrees.
+                let _ = deps.remove_worktree(&root, &worktree).await;
+                return Err(stopped);
+            }
             (PathBuf::from(&worktree.path), Some(worktree))
         } else {
             // A thread started in the worktree of another one shares it, like a branch does.
@@ -763,14 +782,20 @@ impl ChatService {
             tokens: None,
         };
         self.shared.index.upsert(thread.clone());
-        drop(place);
         self.shared.index.schedule_save();
         self.warn_without_approvals(&thread)?;
         if let Some(message) = req.initial_message {
+            place.check()?;
             match req.origin.unwrap_or(TurnOrigin::User) {
                 TurnOrigin::User => self.send(&id, message, SendMode::Queue).await?,
                 origin => self.send_as(&id, message, SendMode::Queue, origin).await?,
             }
+            // From here on its session is live and `stop_agent_started` finds it there.
+            if let Err(stopped) = place.check() {
+                let _ = self.ask(&id, |reply| Cmd::StopByUser { reply }).await;
+                return Err(stopped);
+            }
+            drop(place);
             return self.shared.index.get(&id).ok_or_else(|| unknown_thread(&id));
         }
         Ok(thread)
@@ -788,7 +813,7 @@ impl ChatService {
         self.newest_page(thread).await?;
         let parent = shared.index.get(thread).ok_or_else(|| unknown_thread(thread))?;
         let id = ThreadId::new();
-        let place = shared.take_place(&id, &parent.agent_ref, false)?;
+        let place = shared.take_place(&id, &parent.agent_ref, false, &parent.project_id)?;
         let instructions = shared.deps.agent_spec(&parent.agent_ref, &parent.project_id).map(|s| s.instructions);
         let can_fork = self.can_fork(&parent.provider);
         let (dirs, index, source, branch) = (shared.dirs.clone(), shared.index.clone(), parent.clone(), id.clone());
@@ -881,7 +906,7 @@ impl ChatService {
             (deps.agent_spec(&agent, &req.project_id), agent)
         });
         let permission = spec.as_ref().map_or_else(|| deps.settings().default_permission, |s| s.permission);
-        let place = shared.take_place(&id, &agent_ref, false).inspect_err(|_| {
+        let place = shared.take_place(&id, &agent_ref, false, &req.project_id).inspect_err(|_| {
             deps.session_ownership().release(&req.session_id, &SessionOwner::Thread(id.0.clone()));
         })?;
         let now = deps.now_ms();
@@ -1230,12 +1255,23 @@ impl ChatService {
         self.shared.index.all().into_iter().filter(|t| t.spawn.is_some() && live.contains(&t.id)).collect()
     }
 
-    /// Stops every live thread an agent started (pending approvals denied, turn interrupted, not archived); the count.
+    /// The project of every thread that an agent is starting right now and that has no live session yet.
+    pub fn agent_starting(&self) -> Vec<String> {
+        let live: HashSet<ThreadId> = self.shared.live.lock().entries.keys().cloned().collect();
+        let starting = self.shared.starting.lock();
+        starting.iter().filter(|s| s.by_agent && !s.stopped && !live.contains(&s.id)).map(|s| s.project_id.clone()).collect()
+    }
+
+    /// Stops every live thread an agent started (pending approvals denied, turn interrupted, not archived), and the ones that
+    /// are only being started: those do not start. The count.
     pub async fn stop_agent_started(&self) -> usize {
+        let starting = self.agent_starting().len();
+        self.shared.starting.lock().iter_mut().filter(|s| s.by_agent).for_each(|s| s.stopped = true);
         let targets = self.agent_started();
         // Together: while one session takes its time to stop, no other goes on and starts more agents.
         let stops = targets.iter().map(|t| self.ask(&t.id, |reply| Cmd::StopByUser { reply }));
-        futures::future::join_all(stops).await.into_iter().filter(|stopped| matches!(stopped, Ok(true))).count()
+        let stopped = futures::future::join_all(stops).await.into_iter().filter(|stopped| matches!(stopped, Ok(true))).count();
+        starting + stopped
     }
 
     /// App exit: no new session starts, working turns get up to `grace` to end, then every session stops (an open turn

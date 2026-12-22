@@ -1,11 +1,12 @@
 use std::time::Duration;
 
-use unimux_chat::ThreadFilter;
 use unimux_chat::testing::{ScriptStep, ScriptedFactory, agent_message_local};
+use unimux_chat::{ThreadEvent, ThreadFilter};
 use unimux_ipc::Router;
 use unimux_mcp::automation_tools::AutomationToolBridge;
 use unimux_mcp::service::Report;
-use unimux_routines::{RunState, Trigger};
+use unimux_providers::ProviderId;
+use unimux_routines::{RunState, Trigger, WaitsFor};
 
 use super::*;
 use crate::dashboard::tests::{wait_for, watched};
@@ -132,6 +133,88 @@ async fn a_failed_turn_and_a_session_that_never_starts_fail_the_run() {
     let workflow = save(&off, json!([ask("a")]));
     let run = ended(&off, &start(&off, &workflow)).await;
     assert_eq!(run.log[0].note.as_deref(), Some("Tryb Agent jest wyłączony."));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_pause_of_automation_holds_a_run_until_it_ends() {
+    let (lab, factory) = lab("agentMode=on");
+    crate::routines::wire(&lab.ctx);
+    let workflow = save(&lab, json!([ask("a"), ask("b")]));
+    for _ in 0..2 {
+        factory.push_turn(vec![ScriptStep::Hold]);
+    }
+    let paused = |paused: bool| {
+        let mut state = Value::clone(&lab.ctx.state.get());
+        state["automation"]["paused"] = json!(paused);
+        state
+    };
+    let run = start(&lab, &workflow);
+    at_step(&lab, &run, "a").await;
+    set(&lab.ctx, "", paused(true));
+    factory.release_hold(TurnStatus::Completed);
+    let waits = || Some(run_of(&lab, &run)).filter(|run| run.waits_for == Some(WaitsFor::PauseEnd));
+    let held = wait_for("the run to wait", waits).await;
+    assert_eq!((held.status, held.log.len()), (RunState::Running, 1));
+    set(&lab.ctx, "", paused(false));
+    at_step(&lab, &run, "b").await;
+    factory.release_hold(TurnStatus::Completed);
+    assert_eq!(ended(&lab, &run).await.status, RunState::Completed);
+}
+
+/// A turn that stops at a usage limit whose reset (s) the provider tells.
+fn limited(resets_at: i64) -> Vec<ScriptStep> {
+    let windows = vec![LimitWindow { kind: "5h".into(), used_percent: 100.0, resets_at, label: None }];
+    let status = TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into() };
+    vec![
+        ScriptStep::Emit(ThreadEvent::Limits { provider: ProviderId::new("claude").unwrap(), windows }),
+        ScriptStep::EndTurn(status),
+    ]
+}
+
+/// The turn of a step stops at a limit whose reset the provider told, and goes on when the user tells the agent to.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_turn_at_the_usage_limit_waits_for_the_reset() {
+    let (lab, factory) = lab("agentMode=on");
+    let reset = now_ms() / 1_000 + 3_600;
+    let workflow = save(&lab, json!([ask("a")]));
+    factory.push_turn(limited(reset));
+    let run = start(&lab, &workflow);
+    let waits = || Some(run_of(&lab, &run)).filter(|run| run.waits_for.is_some());
+    let held = wait_for("the run to wait", waits).await;
+    assert_eq!((held.status, held.waits_for), (RunState::WaitingTurn, Some(WaitsFor::LimitReset { at: reset * 1_000 })));
+    factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+    let thread = wait_for("the thread", || run_of(&lab, &run).thread_ids.get("builtin:claude").cloned()).await;
+    let go_on = UserInput { text: "Go on.".into(), attachments: Vec::new() };
+    lab.chat.send(&ThreadId(thread), go_on, SendMode::Queue).await.unwrap();
+    let run = ended(&lab, &run).await;
+    assert_eq!((run.status, run.waits_for), (RunState::Completed, None));
+
+    // A reset nobody knows: the turn has failed.
+    factory.push_turn(limited(1));
+    assert_eq!(ended(&lab, &start(&lab, &workflow)).await.status, RunState::Failed);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_step_whose_thread_was_archived_before_the_reset_begins_again_in_a_new_one() {
+    let (lab, factory) = lab("agentMode=on");
+    let workflow = save(&lab, json!([ask("a")]));
+    factory.push_turn(limited(now_ms() / 1_000 + 3_600));
+    let run = start(&lab, &workflow);
+    wait_for("the run to wait", || run_of(&lab, &run).waits_for).await;
+    let old = ThreadId(at_step(&lab, &run, "a").await.thread_ids["builtin:claude"].clone());
+    lab.chat.archive(&old, true).await.unwrap();
+
+    factory.push_turn(vec![ScriptStep::Hold]);
+    let deps = &lab.service.workflows.deps;
+    let turn = SentTurn { limited: None, ..deps.turns.lock()[&old].clone() };
+    deps.wait_for_reset(&old, turn, now_ms() - AFTER_RESET_MS - 1);
+    let new = || run_of(&lab, &run).thread_ids.get("builtin:claude").filter(|id| **id != old.0).cloned();
+    wait_for("the new thread", new).await;
+    assert!(!deps.turns.lock().contains_key(&old));
+    let told = factory.calls().iter().filter(|call| call.starts_with("send") && call.contains("Do a.")).count();
+    assert_eq!(told, 2, "{:?}", factory.calls());
+    factory.release_hold(TurnStatus::Completed);
+    assert_eq!(ended(&lab, &run).await.status, RunState::Completed);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -325,7 +408,7 @@ async fn cell_lab() -> CellLab {
 impl CellLab {
     fn turn(&self, precise: bool) -> tokio::task::JoinHandle<Option<bool>> {
         let (ctx, team, cell) = (Arc::downgrade(&self.lab.ctx), self.team.clone(), self.cell.clone());
-        tokio::spawn(async move { cell_turn(&ctx, &team, &cell, "Run.", precise, || true).await })
+        tokio::spawn(async move { cell_turn(&ctx, &team, &cell, "Run.", precise, || true, |_| false).await })
     }
 
     async fn status(&self, status: &str) {
@@ -335,7 +418,12 @@ impl CellLab {
 
     /// The CLI waits, with what its report says beyond that.
     async fn report(&self, reason: Option<&str>, hooked: bool) {
-        self.team.statuses.set_reported(&self.cell, "needs_attention", Report { reason: reason.map(Into::into), hooked });
+        self.report_error(reason, hooked, None).await;
+    }
+
+    async fn report_error(&self, reason: Option<&str>, hooked: bool, error: Option<&str>) {
+        let report = Report { reason: reason.map(Into::into), hooked, error: error.map(Into::into) };
+        self.team.statuses.set_reported(&self.cell, "needs_attention", report);
         tokio::time::sleep(Duration::from_millis(30)).await;
     }
 
@@ -352,6 +440,17 @@ impl CellLab {
         };
         self.lab.ctx.state.change(edit, None, false).unwrap();
     }
+}
+
+/// The pause begins after the runner looked: the grid is there already, so the step would only add a cell.
+#[tokio::test]
+async fn a_cell_that_the_pause_refused_is_no_failed_step() {
+    let lab = cell_lab().await;
+    set(&lab.lab.ctx, "/automation/paused", json!(true));
+    let prompt = CellPrompt { project_id: "p", profile_id: "claude", last: None, name: "Two", grid: GRID_NAME, prompt: "Run." };
+    let refused = send_to_cell(&lab.lab.ctx, &lab.team, prompt).await.map_err(of_the_runner);
+    assert_eq!(refused, Err(PAUSED.to_string()));
+    assert_eq!(of_the_runner("Other.".into()), "Other.");
 }
 
 #[tokio::test]
@@ -421,6 +520,41 @@ async fn a_failed_turn_in_a_cell_fails_its_step_unless_it_goes_on() {
     assert!(!turn.is_finished());
     tokio::time::sleep(FAILED_TURN_GRACE).await;
     assert_eq!(turn.await.unwrap(), Some(false));
+}
+
+#[tokio::test]
+async fn a_cell_at_the_usage_limit_waits_until_it_goes_on_when_the_reset_is_known() {
+    let lab = cell_lab().await;
+    lab.prompt_given();
+    tokio::time::pause();
+    let known = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let turn = || {
+        let (ctx, team, cell, known) = (Arc::downgrade(&lab.lab.ctx), lab.team.clone(), lab.cell.clone(), known.clone());
+        let at_limit = move |stands: bool| stands && known.load(std::sync::atomic::Ordering::SeqCst);
+        tokio::spawn(async move { cell_turn(&ctx, &team, &cell, "Run.", true, || true, at_limit).await })
+    };
+    let first = turn();
+    lab.status("working").await;
+    lab.report_error(Some("error"), true, Some("rate_limit")).await;
+    // The usage of the account shows the limit a little later.
+    tokio::time::sleep(FAILED_TURN_GRACE / 2).await;
+    known.store(true, std::sync::atomic::Ordering::SeqCst);
+    tokio::time::sleep(FAILED_TURN_GRACE * 100).await;
+    assert!(!first.is_finished());
+    lab.status("working").await;
+    lab.status("ready").await;
+    assert_eq!(first.await.unwrap(), Some(true));
+
+    // Another error, and a limit whose reset nobody knows.
+    for (error, reset_known) in [("server_error", true), ("usage-limit", false)] {
+        known.store(reset_known, std::sync::atomic::Ordering::SeqCst);
+        lab.status("starting").await;
+        let turn = turn();
+        lab.status("working").await;
+        lab.report_error(Some("error"), true, Some(error)).await;
+        tokio::time::sleep(FAILED_TURN_GRACE * 2).await;
+        assert_eq!(turn.await.unwrap(), Some(false), "{error}");
+    }
 }
 
 #[tokio::test]

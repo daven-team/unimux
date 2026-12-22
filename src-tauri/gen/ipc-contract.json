@@ -4775,10 +4775,15 @@
      "name": "exitCode",
      "type": "number",
      "optional": true
+    },
+    {
+     "name": "error",
+     "type": "string",
+     "optional": true
     }
    ],
    "returns": "void",
-   "call": "t.send('cell:runtime', cellId, status, reason, hooked, cliEnded, exitCode)"
+   "call": "t.send('cell:runtime', cellId, status, reason, hooked, cliEnded, exitCode, error)"
   },
   {
    "path": "pickFolder",

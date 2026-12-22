@@ -68,6 +68,7 @@ export const orchestrationMessages = {
   'Nie udało się uruchomić zadania.': ['The routine could not be run.', 'Die Routine konnte nicht ausgeführt werden.', 'No se pudo ejecutar la rutina.', 'La routine n’a pas pu être exécutée.', 'Não foi possível executar a rotina.'],
   // The state of a run and why it did not go through.
   'Czeka na reset limitu': ['Waiting for the limit reset', 'Wartet auf den Reset des Limits', 'Esperando el restablecimiento del límite', 'En attente de la réinitialisation de la limite', 'À espera da reposição do limite'],
+  'Czeka na koniec pauzy automatyzacji': ['Waiting for the automation pause to end', 'Wartet auf das Ende der Automatisierungspause', 'Esperando a que termine la pausa de la automatización', 'En attente de la fin de la pause de l’automatisation', 'À espera do fim da pausa da automação'],
   'W toku': ['Running', 'Läuft', 'En curso', 'En cours', 'Em curso'],
   'Wysłano': ['Sent', 'Gesendet', 'Enviado', 'Envoyé', 'Enviado'],
   'Zakończono': ['Completed', 'Abgeschlossen', 'Completado', 'Terminé', 'Concluído'],

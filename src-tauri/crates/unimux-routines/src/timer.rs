@@ -496,6 +496,15 @@ pub fn sleep_for(next: Option<i64>, now: i64) -> Option<Duration> {
     Some(Duration::from_millis(ms).min(MAX_SLEEP))
 }
 
+/// Sleeps until the clock `now` says `at`, also when the computer slept meanwhile.
+pub async fn sleep_until(at: i64, now: impl Fn() -> i64) {
+    loop {
+        let now = now();
+        let Some(left) = sleep_for(Some(at), now).filter(|_| at > now) else { return };
+        tokio::time::sleep(left).await;
+    }
+}
+
 /// Runs the routines until `stop`. Changes of the engine wake it by themselves, anything else that matters (like the end of a
 /// pause) can do it with [`Notify::notify_one`]. A run that takes long to start does not hold up the others.
 pub async fn run_timer(engine: Arc<RoutineEngine>, wake: Arc<Notify>, stop: CancellationToken) {

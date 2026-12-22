@@ -26,6 +26,8 @@ pub struct Report {
     pub reason: Option<String>,
     /// The signals of the agent itself said so, not the silence of its terminal.
     pub hooked: bool,
+    /// The code of an "error", like "rate_limit".
+    pub error: Option<String>,
 }
 
 pub struct StatusMap {
@@ -161,7 +163,7 @@ mod tests {
             s.fetch_add(1, Ordering::SeqCst);
         });
         let mut waiting = map.subscribe();
-        let failed = Report { reason: Some("error".into()), hooked: true };
+        let failed = Report { reason: Some("error".into()), hooked: true, error: None };
         map.set("a", "needs_attention");
         waiting.borrow_and_update();
         map.set_reported("a", "needs_attention", failed.clone());

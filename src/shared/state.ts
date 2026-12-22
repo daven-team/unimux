@@ -254,7 +254,9 @@ export function restoreTab(s: AppState, projectId: string, archivedId: string): 
   return mapProject(s, projectId, (p) => {
     const archived = p.archive.find((t) => t.id === archivedId);
     if (!archived) return p;
-    const { closedAt: _closedAt, ...tab } = archived;
+    const { closedAt: _closedAt, ...rest } = archived;
+    // Who opens a grid again starts its cells, also one that "Stop all agents" had held back.
+    const tab = { ...rest, cells: rest.cells.map(({ heldBack: _heldBack, ...cell }) => cell) };
     return { ...p, tabs: [...p.tabs, tab], activeTabId: tab.id, archive: p.archive.filter((t) => t.id !== archivedId) };
   });
 }

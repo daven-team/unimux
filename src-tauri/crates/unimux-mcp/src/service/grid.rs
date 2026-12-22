@@ -850,21 +850,85 @@ impl AutomationService {
 
     /// 1.3.0: an agent started these agent cells (create_grid, or a grid it restored).
     pub fn note_agent_started(&self, cells: Vec<String>) {
-        self.book.lock().agent_started.extend(cells);
+        self.set_held_back(&cells, false);
+        for cell in cells {
+            let running = self.runs(&cell);
+            let mut book = self.book.lock();
+            // The window may have started the cells of a restored grid already.
+            if !(running && book.started_at.contains_key(&cell)) {
+                book.unstarted.insert(cell.clone());
+            }
+            book.agent_started.insert(cell);
+        }
     }
 
     /// 1.3.0: the cells an agent started in this run of the app whose agent still runs, in the order of the grids.
     pub fn agent_started_cells(&self) -> Vec<String> {
         let started = self.book.lock().agent_started.clone();
+        self.open_cells(|c| started.contains(c) && self.runs(c))
+    }
+
+    /// 1.3.0: the cells an agent made in this run of the app whose terminal did not start yet, in the order of the grids.
+    pub fn agent_unstarted_cells(&self) -> Vec<String> {
+        let unstarted = self.book.lock().unstarted.clone();
+        self.open_cells(|c| unstarted.contains(c) && !self.runs(c))
+    }
+
+    fn open_cells(&self, wanted: impl Fn(&str) -> bool) -> Vec<String> {
         let state = self.state.get();
         let grids = list(&state, "projects").iter().flat_map(|p| list(p, "tabs"));
         let cells = grids.flat_map(|t| list(t, "cells")).map(id);
-        cells.filter(|c| started.contains(*c) && self.runs(c)).map(str::to_string).collect()
+        cells.filter(|c| wanted(c)).map(str::to_string).collect()
+    }
+
+    /// 1.3.0: "Stop all agents" for the cells of [`Self::agent_unstarted_cells`]: none of them starts by itself any more, and a
+    /// start on its way ends. The cells keep that in the saved state, for the next start of unimux. How many.
+    pub fn hold_back_unstarted_cells(&self) -> BoxFuture<'static, usize> {
+        let cells = self.agent_unstarted_cells();
+        // First: a start that begins now sees it.
+        self.set_held_back(&cells, true);
+        {
+            let mut book = self.book.lock();
+            for cell in &cells {
+                book.unstarted.remove(cell);
+            }
+        }
+        self.stop_these(cells)
+    }
+
+    /// The user stopped the cell before its terminal started, and did not start it since.
+    pub fn is_held_back(&self, cell: &str) -> bool {
+        model::is_held_back(&self.state.get(), cell)
+    }
+
+    /// Not under the lock of the book: the hooks of the state may need it.
+    pub(super) fn set_held_back(&self, cells: &[String], on: bool) {
+        let state = self.state.get();
+        let changed: Vec<&String> = cells.iter().filter(|c| model::is_held_back(&state, c) != on).collect();
+        if changed.is_empty() {
+            return;
+        }
+        let _ = self.edit(false, |s| {
+            for cell in changed {
+                model::update_cell(s, cell, &[(model::HELD_BACK, on.then(|| json!(true)))]);
+            }
+            Ok(())
+        });
     }
 
     /// 1.3.0: stops them; the cells stay in their grids. How many it stopped.
     pub fn stop_agent_started_cells(&self) -> BoxFuture<'static, usize> {
         let cells = self.agent_started_cells();
+        {
+            let mut book = self.book.lock();
+            for cell in &cells {
+                book.unstarted.remove(cell);
+            }
+        }
+        self.stop_these(cells)
+    }
+
+    fn stop_these(&self, cells: Vec<String>) -> BoxFuture<'static, usize> {
         let count = cells.len();
         let stop = if cells.is_empty() { None } else { self.deps.stop_cells(cells) };
         Box::pin(async move {

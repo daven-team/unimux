@@ -161,7 +161,13 @@ function startOnce(cellId: string, beforeSpawn?: (cellId: string) => void, fromV
   }
   beforeSpawn?.(cellId);
   const cell = findCell(getS(), cellId)?.cell;
-  return spawnCell(cellId, cell?.session ? 'resume' : 'new');
+  return spawnCell(cellId, cell?.session ? 'resume' : 'new', { byItself: true });
+}
+
+/** "Stop all agents" ended the cell, maybe before it started: from now on only the user starts it. */
+export function cellStopped(cellId: string): void {
+  started.add(cellId);
+  terminals.ended(cellId, 0);
 }
 
 /** Cells the background loader found it cannot start (missing worktree folder): they start, and report it, once opened. */
@@ -217,8 +223,11 @@ function presizeForLayout(cellId: string): void {
   if (box) terminals.presize(cellId, box.width, box.height);
 }
 
-/** `withTasks` (1.1.4): the user asked for this start; a resumed agent with an MCP role is told about its open tasks. */
-export async function spawnCell(cellId: string, mode: 'new' | 'resume', opts: { withTasks?: boolean } = {}): Promise<void> {
+/**
+ * `withTasks` (1.1.4): the user asked for this start; a resumed agent with an MCP role is told about its open tasks.
+ * `byItself` (1.3.0): the user did not ask for it.
+ */
+export async function spawnCell(cellId: string, mode: 'new' | 'resume', opts: { withTasks?: boolean; byItself?: boolean } = {}): Promise<void> {
   const found = findCell(getS(), cellId);
   if (!found) return;
   const { project, cell } = found;
@@ -266,6 +275,7 @@ export async function spawnCell(cellId: string, mode: 'new' | 'resume', opts: { 
       startupPrompt: profile.cli !== 'shell' && (mode === 'new' || !cell.session?.confirmed) ? cell.startupPrompt : undefined,
       ...(opts.withTasks && cell.role ? { resumeWithTasks: true } : {}),
       agentRef: cell.agentRef,
+      ...(opts.byItself ? { byItself: true } : {}),
     });
   } catch (error) {
     // The call itself failed (main threw): the cell says so instead of staying blank.
@@ -273,6 +283,11 @@ export async function spawnCell(cellId: string, mode: 'new' | 'resume', opts: { 
   }
   // Without a new pty no reset frame comes: the terminal must not keep ignoring the cell's output.
   terminals.spawnAnswered(cellId, spawnStartsPty(r));
+  // Its prompt stays for the start the user may ask for.
+  if (r.ok && r.stopped) {
+    if (terminals.status(cellId) !== 'exited') terminals.ended(cellId, 0);
+    return;
+  }
   // 1.3.0: a provider beyond Claude and Codex started without the prompt: it waits in the cell's prompt queue instead.
   // The instructions of its agent wait there too; a copy the last start left is not doubled.
   const queued = r.ok && r.promptViaQueue ? r.queuedPrompt ?? cell.startupPrompt : undefined;
@@ -322,7 +337,7 @@ export function resumeBlockedCells(): void {
     if (!found) { unhold(cellId); continue; }
     if (!profileAvailable(getProfile(getS(), found.cell.profileId), getUi().cliStatus)) continue;
     unhold(cellId);
-    void spawnCell(cellId, found.cell.session ? 'resume' : 'new');
+    void spawnCell(cellId, found.cell.session ? 'resume' : 'new', { byItself: true });
   }
 }
 
