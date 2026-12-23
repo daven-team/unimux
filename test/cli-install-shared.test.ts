@@ -254,15 +254,13 @@ describe('real PowerShell: the vendor script must never swallow the end marker',
       const typed = (path: string) => typedInstallCommand(childPowerShell(iexOf(path)), 'powershell');
       const outcome = (path: string) => parseInstallMarker(run(exe, ['-NoProfile', '-NonInteractive', '-Command', typed(path)]));
 
-      it('reports failure (1) for Write-Error with Stop, an exit 1 and a throw', () => {
-        expect(outcome(scripts.stopWriteError)).toBe(1);
-        expect(outcome(scripts.stopExit)).toBe(1);
-        expect(outcome(scripts.thrown)).toBe(1);
+      // One script per test: every outcome starts two PowerShells, and three in a row outran the timeout on a busy machine.
+      it.each([['Write-Error with Stop', 'stopWriteError'], ['an exit 1', 'stopExit'], ['a throw', 'thrown']] as const)('reports failure (1) for %s', (_what, name) => {
+        expect(outcome(scripts[name])).toBe(1);
       });
 
-      it('reports success (0) for a script that succeeds', () => {
-        expect(outcome(scripts.ok)).toBe(0);
-        expect(outcome(scripts.okExit0)).toBe(0);
+      it.each([['ends', 'ok'], ['exits with 0', 'okExit0']] as const)('reports success (0) for a script that %s', (_what, name) => {
+        expect(outcome(scripts[name])).toBe(0);
       });
     });
   }
@@ -272,12 +270,10 @@ describe('real PowerShell: the vendor script must never swallow the end marker',
     expect(parseInstallMarker(run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', bare]))).toBeNull();
   });
 
-  it.skipIf(process.platform !== 'win32')('works from the real cmd.exe too (child PowerShell, && / || marker)', () => {
+  it.skipIf(process.platform !== 'win32').each([['stopWriteError', 1], ['thrown', 1], ['ok', 0]] as const)('works from the real cmd.exe too (child PowerShell, && / || marker): %s ends with %i', (name, code) => {
     const typed = (path: string) => typedInstallCommand(childPowerShell(iexOf(path)), 'cmd');
     // verbatim, like the interactive cmd.exe sees the typed line (node would re-escape the inner quotes)
     const outcome = (path: string) => parseInstallMarker(spawnSync('cmd.exe', ['/d', '/s', '/c', `"${typed(path)}"`], { encoding: 'utf8', windowsHide: true, windowsVerbatimArguments: true, timeout: 60_000, stdio: ['ignore', 'pipe', 'pipe'] }).stdout ?? '');
-    expect(outcome(scripts.stopWriteError)).toBe(1);
-    expect(outcome(scripts.thrown)).toBe(1);
-    expect(outcome(scripts.ok)).toBe(0);
+    expect(outcome(scripts[name])).toBe(code);
   });
 });

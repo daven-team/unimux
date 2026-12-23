@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyEvents, applyPage, createThreadModel, MAX_HELD_ITEMS, rowsOf, trimToTail } from '../src/renderer/src/agent/threadModel';
 import type { ThreadEvent } from '../src/shared/chatEvents';
+import { cpuTimer } from './helpers/cpu';
 
 const turn = 't1:1';
 const msg = (id: string, text: string, endedAt: number | null = null) => ({ id, turnId: turn, startedAt: 1, endedAt, kind: 'agentMessage' as const, text });
@@ -89,10 +90,10 @@ describe('thread model', () => {
       { type: 'itemStarted', item: msg('a1', '') },
       { type: 'textDelta', itemId: 'a1', text: `${same}b` },
     ], vis);
-    const start = performance.now();
+    const cpuUsed = cpuTimer();
     const m = applyEvents(held, [{ type: 'itemStarted', item: msg('a1', `${same.slice(1)}c`) }], vis);
     // One pass takes a few ms; a comparison from every place took seconds.
-    expect(performance.now() - start).toBeLessThan(500);
+    expect(cpuUsed()).toBeLessThan(500);
     expect((m.entries.get('a1') as { item: { text: string } }).item.text).toBe(`${same}b\n\n[...]\n\n${same.slice(1)}c`);
   });
 

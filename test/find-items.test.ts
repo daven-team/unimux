@@ -5,6 +5,7 @@ import type { FindOptions } from '../src/shared/findText';
 import { decideShortcut, type DispatchContext } from '../src/shared/shortcutDispatch';
 import { resolveShortcuts } from '../src/shared/shortcuts';
 import { parseDelimited, TABLE_VIEW_ROWS } from '../src/shared/csv';
+import { cpuTimer } from './helpers/cpu';
 
 const opts = (query: string, extra: Partial<FindOptions> = {}): FindOptions => ({ query, caseSensitive: false, wholeWord: false, regexp: false, ...extra });
 
@@ -46,9 +47,9 @@ describe('find over lines and cells', () => {
     const columns = 4;
     const cells: string[] = [];
     for (let r = 0; r < 50_000; r++) for (let c = 0; c < columns; c++) cells.push(r === 39_999 && c === 2 ? 'needle-xyz' : `row ${r} col ${c}`);
-    const started = performance.now();
+    const cpuUsed = cpuTimer();
     const found = findInItems(joinItems(cells), opts('needle-xyz'), DATA_FIND_LIMIT);
-    expect(performance.now() - started).toBeLessThan(1500);
+    expect(cpuUsed()).toBeLessThan(1500);
     expect(found.matches).toEqual([{ item: 39_999 * columns + 2, from: 0, to: 10 }]);
     // Counted over the whole data, far beyond the editor's 1000.
     const all = findInItems(joinItems(cells), opts('row'), DATA_FIND_LIMIT);

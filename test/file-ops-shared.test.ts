@@ -4,6 +4,7 @@ import {
   retargetDocuments, retargetPath, retargetPathSet, summarizeNames, tabsToClose, topLevelPaths, validateEntryName, validPathList, MAX_OP_PATHS, MAX_OP_PATH_LENGTH, type DocumentLike,
 } from '../src/shared/fileOps';
 import { revealScroll, scrollEdges, stepScroll, wheelScroll } from '../src/shared/tabStrip';
+import { cpuTimer } from './helpers/cpu';
 
 const doc = (path: string, extra: Record<string, unknown> = {}): DocumentLike & Record<string, unknown> =>
   ({ id: documentId('p', path), projectId: 'p', relativePath: path, name: path.split('/').pop()!, text: 'draft', ...extra });
@@ -193,9 +194,9 @@ describe('bounded input helpers', () => {
   it('topLevelPaths is linear and keeps the order', () => {
     expect(topLevelPaths(['a-b', 'a', 'a/c', 'a-b/d', 'z/y', 'z'])).toEqual(['a-b', 'a', 'z']);
     const many = Array.from({ length: 50000 }, (_, i) => `d${i % 100}/f${i}`);
-    const started = Date.now();
+    const cpuUsed = cpuTimer();
     expect(topLevelPaths(many)).toHaveLength(50000);
-    expect(Date.now() - started).toBeLessThan(1000);
+    expect(cpuUsed()).toBeLessThan(1000);
   });
   it('validates path lists', () => {
     expect(validPathList(['a'])).toBe(true);

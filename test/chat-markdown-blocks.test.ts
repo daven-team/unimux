@@ -2,6 +2,7 @@ import { marked } from 'marked';
 import { describe, expect, it, vi } from 'vitest';
 import { chartSource, createBlockRenderer, createBlockSplitter, splitMarkdownBlocks } from '../src/renderer/src/agent/markdownBlocks';
 import { closeEmphasis } from '../src/renderer/src/agent/openEmphasis';
+import { cpuTimer } from './helpers/cpu';
 
 describe('markdown blocks', () => {
   it('marks only the trailing block of a streaming message open', () => {
@@ -105,9 +106,9 @@ describe('closeEmphasis', () => {
     for (let n = 1; ticks.length < length; n++) ticks += `${'`'.repeat(n)} `;
     const texts = [filled('h'), filled(']'), filled(']('), filled('https://'), filled('*a _b ~~c '), filled('a**b '), filled('`'), filled('` `` '), ticks, filled('* '), filled(' '), filled('*'), filled('- *a\n')];
     for (const text of texts) {
-      const started = performance.now();
+      const cpuUsed = cpuTimer();
       closeEmphasis(`**x ${text}y`);
-      expect(performance.now() - started, JSON.stringify(text.slice(0, 12))).toBeLessThan(200);
+      expect(cpuUsed(), JSON.stringify(text.slice(0, 12))).toBeLessThan(200);
     }
   });
 

@@ -3,6 +3,7 @@ import {
   CodexThreads,
 } from '../src/shared/codexHooks';
 import { FailureScanner, normalizeOutput } from '../src/shared/outputFailure';
+import { cpuTimer } from './helpers/cpu';
 
 const A = '3f2b8c1e-0d4a-4b7e-9c11-2a5d6e7f8091';
 const B = '0198aa11-2222-7333-8444-555566667777';
@@ -122,11 +123,11 @@ describe('failure line of Codex output', () => {
   });
 
   it('is cheap on hostile input', () => {
-    const started = Date.now();
+    const cpuUsed = cpuTimer();
     const s = new FailureScanner();
     expect(s.feed('\x1b['.repeat(100_000) + 'x'.repeat(5_000_000))).toBeNull();
     expect(s.feed('\r\n'.repeat(200_000))).toBeNull();
     expect(normalizeOutput('a\x1b]0;title\x07 b\x1b[?25l')).toBe('ab');
-    expect(Date.now() - started).toBeLessThan(3000);
+    expect(cpuUsed()).toBeLessThan(3000);
   });
 });

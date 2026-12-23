@@ -3,6 +3,7 @@ import type { ProjectDirectory, ProjectFileEntry } from '../src/shared/types';
 import {
   flattenTree, inIgnoredFolder, indentFor, indentGuides, INDENT, scrollToShow, scrollTopForPinned, shownFolders, stabilizeRows, stickyIndent, stickyRows, TWISTIE, visibleRange, type TreeRow,
 } from '../src/shared/treeRows';
+import { cpuTimer } from './helpers/cpu';
 
 const dir = (path: string): ProjectFileEntry => ({ name: path.split('/').pop()!, path, kind: 'directory' });
 const file = (path: string): ProjectFileEntry => ({ name: path.split('/').pop()!, path, kind: 'file' });
@@ -54,10 +55,10 @@ describe('flattenTree', () => {
       big[path] = ok(...entries);
     };
     make('', 0);
-    const start = performance.now();
+    const cpuUsed = cpuTimer();
     const rows = flattenTree((p) => big[p], open);
     expect(rows.length).toBeGreaterThan(50000);
-    expect(performance.now() - start).toBeLessThan(500);
+    expect(cpuUsed()).toBeLessThan(500);
   });
 });
 
