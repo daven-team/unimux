@@ -999,7 +999,10 @@ export const SURFACES = [
         for (const id of ['tasks', 'messages', 'agents', 'activity']) {
           panel.querySelector('[data-testid="team-tab-' + id + '"]').click();
           await frames();
-          if (panel.scrollWidth > panel.clientWidth + 1) out.push('the view ' + id + ' is wider than the panel');
+          // The views have scroll boxes of their own, which hide what is too wide from the panel.
+          for (const box of [panel, ...panel.querySelectorAll('.team-body, .team-list-col, .team-detail-col, .team-scroll')]) {
+            if (box.scrollWidth > box.clientWidth + 1) out.push('the view ' + id + ' is wider than its box: ' + box.className);
+          }
           out.push(...cutOff(panel).map((line) => id + ': ' + line));
         }
         panel.querySelector(${js(tid('team-tab-agents'))}).click();

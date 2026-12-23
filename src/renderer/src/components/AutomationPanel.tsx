@@ -292,7 +292,7 @@ export function AutomationPanel() {
         <option value="">{tr('Wszyscy agenci')}</option>
         {agents.map((a) => <option key={a.cell.id} value={a.cell.id}>{a.name} · {a.grid.name}</option>)}
       </Select>}
-      {tab === 'tasks' && project && <Button testId="team-new-task" icon="plus" aria-expanded={composing} disabled={!agents.some((a) => a.cell.role)} onClick={() => setComposing((v) => !v)}>{tr('Nowe zadanie')}</Button>}
+      {tab === 'tasks' && project && <Button testId="team-new-task" className="team-new" icon="plus" aria-expanded={composing} disabled={!agents.some((a) => a.cell.role)} onClick={() => setComposing((v) => !v)}>{tr('Nowe zadanie')}</Button>}
       <IconButton icon={automation.paused ? 'play' : 'pause'} label={tr(automation.paused ? 'Wznów automatyzację' : 'Wstrzymaj automatyzację')} pressed={automation.paused} disabled={busy}
         onClick={() => void run('set_paused', { paused: !automation.paused })} />
       <IconButton icon="close" label={tr('Zamknij')} onClick={() => setUi({ automationOpen: false })} />

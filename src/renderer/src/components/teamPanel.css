@@ -37,9 +37,9 @@
 
 /* ── list and detail ────────────────────────────────────────────────────── */
 .team-body { display: grid; flex: 1; grid-template-columns: minmax(260px, 40%) minmax(0, 1fr); min-height: 0; }
-.team-list-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--border-subtle); }
+.team-list-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--border-subtle); overflow-y: auto; }
 .team-detail-col { min-width: 0; min-height: 0; overflow-y: auto; }
-.team-list { flex: 1; min-height: 0; padding: var(--space-2) var(--space-3) var(--space-4); overflow-y: auto; }
+.team-list { flex: 1 0 auto; padding: var(--space-2) var(--space-3) var(--space-4); }
 .team-scroll { flex: 1; min-height: 0; padding: var(--space-3) var(--space-3) var(--space-5); overflow-y: auto; }
 .ui-empty-state.panel-empty.team-empty { padding-top: var(--space-6); }
 .team-note { color: var(--text-secondary); font-size: var(--text-xs); }
@@ -118,6 +118,7 @@
 .team-thread { display: flex; flex-direction: column; overflow: hidden; }
 .team-thread-head { display: flex; flex: none; align-items: center; gap: var(--space-4); min-height: var(--panel-head-h); padding: 0 var(--space-4) 0 var(--space-5); border-bottom: 1px solid var(--border-subtle); }
 .team-thread-head strong { min-width: 0; color: var(--text-primary); font-weight: var(--weight-semibold); }
+.team-thread-head > .team-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .team-messages { display: flex; flex: 1; flex-direction: column; gap: var(--space-3); min-height: 0; padding: var(--space-4) var(--space-5); overflow-y: auto; }
 .team-msg {
   position: relative; display: flex; flex-direction: column; gap: var(--space-1); max-width: min(760px, 92%); padding: var(--space-3) var(--space-4);
@@ -134,8 +135,9 @@
   border-radius: var(--radius-sm); background: var(--surface-field); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease-standard);
 }
 .team-msg:hover .team-msg-actions, .team-msg-actions:focus-within { opacity: 1; pointer-events: auto; }
-.team-reply { display: flex; flex: none; align-items: flex-end; gap: var(--space-3); padding: var(--space-4) var(--space-4) var(--space-4) var(--space-5); border-top: 1px solid var(--border-subtle); }
-.team-reply-text { flex: 1; min-width: 0; }
+.team-reply { display: flex; flex: none; flex-wrap: wrap; align-items: flex-end; justify-content: flex-end; gap: var(--space-3); padding: var(--space-4) var(--space-4) var(--space-4) var(--space-5); border-top: 1px solid var(--border-subtle); }
+.team-reply-text { flex: 1 1 120px; min-width: 0; }
+.team-reply-text::placeholder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ── agents ─────────────────────────────────────────────────────────────── */
 /* The rows share the list's columns (subgrid), so the costs, the states, the MCP badges and the role menus line up whatever
@@ -146,7 +148,7 @@
 .team-agent .ui-item-description { font-size: var(--text-xs); }
 .team-agent .ui-item-meta { display: grid; grid-template-columns: auto minmax(120px, auto) 56px; column-gap: var(--space-4); justify-content: end; }
 .team-agent .usage-cell-cost { grid-column: 1; }
-.team-agent > .ui-item-actions { justify-content: flex-end; gap: var(--space-3); opacity: 1; }
+.team-agent > .ui-item-actions { flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); opacity: 1; }
 .team-agent .role-select { min-width: 118px; }
 .team-agent-open { margin-left: var(--space-3); }
 .team-agent-run { display: inline-flex; grid-column: 2; align-items: center; justify-self: end; gap: var(--space-3); }
@@ -183,10 +185,38 @@
 .team-reassign { display: inline-flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .ui-select.team-reassign-agent { max-width: 190px; min-height: var(--control-h-sm); font-size: var(--text-sm); }
 
-/* A narrow panel (a small window): the detail goes under the list (the tabs in the head scroll). */
+/* ── a narrow panel (a small window) ────────────────────────────────────── */
+/* The tabs get a line of their own under the rest of the head (`contents`: the actions wrap with the title). */
+@container (max-width: 880px) {
+  .ui-panel-header.team-head { flex-wrap: wrap; row-gap: 0; padding-top: var(--space-2); }
+  .team-head > .ui-panel-header__actions { display: contents; }
+  .team-head > .ui-panel-header__actions > .ui-badge { min-width: 0; }
+  .ui-tabs.team-tabs { order: 2; flex: 1 0 100%; }
+}
+/* The controls of an agent go under its name and its state. */
+@container (max-width: 700px) {
+  .ui-panel-list.team-agents { grid-template-columns: var(--icon-lg) minmax(0, 1fr) auto; }
+  .team-agent > .ui-item-actions { grid-column: 2 / -1; justify-content: flex-start; }
+}
+/* The detail goes under the list; in a low window both keep room for a few rows and the body scrolls, and the notes give way. */
 @container (max-width: 640px) {
-  .team-body { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); grid-template-columns: 1fr; }
+  .team-body { flex: 1 1 84px; grid-template-rows: minmax(120px, 1fr) minmax(120px, 1fr); grid-template-columns: 1fr; min-height: 40px; overflow-y: auto; }
   .team-list-col { border-right: 0; border-bottom: 1px solid var(--border-subtle); }
+  .team-notice { flex: 0 100 auto; min-height: 36px; overflow-y: auto; }
+  .team-stuck-list { max-height: none; }
+}
+/* The filter and "Nowe zadanie" under the title, the state of an agent under its name, a detail of the activity under its event. */
+@container (max-width: 520px) {
+  .team-head > .ui-panel-header__actions::before { content: ''; order: 1; flex: 0 0 100%; }
+  .ui-select.team-filter { order: 1; flex: 1 1 0; max-width: none; }
+  .ui-button.team-new { order: 1; }
+  .ui-panel-list.team-agents { grid-template-columns: var(--icon-lg) minmax(0, 1fr); }
+  .team-agent .ui-item-meta { grid-column: 2; justify-content: start; }
+  .team-event { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .team-event-detail { grid-column: 1 / -1; }
+  .team-thread { overflow-y: auto; }
+  .team-thread-head { flex-wrap: wrap; }
+  .team-messages { flex: 1 0 auto; min-height: 60px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

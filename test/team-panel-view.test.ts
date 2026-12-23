@@ -224,6 +224,24 @@ describe('AutomationPanel', () => {
     } finally { style.remove(); }
   });
 
+  it('has a narrow layout that keeps every control inside the panel', () => {
+    // jsdom has no layout: the rules that were measured in a browser at panels from 320 px on, in Polish, German and French.
+    const css = readFileSync('src/renderer/src/components/teamPanel.css', 'utf8');
+    const narrow = Object.fromEntries(css.split('@container (max-width: ').slice(1).map((part) => [parseInt(part, 10), part.slice(0, part.indexOf('\n}'))]));
+    const rule = (width: number, selector: string) => narrow[width]?.split('\n').find((line) => line.trim().startsWith(`${selector} {`)) ?? '';
+    // The head wraps, with the tabs on a line of their own; the filter and "Nowe zadanie" follow later.
+    expect(rule(880, '.ui-panel-header.team-head')).toContain('flex-wrap: wrap');
+    expect(rule(880, '.team-head > .ui-panel-header__actions')).toContain('display: contents');
+    expect(rule(880, '.ui-tabs.team-tabs')).toContain('flex: 1 0 100%');
+    expect(rule(520, '.ui-button.team-new')).toContain('order: 1');
+    // The controls of an agent stand under its name, and a wide row of them wraps.
+    expect(rule(700, '.team-agent > .ui-item-actions')).toContain('grid-column: 2 / -1');
+    expect(css).toMatch(/\n\.team-agent > \.ui-item-actions \{ flex-wrap: wrap;/);
+    // In a low window the list, the form of a new task and the detail scroll.
+    expect(rule(640, '.team-body')).toContain('overflow-y: auto');
+    expect(css).toMatch(/\n\.team-list-col \{[^}]*overflow-y: auto/);
+  });
+
   it('names an Agent mode thread in the activity by its title', async () => {
     const { change } = threadsOf({ t1: { title: 'Fix the login', provider: 'claude', agentRef: 'builtin:claude', archived: true } });
     const event = (id: string, cellId: string) => ({ id, projectId: 'p', action: 'app_ok', detail: 'ssh addHost: web', cellId, createdAt: now });
