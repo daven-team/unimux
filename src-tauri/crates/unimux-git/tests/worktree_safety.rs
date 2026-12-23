@@ -114,6 +114,25 @@ fn a_fresh_worktree_is_clean_removed_without_force_its_branch_deleted_with_d() {
     });
 }
 
+/// Whoever asks may be gone by the time Git is done, so it knows the place before there is anything.
+#[test]
+fn the_place_of_a_worktree_is_told_before_git_makes_it() {
+    let lab = Lab::new();
+    let repo = lab.repo();
+    let git = lab.git();
+    rt().block_on(async {
+        let mut told = None;
+        let hear = |wt: &Worktree| told = Some((wt.clone(), Path::new(&wt.path).exists(), lab.branch_exists(&repo, &wt.branch)));
+        let wt = git.create_chosen_worktree(&s(&repo), "told", hear).await.unwrap();
+        assert_eq!(told, Some((wt.clone(), false, false)));
+        assert!(Path::new(&wt.path).exists());
+
+        // A quit before Git began leaves only the place: there is nothing to keep.
+        let never = Worktree { path: s(&lab.dir.join("proj-wt-never")), branch: "mc/never".into(), adopted: None };
+        assert_eq!(git.remove_worktree(&s(&repo), &never, true, None).await, WorktreeRemoveResult::Ok);
+    });
+}
+
 #[test]
 fn collisions_with_a_folder_or_a_branch_get_a_number() {
     let lab = Lab::new();

@@ -694,13 +694,26 @@ impl Git {
     /// `createWorktree(projectPath, name)`: `<parent>/<repo>-wt-<slug>` on the new branch `mc/<slug>` from HEAD; a taken
     /// folder or branch moves on to `<slug>-2` ... `<slug>-99`.
     pub async fn create_worktree(&self, project_path: &str, name: &str) -> Result<Worktree, String> {
+        self.create_chosen_worktree(project_path, name, |_| ()).await
+    }
+
+    /// [`Git::create_worktree`] whose caller hears where the worktree will be before anything is made.
+    pub async fn create_chosen_worktree(
+        &self,
+        project_path: &str,
+        name: &str,
+        chosen: impl FnOnce(&Worktree) + Send,
+    ) -> Result<Worktree, String> {
         for i in 1..100 {
             let (path, branch) = candidate(project_path, name, i);
             if Path::new(&path).exists() || !self.branch_tip(project_path, &branch).await.is_empty() {
                 continue;
             }
-            self.wt_write(project_path, &["worktree", "add", "-b", &branch, &path, "HEAD"]).await.map_err(|e| e.text())?;
-            return Ok(Worktree { path, branch, adopted: None });
+            let worktree = Worktree { path, branch, adopted: None };
+            chosen(&worktree);
+            let add = ["worktree", "add", "-b", &worktree.branch, &worktree.path, "HEAD"];
+            self.wt_write(project_path, &add).await.map_err(|e| e.text())?;
+            return Ok(worktree);
         }
         Err(NO_FREE_NAME.into())
     }

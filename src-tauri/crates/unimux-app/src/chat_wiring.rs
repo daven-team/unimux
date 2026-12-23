@@ -21,11 +21,12 @@ use unimux_chat::acp::signin;
 use unimux_chat::claude::approval::not_running;
 use unimux_chat::{
     AgentLaunchSpec, AgentModeSettings, AutomationOrigin, ChatDeps, ChatService, FolderTrust, McpGrant, SessionClaims,
-    TRUST_FILE, ThreadId, TrustPlaces, WorktreeRef, WorktreeRemoval,
+    TRUST_FILE, ThreadId, TrustPlaces, WorktreeChosen, WorktreeRef, WorktreeRemoval,
 };
 use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;
 use unimux_core::usage::{UsageObservation, UsageSink};
+use unimux_git::Worktree;
 use unimux_mcp::approval::{ApprovalBridge, thread_key};
 use unimux_mcp::catalog::{McpClientKind, TokenPurpose};
 use unimux_providers::blocklist::BlockEntry;
@@ -429,12 +430,19 @@ impl ChatDeps for AppChatDeps {
         )
     }
 
-    fn create_worktree(&self, root: &Path, name: &str) -> BoxFuture<'static, Result<WorktreeRef, String>> {
+    fn create_worktree(
+        &self,
+        root: &Path,
+        name: &str,
+        chosen: WorktreeChosen,
+    ) -> BoxFuture<'static, Result<WorktreeRef, String>> {
         let (ctx, root, name) = (self.ctx.clone(), root.to_string_lossy().into_owned(), name.to_string());
         async move {
             let ctx = ctx.upgrade().ok_or("the app is closing")?;
-            let worktree = crate::commands::git::create_worktree(&ctx, &root, &name).await?;
-            Ok(WorktreeRef { path: worktree.path, branch: worktree.branch })
+            let of = |wt: &Worktree| WorktreeRef { path: wt.path.clone(), branch: wt.branch.clone() };
+            let git = crate::commands::git::engine(&ctx);
+            let worktree = git.create_chosen_worktree(&root, &name, |wt| chosen(&of(wt))).await?;
+            Ok(of(&worktree))
         }
         .boxed()
     }

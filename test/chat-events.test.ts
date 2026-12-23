@@ -12,7 +12,7 @@ describe('chat event mirror', () => {
   });
   it('covers every event type', () => {
     expect(new Set(fixture.map((e) => e.type))).toEqual(new Set(THREAD_EVENT_TYPES));
-    expect(THREAD_EVENT_TYPES).toHaveLength(17);
+    expect(THREAD_EVENT_TYPES).toHaveLength(18);
   });
   it('rejects unknown types and missing fields', () => {
     expect(isThreadEvent({ type: 'bogus' })).toBe(false);

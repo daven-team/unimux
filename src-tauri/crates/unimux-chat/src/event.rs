@@ -80,6 +80,11 @@ pub enum ThreadEvent {
     QueueChanged {
         items: Vec<QueuedMessage>,
     },
+    /// The message whose session starts first, which the queue does not have; `None` once its turn began, it went back into the
+    /// queue or was refused. Never in the log.
+    Starting {
+        message: Option<QueuedMessage>,
+    },
     TitleChanged {
         title: String,
         source: TitleSource,
@@ -112,6 +117,7 @@ impl ThreadEvent {
             ThreadEvent::Limits { .. } => "limits",
             ThreadEvent::TurnEnded { .. } => "turnEnded",
             ThreadEvent::QueueChanged { .. } => "queueChanged",
+            ThreadEvent::Starting { .. } => "starting",
             ThreadEvent::TitleChanged { .. } => "titleChanged",
             ThreadEvent::Notice { .. } => "notice",
             ThreadEvent::SessionEnded { .. } => "sessionEnded",
@@ -121,6 +127,11 @@ impl ThreadEvent {
     /// Streaming deltas (`textDelta`, `reasoningDelta`, `itemDelta`): sent on the wire, never persisted.
     pub fn is_delta(&self) -> bool {
         matches!(self, ThreadEvent::TextDelta { .. } | ThreadEvent::ReasoningDelta { .. } | ThreadEvent::ItemDelta { .. })
+    }
+
+    /// Whether the log keeps it.
+    pub fn is_persisted(&self) -> bool {
+        !self.is_delta() && !matches!(self, ThreadEvent::Starting { .. })
     }
 }
 
@@ -420,7 +431,7 @@ mod tests {
         let events: Vec<ThreadEvent> = serde_json::from_value(original.clone()).unwrap();
         assert_eq!(serde_json::to_value(&events).unwrap(), original);
         let types: std::collections::BTreeSet<_> = events.iter().map(ThreadEvent::type_name).collect();
-        assert_eq!(types.len(), 17);
+        assert_eq!(types.len(), 18);
         let kinds: std::collections::BTreeSet<_> = events
             .iter()
             .filter_map(|e| match e {

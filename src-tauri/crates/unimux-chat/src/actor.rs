@@ -8,8 +8,9 @@
 //! `process-exited`. Events of a session the actor already stopped are dropped (each session start bumps a generation).
 //! An actor with no session, no turn, no queue and no open approval ends itself.
 //!
-//! The queue, and a message whose session is still starting, are on disk (`store/queue.rs`). What an earlier run of unimux
-//! left there waits (`parked`) until the user sends something; messages of automations go past it.
+//! The queue, and a message whose session is still starting, are on disk (`store/queue.rs`); the windows see that message as
+//! `starting` until its turn begins. What an earlier run of unimux left there waits (`parked`) until the user sends
+//! something; messages of automations go past it.
 //!
 //! Limits and gates (`policy.rs`): a session start checks the binary, the version gate and a live session slot; a crash
 //! mid-turn counts towards the crash loop (3 within 60 s: status `error`); a turn failing with kind `auth` stops the
@@ -22,6 +23,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use futures::FutureExt;
+use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
@@ -63,6 +65,10 @@ const SENT_IDS: usize = 32;
 
 pub(crate) type Reply<T> = oneshot::Sender<T>;
 
+/// Brings the archived thread of a message back, which may wait for Git: a part of the start, so the thread has the message by
+/// then, shows that it starts and can be stopped. An error refuses the start.
+pub(crate) type Before = BoxFuture<'static, Result<(), ChatError>>;
+
 /// What a thread actor is asked to do.
 pub(crate) enum Cmd {
     /// An event of the adapter of session `generation`.
@@ -76,6 +82,8 @@ pub(crate) enum Cmd {
         origin: TurnOrigin,
         /// It was refused before, and the thread said why.
         again: bool,
+        /// See [`Before`].
+        before: Option<Before>,
         reply: Reply<Result<(), ChatError>>,
     },
     /// A message of the user that went elsewhere: the thread only shows it.
@@ -90,6 +98,8 @@ pub(crate) enum Cmd {
     /// The user wants the queued message `id` to go out before the others, into the running turn when that is possible.
     SendQueued {
         id: String,
+        /// See [`Before`].
+        before: Option<Before>,
         reply: Reply<Result<(), ChatError>>,
     },
     /// Takes the queued messages that begin with `start` back when they would only wait for the next send.
@@ -200,6 +210,8 @@ pub(crate) struct TailSnapshot {
     pub standing: Vec<ThreadEvent>,
     /// The items still streaming, with their text so far.
     pub running: Vec<ChatItem>,
+    /// The message whose session starts first.
+    pub starting: Option<QueuedMessage>,
     /// The last `ChatWireBatch` that brings something from before this point.
     pub wire_seq: u64,
 }
@@ -407,7 +419,8 @@ impl EventSink for ActorSink {
 enum Phase {
     /// No process; the status to show (`idle`, `stopped` or `error`).
     Down(ThreadStatus),
-    /// The search for the provider's program, before the gates of a start.
+    /// What comes before the gates of a start: the worktree Git makes for the thread, then the search for the provider's
+    /// program.
     Searching {
         resume: bool,
     },
@@ -505,6 +518,10 @@ struct Actor {
     parked: HashSet<String>,
     /// A message that left the queue, or never was in it, and whose turn did not start yet: a quit or a crash must not lose it.
     held: Option<WaitingMessage>,
+    /// The windows show `held` as the message whose session starts.
+    shows_held: bool,
+    /// What the next start waits for first.
+    before: Option<Before>,
     /// The id of a message of an automation that has no answer yet. Not on disk: after a crash the automation sends it again.
     unanswered: Option<String>,
     /// The messages that went out and stay in the file of the queue, the newest last: the log on disk does not have them yet,
@@ -549,6 +566,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
     let (tx, rx) = mpsc::unbounded_channel();
     let indexed = shared.index.get(&thread);
     let is_branch = indexed.as_ref().is_some_and(|t| t.branch_from_item_id.is_some());
+    let archived = indexed.as_ref().is_some_and(|t| t.archived);
     let status = match indexed.map(|t| t.status) {
         Some(s @ (ThreadStatus::Idle | ThreadStatus::Stopped | ThreadStatus::Error)) => s,
         Some(_) => ThreadStatus::Stopped,
@@ -586,8 +604,8 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         last_turn: None,
         turn_seq,
         usage_count: None,
-        // The queue of an earlier run waits for the user.
-        pump: queue.is_empty(),
+        // The queue of an earlier run waits for the user, and nothing goes out of an archived thread by itself.
+        pump: queue.is_empty() && !archived,
         parked: queue.iter().map(|m| m.id.clone()).collect(),
         kept: VecDeque::new(),
         queue_on_disk: !queue.is_empty(),
@@ -595,6 +613,8 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         queue,
         queued_origins,
         held: None,
+        shows_held: false,
+        before: None,
         unanswered: None,
         sent_ids: VecDeque::new(),
         branch,
@@ -743,6 +763,7 @@ impl Actor {
             unflushed: self.log.unflushed(),
             standing,
             running: open.running(),
+            starting: self.held.as_ref().filter(|_| self.shows_held).map(|m| m.message.clone()),
             wire_seq: self.shared.wire.cut(),
         }
     }
@@ -760,8 +781,9 @@ impl Actor {
                     self.shared.diag(&self.thread, |d| d.dropped += 1);
                 }
             }
-            Cmd::Send { input, mode, origin, again, reply } => {
+            Cmd::Send { input, mode, origin, again, before, reply } => {
                 self.quiet = again;
+                self.note_before(before);
                 self.on_send(input, mode, origin, reply).await;
                 self.quiet = false;
             }
@@ -773,7 +795,10 @@ impl Actor {
                 self.set_queue(items);
                 let _ = reply.send(Ok(()));
             }
-            Cmd::SendQueued { id, reply } => self.on_send_queued(&id, reply).await,
+            Cmd::SendQueued { id, before, reply } => {
+                self.note_before(before);
+                self.on_send_queued(&id, reply).await;
+            }
             Cmd::Withdraw { start, reply } => {
                 let _ = reply.send(self.withdraw(&start));
             }
@@ -847,8 +872,8 @@ impl Actor {
         }
     }
 
-    /// Waits for `work` of a start, the search for the program or the start of the session, while the thread takes commands
-    /// ([`Actor::handle_while_starting`]). `Err` when a stop ended the start, which comes next then.
+    /// Waits for `work` of a start, the worktree, the search for the program or the start of the session, while the thread
+    /// takes commands ([`Actor::handle_while_starting`]). `Err` when a stop ended the start, which comes next then.
     ///
     /// What becomes of the messages is the same in both. An interrupt and the quit leave them in the queue, where they wait
     /// for the user. "Stop all agents", a close and the archive drop them. A terminal does not get the thread meanwhile.
@@ -877,7 +902,7 @@ impl Actor {
             return Ok(vars);
         }
         let before = self.phase;
-        self.phase = Phase::Searching { resume: thread.provider_session_id.is_some() && self.branch.is_none() };
+        self.phase = self.searching(thread);
         self.refresh_status();
         let vars = self.wait_in_start(search).await;
         self.phase = before;
@@ -899,7 +924,8 @@ impl Actor {
                     self.shared.diag(&self.thread, |d| d.dropped += 1);
                 }
             }
-            Cmd::Send { input, origin, reply, .. } => {
+            Cmd::Send { input, origin, before, reply, .. } => {
+                self.note_before(before);
                 self.shared.touch(&self.thread);
                 self.release_queue(origin);
                 self.enqueue(input, origin);
@@ -913,7 +939,8 @@ impl Actor {
                 self.set_queue(items);
                 let _ = reply.send(Ok(()));
             }
-            Cmd::SendQueued { id, reply } => {
+            Cmd::SendQueued { id, before, reply } => {
+                self.note_before(before);
                 self.release_queue(TurnOrigin::User);
                 self.move_to_front(&id);
                 let _ = reply.send(Ok(()));
@@ -1005,7 +1032,10 @@ impl Actor {
             self.queued_origins.remove(&message.id);
             self.held = Some(WaitingMessage { message, origin: automation_origin(origin) });
             self.save_queue();
+            self.show_held();
         }
+        // The list names the thread while it starts.
+        let named = self.name_after(&input.text);
         let prepared = match self.prepare_start().await {
             Ok(p) => p,
             Err(e) => {
@@ -1023,6 +1053,13 @@ impl Actor {
                     return;
                 }
                 self.take_back(queued);
+                if named {
+                    self.update_thread(|t| {
+                        if t.title_source == TitleSource::Auto {
+                            t.title.clear();
+                        }
+                    });
+                }
                 // The window asks the user; what an automation wanted to say has nobody to tell.
                 if origin != TurnOrigin::User && !self.quiet && is_about_folder(&e) {
                     self.notice(NoticeLevel::Error, e.key.as_deref().unwrap_or(&e.message));
@@ -1186,6 +1223,7 @@ impl Actor {
             if self.held.is_none() {
                 self.hold(&input, origin);
             }
+            self.show_held();
             let started = match self.prepare_start().await {
                 Ok(prepared) => self.run_start(prepared).await.is_ok(),
                 Err(e) => {
@@ -1206,6 +1244,7 @@ impl Actor {
         let may = self.shared.may_begin(&self.thread, origin, &input.text);
         if !may {
             self.held = None;
+            self.hide_held();
             self.save_queue();
         }
         may
@@ -1221,6 +1260,19 @@ impl Actor {
             if !self.pump_one().await {
                 break;
             }
+        }
+        // No start waited for it: the session of the archived thread lives already.
+        if let Some(before) = self.before.take()
+            && self.adapter.is_some()
+        {
+            tokio::spawn(before);
+        }
+    }
+
+    /// Keeps what brings the thread back for the start that comes; a start that runs has its own.
+    fn note_before(&mut self, before: Option<Before>) {
+        if self.before.is_none() {
+            self.before = before;
         }
     }
 
@@ -1253,19 +1305,56 @@ impl Actor {
         ChatError::new(code, message)
     }
 
-    /// Waits for the search for the binary, then passes the gates; their answer goes to `send` directly.
+    /// Waits for the folder of the thread and the search for the binary, then passes the gates; their answer goes to `send`
+    /// directly.
     async fn prepare_start(&mut self) -> Result<Prepared, ChatError> {
-        if self.shared.shutting_down.load(Ordering::SeqCst) {
-            return Err(closing());
-        }
-        let thread = self.shared.index.get(&self.thread).ok_or_else(|| unknown_thread(&self.thread))?;
-        let base_env = self.search_program(&thread).await?;
-        let prepared = self.pass_gates(base_env);
-        if prepared.is_err() {
-            // The search showed the thread as starting.
+        let prepared = self.get_ready().await;
+        if prepared.is_err() && !self.stop_waits() {
+            // The wait showed the thread as starting.
             self.refresh_status();
         }
         prepared
+    }
+
+    async fn get_ready(&mut self) -> Result<Prepared, ChatError> {
+        if self.shared.shutting_down.load(Ordering::SeqCst) {
+            return Err(closing());
+        }
+        self.wait_for_folder().await?;
+        let thread = self.shared.index.get(&self.thread).ok_or_else(|| unknown_thread(&self.thread))?;
+        let base_env = self.search_program(&thread).await?;
+        self.pass_gates(base_env)
+    }
+
+    /// Brings an archived thread back, and waits while Git makes the worktree the thread is to work in.
+    async fn wait_for_folder(&mut self) -> Result<(), ChatError> {
+        let before = self.before.take();
+        let thread = self.shared.index.get(&self.thread).ok_or_else(|| unknown_thread(&self.thread))?;
+        if before.is_none() && (thread.worktree_due.is_none() || thread.archived) {
+            return Ok(());
+        }
+        let phase = self.phase;
+        self.phase = self.searching(&thread);
+        self.refresh_status();
+        let shared = self.shared.clone();
+        let ready = async move {
+            if let Some(before) = before {
+                before.await?;
+            }
+            shared.make_due_worktree(&thread.id).await
+        };
+        let ready = self.wait_in_start(ready).await.flatten();
+        self.phase = phase;
+        if self.stop_waits() {
+            // Of the messages that came meanwhile: they wait for the user now.
+            self.before = None;
+            self.shared.hide_start(&self.thread);
+        }
+        ready
+    }
+
+    fn searching(&self, thread: &ChatThread) -> Phase {
+        Phase::Searching { resume: thread.provider_session_id.is_some() && self.branch.is_none() }
     }
 
     /// Builds the session spec and the adapter. Gates, in order: the app is not closing, the project is still there, the binary
@@ -1867,6 +1956,7 @@ impl Actor {
             attachments: input.attachments.clone(),
         });
         self.kept.extend(self.held.take());
+        self.hide_held();
         self.save_queue();
         self.name_after(&input.text);
         let input = match &self.branch {
@@ -1900,16 +1990,19 @@ impl Actor {
         self.emit(ThreadEvent::UserMessage { item_id, text, attachments });
     }
 
-    /// Titles a thread without a title after `message`.
-    fn name_after(&self, message: &str) {
+    /// Titles a thread without a title after `message`; whether it did.
+    fn name_after(&self, message: &str) -> bool {
         let title = title_from_message(message);
+        let mut named = false;
         if !title.is_empty() {
             self.update_thread(|t| {
                 if t.title.is_empty() && t.title_source == TitleSource::Auto {
                     t.title = title;
+                    named = true;
                 }
             });
         }
+        named
     }
 
     fn begin_turn(&mut self, origin: TurnOrigin) -> TurnId {
@@ -2055,6 +2148,7 @@ impl Actor {
             }
             None => self.save_queue(),
         }
+        self.hide_held();
     }
 
     /// Puts a message that could not start its turn back at the head of the queue (the next send retries it), as the one it
@@ -2076,6 +2170,7 @@ impl Actor {
         self.held = None;
         self.pump = false;
         self.emit_queue();
+        self.hide_held();
     }
 
     /// Puts what the adapter still held for the turn at the head of the queue: the agent never got it.
@@ -2101,6 +2196,21 @@ impl Actor {
     fn show_queue(&mut self) {
         let items = self.queue.iter().cloned().collect();
         self.emit(ThreadEvent::QueueChanged { items });
+    }
+
+    /// Shows the held message as the one whose session starts: it is in no queue, and a user message only once its turn begins.
+    fn show_held(&mut self) {
+        if let Some(message) = self.held.as_ref().map(|m| m.message.clone()) {
+            self.shows_held = true;
+            self.emit(ThreadEvent::Starting { message: Some(message) });
+        }
+    }
+
+    /// After what shows the message where it is now.
+    fn hide_held(&mut self) {
+        if std::mem::take(&mut self.shows_held) {
+            self.emit(ThreadEvent::Starting { message: None });
+        }
     }
 
     /// Keeps a message on disk whose session has to start first.
@@ -2198,7 +2308,7 @@ impl Actor {
             }
             ThreadEvent::Approval { request } => self.open_approval(request),
             // The broker reports settled requests; the actor owns the queue.
-            ThreadEvent::ApprovalDone { .. } | ThreadEvent::QueueChanged { .. } => {
+            ThreadEvent::ApprovalDone { .. } | ThreadEvent::QueueChanged { .. } | ThreadEvent::Starting { .. } => {
                 self.shared.diag(&self.thread, |d| d.dropped += 1);
             }
             ThreadEvent::SessionEnded { reason } => self.session_died(reason),

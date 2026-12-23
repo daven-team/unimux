@@ -719,11 +719,12 @@ async fn a_thread_that_is_only_being_started_does_not_start_after_the_stop() {
         initial_message: Some(input("work")),
         ..Default::default()
     };
+    h.deps.delay_creation(Duration::from_secs(5));
     // Stopped while Git makes the worktree of the child.
     let (child, mine, stopped) = tokio::join!(h.svc.start(request(Some(TurnOrigin::Agent))), h.svc.start(request(None)), async {
-        assert_eq!(h.svc.agent_starting(), ["p1"]);
-        // The index has neither yet.
-        assert!(h.svc.list(&ThreadFilter::default()).is_empty());
+        h.settle_for(Duration::from_secs(1)).await;
+        assert_eq!(h.svc.agent_started().len(), 1);
+        assert!(h.svc.list(&ThreadFilter::default()).iter().all(|t| t.status == ThreadStatus::Starting));
         assert_eq!(h.svc.starting().iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["work", "work"]);
         let stopped = h.svc.stop_agent_started().await;
         assert_eq!(h.svc.starting().len(), 1, "a stopped one does not start");
@@ -756,8 +757,12 @@ async fn nothing_starts_in_a_project_that_is_gone() {
         ..Default::default()
     };
     let calls = h.calls();
+    h.deps.delay_creation(Duration::from_secs(5));
     // Removed while Git makes the worktree.
-    let (started, ()) = tokio::join!(h.svc.start(request), async { h.deps.remove_project("p1") });
+    let (started, ()) = tokio::join!(h.svc.start(request), async {
+        h.settle_for(Duration::from_secs(1)).await;
+        h.deps.remove_project("p1");
+    });
     let refused = started.unwrap_err();
     assert_eq!((refused.code, refused.key.as_deref()), (ChatErrorCode::Refused, Some(PROJECT_REMOVED)));
     assert_eq!(h.deps.removals.lock().len(), 1, "nobody worked in the worktree");

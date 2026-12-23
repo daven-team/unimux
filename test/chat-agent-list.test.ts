@@ -246,7 +246,7 @@ describe('chat view', () => {
     known.push('fresh');
     await typeInto(q('chat-composer') as HTMLTextAreaElement, 'hello');
     await press(q('chat-composer'), 'Enter');
-    expect(start).toHaveBeenCalledWith({ agentRef: 'builtin:claude', projectId: 'p', model: undefined, permission: undefined, initialMessage: { text: 'hello', attachments: [] } });
+    expect(start).toHaveBeenCalledWith({ threadId: expect.any(String), agentRef: 'builtin:claude', projectId: 'p', model: undefined, permission: undefined, initialMessage: { text: 'hello', attachments: [] } });
     expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: 'fresh', draft: null });
     expect(openTabs()).toEqual(['fresh']);
     expect(q('thread-tab-fresh').textContent).toBe('New thread');
@@ -260,6 +260,26 @@ describe('chat view', () => {
     await press(q('chat-composer'), 'Enter');
     expect((q('chat-composer') as HTMLTextAreaElement).value).toBe('hello');
     expect(ui.useAgentUi.getState().draft).not.toBeNull();
+  });
+
+  it('shows a start that takes its time in its thread, and goes back to the draft when it is refused', async () => {
+    await act(async () => { ui.openDraft('builtin:claude'); });
+    let answer = (_: unknown) => {};
+    start.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    await typeInto(q('chat-composer') as HTMLTextAreaElement, 'hello');
+    await press(q('chat-composer'), 'Enter');
+    const { threadId } = start.mock.lastCall![0];
+    known.push(threadId);
+    await emit('chat:threads', { upserts: [t(threadId, { status: 'starting' })], removed: [] });
+    expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: threadId, draft: null });
+    expect(q('chat-starting-note').textContent).toBe('Starting Claude\u2026');
+    expect(q('chat-stop')).not.toBeNull();
+    await emit('chat:threads', { upserts: [], removed: [threadId] });
+    await act(async () => answer({ ok: false, code: 'signedOut', message: 'sign in' }));
+    expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: null, draft: { agentRef: 'builtin:claude' } });
+    expect(openTabs()).toEqual([]);
+    expect((q('chat-composer') as HTMLTextAreaElement).value).toBe('hello');
+    expect(q('chat-failure')).not.toBeNull();
   });
 
   it('leaves the user where they went while the draft was starting', async () => {

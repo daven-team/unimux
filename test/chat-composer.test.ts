@@ -255,6 +255,22 @@ describe('composer of a thread', () => {
     expect(send).toHaveBeenLastCalledWith(threadId, input('c'), 'queue');
   });
 
+  it('can be stopped from the send on, before the agent works', async () => {
+    await push({ type: 'starting', message: message('a') });
+    expect(q('chat-stop')).not.toBeNull();
+    expect(q('chat-mode-toggle')).toBeNull();
+    expect(queueRows()).toEqual([]);
+    await click(q('chat-stop'));
+    expect(interrupt).toHaveBeenCalledWith(threadId);
+    await push({ type: 'queueChanged', items: [message('a')] }, { type: 'starting', message: null });
+    expect(q('chat-stop')).toBeNull();
+    // A start without a message, as when the queue goes on after a restart.
+    for (const [status, stops] of [['resuming', true], ['starting', true], ['idle', false]]) {
+      await act(async () => listeners['chat:threads']({ upserts: [{ ...thread(threadId), status }], removed: [] }));
+      expect(q('chat-stop') !== null).toBe(stops);
+    }
+  });
+
   it('hides steering from providers that cannot', async () => {
     await work(false);
     await queued('a');

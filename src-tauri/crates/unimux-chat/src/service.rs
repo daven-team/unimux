@@ -25,7 +25,7 @@ use unimux_mcp::catalog::McpClientKind;
 use unimux_providers::blocklist::BlockEntry;
 use unimux_providers::{AgentTransport, ProviderDescriptor, ProviderId};
 
-use crate::actor::{self, ActorHandle, Cmd, StopWhy, TailSnapshot, ToolVerdict};
+use crate::actor::{self, ActorHandle, Before, Cmd, StopWhy, TailSnapshot, ToolVerdict};
 use crate::adapter::{ApprovalDecision, ChatError, ChatErrorCode, McpGrant, PermissionLevel, SendMode, UserInput};
 use crate::approvals::ApprovalBroker;
 use crate::caps::{LiveCounts, SessionOwner};
@@ -46,8 +46,8 @@ use crate::settings::AgentModeSettings;
 use crate::store::queue::{SavedQueue, recover_queues};
 use crate::store::{ChatDirs, ThreadIndex, cleanup_orphans, is_live, read_page, read_tail, recover_open_turns};
 use crate::thread::{
-    AgentLaunchSpec, ChatThread, ModelInfo, PersistedEvent, StartThreadRequest, ThreadFilter, ThreadPage, ThreadSpawn,
-    ThreadStatus, WorktreeRef,
+    AgentLaunchSpec, ChatThread, DueWorktree, ModelInfo, PersistedEvent, StartThreadRequest, ThreadFilter, ThreadPage,
+    ThreadSpawn, ThreadStatus, WorktreeRef,
 };
 use crate::thread_rules::{
     MAX_OPEN_AGENT_STARTED, MAX_OPEN_PER_AGENT, ThreadFacts, archive_due, check_open_limit, is_scheduled, title_from_message,
@@ -87,6 +87,9 @@ pub enum WorktreeRemoval {
     /// A terminal cell works in it.
     KeptInUse,
 }
+
+/// Hears where a worktree will be.
+pub type WorktreeChosen = Box<dyn FnOnce(&WorktreeRef) + Send>;
 
 /// What the chat service needs from the app (`unimux-app/src/chat_wiring.rs` implements it; `testing::FakeDeps` in tests).
 pub trait ChatDeps: Send + Sync {
@@ -143,8 +146,13 @@ pub trait ChatDeps: Send + Sync {
     fn project_root(&self, project_id: &str) -> Option<PathBuf>;
     /// The folders in which sessions may start.
     fn folder_trust(&self) -> Arc<FolderTrust>;
-    /// Creates a git worktree of `project_root` named `name`.
-    fn create_worktree(&self, _project_root: &Path, _name: &str) -> BoxFuture<'static, Result<WorktreeRef, String>> {
+    /// Creates a git worktree of `project_root` named `name`. `chosen` hears its place before Git makes anything there.
+    fn create_worktree(
+        &self,
+        _project_root: &Path,
+        _name: &str,
+        _chosen: WorktreeChosen,
+    ) -> BoxFuture<'static, Result<WorktreeRef, String>> {
         async { Err(NO_WORKTREES.to_string()) }.boxed()
     }
     /// Removes a worktree and its branch, never through a link in it and only when no work is lost.
@@ -202,6 +210,9 @@ pub(crate) struct Shared {
     next_actor: AtomicU64,
     /// The threads `start` is still making: they count as open.
     starting: Mutex<Vec<Starting>>,
+    next_place: AtomicU64,
+    /// Held while Git makes or removes the worktree of a thread.
+    git_works: Mutex<HashMap<ThreadId, Arc<tokio::sync::Mutex<()>>>>,
     /// The folders of the worktrees git is removing: no thread is brought back into one. Taken after `starting`.
     removing: Mutex<HashSet<String>>,
     /// Window label -> the thread it shows.
@@ -234,8 +245,10 @@ struct ModelLists {
     account: u64,
 }
 
-/// A thread that `start` is making and the index does not hold yet, or an archived one that gets a new worktree.
+/// A thread that `start` is making, or an archived one that gets a new worktree.
 struct Starting {
+    /// Of its [`StartPlace`]: a thread may be brought back again while Git still works for the last time.
+    place: u64,
     id: ThreadId,
     agent_ref: String,
     by_agent: bool,
@@ -248,7 +261,7 @@ struct Starting {
     shown: Option<(String, Option<AutomationOrigin>)>,
 }
 
-/// A thread that is still being made: Git makes its worktree, or its first message is on the way to it.
+/// A thread that is still being made or brought back: Git makes its worktree, or its first message is on the way to it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StartingThread {
     pub id: ThreadId,
@@ -273,19 +286,19 @@ impl Drop for Removing<'_> {
 /// The place a thread takes in `Shared::starting`; dropping it gives the place back.
 struct StartPlace<'a> {
     shared: &'a Shared,
-    id: ThreadId,
+    place: u64,
 }
 
 impl StartPlace<'_> {
     /// [`ChatService::starting`] tells about the thread from now on.
     fn show(&self, title: String, automation: Option<AutomationOrigin>) {
         let shown = (title, automation);
-        self.shared.starting.lock().iter_mut().filter(|s| s.id == self.id).for_each(|s| s.shown = Some(shown.clone()));
+        self.shared.starting.lock().iter_mut().filter(|s| s.place == self.place).for_each(|s| s.shown = Some(shown.clone()));
     }
 
     /// `Err` once the user stopped all agents or removed the project.
     fn check(&self) -> Result<(), ChatError> {
-        let place = self.shared.starting.lock().iter().find(|s| s.id == self.id).map(|s| (s.stopped, s.project_id.clone()));
+        let place = self.shared.starting.lock().iter().find(|s| s.place == self.place).map(|s| (s.stopped, s.project_id.clone()));
         match place {
             Some((true, _)) => Err(ChatError::new(ChatErrorCode::Refused, "the user stopped all agents before this one started")),
             Some((_, project)) if self.shared.deps.project_root(&project).is_none() => Err(project_removed()),
@@ -301,7 +314,7 @@ pub(crate) fn project_removed() -> ChatError {
 
 impl Drop for StartPlace<'_> {
     fn drop(&mut self) {
-        self.shared.starting.lock().retain(|s| s.id != self.id);
+        self.shared.starting.lock().retain(|s| s.place != self.place);
     }
 }
 
@@ -360,27 +373,158 @@ impl Shared {
             self.check_open(&starting, agent_ref, by_agent)?;
         }
         let (agent_ref, project_id) = (agent_ref.to_string(), project.to_string());
-        starting.push(Starting { id: id.clone(), agent_ref, by_agent, scheduled, project_id, stopped: false, shown: None });
-        Ok(StartPlace { shared: self, id: id.clone() })
+        let place = self.next_place.fetch_add(1, Ordering::Relaxed);
+        starting.push(Starting {
+            place,
+            id: id.clone(),
+            agent_ref,
+            by_agent,
+            scheduled,
+            project_id,
+            stopped: false,
+            shown: None,
+        });
+        Ok(StartPlace { shared: self, place })
     }
 
-    /// Brings an archived thread back when its agent may have one more open, into `worktree` when one was made for it.
-    fn reopen(&self, thread: &ThreadId, worktree: Option<&WorktreeRef>) -> Result<(), ChatError> {
+    /// The start of `thread` was stopped: what Git still makes for it keeps nobody waiting.
+    pub fn hide_start(&self, thread: &ThreadId) {
+        self.starting.lock().iter_mut().filter(|s| s.id == *thread).for_each(|s| s.shown = None);
+    }
+
+    /// Waits until Git does nothing for the worktree of `thread`, and keeps others from it.
+    async fn git_of(&self, thread: &ThreadId) -> tokio::sync::OwnedMutexGuard<()> {
+        let work = {
+            let mut works = self.git_works.lock();
+            works.retain(|_, work| Arc::strong_count(work) > 1);
+            works.entry(thread.clone()).or_default().clone()
+        };
+        work.lock_owned().await
+    }
+
+    /// Makes the worktree `thread` waits for ([`ChatThread::worktree_due`]), if it does. Git goes on when the caller stops
+    /// waiting: the thread has the worktree for its next start then.
+    pub async fn make_due_worktree(self: &Arc<Self>, thread: &ThreadId) -> Result<(), ChatError> {
+        let (shared, id) = (self.clone(), thread.clone());
+        let made = tokio::spawn(async move {
+            let _git = shared.git_of(&id).await;
+            shared.make_worktree(&id).await
+        });
+        made.await.map_err(|e| ChatError::new(ChatErrorCode::Failed, e.to_string()))?
+    }
+
+    /// [`Shared::make_due_worktree`] with [`Shared::git_of`] held. The index knows the place before Git works there, so a
+    /// quit leaves no folder or branch that no thread knows.
+    async fn make_worktree(&self, id: &ThreadId) -> Result<(), ChatError> {
+        let thread = self.index.get(id).ok_or_else(|| unknown_thread(id))?;
+        let Some(due) = thread.worktree_due else { return Ok(()) };
+        let root = self.deps.project_root(&thread.project_id).ok_or_else(project_removed)?;
+        if let Some(left) = due.chosen {
+            // Of a run of unimux that ended before Git did. One that Git does not remove stays, and the thread names it.
+            let removed = self.deps.remove_worktree(&root, &left).await;
+            self.tell_removal(id, left.path, removed);
+        }
+        let note = |chosen: Option<WorktreeRef>| move |t: &mut ChatThread| t.worktree_due = Some(DueWorktree { chosen });
+        self.index.update(id, note(None));
+        let (shared, of) = (self.me.clone(), id.clone());
+        let chosen: WorktreeChosen = Box::new(move |worktree| {
+            if let Some(shared) = shared.upgrade() {
+                shared.index.update(&of, note(Some(worktree.clone())));
+                let _ = shared.index.flush();
+            }
+        });
+        let made = self.deps.create_worktree(&root, &worktree_name(id), chosen).await;
+        let result = match made {
+            Ok(made) => {
+                let worktree = made.clone();
+                let known = self.index.update(id, |t| {
+                    t.cwd.clone_from(&worktree.path);
+                    t.worktree = Some(worktree);
+                    t.worktree_due = None;
+                });
+                if known.is_none() {
+                    let _ = self.deps.remove_worktree(&root, &made).await;
+                }
+                Ok(())
+            }
+            Err(e) => {
+                // A hook of the project may fail after Git made the folder. One that cannot be removed now is tried again.
+                let left = self.index.get(id).and_then(|t| t.worktree_due).and_then(|due| due.chosen);
+                if let Some(left) = left
+                    && let Ok(WorktreeRemoval::Removed | WorktreeRemoval::FolderStays) =
+                        self.deps.remove_worktree(&root, &left).await
+                {
+                    self.index.update(id, note(None));
+                }
+                Err(ChatError::new(ChatErrorCode::Failed, e))
+            }
+        };
+        self.index.schedule_save();
+        result
+    }
+
+    /// Brings an archived thread back that works in a git worktree of its own: it gets a new one when the old one went with the
+    /// archiving. It stays archived, without a worktree, when nobody waits for it any more once Git is done.
+    pub async fn bring_back_in_worktree(self: &Arc<Self>, thread: &ThreadId) -> Result<(), ChatError> {
+        let (shared, id) = (self.clone(), thread.clone());
+        let (tx, back) = oneshot::channel();
+        tokio::spawn(async move {
+            let _git = shared.git_of(&id).await;
+            let result = shared.bring_back(&id, || !tx.is_closed()).await;
+            let _ = tx.send(result);
+        });
+        back.await.map_err(|_| ChatError::new(ChatErrorCode::Failed, "the thread was not brought back"))?
+    }
+
+    async fn bring_back(&self, id: &ThreadId, is_waited_for: impl Fn() -> bool) -> Result<(), ChatError> {
+        let stopped = || ChatError::new(ChatErrorCode::Refused, notices::STOPPED_BEFORE_START).with_key(notices::STOPPED);
+        if !is_waited_for() {
+            return Err(stopped());
+        }
+        self.forget_lost_worktree(id).await;
+        let known = self.index.get(id).ok_or_else(|| unknown_thread(id))?;
+        if !known.archived || known.worktree.is_some() {
+            return self.reopen(id);
+        }
+        // Before git works for nothing; `reopen` asks again. The quit, an update and the removal of the project know of it.
+        let scheduled = is_scheduled(known.automation.as_ref());
+        let place = self.take_place(id, &known.agent_ref, false, scheduled, &known.project_id)?;
+        let root = self.deps.project_root(&known.project_id).ok_or_else(project_removed)?;
+        place.show(known.title, known.automation);
+        self.index.update(id, |t| {
+            t.worktree_due.get_or_insert_default();
+        });
+        let made = self.make_worktree(id).await;
+        let back =
+            made.and_then(|()| if is_waited_for() { place.check() } else { Err(stopped()) }).and_then(|()| self.reopen(id));
+        if back.is_err() {
+            // The project may be gone by now.
+            self.drop_worktree(id, &root).await;
+        }
+        back
+    }
+
+    /// Refuses a thread in whose folder Git is deleting.
+    fn check_not_removed(&self, thread: &ChatThread) -> Result<(), ChatError> {
+        match &thread.worktree {
+            Some(worktree) if self.removing.lock().contains(&worktree.path) => {
+                Err(ChatError::new(ChatErrorCode::Busy, "the worktree of the thread is being removed"))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Brings an archived thread back when its agent may have one more open.
+    fn reopen(&self, thread: &ThreadId) -> Result<(), ChatError> {
         // Held over the change: threads brought back at the same time count each other.
         let starting = self.starting.lock();
         let known = self.index.get(thread).ok_or_else(|| unknown_thread(thread))?;
         if known.archived && !is_scheduled(known.automation.as_ref()) {
             self.check_open(&starting, &known.agent_ref, false)?;
         }
-        if known.worktree.is_some_and(|w| self.removing.lock().contains(&w.path)) {
-            return Err(ChatError::new(ChatErrorCode::Busy, "the worktree of the thread is being removed"));
-        }
+        self.check_not_removed(&known)?;
         let now = self.deps.now_ms();
         self.index.update(thread, |t| {
-            if let Some(worktree) = worktree.filter(|_| t.archived && t.worktree.is_none()) {
-                t.cwd.clone_from(&worktree.path);
-                t.worktree = Some(worktree.clone());
-            }
             t.archived = false;
             t.updated_at = now;
         });
@@ -502,7 +646,7 @@ impl Shared {
             if archived {
                 self.forget_session(&thread.id);
                 self.index.schedule_save();
-                worktrees.extend(thread.worktree.is_some().then(|| thread.id.clone()));
+                worktrees.extend((thread.worktree.is_some() || thread.worktree_due.is_some()).then(|| thread.id.clone()));
             }
         }
         if let Some(shared) = self.me.upgrade().filter(|_| !worktrees.is_empty()) {
@@ -516,11 +660,29 @@ impl Shared {
 
     /// Removes the worktree of an archived thread, unless an open thread works in it too. One that stays is named in a notice.
     async fn remove_worktree(&self, id: &ThreadId) {
+        let _git = self.git_of(id).await;
+        if let Some(root) = self.index.get(id).and_then(|t| self.deps.project_root(&t.project_id)) {
+            self.drop_worktree(id, &root).await;
+        }
+    }
+
+    /// [`Shared::remove_worktree`] with [`Shared::git_of`] held; `root`: the folder of the project.
+    async fn drop_worktree(&self, id: &ThreadId, root: &Path) {
+        // An archived thread waits for none. One that Git did not finish is a worktree like any other from here on.
+        let due = |t: &mut ChatThread| {
+            if let Some(left) = t.worktree_due.take_if(|_| t.archived).and_then(|due| due.chosen) {
+                t.cwd.clone_from(&left.path);
+                t.worktree = Some(left);
+            }
+        };
+        if self.index.get(id).is_some_and(|t| t.worktree_due.is_some()) {
+            self.index.update(id, due);
+            self.index.schedule_save();
+        }
         let Some(thread) = self.index.get(id).filter(|t| t.archived) else { return };
         let Some(worktree) = thread.worktree else { return };
         // A branch of a thread shares its folder.
         let in_use = |t: &ChatThread| !t.archived && t.cwd == thread.cwd;
-        let Some(root) = self.deps.project_root(&thread.project_id) else { return };
         {
             let _starting = self.starting.lock();
             if self.index.all().iter().any(in_use) || !self.removing.lock().insert(worktree.path.clone()) {
@@ -528,7 +690,7 @@ impl Shared {
             }
         }
         let _removing = Removing { shared: self, path: worktree.path.clone() };
-        let removed = self.deps.remove_worktree(&root, &worktree).await;
+        let removed = self.deps.remove_worktree(root, &worktree).await;
         if let Ok(WorktreeRemoval::Removed | WorktreeRemoval::FolderStays) = removed {
             // A thread that is brought back goes on in the project's folder.
             for t in self.index.all().iter().filter(|t| t.worktree.as_ref() == Some(&worktree)) {
@@ -539,7 +701,12 @@ impl Shared {
             }
             self.index.schedule_save();
         }
-        let path = BTreeMap::from([("path".to_string(), worktree.path)]);
+        self.tell_removal(id, worktree.path, removed);
+    }
+
+    /// Says in the thread why the worktree at `path` is still there.
+    fn tell_removal(&self, id: &ThreadId, path: String, removed: Result<WorktreeRemoval, String>) {
+        let path = BTreeMap::from([("path".to_string(), path)]);
         let (key, params) = match removed {
             Ok(WorktreeRemoval::Removed) => return,
             Ok(WorktreeRemoval::FolderStays) => (notices::WORKTREE_FOLDER, path),
@@ -567,6 +734,18 @@ impl Shared {
                 t.cwd = root.to_string_lossy().into_owned();
             }
         });
+        self.index.schedule_save();
+    }
+
+    /// Lets an archived thread that goes on in the project's folder forget the worktree a quit cut short.
+    async fn forget_due_worktree(&self, id: &ThreadId) {
+        let Some(thread) = self.index.get(id).filter(|t| t.archived) else { return };
+        let (Some(due), Some(root)) = (thread.worktree_due, self.deps.project_root(&thread.project_id)) else { return };
+        if let Some(left) = due.chosen {
+            let removed = self.deps.remove_worktree(&root, &left).await;
+            self.tell_removal(id, left.path, removed);
+        }
+        self.index.update(id, |t| t.worktree_due = None);
         self.index.schedule_save();
     }
 
@@ -734,6 +913,16 @@ fn fold_standing(events: &mut Vec<PersistedEvent>, standing: Vec<ThreadEvent>) {
     }
 }
 
+/// The message whose session starts comes last: a page holds what was said before it.
+fn fold_starting(events: &mut Vec<PersistedEvent>, starting: Option<QueuedMessage>, next_seq: u64) {
+    let last = |message: QueuedMessage| PersistedEvent {
+        seq: next_seq,
+        at: message.created_at,
+        event: ThreadEvent::Starting { message: Some(message) },
+    };
+    events.extend(starting.map(last));
+}
+
 /// Puts the text so far into the `itemStarted` of every running item. An item that started before the page goes first.
 fn fold_running(events: &mut Vec<PersistedEvent>, running: Vec<ChatItem>, next_seq: u64) {
     for item in running.into_iter().rev() {
@@ -746,6 +935,11 @@ fn fold_running(events: &mut Vec<PersistedEvent>, running: Vec<ChatItem>, next_s
             }
         }
     }
+}
+
+/// A message of the user for the thread itself.
+fn user_message(input: UserInput, mode: SendMode, before: Option<Before>, reply: oneshot::Sender<Result<(), ChatError>>) -> Cmd {
+    Cmd::Send { input, mode, origin: TurnOrigin::User, again: false, before, reply }
 }
 
 pub(crate) fn unknown_thread(thread: &ThreadId) -> ChatError {
@@ -790,6 +984,8 @@ impl ChatService {
                 actors: Mutex::new(HashMap::new()),
                 next_actor: AtomicU64::new(1),
                 starting: Mutex::new(Vec::new()),
+                next_place: AtomicU64::new(1),
+                git_works: Mutex::default(),
                 removing: Mutex::default(),
                 visible: Mutex::new(HashMap::new()),
                 limits: Mutex::new(BTreeMap::new()),
@@ -863,28 +1059,20 @@ impl ChatService {
         if req.initial_message.is_some() || req.worktree || req.automation.is_some() || by_agent {
             self.shared.check_folder(&provider, &req.project_id, &root)?;
         }
-        let id = ThreadId::new();
+        let id = req.thread_id.clone().unwrap_or_else(ThreadId::new);
+        if req.thread_id.is_some() && !self.is_free_id(&id) {
+            return Err(refused("the id of the thread is taken or no UUID"));
+        }
         let scheduled = is_scheduled(req.automation.as_ref());
         let place = self.shared.take_place(&id, &agent_ref, by_agent, scheduled, &req.project_id)?;
         let title = req.title.as_deref().map(str::trim).filter(|title| !title.is_empty()).map(str::to_string);
         let title = title.or_else(|| req.initial_message.as_ref().map(|message| title_from_message(&message.text)));
         place.show(title.unwrap_or_default(), req.automation.clone());
         let made_in = req.worktree.then(|| root.clone());
-        let (cwd, worktree) = if req.worktree {
-            let worktree =
-                deps.create_worktree(&root, &worktree_name(&id)).await.map_err(|e| ChatError::new(ChatErrorCode::Failed, e))?;
-            if let Err(stopped) = place.check() {
-                // Nobody worked in it. One that cannot be removed is still in the list of the project's worktrees.
-                let _ = deps.remove_worktree(&root, &worktree).await;
-                return Err(stopped);
-            }
-            (PathBuf::from(&worktree.path), Some(worktree))
-        } else {
-            // A thread started in the worktree of another one shares it, like a branch does.
-            let shared = |t: ChatThread| t.worktree.filter(|w| Path::new(&w.path) == root);
-            let worktree = req.cwd.as_ref().and_then(|_| self.shared.index.all().into_iter().find_map(shared));
-            (root, worktree)
-        };
+        // A thread started in the worktree of another one shares it, like a branch does.
+        let shared = |t: ChatThread| t.worktree.filter(|w| Path::new(&w.path) == root);
+        let shares = req.cwd.is_some() && !req.worktree;
+        let worktree = if shares { self.shared.index.all().into_iter().find_map(shared) } else { None };
         let now = deps.now_ms();
         let asked_by = req.spawn.clone().map(|s| ThreadSpawn {
             by_thread_id: s.by_thread_id,
@@ -912,8 +1100,10 @@ impl ChatService {
             id: id.clone(),
             agent_ref,
             project_id: req.project_id.clone(),
-            cwd: cwd.to_string_lossy().into_owned(),
+            cwd: root.to_string_lossy().into_owned(),
             worktree,
+            // Git makes it after the thread is known and has its message: that may take long, and unimux may quit meanwhile.
+            worktree_due: req.worktree.then(DueWorktree::default),
             title,
             title_source,
             provider,
@@ -936,6 +1126,9 @@ impl ChatService {
             tokens: None,
         };
         self.shared.index.upsert(thread.clone());
+        if req.worktree {
+            let _ = self.shared.index.flush();
+        }
         self.shared.index.schedule_save();
         self.warn_without_approvals(&thread)?;
         if let Some(message) = req.initial_message {
@@ -951,12 +1144,27 @@ impl ChatService {
             // From here on its session is live and `stop_agent_started` finds it there.
             if let Err(stopped) = place.check() {
                 let _ = self.ask(&id, |reply| Cmd::StopByUser { starting: false, reply }).await;
+                if self.shared.index.get(&id).is_some_and(|t| t.worktree_due.is_some()) {
+                    // Nothing began, and nobody waits for what Git still makes.
+                    self.undo_start(&thread, made_in.as_deref()).await;
+                }
                 return Err(stopped);
             }
-            drop(place);
-            return self.shared.index.get(&id).ok_or_else(|| unknown_thread(&id));
+        } else if req.worktree
+            && let Err(refused) = self.shared.make_due_worktree(&id).await.and_then(|()| place.check())
+        {
+            self.undo_start(&thread, made_in.as_deref()).await;
+            return Err(refused);
         }
-        Ok(thread)
+        drop(place);
+        self.shared.index.get(&id).ok_or_else(|| unknown_thread(&id))
+    }
+
+    /// Whether a new thread may have the id `id`, which names its files too.
+    fn is_free_id(&self, id: &ThreadId) -> bool {
+        let is_uuid = uuid::Uuid::parse_str(&id.0).is_ok_and(|uuid| uuid.to_string() == id.0);
+        let is_starting = || self.shared.starting.lock().iter().any(|s| s.id == *id);
+        is_uuid && self.shared.index.get(id).is_none() && !is_starting()
     }
 
     /// Removes a thread whose first message was refused, with what was made for it: nobody worked in it and the caller has
@@ -964,6 +1172,12 @@ impl ChatService {
     /// Whether it is gone: a thread that took another message meanwhile stays with it.
     async fn undo_start(&self, thread: &ChatThread, made_in: Option<&Path>) -> bool {
         let shared = &self.shared;
+        // Git may still make it, for a start that was stopped.
+        let _git = match made_in {
+            Some(_) => Some(shared.git_of(&thread.id).await),
+            None => None,
+        };
+        let worktree = shared.index.get(&thread.id).and_then(|t| t.worktree);
         // An actor writes its log before it answers.
         if let Ok(false) = self.ask(&thread.id, |reply| Cmd::Discard { reply }).await {
             return false;
@@ -974,7 +1188,7 @@ impl ChatService {
         for file in [shared.dirs.log(&thread.id), shared.dirs.queue(&thread.id)] {
             let _ = std::fs::remove_file(file);
         }
-        if let (Some(root), Some(worktree)) = (made_in, &thread.worktree) {
+        if let (Some(root), Some(worktree)) = (made_in, &worktree) {
             // One that cannot be removed is still in the list of the project's worktrees.
             let _ = shared.deps.remove_worktree(root, worktree).await;
         }
@@ -1035,6 +1249,7 @@ impl ChatService {
             archived: false,
             parent_thread_id: Some(parent.id.0),
             branch_from_item_id: Some(item.0),
+            worktree_due: None,
             channel_id: None,
             spawn: None,
             automation: None,
@@ -1105,6 +1320,7 @@ impl ChatService {
             project_id: req.project_id,
             cwd: req.cwd.to_string_lossy().into_owned(),
             worktree: None,
+            worktree_due: None,
             title_source: if title.is_some() { TitleSource::User } else { TitleSource::Auto },
             title: title.unwrap_or_default(),
             permission: policy::permission_for(self.transport(&req.provider), permission),
@@ -1163,20 +1379,47 @@ impl ChatService {
     /// Sends a user message: starts (or resumes) the session when none lives, else queues it behind the running turn or
     /// steers it into the turn. The interceptor is asked first when the thread belongs to a channel.
     pub async fn send(&self, thread: &ThreadId, input: UserInput, mode: SendMode) -> Result<(), ChatError> {
+        self.send_with(thread, input, mode, None).await
+    }
+
+    /// `send` into an archived thread that `before` brings back, which may take long: Git makes its worktree. The thread has
+    /// the message by then, shows that it starts and can be stopped. An error of `before` refuses the message.
+    pub async fn send_after(
+        &self,
+        thread: &ThreadId,
+        input: UserInput,
+        mode: SendMode,
+        before: BoxFuture<'static, Result<(), ChatError>>,
+    ) -> Result<(), ChatError> {
+        self.send_with(thread, input, mode, Some(before)).await
+    }
+
+    async fn send_with(
+        &self,
+        thread: &ThreadId,
+        input: UserInput,
+        mode: SendMode,
+        before: Option<Before>,
+    ) -> Result<(), ChatError> {
+        let own = |input, before| self.ask(thread, move |reply| user_message(input, mode, before, reply));
         let interceptor = self.shared.interceptor.lock().clone();
         if let Some(interceptor) = interceptor
-            && let Some(t) = self.shared.index.get(thread).filter(|t| t.channel_id.is_some())
+            && let Some(mut t) = self.shared.index.get(thread).filter(|t| t.channel_id.is_some())
         {
             // The members the message goes to have nobody to ask.
             self.shared.check_folder(&t.provider, &t.project_id, Path::new(&t.cwd))?;
+            t.archived &= before.is_none();
             if interceptor.intercept(&t, &input).await != SendDecision::Handled {
-                return self.send_as(thread, input, mode, TurnOrigin::User).await;
+                return own(input, before).await?;
+            }
+            if let Some(before) = before {
+                before.await?;
             }
             let shown = self.ask(thread, |reply| Cmd::Record { input: input.clone(), reply }).await;
             interceptor.handled(&t, &input).await;
             return shown;
         }
-        self.send_as(thread, input, mode, TurnOrigin::User).await
+        own(input, before).await?
     }
 
     /// `send` with the origin of the turn it starts (routines, workflows, agents), past the interceptor.
@@ -1187,7 +1430,7 @@ impl ChatService {
         mode: SendMode,
         origin: TurnOrigin,
     ) -> Result<(), ChatError> {
-        self.ask(thread, |reply| Cmd::Send { input, mode, origin, again: false, reply }).await?
+        self.ask(thread, |reply| Cmd::Send { input, mode, origin, again: false, before: None, reply }).await?
     }
 
     /// `send_as` for a message that was refused before: the thread already says why it could not start, so it does not say so
@@ -1199,7 +1442,7 @@ impl ChatService {
         mode: SendMode,
         origin: TurnOrigin,
     ) -> Result<(), ChatError> {
-        self.ask(thread, |reply| Cmd::Send { input, mode, origin, again: true, reply }).await?
+        self.ask(thread, |reply| Cmd::Send { input, mode, origin, again: true, before: None, reply }).await?
     }
 
     /// Replaces the queue of `thread`.
@@ -1223,7 +1466,17 @@ impl ChatService {
     /// The user sends the message `id` of the queue now: into the running turn, or as the next one when it came from an
     /// automation or the provider cannot steer. A thread at rest starts with it. The interceptor had it when it was queued.
     pub async fn send_queued(&self, thread: &ThreadId, id: String) -> Result<(), ChatError> {
-        self.ask(thread, |reply| Cmd::SendQueued { id, reply }).await?
+        self.ask(thread, |reply| Cmd::SendQueued { id, before: None, reply }).await?
+    }
+
+    /// `send_queued` in an archived thread that `before` brings back (see [`ChatService::send_after`]).
+    pub async fn send_queued_after(
+        &self,
+        thread: &ThreadId,
+        id: String,
+        before: BoxFuture<'static, Result<(), ChatError>>,
+    ) -> Result<(), ChatError> {
+        self.ask(thread, |reply| Cmd::SendQueued { id, before: Some(before), reply }).await?
     }
 
     /// Takes back the queued messages of `thread` that begin with `start` when the thread is at rest: the next send would
@@ -1332,7 +1585,8 @@ impl ChatService {
                 // Without an actor everything is on disk, but its last events may still wait in the wire.
                 None => {
                     let (unflushed, standing, running) = (Vec::new(), Vec::new(), Vec::new());
-                    TailSnapshot { next_seq: u64::MAX, unflushed, standing, running, wire_seq: shared.wire.cut() }
+                    let wire_seq = shared.wire.cut();
+                    TailSnapshot { next_seq: u64::MAX, unflushed, standing, running, starting: None, wire_seq }
                 }
             };
             let (dirs, id) = (shared.dirs.clone(), thread.clone());
@@ -1345,6 +1599,7 @@ impl ChatService {
             page.events.extend(tail.unflushed);
             fold_standing(&mut page.events, tail.standing);
             fold_running(&mut page.events, tail.running, tail.next_seq);
+            fold_starting(&mut page.events, tail.starting, tail.next_seq);
             page.wire_seq = Some(tail.wire_seq);
             return Ok(page);
         }
@@ -1357,12 +1612,13 @@ impl ChatService {
     /// Archives a thread (closing it, deleting its `mcp`, `prompts` and `bridge` files, revoking its MCP token and removing
     /// its worktree when no work is lost) or brings it back, unless its agent has too many open.
     pub async fn archive(&self, thread: &ThreadId, archived: bool) -> Result<(), ChatError> {
-        if self.shared.index.get(thread).is_none() {
-            return Err(unknown_thread(thread));
-        }
+        let known = self.shared.index.get(thread).ok_or_else(|| unknown_thread(thread))?;
         if !archived {
+            self.shared.check_not_removed(&known)?;
+            let _git = self.shared.git_of(thread).await;
             self.shared.forget_lost_worktree(thread).await;
-            return self.shared.reopen(thread, None);
+            self.shared.forget_due_worktree(thread).await;
+            return self.shared.reopen(thread);
         }
         self.close(thread).await?;
         self.shared.forget_session(thread);
@@ -1374,26 +1630,7 @@ impl ChatService {
     /// `archive(thread, false)` for a thread that works in a git worktree of its own: it gets a new one when the old one went
     /// with the archiving, else it would go on in the project's folder.
     pub async fn bring_back_in_worktree(&self, thread: &ThreadId) -> Result<(), ChatError> {
-        let shared = &self.shared;
-        shared.forget_lost_worktree(thread).await;
-        let known = shared.index.get(thread).ok_or_else(|| unknown_thread(thread))?;
-        if !known.archived || known.worktree.is_some() {
-            return shared.reopen(thread, None);
-        }
-        let root = shared.deps.project_root(&known.project_id);
-        let root = root.ok_or_else(|| ChatError::new(ChatErrorCode::Refused, "unknown project"))?;
-        // Before git works for nothing; `reopen` asks again. The quit, an update and the removal of the project know of it.
-        let scheduled = is_scheduled(known.automation.as_ref());
-        let place = shared.take_place(thread, &known.agent_ref, false, scheduled, &known.project_id)?;
-        place.show(known.title, known.automation);
-        let made = shared.deps.create_worktree(&root, &worktree_name(thread)).await;
-        let made = made.map_err(|e| ChatError::new(ChatErrorCode::Failed, e))?;
-        let result = place.check().and_then(|()| shared.reopen(thread, Some(&made)));
-        if shared.index.get(thread).is_none_or(|t| t.worktree.as_ref() != Some(&made)) {
-            // Refused, or somebody else brought it back meanwhile.
-            let _ = shared.deps.remove_worktree(&root, &made).await;
-        }
-        result
+        self.shared.bring_back_in_worktree(thread).await
     }
 
     /// Attaches the `chat` port of window `label` (a reload replaces the old sink and shows no thread until `set_visible`).
@@ -1508,7 +1745,7 @@ impl ChatService {
         self.shared.index.all().into_iter().filter(|t| t.spawn.is_some() && runs(t)).collect()
     }
 
-    /// The threads that are being made and will start. Until Git has made the worktree of one, the index does not have it.
+    /// The threads that are being made and will start, or are brought back while Git makes their worktree.
     pub fn starting(&self) -> Vec<StartingThread> {
         let starting = self.shared.starting.lock();
         let shown = |s: &Starting| {

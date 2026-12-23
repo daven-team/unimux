@@ -29,7 +29,7 @@ import { agentTransportOf, attachmentsFromDrop, composerKey, pasteText, recalled
 import { withFolderTrust } from './folderTrust';
 import { QueuePanel } from './QueuePanel';
 import { SlashPrompts, slashPrompts } from './SlashPrompts';
-import { useThread } from './threadIndex';
+import { isStarting, useThread } from './threadIndex';
 import { useThreadValue } from './threadStore';
 import './composer.css';
 
@@ -249,6 +249,8 @@ function ThreadComposer({ threadId }: { threadId: string }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const thread = useThread(threadId);
   const working = useThreadValue(threadId, (m) => m.working);
+  const waits = useThreadValue(threadId, (m) => m.starting !== null);
+  const canStop = working || waits || isStarting(thread);
   const caps = useThreadValue(threadId, (m) => m.caps);
   const [chosen, setChosen] = useState<SendMode>('queue');
   const modes = sendModes(caps, working);
@@ -304,17 +306,17 @@ function ThreadComposer({ threadId }: { threadId: string }) {
         }}
       >
         {working && (
-          <>
-            <SegmentedControl
-              size="sm"
-              ariaLabel={tr('Wiadomość podczas pracy agenta')}
-              value={mode}
-              options={modes.map((value) => ({ value, label: tr(value === 'queue' ? 'Kolejka' : 'Pokieruj') }))}
-              onChange={setChosen}
-              testId="chat-mode-toggle"
-            />
-            <Button variant="danger" icon="stop" aria-label={tr('Zatrzymaj')} title={tr('Zatrzymaj')} testId="chat-stop" onClick={() => void stop()} />
-          </>
+          <SegmentedControl
+            size="sm"
+            ariaLabel={tr('Wiadomość podczas pracy agenta')}
+            value={mode}
+            options={modes.map((value) => ({ value, label: tr(value === 'queue' ? 'Kolejka' : 'Pokieruj') }))}
+            onChange={setChosen}
+            testId="chat-mode-toggle"
+          />
+        )}
+        {canStop && (
+          <Button variant="danger" icon="stop" aria-label={tr('Zatrzymaj')} title={tr('Zatrzymaj')} testId="chat-stop" onClick={() => void stop()} />
         )}
       </MessageBox>
     </div>

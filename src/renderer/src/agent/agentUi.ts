@@ -20,7 +20,7 @@ import { chatFailure } from './chatCall';
 import { ChatRequestError, failureOf, failureText } from './chatErrors';
 import { draftKey, type DraftThread } from './composerContent';
 import { withFolderTrust } from './folderTrust';
-import { getThread, noteThread } from './threadIndex';
+import { getThread, isStarting, noteThread, whenThread } from './threadIndex';
 
 export type { DraftThread } from './composerContent';
 
@@ -88,18 +88,36 @@ export function useDraftPermission(draft: DraftThread): PermissionLevel | null {
 }
 
 /** Starts the thread of a draft and gives its id (a `ChatRequestError` when it was refused); the user stays where they are if they left the draft meanwhile.
- *  Without a level the user picked, the app takes the one of the agent's file. */
+ *  Without a level the user picked, the app takes the one of the agent's file. A start that takes its time is shown in the thread
+ *  already, with its message and the stop button; the draft comes back when it is refused. */
 export async function startFromDraft(draft: DraftThread, input: UserInput): Promise<string> {
   const { agentRef, projectId, model, permission } = draft;
-  const request = { agentRef, projectId, model: model ?? undefined, permission: permission ?? undefined, initialMessage: input };
-  const result = await withFolderTrust(() => window.mc.chat.start(request));
-  if (!result.ok) throw new ChatRequestError(result);
-  const { thread } = result;
-  noteThread(thread);
-  const now = useAgentUi.getState();
-  changeTabs((open) => openThreadTab(open, thread.id, now.visibleThreadId));
-  if (now.draft && draftKey(now.draft) === draftKey(draft)) show(thread.id);
-  return thread.id;
+  const threadId = crypto.randomUUID();
+  const request = { threadId, agentRef, projectId, model: model ?? undefined, permission: permission ?? undefined, initialMessage: input };
+  let left: DraftThread | null = null;
+  let isOver = false;
+  const open = (id: string): void => {
+    const now = useAgentUi.getState();
+    changeTabs((tabs) => openThreadTab(tabs, id, now.visibleThreadId));
+    if (!now.draft || draftKey(now.draft) !== draftKey(draft)) return;
+    left = now.draft;
+    show(id);
+  };
+  void whenThread(threadId, (thread) => isOver || isStarting(thread)).then(() => { if (!isOver) open(threadId); });
+  try {
+    const result = await withFolderTrust(() => window.mc.chat.start(request));
+    if (!result.ok) throw new ChatRequestError(result);
+    const { thread } = result;
+    noteThread(thread);
+    open(thread.id);
+    return thread.id;
+  } catch (e) {
+    changeTabs((tabs) => closeThreadTab(tabs, threadId));
+    if (left && useAgentUi.getState().visibleThreadId === threadId) useAgentUi.setState({ visibleThreadId: null, draft: left, selectedAgentRef: agentRef });
+    throw e;
+  } finally {
+    isOver = true;
+  }
 }
 
 /** Opens a new thread that goes on from `fromItemId`, or from the end of the thread. */

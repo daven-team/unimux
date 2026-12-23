@@ -10,6 +10,8 @@ use std::future::Future;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
+use futures::FutureExt;
+use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -390,25 +392,38 @@ async fn bring_back(ctx: &Arc<AppContext>, chat: &ChatService, thread: &ThreadId
     chat.archive(thread, false).await
 }
 
-/// A thread the user writes in is an open one: nobody would see an archived thread work or ask.
-async fn reopen(ctx: &Weak<AppContext>, chat: &ChatService, thread: &ThreadId) -> Result<(), ChatError> {
-    match ctx.upgrade() {
-        Some(ctx) if chat.thread(thread).is_some_and(|t| t.archived) => bring_back(&ctx, chat, thread).await,
-        _ => Ok(()),
+/// A thread the user writes in is an open one: nobody would see an archived thread work or ask. `Some` when Git may have to
+/// make a worktree first: a part of the start then, else the thread is open again already.
+async fn reopen(
+    ctx: &Weak<AppContext>,
+    chat: &Arc<ChatService>,
+    id: &ThreadId,
+) -> Result<Option<BoxFuture<'static, Result<(), ChatError>>>, ChatError> {
+    let (Some(ctx), Some(thread)) = (ctx.upgrade(), chat.thread(id).filter(|t| t.archived)) else { return Ok(None) };
+    if helper_kind(&thread).is_none() {
+        return chat.archive(id, false).await.map(|()| None);
+    }
+    let (chat, id) = (chat.clone(), id.clone());
+    Ok(Some(async move { bring_back(&ctx, &chat, &id).await }.boxed()))
+}
+
+/// The threads that work in a git worktree of their own.
+fn helper_kind(thread: &ChatThread) -> Option<HelperKind> {
+    match (&thread.automation, &thread.spawn) {
+        (Some(AutomationOrigin::Conductor { .. }), _) => Some(HelperKind::ConductorMember),
+        (_, Some(_)) => Some(HelperKind::AgentHelper),
+        _ => None,
     }
 }
 
 /// Whether a thread that is brought back works in a worktree of its own, as when it was started: a helper of an agent or a
 /// member of a channel would else change the files of the project itself.
 async fn comes_back_in_worktree(ctx: &Arc<AppContext>, chat: &ChatService, thread: &ThreadId) -> bool {
-    let threads = chat.list(&ThreadFilter { include_archived: true, ..Default::default() });
-    let Some(thread) = threads.into_iter().find(|t| t.id == *thread) else { return false };
-    let kind = match (&thread.automation, &thread.spawn) {
-        (Some(AutomationOrigin::Conductor { .. }), _) => HelperKind::ConductorMember,
-        (_, Some(_)) => HelperKind::AgentHelper,
-        _ => return false,
-    };
-    thread.archived && helper_worktree(ctx, kind, &thread.project_id).await
+    let Some(thread) = chat.thread(thread).filter(|t| t.archived) else { return false };
+    match helper_kind(&thread) {
+        Some(kind) => helper_worktree(ctx, kind, &thread.project_id).await,
+        None => false,
+    }
 }
 
 /// One conversation in a thread or in a terminal cell.
@@ -486,10 +501,12 @@ fn register_turns(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         let ctx = weak.clone();
         async move {
             let (thread, input, mode) = (call.arg_as(0)?, call.arg_as(1)?, call.arg_as(2)?);
-            if let Err(refused) = reopen(&ctx, &chat, &thread).await {
-                return Ok(Err(refused));
-            }
-            Ok(chat.send(&thread, input, mode).await.map(empty))
+            let sent = match reopen(&ctx, &chat, &thread).await {
+                Ok(None) => chat.send(&thread, input, mode).await,
+                Ok(Some(before)) => chat.send_after(&thread, input, mode, before).await,
+                Err(refused) => Err(refused),
+            };
+            Ok(sent.map(empty))
         }
     });
     action(r, ctx, "chat:queue", |chat, call| async move {
@@ -501,10 +518,12 @@ fn register_turns(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         let ctx = weak.clone();
         async move {
             let (thread, message) = (call.arg_as(0)?, call.arg_as(1)?);
-            if let Err(refused) = reopen(&ctx, &chat, &thread).await {
-                return Ok(Err(refused));
-            }
-            Ok(chat.send_queued(&thread, message).await.map(empty))
+            let sent = match reopen(&ctx, &chat, &thread).await {
+                Ok(None) => chat.send_queued(&thread, message).await,
+                Ok(Some(before)) => chat.send_queued_after(&thread, message, before).await,
+                Err(refused) => Err(refused),
+            };
+            Ok(sent.map(empty))
         }
     });
     action(r, ctx, "chat:interrupt", |chat, call| async move {

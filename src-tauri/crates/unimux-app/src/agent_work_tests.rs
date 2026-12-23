@@ -149,7 +149,7 @@ async fn a_routine_that_only_starts_counts() {
     wait_for("the end of the start", || collect(&lab.ctx).runs.is_empty().then_some(())).await;
 }
 
-/// Git takes seconds for the worktree of a thread, and only then the index has the thread.
+/// Git takes seconds for the worktree of a thread, which is in the index already.
 #[tokio::test]
 async fn a_thread_whose_worktree_is_still_made_counts_once() {
     let lab = lab();
@@ -174,7 +174,7 @@ async fn a_thread_whose_worktree_is_still_made_counts_once() {
     for start in &mut starts {
         assert!(futures::poll!(start).is_pending());
     }
-    assert!(lab.chat.list(&ThreadFilter::default()).is_empty());
+    assert_eq!(lab.chat.list(&ThreadFilter::default()).len(), 2);
 
     assert!(holds_quit(&lab.ctx));
     let work = collect(&lab.ctx);

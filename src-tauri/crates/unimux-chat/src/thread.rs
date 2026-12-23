@@ -31,6 +31,9 @@ pub struct ChatThread {
     pub cwd: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<ThreadWorktree>,
+    /// It is to work in a git worktree of its own that is not made yet: no session starts before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_due: Option<DueWorktree>,
     pub title: String,
     pub title_source: TitleSource,
     pub provider: ProviderId,
@@ -73,6 +76,15 @@ pub struct ChatThread {
 pub struct ThreadWorktree {
     pub path: String,
     pub branch: String,
+}
+
+/// The worktree a thread waits for.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DueWorktree {
+    /// Where Git makes it now, or did when unimux ended: nobody worked in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen: Option<ThreadWorktree>,
 }
 
 /// The same worktree as `ChatDeps` makes and removes it.
@@ -145,6 +157,9 @@ pub struct WireThread {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartThreadRequest {
+    /// The id the thread gets (a new UUID), so that whoever starts it can stop it while the start still waits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<ThreadId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_ref: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -248,6 +263,7 @@ mod tests {
             project_id: "p1".into(),
             cwd: "D:\\demo".into(),
             worktree: None,
+            worktree_due: None,
             title: "New chat".into(),
             title_source: TitleSource::Auto,
             provider: ProviderId::new("claude").unwrap(),

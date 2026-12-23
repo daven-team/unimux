@@ -1,7 +1,9 @@
 //! Thread actor and service rules (AG-1.8) against the scripted adapter of `testing`.
 use std::time::Duration;
 
-use crate::adapter::{AdapterCaps, ApprovalDecision, ChatErrorCode, PermissionLevel, SendMode};
+use futures::FutureExt;
+
+use crate::adapter::{AdapterCaps, ApprovalDecision, ChatError, ChatErrorCode, PermissionLevel, SendMode};
 use crate::event::{QueuedMessage, ThreadEvent, TurnOrigin, TurnStatus};
 use crate::ids::ThreadId;
 use crate::service::ChatService;
@@ -10,7 +12,7 @@ use crate::testing::{
     FakeDeps, Harness, ScriptStep, agent_message_local, command_completed_local, command_request, harness, harness_deps, input,
     pid, text_delta_local, user_server,
 };
-use crate::thread::{AgentLaunchSpec, StartThreadRequest, ThreadFilter, ThreadStatus};
+use crate::thread::{AgentLaunchSpec, ChatThread, StartThreadRequest, ThreadFilter, ThreadStatus};
 
 #[tokio::test(start_paused = true)]
 async fn start_creates_a_thread_without_a_process() {
@@ -37,7 +39,8 @@ async fn first_send_starts_the_session_then_the_turn() {
     h.svc.send(&t.id, input("hello"), SendMode::Queue).await.unwrap();
     h.settle().await;
     let types: Vec<_> = h.events(&t.id).iter().map(ThreadEvent::type_name).collect();
-    assert_eq!(types, ["sessionReady", "turnStarted", "userMessage", "textDelta", "itemCompleted", "turnEnded"]);
+    let turn = ["starting", "sessionReady", "turnStarted", "userMessage", "starting", "textDelta", "itemCompleted", "turnEnded"];
+    assert_eq!(types, turn);
     let ids = h.item_ids(&t.id);
     assert_eq!(ids, [format!("{}:1:0", t.id.0), format!("{}:1:1", t.id.0)]);
     assert_eq!(h.calls(), ["start", "send:queue:hello"]);
@@ -694,7 +697,9 @@ async fn a_thread_that_waits_for_its_new_worktree_counts_as_starting() {
         let t = h.svc.start(request).await.unwrap();
         h.svc.archive(&t.id, true).await.unwrap();
         let before = h.deps.removals.lock().len();
+        h.deps.delay_creation(Duration::from_secs(5));
         let (back, ()) = tokio::join!(h.svc.bring_back_in_worktree(&t.id), async {
+            h.settle_for(Duration::from_secs(1)).await;
             let known: Vec<_> = h.svc.starting().into_iter().map(|t| (t.id, t.project_id, t.title)).collect();
             assert_eq!(known, [(t.id.clone(), "p1".to_string(), "Back".to_string())]);
             if removed {
@@ -1600,4 +1605,244 @@ async fn a_folder_that_is_gone_is_not_asked_about() {
     let refused = h.svc.send(&t, input("hi"), SendMode::Queue).await.unwrap_err();
     assert_eq!((refused.code, refused.key.as_deref()), (ChatErrorCode::Refused, Some(crate::notices::FOLDER_UNREADABLE)));
     assert!(h.calls().is_empty());
+}
+
+/// The message the window shows as the one whose session starts, as the last event says.
+fn shown_starting(h: &Harness, t: &ThreadId) -> Option<String> {
+    let starting = |e| if let ThreadEvent::Starting { message } = e { Some(message.map(|m| m.text)) } else { None };
+    h.events(t).into_iter().rev().find_map(starting).flatten()
+}
+
+/// The same for a window that opens the thread now.
+async fn read_starting(h: &Harness, t: &ThreadId) -> Option<String> {
+    let last = h.svc.read(t, None).await.unwrap().events.pop().map(|e| e.event);
+    if let Some(ThreadEvent::Starting { message }) = last { message.map(|m| m.text) } else { None }
+}
+
+fn in_worktree(text: &str) -> StartThreadRequest {
+    StartThreadRequest {
+        project_id: "p1".into(),
+        provider: Some(pid("claude")),
+        worktree: true,
+        initial_message: Some(input(text)),
+        ..Default::default()
+    }
+}
+
+/// The app sends into an archived helper so: its worktree is a part of the start.
+fn sent_back(h: &Harness, t: &ThreadId, text: &str) -> tokio::task::JoinHandle<Result<(), ChatError>> {
+    let (svc, back, id, message) = (h.svc.clone(), h.svc.clone(), t.clone(), input(text));
+    let of = t.clone();
+    let before = async move { back.bring_back_in_worktree(&of).await }.boxed();
+    tokio::spawn(async move { svc.send_after(&id, message, SendMode::Queue, before).await })
+}
+
+const PHASES: [&str; 3] = ["worktree", "search", "session"];
+
+/// A new thread whose start stays in `phase`.
+async fn start_that_waits(h: &Harness, phase: &str) -> (ThreadId, tokio::task::JoinHandle<Result<ChatThread, ChatError>>) {
+    match phase {
+        "worktree" => h.deps.delay_creation(Duration::from_secs(120)),
+        "search" => h.deps.set_searching(true),
+        _ => h.factory.delay_start(Duration::from_secs(120)),
+    }
+    let id = ThreadId::new();
+    let request = StartThreadRequest { thread_id: Some(id.clone()), worktree: phase == "worktree", ..in_worktree("work") };
+    let svc = h.svc.clone();
+    let started = tokio::spawn(async move { svc.start(request).await });
+    h.settle_for(Duration::from_secs(1)).await;
+    (id, started)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_message_shows_from_the_send_until_its_turn_begins() {
+    for phase in PHASES {
+        let h = harness(AdapterCaps::all());
+        let (t, started) = start_that_waits(&h, phase).await;
+        assert_eq!((h.thread(&t).status, h.thread(&t).title.as_str()), (ThreadStatus::Starting, "work"), "{phase}");
+        assert_eq!(shown_starting(&h, &t).as_deref(), Some("work"), "{phase}");
+        assert_eq!(read_starting(&h, &t).await.as_deref(), Some("work"), "{phase}");
+        // It is in no queue, also when the window writes one.
+        assert!(shown_queue(&h, &t).is_empty(), "{phase}");
+        h.deps.set_searching(false);
+        h.settle_for(Duration::from_secs(300)).await;
+        started.await.unwrap().unwrap();
+        assert_eq!((shown_starting(&h, &t), read_starting(&h, &t).await), (None, None), "{phase}");
+        assert_eq!(shown_messages(&h, &t), ["work"], "{phase}");
+        let log = std::fs::read_to_string(crate::store::ChatDirs::in_data_dir(h.dir.path()).log(&t)).unwrap();
+        assert!(!log.contains("\"starting\""), "{phase}: the log keeps no such event");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_in_any_phase_of_a_start_puts_the_message_into_the_queue() {
+    for phase in PHASES {
+        let h = harness(AdapterCaps::all());
+        let (t, started) = start_that_waits(&h, phase).await;
+        let asked = tokio::time::Instant::now();
+        h.svc.interrupt(&t).await.unwrap();
+        started.await.unwrap().unwrap();
+        assert!(asked.elapsed() < Duration::from_secs(1), "{phase}");
+        h.settle().await;
+        assert_eq!(shown_starting(&h, &t), None, "{phase}");
+        let texts: Vec<String> = shown_queue(&h, &t).into_iter().map(|m| m.text).collect();
+        assert_eq!(texts, ["work"], "{phase}");
+        assert!(!matches!(h.thread(&t).status, ThreadStatus::Starting | ThreadStatus::Resuming), "{phase}");
+        h.deps.set_searching(false);
+        h.settle_for(Duration::from_secs(300)).await;
+        assert!(!h.calls().iter().any(|c| c.starts_with("send")), "{phase}: {:?}", h.calls());
+        // Git made one worktree, which the thread has.
+        h.svc.send(&t, input("go on"), SendMode::Queue).await.unwrap();
+        h.settle_for(Duration::from_secs(300)).await;
+        assert_eq!(h.deps.creations.lock().len(), usize::from(phase == "worktree"), "{phase}");
+        assert_eq!(h.thread(&t).worktree.is_some(), phase == "worktree", "{phase}");
+        assert!(h.calls().iter().any(|c| c == "send:queue:work"), "{phase}: {:?}", h.calls());
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_start_takes_the_message_off_the_screen_again() {
+    let h = harness(AdapterCaps::all());
+    let t = h.started_thread().await.id;
+    h.deps.set_searching(true);
+    let (svc, id) = (h.svc.clone(), t.clone());
+    let sent = tokio::spawn(async move { svc.send(&id, input("hello"), SendMode::Queue).await });
+    h.settle_for(Duration::from_secs(1)).await;
+    assert_eq!(shown_starting(&h, &t).as_deref(), Some("hello"));
+    h.deps.set_binary(None);
+    h.deps.set_searching(false);
+    assert_eq!(sent.await.unwrap().unwrap_err().code, ChatErrorCode::NotInstalled);
+    h.settle().await;
+    assert_eq!((shown_starting(&h, &t), read_starting(&h, &t).await), (None, None));
+    assert!(shown_queue(&h, &t).is_empty() && shown_messages(&h, &t).is_empty());
+    assert_eq!((h.thread(&t).status, h.thread(&t).title.as_str()), (ThreadStatus::Idle, ""));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_thread_id_of_the_caller_is_a_new_uuid() {
+    let h = harness(AdapterCaps::all());
+    let request = |id: &str| StartThreadRequest {
+        project_id: "p1".into(),
+        provider: Some(pid("claude")),
+        thread_id: Some(ThreadId(id.into())),
+        ..Default::default()
+    };
+    let id = ThreadId::new();
+    assert_eq!(h.svc.start(request(&id.0)).await.unwrap().id, id);
+    for taken in [id.0.as_str(), "../../settings", "", &id.0.to_uppercase()] {
+        assert_eq!(h.svc.start(request(taken)).await.unwrap_err().code, ChatErrorCode::Refused, "{taken}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_quit_while_git_makes_the_worktree_loses_neither_the_message_nor_the_folder() {
+    // Longer than the test: the quit ends Git.
+    const NEVER: Duration = Duration::from_secs(1_000_000);
+    for new in [true, false] {
+        let h = harness(AdapterCaps::all());
+        let id = if new {
+            h.deps.delay_creation(NEVER);
+            let (svc, id) = (h.svc.clone(), ThreadId::new());
+            let request = StartThreadRequest { thread_id: Some(id.clone()), ..in_worktree("work") };
+            tokio::spawn(async move { svc.start(request).await });
+            id
+        } else {
+            let id = h.svc.start(in_worktree("first")).await.unwrap().id;
+            h.settle().await;
+            h.svc.archive(&id, true).await.unwrap();
+            h.deps.delay_creation(NEVER);
+            sent_back(&h, &id, "work");
+            id
+        };
+        h.settle_for(Duration::from_secs(1)).await;
+        let made = h.deps.creations.lock().last().cloned().unwrap();
+        let removals = h.deps.removals.lock().len();
+        let h = next_run(h, false).await;
+        h.deps.delay_creation(Duration::ZERO);
+        let texts: Vec<String> = read_queue(&h, &id).await.into_iter().map(|m| m.text).collect();
+        assert_eq!(texts, ["work"], "new: {new}");
+        let due = h.thread(&id).worktree_due.and_then(|due| due.chosen).map(|w| w.path);
+        assert_eq!((due, h.thread(&id).archived), (Some(made.clone()), !new), "new: {new}");
+        // Its next message goes on where the quit cut it short.
+        sent_back(&h, &id, "go on").await.unwrap().unwrap();
+        h.settle().await;
+        assert_eq!(h.deps.removals.lock()[removals..], [made], "new: {new}");
+        let thread = h.thread(&id);
+        assert_eq!(
+            (thread.archived, thread.worktree_due.is_none(), thread.worktree.is_some()),
+            (false, true, true),
+            "new: {new}"
+        );
+        assert!(h.calls().iter().any(|c| c == "send:queue:work"), "new: {new}: {:?}", h.calls());
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_message_into_an_archived_helper_shows_while_git_works_and_can_be_stopped() {
+    let h = harness(AdapterCaps::all());
+    let t = h.svc.start(in_worktree("first")).await.unwrap().id;
+    h.settle().await;
+    h.svc.archive(&t, true).await.unwrap();
+    h.deps.delay_creation(Duration::from_secs(60));
+    let sent = sent_back(&h, &t, "again");
+    h.settle_for(Duration::from_secs(1)).await;
+    assert_eq!(read_starting(&h, &t).await.as_deref(), Some("again"));
+    assert!(matches!(h.thread(&t).status, ThreadStatus::Starting | ThreadStatus::Resuming));
+    assert_eq!(h.svc.starting().len(), 1);
+    h.svc.interrupt(&t).await.unwrap();
+    sent.await.unwrap().unwrap();
+    assert!(h.svc.starting().is_empty());
+    h.settle_for(Duration::from_secs(120)).await;
+    // Nobody waited for the worktree any more.
+    let thread = h.thread(&t);
+    assert_eq!((thread.archived, thread.worktree, thread.worktree_due), (true, None, None));
+    assert_eq!(h.deps.removals.lock().len(), 2);
+    let texts: Vec<String> = read_queue(&h, &t).await.into_iter().map(|m| m.text).collect();
+    assert_eq!(texts, ["again"]);
+
+    // A refusal goes to the caller, who still has the text.
+    h.svc.set_queue(&t, vec![]).await.unwrap();
+    h.deps.fail_creation(Some("no space left"));
+    assert!(sent_back(&h, &t, "once more").await.unwrap().unwrap_err().message.contains("no space left"));
+    h.settle().await;
+    assert!(read_queue(&h, &t).await.is_empty() && shown_starting(&h, &t).is_none());
+    assert!(h.thread(&t).archived);
+    h.deps.fail_creation(None);
+    sent_back(&h, &t, "once more").await.unwrap().unwrap();
+    h.settle().await;
+    assert_eq!((h.thread(&t).archived, h.thread(&t).worktree.is_some()), (false, true));
+    assert_eq!(shown_messages(&h, &t), ["first", "once more"]);
+}
+
+/// Else it would work in the folder of the project before the window sends the message and brings the thread back.
+#[tokio::test(start_paused = true)]
+async fn an_edit_of_the_queue_starts_nothing_in_an_archived_thread() {
+    let h = harness(AdapterCaps::all());
+    let t = h.started_thread().await.id;
+    h.svc.archive(&t, true).await.unwrap();
+    let later = QueuedMessage { id: "m".into(), text: "later".into(), attachments: vec![], created_at: 1 };
+    h.svc.set_queue(&t, vec![later]).await.unwrap();
+    h.settle().await;
+    assert!(h.calls().is_empty(), "{:?}", h.calls());
+    let (svc, of) = (h.svc.clone(), t.clone());
+    let before = async move { svc.bring_back_in_worktree(&of).await }.boxed();
+    h.svc.send_queued_after(&t, "m".into(), before).await.unwrap();
+    h.settle().await;
+    let thread = h.thread(&t);
+    assert_eq!((thread.archived, thread.worktree.is_some()), (false, true));
+    assert_eq!(h.calls(), ["start", "send:queue:later"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_new_thread_without_its_worktree_leaves_nothing_behind() {
+    for message in [true, false] {
+        let h = harness(AdapterCaps::all());
+        h.deps.fail_creation(Some("a hook failed"));
+        let mut request = in_worktree("work");
+        request.initial_message = request.initial_message.filter(|_| message);
+        let refused = h.svc.start(request).await.unwrap_err();
+        assert!(refused.message.contains("a hook failed"));
+        assert!(h.svc.list(&ThreadFilter { include_archived: true, ..Default::default() }).is_empty());
+        assert_eq!(*h.deps.removals.lock(), *h.deps.creations.lock(), "message: {message}");
+    }
 }

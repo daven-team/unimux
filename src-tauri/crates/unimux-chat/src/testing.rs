@@ -30,7 +30,7 @@ use crate::event::{
 use crate::factory::{AdapterContext, AdapterFactory};
 use crate::ids::{ItemId, RequestId, ThreadId, TurnId};
 use crate::orchestration::AutomationOrigin;
-use crate::service::{ChatDeps, SessionClaims, WorktreeRemoval};
+use crate::service::{ChatDeps, SessionClaims, WorktreeChosen, WorktreeRemoval};
 use crate::settings::AgentModeSettings;
 use crate::thread::{AgentLaunchSpec, WorktreeRef};
 use crate::trust::FolderTrust;
@@ -112,6 +112,12 @@ pub struct FakeDeps {
     removal: Mutex<Result<WorktreeRemoval, String>>,
     /// How long git takes for it.
     removal_delay: Mutex<Duration>,
+    /// How long git takes to make one.
+    creation_delay: Mutex<Duration>,
+    /// Why git makes none; it leaves the folder.
+    creation_error: Mutex<Option<String>>,
+    /// The worktrees git has begun to make.
+    pub creations: Mutex<Vec<String>>,
     /// The worktrees it was asked to remove.
     pub removals: Mutex<Vec<String>>,
     /// Threads whose MCP token was revoked.
@@ -149,6 +155,9 @@ impl Default for FakeDeps {
             user_servers: Mutex::default(),
             removal: Mutex::new(Ok(WorktreeRemoval::Removed)),
             removal_delay: Mutex::default(),
+            creation_delay: Mutex::default(),
+            creation_error: Mutex::default(),
+            creations: Mutex::default(),
             removals: Mutex::default(),
             revoked: Mutex::new(Vec::new()),
             granted_for: Mutex::new(Vec::new()),
@@ -304,6 +313,16 @@ impl FakeDeps {
         *self.removal_delay.lock() = delay;
     }
 
+    /// How long git takes to make a worktree from now on.
+    pub fn delay_creation(&self, delay: Duration) {
+        *self.creation_delay.lock() = delay;
+    }
+
+    /// Git fails to finish a worktree with `error` from now on (`None`: it does not).
+    pub fn fail_creation(&self, error: Option<&str>) {
+        *self.creation_error.lock() = error.map(str::to_string);
+    }
+
     pub fn set_settings(&self, settings: AgentModeSettings) {
         *self.settings.lock() = settings;
     }
@@ -433,13 +452,23 @@ impl ChatDeps for FakeDeps {
         self.trust.clone()
     }
 
-    fn create_worktree(&self, root: &Path, name: &str) -> BoxFuture<'static, Result<WorktreeRef, String>> {
+    fn create_worktree(
+        &self,
+        root: &Path,
+        name: &str,
+        chosen: WorktreeChosen,
+    ) -> BoxFuture<'static, Result<WorktreeRef, String>> {
         let path = root.join(".worktrees").join(name).to_string_lossy().into_owned();
         let branch = format!("unimux/{name}");
+        self.creations.lock().push(path.clone());
+        let (error, delay) = (self.creation_error.lock().clone(), *self.creation_delay.lock());
         Box::pin(async move {
+            let worktree = WorktreeRef { path, branch };
+            chosen(&worktree);
             // Git takes a while: other work goes on.
             tokio::task::yield_now().await;
-            Ok(WorktreeRef { path, branch })
+            tokio::time::sleep(delay).await;
+            error.map_or(Ok(worktree), Err)
         })
     }
 

@@ -289,4 +289,18 @@ describe('thread model', () => {
     m = applyEvents(m, [at(322, 'late').event], vis);
     expect(m.order.at(-1)).toBe('late');
   });
+
+  it('keeps the message whose session starts apart from the entries, until its turn begins or it goes somewhere else', () => {
+    const message = { id: 'q1', text: 'hi', attachments: [], createdAt: 5 };
+    const waits: ThreadEvent = { type: 'starting', message };
+    const m = applyEvents(createThreadModel('t1'), [waits], vis);
+    expect(m).toMatchObject({ starting: message, order: [], queue: [], working: false });
+    // The message and the end of the wait may come in two frames.
+    const begun = applyEvents(m, [{ type: 'turnStarted', turnId: turn, origin: 'user' }, { type: 'userMessage', itemId: 'u1', text: 'hi', attachments: [] }], vis);
+    expect(begun).toMatchObject({ starting: null, order: ['u1'] });
+    expect(applyEvents(m, [{ type: 'starting', message: null }], vis).starting).toBeNull();
+    // A page tells what waits now.
+    expect(applyPage(m, page(1, [], null), 'tail').starting).toBeNull();
+    expect(applyPage(createThreadModel('t1'), page(1, [waits], null), 'tail').starting).toEqual(message);
+  });
 });

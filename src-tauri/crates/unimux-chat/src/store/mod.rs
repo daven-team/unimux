@@ -191,6 +191,7 @@ pub(crate) mod test_support {
             project_id: "p1".into(),
             cwd: "/work".into(),
             worktree: None,
+            worktree_due: None,
             title: id.into(),
             title_source: TitleSource::Auto,
             provider: ProviderId::new("claude").unwrap(),

@@ -13,6 +13,7 @@ import { Button } from '../ui/Button';
 import { Spinner } from '../ui/Spinner';
 import { estimateRowHeight, RowHeightCache } from './rowHeights';
 import { anchorAfterPrepend, anchorAt, appendedRows, findRow, followDecision, followsAfterScroll, isAtBottom, type ScrollAnchor } from './scrollFollow';
+import { StartingMessage } from './StartingMessage';
 import { MAX_HELD_ITEMS, rowsOf, type ChatRow, type ThreadModel } from './threadModel';
 import { useThreadModel } from './threadStore';
 import { chatWire } from './wire';
@@ -286,6 +287,9 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
           <div style={{ height: shown.padTop }} />
           {rows.slice(shown.start, shown.end).map((row) => <Row key={row.key} row={row} renderRow={renderRow} watch={watch} />)}
           <div style={{ height: shown.padBottom }} />
+        </div>
+        <div ref={watch} className="chat-list__starting">
+          {!hasNewer && <StartingMessage threadId={threadId} />}
         </div>
       </div>
       {loadingOlder && (

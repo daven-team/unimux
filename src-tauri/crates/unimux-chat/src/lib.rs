@@ -44,7 +44,8 @@ pub use hosts::{HostKey, HostPool, HostPools};
 pub use ids::*;
 pub use orchestration::{AutomationOrigin, SendDecision, SendInterceptor, ThreadObserver, TurnEnd, Withdrawal};
 pub use service::{
-    ChatDeps, ChatService, LimitsListener, RestartWhy, SessionClaims, StartingThread, ThreadsListener, WorktreeRemoval,
+    ChatDeps, ChatService, LimitsListener, RestartWhy, SessionClaims, StartingThread, ThreadsListener, WorktreeChosen,
+    WorktreeRemoval,
 };
 pub use settings::{AgentModeSettings, SpawnCaps};
 pub use thread::*;

@@ -77,11 +77,11 @@ async fn a_worktree_goes_without_what_it_links_to_and_stays_with_work_or_a_cell_
     std::fs::create_dir_all(modules.join("pkg")).unwrap();
     let deps = AppChatDeps::new(&ctx);
 
-    let wt = deps.create_worktree(&root, "used").await.unwrap();
+    let wt = deps.create_worktree(&root, "used", Box::new(|_| ())).await.unwrap();
     assert_eq!(deps.remove_worktree(&root, &wt).await, Ok(WorktreeRemoval::KeptInUse));
     assert!(used.is_dir());
 
-    let wt = deps.create_worktree(&root, "member").await.unwrap();
+    let wt = deps.create_worktree(&root, "member", Box::new(|_| ())).await.unwrap();
     let folder = PathBuf::from(&wt.path);
     let link = folder.join("node_modules");
     #[cfg(windows)]
@@ -104,7 +104,7 @@ async fn a_worktree_with_another_one_in_an_ignored_folder_stays() {
     let (ctx, root) = project(lab.path(), json!({}), json!([]));
     commit(&root);
     let deps = AppChatDeps::new(&ctx);
-    let wt = deps.create_worktree(&root, "member").await.unwrap();
+    let wt = deps.create_worktree(&root, "member", Box::new(|_| ())).await.unwrap();
     let folder = PathBuf::from(&wt.path);
     let helper = folder.join("node_modules").join("helper");
     git(&folder, &["worktree", "add", "-q", "--detach", &helper.to_string_lossy()]);
@@ -125,7 +125,7 @@ async fn a_worktree_with_ignored_files_or_a_repository_of_its_own_stays() {
     git(&root, &["add", "."]);
     git(&root, &["commit", "-q", "-m", "first"]);
     let deps = AppChatDeps::new(&ctx);
-    let wt = deps.create_worktree(&root, "member").await.unwrap();
+    let wt = deps.create_worktree(&root, "member", Box::new(|_| ())).await.unwrap();
     let folder = PathBuf::from(&wt.path);
     for file in ["out/report.txt", "node_modules/clone/.git/HEAD"] {
         let file = folder.join(file);
@@ -147,7 +147,7 @@ async fn a_thread_forgets_what_is_left_of_its_worktree_and_the_files_in_it_stay(
     let (ctx, root) = project(lab.path(), json!({}), json!([]));
     commit(&root);
     let deps = AppChatDeps::new(&ctx);
-    let wt = deps.create_worktree(&root, "member").await.unwrap();
+    let wt = deps.create_worktree(&root, "member", Box::new(|_| ())).await.unwrap();
     let folder = PathBuf::from(&wt.path);
     assert!(!deps.is_worktree_lost(&root, &wt).await);
     // `.git` stayed too, and leads nowhere.
