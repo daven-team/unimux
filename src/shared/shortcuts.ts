@@ -253,7 +253,7 @@ export const SHORTCUTS = [
     id: 'terminal.zoom', label: 'Powiększ lub pomniejsz czcionkę komórki', group: 'terminal', scope: 'terminal-passthrough', default: null, rebindable: false,
     fixedText: 'Mod+Wheel', reason: 'To kółko myszy z przytrzymanym klawiszem, a nie skrót klawiszowy.',
   },
-  // 1.3.0: the Agent / CLI mode switch of the title bar (shell/appModeActions.ts); last, so it loses every collision.
+  // 1.3.0: the Agent / CLI mode switch of the title bar (shell/appModeActions.ts); last, and its default gives way to a user's key (resolveShortcuts).
   { id: 'mode.toggle', label: 'Przełącz tryb Agent / CLI', group: 'general', scope: 'global', default: 'Mod+Shift+A', rebindable: true, feature: 'agentMode' },
 ] as const satisfies readonly ShortcutDef[];
 
@@ -386,7 +386,8 @@ function mirrorLibraryKey(overrides: Overrides): Overrides {
 /**
  * Turns the saved overrides into the combos in force. Unknown ids and malformed combos are ignored, an override that is reserved
  * or collides with another action falls back to the default (when two collide, the one later in the registry loses), so the
- * result never contains two actions on the same key and never depends on the order of the stored keys.
+ * result never contains two actions on the same key and never depends on the order of the stored keys. The mode key is new in
+ * 1.3.0: where a user's key from 1.2.8 is its default, the user's key stays and the mode switch has none.
  */
 export function resolveShortcuts(raw: unknown, platform: AppPlatform, defs: readonly ShortcutDef[] = SHORTCUT_DEFS): ShortcutResolution {
   const stored = withLegacyLibraryKey(isRecord(raw) ? raw : {});
@@ -411,15 +412,18 @@ export function resolveShortcuts(raw: unknown, platform: AppPlatform, defs: read
     const list = current();
     let victim: ShortcutDef | null = null;
     let other = '';
+    let isModeKeyDropped = false;
     search: for (let j = 1; j < list.length; j++) {
       for (let i = 0; i < j; i++) {
         const [a, ca] = list[i], [b, cb] = list[j];
         if (!ca || !cb || !sameCombo(ca, cb) || !scopesOverlap(a.scope, b.scope)) continue;
+        if (b.id === MODE_SHORTCUT && candidates.has(a.id) && !candidates.has(b.id)) { candidates.set(b.id, null); isModeKeyDropped = true; break search; }
         victim = candidates.has(b.id) ? b : candidates.has(a.id) ? a : null;
         other = victim === b ? a.id : b.id;
         if (victim) break search;
       }
     }
+    if (isModeKeyDropped) continue; // `list` still has its key
     if (!victim) break;
     problems[victim.id] = { kind: 'conflict', stored: formatCombo(candidates.get(victim.id)!), with: other };
     candidates.delete(victim.id);

@@ -105,6 +105,15 @@ describe('the skills page', () => {
     expect(api.resolveMirror.mock.calls).toEqual([['user:lint', 'codex', 'keep'], ['user:lint', 'codex', 'overwrite']]);
   });
 
+  it('writes a new skill into the project it was begun in, also when another project came to the front meanwhile', async () => {
+    await click('skill-new');
+    await typeInto(field('skill-editor-name'), 'made');
+    await typeInto(q('skill-editor-description').querySelector('textarea') ?? (q('skill-editor-description') as HTMLTextAreaElement), 'About it');
+    await act(async () => { store.update((s: any) => ({ ...s, projects: [...s.projects, { ...s.projects[0], id: 'p2', path: 'C:\\p2' }], activeProjectId: 'p2' })); });
+    await click('skill-editor-save');
+    expect(api.save.mock.calls.map(([ref]) => ref)).toEqual(['project:p:made']);
+  });
+
   it('writes a new skill into the project', async () => {
     await click('skill-new');
     expect(await axeViolations(q('skill-editor'))).toEqual([]);
@@ -116,6 +125,21 @@ describe('the skills page', () => {
     await click('skill-editor-save');
     expect(api.save).toHaveBeenCalledWith('project:p:test', '---\nname: test\ndescription: "Use when: testing"\n---\n\nRun it.\n', null);
     expect(q('skill-editor')).toBeNull();
+  });
+
+  it('keeps the editor open while it loads the file again behind another page', async () => {
+    const { RailViewHost } = await load('shell/RailViewHost');
+    const shown = (active: string | null) => React.createElement(RailViewHost, { active, pages: [{ id: 'skills', view: parts[0] }] });
+    await mounted.rerender(shown('skills'));
+    await click('skill-edit-user-lint');
+    await typeInto(field('text'), 'mine');
+    api.save.mockResolvedValue({ ok: false, code: 'conflict' });
+    await click('skill-editor-save');
+    await mounted.rerender(shown(null));
+    await click('skill-editor-reload');
+    expect(field('text').value).toBe('---\nname: lint\ndescription: d\n---\nBody\n');
+    await click('skill-editor-cancel');
+    expect([q('skill-editor'), q('rail-view-skills')]).toEqual([null, null]);
   });
 
   it('keeps the typed text on a conflict until the user loads the file', async () => {

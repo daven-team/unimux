@@ -82,7 +82,7 @@ export function RightPanel({ thread, draft }: { thread: ChatThread | null; draft
       {panel === 'details' && (thread ? <ThreadDetails thread={thread} /> : draft && <DraftDetails draft={draft} />)}
       {panel === 'files' && <FilesPanel />}
       {panel === 'git' && <LazyScreen load={loadGitPanel} panel />}
-      {panel === 'library' && <LibraryPanel />}
+      {panel === 'library' && <LibraryPanel onHide={() => useAgentUi.setState({ rightPanel: null })} />}
     </aside>
   );
 }

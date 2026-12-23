@@ -47,6 +47,20 @@ export const libraryMessages = {
     'Les notes sont limitées à {count}. Supprimez une note pour changer ce prompt.',
     'O limite de notas é {count}. Elimine uma nota para mudar este prompt.',
   ],
+  'Nazwa tego promptu jest za długa dla notatki (najwyżej {limit} znaków). Skróć ją i spróbuj ponownie.': [
+    'The name of this prompt is too long for a note ({limit} characters at most). Shorten it and try again.',
+    'Der Name dieses Prompts ist zu lang für eine Notiz (höchstens {limit} Zeichen). Kürze ihn und versuche es erneut.',
+    'El nombre de este prompt es demasiado largo para una nota ({limit} caracteres como máximo). Acórtalo e inténtalo de nuevo.',
+    'Le nom de ce prompt est trop long pour une note ({limit} caractères au maximum). Raccourcissez-le et réessayez.',
+    'O nome deste prompt é demasiado longo para uma nota ({limit} caracteres no máximo). Encurte-o e tente novamente.',
+  ],
+  'Ten prompt jest za długi na notatkę (najwyżej {limit} znaków razem z tagami). Skróć go i spróbuj ponownie.': [
+    'This prompt is too long for a note ({limit} characters at most, tags included). Shorten it and try again.',
+    'Dieser Prompt ist zu lang für eine Notiz (höchstens {limit} Zeichen einschließlich der Tags). Kürze ihn und versuche es erneut.',
+    'Este prompt es demasiado largo para una nota ({limit} caracteres como máximo, etiquetas incluidas). Acórtalo e inténtalo de nuevo.',
+    'Ce prompt est trop long pour une note ({limit} caractères au maximum, étiquettes comprises). Raccourcissez-le et réessayez.',
+    'Este prompt é demasiado longo para uma nota ({limit} caracteres no máximo, etiquetas incluídas). Encurte-o e tente novamente.',
+  ],
   'Shift+klik: do wszystkich komórek': ['Shift+click: to all cells', 'Umschalt+Klick: an alle Zellen', 'Mayús+clic: a todas las celdas', 'Maj+clic : à toutes les cellules', 'Shift+clique: para todas as células'],
   // The panel (LB-2.4).
   'Panel biblioteki': ['Library panel', 'Bibliotheksbereich', 'Panel de la biblioteca', 'Panneau de la bibliothèque', 'Painel da biblioteca'],

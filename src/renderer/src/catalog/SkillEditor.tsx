@@ -5,6 +5,7 @@ import type { MessageKey } from '../../../shared/i18n';
 import type { SkillEntry, SkillScope } from '../../../shared/skills';
 import { LazyTextCodeEditor } from '../components/LazyTextCodeEditor';
 import { useI18n } from '../i18n';
+import { useUnsavedEdits } from '../shell/unsavedEdits';
 import { matchesShortcut } from '../shortcuts';
 import { Button } from '../ui/Button';
 import { Callout } from '../ui/Callout';
@@ -66,6 +67,7 @@ function SkillForm({ kind, source, projectId, skills, hold, onReload, onClose }:
 
   const isDirty = (Object.keys(form) as (keyof typeof form)[]).some((key) => form[key] !== initial[key]);
   hold.current = isDirty || isBusy;
+  useUnsavedEdits(isDirty);
   const change = (part: Partial<typeof form>) => setForm((now) => ({ ...now, ...part }));
   const rename = (name: string) => setForm((now) => ({ ...now, name, text: kind === 'copy' ? withSkillName(now.text, name) : now.text }));
 
@@ -191,6 +193,8 @@ export function SkillEditor({ target, ...props }: SkillEditorProps) {
   const [source, setSource] = useState<Source | null>(skillRef === null ? { entry: null, text: '' } : null);
   const [reads, setReads] = useState(0);
   const hold = useRef(false);
+  // Open also while the form is away for a new read of the file.
+  useUnsavedEdits(false);
 
   useEffect(() => {
     if (skillRef === null) return;

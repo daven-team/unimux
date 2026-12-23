@@ -23,6 +23,9 @@ export const dashboardMessages = {
   'Treść z wyniku skryptu: zwykły tekst, linki nie działają': ['The output of a script: plain text, links do not work', 'Ausgabe eines Skripts: reiner Text, Links funktionieren nicht', 'Resultado de un script: texto sin formato, los enlaces no funcionan', 'Résultat d’un script : texte brut, les liens ne fonctionnent pas', 'Resultado de um script: texto simples, as ligações não funcionam'],
   // The pages agents write.
   'Strona od {owner}': ['Page by {owner}', 'Seite von {owner}', 'Página de {owner}', 'Page de {owner}', 'Página de {owner}'],
+  'Usuń stronę': ['Remove page', 'Seite entfernen', 'Quitar página', 'Retirer la page', 'Remover página'],
+  'Usunąć stronę „{title}”?': ['Remove the page “{title}”?', 'Seite „{title}“ entfernen?', '¿Quitar la página «{title}»?', 'Retirer la page « {title} » ?', 'Remover a página “{title}”?'],
+  'Strony nie da się przywrócić. Agent może dodać ją ponownie.': ['The page cannot be restored. An agent can add it again.', 'Die Seite lässt sich nicht wiederherstellen. Ein Agent kann sie erneut hinzufügen.', 'La página no se puede recuperar. Un agente puede añadirla de nuevo.', 'La page ne peut pas être restaurée. Un agent peut l’ajouter à nouveau.', 'A página não pode ser recuperada. Um agente pode adicioná-la novamente.'],
   'Obraz': ['Image', 'Bild', 'Imagen', 'Image', 'Imagem'],
   'Obraz: {alt}': ['Image: {alt}', 'Bild: {alt}', 'Imagen: {alt}', 'Image : {alt}', 'Imagem: {alt}'],
   'Obraz: {alt} (kliknij, aby otworzyć w przeglądarce)': ['Image: {alt} (click to open in the browser)', 'Bild: {alt} (klicken, um es im Browser zu öffnen)', 'Imagen: {alt} (haz clic para abrirla en el navegador)', 'Image : {alt} (cliquez pour l’ouvrir dans le navigateur)', 'Imagem: {alt} (clique para abrir no navegador)'],

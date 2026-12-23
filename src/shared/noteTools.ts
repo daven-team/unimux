@@ -288,7 +288,7 @@ export function noteExcerpt(text: string, terms: readonly string[] = [], lines =
 export type NoteSort = 'manual' | 'recent' | 'name';
 export const NOTE_SORTS: readonly NoteSort[] = ['manual', 'recent', 'name'];
 export const normalizeNoteSort = (raw: unknown): NoteSort => (NOTE_SORTS as readonly unknown[]).includes(raw) ? raw as NoteSort : 'manual';
-/** localStorage key of the chosen order (a view setting of this computer, not part of the notes). */
+/** localStorage key 1.2.8 kept the order of the notes under; the Library starts with it (libraryUi.ts). */
 export const NOTE_SORT_KEY = 'mc-notes-sort-v1';
 
 export function sortNotes<T extends Pick<Note, 'name' | 'updatedAt' | 'pinned'>>(notes: readonly T[], sort: NoteSort, locale = 'en'): T[] {
@@ -353,13 +353,13 @@ export const isImportableNoteFile = (name: string): boolean => (IMPORT_EXTENSION
 /** A dropped or picked file larger than this is skipped (a note holds at most NOTE_LIMITS.text characters). */
 export const IMPORT_MAX_BYTES = 1024 * 1024;
 
-/** A note from a Markdown or text file: its name without the extension, Unix line ends, capped like any note. */
+/** A note from a Markdown or text file: its name without the extension, Unix line ends. The text is whole: the caller refuses one longer than NOTE_LIMITS.text. */
 export function noteFromFile(fileName: string, text: string): { name: string; text: string; language?: CodeLanguage } {
   const base = fileName.split(/[\\/]/).pop() ?? fileName;
   const dot = base.lastIndexOf('.');
   const ext = dot > 0 ? base.slice(dot + 1).toLowerCase() : '';
   const name = (dot > 0 ? base.slice(0, dot) : base).trim().slice(0, NOTE_LIMITS.name);
-  const body = text.replace(/^﻿/, '').replace(/\r\n?/g, '\n').slice(0, NOTE_LIMITS.text);
+  const body = text.replace(/^﻿/, '').replace(/\r\n?/g, '\n');
   return { name, text: body, ...(ext === 'txt' || ext === 'text' ? { language: 'text' as const } : {}) };
 }
 

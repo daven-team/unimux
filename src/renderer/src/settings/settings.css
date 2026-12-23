@@ -93,10 +93,11 @@
   .settings-content { padding: 0 var(--space-4) var(--space-8) 0; }
 }
 /* A narrow page (a small window, both side panels open) puts the sections above the content as wrapping rows, every group on
-   a row of its own under its name, so the settings keep their width. */
+   a row of its own under its name, so the settings keep their width. In a low window the list scrolls within its share of
+   the height, so the open section stays in view and can be scrolled. */
 @container (max-width: 680px) {
   .settings-page { flex-direction: column; justify-content: flex-start; gap: var(--space-6); padding: var(--space-6) var(--space-6) 0; }
-  .settings-nav { width: auto; overflow: visible; }
+  .settings-nav { width: auto; max-height: 40%; }
   .settings-nav-title { padding: 0 var(--space-1) var(--space-4); }
   .settings-nav-group { flex: 0 0 100%; padding: var(--space-2) var(--space-1) 0; }
   .settings-nav [role=tablist] { display: flex; flex-wrap: wrap; gap: var(--space-2); }

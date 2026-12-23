@@ -10,6 +10,9 @@ import { useI18n } from '../i18n';
 import { useStore } from '../store';
 import { confirmTerminalLink } from '../terminalLinks';
 import { ChartBlock } from '../ui/charts';
+import { useConfirm } from '../ui/ConfirmDialog';
+import { IconButton } from '../ui/IconButton';
+import { userChange } from './dashboardStore';
 import { HtmlPageFrame } from './HtmlPageFrame';
 import { cardOwner, useOwnerThreads } from './owners';
 import { renderPageMarkdown } from './pageMarkdown';
@@ -53,8 +56,10 @@ const MarkdownPage = memo(function MarkdownPage({ page }: { page: Page }) {
   );
 }, (a, b) => a.page.id === b.page.id && a.page.rev === b.page.rev);
 
-export function PageView({ page }: { page: Page }) {
+/** `readOnly`: shown without the button that removes the page. */
+export function PageView({ page, readOnly = false }: { page: Page; readOnly?: boolean }) {
   const { tr, language } = useI18n();
+  const confirm = useConfirm();
   const s = useStore((st) => st.s);
   const sessionTitles = useStore((st) => st.ui.sessionTitles);
   const threads = useOwnerThreads([page]);
@@ -64,6 +69,15 @@ export function PageView({ page }: { page: Page }) {
     const timer = window.setInterval(() => setNow(Date.now()), CLOCK_MS);
     return () => window.clearInterval(timer);
   }, []);
+  const remove = async () => {
+    const confirmed = await confirm({
+      title: tr('Usunąć stronę „{title}”?', { title: page.title }),
+      message: tr('Strony nie da się przywrócić. Agent może dodać ją ponownie.'),
+      confirmLabel: tr('Usuń stronę'),
+      tone: 'danger',
+    });
+    if (confirmed) await userChange({ kind: 'pageRemove', id: page.id });
+  };
   return (
     <section className={page.kind === 'html' ? 'dash-page dash-page--html' : 'dash-page'} aria-label={page.title} data-testid={`dashboard-page-${page.id}`}>
       <div className="dash-page-meta">
@@ -74,6 +88,7 @@ export function PageView({ page }: { page: Page }) {
         <span className="dash-updated" title={new Date(page.updatedAt).toLocaleString(language)}>
           {tr('Zaktualizowano {time}', { time: formatAgo(language, page.updatedAt, now) })}
         </span>
+        {readOnly ? null : <IconButton className="dash-page-remove" icon="trash" size="sm" label={tr('Usuń stronę')} testId="dashboard-page-remove" onClick={() => { void remove(); }} />}
       </div>
       {page.kind === 'markdown' ? <MarkdownPage page={page} /> : <HtmlPageFrame page={page} />}
     </section>

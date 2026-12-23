@@ -62,6 +62,8 @@ function patched(n: Note, patch: { projectId?: string | null; color?: string | n
   return next;
 }
 
+const noteLimitError = (): Error => new Error(`The note limit (${NOTE_LIMITS.count}) is reached. Remove notes first.`);
+
 export const notesActions: GroupHandlers = {
   // The panel's view: without projectId every note, with one the global notes and that project's.
   list: async (args, ctx) => {
@@ -75,7 +77,7 @@ export const notesActions: GroupHandlers = {
 
   // Like "Nowa notatka" of the panel (addNote: first in the list), without taking the user's focus; `open` shows it.
   create: async (args, ctx) => {
-    if (getS().notes.length >= NOTE_LIMITS.count) throw new Error(`The note limit (${NOTE_LIMITS.count}) is reached. Remove notes first.`);
+    if (getS().notes.length >= NOTE_LIMITS.count) throw noteLimitError();
     const text = str(args.text) ?? '';
     const project = str(args.projectId);
     const projectId = project ? projectOf(project, ctx) : undefined;
@@ -88,6 +90,7 @@ export const notesActions: GroupHandlers = {
       ...(color ? { color } : {}),
       ...(language ? { language } : {}),
     });
+    if (!note) throw noteLimitError();
     return { noteId: note.id, name: note.name, ...(projectId ? { projectId } : {}), ...(text.length > NOTE_LIMITS.text ? { truncated: true } : {}) };
   },
 

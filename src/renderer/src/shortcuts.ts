@@ -13,7 +13,8 @@ import { captureSelectionToNote } from './notesUi';
 import { openQueue } from './promptQueue';
 import { openAgentPrompt } from './agentPrompt';
 import { stepToWaiting } from './waiting';
-import { stepTabSwitch } from './tabSwitcher';
+import { stepTabSwitch, useTabSwitcher } from './tabSwitcher';
+import { hasModalLayer } from './ui/layers';
 import { newUntitledFile } from './files';
 import { toggleAppMode } from './shell/appModeActions';
 import { featureFlags } from './features';
@@ -133,7 +134,8 @@ export function useShortcuts(only?: ReadonlySet<string>): void {
       const project = activeProject(s);
       const id = decideShortcut(e, {
         resolution: currentShortcuts(), languageChosen: !!s.settings.language, recording,
-        overlayOpen: !!(ui.dialog || ui.modal), paletteOpen: ui.palette, settingsActive: ui.settingsActive,
+        // Also the dialogs a page keeps for itself; not the tab switcher's own one, which the next press of its key steps.
+        overlayOpen: !!(ui.dialog || ui.modal) || (hasModalLayer() && !useTabSwitcher.getState().active), paletteOpen: ui.palette, settingsActive: ui.settingsActive,
         hasProject: !!project, hasTab: !!frontKey(), target: focusTarget(e.target), features: featureFlags(),
       });
       if (!id || (only && !only.has(id))) return;

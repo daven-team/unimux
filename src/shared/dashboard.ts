@@ -127,7 +127,8 @@ export type UserChange =
   | { kind: 'move'; id: string; position: number }
   | { kind: 'resize'; id: string; size: CardSize }
   | { kind: 'remove'; id: string }
-  | { kind: 'pauseRefresh'; id: string; paused: boolean };
+  | { kind: 'pauseRefresh'; id: string; paused: boolean }
+  | { kind: 'pageRemove'; id: string };
 
 export type ApplyResult = { ok: true; dashboard: Dashboard } | { ok: false; refusal: Refusal };
 
@@ -204,7 +205,7 @@ export function intervalText(seconds: number, language: string): string {
 export interface DashboardApi {
   /** The whole dashboard; with the `dashboard` switch off an empty read-only one. */
   get(): Promise<Dashboard>;
-  /** What the user may do with a card; everything else is refused with `notOwner`. */
+  /** What the user may do with a card or a page; everything else is refused with `notOwner`. */
   userChange(change: UserChange): Promise<ApplyResult>;
   /**
    * Refreshes a card now. `ok` is false when nothing was started: the card or all scripts are paused, there is no refresh, it
@@ -232,6 +233,7 @@ export function userChangeToChange(c: UserChange): Change {
     case 'resize': return { kind: 'resize', id: c.id, size: c.size };
     case 'remove': return { kind: 'remove', id: c.id };
     case 'pauseRefresh': return { kind: 'pauseRefresh', id: c.id, paused: c.paused };
+    case 'pageRemove': return { kind: 'pageRemove', id: c.id };
   }
 }
 

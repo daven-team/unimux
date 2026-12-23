@@ -31,6 +31,7 @@ import { worktreeUser } from '../../shared/worktreeUse';
 import { featureOn } from './features';
 import { flushDrafts, showTerminalTabs } from './files';
 import { getAppMode, setAppMode } from './shell/appModeActions';
+import { hasModalLayer } from './ui/layers';
 import { cancelReconnectAtStart, connectOnMount, reconnectCell, startSshCell } from './ssh';
 import { terminals } from './terminals/TerminalManager';
 import { activateWorkspaceKey, currentStrip } from './workspaceStrip';
@@ -382,7 +383,7 @@ export function restartCell(cellId: string, mode: 'new' | 'resume'): void {
   // An agent with an MCP role that the user restarts and resumes continues its open tasks (1.1.4).
   if (mode === 'resume' && findCell(getS(), cellId)?.cell.role) restartAgentWithTasks(cellId);
   else void spawnCell(cellId, mode);
-  requestAnimationFrame(() => terminals.focus(cellId));
+  requestAnimationFrame(() => focusTerminal(cellId));
 }
 
 /**
@@ -664,7 +665,17 @@ export function focusCell(cellId: string): void {
   update((s) => setActiveTab(setActiveProject(s, found.project.id), found.project.id, found.tab.id));
   // Keep a maximized cell only if it is the one being focused; otherwise the target would be hidden.
   setUi((ui) => ({ focusedCellId: cellId, maximizedCellId: ui.maximizedCellId === cellId ? cellId : null }));
-  requestAnimationFrame(() => requestAnimationFrame(() => terminals.focus(cellId)));
+  focusWhenShown(cellId);
+}
+
+/** Gives the keyboard to the cell; not under an open dialog (an unsaved form stays up): the typing belongs there. */
+function focusTerminal(cellId: string): void {
+  if (!hasModalLayer()) terminals.focus(cellId);
+}
+
+/** The keyboard goes to the cell once it shows. */
+function focusWhenShown(cellId: string): void {
+  requestAnimationFrame(() => requestAnimationFrame(() => focusTerminal(cellId)));
 }
 
 export function moveFocus(dx: number, dy: number): void {
@@ -692,7 +703,7 @@ export function swapCellSlots(a: string, b: string): void {
   update((s) => swapCellsState(s, project.id, tab.id, a, b));
   setUi({ focusedCellId: a });
   // The keyed DOM move drops the textarea focus, so give it back once the move is committed.
-  requestAnimationFrame(() => requestAnimationFrame(() => terminals.focus(a)));
+  focusWhenShown(a);
 }
 
 /** Moves the focused cell into the neighbouring slot in a direction (swap with whatever sits there). */
@@ -709,7 +720,7 @@ export function toggleMaximize(cellId?: string): void {
   const id = cellId ?? getUi().focusedCellId;
   if (!id) return;
   setUi((ui) => ({ maximizedCellId: ui.maximizedCellId === id ? null : id, focusedCellId: id }));
-  requestAnimationFrame(() => terminals.focus(id));
+  requestAnimationFrame(() => focusTerminal(id));
 }
 
 // ── projects ────────────────────────────────────────────────────────────────
@@ -754,7 +765,7 @@ export function switchProject(projectId: string): void {
   const tab = activeTab(p ?? null);
   const cellId = tab?.cells[0]?.id;
   setUi({ maximizedCellId: null, focusedCellId: cellId ?? null });
-  if (cellId) requestAnimationFrame(() => requestAnimationFrame(() => terminals.focus(cellId)));
+  if (cellId) focusWhenShown(cellId);
 }
 
 export async function removeProject(projectId: string): Promise<void> {
@@ -944,7 +955,7 @@ export function selectTab(projectId: string, tab: Tab): void {
   update((s) => focusGrid(s, projectId, tab.id));
   setUi({ maximizedCellId: null, focusedCellId: tab.cells[0]?.id ?? null });
   const id = tab.cells[0]?.id;
-  if (id) requestAnimationFrame(() => requestAnimationFrame(() => terminals.focus(id)));
+  if (id) focusWhenShown(id);
 }
 
 // ── sessions ────────────────────────────────────────────────────────────────
@@ -972,6 +983,7 @@ export function resumeSession(info: SessionInfo, target: 'cell' | 'newCell' | 'n
   if (target === 'cell' && focused && focusedCell && sameFolder(focusedCell.worktree?.path, worktree?.path)) {
     update((s) => updateCell(s, focused, { profileId: profile.id, session, agentRef: info.agentRef }));
     restartCell(focused, 'resume');
+    focusCell(focused); // like a new cell: it may be behind Agent mode, a page or a file tab
     return;
   }
   const tab = activeTab(p);

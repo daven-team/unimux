@@ -317,3 +317,30 @@ describe('quit question with database work', () => {
     expect(guards.at(-1)).toBe(false);
   });
 });
+
+describe('quit question with a form that has unsaved edits', () => {
+  it('asks about them, and goes on to nothing else when the user stays', async () => {
+    const { useUnsavedForms } = await import(/* @vite-ignore */ `${'../src/renderer/src/'}shell/unsavedEdits`);
+    const ask = handlers.get('app:confirm-quit')!;
+    store.setUi({ statuses: {} });
+    sftpStore.useSftpStore.setState({ transfers: [], preparing: [] });
+    guards.length = 0;
+    useUnsavedForms.setState({ forms: [{ view: 'workflows', isDirty: true }] });
+    expect(guards).toEqual([true]);
+    answers.length = 0;
+    ask();
+    const question = store.getUi().dialog;
+    expect(question.title).toBe('Discard unsaved changes?');
+    ask();
+    expect(answers).toEqual(['asking', 'asking']);
+    question.onChoose(null);
+    await flush();
+    expect(answers.at(-1)).toBe('cancel');
+    ask();
+    store.getUi().dialog.onChoose('quit');
+    await flush();
+    expect(answers.at(-1)).toBe('quit');
+    useUnsavedForms.setState({ forms: [] });
+    expect(guards.at(-1)).toBe(false);
+  });
+});

@@ -36,7 +36,7 @@ export function ConvExportDialog({ source, back }: { source: ConvExportSource; b
   const run = async (action: 'file' | 'copy' | 'note') => {
     if (!data?.ok || busy) return;
     if (action === 'copy') { copyExport(markdown); return; }
-    if (action === 'note') { saveExportAsNote(data, markdown); closeModal(); return; }
+    if (action === 'note') { if (saveExportAsNote(data, markdown)) closeModal(); return; }
     setBusy(true);
     try { if (await saveExportToFile(data, markdown)) close(); } finally { setBusy(false); }
   };

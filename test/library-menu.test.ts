@@ -20,6 +20,7 @@ let chatTarget: any;
 let editorMod: any;
 let react: any;
 let server: any;
+let toastUi: any;
 const clipboardWrite = vi.fn();
 
 beforeAll(async () => {
@@ -45,6 +46,8 @@ beforeAll(async () => {
   [store, menu, files, libraryUi, chatTarget] = await Promise.all(paths.map((p) => import(/* @vite-ignore */ p)));
   const editorPath = '../src/renderer/src/library/LibraryEditor';
   editorMod = await import(/* @vite-ignore */ editorPath);
+  const toastPath = '../src/renderer/src/ui/Toast';
+  toastUi = await import(/* @vite-ignore */ toastPath);
   react = await import('react');
   server = await import('react-dom/server');
 });
@@ -109,6 +112,21 @@ describe('library item menu', () => {
     pick(findLibraryItem(store.getS(), 'p1')!, 'convert');
     expect(findLibraryItem(store.getS(), 'p1')!.kind).toBe('prompt');
     expect(store.getS().notes).toHaveLength(500);
+  });
+
+  it('refuses to make a note of a prompt that would not fit in one, and says why', () => {
+    const toasts = () => toastUi.toastRows().map((t: { text: string }) => t.text);
+    const set = (patch: Partial<Snippet>) => store.update((s: AppState) => ({ ...s, snippets: [{ id: 'p1', name: 'Log', text: 'x', autoSend: false, ...patch }] }));
+    const text = 'x'.repeat(200_000);
+    for (const [patch, said] of [[{ text: `${text}x` }, 'This prompt is too long'], [{ text, tags: ['ops'] }, 'This prompt is too long'], [{ name: 'n'.repeat(121) }, 'The name of this prompt is too long']] as const) {
+      set(patch as Partial<Snippet>);
+      toastUi.toastRows().forEach((t: { id: number }) => toastUi.dismissToast(t.id));
+      const before = store.getS().snippets[0];
+      expect(menu.convertLibraryItemUi('p1')).toBeNull();
+      expect(store.getS().snippets[0]).toBe(before);
+      expect(store.getS().notes).toHaveLength(1);
+      expect(toasts().at(-1)).toContain(said);
+    }
   });
 
   it('keeps the item open in the column when converting gives it a new id', () => {

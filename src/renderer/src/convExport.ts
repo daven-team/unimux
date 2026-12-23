@@ -7,7 +7,7 @@ import { isCliId } from '../../shared/cliStatus';
 import { exportFileName } from '../../shared/noteTools';
 import { findCell, getProfile } from '../../shared/state';
 import { tr } from './i18n';
-import { addNote, openNoteInPanel } from './notesUi';
+import { addNoteOrTell, openNoteInPanel } from './notesUi';
 import { getS, setUi, toast } from './store';
 
 /** The conversation of a cell, or null for a shell, SSH cell or an agent that has no conversation yet. */
@@ -56,11 +56,13 @@ export function copyExport(markdown: string): void {
   toast(tr('Skopiowano rozmowę jako Markdown ({count} znaków).', { count: markdown.length.toLocaleString() }));
 }
 
-/** A note named after the conversation; a very long one is cut to what a note holds (with a line saying so). */
-export function saveExportAsNote(data: ConvExportData, markdown: string): void {
+/** A note named after the conversation; a very long one is cut to what a note holds (with a line saying so). False at the note limit. */
+export function saveExportAsNote(data: ConvExportData, markdown: string): boolean {
   const { text, cut } = capText(markdown, NOTE_LIMITS.text, tr('Notatka mieści tylko początek tej rozmowy. Całość zapiszesz do pliku.'));
   const name = data.title.trim() || tr('Rozmowa bez tytułu');
-  const note = addNote({ name, text });
+  const note = addNoteOrTell({ name, text });
+  if (!note) return false;
   openNoteInPanel(note.id);
   toast(cut ? tr('Utworzono notatkę „{name}” (skróconą: rozmowa jest za długa na notatkę).', { name }) : tr('Utworzono notatkę „{name}”.', { name }));
+  return true;
 }

@@ -9,6 +9,7 @@ import { menuHosts, sectionChange, sectionForDetail, type SshDetail } from '../.
 import { createProject, ensureTerminal, focusCell, openTab } from './actions';
 import { gridCovered } from './splitView';
 import { getAppMode } from './shell/appModeActions';
+import { detachedId } from './windowRole';
 import type { MenuItem } from './ui/types';
 import { tr } from './i18n';
 import type { MessageKey } from '../../shared/i18n';
@@ -69,13 +70,14 @@ const cellLabel = (cellId: string): string => {
   return found?.cell.name ?? host?.label ?? tr('Host usunięty');
 };
 
+/** Agent mode covers the grid of the main window only: a detached window has no mode of its own. */
 const cellVisible = (cellId: string): boolean => {
   const tab = activeTab(activeProject(getS()));
   const max = getUi().maximizedCellId;
   return sshCellVisible({
     cellId,
     inActiveTab: !!tab?.cells.some((c) => c.id === cellId),
-    covered: gridCovered(getUi().settingsActive, useSshStore.getState().viewActive || getUi().railView !== null || getAppMode() === 'agent'),
+    covered: gridCovered(getUi().settingsActive, useSshStore.getState().viewActive || getUi().railView !== null || (detachedId === null && getAppMode() === 'agent')),
     maximizedCellId: max && tab?.cells.some((c) => c.id === max) ? max : null,
   });
 };
