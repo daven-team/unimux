@@ -616,13 +616,15 @@ impl AppWorkflowDeps {
         self.turns.lock().insert(thread.clone(), turn.clone());
         let (Some(me), Some(runner)) = (self.me.upgrade(), self.runner()) else { return };
         let thread = thread.clone();
+        // Read before the wait shows: whoever sees it may lift the limit at once.
+        let shown = self.limit_shows(&thread);
         tauri::async_runtime::spawn(async move {
             runner.at_limit(&turn.run_id, &turn.step_id, Some(at));
             if waits {
                 return;
             }
             let (run_id, step_id) = (turn.run_id.clone(), turn.step_id.clone());
-            if let Some((at, gone)) = me.limit_ends(&runner, &thread, turn, at).await {
+            if let Some((at, gone)) = me.limit_ends(&runner, &thread, turn, at, shown).await {
                 // The mark is gone when the agent only began to go on.
                 runner.at_limit(&run_id, &step_id, Some(at));
                 runner.limit_over(&run_id, &step_id, gone).await;
@@ -630,7 +632,15 @@ impl AppWorkflowDeps {
         });
     }
 
+    /// Whether the hub shows the limit of the thread's provider. Until it did, its numbers of the same account may be older
+    /// than the limit.
+    fn limit_shows(&self, thread: &ThreadId) -> bool {
+        let thread = self.ctx.upgrade().and_then(|ctx| chat_if_running(&ctx)).and_then(|chat| chat.thread(thread));
+        thread.is_some_and(|thread| matches!(self.main_account(thread.provider.as_str()).limit, AccountLimit::Until(_)))
+    }
+
     /// Waits until the limit at which `turn` stands holds it back no more: it was reset, or another main account has room.
+    /// `shown` tells whether the hub showed the limit already.
     /// Answers the reset that was waited for last and whether the thread is gone; `None` when the turn went on by itself.
     async fn limit_ends(
         &self,
@@ -638,12 +648,11 @@ impl AppWorkflowDeps {
         thread: &ThreadId,
         mut turn: SentTurn,
         mut at: i64,
+        mut shown: bool,
     ) -> Option<(i64, bool)> {
         let chat = || self.ctx.upgrade().filter(|_| !self.closing()).and_then(|ctx| chat_if_running(&ctx));
         let provider = chat()?.thread(thread)?.provider;
         let limit = || self.main_account(provider.as_str());
-        // Until the hub showed the limit, its numbers of the same account may be older than the limit.
-        let mut shown = matches!(limit().limit, AccountLimit::Until(_));
         if !shown {
             read_usage_now();
         }
