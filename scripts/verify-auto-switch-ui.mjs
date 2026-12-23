@@ -100,6 +100,7 @@ try {
   const bin = join(root, 'bin');
   mkdirSync(bin, { recursive: true });
   writeFileSync(join(bin, 'fake-codex.cjs'), `const fs = require('fs'); const path = require('path');
+if (process.argv[2] !== 'login') { console.log('codex-cli 0.174.0'); process.exit(0); }
 console.log('fake codex ' + process.argv.slice(2).join(' '));
 console.log('CODEX_HOME=' + process.env.CODEX_HOME);
 setTimeout(() => { fs.writeFileSync(path.join(process.env.CODEX_HOME, 'auth.json'), ${JSON.stringify(codexAuth('carol'))}); console.log('Successfully logged in'); }, 1500);
