@@ -389,15 +389,41 @@ async fn a_step_from_the_queue_is_taken_back_when_its_run_ends_during_the_search
     restarted.await;
     h.settle().await;
     assert_eq!(h.thread(&t).status, ThreadStatus::Resuming);
-    // As the end of a run does it.
     assert_eq!(h.svc.withdraw(&t, "step".into()).await.unwrap(), Withdrawal::Busy);
+    // As the end of a run does it.
+    assert!(!h.svc.unqueue(&t, "step".into()).await.unwrap());
     h.svc.interrupt(&t).await.unwrap();
-    assert_eq!(h.svc.withdraw(&t, "step".into()).await.unwrap(), Withdrawal::Gone { reason: None });
+    assert!(h.svc.unqueue(&t, "step".into()).await.unwrap());
     h.deps.set_searching(false);
     h.svc.send(&t, input("next"), SendMode::Queue).await.unwrap();
     h.settle().await;
     let sent: Vec<_> = h.calls().into_iter().filter(|c| c.starts_with("send")).collect();
     assert_eq!(sent, ["send:queue:mine", "send:queue:next"]);
+}
+
+/// What runs or starts before it is not the run's and goes on.
+#[tokio::test(start_paused = true)]
+async fn a_step_behind_another_message_is_taken_back_and_that_message_goes_on() {
+    for searching in [true, false] {
+        let h = harness(AdapterCaps::all());
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        let t = h.started_thread().await.id;
+        h.deps.set_searching(searching);
+        let (mine, ()) = tokio::join!(h.svc.send(&t, input("mine"), SendMode::Queue), async {
+            h.settle().await;
+            h.svc.send_as(&t, input("step"), SendMode::Queue, TurnOrigin::Workflow).await.unwrap();
+            assert_eq!(h.svc.withdraw(&t, "step".into()).await.unwrap(), Withdrawal::Busy);
+            assert!(h.svc.unqueue(&t, "step".into()).await.unwrap());
+            h.deps.set_searching(false);
+        });
+        mine.unwrap();
+        h.settle().await;
+        assert_eq!(h.thread(&t).status, ThreadStatus::Working);
+        h.factory.release_hold(TurnStatus::Completed);
+        h.settle().await;
+        assert_eq!(h.calls(), ["start", "send:queue:mine"], "searching: {searching}");
+        assert!(queue_of(&h.events(&t)).is_empty() && !queue_file(&h, &t).exists());
+    }
 }
 
 /// A wait stays undelivered until the thread has its message: after a crash it is told again, so the file must not have it too.
@@ -489,6 +515,34 @@ async fn an_agent_stopped_during_the_search_for_its_program_does_not_start() {
     assert_eq!((started.unwrap_err().code, stopped), (ChatErrorCode::Refused, 1));
     h.settle().await;
     assert!(h.calls().is_empty() && h.svc.list(&ThreadFilter::default()).is_empty());
+}
+
+/// Another agent writes to a thread whose session has ended, while the program is looked for again.
+#[tokio::test(start_paused = true)]
+async fn a_resting_agent_stopped_during_the_search_for_its_program_does_not_start() {
+    let h = harness(AdapterCaps::all());
+    let request = StartThreadRequest {
+        project_id: "p1".into(),
+        provider: Some(pid("claude")),
+        origin: Some(TurnOrigin::Agent),
+        initial_message: Some(input("work")),
+        ..Default::default()
+    };
+    let t = h.svc.start(request).await.unwrap().id;
+    h.settle().await;
+    h.svc.restart_sessions(&pid("claude"), RestartWhy::Program).await;
+    assert!(h.svc.agent_started().is_empty());
+    let calls = h.calls();
+    h.deps.set_searching(true);
+    let (sent, stopped) = tokio::join!(h.svc.send_as(&t, input("more"), SendMode::Queue, TurnOrigin::Agent), async {
+        h.settle().await;
+        assert_eq!(h.svc.agent_started().len(), 1);
+        h.svc.stop_agent_started().await
+    });
+    h.deps.set_searching(false);
+    h.settle().await;
+    assert_eq!((sent.unwrap_err().code, stopped), (ChatErrorCode::Refused, 1));
+    assert_eq!((h.calls(), h.thread(&t).status), (calls, ThreadStatus::Stopped));
 }
 
 #[tokio::test(start_paused = true)]
@@ -657,9 +711,15 @@ async fn a_thread_that_is_only_being_started_does_not_start_after_the_stop() {
     // Stopped while Git makes the worktree of the child.
     let (child, mine, stopped) = tokio::join!(h.svc.start(request(Some(TurnOrigin::Agent))), h.svc.start(request(None)), async {
         assert_eq!(h.svc.agent_starting(), ["p1"]);
-        h.svc.stop_agent_started().await
+        // The index has neither yet.
+        assert!(h.svc.list(&ThreadFilter::default()).is_empty());
+        assert_eq!(h.svc.starting().iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["work", "work"]);
+        let stopped = h.svc.stop_agent_started().await;
+        assert_eq!(h.svc.starting().len(), 1, "a stopped one does not start");
+        stopped
     });
     h.settle().await;
+    assert!(h.svc.starting().is_empty());
     assert_eq!((child.unwrap_err().code, stopped), (ChatErrorCode::Refused, 1));
     let mine = mine.unwrap().id;
     assert_eq!(h.svc.list(&ThreadFilter::default()).into_iter().map(|t| t.id).collect::<Vec<_>>(), [mine]);

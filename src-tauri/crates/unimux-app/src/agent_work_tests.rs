@@ -149,6 +149,47 @@ async fn a_routine_that_only_starts_counts() {
     wait_for("the end of the start", || collect(&lab.ctx).runs.is_empty().then_some(())).await;
 }
 
+/// Git takes seconds for the worktree of a thread, and only then the index has the thread.
+#[tokio::test]
+async fn a_thread_whose_worktree_is_still_made_counts_once() {
+    let lab = lab();
+    let service = RoutineService::ensure(&lab.ctx);
+    let routine = json!({ "id": "", "name": "Report", "enabled": true, "prompt": "Write it.",
+        "target": { "kind": "agent", "agentRef": "builtin:claude", "projectId": "p" },
+        "schedule": { "kind": "daily", "time": "08:00" } });
+    let routine = service.save(serde_json::from_value(routine).unwrap()).unwrap();
+    let mut queued = Box::pin(service.engine.run_now(&routine.id));
+    assert!(futures::poll!(&mut queued).is_pending());
+    let run = service.engine.history(&routine.id)[0].id.clone();
+    let request = |project: &str, automation| StartThreadRequest {
+        project_id: project.into(),
+        provider: Some(pid("claude")),
+        automation,
+        worktree: true,
+        initial_message: Some(input("Fix the  login\nplease")),
+        ..Default::default()
+    };
+    let origin = AutomationOrigin::Routine { routine_id: routine.id.clone(), run_id: run };
+    let mut starts = [request("q", None), request("p", Some(origin))].map(|request| Box::pin(lab.chat.start(request)));
+    for start in &mut starts {
+        assert!(futures::poll!(start).is_pending());
+    }
+    assert!(lab.chat.list(&ThreadFilter::default()).is_empty());
+
+    assert!(holds_quit(&lab.ctx));
+    let work = collect(&lab.ctx);
+    assert_eq!((work.names_in("q"), work.names_in("p")), (vec!["Fix the login".to_string()], vec!["Fix the login".to_string()]));
+    let of_run = work.threads.iter().find(|t| t.project_id == "p").unwrap();
+    assert_eq!((work.threads.len(), work.runs.len(), work.runs[0].worker.as_ref()), (2, 1, Some(&of_run.id)));
+
+    drop(queued);
+    for start in starts {
+        let thread = start.await.unwrap().id;
+        lab.status(&thread, ThreadStatus::Idle).await;
+    }
+    assert!(collect(&lab.ctx).threads.is_empty());
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_removed_project_takes_its_threads_and_runs_with_it() {
     let lab = lab();

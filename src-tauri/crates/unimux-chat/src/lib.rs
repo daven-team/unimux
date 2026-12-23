@@ -43,7 +43,9 @@ pub use factory::{AdapterContext, AdapterFactory, DefaultAdapters};
 pub use hosts::{HostKey, HostPool, HostPools};
 pub use ids::*;
 pub use orchestration::{AutomationOrigin, SendDecision, SendInterceptor, ThreadObserver, TurnEnd, Withdrawal};
-pub use service::{ChatDeps, ChatService, LimitsListener, RestartWhy, SessionClaims, ThreadsListener, WorktreeRemoval};
+pub use service::{
+    ChatDeps, ChatService, LimitsListener, RestartWhy, SessionClaims, StartingThread, ThreadsListener, WorktreeRemoval,
+};
 pub use settings::{AgentModeSettings, SpawnCaps};
 pub use thread::*;
 pub use trust::{FolderTrust, TRUST_FILE, TrustPlaces, UntrustedFolder};

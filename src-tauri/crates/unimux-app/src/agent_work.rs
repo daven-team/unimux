@@ -71,27 +71,45 @@ fn every_thread(chat: &ChatService) -> Vec<ChatThread> {
     chat.list(&ThreadFilter { include_archived: true, ..ThreadFilter::default() })
 }
 
+/// The run that made a thread.
+fn run_of(automation: Option<AutomationOrigin>) -> Option<String> {
+    match automation? {
+        AutomationOrigin::Routine { run_id, .. } | AutomationOrigin::Workflow { run_id, .. } => Some(run_id),
+        AutomationOrigin::Conductor { .. } => None,
+    }
+}
+
 /// What works now, and the runs that wait.
 pub fn collect(ctx: &AppContext) -> ChatWork {
     let mut work = ChatWork::default();
     // The busy thread that a run made: its id is noted in the run only once the turn was sent.
     let mut made_by: HashMap<String, String> = HashMap::new();
     if let Some(chat) = chat_if_running(ctx) {
-        let untitled = || translate(&crate::lifecycle::language(ctx), "Nowy wątek", &[]);
+        let named = |title: String| match title.trim() {
+            "" => translate(&crate::lifecycle::language(ctx), "Nowy wątek", &[]),
+            _ => title,
+        };
+        // Before the threads: one that gets there meanwhile is in both, not in none.
+        let starting = chat.starting();
         let busy = |t: &ChatThread| {
             use ThreadStatus::{NeedsYou, Resuming, Starting, Working};
             matches!(t.status, Starting | Resuming | Working | NeedsYou)
         };
         for t in every_thread(&chat).into_iter().filter(busy) {
-            if let Some(AutomationOrigin::Routine { run_id, .. } | AutomationOrigin::Workflow { run_id, .. }) = t.automation {
-                made_by.insert(run_id, t.id.0.clone());
-            }
+            made_by.extend(run_of(t.automation).map(|run| (run, t.id.0.clone())));
             work.threads.push(BusyThread {
                 id: t.id.0,
                 project_id: t.project_id,
-                label: if t.title.trim().is_empty() { untitled() } else { t.title },
+                label: named(t.title),
                 asking_since: (t.status == ThreadStatus::NeedsYou).then_some(t.updated_at),
             });
+        }
+        for t in starting {
+            if work.threads.iter().any(|known| known.id == t.id.0) {
+                continue;
+            }
+            made_by.extend(run_of(t.automation).map(|run| (run, t.id.0.clone())));
+            work.threads.push(BusyThread { id: t.id.0, project_id: t.project_id, label: named(t.title), asking_since: None });
         }
     }
     let Some(service) = ctx.routines.get() else { return work };

@@ -49,7 +49,9 @@ use crate::thread::{
     AgentLaunchSpec, ChatThread, ModelInfo, PersistedEvent, StartThreadRequest, ThreadFilter, ThreadPage, ThreadSpawn,
     ThreadStatus, WorktreeRef,
 };
-use crate::thread_rules::{MAX_OPEN_AGENT_STARTED, MAX_OPEN_PER_AGENT, ThreadFacts, archive_due, check_open_limit};
+use crate::thread_rules::{
+    MAX_OPEN_AGENT_STARTED, MAX_OPEN_PER_AGENT, ThreadFacts, archive_due, check_open_limit, title_from_message,
+};
 use crate::trust::{FolderTrust, UntrustedFolder};
 use crate::wire::{Coalescer, WireSink};
 
@@ -240,6 +242,18 @@ struct Starting {
     project_id: String,
     /// The user stopped all agents meanwhile: it must not start.
     stopped: bool,
+    /// Its title and who starts it, when [`ChatService::starting`] tells about it.
+    shown: Option<(String, Option<AutomationOrigin>)>,
+}
+
+/// A thread that is still being made: Git makes its worktree, or its first message is on the way to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartingThread {
+    pub id: ThreadId,
+    pub project_id: String,
+    /// Empty when neither the thread nor its first message gives one.
+    pub title: String,
+    pub automation: Option<AutomationOrigin>,
 }
 
 /// A folder in `Shared::removing`; dropping it takes the folder out.
@@ -261,6 +275,14 @@ struct StartPlace<'a> {
 }
 
 impl StartPlace<'_> {
+    /// [`ChatService::starting`] tells about the thread from now on.
+    fn show(&self, req: &StartThreadRequest) {
+        let title = req.title.as_deref().map(str::trim).filter(|title| !title.is_empty()).map(str::to_string);
+        let title = title.or_else(|| req.initial_message.as_ref().map(|message| title_from_message(&message.text)));
+        let shown = (title.unwrap_or_default(), req.automation.clone());
+        self.shared.starting.lock().iter_mut().filter(|s| s.id == self.id).for_each(|s| s.shown = Some(shown.clone()));
+    }
+
     /// `Err` once the user stopped all agents or removed the project.
     fn check(&self) -> Result<(), ChatError> {
         let place = self.shared.starting.lock().iter().find(|s| s.id == self.id).map(|s| (s.stopped, s.project_id.clone()));
@@ -329,7 +351,7 @@ impl Shared {
         let mut starting = self.starting.lock();
         self.check_open(&starting, agent_ref, by_agent)?;
         let (agent_ref, project_id) = (agent_ref.to_string(), project.to_string());
-        starting.push(Starting { id: id.clone(), agent_ref, by_agent, project_id, stopped: false });
+        starting.push(Starting { id: id.clone(), agent_ref, by_agent, project_id, stopped: false, shown: None });
         Ok(StartPlace { shared: self, id: id.clone() })
     }
 
@@ -827,6 +849,7 @@ impl ChatService {
         }
         let id = ThreadId::new();
         let place = self.shared.take_place(&id, &agent_ref, by_agent, &req.project_id)?;
+        place.show(&req);
         let made_in = req.worktree.then(|| root.clone());
         let (cwd, worktree) = if req.worktree {
             let worktree =
@@ -1161,6 +1184,12 @@ impl ChatService {
         self.ask(thread, |reply| Cmd::Withdraw { start, reply }).await
     }
 
+    /// Takes back the queued messages of `thread` that begin with `start`, also while a turn runs or the session starts;
+    /// whether there was one. One that is no longer in the queue stays with the agent.
+    pub async fn unqueue(&self, thread: &ThreadId, start: String) -> Result<bool, ChatError> {
+        self.ask(thread, |reply| Cmd::Unqueue { start, reply }).await
+    }
+
     pub async fn interrupt(&self, thread: &ThreadId) -> Result<(), ChatError> {
         self.ask(thread, |reply| Cmd::Interrupt { reply }).await?
     }
@@ -1420,6 +1449,16 @@ impl ChatService {
         let live: HashSet<ThreadId> = self.shared.live.lock().entries.keys().cloned().collect();
         let runs = |t: &ChatThread| live.contains(&t.id) || matches!(t.status, ThreadStatus::Starting | ThreadStatus::Resuming);
         self.shared.index.all().into_iter().filter(|t| t.spawn.is_some() && runs(t)).collect()
+    }
+
+    /// The threads that are being made and will start. Until Git has made the worktree of one, the index does not have it.
+    pub fn starting(&self) -> Vec<StartingThread> {
+        let starting = self.shared.starting.lock();
+        let shown = |s: &Starting| {
+            let (title, automation) = s.shown.clone().filter(|_| !s.stopped)?;
+            Some(StartingThread { id: s.id.clone(), project_id: s.project_id.clone(), title, automation })
+        };
+        starting.iter().filter_map(shown).collect()
     }
 
     /// The project of every thread that an agent is starting right now and that `agent_started` does not have yet.

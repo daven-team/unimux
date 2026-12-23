@@ -594,10 +594,11 @@ impl AppWorkflowDeps {
         let found = self.turns.lock().iter().find(|(_, turn)| turn.run_id == run_id).map(|(id, turn)| (id.clone(), turn.clone()));
         let chat = self.ctx.upgrade().and_then(|ctx| chat_if_running(&ctx));
         let (Some((thread, turn)), Some(chat)) = (found, chat) else { return };
-        if self.take(&thread, &turn) && matches!(chat.withdraw(&thread, turn.prompt.clone()).await, Ok(Withdrawal::Busy)) {
+        // Behind another turn it has not begun: that turn is not the run's.
+        if self.take(&thread, &turn) && !matches!(chat.unqueue(&thread, turn.prompt.clone()).await, Ok(true)) {
             let _ = chat.interrupt(&thread).await;
             // The interrupt of a session that still starts leaves the message of the step in the queue.
-            let _ = chat.withdraw(&thread, turn.prompt).await;
+            let _ = chat.unqueue(&thread, turn.prompt).await;
         }
     }
 

@@ -315,6 +315,30 @@ async fn a_step_cancelled_while_its_session_starts_does_not_wait_in_the_thread()
     assert_eq!(factory.calls().iter().filter(|call| call.starts_with("send")).count(), 1);
 }
 
+/// The user wrote in the thread of the run before the step came there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_step_cancelled_behind_a_turn_of_the_user_never_runs_and_that_turn_goes_on() {
+    let (lab, factory) = lab("agentMode=on");
+    factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+    let run = start(&lab, &save(&lab, json!([ask("a"), approval("ok"), ask("b")])));
+    wait_for("the approval", || (run_of(&lab, &run).status == RunState::WaitingApproval).then_some(())).await;
+    let thread = ThreadId(run_of(&lab, &run).thread_ids["builtin:claude"].clone());
+    factory.push_turn(vec![ScriptStep::Hold]);
+    lab.chat.send(&thread, input("mine"), SendMode::Queue).await.unwrap();
+    let is = |wanted| lab.chat.thread(&thread).filter(|t| t.status == wanted);
+    wait_for("the turn of the user", || is(ThreadStatus::Working)).await;
+    lab.service.workflows.approve(&run, "ok", true, None).await;
+    let deps = &lab.service.workflows.deps;
+    wait_for("the step", || deps.turns.lock().get(&thread).filter(|turn| turn.arrived).map(drop)).await;
+
+    lab.service.workflows.cancel(&run).await;
+    assert_eq!(is(ThreadStatus::Working).map(|t| t.id), Some(thread.clone()));
+    factory.release_hold(TurnStatus::Completed);
+    wait_for("the end of the turn", || is(ThreadStatus::Idle)).await;
+    let calls = factory.calls();
+    assert!(!calls.iter().any(|call| call.contains("Do b.") || call.starts_with("interrupt")), "{calls:?}");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn routine_trigger_starts_the_workflow_only_when_routines_are_on() {
     let (lab, factory) = lab("agentMode=on");
