@@ -400,12 +400,18 @@ pub fn normalize_overrides(raw: Option<&Value>, platform: Platform) -> Value {
                 None => defaults[i].as_ref(),
             })
             .collect();
+        // The candidate that loses, and what it becomes.
         let mut victim = None;
         'search: for j in 1..defs.len() {
             for i in 0..j {
                 let (Some(ca), Some(cb)) = (current[i], current[j]) else { continue };
                 if ca != cb || !scopes_overlap(defs[i].scope, defs[j].scope) {
                     continue;
+                }
+                // The mode key is new in 1.3.0: a user's key from 1.2.8 stays and the mode switch has none.
+                if defs[j].id == MODE_SHORTCUT && candidates[i].is_some() && candidates[j].is_none() {
+                    victim = Some((j, Some(None)));
+                    break 'search;
                 }
                 let v = if candidates[j].is_some() {
                     Some(j)
@@ -414,14 +420,14 @@ pub fn normalize_overrides(raw: Option<&Value>, platform: Platform) -> Value {
                 } else {
                     None
                 };
-                if v.is_some() {
-                    victim = v;
+                if let Some(v) = v {
+                    victim = Some((v, None));
                     break 'search;
                 }
             }
         }
         match victim {
-            Some(v) => candidates[v] = None,
+            Some((v, becomes)) => candidates[v] = becomes,
             None => break,
         }
     }
@@ -500,6 +506,20 @@ mod tests {
         // Ctrl+Alt+letter is AltGr on Windows (reserved), so a free Ctrl+Shift combo stands in for a user's key.
         let raw = json!({ "mode.toggle": "Ctrl+Shift+J" });
         assert_eq!(normalize_overrides(Some(&raw), Platform::Win32), json!({ "mode.toggle": "Ctrl+Shift+J" }));
+    }
+
+    #[test]
+    fn a_users_key_from_1_2_8_wins_over_the_default_of_the_mode_key() {
+        for (platform, key) in [(Platform::Win32, "Ctrl+Shift+A"), (Platform::Darwin, "Shift+Meta+A")] {
+            let saved = |shortcuts: Value| normalize_saved(Some(&shortcuts), None, platform);
+            let kept = json!({ "terminal.new": key, "mode.toggle": null });
+            assert_eq!(saved(json!({ "terminal.new": key })), kept);
+            assert_eq!(saved(kept.clone()), kept, "and stays so");
+            assert_eq!(
+                saved(json!({ "snippets.toggle": key })),
+                json!({ "library.toggle": key, "snippets.toggle": key, "mode.toggle": null })
+            );
+        }
     }
 
     #[test]

@@ -273,6 +273,16 @@ describe('the mode key and its copy for 1.2.8', () => {
   });
 });
 
+describe('a key of 1.2.8 that is the default of the mode key', () => {
+  it.each([['win32', 'Ctrl+Shift+A'], ['darwin', 'Shift+Meta+A']] as const)('stays with the action the user gave it to (%s)', (platform, key) => {
+    const kept = { shortcuts: { 'terminal.new': key, 'mode.toggle': null }, modeToggleKey: null };
+    expect(normalizeShortcutSettings({ shortcuts: { 'terminal.new': key } }, platform)).toEqual(kept);
+    expect(normalizeShortcutSettings(kept, platform)).toEqual(kept);
+    expect(normalizeShortcutSettings({ shortcuts: { 'snippets.toggle': key } }, platform).shortcuts).toEqual({ 'library.toggle': key, 'snippets.toggle': key, 'mode.toggle': null });
+    expect(resolveShortcuts({ 'terminal.new': key }, platform)).toMatchObject({ problems: {}, source: { 'terminal.new': 'custom', 'mode.toggle': 'disabled' } });
+  });
+});
+
 describe('persisted overrides', () => {
   it('drops unknown ids, malformed combos, read-only actions, reserved keys and values that equal the default', () => {
     const raw = {
