@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use unimux_chat::notices::{FOLDER_UNTRUSTED, PROJECT_AGENT_ASKS_NOBODY};
-use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory, agent_message_local};
+use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory, agent_message_local, input};
 use unimux_chat::{AdapterCaps, AgentLaunchSpec, PermissionLevel, ThreadEvent, ThreadFilter};
 use unimux_ipc::Router;
 use unimux_mcp::automation_tools::AutomationToolBridge;
@@ -296,6 +296,23 @@ async fn cancel_and_remove_stop_the_turn_of_the_agent() {
     wait_for("the interrupt", || (interrupts(&factory) == 2).then_some(())).await;
     assert_eq!(ipc(&router, "workflows:runs", json!([])).await, json!([]));
     assert_eq!(ipc(&router, "workflows:remove", json!([workflow.id])).await, json!({ "ok": false }));
+}
+
+/// Else the next message of the user would bring the step of the cancelled run with it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_step_cancelled_while_its_session_starts_does_not_wait_in_the_thread() {
+    let (lab, factory) = lab("agentMode=on");
+    factory.delay_start(Duration::from_secs(300));
+    let run = start(&lab, &save(&lab, json!([ask("a")])));
+    let thread = ThreadId(at_step(&lab, &run, "a").await.thread_ids.values().next().unwrap().clone());
+    let chat = chat_if_running(&lab.ctx).unwrap();
+    wait_for("the start", || factory.calls().contains(&"start".to_string()).then_some(())).await;
+    lab.service.workflows.cancel(&run).await;
+    wait_for("the end of the start", || chat.thread(&thread).filter(at_rest)).await;
+    factory.delay_start(Duration::ZERO);
+    chat.send(&thread, input("mine"), SendMode::Queue).await.unwrap();
+    wait_for("the message", || factory.calls().contains(&"send:queue:mine".to_string()).then_some(())).await;
+    assert_eq!(factory.calls().iter().filter(|call| call.starts_with("send")).count(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

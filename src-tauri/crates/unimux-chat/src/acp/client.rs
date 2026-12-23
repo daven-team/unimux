@@ -692,6 +692,8 @@ impl AcpHost {
         };
         request.params["mcpServers"] = json!(mcp);
         let method = request.method.clone();
+        // Also when nobody waits any more: a stop ends a start at any point.
+        let mut leaving = Leaving { host: self, route, id: resume.unwrap_or_default(), leaves: true };
         // A loaded session replays its past before the answer; the updates of a new one start after it.
         if let Some(id) = resume {
             self.shared.routes.lock().insert(id.to_string(), route.clone());
@@ -722,9 +724,7 @@ impl AcpHost {
                 Err(_) => Err(no_reply(&method).into()),
             },
         };
-        if result.is_err() {
-            self.leave(route, resume.unwrap_or_default());
-        }
+        leaving.leaves = result.is_err();
         result
     }
 
@@ -764,6 +764,22 @@ impl AcpHost {
             } else {
                 return Err(e.error);
             }
+        }
+    }
+}
+
+/// Leaves the session that [`AcpHost::open`] was opening, unless it is open.
+struct Leaving<'a> {
+    host: &'a AcpHost,
+    route: &'a Arc<Route>,
+    id: &'a str,
+    leaves: bool,
+}
+
+impl Drop for Leaving<'_> {
+    fn drop(&mut self) {
+        if self.leaves {
+            self.host.leave(self.route, self.id);
         }
     }
 }
@@ -1176,6 +1192,37 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(host.control("session/set_mode", json!({})).await.unwrap_err().code, ChatErrorCode::ProcessExited);
+    }
+
+    #[tokio::test]
+    async fn a_start_that_is_stopped_leaves_the_session_it_was_opening() {
+        let (host, _agent) =
+            shake(&[r#"{"jsonrpc":"2.0","id":$id,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}"#])
+                .await;
+        let host = host.unwrap();
+        let spec = SessionSpec {
+            thread: ThreadId("t".into()),
+            provider: ProviderId::new("kimi").unwrap(),
+            binary: "kimi".into(),
+            cwd: std::env::temp_dir(),
+            project_root: std::env::temp_dir(),
+            extra_roots: Vec::new(),
+            model: None,
+            permission: PermissionLevel::Ask,
+            resume: Some("s".into()),
+            fork: false,
+            instructions: None,
+            mcp: Default::default(),
+            env: Vec::new(),
+            agents_json: None,
+            strict_mcp: false,
+        };
+        let (tx, _events) = tokio::sync::mpsc::unbounded_channel();
+        let route = Route::new(&spec, Arc::new(Sink(tx)), true);
+        // The agent never answers.
+        let opening = host.open(&route, Some("s"), &spec.cwd, &[]);
+        assert!(tokio::time::timeout(Duration::from_millis(50), opening).await.is_err());
+        assert!(host.shared.routes.lock().is_empty() && !route.state.lock().live);
     }
 
     struct Sink(tokio::sync::mpsc::UnboundedSender<ThreadEvent>);

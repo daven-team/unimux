@@ -830,7 +830,7 @@ impl ChatService {
             }
             // From here on its session is live and `stop_agent_started` finds it there.
             if let Err(stopped) = place.check() {
-                let _ = self.ask(&id, |reply| Cmd::StopByUser { reply }).await;
+                let _ = self.ask(&id, |reply| Cmd::StopByUser { starting: false, reply }).await;
                 return Err(stopped);
             }
             drop(place);
@@ -1311,7 +1311,7 @@ impl ChatService {
         self.shared.starting.lock().iter_mut().filter(|s| s.by_agent).for_each(|s| s.stopped = true);
         let targets = self.agent_started();
         // Together: while one session takes its time to stop, no other goes on and starts more agents.
-        let stops = targets.iter().map(|t| self.ask(&t.id, |reply| Cmd::StopByUser { reply }));
+        let stops = targets.iter().map(|t| self.ask(&t.id, |reply| Cmd::StopByUser { starting: false, reply }));
         let stopped = futures::future::join_all(stops).await.into_iter().filter(|stopped| matches!(stopped, Ok(true))).count();
         starting + stopped
     }

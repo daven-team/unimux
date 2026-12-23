@@ -149,8 +149,9 @@ pub(crate) enum Cmd {
     },
     /// The main account of the thread's provider changed.
     AccountChanged,
-    /// "Stop all agents": like `Close`; answers whether a session was live.
+    /// "Stop all agents": like `Close`; answers whether a session was live, or only starting (`starting`, which the actor sets).
     StopByUser {
+        starting: bool,
         reply: Reply<bool>,
     },
     /// App exit: deny approvals, end an open turn `interrupted`, stop the session and write the log.
@@ -765,8 +766,8 @@ impl Actor {
             Cmd::HandOver { reply } => {
                 let _ = reply.send(self.on_hand_over().await);
             }
-            Cmd::StopByUser { reply } => {
-                let live = self.adapter.is_some();
+            Cmd::StopByUser { starting, reply } => {
+                let live = starting || self.adapter.is_some();
                 self.on_close("stopped by the user").await;
                 let _ = reply.send(live);
             }
@@ -800,7 +801,8 @@ impl Actor {
         }
     }
 
-    /// While a session starts: queue messages, keep events flowing and hold back what needs the adapter.
+    /// While a session starts: queue messages, keep events flowing and hold back what needs the adapter. A stop ends the
+    /// start ([`Actor::stop_waits`]) and is handled after that.
     fn handle_while_starting(&mut self, cmd: Cmd) {
         match cmd {
             Cmd::Event { generation, event } => {
@@ -838,6 +840,11 @@ impl Actor {
             Cmd::Withdraw { reply, .. } => {
                 let _ = reply.send(Withdrawal::Busy);
             }
+            // The session starts for a message.
+            Cmd::HandOver { reply } => {
+                let _ = reply.send(Err(working()));
+            }
+            Cmd::StopByUser { reply, .. } => self.deferred.push_back(Cmd::StopByUser { starting: true, reply }),
             Cmd::Rename { title, reply } => {
                 self.rename(title);
                 let _ = reply.send(());
@@ -852,6 +859,12 @@ impl Actor {
             Cmd::ApprovalDone { id, outcome } => self.on_approval_done(id, outcome),
             other => self.deferred.push_back(other),
         }
+    }
+
+    /// Whether the command that came last ends a session that is still starting.
+    fn stop_waits(&self) -> bool {
+        let last = self.deferred.back();
+        matches!(last, Some(Cmd::Interrupt { .. } | Cmd::Close { .. } | Cmd::StopByUser { .. } | Cmd::Shutdown { .. }))
     }
 
     async fn on_send(&mut self, input: UserInput, mode: SendMode, origin: TurnOrigin, reply: Reply<Result<(), ChatError>>) {
@@ -1269,8 +1282,8 @@ impl Actor {
         result.map_err(|e| self.start_failed(&e))
     }
 
-    /// Starts the adapter while the actor keeps taking commands (messages sent meanwhile are queued in order). The quit of
-    /// the app ends the start.
+    /// Starts the adapter while the actor keeps taking commands (messages sent meanwhile are queued in order). A stop of the
+    /// thread and the quit of the app end the start: the message it was for does not go out.
     async fn try_start(&mut self, prepared: Prepared) -> Result<(), ChatError> {
         let Prepared { mut adapter, spec, claimed, cannot_ask } = prepared;
         self.generation += 1;
@@ -1286,14 +1299,15 @@ impl Actor {
             tokio::pin!(start);
             loop {
                 tokio::select! {
+                    // The commands first: a stop that is already here wins over a session that has just started.
                     biased;
-                    result = &mut start => break result,
                     Some(cmd) = self.rx.recv() => {
                         self.handle_while_starting(cmd);
-                        if matches!(self.deferred.back(), Some(Cmd::Shutdown { .. })) {
-                            break Err(closing());
+                        if self.stop_waits() {
+                            break Err(ChatError::new(ChatErrorCode::Refused, "the start was stopped"));
                         }
                     }
+                    result = &mut start => break result,
                 }
             }
         };
@@ -1361,15 +1375,17 @@ impl Actor {
 
     /// A start that did not happen. Refusals at the gates already left their notice; a full cap keeps the status.
     fn start_failed(&mut self, e: &ChatError) {
-        let keeps = e.code == ChatErrorCode::CapReached || self.shared.shutting_down.load(Ordering::SeqCst);
+        let stopped = self.stop_waits() || self.shared.shutting_down.load(Ordering::SeqCst);
+        let keeps = e.code == ChatErrorCode::CapReached || stopped;
         self.phase = match self.phase {
             Phase::Down(status) if keeps => Phase::Down(status),
             _ if keeps => Phase::Down(ThreadStatus::Stopped),
             _ => Phase::Down(ThreadStatus::Error),
         };
         self.pump = false;
-        if self.shared.shutting_down.load(Ordering::SeqCst) {
+        if stopped {
             // Nothing went wrong.
+            self.halted = None;
             self.refresh_status();
             return;
         }
@@ -1628,7 +1644,7 @@ impl Actor {
     /// answer, nor while another owner holds the session.
     async fn on_hand_over(&mut self) -> Result<TerminalHandoff, ChatError> {
         if self.turn.is_some() || !self.approvals.is_empty() {
-            return Err(ChatError::new(ChatErrorCode::Busy, "a turn is running"));
+            return Err(working());
         }
         let thread = self.shared.index.get(&self.thread).ok_or_else(|| unknown_thread(&self.thread))?;
         let refused = |m: &str| ChatError::new(ChatErrorCode::Refused, m);
@@ -2239,6 +2255,10 @@ impl Actor {
         open.on_event(&event);
         self.shared.wire.push(&self.thread, event, None);
     }
+}
+
+fn working() -> ChatError {
+    ChatError::new(ChatErrorCode::Busy, "a turn is running")
 }
 
 fn closing() -> ChatError {
