@@ -336,15 +336,33 @@ function DraftComposer({ draft, onFirstSend }: DraftComposerProps) {
   const cwd = useStore((st) => st.s.projects.find((p) => p.id === projectId)?.path ?? '');
 
   async function start(input: UserInput): Promise<void> {
+    const sent = contentOf(id);
     changeContent(id, { starting: true, failure: undefined });
-    try {
-      const threadId = await onFirstSend(input);
+    let isTaken = false;
+    // What the composer of the draft holds after that is for the next thread.
+    const onOpen = (threadId: string): void => {
+      if (isTaken) return;
+      isTaken = true;
       rememberSent(threadId, input.text);
-      changeContent(id, { text: '', attachments: [], starting: false });
+      // The message of an earlier start that was refused meanwhile stands above this one.
+      const { text, attachments } = contentOf(id);
+      changeContent(id, {
+        text: text.slice(0, text.length - sent.text.length).trimEnd(),
+        attachments: attachments.slice(0, attachments.length - sent.attachments.length),
+        starting: false,
+      });
       // A text prepared for the draft meanwhile goes to the thread it became.
       const seed = takeSeed(id);
       if (seed !== null) useAgentUi.setState({ composerSeed: { key: threadId, text: seed } });
+    };
+    try {
+      onOpen(await onFirstSend(input, onOpen));
     } catch (e) {
+      if (isTaken) {
+        returnToContent(id, input);
+        changeContent(id, { failure: failureOf(e) });
+        return;
+      }
       // Below the message that did not go out, not in its place.
       const text = [contentOf(id).text, takeSeed(id)].filter(Boolean).join('\n');
       changeContent(id, { text, starting: false, failure: failureOf(e) });
@@ -369,8 +387,9 @@ export interface ComposerProps {
   threadId: string | null;
   /** The thread to start while there is no `threadId`. */
   draft: DraftThread | null;
-  /** Starts the thread of `draft` with its first message and gives its id; a rejection keeps the message in the composer. */
-  onFirstSend: (input: UserInput) => Promise<string>;
+  /** Starts the thread of `draft` with its first message and gives its id; a rejection keeps the message in the composer.
+   *  `onOpen` hears earlier when the thread is on the screen before its start is through. */
+  onFirstSend: (input: UserInput, onOpen: (threadId: string) => void) => Promise<string>;
 }
 
 export function Composer({ threadId, draft, onFirstSend }: ComposerProps) {

@@ -57,7 +57,7 @@ const src = '../src/renderer/src/';
 let React: any; let store: any; let ui: any; let files: any; let split: any; let Main: any; let List: any; let Tabs: any; let openAgentDraft: any;
 let mounted: Mounted;
 const listeners: Record<string, Array<(change: any) => void>> = {};
-const start = vi.fn(); const visible = vi.fn(); const read = vi.fn(); const send = vi.fn();
+const start = vi.fn(); const visible = vi.fn(); const read = vi.fn(); const send = vi.fn(); const list = vi.fn(async () => [] as object[]);
 let providerRows: object[] = [];
 
 const view = (id: string, displayName: string, o: object = {}) => ({ id, displayName, status: 'connected', enabled: true, signedIn: true, agentReady: true, installMethods: [], runningSessions: 0, updatable: true, ...o });
@@ -72,7 +72,7 @@ beforeAll(async () => {
       platform: 'win32',
       features: async () => ({ agentMode: true }),
       on: (channel: string, cb: (change: unknown) => void) => { (listeners[channel] ??= []).push(cb); return () => { listeners[channel] = listeners[channel].filter((l) => l !== cb); }; },
-      chat: { start, visible, read, send, list: async () => [], models: async () => [] },
+      chat: { start, visible, read, send, list, models: async () => [] },
       providers: { list: async () => providerRows, secretNames: async () => [] },
       ledger: { costs: async () => ({}), report: async () => ({ toDay: '', series: [] }) },
       catalog: { list: async () => [] },
@@ -280,6 +280,61 @@ describe('chat view', () => {
     expect(openTabs()).toEqual([]);
     expect((q('chat-composer') as HTMLTextAreaElement).value).toBe('hello');
     expect(q('chat-failure')).not.toBeNull();
+  });
+
+  /** Sends the first message of a draft, whose thread shows before the start is answered. */
+  async function slowStart(text: string): Promise<{ threadId: string; answer: (result: object) => Promise<void> }> {
+    let resolve = (_: unknown) => {};
+    start.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+    await typeInto(q('chat-composer') as HTMLTextAreaElement, text);
+    await press(q('chat-composer'), 'Enter');
+    const { threadId } = start.mock.lastCall![0];
+    await have(t(threadId, { status: 'starting' }));
+    return { threadId, answer: (result) => act(async () => resolve(result)) };
+  }
+  const composer = () => q('chat-composer') as HTMLTextAreaElement;
+
+  it('gives an empty new draft of the same agent while the first message still starts, and leaves the user there', async () => {
+    await act(async () => { ui.openDraft('builtin:claude'); });
+    const { threadId, answer } = await slowStart('hello');
+    await act(async () => { ui.openDraft('builtin:claude'); });
+    expect([composer().value, composer().readOnly]).toEqual(['', false]);
+    await typeInto(composer(), 'something else');
+    await click(q(`thread-tab-close-${threadId}`));
+    await answer({ ok: true, thread: t(threadId) });
+    expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: null, draft: { agentRef: 'builtin:claude' } });
+    expect(composer().value).toBe('something else');
+    expect(openTabs()).toEqual([]);
+
+    // A refused one comes back above it.
+    await typeInto(composer(), '');
+    const second = await slowStart('first');
+    await act(async () => { ui.openDraft('builtin:claude'); });
+    await typeInto(composer(), 'next');
+    const third = await slowStart('next');
+    await act(async () => { ui.openDraft('builtin:claude'); });
+    await second.answer({ ok: false, code: 'signedOut', message: 'sign in' });
+    expect(composer().value).toBe('first');
+    await third.answer({ ok: true, thread: t(third.threadId) });
+    expect(composer().value).toBe('first');
+    await typeInto(composer(), '');
+  });
+
+  it('stays in a thread that took another message when its start is refused, with the first one in the composer', async () => {
+    await act(async () => { ui.openDraft('builtin:claude'); });
+    const { threadId, answer } = await slowStart('hello');
+    send.mockResolvedValue({ ok: true });
+    await typeInto(composer(), 'second');
+    await press(composer(), 'Enter');
+    expect(send).toHaveBeenCalledWith(threadId, { text: 'second', attachments: [] }, 'queue');
+    list.mockResolvedValueOnce([t(threadId, { status: 'error' })]);
+    await answer({ ok: false, code: 'notInstalled', message: 'no program' });
+    expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: threadId, draft: null });
+    expect(openTabs()).toEqual([threadId]);
+    expect(composer().value).toBe('hello');
+    expect(q('chat-failure')).not.toBeNull();
+    await act(async () => { ui.openDraft('builtin:claude'); });
+    expect([composer().value, q('chat-failure')]).toEqual(['', null]);
   });
 
   it('leaves the user where they went while the draft was starting', async () => {

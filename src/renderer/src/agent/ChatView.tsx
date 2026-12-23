@@ -47,7 +47,7 @@ export function ChatView({ thread, draft }: { thread: ChatThread | null; draft: 
       {thread?.archived && thread.worktree && projectPath && <WorktreeCard key={thread.id} thread={thread} projectPath={projectPath} />}
       {thread && <AgentModeNotice thread={thread} />}
       {threadId === null ? <div className="chat-view__blank" /> : <ThreadMessages threadId={threadId} />}
-      <Composer threadId={threadId} draft={draft} onFirstSend={(input) => startFromDraft(draft!, input)} />
+      <Composer threadId={threadId} draft={draft} onFirstSend={(input, onOpen) => startFromDraft(draft!, input, onOpen)} />
     </section>
   );
 }

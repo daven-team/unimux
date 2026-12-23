@@ -459,7 +459,7 @@ describe('composer of a draft', () => {
     await write('hello');
     await press(field(), 'Enter');
     await press(field(), 'Enter');
-    expect(onFirstSend.mock.calls).toEqual([[input('hello')]]);
+    expect(onFirstSend.mock.calls).toEqual([[input('hello'), expect.any(Function)]]);
     expect(field().value).toBe('hello');
     expect(field().readOnly).toBe(true);
     await show(`c${++threads}`);
